@@ -4,13 +4,12 @@ Puerto isométrico del proyecto **CTA: New Origins** (original en Godot 4.7) a
 Three.js + TypeScript + Vite. Arte y código originales; nada de assets de
 terceros.
 
-**Ubicación canónica:** `C:\Users\cerbe\Desktop\CTA-Three.js`
-Decisión registrada en `docs/ADR-0001-port-threejs.pdf`.
+La raíz del proyecto es la carpeta donde se clona este repositorio. La decisión
+del port está registrada en `docs/ADR-0001-port-threejs.pdf`.
 
 ## Arrancar
 
 ```powershell
-cd C:\Users\cerbe\Desktop\CTA-Three.js
 npm install        # solo la primera vez
 npm run dev        # http://localhost:5173
 npm run typecheck  # TypeScript estricto, sin emitir
