@@ -29,7 +29,9 @@ def cube(name, loc, scale, mat, bevel=0.025):
     # como profundidad. Convertir aquí para que el GLB exportado conserve ejes.
     x, height, depth = loc
     width, tall, deep = scale
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, depth, height))
+    # El exportador convierte Blender +Y en glTF -Z; usar -depth para que el
+    # frente del toldo (+Z en Three.js) salga hacia la calle, no hacia la casa.
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, -depth, height))
     obj = bpy.context.object
     obj.name = name
     obj.dimensions = (width, deep, tall)
@@ -48,7 +50,7 @@ panel = width / 8
 for i in range(8):
     x = -width / 2 + panel * (i + 0.5)
     canopy = cube(f'Canopy stripe {i + 1}', (x, 2.42, 0.47), (panel + 0.008, 0.12, 0.94), cream if i % 2 == 0 else ochre, 0.012)
-    canopy.rotation_euler.x = -0.16
+    canopy.rotation_euler.x = 0.16
     cube(f'Valance stripe {i + 1}', (x, 2.18, 0.91), (panel + 0.008, 0.38, 0.075), cream if i % 2 == 0 else ochre, 0.015)
 
 # Wall ledger, front rail and simple iron braces.
@@ -69,8 +71,8 @@ txt.data.align_x = 'CENTER'
 txt.data.align_y = 'CENTER'
 txt.data.size = 0.25
 txt.data.extrude = 0.003
-txt.location = (0, 0.101, 2.89)
-txt.rotation_euler.x = -math.pi / 2
+txt.location = (0, -0.101, 2.89)
+txt.rotation_euler.x = math.pi / 2
 txt.data.materials.append(letter)
 
 bpy.ops.object.select_all(action='SELECT')
