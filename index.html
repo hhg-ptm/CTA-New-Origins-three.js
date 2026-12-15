@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>CTA: New Origins — Three.js</title>
+  </head>
+  <body>
+    <div id="viewport"></div>
+    <div id="hud" aria-live="off">
+      <div class="panel">
+        <div class="row title">CTA: New Origins <span class="tag">THREE.JS</span></div>
+        <div class="row"><span>FPS</span><b id="hud-fps">—</b></div>
+        <div class="row"><span>Celda</span><b id="hud-cell">—</b></div>
+        <div class="row"><span>Edificio</span><b id="hud-building">—</b></div>
+        <div class="row"><span>Planta</span><b id="hud-floor">—</b></div>
+        <div class="row"><span>Corte</span><b id="hud-cut">—</b></div>
+        <div class="row"><span>Altura</span><b id="hud-height">—</b></div>
+      </div>
+      <div class="panel keys">
+        <div class="row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>moverse</span></div>
+        <div class="row"><kbd>Shift</kbd><span>correr</span></div>
+        <div class="row"><kbd>Rueda</kbd><span>zoom</span></div>
+        <div class="row"><kbd>R</kbd><span>reiniciar</span></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

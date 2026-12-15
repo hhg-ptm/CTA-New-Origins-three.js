@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>ADR-0001 — Port a Three.js</title>
+    <style>
+      @page {
+        size: A4;
+        margin: 16mm 15mm;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+        font-size: 10.5pt;
+        line-height: 1.45;
+        color: #1b1c1e;
+      }
+      header {
+        border-bottom: 2px solid #d9a441;
+        padding-bottom: 8px;
+        margin-bottom: 14px;
+      }
+      .eyebrow {
+        font-size: 8.5pt;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: #8a6a20;
+      }
+      h1 {
+        font-size: 19pt;
+        margin: 4px 0 2px;
+        letter-spacing: -0.01em;
+      }
+      .sub {
+        color: #5a5f66;
+        font-size: 10pt;
+      }
+      h2 {
+        font-size: 12pt;
+        margin: 16px 0 6px;
+        padding-bottom: 3px;
+        border-bottom: 1px solid #dcd8cd;
+      }
+      p {
+        margin: 0 0 7px;
+      }
+      ul,
+      ol {
+        margin: 0 0 8px;
+        padding-left: 18px;
+      }
+      li {
+        margin-bottom: 3px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 9.2pt;
+        margin-bottom: 10px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 5px 7px;
+        border-bottom: 1px solid #e2ded4;
+      }
+      th {
+        background: #f3efe4;
+        font-weight: 600;
+      }
+      code {
+        font-family: "Cascadia Mono", Consolas, monospace;
+        font-size: 9pt;
+        background: #f2f0e9;
+        padding: 1px 3px;
+        border-radius: 3px;
+      }
+      .meta {
+        display: flex;
+        gap: 22px;
+        font-size: 9.5pt;
+        color: #44484e;
+        margin-top: 6px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin: 8px 0 4px;
+      }
+      figure {
+        margin: 0;
+      }
+      figure img {
+        width: 100%;
+        border: 1px solid #cfcabc;
+        border-radius: 4px;
+        display: block;
+      }
+      figcaption {
+        font-size: 8.3pt;
+        color: #5a5f66;
+        margin-top: 3px;
+      }
+      .note {
+        border-left: 3px solid #d9a441;
+        background: #faf7ef;
+        padding: 8px 10px;
+        font-size: 9.6pt;
+        margin: 10px 0;
+      }
+      .two {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      .pagebreak {
+        break-before: page;
+      }
+      footer {
+        margin-top: 14px;
+        font-size: 8.5pt;
+        color: #6b7077;
+        border-top: 1px solid #e2ded4;
+        padding-top: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="eyebrow">CTA: New Origins · Registro de decisiones</div>
+      <h1>ADR-0001 — El port a Three.js vive en el escritorio</h1>      <div class="sub">C:\Users\cerbe\Desktop\CTA-Three.js</div>
+      <div class="meta">
+        <span><strong>Estado:</strong> aceptada</span>
+        <span><strong>Fecha:</strong> 2026-12-15</span>
+        <span><strong>Afecta a:</strong> todos los agentes del proyecto</span>
+      </div>
+    </header>
+
+    <h2>Contexto</h2>
+    <p>
+      El proyecto original está en Godot 4.7.2, en
+      <code>C:\Users\cerbe\.gemini\antigravity\scratch\CTA-New-Origins</code>, con 28
+      runners, los módulos K1.3–K2.1 y seis iteraciones de cutaway (D11–D17). Se decide
+      abrir un port a navegador para trabajar el cutaway con geometría 3D real en vez de
+      con máscaras 2D.
+    </p>
+
+    <h2>Decisión</h2>
+    <ol>
+      <li>
+        El proyecto nuevo se crea <strong>solo</strong> en
+        <code>C:\Users\cerbe\Desktop\CTA-Three.js</code>. Ningún agente del port escribe
+        fuera de esa carpeta.
+      </li>
+      <li>
+        El proyecto Godot queda <strong>congelado como referencia</strong>: su arte
+        aprobado, sus decisiones (D1–D17) y sus pruebas siguen siendo la verdad de
+        referencia hasta que el port las iguale.
+      </li>
+      <li>
+        Stack: <strong>Vite + TypeScript estricto + three 0.187</strong>. Comandos:
+        <code>npm run dev</code>, <code>npm run typecheck</code>,
+        <code>npm run build</code>.
+      </li>
+      <li>
+        Esta decisión queda registrada en este PDF, en
+        <code>docs/ADR-0001-port-threejs.md</code> y en <code>README.md</code>, para que
+        cualquier agente posterior sepa dónde vive el proyecto y qué reglas hereda.
+      </li>
+    </ol>
+
+    <h2>Reglas heredadas (obligatorias en el port)</h2>
+    <table>
+      <tr>
+        <th style="width: 34%">Regla</th>
+        <th style="width: 12%">Origen</th>
+        <th>Cómo se aplica en Three.js</th>
+      </tr>
+      <tr>
+        <td>El interior no se ve desde fuera</td>
+        <td>D17</td>
+        <td>Muros, forjado y tejado completos cuando el jugador está fuera</td>
+      </tr>
+      <tr>
+        <td>Corte duro, sin fundidos</td>
+        <td>D12</td>
+        <td>Se oculta geometría; no se atenúa la opacidad</td>
+      </tr>
+      <tr>
+        <td>Se conserva el 25 % inferior del muro</td>
+        <td>D13</td>
+        <td><code>WALL_KEEP_FRACTION = 0,25</code> por paño</td>
+      </tr>
+      <tr>
+        <td>Puertas y ventanas caen con su paño</td>
+        <td>D14</td>
+        <td>La carpintería se registra como pieza cortable del muro</td>
+      </tr>
+      <tr>
+        <td>El corte es por planta, no por edificio</td>
+        <td>D16</td>
+        <td>Grupos por planta; solo existen hasta la planta pisada</td>
+      </tr>
+      <tr>
+        <td>El corte es por edificio</td>
+        <td>D17</td>
+        <td><code>updateCutaway</code> se evalúa casa a casa; las demás siguen cerradas</td>
+      </tr>
+      <tr>
+        <td>Las escaleras se recorren andando</td>
+        <td>K1.5</td>
+        <td>Rampa continua, sin teletransporte</td>
+      </tr>
+      <tr>
+        <td>Arte y código originales · PEGI 18 · CC BY 4.0 / CC0</td>
+        <td>Proyecto</td>
+        <td>Texturas procedurales con PRNG determinista; sin marcas ni personas reales</td>
+      </tr>
+      <tr>
+        <td>Una puerta visual = 3–5 preguntas sí/no</td>
+        <td>Método</td>
+        <td>Se para y se pregunta antes de seguir</td>
+      </tr>
+    </table>
+
+    <div class="note">
+      <strong>Matiz del port:</strong> en Godot el disparador del corte era un rayo
+      ojo→cámara, que dejaba el interior casi tapado por el propio muro cercano (a 30°
+      de elevación, un muro de 2,45 m esconde más de 4 m de suelo). En el port se corta,
+      dentro de la planta activa, <em>todo paño que quede del lado de la cámara respecto
+      al personaje</em>, con banda muerta de ±0,25 m: los dos paños cercanos bajan al
+      25 % y los del fondo se quedan enteros. Desde fuera no cambia nada.
+    </div>
+
+    <div class="note">
+      <strong>Casas fantasma:</strong> con dos hileras, la casa de delante tapaba al
+      personaje y la habitación de la de atrás. Al estar dentro de una casa se lanzan
+      rayos desde varias alturas del cuerpo (pies, cintura, pecho, cabeza) hacia la
+      cámara; todo edificio que corte alguno se sustituye por un contorno dorado
+      (caparazón translúcido al 5 % + aristas, sin muros interiores ni forjados). Se ve
+      al personaje y la habitación, y no se enseña el interior de la casa fantasma, así
+      que D17 sigue intacto. Fuera de una casa manda la silueta del jugador.
+    </div>
+
+    <div class="two">
+      <div>
+        <h2>Convenciones técnicas</h2>
+        <ul>
+          <li>1 celda = 1 m; 1 planta = 2,45 m; <code>PX_PER_M = 90,50966799187809</code>.</li>
+          <li>Cámara ortográfica: acimut 45°, elevación 30°, distancia 40, zoom 0,85 (0,4–2,6).</li>
+          <li>El tamaño del canvas manda sobre la frustum (se recalcula cada fotograma).</li>
+          <li>Escaleras: hueco en el forjado y rampa maciza; la altura del jugador sale de la rampa.</li>
+          <li>
+            API de prueba en <code>window.__cta</code>: <code>teleport(x, z, planta)</code>,
+            <code>advance(pasos)</code>, <code>drive(x, z, pasos)</code>, <code>state()</code>,
+            <code>project(x, y, z)</code>, <code>bench(n)</code>, <code>setZoom(z)</code>,
+            <code>pick(px, py)</code>.
+          </li>
+        </ul>
+      </div>
+      <div>
+        <h2>Consecuencias</h2>
+        <ul>
+          <li><strong>A favor:</strong> el cutaway pasa a ser ocultar techo y cortar muro; la lógica de juego se traduce casi 1:1.</li>
+          <li><strong>En contra:</strong> Three.js no trae tilemap, Y-sort, física, escenas, audio ni tests headless; hay que montarlos.</li>
+          <li><strong>Riesgo:</strong> el look aprobado en Godot hay que volver a ganarlo en WebGL, con sus puertas visuales.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>Evidencia de la puerta visual (2026-12-15)</h2>
+    <div class="grid">
+      <figure>
+        <img src="evidence/01-street.jpeg" alt="Calle con las casas cerradas" />
+        <figcaption>Calle: cinco casas jugables y una hilera de fondo, todas cerradas.</figcaption>
+      </figure>
+      <figure>
+        <img src="evidence/02-ground.jpeg" alt="Planta baja abierta" />
+        <figcaption>Planta baja: fuera forjado superior y tejado; paños cercanos al 25 %.</figcaption>
+      </figure>
+      <figure>
+        <img src="evidence/03-floor1.jpeg" alt="Primera planta" />
+        <figcaption>Primera planta: solo existen las dos primeras alturas; escalera a la vista.</figcaption>
+      </figure>
+      <figure>
+        <img src="evidence/04-floor2.jpeg" alt="Segunda planta" />
+        <figcaption>Segunda planta: corte por planta, planta baja y primera intactas.</figcaption>
+      </figure>
+      <figure>
+        <img src="evidence/05-stairs.jpeg" alt="Personaje a media escalera" />
+        <figcaption>Media escalera: la altura sale de la rampa, no de un teletransporte.</figcaption>
+      </figure>
+      <figure>
+        <img src="evidence/06-silhouette.jpeg" alt="Silueta del personaje tras la hilera de fondo" />
+        <figcaption>Detrás de la hilera: no se abre; se dibuja la silueta del personaje.</figcaption>
+      </figure>
+      <figure>
+        <img src="evidence/07-ghost.jpeg" alt="Casa de atrás con las de delante en contorno" />
+        <figcaption>Dentro de una casa de atrás: las de delante pasan a contorno dorado y no tapan al personaje.</figcaption>
+      </figure>
+    </div>
+
+    <h2>Estado verificado</h2>
+    <ul>
+      <li><code>npm run typecheck</code>: 0 errores. <code>npm run build</code>: correcto.</li>
+      <li>Subida por la escalera medida andando: <em>y</em> 0,53 → 1,00 → 1,59 → 2,19 → 2,45 → 2,49 y planta 0 → 1, sin teletransporte.</li>
+      <li>El hueco del forjado no se cruza andando (solo por la rampa); se puede pasar por debajo del tramo alto de la escalera.</li>
+      <li><code>renderer.render</code> ≈ 8 ms/fotograma en la calle (9 edificios, sombras 1024 px, RTX 5050, 12 muestras).</li>
+      <li>0 errores de consola en las siete capturas de <code>docs/evidence/</code>.</li>
+    </ul>
+
+    <div class="note">
+      <strong>No verificado:</strong> entrada real de teclado y ratón (las pruebas usan
+      <code>window.__cta.drive</code>), suavizado de cámara, FPS con la ventana enfocada,
+      mundo por chunks, móvil y navegadores sin WebGL2.
+    </div>
+
+    <h2>Siguiente paso</h2>
+    <p>
+      Mundo por celdas con chunks, muebles de interior y sombras más baratas; después
+      portar los runners del proyecto Godot a Vitest + Playwright. Detalle vivo en
+      <code>docs/STATE.md</code>.
+    </p>
+
+    <footer>
+      CTA: New Origins · ADR-0001 · 2026-12-15 · Arte y código originales · PEGI 18
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,305 @@
+import * as THREE from 'three';
+import './style.css';
+import { CAMERA, FLOOR_M } from './config';
+import { IsoCamera } from './render/camera';
+import { Materials } from './render/materials';
+import { World, SPAWN } from './world/world';
+import { Player } from './player/player';
+
+const mount = document.getElementById('viewport');
+if (!mount) throw new Error('Falta #viewport en index.html');
+const viewport: HTMLElement = mount;
+
+function element(id: string): HTMLElement {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Falta #${id} en index.html`);
+  return node;
+}
+
+const hud = {
+  fps: element('hud-fps'),
+  cell: element('hud-cell'),
+  building: element('hud-building'),
+  floor: element('hud-floor'),
+  cut: element('hud-cut'),
+  height: element('hud-height'),
+};
+
+// ------------------------------------------------------------------ renderer
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x171b20);
+
+const iso = new IsoCamera();
+iso.resize(window.innerWidth, window.innerHeight);
+
+// -------------------------------------------------------------------- luces
+
+const hemi = new THREE.HemisphereLight(0x9fb6cc, 0x2a2622, 1.15);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xffe2b8, 2.4);
+sun.position.set(14, 24, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+const shadowSpan = 16;
+sun.shadow.camera.left = -shadowSpan;
+sun.shadow.camera.right = shadowSpan;
+sun.shadow.camera.top = shadowSpan;
+sun.shadow.camera.bottom = -shadowSpan;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 70;
+scene.add(sun);
+scene.add(sun.target);
+
+scene.add(new THREE.AmbientLight(0x8899aa, 0.25));
+
+// ------------------------------------------------------------------ escena
+
+const mats = new Materials();
+const world = new World(mats);
+scene.add(world.root);
+
+const player = new Player(mats);
+player.reset(SPAWN.x, SPAWN.z);
+scene.add(player.root);
+
+// ------------------------------------------------------------------- input
+
+const keys = new Set<string>();
+window.addEventListener('keydown', (event) => {
+  keys.add(event.code);
+  if (event.code === 'KeyR') resetPlayer();
+});
+window.addEventListener('keyup', (event) => keys.delete(event.code));
+window.addEventListener('blur', () => keys.clear());
+window.addEventListener('wheel', (event) => {
+  iso.zoomBy(event.deltaY);
+}, { passive: true });
+
+function resetPlayer(): void {
+  player.reset(SPAWN.x, SPAWN.z);
+  iso.snapTo(new THREE.Vector3(SPAWN.x, 1, SPAWN.z));
+}
+
+// ------------------------------------------------------------------ basis
+
+iso.camera.updateMatrixWorld(true);
+const right = new THREE.Vector3().setFromMatrixColumn(iso.camera.matrixWorld, 0);
+right.y = 0;
+right.normalize();
+const forward = new THREE.Vector3()
+  .crossVectors(right, new THREE.Vector3(0, 1, 0))
+  .normalize()
+  .negate();
+const basis = { forward, right };
+const viewDir = new THREE.Vector3();
+// Dirección hacia la cámara: es la que usan el corte y la silueta para saber
+// si un muro se interpone entre el personaje y el observador.
+iso.viewDirection(viewDir).negate();
+const eye = new THREE.Vector3();
+const cameraTarget = new THREE.Vector3();
+
+// ------------------------------------------------------------------- bucle
+
+const clock = { last: performance.now() };
+let frames = 0;
+let fps = 0;
+let cuts = 0;
+let hudAt = performance.now();
+let viewW = window.innerWidth;
+let viewH = window.innerHeight;
+let drive: { x: number; z: number; run: boolean } | null = null;
+
+iso.snapTo(new THREE.Vector3(player.position.x, 1, player.position.z));
+
+function frame(): void {
+  const now = performance.now();
+  const dt = Math.min((now - clock.last) / 1000, 0.05);
+  clock.last = now;
+  step(dt, now);
+  renderer.render(scene, iso.camera);
+  requestAnimationFrame(frame);
+}
+
+function step(dt: number, now: number): void {
+  // El canvas manda: si la ventana cambia de tamaño sin disparar `resize`,
+  // la frustum se recalcula igualmente (evita vistas "zoom" fantasma).
+  const width = viewport.clientWidth;
+  const height = viewport.clientHeight;
+  if (width !== viewW || height !== viewH) {
+    viewW = width;
+    viewH = height;
+    renderer.setSize(width, height, false);
+    iso.resize(width, height);
+  }
+
+  const input = drive ?? {
+    x: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
+    z: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
+    run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+  };
+  player.update(dt, input, basis, world);
+
+  const px = player.position.x;
+  const pz = player.position.z;
+  eye.set(px, player.position.y + 1.15, pz);
+  const inside = world.contains(px, pz);
+  cuts = world.updateCutaway(px, pz, player.floor, eye, viewDir);
+  player.setSilhouette(false);
+
+  cameraTarget.set(px, player.position.y + 1.0, pz);
+  iso.follow(cameraTarget, dt);
+
+  sun.position.set(px + 14, 24, pz + 10);
+  sun.target.position.set(px, 0, pz);
+
+  frames += 1;
+  if (now - hudAt > 250) {
+    fps = frames / ((now - hudAt) / 1000);
+    hudAt = now;
+    frames = 0;
+    updateHud(inside);
+  }
+}
+
+function updateHud(inside: boolean): void {
+  const maxFloor = world.maxFloorAt(player.position.x, player.position.z);
+  hud.fps.textContent = fps.toFixed(1);
+  hud.cell.textContent = `${player.position.x.toFixed(1)}, ${player.position.z.toFixed(1)}`;
+  hud.building.textContent = inside
+    ? (world.buildingAt(player.position.x, player.position.z)?.def.id ?? '—').toString()
+    : 'calle';
+  hud.floor.textContent = `${Math.min(player.floor + 1, maxFloor)} / ${maxFloor}`;
+  hud.cut.textContent = inside ? (cuts > 0 ? `sí (${cuts})` : 'no') : 'fuera';
+  hud.height.textContent = `${player.position.y.toFixed(2)} m`;
+}
+
+// --------------------------------------------------------------- redimension
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  iso.resize(window.innerWidth, window.innerHeight);
+});
+
+// --------------------------------------------------------------- API de prueba
+
+interface CtaApi {
+  ready: boolean;
+  teleport(x: number, z: number, floor?: number): void;
+  project(x: number, y: number, z: number): [number, number];
+  bench(frames?: number): number;
+  advance(steps?: number, dtMs?: number): void;
+  drive(x: number, z: number, steps?: number): void;
+  setZoom(value: number): void;
+  pick(sx: number, sy: number): Array<Record<string, unknown>>;
+  state(): {
+    x: number;
+    z: number;
+    y: number;
+    floor: number;
+    cuts: number;
+    fps: number;
+    zoom: number;
+    building: number | null;
+    ghosts: number[];
+    cam: [number, number, number];
+    frustum: [number, number];
+  };
+}
+
+const api: CtaApi = {
+  ready: true,
+  teleport(x: number, z: number, floor = 0): void {
+    player.reset(x, z);
+    if (floor > 0) {
+      player.position.y = floor * FLOOR_M + 0.04;
+      player.floor = floor;
+    }
+    iso.snapTo(new THREE.Vector3(x, 1 + floor * FLOOR_M, z));
+  },
+  project(x: number, y: number, z: number): [number, number] {
+    const v = new THREE.Vector3(x, y, z).project(iso.camera);
+    return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];
+  },
+  bench(count = 8): number {
+    const start = performance.now();
+    for (let i = 0; i < count; i += 1) renderer.render(scene, iso.camera);
+    return (performance.now() - start) / count;
+  },
+  advance(steps = 30, dtMs = 16.7): void {
+    let t = performance.now();
+    for (let i = 0; i < steps; i += 1) {
+      t += dtMs;
+      step(dtMs / 1000, t);
+    }
+    renderer.render(scene, iso.camera);
+  },
+  drive(x: number, z: number, steps = 30): void {
+    drive = { x, z, run: false };
+    api.advance(steps, 16.7);
+    drive = null;
+  },
+  setZoom(value: number): void {
+    iso.setZoom(value);
+    renderer.render(scene, iso.camera);
+  },
+  pick(sx: number, sy: number) {
+    const ndc = new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
+    const caster = new THREE.Raycaster();
+    caster.setFromCamera(ndc, iso.camera);
+    return caster.intersectObjects(scene.children, true).slice(0, 5).map((hit) => {
+      const object = hit.object as THREE.Mesh;
+      const geometry = object.geometry as THREE.BoxGeometry;
+      let visible = true;
+      let node: THREE.Object3D | null = object;
+      while (node) {
+        if (!node.visible) visible = false;
+        node = node.parent;
+      }
+      return {
+        parent: object.parent?.name ?? '',
+        kind: object.parent?.parent?.name ?? '',
+        visible,
+        pos: [object.position.x, object.position.y, object.position.z].map((v) => +v.toFixed(2)),
+        size: geometry.parameters
+          ? [geometry.parameters.width ?? 0, geometry.parameters.height ?? 0, geometry.parameters.depth ?? 0].map(
+              (v: number) => +v.toFixed(2),
+            )
+          : null,
+        dist: +hit.distance.toFixed(2),
+      };
+    });
+  },
+  state() {
+    return {
+      x: player.position.x,
+      z: player.position.z,
+      y: player.position.y,
+      floor: player.floor,
+      cuts,
+      fps,
+      zoom: iso.camera.zoom,
+      building: world.buildingAt(player.position.x, player.position.z)?.def.id ?? null,
+      ghosts: world.ghostIds,
+      cam: [iso.camera.position.x, iso.camera.position.y, iso.camera.position.z],
+      frustum: [iso.camera.left, iso.camera.right],
+    };
+  },
+};
+(window as unknown as { __cta: CtaApi }).__cta = api;
+
+requestAnimationFrame(frame);
+void CAMERA;
