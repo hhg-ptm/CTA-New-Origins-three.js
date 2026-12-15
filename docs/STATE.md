@@ -24,6 +24,8 @@
   - `inventory.ts`, `economy.ts`, `crime.ts`, `npc.ts` y `npcView.ts` (2 civiles y 1 policía low-poly con persecución cuando `wantedLevel >= 2`, multa de hasta $25 y reinicio al atrapar al jugador).
   - HUD ampliado con `Carga`, `Objetos`, `Dinero` y `Búsqueda`.
   - Tecla `E` para saquear habitaciones (con reporte de robo si hay NPCs cerca) y vender botín a NPCs en la calle.
+- **Diálogo de comercio**: `E` junto a un civil abre opciones explícitas de compra/venta con precios, restricciones por dinero y capacidad de carga; `Esc` cierra el panel.
+- **Publicación web preparada**: Vite usa la base de GitHub Pages del repo y `.github/workflows/pages.yml` compila y publica `dist/` al subir a `master`. Requiere activar GitHub Actions como fuente en Settings → Pages para el primer despliegue.
 - **Suite Vitest (`npm test`)**: 4 archivos, 11 pruebas pasando (`building.test.ts`,
   `chunks.test.ts`, `player.test.ts`, `game.test.ts`).
 - `npm run typecheck` y `npm run build` limpios.
@@ -33,17 +35,13 @@
 
 Si retomas este proyecto, aquí es exactamente donde quedó:
 
-1. **Ampliar la jugabilidad sobre `src/game/`:**
-   - Añadir diálogo de compra/venta con NPCs (ahora `E` vende automáticamente).
-   - Generar NPCs por chunk en `chunks.ts` al entrar en nuevos bloques de ciudad.
-2. **Pruebas visuales con Playwright:**
+1. **Generar NPCs por chunk** y asegurar que patrullen los bloques cargados al desplazarse, sin duplicados al reentrar.
+2. **Probar el flujo de comercio en navegador**, idealmente con Playwright: abrir menú cerca de civil, comprar, vender, comprobar límites y cierre con Escape.
+3. **Pruebas visuales con Playwright:**
    - Instalar `@playwright/test` si se quiere automatizar el navegador usando
      `window.__cta` (`teleport`, `drive`, `bench`, `state`, `pick`) y capturar
      FPS reales con ventana enfocada.
-3. **Remoto Git:**
-   - El repo local está en `master` con todo commiteado, pero sin `origin`
-     configurado. Cuando el usuario facilite la URL remota, ejecutar
-     `git remote add origin <url>` y `git push -u origin master`.
+4. **GitHub Pages:** comprobar el primer workflow tras habilitar Pages con fuente GitHub Actions en la configuración del repo.
 
 ## Decisiones registradas
 

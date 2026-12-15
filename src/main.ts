@@ -33,6 +33,10 @@ const hud = {
   money: element('hud-money'),
   wanted: element('hud-wanted'),
 };
+const tradeDialog = element('trade-dialog');
+const tradeBuy = element('trade-buy');
+const tradeSell = element('trade-sell');
+const tradeMessage = element('trade-message');
 
 // ------------------------------------------------------------------ renderer
 
@@ -107,7 +111,62 @@ const npcView = new NpcView(mats);
 scene.add(npcView.root);
 const lootedRooms = new Set<string>();
 
+function renderTrade(): void {
+  tradeBuy.replaceChildren();
+  tradeSell.replaceChildren();
+  for (const item of LOOT_ITEMS) {
+    const row = document.createElement('div');
+    row.className = 'trade-row';
+    const label = document.createElement('span');
+    label.textContent = `${item.name} · $${market.buyPrice(item)}`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Comprar';
+    button.disabled = !wallet.canAfford(market.buyPrice(item)) || !inventory.canAdd(item);
+    button.addEventListener('click', () => {
+      const success = market.buy(wallet, inventory, item);
+      tradeMessage.textContent = success ? `Compraste ${item.name}.` : 'No tienes dinero o espacio suficiente.';
+      renderTrade();
+    });
+    row.append(label, button);
+    tradeBuy.append(row);
+  }
+  const slots = inventory.items();
+  if (slots.length === 0) tradeSell.textContent = 'No tienes objetos para vender.';
+  for (const slot of slots) {
+    const row = document.createElement('div');
+    row.className = 'trade-row';
+    const label = document.createElement('span');
+    label.textContent = `${slot.item.name} ×${slot.qty} · $${market.sellPrice(slot.item)}`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Vender 1';
+    button.addEventListener('click', () => {
+      if (market.sell(wallet, inventory, slot.item, 1)) tradeMessage.textContent = `Vendiste ${slot.item.name}.`;
+      renderTrade();
+    });
+    row.append(label, button);
+    tradeSell.append(row);
+  }
+}
+
+function openTrade(): void {
+  tradeMessage.textContent = 'Compra suministros o vende lo que llevas.';
+  renderTrade();
+  tradeDialog.hidden = false;
+  keys.clear();
+}
+
+function closeTrade(): void {
+  tradeDialog.hidden = true;
+  keys.clear();
+}
+
+element('trade-close').addEventListener('click', closeTrade);
+tradeDialog.addEventListener('click', (event) => { if (event.target === tradeDialog) closeTrade(); });
+
 function interact(): void {
+  if (!tradeDialog.hidden) return;
   const px = player.position.x;
   const pz = player.position.z;
   const building = world.buildingAt(px, pz);
@@ -130,12 +189,9 @@ function interact(): void {
     return;
   }
 
-  // En la calle: vender botín si hay un NPC cerca.
-  const nearNpc = npcs.agents.some((a) => Math.hypot(a.x - px, a.z - pz) < 2.6);
-  if (!nearNpc) return;
-  for (const slot of inventory.items()) {
-    if (market.sell(wallet, inventory, slot.item, 1)) break;
-  }
+  // En la calle, E abre comercio si hay un civil cercano.
+  const nearMerchant = npcs.agents.some((a) => a.role === 'civilian' && Math.hypot(a.x - px, a.z - pz) < 2.6);
+  if (nearMerchant) openTrade();
 }
 
 // ------------------------------------------------------------------- input
@@ -143,6 +199,8 @@ function interact(): void {
 const keys = new Set<string>();
 window.addEventListener('keydown', (event) => {
   keys.add(event.code);
+  if (event.code === 'Escape' && !tradeDialog.hidden) closeTrade();
+  if (!tradeDialog.hidden) return;
   if (event.code === 'KeyR') resetPlayer();
   if (event.code === 'KeyE' && !event.repeat) interact();
 });
