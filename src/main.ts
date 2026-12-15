@@ -104,9 +104,7 @@ const wallet = new Wallet(50);
 const market = new Market();
 const crime = new CrimeTracker();
 const npcs = new NpcManager();
-npcs.spawn(1, [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }], 0, 1.5, 'civilian');
-npcs.spawn(2, [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }], 0, 1.4, 'civilian');
-const police = npcs.spawn(3, [{ x: -16, z: -0.4 }, { x: 16, z: -0.4 }], 0, 1.8, 'police');
+npcs.syncPopulation(world.npcSpawns);
 const npcView = new NpcView(mats);
 scene.add(npcView.root);
 const lootedRooms = new Set<string>();
@@ -180,6 +178,7 @@ function interact(): void {
     // Si hay algún NPC cerca en la calle, puede dar la voz de alarma.
     let witnesses = 0;
     for (const a of npcs.agents) {
+      if (!a.active) continue;
       if (Math.hypot(a.x - px, a.z - pz) < 12) witnesses += 1;
     }
     if (witnesses > 0) {
@@ -190,7 +189,7 @@ function interact(): void {
   }
 
   // En la calle, E abre comercio si hay un civil cercano.
-  const nearMerchant = npcs.agents.some((a) => a.role === 'civilian' && Math.hypot(a.x - px, a.z - pz) < 2.6);
+  const nearMerchant = npcs.agents.some((a) => a.active && a.role === 'civilian' && Math.hypot(a.x - px, a.z - pz) < 2.6);
   if (nearMerchant) openTrade();
 }
 
@@ -278,23 +277,22 @@ function step(dt: number, now: number): void {
     run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
   };
   player.update(dt, input, basis, world);
-  police.behavior = crime.wantedLevel >= 2 ? 'chase' : 'patrol';
+  const px = player.position.x;
+  const pz = player.position.z;
+  world.updateChunks(px, pz);
+  npcs.syncPopulation(world.npcSpawns);
+  const police = npcs.agents.filter((agent) => agent.active && agent.role === 'police');
+  for (const officer of police) officer.behavior = crime.wantedLevel >= 2 ? 'chase' : 'patrol';
   npcs.update(dt, world, player.position.x, player.position.z);
-  if (
-    police.behavior === 'chase' &&
-    Math.hypot(police.x - player.position.x, police.z - player.position.z) < 0.9
-  ) {
+  if (police.some((officer) => officer.behavior === 'chase' && Math.hypot(officer.x - px, officer.z - pz) < 0.9)) {
     wallet.spend(Math.min(wallet.balance, 25));
     crime.heat = 0;
-    police.behavior = 'patrol';
+    for (const officer of police) officer.behavior = 'patrol';
     resetPlayer();
   }
   npcView.sync(npcs.agents, dt);
   crime.decay(dt, 0.8);
 
-  const px = player.position.x;
-  const pz = player.position.z;
-  world.updateChunks(px, pz);
   eye.set(px, player.position.y + 1.15, pz);
   const inside = world.contains(px, pz);
   cuts = world.updateCutaway(px, pz, player.floor, eye, viewDir);
@@ -309,7 +307,7 @@ function step(dt: number, now: number): void {
   sun.target.position.set(sx, 0, sz);
 
   const npcInShadow = npcs.agents.some(
-    (a) => Math.abs(a.x - sx) <= shadowSpan + 2 && Math.abs(a.z - sz) <= shadowSpan + 2,
+    (a) => a.active && Math.abs(a.x - sx) <= shadowSpan + 2 && Math.abs(a.z - sz) <= shadowSpan + 2,
   );
 
   if (

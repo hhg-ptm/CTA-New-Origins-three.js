@@ -3,7 +3,7 @@ import type { Building, BuildingDef } from './building';
 import type { Materials } from '../render/materials';
 import type { CollisionWorld } from '../player/player';
 import { FLOOR_M } from '../config';
-import { buildChunk, chunkCoordsAt, chunkKey, type WorldChunk } from './chunks';
+import { buildChunk, chunkCoordsAt, chunkKey, type ChunkNpcSpawn, type WorldChunk } from './chunks';
 
 /**
  * Barrio inicial en el chunk (0, 0): una hilera jugable mirando a la cámara y
@@ -35,6 +35,7 @@ const ACTIVE_RADIUS = 1;
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
   buildings: Building[] = [];
+  npcSpawns: ChunkNpcSpawn[] = [];
   /** Ids de edificios atenuados para no tapar al jugador. */
   ghostIds: number[] = [];
 
@@ -63,6 +64,7 @@ export class World implements CollisionWorld {
 
     const activeKeys = new Set<string>();
     const nextBuildings: Building[] = [];
+    const nextNpcSpawns: ChunkNpcSpawn[] = [];
 
     for (let dz = -ACTIVE_RADIUS; dz <= ACTIVE_RADIUS; dz += 1) {
       for (let dx = -ACTIVE_RADIUS; dx <= ACTIVE_RADIUS; dx += 1) {
@@ -79,6 +81,7 @@ export class World implements CollisionWorld {
         }
         chunk.root.visible = true;
         nextBuildings.push(...chunk.buildings);
+        nextNpcSpawns.push(...chunk.npcs);
       }
     }
 
@@ -87,6 +90,7 @@ export class World implements CollisionWorld {
     }
 
     this.buildings = nextBuildings;
+    this.npcSpawns = nextNpcSpawns;
     return true;
   }
 

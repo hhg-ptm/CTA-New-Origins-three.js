@@ -16,6 +16,14 @@ export interface WorldChunk {
   cz: number;
   root: THREE.Group;
   buildings: Building[];
+  npcs: ChunkNpcSpawn[];
+}
+
+export interface ChunkNpcSpawn {
+  id: number;
+  role: 'civilian' | 'police';
+  waypoints: { x: number; z: number }[];
+  speed: number;
 }
 
 export function chunkCoordsAt(x: number, z: number): { cx: number; cz: number } {
@@ -61,6 +69,7 @@ export function buildChunk(
   addSidewalk(root, mats, x0 + 1, x0 + CHUNK_W - 1, sidewalkZSouth0, sidewalkZSouth1);
 
   const buildings: Building[] = [];
+  const npcs: ChunkNpcSpawn[] = [];
   if (cx === 0 && cz === 0 && starterDefs) {
     for (const def of [...starterDefs.front, ...starterDefs.back]) {
       const building = new Building(mats, def);
@@ -68,6 +77,11 @@ export function buildChunk(
       root.add(building.root);
     }
     addStarterProps(root, mats);
+    npcs.push(
+      { id: 1, role: 'civilian', speed: 1.5, waypoints: [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }] },
+      { id: 2, role: 'civilian', speed: 1.4, waypoints: [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }] },
+      { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -16, z: -0.4 }, { x: 16, z: -0.4 }] },
+    );
   } else {
     const seed = ((cx * 73856093) ^ (cz * 19349663)) >>> 0;
     const rnd = mulberry32(seed || 1);
@@ -121,9 +135,32 @@ export function buildChunk(
     }
 
     addBlockProps(root, mats, x0, z0, rnd);
+    const npcRnd = mulberry32((seed ^ 0x6d2b79f5) || 1);
+    const idBase = 10_000 + ((cx + 1000) * 2001 + (cz + 1000)) * 3;
+    const west = x0 + 5.5;
+    const east = x0 + CHUNK_W - 5.5;
+    for (let i = 0; i < 2; i += 1) {
+      const laneZ = z0 + 22.2 + i * 4;
+      const reverse = npcRnd() < 0.5;
+      const a = west + npcRnd() * 4;
+      const b = east - npcRnd() * 4;
+      npcs.push({
+        id: idBase + i,
+        role: 'civilian',
+        speed: 1.25 + npcRnd() * 0.45,
+        waypoints: reverse ? [{ x: b, z: laneZ }, { x: a, z: laneZ }] : [{ x: a, z: laneZ }, { x: b, z: laneZ }],
+      });
+    }
+    const policeZ = z0 + 24.2;
+    npcs.push({
+      id: idBase + 2,
+      role: 'police',
+      speed: 1.65,
+      waypoints: [{ x: west, z: policeZ }, { x: east, z: policeZ }],
+    });
   }
 
-  return { key, cx, cz, root, buildings };
+  return { key, cx, cz, root, buildings, npcs };
 }
 
 function addSidewalk(

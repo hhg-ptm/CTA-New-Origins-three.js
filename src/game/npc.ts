@@ -9,6 +9,7 @@ export interface Waypoint {
 
 export interface NpcAgent {
   id: number;
+  active: boolean;
   role: 'civilian' | 'police';
   x: number;
   z: number;
@@ -21,6 +22,7 @@ export interface NpcAgent {
 
 export class NpcManager {
   readonly agents: NpcAgent[] = [];
+  private readonly byId = new Map<number, NpcAgent>();
 
   spawn(
     id: number,
@@ -32,6 +34,7 @@ export class NpcManager {
     const start = waypoints[0] ?? { x: 0, z: 0 };
     const agent: NpcAgent = {
       id,
+      active: true,
       role,
       x: start.x,
       z: start.z,
@@ -42,13 +45,31 @@ export class NpcManager {
       waypointIndex: waypoints.length > 1 ? 1 : 0,
     };
     this.agents.push(agent);
+    this.byId.set(id, agent);
     return agent;
+  }
+
+  /** Mantiene vivos los estados de NPC de chunks ya visitados, pero solo activa
+   * y simula los que pertenecen a los chunks que el mundo tiene cargados. */
+  syncPopulation(spawns: readonly {
+    id: number;
+    role: 'civilian' | 'police';
+    speed: number;
+    waypoints: Waypoint[];
+  }[]): void {
+    for (const agent of this.agents) agent.active = false;
+    for (const spawn of spawns) {
+      let agent = this.byId.get(spawn.id);
+      if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, 0, spawn.speed, spawn.role);
+      agent.active = true;
+    }
   }
 
   alertNear(x: number, z: number, radius: number, behavior: 'alert' | 'flee' = 'flee'): number {
     let count = 0;
     const r2 = radius * radius;
     for (const a of this.agents) {
+      if (!a.active) continue;
       const dx = a.x - x;
       const dz = a.z - z;
       if (dx * dx + dz * dz <= r2) {
@@ -62,6 +83,7 @@ export class NpcManager {
   update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number): void {
     if (dt <= 0) return;
     for (const a of this.agents) {
+      if (!a.active) continue;
       if (a.behavior === 'chase' && threatX !== undefined && threatZ !== undefined) {
         const dx = threatX - a.x;
         const dz = threatZ - a.z;

@@ -35,6 +35,9 @@ export class NpcView {
         this.root.add(visual.root);
       }
 
+      visual.root.visible = agent.active;
+      if (!agent.active) continue;
+
       const dx = agent.x - visual.lastX;
       const dz = agent.z - visual.lastZ;
       const dist = Math.hypot(dx, dz);
