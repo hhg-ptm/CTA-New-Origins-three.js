@@ -222,6 +222,15 @@ function step(dt: number, now: number): void {
   player.update(dt, input, basis, world);
   police.behavior = crime.wantedLevel >= 2 ? 'chase' : 'patrol';
   npcs.update(dt, world, player.position.x, player.position.z);
+  if (
+    police.behavior === 'chase' &&
+    Math.hypot(police.x - player.position.x, police.z - player.position.z) < 0.9
+  ) {
+    wallet.spend(Math.min(wallet.balance, 25));
+    crime.heat = 0;
+    police.behavior = 'patrol';
+    resetPlayer();
+  }
   npcView.sync(npcs.agents, dt);
   crime.decay(dt, 0.8);
 
