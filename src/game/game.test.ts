@@ -93,5 +93,10 @@ describe('Core gameplay systems', () => {
     const beforeX = npc.x;
     for (let i = 0; i < 30; i += 1) npcs.update(1 / 60, world, beforeX - 1, -2);
     expect(npc.x).toBeGreaterThan(beforeX);
+
+    const cop = npcs.spawn(2, [{ x: 10, z: -2 }], 0, 1.8, 'police');
+    cop.behavior = 'chase';
+    for (let i = 0; i < 30; i += 1) npcs.update(1 / 60, world, 0, -2);
+    expect(cop.x).toBeLessThan(10);
   });
 });

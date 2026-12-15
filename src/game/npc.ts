@@ -1,6 +1,6 @@
 import type { CollisionWorld } from '../player/player';
 
-export type NpcBehavior = 'patrol' | 'alert' | 'flee';
+export type NpcBehavior = 'patrol' | 'alert' | 'flee' | 'chase';
 
 export interface Waypoint {
   x: number;
@@ -9,6 +9,7 @@ export interface Waypoint {
 
 export interface NpcAgent {
   id: number;
+  role: 'civilian' | 'police';
   x: number;
   z: number;
   floor: number;
@@ -21,10 +22,17 @@ export interface NpcAgent {
 export class NpcManager {
   readonly agents: NpcAgent[] = [];
 
-  spawn(id: number, waypoints: Waypoint[], floor = 0, speed = 1.6): NpcAgent {
+  spawn(
+    id: number,
+    waypoints: Waypoint[],
+    floor = 0,
+    speed = 1.6,
+    role: 'civilian' | 'police' = 'civilian',
+  ): NpcAgent {
     const start = waypoints[0] ?? { x: 0, z: 0 };
     const agent: NpcAgent = {
       id,
+      role,
       x: start.x,
       z: start.z,
       floor,
@@ -54,6 +62,17 @@ export class NpcManager {
   update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number): void {
     if (dt <= 0) return;
     for (const a of this.agents) {
+      if (a.behavior === 'chase' && threatX !== undefined && threatZ !== undefined) {
+        const dx = threatX - a.x;
+        const dz = threatZ - a.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.75) {
+          const step = Math.min(dist, a.speed * 1.35 * dt);
+          this.moveAgent(a, (dx / dist) * step, (dz / dist) * step, world);
+        }
+        continue;
+      }
+
       if (a.behavior === 'flee' && threatX !== undefined && threatZ !== undefined) {
         const dx = a.x - threatX;
         const dz = a.z - threatZ;

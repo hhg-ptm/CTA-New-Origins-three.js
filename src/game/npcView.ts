@@ -57,7 +57,8 @@ export class NpcView {
 
   private createVisual(agent: NpcAgent): NpcVisual {
     const group = new THREE.Group();
-    const jacketColor = JACKET_COLORS[agent.id % JACKET_COLORS.length]!;
+    const jacketColor =
+      agent.role === 'police' ? 0x1e3554 : JACKET_COLORS[agent.id % JACKET_COLORS.length]!;
     const jacket = this.mats.solid(jacketColor, 0.85);
     const pants = this.mats.solid(0x272b30, 0.92);
     const skin = this.mats.solid(0xc9a078, 0.78);

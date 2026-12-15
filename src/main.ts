@@ -29,6 +29,7 @@ const hud = {
   cut: element('hud-cut'),
   height: element('hud-height'),
   weight: element('hud-weight'),
+  items: element('hud-items'),
   money: element('hud-money'),
   wanted: element('hud-wanted'),
 };
@@ -99,8 +100,9 @@ const wallet = new Wallet(50);
 const market = new Market();
 const crime = new CrimeTracker();
 const npcs = new NpcManager();
-npcs.spawn(1, [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }], 0, 1.5);
-npcs.spawn(2, [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }], 0, 1.4);
+npcs.spawn(1, [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }], 0, 1.5, 'civilian');
+npcs.spawn(2, [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }], 0, 1.4, 'civilian');
+const police = npcs.spawn(3, [{ x: -16, z: -0.4 }, { x: 16, z: -0.4 }], 0, 1.8, 'police');
 const npcView = new NpcView(mats);
 scene.add(npcView.root);
 const lootedRooms = new Set<string>();
@@ -218,6 +220,7 @@ function step(dt: number, now: number): void {
     run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
   };
   player.update(dt, input, basis, world);
+  police.behavior = crime.wantedLevel >= 2 ? 'chase' : 'patrol';
   npcs.update(dt, world, player.position.x, player.position.z);
   npcView.sync(npcs.agents, dt);
   crime.decay(dt, 0.8);
@@ -273,6 +276,8 @@ function updateHud(inside: boolean): void {
   hud.cut.textContent = inside ? (cuts > 0 ? `sí (${cuts})` : 'no') : 'fuera';
   hud.height.textContent = `${player.position.y.toFixed(2)} m`;
   hud.weight.textContent = `${inventory.totalWeight().toFixed(1)} / ${inventory.maxWeightKg} kg`;
+  const list = inventory.items().map((s) => `${s.item.name} ×${s.qty}`);
+  hud.items.textContent = list.length > 0 ? list.join(', ') : 'vacío';
   hud.money.textContent = `$${wallet.balance}`;
   hud.wanted.textContent = `${crime.wantedLevel}`;
 }

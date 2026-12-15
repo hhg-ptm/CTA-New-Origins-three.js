@@ -21,8 +21,8 @@
 - Muebles procedurales por planta (`src/world/furniture.ts`) y marcos/hojas de
   puerta entreabiertas con bisagra (`src/world/building.ts`).
 - **Núcleo de sistemas de juego integrado en escena y HUD** (`src/game/`, `src/main.ts`, `index.html`):
-  - `inventory.ts`, `economy.ts`, `crime.ts`, `npc.ts` y `npcView.ts` (mallas low-poly de NPCs patrullando la calle).
-  - HUD ampliado con `Carga`, `Dinero` y `Búsqueda`.
+  - `inventory.ts`, `economy.ts`, `crime.ts`, `npc.ts` y `npcView.ts` (2 civiles y 1 policía low-poly con persecución cuando `wantedLevel >= 2`).
+  - HUD ampliado con `Carga`, `Objetos`, `Dinero` y `Búsqueda`.
   - Tecla `E` para saquear habitaciones (con reporte de robo si hay NPCs cerca) y vender botín a NPCs en la calle.
 - **Suite Vitest (`npm test`)**: 4 archivos, 11 pruebas pasando (`building.test.ts`,
   `chunks.test.ts`, `player.test.ts`, `game.test.ts`).
@@ -34,9 +34,8 @@
 Si retomas este proyecto, aquí es exactamente donde quedó:
 
 1. **Ampliar la jugabilidad sobre `src/game/`:**
-   - Añadir panel/lista visual del inventario y diálogo de tienda con NPCs.
+   - Añadir diálogo de compra/venta con NPCs y consecuencia al ser alcanzado por la policía.
    - Generar NPCs por chunk en `chunks.ts` al entrar en nuevos bloques de ciudad.
-   - Añadir patrullas policiales cuando `crime.wantedLevel >= 2`.
 2. **Pruebas visuales con Playwright:**
    - Instalar `@playwright/test` si se quiere automatizar el navegador usando
      `window.__cta` (`teleport`, `drive`, `bench`, `state`, `pick`) y capturar
