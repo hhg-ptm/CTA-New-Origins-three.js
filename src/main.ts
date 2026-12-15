@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
@@ -89,6 +90,20 @@ scene.add(new THREE.AmbientLight(0x8899aa, 0.25));
 const mats = new Materials();
 const world = new World(mats);
 scene.add(world.root);
+new GLTFLoader().load(
+  `${import.meta.env.BASE_URL}models/shop-awning.glb`,
+  ({ scene: awning }) => {
+    awning.name = 'blender-shop-awning';
+    awning.position.set(-1.5, 0, -5.08);
+    awning.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+    });
+    world.root.add(awning);
+  },
+);
 
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z);

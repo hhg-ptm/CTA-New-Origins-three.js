@@ -45,6 +45,14 @@ retirada en Steam; se usa como referencia descriptiva, no como dependencia.
 5. **Calidad**: capturas comparables, revisión en navegador, rendimiento y
    pruebas de regresión para cada chunk/edificio.
 
+## Pase visual en curso
+
+- Integrado un toldo rayado original, modelado en Blender 5.2 y exportado como
+  `public/models/shop-awning.glb`, sobre la puerta de la casa central.
+- El modelo se crea desde `tools/create_shop_awning.py` y se carga con GLTFLoader.
+- Próxima iteración: revisar encaje/tamaño en el navegador; después añadir
+  relieve y variación a fachadas, y utilería exterior propia de un comercio.
+
 ## Decisiones pendientes
 
 - Zona inicial: casco antiguo, ensanche u otra zona de Cáceres.
