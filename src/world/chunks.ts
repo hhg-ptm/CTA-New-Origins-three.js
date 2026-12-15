@@ -276,6 +276,7 @@ function addStarterProps(root: THREE.Group, mats: Materials): void {
 /** Árbol ornamental low-poly. La copa usa pocas piezas y materiales cacheados. */
 function addStreetTree(root: THREE.Group, mats: Materials, x: number, z: number, scale: number): void {
   const tree = new THREE.Group();
+  tree.name = 'wind-tree';
   tree.position.set(x, 0, z);
   tree.scale.setScalar(scale);
   const trunk = new THREE.Mesh(
@@ -288,17 +289,24 @@ function addStreetTree(root: THREE.Group, mats: Materials, x: number, z: number,
   tree.add(trunk);
 
   const foliage = mats.solid(0x536b42, 0.95);
+  const crownPivot = new THREE.Group();
+  crownPivot.name = 'wind-crown';
+  crownPivot.position.y = 1.45;
+  crownPivot.userData.windPhase = Math.abs(x * 13.7 + z * 5.3) % (Math.PI * 2);
+  tree.add(crownPivot);
   for (const [px, py, pz, radius] of [
-    [0, 2.05, 0, 0.83],
-    [-0.38, 2.47, 0.08, 0.62],
-    [0.4, 2.42, -0.06, 0.66],
-    [0.02, 2.88, 0.02, 0.52],
+    [0, 0.6, 0, 0.83],
+    [-0.38, 1.02, 0.08, 0.62],
+    [0.4, 0.97, -0.06, 0.66],
+    [0.02, 1.43, 0.02, 0.52],
   ]) {
     const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 1), foliage);
     crown.position.set(px, py, pz);
-    crown.castShadow = true;
+    // La copa oscila; mantenerla fuera del shadow map evita que sus sombras
+    // queden desfasadas entre las actualizaciones discretas del sol.
+    crown.castShadow = false;
     crown.receiveShadow = true;
-    tree.add(crown);
+    crownPivot.add(crown);
   }
   root.add(tree);
 }

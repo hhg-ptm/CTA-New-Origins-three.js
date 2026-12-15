@@ -42,6 +42,7 @@ export class World implements CollisionWorld {
   private readonly mats: Materials;
   private readonly sample = new THREE.Vector3();
   private readonly chunks = new Map<string, WorldChunk>();
+  private readonly windPivots: { node: THREE.Group; phase: number }[] = [];
   private activeCenterKey = '';
 
   constructor(mats: Materials) {
@@ -78,6 +79,11 @@ export class World implements CollisionWorld {
           chunk = buildChunk(nx, nz, this.mats, { front: FRONT, back: BACK });
           this.chunks.set(key, chunk);
           this.root.add(chunk.root);
+          chunk.root.traverse((node) => {
+            if (node instanceof THREE.Group && node.name === 'wind-crown') {
+              this.windPivots.push({ node, phase: Number(node.userData.windPhase) || 0 });
+            }
+          });
         }
         chunk.root.visible = true;
         nextBuildings.push(...chunk.buildings);
@@ -98,6 +104,16 @@ export class World implements CollisionWorld {
     let count = 0;
     for (const chunk of this.chunks.values()) if (chunk.root.visible) count += 1;
     return count;
+  }
+
+  /** Balanceo ligero de copas: las raíces siguen quietas y cada árbol lleva
+   * una fase estable para evitar que todo el arbolado se mueva al unísono. */
+  updateWind(timeSeconds: number): void {
+    for (const { node, phase } of this.windPivots) {
+      if (!node.visible) continue;
+      node.rotation.z = Math.sin(timeSeconds * 0.72 + phase) * 0.035;
+      node.rotation.x = Math.sin(timeSeconds * 0.48 + phase * 1.7) * 0.018;
+    }
   }
 
   // ---------------------------------------------------------------- consulta

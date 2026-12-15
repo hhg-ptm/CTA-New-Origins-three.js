@@ -260,6 +260,7 @@ function frame(): void {
 }
 
 function step(dt: number, now: number): void {
+  world.updateWind(now / 1000);
   // El canvas manda: si la ventana cambia de tamaño sin disparar `resize`,
   // la frustum se recalcula igualmente (evita vistas "zoom" fantasma).
   const width = viewport.clientWidth;
