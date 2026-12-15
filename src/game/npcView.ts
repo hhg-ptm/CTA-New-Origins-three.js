@@ -45,6 +45,11 @@ export class NpcView {
       visual.lastZ = agent.z;
 
       visual.root.position.set(agent.x, 0, agent.z);
+      if (!agent.alive) {
+        visual.root.rotation.x = Math.PI / 2;
+        visual.root.position.y = 0.1;
+        continue;
+      }
       if (dist > 1e-4) {
         visual.root.rotation.y = Math.atan2(dx, dz);
         visual.phase += dt * (agent.behavior === 'flee' ? 14 : 8);

@@ -112,6 +112,7 @@ npcs.syncPopulation(world.npcSpawns);
 const npcView = new NpcView(mats);
 scene.add(npcView.root);
 const lootedRooms = new Set<string>();
+let attackReadyAt = 0;
 
 function renderTrade(): void {
   tradeBuy.replaceChildren();
@@ -183,7 +184,7 @@ function interact(): void {
     // Si hay algún NPC cerca en la calle, puede dar la voz de alarma.
     let witnesses = 0;
     for (const a of npcs.agents) {
-      if (!a.active) continue;
+      if (!a.active || !a.alive) continue;
       if (Math.hypot(a.x - px, a.z - pz) < 12) witnesses += 1;
     }
     if (witnesses > 0) {
@@ -194,8 +195,24 @@ function interact(): void {
   }
 
   // En la calle, E abre comercio si hay un civil cercano.
-  const nearMerchant = npcs.agents.some((a) => a.active && a.role === 'civilian' && Math.hypot(a.x - px, a.z - pz) < 2.6);
+  const nearMerchant = npcs.agents.some((a) => a.active && a.alive && a.role === 'civilian' && Math.hypot(a.x - px, a.z - pz) < 2.6);
   if (nearMerchant) openTrade();
+}
+
+function attack(): void {
+  if (vehicle.occupied || !tradeDialog.hidden) return;
+  const now = performance.now();
+  if (now < attackReadyAt) return;
+  attackReadyAt = now + 650;
+  const px = player.position.x;
+  const pz = player.position.z;
+  const target = npcs.damageNearest(px, pz, 1.8, 35);
+  if (!target) return;
+  const witnesses = npcs.agents.filter(
+    (agent) => agent.active && agent.alive && Math.hypot(agent.x - px, agent.z - pz) < 12,
+  ).length;
+  crime.report('assault', witnesses, px, pz, now / 1000);
+  npcs.alertNear(px, pz, 12, 'flee');
 }
 
 function toggleVehicle(): void {
@@ -222,6 +239,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     toggleVehicle();
   }
+  if (event.code === 'KeyQ' && !event.repeat) attack();
   if (event.code === 'Space' && vehicle.occupied) event.preventDefault();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
@@ -385,7 +403,10 @@ function updateHud(inside: boolean): void {
   hud.wanted.textContent = `${crime.wantedLevel}`;
   hud.action.textContent = vehicle.occupied
     ? Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir' : 'F salir'
-    : vehicle.canEnter(player.position.x, player.position.z) ? 'F entrar al coche' : '—';
+    : vehicle.canEnter(player.position.x, player.position.z) ? 'F entrar al coche'
+    : npcs.agents.some((agent) => agent.active && agent.alive && Math.hypot(agent.x - player.position.x, agent.z - player.position.z) < 1.8)
+      ? 'Q golpear'
+      : '—';
 }
 
 // --------------------------------------------------------------- redimension

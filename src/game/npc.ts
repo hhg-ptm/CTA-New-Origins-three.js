@@ -10,6 +10,8 @@ export interface Waypoint {
 export interface NpcAgent {
   id: number;
   active: boolean;
+  alive: boolean;
+  health: number;
   role: 'civilian' | 'police';
   x: number;
   z: number;
@@ -35,6 +37,8 @@ export class NpcManager {
     const agent: NpcAgent = {
       id,
       active: true,
+      alive: true,
+      health: 100,
       role,
       x: start.x,
       z: start.z,
@@ -69,7 +73,7 @@ export class NpcManager {
     let count = 0;
     const r2 = radius * radius;
     for (const a of this.agents) {
-      if (!a.active) continue;
+      if (!a.active || !a.alive) continue;
       const dx = a.x - x;
       const dz = a.z - z;
       if (dx * dx + dz * dz <= r2) {
@@ -80,10 +84,30 @@ export class NpcManager {
     return count;
   }
 
+  damageNearest(x: number, z: number, range: number, damage: number): NpcAgent | null {
+    let target: NpcAgent | null = null;
+    let closest = range;
+    for (const agent of this.agents) {
+      if (!agent.active || !agent.alive) continue;
+      const distance = Math.hypot(agent.x - x, agent.z - z);
+      if (distance < closest) {
+        target = agent;
+        closest = distance;
+      }
+    }
+    if (target) {
+      target.health = Math.max(0, target.health - damage);
+      if (target.health === 0) target.alive = false;
+      else target.behavior = 'flee';
+    }
+    return target;
+  }
+
   update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number): void {
     if (dt <= 0) return;
     for (const a of this.agents) {
       if (!a.active) continue;
+      if (!a.alive) continue;
       if (a.behavior === 'chase' && threatX !== undefined && threatZ !== undefined) {
         const dx = threatX - a.x;
         const dz = threatZ - a.z;
