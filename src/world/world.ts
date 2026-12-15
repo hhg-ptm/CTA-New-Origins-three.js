@@ -3,7 +3,17 @@ import type { Building, BuildingDef } from './building';
 import type { Materials } from '../render/materials';
 import type { CollisionWorld } from '../player/player';
 import { FLOOR_M } from '../config';
-import { buildChunk, chunkCoordsAt, chunkKey, type ChunkNpcSpawn, type WorldChunk } from './chunks';
+import {
+  buildChunk,
+  chunkCoordsAt,
+  chunkKey,
+  CHUNK_D,
+  CHUNK_ORIGIN_X,
+  CHUNK_ORIGIN_Z,
+  CHUNK_W,
+  type ChunkNpcSpawn,
+  type WorldChunk,
+} from './chunks';
 
 /**
  * Barrio inicial en el chunk (0, 0): una hilera jugable mirando a la cámara y
@@ -29,8 +39,8 @@ export const SPAWN = { x: 0.4, z: -2.6 } as const;
 /** Alturas del cuerpo que se usan para decidir si una casa tapa al jugador. */
 const BODY_SAMPLES = [0.08, 0.5, 0.95, 1.4, 1.78] as const;
 
-/** Radio de chunks activos alrededor del jugador (1 => rejilla 3×3). */
-const ACTIVE_RADIUS = 1;
+/** Escenario de pruebas acotado: por ahora solo se juega el chunk inicial. */
+const ACTIVE_RADIUS = 0;
 
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
@@ -134,6 +144,11 @@ export class World implements CollisionWorld {
   }
 
   collide(x: number, z: number, radius: number, floor: number): boolean {
+    const minX = CHUNK_ORIGIN_X;
+    const maxX = minX + CHUNK_W;
+    const minZ = CHUNK_ORIGIN_Z;
+    const maxZ = minZ + CHUNK_D;
+    if (x - radius < minX || x + radius > maxX || z - radius < minZ || z + radius > maxZ) return true;
     for (const b of this.buildings) if (b.collide(x, z, radius, floor)) return true;
     for (const chunk of this.chunks.values()) {
       if (!chunk.root.visible) continue;

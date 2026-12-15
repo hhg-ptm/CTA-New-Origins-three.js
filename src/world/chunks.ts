@@ -282,11 +282,11 @@ function addStarterProps(root: THREE.Group, mats: Materials, obstacles: WorldObs
 /** Área compacta de aparcamiento para el espacio de pruebas inicial. */
 function addStarterParking(root: THREE.Group, mats: Materials, obstacles: WorldObstacle[]): void {
   const lot = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 7),
+    new THREE.PlaneGeometry(6.3, 6.5),
     mats.asphalt,
   );
   lot.rotation.x = -Math.PI / 2;
-  lot.position.set(6, -0.047, 8.2);
+  lot.position.set(14, -0.047, -0.5);
   lot.receiveShadow = true;
   root.add(lot);
 
@@ -298,17 +298,17 @@ function addStarterParking(root: THREE.Group, mats: Materials, obstacles: WorldO
     root.add(mark);
   };
 
-  // Cuatro plazas en una sola hilera para mantener el parking dentro del encuadre.
-  const bayWidth = 3.4;
-  const startX = -0.8;
-  for (let i = 0; i <= 4; i += 1) {
+  // Dos plazas, dentro del chunk y al borde de la calle inicial.
+  const bayWidth = 3.15;
+  const startX = 10.85;
+  for (let i = 0; i <= 2; i += 1) {
     const x = startX + i * bayWidth;
-    stripe(0.055, 6.0, x, 8.2);
+    stripe(0.055, 5.7, x, -0.5);
   }
-  stripe(13.6, 0.055, 6, 5.2);
-  stripe(13.6, 0.055, 6, 11.2);
-  addParkedCar(root, mats, 4.3, 8.2);
-  obstacles.push({ x0: 3.25, x1: 5.35, z0: 6.0, z1: 10.4 });
+  stripe(6.3, 0.055, 14, -3.35);
+  stripe(6.3, 0.055, 14, 2.35);
+  addParkedCar(root, mats, 12.425, -0.5);
+  obstacles.push({ x0: 11.375, x1: 13.475, z0: -2.7, z1: 1.7 });
 }
 
 function addParkedCar(root: THREE.Group, mats: Materials, x: number, z: number): void {

@@ -5,8 +5,8 @@
 - Proyecto Vite + TypeScript + three 0.187 en la raíz del repositorio.
 - Cámara ortográfica isométrica (45°/30°, 90,51 px/m) con seguimiento y zoom.
 - **Mundo por chunks deterministas** (`src/world/chunks.ts`, `src/world/world.ts`):
-  chunks de 44×32 m en rejilla activa 3×3 (`ACTIVE_RADIUS = 1`) alrededor del
-  jugador; el chunk `(0, 0)` conserva el barrio de prueba original.
+  chunks de 44×32 m; el prototipo actual está limitado al chunk `(0, 0)` para
+  mantener un espacio de pruebas pequeño, con límite físico en sus bordes.
 - **Sombras optimizadas** (`src/main.ts`): frustum 28×28 m a 1024 px, ajuste al
   texel (`shadowTexel`) y `shadowMap.autoUpdate = false` con actualización bajo
   demanda.
@@ -25,7 +25,8 @@
   - HUD ampliado con `Carga`, `Objetos`, `Dinero` y `Búsqueda`.
   - Tecla `E` para saquear habitaciones (con reporte de robo si hay NPCs cerca) y vender botín a NPCs en la calle.
 - **Diálogo de comercio**: `E` junto a un civil abre opciones explícitas de compra/venta con precios, restricciones por dinero y capacidad de carga; `Esc` cierra el panel.
-- **NPCs por chunk**: cada chunk generado crea dos civiles y un policía con rutas deterministas; se simulan/renderizan solo los NPCs de la rejilla activa. Sus agentes persisten al descargar un chunk, por lo que reentrar no los duplica ni reinicia su estado.
+- **NPCs por chunk**: los chunks generados crean dos civiles y un policía con rutas deterministas; la población se activa por chunk. El prototipo ahora restringe el movimiento al bloque inicial.
+- **Parking de pruebas**: dos plazas compactas al borde este de la calle inicial con un coche estacionado y colisión. Todo queda dentro del chunk inicial para evitar edificios superpuestos.
 - **Publicación web preparada, pendiente de habilitación**: Vite usa la base de GitHub Pages del repo y `.github/workflows/pages.yml` compila `dist/`. Consultado Actions: los dos runs compilaron bien, pero el despliegue falló porque GitHub Pages aún no está habilitado para el repo; el enlace publicado responde 404. Activar Settings → Pages → Build and deployment → GitHub Actions y volver a ejecutar el workflow.
 - **Suite Vitest (`npm test`)**: 4 archivos, 11 pruebas pasando (`building.test.ts`,
   `chunks.test.ts`, `player.test.ts`, `game.test.ts`).
@@ -36,7 +37,7 @@
 
 Si retomas este proyecto, aquí es exactamente donde quedó:
 
-1. **Validación jugable de población por chunk**: comprobar rutas de los NPCs en chunks vecinos, su aparición/desaparición en el radio activo y reentrada sin duplicados. Añadir cobertura automatizada si se habilitan pruebas.
+1. **Movilidad de vehículo**: permitir entrar y salir del coche del parking y conducirlo con aceleración, dirección, colisiones y cámara de seguimiento.
 2. **Probar el flujo de comercio en navegador**, idealmente con Playwright: abrir menú cerca de civil, comprar, vender, comprobar límites y cierre con Escape.
 3. **Pruebas visuales con Playwright:**
    - Instalar `@playwright/test` si se quiere automatizar el navegador usando
