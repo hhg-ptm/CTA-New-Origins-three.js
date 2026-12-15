@@ -211,6 +211,7 @@ function addBlockProps(
 
   addStreetTree(root, mats, x0 + 3.2, z0 + 28.5, 0.9);
   addStreetTree(root, mats, x0 + CHUNK_W - 3.2, z0 + 28.5, 1.05);
+  addGrassVerge(root, mats, x0 + CHUNK_W / 2, z0 + 30.7, rnd);
 
   for (let x = x0 + 6; x < x0 + CHUNK_W - 5; x += 8) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 4.1, 8), metal);
@@ -238,6 +239,9 @@ function addStarterProps(root: THREE.Group, mats: Materials): void {
 
   addStreetTree(root, mats, -18.5, 3.35, 0.9);
   addStreetTree(root, mats, 18.5, 3.35, 1.05);
+  const vergeRng = mulberry32(84021);
+  addGrassVerge(root, mats, -15.5, 5.7, vergeRng);
+  addGrassVerge(root, mats, 15.5, 5.7, vergeRng);
 
   // Farolas a lo largo de la acera norte.
   for (const x of [-13.5, -6.5, 0.5, 7.5, 14.5]) {
@@ -309,4 +313,39 @@ function addStreetTree(root: THREE.Group, mats: Materials, x: number, z: number,
     crownPivot.add(crown);
   }
   root.add(tree);
+}
+
+/** Bordes de césped roto con arbustos bajos, inspirados en la referencia visual. */
+function addGrassVerge(root: THREE.Group, mats: Materials, x: number, z: number, rnd: () => number): void {
+  const shape = new THREE.Shape();
+  shape.moveTo(-2.2, -0.5);
+  shape.lineTo(-1.65, -0.72);
+  shape.lineTo(-0.9, -0.62);
+  shape.lineTo(-0.2, -0.78);
+  shape.lineTo(0.65, -0.56);
+  shape.lineTo(1.45, -0.72);
+  shape.lineTo(2.15, -0.42);
+  shape.lineTo(1.95, 0.38);
+  shape.lineTo(1.1, 0.62);
+  shape.lineTo(0.15, 0.5);
+  shape.lineTo(-0.7, 0.7);
+  shape.lineTo(-1.6, 0.46);
+  shape.closePath();
+  const patch = new THREE.Mesh(new THREE.ShapeGeometry(shape), mats.surface('grass', 1, 1));
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.set(x, 0.012, z);
+  patch.receiveShadow = true;
+  root.add(patch);
+
+  const shrubMat = mats.solid(0x59683c, 0.98);
+  const shrubLight = mats.solid(0x71814b, 0.98);
+  const count = 3 + Math.floor(rnd() * 3);
+  for (let i = 0; i < count; i += 1) {
+    const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22 + rnd() * 0.16, 1), i % 2 ? shrubMat : shrubLight);
+    shrub.position.set(x + (rnd() - 0.5) * 3.6, 0.18, z + (rnd() - 0.5) * 0.7);
+    shrub.scale.y = 0.72 + rnd() * 0.45;
+    shrub.castShadow = true;
+    shrub.receiveShadow = true;
+    root.add(shrub);
+  }
 }

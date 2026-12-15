@@ -3,6 +3,7 @@ import {
   asphaltTexture,
   ceilingTexture,
   concreteTexture,
+  grassTexture,
   plasterTexture,
   roofTileTexture,
   woodFloorTexture,
@@ -20,6 +21,7 @@ export type Surface =
   | 'concrete'
   | 'ceiling'
   | 'roofTile'
+  | 'grass'
   | 'door'
   | 'metal'
   | 'dark';
@@ -44,6 +46,7 @@ export class Materials {
       concrete: concreteTexture(),
       ceiling: ceilingTexture(),
       roofTile: roofTileTexture(),
+      grass: grassTexture(2),
       asphalt: asphaltTexture(1, 1),
     };
 
