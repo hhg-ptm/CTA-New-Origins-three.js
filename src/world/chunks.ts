@@ -239,9 +239,7 @@ function addStarterProps(root: THREE.Group, mats: Materials): void {
 
   addStreetTree(root, mats, -18.5, 3.35, 0.9);
   addStreetTree(root, mats, 18.5, 3.35, 1.05);
-  const vergeRng = mulberry32(84021);
-  addGrassVerge(root, mats, -15.5, 5.7, vergeRng);
-  addGrassVerge(root, mats, 15.5, 5.7, vergeRng);
+  addStarterParking(root, mats);
 
   // Farolas a lo largo de la acera norte.
   for (const x of [-13.5, -6.5, 0.5, 7.5, 14.5]) {
@@ -275,6 +273,38 @@ function addStarterProps(root: THREE.Group, mats: Materials): void {
   // Alcantarillas.
   propBox(root, 0.6, 0.06, 0.6, -6.2, 0.0, -0.6, metal);
   propBox(root, 0.6, 0.06, 0.6, 6.8, 0.0, 1.2, metal);
+}
+
+/** Área de aparcamiento de prueba con pintura desgastada y plazas amplias. */
+function addStarterParking(root: THREE.Group, mats: Materials): void {
+  const lot = new THREE.Mesh(
+    new THREE.PlaneGeometry(30, 10),
+    mats.asphalt,
+  );
+  lot.rotation.x = -Math.PI / 2;
+  lot.position.set(0, -0.047, 10.8);
+  lot.receiveShadow = true;
+  root.add(lot);
+
+  const paint = mats.solid(0xc8c2ad, 0.95);
+  const stripe = (w: number, d: number, x: number, z: number): void => {
+    const mark = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, d), paint);
+    mark.position.set(x, -0.038, z);
+    mark.receiveShadow = true;
+    root.add(mark);
+  };
+
+  // Dos hileras de cuatro plazas, separadas por un pasillo de circulación.
+  const bayWidth = 3.4;
+  const startX = -13.6;
+  for (let i = 0; i <= 8; i += 1) {
+    const x = startX + i * bayWidth;
+    stripe(0.055, 4.1, x, 8.25);
+    stripe(0.055, 4.1, x, 13.35);
+  }
+  stripe(27.2, 0.055, 0, 6.2);
+  stripe(27.2, 0.055, 0, 10.3);
+  stripe(27.2, 0.055, 0, 15.4);
 }
 
 /** Árbol ornamental low-poly. La copa usa pocas piezas y materiales cacheados. */
