@@ -34,6 +34,13 @@ def pivot(name, z, x=0):
     o.location = (x, 0, z)
     return o
 
+def child_pivot(name, parent, x, z):
+    o = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(o)
+    o.parent = parent
+    o.location = (x, 0, z)
+    return o
+
 def ellipsoid(name, parent, loc, scale, material, segments=12, rings=8):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, location=(0, 0, 0))
     o = bpy.context.object
@@ -83,36 +90,90 @@ loft('Jacket and pelvis', torso, [
     (0.25, 0, 0, 0.175, 0.125), (0.38, 0, 0, 0.20, 0.135),
     (0.53, 0, 0, 0.245, 0.15), (0.63, 0, 0, 0.23, 0.14),
 ], coat, 16)
-head = pivot('HeadPivot', 1.43)
+head = child_pivot('HeadPivot', torso, 0, 0.67)
 ellipsoid('Neck', torso, (0, 0, 0.62), (0.075, 0.07, 0.11), skin)
 loft('Head', head, [
     (0.02, 0, 0, 0.078, 0.082), (0.07, 0, 0, 0.105, 0.105),
     (0.17, 0, -0.004, 0.125, 0.12), (0.25, 0, -0.01, 0.11, 0.11),
     (0.31, 0, -0.012, 0.075, 0.08),
 ], skin, 14)
-loft('Hair cap', head, [(0.235, 0, -0.005, 0.112, 0.11), (0.28, 0, -0.005, 0.12, 0.115), (0.34, 0, -0.005, 0.09, 0.09), (0.365, 0, -0.005, 0.025, 0.025)], hair, 14)
-# Face points toward local +Y in Blender; facial details stay small and subtle.
-ellipsoid('Nose', head, (0, 0.106, 0.14), (0.018, 0.025, 0.025), skin, 8, 6)
+def scalp_cap(parent):
+    segments = 24
+    # Follow the head's crown rings closely, covering its flat top while the
+    # front hairline stays high and the back falls toward the nape.
+    rings = [(0.316, 0.079, 0.083), (0.305, 0.091, 0.093), (0.285, 0.103, 0.105),
+             (0.26, 0.115, 0.116), (0.235, 0.12, 0.12), (0.215, 0.119, 0.118)]
+    verts = []
+    faces = []
+    for z, rx, ry in rings:
+        for i in range(segments):
+            a = 2 * math.pi * i / segments
+            front = max(0, math.sin(a))
+            back = max(0, -math.sin(a))
+            hairline_z = z + 0.035 * front ** 2 - 0.018 * back ** 2
+            # Offset slightly beyond the skull to prevent z-fighting.
+            verts.append((rx * math.cos(a), -0.006 + ry * math.sin(a), hairline_z + 0.003))
+    # Ring order runs from the crown down. Keep the lower hairline open so it
+    # sits directly against the skull instead of making a dark forehead flap.
+    for r in range(len(rings) - 1):
+        for i in range(segments):
+            a = r * segments + i
+            b = r * segments + (i + 1) % segments
+            c = (r + 1) * segments + (i + 1) % segments
+            d = (r + 1) * segments + i
+            faces.append((a, d, c, b))
+    faces.append(tuple(range(segments)))
+    mesh = bpy.data.meshes.new('Scalp cap mesh')
+    mesh.from_pydata(verts, [], faces)
+    mesh.materials.append(hair)
+    mesh.update()
+    obj = bpy.data.objects.new('Scalp cap', mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.parent = parent
+    for poly in mesh.polygons: poly.use_smooth = True
+
+scalp_cap(head)
+# Face points toward local +Y in Blender. Add separate, low-profile features
+# so the face reads from the front without turning into a toy-like mask.
+for sx in (-1, 1):
+    ellipsoid('Ear', head, (sx * 0.119, 0.002, 0.145), (0.022, 0.026, 0.038), skin, 10, 7)
+    ellipsoid('Eye', head, (sx * 0.044, 0.111, 0.184), (0.014, 0.009, 0.011), hair, 10, 6)
+    ellipsoid('Brow', head, (sx * 0.044, 0.108, 0.207), (0.024, 0.007, 0.008), hair, 10, 6)
+ellipsoid('Nose', head, (0, 0.121, 0.146), (0.019, 0.025, 0.032), skin, 10, 7)
+ellipsoid('Mouth', head, (0, 0.104, 0.104), (0.022, 0.006, 0.006), hair, 10, 6)
 
 for sx, name in ((-1, 'ArmLeft'), (1, 'ArmRight')):
-    arm = pivot(name, 1.27, sx * 0.25)
-    loft('Sleeve and forearm', arm, [
-        (0.02, 0, 0, 0.075, 0.078), (-0.12, 0, 0.005, 0.086, 0.085),
-        (-0.28, 0, 0.012, 0.067, 0.068), (-0.43, 0, 0.02, 0.052, 0.055),
-    ], coat, 10)
-    ellipsoid('Hand', arm, (0, 0.025, -0.48), (0.047, 0.05, 0.06), skin, 10, 6)
+    side = 'Left' if sx < 0 else 'Right'
+    arm = child_pivot(name, torso, sx * 0.25, 0.51)
+    loft('Upper sleeve', arm, [
+        (0.025, 0, 0, 0.077, 0.079), (-0.08, 0, 0.003, 0.087, 0.087),
+        (-0.20, 0, 0.008, 0.071, 0.073), (-0.245, 0, 0.01, 0.062, 0.064),
+    ], coat, 14)
+    elbow = child_pivot('Elbow' + side, arm, 0, -0.235)
+    ellipsoid('Elbow joint', elbow, (0, 0.008, 0), (0.061, 0.064, 0.061), coat, 12, 8)
+    loft('Forearm sleeve', elbow, [
+        (0.015, 0, 0.008, 0.061, 0.064), (-0.08, 0, 0.014, 0.066, 0.067),
+        (-0.20, 0, 0.02, 0.052, 0.055), (-0.245, 0, 0.02, 0.045, 0.049),
+    ], coat_light, 14)
+    ellipsoid('Hand', elbow, (0, 0.025, -0.285), (0.043, 0.05, 0.054), skin, 10, 7)
 
 for sx, name in ((-1, 'LegLeft'), (1, 'LegRight')):
+    side = 'Left' if sx < 0 else 'Right'
     leg = pivot(name, 0.78, sx * 0.11)
-    loft('Trouser leg', leg, [
-        (0.02, 0, 0, 0.095, 0.105), (-0.16, 0, 0, 0.105, 0.11),
-        (-0.34, 0, 0.005, 0.083, 0.09), (-0.51, 0, 0, 0.068, 0.075),
-        (-0.66, 0, 0, 0.065, 0.072),
-    ], pants, 10)
-    loft('Boot', leg, [
-        (-0.77, 0, 0.055, 0.055, 0.105), (-0.75, 0, 0.055, 0.075, 0.14),
-        (-0.70, 0, 0.025, 0.074, 0.125), (-0.65, 0, 0, 0.064, 0.085),
-    ], boots, 10)
+    loft('Thigh trouser', leg, [
+        (0.02, 0, 0, 0.095, 0.105), (-0.12, 0, 0, 0.105, 0.11),
+        (-0.27, 0, 0.004, 0.084, 0.09), (-0.34, 0, 0.004, 0.071, 0.077),
+    ], pants, 14)
+    knee = child_pivot('Knee' + side, leg, 0, -0.33)
+    ellipsoid('Knee joint', knee, (0, 0.004, 0), (0.073, 0.079, 0.073), pants, 12, 8)
+    loft('Calf trouser', knee, [
+        (0.015, 0, 0.004, 0.071, 0.077), (-0.11, 0, 0.004, 0.076, 0.079),
+        (-0.24, 0, 0, 0.062, 0.068), (-0.34, 0, 0, 0.058, 0.064),
+    ], pants, 14)
+    loft('Boot', knee, [
+        (-0.44, 0, 0.055, 0.055, 0.105), (-0.42, 0, 0.055, 0.075, 0.14),
+        (-0.37, 0, 0.025, 0.074, 0.125), (-0.33, 0, 0, 0.062, 0.08),
+    ], boots, 12)
 
 bpy.ops.object.select_all(action='DESELECT')
 for o in bpy.context.scene.objects:

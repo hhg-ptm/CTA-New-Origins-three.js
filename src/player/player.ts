@@ -40,7 +40,10 @@ export class Player {
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
   private importedSilhouette: THREE.Group | null = null;
-  private rig: Partial<Record<'TorsoPivot' | 'HeadPivot' | 'ArmLeft' | 'ArmRight' | 'LegLeft' | 'LegRight', THREE.Object3D>> = {};
+  private rig: Partial<Record<
+    'TorsoPivot' | 'HeadPivot' | 'ArmLeft' | 'ArmRight' | 'LegLeft' | 'LegRight'
+    | 'ElbowLeft' | 'ElbowRight' | 'KneeLeft' | 'KneeRight', THREE.Object3D
+  >> = {};
 
   constructor(mats: Materials) {
     this.root.name = 'player';
@@ -166,7 +169,10 @@ export class Player {
         node.castShadow = true;
         node.receiveShadow = true;
       }
-      if (['TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight'].includes(node.name)) {
+      if ([
+        'TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight',
+        'ElbowLeft', 'ElbowRight', 'KneeLeft', 'KneeRight',
+      ].includes(node.name)) {
         this.rig[node.name as keyof typeof this.rig] = node;
       }
     });
@@ -270,7 +276,7 @@ export class Player {
     this.root.rotation.y = this.yaw;
 
     const pace = Math.min(1, this.velocity.length() / PLAYER.run);
-    const swing = moving ? 0.12 + pace * 0.5 : 0.06;
+    const swing = moving ? 0.16 + pace * 0.42 : 0;
     this.legL.rotation.x = Math.sin(this.phase) * swing;
     this.legR.rotation.x = -Math.sin(this.phase) * swing;
     this.armL.rotation.x = -Math.sin(this.phase) * swing * 0.8;
@@ -288,7 +294,10 @@ export class Player {
     const torsoRig = this.rig.TorsoPivot;
     if (torsoRig) torsoRig.rotation.x = moving ? -pace * 0.08 : 0;
     const headRig = this.rig.HeadPivot;
-    if (headRig) headRig.rotation.x = moving ? pace * 0.025 : 0;
+    if (headRig) {
+      headRig.rotation.x = moving ? pace * 0.035 - Math.abs(Math.sin(this.phase)) * 0.015 : 0;
+      headRig.rotation.z = moving ? Math.sin(this.phase * 0.5) * 0.025 : 0;
+    }
     const leftLegRig = this.rig.LegLeft;
     const rightLegRig = this.rig.LegRight;
     const leftArmRig = this.rig.ArmLeft;
@@ -297,5 +306,13 @@ export class Player {
     if (rightLegRig) rightLegRig.rotation.x = -Math.sin(this.phase) * swing;
     if (leftArmRig) leftArmRig.rotation.x = -Math.sin(this.phase) * swing * 0.65;
     if (rightArmRig) rightArmRig.rotation.x = Math.sin(this.phase) * swing * 0.65 - (this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0);
+    const leftElbow = this.rig.ElbowLeft;
+    const rightElbow = this.rig.ElbowRight;
+    if (leftElbow) leftElbow.rotation.x = 0.12 + Math.max(0, -Math.sin(this.phase)) * (0.16 + pace * 0.22);
+    if (rightElbow) rightElbow.rotation.x = 0.12 + Math.max(0, Math.sin(this.phase)) * (0.16 + pace * 0.22);
+    const leftKnee = this.rig.KneeLeft;
+    const rightKnee = this.rig.KneeRight;
+    if (leftKnee) leftKnee.rotation.x = Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.38);
+    if (rightKnee) rightKnee.rotation.x = Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.38);
   }
 }
