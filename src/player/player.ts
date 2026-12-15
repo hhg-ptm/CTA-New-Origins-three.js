@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import type { Materials } from '../render/materials';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface MoveInput {
   x: number;
@@ -39,10 +40,14 @@ export class Player {
   private yaw = 0;
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
-  private importedSilhouette: THREE.Group | null = null;
+  private importedSilhouette: THREE.Object3D | null = null;
+  private readonly rigRestRotations = new Map<string, THREE.Quaternion>();
+  private readonly rigEuler = new THREE.Euler();
+  private readonly rigDelta = new THREE.Quaternion();
   private rig: Partial<Record<
     'TorsoPivot' | 'HeadPivot' | 'ArmLeft' | 'ArmRight' | 'LegLeft' | 'LegRight'
-    | 'ElbowLeft' | 'ElbowRight' | 'KneeLeft' | 'KneeRight', THREE.Object3D
+    | 'ElbowLeft' | 'ElbowRight' | 'KneeLeft' | 'KneeRight'
+    | 'FootLeft' | 'FootRight' | 'Hips', THREE.Object3D
   >> = {};
 
   constructor(mats: Materials) {
@@ -171,14 +176,15 @@ export class Player {
       }
       if ([
         'TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight',
-        'ElbowLeft', 'ElbowRight', 'KneeLeft', 'KneeRight',
+        'ElbowLeft', 'ElbowRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'Hips',
       ].includes(node.name)) {
         this.rig[node.name as keyof typeof this.rig] = node;
+        this.rigRestRotations.set(node.name, node.quaternion.clone());
       }
     });
     this.root.add(model);
 
-    const silhouette = model.clone(true);
+    const silhouette = cloneSkinned(model);
     silhouette.name = 'blender-survivor-silhouette';
     silhouette.traverse((node) => {
       if (node instanceof THREE.Mesh) {
@@ -195,6 +201,14 @@ export class Player {
 
   attack(): void {
     this.attackTime = 0.28;
+  }
+
+  private poseRig(name: keyof typeof this.rig, x = 0, y = 0, z = 0): void {
+    const node = this.rig[name];
+    if (!node) return;
+    this.rigEuler.set(x, y, z);
+    this.rigDelta.setFromEuler(this.rigEuler);
+    node.quaternion.copy(this.rigRestRotations.get(name) ?? new THREE.Quaternion()).multiply(this.rigDelta);
   }
 
   /**
@@ -291,28 +305,23 @@ export class Player {
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
     this.torso.rotation.x = moving ? -pace * 0.1 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
-    const torsoRig = this.rig.TorsoPivot;
-    if (torsoRig) torsoRig.rotation.x = moving ? -pace * 0.08 : 0;
-    const headRig = this.rig.HeadPivot;
-    if (headRig) {
-      headRig.rotation.x = moving ? pace * 0.035 - Math.abs(Math.sin(this.phase)) * 0.015 : 0;
-      headRig.rotation.z = moving ? Math.sin(this.phase * 0.5) * 0.025 : 0;
-    }
-    const leftLegRig = this.rig.LegLeft;
-    const rightLegRig = this.rig.LegRight;
-    const leftArmRig = this.rig.ArmLeft;
-    const rightArmRig = this.rig.ArmRight;
-    if (leftLegRig) leftLegRig.rotation.x = Math.sin(this.phase) * swing;
-    if (rightLegRig) rightLegRig.rotation.x = -Math.sin(this.phase) * swing;
-    if (leftArmRig) leftArmRig.rotation.x = -Math.sin(this.phase) * swing * 0.65;
-    if (rightArmRig) rightArmRig.rotation.x = Math.sin(this.phase) * swing * 0.65 - (this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0);
-    const leftElbow = this.rig.ElbowLeft;
-    const rightElbow = this.rig.ElbowRight;
-    if (leftElbow) leftElbow.rotation.x = 0.12 + Math.max(0, -Math.sin(this.phase)) * (0.16 + pace * 0.22);
-    if (rightElbow) rightElbow.rotation.x = 0.12 + Math.max(0, Math.sin(this.phase)) * (0.16 + pace * 0.22);
-    const leftKnee = this.rig.KneeLeft;
-    const rightKnee = this.rig.KneeRight;
-    if (leftKnee) leftKnee.rotation.x = Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.38);
-    if (rightKnee) rightKnee.rotation.x = Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.38);
+    this.poseRig('TorsoPivot', moving ? -pace * 0.08 : 0);
+    this.poseRig('HeadPivot',
+      moving ? pace * 0.035 - Math.abs(Math.sin(this.phase)) * 0.015 : 0,
+      0,
+      moving ? Math.sin(this.phase * 0.5) * 0.025 : 0,
+    );
+    this.poseRig('LegLeft', Math.sin(this.phase) * swing);
+    this.poseRig('LegRight', -Math.sin(this.phase) * swing);
+    this.poseRig('ArmLeft', -Math.sin(this.phase) * swing * 0.9);
+    const attackSwing = this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0;
+    this.poseRig('ArmRight', Math.sin(this.phase) * swing * 0.9 - attackSwing);
+    this.poseRig('ElbowLeft', 0.12 + Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.3));
+    this.poseRig('ElbowRight', 0.12 + Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.3));
+    this.poseRig('KneeLeft', Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.46));
+    this.poseRig('KneeRight', Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.46));
+    this.poseRig('FootLeft', -Math.max(0, Math.sin(this.phase)) * 0.12);
+    this.poseRig('FootRight', -Math.max(0, -Math.sin(this.phase)) * 0.12);
+    this.poseRig('Hips', 0, 0, moving ? Math.sin(this.phase * 0.5) * 0.018 : 0);
   }
 }
