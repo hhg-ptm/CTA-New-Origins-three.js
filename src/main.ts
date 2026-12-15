@@ -94,7 +94,8 @@ new GLTFLoader().load(
   `${import.meta.env.BASE_URL}models/shop-awning.glb`,
   ({ scene: awning }) => {
     awning.name = 'blender-shop-awning';
-    awning.position.set(-1.5, 0, -5.08);
+    awning.scale.setScalar(1.3);
+    awning.position.set(-1.5, 0.05, -5.02);
     awning.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         node.castShadow = true;
@@ -103,6 +104,8 @@ new GLTFLoader().load(
     });
     world.root.add(awning);
   },
+  undefined,
+  (error) => console.error('No se pudo cargar el toldo de la tienda:', error),
 );
 
 const player = new Player(mats);
