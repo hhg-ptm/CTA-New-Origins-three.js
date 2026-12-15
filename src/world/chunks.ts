@@ -209,6 +209,9 @@ function addBlockProps(
   const plaster = mats.surface('plaster', 1, 1);
   const wood = mats.surface('wood', 1, 1);
 
+  addStreetTree(root, mats, x0 + 3.2, z0 + 28.5, 0.9);
+  addStreetTree(root, mats, x0 + CHUNK_W - 3.2, z0 + 28.5, 1.05);
+
   for (let x = x0 + 6; x < x0 + CHUNK_W - 5; x += 8) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 4.1, 8), metal);
     pole.position.set(x, 2.05, z0 + 20.75);
@@ -232,6 +235,9 @@ function addStarterProps(root: THREE.Group, mats: Materials): void {
   const plaster = mats.surface('plaster', 1, 1);
   const concrete = mats.surface('concrete', 1, 1);
   const wood = mats.surface('wood', 1, 1);
+
+  addStreetTree(root, mats, -18.5, 3.35, 0.9);
+  addStreetTree(root, mats, 18.5, 3.35, 1.05);
 
   // Farolas a lo largo de la acera norte.
   for (const x of [-13.5, -6.5, 0.5, 7.5, 14.5]) {
@@ -265,4 +271,34 @@ function addStarterProps(root: THREE.Group, mats: Materials): void {
   // Alcantarillas.
   propBox(root, 0.6, 0.06, 0.6, -6.2, 0.0, -0.6, metal);
   propBox(root, 0.6, 0.06, 0.6, 6.8, 0.0, 1.2, metal);
+}
+
+/** Árbol ornamental low-poly. La copa usa pocas piezas y materiales cacheados. */
+function addStreetTree(root: THREE.Group, mats: Materials, x: number, z: number, scale: number): void {
+  const tree = new THREE.Group();
+  tree.position.set(x, 0, z);
+  tree.scale.setScalar(scale);
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.13, 0.2, 1.55, 6),
+    mats.solid(0x57412f, 0.96),
+  );
+  trunk.position.y = 0.78;
+  trunk.castShadow = true;
+  trunk.receiveShadow = true;
+  tree.add(trunk);
+
+  const foliage = mats.solid(0x536b42, 0.95);
+  for (const [px, py, pz, radius] of [
+    [0, 2.05, 0, 0.83],
+    [-0.38, 2.47, 0.08, 0.62],
+    [0.4, 2.42, -0.06, 0.66],
+    [0.02, 2.88, 0.02, 0.52],
+  ]) {
+    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(radius, 1), foliage);
+    crown.position.set(px, py, pz);
+    crown.castShadow = true;
+    crown.receiveShadow = true;
+    tree.add(crown);
+  }
+  root.add(tree);
 }
