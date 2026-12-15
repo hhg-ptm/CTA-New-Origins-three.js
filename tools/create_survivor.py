@@ -30,7 +30,7 @@ materials = [
     make_material('Dark brown hair', (0.022, 0.013, 0.009)),
     make_material('Eye white', (0.43, 0.38, 0.31), 0.78),
     make_material('Worn dark olive gloves', (0.045, 0.055, 0.043), 0.9),
-    make_material('Dark beard', (0.022, 0.013, 0.011)),
+    make_material('Muted lips', (0.24, 0.13, 0.095), 0.92),
     make_material('Worn field vest', (0.095, 0.12, 0.115)),
     make_material('Vest webbing', (0.07, 0.085, 0.07)),
     make_material('Forest knee pads', (0.055, 0.095, 0.07)),
@@ -39,7 +39,7 @@ materials = [
     make_material('Field camo charcoal', (0.06, 0.07, 0.06)),
     make_material('Field camo stone', (0.18, 0.17, 0.13)),
 ]
-JACKET, TROUSERS, BOOTS, SKIN, HAIR, EYE, GLOVE, BEARD, VEST, WEBBING, KNEEPAD, CAMO_ASH, CAMO_OLIVE, CAMO_CHARCOAL, CAMO_STONE = range(len(materials))
+JACKET, TROUSERS, BOOTS, SKIN, HAIR, EYE, GLOVE, LIPS, VEST, WEBBING, KNEEPAD, CAMO_ASH, CAMO_OLIVE, CAMO_CHARCOAL, CAMO_STONE = range(len(materials))
 CAMO_PALETTE = (CAMO_ASH, CAMO_OLIVE, CAMO_CHARCOAL, CAMO_STONE)
 
 root = bpy.data.objects.new('SurvivorRoot', None)
@@ -201,9 +201,8 @@ def add_scalp_cap():
             phi = 2 * math.pi * col / segments
             front = max(0.0, math.sin(phi))
             back = max(0.0, -math.sin(phi))
-            # The front hairline sits above the brows; the sides and nape dip
-            # lower into the shoulder-length locks. The fitted radii avoid the
-            # oversized shell silhouette that read as a hood.
+            # A close cropped hairline sits above the brows and ends around the
+            # temples instead of dropping into long locks or a hood silhouette.
             theta = theta_fraction * (0.90 + 0.52 * (1 - front) - 0.10 * back)
             x = 0.12 * math.sin(theta) * math.cos(phi)
             y = 0.102 * math.sin(theta) * math.sin(phi)
@@ -223,25 +222,14 @@ def add_scalp_cap():
 
 add_scalp_cap()
 
-# Long individual locks fall from the temples to the shoulders. Narrower
-# overlapping strands leave visible gaps and avoid the solid hood silhouette.
+# Short tapered sideburns connect the cropped hairstyle to the temples.
 for sign in (-1, 1):
     add_loft([
-        (1.365, sign * 0.151, -0.034, 0.017, 0.027),
-        (1.405, sign * 0.143, -0.028, 0.023, 0.034),
-        (1.475, sign * 0.132, -0.02, 0.026, 0.037),
-        (1.555, sign * 0.121, -0.016, 0.024, 0.038),
-        (1.63, sign * 0.111, -0.014, 0.021, 0.035),
-        (1.69, sign * 0.083, -0.016, 0.017, 0.027),
-    ], HAIR, neck_weights, 14)
-    add_loft([
-        (1.39, sign * 0.119, 0.048, 0.011, 0.02),
-        (1.435, sign * 0.119, 0.053, 0.017, 0.025),
-        (1.505, sign * 0.116, 0.053, 0.018, 0.026),
-        (1.58, sign * 0.109, 0.045, 0.015, 0.023),
-        (1.65, sign * 0.092, 0.028, 0.012, 0.019),
-        (1.695, sign * 0.063, 0.012, 0.009, 0.015),
-    ], HAIR, neck_weights, 12)
+        (1.535, sign * 0.112, -0.006, 0.009, 0.018),
+        (1.56, sign * 0.116, -0.004, 0.014, 0.023),
+        (1.605, sign * 0.111, -0.006, 0.015, 0.023),
+        (1.65, sign * 0.096, -0.01, 0.011, 0.019),
+    ], HAIR, head_weight, 12)
 
 # Face points toward +Y in Blender (local -Z after glTF export).
 for side in (-1, 1):
@@ -250,24 +238,13 @@ for side in (-1, 1):
     add_ellipsoid((side * 0.045, 0.097, 1.626), (0.005, 0.0035, 0.0055), HAIR, head_weight, 10, 6)
     add_ellipsoid((side * 0.045, 0.099, 1.646), (0.029, 0.006, 0.0055), HAIR, head_weight, 14, 8, side * 0.08)
 
-# A single tapered beard surface follows the cheeks into the chin so it reads
-# as facial hair rather than separate round pads. The moustache sits above it.
-add_loft([
-    (1.355, 0, 0.155, 0.018, 0.025),
-    (1.38, 0, 0.142, 0.039, 0.045),
-    (1.415, 0, 0.128, 0.063, 0.06),
-    (1.455, 0, 0.105, 0.083, 0.061),
-    (1.495, 0, 0.09, 0.089, 0.057),
-    (1.525, 0, 0.075, 0.078, 0.048),
-    (1.548, 0, 0.061, 0.052, 0.034),
-], BEARD, head_weight, 20)
-add_ellipsoid((0, 0.113, 1.555), (0.052, 0.022, 0.015), BEARD, head_weight, 16, 8)
 add_loft([
     (1.57, 0, 0.11, 0.012, 0.012),
     (1.585, 0, 0.112, 0.018, 0.023),
     (1.61, 0, 0.099, 0.012, 0.019),
     (1.635, 0, 0.08, 0.006, 0.011),
 ], SKIN, head_weight, 12)
+add_ellipsoid((0, 0.101, 1.557), (0.024, 0.007, 0.0035), LIPS, head_weight, 12, 6)
 
 def torso_front(x, z):
     profile = [
@@ -343,6 +320,11 @@ for side, sign in (('Left', -1), ('Right', 1)):
     add_ellipsoid((leg_x, 0.083, 0.43), (0.074, 0.012, 0.082), KNEEPAD, leg_weights(side), 16, 10)
     add_ellipsoid((leg_x, 0.035, 0.07), (0.075, 0.14, 0.072), BOOTS, one_bone(f'Foot{side}'), 14, 8)
 
+# The game camera often shows the survivor in profile. Add depth front-to-back
+# across the whole silhouette so the torso and limbs retain human volume there.
+PROFILE_DEPTH_SCALE = 1.35
+vertices = [(x, y * PROFILE_DEPTH_SCALE, z) for x, y, z in vertices]
+
 # Build the armature in the same rest-pose coordinates as the mesh.
 arm_data = bpy.data.armatures.new('Survivor skeleton')
 armature = bpy.data.objects.new('SurvivorRig', arm_data)
@@ -388,7 +370,9 @@ for material in materials:
 mesh.update()
 for polygon, material_index in zip(mesh.polygons, face_materials):
     polygon.material_index = material_index
-    polygon.use_smooth = True
+    # Keep skin and cropped hair faceted like the low-poly survivor references;
+    # fabric and gloves stay smooth so their silhouette remains readable.
+    polygon.use_smooth = material_index not in (SKIN, HAIR)
 
 body = bpy.data.objects.new('Survivor continuous body', mesh)
 bpy.context.collection.objects.link(body)
