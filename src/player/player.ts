@@ -38,6 +38,7 @@ export class Player {
   private armR = new THREE.Group();
   private phase = 0;
   private yaw = Math.PI;
+  private readonly velocity = new THREE.Vector2();
 
   constructor(mats: Materials) {
     this.root.name = 'player';
@@ -121,6 +122,7 @@ export class Player {
     this.position.set(x, 0, z);
     this.floor = 0;
     this.phase = 0;
+    this.velocity.set(0, 0);
     this.root.position.copy(this.position);
   }
 
@@ -141,21 +143,34 @@ export class Player {
   }
 
   update(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
+    const frameDt = Math.min(Math.max(dt, 0), 0.05);
     const speed = input.run ? PLAYER.run : PLAYER.walk;
     const dir = new THREE.Vector3()
       .addScaledVector(basis.forward, input.z)
       .addScaledVector(basis.right, input.x);
     if (dir.lengthSq() > 1) dir.normalize();
-    const moving = dir.lengthSq() > 1e-4;
+    const targetX = dir.x * speed;
+    const targetZ = dir.z * speed;
+    const changeX = targetX - this.velocity.x;
+    const changeZ = targetZ - this.velocity.y;
+    const changeLength = Math.hypot(changeX, changeZ);
+    const maxChange = PLAYER.accel * frameDt;
+    const scale = changeLength > maxChange && changeLength > 0 ? maxChange / changeLength : 1;
+    this.velocity.x += changeX * scale;
+    this.velocity.y += changeZ * scale;
+    if (dir.lengthSq() === 0 && this.velocity.length() < 0.025) this.velocity.set(0, 0);
+    const velocitySq = this.velocity.lengthSq();
+    const moving = velocitySq > 0.01;
 
     if (moving) {
-      const step = speed * dt;
       const px = this.position.x;
       const pz = this.position.z;
-      const nx = px + dir.x * step;
-      const nz = pz + dir.z * step;
+      const nx = px + this.velocity.x * frameDt;
+      const nz = pz + this.velocity.y * frameDt;
       if (!world.collide(nx, pz, PLAYER.radius, this.floor)) this.position.x = nx;
+      else this.velocity.x = 0;
       if (!world.collide(this.position.x, nz, PLAYER.radius, this.floor)) this.position.z = nz;
+      else this.velocity.y = 0;
 
       // La escalera es una rampa: si el escalón que pisarías está demasiado
       // alto (o el hueco cae demasiado bajo), el movimiento se cancela.
@@ -164,17 +179,18 @@ export class Player {
       if (stepRamp !== null && Math.abs(stepRamp - this.position.y) > 0.4) {
         this.position.x = px;
         this.position.z = pz;
+        this.velocity.set(0, 0);
       }
 
-      const targetYaw = Math.atan2(dir.x, dir.z);
+      const targetYaw = Math.atan2(this.velocity.x, this.velocity.y);
       let delta = targetYaw - this.yaw;
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
       this.yaw += delta * Math.min(1, dt * 14);
       this.root.rotation.y = this.yaw;
-      this.phase += dt * speed * 2.6;
+      this.phase += frameDt * this.velocity.length() * 2.6;
     } else {
-      this.phase += dt * 1.4;
+      this.phase += frameDt * 1.4;
     }
 
     // Altura: rampa de escalera, forjado de la planta o calle.
@@ -189,7 +205,8 @@ export class Player {
 
     this.root.position.copy(this.position);
 
-    const swing = moving ? 0.62 : 0.06;
+    const pace = Math.min(1, this.velocity.length() / PLAYER.run);
+    const swing = moving ? 0.12 + pace * 0.5 : 0.06;
     this.legL.rotation.x = Math.sin(this.phase) * swing;
     this.legR.rotation.x = -Math.sin(this.phase) * swing;
     this.armL.rotation.x = -Math.sin(this.phase) * swing * 0.8;
