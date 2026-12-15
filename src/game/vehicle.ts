@@ -58,16 +58,28 @@ export class Vehicle {
     return Math.hypot(this.x - x, this.z - z) <= 4.2;
   }
 
-  exit(): { x: number; z: number } | null {
+  exit(world: CollisionWorld): { x: number; z: number } | null {
     if (!this.occupied || Math.abs(this.speed) > 0.35) return null;
+    const sideX = Math.cos(this.heading) * 1.7;
+    const sideZ = -Math.sin(this.heading) * 1.7;
+    const candidates = [
+      { x: this.x + sideX, z: this.z + sideZ },
+      { x: this.x - sideX, z: this.z - sideZ },
+      { x: this.x - Math.sin(this.heading) * 2.4, z: this.z + Math.cos(this.heading) * 2.4 },
+      { x: this.x + Math.sin(this.heading) * 2.4, z: this.z - Math.cos(this.heading) * 2.4 },
+    ];
+    const exit = candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0));
+    if (!exit) return null;
     this.occupied = false;
-    return {
-      x: this.x + Math.cos(this.heading) * 1.7,
-      z: this.z - Math.sin(this.heading) * 1.7,
-    };
+    return exit;
   }
 
-  update(dt: number, input: VehicleInput, world: CollisionWorld): void {
+  update(
+    dt: number,
+    input: VehicleInput,
+    world: CollisionWorld,
+    pedestrians: readonly { x: number; z: number; active: boolean }[] = [],
+  ): void {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const maxSpeed = input.boost ? 11 : 7;
     const targetSpeed = input.throttle * maxSpeed;
@@ -76,10 +88,13 @@ export class Vehicle {
     if (Math.abs(this.speed) < 0.025 && input.throttle === 0) this.speed = 0;
 
     const steerFactor = Math.min(1, Math.abs(this.speed) / 2.2);
-    this.heading += input.steer * steerFactor * Math.sign(this.speed || 1) * 1.7 * stepDt;
+    this.heading -= input.steer * steerFactor * Math.sign(this.speed || 1) * 1.7 * stepDt;
     const nx = this.x + Math.sin(this.heading) * this.speed * stepDt;
     const nz = this.z + Math.cos(this.heading) * this.speed * stepDt;
-    if (!world.collide(nx, nz, 1.12, 0)) {
+    const hitsPedestrian = pedestrians.some(
+      (pedestrian) => pedestrian.active && Math.hypot(pedestrian.x - nx, pedestrian.z - nz) < 1.25,
+    );
+    if (!world.collide(nx, nz, 1.12, 0) && !hitsPedestrian) {
       this.x = nx;
       this.z = nz;
     } else {

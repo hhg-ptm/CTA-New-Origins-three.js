@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { CAMERA, FLOOR_M, PLAYER } from './config';
+import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
 import { Materials } from './render/materials';
 import { World, SPAWN } from './world/world';
@@ -200,8 +200,8 @@ function interact(): void {
 
 function toggleVehicle(): void {
   if (vehicle.occupied) {
-    const exit = vehicle.exit();
-    if (!exit || world.collide(exit.x, exit.z, PLAYER.radius, 0)) return;
+    const exit = vehicle.exit(world);
+    if (!exit) return;
     player.reset(exit.x, exit.z);
     player.root.visible = true;
     return;
@@ -302,7 +302,7 @@ function step(dt: number, now: number): void {
       throttle: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
       steer: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
-    }, world);
+    }, world, npcs.agents);
     player.position.set(vehicle.x, 0, vehicle.z);
     player.root.position.copy(player.position);
   } else {
