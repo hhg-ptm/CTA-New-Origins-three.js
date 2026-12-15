@@ -39,6 +39,7 @@ export class Player {
   private phase = 0;
   private yaw = Math.PI;
   private readonly velocity = new THREE.Vector2();
+  private attackTime = 0;
 
   constructor(mats: Materials) {
     this.root.name = 'player';
@@ -92,6 +93,14 @@ export class Player {
       box(arm, 0.13, 0.44, 0.16, 0, -0.2, 0, jacket);
       box(arm, 0.12, 0.14, 0.14, 0, -0.47, 0, skin);
     }
+    const baton = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.055, 0.62, 6),
+      mats.solid(0x604426, 0.88),
+    );
+    baton.position.set(0, -0.55, 0.06);
+    baton.rotation.z = -0.18;
+    baton.castShadow = true;
+    this.armR.add(baton);
     this.root.add(this.armL, this.armR);
 
     // Cabeza y pelo.
@@ -123,11 +132,16 @@ export class Player {
     this.floor = 0;
     this.phase = 0;
     this.velocity.set(0, 0);
+    this.attackTime = 0;
     this.root.position.copy(this.position);
   }
 
   setSilhouette(visible: boolean): void {
     this.silhouette.visible = visible;
+  }
+
+  attack(): void {
+    this.attackTime = 0.28;
   }
 
   /**
@@ -144,6 +158,7 @@ export class Player {
 
   update(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
     const frameDt = Math.min(Math.max(dt, 0), 0.05);
+    this.attackTime = Math.max(0, this.attackTime - frameDt);
     const speed = input.run ? PLAYER.run : PLAYER.walk;
     const dir = new THREE.Vector3()
       .addScaledVector(basis.forward, input.z)
@@ -211,6 +226,13 @@ export class Player {
     this.legR.rotation.x = -Math.sin(this.phase) * swing;
     this.armL.rotation.x = -Math.sin(this.phase) * swing * 0.8;
     this.armR.rotation.x = Math.sin(this.phase) * swing * 0.8;
+    if (this.attackTime > 0) {
+      const progress = 1 - this.attackTime / 0.28;
+      this.armR.rotation.x -= Math.sin(progress * Math.PI) * 1.25;
+      this.armR.rotation.z = -Math.sin(progress * Math.PI) * 0.32;
+    } else {
+      this.armR.rotation.z = 0;
+    }
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
     this.head.position.y = this.torso.position.y + 0.58;
   }

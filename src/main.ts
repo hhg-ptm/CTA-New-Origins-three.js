@@ -204,6 +204,7 @@ function attack(): void {
   const now = performance.now();
   if (now < attackReadyAt) return;
   attackReadyAt = now + 650;
+  player.attack();
   const px = player.position.x;
   const pz = player.position.z;
   const target = npcs.damageNearest(px, pz, 1.8, 35);

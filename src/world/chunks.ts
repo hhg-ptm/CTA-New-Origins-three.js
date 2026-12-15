@@ -79,7 +79,8 @@ export function buildChunk(
     addStarterProps(root, mats);
     npcs.push(
       { id: 1, role: 'civilian', speed: 1.5, waypoints: [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }] },
-      { id: 2, role: 'civilian', speed: 1.4, waypoints: [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }] },
+      // Civil de inicio en alcance de interacción para poder probar Q y comercio.
+      { id: 2, role: 'civilian', speed: 1.4, waypoints: [{ x: 2, z: -2.6 }, { x: -2, z: -2.6 }] },
       { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -16, z: -0.4 }, { x: 16, z: -0.4 }] },
     );
   } else {
