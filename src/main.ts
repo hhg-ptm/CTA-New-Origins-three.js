@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
@@ -93,6 +94,12 @@ scene.add(world.root);
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z);
 scene.add(player.root);
+new GLTFLoader().load(
+  `${import.meta.env.BASE_URL}models/survivor.glb`,
+  ({ scene: character }) => player.attachModel(character, mats),
+  undefined,
+  (error) => console.error('No se pudo cargar el personaje de Blender:', error),
+);
 const vehicle = new Vehicle(mats);
 scene.add(vehicle.root);
 

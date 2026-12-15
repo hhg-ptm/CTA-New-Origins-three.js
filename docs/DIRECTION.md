@@ -50,6 +50,9 @@ retirada en Steam; se usa como referencia descriptiva, no como dependencia.
 - Se pausa la integración del toldo Blender: su orientación en escena no quedó
   bien resuelta. La prioridad inmediata pasa al personaje, su movimiento,
   atuendos y armas.
+- Personaje original modelado en Blender con pivotes low-poly separados; el
+  juego anima cabeza, torso, brazos y piernas desde esos pivotes. La orientación
+  inicial enseña la espalda al jugador, siguiendo la referencia compartida.
 
 ## Decisiones pendientes
 

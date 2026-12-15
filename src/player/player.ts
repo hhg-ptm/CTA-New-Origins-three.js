@@ -36,9 +36,11 @@ export class Player {
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private phase = 0;
-  private yaw = Math.PI;
+  private yaw = 0;
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
+  private importedSilhouette: THREE.Group | null = null;
+  private rig: Partial<Record<'TorsoPivot' | 'HeadPivot' | 'ArmLeft' | 'ArmRight' | 'LegLeft' | 'LegRight', THREE.Object3D>> = {};
 
   constructor(mats: Materials) {
     this.root.name = 'player';
@@ -153,6 +155,36 @@ export class Player {
 
   setSilhouette(visible: boolean): void {
     this.silhouette.visible = visible;
+    if (this.importedSilhouette) this.importedSilhouette.visible = visible;
+  }
+
+  attachModel(model: THREE.Group, mats: Materials): void {
+    for (const child of this.root.children) child.visible = false;
+    model.name = 'blender-survivor';
+    model.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+      }
+      if (['TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight'].includes(node.name)) {
+        this.rig[node.name as keyof typeof this.rig] = node;
+      }
+    });
+    this.root.add(model);
+
+    const silhouette = model.clone(true);
+    silhouette.name = 'blender-survivor-silhouette';
+    silhouette.traverse((node) => {
+      if (node instanceof THREE.Mesh) {
+        node.material = mats.silhouette;
+        node.castShadow = false;
+        node.receiveShadow = false;
+        node.renderOrder = 999;
+      }
+    });
+    silhouette.visible = false;
+    this.importedSilhouette = silhouette;
+    this.root.add(silhouette);
   }
 
   attack(): void {
@@ -212,7 +244,8 @@ export class Player {
         this.velocity.set(0, 0);
       }
 
-      const targetYaw = Math.atan2(this.velocity.x, this.velocity.y);
+      // El modelo de Blender mira hacia -Z en local.
+      const targetYaw = Math.atan2(-this.velocity.x, -this.velocity.y);
       let delta = targetYaw - this.yaw;
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
@@ -234,6 +267,7 @@ export class Player {
     this.floor = Math.max(0, Math.floor((this.position.y + 0.35) / FLOOR_M));
 
     this.root.position.copy(this.position);
+    this.root.rotation.y = this.yaw;
 
     const pace = Math.min(1, this.velocity.length() / PLAYER.run);
     const swing = moving ? 0.12 + pace * 0.5 : 0.06;
@@ -251,5 +285,17 @@ export class Player {
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
     this.torso.rotation.x = moving ? -pace * 0.1 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
+    const torsoRig = this.rig.TorsoPivot;
+    if (torsoRig) torsoRig.rotation.x = moving ? -pace * 0.08 : 0;
+    const headRig = this.rig.HeadPivot;
+    if (headRig) headRig.rotation.x = moving ? pace * 0.025 : 0;
+    const leftLegRig = this.rig.LegLeft;
+    const rightLegRig = this.rig.LegRight;
+    const leftArmRig = this.rig.ArmLeft;
+    const rightArmRig = this.rig.ArmRight;
+    if (leftLegRig) leftLegRig.rotation.x = Math.sin(this.phase) * swing;
+    if (rightLegRig) rightLegRig.rotation.x = -Math.sin(this.phase) * swing;
+    if (leftArmRig) leftArmRig.rotation.x = -Math.sin(this.phase) * swing * 0.65;
+    if (rightArmRig) rightArmRig.rotation.x = Math.sin(this.phase) * swing * 0.65 - (this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0);
   }
 }
