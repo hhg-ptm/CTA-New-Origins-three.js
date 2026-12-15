@@ -27,7 +27,6 @@
 - **Diálogo de comercio**: `E` junto a un civil abre opciones explícitas de compra/venta con precios, restricciones por dinero y capacidad de carga; `Esc` cierra el panel.
 - **NPCs por chunk**: los chunks generados crean dos civiles y un policía con rutas deterministas; la población se activa por chunk. El prototipo ahora restringe el movimiento al bloque inicial.
 - **Parking de pruebas**: dos plazas compactas al borde este de la calle inicial con un coche estacionado y colisión. Todo queda dentro del chunk inicial para evitar edificios superpuestos.
-- **Primer asset Blender**: toldo rayado 3D con letrero `TIENDA`, exportado a `public/models/shop-awning.glb` y cargado sobre la puerta de la casa central. Fuente del modelo: `tools/create_shop_awning.py`.
 - **Publicación web preparada, pendiente de habilitación**: Vite usa la base de GitHub Pages del repo y `.github/workflows/pages.yml` compila `dist/`. Consultado Actions: los dos runs compilaron bien, pero el despliegue falló porque GitHub Pages aún no está habilitado para el repo; el enlace publicado responde 404. Activar Settings → Pages → Build and deployment → GitHub Actions y volver a ejecutar el workflow.
 - **Suite Vitest (`npm test`)**: 4 archivos, 11 pruebas pasando (`building.test.ts`,
   `chunks.test.ts`, `player.test.ts`, `game.test.ts`).

@@ -20,6 +20,12 @@ export interface CollisionWorld {
   maxFloorAt(x: number, z: number): number;
 }
 
+const OUTFITS = [
+  { name: 'Superviviente', jacket: 0x2f4457, pants: 0x2c3138, pack: 0x4b4535 },
+  { name: 'Urbano', jacket: 0x6a493c, pants: 0x35312d, pack: 0x514b3d },
+  { name: 'Guardia', jacket: 0x465b42, pants: 0x303832, pack: 0x3f4937 },
+] as const;
+
 /**
  * Superviviente low-poly original. Todo el arte se construye con cajas y
  * esferas de pocos segmentos: nada de assets de terceros.
@@ -40,17 +46,21 @@ export class Player {
   private yaw = Math.PI;
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
+  private outfitIndex = 0;
+  private readonly jacketMaterial: THREE.MeshStandardMaterial;
+  private readonly pantsMaterial: THREE.MeshStandardMaterial;
+  private readonly packMaterial: THREE.MeshStandardMaterial;
 
   constructor(mats: Materials) {
     this.root.name = 'player';
 
-    const jacket = new THREE.MeshStandardMaterial({ color: 0x2f4457, roughness: 0.85 });
+    this.jacketMaterial = new THREE.MeshStandardMaterial({ color: OUTFITS[0].jacket, roughness: 0.85 });
     const jacketDark = new THREE.MeshStandardMaterial({ color: 0x243544, roughness: 0.9 });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.95 });
+    this.pantsMaterial = new THREE.MeshStandardMaterial({ color: OUTFITS[0].pants, roughness: 0.95 });
     const boots = new THREE.MeshStandardMaterial({ color: 0x191a1c, roughness: 0.7 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xc39a72, roughness: 0.75 });
     const hair = new THREE.MeshStandardMaterial({ color: 0x241c16, roughness: 0.95 });
-    const pack = new THREE.MeshStandardMaterial({ color: 0x4b4535, roughness: 0.95 });
+    this.packMaterial = new THREE.MeshStandardMaterial({ color: OUTFITS[0].pack, roughness: 0.95 });
 
     const box = (
       parent: THREE.Object3D,
@@ -74,23 +84,23 @@ export class Player {
     this.legL.position.set(-0.11, 0.74, 0);
     this.legR.position.set(0.11, 0.74, 0);
     for (const leg of [this.legL, this.legR]) {
-      box(leg, 0.16, 0.56, 0.18, 0, -0.28, 0, pants);
+      box(leg, 0.16, 0.56, 0.18, 0, -0.28, 0, this.pantsMaterial);
       box(leg, 0.17, 0.18, 0.26, 0, -0.64, 0.03, boots);
     }
     this.root.add(this.legL, this.legR);
 
     // Torso y cadera.
     this.torso.position.set(0, 0.74, 0);
-    box(this.torso, 0.44, 0.58, 0.26, 0, 0.29, 0, jacket);
+    box(this.torso, 0.44, 0.58, 0.26, 0, 0.29, 0, this.jacketMaterial);
     box(this.torso, 0.46, 0.14, 0.28, 0, 0.02, 0, jacketDark);
-    box(this.torso, 0.3, 0.4, 0.16, 0, 0.3, -0.2, pack);
+    box(this.torso, 0.3, 0.4, 0.16, 0, 0.3, -0.2, this.packMaterial);
     this.root.add(this.torso);
 
     // Brazos con pivote en el hombro.
     this.armL.position.set(-0.28, 1.24, 0);
     this.armR.position.set(0.28, 1.24, 0);
     for (const arm of [this.armL, this.armR]) {
-      box(arm, 0.13, 0.44, 0.16, 0, -0.2, 0, jacket);
+      box(arm, 0.13, 0.44, 0.16, 0, -0.2, 0, this.jacketMaterial);
       box(arm, 0.12, 0.14, 0.14, 0, -0.47, 0, skin);
     }
     const baton = new THREE.Mesh(
@@ -142,6 +152,19 @@ export class Player {
 
   attack(): void {
     this.attackTime = 0.28;
+  }
+
+  cycleOutfit(): string {
+    this.outfitIndex = (this.outfitIndex + 1) % OUTFITS.length;
+    const outfit = OUTFITS[this.outfitIndex]!;
+    this.jacketMaterial.color.setHex(outfit.jacket);
+    this.pantsMaterial.color.setHex(outfit.pants);
+    this.packMaterial.color.setHex(outfit.pack);
+    return outfit.name;
+  }
+
+  get outfitName(): string {
+    return OUTFITS[this.outfitIndex]!.name;
   }
 
   /**
@@ -234,6 +257,7 @@ export class Player {
       this.armR.rotation.z = 0;
     }
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
+    this.torso.rotation.x = moving ? -pace * 0.1 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
   }
 }

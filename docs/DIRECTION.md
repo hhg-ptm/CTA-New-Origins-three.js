@@ -47,11 +47,9 @@ retirada en Steam; se usa como referencia descriptiva, no como dependencia.
 
 ## Pase visual en curso
 
-- Integrado un toldo rayado original, modelado en Blender 5.2 y exportado como
-  `public/models/shop-awning.glb`, sobre la puerta de la casa central.
-- El modelo se crea desde `tools/create_shop_awning.py` y se carga con GLTFLoader.
-- Próxima iteración: revisar encaje/tamaño en el navegador; después añadir
-  relieve y variación a fachadas, y utilería exterior propia de un comercio.
+- Se pausa la integración del toldo Blender: su orientación en escena no quedó
+  bien resuelta. La prioridad inmediata pasa al personaje, su movimiento,
+  atuendos y armas.
 
 ## Decisiones pendientes
 

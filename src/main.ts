@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
@@ -35,6 +34,7 @@ const hud = {
   money: element('hud-money'),
   wanted: element('hud-wanted'),
   action: element('hud-action'),
+  outfit: element('hud-outfit'),
 };
 const tradeDialog = element('trade-dialog');
 const tradeBuy = element('trade-buy');
@@ -90,23 +90,6 @@ scene.add(new THREE.AmbientLight(0x8899aa, 0.25));
 const mats = new Materials();
 const world = new World(mats);
 scene.add(world.root);
-new GLTFLoader().load(
-  `${import.meta.env.BASE_URL}models/shop-awning.glb`,
-  ({ scene: awning }) => {
-    awning.name = 'blender-shop-awning';
-    awning.scale.setScalar(1.3);
-    awning.position.set(-1.5, 0.05, -5.02);
-    awning.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.castShadow = true;
-        node.receiveShadow = true;
-      }
-    });
-    world.root.add(awning);
-  },
-  undefined,
-  (error) => console.error('No se pudo cargar el toldo de la tienda:', error),
-);
 
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z);
@@ -259,6 +242,9 @@ window.addEventListener('keydown', (event) => {
     toggleVehicle();
   }
   if (event.code === 'KeyQ' && !event.repeat) attack();
+  if (event.code === 'KeyC' && !event.repeat && !vehicle.occupied) {
+    hud.outfit.textContent = player.cycleOutfit();
+  }
   if (event.code === 'Space' && vehicle.occupied) event.preventDefault();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
@@ -420,6 +406,7 @@ function updateHud(inside: boolean): void {
   hud.items.textContent = list.length > 0 ? list.join(', ') : 'vacío';
   hud.money.textContent = `$${wallet.balance}`;
   hud.wanted.textContent = `${crime.wantedLevel}`;
+  hud.outfit.textContent = player.outfitName;
   hud.action.textContent = vehicle.occupied
     ? Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir' : 'F salir'
     : vehicle.canEnter(player.position.x, player.position.z) ? 'F entrar al coche'

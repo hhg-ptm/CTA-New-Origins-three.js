@@ -39,6 +39,7 @@ vuelve al punto de inicio.
 | `W` `A` `S` `D` / flechas | moverse (relativo a la pantalla) |
 | `Shift` | correr |
 | `Q` | golpear a un NPC cercano |
+| `C` | cambiar atuendo |
 | Rueda | zoom |
 | `R` | volver al inicio |
 
