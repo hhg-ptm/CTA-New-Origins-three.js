@@ -8,6 +8,8 @@ interface NpcVisual {
   root: THREE.Group;
   legL: THREE.Group;
   legR: THREE.Group;
+  healthBar: THREE.Group;
+  healthFill: THREE.Mesh;
   lastX: number;
   lastZ: number;
   phase: number;
@@ -37,6 +39,10 @@ export class NpcView {
 
       visual.root.visible = agent.active;
       if (!agent.active) continue;
+      visual.healthBar.visible = agent.alive && agent.health < 100;
+      const healthRatio = agent.health / 100;
+      visual.healthFill.scale.x = healthRatio;
+      visual.healthFill.position.x = -(1 - healthRatio) * 0.22;
 
       const dx = agent.x - visual.lastX;
       const dz = agent.z - visual.lastZ;
@@ -97,11 +103,26 @@ export class NpcView {
     box(legR, 0.15, 0.72, 0.17, 0, -0.36, 0, pants);
     group.add(legL, legR);
 
+    const healthBar = new THREE.Group();
+    healthBar.position.set(0, 1.82, 0);
+    healthBar.visible = false;
+    const healthBack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.07, 0.045),
+      this.mats.solid(0x171719, 0.95),
+    );
+    const healthFill = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.045, 0.05),
+      this.mats.solid(0xb94f43, 0.8),
+    );
+    healthFill.position.z = 0.012;
+    healthBar.add(healthBack, healthFill);
+    group.add(healthBar);
+
     box(group, 0.42, 0.58, 0.24, 0, 1.01, 0, jacket);
     box(group, 0.24, 0.25, 0.24, 0, 1.44, 0, skin);
     box(group, 0.26, 0.08, 0.26, 0, 1.59, 0, hair);
 
     group.position.set(agent.x, 0, agent.z);
-    return { root: group, legL, legR, lastX: agent.x, lastZ: agent.z, phase: 0 };
+    return { root: group, legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: 0 };
   }
 }
