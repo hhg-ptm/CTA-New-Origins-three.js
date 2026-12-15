@@ -250,7 +250,12 @@ function step(dt: number, now: number): void {
   sun.position.set(sx + 14, 24, sz + 10);
   sun.target.position.set(sx, 0, sz);
 
+  const npcInShadow = npcs.agents.some(
+    (a) => Math.abs(a.x - sx) <= shadowSpan + 2 && Math.abs(a.z - sz) <= shadowSpan + 2,
+  );
+
   if (
+    npcInShadow ||
     sx !== lastShadowX ||
     sz !== lastShadowZ ||
     Math.abs(player.position.y - lastShadowY) > 0.01 ||
