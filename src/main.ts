@@ -34,7 +34,6 @@ const hud = {
   money: element('hud-money'),
   wanted: element('hud-wanted'),
   action: element('hud-action'),
-  outfit: element('hud-outfit'),
 };
 const tradeDialog = element('trade-dialog');
 const tradeBuy = element('trade-buy');
@@ -242,9 +241,6 @@ window.addEventListener('keydown', (event) => {
     toggleVehicle();
   }
   if (event.code === 'KeyQ' && !event.repeat) attack();
-  if (event.code === 'KeyC' && !event.repeat && !vehicle.occupied) {
-    hud.outfit.textContent = player.cycleOutfit();
-  }
   if (event.code === 'Space' && vehicle.occupied) event.preventDefault();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
@@ -406,7 +402,6 @@ function updateHud(inside: boolean): void {
   hud.items.textContent = list.length > 0 ? list.join(', ') : 'vacío';
   hud.money.textContent = `$${wallet.balance}`;
   hud.wanted.textContent = `${crime.wantedLevel}`;
-  hud.outfit.textContent = player.outfitName;
   hud.action.textContent = vehicle.occupied
     ? Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir' : 'F salir'
     : vehicle.canEnter(player.position.x, player.position.z) ? 'F entrar al coche'

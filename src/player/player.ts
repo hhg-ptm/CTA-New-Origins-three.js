@@ -20,15 +20,8 @@ export interface CollisionWorld {
   maxFloorAt(x: number, z: number): number;
 }
 
-const OUTFITS = [
-  { name: 'Superviviente', jacket: 0x2f4457, pants: 0x2c3138, pack: 0x4b4535 },
-  { name: 'Urbano', jacket: 0x6a493c, pants: 0x35312d, pack: 0x514b3d },
-  { name: 'Guardia', jacket: 0x465b42, pants: 0x303832, pack: 0x3f4937 },
-] as const;
-
 /**
- * Superviviente low-poly original. Todo el arte se construye con cajas y
- * esferas de pocos segmentos: nada de assets de terceros.
+ * Superviviente low-poly original, con volúmenes orgánicos y silueta articulada.
  */
 export class Player {
   readonly root = new THREE.Group();
@@ -46,78 +39,90 @@ export class Player {
   private yaw = Math.PI;
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
-  private outfitIndex = 0;
-  private readonly jacketMaterial: THREE.MeshStandardMaterial;
-  private readonly pantsMaterial: THREE.MeshStandardMaterial;
-  private readonly packMaterial: THREE.MeshStandardMaterial;
 
   constructor(mats: Materials) {
     this.root.name = 'player';
 
-    this.jacketMaterial = new THREE.MeshStandardMaterial({ color: OUTFITS[0].jacket, roughness: 0.85 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x2f4457, roughness: 0.85 });
     const jacketDark = new THREE.MeshStandardMaterial({ color: 0x243544, roughness: 0.9 });
-    this.pantsMaterial = new THREE.MeshStandardMaterial({ color: OUTFITS[0].pants, roughness: 0.95 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.95 });
     const boots = new THREE.MeshStandardMaterial({ color: 0x191a1c, roughness: 0.7 });
     const skin = new THREE.MeshStandardMaterial({ color: 0xc39a72, roughness: 0.75 });
     const hair = new THREE.MeshStandardMaterial({ color: 0x241c16, roughness: 0.95 });
-    this.packMaterial = new THREE.MeshStandardMaterial({ color: OUTFITS[0].pack, roughness: 0.95 });
+    const pack = new THREE.MeshStandardMaterial({ color: 0x4b4535, roughness: 0.95 });
 
-    const box = (
+    const capsule = (
       parent: THREE.Object3D,
-      w: number,
-      h: number,
-      d: number,
+      radius: number,
+      length: number,
       x: number,
       y: number,
       z: number,
       material: THREE.Material,
     ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, length, 4, 8), material);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       parent.add(mesh);
       return mesh;
     };
+    const sphere = (
+      parent: THREE.Object3D, radius: number, x: number, y: number, z: number,
+      material: THREE.Material, scale = new THREE.Vector3(1, 1, 1),
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 7), material);
+      mesh.position.set(x, y, z);
+      mesh.scale.copy(scale);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
 
-    // Piernas con pivote en la cadera.
+    // Piernas articuladas con muslo, pantorrilla y zapatos redondeados.
     this.legL.position.set(-0.11, 0.74, 0);
     this.legR.position.set(0.11, 0.74, 0);
     for (const leg of [this.legL, this.legR]) {
-      box(leg, 0.16, 0.56, 0.18, 0, -0.28, 0, this.pantsMaterial);
-      box(leg, 0.17, 0.18, 0.26, 0, -0.64, 0.03, boots);
+      capsule(leg, 0.092, 0.24, 0, -0.22, 0, pants);
+      capsule(leg, 0.07, 0.25, 0, -0.52, 0, pants);
+      sphere(leg, 0.105, 0, -0.68, 0.055, boots, new THREE.Vector3(0.95, 0.62, 1.45));
     }
     this.root.add(this.legL, this.legR);
 
-    // Torso y cadera.
+    // Cadera, pecho y mochila con volúmenes suaves.
     this.torso.position.set(0, 0.74, 0);
-    box(this.torso, 0.44, 0.58, 0.26, 0, 0.29, 0, this.jacketMaterial);
-    box(this.torso, 0.46, 0.14, 0.28, 0, 0.02, 0, jacketDark);
-    box(this.torso, 0.3, 0.4, 0.16, 0, 0.3, -0.2, this.packMaterial);
+    sphere(this.torso, 0.22, 0, 0.08, 0, pants, new THREE.Vector3(1, 0.62, 0.78));
+    capsule(this.torso, 0.21, 0.28, 0, 0.34, 0, jacket);
+    sphere(this.torso, 0.13, 0, 0.57, 0, jacketDark, new THREE.Vector3(1.05, 0.45, 0.85));
+    capsule(this.torso, 0.13, 0.28, 0, 0.34, -0.22, pack);
+    capsule(this.torso, 0.035, 0.22, 0, 0.32, -0.345, jacketDark);
     this.root.add(this.torso);
 
-    // Brazos con pivote en el hombro.
-    this.armL.position.set(-0.28, 1.24, 0);
-    this.armR.position.set(0.28, 1.24, 0);
+    // Brazos con hombros, antebrazos y manos visibles.
+    this.armL.position.set(-0.245, 1.17, 0);
+    this.armR.position.set(0.245, 1.17, 0);
     for (const arm of [this.armL, this.armR]) {
-      box(arm, 0.13, 0.44, 0.16, 0, -0.2, 0, this.jacketMaterial);
-      box(arm, 0.12, 0.14, 0.14, 0, -0.47, 0, skin);
+      capsule(arm, 0.075, 0.19, 0, -0.14, 0, jacket);
+      capsule(arm, 0.058, 0.19, 0, -0.36, -0.015, jacketDark);
+      sphere(arm, 0.06, 0, -0.49, -0.025, skin);
     }
-    const baton = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.035, 0.055, 0.62, 6),
-      mats.solid(0x604426, 0.88),
-    );
-    baton.position.set(0, -0.55, 0.06);
-    baton.rotation.z = -0.18;
-    baton.castShadow = true;
-    this.armR.add(baton);
     this.root.add(this.armL, this.armR);
 
-    // Cabeza y pelo.
-    this.head.position.set(0, 1.32, 0);
-    box(this.head, 0.24, 0.26, 0.24, 0, 0.15, 0, skin);
-    box(this.head, 0.26, 0.09, 0.26, 0, 0.3, 0, hair);
-    box(this.head, 0.26, 0.12, 0.07, 0, 0.21, -0.1, hair);
+    // Cabeza ovalada, orejas, nariz, ojos y pelo a facetas.
+    this.head.position.set(0, 1.36, 0);
+    sphere(this.head, 0.145, 0, 0.14, 0, skin, new THREE.Vector3(0.88, 1.12, 0.9));
+    sphere(this.head, 0.045, 0, 0.13, -0.13, skin, new THREE.Vector3(0.7, 0.72, 0.85));
+    for (const side of [-1, 1]) {
+      sphere(this.head, 0.035, side * 0.14, 0.13, 0, skin, new THREE.Vector3(0.7, 1, 0.65));
+      sphere(this.head, 0.018, side * 0.055, 0.18, -0.116, hair, new THREE.Vector3(0.8, 0.65, 0.5));
+    }
+    const hairCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), hair,
+    );
+    hairCap.position.set(0, 0.22, 0.005);
+    hairCap.castShadow = true;
+    this.head.add(hairCap);
     this.root.add(this.head);
 
     // Silueta para cuando la casa tapa al personaje desde fuera: copia del
@@ -152,19 +157,6 @@ export class Player {
 
   attack(): void {
     this.attackTime = 0.28;
-  }
-
-  cycleOutfit(): string {
-    this.outfitIndex = (this.outfitIndex + 1) % OUTFITS.length;
-    const outfit = OUTFITS[this.outfitIndex]!;
-    this.jacketMaterial.color.setHex(outfit.jacket);
-    this.pantsMaterial.color.setHex(outfit.pants);
-    this.packMaterial.color.setHex(outfit.pack);
-    return outfit.name;
-  }
-
-  get outfitName(): string {
-    return OUTFITS[this.outfitIndex]!.name;
   }
 
   /**
