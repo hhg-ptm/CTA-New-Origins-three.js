@@ -17,6 +17,9 @@ def make_material(name, color, roughness=0.88):
     shader = material.node_tree.nodes.get('Principled BSDF')
     shader.inputs['Base Color'].default_value = (*color, 1)
     shader.inputs['Roughness'].default_value = roughness
+    specular = shader.inputs.get('Specular IOR Level')
+    if specular:
+        specular.default_value = 0.22
     return material
 
 materials = [
@@ -24,10 +27,10 @@ materials = [
     make_material('Charcoal trousers', (0.045, 0.052, 0.06)),
     make_material('Dark leather boots', (0.035, 0.03, 0.025), 0.72),
     make_material('Skin', (0.55, 0.37, 0.24), 0.82),
-    make_material('Dark brown hair', (0.045, 0.026, 0.016)),
-    make_material('Eye white', (0.74, 0.66, 0.53), 0.72),
-    make_material('Charcoal hood', (0.025, 0.03, 0.034)),
-    make_material('Dark beard', (0.032, 0.021, 0.017)),
+    make_material('Dark brown hair', (0.022, 0.013, 0.009)),
+    make_material('Eye white', (0.43, 0.38, 0.31), 0.78),
+    make_material('Worn dark olive gloves', (0.045, 0.055, 0.043), 0.9),
+    make_material('Dark beard', (0.022, 0.013, 0.011)),
     make_material('Worn field vest', (0.095, 0.12, 0.115)),
     make_material('Vest webbing', (0.07, 0.085, 0.07)),
     make_material('Forest knee pads', (0.055, 0.095, 0.07)),
@@ -36,7 +39,7 @@ materials = [
     make_material('Field camo charcoal', (0.06, 0.07, 0.06)),
     make_material('Field camo stone', (0.18, 0.17, 0.13)),
 ]
-JACKET, TROUSERS, BOOTS, SKIN, HAIR, EYE, HOOD, BEARD, VEST, WEBBING, KNEEPAD, CAMO_ASH, CAMO_OLIVE, CAMO_CHARCOAL, CAMO_STONE = range(len(materials))
+JACKET, TROUSERS, BOOTS, SKIN, HAIR, EYE, GLOVE, BEARD, VEST, WEBBING, KNEEPAD, CAMO_ASH, CAMO_OLIVE, CAMO_CHARCOAL, CAMO_STONE = range(len(materials))
 CAMO_PALETTE = (CAMO_ASH, CAMO_OLIVE, CAMO_CHARCOAL, CAMO_STONE)
 
 root = bpy.data.objects.new('SurvivorRoot', None)
@@ -95,7 +98,7 @@ def add_loft(profile, material_index, weight_function, segments=18, camo=False):
     faces.append(tuple(top + i for i in (range(segments) if not reverse else reversed(range(segments)))))
     face_materials.append(material_index)
 
-def add_ellipsoid(center, scale, material_index, weight_function, segments=16, rings=10):
+def add_ellipsoid(center, scale, material_index, weight_function, segments=16, rings=10, rotation_y=0.0):
     start = len(vertices)
     cx, cy, cz = center
     sx, sy, sz = scale
@@ -103,9 +106,11 @@ def add_ellipsoid(center, scale, material_index, weight_function, segments=16, r
         theta = math.pi * row / rings
         for col in range(segments):
             phi = 2 * math.pi * col / segments
-            x = cx + sx * math.sin(theta) * math.cos(phi)
+            local_x = sx * math.sin(theta) * math.cos(phi)
+            local_z = sz * math.cos(theta)
+            x = cx + local_x * math.cos(rotation_y) + local_z * math.sin(rotation_y)
             y = cy + sy * math.sin(theta) * math.sin(phi)
-            z = cz + sz * math.cos(theta)
+            z = cz - local_x * math.sin(rotation_y) + local_z * math.cos(rotation_y)
             vertices.append((x, y, z))
             vertex_weights.append(weight_function(x, y, z))
     for row in range(rings):
@@ -127,38 +132,6 @@ def add_front_panel(outline, material_index, weight_function, surface_fn):
     # Reverse the x/z winding so the visible side faces Blender +Y.
     faces.append(tuple(start + i for i in reversed(range(len(outline)))))
     face_materials.append(material_index)
-
-def add_hood():
-    segments = 40
-    latitudes = (0.04, 0.20, 0.38, 0.58, 0.80, 1.02, 1.24, 1.46, 1.68, 1.90, 2.10, 2.28, 2.40)
-    start = len(vertices)
-    for theta in latitudes:
-        for col in range(segments):
-            phi = 2 * math.pi * col / segments
-            front = max(0.0, math.sin(phi))
-            back = max(0.0, -math.sin(phi))
-            drape = max(0, min(1, (theta - 0.55) / 1.75))
-            x = (0.17 + 0.09 * drape) * math.sin(theta) * math.cos(phi)
-            y = 0.008 + (0.16 + 0.075 * drape) * math.sin(theta) * math.sin(phi)
-            z = 1.59 + 0.198 * math.cos(theta) - 0.012 * back ** 2
-            vertices.append((x, y, z))
-            vertex_weights.append(neck_weights(x, y, z))
-    for row in range(len(latitudes) - 1):
-        theta = latitudes[row + 1]
-        opening = 0 if theta < 0.5 else 0.68 + 0.04 * math.sin(min(theta, 1.6))
-        for col in range(segments):
-            mid = 2 * math.pi * (col + 0.5) / segments
-            front_delta = abs((mid - math.pi / 2 + math.pi) % (2 * math.pi) - math.pi)
-            if theta >= 0.5 and front_delta < opening:
-                continue
-            a = start + row * segments + col
-            b = start + row * segments + (col + 1) % segments
-            c = start + (row + 1) * segments + (col + 1) % segments
-            d = start + (row + 1) * segments + col
-            faces.append((a, d, c, b))
-            face_materials.append(HOOD)
-    faces.append(tuple(start + i for i in range(segments)))
-    face_materials.append(HOOD)
 
 def smooth_blend(z, lower_z, upper_z):
     t = max(0.0, min(1.0, (z - lower_z) / (upper_z - lower_z)))
@@ -201,26 +174,40 @@ add_loft([
     (1.39, 0, 0, 0.25, 0.15), (1.47, 0, 0, 0.235, 0.14),
 ], JACKET, torso_weights)
 
-# Neck, skull, and a fitted scalp shell.
+# Neck and a tapered face. The narrow chin and broader cheek line keep the
+# head from reading as a featureless sphere at the game's isometric scale.
 add_loft([
     (1.39, 0, 0, 0.066, 0.064), (1.43, 0, 0, 0.074, 0.07),
     (1.49, 0, 0, 0.069, 0.066),
 ], SKIN, neck_weights, 14)
 head_weight = one_bone('HeadPivot')
-add_ellipsoid((0, 0, 1.59), (0.13, 0.125, 0.17), SKIN, head_weight, 20, 14)
+add_loft([
+    (1.425, 0, 0.002, 0.058, 0.069),
+    (1.465, 0, 0.002, 0.082, 0.086),
+    (1.515, 0, 0.002, 0.105, 0.098),
+    (1.575, 0, 0.002, 0.117, 0.103),
+    (1.635, 0, 0.001, 0.11, 0.097),
+    (1.687, 0, 0, 0.094, 0.082),
+    (1.724, 0, -0.002, 0.06, 0.057),
+    (1.739, 0, -0.002, 0.026, 0.03),
+], SKIN, head_weight, 24)
 
 def add_scalp_cap():
     segments = 28
-    latitudes = (0.01, 0.22, 0.44, 0.66, 0.88, 1.10, 1.30, 1.48)
+    latitudes = (0.01, 0.20, 0.39, 0.58, 0.77, 1.0)
     start = len(vertices)
-    for theta in latitudes:
+    for theta_fraction in latitudes:
         for col in range(segments):
             phi = 2 * math.pi * col / segments
             front = max(0.0, math.sin(phi))
             back = max(0.0, -math.sin(phi))
-            x = 0.136 * math.sin(theta) * math.cos(phi)
-            y = 0.131 * math.sin(theta) * math.sin(phi)
-            z = 1.59 + 0.173 * math.cos(theta) + 0.02 * front ** 2 - 0.012 * back ** 2
+            # The front hairline sits above the brows; the sides and nape dip
+            # lower into the shoulder-length locks. The fitted radii avoid the
+            # oversized shell silhouette that read as a hood.
+            theta = theta_fraction * (0.90 + 0.52 * (1 - front) - 0.10 * back)
+            x = 0.12 * math.sin(theta) * math.cos(phi)
+            y = 0.102 * math.sin(theta) * math.sin(phi)
+            z = 1.59 + 0.172 * math.cos(theta) - 0.006 * back ** 2
             vertices.append((x, y, z + 0.004))
             vertex_weights.append({'HeadPivot': 1.0})
     for row in range(len(latitudes) - 1):
@@ -235,21 +222,52 @@ def add_scalp_cap():
     face_materials.append(HAIR)
 
 add_scalp_cap()
-add_hood()
+
+# Long individual locks fall from the temples to the shoulders. Narrower
+# overlapping strands leave visible gaps and avoid the solid hood silhouette.
+for sign in (-1, 1):
+    add_loft([
+        (1.365, sign * 0.151, -0.034, 0.017, 0.027),
+        (1.405, sign * 0.143, -0.028, 0.023, 0.034),
+        (1.475, sign * 0.132, -0.02, 0.026, 0.037),
+        (1.555, sign * 0.121, -0.016, 0.024, 0.038),
+        (1.63, sign * 0.111, -0.014, 0.021, 0.035),
+        (1.69, sign * 0.083, -0.016, 0.017, 0.027),
+    ], HAIR, neck_weights, 14)
+    add_loft([
+        (1.39, sign * 0.119, 0.048, 0.011, 0.02),
+        (1.435, sign * 0.119, 0.053, 0.017, 0.025),
+        (1.505, sign * 0.116, 0.053, 0.018, 0.026),
+        (1.58, sign * 0.109, 0.045, 0.015, 0.023),
+        (1.65, sign * 0.092, 0.028, 0.012, 0.019),
+        (1.695, sign * 0.063, 0.012, 0.009, 0.015),
+    ], HAIR, neck_weights, 12)
 
 # Face points toward +Y in Blender (local -Z after glTF export).
 for side in (-1, 1):
-    add_ellipsoid((side * 0.12, 0, 1.585), (0.023, 0.027, 0.036), SKIN, head_weight, 12, 8)
-    add_ellipsoid((side * 0.044, 0.11, 1.625), (0.015, 0.011, 0.012), EYE, head_weight, 12, 8)
-    add_ellipsoid((side * 0.044, 0.12, 1.625), (0.006, 0.005, 0.007), HAIR, head_weight, 10, 6)
-    add_ellipsoid((side * 0.044, 0.108, 1.646), (0.023, 0.007, 0.007), HAIR, head_weight, 12, 6)
-add_ellipsoid((0, 0.119, 1.586), (0.018, 0.026, 0.028), SKIN, head_weight, 12, 8)
+    add_ellipsoid((side * 0.119, 0.004, 1.575), (0.019, 0.022, 0.032), SKIN, head_weight, 12, 8)
+    add_ellipsoid((side * 0.045, 0.09, 1.626), (0.015, 0.007, 0.007), EYE, head_weight, 12, 8)
+    add_ellipsoid((side * 0.045, 0.097, 1.626), (0.005, 0.0035, 0.0055), HAIR, head_weight, 10, 6)
+    add_ellipsoid((side * 0.045, 0.099, 1.646), (0.029, 0.006, 0.0055), HAIR, head_weight, 14, 8, side * 0.08)
+
+# A single tapered beard surface follows the cheeks into the chin so it reads
+# as facial hair rather than separate round pads. The moustache sits above it.
 add_loft([
-    (1.39, 0, 0.10, 0.052, 0.032), (1.43, 0, 0.11, 0.078, 0.04),
-    (1.49, 0, 0.113, 0.095, 0.044), (1.55, 0, 0.105, 0.087, 0.041),
-    (1.59, 0, 0.096, 0.066, 0.034), (1.615, 0, 0.088, 0.043, 0.025),
+    (1.355, 0, 0.155, 0.018, 0.025),
+    (1.38, 0, 0.142, 0.039, 0.045),
+    (1.415, 0, 0.128, 0.063, 0.06),
+    (1.455, 0, 0.105, 0.083, 0.061),
+    (1.495, 0, 0.09, 0.089, 0.057),
+    (1.525, 0, 0.075, 0.078, 0.048),
+    (1.548, 0, 0.061, 0.052, 0.034),
 ], BEARD, head_weight, 20)
-add_ellipsoid((0, 0.141, 1.577), (0.047, 0.025, 0.018), BEARD, head_weight, 14, 8)
+add_ellipsoid((0, 0.113, 1.555), (0.052, 0.022, 0.015), BEARD, head_weight, 16, 8)
+add_loft([
+    (1.57, 0, 0.11, 0.012, 0.012),
+    (1.585, 0, 0.112, 0.018, 0.023),
+    (1.61, 0, 0.099, 0.012, 0.019),
+    (1.635, 0, 0.08, 0.006, 0.011),
+], SKIN, head_weight, 12)
 
 def torso_front(x, z):
     profile = [
@@ -302,7 +320,16 @@ for side, sign in (('Left', -1), ('Right', 1)):
         (0.93, sign * 0.27, 0.012, 0.058, 0.062),
         (0.83, sign * 0.265, 0.02, 0.047, 0.052),
     ], JACKET, arm_weights(side), 20, camo=True)
-    add_ellipsoid((arm_x + sign * 0.015, 0.025, 0.785), (0.042, 0.047, 0.052), SKIN, one_bone(f'Elbow{side}'), 12, 8)
+    hand_bone = one_bone(f'Elbow{side}')
+    hand_x = arm_x + sign * 0.015
+    # Cuffed work gloves, with a shaped palm, a thumb that breaks away from
+    # the palm silhouette, and four distinct fingers rather than a round nub.
+    add_ellipsoid((hand_x, 0.018, 0.808), (0.041, 0.046, 0.024), GLOVE, hand_bone, 14, 8)
+    add_ellipsoid((hand_x, 0.028, 0.758), (0.045, 0.035, 0.045), GLOVE, hand_bone, 16, 10)
+    add_ellipsoid((hand_x, 0.059, 0.758), (0.031, 0.008, 0.014), WEBBING, hand_bone, 12, 8)
+    add_ellipsoid((hand_x + sign * 0.037, 0.047, 0.754), (0.018, 0.022, 0.034), GLOVE, hand_bone, 12, 8, -sign * 0.42)
+    for finger_index, (offset, length, spread) in enumerate(((-0.027, 0.031, 0.0), (-0.009, 0.038, 0.0), (0.009, 0.036, 0.002), (0.026, 0.030, 0.006))):
+        add_ellipsoid((hand_x + offset, 0.045, 0.713 - spread), (0.009, 0.014, length), GLOVE, hand_bone, 10, 8)
 
 # One trouser surface runs from the pelvis, across each knee, to the ankle.
 for side, sign in (('Left', -1), ('Right', 1)):
