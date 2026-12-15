@@ -49,9 +49,13 @@ export class Vehicle {
   }
 
   enter(x: number, z: number): boolean {
-    if (this.occupied || Math.hypot(this.x - x, this.z - z) > 2.8) return false;
+    if (this.occupied || !this.canEnter(x, z)) return false;
     this.occupied = true;
     return true;
+  }
+
+  canEnter(x: number, z: number): boolean {
+    return Math.hypot(this.x - x, this.z - z) <= 4.2;
   }
 
   exit(): { x: number; z: number } | null {

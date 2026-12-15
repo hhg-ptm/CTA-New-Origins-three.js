@@ -33,6 +33,7 @@ const hud = {
   items: element('hud-items'),
   money: element('hud-money'),
   wanted: element('hud-wanted'),
+  action: element('hud-action'),
 };
 const tradeDialog = element('trade-dialog');
 const tradeBuy = element('trade-buy');
@@ -217,7 +218,10 @@ window.addEventListener('keydown', (event) => {
   if (!tradeDialog.hidden) return;
   if (event.code === 'KeyR') resetPlayer();
   if (event.code === 'KeyE' && !event.repeat) interact();
-  if (event.code === 'KeyF' && !event.repeat) toggleVehicle();
+  if (event.code === 'KeyF' && !event.repeat) {
+    event.preventDefault();
+    toggleVehicle();
+  }
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => keys.clear());
@@ -377,6 +381,9 @@ function updateHud(inside: boolean): void {
   hud.items.textContent = list.length > 0 ? list.join(', ') : 'vacío';
   hud.money.textContent = `$${wallet.balance}`;
   hud.wanted.textContent = `${crime.wantedLevel}`;
+  hud.action.textContent = vehicle.occupied
+    ? Math.abs(vehicle.speed) > 0.35 ? 'S frenar · F salir' : 'F salir'
+    : vehicle.canEnter(player.position.x, player.position.z) ? 'F entrar al coche' : '—';
 }
 
 // --------------------------------------------------------------- redimension
