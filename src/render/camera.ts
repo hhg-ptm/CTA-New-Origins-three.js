@@ -15,7 +15,9 @@ export class IsoCamera {
 
   constructor() {
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 260);
-    this.camera.zoom = 0.85;
+    // Encuadre inicial más abierto para incluir el borde del aparcamiento del
+    // barrio de prueba sin alejar tanto al personaje de la lectura principal.
+    this.camera.zoom = 0.68;
     const elevation = THREE.MathUtils.degToRad(CAMERA.elevationDeg);
     const azimuth = THREE.MathUtils.degToRad(CAMERA.azimuthDeg);
     this.offset = new THREE.Vector3(
