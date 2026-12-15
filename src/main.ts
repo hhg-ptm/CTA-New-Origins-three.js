@@ -5,6 +5,11 @@ import { IsoCamera } from './render/camera';
 import { Materials } from './render/materials';
 import { World, SPAWN } from './world/world';
 import { Player } from './player/player';
+import { Inventory, type ItemDef } from './game/inventory';
+import { Market, Wallet } from './game/economy';
+import { CrimeTracker } from './game/crime';
+import { NpcManager } from './game/npc';
+import { NpcView } from './game/npcView';
 
 const mount = document.getElementById('viewport');
 if (!mount) throw new Error('Falta #viewport en index.html');
@@ -23,6 +28,9 @@ const hud = {
   floor: element('hud-floor'),
   cut: element('hud-cut'),
   height: element('hud-height'),
+  weight: element('hud-weight'),
+  money: element('hud-money'),
+  wanted: element('hud-wanted'),
 };
 
 // ------------------------------------------------------------------ renderer
@@ -79,12 +87,62 @@ const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z);
 scene.add(player.root);
 
+// ------------------------------------------------------------ sistemas juego
+
+const LOOT_ITEMS: readonly ItemDef[] = [
+  { id: 'canned_food', name: 'Conserva', weightKg: 0.4, baseValue: 10, stackable: true, category: 'supply' },
+  { id: 'copper_wire', name: 'Cobre', weightKg: 0.8, baseValue: 18, stackable: true, category: 'loot' },
+  { id: 'medkit', name: 'Botiquín', weightKg: 1.1, baseValue: 30, stackable: true, category: 'supply' },
+];
+const inventory = new Inventory(20);
+const wallet = new Wallet(50);
+const market = new Market();
+const crime = new CrimeTracker();
+const npcs = new NpcManager();
+npcs.spawn(1, [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }], 0, 1.5);
+npcs.spawn(2, [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }], 0, 1.4);
+const npcView = new NpcView(mats);
+scene.add(npcView.root);
+const lootedRooms = new Set<string>();
+
+function interact(): void {
+  const px = player.position.x;
+  const pz = player.position.z;
+  const building = world.buildingAt(px, pz);
+  if (building) {
+    const key = `${building.def.id}:${player.floor}`;
+    if (lootedRooms.has(key)) return;
+    const item = LOOT_ITEMS[(building.def.id + player.floor) % LOOT_ITEMS.length]!;
+    if (!inventory.add(item, 1)) return;
+    lootedRooms.add(key);
+
+    // Si hay algún NPC cerca en la calle, puede dar la voz de alarma.
+    let witnesses = 0;
+    for (const a of npcs.agents) {
+      if (Math.hypot(a.x - px, a.z - pz) < 12) witnesses += 1;
+    }
+    if (witnesses > 0) {
+      crime.report('theft', witnesses, px, pz, performance.now() / 1000);
+      npcs.alertNear(px, pz, 12, 'flee');
+    }
+    return;
+  }
+
+  // En la calle: vender botín si hay un NPC cerca.
+  const nearNpc = npcs.agents.some((a) => Math.hypot(a.x - px, a.z - pz) < 2.6);
+  if (!nearNpc) return;
+  for (const slot of inventory.items()) {
+    if (market.sell(wallet, inventory, slot.item, 1)) break;
+  }
+}
+
 // ------------------------------------------------------------------- input
 
 const keys = new Set<string>();
 window.addEventListener('keydown', (event) => {
   keys.add(event.code);
   if (event.code === 'KeyR') resetPlayer();
+  if (event.code === 'KeyE' && !event.repeat) interact();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => keys.clear());
@@ -160,6 +218,9 @@ function step(dt: number, now: number): void {
     run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
   };
   player.update(dt, input, basis, world);
+  npcs.update(dt, world, player.position.x, player.position.z);
+  npcView.sync(npcs.agents, dt);
+  crime.decay(dt, 0.8);
 
   const px = player.position.x;
   const pz = player.position.z;
@@ -211,6 +272,9 @@ function updateHud(inside: boolean): void {
   hud.floor.textContent = `${Math.min(player.floor + 1, maxFloor)} / ${maxFloor}`;
   hud.cut.textContent = inside ? (cuts > 0 ? `sí (${cuts})` : 'no') : 'fuera';
   hud.height.textContent = `${player.position.y.toFixed(2)} m`;
+  hud.weight.textContent = `${inventory.totalWeight().toFixed(1)} / ${inventory.maxWeightKg} kg`;
+  hud.money.textContent = `$${wallet.balance}`;
+  hud.wanted.textContent = `${crime.wantedLevel}`;
 }
 
 // --------------------------------------------------------------- redimension

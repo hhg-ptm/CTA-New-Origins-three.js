@@ -1,0 +1,98 @@
+import * as THREE from 'three';
+import type { Materials } from '../render/materials';
+import type { NpcAgent } from './npc';
+
+const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
+
+interface NpcVisual {
+  root: THREE.Group;
+  legL: THREE.Group;
+  legR: THREE.Group;
+  lastX: number;
+  lastZ: number;
+  phase: number;
+}
+
+/**
+ * Representación low-poly de los NPCs en escena, sincronizada con `NpcManager`.
+ */
+export class NpcView {
+  readonly root = new THREE.Group();
+  private readonly visuals = new Map<number, NpcVisual>();
+  private readonly mats: Materials;
+
+  constructor(mats: Materials) {
+    this.mats = mats;
+    this.root.name = 'npcs';
+  }
+
+  sync(agents: readonly NpcAgent[], dt: number): void {
+    for (const agent of agents) {
+      let visual = this.visuals.get(agent.id);
+      if (!visual) {
+        visual = this.createVisual(agent);
+        this.visuals.set(agent.id, visual);
+        this.root.add(visual.root);
+      }
+
+      const dx = agent.x - visual.lastX;
+      const dz = agent.z - visual.lastZ;
+      const dist = Math.hypot(dx, dz);
+      visual.lastX = agent.x;
+      visual.lastZ = agent.z;
+
+      visual.root.position.set(agent.x, 0, agent.z);
+      if (dist > 1e-4) {
+        visual.root.rotation.y = Math.atan2(dx, dz);
+        visual.phase += dt * (agent.behavior === 'flee' ? 14 : 8);
+        const swing = Math.sin(visual.phase) * 0.45;
+        visual.legL.rotation.x = swing;
+        visual.legR.rotation.x = -swing;
+      } else {
+        visual.legL.rotation.x = 0;
+        visual.legR.rotation.x = 0;
+      }
+    }
+  }
+
+  private createVisual(agent: NpcAgent): NpcVisual {
+    const group = new THREE.Group();
+    const jacketColor = JACKET_COLORS[agent.id % JACKET_COLORS.length]!;
+    const jacket = this.mats.solid(jacketColor, 0.85);
+    const pants = this.mats.solid(0x272b30, 0.92);
+    const skin = this.mats.solid(0xc9a078, 0.78);
+    const hair = this.mats.solid(0x281e18, 0.94);
+
+    const box = (
+      parent: THREE.Object3D,
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      mat: THREE.Material,
+    ): void => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+    };
+
+    const legL = new THREE.Group();
+    const legR = new THREE.Group();
+    legL.position.set(-0.1, 0.72, 0);
+    legR.position.set(0.1, 0.72, 0);
+    box(legL, 0.15, 0.72, 0.17, 0, -0.36, 0, pants);
+    box(legR, 0.15, 0.72, 0.17, 0, -0.36, 0, pants);
+    group.add(legL, legR);
+
+    box(group, 0.42, 0.58, 0.24, 0, 1.01, 0, jacket);
+    box(group, 0.24, 0.25, 0.24, 0, 1.44, 0, skin);
+    box(group, 0.26, 0.08, 0.26, 0, 1.59, 0, hair);
+
+    group.position.set(agent.x, 0, agent.z);
+    return { root: group, legL, legR, lastX: agent.x, lastZ: agent.z, phase: 0 };
+  }
+}
