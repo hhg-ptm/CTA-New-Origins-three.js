@@ -18,19 +18,14 @@ npm run build      # build de producción en dist/
 
 ## Probar el juego
 
-**Jugar en el navegador:** [CTA: New Origins — versión web](https://hhg-ptm.github.io/CTA-New-Origins-three.js/).
-El enlace estará disponible después de habilitar GitHub Pages con la fuente
-**GitHub Actions** en la configuración del repositorio y publicar la rama
-`master`.
+**[Jugar CTA: New Origins en el navegador](https://hhg-ptm.github.io/CTA-New-Origins-three.js/)** — versión web publicada desde `master`.
 
 **Descargar para jugar localmente:** clona o descarga el ZIP desde
 [GitHub](https://github.com/hhg-ptm/CTA-New-Origins-three.js), instala Node.js
 LTS. En una terminal, entra en la carpeta descargada y ejecuta los comandos de
 esta página. Para una copia lista para servir, `npm run build` genera `dist/`;
 `npm run preview` permite comprobarla localmente. La publicación del navegador
-se construye automáticamente desde `master` con GitHub Actions. En GitHub,
-activa **Settings → Pages → Build and deployment → GitHub Actions** para el
-primer despliegue.
+se construye automáticamente desde `master` con GitHub Actions.
 
 **Primeros pasos:** usa `W` `A` `S` `D` para caminar y la rueda para acercar la
 cámara. Entra en una casa y pulsa `E` para buscar objetos. En la calle, acércate
