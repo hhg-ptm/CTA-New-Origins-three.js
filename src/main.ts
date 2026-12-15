@@ -222,6 +222,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     toggleVehicle();
   }
+  if (event.code === 'Space' && vehicle.occupied) event.preventDefault();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => keys.clear());
@@ -302,6 +303,7 @@ function step(dt: number, now: number): void {
       throttle: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
       steer: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+      brake: keys.has('Space'),
     }, world, npcs.agents);
     player.position.set(vehicle.x, 0, vehicle.z);
     player.root.position.copy(player.position);
@@ -382,7 +384,7 @@ function updateHud(inside: boolean): void {
   hud.money.textContent = `$${wallet.balance}`;
   hud.wanted.textContent = `${crime.wantedLevel}`;
   hud.action.textContent = vehicle.occupied
-    ? Math.abs(vehicle.speed) > 0.35 ? 'S frenar · F salir' : 'F salir'
+    ? Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir' : 'F salir'
     : vehicle.canEnter(player.position.x, player.position.z) ? 'F entrar al coche' : '—';
 }
 

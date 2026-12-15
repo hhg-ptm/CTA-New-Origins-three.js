@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Materials } from '../render/materials';
 import type { CollisionWorld } from '../player/player';
 
-export interface VehicleInput { throttle: number; steer: number; boost: boolean }
+export interface VehicleInput { throttle: number; steer: number; boost: boolean; brake: boolean }
 
 /** Primer coche conducible del escenario de pruebas, con controles arcade. */
 export class Vehicle {
@@ -82,8 +82,8 @@ export class Vehicle {
   ): void {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const maxSpeed = input.boost ? 11 : 7;
-    const targetSpeed = input.throttle * maxSpeed;
-    const response = input.throttle === 0 ? 2.8 : 4.5;
+    const targetSpeed = input.brake ? 0 : input.throttle * maxSpeed;
+    const response = input.brake ? 10 : input.throttle === 0 ? 2.8 : 4.5;
     this.speed += (targetSpeed - this.speed) * Math.min(1, response * stepDt);
     if (Math.abs(this.speed) < 0.025 && input.throttle === 0) this.speed = 0;
 
@@ -91,9 +91,16 @@ export class Vehicle {
     this.heading -= input.steer * steerFactor * Math.sign(this.speed || 1) * 1.7 * stepDt;
     const nx = this.x + Math.sin(this.heading) * this.speed * stepDt;
     const nz = this.z + Math.cos(this.heading) * this.speed * stepDt;
-    const hitsPedestrian = pedestrians.some(
-      (pedestrian) => pedestrian.active && Math.hypot(pedestrian.x - nx, pedestrian.z - nz) < 1.25,
-    );
+    const cos = Math.cos(this.heading);
+    const sin = Math.sin(this.heading);
+    const hitsPedestrian = pedestrians.some((pedestrian) => {
+      if (!pedestrian.active) return false;
+      const dx = pedestrian.x - nx;
+      const dz = pedestrian.z - nz;
+      const localX = cos * dx - sin * dz;
+      const localZ = sin * dx + cos * dz;
+      return Math.abs(localX) < 1.25 && Math.abs(localZ) < 2.35;
+    });
     if (!world.collide(nx, nz, 1.12, 0) && !hitsPedestrian) {
       this.x = nx;
       this.z = nz;
