@@ -35,6 +35,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -54,7 +56,8 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
-const shadowSpan = 16;
+const shadowSpan = 14;
+const shadowTexel = (shadowSpan * 2) / 1024;
 sun.shadow.camera.left = -shadowSpan;
 sun.shadow.camera.right = shadowSpan;
 sun.shadow.camera.top = shadowSpan;
@@ -122,6 +125,11 @@ let hudAt = performance.now();
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let drive: { x: number; z: number; run: boolean } | null = null;
+let lastShadowX = Number.NaN;
+let lastShadowY = Number.NaN;
+let lastShadowZ = Number.NaN;
+let lastCuts = -1;
+let lastGhosts = -1;
 
 iso.snapTo(new THREE.Vector3(player.position.x, 1, player.position.z));
 
@@ -155,6 +163,7 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
+  world.updateChunks(px, pz);
   eye.set(px, player.position.y + 1.15, pz);
   const inside = world.contains(px, pz);
   cuts = world.updateCutaway(px, pz, player.floor, eye, viewDir);
@@ -163,8 +172,25 @@ function step(dt: number, now: number): void {
   cameraTarget.set(px, player.position.y + 1.0, pz);
   iso.follow(cameraTarget, dt);
 
-  sun.position.set(px + 14, 24, pz + 10);
-  sun.target.position.set(px, 0, pz);
+  const sx = Math.round(px / shadowTexel) * shadowTexel;
+  const sz = Math.round(pz / shadowTexel) * shadowTexel;
+  sun.position.set(sx + 14, 24, sz + 10);
+  sun.target.position.set(sx, 0, sz);
+
+  if (
+    sx !== lastShadowX ||
+    sz !== lastShadowZ ||
+    Math.abs(player.position.y - lastShadowY) > 0.01 ||
+    cuts !== lastCuts ||
+    world.ghostIds.length !== lastGhosts
+  ) {
+    lastShadowX = sx;
+    lastShadowY = player.position.y;
+    lastShadowZ = sz;
+    lastCuts = cuts;
+    lastGhosts = world.ghostIds.length;
+    renderer.shadowMap.needsUpdate = true;
+  }
 
   frames += 1;
   if (now - hudAt > 250) {

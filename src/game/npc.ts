@@ -1,0 +1,84 @@
+import type { CollisionWorld } from '../player/player';
+
+export type NpcBehavior = 'patrol' | 'alert' | 'flee';
+
+export interface Waypoint {
+  x: number;
+  z: number;
+}
+
+export interface NpcAgent {
+  id: number;
+  x: number;
+  z: number;
+  floor: number;
+  speed: number;
+  behavior: NpcBehavior;
+  waypoints: Waypoint[];
+  waypointIndex: number;
+}
+
+export class NpcManager {
+  readonly agents: NpcAgent[] = [];
+
+  spawn(id: number, waypoints: Waypoint[], floor = 0, speed = 1.6): NpcAgent {
+    const start = waypoints[0] ?? { x: 0, z: 0 };
+    const agent: NpcAgent = {
+      id,
+      x: start.x,
+      z: start.z,
+      floor,
+      speed,
+      behavior: 'patrol',
+      waypoints,
+      waypointIndex: waypoints.length > 1 ? 1 : 0,
+    };
+    this.agents.push(agent);
+    return agent;
+  }
+
+  alertNear(x: number, z: number, radius: number, behavior: 'alert' | 'flee' = 'flee'): number {
+    let count = 0;
+    const r2 = radius * radius;
+    for (const a of this.agents) {
+      const dx = a.x - x;
+      const dz = a.z - z;
+      if (dx * dx + dz * dz <= r2) {
+        a.behavior = behavior;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number): void {
+    if (dt <= 0) return;
+    for (const a of this.agents) {
+      if (a.behavior === 'flee' && threatX !== undefined && threatZ !== undefined) {
+        const dx = a.x - threatX;
+        const dz = a.z - threatZ;
+        const len = Math.hypot(dx, dz) || 1;
+        this.moveAgent(a, (dx / len) * a.speed * 1.45 * dt, (dz / len) * a.speed * 1.45 * dt, world);
+        continue;
+      }
+
+      if (a.waypoints.length === 0) continue;
+      const target = a.waypoints[a.waypointIndex]!;
+      const dx = target.x - a.x;
+      const dz = target.z - a.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.15) {
+        a.waypointIndex = (a.waypointIndex + 1) % a.waypoints.length;
+        continue;
+      }
+      const step = Math.min(dist, a.speed * dt);
+      this.moveAgent(a, (dx / dist) * step, (dz / dist) * step, world);
+    }
+  }
+
+  private moveAgent(a: NpcAgent, dx: number, dz: number, world: CollisionWorld): void {
+    const r = 0.22;
+    if (!world.collide(a.x + dx, a.z, r, a.floor)) a.x += dx;
+    if (!world.collide(a.x, a.z + dz, r, a.floor)) a.z += dz;
+  }
+}

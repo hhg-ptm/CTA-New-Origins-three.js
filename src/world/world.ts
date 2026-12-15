@@ -1,15 +1,13 @@
 import * as THREE from 'three';
-import { Building, type BuildingDef } from './building';
+import type { Building, BuildingDef } from './building';
 import type { Materials } from '../render/materials';
 import type { CollisionWorld } from '../player/player';
 import { FLOOR_M } from '../config';
+import { buildChunk, chunkCoordsAt, chunkKey, type WorldChunk } from './chunks';
 
 /**
- * Barrio de prueba: una hilera jugable mirando a la cámara y otra de fondo.
- *
- * La cámara mira desde +X/+Z, así que la hilera jugable queda delante y su
- * calle siempre visible; la hilera de fondo sirve para comprobar que la casa
- * en la que no estás sigue cerrada y que la silueta aparece al taparla.
+ * Barrio inicial en el chunk (0, 0): una hilera jugable mirando a la cámara y
+ * otra de fondo. Los chunks vecinos se generan de forma procedural y determinista.
  */
 const FRONT: BuildingDef[] = [
   { id: 1, x0: -15.5, z0: -11.5, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xe2c6a6 },
@@ -31,35 +29,71 @@ export const SPAWN = { x: 0.4, z: -2.6 } as const;
 /** Alturas del cuerpo que se usan para decidir si una casa tapa al jugador. */
 const BODY_SAMPLES = [0.08, 0.5, 0.95, 1.4, 1.78] as const;
 
+/** Radio de chunks activos alrededor del jugador (1 => rejilla 3×3). */
+const ACTIVE_RADIUS = 1;
+
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
-  readonly buildings: Building[] = [];
-  /** Ids de edificios dibujados como contorno para no tapar al jugador. */
+  buildings: Building[] = [];
+  /** Ids de edificios atenuados para no tapar al jugador. */
   ghostIds: number[] = [];
+
   private readonly mats: Materials;
   private readonly sample = new THREE.Vector3();
+  private readonly chunks = new Map<string, WorldChunk>();
+  private activeCenterKey = '';
 
   constructor(mats: Materials) {
     this.mats = mats;
     this.root.name = 'world';
+    this.updateChunks(SPAWN.x, SPAWN.z);
+  }
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), mats.asphalt);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.05;
-    ground.receiveShadow = true;
-    this.root.add(ground);
+  // ------------------------------------------------------------------ chunks
 
-    // Aceras de la calle principal.
-    this.sidewalk(-21, 21, -5.3, -4.1);
-    this.sidewalk(-21, 21, 2.9, 4.1);
+  /**
+   * Activa la rejilla 3×3 de chunks alrededor de (x, z) y oculta los lejanos.
+   * Devuelve true si cambió el chunk central.
+   */
+  updateChunks(x: number, z: number): boolean {
+    const { cx, cz } = chunkCoordsAt(x, z);
+    const centerKey = chunkKey(cx, cz);
+    if (centerKey === this.activeCenterKey) return false;
+    this.activeCenterKey = centerKey;
 
-    for (const def of [...FRONT, ...BACK]) {
-      const building = new Building(mats, def);
-      this.buildings.push(building);
-      this.root.add(building.root);
+    const activeKeys = new Set<string>();
+    const nextBuildings: Building[] = [];
+
+    for (let dz = -ACTIVE_RADIUS; dz <= ACTIVE_RADIUS; dz += 1) {
+      for (let dx = -ACTIVE_RADIUS; dx <= ACTIVE_RADIUS; dx += 1) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        const key = chunkKey(nx, nz);
+        activeKeys.add(key);
+
+        let chunk = this.chunks.get(key);
+        if (!chunk) {
+          chunk = buildChunk(nx, nz, this.mats, { front: FRONT, back: BACK });
+          this.chunks.set(key, chunk);
+          this.root.add(chunk.root);
+        }
+        chunk.root.visible = true;
+        nextBuildings.push(...chunk.buildings);
+      }
     }
 
-    this.props();
+    for (const [key, chunk] of this.chunks) {
+      if (!activeKeys.has(key)) chunk.root.visible = false;
+    }
+
+    this.buildings = nextBuildings;
+    return true;
+  }
+
+  activeChunkCount(): number {
+    let count = 0;
+    for (const chunk of this.chunks.values()) if (chunk.root.visible) count += 1;
+    return count;
   }
 
   // ---------------------------------------------------------------- consulta
@@ -121,75 +155,5 @@ export class World implements CollisionWorld {
       cuts += b.updateCutaway(b.contains(px, pz), floor, eye, dir, ghosts.has(b));
     }
     return cuts;
-  }
-
-  // ---------------------------------------------------------------- decorado
-
-  private sidewalk(x0: number, x1: number, z0: number, z1: number): void {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(x1 - x0, 0.14, z1 - z0),
-      this.mats.surface('concrete', Math.round((x1 - x0) / 4), 1),
-    );
-    mesh.position.set((x0 + x1) / 2, -0.07, (z0 + z1) / 2);
-    mesh.receiveShadow = true;
-    mesh.castShadow = false;
-    this.root.add(mesh);
-  }
-
-  private props(): void {
-    const metal = this.mats.surface('metal', 1, 1);
-    const plaster = this.mats.surface('plaster', 1, 1);
-    const concrete = this.mats.surface('concrete', 1, 1);
-    const wood = this.mats.surface('wood', 1, 1);
-
-    const box = (
-      w: number,
-      h: number,
-      d: number,
-      x: number,
-      y: number,
-      z: number,
-      mat: THREE.Material,
-    ): THREE.Mesh => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.root.add(mesh);
-      return mesh;
-    };
-
-    // Farolas a lo largo de la acera norte.
-    for (const x of [-13.5, -6.5, 0.5, 7.5, 14.5]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 4.1, 10), metal);
-      pole.position.set(x, 2.05, -4.25);
-      pole.castShadow = true;
-      this.root.add(pole);
-      box(0.9, 0.1, 0.1, x + 0.45, 4.05, -4.25, metal);
-      box(0.36, 0.14, 0.28, x + 0.85, 3.97, -4.25, plaster);
-    }
-
-    // Bancos y papeleras en la acera sur.
-    for (const x of [-10, -1.5, 8.5]) {
-      box(1.8, 0.1, 0.45, x, 0.45, 3.4, wood);
-      box(1.8, 0.42, 0.08, x, 0.66, 3.62, wood);
-      box(0.12, 0.45, 0.4, x - 0.78, 0.22, 3.4, metal);
-      box(0.12, 0.45, 0.4, x + 0.78, 0.22, 3.4, metal);
-    }
-
-    // Contenedores junto a los portales.
-    box(0.62, 0.92, 0.62, -12.4, 0.46, -4.35, metal);
-    box(0.62, 0.92, 0.62, -11.65, 0.46, -4.35, concrete);
-    box(0.62, 0.92, 0.62, 5.6, 0.46, -4.35, metal);
-
-    // Jardineras.
-    for (const x of [-4.6, 11.2]) {
-      box(1.1, 0.5, 0.6, x, 0.25, 3.35, concrete);
-      box(0.95, 0.5, 0.45, x, 0.7, 3.35, this.mats.surface('plaster', 1, 1));
-    }
-
-    // Alcantarillas.
-    box(0.6, 0.06, 0.6, -6.2, 0.0, -0.6, metal);
-    box(0.6, 0.06, 0.6, 6.8, 0.0, 1.2, metal);
   }
 }
