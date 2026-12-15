@@ -95,7 +95,7 @@ const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z);
 scene.add(player.root);
 new GLTFLoader().load(
-  `${import.meta.env.BASE_URL}models/survivor.glb?v=character-skin-03`,
+  `${import.meta.env.BASE_URL}models/survivor.glb?v=hooded-survivor-09`,
   ({ scene: character }) => player.attachModel(character, mats),
   undefined,
   (error) => console.error('No se pudo cargar el personaje de Blender:', error),
