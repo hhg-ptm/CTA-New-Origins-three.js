@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { CAMERA, FLOOR_M } from './config';
+import { CAMERA, FLOOR_M, PLAYER } from './config';
 import { IsoCamera } from './render/camera';
 import { Materials } from './render/materials';
 import { World, SPAWN } from './world/world';
@@ -10,6 +10,7 @@ import { Market, Wallet } from './game/economy';
 import { CrimeTracker } from './game/crime';
 import { NpcManager } from './game/npc';
 import { NpcView } from './game/npcView';
+import { Vehicle } from './game/vehicle';
 
 const mount = document.getElementById('viewport');
 if (!mount) throw new Error('Falta #viewport en index.html');
@@ -91,6 +92,8 @@ scene.add(world.root);
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z);
 scene.add(player.root);
+const vehicle = new Vehicle(mats);
+scene.add(vehicle.root);
 
 // ------------------------------------------------------------ sistemas juego
 
@@ -164,6 +167,7 @@ element('trade-close').addEventListener('click', closeTrade);
 tradeDialog.addEventListener('click', (event) => { if (event.target === tradeDialog) closeTrade(); });
 
 function interact(): void {
+  if (vehicle.occupied) return;
   if (!tradeDialog.hidden) return;
   const px = player.position.x;
   const pz = player.position.z;
@@ -193,6 +197,17 @@ function interact(): void {
   if (nearMerchant) openTrade();
 }
 
+function toggleVehicle(): void {
+  if (vehicle.occupied) {
+    const exit = vehicle.exit();
+    if (!exit || world.collide(exit.x, exit.z, PLAYER.radius, 0)) return;
+    player.reset(exit.x, exit.z);
+    player.root.visible = true;
+    return;
+  }
+  if (vehicle.enter(player.position.x, player.position.z)) player.root.visible = false;
+}
+
 // ------------------------------------------------------------------- input
 
 const keys = new Set<string>();
@@ -202,6 +217,7 @@ window.addEventListener('keydown', (event) => {
   if (!tradeDialog.hidden) return;
   if (event.code === 'KeyR') resetPlayer();
   if (event.code === 'KeyE' && !event.repeat) interact();
+  if (event.code === 'KeyF' && !event.repeat) toggleVehicle();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 window.addEventListener('blur', () => keys.clear());
@@ -277,7 +293,17 @@ function step(dt: number, now: number): void {
     z: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
     run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
   };
-  player.update(dt, input, basis, world);
+  if (vehicle.occupied) {
+    vehicle.update(dt, {
+      throttle: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
+      steer: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
+      boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+    }, world);
+    player.position.set(vehicle.x, 0, vehicle.z);
+    player.root.position.copy(player.position);
+  } else {
+    player.update(dt, input, basis, world);
+  }
   const px = player.position.x;
   const pz = player.position.z;
   world.updateChunks(px, pz);

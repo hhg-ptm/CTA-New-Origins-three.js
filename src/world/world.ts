@@ -150,16 +150,6 @@ export class World implements CollisionWorld {
     const maxZ = minZ + CHUNK_D;
     if (x - radius < minX || x + radius > maxX || z - radius < minZ || z + radius > maxZ) return true;
     for (const b of this.buildings) if (b.collide(x, z, radius, floor)) return true;
-    for (const chunk of this.chunks.values()) {
-      if (!chunk.root.visible) continue;
-      for (const box of chunk.obstacles) {
-        const px = THREE.MathUtils.clamp(x, box.x0, box.x1);
-        const pz = THREE.MathUtils.clamp(z, box.z0, box.z1);
-        const dx = x - px;
-        const dz = z - pz;
-        if (dx * dx + dz * dz < radius * radius) return true;
-      }
-    }
     return false;
   }
 

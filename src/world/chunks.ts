@@ -17,10 +17,7 @@ export interface WorldChunk {
   root: THREE.Group;
   buildings: Building[];
   npcs: ChunkNpcSpawn[];
-  obstacles: WorldObstacle[];
 }
-
-export interface WorldObstacle { x0: number; x1: number; z0: number; z1: number }
 
 export interface ChunkNpcSpawn {
   id: number;
@@ -73,14 +70,13 @@ export function buildChunk(
 
   const buildings: Building[] = [];
   const npcs: ChunkNpcSpawn[] = [];
-  const obstacles: WorldObstacle[] = [];
   if (cx === 0 && cz === 0 && starterDefs) {
     for (const def of [...starterDefs.front, ...starterDefs.back]) {
       const building = new Building(mats, def);
       buildings.push(building);
       root.add(building.root);
     }
-    addStarterProps(root, mats, obstacles);
+    addStarterProps(root, mats);
     npcs.push(
       { id: 1, role: 'civilian', speed: 1.5, waypoints: [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }] },
       { id: 2, role: 'civilian', speed: 1.4, waypoints: [{ x: 10, z: 1.8 }, { x: -10, z: 1.8 }] },
@@ -164,7 +160,7 @@ export function buildChunk(
     });
   }
 
-  return { key, cx, cz, root, buildings, npcs, obstacles };
+  return { key, cx, cz, root, buildings, npcs };
 }
 
 function addSidewalk(
@@ -235,7 +231,7 @@ function addBlockProps(
   }
 }
 
-function addStarterProps(root: THREE.Group, mats: Materials, obstacles: WorldObstacle[]): void {
+function addStarterProps(root: THREE.Group, mats: Materials): void {
   const metal = mats.surface('metal', 1, 1);
   const plaster = mats.surface('plaster', 1, 1);
   const concrete = mats.surface('concrete', 1, 1);
@@ -243,7 +239,7 @@ function addStarterProps(root: THREE.Group, mats: Materials, obstacles: WorldObs
 
   addStreetTree(root, mats, -18.5, 3.35, 0.9);
   addStreetTree(root, mats, 18.5, 3.35, 1.05);
-  addStarterParking(root, mats, obstacles);
+  addStarterParking(root, mats);
 
   // Farolas a lo largo de la acera norte.
   for (const x of [-13.5, -6.5, 0.5, 7.5, 14.5]) {
@@ -280,7 +276,7 @@ function addStarterProps(root: THREE.Group, mats: Materials, obstacles: WorldObs
 }
 
 /** Área compacta de aparcamiento para el espacio de pruebas inicial. */
-function addStarterParking(root: THREE.Group, mats: Materials, obstacles: WorldObstacle[]): void {
+function addStarterParking(root: THREE.Group, mats: Materials): void {
   const lot = new THREE.Mesh(
     new THREE.PlaneGeometry(6.3, 6.5),
     mats.asphalt,
@@ -307,42 +303,6 @@ function addStarterParking(root: THREE.Group, mats: Materials, obstacles: WorldO
   }
   stripe(6.3, 0.055, 14, -3.35);
   stripe(6.3, 0.055, 14, 2.35);
-  addParkedCar(root, mats, 12.425, -0.5);
-  obstacles.push({ x0: 11.375, x1: 13.475, z0: -2.7, z1: 1.7 });
-}
-
-function addParkedCar(root: THREE.Group, mats: Materials, x: number, z: number): void {
-  const car = new THREE.Group();
-  car.name = 'parked-compact-car';
-  car.position.set(x, 0, z);
-  const paint = mats.solid(0x687a78, 0.42, 0.18);
-  const trim = mats.solid(0x252a2d, 0.72, 0.08);
-  const lamp = mats.solid(0xe4d9b7, 0.3);
-  const tail = mats.solid(0x8e3830, 0.4);
-  const box = (w: number, h: number, d: number, px: number, py: number, pz: number, material: THREE.Material): void => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    mesh.position.set(px, py, pz);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    car.add(mesh);
-  };
-  box(1.86, 0.48, 4.0, 0, 0.62, 0, paint);
-  box(1.62, 0.52, 1.95, 0, 1.08, -0.12, paint);
-  box(1.48, 0.34, 1.55, 0, 1.1, -0.1, mats.glass);
-  box(1.88, 0.12, 0.14, 0, 0.49, 1.87, trim);
-  box(1.88, 0.12, 0.14, 0, 0.49, -1.87, trim);
-  for (const wx of [-0.94, 0.94]) for (const wz of [-1.25, 1.25]) {
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 10), trim);
-    wheel.rotation.z = Math.PI / 2;
-    wheel.position.set(wx, 0.34, wz);
-    wheel.castShadow = true;
-    car.add(wheel);
-  }
-  for (const hx of [-0.62, 0.62]) {
-    box(0.32, 0.15, 0.035, hx, 0.73, 2.02, lamp);
-    box(0.32, 0.15, 0.035, hx, 0.73, -2.02, tail);
-  }
-  root.add(car);
 }
 
 /** Árbol ornamental low-poly. La copa usa pocas piezas y materiales cacheados. */
