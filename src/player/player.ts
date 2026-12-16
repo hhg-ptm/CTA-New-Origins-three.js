@@ -173,6 +173,17 @@ export class Player {
       if (node instanceof THREE.Mesh) {
         node.castShadow = true;
         node.receiveShadow = true;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          const texturedMaterial = material as THREE.Material & { map?: THREE.Texture | null };
+          const texture = texturedMaterial.map;
+          if (!texture) continue;
+          texture.magFilter = THREE.NearestFilter;
+          texture.minFilter = THREE.NearestFilter;
+          texture.generateMipmaps = false;
+          texture.anisotropy = 1;
+          texture.needsUpdate = true;
+        }
       }
       if ([
         'TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight',

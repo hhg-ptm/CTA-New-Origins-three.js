@@ -1,4 +1,4 @@
-# Estado del port — 2026-12-15
+# Estado del port — 2026-12-16
 
 ## Hecho
 
@@ -25,7 +25,7 @@
   - HUD ampliado con `Carga`, `Objetos`, `Dinero` y `Búsqueda`.
   - Tecla `E` para saquear habitaciones (con reporte de robo si hay NPCs cerca) y vender botín a NPCs en la calle.
 - **Diálogo de comercio**: `E` junto a un civil abre opciones explícitas de compra/venta con precios, restricciones por dinero y capacidad de carga; `Esc` cierra el panel.
-- **Personaje Blender**: malla y proporciones rehechas siguiendo las referencias low-poly de Project Zomboid; pelo corto, cara afeitada, torso/cadera con más profundidad de perfil, ropa camuflada ajustada a la silueta y manos con guantes. Conserva los nombres de huesos que usa `Player.poseRig()`. Fuente editable en `tools/create_survivor.py`; el GLB se regenera con Blender 5.2 usando `blender --background --python tools/create_survivor.py`.
+- **Personaje superviviente Blender**: reconstruido como adulto de 1,80 m (~7,5 cabezas), en A-pose y dividido en 23 piezas con UV al atlas de 128×128 y armature compatible con `Player.poseRig()`. Cabeza facetada con mandíbula, nariz y orejas; rostro serio pintado en textura; cabello corto y barba marrón separada; chaqueta pixelada oscura con solapas y bolsillos, camiseta gris, pantalón de trabajo, manos con dedos simplificados y botas con suela. Flat shading, sin subdivisión y 2.760 triángulos. Artefactos: `public/models/survivor.glb`, `public/models/survivor.fbx` y `public/models/survivor-atlas.png`. Fuente reproducible en `tools/create_survivor.py`; ejecutar desde la raíz con Blender 5.2: `blender --background --python tools/create_survivor.py`. Three.js carga el atlas con filtro nearest y mipmaps desactivados.
 - **NPCs por chunk**: los chunks generados crean dos civiles y un policía con rutas deterministas; la población se activa por chunk. El prototipo ahora restringe el movimiento al bloque inicial.
 - **Parking de pruebas**: dos plazas compactas al borde este de la calle inicial con un coche estacionado y colisión. Todo queda dentro del chunk inicial para evitar edificios superpuestos.
 - **Publicación web preparada, pendiente de habilitación**: Vite usa la base de GitHub Pages del repo y `.github/workflows/pages.yml` compila `dist/`. Consultado Actions: los dos runs compilaron bien, pero el despliegue falló porque GitHub Pages aún no está habilitado para el repo; el enlace publicado responde 404. Activar Settings → Pages → Build and deployment → GitHub Actions y volver a ejecutar el workflow.
