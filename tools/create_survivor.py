@@ -1,563 +1,577 @@
-"""Generate the low-poly, pixel-textured, rigged survivor for CTA."""
+"""Generate the low-poly, hand-painted survivor for CTA (rewritten from scratch)."""
 import bpy
 import math
+import sys
 from mathutils import Vector
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from survivor_atlas import ATLAS_SIZE, TILES, build_pixels, uv
 
 MODEL_DIR = Path.cwd() / 'public' / 'models'
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
 GLB_PATH = MODEL_DIR / 'survivor.glb'
 FBX_PATH = MODEL_DIR / 'survivor.fbx'
 PNG_PATH = MODEL_DIR / 'survivor-atlas.png'
-ATLAS_SIZE = 128
 
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.delete(use_global=False)
 
-
-# One 128x128 atlas: each named 32x32 island is painted in code and sampled
-# with nearest filtering in Blender and Three.js.
-TILES = {
-    'face': (0, 0, 32, 32),
-    'hair': (32, 0, 64, 32),
-    'beard': (64, 0, 96, 32),
-    'jacket': (96, 0, 128, 32),
-    'pants': (0, 32, 32, 64),
-    'shirt': (32, 32, 64, 64),
-    'boots': (64, 32, 96, 64),
-    'hands': (96, 32, 128, 64),
-    'skin': (0, 64, 32, 96),
-    'sole': (32, 64, 64, 96),
-    'jacket_dark': (64, 64, 96, 96),
-    'pants_worn': (96, 64, 128, 96),
-    'spare_a': (0, 96, 32, 128),
-    'spare_b': (32, 96, 64, 128),
-    'spare_c': (64, 96, 96, 128),
-    'spare_d': (96, 96, 128, 128),
-}
-
-atlas_image = bpy.data.images.new(
-    'Survivor pixel atlas 128', width=ATLAS_SIZE, height=ATLAS_SIZE, alpha=True,
-)
-atlas_pixels = [0.0] * (ATLAS_SIZE * ATLAS_SIZE * 4)
-
-
-def put_pixel(x, y, color):
-    offset = (y * ATLAS_SIZE + x) * 4
-    atlas_pixels[offset:offset + 4] = (*color, 1.0)
-
-
-def block(rect, x0, y0, x1, y1, color):
-    rx0, ry0, _rx1, _ry1 = rect
-    for y in range(y0, y1):
-        for x in range(x0, x1):
-            put_pixel(rx0 + x, ry0 + y, color)
-
-
-def fill_tile(name, base, shades, seed, patch=3):
-    rect = TILES[name]
-    x0, y0, x1, y1 = rect
-    for y in range(y1 - y0):
-        for x in range(x1 - x0):
-            gx, gy = x // patch, y // patch
-            value = ((gx * 92837111) ^ (gy * 689287499) ^ (seed * 283923481)) & 0xFFFFFFFF
-            value %= 23
-            index = 0 if value < 13 else 1 if value < 19 else 2 if value < 22 else 3
-            col = shades[min(index, len(shades) - 1)]
-            put_pixel(x0 + x, y0 + y, col)
-    return rect
-
-
-FACE = fill_tile('face', (0.57, 0.39, 0.28), [
-    (0.57, 0.39, 0.28), (0.50, 0.33, 0.24), (0.66, 0.48, 0.35), (0.72, 0.55, 0.42),
-], 1, 2)
-# Face shadows, forehead light, eye sockets, tired eyelids, pupils, nose,
-# moustache and mouth. These are texture pixels, not separate eye meshes.
-block(FACE, 0, 3, 5, 29, (0.43, 0.28, 0.21))
-block(FACE, 27, 3, 32, 29, (0.43, 0.28, 0.21))
-block(FACE, 8, 24, 24, 27, (0.68, 0.49, 0.35))
-for x0, y0, x1, y1 in ((6, 22, 14, 24), (18, 22, 26, 24)):
-    block(FACE, x0, y0, x1, y1, (0.20, 0.12, 0.09))
-block(FACE, 7, 19, 14, 21, (0.35, 0.23, 0.18))
-block(FACE, 18, 19, 25, 21, (0.35, 0.23, 0.18))
-block(FACE, 8, 19, 13, 20, (0.76, 0.64, 0.49))
-block(FACE, 19, 19, 24, 20, (0.76, 0.64, 0.49))
-block(FACE, 10, 19, 12, 21, (0.12, 0.09, 0.075))
-block(FACE, 20, 19, 22, 21, (0.12, 0.09, 0.075))
-block(FACE, 15, 13, 17, 20, (0.71, 0.51, 0.36))
-block(FACE, 16, 13, 18, 18, (0.44, 0.28, 0.20))
-block(FACE, 14, 12, 18, 14, (0.40, 0.25, 0.19))
-block(FACE, 11, 8, 21, 10, (0.16, 0.10, 0.08))
-block(FACE, 14, 7, 19, 9, (0.30, 0.17, 0.13))
-
-HAIR = fill_tile('hair', (0.095, 0.055, 0.035), [
-    (0.075, 0.043, 0.03), (0.12, 0.071, 0.045), (0.16, 0.095, 0.06),
-], 2, 2)
-for x in (4, 12, 21, 28):
-    for y in range(5, 29):
-        if (y + x) % 4 != 0:
-            block(HAIR, x, y, x + 1, y + 2, (0.15, 0.087, 0.052))
-
-BEARD = fill_tile('beard', (0.075, 0.043, 0.03), [
-    (0.055, 0.031, 0.025), (0.10, 0.058, 0.038), (0.14, 0.08, 0.052),
-], 3, 2)
-for y in (5, 10, 15, 20, 25):
-    block(BEARD, 3 + (y % 4), y, 5 + (y % 4), y + 4, (0.15, 0.085, 0.052))
-
-JACKET = fill_tile('jacket', (0.105, 0.115, 0.12), [
-    (0.075, 0.082, 0.088), (0.14, 0.15, 0.155), (0.19, 0.195, 0.19),
-], 4, 2)
-block(JACKET, 2, 2, 4, 30, (0.06, 0.065, 0.07))
-block(JACKET, 28, 2, 30, 30, (0.06, 0.065, 0.07))
-block(JACKET, 15, 2, 16, 29, (0.18, 0.18, 0.17))
-for y in (5, 12, 20, 27):
-    block(JACKET, 14, y, 18, y + 1, (0.27, 0.27, 0.25))
-
-PANTS = fill_tile('pants', (0.11, 0.115, 0.12), [
-    (0.075, 0.08, 0.085), (0.15, 0.15, 0.15), (0.19, 0.185, 0.17),
-], 5, 3)
-block(PANTS, 3, 2, 4, 30, (0.055, 0.06, 0.065))
-block(PANTS, 27, 2, 28, 30, (0.055, 0.06, 0.065))
-block(PANTS, 6, 8, 12, 9, (0.21, 0.20, 0.18))
-block(PANTS, 20, 8, 26, 9, (0.21, 0.20, 0.18))
-
-SHIRT = fill_tile('shirt', (0.36, 0.37, 0.36), [
-    (0.29, 0.30, 0.30), (0.42, 0.42, 0.40), (0.50, 0.49, 0.46),
-], 6, 2)
-block(SHIRT, 14, 0, 18, 31, (0.26, 0.27, 0.27))
-block(SHIRT, 4, 26, 28, 27, (0.49, 0.48, 0.45))
-
-BOOTS = fill_tile('boots', (0.07, 0.06, 0.05), [
-    (0.045, 0.04, 0.035), (0.11, 0.085, 0.062), (0.17, 0.13, 0.09),
-], 7, 2)
-block(BOOTS, 3, 3, 29, 6, (0.025, 0.025, 0.024))
-block(BOOTS, 5, 22, 27, 24, (0.19, 0.14, 0.10))
-
-HANDS = fill_tile('hands', (0.50, 0.34, 0.24), [
-    (0.43, 0.28, 0.21), (0.58, 0.40, 0.29), (0.68, 0.49, 0.36),
-], 8, 2)
-SKIN = fill_tile('skin', (0.52, 0.36, 0.26), [
-    (0.44, 0.29, 0.22), (0.61, 0.43, 0.31), (0.69, 0.51, 0.37),
-], 9, 2)
-SOLE = fill_tile('sole', (0.035, 0.032, 0.03), [
-    (0.025, 0.024, 0.023), (0.07, 0.06, 0.05), (0.12, 0.10, 0.08),
-], 10, 2)
-JACKET_DARK = fill_tile('jacket_dark', (0.07, 0.075, 0.08), [
-    (0.045, 0.05, 0.055), (0.11, 0.115, 0.12), (0.16, 0.16, 0.155),
-], 11, 2)
-PANTS_WORN = fill_tile('pants_worn', (0.12, 0.125, 0.12), [
-    (0.075, 0.08, 0.08), (0.18, 0.17, 0.15), (0.22, 0.20, 0.17),
-], 12, 2)
-for _name in ('spare_a', 'spare_b', 'spare_c', 'spare_d'):
-    fill_tile(_name, (0.18, 0.18, 0.17), [(0.13, 0.13, 0.13), (0.23, 0.22, 0.20)], 13, 4)
-
+atlas_image = bpy.data.images.new('Survivor atlas 128', width=ATLAS_SIZE, height=ATLAS_SIZE, alpha=True)
 atlas_image.colorspace_settings.name = 'sRGB'
-atlas_image.pixels.foreach_set(atlas_pixels)
+atlas_image.pixels.foreach_set(build_pixels())
 atlas_image.filepath_raw = str(PNG_PATH)
 atlas_image.file_format = 'PNG'
 atlas_image.save()
 
-atlas_material = bpy.data.materials.new('Survivor 128px nearest pixel atlas')
+atlas_material = bpy.data.materials.new('Survivor hand-painted atlas')
 atlas_material.use_nodes = True
-atlas_shader = atlas_material.node_tree.nodes.get('Principled BSDF')
-atlas_shader.inputs['Base Color'].default_value = (1, 1, 1, 1)
-atlas_shader.inputs['Roughness'].default_value = 0.94
-atlas_texture = atlas_material.node_tree.nodes.new('ShaderNodeTexImage')
-atlas_texture.name = '128x128 nearest pixel atlas'
-atlas_texture.image = atlas_image
-atlas_texture.interpolation = 'Closest'
-atlas_material.node_tree.links.new(atlas_texture.outputs['Color'], atlas_shader.inputs['Base Color'])
+shader = atlas_material.node_tree.nodes.get('Principled BSDF')
+shader.inputs['Base Color'].default_value = (1, 1, 1, 1)
+shader.inputs['Roughness'].default_value = 0.95
+if 'Specular IOR Level' in shader.inputs:
+    shader.inputs['Specular IOR Level'].default_value = 0.2
+tex_node = atlas_material.node_tree.nodes.new('ShaderNodeTexImage')
+tex_node.image = atlas_image
+tex_node.interpolation = 'Closest'
+atlas_material.node_tree.links.new(tex_node.outputs['Color'], shader.inputs['Base Color'])
 
 
-def atlas_uv(rect, u, v):
-    x0, y0, x1, y1 = rect
-    return ((x0 + 1 + u * (x1 - x0 - 2)) / ATLAS_SIZE,
-            (y0 + 1 + v * (y1 - y0 - 2)) / ATLAS_SIZE)
+# ------------------------------------------------------------------ helpers
+def smooth(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
 
 
-class MeshPart:
-    def __init__(self, name):
-        self.name = name
-        self.vertices = []
-        self.faces = []
-        self.loop_uvs = []
-        self.weights = []
-
-    def vertex(self, point, weights):
-        self.vertices.append(tuple(point))
-        self.weights.append(weights)
-        return len(self.vertices) - 1
-
-    def face(self, indices, uvs):
-        self.faces.append(tuple(indices))
-        self.loop_uvs.append(tuple(uvs))
-
-    def loft(self, profile, weights_fn, rect, segments=12):
-        z_min, z_max = profile[0][0], profile[-1][0]
-        start = len(self.vertices)
-        for z, cx, cy, rx, ry in profile:
-            v = (z - z_min) / max(0.0001, z_max - z_min)
-            for col in range(segments):
-                angle = 2 * math.pi * col / segments
-                x, y = cx + rx * math.cos(angle), cy + ry * math.sin(angle)
-                self.vertex((x, y, z), weights_fn(x, y, z))
-        for row in range(len(profile) - 1):
-            z0 = (profile[row][0] - z_min) / max(0.0001, z_max - z_min)
-            z1 = (profile[row + 1][0] - z_min) / max(0.0001, z_max - z_min)
-            for col in range(segments):
-                nxt = col + 1
-                u0, u1 = col / segments, nxt / segments
-                a = start + row * segments + col
-                b = start + row * segments + nxt % segments
-                c = start + (row + 1) * segments + nxt % segments
-                d = start + (row + 1) * segments + col
-                self.face((a, b, c, d), (
-                    atlas_uv(rect, u0, z0), atlas_uv(rect, u1, z0),
-                    atlas_uv(rect, u1, z1), atlas_uv(rect, u0, z1),
-                ))
-        for row, ring_z in ((0, 0.0), (len(profile) - 1, 1.0)):
-            ring = [start + row * segments + i for i in range(segments)]
-            cx, cy = profile[row][1], profile[row][2]
-            cap = self.vertex((cx, cy, profile[row][0]), weights_fn(cx, cy, profile[row][0]))
-            center_uv = atlas_uv(rect, 0.5, ring_z)
-            self.face(tuple(ring), tuple(center_uv for _ in ring))
-
-    def ellipsoid(self, center, scale, weights_fn, rect, segments=10, rings=7):
-        start = len(self.vertices)
-        cx, cy, cz = center
-        sx, sy, sz = scale
-        for row in range(rings + 1):
-            theta = math.pi * row / rings
-            for col in range(segments):
-                phi = 2 * math.pi * col / segments
-                point = (
-                    cx + sx * math.sin(theta) * math.cos(phi),
-                    cy + sy * math.sin(theta) * math.sin(phi),
-                    cz + sz * math.cos(theta),
-                )
-                self.vertex(point, weights_fn(*point))
-        for row in range(rings):
-            v0, v1 = 1 - row / rings, 1 - (row + 1) / rings
-            for col in range(segments):
-                u0, u1 = col / segments, (col + 1) / segments
-                a = start + row * segments + col
-                b = start + row * segments + (col + 1) % segments
-                c = start + (row + 1) * segments + (col + 1) % segments
-                d = start + (row + 1) * segments + col
-                self.face((a, d, c, b), (
-                    atlas_uv(rect, u0, v0), atlas_uv(rect, u0, v1),
-                    atlas_uv(rect, u1, v1), atlas_uv(rect, u1, v0),
-                ))
-
-    def capsule(self, start_point, end_point, radius_x, radius_y, weights_fn, rect, segments=7):
-        start_vec, end_vec = Vector(start_point), Vector(end_point)
-        axis = (end_vec - start_vec).normalized()
-        depth_axis = Vector((0, 1, 0))
-        side_axis = depth_axis.cross(axis).normalized()
-        rings = ((0.0, 0.4), (0.16, 0.88), (0.50, 1.0), (0.84, 0.88), (1.0, 0.4))
-        first = len(self.vertices)
-        for t, taper in rings:
-            center = start_vec.lerp(end_vec, t)
-            for col in range(segments):
-                phi = 2 * math.pi * col / segments
-                point = center + side_axis * (math.cos(phi) * radius_x * taper) \
-                    + depth_axis * (math.sin(phi) * radius_y * taper)
-                self.vertex(point, weights_fn(t, point))
-        for row in range(len(rings) - 1):
-            t0, t1 = rings[row][0], rings[row + 1][0]
-            for col in range(segments):
-                a = first + row * segments + col
-                b = first + row * segments + (col + 1) % segments
-                c = first + (row + 1) * segments + (col + 1) % segments
-                d = first + (row + 1) * segments + col
-                u0, u1 = col / segments, (col + 1) / segments
-                self.face((a, b, c, d), (
-                    atlas_uv(rect, u0, t0), atlas_uv(rect, u1, t0),
-                    atlas_uv(rect, u1, t1), atlas_uv(rect, u0, t1),
-                ))
-        for row, t in ((0, 0.0), (len(rings) - 1, 1.0)):
-            ring = tuple(first + row * segments + col for col in range(segments))
-            center = start_vec.lerp(end_vec, t)
-            cap = self.vertex(center, weights_fn(t, center))
-            cap_uv = atlas_uv(rect, 0.5, t)
-            self.face(ring, tuple(cap_uv for _ in ring))
-
-    def surface_grid(self, xs, zs, surface_fn, weights_fn, rect, offset=0.01):
-        start = len(self.vertices)
-        for row, z in enumerate(zs):
-            v = row / (len(zs) - 1)
-            for col, x in enumerate(xs):
-                u = col / (len(xs) - 1)
-                y = surface_fn(x, z) + offset
-                self.vertex((x, y, z), weights_fn(x, y, z))
-        for row in range(len(zs) - 1):
-            v0, v1 = row / (len(zs) - 1), (row + 1) / (len(zs) - 1)
-            for col in range(len(xs) - 1):
-                u0, u1 = col / (len(xs) - 1), (col + 1) / (len(xs) - 1)
-                a = start + row * len(xs) + col
-                b = a + 1
-                d = start + (row + 1) * len(xs) + col
-                c = d + 1
-                self.face((a, d, c, b), (
-                    atlas_uv(rect, u0, v0), atlas_uv(rect, u0, v1),
-                    atlas_uv(rect, u1, v1), atlas_uv(rect, u1, v0),
-                ))
-
-    def face_grid(self, xs, zs, surface_fn, weights_fn, rect, offset=0.014):
-        self.surface_grid(xs, zs, surface_fn, weights_fn, rect, offset)
-
-    def jaw_surface(self, profile, front_fn, weights_fn, rect, segments=8):
-        """Low-poly front beard panel shaped to the chin and lower cheeks."""
-        start = len(self.vertices)
-        z_min, z_max = profile[0][0], profile[-1][0]
-        for row, (z, width) in enumerate(profile):
-            v = (z - z_min) / max(0.0001, z_max - z_min)
-            for col in range(segments + 1):
-                u = col / segments
-                x = -width + 2 * width * u
-                self.vertex((x, front_fn(x, z), z), weights_fn(x, z))
-        stride = segments + 1
-        for row in range(len(profile) - 1):
-            v0 = (profile[row][0] - z_min) / max(0.0001, z_max - z_min)
-            v1 = (profile[row + 1][0] - z_min) / max(0.0001, z_max - z_min)
-            for col in range(segments):
-                u0, u1 = col / segments, (col + 1) / segments
-                a = start + row * stride + col
-                b = a + 1
-                d = start + (row + 1) * stride + col
-                c = d + 1
-                self.face((a, d, c, b), (
-                    atlas_uv(rect, u0, v0), atlas_uv(rect, u0, v1),
-                    atlas_uv(rect, u1, v1), atlas_uv(rect, u1, v0),
-                ))
-
-    def hair_cap(self, rect):
-        segments = 14
-        fractions = (0.01, 0.20, 0.40, 0.60, 0.80, 1.0)
-        start = len(self.vertices)
-        for row, fraction in enumerate(fractions):
-            v = 1 - row / (len(fractions) - 1)
-            for col in range(segments):
-                phi = 2 * math.pi * col / segments
-                front, back = max(0, math.sin(phi)), max(0, -math.sin(phi))
-                # Short close-cropped silhouette: sides stop above the ears and
-                # the nape stays clear instead of reading as a hood/helmet.
-                theta = fraction * (0.78 + 0.38 * (1 - front) + 0.20 * back)
-                x = 0.128 * math.sin(theta) * math.cos(phi)
-                y = 0.112 * math.sin(theta) * math.sin(phi)
-                z = 1.65 + 0.13 * math.cos(theta)
-                self.vertex((x, y, z), {'HeadPivot': 1.0})
-        for row in range(len(fractions) - 1):
-            v0, v1 = 1 - row / (len(fractions) - 1), 1 - (row + 1) / (len(fractions) - 1)
-            for col in range(segments):
-                u0, u1 = col / segments, (col + 1) / segments
-                a = start + row * segments + col
-                b = start + row * segments + (col + 1) % segments
-                c = start + (row + 1) * segments + (col + 1) % segments
-                d = start + (row + 1) * segments + col
-                self.face((a, d, c, b), (
-                    atlas_uv(rect, u0, v0), atlas_uv(rect, u0, v1),
-                    atlas_uv(rect, u1, v1), atlas_uv(rect, u1, v0),
-                ))
-
-
-parts = []
-
-
-def new_part(name):
-    part = MeshPart(name)
-    parts.append(part)
-    return part
-
-
-def torso_weights(_x, _y, z):
-    t = max(0.0, min(1.0, (z - 0.83) / 0.17))
-    t = t * t * (3 - 2 * t)
-    return {'Hips': 1 - t, 'TorsoPivot': t}
-
-
-def neck_weights(_x, _y, z):
-    t = max(0.0, min(1.0, (z - 1.43) / 0.08))
-    t = t * t * (3 - 2 * t)
-    return {'TorsoPivot': 1 - t, 'HeadPivot': t}
-
-
-def one_bone(name):
+def one(name):
     return lambda *_args: {name: 1.0}
 
 
-# 1.80 m overall, 0.24 m head = 7.5 heads tall. Shoulder width and chest
-# depth are reduced from the cartoon base while the profile stays substantial.
-TORSO = [
-    (0.91, 0, 0, 0.15, 0.125), (0.98, 0, 0, 0.17, 0.14),
-    (1.08, 0, 0, 0.165, 0.135), (1.20, 0, 0, 0.185, 0.15),
-    (1.32, 0, 0, 0.21, 0.16), (1.43, 0, 0, 0.215, 0.15),
+class Part:
+    def __init__(self, name, core=None):
+        self.name = name
+        self.core = core
+        self.verts = []
+        self.faces = []
+        self.uvs = []
+        self.weights = []
+
+    def vert(self, p, w):
+        self.verts.append(tuple(p))
+        self.weights.append(w)
+        return len(self.verts) - 1
+
+    def face(self, idx, uvs):
+        self.faces.append(tuple(idx))
+        self.uvs.append(tuple(uvs))
+
+    def grid(self, rows, weights_fn, rect, wrap=False):
+        nr, nc = len(rows), len(rows[0])
+        base = len(self.verts)
+        for i, row in enumerate(rows):
+            for p in row:
+                self.vert(p, weights_fn(*p))
+        cols = nc if wrap else nc - 1
+        du = 1.0 / (nc if wrap else nc - 1)
+        for i in range(nr - 1):
+            v0, v1 = i / (nr - 1), (i + 1) / (nr - 1)
+            for j in range(cols):
+                j1 = (j + 1) % nc
+                u0, u1 = j * du, (j + 1) * du
+                a = base + i * nc + j
+                b = base + i * nc + j1
+                c = base + (i + 1) * nc + j1
+                d = base + (i + 1) * nc + j
+                self.face((a, b, c, d), (uv(rect, u0, v0), uv(rect, u1, v0),
+                                         uv(rect, u1, v1), uv(rect, u0, v1)))
+
+    def cap(self, row, center, weights_fn, rect):
+        c = self.vert(center, weights_fn(*center))
+        ring = [self.vert(p, weights_fn(*p)) for p in row]
+        n = len(ring)
+        cu = uv(rect, 0.5, 0.5)
+        for j in range(n):
+            self.face((c, ring[j], ring[(j + 1) % n]),
+                      (cu, uv(rect, j / n, 0.0), uv(rect, (j + 1) / n, 0.0)))
+
+    def orient(self):
+        if self.core is None:
+            return
+        inward = 0
+        for idx in self.faces:
+            pts = [Vector(self.verts[i]) for i in idx]
+            n = (pts[1] - pts[0]).cross(pts[2] - pts[0])
+            c = sum(pts, Vector()) / len(pts)
+            if n.dot(c - Vector(self.core(c))) < 0:
+                inward += 1
+        if inward > len(self.faces) / 2:
+            self.faces = [tuple(reversed(f)) for f in self.faces]
+            self.uvs = [tuple(reversed(u)) for u in self.uvs]
+            print(f'{self.name}: winding flipped')
+        elif inward:
+            print(f'{self.name}: {inward} inward-ish faces kept (hidden/concave)')
+
+
+def ring(z, cx, cy, rx, ry, n=12, start=15.0, rb=None):
+    pts = []
+    for k in range(n):
+        a = math.radians(start + 360.0 * k / n)
+        ry_k = ry if (rb is None or math.cos(a) >= 0) else rb
+        pts.append((cx + rx * math.sin(a), cy + ry_k * math.cos(a), z))
+    return pts
+
+
+def ellipsoid(part, center, scale, weights_fn, rect, segments=6, rings=4):
+    cx, cy, cz = center
+    sx, sy, sz = scale
+    rows = []
+    for r in range(1, rings):
+        th = math.pi * r / rings
+        rows.append([(cx + sx * math.sin(th) * math.cos(2 * math.pi * k / segments),
+                      cy + sy * math.sin(th) * math.sin(2 * math.pi * k / segments),
+                      cz + sz * math.cos(th)) for k in range(segments)])
+    part.grid(rows, weights_fn, rect, wrap=True)
+    part.cap(rows[0], (cx, cy, cz + sz), weights_fn, rect)
+    part.cap(rows[-1], (cx, cy, cz - sz), weights_fn, rect)
+
+
+def tube(part, a, b, profile, weights_fn, rect, segments=8):
+    a, b = Vector(a), Vector(b)
+    axis = (b - a).normalized()
+    ref = Vector((0, 1, 0)) if abs(axis.y) < 0.9 else Vector((1, 0, 0))
+    u = axis.cross(ref).normalized()
+    v = axis.cross(u).normalized()
+    rows = []
+    for t, rx, ry in profile:
+        c = a.lerp(b, t)
+        rows.append([tuple(c + u * (rx * math.cos(2 * math.pi * k / segments))
+                           + v * (ry * math.sin(2 * math.pi * k / segments)))
+                     for k in range(segments)])
+    part.grid(rows, weights_fn, rect, wrap=True)
+    part.cap(rows[0], tuple(a), weights_fn, rect)
+    part.cap(rows[-1], tuple(b), weights_fn, rect)
+
+
+def prism(part, c_top, c_bot, rx0, ry0, rx1, ry1, weights_fn, rect, sides=4):
+    rot = math.pi / sides
+    rows = []
+    for c, rx, ry in ((c_top, rx0, ry0), (c_bot, rx1, ry1)):
+        rows.append([(c[0] + rx * math.cos(rot + 2 * math.pi * k / sides),
+                      c[1] + ry * math.sin(rot + 2 * math.pi * k / sides), c[2])
+                     for k in range(sides)])
+    part.grid(rows, weights_fn, rect, wrap=True)
+    part.cap(rows[0], c_top, weights_fn, rect)
+    part.cap(rows[1], c_bot, weights_fn, rect)
+
+
+# ------------------------------------------------------------------- head
+HEAD_RINGS = [
+    # z, cy, rx, ry_front, ry_back
+    (1.560, 0.022, 0.030, 0.070, 0.030),
+    (1.585, 0.010, 0.052, 0.086, 0.045),
+    (1.610, 0.000, 0.063, 0.092, 0.065),
+    (1.640, -0.002, 0.072, 0.095, 0.082),
+    (1.670, -0.004, 0.078, 0.097, 0.098),
+    (1.700, -0.005, 0.080, 0.097, 0.108),
+    (1.730, -0.006, 0.079, 0.095, 0.112),
+    (1.760, -0.007, 0.073, 0.088, 0.108),
+    (1.785, -0.009, 0.052, 0.064, 0.080),
+    (1.800, -0.010, 0.015, 0.020, 0.026),
 ]
-PELVIS = [
-    (0.70, 0, 0, 0.12, 0.105), (0.76, 0, 0, 0.15, 0.13),
-    (0.85, 0, 0, 0.16, 0.135), (0.94, 0, 0, 0.15, 0.12),
-]
 
 
-def torso_front(x, z):
-    for (z0, _a, _b, rx0, ry0), (z1, _c, _d, rx1, ry1) in zip(TORSO, TORSO[1:]):
-        if z0 <= z <= z1:
-            t = (z - z0) / (z1 - z0)
-            rx, ry = rx0 + (rx1 - rx0) * t, ry0 + (ry1 - ry0) * t
-            return ry * math.sqrt(max(0.04, 1 - (x / rx) ** 2))
-    return 0.12
+def head_at(z):
+    rings = HEAD_RINGS
+    if z <= rings[0][0]:
+        return rings[0][1:]
+    if z >= rings[-1][0]:
+        return rings[-1][1:]
+    for lo, hi in zip(rings, rings[1:]):
+        if lo[0] <= z <= hi[0]:
+            t = (z - lo[0]) / (hi[0] - lo[0])
+            return tuple(a + (b - a) * t for a, b in zip(lo[1:], hi[1:]))
 
 
-def head_front(x, z):
-    for (z0, _a, cy0, rx0, ry0), (z1, _b, cy1, rx1, ry1) in zip(HEAD, HEAD[1:]):
-        if z0 <= z <= z1:
-            t = (z - z0) / (z1 - z0)
-            rx, ry, cy = rx0 + (rx1 - rx0) * t, ry0 + (ry1 - ry0) * t, cy0 + (cy1 - cy0) * t
-            return cy + ry * math.sqrt(max(0.03, 1 - (x / rx) ** 2))
-    return 0.08
+def head_point(z, a_deg, off=0.0):
+    cy, rx, rf, rb = head_at(z)
+    ar = math.radians(a_deg)
+    ry = rf if math.cos(ar) >= 0 else rb
+    return ((rx + off) * math.sin(ar), cy + (ry + off) * math.cos(ar), z)
 
 
-torso = new_part('Torso')
-torso.loft(TORSO, torso_weights, JACKET, 10)
-
-pelvis = new_part('Pelvis')
-pelvis.loft(PELVIS, one_bone('Hips'), PANTS, 10)
-
-shirt = new_part('TShirt')
-shirt.surface_grid(
-    (-0.09, -0.045, 0.0, 0.045, 0.09),
-    (0.98, 1.06, 1.15, 1.24, 1.34, 1.405),
-    torso_front, torso_weights, SHIRT, 0.018,
-)
-
-jacket_front = new_part('JacketFront')
-for xs in ((-0.205, -0.155, -0.09), (0.09, 0.155, 0.205)):
-    jacket_front.surface_grid(
-        xs, (0.97, 1.07, 1.18, 1.29, 1.37),
-        torso_front, torso_weights, JACKET, 0.03,
-    )
-# Folded lapel triangles, pocket flaps, and a short collar use the jacket atlas.
-for sign in (-1, 1):
-    jacket_front.surface_grid(
-        (sign * 0.17, sign * 0.12, sign * 0.075),
-        (1.27, 1.33, 1.405),
-        torso_front, torso_weights, JACKET_DARK, 0.045,
-    )
-    jacket_front.surface_grid(
-        (sign * 0.155, sign * 0.105), (1.12, 1.15, 1.20),
-        torso_front, torso_weights, JACKET, 0.047,
-    )
-
-# Neck is visible above the collar and blended into the shoulder line.
-neck = new_part('Neck')
-neck.loft([
-    (1.405, 0, 0, 0.047, 0.05), (1.45, 0, 0, 0.05, 0.054),
-    (1.51, 0, 0, 0.047, 0.05), (1.55, 0, 0, 0.041, 0.045),
-], neck_weights, SKIN, 10)
-
-HEAD = [
-    (1.535, 0, 0.002, 0.043, 0.056), (1.56, 0, 0.002, 0.066, 0.076),
-    (1.60, 0, 0.001, 0.082, 0.092), (1.65, 0, 0, 0.092, 0.10),
-    (1.70, 0, -0.002, 0.088, 0.096), (1.745, 0, -0.004, 0.062, 0.071),
-    (1.775, 0, -0.004, 0.025, 0.034), (1.78, 0, -0.004, 0.004, 0.008),
-]
-head = new_part('Head')
-head.loft(HEAD, one_bone('HeadPivot'), SKIN, 10)
-
-face = new_part('Face')
-face.face_grid(
-    (-0.076, -0.051, -0.025, 0.0, 0.025, 0.051, 0.076),
-    (1.555, 1.585, 1.615, 1.645, 1.675, 1.705, 1.735),
-    head_front, one_bone('HeadPivot'), FACE, 0.012,
-)
-
-hair = new_part('Hair')
-hair.hair_cap(HAIR)
-
-beard = new_part('Beard')
-def beard_front(x, z):
-    # Continue the chin plane below the head mesh and keep the beard just proud
-    # of the face texture so it reads as a jawline, not a floating goatee.
-    head_z = min(1.59, max(1.55, z))
-    jaw_front = head_front(x, head_z)
-    if z < 1.55:
-        jaw_front += (1.55 - z) * 0.50
-    return jaw_front + 0.022
+def head_y(x, z, off=0.0):
+    cy, rx, rf, rb = head_at(z)
+    s = max(-0.98, min(0.98, x / max(rx, 1e-4)))
+    ar = math.asin(s)
+    ry = rf if math.cos(ar) >= 0 else rb
+    return cy + (ry + off) * math.cos(ar)
 
 
-beard.jaw_surface([
-    (1.535, 0.02), (1.545, 0.043), (1.56, 0.061),
-    (1.575, 0.058), (1.59, 0.031),
-], beard_front, one_bone('HeadPivot'), BEARD, 8)
-for sign in (-1, 1):
-    beard.ellipsoid((sign * 0.048, 0.055, 1.565), (0.024, 0.031, 0.042),
-                    one_bone('HeadPivot'), BEARD, 6, 4)
+parts = []
+ANGLES12 = [30 * k for k in range(12)]
 
-nose = new_part('Nose')
-nose.ellipsoid(
-    (0, head_front(0, 1.615) + 0.008, 1.615),
-    (0.019, 0.027, 0.026), one_bone('HeadPivot'), SKIN, 8, 5,
-)
+head = Part('Head', core=lambda _c: (0, -0.006, 1.68))
+rows = [[head_point(z, a) for a in ANGLES12] for z, *_ in HEAD_RINGS]
+head.grid(rows, one('HeadPivot'), TILES['skin'], wrap=True)
+head.cap(rows[0], (0, 0.022, 1.556), one('HeadPivot'), TILES['skin'])
+head.cap(rows[-1], (0, -0.010, 1.804), one('HeadPivot'), TILES['skin'])
+parts.append(head)
 
-ears = new_part('Ears')
-for sign in (-1, 1):
-    ears.ellipsoid((sign * 0.092, 0, 1.635), (0.021, 0.028, 0.032),
-                   one_bone('HeadPivot'), SKIN, 8, 5)
+# Face decal: 64x64 painted face mapped across the front of the skull.
+FACE_A = [-48, -32, -16, 0, 16, 32, 48]
+FACE_Z = [1.572, 1.600, 1.630, 1.660, 1.690, 1.715, 1.738, 1.755]
+face = Part('Face', core=lambda _c: (0, 0.0, 1.66))
+face.grid([[head_point(z, a, 0.0025) for a in FACE_A] for z in FACE_Z],
+          one('HeadPivot'), TILES['face'])
+parts.append(face)
 
-# Arms are separated into upper/lower objects and rest in a modest A-pose.
-ARM_REST = {}
+ears = Part('Ears', core=lambda _c: (0, -0.006, 1.684))
+for s in (-1, 1):
+    ellipsoid(ears, (s * 0.087, -0.004, 1.682), (0.013, 0.021, 0.031),
+              one('HeadPivot'), TILES['skin'], 6, 4)
+parts.append(ears)
+
+nose = Part('Nose', core=lambda _c: (0, 0.0, 1.68))
+NOSE = [(1.714, 0.088, 0.006, 0.003), (1.698, 0.090, 0.009, 0.008),
+        (1.682, 0.092, 0.011, 0.012), (1.668, 0.094, 0.013, 0.015),
+        (1.656, 0.096, 0.018, 0.016), (1.646, 0.094, 0.018, 0.010)]
+nrows = [[(rx * math.sin(2 * math.pi * k / 6), cy + ry * math.cos(2 * math.pi * k / 6), z)
+          for k in range(6)] for z, cy, rx, ry in NOSE]
+nose.grid(nrows, one('HeadPivot'), TILES['skin'], wrap=True)
+nose.cap(nrows[0], (0, 0.088, 1.715), one('HeadPivot'), TILES['skin'])
+nose.cap(nrows[-1], (0, 0.094, 1.645), one('HeadPivot'), TILES['skin'])
+parts.append(nose)
+
+# Hair: fitted faceted shell. Columns start at 0 deg (front centre) so the hairline
+# can dip into a small centre peak, recede at the temples and drop into sideburns.
+ANG_H = [22.5 * k for k in range(16)]
+RIM = [(0, 1.742), (22.5, 1.752), (45, 1.756), (67.5, 1.664), (90, 1.718),
+       (112.5, 1.694), (135, 1.640), (157.5, 1.618), (180, 1.608)]
+RIM_ASYM = {22.5: 0.003, 45: -0.004, 67.5: -0.005, 112.5: 0.004, 135: -0.003, 157.5: 0.003}
+HAIR_TOP = 1.814
+
+
+def rim_z(a):
+    af = abs(((a + 180) % 360) - 180)
+    z = RIM[-1][1]
+    for (a0, z0), (a1, z1) in zip(RIM, RIM[1:]):
+        if af <= a0:
+            z = z0
+            break
+        if a0 <= af <= a1:
+            z = z0 + (z1 - z0) * (af - a0) / (a1 - a0)
+            break
+    for k, d in RIM_ASYM.items():
+        if abs(af - k) < 1e-6:
+            z += d if a >= 0 else -d * 0.6
+    return z
+
+
+def hair_point(a_deg, z, off):
+    ar = math.radians(a_deg)
+    if z <= 1.80:
+        cy, rx, rf, rb = head_at(z)
+        ry = rf if math.cos(ar) >= 0 else rb
+        return ((rx + off) * math.sin(ar), cy + (ry + off) * math.cos(ar), z)
+    # Dome above the crown: scaled from the top head ring so it always clears the skull.
+    cy, rx, rf, rb = head_at(1.80)
+    k = max(0.0, (HAIR_TOP - z) / (HAIR_TOP - 1.80))
+    s = k ** 0.8
+    grow = 0.35 + 0.65 * s
+    ry = rf if math.cos(ar) >= 0 else rb
+    return ((rx * s + off * grow) * math.sin(ar),
+            cy + (ry * s + off * grow) * math.cos(ar), z)
+
+
+hair = Part('Hair', core=lambda _c: (0, -0.012, 1.69))
+hrows = []
+for t in (0.0, 0.1, 0.22, 0.35, 0.48, 0.6, 0.71, 0.8, 0.88, 0.95, 1.0):
+    off = 0.007 + 0.012 * math.sin(math.pi * t) ** 0.8
+    row = []
+    for a in ANG_H:
+        rz = rim_z(a)
+        z = rz + (HAIR_TOP - 0.004 - rz) * t
+        row.append(hair_point(a, z, off))
+    hrows.append(row)
+hair.grid(hrows, one('HeadPivot'), TILES['hair'], wrap=True)
+hair.cap(hrows[-1], (0, -0.010, HAIR_TOP), one('HeadPivot'), TILES['hair'])
+parts.append(hair)
+
+BEARD_A = [-100 + 20 * k for k in range(11)]
+BTOP = [(0, 1.624), (20, 1.630), (40, 1.646), (60, 1.672), (80, 1.700), (100, 1.718)]
+BBOT = [(0, 1.546), (20, 1.549), (40, 1.561), (60, 1.582), (80, 1.606), (100, 1.630)]
+
+
+def interp(table, x):
+    x = abs(x)
+    for (x0, y0), (x1, y1) in zip(table, table[1:]):
+        if x0 <= x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return table[-1][1]
+
+
+def beard_pt(a, t, off):
+    zb, zt = interp(BBOT, a), interp(BTOP, a)
+    return head_point(zb + (zt - zb) * t, a, off)
+
+
+beard = Part('Beard', core=lambda _c: (0, -0.01, 1.66))
+BEARD_ROWS = (0.0, 0.2, 0.42, 0.64, 0.84, 1.0)
+brows = [[beard_pt(a, t, 0.002 + 0.014 * math.sin(math.pi * t) ** 0.7) for a in BEARD_A]
+         for t in BEARD_ROWS]
+beard.grid(brows, one('HeadPivot'), TILES['beard'])
+beard.cap(brows[-1], (0, 0.020, 1.543), one('HeadPivot'), TILES['beard'])
+parts.append(beard)
+
+mustache = Part('Mustache', core=lambda _c: (0, 0.05, 1.648))
+for s in (-1, 1):
+    xt = s * 0.036
+    top_in = (0.0, head_y(0.0, 1.654, 0.016), 1.654)
+    bot_in = (0.0, head_y(0.0, 1.642, 0.016), 1.642)
+    top_out = (xt, head_y(xt, 1.647, 0.006), 1.647)
+    bot_out = (xt, head_y(xt, 1.637, 0.006), 1.637)
+    pts = [bot_in, bot_out, (xt, bot_out[1] - 0.014, bot_out[2]), (0.0, bot_in[1] - 0.014, bot_in[2]),
+           top_in, top_out, (xt, top_out[1] - 0.014, top_out[2]), (0.0, top_in[1] - 0.014, top_in[2])]
+    idx = [mustache.vert(p, {'HeadPivot': 1.0}) for p in pts]
+    for a, b, c, d in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+        mustache.face((idx[a], idx[b], idx[c], idx[d]),
+                      (uv(TILES['beard'], 0, 0), uv(TILES['beard'], 1, 0),
+                       uv(TILES['beard'], 1, 1), uv(TILES['beard'], 0, 1)))
+parts.append(mustache)
+
+# ------------------------------------------------------------------- neck
+def neck_weights(_x, _y, z):
+    t = smooth(1.46, 1.54, z)
+    return {'TorsoPivot': 1 - t, 'HeadPivot': t}
+
+
+neck = Part('Neck', core=lambda c: (0, 0.006, c.z))
+nrows = [ring(z, 0, 0.006, rx, ry, 10, 18) for z, rx, ry in
+         ((1.480, 0.058, 0.062), (1.530, 0.052, 0.056), (1.575, 0.050, 0.054), (1.600, 0.050, 0.054))]
+neck.grid(nrows, neck_weights, TILES['skin'], wrap=True)
+neck.cap(nrows[0], (0, 0.006, 1.478), neck_weights, TILES['skin'])
+neck.cap(nrows[-1], (0, 0.006, 1.602), neck_weights, TILES['skin'])
+parts.append(neck)
+
+# ------------------------------------------------------------------- torso
+TORSO = [(1.04, 0.150, 0.098), (1.12, 0.158, 0.104), (1.22, 0.174, 0.112),
+         (1.32, 0.190, 0.120), (1.40, 0.204, 0.120), (1.46, 0.198, 0.106),
+         (1.495, 0.152, 0.086), (1.515, 0.080, 0.066)]
+
+
+def torso_at(z):
+    if z <= TORSO[0][0]:
+        return TORSO[0][1:]
+    if z >= TORSO[-1][0]:
+        return TORSO[-1][1:]
+    for lo, hi in zip(TORSO, TORSO[1:]):
+        if lo[0] <= z <= hi[0]:
+            t = (z - lo[0]) / (hi[0] - lo[0])
+            return lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t
+
+
+def torso_pt(z, a_deg, off=0.0):
+    rx, ry = torso_at(z)
+    ar = math.radians(a_deg)
+    return ((rx + off) * math.sin(ar), (ry + off) * math.cos(ar), z)
+
+
+def torso_weights(_x, _y, z):
+    t = smooth(0.88, 1.05, z)
+    return {'Hips': 1 - t, 'TorsoPivot': t}
+
+
+OPEN = [(1.04, 4), (1.12, 7), (1.22, 12), (1.32, 17), (1.40, 21), (1.46, 24), (1.495, 27), (1.515, 30)]
+
+
+def open_at(z):
+    if z <= OPEN[0][0]:
+        return OPEN[0][1]
+    if z >= OPEN[-1][0]:
+        return OPEN[-1][1]
+    for lo, hi in zip(OPEN, OPEN[1:]):
+        if lo[0] <= z <= hi[0]:
+            return lo[1] + (hi[1] - lo[1]) * (z - lo[0]) / (hi[0] - lo[0])
+
+
+jacket = Part('Jacket', core=lambda c: (0, 0, c.z))
+jrows = []
+for z, _, _ in TORSO:
+    o = open_at(z)
+    jrows.append([torso_pt(z, o + (360 - 2 * o) * k / 13) for k in range(14)])
+jacket.grid(jrows, torso_weights, TILES['jacket'])
+parts.append(jacket)
+
+shirt = Part('Shirt', core=lambda c: (0, 0, c.z))
+srows = []
+for z, _, _ in TORSO:
+    o = open_at(z) + 3
+    srows.append([torso_pt(z, -o + 2 * o * k / 6, -0.004) for k in range(7)])
+shirt.grid(srows, torso_weights, TILES['shirt'])
+collar_rows = [ring(z, 0, 0.004, rx, ry, 10, 18) for z, rx, ry in
+               ((1.500, 0.068, 0.072), (1.534, 0.060, 0.064))]
+shirt.grid(collar_rows, torso_weights, TILES['shirt'], wrap=True)
+parts.append(shirt)
+
+lapels = Part('Lapels', core=lambda c: (0, 0, c.z))
+for s in (-1, 1):
+    lrows = []
+    steps = ((1, 0.008), (7, 0.012), (14, 0.005)) if s > 0 else ((14, 0.005), (7, 0.012), (1, 0.008))
+    for z in (1.30, 1.36, 1.42, 1.47, 1.51):
+        o = open_at(z)
+        lrows.append([torso_pt(z, s * (o + da), off) for da, off in steps])
+    lapels.grid(lrows, torso_weights, TILES['jacket_lt'])
+parts.append(lapels)
+
+pockets = Part('JacketPockets', core=lambda c: (0, 0, c.z))
+for s in (-1, 1):
+    # Keep the column order = increasing angle on both sides so every patch faces outwards.
+    angs = (44.0, 53.0, 62.0) if s > 0 else (-62.0, -53.0, -44.0)
+    offs = (0.007, 0.008, 0.007) if s > 0 else (0.007, 0.008, 0.007)
+    prow = []
+    for z in (1.075, 1.105, 1.165, 1.195):
+        prow.append([torso_pt(z, a, off) for a, off in zip(angs, offs)])
+    pockets.grid(prow, torso_weights, TILES['pocket'])
+parts.append(pockets)
+
+# ------------------------------------------------------------------- arms
+ARM = {'Left': ((-0.196, 0.0, 1.438), (-0.236, -0.008, 1.120), (-0.256, 0.030, 0.872)),
+       'Right': ((0.196, 0.0, 1.438), (0.236, -0.008, 1.120), (0.256, 0.030, 0.872))}
 for side, sign in (('Left', -1), ('Right', 1)):
-    shoulder = (sign * 0.19, 0, 1.43)
-    elbow = (sign * 0.39, 0, 1.275)
-    wrist = (sign * 0.555, 0.015, 1.095)
-    ARM_REST[side] = (shoulder, elbow, wrist)
+    sh, el, wr = ARM[side]
+    mid = tuple((Vector(sh) + Vector(el)) / 2)
+    upper = Part(f'Arm{side}', core=lambda _c, m=mid: m)
+    tube(upper, sh, el, [(0.0, 0.030, 0.034), (0.05, 0.058, 0.062), (0.14, 0.066, 0.070),
+                         (0.5, 0.057, 0.061), (0.85, 0.052, 0.055), (1.0, 0.050, 0.053)],
+         one(f'Arm{side}'), TILES['jacket'])
+    parts.append(upper)
+    fing = tuple((Vector(el) + Vector(wr)) / 2)
+    fore = Part(f'Forearm{side}', core=lambda _c, m=fing: m)
+    tube(fore, el, wr, [(0.0, 0.051, 0.054), (0.3, 0.053, 0.056), (0.7, 0.047, 0.049),
+                        (0.9, 0.042, 0.044), (0.96, 0.045, 0.047), (1.0, 0.045, 0.047)],
+         one(f'Elbow{side}'), TILES['jacket'])
+    parts.append(fore)
 
-    upper = new_part(f'Arm{side}')
-    upper.capsule(shoulder, elbow, 0.056, 0.063, one_bone(f'Arm{side}'), JACKET)
-    forearm = new_part(f'Forearm{side}')
-    forearm.capsule(elbow, wrist, 0.045, 0.052, one_bone(f'Elbow{side}'), JACKET)
-    elbow_joint = new_part(f'ElbowJoint{side}')
-    elbow_joint.ellipsoid(elbow, (0.047, 0.053, 0.047), one_bone(f'Elbow{side}'), JACKET, 8, 5)
-
-    hand = new_part(f'Hand{side}')
-    palm_center = (wrist[0], wrist[1] + 0.018, wrist[2] - 0.035)
-    hand.ellipsoid(palm_center, (0.041, 0.028, 0.043), one_bone(f'Elbow{side}'), HANDS, 8, 5)
-    for finger_index, (spread, length) in enumerate(((-0.027, 0.044), (-0.009, 0.052), (0.009, 0.049), (0.027, 0.041))):
-        start = (wrist[0] + spread, wrist[1] + 0.03, wrist[2] - 0.062)
-        end = (wrist[0] + spread + sign * 0.006, wrist[1] + 0.035, wrist[2] - 0.062 - length)
-        hand.capsule(start, end, 0.009, 0.011, one_bone(f'Elbow{side}'), HANDS, 6)
-    thumb_start = (wrist[0] - sign * 0.025, wrist[1] + 0.02, wrist[2] - 0.025)
-    thumb_end = (wrist[0] - sign * 0.065, wrist[1] + 0.032, wrist[2] - 0.065)
-    hand.capsule(thumb_start, thumb_end, 0.012, 0.012, one_bone(f'Elbow{side}'), HANDS, 6)
-
-# Work trousers have shaped thighs, knees, and calves, all kept separate by leg.
+# ------------------------------------------------------------------- hands
 for side, sign in (('Left', -1), ('Right', 1)):
-    leg_x = sign * 0.105
-    leg = new_part(f'Leg{side}')
-    leg.loft([
-        (0.105, leg_x, 0, 0.056, 0.072), (0.19, leg_x, 0, 0.069, 0.084),
-        (0.31, leg_x, 0, 0.076, 0.09), (0.43, leg_x, 0, 0.082, 0.096),
-        (0.50, leg_x, 0, 0.086, 0.103), (0.62, leg_x, 0, 0.095, 0.116),
-        (0.75, leg_x, 0, 0.103, 0.125), (0.86, leg_x, 0, 0.096, 0.112),
-    ], one_bone(f'Leg{side}'), PANTS, 10)
+    hx, hy, hz = ARM[side][2]
+    hc = hy + 0.006
+    hand = Part(f'Hand{side}', core=lambda _c, x=hx, y=hy, z=hz: (x, y + 0.012, z - 0.06))
+    wfn = one(f'Elbow{side}')
+    # The palm faces the thigh but is turned ~38 degrees so the finger fan is visible from the front.
+    phi = math.radians(-sign * 38.0)
+    cp, sp = math.cos(phi), math.sin(phi)
 
-    # Boot upper, forward toe box and distinct outsole.
-    boot = new_part(f'Boot{side}')
-    boot.loft([
-        (0.025, leg_x, 0.045, 0.072, 0.15),
-        (0.05, leg_x, 0.045, 0.078, 0.158),
-        (0.085, leg_x, 0.025, 0.071, 0.13),
-        (0.13, leg_x, 0.0, 0.059, 0.085),
-        (0.17, leg_x, 0.0, 0.055, 0.07),
-    ], one_bone(f'Foot{side}'), BOOTS, 8)
-    boot.loft([
-        (0.005, leg_x, 0.045, 0.078, 0.16),
-        (0.022, leg_x, 0.045, 0.08, 0.162),
-        (0.032, leg_x, 0.045, 0.074, 0.15),
-    ], one_bone(f'Foot{side}'), SOLE, 8)
+    def hrot(dx, dy):
+        return dx * cp - dy * sp, dx * sp + dy * cp
+
+    palm = []
+    for z, rx, ry, cy in ((hz + 0.012, 0.021, 0.032, hc), (hz - 0.012, 0.026, 0.040, hc),
+                          (hz - 0.045, 0.028, 0.045, hc), (hz - 0.078, 0.025, 0.044, hc),
+                          (hz - 0.092, 0.020, 0.041, hc)):
+        row = []
+        for k in range(8):
+            a = 2 * math.pi * k / 8
+            ox, oy = hrot(rx * math.sin(a), ry * math.cos(a))
+            row.append((hx + ox, cy + oy, z))
+        palm.append(row)
+    hand.grid(palm, wfn, TILES['hands'], wrap=True)
+    hand.cap(palm[0], (hx, hc, hz + 0.014), wfn, TILES['hands'])
+    hand.cap(palm[-1], (hx, hc, hz - 0.094), wfn, TILES['hands'])
+    knuckle = hz - 0.086
+    # Index (front, +Y) to little finger (back, -Y); each finger has its own length and curl.
+    for off, length in ((0.031, 0.066), (0.010, 0.078), (-0.011, 0.072), (-0.032, 0.056)):
+        bx, by = hrot(sign * 0.002, 0.004 + off)
+        tx, ty = hrot(sign * 0.004, off - 0.002)
+        prism(hand, (hx + bx, hc + by, knuckle + 0.010), (hx + tx, hc + ty, knuckle - length),
+              0.0122, 0.0120, 0.0100, 0.0102, wfn, TILES['hands'])
+    # Thumb: starts on the front edge of the palm and angles forward-down.
+    btx, bty = hrot(-sign * 0.006, 0.036)
+    ttx, tty = hrot(-sign * 0.020, 0.062)
+    prism(hand, (hx + btx, hc + bty, hz - 0.028), (hx + ttx, hc + tty, hz - 0.088),
+          0.0135, 0.0130, 0.0105, 0.0100, wfn, TILES['hands'])
+    parts.append(hand)
+
+# ------------------------------------------------------------------- legs
+LEG = [(0.90, 0.082, 0.094, 0.000), (0.80, 0.083, 0.094, 0.000), (0.66, 0.077, 0.086, 0.002),
+       (0.52, 0.066, 0.073, 0.004), (0.40, 0.066, 0.073, 0.000), (0.27, 0.059, 0.065, 0.000),
+       (0.17, 0.052, 0.058, 0.000)]
 
 
-# Build the shared armature with the exact bone names the Three.js player uses.
+def leg_weights(side):
+    def fn(_x, _y, z):
+        t = smooth(0.44, 0.56, z)
+        return {f'Leg{side}': t, f'Knee{side}': 1 - t}
+    return fn
+
+
+def foot_weights(side):
+    def fn(_x, _y, z):
+        t = smooth(0.10, 0.17, z)
+        return {f'Foot{side}': 1 - t, f'Knee{side}': t}
+    return fn
+
+
+for side, sign in (('Left', -1), ('Right', 1)):
+    lx = sign * 0.090
+    leg = Part(f'Leg{side}', core=lambda c, x=lx: (x, 0.0, c.z))
+    lrows = [ring(z, lx, cy, rx, ry, 8, 0) for z, rx, ry, cy in LEG]
+    leg.grid(lrows, leg_weights(side), TILES['pants'], wrap=True)
+    leg.cap(lrows[0], (lx, 0, 0.905), leg_weights(side), TILES['pants'])
+    leg.cap(lrows[-1], (lx, 0, 0.168), leg_weights(side), TILES['pants'])
+    parts.append(leg)
+
+    boot = Part(f'Boot{side}', core=lambda c, x=lx: (x, 0.02, 0.09))
+    fw = foot_weights(side)
+    BOOT = [(0.170, 0.049, 0.057, 0.002), (0.130, 0.055, 0.067, 0.008), (0.085, 0.058, 0.095, 0.030),
+            (0.045, 0.060, 0.135, 0.055), (0.030, 0.058, 0.132, 0.055)]
+    brows = [ring(z, lx, cy, rx, ry, 8, 0) for z, rx, ry, cy in BOOT]
+    boot.grid(brows, fw, TILES['boots'], wrap=True)
+    boot.cap(brows[0], (lx, 0.002, 0.172), fw, TILES['boots'])
+    boot.cap(brows[-1], (lx, 0.055, 0.028), fw, TILES['boots'])
+    parts.append(boot)
+
+    sole = Part(f'Sole{side}', core=lambda _c, x=lx: (x, 0.055, 0.016))
+    srows = [ring(z, lx, cy, rx, ry, 8, 0) for z, rx, ry, cy in
+             ((0.0, 0.062, 0.142, 0.055), (0.032, 0.060, 0.138, 0.055))]
+    sole.grid(srows, fw, TILES['sole'], wrap=True)
+    sole.cap(srows[0], (lx, 0.055, 0.0), fw, TILES['sole'])
+    sole.cap(srows[-1], (lx, 0.055, 0.032), fw, TILES['sole'])
+    parts.append(sole)
+
+    toe = Part(f'Toe{side}', core=lambda _c, x=lx: (x, 0.170, 0.052))
+    t_lo = [(lx - 0.050, 0.140, 0.030), (lx + 0.050, 0.140, 0.030),
+            (lx + 0.046, 0.196, 0.030), (lx - 0.046, 0.196, 0.030)]
+    t_hi = [(lx - 0.046, 0.145, 0.074), (lx + 0.046, 0.145, 0.074),
+            (lx + 0.040, 0.188, 0.066), (lx - 0.040, 0.188, 0.066)]
+    tidx = [toe.vert(p, fw(*p)) for p in t_lo + t_hi]
+    # The toe cap samples the plain leather band at the bottom of the boots tile (v 0.84..0.96).
+    toe_uv = (uv(TILES['boots'], 0.05, 0.84), uv(TILES['boots'], 0.95, 0.84),
+              uv(TILES['boots'], 0.95, 0.96), uv(TILES['boots'], 0.05, 0.96))
+    for a, b, c, d in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
+        toe.face((tidx[a], tidx[b], tidx[c], tidx[d]),
+                 (toe_uv[0], toe_uv[1], toe_uv[2], toe_uv[3]))
+    parts.append(toe)
+
+pelvis = Part('Pelvis', core=lambda c: (0, 0, c.z))
+prows = [ring(z, 0, 0, rx, ry, 10, 18) for z, rx, ry in
+         ((0.815, 0.128, 0.090), (0.845, 0.158, 0.100), (0.90, 0.168, 0.107),
+          (0.98, 0.166, 0.105), (1.05, 0.156, 0.100))]
+pelvis.grid(prows, one('Hips'), TILES['pants'], wrap=True)
+pelvis.cap(prows[0], (0, 0, 0.805), one('Hips'), TILES['pants'])
+pelvis.cap(prows[-1], (0, 0, 1.055), one('Hips'), TILES['pants'])
+parts.append(pelvis)
+
+belt = Part('Belt', core=lambda c: (0, 0, c.z))
+brows = [ring(z, 0, 0, rx, ry, 10, 18) for z, rx, ry in ((1.035, 0.160, 0.104), (1.070, 0.160, 0.104))]
+belt.grid(brows, one('Hips'), TILES['jacket_dk'], wrap=True)
+parts.append(belt)
+
+# ------------------------------------------------------------- orientation
+for part in parts:
+    part.orient()
+
+# --------------------------------------------------------------- armature
 root = bpy.data.objects.new('SurvivorRoot', None)
 bpy.context.collection.objects.link(root)
 arm_data = bpy.data.armatures.new('Survivor skeleton')
@@ -583,12 +597,12 @@ bone('Hips', (0, 0, 0.69), (0, 0, 0.94))
 bone('TorsoPivot', (0, 0, 0.94), (0, 0, 1.45), 'Hips', True)
 bone('HeadPivot', (0, 0, 1.45), (0, 0, 1.74), 'TorsoPivot', True)
 for side, sign in (('Left', -1), ('Right', 1)):
-    shoulder, elbow, wrist = ARM_REST[side]
-    bone(f'Arm{side}', shoulder, elbow, 'TorsoPivot')
-    bone(f'Elbow{side}', elbow, wrist, f'Arm{side}', True)
-    hip = (sign * 0.105, 0, 0.84)
-    knee = (sign * 0.105, 0, 0.44)
-    ankle, toe = (sign * 0.105, 0, 0.12), (sign * 0.105, 0.15, 0.06)
+    sh, el, wr = ARM[side]
+    bone(f'Arm{side}', sh, el, 'TorsoPivot')
+    bone(f'Elbow{side}', el, wr, f'Arm{side}', True)
+    hip = (sign * 0.095, 0, 0.86)
+    knee = (sign * 0.095, 0.004, 0.50)
+    ankle, toe = (sign * 0.095, 0.008, 0.12), (sign * 0.095, 0.19, 0.04)
     bone(f'Leg{side}', hip, knee, 'Hips')
     bone(f'Knee{side}', knee, ankle, f'Leg{side}', True)
     bone(f'Foot{side}', ankle, toe, f'Knee{side}', True)
@@ -598,21 +612,20 @@ armature.select_set(False)
 
 def make_mesh_object(part):
     mesh = bpy.data.meshes.new(f'{part.name} low-poly mesh')
-    mesh.from_pydata(part.vertices, [], part.faces)
+    mesh.from_pydata(part.verts, [], part.faces)
     mesh.materials.append(atlas_material)
     mesh.update()
     uv_layer = mesh.uv_layers.new(name='SurvivorAtlasUV')
-    for polygon, uvs in zip(mesh.polygons, part.loop_uvs):
+    for polygon, uvs in zip(mesh.polygons, part.uvs):
         polygon.use_smooth = False
-        for loop_index, uv in zip(polygon.loop_indices, uvs):
-            uv_layer.data[loop_index].uv = uv
-
+        for loop_index, puv in zip(polygon.loop_indices, uvs):
+            uv_layer.data[loop_index].uv = puv
     obj = bpy.data.objects.new(part.name, mesh)
     bpy.context.collection.objects.link(obj)
     for arm_bone in arm_data.bones:
         obj.vertex_groups.new(name=arm_bone.name)
     for index, weights in enumerate(part.weights):
-        total = sum(max(0.0, value) for value in weights.values())
+        total = sum(max(0.0, v) for v in weights.values())
         if total <= 0:
             continue
         for name, value in weights.items():
@@ -631,8 +644,6 @@ objects = [make_mesh_object(part) for part in parts]
 armature.show_in_front = True
 bpy.ops.file.pack_all()
 
-# Export both runtime GLB and an editable interchange FBX; all mesh parts share
-# the same compact atlas and are weighted to the same named skeleton.
 bpy.ops.object.select_all(action='DESELECT')
 root.select_set(True)
 armature.select_set(True)
@@ -640,17 +651,13 @@ for obj in objects:
     obj.select_set(True)
 bpy.context.view_layer.objects.active = armature
 bpy.context.scene.unit_settings.system = 'METRIC'
-bpy.ops.export_scene.gltf(
-    filepath=str(GLB_PATH), export_format='GLB', use_selection=True,
-    export_apply=False,
-)
-bpy.ops.export_scene.fbx(
-    filepath=str(FBX_PATH), use_selection=True, add_leaf_bones=False,
-    bake_anim=False, path_mode='COPY', embed_textures=True,
-)
+bpy.ops.export_scene.gltf(filepath=str(GLB_PATH), export_format='GLB', use_selection=True, export_apply=False)
+bpy.ops.export_scene.fbx(filepath=str(FBX_PATH), use_selection=True, add_leaf_bones=False,
+                         bake_anim=False, path_mode='COPY', embed_textures=True)
 
-triangle_count = sum(sum(max(0, len(poly.vertices) - 2) for poly in obj.data.polygons) for obj in objects)
+triangles = sum(sum(max(0, len(poly.vertices) - 2) for poly in obj.data.polygons) for obj in objects)
 print(f'Exported {GLB_PATH}')
 print(f'Exported {FBX_PATH}')
 print(f'Exported {PNG_PATH}')
-print(f'Parts: {len(objects)}; triangles: {triangle_count}; atlas: {ATLAS_SIZE}x{ATLAS_SIZE}')
+print(f'Parts: {len(objects)}; triangles: {triangles}; atlas: {ATLAS_SIZE}x{ATLAS_SIZE}')
+assert 1500 <= triangles <= 3000, f'triangle budget exceeded: {triangles}'
