@@ -1,16 +1,18 @@
-"""Hand-painted 128 px atlas for the survivor. Palette: 16 colours, no noise."""
+"""Hand-painted 128 px atlas for the survivor. Palette: hard limit 24 colours, no noise."""
 
 ATLAS_SIZE = 128
+MAX_COLOURS = 24
 
 HEX = {
-    'skin': '#D9A78A', 'skin_sh': '#B98572', 'skin_hi': '#E8BFA6', 'ink': '#392923',
+    'skin': '#D9A78A', 'skin_sh': '#BF9480', 'skin_hi': '#E8C2A8', 'ink': '#392923',
+    'eye_w': '#D6C3AC', 'lip': '#C48F78',
     'hair': '#4A3327', 'hair_dk': '#33231B', 'hair_lt': '#5E4434',
     'jkt': '#2B2D31', 'jkt_dk': '#1B1D20', 'jkt_lt': '#3F434A',
     'shirt': '#8A8C8B', 'shirt_sh': '#6E706F', 'shirt_lt': '#A4A6A4',
     'pants': '#25272B', 'boot': '#2E2620', 'boot_dk': '#17120F',
 }
 COLORS = {k: tuple(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5)) for k, v in HEX.items()}
-assert len(set(HEX.values())) <= 16, 'palette must stay at 16 colours'
+assert len(set(HEX.values())) <= MAX_COLOURS, 'palette must stay at 24 colours'
 
 TILES = {
     'face': (0, 0, 64, 64),
@@ -59,85 +61,65 @@ def _block(px, rect, x0, y0, x1, y1, c):
 
 
 def _paint_face(px):
-    """64 px painted face. y grows up the tile: 0 = chin (beard), 63 = hairline."""
+    """64 px painted face. y grows up the tile: 0 = chin (beard), 63 = hairline.
+    The decal has four columns (-48, -30, +30, +48 deg), so the flat front quad that
+    points straight forward covers tile x 21.5..42.5 only. Every eye/brow pixel stays
+    inside tile x 22..42, on that quad, and is edge-on (invisible) in a pure profile."""
     c, t = COLORS, TILES['face']
     _fill(px, t, c['skin'])
-    # Lit forehead and cheek bones; no border stripes so the decal blends into the skull.
-    _block(px, t, 22, 54, 42, 56, c['skin_hi'])
-    _block(px, t, 5, 36, 8, 46, c['skin_sh'])
-    _block(px, t, 56, 36, 59, 46, c['skin_sh'])
-    # Tired eye sockets under a heavy brow.
-    _block(px, t, 10, 34, 27, 43, c['skin_sh'])
-    _block(px, t, 37, 34, 54, 43, c['skin_sh'])
-    # Eyes: dark lash line, 3 px iris, small sclera corners.
-    for ex in (12, 43):
-        _block(px, t, ex, 36, ex + 10, 39, c['skin_hi'])
-        _block(px, t, ex + 4, 36, ex + 7, 39, c['ink'])
-        _block(px, t, ex, 39, ex + 10, 40, c['ink'])
-        _block(px, t, ex, 36, ex + 1, 39, c['skin_sh'])
-        _block(px, t, ex + 9, 36, ex + 10, 39, c['skin_sh'])
-        _block(px, t, ex + 1, 35, ex + 9, 36, c['skin_sh'])
-    # Thick brows angled down toward the nose (stern, not angry-cartoon).
-    _block(px, t, 7, 46, 13, 49, c['ink'])
-    _block(px, t, 13, 45, 19, 48, c['ink'])
-    _block(px, t, 19, 44, 26, 47, c['ink'])
-    _block(px, t, 38, 44, 45, 47, c['ink'])
-    _block(px, t, 45, 45, 51, 48, c['ink'])
-    _block(px, t, 51, 46, 57, 49, c['ink'])
-    # Frown crease between the brows.
-    _block(px, t, 30, 43, 31, 46, c['skin_sh'])
-    _block(px, t, 33, 43, 34, 45, c['skin_sh'])
-    # Nose: lit bridge, shadowed sides, nostril shadows, nasolabial folds.
-    _block(px, t, 26, 28, 29, 42, c['skin_sh'])
-    _block(px, t, 35, 28, 38, 42, c['skin_sh'])
-    _block(px, t, 30, 30, 34, 42, c['skin_hi'])
-    _block(px, t, 29, 29, 35, 32, c['skin_hi'])
-    _block(px, t, 27, 27, 29, 29, c['ink'])
-    _block(px, t, 35, 27, 37, 29, c['ink'])
-    _block(px, t, 29, 26, 35, 27, c['skin_sh'])
-    _block(px, t, 24, 28, 26, 34, c['skin_sh'])
-    _block(px, t, 38, 28, 40, 34, c['skin_sh'])
-    _block(px, t, 22, 24, 24, 28, c['skin_sh'])
-    _block(px, t, 40, 24, 42, 28, c['skin_sh'])
-    # Small stern mouth above the beard, with a lit lower lip.
-    _block(px, t, 29, 20, 35, 22, c['skin_hi'])
-    _block(px, t, 29, 19, 35, 20, c['skin_sh'])
-    _block(px, t, 28, 22, 36, 24, c['ink'])
-    _block(px, t, 27, 21, 28, 23, c['ink'])
-    _block(px, t, 36, 21, 37, 23, c['ink'])
-    _block(px, t, 29, 24, 35, 25, c['skin_sh'])
+    # Flat forehead and cheeks: no highlight stickers, no rosy eye patches, no outline.
+    # Nose: shaded flanks, underside and 2x2 nostrils (the bridge is left in base skin).
+    _block(px, t, 29, 28, 31, 42, c['skin_sh'])
+    _block(px, t, 33, 28, 35, 42, c['skin_sh'])
+    _block(px, t, 29, 24, 35, 26, c['skin_sh'])
+    _block(px, t, 29, 26, 31, 28, c['ink'])
+    _block(px, t, 33, 26, 35, 28, c['ink'])
+    # Eyes: 2 px shadow row for the tired upper lid, 2 px lash line, 2 px sclera slit
+    # with a 3 px pupil sitting toward the bridge. Left eye x 22..30, right x 34..42.
+    _block(px, t, 22, 42, 30, 44, c['skin_sh'])   # left lid shadow
+    _block(px, t, 22, 40, 30, 42, c['ink'])       # left lash line
+    _block(px, t, 23, 38, 29, 40, c['eye_w'])     # left sclera slit
+    _block(px, t, 26, 38, 29, 40, c['ink'])       # left pupil
+    _block(px, t, 34, 42, 42, 44, c['skin_sh'])   # right lid shadow
+    _block(px, t, 34, 40, 42, 42, c['ink'])       # right lash line
+    _block(px, t, 35, 38, 41, 40, c['eye_w'])     # right sclera slit
+    _block(px, t, 35, 38, 38, 40, c['ink'])       # right pupil
+    # Brows: thin 2 px, almost horizontal, inner half 1 px higher (outer end drops).
+    _block(px, t, 22, 45, 26, 47, c['hair'])
+    _block(px, t, 26, 46, 30, 48, c['hair'])
+    _block(px, t, 34, 46, 38, 48, c['hair'])
+    _block(px, t, 38, 45, 42, 47, c['hair'])
+    # Lower lip between the geometric moustache and the beard.
+    _block(px, t, 28, 15, 36, 19, c['lip'])
+    _block(px, t, 28, 17, 36, 19, c['skin'])
 
 
 def _paint_hair(px):
+    """Short fitted hair: a few broad clumps, no rim band and no 1 px streaks."""
     c, t = COLORS, TILES['hair']
     _fill(px, t, c['hair'])
-    _block(px, t, 0, 0, 32, 3, c['hair_dk'])
-    for x0, x1, col in ((2, 4, 'hair_lt'), (8, 10, 'hair_dk'), (14, 17, 'hair_lt'),
-                        (22, 24, 'hair_dk'), (28, 30, 'hair_lt')):
-        _block(px, t, x0, 3, x1, 29, c[col])
-    _block(px, t, 18, 22, 21, 29, c['hair_lt'])
-    _block(px, t, 26, 10, 28, 26, c['hair'])
-    _block(px, t, 0, 28, 32, 32, c['hair_lt'])
+    _block(px, t, 2, 4, 7, 24, c['hair_lt'])
+    _block(px, t, 10, 7, 14, 21, c['hair_dk'])
+    _block(px, t, 16, 3, 21, 19, c['hair_lt'])
+    _block(px, t, 22, 5, 26, 24, c['hair_dk'])
+    _block(px, t, 27, 8, 30, 21, c['hair_lt'])
+    # Lit crown plane.
+    _block(px, t, 0, 26, 32, 32, c['hair_lt'])
+    _block(px, t, 11, 24, 21, 29, c['hair_lt'])
 
 
 def _paint_beard(px):
+    """Beard block that follows the jaw: three large soft clumps, rim left in base tone."""
     c, t = COLORS, TILES['beard']
     _fill(px, t, c['hair'])
-    _block(px, t, 0, 0, 32, 4, c['hair_dk'])
-    _block(px, t, 0, 28, 32, 32, c['hair_dk'])
-    for x0, x1, col in ((2, 5, 'hair_dk'), (9, 13, 'hair_lt'), (17, 20, 'hair_dk'),
-                        (25, 29, 'hair_lt')):
-        _block(px, t, x0, 4, x1, 28, c[col])
-    _block(px, t, 10, 8, 15, 18, c['hair_lt'])
-    _block(px, t, 21, 10, 26, 20, c['hair_dk'])
-    _block(px, t, 13, 4, 19, 8, c['hair_dk'])
+    _block(px, t, 4, 6, 12, 21, c['hair_dk'])
+    _block(px, t, 12, 9, 20, 25, c['hair_lt'])
+    _block(px, t, 21, 5, 28, 20, c['hair_dk'])
 
 
 def _paint_skin(px):
     c, t = COLORS, TILES['skin']
     _fill(px, t, c['skin'])
-    _block(px, t, 0, 0, 32, 2, c['skin_sh'])
-    _block(px, t, 0, 30, 32, 32, c['skin_sh'])
 
 
 def _paint_hands(px):
@@ -293,8 +275,8 @@ def build_pixels():
     used = set()
     for i in range(0, len(px), 4):
         used.add((round(px[i] * 255), round(px[i + 1] * 255), round(px[i + 2] * 255)))
-    if len(used) > 16:
+    if len(used) > MAX_COLOURS:
         print('DEBUG used:', sorted(used))
-    assert len(used) <= 16, f'atlas uses {len(used)} colours'
+    assert len(used) <= MAX_COLOURS, f'atlas uses {len(used)} colours'
     print(f'Atlas palette colours used: {len(used)}')
     return px

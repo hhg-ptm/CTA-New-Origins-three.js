@@ -63,12 +63,15 @@ phase = os.environ.get('SURVIVOR_REVIEW_PHASE', 'fase0')
 views = (
     (f'{phase}-frente.png', (0, 4.2, 0.90), (0, 0, 0.90), 2.05, (1000, 1200)),
     (f'{phase}-lado.png', (4.2, 0, 0.90), (0, 0, 0.90), 2.05, (1000, 1200)),
-    (f'{phase}-cabeza.png', (0, 2.2, 1.68), (0, 0, 1.68), 0.44, (1000, 1000)),
-    (f'{phase}-cabeza-lado.png', (2.2, 0, 1.68), (0, 0, 1.68), 0.44, (1000, 1000)),
-    (f'{phase}-cabeza-tres.png', (1.35, 2.1, 1.76), (0, 0, 1.68), 0.44, (1000, 1000)),
+    (f'{phase}-cabeza.png', (0, 2.2, 1.675), (0, 0, 1.675), 0.48, (1000, 1000)),
+    (f'{phase}-cabeza-lado.png', (2.2, 0, 1.675), (0, 0, 1.675), 0.48, (1000, 1000)),
+    (f'{phase}-cabeza-tres.png', (1.35, 2.1, 1.76), (0, 0, 1.675), 0.48, (1000, 1000)),
     (f'{phase}-cuerpo.png', (0, 4.2, 1.17), (0, 0, 1.17), 0.92, (1000, 1000)),
     (f'{phase}-cuerpo-tres.png', (2.1, 3.6, 1.32), (0, 0, 1.14), 0.98, (1000, 1000)),
     (f'{phase}-piernas.png', (0.9, 4.2, 0.46), (0, 0, 0.44), 1.06, (1000, 1000)),
+    # Same framing as reference A (3/4 head and neck, 572x578 aspect): camera on the
+    # character's left-front so the nose points to the viewer's left as in the photo.
+    (f'{phase}-cabeza-A.png', (-1.55, 2.25, 1.85), (-0.005, 0, 1.62), 0.56, (800, 808)),
 )
 
 for filename, location, target, scale, resolution in views:
