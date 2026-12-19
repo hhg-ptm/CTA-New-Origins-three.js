@@ -25,9 +25,10 @@ TILES = {
     'pants': (32, 64, 64, 96),
     'boots': (0, 96, 32, 128),
     'jacket_dk': (32, 96, 64, 128),
-    'jacket_lt': (64, 96, 96, 128),
+    'pants_hips': (64, 96, 96, 128),
     'pocket': (96, 96, 112, 112),
     'sole': (112, 96, 128, 112),
+    'zip': (96, 112, 112, 128),
 }
 
 
@@ -131,129 +132,128 @@ def _paint_hands(px):
 
 
 def _paint_jacket(px):
-    """Dark jacket: flat base + tapered creases, sleeve/hem seams. No random speckle."""
+    """Closed dark field jacket: charcoal base with broad jagged folds (>=2 px blocks).
+    The tile edges are the centre-front seam / V trim, so both get the placket paint."""
     c, t = COLORS, TILES['jacket']
     _fill(px, t, c['jkt'])
-    # Reinforced edges: shoulder top, side seam, waist hem / cuff.
-    _block(px, t, 0, 0, 32, 2, c['jkt_dk'])
-    _block(px, t, 0, 28, 32, 32, c['jkt_dk'])
-    # Long folds running down the torso and sleeves: groove + lit ridge, broken in two.
-    creases_dk = ((5, ((3, 12), (16, 26))), (13, ((4, 9), (12, 25))),
-                  (21, ((4, 11), (15, 26))), (27, ((6, 12), (15, 25))))
-    creases_lt = ((6, ((4, 11), (17, 25))), (14, ((13, 24),)),
-                  (22, ((5, 10), (16, 24))), (28, ((7, 11), (16, 23))))
-    for x, segs in creases_dk:
-        for y0, y1 in segs:
-            _block(px, t, x, y0, x + 1, y1, c['jkt_dk'])
-    for x, segs in creases_lt:
-        for y0, y1 in segs:
-            _block(px, t, x, y0, x + 1, y1, c['jkt_lt'])
-    # Short compression folds at waist and elbow.
-    _block(px, t, 8, 14, 12, 15, c['jkt_dk'])
-    _block(px, t, 9, 15, 11, 16, c['jkt_lt'])
-    _block(px, t, 16, 19, 20, 20, c['jkt_dk'])
-    _block(px, t, 17, 20, 19, 21, c['jkt_lt'])
-    _block(px, t, 23, 12, 26, 13, c['jkt_dk'])
+    _block(px, t, 0, 0, 2, 32, c['jkt_dk'])
+    _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
+    _block(px, t, 0, 0, 32, 2, c['jkt_dk'])        # hem
+    _block(px, t, 0, 30, 32, 32, c['jkt_dk'])      # shoulder / collar seam
+    # Broad dark folds running down the torso and sleeves (stepped, not pinstripes).
+    for x0, y0, x1, y1 in ((4, 4, 7, 10), (5, 10, 8, 15), (7, 15, 9, 22),
+                           (11, 6, 14, 14), (12, 14, 14, 18), (14, 18, 16, 25),
+                           (18, 3, 22, 9), (19, 9, 22, 14), (21, 14, 23, 20),
+                           (25, 5, 27, 13), (24, 13, 26, 18), (25, 18, 28, 24)):
+        _block(px, t, x0, y0, x1, y1, c['jkt_dk'])
+    # Lighter ridges beside the folds.
+    for x0, y0, x1, y1 in ((8, 6, 10, 12), (9, 16, 11, 21), (15, 4, 17, 10),
+                           (16, 19, 18, 23), (23, 8, 25, 13)):
+        _block(px, t, x0, y0, x1, y1, c['jkt_lt'])
+    # Short horizontal breaks at waist, chest and elbow (jagged mottle).
+    for x0, y0, x1, y1 in ((4, 12, 9, 14), (12, 15, 18, 17), (20, 12, 25, 14), (6, 22, 11, 24)):
+        _block(px, t, x0, y0, x1, y1, c['jkt_lt'])
+    for x0, y0, x1, y1 in ((10, 18, 14, 20), (16, 23, 20, 25), (26, 23, 30, 25)):
+        _block(px, t, x0, y0, x1, y1, c['jkt_dk'])
 
 
 def _paint_jacket_dk(px):
-    """Belt / straps: dark leather with a lit upper edge and a small square buckle."""
+    """Thin leather belt: dark band, lit top edge and a square buckle at the front centre."""
     c, t = COLORS, TILES['jacket_dk']
     _fill(px, t, c['jkt_dk'])
-    _block(px, t, 0, 20, 32, 28, c['jkt'])
-    _block(px, t, 0, 28, 32, 30, c['jkt_lt'])
-    _block(px, t, 0, 4, 32, 6, c['jkt'])
-    # Buckle sits on the front of the belt (8 columns around, front = tile x 4..8).
-    _block(px, t, 4, 19, 9, 29, c['jkt_lt'])
-    _block(px, t, 5, 21, 8, 27, c['jkt_dk'])
+    _block(px, t, 0, 26, 32, 32, c['jkt'])        # lit upper half
+    _block(px, t, 0, 29, 32, 32, c['jkt_lt'])     # top edge highlight
+    _block(px, t, 0, 0, 32, 3, c['jkt'])          # lower stitch line
+    _block(px, t, 13, 4, 22, 28, c['jkt_lt'])     # buckle frame (front centre, u ~ 0.55)
+    _block(px, t, 15, 6, 20, 26, c['jkt_dk'])
+    _block(px, t, 17, 10, 19, 22, c['jkt_lt'])
 
 
-def _paint_jacket_lt(px):
-    """Lapels: jacket base, light folded edge, dark inner shadow."""
-    c, t = COLORS, TILES['jacket_lt']
-    _fill(px, t, c['jkt'])
-    _block(px, t, 0, 0, 2, 32, c['jkt_lt'])
-    _block(px, t, 2, 0, 4, 32, c['jkt_dk'])
-    _block(px, t, 14, 0, 16, 32, c['jkt_dk'])
-    _block(px, t, 15, 8, 16, 24, c['jkt_lt'])
-    _block(px, t, 24, 0, 26, 32, c['jkt_dk'])
-    _block(px, t, 0, 0, 32, 2, c['jkt_dk'])
-    _block(px, t, 0, 30, 32, 32, c['jkt_dk'])
+def _paint_pants_hips(px):
+    """Plain trouser seat for the pelvis: no pockets, centre seam and one soft crease."""
+    c, t = COLORS, TILES['pants_hips']
+    _fill(px, t, c['pants'])
+    _block(px, t, 0, 0, 2, 32, c['jkt_dk'])
+    _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
+    _block(px, t, 2, 10, 30, 12, c['jkt_dk'])
 
 
 def _paint_shirt(px):
-    """Plain grey tee: flat mid grey with a few soft folds, no camo pattern."""
+    """Plain grey tee: flat grey with two soft folds, no stripes."""
     c, t = COLORS, TILES['shirt']
     _fill(px, t, c['shirt'])
     _block(px, t, 0, 0, 32, 2, c['shirt_sh'])
     _block(px, t, 0, 30, 32, 32, c['shirt_sh'])
-    _block(px, t, 0, 31, 32, 32, c['shirt_lt'])
-    _block(px, t, 7, 5, 8, 18, c['shirt_sh'])
-    _block(px, t, 7, 22, 8, 29, c['shirt_sh'])
-    _block(px, t, 8, 7, 9, 16, c['shirt_lt'])
-    _block(px, t, 15, 4, 16, 11, c['shirt_sh'])
-    _block(px, t, 15, 16, 16, 26, c['shirt_sh'])
-    _block(px, t, 23, 8, 24, 20, c['shirt_sh'])
-    _block(px, t, 24, 10, 25, 18, c['shirt_lt'])
+    _block(px, t, 9, 4, 11, 22, c['shirt_sh'])
+    _block(px, t, 11, 6, 13, 18, c['shirt_lt'])
+    _block(px, t, 20, 6, 22, 26, c['shirt_sh'])
+    _block(px, t, 22, 10, 24, 20, c['shirt_lt'])
 
 
 def _paint_pants(px):
-    """Dark work trousers: seams, hip pocket, and deliberate knee creases."""
+    """Work trousers: pressed front crease at the tile seam, stacked knee folds (2 px)."""
     c, t = COLORS, TILES['pants']
     _fill(px, t, c['pants'])
-    _block(px, t, 0, 0, 2, 32, c['jkt_dk'])
+    _block(px, t, 0, 0, 2, 32, c['jkt_dk'])       # pressed front crease (tile seam)
     _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
-    _block(px, t, 2, 4, 3, 28, c['jkt_lt'])
-    _block(px, t, 0, 0, 32, 3, c['jkt_dk'])
-    _block(px, t, 0, 30, 32, 32, c['jkt_dk'])
-    # Front pocket curve with a lit lip.
-    _block(px, t, 4, 10, 13, 12, c['jkt_dk'])
-    _block(px, t, 4, 12, 6, 16, c['jkt_dk'])
-    _block(px, t, 13, 8, 15, 10, c['jkt_dk'])
-    _block(px, t, 5, 12, 13, 13, c['jkt_lt'])
-    # Knee: stacked creases across the leg, two short lit ridges.
-    _block(px, t, 3, 21, 30, 23, c['jkt_dk'])
-    _block(px, t, 6, 20, 14, 21, c['jkt_dk'])
-    _block(px, t, 18, 20, 27, 21, c['jkt_dk'])
-    _block(px, t, 5, 23, 13, 24, c['jkt_lt'])
-    _block(px, t, 18, 23, 26, 24, c['jkt_lt'])
-    _block(px, t, 8, 25, 13, 26, c['jkt_dk'])
-    _block(px, t, 20, 25, 25, 26, c['jkt_dk'])
-    _block(px, t, 4, 14, 5, 19, c['jkt_dk'])
+    _block(px, t, 4, 16, 18, 18, c['jkt_dk'])     # knee creases (z ~ 0.50), calm and broad
+    _block(px, t, 20, 17, 29, 19, c['jkt_dk'])
+    _block(px, t, 7, 20, 16, 22, c['jkt_dk'])
+    _block(px, t, 6, 14, 13, 16, c['jkt_lt'])
+    _block(px, t, 0, 29, 32, 32, c['jkt_dk'])     # hem over the boot
 
 
 def _paint_boots(px):
-    """Leather boots. v=0 top: padded collar, lacing, crease, toe seam; v=1 plain toe zone."""
+    """Chunky leather boots. y=0 is the shaft top (hidden in the hem), y=31 the sole.
+    The tile seam is the boot's front centre, so the lace placket straddles both edges."""
     c, t = COLORS, TILES['boots']
     _fill(px, t, c['boot'])
-    _block(px, t, 0, 0, 32, 3, c['boot_dk'])
-    _block(px, t, 0, 3, 32, 4, c['hair_lt'])
-    _block(px, t, 0, 22, 32, 24, c['boot_dk'])
-    _block(px, t, 5, 7, 6, 22, c['boot_dk'])
-    _block(px, t, 25, 7, 26, 22, c['boot_dk'])
-    for y in (6, 10, 14, 18):
-        _block(px, t, 5, y, 12, y + 1, c['boot_dk'])
-        _block(px, t, 6, y + 1, 11, y + 2, c['hair_lt'])
-    _block(px, t, 7, 25, 13, 26, c['hair_lt'])
+    _block(px, t, 0, 0, 32, 4, c['boot_dk'])      # padded collar under the hem
+    _block(px, t, 0, 4, 32, 6, c['boot'])         # lit collar edge
+    _block(px, t, 0, 5, 2, 29, c['boot_dk'])      # tongue / lace placket (front centre)
+    _block(px, t, 30, 5, 32, 29, c['boot_dk'])
+    for y in (7, 11, 15, 19):                     # lace rungs (2x2 blocks on the seam)
+        _block(px, t, 0, y, 2, y + 2, c['hair_lt'])
+        _block(px, t, 30, y, 32, y + 2, c['hair_lt'])
+    _block(px, t, 8, 6, 10, 23, c['boot_dk'])     # side seams
+    _block(px, t, 22, 6, 24, 23, c['boot_dk'])
+    _block(px, t, 4, 20, 14, 22, c['boot_dk'])    # stacked ankle creases
+    _block(px, t, 18, 20, 28, 22, c['boot_dk'])
+    _block(px, t, 5, 22, 12, 24, c['hair_lt'])
+    _block(px, t, 20, 22, 27, 24, c['hair_lt'])
+    _block(px, t, 0, 24, 32, 26, c['boot_dk'])    # rounded toe cap seam
+    _block(px, t, 2, 26, 30, 28, c['hair_lt'])
 
 
 def _paint_pocket(px):
+    """Flat painted hand-warmer pocket: lit flap edge over a dark shadow line."""
     c, t = COLORS, TILES['pocket']
     _fill(px, t, c['jkt'])
-    _block(px, t, 0, 0, 16, 1, c['jkt_dk'])
-    _block(px, t, 0, 0, 2, 16, c['jkt_dk'])
-    _block(px, t, 14, 0, 16, 16, c['jkt_dk'])
-    _block(px, t, 0, 8, 16, 9, c['jkt_dk'])
-    _block(px, t, 0, 10, 16, 14, c['jkt_dk'])
-    _block(px, t, 0, 13, 16, 15, c['jkt_lt'])
+    _block(px, t, 0, 9, 16, 11, c['jkt_dk'])
+    _block(px, t, 0, 11, 16, 13, c['jkt_lt'])
+    _block(px, t, 2, 13, 14, 16, c['jkt_dk'])
+    _block(px, t, 1, 1, 15, 3, c['jkt_dk'])
+
+
+def _paint_zip(px):
+    """Centre-front zip placket: dark tape, alternating light teeth, pull tab at the top."""
+    c, t = COLORS, TILES['zip']
+    _fill(px, t, c['jkt_dk'])
+    _block(px, t, 0, 0, 3, 16, c['jkt'])
+    _block(px, t, 13, 0, 16, 16, c['jkt'])
+    for y in (2, 6, 10):
+        _block(px, t, 6, y, 10, y + 2, c['jkt_lt'])
+    _block(px, t, 5, 13, 11, 16, c['jkt_lt'])     # pull tab just below the V
 
 
 def _paint_sole(px):
+    """Rubber sole slab: dark tread, broad midsole, welt and lit top edge."""
     c, t = COLORS, TILES['sole']
     _fill(px, t, c['boot_dk'])
-    _block(px, t, 0, 6, 16, 9, c['boot'])
-    _block(px, t, 0, 13, 16, 16, c['boot'])
-    _block(px, t, 0, 9, 16, 10, c['jkt_dk'])
+    _block(px, t, 0, 4, 16, 9, c['boot'])         # midsole rubber
+    _block(px, t, 0, 9, 16, 11, c['boot_dk'])     # groove
+    _block(px, t, 0, 11, 16, 14, c['boot'])       # welt side
+    _block(px, t, 0, 14, 16, 16, c['hair_lt'])    # lit top edge
 
 
 def build_pixels():
@@ -266,11 +266,12 @@ def build_pixels():
     _paint_hands(px)
     _paint_jacket(px)
     _paint_jacket_dk(px)
-    _paint_jacket_lt(px)
+    _paint_pants_hips(px)
     _paint_shirt(px)
     _paint_pants(px)
     _paint_boots(px)
     _paint_pocket(px)
+    _paint_zip(px)
     _paint_sole(px)
     used = set()
     for i in range(0, len(px), 4):

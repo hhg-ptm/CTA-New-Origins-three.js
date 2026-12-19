@@ -369,9 +369,12 @@ neck.cap(nrows[-1], (0, 0.004, 1.620), neck_weights, TILES['skin'])
 parts.append(neck)
 
 # ------------------------------------------------------------------- torso
-TORSO = [(1.04, 0.150, 0.098), (1.12, 0.158, 0.104), (1.22, 0.174, 0.112),
-         (1.32, 0.190, 0.120), (1.40, 0.204, 0.120), (1.46, 0.198, 0.106),
-         (1.495, 0.152, 0.086), (1.515, 0.080, 0.066)]
+# Closed field jacket: the hem sits just outside the hips, the front is zipped from
+# the belt up to a small V at the collar (12 cm deep, ~1/4 of the torso). Torso top
+# rings narrow into a tight neck hole that the jacket collar grows out of.
+TORSO = [(1.05, 0.166, 0.106), (1.12, 0.169, 0.109), (1.22, 0.178, 0.114),
+         (1.32, 0.191, 0.119), (1.40, 0.202, 0.120), (1.46, 0.196, 0.106),
+         (1.495, 0.150, 0.086), (1.515, 0.080, 0.066)]
 
 
 def torso_at(z):
@@ -396,17 +399,17 @@ def torso_weights(_x, _y, z):
     return {'Hips': 1 - t, 'TorsoPivot': t}
 
 
-OPEN = [(1.04, 4), (1.12, 7), (1.22, 12), (1.32, 17), (1.40, 21), (1.46, 24), (1.495, 27), (1.515, 30)]
+V_BOTTOM = 1.40
+V_TOP = 1.515
+V_ANGLE = 18.0
 
 
 def open_at(z):
-    if z <= OPEN[0][0]:
-        return OPEN[0][1]
-    if z >= OPEN[-1][0]:
-        return OPEN[-1][1]
-    for lo, hi in zip(OPEN, OPEN[1:]):
-        if lo[0] <= z <= hi[0]:
-            return lo[1] + (hi[1] - lo[1]) * (z - lo[0]) / (hi[0] - lo[0])
+    """Half-angle of the front opening: 0 = zipped shut, V_ANGLE at the collar."""
+    if z <= V_BOTTOM:
+        return 0.0
+    t = (z - V_BOTTOM) / (V_TOP - V_BOTTOM)
+    return V_ANGLE * t ** 1.25
 
 
 jacket = Part('Jacket', core=lambda c: (0, 0, c.z))
@@ -417,12 +420,19 @@ for z, _, _ in TORSO:
 jacket.grid(jrows, torso_weights, TILES['jacket'])
 parts.append(jacket)
 
+# Zipper: a narrow proud strip down the centre front, from the hem to the V. It hides
+# the seam where the two jacket edges meet and reads as a closed zip at game distance.
+zipper = Part('Zipper', core=lambda c: (0, 0, c.z))
+zrows = [[torso_pt(z, a, 0.004) for a in (-5.0, 0.0, 5.0)]
+         for z in (1.055, 1.12, 1.22, 1.32, 1.40)]
+zipper.grid(zrows, torso_weights, TILES['zip'])
+parts.append(zipper)
+
 shirt = Part('Shirt', core=lambda c: (0, 0, c.z))
-srows = []
-for z, _, _ in TORSO:
-    o = open_at(z) + 3
-    srows.append([torso_pt(z, -o + 2 * o * k / 6, -0.004) for k in range(7)])
-shirt.grid(srows, torso_weights, TILES['shirt'])
+# Grey tee only needs to exist inside the V; its sides stay tucked behind the jacket.
+bib = [[torso_pt(z, a, -0.006) for a in (-24.0, -12.0, 0.0, 12.0, 24.0)]
+       for z in (1.34, 1.395, 1.44, 1.48, 1.51)]
+shirt.grid(bib, torso_weights, TILES['shirt'])
 def collar_ring(z, rx, ry, lift):
     """Shirt collar tube; the back edge rides up under the hairline (nape stays short)."""
     pts = []
@@ -439,44 +449,75 @@ collar_rows = [collar_ring(z, rx, ry, lift) for z, rx, ry, lift in
 shirt.grid(collar_rows, torso_weights, TILES['shirt'], wrap=True)
 parts.append(shirt)
 
-lapels = Part('Lapels', core=lambda c: (0, 0, c.z))
-for s in (-1, 1):
-    lrows = []
-    steps = ((1, 0.008), (7, 0.012), (14, 0.005)) if s > 0 else ((14, 0.005), (7, 0.012), (1, 0.008))
-    for z in (1.30, 1.36, 1.42, 1.47, 1.51):
-        o = open_at(z)
-        lrows.append([torso_pt(z, s * (o + da), off) for da, off in steps])
-    lapels.grid(lrows, torso_weights, TILES['jacket_lt'])
-parts.append(lapels)
+# High jacket collar: open at the front V, flaring out of the neck hole and riding up
+# at the back of the nape. It sits outside the grey tee collar, which peeks only in the V.
+def jacket_collar_ring(z, rx, ry, lift, gap):
+    pts = []
+    for k in range(9):
+        a = math.radians(gap + (360.0 - 2.0 * gap) * k / 8.0)
+        pts.append((rx * math.sin(a), 0.004 + ry * math.cos(a),
+                    z + lift * max(0.0, -math.cos(a)) ** 1.5))
+    return pts
 
+
+jacket_collar = Part('JacketCollar', core=lambda c: (0, 0.004, c.z))
+crow = [jacket_collar_ring(z, rx, ry, lift, 24.0) for z, rx, ry, lift in
+        ((1.500, 0.076, 0.070, 0.0), (1.524, 0.086, 0.080, 0.020),
+         (1.542, 0.090, 0.084, 0.046))]
+jacket_collar.grid(crow, torso_weights, TILES['jacket'])
+parts.append(jacket_collar)
+
+# Flat painted hand-warmer pockets, flush with the jacket (no protruding boxes).
 pockets = Part('JacketPockets', core=lambda c: (0, 0, c.z))
 for s in (-1, 1):
-    # Keep the column order = increasing angle on both sides so every patch faces outwards.
-    angs = (44.0, 53.0, 62.0) if s > 0 else (-62.0, -53.0, -44.0)
-    offs = (0.007, 0.008, 0.007) if s > 0 else (0.007, 0.008, 0.007)
-    prow = []
-    for z in (1.075, 1.105, 1.165, 1.195):
-        prow.append([torso_pt(z, a, off) for a, off in zip(angs, offs)])
+    # Slanted hand-warmer patches: the inner (front) column sits higher than the outer.
+    angs = (42.0, 48.0, 54.0) if s > 0 else (-54.0, -48.0, -42.0)
+    dz = (0.018, 0.009, 0.0) if s > 0 else (0.0, -0.009, -0.018)
+    prow = [[torso_pt(z + dz[k], angs[k], 0.0025) for k in range(3)] for z in (1.07, 1.12, 1.17)]
     pockets.grid(prow, torso_weights, TILES['pocket'])
 parts.append(pockets)
 
 # ------------------------------------------------------------------- arms
-ARM = {'Left': ((-0.196, 0.0, 1.438), (-0.236, -0.008, 1.120), (-0.256, 0.030, 0.872)),
-       'Right': ((0.196, 0.0, 1.438), (0.236, -0.008, 1.120), (0.256, 0.030, 0.872))}
-for side, sign in (('Left', -1), ('Right', 1)):
+# One continuous sleeve per arm: the shoulder ring is buried inside the torso (no
+# shoulder pad), the elbow is a single tube with a weight blend instead of two shells,
+# so there is no step or seam at the joint.
+ARM = {'Left': ((-0.150, 0.004, 1.448), (-0.215, -0.004, 1.110), (-0.232, 0.030, 0.872)),
+       'Right': ((0.150, 0.004, 1.448), (0.215, -0.004, 1.110), (0.232, 0.030, 0.872))}
+SLEEVE = ((0.00, 0.036), (0.12, 0.048), (0.30, 0.054), (0.52, 0.052), (0.74, 0.049),
+          (0.90, 0.047), (1.00, 0.046))
+FOREARM = ((0.10, 0.046), (0.32, 0.048), (0.56, 0.046), (0.80, 0.043), (0.94, 0.041),
+           (1.00, 0.043))
+
+
+def sleeve_weights(side):
+    def fn(_x, _y, z):
+        t = smooth(1.055, 1.165, z)
+        return {f'Arm{side}': t, f'Elbow{side}': 1 - t}
+    return fn
+
+
+def sleeve_rows(a, b, profile):
+    a, b = Vector(a), Vector(b)
+    axis = (b - a).normalized()
+    ref = Vector((0, 1, 0)) if abs(axis.y) < 0.9 else Vector((1, 0, 0))
+    u = axis.cross(ref).normalized()
+    v = axis.cross(u).normalized()
+    rows = []
+    for t, r in profile:
+        c = a.lerp(b, t)
+        rows.append([tuple(c + u * (r * math.cos(2 * math.pi * k / 8))
+                           + v * (r * math.sin(2 * math.pi * k / 8))) for k in range(8)])
+    return rows
+
+
+for side in ('Left', 'Right'):
     sh, el, wr = ARM[side]
-    mid = tuple((Vector(sh) + Vector(el)) / 2)
-    upper = Part(f'Arm{side}', core=lambda _c, m=mid: m)
-    tube(upper, sh, el, [(0.0, 0.030, 0.034), (0.05, 0.058, 0.062), (0.14, 0.066, 0.070),
-                         (0.5, 0.057, 0.061), (0.85, 0.052, 0.055), (1.0, 0.050, 0.053)],
-         one(f'Arm{side}'), TILES['jacket'])
-    parts.append(upper)
-    fing = tuple((Vector(el) + Vector(wr)) / 2)
-    fore = Part(f'Forearm{side}', core=lambda _c, m=fing: m)
-    tube(fore, el, wr, [(0.0, 0.051, 0.054), (0.3, 0.053, 0.056), (0.7, 0.047, 0.049),
-                        (0.9, 0.042, 0.044), (0.96, 0.045, 0.047), (1.0, 0.045, 0.047)],
-         one(f'Elbow{side}'), TILES['jacket'])
-    parts.append(fore)
+    rows = sleeve_rows(sh, el, SLEEVE) + sleeve_rows(el, wr, FOREARM)
+    sleeve = Part(f'Arm{side}', core=lambda _c, m=Vector(el): m)
+    sleeve.grid(rows, sleeve_weights(side), TILES['jacket'], wrap=True)
+    sleeve.cap(rows[0], sh, sleeve_weights(side), TILES['jacket'])
+    sleeve.cap(rows[-1], wr, sleeve_weights(side), TILES['jacket'])
+    parts.append(sleeve)
 
 # ------------------------------------------------------------------- hands
 for side, sign in (('Left', -1), ('Right', 1)):
@@ -519,9 +560,15 @@ for side, sign in (('Left', -1), ('Right', 1)):
     parts.append(hand)
 
 # ------------------------------------------------------------------- legs
-LEG = [(0.90, 0.082, 0.094, 0.000), (0.80, 0.083, 0.094, 0.000), (0.66, 0.077, 0.086, 0.002),
-       (0.52, 0.066, 0.073, 0.004), (0.40, 0.066, 0.073, 0.000), (0.27, 0.059, 0.065, 0.000),
-       (0.17, 0.052, 0.058, 0.000)]
+# Shaped trousers: heavy thigh, pinched knee, calf at the back, then the hem flares
+# over the boot shaft. Rings are (z, centre x offset from sign*0.086, centre y, rx, ry);
+# the two thighs meet at the centre so the pelvis only bridges the crotch briefly.
+LEG = [(0.96, 0.002, 0.000, 0.078, 0.096), (0.90, 0.004, 0.000, 0.085, 0.101),
+       (0.82, 0.004, -0.002, 0.081, 0.097), (0.72, 0.003, -0.004, 0.075, 0.090),
+       (0.62, 0.002, -0.006, 0.068, 0.082), (0.55, 0.002, -0.005, 0.063, 0.076),
+       (0.50, 0.001, -0.008, 0.061, 0.075), (0.44, 0.001, -0.012, 0.062, 0.078),
+       (0.36, 0.000, -0.012, 0.060, 0.074), (0.28, -0.001, -0.008, 0.056, 0.066),
+       (0.22, -0.001, -0.004, 0.054, 0.062), (0.185, -0.001, -0.002, 0.061, 0.072)]
 
 
 def leg_weights(side):
@@ -538,58 +585,53 @@ def foot_weights(side):
     return fn
 
 
+# Chunky work boots (~40% more mass: taller shaft/foot, wider, longer) with a rounded
+# octagonal toe and a separate proud sole slab. Rows are (z, centre y, rx, ry).
+BOOT = [(0.235, 0.000, 0.050, 0.060), (0.195, 0.004, 0.055, 0.068),
+        (0.150, 0.010, 0.060, 0.080), (0.110, 0.024, 0.066, 0.104),
+        (0.078, 0.046, 0.070, 0.140), (0.048, 0.050, 0.072, 0.152)]
+SOLE = [(0.000, 0.076, 0.158), (0.048, 0.074, 0.155)]
+
 for side, sign in (('Left', -1), ('Right', 1)):
-    lx = sign * 0.090
-    leg = Part(f'Leg{side}', core=lambda c, x=lx: (x, 0.0, c.z))
-    lrows = [ring(z, lx, cy, rx, ry, 8, 0) for z, rx, ry, cy in LEG]
+    lx = sign * 0.086
+    leg = Part(f'Leg{side}', core=lambda c, x=lx: (x, -0.005, c.z))
+    lrows = [ring(z, lx + dx, cy, rx, ry, 8, 0) for z, dx, cy, rx, ry in LEG]
     leg.grid(lrows, leg_weights(side), TILES['pants'], wrap=True)
-    leg.cap(lrows[0], (lx, 0, 0.905), leg_weights(side), TILES['pants'])
-    leg.cap(lrows[-1], (lx, 0, 0.168), leg_weights(side), TILES['pants'])
+    leg.cap(lrows[0], (lx, 0.0, 0.964), leg_weights(side), TILES['pants'])
+    leg.cap(lrows[-1], (lx, -0.002, 0.182), leg_weights(side), TILES['pants'])
     parts.append(leg)
 
-    boot = Part(f'Boot{side}', core=lambda c, x=lx: (x, 0.02, 0.09))
+    boot = Part(f'Boot{side}', core=lambda c, x=lx: (x, 0.035, c.z))
     fw = foot_weights(side)
-    BOOT = [(0.170, 0.049, 0.057, 0.002), (0.130, 0.055, 0.067, 0.008), (0.085, 0.058, 0.095, 0.030),
-            (0.045, 0.060, 0.135, 0.055), (0.030, 0.058, 0.132, 0.055)]
-    brows = [ring(z, lx, cy, rx, ry, 8, 0) for z, rx, ry, cy in BOOT]
+    brows = [ring(z, lx, cy, rx, ry, 8, 0) for z, cy, rx, ry in BOOT]
     boot.grid(brows, fw, TILES['boots'], wrap=True)
-    boot.cap(brows[0], (lx, 0.002, 0.172), fw, TILES['boots'])
-    boot.cap(brows[-1], (lx, 0.055, 0.028), fw, TILES['boots'])
+    boot.cap(brows[0], (lx, 0.0, 0.238), fw, TILES['boots'])
     parts.append(boot)
 
-    sole = Part(f'Sole{side}', core=lambda _c, x=lx: (x, 0.055, 0.016))
-    srows = [ring(z, lx, cy, rx, ry, 8, 0) for z, rx, ry, cy in
-             ((0.0, 0.062, 0.142, 0.055), (0.032, 0.060, 0.138, 0.055))]
+    # The sole is slightly wider than the boot upper; its top cap forms the visible welt.
+    sole = Part(f'Sole{side}', core=lambda _c, x=lx: (x, 0.050, 0.022))
+    srows = [ring(z, lx, 0.050, rx, ry, 8, 0) for z, rx, ry in SOLE]
     sole.grid(srows, fw, TILES['sole'], wrap=True)
-    sole.cap(srows[0], (lx, 0.055, 0.0), fw, TILES['sole'])
-    sole.cap(srows[-1], (lx, 0.055, 0.032), fw, TILES['sole'])
+    sole.cap(srows[0], (lx, 0.050, 0.0), fw, TILES['sole'])
+    sole.cap(srows[-1], (lx, 0.050, 0.048), fw, TILES['sole'])
     parts.append(sole)
 
-    toe = Part(f'Toe{side}', core=lambda _c, x=lx: (x, 0.170, 0.052))
-    t_lo = [(lx - 0.050, 0.140, 0.030), (lx + 0.050, 0.140, 0.030),
-            (lx + 0.046, 0.196, 0.030), (lx - 0.046, 0.196, 0.030)]
-    t_hi = [(lx - 0.046, 0.145, 0.074), (lx + 0.046, 0.145, 0.074),
-            (lx + 0.040, 0.188, 0.066), (lx - 0.040, 0.188, 0.066)]
-    tidx = [toe.vert(p, fw(*p)) for p in t_lo + t_hi]
-    # The toe cap samples the plain leather band at the bottom of the boots tile (v 0.84..0.96).
-    toe_uv = (uv(TILES['boots'], 0.05, 0.84), uv(TILES['boots'], 0.95, 0.84),
-              uv(TILES['boots'], 0.95, 0.96), uv(TILES['boots'], 0.05, 0.96))
-    for a, b, c, d in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
-        toe.face((tidx[a], tidx[b], tidx[c], tidx[d]),
-                 (toe_uv[0], toe_uv[1], toe_uv[2], toe_uv[3]))
-    parts.append(toe)
-
+# Hips: a short bridge tucked inside the thighs that tapers down between them to the
+# crotch (no flat skirt hem: the front narrows to a V-seam between the thighs).
 pelvis = Part('Pelvis', core=lambda c: (0, 0, c.z))
 prows = [ring(z, 0, 0, rx, ry, 10, 18) for z, rx, ry in
-         ((0.815, 0.128, 0.090), (0.845, 0.158, 0.100), (0.90, 0.168, 0.107),
-          (0.98, 0.166, 0.105), (1.05, 0.156, 0.100))]
-pelvis.grid(prows, one('Hips'), TILES['pants'], wrap=True)
-pelvis.cap(prows[0], (0, 0, 0.805), one('Hips'), TILES['pants'])
-pelvis.cap(prows[-1], (0, 0, 1.055), one('Hips'), TILES['pants'])
+         ((0.820, 0.055, 0.060), (0.840, 0.105, 0.075), (0.875, 0.140, 0.086),
+          (0.92, 0.158, 0.092), (0.98, 0.166, 0.100), (1.04, 0.164, 0.103),
+          (1.07, 0.158, 0.100))]
+pelvis.grid(prows, one('Hips'), TILES['pants_hips'], wrap=True)
+pelvis.cap(prows[0], (0, 0, 0.818), one('Hips'), TILES['pants_hips'])
+pelvis.cap(prows[-1], (0, 0, 1.072), one('Hips'), TILES['pants_hips'])
 parts.append(pelvis)
 
+# Thin belt on the trousers, below the jacket hem. The ring starts at the back so the
+# front centre (where the painted buckle sits) lands at the middle of the band.
 belt = Part('Belt', core=lambda c: (0, 0, c.z))
-brows = [ring(z, 0, 0, rx, ry, 10, 18) for z, rx, ry in ((1.035, 0.160, 0.104), (1.070, 0.160, 0.104))]
+brows = [ring(z, 0, 0, rx, ry, 10, 162) for z, rx, ry in ((1.005, 0.168, 0.107), (1.032, 0.169, 0.108))]
 belt.grid(brows, one('Hips'), TILES['jacket_dk'], wrap=True)
 parts.append(belt)
 
@@ -626,9 +668,9 @@ for side, sign in (('Left', -1), ('Right', 1)):
     sh, el, wr = ARM[side]
     bone(f'Arm{side}', sh, el, 'TorsoPivot')
     bone(f'Elbow{side}', el, wr, f'Arm{side}', True)
-    hip = (sign * 0.095, 0, 0.86)
-    knee = (sign * 0.095, 0.004, 0.50)
-    ankle, toe = (sign * 0.095, 0.008, 0.12), (sign * 0.095, 0.19, 0.04)
+    hip = (sign * 0.090, 0, 0.87)
+    knee = (sign * 0.087, -0.008, 0.50)
+    ankle, toe = (sign * 0.086, 0.006, 0.12), (sign * 0.086, 0.19, 0.05)
     bone(f'Leg{side}', hip, knee, 'Hips')
     bone(f'Knee{side}', knee, ankle, f'Leg{side}', True)
     bone(f'Foot{side}', ankle, toe, f'Knee{side}', True)

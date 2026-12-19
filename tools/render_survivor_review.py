@@ -59,6 +59,19 @@ scene.collection.objects.link(camera)
 camera_data.type = 'ORTHO'
 scene.camera = camera
 
+# Neutral ground only for the game-distance view (hidden for the studio views).
+ground_mesh = bpy.data.meshes.new('Review ground')
+ground_mesh.from_pydata([(-15, -15, 0), (15, -15, 0), (15, 15, 0), (-15, 15, 0)], [], [(0, 1, 2, 3)])
+ground_mat = bpy.data.materials.new('Neutral ground')
+ground_mat.use_nodes = True
+ground_bsdf = ground_mat.node_tree.nodes.get('Principled BSDF')
+ground_bsdf.inputs['Base Color'].default_value = (0.21, 0.21, 0.21, 1)
+ground_bsdf.inputs['Roughness'].default_value = 1.0
+ground_mesh.materials.append(ground_mat)
+ground = bpy.data.objects.new('Review ground', ground_mesh)
+scene.collection.objects.link(ground)
+ground.hide_render = True
+
 phase = os.environ.get('SURVIVOR_REVIEW_PHASE', 'fase0')
 views = (
     (f'{phase}-frente.png', (0, 4.2, 0.90), (0, 0, 0.90), 2.05, (1000, 1200)),
@@ -72,9 +85,14 @@ views = (
     # Same framing as reference A (3/4 head and neck, 572x578 aspect): camera on the
     # character's left-front so the nose points to the viewer's left as in the photo.
     (f'{phase}-cabeza-A.png', (-1.55, 2.25, 1.85), (-0.005, 0, 1.62), 0.56, (800, 808)),
+    # Game-distance view: same isometric direction as the game camera (azimuth 45 deg,
+    # elevation 30 deg) with a neutral floor. A 1.8 m figure is ~160 px tall here; the
+    # game's default zoom 0.68 (90.5 px/m * 0.68) shows it ~96 px tall on a 1080p canvas.
+    (f'{phase}-juego.png', (8.0, 8.0, 7.45), (0, 0, 0.92), 12.5, (1280, 720), True),
 )
 
-for filename, location, target, scale, resolution in views:
+for filename, location, target, scale, resolution, *ground_flag in views:
+    ground.hide_render = not (ground_flag and ground_flag[0])
     camera.location = location
     point_at(camera, target)
     camera_data.ortho_scale = scale
