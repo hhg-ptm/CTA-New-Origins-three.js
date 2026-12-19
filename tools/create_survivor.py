@@ -324,15 +324,20 @@ parts.append(hair)
 # runs from the sideburn/ear line down to the mouth corner. Behind the ear the top
 # drops below the lobe so the ear stays exposed (1B/early 1C swallowed it). A separate
 # low profile lets the chin mass hang broad and rounded instead of pinching into the
-# narrow skull-bottom ring. The top row is left open against the face; the underside
-# is capped (the old cap closed the top row and formed the goatee-like island).
+# narrow skull-bottom ring. The top row tucks 4 mm inside the skull (beard_off) so
+# the border is sealed against the cheek with no open slit; the underside is capped.
+# Fase 1C cierre: bottom edge raised ~14 mm and the lower back corner (80-100 deg)
+# tapered inward toward the neck (chamfer), so the side reads as a wedge under the
+# jaw instead of a flat slab with a protruding corner.
 BEARD_A = [-100 + 20 * k for k in range(11)]
 BTOP = [(0, 1.607), (20, 1.616), (40, 1.642), (60, 1.670), (80, 1.646), (100, 1.620)]
-BBOT = [(0, 1.532), (20, 1.535), (40, 1.545), (60, 1.562), (80, 1.584), (100, 1.606)]
-BEARD_LOW = [(1.530, 0.014, 0.056, 0.072, 0.034),
-             (1.554, 0.014, 0.066, 0.084, 0.050),
-             (1.580, 0.010, 0.075, 0.094, 0.062),
-             (1.604, 0.004, 0.080, 0.100, 0.074)]
+# Fase 1C cierre: recortada ~14 mm (antes 1.532-1.606): en A la barba cuelga menos
+# respecto al cuello y deja ver una franja de piel sobre el cuello de la camiseta.
+BBOT = [(0, 1.547), (20, 1.549), (40, 1.559), (60, 1.575), (80, 1.596), (100, 1.614)]
+BEARD_LOW = [(1.546, 0.014, 0.054, 0.072, 0.030),
+             (1.568, 0.012, 0.064, 0.083, 0.048),
+             (1.590, 0.008, 0.074, 0.094, 0.062),
+             (1.606, 0.004, 0.080, 0.100, 0.074)]
 
 
 def beard_at(z):
@@ -366,15 +371,32 @@ def interp(table, x):
 
 def beard_pt(a, t, off):
     zb, zt = interp(BBOT, a), interp(BTOP, a)
-    return beard_point(zb + (zt - zb) * t, a, off)
+    z = zb + (zt - zb) * t
+    x, y, _z = beard_point(z, a, off)
+    # Fase 1C cierre: achaflana la esquina inferior trasera (80-100 deg, filas bajas)
+    # metiendo esos vertices hacia el cuello en vez de dejar un pico de losa.
+    back = max(0.0, (abs(a) - 60.0) / 40.0)
+    pull = 0.30 * back * (1.0 - t) ** 1.3
+    if pull > 0.0:
+        cy = beard_at(z)[0]
+        x *= 1.0 - pull
+        y = cy + (y - cy) * (1.0 - pull)
+    return (x, y, z)
+
+
+def beard_off(t):
+    # Fase 1C cierre: la fila superior (t=1) se mete 4 mm dentro del craneo para
+    # cerrar la rendija abierta entre el borde de la barba y la mejilla; el centro
+    # conserva el grosor (15 mm).
+    return 0.004 * (1.0 - t) - 0.004 * t + 0.015 * math.sin(math.pi * t) ** 0.65
 
 
 beard = Part('Beard', core=lambda _c: (0, -0.01, 1.66))
 BEARD_ROWS = (0.0, 0.14, 0.34, 0.55, 0.76, 0.9, 1.0)
-brows = [[beard_pt(a, t, 0.005 + 0.012 * math.sin(math.pi * t) ** 0.65) for a in BEARD_A]
+brows = [[beard_pt(a, t, beard_off(t)) for a in BEARD_A]
          for t in BEARD_ROWS]
 beard.grid(brows, one('HeadPivot'), TILES['beard'])
-beard.cap(brows[0], (0, 0.014, 1.528), one('HeadPivot'), TILES['beard'],
+beard.cap(brows[0], (0, 0.014, 1.542), one('HeadPivot'), TILES['beard'],
           ring_v=0.05, center_uv=(0.5, 0.09))
 parts.append(beard)
 

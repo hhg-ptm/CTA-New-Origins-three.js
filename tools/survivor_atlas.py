@@ -10,8 +10,9 @@ MAX_COLOURS = 24
 # chestnut hair and a separate darker beard trio. Body colours are untouched since
 # 3B (ae2f2b8) so every body tile stays pixel-identical.
 HEX = {
-    # head: beige skin, muted shadow, cream highlight, deep socket/crease
-    'skin': '#D6B594', 'skin_sh': '#B58E73', 'skin_hi': '#E8CFAD', 'skin_dk': '#86634F',
+    # head: warm beige skin, warmer/saturated shadow (stops the shaded planes reading
+    # ash-grey under ACES + cool fill), warm cream highlight, deep socket/crease
+    'skin': '#D9B28A', 'skin_sh': '#BE8A62', 'skin_hi': '#EDD1A2', 'skin_dk': '#8C6247',
     'ink': '#2B1D17', 'eye_w': '#CEBAA1', 'lip': '#AE7D69',
     # warm chestnut hair. hair_lt stays #5E4434: boots reuse that palette key for
     # laces/creases and body tiles must remain pixel-identical to 3B.
@@ -86,10 +87,11 @@ def _paint_face(px):
     reduced to nostril/underside shadow (the small mesh carries the form)."""
     c, t = COLORS, TILES['face']
     _fill(px, t, c['skin'])
-    # Forehead: soft lit block only; the cheek wrap columns stay plain base skin
-    # (the 1C draft painted vertical side bands that read as stripes in 3/4 view).
-    _block(px, t, 26, 51, 38, 59, c['skin_hi'])
-    _block(px, t, 28, 59, 36, 61, c['skin_hi'])
+    # Forehead: just a thin warm highlight strip under the hairline that fades into
+    # the base skin below; no rectangular block (the outer cheek wrap columns stay
+    # plain base skin too).
+    _block(px, t, 27, 57, 37, 59, c['skin_hi'])
+    _block(px, t, 29, 55, 35, 57, c['skin_hi'])
     # Eye sockets: one soft shade band under each brow.
     _block(px, t, 23, 40, 29, 44, c['skin_sh'])
     _block(px, t, 35, 40, 41, 44, c['skin_sh'])
@@ -164,18 +166,16 @@ def _paint_beard(px):
     dedicated UV rect, so the upper lip highlights stay consistent."""
     c, t = COLORS, TILES['beard']
     _fill(px, t, c['beard'])
-    # Outer sides near ears and nape: darkest.
-    _block(px, t, 0, 4, 4, 29, c['beard_dk'])
-    _block(px, t, 28, 4, 32, 29, c['beard_dk'])
-    _block(px, t, 3, 9, 7, 25, c['beard'])
-    _block(px, t, 25, 9, 29, 25, c['beard'])
+    # Outer sides near ears and nape: keep base tone (the old dark outer band sampled
+    # by the 80-100 deg columns read as a black wedge beside the cheek under ACES).
     # Underside/hem shadow: only the bottom 3 rows, wrapping the sides.
-    _block(px, t, 4, 0, 28, 3, c['beard_dk'])
-    # Big lit/dark clumps on the front and cheeks.
+    _block(px, t, 0, 0, 32, 3, c['beard_dk'])
+    # Big lit/dark clumps on the front and cheeks: one thin dark crease left of
+    # centre (was a 3 px dark column = black band beside the cheek under ACES),
+    # broad lit cheek planes; no full-height dark column on the side.
     _block(px, t, 5, 4, 10, 25, c['beard_lt'])
-    _block(px, t, 10, 7, 13, 25, c['beard_dk'])
+    _block(px, t, 11, 8, 12, 24, c['beard_dk'])
     _block(px, t, 13, 3, 19, 16, c['beard_lt'])
-    _block(px, t, 19, 5, 23, 25, c['beard_dk'])
     _block(px, t, 23, 6, 27, 24, c['beard_lt'])
     # Moustache ribbon sub-rect (x 9..23, y 17..29): dark underside, lit body/top.
     _block(px, t, 9, 17, 23, 19, c['beard_dk'])
