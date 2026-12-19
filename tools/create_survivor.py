@@ -513,7 +513,9 @@ def sleeve_rows(a, b, profile):
 for side in ('Left', 'Right'):
     sh, el, wr = ARM[side]
     rows = sleeve_rows(sh, el, SLEEVE) + sleeve_rows(el, wr, FOREARM)
-    sleeve = Part(f'Arm{side}', core=lambda _c, m=Vector(el): m)
+    # Mesh name must not collide with a bone name: glTF/Three.js would hand the plain
+    # name to only one of the two and Player.attachModel() could bind a mesh as a bone.
+    sleeve = Part(f'Sleeve{side}', core=lambda _c, m=Vector(el): m)
     sleeve.grid(rows, sleeve_weights(side), TILES['jacket'], wrap=True)
     sleeve.cap(rows[0], sh, sleeve_weights(side), TILES['jacket'])
     sleeve.cap(rows[-1], wr, sleeve_weights(side), TILES['jacket'])
@@ -594,7 +596,7 @@ SOLE = [(0.000, 0.076, 0.158), (0.048, 0.074, 0.155)]
 
 for side, sign in (('Left', -1), ('Right', 1)):
     lx = sign * 0.086
-    leg = Part(f'Leg{side}', core=lambda c, x=lx: (x, -0.005, c.z))
+    leg = Part(f'Pants{side}', core=lambda c, x=lx: (x, -0.005, c.z))
     lrows = [ring(z, lx + dx, cy, rx, ry, 8, 0) for z, dx, cy, rx, ry in LEG]
     leg.grid(lrows, leg_weights(side), TILES['pants'], wrap=True)
     leg.cap(lrows[0], (lx, 0.0, 0.964), leg_weights(side), TILES['pants'])

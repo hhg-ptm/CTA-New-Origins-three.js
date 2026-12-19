@@ -1,15 +1,26 @@
 """Hand-painted 128 px atlas for the survivor. Palette: hard limit 24 colours, no noise."""
 
+import math
+
 ATLAS_SIZE = 128
 MAX_COLOURS = 24
 
+# Fase 3B palette: 20 colours actually painted, 4 slots left free for Fase 1C
+# (skin / beard retune). Head tiles still use the 1B colours: skin, skin_sh, eye_w,
+# ink, lip, hair, hair_dk, hair_lt. skin_hi stays declared for 1C and is not painted.
 HEX = {
+    # head (frozen during 3B, repainted in 1C)
     'skin': '#D9A78A', 'skin_sh': '#BF9480', 'skin_hi': '#E8C2A8', 'ink': '#392923',
     'eye_w': '#D6C3AC', 'lip': '#C48F78',
     'hair': '#4A3327', 'hair_dk': '#33231B', 'hair_lt': '#5E4434',
-    'jkt': '#2B2D31', 'jkt_dk': '#1B1D20', 'jkt_lt': '#3F434A',
-    'shirt': '#8A8C8B', 'shirt_sh': '#6E706F', 'shirt_lt': '#A4A6A4',
-    'pants': '#25272B', 'boot': '#2E2620', 'boot_dk': '#17120F',
+    # field jacket: charcoal with a contained pixel mottle (A has dark grey heathered cloth)
+    'jkt': '#2A2C31', 'jkt_dk': '#1B1E22', 'jkt_lt': '#353940', 'jkt_hi': '#434850',
+    # tee: darker plain grey, no light streaks
+    'shirt': '#575B5F', 'shirt_sh': '#43474B',
+    # washed-out denim blue (separates from the dark jacket, brown boots and hair)
+    'den': '#40587A', 'den_lt': '#4C6789', 'den_dk': '#2C3F59',
+    # boots and metal fittings (zip + belt buckle)
+    'boot': '#2E2620', 'boot_dk': '#17120F', 'zip_metal': '#676D76',
 }
 COLORS = {k: tuple(int(v[i:i + 2], 16) / 255 for i in (1, 3, 5)) for k, v in HEX.items()}
 assert len(set(HEX.values())) <= MAX_COLOURS, 'palette must stay at 24 colours'
@@ -131,76 +142,95 @@ def _paint_hands(px):
     _block(px, t, 20, 8, 22, 24, c['skin_sh'])
 
 
+def _hash(ix, iy, seed):
+    """Deterministic integer hash -> 0..1 (pixel mottle must be repeatable)."""
+    n = (ix * 374761393 + iy * 668265263 + seed * 362437) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    n ^= n >> 16
+    return (n & 0xFFFF) / 0xFFFF
+
+
+def _vnoise(x, y, seed):
+    """Smooth value noise on the 2 px cell grid; returns 0..1 with most mass near 0.5."""
+    ix, iy = math.floor(x), math.floor(y)
+    tx, ty = x - ix, y - iy
+    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+    a = _hash(ix, iy, seed) * (1 - tx) + _hash(ix + 1, iy, seed) * tx
+    b = _hash(ix, iy + 1, seed) * (1 - tx) + _hash(ix + 1, iy + 1, seed) * tx
+    return a * (1 - ty) + b * ty
+
+
 def _paint_jacket(px):
-    """Closed dark field jacket: charcoal base with broad jagged folds (>=2 px blocks).
-    The tile edges are the centre-front seam / V trim, so both get the placket paint."""
+    """Closed dark field jacket: charcoal base with a contained pixel mottle.
+    Mottle lives on the 2 px grid (never 1 px streaks): vertically stretched value noise
+    picks jkt_dk / jkt / jkt_lt, with a few jkt_hi flecks on the lit upper chest. Tone
+    steps are small (<= ~0.06 L) so it reads as heathered cloth, not grey patches.
+    The tile edges are the centre-front seam (placket) and the hem/collar rims."""
     c, t = COLORS, TILES['jacket']
     _fill(px, t, c['jkt'])
+    for cy in range(16):
+        for cx in range(16):
+            n = (0.62 * _vnoise(cx / 1.9, cy / 3.1, 7)
+                 + 0.38 * _vnoise(cx / 3.6, cy / 5.2, 19) - 0.5)
+            n += 0.10 * ((cy - 7.5) / 8.0)          # slightly lighter toward chest/shoulder
+            if n > 0.150:
+                tone = c['jkt_hi'] if n > 0.255 else c['jkt_lt']
+            elif n < -0.105:
+                tone = c['jkt_dk']
+            else:
+                continue
+            _block(px, t, cx * 2, cy * 2, cx * 2 + 2, cy * 2 + 2, tone)
+    # Placket at the tile seam and the hem / collar rims sit on top of the mottle.
     _block(px, t, 0, 0, 2, 32, c['jkt_dk'])
     _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
-    _block(px, t, 0, 0, 32, 2, c['jkt_dk'])        # hem
-    _block(px, t, 0, 30, 32, 32, c['jkt_dk'])      # shoulder / collar seam
-    # Broad dark folds running down the torso and sleeves (stepped, not pinstripes).
-    for x0, y0, x1, y1 in ((4, 4, 7, 10), (5, 10, 8, 15), (7, 15, 9, 22),
-                           (11, 6, 14, 14), (12, 14, 14, 18), (14, 18, 16, 25),
-                           (18, 3, 22, 9), (19, 9, 22, 14), (21, 14, 23, 20),
-                           (25, 5, 27, 13), (24, 13, 26, 18), (25, 18, 28, 24)):
-        _block(px, t, x0, y0, x1, y1, c['jkt_dk'])
-    # Lighter ridges beside the folds.
-    for x0, y0, x1, y1 in ((8, 6, 10, 12), (9, 16, 11, 21), (15, 4, 17, 10),
-                           (16, 19, 18, 23), (23, 8, 25, 13)):
-        _block(px, t, x0, y0, x1, y1, c['jkt_lt'])
-    # Short horizontal breaks at waist, chest and elbow (jagged mottle).
-    for x0, y0, x1, y1 in ((4, 12, 9, 14), (12, 15, 18, 17), (20, 12, 25, 14), (6, 22, 11, 24)):
-        _block(px, t, x0, y0, x1, y1, c['jkt_lt'])
-    for x0, y0, x1, y1 in ((10, 18, 14, 20), (16, 23, 20, 25), (26, 23, 30, 25)):
-        _block(px, t, x0, y0, x1, y1, c['jkt_dk'])
+    _block(px, t, 0, 0, 32, 2, c['jkt_dk'])        # hem (torso) / shoulder seam (sleeve)
+    _block(px, t, 0, 30, 32, 32, c['jkt_dk'])      # collar rim (torso) / cuff (sleeve)
 
 
 def _paint_jacket_dk(px):
-    """Thin leather belt: dark band, lit top edge and a square buckle at the front centre."""
+    """Thin leather belt: dark strap, lit upper edge and a metal buckle at the front."""
     c, t = COLORS, TILES['jacket_dk']
-    _fill(px, t, c['jkt_dk'])
-    _block(px, t, 0, 26, 32, 32, c['jkt'])        # lit upper half
-    _block(px, t, 0, 29, 32, 32, c['jkt_lt'])     # top edge highlight
-    _block(px, t, 0, 0, 32, 3, c['jkt'])          # lower stitch line
-    _block(px, t, 13, 4, 22, 28, c['jkt_lt'])     # buckle frame (front centre, u ~ 0.55)
-    _block(px, t, 15, 6, 20, 26, c['jkt_dk'])
-    _block(px, t, 17, 10, 19, 22, c['jkt_lt'])
+    _fill(px, t, c['boot_dk'])
+    _block(px, t, 0, 24, 32, 32, c['boot'])       # lit upper half of the strap
+    _block(px, t, 0, 0, 32, 3, c['boot'])         # lower stitch line
+    _block(px, t, 12, 4, 23, 28, c['zip_metal'])  # buckle frame (front centre, u ~ 0.55)
+    _block(px, t, 14, 6, 21, 26, c['boot_dk'])    # inner window: 7 px wide
+    _block(px, t, 16, 10, 19, 22, c['zip_metal'])  # prong, centred with 2 px gaps each side
 
 
 def _paint_pants_hips(px):
-    """Plain trouser seat for the pelvis: no pockets, centre seam and one soft crease."""
+    """Washer denim seat for the pelvis: flat blue, seams at the tile edges, soft creases."""
     c, t = COLORS, TILES['pants_hips']
-    _fill(px, t, c['pants'])
-    _block(px, t, 0, 0, 2, 32, c['jkt_dk'])
-    _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
-    _block(px, t, 2, 10, 30, 12, c['jkt_dk'])
+    _fill(px, t, c['den'])
+    _block(px, t, 0, 0, 2, 32, c['den_dk'])       # centre seam (tile edges)
+    _block(px, t, 30, 0, 32, 32, c['den_dk'])
+    _block(px, t, 2, 15, 30, 17, c['den_dk'])     # shadow band under the jacket hem
+    _block(px, t, 4, 9, 8, 13, c['den_lt'])       # faint washed fade on the hips
+    _block(px, t, 24, 9, 28, 13, c['den_lt'])
 
 
 def _paint_shirt(px):
-    """Plain grey tee: flat grey with two soft folds, no stripes."""
+    """Plain dark grey tee: flat with two broad soft folds, no light lines."""
     c, t = COLORS, TILES['shirt']
     _fill(px, t, c['shirt'])
     _block(px, t, 0, 0, 32, 2, c['shirt_sh'])
     _block(px, t, 0, 30, 32, 32, c['shirt_sh'])
-    _block(px, t, 9, 4, 11, 22, c['shirt_sh'])
-    _block(px, t, 11, 6, 13, 18, c['shirt_lt'])
+    _block(px, t, 8, 4, 10, 22, c['shirt_sh'])
     _block(px, t, 20, 6, 22, 26, c['shirt_sh'])
-    _block(px, t, 22, 10, 24, 20, c['shirt_lt'])
 
 
 def _paint_pants(px):
-    """Work trousers: pressed front crease at the tile seam, stacked knee folds (2 px)."""
+    """Washed denim legs: seams at the tile edges, thigh fade, knee whiskers, turned hem."""
     c, t = COLORS, TILES['pants']
-    _fill(px, t, c['pants'])
-    _block(px, t, 0, 0, 2, 32, c['jkt_dk'])       # pressed front crease (tile seam)
-    _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
-    _block(px, t, 4, 16, 18, 18, c['jkt_dk'])     # knee creases (z ~ 0.50), calm and broad
-    _block(px, t, 20, 17, 29, 19, c['jkt_dk'])
-    _block(px, t, 7, 20, 16, 22, c['jkt_dk'])
-    _block(px, t, 6, 14, 13, 16, c['jkt_lt'])
-    _block(px, t, 0, 29, 32, 32, c['jkt_dk'])     # hem over the boot
+    _fill(px, t, c['den'])
+    _block(px, t, 0, 0, 2, 32, c['den_dk'])       # front seam (tile edges)
+    _block(px, t, 30, 0, 32, 32, c['den_dk'])
+    _block(px, t, 6, 4, 8, 11, c['den_lt'])       # soft thigh fade (2 px rubbed streak)
+    _block(px, t, 6, 14, 14, 16, c['den_lt'])     # lit fold sitting right on the knee crease
+    _block(px, t, 4, 16, 18, 18, c['den_dk'])     # knee whiskers (z ~ 0.50, 2 px tall)
+    _block(px, t, 20, 17, 29, 19, c['den_dk'])
+    _block(px, t, 8, 20, 17, 22, c['den_dk'])
+    _block(px, t, 0, 29, 32, 32, c['den_dk'])     # clean dark hem over the boot
 
 
 def _paint_boots(px):
@@ -226,24 +256,25 @@ def _paint_boots(px):
 
 
 def _paint_pocket(px):
-    """Flat painted hand-warmer pocket: lit flap edge over a dark shadow line."""
+    """Flat hand-warmer patch: jacket cloth, dark welt shadow and a soft lip (tone-on-tone)."""
     c, t = COLORS, TILES['pocket']
     _fill(px, t, c['jkt'])
-    _block(px, t, 0, 9, 16, 11, c['jkt_dk'])
-    _block(px, t, 0, 11, 16, 13, c['jkt_lt'])
-    _block(px, t, 2, 13, 14, 16, c['jkt_dk'])
-    _block(px, t, 1, 1, 15, 3, c['jkt_dk'])
+    _block(px, t, 1, 1, 15, 3, c['jkt_dk'])       # top stitch
+    _block(px, t, 0, 8, 16, 11, c['jkt_dk'])      # welt shadow
+    _block(px, t, 0, 11, 16, 13, c['jkt_lt'])     # lit welt lip (tone-on-tone with the jacket)
 
 
 def _paint_zip(px):
-    """Centre-front zip placket: dark tape, alternating light teeth, pull tab at the top."""
+    """Centre-front zip: dark tape, 2 px metal teeth with 2 px gaps, slider near the V.
+    The outer columns are jacket cloth so the strip blends into the chest."""
     c, t = COLORS, TILES['zip']
     _fill(px, t, c['jkt_dk'])
     _block(px, t, 0, 0, 3, 16, c['jkt'])
     _block(px, t, 13, 0, 16, 16, c['jkt'])
-    for y in (2, 6, 10):
-        _block(px, t, 6, y, 10, y + 2, c['jkt_lt'])
-    _block(px, t, 5, 13, 11, 16, c['jkt_lt'])     # pull tab just below the V
+    for y in (1, 5):                              # teeth: 4x2 blocks, 2 px of tape between
+        _block(px, t, 6, y, 10, y + 2, c['zip_metal'])
+    _block(px, t, 4, 10, 12, 12, c['zip_metal'])  # pull-tab head just below the V
+    _block(px, t, 5, 12, 11, 16, c['zip_metal'])  # pull-tab body (T-shaped metal pull)
 
 
 def _paint_sole(px):

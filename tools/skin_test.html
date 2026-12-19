@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Survivor skinning test</title>
+<style>
+  html, body { margin: 0; background: #171b20; overflow: hidden; }
+  #view { display: block; width: 1000px; height: 1000px; }
+  #hud { position: fixed; left: 10px; top: 8px; color: #cfd6dd; font: 12px/1.4 monospace; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud">loading…</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const SIZE = 1000;
+const canvas = document.getElementById('view');
+const hud = document.getElementById('hud');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setSize(SIZE, SIZE, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x171b20);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.05, 50);
+
+scene.add(new THREE.HemisphereLight(0xb9cbe0, 0x3a352e, 2.6));
+const sun = new THREE.DirectionalLight(0xfff0d8, 3.4);
+sun.position.set(3, 5, 2);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbfd4ee, 1.4);
+fill.position.set(-4, 2.5, -3);
+scene.add(fill);
+scene.add(new THREE.AmbientLight(0x8899aa, 0.55));
+
+const stage = new THREE.Group();
+scene.add(stage);
+
+const REST = new Map();
+const bones = {};
+let loaded = false;
+
+const POSES = {
+  rest: {},
+  elbow: { ArmLeft: [0.15, 0, 0], ArmRight: [0.15, 0, 0], ElbowLeft: [1.45, 0, 0], ElbowRight: [1.45, 0, 0] },
+  elbow130: { ArmLeft: [0.3, 0, 0], ArmRight: [0.3, 0, 0], ElbowLeft: [2.27, 0, 0], ElbowRight: [2.27, 0, 0] },
+  walk: { ArmLeft: [-0.5, 0, 0], ArmRight: [0.5, 0, 0], ElbowLeft: [0.6, 0, 0], ElbowRight: [0.45, 0, 0],
+          LegLeft: [0.55, 0, 0], LegRight: [-0.5, 0, 0], KneeLeft: [0.55, 0, 0], KneeRight: [0.05, 0, 0],
+          FootLeft: [-0.2, 0, 0] },
+  armsup: { ArmLeft: [-1.5, 0, 0], ArmRight: [-1.5, 0, 0], ElbowLeft: [1.0, 0, 0], ElbowRight: [1.0, 0, 0] },
+  knees: { LegLeft: [0.9, 0, 0], KneeLeft: [1.3, 0, 0], FootLeft: [-0.3, 0, 0],
+           LegRight: [-0.35, 0, 0], KneeRight: [0.1, 0, 0] },
+  // Values inside the range Player.poseRig() actually drives: attack peak on the right arm.
+  attack: { ArmRight: [-1.05, 0, -0.32], ElbowRight: [0.55, 0, 0], ArmLeft: [0.3, 0, 0], ElbowLeft: [0.4, 0, 0],
+            TorsoPivot: [-0.08, 0, 0] },
+};
+
+function setPose(name) {
+  const pose = POSES[name] ?? POSES.rest;
+  for (const [bone, angles] of Object.entries(pose)) {
+    const node = bones[bone];
+    if (!node) continue;
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles));
+    node.quaternion.copy(REST.get(bone)).multiply(q);
+  }
+  for (const [bone, node] of Object.entries(bones)) {
+    if (!(bone in pose)) node.quaternion.copy(REST.get(bone));
+  }
+  hud.textContent = `pose: ${name}`;
+}
+
+function setView(name) {
+  const views = {
+    body: { pos: [1.7, 1.55, -3.2], target: [0, 0.93, 0], fov: 32 },
+    arm: { pos: [1.05, 1.35, -1.05], target: [0.22, 1.12, 0], fov: 30 },
+    elbowback: { pos: [1.05, 1.35, 1.05], target: [0.22, 1.12, 0], fov: 30 },
+    shoulder: { pos: [1.3, 1.85, -1.2], target: [0.12, 1.42, 0], fov: 34 },
+    hip: { pos: [1.5, 1.25, -1.4], target: [0.06, 0.85, 0], fov: 34 },
+    legs: { pos: [1.2, 0.9, -1.9], target: [0.05, 0.55, 0], fov: 32 },
+  };
+  const v = views[name] ?? views.body;
+  camera.fov = v.fov;
+  camera.position.set(...v.pos);
+  camera.lookAt(...v.target);
+  camera.updateProjectionMatrix();
+}
+
+function applyWire(on) {
+  stage.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    if (on && !node.userData.plain) {
+      node.userData.saved = node.material;
+      node.material = new THREE.MeshBasicMaterial({ color: 0x9fd0ff, wireframe: true });
+    } else if (!on && node.userData.saved) {
+      node.material = node.userData.saved;
+      node.userData.saved = null;
+    }
+  });
+}
+
+new GLTFLoader().load(`${import.meta.env.BASE_URL}models/survivor.glb`, (gltf) => {
+  stage.add(gltf.scene);
+  gltf.scene.traverse((node) => {
+    if (node.isSkinnedMesh || node instanceof THREE.Mesh) {
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) {
+        if (!material.map) continue;
+        material.map.magFilter = THREE.NearestFilter;
+        material.map.minFilter = THREE.NearestFilter;
+        material.map.generateMipmaps = false;
+        material.map.anisotropy = 1;
+        material.map.needsUpdate = true;
+      }
+      node.castShadow = false;
+      node.receiveShadow = false;
+    }
+    if (node.isBone) {
+      bones[node.name] = node;
+      REST.set(node.name, node.quaternion.clone());
+    }
+  });
+  loaded = true;
+  // Emulate Player.attachModel(): it binds the LAST node in traverse order that
+  // carries each rig name, whatever its type. Report what would actually be bound.
+  const RIG = ['TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight',
+    'ElbowLeft', 'ElbowRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'Hips'];
+  const bind = {};
+  gltf.scene.traverse((node) => {
+    if (RIG.includes(node.name)) bind[node.name] = node.isBone ? 'Bone' : (node.isSkinnedMesh ? 'SkinnedMesh' : node.type);
+  });
+  window.__rigBind = bind;
+  const params = new URLSearchParams(location.search);
+  if (params.get('yaw')) stage.rotation.y = Number(params.get('yaw'));
+  setView(params.get('view') ?? 'body');
+  setPose(params.get('pose') ?? 'rest');
+  if (params.get('wire') === '1') applyWire(true);
+  renderer.render(scene, camera);
+  hud.textContent = `pose: ${params.get('pose') ?? 'rest'} · view: ${params.get('view') ?? 'body'} · bones: ${Object.keys(bones).length}`;
+  window.__ready = true;
+  window.__pose = (name) => { setPose(name); renderer.render(scene, camera); };
+  window.__view = (name) => { setView(name); renderer.render(scene, camera); };
+  window.__wire = (on) => { applyWire(on); renderer.render(scene, camera); };
+  window.__bones = Object.keys(bones);
+  window.__meshes = [];
+  stage.traverse((node) => { if (node.isSkinnedMesh) window.__meshes.push(node.name); });
+}, undefined, (error) => {
+  hud.textContent = `ERROR: ${error}`;
+  window.__error = String(error);
+});
+</script>
+</body>
+</html>

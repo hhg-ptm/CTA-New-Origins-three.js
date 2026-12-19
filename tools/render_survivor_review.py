@@ -92,7 +92,11 @@ views = (
 )
 
 for filename, location, target, scale, resolution, *ground_flag in views:
-    ground.hide_render = not (ground_flag and ground_flag[0])
+    with_ground = bool(ground_flag and ground_flag[0])
+    ground.hide_render = not with_ground
+    # The big disk fill makes a bright hotspot on the floor; the game view relies on the
+    # sky + sun and the floor bounce instead.
+    fill.hide_render = with_ground
     camera.location = location
     point_at(camera, target)
     camera_data.ortho_scale = scale
