@@ -5,20 +5,22 @@ import math
 ATLAS_SIZE = 128
 MAX_COLOURS = 24
 
-# Fase 3B palette: 20 colours actually painted, 4 slots left free for Fase 1C
-# (skin / beard retune). Head tiles still use the 1B colours: skin, skin_sh, eye_w,
-# ink, lip, hair, hair_dk, hair_lt. skin_hi stays declared for 1C and is not painted.
+# Fase 3B palette (ajustada tras revisión en juego): 18 colours actually painted,
+# 6 slots left free for Fase 1C (skin / beard retune). Head tiles still use the 1B
+# colours: skin, skin_sh, eye_w, ink, lip, hair, hair_dk, hair_lt. skin_hi stays
+# declared for 1C and is not painted.
 HEX = {
     # head (frozen during 3B, repainted in 1C)
     'skin': '#D9A78A', 'skin_sh': '#BF9480', 'skin_hi': '#E8C2A8', 'ink': '#392923',
     'eye_w': '#D6C3AC', 'lip': '#C48F78',
     'hair': '#4A3327', 'hair_dk': '#33231B', 'hair_lt': '#5E4434',
-    # field jacket: charcoal with a contained pixel mottle (A has dark grey heathered cloth)
-    'jkt': '#2A2C31', 'jkt_dk': '#1B1E22', 'jkt_lt': '#353940', 'jkt_hi': '#434850',
+    # field jacket: charcoal lifted a touch for the game's ACES curve, with sparse
+    # isolated 2x2 flecks only (no jkt_hi: it read as patches on chest, hem and cuffs)
+    'jkt': '#30343A', 'jkt_dk': '#25292E', 'jkt_lt': '#393D44',
     # tee: darker plain grey, no light streaks
     'shirt': '#575B5F', 'shirt_sh': '#43474B',
-    # washed-out denim blue (separates from the dark jacket, brown boots and hair)
-    'den': '#40587A', 'den_lt': '#4C6789', 'den_dk': '#2C3F59',
+    # washed-out denim blue, desaturated slightly for ACES; seams only (no stripes)
+    'den': '#475A70', 'den_dk': '#2F3F52',
     # boots and metal fittings (zip + belt buckle)
     'boot': '#2E2620', 'boot_dk': '#17120F', 'zip_metal': '#676D76',
 }
@@ -150,37 +152,35 @@ def _hash(ix, iy, seed):
     return (n & 0xFFFF) / 0xFFFF
 
 
-def _vnoise(x, y, seed):
-    """Smooth value noise on the 2 px cell grid; returns 0..1 with most mass near 0.5."""
-    ix, iy = math.floor(x), math.floor(y)
-    tx, ty = x - ix, y - iy
-    tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
-    a = _hash(ix, iy, seed) * (1 - tx) + _hash(ix + 1, iy, seed) * tx
-    b = _hash(ix, iy + 1, seed) * (1 - tx) + _hash(ix + 1, iy + 1, seed) * tx
-    return a * (1 - ty) + b * ty
-
-
 def _paint_jacket(px):
-    """Closed dark field jacket: charcoal base with a contained pixel mottle.
-    Mottle lives on the 2 px grid (never 1 px streaks): vertically stretched value noise
-    picks jkt_dk / jkt / jkt_lt, with a few jkt_hi flecks on the lit upper chest. Tone
-    steps are small (<= ~0.06 L) so it reads as heathered cloth, not grey patches.
-    The tile edges are the centre-front seam (placket) and the hem/collar rims."""
+    """Closed dark field jacket: charcoal base with sparse isolated 2x2 flecks.
+    The tile is shared by the torso (32 px around ~1.1 m) and each sleeve, so a
+    2 px cell is already ~7 cm wide on the chest: contiguous noise blobs read as
+    rectangular patches. Each cell is therefore chosen independently and light
+    cells may not touch an orthogonal neighbour (max cluster = one 2x2 fleck) and
+    only live away from the hem/shoulder (y<20) and collar/cuff (y>52) bands.
+    jkt_hi was removed: those flecks were the bright patches seen in game."""
     c, t = COLORS, TILES['jacket']
     _fill(px, t, c['jkt'])
-    for cy in range(16):
-        for cx in range(16):
-            n = (0.62 * _vnoise(cx / 1.9, cy / 3.1, 7)
-                 + 0.38 * _vnoise(cx / 3.6, cy / 5.2, 19) - 0.5)
-            n += 0.10 * ((cy - 7.5) / 8.0)          # slightly lighter toward chest/shoulder
-            if n > 0.150:
-                tone = c['jkt_hi'] if n > 0.255 else c['jkt_lt']
-            elif n < -0.105:
+    nx = ny = 16                                   # 16 x 16 cells of 2 x 2 px
+    light = [[False] * ny for _ in range(nx)]
+    for cy in range(ny):
+        for cx in range(nx):
+            h = _hash(cx, cy, 31)
+            tone = None
+            if 10 <= cy <= 25 and h < 0.16:
+                touches = ((cx > 0 and light[cx - 1][cy]) or
+                           (cx < nx - 1 and light[cx + 1][cy]) or
+                           (cy > 0 and light[cx][cy - 1]) or
+                           (cy < ny - 1 and light[cx][cy + 1]))
+                if not touches:
+                    light[cx][cy] = True
+                    tone = c['jkt_lt']
+            elif h > 0.81:
                 tone = c['jkt_dk']
-            else:
-                continue
-            _block(px, t, cx * 2, cy * 2, cx * 2 + 2, cy * 2 + 2, tone)
-    # Placket at the tile seam and the hem / collar rims sit on top of the mottle.
+            if tone:
+                _block(px, t, cx * 2, cy * 2, cx * 2 + 2, cy * 2 + 2, tone)
+    # Placket at the tile seam and the hem / collar rims sit on top of the flecks.
     _block(px, t, 0, 0, 2, 32, c['jkt_dk'])
     _block(px, t, 30, 0, 32, 32, c['jkt_dk'])
     _block(px, t, 0, 0, 32, 2, c['jkt_dk'])        # hem (torso) / shoulder seam (sleeve)
@@ -199,14 +199,13 @@ def _paint_jacket_dk(px):
 
 
 def _paint_pants_hips(px):
-    """Washer denim seat for the pelvis: flat blue, seams at the tile edges, soft creases."""
+    """Washer denim seat: flat blue, fine seams at the front, shadow under the hem.
+    No highlight blocks: on the pelvis a 2 px cell is several cm wide and read as
+    square patches on the hips. Row 0 = crotch, row 31 = waistband."""
     c, t = COLORS, TILES['pants_hips']
     _fill(px, t, c['den'])
-    _block(px, t, 0, 0, 2, 32, c['den_dk'])       # centre seam (tile edges)
-    _block(px, t, 30, 0, 32, 32, c['den_dk'])
-    _block(px, t, 2, 15, 30, 17, c['den_dk'])     # shadow band under the jacket hem
-    _block(px, t, 4, 9, 8, 13, c['den_lt'])       # faint washed fade on the hips
-    _block(px, t, 24, 9, 28, 13, c['den_lt'])
+    _block(px, t, 0, 0, 2, 32, c['den_dk'])       # 2 px centre seam on one side of the tile join
+    _block(px, t, 2, 26, 30, 29, c['den_dk'])     # shadow tucked under the belt / jacket hem
 
 
 def _paint_shirt(px):
@@ -220,16 +219,13 @@ def _paint_shirt(px):
 
 
 def _paint_pants(px):
-    """Washed denim legs: seams at the tile edges, thigh fade, knee whiskers, turned hem."""
+    """Washed denim legs: flat blue with only fine dark seams at the tile edges and
+    the hem over the boot. No thigh/highlight streak (a 2 px cell wraps ~1/4 of the
+    leg and ran hip-to-knee like pyjama stripes) and no knee blocks: they sit on the
+    side quarters and looked like patches, so the knee is left to geometry/shading."""
     c, t = COLORS, TILES['pants']
     _fill(px, t, c['den'])
-    _block(px, t, 0, 0, 2, 32, c['den_dk'])       # front seam (tile edges)
-    _block(px, t, 30, 0, 32, 32, c['den_dk'])
-    _block(px, t, 6, 4, 8, 11, c['den_lt'])       # soft thigh fade (2 px rubbed streak)
-    _block(px, t, 6, 14, 14, 16, c['den_lt'])     # lit fold sitting right on the knee crease
-    _block(px, t, 4, 16, 18, 18, c['den_dk'])     # knee whiskers (z ~ 0.50, 2 px tall)
-    _block(px, t, 20, 17, 29, 19, c['den_dk'])
-    _block(px, t, 8, 20, 17, 22, c['den_dk'])
+    _block(px, t, 0, 0, 2, 32, c['den_dk'])       # fine front seam (2 px, tile join)
     _block(px, t, 0, 29, 32, 32, c['den_dk'])     # clean dark hem over the boot
 
 
