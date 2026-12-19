@@ -59,6 +59,10 @@ const POSES = {
   // Values inside the range Player.poseRig() actually drives: attack peak on the right arm.
   attack: { ArmRight: [-1.05, 0, -0.32], ElbowRight: [0.55, 0, 0], ArmLeft: [0.3, 0, 0], ElbowLeft: [0.4, 0, 0],
             TorsoPivot: [-0.08, 0, 0] },
+  // Fase 1C: full head yaw both ways (+ a little pitch on the left turn) to stress the
+  // neck ring, the collar interior and the beard/hair seam under the jaw.
+  neckturn: { HeadPivot: [0.12, 0.95, 0.08] },
+  neckturnL: { HeadPivot: [0.18, -0.95, -0.08] },
 };
 
 function setPose(name) {
@@ -83,6 +87,9 @@ function setView(name) {
     shoulder: { pos: [1.3, 1.85, -1.2], target: [0.12, 1.42, 0], fov: 34 },
     hip: { pos: [1.5, 1.25, -1.4], target: [0.06, 0.85, 0], fov: 34 },
     legs: { pos: [1.2, 0.9, -1.9], target: [0.05, 0.55, 0], fov: 32 },
+    head: { pos: [0.42, 1.72, -0.82], target: [0, 1.64, 0], fov: 30 },
+    neck: { pos: [0.52, 1.50, -0.78], target: [0, 1.60, 0], fov: 32 },
+    necklow: { pos: [0.48, 1.34, -0.74], target: [0, 1.58, 0], fov: 34 },
   };
   const v = views[name] ?? views.body;
   camera.fov = v.fov;

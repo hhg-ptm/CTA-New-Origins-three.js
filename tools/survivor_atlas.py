@@ -5,15 +5,19 @@ import math
 ATLAS_SIZE = 128
 MAX_COLOURS = 24
 
-# Fase 3B palette (ajustada tras revisión en juego): 18 colours actually painted,
-# 6 slots left free for Fase 1C (skin / beard retune). Head tiles still use the 1B
-# colours: skin, skin_sh, eye_w, ink, lip, hair, hair_dk, hair_lt. skin_hi stays
-# declared for 1C and is not painted.
+# Fase 1C palette: 23 colours painted of 24 (1 slot free for the final pass).
+# Head: paler/less saturated skin with its own highlight and deep shadow, warm
+# chestnut hair and a separate darker beard trio. Body colours are untouched since
+# 3B (ae2f2b8) so every body tile stays pixel-identical.
 HEX = {
-    # head (frozen during 3B, repainted in 1C)
-    'skin': '#D9A78A', 'skin_sh': '#BF9480', 'skin_hi': '#E8C2A8', 'ink': '#392923',
-    'eye_w': '#D6C3AC', 'lip': '#C48F78',
-    'hair': '#4A3327', 'hair_dk': '#33231B', 'hair_lt': '#5E4434',
+    # head: beige skin, muted shadow, cream highlight, deep socket/crease
+    'skin': '#D6B594', 'skin_sh': '#B58E73', 'skin_hi': '#E8CFAD', 'skin_dk': '#86634F',
+    'ink': '#2B1D17', 'eye_w': '#CEBAA1', 'lip': '#AE7D69',
+    # warm chestnut hair. hair_lt stays #5E4434: boots reuse that palette key for
+    # laces/creases and body tiles must remain pixel-identical to 3B.
+    'hair': '#523626', 'hair_dk': '#352318', 'hair_lt': '#5E4434',
+    # separate beard trio: darker/earthier than the hair so the mass reads on its own
+    'beard': '#4B2F21', 'beard_dk': '#342015', 'beard_lt': '#64422E',
     # field jacket: charcoal lifted a touch for the game's ACES curve, with sparse
     # isolated 2x2 flecks only (no jkt_hi: it read as patches on chest, hem and cuffs)
     'jkt': '#30343A', 'jkt_dk': '#25292E', 'jkt_lt': '#393D44',
@@ -75,60 +79,108 @@ def _block(px, rect, x0, y0, x1, y1, c):
 
 
 def _paint_face(px):
-    """64 px painted face. y grows up the tile: 0 = chin (beard), 63 = hairline.
-    The decal has four columns (-48, -30, +30, +48 deg), so the flat front quad that
-    points straight forward covers tile x 21.5..42.5 only. Every eye/brow pixel stays
-    inside tile x 22..42, on that quad, and is edge-on (invisible) in a pure profile."""
+    """64 px face decal. Only tile x 21.5..42.5 lies on the flat front quad; the outer
+    columns wrap the cheeks, so every feature stays inside tile x 22..42.
+    Fase 1C: compact, softer features. Big sclera bars and high-contrast brows are gone:
+    eyes are 3x2 px with a muted sclera corner, brows are thin low-contrast hair, nose is
+    reduced to nostril/underside shadow (the small mesh carries the form)."""
     c, t = COLORS, TILES['face']
     _fill(px, t, c['skin'])
-    # Flat forehead and cheeks: no highlight stickers, no rosy eye patches, no outline.
-    # Nose: shaded flanks, underside and 2x2 nostrils (the bridge is left in base skin).
-    _block(px, t, 29, 28, 31, 42, c['skin_sh'])
-    _block(px, t, 33, 28, 35, 42, c['skin_sh'])
-    _block(px, t, 29, 24, 35, 26, c['skin_sh'])
-    _block(px, t, 29, 26, 31, 28, c['ink'])
-    _block(px, t, 33, 26, 35, 28, c['ink'])
-    # Eyes: 2 px shadow row for the tired upper lid, 2 px lash line, 2 px sclera slit
-    # with a 3 px pupil sitting toward the bridge. Left eye x 22..30, right x 34..42.
-    _block(px, t, 22, 42, 30, 44, c['skin_sh'])   # left lid shadow
-    _block(px, t, 22, 40, 30, 42, c['ink'])       # left lash line
-    _block(px, t, 23, 38, 29, 40, c['eye_w'])     # left sclera slit
-    _block(px, t, 26, 38, 29, 40, c['ink'])       # left pupil
-    _block(px, t, 34, 42, 42, 44, c['skin_sh'])   # right lid shadow
-    _block(px, t, 34, 40, 42, 42, c['ink'])       # right lash line
-    _block(px, t, 35, 38, 41, 40, c['eye_w'])     # right sclera slit
-    _block(px, t, 35, 38, 38, 40, c['ink'])       # right pupil
-    # Brows: thin 2 px, almost horizontal, inner half 1 px higher (outer end drops).
-    _block(px, t, 22, 45, 26, 47, c['hair'])
-    _block(px, t, 26, 46, 30, 48, c['hair'])
-    _block(px, t, 34, 46, 38, 48, c['hair'])
-    _block(px, t, 38, 45, 42, 47, c['hair'])
-    # Lower lip between the geometric moustache and the beard.
-    _block(px, t, 28, 15, 36, 19, c['lip'])
-    _block(px, t, 28, 17, 36, 19, c['skin'])
+    # Forehead: soft lit block only; the cheek wrap columns stay plain base skin
+    # (the 1C draft painted vertical side bands that read as stripes in 3/4 view).
+    _block(px, t, 26, 51, 38, 59, c['skin_hi'])
+    _block(px, t, 28, 59, 36, 61, c['skin_hi'])
+    # Eye sockets: one soft shade band under each brow.
+    _block(px, t, 23, 40, 29, 44, c['skin_sh'])
+    _block(px, t, 35, 40, 41, 44, c['skin_sh'])
+    # Brows: one brow line with a slightly thicker inner head, low contrast.
+    _block(px, t, 23, 45, 30, 46, c['hair'])
+    _block(px, t, 26, 44, 30, 46, c['hair'])
+    _block(px, t, 34, 45, 41, 46, c['hair'])
+    _block(px, t, 34, 44, 38, 46, c['hair'])
+    # Eyes: 3x2 px, deep set; 2 px dark pupil/lash + muted sclera at outer lower corner.
+    _block(px, t, 24, 39, 27, 40, c['ink'])      # left lash line
+    _block(px, t, 25, 38, 27, 39, c['ink'])      # left pupil
+    _block(px, t, 24, 38, 25, 39, c['eye_w'])    # left outer sclera
+    _block(px, t, 37, 39, 40, 40, c['ink'])      # right lash line
+    _block(px, t, 37, 38, 39, 39, c['ink'])      # right pupil
+    _block(px, t, 39, 38, 40, 39, c['eye_w'])    # right outer sclera
+    # Nose: only nostril and underside shadow; no painted side bars.
+    _block(px, t, 28, 24, 36, 26, c['skin_sh'])
+    _block(px, t, 29, 26, 31, 28, c['skin_dk'])
+    _block(px, t, 33, 26, 35, 28, c['skin_dk'])
+    # Lower lip: small patch framed by the moustache above and beard below.
+    _block(px, t, 30, 15, 34, 16, c['lip'])
+    _block(px, t, 29, 13, 35, 15, c['lip'])
+    _block(px, t, 29, 12, 35, 13, c['skin_dk'])
 
 
 def _paint_hair(px):
-    """Short fitted hair: a few broad clumps, no rim band and no 1 px streaks."""
+    """Short chestnut hair with volume: dark underlayers at the nape/above the ears,
+    broad lit clumps climbing from the temples and a lighter crown/top plane (the top
+    cap samples the upper tile band). u=0/1 is the front-centre seam, so the quiff is
+    painted across the wrap."""
     c, t = COLORS, TILES['hair']
+
+    def wb(x0, y0, x1, y1, col):
+        for yy in range(max(0, y0), min(32, y1)):
+            for xx in range(x0, x1):
+                _put(px, t[0] + (xx % 32), t[1] + yy, col)
+
     _fill(px, t, c['hair'])
-    _block(px, t, 2, 4, 7, 24, c['hair_lt'])
-    _block(px, t, 10, 7, 14, 21, c['hair_dk'])
-    _block(px, t, 16, 3, 21, 19, c['hair_lt'])
-    _block(px, t, 22, 5, 26, 24, c['hair_dk'])
-    _block(px, t, 27, 8, 30, 21, c['hair_lt'])
-    # Lit crown plane.
-    _block(px, t, 0, 26, 32, 32, c['hair_lt'])
-    _block(px, t, 11, 24, 21, 29, c['hair_lt'])
+    # Dark underlayers: nape/back and the lower sides above the ears.
+    wb(9, 0, 23, 10, c['hair_dk'])
+    wb(5, 0, 9, 8, c['hair_dk'])
+    wb(23, 0, 27, 8, c['hair_dk'])
+    # Mid/base clumps breaking up the dark nape (not a rim band).
+    wb(12, 9, 16, 21, c['hair'])
+    wb(18, 9, 21, 24, c['hair_dk'])
+    wb(7, 7, 10, 19, c['hair'])
+    wb(22, 7, 25, 19, c['hair'])
+    # Lit side clumps sweeping up to the crown.
+    wb(4, 10, 8, 23, c['hair_lt'])
+    wb(24, 11, 28, 24, c['hair_lt'])
+    wb(7, 20, 11, 29, c['hair_lt'])
+    wb(21, 21, 25, 30, c['hair_lt'])
+    wb(11, 22, 15, 29, c['hair_lt'])
+    wb(16, 24, 20, 30, c['hair_lt'])
+    # Front quiff: broad lit mass crossing the tile seam x=31/0.
+    wb(28, 13, 32, 26, c['hair_lt'])
+    wb(0, 13, 4, 26, c['hair_lt'])
+    wb(28, 7, 32, 13, c['hair'])
+    wb(0, 7, 4, 13, c['hair'])
+    # Top/crown plane (sampled by the cap and the top row): lit, with two clump breaks.
+    wb(0, 25, 32, 32, c['hair_lt'])
+    wb(9, 25, 13, 32, c['hair'])
+    wb(17, 26, 20, 32, c['hair_dk'])
+    wb(28, 27, 32, 32, c['hair'])
+    wb(0, 27, 2, 32, c['hair'])
 
 
 def _paint_beard(px):
-    """Beard block that follows the jaw: three large soft clumps, rim left in base tone."""
+    """Beard mass: separate earthier trio. Broad vertical clumps: lit cheek/chin
+    planes, dark creases and dark sides behind the jaw/under the chin. u=0.5 is the
+    front centre. The local x 9..23 / y 17..29 window is also the moustache ribbon's
+    dedicated UV rect, so the upper lip highlights stay consistent."""
     c, t = COLORS, TILES['beard']
-    _fill(px, t, c['hair'])
-    _block(px, t, 4, 6, 12, 21, c['hair_dk'])
-    _block(px, t, 12, 9, 20, 25, c['hair_lt'])
-    _block(px, t, 21, 5, 28, 20, c['hair_dk'])
+    _fill(px, t, c['beard'])
+    # Outer sides near ears and nape: darkest.
+    _block(px, t, 0, 4, 4, 29, c['beard_dk'])
+    _block(px, t, 28, 4, 32, 29, c['beard_dk'])
+    _block(px, t, 3, 9, 7, 25, c['beard'])
+    _block(px, t, 25, 9, 29, 25, c['beard'])
+    # Underside/hem shadow: only the bottom 3 rows, wrapping the sides.
+    _block(px, t, 4, 0, 28, 3, c['beard_dk'])
+    # Big lit/dark clumps on the front and cheeks.
+    _block(px, t, 5, 4, 10, 25, c['beard_lt'])
+    _block(px, t, 10, 7, 13, 25, c['beard_dk'])
+    _block(px, t, 13, 3, 19, 16, c['beard_lt'])
+    _block(px, t, 19, 5, 23, 25, c['beard_dk'])
+    _block(px, t, 23, 6, 27, 24, c['beard_lt'])
+    # Moustache ribbon sub-rect (x 9..23, y 17..29): dark underside, lit body/top.
+    _block(px, t, 9, 17, 23, 19, c['beard_dk'])
+    _block(px, t, 10, 19, 22, 25, c['beard'])
+    _block(px, t, 11, 25, 21, 29, c['beard_lt'])
 
 
 def _paint_skin(px):
@@ -137,11 +189,16 @@ def _paint_skin(px):
 
 
 def _paint_hands(px):
+    """Hands share the paler skin but stay a touch more muted than the face: broad
+    cuff/underside/side shade blocks, no finger detail work."""
     c, t = COLORS, TILES['hands']
     _fill(px, t, c['skin'])
-    _block(px, t, 0, 0, 32, 3, c['skin_sh'])
-    _block(px, t, 12, 6, 14, 26, c['skin_sh'])
-    _block(px, t, 20, 8, 22, 24, c['skin_sh'])
+    _block(px, t, 0, 0, 32, 4, c['skin_sh'])
+    _block(px, t, 0, 28, 32, 32, c['skin_sh'])
+    _block(px, t, 7, 5, 10, 27, c['skin_sh'])
+    _block(px, t, 21, 6, 24, 26, c['skin_sh'])
+    _block(px, t, 0, 10, 3, 24, c['skin_sh'])
+    _block(px, t, 29, 10, 32, 24, c['skin_sh'])
 
 
 def _hash(ix, iy, seed):

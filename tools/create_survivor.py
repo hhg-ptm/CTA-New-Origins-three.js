@@ -85,14 +85,14 @@ class Part:
                 self.face((a, b, c, d), (uv(rect, u0, v0), uv(rect, u1, v0),
                                          uv(rect, u1, v1), uv(rect, u0, v1)))
 
-    def cap(self, row, center, weights_fn, rect):
+    def cap(self, row, center, weights_fn, rect, ring_v=0.0, center_uv=(0.5, 0.5)):
         c = self.vert(center, weights_fn(*center))
         ring = [self.vert(p, weights_fn(*p)) for p in row]
         n = len(ring)
-        cu = uv(rect, 0.5, 0.5)
+        cu = uv(rect, *center_uv)
         for j in range(n):
             self.face((c, ring[j], ring[(j + 1) % n]),
-                      (cu, uv(rect, j / n, 0.0), uv(rect, (j + 1) / n, 0.0)))
+                      (cu, uv(rect, j / n, ring_v), uv(rect, (j + 1) / n, ring_v)))
 
     def orient(self):
         if self.core is None:
@@ -166,17 +166,18 @@ def prism(part, c_top, c_bot, rx0, ry0, rx1, ry1, weights_fn, rect, sides=4):
 
 # ------------------------------------------------------------------- head
 HEAD_RINGS = [
-    # z, cy, rx, ry_front, ry_back  (Fase 1B: +12 % overall, wide square jaw)
-    (1.545, 0.020, 0.050, 0.082, 0.034),
-    (1.570, 0.012, 0.070, 0.097, 0.052),
-    (1.598, 0.002, 0.080, 0.103, 0.070),
-    (1.632, -0.002, 0.088, 0.105, 0.090),
-    (1.668, -0.004, 0.091, 0.108, 0.110),
-    (1.702, -0.005, 0.093, 0.108, 0.121),
-    (1.736, -0.006, 0.091, 0.106, 0.127),
-    (1.770, -0.007, 0.084, 0.100, 0.122),
-    (1.798, -0.009, 0.060, 0.076, 0.094),
-    (1.816, -0.010, 0.018, 0.026, 0.032),
+    # z, cy, rx, ry_front, ry_back  (Fase 1C: shorter and wider, cheekbone-led with a
+    # tapered jaw instead of the tall 1B box; beard and hair add the outer silhouette)
+    (1.558, 0.018, 0.044, 0.072, 0.030),
+    (1.578, 0.012, 0.064, 0.090, 0.050),
+    (1.604, 0.004, 0.080, 0.100, 0.074),
+    (1.634, 0.000, 0.094, 0.105, 0.096),
+    (1.664, -0.003, 0.102, 0.107, 0.114),
+    (1.696, -0.004, 0.104, 0.107, 0.122),
+    (1.728, -0.005, 0.101, 0.104, 0.125),
+    (1.760, -0.006, 0.093, 0.097, 0.120),
+    (1.790, -0.008, 0.068, 0.077, 0.096),
+    (1.808, -0.009, 0.022, 0.028, 0.036),
 ]
 
 
@@ -192,7 +193,7 @@ def head_at(z):
             return tuple(a + (b - a) * t for a, b in zip(lo[1:], hi[1:]))
 
 
-FLAT_FRONT = 30.0  # degrees: forward of this the face is one flat vertical plane
+FLAT_FRONT = 28.0  # degrees: forward of this the face is one flat vertical plane
 
 
 def head_point(z, a_deg, off=0.0):
@@ -223,17 +224,16 @@ ANGLES12 = [30 * k for k in range(12)]
 head = Part('Head', core=lambda _c: (0, -0.006, 1.68))
 rows = [[head_point(z, a) for a in ANGLES12] for z, *_ in HEAD_RINGS]
 head.grid(rows, one('HeadPivot'), TILES['skin'], wrap=True)
-head.cap(rows[0], (0, 0.020, 1.541), one('HeadPivot'), TILES['skin'])
-head.cap(rows[-1], (0, -0.010, 1.820), one('HeadPivot'), TILES['skin'])
+head.cap(rows[0], (0, 0.018, 1.554), one('HeadPivot'), TILES['skin'])
+head.cap(rows[-1], (0, -0.009, 1.812), one('HeadPivot'), TILES['skin'])
 parts.append(head)
 
 # Face decal: 64x64 painted face mapped across the front of the skull. Four columns
-# (-48, -30, +30, +48 deg) put one flat front quad between the +/-30 columns; it is
-# parallel to the flat-front skull, normal straight +Y, so everything painted on it
-# (eyes, brows) is edge-on and invisible in a pure side view. That quad covers tile
-# x 21.5..42.5 (u 1/3..2/3); the outer columns wrap the chamfered cheeks.
-FACE_A = [-48, -30, 30, 48]
-FACE_Z = [1.556, 1.588, 1.620, 1.652, 1.684, 1.714, 1.740, 1.764]
+# (-50, -28, +28, +50 deg): the flat front quad between +/-28 stays parallel to the
+# flat-front skull (normal straight +Y, so eyes/brows vanish edge-on in profile) and
+# covers tile x 21.5..42.5; the outer columns wrap the tapered cheeks.
+FACE_A = [-50, -28, 28, 50]
+FACE_Z = [1.568, 1.598, 1.628, 1.660, 1.692, 1.716, 1.740, 1.762]
 FACE_OFF = 0.0025
 face = Part('Face', core=lambda _c: (0, 0.0, 1.66))
 face.grid([[head_point(z, a, FACE_OFF) for a in FACE_A] for z in FACE_Z],
@@ -242,28 +242,36 @@ parts.append(face)
 
 ears = Part('Ears', core=lambda _c: (0, -0.006, 1.686))
 for s in (-1, 1):
-    ellipsoid(ears, (s * 0.097, -0.004, 1.686), (0.014, 0.023, 0.034),
+    start = len(ears.verts)
+    ellipsoid(ears, (s * 0.103, -0.006, 1.676), (0.012, 0.020, 0.033),
               one('HeadPivot'), TILES['skin'], 6, 4)
+    # Lean the ear back at the top / forward at the lobe so more than an oval sliver shows.
+    for i in range(start, len(ears.verts)):
+        x, y, z = ears.verts[i]
+        ears.verts[i] = (x, y - (z - 1.676) * 0.25, z)
 parts.append(ears)
 
 nose = Part('Nose', core=lambda _c: (0, 0.0, 1.684))
-NOSE = [(1.722, 0.100, 0.007, 0.004), (1.704, 0.103, 0.010, 0.009),
-        (1.688, 0.106, 0.012, 0.013), (1.672, 0.109, 0.014, 0.017),
-        (1.658, 0.112, 0.019, 0.019), (1.646, 0.108, 0.020, 0.012)]
+# Fase 1C: short, small wedge; the 1B nose projected ~2.8 cm from the face. Now the
+# bridge starts just under the eye line and the tip adds < 1 cm, so it reads as a low
+# wedge instead of a long Pinocchio prism.
+NOSE = [(1.704, 0.101, 0.006, 0.002), (1.692, 0.102, 0.008, 0.004),
+        (1.680, 0.103, 0.010, 0.006), (1.668, 0.104, 0.013, 0.008),
+        (1.657, 0.103, 0.016, 0.008)]
 nrows = [[(rx * math.sin(2 * math.pi * k / 6), cy + ry * math.cos(2 * math.pi * k / 6), z)
           for k in range(6)] for z, cy, rx, ry in NOSE]
 nose.grid(nrows, one('HeadPivot'), TILES['skin'], wrap=True)
-nose.cap(nrows[0], (0, 0.100, 1.724), one('HeadPivot'), TILES['skin'])
-nose.cap(nrows[-1], (0, 0.108, 1.644), one('HeadPivot'), TILES['skin'])
+nose.cap(nrows[0], (0, 0.101, 1.706), one('HeadPivot'), TILES['skin'])
+nose.cap(nrows[-1], (0, 0.103, 1.655), one('HeadPivot'), TILES['skin'])
 parts.append(nose)
 
-# Hair: a tight skull cap. Columns start at 0 deg (front centre). The rim drops into a
-# sideburn in front of the ear and runs straight and short around the nape at ear height.
+# Hair: short thick chestnut hair swept up into a rounded top; tight on the sides and
+# back. Rim drops into a sideburn in front of the ear; the ear itself stays exposed.
 ANG_H = [22.5 * k for k in range(16)]
-RIM = [(0, 1.748), (22.5, 1.754), (45, 1.748), (67.5, 1.638), (90, 1.714),
-       (112.5, 1.664), (135, 1.660), (157.5, 1.660), (180, 1.660)]
-HAIR_TOP = 1.826
-DOME_Z = 1.798
+RIM = [(0, 1.750), (22.5, 1.754), (45, 1.758), (67.5, 1.662), (90, 1.710),
+       (112.5, 1.682), (135, 1.664), (157.5, 1.658), (180, 1.654)]
+HAIR_TOP = 1.836
+DOME_Z = 1.782
 
 
 def rim_z(a):
@@ -278,22 +286,29 @@ def rim_z(a):
 
 def hair_point(a_deg, z, off):
     ar = math.radians(a_deg)
+    front = max(0.0, math.cos(ar))
     if z <= DOME_Z:
-        return head_point(z, a_deg, off)
-    # Dome above the crown: scaled from the top head ring so it always clears the skull.
+        # Sides/back hug the skull (55 % shell); the front gets the full thickness.
+        return head_point(z, a_deg, off * (0.55 + 0.45 * front))
+    # Rounded crown above DOME_Z: scale the ring to a single top point with a full
+    # profile (s stays near 1 for longer) and push the front forward (+Y) at mid-height
+    # so the top reads as swept-up volume instead of a flat helmet dome.
     cy, rx, rf, rb = head_at(DOME_Z)
-    k = max(0.0, (HAIR_TOP - z) / (HAIR_TOP - DOME_Z))
-    s = k ** 0.8
-    grow = 0.35 + 0.65 * s
-    ry = rf if math.cos(ar) >= 0 else rb
-    return ((rx * s + off * grow) * math.sin(ar),
-            cy + (ry * s + off * grow) * math.cos(ar), z)
+    k = max(0.0, min(1.0, (z - DOME_Z) / (HAIR_TOP - DOME_Z)))
+    s = (1.0 - k ** 2.2) ** 0.55
+    x0, y0, _z0 = head_point(DOME_Z, a_deg, 0.0)
+    dx0, dy0, _dz0 = head_point(DOME_Z, a_deg, off)
+    grow = (0.55 + 0.45 * front) * (0.45 + 0.55 * s)
+    bul = 4.0 * s * (1.0 - s)
+    x = x0 * s + (dx0 - x0) * grow + 0.003 * bul * front
+    y = cy + (y0 - cy) * s + (dy0 - y0) * grow + 0.012 * bul * front ** 2
+    return (x, y, z)
 
 
 hair = Part('Hair', core=lambda _c: (0, -0.012, 1.69))
 hrows = []
-for t in (0.0, 0.1, 0.22, 0.35, 0.48, 0.6, 0.71, 0.8, 0.88, 0.95, 1.0):
-    off = 0.009 + 0.005 * math.sin(math.pi * t) ** 0.8
+for t in (0.0, 0.11, 0.24, 0.37, 0.5, 0.62, 0.72, 0.81, 0.89, 0.95, 1.0):
+    off = 0.005 + 0.007 * math.sin(math.pi * t) ** 0.75
     row = []
     for a in ANG_H:
         rz = rim_z(a)
@@ -301,15 +316,44 @@ for t in (0.0, 0.1, 0.22, 0.35, 0.48, 0.6, 0.71, 0.8, 0.88, 0.95, 1.0):
         row.append(hair_point(a, z, off))
     hrows.append(row)
 hair.grid(hrows, one('HeadPivot'), TILES['hair'], wrap=True)
-hair.cap(hrows[-1], (0, -0.010, HAIR_TOP), one('HeadPivot'), TILES['hair'])
+hair.cap(hrows[-1], (0, -0.008, HAIR_TOP), one('HeadPivot'), TILES['hair'],
+         ring_v=0.88, center_uv=(0.5, 0.94))
 parts.append(hair)
 
-# Beard: welded to the jaw contour (head_point), broad and flat at the chin. Its top
-# edge sits under the lower lip in the centre and climbs to meet the sideburn at 100 deg;
-# its bottom stays ~15 mm under the chin (well within a quarter of the face height).
+# Beard: thick shell around the jaw and lower cheeks, with a diagonal top border that
+# runs from the sideburn/ear line down to the mouth corner. Behind the ear the top
+# drops below the lobe so the ear stays exposed (1B/early 1C swallowed it). A separate
+# low profile lets the chin mass hang broad and rounded instead of pinching into the
+# narrow skull-bottom ring. The top row is left open against the face; the underside
+# is capped (the old cap closed the top row and formed the goatee-like island).
 BEARD_A = [-100 + 20 * k for k in range(11)]
-BTOP = [(0, 1.600), (20, 1.610), (40, 1.642), (60, 1.674), (80, 1.704), (100, 1.722)]
-BBOT = [(0, 1.530), (20, 1.532), (40, 1.542), (60, 1.560), (80, 1.585), (100, 1.615)]
+BTOP = [(0, 1.607), (20, 1.616), (40, 1.642), (60, 1.670), (80, 1.646), (100, 1.620)]
+BBOT = [(0, 1.532), (20, 1.535), (40, 1.545), (60, 1.562), (80, 1.584), (100, 1.606)]
+BEARD_LOW = [(1.530, 0.014, 0.056, 0.072, 0.034),
+             (1.554, 0.014, 0.066, 0.084, 0.050),
+             (1.580, 0.010, 0.075, 0.094, 0.062),
+             (1.604, 0.004, 0.080, 0.100, 0.074)]
+
+
+def beard_at(z):
+    if z >= BEARD_LOW[-1][0]:
+        return head_at(z)
+    if z <= BEARD_LOW[0][0]:
+        return BEARD_LOW[0][1:]
+    for lo, hi in zip(BEARD_LOW, BEARD_LOW[1:]):
+        if lo[0] <= z <= hi[0]:
+            t = (z - lo[0]) / (hi[0] - lo[0])
+            return tuple(a + (b - a) * t for a, b in zip(lo[1:], hi[1:]))
+    return BEARD_LOW[-1][1:]
+
+
+def beard_point(z, a_deg, off=0.0):
+    cy, rx, rf, rb = beard_at(z)
+    ar = math.radians(a_deg)
+    if abs(a_deg) <= FLAT_FRONT + 1e-6:
+        return ((rx + off) * math.sin(ar), cy + rf + off, z)
+    ry = rf if math.cos(ar) >= 0 else rb
+    return ((rx + off) * math.sin(ar), cy + (ry + off) * math.cos(ar), z)
 
 
 def interp(table, x):
@@ -322,31 +366,44 @@ def interp(table, x):
 
 def beard_pt(a, t, off):
     zb, zt = interp(BBOT, a), interp(BTOP, a)
-    return head_point(zb + (zt - zb) * t, a, off)
+    return beard_point(zb + (zt - zb) * t, a, off)
 
 
 beard = Part('Beard', core=lambda _c: (0, -0.01, 1.66))
 BEARD_ROWS = (0.0, 0.14, 0.34, 0.55, 0.76, 0.9, 1.0)
-brows = [[beard_pt(a, t, 0.002 + 0.011 * math.sin(math.pi * t) ** 0.7) for a in BEARD_A]
+brows = [[beard_pt(a, t, 0.005 + 0.012 * math.sin(math.pi * t) ** 0.65) for a in BEARD_A]
          for t in BEARD_ROWS]
 beard.grid(brows, one('HeadPivot'), TILES['beard'])
-beard.cap(brows[-1], (0, 0.026, 1.527), one('HeadPivot'), TILES['beard'])
+beard.cap(brows[0], (0, 0.014, 1.528), one('HeadPivot'), TILES['beard'],
+          ring_v=0.05, center_uv=(0.5, 0.09))
 parts.append(beard)
 
+# Moustache: compact rounded ribbon, flush with the lip/beard mass (the old 2 cm
+# offset made a duck-bill beak in 3/4). Its ends overlap the cheek beard and its UVs
+# use the dedicated lit window of the beard tile, not the whole tile per face.
+MOUSTACHE_RECT = (TILES['beard'][0] + 9, TILES['beard'][1] + 17,
+                  TILES['beard'][0] + 23, TILES['beard'][1] + 29)
 mustache = Part('Mustache', core=lambda _c: (0, 0.05, 1.630))
-for s in (-1, 1):
-    xt = s * 0.044
-    top_in = (0.0, head_y(0.0, 1.646, 0.014), 1.646)
-    bot_in = (0.0, head_y(0.0, 1.622, 0.016), 1.622)
-    top_out = (xt, head_y(xt, 1.630, 0.007), 1.630)
-    bot_out = (xt, head_y(xt, 1.604, 0.007), 1.604)
-    pts = [bot_in, bot_out, (xt, bot_out[1] - 0.014, bot_out[2]), (0.0, bot_in[1] - 0.014, bot_in[2]),
-           top_in, top_out, (xt, top_out[1] - 0.014, top_out[2]), (0.0, top_in[1] - 0.014, top_in[2])]
-    idx = [mustache.vert(p, {'HeadPivot': 1.0}) for p in pts]
-    for a, b, c, d in ((0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):
-        mustache.face((idx[a], idx[b], idx[c], idx[d]),
-                      (uv(TILES['beard'], 0, 0), uv(TILES['beard'], 1, 0),
-                       uv(TILES['beard'], 1, 1), uv(TILES['beard'], 0, 1)))
+M_ANG = [-34.0, -17.0, 0.0, 17.0, 34.0]
+
+
+def mouth_z(a, top):
+    f = (abs(a) / 34.0) ** 1.4
+    if top:
+        return 1.645 - 0.020 * f
+    return 1.618 - 0.020 * f
+
+
+mrows = []
+for r, off_base in ((0.0, 0.004), (0.5, 0.011), (1.0, 0.004)):
+    row = []
+    for a in M_ANG:
+        zb, zt = mouth_z(a, False), mouth_z(a, True)
+        z = zb + (zt - zb) * r
+        off = off_base * (1.0 - 0.30 * (abs(a) / 34.0) ** 2)
+        row.append(beard_point(z, a, off))
+    mrows.append(row)
+mustache.grid(mrows, one('HeadPivot'), MOUSTACHE_RECT)
 parts.append(mustache)
 
 # ------------------------------------------------------------------- neck
@@ -359,10 +416,10 @@ def neck_weights(_x, _y, z):
 
 neck = Part('Neck', core=lambda c: (0, 0.004, c.z))
 nrows = [ring(z, 0, cy, rx, ry, 10, 18) for z, cy, rx, ry in
-         ((1.470, 0.000, 0.096, 0.084), (1.495, 0.002, 0.084, 0.076),
-          (1.515, 0.003, 0.071, 0.069), (1.526, 0.003, 0.067, 0.066),
-          (1.548, 0.004, 0.061, 0.063), (1.575, 0.004, 0.056, 0.061),
-          (1.600, 0.004, 0.054, 0.059), (1.618, 0.004, 0.053, 0.058))]
+         ((1.470, 0.000, 0.096, 0.084), (1.495, 0.002, 0.086, 0.077),
+          (1.515, 0.003, 0.074, 0.071), (1.526, 0.003, 0.070, 0.068),
+          (1.548, 0.004, 0.065, 0.065), (1.575, 0.004, 0.060, 0.063),
+          (1.600, 0.004, 0.058, 0.061), (1.618, 0.004, 0.057, 0.060))]
 neck.grid(nrows, neck_weights, TILES['skin'], wrap=True)
 neck.cap(nrows[0], (0, 0.000, 1.468), neck_weights, TILES['skin'])
 neck.cap(nrows[-1], (0, 0.004, 1.620), neck_weights, TILES['skin'])
@@ -461,9 +518,11 @@ def jacket_collar_ring(z, rx, ry, lift, gap):
 
 
 jacket_collar = Part('JacketCollar', core=lambda c: (0, 0.004, c.z))
-crow = [jacket_collar_ring(z, rx, ry, lift, 24.0) for z, rx, ry, lift in
-        ((1.500, 0.076, 0.070, 0.0), (1.524, 0.086, 0.080, 0.020),
-         (1.542, 0.090, 0.084, 0.046))]
+# Fase 1C: hug the thicker neck instead of flaring 2-3 cm away. The old open band let
+# the unlit inside show through the front gap as a black "bow tie" under the chin.
+crow = [jacket_collar_ring(z, rx, ry, lift, 28.0) for z, rx, ry, lift in
+        ((1.490, 0.090, 0.084, 0.0), (1.514, 0.079, 0.074, 0.018),
+         (1.534, 0.072, 0.068, 0.050))]
 jacket_collar.grid(crow, torso_weights, TILES['jacket'])
 parts.append(jacket_collar)
 
@@ -559,6 +618,11 @@ for side, sign in (('Left', -1), ('Right', 1)):
     ttx, tty = hrot(-sign * 0.020, 0.062)
     prism(hand, (hx + btx, hc + bty, hz - 0.028), (hx + ttx, hc + tty, hz - 0.088),
           0.0135, 0.0130, 0.0105, 0.0100, wfn, TILES['hands'])
+    # Fase 1C: hands are the lightest thing on the dark body at game distance, so shrink
+    # them 10 % around the cuff and leave the finger construction untouched.
+    wx, wy, wz = hx, hc, hz + 0.012
+    hand.verts = [(wx + (x - wx) * 0.90, wy + (y - wy) * 0.90, wz + (z - wz) * 0.90)
+                  for x, y, z in hand.verts]
     parts.append(hand)
 
 # ------------------------------------------------------------------- legs
