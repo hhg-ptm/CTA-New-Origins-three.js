@@ -261,7 +261,9 @@ nrows = [[(rx * math.sin(2 * math.pi * k / 6), cy + ry * math.cos(2 * math.pi * 
           for k in range(6)] for z, cy, rx, ry in NOSE]
 nose.grid(nrows, one('HeadPivot'), TILES['skin'], wrap=True)
 nose.cap(nrows[0], (0, 0.100, 1.724), one('HeadPivot'), TILES['skin'])
-nose.cap(nrows[-1], (0, 0.108, 1.644), one('HeadPivot'), TILES['skin'])
+# Fase 3B restaurada: la tapa inferior va plana a 1.646 (antes centro a 1.644) para
+# no cruzar la fila superior del bigote (max 1.645); la punta sigue en z_glTF -0,131 m.
+nose.cap(nrows[-1], (0, 0.108, 1.646), one('HeadPivot'), TILES['skin'])
 parts.append(nose)
 
 # Hair: short thick chestnut hair swept up into a rounded top; tight on the sides and
