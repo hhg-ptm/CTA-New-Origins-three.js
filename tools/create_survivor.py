@@ -252,17 +252,16 @@ for s in (-1, 1):
 parts.append(ears)
 
 nose = Part('Nose', core=lambda _c: (0, 0.0, 1.684))
-# Fase 1C: short, small wedge; the 1B nose projected ~2.8 cm from the face. Now the
-# bridge starts just under the eye line and the tip adds < 1 cm, so it reads as a low
-# wedge instead of a long Pinocchio prism.
-NOSE = [(1.704, 0.101, 0.006, 0.002), (1.692, 0.102, 0.008, 0.004),
-        (1.680, 0.103, 0.010, 0.006), (1.668, 0.104, 0.013, 0.008),
-        (1.657, 0.103, 0.016, 0.008)]
+# Cara 3B restaurada desde ae2f2b8: cuña larga original (puente desde la línea de
+# cejas hasta z_glTF -0,131 m, ~2,4 cm por delante del decal de cara), sobre el cráneo 1C.
+NOSE = [(1.722, 0.100, 0.007, 0.004), (1.704, 0.103, 0.010, 0.009),
+        (1.688, 0.106, 0.012, 0.013), (1.672, 0.109, 0.014, 0.017),
+        (1.658, 0.112, 0.019, 0.019), (1.646, 0.108, 0.020, 0.012)]
 nrows = [[(rx * math.sin(2 * math.pi * k / 6), cy + ry * math.cos(2 * math.pi * k / 6), z)
           for k in range(6)] for z, cy, rx, ry in NOSE]
 nose.grid(nrows, one('HeadPivot'), TILES['skin'], wrap=True)
-nose.cap(nrows[0], (0, 0.101, 1.706), one('HeadPivot'), TILES['skin'])
-nose.cap(nrows[-1], (0, 0.103, 1.655), one('HeadPivot'), TILES['skin'])
+nose.cap(nrows[0], (0, 0.100, 1.724), one('HeadPivot'), TILES['skin'])
+nose.cap(nrows[-1], (0, 0.108, 1.644), one('HeadPivot'), TILES['skin'])
 parts.append(nose)
 
 # Hair: short thick chestnut hair swept up into a rounded top; tight on the sides and
