@@ -1,0 +1,25 @@
+{
+  "check": "Player.attachModel() rig bind in the real game (Three.js r187 + GLTFLoader, GLB final)",
+  "count": 13,
+  "expected": 13,
+  "allBones": true,
+  "missingRig": [],
+  "glbJoints": 13,
+  "dupNodes": [],
+  "dupMeshNames": [],
+  "entries": [
+    { "key": "Hips", "name": "Hips", "type": "Bone", "isBone": true, "parent": "SurvivorRig" },
+    { "key": "LegLeft", "name": "LegLeft", "type": "Bone", "isBone": true, "parent": "Hips" },
+    { "key": "KneeLeft", "name": "KneeLeft", "type": "Bone", "isBone": true, "parent": "LegLeft" },
+    { "key": "FootLeft", "name": "FootLeft", "type": "Bone", "isBone": true, "parent": "KneeLeft" },
+    { "key": "LegRight", "name": "LegRight", "type": "Bone", "isBone": true, "parent": "Hips" },
+    { "key": "KneeRight", "name": "KneeRight", "type": "Bone", "isBone": true, "parent": "LegRight" },
+    { "key": "FootRight", "name": "FootRight", "type": "Bone", "isBone": true, "parent": "KneeRight" },
+    { "key": "TorsoPivot", "name": "TorsoPivot", "type": "Bone", "isBone": true, "parent": "Hips" },
+    { "key": "ArmLeft", "name": "ArmLeft", "type": "Bone", "isBone": true, "parent": "TorsoPivot" },
+    { "key": "ElbowLeft", "name": "ElbowLeft", "type": "Bone", "isBone": true, "parent": "ArmLeft" },
+    { "key": "ArmRight", "name": "ArmRight", "type": "Bone", "isBone": true, "parent": "TorsoPivot" },
+    { "key": "ElbowRight", "name": "ElbowRight", "type": "Bone", "isBone": true, "parent": "ArmRight" },
+    { "key": "HeadPivot", "name": "HeadPivot", "type": "Bone", "isBone": true, "parent": "TorsoPivot" }
+  ]
+}

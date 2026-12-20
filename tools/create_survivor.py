@@ -266,10 +266,13 @@ nose.cap(nrows[-1], (0, 0.103, 1.655), one('HeadPivot'), TILES['skin'])
 parts.append(nose)
 
 # Hair: short thick chestnut hair swept up into a rounded top; tight on the sides and
-# back. Rim drops into a sideburn in front of the ear; the ear itself stays exposed.
-ANG_H = [22.5 * k for k in range(16)]
-RIM = [(0, 1.750), (22.5, 1.754), (45, 1.758), (67.5, 1.662), (90, 1.710),
-       (112.5, 1.682), (135, 1.664), (157.5, 1.658), (180, 1.654)]
+# back. Rim drops into a sideburn right in front of the ear; the ear itself stays exposed.
+# Fase final: sideburn moved to 78.75 deg (hugs the ear front edge) and lowered to the
+# lobe (1.646) so it joins the beard top; the column list stays at 16 (no extra tris).
+ANG_H = [0, 22.5, 45, 78.75, 90, 112.5, 135, 157.5, 180, 202.5, 225, 247.5, 270,
+         281.25, 315, 337.5]
+RIM = [(0, 1.750), (22.5, 1.754), (45, 1.752), (78.75, 1.646), (90, 1.704),
+       (112.5, 1.680), (135, 1.664), (157.5, 1.658), (180, 1.654)]
 HAIR_TOP = 1.836
 DOME_Z = 1.782
 
@@ -329,11 +332,16 @@ parts.append(hair)
 # Fase 1C cierre: bottom edge raised ~14 mm and the lower back corner (80-100 deg)
 # tapered inward toward the neck (chamfer), so the side reads as a wedge under the
 # jaw instead of a flat slab with a protruding corner.
+# Fase final: arranque trasero del borde superior subido hasta el lobulo de la oreja
+# (~1.643) para que la barba nazca a la altura de la patilla, sin cuña/pico por debajo
+# de la oreja; la esquina trasera se afina hacia la oreja con el chaflan de abajo.
 BEARD_A = [-100 + 20 * k for k in range(11)]
-BTOP = [(0, 1.607), (20, 1.616), (40, 1.642), (60, 1.670), (80, 1.646), (100, 1.620)]
+BTOP = [(0, 1.607), (20, 1.616), (40, 1.642), (60, 1.668), (80, 1.654), (100, 1.652)]
 # Fase 1C cierre: recortada ~14 mm (antes 1.532-1.606): en A la barba cuelga menos
 # respecto al cuello y deja ver una franja de piel sobre el cuello de la camiseta.
-BBOT = [(0, 1.547), (20, 1.549), (40, 1.559), (60, 1.575), (80, 1.596), (100, 1.614)]
+# Fase final: la esquina trasera sube hacia el lobulo (1.630 en 100 grados), de modo
+# que el borde trasero se afina hacia la oreja en vez de acabar en pico bajo ella.
+BBOT = [(0, 1.547), (20, 1.549), (40, 1.559), (60, 1.575), (80, 1.596), (100, 1.630)]
 BEARD_LOW = [(1.546, 0.014, 0.054, 0.072, 0.030),
              (1.568, 0.012, 0.064, 0.083, 0.048),
              (1.590, 0.008, 0.074, 0.094, 0.062),
@@ -373,10 +381,11 @@ def beard_pt(a, t, off):
     zb, zt = interp(BBOT, a), interp(BTOP, a)
     z = zb + (zt - zb) * t
     x, y, _z = beard_point(z, a, off)
-    # Fase 1C cierre: achaflana la esquina inferior trasera (80-100 deg, filas bajas)
-    # metiendo esos vertices hacia el cuello en vez de dejar un pico de losa.
+    # Fase final: afina el borde trasero hacia la oreja. En 80-100 grados los extremos
+    # (fila inferior y fila superior) entran hacia el cuello/oreja; el centro conserva
+    # volumen, asi que la esquina superior queda bajo el lobulo y no sobresale en pico.
     back = max(0.0, (abs(a) - 60.0) / 40.0)
-    pull = 0.30 * back * (1.0 - t) ** 1.3
+    pull = back * (0.40 * (1.0 - t) ** 1.3 + 0.22 * t ** 1.4)
     if pull > 0.0:
         cy = beard_at(z)[0]
         x *= 1.0 - pull
