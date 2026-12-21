@@ -7,6 +7,7 @@ vi.mock('../render/textures', () => {
     asphaltTexture: tex,
     ceilingTexture: tex,
     concreteTexture: tex,
+    grassTexture: tex,
     plasterTexture: tex,
     roofTileTexture: tex,
     woodFloorTexture: tex,
@@ -18,19 +19,22 @@ import { buildChunk, chunkCoordsAt, CHUNK_W } from './chunks';
 import { SPAWN, World } from './world';
 
 describe('Chunks', () => {
-  it('mapea SPAWN al chunk (0, 0) y mantiene 9 chunks activos al desplazarse', () => {
+  it('mapea SPAWN al chunk (0, 0) y mantiene activo solo el chunk central al desplazarse', () => {
     expect(chunkCoordsAt(SPAWN.x, SPAWN.z)).toEqual({ cx: 0, cz: 0 });
 
     const mats = new Materials();
     const world = new World(mats);
-    expect(world.activeChunkCount()).toBe(9);
+    // El prototipo está acotado al chunk central (ACTIVE_RADIUS = 0).
+    expect(world.activeChunkCount()).toBe(1);
     expect(world.updateChunks(SPAWN.x, SPAWN.z)).toBe(false);
+    expect(world.buildings.some((b) => b.def.id === 1)).toBe(true);
 
-    // Cruzar al chunk vecino (+1, 0)
+    // Cruzar al chunk vecino (+1, 0) cambia el chunk activo y sus edificios.
     const changed = world.updateChunks(SPAWN.x + CHUNK_W, SPAWN.z);
     expect(changed).toBe(true);
-    expect(world.activeChunkCount()).toBe(9);
-    expect(world.buildings.length).toBeGreaterThan(9);
+    expect(world.activeChunkCount()).toBe(1);
+    expect(world.buildings.length).toBeGreaterThan(0);
+    expect(world.buildings.every((b) => b.def.id >= 1000)).toBe(true);
   });
 
   it('genera el mismo chunk de forma determinista para las mismas coordenadas', () => {

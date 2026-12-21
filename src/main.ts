@@ -11,7 +11,7 @@ import { Market, Wallet } from './game/economy';
 import { CrimeTracker } from './game/crime';
 import { NpcManager } from './game/npc';
 import { NpcView } from './game/npcView';
-import { Vehicle } from './game/vehicle';
+import { footCollisionWorld, Vehicle } from './game/vehicle';
 
 const mount = document.getElementById('viewport');
 if (!mount) throw new Error('Falta #viewport en index.html');
@@ -102,6 +102,7 @@ new GLTFLoader().load(
 );
 const vehicle = new Vehicle(mats);
 scene.add(vehicle.root);
+const footWorld = footCollisionWorld(world, vehicle);
 
 // ------------------------------------------------------------ sistemas juego
 
@@ -334,7 +335,7 @@ function step(dt: number, now: number): void {
     player.position.set(vehicle.x, 0, vehicle.z);
     player.root.position.copy(player.position);
   } else {
-    player.update(dt, input, basis, world);
+    player.update(dt, input, basis, footWorld);
   }
   const px = player.position.x;
   const pz = player.position.z;
@@ -447,6 +448,7 @@ interface CtaApi {
     ghosts: number[];
     cam: [number, number, number];
     frustum: [number, number];
+    vehicle: { x: number; z: number; heading: number; speed: number; occupied: boolean };
   };
 }
 
@@ -476,6 +478,13 @@ const api: CtaApi = {
       step(dtMs / 1000, t);
     }
     renderer.render(scene, iso.camera);
+    // El reloj simulado de `advance` va por delante del real: refrescar el HUD
+    // aquí y devolver el reloj a `performance.now()` para que el siguiente
+    // fotograma real no herede un salto de tiempo ni un HUD atrasado.
+    updateHud(world.contains(player.position.x, player.position.z));
+    hudAt = performance.now();
+    frames = 0;
+    clock.last = hudAt;
   },
   drive(x: number, z: number, steps = 30): void {
     drive = { x, z, run: false };
@@ -526,6 +535,13 @@ const api: CtaApi = {
       ghosts: world.ghostIds,
       cam: [iso.camera.position.x, iso.camera.position.y, iso.camera.position.z],
       frustum: [iso.camera.left, iso.camera.right],
+      vehicle: {
+        x: vehicle.x,
+        z: vehicle.z,
+        heading: vehicle.heading,
+        speed: vehicle.speed,
+        occupied: vehicle.occupied,
+      },
     };
   },
 };

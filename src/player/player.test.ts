@@ -7,6 +7,7 @@ vi.mock('../render/textures', () => {
     asphaltTexture: tex,
     ceilingTexture: tex,
     concreteTexture: tex,
+    grassTexture: tex,
     plasterTexture: tex,
     roofTileTexture: tex,
     woodFloorTexture: tex,

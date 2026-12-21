@@ -4,6 +4,10 @@ import type { CollisionWorld } from '../player/player';
 
 export interface VehicleInput { throttle: number; steer: number; boost: boolean; brake: boolean }
 
+/** Huella del coche: tres círculos alineados con la carrocería (largo 4,1 m, ancho 1,9 m). */
+const FOOTPRINT_OFFSETS = [-1.1, 0, 1.1] as const;
+const FOOTPRINT_RADIUS = 0.95;
+
 /** Primer coche conducible del escenario de pruebas, con controles arcade. */
 export class Vehicle {
   readonly root = new THREE.Group();
@@ -58,6 +62,28 @@ export class Vehicle {
     return Math.hypot(this.x - x, this.z - z) <= 4.2;
   }
 
+  /** True si un círculo (x, z, radius) toca la carrocería en su pose actual. */
+  collides(x: number, z: number, radius: number): boolean {
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    for (const offset of FOOTPRINT_OFFSETS) {
+      const cx = this.x + sin * offset;
+      const cz = this.z + cos * offset;
+      if (Math.hypot(x - cx, z - cz) < radius + FOOTPRINT_RADIUS) return true;
+    }
+    return false;
+  }
+
+  /** True si la huella del coche choca con el mundo en la pose candidata. */
+  private blocked(x: number, z: number, heading: number, world: CollisionWorld): boolean {
+    const sin = Math.sin(heading);
+    const cos = Math.cos(heading);
+    for (const offset of FOOTPRINT_OFFSETS) {
+      if (world.collide(x + sin * offset, z + cos * offset, FOOTPRINT_RADIUS, 0)) return true;
+    }
+    return false;
+  }
+
   exit(world: CollisionWorld): { x: number; z: number } | null {
     if (!this.occupied || Math.abs(this.speed) > 0.35) return null;
     const sideX = Math.cos(this.heading) * 1.7;
@@ -101,7 +127,7 @@ export class Vehicle {
       const localZ = sin * dx + cos * dz;
       return Math.abs(localX) < 1.25 && Math.abs(localZ) < 2.35;
     });
-    if (!world.collide(nx, nz, 1.12, 0) && !hitsPedestrian) {
+    if (!this.blocked(nx, nz, this.heading, world) && !hitsPedestrian) {
       this.x = nx;
       this.z = nz;
     } else {
@@ -115,4 +141,18 @@ export class Vehicle {
     this.root.position.set(this.x, 0, this.z);
     this.root.rotation.y = this.heading;
   }
+}
+
+/**
+ * Mundo de colisión para el jugador a pie: el mundo más la carrocería del
+ * coche aparcado (cuando no lo está conduciendo el propio jugador).
+ */
+export function footCollisionWorld(world: CollisionWorld, vehicle: Vehicle): CollisionWorld {
+  return {
+    collide: (x, z, radius, floor) =>
+      world.collide(x, z, radius, floor) || (floor === 0 && !vehicle.occupied && vehicle.collides(x, z, radius)),
+    stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
+    contains: (x, z) => world.contains(x, z),
+    maxFloorAt: (x, z) => world.maxFloorAt(x, z),
+  };
 }
