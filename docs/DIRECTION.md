@@ -54,6 +54,17 @@ retirada en Steam; se usa como referencia descriptiva, no como dependencia.
   juego anima cabeza, torso, brazos y piernas desde esos pivotes. La orientación
   inicial enseña la espalda al jugador, siguiendo la referencia compartida.
 
+## Controles
+
+La especificación de controles la fijó el usuario el 21-dic-2026 y vive en
+[CONTROLS.md](CONTROLS.md): `W` `A` `S` `D` para moverse, `F` para la interacción
+contextual (subirse al coche, abrir puertas, coger armas, etc.), click izquierdo
+para pegar/disparar, click derecho para cubrirse/apuntar, `Espacio` para
+saltar/escalar obstáculo, `Shift` para sprint, rueda del ratón para zoom y, más
+tarde y cuando el juego esté preparado, `Q`/`E` para girar la cámara en el eje X.
+Cualquier cambio de controles en el código debe cumplirla o actualizarla
+explícitamente; la tabla de qué hace hoy el código está en ese mismo documento.
+
 ## Decisiones pendientes
 
 - Zona inicial: casco antiguo, ensanche u otra zona de Cáceres.
