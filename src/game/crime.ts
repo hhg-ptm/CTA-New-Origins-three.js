@@ -1,4 +1,10 @@
-export type CrimeKind = 'trespass' | 'theft' | 'vandalism' | 'assault';
+export type CrimeKind =
+  | 'trespass'
+  | 'theft'
+  | 'vandalism'
+  | 'assault'
+  | 'gunfire'
+  | 'illegal_weapon';
 
 export interface CrimeRecord {
   kind: CrimeKind;
@@ -14,6 +20,10 @@ const BASE_HEAT: Record<CrimeKind, number> = {
   theft: 24,
   vandalism: 18,
   assault: 40,
+  gunfire: 22,
+  // 45 deja la búsqueda en nivel 2 el tiempo suficiente para que la policía
+  // pueda llegar a confiscar antes de que el decaimiento la baje de 30.
+  illegal_weapon: 45,
 };
 
 export class CrimeTracker {

@@ -1,4 +1,4 @@
-export type ItemCategory = 'supply' | 'tool' | 'loot' | 'key';
+export type ItemCategory = 'supply' | 'tool' | 'loot' | 'key' | 'weapon' | 'ammo';
 
 export interface ItemDef {
   id: string;
@@ -12,6 +12,8 @@ export interface ItemDef {
 export interface InventorySlot {
   item: ItemDef;
   qty: number;
+  /** Datos de la instancia (p. ej. serie y legalidad de un arma). */
+  meta?: Readonly<Record<string, unknown>>;
 }
 
 export class Inventory {
@@ -34,8 +36,18 @@ export class Inventory {
     return this.slots.get(itemId)?.qty ?? 0;
   }
 
+  slot(itemId: string): InventorySlot | undefined {
+    const slot = this.slots.get(itemId);
+    if (!slot) return undefined;
+    return { item: slot.item, qty: slot.qty, ...(slot.meta ? { meta: { ...slot.meta } } : {}) };
+  }
+
   items(): InventorySlot[] {
-    return [...this.slots.values()].map((s) => ({ item: s.item, qty: s.qty }));
+    return [...this.slots.values()].map((s) => ({
+      item: s.item,
+      qty: s.qty,
+      ...(s.meta ? { meta: { ...s.meta } } : {}),
+    }));
   }
 
   canAdd(item: ItemDef, qty = 1): boolean {
@@ -44,13 +56,13 @@ export class Inventory {
     return this.totalWeight() + item.weightKg * qty <= this.maxWeightKg + 1e-6;
   }
 
-  add(item: ItemDef, qty = 1): boolean {
+  add(item: ItemDef, qty = 1, meta?: Readonly<Record<string, unknown>>): boolean {
     if (!this.canAdd(item, qty)) return false;
     const existing = this.slots.get(item.id);
     if (existing) {
       existing.qty += qty;
     } else {
-      this.slots.set(item.id, { item, qty });
+      this.slots.set(item.id, meta ? { item, qty, meta: { ...meta } } : { item, qty });
     }
     return true;
   }

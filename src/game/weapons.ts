@@ -1,0 +1,554 @@
+import type { CollisionWorld } from '../player/player';
+import { Market, Wallet } from './economy';
+import type { Inventory, ItemDef } from './inventory';
+import type { NpcAgent } from './npc';
+
+export type WeaponType = 'melee' | 'firearm';
+
+export interface WeaponDef extends ItemDef {
+  category: 'weapon';
+  stackable: false;
+  weaponType: WeaponType;
+  /** Daño por impacto (en escopeta, por perdigón). */
+  damage: number;
+  /** Alcance cuerpo a cuerpo o distancia máxima de la bala, en metros. */
+  range: number;
+  cooldownMs: number;
+  /** Desviación máxima (radianes) de cada disparo sin apuntar. */
+  spreadRad: number;
+  /** Desviación máxima con click derecho mantenido. */
+  aimSpreadRad: number;
+  pellets: number;
+  ammoId?: string;
+  /** Solo las armas de la tienda se venden legalmente y quedan registradas. */
+  shop: boolean;
+  twoHanded: boolean;
+  description: string;
+}
+
+export interface AmmoDef extends ItemDef {
+  category: 'ammo';
+  stackable: true;
+  /** Unidades por caja que vende la armería. */
+  packSize: number;
+}
+
+export const WEAPON_CATALOG: readonly WeaponDef[] = [
+  {
+    id: 'knife',
+    name: 'Cuchillo de monte',
+    weightKg: 0.5,
+    baseValue: 25,
+    stackable: false,
+    category: 'weapon',
+    weaponType: 'melee',
+    damage: 28,
+    range: 2.0,
+    cooldownMs: 420,
+    spreadRad: 0,
+    aimSpreadRad: 0,
+    pellets: 1,
+    shop: true,
+    twoHanded: false,
+    description: 'Cuerpo a cuerpo, rápido y ligero.',
+  },
+  {
+    id: 'bat',
+    name: 'Bate de béisbol',
+    weightKg: 1.4,
+    baseValue: 45,
+    stackable: false,
+    category: 'weapon',
+    weaponType: 'melee',
+    damage: 45,
+    range: 2.3,
+    cooldownMs: 700,
+    spreadRad: 0,
+    aimSpreadRad: 0,
+    pellets: 1,
+    shop: true,
+    twoHanded: true,
+    description: 'Contundente y de mayor alcance.',
+  },
+  {
+    id: 'pistol',
+    name: 'Pistola 9 mm',
+    weightKg: 1.1,
+    baseValue: 140,
+    stackable: false,
+    category: 'weapon',
+    weaponType: 'firearm',
+    damage: 34,
+    range: 18,
+    cooldownMs: 320,
+    spreadRad: 0.055,
+    aimSpreadRad: 0.015,
+    pellets: 1,
+    ammoId: 'ammo_9mm',
+    shop: true,
+    twoHanded: false,
+    description: 'Equilibrada a media distancia.',
+  },
+  {
+    id: 'shotgun',
+    name: 'Escopeta recortada',
+    weightKg: 2.6,
+    baseValue: 320,
+    stackable: false,
+    category: 'weapon',
+    weaponType: 'firearm',
+    damage: 15,
+    range: 11,
+    cooldownMs: 900,
+    spreadRad: 0.24,
+    aimSpreadRad: 0.14,
+    pellets: 7,
+    ammoId: 'ammo_shells',
+    shop: true,
+    twoHanded: true,
+    description: 'Siete perdigones por disparo; devastadora de cerca.',
+  },
+  {
+    id: 'smg',
+    name: 'Subfusil',
+    weightKg: 2.4,
+    baseValue: 480,
+    stackable: false,
+    category: 'weapon',
+    weaponType: 'firearm',
+    damage: 20,
+    range: 15,
+    cooldownMs: 110,
+    spreadRad: 0.09,
+    aimSpreadRad: 0.04,
+    pellets: 1,
+    ammoId: 'ammo_9mm',
+    shop: true,
+    twoHanded: true,
+    description: 'Cadencia alta; gasta mucha munición.',
+  },
+  {
+    id: 'pistol_unregistered',
+    name: 'Pistola 9 mm (sin registrar)',
+    weightKg: 1.1,
+    baseValue: 140,
+    stackable: false,
+    category: 'weapon',
+    weaponType: 'firearm',
+    damage: 34,
+    range: 18,
+    cooldownMs: 320,
+    spreadRad: 0.06,
+    aimSpreadRad: 0.018,
+    pellets: 1,
+    ammoId: 'ammo_9mm',
+    shop: false,
+    twoHanded: false,
+    description: 'Arma fuera de registro: poseerla es ilegal.',
+  },
+];
+
+export const AMMO_CATALOG: readonly AmmoDef[] = [
+  {
+    id: 'ammo_9mm',
+    name: 'Munición 9 mm',
+    weightKg: 0.012,
+    baseValue: 1,
+    stackable: true,
+    category: 'ammo',
+    packSize: 12,
+  },
+  {
+    id: 'ammo_shells',
+    name: 'Cartuchos del 12',
+    weightKg: 0.03,
+    baseValue: 2,
+    stackable: true,
+    category: 'ammo',
+    packSize: 6,
+  },
+];
+
+const WEAPONS_BY_ID = new Map(WEAPON_CATALOG.map((weapon) => [weapon.id, weapon]));
+const AMMO_BY_ID = new Map(AMMO_CATALOG.map((ammo) => [ammo.id, ammo]));
+
+export const SHOP_WEAPONS: readonly WeaponDef[] = WEAPON_CATALOG.filter((weapon) => weapon.shop);
+export const UNREGISTERED_PISTOL: WeaponDef = WEAPONS_BY_ID.get('pistol_unregistered')!;
+
+export function weaponById(id: string): WeaponDef | null {
+  return WEAPONS_BY_ID.get(id) ?? null;
+}
+
+export function ammoById(id: string | undefined): AmmoDef | null {
+  return id ? AMMO_BY_ID.get(id) ?? null : null;
+}
+
+/** Precio de una caja de munición (baseValue es el precio por unidad). */
+export function ammoPackPrice(ammo: AmmoDef, market: Market): number {
+  return market.buyPrice(ammo) * ammo.packSize;
+}
+
+// ------------------------------------------------------------------ registro
+
+export interface LicenseRecord {
+  serial: string;
+  weaponId: string;
+  weaponName: string;
+  issuedAtSec: number;
+}
+
+/**
+ * Registro oficial de la armería. Solo las armas compradas aquí tienen una
+ * licencia activa; cualquier otra arma que lleve el jugador es ilegal.
+ */
+export class WeaponRegistry {
+  private nextSerial = 1;
+  private readonly records = new Map<string, LicenseRecord>();
+
+  register(weapon: WeaponDef, atSec = 0): LicenseRecord {
+    const serial = `L-${String(this.nextSerial).padStart(4, '0')}`;
+    this.nextSerial += 1;
+    const record: LicenseRecord = {
+      serial,
+      weaponId: weapon.id,
+      weaponName: weapon.name,
+      issuedAtSec: atSec,
+    };
+    this.records.set(serial, record);
+    return record;
+  }
+
+  revoke(serial: string): boolean {
+    return this.records.delete(serial);
+  }
+
+  isLegal(serial: string | undefined): boolean {
+    return Boolean(serial) && this.records.has(serial!);
+  }
+
+  list(): LicenseRecord[] {
+    return [...this.records.values()].map((record) => ({ ...record }));
+  }
+
+  get count(): number {
+    return this.records.size;
+  }
+}
+
+// -------------------------------------------------------------------- arsenal
+
+export interface OwnedWeapon {
+  weapon: WeaponDef;
+  serial: string;
+  legal: boolean;
+  equipped: boolean;
+}
+
+export class Arsenal {
+  equippedId: string | null = null;
+  private readyAtMs = 0;
+
+  constructor(private readonly registry: WeaponRegistry) {}
+
+  owned(inv: Inventory): OwnedWeapon[] {
+    const result: OwnedWeapon[] = [];
+    for (const slot of inv.items()) {
+      if (slot.item.category !== 'weapon') continue;
+      const weapon = WEAPONS_BY_ID.get(slot.item.id) ?? (slot.item as WeaponDef);
+      const serial = typeof slot.meta?.serial === 'string' ? slot.meta.serial : '';
+      const legal = slot.meta?.legal === true && this.registry.isLegal(serial);
+      result.push({ weapon, serial, legal, equipped: this.equippedId === weapon.id });
+    }
+    return result;
+  }
+
+  equipped(inv: Inventory): OwnedWeapon | null {
+    if (!this.equippedId) return null;
+    return this.owned(inv).find((entry) => entry.weapon.id === this.equippedId) ?? null;
+  }
+
+  equip(inv: Inventory, weaponId: string): boolean {
+    if (!this.owned(inv).some((entry) => entry.weapon.id === weaponId)) return false;
+    this.equippedId = weaponId;
+    return true;
+  }
+
+  /** Elige el arma `index` (0..3) de las que lleva el jugador; si no hay, guarda la actual. */
+  selectSlot(inv: Inventory, index: number): OwnedWeapon | null {
+    const owned = this.owned(inv);
+    const target = owned[index];
+    if (!target) {
+      this.holster();
+      return null;
+    }
+    this.equippedId = target.weapon.id;
+    return { ...target, equipped: true };
+  }
+
+  holster(): void {
+    this.equippedId = null;
+  }
+
+  /** Quita el arma equipada si ya no está en el inventario. */
+  prune(inv: Inventory): void {
+    if (this.equippedId && !inv.slot(this.equippedId)) this.equippedId = null;
+  }
+
+  ready(nowMs: number): boolean {
+    return nowMs >= this.readyAtMs;
+  }
+
+  nextReadyAt(): number {
+    return this.readyAtMs;
+  }
+
+  markAttack(nowMs: number, cooldownMs: number): void {
+    this.readyAtMs = nowMs + cooldownMs;
+  }
+}
+
+// ------------------------------------------------------------- transacciones
+
+export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money' | 'weight';
+
+export interface ShopPurchase {
+  ok: boolean;
+  reason?: ShopPurchaseFailure;
+  serial?: string;
+  record?: LicenseRecord;
+  price?: number;
+}
+
+/** Compra un arma en la armería: registra la licencia y la marca como legal. */
+export function buyShopWeapon(
+  wallet: Wallet,
+  inv: Inventory,
+  market: Market,
+  registry: WeaponRegistry,
+  weapon: WeaponDef,
+  atSec = 0,
+): ShopPurchase {
+  if (!weapon.shop) return { ok: false, reason: 'not-for-sale' };
+  const price = market.buyPrice(weapon);
+  if (inv.slot(weapon.id)) return { ok: false, reason: 'owned', price };
+  if (!wallet.canAfford(price)) return { ok: false, reason: 'money', price };
+  if (!inv.canAdd(weapon, 1)) return { ok: false, reason: 'weight', price };
+  wallet.spend(price);
+  const record = registry.register(weapon, atSec);
+  inv.add(weapon, 1, { serial: record.serial, legal: true });
+  return { ok: true, serial: record.serial, record, price };
+}
+
+export interface ShopSale {
+  ok: boolean;
+  reason?: 'missing' | 'unregistered';
+  price?: number;
+  serial?: string;
+}
+
+/** La armería solo recompra armas con licencia activa; las ilegales no se aceptan. */
+export function sellRegisteredWeapon(
+  wallet: Wallet,
+  inv: Inventory,
+  market: Market,
+  registry: WeaponRegistry,
+  weaponId: string,
+): ShopSale {
+  const slot = inv.slot(weaponId);
+  if (!slot || slot.item.category !== 'weapon') return { ok: false, reason: 'missing' };
+  const serial = typeof slot.meta?.serial === 'string' ? slot.meta.serial : '';
+  if (slot.meta?.legal !== true || !registry.isLegal(serial)) return { ok: false, reason: 'unregistered' };
+  const weapon = WEAPONS_BY_ID.get(weaponId) ?? (slot.item as WeaponDef);
+  const price = market.sellPrice(weapon);
+  inv.remove(weaponId, 1);
+  registry.revoke(serial);
+  wallet.earn(price);
+  return { ok: true, price, serial };
+}
+
+/** Compra una caja de munición (no requiere licencia). */
+export function buyAmmoPack(
+  wallet: Wallet,
+  inv: Inventory,
+  market: Market,
+  ammo: AmmoDef,
+): boolean {
+  const price = ammoPackPrice(ammo, market);
+  if (!wallet.canAfford(price) || !inv.canAdd(ammo, ammo.packSize)) return false;
+  wallet.spend(price);
+  return inv.add(ammo, ammo.packSize);
+}
+
+/** Añade un arma encontrada (sin registro) al inventario. */
+export function addIllegalWeapon(inv: Inventory, weapon: WeaponDef): boolean {
+  return inv.add(weapon, 1, { serial: '', legal: false });
+}
+
+/** Quita todas las armas sin licencia activa; devuelve sus nombres. */
+export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistry): WeaponDef[] {
+  const taken: WeaponDef[] = [];
+  for (const entry of inv.items()) {
+    if (entry.item.category !== 'weapon') continue;
+    const serial = typeof entry.meta?.serial === 'string' ? entry.meta.serial : '';
+    const legal = entry.meta?.legal === true && registry.isLegal(serial);
+    if (legal) continue;
+    if (inv.remove(entry.item.id, entry.qty)) {
+      taken.push(WEAPONS_BY_ID.get(entry.item.id) ?? (entry.item as WeaponDef));
+    }
+  }
+  return taken;
+}
+
+// -------------------------------------------------------------------- combate
+
+export interface ShotOptions {
+  ox: number;
+  oz: number;
+  dirX: number;
+  dirZ: number;
+  spreadRad: number;
+  pellets: number;
+  range: number;
+  damage: number;
+  floor: number;
+  world: Pick<CollisionWorld, 'collide'>;
+  agents: readonly NpcAgent[];
+  rng?: () => number;
+  /** Radio del cuerpo de los NPC para el impacto. */
+  targetRadius?: number;
+}
+
+export interface ShotPellet {
+  angle: number;
+  dx: number;
+  dz: number;
+  endX: number;
+  endZ: number;
+  hitAgent: NpcAgent | null;
+  hitWall: boolean;
+  distance: number;
+}
+
+export interface ShotOutcome {
+  pellets: ShotPellet[];
+  damageByAgent: Map<NpcAgent, number>;
+  hitCount: number;
+}
+
+/** Distancia al primer obstáculo del mundo sobre el rayo horizontal. */
+export function firstWallDistance(
+  world: Pick<CollisionWorld, 'collide'>,
+  ox: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  maxRange: number,
+  floor: number,
+): number {
+  const step = 0.15;
+  for (let d = step; d < maxRange; d += step) {
+    if (world.collide(ox + dx * d, oz + dz * d, 0.05, floor)) return d;
+  }
+  return maxRange;
+}
+
+/** Intersección rayo-círculo en el plano XZ; devuelve la distancia o null. */
+export function rayCircleT(
+  ox: number,
+  oz: number,
+  dx: number,
+  dz: number,
+  cx: number,
+  cz: number,
+  radius: number,
+): number | null {
+  const fx = cx - ox;
+  const fz = cz - oz;
+  const along = fx * dx + fz * dz;
+  if (along < 0) return null;
+  const perpSq = fx * fx + fz * fz - along * along;
+  const rSq = radius * radius;
+  if (perpSq > rSq) return null;
+  return Math.max(0, along - Math.sqrt(rSq - perpSq));
+}
+
+/**
+ * Resuelve un disparo completo (perdigones incluidos): cada proyectil se para
+ * en el primer NPC vivo de su misma planta o en el primer muro del mundo.
+ */
+export function resolveShot(options: ShotOptions): ShotOutcome {
+  const rng = options.rng ?? Math.random;
+  const len = Math.hypot(options.dirX, options.dirZ) || 1;
+  const dirX = options.dirX / len;
+  const dirZ = options.dirZ / len;
+  const targetRadius = options.targetRadius ?? 0.3;
+  const pellets: ShotPellet[] = [];
+  const damageByAgent = new Map<NpcAgent, number>();
+  let hitCount = 0;
+
+  for (let i = 0; i < options.pellets; i += 1) {
+    const angle = options.spreadRad > 0 ? (rng() * 2 - 1) * options.spreadRad : 0;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const dx = dirX * cos - dirZ * sin;
+    const dz = dirX * sin + dirZ * cos;
+    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor);
+    let hitAgent: NpcAgent | null = null;
+    let bestT = wallDist;
+    for (const agent of options.agents) {
+      if (!agent.active || !agent.alive || agent.floor !== options.floor) continue;
+      const t = rayCircleT(options.ox, options.oz, dx, dz, agent.x, agent.z, targetRadius);
+      if (t !== null && t < bestT) {
+        bestT = t;
+        hitAgent = agent;
+      }
+    }
+    const hitWall = hitAgent === null && bestT < options.range;
+    pellets.push({
+      angle,
+      dx,
+      dz,
+      endX: options.ox + dx * bestT,
+      endZ: options.oz + dz * bestT,
+      hitAgent,
+      hitWall,
+      distance: bestT,
+    });
+    if (hitAgent) {
+      hitCount += 1;
+      damageByAgent.set(hitAgent, (damageByAgent.get(hitAgent) ?? 0) + options.damage);
+    }
+  }
+
+  return { pellets, damageByAgent, hitCount };
+}
+
+/** Objetivo cuerpo a cuerpo más cercano dentro del cono de golpe. */
+export function findMeleeTarget(
+  agents: readonly NpcAgent[],
+  px: number,
+  pz: number,
+  dirX: number,
+  dirZ: number,
+  range: number,
+  floor: number,
+  coneCos = 0.35,
+): NpcAgent | null {
+  const len = Math.hypot(dirX, dirZ) || 1;
+  const dx = dirX / len;
+  const dz = dirZ / len;
+  let target: NpcAgent | null = null;
+  let best = Number.POSITIVE_INFINITY;
+  for (const agent of agents) {
+    if (!agent.active || !agent.alive || agent.floor !== floor) continue;
+    const ax = agent.x - px;
+    const az = agent.z - pz;
+    const dist = Math.hypot(ax, az);
+    if (dist > range + 0.25 || dist >= best) continue;
+    const facing = dist < 0.45 ? 1 : (ax * dx + az * dz) / dist;
+    if (facing < coneCos) continue;
+    target = agent;
+    best = dist;
+  }
+  return target;
+}

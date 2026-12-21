@@ -1,0 +1,294 @@
+import { describe, expect, it } from 'vitest';
+import { CrimeTracker } from './crime';
+import { Market, Wallet } from './economy';
+import { Inventory } from './inventory';
+import { NpcManager } from './npc';
+import {
+  AMMO_CATALOG,
+  Arsenal,
+  SHOP_WEAPONS,
+  UNREGISTERED_PISTOL,
+  WeaponRegistry,
+  addIllegalWeapon,
+  ammoById,
+  ammoPackPrice,
+  buyAmmoPack,
+  buyShopWeapon,
+  confiscateIllegalWeapons,
+  findMeleeTarget,
+  firstWallDistance,
+  rayCircleT,
+  resolveShot,
+  sellRegisteredWeapon,
+  weaponById,
+} from './weapons';
+
+const PISTOL = weaponById('pistol')!;
+const SHOTGUN = weaponById('shotgun')!;
+const KNIFE = weaponById('knife')!;
+const AMMO_9MM = ammoById('ammo_9mm')!;
+
+function openShop(money = 500, capacity = 20) {
+  const wallet = new Wallet(money);
+  const inv = new Inventory(capacity);
+  const market = new Market();
+  const registry = new WeaponRegistry();
+  return { wallet, inv, market, registry };
+}
+
+describe('catálogo de armas', () => {
+  it('vende solo armas legales en la armería y deja fuera la pistola sin registrar', () => {
+    expect(SHOP_WEAPONS.map((w) => w.id)).toEqual(['knife', 'bat', 'pistol', 'shotgun', 'smg']);
+    expect(SHOP_WEAPONS.every((w) => w.shop)).toBe(true);
+    expect(UNREGISTERED_PISTOL.shop).toBe(false);
+    expect(weaponById('no-existe')).toBeNull();
+    expect(ammoById('ammo_9mm')?.packSize).toBe(12);
+    expect(ammoById(undefined)).toBeNull();
+  });
+});
+
+describe('registro y arsenal', () => {
+  it('emite series correlativas, consulta licencias y revoca', () => {
+    const registry = new WeaponRegistry();
+    const first = registry.register(PISTOL, 12);
+    const second = registry.register(SHOTGUN, 30);
+    expect(first.serial).toBe('L-0001');
+    expect(second.serial).toBe('L-0002');
+    expect(registry.count).toBe(2);
+    expect(registry.isLegal(first.serial)).toBe(true);
+    expect(registry.isLegal('L-9999')).toBe(false);
+    expect(registry.isLegal(undefined)).toBe(false);
+    expect(registry.list().map((r) => r.weaponId)).toEqual(['pistol', 'shotgun']);
+    expect(registry.revoke(first.serial)).toBe(true);
+    expect(registry.revoke(first.serial)).toBe(false);
+    expect(registry.isLegal(first.serial)).toBe(false);
+  });
+
+  it('equipa, alterna por ranura, guarda y poda armas que ya no están en el inventario', () => {
+    const { wallet, inv, market, registry } = openShop();
+    const arsenal = new Arsenal(registry);
+    buyShopWeapon(wallet, inv, market, registry, KNIFE);
+    buyShopWeapon(wallet, inv, market, registry, PISTOL);
+
+    expect(arsenal.selectSlot(inv, 0)?.weapon.id).toBe('knife');
+    expect(arsenal.equipped(inv)?.weapon.id).toBe('knife');
+    expect(arsenal.selectSlot(inv, 1)?.weapon.id).toBe('pistol');
+    expect(arsenal.equipped(inv)?.legal).toBe(true);
+    expect(arsenal.selectSlot(inv, 5)).toBeNull();
+    expect(arsenal.equippedId).toBeNull();
+    expect(arsenal.equip(inv, 'knife')).toBe(true);
+    expect(arsenal.equip(inv, 'shotgun')).toBe(false);
+
+    inv.remove('knife', 1);
+    arsenal.prune(inv);
+    expect(arsenal.equippedId).toBeNull();
+    expect(arsenal.equip(inv, 'knife')).toBe(false);
+  });
+});
+
+describe('transacciones de la armería', () => {
+  it('comprar registra licencia, cobra y guarda la serie en el inventario', () => {
+    const { wallet, inv, market, registry } = openShop(200);
+    const result = buyShopWeapon(wallet, inv, market, registry, PISTOL, 50);
+    expect(result.ok).toBe(true);
+    expect(result.serial).toBe('L-0001');
+    expect(result.price).toBe(140);
+    expect(wallet.balance).toBe(60);
+    expect(registry.isLegal('L-0001')).toBe(true);
+    expect(inv.slot('pistol')?.meta).toEqual({ serial: 'L-0001', legal: true });
+
+    const arsenal = new Arsenal(registry);
+    expect(arsenal.owned(inv)).toEqual([
+      { weapon: PISTOL, serial: 'L-0001', legal: true, equipped: false },
+    ]);
+
+    // No se puede comprar dos veces la misma arma ni sin dinero.
+    expect(buyShopWeapon(wallet, inv, market, registry, PISTOL).reason).toBe('owned');
+    expect(buyShopWeapon(wallet, inv, market, registry, SHOTGUN).reason).toBe('money');
+    // La pistola sin registrar no está a la venta.
+    expect(buyShopWeapon(wallet, inv, market, registry, UNREGISTERED_PISTOL).reason).toBe('not-for-sale');
+  });
+
+  it('rechaza la compra si el inventario no puede con el peso', () => {
+    const { wallet, inv, market, registry } = openShop(500, 2.0);
+    expect(buyShopWeapon(wallet, inv, market, registry, SHOTGUN).reason).toBe('weight');
+    expect(wallet.balance).toBe(500);
+    expect(registry.count).toBe(0);
+  });
+
+  it('vender solo acepta armas con licencia activa y revoca la serie', () => {
+    const { wallet, inv, market, registry } = openShop(200);
+    buyShopWeapon(wallet, inv, market, registry, PISTOL);
+    const sale = sellRegisteredWeapon(wallet, inv, market, registry, 'pistol');
+    expect(sale).toEqual({ ok: true, price: 91, serial: 'L-0001' });
+    expect(inv.slot('pistol')).toBeUndefined();
+    expect(registry.isLegal('L-0001')).toBe(false);
+    expect(wallet.balance).toBe(60 + 91);
+
+    // Un arma sin registrar no se puede vender.
+    addIllegalWeapon(inv, UNREGISTERED_PISTOL);
+    expect(sellRegisteredWeapon(wallet, inv, market, registry, 'pistol_unregistered')).toEqual({
+      ok: false,
+      reason: 'unregistered',
+    });
+    expect(inv.slot('pistol_unregistered')).toBeDefined();
+    expect(sellRegisteredWeapon(wallet, inv, market, registry, 'pistol')).toEqual({ ok: false, reason: 'missing' });
+  });
+
+  it('vende cajas de munición completas y cobra su precio', () => {
+    const { wallet, inv, market } = openShop(50);
+    expect(ammoPackPrice(AMMO_9MM, market)).toBe(12);
+    expect(buyAmmoPack(wallet, inv, market, AMMO_9MM)).toBe(true);
+    expect(inv.count('ammo_9mm')).toBe(12);
+    expect(wallet.balance).toBe(38);
+    expect(buyAmmoPack(new Wallet(5), new Inventory(20), market, AMMO_9MM)).toBe(false);
+    expect(AMMO_CATALOG.some((a) => a.id === 'ammo_shells' && a.packSize === 6)).toBe(true);
+  });
+});
+
+describe('armas ilegales', () => {
+  it('marca como ilegal el arma encontrada y la confisca sin tocar las legales', () => {
+    const { wallet, inv, market, registry } = openShop(200);
+    buyShopWeapon(wallet, inv, market, registry, PISTOL);
+    addIllegalWeapon(inv, UNREGISTERED_PISTOL);
+    const arsenal = new Arsenal(registry);
+    const owned = arsenal.owned(inv);
+    expect(owned.find((o) => o.weapon.id === 'pistol')?.legal).toBe(true);
+    const illegal = owned.find((o) => o.weapon.id === 'pistol_unregistered');
+    expect(illegal).toMatchObject({ legal: false, serial: '' });
+
+    const taken = confiscateIllegalWeapons(inv, registry);
+    expect(taken.map((w) => w.id)).toEqual(['pistol_unregistered']);
+    expect(inv.slot('pistol_unregistered')).toBeUndefined();
+    expect(inv.slot('pistol')).toBeDefined();
+  });
+
+  it('el inventario devuelve copias del meta para que no se altere la licencia desde fuera', () => {
+    const { wallet, inv, market, registry } = openShop(200);
+    buyShopWeapon(wallet, inv, market, registry, PISTOL);
+    const slot = inv.slot('pistol')!;
+    (slot.meta as Record<string, unknown>).legal = false;
+    expect(inv.slot('pistol')?.meta?.legal).toBe(true);
+  });
+});
+
+describe('resolución de disparos y golpes', () => {
+  it('rayCircleT detecta impactos frontales y descarta los que quedan detrás', () => {
+    expect(rayCircleT(0, 0, 1, 0, 5, 0, 0.3)).toBeCloseTo(4.7, 5);
+    expect(rayCircleT(0, 0, 1, 0, 5, 0.5, 0.3)).toBeNull();
+    expect(rayCircleT(0, 0, 1, 0, -5, 0, 0.3)).toBeNull();
+  });
+
+  it('firstWallDistance se detiene en el primer muro del mundo', () => {
+    const world = { collide: (x: number) => x >= 3 };
+    // Pasos de 0,15 m: el primer punto que colisiona es 3,15.
+    expect(firstWallDistance(world, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3.15, 6);
+    expect(firstWallDistance({ collide: () => false }, 0, 0, 1, 0, 10, 0)).toBe(10);
+  });
+
+  it('un disparo acierta al primer NPC de su planta y los muros lo bloquean', () => {
+    const npcs = new NpcManager();
+    const front = npcs.spawn(1, [{ x: 2, z: 0 }]);
+    const behind = npcs.spawn(2, [{ x: 6, z: 0 }]);
+    const upstairs = npcs.spawn(3, [{ x: 2.5, z: 0.05 }], 1);
+    const world = { collide: (x: number) => x >= 4 };
+
+    const outcome = resolveShot({
+      ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0, pellets: 1, range: 18, damage: 34,
+      floor: 0, world, agents: npcs.agents, rng: () => 0.5,
+    });
+    expect(outcome.hitCount).toBe(1);
+    expect(outcome.pellets[0]?.hitAgent).toBe(front);
+    expect(outcome.pellets[0]?.hitWall).toBe(false);
+    expect(outcome.pellets[0]?.distance).toBeCloseTo(1.7, 5);
+    expect(outcome.damageByAgent.get(front)).toBe(34);
+    expect(outcome.damageByAgent.has(behind)).toBe(false);
+    expect(outcome.damageByAgent.has(upstairs)).toBe(false);
+
+    // Sin el NPC delantero, el muro de x=4 protege al que está detrás.
+    npcs.damageAgent(front, 100);
+    const blocked = resolveShot({
+      ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0, pellets: 1, range: 18, damage: 34,
+      floor: 0, world, agents: npcs.agents, rng: () => 0.5,
+    });
+    expect(blocked.hitCount).toBe(0);
+    expect(blocked.pellets[0]?.hitWall).toBe(true);
+    expect(blocked.pellets[0]?.distance).toBeCloseTo(4.05, 6);
+  });
+
+  it('la escopeta reparte perdigones y acumula el daño por NPC', () => {
+    const npcs = new NpcManager();
+    const close = npcs.spawn(1, [{ x: 1.2, z: 0 }]);
+    const open = { collide: () => false };
+    const outcome = resolveShot({
+      ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: SHOTGUN.spreadRad, pellets: SHOTGUN.pellets,
+      range: SHOTGUN.range, damage: SHOTGUN.damage, floor: 0, world: open, agents: npcs.agents, rng: () => 0.5,
+    });
+    expect(outcome.pellets).toHaveLength(7);
+    expect(outcome.hitCount).toBe(7);
+    expect(outcome.damageByAgent.get(close)).toBe(105);
+  });
+
+  it('una dispersión mayor desvía los perdigones con el generador dado', () => {
+    const npcs = new NpcManager();
+    const outcome = resolveShot({
+      ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0.5, pellets: 1, range: 10, damage: 10,
+      floor: 0, world: { collide: () => false }, agents: npcs.agents, rng: () => 0,
+    });
+    const pellet = outcome.pellets[0]!;
+    expect(pellet.angle).toBeCloseTo(-0.5, 6);
+    expect(Math.atan2(pellet.dz, pellet.dx)).toBeCloseTo(-0.5, 6);
+  });
+
+  it('el cuerpo a cuerpo elige al NPC vivo más cercano dentro del cono y la planta', () => {
+    const npcs = new NpcManager();
+    const near = npcs.spawn(1, [{ x: 1, z: 0 }]);
+    const far = npcs.spawn(2, [{ x: 2, z: 0 }]);
+    const behind = npcs.spawn(3, [{ x: -1, z: 0 }]);
+    const upstairs = npcs.spawn(4, [{ x: 0.8, z: 0 }], 1);
+    const dead = npcs.spawn(5, [{ x: 0.6, z: 0 }]);
+    npcs.damageAgent(dead, 100);
+
+    expect(findMeleeTarget(npcs.agents, 0, 0, 1, 0, 2.2, 0)).toBe(near);
+    expect(findMeleeTarget(npcs.agents, 0, 0, -1, 0, 2.2, 0)).toBe(behind);
+    expect(findMeleeTarget(npcs.agents, 0, 0, 0, 1, 2.2, 0)).toBeNull();
+    npcs.damageAgent(near, 100);
+    expect(findMeleeTarget(npcs.agents, 0, 0, 1, 0, 2.2, 0)).toBe(far);
+    expect(findMeleeTarget(npcs.agents, 0, 0, 1, 0, 2.2, 1)).toBe(upstairs);
+  });
+});
+
+describe('daño a NPCs y delitos de armas', () => {
+  it('damageAgent baja la salud, marca muerte a 0 y el armero no huye', () => {
+    const npcs = new NpcManager();
+    const civ = npcs.spawn(1, [{ x: 0, z: 0 }]);
+    const clerk = npcs.spawn(2, [{ x: 3, z: 0 }], 0, 0, 'clerk');
+
+    expect(npcs.damageNearest(0.1, 0, 2, 30)).toBe(civ);
+    expect(civ.health).toBe(70);
+    expect(civ.behavior).toBe('flee');
+    expect(npcs.damageAgent(civ, 80)).toBe(true);
+    expect(civ.health).toBe(0);
+    expect(civ.alive).toBe(false);
+    expect(npcs.damageAgent(civ, 10)).toBe(false);
+
+    expect(npcs.alertNear(3, 0, 5, 'flee')).toBe(0);
+    expect(clerk.behavior).toBe('patrol');
+  });
+
+  it('disparar y portar armas sin licencia suben la búsqueda', () => {
+    const crime = new CrimeTracker();
+    const gunfire = crime.report('gunfire', 1, 0, 0, 1);
+    expect(gunfire).toBe(22);
+    expect(crime.wantedLevel).toBe(1);
+    const illegal = crime.report('illegal_weapon', 1, 0, 0, 2);
+    expect(illegal).toBe(45);
+    expect(crime.wantedLevel).toBe(3);
+    expect(crime.heat).toBe(67);
+    // Con decaimiento real sigue siendo nivel 2+ el tiempo de sobra para que
+    // la policía persiga (30/0.8 = 37,5 s de margen desde 45).
+    crime.decay(10, 0.8);
+    expect(crime.wantedLevel).toBeGreaterThanOrEqual(2);
+    expect(crime.records.map((r) => r.kind)).toEqual(['gunfire', 'illegal_weapon']);
+  });
+});

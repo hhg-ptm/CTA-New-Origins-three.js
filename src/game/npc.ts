@@ -7,12 +7,14 @@ export interface Waypoint {
   z: number;
 }
 
+export type NpcRole = 'civilian' | 'police' | 'clerk';
+
 export interface NpcAgent {
   id: number;
   active: boolean;
   alive: boolean;
   health: number;
-  role: 'civilian' | 'police';
+  role: NpcRole;
   x: number;
   z: number;
   floor: number;
@@ -31,7 +33,7 @@ export class NpcManager {
     waypoints: Waypoint[],
     floor = 0,
     speed = 1.6,
-    role: 'civilian' | 'police' = 'civilian',
+    role: NpcRole = 'civilian',
   ): NpcAgent {
     const start = waypoints[0] ?? { x: 0, z: 0 };
     const agent: NpcAgent = {
@@ -57,14 +59,16 @@ export class NpcManager {
    * y simula los que pertenecen a los chunks que el mundo tiene cargados. */
   syncPopulation(spawns: readonly {
     id: number;
-    role: 'civilian' | 'police';
+    role: NpcRole;
     speed: number;
     waypoints: Waypoint[];
+    floor?: number;
   }[]): void {
     for (const agent of this.agents) agent.active = false;
     for (const spawn of spawns) {
       let agent = this.byId.get(spawn.id);
-      if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, 0, spawn.speed, spawn.role);
+      if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
+      agent.floor = spawn.floor ?? 0;
       agent.active = true;
     }
   }
@@ -74,6 +78,8 @@ export class NpcManager {
     const r2 = radius * radius;
     for (const a of this.agents) {
       if (!a.active || !a.alive) continue;
+      // El armero atiende su mostrador aunque haya jaleo en la calle.
+      if (a.role === 'clerk') continue;
       const dx = a.x - x;
       const dz = a.z - z;
       if (dx * dx + dz * dz <= r2) {
@@ -82,6 +88,15 @@ export class NpcManager {
       }
     }
     return count;
+  }
+
+  /** Aplica daño a un NPC concreto; devuelve true si el golpe lo ha alcanzado. */
+  damageAgent(agent: NpcAgent, damage: number): boolean {
+    if (!agent.active || !agent.alive || damage <= 0) return false;
+    agent.health = Math.max(0, agent.health - damage);
+    if (agent.health === 0) agent.alive = false;
+    else agent.behavior = 'flee';
+    return true;
   }
 
   damageNearest(x: number, z: number, range: number, damage: number): NpcAgent | null {
@@ -95,11 +110,7 @@ export class NpcManager {
         closest = distance;
       }
     }
-    if (target) {
-      target.health = Math.max(0, target.health - damage);
-      if (target.health === 0) target.alive = false;
-      else target.behavior = 'flee';
-    }
+    if (target) this.damageAgent(target, damage);
     return target;
   }
 

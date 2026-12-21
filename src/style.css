@@ -141,4 +141,42 @@ kbd {
 .trade-row button { color: var(--ink); background: #d9a44122; border: 1px solid #d9a44166; border-radius: 4px; padding: 5px 8px; cursor: pointer; font: inherit; }
 .trade-row button:disabled { opacity: .4; cursor: default; }
 .trade-hint { margin-top: 12px !important; text-align: right; }
+.trade-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trade-item small { color: var(--dim); font-size: 11px; }
+.trade-note { color: var(--dim); font-size: 11px; margin: 0 0 6px !important; }
+.trade-empty { color: var(--dim); padding: 8px; }
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 14px;
+  color: var(--ink);
+  background: rgba(14, 16, 19, 0.9);
+  border: 1px solid rgba(217, 164, 65, 0.5);
+  border-radius: 6px;
+  pointer-events: none;
+  text-align: center;
+}
+.toast[hidden] { display: none; }
+#reticle {
+  position: fixed;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0006;
+}
+#reticle::before, #reticle::after {
+  content: "";
+  position: absolute;
+  background: var(--accent);
+}
+#reticle::before { left: 50%; top: -7px; width: 2px; height: 36px; margin-left: -1px; }
+#reticle::after { top: 50%; left: -7px; height: 2px; width: 36px; margin-top: -1px; }
+#reticle[hidden] { display: none; }
 @media (max-width: 560px) { .trade-columns { flex-direction: column; gap: 12px; } }

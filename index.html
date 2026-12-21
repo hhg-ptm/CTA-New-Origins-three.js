@@ -21,22 +21,27 @@
         <div class="row"><span>Objetos</span><b id="hud-items">—</b></div>
         <div class="row"><span>Dinero</span><b id="hud-money">—</b></div>
         <div class="row"><span>Búsqueda</span><b id="hud-wanted">—</b></div>
+        <div class="row"><span>Arma</span><b id="hud-weapon">—</b></div>
+        <div class="row"><span>Munición</span><b id="hud-ammo">—</b></div>
         <div class="row"><span>Acción</span><b id="hud-action">—</b></div>
       </div>
       <div class="panel keys">
         <div class="row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>moverse</span></div>
         <div class="row"><kbd>Shift</kbd><span>correr</span></div>
-        <div class="row"><kbd>E</kbd><span>saquear / vender</span></div>
-        <div class="row"><kbd>Q</kbd><span>golpear NPC cercano</span></div>
-        <div class="row"><kbd>F</kbd><span>entrar / salir del coche</span></div>
-        <div class="row"><kbd>Espacio</kbd><span>freno del coche</span></div>
+        <div class="row"><kbd>F</kbd><span>interactuar: coche, armería, armas, saquear</span></div>
+        <div class="row"><kbd>Click izq.</kbd><span>pegar / disparar</span></div>
+        <div class="row"><kbd>Click der.</kbd><span>apuntar (menos dispersión)</span></div>
+        <div class="row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><span>elegir arma (<kbd>0</kbd> guardar)</span></div>
+        <div class="row"><kbd>Espacio</kbd><span>saltar a pie / frenar coche</span></div>
         <div class="row"><kbd>Rueda</kbd><span>zoom</span></div>
         <div class="row"><kbd>R</kbd><span>reiniciar</span></div>
       </div>
+      <div id="hud-toast" class="toast" hidden></div>
     </div>
+    <div id="reticle" hidden></div>
     <section id="trade-dialog" class="trade-dialog" role="dialog" aria-modal="true" aria-labelledby="trade-title" hidden>
       <header><div><h1 id="trade-title">Comercio</h1><p id="trade-message">Elige qué hacer.</p></div><button id="trade-close" type="button" aria-label="Cerrar">×</button></header>
-      <div class="trade-columns"><section><h2>Comprar</h2><div id="trade-buy"></div></section><section><h2>Vender</h2><div id="trade-sell"></div></section></div>
+      <div class="trade-columns"><section><h2 id="trade-buy-title">Comprar</h2><div id="trade-buy" class="trade-list"></div></section><section><h2 id="trade-sell-title">Vender</h2><div id="trade-sell" class="trade-list"></div></section></div>
       <p class="trade-hint">Pulsa <kbd>Esc</kbd> para cerrar</p>
     </section>
     <script type="module" src="/src/main.ts"></script>

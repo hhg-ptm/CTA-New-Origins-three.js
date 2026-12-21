@@ -13,6 +13,8 @@ import { furnishFloor } from './furniture';
  *    conservan el 25 % inferior; puertas y ventanas caen con su paño.
  */
 
+export type BuildingKind = 'house' | 'gunshop';
+
 export interface BuildingDef {
   id: number;
   x0: number;
@@ -22,6 +24,10 @@ export interface BuildingDef {
   floors: number;
   doorSide: 'zmin' | 'zmax';
   tint: number;
+  /** Tipo de local: cambia el letrero y el amueblado de la planta baja. */
+  kind?: BuildingKind;
+  /** Nombre visible del local (p. ej. «Armería»). */
+  name?: string;
 }
 
 export interface AbRect {
@@ -133,6 +139,7 @@ export class Building {
     for (let floor = 0; floor < def.floors; floor += 1) this.buildSlab(floor);
     this.buildStairs();
     this.buildRoof();
+    if (def.kind === 'gunshop') this.buildShopSign(def.name ?? 'ARMERÍA');
 
     for (let floor = 0; floor < def.floors; floor += 1) {
       this.colliders.push(this.buildColliders(floor));
@@ -612,6 +619,48 @@ export class Building {
     this.mesh(this.roof, 'metal', 0.8, 0.08, 0.8, chX, top + ROOF_THICK + 1.13, chZ, 1, 1, false);
   }
 
+  /** Letrero del local en la fachada, sobre el escaparate de la planta baja. */
+  private buildShopSign(label: string): void {
+    const parent = this.floors[1]?.group ?? this.root;
+    const w = 3.4;
+    const h = 0.64;
+    const cx = (this.X0 + this.X1) / 2;
+    const y = 2.92;
+    const z = this.Z1 + 0.05;
+
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, 0.1),
+      this.mats.solid(0x1b1f24, 0.7),
+    );
+    board.position.set(cx, y, z);
+    board.castShadow = true;
+    board.receiveShadow = true;
+    parent.add(board);
+
+    const trim = this.mats.solid(0xd9a441, 0.42, 0.35);
+    const t = 0.045;
+    for (const [tw, th, ox, oy] of [
+      [w + 0.08, t, 0, h / 2 + 0.02],
+      [w + 0.08, t, 0, -h / 2 - 0.02],
+      [t, h + 0.08, -w / 2 - 0.02, 0],
+      [t, h + 0.08, w / 2 + 0.02, 0],
+    ] as const) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(tw, th, 0.13), trim);
+      bar.position.set(cx + ox, y + oy, z + 0.005);
+      parent.add(bar);
+    }
+
+    const texture = shopSignTexture(label);
+    if (texture) {
+      const panel = new THREE.Mesh(
+        new THREE.PlaneGeometry(w - 0.16, h - 0.14),
+        new THREE.MeshBasicMaterial({ map: texture }),
+      );
+      panel.position.set(cx, y, z + 0.056);
+      parent.add(panel);
+    }
+  }
+
   private buildGhostOutline(): void {
     const top = this.def.floors * FLOOR_M;
     const w = this.X1 - this.X0;
@@ -700,6 +749,33 @@ export class Building {
     parent.add(mesh);
     return mesh;
   }
+}
+
+/**
+ * Rótulo pintado en canvas para el letrero de la tienda. En entornos sin DOM
+ * (tests de Node) devuelve `null` y el edificio conserva solo el tablero.
+ */
+function shopSignTexture(label: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 112;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#14181c';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#d9a441';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+  ctx.fillStyle = '#f2c45a';
+  ctx.font = 'bold 70px Georgia, "Times New Roman", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 4);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
 }
 
 /** Rectángulo grande menos un agujero (hasta 4 piezas). */

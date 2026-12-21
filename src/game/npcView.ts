@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { FLOOR_M } from '../config';
 import type { Materials } from '../render/materials';
 import type { NpcAgent } from './npc';
 
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
+const CLERK_JACKET = 0x6b4a2b;
 
 interface NpcVisual {
   root: THREE.Group;
@@ -50,10 +52,10 @@ export class NpcView {
       visual.lastX = agent.x;
       visual.lastZ = agent.z;
 
-      visual.root.position.set(agent.x, 0, agent.z);
+      visual.root.position.set(agent.x, agent.floor * FLOOR_M, agent.z);
       if (!agent.alive) {
         visual.root.rotation.x = Math.PI / 2;
-        visual.root.position.y = 0.1;
+        visual.root.position.y = agent.floor * FLOOR_M + 0.1;
         continue;
       }
       if (dist > 1e-4) {
@@ -72,8 +74,13 @@ export class NpcView {
   private createVisual(agent: NpcAgent): NpcVisual {
     const group = new THREE.Group();
     const jacketColor =
-      agent.role === 'police' ? 0x1e3554 : JACKET_COLORS[agent.id % JACKET_COLORS.length]!;
+      agent.role === 'police'
+        ? 0x1e3554
+        : agent.role === 'clerk'
+          ? CLERK_JACKET
+          : JACKET_COLORS[agent.id % JACKET_COLORS.length]!;
     const jacket = this.mats.solid(jacketColor, 0.85);
+    const apron = this.mats.solid(0x23262a, 0.9);
     const pants = this.mats.solid(0x272b30, 0.92);
     const skin = this.mats.solid(0xc9a078, 0.78);
     const hair = this.mats.solid(0x281e18, 0.94);
@@ -119,10 +126,19 @@ export class NpcView {
     group.add(healthBar);
 
     box(group, 0.42, 0.58, 0.24, 0, 1.01, 0, jacket);
+    if (agent.role === 'clerk') {
+      // Delantal del armero para distinguirlo de civiles y policías.
+      box(group, 0.36, 0.5, 0.03, 0, 0.95, 0.135, apron);
+    }
     box(group, 0.24, 0.25, 0.24, 0, 1.44, 0, skin);
     box(group, 0.26, 0.08, 0.26, 0, 1.59, 0, hair);
+    if (agent.role === 'police') {
+      // Gorra de plato.
+      box(group, 0.3, 0.05, 0.32, 0, 1.62, 0.03, this.mats.solid(0x16243a, 0.8));
+      box(group, 0.22, 0.03, 0.1, 0, 1.59, 0.2, this.mats.solid(0x0f1622, 0.7));
+    }
 
-    group.position.set(agent.x, 0, agent.z);
+    group.position.set(agent.x, agent.floor * FLOOR_M, agent.z);
     return { root: group, legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: 0 };
   }
 }

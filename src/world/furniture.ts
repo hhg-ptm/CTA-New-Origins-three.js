@@ -3,6 +3,7 @@ import { FLOOR_M, WALL_THICK } from '../config';
 import { mulberry32, pick } from '../core/rng';
 import type { Materials } from '../render/materials';
 import type { AbRect, BuildingDef, StairSpec } from './building';
+import { GUNSHOP_COUNTER } from './gunshop';
 
 const SOFA_COLORS = [0x4c5d6b, 0x6b4e43, 0x4f6152, 0x5d5368] as const;
 const BED_COLORS = [0x456078, 0x734b4b, 0x4d6b57, 0x6b6047] as const;
@@ -131,7 +132,45 @@ export function furnishFloor(
   const westRoom: AbRect = { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 };
   const eastRoom: AbRect = { x0: eastMinX, x1: X1, z0: Z0, z1: Z1 };
 
-  if (floor === 0) {
+  if (floor === 0 && def.kind === 'gunshop') {
+    // --------------------------------------------------------- Armería
+    // Mostrador con vitrina frente a la puerta; el armero atiende detrás.
+    commit(
+      GUNSHOP_COUNTER.x,
+      GUNSHOP_COUNTER.z,
+      GUNSHOP_COUNTER.w,
+      GUNSHOP_COUNTER.d,
+      true,
+      (g) => buildGunCounter(g, mats, GUNSHOP_COUNTER.w, GUNSHOP_COUNTER.d),
+      westRoom,
+    );
+
+    // Estantería de armas en la pared oeste, entre el mostrador y la puerta.
+    commit(X0 + 0.12, Z0 + 4.04, 0.1, 2.3, false, (g) => {
+      buildGunRack(g, mats);
+    }, westRoom);
+
+    // Cartel de tiro en la pared interior este de la sala de venta.
+    commit(westMaxX - 0.09, Z1 - 1.05, 0.06, 1.0, false, (g) => {
+      buildWallPoster(g, mats, 0x9c3a2e);
+    }, westRoom);
+
+    // Caja fuerte en la esquina sureste de la sala de venta.
+    commit(6.45, Z1 - 0.49, 0.55, 0.55, true, (g) => {
+      buildSafe(g, mats);
+    }, westRoom);
+
+    // Almacén en la zona este (se accede por la puerta interior).
+    commit(eastMinX + 1.2, Z0 + 0.95, 0.8, 0.7, true, (g) => {
+      buildCrate(g, mats, 0.8, 0.7, 0.7, woodColor);
+    }, eastRoom);
+    commit(eastMinX + 1.3, Z0 + 1.95, 0.6, 0.55, true, (g) => {
+      buildCrate(g, mats, 0.6, 0.55, 0.55, woodColor);
+    }, eastRoom);
+    commit(X1 - 0.1, Z1 - 1.0, 0.06, 1.1, false, (g) => {
+      buildWallPoster(g, mats, 0x2e5a7a);
+    }, eastRoom);
+  } else if (floor === 0) {
     // --------------------------------------------------------- Planta baja
     // Salón en la zona oeste: sofá pegado al muro oeste mirando a +X, mesita y alfombra.
     const sofaZ = (Z0 + Z1) / 2 + 0.55;
@@ -206,6 +245,167 @@ export function furnishFloor(
   // Asegurar que la altura máxima de muebles no supere una planta.
   void FLOOR_M;
   return placed.filter((p) => p.solid).map((p) => p.rect);
+}
+
+// ------------------------------------------------------------- armería
+
+function buildGunCounter(g: THREE.Group, mats: Materials, w: number, d: number): void {
+  const cabinet = mats.solid(0x27332f, 0.84);
+  const wood = mats.solid(0x4a3423, 0.74);
+  const top = mats.solid(0x2c2925, 0.48);
+  const steel = mats.solid(0x3b4047, 0.4, 0.6);
+  const dark = mats.solid(0x16191d, 0.55);
+  const brass = mats.solid(0xd9a441, 0.35, 0.65);
+  const velvet = mats.solid(0x5a2024, 0.92);
+  const paper = mats.solid(0xe6dcc4, 0.85);
+
+  // Cuerpo, zócalo y tablero del mostrador.
+  box(g, w - 0.08, 0.12, d - 0.1, 0, 0.06, 0, dark);
+  box(g, w - 0.06, 0.8, d - 0.06, 0, 0.5, 0, cabinet);
+  box(g, w, 0.08, d + 0.04, 0, 0.94, 0, top);
+  // Molduras del frente (lado +Z, el que ve el cliente).
+  box(g, w - 0.28, 0.46, 0.03, 0, 0.5, d / 2 - 0.03, wood);
+  box(g, w - 0.4, 0.04, 0.04, 0, 0.76, d / 2 - 0.02, brass);
+  box(g, w - 0.4, 0.04, 0.04, 0, 0.25, d / 2 - 0.02, brass);
+
+  // Vitrina de exposición: base de terciopelo, pistolas y tapa de cristal.
+  box(g, 1.5, 0.03, 0.4, -0.36, 0.995, 0, velvet);
+  buildCounterGun(g, mats, -0.72, 1.02, 0.02, steel, wood);
+  buildCounterGun(g, mats, -0.2, 1.02, 0.02, steel, wood);
+  // Caja de munición abierta junto a las pistolas.
+  box(g, 0.16, 0.07, 0.11, 0.08, 1.045, 0.05, mats.solid(0x4d5b36, 0.85));
+  for (let i = 0; i < 4; i += 1) {
+    box(g, 0.018, 0.05, 0.018, 0.03 + i * 0.032, 1.1, 0.05, brass);
+  }
+  const glass = mats.glass;
+  const caseW = 1.5;
+  const caseD = 0.42;
+  const caseH = 0.3;
+  for (const [px, pz] of [
+    [-0.72, -0.18],
+    [0.0, -0.18],
+    [-0.72, 0.18],
+    [0.0, 0.18],
+  ] as const) {
+    box(g, 0.025, caseH, 0.025, -0.36 + (px + 0.72), 1.0 + caseH / 2, pz, brass);
+  }
+  box(g, caseW, 0.025, caseD, -0.36, 1.0 + caseH, 0, glass);
+  box(g, 0.025, caseH, caseD, -0.36 - caseW / 2, 1.0 + caseH / 2, 0, glass);
+  box(g, 0.025, caseH, caseD, -0.36 + caseW / 2, 1.0 + caseH / 2, 0, glass);
+
+  // Caja registradora.
+  box(g, 0.36, 0.2, 0.32, 0.95, 1.08, 0.02, mats.solid(0x2f3338, 0.6));
+  box(g, 0.3, 0.12, 0.26, 0.95, 1.24, 0.02, mats.solid(0x3d4248, 0.5));
+  box(g, 0.22, 0.09, 0.02, 0.95, 1.29, 0.16, dark);
+  box(g, 0.16, 0.03, 0.01, 0.95, 1.29, 0.172, paper);
+  // Salvapapeles con formularios de licencia a la derecha.
+  box(g, 0.24, 0.02, 0.3, 0.42, 0.99, -0.02, mats.solid(0x3a2c20, 0.8));
+  box(g, 0.2, 0.012, 0.26, 0.42, 1.004, -0.02, paper);
+}
+
+/** Pistola low-poly expuesta en el mostrador, con cañón hacia +X. */
+function buildCounterGun(
+  g: THREE.Group,
+  mats: Materials,
+  x: number,
+  y: number,
+  z: number,
+  steel: THREE.Material,
+  grip: THREE.Material,
+): void {
+  const gun = new THREE.Group();
+  gun.position.set(x, y, z);
+  box(gun, 0.24, 0.045, 0.04, 0, 0.035, 0, steel);
+  box(gun, 0.05, 0.1, 0.042, -0.085, -0.025, 0, grip);
+  box(gun, 0.03, 0.03, 0.02, 0.12, 0.035, 0, mats.solid(0x22262b, 0.4, 0.6));
+  g.add(gun);
+}
+
+function buildGunRack(g: THREE.Group, mats: Materials): void {
+  const wood = mats.solid(0x33261c, 0.82);
+  const edge = mats.solid(0x5a3d27, 0.75);
+  const steel = mats.solid(0x3d434a, 0.4, 0.6);
+  const dark = mats.solid(0x20252b, 0.5, 0.4);
+  const stock = mats.solid(0x7a5634, 0.7);
+  const brass = mats.solid(0xd9a441, 0.35, 0.65);
+
+  box(g, 0.06, 1.7, 2.3, 0, 1.35, 0, wood);
+  box(g, 0.04, 0.07, 2.24, 0.055, 2.14, 0, edge);
+  box(g, 0.04, 0.07, 2.24, 0.055, 0.56, 0, edge);
+  for (const z of [-1.1, 1.1]) {
+    box(g, 0.07, 1.72, 0.05, 0.03, 1.35, z, brass);
+  }
+  // Cuatro escopetas/rifles colgados en vertical.
+  for (const z of [-0.8, -0.27, 0.27, 0.8]) {
+    box(g, 0.045, 0.4, 0.075, 0.085, 1.14, z, stock);
+    box(g, 0.032, 0.56, 0.045, 0.085, 1.64, z, steel);
+    box(g, 0.065, 0.09, 0.085, 0.085, 1.42, z, dark);
+    box(g, 0.045, 0.14, 0.05, 0.085, 1.32, z, stock);
+    box(g, 0.05, 0.03, 0.11, 0.085, 1.47, z, brass);
+  }
+}
+
+function buildWallPoster(g: THREE.Group, mats: Materials, accent: number): void {
+  const frame = mats.solid(0x241d18, 0.8);
+  const paper = mats.solid(0xe6dcc4, 0.9);
+  const ink = mats.solid(0x1c1e22, 0.7);
+  const red = mats.solid(accent, 0.8);
+
+  box(g, 0.05, 1.02, 0.86, 0, 1.58, 0, frame);
+  box(g, 0.02, 0.86, 0.7, 0.034, 1.58, 0, paper);
+  // Diana de tiro: aro rojo, centro oscuro y silueta de pistola.
+  const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.02, 16), red);
+  ring.rotation.z = Math.PI / 2;
+  ring.position.set(0.05, 1.68, 0.12);
+  g.add(ring);
+  const center = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.024, 14), ink);
+  center.rotation.z = Math.PI / 2;
+  center.position.set(0.056, 1.68, 0.12);
+  g.add(center);
+  box(g, 0.018, 0.07, 0.34, 0.05, 1.3, -0.05, ink);
+  box(g, 0.018, 0.14, 0.07, 0.05, 1.24, -0.2, ink);
+}
+
+function buildSafe(g: THREE.Group, mats: Materials): void {
+  const body = mats.solid(0x2c3238, 0.55, 0.45);
+  const door = mats.solid(0x3b434b, 0.45, 0.55);
+  const steel = mats.solid(0xb8bec4, 0.3, 0.8);
+  const brass = mats.solid(0xd9a441, 0.35, 0.65);
+
+  box(g, 0.55, 0.8, 0.55, 0, 0.4, 0, body);
+  // La puerta mira al interior de la tienda (−Z).
+  box(g, 0.43, 0.62, 0.03, 0, 0.42, -0.285, door);
+  const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.03, 12), steel);
+  dial.rotation.x = Math.PI / 2;
+  dial.position.set(0, 0.52, -0.315);
+  g.add(dial);
+  box(g, 0.03, 0.03, 0.03, 0, 0.52, -0.335, brass);
+  box(g, 0.035, 0.24, 0.035, 0.14, 0.42, -0.31, steel);
+  box(g, 0.55, 0.05, 0.55, 0, 0.83, 0, mats.solid(0x22272c, 0.5, 0.4));
+}
+
+function buildCrate(
+  g: THREE.Group,
+  mats: Materials,
+  w: number,
+  h: number,
+  d: number,
+  woodColor: number,
+): void {
+  const wood = mats.solid(woodColor, 0.84);
+  const dark = mats.solid(0x3c2a1b, 0.86);
+  const metal = mats.surface('metal', 1, 1);
+  box(g, w, h, d, 0, h / 2, 0, wood);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      box(g, 0.05, h + 0.02, 0.05, sx * (w / 2 - 0.03), h / 2, sz * (d / 2 - 0.03), dark);
+    }
+  }
+  box(g, w + 0.02, 0.05, d + 0.02, 0, h * 0.78, 0, dark);
+  box(g, w + 0.02, 0.05, d + 0.02, 0, h * 0.22, 0, dark);
+  box(g, 0.1, 0.06, 0.02, 0, h * 0.66, d / 2 + 0.01, metal);
+  // Rótulo de munición pintado en la tapa.
+  box(g, w * 0.42, 0.015, d * 0.3, 0, h + 0.008, 0, mats.solid(0xd9a441, 0.7));
 }
 
 function overlaps(a: AbRect, b: AbRect, pad: number): boolean {

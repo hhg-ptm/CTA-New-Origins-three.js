@@ -3,6 +3,7 @@ import type { Building, BuildingDef } from './building';
 import type { Materials } from '../render/materials';
 import type { CollisionWorld } from '../player/player';
 import { FLOOR_M } from '../config';
+import { GUNSHOP_INTERACT } from './gunshop';
 import {
   buildChunk,
   chunkCoordsAt,
@@ -12,6 +13,7 @@ import {
   CHUNK_ORIGIN_Z,
   CHUNK_W,
   type ChunkNpcSpawn,
+  type ChunkPickupSpawn,
   type WorldChunk,
 } from './chunks';
 
@@ -23,7 +25,18 @@ const FRONT: BuildingDef[] = [
   { id: 1, x0: -15.5, z0: -11.5, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xe2c6a6 },
   { id: 2, x0: -9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xd9d3c6 },
   { id: 3, x0: -3, z0: -11.5, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xcdd3cc },
-  { id: 4, x0: 3.5, z0: -11.5, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xe3cfc0 },
+  {
+    id: 4,
+    x0: 3.5,
+    z0: -11.5,
+    w: 5.5,
+    d: 6.5,
+    floors: 2,
+    doorSide: 'zmax',
+    tint: 0xd3bfa4,
+    kind: 'gunshop',
+    name: 'ARMERÍA',
+  },
   { id: 5, x0: 9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xd8c9a6 },
 ];
 
@@ -46,6 +59,7 @@ export class World implements CollisionWorld {
   readonly root = new THREE.Group();
   buildings: Building[] = [];
   npcSpawns: ChunkNpcSpawn[] = [];
+  weaponPickups: ChunkPickupSpawn[] = [];
   /** Ids de edificios atenuados para no tapar al jugador. */
   ghostIds: number[] = [];
 
@@ -76,6 +90,7 @@ export class World implements CollisionWorld {
     const activeKeys = new Set<string>();
     const nextBuildings: Building[] = [];
     const nextNpcSpawns: ChunkNpcSpawn[] = [];
+    const nextPickups: ChunkPickupSpawn[] = [];
 
     for (let dz = -ACTIVE_RADIUS; dz <= ACTIVE_RADIUS; dz += 1) {
       for (let dx = -ACTIVE_RADIUS; dx <= ACTIVE_RADIUS; dx += 1) {
@@ -98,6 +113,7 @@ export class World implements CollisionWorld {
         chunk.root.visible = true;
         nextBuildings.push(...chunk.buildings);
         nextNpcSpawns.push(...chunk.npcs);
+        nextPickups.push(...chunk.pickups);
       }
     }
 
@@ -107,7 +123,21 @@ export class World implements CollisionWorld {
 
     this.buildings = nextBuildings;
     this.npcSpawns = nextNpcSpawns;
+    this.weaponPickups = nextPickups;
     return true;
+  }
+
+  /** La armería del barrio (edificio 4), o `null` si el chunk activo no la tiene. */
+  get gunShop(): Building | null {
+    return this.buildings.find((b) => b.def.kind === 'gunshop') ?? null;
+  }
+
+  /** True si el jugador está dentro de la armería y frente al mostrador. */
+  isAtGunShopCounter(x: number, z: number, floor: number): boolean {
+    if (floor !== 0) return false;
+    const shop = this.gunShop;
+    if (!shop || !shop.contains(x, z)) return false;
+    return Math.hypot(x - GUNSHOP_INTERACT.x, z - GUNSHOP_INTERACT.z) <= GUNSHOP_INTERACT.radius;
   }
 
   activeChunkCount(): number {

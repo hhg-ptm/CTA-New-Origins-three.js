@@ -7,6 +7,8 @@ export interface MoveInput {
   x: number;
   z: number;
   run: boolean;
+  /** Multiplicador opcional de velocidad (p. ej. 0.6 al apuntar). */
+  speedScale?: number;
 }
 
 export interface MoveBasis {
@@ -40,6 +42,16 @@ export class Player {
   private yaw = 0;
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
+  private aimLock = 0;
+  private aiming = false;
+  private aimDirX = 0;
+  private aimDirZ = -1;
+  private jumpHeight = 0;
+  private jumpV = 0;
+  private hasWeapon = false;
+  private readonly weaponHolder = new THREE.Group();
+  private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
+  private readonly handWorld = new THREE.Vector3();
   private importedSilhouette: THREE.Object3D | null = null;
   private readonly rigRestRotations = new Map<string, THREE.Quaternion>();
   private readonly rigEuler = new THREE.Euler();
@@ -119,6 +131,14 @@ export class Player {
     }
     this.root.add(this.armL, this.armR);
 
+    // Arma en la mano derecha. Antes de cargar el GLB cuelga del brazo
+    // procedural; al cargarlo se recoloca en la mano del rig (ver `syncWeapon`).
+    this.weaponHolder.name = 'weapon-holder';
+    this.weaponHolder.position.set(0, -0.5, -0.07);
+    this.weaponHolder.rotation.x = -Math.PI / 2;
+    this.weaponHolder.visible = false;
+    this.armR.add(this.weaponHolder);
+
     // Cabeza ovalada, orejas, nariz, ojos y pelo a facetas.
     this.head.position.set(0, 1.36, 0);
     sphere(this.head, 0.145, 0, 0.14, 0, skin, new THREE.Vector3(0.88, 1.12, 0.9));
@@ -158,6 +178,10 @@ export class Player {
     this.phase = 0;
     this.velocity.set(0, 0);
     this.attackTime = 0;
+    this.aimLock = 0;
+    this.aiming = false;
+    this.jumpHeight = 0;
+    this.jumpV = 0;
     this.root.position.copy(this.position);
   }
 
@@ -194,6 +218,8 @@ export class Player {
       }
     });
     this.root.add(model);
+    // El arma ya puede seguir al hueso del codo en espacio del jugador.
+    this.root.add(this.weaponHolder);
 
     const silhouette = cloneSkinned(model);
     silhouette.name = 'blender-survivor-silhouette';
@@ -212,6 +238,106 @@ export class Player {
 
   attack(): void {
     this.attackTime = 0.28;
+    this.aimLock = 0.32;
+  }
+
+  /** Dirección hacia la que mira el modelo (frente local −Z girado por `yaw`). */
+  get facingX(): number {
+    return -Math.sin(this.yaw);
+  }
+
+  get facingZ(): number {
+    return -Math.cos(this.yaw);
+  }
+
+  get isAiming(): boolean {
+    return this.aiming;
+  }
+
+  /**
+   * Cuelga el modelo del arma equipada (o `null` para guardarla). `muzzleY` y
+   * `muzzleZ` son la boca del cañón en coordenadas locales del modelo.
+   */
+  setWeapon(model: THREE.Group | null, muzzleY = 0.25, muzzleZ = 0.03): void {
+    for (const child of [...this.weaponHolder.children]) this.weaponHolder.remove(child);
+    if (model) {
+      this.weaponHolder.add(model);
+      this.muzzleOffset.set(0, muzzleY, muzzleZ);
+    }
+    this.hasWeapon = model !== null;
+    this.weaponHolder.visible = this.hasWeapon;
+    if (this.hasWeapon) this.syncWeaponHolder();
+  }
+
+  /** Posición de la boca del cañón en coordenadas de mundo. */
+  muzzleWorld(out: THREE.Vector3): THREE.Vector3 {
+    out.copy(this.muzzleOffset);
+    this.weaponHolder.updateWorldMatrix(true, false);
+    return this.weaponHolder.localToWorld(out);
+  }
+
+  /** Fija la dirección de apuntado (hacia el cursor) y si se mantiene click derecho. */
+  setAim(dx: number, dz: number, aiming: boolean): void {
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) {
+      this.aimDirX = dx / len;
+      this.aimDirZ = dz / len;
+    }
+    this.aiming = aiming;
+  }
+
+  /** Salto corto en el sitio (a pie). Devuelve false si ya está en el aire. */
+  jump(): boolean {
+    if (this.jumpHeight > 0.001 || this.jumpV !== 0) return false;
+    this.jumpV = 4.4;
+    return true;
+  }
+
+  get jumpHeightNow(): number {
+    return this.jumpHeight;
+  }
+
+  /** Coloca el arma en la mano derecha del rig y la orienta hacia delante. */
+  private syncWeaponHolder(): void {
+    if (!this.hasWeapon) return;
+    const elbow = this.rig.ElbowRight;
+    if (!elbow) return;
+    this.root.updateWorldMatrix(true, false);
+    elbow.getWorldPosition(this.handWorld);
+    // Pasar el punto a coordenadas locales del jugador (rotación de `yaw` incluida).
+    this.root.worldToLocal(this.handWorld);
+    // El hueso del codo cae en la muñeca: adelantar el arma a la palma.
+    this.handWorld.x += 0.02;
+    this.handWorld.y -= 0.008;
+    this.handWorld.z -= 0.075;
+    this.weaponHolder.position.copy(this.handWorld);
+    // El modelo apunta a +Y; en el jugador el frente es −Z. Apuntando va
+    // horizontal; en posición de listo baja algo el cañón.
+    const pitch = this.aiming || this.attackTime > 0 ? 0 : 0.22;
+    this.weaponHolder.rotation.set(-Math.PI / 2 - pitch, 0, 0);
+  }
+
+  /** Diagnóstico de la sujeción del arma (posición, jerarquía y caja en mundo). */
+  debugWeapon(): Record<string, unknown> {
+    this.root.updateWorldMatrix(true, true);
+    const holderWorld = new THREE.Vector3();
+    const elbowWorld = new THREE.Vector3();
+    this.weaponHolder.getWorldPosition(holderWorld);
+    this.rig.ElbowRight?.getWorldPosition(elbowWorld);
+    const box = new THREE.Box3().setFromObject(this.weaponHolder);
+    const round = (v: number): number => Number(v.toFixed(3));
+    return {
+      hasWeapon: this.hasWeapon,
+      holderVisible: this.weaponHolder.visible,
+      holderChildren: this.weaponHolder.children.length,
+      holderWorld: holderWorld.toArray().map(round),
+      holderLocal: this.weaponHolder.position.toArray().map(round),
+      elbowWorld: elbowWorld.toArray().map(round),
+      boxMin: box.min.toArray().map(round),
+      boxMax: box.max.toArray().map(round),
+      rootPos: this.root.position.toArray().map(round),
+      muzzleWorld: this.muzzleWorld(new THREE.Vector3()).toArray().map(round),
+    };
   }
 
   private poseRig(name: keyof typeof this.rig, x = 0, y = 0, z = 0): void {
@@ -237,7 +363,8 @@ export class Player {
   update(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
     const frameDt = Math.min(Math.max(dt, 0), 0.05);
     this.attackTime = Math.max(0, this.attackTime - frameDt);
-    const speed = input.run ? PLAYER.run : PLAYER.walk;
+    this.aimLock = Math.max(0, this.aimLock - frameDt);
+    const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1);
     const dir = new THREE.Vector3()
       .addScaledVector(basis.forward, input.z)
       .addScaledVector(basis.right, input.x);
@@ -276,15 +403,24 @@ export class Player {
       }
 
       // El modelo de Blender mira hacia -Z en local.
-      const targetYaw = Math.atan2(-this.velocity.x, -this.velocity.y);
-      let delta = targetYaw - this.yaw;
-      while (delta > Math.PI) delta -= Math.PI * 2;
-      while (delta < -Math.PI) delta += Math.PI * 2;
-      this.yaw += delta * Math.min(1, dt * 14);
-      this.root.rotation.y = this.yaw;
       this.phase += frameDt * this.velocity.length() * 2.6;
     } else {
       this.phase += frameDt * 1.4;
+    }
+
+    // Orientación: al apuntar o atacar manda el cursor; si no, la velocidad.
+    const facingAim = this.aiming || this.attackTime > 0 || this.aimLock > 0;
+    const targetYaw = facingAim
+      ? Math.atan2(-this.aimDirX, -this.aimDirZ)
+      : moving
+        ? Math.atan2(-this.velocity.x, -this.velocity.y)
+        : null;
+    if (targetYaw !== null) {
+      let delta = targetYaw - this.yaw;
+      while (delta > Math.PI) delta -= Math.PI * 2;
+      while (delta < -Math.PI) delta += Math.PI * 2;
+      this.yaw += delta * Math.min(1, dt * (facingAim ? 22 : 14));
+      this.root.rotation.y = this.yaw;
     }
 
     // Altura: rampa de escalera, forjado de la planta o calle.
@@ -297,7 +433,18 @@ export class Player {
     // forjado, 2 sobre el segundo. Vale para edificios de cualquier altura.
     this.floor = Math.max(0, Math.floor((this.position.y + 0.35) / FLOOR_M));
 
+    // Salto a pie: arco vertical solo visual; la colisión sigue siendo 2D.
+    if (this.jumpV !== 0 || this.jumpHeight > 0) {
+      this.jumpHeight += this.jumpV * frameDt;
+      this.jumpV -= 13.5 * frameDt;
+      if (this.jumpHeight <= 0) {
+        this.jumpHeight = 0;
+        this.jumpV = 0;
+      }
+    }
+
     this.root.position.copy(this.position);
+    this.root.position.y += this.jumpHeight;
     this.root.rotation.y = this.yaw;
 
     const pace = Math.min(1, this.velocity.length() / PLAYER.run);
@@ -334,5 +481,40 @@ export class Player {
     this.poseRig('FootLeft', -Math.max(0, Math.sin(this.phase)) * 0.12);
     this.poseRig('FootRight', -Math.max(0, -Math.sin(this.phase)) * 0.12);
     this.poseRig('Hips', 0, 0, moving ? Math.sin(this.phase * 0.5) * 0.018 : 0);
+
+    // Pose del arma equipada: apuntar, listo, disparo o golpe cuerpo a cuerpo.
+    if (this.hasWeapon) {
+      if (this.attackTime > 0) {
+        const progress = 1 - this.attackTime / 0.28;
+        const arc = Math.sin(progress * Math.PI);
+        if (this.aiming) {
+          // Disparo: retroceso corto del brazo hacia arriba.
+          this.poseRig('ArmRight', 0.7 + arc * 0.2, 0, -0.15);
+          this.poseRig('ElbowRight', 1.0 + arc * 0.18, 0, 0);
+          this.poseRig('ArmLeft', 0.45, 0, 0.3);
+          this.poseRig('ElbowLeft', 0.6, 0, 0);
+        } else {
+          // Golpe cuerpo a cuerpo: barrido amplio de arriba abajo.
+          this.poseRig('ArmRight', 0.25 + arc * 1.45, 0, -0.15 + arc * 0.35);
+          this.poseRig('ElbowRight', 0.45 + (1 - arc) * 0.55, 0, 0);
+        }
+      } else if (this.aiming) {
+        this.poseRig('ArmRight', 0.7, 0, -0.15);
+        this.poseRig('ElbowRight', 1.0, 0, 0);
+        this.poseRig('ArmLeft', 0.45, 0, 0.3);
+        this.poseRig('ElbowLeft', 0.6, 0, 0);
+      } else {
+        // Postura de listo: arma adelantada y algo baja.
+        this.poseRig('ArmRight', 0.26 + Math.sin(this.phase) * swing * 0.3, 0, -0.08);
+        this.poseRig('ElbowRight', 0.55, 0, 0);
+      }
+      // Avatar procedural (sin GLB): el brazo se levanta hacia delante.
+      if (!this.rig.ElbowRight) {
+        this.armR.rotation.x = this.attackTime > 0
+          ? 0.35 + Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.25
+          : this.aiming ? 1.3 : 0.5;
+      }
+    }
+    this.syncWeaponHolder();
   }
 }

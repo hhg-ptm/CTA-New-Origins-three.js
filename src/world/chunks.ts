@@ -3,6 +3,8 @@ import { mulberry32, pick } from '../core/rng';
 import type { Materials } from '../render/materials';
 import { Building, type BuildingDef } from './building';
 
+import { GUNSHOP_PICKUP, GUNSHOP_CLERK } from './gunshop';
+
 export const CHUNK_W = 44;
 export const CHUNK_D = 32;
 export const CHUNK_ORIGIN_X = -22;
@@ -17,13 +19,24 @@ export interface WorldChunk {
   root: THREE.Group;
   buildings: Building[];
   npcs: ChunkNpcSpawn[];
+  pickups: ChunkPickupSpawn[];
 }
 
 export interface ChunkNpcSpawn {
   id: number;
-  role: 'civilian' | 'police';
+  role: 'civilian' | 'police' | 'clerk';
   waypoints: { x: number; z: number }[];
   speed: number;
+  floor?: number;
+}
+
+/** Arma (normalmente sin registrar) que yace en el mundo y se coge con `F`. */
+export interface ChunkPickupSpawn {
+  id: string;
+  weaponId: string;
+  x: number;
+  z: number;
+  floor: number;
 }
 
 export function chunkCoordsAt(x: number, z: number): { cx: number; cz: number } {
@@ -70,6 +83,7 @@ export function buildChunk(
 
   const buildings: Building[] = [];
   const npcs: ChunkNpcSpawn[] = [];
+  const pickups: ChunkPickupSpawn[] = [];
   if (cx === 0 && cz === 0 && starterDefs) {
     for (const def of [...starterDefs.front, ...starterDefs.back]) {
       const building = new Building(mats, def);
@@ -79,10 +93,25 @@ export function buildChunk(
     addStarterProps(root, mats);
     npcs.push(
       { id: 1, role: 'civilian', speed: 1.5, waypoints: [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }] },
-      // Civil de inicio en alcance de interacción para poder probar Q y comercio.
+      // Civil de inicio en alcance de interacción para poder probar comercio.
       { id: 2, role: 'civilian', speed: 1.4, waypoints: [{ x: 2, z: -2.6 }, { x: -2, z: -2.6 }] },
       { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -16, z: -0.4 }, { x: 16, z: -0.4 }] },
+      // Armero: atiende detrás del mostrador de la armería (edificio 4).
+      {
+        id: 4,
+        role: 'clerk',
+        speed: 0,
+        floor: 0,
+        waypoints: [{ x: GUNSHOP_CLERK.x, z: GUNSHOP_CLERK.z }],
+      },
     );
+    pickups.push({
+      id: GUNSHOP_PICKUP.id,
+      weaponId: GUNSHOP_PICKUP.weaponId,
+      x: GUNSHOP_PICKUP.x,
+      z: GUNSHOP_PICKUP.z,
+      floor: GUNSHOP_PICKUP.floor,
+    });
   } else {
     const seed = ((cx * 73856093) ^ (cz * 19349663)) >>> 0;
     const rnd = mulberry32(seed || 1);
@@ -161,7 +190,7 @@ export function buildChunk(
     });
   }
 
-  return { key, cx, cz, root, buildings, npcs };
+  return { key, cx, cz, root, buildings, npcs, pickups };
 }
 
 function addSidewalk(
