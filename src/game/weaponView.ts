@@ -1,13 +1,251 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
- * Modelos procedurales low-poly de las armas.
+ * Modelos de las armas: perfiles recortados con canto biselado y color pintado
+ * por vértice (cantos gastados, veta y suciedad), sin marcas reales.
  *
- * Convención para el arma en la mano: el puño queda cerca del origen, el cañón
- * apunta hacia +Y y la parte superior del arma mira a +Z. Con esa convención
- * el grupo se cuelga del hueso `ElbowRight` (que en la pose de apuntado apunta
- * hacia delante) y el arma sigue la animación del brazo.
+ * Convención: el origen es el centro de la mano que empuña, el cañón apunta a
+ * +Y y la parte superior del arma mira a +Z. Las piezas que se mueven
+ * (corredera, corredera de bombeo, cargador) son grupos con nombre.
  */
+
+/** Las armas se agrandan un poco para que se lean desde la cámara alta. */
+const SCALE = 1.12;
+
+type Point = readonly [number, number];
+export type HoldKind = 'pistol' | 'long' | 'knife' | 'bat';
+
+export interface WeaponHold {
+  kind: HoldKind;
+  /** Boca del cañón o punta, en (y, z) del modelo. */
+  muzzle: Point;
+  /** Dónde sujeta la otra mano. */
+  support: Point | null;
+  /** Brocal del cargador o boca de carga. */
+  feed: Point;
+  /** Ventana de expulsión. */
+  eject: Point;
+  /** Fuerza del retroceso (1 = pistola). */
+  kick: number;
+}
+
+const PISTOL_HOLD: WeaponHold = { kind: 'pistol', muzzle: [0.17, 0.066], support: [0.004, -0.024], feed: [-0.02, -0.075], eject: [0.05, 0.08], kick: 1 };
+const HOLDS: Record<string, WeaponHold> = {
+  knife: { kind: 'knife', muzzle: [0.24, 0], support: null, feed: [0, 0], eject: [0, 0], kick: 0 },
+  bat: { kind: 'bat', muzzle: [0.66, 0], support: [0.1, 0], feed: [0, 0], eject: [0, 0], kick: 0 },
+  pistol: PISTOL_HOLD,
+  pistol_unregistered: PISTOL_HOLD,
+  shotgun: { kind: 'long', muzzle: [0.54, 0.066], support: [0.262, 0.02], feed: [0.09, 0.01], eject: [0.09, 0.07], kick: 2.3 },
+  smg: { kind: 'long', muzzle: [0.31, 0.058], support: [0.2, 0.012], feed: [0.09, -0.05], eject: [0.05, 0.075], kick: 0.6 },
+};
+
+/** Medidas de agarre de un arma, ya en metros de juego. */
+export function weaponHold(weaponId: string): WeaponHold {
+  const hold = HOLDS[weaponId] ?? PISTOL_HOLD;
+  const grow = (p: Point): Point => [p[0] * SCALE, p[1] * SCALE];
+  return {
+    ...hold,
+    muzzle: grow(hold.muzzle),
+    support: hold.support ? grow(hold.support) : null,
+    feed: grow(hold.feed),
+    eject: grow(hold.eject),
+  };
+}
+
+// ---------------------------------------------------------------- materiales
+
+const METAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.55, envMapIntensity: 1.3 });
+const DULL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
+
+const GUNMETAL = 0x3b4046;
+const POLYMER = 0x2b2d30;
+const STEEL = 0x9aa1a8;
+const WORN = 0x5c5346;
+const WALNUT = 0x7a4a2a;
+const ASH = 0xb58a55;
+const TAPE = 0x26272a;
+
+/** Ruido repetible a partir de la posición. */
+function grit(x: number, y: number, z: number): number {
+  const v = Math.sin(x * 412.7 + y * 173.3 + z * 291.1) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+type Finish = 'metal' | 'wood' | 'plain';
+
+/** Color por vértice: canto claro, cara baja oscura y veta en la madera. */
+function paint(geometry: THREE.BufferGeometry, color: number, finish: Finish): THREE.BufferGeometry {
+  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
+  flat.deleteAttribute('uv');
+  const p = flat.getAttribute('position');
+  const n = flat.getAttribute('normal');
+  const base = new THREE.Color(color);
+  const colors = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i += 1) {
+    const edge = Math.abs(n.getX(i)) > 0.25 && Math.abs(n.getX(i)) < 0.93;
+    let k = 0.9 + 0.14 * n.getZ(i) + 0.1 * (grit(p.getX(i), p.getY(i), p.getZ(i)) - 0.5);
+    if (finish === 'metal' && edge) k *= 1.45;
+    if (finish === 'wood') k *= 0.88 + 0.2 * Math.sin(p.getY(i) * 95 + p.getZ(i) * 210) + (edge ? 0.12 : 0);
+    if (finish === 'plain' && edge) k *= 1.15;
+    colors.set([base.r * k, base.g * k, base.b * k], i * 3);
+  }
+  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return flat;
+}
+
+/** Junta piezas y las convierte en una malla por acabado. */
+class Forge {
+  private readonly metal: THREE.BufferGeometry[] = [];
+  private readonly dull: THREE.BufferGeometry[] = [];
+
+  private push(geometry: THREE.BufferGeometry, color: number, finish: Finish): this {
+    (finish === 'metal' ? this.metal : this.dull).push(paint(geometry, color, finish));
+    return this;
+  }
+
+  /** Perfil lateral en (y, z) con el grosor dado en X y los cantos biselados. */
+  slab(points: readonly Point[], width: number, color: number, finish: Finish, bevel = 0.003, hole?: readonly Point[]): this {
+    const shape = new THREE.Shape(points.map(([y, z]) => new THREE.Vector2(y, z)));
+    if (hole) shape.holes.push(new THREE.Path(hole.map(([y, z]) => new THREE.Vector2(y, z))));
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: Math.max(0.0005, width - bevel * 2), bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1, steps: 1,
+    });
+    geometry.translate(0, 0, -Math.max(0.0005, width - bevel * 2) / 2);
+    // (x, y, z) del perfil pasa a (z, x, y): grosor en X, largo en Y, alto en Z.
+    geometry.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1));
+    return this.push(geometry, color, finish);
+  }
+
+  /** Tubo a lo largo de Y entre `from` y `to`, a la altura `z`. */
+  tube(radius: number, from: number, to: number, z: number, color: number, finish: Finish, sides = 10, x = 0): this {
+    const geometry = new THREE.CylinderGeometry(radius, radius, to - from, sides);
+    geometry.translate(x, (from + to) / 2, z);
+    return this.push(geometry, color, finish);
+  }
+
+  /** Sólido de revolución alrededor de Y: pares (radio, y). */
+  turned(profile: readonly Point[], color: number, finish: Finish, sides = 12): this {
+    const geometry = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), sides);
+    return this.push(geometry, color, finish);
+  }
+
+  build(name: string): THREE.Group {
+    const group = new THREE.Group();
+    group.name = name;
+    for (const [parts, material] of [[this.metal, METAL], [this.dull, DULL]] as const) {
+      if (parts.length === 0) continue;
+      const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+      mesh.castShadow = true;
+      group.add(mesh);
+    }
+    return group;
+  }
+}
+
+const box = (y0: number, z0: number, y1: number, z1: number): Point[] => [[y0, z0], [y1, z0], [y1, z1], [y0, z1]];
+
+// ------------------------------------------------------------------- modelos
+
+function pistol(unregistered: boolean): THREE.Group[] {
+  const frame = unregistered ? 0x4a463f : POLYMER;
+  const slide = unregistered ? WORN : GUNMETAL;
+  const body = new Forge()
+    .slab([[-0.05, -0.062], [-0.012, -0.07], [0.022, 0.03], [0.142, 0.036], [0.142, 0.05], [-0.046, 0.05], [-0.034, 0.03]], 0.028, frame, 'plain', 0.004)
+    .slab([[0.012, 0.034], [0.07, 0.036], [0.066, 0.006], [0.018, 0]], 0.012, frame, 'plain', 0.002, [[0.02, 0.029], [0.061, 0.03], [0.058, 0.012], [0.022, 0.007]])
+    .slab([[0.03, 0.03], [0.037, 0.03], [0.044, 0.014], [0.038, 0.014]], 0.007, STEEL, 'metal', 0.001)
+    .slab([[-0.047, -0.04], [-0.02, -0.046], [0.012, 0.022], [-0.026, 0.024]], 0.034, unregistered ? WALNUT : 0x222426, unregistered ? 'wood' : 'plain', 0.003)
+    .tube(0.0075, 0.13, 0.158, 0.066, STEEL, 'metal');
+  if (unregistered) body.slab([[-0.044, -0.026], [-0.014, -0.031], [-0.002, 0], [-0.034, 0.004]], 0.038, TAPE, 'plain', 0.002);
+  const top = new Forge()
+    .slab([[-0.048, 0.051], [0.154, 0.051], [0.154, 0.074], [0.148, 0.081], [-0.042, 0.081], [-0.048, 0.076]], 0.027, slide, 'metal', 0.004)
+    .slab(box(0.032, 0.064, 0.066, 0.0825), 0.02, 0x15171a, 'plain', 0.001)
+    .slab([[0.138, 0.08], [0.148, 0.08], [0.146, 0.088], [0.141, 0.088]], 0.005, 0xd8d2c0, 'plain', 0.001)
+    .slab(box(-0.042, 0.08, -0.034, 0.088), 0.017, 0x1c1e21, 'plain', 0.001);
+  for (let i = 0; i < 5; i += 1) top.slab(box(-0.04 + i * 0.008, 0.056, -0.0365 + i * 0.008, 0.076), 0.0295, 0x1b1d20, 'plain', 0.0008);
+  const mag = new Forge().slab([[-0.054, -0.074], [-0.01, -0.083], [-0.007, -0.074], [-0.049, -0.064]], 0.03, 0x1c1e21, 'plain', 0.002)
+    .slab([[-0.046, -0.066], [-0.016, -0.073], [0.012, 0.02], [-0.022, 0.024]], 0.018, STEEL, 'metal', 0.002);
+  return [body.build('body'), top.build('slide'), mag.build('mag')];
+}
+
+function shotgun(): THREE.Group[] {
+  const body = new Forge()
+    .slab([[0.03, 0.02], [0.03, 0.07], [-0.03, 0.06], [-0.15, 0.038], [-0.17, 0.03], [-0.165, -0.06], [-0.14, -0.062], [-0.05, -0.012], [0, 0.002]], 0.04, WALNUT, 'wood', 0.007)
+    .slab([[0.015, 0.012], [0.17, 0.018], [0.17, 0.076], [0.02, 0.082], [0.012, 0.07]], 0.038, GUNMETAL, 'metal', 0.005)
+    .slab(box(0.06, 0.05, 0.12, 0.07), 0.041, STEEL, 'metal', 0.001)
+    .slab([[0.02, 0.016], [0.09, 0.018], [0.084, -0.014], [0.03, -0.018]], 0.012, GUNMETAL, 'metal', 0.002, [[0.029, 0.011], [0.08, 0.012], [0.076, -0.008], [0.036, -0.011]])
+    .slab([[0.045, 0.014], [0.052, 0.014], [0.06, -0.005], [0.054, -0.005]], 0.007, STEEL, 'metal', 0.001)
+    .tube(0.0135, 0.16, 0.54, 0.066, GUNMETAL, 'metal', 12)
+    .tube(0.0145, 0.525, 0.541, 0.066, 0x22252a, 'metal', 12)
+    .tube(0.0125, 0.16, 0.47, 0.034, 0x33373c, 'metal', 12)
+    .slab(box(0.44, 0.02, 0.455, 0.08), 0.02, GUNMETAL, 'metal', 0.002)
+    .slab([[0.522, 0.078], [0.532, 0.078], [0.529, 0.086], [0.525, 0.086]], 0.006, 0xc9a43f, 'metal', 0.001);
+  const pump = new Forge().slab([[0.2, 0.012], [0.33, 0.012], [0.335, 0.03], [0.325, 0.05], [0.205, 0.05], [0.195, 0.03]], 0.044, WALNUT, 'wood', 0.007);
+  for (let i = 0; i < 6; i += 1) pump.slab(box(0.215 + i * 0.018, 0.012, 0.22 + i * 0.018, 0.048), 0.0455, 0x3f2616, 'plain', 0.001);
+  return [body.build('body'), pump.build('slide')];
+}
+
+function smg(): THREE.Group[] {
+  const body = new Forge()
+    .slab([[-0.035, -0.066], [0, -0.072], [0.024, 0.024], [-0.018, 0.028]], 0.032, POLYMER, 'plain', 0.005)
+    .slab([[-0.09, 0.028], [0.16, 0.026], [0.24, 0.032], [0.24, 0.082], [-0.085, 0.084], [-0.095, 0.07]], 0.042, GUNMETAL, 'metal', 0.006)
+    .slab([[0.14, 0.022], [0.245, 0.024], [0.25, 0.05], [0.14, 0.05]], 0.048, POLYMER, 'plain', 0.005)
+    .slab([[0.02, 0.028], [0.072, 0.028], [0.068, 0.002], [0.026, -0.002]], 0.012, POLYMER, 'plain', 0.002, [[0.028, 0.023], [0.063, 0.023], [0.06, 0.008], [0.032, 0.005]])
+    .slab(box(0.074, -0.018, 0.106, 0.028), 0.034, POLYMER, 'plain', 0.003)
+    .tube(0.0095, 0.23, 0.31, 0.058, 0x2a2d31, 'metal')
+    .tube(0.014, 0.285, 0.31, 0.058, 0x22252a, 'metal')
+    .slab(box(-0.05, 0.083, 0.2, 0.09), 0.018, 0x25282c, 'plain', 0.001)
+    .slab([[0.2, 0.088], [0.212, 0.088], [0.208, 0.108], [0.203, 0.108]], 0.007, 0x1b1d20, 'plain', 0.001)
+    .slab(box(-0.035, 0.088, -0.023, 0.104), 0.02, 0x1b1d20, 'plain', 0.001)
+    .tube(0.0045, -0.17, -0.08, 0.068, STEEL, 'metal', 6, 0.016)
+    .tube(0.0045, -0.17, -0.08, 0.068, STEEL, 'metal', 6, -0.016)
+    .slab([[-0.182, 0.076], [-0.17, 0.08], [-0.166, -0.02], [-0.178, -0.026]], 0.04, POLYMER, 'plain', 0.003);
+  const bolt = new Forge().slab(box(0.03, 0.056, 0.07, 0.072), 0.046, STEEL, 'metal', 0.001).slab(box(0.055, 0.06, 0.066, 0.068), 0.074, 0x1b1d20, 'plain', 0.002);
+  const mag = new Forge().slab([[0.078, 0.02], [0.103, 0.02], [0.108, -0.07], [0.122, -0.15], [0.096, -0.156], [0.081, -0.07]], 0.022, 0x33373c, 'metal', 0.003);
+  return [body.build('body'), bolt.build('slide'), mag.build('mag')];
+}
+
+function knife(): THREE.Group[] {
+  return [new Forge()
+    .slab([[-0.062, -0.012], [-0.045, -0.017], [0, -0.012], [0.045, -0.015], [0.056, -0.012], [0.056, 0.014], [0, 0.015], [-0.058, 0.012]], 0.024, WALNUT, 'wood', 0.006)
+    .slab(box(0.054, -0.026, 0.063, 0.022), 0.026, STEEL, 'metal', 0.002)
+    .slab([[0.062, -0.017], [0.18, -0.019], [0.215, -0.008], [0.238, 0.014], [0.062, 0.014]], 0.007, 0xc3cad0, 'metal', 0.0032)
+    .tube(0.0035, -0.03, -0.026, 0, 0xc9a43f, 'metal', 6)
+    .build('body')];
+}
+
+function bat(): THREE.Group[] {
+  return [new Forge()
+    .turned([[0, -0.105], [0.024, -0.103], [0.027, -0.094], [0.017, -0.082], [0.0145, -0.06], [0.015, 0.16], [0.019, 0.28], [0.029, 0.44], [0.0335, 0.56], [0.033, 0.63], [0.026, 0.655], [0, 0.662]], ASH, 'wood')
+    .turned([[0.0165, -0.075], [0.0172, 0.15], [0.016, 0.152]], TAPE, 'plain')
+    .turned([[0.0305, 0.455], [0.0322, 0.5]], 0x8a2f26, 'plain')
+    .build('body')];
+}
+
+const cache = new Map<string, THREE.Group>();
+
+/** Crea el modelo de un arma del catálogo. Cada llamada devuelve un grupo nuevo. */
+export function createWeaponModel(weaponId: string): THREE.Group {
+  let source = cache.get(weaponId);
+  if (!source) {
+    const parts = weaponId === 'knife' ? knife()
+      : weaponId === 'bat' ? bat()
+        : weaponId === 'shotgun' ? shotgun()
+          : weaponId === 'smg' ? smg()
+            : pistol(weaponId === 'pistol_unregistered');
+    const inner = new THREE.Group();
+    inner.scale.setScalar(SCALE);
+    inner.add(...parts);
+    source = new THREE.Group();
+    source.name = `weapon-${weaponId}`;
+    source.add(inner);
+    source.userData.weaponId = weaponId;
+    cache.set(weaponId, source);
+  }
+  return source.clone(true);
+}
+
+// --------------------------------------------------------------------- alijo
 
 const materials = new Map<string, THREE.MeshStandardMaterial>();
 
@@ -21,123 +259,13 @@ function mat(color: number, roughness = 0.6, metalness = 0): THREE.MeshStandardM
   return material;
 }
 
-const GUNMETAL = () => mat(0x23272c, 0.42, 0.55);
-const STEEL = () => mat(0x8b939c, 0.34, 0.78);
-const BLADE = () => mat(0xc7d1da, 0.24, 0.86);
-const WOOD_DARK = () => mat(0x4a2f1e, 0.72);
-const WOOD_LIGHT = () => mat(0x7a5634, 0.68);
-const TAPE = () => mat(0x1b1c1f, 0.9);
-const BRASS = () => mat(0xc9a43f, 0.35, 0.7);
-
 function addBox(
-  parent: THREE.Object3D,
-  sx: number,
-  sy: number,
-  sz: number,
-  x: number,
-  y: number,
-  z: number,
-  material: THREE.Material,
+  parent: THREE.Object3D, sx: number, sy: number, sz: number, x: number, y: number, z: number, material: THREE.Material,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), material);
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
-}
-
-function addCylinder(
-  parent: THREE.Object3D,
-  radiusTop: number,
-  radiusBottom: number,
-  height: number,
-  x: number,
-  y: number,
-  z: number,
-  material: THREE.Material,
-  radial = 8,
-): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, radial), material);
-  mesh.position.set(x, y, z);
-  parent.add(mesh);
-  return mesh;
-}
-
-/** Arma genérica si llegara un id desconocido (no debería ocurrir). */
-function buildFallback(group: THREE.Group): void {
-  addBox(group, 0.04, 0.22, 0.06, 0, 0.1, 0, GUNMETAL());
-}
-
-/** Crea el modelo de un arma del catálogo. Cada llamada devuelve un grupo nuevo. */
-export function createWeaponModel(weaponId: string): THREE.Group {
-  const group = new THREE.Group();
-  group.name = `weapon-${weaponId}`;
-
-  switch (weaponId) {
-    case 'knife': {
-      addCylinder(group, 0.017, 0.019, 0.1, 0, 0.0, 0, WOOD_DARK());
-      addCylinder(group, 0.021, 0.021, 0.018, 0, -0.055, 0, TAPE());
-      addBox(group, 0.064, 0.016, 0.05, 0, 0.058, 0, GUNMETAL());
-      addBox(group, 0.014, 0.22, 0.042, 0, 0.175, 0.004, BLADE());
-      const tip = addBox(group, 0.012, 0.05, 0.026, 0, 0.305, 0.012, BLADE());
-      tip.rotation.x = -0.25;
-      break;
-    }
-    case 'bat': {
-      addCylinder(group, 0.027, 0.016, 0.78, 0, 0.28, 0, WOOD_LIGHT(), 10);
-      addCylinder(group, 0.02, 0.02, 0.2, 0, -0.09, 0, TAPE());
-      addCylinder(group, 0.025, 0.025, 0.028, 0, -0.2, 0, WOOD_DARK());
-      break;
-    }
-    case 'pistol':
-    case 'pistol_unregistered': {
-      const unregistered = weaponId === 'pistol_unregistered';
-      const metal = unregistered ? mat(0x363027, 0.55, 0.4) : GUNMETAL();
-      addBox(group, 0.036, 0.21, 0.058, 0, 0.112, 0.022, metal);
-      addBox(group, 0.032, 0.15, 0.036, 0, 0.082, -0.012, unregistered ? TAPE() : mat(0x30353b, 0.5, 0.4));
-      const grip = addBox(group, 0.032, 0.085, 0.05, 0, -0.02, -0.032, unregistered ? WOOD_DARK() : mat(0x2a2d31, 0.82));
-      grip.rotation.x = -0.22;
-      addCylinder(group, 0.011, 0.011, 0.035, 0, 0.232, 0.022, STEEL(), 8);
-      addBox(group, 0.008, 0.012, 0.012, 0, 0.218, 0.052, STEEL());
-      addBox(group, 0.008, 0.012, 0.012, 0, 0.012, 0.052, STEEL());
-      if (unregistered) {
-        // Cinta aislante en el arma: se nota que no viene de la armería.
-        addBox(group, 0.04, 0.05, 0.064, 0, 0.13, 0.022, TAPE());
-      }
-      break;
-    }
-    case 'shotgun': {
-      const stock = addBox(group, 0.046, 0.27, 0.075, 0, -0.11, -0.025, WOOD_DARK());
-      stock.rotation.x = 0.22;
-      addBox(group, 0.052, 0.2, 0.08, 0, 0.055, 0.018, GUNMETAL());
-      addCylinder(group, 0.019, 0.019, 0.52, 0, 0.4, 0.032, STEEL(), 10);
-      addCylinder(group, 0.014, 0.014, 0.36, 0, 0.25, 0.004, GUNMETAL(), 8);
-      addBox(group, 0.062, 0.15, 0.058, 0, 0.26, -0.03, WOOD_LIGHT());
-      addBox(group, 0.02, 0.05, 0.02, 0, 0.67, 0.05, BRASS());
-      break;
-    }
-    case 'smg': {
-      addBox(group, 0.052, 0.32, 0.078, 0, 0.12, 0.02, GUNMETAL());
-      addCylinder(group, 0.014, 0.014, 0.17, 0, 0.36, 0.028, STEEL(), 8);
-      addBox(group, 0.036, 0.16, 0.05, 0, -0.07, 0.008, GUNMETAL());
-      const grip = addBox(group, 0.034, 0.075, 0.04, 0, -0.02, -0.05, mat(0x202327, 0.85));
-      grip.rotation.x = -0.2;
-      addBox(group, 0.03, 0.065, 0.16, 0, 0.09, -0.085, mat(0x2c3137, 0.55, 0.45));
-      addBox(group, 0.03, 0.09, 0.05, 0, 0.24, -0.06, mat(0x202327, 0.85));
-      addBox(group, 0.012, 0.025, 0.02, 0, 0.3, 0.065, STEEL());
-      break;
-    }
-    default:
-      buildFallback(group);
-  }
-
-  group.traverse((node) => {
-    if (node instanceof THREE.Mesh) {
-      node.castShadow = false;
-      node.receiveShadow = false;
-    }
-  });
-  group.userData.weaponId = weaponId;
-  return group;
 }
 
 /**
@@ -176,14 +304,17 @@ export function createWeaponPickupModel(weaponId: string): THREE.Group {
 
   // Arma tumbada sobre la espuma, con el cañón hacia +X.
   const weapon = createWeaponModel(weaponId);
-  weapon.rotation.z = -Math.PI / 2;
+  // Tumbada de lado: el cañón a +X y el lateral hacia arriba.
+  weapon.rotation.set(-Math.PI / 2, -Math.PI / 2, 0, 'YXZ');
   weapon.position.set(-0.05, 0.2, 0.01);
   weapon.scale.setScalar(1.22);
   root.add(weapon);
 
   // Munición suelta junto al arma.
   for (let i = 0; i < 3; i += 1) {
-    addCylinder(root, 0.012, 0.012, 0.05, 0.24 + i * 0.035, 0.2, 0.08, BRASS(), 6);
+    const round = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.026, 6), mat(0xc9a43f, 0.35, 0.7));
+    round.position.set(0.2 + i * 0.02, 0.195, 0.07);
+    root.add(round);
   }
 
   root.traverse((node) => {

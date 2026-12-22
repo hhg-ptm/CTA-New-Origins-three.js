@@ -2,256 +2,374 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
 
 /**
- * Texturas procedurales originales (canvas 2D). Nada de assets de terceros:
- * cada patrón se dibuja aquí con un PRNG determinista.
+ * Texturas pintadas por código, originales y deterministas. Cada una da color y
+ * relieve, y se repite sin costuras. `tile` es el lado en metros que cubre.
  */
-
-type Ctx = CanvasRenderingContext2D;
-
-const SIZE = 256;
-
-function makeCanvas(size: number = SIZE): { canvas: HTMLCanvasElement; g: Ctx } {
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const g = canvas.getContext('2d');
-  if (!g) throw new Error('Canvas 2D no disponible');
-  return { canvas, g };
+export interface PaintedSurface {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  tile: number;
 }
 
-function toTexture(canvas: HTMLCanvasElement, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(repeatX, repeatY);
+export type PaintedKind =
+  | 'lime'
+  | 'granite'
+  | 'ashlar'
+  | 'rubble'
+  | 'slabs'
+  | 'paving'
+  | 'setts'
+  | 'soil'
+  | 'planks'
+  | 'clayTile'
+  | 'roof'
+  | 'grain'
+  | 'cloth'
+  | 'timber';
+
+const SIZE = 512;
+
+type Rgb = [number, number, number];
+/** Color 0..1 y altura 0..1 de un punto; `u` y `v` van de 0 a 1. */
+type Painter = (u: number, v: number, i: number) => { c: Rgb; h: number };
+
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const clamp01 = (t: number): number => (t < 0 ? 0 : t > 1 ? 1 : t);
+const step = (a: number, b: number, v: number): number => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const mix3 = (a: Rgb, b: Rgb, t: number): Rgb => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const scale3 = (a: Rgb, k: number): Rgb => [a[0] * k, a[1] * k, a[2] * k];
+const hex = (v: number): Rgb => [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+
+/** Ruido fractal periódico precalculado para toda la textura. */
+function field(seed: number, periodX: number, octaves: number, periodY = periodX): Float32Array {
+  const out = new Float32Array(SIZE * SIZE);
+  const rnd = mulberry32(seed);
+  let amp = 0.5;
+  let total = 0;
+  for (let o = 0; o < octaves; o += 1) {
+    const px = periodX << o;
+    const py = periodY << o;
+    if (px > SIZE / 2 || py > SIZE / 2) break;
+    const lattice = Float32Array.from({ length: px * py }, () => rnd());
+    for (let y = 0; y < SIZE; y += 1) {
+      const fy = (y / SIZE) * py;
+      const y0 = Math.floor(fy);
+      const ty = fy - y0;
+      const sy = ty * ty * (3 - 2 * ty);
+      const r0 = (y0 % py) * px;
+      const r1 = ((y0 + 1) % py) * px;
+      for (let x = 0; x < SIZE; x += 1) {
+        const fx = (x / SIZE) * px;
+        const x0 = Math.floor(fx);
+        const tx = fx - x0;
+        const sx = tx * tx * (3 - 2 * tx);
+        const xa = x0 % px;
+        const xb = (x0 + 1) % px;
+        const top = lattice[r0 + xa]! + (lattice[r0 + xb]! - lattice[r0 + xa]!) * sx;
+        const bottom = lattice[r1 + xa]! + (lattice[r1 + xb]! - lattice[r1 + xa]!) * sx;
+        out[y * SIZE + x]! += (top + (bottom - top) * sy) * amp;
+      }
+    }
+    total += amp;
+    amp *= 0.5;
+  }
+  for (let i = 0; i < out.length; i += 1) out[i]! /= total;
+  return out;
+}
+
+/** Línea fina donde el ruido cruza 0,5: sirve de grieta. */
+const crack = (noise: number, width: number): number => 1 - step(0, width, Math.abs(noise - 0.5));
+
+function paint(tile: number, relief: number, painter: Painter): PaintedSurface {
+  const color = new Uint8Array(SIZE * SIZE * 4);
+  const height = new Float32Array(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y += 1) {
+    for (let x = 0; x < SIZE; x += 1) {
+      const i = y * SIZE + x;
+      const { c, h } = painter((x + 0.5) / SIZE, (y + 0.5) / SIZE, i);
+      height[i] = h;
+      for (let k = 0; k < 3; k += 1) color[i * 4 + k] = clamp01(c[k]!) * 255;
+      color[i * 4 + 3] = 255;
+    }
+  }
+  const normal = new Uint8Array(SIZE * SIZE * 4);
+  const last = SIZE - 1;
+  for (let y = 0; y < SIZE; y += 1) {
+    for (let x = 0; x < SIZE; x += 1) {
+      const dx = height[y * SIZE + ((x - 1) & last)]! - height[y * SIZE + ((x + 1) & last)]!;
+      const dy = height[((y - 1) & last) * SIZE + x]! - height[((y + 1) & last) * SIZE + x]!;
+      const nx = dx * relief;
+      const ny = dy * relief;
+      const len = Math.hypot(nx, ny, 1);
+      const i = (y * SIZE + x) * 4;
+      normal[i] = (nx / len) * 127.5 + 127.5;
+      normal[i + 1] = (ny / len) * 127.5 + 127.5;
+      normal[i + 2] = (1 / len) * 127.5 + 127.5;
+      normal[i + 3] = 255;
+    }
+  }
+  return { map: dataTexture(color, SIZE, true), normalMap: dataTexture(normal, SIZE, false), tile };
+}
+
+export function dataTexture(data: Uint8Array, size: number, srgb: boolean, repeat = true): THREE.DataTexture {
+  const texture = new THREE.DataTexture(data as Uint8Array<ArrayBuffer>, size, size);
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
   texture.anisotropy = 8;
+  texture.needsUpdate = true;
   return texture;
 }
 
-function grain(
-  g: Ctx,
-  rnd: () => number,
-  count: number,
-  alpha: number,
-  spread: [number, number] = [0, 255],
-): void {
-  for (let i = 0; i < count; i += 1) {
-    const v = Math.floor(spread[0] + rnd() * (spread[1] - spread[0]));
-    g.fillStyle = `rgba(${v},${v},${v},${alpha})`;
-    const s = 1 + rnd() * 2;
-    g.fillRect(rnd() * SIZE, rnd() * SIZE, s, s);
-  }
+/** Aparejo a soga: devuelve la pieza y la distancia (en metros) a su borde. */
+function bond(
+  u: number, v: number, tile: number, rows: number, cols: number, seed: number, wobble: number,
+): { id: number; edge: number; fx: number; fy: number } {
+  const fy = v * rows;
+  const row = Math.min(rows - 1, Math.floor(fy));
+  // Cada hilada se desplaza y tiene piezas de largo algo distinto.
+  const shift = ((row * 0.5) % 1) + (hash(row, seed) - 0.5) * 0.3;
+  let fx = u * cols + shift + wobble;
+  fx = ((fx % cols) + cols) % cols;
+  const col = Math.floor(fx);
+  const lx = fx - col;
+  const ly = fy - row;
+  const edge = Math.min(Math.min(lx, 1 - lx) * (tile / cols), Math.min(ly, 1 - ly) * (tile / rows));
+  return { id: row * 131 + col * 17 + seed, edge, fx: lx, fy: ly };
 }
 
-export function concreteTexture(repeat = 1): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(1001);
-  g.fillStyle = '#7c786e';
-  g.fillRect(0, 0, SIZE, SIZE);
-  // Manchas grandes de desgaste.
-  for (let i = 0; i < 26; i += 1) {
-    const r = 18 + rnd() * 46;
-    const grad = g.createRadialGradient(rnd() * SIZE, rnd() * SIZE, 0, rnd() * SIZE, rnd() * SIZE, r);
-    const tone = 118 + Math.floor(rnd() * 22);
-    grad.addColorStop(0, `rgba(${tone},${tone - 2},${tone - 8},0.16)`);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, SIZE, SIZE);
-  }
-  grain(g, rnd, 5200, 0.05, [70, 200]);
-  // Juntas de losa.
-  g.strokeStyle = 'rgba(40,38,34,0.20)';
-  g.lineWidth = 2;
-  for (let i = 0; i <= 2; i += 1) {
-    const p = (SIZE / 2) * i;
-    g.beginPath();
-    g.moveTo(p, 0);
-    g.lineTo(p, SIZE);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(0, p);
-    g.lineTo(SIZE, p);
-    g.stroke();
-  }
-  return toTexture(canvas, repeat, repeat);
+function hash(a: number, b: number): number {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return s - Math.floor(s);
 }
 
-export function asphaltTexture(repeatX = 1, repeatY = 1): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(2002);
-  g.fillStyle = '#35373a';
-  g.fillRect(0, 0, SIZE, SIZE);
-  for (let i = 0; i < 9000; i += 1) {
-    const v = 40 + Math.floor(rnd() * 55);
-    g.fillStyle = `rgba(${v},${v},${v + 2},0.35)`;
-    g.fillRect(rnd() * SIZE, rnd() * SIZE, 1, 1);
-  }
-  // Grietas finas.
-  g.strokeStyle = 'rgba(18,18,20,0.5)';
-  g.lineWidth = 1;
-  for (let i = 0; i < 5; i += 1) {
-    let x = rnd() * SIZE;
-    let y = rnd() * SIZE;
-    g.beginPath();
-    g.moveTo(x, y);
-    for (let s = 0; s < 8; s += 1) {
-      x += (rnd() - 0.5) * 26;
-      y += (rnd() - 0.5) * 26;
-      g.lineTo(x, y);
-    }
-    g.stroke();
-  }
-  return toTexture(canvas, repeatX, repeatY);
-}
-
-export function grassTexture(repeat = 1): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(3003);
-  g.fillStyle = '#30382a';
-  g.fillRect(0, 0, SIZE, SIZE);
-  for (let i = 0; i < 12000; i += 1) {
-    const v = rnd();
-    const r = 44 + Math.floor(v * 26);
-    const gr = 58 + Math.floor(v * 34);
-    const b = 34 + Math.floor(v * 18);
-    g.fillStyle = `rgba(${r},${gr},${b},0.5)`;
-    g.fillRect(rnd() * SIZE, rnd() * SIZE, 1, 1 + rnd() * 2);
-  }
-  return toTexture(canvas, repeat, repeat);
-}
-
-export function woodFloorTexture(): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(4004);
-  const planks = 5;
-  const h = SIZE / planks;
-  for (let p = 0; p < planks; p += 1) {
-    const base = 96 + Math.floor(rnd() * 20);
-    g.fillStyle = `rgb(${base},${Math.floor(base * 0.62)},${Math.floor(base * 0.38)})`;
-    g.fillRect(0, p * h, SIZE, h);
-    // Veta.
-    for (let i = 0; i < 40; i += 1) {
-      const y = p * h + rnd() * h;
-      g.strokeStyle = `rgba(60,34,18,${0.06 + rnd() * 0.10})`;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(0, y);
-      for (let x = 0; x <= SIZE; x += 16) {
-        g.lineTo(x, y + Math.sin((x + i * 7) * 0.05) * 1.6);
-      }
-      g.stroke();
-    }
-    // Junta entre tablas.
-    g.fillStyle = 'rgba(32,18,10,0.55)';
-    g.fillRect(0, p * h, SIZE, 2);
-  }
-  return toTexture(canvas, 1, 1);
-}
-
-export function plasterTexture(base = '#5e5a51'): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(5005);
-  g.fillStyle = base;
-  g.fillRect(0, 0, SIZE, SIZE);
-  for (let i = 0; i < 900; i += 1) {
-    const y = rnd() * SIZE;
-    const x = rnd() * SIZE;
-    const len = 6 + rnd() * 22;
-    g.strokeStyle = `rgba(0,0,0,${0.02 + rnd() * 0.05})`;
-    g.lineWidth = 1;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x, y + len);
-    g.stroke();
-  }
-  grain(g, rnd, 4200, 0.035, [40, 160]);
-  return toTexture(canvas, 1, 1);
-}
-
-export function roofTileTexture(): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(6006);
-  g.fillStyle = '#5c3129';
-  g.fillRect(0, 0, SIZE, SIZE);
-  const rows = 8;
-  const cols = 8;
-  const cw = SIZE / cols;
-  const ch = SIZE / rows;
-  for (let r = 0; r < rows; r += 1) {
-    const offset = r % 2 === 0 ? 0 : cw / 2;
-    for (let c = -1; c <= cols; c += 1) {
-      const x = c * cw + offset;
-      const y = r * ch;
-      const tone = 0.82 + rnd() * 0.3;
-      g.fillStyle = `rgb(${Math.floor(118 * tone)},${Math.floor(56 * tone)},${Math.floor(44 * tone)})`;
-      g.beginPath();
-      g.moveTo(x + 1, y + ch - 1);
-      g.lineTo(x + 1, y + ch * 0.35);
-      g.quadraticCurveTo(x + cw / 2, y - ch * 0.25, x + cw - 1, y + ch * 0.35);
-      g.lineTo(x + cw - 1, y + ch - 1);
-      g.closePath();
-      g.fill();
-      g.strokeStyle = 'rgba(50,14,12,0.55)';
-      g.lineWidth = 1;
-      g.stroke();
+/** Piedras irregulares (Voronoi periódico). */
+function stones(u: number, v: number, nx: number, ny: number, seed: number): { id: number; edge: number } {
+  const x = u * nx;
+  const y = v * ny;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  let d1 = 9;
+  let d2 = 9;
+  let id = 0;
+  for (let j = -1; j <= 1; j += 1) {
+    for (let i = -1; i <= 1; i += 1) {
+      const cx = (ix + i + nx) % nx;
+      const cy = (iy + j + ny) % ny;
+      const dx = ix + i + 0.5 + (hash(cx + seed, cy) - 0.5) * 0.85 - x;
+      const dy = iy + j + 0.5 + (hash(cx, cy + seed) - 0.5) * 0.7 - y;
+      const d = Math.hypot(dx, dy);
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+        id = cy * 97 + cx;
+      } else if (d < d2) d2 = d;
     }
   }
-  return toTexture(canvas, 1, 1);
+  return { id, edge: d2 - d1 };
 }
 
-export function ceilingTexture(): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(7007);
-  g.fillStyle = '#b9ae99';
-  g.fillRect(0, 0, SIZE, SIZE);
-  grain(g, rnd, 2600, 0.05, [120, 230]);
-  return toTexture(canvas, 1, 1);
+export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
+  const soft = field(11, 3, 5);
+  const broad = field(23, 2, 4);
+  const mid = field(37, 8, 4);
+  const fine = field(41, 48, 3);
+  const speck = field(53, 128, 1);
+  const veins = field(67, 4, 5);
+  const streak = field(71, 24, 3, 2);
+  const grainX = field(83, 2, 4, 40);
+
+  const lime = paint(4, 2.2, (_u, _v, i) => {
+    // Cal vieja: manos de pintura, humedad suave, desconchones y grietas finas.
+    const tone = 0.9 + (soft[i]! - 0.5) * 0.16 + (fine[i]! - 0.5) * 0.05;
+    let c: Rgb = [tone, tone * 0.985, tone * 0.955];
+    c = mix3(c, scale3([0.86, 0.79, 0.68], tone), step(0.55, 0.72, broad[i]!) * 0.35);
+    const worn = step(0.66, 0.7, mid[i]! * 0.6 + broad[i]! * 0.4);
+    c = mix3(c, [0.72, 0.64, 0.53], worn * 0.65);
+    const line = crack(veins[i]!, 0.0022) * step(0.58, 0.7, soft[i]!);
+    c = scale3(c, 1 - line * 0.22);
+    return { c, h: mid[i]! * 0.5 + fine[i]! * 0.25 - worn * 0.35 - line * 0.5 };
+  });
+
+  const stone = (i: number, base: Rgb, lichen: number): Rgb => {
+    let c = scale3(base, 0.88 + soft[i]! * 0.24);
+    c = scale3(c, 0.93 + (speck[i]! - 0.5) * 0.16 + (fine[i]! - 0.5) * 0.18);
+    c = mix3(c, hex(0xb98f52), step(0.55, 0.78, mid[i]!) * 0.28);
+    return mix3(c, hex(0x6f7058), step(0.62, 0.72, broad[i]! * 0.5 + fine[i]! * 0.5) * lichen);
+  };
+
+  const granite = paint(2, 1.6, (_u, _v, i) => ({
+    c: stone(i, hex(0xc9bfac), 0.25),
+    h: fine[i]! * 0.5 + mid[i]! * 0.5,
+  }));
+
+  const ashlar = paint(3, 3.2, (u, v, i) => {
+    const b = bond(u, v, 3, 7, 4, 3, (mid[i]! - 0.5) * 0.03);
+    const joint = step(0.004, 0.022, b.edge + (fine[i]! - 0.5) * 0.014);
+    const c = scale3(stone(i, hex(0xd6c5a2), 0.35), 0.84 + hash(b.id, 5) * 0.28);
+    return { c: mix3(hex(0x86785f), c, joint), h: joint * 0.7 + fine[i]! * 0.2 + mid[i]! * 0.2 };
+  });
+
+  const rubble = paint(3, 3.4, (u, v, i) => {
+    const s = stones(u + (mid[i]! - 0.5) * 0.02, v + (soft[i]! - 0.5) * 0.02, 9, 12, 7);
+    const body = step(0.05, 0.2, s.edge);
+    const base = mix3(hex(0xc6b492), hex(0xa39076), hash(s.id, 2));
+    const c = scale3(stone(i, base, 0.4), 0.86 + hash(s.id, 9) * 0.3);
+    return { c: mix3(scale3(hex(0xb5a588), 0.8 + fine[i]! * 0.3), c, body), h: body * 0.7 + step(0.1, 0.6, s.edge) * 0.25 + fine[i]! * 0.2 };
+  });
+
+  const slabs = paint(4, 2.2, (u, v, i) => {
+    const b = bond(u, v, 4, 8, 5, 21, (mid[i]! - 0.5) * 0.02);
+    const joint = step(0.003, 0.016, b.edge + (fine[i]! - 0.5) * 0.01);
+    let c = scale3(stone(i, hex(0xc6bba6), 0.12), 0.88 + hash(b.id, 1) * 0.18);
+    const line = crack(veins[i]!, 0.0025) * (hash(b.id, 8) > 0.9 ? 1 : 0);
+    c = scale3(c, 1 - line * 0.25);
+    return { c: mix3(hex(0x7d705c), c, joint), h: joint * 0.6 + fine[i]! * 0.12 + hash(b.id, 4) * 0.12 - line * 0.2 };
+  });
+
+  const paving = paint(3, 2, (u, v, i) => {
+    const b = bond(u, v, 3, 6, 6, 31, 0);
+    const joint = step(0.002, 0.012, b.edge);
+    const c = scale3(stone(i, hex(0xb9ad9a), 0.15), 0.9 + hash(b.id, 6) * 0.14);
+    return { c: mix3(hex(0x7a6f60), c, joint), h: joint * 0.5 + fine[i]! * 0.15 };
+  });
+
+  const setts = paint(2, 3, (u, v, i) => {
+    const b = bond(u, v, 2, 16, 11, 41, (mid[i]! - 0.5) * 0.12);
+    const dome = step(0.002, 0.034, b.edge + (fine[i]! - 0.5) * 0.012);
+    const base = mix3(hex(0x8e8578), hex(0xa3967f), hash(b.id, 3));
+    const c = scale3(stone(i, base, 0.1), 0.82 + hash(b.id, 7) * 0.32);
+    return { c: mix3(hex(0x5b5145), c, dome), h: dome * 0.8 + fine[i]! * 0.12 };
+  });
+
+  const soil = paint(4, 2.4, (_u, _v, i) => {
+    // Hierba corta y agostada sobre tierra clara.
+    const dry = mix3(hex(0x8b8a45), hex(0xb9a55e), step(0.35, 0.65, broad[i]!));
+    const grass = mix3(hex(0x657436), dry, step(0.3, 0.6, soft[i]!));
+    const earth = hex(0xa98d64);
+    const bare = step(0.52, 0.66, mid[i]! * 0.6 + broad[i]! * 0.4);
+    const c = scale3(mix3(grass, earth, bare), 0.72 + fine[i]! * 0.42 + (speck[i]! - 0.5) * 0.22);
+    return { c, h: fine[i]! * 0.6 + speck[i]! * 0.3 - bare * 0.2 };
+  });
+
+  const planks = paint(2.4, 1.6, (u, v, i) => {
+    const b = bond(u, v, 2.4, 16, 2, 51, 0);
+    const joint = step(0.001, 0.007, b.edge);
+    const g = grainX[i]!;
+    let c = mix3(hex(0x9a6a3f), hex(0xb98a56), hash(b.id, 2));
+    c = scale3(c, 0.76 + g * 0.42 + (fine[i]! - 0.5) * 0.12);
+    return { c: mix3(hex(0x4a2f1c), c, joint), h: joint * 0.5 + g * 0.3 };
+  });
+
+  const clayTile = paint(2.4, 1.8, (u, v, i) => {
+    const n = 8;
+    const x = u * n;
+    const y = v * n;
+    const lx = x - Math.floor(x);
+    const ly = y - Math.floor(y);
+    const id = Math.floor(y) * 31 + Math.floor(x);
+    const edge = Math.min(lx, 1 - lx, ly, 1 - ly) * (2.4 / n);
+    const joint = step(0.003, 0.012, edge);
+    let c = mix3(hex(0xa56a4a), hex(0xbb8460), hash(id, 4));
+    c = scale3(c, 0.8 + soft[i]! * 0.26 + (fine[i]! - 0.5) * 0.14);
+    c = mix3(c, hex(0xd9b48c), step(0.55, 0.75, mid[i]!) * 0.22);
+    return { c: mix3(hex(0xa89478), c, joint), h: joint * 0.5 + fine[i]! * 0.12 };
+  });
+
+  // El color de cada teja lo pone la instancia; aquí solo va el grano y la mugre.
+  const roof = paint(1.5, 1.8, (_u, _v, i) => {
+    const k = 0.72 + mid[i]! * 0.3 + (fine[i]! - 0.5) * 0.22 + (speck[i]! - 0.5) * 0.1;
+    const c = mix3([k, k, k], [k * 0.78, k * 0.8, k * 0.66], step(0.55, 0.7, soft[i]!));
+    return { c, h: fine[i]! };
+  });
+
+  const grain = paint(1.6, 0.8, (_u, _v, i) => {
+    const k = 0.93 + (soft[i]! - 0.5) * 0.14 + (fine[i]! - 0.5) * 0.05;
+    return { c: [k, k, k], h: fine[i]! * 0.6 };
+  });
+
+  const cloth = paint(0.8, 1.4, (u, v, i) => {
+    const weave = Math.sin(u * Math.PI * 2 * 64) * Math.sin(v * Math.PI * 2 * 64);
+    const k = 0.88 + weave * 0.05 + (soft[i]! - 0.5) * 0.26;
+    return { c: [k, k, k], h: weave * 0.3 + soft[i]! };
+  });
+
+  const timber = paint(1.6, 1.4, (_u, _v, i) => {
+    const g = grainX[i]!;
+    const k = 0.7 + g * 0.5 + (streak[i]! - 0.5) * 0.06;
+    return { c: [k, k * 0.98, k * 0.95], h: g };
+  });
+
+  return { lime, granite, ashlar, rubble, slabs, paving, setts, soil, planks, clayTile, roof, grain, cloth, timber };
 }
 
-/** Sillería clara (hiladas de piedra) para fachadas; el color de cada edificio la tiñe. */
-export function ashlarTexture(): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(7007);
-  g.fillStyle = '#a89f8d';
-  g.fillRect(0, 0, SIZE, SIZE);
-  const row = SIZE / 6;
-  for (let i = 0; i < 6; i += 1) {
-    // Cuatro sillares por hilada, a soga, para que la textura repita sin cortes.
-    const shift = (i % 2) * (SIZE / 8) + rnd() * 10;
-    for (let j = 0; j < 4; j += 1) {
-      const tone = 196 + Math.floor(rnd() * 36);
-      g.fillStyle = `rgb(${tone},${tone - 8},${tone - 24})`;
-      const x = j * (SIZE / 4) + shift;
-      for (const wrap of [0, -SIZE]) g.fillRect(x + wrap + 1.5, i * row + 1.5, SIZE / 4 - 3, row - 3);
-    }
+type LeafKind = 'broad' | 'needle' | 'grass' | 'flower';
+
+/** Ramillete de hojas con transparencia para copas, matas y macetas. */
+export function leafTexture(kind: LeafKind): THREE.Texture {
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  const rnd = mulberry32(kind.length * 97 + kind.charCodeAt(0));
+  const base = hex(kind === 'needle' ? 0x3f5a36 : kind === 'grass' ? 0x9a9a4e : 0x5f8038);
+  // El fondo lleva el color de la hoja: así los bordes no salen negros al reducir.
+  for (let i = 0; i < size * size; i += 1) {
+    for (let k = 0; k < 3; k += 1) data[i * 4 + k] = base[k]! * 235;
   }
-  grain(g, rnd, 6000, 0.09, [60, 255]);
-  return toTexture(canvas);
-}
-
-/** Empedrado de casco antiguo: cantos redondeados irregulares sobre tierra. */
-export function cobbleTexture(): THREE.CanvasTexture {
-  const { canvas, g } = makeCanvas();
-  const rnd = mulberry32(8008);
-  g.fillStyle = '#4c453b';
-  g.fillRect(0, 0, SIZE, SIZE);
-  const cell = SIZE / 8;
-  for (let i = 0; i < 8; i += 1) {
-    for (let j = 0; j < 8; j += 1) {
-      const tone = 105 + Math.floor(rnd() * 50);
-      const x = (j + 0.5 + (i % 2) * 0.5) * cell + (rnd() - 0.5) * 4;
-      const y = (i + 0.5) * cell + (rnd() - 0.5) * 4;
-      const rx = cell * (0.4 + rnd() * 0.08);
-      const ry = cell * (0.36 + rnd() * 0.08);
-      g.fillStyle = `rgb(${tone},${tone - 7},${tone - 18})`;
-      for (const wrap of [0, -SIZE]) {
-        g.beginPath();
-        g.ellipse(x + wrap, y, rx, ry, 0, 0, Math.PI * 2);
-        g.fill();
+  const leaf = (cx: number, cy: number, len: number, wide: number, angle: number, color: Rgb): void => {
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+    const r = Math.ceil(len);
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(size - 1, cy + r); y += 1) {
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(size - 1, cx + r); x += 1) {
+        const a = ((x - cx) * ca + (y - cy) * sa) / len;
+        const b = ((y - cy) * ca - (x - cx) * sa) / wide;
+        if (Math.abs(a) > 1) continue;
+        const half = Math.sqrt(1 - a * a) * (1 - a * 0.35);
+        if (Math.abs(b) > half) continue;
+        // Nervio claro y una mitad en sombra.
+        const shade = 0.82 + (b > 0 ? 0.2 : 0) + (Math.abs(b) < 0.1 ? 0.14 : 0) + a * 0.1;
+        const i = (y * size + x) * 4;
+        for (let k = 0; k < 3; k += 1) data[i + k] = clamp01(color[k]! * shade) * 255;
+        data[i + 3] = 255;
       }
     }
+  };
+  const tint = (from: number, to: number): Rgb => mix3(hex(from), hex(to), rnd());
+  if (kind === 'grass') {
+    for (let i = 0; i < 46; i += 1) {
+      const x0 = size * (0.12 + rnd() * 0.76);
+      const h = size * (0.35 + rnd() * 0.6);
+      const lean = (rnd() - 0.5) * 0.9;
+      const color = tint(0x6f8238, 0xc2ae62);
+      for (let s = 0; s < 30; s += 1) {
+        const t = s / 30;
+        leaf(x0 + lean * h * 0.4 * t * t, t * h, 6, 3.4 * (1 - t) + 0.9, Math.PI / 2 - lean * t * 0.8, scale3(color, 0.6 + t * 0.45));
+      }
+    }
+  } else {
+    const count = kind === 'needle' ? 210 : kind === 'flower' ? 90 : 105;
+    for (let i = 0; i < count; i += 1) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * size * 0.4;
+      const cx = size / 2 + Math.cos(a) * r;
+      const cy = size / 2 + Math.sin(a) * r;
+      const flower = kind === 'flower' && rnd() > 0.45;
+      if (flower) {
+        const color = tint(0xc0263a, 0xe8506a);
+        for (let p = 0; p < 5; p += 1) {
+          const t = (p / 5) * Math.PI * 2 + a;
+          leaf(cx + Math.cos(t) * 7, cy + Math.sin(t) * 7, 8, 6, t, color);
+        }
+      } else if (kind === 'needle') leaf(cx, cy, 13 + rnd() * 8, 3.4, a + (rnd() - 0.5), tint(0x2c4428, 0x587446));
+      else leaf(cx, cy, 15 + rnd() * 9, 7 + rnd() * 3, rnd() * Math.PI * 2, tint(0x3c5a26, 0x86a04a));
+    }
   }
-  grain(g, rnd, 4000, 0.08, [40, 230]);
-  return toTexture(canvas);
+  const texture = dataTexture(data, size, true, false);
+  texture.anisotropy = 4;
+  return texture;
 }

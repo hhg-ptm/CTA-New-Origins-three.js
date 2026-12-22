@@ -1,25 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 
-vi.mock('../render/textures', () => {
-  const tex = () => new THREE.Texture();
-  return {
-    ashlarTexture: tex,
-    asphaltTexture: tex,
-    ceilingTexture: tex,
-    cobbleTexture: tex,
-    concreteTexture: tex,
-    grassTexture: tex,
-    plasterTexture: tex,
-    roofTileTexture: tex,
-    woodFloorTexture: tex,
-  };
+vi.mock('../render/textures', async () => {
+  const three = await import('three');
+  return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
 import { FLOOR_M, PLAYER } from '../config';
 import { Materials } from '../render/materials';
-import { Building, type BuildingDef } from './building';
+import { Building, localToWorld, type BuildingDef } from './building';
 import { World } from './world';
+import { PROTOTIPO } from './zones/prototipo';
 
 const HOUSE_2: BuildingDef = {
   id: 2,
@@ -65,37 +56,67 @@ describe('Building & Furniture', () => {
     expect(h1!).toBeCloseTo(FLOOR_M, 2);
   });
 
-  it('aplica cutaway por planta y activa casas fantasma al estar en la hilera trasera', () => {
+  it('responde igual girado y elevado que sin girar', () => {
     const mats = new Materials();
-    const world = new World(mats);
-    const dir = new THREE.Vector3(1, 0.577, 1).normalize();
-
-    // Fuera en la calle despejada: todas las casas cerradas, sin fantasmas.
-    const cutsOutside = world.updateCutaway(0.4, -2.6, 0, new THREE.Vector3(0.4, 1.15, -2.6), dir);
-    expect(cutsOutside).toBe(0);
-    expect(world.ghostIds).toEqual([]);
-    for (const b of world.buildings) {
-      expect(b.roof.visible).toBe(true);
-      expect(b.ghostOutline.visible).toBe(false);
+    const flat = new Building(mats, HOUSE_2);
+    const def: BuildingDef = { ...HOUSE_2, angle: 0.6, y: 3 };
+    const turned = new Building(mats, def);
+    for (const [x, z] of [[-7.9, -5], [-9.5, -8], [-5.78, -7.7], [-6, -5], [-9.15, -10.775]] as const) {
+      const p = localToWorld(def, x, z);
+      expect(turned.collide(p.x, p.z, PLAYER.radius, 0)).toBe(flat.collide(x, z, PLAYER.radius, 0));
     }
+    const foot = localToWorld(def, -9.35, -10.775);
+    expect(turned.stairHeightAt(foot.x, foot.z, 3)!).toBeCloseTo(3, 2);
+    // La malla coincide con la colisión: mismo giro y cota en el grafo de escena.
+    turned.root.updateMatrixWorld(true);
+    const corner = new THREE.Vector3(-9.5, 0, -11.5).applyMatrix4(turned.root.matrixWorld);
+    const expected = localToWorld(def, -9.5, -11.5);
+    expect(corner.x).toBeCloseTo(expected.x, 5);
+    expect(corner.y).toBeCloseTo(3, 5);
+    expect(corner.z).toBeCloseTo(expected.z, 5);
+  });
 
-    // En el callejón por detrás de la hilera delantera (estilo Project Zomboid):
-    // la casa que tapa al jugador se vuelve translúcida sin enseñar su interior.
-    const alleyEye = new THREE.Vector3(-1.5, 1.15, -13.5);
-    const cutsAlley = world.updateCutaway(-1.5, -13.5, 0, alleyEye, dir);
-    expect(cutsAlley).toBe(0);
-    expect(world.ghostIds.length).toBeGreaterThan(0);
-    const occludedHouse = world.buildings.find((b) => world.ghostIds.includes(b.def.id))!;
-    expect(occludedHouse.roof.visible).toBe(false);
-    expect(occludedHouse.ghostOutline.visible).toBe(true);
-    for (const entry of occludedHouse.floors) {
-      expect(entry.group.visible).toBe(false);
+  it('con cualquier giro de cámara corta las fachadas cercanas y deja las lejanas', () => {
+    const mats = new Materials();
+    const def: BuildingDef = { ...HOUSE_2, angle: 0.35 };
+    const b = new Building(mats, def);
+    const c = localToWorld(def, -6.5, -8.25);
+    const eye = new THREE.Vector3(c.x, 1.15, c.z);
+    for (let deg = 0; deg < 360; deg += 15) {
+      const yaw = (deg * Math.PI) / 180;
+      const camera = new THREE.Vector3(c.x + Math.cos(yaw) * 22, 20, c.z + Math.sin(yaw) * 22);
+      const cuts = b.updateCutaway(true, 0, eye, camera);
+      expect(cuts).toBeGreaterThan(0);
+      expect(b.roof.visible).toBe(false);
+      for (const piece of b.floors[0]!.pieces) {
+        if (!piece.out) continue;
+        const n = localToWorld({ ...def, x0: -def.w / 2, z0: -def.d / 2 }, piece.out.x, piece.out.z);
+        const toward = n.x * Math.cos(yaw) + n.z * Math.sin(yaw);
+        if (toward > 0.3) expect(piece.object.visible).toBe(false);
+        if (toward < 0.1) expect(piece.object.visible).toBe(true);
+      }
     }
+  });
 
-    // Dentro de la casa 12 (hilera trasera): se abre la 12 y las de delante pasan a fantasma.
-    const eyeBack = new THREE.Vector3(-1.5, 1.15, -18.5);
-    const cutsBack = world.updateCutaway(-1.5, -18.5, 0, eyeBack, dir);
-    expect(cutsBack).toBeGreaterThan(0);
-    expect(world.ghostIds.length).toBeGreaterThan(0);
+  it('atenúa el edificio que tapa al jugador según dónde esté la cámara', () => {
+    const world = new World(new Materials(), PROTOTIPO);
+    // Detrás de la armería (z < −21), con la cámara al sur, la armería tapa.
+    const south = new THREE.Vector3(-2.25, 18, 0);
+    world.updateCutaway(-2.25, -22, 0, south);
+    expect(world.ghostIds).toContain(4);
+    const shop = world.gunShop!;
+    expect(shop.roof.visible).toBe(false);
+    expect(shop.ghostOutline.visible).toBe(true);
+
+    // En la placita, con la cámara al sureste, nada estorba.
+    const fresh = new World(new Materials(), PROTOTIPO);
+    expect(fresh.updateCutaway(3, -2, 0, new THREE.Vector3(18, 23, 13))).toBe(0);
+    expect(fresh.ghostIds).toEqual([]);
+  });
+
+  it('bajo el soportal se quita la cubierta', () => {
+    const world = new World(new Materials(), PROTOTIPO);
+    world.updateCutaway(-7.8, -3, 0, new THREE.Vector3(10, 23, 13));
+    expect(world.ghostIds).toContain(201);
   });
 });

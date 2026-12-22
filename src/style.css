@@ -112,7 +112,7 @@ kbd {
   justify-content: flex-end;
 }
 
-.trade-dialog {
+.shop-dialog {
   position: fixed;
   z-index: 5;
   inset: 50% auto auto 50%;
@@ -128,23 +128,23 @@ kbd {
   box-shadow: 0 18px 70px #000a;
 }
 
-.trade-dialog[hidden] { display: none; }
-.trade-dialog header, .trade-columns { display: flex; justify-content: space-between; gap: 20px; }
-.trade-dialog h1, .trade-dialog h2, .trade-dialog p { margin: 0 0 10px; }
-.trade-dialog h1 { font-size: 18px; }
-.trade-dialog h2 { font-size: 13px; color: var(--accent); }
-.trade-dialog header p, .trade-hint { color: var(--dim); }
-.trade-dialog header button { align-self: flex-start; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 4px; font-size: 20px; cursor: pointer; }
-.trade-columns > section { flex: 1; min-width: 0; }
-.trade-list { display: grid; gap: 6px; }
-.trade-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; background: #ffffff0a; border: 1px solid var(--line); border-radius: 4px; }
-.trade-row button { color: var(--ink); background: #d9a44122; border: 1px solid #d9a44166; border-radius: 4px; padding: 5px 8px; cursor: pointer; font: inherit; }
-.trade-row button:disabled { opacity: .4; cursor: default; }
-.trade-hint { margin-top: 12px !important; text-align: right; }
-.trade-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.trade-item small { color: var(--dim); font-size: 11px; }
-.trade-note { color: var(--dim); font-size: 11px; margin: 0 0 6px !important; }
-.trade-empty { color: var(--dim); padding: 8px; }
+.shop-dialog[hidden] { display: none; }
+.shop-dialog header, .shop-columns { display: flex; justify-content: space-between; gap: 20px; }
+.shop-dialog h1, .shop-dialog h2, .shop-dialog p { margin: 0 0 10px; }
+.shop-dialog h1 { font-size: 18px; }
+.shop-dialog h2 { font-size: 13px; color: var(--accent); }
+.shop-dialog header p, .shop-hint { color: var(--dim); }
+.shop-dialog header button { align-self: flex-start; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 4px; font-size: 20px; cursor: pointer; }
+.shop-columns > section { flex: 1; min-width: 0; }
+.shop-list { display: grid; gap: 6px; }
+.shop-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; background: #ffffff0a; border: 1px solid var(--line); border-radius: 4px; }
+.shop-row button { color: var(--ink); background: #d9a44122; border: 1px solid #d9a44166; border-radius: 4px; padding: 5px 8px; cursor: pointer; font: inherit; }
+.shop-row button:disabled { opacity: .4; cursor: default; }
+.shop-hint { margin-top: 12px !important; text-align: right; }
+.shop-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.shop-item small { color: var(--dim); font-size: 11px; }
+.shop-note { color: var(--dim); font-size: 11px; margin: 0 0 6px !important; }
+.shop-empty { color: var(--dim); padding: 8px; }
 .toast {
   position: fixed;
   left: 50%;
@@ -179,4 +179,9 @@ kbd {
 #reticle::before { left: 50%; top: -7px; width: 2px; height: 36px; margin-left: -1px; }
 #reticle::after { top: 50%; left: -7px; height: 2px; width: 36px; margin-top: -1px; }
 #reticle[hidden] { display: none; }
-@media (max-width: 560px) { .trade-columns { flex-direction: column; gap: 12px; } }
+@media (max-width: 560px) { .shop-columns { flex-direction: column; gap: 12px; } }
+
+/* Heridas y fundido al caer. */
+#wound, #blackout { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+#wound { background: radial-gradient(ellipse at center, transparent 45%, rgba(130, 12, 8, 0.75) 110%); }
+#blackout { background: #060507; }

@@ -1,159 +1,95 @@
 import * as THREE from 'three';
-import type { Building, BuildingDef } from './building';
-import type { Materials } from '../render/materials';
-import type { CollisionWorld } from '../player/player';
 import { FLOOR_M } from '../config';
+import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
+import type { CollisionWorld } from '../player/player';
+import type { Materials } from '../render/materials';
+import { worldToLocal, type Building } from './building';
+import { buildChunk, chunkCoordsAt, chunkKey, surfaceAt, type WorldChunk } from './chunks';
 import { GUNSHOP_INTERACT } from './gunshop';
-import {
-  buildChunk,
-  chunkCoordsAt,
-  chunkKey,
-  CHUNK_D,
-  CHUNK_ORIGIN_X,
-  CHUNK_ORIGIN_Z,
-  CHUNK_W,
-  type ChunkNpcSpawn,
-  type ChunkPickupSpawn,
-  type WorldChunk,
-} from './chunks';
+import { Terrain } from './terrain';
+import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
-/**
- * Barrio inicial en el chunk (0, 0): una hilera jugable mirando a la cámara y
- * otra de fondo. Los chunks vecinos se generan de forma procedural y determinista.
- */
-const FRONT: BuildingDef[] = [
-  { id: 1, x0: -15.5, z0: -11.5, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xf2b449 },
-  { id: 2, x0: -9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xf4efe2 },
-  { id: 3, x0: -3, z0: -11.5, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xd9704a },
-  {
-    id: 4,
-    x0: 3.5,
-    z0: -11.5,
-    w: 5.5,
-    d: 6.5,
-    floors: 2,
-    doorSide: 'zmax',
-    tint: 0xb4503a,
-    kind: 'gunshop',
-    name: 'ARMERÍA',
-  },
-  { id: 5, x0: 9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0x8db1c6 },
-];
-
-const BACK: BuildingDef[] = [
-  { id: 11, x0: -15, z0: -22, w: 8, d: 7, floors: 3, doorSide: 'zmax', tint: 0xe8cf8a },
-  { id: 12, x0: -5.5, z0: -22, w: 9, d: 7, floors: 3, doorSide: 'zmax', tint: 0xc97a5a },
-  { id: 13, x0: 4.5, z0: -22, w: 8, d: 7, floors: 3, doorSide: 'zmax', tint: 0xeae4d4 },
-  { id: 14, x0: 13, z0: -22, w: 7, d: 7, floors: 2, doorSide: 'zmax', tint: 0xa9b98a },
-];
-
-export const SPAWN = { x: 0.4, z: -2.6 } as const;
-
-/** Alturas del cuerpo que se usan para decidir si una casa tapa al jugador. */
-const BODY_SAMPLES = [0.08, 0.5, 0.95, 1.4, 1.78] as const;
-
-/** Escenario de pruebas acotado: por ahora solo se juega el chunk inicial. */
-const ACTIVE_RADIUS = 0;
+/** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
+const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
+const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
+/** Chunks activos alrededor del jugador en cada dirección. */
+const ACTIVE_RADIUS = 2;
+/** Tiempo que un volumen sigue atenuado tras dejar de tapar, para no parpadear. */
+const GHOST_HOLD_MS = 180;
 
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
+  readonly zone: ZoneDef;
+  readonly terrain: Terrain;
   buildings: Building[] = [];
-  npcSpawns: ChunkNpcSpawn[] = [];
-  weaponPickups: ChunkPickupSpawn[] = [];
-  /** Ids de edificios atenuados para no tapar al jugador. */
+  npcSpawns: NpcSpawn[] = [];
+  weaponPickups: PickupSpawn[] = [];
+  /** Ids de los volúmenes atenuados para no tapar al jugador. */
   ghostIds: number[] = [];
 
-  private readonly mats: Materials;
+  readonly mats: Materials;
   private readonly sample = new THREE.Vector3();
-  private readonly chunks = new Map<string, WorldChunk>();
-  private readonly windPivots: { node: THREE.Group; phase: number }[] = [];
+  private readonly dir = new THREE.Vector3();
+  private readonly chunks = new Map<string, WorldChunk | null>();
+  private active: WorldChunk[] = [];
+  private readonly ghostUntil = new Map<number, number>();
   private activeCenterKey = '';
+  private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
-  constructor(mats: Materials) {
+  constructor(mats: Materials, zone: ZoneDef) {
     this.mats = mats;
+    this.zone = zone;
+    this.terrain = new Terrain(zone.terrain, zone.steps);
+    this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
-    this.updateChunks(SPAWN.x, SPAWN.z);
+    this.updateChunks(zone.spawn.x, zone.spawn.z);
   }
 
   // ------------------------------------------------------------------ chunks
 
-  /**
-   * Activa la rejilla 3×3 de chunks alrededor de (x, z) y oculta los lejanos.
-   * Devuelve true si cambió el chunk central.
-   */
+  /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
   updateChunks(x: number, z: number): boolean {
     const { cx, cz } = chunkCoordsAt(x, z);
     const centerKey = chunkKey(cx, cz);
     if (centerKey === this.activeCenterKey) return false;
     this.activeCenterKey = centerKey;
 
-    const activeKeys = new Set<string>();
-    const nextBuildings: Building[] = [];
-    const nextNpcSpawns: ChunkNpcSpawn[] = [];
-    const nextPickups: ChunkPickupSpawn[] = [];
-
+    this.active = [];
     for (let dz = -ACTIVE_RADIUS; dz <= ACTIVE_RADIUS; dz += 1) {
       for (let dx = -ACTIVE_RADIUS; dx <= ACTIVE_RADIUS; dx += 1) {
-        const nx = cx + dx;
-        const nz = cz + dz;
-        const key = chunkKey(nx, nz);
-        activeKeys.add(key);
-
+        const key = chunkKey(cx + dx, cz + dz);
         let chunk = this.chunks.get(key);
-        if (!chunk) {
-          chunk = buildChunk(nx, nz, this.mats, { front: FRONT, back: BACK });
+        if (chunk === undefined) {
+          chunk = buildChunk(cx + dx, cz + dz, this.zone, this.terrain, this.mats);
           this.chunks.set(key, chunk);
-          this.root.add(chunk.root);
-          chunk.root.traverse((node) => {
-            if (node instanceof THREE.Group && node.name === 'wind-crown') {
-              this.windPivots.push({ node, phase: Number(node.userData.windPhase) || 0 });
-            }
-          });
+          if (chunk) this.root.add(chunk.root);
         }
-        chunk.root.visible = true;
-        nextBuildings.push(...chunk.buildings);
-        nextNpcSpawns.push(...chunk.npcs);
-        nextPickups.push(...chunk.pickups);
+        if (chunk) this.active.push(chunk);
       }
     }
-
-    for (const [key, chunk] of this.chunks) {
-      if (!activeKeys.has(key)) chunk.root.visible = false;
-    }
-
-    this.buildings = nextBuildings;
-    this.npcSpawns = nextNpcSpawns;
-    this.weaponPickups = nextPickups;
+    for (const chunk of this.chunks.values()) if (chunk) chunk.root.visible = this.active.includes(chunk);
+    this.buildings = this.active.flatMap((c) => c.buildings);
+    this.npcSpawns = this.active.flatMap((c) => c.npcs);
+    this.weaponPickups = this.active.flatMap((c) => c.pickups);
     return true;
   }
 
-  /** La armería del barrio (edificio 4), o `null` si el chunk activo no la tiene. */
+  activeChunkCount(): number {
+    return this.active.length;
+  }
+
   get gunShop(): Building | null {
     return this.buildings.find((b) => b.def.kind === 'gunshop') ?? null;
   }
 
   /** True si el jugador está dentro de la armería y frente al mostrador. */
   isAtGunShopCounter(x: number, z: number, floor: number): boolean {
-    if (floor !== 0) return false;
     const shop = this.gunShop;
-    if (!shop || !shop.contains(x, z)) return false;
-    return Math.hypot(x - GUNSHOP_INTERACT.x, z - GUNSHOP_INTERACT.z) <= GUNSHOP_INTERACT.radius;
-  }
-
-  activeChunkCount(): number {
-    let count = 0;
-    for (const chunk of this.chunks.values()) if (chunk.root.visible) count += 1;
-    return count;
-  }
-
-  /** Balanceo ligero de copas: las raíces siguen quietas y cada árbol lleva
-   * una fase estable para evitar que todo el arbolado se mueva al unísono. */
-  updateWind(timeSeconds: number): void {
-    for (const { node, phase } of this.windPivots) {
-      if (!node.visible) continue;
-      node.rotation.z = Math.sin(timeSeconds * 0.72 + phase) * 0.035;
-      node.rotation.x = Math.sin(timeSeconds * 0.48 + phase * 1.7) * 0.018;
-    }
+    if (floor !== 0 || !shop || !shop.contains(x, z)) return false;
+    const p = worldToLocal(shop.def, x, z);
+    const dx = p.x - shop.def.x0 - GUNSHOP_INTERACT.x;
+    const dz = p.z - shop.def.z0 - GUNSHOP_INTERACT.z;
+    return Math.hypot(dx, dz) <= GUNSHOP_INTERACT.radius;
   }
 
   // ---------------------------------------------------------------- consulta
@@ -167,62 +103,110 @@ export class World implements CollisionWorld {
     return null;
   }
 
-  /** Plantas del edificio en esa celda (1 fuera de cualquier edificio). */
+  /** Plantas del edificio en ese punto (1 fuera de cualquier edificio). */
   maxFloorAt(x: number, z: number): number {
-    const b = this.buildingAt(x, z);
-    return b ? b.def.floors : 1;
+    return this.buildingAt(x, z)?.def.floors ?? 1;
+  }
+
+  /** Cota del suelo de planta baja: solería del edificio o terreno. */
+  groundAt(x: number, z: number): number {
+    return this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
   }
 
   collide(x: number, z: number, radius: number, floor: number): boolean {
-    const minX = CHUNK_ORIGIN_X;
-    const maxX = minX + CHUNK_W;
-    const minZ = CHUNK_ORIGIN_Z;
-    const maxZ = minZ + CHUNK_D;
-    if (x - radius < minX || x + radius > maxX || z - radius < minZ || z + radius > maxZ) return true;
+    const { x0, x1, z0, z1 } = this.zone.bounds;
+    if (x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1) return true;
     for (const b of this.buildings) if (b.collide(x, z, radius, floor)) return true;
+    if (floor > 0) return false;
+    for (const chunk of this.active) {
+      for (const s of chunk.solids) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
+    }
     return false;
+  }
+
+  /** En una escalinata los coches van despacio. */
+  stepsAt(x: number, z: number): boolean {
+    return this.terrain.stepsAt(x, z) !== null;
   }
 
   stairHeightAt(x: number, z: number, y: number): number | null {
-    const b = this.buildingAt(x, z);
-    return b ? b.stairHeightAt(x, z, y) : null;
+    return this.buildingAt(x, z)?.stairHeightAt(x, z, y) ?? null;
   }
 
-  occluded(eye: THREE.Vector3, dir: THREE.Vector3): boolean {
-    for (const b of this.buildings) if (b.occluded(eye, dir)) return true;
-    return false;
+  /** Hay peldaños a menos de un paso largo: los pies tienen que buscar huella. */
+  nearStairs(x: number, z: number): boolean {
+    return this.terrain.stepsAt(x, z, 0.9) !== null || (this.buildingAt(x, z)?.nearStairs(x, z, 0.9) ?? false);
   }
+
+  /** Pavimento de la calle en ese punto. */
+  surfaceAt(x: number, z: number): SurfaceKind {
+    return this.terrain.stepsAt(x, z) ? 'slabs' : surfaceAt(this.zone, x, z);
+  }
+
+  /** Altura real que se pisa, peldaño a peldaño. */
+  treadAt(x: number, z: number, y: number): number {
+    return this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
+  }
+
+  /** True si el terreno o un muro de contención tapan `target` desde `camera`. */
+  terrainHides(target: THREE.Vector3, camera: THREE.Vector3): boolean {
+    this.dir.subVectors(camera, target);
+    const steps = Math.ceil(Math.hypot(this.dir.x, this.dir.z) / 0.4);
+    for (let i = 1; i <= steps; i += 1) {
+      this.sample.copy(target).addScaledVector(this.dir, i / steps);
+      if (this.sample.y > target.y + 14) break;
+      if (this.terrain.baseHeightAt(this.sample.x, this.sample.z) > this.sample.y) return true;
+    }
+    return this.wallPrisms.some((w) => segmentHitsPrism(target, camera, w.poly, w.top));
+  }
+
+  // ----------------------------------------------------------------- cutaway
 
   showSolid(): void {
     this.ghostIds = [];
     for (const b of this.buildings) b.showSolid();
+    for (const chunk of this.active) for (const o of chunk.occluders) o.setHidden(false);
   }
 
-  updateCutaway(
-    px: number,
-    pz: number,
-    floor: number,
-    eye: THREE.Vector3,
-    dir: THREE.Vector3,
-  ): number {
+  /**
+   * Abre el edificio del jugador y atenúa lo que se interponga entre su cuerpo y
+   * la cámara. Funciona con cualquier giro: solo depende de la posición de esta.
+   */
+  updateCutaway(px: number, pz: number, floor: number, camera: THREE.Vector3): number {
     const own = this.buildingAt(px, pz);
-    const ghosts = new Set<Building>();
-    // Estilo Project Zomboid: tanto en la calle como dentro de otro edificio, se
-    // lanzan rayos desde varios puntos del cuerpo hacia la cámara. Cualquier
-    // edificio (distinto del propio) que tape al personaje se vuelve translúcido
-    // sin revelar su interior, dejando ver al personaje real detrás sin silueta.
-    for (const height of BODY_SAMPLES) {
-      this.sample.set(px, floor * FLOOR_M + height, pz);
-      for (const b of this.buildings) {
-        if (b === own) continue;
-        if (b.hitDistance(this.sample, dir) !== null) ghosts.add(b);
+    const now = performance.now();
+    const feet = this.groundAt(px, pz) + floor * FLOOR_M;
+    const points = BODY_SAMPLES.map((h) => new THREE.Vector3(px, feet + h, pz));
+    // Dentro de casa también cuenta el suelo de alrededor: la habitación se ve entera.
+    if (own) {
+      for (const [dx, dz] of ROOM_SAMPLES) {
+        if (own.contains(px + dx, pz + dz)) points.push(new THREE.Vector3(px + dx, feet + 0.2, pz + dz));
       }
     }
-    this.ghostIds = [...ghosts].map((b) => b.def.id);
+    const hidden = (id: number, test: (from: THREE.Vector3) => boolean): boolean => {
+      for (const point of points) {
+        if (test(point)) {
+          this.ghostUntil.set(id, now + GHOST_HOLD_MS);
+          break;
+        }
+      }
+      return (this.ghostUntil.get(id) ?? 0) > now;
+    };
 
+    this.ghostIds = [];
     let cuts = 0;
     for (const b of this.buildings) {
-      cuts += b.updateCutaway(b.contains(px, pz), floor, eye, dir, ghosts.has(b));
+      const ghost = b !== own && hidden(b.def.id, (from) => b.hides(from, camera));
+      if (ghost) this.ghostIds.push(b.def.id);
+      this.sample.set(px, feet + 1.15, pz);
+      cuts += b.updateCutaway(b === own, floor, this.sample, camera, ghost);
+    }
+    for (const chunk of this.active) {
+      for (const o of chunk.occluders) {
+        const ghost = hidden(o.id, (from) => o.hides(from, camera));
+        if (ghost) this.ghostIds.push(o.id);
+        o.setHidden(ghost);
+      }
     }
     return cuts;
   }

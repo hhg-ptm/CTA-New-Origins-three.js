@@ -1,0 +1,138 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../render/textures', async () => {
+  const three = await import('three');
+  return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
+});
+
+import { PathGrid } from '../core/path';
+import { Materials } from '../render/materials';
+import { World } from '../world/world';
+import { PROTOTIPO } from '../world/zones/prototipo';
+import { NpcManager } from './npc';
+import { PoliceForce, WARNING_S, type Suspect } from './police';
+import { Vehicle } from './vehicle';
+
+const world = new World(new Materials(), PROTOTIPO);
+const grid = new PathGrid(world, PROTOTIPO.bounds);
+const DT = 1 / 60;
+
+function scene(suspect: Partial<Suspect>) {
+  const npcs = new NpcManager();
+  const cop = npcs.spawn(1, [{ x: -6, z: -9 }], 0, 1.8, 'police');
+  const log = { shots: 0, warned: 0, firstShot: -1, arrest: false, most: 0 };
+  let time = 0;
+  const force = new PoliceForce(npcs, grid, PROTOTIPO.policeEntries, {
+    sees: () => true,
+    shoot: () => { log.shots += 1; if (log.firstShot < 0) log.firstShot = time; },
+    warn: () => { log.warned += 1; },
+  });
+  const target: Suspect = { x: 2, z: -9, floor: 0, speed: 0, armed: false, inCar: false, alive: true, ...suspect };
+  const run = (seconds: number, wanted: number): void => {
+    for (let i = 0; i < seconds * 60 && !log.arrest; i += 1) {
+      time += DT;
+      log.arrest = force.update(DT, wanted, target).arrest;
+      npcs.update(DT, world, target.x, target.z);
+      log.most = Math.max(log.most, force.officers.length);
+    }
+  };
+  return { npcs, cop, log, force, target, run };
+}
+
+describe('policía', () => {
+  it('avisa antes de disparar a quien lleva un arma', () => {
+    const s = scene({ armed: true });
+    s.run(6, 3);
+    expect(s.log.warned).toBe(1);
+    expect(s.log.firstShot).toBeGreaterThan(WARNING_S);
+    expect(s.log.shots).toBeGreaterThan(2);
+    expect(s.log.arrest).toBe(false);
+  });
+
+  it('detiene sin tiros a quien guarda el arma', () => {
+    const s = scene({ armed: true });
+    s.run(1, 3);
+    s.target.armed = false;
+    s.run(8, 3);
+    expect(s.log.shots).toBe(0);
+    expect(s.log.arrest).toBe(true);
+  });
+
+  it('con más nivel llegan refuerzos y luego se retiran', () => {
+    const s = scene({ armed: true });
+    s.run(24, 5);
+    expect(s.log.most).toBe(4);
+    s.target.x = 200;
+    s.run(1, 0);
+    expect(s.force.officers.length).toBe(1);
+  });
+
+  it('encuentra el camino rodeando muros y por la escalinata', () => {
+    const from = { x: 8, z: 1 };
+    const to = { x: 8, z: 15 };
+    expect(grid.straight(from, to)).toBe(false);
+    const path = grid.find(from, to)!;
+    expect(path).not.toBeNull();
+    let last = from;
+    for (const p of path) {
+      expect(world.collide(p.x, p.z, 0.22, 0)).toBe(false);
+      expect(Math.abs(world.groundAt(p.x, p.z) - world.groundAt(last.x, last.z))).toBeLessThan(0.8);
+      last = p;
+    }
+    expect(Math.hypot(last.x - to.x, last.z - to.z)).toBeLessThan(0.6);
+  });
+});
+
+describe('atropellos', () => {
+  const drive = { throttle: 1, steer: 0, boost: false, brake: false };
+  const flat = { collide: () => false, stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 1, groundAt: () => 0 };
+
+  it('golpea una vez, pierde algo de velocidad y no se para en seco', () => {
+    const npcs = new NpcManager();
+    const who = npcs.spawn(1, [{ x: 0, z: 12 }]);
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    let hits = 0;
+    let before = 0;
+    for (let i = 0; i < 180; i += 1) {
+      const speed = car.speed;
+      for (const hit of car.update(DT, drive, flat, npcs.agents)) {
+        hits += 1;
+        before = speed;
+        npcs.runOver(hit.who, 45, hit.vx, hit.vz);
+        expect(car.speed).toBeGreaterThan(speed * 0.7);
+      }
+      npcs.update(DT, flat);
+    }
+    expect(hits).toBe(1);
+    expect(before).toBeGreaterThan(4);
+    expect(who.z).toBeGreaterThan(13);
+    expect(who.alive).toBe(true);
+  });
+
+  it('quien sobrevive vuelve al suelo y se levanta', () => {
+    const npcs = new NpcManager();
+    const who = npcs.spawn(1, [{ x: 0, z: 0 }]);
+    npcs.runOver(who, 40, 0, 5);
+    let top = 0;
+    for (let i = 0; i < 300; i += 1) {
+      npcs.update(DT, flat);
+      top = Math.max(top, who.y);
+    }
+    expect(top).toBeGreaterThan(0.2);
+    expect(who.y).toBe(0);
+    expect(who.down).toBe(0);
+  });
+
+  it('un peatón se aparta de un coche que viene despacio', () => {
+    const npcs = new NpcManager();
+    const who = npcs.spawn(1, [{ x: 0.3, z: 9 }]);
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    let hits = 0;
+    for (let i = 0; i < 240; i += 1) {
+      hits += car.update(DT, { ...drive, throttle: car.speed < 3.5 ? 1 : 0 }, flat, npcs.agents).length;
+      npcs.update(DT, flat, car.x, car.z, car);
+    }
+    expect(hits).toBe(0);
+    expect(Math.abs(who.x)).toBeGreaterThan(1.2);
+  });
+});

@@ -1,4 +1,5 @@
-import type { CollisionWorld } from '../player/player';
+import { FLOOR_M } from '../config';
+import { MAX_STEP, type CollisionWorld } from '../player/player';
 
 export type NpcBehavior = 'patrol' | 'alert' | 'flee' | 'chase';
 
@@ -17,12 +18,46 @@ export interface NpcAgent {
   role: NpcRole;
   x: number;
   z: number;
+  /** Cota de los pies; la fija `update` a partir del suelo. */
+  y: number;
   floor: number;
   speed: number;
   behavior: NpcBehavior;
   waypoints: Waypoint[];
   waypointIndex: number;
+  /** Último impacto recibido: dirección del golpe, fuerza y número de orden. */
+  hit?: { dx: number; dz: number; force: number; count: number };
+  /** Segundos que le quedan en el suelo tras un golpe. */
+  down: number;
+  /** Vuelo tras un atropello: velocidad y altura sobre el suelo. */
+  fling?: { vx: number; vy: number; vz: number; lift: number } | undefined;
+  /** Segundos de susto que le quedan. */
+  panic: number;
+  /** Destino inmediato que fija la policía; manda sobre la ruta. */
+  goal?: { x: number; z: number; speed: number } | undefined;
+  /** Rumbo al que mira aunque esté quieto. */
+  face?: number | undefined;
+  /** Arma en la mano, con contadores que la vista convierte en gestos. */
+  gun?: { aiming: boolean; shots: number; reloads: number } | undefined;
+  /** Refuerzo que no pertenece a la zona. */
+  temporary?: boolean;
+  /** Segundos desde que cayó. */
+  dead: number;
 }
+
+/** Coche en marcha del que hay que apartarse. */
+export interface Traffic {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+}
+
+/** Lo que dura el susto y el tiempo en volver a poblar tras una muerte. */
+const PANIC_S = 9;
+const REPLACE_S = 45;
+const FLEE_SPEED = 3.8;
+const DODGE_SPEED = 2.7;
 
 export class NpcManager {
   readonly agents: NpcAgent[] = [];
@@ -44,11 +79,15 @@ export class NpcManager {
       role,
       x: start.x,
       z: start.z,
+      y: 0,
       floor,
       speed,
       behavior: 'patrol',
       waypoints,
       waypointIndex: waypoints.length > 1 ? 1 : 0,
+      down: 0,
+      panic: 0,
+      dead: 0,
     };
     this.agents.push(agent);
     this.byId.set(id, agent);
@@ -64,13 +103,50 @@ export class NpcManager {
     waypoints: Waypoint[];
     floor?: number;
   }[]): void {
-    for (const agent of this.agents) agent.active = false;
+    for (const agent of this.agents) agent.active = agent.temporary === true;
     for (const spawn of spawns) {
       let agent = this.byId.get(spawn.id);
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
       agent.floor = spawn.floor ?? 0;
       agent.active = true;
     }
+  }
+
+  remove(agent: NpcAgent): void {
+    const i = this.agents.indexOf(agent);
+    if (i >= 0) this.agents.splice(i, 1);
+    this.byId.delete(agent.id);
+  }
+
+  /** Devuelve a su ruta a un caído, como si llegara otra persona. */
+  private replace(a: NpcAgent): void {
+    const start = a.waypoints[0] ?? { x: a.x, z: a.z };
+    Object.assign(a, { x: start.x, z: start.z, alive: true, health: 100, behavior: 'patrol', down: 0, dead: 0, panic: 0 });
+    a.waypointIndex = a.waypoints.length > 1 ? 1 : 0;
+    a.hit = undefined;
+    a.gun = undefined;
+    a.fling = undefined;
+  }
+
+  /** Repone a todos los caídos (tras una detención o el hospital). */
+  replaceFallen(): void {
+    for (const a of [...this.agents]) {
+      if (a.temporary) this.remove(a);
+      else if (!a.alive) this.replace(a);
+    }
+  }
+
+  /** Atropello: sale despedido y, si vive, tarda en levantarse. */
+  runOver(a: NpcAgent, damage: number, vx: number, vz: number): void {
+    const speed = Math.hypot(vx, vz) || 1;
+    if (!this.damageAgent(a, damage, vx / speed, vz / speed)) return;
+    a.fling = { vx, vz, vy: Math.min(4.2, 0.9 + speed * 0.32), lift: 0.05 };
+    a.down = 2.2 + damage / 40;
+  }
+
+  /** Empujón que no hace daño. */
+  shove(a: NpcAgent, dx: number, dz: number, world: CollisionWorld): void {
+    this.moveAgent(a, dx, dz, world);
   }
 
   alertNear(x: number, z: number, radius: number, behavior: 'alert' | 'flee' = 'flee'): number {
@@ -84,6 +160,7 @@ export class NpcManager {
       const dz = a.z - z;
       if (dx * dx + dz * dz <= r2) {
         a.behavior = behavior;
+        a.panic = PANIC_S;
         count += 1;
       }
     }
@@ -91,11 +168,15 @@ export class NpcManager {
   }
 
   /** Aplica daño a un NPC concreto; devuelve true si el golpe lo ha alcanzado. */
-  damageAgent(agent: NpcAgent, damage: number): boolean {
+  damageAgent(agent: NpcAgent, damage: number, dx = 0, dz = 0): boolean {
     if (!agent.active || !agent.alive || damage <= 0) return false;
     agent.health = Math.max(0, agent.health - damage);
+    agent.hit = { dx, dz, force: Math.min(1, damage / 45), count: (agent.hit?.count ?? 0) + 1 };
     if (agent.health === 0) agent.alive = false;
-    else agent.behavior = 'flee';
+    else {
+      agent.behavior = 'flee';
+      agent.panic = PANIC_S;
+    }
     return true;
   }
 
@@ -114,47 +195,117 @@ export class NpcManager {
     return target;
   }
 
-  update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number): void {
+  update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number, traffic?: Traffic): void {
     if (dt <= 0) return;
     for (const a of this.agents) {
       if (!a.active) continue;
-      if (!a.alive) continue;
-      if (a.behavior === 'chase' && threatX !== undefined && threatZ !== undefined) {
-        const dx = threatX - a.x;
-        const dz = threatZ - a.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.75) {
-          const step = Math.min(dist, a.speed * 1.35 * dt);
-          this.moveAgent(a, (dx / dist) * step, (dz / dist) * step, world);
-        }
+      this.fly(a, dt, world);
+      a.y = world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? 0);
+      if (!a.alive) {
+        a.dead += dt;
+        const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;
+        const start = a.waypoints[0];
+        const hidden = !start || threatX === undefined || threatZ === undefined || Math.hypot(start.x - threatX, start.z - threatZ) > 14;
+        if (a.dead > REPLACE_S && far && hidden && !a.temporary) this.replace(a);
         continue;
       }
+      if (a.fling) continue;
+      if (a.down > 0) {
+        a.down = Math.max(0, a.down - dt);
+        continue;
+      }
+      if (traffic && a.role !== 'clerk' && this.dodge(a, traffic, dt, world)) continue;
+      if (a.goal) {
+        this.head(a, a.goal.x, a.goal.z, a.goal.speed * dt, world);
+        continue;
+      }
+      if (a.behavior === 'chase') continue;
 
       if (a.behavior === 'flee' && threatX !== undefined && threatZ !== undefined) {
+        a.panic -= dt;
+        if (a.panic <= 0) a.behavior = 'patrol';
         const dx = a.x - threatX;
         const dz = a.z - threatZ;
         const len = Math.hypot(dx, dz) || 1;
-        this.moveAgent(a, (dx / len) * a.speed * 1.45 * dt, (dz / len) * a.speed * 1.45 * dt, world);
+        // Lejos del peligro deja de correr; el armero no abandona el mostrador.
+        if (a.speed > 0 && len < 26) this.head(a, a.x + (dx / len) * 4, a.z + (dz / len) * 4, FLEE_SPEED * dt, world);
         continue;
       }
 
       if (a.waypoints.length === 0) continue;
       const target = a.waypoints[a.waypointIndex]!;
-      const dx = target.x - a.x;
-      const dz = target.z - a.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.15) {
+      if (Math.hypot(target.x - a.x, target.z - a.z) < 0.15) {
         a.waypointIndex = (a.waypointIndex + 1) % a.waypoints.length;
         continue;
       }
-      const step = Math.min(dist, a.speed * dt);
-      this.moveAgent(a, (dx / dist) * step, (dz / dist) * step, world);
+      this.head(a, target.x, target.z, a.speed * dt, world);
     }
   }
 
-  private moveAgent(a: NpcAgent, dx: number, dz: number, world: CollisionWorld): void {
+  /** Arco tras un atropello, con roce al tocar el suelo. */
+  private fly(a: NpcAgent, dt: number, world: CollisionWorld): void {
+    const f = a.fling;
+    if (!f) return;
+    const before = world.groundAt(a.x, a.z);
+    this.moveAgent(a, f.vx * dt, f.vz * dt, world, Infinity);
+    f.lift += f.vy * dt + before - world.groundAt(a.x, a.z);
+    f.vy -= 9.8 * dt;
+    if (f.lift > 0) return;
+    f.lift = 0;
+    f.vy = 0;
+    const drag = Math.exp(-5 * dt);
+    f.vx *= drag;
+    f.vz *= drag;
+    if (Math.hypot(f.vx, f.vz) < 0.25) a.fling = undefined;
+  }
+
+  /** Se aparta de un coche que viene de frente, si le da tiempo. */
+  private dodge(a: NpcAgent, car: Traffic, dt: number, world: CollisionWorld): boolean {
+    if (Math.abs(car.speed) < 1.5) return false;
+    const way = Math.sign(car.speed);
+    const fx = Math.sin(car.heading) * way;
+    const fz = Math.cos(car.heading) * way;
+    const dx = a.x - car.x;
+    const dz = a.z - car.z;
+    const ahead = dx * fx + dz * fz - 2;
+    const side = dx * fz - dz * fx;
+    // Unos están más atentos que otros; a un coche lento lo esquivan casi todos.
+    const notice = 0.05 + ((a.id * 7 + Math.floor(a.x) * 3 + Math.floor(a.z)) & 3) * 0.12 + 1.4 / Math.abs(car.speed);
+    if (ahead < -1 || ahead > Math.abs(car.speed) * notice || Math.abs(side) > 1.7) return false;
+    const s = side >= 0 ? 1 : -1;
+    const from = { x: a.x, z: a.z };
+    this.moveAgent(a, fz * s * DODGE_SPEED * dt, -fx * s * DODGE_SPEED * dt, world);
+    if (a.role === 'civilian') {
+      a.behavior = 'flee';
+      a.panic = Math.max(a.panic, 2.5);
+    }
+    return from.x !== a.x || from.z !== a.z;
+  }
+
+  /** Un paso hacia el punto; si algo estorba, prueba a rodearlo. */
+  private head(a: NpcAgent, x: number, z: number, length: number, world: CollisionWorld): void {
+    const dx = x - a.x;
+    const dz = z - a.z;
+    const dist = Math.hypot(dx, dz);
+    const step = Math.min(dist, length);
+    if (step < 1e-6) return;
+    const angle = Math.atan2(dx, dz);
+    for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
+      const way = angle + (a.id % 2 ? turn : -turn);
+      const fromX = a.x;
+      const fromZ = a.z;
+      this.moveAgent(a, Math.sin(way) * step, Math.cos(way) * step, world);
+      if (Math.hypot(a.x - fromX, a.z - fromZ) > step * 0.5) return;
+    }
+  }
+
+  private moveAgent(a: NpcAgent, dx: number, dz: number, world: CollisionWorld, climb: number = MAX_STEP): void {
     const r = 0.22;
-    if (!world.collide(a.x + dx, a.z, r, a.floor)) a.x += dx;
-    if (!world.collide(a.x, a.z + dz, r, a.floor)) a.z += dz;
+    // Si ya está metido en algo (un coche recién aparcado) se le deja salir.
+    const stuck = world.collide(a.x, a.z, r, a.floor) && !world.contains(a.x, a.z);
+    const free = (x: number, z: number): boolean =>
+      (stuck || !world.collide(x, z, r, a.floor)) && Math.abs(world.groundAt(x, z) - world.groundAt(a.x, a.z)) <= climb;
+    if (free(a.x + dx, a.z)) a.x += dx;
+    if (free(a.x, a.z + dz)) a.z += dz;
   }
 }

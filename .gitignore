@@ -6,3 +6,7 @@ dist
 GraphicsTarget.jpg
 # Cache de scripts Python
 __pycache__/
+# Capturas de referencia de terceros: solo en local, no se publican
+docs/referencias/*.jpg
+docs/referencias/*.png
+docs/referencias/*.webp

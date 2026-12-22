@@ -1,0 +1,98 @@
+import type { Vec2 } from '../core/geom';
+import type { BuildingDef } from './building';
+import type { StepsDef, TerrainGrid } from './terrain';
+
+/**
+ * Datos de una zona jugable, sin nada de Three.js. El prototipo y, más adelante,
+ * el mapa real de Cáceres (OSM + IGN) usan este mismo formato.
+ */
+export interface ZoneDef {
+  id: string;
+  /** Límite por el que se puede mover el jugador. */
+  bounds: { x0: number; z0: number; x1: number; z1: number };
+  spawn: Vec2;
+  car: Vec2 & { heading: number };
+  terrain: TerrainGrid;
+  steps: readonly StepsDef[];
+  /** Pavimentos: gana el último que contenga el punto. */
+  surfaces: readonly SurfaceDef[];
+  buildings: readonly BuildingDef[];
+  blocks: readonly BlockDef[];
+  arcades: readonly ArcadeDef[];
+  walls: readonly WallDef[];
+  lamps: readonly Vec2[];
+  benches: readonly (Vec2 & { angle: number })[];
+  trees: readonly TreeDef[];
+  npcs: readonly NpcSpawn[];
+  /** Bocacalles por las que llegan los refuerzos de la policía. */
+  policeEntries: readonly Vec2[];
+  pickups: readonly PickupSpawn[];
+}
+
+export interface SurfaceDef {
+  poly: readonly Vec2[];
+  kind: SurfaceKind;
+}
+
+/** `soil` es lo que hay donde no llega ningún pavimento. */
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil';
+
+export interface TreeDef {
+  id: number;
+  kind: 'orange' | 'cypress' | 'plane';
+  x: number;
+  z: number;
+  /** Escala respecto a un ejemplar normal. */
+  size: number;
+}
+
+/** Edificio macizo con cualquier huella: las casas en las que no se entra. */
+export interface BlockDef {
+  id: number;
+  poly: readonly Vec2[];
+  /** Cota inferior (enterrada) y superior de los muros. */
+  y0: number;
+  y1: number;
+  tint: number;
+}
+
+/** Soportal: pilares y arcos con cubierta. El frente mira a +Z local. */
+export interface ArcadeDef {
+  id: number;
+  x: number;
+  z: number;
+  y: number;
+  angle: number;
+  length: number;
+  depth: number;
+  height: number;
+  bays: number;
+  tint: number;
+}
+
+/** Muro de contención o pretil; la coronación puede ir inclinada de `a` a `b`. */
+export interface WallDef {
+  a: Vec2;
+  b: Vec2;
+  thick: number;
+  y0: number;
+  topA: number;
+  topB: number;
+}
+
+export interface NpcSpawn {
+  id: number;
+  role: 'civilian' | 'police' | 'clerk';
+  waypoints: Vec2[];
+  speed: number;
+  floor?: number;
+}
+
+/** Arma sin registrar que yace en el mundo y se coge con `F`. */
+export interface PickupSpawn {
+  id: string;
+  weaponId: string;
+  x: number;
+  z: number;
+  floor: number;
+}

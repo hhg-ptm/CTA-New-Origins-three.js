@@ -1,27 +1,99 @@
 import { describe, expect, it } from 'vitest';
-import { gaitPose, LEG_M, legPose, stepLength } from './gait';
+import { Footing } from './footing';
+import { ANKLE_M, bodyPose, gaitStep, HIP_M, legsPose, type LegPose } from './gait';
+
+const BONE = 0.38;
+/** Cinemática directa: tobillo respecto al suelo bajo la cadera e inclinación del pie. */
+function ankle(leg: LegPose, drop: number): { x: number; y: number; pitch: number } {
+  const shin = leg.hip + leg.knee;
+  return {
+    x: BONE * (Math.sin(leg.hip) + Math.sin(shin)),
+    y: HIP_M - drop - BONE * (Math.cos(leg.hip) + Math.cos(shin)),
+    pitch: shin + leg.foot,
+  };
+}
+const cycle = (from: number, to: number): number[] => Array.from({ length: 21 }, (_, i) => Math.PI / 2 + Math.PI * 2 * (from + ((to - from) * i) / 20));
 
 describe('marcha', () => {
-  it('mantiene el pie apoyado quieto en el suelo mientras el cuerpo avanza', () => {
-    for (const amp of [0.3, 0.6, 0.85]) {
-      // La pierna izquierda apoya entre π/2 y 3π/2.
-      const footAt = (phase: number): number =>
-        (phase / Math.PI) * stepLength(amp) + LEG_M * Math.sin(legPose(phase, amp).hip);
-      const start = footAt(Math.PI / 2);
-      for (let i = 1; i <= 8; i += 1) {
-        expect(footAt(Math.PI / 2 + (i / 8) * Math.PI)).toBeCloseTo(start, 6);
+  it('no arrastra el pie apoyado mientras el cuerpo avanza', () => {
+    for (const [speed, run, from, to] of [[1.3, 0, 0.12, 0.29], [2, 0, 0.12, 0.29], [5.3, 1, 0.045, 0.085]] as const) {
+      const spots = cycle(from, to).map((phase) => {
+        const pose = legsPose(phase, speed, run);
+        const foot = ankle(pose.left, pose.drop);
+        expect(foot.pitch).toBeCloseTo(0, 5);
+        expect(Math.abs(foot.y - ANKLE_M)).toBeLessThan(0.01);
+        return foot.x + (phase / Math.PI) * gaitStep(speed, run);
+      });
+      expect(Math.max(...spots) - Math.min(...spots)).toBeLessThan(0.01);
+    }
+  });
+
+  it('ningún pie atraviesa el suelo y las rodillas doblan hacia su lado', () => {
+    for (const [speed, run] of [[1.3, 0], [2, 0], [5.3, 1]] as const) {
+      for (const phase of cycle(0, 1)) {
+        const pose = legsPose(phase, speed, run);
+        for (const leg of [pose.left, pose.right]) {
+          const foot = ankle(leg, pose.drop);
+          const toe = foot.y + 0.13 * Math.sin(foot.pitch) - ANKLE_M * Math.cos(foot.pitch);
+          expect(toe).toBeGreaterThan(-0.035);
+          expect(leg.knee).toBeLessThanOrEqual(0);
+          expect(leg.knee).toBeGreaterThan(-2.5);
+        }
       }
     }
   });
 
-  it('pasa de andar a correr sin saltos', () => {
-    for (let phase = 0; phase < 6.3; phase += 0.4) {
-      let previous = gaitPose(phase, 0.6, 0, 1);
-      for (let run = 0.05; run <= 1.001; run += 0.05) {
-        const next = gaitPose(phase, 0.6, run, 1);
-        expect(Math.abs(next.hip - previous.hip)).toBeLessThan(0.1);
-        expect(Math.abs(next.knee - previous.knee)).toBeLessThan(0.15);
-        previous = next;
+  it('avanza sin saltos entre fotogramas ni entre andar y correr', () => {
+    for (let phase = 0; phase < 6.3; phase += 0.02) {
+      for (const [speed, run] of [[2, 0], [3.5, 0.5], [5.3, 1]] as const) {
+        const a = legsPose(phase, speed, run);
+        const b = legsPose(phase + 0.02, speed, run);
+        expect(Math.abs(a.left.hip - b.left.hip)).toBeLessThan(0.08);
+        expect(Math.abs(a.left.knee - b.left.knee)).toBeLessThan(0.14);
+        expect(Math.abs(a.drop - b.drop)).toBeLessThan(0.006);
+      }
+    }
+  });
+
+  it('en la escalera cada pie pisa su huella, sin hundirse ni flotar', () => {
+    for (const [run0, rise] of [[0.3, 0.15], [0.21, 0.1875]] as const) {
+      for (const way of [1, -1]) {
+        for (const [speed, run] of rise < 0.16 ? [[1.6, 0], [4.2, 1]] as const : [[1.24, 0], [3.3, 1]] as const) {
+          // Peldaños hacia +x: la huella va por encima de la rampa.
+          const tread = (x: number): number => -Math.floor(x / run0) * rise;
+          const footing = new Footing(tread);
+          let deepest = 0;
+          let biggestStep = 0;
+          let floating = 0;
+          let samples = 0;
+          let last: number | null = null;
+          const dt = 1 / 75;
+          for (let d = 0, phase = 0; d < 8; d += speed * dt, phase += (speed * dt * Math.PI) / (gaitStep(speed, run) * footing.shrink)) {
+            const x = way * d;
+            const y = -(x / run0) * rise;
+            const pose = bodyPose(phase, speed, run, 1, 0, footing.place(x, y, 0, way, 0, dt, true));
+            if (d < 1.5) continue;
+            if (last !== null) biggestStep = Math.max(biggestStep, Math.abs(y - pose.drop - last));
+            last = y - pose.drop;
+            let lowest = Infinity;
+            for (const side of ['Left', 'Right'] as const) {
+              const foot = ankle({ hip: pose.bones[`Leg${side}`][0], knee: pose.bones[`Knee${side}`][0], foot: pose.bones[`Foot${side}`][0] }, pose.drop);
+              for (const p of [-0.06, 0.13]) {
+                const sx = foot.x + p * Math.cos(foot.pitch) + ANKLE_M * Math.sin(foot.pitch);
+                const sy = foot.y + p * Math.sin(foot.pitch) - ANKLE_M * Math.cos(foot.pitch);
+                // Un centímetro de canto no cuenta como hundirse.
+                const gap = y + sy - Math.min(tread(x + way * sx - 0.015), tread(x + way * sx + 0.015));
+                deepest = Math.min(deepest, gap);
+                lowest = Math.min(lowest, gap);
+              }
+            }
+            samples += 1;
+            if (lowest > 0.05) floating += 1;
+          }
+          expect(deepest).toBeGreaterThan(-0.05);
+          expect(biggestStep / dt).toBeLessThan(6);
+          if (run === 0) expect(floating / samples).toBeLessThan(0.4);
+        }
       }
     }
   });

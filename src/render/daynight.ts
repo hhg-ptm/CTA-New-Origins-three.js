@@ -20,15 +20,15 @@ const KEYS: readonly Key[] = [
   { hour: 0, ...NIGHT },
   { hour: 5.5, ...NIGHT },
   { hour: 7, sun: 0xffa060, sunPower: 2.4, sky: 0xe8b496, zenith: 0x4c6fae, hemi: 0x8c9cc8, hemiPower: 0.9, night: 0.2 },
-  { hour: 12, sun: 0xfff1d8, sunPower: 3.1, sky: 0xbfd6ee, zenith: 0x3f78c4, hemi: 0xbcd6ff, hemiPower: 1.1, night: 0 },
-  { hour: 18.5, sun: 0xffab4a, sunPower: 3.8, sky: 0xd9bfa6, zenith: 0x3f68a8, hemi: 0x7d98d6, hemiPower: 1.0, night: 0 },
+  { hour: 12, sun: 0xfff1d8, sunPower: 3.3, sky: 0xc6d0ea, zenith: 0x2458c0, hemi: 0xbcd6ff, hemiPower: 1.1, night: 0 },
+  { hour: 18.5, sun: 0xffab4a, sunPower: 3.8, sky: 0xd8c6dc, zenith: 0x2a56b0, hemi: 0x7d92e0, hemiPower: 1.0, night: 0 },
   { hour: 20.5, sun: 0xff6a3c, sunPower: 1.2, sky: 0x7a4a68, zenith: 0x1c2450, hemi: 0x6470b0, hemiPower: 0.85, night: 0.7 },
   { hour: 22, ...NIGHT },
   { hour: 24, ...NIGHT },
 ];
 
 export class DayNight {
-  hour = 18.5;
+  hour = 11;
   night = 0;
   sunPower = 0;
   hemiPower = 0;
@@ -67,6 +67,6 @@ export class DayNight {
     const day = this.hour >= 6 && this.hour < 21;
     const arc = day ? (this.hour - 6) / 15 : ((this.hour + 3) % 24) / 9;
     const angle = arc * Math.PI;
-    this.sunOffset.set(Math.cos(angle) * 22, 8 + Math.sin(angle) * 22, 16);
+    this.sunOffset.set(Math.cos(angle) * 22, 8 + Math.sin(angle) * 22, 16).setLength(60);
   }
 }
