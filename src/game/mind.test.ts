@@ -390,4 +390,42 @@ describe('Gente de la calle', () => {
     expect(a.gesture).toBe('kneel');
     expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1);
   });
+
+  it('desde una planta alta no se trata con quien está en la calle', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    put(a, 3, -9);
+    Object.assign(p, { x: 3, z: -8, floor: 1, weapon: 'gun' });
+    expect(crowd.mark(p)).toBeNull();
+    expect(crowd.approach(p)).toBeNull();
+    p.weapon = 'none';
+    expect(crowd.pocket(p)).toBeNull();
+    p.floor = 0;
+    expect(crowd.approach(p)).toBe(a);
+  });
+
+  it('quien solo conoce al jugador de una ronda en el bar también sabe qué contestar', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    put(a, 3, -9);
+    Object.assign(p, { x: 3, z: -8 });
+    expect(crowd.treat(p)).toBe(1);
+    for (let i = 0; i < 4; i += 1) {
+      crowd.greeted(p);
+      expect(a.say?.text).toBeTruthy();
+    }
+  });
+
+  it('da la hora en singular a la una', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 3, -9);
+    Object.assign(p, { x: 3, z: -8, hour: 1.5 });
+    m.asked = 1;
+    crowd.questioned(p);
+    expect(a.say?.text).toBe('Es la 1:30.');
+  });
 });

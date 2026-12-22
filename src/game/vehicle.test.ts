@@ -233,4 +233,17 @@ describe('Vehicle', () => {
     expect(flank.vx).toBeGreaterThan(0);
     expect(Math.abs(flank.vz)).toBeLessThan(0.01);
   });
+
+  it('en diagonal y con los costados tapados, se sale por delante o por detrás', () => {
+    const car = new Vehicle({ x: 0, z: 0, heading: Math.PI / 4 });
+    car.enter(0, 0);
+    // Estorbo a los dos lados: solo queda libre la franja del propio coche.
+    const lane: CollisionWorld = {
+      collide: (x, z, radius) => Math.abs(x * Math.cos(car.heading) - z * Math.sin(car.heading)) + radius > 1.2,
+      groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0,
+    };
+    const at = car.exit(lane)!;
+    expect(at).not.toBeNull();
+    expect(car.collides(at.x, at.z, PLAYER.radius)).toBe(false);
+  });
 });

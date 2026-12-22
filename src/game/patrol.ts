@@ -124,7 +124,7 @@ export class Patrols {
     if (!goal) {
       t.halt = false;
       t.route.head(null);
-      if (!needed && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
+      if ((!needed || (outside.length === 0 && this.traffic.jammed(t))) && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
       return;
     }
     const far = Math.hypot(goal.x - car.x, goal.z - car.z);

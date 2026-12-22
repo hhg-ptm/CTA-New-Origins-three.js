@@ -94,6 +94,12 @@ export interface TrafficCar {
   /** Segundos que le quedan de marcha atrás. */
   back: number;
   horn: number;
+  /** Desde dónde y cuánto lleva sin avanzar, y las veces que ha dado marcha atrás ahí. */
+  mark: Vec2;
+  jam: number;
+  tries: number;
+  /** Segundos durante los que rodea a quien no se aparta. */
+  round: number;
   /** Segundos abandonado. */
   left: number;
   nerve: number;
@@ -104,6 +110,9 @@ const NOSE = 2.05;
 const HALF = 0.95;
 /** A cuántos metros del cruce se espera para ceder el paso. */
 const YIELD_LINE = 5.5;
+/** Lo que espera a que alguien se aparte antes de rodearlo, y lo que tarda en darse por bloqueado. */
+const PATIENCE_S = 12;
+const JAM_S = 25;
 const COMFORT_BRAKE = 3.5;
 /** Metros que recorre el eje trasero al entrar o salir de una plaza en línea, y a qué paso. */
 export const SWING = 6.2;
@@ -192,7 +201,7 @@ export class Traffic {
       car: new Vehicle({ x: 0, z: 0, heading: 0 }, i < civil ? CIVIL_KINDS[(i + 1) % CIVIL_KINDS.length] : 'patrol'), owned: i >= count && i < civil,
       unit: Math.max(0, i - civil + 1), mate: null, siren: false, halt: false, owner: null, stage: 'drive', bay: -1, swing: 0,
       off: { x: 0, z: 0, heading: 0 }, trip: 0, upset: false, out: false, driver: null, route: new Route(net, 0, this.rnd), side: 0, wanted: 0, look: 0,
-      panic: 0, held: 0, wait: 0, stuck: 0, back: 0, horn: 0, left: 0, nerve: this.rnd(),
+      panic: 0, held: 0, wait: 0, stuck: 0, back: 0, mark: { x: 0, z: 0 }, jam: 0, tries: 0, round: 0, horn: 0, left: 0, nerve: this.rnd(),
     }));
     for (const { car } of this.cars) car.root.visible = false;
   }
@@ -257,6 +266,14 @@ export class Traffic {
     for (const t of this.cars) {
       if (t.unit) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
+      if (this.jammed(t) && !seen) {
+        if (t.owned) this.stow(t);
+        else {
+          this.retire(t);
+          running -= 1;
+        }
+        continue;
+      }
       if (t.owned) {
         this.keepOwned(t, seen);
         continue;
@@ -269,6 +286,11 @@ export class Traffic {
       if (!t.out && running < most && this.launch(t, this.fresh)) running += 1;
     }
     this.fresh = false;
+  }
+
+  /** Lleva tanto sin avanzar que ya no saldrá solo: si no se ve, se quita de en medio. */
+  jammed(t: TrafficCar): boolean {
+    return t.out && t.driver !== null && t.stage === 'drive' && t.jam > JAM_S;
   }
 
   /** Coche de un vecino: que tenga dueño y, si se perdió, que vuelva a una plaza. */
@@ -294,7 +316,7 @@ export class Traffic {
       if (!this.vacant(index, t) || (!this.fresh && !this.hooks.hidden(bay.x, bay.z))) continue;
       this.hooks.renew(t.car, bay);
       t.car.root.visible = true;
-      Object.assign(t, { out: true, stage: 'parked', bay: index, swing: 0, panic: 0, upset: false, left: 0, nerve: this.rnd() });
+      Object.assign(t, { out: true, stage: 'parked', bay: index, swing: 0, panic: 0, upset: false, left: 0, jam: 0, nerve: this.rnd() });
       return true;
     }
     return false;
@@ -326,7 +348,7 @@ export class Traffic {
 
   /** Por dónde se sube. */
   door(car: Vehicle, right = false): Vec2 | null {
-    return car.doorway(this.world, right);
+    return car.doorway(this.around(car), right);
   }
 
   /** Alguien se pone al volante de un coche parado; desde una plaza, empieza a salir. */
@@ -366,7 +388,7 @@ export class Traffic {
   /** Pone al conductor en la calle, junto a su puerta. */
   stepOut(t: TrafficCar): NpcAgent | null {
     const { car, driver } = t;
-    const door = driver ? car.doorway(this.world) : null;
+    const door = driver ? car.doorway(this.around(car)) : null;
     if (!driver || !door) return null;
     t.driver = null;
     t.left = 0;
@@ -380,7 +402,7 @@ export class Traffic {
   /** El compañero se baja por el otro lado. */
   mateOut(t: TrafficCar): NpcAgent | null {
     const { car, mate } = t;
-    const door = mate ? car.doorway(this.world, true) : null;
+    const door = mate ? car.doorway(this.around(car), true) : null;
     if (!mate || !door) return null;
     t.mate = null;
     Object.assign(mate, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, mate: undefined, waypoints: [door] });
@@ -550,6 +572,7 @@ export class Traffic {
       if (t.stage === 'leave' || t.stage === 'park') this.manoeuvre(t, dt, people, player);
       else if (t.stage === 'parked') car.rest(dt);
       else {
+        this.progress(t, dt, people, player);
         const input = this.steer(t, dt, people, player);
         this.roll(t, dt, t.upset && t.panic <= 0 ? { throttle: 0, steer: 0, boost: false, brake: true } : input, targets);
         if (t.owned) this.wind(t, dt);
@@ -562,6 +585,28 @@ export class Traffic {
         if (this.stepOut(t)) this.hooks.alight(driver, car, upset);
       }
     }
+  }
+
+  /** Cuenta lo que lleva en el mismo sitio. */
+  private progress(t: TrafficCar, dt: number, people: readonly NpcAgent[], player: RoadUser): void {
+    const { x, z } = t.car;
+    if (t.halt || Math.hypot(x - t.mark.x, z - t.mark.z) > 3) Object.assign(t, { mark: { x, z }, jam: 0, tries: 0 });
+    else t.jam += dt;
+    t.round = Math.max(0, t.round - dt);
+    const close = (p: Vec2): boolean => {
+      const dx = p.x - x;
+      const dz = p.z - z;
+      const ahead = dx * Math.sin(t.car.heading) + dz * Math.cos(t.car.heading);
+      return ahead > 0 && ahead < 5.5 && Math.abs(dx * Math.cos(t.car.heading) - dz * Math.sin(t.car.heading)) < 1.8;
+    };
+    const planted = t.jam > PATIENCE_S && ((player.onFoot && close(player)) || people.some((a) => a.active && a.floor === 0 && close(a)));
+    if (!planted) return;
+    if (t.round <= 0) {
+      // Pegado a él no hay ángulo para rodearlo: primero se echa atrás.
+      t.back = 2;
+      t.look = 0;
+    }
+    t.round = 6;
   }
 
   /** Lleva la cuenta del paseo y, al llegar a la altura de su plaza, empieza a entrar. */
@@ -624,19 +669,26 @@ export class Traffic {
   }
 
   /** Lo que está quieto y hay que rodear: coches sin conductor o parados, y caídos. */
-  private still(self: Vehicle, people: readonly NpcAgent[], hurry = false): { x: number; z: number; r: number }[] {
+  private still(t: TrafficCar, people: readonly NpcAgent[], player: RoadUser): { x: number; z: number; r: number }[] {
     const out: { x: number; z: number; r: number }[] = [];
+    const self = t.car;
+    const hurry = t.siren;
+    // Ha pitado y esperado: al que sigue ahí plantado también lo rodea.
+    const fedUp = t.round > 0;
+    if (fedUp && player.onFoot && Math.hypot(player.x - self.x, player.z - self.z) < 14) out.push({ x: player.x, z: player.z, r: 0.5 });
     for (const c of this.fleet()) {
       if (c === self || Math.hypot(c.x - self.x, c.z - self.z) > 16 || Math.abs(c.speed) > (hurry ? 2.6 : 0.3) || (!hurry && this.driverOf(c))) continue;
       for (const s of [-1.1, 0, 1.1]) out.push({ x: c.x + Math.sin(c.heading) * s, z: c.z + Math.cos(c.heading) * s, r: HALF });
     }
-    for (const a of people) if (a.active && (!a.alive || a.down > 0) && Math.hypot(a.x - self.x, a.z - self.z) < 14) out.push({ x: a.x, z: a.z, r: 0.5 });
+    for (const a of people) if (a.active && a.floor === 0 && (fedUp || !a.alive || a.down > 0) && Math.hypot(a.x - self.x, a.z - self.z) < 14) out.push({ x: a.x, z: a.z, r: 0.5 });
     return out;
   }
 
   /** El hueco más cercano a su carril por el que cabe. */
-  private choose(t: TrafficCar, people: readonly NpcAgent[]): number {
-    const bodies = this.still(t.car, people, t.siren);
+  private choose(t: TrafficCar, people: readonly NpcAgent[], player: RoadUser): number {
+    const bodies = this.still(t, people, player);
+    // Si ya se ha enganchado ahí, exige más hueco.
+    const room = HALF + 0.22 + Math.min(0.5, t.tries * 0.12);
     // Al oír la sirena se arrima a la derecha.
     const lane = this.yields(t) ? -1 : 0;
     if (bodies.length === 0 && lane === 0) return 0;
@@ -648,7 +700,7 @@ export class Traffic {
       let clear = true;
       for (let s = 0; s <= 11 && clear; s += 0.8) {
         const p = t.route.at(s, side);
-        clear = !bodies.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < b.r + HALF + 0.22) && (side === 0 || !this.world.collide(p.x, p.z, HALF + 0.05, 0));
+        clear = !bodies.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < b.r + room) && (side === 0 || !this.world.collide(p.x, p.z, HALF + 0.05, 0));
       }
       if (!clear) continue;
       best = side;
@@ -738,7 +790,7 @@ export class Traffic {
     t.look -= dt;
     if (t.look <= 0) {
       t.look = 0.4;
-      t.wanted = this.choose(t, people);
+      t.wanted = this.choose(t, people, player);
     }
     t.side += clamp(t.wanted - t.side, -1.5 * dt, 1.5 * dt);
 
@@ -772,7 +824,9 @@ export class Traffic {
     t.stuck = target > 0.8 && v < 0.15 && t.back <= 0 ? t.stuck + dt : 0;
     if (t.stuck > 1.8) {
       t.stuck = 0;
-      t.back = 1.1;
+      // Cada vez más atrás: con un palmo no se sale de un hueco estrecho.
+      t.back = Math.min(3.6, 1.1 + t.tries * 0.8);
+      t.tries += 1;
       t.look = 0;
     }
     const rear = WHEELBASE / 2;

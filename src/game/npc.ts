@@ -181,6 +181,7 @@ export class NpcManager {
     a.fling = undefined;
     a.pin = undefined;
     a.goal = undefined;
+    a.accident = false;
     a.away = false;
   }
 

@@ -19,6 +19,8 @@ export interface FurnishContext {
   doorZ0: number;
   doorZ1: number;
   stairs: readonly StairSpec[];
+  /** Cuelga algo del muro que tiene detrás, para que se quite con él. */
+  hang?(item: THREE.Object3D): void;
 }
 
 interface PlacedItem {
@@ -129,6 +131,11 @@ export function furnishFloor(
     placed.push({ rect, solid });
     return true;
   };
+  /** Cuadros, carteles y espejos: planos, sin estorbar el paso y pegados a un muro. */
+  const hang: typeof commit = (cx, cz, w, d, solid, build, bounds) => commit(cx, cz, w, d, solid, (root) => {
+    build(root);
+    ctx.hang?.(root);
+  }, bounds);
 
   const westRoom: AbRect = { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 };
   const eastRoom: AbRect = { x0: eastMinX, x1: X1, z0: Z0, z1: Z1 };
@@ -153,10 +160,11 @@ export function furnishFloor(
     // --------------------------------------------------------- Bar
     counter((g) => buildCounter(g, mats, true));
     commit(X0 + 0.42, Z1 - 1.75, 0.7, 1.3, true, (g) => buildDiningSet(g, mats, woodColor), westRoom);
-    commit(westMaxX - 0.09, Z1 - 1.0, 0.06, 1.0, false, (g) => buildWallPoster(g, mats, 0xb07a2e), westRoom);
+    hang(westMaxX - 0.09, Z1 - 1.0, 0.06, 1.0, false, (g) => buildWallPoster(g, mats, 0xb07a2e, false), westRoom);
     commit((eastMinX + X1) / 2, Z0 + 1.3, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
     commit((eastMinX + X1) / 2, Z1 - 1.2, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
-    commit(X1 - 0.05, (Z0 + Z1) / 2, 0.05, 1, false, (g) => {
+    // Entre la ventana y la esquina.
+    hang(X1 - 0.05, Z1 - 1.5, 0.05, 1, false, (g) => {
       g.rotation.y = Math.PI;
       buildPictures(g, mats, 3);
     }, eastRoom);
@@ -166,7 +174,7 @@ export function furnishFloor(
     commit(X0 + 1.95, Z0 + 3.95, 2.2, 1.6, false, (g) => buildRug(g, mats, 2.2, 1.6, 0x4a4560), westRoom);
     commit(X0 + 0.3, Z0 + 3.97, 0.5, 1.8, true, (g) => buildRail(g, mats, 1.8, 0), westRoom);
     commit(westMaxX - 0.32, Z1 - 0.55, 0.5, 0.5, true, (g) => buildMannequin(g, mats, 0x9a4a3c, 0x2f3138), westRoom);
-    commit(X1 - 0.07, Z0 + 3.62, 0.08, 0.8, false, (g) => buildMirror(g, mats), eastRoom);
+    hang(X1 - 0.07, Z0 + 4.5, 0.08, 0.8, false, (g) => buildMirror(g, mats), eastRoom);
     commit((eastMinX + X1) / 2, Z0 + 1.5, 2.0, 2.4, false, (g) => buildRug(g, mats, 2.0, 2.4, 0x7a4a42), eastRoom);
     commit(X1 - 0.3, Z0 + 1.6, 0.5, 2.4, true, (g) => buildRail(g, mats, 2.4, 3), eastRoom);
     commit(eastMinX + 0.74, Z0 + 1.9, 0.76, 1.1, true, (g) => {
@@ -179,7 +187,7 @@ export function furnishFloor(
     // --------------------------------------------------------- Peluquería
     counter((g) => buildCounter(g, mats, false));
     commit(X0 + 0.26, Z0 + 4.0, 0.44, 1.7, true, (g) => buildWaitingBench(g, mats), westRoom);
-    commit(westMaxX - 0.09, Z1 - 1.0, 0.06, 1.0, false, (g) => buildWallPoster(g, mats, 0x2e5a7a), westRoom);
+    hang(westMaxX - 0.09, Z1 - 1.0, 0.06, 1.0, false, (g) => buildWallPoster(g, mats, 0x2e5a7a, false), westRoom);
     for (const z of [Z0 + 0.74, Z0 + 2.12]) {
       commit(X1 - 0.24, z, 0.42, 1.25, true, (g) => buildBarberStation(g, mats), eastRoom);
       commit(X1 - 1.15, z, 0.72, 0.72, true, (g) => buildBarberChair(g, mats), eastRoom);
@@ -192,12 +200,12 @@ export function furnishFloor(
     counter((g) => buildGunCounter(g, mats, SHOP_COUNTER.w, SHOP_COUNTER.d));
 
     // Estantería de armas en la pared oeste, entre el mostrador y la puerta.
-    commit(X0 + 0.12, Z0 + 4.04, 0.1, 2.3, false, (g) => {
+    hang(X0 + 0.12, Z0 + 4.04, 0.1, 2.3, false, (g) => {
       buildGunRack(g, mats);
     }, westRoom);
 
     // Cartel de tiro en la pared interior este de la sala de venta.
-    commit(westMaxX - 0.09, Z1 - 1.05, 0.06, 1.0, false, (g) => {
+    hang(westMaxX - 0.09, Z1 - 1.05, 0.06, 1.0, false, (g) => {
       buildWallPoster(g, mats, 0x9c3a2e);
     }, westRoom);
 
@@ -213,7 +221,7 @@ export function furnishFloor(
     commit(eastMinX + 1.3, Z0 + 1.95, 0.6, 0.55, true, (g) => {
       buildCrate(g, mats, 0.6, 0.55, 0.55, woodColor);
     }, eastRoom);
-    commit(X1 - 0.1, Z1 - 1.0, 0.06, 1.1, false, (g) => {
+    hang(X1 - 0.1, Z1 - 1.0, 0.06, 1.1, false, (g) => {
       buildWallPoster(g, mats, 0x2e5a7a);
     }, eastRoom);
   } else if (floor === 0) {
@@ -224,7 +232,7 @@ export function furnishFloor(
     commit(sofaX + 1, sofaZ, 1.9, 2.4, false, (g) => buildRug(g, mats, 1.9, 2.4, rugColor), westRoom);
     commit(sofaX, sofaZ, 0.92, 2.0, true, (g) => buildSofa(g, mats, sofaColor, woodColor), westRoom);
     commit(sofaX + 1.12, sofaZ, 0.6, 1.1, true, (g) => buildCoffeeTable(g, mats, woodColor), westRoom);
-    commit(X0 + 0.05, sofaZ, 0.05, 1.4, false, (g) => buildPictures(g, mats, 1), westRoom);
+    hang(X0 + 0.05, sofaZ + 0.95, 0.05, 1.1, false, (g) => buildPictures(g, mats, 1), westRoom);
     commit(X0 + 0.28, sofaZ + 1.32, 0.36, 0.36, true, (g) => buildFloorLamp(g, mats), westRoom);
     commit(westMaxX - 0.21, Z1 - 0.62, 0.36, 1.05, true, (g) => {
       g.rotation.y = Math.PI;
@@ -238,7 +246,7 @@ export function furnishFloor(
     const counterW = Math.max(1.0, X1 - eastMinX - 0.82);
     commit(eastMinX + counterW / 2 + 0.04, Z0 + 0.32, counterW, 0.58, true, (g) => buildKitchenCounter(g, mats, counterW, woodColor), eastRoom);
     commit(eastCenterX + 0.1, Z1 - 1.3, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
-    commit(X1 - 0.05, Z1 - 1.3, 0.05, 1, false, (g) => {
+    hang(X1 - 0.05, Z1 - 1.3, 0.05, 1, false, (g) => {
       g.rotation.y = Math.PI;
       buildPictures(g, mats, 2);
     }, eastRoom);
@@ -347,6 +355,7 @@ function buildMannequin(g: THREE.Group, mats: Materials, top: number, bottom: nu
 }
 
 function buildMirror(g: THREE.Group, mats: Materials): void {
+  g.name = 'Mirror';
   box(g, 0.04, 1.8, 0.8, 0, 1, 0, mats.timber(0x6a4a30));
   box(g, 0.02, 1.68, 0.68, -0.02, 1, 0, mats.solid(0xc3d2d8, 0.06, 0.9));
 }
@@ -580,7 +589,10 @@ function buildGunRack(g: THREE.Group, mats: Materials): void {
   }
 }
 
-function buildWallPoster(g: THREE.Group, mats: Materials, accent: number): void {
+/** Cartel enmarcado para un muro que quede al este: una diana de tiro o un anuncio. */
+function buildWallPoster(g: THREE.Group, mats: Materials, accent: number, target = true): void {
+  g.rotation.y = Math.PI;
+  g.position.x += 0.1;
   const frame = mats.solid(0x241d18, 0.8);
   const paper = mats.solid(0xe6dcc4, 0.9);
   const ink = mats.solid(0x1c1e22, 0.7);
@@ -588,6 +600,16 @@ function buildWallPoster(g: THREE.Group, mats: Materials, accent: number): void 
 
   box(g, 0.05, 1.02, 0.86, 0, 1.58, 0, frame);
   box(g, 0.02, 0.86, 0.7, 0.034, 1.58, 0, paper);
+  if (!target) {
+    // Anuncio: un sol, dos franjas de color y el texto.
+    const sun = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 20), red);
+    sun.rotation.z = Math.PI / 2;
+    sun.position.set(0.05, 1.76, 0);
+    g.add(sun);
+    for (const [y, h] of [[1.51, 0.06], [1.42, 0.04]] as const) box(g, 0.018, h, 0.62, 0.04, y, 0, red);
+    for (const [y, w] of [[1.33, 0.5], [1.27, 0.42], [1.21, 0.46]] as const) box(g, 0.018, 0.028, w, 0.04, y, 0, ink);
+    return;
+  }
   // Diana de tiro: aro rojo, centro oscuro y silueta de pistola.
   const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.02, 16), red);
   ring.rotation.z = Math.PI / 2;
@@ -740,6 +762,7 @@ function lathe(g: THREE.Group, mat: THREE.Material, profile: [number, number][],
 function buildPictures(g: THREE.Group, mats: Materials, seed: number): void {
   // Pegados al paramento, que queda algo más allá del borde útil de la sala.
   g.position.x -= Math.cos(g.rotation.y) * 0.07;
+  g.name = 'Pictures';
   const frame = mats.timber(0x4f3520);
   const mount = mats.solid(0xece2cc, 0.9);
   const tones = [0x6e8b8c, 0xb5793e, 0x7f8a4e, 0xa84f3a];

@@ -136,3 +136,34 @@ describe('atropellos', () => {
     expect(Math.abs(who.x)).toBeGreaterThan(1.2);
   });
 });
+
+describe('policía: calma y puntería', () => {
+  it('al volver la calma, el agente sigue con su ronda', () => {
+    const npcs = new NpcManager();
+    const cop = npcs.spawn(1, [{ x: -14, z: -8.1 }, { x: 13, z: -8.1 }], 0, 1.8, 'police');
+    const force = new PoliceForce(npcs, grid, PROTOTIPO.policeEntries, { sees: () => true, shoot() {}, warn() {} });
+    const target: Suspect = { x: 2, z: -11, floor: 0, speed: 0, armed: false, inCar: false, alive: true };
+    const run = (seconds: number, wanted: number): void => {
+      for (let i = 0; i < seconds * 60; i += 1) {
+        force.update(DT, wanted, target);
+        npcs.update(DT, world, 40, 40);
+      }
+    };
+    run(1.5, 2);
+    expect(cop.goal).toBeDefined();
+    run(4, 0);
+    const at = { x: cop.x, z: cop.z };
+    run(4, 0);
+    expect(Math.hypot(cop.x - at.x, cop.z - at.z)).toBeGreaterThan(3);
+  });
+
+  it('si alguien se cruza no gasta la bala', () => {
+    const npcs = new NpcManager();
+    const cop = npcs.spawn(1, [{ x: -6, z: -9 }], 0, 1.8, 'police');
+    const force = new PoliceForce(npcs, grid, PROTOTIPO.policeEntries, { sees: () => true, shoot: () => false, warn() {} });
+    const target: Suspect = { x: 0, z: -9, floor: 0, speed: 0, armed: true, inCar: false, alive: true };
+    for (let i = 0; i < 300; i += 1) force.update(DT, 3, target);
+    expect(cop.gun?.aiming).toBe(true);
+    expect(cop.gun?.shots).toBe(0);
+  });
+});
