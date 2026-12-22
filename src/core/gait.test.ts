@@ -63,6 +63,9 @@ describe('marcha', () => {
           const tread = (x: number): number => -Math.floor(x / run0) * rise;
           const footing = new Footing(tread);
           let deepest = 0;
+          let tallest = -Infinity;
+          let lowestThigh = Infinity;
+          let highest = -Infinity;
           let biggestStep = 0;
           let floating = 0;
           let samples = 0;
@@ -72,6 +75,13 @@ describe('marcha', () => {
             const x = way * d;
             const y = -(x / run0) * rise;
             const pose = bodyPose(phase, speed, run, 1, 0, footing.place(x, y, 0, way, 0, dt, true));
+            for (const side of ['Left', 'Right'] as const) {
+              // La pierna no da la vuelta ni el pie sube por encima de la rodilla.
+              tallest = Math.max(tallest, pose.bones[`Leg${side}`][0]);
+              lowestThigh = Math.min(lowestThigh, pose.bones[`Leg${side}`][0]);
+              const foot = ankle({ hip: pose.bones[`Leg${side}`][0], knee: pose.bones[`Knee${side}`][0], foot: 0 }, pose.drop);
+              highest = Math.max(highest, foot.y - (HIP_M - pose.drop));
+            }
             if (d < 1.5) continue;
             if (last !== null) biggestStep = Math.max(biggestStep, Math.abs(y - pose.drop - last));
             last = y - pose.drop;
@@ -90,6 +100,9 @@ describe('marcha', () => {
             samples += 1;
             if (lowest > 0.05) floating += 1;
           }
+          expect(tallest).toBeLessThan(1.95);
+          expect(lowestThigh).toBeGreaterThan(-0.6);
+          expect(highest).toBeLessThan(-0.2);
           expect(deepest).toBeGreaterThan(-0.05);
           expect(biggestStep / dt).toBeLessThan(6);
           if (run === 0) expect(floating / samples).toBeLessThan(0.4);

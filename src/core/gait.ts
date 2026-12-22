@@ -145,6 +145,11 @@ function solve(foot: Foot, hipY: number): LegPose {
   return { hip, knee: -bend, foot: foot.pitch - (hip - bend) };
 }
 
+/** Lo que sube el pie por encima de la pendiente para no rozar los cantos. */
+const CLEAR_M = 0.19;
+/** Lo más cerca que llega el tobillo de la cadera; en el aire, algo menos. */
+const TUCK_M = 0.24;
+
 /** Pie en una escalera: apoya en su huella y vuela de una a otra sin rozarlas. */
 function footOnStairs(style: Style, u: number, side: 1 | -1, footing: Footing): StairFoot {
   const contact = style.cycle * (style.stance * style.ahead - u);
@@ -156,10 +161,11 @@ function footOnStairs(style: Style, u: number, side: 1 | -1, footing: Footing): 
   const foot = footAt(style, u, clamp01(-climb / 0.25));
   if (!flying) return { x: foot.x + to.shift, y: foot.y + to.y, pitch: foot.pitch, level: to.y, air: 0 };
   const t = (u - style.stance) / (1 - style.stance);
-  // Subiendo, primero gana altura; bajando, no la pierde hasta pasar el borde.
-  const high = climb > 0 ? smooth(clamp01(t / 0.55)) : smooth(clamp01((t - 0.45) / 0.55));
-  const level = from.y + climb * high;
-  const clear = Math.min(0.07, Math.abs(climb) * 0.35) * Math.sin(Math.PI * t);
+  // Sigue la pendiente según por dónde va el pie, no según el tiempo: si esperase
+  // en la huella de atrás, corriendo acabaría por encima de la cadera.
+  const along = clamp01((foot.x - contact) / style.cycle);
+  const level = from.y + climb * along;
+  const clear = Math.min(CLEAR_M, Math.abs(climb) * 0.45) * Math.max(Math.sin(Math.PI * along ** (climb > 0 ? 0.8 : 1)), Math.sin(Math.PI * t));
   return { x: foot.x + mix(from.shift, to.shift, smooth(t)), y: foot.y + level + clear, pitch: foot.pitch, level: from.y + climb * smooth(t), air: Math.sin(Math.PI * t) };
 }
 
@@ -171,6 +177,7 @@ const softMin = (a: number, b: number, k: number): number => {
 
 /** Piernas en una escalera: la cadera baja lo justo para que ambos pies lleguen. */
 function legsOnStairs(phase: number, speed: number, run: number, move: number, footing: Footing): LegsPose {
+  footing.run = run;
   const shorten = (style: Style): Style => ({ ...style, cycle: style.cycle * footing.shrink });
   const walking = shorten(walkStyle(speed));
   const running = shorten(runStyle(speed));
@@ -204,6 +211,7 @@ function legsOnStairs(phase: number, speed: number, run: number, move: number, f
   let hip = mix(HIP_M, mix(walkHip(walking, phase), runHip(phase), run), move) + (left.level + right.level) / 2;
   for (const { x, y, air } of [left, right]) hip = softMin(hip, y + Math.sqrt(Math.max(0.05, REACH * REACH - x * x)) + air * 0.3, 0.14);
   hip = footing.settle(hip);
+  for (const side of [left, right]) side.y = Math.min(side.y, hip - TUCK_M - 0.12 * side.air);
   return { left: solve(left, hip), right: solve(right, hip), drop: HIP_M - hip };
 }
 

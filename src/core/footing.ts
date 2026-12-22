@@ -7,10 +7,11 @@ const SHIFTS = [0, 0.03, -0.03, 0.06, -0.06, 0.09, -0.09, 0.12, -0.12];
 /** Separación de cada pie respecto al centro del cuerpo. */
 const HALF_STANCE = 0.1;
 /** Velocidad vertical máxima de un pie: suaviza el cambio de huella al girar. */
-const MAX_RISE = 4.5;
+const MAX_RISE = 6;
 
-/** Zancada en la escalera respecto a la de llano. */
+/** Zancada en la escalera respecto a la de llano: corriendo se acorta más. */
 const STAIR_STRIDE = 0.76;
+const STAIR_RUN = 0.58;
 
 /** Punto de apoyo elegido: cuánto se corre el pie y la altura de la huella. */
 export interface Hold {
@@ -33,13 +34,15 @@ export class Footing {
   private hip = NaN;
   /** Los pasos se acortan sobre los peldaños: 1 en llano. */
   shrink = 1;
+  /** Cuánto corre, 0..1. */
+  run = 0;
   private readonly last: [number, number] = [NaN, NaN];
 
   constructor(private readonly tread: TreadAt) {}
 
   /** Coloca el cuerpo mirando hacia (fx, fz). */
   place(x: number, y: number, z: number, fx: number, fz: number, dt: number, steps: boolean, scale = 1): this {
-    this.shrink += ((steps ? STAIR_STRIDE : 1) - this.shrink) * (1 - Math.exp(-8 * dt));
+    this.shrink += ((steps ? STAIR_STRIDE + (STAIR_RUN - STAIR_STRIDE) * this.run : 1) - this.shrink) * (1 - Math.exp(-8 * dt));
     this.x = x;
     this.y = y;
     this.z = z;
@@ -90,14 +93,13 @@ export class Footing {
     return this.hip;
   }
 
-  /** Limita el salto de altura de un pie entre dos fotogramas. */
+  /** Limita el salto de altura de un pie, respecto al cuerpo, entre dos fotogramas. */
   steady(y: number, side: 1 | -1): number {
     const i = side > 0 ? 0 : 1;
-    const world = this.y + y * this.scale;
     const before = this.last[i]!;
-    const most = MAX_RISE * this.dt;
-    const next = Number.isNaN(before) || Math.abs(world - before) > 0.6 ? world : Math.max(before - most, Math.min(before + most, world));
+    const most = (MAX_RISE * this.dt) / this.scale;
+    const next = Number.isNaN(before) ? y : Math.max(before - most, Math.min(before + most, y));
     this.last[i] = next;
-    return (next - this.y) / this.scale;
+    return next;
   }
 }
