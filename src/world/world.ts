@@ -22,9 +22,9 @@ import {
  * otra de fondo. Los chunks vecinos se generan de forma procedural y determinista.
  */
 const FRONT: BuildingDef[] = [
-  { id: 1, x0: -15.5, z0: -11.5, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xe2c6a6 },
-  { id: 2, x0: -9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xd9d3c6 },
-  { id: 3, x0: -3, z0: -11.5, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xcdd3cc },
+  { id: 1, x0: -15.5, z0: -11.5, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xf2b449 },
+  { id: 2, x0: -9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xf4efe2 },
+  { id: 3, x0: -3, z0: -11.5, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xd9704a },
   {
     id: 4,
     x0: 3.5,
@@ -33,18 +33,18 @@ const FRONT: BuildingDef[] = [
     d: 6.5,
     floors: 2,
     doorSide: 'zmax',
-    tint: 0xd3bfa4,
+    tint: 0xb4503a,
     kind: 'gunshop',
     name: 'ARMERÍA',
   },
-  { id: 5, x0: 9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xd8c9a6 },
+  { id: 5, x0: 9.5, z0: -11.5, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0x8db1c6 },
 ];
 
 const BACK: BuildingDef[] = [
-  { id: 11, x0: -15, z0: -22, w: 8, d: 7, floors: 3, doorSide: 'zmax', tint: 0xc9c6bd },
-  { id: 12, x0: -5.5, z0: -22, w: 9, d: 7, floors: 3, doorSide: 'zmax', tint: 0xd2cabb },
-  { id: 13, x0: 4.5, z0: -22, w: 8, d: 7, floors: 3, doorSide: 'zmax', tint: 0xc6cbc4 },
-  { id: 14, x0: 13, z0: -22, w: 7, d: 7, floors: 2, doorSide: 'zmax', tint: 0xd6c8b4 },
+  { id: 11, x0: -15, z0: -22, w: 8, d: 7, floors: 3, doorSide: 'zmax', tint: 0xe8cf8a },
+  { id: 12, x0: -5.5, z0: -22, w: 9, d: 7, floors: 3, doorSide: 'zmax', tint: 0xc97a5a },
+  { id: 13, x0: 4.5, z0: -22, w: 8, d: 7, floors: 3, doorSide: 'zmax', tint: 0xeae4d4 },
+  { id: 14, x0: 13, z0: -22, w: 7, d: 7, floors: 2, doorSide: 'zmax', tint: 0xa9b98a },
 ];
 
 export const SPAWN = { x: 0.4, z: -2.6 } as const;

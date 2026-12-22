@@ -66,6 +66,25 @@ export function addScenery(root: THREE.Group, mats: Materials): void {
     box(0x23252a, 0.4, 0.08, 0.4, x, 3.5, 3.95);
   }
 
+  // Coches aparcados (decorado).
+  const wheel = new THREE.CylinderGeometry(0.34, 0.34, 0.22, 12);
+  wheel.rotateX(Math.PI / 2);
+  for (const [x, paint] of [[-15.5, 0xd8d4c8], [-10.5, 0x7a2d28], [10, 0x3d5a72]] as const) {
+    box(paint, 3.9, 0.55, 1.7, x, 0.62, 1.95);
+    box(paint, 1.9, 0.1, 1.55, x - 0.25, 1.48, 1.95);
+    box(0x1c2a36, 2.0, 0.55, 1.58, x - 0.25, 1.17, 1.95);
+    box(0xfff1c0, 0.05, 0.16, 1.4, x + 1.97, 0.68, 1.95, false);
+    box(0xb02a20, 0.05, 0.14, 1.4, x - 1.97, 0.68, 1.95, false);
+    for (const dx of [-1.25, 1.25]) {
+      for (const dz of [-0.82, 0.82]) {
+        const m = new THREE.Mesh(wheel, mats.solid(0x151516, 0.9));
+        m.position.set(x + dx, 0.32, 1.95 + dz);
+        m.castShadow = true;
+        root.add(m);
+      }
+    }
+  }
+
   // Cables aéreos.
   for (const [y, z] of [[4.2, 3.9], [4.45, 4.05], [4.7, 3.8]] as const) box(0x17181a, 42, 0.015, 0.015, 0, y, z);
 

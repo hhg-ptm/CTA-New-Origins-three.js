@@ -563,6 +563,21 @@ export class Building {
     };
 
     const door = opening.kind === 'door';
+    // Toldo a rayas en la planta baja de la fachada principal de algunas casas.
+    if (run.axis === 'x' && side > 0 && base < 0.1 && this.def.id % 2 === 1) {
+      const colors = this.def.id % 4 === 1 ? [0x2d6aa8, 0xf1ece0] : [0xa8322c, 0xf1ece0];
+      const stripes = 7;
+      const width = len + 0.7;
+      for (let i = 0; i < stripes; i += 1) {
+        const stripe = new THREE.Mesh(
+          new THREE.BoxGeometry(width / stripes, 0.05, 0.75),
+          this.mats.solid(colors[i % 2]!, 0.9),
+        );
+        stripe.position.set(center - width / 2 + (i + 0.5) * (width / stripes), opening.y1 + 0.25, face + 0.34);
+        stripe.rotation.x = 0.42;
+        group.add(stripe);
+      }
+    }
     const jamb = door ? 0.22 : 0.13;
     for (const s of [-1, 1]) box(granite, s * (len / 2 + jamb / 2), opening.y0 + h / 2, jamb, h, 0.09, 0.03);
     box(granite, 0, opening.y1 + jamb / 2, len + jamb * 2, jamb, 0.11, 0.04);
@@ -666,8 +681,11 @@ export class Building {
     const cz = (this.Z0 + this.Z1) / 2;
 
     this.mesh(this.roof, 'concrete', w, ROOF_THICK, d, cx, top + ROOF_THICK / 2, cz, 5, 5, false);
-    // Tablero de teja sobre el forjado, con el borde de hormigón a la vista.
-    this.mesh(this.roof, 'roofTile', w - 0.06, 0.05, d - 0.06, cx, top + ROOF_THICK + 0.02, cz, Math.max(2, Math.round(w / 1.4)), Math.max(2, Math.round(d / 1.4)), false);
+    // Cubierta plana oscura; la teja va en los aleros.
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.05, d - 0.06), this.mats.solid(0x57524f, 1));
+    deck.position.set(cx, top + ROOF_THICK + 0.02, cz);
+    deck.receiveShadow = true;
+    this.roof.add(deck);
 
     const h = 0.42;
     const t = 0.16;
@@ -677,10 +695,49 @@ export class Building {
     this.mesh(this.roof, 'plaster', t, h, d, this.X0 - overhang, y, cz, 5, 1, false);
     this.mesh(this.roof, 'plaster', t, h, d, this.X1 + overhang, y, cz, 5, 1, false);
 
+    this.addEaves(cx, cz, w, d, y + h / 2);
+    // Aparatos de azotea.
+    for (const [fx, fz] of [[0.25, 0.65], [0.55, 0.5]] as const) {
+      const ax = this.X0 + this.def.w * fx;
+      const az = this.Z0 + this.def.d * fz;
+      this.mesh(this.roof, 'metal', 0.85, 0.34, 0.6, ax, top + ROOF_THICK + 0.21, az, 1, 1, true);
+      this.mesh(this.roof, 'concrete', 0.3, 0.12, 0.3, ax, top + ROOF_THICK + 0.44, az, 1, 1, true);
+    }
+
     const chX = this.X0 + this.def.w * 0.7;
     const chZ = this.Z0 + this.def.d * 0.3;
     this.mesh(this.roof, 'plaster', 0.7, 1.1, 0.7, chX, top + ROOF_THICK + 0.55, chZ, 1, 1, false);
     this.mesh(this.roof, 'metal', 0.8, 0.08, 0.8, chX, top + ROOF_THICK + 1.13, chZ, 1, 1, false);
+  }
+
+  /** Alero de teja árabe: medias cañas inclinadas hacia fuera en todo el perímetro. */
+  private addEaves(cx: number, cz: number, w: number, d: number, y: number): void {
+    const pitch = 0.19;
+    const nx = Math.floor(w / pitch);
+    const nz = Math.floor(d / pitch);
+    const geometry = new THREE.CylinderGeometry(0.085, 0.1, 0.6, 7);
+    geometry.rotateX(Math.PI / 2);
+    const tiles = new THREE.InstancedMesh(geometry, this.mats.solid(0xb4532f, 0.85), (nx + nz) * 2);
+    const o = new THREE.Object3D();
+    o.rotation.order = 'YXZ';
+    let index = 0;
+    const row = (count: number, yaw: number, at: (t: number) => [number, number]): void => {
+      for (let i = 0; i < count; i += 1) {
+        const [x, z] = at((i + 0.5) / count - 0.5);
+        o.position.set(x, y + 0.05, z);
+        o.rotation.set(0.38, yaw, 0);
+        o.updateMatrix();
+        tiles.setMatrixAt(index, o.matrix);
+        index += 1;
+      }
+    };
+    row(nx, 0, (t) => [cx + t * w, cz + d / 2]);
+    row(nx, Math.PI, (t) => [cx + t * w, cz - d / 2]);
+    row(nz, Math.PI / 2, (t) => [cx + w / 2, cz + t * d]);
+    row(nz, -Math.PI / 2, (t) => [cx - w / 2, cz + t * d]);
+    tiles.castShadow = true;
+    tiles.receiveShadow = true;
+    this.roof.add(tiles);
   }
 
   /** Letrero del local en la fachada, sobre el escaparate de la planta baja. */
