@@ -2326,6 +2326,14 @@ function step(dt: number, now: number): void {
   updateBreakIn(dt);
   gatherView.update(crowd.parties);
   npcs.update(dt, crowdWorld, px, pz, moving);
+  if (onFoot && able) {
+    const body = { x: player.position.x, z: player.position.z, floor: player.floor };
+    npcs.partFrom(body, dt, crowdWorld, strollWorld);
+    player.position.x = body.x;
+    player.position.z = body.z;
+    player.root.position.x = body.x;
+    player.root.position.z = body.z;
+  }
   world.updateDoors(dt, vehicle.occupied ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
   });

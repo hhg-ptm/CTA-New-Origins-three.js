@@ -1482,6 +1482,11 @@ export class Crowd {
           this.walk(m, other.self, m.traits.pace, dt, 1.15);
           return;
         }
+        if (!this.grid.between(a, other.self)) {
+          // Con un pilar en medio, uno espera y el otro lo rodea.
+          if (a.id < other.self.id) this.walk(m, other.self, m.traits.pace, dt, 0.6);
+          return;
+        }
         m.partner = null;
         other.partner = null;
         this.start(m, 'chat', 40);
@@ -1794,7 +1799,7 @@ export class Crowd {
       this.walk(m, dist < 5 ? { x: side.x + Math.sin(lead.heading) * 0.8, z: side.z + Math.cos(lead.heading) * 0.8 } : to, dist > 4 ? 2.4 : Math.max(0.5, lead.pace + behind * 0.9), dt, 0.1);
     } else if (dist > 1.3) this.walk(m, to, m.traits.pace, dt, 1.1);
     else a.face = turnTo(a, to);
-    if (!m.talk && !lead.talk && m.chatRest <= 0 && dist < 1.8) this.converse(m, lead);
+    if (!m.talk && !lead.talk && m.chatRest <= 0 && dist < 1.8 && this.grid.between(a, to)) this.converse(m, lead);
   }
 
   /** Empieza una conversación; dos con mal genio pueden acabar discutiendo. */

@@ -168,8 +168,9 @@ export class Materials {
       material.onBeforeCompile = source.onBeforeCompile;
       material.customProgramCacheKey = source.customProgramCacheKey;
       material.transparent = true;
-      material.opacity = 0.22;
-      material.alphaTest = 0.08;
+      // Las hojas se superponen por decenas: cada capa ha de tapar muy poco.
+      material.opacity = 0.06;
+      material.alphaTest = 0.022;
       material.depthWrite = false;
       return material;
     });

@@ -207,6 +207,58 @@ describe('Gente de la calle', () => {
     expect(bold.act).toBe('flee');
   });
 
+  it('no charlan con un pilar en medio: uno lo rodea', () => {
+    const { run, folk, crowd, put, only } = street();
+    const [a, b] = folk as [NpcAgent, NpcAgent];
+    // Un pilar del soportal con sitio libre a los dos lados.
+    const spots: { x: number; z: number }[] = [];
+    for (let x = -12; x < -4; x += 0.1) for (let z = -6; z < 0; z += 0.1) {
+      if (world.collide(x, z, 0.05, 0) && !world.contains(x, z) && [[0.62, 0], [-0.62, 0], [0.62, 0.7], [-0.62, 0.7], [0, 0.8]].every(([dx, dz]) => !world.collide(x + dx!, z + dz!, 0.3, 0) && !grid.blocked({ x: x + dx!, z: z + dz! }))) spots.push({ x, z });
+    }
+    expect(spots.length).toBeGreaterThan(0);
+    const at = spots[Math.floor(spots.length / 2)]!;
+    only(a, b);
+    const m = put(a, at.x - 0.62, at.z);
+    const n = put(b, at.x + 0.62, at.z);
+    Object.assign(m, { act: 'meet', left: 14, partner: n });
+    Object.assign(n, { act: 'meet', left: 14, partner: m });
+    let talked = false;
+    run(10, () => {
+      if (!talked && m.act === 'chat') {
+        talked = true;
+        expect(grid.between(a, b)).toBe(true);
+      }
+    });
+    expect(talked).toBe(true);
+    expect(crowd.mind(a)).toBe(m);
+  });
+
+  it('nadie atraviesa al jugador, ande quien ande', () => {
+    const open = { ...world, collide: () => false, groundAt: () => 0, contains: () => false } as unknown as World;
+    for (const role of ['civilian', 'police', 'clerk'] as const) {
+      const npcs = new NpcManager();
+      const a = npcs.spawn(1, [{ x: 0, z: 0 }, { x: 6, z: 0 }], 0, 1.8, role);
+      // El agente camina hacia el jugador parado y lo rodea.
+      const still = { x: 3, z: 0, floor: 0 };
+      for (let i = 0; i < 180; i += 1) {
+        npcs.update(DT, open);
+        npcs.partFrom(still, DT, open);
+        expect(Math.hypot(a.x - still.x, a.z - still.z)).toBeGreaterThan(0.45);
+      }
+      if (role === 'police') expect(Math.hypot(still.x - 3, still.z)).toBeLessThan(0.01);
+      // Y el jugador que embiste a alguien sentado no pasa por encima.
+      a.pin = { x: a.x, z: a.z };
+      const body = { x: a.x - 1, z: a.z, floor: 0 };
+      for (let i = 0; i < 20; i += 1) {
+        body.x += 5 * DT;
+        npcs.partFrom(body, DT, open);
+        if (body.x > a.x) break;
+        expect(Math.hypot(a.x - body.x, a.z - body.z)).toBeGreaterThan(0.3);
+      }
+      expect(a.x).toBe(a.pin.x);
+    }
+  });
+
   it('se aparta y protesta si lo empujan; contesta si lo saludan', () => {
     const { run, folk, crowd, put, only, p } = street();
     const [a] = folk as [NpcAgent];

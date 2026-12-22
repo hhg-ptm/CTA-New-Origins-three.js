@@ -189,6 +189,7 @@ ortográfica) ya no existe.
 - Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
   puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
   casi todos se recogen.
+- Nadie atraviesa al jugador: ceden el sitio o lo rodean. No charlan con un pilar en medio.
 - Los coches parados cuentan como obstáculos en las rutas (`PathGrid.obstacles`). Quien lleva 0,8 s sin
   avanzar busca un hueco libre y, a la tercera, cambia de plan.
 - El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), robar (`X`) y
@@ -233,7 +234,7 @@ al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 **Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
 las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
 
-138 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+140 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
