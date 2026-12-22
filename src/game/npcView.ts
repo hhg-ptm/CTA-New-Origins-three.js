@@ -133,7 +133,7 @@ export class NpcView {
     this.root.name = 'npcs';
   }
 
-  sync(agents: readonly NpcAgent[], dt: number): void {
+  sync(agents: readonly NpcAgent[], _dt: number): void {
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       if (!visual) {
@@ -164,7 +164,8 @@ export class NpcView {
       }
       if (dist > 1e-4) {
         visual.root.rotation.y = Math.atan2(dx, dz);
-        visual.phase += dt * (agent.behavior === 'flee' ? 14 : 8);
+        // Fase según la distancia recorrida (paso de ~0,65 m) para que no patinen.
+        visual.phase += (dist * Math.PI) / 0.65;
         const swing = Math.sin(visual.phase) * 0.45;
         visual.legL.rotation.x = swing;
         visual.legR.rotation.x = -swing;

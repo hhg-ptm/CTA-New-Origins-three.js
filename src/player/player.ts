@@ -26,7 +26,13 @@ export interface CollisionWorld {
 /**
  * Superviviente low-poly original, con volúmenes orgánicos y silueta articulada.
  */
+const LEG_M = 0.75;
+const strideAngle = (speed: number): number => 0.3 + Math.min(1, speed / PLAYER.run) * 0.55;
+/** Centro de la mano derecha en la pose de reposo del GLB. */
+const HAND_REST = new THREE.Vector3(0.232, 0.8, -0.05);
+
 export class Player {
+  private readonly handLocal = new THREE.Vector3();
   readonly root = new THREE.Group();
   readonly position = new THREE.Vector3();
   readonly silhouette: THREE.Object3D;
@@ -218,6 +224,10 @@ export class Player {
       }
     });
     this.root.add(model);
+    // La mano es piel del antebrazo: se guarda su posición respecto a ese hueso.
+    model.updateWorldMatrix(true, true);
+    const forearm = this.rig.ElbowRight;
+    if (forearm) forearm.worldToLocal(model.localToWorld(this.handLocal.copy(HAND_REST)));
     // El arma ya puede seguir al hueso del codo en espacio del jugador.
     this.root.add(this.weaponHolder);
 
@@ -303,18 +313,25 @@ export class Player {
     const elbow = this.rig.ElbowRight;
     if (!elbow) return;
     this.root.updateWorldMatrix(true, false);
-    elbow.getWorldPosition(this.handWorld);
-    // Pasar el punto a coordenadas locales del jugador (rotación de `yaw` incluida).
+    elbow.updateWorldMatrix(true, false);
+    elbow.localToWorld(this.handWorld.copy(this.handLocal));
     this.root.worldToLocal(this.handWorld);
-    // El hueso del codo cae en la muñeca: adelantar el arma a la palma.
-    this.handWorld.x += 0.02;
-    this.handWorld.y -= 0.008;
-    this.handWorld.z -= 0.075;
     this.weaponHolder.position.copy(this.handWorld);
-    // El modelo apunta a +Y; en el jugador el frente es −Z. Apuntando va
-    // horizontal; en posición de listo baja algo el cañón.
-    const pitch = this.aiming || this.attackTime > 0 ? 0 : 0.22;
+    // El modelo apunta a +Y y el frente es −Z. Inclinación positiva = hacia abajo.
+    const melee = /knife|bat|crowbar/.test(this.weaponHolder.children[0]?.name ?? '');
+    const progress = this.attackProgress;
+    let pitch = this.aiming || progress > 0 ? 0 : 0.22;
+    if (melee) pitch = progress > 0 ? -1.3 + progress * 2 : -0.8;
     this.weaponHolder.rotation.set(-Math.PI / 2 - pitch, 0, 0);
+  }
+
+  /** 0 en reposo; de 0 a 1 mientras dura un golpe o disparo. */
+  get attackProgress(): number {
+    return this.attackTime > 0 ? 1 - this.attackTime / 0.28 : 0;
+  }
+
+  get stepPhase(): number {
+    return this.phase;
   }
 
   /** Diagnóstico de la sujeción del arma (posición, jerarquía y caja en mundo). */
@@ -403,7 +420,10 @@ export class Player {
       }
 
       // El modelo de Blender mira hacia -Z en local.
-      this.phase += frameDt * this.velocity.length() * 2.6;
+      // Un paso (media fase) avanza lo mismo que abren las piernas: así no patinan.
+      const speed = this.velocity.length();
+      const step = 2 * LEG_M * Math.sin(strideAngle(speed));
+      this.phase += (frameDt * speed * Math.PI) / step;
     } else {
       this.phase += frameDt * 1.4;
     }
@@ -448,7 +468,7 @@ export class Player {
     this.root.rotation.y = this.yaw;
 
     const pace = Math.min(1, this.velocity.length() / PLAYER.run);
-    const swing = moving ? 0.16 + pace * 0.42 : 0;
+    const swing = moving ? strideAngle(this.velocity.length()) : 0;
     this.legL.rotation.x = Math.sin(this.phase) * swing;
     this.legR.rotation.x = -Math.sin(this.phase) * swing;
     this.armL.rotation.x = -Math.sin(this.phase) * swing * 0.8;

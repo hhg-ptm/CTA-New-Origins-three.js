@@ -4,6 +4,7 @@ import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
 import { createSky } from './render/sky';
+import { Viewmodel } from './render/viewmodel';
 import { Viewpoint } from './render/viewpoint';
 import { Materials } from './render/materials';
 import { World, SPAWN } from './world/world';
@@ -95,6 +96,9 @@ iso.resize(window.innerWidth, window.innerHeight);
 
 const view = new Viewpoint();
 view.resize(window.innerWidth, window.innerHeight);
+const viewmodel = new Viewmodel();
+view.camera.add(viewmodel.root);
+scene.add(view.camera);
 const is3d = (): boolean => view.mode !== 'iso';
 const activeCamera = (): THREE.Camera => (is3d() ? view.camera : iso.camera);
 const SKY = new THREE.Color(0xd9bfa6);
@@ -235,10 +239,12 @@ function syncEquippedWeapon(): void {
   shownWeaponId = id;
   if (!owned) {
     player.setWeapon(null);
+    viewmodel.setWeapon(null);
     return;
   }
   const muzzle = MUZZLE[owned.weapon.id] ?? [0.25, 0.03];
   player.setWeapon(createWeaponModel(owned.weapon.id), muzzle[0], muzzle[1]);
+  viewmodel.setWeapon(createWeaponModel(owned.weapon.id));
 }
 
 function selectWeaponSlot(index: number): void {
@@ -1013,6 +1019,8 @@ function step(dt: number, now: number): void {
   }
   if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
   player.root.visible = !(view.mode === 'first' && !vehicle.occupied);
+  viewmodel.root.visible = view.mode === 'first' && !vehicle.occupied;
+  viewmodel.update(player.attackProgress, mouse.right, player.stepPhase);
   player.setSilhouette(false);
 
   cameraTarget.set(px, player.position.y + 1.0, pz);
