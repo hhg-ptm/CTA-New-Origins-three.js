@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
-import { legPose, stepLength } from '../core/gait';
+import { approach, gaitPose, gaitStep } from '../core/gait';
 import type { Materials } from '../render/materials';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
@@ -32,6 +32,9 @@ const strideAngle = (speed: number): number => 0.3 + Math.min(1, speed / PLAYER.
 const HAND_REST = new THREE.Vector3(0.232, 0.8, -0.05);
 
 export class Player {
+  /** Mezclas suaves: 0..1 de carrera y de movimiento. */
+  private runBlend = 0;
+  private moveBlend = 0;
   private model: THREE.Object3D | null = null;
   private readonly handLocal = new THREE.Vector3();
   readonly root = new THREE.Group();
@@ -424,7 +427,7 @@ export class Player {
       // El modelo de Blender mira hacia -Z en local.
       // Un paso (media fase) avanza lo mismo que abren las piernas: así no patinan.
       const speed = this.velocity.length();
-      const step = stepLength(strideAngle(speed));
+      const step = gaitStep(strideAngle(speed), this.runBlend);
       this.phase += (frameDt * speed * Math.PI) / step;
     } else {
       this.phase += frameDt * 1.4;
@@ -470,7 +473,15 @@ export class Player {
     this.root.rotation.y = this.yaw;
 
     const pace = Math.min(1, this.velocity.length() / PLAYER.run);
-    const swing = moving ? strideAngle(this.velocity.length()) : 0;
+    const speedNow = this.velocity.length();
+    const running = THREE.MathUtils.smoothstep(speedNow, PLAYER.walk * 1.05, PLAYER.run * 0.95);
+    this.runBlend = approach(this.runBlend, running, 6, frameDt);
+    this.moveBlend = approach(this.moveBlend, moving ? 1 : 0, 12, frameDt);
+    const run = this.runBlend;
+    const move = this.moveBlend;
+    const swing = strideAngle(speedNow) * move;
+    const armSwing = Math.sin(this.phase) * THREE.MathUtils.lerp(swing, 0.95 * move, run);
+    const elbowRun = 1.5 * run * move;
     this.legL.rotation.x = Math.sin(this.phase) * swing;
     this.legR.rotation.x = -Math.sin(this.phase) * swing;
     this.armL.rotation.x = -Math.sin(this.phase) * swing * 0.8;
@@ -485,21 +496,22 @@ export class Player {
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
     this.torso.rotation.x = moving ? -pace * 0.1 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
-    this.poseRig('TorsoPivot', moving ? -pace * 0.08 : 0);
+    this.poseRig('TorsoPivot', -THREE.MathUtils.lerp(pace * 0.08, 0.26, run) * move);
     this.poseRig('HeadPivot',
-      moving ? pace * 0.035 - Math.abs(Math.sin(this.phase)) * 0.015 : 0,
+      (pace * 0.035 - Math.abs(Math.sin(this.phase)) * 0.015 + run * 0.16) * move,
       0,
       moving ? Math.sin(this.phase * 0.5) * 0.025 : 0,
     );
-    const left = legPose(this.phase, swing);
-    const right = legPose(this.phase + Math.PI, swing);
+    const walkAmp = strideAngle(speedNow);
+    const left = gaitPose(this.phase, walkAmp, run, move);
+    const right = gaitPose(this.phase + Math.PI, walkAmp, run, move);
     this.poseRig('LegLeft', left.hip);
     this.poseRig('LegRight', right.hip);
-    this.poseRig('ArmLeft', -Math.sin(this.phase) * swing * 0.9);
+    this.poseRig('ArmLeft', -armSwing);
     const attackSwing = this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0;
-    this.poseRig('ArmRight', Math.sin(this.phase) * swing * 0.9 - attackSwing);
-    this.poseRig('ElbowLeft', 0.12 + Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.3));
-    this.poseRig('ElbowRight', 0.12 + Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.3));
+    this.poseRig('ArmRight', armSwing - attackSwing);
+    this.poseRig('ElbowLeft', 0.12 + elbowRun + Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.3));
+    this.poseRig('ElbowRight', 0.12 + elbowRun + Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.3));
     this.poseRig('KneeLeft', left.knee);
     this.poseRig('KneeRight', right.knee);
     this.poseRig('FootLeft', left.foot);
