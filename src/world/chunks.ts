@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
-import type { Materials } from '../render/materials';
-import { Building } from './building';
+import { bakeMetricUv, type Materials } from '../render/materials';
+import { Building, worldToLocal } from './building';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addLamp, type Solid } from './structures';
 import type { Terrain } from './terrain';
-import type { NpcSpawn, PickupSpawn, ZoneDef } from './zone';
+import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
+import { scatterGrass, Tree } from './vegetation';
+import { dataTexture } from '../render/textures';
 
 /** Lado del chunk en metros. La rejilla es fija y vale para cualquier zona. */
 export const CHUNK_M = 32;
@@ -14,8 +16,8 @@ export interface WorldChunk {
   key: string;
   root: THREE.Group;
   buildings: Building[];
-  /** Volúmenes macizos que pueden tapar al jugador (manzanas y soportales). */
-  occluders: (Block | Arcade)[];
+  /** Volúmenes que pueden tapar al jugador (manzanas, soportales y árboles). */
+  occluders: (Block | Arcade | Tree)[];
   solids: Solid[];
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
@@ -51,9 +53,10 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
   const buildings = zone.buildings
     .filter((d) => mine({ x: d.x0 + d.w / 2, z: d.z0 + d.d / 2 }))
     .map((d) => new Building(mats, d));
-  const occluders: (Block | Arcade)[] = [
+  const occluders: (Block | Arcade | Tree)[] = [
     ...zone.blocks.filter((d) => mine(d.poly[0]!)).map((d) => new Block(mats, d)),
     ...zone.arcades.filter(mine).map((d) => new Arcade(mats, d)),
+    ...zone.trees.filter(mine).map((d) => new Tree(mats, d, terrain.heightAt(d.x, d.z))),
   ];
   for (const item of [...buildings, ...occluders]) root.add(item.root);
 
@@ -71,8 +74,10 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
   for (const item of occluders) solids.push(...item.solids);
+  bakeMetricUv(statics);
   mergeStatic(statics);
   root.add(statics);
+  addGrass(root, x0, z0, x1, z1, zone, terrain, mats);
 
   return {
     key,
@@ -83,6 +88,63 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
     npcs: zone.npcs.filter((n) => mine(n.waypoints[0]!)),
     pickups: zone.pickups.filter(mine),
   };
+}
+
+/** Pavimento en un punto: gana el último polígono que lo contiene. */
+function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
+  let kind: SurfaceKind = 'soil';
+  for (const s of zone.surfaces) if (pointInPolygon(x, z, s.poly)) kind = s.kind;
+  return kind;
+}
+
+function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
+  const blocked = (x: number, z: number): boolean =>
+    zone.blocks.some((b) => pointInPolygon(x, z, b.poly)) ||
+    zone.steps.some((s) => Math.abs(x - s.x) < s.width / 2 + 0.3 && Math.abs(z - s.z) < s.length / 2 + 0.3) ||
+    zone.buildings.some((b) => {
+      const p = worldToLocal(b, x, z);
+      return p.x > b.x0 - 0.35 && p.x < b.x0 + b.w + 0.35 && p.z > b.z0 - 0.35 && p.z < b.z0 + b.d + 0.35;
+    });
+  const wallNear = (x: number, z: number): boolean =>
+    zone.walls.some((w) => pointInPolygon(x, z, segmentPolygon(w.a, w.b, w.thick + 0.7)));
+  scatterGrass(root, mats, { x0, z0, x1, z1 }, 3.2, x0 * 31 + z0 * 7 + 900, (x, z) => terrain.baseHeightAt(x, z), ({ x, z }) => {
+    if (blocked(x, z)) return 0;
+    if (surfaceAt(zone, x, z) !== 'soil') return 0;
+    // A rodales, y más cerrada al pie de los muros.
+    const patch = Math.sin(x * 0.7 + z * 0.31) + Math.sin(z * 0.83 - x * 0.27);
+    return wallNear(x, z) ? 0.95 : patch > 0.2 ? 0.85 : 0.18;
+  });
+}
+
+const MASK = 256;
+
+/** Reparto de pavimentos del chunk: R losas, G acera, B adoquín, A bordillo. */
+function surfaceMask(ox: number, oz: number, zone: ZoneDef): THREE.Texture {
+  const kinds: SurfaceKind[] = new Array(MASK * MASK);
+  for (let j = 0; j < MASK; j += 1) {
+    for (let i = 0; i < MASK; i += 1) {
+      kinds[j * MASK + i] = surfaceAt(zone, ox + ((i + 0.5) / MASK) * CHUNK_M, oz + ((j + 0.5) / MASK) * CHUNK_M);
+    }
+  }
+  const data = new Uint8Array(MASK * MASK * 4);
+  const at = (i: number, j: number): SurfaceKind =>
+    kinds[Math.min(MASK - 1, Math.max(0, j)) * MASK + Math.min(MASK - 1, Math.max(0, i))]!;
+  for (let j = 0; j < MASK; j += 1) {
+    for (let i = 0; i < MASK; i += 1) {
+      const kind = at(i, j);
+      const k = (j * MASK + i) * 4;
+      data[k] = kind === 'slabs' ? 255 : 0;
+      data[k + 1] = kind === 'paving' ? 255 : 0;
+      data[k + 2] = kind === 'setts' ? 255 : 0;
+      const paved = kind === 'slabs' || kind === 'paving';
+      const edge = paved && (at(i - 2, j) === 'setts' || at(i + 2, j) === 'setts' || at(i, j - 2) === 'setts' || at(i, j + 2) === 'setts');
+      data[k + 3] = edge ? 255 : 0;
+    }
+  }
+  const texture = dataTexture(data, MASK, false, false);
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  return texture;
 }
 
 function terrainMesh(
@@ -99,9 +161,7 @@ function terrainMesh(
   const nz = Math.round((z1 - z0) / cell);
   const positions: number[] = [];
   const normals: number[] = [];
-  const colors: number[] = [];
   const index: number[] = [];
-  const color = new THREE.Color();
   const normal = new THREE.Vector3();
   for (let j = 0; j <= nz; j += 1) {
     for (let i = 0; i <= nx; i += 1) {
@@ -115,10 +175,6 @@ function terrainMesh(
         terrain.baseHeightAt(x, z - cell) - terrain.baseHeightAt(x, z + cell),
       ).normalize();
       normals.push(normal.x, normal.y, normal.z);
-      let tone = 0x8b8f78;
-      for (const s of zone.surfaces) if (pointInPolygon(x, z, s.poly)) tone = s.color;
-      color.set(tone);
-      colors.push(color.r, color.g, color.b);
     }
   }
   for (let j = 0; j < nz; j += 1) {
@@ -131,9 +187,10 @@ function terrainMesh(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setIndex(index);
-  const mesh = new THREE.Mesh(geometry, mats.terrain);
+  const ox = Math.floor(x0 / CHUNK_M) * CHUNK_M;
+  const oz = Math.floor(z0 / CHUNK_M) * CHUNK_M;
+  const mesh = new THREE.Mesh(geometry, mats.terrain(surfaceMask(ox, oz, zone), new THREE.Vector2(ox, oz), CHUNK_M));
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
   return mesh;

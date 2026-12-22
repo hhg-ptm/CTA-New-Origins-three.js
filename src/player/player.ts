@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, gaitPose, gaitStep } from '../core/gait';
 import type { Materials } from '../render/materials';
+import { dressFigure, PLAYER_OUTFIT } from '../render/outfit';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface MoveInput {
@@ -32,11 +33,13 @@ export interface CollisionWorld {
 export const MAX_STEP = 0.45;
 
 /**
- * Superviviente low-poly original, con volúmenes orgánicos y silueta articulada.
+ * Personaje del jugador. Mientras no carga `person.glb` se ve una figura simple.
  */
 const strideAngle = (speed: number): number => 0.3 + Math.min(1, speed / PLAYER.run) * 0.55;
 /** Centro de la mano derecha en la pose de reposo del GLB. */
 const HAND_REST = new THREE.Vector3(0.232, 0.8, -0.05);
+
+const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 export class Player {
   /** Mezclas suaves: 0..1 de carrera y de movimiento. */
@@ -200,6 +203,7 @@ export class Player {
     this.jumpHeight = 0;
     this.jumpV = 0;
     this.root.position.copy(this.position);
+    this.weaponHolder.visible = this.hasWeapon;
   }
 
   setSilhouette(visible: boolean): void {
@@ -209,24 +213,10 @@ export class Player {
 
   attachModel(model: THREE.Group, mats: Materials): void {
     for (const child of this.root.children) child.visible = false;
-    model.name = 'blender-survivor';
+    model.name = 'person';
+    dressFigure(model, PLAYER_OUTFIT);
     this.model = model;
     model.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.castShadow = true;
-        node.receiveShadow = true;
-        const materials = Array.isArray(node.material) ? node.material : [node.material];
-        for (const material of materials) {
-          const texturedMaterial = material as THREE.Material & { map?: THREE.Texture | null };
-          const texture = texturedMaterial.map;
-          if (!texture) continue;
-          texture.magFilter = THREE.NearestFilter;
-          texture.minFilter = THREE.NearestFilter;
-          texture.generateMipmaps = false;
-          texture.anisotropy = 1;
-          texture.needsUpdate = true;
-        }
-      }
       if ([
         'TorsoPivot', 'HeadPivot', 'ArmLeft', 'ArmRight', 'LegLeft', 'LegRight',
         'ElbowLeft', 'ElbowRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'Hips',
@@ -244,7 +234,7 @@ export class Player {
     this.root.add(this.weaponHolder);
 
     const silhouette = cloneSkinned(model);
-    silhouette.name = 'blender-survivor-silhouette';
+    silhouette.name = 'person-silhouette';
     silhouette.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         node.material = mats.silhouette;
@@ -344,6 +334,28 @@ export class Player {
 
   get stepPhase(): number {
     return this.phase;
+  }
+
+  /** Sentado al volante: sigue a la carrocería, con piernas y brazos doblados. */
+  sit(car: THREE.Object3D, seat: THREE.Vector3): void {
+    car.updateWorldMatrix(true, false);
+    car.localToWorld(this.root.position.copy(seat));
+    // El modelo mira a −Z y el coche a +Z.
+    this.root.quaternion.copy(car.quaternion).multiply(HALF_TURN);
+    this.yaw = car.rotation.y + Math.PI;
+    if (this.model) this.model.position.y = 0;
+    this.weaponHolder.visible = false;
+    this.poseRig('Hips');
+    this.poseRig('TorsoPivot', 0.12);
+    this.poseRig('HeadPivot', -0.1);
+    for (const side of ['Left', 'Right'] as const) {
+      const s = side === 'Left' ? 1 : -1;
+      this.poseRig(`Leg${side}`, 1.42);
+      this.poseRig(`Knee${side}`, -1.05);
+      this.poseRig(`Foot${side}`);
+      this.poseRig(`Arm${side}`, 0.72, 0, s * 0.05);
+      this.poseRig(`Elbow${side}`, 0.75);
+    }
   }
 
   /** Diagnóstico de la sujeción del arma (posición, jerarquía y caja en mundo). */
@@ -488,7 +500,7 @@ export class Player {
 
     this.root.position.copy(this.position);
     this.root.position.y += this.jumpHeight;
-    this.root.rotation.y = this.yaw;
+    this.root.rotation.set(0, this.yaw, 0);
 
     const pace = Math.min(1, this.velocity.length() / PLAYER.run);
     const speedNow = this.velocity.length();

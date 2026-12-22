@@ -39,50 +39,47 @@ const deg = (v: number): number => (v * Math.PI) / 180;
 const SILL = 0.06;
 
 const CASA_SOPORTAL: BuildingDef = {
-  id: 1, x0: -16.5, z0: -6.5, w: 8, d: 7, floors: 2, doorSide: 'zmax', tint: 0xd8d2c4, angle: deg(90), y: HIGH + SILL, plinth: 3.4,
+  id: 1, x0: -16.5, z0: -6.5, w: 8, d: 7, floors: 2, doorSide: 'zmax', tint: 0xf0e6d2, angle: deg(90), y: HIGH + SILL, plinth: 3.4,
 };
 const CASA_ALTA: BuildingDef = {
-  id: 2, x0: -15.5, z0: -21, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xcfc8b8, y: HIGH + SILL,
+  id: 2, x0: -15.5, z0: -21, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xe3b877, y: HIGH + SILL,
 };
 const CASA_BAJA: BuildingDef = {
-  id: 3, x0: -12.5, z0: 4.75, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xddd8cc, angle: deg(-8), y: SILL,
+  id: 3, x0: -12.5, z0: 4.75, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xefe7d6, angle: deg(-8), y: SILL,
 };
 const ARMERIA: BuildingDef = {
-  id: 4, x0: -5, z0: -21, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xc9bfae, y: HIGH + SILL, kind: 'gunshop', name: 'ARMERÍA',
+  id: 4, x0: -5, z0: -21, w: 5.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xe8d2a4, y: HIGH + SILL, kind: 'gunshop', name: 'ARMERÍA',
 };
 const CASA_GIRADA: BuildingDef = {
-  id: 5, x0: 6.2, z0: 4.75, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xd3cdbf, angle: deg(12), y: SILL,
+  id: 5, x0: 6.2, z0: 4.75, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xdca878, angle: deg(12), y: SILL,
 };
-
-const ROAD = 0x77757a;
-const PAVING = 0xa8a299;
-const PLAZA = 0xbab3a6;
 
 export const PROTOTIPO: ZoneDef = {
   id: 'prototipo',
   bounds: { x0: -31, z0: -23, x1: 31, z1: 20 },
   spawn: { x: 1, z: -2 },
-  car: { x: 7, z: 15.6, heading: Math.PI / 2 },
+  // En la calle norte, a la vista desde la placita.
+  car: { x: 2.5, z: -10.6, heading: Math.PI / 2 },
   terrain: gridFromFunction(-56, -48, 56, 48, 0.5, prototypeHeight),
   steps: [{ x: 0, z: 6, angle: 0, width: 6, length: 6, yTop: HIGH, yBottom: 0, count: 20 }],
   surfaces: [
-    { poly: rect(-24, -14.5, 24, 20), color: PAVING },
-    { poly: rect(-17, 3.5, 17, 13), color: 0x8f9279 },
-    { poly: rect(-4.5, 3.5, 4.5, 13), color: PAVING },
-    { poly: rect(-22, -13, 22, -8), color: ROAD },
-    { poly: rect(-22, 13.2, 22, 18.2), color: ROAD },
-    { poly: rect(-22, -13, -17.2, 18.2), color: ROAD },
-    { poly: rect(17.2, -13, 22, 18.2), color: ROAD },
-    { poly: rect(-17, -7.8, 17, 3), color: PLAZA },
+    { poly: rect(-24, -14.5, 24, 20), kind: 'paving' },
+    { poly: rect(-17, 3.5, 17, 13), kind: 'soil' },
+    { poly: rect(-4.5, 3.5, 4.5, 13), kind: 'paving' },
+    { poly: rect(-22, -13, 22, -8), kind: 'setts' },
+    { poly: rect(-22, 13.2, 22, 18.2), kind: 'setts' },
+    { poly: rect(-22, -13, -17.2, 18.2), kind: 'setts' },
+    { poly: rect(17.2, -13, 22, 18.2), kind: 'setts' },
+    { poly: rect(-17, -7.8, 17, 3), kind: 'slabs' },
   ],
   buildings: [CASA_SOPORTAL, CASA_ALTA, CASA_BAJA, ARMERIA, CASA_GIRADA],
   // Manzanas macizas con huella irregular, como las que saldrán de OSM.
   blocks: [
-    { id: 101, poly: [{ x: 3, z: -22 }, { x: 13.5, z: -22.6 }, { x: 14.6, z: -14.2 }, { x: 8, z: -14.8 }, { x: 7.6, z: -16.4 }, { x: 3.4, z: -16 }], y0: 2, y1: 10.2, tint: 0xc4bdae },
-    { id: 102, poly: [{ x: 23.8, z: -14 }, { x: 30.5, z: -12.5 }, { x: 30, z: -1 }, { x: 24.2, z: -2.2 }], y0: 0, y1: 9.4, tint: 0xd6cfc0 },
-    { id: 103, poly: [{ x: 24, z: 1.5 }, { x: 30.4, z: 0.4 }, { x: 30.8, z: 14 }, { x: 24.6, z: 12.6 }], y0: -1, y1: 7.6, tint: 0xcac3b4 },
-    { id: 104, poly: [{ x: -30.6, z: -16 }, { x: -24, z: -14.6 }, { x: -24.3, z: 0 }, { x: -30, z: -1.2 }], y0: 0, y1: 10.8, tint: 0xd0c9ba },
-    { id: 105, poly: [{ x: -30, z: 3 }, { x: -24.2, z: 2 }, { x: -24, z: 15 }, { x: -30.4, z: 14.2 }], y0: -1, y1: 7, tint: 0xc8c0b0 },
+    { id: 101, poly: [{ x: 3, z: -22 }, { x: 13.5, z: -22.6 }, { x: 14.6, z: -14.2 }, { x: 8, z: -14.8 }, { x: 7.6, z: -16.4 }, { x: 3.4, z: -16 }], y0: 2, y1: 10.2, tint: 0xe9dcc2 },
+    { id: 102, poly: [{ x: 23.8, z: -14 }, { x: 30.5, z: -12.5 }, { x: 30, z: -1 }, { x: 24.2, z: -2.2 }], y0: 0, y1: 9.4, tint: 0xe2bd84 },
+    { id: 103, poly: [{ x: 24, z: 1.5 }, { x: 30.4, z: 0.4 }, { x: 30.8, z: 14 }, { x: 24.6, z: 12.6 }], y0: -1, y1: 7.6, tint: 0xeee4cf },
+    { id: 104, poly: [{ x: -30.6, z: -16 }, { x: -24, z: -14.6 }, { x: -24.3, z: 0 }, { x: -30, z: -1.2 }], y0: 0, y1: 10.8, tint: 0xe6d7b8 },
+    { id: 105, poly: [{ x: -30, z: 3 }, { x: -24.2, z: 2 }, { x: -24, z: 15 }, { x: -30.4, z: 14.2 }], y0: -1, y1: 7, tint: 0xdfb084 },
   ],
   arcades: [
     { id: 201, x: -7.6, z: -3, y: HIGH, angle: deg(90), length: 8, depth: 2.8, height: 3.2, bays: 3, tint: 0xc3bcac },
@@ -100,12 +97,23 @@ export const PROTOTIPO: ZoneDef = {
   ],
   lamps: [{ x: -4.5, z: 1.8 }, { x: 12, z: 1.8 }, { x: 4, z: -7 }, { x: -20, z: -13.9 }, { x: 4.6, z: 12.4 }, { x: -13.5, z: 12.4 }],
   benches: [{ x: 8, z: 1.9, angle: Math.PI }, { x: 14.8, z: -3, angle: deg(-90) }, { x: 6.5, z: 12.2, angle: 0 }],
+  trees: [
+    { id: 301, kind: 'orange', x: 7.5, z: -2, size: 1.05 },
+    { id: 302, kind: 'orange', x: 14.4, z: -6, size: 0.95 },
+    { id: 303, kind: 'orange', x: -3, z: -6.3, size: 1 },
+    { id: 304, kind: 'cypress', x: 14.2, z: 8.6, size: 1.1 },
+    { id: 305, kind: 'cypress', x: -4.9, z: 10.6, size: 0.8 },
+    { id: 306, kind: 'plane', x: -26.5, z: 17.4, size: 1.6 },
+    { id: 307, kind: 'plane', x: 26.5, z: 17, size: 1.7 },
+    { id: 308, kind: 'cypress', x: 16, z: -19.5, size: 1.15 },
+    { id: 309, kind: 'plane', x: 20, z: -18, size: 1.4 },
+  ],
   npcs: [
     { id: 1, role: 'civilian', speed: 1.4, waypoints: [{ x: 12, z: -5 }, { x: 4, z: -4 }, { x: 3, z: 0.5 }, { x: 11, z: 0 }] },
     // Sube y baja la escalinata.
     { id: 2, role: 'civilian', speed: 1.3, waypoints: [{ x: 1.5, z: 1 }, { x: 1.2, z: 11.5 }, { x: 2, z: 12.9 }, { x: 12, z: 12.9 }, { x: 2, z: 12.9 }, { x: 1.2, z: 11.5 }] },
     { id: 5, role: 'civilian', speed: 1.5, waypoints: [{ x: -16, z: -13.7 }, { x: 14, z: -13.6 }] },
-    { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -9 }, { x: 14, z: -9 }] },
+    { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -8.7 }, { x: 14, z: -8.7 }] },
     {
       id: 4,
       role: 'clerk',

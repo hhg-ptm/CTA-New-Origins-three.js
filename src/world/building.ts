@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from '../config';
 import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic } from '../render/merge';
-import type { Materials } from '../render/materials';
+import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import { furnishFloor } from './furniture';
+import { hipRoof, ROOF_PITCH } from './roof';
 
 /**
  * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
@@ -107,7 +108,22 @@ export interface StairSpec {
 const DOOR_WIDTH = 1.2;
 const DOOR_TOP = 2.1;
 const SILL = 0.9;
-const WINDOW_TOP = 1.9;
+const WINDOW_TOP = 1.95;
+/** Hoja exterior del muro: da el fondo de los huecos. El tabique va por dentro. */
+const SKIN = 0.2;
+/** Del eje del muro a su cara exterior. */
+export const FACE = WALL_THICK / 2 + SKIN;
+const EAVE = 0.5;
+
+/** Pintura de las habitaciones: [zona oeste, zona este]. */
+const ROOMS: readonly (readonly [number, number])[] = [
+  [0xd99a45, 0xa9bf97],
+  [0xe2cb98, 0xc98c6a],
+  [0x9fb7a8, 0xe0bd72],
+  [0xe3d6b8, 0xb9c4bd],
+  [0xcf8d63, 0xe4d2a4],
+];
+const JOINERY = [0x6d4326, 0x3f5b46, 0x7a4a2a, 0x4c3423, 0x3d5566] as const;
 
 export class Building {
   readonly root = new THREE.Group();
@@ -192,18 +208,19 @@ export class Building {
     // personaje se dibujaba como silueta en plena calle.
     this.bounds.set(
       new THREE.Vector3(this.X0, -0.2, this.Z0),
-      new THREE.Vector3(this.X1, def.floors * FLOOR_M + ROOF_THICK + 0.9, this.Z1),
+      new THREE.Vector3(this.X1, def.floors * FLOOR_M + ROOF_THICK + (Math.min(def.w, def.d) / 2) * ROOF_PITCH, this.Z1),
     );
 
     this.buildGhostOutline();
     if (def.plinth) {
-      this.mesh(this.root as THREE.Group, 'concrete', def.w, def.plinth, def.d, def.x0 + def.w / 2, -0.09 - def.plinth / 2, def.z0 + def.d / 2, 1, 1, true);
+      this.mesh(this.root, 'rubble', def.w + FACE * 2 + 0.06, def.plinth, def.d + FACE * 2 + 0.06, def.x0 + def.w / 2, -0.09 - def.plinth / 2, def.z0 + def.d / 2, true);
     }
     this.mergeMeshes();
   }
 
   /** Funde lo que nunca se oculta por separado para ahorrar llamadas de dibujo. */
   private mergeMeshes(): void {
+    bakeMetricUv(this.root);
     const shell = new THREE.Group();
     for (const entry of this.floors) shell.add(entry.group);
     this.closed = mergedCopy(shell, new Set(this.floors.map((f) => f.furniture)));
@@ -351,6 +368,13 @@ export class Building {
     ];
     if (floor === 0) {
       front.unshift({ a: doorA, b: doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' });
+    } else {
+      // Plantas altas: balconeras hasta el suelo, una sobre la puerta. La tienda
+      // lleva ventanas para dejar sitio al rótulo.
+      const low = this.def.kind === 'gunshop' ? SILL : 0.06;
+      front[0]!.y0 = low;
+      front[0]!.y1 = DOOR_TOP;
+      front.unshift({ a: doorA + 0.1, b: doorA + 1.1, y0: low, y1: DOOR_TOP, kind: 'window' });
     }
 
     const [doorZ0, doorZ1] = this.interiorDoorBand(floor);
@@ -415,11 +439,21 @@ export class Building {
     });
   }
 
+  /** Lado de la calle de un muro: +1 o −1 sobre su eje transversal. */
+  private outward(run: Run): 1 | -1 {
+    const middle = run.axis === 'x' ? (this.Z0 + this.Z1) / 2 : (this.X0 + this.X1) / 2;
+    return run.fixed > middle ? 1 : -1;
+  }
+
   private addRun(entry: FloorGroup, run: Run, base: number): void {
     const cuts: number[] = [run.from, run.to];
     for (const o of run.openings) cuts.push(o.a, o.b);
+    // Cada habitación tiene su color: el muro se parte en el tabique.
+    const split = this.X0 + this.def.w * 0.62;
+    if (run.axis === 'x') cuts.push(split);
     cuts.sort((a, b) => a - b);
 
+    for (const opening of run.openings) this.addDressing(entry, run, opening, base);
     for (let i = 0; i < cuts.length - 1; i += 1) {
       const a = cuts[i]!;
       const b = cuts[i + 1]!;
@@ -427,253 +461,271 @@ export class Building {
       const opening = run.openings.find((o) => a >= o.a - 1e-3 && b <= o.b + 1e-3);
       if (opening) {
         if (opening.y0 > 0.01) this.addWallPiece(entry, run, a, b, base, base + opening.y0, base);
-        if (opening.y1 < FLOOR_M - 0.01) {
-          this.addWallPiece(entry, run, a, b, base + opening.y1, base + FLOOR_M, base);
-        }
-        this.addDressing(entry, run, opening, base);
+        if (opening.y1 < FLOOR_M - 0.01) this.addWallPiece(entry, run, a, b, base + opening.y1, base + FLOOR_M, base);
       } else {
         this.addWallPiece(entry, run, a, b, base, base + FLOOR_M, base);
       }
     }
   }
 
-  private addWallPiece(
-    entry: FloorGroup,
-    run: Run,
-    a: number,
-    b: number,
-    y0: number,
-    y1: number,
-    base: number,
-  ): void {
-    const len = b - a;
+  private addWallPiece(entry: FloorGroup, run: Run, a: number, b: number, y0: number, y1: number, base: number): void {
     const height = y1 - y0;
-    if (len <= 1e-3 || height <= 1e-3) return;
-
+    if (b - a <= 1e-3 || height <= 1e-3) return;
     const fromBase = Math.abs(y0 - base) < 1e-3;
     const keep = fromBase && height > 1 ? height * WALL_KEEP_FRACTION : 0;
-    const material = run.inner
-      ? this.mats.surface('plasterInner', Math.max(1, len), Math.max(1, height))
-      : this.mats.plasterTinted(this.def.tint, Math.max(1, len), Math.max(1, height));
-
-    if (keep > 0.01) this.wallBox(entry, run, a, b, y0, y0 + keep, material, true);
-    const upperY0 = y0 + keep;
-    if (y1 - upperY0 <= 0.01) return;
-
-    const mesh = this.wallBox(entry, run, a, b, upperY0, y1, material, true);
-    entry.pieces.push({ object: mesh, ...this.facing(run, a, b), cut: false });
+    if (keep > 0.01) this.wallSection(entry.group, run, a, b, y0, y0 + keep, base);
+    else if (fromBase) {
+      this.wallSection(entry.group, run, a, b, y0, y1, base);
+      return;
+    }
+    if (y1 - y0 - keep <= 0.01) return;
+    const piece = new THREE.Group();
+    this.wallSection(piece, run, a, b, y0 + keep, y1, base);
+    entry.group.add(piece);
+    entry.pieces.push({ object: piece, ...this.facing(run, a, b), cut: false });
   }
 
-  private wallBox(
-    entry: FloorGroup,
-    run: Run,
-    a: number,
-    b: number,
-    y0: number,
-    y1: number,
-    material: THREE.Material,
-    shadow: boolean,
-  ): THREE.Mesh {
-    const len = b - a;
+  /** Tramo de muro: hoja interior pintada, hoja exterior de cal y sus remates. */
+  private wallSection(parent: THREE.Group, run: Run, a: number, b: number, y0: number, y1: number, base: number): void {
+    const rooms = ROOMS[this.def.id % ROOMS.length]!;
     const h = y1 - y0;
-    const geometry =
-      run.axis === 'x'
-        ? new THREE.BoxGeometry(len, h, WALL_THICK)
-        : new THREE.BoxGeometry(WALL_THICK, h, len);
-    const mesh = new THREE.Mesh(geometry, material);
-    if (run.axis === 'x') mesh.position.set(a + len / 2, y0 + h / 2, run.fixed);
-    else mesh.position.set(run.fixed, y0 + h / 2, a + len / 2);
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    entry.group.add(mesh);
-    return mesh;
+    const y = y0 + h / 2;
+    const box = (mat: THREE.Material, from: number, to: number, across: number, thick: number, cy = y, height = h): void => {
+      const len = to - from;
+      const mesh = new THREE.Mesh(
+        run.axis === 'x' ? new THREE.BoxGeometry(len, height, thick) : new THREE.BoxGeometry(thick, height, len),
+        mat,
+      );
+      if (run.axis === 'x') mesh.position.set(from + len / 2, cy, run.fixed + across);
+      else mesh.position.set(run.fixed + across, cy, from + len / 2);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+    };
+    const low = Math.abs(y0 - base) < 1e-3;
+    const skirting = this.mats.timber(0x6a452b);
+    if (run.inner) {
+      for (const s of [-1, 1]) {
+        box(this.mats.innerWall(rooms[s < 0 ? 0 : 1]), a, b, (s * WALL_THICK) / 4, WALL_THICK / 2);
+        if (low) box(skirting, a, b, s * (WALL_THICK / 2 + 0.008), 0.016, base + 0.05, 0.1);
+      }
+      return;
+    }
+    const side = this.outward(run);
+    const room = run.axis === 'x' ? ((a + b) / 2 < this.X0 + this.def.w * 0.62 ? 0 : 1) : side < 0 ? 0 : 1;
+    // Las hojas del eje X se llevan las esquinas; las del eje Z encajan entre ellas.
+    const grow = (inner: number): [number, number] => {
+      const k = run.axis === 'x' ? inner : -inner;
+      return [Math.abs(a - run.from) < 1e-3 ? a - k : a, Math.abs(b - run.to) < 1e-3 ? b + k : b];
+    };
+    const [ia, ib] = grow(WALL_THICK / 2);
+    box(this.mats.innerWall(rooms[room]!), ia, ib, 0, WALL_THICK);
+    if (low) box(skirting, a, b, -side * (WALL_THICK / 2 + 0.008), 0.016, base + 0.05, 0.1);
+
+    const outer = side * (WALL_THICK / 2 + SKIN / 2);
+    const [oa, ob] = run.axis === 'x' ? grow(FACE) : [ia - 0.14 * Number(ia !== a), ib + 0.14 * Number(ib !== b)];
+    box(this.mats.plasterTinted(this.def.tint), oa, ob, outer, SKIN);
+    const face = side * FACE;
+    // Zócalo de granito y una imposta que marca cada forjado.
+    if (low && base < 0.1) box(this.mats.surface('ashlar'), oa, ob, face + side * 0.015, 0.07);
+    if (y1 > base + FLOOR_M - 0.01) {
+      const last = y1 > this.def.floors * FLOOR_M - 0.01;
+      box(this.mats.surface('granite'), oa, ob, face + side * 0.02, last ? 0.16 : 0.09, y1 - (last ? 0.09 : 0.05), last ? 0.18 : 0.1);
+    }
   }
 
   private addDressing(entry: FloorGroup, run: Run, opening: Opening, base: number): void {
     const len = opening.b - opening.a;
     const h = opening.y1 - opening.y0;
-    const center = opening.a + len / 2;
+    const center = (opening.a + opening.b) / 2;
+    const mid = opening.y0 + h / 2;
+    const side = run.inner ? 1 : this.outward(run);
     const group = new THREE.Group();
-    const yMid = base + opening.y0 + h / 2;
+    const joinery = this.mats.timber(JOINERY[this.def.id % JOINERY.length]!);
+    /** `off` a lo largo del muro; `out` desde su eje hacia la calle. */
+    const bar = (mat: THREE.Material, off: number, y: number, w: number, height: number, depth: number, out: number, parent: THREE.Object3D = group): THREE.Mesh => {
+      const mesh = new THREE.Mesh(
+        run.axis === 'x' ? new THREE.BoxGeometry(w, height, depth) : new THREE.BoxGeometry(depth, height, w),
+        mat,
+      );
+      if (run.axis === 'x') mesh.position.set(off, y, side * out);
+      else mesh.position.set(side * out, y, off);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
+    group.position.set(run.axis === 'x' ? center : run.fixed, base, run.axis === 'x' ? run.fixed : center);
 
     if (opening.kind === 'window') {
-      const glass = new THREE.Mesh(
-        new THREE.BoxGeometry(run.axis === 'x' ? len : 0.04, h, run.axis === 'x' ? 0.04 : len),
-        this.mats.glass,
-      );
-      if (run.axis === 'x') glass.position.set(center, yMid, run.fixed);
-      else glass.position.set(run.fixed, yMid, center);
-      group.add(glass);
-
-      const frame = this.mats.surface('door', 1, 1);
-      const t = 0.07;
-      const bars: Array<[number, number, number, number]> = [
-        [len, t, 0, opening.y0 + t / 2],
-        [len, t, 0, opening.y1 - t / 2],
-        [t, h, -len / 2 + t / 2, opening.y0 + h / 2],
-        [t, h, len / 2 - t / 2, opening.y0 + h / 2],
-      ];
-      for (const [bw, bh, off, y] of bars) {
-        const bar = new THREE.Mesh(
-          new THREE.BoxGeometry(run.axis === 'x' ? bw : 0.1, bh, run.axis === 'x' ? 0.1 : bw),
-          frame,
-        );
-        if (run.axis === 'x') bar.position.set(center + off, base + y, run.fixed);
-        else bar.position.set(run.fixed, base + y, center + off);
-        group.add(bar);
+      // Marco y dos hojas con peinazos.
+      const t = 0.06;
+      for (const s of [-1, 1]) {
+        bar(joinery, s * (len / 2 - t / 2), mid, t, h, 0.1, 0.02);
+        bar(joinery, 0, mid + s * (h / 2 - t / 2), len, t, 0.1, 0.02);
+        const leaf = len / 2 - t;
+        const at = s * (leaf / 2);
+        for (const e of [-1, 1]) {
+          bar(joinery, at + e * (leaf / 2 - 0.025), mid, 0.05, h - t * 2, 0.05, 0.03);
+          bar(joinery, at, mid + e * (h / 2 - t - 0.03), leaf, 0.06, 0.05, 0.03);
+        }
+        for (const k of h > 1.5 ? [0.12, 0.62] : [0.45]) bar(joinery, at, opening.y0 + h * k + 0.08, leaf, 0.035, 0.04, 0.03);
       }
-      const sill = new THREE.Mesh(
-        new THREE.BoxGeometry(
-          run.axis === 'x' ? len + 0.16 : 0.26,
-          0.06,
-          run.axis === 'x' ? 0.26 : len + 0.16,
-        ),
-        this.mats.surface('concrete', 1, 1),
-      );
-      if (run.axis === 'x') sill.position.set(center, base + opening.y0 - 0.03, run.fixed);
-      else sill.position.set(run.fixed, base + opening.y0 - 0.03, center);
-      group.add(sill);
+      bar(this.mats.glass, 0, mid, len - t, h - t, 0.012, 0.03).castShadow = false;
+      bar(this.mats.surface('granite'), 0, opening.y0 - 0.02, len, 0.05, 0.34, 0.1);
+      this.addCurtains(group, run, side, len, opening);
+      // Persiana enrollada de tablillas, a medio bajar en algunos huecos.
+      if ((this.def.id + Math.round(opening.a * 3) + Math.round(base)) % 3 !== 0) {
+        const drop = h * (0.18 + 0.14 * ((Math.round(opening.a * 7) + this.def.id) % 3));
+        const slat = this.mats.timber(this.def.id % 2 ? 0x5e7a55 : 0x9a7448, 0.8);
+        for (let y = 0; y < drop; y += 0.055) bar(slat, 0, opening.y1 - 0.03 - y, len - 0.04, 0.046, 0.022, 0.13);
+        bar(slat, 0, opening.y1 - drop - 0.06, len - 0.02, 0.05, 0.04, 0.13);
+      }
     } else {
-      const frameMat = this.mats.surface('door', 1, 1);
-      const jamb = 0.06;
-      const frameDepth = WALL_THICK + 0.03;
-
-      // Marco de puerta (jambas laterales + dintel).
-      const leftJamb = new THREE.Mesh(
-        new THREE.BoxGeometry(run.axis === 'x' ? jamb : frameDepth, h, run.axis === 'x' ? frameDepth : jamb),
-        frameMat,
-      );
-      const rightJamb = new THREE.Mesh(
-        new THREE.BoxGeometry(run.axis === 'x' ? jamb : frameDepth, h, run.axis === 'x' ? frameDepth : jamb),
-        frameMat,
-      );
-      const lintel = new THREE.Mesh(
-        new THREE.BoxGeometry(run.axis === 'x' ? len : frameDepth, jamb, run.axis === 'x' ? frameDepth : len),
-        frameMat,
-      );
-      if (run.axis === 'x') {
-        leftJamb.position.set(opening.a + jamb / 2, base + h / 2, run.fixed);
-        rightJamb.position.set(opening.b - jamb / 2, base + h / 2, run.fixed);
-        lintel.position.set(center, base + h - jamb / 2, run.fixed);
-      } else {
-        leftJamb.position.set(run.fixed, base + h / 2, opening.a + jamb / 2);
-        rightJamb.position.set(run.fixed, base + h / 2, opening.b - jamb / 2);
-        lintel.position.set(run.fixed, base + h - jamb / 2, center);
-      }
-      group.add(leftJamb, rightJamb, lintel);
-
-      // Hoja con bisagra: las puertas interiores quedan entreabiertas hacia la
-      // habitación este para que se vean y se puedan cruzar sin bloquear el paso.
+      const jamb = 0.07;
+      for (const s of [-1, 1]) bar(joinery, s * (len / 2 - jamb / 2), h / 2, jamb, h, WALL_THICK + 0.05, 0);
+      bar(joinery, 0, h - jamb / 2, len, jamb, WALL_THICK + 0.05, 0);
       const leafLen = len - jamb * 2;
       const pivot = new THREE.Group();
-      if (run.axis === 'x') {
-        pivot.position.set(opening.a + jamb, base, run.fixed);
-      } else {
-        pivot.position.set(run.fixed, base, opening.a + jamb);
+      if (run.axis === 'x') pivot.position.x = -len / 2 + jamb;
+      else pivot.position.z = -len / 2 + jamb;
+      // Las puertas interiores quedan entreabiertas: se ven y se cruzan sin estorbo.
+      if (run.inner) pivot.rotation.y = Math.PI * 0.42;
+      const paint = run.inner ? this.mats.timber(0x5d8292) : joinery;
+      const panel = this.mats.timber(run.inner ? 0x4f7282 : 0x5a3720);
+      bar(paint, leafLen / 2, (h - jamb) / 2, leafLen, h - jamb, 0.045, 0.03, pivot);
+      const cols = run.inner ? 2 : 2;
+      const rows = [[0.12, 0.62], [0.86, 0.5], [1.46, 0.44]] as const;
+      for (let c = 0; c < cols; c += 1) {
+        const w = leafLen / cols - 0.12;
+        for (const [y, height] of rows) {
+          bar(panel, (leafLen / cols) * (c + 0.5), y + height / 2, w, height, 0.07, 0.03, pivot);
+          bar(paint, (leafLen / cols) * (c + 0.5), y + height / 2, w - 0.1, height - 0.1, 0.085, 0.03, pivot);
+        }
       }
-      if (run.inner) {
-        pivot.rotation.y = Math.PI * 0.42;
-      }
-
-      const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(
-          run.axis === 'x' ? leafLen : 0.05,
-          h - jamb,
-          run.axis === 'x' ? 0.05 : leafLen,
-        ),
-        frameMat,
-      );
-      if (run.axis === 'x') panel.position.set(leafLen / 2, (h - jamb) / 2, 0);
-      else panel.position.set(0, (h - jamb) / 2, leafLen / 2);
-      pivot.add(panel);
-
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), this.mats.surface('metal', 1, 1));
-      if (run.axis === 'x') knob.position.set(leafLen - 0.14, 1.02, 0.05);
-      else knob.position.set(0.05, 1.02, leafLen - 0.14);
-      pivot.add(knob);
+      const brass = this.mats.solid(0xb08a45, 0.35, 0.8);
+      bar(brass, leafLen - 0.08, 1.02, 0.03, 0.16, 0.1, 0.03, pivot);
+      bar(brass, leafLen - 0.12, 1.02, 0.12, 0.025, 0.14, 0.03, pivot);
+      if (!run.inner) bar(brass, leafLen / 2, 1.42, 0.1, 0.12, 0.12, 0.03, pivot);
       group.add(pivot);
     }
 
-    if (!run.inner) this.addStonework(group, run, opening, base);
-
-    group.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        child.castShadow = true;
-        child.receiveShadow = true;
-      }
-    });
+    if (!run.inner) this.addStonework(bar, group, run, opening, base);
     entry.group.add(group);
-    entry.pieces.push({
-      object: group,
-      ...this.facing(run, opening.a, opening.b),
-      cut: false,
-    });
+    entry.pieces.push({ object: group, ...this.facing(run, opening.a, opening.b), cut: false });
   }
 
-  /** Detalles de casco antiguo: recercados de granito, rejas, balcones y portadas. */
-  private addStonework(group: THREE.Group, run: Run, opening: Opening, base: number): void {
+  /** Dos paños fruncidos por dentro del hueco. */
+  private addCurtains(group: THREE.Group, run: Run, side: number, len: number, opening: Opening): void {
+    const h = opening.y1 - opening.y0;
+    const lit = (this.def.id * 5 + Math.round(opening.a * 11)) % 3 !== 0;
+    for (const s of [-1, 1]) {
+      const w = len * 0.46;
+      const geometry = new THREE.PlaneGeometry(w, h + 0.1, 24, 1);
+      const p = geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i += 1) p.setZ(i, Math.sin(p.getX(i) * 42 + s) * 0.022);
+      geometry.computeVertexNormals();
+      const cloth = new THREE.Mesh(geometry, lit ? this.mats.curtain : this.mats.cloth(0xd8ccb4));
+      const off = s * (len / 2 - w / 2 + 0.02);
+      const y = opening.y0 + h / 2;
+      if (run.axis === 'x') cloth.position.set(off, y, -side * 0.11);
+      else {
+        cloth.position.set(-side * 0.11, y, off);
+        cloth.rotation.y = Math.PI / 2;
+      }
+      cloth.receiveShadow = true;
+      group.add(cloth);
+    }
+  }
+
+  /** Recercados de granito, rejas, balcones, macetas y toldos. */
+  private addStonework(
+    bar: (mat: THREE.Material, off: number, y: number, w: number, height: number, depth: number, out: number) => THREE.Mesh,
+    group: THREE.Group,
+    run: Run,
+    opening: Opening,
+    base: number,
+  ): void {
     const len = opening.b - opening.a;
     const h = opening.y1 - opening.y0;
-    const center = opening.a + len / 2;
-    const middle = run.axis === 'x' ? (this.Z0 + this.Z1) / 2 : (this.X0 + this.X1) / 2;
-    const side = run.fixed > middle ? 1 : -1;
-    const face = run.fixed + (side * WALL_THICK) / 2;
-    const granite = this.mats.solid(0xb3ab9b, 0.92);
-    const iron = this.mats.solid(0x1d1f22, 0.5, 0.6);
-    /** off: desplazamiento a lo largo del muro; out: distancia del centro a la fachada. */
-    const box = (mat: THREE.Material, off: number, y: number, w: number, height: number, depth: number, out: number): void => {
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(run.axis === 'x' ? w : depth, height, run.axis === 'x' ? depth : w),
-        mat,
-      );
-      const across = face + side * out;
-      if (run.axis === 'x') mesh.position.set(center + off, base + y, across);
-      else mesh.position.set(across, base + y, center + off);
-      group.add(mesh);
-    };
-
+    const mid = opening.y0 + h / 2;
+    const granite = this.mats.surface('granite');
+    const iron = this.mats.solid(0x25272a, 0.55, 0.6);
     const door = opening.kind === 'door';
-    // Toldo a rayas en la planta baja de la fachada principal de algunas casas.
-    if (run.axis === 'x' && side > 0 && base < 0.1 && this.def.id % 2 === 1) {
-      const colors = this.def.id % 4 === 1 ? [0x2d6aa8, 0xf1ece0] : [0xa8322c, 0xf1ece0];
-      const stripes = 7;
-      const width = len + 0.7;
+    const front = run.axis === 'x' && this.outward(run) > 0;
+    const jamb = door ? 0.24 : 0.16;
+    // El recercado entra en el hueco y sobresale tres dedos de la fachada.
+    for (const s of [-1, 1]) bar(granite, s * (len / 2 + jamb / 2), mid, jamb, h, 0.12, FACE - 0.02);
+    bar(granite, 0, opening.y1 + jamb / 2, len + jamb * 2, jamb, 0.13, FACE - 0.02);
+
+    if (front && base < 0.1 && this.def.id % 2 === 1) {
+      // Toldo a rayas con faldón.
+      const colors = this.def.id % 4 === 1 ? [0x3f6f97, 0xe9dfca] : [0xa2402f, 0xe9dfca];
+      const width = len + 0.8;
+      const stripes = 9;
       for (let i = 0; i < stripes; i += 1) {
-        const stripe = new THREE.Mesh(
-          new THREE.BoxGeometry(width / stripes, 0.05, 0.75),
-          this.mats.solid(colors[i % 2]!, 0.9),
-        );
-        stripe.position.set(center - width / 2 + (i + 0.5) * (width / stripes), opening.y1 + 0.25, face + 0.34);
-        stripe.rotation.x = 0.42;
-        group.add(stripe);
+        const cloth = this.mats.cloth(colors[i % 2]!);
+        const off = -width / 2 + (i + 0.5) * (width / stripes);
+        const slope = bar(cloth, off, opening.y1 + 0.24, width / stripes, 0.02, 0.95, FACE + 0.44);
+        slope.rotation.x = 0.45;
+        bar(cloth, off, opening.y1 - 0.06, width / stripes, 0.18, 0.014, FACE + 0.865);
       }
+      for (const s of [-1, 1]) bar(iron, s * (width / 2 - 0.05), opening.y1 + 0.02, 0.02, 0.02, 0.86, FACE + 0.43);
     }
-    const jamb = door ? 0.22 : 0.13;
-    for (const s of [-1, 1]) box(granite, s * (len / 2 + jamb / 2), opening.y0 + h / 2, jamb, h, 0.09, 0.03);
-    box(granite, 0, opening.y1 + jamb / 2, len + jamb * 2, jamb, 0.11, 0.04);
 
     if (door) {
-      // Clave del dintel y umbral.
-      box(granite, 0, opening.y1 + jamb, 0.2, jamb * 1.5, 0.14, 0.05);
-      box(granite, 0, 0.02, len + jamb * 2, 0.04, 0.3, 0.14);
+      bar(granite, 0, opening.y1 + jamb * 0.9, 0.24, jamb * 1.7, 0.18, FACE);
+      bar(granite, 0, 0.02, len + jamb * 2, 0.07, 0.5, FACE + 0.02);
       return;
     }
-    const upper = base > 0.1;
-    if (upper) {
-      // Balcón de forja.
-      const width = len + 0.4;
-      box(granite, 0, opening.y0 - 0.09, width, 0.1, 0.46, 0.23);
-      box(iron, 0, opening.y0 + 0.78, width, 0.05, 0.04, 0.43);
-      for (let off = -width / 2 + 0.03; off <= width / 2; off += 0.13) {
-        box(iron, off, opening.y0 + 0.37, 0.022, 0.82, 0.022, 0.43);
+    if (front && base > 0.1 && opening.y0 < 0.1) {
+      // Balcón de forja con losa moldurada.
+      const width = len + 0.6;
+      const depth = 0.55;
+      bar(granite, 0, -0.02, width, 0.09, depth, FACE + depth / 2 - 0.02);
+      bar(granite, 0, -0.1, width - 0.12, 0.08, depth - 0.1, FACE + depth / 2 - 0.08);
+      const edge = FACE + depth - 0.07;
+      for (const y of [0.1, 0.98]) {
+        bar(iron, 0, y, width - 0.04, 0.035, 0.035, edge);
+        for (const s of [-1, 1]) bar(iron, s * (width / 2 - 0.03), y, 0.035, 0.035, depth, FACE + depth / 2 - 0.05);
       }
+      for (let off = -width / 2 + 0.03; off <= width / 2; off += 0.115) bar(iron, off, 0.54, 0.016, 0.9, 0.016, edge);
+      for (let out = FACE + 0.08; out < edge; out += 0.115) {
+        for (const s of [-1, 1]) bar(iron, s * (width / 2 - 0.03), 0.54, 0.016, 0.9, 0.016, out);
+      }
+      this.addPots(bar, group, run, width, edge);
     } else {
-      // Alféizar y reja en planta baja.
-      box(granite, 0, opening.y0 - 0.08, len + jamb * 2, 0.13, 0.18, 0.08);
-      for (let off = -len / 2 + 0.14; off < len / 2 - 0.05; off += 0.18) {
-        box(iron, off, opening.y0 + h / 2, 0.025, h, 0.025, 0.12);
+      bar(granite, 0, opening.y0 - 0.07, len + jamb * 2, 0.12, 0.2, FACE + 0.02);
+      if (base > 0.1) return;
+      for (let off = -len / 2 + 0.08; off < len / 2; off += 0.14) bar(iron, off, mid, 0.018, h - 0.02, 0.018, FACE + 0.05);
+      for (const k of [0.06, 0.5, 0.94]) bar(iron, 0, opening.y0 + h * k, len + 0.06, 0.03, 0.022, FACE + 0.05);
+    }
+  }
+
+  /** Macetas con geranios colgadas de la barandilla. */
+  private addPots(
+    bar: (mat: THREE.Material, off: number, y: number, w: number, height: number, depth: number, out: number) => THREE.Mesh,
+    group: THREE.Group,
+    run: Run,
+    width: number,
+    edge: number,
+  ): void {
+    const side = this.outward(run);
+    const clay = this.mats.solid(0xb0643f, 0.9);
+    const leaves = this.mats.foliage('flower');
+    for (const off of [-width * 0.3, width * 0.02, width * 0.33]) {
+      if ((this.def.id * 7 + Math.round(off * 20)) % 5 === 0) continue;
+      bar(clay, off, 0.86, 0.2, 0.17, 0.17, edge + 0.1);
+      for (let k = 0; k < 4; k += 1) {
+        const card = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.42), leaves);
+        card.position.set(off, 1.03, side * (edge + 0.12));
+        card.rotation.set(-0.35, (k * Math.PI) / 4, 0);
+        const n = card.geometry.getAttribute('normal');
+        for (let i = 0; i < n.count; i += 1) n.setXYZ(i, 0, 0.85, 0.5);
+        card.castShadow = true;
+        card.receiveShadow = true;
+        group.add(card);
       }
-      for (const y of [opening.y0 + 0.08, opening.y1 - 0.08]) box(iron, 0, y, len, 0.03, 0.03, 0.12);
     }
   }
 
@@ -693,7 +745,7 @@ export class Building {
     if (!entry) return;
 
     if (floor === 0) {
-      this.mesh(entry.group, 'wood', this.def.w, 0.08, this.def.d, (this.X0 + this.X1) / 2, -0.04, (this.Z0 + this.Z1) / 2, 6, 5, false);
+      this.mesh(entry.group, 'clayTile', this.def.w, 0.08, this.def.d, (this.X0 + this.X1) / 2, -0.04, (this.Z0 + this.Z1) / 2, false);
       return;
     }
 
@@ -714,8 +766,8 @@ export class Building {
       const d = r.z1 - r.z0;
       const cx = (r.x0 + r.x1) / 2;
       const cz = (r.z0 + r.z1) / 2;
-      this.mesh(entry.group, 'concrete', w, SLAB_THICK, d, cx, y, cz, Math.max(1, w), Math.max(1, d), true);
-      this.mesh(entry.group, 'wood', w, 0.04, d, cx, base + 0.02, cz, Math.max(1, w), Math.max(1, d), false);
+      this.mesh(entry.group, 'concrete', w, SLAB_THICK, d, cx, y, cz, true);
+      this.mesh(entry.group, 'wood', w, 0.04, d, cx, base + 0.02, cz, false);
     }
   }
 
@@ -732,78 +784,70 @@ export class Building {
       for (let i = 0; i < steps; i += 1) {
         const top = base + (i + 1) * rise;
         const x = s.east ? s.xa + i * run + run / 2 : s.xb - i * run - run / 2;
-        this.mesh(entry.group, 'concrete', run, top - base, depth, x, base + (top - base) / 2, zc, 1, 1, true);
+        // Tabica encalada y huella de barro con mamperlán de madera.
+        this.mesh(entry.group, 'plasterInner', run, top - base - 0.05, depth, x, base + (top - base - 0.05) / 2, zc, true);
+        this.mesh(entry.group, 'clayTile', run, 0.05, depth, x, top - 0.025, zc, true);
+        this.mesh(entry.group, 'door', 0.05, 0.06, depth + 0.02, x - (s.east ? run / 2 : -run / 2), top - 0.03, zc, true);
+        // Barandilla del lado abierto.
+        const rail = s.z1 - 0.04;
+        this.mesh(entry.group, 'dark', 0.025, 0.86, 0.025, x, top + 0.43, rail, true);
       }
+      const slope = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.hypot(s.xb - s.xa, FLOOR_M), 0.06, 0.07),
+        this.mats.surface('door'),
+      );
+      slope.position.set((s.xa + s.xb) / 2, base + FLOOR_M / 2 + rise / 2 + 0.88, s.z1 - 0.04);
+      slope.rotation.z = Math.atan2(FLOOR_M, s.xb - s.xa) * (s.east ? 1 : -1);
+      slope.castShadow = true;
+      entry.group.add(slope);
     }
   }
 
   private buildRoof(): void {
     const top = this.def.floors * FLOOR_M;
-    const overhang = 0.16;
-    const w = this.X1 - this.X0 + overhang * 2;
-    const d = this.Z1 - this.Z0 + overhang * 2;
     const cx = (this.X0 + this.X1) / 2;
     const cz = (this.Z0 + this.Z1) / 2;
-
-    this.mesh(this.roof, 'concrete', w, ROOF_THICK, d, cx, top + ROOF_THICK / 2, cz, 5, 5, true);
-    // Cubierta plana oscura; la teja va en los aleros.
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.05, d - 0.06), this.mats.solid(0x57524f, 1));
-    deck.position.set(cx, top + ROOF_THICK + 0.02, cz);
-    deck.castShadow = true;
-    deck.receiveShadow = true;
-    this.roof.add(deck);
-
-    const h = 0.42;
-    const t = 0.16;
-    const y = top + ROOF_THICK + h / 2;
-    this.mesh(this.roof, 'plaster', w, h, t, cx, y, this.Z0 - overhang, 6, 1, true);
-    this.mesh(this.roof, 'plaster', w, h, t, cx, y, this.Z1 + overhang, 6, 1, true);
-    this.mesh(this.roof, 'plaster', t, h, d, this.X0 - overhang, y, cz, 5, 1, true);
-    this.mesh(this.roof, 'plaster', t, h, d, this.X1 + overhang, y, cz, 5, 1, true);
-
-    this.addEaves(cx, cz, w, d, y + h / 2);
-    // Aparatos de azotea.
-    for (const [fx, fz] of [[0.25, 0.65], [0.55, 0.5]] as const) {
-      const ax = this.X0 + this.def.w * fx;
-      const az = this.Z0 + this.def.d * fz;
-      this.mesh(this.roof, 'metal', 0.85, 0.34, 0.6, ax, top + ROOF_THICK + 0.21, az, 1, 1, true);
-      this.mesh(this.roof, 'concrete', 0.3, 0.12, 0.3, ax, top + ROOF_THICK + 0.44, az, 1, 1, true);
+    const out = FACE + EAVE;
+    // Alero de madera con canecillos.
+    this.mesh(this.roof, 'door', this.def.w + out * 2 - 0.08, 0.06, this.def.d + out * 2 - 0.08, cx, top + 0.05, cz, true);
+    for (const s of [-1, 1]) {
+      const edgeZ = s > 0 ? this.Z1 : this.Z0;
+      const edgeX = s > 0 ? this.X1 : this.X0;
+      for (let x = this.X0; x <= this.X1; x += 0.5) {
+        this.mesh(this.roof, 'door', 0.09, 0.11, EAVE, x, top - 0.03, edgeZ + s * (FACE + EAVE / 2 - 0.06), true);
+      }
+      for (let z = this.Z0; z <= this.Z1; z += 0.5) {
+        this.mesh(this.roof, 'door', EAVE, 0.11, 0.09, edgeX + s * (FACE + EAVE / 2 - 0.06), top - 0.03, z, true);
+      }
     }
+    const corners = [
+      { x: this.X0 - out, z: this.Z0 - out },
+      { x: this.X1 + out, z: this.Z0 - out },
+      { x: this.X1 + out, z: this.Z1 + out },
+      { x: this.X0 - out, z: this.Z1 + out },
+    ];
+    const eave = top + 0.09;
+    hipRoof(this.roof, this.mats, corners, eave, this.def.id * 31);
 
-    const chX = this.X0 + this.def.w * 0.7;
-    const chZ = this.Z0 + this.def.d * 0.3;
-    this.mesh(this.roof, 'plaster', 0.7, 1.1, 0.7, chX, top + ROOF_THICK + 0.55, chZ, 1, 1, true);
-    this.mesh(this.roof, 'metal', 0.8, 0.08, 0.8, chX, top + ROOF_THICK + 1.13, chZ, 1, 1, true);
+    // Chimenea encalada con sombrerete de teja.
+    const x = this.X0 + this.def.w * 0.7;
+    const z = this.Z0 + this.def.d * 0.34;
+    const h = 1.9;
+    this.roof.add(this.tinted(0.62, h, 0.62, x, eave + h / 2, z));
+    this.mesh(this.roof, 'granite', 0.78, 0.08, 0.78, x, eave + h, z, true);
+    for (const [ox, oz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      this.mesh(this.roof, 'plaster', 0.12, 0.2, 0.12, x + ox * 0.22, eave + h + 0.14, z + oz * 0.22, true);
+    }
+    this.mesh(this.roof, 'roofTile', 0.72, 0.07, 0.72, x, eave + h + 0.27, z, true);
+    this.mesh(this.roof, 'roofTile', 0.46, 0.07, 0.46, x, eave + h + 0.33, z, true);
   }
 
-  /** Alero de teja árabe: medias cañas inclinadas hacia fuera en todo el perímetro. */
-  private addEaves(cx: number, cz: number, w: number, d: number, y: number): void {
-    const pitch = 0.19;
-    const nx = Math.floor(w / pitch);
-    const nz = Math.floor(d / pitch);
-    const geometry = new THREE.CylinderGeometry(0.085, 0.1, 0.6, 7);
-    geometry.rotateX(Math.PI / 2);
-    const tiles = new THREE.InstancedMesh(geometry, this.mats.solid(0xb4532f, 0.85), (nx + nz) * 2);
-    const o = new THREE.Object3D();
-    o.rotation.order = 'YXZ';
-    let index = 0;
-    const row = (count: number, yaw: number, at: (t: number) => [number, number]): void => {
-      for (let i = 0; i < count; i += 1) {
-        const [x, z] = at((i + 0.5) / count - 0.5);
-        o.position.set(x, y + 0.05, z);
-        o.rotation.set(0.38, yaw, 0);
-        o.updateMatrix();
-        tiles.setMatrixAt(index, o.matrix);
-        index += 1;
-      }
-    };
-    row(nx, 0, (t) => [cx + t * w, cz + d / 2]);
-    row(nx, Math.PI, (t) => [cx + t * w, cz - d / 2]);
-    row(nz, Math.PI / 2, (t) => [cx + w / 2, cz + t * d]);
-    row(nz, -Math.PI / 2, (t) => [cx - w / 2, cz + t * d]);
-    tiles.castShadow = true;
-    tiles.receiveShadow = true;
-    this.roof.add(tiles);
+  private tinted(w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mats.plasterTinted(this.def.tint));
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
   /** Letrero del local en la fachada, sobre el escaparate de la planta baja. */
@@ -812,8 +856,8 @@ export class Building {
     const w = 3.4;
     const h = 0.64;
     const cx = (this.X0 + this.X1) / 2;
-    const y = 2.92;
-    const z = this.Z1 + 0.05;
+    const y = 2.78;
+    const z = this.Z1 + FACE + 0.1;
 
     const board = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, 0.1),
@@ -841,7 +885,7 @@ export class Building {
     if (texture) {
       const panel = new THREE.Mesh(
         new THREE.PlaneGeometry(w - 0.16, h - 0.14),
-        new THREE.MeshBasicMaterial({ map: texture }),
+        new THREE.MeshStandardMaterial({ map: texture, roughness: 0.7 }),
       );
       panel.position.set(cx, y, z + 0.056);
       parent.add(panel);
@@ -850,11 +894,11 @@ export class Building {
 
   private buildGhostOutline(): void {
     const top = this.def.floors * FLOOR_M;
-    const w = this.X1 - this.X0;
-    const d = this.Z1 - this.Z0;
+    const w = this.X1 - this.X0 + FACE * 2;
+    const d = this.Z1 - this.Z0 + FACE * 2;
     const cx = (this.X0 + this.X1) / 2;
     const cz = (this.Z0 + this.Z1) / 2;
-    const overhang = 0.16;
+    const overhang = EAVE;
     const t = 0.08;
 
     const shellMat = this.mats.fadeShell(this.def.tint);
@@ -881,10 +925,10 @@ export class Building {
 
     // Solo el caparazón: cuatro paredes, tejado y chimenea. Nada de muros
     // interiores, forjados ni aberturas, así no se enseña la casa por dentro.
-    volume(w, top, t, cx, top / 2, this.Z0 + t / 2);
-    volume(w, top, t, cx, top / 2, this.Z1 - t / 2);
-    volume(t, top, d, this.X0 + t / 2, top / 2, cz);
-    volume(t, top, d, this.X1 - t / 2, top / 2, cz);
+    volume(w, top, t, cx, top / 2, this.Z0 - FACE + t / 2);
+    volume(w, top, t, cx, top / 2, this.Z1 + FACE - t / 2);
+    volume(t, top, d, this.X0 - FACE + t / 2, top / 2, cz);
+    volume(t, top, d, this.X1 + FACE - t / 2, top / 2, cz);
     volume(w + overhang * 2, ROOF_THICK + 0.12, d + overhang * 2, cx, top + ROOF_THICK / 2 + 0.06, cz);
     volume(0.7, 1.1, 0.7, this.X0 + this.def.w * 0.7, top + ROOF_THICK + 0.55, this.Z0 + this.def.d * 0.3);
 
@@ -897,6 +941,9 @@ export class Building {
     const rects: AbRect[] = [];
     for (const run of this.runsFor(floor)) {
       const doors = run.openings.filter((o) => o.kind === 'door');
+      const side = run.inner ? 0 : this.outward(run);
+      const lo = side < 0 ? FACE : 0.09;
+      const hi = side > 0 ? FACE : 0.09;
       const edges = [run.from, run.to];
       for (const d of doors) edges.push(d.a, d.b);
       edges.sort((p, q) => p - q);
@@ -905,8 +952,8 @@ export class Building {
         const b = edges[i + 1]!;
         if (b - a < 0.05) continue;
         if (doors.some((d) => a >= d.a - 1e-3 && b <= d.b + 1e-3)) continue;
-        if (run.axis === 'x') rects.push({ x0: a, x1: b, z0: run.fixed - 0.09, z1: run.fixed + 0.09 });
-        else rects.push({ x0: run.fixed - 0.09, x1: run.fixed + 0.09, z0: a, z1: b });
+        if (run.axis === 'x') rects.push({ x0: a, x1: b, z0: run.fixed - lo, z1: run.fixed + hi });
+        else rects.push({ x0: run.fixed - lo, x1: run.fixed + hi, z0: a, z1: b });
       }
     }
     const extras = this.furnitureColliders[floor];
@@ -917,19 +964,17 @@ export class Building {
   // ---------------------------------------------------------------- utilidades
 
   private mesh(
-    parent: THREE.Group,
-    kind: 'wood' | 'concrete' | 'plaster' | 'metal' | 'roofTile' | 'ceiling',
+    parent: THREE.Object3D,
+    kind: Surface,
     w: number,
     h: number,
     d: number,
     x: number,
     y: number,
     z: number,
-    u: number,
-    v: number,
     shadow: boolean,
   ): THREE.Mesh {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mats.surface(kind, u, v));
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.mats.surface(kind));
     mesh.position.set(x, y, z);
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;

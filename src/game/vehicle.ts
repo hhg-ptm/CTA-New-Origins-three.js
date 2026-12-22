@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { Materials } from '../render/materials';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 
 export interface VehicleInput { throttle: number; steer: number; boost: boolean; brake: boolean }
@@ -7,6 +6,9 @@ export interface VehicleInput { throttle: number; steer: number; boost: boolean;
 /** Huella del coche: tres círculos alineados con la carrocería (largo 4,1 m, ancho 1,9 m). */
 const FOOTPRINT_OFFSETS = [-1.1, 0, 1.1] as const;
 const FOOTPRINT_RADIUS = 0.95;
+
+/** Dónde quedan los pies del modelo, en ejes del coche, con el conductor sentado. */
+export const DRIVER_SEAT = new THREE.Vector3(0.34, -0.47, -0.16);
 
 /** Primer coche conducible del escenario de pruebas, con controles arcade. */
 export class Vehicle {
@@ -20,44 +22,41 @@ export class Vehicle {
   roll = 0;
   speed = 0;
   occupied = false;
-  private readonly wheels: THREE.Mesh[] = [];
+  private readonly wheels: THREE.Object3D[] = [];
 
-  constructor(mats: Materials, at = { x: 12.425, z: -0.5, heading: 0 }) {
+  constructor(at = { x: 12.425, z: -0.5, heading: 0 }) {
     this.x = at.x;
     this.z = at.z;
     this.heading = at.heading;
     this.root.name = 'compact-car';
     this.root.rotation.order = 'YXZ';
-    const paint = mats.solid(0x687a78, 0.42, 0.18);
-    const trim = mats.solid(0x252a2d, 0.72, 0.08);
-    const lamp = mats.solid(0xe4d9b7, 0.3);
-    const tail = mats.solid(0x8e3830, 0.4);
-    const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material): void => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.root.add(mesh);
-    };
-
-    box(1.86, 0.48, 4.0, 0, 0.62, 0, paint);
-    box(1.62, 0.52, 1.95, 0, 1.08, -0.12, paint);
-    box(1.48, 0.34, 1.55, 0, 1.1, -0.1, mats.glass);
-    box(1.88, 0.12, 0.14, 0, 0.49, 1.87, trim);
-    box(1.88, 0.12, 0.14, 0, 0.49, -1.87, trim);
-    for (const wx of [-0.94, 0.94]) for (const wz of [-1.25, 1.25]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.31, 0.2, 10), trim);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(wx, 0.34, wz);
-      wheel.castShadow = true;
-      this.wheels.push(wheel);
-      this.root.add(wheel);
-    }
-    for (const hx of [-0.62, 0.62]) {
-      box(0.32, 0.15, 0.035, hx, 0.73, 2.02, lamp);
-      box(0.32, 0.15, 0.035, hx, 0.73, -2.02, tail);
-    }
     this.syncTransform();
+  }
+
+  /** Carrocería y ruedas de `compact-car.glb` (tools/create_car.py). */
+  attachModel(source: THREE.Object3D, paint: number): void {
+    const model = source.clone(true);
+    const own = new Map<string, THREE.Material>();
+    model.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const original = node.material as THREE.MeshStandardMaterial;
+      let material = own.get(original.name) as THREE.MeshStandardMaterial | undefined;
+      if (!material) {
+        material = original.clone();
+        if (original.name === 'Paint') material.color.set(paint);
+        material.envMapIntensity = original.name === 'Glass' ? 2.4 : 1.5;
+        own.set(original.name, material);
+      }
+      node.material = material;
+      const glass = original.name === 'Glass';
+      node.castShadow = !glass;
+      node.receiveShadow = !glass;
+    });
+    for (const name of ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR']) {
+      const wheel = model.getObjectByName(name);
+      if (wheel) this.wheels.push(wheel);
+    }
+    this.root.add(model);
   }
 
   enter(x: number, z: number): boolean {
@@ -152,7 +151,7 @@ export class Vehicle {
       this.speed = 0;
     }
     this.settle(world, stepDt);
-    for (const wheel of this.wheels) wheel.rotation.x -= this.speed * stepDt / 0.31;
+    for (const wheel of this.wheels) wheel.rotation.x += this.speed * stepDt / 0.31;
   }
 
   /** Apoya el coche en el terreno; sin `dt` lo hace de golpe. */

@@ -1,19 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
 
-vi.mock('../render/textures', () => {
-  const tex = () => new THREE.Texture();
-  return {
-    ashlarTexture: tex,
-    asphaltTexture: tex,
-    ceilingTexture: tex,
-    cobbleTexture: tex,
-    concreteTexture: tex,
-    grassTexture: tex,
-    plasterTexture: tex,
-    roofTileTexture: tex,
-    woodFloorTexture: tex,
-  };
+vi.mock('../render/textures', async () => {
+  const three = await import('three');
+  return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
 import { Materials } from '../render/materials';

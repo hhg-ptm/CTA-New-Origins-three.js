@@ -22,13 +22,26 @@ export interface ZoneDef {
   walls: readonly WallDef[];
   lamps: readonly Vec2[];
   benches: readonly (Vec2 & { angle: number })[];
+  trees: readonly TreeDef[];
   npcs: readonly NpcSpawn[];
   pickups: readonly PickupSpawn[];
 }
 
 export interface SurfaceDef {
   poly: readonly Vec2[];
-  color: number;
+  kind: SurfaceKind;
+}
+
+/** `soil` es lo que hay donde no llega ningún pavimento. */
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil';
+
+export interface TreeDef {
+  id: number;
+  kind: 'orange' | 'cypress' | 'plane';
+  x: number;
+  z: number;
+  /** Escala respecto a un ejemplar normal. */
+  size: number;
 }
 
 /** Edificio macizo con cualquier huella: las casas en las que no se entra. */

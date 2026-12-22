@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, WALL_THICK } from '../config';
 import { mulberry32, pick } from '../core/rng';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Materials } from '../render/materials';
 import type { AbRect, BuildingDef, StairSpec } from './building';
 import { GUNSHOP_COUNTER } from './gunshop';
@@ -86,7 +87,7 @@ export function furnishFloor(
   const bedColor = pick(rnd, BED_COLORS);
   const rugColor = pick(rnd, RUG_COLORS);
 
-  const canPlace = (rect: AbRect, bounds: AbRect, margin = 0.06): boolean => {
+  const canPlace = (rect: AbRect, bounds: AbRect, margin = 0.02): boolean => {
     if (
       rect.x0 < bounds.x0 + margin ||
       rect.x1 > bounds.x1 - margin ||
@@ -172,41 +173,29 @@ export function furnishFloor(
     }, eastRoom);
   } else if (floor === 0) {
     // --------------------------------------------------------- Planta baja
-    // Salón en la zona oeste: sofá pegado al muro oeste mirando a +X, mesita y alfombra.
+    // Salón en la zona oeste: la alfombra va antes para que quede debajo.
     const sofaZ = (Z0 + Z1) / 2 + 0.55;
     const sofaX = X0 + 0.52;
-    commit(sofaX, sofaZ, 0.85, 1.85, true, (g) => {
-      buildSofa(g, mats, sofaColor, woodColor);
-    }, westRoom);
-
-    commit(sofaX + 1.02, sofaZ, 0.55, 1.0, true, (g) => {
-      buildCoffeeTable(g, mats, woodColor);
-    }, westRoom);
-
-    commit(sofaX + 0.72, sofaZ, 1.8, 2.2, false, (g) => {
-      buildRug(g, mats, 1.8, 2.2, rugColor);
-    }, westRoom);
-
-    // Estantería en el muro oeste cerca de la zona sur o norte si cabe.
-    commit(X0 + 0.24, Z1 - 0.9, 0.38, 1.05, true, (g) => {
+    commit(sofaX + 1, sofaZ, 1.9, 2.4, false, (g) => buildRug(g, mats, 1.9, 2.4, rugColor), westRoom);
+    commit(sofaX, sofaZ, 0.92, 2.0, true, (g) => buildSofa(g, mats, sofaColor, woodColor), westRoom);
+    commit(sofaX + 1.12, sofaZ, 0.6, 1.1, true, (g) => buildCoffeeTable(g, mats, woodColor), westRoom);
+    commit(X0 + 0.05, sofaZ, 0.05, 1.4, false, (g) => buildPictures(g, mats, 1), westRoom);
+    commit(X0 + 0.28, sofaZ + 1.32, 0.36, 0.36, true, (g) => buildFloorLamp(g, mats), westRoom);
+    commit(westMaxX - 0.21, Z1 - 0.62, 0.36, 1.05, true, (g) => {
+      g.rotation.y = Math.PI;
       buildBookshelf(g, mats, woodColor);
     }, westRoom);
+    commit(westMaxX - 0.3, Z0 + 1.75, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
 
     // Cocina-comedor en la zona este.
     const eastCenterX = (eastMinX + X1) / 2;
-    const fridgeX = X1 - 0.36;
-    const fridgeZ = Z0 + 0.36;
-    commit(fridgeX, fridgeZ, 0.62, 0.62, true, (g) => {
-      buildFridge(g, mats);
-    }, eastRoom);
-
-    const counterW = Math.min(1.5, Math.max(1.0, X1 - eastMinX - 0.95));
-    commit(eastMinX + counterW / 2 + 0.12, Z0 + 0.34, counterW, 0.58, true, (g) => {
-      buildKitchenCounter(g, mats, counterW, woodColor);
-    }, eastRoom);
-
-    commit(eastCenterX, Z1 - 1.35, 1.15, 0.85, true, (g) => {
-      buildDiningSet(g, mats, woodColor);
+    commit(X1 - 0.34, Z0 + 0.35, 0.64, 0.64, true, (g) => buildFridge(g, mats), eastRoom);
+    const counterW = Math.max(1.0, X1 - eastMinX - 0.82);
+    commit(eastMinX + counterW / 2 + 0.04, Z0 + 0.32, counterW, 0.58, true, (g) => buildKitchenCounter(g, mats, counterW, woodColor), eastRoom);
+    commit(eastCenterX + 0.1, Z1 - 1.3, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
+    commit(X1 - 0.05, Z1 - 1.3, 0.05, 1, false, (g) => {
+      g.rotation.y = Math.PI;
+      buildPictures(g, mats, 2);
     }, eastRoom);
   } else {
     // ------------------------------------------------------ Plantas altas
@@ -222,15 +211,30 @@ export function furnishFloor(
 
     // Dormitorio en la zona este: cama contra el muro norte (Z0) o sur.
     const eastCenterX = (eastMinX + X1) / 2;
-    const bedPlaced = commit(eastCenterX, Z0 + 1.02, 1.25, 1.88, true, (g) => {
+    let bedPlaced = commit(eastCenterX, Z0 + 1.02, 1.25, 1.88, true, (g) => {
       buildBed(g, mats, woodColor, bedColor);
     }, eastRoom);
+    // Si la puerta lo impide, de costado contra el muro este.
+    for (const z of [Z0 + 0.7, (Z0 + Z1) / 2, Z1 - 2.05, Z0 + 1.6]) {
+      if (bedPlaced) break;
+      bedPlaced = commit(X1 - 0.98, z, 1.9, 1.27, true, (g) => {
+        g.rotation.y = -Math.PI / 2;
+        buildBed(g, mats, woodColor, bedColor);
+      }, eastRoom);
+    }
 
     if (bedPlaced) {
       commit(eastCenterX, Z0 + 1.15, 1.6, 2.0, false, (g) => {
         buildRug(g, mats, 1.6, 2.0, rugColor);
       }, eastRoom);
     }
+
+    commit((X0 + westMaxX) / 2 + 0.3, Z1 - 1.95, 2.2, 1.5, false, (g) => buildRug(g, mats, 2.2, 1.5, rugColor), westRoom);
+    commit(westMaxX - 0.21, Z1 - 0.62, 0.36, 1.05, true, (g) => {
+      g.rotation.y = Math.PI;
+      buildBookshelf(g, mats, woodColor);
+    }, westRoom);
+    commit(X0 + 0.32, Z1 - 1.75, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
 
     // Armario o mesita en la parte sur de la habitación este.
     commit(X1 - 0.32, Z1 - 0.75, 0.52, 1.1, true, (g) => {
@@ -394,7 +398,7 @@ function buildCrate(
 ): void {
   const wood = mats.solid(woodColor, 0.84);
   const dark = mats.solid(0x3c2a1b, 0.86);
-  const metal = mats.surface('metal', 1, 1);
+  const metal = mats.surface('metal');
   box(g, w, h, d, 0, h / 2, 0, wood);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -429,162 +433,271 @@ function box(
   z: number,
   material: THREE.Material,
 ): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  // Cantos suaves: ningún mueble tiene aristas vivas.
+  const radius = Math.min(0.03, Math.min(w, h, d) * 0.3);
+  const geometry = Math.min(w, h, d) < 0.03 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, radius);
+  const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(x, y, z);
   parent.add(mesh);
   return mesh;
 }
 
-function buildRug(
-  g: THREE.Group,
-  mats: Materials,
-  w: number,
-  d: number,
-  color: number,
-): void {
-  box(g, w, 0.02, d, 0, 0.03, 0, mats.solid(color, 0.96));
+function buildRug(g: THREE.Group, mats: Materials, w: number, d: number, color: number): void {
+  // Alfombra con cenefa y flecos.
+  box(g, w, 0.016, d, 0, 0.012, 0, mats.cloth(color));
+  box(g, w - 0.24, 0.018, d - 0.24, 0, 0.014, 0, mats.cloth(0xcdb58c));
+  box(g, w - 0.36, 0.02, d - 0.36, 0, 0.016, 0, mats.cloth(color));
+  for (let k = -1; k <= 1; k += 1) box(g, w * 0.3, 0.022, d * 0.16, 0, 0.017, k * d * 0.27, mats.cloth(0xb98a52));
+  for (const s of [-1, 1]) box(g, w - 0.04, 0.008, 0.08, 0, 0.008, s * (d / 2 + 0.02), mats.cloth(0xdccdae));
 }
 
-function buildSofa(
-  g: THREE.Group,
-  mats: Materials,
-  fabricColor: number,
-  woodColor: number,
-): void {
-  const fabric = mats.solid(fabricColor, 0.9);
-  const cushion = mats.solid(fabricColor, 0.86);
-  const wood = mats.solid(woodColor, 0.75);
-  // Base y patas
-  box(g, 0.78, 0.14, 1.78, 0, 0.12, 0, wood);
-  // Asiento
-  box(g, 0.72, 0.22, 1.56, 0.04, 0.29, 0, cushion);
-  // Respaldo (pegado al lado -X)
-  box(g, 0.18, 0.56, 1.78, -0.3, 0.48, 0, fabric);
-  // Brazos
-  box(g, 0.78, 0.38, 0.14, 0, 0.36, -0.82, fabric);
-  box(g, 0.78, 0.38, 0.14, 0, 0.36, 0.82, fabric);
+/** Pieza blanda: caja muy redondeada. */
+function cushion(g: THREE.Group, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, Math.min(w, h, d) * 0.42), mat);
+  mesh.position.set(x, y, z);
+  g.add(mesh);
+  return mesh;
 }
 
-function buildArmchair(
-  g: THREE.Group,
-  mats: Materials,
-  fabricColor: number,
-  woodColor: number,
-): void {
-  const fabric = mats.solid(fabricColor, 0.9);
-  const wood = mats.solid(woodColor, 0.75);
-  box(g, 0.68, 0.14, 0.68, 0, 0.1, 0, wood);
-  box(g, 0.62, 0.22, 0.54, 0, 0.28, -0.04, fabric);
-  box(g, 0.68, 0.52, 0.16, 0, 0.44, 0.26, fabric);
-  box(g, 0.12, 0.34, 0.68, -0.28, 0.34, 0, fabric);
-  box(g, 0.12, 0.34, 0.68, 0.28, 0.34, 0, fabric);
+function buildSofa(g: THREE.Group, mats: Materials, fabricColor: number, woodColor: number): void {
+  const fabric = mats.cloth(fabricColor);
+  const wood = mats.timber(woodColor);
+  for (const x of [-0.34, 0.36]) for (const z of [-0.86, 0.86]) box(g, 0.06, 0.14, 0.06, x, 0.07, z, wood);
+  cushion(g, fabric, 0.84, 0.24, 1.9, 0, 0.25, 0);
+  for (const z of [-0.41, 0.41]) {
+    cushion(g, fabric, 0.68, 0.2, 0.8, 0.09, 0.43, z);
+    cushion(g, fabric, 0.24, 0.46, 0.8, -0.22, 0.68, z).rotation.z = 0.16;
+  }
+  cushion(g, fabric, 0.22, 0.72, 1.92, -0.35, 0.5, 0);
+  for (const z of [-0.88, 0.88]) cushion(g, fabric, 0.84, 0.44, 0.2, 0, 0.42, z);
+  for (const [z, color] of [[-0.6, 0xc98a3c], [0.56, 0xe2d3b0]] as const) {
+    const c = cushion(g, mats.cloth(color), 0.14, 0.38, 0.38, 0.0, 0.7, z);
+    c.rotation.set(0.12, 0.3, 0.3);
+  }
+}
+
+function buildArmchair(g: THREE.Group, mats: Materials, fabricColor: number, woodColor: number): void {
+  const fabric = mats.cloth(fabricColor);
+  const wood = mats.timber(woodColor);
+  for (const x of [-0.27, 0.27]) for (const z of [-0.27, 0.27]) box(g, 0.05, 0.16, 0.05, x, 0.08, z, wood);
+  cushion(g, fabric, 0.7, 0.2, 0.68, 0, 0.24, 0);
+  cushion(g, fabric, 0.48, 0.16, 0.54, 0, 0.4, -0.06);
+  cushion(g, fabric, 0.68, 0.62, 0.18, 0, 0.56, 0.26).rotation.x = 0.12;
+  for (const x of [-0.29, 0.29]) cushion(g, fabric, 0.15, 0.36, 0.64, x, 0.42, 0);
 }
 
 function buildCoffeeTable(g: THREE.Group, mats: Materials, woodColor: number): void {
-  const wood = mats.solid(woodColor, 0.72);
-  box(g, 0.54, 0.06, 0.96, 0, 0.38, 0, wood);
-  for (const lx of [-0.22, 0.22]) {
-    for (const lz of [-0.42, 0.42]) {
-      box(g, 0.05, 0.35, 0.05, lx, 0.175, lz, wood);
+  const wood = mats.timber(woodColor);
+  box(g, 0.58, 0.045, 1.08, 0, 0.42, 0, wood);
+  box(g, 0.5, 0.025, 0.98, 0, 0.15, 0, wood);
+  for (const x of [-0.24, 0.24]) for (const z of [-0.48, 0.48]) box(g, 0.05, 0.4, 0.05, x, 0.2, z, wood);
+  // Libros, revista y un cenicero.
+  box(g, 0.2, 0.03, 0.27, 0.05, 0.46, -0.25, mats.solid(0x8a4636, 0.7)).rotation.y = 0.3;
+  box(g, 0.18, 0.025, 0.25, 0.05, 0.488, -0.25, mats.solid(0x47637a, 0.7)).rotation.y = -0.1;
+  box(g, 0.21, 0.008, 0.29, -0.04, 0.447, 0.24, mats.solid(0xd9d0bc, 0.6)).rotation.y = -0.4;
+  lathe(g, mats.solid(0x6b8a86, 0.3), [[0, 0], [0.07, 0], [0.09, 0.05], [0.075, 0.05], [0.06, 0.015], [0, 0.015]], 0.14, 0.445, 0.02);
+}
+
+/** Objeto torneado: `profile` son pares radio, altura. */
+function lathe(g: THREE.Group, mat: THREE.Material, profile: [number, number][], x: number, y: number, z: number): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 18), mat);
+  mesh.position.set(x, y, z);
+  g.add(mesh);
+  return mesh;
+}
+
+function buildPictures(g: THREE.Group, mats: Materials, seed: number): void {
+  // Pegados al paramento, que queda algo más allá del borde útil de la sala.
+  g.position.x -= Math.cos(g.rotation.y) * 0.07;
+  const frame = mats.timber(0x4f3520);
+  const mount = mats.solid(0xece2cc, 0.9);
+  const tones = [0x6e8b8c, 0xb5793e, 0x7f8a4e, 0xa84f3a];
+  for (const [i, z] of [-0.34, 0.34].entries()) {
+    const h = i === 0 ? 0.62 : 0.44;
+    box(g, 0.035, h, 0.46, 0, 1.55, z, frame);
+    box(g, 0.012, h - 0.07, 0.39, 0.015, 1.55, z, mount);
+    // Paisaje en tres bandas.
+    const inner = h - 0.2;
+    box(g, 0.008, inner * 0.5, 0.27, 0.021, 1.55 + inner * 0.25, z, mats.solid(0xbfcfca, 0.8));
+    box(g, 0.009, inner * 0.3, 0.27, 0.021, 1.55 - inner * 0.1, z, mats.solid(tones[(seed + i) % 4]!, 0.8));
+    box(g, 0.01, inner * 0.25, 0.27, 0.021, 1.55 - inner * 0.37, z, mats.solid(tones[(seed + i + 2) % 4]!, 0.8));
+  }
+}
+
+function buildFloorLamp(g: THREE.Group, mats: Materials): void {
+  const brass = mats.solid(0xa07c40, 0.35, 0.75);
+  lathe(g, brass, [[0, 0], [0.15, 0], [0.15, 0.02], [0.03, 0.045], [0.014, 0.08], [0.014, 1.42], [0, 1.42]], 0, 0, 0);
+  lathe(g, mats.curtain, [[0.2, 1.3], [0.12, 1.58]], 0, 0, 0);
+}
+
+function buildPlant(g: THREE.Group, mats: Materials): void {
+  lathe(g, mats.solid(0xb0643f, 0.9), [[0, 0], [0.12, 0], [0.17, 0.27], [0.19, 0.27], [0.19, 0.31], [0.16, 0.31], [0.15, 0.27], [0, 0.27]], 0, 0, 0);
+  const leaf = mats.solid(0x4f7a3c, 0.6);
+  for (let i = 0; i < 15; i += 1) {
+    const a = i * 2.4;
+    const lean = 0.25 + (i % 5) * 0.2;
+    const len = 0.62 - lean * 0.12;
+    // Hoja lanceolada y arqueada.
+    const blade = new THREE.PlaneGeometry(0.11, len, 2, 6);
+    const p = blade.getAttribute('position');
+    for (let k = 0; k < p.count; k += 1) {
+      const t = p.getY(k) / len + 0.5;
+      const x = p.getX(k) * Math.sin(Math.PI * Math.min(0.97, t * 0.85 + 0.12)) * 1.3;
+      p.setXYZ(k, x, t * len, t * t * lean * 0.75 - Math.abs(x) * 0.5);
+    }
+    blade.computeVertexNormals();
+    const back = blade.clone();
+    back.index!.array.reverse();
+    back.computeVertexNormals();
+    for (const geometry of [blade, back]) {
+      const mesh = new THREE.Mesh(geometry, leaf);
+      mesh.position.y = 0.27;
+      mesh.rotation.set(0, a, 0);
+      g.add(mesh);
     }
   }
 }
 
 function buildBookshelf(g: THREE.Group, mats: Materials, woodColor: number): void {
-  const wood = mats.solid(woodColor, 0.78);
-  box(g, 0.34, 1.55, 0.98, 0, 0.775, 0, wood);
-  const shelfMat = mats.solid(0x4a3423, 0.8);
-  for (const y of [0.38, 0.78, 1.18]) {
-    box(g, 0.36, 0.03, 0.92, 0.02, y, 0, shelfMat);
+  const wood = mats.timber(woodColor);
+  const colors = [0x8b4c3d, 0x45637a, 0x5c7055, 0xa88a4c, 0x6a4a5c, 0xd4c6a4, 0x37474a];
+  box(g, 0.02, 1.9, 1.02, -0.15, 0.95, 0, wood);
+  for (const z of [-0.5, 0.5]) box(g, 0.32, 1.9, 0.035, 0, 0.95, z, wood);
+  for (const [row, y] of [0.06, 0.44, 0.82, 1.2, 1.58, 1.89].entries()) {
+    box(g, 0.32, 0.03, 1.0, 0, y, 0, wood);
+    if (row === 5) break;
+    let z = -0.46;
+    for (let i = 0; z < (row === 2 ? 0.05 : 0.4); i += 1) {
+      const w = 0.028 + ((i * 7 + row * 3) % 5) * 0.008;
+      const h = 0.2 + ((i * 5 + row) % 4) * 0.028;
+      const book = box(g, 0.19, h, w, 0.02, y + 0.016 + h / 2, z + w / 2, mats.solid(colors[(i * 3 + row) % colors.length]!, 0.75));
+      if ((i + row) % 9 === 8) book.rotation.x = 0.14;
+      z += w + 0.004;
+    }
   }
-  // Lomos de libros de colores apagados
-  const bookColors = [0x8b4c3d, 0x45637a, 0x5c7055, 0x8a7545];
-  for (let i = 0; i < 4; i += 1) {
-    box(g, 0.2, 0.22, 0.14, 0.05, 0.91, -0.3 + i * 0.19, mats.solid(bookColors[i]!, 0.85));
-  }
+  lathe(g, mats.solid(0x4f7f86, 0.3), [[0, 0], [0.05, 0], [0.085, 0.1], [0.04, 0.19], [0.05, 0.23], [0.04, 0.23], [0, 0.2]], 0.02, 0.836, 0.28);
 }
 
-function buildKitchenCounter(
-  g: THREE.Group,
-  mats: Materials,
-  w: number,
-  woodColor: number,
-): void {
-  const cabinet = mats.solid(woodColor, 0.76);
-  const top = mats.solid(0xc9c4ba, 0.45);
-  const metal = mats.surface('metal', 1, 1);
-  box(g, w, 0.82, 0.54, 0, 0.41, 0, cabinet);
-  box(g, w + 0.04, 0.06, 0.58, 0, 0.85, 0, top);
-  // Fregadero / placa
-  box(g, 0.44, 0.03, 0.36, -w * 0.22, 0.89, 0, metal);
-  box(g, 0.04, 0.16, 0.04, -w * 0.22, 0.96, -0.14, metal);
+function buildKitchenCounter(g: THREE.Group, mats: Materials, w: number, woodColor: number): void {
+  const front = mats.timber(0x8fa08a, 0.6);
+  const top = mats.surface('granite');
+  const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
+  const dark = mats.solid(0x1d1f22, 0.35, 0.2);
+  const wood = mats.timber(woodColor);
+  box(g, w, 0.08, 0.46, 0, 0.04, -0.03, dark);
+  box(g, w, 0.76, 0.52, 0, 0.46, 0, front);
+  const doors = Math.max(2, Math.round(w / 0.48));
+  for (let i = 0; i < doors; i += 1) {
+    const x = -w / 2 + ((i + 0.5) * w) / doors;
+    box(g, w / doors - 0.03, 0.54, 0.03, x, 0.38, 0.265, front);
+    box(g, w / doors - 0.12, 0.42, 0.036, x, 0.38, 0.265, mats.timber(0x7d8f79, 0.6));
+    box(g, w / doors - 0.03, 0.14, 0.03, x, 0.75, 0.265, front);
+    box(g, 0.1, 0.015, 0.02, x, 0.75, 0.29, metal);
+    box(g, 0.015, 0.1, 0.02, x + w / doors / 2 - 0.06, 0.56, 0.29, metal);
+  }
+  box(g, w + 0.02, 0.05, 0.6, 0, 0.865, 0.01, top);
+  // Salpicadero de azulejo, fregadero, grifo y placa.
+  for (let i = 0; i < Math.floor(w / 0.12); i += 1) {
+    for (let j = 0; j < 4; j += 1) {
+      box(g, 0.114, 0.114, 0.012, -w / 2 + 0.06 + i * 0.12, 0.955 + j * 0.12, -0.27, mats.solid((i + j) % 2 ? 0xe9e6da : 0x7fa3a8, 0.22));
+    }
+  }
+  box(g, 0.42, 0.02, 0.36, -w * 0.24, 0.893, 0.02, metal);
+  box(g, 0.34, 0.012, 0.28, -w * 0.24, 0.9, 0.02, mats.solid(0x6b6f72, 0.35, 0.8));
+  box(g, 0.025, 0.24, 0.025, -w * 0.24, 1.0, -0.17, metal);
+  box(g, 0.025, 0.025, 0.18, -w * 0.24, 1.12, -0.09, metal);
+  box(g, 0.5, 0.014, 0.42, w * 0.24, 0.897, 0.02, dark);
+  for (const x of [-0.12, 0.12]) for (const z of [-0.09, 0.12]) lathe(g, mats.solid(0x3a3d40, 0.5, 0.5), [[0, 0], [0.075, 0], [0.075, 0.012], [0, 0.012]], w * 0.24 + x, 0.904, z);
+  lathe(g, mats.solid(0xb5402f, 0.35), [[0, 0], [0.1, 0], [0.11, 0.13], [0.1, 0.14], [0, 0.155]], w * 0.24 - 0.12, 0.916, -0.09);
+  // Muebles altos.
+  box(g, w, 0.56, 0.3, 0, 1.78, -0.13, front);
+  for (let i = 0; i < doors; i += 1) box(g, w / doors - 0.03, 0.5, 0.025, -w / 2 + ((i + 0.5) * w) / doors, 1.78, 0.03, mats.timber(0x7d8f79, 0.6));
+  box(g, 0.24, 0.02, 0.16, 0, 0.9, 0.12, wood);
 }
 
 function buildFridge(g: THREE.Group, mats: Materials): void {
-  const body = mats.solid(0xd6dadf, 0.38, 0.15);
-  const metal = mats.surface('metal', 1, 1);
-  box(g, 0.6, 1.65, 0.6, 0, 0.825, 0, body);
-  // Tiradores hacia +Z
-  box(g, 0.03, 0.32, 0.03, -0.22, 1.28, 0.31, metal);
-  box(g, 0.03, 0.32, 0.03, -0.22, 0.62, 0.31, metal);
+  const body = mats.solid(0xdfe0da, 0.34, 0.1);
+  const metal = mats.solid(0xa9adb0, 0.3, 0.8);
+  cushionless(g, body, 0.6, 1.72, 0.56, 0, 0.88, -0.02);
+  cushionless(g, body, 0.59, 1.08, 0.06, 0, 0.6, 0.29);
+  cushionless(g, body, 0.59, 0.54, 0.06, 0, 1.44, 0.29);
+  box(g, 0.025, 0.36, 0.035, -0.24, 0.9, 0.335, metal);
+  box(g, 0.025, 0.24, 0.035, -0.24, 1.36, 0.335, metal);
+  box(g, 0.07, 0.09, 0.006, 0.08, 1.5, 0.322, mats.solid(0xd8a53a, 0.7));
+  box(g, 0.1, 0.13, 0.006, 0.12, 0.98, 0.322, mats.solid(0x7fa3a8, 0.7));
+}
+
+function cushionless(g: THREE.Group, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(0.05, Math.min(w, h, d) * 0.45)), mat);
+  mesh.position.set(x, y, z);
+  g.add(mesh);
 }
 
 function buildDiningSet(g: THREE.Group, mats: Materials, woodColor: number): void {
-  const wood = mats.solid(woodColor, 0.72);
-  // Mesa
-  box(g, 0.9, 0.06, 0.82, 0, 0.74, 0, wood);
-  for (const lx of [-0.38, 0.38]) {
-    for (const lz of [-0.34, 0.34]) {
-      box(g, 0.06, 0.72, 0.06, lx, 0.36, lz, wood);
-    }
+  const wood = mats.timber(woodColor);
+  box(g, 0.86, 0.04, 0.8, 0, 0.75, 0, wood);
+  box(g, 0.74, 0.08, 0.68, 0, 0.69, 0, wood);
+  for (const x of [-0.36, 0.36]) for (const z of [-0.33, 0.33]) box(g, 0.06, 0.7, 0.06, x, 0.35, z, wood);
+  // Mantel individual, frutero y vaso.
+  box(g, 0.4, 0.006, 0.6, 0, 0.774, 0, mats.cloth(0xc9d2c4));
+  lathe(g, mats.solid(0xe6dfce, 0.3), [[0, 0], [0.06, 0], [0.15, 0.07], [0.14, 0.075], [0.05, 0.015], [0, 0.015]], 0, 0.777, 0);
+  for (const [x, z, color] of [[-0.04, 0.02, 0xe08a24], [0.05, -0.02, 0xe08a24], [0.0, 0.06, 0xb9402f]] as const) {
+    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), mats.solid(color, 0.5));
+    fruit.position.set(x, 0.845, z);
+    g.add(fruit);
   }
-  // Dos sillas
   for (const side of [-1, 1]) {
-    const cx = side * 0.52;
-    box(g, 0.36, 0.05, 0.38, cx, 0.44, 0, wood);
-    box(g, 0.05, 0.42, 0.38, cx + side * 0.16, 0.66, 0, wood);
-    box(g, 0.32, 0.42, 0.34, cx, 0.21, 0, wood);
+    const cx = side * 0.56;
+    box(g, 0.38, 0.035, 0.4, cx, 0.45, 0, mats.cloth(0xb98a52));
+    box(g, 0.4, 0.03, 0.42, cx, 0.425, 0, wood);
+    for (const z of [-0.18, 0.18]) {
+      box(g, 0.035, 0.42, 0.035, cx - side * 0.17, 0.21, z, wood);
+      box(g, 0.035, 0.94, 0.035, cx + side * 0.17, 0.47, z, wood);
+    }
+    for (const y of [0.6, 0.74, 0.88]) box(g, 0.025, 0.07, 0.36, cx + side * 0.17, y, 0, wood);
+    for (const z of [-0.18, 0.18]) box(g, 0.32, 0.025, 0.025, cx, 0.2, z, wood);
   }
 }
 
-function buildBed(
-  g: THREE.Group,
-  mats: Materials,
-  woodColor: number,
-  blanketColor: number,
-): void {
-  const wood = mats.solid(woodColor, 0.76);
-  const mattress = mats.solid(0xdcd7cd, 0.9);
-  const blanket = mats.solid(blanketColor, 0.92);
-  const pillow = mats.solid(0xe8e4dc, 0.94);
-
-  // Somier y cabecero (hacia -Z)
-  box(g, 1.22, 0.22, 1.84, 0, 0.16, 0, wood);
-  box(g, 1.24, 0.78, 0.09, 0, 0.42, -0.88, wood);
-  // Colchón
-  box(g, 1.14, 0.18, 1.74, 0, 0.34, 0.02, mattress);
-  // Edredón
-  box(g, 1.18, 0.08, 1.16, 0, 0.43, 0.28, blanket);
-  // Almohadas
-  box(g, 0.46, 0.1, 0.32, -0.27, 0.46, -0.62, pillow);
-  box(g, 0.46, 0.1, 0.32, 0.27, 0.46, -0.62, pillow);
+function buildBed(g: THREE.Group, mats: Materials, woodColor: number, blanketColor: number): void {
+  const wood = mats.timber(woodColor);
+  const linen = mats.cloth(0xeae3d2);
+  for (const x of [-0.58, 0.58]) {
+    box(g, 0.07, 1.02, 0.07, x, 0.51, -0.89, wood);
+    box(g, 0.06, 0.5, 0.06, x, 0.25, 0.89, wood);
+    box(g, 0.04, 0.16, 1.74, x, 0.26, 0, wood);
+  }
+  box(g, 1.12, 0.1, 0.05, 0, 0.98, -0.89, wood);
+  for (let i = -4; i <= 4; i += 1) box(g, 0.03, 0.6, 0.03, i * 0.125, 0.66, -0.89, wood);
+  box(g, 1.12, 0.16, 0.05, 0, 0.36, 0.89, wood);
+  cushion(g, linen, 1.12, 0.24, 1.72, 0, 0.42, 0);
+  cushion(g, mats.cloth(blanketColor), 1.2, 0.16, 1.2, 0, 0.51, 0.28);
+  cushion(g, linen, 1.2, 0.12, 0.26, 0, 0.55, -0.32);
+  for (const x of [-0.27, 0.27]) cushion(g, linen, 0.5, 0.16, 0.34, x, 0.6, -0.66).rotation.x = -0.18;
 }
 
 function buildWardrobe(g: THREE.Group, mats: Materials, woodColor: number): void {
-  const wood = mats.solid(woodColor, 0.78);
-  const metal = mats.surface('metal', 1, 1);
-  box(g, 0.5, 1.78, 1.04, 0, 0.89, 0, wood);
-  box(g, 0.03, 0.22, 0.03, -0.26, 0.95, -0.08, metal);
-  box(g, 0.03, 0.22, 0.03, -0.26, 0.95, 0.08, metal);
+  const wood = mats.timber(woodColor);
+  const panel = mats.timber(0x8d6540);
+  const metal = mats.solid(0xa07c40, 0.35, 0.75);
+  box(g, 0.5, 1.86, 1.06, 0, 0.98, 0, wood);
+  box(g, 0.56, 0.07, 1.12, 0, 1.94, 0, wood);
+  box(g, 0.54, 0.1, 1.1, 0, 0.05, 0, wood);
+  for (const s of [-1, 1]) {
+    box(g, 0.03, 1.68, 0.48, -0.255, 1.0, s * 0.25, wood);
+    for (const [y, h] of [[0.62, 0.72], [1.42, 0.66]] as const) box(g, 0.04, h, 0.36, -0.258, y, s * 0.25, panel);
+    box(g, 0.03, 0.1, 0.02, -0.285, 1.02, s * 0.05, metal);
+  }
 }
 
 function buildNightstand(g: THREE.Group, mats: Materials, woodColor: number): void {
-  const wood = mats.solid(woodColor, 0.76);
-  const shade = mats.solid(0xdfd3ba, 0.8);
-  const metal = mats.surface('metal', 1, 1);
-  box(g, 0.44, 0.48, 0.44, 0, 0.24, 0, wood);
-  box(g, 0.06, 0.16, 0.06, 0, 0.56, 0, metal);
-  box(g, 0.2, 0.16, 0.2, 0, 0.7, 0, shade);
+  const wood = mats.timber(woodColor);
+  box(g, 0.42, 0.4, 0.4, 0, 0.28, 0, wood);
+  box(g, 0.46, 0.03, 0.44, 0, 0.5, 0, wood);
+  for (const y of [0.2, 0.37]) box(g, 0.34, 0.14, 0.02, 0, y, -0.205, mats.timber(0x8d6540));
+  for (const x of [-0.17, 0.17]) for (const z of [-0.16, 0.16]) box(g, 0.04, 0.1, 0.04, x, 0.05, z, wood);
+  lathe(g, mats.solid(0x7fa3a8, 0.3), [[0, 0], [0.06, 0], [0.075, 0.08], [0.02, 0.17], [0.012, 0.24], [0, 0.24]], 0, 0.515, 0);
+  lathe(g, mats.curtain, [[0.13, 0.7], [0.08, 0.87]], 0, 0, 0);
 }
 
 function buildDesk(
@@ -593,8 +706,8 @@ function buildDesk(
   woodColor: number,
   chairColor: number,
 ): void {
-  const wood = mats.solid(woodColor, 0.72);
-  const chair = mats.solid(chairColor, 0.85);
+  const wood = mats.timber(woodColor);
+  const chair = mats.cloth(chairColor);
   const screen = mats.solid(0x1f252d, 0.35, 0.2);
   // Tablero y patas
   box(g, 0.62, 0.05, 1.2, 0, 0.74, 0, wood);
@@ -609,5 +722,5 @@ function buildDesk(
   // Silla delante (+X)
   box(g, 0.38, 0.06, 0.38, 0.38, 0.44, 0, chair);
   box(g, 0.06, 0.42, 0.38, 0.54, 0.66, 0, chair);
-  box(g, 0.08, 0.42, 0.08, 0.38, 0.21, 0, mats.surface('metal', 1, 1));
+  box(g, 0.08, 0.42, 0.08, 0.38, 0.21, 0, mats.surface('metal'));
 }

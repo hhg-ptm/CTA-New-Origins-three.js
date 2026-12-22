@@ -1,83 +1,70 @@
 import * as THREE from 'three';
-import {
-  ashlarTexture,
-  ceilingTexture,
-  cobbleTexture,
-  concreteTexture,
-  grassTexture,
-  plasterTexture,
-  roofTileTexture,
-  woodFloorTexture,
-} from './textures';
+import { createSurfaces, leafTexture, type PaintedKind, type PaintedSurface } from './textures';
 
 /**
- * Superficies compartidas. Cada material de caja se cachea por tipo y por
- * repetición de textura, así que dos muros del mismo tamaño comparten material.
+ * Superficies compartidas. Las texturas van a escala real: las UV se dan en
+ * metros (ver `bakeMetricUv`), así que un mismo material vale para piezas de
+ * cualquier tamaño y todas se pueden fundir en una sola malla.
  */
 export type Surface =
   | 'plaster'
-  | 'facade'
   | 'plasterInner'
+  | 'granite'
+  | 'ashlar'
+  | 'rubble'
   | 'wood'
+  | 'clayTile'
   | 'concrete'
   | 'ceiling'
   | 'roofTile'
-  | 'grass'
   | 'door'
   | 'metal'
   | 'dark';
 
-/**
- * Fase de volúmenes grises: sin texturas, un color neutro por superficie. Se
- * pone a `false` cuando entren los materiales de la muestra gráfica (hito 2).
- */
-const GREYBOX = true;
-const GREY: Record<string, number> = {
-  facade: 0xffffff,
-  plaster: 0xbdb7ab,
-  plasterInner: 0xd4cfc4,
-  wood: 0x9c8a76,
-  concrete: 0xaba69c,
-  ceiling: 0xd8d4ca,
-  roofTile: 0xa98877,
-  grass: 0x8b8f78,
-  asphalt: 0x77757a,
+const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: number; metalness?: number; relief?: number }> = {
+  plaster: { paint: 'lime', color: 0xe6dcc6, roughness: 0.95 },
+  plasterInner: { paint: 'grain', color: 0xe8dcc2, roughness: 0.95 },
+  granite: { paint: 'granite', color: 0xffffff, roughness: 0.88 },
+  ashlar: { paint: 'ashlar', color: 0xffffff, roughness: 0.92 },
+  rubble: { paint: 'rubble', color: 0xffffff, roughness: 0.95 },
+  wood: { paint: 'planks', color: 0xffffff, roughness: 0.62, relief: 0.6 },
+  clayTile: { paint: 'clayTile', color: 0xffffff, roughness: 0.66, relief: 0.6 },
+  concrete: { paint: 'granite', color: 0xe8e2d6, roughness: 0.92 },
+  ceiling: { paint: 'grain', color: 0xe4dccb, roughness: 0.95 },
+  roofTile: { paint: 'roof', color: 0x855039, roughness: 0.9 },
+  door: { paint: 'timber', color: 0x7a4a2a, roughness: 0.6, relief: 0.7 },
+  metal: { paint: 'grain', color: 0x6d7175, roughness: 0.42, metalness: 0.75, relief: 0.2 },
+  dark: { paint: 'grain', color: 0x24262a, roughness: 0.9 },
 };
 
+/** Segundos de viento, compartidos por toda la vegetación. */
+export const wind = { value: 0 };
+
 export class Materials {
-  /** Suelo: el color va en los vértices, según el pavimento. */
-  readonly terrain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
-  private readonly textures: Record<string, THREE.Texture>;
+  private readonly painted: Partial<Record<PaintedKind, PaintedSurface>>;
   private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
 
-  readonly asphalt: THREE.MeshStandardMaterial;
   readonly glass: THREE.MeshStandardMaterial;
   readonly silhouette: THREE.MeshBasicMaterial;
   readonly outline: THREE.LineBasicMaterial;
-  readonly ghost: THREE.MeshBasicMaterial;
+  /** Visillos: de noche dejan pasar la luz de dentro. */
+  readonly curtain: THREE.MeshStandardMaterial;
   private readonly fadeCache = new Map<number, THREE.MeshBasicMaterial>();
 
   constructor() {
-    this.textures = {
-      plaster: plasterTexture('#6f695e'),
-      facade: ashlarTexture(),
-      plasterInner: plasterTexture('#9c9282'),
-      wood: woodFloorTexture(),
-      concrete: concreteTexture(),
-      ceiling: ceilingTexture(),
-      roofTile: roofTileTexture(),
-      grass: grassTexture(2),
-      asphalt: cobbleTexture(),
-    };
-
-    this.asphalt = this.build('asphalt', 0.98, 0, 0xffffff, 90, 90);
+    this.painted = createSurfaces();
     this.glass = new THREE.MeshStandardMaterial({
-      color: 0xb9d3da,
-      roughness: 0.14,
-      metalness: 0.05,
+      color: 0x8fa9b0,
+      roughness: 0.08,
+      metalness: 0.25,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.42,
+      envMapIntensity: 2.4,
     });
+    this.curtain = this.make('cloth', 0xe9dfca, 0.95);
+    this.curtain.side = THREE.DoubleSide;
+    this.curtain.emissive.set(0xffa64d);
+    this.curtain.emissiveIntensity = 0;
     this.silhouette = new THREE.MeshBasicMaterial({
       color: 0xd9a441,
       transparent: true,
@@ -91,16 +78,6 @@ export class Materials {
       transparent: true,
       opacity: 0.35,
       depthWrite: false,
-      fog: false,
-    });
-    // Caparazón translúcido estilo Project Zomboid: deja ver al personaje real
-    // detrás del edificio sin revelar su interior (D17 / ADR-0002).
-    this.ghost = new THREE.MeshBasicMaterial({
-      color: 0xd9d3c6,
-      transparent: true,
-      opacity: 0.16,
-      depthWrite: false,
-      side: THREE.DoubleSide,
       fog: false,
     });
   }
@@ -121,66 +98,241 @@ export class Materials {
     return material;
   }
 
-  /** Fachada tintada: mismo mapa claro, distinto color por edificio. */
-  plasterTinted(color: number, u = 1, v = 1): THREE.MeshStandardMaterial {
-    if (GREYBOX) u = v = 1;
-    const key = `tint:${color}:${u.toFixed(2)}:${v.toFixed(2)}`;
-    const cached = this.cache.get(key);
-    if (cached) return cached;
-    const material = this.build('facade', 0.94, 0, color, u, v);
-    this.cache.set(key, material);
-    return material;
+  /** Enfoscado de cal teñido, con humedad en la base y manchas grandes. */
+  plasterTinted(color: number): THREE.MeshStandardMaterial {
+    return this.cached(`lime:${color}`, () => weathered(this.make('lime', color, 0.95), 0.87));
   }
 
-  /** Material liso cacheado por color y acabado (muebles, telas, electrodomésticos). */
+  /** Paramento interior pintado. */
+  innerWall(color: number): THREE.MeshStandardMaterial {
+    return this.cached(`inner:${color}`, () => this.make('grain', color, 0.94));
+  }
+
+  /** Color propio con grano suave (muebles, metales, plásticos). */
   solid(color: number, roughness = 0.85, metalness = 0): THREE.MeshStandardMaterial {
-    const key = `solid:${color}:${roughness.toFixed(2)}:${metalness.toFixed(2)}`;
-    const cached = this.cache.get(key);
-    if (cached) return cached;
+    return this.cached(`solid:${color}:${roughness.toFixed(2)}:${metalness.toFixed(2)}`, () =>
+      this.make('grain', color, roughness, metalness, 0.4));
+  }
+
+  timber(color: number, roughness = 0.62): THREE.MeshStandardMaterial {
+    return this.cached(`timber:${color}:${roughness}`, () => this.make('timber', color, roughness, 0, 0.6));
+  }
+
+  cloth(color: number): THREE.MeshStandardMaterial {
+    return this.cached(`cloth:${color}`, () => this.make('cloth', color, 0.96));
+  }
+
+  surface(kind: Surface): THREE.MeshStandardMaterial {
+    return this.cached(kind, () => {
+      const s = SURFACES[kind];
+      const material = this.make(s.paint, s.color, s.roughness, s.metalness, s.relief);
+      return kind === 'rubble' || kind === 'ashlar' ? weathered(material, 0.52) : material;
+    });
+  }
+
+  /** Tejas instanciadas: el color lo pone cada una. */
+  roofTiles(): THREE.MeshStandardMaterial {
+    return this.cached('tiles', () => {
+      const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, side: THREE.DoubleSide });
+      const source = this.painted.roof;
+      if (source) material.map = source.map;
+      return material;
+    });
+  }
+
+  /** Follaje recortado que se mece con el viento. */
+  foliage(kind: 'broad' | 'needle' | 'grass' | 'flower', color = 0xffffff): THREE.MeshStandardMaterial {
+    return this.cached(`leaf:${kind}:${color}`, () => {
+      const material = new THREE.MeshStandardMaterial({
+        map: leafTexture(kind),
+        color,
+        roughness: 0.85,
+        alphaTest: 0.4,
+        side: THREE.DoubleSide,
+      });
+      swaying(material, kind === 'grass' ? 0.1 : 0.05);
+      return material;
+    });
+  }
+
+  /** Copa que deja ver al jugador: el mismo dibujo, casi transparente. */
+  faded(source: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    return this.cached(`faded:${source.uuid}`, () => {
+      const material = source.clone();
+      material.onBeforeCompile = source.onBeforeCompile;
+      material.customProgramCacheKey = source.customProgramCacheKey;
+      material.transparent = true;
+      material.opacity = 0.22;
+      material.alphaTest = 0.08;
+      material.depthWrite = false;
+      return material;
+    });
+  }
+
+  /** Suelo: mezcla solerías, adoquín y tierra según la máscara del chunk. */
+  terrain(mask: THREE.Texture, origin: THREE.Vector2, size: number): THREE.MeshStandardMaterial {
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+    const layers = [this.painted.slabs, this.painted.paving, this.painted.setts, this.painted.soil];
+    if (layers.some((l) => !l)) return material;
+    material.customProgramCacheKey = () => 'terrain';
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uMask = { value: mask };
+      shader.uniforms.uChunk = { value: new THREE.Vector3(origin.x, origin.y, size) };
+      shader.uniforms.uMaps = { value: layers.map((l) => l!.map) };
+      shader.uniforms.uNormals = { value: layers.map((l) => l!.normalMap) };
+      shader.uniforms.uTiles = { value: layers.map((l) => l!.tile) };
+      shader.uniforms.uKerb = { value: this.painted.granite!.map };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nvarying vec3 vUpward;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xyz;\nvUpward = normal;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vGround;
+varying vec3 vUpward;
+uniform sampler2D uMask;
+uniform sampler2D uKerb;
+uniform vec3 uChunk;
+uniform sampler2D uMaps[4];
+uniform sampler2D uNormals[4];
+uniform float uTiles[4];
+vec4 groundWeights;`)
+        .replace('#include <map_fragment>', `
+vec4 mask = texture2D(uMask, (vGround.xz - uChunk.xy) / uChunk.z);
+float kerb = smoothstep(0.35, 0.65, mask.a);
+// El borde entre pavimentos se rompe un poco para que no parezca recortado.
+float rough = texture2D(uMaps[3], vGround.xz * 0.37).g;
+vec3 hard = smoothstep(0.3, 0.7, mask.rgb + (rough - 0.45) * 0.35 * step(0.02, mask.rgb) * step(mask.rgb, vec3(0.98)));
+groundWeights = vec4(hard, max(0.0, 1.0 - hard.r - hard.g - hard.b));
+groundWeights /= max(0.001, dot(groundWeights, vec4(1.0)));
+vec3 ground = texture2D(uMaps[0], vGround.xz / uTiles[0]).rgb * groundWeights.x
+  + texture2D(uMaps[1], vGround.xz / uTiles[1]).rgb * groundWeights.y
+  + texture2D(uMaps[2], vGround.xz / uTiles[2]).rgb * groundWeights.z
+  + texture2D(uMaps[3], vGround.xz / uTiles[3]).rgb * groundWeights.w;
+ground = mix(ground, texture2D(uKerb, vGround.xz * 0.5).rgb * 1.08, kerb);
+// Manchas grandes: evitan que se note la repetición.
+float macro = texture2D(uKerb, vGround.xz * 0.043).g * 0.6 + texture2D(uMaps[3], vGround.zx * 0.021).g * 0.6;
+diffuseColor.rgb *= ground * (0.72 + macro * 0.5);`)
+        .replace('#include <normal_fragment_maps>', `
+vec3 bumps = (texture2D(uNormals[0], vGround.xz / uTiles[0]).xyz * groundWeights.x
+  + texture2D(uNormals[1], vGround.xz / uTiles[1]).xyz * groundWeights.y
+  + texture2D(uNormals[2], vGround.xz / uTiles[2]).xyz * groundWeights.z
+  + texture2D(uNormals[3], vGround.xz / uTiles[3]).xyz * groundWeights.w) * 2.0 - 1.0;
+normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb)), 0.0)).xyz);`);
+    };
+    return material;
+  }
+
+  private cached(key: string, build: () => THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    let material = this.cache.get(key);
+    if (!material) {
+      material = build();
+      this.cache.set(key, material);
+    }
+    return material;
+  }
+
+  private make(paint: PaintedKind, color: number, roughness: number, metalness = 0, relief = 1): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ color, roughness, metalness });
-    this.cache.set(key, material);
+    material.userData.metric = true;
+    const source = this.painted[paint];
+    if (!source) return material;
+    material.map = scaled(source.map, source.tile);
+    material.normalMap = scaled(source.normalMap, source.tile);
+    material.normalScale.setScalar(relief);
     return material;
   }
+}
 
-  surface(kind: Surface, u = 1, v = 1): THREE.MeshStandardMaterial {
-    if (GREYBOX) u = v = 1;
-    const key = `${kind}:${u.toFixed(2)}:${v.toFixed(2)}`;
-    const cached = this.cache.get(key);
-    if (cached) return cached;
-
-    let material: THREE.MeshStandardMaterial;
-    const map = this.textures[kind];
-    if (map) {
-      material = this.build(kind, 0.92, 0, 0xffffff, u, v);
-    } else if (kind === 'metal') {
-      material = new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.4, metalness: 0.7 });
-    } else if (kind === 'door') {
-      material = new THREE.MeshStandardMaterial({ color: 0x4a2f1d, roughness: 0.68 });
-    } else {
-      material = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.9 });
-    }
-    this.cache.set(key, material);
-    return material;
+/** Copia que comparte imagen y pasa las UV de metros a repeticiones. */
+const scaledCache = new WeakMap<THREE.Texture, THREE.Texture>();
+function scaled(texture: THREE.Texture, tile: number): THREE.Texture {
+  let copy = scaledCache.get(texture);
+  if (!copy) {
+    copy = texture.clone();
+    copy.repeat.set(1 / tile, 1 / tile);
+    copy.needsUpdate = true;
+    scaledCache.set(texture, copy);
   }
+  return copy;
+}
 
-  private build(
-    key: string,
-    roughness: number,
-    metalness: number,
-    color: number,
-    u: number,
-    v: number,
-  ): THREE.MeshStandardMaterial {
-    if (GREYBOX) {
-      return new THREE.MeshStandardMaterial({ color: new THREE.Color(GREY[key]).multiply(new THREE.Color(color)), roughness, metalness });
+/** Suciedad que sube del suelo y variación a gran escala, para muros exteriores. */
+function weathered(material: THREE.MeshStandardMaterial, mean: number): THREE.MeshStandardMaterial {
+  if (!material.map) return material;
+  material.customProgramCacheKey = () => `weathered:${mean}`;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vMetres;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetres = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vMetres;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+float large = texture2D(map, vMetres * 0.061 + 0.37).g;
+float drip = texture2D(map, vec2(vMetres.x * 0.23, vMetres.y * 0.03)).g;
+large = large / ${mean.toFixed(2)} - 1.0;
+drip = drip / ${mean.toFixed(2)} - 1.0;
+diffuseColor.rgb *= clamp(1.0 + large * 0.8 + drip * 0.35, 0.72, 1.15);
+float damp = smoothstep(1.1, 0.0, vMetres.y + large * 3.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.67, 0.56), damp * 0.55);`);
+  };
+  return material;
+}
+
+function swaying(material: THREE.MeshStandardMaterial, amount: number): void {
+  material.customProgramCacheKey = () => `sway:${amount}`;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWind = wind;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vec3 rootAt = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+#ifdef USE_INSTANCING
+rootAt = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+#endif
+float gust = sin(uWind * 1.3 + rootAt.x * 0.35 + rootAt.z * 0.22) * 0.6 + sin(uWind * 2.9 + position.x * 2.3 + position.z * 1.7 + rootAt.x) * 0.4;
+float lever = clamp(uv.y, 0.0, 1.0);
+transformed.x += gust * lever * ${amount.toFixed(3)};
+transformed.z += gust * lever * ${(amount * 0.6).toFixed(3)};`);
+    // La normal sale de la copa, no de la cara de la hoja: así medio árbol no queda negro.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
+    );
+  };
+}
+
+const position = new THREE.Vector3();
+const normal = new THREE.Vector3();
+const toRoot = new THREE.Matrix4();
+const normalMatrix = new THREE.Matrix3();
+
+/**
+ * Da a cada malla con material métrico unas UV en metros según la cara: las
+ * piezas contiguas de un mismo objeto comparten dibujo sin costuras ni estirones.
+ */
+export function bakeMetricUv(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const inverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || node instanceof THREE.InstancedMesh) return;
+    if (!(node.material as THREE.Material).userData?.metric || node.geometry.userData.metric) return;
+    const geometry = node.geometry as THREE.BufferGeometry;
+    toRoot.multiplyMatrices(inverse, node.matrixWorld);
+    normalMatrix.getNormalMatrix(toRoot);
+    const p = geometry.getAttribute('position');
+    const n = geometry.getAttribute('normal');
+    const uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i += 1) {
+      position.fromBufferAttribute(p, i).applyMatrix4(toRoot);
+      normal.fromBufferAttribute(n, i).applyMatrix3(normalMatrix);
+      const ax = Math.abs(normal.x);
+      const ay = Math.abs(normal.y);
+      const az = Math.abs(normal.z);
+      const flat = ay > ax && ay > az;
+      uv[i * 2] = flat || az >= ax ? position.x : position.z;
+      uv[i * 2 + 1] = flat ? position.z : position.y;
     }
-    const source = this.textures[key];
-    const texture = source.clone();
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(u, v);
-    texture.needsUpdate = true;
-    // La misma textura hace de relieve: juntas y grano reaccionan a la luz.
-    return new THREE.MeshStandardMaterial({ map: texture, bumpMap: texture, bumpScale: 0.8, color, roughness, metalness });
-  }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geometry.userData.metric = true;
+  });
 }

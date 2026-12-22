@@ -9,7 +9,7 @@ import { PROTOTIPO } from './world/zones/prototipo';
 import { createSky } from './render/sky';
 import { Viewmodel } from './render/viewmodel';
 import { Viewpoint } from './render/viewpoint';
-import { Materials } from './render/materials';
+import { Materials, wind } from './render/materials';
 import { World } from './world/world';
 import { Player } from './player/player';
 import { Inventory } from './game/inventory';
@@ -17,7 +17,7 @@ import { Market, Wallet } from './game/economy';
 import { CrimeTracker } from './game/crime';
 import { NpcManager } from './game/npc';
 import { NpcView } from './game/npcView';
-import { footCollisionWorld, Vehicle } from './game/vehicle';
+import { DRIVER_SEAT, footCollisionWorld, Vehicle } from './game/vehicle';
 import {
   AMMO_CATALOG,
   Arsenal,
@@ -167,22 +167,24 @@ const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
 scene.add(roomLight);
 let indoorBlend = 0;
 
+const WARM_SUN = new THREE.Color(0xffcf8f);
 function applyDaylight(): void {
   sky.visible = is3d();
-  sun.color.copy(cycle.sunColor);
+  sun.color.copy(cycle.sunColor).lerp(WARM_SUN, 0.3 * (1 - cycle.night));
   sun.intensity = cycle.sunPower;
   hemi.color.copy(cycle.hemiColor);
   hemi.groundColor.set(0x4a3b42);
-  hemi.intensity = cycle.hemiPower;
+  hemi.intensity = cycle.hemiPower * 1.3;
   SKY.copy(cycle.sky);
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
   (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.sunOffset).normalize();
-  renderer.toneMappingExposure = 1.08;
-  scene.environment = is3d() ? skyReflection : null;
-  scene.environmentIntensity = 0.3 * (1 - cycle.night * 0.8);
+  renderer.toneMappingExposure = 1.2;
+  scene.environment = skyReflection;
+  scene.environmentIntensity = 0.42 * (1 - cycle.night * 0.8);
   lampGlow.emissiveIntensity = 0.15 + cycle.night * 2.6;
   for (const light of lampLights) light.intensity = cycle.night * 14;
+  world.mats.curtain.emissiveIntensity = cycle.night * 1.1;
 }
 applyDaylight();
 
@@ -211,23 +213,19 @@ const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
 scene.add(player.root);
 new GLTFLoader().load(
-  `${import.meta.env.BASE_URL}models/survivor.glb?v=pixel-survivor-17`,
-  ({ scene: character }) => {
-    // Un poco de luz propia para que las figuras no se pierdan en la sombra.
-    character.traverse((node) => {
-      if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial) {
-        node.material.emissive.set(0xffffff);
-        node.material.emissiveMap = node.material.map;
-        node.material.emissiveIntensity = 0.16;
-      }
-    });
-    npcView.attachModel(character);
-    player.attachModel(character, mats);
+  `${import.meta.env.BASE_URL}models/person.glb`,
+  ({ scene: figure }) => {
+    npcView.attachModel(figure);
+    player.attachModel(figure, mats);
   },
   undefined,
-  (error) => console.error('No se pudo cargar el personaje de Blender:', error),
+  (error) => console.error('No se pudo cargar el personaje:', error),
 );
-const vehicle = new Vehicle(mats, world.zone.car);
+const vehicle = new Vehicle(world.zone.car);
+new GLTFLoader().load(`${import.meta.env.BASE_URL}models/compact-car.glb`, (gltf) => {
+  vehicle.attachModel(gltf.scene, 0x2f5668);
+  renderer.shadowMap.needsUpdate = true;
+});
 vehicle.settle(world);
 scene.add(vehicle.root);
 const footWorld = footCollisionWorld(world, vehicle);
@@ -738,7 +736,7 @@ function toggleVehicle(): void {
     player.root.visible = true;
     return;
   }
-  if (vehicle.enter(player.position.x, player.position.z)) player.root.visible = false;
+  vehicle.enter(player.position.x, player.position.z);
 }
 
 // ------------------------------------------------------------------- input
@@ -906,7 +904,7 @@ function step(dt: number, now: number): void {
       brake: keys.has('Space'),
     }, world, npcs.agents);
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
-    player.root.position.copy(player.position);
+    player.sit(vehicle.root, DRIVER_SEAT);
   } else {
     player.update(dt, input, is3d() ? view : iso.basis, footWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
@@ -968,6 +966,7 @@ function step(dt: number, now: number): void {
 
   const inside = !vehicle.occupied && world.contains(px, pz);
   updateDayNight(dt, inside, player.position);
+  wind.value += dt;
   if (is3d()) {
     world.showSolid();
     cuts = 0;
@@ -975,8 +974,7 @@ function step(dt: number, now: number): void {
     cuts = world.updateCutaway(px, pz, player.floor, iso.camera.position);
   }
   if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
-  // Aún no hay pose sentada: de pie atravesaría el techo del coche.
-  player.root.visible = view.mode !== 'first' && !vehicle.occupied;
+  player.root.visible = view.mode !== 'first';
   viewmodel.root.visible = view.mode === 'first' && !vehicle.occupied;
   viewmodel.update(player.attackProgress, mouse.right, player.stepPhase);
   player.setSilhouette(false);

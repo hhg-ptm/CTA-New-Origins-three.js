@@ -1,19 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
 
-vi.mock('../render/textures', () => {
-  const tex = () => new THREE.Texture();
-  return {
-    ashlarTexture: tex,
-    asphaltTexture: tex,
-    ceilingTexture: tex,
-    cobbleTexture: tex,
-    concreteTexture: tex,
-    grassTexture: tex,
-    plasterTexture: tex,
-    roofTileTexture: tex,
-    woodFloorTexture: tex,
-  };
+vi.mock('../render/textures', async () => {
+  const three = await import('three');
+  return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
 import { PLAYER } from '../config';
@@ -38,13 +27,12 @@ const DRIVE = { boost: false, brake: false };
 
 describe('Vehicle', () => {
   it('bloquea al jugador a pie contra la carrocería esté donde esté aparcado', () => {
-    const mats = new Materials();
-    const vehicle = new Vehicle(mats);
+    const vehicle = new Vehicle();
     const free: CollisionWorld = { ...wallAt(-100), collide: () => false };
     const foot = footCollisionWorld(free, vehicle);
 
     // Entrar exige estar a 4,2 m o menos del centro del coche.
-    const far = new Vehicle(mats);
+    const far = new Vehicle();
     expect(far.enter(far.x + 4.21, far.z)).toBe(false);
     expect(far.enter(far.x + 4.19, far.z)).toBe(true);
 
@@ -84,16 +72,15 @@ describe('Vehicle', () => {
   });
 
   it('frena contra el muro con el parachoques, sin hundir morro ni trasera', () => {
-    const mats = new Materials();
     const world = wallAt(-4.91);
 
-    const reversing = new Vehicle(mats);
+    const reversing = new Vehicle();
     for (let i = 0; i < 240; i += 1) reversing.update(1 / 60, { ...DRIVE, throttle: -1, steer: 0 }, world);
     expect(reversing.z).toBeGreaterThan(-2.87);
     expect(reversing.z - 2.05).toBeGreaterThanOrEqual(-4.91 - 1e-6);
     expect(reversing.speed).toBe(0);
 
-    const forward = new Vehicle(mats);
+    const forward = new Vehicle();
     forward.z = 0;
     for (let i = 0; i < 240; i += 1) forward.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
     // Con heading 0 avanza hacia +Z; el muro está en -4.91, así que acelera sin topar.
@@ -106,7 +93,7 @@ describe('Vehicle', () => {
       maxFloorAt: () => 1,
       groundAt: () => 0,
     };
-    const front = new Vehicle(mats);
+    const front = new Vehicle();
     front.z = 0;
     for (let i = 0; i < 240; i += 1) front.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, frontWall);
     expect(front.z).toBeLessThan(0.96);
@@ -118,7 +105,7 @@ describe('Vehicle', () => {
     const mats = new Materials();
     const world = new World(mats, PROTOTIPO);
     // Calle este: sube de z = 13 (0 m) a z = -8 (3 m). Rumbo π = hacia −Z.
-    const car = new Vehicle(mats, { x: 19.6, z: 11, heading: Math.PI });
+    const car = new Vehicle({ x: 19.6, z: 11, heading: Math.PI });
     car.settle(world);
     let top = 0;
     for (let i = 0; i < 160; i += 1) {
@@ -134,7 +121,7 @@ describe('Vehicle', () => {
   it('no sube la escalinata ni salta los muros de contención', () => {
     const mats = new Materials();
     const world = new World(mats, PROTOTIPO);
-    const car = new Vehicle(mats, { x: 0, z: 12, heading: Math.PI });
+    const car = new Vehicle({ x: 0, z: 12, heading: Math.PI });
     for (let i = 0; i < 200; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
     expect(car.z).toBeGreaterThan(9);
     expect(car.y).toBeLessThan(0.1);
@@ -143,7 +130,7 @@ describe('Vehicle', () => {
   it('retiene el coche parado en cuesta', () => {
     const mats = new Materials();
     const world = new World(mats, PROTOTIPO);
-    const car = new Vehicle(mats, { x: 19.6, z: 3, heading: Math.PI });
+    const car = new Vehicle({ x: 19.6, z: 3, heading: Math.PI });
     car.settle(world);
     for (let i = 0; i < 120; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 0, steer: 0 }, world);
     expect(car.z).toBeCloseTo(3, 3);
