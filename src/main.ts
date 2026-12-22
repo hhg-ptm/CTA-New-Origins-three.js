@@ -168,7 +168,18 @@ player.reset(SPAWN.x, SPAWN.z);
 scene.add(player.root);
 new GLTFLoader().load(
   `${import.meta.env.BASE_URL}models/survivor.glb?v=pixel-survivor-17`,
-  ({ scene: character }) => player.attachModel(character, mats),
+  ({ scene: character }) => {
+    // Un poco de luz propia para que las figuras no se pierdan en la sombra.
+    character.traverse((node) => {
+      if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshStandardMaterial) {
+        node.material.emissive.set(0xffffff);
+        node.material.emissiveMap = node.material.map;
+        node.material.emissiveIntensity = 0.16;
+      }
+    });
+    npcView.attachModel(character);
+    player.attachModel(character, mats);
+  },
   undefined,
   (error) => console.error('No se pudo cargar el personaje de Blender:', error),
 );

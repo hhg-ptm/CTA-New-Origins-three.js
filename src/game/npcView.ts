@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { FLOOR_M } from '../config';
 import type { Materials } from '../render/materials';
 import type { NpcAgent } from './npc';
@@ -6,10 +7,20 @@ import type { NpcAgent } from './npc';
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
 const CLERK_JACKET = 0x6b4a2b;
 
+/** Multiplican la textura de la ropa; la piel y el pelo no se tiñen. */
+const CIVILIAN_TINTS = [0xffffff, 0xff9a80, 0x9fc0ff, 0xd8ffa8, 0xffe08a] as const;
+const POLICE_TINT = 0x5a78d8;
+const CLERK_TINT = 0xd8a060;
+const BARE = /^(Head|Face|Nose|Ears|Hair|Beard|Mustache|Hand|Neck)/;
+const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight'] as const;
+
 interface NpcVisual {
   root: THREE.Group;
   legL: THREE.Group;
   legR: THREE.Group;
+  /** Figura de cajas, visible solo mientras no haya modelo. */
+  boxes: THREE.Object3D[];
+  bones: Map<string, { node: THREE.Object3D; rest: THREE.Quaternion }>;
   healthBar: THREE.Group;
   healthFill: THREE.Mesh;
   lastX: number;
@@ -25,6 +36,57 @@ export class NpcView {
   private readonly visuals = new Map<number, NpcVisual>();
   private readonly mats: Materials;
 
+  private model: THREE.Group | null = null;
+
+  /** Usa el mismo modelo que el jugador, con la ropa teñida según el papel. */
+  attachModel(model: THREE.Group): void {
+    this.model = cloneSkinned(model) as THREE.Group;
+    for (const [id, visual] of this.visuals) {
+      this.root.remove(visual.root);
+      this.visuals.delete(id);
+    }
+  }
+
+  private dress(visual: NpcVisual, agent: NpcAgent): void {
+    if (!this.model) return;
+    for (const part of visual.boxes) part.visible = false;
+    const body = cloneSkinned(this.model);
+    const tint =
+      agent.role === 'police' ? POLICE_TINT : agent.role === 'clerk' ? CLERK_TINT : CIVILIAN_TINTS[agent.id % CIVILIAN_TINTS.length]!;
+    body.traverse((node) => {
+      if ((BONES as readonly string[]).includes(node.name)) {
+        visual.bones.set(node.name, { node, rest: node.quaternion.clone() });
+      }
+      if (/^(Beard|Mustache)/.test(node.name) && agent.id % 2 === 0) node.visible = false;
+      if (node instanceof THREE.Mesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+        if (!BARE.test(node.name) && !Array.isArray(node.material)) {
+          const material = (node.material as THREE.MeshStandardMaterial).clone();
+          material.color.multiply(new THREE.Color(tint));
+          node.material = material;
+        }
+      }
+    });
+    body.scale.setScalar(0.96 + (agent.id % 3) * 0.03);
+    visual.root.add(body);
+  }
+
+  private pose(visual: NpcVisual, swing: number): void {
+    const set = (name: string, x: number): void => {
+      const bone = visual.bones.get(name);
+      if (bone) bone.node.quaternion.copy(bone.rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), x));
+    };
+    set('LegLeft', swing);
+    set('LegRight', -swing);
+    set('KneeLeft', Math.max(0, swing) * 0.9);
+    set('KneeRight', Math.max(0, -swing) * 0.9);
+    set('ArmLeft', -swing * 0.8);
+    set('ArmRight', swing * 0.8);
+    set('ElbowLeft', 0.2);
+    set('ElbowRight', 0.2);
+  }
+
   constructor(mats: Materials) {
     this.mats = mats;
     this.root.name = 'npcs';
@@ -35,6 +97,7 @@ export class NpcView {
       let visual = this.visuals.get(agent.id);
       if (!visual) {
         visual = this.createVisual(agent);
+        this.dress(visual, agent);
         this.visuals.set(agent.id, visual);
         this.root.add(visual.root);
       }
@@ -64,9 +127,11 @@ export class NpcView {
         const swing = Math.sin(visual.phase) * 0.45;
         visual.legL.rotation.x = swing;
         visual.legR.rotation.x = -swing;
+        this.pose(visual, swing);
       } else {
         visual.legL.rotation.x = 0;
         visual.legR.rotation.x = 0;
+        this.pose(visual, 0);
       }
     }
   }
@@ -139,6 +204,7 @@ export class NpcView {
     }
 
     group.position.set(agent.x, agent.floor * FLOOR_M, agent.z);
-    return { root: group, legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: 0 };
+    const boxes = group.children.filter((child) => child !== healthBar);
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: 0 };
   }
 }
