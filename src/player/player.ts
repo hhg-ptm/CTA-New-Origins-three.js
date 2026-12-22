@@ -296,6 +296,9 @@ export class Player {
     this.root.add(silhouette);
   }
 
+  /** Hacia dónde manipula algo con las manos, o `null`. */
+  workAt: { dx: number; dz: number } | null = null;
+
   /** Golpe cuerpo a cuerpo de `seconds`; se encara a donde se ataca. */
   attack(seconds = 0.28): void {
     this.attackFor = seconds;
@@ -537,6 +540,17 @@ export class Player {
     if (this.model) this.model.position.set(pose.sway, -pose.drop, 0);
   }
 
+  /** Agachado ante la cerradura, con las dos manos en ella. */
+  private poseWork(): void {
+    const fiddle = Math.sin(this.time * 9) * 0.05 + Math.sin(this.time * 23) * 0.025;
+    this.poseRig('TorsoPivot', -0.42);
+    this.poseRig('HeadPivot', 0.12, fiddle * 0.6);
+    this.poseRig('ArmLeft', 0.95, 0.28);
+    this.poseRig('ArmRight', 0.95 + fiddle, -0.28);
+    this.poseRig('ElbowLeft', 0.75);
+    this.poseRig('ElbowRight', 0.75 - fiddle * 2);
+  }
+
   private poseRig(name: keyof typeof this.rig, x = 0, y = 0, z = 0): void {
     const node = this.rig[name];
     if (!node) return;
@@ -628,7 +642,9 @@ export class Player {
 
     // Orientación: al apuntar o atacar manda el cursor; si no, la velocidad.
     const facingAim = this.aiming || this.attackTime > 0 || this.aimLock > 0;
-    const targetYaw = facingAim
+    const targetYaw = this.workAt
+      ? Math.atan2(-this.workAt.dx, -this.workAt.dz)
+      : facingAim
       ? Math.atan2(-this.aimDirX, -this.aimDirZ)
       : moving
         ? Math.atan2(-this.velocity.x, -this.velocity.y)
@@ -691,6 +707,7 @@ export class Player {
     const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0, swing: Math.sin(this.phase), move };
     this.hold.advance(frame);
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
+    if (this.workAt && !moving) this.poseWork();
     const chest = this.rig.TorsoPivot;
     if (chest) {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);

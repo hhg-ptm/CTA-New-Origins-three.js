@@ -5,8 +5,8 @@ import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import { furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
-import { shopSignTexture } from '../render/signs';
-import { isShop, type ShopKind } from './shops';
+import { isShop, SHOP_LOOK, SHOP_WALL, SHOP_WINDOW, type ShopKind, type ShopLook } from './shops';
+import { bladeSign, facadeSign } from './signage';
 
 /**
  * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
@@ -86,6 +86,15 @@ interface Run {
   inner: boolean;
 }
 
+/** Hoja de una puerta de calle que se abre y se cierra. */
+interface Leaf {
+  pivot: THREE.Group;
+  /** Paño del hueco: la hoja se oculta con él. */
+  piece: THREE.Object3D;
+  /** 0 cerrada, 1 abierta de par en par. */
+  open: number;
+}
+
 interface Piece {
   object: THREE.Object3D;
   /** Centro del paño en coordenadas locales. */
@@ -139,6 +148,8 @@ const ROOMS: readonly (readonly [number, number])[] = [
 const JOINERY = [0x6d4326, 0x3f5b46, 0x7a4a2a, 0x4c3423, 0x3d5566] as const;
 
 const STAIR_STEPS = 16;
+/** Alto del zócalo de los locales. */
+const DADO_TOP = 1.1;
 
 export class Building {
   readonly root = new THREE.Group();
@@ -164,6 +175,15 @@ export class Building {
   private readonly target = new THREE.Vector3();
   /** Cota de la solería de planta baja. */
   readonly baseY: number;
+  /** Acabados del local; las casas no tienen. */
+  private readonly look: ShopLook | null;
+  private leaf: Leaf | null = null;
+  /** Dónde va el tabique entre las dos habitaciones. */
+  private readonly split: number;
+  /** Centro del umbral de la calle. */
+  readonly door: Vec2;
+  /** Cerradura de la puerta de calle: para el jugador, no para los vecinos. */
+  locked: boolean;
 
   constructor(mats: Materials, def: BuildingDef) {
     this.mats = mats;
@@ -174,6 +194,11 @@ export class Building {
     this.Z1 = def.z0 + def.d;
 
     this.baseY = def.y ?? 0;
+    this.look = isShop(def.kind) ? SHOP_LOOK[def.kind] : null;
+    this.locked = !this.look;
+    // En un local estrecho el tabique deja paso al final del mostrador.
+    this.split = this.X0 + (this.look ? Math.max(def.w * 0.62, 3.62) : def.w * 0.62);
+    this.door = this.doorstep(0);
 
     this.root.name = `house-${def.id}`;
     // Girar alrededor del centro: mundo = centro + R · (local − centro).
@@ -212,7 +237,7 @@ export class Building {
     for (let floor = 0; floor < def.floors; floor += 1) this.buildSlab(floor);
     this.buildStairs();
     this.buildRoof();
-    if (isShop(def.kind)) this.buildShopSign(def.name ?? 'TIENDA');
+    if (isShop(def.kind)) this.buildShopSign(def.kind);
 
     for (let floor = 0; floor < def.floors; floor += 1) {
       this.colliders.push(this.buildColliders(floor));
@@ -248,6 +273,12 @@ export class Building {
       mergeStatic(entry.group, paint, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
     }
     mergeStatic(this.roof, paint);
+    // Por la luna del escaparate se ve la tienda montada.
+    if (this.look) this.root.add(this.floors[0]!.furniture);
+    if (this.leaf) {
+      mergeStatic(this.leaf.pivot, paint);
+      for (const mesh of this.leaf.pivot.children) mesh.castShadow = false;
+    }
     this.showSolid();
   }
 
@@ -306,6 +337,48 @@ export class Building {
     return false;
   }
 
+  // ---------------------------------------------------------- puerta de calle
+
+  /** Punto a `out` metros del umbral, hacia la calle si es positivo. */
+  doorstep(out: number): Vec2 {
+    const zmax = this.def.doorSide === 'zmax';
+    return localToWorld(this.def, this.X0 + 1 + DOOR_WIDTH / 2, zmax ? this.Z1 + out : this.Z0 - out);
+  }
+
+  /** ¿Está ese punto en el hueco de la puerta, a menos de `reach` del muro? */
+  atDoor(wx: number, wz: number, reach: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    return Math.abs(x - this.X0 - 1 - DOOR_WIDTH / 2) < DOOR_WIDTH / 2 + 0.3 && Math.abs(z - (this.def.doorSide === 'zmax' ? this.Z1 : this.Z0)) < reach;
+  }
+
+  /** La hoja deja pasar. */
+  get ajar(): boolean {
+    return this.leaf === null || this.leaf.open > 0.4;
+  }
+
+  /** La puerta cerrada, como obstáculo para un círculo. */
+  doorBlocks(wx: number, wz: number, radius: number): boolean {
+    if (!this.leaf || this.ajar || Math.hypot(wx - this.door.x, wz - this.door.z) > radius + 0.7) return false;
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    const wall = this.def.doorSide === 'zmax' ? this.Z1 : this.Z0;
+    const cx = THREE.MathUtils.clamp(x, this.X0 + 1, this.X0 + 1 + DOOR_WIDTH);
+    const cz = THREE.MathUtils.clamp(z, wall - 0.05, wall + 0.05);
+    return (x - cx) ** 2 + (z - cz) ** 2 < radius * radius;
+  }
+
+  /** Mueve la hoja hacia abierta o cerrada; devuelve si acaba de empezar a moverse. */
+  swingDoor(open: boolean, dt: number): boolean {
+    const leaf = this.leaf;
+    if (!leaf || leaf.open === Number(open)) return false;
+    const started = leaf.open === Number(!open);
+    leaf.open = THREE.MathUtils.clamp(leaf.open + (open ? 1 : -1) * dt * 3.2, 0, 1);
+    const eased = leaf.open * leaf.open * (3 - 2 * leaf.open);
+    leaf.pivot.rotation.y = (this.def.doorSide === 'zmax' ? 1 : -1) * eased * Math.PI * 0.53;
+    leaf.pivot.updateMatrix();
+    leaf.pivot.updateMatrixWorld(true);
+    return started;
+  }
+
   /** ¿El volumen del edificio se interpone entre `from` y la cámara? */
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
     this.toLocal(from, this.ray.origin);
@@ -324,13 +397,15 @@ export class Building {
 
   // ---------------------------------------------------------------- cutaway
 
-  updateCutaway(
-    inside: boolean,
-    floor: number,
-    eye: THREE.Vector3,
-    camera: THREE.Vector3,
-    ghost = false,
-  ): number {
+  updateCutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost = false): number {
+    const cuts = this.cutaway(inside, floor, eye, camera, ghost);
+    const ground = this.floors[0]!;
+    if (this.look) ground.furniture.visible = !ghost;
+    if (this.leaf) this.leaf.pivot.visible = this.closed.visible || (ground.group.visible && this.leaf.piece.visible);
+    return cuts;
+  }
+
+  private cutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost: boolean): number {
     // Edificio fantasma: tapa al jugador desde la cámara y no es el suyo. Se
     // oculta entero y deja su contorno; así se ve al personaje y la habitación
     // de detrás sin enseñar el interior de este (D17).
@@ -386,6 +461,8 @@ export class Building {
     for (const entry of this.floors) entry.group.visible = false;
     this.closed.visible = true;
     this.roof.visible = true;
+    if (this.look) this.floors[0]!.furniture.visible = true;
+    if (this.leaf) this.leaf.pivot.visible = true;
   }
 
   // ---------------------------------------------------------------- muros
@@ -399,9 +476,15 @@ export class Building {
     const frontWinA = this.X0 + w * 0.66;
     const sideWinA = this.Z0 + d * 0.45;
     const backWinA = this.X0 + w * 0.2;
+    // El local da a la calle con escaparate y deja los costados libres para estanterías.
+    const shop = floor === 0 && this.look !== null;
+    // La armería no tiene más hueco que el de la calle.
+    const side: Opening[] = shop && this.def.kind === 'gunshop' ? [] : [{ a: sideWinA, b: sideWinA + 1, y0: shop ? 1.62 : SILL, y1: shop ? DOOR_TOP : WINDOW_TOP, kind: 'window' }];
 
     const front: Opening[] = [
-      { a: frontWinA, b: frontWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' },
+      shop
+        ? { a: this.X0 + SHOP_WINDOW.from, b: this.X1 - SHOP_WINDOW.margin, y0: 0.5, y1: DOOR_TOP, kind: 'window' }
+        : { a: frontWinA, b: frontWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' },
     ];
     if (floor === 0) {
       front.unshift({ a: doorA, b: doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' });
@@ -432,7 +515,7 @@ export class Building {
         from: this.Z0,
         to: this.Z1,
         inner: false,
-        openings: [{ a: sideWinA, b: sideWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' }],
+        openings: side,
       },
       {
         axis: 'z',
@@ -440,15 +523,16 @@ export class Building {
         from: this.Z0,
         to: this.Z1,
         inner: false,
-        openings: [{ a: sideWinA, b: sideWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' }],
+        openings: side,
       },
       {
         axis: 'z',
-        fixed: this.X0 + w * 0.62,
+        fixed: this.split,
         from: this.Z0,
-        to: this.Z1,
+        // En el local solo queda el tramo que separa la escalera: lo demás es diáfano.
+        to: shop ? this.Z0 + SHOP_WALL : this.Z1,
         inner: true,
-        openings: [{ a: doorZ0, b: doorZ1, y0: 0, y1: DOOR_TOP, kind: 'door' }],
+        openings: shop ? [] : [{ a: doorZ0, b: doorZ1, y0: 0, y1: DOOR_TOP, kind: 'door' }],
       },
     ];
   }
@@ -470,7 +554,7 @@ export class Building {
       def: this.def,
       floor,
       baseY: base,
-      splitX: this.X0 + this.def.w * 0.62,
+      splitX: this.split,
       doorZ0,
       doorZ1,
       stairs: this.stairs,
@@ -504,7 +588,7 @@ export class Building {
     const cuts: number[] = [run.from, run.to];
     for (const o of run.openings) cuts.push(o.a, o.b);
     // Cada habitación tiene su color: el muro se parte en el tabique.
-    const split = this.X0 + this.def.w * 0.62;
+    const split = this.split;
     if (run.axis === 'x') cuts.push(split);
     cuts.sort((a, b) => a - b);
 
@@ -542,7 +626,15 @@ export class Building {
 
   /** Tramo de muro: hoja interior pintada, hoja exterior de cal y sus remates. */
   private wallSection(parent: THREE.Group, run: Run, a: number, b: number, y0: number, y1: number, base: number): void {
-    const rooms = ROOMS[this.def.id % ROOMS.length]!;
+    const look = this.look;
+    const rooms = look ? [look.wall, look.wall] : ROOMS[this.def.id % ROOMS.length]!;
+    // Zócalo de azulejo o madera en la planta baja de los locales.
+    const dado = (from: number, to: number, across: number, s: number): void => {
+      if (!look?.dado || base > 0.1 || y0 > DADO_TOP - 0.02) return;
+      const top = Math.min(y1, DADO_TOP);
+      box(this.mats.solid(look.dado, look.gloss), from, to, across + s * 0.008, 0.016, (y0 + top) / 2, top - y0);
+      if (y1 >= DADO_TOP) box(this.mats.solid(look.trim, look.gloss), from, to, across + s * 0.014, 0.028, DADO_TOP - 0.02, 0.05);
+    };
     const h = y1 - y0;
     const y = y0 + h / 2;
     const box = (mat: THREE.Material, from: number, to: number, across: number, thick: number, cy = y, height = h): void => {
@@ -562,12 +654,13 @@ export class Building {
     if (run.inner) {
       for (const s of [-1, 1]) {
         box(this.mats.innerWall(rooms[s < 0 ? 0 : 1]), a, b, (s * WALL_THICK) / 4, WALL_THICK / 2);
-        if (low) box(skirting, a, b, s * (WALL_THICK / 2 + 0.008), 0.016, base + 0.05, 0.1);
+        dado(a, b, (s * WALL_THICK) / 2, s);
+        if (low) box(skirting, a, b, s * (WALL_THICK / 2 + 0.008), 0.02, base + 0.05, 0.1);
       }
       return;
     }
     const side = this.outward(run);
-    const room = run.axis === 'x' ? ((a + b) / 2 < this.X0 + this.def.w * 0.62 ? 0 : 1) : side < 0 ? 0 : 1;
+    const room = run.axis === 'x' ? ((a + b) / 2 < this.split ? 0 : 1) : side < 0 ? 0 : 1;
     // Las hojas del eje X se llevan las esquinas; las del eje Z encajan entre ellas.
     const grow = (inner: number): [number, number] => {
       const k = run.axis === 'x' ? inner : -inner;
@@ -575,7 +668,8 @@ export class Building {
     };
     const [ia, ib] = grow(WALL_THICK / 2);
     box(this.mats.innerWall(rooms[room]!), ia, ib, 0, WALL_THICK);
-    if (low) box(skirting, a, b, -side * (WALL_THICK / 2 + 0.008), 0.016, base + 0.05, 0.1);
+    dado(a, b, (-side * WALL_THICK) / 2, -side);
+    if (low) box(skirting, a, b, -side * (WALL_THICK / 2 + 0.008), 0.02, base + 0.05, 0.1);
 
     const outer = side * (WALL_THICK / 2 + SKIN / 2);
     const [oa, ob] = run.axis === 'x' ? grow(FACE) : [ia - 0.14 * Number(ia !== a), ib + 0.14 * Number(ib !== b)];
@@ -612,7 +706,16 @@ export class Building {
     };
     group.position.set(run.axis === 'x' ? center : run.fixed, base, run.axis === 'x' ? run.fixed : center);
 
-    if (opening.kind === 'window') {
+    const shopfront = this.look !== null && base < 0.1;
+    let leaf: THREE.Group | null = null;
+    if (opening.kind === 'window' && shopfront) {
+      // Luna de escaparate: marco y un montante cada metro largo.
+      const panes = Math.max(1, Math.round(len / 1.3));
+      for (const s of [-1, 1]) bar(joinery, 0, mid + s * (h / 2 - 0.035), len, 0.07, 0.12, 0.05);
+      for (let i = 0; i <= panes; i += 1) bar(joinery, (-len / 2 + 0.035) + ((len - 0.07) * i) / panes, mid, 0.07, h, 0.12, 0.05);
+      bar(this.mats.glass, 0, mid, len - 0.08, h - 0.08, 0.012, 0.05).castShadow = false;
+      bar(this.mats.surface('granite'), 0, opening.y0 - 0.02, len, 0.05, 0.34, 0.1);
+    } else if (opening.kind === 'window') {
       // Marco y dos hojas con peinazos.
       const t = 0.06;
       for (const s of [-1, 1]) {
@@ -646,12 +749,20 @@ export class Building {
       else pivot.position.z = -len / 2 + jamb;
       // Las puertas interiores quedan entreabiertas: se ven y se cruzan sin estorbo.
       if (run.inner) pivot.rotation.y = Math.PI * 0.42;
+      // La del local está abierta de par en par en horario de tienda, que es siempre.
+      else if (shopfront) pivot.rotation.y = side * Math.PI * 0.53;
+      else leaf = pivot;
       const paint = run.inner ? this.mats.timber(0x5d8292) : joinery;
       const panel = this.mats.timber(run.inner ? 0x4f7282 : 0x5a3720);
-      bar(paint, leafLen / 2, (h - jamb) / 2, leafLen, h - jamb, 0.045, 0.03, pivot);
+      if (shopfront && !run.inner) {
+        // Puerta acristalada con zócalo.
+        for (const off of [0.06, leafLen - 0.06]) bar(paint, off, (h - jamb) / 2, 0.12, h - jamb, 0.045, 0.03, pivot);
+        for (const [y, height] of [[0.3, 0.6], [h - jamb - 0.07, 0.14]] as const) bar(paint, leafLen / 2, y, leafLen, height, 0.045, 0.03, pivot);
+        bar(this.mats.glass, leafLen / 2, 1.24, leafLen - 0.2, 1.3, 0.012, 0.03, pivot).castShadow = false;
+      } else bar(paint, leafLen / 2, (h - jamb) / 2, leafLen, h - jamb, 0.045, 0.03, pivot);
       const cols = run.inner ? 2 : 2;
       const rows = [[0.12, 0.62], [0.86, 0.5], [1.46, 0.44]] as const;
-      for (let c = 0; c < cols; c += 1) {
+      for (let c = 0; c < (shopfront && !run.inner ? 0 : cols); c += 1) {
         const w = leafLen / cols - 0.12;
         for (const [y, height] of rows) {
           bar(panel, (leafLen / cols) * (c + 0.5), y + height / 2, w, height, 0.07, 0.03, pivot);
@@ -662,12 +773,17 @@ export class Building {
       bar(brass, leafLen - 0.08, 1.02, 0.03, 0.16, 0.1, 0.03, pivot);
       bar(brass, leafLen - 0.12, 1.02, 0.12, 0.025, 0.14, 0.03, pivot);
       if (!run.inner) bar(brass, leafLen / 2, 1.42, 0.1, 0.12, 0.12, 0.03, pivot);
-      group.add(pivot);
+      if (!leaf) group.add(pivot);
     }
 
     if (!run.inner) this.addStonework(bar, group, run, opening, base);
     entry.group.add(group);
     entry.pieces.push({ object: group, ...this.facing(run, opening.a, opening.b), half: 0, cut: false });
+    if (leaf) {
+      leaf.position.add(group.position);
+      this.root.add(leaf);
+      this.leaf = { pivot: leaf, piece: group, open: 0 };
+    }
   }
 
   /** Dos paños fruncidos por dentro del hueco. */
@@ -713,7 +829,8 @@ export class Building {
     for (const s of [-1, 1]) bar(granite, s * (len / 2 + jamb / 2), mid, jamb, h, 0.12, FACE - 0.02);
     bar(granite, 0, opening.y1 + jamb / 2, len + jamb * 2, jamb, 0.13, FACE - 0.02);
 
-    if (front && base < 0.1 && this.def.id % 2 === 1) {
+    // Los locales llevan el suyo a todo lo ancho. Sobre la puerta taparía a quien la fuerza.
+    if (front && base < 0.1 && this.def.id % 2 === 1 && !this.look && !door) {
       // Toldo a rayas con faldón.
       const colors = this.def.id % 4 === 1 ? [0x3f6f97, 0xe9dfca] : [0xa2402f, 0xe9dfca];
       const width = len + 0.8;
@@ -751,7 +868,7 @@ export class Building {
       this.addPots(bar, group, run, width, edge);
     } else {
       bar(granite, 0, opening.y0 - 0.07, len + jamb * 2, 0.12, 0.2, FACE + 0.02);
-      if (base > 0.1) return;
+      if (base > 0.1 || (this.look && run.axis === 'x' && front)) return;
       for (let off = -len / 2 + 0.08; off < len / 2; off += 0.14) bar(iron, off, mid, 0.018, h - 0.02, 0.018, FACE + 0.05);
       for (const k of [0.06, 0.5, 0.94]) bar(iron, 0, opening.y0 + h * k, len + 0.06, 0.03, 0.022, FACE + 0.05);
     }
@@ -801,6 +918,7 @@ export class Building {
 
     if (floor === 0) {
       this.mesh(entry.group, 'clayTile', this.def.w, 0.08, this.def.d, (this.X0 + this.X1) / 2, -0.04, (this.Z0 + this.Z1) / 2, false);
+      if (this.look) layFloor(entry.group, this.mats, this.look.floor, { x0: this.X0, x1: this.X1, z0: this.Z0, z1: this.Z1 });
       return;
     }
 
@@ -905,49 +1023,17 @@ export class Building {
     return mesh;
   }
 
-  /** Letrero del local en la fachada, sobre el escaparate de la planta baja. */
-  private buildShopSign(label: string): void {
+  /** Letrero del local sobre la puerta y el escaparate, y banderola en la esquina. */
+  private buildShopSign(kind: ShopKind): void {
     const parent = this.floors[1]?.group ?? this.root;
-    const w = 3.4;
-    const h = 0.64;
-    const cx = (this.X0 + this.X1) / 2;
-    const y = 2.78;
-    const z = this.Z1 + FACE + 0.1;
-
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, 0.1),
-      this.mats.solid(0x1b1f24, 0.7),
-    );
-    board.position.set(cx, y, z);
-    board.castShadow = true;
-    board.receiveShadow = true;
-    parent.add(board);
-
-    const trim = this.mats.solid(0xd9a441, 0.42, 0.35);
-    const t = 0.045;
-    for (const [tw, th, ox, oy] of [
-      [w + 0.08, t, 0, h / 2 + 0.02],
-      [w + 0.08, t, 0, -h / 2 - 0.02],
-      [t, h + 0.08, -w / 2 - 0.02, 0],
-      [t, h + 0.08, w / 2 + 0.02, 0],
-    ] as const) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(tw, th, 0.13), trim);
-      bar.position.set(cx + ox, y + oy, z + 0.005);
-      parent.add(bar);
-    }
-
-    if (this.def.kind !== 'gunshop') this.buildAwning(parent);
-    if (this.def.kind === 'barber') this.buildBarberPole();
-
-    const texture = shopSignTexture(label);
-    if (texture) {
-      const panel = new THREE.Mesh(
-        new THREE.PlaneGeometry(w - 0.16, h - 0.14),
-        new THREE.MeshStandardMaterial({ map: texture, roughness: 0.7 }),
-      );
-      panel.position.set(cx, y, z + 0.056);
-      parent.add(panel);
-    }
+    const wall = this.Z1 + FACE;
+    const sign = facadeSign(this.mats, kind, Math.min(4.2, this.def.w - 1.7));
+    sign.position.set((this.X0 + this.X1) / 2, 2.83, wall);
+    const blade = bladeSign(this.mats, kind);
+    blade.position.set(this.X1 - 0.36, 3.2, wall);
+    parent.add(sign, blade);
+    if (kind !== 'gunshop') this.buildAwning(parent);
+    if (kind === 'barber') this.buildBarberPole();
   }
 
   /** Cilindro de barbero junto a la puerta. */
@@ -1080,6 +1166,43 @@ export class Building {
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
+  }
+}
+
+/** Solado de un local: baldosa a baldosa o tabla a tabla, sobre la solera. */
+function layFloor(parent: THREE.Object3D, mats: Materials, floor: ShopLook['floor'], room: AbRect): void {
+  const lay = (mat: THREE.Material, x0: number, z0: number, x1: number, z1: number, y: number, turn = 0): void => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat);
+    mesh.rotation.set(-Math.PI / 2, 0, turn);
+    mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  };
+  const across = Math.round((room.x1 - room.x0) / floor.size);
+  const w = (room.x1 - room.x0) / across;
+  if (floor.kind === 'boards') {
+    // Tablas de ancho parejo y largo desigual, a junta perdida.
+    for (let i = 0; i < across; i += 1) {
+      let z = room.z0;
+      for (let k = 0; z < room.z1 - 0.01; k += 1) {
+        const end = Math.min(room.z1, z + 1.1 + ((i * 7 + k * 5) % 6) * 0.24);
+        lay(mats.timber(floor.tones[(i * 3 + k * 2) % floor.tones.length]!, 0.5), room.x0 + i * w, z, room.x0 + (i + 1) * w - 0.008, end - 0.008, 0.004);
+        z = end;
+      }
+    }
+    return;
+  }
+  const along = Math.round((room.z1 - room.z0) / floor.size);
+  const d = (room.z1 - room.z0) / along;
+  for (let i = 0; i < across; i += 1) {
+    for (let j = 0; j < along; j += 1) {
+      const x = room.x0 + i * w;
+      const z = room.z0 + j * d;
+      lay(mats.solid(floor.tones[(i + j) % 2]!, 0.42), x, z, x + w - 0.008, z + d - 0.008, 0.004);
+      // Baldosa hidráulica: un rombo en cada cruce.
+      const inlay = floor.tones[2];
+      if (inlay !== undefined && i > 0 && j > 0) lay(mats.solid(inlay, 0.42), x - w * 0.2, z - d * 0.2, x + w * 0.2, z + d * 0.2, 0.007, Math.PI / 4);
+    }
   }
 }
 

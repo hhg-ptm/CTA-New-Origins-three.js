@@ -9,6 +9,7 @@ vi.mock('../render/textures', async () => {
 import { FLOOR_M, PLAYER } from '../config';
 import { Materials } from '../render/materials';
 import { Building, localToWorld, type BuildingDef } from './building';
+import { isShop } from './shops';
 import { World } from './world';
 import { PROTOTIPO } from './zones/prototipo';
 
@@ -136,6 +137,68 @@ describe('Building & Furniture', () => {
     for (const { object, piece } of hung) expect(seen(object)).toBe(seen(piece));
   }, 20_000);
 
+  it('en cada local cabe todo lo que se ha previsto y se llega al mostrador y a la escalera', () => {
+    const world = open();
+    const shops = [4, 6, 7, 8, 9].map((id) => world.buildings.find((b) => b.def.id === id)!);
+    for (const shop of shops) {
+      const { def } = shop;
+      for (const floor of shop.floors) expect(floor.furniture.userData.missed, `${def.name} ${floor.group.name}`).toEqual([]);
+      // De la puerta al mostrador, y rodeándolo hasta la escalera.
+      const free = (x: number, z: number): boolean => {
+        const p = localToWorld(def, def.x0 + x, def.z0 + z);
+        return !shop.collide(p.x, p.z, PLAYER.radius, 0);
+      };
+      const step = 0.1;
+      const seen = new Set<string>();
+      const queue: [number, number][] = [[16, Math.round((def.d - 0.5) / step)]];
+      while (queue.length > 0) {
+        const [i, j] = queue.pop()!;
+        const key = `${i},${j}`;
+        if (seen.has(key) || i < 0 || j < 0 || i * step > def.w || j * step > def.d || !free(i * step, j * step)) continue;
+        seen.add(key);
+        queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+      }
+      expect(seen.has('16,30'), `mostrador de ${def.name}`).toBe(true);
+      expect(seen.has('5,14'), `escalera de ${def.name}`).toBe(true);
+      // Y al fondo de la sala, en el rincón de detrás del tabique.
+      expect([...seen].some((key) => { const [i, j] = key.split(',').map(Number); return i! * step > def.w * 0.62 + 0.3 && j! * step < 2.4; }), `rincón de ${def.name}`).toBe(true);
+    }
+  }, 20_000);
+
+  it('las casas están cerradas con llave por fuera, pero de dentro se sale', () => {
+    const world = new World(new Materials(), PROTOTIPO);
+    const quiet = (): void => {};
+    for (const house of world.buildings) {
+      const home = !isShop(house.def.kind);
+      expect(house.locked).toBe(home);
+      const street = { ...house.doorstep(0.55), floor: 0 };
+      const hall = { ...house.doorstep(-0.6), floor: 0 };
+      expect(world.lockedAt(street.x, street.z, 0)).toBe(home ? house : null);
+      if (!home) continue;
+      // Desde la acera no cede aunque se insista; los vecinos no la notan.
+      for (let i = 0; i < 60; i += 1) world.updateDoors(1 / 30, street, [], quiet);
+      const sill = house.doorstep(0.2);
+      expect(world.lockBlocks(sill.x, sill.z, PLAYER.radius, 0)).toBe(true);
+      expect(world.collide(sill.x, sill.z, PLAYER.radius, 0)).toBe(false);
+      // Un vecino que llega la abre, y detrás de él se puede pasar.
+      for (let i = 0; i < 30; i += 1) world.updateDoors(1 / 30, null, [{ ...house.doorstep(0.3), floor: 0, active: true }], quiet);
+      expect(world.lockBlocks(sill.x, sill.z, PLAYER.radius, 0)).toBe(false);
+      for (let i = 0; i < 30; i += 1) world.updateDoors(1 / 30, null, [], quiet);
+      expect(world.doorBlocks(sill.x, sill.z, PLAYER.radius, 0)).toBe(true);
+      // De dentro afuera se abre sola y sigue abierta mientras se cruza el umbral.
+      for (let i = 0; i < 30; i += 1) world.updateDoors(1 / 30, hall, [], quiet);
+      expect(house.locked).toBe(false);
+      for (let out = -0.6; out < 0.6; out += 0.05) {
+        const p = { ...house.doorstep(out), floor: 0 };
+        world.updateDoors(1 / 30, p, [], quiet);
+        expect(world.lockBlocks(p.x, p.z, PLAYER.radius, 0)).toBe(false);
+      }
+      // Al irse lejos vuelve a tener llave.
+      world.updateDoors(1 / 30, { x: house.door.x + 45, z: house.door.z, floor: 0 }, [], quiet);
+      expect(house.locked).toBe(true);
+    }
+  }, 20_000);
+
   it('ni cuadros ni espejos tapan una ventana', () => {
     const world = open();
     let seen = 0;
@@ -143,6 +206,8 @@ describe('Building & Furniture', () => {
       const b = world.buildingAt(x, z)!;
       const window = b.def.z0 + b.def.d * 0.45 + 0.5;
       for (let floor = 0; floor < b.def.floors; floor += 1) {
+        // La armería no tiene ventanas a los lados.
+        if (floor === 0 && b.def.kind === 'gunshop') continue;
         for (const { object } of b.hangings(floor)) {
           if (!object.name) continue;
           seen += 1;

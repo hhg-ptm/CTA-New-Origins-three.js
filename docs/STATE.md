@@ -134,6 +134,20 @@ ortográfica) ya no existe.
 - **Dinero de pruebas:** se empieza con 1 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
   normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
 
+- Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
+  iluminan. El interior se ve por el escaparate.
+- Cada local tiene su sala abierta, colores, suelo y muebles (`src/world/shopfit.ts`), con almacén arriba. Una
+  prueba comprueba que todo cabe y que se llega al mostrador, a la escalera y al fondo.
+
+### Puertas de las casas
+
+- Las casas están cerradas con llave; las tiendas, abiertas. Con `F` se fuerza la cerradura
+  (`src/game/lock.ts`): hay que pulsar cuando la aguja pasa por la muesca, tres veces (cuatro en casas de tres
+  plantas). Al tercer fallo se parte la ganzúa y hay que esperar 3 s. Moverse, `Esc` o recibir daño lo cancela.
+- Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
+- Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
+  40 m la casa vuelve a quedar cerrada. Las balas no atraviesan una puerta cerrada.
+
 ### Coches patrulla
 
 - `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso con luces y sirena, se baja y vuelve
@@ -219,7 +233,7 @@ al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 **Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
 las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
 
-133 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+138 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -240,7 +254,7 @@ las lejanas ya no se calculan. La gráfica admite un número limitado: habrá qu
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- La armería conserva parte de sus muebles anteriores, más simples.
+- Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 945 kB (274 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 1150 kB (352 kB comprimido) y Vite avisa por pasar de 500 kB.
