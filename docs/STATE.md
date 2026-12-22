@@ -13,7 +13,7 @@ ortográfica) ya no existe.
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
-4. Funciones: vallar y segundo coche. Peatones, policía y daños del coche, adelantados.
+4. Funciones: vallar. Peatones, policía, daños del coche y tráfico, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
 6. Misión corta.
 
@@ -78,6 +78,20 @@ ortográfica) ya no existe.
   nueve balas de pistola en el motor lo incendian; a los 6 s explota y hiere a quien esté a
   menos de 6 m. Sale otro coche al alejarse 26 m pasados 40 s, o con `P`.
 
+### Tráfico
+
+- Cuatro coches circulan solos (`src/game/traffic.ts`), con menos por la noche. Las calles son una
+  red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
+  tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
+- Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
+- Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado y dan
+  marcha atrás si se enganchan. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+- `F` saca al conductor y roba el coche. Es un robo con testigos, y el dueño huye o se encara.
+- Un coche abandonado o quemado vuelve a circular, con otra persona, cuando nadie lo ve.
+- Los golpes entre coches dañan a los dos. Los atropellos ajenos no cuentan como delito del jugador.
+- Solo atropella el morro (o la trasera, marcha atrás); el costado empuja hacia fuera.
+- Los vecinos ya no se paran a charlar ni a mirar el móvil en la calzada.
+
 ### Policía, heridas y atropellos
 
 - Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
@@ -112,7 +126,7 @@ ortográfica) ya no existe.
 - Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
   puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
   casi todos se recogen.
-- El coche parado cuenta como obstáculo en las rutas (`PathGrid.obstacle`). Quien lleva 0,8 s sin
+- Los coches parados cuentan como obstáculos en las rutas (`PathGrid.obstacles`). Quien lleva 0,8 s sin
   avanzar busca un hueco libre y, a la tercera, cambia de plan.
 - El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), atracar con un arma (`F`) y
   tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
@@ -151,8 +165,14 @@ Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez
 Con interior del coche y vecinos distintos, el portátil estaba **con batería**: 14,5 a 14,7 ms de
 mediana, frente a 13,7 a 14,7 ms del commit anterior en las mismas condiciones. Falta repetirlo enchufado.
 
-84 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
-`docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/` y `docs/evidence/coche/`.
+Con tráfico, otra vez **con batería** y el portátil más lento que en la medida anterior: 19,4 ms de
+media con cuatro coches y 17,9 ms sin ellos, en la misma sesión. El tráfico añade alrededor de 1,5 ms
+y unas 80 llamadas de dibujo. **En esas condiciones no se llega a 60 FPS, ni con tráfico ni sin él;**
+falta medirlo enchufado. `__cta.traffic(false)` lo quita para comparar.
+
+92 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+`docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/`,
+`docs/evidence/coche/` y `docs/evidence/trafico/`.
 
 ## Problemas conocidos
 
@@ -165,6 +185,8 @@ mediana, frente a 13,7 a 14,7 ms del commit anterior en las mismas condiciones. 
 - El reciclado de vecinos lejanos está probado con pruebas, no en un mapa grande de verdad.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
+- Los coches no llevan los faros encendidos de noche y son todos del mismo modelo.
+- Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.

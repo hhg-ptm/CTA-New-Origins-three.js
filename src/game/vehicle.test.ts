@@ -10,7 +10,7 @@ import type { CollisionWorld } from '../player/player';
 import { Materials } from '../render/materials';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
-import { footCollisionWorld, Vehicle } from './vehicle';
+import { footCollisionWorld, NUDGE, Vehicle } from './vehicle';
 
 /** Mundo mínimo con un muro infinito en z = wallZ (ocupa z < wallZ). */
 function wallAt(wallZ: number): CollisionWorld {
@@ -218,5 +218,19 @@ describe('Vehicle', () => {
     car.settle(world);
     for (let i = 0; i < 120; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 0, steer: 0 }, world);
     expect(car.z).toBeCloseTo(3, 3);
+  });
+
+  it('atropella con el morro, pero el costado solo empuja hacia fuera', () => {
+    const free: CollisionWorld = { collide: () => false, groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0 };
+    const hit = (x: number, z: number) => {
+      const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+      car.speed = 6;
+      return car.update(1 / 60, { throttle: 1, steer: 0, boost: false, brake: false }, free, [{ x, z, active: true }])[0]!;
+    };
+    expect(hit(0.3, 2.2).impact).toBeGreaterThan(5);
+    const flank = hit(0.9, -0.5);
+    expect(flank.impact).toBeLessThanOrEqual(NUDGE);
+    expect(flank.vx).toBeGreaterThan(0);
+    expect(Math.abs(flank.vz)).toBeLessThan(0.01);
   });
 });

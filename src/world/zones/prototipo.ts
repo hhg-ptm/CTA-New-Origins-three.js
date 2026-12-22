@@ -58,8 +58,14 @@ export const PROTOTIPO: ZoneDef = {
   id: 'prototipo',
   bounds: { x0: -31, z0: -23, x1: 31, z1: 20 },
   spawn: { x: 1, z: -2 },
-  // En la calle norte, a la vista desde la placita.
-  car: { x: 2.5, z: -10.6, heading: Math.PI / 2 },
+  // Aparcado junto a la acera de la calle norte, a la vista desde la placita.
+  car: { x: 5.2, z: -12.2, heading: Math.PI / 2 },
+  // Circuito de sentido único: norte, este, sur y oeste.
+  roads: {
+    nodes: [{ x: -19.6, z: -9.8 }, { x: 19.6, z: -9.8 }, { x: 19.6, z: 15.7 }, { x: -19.6, z: 15.7 }],
+    links: [{ from: 0, to: 1 }, { from: 1, to: 2, speed: 4.5 }, { from: 2, to: 3 }, { from: 3, to: 0, speed: 4.5 }],
+  },
+  traffic: 4,
   terrain: gridFromFunction(-56, -48, 56, 48, 0.5, prototypeHeight),
   steps: [{ x: 0, z: 6, angle: 0, width: 6, length: 6, yTop: HIGH, yBottom: 0, count: 20 }],
   surfaces: [
@@ -116,7 +122,7 @@ export const PROTOTIPO: ZoneDef = {
   policeEntries: [{ x: -20.5, z: -10.5 }, { x: 20.5, z: -10.5 }, { x: -20.5, z: 15.7 }, { x: 20.5, z: 15.7 }],
   population: 14,
   npcs: [
-    { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -8.7 }, { x: 14, z: -8.7 }] },
+    { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -8.1 }, { x: 13, z: -8.1 }] },
     {
       id: 4,
       role: 'clerk',

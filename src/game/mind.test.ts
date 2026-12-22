@@ -284,7 +284,7 @@ describe('Gente de la calle', () => {
     const car = new Vehicle({ x: 2.5, z: -10.6, heading: Math.PI / 2 });
     const solid = footCollisionWorld(world, car);
     const route = new PathGrid(world, world.zone.bounds);
-    route.obstacle = car;
+    route.obstacles = [car];
     /** Lleva a alguien de un punto a otro y cuenta lo que tarda y lo que pasa parado. */
     const trip = (from: { x: number; z: number }, to: { x: number; z: number }, paths = route) => {
       const npcs = new NpcManager();
@@ -370,7 +370,7 @@ describe('Gente de la calle', () => {
     Object.assign(p, { x: -9, z: -10.5, inCar: true, car: { x: -9, z: -10.5, heading: Math.PI / 2, speed: 6 } });
     run(1);
     expect(a.z).toBeGreaterThan(-9.2);
-    p.car = undefined;
+    p.cars = [];
     run(2);
     expect(a.z).toBeLessThan(-9.2);
     put(a, 0, -10.5);

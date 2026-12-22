@@ -31,6 +31,7 @@ import { PathGrid } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
 import { NpcView } from './game/npcView';
+import { Traffic, type PlayerBody } from './game/traffic';
 import { BLAST_M, DRIVER_SEAT, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
@@ -275,19 +276,94 @@ new GLTFLoader().load(
   undefined,
   (error) => console.error('No se pudo cargar el personaje:', error),
 );
-const vehicle = new Vehicle(world.zone.car);
-let wear: CarWear | null = null;
+/** Coche propio, aparcado en su plaza al empezar. */
+const homeCar = new Vehicle(world.zone.car);
+/** El que lleva el jugador, o el último que llevó. */
+let vehicle = homeCar;
+
+/** Estado de cada coche que no hace falta para moverlo: chapa, humo y restos. */
+interface Care {
+  wear: CarWear | null;
+  smoke: number;
+  wreck: number;
+  /** Lo ha tiroteado el jugador. */
+  shot: boolean;
+}
+const cares = new Map<Vehicle, Care>();
+function careOf(car: Vehicle): Care {
+  let care = cares.get(car);
+  if (!care) {
+    care = { wear: null, smoke: 0, wreck: 0, shot: false };
+    cares.set(car, care);
+  }
+  return care;
+}
+/** Los daños visibles se preparan con el primer golpe: la mayoría nunca los usa. */
+function wearOf(car: Vehicle): CarWear | null {
+  const care = careOf(car);
+  if (!care.wear && car.body.children.length > 0) care.wear = new CarWear(car.body, car.root);
+  return care.wear;
+}
+
+const PAINTS = [0x8c2f2a, 0xc9c4b6, 0x3d5a3f, 0xb98a2e, 0x4a4f58, 0x7a8fa3, 0x5a2f45] as const;
+const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => fleet, {
+  honk(car) {
+    sound.play('horn', car, { gain: 0.45, reach: 26 });
+    crowd.honked(car.x, car.z, car.heading, false);
+  },
+  bail(driver, car) {
+    npcs.adopt(driver);
+    crowd.ousted(driver, player.position.x, player.position.z, car === vehicle);
+    sound.play('doorOpen', car, { gain: 0.5 });
+  },
+  struck: (hits, car) => struckByTraffic(hits, car),
+  crashed: (car) => crashCar(car, false),
+  hidden: (x, z) => unseen(x, z),
+  renew(car, at) {
+    // Si era el último del jugador, vuelve a contar el suyo.
+    if (car === vehicle) vehicle = homeCar;
+    car.renew(at);
+    car.settle(world);
+    careOf(car).wear?.repair();
+    Object.assign(careOf(car), { smoke: 0, wreck: 0, shot: false });
+  },
+});
+/** Se apaga solo para medir lo que cuesta. */
+let trafficOn = true;
+/** Todos los coches que hay en la calle. */
+let fleet: readonly Vehicle[] = [homeCar];
+function countFleet(): void {
+  fleet = [homeCar, ...traffic.cars.filter((t) => t.out).map((t) => t.car)];
+}
+
 new GLTFLoader().load(`${import.meta.env.BASE_URL}models/compact-car.glb`, (gltf) => {
-  vehicle.attachModel(gltf.scene, 0x2f5668);
-  wear = new CarWear(vehicle.body, vehicle.root);
+  homeCar.attachModel(gltf.scene, 0x2f5668);
+  traffic.cars.forEach(({ car }, i) => car.attachModel(gltf.scene, PAINTS[i % PAINTS.length]!));
+  wearOf(homeCar);
   renderer.shadowMap.needsUpdate = true;
 });
-vehicle.settle(world);
-scene.add(vehicle.root);
-const footWorld = footCollisionWorld(world, vehicle);
+homeCar.settle(world);
+scene.add(homeCar.root, ...traffic.cars.map((t) => t.car.root));
+
 /** Parado estorba a la gente aunque lleve conductor; en marcha, se apartan. */
-const carStopped = (): boolean => !vehicle.occupied || Math.abs(vehicle.speed) < 0.5;
-const crowdWorld = footCollisionWorld(world, vehicle, carStopped);
+const carStopped = (car: Vehicle): boolean => Math.abs(car.speed) < 0.5;
+/** Para balas y miradas cuenta cualquier coche menos el del jugador. */
+const footWorld = footCollisionWorld(world, () => fleet);
+/** A pie no se choca con uno en marcha: atropella. */
+const strollWorld = footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car));
+const crowdWorld = footCollisionWorld(world, () => fleet, carStopped);
+
+const seenAt = new THREE.Vector3();
+/** Fuera del encuadre y no pegado al jugador. */
+function unseen(x: number, z: number): boolean {
+  if (Math.hypot(x - player.position.x, z - player.position.z) < 12) return false;
+  const y = world.groundAt(x, z);
+  for (const [ox, oy, oz] of [[0, 0.7, 0], [2.4, 0.7, 0], [-2.4, 0.7, 0], [0, 0.7, 2.4], [0, 0.7, -2.4]] as const) {
+    seenAt.set(x + ox, y + oy, z + oz).project(activeCamera());
+    if (Math.abs(seenAt.x) < 1.05 && Math.abs(seenAt.y) < 1.05 && seenAt.z < 1) return false;
+  }
+  return true;
+}
 
 // ------------------------------------------------------------ sistemas juego
 
@@ -457,7 +533,13 @@ function aimDirection(): { dx: number; dz: number } {
   raycaster.setFromCamera(pointerNdc, iso.camera);
   aimPlane.constant = -(player.position.y + 0.95);
   // Sobre el coche se apunta a la chapa, la luna o la rueda que hay bajo el cursor.
-  aimedCar = arsenal.equippedId === null || vehicle.occupied ? null : vehicle.pick(raycaster.ray);
+  aimedCar = null;
+  if (arsenal.equippedId !== null && !vehicle.occupied) {
+    for (const car of fleet) {
+      const at = car.pick(raycaster.ray);
+      if (at && (!aimedCar || at.distanceTo(raycaster.ray.origin) < aimedCar.distanceTo(raycaster.ray.origin))) aimedCar = at;
+    }
+  }
   const hit = aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
   if (hit) {
     const dx = hit.x - player.position.x;
@@ -502,13 +584,14 @@ function surfaceOf(material: THREE.MeshStandardMaterial): Surface {
   return kind === 'soil' || kind === 'grass' ? 'earth' : 'stone';
 }
 
-/** Bala contra el coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
-function shootCar(damage: number): boolean {
+/** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
+function shootCar(car: Vehicle, damage: number): boolean {
+  const wear = wearOf(car);
   bulletRay.set(muzzleAt, shotDir);
   bulletRay.near = 0;
   bulletRay.far = 45;
   let touched = false;
-  for (const hit of bulletRay.intersectObjects(bulletTargets(vehicle.root, []), false)) {
+  for (const hit of bulletRay.intersectObjects(bulletTargets(car.root, []), false)) {
     if (!hit.face) continue;
     const mesh = hit.object as THREE.Mesh;
     hitNormal.copy(hit.face.normal).transformDirection(mesh.matrixWorld);
@@ -517,15 +600,15 @@ function shootCar(damage: number): boolean {
     touched = true;
     const glass = mesh.name.startsWith('Glass');
     const lamp = mesh.name.startsWith('Lamp');
-    const tyre = vehicle.tyreOf(mesh);
-    const local = vehicle.root.worldToLocal(hit.point.clone());
+    const tyre = car.tyreOf(mesh);
+    const local = car.root.worldToLocal(hit.point.clone());
     fx.impact(hit.point, hitNormal, glass || lamp ? 'glass' : 'metal', PLAIN, null);
     if ((glass || lamp) && wear?.smash(mesh, hit.point)) {
       fx.shatter(hit.point, hitNormal, glass ? 24 : 9);
       sound.play('hitGlass', hit.point, { gain: 0.8 });
     }
-    if (tyre >= 0 && !vehicle.flat[tyre]) for (let i = 0; i < 5; i += 1) fx.smoke(hit.point, 0, 0.35);
-    vehicle.shot(tyre >= 0 ? 'tyre' : glass ? 'glass' : lamp ? 'lamp' : 'body', local.z, damage, tyre);
+    if (tyre >= 0 && !car.flat[tyre]) for (let i = 0; i < 5; i += 1) fx.smoke(hit.point, 0, 0.35);
+    car.shot(tyre >= 0 ? 'tyre' : glass ? 'glass' : lamp ? 'lamp' : 'body', local.z, damage, tyre);
     if (glass) continue;
     if (tyre < 0 && !lamp) wear?.hole(hit.point, hitNormal);
     break;
@@ -535,72 +618,100 @@ function shootCar(damage: number): boolean {
 
 /** Humo, fuego y explosión del coche, lo conduzca alguien o no. */
 const carSpot = new THREE.Vector3();
-let smokeWait = 0;
-let wreckAge = 0;
-function updateCarState(dt: number): void {
-  const onEngine = (): THREE.Vector3 => vehicle.root.localToWorld(carSpot.set((Math.random() - 0.5) * 0.7, 0.92, 1.1 + Math.random() * 0.5));
-  smokeWait -= dt;
-  if (vehicle.wrecked) {
-    wreckAge += dt;
-    if (wreckAge < 25 && smokeWait <= 0) {
-      smokeWait = 0.045 + wreckAge * 0.012;
+function updateCarState(car: Vehicle, dt: number): void {
+  const care = careOf(car);
+  const onEngine = (): THREE.Vector3 => car.root.localToWorld(carSpot.set((Math.random() - 0.5) * 0.7, 0.92, 1.1 + Math.random() * 0.5));
+  care.smoke -= dt;
+  if (car.wrecked) {
+    care.wreck += dt;
+    if (care.wreck < 25 && care.smoke <= 0) {
+      care.smoke = 0.045 + care.wreck * 0.012;
       if (Math.random() < 0.6) fx.smoke(onEngine().setY(carSpot.y + 0.5), 0.95, 1.6);
-      if (wreckAge < 14) fx.flame(vehicle.root.localToWorld(carSpot.set((Math.random() - 0.5) * 1.1, 1, (Math.random() - 0.5) * 2.8)), 1.35 * Math.max(0.4, 1 - wreckAge / 16));
+      if (care.wreck < 14) fx.flame(car.root.localToWorld(carSpot.set((Math.random() - 0.5) * 1.1, 1, (Math.random() - 0.5) * 2.8)), 1.35 * Math.max(0.4, 1 - care.wreck / 16));
     }
     // El siniestro se retira cuando nadie lo mira.
-    if (wreckAge > 40 && Math.hypot(player.position.x - vehicle.x, player.position.z - vehicle.z) > 26) newCar();
+    if (car === homeCar && care.wreck > 40 && Math.hypot(player.position.x - car.x, player.position.z - car.z) > 26) newCar();
     return;
   }
-  if (vehicle.fuse >= 0) {
-    if (smokeWait <= 0) {
-      smokeWait = 0.045;
-      fx.flame(onEngine(), 0.6 + (1 - vehicle.fuse / 6) * 0.8);
+  if (car.fuse >= 0) {
+    if (care.smoke <= 0) {
+      care.smoke = 0.045;
+      fx.flame(onEngine(), 0.6 + (1 - car.fuse / 6) * 0.8);
       if (Math.random() < 0.6) fx.smoke(onEngine().setY(carSpot.y + 0.6), 0.95, 1.3);
     }
-  } else if (vehicle.health < 55 && smokeWait <= 0) {
-    const bad = 1 - vehicle.health / 55;
-    smokeWait = 0.3 - bad * 0.2;
+  } else if (car.health < 55 && care.smoke <= 0) {
+    const bad = 1 - car.health / 55;
+    care.smoke = 0.3 - bad * 0.2;
     fx.smoke(onEngine(), bad * 0.85, 0.6 + bad * 0.6);
   }
-  if (vehicle.burn(dt)) explodeCar();
+  if (car.burn(dt)) explodeCar(car);
 }
 
-function explodeCar(): void {
-  wreckAge = 0;
-  carSpot.set(vehicle.x, vehicle.y + 0.8, vehicle.z);
+function explodeCar(car: Vehicle): void {
+  const care = careOf(car);
+  care.wreck = 0;
+  carSpot.set(car.x, car.y + 0.8, car.z);
   fx.blast(carSpot);
-  wear?.burnOut();
-  sound.play('shotgun', vehicle, { gain: 1, rate: 0.45, reach: 45 });
-  sound.play('crash', vehicle, { gain: 1, rate: 0.7, reach: 45 });
-  kickCamera(0.35, 0.3, 0.3);
-  const inside = vehicle.occupied;
+  wearOf(car)?.burnOut();
+  sound.play('shotgun', car, { gain: 1, rate: 0.45, reach: 45 });
+  sound.play('crash', car, { gain: 1, rate: 0.7, reach: 45 });
+  if (Math.hypot(car.x - player.position.x, car.z - player.position.z) < 18) kickCamera(0.35, 0.3, 0.3);
+  const inside = car.occupied;
   for (const a of npcs.agents) {
-    const far = Math.hypot(a.x - vehicle.x, a.z - vehicle.z);
+    const far = Math.hypot(a.x - car.x, a.z - car.z);
     if (!a.active || !a.alive || a.floor !== 0 || far > BLAST_M) continue;
     const push = 9 * (1 - far / BLAST_M) + 2;
-    npcs.runOver(a, 130 * (1 - far / BLAST_M), ((a.x - vehicle.x) / (far || 1)) * push, ((a.z - vehicle.z) / (far || 1)) * push);
+    npcs.runOver(a, 130 * (1 - far / BLAST_M), ((a.x - car.x) / (far || 1)) * push, ((a.z - car.z) / (far || 1)) * push);
   }
-  const dx = player.position.x - vehicle.x;
-  const dz = player.position.z - vehicle.z;
+  const dx = player.position.x - car.x;
+  const dz = player.position.z - car.z;
   const far = Math.hypot(dx, dz);
   if (inside) hurtPlayer(MAX_HEALTH, 0, 1);
   else if (far < BLAST_M && player.floor === 0) hurtPlayer(120 * (1 - far / BLAST_M), dx / (far || 1), dz / (far || 1));
-  crowd.gunshot(vehicle.x, vehicle.z);
-  if (carShotByPlayer) commit('vandalism', vehicle.x, vehicle.z, 26, true);
-  carShotByPlayer = false;
+  crowd.gunshot(car.x, car.z);
+  traffic.alarm(car.x, car.z);
+  for (const other of fleet) {
+    const gap = Math.hypot(other.x - car.x, other.z - car.z);
+    if (other !== car && gap < BLAST_M) other.hurt(70 * (1 - gap / BLAST_M) + 15);
+  }
+  if (care.shot) commit('vandalism', car.x, car.z, 26, true);
+  care.shot = false;
 }
-let carShotByPlayer = false;
 
 /** Coche nuevo en su plaza. */
 function newCar(): void {
-  vehicle.renew(world.zone.car);
-  vehicle.settle(world);
-  wear?.repair();
+  homeCar.renew(world.zone.car);
+  homeCar.settle(world);
+  const care = careOf(homeCar);
+  care.wear?.repair();
+  Object.assign(care, { smoke: 0, wreck: 0, shot: false });
+}
+
+/** Choque de un coche contra algo: chapa, faros y, si era otro coche, también el otro. */
+function crashCar(car: Vehicle, mine: boolean): void {
+  sound.play('crash', car, { gain: Math.min(1, car.crash / 8) });
+  const force = Math.min(1, (car.crash - 1.5) / 8);
+  const way = Math.sign(car.crashZ) || 1;
+  const crumple = (one: Vehicle, x: number, z: number, to: number): void => {
+    one.hurt(force * 26);
+    const broken = wearOf(one)?.dent(x, 0.58, z, to, force) ?? [];
+    if (broken.length > 0) fx.shatter(one.root.localToWorld(shotEnd.set(x, 0.62, -to * 2)), hitNormal.set(0, 0.2, 0), 14);
+  };
+  crumple(car, car.crashX, car.crashZ, -way);
+  if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
+  car.root.updateWorldMatrix(true, false);
+  const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * 2.3));
+  const other = fleet.find((c) => c !== car && c.collides(at.x, at.z, 0.35));
+  if (!other) return;
+  other.root.updateWorldMatrix(true, false);
+  const spot = other.root.worldToLocal(at);
+  crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -1.9, 1.9), spot.z > 0 ? -1 : 1);
+  if (mine) traffic.bumped(other, force);
 }
 
 /** Balas, impactos y sangre de un disparo ya resuelto. */
 function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null = null): void {
-  const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, bulletTargets(vehicle.root, [])) : [];
+  const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, []) : [];
   // Con ocho perdigones bastan unos pocos golpes.
   let heard = 0;
   const impact = (name: SoundName): void => {
@@ -615,11 +726,15 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       impact('hitBody');
       continue;
     }
-    if (pellet.hitWall && vehicle.collides(pellet.endX, pellet.endZ, 0.3)) {
+    const struckCar = pellet.hitWall ? fleet.find((car) => car.collides(pellet.endX, pellet.endZ, 0.3)) : undefined;
+    if (struckCar) {
       // Hacia la altura a la que se apuntaba, con la dispersión del disparo.
       const reach = carAt ? Math.hypot(carAt.x - muzzleAt.x, carAt.z - muzzleAt.z) : pellet.distance;
       shotDir.set(pellet.dx * reach, (carAt?.y ?? shotEnd.y - 0.35) - muzzleAt.y, pellet.dz * reach).normalize();
-      if (shootCar(damage)) {
+      if (shootCar(struckCar, damage)) {
+        // Solo los disparos del jugador hacen daño aquí.
+        if (damage > 0) careOf(struckCar).shot = true;
+        if (damage > 0) traffic.alarm(struckCar.x, struckCar.z, 2);
         impact('hitMetal');
         fx.tracer(muzzleAt, shotEnd);
         continue;
@@ -863,7 +978,7 @@ function policeShot(officer: NpcAgent): void {
   if (vehicle.occupied) {
     // La chapa para dos de cada tres balas.
     shotDir.set(rx * reach, vehicle.y + 0.35 + Math.random() * 0.85 - muzzleAt.y, rz * reach).normalize();
-    if (!shootCar(POLICE_DAMAGE * 1.6)) fx.impact(shotEnd, hitNormal.set(-rx, 0, -rz), 'metal', PLAIN, null);
+    if (!shootCar(vehicle, POLICE_DAMAGE * 1.6)) fx.impact(shotEnd, hitNormal.set(-rx, 0, -rz), 'metal', PLAIN, null);
     fx.tracer(muzzleAt, shotEnd);
     sound.play('hitMetal', shotEnd, { gain: 0.7 });
     if (Math.random() < 0.34) hurtPlayer(POLICE_DAMAGE, rx, rz);
@@ -944,7 +1059,7 @@ function freshStart(): void {
     vehicle.occupied = false;
     vehicle.speed = 0;
   }
-  if (vehicle.wrecked || vehicle.fuse >= 0) newCar();
+  if (homeCar.wrecked || homeCar.fuse >= 0) newCar();
   force.standDown();
   npcs.replaceFallen();
   crowd.settle();
@@ -986,6 +1101,38 @@ function runOver(hits: readonly Struck<NpcAgent>[]): void {
     kickCamera(Math.min(0.3, impact * 0.03), vx / len, vz / len);
     commit(who.role === 'police' ? 'police_assault' : 'run_over', who.x, who.z, 14);
     crowd.violence(who.x, who.z, 14, who);
+  }
+}
+
+/** Atropellos de los coches que van por su cuenta: no son culpa del jugador. */
+function struckByTraffic(hits: readonly Struck<NpcAgent | PlayerBody>[], car: Vehicle): void {
+  for (const { who, impact, vx, vz } of hits) {
+    const len = Math.hypot(vx, vz) || 1;
+    const dx = vx / len;
+    const dz = vz / len;
+    if (who.id === -1) {
+      if (impact > NUDGE) {
+        sound.play('carHit', null, { gain: Math.min(1, 0.3 + impact * 0.08) });
+        // Un golpe por atropello, no uno por fotograma.
+        if (sinceHurt > 0.8) hurtPlayer((impact - 1) * 11, dx, dz);
+      }
+      const x = player.position.x + dx * 0.09;
+      const z = player.position.z + dz * 0.09;
+      if (!world.collide(x, z, 0.3, 0) && Math.abs(world.groundAt(x, z) - player.position.y) < 0.4) {
+        player.position.x = x;
+        player.position.z = z;
+      }
+      continue;
+    }
+    const a = who as NpcAgent;
+    if (impact <= NUDGE) {
+      npcs.shove(a, dx * 0.06, dz * 0.06, world);
+      continue;
+    }
+    a.accident = true;
+    npcs.runOver(a, (impact - 1) * 11, vx, vz);
+    sound.play('carHit', a, { gain: Math.min(1, 0.3 + impact * 0.08) });
+    traffic.alarm(car.x, car.z, 1);
   }
 }
 
@@ -1204,7 +1351,7 @@ function interact(): void {
     rob();
     return;
   }
-  if (vehicle.canEnter(px, pz)) {
+  if (carAtHand(px, pz)) {
     toggleVehicle();
     return;
   }
@@ -1289,9 +1436,7 @@ function tryAttack(held = false): void {
   player.muzzleWorld(muzzleAt);
   fx.shot(muzzleAt, dirX, dirZ, power);
   fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
-  const before = vehicle.health;
   showShot(outcome, weapon.damage, aimedCar);
-  if (vehicle.health < before) carShotByPlayer = true;
   kickCamera(0.03 + power * 0.035, dirX, dirZ);
   let hits = 0;
   let victim: NpcAgent | null = null;
@@ -1304,7 +1449,22 @@ function tryAttack(held = false): void {
   commit('gunfire', px, pz, 22, true);
   if (hits > 0) reportAssault(victim, px, pz);
   crowd.gunshot(px, pz);
+  traffic.alarm(px, pz);
   refreshHudNow();
+}
+
+/** Coche al que se puede subir: el más cercano, vacío o con alguien a quien sacar. */
+function carAtHand(px: number, pz: number): Vehicle | null {
+  let best: Vehicle | null = null;
+  let closest = 3.4;
+  for (const car of fleet) {
+    const dist = Math.hypot(car.x - px, car.z - pz);
+    const driven = traffic.driverOf(car) !== null;
+    if (dist >= closest || !car.canEnter(px, pz) || player.floor !== 0 || (driven && Math.abs(car.speed) > 2.5)) continue;
+    best = car;
+    closest = dist;
+  }
+  return best;
 }
 
 function toggleVehicle(): void {
@@ -1317,7 +1477,19 @@ function toggleVehicle(): void {
     sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.45 });
     return;
   }
-  vehicle.enter(player.position.x, player.position.z);
+  const car = carAtHand(player.position.x, player.position.z);
+  if (!car) return;
+  const before = vehicle;
+  vehicle = car;
+  const stolen = traffic.driverOf(car) !== null;
+  if (stolen && !traffic.evict(car)) {
+    vehicle = before;
+    return;
+  }
+  car.speed = 0;
+  car.enter(player.position.x, player.position.z);
+  // Ya ocupado: así el propio coche no tapa la vista a los testigos.
+  if (stolen) commit('theft', car.x, car.z, 16);
   sound.play('doorOpen', vehicle, { gain: 0.5 });
   sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.3 });
 }
@@ -1480,6 +1652,7 @@ function step(dt: number, now: number): void {
     toastUntil = 0;
   }
 
+  countFleet();
   const onFoot = !vehicle.occupied;
   const able = downFor < 0;
   const aiming = onFoot && able && mouse.right && !dialogOpen();
@@ -1499,21 +1672,13 @@ function step(dt: number, now: number): void {
       steer: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
       brake: keys.has('Space'),
-    }, world, npcs.agents);
+    }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
-    if (vehicle.crash > 1.5) {
-      sound.play('crash', vehicle, { gain: Math.min(1, vehicle.crash / 8) });
-      const force = Math.min(1, (vehicle.crash - 1.5) / 8);
-      vehicle.hurt(force * 26);
-      const way = Math.sign(vehicle.crashZ) || 1;
-      const broken = wear?.dent(vehicle.crashX, 0.58, vehicle.crashZ, -way, force) ?? [];
-      if (broken.length > 0) fx.shatter(vehicle.root.localToWorld(shotEnd.set(vehicle.crashX, 0.62, way * 2)), hitNormal.set(0, 0.2, 0), 14);
-      kickCamera(Math.min(0.25, vehicle.crash * 0.03), Math.sin(vehicle.heading), Math.cos(vehicle.heading));
-    }
+    if (vehicle.crash > 1.5) crashCar(vehicle, true);
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
     player.sit(vehicle.root, DRIVER_SEAT, vehicle.steerAngle);
   } else {
-    player.update(dt, input, is3d() ? view : iso.basis, footWorld);
+    player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack(true);
   }
@@ -1525,13 +1690,20 @@ function step(dt: number, now: number): void {
     reticle.style.top = `${is3d() ? window.innerHeight / 2 : mouse.y}px`;
   }
 
-  if (!vehicle.occupied) vehicle.rest(dt);
-  updateCarState(dt);
+  if (!homeCar.occupied) homeCar.rest(dt);
+  const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
+  if (trafficOn) traffic.update(dt, cycle.hour, npcs.agents, {
+    x: player.position.x, z: player.position.z, onFoot: onFoot && able && player.floor === 0 && !world.contains(player.position.x, player.position.z),
+    aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
+  });
+  countFleet();
+  for (const car of fleet) updateCarState(car, dt);
 
   const px = player.position.x;
   const pz = player.position.z;
   if (world.updateChunks(px, pz)) paths.clear();
-  paths.obstacle = carStopped() ? vehicle : null;
+  paths.obstacles = fleet.filter(carStopped);
+  const moving = fleet.filter((car) => !carStopped(car));
   npcs.syncPopulation(world.npcSpawns);
   syncPickups();
   suspect.x = px;
@@ -1556,11 +1728,11 @@ function step(dt: number, now: number): void {
   presence.alive = able;
   presence.hour = cycle.hour;
   presence.wanted = crime.wantedLevel;
-  presence.car = vehicle.occupied ? vehicle : undefined;
+  presence.cars = moving;
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
-  npcs.update(dt, crowdWorld, px, pz, vehicle.occupied ? vehicle : undefined);
+  npcs.update(dt, crowdWorld, px, pz, moving);
   settleFallen();
   if (watch.arrest) arrestPlayer();
   updateHealth(dt);
@@ -1582,9 +1754,10 @@ function step(dt: number, now: number): void {
     illegalSeenTimer = 0;
   }
 
-  npcView.sync(npcs.agents, dt, activeCamera().quaternion);
+  const everyone = [...npcs.agents, ...traffic.drivers];
+  npcView.sync(everyone, dt, activeCamera().quaternion);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
-  bubbles.sync([...npcs.agents, me], px, pz, player.floor, (id) => {
+  bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
     if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);
     else if (!npcView.headPoint(id, headAt)) return null;
     headAt.project(activeCamera());
@@ -1660,6 +1833,7 @@ function step(dt: number, now: number): void {
 
   if (
     npcInShadow ||
+    moving.length > 0 ||
     sx !== lastShadowX ||
     sz !== lastShadowZ ||
     Math.abs(player.position.y - lastShadowY) > 0.01 ||
@@ -1695,7 +1869,8 @@ function actionHint(px: number, pz: number): string {
   if (vehicle.occupied) return Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir · G bocina' : 'F salir · G bocina';
   if (dialogOpen()) return '—';
   if (crowd.mark(presence, true)) return 'F atracar';
-  if (vehicle.canEnter(px, pz)) return 'F entrar al coche';
+  const car = carAtHand(px, pz);
+  if (car) return traffic.driverOf(car) ? 'F robar el coche' : 'F entrar al coche';
   if (world.isAtGunShopCounter(px, pz, player.floor)) return 'F armería';
   if (pickupNear()) return 'F recoger arma';
   if (crowd.mark(presence)) return 'F atracar';
@@ -1759,6 +1934,8 @@ interface CtaApi {
   /** Vistas a ras de suelo, aún sin tecla: solo para comprobar el cielo. */
   cycleView(): void;
   setHour(hour: number): void;
+  /** Quita o devuelve el tráfico, para comparar el rendimiento. */
+  traffic(on: boolean): void;
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
   /** Da un arma registrada con munición y la empuña. */
@@ -1782,6 +1959,7 @@ interface CtaApi {
     ghosts: number[];
     cam: [number, number, number];
     vehicle: { x: number; y: number; z: number; pitch: number; heading: number; speed: number; occupied: boolean; health: number; flat: boolean[]; fuse: number; wrecked: boolean };
+    traffic: { out: boolean; driver: number | null; x: number; z: number; speed: number; wait: number; panic: number; health: number; wrecked: boolean; occupied: boolean }[];
     health: number;
     police: { id: number; x: number; z: number; aiming: boolean; shots: number }[];
     money: number;
@@ -1860,8 +2038,14 @@ const api: CtaApi = {
     iso.look(yawDeg, pitchDeg, distance);
   },
   cycleView,
+  traffic(on: boolean): void {
+    trafficOn = on;
+    for (const t of traffic.cars) t.car.root.visible = on && t.out;
+  },
   park(x: number, z: number, headingDeg: number): void {
     newCar();
+    if (vehicle.occupied) vehicle.occupied = false;
+    vehicle = homeCar;
     vehicle.x = x;
     vehicle.z = z;
     vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
@@ -1942,6 +2126,10 @@ const api: CtaApi = {
         fuse: vehicle.fuse,
         wrecked: vehicle.wrecked,
       },
+      traffic: traffic.cars.map((t) => ({
+        out: t.out, driver: t.driver?.id ?? null, x: +t.car.x.toFixed(2), z: +t.car.z.toFixed(2), speed: +t.car.speed.toFixed(2), wait: +t.wait.toFixed(1), panic: +t.panic.toFixed(1),
+        health: Math.round(t.car.health), wrecked: t.car.wrecked, occupied: t.car.occupied,
+      })),
       health,
       police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0 })),
       money: wallet.balance,

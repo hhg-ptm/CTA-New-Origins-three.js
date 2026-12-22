@@ -12,6 +12,7 @@ import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { dressFigure } from '../render/outfit';
 import { discard } from '../render/physique';
 import { Carried, GESTURE_PROP } from './props';
+import { DRIVER_SEAT } from './vehicle';
 import type { NpcAgent } from './npc';
 
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
@@ -77,6 +78,7 @@ interface NpcVisual {
   strikeAge: number;
   carried?: Carried;
   footing?: Footing;
+  seated?: boolean;
   /** Brazos y pistola de los agentes. */
   armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
 }
@@ -260,6 +262,35 @@ export class NpcView {
     visual.move = 0;
   }
 
+  /** Al volante: mismas medidas que el jugador (`Player.sit`). */
+  private drive(visual: NpcVisual, agent: NpcAgent, dt: number): void {
+    const car = agent.seat!;
+    visual.seated = true;
+    visual.healthBar.visible = false;
+    car.root.updateWorldMatrix(true, false);
+    car.root.localToWorld(visual.root.position.copy(DRIVER_SEAT));
+    visual.root.quaternion.copy(car.root.quaternion);
+    if (visual.body) {
+      visual.body.rotation.set(0, Math.PI, 0);
+      visual.body.position.set(0, 0, 0);
+    }
+    for (const name of BONES) this.bone(visual, name, 0);
+    this.bone(visual, 'TorsoPivot', 0.12);
+    this.bone(visual, 'HeadPivot', -0.1, car.steerAngle * 0.6);
+    for (const side of ['Left', 'Right'] as const) {
+      const s = side === 'Left' ? 1 : -1;
+      const turn = s * car.steerAngle * 0.3;
+      this.bone(visual, `Leg${side}`, 1.72);
+      this.bone(visual, `Knee${side}`, -0.55);
+      this.bone(visual, `Foot${side}`, -0.75);
+      this.bone(visual, `Arm${side}`, 1.12 - turn, 0, s * -0.12);
+      this.bone(visual, `Elbow${side}`, 0.63 + Math.abs(turn) * 0.3);
+    }
+    visual.lastX = agent.x;
+    visual.lastZ = agent.z;
+    visual.time += dt;
+  }
+
   private stairFooting(visual: NpcVisual, dt: number): Footing | null {
     const { x, y, z } = visual.root.position;
     if (!visual.body || !this.ground?.nearStairs(x, z)) {
@@ -339,6 +370,17 @@ export class NpcView {
 
       visual.root.visible = agent.active;
       if (!agent.active) continue;
+      if (agent.seat) {
+        this.drive(visual, agent, dt);
+        continue;
+      }
+      if (visual.seated) {
+        // Se baja: vuelve a estar de pie, junto a la puerta.
+        visual.seated = false;
+        visual.root.rotation.set(0, visual.root.rotation.y, 0);
+        visual.lastX = agent.x;
+        visual.lastZ = agent.z;
+      }
       visual.healthBar.visible = agent.alive && agent.health < 100 && agent.down <= 0 && !agent.fling;
       // Siempre de cara a la cámara.
       if (view) visual.healthBar.quaternion.copy(visual.root.quaternion).invert().multiply(view);

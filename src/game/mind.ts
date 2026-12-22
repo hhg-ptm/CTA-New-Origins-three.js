@@ -25,8 +25,8 @@ export interface Presence {
   hour: number;
   /** Nivel de búsqueda, que la gente comenta. */
   wanted?: number;
-  /** Coche en marcha: la gente espera a que pase. */
-  car?: { x: number; z: number; heading: number; speed: number } | undefined;
+  /** Coches en marcha: la gente espera a que pasen. */
+  cars?: readonly { x: number; z: number; heading: number; speed: number }[];
 }
 
 export interface Incident {
@@ -220,8 +220,18 @@ export class Crowd {
       a.who = this.newcomer();
       this.settleIn(this.mind(a));
     }
+    // Conductores que se quedaron a pie: sobran cuando ya no se les ve.
+    let spare = residents.length - count;
     for (const a of residents) {
       const m = this.mind(a);
+      if (spare > 0 && a.alive && !m.mustCall && (a.away || gap(a, p) > KEEP_M)) {
+        this.release(m);
+        for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
+        this.minds.delete(a);
+        this.npcs.remove(a);
+        spare -= 1;
+        continue;
+      }
       if (!a.alive || m.mustCall || gap(a, p) < KEEP_M) continue;
       const at = this.entry(p, false);
       if (!at) continue;
@@ -363,6 +373,17 @@ export class Crowd {
       else this.start(m, 'flee', 6 + this.rnd() * 4);
       this.say(m, 'violence', 0.7);
     }
+  }
+
+  /** Le han quitado el coche o lo ha dejado huyendo. */
+  ousted(a: NpcAgent, x: number, z: number, robbed: boolean): void {
+    const m = this.mind(a);
+    this.threat(m, x, z);
+    m.fear = 150;
+    if (robbed) m.grudge = 2.5;
+    const { brave, temper } = m.traits;
+    this.start(m, robbed && brave + temper > 1.2 ? 'confront' : 'flee', 9);
+    this.say(m, robbed ? 'carjacked' : 'panic');
   }
 
   /** Persona de la calle más cercana con la que se puede hablar. */
@@ -512,7 +533,7 @@ export class Crowd {
   }
 
   /** Bocina: se aparta quien esté delante y los demás miran. */
-  honked(x: number, z: number, heading: number): void {
+  honked(x: number, z: number, heading: number, mine = true): void {
     for (const m of this.near(x, z, 14)) {
       if (SERIOUS.has(m.act)) continue;
       const a = m.self;
@@ -524,7 +545,7 @@ export class Crowd {
       a.look = { x, z };
       if (ahead < 0 || ahead > 11 || Math.abs(side) > 2.2) continue;
       m.hush = 0;
-      m.grudge = Math.min(3, m.grudge + 0.15);
+      if (mine) m.grudge = Math.min(3, m.grudge + 0.15);
       this.threat(m, x, z);
       this.start(m, 'stroll', 5);
       // A un lado de la calzada, no hacia delante.
@@ -640,9 +661,10 @@ export class Crowd {
     }
     this.act(m, p, dist, dt);
     if (m.talk) this.speak(m);
-    if (a.goal && p.car && ROUTINE.has(m.act) && this.waits(m, p.car)) {
+    const passing = a.goal && ROUTINE.has(m.act) ? p.cars?.find((car) => this.waits(m, car)) : undefined;
+    if (passing) {
       a.goal = undefined;
-      a.look = { x: p.car.x, z: p.car.z };
+      a.look = { x: passing.x, z: passing.z };
     }
     a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? m.person.carriage : undefined;
     a.behavior = SERIOUS.has(m.act) && m.act !== 'fight' ? 'flee' : 'patrol';
@@ -653,6 +675,15 @@ export class Crowd {
   /** Cosas que duelen o que no se pueden pasar por alto. */
   private feel(m: Mind, p: Presence, dist: number): void {
     const a = m.self;
+    if (a.health < m.health && a.accident) {
+      // Lo ha atropellado otro: se levanta dolorido y protesta, sin culpar al jugador.
+      a.accident = false;
+      m.health = a.health;
+      m.wasDown = false;
+      this.start(m, 'idle', 3, 'fist');
+      this.say(m, 'car');
+      return;
+    }
     if (a.health < m.health) {
       m.health = a.health;
       m.wasDown = false;
@@ -804,6 +835,12 @@ export class Crowd {
           return;
         }
         a.look = { x: other.self.x, z: other.self.z };
+        if (this.onRoad(m) || this.onRoad(other)) {
+          // Se juntan en la acera, los dos en la misma.
+          const close = gap(a, other.self) < 3;
+          this.walk(m, close ? this.curb(a.id < other.self.id ? m : other) : other.self, m.traits.pace, dt, close ? 0.5 : 1.15);
+          return;
+        }
         if (gap(a, other.self) > 1.25) {
           this.walk(m, other.self, m.traits.pace, dt, 1.15);
           return;
@@ -935,6 +972,10 @@ export class Crowd {
 
   /** Se para un momento; cada uno espera con sus propias manías. */
   private loiter(m: Mind): void {
+    if (this.onRoad(m)) {
+      this.start(m, 'idle', 0.2);
+      return;
+    }
     if (this.rnd() < 0.5) {
       this.start(m, 'idle', 0.4 + this.rnd() * 2);
       return;
@@ -1088,7 +1129,7 @@ export class Crowd {
   }
 
   /** ¿Conviene esperar en el borde a que pase el coche? */
-  private waits(m: Mind, car: NonNullable<Presence['car']>): boolean {
+  private waits(m: Mind, car: NonNullable<Presence['cars']>[number]): boolean {
     if (Math.abs(car.speed) < 2.5) return false;
     const a = m.self;
     const way = Math.sign(car.speed);
@@ -1227,7 +1268,7 @@ export class Crowd {
         m.target = this.around(m);
       } },
       { weight: 0.9 * (JOBS[m.person.job].phone ?? 1), go: () => {
-        const talking = this.rnd() < 0.45;
+        const talking = this.rnd() < 0.45 || this.onRoad(m);
         this.start(m, 'phone', 7 + this.rnd() * 9, talking ? 'call' : 'phone');
         m.target = talking ? this.around(m) : null;
         if (talking) this.say(m, 'phone', 0.6);
@@ -1272,6 +1313,23 @@ export class Crowd {
         bestDist = d;
         best = o;
       }
+    }
+    return best;
+  }
+
+  private onRoad(m: Mind): boolean {
+    return m.self.floor === 0 && (this.places.road?.(m.self.x, m.self.z) ?? false);
+  }
+
+  /** La acera más cercana. */
+  private curb(m: Mind): Vec2 {
+    let best: Vec2 = m.self;
+    let bestDist = Infinity;
+    for (const p of this.places.strolls) {
+      const d = gap(p, m.self);
+      if (d >= bestDist) continue;
+      bestDist = d;
+      best = p;
     }
     return best;
   }

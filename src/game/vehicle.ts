@@ -121,8 +121,8 @@ export class Vehicle {
       }
       node.material = material;
       const glass = original.name === 'Glass';
-      // Lo de dentro queda a la sombra del techo.
-      node.castShadow = !glass && !/^(Interior|Seat|Dial)$/.test(original.name) && !node.name.startsWith('Lamp');
+      // Para la sombra bastan la chapa, los bajos y los neumáticos: el resto cae dentro de su silueta.
+      node.castShadow = original.name === 'Paint' || original.name === 'Tyre' || (original.name === 'Gap' && !/^Wheel/.test(node.parent?.name ?? ''));
       node.receiveShadow = !glass;
     });
     for (const name of TYRES) {
@@ -261,6 +261,13 @@ export class Vehicle {
 
   exit(world: CollisionWorld): { x: number; z: number } | null {
     if (!this.occupied || Math.abs(this.speed) > 0.35) return null;
+    const at = this.doorway(world);
+    if (at) this.occupied = false;
+    return at;
+  }
+
+  /** Sitio libre para bajarse: la puerta del conductor, la otra, detrás o delante. */
+  doorway(world: CollisionWorld): { x: number; z: number } | null {
     const sideX = Math.cos(this.heading) * 1.7;
     const sideZ = -Math.sin(this.heading) * 1.7;
     const candidates = [
@@ -269,10 +276,7 @@ export class Vehicle {
       { x: this.x - Math.sin(this.heading) * 2.4, z: this.z + Math.cos(this.heading) * 2.4 },
       { x: this.x + Math.sin(this.heading) * 2.4, z: this.z - Math.cos(this.heading) * 2.4 },
     ];
-    const exit = candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0));
-    if (!exit) return null;
-    this.occupied = false;
-    return exit;
+    return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }
 
   update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(
@@ -341,10 +345,12 @@ export class Vehicle {
       const side = cos * dx - sin * dz;
       const along = sin * dx + cos * dz;
       if (Math.abs(side) > 1.17 || Math.abs(along) > 2.27) continue;
-      const impact = Math.abs(this.speed);
+      // Atropella con el morro (o la trasera, marcha atrás); el costado solo empuja hacia fuera.
+      const flank = along * Math.sign(this.speed) < 1.3;
+      const impact = flank ? Math.min(NUDGE, Math.abs(this.speed)) : Math.abs(this.speed);
       // El golpe sale hacia delante y algo hacia el lado por el que lo pilla.
       const push = side >= 0 ? 1 : -1;
-      const forward = this.speed * 0.85;
+      const forward = flank ? 0 : this.speed * 0.85;
       const aside = push * (0.5 + impact * 0.16);
       struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
       if (impact > NUDGE) this.speed *= 0.86;
@@ -429,14 +435,15 @@ export class Vehicle {
 }
 
 /**
- * Mundo de colisión para el jugador a pie: el mundo más la carrocería del
- * coche aparcado (cuando no lo está conduciendo el propio jugador). `solid`
- * cambia cuándo estorba.
+ * Mundo de colisión a pie: el mundo más la carrocería de los coches. `solid`
+ * dice cuáles estorban; por defecto, todos menos el que lleva el jugador.
  */
-export function footCollisionWorld(world: CollisionWorld, vehicle: Vehicle, solid = (): boolean => !vehicle.occupied): CollisionWorld {
+export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() => readonly Vehicle[]), solid = (car: Vehicle): boolean => !car.occupied): CollisionWorld {
+  const single = cars instanceof Vehicle ? [cars] : null;
+  const all = single ? () => single : (cars as () => readonly Vehicle[]);
   return {
     collide: (x, z, radius, floor) =>
-      world.collide(x, z, radius, floor) || (floor === 0 && solid() && vehicle.collides(x, z, radius)),
+      world.collide(x, z, radius, floor) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius))),
     stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
     contains: (x, z) => world.contains(x, z),
     maxFloorAt: (x, z) => world.maxFloorAt(x, z),

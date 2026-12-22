@@ -29,6 +29,8 @@ export const LINES = {
   robbed: ['¡Toma, toma, no me hagas nada!', '¡Es todo lo que llevo!', '¡Coge el dinero y vete!'],
   refuse: ['A mí no me robas tú.', '¡Ni un céntimo!', '¡Inténtalo!'],
   empty: ['¡Ya no me queda nada!'],
+  traffic: ['¡Venga, hombre!', '¡Que tengo prisa!', '¿Pasas o no pasas?', '¡Apártate de ahí!', '¡Vaya atasco!'],
+  carjacked: ['¡Mi coche!', '¡Ladrón! ¡Que me roban el coche!', '¡Ni se te ocurra!', '¡Toma, llévatelo, pero no me hagas nada!'],
   horn: ['¡Ya va, ya va!', '¡Menos pitar!', '¡Que no estoy sordo!'],
   bye: ['Bueno, me voy.', 'Luego nos vemos.', 'Venga, hasta luego.'],
   stormOff: ['¡Contigo no se puede hablar!', '¡Pues ahí te quedas!', '¡Se acabó!'],

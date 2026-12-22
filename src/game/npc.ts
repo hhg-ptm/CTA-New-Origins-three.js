@@ -1,5 +1,6 @@
 import { FLOOR_M } from '../config';
 import type { Gesture } from '../core/gesture';
+import type { Vehicle } from './vehicle';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 
 export type NpcBehavior = 'patrol' | 'alert' | 'flee' | 'chase';
@@ -49,6 +50,10 @@ export interface NpcAgent {
   say?: { text: string; left: number; loud: boolean } | undefined;
   /** Puñetazos lanzados: la vista anima cada uno. */
   strikes?: number;
+  /** Coche que conduce: va sentado al volante. */
+  seat?: Vehicle | undefined;
+  /** Lo ha golpeado un coche que no lleva el jugador. */
+  accident?: boolean;
   /** Sitio exacto, sin choques (sentado en un banco). */
   pin?: { x: number; z: number } | undefined;
   /** Empujón pendiente de un tropiezo. */
@@ -79,6 +84,8 @@ export interface Traffic {
   z: number;
   heading: number;
   speed: number;
+  /** Lo lleva el jugador: a él se le reprocha. */
+  occupied?: boolean;
 }
 
 /** Lo que dura el susto y el tiempo en volver a poblar tras una muerte. */
@@ -138,6 +145,13 @@ export class NpcManager {
       agent.floor = spawn.floor ?? 0;
       agent.active = agent.away !== true;
     }
+  }
+
+  /** Alguien que ya existía (un conductor) pasa a andar por la calle. */
+  adopt(agent: NpcAgent): void {
+    agent.active = true;
+    this.agents.push(agent);
+    this.byId.set(agent.id, agent);
   }
 
   remove(agent: NpcAgent): void {
@@ -226,7 +240,7 @@ export class NpcManager {
     return target;
   }
 
-  update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number, traffic?: Traffic): void {
+  update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number, traffic: readonly Traffic[] = []): void {
     if (dt <= 0) return;
     for (const a of this.agents) {
       if (!a.active) continue;
@@ -254,7 +268,7 @@ export class NpcManager {
         a.z = a.pin.z;
         continue;
       }
-      if (traffic && a.role !== 'clerk' && this.dodge(a, traffic, dt, world)) continue;
+      if (a.role !== 'clerk' && traffic.some((car) => this.dodge(a, car, dt, world))) continue;
       if (a.led) {
         this.keepApart(a, dt, world);
         if (!a.goal) continue;
@@ -319,8 +333,10 @@ export class NpcManager {
     const s = side >= 0 ? 1 : -1;
     const from = { x: a.x, z: a.z };
     this.moveAgent(a, fz * s * DODGE_SPEED * dt, -fx * s * DODGE_SPEED * dt, world);
-    if (a.led) a.dodged = true;
-    else if (a.role === 'civilian') {
+    if (a.led) {
+      // Al jugador solo se le reprocha lo que conduce él.
+      if (car.occupied !== false) a.dodged = true;
+    } else if (a.role === 'civilian') {
       a.behavior = 'flee';
       a.panic = Math.max(a.panic, 2.5);
     }

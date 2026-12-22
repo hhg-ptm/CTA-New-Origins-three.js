@@ -27,6 +27,8 @@ export interface Places {
   /** Puntos de acera y plaza por los que se pasea. */
   strolls: readonly Vec2[];
   landmarks: readonly Landmark[];
+  /** ¿Es calzada? Se cruza, pero nadie se para en ella. */
+  road?(x: number, z: number): boolean;
 }
 
 export interface PlaceWorld {
@@ -130,7 +132,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     }
     yield;
   }
-  return { spots, strolls, landmarks };
+  return { spots, strolls, landmarks, road: (x, z) => world.surfaceAt(x, z) === 'setts' && !world.contains(x, z) };
 }
 
 /** Lo mismo, de una vez (al cargar y en las pruebas). */

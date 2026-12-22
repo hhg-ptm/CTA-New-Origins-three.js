@@ -33,8 +33,8 @@ export class PathGrid {
   private readonly from: Int32Array;
   private readonly stamp: Int32Array;
   private run = 0;
-  /** Estorbo del momento; no se guarda en las celdas. */
-  obstacle: Obstacle | null = null;
+  /** Estorbos del momento; no se guardan en las celdas. */
+  obstacles: readonly Obstacle[] = [];
 
   constructor(
     private readonly world: WalkWorld,
@@ -64,12 +64,11 @@ export class PathGrid {
   }
 
   private hampered(x: number, z: number): boolean {
-    const o = this.obstacle;
-    return o !== null && Math.abs(x - o.x) < OBSTACLE_REACH && Math.abs(z - o.z) < OBSTACLE_REACH && o.collides(x, z, RADIUS);
+    return this.obstacles.some((o) => Math.abs(x - o.x) < OBSTACLE_REACH && Math.abs(z - o.z) < OBSTACLE_REACH && o.collides(x, z, RADIUS));
   }
 
   private free(cell: number): boolean {
-    return this.open(cell) && !(this.obstacle && this.hampered(this.x(cell), this.z(cell)));
+    return this.open(cell) && !(this.obstacles.length > 0 && this.hampered(this.x(cell), this.z(cell)));
   }
 
   /** Libre en el mapa fijo, haya o no algo aparcado encima. */
