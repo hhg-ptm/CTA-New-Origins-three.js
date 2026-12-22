@@ -27,7 +27,26 @@ export type Surface =
   | 'metal'
   | 'dark';
 
+/**
+ * Fase de volúmenes grises: sin texturas, un color neutro por superficie. Se
+ * pone a `false` cuando entren los materiales de la muestra gráfica (hito 2).
+ */
+const GREYBOX = true;
+const GREY: Record<string, number> = {
+  facade: 0xffffff,
+  plaster: 0xbdb7ab,
+  plasterInner: 0xd4cfc4,
+  wood: 0x9c8a76,
+  concrete: 0xaba69c,
+  ceiling: 0xd8d4ca,
+  roofTile: 0xa98877,
+  grass: 0x8b8f78,
+  asphalt: 0x77757a,
+};
+
 export class Materials {
+  /** Suelo: el color va en los vértices, según el pavimento. */
+  readonly terrain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96 });
   private readonly textures: Record<string, THREE.Texture>;
   private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
 
@@ -104,6 +123,7 @@ export class Materials {
 
   /** Fachada tintada: mismo mapa claro, distinto color por edificio. */
   plasterTinted(color: number, u = 1, v = 1): THREE.MeshStandardMaterial {
+    if (GREYBOX) u = v = 1;
     const key = `tint:${color}:${u.toFixed(2)}:${v.toFixed(2)}`;
     const cached = this.cache.get(key);
     if (cached) return cached;
@@ -123,6 +143,7 @@ export class Materials {
   }
 
   surface(kind: Surface, u = 1, v = 1): THREE.MeshStandardMaterial {
+    if (GREYBOX) u = v = 1;
     const key = `${kind}:${u.toFixed(2)}:${v.toFixed(2)}`;
     const cached = this.cache.get(key);
     if (cached) return cached;
@@ -150,6 +171,9 @@ export class Materials {
     u: number,
     v: number,
   ): THREE.MeshStandardMaterial {
+    if (GREYBOX) {
+      return new THREE.MeshStandardMaterial({ color: new THREE.Color(GREY[key]).multiply(new THREE.Color(color)), roughness, metalness });
+    }
     const source = this.textures[key];
     const texture = source.clone();
     texture.wrapS = THREE.RepeatWrapping;

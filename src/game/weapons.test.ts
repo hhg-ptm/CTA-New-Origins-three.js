@@ -28,9 +28,9 @@ const SHOTGUN = weaponById('shotgun')!;
 const KNIFE = weaponById('knife')!;
 const AMMO_9MM = ammoById('ammo_9mm')!;
 
-function openShop(money = 500, capacity = 20) {
+function openShop(money = 500) {
   const wallet = new Wallet(money);
-  const inv = new Inventory(capacity);
+  const inv = new Inventory();
   const market = new Market();
   const registry = new WeaponRegistry();
   return { wallet, inv, market, registry };
@@ -109,13 +109,6 @@ describe('transacciones de la armería', () => {
     expect(buyShopWeapon(wallet, inv, market, registry, UNREGISTERED_PISTOL).reason).toBe('not-for-sale');
   });
 
-  it('rechaza la compra si el inventario no puede con el peso', () => {
-    const { wallet, inv, market, registry } = openShop(500, 2.0);
-    expect(buyShopWeapon(wallet, inv, market, registry, SHOTGUN).reason).toBe('weight');
-    expect(wallet.balance).toBe(500);
-    expect(registry.count).toBe(0);
-  });
-
   it('vender solo acepta armas con licencia activa y revoca la serie', () => {
     const { wallet, inv, market, registry } = openShop(200);
     buyShopWeapon(wallet, inv, market, registry, PISTOL);
@@ -141,7 +134,7 @@ describe('transacciones de la armería', () => {
     expect(buyAmmoPack(wallet, inv, market, AMMO_9MM)).toBe(true);
     expect(inv.count('ammo_9mm')).toBe(12);
     expect(wallet.balance).toBe(38);
-    expect(buyAmmoPack(new Wallet(5), new Inventory(20), market, AMMO_9MM)).toBe(false);
+    expect(buyAmmoPack(new Wallet(5), new Inventory(), market, AMMO_9MM)).toBe(false);
     expect(AMMO_CATALOG.some((a) => a.id === 'ammo_shells' && a.packSize === 6)).toBe(true);
   });
 });

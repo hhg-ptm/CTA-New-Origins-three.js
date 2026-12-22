@@ -37,7 +37,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'knife',
     name: 'Cuchillo de monte',
-    weightKg: 0.5,
     baseValue: 25,
     stackable: false,
     category: 'weapon',
@@ -55,7 +54,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'bat',
     name: 'Bate de béisbol',
-    weightKg: 1.4,
     baseValue: 45,
     stackable: false,
     category: 'weapon',
@@ -73,7 +71,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'pistol',
     name: 'Pistola 9 mm',
-    weightKg: 1.1,
     baseValue: 140,
     stackable: false,
     category: 'weapon',
@@ -92,7 +89,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'shotgun',
     name: 'Escopeta recortada',
-    weightKg: 2.6,
     baseValue: 320,
     stackable: false,
     category: 'weapon',
@@ -111,7 +107,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'smg',
     name: 'Subfusil',
-    weightKg: 2.4,
     baseValue: 480,
     stackable: false,
     category: 'weapon',
@@ -130,7 +125,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'pistol_unregistered',
     name: 'Pistola 9 mm (sin registrar)',
-    weightKg: 1.1,
     baseValue: 140,
     stackable: false,
     category: 'weapon',
@@ -152,7 +146,6 @@ export const AMMO_CATALOG: readonly AmmoDef[] = [
   {
     id: 'ammo_9mm',
     name: 'Munición 9 mm',
-    weightKg: 0.012,
     baseValue: 1,
     stackable: true,
     category: 'ammo',
@@ -161,7 +154,6 @@ export const AMMO_CATALOG: readonly AmmoDef[] = [
   {
     id: 'ammo_shells',
     name: 'Cartuchos del 12',
-    weightKg: 0.03,
     baseValue: 2,
     stackable: true,
     category: 'ammo',
@@ -309,7 +301,7 @@ export class Arsenal {
 
 // ------------------------------------------------------------- transacciones
 
-export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money' | 'weight';
+export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money';
 
 export interface ShopPurchase {
   ok: boolean;
@@ -332,7 +324,6 @@ export function buyShopWeapon(
   const price = market.buyPrice(weapon);
   if (inv.slot(weapon.id)) return { ok: false, reason: 'owned', price };
   if (!wallet.canAfford(price)) return { ok: false, reason: 'money', price };
-  if (!inv.canAdd(weapon, 1)) return { ok: false, reason: 'weight', price };
   wallet.spend(price);
   const record = registry.register(weapon, atSec);
   inv.add(weapon, 1, { serial: record.serial, legal: true });

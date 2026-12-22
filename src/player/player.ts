@@ -22,7 +22,14 @@ export interface CollisionWorld {
   stairHeightAt(x: number, z: number, y: number): number | null;
   contains(x: number, z: number): boolean;
   maxFloorAt(x: number, z: number): number;
+  /** Cota del suelo en planta baja: terreno en la calle, solería dentro. */
+  groundAt(x: number, z: number): number;
+  /** Zonas por las que no pasan coches (escalinatas). */
+  blocksVehicle?(x: number, z: number, radius: number): boolean;
 }
+
+/** Desnivel máximo que se salva andando de un paso. */
+export const MAX_STEP = 0.45;
 
 /**
  * Superviviente low-poly original, con volúmenes orgánicos y silueta articulada.
@@ -182,8 +189,8 @@ export class Player {
     this.root.add(ghost);
   }
 
-  reset(x: number, z: number): void {
-    this.position.set(x, 0, z);
+  reset(x: number, z: number, y = 0): void {
+    this.position.set(x, y, z);
     this.floor = 0;
     this.phase = 0;
     this.velocity.set(0, 0);
@@ -424,6 +431,16 @@ export class Player {
         this.velocity.set(0, 0);
       }
 
+      // En planta baja tampoco se suben ni se bajan cortes del terreno.
+      if (
+        this.floor === 0 && stepRamp === null &&
+        Math.abs(world.groundAt(this.position.x, this.position.z) - world.groundAt(px, pz)) > MAX_STEP
+      ) {
+        this.position.x = px;
+        this.position.z = pz;
+        this.velocity.set(0, 0);
+      }
+
       // El modelo de Blender mira hacia -Z en local.
       // Un paso (media fase) avanza lo mismo que abren las piernas: así no patinan.
       const speed = this.velocity.length();
@@ -448,15 +465,16 @@ export class Player {
       this.root.rotation.y = this.yaw;
     }
 
-    // Altura: rampa de escalera, forjado de la planta o calle.
+    // Altura: rampa de escalera, forjado de la planta o terreno.
     const ramp = this.rampAt(world);
-    const floorY = this.floor * FLOOR_M + (this.floor > 0 ? 0.04 : 0);
-    const target = ramp !== null ? ramp : world.contains(this.position.x, this.position.z) ? floorY : 0;
-    this.position.y += (target - this.position.y) * (1 - Math.exp(-16 * dt));
+    const inside = world.contains(this.position.x, this.position.z);
+    const ground = world.groundAt(this.position.x, this.position.z);
+    const floorY = ground + this.floor * FLOOR_M + (this.floor > 0 ? 0.04 : 0);
+    const target = ramp !== null ? ramp : inside ? floorY : ground;
+    this.position.y += (target - this.position.y) * (1 - Math.exp(-20 * dt));
     if (Math.abs(target - this.position.y) < 0.002) this.position.y = target;
-    // La planta sale de la altura de los pies: 0 en la calle, 1 sobre el primer
-    // forjado, 2 sobre el segundo. Vale para edificios de cualquier altura.
-    this.floor = Math.max(0, Math.floor((this.position.y + 0.35) / FLOOR_M));
+    // La planta sale de la altura de los pies sobre la solería del edificio.
+    this.floor = inside ? Math.max(0, Math.floor((this.position.y - ground + 0.35) / FLOOR_M)) : 0;
 
     // Salto a pie: arco vertical solo visual; la colisión sigue siendo 2D.
     if (this.jumpV !== 0 || this.jumpHeight > 0) {

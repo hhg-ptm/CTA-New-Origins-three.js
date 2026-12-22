@@ -1,4 +1,5 @@
-import type { CollisionWorld } from '../player/player';
+import { FLOOR_M } from '../config';
+import { MAX_STEP, type CollisionWorld } from '../player/player';
 
 export type NpcBehavior = 'patrol' | 'alert' | 'flee' | 'chase';
 
@@ -17,6 +18,8 @@ export interface NpcAgent {
   role: NpcRole;
   x: number;
   z: number;
+  /** Cota de los pies; la fija `update` a partir del suelo. */
+  y: number;
   floor: number;
   speed: number;
   behavior: NpcBehavior;
@@ -44,6 +47,7 @@ export class NpcManager {
       role,
       x: start.x,
       z: start.z,
+      y: 0,
       floor,
       speed,
       behavior: 'patrol',
@@ -118,6 +122,7 @@ export class NpcManager {
     if (dt <= 0) return;
     for (const a of this.agents) {
       if (!a.active) continue;
+      a.y = world.groundAt(a.x, a.z) + a.floor * FLOOR_M;
       if (!a.alive) continue;
       if (a.behavior === 'chase' && threatX !== undefined && threatZ !== undefined) {
         const dx = threatX - a.x;
@@ -154,7 +159,9 @@ export class NpcManager {
 
   private moveAgent(a: NpcAgent, dx: number, dz: number, world: CollisionWorld): void {
     const r = 0.22;
-    if (!world.collide(a.x + dx, a.z, r, a.floor)) a.x += dx;
-    if (!world.collide(a.x, a.z + dz, r, a.floor)) a.z += dz;
+    const free = (x: number, z: number): boolean =>
+      !world.collide(x, z, r, a.floor) && Math.abs(world.groundAt(x, z) - world.groundAt(a.x, a.z)) <= MAX_STEP;
+    if (free(a.x + dx, a.z)) a.x += dx;
+    if (free(a.x, a.z + dz)) a.z += dz;
   }
 }

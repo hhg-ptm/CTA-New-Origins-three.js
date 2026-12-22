@@ -1,9 +1,9 @@
-export type ItemCategory = 'supply' | 'tool' | 'loot' | 'key' | 'weapon' | 'ammo';
+/** Solo se llevan armas y munición: el juego no tiene botín ni peso. */
+export type ItemCategory = 'weapon' | 'ammo';
 
 export interface ItemDef {
   id: string;
   name: string;
-  weightKg: number;
   baseValue: number;
   stackable: boolean;
   category: ItemCategory;
@@ -17,20 +17,7 @@ export interface InventorySlot {
 }
 
 export class Inventory {
-  readonly maxWeightKg: number;
   private readonly slots = new Map<string, InventorySlot>();
-
-  constructor(maxWeightKg = 20) {
-    this.maxWeightKg = maxWeightKg;
-  }
-
-  totalWeight(): number {
-    let total = 0;
-    for (const slot of this.slots.values()) {
-      total += slot.item.weightKg * slot.qty;
-    }
-    return Math.round(total * 1000) / 1000;
-  }
 
   count(itemId: string): number {
     return this.slots.get(itemId)?.qty ?? 0;
@@ -52,8 +39,7 @@ export class Inventory {
 
   canAdd(item: ItemDef, qty = 1): boolean {
     if (qty <= 0) return false;
-    if (!item.stackable && (qty > 1 || this.slots.has(item.id))) return false;
-    return this.totalWeight() + item.weightKg * qty <= this.maxWeightKg + 1e-6;
+    return item.stackable || (qty === 1 && !this.slots.has(item.id));
   }
 
   add(item: ItemDef, qty = 1, meta?: Readonly<Record<string, unknown>>): boolean {

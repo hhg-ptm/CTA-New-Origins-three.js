@@ -1,0 +1,81 @@
+import { rotate } from '../core/geom';
+
+/** Malla regular de alturas. Es el formato al que se convertirá el MDT del IGN. */
+export interface TerrainGrid {
+  x0: number;
+  z0: number;
+  cell: number;
+  nx: number;
+  nz: number;
+  heights: Float32Array;
+}
+
+/** Escalinata: rectángulo girado que baja hacia +Z local, de `yTop` a `yBottom`. */
+export interface StepsDef {
+  x: number;
+  z: number;
+  angle: number;
+  width: number;
+  length: number;
+  yTop: number;
+  yBottom: number;
+  count: number;
+}
+
+export function gridFromFunction(
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+  cell: number,
+  height: (x: number, z: number) => number,
+): TerrainGrid {
+  const nx = Math.round((x1 - x0) / cell) + 1;
+  const nz = Math.round((z1 - z0) / cell) + 1;
+  const heights = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j += 1) {
+    for (let i = 0; i < nx; i += 1) heights[j * nx + i] = height(x0 + i * cell, z0 + j * cell);
+  }
+  return { x0, z0, cell, nx, nz, heights };
+}
+
+/** Altura del suelo: malla del terreno más escalinatas exactas encima. */
+export class Terrain {
+  readonly grid: TerrainGrid;
+  readonly steps: readonly StepsDef[];
+
+  constructor(grid: TerrainGrid, steps: readonly StepsDef[] = []) {
+    this.grid = grid;
+    this.steps = steps;
+  }
+
+  /** Altura sin escalinatas: la usa la malla visible del terreno. */
+  baseHeightAt(x: number, z: number): number {
+    const { x0, z0, cell, nx, nz, heights } = this.grid;
+    const u = Math.max(0, Math.min(nx - 1.0001, (x - x0) / cell));
+    const v = Math.max(0, Math.min(nz - 1.0001, (z - z0) / cell));
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    const fu = u - i;
+    const fv = v - j;
+    const k = j * nx + i;
+    const near = heights[k]! * (1 - fu) + heights[k + 1]! * fu;
+    const far = heights[k + nx]! * (1 - fu) + heights[k + nx + 1]! * fu;
+    return near * (1 - fv) + far * fv;
+  }
+
+  stepsAt(x: number, z: number, margin = 0): StepsDef | null {
+    for (const s of this.steps) {
+      const p = rotate(x - s.x, z - s.z, -s.angle);
+      if (Math.abs(p.x) <= s.width / 2 + margin && Math.abs(p.z) <= s.length / 2 + margin) return s;
+    }
+    return null;
+  }
+
+  heightAt(x: number, z: number): number {
+    const s = this.stepsAt(x, z);
+    if (!s) return this.baseHeightAt(x, z);
+    const t = rotate(x - s.x, z - s.z, -s.angle).z / s.length + 0.5;
+    return s.yTop + (s.yBottom - s.yTop) * t;
+  }
+}

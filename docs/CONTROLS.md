@@ -15,42 +15,32 @@
 | `Espacio` | Saltar / escalar obstáculo |
 | `Shift` | Sprint |
 | Rueda del ratón | Zoom |
-| `O` | Cambiar vista: isométrica, tercera persona, primera persona (estilo Project Viewpoint) |
-| `Q` / `E` | Girar la cámara en el eje X — **más tarde, cuando el juego esté preparado para ello** |
+| Botón central (arrastrar) | Girar e inclinar la cámara |
+| `O` | Cambiar a tercera y primera persona — **más adelante**, con el detalle a ras de suelo |
+| `Q` / `E` | Libres |
 
 ## Matices
 
 - `F` es una sola tecla de interacción contextual: el juego decide la acción
   según lo que haya delante (coche, puerta, arma en el suelo, etc.).
 - Los clics izquierdo y derecho son botones del ratón, no teclas.
-- `Q` y `E` quedan reservadas para la rotación de cámara en el eje X y
-  **no se implementan todavía**; no deben usarse para acciones que después
-  choquen con esa rotación.
+- La cámara gira con el botón central; `Q` y `E` quedan libres.
 - El esquema es para el juego en general (a pie y en vehículo), no solo para
   el coche de pruebas.
 
-## Estado actual en el código (21-dic-2026)
+## Estado actual (22-dic-2026)
 
-| Entrada | Qué hace hoy en `src/main.ts` | ¿Cumple el objetivo? |
+| Entrada | Hoy | Falta |
 |---|---|---|
-| `W` `A` `S` `D` / flechas | Mover al jugador (relativo a la pantalla) o conducir el coche | Sí |
-| `Shift` izq./der. | Correr a pie (anulado mientras se apunta) / turbo del coche | Sí |
-| Rueda del ratón | Zoom de la cámara | Sí |
-| `F` | Interacción contextual única: salir/entrar al coche, abrir la armería en el mostrador, recoger armas del suelo, saquear la casa/planta donde estás, comerciar con un civil cercano | Parcial: faltan puertas practicables y otras interacciones; el coche, la armería, las armas, el saqueo y el comercio ya pasan por `F` |
-| Click izquierdo | Pegar (puño o arma cuerpo a cuerpo) o disparar hacia el cursor; mantenido repite según la cadencia del arma. Con una pistola/escopeta/subfusil sin balas avisa «Sin munición» | Sí (con arma equipada o a puños; sin armas no hay ataque a distancia) |
-| Click derecho | Apuntar: mira bajo el cursor, el personaje encara el cursor, dispersión reducida y marcha al 62 % (sin sprint). Mantener el click izquierdo mientras tanto dispara | Parcial: **apuntar sí; cubrirse no existe como mecánica** (no hay cobertura ni agacharse) |
-| `Espacio` | A pie: salto visual corto en el sitio (v₀ 4,4 m/s, gravedad 13,5 m/s²; la colisión 2D no cambia, no se sube a obstáculos). En coche: freno | Parcial: **salto básico sí; escalar obstáculos/vallar no está implementado**; el freno del coche sigue siendo contextual (`Espacio` solo cuando se conduce) |
-| `Q` / `E` | Nada | Reservadas para girar la cámara en el eje X cuando el juego esté preparado. `Q` ya no golpea y `E` ya no saquea ni comercia |
-| `1`–`4` | Equipar/guardar el arma correspondiente del inventario (pulsar la equipada la guarda) | Extra actual fuera de la especificación; útil para cambiar de arma con lo comprado |
-| `0` | Guardar el arma en la mano | Extra actual |
-| `R` | Volver al punto de inicio | Extra actual fuera de la especificación; decidir si se mantiene |
-| `Esc` | Cerrar el diálogo de comercio/armería | Extra actual de interfaz; se mantiene |
+| `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir y turbo | — |
+| `F` | Coche, armería, recoger armas | Abrir puertas |
+| Click izquierdo | Pegar o disparar | — |
+| Click derecho | Apuntar | Cubrirse |
+| `Espacio` | Salto corto; freno en coche | Vallar obstáculos |
+| Botón central, rueda | Girar, inclinar y zoom con límites | — |
+| `1`–`4`, `0` | Elegir y guardar arma | — |
+| `T`, `R`, `Esc` | Adelantar 3 horas, volver al inicio, cerrar la armería | — |
+| `O` | Desactivada (`GROUND_VIEWS`) | Detalle a ras de suelo |
 
-## Brechas a cerrar al migrar los controles
-
-1. ~~Pasar pegar/disparar a **click izquierdo** y retirar el golpe de `Q`.~~ Hecho (21-dic-2026): click izquierdo pega/dispara y `Q` queda libre.
-2. **Cubrirse/apuntar con click derecho**: hecho apuntar (mira, encarar al cursor, menos dispersión); falta la parte de **cubrirse**, que no existe como mecánica.
-3. **Saltar/escalar obstáculo con `Espacio` a pie**: hecho el salto básico; falta **escalar/vallar obstáculos** (hoy la colisión 2D sigue bloqueando). El freno del coche sigue mapeado a `Espacio` de forma contextual (solo mientras se conduce).
-4. ~~Convertir `F` en interacción contextual única.~~ Hecho para coche, armería, armas del suelo, saqueo y comercio; faltan puertas practicables y otras interacciones futuras.
-5. ~~Liberar `Q` y `E`~~: liberadas; saqueo y comercio pasan por `F`. La rotación de cámara con `Q`/`E` queda para cuando el juego esté preparado.
-6. **Armas legales**: para poseer un arma legal hay que comprarla en la armería (se registra con licencia y serie `L-0001`, `L-0002`…); las que se encuentran por el mapa no tienen licencia, son ilegales y la armería no las compra. Ver `docs/STATE.md`.
+Un arma solo es legal si se compra en la armería; las encontradas no tienen
+licencia y la policía las confisca.

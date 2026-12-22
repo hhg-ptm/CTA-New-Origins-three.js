@@ -19,6 +19,8 @@ vi.mock('../render/textures', () => {
 import { PLAYER } from '../config';
 import type { CollisionWorld } from '../player/player';
 import { Materials } from '../render/materials';
+import { World } from '../world/world';
+import { PROTOTIPO } from '../world/zones/prototipo';
 import { footCollisionWorld, Vehicle } from './vehicle';
 
 /** Mundo mínimo con un muro infinito en z = wallZ (ocupa z < wallZ). */
@@ -28,6 +30,7 @@ function wallAt(wallZ: number): CollisionWorld {
     stairHeightAt: () => null,
     contains: () => false,
     maxFloorAt: () => 1,
+      groundAt: () => 0,
   };
 }
 
@@ -101,6 +104,7 @@ describe('Vehicle', () => {
       stairHeightAt: () => null,
       contains: () => false,
       maxFloorAt: () => 1,
+      groundAt: () => 0,
     };
     const front = new Vehicle(mats);
     front.z = 0;
@@ -108,5 +112,40 @@ describe('Vehicle', () => {
     expect(front.z).toBeLessThan(0.96);
     expect(front.z + 2.05).toBeLessThanOrEqual(3.0 + 1e-6);
     expect(front.speed).toBe(0);
+  });
+
+  it('sube la calle en cuesta apoyado en el terreno y más despacio que en llano', () => {
+    const mats = new Materials();
+    const world = new World(mats, PROTOTIPO);
+    // Calle este: sube de z = 13 (0 m) a z = -8 (3 m). Rumbo π = hacia −Z.
+    const car = new Vehicle(mats, { x: 19.6, z: 11, heading: Math.PI });
+    car.settle(world);
+    let top = 0;
+    for (let i = 0; i < 160; i += 1) {
+      car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
+      top = Math.max(top, car.speed);
+      expect(Math.abs(car.y - world.groundAt(car.x, car.z))).toBeLessThan(0.25);
+    }
+    expect(car.y).toBeGreaterThan(1.2);
+    expect(car.pitch).toBeGreaterThan(0.1);
+    expect(top).toBeLessThan(6.5);
+  });
+
+  it('no sube la escalinata ni salta los muros de contención', () => {
+    const mats = new Materials();
+    const world = new World(mats, PROTOTIPO);
+    const car = new Vehicle(mats, { x: 0, z: 12, heading: Math.PI });
+    for (let i = 0; i < 200; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
+    expect(car.z).toBeGreaterThan(9);
+    expect(car.y).toBeLessThan(0.1);
+  });
+
+  it('retiene el coche parado en cuesta', () => {
+    const mats = new Materials();
+    const world = new World(mats, PROTOTIPO);
+    const car = new Vehicle(mats, { x: 19.6, z: 3, heading: Math.PI });
+    car.settle(world);
+    for (let i = 0; i < 120; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 0, steer: 0 }, world);
+    expect(car.z).toBeCloseTo(3, 3);
   });
 });

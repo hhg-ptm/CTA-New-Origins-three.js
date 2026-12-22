@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from '../config';
+import { rotate, type Vec2 } from '../core/geom';
+import { mergedCopy, mergeStatic } from '../render/merge';
 import type { Materials } from '../render/materials';
 import { furnishFloor } from './furniture';
 
 /**
- * Edificio genérico con cutaway duro.
+ * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
+ * se gira entero alrededor de su centro: las consultas llegan en coordenadas de
+ * mundo y se pasan a las locales.
  *
  * Reglas (equivalentes a D13/D14/D16/D17 del proyecto Godot):
  *  - Desde fuera está cerrado: muros, forjados y tejado completos.
  *  - Desde dentro solo existe hasta la planta pisada y el tejado desaparece.
- *  - En esa planta, los muros que tapan al personaje pierden la parte alta y
- *    conservan el 25 % inferior; puertas y ventanas caen con su paño.
+ *  - En esa planta, las fachadas que miran a la cámara y los tabiques situados
+ *    entre ella y el personaje conservan solo el 25 % inferior; puertas y
+ *    ventanas caen con su paño. Vale para cualquier giro de cámara.
  */
 
 export type BuildingKind = 'house' | 'gunshop';
@@ -24,10 +29,31 @@ export interface BuildingDef {
   floors: number;
   doorSide: 'zmin' | 'zmax';
   tint: number;
+  /** Giro en radianes alrededor del centro de la huella (por defecto 0). */
+  angle?: number;
+  /** Cota de la solería de planta baja (por defecto 0). */
+  y?: number;
+  /** Metros de cimiento visible por debajo de la solería. */
+  plinth?: number;
   /** Tipo de local: cambia el letrero y el amueblado de la planta baja. */
   kind?: BuildingKind;
   /** Nombre visible del local (p. ej. «Armería»). */
   name?: string;
+}
+
+/** Pasa un punto de la huella sin girar a coordenadas de mundo. */
+export function localToWorld(def: BuildingDef, x: number, z: number): Vec2 {
+  const cx = def.x0 + def.w / 2;
+  const cz = def.z0 + def.d / 2;
+  const p = rotate(x - cx, z - cz, def.angle ?? 0);
+  return { x: cx + p.x, z: cz + p.z };
+}
+
+export function worldToLocal(def: BuildingDef, x: number, z: number): Vec2 {
+  const cx = def.x0 + def.w / 2;
+  const cz = def.z0 + def.d / 2;
+  const p = rotate(x - cx, z - cz, -(def.angle ?? 0));
+  return { x: cx + p.x, z: cz + p.z };
 }
 
 export interface AbRect {
@@ -56,12 +82,16 @@ interface Run {
 
 interface Piece {
   object: THREE.Object3D;
-  box: THREE.Box3;
-  cutUntil: number;
+  /** Centro del paño en coordenadas locales. */
+  at: Vec2;
+  /** Normal hacia la calle en las fachadas; `null` en los tabiques. */
+  out: Vec2 | null;
+  cut: boolean;
 }
 
 interface FloorGroup {
   group: THREE.Group;
+  furniture: THREE.Group;
   pieces: Piece[];
 }
 
@@ -83,6 +113,8 @@ export class Building {
   readonly root = new THREE.Group();
   readonly floors: FloorGroup[] = [];
   readonly roof = new THREE.Group();
+  /** Plantas fundidas y sin muebles: lo que se dibuja con la casa cerrada. */
+  private closed = new THREE.Group();
   /** Contorno dorado que sustituye al edificio cuando tapa al jugador. */
   readonly ghostOutline = new THREE.Group();
   readonly bounds = new THREE.Box3();
@@ -98,7 +130,9 @@ export class Building {
   private readonly mats: Materials;
   private readonly ray = new THREE.Ray();
   private readonly scratch = new THREE.Vector3();
-  private readonly center = new THREE.Vector3();
+  private readonly target = new THREE.Vector3();
+  /** Cota de la solería de planta baja. */
+  readonly baseY: number;
 
   constructor(mats: Materials, def: BuildingDef) {
     this.mats = mats;
@@ -108,7 +142,13 @@ export class Building {
     this.Z0 = def.z0;
     this.Z1 = def.z0 + def.d;
 
+    this.baseY = def.y ?? 0;
+
     this.root.name = `house-${def.id}`;
+    // Girar alrededor del centro: mundo = centro + R · (local − centro).
+    const origin = localToWorld(def, 0, 0);
+    this.root.position.set(origin.x, this.baseY, origin.z);
+    this.root.rotation.y = def.angle ?? 0;
     this.root.add(this.roof);
     this.root.add(this.ghostOutline);
     this.roof.name = `house-${def.id}-roof`;
@@ -131,7 +171,9 @@ export class Building {
     for (let floor = 0; floor < def.floors; floor += 1) {
       const group = new THREE.Group();
       group.name = `${this.root.name}-floor-${floor}`;
-      this.floors.push({ group, pieces: [] });
+      const furniture = new THREE.Group();
+      group.add(furniture);
+      this.floors.push({ group, furniture, pieces: [] });
       this.root.add(group);
     }
 
@@ -154,16 +196,38 @@ export class Building {
     );
 
     this.buildGhostOutline();
+    if (def.plinth) {
+      this.mesh(this.root as THREE.Group, 'concrete', def.w, def.plinth, def.d, def.x0 + def.w / 2, -0.09 - def.plinth / 2, def.z0 + def.d / 2, 1, 1, true);
+    }
+    this.mergeMeshes();
+  }
+
+  /** Funde lo que nunca se oculta por separado para ahorrar llamadas de dibujo. */
+  private mergeMeshes(): void {
+    const shell = new THREE.Group();
+    for (const entry of this.floors) shell.add(entry.group);
+    this.closed = mergedCopy(shell, new Set(this.floors.map((f) => f.furniture)));
+    for (const entry of this.floors) this.root.add(entry.group);
+    this.root.add(this.closed);
+    for (const entry of this.floors) {
+      for (const piece of entry.pieces) if (!(piece.object instanceof THREE.Mesh)) mergeStatic(piece.object);
+      mergeStatic(entry.furniture);
+      mergeStatic(entry.group, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
+    }
+    mergeStatic(this.roof);
+    this.showSolid();
   }
 
   // ---------------------------------------------------------------- consulta
 
-  contains(x: number, z: number): boolean {
+  contains(wx: number, wz: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
     return x > this.X0 && x < this.X1 && z > this.Z0 && z < this.Z1;
   }
 
   /** Altura de la rampa más cercana a `y`, o `null` si no hay escalera. */
-  stairHeightAt(x: number, z: number, y: number): number | null {
+  stairHeightAt(wx: number, wz: number, y: number): number | null {
+    const { x, z } = worldToLocal(this.def, wx, wz);
     let best: number | null = null;
     for (const s of this.stairs) {
       if (x < s.xa || x > s.xb || z < s.z0 || z > s.z1) continue;
@@ -172,13 +236,14 @@ export class Building {
         0,
         1,
       );
-      const height = s.level * FLOOR_M + t * FLOOR_M;
+      const height = this.baseY + s.level * FLOOR_M + t * FLOOR_M;
       if (best === null || Math.abs(height - y) < Math.abs(best - y)) best = height;
     }
     return best;
   }
 
-  collide(x: number, z: number, radius: number, floor: number): boolean {
+  collide(wx: number, wz: number, radius: number, floor: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
     const list = this.colliders[Math.min(floor, this.colliders.length - 1)] ?? [];
     for (const r of list) {
       const cx = THREE.MathUtils.clamp(x, r.x0, r.x1);
@@ -188,18 +253,20 @@ export class Building {
     return false;
   }
 
-  occluded(eye: THREE.Vector3, dir: THREE.Vector3): boolean {
-    return this.hitDistance(eye, dir) !== null;
+  /** ¿El volumen del edificio se interpone entre `from` y la cámara? */
+  hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    this.toLocal(from, this.ray.origin);
+    this.toLocal(camera, this.target);
+    this.ray.direction.subVectors(this.target, this.ray.origin);
+    const reach = this.ray.direction.length();
+    this.ray.direction.normalize();
+    const point = this.ray.intersectBox(this.bounds, this.scratch);
+    return point !== null && point.distanceTo(this.ray.origin) < reach;
   }
 
-  /** Distancia al primer impacto con el volumen del edificio, o `null`. */
-  hitDistance(eye: THREE.Vector3, dir: THREE.Vector3): number | null {
-    this.ray.origin.copy(eye);
-    this.ray.direction.copy(dir);
-    const point = this.ray.intersectBox(this.bounds, this.scratch);
-    if (!point) return null;
-    const d = point.distanceToSquared(eye);
-    return d < 90 * 90 ? d : null;
+  private toLocal(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const p = worldToLocal(this.def, world.x, world.z);
+    return out.set(p.x, world.y - this.baseY, p.z);
   }
 
   // ---------------------------------------------------------------- cutaway
@@ -208,7 +275,7 @@ export class Building {
     inside: boolean,
     floor: number,
     eye: THREE.Vector3,
-    dir: THREE.Vector3,
+    camera: THREE.Vector3,
     ghost = false,
   ): number {
     // Edificio fantasma: tapa al jugador desde la cámara y no es el suyo. Se
@@ -220,6 +287,7 @@ export class Building {
         for (const piece of entry.pieces) piece.object.visible = true;
       }
       this.roof.visible = false;
+      this.closed.visible = false;
       this.ghostOutline.visible = true;
       return 0;
     }
@@ -227,29 +295,33 @@ export class Building {
 
     for (let i = 0; i < this.floors.length; i += 1) {
       const entry = this.floors[i]!;
-      entry.group.visible = !inside || i <= floor;
+      entry.group.visible = inside && i <= floor;
       for (const piece of entry.pieces) {
         if (i !== floor || !inside) piece.object.visible = true;
       }
     }
     this.roof.visible = !inside;
+    this.closed.visible = !inside;
     if (!inside) return 0;
 
-    const now = performance.now();
     const active = this.floors[floor];
     if (!active) return 0;
+    const me = this.toLocal(eye, this.scratch);
+    const cam = this.toLocal(camera, this.target);
+    const len = Math.hypot(cam.x - me.x, cam.z - me.z) || 1;
+    const dx = (cam.x - me.x) / len;
+    const dz = (cam.z - me.z) / len;
     let cuts = 0;
     for (const piece of active.pieces) {
-      // Se cortan los paños que quedan del lado de la cámara respecto al
-      // jugador: son los que tapan la habitación desde este ángulo. Los del
-      // lado contrario se quedan enteros para que la casa siga teniendo
-      // interior. Con banda muerta para no parpadear al cruzar el plano.
-      const toward = piece.box.getCenter(this.center).sub(eye).dot(dir);
-      if (toward > 0.25) piece.cutUntil = now + 160;
-      else if (toward < -0.25) piece.cutUntil = 0;
-      const cut = piece.cutUntil > now;
-      piece.object.visible = !cut;
-      if (cut) cuts += 1;
+      // Fachada: se corta si mira a la cámara. Tabique: si queda entre la
+      // cámara y el jugador. La banda muerta evita el parpadeo en el límite.
+      const toward = piece.out
+        ? piece.out.x * dx + piece.out.z * dz - 0.2
+        : ((piece.at.x - me.x) * dx + (piece.at.z - me.z) * dz) / 4;
+      if (toward > 0.05) piece.cut = true;
+      else if (toward < -0.05) piece.cut = false;
+      piece.object.visible = !piece.cut;
+      if (piece.cut) cuts += 1;
     }
     return cuts;
   }
@@ -257,10 +329,8 @@ export class Building {
   /** Edificio completo y opaco: lo usan las cámaras 3D, que no necesitan corte. */
   showSolid(): void {
     this.ghostOutline.visible = false;
-    for (const entry of this.floors) {
-      entry.group.visible = true;
-      for (const piece of entry.pieces) piece.object.visible = true;
-    }
+    for (const entry of this.floors) entry.group.visible = false;
+    this.closed.visible = true;
     this.roof.visible = true;
   }
 
@@ -334,7 +404,7 @@ export class Building {
     const base = floor * FLOOR_M;
     for (const run of this.runsFor(floor)) this.addRun(entry, run, base);
     const [doorZ0, doorZ1] = this.interiorDoorBand(floor);
-    this.furnitureColliders[floor] = furnishFloor(entry.group, this.mats, {
+    this.furnitureColliders[floor] = furnishFloor(entry.furniture, this.mats, {
       def: this.def,
       floor,
       baseY: base,
@@ -386,12 +456,12 @@ export class Building {
       ? this.mats.surface('plasterInner', Math.max(1, len), Math.max(1, height))
       : this.mats.plasterTinted(this.def.tint, Math.max(1, len), Math.max(1, height));
 
-    if (keep > 0.01) this.wallBox(entry, run, a, b, y0, y0 + keep, material, false);
+    if (keep > 0.01) this.wallBox(entry, run, a, b, y0, y0 + keep, material, true);
     const upperY0 = y0 + keep;
     if (y1 - upperY0 <= 0.01) return;
 
     const mesh = this.wallBox(entry, run, a, b, upperY0, y1, material, true);
-    entry.pieces.push({ object: mesh, box: this.boxOf(run, a, b, upperY0, y1), cutUntil: 0 });
+    entry.pieces.push({ object: mesh, ...this.facing(run, a, b), cut: false });
   }
 
   private wallBox(
@@ -535,8 +605,8 @@ export class Building {
     entry.group.add(group);
     entry.pieces.push({
       object: group,
-      box: this.boxOf(run, opening.a, opening.b, base, base + FLOOR_M),
-      cutUntil: 0,
+      ...this.facing(run, opening.a, opening.b),
+      cut: false,
     });
   }
 
@@ -607,18 +677,13 @@ export class Building {
     }
   }
 
-  private boxOf(run: Run, a: number, b: number, y0: number, y1: number): THREE.Box3 {
-    const center = new THREE.Vector3(
-      run.axis === 'x' ? (a + b) / 2 : run.fixed,
-      (y0 + y1) / 2,
-      run.axis === 'x' ? run.fixed : (a + b) / 2,
-    );
-    const size = new THREE.Vector3(
-      run.axis === 'x' ? b - a : 0.12,
-      y1 - y0,
-      run.axis === 'x' ? 0.12 : b - a,
-    );
-    return new THREE.Box3().setFromCenterAndSize(center, size);
+  private facing(run: Run, a: number, b: number): { at: Vec2; out: Vec2 | null } {
+    const mid = (a + b) / 2;
+    const alongX = run.axis === 'x';
+    const at = alongX ? { x: mid, z: run.fixed } : { x: run.fixed, z: mid };
+    if (run.inner) return { at, out: null };
+    const side = run.fixed > (alongX ? (this.Z0 + this.Z1) / 2 : (this.X0 + this.X1) / 2) ? 1 : -1;
+    return { at, out: alongX ? { x: 0, z: side } : { x: side, z: 0 } };
   }
 
   // ---------------------------------------------------------------- forjados
@@ -649,7 +714,7 @@ export class Building {
       const d = r.z1 - r.z0;
       const cx = (r.x0 + r.x1) / 2;
       const cz = (r.z0 + r.z1) / 2;
-      this.mesh(entry.group, 'concrete', w, SLAB_THICK, d, cx, y, cz, Math.max(1, w), Math.max(1, d), false);
+      this.mesh(entry.group, 'concrete', w, SLAB_THICK, d, cx, y, cz, Math.max(1, w), Math.max(1, d), true);
       this.mesh(entry.group, 'wood', w, 0.04, d, cx, base + 0.02, cz, Math.max(1, w), Math.max(1, d), false);
     }
   }
@@ -680,20 +745,21 @@ export class Building {
     const cx = (this.X0 + this.X1) / 2;
     const cz = (this.Z0 + this.Z1) / 2;
 
-    this.mesh(this.roof, 'concrete', w, ROOF_THICK, d, cx, top + ROOF_THICK / 2, cz, 5, 5, false);
+    this.mesh(this.roof, 'concrete', w, ROOF_THICK, d, cx, top + ROOF_THICK / 2, cz, 5, 5, true);
     // Cubierta plana oscura; la teja va en los aleros.
     const deck = new THREE.Mesh(new THREE.BoxGeometry(w - 0.06, 0.05, d - 0.06), this.mats.solid(0x57524f, 1));
     deck.position.set(cx, top + ROOF_THICK + 0.02, cz);
+    deck.castShadow = true;
     deck.receiveShadow = true;
     this.roof.add(deck);
 
     const h = 0.42;
     const t = 0.16;
     const y = top + ROOF_THICK + h / 2;
-    this.mesh(this.roof, 'plaster', w, h, t, cx, y, this.Z0 - overhang, 6, 1, false);
-    this.mesh(this.roof, 'plaster', w, h, t, cx, y, this.Z1 + overhang, 6, 1, false);
-    this.mesh(this.roof, 'plaster', t, h, d, this.X0 - overhang, y, cz, 5, 1, false);
-    this.mesh(this.roof, 'plaster', t, h, d, this.X1 + overhang, y, cz, 5, 1, false);
+    this.mesh(this.roof, 'plaster', w, h, t, cx, y, this.Z0 - overhang, 6, 1, true);
+    this.mesh(this.roof, 'plaster', w, h, t, cx, y, this.Z1 + overhang, 6, 1, true);
+    this.mesh(this.roof, 'plaster', t, h, d, this.X0 - overhang, y, cz, 5, 1, true);
+    this.mesh(this.roof, 'plaster', t, h, d, this.X1 + overhang, y, cz, 5, 1, true);
 
     this.addEaves(cx, cz, w, d, y + h / 2);
     // Aparatos de azotea.
@@ -706,8 +772,8 @@ export class Building {
 
     const chX = this.X0 + this.def.w * 0.7;
     const chZ = this.Z0 + this.def.d * 0.3;
-    this.mesh(this.roof, 'plaster', 0.7, 1.1, 0.7, chX, top + ROOF_THICK + 0.55, chZ, 1, 1, false);
-    this.mesh(this.roof, 'metal', 0.8, 0.08, 0.8, chX, top + ROOF_THICK + 1.13, chZ, 1, 1, false);
+    this.mesh(this.roof, 'plaster', 0.7, 1.1, 0.7, chX, top + ROOF_THICK + 0.55, chZ, 1, 1, true);
+    this.mesh(this.roof, 'metal', 0.8, 0.08, 0.8, chX, top + ROOF_THICK + 1.13, chZ, 1, 1, true);
   }
 
   /** Alero de teja árabe: medias cañas inclinadas hacia fuera en todo el perímetro. */

@@ -4,9 +4,6 @@
  * 1 celda = 1 m, 1 planta = 2,45 m (192 px a 78,38 px/m).
  */
 
-/** Píxeles por metro horizontales del proyecto original (IsoConfig). */
-export const PX_PER_M = 90.50966799187809;
-
 /** Lado de una celda en metros. */
 export const CELL_M = 1;
 
@@ -29,11 +26,26 @@ export const PLAYER = {
   accel: 18,
 } as const;
 
+/**
+ * Vistas a ras de suelo (tecla `O`). Desactivadas hasta la fase posterior al
+ * mapa, que añadirá el detalle de cerca que necesitan; el código se conserva.
+ */
+export const GROUND_VIEWS: boolean = false;
+
 export const CAMERA = {
-  elevationDeg: 30,
+  /** Campo de visión estrecho: perspectiva suave, cercana a la isométrica. */
+  fov: 32,
+  elevationDeg: 42,
+  elevationMin: 30,
+  elevationMax: 68,
+  /** Tope al asomarse por encima de un muro que tapa al jugador. */
+  liftMax: 80,
   azimuthDeg: 45,
-  distance: 40,
-  zoomMin: 0.4,
-  zoomMax: 2.6,
+  distance: 30,
+  distanceMin: 9,
+  distanceMax: 62,
+  /** Radianes por píxel arrastrado. */
+  rotateSpeed: 0.006,
   follow: 9,
+  ease: 10,
 } as const;

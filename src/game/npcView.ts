@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { FLOOR_M } from '../config';
 import type { Materials } from '../render/materials';
 import { approach, gaitPose, gaitStep } from '../core/gait';
 import type { NpcAgent } from './npc';
@@ -169,10 +168,10 @@ export class NpcView {
       visual.lastX = agent.x;
       visual.lastZ = agent.z;
 
-      visual.root.position.set(agent.x, agent.floor * FLOOR_M, agent.z);
+      visual.root.position.set(agent.x, agent.y, agent.z);
       if (!agent.alive) {
         visual.root.rotation.x = Math.PI / 2;
-        visual.root.position.y = agent.floor * FLOOR_M + 0.1;
+        visual.root.position.y = agent.y + 0.1;
         continue;
       }
       if (dist > 1e-4) {
@@ -259,7 +258,7 @@ export class NpcView {
       box(group, 0.22, 0.03, 0.1, 0, 1.59, 0.2, this.mats.solid(0x0f1622, 0.7));
     }
 
-    group.position.set(agent.x, agent.floor * FLOOR_M, agent.z);
+    group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
     return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: 0, run: 0 };
   }

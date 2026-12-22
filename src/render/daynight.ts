@@ -28,7 +28,7 @@ const KEYS: readonly Key[] = [
 ];
 
 export class DayNight {
-  hour = 18.5;
+  hour = 11;
   night = 0;
   sunPower = 0;
   hemiPower = 0;
@@ -67,6 +67,6 @@ export class DayNight {
     const day = this.hour >= 6 && this.hour < 21;
     const arc = day ? (this.hour - 6) / 15 : ((this.hour + 3) % 24) / 9;
     const angle = arc * Math.PI;
-    this.sunOffset.set(Math.cos(angle) * 22, 8 + Math.sin(angle) * 22, 16);
+    this.sunOffset.set(Math.cos(angle) * 22, 8 + Math.sin(angle) * 22, 16).setLength(60);
   }
 }

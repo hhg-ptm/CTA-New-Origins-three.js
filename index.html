@@ -17,13 +17,13 @@
       <div class="panel">
         <div class="row title">CTA: New Origins <span class="tag">THREE.JS</span></div>
         <div class="row"><span>FPS</span><b id="hud-fps">—</b></div>
+        <div class="row"><span>Llamadas de dibujo</span><b id="hud-draws">—</b></div>
+        <div class="row"><span>Triángulos</span><b id="hud-tris">—</b></div>
         <div class="row"><span>Celda</span><b id="hud-cell">—</b></div>
         <div class="row"><span>Edificio</span><b id="hud-building">—</b></div>
         <div class="row"><span>Planta</span><b id="hud-floor">—</b></div>
         <div class="row"><span>Corte</span><b id="hud-cut">—</b></div>
         <div class="row"><span>Altura</span><b id="hud-height">—</b></div>
-        <div class="row"><span>Carga</span><b id="hud-weight">—</b></div>
-        <div class="row"><span>Objetos</span><b id="hud-items">—</b></div>
         <div class="row"><span>Dinero</span><b id="hud-money">—</b></div>
         <div class="row"><span>Búsqueda</span><b id="hud-wanted">—</b></div>
         <div class="row"><span>Arma</span><b id="hud-weapon">—</b></div>
@@ -33,23 +33,23 @@
       <div class="panel keys">
         <div class="row"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>moverse</span></div>
         <div class="row"><kbd>Shift</kbd><span>correr</span></div>
-        <div class="row"><kbd>F</kbd><span>interactuar: coche, armería, armas, saquear</span></div>
+        <div class="row"><kbd>F</kbd><span>interactuar: coche, armería, armas</span></div>
         <div class="row"><kbd>Click izq.</kbd><span>pegar / disparar</span></div>
         <div class="row"><kbd>Click der.</kbd><span>apuntar (menos dispersión)</span></div>
         <div class="row"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><span>elegir arma (<kbd>0</kbd> guardar)</span></div>
         <div class="row"><kbd>Espacio</kbd><span>saltar a pie / frenar coche</span></div>
         <div class="row"><kbd>T</kbd><span>adelantar 3 horas</span></div>
-        <div class="row"><kbd>O</kbd><span>vista: isométrica / 3ª / 1ª persona</span></div>
+        <div class="row"><kbd>Botón central</kbd><span>arrastrar para girar la cámara</span></div>
         <div class="row"><kbd>Rueda</kbd><span>zoom</span></div>
         <div class="row"><kbd>R</kbd><span>reiniciar</span></div>
       </div>
       <div id="hud-toast" class="toast" hidden></div>
     </div>
     <div id="reticle" hidden></div>
-    <section id="trade-dialog" class="trade-dialog" role="dialog" aria-modal="true" aria-labelledby="trade-title" hidden>
-      <header><div><h1 id="trade-title">Comercio</h1><p id="trade-message">Elige qué hacer.</p></div><button id="trade-close" type="button" aria-label="Cerrar">×</button></header>
-      <div class="trade-columns"><section><h2 id="trade-buy-title">Comprar</h2><div id="trade-buy" class="trade-list"></div></section><section><h2 id="trade-sell-title">Vender</h2><div id="trade-sell" class="trade-list"></div></section></div>
-      <p class="trade-hint">Pulsa <kbd>Esc</kbd> para cerrar</p>
+    <section id="shop-dialog" class="shop-dialog" role="dialog" aria-modal="true" aria-labelledby="shop-title" hidden>
+      <header><div><h1 id="shop-title">Armería</h1><p id="shop-message">Elige qué hacer.</p></div><button id="shop-close" type="button" aria-label="Cerrar">×</button></header>
+      <div class="shop-columns"><section><h2 id="shop-buy-title">Comprar</h2><div id="shop-buy" class="shop-list"></div></section><section><h2 id="shop-sell-title">Vender</h2><div id="shop-sell" class="shop-list"></div></section></div>
+      <p class="shop-hint">Pulsa <kbd>Esc</kbd> para cerrar</p>
     </section>
     <script type="module" src="/src/main.ts"></script>
   </body>

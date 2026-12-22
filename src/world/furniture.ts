@@ -136,8 +136,8 @@ export function furnishFloor(
     // --------------------------------------------------------- Armería
     // Mostrador con vitrina frente a la puerta; el armero atiende detrás.
     commit(
-      GUNSHOP_COUNTER.x,
-      GUNSHOP_COUNTER.z,
+      def.x0 + GUNSHOP_COUNTER.x,
+      def.z0 + GUNSHOP_COUNTER.z,
       GUNSHOP_COUNTER.w,
       GUNSHOP_COUNTER.d,
       true,
@@ -156,7 +156,7 @@ export function furnishFloor(
     }, westRoom);
 
     // Caja fuerte en la esquina sureste de la sala de venta.
-    commit(6.45, Z1 - 0.49, 0.55, 0.55, true, (g) => {
+    commit(def.x0 + 2.95, Z1 - 0.49, 0.55, 0.55, true, (g) => {
       buildSafe(g, mats);
     }, westRoom);
 
