@@ -90,6 +90,33 @@ describe('Tráfico', () => {
     expect(car.speed).toBeGreaterThan(2);
   });
 
+  it('si no se aparta, al rato lo rodea sin tocarlo', () => {
+    const { traffic, run, me, log } = town(1);
+    run(3);
+    const { car } = traffic.cars[0]!;
+    Object.assign(me, { onFoot: true, x: car.x + Math.sin(car.heading) * 9, z: car.z + Math.cos(car.heading) * 9 });
+    const start = { x: car.x, z: car.z };
+    run(30);
+    expect(Math.hypot(car.x - start.x, car.z - start.z)).toBeGreaterThan(14);
+    expect(log.player).toBe(0);
+  });
+
+  it('el que no puede salir se retira cuando nadie lo ve', () => {
+    const { traffic, run, extra, log } = town(1);
+    run(3);
+    const t = traffic.cars[0]!;
+    const { car, driver } = t;
+    // Encerrado por delante y por detrás, de lado a lado.
+    for (const ahead of [6, -6]) for (const side of [-3.6, -1.8, 0, 1.8, 3.6]) {
+      extra.push(new Vehicle({ x: car.x + Math.sin(car.heading) * ahead + Math.cos(car.heading) * side, z: car.z + Math.cos(car.heading) * ahead - Math.sin(car.heading) * side, heading: car.heading }));
+    }
+    run(20);
+    expect(t.driver).toBe(driver);
+    run(25);
+    expect(driver!.active).toBe(false);
+    expect(log.crashes).toBe(0);
+  });
+
   it('rodea un coche abandonado en mitad de la calle', () => {
     const { traffic, run, extra, log } = town(1);
     extra.push(new Vehicle({ x: 0, z: 15.2, heading: Math.PI / 2 }));

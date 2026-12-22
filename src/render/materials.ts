@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mist } from './mist';
+import { Paintwork } from './paintwork';
 import { createSurfaces, leafTexture, type PaintedKind, type PaintedSurface } from './textures';
 
 /**
@@ -45,6 +46,8 @@ export class Materials {
   private readonly painted: Partial<Record<PaintedKind, PaintedSurface>>;
   private readonly cache = new Map<string, THREE.MeshStandardMaterial>();
 
+  /** Material común de las mallas fundidas. */
+  readonly paintwork: Paintwork;
   readonly glass: THREE.MeshStandardMaterial;
   readonly silhouette: THREE.MeshBasicMaterial;
   readonly outline: THREE.LineBasicMaterial;
@@ -54,6 +57,7 @@ export class Materials {
 
   constructor() {
     this.painted = createSurfaces();
+    this.paintwork = new Paintwork(this.painted);
     this.glass = new THREE.MeshStandardMaterial({
       color: 0x8fa9b0,
       roughness: 0.08,
@@ -66,6 +70,7 @@ export class Materials {
     this.curtain.side = THREE.DoubleSide;
     this.curtain.emissive.set(0xffa64d);
     this.curtain.emissiveIntensity = 0;
+    this.paintwork.exclude(this.curtain);
     this.silhouette = new THREE.MeshBasicMaterial({
       color: 0xd9a441,
       transparent: true,
@@ -101,7 +106,7 @@ export class Materials {
 
   /** Enfoscado de cal teñido, con humedad en la base y manchas grandes. */
   plasterTinted(color: number): THREE.MeshStandardMaterial {
-    return this.cached(`lime:${color}`, () => weathered(this.make('lime', color, 0.95), 0.87));
+    return this.cached(`lime:${color}`, () => this.damp(this.make('lime', color, 0.95), 'lime', 0.87));
   }
 
   /** Paramento interior pintado. */
@@ -127,7 +132,7 @@ export class Materials {
     return this.cached(kind, () => {
       const s = SURFACES[kind];
       const material = this.make(s.paint, s.color, s.roughness, s.metalness, s.relief);
-      return kind === 'rubble' || kind === 'ashlar' ? weathered(material, 0.52) : material;
+      return kind === 'rubble' || kind === 'ashlar' ? this.damp(material, kind, 0.52) : material;
     });
   }
 
@@ -238,6 +243,12 @@ normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.
     return material;
   }
 
+  /** Muro exterior: con humedad y manchas. */
+  private damp(material: THREE.MeshStandardMaterial, kind: PaintedKind, mean: number): THREE.MeshStandardMaterial {
+    this.paintwork.enrol(material, kind, true);
+    return weathered(material, mean);
+  }
+
   private make(paint: PaintedKind, color: number, roughness: number, metalness = 0, relief = 1): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ color, roughness, metalness });
     material.userData.metric = true;
@@ -247,6 +258,7 @@ normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.
     material.map = scaled(source.map, source.tile);
     material.normalMap = scaled(source.normalMap, source.tile);
     material.normalScale.setScalar(relief);
+    this.paintwork.enrol(material, paint);
     return material;
   }
 }

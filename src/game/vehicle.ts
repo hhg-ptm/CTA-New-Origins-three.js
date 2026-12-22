@@ -227,8 +227,30 @@ export class Vehicle {
     });
   }
 
+  /** Fuera de la calle para siempre: se ha vendido. */
+  dispose(): void {
+    this.root.removeFromParent();
+    this.root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
+      // Las piezas comunes a otros coches vuelven a subirse solas a la gráfica.
+      node.geometry.dispose();
+      for (const material of [node.material].flat()) material.dispose();
+    });
+  }
+
+  /** Quita un accesorio y libera lo suyo: al probar en el taller se montan muchos. */
+  private drop(part: THREE.Object3D | null): void {
+    part?.removeFromParent();
+    part?.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      node.geometry.dispose();
+      if (node.material !== this.paint) (node.material as THREE.Material).dispose();
+    });
+  }
+
   private fitWing(level: number, paint: THREE.Material): void {
-    if (this.wing) this.body.remove(this.wing);
+    this.drop(this.wing);
     this.wing = null;
     if (level === 0) return;
     const { cabin, lift } = this.model;
@@ -260,7 +282,7 @@ export class Vehicle {
   }
 
   private fitGlow(color: number | null): void {
-    if (this.under) this.root.remove(this.under);
+    this.drop(this.under);
     this.under = null;
     if (color === null) return;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 6), new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -413,8 +435,8 @@ export class Vehicle {
     const candidates = [
       { x: this.x + sideX, z: this.z + sideZ },
       { x: this.x - sideX, z: this.z - sideZ },
-      { x: this.x - Math.sin(this.heading) * 2.4, z: this.z + Math.cos(this.heading) * 2.4 },
-      { x: this.x + Math.sin(this.heading) * 2.4, z: this.z - Math.cos(this.heading) * 2.4 },
+      { x: this.x - Math.sin(this.heading) * 2.7, z: this.z - Math.cos(this.heading) * 2.7 },
+      { x: this.x + Math.sin(this.heading) * 2.7, z: this.z + Math.cos(this.heading) * 2.7 },
     ];
     return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }

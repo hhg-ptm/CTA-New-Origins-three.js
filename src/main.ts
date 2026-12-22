@@ -71,6 +71,7 @@ import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnC
 import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { BAY_REACH } from './world/premises';
+import { Profiler, type Profile } from './render/profiler';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
@@ -180,6 +181,7 @@ const world = new World(new Materials(), PROTOTIPO);
 const SPAWN = world.zone.spawn;
 /** Resplandor de las farolas en el aire húmedo. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const halos: THREE.Sprite[] = [];
 const lampLights = world.zone.lamps.map((at) => {
   const light = new THREE.PointLight(0xffb45a, 0, 13, 1.4);
   light.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
@@ -187,6 +189,7 @@ const lampLights = world.zone.lamps.map((at) => {
   const halo = new THREE.Sprite(haloMaterial);
   halo.position.copy(light.position);
   halo.scale.setScalar(4.2);
+  halos.push(halo);
   scene.add(halo);
   return light;
 });
@@ -216,6 +219,7 @@ function applyDaylight(): void {
   GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
   haloMaterial.opacity = cycle.night * 0.5;
+  for (const halo of halos) halo.visible = haloMaterial.opacity > 0.02;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   uniforms.drift!.value = wind.value;
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
@@ -279,12 +283,14 @@ interface Care {
   wreck: number;
   /** Lo ha tiroteado el jugador. */
   shot: boolean;
+  /** Ya lo ha robado: volver a subirse no es otro delito. */
+  stolen: boolean;
 }
 const cares = new Map<Vehicle, Care>();
 function careOf(car: Vehicle): Care {
   let care = cares.get(car);
   if (!care) {
-    care = { wear: null, smoke: 0, wreck: 0, shot: false };
+    care = { wear: null, smoke: 0, wreck: 0, shot: false, stolen: false };
     cares.set(car, care);
   }
   return care;
@@ -325,7 +331,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => f
     car.settle(world);
     careOf(car).wear?.repair();
     car.detail(false);
-    Object.assign(careOf(car), { smoke: 0, wreck: 0, shot: false });
+    Object.assign(careOf(car), { smoke: 0, wreck: 0, shot: false, stolen: false });
   },
   alight(driver, car, upset) {
     npcs.adopt(driver);
@@ -511,6 +517,7 @@ function syncEquippedWeapon(): void {
 function selectWeaponSlot(index: number): void {
   if (vehicle.occupied || dialogOpen()) return;
   if (index < 0) {
+    if (!arsenal.equippedId) return;
     arsenal.holster();
     syncEquippedWeapon();
     notify('Guardas el arma.', 1400);
@@ -606,9 +613,11 @@ function bulletTargets(node: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
   return out;
 }
 
-function surfaceOf(material: THREE.MeshStandardMaterial): Surface {
+function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
+  const material = mesh.material as THREE.MeshStandardMaterial;
   if (material === world.mats.glass || material.name === 'Glass') return 'glass';
-  const kind = String(material.userData.surface ?? '');
+  const spot = world.mats.paintwork.spot(mesh, vertex);
+  const kind = spot ? (spot.metal ? 'metal' : spot.kind) : String(material.userData.surface ?? '');
   if (kind === 'metal' || material.name) return 'metal';
   if (kind === 'timber' || kind === 'leaf') return 'wood';
   return kind === 'soil' || kind === 'grass' ? 'earth' : 'stone';
@@ -688,6 +697,10 @@ function explodeCar(car: Vehicle): void {
   sound.play('crash', car, { gain: 1, rate: 0.7, reach: 45 });
   if (Math.hypot(car.x - player.position.x, car.z - player.position.z) < 18) kickCamera(0.35, 0.3, 0.3);
   const inside = car.occupied;
+  // Quien iba dentro sale despedido: no hay forma de librarse de esto.
+  const crew = [traffic.driverOf(car), traffic.of(car)?.mate].filter((a): a is NpcAgent => a != null);
+  if (crew.length > 0) traffic.evict(car);
+  for (const a of crew) if (!a.seat) npcs.runOver(a, 200, Math.sin(car.heading + 1.2) * 5, Math.cos(car.heading + 1.2) * 5);
   for (const a of npcs.agents) {
     const far = Math.hypot(a.x - car.x, a.z - car.z);
     if (!a.active || !a.alive || a.floor !== 0 || far > BLAST_M) continue;
@@ -706,13 +719,17 @@ function explodeCar(car: Vehicle): void {
     const gap = Math.hypot(other.x - car.x, other.z - car.z);
     if (other !== car && gap < BLAST_M) other.hurt(70 * (1 - gap / BLAST_M) + 15);
   }
-  if (care.shot) commit('vandalism', car.x, car.z, 26, true);
+  if (care.shot) commit(crew.length === 0 ? 'vandalism' : car.kind === 'patrol' ? 'police_assault' : 'assault', car.x, car.z, 26, true);
   care.shot = false;
 }
 
 /** Coche del jugador como nuevo y en su plaza, con todo lo que se le haya puesto. */
 function newCar({ car, home }: OwnCar = ownCars[0]!): void {
-  car.renew(home);
+  // Si alguien ha dejado otro coche en su plaza, en la libre más próxima.
+  const free = (at: { x: number; z: number }): boolean => !fleet.some((c) => c !== car && Math.hypot(c.x - at.x, c.z - at.z) < 4.6);
+  const spare = [world.zone.car, ...world.zone.dealers.flatMap((d) => d.deliveries), ...world.zone.parking]
+    .filter(free).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z));
+  car.renew(free(home) ? home : spare[0] ?? home);
   car.settle(world);
   const care = careOf(car);
   care.wear?.repair();
@@ -765,7 +782,7 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       impact('hitBody');
       continue;
     }
-    const struckCar = pellet.hitWall ? fleet.find((car) => car.collides(pellet.endX, pellet.endZ, 0.3)) : undefined;
+    const struckCar = pellet.hitWall ? [...fleet, ...displays].find((car) => car.collides(pellet.endX, pellet.endZ, 0.3)) : undefined;
     if (struckCar) {
       // Hacia la altura a la que se apuntaba, con la dispersión del disparo.
       const reach = carAt ? Math.hypot(carAt.x - muzzleAt.x, carAt.z - muzzleAt.z) : pellet.distance;
@@ -773,7 +790,8 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       if (shootCar(struckCar, damage)) {
         // Solo los disparos del jugador hacen daño aquí.
         if (damage > 0) careOf(struckCar).shot = true;
-        if (damage > 0) {
+        if (damage > 0 && displays.includes(struckCar)) commit('vandalism', struckCar.x, struckCar.z, 16, true);
+        else if (damage > 0) {
           traffic.alarm(struckCar.x, struckCar.z, 2);
           if (patrols.manned(struckCar) && sinceCopCar <= 0) {
             sinceCopCar = 4;
@@ -799,11 +817,12 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
         const material = mesh.material as THREE.MeshStandardMaterial;
         hitNormal.copy(hit.face!.normal).transformDirection(mesh.matrixWorld);
         if (hitNormal.dot(shotDir) > 0) hitNormal.negate();
-        const surface = surfaceOf(material);
+        const surface = surfaceOf(mesh, hit.face!.a);
+        const color = world.mats.paintwork.spot(mesh, hit.face!.a)?.color ?? material.color ?? PLAIN;
         shotEnd.copy(hit.point);
         impact(IMPACT_SOUND[surface]);
         // En el coche la marca se quedaría flotando al moverse.
-        fx.impact(hit.point, hitNormal, surface, material.color ?? PLAIN, surface === 'metal' || surface === 'glass' ? null : mesh);
+        fx.impact(hit.point, hitNormal, surface, color, surface === 'metal' || surface === 'glass' ? null : mesh);
       } else {
         fx.impact(shotEnd, hitNormal.copy(shotDir).negate(), 'stone', PLAIN, null);
         impact('hitStone');
@@ -903,7 +922,7 @@ function clearView(from: NpcAgent, x: number, z: number): boolean {
 }
 
 /** Lo que lleva encima el jugador y no es suyo: a quién se le ha quitado. */
-let loot: { owner: NpcAgent; cash: number } | null = null;
+let loot: { owner: NpcAgent; who: number | undefined; cash: number } | null = null;
 /** Atraco a una caja en curso: céntimos sueltos y total. */
 let heist: { clerk: NpcAgent; loose: number; total: number; idle: number } | null = null;
 
@@ -928,7 +947,7 @@ const crowd: Crowd = new Crowd(npcs, paths, {
       notify(by === 'police' ? `La policía ha detenido al ladrón: recuperas ${cash} €.` : `Recuperas tus ${cash} €.`, 3600);
     } else if (by === 'player') {
       wallet.earn(cash);
-      loot = { owner: victim, cash };
+      loot = { owner: victim, who: victim.who, cash };
       notify(`Has recuperado ${cash} €. Puedes devolvérselos a ${crowd.nameOf(victim) ?? 'su dueño'} o quedártelos.`, 5200);
     }
   },
@@ -1043,8 +1062,8 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
 
 const POLICE_DAMAGE = 12;
 
-/** Bala de un agente contra el jugador; no dispara si hay alguien en medio. */
-function policeShot(officer: NpcAgent): void {
+/** Bala de un agente contra el jugador; con alguien en medio no dispara y devuelve `false`. */
+function policeShot(officer: NpcAgent): boolean {
   const dx = player.position.x - officer.x;
   const dz = player.position.z - officer.z;
   const dist = Math.hypot(dx, dz) || 1;
@@ -1053,7 +1072,7 @@ function policeShot(officer: NpcAgent): void {
     const t = rayCircleT(officer.x, officer.z, dx / dist, dz / dist, a.x, a.z, 0.4);
     return t !== null && t < dist;
   });
-  if (inWay) return;
+  if (inWay) return false;
   // Falla más de lejos, contra alguien que corre y contra el coche en marcha.
   const spread = 0.035 + suspect.speed * 0.014;
   const angle = Math.atan2(dx, dz) + (Math.random() + Math.random() - 1) * spread * 1.6;
@@ -1074,7 +1093,7 @@ function policeShot(officer: NpcAgent): void {
       pellets: [{ angle: 0, dx: rx, dz: rz, endX: officer.x + rx * reach, endZ: officer.z + rz * reach, hitAgent: null, hitWall: wall < range, distance: reach }],
       damageByAgent: new Map(), hitCount: 0,
     });
-    return;
+    return true;
   }
   shotEnd.set(officer.x + rx * reach, player.position.y + (vehicle.occupied ? 0.85 : 1.15), officer.z + rz * reach);
   if (vehicle.occupied) {
@@ -1084,12 +1103,13 @@ function policeShot(officer: NpcAgent): void {
     fx.tracer(muzzleAt, shotEnd);
     sound.play('hitMetal', shotEnd, { gain: 0.7 });
     if (Math.random() < 0.34) hurtPlayer(POLICE_DAMAGE, rx, rz);
-    return;
+    return true;
   }
   fx.tracer(muzzleAt, shotEnd);
   fx.blood(shotEnd, rx, rz, 0.4);
   sound.play('hitBody', null, { gain: 0.8 });
   hurtPlayer(POLICE_DAMAGE, rx, rz);
+  return true;
 }
 
 // ---------------------------------------------------------- vida del jugador
@@ -1152,6 +1172,8 @@ function updateHealth(dt: number): void {
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
 function freshStart(): void {
+  // Pueden detenerlo con una tienda abierta.
+  closeDialog();
   crime.heat = 0;
   illegalSeenTimer = 0;
   health = MAX_HEALTH;
@@ -1178,7 +1200,7 @@ function arrestPlayer(): void {
   sound.play('cuffs', null, { gain: 0.6 });
   notify(
     confiscated.length > 0
-      ? `Detenido: ${confiscated.map((w) => w.name).join(', ')} confiscada(s) y multa de ${fine} €.`
+      ? `Detenido: te quitan ${confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()).join(' y ')} y multa de ${fine} €.`
       : `Detenido: multa de ${fine} €.`,
     4500,
   );
@@ -1302,8 +1324,26 @@ function applySharpness(): void {
   renderer.setPixelRatio(settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1);
 }
 applySharpness();
+/**
+ * Compila en segundo plano lo que aparece de golpe con el primer tiro o el primer
+ * agente armado: hacerlo en ese momento paraba la imagen casi una décima.
+ */
+function warmUp(): void {
+  const spare = new THREE.Group();
+  const model = carModels.get('compact-car');
+  if (model) {
+    const car = new Vehicle(undefined, 'compact-car');
+    car.attachModel(model, 0xffffff);
+    new CarWear(car.body, car.root);
+    car.detail(true);
+    spare.add(car.root);
+  }
+  for (const { id } of WEAPON_CATALOG) spare.add(createWeaponModel(id));
+  void renderer.compileAsync(spare, iso.camera, scene);
+}
 // Las miniaturas se retratan cuando el juego ya está en marcha.
 window.setTimeout(() => {
+  warmUp();
   // Los coches en venta se retratan con su pintura.
   const cars = CARS_ON_SALE.flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);
@@ -1546,6 +1586,14 @@ function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: 
 function openDealer({ clerk, pick, deliveries }: NonNullable<ReturnType<typeof dealerAt>>): void {
   if (!attended(clerk)) return;
   releaseInput();
+  // Los de la exposición se arreglan antes de enseñarlos.
+  for (const car of displays) {
+    if (!cares.has(car)) continue;
+    cares.get(car)!.wear?.repair();
+    car.detail(false);
+    car.renew(car);
+    cares.delete(car);
+  }
   const freeBay = (): Bay | undefined => deliveries.find((bay) => !fleet.some((car) => Math.hypot(car.x - bay.x, car.z - bay.z) < 4.4));
   const restore = (): void => {
     for (const car of displays) car.tune(CARS_ON_SALE.find((sale) => sale.kind === car.kind)!.tuning);
@@ -1571,7 +1619,7 @@ function openDealer({ clerk, pick, deliveries }: NonNullable<ReturnType<typeof d
         ownCars = ownCars.filter((o) => o.car !== car);
         if (vehicle === car) vehicle = homeCar;
         cares.delete(car);
-        scene.remove(car.root);
+        car.dispose();
         countFleet();
       },
     }, wallet),
@@ -1639,7 +1687,7 @@ function skipHours(): void {
   cycle.hour = (cycle.hour + 3) % 24;
   cycle.update(0);
   shade.refresh();
-  notify(`Son las ${cycle.label}.`, 1800);
+  notify(`${cycle.label.startsWith('01') ? 'Es la' : 'Son las'} ${cycle.label}.`, 1800);
 }
 
 /** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
@@ -1676,7 +1724,7 @@ function steal(): void {
 /** Saludar a quien le robaron, con lo suyo en la mano, es devolvérselo. */
 function greet(): void {
   const who = crowd.approach(presence);
-  if (loot && who === loot.owner && wallet.spend(loot.cash)) {
+  if (loot && who === loot.owner && who.who === loot.who && wallet.spend(loot.cash)) {
     const { owner, cash } = loot;
     loot = null;
     crowd.repaid(owner, presence);
@@ -1881,8 +1929,11 @@ function carAtHand(px: number, pz: number): Vehicle | null {
 
 function toggleVehicle(): void {
   if (vehicle.occupied) {
-    const exit = vehicle.exit(world);
-    if (!exit) return;
+    const exit = vehicle.exit(footWorld);
+    if (!exit) {
+      if (Math.abs(vehicle.speed) < 0.35) notify('No hay sitio para abrir la puerta. Mueve un poco el coche.', 2200);
+      return;
+    }
     player.reset(exit.x, exit.z, world.groundAt(exit.x, exit.z));
     player.root.visible = true;
     sound.play('doorOpen', vehicle, { gain: 0.5 });
@@ -1902,8 +1953,10 @@ function toggleVehicle(): void {
   car.speed = 0;
   car.enter(player.position.x, player.position.z);
   // Ya ocupado: así el propio coche no tapa la vista a los testigos.
-  if (official) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
-  else if (stolen || traffic.owned(car)) commit('theft', car.x, car.z, 16);
+  const again = careOf(car).stolen && !stolen;
+  if (official && !again) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
+  else if (!again && (stolen || traffic.owned(car))) commit('theft', car.x, car.z, 16);
+  if (stolen || official || traffic.owned(car)) careOf(car).stolen = true;
   if (!stolen) crowd.carHarmed(car, 'taken', presence);
   sound.play('doorOpen', vehicle, { gain: 0.5 });
   sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.3 });
@@ -1947,7 +2000,7 @@ const PRESS: Partial<Record<Action, () => void>> = {
   sound: () => notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400),
   debug: () => { debugPanel.hidden = !debugPanel.hidden; },
   later: skipHours,
-  home: () => { if (!vehicle.occupied) resetPlayer(); },
+  home: () => { if (!vehicle.occupied && downFor < 0) resetPlayer(); },
 };
 window.addEventListener('keydown', (event) => {
   const action = bindings.actionOf(event.code);
@@ -2046,13 +2099,13 @@ let lastGhosts = -1;
 
 iso.snapTo(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z));
 
+const profiler = new Profiler(renderer);
 function frame(): void {
   const now = performance.now();
   const dt = Math.min((now - clock.last) / 1000, 0.05);
   clock.last = now;
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
-  if (!menu.open) step(wheel.open ? dt * 0.2 : dt, now);
-  draw();
+  profiler.frame(() => { if (!menu.open) step(wheel.open ? dt * 0.2 : dt, now); }, draw);
   requestAnimationFrame(frame);
 }
 
@@ -2171,9 +2224,10 @@ function step(dt: number, now: number): void {
   updateHealth(dt);
 
   // Llevar a la vista un arma sin licencia delante de la policía es delito.
+  // El plazo corre siempre: abrir y cerrar la rueda no lo convierte en otro.
+  illegalSeenTimer = Math.max(0, illegalSeenTimer - dt);
   if (onFoot && !dialogOpen()) {
     const equipped = arsenal.equipped(inventory);
-    illegalSeenTimer = Math.max(0, illegalSeenTimer - dt);
     if (equipped && !equipped.legal && illegalSeenTimer <= 0) {
       const seen = policeWatching(px, pz, player.floor);
       if (seen > 0) {
@@ -2183,8 +2237,6 @@ function step(dt: number, now: number): void {
         notify('Un agente te ha visto con un arma sin registrar.', 3600);
       }
     }
-  } else {
-    illegalSeenTimer = 0;
   }
 
   const everyone = [...npcs.agents, ...traffic.drivers];
@@ -2284,7 +2336,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
   else if (garage) list.push(key('use', garage.car ? 'Arreglar o tunear el coche' : 'Hablar con el mecánico'));
   else if (car) {
-    const taken = traffic.driverOf(car) !== null || traffic.owned(car) || car.kind === 'patrol';
+    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || car.kind === 'patrol'));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver los coches en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
@@ -2296,7 +2348,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   const near = crowd.approach(presence);
   if (!near) return list;
   const name = crowd.nameOf(near);
-  if (loot?.owner === near) list.push(key('greet', `Devolver ${loot.cash} €`));
+  if (loot?.owner === near && loot.who === near.who) list.push(key('greet', `Devolver ${loot.cash} €`));
   else list.push(key('greet', name ? `Hablar con ${name}` : 'Saludar'), key('ask', 'Preguntar'));
   if (crowd.pocket(presence)?.behind) list.push(key('rob', 'Meter mano al bolsillo', true));
   return list;
@@ -2351,6 +2403,10 @@ interface CtaApi {
   /** Coloca a un vecino con un gesto y un carácter; `faceDeg` 0 mira a +Z. */
   stage(id: number, x: number, z: number, faceDeg: number, gesture?: NpcAgent['gesture'], traits?: Partial<Traits>, seconds?: number): void;
   bench(frames?: number): number;
+  /** Mide fotogramas reales: lógica, dibujo y gráfica por separado. */
+  profile(frames?: number): Promise<Profile>;
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGLRenderer;
   advance(steps?: number, dtMs?: number): void;
   drive(x: number, z: number, steps?: number): void;
   /** Giro e inclinación en grados y distancia en metros. */
@@ -2362,7 +2418,6 @@ interface CtaApi {
   traffic(on: boolean): void;
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
-  /** Da un arma registrada con munición y la empuña. */
   /** Volumen de salida y cuántas veces ha sonado cada cosa. */
   sound(): { state: string; peak: number; rms: number; played: Record<string, number> };
   /** Dinero en el bolsillo. */
@@ -2426,6 +2481,9 @@ interface CtaApi {
 
 const api: CtaApi = {
   ready: true,
+  scene,
+  renderer,
+  profile: (count) => profiler.measure(count),
   teleport(x: number, z: number, floor = 0): void {
     const y = world.groundAt(x, z);
     player.reset(x, z, y);

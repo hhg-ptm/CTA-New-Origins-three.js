@@ -332,4 +332,21 @@ describe('Robos', () => {
     expect(quiet).toBeGreaterThan(2);
     expect(loud).toBeGreaterThan(3);
   }, 20000);
+
+  it('si al ladrón lo atropella otro, el botín vuelve a su dueño y no al jugador', () => {
+    const { npcs, run, crowd, folk, put, only, log } = street();
+    const [t, v] = folk as [NpcAgent, NpcAgent];
+    only(t, v);
+    put(t, 0, 14, { brave: 0.6 });
+    put(v, 3, 14);
+    crowd.incite(t, v);
+    run(12, () => {
+      if (crowd.fugitive !== t || t.down > 0) return;
+      t.accident = true;
+      npcs.runOver(t, 30, 3, 0);
+    });
+    expect(log.snatched).toBe(1);
+    expect(log.recovered).toHaveLength(1);
+    expect(log.recovered[0]![1]).not.toBe('player');
+  });
 });

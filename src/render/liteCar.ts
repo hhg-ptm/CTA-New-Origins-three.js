@@ -19,48 +19,88 @@ const cache = new WeakMap<THREE.BufferGeometry, Parts>();
 /** Lo que da silueta va primero: así la sombra dibuja solo ese tramo. */
 const castsShade = (name: string): boolean => name === 'Paint' || name === 'Gap' || name === 'Tyre';
 
-function bake(mesh: THREE.Mesh, inverse: THREE.Matrix4, finish: boolean): THREE.BufferGeometry {
+/** Una parte que se mueve por su cuenta: carrocería, cada rueda y el volante. */
+interface Limb {
+  root: THREE.Object3D;
+  meshes: THREE.Mesh[];
+}
+
+/** Pasa una malla a los ejes de su parte; con `limb` lleva también color, acabado y a qué parte sigue. */
+function bake(mesh: THREE.Mesh, inverse: THREE.Matrix4, limb: number | null): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry();
   out.setIndex(mesh.geometry.index!.clone());
   out.setAttribute('position', mesh.geometry.attributes.position!.clone());
   out.setAttribute('normal', mesh.geometry.attributes.normal!.clone());
   out.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld));
-  if (!finish) return out;
+  if (limb === null) return out;
   const { name, color, roughness, metalness } = mesh.material as THREE.MeshStandardMaterial;
   const count = out.attributes.position!.count;
   const tint = new Float32Array(count * 3);
   const coat = new Float32Array(count * 4);
+  const bone = new Uint8Array(count * 4);
+  const weight = new Uint8Array(count * 4);
   for (let i = 0; i < count; i += 1) {
     if (name === 'Paint') tint.fill(1, i * 3, i * 3 + 3);
     else color.toArray(tint, i * 3);
     coat.set([roughness, metalness, name === 'Paint' ? 1 : 0, ROLES[name] ?? 0], i * 4);
+    bone[i * 4] = limb;
+    weight[i * 4] = 255;
   }
   out.setAttribute('color', new THREE.BufferAttribute(tint, 3));
   out.setAttribute('aCoat', new THREE.BufferAttribute(coat, 4));
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(bone, 4));
+  out.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true));
   return out;
 }
 
-function partsOf(root: THREE.Object3D, meshes: readonly THREE.Mesh[]): Parts {
-  const key = meshes[0]!.geometry;
+function partsOf(limbs: readonly Limb[]): Parts {
+  const key = limbs[0]!.meshes[0]!.geometry;
   let parts = cache.get(key);
   if (parts) return parts;
-  root.updateWorldMatrix(true, true);
-  const inverse = root.matrixWorld.clone().invert();
   const nameOf = (m: THREE.Mesh): string => (m.material as THREE.Material).name;
-  const solid = meshes.filter((m) => nameOf(m) !== 'Glass').sort((a, b) => Number(castsShade(nameOf(b))) - Number(castsShade(nameOf(a))));
-  const panes = meshes.filter((m) => nameOf(m) === 'Glass');
+  const pieces = limbs.flatMap(({ root, meshes }, limb) => {
+    root.updateWorldMatrix(true, true);
+    const inverse = root.matrixWorld.clone().invert();
+    return meshes.map((mesh) => ({ mesh, inverse, limb, name: nameOf(mesh) }));
+  });
+  const solid = pieces.filter((p) => p.name !== 'Glass').sort((a, b) => Number(castsShade(b.name)) - Number(castsShade(a.name)));
+  // Las lunas van todas en la carrocería.
+  const panes = pieces.filter((p) => p.name === 'Glass');
   parts = {
-    shell: mergeGeometries(solid.map((m) => bake(m, inverse, true))),
-    shade: solid.reduce((n, m) => n + (castsShade(nameOf(m)) ? m.geometry.index!.count : 0), 0),
-    glass: panes.length > 0 ? mergeGeometries(panes.map((m) => bake(m, inverse, false))) : null,
+    shell: mergeGeometries(solid.map((p) => bake(p.mesh, p.inverse, p.limb))),
+    shade: solid.reduce((n, p) => n + (castsShade(p.name) ? p.mesh.geometry.index!.count : 0), 0),
+    glass: panes.length > 0 ? mergeGeometries(panes.map((p) => bake(p.mesh, p.inverse, null))) : null,
   };
   cache.set(key, parts);
   return parts;
 }
 
+/** El esqueleto solo se recalcula si el coche o alguna de sus partes se ha movido. */
+class CarFrame extends THREE.Skeleton {
+  private readonly last: Float64Array;
+
+  constructor(limbs: readonly THREE.Object3D[]) {
+    // Cada parte ya está en sus propios ejes. Three.js solo mira la matriz de cada hueso.
+    super(limbs as THREE.Bone[], limbs.map(() => new THREE.Matrix4()));
+    this.last = new Float64Array(limbs.length * 16);
+  }
+
+  override update(): void {
+    let moved = false;
+    this.bones.forEach(({ matrixWorld: { elements } }, b) => {
+      for (let k = 0; k < 16; k += 1) {
+        if (this.last[b * 16 + k] === elements[k]) continue;
+        this.last[b * 16 + k] = elements[k]!;
+        moved = true;
+      }
+    });
+    if (moved) super.update();
+  }
+}
+
 /**
- * Coche intacto en pocas mallas: la carrocería entera va en una, las lunas en
- * otra y cada rueda en la suya. El detallado, con piezas que se abollan y se
+ * Coche intacto en dos mallas: las lunas y todo lo demás. Las ruedas y el volante
+ * giran como huesos de la misma malla. El detallado, con piezas que se abollan y se
  * rompen por separado, solo hace falta cuando recibe el primer golpe.
  */
 export class LiteCar {
@@ -96,29 +136,28 @@ if (vCoat.z > 0.5) {
 if (vCoat.w > 0.5 && vCoat.w < 1.5) totalEmissiveRadiance += vec3(1.0, 0.254, 0.012) * uBlink.x;
 else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1, 1.0) * (vCoat.w < 2.5 ? uBlink.y : uBlink.z);`);
     };
-    this.fuse(body);
-    for (const wheel of wheels) this.fuse(wheel);
-    this.detail(false);
-  }
-
-  private fuse(root: THREE.Object3D): void {
-    const meshes: THREE.Mesh[] = [];
-    // El volante gira por su cuenta.
-    root.traverse((node) => {
-      if (node instanceof THREE.Mesh && node.name !== 'Steering') meshes.push(node);
-    });
-    if (meshes.length === 0) return;
-    const { shell, shade, glass } = partsOf(root, meshes);
-    const mesh = new THREE.Mesh(shell, this.material);
+    const limbs = [body, ...wheels].map((root): Limb => ({ root, meshes: [] }));
+    for (const { root, meshes } of [...limbs]) {
+      root.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        if (node.name === 'Steering') limbs.push({ root: node, meshes: [node] });
+        else meshes.push(node);
+      });
+    }
+    this.full.push(...limbs.flatMap((limb) => limb.meshes));
+    const { shell, shade, glass: panes } = partsOf(limbs);
+    const mesh = new THREE.SkinnedMesh(shell, this.material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 3.4);
     mesh.onBeforeShadow = () => shell.setDrawRange(0, shade);
     mesh.onAfterShadow = () => shell.setDrawRange(0, Infinity);
+    mesh.bind(new CarFrame(limbs.map((limb) => limb.root)), new THREE.Matrix4());
     this.lite.push(mesh);
-    if (glass && this.glass) this.lite.push(new THREE.Mesh(glass, this.glass));
+    if (panes && this.glass) this.lite.push(new THREE.Mesh(panes, this.glass));
     for (const lite of this.lite) lite.userData.lite = true;
-    root.add(...this.lite.filter((m) => !m.parent));
-    this.full.push(...meshes);
+    body.add(...this.lite);
+    this.detail(false);
   }
 
   /** Cambia entre las piezas sueltas y las fundidas. */

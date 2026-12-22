@@ -1,0 +1,73 @@
+# Informe de fallos — 2026-12-22
+
+Revisión del código de juego e interfaz, más pruebas en el navegador (compra y venta de coches,
+persecuciones, detención, robo del patrulla, interiores y partidas largas aceleradas).
+
+**Cómo se ha comprobado cada uno:** *prueba* = hay una prueba automática que fallaba antes y ahora pasa;
+*jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
+corregido, sin reproducirlo.
+
+## Corregidos
+
+### Graves
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| Caída de FPS | 21 luces de farola calculadas en cada píxel, también apagadas, y demasiadas mallas por casa, coche y persona. Cifras en [STATE.md](STATE.md#medido) | jugando |
+| Memoria que no se liberaba | Se acumulaba lo de cada vecino y conductor que se marchaba | jugando |
+| Atascos sin fin | Un coche encajonado retrocedía 16 cm y repetía para siempre; detrás se paraba toda la calle. Ahora retrocede cada vez más y, si lleva 25 s bloqueado y nadie lo ve, se retira | prueba y jugando |
+| Nadie rodeaba al jugador parado en la calzada | Cola infinita detrás. Ahora esperan 12 s, se echan atrás y lo rodean | prueba |
+| Detención con una tienda abierta | El jugador aparecía en el inicio con la tienda aún en pantalla | jugando |
+| Salir del coche dentro de otro | Con un coche al lado, el jugador bajaba dentro de él. Ahora busca otra puerta o avisa de que no hay sitio | jugando |
+| Policías plantados | Al acabar la búsqueda, el agente iba al último sitio de la persecución y no volvía a su ronda | prueba |
+| Explosión sin daño al conductor | El vecino que iba dentro de un coche que explotaba salía ileso | código |
+
+### Medios
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| Cuadros, carteles y espejos en el aire | Seguían a la vista al recortarse su pared | prueba y jugando |
+| Cuadros encima de las ventanas | En el bar y en las casas | prueba y jugando |
+| Carteles del revés | Se veía un rectángulo negro: el dibujo miraba a la pared | jugando |
+| Trato con la calle desde un piso | Se podía saludar, robar o atracar a quien pasaba por debajo | prueba |
+| Denuncia repetida por el arma ilegal | Abrir y cerrar la rueda junto a un agente sumaba el delito otra vez | jugando |
+| El botín, para quien no era | Si otro coche atropellaba al ladrón, contaba como captura del jugador | prueba |
+| Bala gastada sin disparar | El agente con alguien en medio contaba el tiro igualmente | prueba |
+| Puertas de emergencia mal calculadas | Con el coche en diagonal y los lados tapados, no se podía salir | prueba |
+| Coche nuevo encima de otro | Si la plaza propia estaba ocupada, quedaban los dos trabados | código |
+| Coches de exposición de piedra | Los disparos no los dañaban. Ahora sí, es delito y se reparan al abrir la tienda | jugando |
+| Memoria del taller y de las ventas | Cada alerón o neón probado y cada coche vendido dejaban restos | jugando |
+| Volver a robar el mismo coche | Bajarse y subirse contaba como otro robo | código |
+
+### Leves
+
+- Bocadillo vacío al saludar a quien solo te conocía de invitarle en el bar (*prueba*).
+- El saludo de la tienda seguía en rojo tras una compra rechazada (*jugando*).
+- «Son las 1:30» (*prueba*) y «confiscada(s)».
+- «Guardas el arma» sin llevar ninguna (*código*).
+- «Devolver» podía ofrecerse a otra persona si el dueño ya se había ido (*código*).
+- No se podía atracar a nadie si el más cercano ya había sido atracado (*código*).
+- Los bocadillos de quien se iba quedaban en la página (*código*).
+- `P` devolvía al inicio estando caído (*código*).
+
+## Abiertos
+
+| Fallo o límite | Importancia |
+|---|---|
+| La policía no sube a las plantas altas: arriba no te detienen | Media |
+| No se guarda la partida | Media |
+| El menú no se maneja con el teclado, solo con el ratón | Baja |
+| Con una tienda o el menú abiertos no funcionan F5 ni F12 | Baja |
+| `F` junto a alguien con un arma en la mano también atraca, aunque el aviso solo enseña `X` | Baja |
+| El arma ilegal que te quitan no vuelve a aparecer en su sitio | Baja |
+| Un coche bloqueado **a la vista** del jugador puede tardar en salir: no se retira para que no desaparezca delante | Baja |
+
+Los demás límites conocidos están en [STATE.md](STATE.md#problemas-conocidos).
+
+## Sin comprobar
+
+- FPS **con batería**: las medidas de ahora son con el portátil enchufado, y la caída se vio con batería.
+- Equipos más modestos y otros navegadores.
+- Un atasco de seis coches en la calle alta (`docs/evidence/revision/atasco-antes.jpg`) se deshizo antes de
+  saber qué coche lo empezó. No se ha repetido en siete persecuciones seguidas, y el arreglo general lo cubre.
+- El sonido no se ha revisado; quedó aparte.

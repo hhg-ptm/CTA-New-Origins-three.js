@@ -21,7 +21,13 @@ export class Bubbles {
   /** `place` da el punto de pantalla sobre la cabeza, o null si no se ve. */
   sync(agents: readonly Speaker[], x: number, z: number, floor: number, place: (id: number) => readonly [number, number] | null): void {
     for (const [id, el] of this.elements) {
-      if (!agents.some((a) => a.id === id && a.active && a.say)) el.hidden = true;
+      const who = agents.find((a) => a.id === id);
+      if (who?.active && who.say) continue;
+      el.hidden = true;
+      if (who) continue;
+      // Ya no está en el barrio: los conductores se renuevan sin parar.
+      el.remove();
+      this.elements.delete(id);
     }
     for (const a of agents) {
       if (!a.say || !a.active) continue;

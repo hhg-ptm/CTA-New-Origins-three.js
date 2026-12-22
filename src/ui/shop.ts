@@ -86,6 +86,7 @@ export class ShopUi {
     this.pick = pick;
     this.title.textContent = spec.name;
     this.line.textContent = spec.line;
+    this.line.classList.remove('bad');
     this.root.hidden = false;
     this.turn.hidden = !spec.live;
     this.render();

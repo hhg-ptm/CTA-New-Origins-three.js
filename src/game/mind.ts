@@ -649,7 +649,7 @@ export class Crowd {
     if (h) {
       h.age += dt;
       const a = h.thief.self;
-      if (!a.alive || a.down > 0) this.collar('player');
+      if (!a.alive || a.down > 0) this.collar(a.accident ? 'neighbour' : 'player');
       else if (h.thief.act !== 'stalk' && h.thief.act !== 'getaway') this.heist = null;
       return;
     }
@@ -851,7 +851,7 @@ export class Crowd {
 
   /** A quién se le puede meter mano al bolsillo, sin arma, y si está de espaldas. */
   pocket(p: Presence): { agent: NpcAgent; behind: boolean } | null {
-    if (p.inCar || p.weapon !== 'none') return null;
+    if (p.inCar || p.floor !== 0 || p.weapon !== 'none') return null;
     const m = this.near(p.x, p.z, 1.55).filter((n) => ROUTINE.has(n.act) && n !== this.heist?.thief).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0];
     if (!m) return null;
     const a = m.self;
@@ -977,6 +977,8 @@ export class Crowd {
   }
 
   private closest(p: Presence, reach: number): Mind | null {
+    // Los vecinos están siempre en la calle: desde un piso no se les alcanza.
+    if (p.floor !== 0) return null;
     return this.near(p.x, p.z, reach).filter((n) => !SERIOUS.has(n.act)).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0] ?? null;
   }
 
@@ -1028,7 +1030,7 @@ export class Crowd {
         const { name, job, female } = m.person;
         const { lines, title } = JOBS[job];
         const own = title[female ? 1 : 0];
-        this.tell(m, m.met ? lines[(m.rapport - 3) % lines.length]! : `Soy ${name}, ${job === 'vecino' ? own : `${female ? 'la' : 'el'} ${own}`}.`);
+        this.tell(m, m.met ? lines[Math.max(0, m.rapport - 3) % lines.length]! : `Soy ${name}, ${job === 'vecino' ? own : `${female ? 'la' : 'el'} ${own}`}.`);
         m.met = true;
         this.pause(m, p, 3.4, 'talk');
       }
@@ -1061,7 +1063,8 @@ export class Crowd {
       this.pause(m, mark, 3.4, 'point');
     } else if (m.asked % 3 === 2) {
       const half = Math.floor((p.hour % 1) * 60);
-      text = `Son las ${Math.floor(p.hour)}:${String(half).padStart(2, '0')}.`;
+      const hour = Math.floor(p.hour);
+      text = `${hour === 1 ? 'Es la' : 'Son las'} ${hour}:${String(half).padStart(2, '0')}.`;
       this.pause(m, p, 2.6, 'phone');
     } else {
       text = m.traits.chatty > 0.3 ? RUMOURS[Math.floor(this.rnd() * RUMOURS.length)]! : LINES.noIdea[Math.floor(this.rnd() * LINES.noIdea.length)]!;
@@ -1091,9 +1094,9 @@ export class Crowd {
 
   /** A quién se puede atracar: alguien al alcance, con un arma en la mano. */
   mark(p: Presence, surrendered = false): NpcAgent | null {
-    if (p.weapon === 'none' || p.inCar) return null;
-    const m = this.near(p.x, p.z, 2.3).filter((n) => n.act !== 'flee' && n.act !== 'fight' && (!surrendered || n.act === 'handsup' || n.act === 'cower')).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0];
-    return m && !m.robbed ? m.self : null;
+    if (p.weapon === 'none' || p.inCar || p.floor !== 0) return null;
+    const m = this.near(p.x, p.z, 2.3).filter((n) => !n.robbed && n.act !== 'flee' && n.act !== 'fight' && (!surrendered || n.act === 'handsup' || n.act === 'cower')).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0];
+    return m?.self ?? null;
   }
 
   /** Atraco: devuelve los euros que entrega, 0 si se niega. */

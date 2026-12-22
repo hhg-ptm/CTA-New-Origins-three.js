@@ -86,8 +86,8 @@ ortográfica) ya no existe.
   red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
-- Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado y dan
-  marcha atrás si se enganchan. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+- Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
+  tras 12 s) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
 - `F` saca al conductor y roba el coche. Es un robo con testigos, y el dueño huye o se encara.
 - Un coche abandonado o quemado vuelve a circular, con otra persona, cuando nadie lo ve.
 - Los golpes entre coches dañan a los dos. Los atropellos ajenos no cuentan como delito del jugador.
@@ -199,42 +199,28 @@ ortográfica) ya no existe.
 
 ## Medido
 
-**22-dic, con el portátil en batería (20 %):** 28 FPS en la plaza y 20 con el zoom al máximo. La versión
-anterior, en las mismas condiciones, daba 29 y 26: de cerca no cambia y de lejos se pierde en torno a un
-20 %. Enchufado, antes de la policía en coche y las tiendas, eran 64–67 y 46. Falta repetirlo enchufado. Cada casa
-son unas 34 mallas; fundirlas es la mejora pendiente más clara.
+22-dic, **enchufado**, RTX 5050 portátil, 1920 × 1080, navegador de la app (tope de 75 Hz). Milisegundos por
+fotograma, antes y después de optimizar:
 
-Medidas anteriores:
+| Escena | Llamadas de dibujo | CPU al dibujar | GPU |
+|---|---|---|---|
+| Plaza de día | 742 → 211 | 7,5 → 3,4 | 6,1 → 2,8 |
+| Plaza, zoom al máximo | 1230 → 357 | 10,5 → 4,1 | 11,4 → 4,4 |
+| Plaza de noche | 680 → 200 | 7,2 → 3,3 | 5,7 → 2,9 |
+| Tiendas de día | 581 → 160 | 6,5 → 3,2 | 4,6 → 2,1 |
+| Tiendas de noche, zoom al máximo | 1099 → 321 | 9,3 → 4,1 | 10,3 → 4,3 |
 
-RTX 5050 portátil, 1920 × 1080, navegador integrado de la app: 13,3 ms de media
-por fotograma y 13,7 ms en el percentil 99, de día, de noche y a ras de suelo; son
-75 FPS, que parece el tope de la pantalla. Disparando en ráfaga o con escopeta, igual
-(máximo 14,7 ms). Entre 550 y 640 llamadas de dibujo y unos
-800 mil triángulos. No se ha medido en una ventana de Chrome
-normal ni en un equipo más modesto.
+Ahora las cinco escenas van a 13,3–13,4 ms (75 FPS), con el 95 % por debajo de 14,3 ms; antes, con el zoom
+al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 
-Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
-No se ha medido con cuatro.
+**Falta repetirlo con batería**, que es donde se vieron 28 y 20 FPS. Tampoco se ha medido en equipos más modestos.
+`__cta.profile(100)` repite la medida y `F3` enseña los FPS.
 
-Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máximo.
+**Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
+las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
 
-Con interior del coche y vecinos distintos, el portátil estaba **con batería**: 14,5 a 14,7 ms de
-mediana, frente a 13,7 a 14,7 ms del commit anterior en las mismas condiciones. Falta repetirlo enchufado.
-
-Con tráfico, otra vez **con batería** y el portátil más lento que en la medida anterior: 19,4 ms de
-media con cuatro coches y 17,9 ms sin ellos, en la misma sesión. El tráfico añade alrededor de 1,5 ms
-y unas 80 llamadas de dibujo. **En esas condiciones no se llega a 60 FPS, ni con tráfico ni sin él;**
-falta medirlo enchufado. `__cta.traffic(false)` lo quita para comparar.
-
-Con la plaza nueva, unos treinta vecinos y nueve coches, a 1920 × 1080 con escala de pantalla de
-1,25 (se dibujan 2400 × 1350 píxeles): **64 a 67 FPS** a las distancias normales de cámara y **46 FPS con el
-zoom al máximo, por debajo de los 60 pedidos.** Antes de unir las mallas de los coches y de separar
-las sombras de lo quieto y de lo que se mueve (`src/render/sunShade.ts`) eran 50 y 40. Entre 450 y 790
-llamadas de dibujo. En el menú, bajar la nitidez reduce los píxeles.
-
-111 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
-`docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/`,
-`docs/evidence/coche/`, `docs/evidence/trafico/` y `docs/evidence/barrio-vivo/`.
+133 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+[BUGS.md](BUGS.md).
 
 ## Problemas conocidos
 
@@ -248,9 +234,8 @@ llamadas de dibujo. En el menú, bajar la nitidez reduce los píxeles.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - Los coches no llevan los faros encendidos de noche.
-- Con el zoom al máximo no se llega a 60 FPS.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
+- La policía no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.

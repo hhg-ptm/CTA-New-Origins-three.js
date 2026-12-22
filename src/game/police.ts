@@ -17,8 +17,8 @@ export interface Suspect {
 export interface PoliceHooks {
   /** ¿Hay línea de visión limpia entre dos puntos de la misma planta? */
   sees(from: NpcAgent, to: Suspect): boolean;
-  /** Dispara; el que llama resuelve la bala. */
-  shoot(officer: NpcAgent): void;
+  /** Dispara; el que llama resuelve la bala. `false` si al final no ha apretado el gatillo. */
+  shoot(officer: NpcAgent): boolean | void;
   /** Da el alto, una vez por persecución. */
   warn(officer: NpcAgent): void;
   /** Ladrón al que persigue la calle, si lo hay. */
@@ -98,6 +98,8 @@ export class PoliceForce {
       if (a.role !== 'police') continue;
       a.gun = undefined;
       a.face = undefined;
+      // Si no se olvida del sitio al que iba, se queda allí plantado para siempre.
+      a.goal = undefined;
       if (a.alive && a.behavior !== 'patrol') a.behavior = 'patrol';
     }
   }
@@ -197,7 +199,10 @@ export class PoliceForce {
       a.goal = undefined;
       if (dist > 9) this.walk(a, duty, suspect, 1.7, dt);
       if (this.warning > WARNING_S && duty.aimed > 0.55 && duty.wait <= 0) {
-        this.hooks.shoot(a);
+        if (this.hooks.shoot(a) === false) {
+          duty.wait = 0.25;
+          return false;
+        }
         gun.shots += 1;
         duty.rounds -= 1;
         duty.wait = 0.62 + ((a.id * 37 + gun.shots * 53) % 40) / 100;

@@ -146,7 +146,7 @@ export class Tree {
       m.receiveShadow = true;
     }
     bakeMetricUv(wood);
-    mergeStatic(wood);
+    mergeStatic(wood, mats.paintwork);
 
     this.full = mats.foliage(def.kind === 'cypress' ? 'needle' : 'broad');
     (this.full as THREE.MeshStandardMaterial).vertexColors = true;
@@ -175,7 +175,7 @@ export class Tree {
       ball.castShadow = false;
       this.fruit.add(ball);
     }
-    mergeStatic(this.fruit);
+    mergeStatic(this.fruit, mats.paintwork);
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
@@ -220,7 +220,7 @@ export function scatterGrass(
     cards.push(g);
     holder.add(new THREE.Mesh(g, mats.foliage('grass')));
   }
-  mergeStatic(holder);
+  mergeStatic(holder, mats.paintwork);
   const tuft = holder.children[0] as THREE.Mesh;
   const mesh = new THREE.InstancedMesh(tuft.geometry, mats.foliage('grass'), spots.length);
   const o = new THREE.Object3D();

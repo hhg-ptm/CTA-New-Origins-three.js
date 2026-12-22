@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+import { mist } from './mist';
+import type { PaintedKind, PaintedSurface } from './textures';
+
+/**
+ * Un solo material para todo lo pintado: cada dibujo es una capa de la misma
+ * textura y el color, el brillo y el relieve viajan en los vértices. Así una
+ * casa entera se funde en una malla en vez de en una por material.
+ */
+
+/** Humedad y manchas de los muros exteriores: tono medio del dibujo, 0 si va limpio. */
+const WEATHERED: Partial<Record<PaintedKind, number>> = { lime: 0.87, rubble: 0.52, ashlar: 0.52 };
+/** El suelo tiene su propio material. */
+const GROUND: ReadonlySet<PaintedKind> = new Set(['slabs', 'paving', 'setts', 'soil']);
+/** Marca de muro con humedad, sumada al número de capa. */
+const DAMP = 128;
+
+interface Coat {
+  layer: number;
+  damp: boolean;
+}
+
+export interface PaintSpot {
+  kind: PaintedKind;
+  metal: boolean;
+  color: THREE.Color;
+}
+
+export class Paintwork {
+  readonly material: THREE.MeshStandardMaterial;
+  private readonly layers: PaintedKind[];
+  private readonly coats = new WeakMap<THREE.Material, Coat>();
+
+  constructor(surfaces: Partial<Record<PaintedKind, PaintedSurface>>) {
+    this.layers = (Object.keys(surfaces) as PaintedKind[]).filter((kind) => !GROUND.has(kind));
+    const sheets = this.layers.map((kind) => surfaces[kind]!);
+    const paints = stack(sheets.map((sheet) => sheet.map));
+    const bumps = stack(sheets.map((sheet) => sheet.normalMap));
+    const scales = sheets.map((sheet) => 1 / sheet.tile);
+    const means = this.layers.map((kind) => WEATHERED[kind] ?? 1);
+    this.material = new THREE.MeshStandardMaterial({ name: '', vertexColors: true });
+    this.material.customProgramCacheKey = () => 'paintwork';
+    this.material.onBeforeCompile = (shader) => {
+      mist(shader);
+      Object.assign(shader.uniforms, { uPaints: { value: paints }, uBumps: { value: bumps }, uScales: { value: scales }, uMeans: { value: means } });
+      const count = this.layers.length;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+attribute vec4 coat;
+uniform float uScales[${count}];
+uniform float uMeans[${count}];
+varying vec2 vMetres;
+varying vec2 vPaintUv;
+varying vec3 vFinish;
+varying vec2 vLayer;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+float code = floor(coat.x * 255.0 + 0.5);
+float damped = step(${DAMP - 0.5}, code);
+int layer = int(code - damped * ${DAMP}.0);
+vMetres = uv;
+vPaintUv = uv * uScales[layer];
+vFinish = coat.yzw;
+vLayer = vec2(float(layer), damped * uMeans[layer]);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform highp sampler2DArray uPaints;
+uniform highp sampler2DArray uBumps;
+varying vec2 vMetres;
+varying vec2 vPaintUv;
+varying vec3 vFinish;
+varying vec2 vLayer;
+mat3 paintFrame(vec3 eye, vec3 N, vec2 at) {
+  vec3 q0 = dFdx(eye);
+  vec3 q1 = dFdy(eye);
+  vec2 st0 = dFdx(at);
+  vec2 st1 = dFdy(at);
+  vec3 q1perp = cross(q1, N);
+  vec3 q0perp = cross(N, q0);
+  vec3 T = q1perp * st0.x + q0perp * st1.x;
+  vec3 B = q1perp * st0.y + q0perp * st1.y;
+  float det = max(dot(T, T), dot(B, B));
+  float size = det == 0.0 ? 0.0 : inversesqrt(det);
+  return mat3(T * size, B * size, N);
+}`)
+        .replace('#include <map_fragment>', `
+float sheet = floor(vLayer.x + 0.5);
+diffuseColor.rgb *= texture(uPaints, vec3(vPaintUv, sheet)).rgb;
+vec2 alongX = dFdx(vMetres);
+vec2 alongY = dFdy(vMetres);
+if (vLayer.y > 0.1) {
+  float large = textureGrad(uPaints, vec3(vMetres * 0.061 + 0.37, sheet), alongX * 0.061, alongY * 0.061).g;
+  vec2 drops = vec2(0.23, 0.03);
+  float drip = textureGrad(uPaints, vec3(vMetres * drops, sheet), alongX * drops, alongY * drops).g;
+  large = large / vLayer.y - 1.0;
+  drip = drip / vLayer.y - 1.0;
+  diffuseColor.rgb *= clamp(1.0 + large * 0.8 + drip * 0.35, 0.72, 1.15);
+  float damp = smoothstep(1.1, 0.0, vMetres.y + large * 3.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.67, 0.56), damp * 0.55);
+}`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;')
+        .replace('#include <normal_fragment_maps>', `
+vec3 bump = texture(uBumps, vec3(vPaintUv, sheet)).xyz * 2.0 - 1.0;
+bump.xy *= vFinish.z;
+normal = normalize(paintFrame(-vViewPosition, normal, vPaintUv) * bump);`);
+    };
+  }
+
+  /** Apunta que ese material se puede fundir con los demás. */
+  enrol(material: THREE.MeshStandardMaterial, kind: PaintedKind, damp = false): void {
+    const layer = this.layers.indexOf(kind);
+    if (layer >= 0) this.coats.set(material, { layer, damp });
+  }
+
+  /** Lo que brilla o cambia por su cuenta va aparte. */
+  exclude(material: THREE.Material): void {
+    this.coats.delete(material);
+  }
+
+  covers(material: THREE.Material): boolean {
+    return this.coats.has(material);
+  }
+
+  /** Pasa el aspecto de `material` a los vértices de `geometry`. */
+  apply(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): void {
+    const { layer, damp } = this.coats.get(material)!;
+    const { count } = geometry.attributes.position!;
+    const tint = new Float32Array(count * 3);
+    const coat = new Uint8Array(count * 4);
+    const row = [layer + (damp ? DAMP : 0), material.roughness * 255, material.metalness * 255, material.normalScale.x * 255];
+    for (let i = 0; i < count; i += 1) {
+      material.color.toArray(tint, i * 3);
+      coat.set(row, i * 4);
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    geometry.setAttribute('coat', new THREE.BufferAttribute(coat, 4, true));
+  }
+
+  /** De qué está hecho un vértice de una malla ya fundida. */
+  spot(mesh: THREE.Mesh, vertex: number): PaintSpot | null {
+    const { coat, color } = mesh.geometry.attributes;
+    if (mesh.material !== this.material || !coat || !color) return null;
+    return {
+      kind: this.layers[Math.round(coat.getX(vertex) * 255) % DAMP]!,
+      metal: coat.getZ(vertex) > 0.3,
+      color: new THREE.Color().fromBufferAttribute(color as THREE.BufferAttribute, vertex),
+    };
+  }
+}
+
+/** Apila texturas del mismo tamaño como capas de una sola. */
+function stack(textures: readonly THREE.Texture[]): THREE.DataArrayTexture {
+  const first = textures[0] as THREE.DataTexture | undefined;
+  if (!first) return new THREE.DataArrayTexture();
+  const { width, height } = first.image;
+  const size = width * height * 4;
+  const data = new Uint8Array(size * textures.length);
+  textures.forEach((texture, i) => data.set((texture as THREE.DataTexture).image.data as Uint8Array, i * size));
+  const out = new THREE.DataArrayTexture(data, width, height, textures.length);
+  out.colorSpace = first.colorSpace;
+  out.wrapS = out.wrapT = THREE.RepeatWrapping;
+  out.magFilter = THREE.LinearFilter;
+  out.minFilter = THREE.LinearMipmapLinearFilter;
+  out.generateMipmaps = true;
+  out.anisotropy = first.anisotropy;
+  out.needsUpdate = true;
+  return out;
+}

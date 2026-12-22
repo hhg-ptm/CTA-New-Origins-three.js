@@ -123,4 +123,33 @@ describe('Building & Furniture', () => {
     world.updateCutaway(-7.8, -3, 0, new THREE.Vector3(10, 23, 13));
     expect(world.ghostIds).toContain(201);
   }, 20_000);
+
+  it('lo colgado de un muro desaparece con él', () => {
+    const world = open();
+    const bar = world.buildingAt(-4, 24.6)!;
+    expect(bar.def.kind).toBe('bar');
+    const hung = bar.hangings(0);
+    expect(hung.length).toBeGreaterThan(0);
+    bar.updateCutaway(true, 0, new THREE.Vector3(-4, 1, 24.6), new THREE.Vector3(20, 25, 44));
+    const seen = (node: THREE.Object3D | null): boolean => node === null || (node.visible && seen(node.parent));
+    expect(hung.some(({ object }) => !seen(object))).toBe(true);
+    for (const { object, piece } of hung) expect(seen(object)).toBe(seen(piece));
+  }, 20_000);
+
+  it('ni cuadros ni espejos tapan una ventana', () => {
+    const world = open();
+    let seen = 0;
+    for (const [x, z] of [[-12.5, -3], [-12.5, -17.7], [-9.5, 8], [-2.2, -17.7], [9.2, 8], [-12.6, 24.6], [-4, 24.6], [-12.5, 49], [-4.6, 49]] as const) {
+      const b = world.buildingAt(x, z)!;
+      const window = b.def.z0 + b.def.d * 0.45 + 0.5;
+      for (let floor = 0; floor < b.def.floors; floor += 1) {
+        for (const { object } of b.hangings(floor)) {
+          if (!object.name) continue;
+          seen += 1;
+          expect(Math.abs(object.position.z - window), `${object.name} en ${b.def.id}`).toBeGreaterThan(0.5 + (object.name === 'Mirror' ? 0.4 : 0.57));
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(5);
+  }, 20_000);
 });

@@ -92,13 +92,21 @@ interface Piece {
   at: Vec2;
   /** Normal hacia la calle en las fachadas; `null` en los tabiques. */
   out: Vec2 | null;
+  /** Media longitud de los paños de muro que corren de norte a sur; 0 en lo demás. */
+  half: number;
   cut: boolean;
+}
+
+interface Hanging {
+  object: THREE.Object3D;
+  piece: THREE.Object3D;
 }
 
 interface FloorGroup {
   group: THREE.Group;
   furniture: THREE.Group;
   pieces: Piece[];
+  hung: Hanging[];
 }
 
 export interface StairSpec {
@@ -196,7 +204,7 @@ export class Building {
       group.name = `${this.root.name}-floor-${floor}`;
       const furniture = new THREE.Group();
       group.add(furniture);
-      this.floors.push({ group, furniture, pieces: [] });
+      this.floors.push({ group, furniture, pieces: [], hung: [] });
       this.root.add(group);
     }
 
@@ -227,18 +235,19 @@ export class Building {
 
   /** Funde lo que nunca se oculta por separado para ahorrar llamadas de dibujo. */
   private mergeMeshes(): void {
+    const paint = this.mats.paintwork;
     bakeMetricUv(this.root);
     const shell = new THREE.Group();
     for (const entry of this.floors) shell.add(entry.group);
-    this.closed = mergedCopy(shell, new Set(this.floors.map((f) => f.furniture)));
+    this.closed = mergedCopy(shell, paint, new Set(this.floors.map((f) => f.furniture)));
     for (const entry of this.floors) this.root.add(entry.group);
     this.root.add(this.closed);
     for (const entry of this.floors) {
-      for (const piece of entry.pieces) if (!(piece.object instanceof THREE.Mesh)) mergeStatic(piece.object);
-      mergeStatic(entry.furniture);
-      mergeStatic(entry.group, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
+      for (const piece of entry.pieces) if (!(piece.object instanceof THREE.Mesh)) mergeStatic(piece.object, paint);
+      mergeStatic(entry.furniture, paint);
+      mergeStatic(entry.group, paint, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
     }
-    mergeStatic(this.roof);
+    mergeStatic(this.roof, paint);
     this.showSolid();
   }
 
@@ -455,6 +464,7 @@ export class Building {
     if (!entry) return;
     const base = floor * FLOOR_M;
     for (const run of this.runsFor(floor)) this.addRun(entry, run, base);
+    const hung: THREE.Object3D[] = [];
     const [doorZ0, doorZ1] = this.interiorDoorBand(floor);
     this.furnitureColliders[floor] = furnishFloor(entry.furniture, this.mats, {
       def: this.def,
@@ -464,7 +474,24 @@ export class Building {
       doorZ0,
       doorZ1,
       stairs: this.stairs,
+      hang: (item) => { hung.push(item); },
     });
+    for (const item of hung) this.hangOn(entry, item);
+  }
+
+  /** Cuelga un cuadro del paño que tiene detrás. */
+  private hangOn(entry: FloorGroup, item: THREE.Object3D): void {
+    const { x, z } = item.position;
+    const off = (p: Piece): number => Math.abs(p.at.x - x) * 4 + Math.max(0, Math.abs(p.at.z - z) - p.half);
+    const wall = entry.pieces.filter((p) => p.half > 0).sort((a, b) => off(a) - off(b))[0];
+    if (!wall) return;
+    wall.object.add(item);
+    entry.hung.push({ object: item, piece: wall.object });
+  }
+
+  /** Lo que cuelga de los muros de una planta y de qué paño. */
+  hangings(floor: number): readonly Hanging[] {
+    return this.floors[floor]?.hung ?? [];
   }
 
   /** Lado de la calle de un muro: +1 o −1 sobre su eje transversal. */
@@ -510,7 +537,7 @@ export class Building {
     const piece = new THREE.Group();
     this.wallSection(piece, run, a, b, y0 + keep, y1, base);
     entry.group.add(piece);
-    entry.pieces.push({ object: piece, ...this.facing(run, a, b), cut: false });
+    entry.pieces.push({ object: piece, ...this.facing(run, a, b), half: run.axis === 'z' && keep > 0.01 ? (b - a) / 2 : 0, cut: false });
   }
 
   /** Tramo de muro: hoja interior pintada, hoja exterior de cal y sus remates. */
@@ -640,7 +667,7 @@ export class Building {
 
     if (!run.inner) this.addStonework(bar, group, run, opening, base);
     entry.group.add(group);
-    entry.pieces.push({ object: group, ...this.facing(run, opening.a, opening.b), cut: false });
+    entry.pieces.push({ object: group, ...this.facing(run, opening.a, opening.b), half: 0, cut: false });
   }
 
   /** Dos paños fruncidos por dentro del hueco. */
