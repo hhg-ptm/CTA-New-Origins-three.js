@@ -208,3 +208,50 @@ export function ceilingTexture(): THREE.CanvasTexture {
   grain(g, rnd, 2600, 0.05, [120, 230]);
   return toTexture(canvas, 1, 1);
 }
+
+/** Sillería clara (hiladas de piedra) para fachadas; el color de cada edificio la tiñe. */
+export function ashlarTexture(): THREE.CanvasTexture {
+  const { canvas, g } = makeCanvas();
+  const rnd = mulberry32(7007);
+  g.fillStyle = '#a89f8d';
+  g.fillRect(0, 0, SIZE, SIZE);
+  const row = SIZE / 6;
+  for (let i = 0; i < 6; i += 1) {
+    // Cuatro sillares por hilada, a soga, para que la textura repita sin cortes.
+    const shift = (i % 2) * (SIZE / 8) + rnd() * 10;
+    for (let j = 0; j < 4; j += 1) {
+      const tone = 196 + Math.floor(rnd() * 36);
+      g.fillStyle = `rgb(${tone},${tone - 8},${tone - 24})`;
+      const x = j * (SIZE / 4) + shift;
+      for (const wrap of [0, -SIZE]) g.fillRect(x + wrap + 1.5, i * row + 1.5, SIZE / 4 - 3, row - 3);
+    }
+  }
+  grain(g, rnd, 6000, 0.09, [60, 255]);
+  return toTexture(canvas);
+}
+
+/** Empedrado de casco antiguo: cantos redondeados irregulares sobre tierra. */
+export function cobbleTexture(): THREE.CanvasTexture {
+  const { canvas, g } = makeCanvas();
+  const rnd = mulberry32(8008);
+  g.fillStyle = '#4c453b';
+  g.fillRect(0, 0, SIZE, SIZE);
+  const cell = SIZE / 8;
+  for (let i = 0; i < 8; i += 1) {
+    for (let j = 0; j < 8; j += 1) {
+      const tone = 105 + Math.floor(rnd() * 50);
+      const x = (j + 0.5 + (i % 2) * 0.5) * cell + (rnd() - 0.5) * 4;
+      const y = (i + 0.5) * cell + (rnd() - 0.5) * 4;
+      const rx = cell * (0.4 + rnd() * 0.08);
+      const ry = cell * (0.36 + rnd() * 0.08);
+      g.fillStyle = `rgb(${tone},${tone - 7},${tone - 18})`;
+      for (const wrap of [0, -SIZE]) {
+        g.beginPath();
+        g.ellipse(x + wrap, y, rx, ry, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  grain(g, rnd, 4000, 0.08, [40, 230]);
+  return toTexture(canvas);
+}

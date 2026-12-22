@@ -4,8 +4,10 @@ import * as THREE from 'three';
 vi.mock('../render/textures', () => {
   const tex = () => new THREE.Texture();
   return {
+    ashlarTexture: tex,
     asphaltTexture: tex,
     ceilingTexture: tex,
+    cobbleTexture: tex,
     concreteTexture: tex,
     grassTexture: tex,
     plasterTexture: tex,

@@ -524,6 +524,8 @@ export class Building {
       group.add(pivot);
     }
 
+    if (!run.inner) this.addStonework(group, run, opening, base);
+
     group.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.castShadow = true;
@@ -536,6 +538,58 @@ export class Building {
       box: this.boxOf(run, opening.a, opening.b, base, base + FLOOR_M),
       cutUntil: 0,
     });
+  }
+
+  /** Detalles de casco antiguo: recercados de granito, rejas, balcones y portadas. */
+  private addStonework(group: THREE.Group, run: Run, opening: Opening, base: number): void {
+    const len = opening.b - opening.a;
+    const h = opening.y1 - opening.y0;
+    const center = opening.a + len / 2;
+    const middle = run.axis === 'x' ? (this.Z0 + this.Z1) / 2 : (this.X0 + this.X1) / 2;
+    const side = run.fixed > middle ? 1 : -1;
+    const face = run.fixed + (side * WALL_THICK) / 2;
+    const granite = this.mats.solid(0xb3ab9b, 0.92);
+    const iron = this.mats.solid(0x1d1f22, 0.5, 0.6);
+    /** off: desplazamiento a lo largo del muro; out: distancia del centro a la fachada. */
+    const box = (mat: THREE.Material, off: number, y: number, w: number, height: number, depth: number, out: number): void => {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(run.axis === 'x' ? w : depth, height, run.axis === 'x' ? depth : w),
+        mat,
+      );
+      const across = face + side * out;
+      if (run.axis === 'x') mesh.position.set(center + off, base + y, across);
+      else mesh.position.set(across, base + y, center + off);
+      group.add(mesh);
+    };
+
+    const door = opening.kind === 'door';
+    const jamb = door ? 0.22 : 0.13;
+    for (const s of [-1, 1]) box(granite, s * (len / 2 + jamb / 2), opening.y0 + h / 2, jamb, h, 0.09, 0.03);
+    box(granite, 0, opening.y1 + jamb / 2, len + jamb * 2, jamb, 0.11, 0.04);
+
+    if (door) {
+      // Clave del dintel y umbral.
+      box(granite, 0, opening.y1 + jamb, 0.2, jamb * 1.5, 0.14, 0.05);
+      box(granite, 0, 0.02, len + jamb * 2, 0.04, 0.3, 0.14);
+      return;
+    }
+    const upper = base > 0.1;
+    if (upper) {
+      // Balcón de forja.
+      const width = len + 0.4;
+      box(granite, 0, opening.y0 - 0.09, width, 0.1, 0.46, 0.23);
+      box(iron, 0, opening.y0 + 0.78, width, 0.05, 0.04, 0.43);
+      for (let off = -width / 2 + 0.03; off <= width / 2; off += 0.13) {
+        box(iron, off, opening.y0 + 0.37, 0.022, 0.82, 0.022, 0.43);
+      }
+    } else {
+      // Alféizar y reja en planta baja.
+      box(granite, 0, opening.y0 - 0.08, len + jamb * 2, 0.13, 0.18, 0.08);
+      for (let off = -len / 2 + 0.14; off < len / 2 - 0.05; off += 0.18) {
+        box(iron, off, opening.y0 + h / 2, 0.025, h, 0.025, 0.12);
+      }
+      for (const y of [opening.y0 + 0.08, opening.y1 - 0.08]) box(iron, 0, y, len, 0.03, 0.03, 0.12);
+    }
   }
 
   private boxOf(run: Run, a: number, b: number, y0: number, y1: number): THREE.Box3 {

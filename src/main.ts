@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
+import { createSky } from './render/sky';
 import { Viewpoint } from './render/viewpoint';
 import { Materials } from './render/materials';
 import { World, SPAWN } from './world/world';
@@ -96,7 +97,7 @@ const view = new Viewpoint();
 view.resize(window.innerWidth, window.innerHeight);
 const is3d = (): boolean => view.mode !== 'iso';
 const activeCamera = (): THREE.Camera => (is3d() ? view.camera : iso.camera);
-const SKY = new THREE.Color(0x8fb4d8);
+const SKY = new THREE.Color(0xbfd3e6);
 const NIGHT = scene.background as THREE.Color;
 const haze = new THREE.Fog(SKY, 25, 75);
 
@@ -105,6 +106,7 @@ function cycleView(): void {
   scene.background = is3d() ? SKY : NIGHT;
   scene.fog = is3d() ? haze : null;
   if (!is3d() && document.pointerLockElement) document.exitPointerLock();
+  applyDaylight();
   renderer.shadowMap.needsUpdate = true;
   notify(mode === 'iso' ? 'Vista isométrica' : mode === 'third' ? 'Tercera persona (clic para capturar el ratón)' : 'Primera persona (clic para capturar el ratón)');
 }
@@ -117,11 +119,11 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe2b8, 2.4);
 sun.position.set(14, 24, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.02;
-const shadowSpan = 14;
-const shadowTexel = (shadowSpan * 2) / 1024;
+const shadowSpan = 22;
+const shadowTexel = (shadowSpan * 2) / 2048;
 sun.shadow.camera.left = -shadowSpan;
 sun.shadow.camera.right = shadowSpan;
 sun.shadow.camera.top = shadowSpan;
@@ -132,6 +134,27 @@ scene.add(sun);
 scene.add(sun.target);
 
 scene.add(new THREE.AmbientLight(0x8899aa, 0.25));
+
+const sky = createSky(SKY, sun.position);
+sky.visible = false;
+scene.add(sky);
+// Reflejos suaves del cielo en metal y cristal.
+const skyOnly = new THREE.Scene();
+skyOnly.add(createSky(SKY, sun.position));
+const skyReflection = new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
+
+/** En 3D, sol de tarde extremeña; la isométrica conserva su luz original. */
+function applyDaylight(): void {
+  const day = is3d();
+  sky.visible = day;
+  sun.color.set(day ? 0xffd9a0 : 0xffe2b8);
+  sun.intensity = day ? 3.2 : 2.4;
+  hemi.color.set(day ? 0xbcd6ff : 0x9fb6cc);
+  hemi.groundColor.set(day ? 0x8a7458 : 0x2a2622);
+  hemi.intensity = day ? 1.0 : 1.15;
+  scene.environment = day ? skyReflection : null;
+  scene.environmentIntensity = 0.3;
+}
 
 // ------------------------------------------------------------------ escena
 

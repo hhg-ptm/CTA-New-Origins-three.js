@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {
-  asphaltTexture,
+  ashlarTexture,
   ceilingTexture,
+  cobbleTexture,
   concreteTexture,
   grassTexture,
   plasterTexture,
@@ -40,14 +41,14 @@ export class Materials {
   constructor() {
     this.textures = {
       plaster: plasterTexture('#6f695e'),
-      facade: plasterTexture('#d6cfc1'),
+      facade: ashlarTexture(),
       plasterInner: plasterTexture('#9c9282'),
       wood: woodFloorTexture(),
       concrete: concreteTexture(),
       ceiling: ceilingTexture(),
       roofTile: roofTileTexture(),
       grass: grassTexture(2),
-      asphalt: asphaltTexture(1, 1),
+      asphalt: cobbleTexture(),
     };
 
     this.asphalt = this.build('asphalt', 0.98, 0, 0xffffff, 90, 90);
@@ -155,6 +156,7 @@ export class Materials {
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(u, v);
     texture.needsUpdate = true;
-    return new THREE.MeshStandardMaterial({ map: texture, color, roughness, metalness });
+    // La misma textura hace de relieve: juntas y grano reaccionan a la luz.
+    return new THREE.MeshStandardMaterial({ map: texture, bumpMap: texture, bumpScale: 0.8, color, roughness, metalness });
   }
 }
