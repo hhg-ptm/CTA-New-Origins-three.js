@@ -56,7 +56,7 @@ float mistNoise(vec2 p) {
 vec3 mistRay = vMistWorld - cameraPosition;
 float mistLength = length(mistRay);
 float mistRise = max(0.0, vMistWorld.y - uMistFocus.y);
-float mistAir = 1.0 - exp(-uMistAir.x * max(0.0, mistLength - uMistFocus.w - 1.5) * (0.55 + 0.45 * exp(-mistRise * 0.09)));
+float mistAir = 1.0 - exp(-uMistAir.x * max(0.0, mistLength - uMistFocus.w - 6.0) * (0.55 + 0.45 * exp(-mistRise * 0.09)));
 vec2 mistAt = vMistWorld.xz * 0.055 + vec2(uMistAir.z * 0.035, uMistAir.z * 0.021);
 float mistBank = mistNoise(mistAt) * 0.6 + mistNoise(mistAt * 2.7 - uMistAir.z * 0.02) * 0.4;
 float mistAway = smoothstep(5.0, 26.0, distance(vMistWorld.xz, uMistFocus.xz));

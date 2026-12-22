@@ -305,8 +305,8 @@ FACE_HALF = [0, 13, 30, 52, 80, 110, 142, 180]
 FACE = np.radians(FACE_HALF + [360 - a for a in FACE_HALF[-2:0:-1]])
 # z delante, z detrás, medio ancho, y delante, y detrás, saliente de la nariz
 SKULL = [
-    (1.738, 1.738, 0.034, 0.030, -0.044, 0), (1.722, 1.720, 0.062, 0.058, -0.074, 0), (1.688, 1.684, 0.081, 0.084, -0.096, 0),
-    (1.645, 1.640, 0.088, 0.097, -0.104, 0), (1.606, 1.605, 0.088, 0.102, -0.103, 0.003), (1.584, 1.588, 0.085, 0.094, -0.100, 0.010),
+    (1.711, 1.713, 0.036, 0.032, -0.048, 0), (1.698, 1.699, 0.064, 0.062, -0.078, 0), (1.673, 1.672, 0.082, 0.087, -0.097, 0),
+    (1.640, 1.638, 0.088, 0.097, -0.104, 0), (1.606, 1.605, 0.088, 0.102, -0.103, 0.003), (1.584, 1.588, 0.085, 0.094, -0.100, 0.010),
     (1.556, 1.566, 0.083, 0.095, -0.094, 0.020), (1.531, 1.553, 0.081, 0.097, -0.088, 0.031), (1.519, 1.545, 0.079, 0.096, -0.084, 0.012),
     (1.490, 1.530, 0.072, 0.098, -0.076, 0), (1.462, 1.512, 0.060, 0.096, -0.068, 0), (1.444, 1.494, 0.044, 0.080, -0.062, 0),
     (1.436, 1.470, 0.050, 0.040, -0.060, 0), (1.365, 1.385, 0.058, 0.042, -0.068, 0),
@@ -345,7 +345,7 @@ ONLY_HEAD = {'HeadPivot': 1.0}
 
 
 def head_part(part):
-    rows = [part.pole(big([(0, -0.008, 1.744)]), head_weight, 14)]
+    rows = [part.pole(big([(0, -0.008, 1.716)]), head_weight, 14)]
     rows += [part.add(big(head_ring(r)), head_weight) for r in SKULL]
     part.skin(rows, tag='head')
     for side in (1, -1):
@@ -370,18 +370,18 @@ HAIR_DEG = np.array([0, 18, 36, 54, 72, 90, 108, 126, 144, 162, 180])
 HAIR_ALL = np.radians(np.concatenate([HAIR_DEG, 360 - HAIR_DEG[-2:0:-1]]))
 
 
-def hair_shell(part, edge, thick, seed):
+def hair_shell(part, edge, thick, seed, ragged=0.007):
     """Casquete de pelo con mechones: filas entre la coronilla y el borde."""
     count = len(HAIR_ALL)
     rng = np.random.default_rng(seed)
     jitter = rng.uniform(-1, 1, (6, count))
-    rows = [part.pole(big([(0, -0.012, 1.744 + thick * 0.7)]), ONLY_HEAD, count)]
+    rows = [part.pole(big([(0, -0.012, 1.718 + thick * 0.7)]), ONLY_HEAD, count)]
     for r, t in enumerate((0.04, 0.28, 0.60, 0.84, 1.0)):
         ring = []
         for c, th in enumerate(HAIR_ALL):
             deg = math.degrees(min(th, 2 * math.pi - th))
             low = np.interp(deg, *edge)
-            z = 1.734 + (low - 1.734) * t + (jitter[r, c] * 0.007 if t == 1 else 0)
+            z = 1.708 + (low - 1.708) * t + (jitter[r, c] * ragged if t == 1 else 0)
             grow = thick * (1 + 0.35 * jitter[r, c]) * (0.55 if t == 1 else 1)
             p = scalp(th, z, grow)
             ring.append(p + V(0, 0, thick * (1 - t) * 0.8))
@@ -392,11 +392,11 @@ def hair_shell(part, edge, thick, seed):
 
 
 def hair_part(part):
-    hair_shell(part, ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.664, 1.660, 1.636, 1.600, 1.566, 1.598, 1.560, 1.520, 1.505]), 0.013, 3)
+    hair_shell(part, ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.643, 1.637, 1.624, 1.606, 1.570, 1.600, 1.562, 1.522, 1.505]), 0.011, 5, 0.011)
 
 
 def long_hair_part(part):
-    hair_shell(part, ([0, 14, 34, 54, 70, 96, 130, 180], [1.684, 1.672, 1.640, 1.600, 1.570, 1.560, 1.540, 1.530]), 0.014, 8)
+    hair_shell(part, ([0, 14, 34, 54, 70, 96, 130, 180], [1.652, 1.643, 1.622, 1.596, 1.570, 1.560, 1.540, 1.530]), 0.014, 8)
     # Melena en láminas con las puntas en pico.
     rng = np.random.default_rng(12)
     degs = np.arange(62, 299, 13.1)
@@ -433,10 +433,14 @@ def beard_part(part):
 
 
 # --------------------------------------------------------------- sombreros
+# Los sombreros se dibujan para una cabeza más alta y se bajan hasta la frente.
+HAT_DROP = 0.024
+
+
 def lathe(part, rows, tag, tilt=0.07, top=None, count=14):
     """Filas (z, medio ancho, medio fondo, centro_y) para la cabeza."""
     th = np.radians(np.arange(count) * 360 / count)
-    lean = lambda p: p - V(0, 0, 1) * (p[:, 1:2] * tilt)
+    lean = lambda p: p - V(0, 0, 1) * (p[:, 1:2] * tilt + HAT_DROP)
     index = []
     if top is not None:
         index.append(part.pole(big(lean(np.array([top], float))), ONLY_HEAD, count))
@@ -461,7 +465,7 @@ def cap_part(part):
     degs = np.radians([-62, -40, -20, 0, 20, 40, 62])
     rows = []
     for a, b, cy, z in ((0.104, 0.121, -0.004, 1.670), (0.110, 0.166, -0.002, 1.648), (0.109, 0.164, -0.002, 1.643), (0.102, 0.119, -0.004, 1.662)):
-        rows.append(part.add(big([(math.sin(t) * a, math.cos(t) * b + cy, z - 0.1 * math.cos(t) * b) for t in degs]), ONLY_HEAD))
+        rows.append(part.add(big([(math.sin(t) * a, math.cos(t) * b + cy, z - HAT_DROP - 0.1 * math.cos(t) * b) for t in degs]), ONLY_HEAD))
     part.skin(rows, closed=False, tag='visor')
 
 
@@ -666,13 +670,13 @@ def paint_hair(p, n, tag):
     a = np.arctan2(q[:, 0], q[:, 1] + 0.01)
     strands = fbm(np.stack([a * 9, q[:, 2] * 7, np.zeros(len(a))], 1), 101, 3)
     fine = fbm(np.stack([a * 26, q[:, 2] * 12, np.ones(len(a))], 1), 105, 2)
-    k = light(n, p) * (0.86 + 0.42 * strands + 0.16 * fine) * (1 + 0.16 * bump(q[:, 2], 1.69, 0.03))
+    k = light(n, p) * (0.86 + 0.42 * strands + 0.16 * fine) * (1 + 0.16 * bump(q[:, 2], 1.672, 0.03))
     return gray(np.clip(k, 0.25, 1.1) * (1 - 0.25 * step(1.46, 1.36, q[:, 2])))
 
 
 def paint_hat(p, n, tag):
     q = small(p)
-    z = q[:, 2] + 0.07 * q[:, 1]
+    z = q[:, 2] + HAT_DROP + 0.07 * q[:, 1]
     r = np.hypot(q[:, 0], q[:, 1])
     k = light(n, p) * (1 + 0.10 * fbm(q * 20, 111)) * (1 - 0.65 * step(1.690, 1.686, z) * step(0.130, 0.126, r) * (z > 1.659))
     return gray(k * (1 - 0.35 * step(1.6545, 1.6515, z)))
@@ -680,7 +684,7 @@ def paint_hat(p, n, tag):
 
 def paint_beanie(p, n, tag):
     q = small(p)
-    z = q[:, 2] + 0.10 * q[:, 1]
+    z = q[:, 2] + HAT_DROP + 0.10 * q[:, 1]
     a = np.arctan2(q[:, 0], q[:, 1])
     rib = 0.5 + 0.5 * np.cos(a * 44)
     return gray(light(n, p) * (1 + 0.08 * fbm(q * 40, 121)) * (0.88 + 0.16 * rib) * (1 - 0.40 * line(z - 1.677, 0.006)))
@@ -688,7 +692,7 @@ def paint_beanie(p, n, tag):
 
 def paint_cap(p, n, tag):
     q = small(p)
-    z = q[:, 2] + 0.10 * q[:, 1]
+    z = q[:, 2] + HAT_DROP + 0.10 * q[:, 1]
     c = gray(light(n, p) * (1 + 0.06 * fbm(q * 22, 131)))
     band = np.maximum(step(1.700, 1.697, z), tag == 'visor')
     c = mix(c, srgb(0x33343a), band)

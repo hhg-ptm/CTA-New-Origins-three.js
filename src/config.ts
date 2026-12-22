@@ -21,7 +21,7 @@ export const WALL_KEEP_FRACTION = 0.25;
 export const PLAYER = {
   radius: 0.24,
   height: 1.72,
-  walk: 3.1,
+  walk: 2,
   run: 5.3,
   accel: 18,
 } as const;

@@ -36,7 +36,7 @@ describe('Movimiento del jugador', () => {
   it('avanza a velocidad de paseo y se detiene contra una fachada', () => {
     const player = at(6, 0);
     walk(player, 0, 1, 30);
-    expect(0 - player.position.z).toBeGreaterThan(1);
+    expect(0 - player.position.z).toBeGreaterThan(PLAYER.walk * 0.4);
     expect(0 - player.position.z).toBeLessThanOrEqual(PLAYER.walk * 0.55);
     // Fachada de la armería (z = −14,5), fuera de la puerta.
     const wall = at(-1, -13.5);
@@ -46,7 +46,7 @@ describe('Movimiento del jugador', () => {
 
   it('sube y baja la escalinata sin saltos', () => {
     const player = at(0.5, 11);
-    expect(walk(player, 0, 1, 240)).toBeLessThan(0.15);
+    expect(walk(player, 0, 1, 360)).toBeLessThan(0.15);
     expect(player.position.z).toBeLessThan(2);
     expect(player.position.y).toBeCloseTo(3, 1);
     expect(player.floor).toBe(0);
@@ -56,7 +56,7 @@ describe('Movimiento del jugador', () => {
 
   it('sigue la pendiente de la calle', () => {
     const player = at(19.6, 12);
-    walk(player, 0, 1, 200);
+    walk(player, 0, 1, 300);
     expect(player.position.y).toBeCloseTo(world.groundAt(19.6, player.position.z), 1);
     expect(player.position.y).toBeGreaterThan(1);
   });
@@ -77,7 +77,7 @@ describe('Movimiento del jugador', () => {
     const foot = localToWorld(def, def.x0 + 0.35, def.z0 + 0.725);
     const next = localToWorld(def, def.x0 + 1.35, def.z0 + 0.725);
     const player = at(foot.x, foot.z);
-    expect(walk(player, next.x - foot.x, -(next.z - foot.z), 110)).toBeLessThan(0.15);
+    expect(walk(player, next.x - foot.x, -(next.z - foot.z), 165)).toBeLessThan(0.15);
     expect(player.floor).toBe(1);
     expect(player.position.y).toBeGreaterThanOrEqual(3 + FLOOR_M - 0.05);
   });

@@ -209,8 +209,8 @@ function applyDaylight(): void {
   const noon = Math.max(0, 1 - Math.abs(cycle.hour - 13) / 6.5);
   SKY.copy(cycle.sky).lerp(AIR, 0.75 * noon);
   const dawn = Math.max(0, 1 - Math.abs(cycle.hour - 7.5) / 3.5);
-  mistUniforms.uMistAir.value.x = 0.019 + dawn * 0.016 + cycle.night * 0.004;
-  mistUniforms.uMistAir.value.y = 0.30 + dawn * 0.35 + cycle.night * 0.1;
+  mistUniforms.uMistAir.value.x = 0.01 + dawn * 0.008 + cycle.night * 0.002;
+  mistUniforms.uMistAir.value.y = 0.12 + dawn * 0.2 + cycle.night * 0.06;
   mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
   GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);

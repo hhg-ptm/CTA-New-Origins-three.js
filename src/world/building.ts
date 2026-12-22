@@ -306,7 +306,7 @@ export class Building {
       this.roof.visible = false;
       this.closed.visible = false;
       // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
-      this.ghostOutline.visible = !this.bounds.containsPoint(this.toLocal(camera, this.target));
+      this.ghostOutline.visible = this.bounds.distanceToPoint(this.toLocal(camera, this.target)) > EAVE + 0.6;
       return 0;
     }
     this.ghostOutline.visible = false;

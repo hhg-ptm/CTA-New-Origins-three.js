@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { Materials } from '../render/materials';
-import { approach, gaitPose, gaitStep } from '../core/gait';
+import { approach, bodyPose, gaitStep } from '../core/gait';
 import { dressFigure, type Outfit } from '../render/outfit';
 import type { NpcAgent } from './npc';
 
@@ -32,7 +32,9 @@ const CLERK: Look = {
   shirt: 0xb8a27a, pattern: { kind: 'plaid', b: 0x5c3a2a, c: 0xe4d8ba }, pants: 0x3c3733, hair: 0x837b72, skin: 0xf4dccc, beard: true,
   apron: 0x46574a, width: 1.08, height: 0.98,
 };
-const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight', 'TorsoPivot'] as const;
+const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight', 'TorsoPivot', 'HeadPivot', 'Hips'] as const;
+const EULER = new THREE.Euler();
+const TURN = new THREE.Quaternion();
 
 interface NpcVisual {
   root: THREE.Group;
@@ -48,6 +50,10 @@ interface NpcVisual {
   lastZ: number;
   phase: number;
   run: number;
+  /** 0 quieto, 1 en marcha; `speed` va suavizada. */
+  move: number;
+  speed: number;
+  time: number;
 }
 
 /**
@@ -87,30 +93,15 @@ export class NpcView {
     visual.root.add(body);
   }
 
-  private pose(visual: NpcVisual, swing: number): void {
-    // Parado: piernas rectas.
-    const amp = swing === 0 ? 0 : 0.45;
-    const run = visual.run;
-    const move = amp === 0 ? 0 : 1;
-    const left = gaitPose(visual.phase, 0.45, run, move);
-    const right = gaitPose(visual.phase + Math.PI, 0.45, run, move);
-    const set = (name: string, x: number): void => {
+  private pose(visual: NpcVisual, speed: number): void {
+    const pose = bodyPose(visual.phase, speed, visual.run, visual.move, visual.time);
+    for (const name of BONES) {
       const bone = visual.bones.get(name);
-      if (bone) bone.node.quaternion.copy(bone.rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), x));
-    };
-    set('LegLeft', left.hip);
-    set('LegRight', right.hip);
-    set('KneeLeft', left.knee);
-    set('KneeRight', right.knee);
-    set('FootLeft', left.foot);
-    set('FootRight', right.foot);
+      if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...pose.bones[name])));
+    }
     const body = visual.body;
-    if (body) body.position.y = -left.drop * body.scale.y;
-    set('ArmLeft', -swing * (0.8 + run * 1.3));
-    set('ArmRight', swing * (0.8 + run * 1.3));
-    set('ElbowLeft', 0.2 + 1.3 * run * move);
-    set('ElbowRight', 0.2 + 1.3 * run * move);
-    set('TorsoPivot', -0.24 * run * move);
+    // El modelo va girado media vuelta dentro del grupo.
+    if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
   constructor(mats: Materials) {
@@ -147,20 +138,21 @@ export class NpcView {
         visual.root.position.y = agent.y + 0.1;
         continue;
       }
-      if (dist > 1e-4) {
-        visual.root.rotation.y = Math.atan2(dx, dz);
-        // Fase según la distancia recorrida (paso de ~0,65 m) para que no patinen.
+      const going = dist > 1e-4;
+      if (going) {
+        const heading = Math.atan2(dx, dz) - visual.root.rotation.y;
+        visual.root.rotation.y += Math.atan2(Math.sin(heading), Math.cos(heading)) * (1 - Math.exp(-9 * dt));
+        // Fase según la distancia recorrida, para que no patinen.
         visual.run = approach(visual.run, agent.behavior === 'flee' ? 1 : 0, 6, dt);
-        visual.phase += (dist * Math.PI) / gaitStep(0.45, visual.run);
-        const swing = Math.sin(visual.phase) * 0.45;
-        visual.legL.rotation.x = swing;
-        visual.legR.rotation.x = -swing;
-        this.pose(visual, swing);
-      } else {
-        visual.legL.rotation.x = 0;
-        visual.legR.rotation.x = 0;
-        this.pose(visual, 0);
+        visual.phase += (dist * Math.PI) / gaitStep(visual.speed, visual.run);
       }
+      if (dt > 0) visual.speed = approach(visual.speed, going ? Math.min(6, dist / dt) : visual.speed, 8, dt);
+      visual.move = approach(visual.move, going ? 1 : 0, 9, dt);
+      visual.time += dt;
+      const swing = Math.sin(visual.phase) * 0.45 * visual.move;
+      visual.legL.rotation.x = swing;
+      visual.legR.rotation.x = -swing;
+      this.pose(visual, visual.speed);
     }
   }
 
@@ -233,6 +225,6 @@ export class NpcView {
 
     group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
-    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: 0, run: 0 };
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1 };
   }
 }

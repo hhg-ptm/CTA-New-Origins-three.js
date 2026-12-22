@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
-import { approach, gaitPose, gaitStep } from '../core/gait';
+import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
 import type { Materials } from '../render/materials';
 import { dressFigure, PLAYER_OUTFIT } from '../render/outfit';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
@@ -35,7 +35,6 @@ export const MAX_STEP = 0.45;
 /**
  * Personaje del jugador. Mientras no carga `person.glb` se ve una figura simple.
  */
-const strideAngle = (speed: number): number => 0.3 + Math.min(1, speed / PLAYER.run) * 0.55;
 /** Centro de la mano derecha en la pose de reposo del GLB. */
 const HAND_REST = new THREE.Vector3(0.25, 0.785, -0.035);
 
@@ -59,6 +58,11 @@ export class Player {
   private armL = new THREE.Group();
   private armR = new THREE.Group();
   private phase = 0;
+  private time = 0;
+  /** Giro de las piernas hacia donde se camina al apuntar a otro lado. */
+  private stride = 0;
+  private bank = 0;
+  private lastYaw = 0;
   private yaw = 0;
   private readonly velocity = new THREE.Vector2();
   private attackTime = 0;
@@ -343,7 +347,7 @@ export class Player {
     // El modelo mira a −Z y el coche a +Z.
     this.root.quaternion.copy(car.quaternion).multiply(HALF_TURN);
     this.yaw = car.rotation.y + Math.PI;
-    if (this.model) this.model.position.y = 0;
+    if (this.model) this.model.position.set(0, 0, 0);
     this.weaponHolder.visible = false;
     this.poseRig('Hips');
     this.poseRig('TorsoPivot', 0.12);
@@ -379,6 +383,34 @@ export class Player {
       rootPos: this.root.position.toArray().map(round),
       muzzleWorld: this.muzzleWorld(new THREE.Vector3()).toArray().map(round),
     };
+  }
+
+  /** Andar, correr y estar quieto; el arma se superpone después. */
+  private poseBody(speed: number, run: number, move: number, strafing: boolean, dt: number): void {
+    const pose = bodyPose(this.phase, speed, run, move, this.time);
+    let stride = 0;
+    if (strafing) {
+      const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+      stride = angle(Math.atan2(-this.velocity.x, -this.velocity.y) - this.yaw);
+      if (Math.abs(stride) > 1.82) stride = angle(stride + Math.PI);
+    }
+    this.stride = approach(this.stride, stride, 12, dt);
+    // Se inclina hacia dentro de la curva, más cuanto más corre.
+    const turn = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0;
+    this.lastYaw = this.yaw;
+    const bank = THREE.MathUtils.clamp(turn * speed * 0.008, -0.16, 0.16) * (strafing ? 0 : 1);
+    this.bank = approach(this.bank, bank, 7, dt);
+    for (const name of Object.keys(pose.bones) as BoneName[]) {
+      const [x, y, z] = pose.bones[name];
+      this.poseRig(name, x, y, z);
+    }
+    const [, hipYaw, hipRoll] = pose.bones.Hips;
+    const [lean, chestYaw, chestRoll] = pose.bones.TorsoPivot;
+    this.poseRig('Hips', 0, hipYaw + this.stride, hipRoll + this.bank * 0.4);
+    // Al apuntar, el pecho no se balancea: mira al objetivo.
+    this.poseRig('TorsoPivot', lean, (this.aiming ? -hipYaw : chestYaw) - this.stride, chestRoll + this.bank * 0.6);
+    if (this.aiming) this.poseRig('HeadPivot', -lean * 0.75);
+    if (this.model) this.model.position.set(pose.sway, -pose.drop, 0);
   }
 
   private poseRig(name: keyof typeof this.rig, x = 0, y = 0, z = 0): void {
@@ -453,14 +485,13 @@ export class Player {
         this.velocity.set(0, 0);
       }
 
-      // El modelo de Blender mira hacia -Z en local.
       // Un paso (media fase) avanza lo mismo que abren las piernas: así no patinan.
-      const speed = this.velocity.length();
-      const step = gaitStep(strideAngle(speed), this.runBlend);
-      this.phase += (frameDt * speed * Math.PI) / step;
-    } else {
-      this.phase += frameDt * 1.4;
+      const pace = this.velocity.length();
+      // Marcha atrás: al apuntar hacia el lado contrario al que se camina.
+      const back = -this.velocity.x * Math.sin(this.yaw) - this.velocity.y * Math.cos(this.yaw) < -0.25 * pace;
+      this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / gaitStep(pace, this.runBlend);
     }
+    this.time += frameDt;
 
     // Orientación: al apuntar o atacar manda el cursor; si no, la velocidad.
     const facingAim = this.aiming || this.attackTime > 0 || this.aimLock > 0;
@@ -502,16 +533,13 @@ export class Player {
     this.root.position.y += this.jumpHeight;
     this.root.rotation.set(0, this.yaw, 0);
 
-    const pace = Math.min(1, this.velocity.length() / PLAYER.run);
     const speedNow = this.velocity.length();
-    const running = THREE.MathUtils.smoothstep(speedNow, PLAYER.walk * 1.05, PLAYER.run * 0.95);
+    const running = THREE.MathUtils.smoothstep(speedNow, PLAYER.walk * 1.15, PLAYER.run * 0.9);
     this.runBlend = approach(this.runBlend, running, 6, frameDt);
     this.moveBlend = approach(this.moveBlend, moving ? 1 : 0, 12, frameDt);
     const run = this.runBlend;
     const move = this.moveBlend;
-    const swing = strideAngle(speedNow) * move;
-    const armSwing = Math.sin(this.phase) * THREE.MathUtils.lerp(swing, 0.95 * move, run);
-    const elbowRun = 1.5 * run * move;
+    const swing = 0.5 * move;
     this.legL.rotation.x = Math.sin(this.phase) * swing;
     this.legR.rotation.x = -Math.sin(this.phase) * swing;
     this.armL.rotation.x = -Math.sin(this.phase) * swing * 0.8;
@@ -524,30 +552,9 @@ export class Player {
       this.armR.rotation.z = 0;
     }
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
-    this.torso.rotation.x = moving ? -pace * 0.1 : 0;
+    this.torso.rotation.x = moving ? -0.06 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
-    this.poseRig('TorsoPivot', -THREE.MathUtils.lerp(pace * 0.08, 0.26, run) * move);
-    this.poseRig('HeadPivot',
-      (pace * 0.035 - Math.abs(Math.sin(this.phase)) * 0.015 + run * 0.16) * move,
-      0,
-      moving ? Math.sin(this.phase * 0.5) * 0.025 : 0,
-    );
-    const walkAmp = strideAngle(speedNow);
-    const left = gaitPose(this.phase, walkAmp, run, move);
-    const right = gaitPose(this.phase + Math.PI, walkAmp, run, move);
-    this.poseRig('LegLeft', left.hip);
-    this.poseRig('LegRight', right.hip);
-    this.poseRig('ArmLeft', -armSwing);
-    const attackSwing = this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0;
-    this.poseRig('ArmRight', armSwing - attackSwing);
-    this.poseRig('ElbowLeft', 0.12 + elbowRun + Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.3));
-    this.poseRig('ElbowRight', 0.12 + elbowRun + Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.3));
-    this.poseRig('KneeLeft', left.knee);
-    this.poseRig('KneeRight', right.knee);
-    this.poseRig('FootLeft', left.foot);
-    this.poseRig('FootRight', right.foot);
-    if (this.model) this.model.position.y = -left.drop;
-    this.poseRig('Hips', 0, 0, moving ? Math.sin(this.phase * 0.5) * 0.018 : 0);
+    this.poseBody(speedNow, run, move, facingAim && moving, frameDt);
 
     // Pose del arma equipada: apuntar, listo, disparo o golpe cuerpo a cuerpo.
     if (this.hasWeapon) {

@@ -7,8 +7,8 @@ ortográfica) ya no existe.
 ## Hitos
 
 1. **Base jugable en gris: hecho.**
-2. **Muestra con gráfico final: hecha, pendiente de que el usuario apruebe el
-   estilo.** No seguir con el hito 3 sin su visto bueno.
+2. **Muestra con gráfico final: hecha.** El usuario dio por bueno el estilo y pidió
+   pulir cabeza, animaciones y niebla (hecho). Lo siguiente que ha pedido: armas.
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
 4. Funciones: vallar, impactos, dos coches con daños, peatones y policía.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
@@ -41,7 +41,11 @@ ortográfica) ya no existe.
   triángulos con todo el vestuario, y pliegues, costuras y cara pintados en una
   textura de 1024, sin relieve. Hay torso masculino y femenino. La ropa va en gris y
   el juego elige y tiñe las prendas (`src/render/outfit.ts`).
-- Niebla con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
+- Andar y correr (`src/core/gait.ts`): trayectoria del pie en metros y cinemática
+  inversa, con talón, planta y despegue; pelvis y hombros en contra, respiración en
+  reposo y paso lateral al apuntar. Lo comparten jugador, peatones y policía. Andar
+  bajó de 3,1 a 2 m/s: antes era un trote.
+- Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
   color según la hora. Alrededor de la zona hay campo y encinas de fondo, no
   jugables (`src/world/horizon.ts`).
 - Revelado de color sin pase extra (`src/render/grade.ts`) y cielo azul con nubes de
@@ -56,14 +60,14 @@ por fotograma y 13,7 ms en el percentil 99, de día, de noche y a ras de suelo; 
 800 mil triángulos. No se ha medido en una ventana de Chrome
 normal ni en un equipo más modesto.
 
-46 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`.
+47 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`.
 
 ## Problemas conocidos
 
 - Pegado por detrás a un muro de contención, con la cámara al otro lado, solo se
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
-- Las animaciones se rehacen en el hito 4; al apuntar, los brazos ya se juntan delante.
+- Faltan animaciones de golpe, caída, salto y arranque o frenada.
 - Todas las personas comparten la misma cara; cambian torso, pelo, barba y ropa.
 - La armería conserva parte de sus muebles anteriores, más simples.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.

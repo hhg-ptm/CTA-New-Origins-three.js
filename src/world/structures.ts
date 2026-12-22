@@ -51,10 +51,13 @@ export class Block {
   private readonly body = new THREE.Group();
   private readonly ghost = new THREE.Group();
   private readonly def: BlockDef;
+  private readonly around: Vec2[];
+  private cameraInside = false;
 
   constructor(mats: Materials, def: BlockDef) {
     this.def = def;
     this.id = def.id;
+    this.around = offsetPolygon(def.poly, 0.6);
     this.root.name = `block-${def.id}`;
     this.solids = [{ poly: def.poly, top: def.y1 }];
     const geometry = prism(def.poly, def.y0, def.y1);
@@ -74,12 +77,14 @@ export class Block {
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
+    this.cameraInside = camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around);
     return segmentHitsPrism(from, camera, this.def.poly, this.def.y1);
   }
 
   setHidden(hidden: boolean): void {
     this.body.visible = !hidden;
-    this.ghost.visible = hidden;
+    this.ghost.visible = hidden && !this.cameraInside;
   }
 }
 
