@@ -51,6 +51,11 @@ export class Vehicle {
   roll = 0;
   speed = 0;
   occupied = false;
+  /** Velocidad del choque contra un obstáculo en este fotograma (0 si no hay). */
+  crash = 0;
+  /** Pedal y deslizamiento de los neumáticos, 0..1: los usa el sonido. */
+  throttle = 0;
+  slip = 0;
   /** Ángulo de las ruedas delanteras; positivo gira hacia +rumbo (izquierda). */
   steerAngle = 0;
   /** Vaivén de la carrocería sobre las ruedas. */
@@ -159,6 +164,7 @@ export class Vehicle {
   ): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const before = this.speed;
+    this.crash = 0;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
     const maxSpeed = steps ? 3.2 : input.throttle < 0 ? 4 : input.boost ? 11 : 7;
     // Cuesta: positiva si el morro sube. Frena al subir y empuja al bajar.
@@ -197,6 +203,7 @@ export class Vehicle {
       this.x = nx;
       this.z = nz;
     } else {
+      this.crash = Math.abs(this.speed);
       this.speed = 0;
     }
     const struck: Struck<T>[] = [];
@@ -216,6 +223,11 @@ export class Vehicle {
       struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
       if (impact > NUDGE) this.speed *= 0.86;
     }
+    this.throttle = Math.abs(input.throttle);
+    // Chirrían al frenar fuerte o al apurar la curva.
+    const lock = braking && Math.abs(before) > 2.5 ? Math.min(1, Math.abs(before) / 7) : 0;
+    const corner = clamp((Math.abs(turn * this.speed) / GRIP - 0.78) / 0.3, 0, 1) * 0.7;
+    this.slip = Math.max(lock, corner);
     this.settle(world, stepDt);
     this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
     return struck;

@@ -82,6 +82,9 @@ const runStyle = (speed: number): Style => ({
   cycle: runStep(speed) * 2, stance: 0.23, ahead: 0.32, heelStrike: 0.1, toeOff: 0.85, heelRise: 0.45, lift: 0.28, early: 0.35, swingBack: 0.4,
 });
 
+/** Número de pisadas dadas hasta esta fase: cambia cuando un pie toca el suelo. */
+export const footfalls = (phase: number): number => Math.floor(phase / Math.PI - 0.5);
+
 /** Fracción del ciclo de una pierna: 0 cuando pisa. `phase` π/2 = pie izquierdo delante. */
 const cycleAt = (phase: number): number => {
   const u = phase / (Math.PI * 2) - 0.25;

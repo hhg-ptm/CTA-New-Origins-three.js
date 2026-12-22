@@ -10,7 +10,8 @@ ortográfica) ya no existe.
 2. **Muestra con gráfico final: hecha.** El usuario dio por bueno el estilo y pidió
    pulir cabeza, animaciones y niebla (hecho).
    Después pidió las armas y corregir la conducción: **hecho.**
-   Luego, policía armada y atropellos: **hecho, pendiente de que lo pruebe.**
+   Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
+   lo escuche.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
 4. Funciones: vallar, dos coches con daños. Peatones y policía, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
@@ -86,6 +87,17 @@ ortográfica) ya no existe.
   levanta. Algunos peatones se apartan a tiempo.
 - La caída (`src/core/fall.ts`) la comparten jugador, peatones y policía.
 
+### Sonido
+
+- Todo se calcula por código (`src/audio/synth.ts`) en un hilo aparte al cargar; no hay
+  grabaciones. `src/audio/sound.ts` lo reproduce con distancia, izquierda y derecha, eco
+  de calle o de habitación y un limitador.
+- Suenan armas (disparo, recarga por piezas, vainas, impactos según el material), golpes,
+  coche (arranque, motor con marchas, rodadura, derrape, choque, puertas), pisadas según
+  el suelo, silbato y disparos de la policía, y el corazón con poca vida.
+- El navegador no deja sonar nada hasta el primer clic o tecla. `M` lo apaga y lo recuerda.
+- Comprobado por medición (volumen, momento y FPS), **no de oído**.
+
 ## Medido
 
 RTX 5050 portátil, 1920 × 1080, navegador integrado de la app: 13,3 ms de media
@@ -98,7 +110,7 @@ normal ni en un equipo más modesto.
 Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
 No se ha medido con cuatro.
 
-59 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+64 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
 `docs/evidence/armas/` y `docs/evidence/policia-atropellos/`.
 
 ## Problemas conocidos
@@ -107,7 +119,7 @@ No se ha medido con cuatro.
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Faltan animaciones de salto y de arranque o frenada a pie.
-- No hay sonido.
+- Faltan sonidos de ambiente, voces y música.
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
@@ -115,4 +127,4 @@ No se ha medido con cuatro.
 - La armería conserva parte de sus muebles anteriores, más simples.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 851 kB (238 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 865 kB (244 kB comprimido) y Vite avisa por pasar de 500 kB.

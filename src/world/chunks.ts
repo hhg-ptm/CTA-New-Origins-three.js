@@ -91,7 +91,7 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
 }
 
 /** Pavimento en un punto: gana el último polígono que lo contiene. */
-function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
+export function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
   let kind: SurfaceKind = 'soil';
   for (const s of zone.surfaces) if (pointInPolygon(x, z, s.poly)) kind = s.kind;
   return kind;

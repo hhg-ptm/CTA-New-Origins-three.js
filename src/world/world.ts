@@ -4,10 +4,10 @@ import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '
 import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
 import { worldToLocal, type Building } from './building';
-import { buildChunk, chunkCoordsAt, chunkKey, type WorldChunk } from './chunks';
+import { buildChunk, chunkCoordsAt, chunkKey, surfaceAt, type WorldChunk } from './chunks';
 import { GUNSHOP_INTERACT } from './gunshop';
 import { Terrain } from './terrain';
-import type { NpcSpawn, PickupSpawn, ZoneDef } from './zone';
+import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
 /** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
 const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
@@ -136,6 +136,11 @@ export class World implements CollisionWorld {
   /** Hay peldaños a menos de un paso largo: los pies tienen que buscar huella. */
   nearStairs(x: number, z: number): boolean {
     return this.terrain.stepsAt(x, z, 0.9) !== null || (this.buildingAt(x, z)?.nearStairs(x, z, 0.9) ?? false);
+  }
+
+  /** Pavimento de la calle en ese punto. */
+  surfaceAt(x: number, z: number): SurfaceKind {
+    return this.terrain.stepsAt(x, z) ? 'slabs' : surfaceAt(this.zone, x, z);
   }
 
   /** Altura real que se pisa, peldaño a peldaño. */

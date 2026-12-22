@@ -23,6 +23,8 @@ import { CrimeTracker } from './game/crime';
 import { NpcManager, type NpcAgent } from './game/npc';
 import { PoliceForce, type Suspect } from './game/police';
 import { PathGrid } from './core/path';
+import { Sound } from './audio/sound';
+import type { SoundName } from './audio/synth';
 import { NpcView } from './game/npcView';
 import { DRIVER_SEAT, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
@@ -299,6 +301,23 @@ const pickupRoot = new THREE.Group();
 pickupRoot.name = 'weapon-pickups';
 scene.add(pickupRoot);
 
+// ------------------------------------------------------------------- sonido
+
+const sound = new Sound();
+
+/** Pisada según el suelo: tierra, madera de las plantas altas o piedra. */
+function stepSound(x: number, z: number, floor: number): SoundName {
+  if (world.contains(x, z)) return floor > 0 ? 'stepWood' : 'stepStone';
+  return world.surfaceAt(x, z) === 'soil' ? 'stepEarth' : 'stepStone';
+}
+player.onStep = (force) => sound.play(stepSound(player.position.x, player.position.z, player.floor), null, { gain: force * 0.5 });
+npcView.onStep = (agent, force) => sound.play(stepSound(agent.x, agent.z, agent.floor), agent, { gain: force * 0.4, reach: 4 });
+
+const GUN_SOUND: Record<string, SoundName> = { shotgun: 'shotgun', smg: 'smg' };
+const IMPACT_SOUND: Record<Surface, SoundName> = {
+  stone: 'hitStone', wood: 'hitWood', metal: 'hitMetal', glass: 'hitGlass', earth: 'hitEarth',
+};
+
 // ------------------------------------------------------------- arma en mano
 
 let shownWeaponId: string | null = null;
@@ -320,22 +339,33 @@ function startReload(): void {
 
 function updateReload(dt: number): void {
   if (!reload) return;
+  const spent = (part: number): boolean => {
+    const at = (reload!.weapon.reloadMs ?? 0) / 1000 * (1 - part);
+    return before > at && before - dt <= at;
+  };
+  const before = reload.left;
   if (vehicle.occupied || arsenal.equippedId !== reload.weapon.id) {
     reload = null;
     player.hold.cancelReload();
     return;
   }
-  const before = reload.left;
   reload.left -= dt;
   if (reload.shells > 0) {
     reload.next -= dt;
     if (reload.next <= 0) {
+      sound.play('shell', null, { gain: 0.5 });
       arsenal.load(inventory, reload.weapon, 1);
       reload.shells -= 1;
+      if (reload.shells === 0) sound.play('pump', null, { gain: 0.55, delay: 0.2 });
       reload.next += SHELL_S;
     }
   } else if (reload.weapon.reloadMs && before > reload.dropAt && reload.left <= reload.dropAt) {
     fx.magazine(player.ejectWorld(new THREE.Vector3()));
+  }
+  if (reload.weapon.reloadMs) {
+    if (spent(0.15)) sound.play('magOut', null, { gain: 0.5 });
+    if (spent(0.57)) sound.play('magIn', null, { gain: 0.55 });
+    if (spent(0.77)) sound.play('rack', null, { gain: 0.55 });
   }
   if (reload.left > 0) return;
   arsenal.load(inventory, reload.weapon);
@@ -372,6 +402,7 @@ function selectWeaponSlot(index: number): void {
     arsenal.holster();
     notify('Guardas el arma.', 1400);
   } else {
+    sound.play(target.weapon.weaponType === 'firearm' ? 'rack' : 'whoosh', null, { gain: 0.35 });
     arsenal.equip(inventory, target.weapon.id);
     notify(
       target.legal
@@ -461,11 +492,18 @@ function surfaceOf(material: THREE.MeshStandardMaterial): Surface {
 /** Balas, impactos y sangre de un disparo ya resuelto. */
 function showShot(outcome: ShotOutcome): void {
   const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, bulletTargets(vehicle.root, [])) : [];
+  // Con ocho perdigones bastan unos pocos golpes.
+  let heard = 0;
+  const impact = (name: SoundName): void => {
+    heard += 1;
+    if (heard <= 3) sound.play(name, shotEnd, { gain: 0.5, delay: 0.02 * heard, reach: 7 });
+  };
   for (const pellet of outcome.pellets) {
     shotEnd.set(pellet.endX, floorUnder(pellet.endX, pellet.endZ, player.position.y + 1) + 1.2, pellet.endZ);
     if (pellet.hitAgent) {
       fx.tracer(muzzleAt, shotEnd);
       fx.blood(shotEnd, pellet.dx, pellet.dz, 0.5);
+      impact('hitBody');
       continue;
     }
     if (pellet.hitWall) {
@@ -483,10 +521,12 @@ function showShot(outcome: ShotOutcome): void {
         if (hitNormal.dot(shotDir) > 0) hitNormal.negate();
         const surface = surfaceOf(material);
         shotEnd.copy(hit.point);
+        impact(IMPACT_SOUND[surface]);
         // En el coche la marca se quedaría flotando al moverse.
         fx.impact(hit.point, hitNormal, surface, material.color ?? PLAIN, surface === 'metal' || surface === 'glass' ? null : mesh);
       } else {
         fx.impact(shotEnd, hitNormal.copy(shotDir).negate(), 'stone', PLAIN, null);
+        impact('hitStone');
       }
     }
     fx.tracer(muzzleAt, shotEnd);
@@ -509,6 +549,7 @@ function updateSwing(dt: number): void {
   const len = Math.hypot(dx, dz) || 1;
   if (!npcs.damageAgent(target, damage, dx / len, dz / len)) return;
   const officer = target.role === 'police';
+  sound.play(blade ? 'blade' : 'punch', target, { gain: damage > 30 ? 0.9 : 0.7, rate: damage > 30 ? 0.8 : 1 });
   shotEnd.set(target.x - (dx / len) * 0.18, target.y + 1.25, target.z - (dz / len) * 0.18);
   if (blade || damage > 30) fx.blood(shotEnd, dx / len, dz / len, blade ? 0.6 : 0.2);
   kickCamera(0.05, dx / len, dz / len);
@@ -607,7 +648,8 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
     return firstWallDistance(footWorld, from.x, from.z, dx / dist, dz / dist, dist, from.floor) >= dist - 0.35;
   },
   shoot: policeShot,
-  warn() {
+  warn(officer) {
+    sound.play('whistle', officer, { gain: 0.5, reach: 18 });
     notify(vehicle.occupied ? '¡Alto, policía! Detén el coche.' : '¡Alto, policía! Guarda el arma (0) o dispararán.', 3600);
   },
 });
@@ -638,6 +680,7 @@ function policeShot(officer: NpcAgent): void {
 
   if (!npcView.gunPoint(officer.id, 'muzzle', muzzleAt)) muzzleAt.set(officer.x, officer.y + 1.35, officer.z);
   fx.shot(muzzleAt, rx, rz, 1);
+  sound.play('pistol', officer, { gain: 0.8, reach: 24, rate: 0.94 });
   if (npcView.gunPoint(officer.id, 'eject', shotEnd)) fx.casing(shotEnd, rx, rz, false);
   if (!hit) {
     showShot({
@@ -651,10 +694,12 @@ function policeShot(officer: NpcAgent): void {
   if (vehicle.occupied) {
     // La chapa para dos de cada tres balas.
     fx.impact(shotEnd, hitNormal.set(-rx, 0, -rz), 'metal', PLAIN, null);
+    sound.play('hitMetal', shotEnd, { gain: 0.7 });
     if (Math.random() < 0.34) hurtPlayer(POLICE_DAMAGE, rx, rz);
     return;
   }
   fx.blood(shotEnd, rx, rz, 0.4);
+  sound.play('hitBody', null, { gain: 0.8 });
   hurtPlayer(POLICE_DAMAGE, rx, rz);
 }
 
@@ -668,6 +713,7 @@ let health = MAX_HEALTH;
 let sinceHurt = Infinity;
 /** Segundos desde que cayó, o −1 si sigue en pie. */
 let downFor = -1;
+let beat = 0;
 
 function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (downFor >= 0) return;
@@ -683,6 +729,7 @@ function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (vehicle.occupied) vehicle.speed *= 0.4;
   else {
     player.die(dx, dz);
+    sound.play('fall', null, { gain: 0.7, delay: 0.42 });
     fx.pool(player.position.x + dx * 0.7, player.position.z + dz * 0.7, player.position.y + 0.5, 0.95);
   }
   notify('Estás malherido…', 3000);
@@ -691,6 +738,12 @@ function hurtPlayer(damage: number, dx: number, dz: number): void {
 /** Recupera vida al rato sin recibir daño y, si cayó, lo lleva al hospital. */
 function updateHealth(dt: number): void {
   sinceHurt += dt;
+  // Con poca vida se oye el corazón, más deprisa cuanto peor está.
+  beat -= dt;
+  if (downFor < 0 && health < 40 && beat <= 0) {
+    beat = 0.6 + health / 90;
+    sound.play('heart', null, { gain: 0.75 - health / 80 });
+  }
   if (downFor < 0) {
     if (sinceHurt > REGEN_AFTER_S) health = Math.min(MAX_HEALTH, health + REGEN_PER_S * dt);
   } else {
@@ -731,6 +784,7 @@ function arrestPlayer(): void {
   const fine = Math.min(wallet.balance, 25);
   wallet.spend(fine);
   freshStart();
+  sound.play('cuffs', null, { gain: 0.6 });
   notify(
     confiscated.length > 0
       ? `Detenido: ${confiscated.map((w) => w.name).join(', ')} confiscada(s) y multa de ${fine} €.`
@@ -751,6 +805,8 @@ function runOver(hits: readonly Struck<NpcAgent>[]): void {
     }
     const len = Math.hypot(vx, vz) || 1;
     npcs.runOver(who, (impact - 1) * 14, vx, vz);
+    sound.play('carHit', who, { gain: Math.min(1, 0.3 + impact * 0.08) });
+    if (who.alive) sound.play('fall', who, { gain: 0.5, delay: 0.5 });
     shotEnd.set(who.x, who.y + 0.9, who.z);
     fx.blood(shotEnd, vx / len, vz / len, Math.min(1, impact / 9));
     kickCamera(Math.min(0.3, impact * 0.03), vx / len, vz / len);
@@ -769,6 +825,7 @@ function settleFallen(): void {
     if (a.alive) pooled.delete(a);
     else if (!a.fling && a.dead > 0.4 && !pooled.has(a)) {
       pooled.add(a);
+      sound.play('fall', a, { gain: 0.6 });
       if (a.hit) fx.pool(a.x + a.hit.dx * 0.7, a.z + a.hit.dz * 0.7, a.y + 0.5, 0.95);
     }
   }
@@ -983,6 +1040,7 @@ function tryAttack(held = false): void {
   const length = Math.hypot(aim.dx, aim.dz) || 1;
   const strike = (seconds: number, damage: number, range: number, blade: boolean): void => {
     player.attack(seconds);
+    sound.play('whoosh', null, { gain: 0.4, delay: seconds * 0.2, rate: damage > 30 ? 0.8 : 1.1 });
     swing = { left: seconds * HIT_AT, damage, range, dx: aim.dx, dz: aim.dz, blade };
   };
 
@@ -1005,6 +1063,7 @@ function tryAttack(held = false): void {
   if (arsenal.loaded(weapon.id) <= 0) {
     if (reload) return;
     attackDelay = 0.35;
+    sound.play('empty', null, { gain: 0.5 });
     if (arsenal.missing(inventory, weapon) > 0) startReload();
     else notify(`Sin munición (${ammoById(weapon.ammoId)?.name ?? 'balas'}). La armería vende cajas.`, 2200);
     return;
@@ -1015,6 +1074,11 @@ function tryAttack(held = false): void {
   arsenal.spend(weapon.id);
   attackDelay = weapon.cooldownMs / 1000;
   player.fire();
+  sound.play(GUN_SOUND[weapon.id] ?? 'pistol', null, { gain: weapon.auto ? 0.7 : 0.9 });
+  if (weapon.ammoId === 'ammo_shells') {
+    sound.play('pump', null, { gain: 0.5, delay: 0.19 });
+    sound.play('hull', null, { gain: 0.3, delay: 0.85 });
+  } else sound.play('casing', null, { gain: 0.22, delay: 0.42 });
   // El brazo sube ya: la bala sale de donde se ve la boca del cañón.
   player.update(0, { x: 0, z: 0, run: false }, is3d() ? view : iso.basis, footWorld);
   const outcome = resolveShot({
@@ -1062,9 +1126,13 @@ function toggleVehicle(): void {
     if (!exit) return;
     player.reset(exit.x, exit.z, world.groundAt(exit.x, exit.z));
     player.root.visible = true;
+    sound.play('doorOpen', vehicle, { gain: 0.5 });
+    sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.45 });
     return;
   }
   vehicle.enter(player.position.x, player.position.z);
+  sound.play('doorOpen', vehicle, { gain: 0.5 });
+  sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.3 });
 }
 
 // ------------------------------------------------------------------- input
@@ -1072,6 +1140,7 @@ function toggleVehicle(): void {
 const keys = new Set<string>();
 window.addEventListener('keydown', (event) => {
   keys.add(event.code);
+  if (event.code === 'KeyM' && !event.repeat) notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400);
   if (event.code === 'Escape' && dialogOpen()) {
     closeDialog();
     return;
@@ -1235,6 +1304,10 @@ function step(dt: number, now: number): void {
       brake: keys.has('Space'),
     }, world, npcs.agents);
     runOver(hits);
+    if (vehicle.crash > 1.5) {
+      sound.play('crash', vehicle, { gain: Math.min(1, vehicle.crash / 8) });
+      kickCamera(Math.min(0.25, vehicle.crash * 0.03), Math.sin(vehicle.heading), Math.cos(vehicle.heading));
+    }
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
     player.sit(vehicle.root, DRIVER_SEAT);
   } else {
@@ -1291,6 +1364,16 @@ function step(dt: number, now: number): void {
   if (!watch.seen) crime.decay(dt, 1.4);
 
   const inside = !vehicle.occupied && world.contains(px, pz);
+  sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);
+  sound.drive({
+    running: vehicle.occupied,
+    x: vehicle.x,
+    z: vehicle.z,
+    speed: vehicle.speed,
+    throttle: vehicle.occupied ? vehicle.throttle : 0,
+    slip: vehicle.occupied ? vehicle.slip : 0,
+    cobbles: world.surfaceAt(vehicle.x, vehicle.z) === 'setts' || world.stepsAt(vehicle.x, vehicle.z),
+  }, dt);
   updateDayNight(dt, inside, player.position);
   wind.value += dt;
   if (is3d()) {
@@ -1441,6 +1524,8 @@ interface CtaApi {
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
   /** Da un arma registrada con munición y la empuña. */
+  /** Volumen de salida y cuántas veces ha sonado cada cosa. */
+  sound(): { state: string; peak: number; rms: number; played: Record<string, number> };
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;
   arm(weaponId: string): void;
@@ -1536,6 +1621,9 @@ const api: CtaApi = {
     vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
     vehicle.speed = 0;
     vehicle.settle(world);
+  },
+  sound() {
+    return { ...sound.level(), played: Object.fromEntries(sound.played) };
   },
   heat(value: number): void {
     crime.heat = value;

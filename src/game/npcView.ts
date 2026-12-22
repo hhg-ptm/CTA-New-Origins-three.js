@@ -4,7 +4,7 @@ import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
 import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
-import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
+import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { dressFigure, type Outfit } from '../render/outfit';
@@ -81,6 +81,9 @@ export class NpcView {
   readonly root = new THREE.Group();
   private readonly visuals = new Map<number, NpcVisual>();
   private readonly mats: Materials;
+
+  /** Aviso de cada pisada. */
+  onStep: ((agent: NpcAgent, force: number) => void) | null = null;
 
   private model: THREE.Group | null = null;
 
@@ -287,7 +290,9 @@ export class NpcView {
       if (going) {
         // Fase según la distancia recorrida, para que no patinen.
         visual.run = approach(visual.run, visual.speed > 2.6 ? 1 : 0, 6, dt);
+        const steps = footfalls(visual.phase);
         visual.phase += (dist * Math.PI) / (gaitStep(visual.speed, visual.run) * (visual.footing?.shrink ?? 1));
+        if (footfalls(visual.phase) !== steps) this.onStep?.(agent, 0.35 + 0.4 * visual.run);
       }
       if (dt > 0) visual.speed = approach(visual.speed, going ? Math.min(6, dist / dt) : visual.speed, 8, dt);
       visual.move = approach(visual.move, going ? 1 : 0, 9, dt);

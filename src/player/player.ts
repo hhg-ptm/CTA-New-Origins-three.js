@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
-import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
+import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
@@ -86,6 +86,8 @@ export class Player {
   private flinchX = 0;
   private flinchZ = 0;
   private footing: Footing | null = null;
+  /** Aviso de cada pisada (`force` 0..1) y de la caída de un salto. */
+  onStep: ((force: number) => void) | null = null;
   private hasWeapon = false;
   private readonly weaponHolder = new THREE.Group();
   private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
@@ -587,7 +589,9 @@ export class Player {
       const pace = this.velocity.length();
       // Marcha atrás: al apuntar hacia el lado contrario al que se camina.
       const back = -this.velocity.x * Math.sin(this.yaw) - this.velocity.y * Math.cos(this.yaw) < -0.25 * pace;
+      const steps = footfalls(this.phase);
       this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / (gaitStep(pace, this.runBlend) * (this.footing?.shrink ?? 1));
+      if (footfalls(this.phase) !== steps && this.jumpHeight === 0) this.onStep?.(0.35 + 0.4 * this.runBlend);
     }
     this.time += frameDt;
 
@@ -622,6 +626,7 @@ export class Player {
       this.jumpHeight += this.jumpV * frameDt;
       this.jumpV -= 13.5 * frameDt;
       if (this.jumpHeight <= 0) {
+        this.onStep?.(1);
         this.jumpHeight = 0;
         this.jumpV = 0;
       }
