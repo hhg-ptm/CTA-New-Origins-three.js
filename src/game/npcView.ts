@@ -8,8 +8,9 @@ import { fallPose } from '../core/fall';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
-import { citizenLook, type Look } from '../render/citizens';
+import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { dressFigure } from '../render/outfit';
+import { discard } from '../render/physique';
 import { Carried, GESTURE_PROP } from './props';
 import type { NpcAgent } from './npc';
 
@@ -49,6 +50,7 @@ interface NpcVisual {
   /** Figura de cajas, visible solo mientras no haya modelo. */
   boxes: THREE.Object3D[];
   body?: THREE.Object3D;
+  manner?: Manner | undefined;
   bones: Map<string, { node: THREE.Object3D; rest: THREE.Quaternion }>;
   healthBar: THREE.Group;
   healthFill: THREE.Mesh;
@@ -110,6 +112,7 @@ export class NpcView {
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
     const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? CLERK : citizenLook(agent.who ?? agent.id);
+    visual.manner = look.manner;
     dressFigure(body, look);
     body.traverse((node) => {
       if ((BONES as readonly string[]).includes(node.name)) {
@@ -132,12 +135,13 @@ export class NpcView {
       visual.strikeAge = 0;
     }
     visual.strikeAge += dt;
-    this.layer(visual, visual.base, agent.base, dt);
+    this.layer(visual, visual.base, agent.base ?? (agent.bag ? undefined : agent.carriage), dt);
     this.layer(visual, visual.gesture, agent.gesture, dt);
     if (visual.carried) {
       const { name, weight } = visual.gesture;
       const held = name && weight > 0.35 ? GESTURE_PROP[name] : undefined;
       for (const prop of ['phone', 'paper', 'cup', 'broom'] as const) visual.carried.show(prop, held === prop);
+      visual.carried.show('cane', visual.base.name === 'cane' && visual.base.weight > 0.5 && !held);
       visual.carried.show('bag', agent.bag === true && visual.fall === 0 && !agent.base && !(name && BOTH_HANDS.has(name)));
     }
     let turn = 0;
@@ -274,6 +278,19 @@ export class NpcView {
       const bone = visual.bones.get(name);
       if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...pose.bones[name])));
     }
+    const { manner } = visual;
+    if (manner) {
+      // Andares propios: espalda, braceo, contoneo y barbilla.
+      const [tx, ty, tz] = pose.bones.TorsoPivot;
+      const [hx, hy, hz] = pose.bones.HeadPivot;
+      const sway = Math.sin(visual.phase) * manner.sway * visual.move;
+      this.bone(visual, 'TorsoPivot', tx - manner.stoop * 0.3, ty + sway * 1.5, tz + sway);
+      this.bone(visual, 'HeadPivot', hx + manner.stoop * 0.22 + manner.chin, hy, hz - sway * 0.8);
+      for (const name of ['ArmLeft', 'ArmRight'] as const) {
+        const [x, y, z] = pose.bones[name];
+        this.bone(visual, name, x * (visual.run > 0.5 ? 1 : manner.swing) + manner.stoop * 0.22, y, z);
+      }
+    }
     // Sacudida al recibir un impacto.
     const f = visual.flinch;
     if (f > 0.02) {
@@ -309,6 +326,7 @@ export class NpcView {
       // Otra persona en su lugar: cambia de aspecto.
       if (visual && visual.who !== (agent.who ?? agent.id)) {
         this.root.remove(visual.root);
+        discard(visual.root);
         this.visuals.delete(agent.id);
         visual = undefined;
       }

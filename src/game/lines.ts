@@ -4,6 +4,7 @@ export const LINES = {
   greetMorning: ['Buenos días.', 'Buen día tenga.'],
   greetEvening: ['Buenas tardes.', 'Qué tarde se ha quedado.'],
   greetNight: ['Buenas noches.', 'Ya es hora de recogerse.'],
+  friend: ['¡Hombre, otra vez tú!', '¿Qué hay de nuevo?', '¡Dichosos los ojos!'],
   bump: ['¡Eh, mira por dónde vas!', 'Un poco de cuidado, ¿no?', '¡Que hay sitio de sobra!', 'Perdona tú, ¿eh?'],
   annoyed: ['¿Otra vez tú?', '¿Qué quieres?', 'Déjame en paz.', 'Tú y yo vamos a acabar mal.'],
   challenge: ['¿Quieres problemas?', '¡Ven aquí si te atreves!', '¡A mí no me toca nadie!'],
@@ -53,6 +54,14 @@ export const TALKS: readonly (readonly string[])[] = [
   ['¿Sabes quién ha vuelto al pueblo?', 'No me digas…', 'Pues sí, y con coche nuevo.', '¡Lo que faltaba!'],
   ['Han vuelto a cortar la calle.', '¿Otra obra?', 'La tercera este año.', 'Encontrarán otra vez algo romano.'],
   ['Dicen que van a abrir un bar aquí.', 'Ya era hora.', 'Con terraza y todo.', 'Pues ahí nos vemos.'],
+  ['¿Te has fijado en las cigüeñas?', 'Este año han venido antes.', 'Y qué ruido hacen.', 'Peor es tu vecino, y no te quejas.'],
+  ['He empezado a hacer pan.', '¿Y sale bueno?', 'Sale duro.', 'Entonces ya tienes piedra para la muralla.'],
+  ['¿Vas a la feria?', 'Si no llueve.', 'Pues lleva paraguas.', 'Siempre tan alegre.'],
+  ['Me han subido el alquiler.', '¿Otra vez?', 'Cien euros más.', 'Ni que viviéramos en un palacio.'],
+  ['¿Qué lees ahora?', 'Una de crímenes.', '¿Y quién ha sido?', 'Voy por la mitad, ¡no me tientes!'],
+  ['Anoche no pegué ojo.', '¿El calor?', 'El gato.', 'Pero si no tienes gato.', 'Pues eso es lo raro.'],
+  ['¿Tú crees que esto lo hicieron a mano?', 'A mano y sin prisa.', 'Ahora tardan igual.', 'Pero sale peor.'],
+  ['Mi hermana se ha apuntado al coro.', '¿Y canta bien?', 'Canta fuerte.', 'Algo es algo.'],
   ['¿Qué tal tu madre?', 'Mejor, ya sale a andar.', 'Dale un beso de mi parte.', 'Se lo doy, descuida.'],
 ];
 

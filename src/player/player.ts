@@ -404,7 +404,7 @@ export class Player {
   }
 
   /** Sentado al volante: sigue a la carrocería, con piernas y brazos doblados. */
-  sit(car: THREE.Object3D, seat: THREE.Vector3): void {
+  sit(car: THREE.Object3D, seat: THREE.Vector3, steer = 0): void {
     car.updateWorldMatrix(true, false);
     car.localToWorld(this.root.position.copy(seat));
     // El modelo mira a −Z y el coche a +Z.
@@ -418,11 +418,13 @@ export class Player {
     this.poseRig('HeadPivot', -0.1);
     for (const side of ['Left', 'Right'] as const) {
       const s = side === 'Left' ? 1 : -1;
-      this.poseRig(`Leg${side}`, 1.42);
-      this.poseRig(`Knee${side}`, -1.05);
-      this.poseRig(`Foot${side}`);
-      this.poseRig(`Arm${side}`, 0.72, 0, s * 0.05);
-      this.poseRig(`Elbow${side}`, 0.75);
+      this.poseRig(`Leg${side}`, 1.72);
+      this.poseRig(`Knee${side}`, -0.55);
+      this.poseRig(`Foot${side}`, -0.75);
+      // Las manos, en el volante: al girar, una sube y la otra baja.
+      const turn = s * steer * 0.3;
+      this.poseRig(`Arm${side}`, 1.12 - turn, 0, s * -0.12);
+      this.poseRig(`Elbow${side}`, 0.63 + Math.abs(turn) * 0.3);
     }
   }
 

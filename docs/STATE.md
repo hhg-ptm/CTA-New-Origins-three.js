@@ -13,7 +13,7 @@ ortográfica) ya no existe.
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
-4. Funciones: vallar, dos coches con daños. Peatones y policía, adelantados.
+4. Funciones: vallar y segundo coche. Peatones, policía y daños del coche, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
 6. Misión corta.
 
@@ -70,7 +70,13 @@ ortográfica) ya no existe.
 - Quien recibe un impacto se sacude y, si muere, cae en la dirección del golpe.
 - Coche con modelo de bicicleta (`src/game/vehicle.ts`): giran las ruedas delanteras,
   el eje trasero las sigue y el ángulo baja con la velocidad. Pasa por la escalinata
-  despacio, en los dos sentidos.
+  despacio, en los dos sentidos. Gira hasta 42° y resbala por la pared si la roza.
+- Interior completo: salpicadero, asientos, puertas, pedales y un volante que gira con las
+  manos del conductor.
+- Daños del coche: agujeros, lunas que se agrietan y caen, faros, ruedas que se pinchan (corre
+  menos y tira hacia ese lado) y chapa que se abolla al chocar (`src/render/carWear.ts`). Unas
+  nueve balas de pistola en el motor lo incendian; a los 6 s explota y hiere a quien esté a
+  menos de 6 m. Sale otro coche al alejarse 26 m pasados 40 s, o con `P`.
 
 ### Policía, heridas y atropellos
 
@@ -89,8 +95,15 @@ ortográfica) ya no existe.
 
 ### Peatones
 
-- Catorce vecinos a la vez. Un número decide el carácter (`src/game/persona.ts`) y el
-  aspecto (`src/render/citizens.ts`) de cada uno: hay mayores y gente que sale a correr.
+- Catorce vecinos a la vez. De un número salen nombre, oficio, carácter, manías y manera de
+  andar (`src/game/persona.ts`), y también el aspecto (`src/render/citizens.ts`).
+- Once oficios (`JOBS`), cada uno con su ropa, sus sitios, sus gestos y sus frases: el cartero
+  llama a los portales, el turista hace fotos, el barrendero barre. Un oficio nuevo es una entrada.
+- Cara y cuerpo propios (`src/render/physique.ts`): se deforma una copia de la malla de cada
+  uno. Ocho peinados, tres barbas, manga corta, falda, gafas, mochila, bandolera y bufanda.
+- Al saludar dos veces, el vecino dice su nombre y oficio; después cuenta sus cosas y se acuerda
+  del jugador mientras siga en la zona.
+- Al llegar alguien nuevo se evita repetir nombre y oficio con quien ya está en la calle.
 - **Preparado para una ciudad mayor:** `Crowd.populate` mantiene `population` vecinos alrededor
   del jugador y recicla a los que quedan a más de 62 m. Los sitios los busca `places.ts` en el
   mapa (portales, fachadas, aceras, mostradores), 1 ms por fotograma. A mano solo van bancos y vistas.
@@ -133,8 +146,11 @@ No se ha medido con cuatro.
 
 Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máximo.
 
-78 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
-`docs/evidence/armas/`, `docs/evidence/policia-atropellos/` y `docs/evidence/peatones/`.
+Con interior del coche y vecinos distintos, el portátil estaba **con batería**: 14,5 a 14,7 ms de
+mediana, frente a 13,7 a 14,7 ms del commit anterior en las mismas condiciones. Falta repetirlo enchufado.
+
+82 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+`docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/` y `docs/evidence/coche/`.
 
 ## Problemas conocidos
 
@@ -150,8 +166,9 @@ Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
-- Todas las personas comparten la misma cara; cambian torso, pelo, barba y ropa.
+- Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
+- Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
 - La armería conserva parte de sus muebles anteriores, más simples.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 865 kB (244 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 945 kB (274 kB comprimido) y Vite avisa por pasar de 500 kB.

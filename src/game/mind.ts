@@ -1,7 +1,7 @@
 import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
 import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
-import { traitsOf, type Traits } from './persona';
+import { JOBS, personOf, traitsOf, type Person, type Traits } from './persona';
 import type { Places, Spot, SpotKind } from './places';
 import { mulberry32 } from '../core/rng';
 import type { CrimeKind } from './crime';
@@ -60,6 +60,12 @@ const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 
 const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow']);
 
 /** Lo que se hace en cada clase de sitio. Una actividad nueva es una línea más. */
+/** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
+function activity(person: Person, kind: SpotKind): Activity {
+  const { does } = JOBS[person.job];
+  return { ...ACTIVITIES[kind], ...does?.[kind] };
+}
+
 interface Activity {
   /** Cuánto apetece frente a las demás. */
   weight: number;
@@ -91,6 +97,11 @@ interface Talk {
 }
 
 export interface Mind {
+  /** Quién es: nombre, oficio y manías. */
+  person: Person;
+  /** Veces que ha tratado bien con el jugador, y si ya se ha presentado. */
+  rapport: number;
+  met: boolean;
   traits: Traits;
   act: Act;
   /** Segundos que lleva en lo que hace y los que le quedan. */
@@ -206,7 +217,7 @@ export class Crowd {
       const a = this.npcs.spawn(this.nextId, [at], 0, 1.4, 'civilian');
       this.nextId += 1;
       a.resident = true;
-      a.who = a.id;
+      a.who = this.newcomer();
       this.settleIn(this.mind(a));
     }
     for (const a of residents) {
@@ -217,6 +228,29 @@ export class Crowd {
       Object.assign(a, { x: at.x, z: at.z, waypoints: [at], away: false, health: 100 });
       this.reborn(m);
     }
+  }
+
+  /** Alguien que no se parezca a quien ya está en la calle: ni oficio, ni ropa, ni nombre repetidos si se puede. */
+  private newcomer(): number {
+    const around = [...this.minds.values()].filter((m) => m.self.resident).map((m) => m.person);
+    let best = 0;
+    let bestClash = Infinity;
+    for (let i = 0; i < 10 && bestClash > 0; i += 1) {
+      this.people += 1;
+      const who = 1000 + this.people;
+      const person = personOf(who);
+      const clash = around.reduce((n, o) => n + (o.name === person.name ? 6 : 0) + (o.job === person.job ? 2 : 0) + (o.job === person.job && o.female === person.female ? 2 : 0), 0);
+      if (clash >= bestClash) continue;
+      bestClash = clash;
+      best = who;
+    }
+    return best;
+  }
+
+  /** Nombre de alguien que ya se ha presentado. */
+  nameOf(a: NpcAgent): string | null {
+    const m = this.minds.get(a);
+    return m?.met ? m.person.name : null;
   }
 
   /** Dónde aparece alguien sin que se note: una casa o una calle fuera de la vista. */
@@ -248,7 +282,7 @@ export class Crowd {
     if (!m) {
       this.people += 1;
       m = {
-        traits: traitsOf(a.who ?? a.id), act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, grudge: 0, fear: 0,
+        person: personOf(a.who ?? a.id), rapport: 0, met: false, traits: traitsOf(a.who ?? a.id), act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, grudge: 0, fear: 0,
         threatX: 0, threatZ: 0, mustCall: false, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
         knownDown: new Set(), talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined,
       };
@@ -377,8 +411,22 @@ export class Crowd {
     this.speakAs('playerGreet');
     if (!m) return null;
     if (!this.attendTo(m, p)) return m.self;
-    this.say(m, m.grudge > 0.5 ? 'annoyed' : this.greeting(p.hour));
-    if (m.grudge <= 0.5) this.pause(m, p, 2.5, 'wave');
+    if (m.grudge > 0.5) this.say(m, 'annoyed');
+    else {
+      m.rapport += 1;
+      if (m.rapport === 1) {
+        this.say(m, this.greeting(p.hour));
+        this.pause(m, p, 2.5, 'wave');
+      } else {
+        // Con confianza se presenta y después cuenta sus cosas.
+        const { name, job, female } = m.person;
+        const { lines, title } = JOBS[job];
+        const own = title[female ? 1 : 0];
+        this.tell(m, m.met ? lines[(m.rapport - 3) % lines.length]! : `Soy ${name}, ${job === 'vecino' ? own : `${female ? 'la' : 'el'} ${own}`}.`);
+        m.met = true;
+        this.pause(m, p, 3.4, 'talk');
+      }
+    }
     m.grudge = Math.max(0, m.grudge - 0.35);
     return m.self;
   }
@@ -413,8 +461,7 @@ export class Crowd {
       text = m.traits.chatty > 0.3 ? RUMOURS[Math.floor(this.rnd() * RUMOURS.length)]! : LINES.noIdea[Math.floor(this.rnd() * LINES.noIdea.length)]!;
       this.pause(m, p, 3.2, 'talk');
     }
-    m.self.say = { text, left: 3.6, loud: false };
-    m.hush = 4;
+    this.tell(m, text);
     return m.self;
   }
 
@@ -536,9 +583,8 @@ export class Crowd {
 
   /** Otra persona ocupa el sitio de quien murió: carácter nuevo y sin recuerdos. */
   private reborn(m: Mind): void {
-    this.people += 1;
-    m.self.who = 1000 + this.people;
-    Object.assign(m, { traits: traitsOf(m.self.who), grudge: 0, fear: 0, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0 });
+    m.self.who = this.newcomer();
+    Object.assign(m, { person: personOf(m.self.who), rapport: 0, met: false, traits: traitsOf(m.self.who), grudge: 0, fear: 0, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0 });
     for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
     m.knownDown.clear();
     this.start(m, 'idle', 1);
@@ -593,6 +639,7 @@ export class Crowd {
       a.goal = undefined;
       a.look = { x: p.car.x, z: p.car.z };
     }
+    a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? m.person.carriage : undefined;
     a.behavior = SERIOUS.has(m.act) && m.act !== 'fight' ? 'flee' : 'patrol';
   }
 
@@ -715,7 +762,8 @@ export class Crowd {
     if (dist < 3.6 && m.glance <= -6 && !p.inCar) {
       m.glance = 1.2 + this.rnd() * 1.4;
       a.look = { x: p.x, z: p.z };
-      if (m.traits.chatty > 0.45 && m.grudge < 0.3) this.say(m, this.greeting(p.hour), 0.5);
+      if (m.rapport > 1 && m.grudge < 0.3) this.say(m, 'friend', 0.7);
+      else if (m.traits.chatty > 0.45 && m.grudge < 0.3) this.say(m, this.greeting(p.hour), 0.5);
       else if (m.grudge > 1) this.say(m, 'annoyed', 0.7);
     }
   }
@@ -736,7 +784,7 @@ export class Crowd {
         if (m.left <= 0) this.choose(m, p);
         return;
       case 'stroll':
-        if (this.walk(m, m.target!, m.traits.jogger ? 3 : m.traits.pace, dt) || m.left <= 0 || m.walker.lost) this.start(m, 'idle', 0.4 + this.rnd() * 2.5);
+        if (this.walk(m, m.target!, m.traits.jogger ? 3 : m.traits.pace, dt) || m.left <= 0 || m.walker.lost) this.loiter(m);
         return;
       case 'stay':
         this.stay(m, dist, dt);
@@ -880,11 +928,21 @@ export class Crowd {
     }
   }
 
+  /** Se para un momento; cada uno espera con sus propias manías. */
+  private loiter(m: Mind): void {
+    if (this.rnd() < 0.5) {
+      this.start(m, 'idle', 0.4 + this.rnd() * 2);
+      return;
+    }
+    this.start(m, 'idle', 2.5 + this.rnd() * 3, m.person.habits[this.rnd() < 0.65 ? 0 : 1]);
+    this.mutter(m, 0.25);
+  }
+
   /** Va a un sitio y hace allí lo que toque: sentarse, apoyarse, barrer, comprar… */
   private stay(m: Mind, dist: number, dt: number): void {
     const a = m.self;
     const spot = m.spot!;
-    const { base, fidgets, seconds } = ACTIVITIES[spot.kind];
+    const { base, fidgets, seconds } = activity(m.person, spot.kind);
     const front = spot.front ?? spot;
     if (!m.landed) {
       if (this.walk(m, front, m.traits.pace, dt)) {
@@ -913,6 +971,7 @@ export class Crowd {
       const mate = spot.kind === 'bench' && !m.talk && m.chatRest <= 0 ? this.neighbour(m) : null;
       if (mate) this.converse(m, mate);
       if (spot.kind === 'counter') this.say(m, 'shopping');
+      else if (dist < 14) this.mutter(m, 0.22);
     }
     if (m.left > 0.6) return;
     if (!m.talk) a.gesture = undefined;
@@ -1162,7 +1221,7 @@ export class Crowd {
         this.start(m, 'stroll', 40);
         m.target = this.around(m);
       } },
-      { weight: traits.elder ? 0.3 : 0.9, go: () => {
+      { weight: 0.9 * (JOBS[m.person.job].phone ?? 1), go: () => {
         const talking = this.rnd() < 0.45;
         this.start(m, 'phone', 7 + this.rnd() * 9, talking ? 'call' : 'phone');
         m.target = talking ? this.around(m) : null;
@@ -1178,8 +1237,9 @@ export class Crowd {
       if (kind === 'counter' && m.self.bag) continue;
       const places = free(kind);
       if (places.length === 0) continue;
-      const bias = traits.elder && (kind === 'bench' || kind === 'sweep') ? 2 : traits.elder && kind === 'lean' ? 0.4 : m.self.bag && kind === 'home' ? 3 : 1;
-      options.push({ weight: weight * bias, go: () => this.begin(m, places[Math.floor(this.rnd() * places.length)]!) });
+      const bias = m.self.bag && kind === 'home' ? 3 : 1;
+      const likes = JOBS[m.person.job].likes?.[kind] ?? 1;
+      if (likes > 0) options.push({ weight: weight * bias * likes, go: () => this.begin(m, places[Math.floor(this.rnd() * places.length)]!) });
     }
     let roll = this.rnd() * options.reduce((n, o) => n + o.weight, 0);
     for (const option of options) {
@@ -1297,6 +1357,20 @@ export class Crowd {
     const lines = LINES[kind];
     m.self.say = { text: lines[Math.floor(this.rnd() * lines.length)]!, left: 2.4, loud: urgent };
     m.hush = 3.2 + this.rnd() * 2;
+  }
+
+  /** Frase propia, sin sorteo. */
+  private tell(m: Mind, text: string): void {
+    m.self.say = { text, left: 3.6, loud: false };
+    m.hush = 4;
+  }
+
+  /** De vez en cuando comenta algo de lo suyo. */
+  private mutter(m: Mind, chance: number): void {
+    if (m.hush > 0 || m.talk || this.rnd() > chance) return;
+    const { lines } = JOBS[m.person.job];
+    this.tell(m, lines[Math.floor(this.rnd() * lines.length)]!);
+    m.hush = 14;
   }
 
   private greeting(hour: number): LineKind {

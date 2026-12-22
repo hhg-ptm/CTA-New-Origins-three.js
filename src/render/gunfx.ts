@@ -13,23 +13,40 @@ const VERT = /* glsl */ `
 attribute float size;
 attribute vec4 tint;
 varying vec4 vTint;
+varying float vSeed;
 uniform float uScale;
 void main() {
   vTint = tint;
+  vSeed = float(gl_VertexID) * 7.31;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = size * uScale / gl_Position.w;
 }`;
-/** Bola suave; con alfa > 1 es fuego o chispa y no recibe luz. */
+/**
+ * Bocanada de borde irregular; con alfa > 1 es fuego o chispa: no recibe luz,
+ * el borde se agita al consumirse y el centro sale más claro.
+ */
 const FRAG = /* glsl */ `
 varying vec4 vTint;
+varying float vSeed;
 uniform vec3 uLight;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.99, 78.23))) * 43758.5); }
+float lumps(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+}
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
   bool hot = vTint.a > 1.0;
-  float a = smoothstep(1.0, hot ? 0.1 : 0.35, d) * (hot ? vTint.a - 1.0 : vTint.a);
+  float alpha = hot ? vTint.a - 1.0 : vTint.a;
+  vec2 at = gl_PointCoord * 3.4 + vSeed + (hot ? vec2(0.0, alpha * 5.0) : vec2(0.0));
+  float rough = lumps(at) * 0.65 + lumps(at * 2.3) * 0.35;
+  float d = length(gl_PointCoord - 0.5) * 2.0 + (rough - 0.35) * (hot ? 0.75 : 0.5);
+  float a = smoothstep(1.0, hot ? 0.55 : 0.3, d) * alpha;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(hot ? vTint.rgb : vTint.rgb * uLight, a);
+  vec3 fire = vTint.rgb * mix(vec3(1.4, 1.7, 1.6), vec3(0.6, 0.26, 0.3), smoothstep(-0.05, 0.7, d));
+  gl_FragColor = vec4(hot ? fire : vTint.rgb * uLight, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -109,6 +126,8 @@ export class GunFx {
   private readonly v = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
   private readonly color = new THREE.Color();
+  private readonly smokeTint = new THREE.Color();
+  private readonly m2 = new THREE.Vector3();
 
   constructor(private readonly groundAt: (x: number, z: number, y: number) => number) {
     this.root.name = 'gunfx';
@@ -272,6 +291,53 @@ export class GunFx {
     if (!owner) return;
     this.mark(this.holes, this.holeMarks, this.nextHole, at, normal, rand(0.075, 0.105), owner, 1);
     this.nextHole = (this.nextHole + 1) % HOLES;
+  }
+
+  /** Esquirlas de una luna o un faro. */
+  shatter(at: THREE.Vector3, normal: THREE.Vector3, count = 16): void {
+    for (let i = 0; i < count; i += 1) {
+      const size = rand(0.012, 0.04);
+      this.scrap(this.m2.copy(at).add(this.v.set(rand(-0.25, 0.25), rand(-0.12, 0.12), rand(-0.25, 0.25))), normal.x * rand(0.2, 1.8) + rand(-0.7, 0.7), rand(0, 1.4), normal.z * rand(0.2, 1.8) + rand(-0.7, 0.7), [size, 0.005, size * rand(0.5, 1)], 0xc4d8da, rand(8, 14));
+    }
+  }
+
+  /** Bocanada de humo; `dark` va de 0 (vapor) a 1 (goma quemada). */
+  smoke(at: THREE.Vector3, dark: number, size = 1): void {
+    this.puff(at, this.smokeTint.setScalar(0.62 - dark * 0.57), {
+      ttl: rand(1.6, 2.8), size: rand(0.16, 0.3) * size, grow: rand(0.6, 1.1) * size, alpha: 0.24 + dark * 0.5, vx: rand(-0.2, 0.35), vy: rand(0.8, 1.5), vz: rand(-0.2, 0.2), drag: 0.5,
+    });
+  }
+
+  /** Llama y su resplandor. */
+  flame(at: THREE.Vector3, size = 1): void {
+    this.puff(at, this.smokeTint.setRGB(rand(1.7, 2.5), rand(0.3, 0.55), 0.05), {
+      ttl: rand(0.45, 0.95), size: rand(0.42, 0.75) * size, grow: -0.3 * size, alpha: 1, hot: true, vx: rand(-0.25, 0.25), vy: rand(1.5, 2.8), vz: rand(-0.25, 0.25), drag: 0.8,
+    });
+    this.light.position.copy(at).setY(at.y + 0.5);
+    this.light.intensity = Math.max(this.light.intensity, rand(7, 12) * size * (1.15 - this.daylight * 0.6));
+  }
+
+  /** Explosión: bola de fuego, humo negro y trozos por el aire. */
+  blast(at: THREE.Vector3): void {
+    for (let i = 0; i < 34; i += 1) {
+      const a = rand(0, Math.PI * 2);
+      const push = rand(1, 6);
+      this.v.set(at.x + rand(-0.9, 0.9), at.y + rand(-0.3, 0.7), at.z + rand(-0.9, 0.9));
+      this.puff(this.v, this.smokeTint.setRGB(rand(1.9, 3.2), rand(0.32, 0.65), 0.05), { ttl: rand(0.45, 1), size: rand(0.6, 1.3), grow: rand(0.8, 2), alpha: 1, hot: true, vx: Math.cos(a) * push, vy: rand(0.5, 5), vz: Math.sin(a) * push, drag: 3 });
+    }
+    for (let i = 0; i < 26; i += 1) {
+      const a = rand(0, Math.PI * 2);
+      const push = rand(0.4, 3);
+      this.puff(at, 0x171412, { ttl: rand(2, 4), size: rand(0.5, 1), grow: rand(0.6, 1.2), alpha: 0.5, vx: Math.cos(a) * push, vy: rand(1, 3.4), vz: Math.sin(a) * push, drag: 1 });
+    }
+    for (let i = 0; i < 26; i += 1) {
+      const a = rand(0, Math.PI * 2);
+      const push = rand(2, 7);
+      const size = rand(0.03, 0.13);
+      this.scrap(at, Math.cos(a) * push, rand(2.5, 7), Math.sin(a) * push, [size, 0.012, size * rand(0.5, 1.6)], i % 3 === 0 ? 0x2f5668 : 0x1c1a19, rand(12, 20));
+    }
+    this.light.position.copy(at).setY(at.y + 1);
+    this.light.intensity = 90;
   }
 
   /** Salpicadura y gotas en el suelo, en la dirección del golpe. */

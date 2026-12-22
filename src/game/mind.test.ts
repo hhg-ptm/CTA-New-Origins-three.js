@@ -10,6 +10,8 @@ import { Materials } from '../render/materials';
 import { firstWallDistance } from './weapons';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
+import { citizenLook } from '../render/citizens';
+import { JOBS } from './persona';
 import { findPlaces } from './places';
 import { Crowd, type Incident, type Presence } from './mind';
 import { NpcManager, type NpcAgent } from './npc';
@@ -275,6 +277,32 @@ describe('Gente de la calle', () => {
     Object.assign(m.traits, { temper: 0.9, brave: 0.9 });
     crowd.provoked(p);
     expect(m.act).toBe('confront');
+  });
+
+  it('se presenta con su nombre y su oficio cuando hay confianza', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 3, -6);
+    Object.assign(p, { x: 3, z: -5 });
+    crowd.greeted(p);
+    expect(crowd.nameOf(a)).toBeNull();
+    crowd.greeted(p);
+    expect(a.say?.text).toContain(m.person.name);
+    expect(crowd.nameOf(a)).toBe(m.person.name);
+    crowd.greeted(p);
+    expect(JOBS[m.person.job].lines).toContain(a.say?.text);
+  });
+
+  it('no hay dos vecinos iguales a la vista', () => {
+    const { crowd, folk } = street();
+    const people = folk.map((a) => crowd.mind(a).person);
+    expect(new Set(people.map((o) => o.name)).size).toBe(people.length);
+    expect(new Set(people.map((o) => o.job)).size).toBeGreaterThanOrEqual(8);
+    const looks = folk.map((a) => JSON.stringify(citizenLook(a.who!)));
+    expect(new Set(looks).size).toBe(looks.length);
+    // La misma persona siempre es la misma.
+    expect(JSON.stringify(citizenLook(folk[0]!.who!))).toBe(looks[0]);
   });
 
   it('entrega el dinero una sola vez si lo atracan; el valiente se niega', () => {

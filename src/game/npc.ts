@@ -63,6 +63,8 @@ export interface NpcAgent {
   who?: number;
   /** Postura de fondo (sentado, apoyado); `gesture` va encima. */
   base?: Gesture | undefined;
+  /** Manera de llevar los brazos mientras no hace otra cosa. */
+  carriage?: Gesture | undefined;
   /** Lleva una bolsa de la compra. */
   bag?: boolean;
   /** Refuerzo que no pertenece a la zona. */

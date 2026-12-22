@@ -2,6 +2,7 @@ import type { BoneName } from './gait';
 
 /** Postura o gesto que se superpone a estar de pie o andar. */
 export type Gesture =
+  | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
   | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips';
 
@@ -29,6 +30,26 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
         drop: 0,
         bones: { ArmRight: [0.62, 0, 0.34], ElbowRight: [1.5 + 0.03 * Math.sin(t * 7), 0, 0], HeadPivot: [-0.42, 0.05 * slow, 0] },
       };
+    // Maneras de llevar los brazos: valen también andando.
+    case 'pockets':
+      return { drop: 0, bones: { ArmLeft: [-0.54, 0.67, 0.43], ArmRight: [-0.54, -0.67, -0.43], ElbowLeft: [1.02, 0, 0], ElbowRight: [1.02, 0, 0] } };
+    case 'behind':
+      return { drop: 0, bones: { ArmLeft: [-1.51, 1.16, 1.13], ArmRight: [-1.51, -1.16, -1.13], ElbowLeft: [1.2, 0, 0], ElbowRight: [1.2, 0, 0] } };
+    case 'straps':
+      return { drop: 0, bones: { ArmLeft: [-0.33, 0.44, 0.38], ArmRight: [-0.33, -0.44, -0.38], ElbowLeft: [2.24, 0, 0], ElbowRight: [2.24, 0, 0] } };
+    case 'cane':
+      return { drop: 0, bones: { ArmRight: [-0.15 + 0.12 * Math.sin(t * 4), -0.33, -0.26], ElbowRight: [0.85, 0, 0] } };
+    case 'scratch':
+      return { drop: 0, bones: { ArmRight: [1.9, -0.18, -0.62], ElbowRight: [1.72 + 0.07 * Math.sin(t * 15), 0, 0], HeadPivot: [-0.1, 0.05 * slow, -0.12] } };
+    case 'watch':
+      return { drop: 0, bones: { ArmLeft: [0.18, 0.8, 0.33], ElbowLeft: [1.59, 0, 0], HeadPivot: [-0.42, 0.12, 0] } };
+    case 'knock': {
+      // Tres golpes y espera.
+      const beat = t % 2.4 < 0.9 ? Math.abs(Math.sin(t * 11)) : 0;
+      return { drop: 0, bones: { ArmRight: [0.61 + 0.1 * beat, -0.03, 0.05], ElbowRight: [1.6 - 0.28 * beat, 0, 0], HeadPivot: [0.05, 0.1 * slow, 0] } };
+    }
+    case 'photo':
+      return { drop: 0, bones: { ArmLeft: [1.2, 0.16, -0.02], ArmRight: [1.2, -0.16, 0.02], ElbowLeft: [1.71, 0, 0], ElbowRight: [1.71, 0, 0], TorsoPivot: [0.06 * slow, 0, 0] } };
     case 'call':
       return {
         drop: 0,

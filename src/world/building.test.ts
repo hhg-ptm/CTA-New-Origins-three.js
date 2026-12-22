@@ -98,6 +98,10 @@ describe('Building & Furniture', () => {
     }
   });
 
+  // Construir el mapa cuesta unos segundos: las dos pruebas de cámara comparten uno.
+  let shared: World | undefined;
+  const open = (): World => (shared ??= new World(new Materials(), PROTOTIPO));
+
   it('atenúa el edificio que tapa al jugador según dónde esté la cámara', () => {
     const world = new World(new Materials(), PROTOTIPO);
     // Detrás de la armería (z < −21), con la cámara al sur, la armería tapa.
@@ -109,14 +113,14 @@ describe('Building & Furniture', () => {
     expect(shop.ghostOutline.visible).toBe(true);
 
     // En la placita, con la cámara al sureste, nada estorba.
-    const fresh = new World(new Materials(), PROTOTIPO);
+    const fresh = open();
     expect(fresh.updateCutaway(3, -2, 0, new THREE.Vector3(18, 23, 13))).toBe(0);
     expect(fresh.ghostIds).toEqual([]);
-  });
+  }, 20_000);
 
   it('bajo el soportal se quita la cubierta', () => {
-    const world = new World(new Materials(), PROTOTIPO);
+    const world = open();
     world.updateCutaway(-7.8, -3, 0, new THREE.Vector3(10, 23, 13));
     expect(world.ghostIds).toContain(201);
-  });
+  }, 20_000);
 });

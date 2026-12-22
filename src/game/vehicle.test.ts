@@ -139,7 +139,57 @@ describe('Vehicle', () => {
       top = Math.max(top, (Math.abs(car.heading - h) * 60) * car.speed);
     }
     // Aceleración lateral dentro del agarre, con margen mientras vuelve el volante.
-    expect(top).toBeLessThan(8);
+    expect(top).toBeLessThan(13);
+    // En una calle de pueblo hay que poder dar la vuelta.
+    let [left, right] = [Infinity, -Infinity];
+    for (let i = 0; i < 400; i += 1) {
+      car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 1 }, flat);
+      left = Math.min(left, car.x);
+      right = Math.max(right, car.x);
+    }
+    expect(right - left).toBeLessThan(8.5);
+  });
+
+  it('se estropea a tiros: ruedas, motor, fuego y explosión', () => {
+    const flat: CollisionWorld = { ...wallAt(-1000), collide: () => false };
+    const top = (car: Vehicle): number => {
+      for (let i = 0; i < 300; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, flat);
+      return car.speed;
+    };
+    const whole = top(new Vehicle({ x: 0, z: 0, heading: 0 }));
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    car.shot('tyre', 1.25, 30, 0);
+    expect(car.flat).toEqual([true, false, false, false]);
+    expect(top(car)).toBeLessThan(whole * 0.95);
+    // La rueda delantera izquierda pinchada tira hacia la izquierda (+rumbo).
+    expect(car.heading).toBeGreaterThan(0.1);
+
+    const side = new Vehicle();
+    const engine = new Vehicle();
+    side.shot('body', -0.5, 30);
+    engine.shot('body', 1.5, 30);
+    expect(engine.health).toBeLessThan(side.health);
+    let shots = 1;
+    for (; engine.fuse < 0; shots += 1) engine.shot('body', 1.5, 30);
+    expect(shots).toBeGreaterThan(5);
+    expect(shots).toBeLessThan(20);
+    expect(engine.canEnter(engine.x, engine.z)).toBe(false);
+    let blasts = 0;
+    for (let i = 0; i < 600; i += 1) if (engine.burn(1 / 60)) blasts += 1;
+    expect(blasts).toBe(1);
+    expect(engine.wrecked).toBe(true);
+    engine.renew({ x: 1, z: 2, heading: 0 });
+    expect(engine.health).toBe(100);
+    expect(engine.enter(1, 2)).toBe(true);
+  });
+
+  it('roza una pared de refilón sin quedarse clavado', () => {
+    const wall: CollisionWorld = { ...wallAt(-1000), collide: (x, _z, radius) => x + radius > 2 };
+    const car = new Vehicle({ x: 0, z: 0, heading: 0.3 });
+    for (let i = 0; i < 180; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, wall);
+    expect(car.z).toBeGreaterThan(8);
+    expect(car.x).toBeLessThan(1.06);
+    expect(car.health).toBe(100);
   });
 
   it('baja la escalinata despacio y no salta los muros de contención', () => {

@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import type { Gesture } from '../core/gesture';
 import type { Materials } from '../render/materials';
 
-export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag';
+export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane';
 
 /** Objeto que pide cada gesto. */
 export const GESTURE_PROP: Partial<Record<Gesture, PropName>> = {
-  phone: 'phone', call: 'phone', film: 'phone', read: 'paper', drink: 'cup', sweep: 'broom',
+  phone: 'phone', call: 'phone', film: 'phone', read: 'paper', drink: 'cup', sweep: 'broom', cane: 'cane',
 };
 
 interface PropDef {
@@ -32,6 +32,9 @@ const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y
   return m;
 };
 
+const CANE = new THREE.CylinderGeometry(0.011, 0.009, 0.84, 7);
+const CROOK = new THREE.TorusGeometry(0.036, 0.011, 6, 10, Math.PI);
+
 const PROPS: Record<PropName, PropDef> = {
   phone: { bone: 'ElbowRight', at: [0.222, 0.725, -0.045], build: (mats) => mesh(PHONE, mats.solid(0x16181c, 0.35)) },
   cup: { bone: 'ElbowRight', at: [0.222, 0.75, -0.06], turn: [-1.4, 0, 0], build: (mats) => mesh(CUP, mats.solid(0xe9e2d2, 0.7)) },
@@ -52,6 +55,17 @@ const PROPS: Record<PropName, PropDef> = {
     build(mats) {
       const group = new THREE.Group();
       group.add(mesh(STICK, mats.solid(0x9a7443, 0.8)), mesh(BRISTLES, mats.solid(0xb08a3c, 1), 0, -0.66, 0));
+      return group;
+    },
+  },
+  cane: {
+    // Vertical con el brazo ya colocado para apoyarse en él.
+    bone: 'ElbowRight', at: [0.228, 0.47, 0.235], turn: [-0.72, 0, 0],
+    build(mats) {
+      const group = new THREE.Group();
+      const crook = mesh(CROOK, mats.solid(0x5a3a20, 0.6), 0, 0.42, 0.036);
+      crook.rotation.y = Math.PI / 2;
+      group.add(mesh(CANE, mats.solid(0x5a3a20, 0.6)), crook);
       return group;
     },
   },
