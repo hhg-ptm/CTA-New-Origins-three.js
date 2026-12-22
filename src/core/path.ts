@@ -5,6 +5,15 @@ export interface WalkWorld {
   groundAt(x: number, z: number): number;
 }
 
+/** Algo que cambia de sitio y hay que rodear, como el coche parado. */
+export interface Obstacle {
+  x: number;
+  z: number;
+  collides(x: number, z: number, radius: number): boolean;
+}
+
+/** Más allá de esta distancia a su centro, un obstáculo no toca a nadie. */
+const OBSTACLE_REACH = 2.6;
 const CELL = 0.5;
 const RADIUS = 0.27;
 const MAX_CLIMB = 0.42;
@@ -24,6 +33,8 @@ export class PathGrid {
   private readonly from: Int32Array;
   private readonly stamp: Int32Array;
   private run = 0;
+  /** Estorbos del momento; no se guardan en las celdas. */
+  obstacles: readonly Obstacle[] = [];
 
   constructor(
     private readonly world: WalkWorld,
@@ -52,7 +63,16 @@ export class PathGrid {
     return this.bounds.z0 + (Math.floor(cell / this.cols) + 0.5) * CELL;
   }
 
+  private hampered(x: number, z: number): boolean {
+    return this.obstacles.some((o) => Math.abs(x - o.x) < OBSTACLE_REACH && Math.abs(z - o.z) < OBSTACLE_REACH && o.collides(x, z, RADIUS));
+  }
+
   private free(cell: number): boolean {
+    return this.open(cell) && !(this.obstacles.length > 0 && this.hampered(this.x(cell), this.z(cell)));
+  }
+
+  /** Libre en el mapa fijo, haya o no algo aparcado encima. */
+  private open(cell: number): boolean {
     if (this.state[cell] === 0) {
       const x = this.x(cell);
       const z = this.z(cell);
@@ -85,6 +105,40 @@ export class PathGrid {
     return best;
   }
 
+  /** Zona a la que se llega a pie desde un punto. Cede el paso cada pocas celdas. */
+  *reach(from: Vec2, radius: number): Generator<void, (p: Vec2) => boolean, void> {
+    const seen = new Uint8Array(this.cols * this.rows);
+    const start = this.near(from);
+    const queue = start < 0 ? [] : [start];
+    if (start >= 0) seen[start] = 1;
+    for (let head = 0; head < queue.length; head += 1) {
+      const cell = queue[head]!;
+      const cx = cell % this.cols;
+      const cz = Math.floor(cell / this.cols);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const x = cx + dx;
+        const z = cz + dz;
+        if (x < 0 || z < 0 || x >= this.cols || z >= this.rows) continue;
+        const next = z * this.cols + x;
+        if (seen[next] || !this.open(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
+        if (Math.hypot(this.x(next) - from.x, this.z(next) - from.z) > radius) continue;
+        seen[next] = 1;
+        queue.push(next);
+      }
+      if (head % 32 === 31) yield;
+    }
+    return (p) => {
+      const cell = this.near(p);
+      return cell >= 0 && seen[cell] === 1 && Math.hypot(this.x(cell) - p.x, this.z(cell) - p.z) < 0.7;
+    };
+  }
+
+  /** Centro de la celda libre más cercana: por ahí se sale de un enganche. */
+  refuge(p: Vec2): Vec2 | null {
+    const cell = this.near(p);
+    return cell < 0 ? null : { x: this.x(cell), z: this.z(cell) };
+  }
+
   /** ¿Se puede ir en línea recta sin tropezar? */
   straight(a: Vec2, b: Vec2): boolean {
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
@@ -94,7 +148,7 @@ export class PathGrid {
       const x = a.x + ((b.x - a.x) * i) / steps;
       const z = a.z + ((b.z - a.z) * i) / steps;
       const next = this.world.groundAt(x, z);
-      if (Math.abs(next - y) > MAX_CLIMB || this.world.collide(x, z, RADIUS, 0)) return false;
+      if (Math.abs(next - y) > MAX_CLIMB || this.world.collide(x, z, RADIUS, 0) || this.hampered(x, z)) return false;
       y = next;
     }
     return true;
@@ -167,5 +221,106 @@ export class PathGrid {
       }
     }
     return null;
+  }
+}
+
+/** Sin avanzar `STALL_M` en `STALL_S` segundos, está enganchado; a la tercera, desiste. */
+const STALL_M = 0.25;
+const STALL_S = 0.8;
+const STALLS = 3;
+
+/** Lleva a una persona hasta un destino, replanificando de vez en cuando. */
+export class Walker {
+  private path: Vec2[] = [];
+  private wait = 0;
+  private goalX = NaN;
+  private goalZ = NaN;
+  private markX = NaN;
+  private markZ = NaN;
+  private idle = 0;
+  private stalls = 0;
+  /** Punto despejado al que ir antes de seguir. */
+  private detour: Vec2 | null = null;
+  /** No hay forma de llegar. */
+  lost = false;
+
+  reset(): void {
+    this.path = [];
+    this.wait = 0;
+    this.goalX = this.goalZ = this.markX = this.markZ = NaN;
+    this.idle = this.stalls = 0;
+    this.detour = null;
+    this.lost = false;
+  }
+
+  /** Lleva la cuenta de lo que avanza; true si acaba de engancharse. */
+  private stalled(from: Vec2, dt: number): boolean {
+    const gone = Math.hypot(from.x - this.markX, from.z - this.markZ);
+    if (!(gone <= STALL_M)) {
+      this.markX = from.x;
+      this.markZ = from.z;
+      // El rodeo no cuenta como avance: si vuelve al mismo sitio, acabará por desistir.
+      if (!this.detour && this.idle < STALL_S) this.stalls = Math.max(0, this.stalls - 0.1);
+      this.idle = 0;
+      return false;
+    }
+    this.idle += dt;
+    if (this.idle < STALL_S) return false;
+    this.idle = 0;
+    this.stalls += 1;
+    return true;
+  }
+
+  /** Siguiente punto hacia el que caminar. `search` deja (o no) buscar camino ahora. */
+  next(grid: PathGrid, from: Vec2, to: Vec2, dt: number, every = 0.8, search: () => boolean = () => true): Vec2 | null {
+    this.wait -= dt;
+    if (this.stalled(from, dt)) {
+      this.wait = 0;
+      this.detour = grid.refuge(from);
+      if (this.stalls >= STALLS) {
+        this.stalls = 0;
+        this.lost = true;
+        this.path = [];
+        this.wait = every;
+        this.goalX = to.x;
+        this.goalZ = to.z;
+        return null;
+      }
+    }
+    if (this.detour) {
+      if (Math.hypot(this.detour.x - from.x, this.detour.z - from.z) > 0.12) return this.detour;
+      this.detour = null;
+    }
+    const moved = Math.hypot(to.x - this.goalX, to.z - this.goalZ);
+    if (this.wait <= 0 || !(moved <= 3)) {
+      if (grid.straight(from, to)) {
+        this.path = [{ x: to.x, z: to.z }];
+        this.lost = false;
+      } else if (search()) {
+        const found = grid.find(from, to);
+        this.lost = !found || found.length === 0;
+        this.path = found ?? [];
+      } else return this.path[0] ?? null;
+      this.wait = every;
+      this.goalX = to.x;
+      this.goalZ = to.z;
+    }
+    const { path } = this;
+    // En el último tramo sigue al destino si se mueve, sin esperar al próximo cálculo.
+    if (path.length === 1 && moved < 2) path[0] = { x: to.x, z: to.z };
+    // Pasa al siguiente punto sin recortar la esquina que lo separa.
+    while (path.length > 1) {
+      const off = Math.hypot(path[0]!.x - from.x, path[0]!.z - from.z);
+      if (off > 0.45 || (off > 0.12 && !grid.straight(from, path[1]!))) break;
+      path.shift();
+    }
+    // Ataja al punto más lejano al que se llega en línea recta.
+    for (const ahead of [8, 4, 2]) {
+      if (path.length > ahead && grid.straight(from, path[ahead]!)) {
+        path.splice(0, ahead);
+        break;
+      }
+    }
+    return path[0] ?? null;
   }
 }

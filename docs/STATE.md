@@ -11,9 +11,9 @@ ortográfica) ya no existe.
    pulir cabeza, animaciones y niebla (hecho).
    Después pidió las armas y corregir la conducción: **hecho.**
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
-   lo escuche.**
+   lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
-4. Funciones: vallar, dos coches con daños. Peatones y policía, adelantados.
+4. Funciones: vallar. Peatones, policía, daños del coche y tráfico, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
 6. Misión corta.
 
@@ -70,7 +70,27 @@ ortográfica) ya no existe.
 - Quien recibe un impacto se sacude y, si muere, cae en la dirección del golpe.
 - Coche con modelo de bicicleta (`src/game/vehicle.ts`): giran las ruedas delanteras,
   el eje trasero las sigue y el ángulo baja con la velocidad. Pasa por la escalinata
-  despacio, en los dos sentidos.
+  despacio, en los dos sentidos. Gira hasta 42° y resbala por la pared si la roza.
+- Interior completo: salpicadero, asientos, puertas, pedales y un volante que gira con las
+  manos del conductor.
+- Daños del coche: agujeros, lunas que se agrietan y caen, faros, ruedas que se pinchan (corre
+  menos y tira hacia ese lado) y chapa que se abolla al chocar (`src/render/carWear.ts`). Unas
+  nueve balas de pistola en el motor lo incendian; a los 6 s explota y hiere a quien esté a
+  menos de 6 m. Sale otro coche al alejarse 26 m pasados 40 s, o con `P`.
+
+### Tráfico
+
+- Cuatro coches circulan solos (`src/game/traffic.ts`), con menos por la noche. Las calles son una
+  red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
+  tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
+- Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
+- Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado y dan
+  marcha atrás si se enganchan. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+- `F` saca al conductor y roba el coche. Es un robo con testigos, y el dueño huye o se encara.
+- Un coche abandonado o quemado vuelve a circular, con otra persona, cuando nadie lo ve.
+- Los golpes entre coches dañan a los dos. Los atropellos ajenos no cuentan como delito del jugador.
+- Solo atropella el morro (o la trasera, marcha atrás); el costado empuja hacia fuera.
+- Los vecinos ya no se paran a charlar ni a mirar el móvil en la calzada.
 
 ### Policía, heridas y atropellos
 
@@ -86,6 +106,36 @@ ortográfica) ya no existe.
   velocidad: hasta 1,6 m/s solo aparta y desde unos 8 m/s mata. Quien sobrevive se
   levanta. Algunos peatones se apartan a tiempo.
 - La caída (`src/core/fall.ts`) la comparten jugador, peatones y policía.
+
+### Peatones
+
+- Catorce vecinos a la vez. De un número salen nombre, oficio, carácter, manías y manera de
+  andar (`src/game/persona.ts`), y también el aspecto (`src/render/citizens.ts`).
+- Once oficios (`JOBS`), cada uno con su ropa, sus sitios, sus gestos y sus frases: el cartero
+  llama a los portales, el turista hace fotos, el barrendero barre. Un oficio nuevo es una entrada.
+- Cara y cuerpo propios (`src/render/physique.ts`): se deforma una copia de la malla de cada
+  uno. Ocho peinados, tres barbas, manga corta, falda, gafas, mochila, bandolera y bufanda.
+- Al saludar dos veces, el vecino dice su nombre y oficio; después cuenta sus cosas y se acuerda
+  del jugador mientras siga en la zona.
+- Al llegar alguien nuevo se evita repetir nombre y oficio con quien ya está en la calle.
+- **Preparado para una ciudad mayor:** `Crowd.populate` mantiene `population` vecinos alrededor
+  del jugador y recicla a los que quedan a más de 62 m. Los sitios los busca `places.ts` en el
+  mapa (portales, fachadas, aceras, mostradores), 1 ms por fotograma. A mano solo van bancos y vistas.
+- Una actividad nueva es una línea en `ACTIVITIES` (`src/game/mind.ts`), con su gesto y su objeto
+  (`src/game/props.ts`).
+- Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
+  puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
+  casi todos se recogen.
+- Los coches parados cuentan como obstáculos en las rutas (`PathGrid.obstacles`). Quien lleva 0,8 s sin
+  avanzar busca un hueco libre y, a la tercera, cambia de plan.
+- El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), atracar con un arma (`F`) y
+  tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
+- Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
+  las manos, huir con destino, auxiliar a un caído o devolver los golpes.
+- Recuerdan un delito unos dos minutos y medio, y los empujones algo menos.
+- **La policía ya no lo sabe todo al momento:** o lo ve un agente, o un testigo tiene que
+  llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
+- Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
 
 ### Sonido
 
@@ -110,8 +160,19 @@ normal ni en un equipo más modesto.
 Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
 No se ha medido con cuatro.
 
-64 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
-`docs/evidence/armas/` y `docs/evidence/policia-atropellos/`.
+Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máximo.
+
+Con interior del coche y vecinos distintos, el portátil estaba **con batería**: 14,5 a 14,7 ms de
+mediana, frente a 13,7 a 14,7 ms del commit anterior en las mismas condiciones. Falta repetirlo enchufado.
+
+Con tráfico, otra vez **con batería** y el portátil más lento que en la medida anterior: 19,4 ms de
+media con cuatro coches y 17,9 ms sin ellos, en la misma sesión. El tráfico añade alrededor de 1,5 ms
+y unas 80 llamadas de dibujo. **En esas condiciones no se llega a 60 FPS, ni con tráfico ni sin él;**
+falta medirlo enchufado. `__cta.traffic(false)` lo quita para comparar.
+
+92 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+`docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/`,
+`docs/evidence/coche/` y `docs/evidence/trafico/`.
 
 ## Problemas conocidos
 
@@ -119,12 +180,19 @@ No se ha medido con cuatro.
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Faltan animaciones de salto y de arranque o frenada a pie.
+- Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
+  de casa desaparecen si nadie los ve.
+- El reciclado de vecinos lejanos está probado con pruebas, no en un mapa grande de verdad.
+- Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
+- Los coches no llevan los faros encendidos de noche y son todos del mismo modelo.
+- Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
-- Todas las personas comparten la misma cara; cambian torso, pelo, barba y ropa.
+- Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
+- Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
 - La armería conserva parte de sus muebles anteriores, más simples.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 865 kB (244 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 945 kB (274 kB comprimido) y Vite avisa por pasar de 500 kB.

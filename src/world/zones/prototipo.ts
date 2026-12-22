@@ -58,8 +58,14 @@ export const PROTOTIPO: ZoneDef = {
   id: 'prototipo',
   bounds: { x0: -31, z0: -23, x1: 31, z1: 20 },
   spawn: { x: 1, z: -2 },
-  // En la calle norte, a la vista desde la placita.
-  car: { x: 2.5, z: -10.6, heading: Math.PI / 2 },
+  // Aparcado junto a la acera de la calle norte, a la vista desde la placita.
+  car: { x: 5.2, z: -12.2, heading: Math.PI / 2 },
+  // Circuito de sentido único: norte, este, sur y oeste.
+  roads: {
+    nodes: [{ x: -19.6, z: -9.8 }, { x: 19.6, z: -9.8 }, { x: 19.6, z: 15.7 }, { x: -19.6, z: 15.7 }],
+    links: [{ from: 0, to: 1 }, { from: 1, to: 2, speed: 4.5 }, { from: 2, to: 3 }, { from: 3, to: 0, speed: 4.5 }],
+  },
+  traffic: 4,
   terrain: gridFromFunction(-56, -48, 56, 48, 0.5, prototypeHeight),
   steps: [{ x: 0, z: 6, angle: 0, width: 6, length: 6, yTop: HIGH, yBottom: 0, count: 20 }],
   surfaces: [
@@ -108,13 +114,15 @@ export const PROTOTIPO: ZoneDef = {
     { id: 308, kind: 'cypress', x: 16, z: -19.5, size: 1.15 },
     { id: 309, kind: 'plane', x: 20, z: -18, size: 1.4 },
   ],
+  views: [
+    // Pretiles de la placita, armería, pie de la escalinata y soportal.
+    { x: 6, z: 2.4, angle: 0 }, { x: -8, z: 2.4, angle: 0 }, { x: -3.2, z: -13.4, angle: Math.PI }, { x: -3.4, z: 11.6, angle: deg(150) },
+    { x: -6.4, z: -1, angle: deg(90) }, { x: 2.2, z: 2.2, angle: 0 }, { x: 13.2, z: 13, angle: Math.PI },
+  ],
   policeEntries: [{ x: -20.5, z: -10.5 }, { x: 20.5, z: -10.5 }, { x: -20.5, z: 15.7 }, { x: 20.5, z: 15.7 }],
+  population: 14,
   npcs: [
-    { id: 1, role: 'civilian', speed: 1.4, waypoints: [{ x: 12, z: -5 }, { x: 4, z: -4 }, { x: 3, z: 0.5 }, { x: 11, z: 0 }] },
-    // Sube y baja la escalinata.
-    { id: 2, role: 'civilian', speed: 1.3, waypoints: [{ x: 1.5, z: 1 }, { x: 1.2, z: 11.5 }, { x: 2, z: 12.9 }, { x: 12, z: 12.9 }, { x: 2, z: 12.9 }, { x: 1.2, z: 11.5 }] },
-    { id: 5, role: 'civilian', speed: 1.5, waypoints: [{ x: -16, z: -13.7 }, { x: 14, z: -13.6 }] },
-    { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -8.7 }, { x: 14, z: -8.7 }] },
+    { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -8.1 }, { x: 13, z: -8.1 }] },
     {
       id: 4,
       role: 'clerk',

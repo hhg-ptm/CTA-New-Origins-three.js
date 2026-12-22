@@ -1,4 +1,5 @@
 import type { Vec2 } from '../core/geom';
+import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
 import type { StepsDef, TerrainGrid } from './terrain';
 
@@ -12,6 +13,9 @@ export interface ZoneDef {
   bounds: { x0: number; z0: number; x1: number; z1: number };
   spawn: Vec2;
   car: Vec2 & { heading: number };
+  /** Calles por las que circulan coches, y cuántos hay de día. */
+  roads: RoadNet;
+  traffic: number;
   terrain: TerrainGrid;
   steps: readonly StepsDef[];
   /** Pavimentos: gana el último que contenga el punto. */
@@ -23,7 +27,12 @@ export interface ZoneDef {
   lamps: readonly Vec2[];
   benches: readonly (Vec2 & { angle: number })[];
   trees: readonly TreeDef[];
+  /** Puestos fijos: policía de ronda y dependientes. */
   npcs: readonly NpcSpawn[];
+  /** Vecinos que hay a la vez alrededor del jugador, vivan donde vivan. */
+  population: number;
+  /** Sitios con algo que mirar: la gente se para ahí un rato. */
+  views: readonly (Vec2 & { angle: number })[];
   /** Bocacalles por las que llegan los refuerzos de la policía. */
   policeEntries: readonly Vec2[];
   pickups: readonly PickupSpawn[];

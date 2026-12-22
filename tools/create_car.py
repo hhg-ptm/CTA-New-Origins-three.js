@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import bpy
-from mathutils import Vector, noise
+from mathutils import Matrix, Vector, noise
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'public' / 'models' / 'compact-car.glb'
@@ -37,7 +37,7 @@ def material(name, color, rough, metal=0.0, alpha=1.0, emit=0.0):
 
 MAT = {
     'Paint': material('Paint', (0.33, 0.085, 0.06), 0.32, 0.15),
-    'Glass': material('Glass', (0.035, 0.05, 0.055), 0.06, 0.0, 0.62),
+    'Glass': material('Glass', (0.16, 0.21, 0.22), 0.06, 0.0, 0.2),
     'Trim': material('Trim', (0.022, 0.023, 0.025), 0.62),
     'Gap': material('Gap', (0.008, 0.008, 0.009), 0.95),
     'Chrome': material('Chrome', (0.62, 0.63, 0.64), 0.22, 0.95),
@@ -46,7 +46,9 @@ MAT = {
     'TailLight': material('TailLight', (0.42, 0.012, 0.012), 0.18),
     'Tyre': material('Tyre', (0.02, 0.02, 0.021), 0.9),
     'Rim': material('Rim', (0.42, 0.43, 0.44), 0.35, 0.8),
-    'Interior': material('Interior', (0.09, 0.08, 0.07), 0.9),
+    'Interior': material('Interior', (0.115, 0.11, 0.105), 0.9),
+    'Seat': material('Seat', (0.27, 0.24, 0.2), 0.95),
+    'Dial': material('Dial', (0.5, 0.52, 0.5), 0.4),
     'Plate': material('Plate', (0.78, 0.78, 0.74), 0.5),
 }
 
@@ -163,6 +165,19 @@ for wz in (-WHEEL_Z, WHEEL_Z):
         bpy.context.view_layer.objects.active = body
         bpy.ops.object.modifier_apply(modifier=mod.name)
         bpy.data.objects.remove(cutter)
+# Habitáculo vaciado: delante, entre los pasos de rueda traseros y por encima de ellos.
+body.data.materials.append(MAT['Interior'])
+for (x, y0, y1, z0, z1) in ((0.70, 0.235, 1.05, -0.855, 0.80), (0.485, 0.30, 1.05, -1.58, -0.84), (0.68, 0.745, 1.05, -1.60, -0.80)):
+    v = [(sx * x, y, z) for y in (y0, y1) for sx, z in ((-1, z0), (1, z0), (1, z1), (-1, z1))]
+    cutter = make('cutter', v, [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], 'Interior', smooth=False)
+    mod = body.modifiers.new('cabin', 'BOOLEAN')
+    mod.object = cutter
+    mod.operation = 'DIFFERENCE'
+    mod.solver = 'EXACT'
+    mod.material_mode = 'TRANSFER'
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(cutter)
 finish(body, 30, recalc=False)
 
 
@@ -341,7 +356,18 @@ glass_v = []
 for x, y, z in shell_v[:len(rows) * m]:
     d = Vector((x, 0, z + 0.55)).normalized() * 0.012
     glass_v.append((x - d.x, y, z - d.z))
-make('Glass', glass_v, glass_f, 'Glass', 60)
+# Cada luna es una pieza propia, para que se rompa sola.
+SEPARATE = []
+panes = {}
+for quad in glass_f:
+    k = quad[0] % m
+    tag = full_tags[k]
+    side = '' if tag in ('screen', 'back') else ('L' if shell_v[quad[0]][0] > 0 else 'R')
+    panes.setdefault({'screen': 'Front', 'back': 'Back', 'front': 'Door', 'rear': 'Rear'}[tag] + side, []).append(quad)
+for label, quads in panes.items():
+    used = sorted({i for q in quads for i in q})
+    at = {i: k for k, i in enumerate(used)}
+    SEPARATE.append(make('Glass' + label, [glass_v[i] for i in used], [tuple(at[i] for i in q) for q in quads], 'Glass', 60))
 # Goma alrededor de cada luna.
 k = 0
 while k < m:
@@ -360,19 +386,69 @@ while k < m:
         + [grid[G1][c % m] for c in reversed(cols)] + [grid[r][cols[0] % m] for r in range(G1 - 1, G0, -1)]
     tube('rubber', loop, 0.0105, 'Trim', True)
 
-# Interior visible por encima de la línea de cintura.
-rbox('deck', (1.42, 0.02, 2.5), (0, 0.925, -0.45), 'Interior', 0.005)
-rbox('dash', (1.30, 0.10, 0.34), (0, 0.955, 0.58), 'Interior', 0.04)
+# Interior: salpicadero, asientos, puertas y mandos. El conductor va en +X.
+rbox('dash', (1.40, 0.17, 0.30), (0, 0.845, 0.69), 'Interior', 0.05, (0.12, 0, 0), 4)
+rbox('dash-low', (1.36, 0.22, 0.16), (0, 0.66, 0.76), 'Interior', 0.03)
+rbox('cowl', (0.42, 0.075, 0.18), (0.34, 0.945, 0.63), 'Interior', 0.03, seg=4)
+for x in (0.27, 0.41):
+    dial = [(x + math.cos(a) * 0.044, 0.93 + math.sin(a) * 0.030, 0.536) for a in [i / 14 * math.tau for i in range(14)]]
+    make('dial', dial, [tuple(range(14))], 'Dial')
+rbox('radio', (0.19, 0.06, 0.02), (0, 0.80, 0.545), 'Trim', 0.008)
+rbox('radio-face', (0.12, 0.022, 0.01), (0, 0.81, 0.534), 'Dial', 0.003)
+for x in (-0.58, -0.06, 0.06, 0.60):
+    rbox('vent', (0.085, 0.04, 0.02), (x, 0.885, 0.548), 'Trim', 0.008)
+rbox('glovebox', (0.36, 0.10, 0.015), (-0.40, 0.77, 0.553), 'Trim', 0.01)
+rbox('tunnel', (0.17, 0.14, 1.35), (0, 0.30, 0.0), 'Interior', 0.04)
+tube('gear', [(0, 0.36, 0.30), (0, 0.55, 0.25)], 0.009, 'Chrome')
+rbox('gear-knob', (0.045, 0.055, 0.045), (0, 0.565, 0.246), 'Trim', 0.02)
+rbox('handbrake', (0.03, 0.035, 0.22), (0, 0.42, -0.08), 'Trim', 0.012, (0.25, 0, 0))
+for x in (0.26, 0.35, 0.45):
+    rbox('pedal', (0.055, 0.075, 0.02), (x, 0.33, 0.70), 'Trim', 0.008, (-0.5, 0, 0))
 for x in (-0.34, 0.34):
-    rbox('seat', (0.44, 0.34, 0.12), (x, 1.02, -0.30), 'Interior', 0.05, (-0.2, 0, 0), 4)
-    rbox('headrest', (0.24, 0.13, 0.08), (x, 1.225, -0.35), 'Interior', 0.035, (-0.15, 0, 0), 4)
-rbox('bench', (1.14, 0.26, 0.12), (0, 1.0, -1.18), 'Interior', 0.05, (-0.25, 0, 0), 4)
+    rbox('seat-base', (0.46, 0.17, 0.50), (x, 0.355, -0.10), 'Seat', 0.06, (-0.10, 0, 0), 4)
+    for e in (-1, 1):
+        rbox('seat-side', (0.07, 0.20, 0.46), (x + e * 0.215, 0.375, -0.10), 'Interior', 0.03, (-0.10, 0, 0), 4)
+        rbox('back-side', (0.07, 0.50, 0.14), (x + e * 0.205, 0.68, -0.395), 'Interior', 0.03, (-0.22, 0, 0), 4)
+    rbox('seat-back', (0.44, 0.60, 0.13), (x, 0.72, -0.42), 'Seat', 0.05, (-0.22, 0, 0), 4)
+    rbox('headrest', (0.25, 0.15, 0.09), (x, 1.11, -0.505), 'Seat', 0.04, (-0.15, 0, 0), 4)
+    for e in (-0.05, 0.05):
+        tube('post', [(x + e, 1.0, -0.48), (x + e, 1.07, -0.497)], 0.006, 'Chrome')
+rbox('bench', (0.95, 0.20, 0.46), (0, 0.42, -1.05), 'Seat', 0.06, (-0.08, 0, 0), 4)
+rbox('bench-back', (1.26, 0.42, 0.13), (0, 0.80, -1.40), 'Seat', 0.05, (-0.25, 0, 0), 4)
+for x in (-0.38, 0.38):
+    rbox('bench-rest', (0.24, 0.12, 0.07), (x, 1.05, -1.47), 'Seat', 0.03, (-0.2, 0, 0), 4)
+rbox('shelf', (1.30, 0.02, 0.32), (0, 0.925, -1.66), 'Interior', 0.006)
+# Paneles de puerta, con su apoyabrazos y su tirador.
+for s in (-1, 1):
+    for z0, z1 in ((-0.24, 0.62), (-0.80, -0.36)):
+        mid, long = (z0 + z1) / 2, z1 - z0
+        rbox('card', (0.025, 0.26, long), (s * 0.693, 0.70, mid), 'Seat', 0.012)
+        rbox('rest', (0.06, 0.05, long * 0.62), (s * 0.67, 0.60, mid - 0.04), 'Interior', 0.02)
+        rbox('pull', (0.02, 0.025, 0.09), (s * 0.675, 0.77, z1 - 0.12), 'Chrome', 0.008)
+rbox('mirror-in', (0.20, 0.055, 0.025), (0, 1.315, 0.33), 'Trim', 0.015)
 # El volante va a la izquierda del sentido de la marcha (+X en Three.js).
-wheel_path = []
-for i in range(24):
-    a = i / 24 * math.tau
-    wheel_path.append((0.34 + math.cos(a) * 0.165, 1.03 + math.sin(a) * 0.15, 0.30 - math.sin(a) * 0.07))
-tube('steering', wheel_path, 0.013, 'Trim', True)
+AXIS = Vector((0, 0.42, -0.91))
+RIGHT = Vector((1, 0, 0))
+UPWARD = AXIS.cross(RIGHT) * -1 if AXIS.cross(RIGHT).y < 0 else AXIS.cross(RIGHT)
+HUB = Vector((0.34, 0.905, 0.31))
+wheel_path = [tuple(HUB + (RIGHT * math.cos(i / 24 * math.tau) + UPWARD * math.sin(i / 24 * math.tau)) * 0.175) for i in range(24)]
+steering = [tube('steering', wheel_path, 0.014, 'Trim', True, 8)]
+for a in (0.1, math.pi - 0.1, -math.pi / 2):
+    steering.append(tube('spoke', [tuple(HUB), tuple(HUB + (RIGHT * math.cos(a) + UPWARD * math.sin(a)) * 0.17)], 0.012, 'Trim'))
+steering.append(rbox('hub', (0.10, 0.075, 0.05), tuple(HUB), 'Trim', 0.02, (-0.43, 0, 0), 3))
+tube('column', [tuple(HUB), tuple(HUB - AXIS * -0.26)], 0.024, 'Interior')
+bpy.ops.object.select_all(action='DESELECT')
+for o in steering:
+    o.select_set(True)
+bpy.context.view_layer.objects.active = steering[0]
+bpy.ops.object.join()
+steering = steering[0]
+steering.name = 'Steering'
+# El origen, en el centro del aro y con su eje, para poder girarlo.
+turn = (bl(HUB + AXIS) - bl(HUB)).to_track_quat('Z', 'Y')
+steering.data.transform((Matrix.Translation(bl(HUB)) @ turn.to_matrix().to_4x4()).inverted())
+steering.matrix_world = Matrix.Translation(bl(HUB)) @ turn.to_matrix().to_4x4()
+SEPARATE.append(steering)
 
 # ------------------------------------------------------- frontal y trasera
 def bumper(sign, y, height):
@@ -410,9 +486,11 @@ rbox('badge', (0.075, 0.05, 0.02), (0, 0.60, 2.008), 'Chrome', 0.02)
 rbox('intake', (0.9, 0.05, 0.03), (0, 0.325, 1.955), 'Gap', 0.015)
 for s in (-1, 1):
     rbox('lamp-bed', (0.31, 0.155, 0.10), (s * 0.49, 0.61, 1.952), 'Trim', 0.04, (0, s * 0.10, 0), 4)
-    rbox('lamp', (0.27, 0.12, 0.10), (s * 0.49, 0.612, 1.963), 'Headlight', 0.04, (0, s * 0.10, 0), 4)
+    lamp = rbox('lamp', (0.27, 0.12, 0.10), (s * 0.49, 0.612, 1.963), 'Headlight', 0.04, (0, s * 0.10, 0), 4)
     rbox('indicator', (0.05, 0.11, 0.12), (s * 0.672, 0.61, 1.90), 'Indicator', 0.02, (0, s * 0.55, 0), 4)
-    rbox('tail', (0.13, 0.235, 0.12), (s * 0.645, 0.70, -1.925), 'TailLight', 0.03, (0, -s * 0.35, 0), 4)
+    tail = rbox('tail', (0.13, 0.235, 0.12), (s * 0.645, 0.70, -1.925), 'TailLight', 0.03, (0, -s * 0.35, 0), 4)
+    lamp.name, tail.name = 'LampF' + 'RL'[s > 0], 'LampR' + 'RL'[s > 0]
+    SEPARATE += [lamp, tail]
     rbox('tail-ind', (0.115, 0.055, 0.125), (s * 0.647, 0.70, -1.929), 'Indicator', 0.012, (0, -s * 0.35, 0), 3)
     rbox('fog', (0.13, 0.05, 0.03), (s * 0.5, 0.425, 2.025), 'Headlight', 0.018, (0, s * 0.12, 0))
 rbox('plate-f', (0.46, 0.10, 0.012), (0, 0.425, 2.052), 'Plate', 0.004)
@@ -449,7 +527,7 @@ tube('antenna', [(-0.42, 1.44, 0.12), (-0.42, 1.62, -0.12)], 0.005, 'Trim')
 # Todo lo fijo, en una sola malla por material.
 bpy.ops.object.select_all(action='DESELECT')
 for o in bpy.context.scene.objects:
-    o.select_set(True)
+    o.select_set(o not in SEPARATE)
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.join()
 body.name = 'CarBody'
@@ -506,7 +584,7 @@ for o in bpy.context.scene.objects:
     for poly in mesh.polygons:
         painted = mesh.materials[poly.material_index].name in ('Paint', 'Trim', 'Tyre', 'Rim')
         for li in poly.loop_indices:
-            co = mesh.vertices[mesh.loops[li].vertex_index].co + (o.location if o.name != 'CarBody' else Vector())
+            co = mesh.vertices[mesh.loops[li].vertex_index].co + (o.location if o.name.startswith('Wheel') else Vector())
             k = 1.0
             if painted:
                 k = 0.93 + 0.07 * noise.noise(co * 2.3)
@@ -538,7 +616,7 @@ if PREVIEW:
     cam.data.lens = 50
     scene.collection.objects.link(cam)
     scene.camera = cam
-    for i, p in enumerate(((3.9, 2.4, 5.0), (-4.4, 3.0, -4.6), (6.4, 1.3, 0.0))):
+    for i, p in enumerate(((3.9, 2.4, 5.0), (-4.4, 3.0, -4.6), (6.4, 1.3, 0.0), (3.4, 4.2, 1.2))):
         cam.location = bl(p)
         cam.rotation_euler = (bl((0, 0.65, 0)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = PREVIEW.replace('.png', f'-{i}.png')

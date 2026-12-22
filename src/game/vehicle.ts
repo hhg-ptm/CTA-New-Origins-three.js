@@ -23,9 +23,9 @@ const FOOTPRINT_RADIUS = 0.95;
 const WHEELBASE = 2.5;
 const WHEEL_RADIUS = 0.31;
 /** Giro máximo de las ruedas delanteras a poca velocidad (radianes). */
-const MAX_STEER = 0.6;
+const MAX_STEER = 0.74;
 /** Agarre: aceleración lateral que admiten los neumáticos (m/s²). */
-const GRIP = 5.5;
+const GRIP = 9;
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 /** Acerca `value` a `target` como mucho `step`. */
@@ -37,7 +37,25 @@ export function steerLimit(speed: number): number {
 }
 
 /** Dónde quedan los pies del modelo, en ejes del coche, con el conductor sentado. */
-export const DRIVER_SEAT = new THREE.Vector3(0.34, -0.47, -0.16);
+export const DRIVER_SEAT = new THREE.Vector3(0.34, -0.42, -0.16);
+
+/** Cajas de la carrocería y de la cabina, para saber a qué parte se apunta. */
+const HULL = [
+  new THREE.Box3(new THREE.Vector3(-0.84, 0.08, -2), new THREE.Vector3(0.84, 0.92, 2)),
+  new THREE.Box3(new THREE.Vector3(-0.68, 0.92, -1.7), new THREE.Vector3(0.68, 1.42, 0.6)),
+] as const;
+
+/** Lo que alcanza una bala o un golpe. */
+export type CarPart = 'body' | 'glass' | 'lamp' | 'tyre';
+/** Segundos que arde antes de estallar. */
+export const FUSE_S = 6;
+/** Radio de la explosión. */
+export const BLAST_M = 6;
+/** Por delante de aquí está el motor. */
+const ENGINE_Z = 0.85;
+const TYRES = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR'] as const;
+/** Metros que baja la llanta con la rueda pinchada. */
+const FLAT_M = 0.055;
 
 /** Primer coche conducible del escenario de pruebas, con controles arcade. */
 export class Vehicle {
@@ -53,6 +71,16 @@ export class Vehicle {
   occupied = false;
   /** Velocidad del choque contra un obstáculo en este fotograma (0 si no hay). */
   crash = 0;
+  /** Dónde ha chocado, en ejes del coche. */
+  crashX = 0;
+  crashZ = 0;
+  /** Estado, de 100 a 0. Sin nada empieza a arder y al rato estalla. */
+  health = 100;
+  /** Ruedas pinchadas: delantera izquierda y derecha, trasera izquierda y derecha. */
+  readonly flat: [boolean, boolean, boolean, boolean] = [false, false, false, false];
+  /** Segundos que quedan para que estalle; −1 si no arde. */
+  fuse = -1;
+  wrecked = false;
   /** Pedal y deslizamiento de los neumáticos, 0..1: los usa el sonido. */
   throttle = 0;
   slip = 0;
@@ -61,7 +89,11 @@ export class Vehicle {
   /** Vaivén de la carrocería sobre las ruedas. */
   private leanPitch = 0;
   private leanRoll = 0;
-  private readonly body = new THREE.Group();
+  /** Lo que se balancea: carrocería, lunas e interior. */
+  readonly body = new THREE.Group();
+  /** Cuánto se hunde por las ruedas pinchadas: cabeceo, balanceo y altura. */
+  private sag = { pitch: 0, roll: 0, drop: 0 };
+  private steering: THREE.Object3D | null = null;
   private readonly wheels: THREE.Object3D[] = [];
 
   constructor(at = { x: 12.425, z: -0.5, heading: 0 }) {
@@ -84,23 +116,70 @@ export class Vehicle {
       if (!material) {
         material = original.clone();
         if (original.name === 'Paint') material.color.set(paint);
-        material.envMapIntensity = original.name === 'Glass' ? 2.4 : 1.5;
+        material.envMapIntensity = original.name === 'Glass' ? 0.8 : original.name === 'Interior' || original.name === 'Seat' ? 0.9 : 1.5;
         own.set(original.name, material);
       }
       node.material = material;
       const glass = original.name === 'Glass';
-      node.castShadow = !glass;
+      // Para la sombra bastan la chapa, los bajos y los neumáticos: el resto cae dentro de su silueta.
+      node.castShadow = original.name === 'Paint' || original.name === 'Tyre' || (original.name === 'Gap' && !/^Wheel/.test(node.parent?.name ?? ''));
       node.receiveShadow = !glass;
     });
-    for (const name of ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR']) {
+    for (const name of TYRES) {
       const wheel = model.getObjectByName(name);
       if (wheel) this.wheels.push(wheel);
     }
+    this.steering = model.getObjectByName('Steering') ?? null;
     // La carrocería se balancea aparte: las ruedas siguen pegadas al suelo.
     for (const child of [...model.children]) if (!this.wheels.includes(child)) this.body.add(child);
-    for (const wheel of this.wheels) wheel.rotation.order = 'YXZ';
+    for (const wheel of this.wheels) {
+      wheel.rotation.order = 'YXZ';
+      wheel.userData.height = wheel.position.y;
+    }
     model.add(this.body);
     this.root.add(model);
+  }
+
+  /** Punto de la carrocería al que apunta un rayo, en el mundo. */
+  pick(ray: THREE.Ray): THREE.Vector3 | null {
+    this.root.updateWorldMatrix(true, false);
+    const local = ray.clone().applyMatrix4(this.root.matrixWorld.clone().invert());
+    let best: THREE.Vector3 | null = null;
+    for (const box of HULL) {
+      const at = local.intersectBox(box, new THREE.Vector3());
+      if (at && (!best || at.distanceTo(local.origin) < best.distanceTo(local.origin))) best = at;
+    }
+    return best ? best.applyMatrix4(this.root.matrixWorld) : null;
+  }
+
+  /** Daño de una bala según dónde da; el motor es lo más delicado. */
+  shot(part: CarPart, z: number, damage: number, tyre = -1): void {
+    if (part === 'tyre' && tyre >= 0) this.flat[tyre] = true;
+    const share = part === 'body' ? (z > ENGINE_Z ? 0.36 : 0.13) : 0.03;
+    this.hurt(damage * share);
+  }
+
+  hurt(amount: number): void {
+    if (this.wrecked) return;
+    this.health = Math.max(0, this.health - amount);
+    if (this.health <= 0 && this.fuse < 0) this.fuse = FUSE_S;
+  }
+
+  /** Fuego: true en el instante en que estalla. */
+  burn(dt: number): boolean {
+    if (this.fuse < 0 || this.wrecked) return false;
+    this.fuse = Math.max(0, this.fuse - dt);
+    if (this.fuse > 0) return false;
+    this.wrecked = true;
+    this.speed = 0;
+    this.flat.fill(true);
+    return true;
+  }
+
+  /** Como nuevo y en su sitio. */
+  renew(at: { x: number; z: number; heading: number }): void {
+    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false });
+    this.flat.fill(false);
   }
 
   enter(x: number, z: number): boolean {
@@ -110,7 +189,7 @@ export class Vehicle {
   }
 
   canEnter(x: number, z: number): boolean {
-    return Math.hypot(this.x - x, this.z - z) <= 4.2;
+    return !this.wrecked && this.fuse < 0 && Math.hypot(this.x - x, this.z - z) <= 4.2;
   }
 
   /** True si un círculo (x, z, radius) toca la carrocería en su pose actual. */
@@ -140,8 +219,55 @@ export class Vehicle {
     return false;
   }
 
+  /** De refilón contra una pared no se clava: la roza y se endereza. */
+  private scrape(nx: number, nz: number, dt: number, world: CollisionWorld): boolean {
+    const dx = nx - this.x;
+    const dz = nz - this.z;
+    const travel = Math.hypot(dx, dz);
+    if (travel < 1e-5) return false;
+    {
+      const [mx, mz] = Math.abs(dx) > Math.abs(dz) ? [dx, 0] : [0, dz];
+      const share = Math.hypot(mx, mz) / travel;
+      if (share < 0.8) return false;
+      const way = this.speed < 0 ? -1 : 1;
+      const along = Math.atan2(mx * way, mz * way) - this.heading;
+      const heading = this.heading + clamp(Math.atan2(Math.sin(along), Math.cos(along)), -1.5 * dt, 1.5 * dt);
+      for (const h of [heading, this.heading]) {
+        if (this.blocked(this.x + mx, this.z + mz, h, world)) continue;
+        this.x += mx;
+        this.z += mz;
+        this.heading = h;
+        this.speed *= Math.exp(-1.6 * dt);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Busca en el parachoques el punto que ha topado, para abollarlo. */
+  private contact(world: CollisionWorld, heading: number): void {
+    const way = this.speed < 0 ? -1 : 1;
+    const sin = Math.sin(heading);
+    const cos = Math.cos(heading);
+    const ground = world.groundAt(this.x, this.z);
+    const hits = [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].filter((side) => {
+      const x = this.x + sin * way * 2.15 + cos * side;
+      const z = this.z + cos * way * 2.15 - sin * side;
+      return world.collide(x, z, 0.12, 0) || Math.abs(world.groundAt(x, z) - ground) > MAX_STEP;
+    });
+    this.crashX = hits.length > 0 ? hits.reduce((n, v) => n + v, 0) / hits.length : 0;
+    this.crashZ = way * 1.9;
+  }
+
   exit(world: CollisionWorld): { x: number; z: number } | null {
     if (!this.occupied || Math.abs(this.speed) > 0.35) return null;
+    const at = this.doorway(world);
+    if (at) this.occupied = false;
+    return at;
+  }
+
+  /** Sitio libre para bajarse: la puerta del conductor, la otra, detrás o delante. */
+  doorway(world: CollisionWorld): { x: number; z: number } | null {
     const sideX = Math.cos(this.heading) * 1.7;
     const sideZ = -Math.sin(this.heading) * 1.7;
     const candidates = [
@@ -150,10 +276,7 @@ export class Vehicle {
       { x: this.x - Math.sin(this.heading) * 2.4, z: this.z + Math.cos(this.heading) * 2.4 },
       { x: this.x + Math.sin(this.heading) * 2.4, z: this.z - Math.cos(this.heading) * 2.4 },
     ];
-    const exit = candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0));
-    if (!exit) return null;
-    this.occupied = false;
-    return exit;
+    return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }
 
   update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(
@@ -166,7 +289,11 @@ export class Vehicle {
     const before = this.speed;
     this.crash = 0;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
-    const maxSpeed = steps ? 3.2 : input.throttle < 0 ? 4 : input.boost ? 11 : 7;
+    const flats = this.flat.filter(Boolean).length;
+    // El motor tocado rinde menos; las ruedas pinchadas arrastran; en curva cerrada levanta el pie.
+    const power = (this.health > 50 ? 1 : 0.5 + this.health / 100) * (1 - flats * 0.13) * (1 - 0.32 * Math.abs(input.steer));
+    const top = steps ? 3.2 : input.throttle < 0 ? 4 : input.boost ? 11 : 7;
+    const maxSpeed = steps ? top : top * power;
     // Cuesta: positiva si el morro sube. Frena al subir y empuja al bajar.
     const grade = Math.tan(this.pitch);
     const climb = clamp(grade * Math.sign(input.throttle) * 1.6, -0.25, 0.6);
@@ -183,9 +310,11 @@ export class Vehicle {
     if (Math.abs(this.speed) < (Math.abs(grade) > 0.03 ? 0.4 : 0.05) && input.throttle === 0) this.speed = 0;
 
     // El volante tarda en girar y vuelve solo; a más velocidad, menos ángulo.
-    const wanted = -input.steer * steerLimit(this.speed);
+    // Una rueda delantera pinchada tira hacia su lado.
+    const pull = ((this.flat[0] ? 1 : 0) - (this.flat[1] ? 1 : 0)) * 0.07;
+    const wanted = -input.steer * steerLimit(this.speed) + pull;
     const returning = Math.abs(wanted) < Math.abs(this.steerAngle) || wanted * this.steerAngle < 0;
-    this.steerAngle = toward(this.steerAngle, wanted, (returning ? 2.4 : 1.3) * stepDt);
+    this.steerAngle = toward(this.steerAngle, wanted, (returning ? 4 : 2.5) * stepDt);
 
     // Modelo de bicicleta: el eje trasero sigue al coche y el morro va donde
     // apuntan las ruedas delanteras. Parado no gira.
@@ -202,8 +331,9 @@ export class Vehicle {
       this.heading = heading;
       this.x = nx;
       this.z = nz;
-    } else {
+    } else if (!this.scrape(nx, nz, stepDt, world)) {
       this.crash = Math.abs(this.speed);
+      this.contact(world, heading);
       this.speed = 0;
     }
     const struck: Struck<T>[] = [];
@@ -215,10 +345,12 @@ export class Vehicle {
       const side = cos * dx - sin * dz;
       const along = sin * dx + cos * dz;
       if (Math.abs(side) > 1.17 || Math.abs(along) > 2.27) continue;
-      const impact = Math.abs(this.speed);
+      // Atropella con el morro (o la trasera, marcha atrás); el costado solo empuja hacia fuera.
+      const flank = along * Math.sign(this.speed) < 1.3;
+      const impact = flank ? Math.min(NUDGE, Math.abs(this.speed)) : Math.abs(this.speed);
       // El golpe sale hacia delante y algo hacia el lado por el que lo pilla.
       const push = side >= 0 ? 1 : -1;
-      const forward = this.speed * 0.85;
+      const forward = flank ? 0 : this.speed * 0.85;
       const aside = push * (0.5 + impact * 0.16);
       struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
       if (impact > NUDGE) this.speed *= 0.86;
@@ -239,14 +371,46 @@ export class Vehicle {
       wheel.rotation.x += (this.speed * dt) / WHEEL_RADIUS;
       if (i < 2) wheel.rotation.y = this.steerAngle;
     });
+    if (this.steering) this.steering.rotation.y = -this.steerAngle * 5;
+    this.slump(dt);
     const t = 1 - Math.exp(-7 * dt);
     this.leanPitch += (clamp(-accel * 0.006, -0.045, 0.045) - this.leanPitch) * t;
     this.leanRoll += (clamp(lateral * 0.009, -0.05, 0.05) - this.leanRoll) * t;
     // Traqueteo de los peldaños, según lo recorrido.
     const shake = steps ? Math.min(1, Math.abs(this.speed)) : 0;
     const roll = this.wheels[0]?.rotation.x ?? 0;
-    this.body.rotation.set(this.leanPitch + Math.sin(roll * 6.5) * 0.008 * shake, 0, this.leanRoll);
-    this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake;
+    // La rueda pinchada da golpes contra el suelo.
+    const thump = this.flat.some(Boolean) ? Math.abs(Math.sin(roll)) * 0.012 * Math.min(1, Math.abs(this.speed)) : 0;
+    this.body.rotation.set(this.leanPitch + this.sag.pitch + Math.sin(roll * 6.5) * 0.008 * shake, 0, this.leanRoll + this.sag.roll);
+    this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake + thump - this.sag.drop;
+  }
+
+  /** Se hunde por la esquina de cada rueda sin aire. */
+  private slump(dt: number): void {
+    const t = 1 - Math.exp(-5 * dt);
+    const down = this.flat.map((flat) => (flat ? FLAT_M : 0)) as [number, number, number, number];
+    const [fl, fr, rl, rr] = down;
+    this.sag.pitch += ((fl + fr - rl - rr) / 2 / WHEELBASE - this.sag.pitch) * t;
+    this.sag.roll += ((fr + rr - fl - rl) / 2 / 1.47 - this.sag.roll) * t;
+    this.sag.drop += ((fl + fr + rl + rr) / 4 - this.sag.drop) * t;
+    this.wheels.forEach((wheel, i) => {
+      wheel.position.y += ((wheel.userData.height as number) - down[i]! - wheel.position.y) * t;
+    });
+  }
+
+  /** Coche sin conductor: las ruedas y la carrocería acaban de asentarse. */
+  rest(dt: number): void {
+    this.steerAngle = toward(this.steerAngle, 0, dt);
+    this.moveParts(dt, 0, 0, false);
+  }
+
+  /** Qué rueda es una malla, o −1. */
+  tyreOf(object: THREE.Object3D | null): number {
+    for (let node = object; node; node = node.parent) {
+      const i = this.wheels.indexOf(node);
+      if (i >= 0) return i;
+    }
+    return -1;
   }
 
   /** Apoya el coche en el terreno; sin `dt` lo hace de golpe. */
@@ -271,13 +435,15 @@ export class Vehicle {
 }
 
 /**
- * Mundo de colisión para el jugador a pie: el mundo más la carrocería del
- * coche aparcado (cuando no lo está conduciendo el propio jugador).
+ * Mundo de colisión a pie: el mundo más la carrocería de los coches. `solid`
+ * dice cuáles estorban; por defecto, todos menos el que lleva el jugador.
  */
-export function footCollisionWorld(world: CollisionWorld, vehicle: Vehicle): CollisionWorld {
+export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() => readonly Vehicle[]), solid = (car: Vehicle): boolean => !car.occupied): CollisionWorld {
+  const single = cars instanceof Vehicle ? [cars] : null;
+  const all = single ? () => single : (cars as () => readonly Vehicle[]);
   return {
     collide: (x, z, radius, floor) =>
-      world.collide(x, z, radius, floor) || (floor === 0 && !vehicle.occupied && vehicle.collides(x, z, radius)),
+      world.collide(x, z, radius, floor) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius))),
     stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
     contains: (x, z) => world.contains(x, z),
     maxFloorAt: (x, z) => world.maxFloorAt(x, z),

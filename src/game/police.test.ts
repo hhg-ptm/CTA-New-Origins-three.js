@@ -130,7 +130,7 @@ describe('atropellos', () => {
     let hits = 0;
     for (let i = 0; i < 240; i += 1) {
       hits += car.update(DT, { ...drive, throttle: car.speed < 3.5 ? 1 : 0 }, flat, npcs.agents).length;
-      npcs.update(DT, flat, car.x, car.z, car);
+      npcs.update(DT, flat, car.x, car.z, [car]);
     }
     expect(hits).toBe(0);
     expect(Math.abs(who.x)).toBeGreaterThan(1.2);
