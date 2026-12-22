@@ -1,7 +1,8 @@
 import type { Vec2 } from '../core/geom';
+import { LEAN_M } from '../core/gesture';
 import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
-import { localToWorld } from '../world/building';
+import { FACE, localToWorld } from '../world/building';
 import { blockColumns } from '../world/structures';
 import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
 import type { SurfaceKind, ZoneDef } from '../world/zone';
@@ -66,12 +67,13 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   });
   zone.views.forEach((v, i) => add({ id: `view-${i}`, kind: 'view', x: v.x, z: v.z, face: v.angle }));
 
-  /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. */
-  const lean = (id: string, at: Vec2, nx: number, nz: number): void => {
-    const front = { x: at.x + nx * 0.7, z: at.z + nz * 0.7 };
+  /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. `face`: de `at` a la cara del muro. */
+  const lean = (id: string, at: Vec2, nx: number, nz: number, face = 0): void => {
+    const off = face + LEAN_M;
+    const front = { x: at.x + nx * (off + 0.45), z: at.z + nz * (off + 0.45) };
     const kind = world.surfaceAt(front.x, front.z);
     if (kind === 'soil' || kind === 'setts' || world.collide(front.x, front.z, 0.3, 0)) return;
-    add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * 0.27, z: at.z + nz * 0.27, face: Math.atan2(nx, nz), front });
+    add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * off, z: at.z + nz * off, face: Math.atan2(nx, nz), front });
   };
   for (const b of zone.buildings) {
     if (!near({ x: b.x0, z: b.z0 }, 20)) continue;
@@ -99,7 +101,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
       if (side === 0 && isShop(b.kind)) return;
       const at = localToWorld(b, x, z);
       const ahead = localToWorld(b, x + nx, z + nz);
-      lean(`${b.id}-${side}`, at, ahead.x - at.x, ahead.z - at.z);
+      lean(`${b.id}-${side}`, at, ahead.x - at.x, ahead.z - at.z, FACE);
     });
     yield;
   }

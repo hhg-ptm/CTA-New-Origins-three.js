@@ -7,6 +7,9 @@ export type Gesture =
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips';
 
+/** De la cara del muro al eje del cuerpo de quien se apoya en él. */
+export const LEAN_M = 0.2;
+
 export interface GesturePose {
   bones: Partial<Record<BoneName, readonly [number, number, number]>>;
   /** Cuánto baja la cadera en posturas que doblan las piernas. */
@@ -71,12 +74,12 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
         },
       };
     case 'lean':
-      // La espalda en la pared y un pie apoyado en ella.
+      // La espalda en la pared, a `LEAN_M`, y la suela de un pie de plano en el zócalo.
       return {
         drop: 0.03,
         bones: {
-          LegLeft: [0.2, 0, -0.03], KneeLeft: [-0.04, 0, 0], FootLeft: [-0.14, 0, 0], LegRight: [0.66, 0, 0.03], KneeRight: [-1.5, 0, 0], FootRight: [0.35, 0, 0],
-          TorsoPivot: [0.09, 0, 0], HeadPivot: [-0.06, 0.1 * slow, 0],
+          LegLeft: [0.24, 0, -0.03], KneeLeft: [-0.06, 0, 0], FootLeft: [-0.18, 0, 0], LegRight: [0.89, 0, 0.03], KneeRight: [-1.92, 0, 0], FootRight: [-0.49, 0, 0],
+          TorsoPivot: [0.13, 0, 0], HeadPivot: [-0.15, 0.1 * slow, 0],
         },
       };
     case 'read':

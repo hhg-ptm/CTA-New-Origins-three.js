@@ -269,7 +269,7 @@ las lejanas ya no se calculan. La gráfica admite un número limitado: habrá qu
 Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
 frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
 
-163 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+164 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
