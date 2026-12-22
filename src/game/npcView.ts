@@ -10,10 +10,14 @@ import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
+import { fuseFigure } from '../render/figure';
 import { dressFigure } from '../render/outfit';
 import { discard } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import type { NpcAgent } from './npc';
+
+const BAR_BACK = new THREE.BoxGeometry(0.48, 0.07, 0.045);
+const BAR_FILL = new THREE.BoxGeometry(0.44, 0.045, 0.05);
 
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
 const CLERK_JACKET = 0x6b4a2b;
@@ -124,6 +128,8 @@ export class NpcView {
     const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.trade ? TRADES[agent.trade] : CLERK) : citizenLook(agent.who ?? agent.id);
     visual.manner = look.manner;
     dressFigure(body, look);
+    // Los agentes cierran las manos sobre la pistola: van aparte.
+    fuseFigure(body, look, agent.role === 'police' ? new Set(['Hand']) : undefined);
     body.traverse((node) => {
       if ((BONES as readonly string[]).includes(node.name)) {
         visual.bones.set(node.name, { node, rest: node.quaternion.clone() });
@@ -359,6 +365,7 @@ export class NpcView {
     for (const [id, visual] of this.visuals) {
       if (agents.some((agent) => agent.id === id)) continue;
       this.root.remove(visual.root);
+      discard(visual.root);
       this.visuals.delete(id);
     }
     for (const agent of agents) {
@@ -472,6 +479,8 @@ export class NpcView {
       z: number,
       mat: THREE.Material,
     ): void => {
+      // Con el modelo cargado, las cajas no llegarían a verse.
+      if (this.model) return;
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       m.castShadow = true;
@@ -491,11 +500,11 @@ export class NpcView {
     healthBar.position.set(0, 1.82, 0);
     healthBar.visible = false;
     const healthBack = new THREE.Mesh(
-      new THREE.BoxGeometry(0.48, 0.07, 0.045),
+      BAR_BACK,
       this.mats.solid(0x171719, 0.95),
     );
     const healthFill = new THREE.Mesh(
-      new THREE.BoxGeometry(0.44, 0.045, 0.05),
+      BAR_FILL,
       this.mats.solid(0xb94f43, 0.8),
     );
     healthFill.position.z = 0.012;

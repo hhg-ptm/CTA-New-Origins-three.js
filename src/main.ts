@@ -71,6 +71,7 @@ import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnC
 import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { BAY_REACH } from './world/premises';
+import { Profiler, type Profile } from './render/profiler';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
@@ -180,6 +181,7 @@ const world = new World(new Materials(), PROTOTIPO);
 const SPAWN = world.zone.spawn;
 /** Resplandor de las farolas en el aire húmedo. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+const halos: THREE.Sprite[] = [];
 const lampLights = world.zone.lamps.map((at) => {
   const light = new THREE.PointLight(0xffb45a, 0, 13, 1.4);
   light.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
@@ -187,6 +189,7 @@ const lampLights = world.zone.lamps.map((at) => {
   const halo = new THREE.Sprite(haloMaterial);
   halo.position.copy(light.position);
   halo.scale.setScalar(4.2);
+  halos.push(halo);
   scene.add(halo);
   return light;
 });
@@ -216,6 +219,7 @@ function applyDaylight(): void {
   GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
   haloMaterial.opacity = cycle.night * 0.5;
+  for (const halo of halos) halo.visible = haloMaterial.opacity > 0.02;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   uniforms.drift!.value = wind.value;
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
@@ -606,9 +610,11 @@ function bulletTargets(node: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
   return out;
 }
 
-function surfaceOf(material: THREE.MeshStandardMaterial): Surface {
+function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
+  const material = mesh.material as THREE.MeshStandardMaterial;
   if (material === world.mats.glass || material.name === 'Glass') return 'glass';
-  const kind = String(material.userData.surface ?? '');
+  const spot = world.mats.paintwork.spot(mesh, vertex);
+  const kind = spot ? (spot.metal ? 'metal' : spot.kind) : String(material.userData.surface ?? '');
   if (kind === 'metal' || material.name) return 'metal';
   if (kind === 'timber' || kind === 'leaf') return 'wood';
   return kind === 'soil' || kind === 'grass' ? 'earth' : 'stone';
@@ -799,11 +805,12 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
         const material = mesh.material as THREE.MeshStandardMaterial;
         hitNormal.copy(hit.face!.normal).transformDirection(mesh.matrixWorld);
         if (hitNormal.dot(shotDir) > 0) hitNormal.negate();
-        const surface = surfaceOf(material);
+        const surface = surfaceOf(mesh, hit.face!.a);
+        const color = world.mats.paintwork.spot(mesh, hit.face!.a)?.color ?? material.color ?? PLAIN;
         shotEnd.copy(hit.point);
         impact(IMPACT_SOUND[surface]);
         // En el coche la marca se quedaría flotando al moverse.
-        fx.impact(hit.point, hitNormal, surface, material.color ?? PLAIN, surface === 'metal' || surface === 'glass' ? null : mesh);
+        fx.impact(hit.point, hitNormal, surface, color, surface === 'metal' || surface === 'glass' ? null : mesh);
       } else {
         fx.impact(shotEnd, hitNormal.copy(shotDir).negate(), 'stone', PLAIN, null);
         impact('hitStone');
@@ -1302,8 +1309,26 @@ function applySharpness(): void {
   renderer.setPixelRatio(settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1);
 }
 applySharpness();
+/**
+ * Compila en segundo plano lo que aparece de golpe con el primer tiro o el primer
+ * agente armado: hacerlo en ese momento paraba la imagen casi una décima.
+ */
+function warmUp(): void {
+  const spare = new THREE.Group();
+  const model = carModels.get('compact-car');
+  if (model) {
+    const car = new Vehicle(undefined, 'compact-car');
+    car.attachModel(model, 0xffffff);
+    new CarWear(car.body, car.root);
+    car.detail(true);
+    spare.add(car.root);
+  }
+  for (const { id } of WEAPON_CATALOG) spare.add(createWeaponModel(id));
+  void renderer.compileAsync(spare, iso.camera, scene);
+}
 // Las miniaturas se retratan cuando el juego ya está en marcha.
 window.setTimeout(() => {
+  warmUp();
   // Los coches en venta se retratan con su pintura.
   const cars = CARS_ON_SALE.flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);
@@ -2046,13 +2071,13 @@ let lastGhosts = -1;
 
 iso.snapTo(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z));
 
+const profiler = new Profiler(renderer);
 function frame(): void {
   const now = performance.now();
   const dt = Math.min((now - clock.last) / 1000, 0.05);
   clock.last = now;
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
-  if (!menu.open) step(wheel.open ? dt * 0.2 : dt, now);
-  draw();
+  profiler.frame(() => { if (!menu.open) step(wheel.open ? dt * 0.2 : dt, now); }, draw);
   requestAnimationFrame(frame);
 }
 
@@ -2351,6 +2376,10 @@ interface CtaApi {
   /** Coloca a un vecino con un gesto y un carácter; `faceDeg` 0 mira a +Z. */
   stage(id: number, x: number, z: number, faceDeg: number, gesture?: NpcAgent['gesture'], traits?: Partial<Traits>, seconds?: number): void;
   bench(frames?: number): number;
+  /** Mide fotogramas reales: lógica, dibujo y gráfica por separado. */
+  profile(frames?: number): Promise<Profile>;
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGLRenderer;
   advance(steps?: number, dtMs?: number): void;
   drive(x: number, z: number, steps?: number): void;
   /** Giro e inclinación en grados y distancia en metros. */
@@ -2426,6 +2455,9 @@ interface CtaApi {
 
 const api: CtaApi = {
   ready: true,
+  scene,
+  renderer,
+  profile: (count) => profiler.measure(count),
   teleport(x: number, z: number, floor = 0): void {
     const y = world.groundAt(x, z);
     player.reset(x, z, y);

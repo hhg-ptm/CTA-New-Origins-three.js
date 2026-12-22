@@ -227,18 +227,19 @@ export class Building {
 
   /** Funde lo que nunca se oculta por separado para ahorrar llamadas de dibujo. */
   private mergeMeshes(): void {
+    const paint = this.mats.paintwork;
     bakeMetricUv(this.root);
     const shell = new THREE.Group();
     for (const entry of this.floors) shell.add(entry.group);
-    this.closed = mergedCopy(shell, new Set(this.floors.map((f) => f.furniture)));
+    this.closed = mergedCopy(shell, paint, new Set(this.floors.map((f) => f.furniture)));
     for (const entry of this.floors) this.root.add(entry.group);
     this.root.add(this.closed);
     for (const entry of this.floors) {
-      for (const piece of entry.pieces) if (!(piece.object instanceof THREE.Mesh)) mergeStatic(piece.object);
-      mergeStatic(entry.furniture);
-      mergeStatic(entry.group, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
+      for (const piece of entry.pieces) if (!(piece.object instanceof THREE.Mesh)) mergeStatic(piece.object, paint);
+      mergeStatic(entry.furniture, paint);
+      mergeStatic(entry.group, paint, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
     }
-    mergeStatic(this.roof);
+    mergeStatic(this.roof, paint);
     this.showSolid();
   }
 

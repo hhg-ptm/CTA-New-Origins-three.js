@@ -60,35 +60,19 @@ export const PLAYER_OUTFIT: Outfit = {
   beard: true,
 };
 
-const PATTERNS = { camo: 1, plaid: 2, stripes: 3, pinstripe: 4, dots: 5 } as const;
+export const PATTERNS = { camo: 1, plaid: 2, stripes: 3, pinstripe: 4, dots: 5 } as const;
+/** Qué se pinta encima de cada prenda: `userData.part` de su malla. */
+export const PART = { plain: 0, pattern: 1, vest: 2, face: 3 } as const;
 /** Piel y tela tal como están pintadas en el atlas: de una a otra por cociente. */
 const PAINTED_SKIN = new THREE.Color(0xd9ab86);
 const PAINTED_CLOTH = new THREE.Color(0xe2e2e2);
 
-function decorate(material: THREE.MeshStandardMaterial, pattern: Pattern | undefined, reflective: boolean, bareSkin?: number): void {
-  const kind = pattern ? PATTERNS[pattern.kind] : 0;
-  const tint = material.color.clone();
-  material.color.set(0xffffff);
-  material.customProgramCacheKey = () => `cloth:${kind}:${reflective}:${bareSkin !== undefined}`;
-  material.onBeforeCompile = (shader) => {
-    mist(shader);
-    shader.uniforms.uTintA = { value: tint };
-    shader.uniforms.uTintB = { value: new THREE.Color(pattern?.b ?? 0) };
-    shader.uniforms.uTintC = { value: new THREE.Color(pattern?.c ?? 0) };
-    const skin = new THREE.Color(bareSkin ?? 0xffffff).multiply(PAINTED_SKIN);
-    shader.uniforms.uSkin = { value: skin.setRGB(skin.r / PAINTED_CLOTH.r, skin.g / PAINTED_CLOTH.g, skin.b / PAINTED_CLOTH.b) };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vRest;\nattribute vec3 rest;\n${bareSkin !== undefined ? 'attribute float bare;\nvarying float vBare;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = rest;\n${bareSkin !== undefined ? 'vBare = bare;' : ''}`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-varying vec3 vRest;
-${bareSkin !== undefined ? 'varying float vBare;' : ''}
-uniform vec3 uSkin;
-uniform vec3 uTintA;
-uniform vec3 uTintB;
-uniform vec3 uTintC;
-float clothHash(vec3 p) {
+/**
+ * Trozos de sombreado de la ropa y la cara. Trabajan sobre `tint` y
+ * `diffuseColor` a partir de la forma original, `vRest`; los usan tanto las
+ * prendas sueltas como la figura fundida de `figure.ts`.
+ */
+export const CLOTH_NOISE = `float clothHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
@@ -101,60 +85,32 @@ float clothNoise(vec3 p) {
     mix(mix(clothHash(i), clothHash(i + vec3(1, 0, 0)), f.x), mix(clothHash(i + vec3(0, 1, 0)), clothHash(i + vec3(1, 1, 0)), f.x), f.y),
     mix(mix(clothHash(i + vec3(0, 0, 1)), clothHash(i + vec3(1, 0, 1)), f.x), mix(clothHash(i + vec3(0, 1, 1)), clothHash(i + vec3(1, 1, 1)), f.x), f.y),
     f.z);
-}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-vec3 tint = uTintA;
-#if ${kind} == 1
+}`;
+export const CLOTH_PATTERN = `if (cloth == 1) {
 vec3 q = vRest * vec3(19.0, 30.0, 19.0);
 float n1 = clothNoise(q) * 0.65 + clothNoise(q * 2.3) * 0.35;
 float n2 = clothNoise(q * 1.25 + 31.0) * 0.65 + clothNoise(q * 2.9 + 7.0) * 0.35;
 tint = mix(tint, uTintB, smoothstep(0.50, 0.54, n1));
 tint = mix(tint, uTintC, smoothstep(0.585, 0.62, n2));
-#elif ${kind} == 2
+} else if (cloth == 2) {
 vec2 g = abs(fract(vec2(vRest.x + vRest.z * 0.6, vRest.y) / 0.085) - 0.5);
 tint = mix(tint, uTintB, step(0.33, g.x) * 0.5);
 tint = mix(tint, uTintB, step(0.33, g.y) * 0.5);
 tint = mix(tint, uTintC, max(step(g.x, 0.045), step(g.y, 0.045)) * 0.6);
-#elif ${kind} == 3
+} else if (cloth == 3) {
 tint = mix(tint, uTintB, step(0.5, fract(vRest.y / 0.062)));
-#elif ${kind} == 4
+} else if (cloth == 4) {
 tint = mix(tint, uTintB, step(0.84, fract((vRest.x + vRest.z * 0.7) / 0.026)) * 0.7);
-#elif ${kind} == 5
+} else if (cloth == 5) {
 vec2 cell = vec2(vRest.x + vRest.z * 0.7, vRest.y) / 0.045;
 cell.x += 0.5 * mod(floor(cell.y), 2.0);
 tint = mix(tint, uTintB, 1.0 - smoothstep(0.17, 0.22, length(fract(cell) - 0.5)));
-#endif
-${reflective ? 'tint = mix(tint, vec3(0.78, 0.80, 0.62), step(abs(vRest.y - 1.16), 0.022));' : ''}
-${bareSkin !== undefined ? 'float hem = smoothstep(0.03, 0.0, abs(vBare - 0.42));\ntint = mix(tint, uSkin, step(0.5, vBare)) * (1.0 - 0.25 * hem);' : ''}
-diffuseColor.rgb *= tint;`);
-  };
 }
-
-/** Pinta sobre la cabeza ojos, cejas, labios, barba de días, arrugas y pecas propios. */
-function paintFace(material: THREE.MeshStandardMaterial, face: Face): void {
-  material.customProgramCacheKey = () => 'face';
-  material.onBeforeCompile = (shader) => {
-    mist(shader);
-    shader.uniforms.uEyes = { value: new THREE.Color(face.eyes) };
-    shader.uniforms.uBrows = { value: new THREE.Color(face.brows) };
-    shader.uniforms.uLips = { value: new THREE.Color(face.lips ?? 0xffffff) };
-    // Labios, grosor de las cejas, sombra de barba, arrugas y pecas.
-    shader.uniforms.uMarks = { value: new THREE.Vector4(face.lips === undefined ? 0 : 0.75, face.browWidth, face.stubble, face.wrinkles) };
-    shader.uniforms.uFreckles = { value: face.freckles };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-varying vec3 vRest;
-uniform vec3 uEyes;
-uniform vec3 uBrows;
-uniform vec3 uLips;
-uniform vec4 uMarks;
-uniform float uFreckles;
-float bell(float x, float c, float w) { float k = (x - c) / w; return exp(-k * k); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-// Mismas medidas con las que \`create_character.py\` pinta la cara.
+`;
+export const REFLECTIVE = 'tint = mix(tint, vec3(0.78, 0.80, 0.62), step(abs(vRest.y - 1.16), 0.022));';
+export const BARE_SKIN = 'float hem = smoothstep(0.03, 0.0, abs(vBare - 0.42));\ntint = mix(tint, uSkin, step(0.5, vBare)) * (1.0 - 0.25 * hem);';
+export const BELL = 'float bell(float x, float c, float w) { float k = (x - c) / w; return exp(-k * k); }';
+export const FACE_PAINT = `// Mismas medidas con las que \`create_character.py\` pinta la cara.
 float grown = 1.0 + 0.09 * smoothstep(1.40, 1.464, vRest.y);
 float m = abs(vRest.x) / grown;
 float up = 1.42 + (vRest.y - 1.42) / grown;
@@ -177,7 +133,78 @@ float brows2 = (bell(up, 1.6195, 0.0015) + bell(up, 1.6290, 0.0015)) * smoothste
 float bags = bell(up, 1.5625 - 6.0 * ex * ex, 0.0016) * smoothstep(0.017, 0.012, abs(ex));
 diffuseColor.rgb *= 1.0 - 0.42 * uMarks.w * front * clamp(fold + brows2 + bags, 0.0, 1.0);
 float spot = step(0.86, fract(sin(dot(floor(vRest.xy * 330.0), vec2(41.3, 17.7))) * 9731.1));
-diffuseColor.rgb *= 1.0 - 0.28 * uFreckles * spot * front * bell(up, 1.545, 0.014) * smoothstep(0.066, 0.05, m);`);
+diffuseColor.rgb *= 1.0 - 0.28 * uFreckles * spot * front * bell(up, 1.545, 0.014) * smoothstep(0.066, 0.05, m);`;
+
+export function patternUniforms(pattern: Pattern | undefined, bareSkin: number | undefined): Record<string, THREE.IUniform> {
+  const skin = new THREE.Color(bareSkin ?? 0xffffff).multiply(PAINTED_SKIN);
+  return {
+    uTintB: { value: new THREE.Color(pattern?.b ?? 0) },
+    uTintC: { value: new THREE.Color(pattern?.c ?? 0) },
+    uSkin: { value: skin.setRGB(skin.r / PAINTED_CLOTH.r, skin.g / PAINTED_CLOTH.g, skin.b / PAINTED_CLOTH.b) },
+  };
+}
+
+export function faceUniforms(face: Face | undefined): Record<string, THREE.IUniform> {
+  return {
+    uEyes: { value: new THREE.Color(face?.eyes ?? 0) },
+    uBrows: { value: new THREE.Color(face?.brows ?? 0) },
+    uLips: { value: new THREE.Color(face?.lips ?? 0xffffff) },
+    // Labios, grosor de las cejas, sombra de barba, arrugas y pecas.
+    uMarks: { value: new THREE.Vector4(face?.lips === undefined ? 0 : 0.75, face?.browWidth ?? 1, face?.stubble ?? 0, face?.wrinkles ?? 0) },
+    uFreckles: { value: face?.freckles ?? 0 },
+  };
+}
+
+function decorate(material: THREE.MeshStandardMaterial, pattern: Pattern | undefined, reflective: boolean, bareSkin?: number): void {
+  const kind = pattern ? PATTERNS[pattern.kind] : 0;
+  const tint = material.color.clone();
+  material.color.set(0xffffff);
+  material.customProgramCacheKey = () => `cloth:${kind}:${reflective}:${bareSkin !== undefined}`;
+  material.onBeforeCompile = (shader) => {
+    mist(shader);
+    shader.uniforms.uTintA = { value: tint };
+    Object.assign(shader.uniforms, patternUniforms(pattern, bareSkin));
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vRest;\nattribute vec3 rest;\n${bareSkin !== undefined ? 'attribute float bare;\nvarying float vBare;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = rest;\n${bareSkin !== undefined ? 'vBare = bare;' : ''}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vRest;
+${bareSkin !== undefined ? 'varying float vBare;' : ''}
+uniform vec3 uSkin;
+uniform vec3 uTintA;
+uniform vec3 uTintB;
+uniform vec3 uTintC;
+${CLOTH_NOISE}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+vec3 tint = uTintA;
+const int cloth = ${kind};
+${CLOTH_PATTERN}${reflective ? REFLECTIVE : ''}
+${bareSkin !== undefined ? BARE_SKIN : ''}
+diffuseColor.rgb *= tint;`);
+  };
+}
+
+/** Pinta sobre la cabeza ojos, cejas, labios, barba de días, arrugas y pecas propios. */
+function paintFace(material: THREE.MeshStandardMaterial, face: Face): void {
+  material.customProgramCacheKey = () => 'face';
+  material.onBeforeCompile = (shader) => {
+    mist(shader);
+    Object.assign(shader.uniforms, faceUniforms(face));
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vRest;
+uniform vec3 uEyes;
+uniform vec3 uBrows;
+uniform vec3 uLips;
+uniform vec4 uMarks;
+uniform float uFreckles;
+${BELL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+${FACE_PAINT}`);
   };
 }
 
@@ -232,6 +259,8 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
     if (material.map) material.map.anisotropy = 8;
     const pattern = node.name.startsWith('Shirt') ? look.pattern : undefined;
     const reflective = node.name === 'Vest' && look.reflective === true;
+    node.userData.tint = tint;
+    node.userData.part = pattern ? PART.pattern : reflective ? PART.vest : node.name === 'Head' && look.face ? PART.face : PART.plain;
     if (pattern || reflective || bare) {
       // Sin cuerpo propio, la forma original es la que hay.
       if (!node.geometry.attributes.rest) node.geometry.setAttribute('rest', node.geometry.attributes.position!);

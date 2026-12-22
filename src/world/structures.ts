@@ -67,13 +67,13 @@ export class Block {
     const geometry = prism(def.poly, def.y0, def.y1);
     this.body.add(new THREE.Mesh(geometry, mats.plasterTinted(def.tint)));
     dressBlock(this.body, mats, def);
+    if (def.poly.length === 4) hipRoof(this.body, mats, offsetPolygon(def.poly, 0.45), def.y1 + 0.12, def.id);
     for (const m of this.body.children) {
       m.castShadow = true;
       m.receiveShadow = true;
     }
     bakeMetricUv(this.body);
-    mergeStatic(this.body);
-    if (def.poly.length === 4) hipRoof(this.body, mats, offsetPolygon(def.poly, 0.45), def.y1 + 0.12, def.id);
+    mergeStatic(this.body, mats.paintwork);
     if (def.front) this.body.add(frontSign(mats, def, def.front));
     const shell = new THREE.Mesh(geometry, mats.fadeShell(def.tint));
     this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(geometry), mats.outline));
@@ -353,8 +353,8 @@ export class Arcade {
     ], def.id);
     bakeMetricUv(pillars);
     bakeMetricUv(this.upper);
-    mergeStatic(this.upper);
-    mergeStatic(pillars);
+    mergeStatic(this.upper, mats.paintwork);
+    mergeStatic(pillars, mats.paintwork);
     this.root.add(pillars, this.upper);
   }
 

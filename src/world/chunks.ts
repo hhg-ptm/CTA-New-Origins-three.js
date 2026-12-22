@@ -91,9 +91,12 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
   }
   for (const item of occluders) solids.push(...item.solids);
   bakeMetricUv(statics);
-  mergeStatic(statics);
+  mergeStatic(statics, mats.paintwork);
   root.add(statics);
   addGrass(root, x0, z0, x1, z1, zone, terrain, mats);
+  // Nada de esto se mueve: no hace falta rehacer sus matrices en cada fotograma.
+  root.updateMatrixWorld(true);
+  root.traverse((node) => { node.matrixAutoUpdate = false; });
 
   return {
     key,

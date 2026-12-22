@@ -312,6 +312,7 @@ export function wear(body: THREE.Object3D, piece: Piece, color: number, face: Fa
 export function discard(body: THREE.Object3D): void {
   body.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
+    if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
     if (node.userData.own || node.name === 'Skirt') node.geometry.dispose();
     if (node.userData.dressed || node.name.startsWith('piece-') || node.name === 'Skirt') (node.material as THREE.Material).dispose();
   });
