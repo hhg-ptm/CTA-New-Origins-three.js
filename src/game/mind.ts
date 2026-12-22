@@ -499,7 +499,15 @@ export class Crowd {
     m.fear = 150;
     if (robbed) m.grudge = 2.5;
     const { brave, temper } = m.traits;
-    this.start(m, robbed && brave + temper > 1.2 ? 'confront' : 'flee', 9);
+    if (robbed && brave + temper > 1.2) {
+      // Más rabia que miedo.
+      m.fear = 0;
+      m.quarry = 'player';
+      this.start(m, 'pursue', 14);
+      this.say(m, 'thatsMine');
+      return;
+    }
+    this.start(m, 'flee', 9);
     this.say(m, robbed ? 'carjacked' : 'panic');
   }
 
@@ -775,6 +783,13 @@ export class Crowd {
       this.start(m, m.traits.brave > 0.5 && p.weapon === 'none' ? 'fight' : 'confront', 10);
       return;
     }
+    if (m.quarry === 'player' && p.inCar && dist < 2.7) {
+      // Pegado al coche no hay a dónde correr: lo aporrea y le grita.
+      a.face = turnTo(a, to);
+      a.gesture = m.age % 2.4 < 1.5 ? 'fist' : 'knock';
+      return;
+    }
+    a.gesture = undefined;
     if (this.walk(m, to, 4.3 * (0.88 + m.traits.brave * 0.18), dt, m.quarry === 'player' ? 1.4 : 0.85) && thief) {
       m.hush = 0;
       this.say(m, 'gotcha');
@@ -1546,7 +1561,7 @@ export class Crowd {
         if (dist > 11 || m.left <= 0) {
           // Con el arma aún fuera no insiste; con las manos vacías puede ir a más.
           if (p.weapon !== 'none') this.start(m, 'avoid', 6);
-          else if (dist < 3 && m.grudge > 1.4 && m.traits.temper > 0.6) {
+          else if (!p.inCar && dist < 3 && m.grudge > 1.4 && m.traits.temper > 0.6) {
             this.say(m, 'challenge');
             this.start(m, 'fight', 14);
           } else this.start(m, 'idle', 1);
@@ -1898,6 +1913,11 @@ export class Crowd {
 
   private fight(m: Mind, p: Presence, dist: number, dt: number): void {
     const a = m.self;
+    if (p.alive && p.inCar && m.quarry === 'player' && m.grudge > 1.4 && dist < 11) {
+      // Se ha metido en su coche: a por él.
+      this.start(m, 'pursue', 10);
+      return;
+    }
     if (!p.alive || p.inCar || dist > 11 || m.left <= 0) {
       this.say(m, 'winFight');
       this.start(m, 'idle', 1.5);

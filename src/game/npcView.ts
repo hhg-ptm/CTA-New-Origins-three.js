@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Vehicle } from './vehicle';
+import { BOARD_S, boardPlace, boardPose } from '../core/ride';
 import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
@@ -43,6 +45,7 @@ const EULER = new THREE.Euler();
 const TURN = new THREE.Quaternion();
 const GOAL = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
+const FRONT = new THREE.Vector3();
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
@@ -91,6 +94,9 @@ interface NpcVisual {
   carried?: Carried;
   footing?: Footing;
   seated?: boolean;
+  rideYaw?: number;
+  /** Subiendo (`way` 1) o bajando (−1) de un coche: desde o hacia un punto de la calle. */
+  ride?: { way: 1 | -1; p: number; car: Vehicle; mate: boolean; x: number; y: number; z: number; yaw: number } | undefined;
   /** Brazos y pistola de los agentes. */
   armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
 }
@@ -277,6 +283,31 @@ export class NpcView {
     visual.move = 0;
   }
 
+  /** Entrando o saliendo del coche; `false` cuando ha terminado. */
+  private climb(visual: NpcVisual, hauled: number, dt: number): boolean {
+    const r = visual.ride!;
+    r.p += (r.way * dt) / BOARD_S;
+    if (r.p >= 1 || r.p <= 0) {
+      visual.rideYaw = r.yaw;
+      visual.ride = undefined;
+      return false;
+    }
+    const { across, sink, turn } = boardPlace(r.p);
+    visual.rideYaw = r.yaw;
+    visual.healthBar.visible = false;
+    r.car.root.updateWorldMatrix(true, false);
+    const seat = r.car.root.localToWorld(FRONT.copy(r.car.seat).setX(r.mate ? -r.car.seat.x : r.car.seat.x));
+    visual.root.position.set(r.x + (seat.x - r.x) * across, r.y + (seat.y - r.y) * sink, r.z + (seat.z - r.z) * across);
+    visual.root.quaternion.setFromAxisAngle(UP, r.yaw).slerp(r.car.root.quaternion, turn);
+    if (visual.body) {
+      visual.body.rotation.set(0, Math.PI, 0);
+      visual.body.position.set(0, 0, 0);
+    }
+    const pose = boardPose(r.p, 0, hauled);
+    for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
+    return true;
+  }
+
   /** Al volante: mismas medidas que el jugador (`Player.sit`). */
   private drive(visual: NpcVisual, agent: NpcAgent, dt: number): void {
     const car = agent.seat!;
@@ -387,15 +418,33 @@ export class NpcView {
       visual.root.visible = agent.active;
       if (!agent.active) continue;
       if (agent.seat) {
+        const { x, y, z } = visual.root.position;
+        if (!visual.seated && agent.boards) visual.ride = { way: 1, p: 0, car: agent.seat, mate: agent.mate === true, x, y, z, yaw: visual.root.rotation.y };
+        agent.boards = undefined;
+        visual.seated = true;
+        if (visual.ride && this.climb(visual, 0, dt)) continue;
         this.drive(visual, agent, dt);
         continue;
       }
       if (visual.seated) {
         // Se baja: vuelve a estar de pie, junto a la puerta.
         visual.seated = false;
-        visual.root.rotation.set(0, visual.root.rotation.y, 0);
+        // El rumbo se toma del frente: en ángulos sueltos, tumbado con el coche, sale al revés.
+        const front = FRONT.set(0, 0, 1).applyQuaternion(visual.root.quaternion);
+        visual.root.rotation.set(0, Math.atan2(front.x, front.z), 0);
+        Object.assign(visual, { move: 0, run: 0, speed: 0 });
+        const car = agent.leaving ? agent.from : undefined;
+        if (car) visual.ride = { way: -1, p: 1, car: car.car, mate: car.mate, x: agent.x, y: agent.y, z: agent.z, yaw: Math.atan2(agent.x - car.car.x, agent.z - car.car.z) };
+        agent.from = undefined;
         visual.lastX = agent.x;
         visual.lastZ = agent.z;
+      }
+      if (visual.ride) {
+        visual.lastX = agent.x;
+        visual.lastZ = agent.z;
+        if (agent.leaving && !agent.fling && this.climb(visual, agent.hauled ? 1 : 0, dt)) continue;
+        visual.ride = undefined;
+        visual.root.rotation.set(0, visual.rideYaw ?? 0, 0);
       }
       visual.healthBar.visible = agent.alive && agent.health < 100 && agent.down <= 0 && !agent.fling;
       // Siempre de cara a la cámara.

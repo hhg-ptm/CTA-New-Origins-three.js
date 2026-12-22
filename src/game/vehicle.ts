@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CarDoors } from '../render/carDoor';
 import { LiteCar } from '../render/liteCar';
 import { applyVinyl, noLivery, withLivery, type Livery } from '../render/livery';
 import { mist } from '../render/mist';
@@ -124,6 +125,9 @@ export class Vehicle {
   private indicator: THREE.MeshStandardMaterial | null = null;
   private steering: THREE.Object3D | null = null;
   private lite: LiteCar | null = null;
+  private doors: CarDoors | null = null;
+  /** Alguien se está subiendo: que nadie más lo coja. */
+  boarding = false;
   private livery: Livery | null = null;
   private paint: THREE.MeshStandardMaterial | null = null;
   private rim: THREE.MeshStandardMaterial | null = null;
@@ -193,8 +197,22 @@ export class Vehicle {
     }
     model.add(this.body);
     this.lite = new LiteCar(this.body, this.wheels, new THREE.Color(paint), own.get('Glass') ?? null, livery);
+    this.doors = new CarDoors(this.body, this.model);
+    for (const material of own.values()) this.doors.cut(material);
+    this.lite.cut(this.doors);
     this.root.add(model);
     if (this.tuning) this.tune(this.tuning);
+  }
+
+  /** Abre una puerta delantera durante esos segundos. */
+  openDoor(right: boolean, seconds: number): void {
+    this.doors?.swing(right, seconds);
+  }
+
+  /** Lado de un punto junto al coche: puerta izquierda, derecha o ninguna (delante o detrás). */
+  sideOf(x: number, z: number): 'left' | 'right' | null {
+    const across = (x - this.x) * Math.cos(this.heading) - (z - this.z) * Math.sin(this.heading);
+    return Math.abs(across) < 0.9 ? null : across > 0 ? 'left' : 'right';
   }
 
   /** Aplica una preparación: aspecto y comportamiento. */
@@ -340,7 +358,8 @@ export class Vehicle {
 
   /** Como nuevo y en su sitio. */
   renew(at: { x: number; z: number; heading: number }): void {
-    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, beacons: false });
+    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, beacons: false, boarding: false });
+    this.doors?.shut();
     this.flat.fill(false);
   }
 
@@ -544,6 +563,7 @@ export class Vehicle {
       this.lite?.flash(lit ? 1 : 0);
     }
     this.flashBeacons(dt);
+    this.doors?.update(dt);
     this.slump(dt);
     const t = 1 - Math.exp(-7 * dt);
     this.leanPitch += (clamp(-accel * 0.006, -0.045, 0.045) - this.leanPitch) * t;

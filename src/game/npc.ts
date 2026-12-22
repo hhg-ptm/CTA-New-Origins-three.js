@@ -59,6 +59,13 @@ export interface NpcAgent {
   mate?: boolean | undefined;
   /** Coche propio, lo lleve puesto o no. */
   car?: Vehicle | undefined;
+  /** Segundos que le faltan para acabar de bajarse; mientras, no anda. */
+  leaving?: number | undefined;
+  /** Coche del que se baja y asiento, y aviso de que acaba de subirse: los usa la vista. */
+  from?: { car: Vehicle; mate: boolean } | undefined;
+  boards?: boolean | undefined;
+  /** Lo sacan a la fuerza: acaba en el suelo, empujado hacia ahí. */
+  hauled?: { dx: number; dz: number } | undefined;
   /** Reloj común de un grupo: quienes hacen el mismo gesto van a la vez. */
   beat?: number | undefined;
   /** Lo ha golpeado un coche que no lleva el jugador. */
@@ -202,6 +209,7 @@ export class NpcManager {
   /** Atropello: sale despedido y, si vive, tarda en levantarse. */
   runOver(a: NpcAgent, damage: number, vx: number, vz: number): void {
     const speed = Math.hypot(vx, vz) || 1;
+    a.leaving = a.hauled = undefined;
     if (!this.damageAgent(a, damage, vx / speed, vz / speed)) return;
     a.fling = { vx, vz, vy: Math.min(4.2, 0.9 + speed * 0.32), lift: 0.05 };
     a.down = 2.2 + damage / 40;
@@ -275,6 +283,17 @@ export class NpcManager {
       if (a.fling) continue;
       if (a.down > 0) {
         a.down = Math.max(0, a.down - dt);
+        continue;
+      }
+      if (a.leaving) {
+        a.goal = undefined;
+        a.nudge = undefined;
+        a.leaving = Math.max(0, a.leaving - dt);
+        if (a.leaving === 0 && a.hauled) {
+          a.hit = { ...a.hauled, force: 0.3, count: (a.hit?.count ?? 0) + 1 };
+          a.hauled = undefined;
+          a.down = 2.4;
+        }
         continue;
       }
       if (a.nudge) {
@@ -378,7 +397,7 @@ export class NpcManager {
    */
   partFrom(body: Waypoint & { floor: number }, dt: number, world: CollisionWorld, bodyWorld: CollisionWorld = world): void {
     for (const a of this.agents) {
-      if (!a.active || !a.alive || a.floor !== body.floor || a.down > 0 || a.fling) continue;
+      if (!a.active || !a.alive || a.floor !== body.floor || a.down > 0 || a.fling || a.leaving) continue;
       const dx = a.x - body.x;
       const dz = a.z - body.z;
       const dist = Math.hypot(dx, dz);

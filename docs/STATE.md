@@ -58,6 +58,9 @@ ortográfica) ya no existe.
 - Revelado de color sin pase extra (`src/render/grade.ts`) y cielo azul con nubes de
   bloques (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
 - El conductor va sentado dentro del coche.
+- Con `F` el personaje anda hasta la puerta, la abre, sube y cierra; al bajar, al revés. Moverse mientras va
+  hacia la puerta lo cancela. Las puertas delanteras se recortan del modelo por shader
+  (`src/render/carDoor.ts`), también en coches abollados. Los vecinos y la policía suben y bajan igual.
 
 ### Armas y conducción
 
@@ -87,8 +90,11 @@ ortográfica) ya no existe.
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
 - Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
-  tras 12 s) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
-- `F` saca al conductor y roba el coche. Es un robo con testigos, y el dueño huye o se encara.
+  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+- Si el jugador sigue quieto delante, el conductor avisa y lo rodea. El de mal genio, o el que no cabe o ya lo
+  ha intentado dos veces, embiste: quita vida y tira al jugador al suelo, que se levanta solo. La policía no embiste.
+- `F` saca al conductor a tirones y roba el coche. El conductor cae, se levanta y huye; el valiente se queda
+  aporreando el coche. Es un robo con testigos.
 - Un coche abandonado o quemado vuelve a circular, con otra persona, cuando nadie lo ve.
 - Los golpes entre coches dañan a los dos. Los atropellos ajenos no cuentan como delito del jugador.
 - Solo atropella el morro (o la trasera, marcha atrás); el costado empuja hacia fuera.
@@ -234,7 +240,7 @@ al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 **Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
 las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
 
-140 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+144 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

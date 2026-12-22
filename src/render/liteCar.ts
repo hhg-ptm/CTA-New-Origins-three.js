@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LIVERY_FRAGMENT, LIVERY_VERTEX, type Livery } from './livery';
+import type { CarDoors } from './carDoor';
 import { mist } from './mist';
 
 /** Piezas fundidas de un modelo; las comparten todos los coches iguales. */
@@ -158,6 +159,11 @@ else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1
     for (const lite of this.lite) lite.userData.lite = true;
     body.add(...this.lite);
     this.detail(false);
+  }
+
+  /** La carrocería fundida también se recorta para abrir las puertas. */
+  cut(doors: CarDoors): void {
+    doors.cut(this.material);
   }
 
   /** Cambia entre las piezas sueltas y las fundidas. */

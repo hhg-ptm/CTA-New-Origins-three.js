@@ -239,6 +239,34 @@ describe('Vecinos con coche', () => {
   });
 });
 
+describe('Conductor al que le quitan el coche', () => {
+  it('el valiente se queda aporreando el coche con el ladrón dentro, sin correr contra la chapa', () => {
+    const { crowd, run, folk, only, put, p } = street(5, []);
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 8, 34.6, { brave: 0.9, temper: 0.8 });
+    Object.assign(p, { x: 10, z: 34.6, inCar: true });
+    crowd.ousted(a, p.x, p.z, true);
+    expect(m.act).toBe('pursue');
+    run(3);
+    expect(m.act).toBe('pursue');
+    expect(['fist', 'knock']).toContain(a.gesture);
+    expect(Math.hypot(a.x - 8, a.z - 34.6)).toBeLessThan(0.3);
+  });
+
+  it('el miedoso sale corriendo', () => {
+    const { crowd, run, folk, only, put, p } = street(5, []);
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 8, 34.6, { brave: 0.1, temper: 0.2 });
+    Object.assign(p, { x: 10, z: 34.6, inCar: true });
+    crowd.ousted(a, p.x, p.z, true);
+    expect(m.act).toBe('flee');
+    run(3);
+    expect(Math.hypot(a.x - p.x, a.z - p.z)).toBeGreaterThan(6);
+  });
+});
+
 describe('Robos', () => {
   it('un ladrón da el tirón y un vecino valiente recupera lo robado', () => {
     const { crowd, run, folk, only, put, log } = street(5, []);

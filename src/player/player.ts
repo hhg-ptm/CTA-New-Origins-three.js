@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
+import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
@@ -82,7 +83,8 @@ export class Player {
   private jumpHeight = 0;
   private jumpV = 0;
   /** Caída: 0 de pie, 1 en el suelo; `null` si está vivo. */
-  private falling: { t: number; back: number; side: number; yaw: number } | null = null;
+  /** `slide`: derribado, no muerto; sale despedido y `rest` segundos después se levanta. */
+  private falling: { t: number; back: number; side: number; yaw: number; slide?: { vx: number; vz: number; rest: number } } | null = null;
   private flinch = 0;
   private flinchX = 0;
   private flinchZ = 0;
@@ -324,7 +326,11 @@ export class Player {
 
   /** Cae muerto en la dirección del golpe. */
   die(dx: number, dz: number): void {
-    if (this.falling) return;
+    if (this.falling) {
+      // Ya estaba en el suelo: no se levanta.
+      delete this.falling.slide;
+      return;
+    }
     this.hurt(dx, dz);
     // El frente es −Z: empujar hacia −Z tira de frente.
     const back = this.flinchZ > 0 ? -1 : 1;
@@ -334,13 +340,47 @@ export class Player {
     this.velocity.set(0, 0);
   }
 
+  /** Un coche lo tira al suelo; se levanta solo. */
+  knock(dx: number, dz: number, speed: number): void {
+    if (this.falling) return;
+    this.die(dx, dz);
+    this.falling!.slide = { vx: dx * speed, vz: dz * speed, rest: 0.7 };
+  }
+
   get fallen(): boolean {
     return this.falling !== null;
   }
 
-  private fall(dt: number): void {
+  private fall(dt: number, world: CollisionWorld): void {
     const f = this.falling!;
-    f.t = Math.min(1, f.t + dt / 0.62);
+    if (f.slide) {
+      const s = f.slide;
+      const px = this.position.x;
+      const pz = this.position.z;
+      const nx = px + s.vx * dt;
+      const nz = pz + s.vz * dt;
+      if (!world.collide(nx, this.position.z, PLAYER.radius, this.floor)) this.position.x = nx;
+      if (!world.collide(this.position.x, nz, PLAYER.radius, this.floor)) this.position.z = nz;
+      const drag = Math.exp(-3 * dt);
+      s.vx *= drag;
+      s.vz *= drag;
+      // Los coches solo van por la calle: basta con el terreno, sin caer por los cortes.
+      const ground = world.groundAt(this.position.x, this.position.z);
+      if (Math.abs(ground - world.groundAt(px, pz)) > MAX_STEP) {
+        this.position.x = px;
+        this.position.z = pz;
+        s.vx = s.vz = 0;
+      } else this.position.y = ground;
+      if (f.t >= 1) s.rest -= dt;
+    }
+    const rising = f.slide && f.slide.rest <= 0;
+    f.t = rising ? f.t - dt / 0.95 : Math.min(1, f.t + dt / 0.62);
+    if (f.t <= 0) {
+      this.falling = null;
+      if (this.model) this.model.rotation.set(0, 0, 0);
+      this.weaponHolder.visible = this.hasWeapon;
+      return;
+    }
     this.yaw += Math.atan2(Math.sin(f.yaw - this.yaw), Math.cos(f.yaw - this.yaw)) * (1 - Math.exp(-9 * dt));
     this.jumpHeight = Math.max(0, this.jumpHeight - 5 * dt);
     this.root.position.copy(this.position);
@@ -460,6 +500,38 @@ export class Player {
     }
   }
 
+  /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
+  reachDoor(dx: number, dz: number, part: number, dt: number): void {
+    const turn = Math.atan2(-dx, -dz) - this.yaw;
+    this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
+    this.root.position.copy(this.position);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.weaponHolder.visible = false;
+    this.rideBones(handlePose(part));
+  }
+
+  /** Entre la calle (`p` 0, en `at`, mirando a `dx, dz`) y el asiento (`p` 1). */
+  climb(car: THREE.Object3D, seat: THREE.Vector3, at: THREE.Vector3, dx: number, dz: number, p: number): void {
+    const { across, sink, turn } = boardPlace(p);
+    car.updateWorldMatrix(true, false);
+    const to = car.localToWorld(this.root.position.copy(seat));
+    this.root.position.set(at.x + (to.x - at.x) * across, at.y + (to.y - at.y) * sink, at.z + (to.z - at.z) * across);
+    const seated = car.quaternion.clone().multiply(HALF_TURN);
+    this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-dx, -dz)).slerp(seated, turn);
+    // De la calle al asiento, la altura de los pies no cuenta para la cámara.
+    this.position.set(this.root.position.x, at.y, this.root.position.z);
+    this.yaw = Math.atan2(-dx, -dz);
+    this.velocity.set(0, 0);
+    this.weaponHolder.visible = false;
+    this.showHands(p > 0.6 ? 2 : 0);
+    this.rideBones(boardPose(p));
+  }
+
+  private rideBones(pose: ReturnType<typeof boardPose>): void {
+    if (this.model) this.model.position.set(0, 0, 0);
+    for (const name of Object.keys(this.rig) as (keyof typeof this.rig)[]) this.poseRig(name, ...((pose as Record<string, [number, number, number] | undefined>)[name] ?? [0, 0, 0]));
+  }
+
   /** Diagnóstico de la sujeción del arma (posición, jerarquía y caja en mundo). */
   debugWeapon(): Record<string, unknown> {
     this.root.updateWorldMatrix(true, true);
@@ -574,7 +646,7 @@ export class Player {
   update(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
     const frameDt = Math.min(Math.max(dt, 0), 0.05);
     if (this.falling) {
-      this.fall(frameDt);
+      this.fall(frameDt, world);
       return;
     }
     this.flinch *= Math.exp(-7 * frameDt);
