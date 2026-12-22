@@ -57,6 +57,14 @@ export interface NpcAgent {
   away?: boolean;
   /** Acaba de esquivar un coche. */
   dodged?: boolean;
+  /** Vecino generado: no tiene puesto fijo en la zona. */
+  resident?: boolean;
+  /** Quién es: decide su aspecto y su carácter. Cambia si otra persona ocupa su lugar. */
+  who?: number;
+  /** Postura de fondo (sentado, apoyado); `gesture` va encima. */
+  base?: Gesture | undefined;
+  /** Lleva una bolsa de la compra. */
+  bag?: boolean;
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
   /** Segundos desde que cayó. */
@@ -121,7 +129,7 @@ export class NpcManager {
     waypoints: Waypoint[];
     floor?: number;
   }[]): void {
-    for (const agent of this.agents) agent.active = agent.temporary === true;
+    for (const agent of this.agents) agent.active = agent.temporary === true || (agent.resident === true && agent.away !== true);
     for (const spawn of spawns) {
       let agent = this.byId.get(spawn.id);
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);

@@ -21,6 +21,24 @@ export const LINES = {
   recognise: ['¡Es ese!', 'Ese es el de antes…', 'Otra vez él, vámonos.'],
   car: ['¡Animal!', '¡Que hay gente!', '¡Aprende a conducir!', '¡Casi me matas!'],
   phone: ['¿Dónde andas?', 'Sí, sí, ahora voy.', 'Luego te cuento.'],
+  shopping: ['¿Cuánto es?', 'Venía a por un recambio.', 'Póngame lo de siempre.'],
+  selling: ['Aquí tiene.', 'Se lo envuelvo.', '¿Algo más?'],
+  provoked: ['¿Cómo has dicho?', '¿Eso me lo dices a la cara?', 'Repítelo si tienes valor.'],
+  hurt: ['Qué falta de respeto…', 'No me hable así.', 'Déjeme tranquilo, por favor.'],
+  robbed: ['¡Toma, toma, no me hagas nada!', '¡Es todo lo que llevo!', '¡Coge el dinero y vete!'],
+  refuse: ['A mí no me robas tú.', '¡Ni un céntimo!', '¡Inténtalo!'],
+  empty: ['¡Ya no me queda nada!'],
+  horn: ['¡Ya va, ya va!', '¡Menos pitar!', '¡Que no estoy sordo!'],
+  bye: ['Bueno, me voy.', 'Luego nos vemos.', 'Venga, hasta luego.'],
+  stormOff: ['¡Contigo no se puede hablar!', '¡Pues ahí te quedas!', '¡Se acabó!'],
+  jog: ['Uf… uf…', 'Una vuelta más.'],
+  warn: ['Anda con ojo, te está buscando la policía.', 'Yo que tú me quitaba de en medio.'],
+  noIdea: ['Pues no sabría decirle.', 'No soy de aquí.'],
+  // Lo que dice el jugador.
+  playerGreet: ['Buenas.', '¿Qué tal?', 'Hola.'],
+  playerAsk: ['Perdone, una pregunta.', 'Oiga, ¿me ayuda?'],
+  playerProvoke: ['¿Y tú qué miras?', '¡Quita de en medio!', 'Vaya pinta que llevas.'],
+  playerRob: ['¡La cartera, rápido!', '¡Dame lo que lleves!'],
   shop: ['Buenas. Usted dirá.', 'Mire sin compromiso.', '¿En qué puedo ayudarle?'],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -41,4 +59,19 @@ export const TALKS: readonly (readonly string[])[] = [
 export const TALKS_AFTER: readonly (readonly string[])[] = [
   ['¿Has oído los tiros?', '¡Cómo no los voy a oír!', 'Yo me he metido en el portal.', 'Esto antes no pasaba.'],
   ['¿Tú has visto lo que ha pasado?', 'Todo. Estoy temblando.', '¿Le has visto la cara?', 'Sí, y no se me olvida.'],
+];
+
+/** Discusiones: se dicen a voces y acaban mal. */
+export const QUARRELS: readonly (readonly string[])[] = [
+  ['¡Me debes veinte euros!', '¿Yo? ¡Ni hablar!', '¡Desde Navidad!', '¡Eso ya te lo pagué!'],
+  ['¡Has vuelto a aparcar en mi puerta!', '¡La calle es de todos!', '¡Pues llamo a la grúa!', '¡Llama, llama!'],
+  ['¡Tu perro no me deja dormir!', '¡Si no tengo perro!', '¿Y quién ladra?', '¡Tú, ahora mismo!'],
+];
+
+/** Respuestas a «¿qué hora es?» y rumores para quien pregunta más de una vez. */
+export const RUMOURS: readonly string[] = [
+  'Dicen que en la casa de abajo guardan algo que no deberían.',
+  'La policía hace la ronda por la calle de arriba.',
+  'Por la noche esto se queda vacío.',
+  'El armero solo vende con licencia, no lo intente.',
 ];

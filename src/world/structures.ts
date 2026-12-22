@@ -12,6 +12,9 @@ export interface Solid {
   top: number;
 }
 
+/** Columnas de huecos de una fachada maciza; van repartidas por igual. */
+export const blockColumns = (length: number): number => Math.floor((length - 0.8) / 2.5);
+
 export const lampGlow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffb347, emissiveIntensity: 2 });
 export const LAMP_HEIGHT = 3.3;
 
@@ -136,7 +139,7 @@ function dressBlock(body: THREE.Group, mats: Materials, def: BlockDef): void {
       box(side, mat, w, h, d, x, y, z);
     };
     put(granite, len + 0.1, 0.18, 0.2, len / 2, def.y1 - 0.02, 0.06);
-    const columns = Math.floor((len - 0.8) / 2.5);
+    const columns = blockColumns(len);
     for (let y = def.y1 - storey; y > def.y0 + 0.6; y -= storey) {
       put(granite, len + 0.04, 0.1, 0.07, len / 2, y - 0.08, 0.03);
       for (let c = 0; c < columns; c += 1) {

@@ -22,8 +22,10 @@ import { Market, Wallet } from './game/economy';
 import { CrimeTracker, gravity, type CrimeKind } from './game/crime';
 import { NpcManager, type NpcAgent } from './game/npc';
 import { PoliceForce, type Suspect } from './game/police';
-import { Bubbles } from './game/bubbles';
-import { Crowd, crowdSpots, type Presence, type Traits } from './game/mind';
+import { Bubbles, type Speaker } from './game/bubbles';
+import { Crowd, type Presence } from './game/mind';
+import type { Traits } from './game/persona';
+import { findPlaces, surveyPlaces, type Places } from './game/places';
 import { PathGrid } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
@@ -624,7 +626,7 @@ function clearView(from: NpcAgent, x: number, z: number): boolean {
   return firstWallDistance(footWorld, from.x, from.z, dx / dist, dz / dist, dist, from.floor) >= dist - 0.35;
 }
 
-const crowd = new Crowd(npcs, paths, crowdSpots(world.zone), {
+const crowd = new Crowd(npcs, paths, {
   sees: clearView,
   punch(from) {
     const dx = player.position.x - from.x;
@@ -645,6 +647,27 @@ const crowd = new Crowd(npcs, paths, crowdSpots(world.zone), {
     notify('Han avisado a la policía.', 2600);
   },
 });
+/** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
+const surveyed = { ...world.zone.spawn };
+crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
+let survey: Generator<void, Places, void> | null = null;
+
+function updatePlaces(px: number, pz: number): void {
+  if (!survey && Math.hypot(px - surveyed.x, pz - surveyed.z) > 26) {
+    surveyed.x = px;
+    surveyed.z = pz;
+    survey = surveyPlaces(world.zone, world, paths, surveyed);
+  }
+  // Como mucho un milisegundo por fotograma.
+  const until = performance.now() + 1;
+  while (survey && performance.now() < until) {
+    const step = survey.next();
+    if (!step.done) continue;
+    crowd.setPlaces(step.value);
+    survey = null;
+  }
+}
+
 const bubbles = new Bubbles(element('bubbles'));
 const headAt = new THREE.Vector3();
 
@@ -1037,6 +1060,19 @@ function closeDialog(): void {
 element('shop-close').addEventListener('click', closeDialog);
 shopDialog.addEventListener('click', (event) => { if (event.target === shopDialog) closeDialog(); });
 
+function rob(): void {
+  const { x, z } = player.position;
+  const victim = crowd.mark(presence);
+  const cash = crowd.robbed(presence);
+  commit('theft', x, z, 14);
+  crowd.violence(x, z, 12, victim);
+  if (cash > 0) {
+    wallet.earn(cash);
+    notify(`Le has quitado ${cash} €.`, 2600);
+  }
+  refreshHudNow();
+}
+
 function interact(): void {
   if (dialogOpen() || downFor >= 0) return;
   if (vehicle.occupied) {
@@ -1045,6 +1081,11 @@ function interact(): void {
   }
   const px = player.position.x;
   const pz = player.position.z;
+  // Quien ya tiene las manos en alto va antes que el coche o el mostrador.
+  if (crowd.mark(presence, true)) {
+    rob();
+    return;
+  }
   if (vehicle.canEnter(px, pz)) {
     toggleVehicle();
     return;
@@ -1055,6 +1096,7 @@ function interact(): void {
   }
   const pickup = pickupNear();
   if (pickup) takePickup(pickup);
+  else if (crowd.mark(presence)) rob();
 }
 
 function tryAttack(held = false): void {
@@ -1172,7 +1214,16 @@ window.addEventListener('keydown', (event) => {
   }
   if (dialogOpen()) return;
   if (event.code === 'KeyR' && !event.repeat) startReload();
-  if (event.code === 'KeyG' && !event.repeat && !vehicle.occupied && downFor < 0) crowd.greeted(presence);
+  if (!event.repeat && downFor < 0) {
+    if (vehicle.occupied) {
+      if (event.code === 'KeyG') {
+        sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
+        crowd.honked(vehicle.x, vehicle.z, vehicle.heading);
+      }
+    } else if (event.code === 'KeyG') crowd.greeted(presence);
+    else if (event.code === 'KeyH') crowd.questioned(presence);
+    else if (event.code === 'KeyB') crowd.provoked(presence);
+  }
   if (event.code === 'KeyP' && !event.repeat) resetPlayer();
   if (GROUND_VIEWS && event.code === 'KeyO' && !event.repeat) cycleView();
   if (event.code === 'KeyT' && !event.repeat) {
@@ -1375,6 +1426,10 @@ function step(dt: number, now: number): void {
   presence.inCar = vehicle.occupied;
   presence.alive = able;
   presence.hour = cycle.hour;
+  presence.wanted = crime.wantedLevel;
+  presence.car = vehicle.occupied ? vehicle : undefined;
+  updatePlaces(px, pz);
+  crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
   npcs.update(dt, footWorld, px, pz, vehicle.occupied ? vehicle : undefined);
   settleFallen();
@@ -1399,8 +1454,10 @@ function step(dt: number, now: number): void {
   }
 
   npcView.sync(npcs.agents, dt, activeCamera().quaternion);
-  bubbles.sync(npcs.agents, px, pz, player.floor, (id) => {
-    if (!npcView.headPoint(id, headAt)) return null;
+  const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
+  bubbles.sync([...npcs.agents, me], px, pz, player.floor, (id) => {
+    if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);
+    else if (!npcView.headPoint(id, headAt)) return null;
     headAt.project(activeCamera());
     if (Math.abs(headAt.x) > 1 || Math.abs(headAt.y) > 1 || headAt.z > 1) return null;
     return [(headAt.x * 0.5 + 0.5) * window.innerWidth, (0.5 - headAt.y * 0.5) * window.innerHeight];
@@ -1505,11 +1562,14 @@ function weaponLabel(owned: OwnedWeapon | null): string {
 }
 
 function actionHint(px: number, pz: number): string {
-  if (vehicle.occupied) return Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir' : 'F salir';
+  if (vehicle.occupied) return Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir · G bocina' : 'F salir · G bocina';
   if (dialogOpen()) return '—';
+  if (crowd.mark(presence, true)) return 'F atracar';
   if (vehicle.canEnter(px, pz)) return 'F entrar al coche';
   if (world.isAtGunShopCounter(px, pz, player.floor)) return 'F armería';
   if (pickupNear()) return 'F recoger arma';
+  if (crowd.mark(presence)) return 'F atracar';
+  if (crowd.approach(presence)) return 'G saludar · H preguntar · B provocar';
   return '—';
 }
 
@@ -1784,7 +1844,7 @@ const api: CtaApi = {
           health: agent.health,
           behavior: agent.behavior,
           act: crowd.minds.get(agent)?.act ?? null,
-          gesture: agent.gesture ?? null,
+          gesture: agent.gesture ?? agent.base ?? null,
           say: agent.say?.text ?? null,
         })),
     };

@@ -3,40 +3,19 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
 import { Footing } from '../core/footing';
-import { gesturePose, PHONE_GESTURES, STILL_GESTURES, type Gesture } from '../core/gesture';
+import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
 import { fallPose } from '../core/fall';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
-import { dressFigure, type Outfit } from '../render/outfit';
+import { citizenLook, type Look } from '../render/citizens';
+import { dressFigure } from '../render/outfit';
+import { Carried, GESTURE_PROP } from './props';
 import type { NpcAgent } from './npc';
 
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
 const CLERK_JACKET = 0x6b4a2b;
 
-interface Look extends Outfit {
-  width: number;
-  height: number;
-}
-
-/** Vestuarios fijos, todos distintos del jugador. */
-const CIVILIANS: readonly Look[] = [
-  { jacket: 0x7a4632, pants: 0x4a5a72, hair: 0x1d1713, skin: 0x9a7660, width: 1.02, height: 1.01 },
-  {
-    female: true, shirt: 0x9a4a3c, pattern: { kind: 'plaid', b: 0x2f2b30, c: 0xd8c7a0 }, pants: 0x55606e, hair: 0xb98a48, skin: 0xffffff,
-    longHair: true, boots: 0xc8a890, width: 0.97, height: 0.95,
-  },
-  { vest: 0x8d8256, shirt: 0xcfd3cf, pants: 0x575048, hair: 0xb9b5ac, skin: 0xf4ddcc, beard: true, hat: 0xa58a62, width: 1.08, height: 0.96 },
-  { female: true, jacket: 0x5d5474, pants: 0x2f3138, hair: 0x7a3320, skin: 0xffeadd, longHair: true, width: 0.96, height: 0.97 },
-  { shirt: 0x6f8a8c, pants: 0x5a4632, hair: 0x35241a, skin: 0xd2a98c, beanie: 0x8a5a34, width: 0.97, height: 1.03 },
-  { jacket: 0x34495c, pants: 0x6b6558, hair: 0x4a3626, skin: 0xf0d3be, beard: true, width: 1, height: 1.02 },
-  { female: true, shirt: 0xc9a13f, pants: 0x3f4a63, hair: 0x241a15, skin: 0xc79a7c, longHair: true, width: 0.95, height: 0.96 },
-  { shirt: 0xe2ddd0, pants: 0x3a3a3e, hair: 0xd8d4cc, skin: 0xf6dccb, hat: 0x5a5148, width: 1.1, height: 0.95 },
-  { female: true, jacket: 0x8c3f45, pants: 0x6a6f78, hair: 0xa8a39b, skin: 0xffe6d8, width: 1.04, height: 0.93 },
-  { shirt: 0x5b7a4e, pattern: { kind: 'plaid', b: 0x2b3a2a, c: 0xd9d2b0 }, pants: 0x4a4038, hair: 0x15110f, skin: 0x8a6650, width: 1.01, height: 1.04 },
-];
-/** Conserva el aspecto de los vecinos de siempre. */
-const LOOK_BY_ID: Record<number, number> = { 5: 0, 6: 5, 7: 6, 8: 7, 9: 8, 10: 9, 13: 3, 14: 4 };
 const POLICE: Look = {
   vest: 0x343c52, reflective: true, shirt: 0x4a5f86, pants: 0x2e374e, hair: 0x1d1713, skin: 0xe6c8b2, cap: 0x3a4666,
   gloves: true, width: 1.03, height: 1.02,
@@ -50,7 +29,18 @@ const EULER = new THREE.Euler();
 const TURN = new THREE.Quaternion();
 const GOAL = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
-const PHONE = new THREE.BoxGeometry(0.082, 0.17, 0.014);
+
+
+/** Gestos en los que la mano de la bolsa está ocupada. */
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel']);
+
+/** Gesto en curso y cuánto pesa, de 0 a 1. */
+interface Layer {
+  name?: Gesture | undefined;
+  weight: number;
+}
+
+const eased = (w: number): number => w * w * (3 - 2 * w);
 
 interface NpcVisual {
   root: THREE.Group;
@@ -76,13 +66,14 @@ interface NpcVisual {
   pushX: number;
   pushZ: number;
   fall: number;
-  /** Gesto en curso, cuánto pesa y cuándo empezó. */
-  gesture?: Gesture | undefined;
-  gestureWeight: number;
+  /** Postura de fondo y gesto encima, cada uno con su peso. */
+  base: Layer;
+  gesture: Layer;
+  who: number;
   headTurn: number;
   strikes: number;
   strikeAge: number;
-  phone?: THREE.Mesh;
+  carried?: Carried;
   footing?: Footing;
   /** Brazos y pistola de los agentes. */
   armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
@@ -118,7 +109,7 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? CLERK : CIVILIANS[LOOK_BY_ID[agent.id] ?? agent.id % CIVILIANS.length]!;
+    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? CLERK : citizenLook(agent.who ?? agent.id);
     dressFigure(body, look);
     body.traverse((node) => {
       if ((BONES as readonly string[]).includes(node.name)) {
@@ -131,51 +122,23 @@ export class NpcView {
     visual.body = body;
     visual.root.add(body);
     if (agent.role === 'police') this.arm(visual, body);
-    else this.givePhone(visual, body);
-  }
-
-  /** Teléfono en la palma derecha, oculto hasta que lo usa. */
-  private givePhone(visual: NpcVisual, body: THREE.Object3D): void {
-    const elbow = body.getObjectByName('ElbowRight');
-    if (!elbow) return;
-    const phone = new THREE.Mesh(PHONE, this.mats.solid(0x16181c, 0.35));
-    body.updateWorldMatrix(true, true);
-    elbow.worldToLocal(body.localToWorld(phone.position.set(0.222, 0.725, -0.045)));
-    phone.visible = false;
-    elbow.add(phone);
-    visual.phone = phone;
+    else visual.carried = new Carried(body, this.mats).measure();
   }
 
   /** Mezcla el gesto con la postura de andar o estar quieto y gira la cabeza. */
   private gestures(visual: NpcVisual, agent: NpcAgent, dt: number): void {
-    const wanted = agent.gesture && !(visual.move > 0.5 && STILL_GESTURES.has(agent.gesture) && agent.gesture !== 'guard') ? agent.gesture : undefined;
-    // Un gesto se deshace antes de empezar el siguiente.
-    if (visual.gesture !== wanted) {
-      visual.gestureWeight -= dt * (wanted === 'handsup' || wanted === 'cower' ? 9 : 5);
-      if (visual.gestureWeight <= 0) {
-        visual.gestureWeight = 0;
-        visual.gesture = wanted;
-      }
-    } else if (wanted) visual.gestureWeight = Math.min(1, visual.gestureWeight + dt * (wanted === 'sit' || wanted === 'kneel' ? 1.8 : 4));
     if ((agent.strikes ?? 0) !== visual.strikes) {
       visual.strikes = agent.strikes ?? 0;
       visual.strikeAge = 0;
     }
     visual.strikeAge += dt;
-
-    const name = visual.gesture;
-    const w = visual.gestureWeight * visual.gestureWeight * (3 - 2 * visual.gestureWeight);
-    if (visual.phone) visual.phone.visible = name !== undefined && PHONE_GESTURES.has(name) && w > 0.3;
-    const body = visual.body;
-    if (name && w > 0) {
-      const pose = gesturePose(name, visual.time, visual.strikeAge / 0.42);
-      for (const [part, angles] of Object.entries(pose.bones)) {
-        // Andando, las piernas siguen su paso.
-        if (visual.move > 0.3 && /^(Leg|Knee|Foot)/.test(part)) continue;
-        const bone = visual.bones.get(part);
-        if (bone) bone.node.quaternion.slerp(GOAL.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...angles))), w);
-      }
-      if (body && visual.move < 0.3) body.position.y -= pose.drop * w * body.scale.y;
+    this.layer(visual, visual.base, agent.base, dt);
+    this.layer(visual, visual.gesture, agent.gesture, dt);
+    if (visual.carried) {
+      const { name, weight } = visual.gesture;
+      const held = name && weight > 0.35 ? GESTURE_PROP[name] : undefined;
+      for (const prop of ['phone', 'paper', 'cup', 'broom'] as const) visual.carried.show(prop, held === prop);
+      visual.carried.show('bag', agent.bag === true && visual.fall === 0 && !agent.base && !(name && BOTH_HANDS.has(name)));
     }
     let turn = 0;
     if (agent.look) {
@@ -187,12 +150,35 @@ export class NpcView {
     if (head && Math.abs(visual.headTurn) > 0.01) head.node.quaternion.premultiply(TURN.setFromAxisAngle(UP, visual.headTurn));
   }
 
+  /** Deshace un gesto antes de empezar el siguiente y lo mezcla con la postura. */
+  private layer(visual: NpcVisual, layer: Layer, asked: Gesture | undefined, dt: number): void {
+    const wanted = asked && !(visual.move > 0.5 && STILL_GESTURES.has(asked) && asked !== 'guard') ? asked : undefined;
+    if (layer.name !== wanted) {
+      layer.weight -= dt * (wanted === 'handsup' || wanted === 'cower' ? 9 : 5);
+      if (layer.weight <= 0) {
+        layer.weight = 0;
+        layer.name = wanted;
+      }
+    } else if (wanted) layer.weight = Math.min(1, layer.weight + dt * (wanted === 'sit' || wanted === 'kneel' || wanted === 'lean' ? 1.8 : 4));
+    if (!layer.name || layer.weight <= 0) return;
+    const w = eased(layer.weight);
+    const pose = gesturePose(layer.name, visual.time, visual.strikeAge / 0.42);
+    for (const [part, angles] of Object.entries(pose.bones)) {
+      // Andando, las piernas siguen su paso.
+      if (visual.move > 0.3 && /^(Leg|Knee|Foot)/.test(part)) continue;
+      const bone = visual.bones.get(part);
+      if (bone) bone.node.quaternion.slerp(GOAL.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...angles))), w);
+    }
+    if (visual.body && visual.move < 0.3) visual.body.position.y -= pose.drop * w * visual.body.scale.y;
+  }
+
   /** Punto sobre la cabeza, para los bocadillos. */
   headPoint(id: number, out: THREE.Vector3): boolean {
     const visual = this.visuals.get(id);
     if (!visual) return false;
     out.copy(visual.root.position);
-    out.y += 1.98 - (visual.gesture === 'sit' || visual.gesture === 'cower' || visual.gesture === 'kneel' ? 0.4 * visual.gestureWeight : 0);
+    const low = [visual.base, visual.gesture].find((l) => l.name === 'sit' || l.name === 'cower' || l.name === 'kneel');
+    out.y += 1.98 - (low ? 0.4 * low.weight : 0);
     return true;
   }
 
@@ -320,6 +306,12 @@ export class NpcView {
     }
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
+      // Otra persona en su lugar: cambia de aspecto.
+      if (visual && visual.who !== (agent.who ?? agent.id)) {
+        this.root.remove(visual.root);
+        this.visuals.delete(agent.id);
+        visual = undefined;
+      }
       if (!visual) {
         visual = this.createVisual(agent);
         this.dress(visual, agent);
@@ -456,6 +448,6 @@ export class NpcView {
 
     group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
-    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, gestureWeight: 0, headTurn: 0, strikes: 0, strikeAge: 9 };
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, strikes: 0, strikeAge: 9 };
   }
 }

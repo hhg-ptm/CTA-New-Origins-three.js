@@ -1,4 +1,12 @@
-import type { NpcAgent } from './npc';
+/** Quien habla; el jugador también. */
+export interface Speaker {
+  id: number;
+  active: boolean;
+  x: number;
+  z: number;
+  floor: number;
+  say?: { text: string; left: number; loud: boolean } | undefined;
+}
 
 /** A más distancia no se entiende lo que dicen; los gritos llegan más lejos. */
 const TALK_REACH = 11;
@@ -11,7 +19,7 @@ export class Bubbles {
   constructor(private readonly root: HTMLElement) {}
 
   /** `place` da el punto de pantalla sobre la cabeza, o null si no se ve. */
-  sync(agents: readonly NpcAgent[], x: number, z: number, floor: number, place: (id: number) => readonly [number, number] | null): void {
+  sync(agents: readonly Speaker[], x: number, z: number, floor: number, place: (id: number) => readonly [number, number] | null): void {
     for (const [id, el] of this.elements) {
       if (!agents.some((a) => a.id === id && a.active && a.say)) el.hidden = true;
     }

@@ -2,6 +2,7 @@ import type { BoneName } from './gait';
 
 /** Postura o gesto que se superpone a estar de pie o andar. */
 export type Gesture =
+  | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips';
 
 export interface GesturePose {
@@ -42,8 +43,52 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
       return {
         drop: 0.35,
         bones: {
-          ...LEGS(1.5, -1.42, -0.08, 0.07), TorsoPivot: [0.1 + 0.015 * slow, 0, 0],
-          ArmLeft: [0.42, 0, -0.06], ArmRight: [0.42, 0, 0.06], ElbowLeft: [0.95, 0, 0], ElbowRight: [0.95, 0, 0],
+          ...LEGS(1.5, -1.42, -0.08, 0.07), TorsoPivot: [0.05 + 0.015 * slow, 0, 0],
+          // Las manos, sobre los muslos.
+          ArmLeft: [0.09, 0.48, 0.05], ArmRight: [0.09, -0.48, -0.05], ElbowLeft: [1.06, 0, 0], ElbowRight: [1.06, 0, 0],
+        },
+      };
+    case 'lean':
+      // La espalda en la pared y un pie apoyado en ella.
+      return {
+        drop: 0.03,
+        bones: {
+          LegLeft: [0.2, 0, -0.03], KneeLeft: [-0.04, 0, 0], FootLeft: [-0.14, 0, 0], LegRight: [0.66, 0, 0.03], KneeRight: [-1.5, 0, 0], FootRight: [0.35, 0, 0],
+          TorsoPivot: [0.09, 0, 0], HeadPivot: [-0.06, 0.1 * slow, 0],
+        },
+      };
+    case 'read':
+      return {
+        drop: 0,
+        bones: {
+          ArmLeft: [0.37, 0.29, 0.03], ArmRight: [0.37 + 0.02 * slow, -0.29, -0.03], ElbowLeft: [1.28, 0, 0], ElbowRight: [1.28, 0, 0],
+          HeadPivot: [-0.32, 0.14 * Math.sin(t * 0.8), 0],
+        },
+      };
+    case 'drink': {
+      // Un sorbo de vez en cuando.
+      const sip = Math.min(1, Math.max(0, Math.sin(t * 0.9) * 4 - 2.6));
+      const mix = (a: number, b: number): number => a + (b - a) * sip;
+      return {
+        drop: 0,
+        bones: { ArmRight: [mix(0.32, 0.96), -0.35, mix(0, 0.37)], ElbowRight: [mix(1.35, 2.14), 0, 0], HeadPivot: [0.14 * sip, 0.06 * slow, 0] },
+      };
+    }
+    case 'sweep': {
+      const swing = Math.sin(t * 2.6);
+      return {
+        drop: 0.02,
+        bones: {
+          TorsoPivot: [-0.16, 0.34 * swing, 0], HeadPivot: [-0.3, -0.2 * swing, 0],
+          ArmRight: [0.52, -0.77, -0.07], ElbowRight: [1.5, 0, 0], ArmLeft: [0.49, 0.2, -0.34], ElbowLeft: [0.3, 0, 0],
+        },
+      };
+    }
+    case 'stretch':
+      return {
+        drop: 0,
+        bones: {
+          ArmLeft: [2.21, -1.24, -0.66], ArmRight: [2.21, 1.24, 0.66], ElbowLeft: [0.46, 0, 0], ElbowRight: [0.46, 0, 0], TorsoPivot: [0.04, 0, 0.26 * Math.sin(t * 1.1)],
         },
       };
     case 'talk': {
@@ -111,6 +156,4 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
 }
 
 /** Gestos que necesitan las piernas: no se pueden hacer andando. */
-export const STILL_GESTURES: ReadonlySet<Gesture> = new Set(['sit', 'cower', 'kneel', 'guard']);
-/** Gestos con el teléfono en la mano derecha. */
-export const PHONE_GESTURES: ReadonlySet<Gesture> = new Set(['phone', 'call', 'film']);
+export const STILL_GESTURES: ReadonlySet<Gesture> = new Set(['sit', 'lean', 'sweep', 'stretch', 'read', 'cower', 'kneel', 'guard']);

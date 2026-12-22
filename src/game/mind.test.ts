@@ -10,20 +10,24 @@ import { Materials } from '../render/materials';
 import { firstWallDistance } from './weapons';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
-import { Crowd, crowdSpots, type Incident, type Presence } from './mind';
+import { findPlaces } from './places';
+import { Crowd, type Incident, type Presence } from './mind';
 import { NpcManager, type NpcAgent } from './npc';
 
 const DT = 1 / 30;
 
+// El mapa no cambia: se monta una vez para todas las pruebas.
+const world = new World(new Materials(), PROTOTIPO);
+world.updateChunks(0, -2);
+const grid = new PathGrid(world, world.zone.bounds);
+const places = findPlaces(world.zone, world, grid, world.zone.spawn);
+
 function street(seed = 5) {
-  const world = new World(new Materials(), PROTOTIPO);
-  world.updateChunks(0, -2);
   const npcs = new NpcManager();
   npcs.syncPopulation(world.npcSpawns);
-  const grid = new PathGrid(world, world.zone.bounds);
   const reports: Incident[][] = [];
   const log = { calls: 0, punches: 0, reports };
-  const crowd = new Crowd(npcs, grid, crowdSpots(world.zone), {
+  const crowd = new Crowd(npcs, grid, {
     sees(from, x, z) {
       const d = Math.hypot(x - from.x, z - from.z);
       return d < 0.4 || firstWallDistance(world, from.x, from.z, (x - from.x) / d, (z - from.z) / d, d, from.floor) >= d - 0.35;
@@ -33,6 +37,8 @@ function street(seed = 5) {
     reported: (list) => { reports.push([...list]); },
   }, seed);
   const p: Presence = { x: 40, z: 40, floor: 0, speed: 0, weapon: 'none', aiming: false, dirX: 0, dirZ: 1, inCar: false, alive: true, hour: 12 };
+  crowd.setPlaces(places);
+  crowd.populate(world.zone.population, { ...p, x: 0, z: 0 });
   const run = (seconds: number, each?: () => void): void => {
     for (let t = 0; t < seconds; t += DT) {
       npcs.syncPopulation(world.npcSpawns);
@@ -46,15 +52,16 @@ function street(seed = 5) {
   const put = (a: NpcAgent, x: number, z: number, traits: Partial<ReturnType<Crowd['mind']>['traits']> = {}) => {
     const m = crowd.mind(a);
     Object.assign(a, { x, z });
-    Object.assign(m.traits, { brave: 0.3, temper: 0.3, curious: 0.2, chatty: 0.1, owl: false }, traits);
-    Object.assign(m, { act: 'idle', left: 60, sense: 0 });
+    Object.assign(m.traits, { brave: 0.3, temper: 0.3, curious: 0.2, chatty: 0.1, owl: false, elder: false, jogger: false, pace: 1.4 }, traits);
+    Object.assign(m, { act: 'idle', left: 60, sense: 0, friend: null, talk: null, spot: null });
     return m;
   };
   /** Quita de la calle a todos menos a los que se piden. */
   const only = (...keep: NpcAgent[]): void => {
-    for (const a of folk) if (!keep.includes(a)) a.away = true;
+    for (const a of folk) if (!keep.includes(a)) Object.assign(a, { away: true, active: false });
     p.hour = 23;
-    for (const a of keep) crowd.mind(a).traits.owl = true;
+    for (const a of keep) Object.assign(crowd.mind(a).traits, { owl: true });
+    for (const a of folk) crowd.mind(a).indoors = 1e9;
   };
   return { world, npcs, crowd, p, run, folk, put, only, log };
 }
@@ -64,15 +71,20 @@ describe('Gente de la calle', () => {
     const { run, folk, crowd, world } = street();
     const acts = new Set<string>();
     const gestures = new Set<string>();
+    const visited = new Set<string>();
     const walked = new Map<NpcAgent, number>();
     let last = folk.map((a) => ({ x: a.x, z: a.z }));
     let stuck = 0;
     let samples = 0;
     let still = 0;
-    run(300, () => {
+    run(420, () => {
       folk.forEach((a, i) => {
-        acts.add(crowd.mind(a).act);
+        const { act, spot, landed } = crowd.mind(a);
+        acts.add(act);
+        if (spot && landed) visited.add(spot.kind);
+        if (!a.active) return;
         if (a.gesture) gestures.add(a.gesture);
+        if (a.base) gestures.add(a.base);
         const step = Math.hypot(a.x - last[i]!.x, a.z - last[i]!.z);
         walked.set(a, (walked.get(a) ?? 0) + step);
         samples += 1;
@@ -84,14 +96,15 @@ describe('Gente de la calle', () => {
       });
       last = folk.map((a) => ({ x: a.x, z: a.z }));
     });
-    for (const act of ['idle', 'stroll', 'sit', 'phone', 'chat', 'visit']) expect(acts, act).toContain(act);
-    for (const g of ['sit', 'phone', 'call', 'talk']) expect(gestures, g).toContain(g);
+    for (const act of ['idle', 'stroll', 'stay', 'phone', 'chat', 'follow']) expect(acts, act).toContain(act);
+    for (const g of ['sit', 'lean', 'phone', 'call', 'talk', 'read', 'sweep']) expect(gestures, g).toContain(g);
+    for (const kind of ['bench', 'view', 'lean', 'sweep', 'counter', 'home']) expect(visited, kind).toContain(kind);
     for (const a of folk) expect(walked.get(a)!, `vecino ${a.id}`).toBeGreaterThan(30);
     // Ni estatuas ni gente que no para.
     expect(still / samples).toBeGreaterThan(0.2);
     expect(still / samples).toBeLessThan(0.8);
     expect(stuck / samples).toBeLessThan(0.02);
-  });
+  }, 20000);
 
   it('de noche se van a casa y por la mañana vuelven', () => {
     const { run, folk, crowd, p } = street();
@@ -101,8 +114,8 @@ describe('Gente de la calle', () => {
     expect(out.length).toBeLessThan(folk.length / 2);
     for (const a of out) expect(crowd.mind(a).traits.owl).toBe(true);
     p.hour = 9;
-    run(5);
-    expect(folk.every((a) => a.active)).toBe(true);
+    run(80);
+    expect(folk.filter((a) => a.active).length).toBeGreaterThan(folk.length * 0.6);
   });
 
   it('ante un disparo cada carácter responde a su manera', () => {
@@ -228,6 +241,74 @@ describe('Gente de la calle', () => {
     // Y al final la calle vuelve a su vida.
     run(40);
     for (const m of [bold, nosy, far]) expect(['flee', 'watch', 'call']).not.toContain(m.act);
+  });
+
+  it('la población se genera sola y sigue al jugador', () => {
+    const { crowd, folk, npcs, p } = street();
+    expect(folk).toHaveLength(PROTOTIPO.population);
+    expect(new Set(folk.map((a) => a.who)).size).toBe(folk.length);
+    // Lejos de todos: se reciclan en gente nueva cerca del jugador, sin que haya más.
+    const who = folk.map((a) => a.who);
+    Object.assign(p, { x: 28, z: 0 });
+    for (const a of folk.slice(0, 5)) a.x = -60;
+    crowd.populate(PROTOTIPO.population, p, 1);
+    expect(npcs.agents.filter((a) => a.resident)).toHaveLength(PROTOTIPO.population);
+    folk.slice(0, 5).forEach((a, i) => {
+      expect(a.who).not.toBe(who[i]);
+      expect(Math.hypot(a.x - p.x, a.z - p.z)).toBeLessThan(62);
+    });
+  });
+
+  it('indica dónde queda la armería, dice la hora y se ofende si lo provocan', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 3, -6);
+    Object.assign(p, { x: 3, z: -5, hour: 17.5 });
+    crowd.questioned(p);
+    expect(a.say?.text).toMatch(/armería.*metros/);
+    expect(a.gesture).toBe('point');
+    crowd.questioned(p);
+    expect(a.say?.text).toBe('Son las 17:30.');
+    crowd.provoked(p);
+    expect(m.act).toBe('avoid');
+    Object.assign(m.traits, { temper: 0.9, brave: 0.9 });
+    crowd.provoked(p);
+    expect(m.act).toBe('confront');
+  });
+
+  it('entrega el dinero una sola vez si lo atracan; el valiente se niega', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a, b] = folk as [NpcAgent, NpcAgent];
+    only(a, b);
+    put(a, 3, -6);
+    put(b, -10, -9.5, { brave: 0.9, temper: 0.9 });
+    Object.assign(p, { x: 3, z: -5 });
+    expect(crowd.robbed(p)).toBe(0);
+    p.weapon = 'gun';
+    expect(crowd.robbed(p)).toBeGreaterThan(4);
+    expect(crowd.robbed(p)).toBe(0);
+    Object.assign(p, { x: -10, z: -8.5 });
+    expect(crowd.robbed(p)).toBe(0);
+    expect(crowd.mind(b).act).toBe('confront');
+  });
+
+  it('espera a que pase el coche y se aparta si le pitan', () => {
+    const { run, crowd, folk, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 0, -7.6);
+    Object.assign(m, { act: 'stroll', target: { x: 0, z: -13.6 } });
+    Object.assign(p, { x: -9, z: -10.5, inCar: true, car: { x: -9, z: -10.5, heading: Math.PI / 2, speed: 6 } });
+    run(1);
+    expect(a.z).toBeGreaterThan(-9.2);
+    p.car = undefined;
+    run(2);
+    expect(a.z).toBeLessThan(-9.2);
+    put(a, 0, -10.5);
+    crowd.honked(-6, -10.5, Math.PI / 2);
+    run(3);
+    expect(Math.abs(a.z + 10.5)).toBeGreaterThan(2);
   });
 
   it('auxilia a quien está en el suelo', () => {

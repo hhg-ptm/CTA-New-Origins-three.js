@@ -1,0 +1,143 @@
+import type { Vec2 } from '../core/geom';
+import type { PathGrid } from '../core/path';
+import { mulberry32 } from '../core/rng';
+import { localToWorld } from '../world/building';
+import { blockColumns } from '../world/structures';
+import { GUNSHOP_CLERK, GUNSHOP_INTERACT } from '../world/gunshop';
+import type { SurfaceKind, ZoneDef } from '../world/zone';
+
+export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home';
+
+/** Sitio en el que la gente hace algo. */
+export interface Spot extends Vec2 {
+  id: string;
+  kind: SpotKind;
+  /** Rumbo al que se mira estando ahí. */
+  face: number;
+  /** Punto libre por el que se llega, si el sitio en sí no se puede pisar. */
+  front?: Vec2;
+}
+
+export interface Landmark extends Vec2 {
+  name: string;
+}
+
+export interface Places {
+  spots: readonly Spot[];
+  /** Puntos de acera y plaza por los que se pasea. */
+  strolls: readonly Vec2[];
+  landmarks: readonly Landmark[];
+}
+
+export interface PlaceWorld {
+  collide(x: number, z: number, radius: number, floor: number): boolean;
+  surfaceAt(x: number, z: number): SurfaceKind;
+  contains(x: number, z: number): boolean;
+}
+
+type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds'>;
+
+/** Radio que se estudia alrededor del jugador. */
+export const SURVEY_M = 60;
+const STROLL_STEP = 2.5;
+
+/**
+ * Busca sitios alrededor de un punto a partir del mapa: nadie los coloca a mano,
+ * salvo bancos y vistas. Va cediendo el paso para repartirse entre fotogramas.
+ */
+export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid, center: Vec2): Generator<void, Places, void> {
+  const near = (p: Vec2, extra = 0): boolean => Math.hypot(p.x - center.x, p.z - center.z) < SURVEY_M + extra;
+  const reach = yield* grid.reach(center, SURVEY_M);
+  const spots: Spot[] = [];
+  const landmarks: Landmark[] = [];
+  const add = (spot: Spot): void => {
+    if (near(spot) && reach(spot.front ?? spot)) spots.push(spot);
+  };
+
+  zone.benches.forEach((b, i) => {
+    const sin = Math.sin(b.angle);
+    const cos = Math.cos(b.angle);
+    const at = (x: number, z: number): Vec2 => ({ x: b.x + x * cos + z * sin, z: b.z - x * sin + z * cos });
+    for (const side of [-0.45, 0.45]) {
+      add({ id: `bench-${i}${side < 0 ? 'a' : 'b'}`, kind: 'bench', face: b.angle, ...at(side, -0.02), front: at(side, 0.62) });
+    }
+  });
+  zone.views.forEach((v, i) => add({ id: `view-${i}`, kind: 'view', x: v.x, z: v.z, face: v.angle }));
+
+  /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. */
+  const lean = (id: string, at: Vec2, nx: number, nz: number): void => {
+    const front = { x: at.x + nx * 0.7, z: at.z + nz * 0.7 };
+    const kind = world.surfaceAt(front.x, front.z);
+    if (kind === 'soil' || kind === 'setts' || world.collide(front.x, front.z, 0.3, 0)) return;
+    add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * 0.27, z: at.z + nz * 0.27, face: Math.atan2(nx, nz), front });
+  };
+  for (const b of zone.buildings) {
+    if (!near({ x: b.x0, z: b.z0 }, 20)) continue;
+    const out = b.doorSide === 'zmax' ? 1 : -1;
+    const frontZ = b.doorSide === 'zmax' ? b.z0 + b.d : b.z0;
+    const door = b.x0 + 1.6;
+    const inside = localToWorld(b, door, frontZ - out * 1.7);
+    const step = localToWorld(b, door, frontZ + out * 0.8);
+    const facing = Math.atan2(step.x - inside.x, step.z - inside.z);
+    if (b.kind === 'gunshop') {
+      const at = localToWorld(b, b.x0 + GUNSHOP_INTERACT.x, b.z0 + GUNSHOP_INTERACT.z + 0.75);
+      const clerk = localToWorld(b, b.x0 + GUNSHOP_CLERK.x, b.z0 + GUNSHOP_CLERK.z);
+      add({ id: `counter-${b.id}`, kind: 'counter', ...at, face: Math.atan2(clerk.x - at.x, clerk.z - at.z) });
+    } else {
+      add({ id: `home-${b.id}`, kind: 'home', ...inside, face: facing });
+    }
+    add({ id: `sweep-${b.id}`, kind: 'sweep', ...step, face: facing + 0.7 });
+    if (b.name) landmarks.push({ name: `la ${b.name.toLowerCase()}`, ...step });
+    // Entre los huecos que pone `Building` en cada cara.
+    const faces = [[b.x0 + (2.2 + b.w * 0.66) / 2, frontZ, 0, out], [b.x0 + b.w * 0.2 + 2.4, frontZ - out * b.d, 0, -out],
+      [b.x0, b.z0 + b.d * 0.45 + 2.1, -1, 0], [b.x0 + b.w, b.z0 + b.d * 0.45 + 2.1, 1, 0]] as const;
+    faces.forEach(([x, z, nx, nz], side) => {
+      const at = localToWorld(b, x, z);
+      const ahead = localToWorld(b, x + nx, z + nz);
+      lean(`${b.id}-${side}`, at, ahead.x - at.x, ahead.z - at.z);
+    });
+    yield;
+  }
+  for (const { id, poly } of zone.blocks) {
+    if (!near(poly[0]!, 30)) continue;
+    const mid = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
+    poly.forEach((a, edge) => {
+      const b = poly[(edge + 1) % poly.length]!;
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      let nx = (b.z - a.z) / length;
+      let nz = -(b.x - a.x) / length;
+      if ((mid.x - a.x) * nx + (mid.z - a.z) * nz > 0) [nx, nz] = [-nx, -nz];
+      const columns = blockColumns(length);
+      for (let c = 1; c < columns; c += 1) {
+        const k = c / columns;
+        lean(`${id}-${edge}-${c}`, { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }, nx, nz);
+      }
+    });
+    yield;
+  }
+
+  const strolls: Vec2[] = [];
+  const rnd = mulberry32(11);
+  const { bounds } = zone;
+  const x0 = Math.max(bounds.x0, center.x - SURVEY_M);
+  const x1 = Math.min(bounds.x1, center.x + SURVEY_M);
+  const z1 = Math.min(bounds.z1, center.z + SURVEY_M);
+  for (let z = Math.max(bounds.z0, center.z - SURVEY_M); z < z1; z += STROLL_STEP) {
+    for (let x = x0; x < x1; x += STROLL_STEP) {
+      const p = { x: x + rnd() * 1.4, z: z + rnd() * 1.4 };
+      const kind = world.surfaceAt(p.x, p.z);
+      if ((kind === 'slabs' || kind === 'paving') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0) && reach(p)) strolls.push(p);
+    }
+    yield;
+  }
+  return { spots, strolls, landmarks };
+}
+
+/** Lo mismo, de una vez (al cargar y en las pruebas). */
+export function findPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid, center: Vec2): Places {
+  const work = surveyPlaces(zone, world, grid, center);
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}

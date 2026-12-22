@@ -85,6 +85,34 @@ export class PathGrid {
     return best;
   }
 
+  /** Zona a la que se llega a pie desde un punto. Cede el paso cada pocas celdas. */
+  *reach(from: Vec2, radius: number): Generator<void, (p: Vec2) => boolean, void> {
+    const seen = new Uint8Array(this.cols * this.rows);
+    const start = this.near(from);
+    const queue = start < 0 ? [] : [start];
+    if (start >= 0) seen[start] = 1;
+    for (let head = 0; head < queue.length; head += 1) {
+      const cell = queue[head]!;
+      const cx = cell % this.cols;
+      const cz = Math.floor(cell / this.cols);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const x = cx + dx;
+        const z = cz + dz;
+        if (x < 0 || z < 0 || x >= this.cols || z >= this.rows) continue;
+        const next = z * this.cols + x;
+        if (seen[next] || !this.free(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
+        if (Math.hypot(this.x(next) - from.x, this.z(next) - from.z) > radius) continue;
+        seen[next] = 1;
+        queue.push(next);
+      }
+      if (head % 32 === 31) yield;
+    }
+    return (p) => {
+      const cell = this.near(p);
+      return cell >= 0 && seen[cell] === 1 && Math.hypot(this.x(cell) - p.x, this.z(cell) - p.z) < 0.7;
+    };
+  }
+
   /** ¿Se puede ir en línea recta sin tropezar? */
   straight(a: Vec2, b: Vec2): boolean {
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
@@ -204,6 +232,8 @@ export class Walker {
       this.goalZ = to.z;
     }
     const { path } = this;
+    // En el último tramo sigue al destino si se mueve, sin esperar al próximo cálculo.
+    if (path.length === 1 && moved < 2) path[0] = { x: to.x, z: to.z };
     while (path.length > 1 && Math.hypot(path[0]!.x - from.x, path[0]!.z - from.z) < 0.45) path.shift();
     // Ataja al punto más lejano al que se llega en línea recta.
     for (const ahead of [8, 4, 2]) {

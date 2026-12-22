@@ -89,13 +89,21 @@ ortográfica) ya no existe.
 
 ### Peatones
 
-- Diez vecinos, cada uno con su carácter (valor, genio, curiosidad, ganas de hablar, si
-  trasnocha), decidido por su número (`src/game/mind.ts`). Frases en `src/game/lines.ts`.
-- Rutina: pasean, se sientan, miran las vistas, usan el teléfono y charlan por turnos. De
-  noche casi todos se van a casa por las bocacalles.
+- Catorce vecinos a la vez. Un número decide el carácter (`src/game/persona.ts`) y el
+  aspecto (`src/render/citizens.ts`) de cada uno: hay mayores y gente que sale a correr.
+- **Preparado para una ciudad mayor:** `Crowd.populate` mantiene `population` vecinos alrededor
+  del jugador y recicla a los que quedan a más de 62 m. Los sitios los busca `places.ts` en el
+  mapa (portales, fachadas, aceras, mostradores), 1 ms por fotograma. A mano solo van bancos y vistas.
+- Una actividad nueva es una línea en `ACTIVITIES` (`src/game/mind.ts`), con su gesto y su objeto
+  (`src/game/props.ts`).
+- Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
+  puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
+  casi todos se recogen.
+- El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), atracar con un arma (`F`) y
+  tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
 - Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
   las manos, huir con destino, auxiliar a un caído o devolver los golpes.
-- Recuerdan un delito unos dos minutos y medio, y los empujones algo menos. `G` saluda.
+- Recuerdan un delito unos dos minutos y medio, y los empujones algo menos.
 - **La policía ya no lo sabe todo al momento:** o lo ve un agente, o un testigo tiene que
   llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
 - Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
@@ -123,9 +131,9 @@ normal ni en un equipo más modesto.
 Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
 No se ha medido con cuatro.
 
-Con diez peatones huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máximo.
+Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máximo.
 
-74 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+78 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
 `docs/evidence/armas/`, `docs/evidence/policia-atropellos/` y `docs/evidence/peatones/`.
 
 ## Problemas conocidos
@@ -134,8 +142,9 @@ Con diez peatones huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máxim
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Faltan animaciones de salto y de arranque o frenada a pie.
-- Los peatones hablan solo por escrito, no suben a plantas altas ni entran en las casas, y
-  no llevan objetos aparte del teléfono.
+- Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
+  de casa desaparecen si nadie los ve.
+- El reciclado de vecinos lejanos está probado con pruebas, no en un mapa grande de verdad.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.

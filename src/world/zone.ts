@@ -23,7 +23,10 @@ export interface ZoneDef {
   lamps: readonly Vec2[];
   benches: readonly (Vec2 & { angle: number })[];
   trees: readonly TreeDef[];
+  /** Puestos fijos: policía de ronda y dependientes. */
   npcs: readonly NpcSpawn[];
+  /** Vecinos que hay a la vez alrededor del jugador, vivan donde vivan. */
+  population: number;
   /** Sitios con algo que mirar: la gente se para ahí un rato. */
   views: readonly (Vec2 & { angle: number })[];
   /** Bocacalles por las que llegan los refuerzos de la policía. */

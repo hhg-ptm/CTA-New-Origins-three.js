@@ -280,6 +280,15 @@ export const RECIPES = {
     burst(out, rnd, { decay: 0.04, gain: 1.3, from: 1000, to: 260 });
     clank(out, rnd, 0.01, 280, 0.06, 0.5);
   }),
+  horn: make(0.62, 0.7, 1.8, (out) => {
+    // Dos bocinas a una tercera, con el timbre áspero de un claxon viejo.
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      const on = Math.min(1, t / 0.012, (0.6 - t) / 0.05);
+      if (on <= 0) continue;
+      for (const hz of [392, 494]) for (let k = 1; k <= 6; k += 1) out[i]! += (Math.sin(TAU * hz * k * t + k) / k) * 0.4 * on;
+    }
+  }),
   whistle: make(0.95, 0.5, 1, (out, rnd) => {
     // Silbato con bolita: dos tonos muy juntos que trinan.
     const filter = new Filter(4);
