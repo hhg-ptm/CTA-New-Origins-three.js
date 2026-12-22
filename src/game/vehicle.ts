@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { LiteCar } from '../render/liteCar';
+import { noLivery, withLivery, type Livery } from '../render/livery';
+import { mist } from '../render/mist';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { CAR_MODELS, type CarKind, type CarModel } from './carModels';
 
@@ -98,6 +100,10 @@ export class Vehicle {
   /** Intermitentes de los dos lados: avisa de que maniobra. */
   hazard = false;
   private blink = 0;
+  /** Luces de emergencia: apagadas, solo destellos o en persecución. */
+  beacons = false;
+  private flicker = 0;
+  private readonly beaconMats: (THREE.MeshStandardMaterial | undefined)[] = [];
   private indicator: THREE.MeshStandardMaterial | null = null;
   private steering: THREE.Object3D | null = null;
   private lite: LiteCar | null = null;
@@ -116,7 +122,7 @@ export class Vehicle {
   }
 
   /** Carrocería y ruedas del `.glb` de su modelo (tools/create_car.py). */
-  attachModel(source: THREE.Object3D, paint: number): void {
+  attachModel(source: THREE.Object3D, paint: number, livery: Livery = noLivery()): void {
     const model = source.clone(true);
     const own = new Map<string, THREE.Material>();
     model.traverse((node) => {
@@ -125,7 +131,12 @@ export class Vehicle {
       let material = own.get(original.name) as THREE.MeshStandardMaterial | undefined;
       if (!material) {
         material = original.clone();
-        if (original.name === 'Paint') material.color.set(paint);
+        if (original.name === 'Paint') {
+          material.color.set(paint);
+          withLivery(material, livery, mist);
+        }
+        if (original.name === 'BeaconL') this.beaconMats[0] = material;
+        if (original.name === 'BeaconR') this.beaconMats[1] = material;
         material.envMapIntensity = original.name === 'Glass' ? 0.8 : original.name === 'Interior' || original.name === 'Seat' ? 0.9 : 1.5;
         if (original.name === 'Indicator') this.indicator = material;
         // Por una luna solo se ve una cara: dibujarla dos veces no aporta nada.
@@ -150,7 +161,7 @@ export class Vehicle {
       wheel.userData.height = wheel.position.y;
     }
     model.add(this.body);
-    this.lite = new LiteCar(this.body, this.wheels, new THREE.Color(paint), own.get('Glass') ?? null);
+    this.lite = new LiteCar(this.body, this.wheels, new THREE.Color(paint), own.get('Glass') ?? null, livery);
     this.root.add(model);
   }
 
@@ -197,7 +208,7 @@ export class Vehicle {
 
   /** Como nuevo y en su sitio. */
   renew(at: { x: number; z: number; heading: number }): void {
-    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false });
+    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, beacons: false });
     this.flat.fill(false);
   }
 
@@ -285,10 +296,10 @@ export class Vehicle {
     return at;
   }
 
-  /** Sitio libre para bajarse: la puerta del conductor, la otra, detrás o delante. */
-  doorway(world: CollisionWorld): { x: number; z: number } | null {
-    const sideX = Math.cos(this.heading) * 1.7;
-    const sideZ = -Math.sin(this.heading) * 1.7;
+  /** Sitio libre para bajarse: la puerta del conductor (o la del copiloto), la otra, detrás o delante. */
+  doorway(world: CollisionWorld, right = false): { x: number; z: number } | null {
+    const sideX = Math.cos(this.heading) * (right ? -1.7 : 1.7);
+    const sideZ = -Math.sin(this.heading) * (right ? -1.7 : 1.7);
     const candidates = [
       { x: this.x + sideX, z: this.z + sideZ },
       { x: this.x - sideX, z: this.z - sideZ },
@@ -398,6 +409,7 @@ export class Vehicle {
       this.indicator.emissiveIntensity = lit ? 2.4 : 0;
       this.lite?.flash(lit ? 1 : 0);
     }
+    this.flashBeacons(dt);
     this.slump(dt);
     const t = 1 - Math.exp(-7 * dt);
     this.leanPitch += (clamp(-accel * 0.006, -0.045, 0.045) - this.leanPitch) * t;
@@ -409,6 +421,18 @@ export class Vehicle {
     const thump = this.flat.some(Boolean) ? Math.abs(Math.sin(roll)) * 0.012 * Math.min(1, Math.abs(this.speed)) : 0;
     this.body.rotation.set(this.leanPitch + this.sag.pitch + Math.sin(roll * 6.5) * 0.008 * shake, 0, this.leanRoll + this.sag.roll);
     this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake + thump - this.sag.drop;
+  }
+
+  /** Dos destellos en un lado y dos en el otro. */
+  private flashBeacons(dt: number): void {
+    if (this.beaconMats.length === 0) return;
+    this.flicker = this.beacons && !this.wrecked ? (this.flicker + dt) % 0.7 : -1;
+    const lit = [0, 0.35].map((from) => (this.flicker >= from && this.flicker < from + 0.3 && (this.flicker - from) % 0.12 < 0.075 ? 1 : 0));
+    this.beaconMats.forEach((material, i) => {
+      material?.emissive.setHex(lit[i] ? 0x2459ff : 0x000000);
+      if (material) material.emissiveIntensity = lit[i]! * 5;
+    });
+    this.lite?.beacon(lit[0]!, lit[1]!);
   }
 
   /** Se hunde por la esquina de cada rueda sin aire. */

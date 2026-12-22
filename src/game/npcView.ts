@@ -268,7 +268,7 @@ export class NpcView {
     visual.seated = true;
     visual.healthBar.visible = false;
     car.root.updateWorldMatrix(true, false);
-    car.root.localToWorld(visual.root.position.copy(car.seat));
+    car.root.localToWorld(visual.root.position.copy(car.seat).setX(agent.mate ? -car.seat.x : car.seat.x));
     visual.root.quaternion.copy(car.root.quaternion);
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);
@@ -276,10 +276,10 @@ export class NpcView {
     }
     for (const name of BONES) this.bone(visual, name, 0);
     this.bone(visual, 'TorsoPivot', 0.12);
-    this.bone(visual, 'HeadPivot', -0.1, car.steerAngle * 0.6);
+    this.bone(visual, 'HeadPivot', -0.1, agent.mate ? 0 : car.steerAngle * 0.6);
     for (const side of ['Left', 'Right'] as const) {
       const s = side === 'Left' ? 1 : -1;
-      const turn = s * car.steerAngle * 0.3;
+      const turn = agent.mate ? 0 : s * car.steerAngle * 0.3;
       this.bone(visual, `Leg${side}`, 1.72);
       this.bone(visual, `Knee${side}`, -0.55);
       this.bone(visual, `Foot${side}`, -0.75);

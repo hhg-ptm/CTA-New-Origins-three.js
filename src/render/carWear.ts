@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Livery } from './livery';
 import { mist } from './mist';
 
 /** Impactos que se recuerdan en cada luna; con uno más, se viene abajo. */
@@ -24,6 +25,7 @@ interface Sheet {
 interface Tint {
   material: THREE.MeshStandardMaterial;
   color: THREE.Color;
+  livery: number;
   rough: number;
   metal: number;
 }
@@ -127,7 +129,7 @@ export class CarWear {
       if (node.name.startsWith('Lamp')) this.lamps.set(node, material);
       if (!seen.has(material)) {
         seen.add(material);
-        this.tints.push({ material, color: material.color.clone(), rough: material.roughness, metal: material.metalness });
+        this.tints.push({ material, color: material.color.clone(), livery: (material.userData.livery as Livery | undefined)?.amount.value ?? 0, rough: material.roughness, metal: material.metalness });
       }
     });
     body.traverse((node) => {
@@ -224,6 +226,8 @@ export class CarWear {
   burnOut(): void {
     for (const { material } of this.tints) {
       material.color.set(material.name === 'Chrome' || material.name === 'Rim' ? 0x37302b : 0x14110f);
+      const livery = material.userData.livery as Livery | undefined;
+      if (livery) livery.amount.value *= 0.12;
       material.roughness = 0.95;
       material.metalness = 0.1;
     }
@@ -236,7 +240,8 @@ export class CarWear {
 
   /** Vuelve al estado de fábrica. */
   repair(): void {
-    for (const { material, color, rough, metal } of this.tints) {
+    for (const { material, color, rough, metal, livery } of this.tints) {
+      if (material.userData.livery) (material.userData.livery as Livery).amount.value = livery;
       material.color.copy(color);
       material.roughness = rough;
       material.metalness = metal;

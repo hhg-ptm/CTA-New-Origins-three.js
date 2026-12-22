@@ -52,6 +52,8 @@ export interface NpcAgent {
   strikes?: number;
   /** Coche que conduce: va sentado al volante. */
   seat?: Vehicle | undefined;
+  /** Va en el asiento de al lado. */
+  mate?: boolean | undefined;
   /** Coche propio, lo lleve puesto o no. */
   car?: Vehicle | undefined;
   /** Reloj común de un grupo: quienes hacen el mismo gesto van a la vez. */
@@ -180,7 +182,10 @@ export class NpcManager {
   /** Repone a todos los caídos (tras una detención o el hospital). */
   replaceFallen(): void {
     for (const a of [...this.agents]) {
-      if (a.temporary) this.remove(a);
+      if (a.temporary) {
+        a.active = false;
+        this.remove(a);
+      }
       else if (!a.alive) this.replace(a);
     }
   }

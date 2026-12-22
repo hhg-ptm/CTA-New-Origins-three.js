@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LIVERY_FRAGMENT, LIVERY_VERTEX, type Livery } from './livery';
 import { mist } from './mist';
 
 /** Piezas fundidas de un modelo; las comparten todos los coches iguales. */
@@ -9,6 +10,9 @@ interface Parts {
   shade: number;
   glass: THREE.BufferGeometry | null;
 }
+
+/** Piezas que cambian de color o se encienden: se marcan en cada vértice. */
+const ROLES: Record<string, number> = { Indicator: 1, BeaconL: 2, BeaconR: 3, Rim: 4 };
 
 const cache = new WeakMap<THREE.BufferGeometry, Parts>();
 
@@ -29,7 +33,7 @@ function bake(mesh: THREE.Mesh, inverse: THREE.Matrix4, finish: boolean): THREE.
   for (let i = 0; i < count; i += 1) {
     if (name === 'Paint') tint.fill(1, i * 3, i * 3 + 3);
     else color.toArray(tint, i * 3);
-    coat.set([roughness, metalness, name === 'Paint' ? 1 : 0, name === 'Indicator' ? 1 : 0], i * 4);
+    coat.set([roughness, metalness, name === 'Paint' ? 1 : 0, ROLES[name] ?? 0], i * 4);
   }
   out.setAttribute('color', new THREE.BufferAttribute(tint, 3));
   out.setAttribute('aCoat', new THREE.BufferAttribute(coat, 4));
@@ -62,25 +66,35 @@ function partsOf(root: THREE.Object3D, meshes: readonly THREE.Mesh[]): Parts {
 export class LiteCar {
   private readonly lite: THREE.Mesh[] = [];
   private readonly full: THREE.Mesh[] = [];
-  private readonly blink = { value: 0 };
+  /** Intermitentes y las dos mitades del puente de luces. */
+  private readonly blink = { value: new THREE.Vector3() };
+  private readonly rim = { value: new THREE.Color(0xffffff) };
+  /** Aspereza y metalizado de la pintura; −1 deja los del modelo. */
+  private readonly coat = { value: new THREE.Vector2(-1, -1) };
   private readonly material: THREE.MeshStandardMaterial;
 
-  constructor(body: THREE.Object3D, wheels: readonly THREE.Object3D[], paint: THREE.Color, private readonly glass: THREE.Material | null) {
+  constructor(body: THREE.Object3D, wheels: readonly THREE.Object3D[], private readonly paint: THREE.Color, private readonly glass: THREE.Material | null, livery: Livery) {
     const tint = { value: paint };
     this.material = new THREE.MeshStandardMaterial({ name: 'Shell', vertexColors: true, side: THREE.DoubleSide });
     this.material.customProgramCacheKey = () => 'car-shell';
     this.material.onBeforeCompile = (shader) => {
       mist(shader);
-      Object.assign(shader.uniforms, { uPaint: tint, uBlink: this.blink });
+      Object.assign(shader.uniforms, { uPaint: tint, uBlink: this.blink, uRim: this.rim, uCoat: this.coat, uLivery: livery.map, uLiveryOn: livery.amount });
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aCoat;\nvarying vec4 vCoat;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoat = aCoat;');
+        .replace('#include <common>', '#include <common>\nattribute vec4 aCoat;\nvarying vec4 vCoat;\n' + LIVERY_VERTEX.pars)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoat = aCoat;\n' + LIVERY_VERTEX.main);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec4 vCoat;\nuniform vec3 uPaint;\nuniform float uBlink;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(1.0), uPaint, vCoat.z);')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vCoat.x;')
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vCoat.y;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.254, 0.012) * uBlink * vCoat.w;');
+        .replace('#include <common>', '#include <common>\nvarying vec4 vCoat;\nuniform vec3 uPaint;\nuniform vec3 uBlink;\nuniform vec3 uRim;\nuniform vec2 uCoat;\n' + LIVERY_FRAGMENT.pars)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+if (vCoat.z > 0.5) {
+  ${LIVERY_FRAGMENT.main}
+  diffuseColor.rgb = mix(diffuseColor.rgb * uPaint, livery.rgb, livery.a);
+} else if (vCoat.w > 3.5) diffuseColor.rgb *= uRim;`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vCoat.z > 0.5 && uCoat.x >= 0.0 ? uCoat.x : vCoat.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vCoat.z > 0.5 && uCoat.y >= 0.0 ? uCoat.y : vCoat.y;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+if (vCoat.w > 0.5 && vCoat.w < 1.5) totalEmissiveRadiance += vec3(1.0, 0.254, 0.012) * uBlink.x;
+else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1, 1.0) * (vCoat.w < 2.5 ? uBlink.y : uBlink.z);`);
     };
     this.fuse(body);
     for (const wheel of wheels) this.fuse(wheel);
@@ -115,6 +129,19 @@ export class LiteCar {
 
   /** Intermitentes, 0..1. */
   flash(level: number): void {
-    this.blink.value = level * 2.4;
+    this.blink.value.x = level * 2.4;
+  }
+
+  /** Puente de luces: mitad izquierda y derecha, 0..1. */
+  beacon(left: number, right: number): void {
+    this.blink.value.y = left * 5;
+    this.blink.value.z = right * 5;
+  }
+
+  /** Pintura y llantas; `rough` y `metal` a −1 dejan el acabado de serie. */
+  finish(paint: THREE.Color, rough: number, metal: number, rim: THREE.Color): void {
+    this.paint.copy(paint);
+    this.coat.value.set(rough, metal);
+    this.rim.value.copy(rim);
   }
 }
