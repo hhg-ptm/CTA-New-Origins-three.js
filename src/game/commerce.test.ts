@@ -16,6 +16,7 @@ import { Wallet } from './economy';
 import { GARMENTS, HAIRCUTS, STARTING_GARMENTS } from './style';
 import { CARS_ON_SALE, resale, stock, UPGRADES } from './tuning';
 import { Vehicle } from './vehicle';
+import { SHOP_PLAN } from '../world/shops';
 
 const offer = (tabs: ShopTab[], id: string): Offer => tabs.flatMap((t) => t.offers()).find((o) => o.id === id)!;
 const closetOf = (): Closet => ({ outfit: { shirt: 0xb3a284, pants: 0x4b5160, hair: 0x5a3d2a, skin: 0xffffff, beard: true, boots: 0xffffff }, owned: new Set(STARTING_GARMENTS), show() {} });
@@ -116,7 +117,8 @@ describe('calle comercial', () => {
   it('se puede llegar a cada mostrador, y el coche entra en la plaza del taller', () => {
     for (const id of [8, 9]) {
       const shop = world.buildings.find((b) => b.def.id === id)!;
-      const front = { x: shop.def.x0 + 1.55, z: shop.def.z0 + 2.75 };
+      const { client } = SHOP_PLAN[id === 8 ? 'clothes' : 'barber'];
+      const front = { x: shop.def.x0 + client.x, z: shop.def.z0 + client.z };
       expect(world.shopAt(front.x, front.z, 0)).toBe(shop);
       expect(world.collide(front.x, front.z, 0.24, 0)).toBe(false);
     }

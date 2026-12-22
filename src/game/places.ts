@@ -3,7 +3,7 @@ import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
 import { localToWorld } from '../world/building';
 import { blockColumns } from '../world/structures';
-import { isShop, SHOP_CLERK, SHOP_INTERACT } from '../world/shops';
+import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
 import type { SurfaceKind, ZoneDef } from '../world/zone';
 
 export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home';
@@ -77,13 +77,14 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     if (!near({ x: b.x0, z: b.z0 }, 20)) continue;
     const out = b.doorSide === 'zmax' ? 1 : -1;
     const frontZ = b.doorSide === 'zmax' ? b.z0 + b.d : b.z0;
-    const door = b.x0 + 1.6;
+    const door = b.x0 + doorOf(b.kind) + DOOR_WIDTH / 2;
     const inside = localToWorld(b, door, frontZ - out * 1.7);
     const step = localToWorld(b, door, frontZ + out * 0.8);
     const facing = Math.atan2(step.x - inside.x, step.z - inside.z);
     if (isShop(b.kind)) {
-      const at = localToWorld(b, b.x0 + SHOP_INTERACT.x, b.z0 + SHOP_INTERACT.z + 0.75);
-      const clerk = localToWorld(b, b.x0 + SHOP_CLERK.x, b.z0 + SHOP_CLERK.z);
+      const plan = SHOP_PLAN[b.kind];
+      const at = localToWorld(b, b.x0 + plan.client.x, b.z0 + plan.client.z);
+      const clerk = localToWorld(b, b.x0 + plan.clerk.x, b.z0 + plan.clerk.z);
       add({ id: `counter-${b.id}`, kind: 'counter', ...at, face: Math.atan2(clerk.x - at.x, clerk.z - at.z) });
     } else {
       add({ id: `home-${b.id}`, kind: 'home', ...inside, face: facing });
@@ -94,6 +95,8 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     const faces = [[b.x0 + (2.2 + b.w * 0.66) / 2, frontZ, 0, out], [b.x0 + b.w * 0.2 + 2.4, frontZ - out * b.d, 0, -out],
       [b.x0, b.z0 + b.d * 0.45 + 2.1, -1, 0], [b.x0 + b.w, b.z0 + b.d * 0.45 + 2.1, 1, 0]] as const;
     faces.forEach(([x, z, nx, nz], side) => {
+      // Delante de un escaparate no se apoya nadie.
+      if (side === 0 && isShop(b.kind)) return;
       const at = localToWorld(b, x, z);
       const ahead = localToWorld(b, x + nx, z + nz);
       lean(`${b.id}-${side}`, at, ahead.x - at.x, ahead.z - at.z);

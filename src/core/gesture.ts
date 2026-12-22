@@ -4,7 +4,7 @@ import type { BoneName } from './gait';
 export type Gesture =
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
   | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella'
-  | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
+  | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips';
 
 export interface GesturePose {
@@ -233,6 +233,29 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
       const u = Math.sin(Math.min(1, strike) * Math.PI);
       return { drop: 0, bones: { ArmRight: [0.4 + 1.1 * u, -0.2, 0], ElbowRight: [0.9 - 0.7 * u, 0, 0], TorsoPivot: [-0.16 * u, 0.3 * u, 0] } };
     }
+    case 'tipsy': {
+      // Se le va el cuerpo a un lado y los brazos lo compensan tarde.
+      const w = Math.sin(t * 1.9);
+      const late = Math.sin(t * 1.9 - 0.9);
+      return {
+        drop: 0.02,
+        bones: {
+          TorsoPivot: [-0.12 + 0.1 * Math.sin(t * 1.3), 0.12 * late, 0.2 * w], HeadPivot: [-0.18 + 0.08 * late, 0.1 * w, -0.16 * late],
+          ArmLeft: [0.25 + 0.2 * late, 0, 0.35 + 0.25 * w], ArmRight: [0.2 - 0.2 * late, 0, -0.35 + 0.25 * w], ElbowLeft: [0.5, 0, 0], ElbowRight: [0.6, 0, 0],
+        },
+      };
+    }
+    case 'pry': {
+      // Encorvado sobre la cerradura, con las dos manos juntas.
+      const jig = Math.sin(t * 14) * (Math.sin(t * 1.7) > -0.3 ? 1 : 0);
+      return {
+        drop: 0.1,
+        bones: {
+          ...LEGS(0.5, -0.85, 0.35, 0.06), TorsoPivot: [-0.38, 0.02 * slow, 0], HeadPivot: [-0.12, 0.05 * slow, 0],
+          ArmLeft: [0.75, 0.3, 0], ArmRight: [0.75 + 0.04 * jig, -0.3, 0], ElbowLeft: [0.95, 0, 0], ElbowRight: [0.95 - 0.07 * jig, 0, 0],
+        },
+      };
+    }
     case 'umbrella':
       return { drop: 0, bones: { ArmRight: [0.95 + 0.03 * slow, 0, -0.05], ElbowRight: [0.85, 0, 0] } };
     case 'guard': {
@@ -250,4 +273,4 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
 }
 
 /** Gestos que necesitan las piernas: no se pueden hacer andando. */
-export const STILL_GESTURES: ReadonlySet<Gesture> = new Set(['throw', 'kick', 'squat', 'twist', 'wipe', 'till', 'guitar', 'sit', 'lean', 'sweep', 'stretch', 'read', 'cower', 'kneel', 'guard']);
+export const STILL_GESTURES: ReadonlySet<Gesture> = new Set(['pry', 'throw', 'kick', 'squat', 'twist', 'wipe', 'till', 'guitar', 'sit', 'lean', 'sweep', 'stretch', 'read', 'cower', 'kneel', 'guard']);

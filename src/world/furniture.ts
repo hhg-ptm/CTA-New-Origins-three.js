@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { FLOOR_M, WALL_THICK } from '../config';
+import { FLOOR_M } from '../config';
 import { mulberry32, pick } from '../core/rng';
 import { roundedBox } from '../render/roundedBox';
 import type { Materials } from '../render/materials';
-import type { AbRect, BuildingDef, StairSpec } from './building';
+import type { AbRect, BuildingDef } from './building';
 import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, cushion, lathe } from './kit';
 import { furnishShop, type Commit } from './shopfit';
-import { isShop, SHOP_WALL } from './shops';
+import { isShop } from './shops';
 
 const SOFA_COLORS = [0x4c5d6b, 0x6b4e43, 0x4f6152, 0x5d5368] as const;
 const BED_COLORS = [0x456078, 0x734b4b, 0x4d6b57, 0x6b6047] as const;
@@ -17,10 +17,12 @@ export interface FurnishContext {
   def: BuildingDef;
   floor: number;
   baseY: number;
-  splitX: number;
-  doorZ0: number;
-  doorZ1: number;
-  stairs: readonly StairSpec[];
+  /** Una sala en los locales; oeste y este en las casas. */
+  rooms: readonly AbRect[];
+  /** Lo que no se puede invadir: puertas, tabiques y escaleras. */
+  clear: readonly AbRect[];
+  /** Aquí se apunta lo que no ha cabido en un local. */
+  missed: string[];
   /** Cuelga algo del muro que tiene detrás, para que se quite con él. */
   hang?(item: THREE.Object3D): void;
 }
@@ -33,63 +35,19 @@ interface PlacedItem {
 /**
  * Amuebla una planta respetando escaleras, huecos de forjado y puertas.
  * Devuelve los colliders sólidos añadidos para integrarlos en la colisión
- * de la planta.
+ * de la planta. Sin `group` solo los calcula, sin construir ni una malla.
  */
 export function furnishFloor(
-  group: THREE.Group,
+  group: THREE.Group | null,
   mats: Materials,
   ctx: FurnishContext,
 ): AbRect[] {
-  const { def, floor, baseY, splitX, doorZ0, doorZ1, stairs } = ctx;
+  const { def, floor, baseY, clear: keepClear } = ctx;
   const rnd = mulberry32(def.id * 977 + floor * 131 + 17);
-
-  const X0 = def.x0 + WALL_THICK * 0.5 + 0.04;
-  const X1 = def.x0 + def.w - WALL_THICK * 0.5 - 0.04;
-  const Z0 = def.z0 + WALL_THICK * 0.5 + 0.04;
-  const Z1 = def.z0 + def.d - WALL_THICK * 0.5 - 0.04;
-
-  const westMaxX = splitX - WALL_THICK * 0.5 - 0.04;
-  const eastMinX = splitX + WALL_THICK * 0.5 + 0.04;
-
-  // Zonas reservadas que nunca debe invadir ningún mueble.
-  const keepClear: AbRect[] = [];
-
-  // Puerta de calle en planta baja.
-  if (floor === 0) {
-    const doorX0 = def.x0 + 1.0;
-    const doorX1 = doorX0 + 1.2;
-    if (def.doorSide === 'zmax') {
-      keepClear.push({ x0: doorX0 - 0.35, x1: doorX1 + 0.35, z0: Z1 - 1.35, z1: Z1 + 0.2 });
-    } else {
-      keepClear.push({ x0: doorX0 - 0.35, x1: doorX1 + 0.35, z0: Z0 - 0.2, z1: Z0 + 1.35 });
-    }
-  }
-
-  if (floor === 0 && isShop(def.kind)) {
-    // Local diáfano: solo queda el tabique de la escalera.
-    keepClear.push({ x0: splitX - WALL_THICK / 2, x1: splitX + WALL_THICK / 2, z0: Z0, z1: def.z0 + SHOP_WALL });
-  } else {
-    // Puerta interior entre zona oeste y este.
-    keepClear.push({
-      x0: splitX - 1.05,
-      x1: splitX + 1.05,
-      z0: doorZ0 - 0.35,
-      z1: doorZ1 + 0.35,
-    });
-  }
-
-  // Escalera que sube desde esta planta y hueco que llega desde abajo.
-  for (const s of stairs) {
-    if (s.level === floor || s.level === floor - 1) {
-      keepClear.push({
-        x0: s.xa - 0.35,
-        // En el local, el tabique ya separa la escalera del rincón de al lado.
-        x1: floor === 0 && isShop(def.kind) ? splitX : s.xb + 0.85,
-        z0: s.z0 - 0.3,
-        z1: s.z1 + 0.3,
-      });
-    }
-  }
+  const westRoom = ctx.rooms[0]!;
+  const eastRoom = ctx.rooms[1] ?? westRoom;
+  const { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 } = westRoom;
+  const { x0: eastMinX, x1: X1 } = eastRoom;
 
   const placed: PlacedItem[] = [];
   const woodColor = pick(rnd, WOOD_COLORS);
@@ -118,6 +76,8 @@ export function furnishFloor(
   const commit: Commit = (cx, cz, w, d, solid, build, bounds) => {
     const rect: AbRect = { x0: cx - w / 2, x1: cx + w / 2, z0: cz - d / 2, z1: cz + d / 2 };
     if (!canPlace(rect, bounds)) return false;
+    placed.push({ rect, solid });
+    if (!group) return true;
     const itemGroup = new THREE.Group();
     itemGroup.position.set(cx, baseY, cz);
     build(itemGroup);
@@ -128,7 +88,6 @@ export function furnishFloor(
       }
     });
     group.add(itemGroup);
-    placed.push({ rect, solid });
     return true;
   };
   /** Cuadros, carteles y espejos: planos, sin estorbar el paso y pegados a un muro. */
@@ -137,11 +96,8 @@ export function furnishFloor(
     ctx.hang?.(root);
   }, bounds);
 
-  const westRoom: AbRect = { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 };
-  const eastRoom: AbRect = { x0: eastMinX, x1: X1, z0: Z0, z1: Z1 };
-
   if (isShop(def.kind)) {
-    furnishShop(floor, def.kind, mats, { def, splitX, room: { x0: X0, x1: X1, z0: Z0, z1: Z1 }, west: westRoom, east: eastRoom, commit, hang, missed: (group.userData.missed = []) });
+    furnishShop(floor, def.kind, mats, { def, room: westRoom, commit, hang, missed: ctx.missed });
   } else if (floor === 0) {
     // --------------------------------------------------------- Planta baja
     // Salón en la zona oeste: la alfombra va antes para que quede debajo.
@@ -163,58 +119,28 @@ export function furnishFloor(
     commit(X1 - 0.34, Z0 + 0.35, 0.64, 0.64, true, (g) => buildFridge(g, mats), eastRoom);
     const counterW = Math.max(1.0, X1 - eastMinX - 0.82);
     commit(eastMinX + counterW / 2 + 0.04, Z0 + 0.32, counterW, 0.58, true, (g) => buildKitchenCounter(g, mats, counterW, woodColor), eastRoom);
-    commit(eastCenterX + 0.1, Z1 - 1.3, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
-    hang(X1 - 0.05, Z1 - 1.3, 0.05, 1, false, (g) => {
+    commit(eastCenterX + 0.1, Z1 - 0.98, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
+    hang(X1 - 0.05, Z1 - 0.98, 0.05, 1, false, (g) => {
       g.rotation.y = Math.PI;
       buildPictures(g, mats, 2);
     }, eastRoom);
   } else {
     // ------------------------------------------------------ Plantas altas
-    // Estudio / sala en la zona oeste (evitando el hueco de escalera).
-    const studyZ = Z1 - 0.68;
-    commit(X0 + 0.42, studyZ, 0.68, 1.25, true, (g) => {
-      buildDesk(g, mats, woodColor, sofaColor);
-    }, westRoom);
-
-    commit(X0 + 1.45, Z1 - 0.52, 0.75, 0.75, true, (g) => {
-      buildArmchair(g, mats, sofaColor, woodColor);
-    }, westRoom);
-
-    // Dormitorio en la zona este: cama contra el muro norte (Z0) o sur.
-    const eastCenterX = (eastMinX + X1) / 2;
-    let bedPlaced = commit(eastCenterX, Z0 + 1.02, 1.25, 1.88, true, (g) => {
-      buildBed(g, mats, woodColor, bedColor);
-    }, eastRoom);
-    // Si la puerta lo impide, de costado contra el muro este.
-    for (const z of [Z0 + 0.7, (Z0 + Z1) / 2, Z1 - 2.05, Z0 + 1.6]) {
-      if (bedPlaced) break;
-      bedPlaced = commit(X1 - 0.98, z, 1.9, 1.27, true, (g) => {
-        g.rotation.y = -Math.PI / 2;
-        buildBed(g, mats, woodColor, bedColor);
-      }, eastRoom);
-    }
-
-    if (bedPlaced) {
-      commit(eastCenterX, Z0 + 1.15, 1.6, 2.0, false, (g) => {
-        buildRug(g, mats, 1.6, 2.0, rugColor);
-      }, eastRoom);
-    }
-
-    commit((X0 + westMaxX) / 2 + 0.3, Z1 - 1.95, 2.2, 1.5, false, (g) => buildRug(g, mats, 2.2, 1.5, rugColor), westRoom);
-    commit(westMaxX - 0.21, Z1 - 0.62, 0.36, 1.05, true, (g) => {
+    // Estudio en la zona oeste; las balconeras quedan libres.
+    commit(X0 + 0.4, Z1 - 0.68, 0.68, 1.25, true, (g) => buildDesk(g, mats, woodColor, sofaColor), westRoom);
+    commit(westMaxX - 0.42, Z1 - 0.5, 0.75, 0.75, true, (g) => buildArmchair(g, mats, sofaColor, woodColor), westRoom);
+    commit(westMaxX - 0.21, Z1 - 1.9, 0.36, 1.05, true, (g) => {
       g.rotation.y = Math.PI;
       buildBookshelf(g, mats, woodColor);
     }, westRoom);
-    commit(X0 + 0.32, Z1 - 1.75, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
+    commit((X0 + westMaxX) / 2, Z1 - 1.75, 1.7, 1.5, false, (g) => buildRug(g, mats, 1.7, 1.5, rugColor), westRoom);
+    commit(X0 + 0.28, Z1 - 1.72, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
 
-    // Armario o mesita en la parte sur de la habitación este.
-    commit(X1 - 0.32, Z1 - 0.75, 0.52, 1.1, true, (g) => {
-      buildWardrobe(g, mats, woodColor);
-    }, eastRoom);
-
-    commit(eastMinX + 0.34, Z1 - 0.45, 0.48, 0.48, true, (g) => {
-      buildNightstand(g, mats, woodColor);
-    }, eastRoom);
+    // Dormitorio en la zona este, con la cabecera contra el tabique del pasillo.
+    commit(X1 - 0.68, Z0 + 1.02, 1.25, 1.88, true, (g) => buildBed(g, mats, woodColor, bedColor), eastRoom);
+    commit(X1 - 0.95, Z0 + 1.35, 1.8, 2.2, false, (g) => buildRug(g, mats, 1.8, 2.2, rugColor), eastRoom);
+    commit(X1 - 0.3, Z1 - 0.75, 0.52, 1.1, true, (g) => buildWardrobe(g, mats, woodColor), eastRoom);
+    commit(eastMinX + 0.3, Z1 - 1.6, 0.48, 0.48, true, (g) => buildNightstand(g, mats, woodColor), eastRoom);
   }
 
   // Asegurar que la altura máxima de muebles no supere una planta.

@@ -153,7 +153,7 @@ export class GunFx {
     for (let i = 0; i < STAINS; i += 1) this.stains.setColorAt(i, this.color.set(0x4d0f0c));
 
     const hot = (opacity: number, tone: readonly [number, number, number]): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({
-      color: new THREE.Color(...tone), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      color: new THREE.Color(...tone), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide, fog: false,
     });
     const beam = new THREE.BoxGeometry(0.018, 0.018, 1);
     const streak = hot(0.55, [1.6, 1.05, 0.5]);

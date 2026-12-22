@@ -51,7 +51,7 @@ ortográfica) ya no existe.
   reposo y paso lateral al apuntar. Lo comparten jugador, peatones y policía. Andar
   bajó de 3,1 a 2 m/s: antes era un trote.
 - En las escaleras cada pie busca su huella (`src/core/footing.ts`), sin hundirse. Ahí se
-  anda más despacio y con pasos cortos; las escaleras interiores tienen 16 peldaños.
+  anda más despacio y con pasos cortos; las escaleras interiores tienen 13 peldaños.
 - Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
   color según la hora. Alrededor de la zona hay campo y encinas de fondo, no
   jugables (`src/world/horizon.ts`).
@@ -67,6 +67,8 @@ ortográfica) ya no existe.
 - Seis armas modeladas por código (`src/game/weaponView.ts`), con piezas móviles.
 - El arma se coloca primero y las manos van a ella por cinemática inversa
   (`src/game/hold.ts`): bajada, apuntar, retroceso, recarga y golpes.
+- Mira propia (`src/ui/reticle.ts`): un anillo partido que se cierra al quedarse quieto y se abre al moverse o
+  disparar, según la dispersión real. El color indica la probabilidad de acertar; sale una cruz si hay un muro.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y
@@ -142,8 +144,22 @@ ortográfica) ya no existe.
 
 - Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
   iluminan. El interior se ve por el escaparate.
-- Cada local tiene su sala abierta, colores, suelo y muebles (`src/world/shopfit.ts`), con almacén arriba. Una
+- Cada local tiene su propia planta: puerta, mostrador, tabiques y escalera en sitios distintos (`SHOP_PLAN` en
+  `src/world/shops.ts`), con sus muebles (`src/world/shopfit.ts`) y almacén arriba. Una
   prueba comprueba que todo cabe y que se llega al mostrador, a la escalera y al fondo.
+
+### Interiores
+
+- El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
+  borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
+  de unos 80–150 ms, medido con teletransporte.
+- La escalera va separada de la pared, con barandilla y rellano (`StairSpec` en `src/world/building.ts`).
+
+### Sucesos de día y de noche
+
+- `src/game/scenes.ts`. De noche: borracho, pelea con mirones y merodeador que tantea una puerta. De día: vendedor
+  de lotería, turista perdido y reparto a domicilio. Uno nuevo es una entrada en `SCENES` y su método.
+- `__cta.event('pelea')` empieza uno al momento, para probar.
 
 ### Puertas de las casas
 
@@ -240,7 +256,10 @@ al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 **Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
 las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
 
-144 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
+frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
+
+155 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -264,4 +283,4 @@ las lejanas ya no se calculan. La gráfica admite un número limitado: habrá qu
 - Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 1150 kB (352 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 1190 kB (363 kB comprimido) y Vite avisa por pasar de 500 kB.

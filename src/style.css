@@ -220,10 +220,13 @@ kbd {
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-#reticle { position: fixed; z-index: 4; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid var(--lamp); border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0006; }
-#reticle::before, #reticle::after { content: ""; position: absolute; background: var(--lamp); }
-#reticle::before { left: 50%; top: -7px; width: 2px; height: 36px; margin-left: -1px; }
-#reticle::after { top: 50%; left: -7px; height: 2px; width: 36px; margin-top: -1px; }
+
+/* Mira de apuntado (ui/reticle.ts). */
+#reticle { position: fixed; z-index: 4; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#reticle svg { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; fill: none; stroke-linecap: round; }
+#reticle .edge { stroke: rgba(0, 0, 0, 0.55); stroke-width: 6; }
+#reticle .ink { stroke: currentColor; stroke-width: 3.2; }
+body.aiming, body.aiming canvas { cursor: none; }
 
 /* Lo que dice la gente. */
 #bubbles { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }

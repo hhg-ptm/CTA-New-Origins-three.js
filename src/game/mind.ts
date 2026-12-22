@@ -1,3 +1,4 @@
+import { Scenes } from './scenes';
 import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
 import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
@@ -74,7 +75,7 @@ export interface Garage {
 
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
-  | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
+  | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
   | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold';
 
 /** Actos que un susto menor no interrumpe. */
@@ -83,7 +84,7 @@ const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
 /** Segundos que un vecino deja el coche aparcado antes de ir a por él pase lo que pase. */
 const CAR_PATIENCE = 130;
-const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'gather', 'board', 'care']);
+const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care']);
 
 /** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
 function activity(person: Person, kind: SpotKind): Activity {
@@ -249,6 +250,8 @@ export class Crowd {
   parties: Party[] = [];
   /** Coches con dueño, si los hay. */
   garage: Garage | null = null;
+  /** Sucesos propios de cada hora. */
+  readonly scenes: Scenes;
   private heist: Heist | null = null;
   private nextHeist = 55;
   private readonly tills = new Map<NpcAgent, Till>();
@@ -262,6 +265,26 @@ export class Crowd {
     seed = 5,
   ) {
     this.rnd = mulberry32(seed);
+    this.scenes = new Scenes({
+      minds: this.minds,
+      places: () => this.places,
+      near: (x, z, radius) => this.near(x, z, radius),
+      police: (at, radius) => this.npcs.agents.find((o) => o.role === 'police' && o.active && o.alive && !o.seat && gap(o, at) < radius) ?? null,
+      sees: hooks.sees,
+      start: (m, act, left, gesture) => this.start(m, act, left, gesture),
+      tell: (m, text, loud = false) => {
+        this.tell(m, text);
+        m.self.say!.loud = loud;
+      },
+      walk: (m, to, speed, step, near) => this.walk(m, to, speed, step, near),
+      around: (m, least) => this.around(m, least),
+      scare: (m, from) => {
+        this.threat(m, from.x, from.z);
+        this.start(m, 'flee', 8);
+      },
+      goIndoors: (m, seconds) => this.goIndoors(m, seconds),
+      fetch: (p) => this.fetch(p),
+    }, seed);
   }
 
   /** Sitios de la parte del mapa en la que está el jugador. */
@@ -386,6 +409,16 @@ export class Crowd {
     const from = far.length > 0 && (homes.length === 0 || this.rnd() < 0.5) ? far : homes;
     const at = from[Math.floor(this.rnd() * from.length)];
     return at ? { x: at.x, z: at.z } : null;
+  }
+
+  /** Alguien que estaba en casa sale a la calle, por donde no se le vea aparecer. */
+  private fetch(p: Presence): Mind | null {
+    const at = this.entry(p, false);
+    const m = [...this.minds.values()].find((o) => o.self.away && o.self.active && o.self.resident && o.self.alive && !o.jailed && !o.self.car && !o.traits.jogger && !o.friend);
+    if (!at || !m) return null;
+    Object.assign(m.self, { x: at.x, z: at.z, away: false });
+    m.indoors = 0;
+    return m;
   }
 
   /** Detalles de quien acaba de llegar: la compra, un acompañante. */
@@ -665,7 +698,7 @@ export class Crowd {
     if (this.nextHeist > 0) return;
     this.nextHeist = 20;
     if ((p.wanted ?? 0) > 0 || this.calm < 30) return;
-    const spare = (m: Mind): boolean => m.self.active && m.self.alive && m.self.down <= 0 && m.self.role === 'civilian' && !m.self.seat && (m.act === 'idle' || m.act === 'stroll') && !m.talk;
+    const spare = (m: Mind): boolean => m.self.active && !m.self.away && m.self.alive && m.self.down <= 0 && m.self.role === 'civilian' && !m.self.seat && (m.act === 'idle' || m.act === 'stroll') && !m.talk;
     const guarded = (m: Mind): boolean => this.npcs.agents.some((o) => o.active && o.role === 'police' && gap(o, m.self) < 12);
     const thieves = [...this.minds.values()].filter((m) => spare(m) && m.self.resident && !m.self.car && !m.traits.elder && !m.traits.jogger && !m.friend && m.traits.brave > 0.3 && m.rapport === 0 && !guarded(m));
     const thief = thieves[Math.floor(this.rnd() * thieves.length)];
@@ -1168,6 +1201,7 @@ export class Crowd {
     this.talks = this.talks.filter((t) => this.keepTalking(t, dt));
     this.incidents = this.incidents.filter((i) => (i.age += dt) < 75);
     this.plot(dt, p);
+    this.scenes.update(dt, p, (p.wanted ?? 0) === 0 && this.calm > 30 && !this.heist);
     for (const a of [...this.npcs.agents]) {
       if (a.role === 'police' || a.temporary) continue;
       if (a.role === 'clerk') {
@@ -1194,7 +1228,7 @@ export class Crowd {
         a.say = undefined;
         m.wasDown = true;
         // Sin sitio ni pareja no puede retomar lo que hacía.
-        if (ROUTINE.has(m.act)) {
+        if (ROUTINE.has(m.act) && (m.act !== 'scene' || !a.alive)) {
           m.act = 'idle';
           m.left = 0.5;
         }
@@ -1259,7 +1293,7 @@ export class Crowd {
     }
     this.feel(m, p, dist);
     // Con el coche mucho rato parado, deja la charla o el banco y se va a por él.
-    if (a.car && m.carIdle > CAR_PATIENCE && ROUTINE.has(m.act) && m.act !== 'board' && m.act !== 'care' && this.garage?.usable(a.car) && gap(a.car, a) < 60) this.start(m, 'board', 60);
+    if (a.car && m.carIdle > CAR_PATIENCE && ROUTINE.has(m.act) && m.act !== 'scene' && m.act !== 'board' && m.act !== 'care' && this.garage?.usable(a.car) && gap(a.car, a) < 60) this.start(m, 'board', 60);
     if (m.mustCall && this.incidents.length === 0) m.mustCall = false;
     // Lo ha visto sin asustarse: se aparta un poco y llama igualmente.
     if (m.mustCall && ROUTINE.has(m.act) && m.posing === undefined) {
@@ -1357,7 +1391,8 @@ export class Crowd {
     if (SERIOUS.has(m.act)) return;
 
     for (const other of this.npcs.agents) {
-      if (other === a || !other.active) continue;
+      // Quien anda metido en un suceso no se distrae con sus caídos.
+      if (other === a || !other.active || (m.act === 'scene' && other.alive)) continue;
       const fallen = !other.alive || other.down > 0;
       if (!fallen) {
         m.knownDown.delete(other);
@@ -1449,6 +1484,9 @@ export class Crowd {
         return;
       case 'follow':
         this.accompany(m, dt);
+        return;
+      case 'scene':
+        this.scenes.perform(m, p, dt);
         return;
       case 'gather':
         this.takePart(m, p, dt);
@@ -2071,7 +2109,7 @@ export class Crowd {
     let best: Mind | null = null;
     let bestDist = 13;
     for (const o of this.minds.values()) {
-      if (o === m || !o.self.active || !o.self.alive || o.self.down > 0 || o.self.role !== 'civilian' || o.self.floor !== m.self.floor) continue;
+      if (o === m || !o.self.active || o.self.away || !o.self.alive || o.self.down > 0 || o.self.role !== 'civilian' || o.self.floor !== m.self.floor) continue;
       if (o.chatRest > 0 || o.traits.chatty < 0.25 || !(o.act === 'idle' || o.act === 'stroll' || (o.act === 'stay' && o.landed && o.spot?.kind === 'view')) || o.friend || o.talk) continue;
       const d = gap(o.self, m.self);
       if (d < bestDist) {
@@ -2138,7 +2176,7 @@ export class Crowd {
     const out: Mind[] = [];
     for (const m of this.minds.values()) {
       const a = m.self;
-      if (a.active && !a.seat && a.alive && a.role === 'civilian' && a.down <= 0 && !a.fling && a.floor === 0 && Math.hypot(a.x - x, a.z - z) <= radius) out.push(m);
+      if (a.active && !a.away && !a.seat && a.alive && a.role === 'civilian' && a.down <= 0 && !a.fling && a.floor === 0 && Math.hypot(a.x - x, a.z - z) <= radius) out.push(m);
     }
     return out;
   }

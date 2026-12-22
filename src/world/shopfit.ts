@@ -3,7 +3,7 @@ import type { Materials } from '../render/materials';
 import { signPanel, type ArtSpot } from '../render/signs';
 import type { AbRect, BuildingDef } from './building';
 import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, cushion, lathe } from './kit';
-import { SHOP_COUNTER, SHOP_WINDOW, type ShopKind } from './shops';
+import { COUNTER_DEPTH, SHOP_PLAN, shopWindows, type ShopKind } from './shops';
 
 /** Coloca un mueble de `w` × `d` centrado en (cx, cz); `false` si no cabe. */
 export type Commit = (
@@ -12,10 +12,7 @@ export type Commit = (
 
 export interface ShopContext {
   def: BuildingDef;
-  splitX: number;
   room: AbRect;
-  west: AbRect;
-  east: AbRect;
   commit: Commit;
   hang: Commit;
   /** Lo que no ha cabido: una prueba comprueba que quede vacío. */
@@ -25,8 +22,8 @@ export interface ShopContext {
 type Build = (g: THREE.Group) => void;
 
 /**
- * Amueblado de los locales. En la planta baja, mostrador delante de la escalera,
- * sala diáfana y escaparate; arriba, la oficina y el almacén del negocio.
+ * Amueblado de los locales. La planta baja sigue la distribución de cada negocio
+ * (`SHOP_PLAN`); arriba, la oficina y el almacén.
  */
 export function furnishShop(floor: number, kind: ShopKind, mats: Materials, ctx: ShopContext): void {
   const { def, room } = ctx;
@@ -34,8 +31,6 @@ export function furnishShop(floor: number, kind: ShopKind, mats: Materials, ctx:
   const E = def.x0 + def.w;
   const N = def.z0;
   const S = def.z0 + def.d;
-  /** Cara este del tabique de la escalera. */
-  const P = ctx.splitX + 0.07;
   const put = (name: string, x: number, z: number, w: number, d: number, build: Build, solid = true, turn = 0): void => {
     if (!ctx.commit(x, z, w, d, solid, (g) => { g.rotation.y = turn; build(g); }, room)) ctx.missed.push(name);
   };
@@ -52,92 +47,95 @@ export function furnishShop(floor: number, kind: ShopKind, mats: Materials, ctx:
     return;
   }
 
-  const counter = (build: Build): void => put('mostrador', W + SHOP_COUNTER.x, N + SHOP_COUNTER.z, SHOP_COUNTER.w, SHOP_COUNTER.d, build);
-  // Tarima del escaparate: de la puerta a la esquina, pegada a la luna.
-  const showFrom = W + SHOP_WINDOW.from - 0.1;
-  const showW = E - SHOP_WINDOW.margin + 0.1 - showFrom;
-  const show = (build: Build): void => put('escaparate', showFrom + showW / 2, S - 0.42, showW, 0.54, build);
+  const plan = SHOP_PLAN[kind].counter;
+  const sideways = Math.abs(Math.sin(plan.turn)) > 0.5;
+  const counter = (build: Build): void => put('mostrador', W + plan.x, N + plan.z, sideways ? COUNTER_DEPTH : plan.w, sideways ? plan.w : COUNTER_DEPTH, build, true, plan.turn);
+  // Tarimas de los escaparates, pegadas a las lunas.
+  const windows = shopWindows(kind, def.w).map(({ a, b }) => ({ x: W + (a + b) / 2, w: b - a + 0.2 }));
+  const show = (build: (g: THREE.Group, w: number) => void): void => { for (const { x, w } of windows) put('escaparate', x, S - 0.42, w, 0.54, (g) => build(g, w)); };
+  /** De espaldas al muro del fondo, mirando a la calle (lo que de por sí mira a +X). */
+  const SOUTH = -Math.PI / 2;
 
   if (kind === 'store') {
-    hang('Cartel', westWall, N + 5.3, 0.62, false, poster('posterA', 0.58, 0.75));
+    hang('Cartel', westWall, N + 5.35, 0.62, false, poster('posterA', 0.58, 0.75));
     hang('Cartel', eastWall, N + 5.85, 0.6, true, poster('posterB', 0.54, 0.7));
-    counter((g) => buildCounter(g, mats, false));
-    put('frutería', W + 0.52, N + 3.75, 0.72, 2.3, (g) => buildGreengrocer(g, mats, 2.3));
-    put('góndola', W + 3.35, N + 4.0, 0.66, 1.9, (g) => buildGondola(g, mats, 1.9));
-    put('estantería', E - 0.34, N + 1.28, 0.36, 2.2, (g) => buildShelves(g, mats, 2.2, 2, 4), true, Math.PI);
-    put('arcón', E - 0.46, N + 3.42, 0.62, 1.7, (g) => buildFreezer(g, mats, 1.7));
-    put('nevera', E - 0.42, N + 4.92, 0.56, 1.1, (g) => buildDrinks(g, mats, 1.1), true, Math.PI);
-    put('quesos', P + 0.8, N + 0.5, 1.2, 0.62, (g) => buildDeli(g, mats, 1.2));
-    put('sacos', P + 0.38, N + 1.5, 0.5, 0.9, (g) => buildSacks(g, mats));
-    show((g) => buildGroceryWindow(g, mats, showW));
+    counter((g) => buildCounter(g, mats, false, plan.w));
+    put('quesos', W + 2.05, N + 0.48, 1.2, 0.62, (g) => buildDeli(g, mats, 1.2));
+    put('estantería', W + 3.95, N + 0.32, 2.2, 0.36, (g) => buildShelves(g, mats, 2.2, 2, 4), true, SOUTH);
+    put('frutería', W + 1.76, N + 2.2, 0.72, 2.3, (g) => buildGreengrocer(g, mats, 2.3));
+    put('góndola', W + 3.55, N + 2.45, 0.66, 1.9, (g) => buildGondola(g, mats, 1.9));
+    put('nevera', E - 0.42, N + 1.35, 0.56, 1.1, (g) => buildDrinks(g, mats, 1.1), true, Math.PI);
+    put('arcón', E - 0.46, N + 3.05, 0.62, 1.7, (g) => buildFreezer(g, mats, 1.7));
+    put('sacos', E - 0.4, N + 4.46, 0.5, 0.9, (g) => buildSacks(g, mats));
+    show((g, w) => buildGroceryWindow(g, mats, w));
   } else if (kind === 'bar') {
     hang('Televisión', eastWall - 0.06, N + 2.1, 0.8, true, (g) => buildTv(g, mats));
     hang('Cartel', westWall, N + 5.45, 0.72, false, poster('posterA', 0.7, 0.9));
-    hang('Cartel', eastWall, N + 4.6, 0.62, true, poster('posterB', 0.6, 0.77));
-    counter((g) => { buildCounter(g, mats, true); buildHamRail(g, mats, 1.5, -0.45, 1.98, 5); });
-    for (const x of [0.42, 0.92]) put('taburete', W + x, N + 2.68, 0.34, 0.34, (g) => buildStool(g, mats));
-    for (const x of [P - 0.12, E - 0.95]) for (const z of [3.45, 4.85]) put('velador', x, N + z, 1.42, 0.66, (g) => buildCafeTable(g, mats));
-    put('barril', W + 0.45, N + 3.72, 0.56, 0.56, (g) => buildBarrel(g, mats, true));
-    put('tragaperras', W + 0.39, N + 4.6, 0.46, 0.6, (g) => buildSlotMachine(g, mats));
-    put('futbolín', P + 1.12, N + 1.5, 1.4, 0.8, (g) => buildFoosball(g, mats));
-    put('botellero', P + 1.12, N + 0.29, 1.9, 0.3, (g) => buildBottles(g, mats, 1.9));
-    for (const x of [showFrom + 0.3, E - 0.45]) put('maceta', x, S - 0.4, 0.42, 0.42, (g) => buildPlant(g, mats));
+    hang('Cartel', eastWall, N + 4.75, 0.62, true, poster('posterB', 0.6, 0.77));
+    counter((g) => { buildCounter(g, mats, true, plan.w); buildHamRail(g, mats, 1.5, -0.95, 1.98, 5); });
+    put('botellero', W + 0.29, N + 3.1, 0.3, 3.2, (g) => buildBottles(g, mats, 3.2), true, Math.PI / 2);
+    for (const z of [1.85, 2.5, 3.6, 4.25]) put('taburete', W + 2.12, N + z, 0.34, 0.34, (g) => buildStool(g, mats));
+    for (const [x, z] of [[3.6, 2.65], [3.6, 3.95], [5.55, 2.95], [5.55, 4.15]] as const) put('velador', W + x, N + z, 1.42, 0.66, (g) => buildCafeTable(g, mats));
+    put('tragaperras', W + 3.2, N + 1.62, 0.6, 0.46, (g) => buildSlotMachine(g, mats), true, SOUTH);
+    put('barril', W + 4.4, N + 1.68, 0.56, 0.56, (g) => buildBarrel(g, mats, true));
+    put('futbolín', W + 5.45, N + 5.3, 1.4, 0.8, (g) => buildFoosball(g, mats));
+    for (const x of [W + 0.5, E - 0.45]) put('maceta', x, S - 0.37, 0.42, 0.42, (g) => buildPlant(g, mats));
   } else if (kind === 'clothes') {
-    hang('Mirror', eastWall, N + 1.9, 0.8, true, (g) => buildMirror(g, mats));
+    hang('Mirror', eastWall, N + 5.14, 0.8, true, (g) => buildMirror(g, mats));
     hang('Cartel', westWall, N + 5.45, 0.72, false, poster('posterA', 0.68, 0.88));
-    hang('Cartel', eastWall, N + 5.65, 0.6, true, poster('posterB', 0.54, 0.7));
-    counter((g) => buildClothesCounter(g, mats));
-    put('alfombra', W + 4.55, N + 3.9, 2.6, 1.9, (g) => buildRug(g, mats, 2.6, 1.9, 0x6b5a78), false);
-    put('perchero', W + 0.42, N + 3.75, 0.5, 2.2, (g) => buildRail(g, mats, 2.2, 0));
-    put('redondo', W + 3.55, N + 3.75, 0.96, 0.96, (g) => buildRoundRack(g, mats));
-    put('mesa', W + 5.2, N + 3.85, 1.12, 0.82, (g) => buildFoldedTable(g, mats));
-    put('zapatos', E - 0.33, N + 4.0, 0.34, 2.4, (g) => buildCubbies(g, mats, 2.4), true, Math.PI);
-    for (const x of [P + 0.6, P + 1.66]) put('probador', x, N + 0.65, 0.96, 0.98, (g) => buildFittingRoom(g, mats), true, Math.PI / 2);
-    put('puf', P + 0.4, N + 1.95, 0.5, 0.5, (g) => buildPouf(g, mats));
-    show((g) => buildFashionWindow(g, mats, showW));
+    hang('Cartel', eastWall, N + 5.93, 0.6, true, poster('posterB', 0.54, 0.7));
+    counter((g) => buildClothesCounter(g, mats, plan.w));
+    put('zapatos', W + 3.55, N + 0.31, 2.4, 0.34, (g) => buildCubbies(g, mats, 2.4), true, SOUTH);
+    for (const x of [0.62, 1.68]) put('probador', W + x, N + 0.65, 0.96, 0.98, (g) => buildFittingRoom(g, mats), true, Math.PI / 2);
+    put('puf', W + 0.42, N + 1.75, 0.5, 0.5, (g) => buildPouf(g, mats));
+    put('alfombra', W + 3.45, N + 3.75, 1.7, 2.3, (g) => buildRug(g, mats, 1.7, 2.3, 0x6b5a78), false);
+    put('perchero', W + 0.42, N + 3.65, 0.5, 2.2, (g) => buildRail(g, mats, 2.2, 0));
+    put('redondo', W + 1.85, N + 3.7, 0.96, 0.96, (g) => buildRoundRack(g, mats));
+    put('mesa', W + 4.95, N + 2.95, 1.12, 0.82, (g) => buildFoldedTable(g, mats));
+    put('redondo', W + 4.98, N + 4.55, 0.96, 0.96, (g) => buildRoundRack(g, mats));
+    show((g, w) => buildFashionWindow(g, mats, w));
   } else if (kind === 'barber') {
-    hang('Cartel', westWall, N + 5.45, 0.62, false, poster('posterA', 0.6, 0.77));
-    hang('Cartel', P + 0.08, N + 1.98, 0.6, false, poster('posterB', 0.56, 0.72));
-    counter((g) => buildBarberDesk(g, mats));
-    put('banco', W + 0.38, N + 3.7, 0.44, 1.7, (g) => buildWaitingBench(g, mats));
-    put('revistero', W + 1.0, N + 3.7, 0.4, 0.66, (g) => buildMagazines(g, mats));
-    put('perchero', W + 0.4, N + 4.86, 0.4, 0.4, (g) => buildCoatStand(g, mats));
-    for (const z of [2.2, 4.75]) {
-      put('tocador', E - 0.38, N + z, 0.42, 1.25, (g) => buildBarberStation(g, mats));
-      put('sillón', E - 1.32, N + z, 0.86, 0.72, (g) => buildBarberChair(g, mats));
+    hang('Cartel', westWall, N + 5.2, 0.62, false, poster('posterA', 0.6, 0.77));
+    hang('Cartel', eastWall, N + 5.3, 0.6, true, poster('posterB', 0.56, 0.72));
+    counter((g) => buildBarberDesk(g, mats, plan.w));
+    for (const x of [0.5, 1.27, 2.04]) put('lavabo', W + x, N + 0.92, 0.66, 1.5, (g) => buildWashUnit(g, mats));
+    for (const z of [2.65, 4.05]) {
+      put('tocador', W + 0.38, N + z, 0.42, 1.25, (g) => buildBarberStation(g, mats), true, Math.PI);
+      put('sillón', W + 1.32, N + z, 0.86, 0.72, (g) => buildBarberChair(g, mats), true, Math.PI);
     }
-    put('productos', E - 0.33, N + 3.47, 0.34, 0.98, (g) => buildShelves(g, mats, 0.98, 5, 4), true, Math.PI);
-    for (const x of [P + 0.41, P + 1.165]) put('lavabo', x, N + 0.92, 0.66, 1.5, (g) => buildWashUnit(g, mats));
-    for (const x of [W + 3.25, W + 4.15]) put('secador', x, S - 0.62, 0.68, 0.72, (g) => buildDryer(g, mats));
-    put('planta', E - 0.42, S - 0.42, 0.42, 0.42, (g) => buildPlant(g, mats));
+    put('productos', E - 0.33, N + 4.4, 0.34, 0.98, (g) => buildShelves(g, mats, 0.98, 5, 4), true, Math.PI);
+    put('perchero', W + 3.05, N + 1.62, 0.4, 0.4, (g) => buildCoatStand(g, mats));
+    put('banco', W + 1.2, S - 0.42, 1.7, 0.44, (g) => buildWaitingBench(g, mats), true, Math.PI / 2);
+    put('revistero', W + 1.2, S - 1.0, 0.66, 0.4, (g) => buildMagazines(g, mats), true, Math.PI / 2);
+    for (const x of [2.55, 3.36]) put('secador', W + x, S - 0.62, 0.68, 0.72, (g) => buildDryer(g, mats));
+    put('planta', E - 0.36, S - 0.36, 0.42, 0.42, (g) => buildPlant(g, mats));
   } else {
-    hang('Armero', W + 0.18, N + 4.0, 2.3, false, (g) => buildGunRack(g, mats));
-    hang('Cuerna', eastWall, N + 5.05, 0.6, true, (g) => buildAntlers(g, mats));
-    hang('Cartel', westWall, N + 5.62, 0.6, false, poster('posterA', 0.54, 0.7));
-    hang('Cartel', P + 0.08, N + 2.05, 0.6, false, poster('posterB', 0.54, 0.7));
-    counter((g) => buildGunCounter(g, mats, SHOP_COUNTER.w, SHOP_COUNTER.d));
-    put('vitrina', W + 3.5, N + 3.95, 0.7, 1.5, (g) => buildVitrine(g, mats));
-    put('munición', E - 0.34, N + 3.45, 0.36, 1.9, (g) => buildAmmoShelves(g, mats, 1.9), true, Math.PI);
-    put('ropa de caza', E - 0.42, N + 5.05, 0.5, 1.1, (g) => buildHuntingRail(g, mats, 1.1));
-    put('banco de trabajo', E - 0.5, N + 1.3, 0.64, 1.7, (g) => buildWorkbench(g, mats, 1.7), true, Math.PI);
-    put('caja fuerte', P + 0.42, N + 0.45, 0.55, 0.55, (g) => buildSafe(g, mats), true, Math.PI);
-    put('cajones', P + 0.36, N + 1.3, 0.5, 0.7, (g) => buildCrate(g, mats, 0.5, 0.5, 0.7, 0x6e4b30));
-    show((g) => buildCountryWindow(g, mats, showW));
+    hang('Armero', E - 0.18, N + 3.4, 2.3, true, (g) => buildGunRack(g, mats));
+    hang('Cuerna', westWall, N + 2.6, 0.6, false, (g) => buildAntlers(g, mats));
+    hang('Cartel', westWall, N + 5.55, 0.6, false, poster('posterA', 0.54, 0.7));
+    hang('Cartel', eastWall, N + 5.35, 0.6, true, poster('posterB', 0.54, 0.7));
+    counter((g) => buildGunCounter(g, mats, plan.w, COUNTER_DEPTH));
+    put('munición', W + 2.45, N + 1.6, 1.9, 0.36, (g) => buildAmmoShelves(g, mats, 1.9), true, SOUTH);
+    put('vitrina', W + 2.35, N + 3.45, 0.7, 1.5, (g) => buildVitrine(g, mats));
+    put('ropa de caza', W + 0.42, N + 4.1, 0.5, 1.1, (g) => buildHuntingRail(g, mats, 1.1));
+    put('banco de trabajo', W + 4.55, N + 0.46, 1.6, 0.64, (g) => buildWorkbench(g, mats, 1.6), true, SOUTH);
+    put('caja fuerte', E - 0.44, N + 1.7, 0.55, 0.55, (g) => buildSafe(g, mats), true, Math.PI);
+    put('cajones', E - 0.38, N + 5.15, 0.5, 0.7, (g) => buildCrate(g, mats, 0.5, 0.5, 0.7, 0x6e4b30));
+    show((g, w) => buildCountryWindow(g, mats, w));
   }
 }
 
-/** Planta alta de un local: oficina a un lado y almacén al otro. */
-function stockroom(mats: Materials, { def, room, west, east, commit, missed }: ShopContext): void {
-  const put = (name: string, x: number, z: number, w: number, d: number, build: Build, bounds: AbRect, turn = 0): void => {
-    if (!commit(x, z, w, d, true, (g) => { g.rotation.y = turn; build(g); }, bounds)) missed.push(name);
+/** Planta alta de un local: mesa de despacho junto a la ventana y el almacén al otro lado. */
+function stockroom(mats: Materials, { room, commit, missed }: ShopContext): void {
+  const put = (name: string, x: number, z: number, w: number, d: number, build: Build, turn = 0): void => {
+    if (!commit(x, z, w, d, true, (g) => { g.rotation.y = turn; build(g); }, room)) missed.push(name);
   };
-  const { x0: X0, x1: X1, z1: Z1 } = room;
-  put('mesa', X0 + 0.42, Z1 - 0.72, 0.68, 1.25, (g) => buildDesk(g, mats, 0x7c593c, 0x4c5d6b), west);
-  put('butaca', X0 + 1.55, Z1 - 0.52, 0.75, 0.75, (g) => buildArmchair(g, mats, 0x6b4e43, 0x6e4b30), west);
-  put('archivo', west.x1 - 0.21, Z1 - 0.62, 0.36, 1.05, (g) => buildBookshelf(g, mats, 0x6e4b30), west, Math.PI);
-  const long = def.d - 2.9;
-  put('estantes', X1 - 0.24, Z1 - 0.15 - long / 2, 0.42, long, (g) => buildStockShelves(g, mats, long), east, Math.PI);
-  put('palé', east.x0 + 0.52, Z1 - 0.62, 0.8, 1, (g) => buildBoxes(g, mats, 1), east);
+  const { x0: X0, x1: X1, z0: Z0, z1: Z1 } = room;
+  put('mesa', X0 + 0.42, Z1 - 0.72, 0.68, 1.25, (g) => buildDesk(g, mats, 0x7c593c, 0x4c5d6b));
+  put('butaca', X0 + 1.55, Z1 - 0.52, 0.75, 0.75, (g) => buildArmchair(g, mats, 0x6b4e43, 0x6e4b30));
+  put('archivo', X0 + 0.23, Z0 + 0.55, 0.36, 1.05, (g) => buildBookshelf(g, mats, 0x6e4b30));
+  put('estantes', X1 - 0.24, Z1 - 1.5, 0.42, 2.6, (g) => buildStockShelves(g, mats, 2.6), Math.PI);
+  put('palé', X1 - 1.0, Z1 - 0.62, 0.8, 1, (g) => buildBoxes(g, mats, 1));
 }
 
 // ------------------------------------------------------------------- piezas
@@ -504,11 +502,11 @@ function register(g: THREE.Group, mats: Materials, x: number): void {
   box(g, 0.15, 0.035, 0.01, x, 1.24, 0.137, mats.solid(0x7fd08a, 0.4));
 }
 
-function buildClothesCounter(g: THREE.Group, mats: Materials): void {
-  const { w, d } = SHOP_COUNTER;
+function buildClothesCounter(g: THREE.Group, mats: Materials, w: number): void {
+  const d = COUNTER_DEPTH;
   const wood = mats.timber(0xb08a5e);
   box(g, w - 0.04, 0.9, d - 0.06, 0, 0.46, 0, mats.solid(0xe6e0d2, 0.7));
-  for (let i = 0; i < 7; i += 1) box(g, 0.05, 0.8, 0.02, -w / 2 + 0.25 + i * 0.35, 0.46, d / 2 - 0.025, wood);
+  for (let i = 0; i < Math.floor((w - 0.15) / 0.35); i += 1) box(g, 0.05, 0.8, 0.02, -w / 2 + 0.25 + i * 0.35, 0.46, d / 2 - 0.025, wood);
   box(g, w, 0.06, d + 0.06, 0, 0.96, 0, wood);
   register(g, mats, 0.95);
   for (let i = 0; i < 4; i += 1) box(g, 0.36, 0.05, 0.3, -0.75, 1.02 + i * 0.05, 0, mats.cloth(FABRICS[i * 2]!));
@@ -663,14 +661,14 @@ function buildGunCounter(g: THREE.Group, mats: Materials, w: number, d: number):
 }
 
 /** Mostrador de tienda o barra de bar, con su caja. El cliente queda en +Z. */
-function buildCounter(g: THREE.Group, mats: Materials, bar: boolean): void {
-  const { w, d } = SHOP_COUNTER;
+function buildCounter(g: THREE.Group, mats: Materials, bar: boolean, w: number): void {
+  const d = COUNTER_DEPTH;
   const wood = mats.timber(bar ? 0x6a3f26 : 0x9a7443);
   const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
   const dark = mats.solid(0x1d1f22, 0.5);
   box(g, w - 0.08, 0.1, d - 0.1, 0, 0.05, 0, dark);
   box(g, w - 0.04, 0.84, d - 0.06, 0, 0.52, 0, wood);
-  for (let i = 0; i < 6; i += 1) box(g, 0.34, 0.6, 0.02, -w / 2 + 0.27 + i * 0.42, 0.52, d / 2 - 0.03, mats.timber(bar ? 0x7d4c2e : 0xb0885a));
+  for (let i = 0; i < Math.floor((w - 0.1) / 0.42); i += 1) box(g, 0.34, 0.6, 0.02, -w / 2 + 0.27 + i * 0.42, 0.52, d / 2 - 0.03, mats.timber(bar ? 0x7d4c2e : 0xb0885a));
   box(g, w, 0.06, d + 0.06, 0, 0.96, 0, bar ? mats.surface('granite') : wood);
   register(g, mats, 0.95);
   if (bar) {
@@ -866,8 +864,8 @@ function buildFashionWindow(g: THREE.Group, mats: Materials, w: number): void {
 // ----------------------------------------------------------------- peluquería
 
 /** Recepción: agenda, teléfono, caja y frascos. El cliente queda en +Z. */
-function buildBarberDesk(g: THREE.Group, mats: Materials): void {
-  const { w, d } = SHOP_COUNTER;
+function buildBarberDesk(g: THREE.Group, mats: Materials, w: number): void {
+  const d = COUNTER_DEPTH;
   box(g, w - 0.08, 0.1, d - 0.1, 0, 0.05, 0, mats.solid(0x1d1f22, 0.5));
   box(g, w - 0.04, 0.84, d - 0.06, 0, 0.52, 0, mats.solid(0xf0eee6, 0.35));
   box(g, w - 0.02, 0.1, d - 0.04, 0, 0.74, 0, mats.solid(0x2b4f8c, 0.4));

@@ -603,3 +603,21 @@ export function findMeleeTarget(
   }
   return target;
 }
+
+/** Pulso al apuntar, de 0 (recién encarada, corriendo o tras el retroceso) a 1 (firme). */
+export function steadied(steady: number, dt: number, aiming: boolean, speed: number): number {
+  const goal = aiming ? Math.max(0.35, 1 - speed * 0.22) : 0;
+  const rate = goal > steady ? 1.9 : 4;
+  return steady + Math.sign(goal - steady) * Math.min(Math.abs(goal - steady), rate * dt);
+}
+
+/** Dispersión que tendría un disparo ahora mismo. */
+export function spreadNow(weapon: WeaponDef, steady: number): number {
+  return weapon.spreadRad + (weapon.aimSpreadRad - weapon.spreadRad) * steady;
+}
+
+/** Parte de los disparos que daría a alguien de `radius` metros a esa distancia. */
+export function hitChance(spreadRad: number, distance: number, radius = 0.3): number {
+  if (spreadRad <= 0 || distance <= radius) return 1;
+  return Math.min(1, Math.asin(radius / distance) / spreadRad);
+}

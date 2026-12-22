@@ -5,7 +5,7 @@ import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, chunkCoordsAt, chunkKey, surfaceAt, type WorldChunk } from './chunks';
-import { isShop, SHOP_INTERACT } from './shops';
+import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
 import type { Solid } from './structures';
 import { Terrain } from './terrain';
 import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
@@ -20,7 +20,9 @@ const CELL = 1.5;
 const CELL_REACH = 1.2;
 /** Tiempo que un volumen sigue atenuado tras dejar de tapar, para no parpadear. */
 const GHOST_HOLD_MS = 180;
-/** Lejos de una casa forzada, su puerta vuelve a tener llave. */
+/** A esta distancia de la puerta de un local se monta su interior. */
+const NEAR_SHOP_M = 5;
+/** Lejos de una casa forzada, su puerta vuelve a tener llave y el interior se desmonta. */
 const RELOCK_M = 40;
 
 export class World implements CollisionWorld {
@@ -96,9 +98,9 @@ export class World implements CollisionWorld {
     if (floor !== 0) return null;
     const shop = this.buildingAt(x, z);
     if (!shop || !isShop(shop.def.kind)) return null;
+    const { client } = SHOP_PLAN[shop.def.kind];
     const p = worldToLocal(shop.def, x, z);
-    const dist = Math.hypot(p.x - shop.def.x0 - SHOP_INTERACT.x, p.z - shop.def.z0 - SHOP_INTERACT.z);
-    return dist <= SHOP_INTERACT.radius ? shop : null;
+    return Math.hypot(p.x - shop.def.x0 - client.x, p.z - shop.def.z0 - client.z) <= SHOP_REACH ? shop : null;
   }
 
   // ------------------------------------------------------------------ puertas
@@ -126,13 +128,21 @@ export class World implements CollisionWorld {
    */
   updateDoors(dt: number, player: (Vec2 & { floor: number }) | null, people: readonly (Vec2 & { floor: number; active: boolean })[], moved: (at: Vec2, open: boolean) => void): void {
     for (const b of this.buildings) {
-      if (isShop(b.def.kind)) continue;
+      const away = player ? Math.hypot(player.x - b.door.x, player.z - b.door.z) : Infinity;
+      if (player && away > RELOCK_M) b.unload();
+      if (isShop(b.def.kind)) {
+        if (away < NEAR_SHOP_M) b.load();
+        continue;
+      }
       let open = people.some((a) => a.active && a.floor === 0 && Math.hypot(a.x - b.door.x, a.z - b.door.z) < 1.2 && b.atDoor(a.x, a.z, 0.62));
       if (player) {
         const near = player.floor === 0 && b.atDoor(player.x, player.z, 1.05);
         if (near && b.contains(player.x, player.z)) b.locked = false;
-        open ||= near && (!b.locked || b.ajar);
-        if (!b.locked && Math.hypot(player.x - b.door.x, player.z - b.door.z) > RELOCK_M) b.locked = true;
+        if (near && (!b.locked || b.ajar)) {
+          open = true;
+          b.load();
+        }
+        if (away > RELOCK_M) b.locked = true;
       }
       if (b.swingDoor(open, dt)) moved(b.door, open);
     }

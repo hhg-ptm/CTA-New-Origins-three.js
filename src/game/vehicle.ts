@@ -303,7 +303,7 @@ export class Vehicle {
     this.drop(this.under);
     this.under = null;
     if (color === null) return;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 6), new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 6), new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = 0.03;
     mesh.renderOrder = 1;

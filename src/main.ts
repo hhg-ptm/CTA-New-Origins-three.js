@@ -1,3 +1,4 @@
+import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
@@ -59,7 +60,11 @@ import {
   weaponById,
   type ShotOutcome,
   type WeaponDef,
+  hitChance,
+  spreadNow,
+  steadied,
 } from './game/weapons';
+import { Reticle } from './ui/reticle';
 import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
 import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
@@ -97,7 +102,7 @@ const hud = new Hud();
 /** Medidas de rendimiento, con su propia tecla. */
 const debugPanel = h('div.debug', { hidden: true });
 ui.append(hud.root, debugPanel);
-const reticle = element('reticle');
+const reticle = new Reticle(element('reticle'));
 
 // ------------------------------------------------------------------ renderer
 
@@ -183,8 +188,8 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 const world = new World(new Materials(), PROTOTIPO);
 const SPAWN = world.zone.spawn;
-/** Resplandor de las farolas en el aire húmedo. */
-const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+/** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
+const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
 const halos: THREE.Sprite[] = [];
 const lampLights = world.zone.lamps.map((at) => {
   const light = new THREE.PointLight(0xffb45a, 0, 13, 1.4);
@@ -595,6 +600,43 @@ function aimDirection(): { dx: number; dz: number } {
     if (Math.hypot(dx, dz) > 0.35) return { dx, dz };
   }
   return { dx: player.facingX, dz: player.facingZ };
+}
+
+/** Pulso del jugador: la dispersión de la mira es la misma que la del disparo. */
+let steady = 0;
+const sightAt = new THREE.Vector3();
+const sightEdge = new THREE.Vector3();
+
+/** Pone la mira bajo el cursor (o en el centro, a ras de suelo) con lo que de verdad pasaría al disparar. */
+function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null): void {
+  if (!aiming || !aim) {
+    reticle.show(null);
+    return;
+  }
+  const weapon = arsenal.equipped(inventory)?.weapon ?? null;
+  const gun = weapon?.weaponType === 'firearm' ? weapon : null;
+  const reach = weapon?.range ?? FREE_PUNCH.range;
+  const cursor = Math.hypot(aim.dx, aim.dz);
+  const { position: at, floor } = player;
+  // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, agents: npcs.agents }).pellets[0]!;
+  const spread = gun ? spreadNow(gun, steady) : 0;
+  const distance = Math.min(is3d() ? reach : cursor, reach * 1.6);
+  // Radio en pantalla de la dispersión a esa distancia.
+  sightAt.set(at.x + (aim.dx / cursor) * distance, at.y + 0.95, at.z + (aim.dz / cursor) * distance);
+  sightEdge.setFromMatrixColumn(activeCamera().matrixWorld, 0).multiplyScalar(Math.tan(spread) * distance).add(sightAt);
+  const radius = Math.abs(sightEdge.project(activeCamera()).x - sightAt.project(activeCamera()).x) * window.innerWidth * 0.5;
+  const reloading = reload && gun?.reloadMs ? 1 - reload.left / (gun.reloadMs / 1000) : null;
+  reticle.show({
+    x: is3d() ? window.innerWidth / 2 : mouse.x,
+    y: is3d() ? window.innerHeight / 2 : mouse.y,
+    radius,
+    chance: line.hitAgent ? hitChance(spread, line.distance) : null,
+    blocked: gun !== null && line.hitWall && !aimedCar && !is3d() && line.distance < cursor - 0.4,
+    far: !is3d() && cursor > reach + 0.4,
+    reload: reloading,
+    empty: gun !== null && arsenal.loaded(gun.id) <= 0,
+  });
 }
 
 // ------------------------------------------------------------- efectos de tiro
@@ -1978,7 +2020,7 @@ function tryAttack(held = false): void {
     oz: pz,
     dirX: aim.dx,
     dirZ: aim.dz,
-    spreadRad: mouse.right ? weapon.aimSpreadRad : weapon.spreadRad,
+    spreadRad: spreadNow(weapon, steady),
     pellets: weapon.pellets,
     range: weapon.range,
     damage: weapon.damage,
@@ -1989,6 +2031,7 @@ function tryAttack(held = false): void {
   const dirX = aim.dx / length;
   const dirZ = aim.dz / length;
   const power = weaponHold(weapon.id).kick;
+  steady = Math.max(0, steady - 0.12 - power * 0.3);
   player.muzzleWorld(muzzleAt);
   fx.shot(muzzleAt, dirX, dirZ, power);
   fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
@@ -2392,10 +2435,9 @@ function step(dt: number, now: number): void {
   const onFoot = !vehicle.occupied;
   const able = downFor < 0;
   const aiming = onFoot && able && !ride && !player.fallen && mouse.right && !dialogOpen();
-  if (onFoot) {
-    const aim = aimDirection();
-    player.setAim(aim.dx, aim.dz, aiming);
-  }
+  const aim = onFoot ? aimDirection() : null;
+  if (aim) player.setAim(aim.dx, aim.dz, aiming);
+  steady = steadied(steady, dt, aiming, suspect.speed);
   const input = drive ?? {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
@@ -2420,12 +2462,7 @@ function step(dt: number, now: number): void {
     if (mouse.left && !dialogOpen()) tryAttack(true);
   }
 
-  // Mira de apuntado bajo el cursor mientras se mantiene el click derecho.
-  if (reticle.hidden === aiming) reticle.hidden = !aiming;
-  if (aiming) {
-    reticle.style.left = `${is3d() ? window.innerWidth / 2 : mouse.x}px`;
-    reticle.style.top = `${is3d() ? window.innerHeight / 2 : mouse.y}px`;
-  }
+  updateReticle(aiming, aim);
 
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
@@ -2697,6 +2734,8 @@ interface CtaApi {
   tune(kind: CarKind, tuning: Partial<Tuning>): void;
   /** Monta al momento el grupo número `index`. */
   party(index: number): void;
+  /** Empieza ya un suceso de los de día o de noche. */
+  event(kind: SceneKind): boolean;
   /** Un vecino le da el tirón a otro o, sin víctima, al jugador. */
   heist(thief: number, victim?: number): void;
   /** Fija el nivel de alerta (0–100). */
@@ -2704,6 +2743,8 @@ interface CtaApi {
   arm(weaponId: string): void;
   pick(sx: number, sy: number): Array<Record<string, unknown>>;
   state(): {
+    /** Suceso en marcha. */
+    event: { kind: string; step: string; cast: number[] } | null;
     x: number;
     z: number;
     y: number;
@@ -2836,6 +2877,9 @@ const api: CtaApi = {
     const party = crowd.parties[index];
     if (party) crowd.convene(party);
   },
+  event(kind: SceneKind): boolean {
+    return crowd.scenes.begin(kind, presence);
+  },
   heist(thief: number, victim?: number): void {
     const find = (id: number): NpcAgent | null => npcs.agents.find((a) => a.id === id) ?? null;
     const who = find(thief);
@@ -2897,6 +2941,7 @@ const api: CtaApi = {
       camera: { yaw: iso.yaw, pitch: iso.pitch, distance: iso.distance },
       draws: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
+      event: crowd.scenes.current && { kind: crowd.scenes.current.kind, step: crowd.scenes.current.step, cast: crowd.scenes.current.cast.map((m) => m.self.id) },
       ride: ride?.stage ?? null,
       fallen: player.fallen,
       picking: picking && { at: picking.lock.at, centre: picking.lock.centre, width: picking.lock.width, pin: picking.lock.pin, slips: picking.lock.slips },
