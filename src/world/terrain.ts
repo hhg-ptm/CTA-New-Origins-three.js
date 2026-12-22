@@ -11,6 +11,9 @@ export interface TerrainGrid {
 }
 
 /** Escalinata: rectángulo girado que baja hacia +Z local, de `yTop` a `yBottom`. */
+/** Lo que vuela cada huella sobre la siguiente. */
+export const NOSING = 0.035;
+
 export interface StepsDef {
   x: number;
   z: number;
@@ -70,6 +73,15 @@ export class Terrain {
       if (Math.abs(p.x) <= s.width / 2 + margin && Math.abs(p.z) <= s.length / 2 + margin) return s;
     }
     return null;
+  }
+
+  /** Huella del peldaño (con su vuelo), o el terreno fuera de la escalinata. */
+  treadAt(x: number, z: number): number {
+    const s = this.stepsAt(x, z);
+    if (!s) return this.baseHeightAt(x, z);
+    const along = rotate(x - s.x, z - s.z, -s.angle).z + s.length / 2 - NOSING;
+    const i = Math.max(0, Math.min(s.count - 1, Math.floor((along / s.length) * s.count)));
+    return s.yTop - ((s.yTop - s.yBottom) / s.count) * i;
   }
 
   heightAt(x: number, z: number): number {

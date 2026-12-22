@@ -47,6 +47,8 @@ ortográfica) ya no existe.
   inversa, con talón, planta y despegue; pelvis y hombros en contra, respiración en
   reposo y paso lateral al apuntar. Lo comparten jugador, peatones y policía. Andar
   bajó de 3,1 a 2 m/s: antes era un trote.
+- En las escaleras cada pie busca su huella (`src/core/footing.ts`), sin hundirse. Ahí se
+  anda más despacio y con pasos cortos; las escaleras interiores tienen 16 peldaños.
 - Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
   color según la hora. Alrededor de la zona hay campo y encinas de fondo, no
   jugables (`src/world/horizon.ts`).
@@ -96,7 +98,7 @@ normal ni en un equipo más modesto.
 Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
 No se ha medido con cuatro.
 
-58 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+59 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
 `docs/evidence/armas/` y `docs/evidence/policia-atropellos/`.
 
 ## Problemas conocidos

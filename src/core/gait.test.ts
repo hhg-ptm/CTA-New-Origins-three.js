@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ANKLE_M, gaitStep, HIP_M, legsPose, type LegPose } from './gait';
+import { Footing } from './footing';
+import { ANKLE_M, bodyPose, gaitStep, HIP_M, legsPose, type LegPose } from './gait';
 
 const BONE = 0.38;
 /** Cinemática directa: tobillo respecto al suelo bajo la cadera e inclinación del pie. */
@@ -50,6 +51,49 @@ describe('marcha', () => {
         expect(Math.abs(a.left.hip - b.left.hip)).toBeLessThan(0.08);
         expect(Math.abs(a.left.knee - b.left.knee)).toBeLessThan(0.14);
         expect(Math.abs(a.drop - b.drop)).toBeLessThan(0.006);
+      }
+    }
+  });
+
+  it('en la escalera cada pie pisa su huella, sin hundirse ni flotar', () => {
+    for (const [run0, rise] of [[0.3, 0.15], [0.21, 0.1875]] as const) {
+      for (const way of [1, -1]) {
+        for (const [speed, run] of rise < 0.16 ? [[1.6, 0], [4.2, 1]] as const : [[1.24, 0], [3.3, 1]] as const) {
+          // Peldaños hacia +x: la huella va por encima de la rampa.
+          const tread = (x: number): number => -Math.floor(x / run0) * rise;
+          const footing = new Footing(tread);
+          let deepest = 0;
+          let biggestStep = 0;
+          let floating = 0;
+          let samples = 0;
+          let last: number | null = null;
+          const dt = 1 / 75;
+          for (let d = 0, phase = 0; d < 8; d += speed * dt, phase += (speed * dt * Math.PI) / (gaitStep(speed, run) * footing.shrink)) {
+            const x = way * d;
+            const y = -(x / run0) * rise;
+            const pose = bodyPose(phase, speed, run, 1, 0, footing.place(x, y, 0, way, 0, dt, true));
+            if (d < 1.5) continue;
+            if (last !== null) biggestStep = Math.max(biggestStep, Math.abs(y - pose.drop - last));
+            last = y - pose.drop;
+            let lowest = Infinity;
+            for (const side of ['Left', 'Right'] as const) {
+              const foot = ankle({ hip: pose.bones[`Leg${side}`][0], knee: pose.bones[`Knee${side}`][0], foot: pose.bones[`Foot${side}`][0] }, pose.drop);
+              for (const p of [-0.06, 0.13]) {
+                const sx = foot.x + p * Math.cos(foot.pitch) + ANKLE_M * Math.sin(foot.pitch);
+                const sy = foot.y + p * Math.sin(foot.pitch) - ANKLE_M * Math.cos(foot.pitch);
+                // Un centímetro de canto no cuenta como hundirse.
+                const gap = y + sy - Math.min(tread(x + way * sx - 0.015), tread(x + way * sx + 0.015));
+                deepest = Math.min(deepest, gap);
+                lowest = Math.min(lowest, gap);
+              }
+            }
+            samples += 1;
+            if (lowest > 0.05) floating += 1;
+          }
+          expect(deepest).toBeGreaterThan(-0.05);
+          expect(biggestStep / dt).toBeLessThan(6);
+          if (run === 0) expect(floating / samples).toBeLessThan(0.4);
+        }
       }
     }
   });

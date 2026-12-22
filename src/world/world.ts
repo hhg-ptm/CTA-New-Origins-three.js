@@ -133,6 +133,16 @@ export class World implements CollisionWorld {
     return this.buildingAt(x, z)?.stairHeightAt(x, z, y) ?? null;
   }
 
+  /** Hay peldaños a menos de un paso largo: los pies tienen que buscar huella. */
+  nearStairs(x: number, z: number): boolean {
+    return this.terrain.stepsAt(x, z, 0.9) !== null || (this.buildingAt(x, z)?.nearStairs(x, z, 0.9) ?? false);
+  }
+
+  /** Altura real que se pisa, peldaño a peldaño. */
+  treadAt(x: number, z: number, y: number): number {
+    return this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
+  }
+
   /** True si el terreno o un muro de contención tapan `target` desde `camera`. */
   terrainHides(target: THREE.Vector3, camera: THREE.Vector3): boolean {
     this.dir.subVectors(camera, target);

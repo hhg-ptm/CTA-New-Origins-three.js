@@ -125,6 +125,8 @@ const ROOMS: readonly (readonly [number, number])[] = [
 ];
 const JOINERY = [0x6d4326, 0x3f5b46, 0x7a4a2a, 0x4c3423, 0x3d5566] as const;
 
+const STAIR_STEPS = 16;
+
 export class Building {
   readonly root = new THREE.Group();
   readonly floors: FloorGroup[] = [];
@@ -257,6 +259,26 @@ export class Building {
       if (best === null || Math.abs(height - y) < Math.abs(best - y)) best = height;
     }
     return best;
+  }
+
+  /** ¿Hay una escalera a menos de `margin` metros? */
+  nearStairs(wx: number, wz: number, margin: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    return this.stairs.some((s) => x > s.xa - margin && x < s.xb + margin && z > s.z0 - margin && z < s.z1 + margin);
+  }
+
+  /** Huella del peldaño, o el forjado más cercano a `y`. */
+  treadAt(wx: number, wz: number, y: number): number {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    for (const s of this.stairs) {
+      if (x < s.xa || x > s.xb || z < s.z0 || z > s.z1) continue;
+      const t = (s.east ? x - s.xa : s.xb - x) / (s.xb - s.xa);
+      const i = Math.min(STAIR_STEPS - 1, Math.floor(t * STAIR_STEPS));
+      const height = this.baseY + (s.level + (i + 1) / STAIR_STEPS) * FLOOR_M;
+      if (Math.abs(height - y) < 1.5) return height;
+    }
+    const level = Math.max(0, Math.round((y - this.baseY) / FLOOR_M));
+    return this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
   }
 
   collide(wx: number, wz: number, radius: number, floor: number): boolean {
@@ -773,7 +795,7 @@ export class Building {
   }
 
   private buildStairs(): void {
-    const steps = 8;
+    const steps = STAIR_STEPS;
     const rise = FLOOR_M / steps;
     for (const s of this.stairs) {
       const entry = this.floors[s.level];
@@ -791,7 +813,7 @@ export class Building {
         this.mesh(entry.group, 'door', 0.05, 0.06, depth + 0.02, x - (s.east ? run / 2 : -run / 2), top - 0.03, zc, true);
         // Barandilla del lado abierto.
         const rail = s.z1 - 0.04;
-        this.mesh(entry.group, 'dark', 0.025, 0.86, 0.025, x, top + 0.43, rail, true);
+        if (i % 2 === 0) this.mesh(entry.group, 'dark', 0.025, 0.86, 0.025, x, top + 0.43, rail, true);
       }
       const slope = new THREE.Mesh(
         new THREE.BoxGeometry(Math.hypot(s.xb - s.xa, FLOOR_M), 0.06, 0.07),

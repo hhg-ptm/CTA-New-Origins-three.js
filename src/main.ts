@@ -291,7 +291,7 @@ const arsenal = new Arsenal(registry);
 const npcs = new NpcManager();
 npcs.syncPopulation(world.npcSpawns);
 const paths = new PathGrid(world, world.zone.bounds);
-const npcView = new NpcView(mats);
+const npcView = new NpcView(mats, world);
 scene.add(npcView.root);
 const pickedPickups = new Set<string>();
 const pickupViews = new Map<string, THREE.Group>();

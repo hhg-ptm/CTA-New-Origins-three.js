@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
+import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
 import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
@@ -63,6 +65,7 @@ interface NpcVisual {
   pushX: number;
   pushZ: number;
   fall: number;
+  footing?: Footing;
   /** Brazos y pistola de los agentes. */
   armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
 }
@@ -183,8 +186,20 @@ export class NpcView {
     visual.move = 0;
   }
 
-  private pose(visual: NpcVisual, speed: number): void {
-    const pose = bodyPose(visual.phase, speed, visual.run, visual.move, visual.time);
+  private stairFooting(visual: NpcVisual, dt: number): Footing | null {
+    const { x, y, z } = visual.root.position;
+    if (!visual.body || !this.ground?.nearStairs(x, z)) {
+      visual.footing?.reset();
+      return null;
+    }
+    const { ground } = this;
+    visual.footing ??= new Footing((px, pz, py) => ground.treadAt(px, pz, py));
+    const yaw = visual.root.rotation.y;
+    return visual.footing.place(x, y, z, Math.sin(yaw), Math.cos(yaw), dt, ground.stepsAt(x, z), visual.body.scale.y);
+  }
+
+  private pose(visual: NpcVisual, speed: number, dt: number): void {
+    const pose = bodyPose(visual.phase, speed, visual.run, visual.move, visual.time, this.stairFooting(visual, dt));
     for (const name of BONES) {
       const bone = visual.bones.get(name);
       if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...pose.bones[name])));
@@ -207,7 +222,7 @@ export class NpcView {
     if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
-  constructor(mats: Materials) {
+  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'stepsAt'>) {
     this.mats = mats;
     this.root.name = 'npcs';
   }
@@ -272,7 +287,7 @@ export class NpcView {
       if (going) {
         // Fase según la distancia recorrida, para que no patinen.
         visual.run = approach(visual.run, visual.speed > 2.6 ? 1 : 0, 6, dt);
-        visual.phase += (dist * Math.PI) / gaitStep(visual.speed, visual.run);
+        visual.phase += (dist * Math.PI) / (gaitStep(visual.speed, visual.run) * (visual.footing?.shrink ?? 1));
       }
       if (dt > 0) visual.speed = approach(visual.speed, going ? Math.min(6, dist / dt) : visual.speed, 8, dt);
       visual.move = approach(visual.move, going ? 1 : 0, 9, dt);
@@ -280,7 +295,7 @@ export class NpcView {
       const swing = Math.sin(visual.phase) * 0.45 * visual.move;
       visual.legL.rotation.x = swing;
       visual.legR.rotation.x = -swing;
-      this.pose(visual, visual.speed);
+      this.pose(visual, visual.speed, dt);
       this.holdGun(visual, agent, dt);
     }
   }

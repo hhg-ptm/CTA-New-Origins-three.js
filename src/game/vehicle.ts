@@ -270,5 +270,8 @@ export function footCollisionWorld(world: CollisionWorld, vehicle: Vehicle): Col
     contains: (x, z) => world.contains(x, z),
     maxFloorAt: (x, z) => world.maxFloorAt(x, z),
     groundAt: (x, z) => world.groundAt(x, z),
+    stepsAt: (x, z) => world.stepsAt?.(x, z) ?? false,
+    nearStairs: (x, z) => world.nearStairs?.(x, z) ?? false,
+    treadAt: (x, z, y) => world.treadAt?.(x, z, y) ?? world.groundAt(x, z),
   };
 }

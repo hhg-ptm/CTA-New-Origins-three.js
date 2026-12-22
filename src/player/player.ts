@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
+import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
@@ -30,6 +31,9 @@ export interface CollisionWorld {
   groundAt(x: number, z: number): number;
   /** Escalinatas: los coches pasan despacio y a trompicones. */
   stepsAt?(x: number, z: number): boolean;
+  /** Peldaños cerca y altura real de cada huella, para los pies. */
+  nearStairs?(x: number, z: number): boolean;
+  treadAt?(x: number, z: number, y: number): number;
 }
 
 /** Desnivel máximo que se salva andando de un paso. */
@@ -81,6 +85,7 @@ export class Player {
   private flinch = 0;
   private flinchX = 0;
   private flinchZ = 0;
+  private footing: Footing | null = null;
   private hasWeapon = false;
   private readonly weaponHolder = new THREE.Group();
   private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
@@ -448,9 +453,24 @@ export class Player {
     if (this.handMesh && shape && this.handMesh.geometry !== shape) this.handMesh.geometry = shape;
   }
 
+  private onSteps(world: CollisionWorld): boolean {
+    return world.stepsAt?.(this.position.x, this.position.z) || this.rampAt(world) !== null;
+  }
+
+  /** Cerca de una escalera, el suelo peldaño a peldaño; si no, `null`. */
+  private stairFooting(world: CollisionWorld, dt: number): Footing | null {
+    const { x, y, z } = this.position;
+    if (this.jumpHeight > 0 || !world.treadAt || !world.nearStairs?.(x, z)) {
+      this.footing?.reset();
+      return null;
+    }
+    this.footing ??= new Footing((px, pz, py) => world.treadAt!(px, pz, py));
+    const way = this.yaw + this.stride;
+    return this.footing.place(x, y, z, -Math.sin(way), -Math.cos(way), dt, this.onSteps(world));
+  }
+
   /** Andar, correr y estar quieto; el arma se superpone después. */
-  private poseBody(speed: number, run: number, move: number, strafing: boolean, dt: number): void {
-    const pose = bodyPose(this.phase, speed, run, move, this.time);
+  private poseBody(speed: number, run: number, move: number, strafing: boolean, dt: number, world: CollisionWorld): void {
     let stride = 0;
     if (strafing) {
       const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -458,6 +478,7 @@ export class Player {
       if (Math.abs(stride) > 1.82) stride = angle(stride + Math.PI);
     }
     this.stride = approach(this.stride, stride, 12, dt);
+    const pose = bodyPose(this.phase, speed, run, move, this.time, this.stairFooting(world, dt));
     // Se inclina hacia dentro de la curva, más cuanto más corre.
     const turn = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0;
     this.lastYaw = this.yaw;
@@ -512,7 +533,9 @@ export class Player {
     this.flinch *= Math.exp(-7 * frameDt);
     this.attackTime = Math.max(0, this.attackTime - frameDt);
     this.aimLock = Math.max(0, this.aimLock - frameDt);
-    const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1);
+    const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1)
+      // En los peldaños se va algo más despacio.
+      * (this.onSteps(world) ? (this.floor > 0 || world.contains(this.position.x, this.position.z) ? 0.62 : 0.8) : 1);
     const dir = new THREE.Vector3()
       .addScaledVector(basis.forward, input.z)
       .addScaledVector(basis.right, input.x);
@@ -564,7 +587,7 @@ export class Player {
       const pace = this.velocity.length();
       // Marcha atrás: al apuntar hacia el lado contrario al que se camina.
       const back = -this.velocity.x * Math.sin(this.yaw) - this.velocity.y * Math.cos(this.yaw) < -0.25 * pace;
-      this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / gaitStep(pace, this.runBlend);
+      this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / (gaitStep(pace, this.runBlend) * (this.footing?.shrink ?? 1));
     }
     this.time += frameDt;
 
@@ -631,7 +654,7 @@ export class Player {
     this.head.position.y = this.torso.position.y + 0.58;
     const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0, swing: Math.sin(this.phase), move };
     this.hold.advance(frame);
-    this.poseBody(speedNow, run, move, facingAim && moving, frameDt);
+    this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
     const chest = this.rig.TorsoPivot;
     if (chest) {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);

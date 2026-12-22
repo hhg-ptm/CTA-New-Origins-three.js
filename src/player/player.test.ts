@@ -77,7 +77,7 @@ describe('Movimiento del jugador', () => {
     const foot = localToWorld(def, def.x0 + 0.35, def.z0 + 0.725);
     const next = localToWorld(def, def.x0 + 1.35, def.z0 + 0.725);
     const player = at(foot.x, foot.z);
-    expect(walk(player, next.x - foot.x, -(next.z - foot.z), 165)).toBeLessThan(0.15);
+    expect(walk(player, next.x - foot.x, -(next.z - foot.z), 235)).toBeLessThan(0.15);
     expect(player.floor).toBe(1);
     expect(player.position.y).toBeGreaterThanOrEqual(3 + FLOOR_M - 0.05);
   });
