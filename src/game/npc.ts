@@ -1,4 +1,5 @@
 import { FLOOR_M } from '../config';
+import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import type { Trade } from '../world/zone';
 import type { Vehicle } from './vehicle';
@@ -45,6 +46,8 @@ export interface NpcAgent {
   /** Lo dirige `Crowd`: sin destino se queda quieto en vez de seguir su ruta. */
   led?: boolean;
   gesture?: Gesture | undefined;
+  /** Lo que se le nota en la cara. */
+  mood?: Mood | undefined;
   /** Punto al que vuelve la cabeza. */
   look?: { x: number; z: number } | undefined;
   /** Frase en curso y segundos que le quedan. */

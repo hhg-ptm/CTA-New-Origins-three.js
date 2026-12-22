@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mist } from './mist';
 import {
-  BARE_SKIN, BELL, CLOTH_NOISE, CLOTH_PATTERN, FACE_PAINT, faceUniforms, PART, PATTERNS, patternUniforms, REFLECTIVE, type Outfit,
+  BARE_SKIN, BELL, CLOTH_NOISE, CLOTH_PATTERN, FACE_PAINT, FACE_PIXEL, FACE_UNIFORMS, faceUniforms, JAW_DROP, PART, PATTERNS, patternUniforms, REFLECTIVE, type Outfit,
 } from './outfit';
 import { discard } from './physique';
 
@@ -32,7 +32,7 @@ export function fuseFigure(body: THREE.Object3D, look: Outfit, keep: ReadonlySet
   const parts = worn.map((mesh) => bake(mesh, toHolder, bones));
   const map = worn.map((mesh) => (mesh.material as THREE.MeshStandardMaterial).map).find((m) => m) ?? null;
 
-  const figure = new THREE.SkinnedMesh(mergeGeometries(parts), figureMaterial(look, map));
+  const figure = new THREE.SkinnedMesh(mergeGeometries(parts), figureMaterial(look, map, body));
   figure.name = 'Figure';
   figure.castShadow = true;
   figure.receiveShadow = true;
@@ -102,11 +102,11 @@ function bake(mesh: THREE.Mesh, toHolder: THREE.Matrix4, bones: readonly THREE.B
   return out;
 }
 
-function figureMaterial(look: Outfit, map: THREE.Texture | null): THREE.MeshStandardMaterial {
+function figureMaterial(look: Outfit, map: THREE.Texture | null, body: THREE.Object3D): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide });
   const uniforms = {
     ...patternUniforms(look.pattern, look.skin),
-    ...faceUniforms(look.face),
+    ...faceUniforms(look.face, body),
     uCloth: { value: look.pattern ? PATTERNS[look.pattern.kind] : 0 },
   };
   material.customProgramCacheKey = () => 'figure';
@@ -114,8 +114,8 @@ function figureMaterial(look: Outfit, map: THREE.Texture | null): THREE.MeshStan
     mist(shader);
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 rest;\nattribute vec4 trait;\nvarying vec3 vRest;\nvarying vec4 vTrait;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest;\nvTrait = trait;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 rest;\nattribute vec4 trait;\nvarying vec3 vRest;\nvarying vec4 vTrait;\nuniform vec4 uMouth;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRest = rest;\nvTrait = trait;\n${JAW_DROP}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vRest;
@@ -124,15 +124,12 @@ uniform int uCloth;
 uniform vec3 uSkin;
 uniform vec3 uTintB;
 uniform vec3 uTintC;
-uniform vec3 uEyes;
-uniform vec3 uBrows;
-uniform vec3 uLips;
-uniform vec4 uMarks;
-uniform float uFreckles;
+${FACE_UNIFORMS}
 ${CLOTH_NOISE}
 ${BELL}`)
       .replace('#include <map_fragment>', `
 if (vTrait.y > 0.5) diffuseColor.rgb *= texture2D(map, vMapUv).rgb;
+${FACE_PIXEL}
 int part = int(vTrait.z * 255.0 + 0.5);
 vec3 tint = vColor.rgb;
 if (part == ${PART.pattern}) {

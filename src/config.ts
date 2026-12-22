@@ -42,7 +42,8 @@ export const CAMERA = {
   liftMax: 80,
   azimuthDeg: 45,
   distance: 30,
-  distanceMin: 9,
+  /** Lo bastante cerca para leer las caras. */
+  distanceMin: 4.5,
   distanceMax: 62,
   /** Radianes por píxel arrastrado. */
   rotateSpeed: 0.006,

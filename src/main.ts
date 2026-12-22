@@ -76,6 +76,8 @@ import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
 import { PauseMenu } from './ui/menu';
 import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnCar } from './ui/counters';
+import type { Mood } from './core/expression';
+import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { BAY_REACH } from './world/premises';
@@ -1176,6 +1178,20 @@ let sinceHurt = Infinity;
 /** Segundos desde que cayó, o −1 si sigue en pie. */
 let downFor = -1;
 let beat = 0;
+
+/** Cara del jugador según lo que le pasa. */
+function playerMood(): Mood | undefined {
+  if (npcView.posed) return npcView.posed;
+  if (health <= 0) return 'dead';
+  if (player.fallen || sinceHurt < 0.7) return 'pain';
+  const said = moodOfLine(crowd.playerSay?.text);
+  if (said) return said;
+  if (swing) return 'angry';
+  if (player.isAiming || picking) return 'focus';
+  if (health < 35) return 'worried';
+  if (!vehicle.occupied && player.pace > 3.4) return 'effort';
+  return crime.wantedLevel >= 2 ? 'worried' : undefined;
+}
 
 function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (downFor >= 0) return;
@@ -2510,6 +2526,7 @@ function step(dt: number, now: number): void {
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
+  player.express(dt, { mood: playerMood(), text: crowd.playerSay?.text });
   updateHeist(dt);
   updateBreakIn(dt);
   gatherView.update(crowd.parties);
@@ -2736,6 +2753,8 @@ interface CtaApi {
   party(index: number): void;
   /** Empieza ya un suceso de los de día o de noche. */
   event(kind: SceneKind): boolean;
+  /** La misma cara para todos, para compararlas; sin nada, la suya. */
+  mood(name?: Mood): void;
   /** Un vecino le da el tirón a otro o, sin víctima, al jugador. */
   heist(thief: number, victim?: number): void;
   /** Fija el nivel de alerta (0–100). */
@@ -2799,6 +2818,7 @@ const api: CtaApi = {
   ready: true,
   scene,
   renderer,
+  mood(name) { npcView.posed = name; },
   profile: (count) => profiler.measure(count),
   teleport(x: number, z: number, floor = 0): void {
     cancelRide();

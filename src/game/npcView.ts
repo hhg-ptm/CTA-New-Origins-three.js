@@ -6,6 +6,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
 import { Footing } from '../core/footing';
+import { Countenance, type Mood } from '../core/expression';
 import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
 import { fallPose } from '../core/fall';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
@@ -13,10 +14,12 @@ import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { fuseFigure } from '../render/figure';
-import { dressFigure } from '../render/outfit';
+import { dressFigure, setExpression } from '../render/outfit';
 import { discard } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
+import { moodShown } from './moods';
 import type { NpcAgent } from './npc';
+import { traitsOf } from './persona';
 
 const BAR_BACK = new THREE.BoxGeometry(0.48, 0.07, 0.045);
 const BAR_FILL = new THREE.BoxGeometry(0.44, 0.045, 0.05);
@@ -50,6 +53,9 @@ const FRONT = new THREE.Vector3();
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
 const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn']);
+
+/** Gestos con la vista en las manos. */
+const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
 
 /** Gesto en curso y cuánto pesa, de 0 a 1. */
 interface Layer {
@@ -89,6 +95,7 @@ interface NpcVisual {
   gesture: Layer;
   who: number;
   headTurn: number;
+  face: Countenance;
   strikes: number;
   strikeAge: number;
   carried?: Carried;
@@ -115,6 +122,9 @@ export class NpcView {
 
   /** Aviso de cada pisada. */
   onStep: ((agent: NpcAgent, force: number) => void) | null = null;
+
+  /** Cara impuesta a todos, para revisarlas. */
+  posed: Mood | undefined;
 
   private model: THREE.Group | null = null;
 
@@ -175,6 +185,25 @@ export class NpcView {
     visual.headTurn = approach(visual.headTurn, turn, 7, dt);
     const head = visual.bones.get('HeadPivot');
     if (head && Math.abs(visual.headTurn) > 0.01) head.node.quaternion.premultiply(TURN.setFromAxisAngle(UP, visual.headTurn));
+  }
+
+  /** Parpadeo, mirada, labios y ánimo. */
+  private express(visual: NpcVisual, agent: NpcAgent, dt: number): void {
+    if (!visual.body) return;
+    let look: [number, number] | undefined;
+    if (agent.look && !agent.seat) {
+      // Los ojos llegan antes que la cabeza, y adonde ella no alcanza.
+      const turn = Math.atan2(agent.look.x - agent.x, agent.look.z - agent.z) - visual.root.rotation.y - visual.headTurn;
+      look = [THREE.MathUtils.clamp(-Math.atan2(Math.sin(turn), Math.cos(turn)) * 1.4, -1, 1), 0];
+    } else if (agent.gesture && LOOKS_DOWN.has(agent.gesture)) look = [0, -0.9];
+    visual.face.update(dt, { mood: visual.flinch > 0.25 && agent.alive ? 'pain' : this.posed ?? moodShown(agent), text: agent.say?.text, look });
+    setExpression(visual.body, visual.face);
+  }
+
+  private countenance(agent: NpcAgent): Countenance {
+    const who = agent.who ?? agent.id;
+    const { temper, chatty } = traitsOf(who);
+    return agent.role === 'police' ? new Countenance(who, 0.75, 0.4) : agent.role === 'clerk' ? new Countenance(who, 0.4, 0.8) : new Countenance(who, temper, chatty);
   }
 
   /** Deshace un gesto antes de empezar el siguiente y lo mezcla con la postura. */
@@ -417,6 +446,7 @@ export class NpcView {
 
       visual.root.visible = agent.active;
       if (!agent.active) continue;
+      this.express(visual, agent, dt);
       if (agent.seat) {
         const { x, y, z } = visual.root.position;
         if (!visual.seated && agent.boards) visual.ride = { way: 1, p: 0, car: agent.seat, mate: agent.mate === true, x, y, z, yaw: visual.root.rotation.y };
@@ -575,6 +605,6 @@ export class NpcView {
 
     group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
-    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, strikes: 0, strikeAge: 9 };
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, face: this.countenance(agent), strikes: 0, strikeAge: 9 };
   }
 }

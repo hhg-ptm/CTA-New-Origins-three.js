@@ -177,6 +177,16 @@ ortográfica) ya no existe.
 - La decoración (`src/render/livery.ts`) sigue el anexo VIII de la norma extremeña de policías locales. El
   modelo de coche es propio y sin marca; no copia un vehículo concreto de Cáceres.
 
+### Expresiones
+
+- Ojos, cejas y boca se pintan en el sombreador (`FACE_PAINT` en `src/render/outfit.ts`) y ya no van en la textura
+  del modelo. No añade llamadas de dibujo. Al abrir la boca baja la barbilla, con la barba.
+- `src/core/expression.ts`: parpadeo, ojos que se mueven, labios que siguen las letras del bocadillo y trece ánimos.
+  Uno nuevo es una línea en `MOODS`. El carácter de cada uno marca su cara en reposo.
+- `src/game/moods.ts` decide el ánimo por la frase, lo que está haciendo o el gesto. Dolor y muerte mandan.
+- La cámara se acerca hasta 4,5 m (antes 9) para ver las caras; a la distancia normal apenas se distinguen.
+- `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
+
 ### Policía, heridas y atropellos
 
 - Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
@@ -259,7 +269,7 @@ las lejanas ya no se calculan. La gráfica admite un número limitado: habrá qu
 Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
 frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
 
-155 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+163 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -283,4 +293,4 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 - Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 1190 kB (363 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 1200 kB (367 kB comprimido) y Vite avisa por pasar de 500 kB.

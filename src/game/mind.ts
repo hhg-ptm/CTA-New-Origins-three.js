@@ -2,10 +2,12 @@ import { Scenes } from './scenes';
 import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
 import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
+import { moodOf } from './moods';
 import { JOBS, personOf, traitsOf, type Person, type Traits } from './persona';
 import type { Places, Spot, SpotKind } from './places';
 import { mulberry32 } from '../core/rng';
 import type { CrimeKind } from './crime';
+import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import { Party } from './gather';
 import type { NpcAgent, NpcManager } from './npc';
@@ -144,6 +146,8 @@ interface Till {
 }
 
 export interface Mind {
+  /** Ánimo que le pone un suceso mientras participa en él. */
+  feels?: Mood | undefined;
   /** Grupo en el que está. */
   party: Party | null;
   /** Ha dejado el coche un momento y va a volver a subirse. */
@@ -1205,7 +1209,11 @@ export class Crowd {
     for (const a of [...this.npcs.agents]) {
       if (a.role === 'police' || a.temporary) continue;
       if (a.role === 'clerk') {
-        if (a.active && a.alive) this.attend(this.mind(a), p, dt);
+        if (a.active && a.alive) {
+          const m = this.mind(a);
+          this.attend(m, p, dt);
+          a.mood = moodOf(m);
+        }
         continue;
       }
       const m = this.mind(a);
@@ -1226,6 +1234,7 @@ export class Crowd {
         a.gesture = undefined;
         a.look = undefined;
         a.say = undefined;
+        a.mood = undefined;
         m.wasDown = true;
         // Sin sitio ni pareja no puede retomar lo que hacía.
         if (ROUTINE.has(m.act) && (m.act !== 'scene' || !a.alive)) {
@@ -1241,6 +1250,7 @@ export class Crowd {
       }
       if (m.wasDown && a.health === 100 && a.dead === 0 && m.health === 0) this.reborn(m);
       this.live(m, p, dt);
+      a.mood = moodOf(m);
     }
     for (const party of this.parties) party.update(dt);
     this.recall();
@@ -2217,6 +2227,7 @@ export class Crowd {
     m.age = 0;
     m.left = left;
     m.target = keep;
+    m.feels = undefined;
     m.landed = act === 'call' || act === 'fight';
     m.self.gesture = gesture;
     m.walker.reset();

@@ -72,7 +72,7 @@ interface Scene {
   landing: { on: Mind; by: Mind; left: number } | null;
 }
 
-const LINES = {
+export const SCENE_LINES = {
   sing: ['♪ Asturias, patria querida… ♪', '♪ Clavelitos… ♪', '♪ ¡Ay, Carmela, ay, Carmela! ♪', '¡La última, y nos vamos!'],
   tipsy: ['Hip…', '¿Quién ha movido la calle?', 'Esa farola me está mirando.', 'Yo controlo, ¿eh? Controlo.', 'Mi casa estaba por aquí…'],
   mate: ['¡Tú sí que eres un amigo!', 'Te quiero, tío… hip.', '¿Tú sabes dónde vivo yo?'],
@@ -252,12 +252,12 @@ export class Scenes {
       }
       this.go(s, 'halt', 3 + this.rnd() * 2);
       const pal = near && s.count > 1;
-      this.stage.tell(m, this.any(pal ? LINES.mate : this.rnd() < 0.45 ? LINES.sing : LINES.tipsy), !pal && this.rnd() < 0.5);
+      this.stage.tell(m, this.any(pal ? SCENE_LINES.mate : this.rnd() < 0.45 ? SCENE_LINES.sing : SCENE_LINES.tipsy), !pal && this.rnd() < 0.5);
       const other = this.stage.near(a.x, a.z, 7).find((o) => o !== m && SPARE.has(o.act) && !o.talk);
       if (other) {
         other.self.look = { x: a.x, z: a.z };
         other.glance = 2;
-        this.stage.tell(other, this.any(LINES.tut));
+        this.stage.tell(other, this.any(SCENE_LINES.tut));
       }
       return;
     }
@@ -277,7 +277,7 @@ export class Scenes {
       if (m.walker.lost) this.finish();
       else if (this.stage.walk(m, door, 1.5, dt)) {
         this.go(s, 'work', 2);
-        this.stage.tell(m, this.any(LINES.pry));
+        this.stage.tell(m, this.any(SCENE_LINES.pry));
       }
       return;
     }
@@ -332,7 +332,7 @@ export class Scenes {
     if (s.step === 'words') {
       if (s.next <= 0) {
         s.next = 1.9;
-        this.stage.tell(s.count % 2 ? b : a, LINES.insults[(s.count + (Math.floor(s.age) % 2) * 2) % LINES.insults.length]!, true);
+        this.stage.tell(s.count % 2 ? b : a, SCENE_LINES.insults[(s.count + (Math.floor(s.age) % 2) * 2) % SCENE_LINES.insults.length]!, true);
         s.count += 1;
       }
       if (s.count > 4) {
@@ -365,7 +365,7 @@ export class Scenes {
       if (m) {
         this.stage.start(m, 'scene', 999);
         s.crowd.push(m);
-        this.stage.tell(m, this.any(LINES.onlookers), true);
+        this.stage.tell(m, this.any(SCENE_LINES.onlookers), true);
       }
     }
   }
@@ -396,6 +396,7 @@ export class Scenes {
       this.stage.walk(m, other.self, 1.6, dt, 1.2);
       return;
     }
+    m.feels = 'angry';
     if (s.step === 'words') a.gesture = (s.count % 2 === 1) === (s.cast[0] === m) ? (Math.floor(s.age / 2) % 2 ? 'fist' : 'point') : 'hips';
     else a.gesture = 'guard';
     if (d > 1.1) this.stage.walk(m, other.self, 1.3, dt, 0.95);
@@ -413,7 +414,7 @@ export class Scenes {
       a.gesture = undefined;
       this.stage.walk(m, at, 1.7, dt, 4.6);
     }
-    if (m.hush <= 0 && this.rnd() < dt * 0.12) this.stage.tell(m, this.any(LINES.onlookers), true);
+    if (m.hush <= 0 && this.rnd() < dt * 0.12) this.stage.tell(m, this.any(SCENE_LINES.onlookers), true);
   }
 
   // -------------------------------------------------------------------- de día
@@ -427,7 +428,7 @@ export class Scenes {
       this.stage.walk(m, s.target, 0.95, dt, 0.8);
       if (s.next > 0) return;
       this.go(s, 'cry', 2.8);
-      this.stage.tell(m, this.any(LINES.lottery), true);
+      this.stage.tell(m, this.any(SCENE_LINES.lottery), true);
       const buyer = this.stage.near(a.x, a.z, 6).find((o) => o !== m && this.spare(o));
       if (buyer) {
         this.stage.start(buyer, 'scene', 999);
@@ -443,7 +444,7 @@ export class Scenes {
       a.gesture = undefined;
       if (this.stage.walk(m, s.cast[0]!.self, 1.4, dt, 1.15) && s.step === 'cry') {
         this.go(s, 'sell', 3.4);
-        this.stage.tell(m, this.any(LINES.buys));
+        this.stage.tell(m, this.any(SCENE_LINES.buys));
       }
       return;
     }
@@ -467,7 +468,7 @@ export class Scenes {
     const player = p.alive && !p.inCar && p.floor === 0 && p.weapon === 'none' && gap(a, p) < 9 && m.sees;
     if (s.step === 'go') {
       a.gesture = 'read';
-      if (s.since < 0.1) this.stage.tell(m, this.any(LINES.lost));
+      if (s.since < 0.1) this.stage.tell(m, this.any(SCENE_LINES.lost));
       if (s.since < 5) return;
       const other = this.stage.near(a.x, a.z, 12).find((o) => o !== m && this.spare(o));
       if (!player && !other) {
@@ -495,7 +496,7 @@ export class Scenes {
         if (helper) this.stage.start(helper, 'idle', 1);
         this.go(s, 'go');
       } else if (this.stage.walk(m, to, 1.6, dt, 1.5)) {
-        this.stage.tell(m, this.any(LINES.asks));
+        this.stage.tell(m, this.any(SCENE_LINES.asks));
         this.go(s, 'wait');
       }
       return;
@@ -505,7 +506,7 @@ export class Scenes {
     if (s.step === 'wait') {
       a.gesture = 'talk';
       if (s.since < (helper ? 2.6 : 6)) return;
-      if (helper) this.stage.tell(helper, this.any(LINES.directs));
+      if (helper) this.stage.tell(helper, this.any(SCENE_LINES.directs));
       this.go(s, 'told');
       return;
     }
@@ -524,7 +525,7 @@ export class Scenes {
       if (m.walker.lost) this.finish();
       else if (this.stage.walk(m, s.target!, 2.1, dt)) {
         this.go(s, 'knock');
-        this.stage.tell(m, this.any(LINES.parcel), true);
+        this.stage.tell(m, this.any(SCENE_LINES.parcel), true);
       }
       return;
     }

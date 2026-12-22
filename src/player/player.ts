@@ -7,7 +7,8 @@ import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
 import type { Materials } from '../render/materials';
-import { dressFigure, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
+import { Countenance, type Feeling } from '../core/expression';
+import { dressFigure, setExpression, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
 import { discard } from '../render/physique';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
@@ -315,6 +316,15 @@ export class Player {
     this.attackTime = 0.14;
     this.aimLock = 0.9;
     this.hold.fire();
+  }
+
+  private readonly face = new Countenance(3, 0.5, 0.55);
+
+  /** Parpadeo, labios y ánimo; va aparte de `update` porque también cuenta sentado o en el suelo. */
+  express(dt: number, feeling: Feeling): void {
+    if (!this.model) return;
+    this.face.update(dt, feeling);
+    setExpression(this.model, this.face);
   }
 
   /** Sacudida al recibir un impacto que empuja hacia (dx, dz). */
