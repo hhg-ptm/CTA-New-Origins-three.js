@@ -13,15 +13,16 @@ ortográfica) ya no existe.
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
-4. Funciones: vallar. Peatones, policía, daños del coche y tráfico, adelantados.
+4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
+   atracos e interfaz, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
 6. Misión corta.
 
 ## Qué hay
 
-- Zona inventada de 62 × 43 m con 3 m de desnivel (`src/world/zones/prototipo.ts`):
-  placita alta, soportal, escalinata, muros de contención, circuito para el coche
-  y cinco casas con interior, tres de ellas giradas. **No es ningún lugar real.**
+- Zona inventada (`src/world/zones/prototipo.ts`) con 3 m de desnivel: placita alta, soportal,
+  escalinata, muros de contención y, al sur, una plaza baja con bar, terraza, ultramarinos y
+  pista de petanca. Tres calles en circuito, con plazas de aparcamiento. **No es ningún lugar real.**
 - Cámara en perspectiva con giro, inclinación y zoom suaves; corte de muros a
   cualquier ángulo ([ADR-0004](ADR-0004-camara-terreno-y-zonas.md)).
 - Personaje, peatones y coche siguen el relieve.
@@ -39,7 +40,8 @@ ortográfica) ya no existe.
 - Casas con muros gruesos, huecos hondos, cortinas, rejas, balcones y tejado de
   teja en volumen (`building.ts`, `roof.ts`); muebles en `furniture.ts`.
 - Naranjos, cipreses y hierba con viento (`vegetation.ts`).
-- Coche generado con Blender (`tools/create_car.py`).
+- Cuatro coches generados con Blender (`tools/create_car.py`): utilitario, berlina, furgoneta y
+  todoterreno, cada uno con su aguante y su velocidad (`src/game/carModels.ts`).
 - Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 100
   triángulos con todo el vestuario, y pliegues, costuras y cara pintados en una
   textura de 1024, sin relieve. Hay torso masculino y femenino. La ropa va en gris y
@@ -92,6 +94,33 @@ ortográfica) ya no existe.
 - Solo atropella el morro (o la trasera, marcha atrás); el costado empuja hacia fuera.
 - Los vecinos ya no se paran a charlar ni a mirar el móvil en la calzada.
 
+### Coches con dueño
+
+- Cinco vecinos tienen coche. Van hasta él, se suben, dan una vuelta, aparcan marcha atrás en una
+  plaza libre y se bajan. Cuanto más tiempo lleva parado, más les apetece cogerlo.
+- Lo cuidan: lo rodean, lo limpian y se quejan si está abollado. Tras un golpe se bajan a mirar, y si
+  alguien lo roba o le dispara, huyen, llaman a la policía o persiguen al ladrón, según su carácter.
+- Las esquinas se trazan redondeadas y en los cruces cede el paso quien llega más tarde.
+- Un coche intacto se dibuja en siete mallas (`src/render/liteCar.ts`); al primer golpe pasa al
+  detallado, de casi cincuenta, que es el que se abolla y se rompe.
+
+### Grupos, robos y atracos
+
+- Siete actividades en grupo (`src/world/gatherings.ts`, `src/game/gather.ts`): terraza, partida de
+  dominó, músico con público, clase de gimnasia, petanca, pachanga y visita guiada. Se montan
+  solas, se cansan y rotan. Una nueva es una entrada en `PLANS` y su método en `Party`.
+- `X` roba: meter mano al bolsillo por la espalda (se nota o no) o, con un arma, atracar a
+  alguien o vaciar la caja de una tienda. La caja tarda, salta la alarma y luego no te atienden.
+- Hay ladrones que dan tirones, también al jugador. La víctima, los vecinos valientes y la policía
+  los persiguen. Si los alcanza el jugador, puede quedarse el botín o devolverlo.
+
+### Interfaz
+
+- En `src/ui/`: marcador, avisos y teclas según lo que haya delante, tienda con género e imágenes,
+  rueda de armas (`Tab`, a cámara lenta) y menú (`Esc`) con controles que se pueden cambiar,
+  opciones y ayuda. `F3` enseña el rendimiento.
+- El bar y el ultramarinos venden comida que cura; en el bar se puede invitar a una ronda.
+
 ### Policía, heridas y atropellos
 
 - Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
@@ -128,7 +157,7 @@ ortográfica) ya no existe.
   casi todos se recogen.
 - Los coches parados cuentan como obstáculos en las rutas (`PathGrid.obstacles`). Quien lleva 0,8 s sin
   avanzar busca un hueco libre y, a la tercera, cambia de plan.
-- El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), atracar con un arma (`F`) y
+- El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), robar (`X`) y
   tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
 - Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
   las manos, huir con destino, auxiliar a un caído o devolver los golpes.
@@ -170,9 +199,15 @@ media con cuatro coches y 17,9 ms sin ellos, en la misma sesión. El tráfico a�
 y unas 80 llamadas de dibujo. **En esas condiciones no se llega a 60 FPS, ni con tráfico ni sin él;**
 falta medirlo enchufado. `__cta.traffic(false)` lo quita para comparar.
 
-92 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+Con la plaza nueva, unos treinta vecinos y nueve coches, a 1920 × 1080 con escala de pantalla de
+1,25 (se dibujan 2400 × 1350 píxeles): **64 a 67 FPS** a las distancias normales de cámara y **46 FPS con el
+zoom al máximo, por debajo de los 60 pedidos.** Antes de unir las mallas de los coches y de separar
+las sombras de lo quieto y de lo que se mueve (`src/render/sunShade.ts`) eran 50 y 40. Entre 450 y 790
+llamadas de dibujo. En el menú, bajar la nitidez reduce los píxeles.
+
+111 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
 `docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/`,
-`docs/evidence/coche/` y `docs/evidence/trafico/`.
+`docs/evidence/coche/`, `docs/evidence/trafico/` y `docs/evidence/barrio-vivo/`.
 
 ## Problemas conocidos
 
@@ -185,7 +220,8 @@ falta medirlo enchufado. `__cta.traffic(false)` lo quita para comparar.
 - El reciclado de vecinos lejanos está probado con pruebas, no en un mapa grande de verdad.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
-- Los coches no llevan los faros encendidos de noche y son todos del mismo modelo.
+- Los coches no llevan los faros encendidos de noche.
+- Con el zoom al máximo no se llega a 60 FPS.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.

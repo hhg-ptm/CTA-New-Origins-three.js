@@ -6,12 +6,18 @@ export interface RoadNet {
   links: readonly { from: number; to: number; /** Velocidad en m/s. */ speed?: number }[];
 }
 
+/** Metros antes y después de un cruce en los que se traza la curva. */
+const ROUNDING = 5.5;
+
 /** Recorrido de un coche: el tramo en el que está y los que vienen después. */
 export class Route {
   /** Tramos por delante; el primero es el actual. */
   private links: number[];
   /** Metros recorridos del tramo actual. */
   along = 0;
+
+  /** El tramo que acaba de dejar: la curva de salida aún depende de él. */
+  private last: number | undefined;
 
   constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number) {
     this.links = [link];
@@ -48,7 +54,7 @@ export class Route {
     }
   }
 
-  /** Avanza hasta la altura a la que está el coche; `ahead` da algo de margen en los cruces. */
+  /** Avanza hasta la altura a la que está el coche; `ahead` da algo de margen en los cruces (−∞ no cambia de tramo). */
   advance(at: Vec2, ahead: number): void {
     for (;;) {
       const [a, b] = this.ends(this.link);
@@ -63,27 +69,55 @@ export class Route {
       const off = Math.hypot(at.x - c.x - ((d.x - c.x) * beside) / next, at.z - c.z - ((d.z - c.z) * beside) / next);
       const off0 = Math.hypot(at.x - a.x - ((b.x - a.x) * this.along) / length, at.z - a.z - ((b.z - a.z) * this.along) / length);
       if (on < length && off > off0) return;
-      this.links.shift();
+      this.last = this.links.shift();
       this.extend();
       return;
     }
   }
 
-  /** Punto a `s` metros por delante, desplazado `side` metros a la izquierda. */
+  /**
+   * Punto a `s` metros por delante, desplazado `side` metros a la izquierda.
+   * Las esquinas van redondeadas, como las traza quien conduce.
+   */
   at(s: number, side = 0): Vec2 & { dx: number; dz: number } {
     let left = this.along + s;
-    for (let i = 0; ; i += 1) {
-      const link = this.links[i]!;
-      const length = this.length(link);
-      if (left <= length || i === this.links.length - 1) {
-        const [a, b] = this.ends(link);
-        const dx = (b.x - a.x) / length;
-        const dz = (b.z - a.z) / length;
-        const t = Math.min(left, length);
-        return { x: a.x + dx * t + dz * side, z: a.z + dz * t - dx * side, dx, dz };
-      }
-      left -= length;
+    let i = 0;
+    while (i < this.links.length - 1 && left > this.length(this.links[i]!)) {
+      left -= this.length(this.links[i]!);
+      i += 1;
     }
+    const link = this.links[i]!;
+    const length = this.length(link);
+    left = Math.min(left, length);
+    const before = i > 0 ? this.links[i - 1] : this.last;
+    const after = this.links[i + 1];
+    // El nudo del que acaba de salir o al que está a punto de llegar.
+    const [from, to, past] = left < length / 2 ? [before, link, left] : [link, after, left - length];
+    if (from && to) {
+      const reach = Math.min(ROUNDING, this.length(from) / 2, this.length(to) / 2);
+      if (Math.abs(past) < reach) {
+        const [a, node] = this.ends(from);
+        const b = this.ends(to)[1];
+        const k0 = reach / this.length(from);
+        const k1 = reach / this.length(to);
+        const p0 = { x: node.x + (a.x - node.x) * k0, z: node.z + (a.z - node.z) * k0 };
+        const p1 = { x: node.x + (b.x - node.x) * k1, z: node.z + (b.z - node.z) * k1 };
+        const t = (past + reach) / (2 * reach);
+        const u = 1 - t;
+        const tx = (node.x - p0.x) * u + (p1.x - node.x) * t;
+        const tz = (node.z - p0.z) * u + (p1.z - node.z) * t;
+        const len = Math.hypot(tx, tz);
+        if (len > 1e-3) {
+          const dx = tx / len;
+          const dz = tz / len;
+          return { x: u * u * p0.x + 2 * u * t * node.x + t * t * p1.x + dz * side, z: u * u * p0.z + 2 * u * t * node.z + t * t * p1.z - dx * side, dx, dz };
+        }
+      }
+    }
+    const [a, b] = this.ends(link);
+    const dx = (b.x - a.x) / length;
+    const dz = (b.z - a.z) / length;
+    return { x: a.x + dx * left + dz * side, z: a.z + dz * left - dx * side, dx, dz };
   }
 
   /** Metros hasta la próxima curva cerrada. */

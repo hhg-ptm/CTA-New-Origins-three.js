@@ -15,13 +15,13 @@ const world = new World(new Materials(), PROTOTIPO);
 describe('Zona y chunks', () => {
   it('reparte cada objeto de la zona en un solo chunk', () => {
     expect(chunkCoordsAt(-0.1, CHUNK_M)).toEqual({ cx: -1, cz: 1 });
-    expect(world.buildings.map((b) => b.def.id).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(world.buildings.map((b) => b.def.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(world.npcSpawns).toHaveLength(PROTOTIPO.npcs.length);
     expect(world.weaponPickups).toHaveLength(PROTOTIPO.pickups.length);
     // Cruzar de chunk no reconstruye ni duplica nada.
     const before = world.buildings[0];
     expect(world.updateChunks(-10, -10)).toBe(true);
-    expect(world.buildings).toHaveLength(5);
+    expect(world.buildings).toHaveLength(7);
     expect(world.buildings).toContain(before);
     expect(world.updateChunks(-11, -11)).toBe(false);
   });
@@ -45,9 +45,9 @@ describe('Zona y chunks', () => {
   it('coloca armero, mostrador y alijo en huecos libres', () => {
     const shop = world.gunShop!;
     const front = { x: shop.def.x0 + 1.55, z: shop.def.z0 + 2.7 };
-    expect(world.isAtGunShopCounter(front.x, front.z, 0)).toBe(true);
-    expect(world.isAtGunShopCounter(front.x, front.z, 1)).toBe(false);
-    expect(world.isAtGunShopCounter(0, -2, 0)).toBe(false);
+    expect(world.shopAt(front.x, front.z, 0)).toBe(shop);
+    expect(world.shopAt(front.x, front.z, 1)).toBeNull();
+    expect(world.shopAt(0, -2, 0)).toBeNull();
     expect(world.collide(front.x, shop.def.z0 + 2.05, 0.24, 0)).toBe(true);
     const clerk = world.npcSpawns.find((s) => s.role === 'clerk')!.waypoints[0]!;
     expect(world.buildingAt(clerk.x, clerk.z)).toBe(shop);

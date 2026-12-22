@@ -12,7 +12,7 @@ import { PROTOTIPO } from '../world/zones/prototipo';
 import { Crowd, type Presence } from './mind';
 import { NpcManager, type NpcAgent } from './npc';
 import { findPlaces } from './places';
-import { Traffic, trafficAt, type RoadUser } from './traffic';
+import { bayOf, SWING, swingPose, Traffic, trafficAt, type RoadUser } from './traffic';
 import { footCollisionWorld, NUDGE, Vehicle } from './vehicle';
 
 const DT = 1 / 30;
@@ -184,5 +184,88 @@ describe('Tráfico', () => {
     run(3);
     run(5, undefined, 3);
     expect(traffic.drivers).toHaveLength(1);
+  });
+});
+
+describe('Coches de los vecinos', () => {
+  const bays = PROTOTIPO.parking.map((at) => bayOf(PROTOTIPO.roads, at));
+
+  it('todas las plazas tienen calle al lado y se entra y se sale sin rozar nada', () => {
+    bays.forEach((bay, i) => {
+      expect(bay, `plaza ${i}`).not.toBeNull();
+      const others = [PROTOTIPO.car, ...PROTOTIPO.parking.filter((_, k) => k !== i)].map((at) => new Vehicle(at));
+      for (let s = 0; s <= SWING; s += 0.2) {
+        const p = swingPose(bay!, s);
+        expect(Math.abs(p.steer)).toBeLessThan(0.75);
+        for (const c of [-1.1, 0, 1.1]) {
+          const x = p.x + Math.sin(p.heading) * c;
+          const z = p.z + Math.cos(p.heading) * c;
+          expect(world.collide(x, z, 0.95, 0), `plaza ${i} a ${s.toFixed(1)} m`).toBe(false);
+          expect(others.some((o) => o.collides(x, z, 0.93)), `plaza ${i} a ${s.toFixed(1)} m`).toBe(false);
+        }
+      }
+      // Acaba en el carril y mirando hacia donde se circula.
+      expect(swingPose(bay!, SWING).heading).toBeCloseTo(bay!.heading, 5);
+    });
+  });
+
+  it('el dueño sale de su plaza, da una vuelta, aparca y se baja', () => {
+    const npcs = new NpcManager();
+    const out: NpcAgent[] = [];
+    let hits = 0;
+    let crashes = 0;
+    let list: Vehicle[] = [];
+    let id = 100;
+    const traffic: Traffic = new Traffic(3, PROTOTIPO.roads, world, () => list, {
+      honk() {}, bail() {}, struck: (h) => { hits += h.length; }, crashed: () => { crashes += 1; }, hidden: () => true,
+      renew: (car, at) => { car.renew(at); car.settle(world); },
+      alight: (driver) => { out.push(driver); npcs.adopt(driver); },
+      claim: () => npcs.spawn((id += 1), [{ x: 0, z: 0 }]),
+    }, 4, { bays: PROTOTIPO.parking, owned: 5 });
+    const me: RoadUser = { x: 0, z: 0, onFoot: false, aiming: false, dirX: 0, dirZ: 1 };
+    const run = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += DT) {
+        list = [new Vehicle(PROTOTIPO.car), ...traffic.cars.filter((c) => c.out).map((c) => c.car)];
+        traffic.update(DT, 12, [], me);
+      }
+    };
+    run(1);
+    const mine = traffic.cars.filter((t) => t.owned);
+    expect(mine).toHaveLength(5);
+    expect(mine.every((t) => t.stage === 'parked' && t.owner?.car === t.car)).toBe(true);
+    expect(new Set(mine.map((t) => t.bay)).size).toBe(5);
+    for (const t of mine.slice(0, 3)) expect(traffic.board(t.owner!, t.car)).toBe(true);
+    let driven = 0;
+    for (let i = 0; i < 300 && out.length < 3; i += 1) {
+      run(1);
+      driven = Math.max(driven, mine.filter((t) => t.stage === 'drive' && t.driver).length);
+    }
+    expect(driven).toBe(3);
+    expect(out).toHaveLength(3);
+    expect(crashes).toBe(0);
+    expect(hits).toBe(0);
+    for (const t of mine) {
+      expect(t.stage).toBe('parked');
+      expect(t.driver).toBeNull();
+      const bay = traffic.bays[t.bay]!;
+      expect(Math.hypot(t.car.x - bay.x, t.car.z - bay.z)).toBeLessThan(0.05);
+    }
+    for (const a of out) expect(a.seat).toBeUndefined();
+  }, 20000);
+
+  it('tras un toque se baja a mirar el coche y puede volver a subirse', () => {
+    const { traffic, run, npcs } = town(1);
+    const got: boolean[] = [];
+    (traffic as unknown as { hooks: { alight(a: NpcAgent, c: Vehicle, upset: boolean): void } }).hooks.alight = (a, _, upset) => { got.push(upset); npcs.adopt(a); };
+    run(3);
+    const { car, driver } = traffic.cars[0]!;
+    traffic.bumped(car, 0.3);
+    run(3);
+    expect(got).toEqual([true]);
+    expect(driver!.seat).toBeUndefined();
+    npcs.remove(driver!);
+    expect(traffic.board(driver!, car)).toBe(true);
+    run(6);
+    expect(car.speed).toBeGreaterThan(1);
   });
 });

@@ -33,14 +33,20 @@
 | Entrada | Hoy | Falta |
 |---|---|---|
 | `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir y turbo | — |
-| `F` | Coche, armería, recoger armas | Abrir puertas |
+| `F` | Coche, tiendas, recoger armas | Abrir puertas |
+| `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
+| `G`, `H`, `B` | Saludar (bocina en el coche), preguntar, provocar | — |
 | Click izquierdo | Pegar o disparar | — |
 | Click derecho | Apuntar | Cubrirse |
 | `Espacio` | Salto corto; freno en coche | Vallar obstáculos |
 | Botón central, rueda | Girar, inclinar y zoom con límites | — |
-| `1`–`4`, `0` | Elegir y guardar arma | — |
-| `T`, `R`, `Esc` | Adelantar 3 horas, volver al inicio, cerrar la armería | — |
+| `Tab` (mantener), `1`–`4`, `0` | Rueda de armas, elegir y guardar | — |
+| `Esc` | Menú: controles, opciones y ayuda; cierra la tienda | — |
+| `R`, `T`, `P` | Recargar, adelantar 3 horas, volver al inicio | — |
+| `M`, `F3` | Sonido, contador de rendimiento | — |
 | `O` | Desactivada (`GROUND_VIEWS`) | Detalle a ras de suelo |
+
+Todas las teclas se pueden cambiar en el menú (`src/ui/bindings.ts`).
 
 Un arma solo es legal si se compra en la armería; las encontradas no tienen
 licencia y la policía las confisca.

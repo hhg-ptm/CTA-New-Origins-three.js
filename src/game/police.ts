@@ -21,6 +21,10 @@ export interface PoliceHooks {
   shoot(officer: NpcAgent): void;
   /** Da el alto, una vez por persecución. */
   warn(officer: NpcAgent): void;
+  /** Ladrón al que persigue la calle, si lo hay. */
+  quarry?(): NpcAgent | null;
+  /** Un agente lo alcanza. */
+  collar?(officer: NpcAgent): void;
 }
 
 interface Duty {
@@ -99,6 +103,7 @@ export class PoliceForce {
         // El susto o un golpe no convierten a un agente en fugitivo.
         if (a.behavior !== 'patrol') a.behavior = 'patrol';
       }
+      this.chaseThief(dt);
       this.retire(suspect);
       return result;
     }
@@ -117,6 +122,24 @@ export class PoliceForce {
     this.reinforce(dt, wanted, suspect, officers.length);
     return result;
   }
+
+  /** Sin nada más grave, el agente más cercano corre tras el ladrón. */
+  private chaseThief(dt: number): void {
+    const thief = this.hooks.quarry?.() ?? null;
+    const near = thief ? this.officers.filter((a) => !a.temporary && a.down <= 0 && Math.hypot(a.x - thief.x, a.z - thief.z) < 22) : [];
+    const runner = near.sort((a, b) => Math.hypot(a.x - thief!.x, a.z - thief!.z) - Math.hypot(b.x - thief!.x, b.z - thief!.z))[0];
+    if (this.runner && this.runner !== runner) this.runner.goal = undefined;
+    this.runner = runner ?? null;
+    if (!runner || !thief) return;
+    runner.look = { x: thief.x, z: thief.z };
+    if (Math.hypot(runner.x - thief.x, runner.z - thief.z) < 1.1) {
+      runner.goal = undefined;
+      runner.look = undefined;
+      this.hooks.collar?.(runner);
+    } else this.walk(runner, this.duty(runner), thief, CHASE_SPEED + 0.2, dt);
+  }
+
+  private runner: NpcAgent | null = null;
 
   private duty(a: NpcAgent): Duty {
     let duty = this.duties.get(a.id);

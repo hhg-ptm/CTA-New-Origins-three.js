@@ -6,7 +6,10 @@ import type { Places, Spot, SpotKind } from './places';
 import { mulberry32 } from '../core/rng';
 import type { CrimeKind } from './crime';
 import type { Gesture } from '../core/gesture';
+import { Party } from './gather';
 import type { NpcAgent, NpcManager } from './npc';
+import type { Vehicle } from './vehicle';
+import type { GatheringDef } from '../world/zone';
 
 /** El jugador tal como lo percibe la calle en este fotograma. */
 export interface Presence {
@@ -47,19 +50,39 @@ export interface CrowdHooks {
   calling(from: NpcAgent): void;
   /** La llamada acaba: la policía ya sabe lo ocurrido. */
   reported(incidents: readonly Incident[], from: NpcAgent): void;
+  /** ¿Están en el mismo local? El mostrador no impide verse. */
+  indoors?(from: NpcAgent, x: number, z: number): boolean;
+  /** Un ladrón mete la mano en el bolsillo del jugador: devuelve lo que se lleva. */
+  purse?(): number;
+  /** Tirón consumado; `victim` es `null` si le ha tocado al jugador. */
+  snatched?(thief: NpcAgent, victim: NpcAgent | null, loot: number): void;
+  /** El ladrón suelta el botín, y quién lo ha alcanzado. */
+  recovered?(loot: number, victim: NpcAgent | null, by: 'player' | 'police' | 'neighbour'): void;
+  /** Dinero que va saliendo de la caja de un comercio atracado. */
+  till?(clerk: NpcAgent, cash: number): void;
+  /** El dependiente ha pulsado la alarma. */
+  alarm?(clerk: NpcAgent): void;
+}
+
+/** Lo que la calle necesita de los coches con dueño. */
+export interface Garage {
+  usable(car: Vehicle): boolean;
+  owned(car: Vehicle): boolean;
+  door(car: Vehicle): Vec2 | null;
+  board(driver: NpcAgent, car: Vehicle): boolean;
 }
 
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
+  | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
   | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold';
 
 /** Actos que un susto menor no interrumpe. */
-const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 'call']);
+const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 'call', 'getaway']);
 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
-const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow']);
+const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'gather', 'board', 'care']);
 
-/** Lo que se hace en cada clase de sitio. Una actividad nueva es una línea más. */
 /** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
 function activity(person: Person, kind: SpotKind): Activity {
   const { does } = JOBS[person.job];
@@ -76,6 +99,7 @@ interface Activity {
   hours?: readonly [number, number];
 }
 
+/** Lo que se hace en cada clase de sitio. Una actividad nueva es una línea más. */
 const ACTIVITIES: Record<SpotKind, Activity> = {
   bench: { weight: 1.5, seconds: [20, 50], base: 'sit', fidgets: [undefined, 'phone', 'read', 'drink', undefined, 'call'] },
   view: { weight: 1, seconds: [8, 20], fidgets: ['hips', undefined, 'film', 'listen'] },
@@ -96,7 +120,39 @@ interface Talk {
   extra: number;
 }
 
+/** Tirón en marcha: quién roba, a quién (`null`, al jugador) y qué lleva. */
+interface Heist {
+  thief: Mind;
+  victim: Mind | null;
+  loot: number;
+  taken: boolean;
+  age: number;
+}
+
+/** Caja de un comercio. */
+interface Till {
+  cash: number;
+  full: number;
+  /** Segundos vaciándola; −1 si está cerrada. */
+  open: number;
+  alarmed: boolean;
+  /** Segundos durante los que no quiere ver al jugador. */
+  barred: number;
+}
+
 export interface Mind {
+  /** Grupo en el que está. */
+  party: Party | null;
+  /** Ha dejado el coche un momento y va a volver a subirse. */
+  errand: boolean;
+  /** Segundos que lleva su coche sin que lo toque: cada vez apetece más. */
+  carIdle: number;
+  /** Cómo estaba su coche la última vez que lo miró. */
+  carHealth: number;
+  /** Lo han detenido: al soltarlo desaparece un buen rato. */
+  jailed: boolean;
+  /** A quién persigue: al ladrón o al jugador. */
+  quarry: 'thief' | 'player';
   /** Quién es: nombre, oficio y manías. */
   person: Person;
   /** Veces que ha tratado bien con el jugador, y si ya se ha presentado. */
@@ -153,6 +209,9 @@ export interface Mind {
 /** Gritos: interrumpen lo que estuviera diciendo. */
 const URGENT: ReadonlySet<LineKind> = new Set(['panic', 'shots', 'aimed']);
 
+const TILL_S = 4;
+const TILL_REACH = 3.4;
+const TILL_CASH = [150, 210, 330] as const;
 const FLEE_SPEED = 4.3;
 const HEAR_SHOT = 26;
 const CALL_S = 4.5;
@@ -184,6 +243,13 @@ export class Crowd {
   private talks: Talk[] = [];
   private nextId = 100;
   private census = 0;
+  /** Corros, partidas y visitas del barrio. */
+  parties: Party[] = [];
+  /** Coches con dueño, si los hay. */
+  garage: Garage | null = null;
+  private heist: Heist | null = null;
+  private nextHeist = 55;
+  private readonly tills = new Map<NpcAgent, Till>();
   /** Lo que dice el jugador, para su bocadillo. */
   playerSay: { text: string; left: number; loud: boolean } | undefined;
 
@@ -201,6 +267,12 @@ export class Crowd {
     this.places = places;
   }
 
+  /** Prepara los sitios de reunión del barrio y las paradas de las visitas. */
+  setGatherings(defs: readonly GatheringDef[], stops: readonly (Vec2 & { angle: number })[]): void {
+    const fit = (p: Vec2): Vec2 => (this.grid.straight(p, p) && !this.grid.blocked(p) ? { x: p.x, z: p.z } : this.grid.refuge(p) ?? { x: p.x, z: p.z });
+    this.parties = defs.map((def) => new Party(def, stops, fit, this.rnd));
+  }
+
   /**
    * Mantiene `count` vecinos alrededor del jugador. Los que quedan lejos dejan su
    * sitio a otros más cercanos, así que el coste no crece con el tamaño del mapa.
@@ -211,7 +283,16 @@ export class Crowd {
     this.census = POPULATE_S;
     const residents = this.npcs.agents.filter((a) => a.resident);
     const first = residents.length === 0;
-    for (let n = residents.length; n < count; n += 1) {
+    // Quien va al volante de su coche también cuenta; los conductores retirados se olvidan.
+    let aboard = 0;
+    for (const [a, m] of this.minds) {
+      if (a.seat && a.resident) aboard += 1;
+      else if (!a.seat && !a.active && !a.away && a.role === 'civilian' && !this.npcs.agents.includes(a)) {
+        this.release(m);
+        this.minds.delete(a);
+      }
+    }
+    for (let n = residents.length + aboard; n < count; n += 1) {
       const at = this.entry(p, first);
       if (!at) break;
       const a = this.npcs.spawn(this.nextId, [at], 0, 1.4, 'civilian');
@@ -220,10 +301,12 @@ export class Crowd {
       a.who = this.newcomer();
       this.settleIn(this.mind(a));
     }
+    if (first) this.seedParties(p.hour);
     // Conductores que se quedaron a pie: sobran cuando ya no se les ve.
-    let spare = residents.length - count;
+    let spare = residents.length + aboard - count;
     for (const a of residents) {
       const m = this.mind(a);
+      if (a.car || this.heist?.thief === m) continue;
       if (spare > 0 && a.alive && !m.mustCall && (a.away || gap(a, p) > KEEP_M)) {
         this.release(m);
         for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
@@ -238,6 +321,35 @@ export class Crowd {
       Object.assign(a, { x: at.x, z: at.z, waypoints: [at], away: false, health: 100 });
       this.reborn(m);
     }
+  }
+
+  /** Al empezar el día ya hay corros en marcha. */
+  private seedParties(hour: number): void {
+    const free = [...this.minds.values()].filter((m) => m.self.resident && !m.friend && !m.traits.jogger);
+    const open = this.parties.filter((q) => q.open(hour)).map((q) => ({ q, r: this.rnd() })).sort((a, b) => a.r - b.r).map(({ q }) => q);
+    for (const party of open) {
+      const want = party.plan.least;
+      if (free.length < want + 8) break;
+      this.convene(party, want, free);
+    }
+  }
+
+  /** Monta un grupo con gente ya en su sitio. */
+  convene(party: Party, want = party.slots.length, free = [...this.minds.values()].filter((m) => m.self.resident && m.self.active && !m.self.seat && !m.party && !m.friend && !m.traits.jogger)): void {
+    for (let i = 0; i < want && free.length > 0 && party.vacancy() >= 0; i += 1) {
+      const elder = party.plan.elder > 1;
+      const [m] = free.splice(Math.max(0, free.findIndex((o) => o.traits.elder === elder)), 1);
+      this.enter(m!, party);
+      const slot = party.slots[party.members.indexOf(m!)]!;
+      Object.assign(m!.self, { x: slot.x, z: slot.z });
+      m!.landed = true;
+      m!.left = this.stayFor(party) * (m!.self.car ? 0.4 : 1);
+    }
+  }
+
+  private stayFor(party: Party): number {
+    const [least, most] = party.plan.seconds;
+    return least + this.rnd() * (most - least);
   }
 
   /** Alguien que no se parezca a quien ya está en la calle: ni oficio, ni ropa, ni nombre repetidos si se puede. */
@@ -292,6 +404,7 @@ export class Crowd {
     if (!m) {
       this.people += 1;
       m = {
+        party: null, errand: false, carIdle: this.rnd() * 70, carHealth: 100, jailed: false, quarry: 'thief',
         person: personOf(a.who ?? a.id), rapport: 0, met: false, traits: traitsOf(a.who ?? a.id), act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, grudge: 0, fear: 0,
         threatX: 0, threatZ: 0, mustCall: false, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
         knownDown: new Set(), talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined,
@@ -378,12 +491,482 @@ export class Crowd {
   /** Le han quitado el coche o lo ha dejado huyendo. */
   ousted(a: NpcAgent, x: number, z: number, robbed: boolean): void {
     const m = this.mind(a);
+    m.errand = false;
+    if (a.car && !this.garage?.owned(a.car)) a.car = undefined;
     this.threat(m, x, z);
     m.fear = 150;
     if (robbed) m.grudge = 2.5;
     const { brave, temper } = m.traits;
     this.start(m, robbed && brave + temper > 1.2 ? 'confront' : 'flee', 9);
     this.say(m, robbed ? 'carjacked' : 'panic');
+  }
+
+  // ------------------------------------------------------------ coches propios
+
+  /** Vecino que se queda con un coche sin dueño. */
+  claimCar(): NpcAgent | null {
+    const fits = [...this.minds.values()].filter((m) => {
+      const a = m.self;
+      return a.resident && a.alive && !a.seat && !a.car && !m.traits.jogger && !m.jailed && m !== this.heist?.thief && m.person.job !== 'turista' && m.person.job !== 'estudiante';
+    });
+    const m = fits[Math.floor(this.rnd() * fits.length)];
+    if (!m) return null;
+    m.carHealth = 100;
+    return m.self;
+  }
+
+  /** Se ha bajado de su coche: acaba de aparcar o viene a ver un golpe. */
+  arrived(a: NpcAgent, car: Vehicle, upset: boolean): void {
+    const m = this.mind(a);
+    a.active = true;
+    Object.assign(m, { wasDown: false, health: a.health, lastX: a.x, lastZ: a.z, hush: 0 });
+    if (upset) {
+      a.car = car;
+      m.errand = true;
+      this.say(m, 'myCarHit');
+      this.start(m, 'care', 30);
+      return;
+    }
+    m.errand = false;
+    this.start(m, 'idle', 1.3, 'knock');
+    m.posing = turnTo(a, car);
+    this.say(m, 'parked', 0.6);
+  }
+
+  /** Algo le pasa a un coche aparcado: si su dueño lo ve, reacciona. */
+  carHarmed(car: Vehicle, how: 'bump' | 'shot' | 'taken' | 'burnt', p: Presence): void {
+    const m = [...this.minds.values()].find((o) => o.self.car === car && !o.self.seat && o.self.active && o.self.alive && o.self.down <= 0);
+    if (!m) return;
+    const a = m.self;
+    const far = gap(a, car);
+    if (far > 28 || (how === 'taken' && !(far < 6 || this.hooks.sees(a, p.x, p.z)))) return;
+    this.threat(m, how === 'burnt' ? car.x : p.x, how === 'burnt' ? car.z : p.z);
+    if (how === 'burnt') {
+      m.hush = 0;
+      this.say(m, 'myCarGone');
+      this.start(m, 'mourn', 14);
+      return;
+    }
+    if (m.act === 'fight' || m.act === 'handsup' || m.act === 'cower' || (m.act === 'confront' && m.age < 3)) return;
+    m.hush = 0;
+    const { brave, temper } = m.traits;
+    if (how === 'taken') {
+      m.grudge = 2.6;
+      m.quarry = 'player';
+      this.say(m, 'carjacked');
+      this.start(m, 'pursue', 9);
+    } else if (how === 'shot') {
+      m.grudge = Math.min(3, m.grudge + 1);
+      this.say(m, 'myCarShot');
+      if (m.act !== 'flee') this.start(m, brave > 0.7 ? 'confront' : 'flee', 7);
+    } else {
+      m.grudge = Math.min(3, m.grudge + 0.9);
+      this.say(m, 'myCarHit');
+      this.start(m, brave + temper > 0.5 ? 'confront' : 'scold', 7, 'fist');
+    }
+  }
+
+  private boardCar(m: Mind, dt: number): void {
+    const a = m.self;
+    const car = a.car;
+    const door = car && this.garage?.usable(car) ? this.garage.door(car) : null;
+    if (!car || !door || m.walker.lost || (m.left <= 0 && !m.landed)) {
+      m.errand = false;
+      this.start(m, 'idle', 1);
+      return;
+    }
+    if (!m.landed) {
+      if (!this.walk(m, door, m.traits.pace, dt, 0.45)) return;
+      m.landed = true;
+      m.left = 0.9;
+      a.gesture = 'knock';
+    }
+    a.face = turnTo(a, car);
+    if (m.left > 0) return;
+    if (!m.errand) this.say(m, 'board', 0.5);
+    this.release(m);
+    if (!this.garage!.board(a, car)) {
+      this.start(m, 'idle', 1);
+      return;
+    }
+    m.act = 'drive';
+    m.carIdle = 0;
+    m.errand = false;
+    m.friend = null;
+    for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
+    this.npcs.remove(a);
+  }
+
+  /** Da una vuelta alrededor del coche: lo limpia o lamenta lo que le han hecho. */
+  private careFor(m: Mind, p: Presence, dist: number, dt: number): void {
+    const a = m.self;
+    const car = a.car;
+    if (!car || a.seat || car.occupied || m.walker.lost || (m.left <= 0 && !m.landed)) {
+      this.start(m, 'idle', 1);
+      return;
+    }
+    if (!m.target) {
+      const [x, z] = ([[1.5, 0.9], [-1.5, 0.9], [1.5, -0.9], [-1.5, -0.9], [0, 2.75], [0, -2.75]] as const)[Math.floor(this.rnd() * 6)]!;
+      const sin = Math.sin(car.heading);
+      const cos = Math.cos(car.heading);
+      const at = { x: car.x + x * cos + z * sin, z: car.z - x * sin + z * cos };
+      m.target = this.grid.refuge(at) ?? at;
+    }
+    if (!m.landed) {
+      if (!this.walk(m, m.target, m.traits.pace, dt, 0.4)) return;
+      m.landed = true;
+      m.carIdle *= 0.6;
+      const hurt = car.health < m.carHealth - 2;
+      m.left = hurt ? 3.6 : 6 + this.rnd() * 5;
+      a.gesture = hurt ? 'mourn' : car.health < 70 ? 'hips' : 'wipe';
+      if (hurt) m.hush = 0;
+      this.say(m, hurt ? 'carDamaged' : 'carCare', hurt ? 1 : 0.7);
+      m.carHealth = car.health;
+    }
+    a.face = turnTo(a, car);
+    a.look = { x: car.x, z: car.z };
+    if (m.left > 0) return;
+    if (m.errand && dist < 11 && m.sees && p.alive) {
+      // Aún está ahí quien le ha dado: se lo dice a la cara.
+      m.hush = 0;
+      this.say(m, 'carHit');
+      this.start(m, 'scold', 2.8, 'fist');
+    } else this.start(m, 'idle', 0.6);
+  }
+
+  // ------------------------------------------------------------------- tirones
+
+  /** Ladrón que huye con lo robado: lo persigue quien pueda. */
+  get fugitive(): NpcAgent | null {
+    return this.heist?.taken ? this.heist.thief.self : null;
+  }
+
+  /** De vez en cuando alguien ve la ocasión de dar un tirón. */
+  private plot(dt: number, p: Presence): void {
+    const h = this.heist;
+    if (h) {
+      h.age += dt;
+      const a = h.thief.self;
+      if (!a.alive || a.down > 0) this.collar('player');
+      else if (h.thief.act !== 'stalk' && h.thief.act !== 'getaway') this.heist = null;
+      return;
+    }
+    this.nextHeist -= dt;
+    if (this.nextHeist > 0) return;
+    this.nextHeist = 20;
+    if ((p.wanted ?? 0) > 0 || this.calm < 30) return;
+    const spare = (m: Mind): boolean => m.self.active && m.self.alive && m.self.down <= 0 && m.self.role === 'civilian' && !m.self.seat && (m.act === 'idle' || m.act === 'stroll') && !m.talk;
+    const guarded = (m: Mind): boolean => this.npcs.agents.some((o) => o.active && o.role === 'police' && gap(o, m.self) < 12);
+    const thieves = [...this.minds.values()].filter((m) => spare(m) && m.self.resident && !m.self.car && !m.traits.elder && !m.traits.jogger && !m.friend && m.traits.brave > 0.3 && m.rapport === 0 && !guarded(m));
+    const thief = thieves[Math.floor(this.rnd() * thieves.length)];
+    if (!thief) return;
+    const marks = [...this.minds.values()].filter((m) => m !== thief && !m.robbed && gap(m.self, thief.self) < 24 && (spare(m) || (m.act === 'phone' && m.self.active)) && !m.traits.jogger);
+    const me = p.alive && !p.inCar && p.floor === 0 && p.weapon === 'none' && gap(p, thief.self) < 24 && gap(p, thief.self) > 6;
+    if (marks.length === 0 && !me) return;
+    const victim = me && (marks.length === 0 || this.rnd() < 0.3) ? null : marks[Math.floor(this.rnd() * marks.length)]!;
+    this.beginHeist(thief, victim);
+  }
+
+  private beginHeist(thief: Mind, victim: Mind | null): void {
+    this.nextHeist = 80 + this.rnd() * 110;
+    this.heist = { thief, victim, loot: 0, taken: false, age: 0 };
+    this.start(thief, 'stalk', 28);
+  }
+
+  /** Pone en marcha un tirón concreto (capturas y pruebas). */
+  incite(thief: NpcAgent, victim: NpcAgent | null): void {
+    this.beginHeist(this.mind(thief), victim ? this.mind(victim) : null);
+  }
+
+  private stalk(m: Mind, p: Presence, dt: number): void {
+    const h = this.heist;
+    const a = m.self;
+    const v = h?.victim ? h.victim.self : p;
+    const gone = !h || (h.victim ? !h.victim.self.active || !h.victim.self.alive || h.victim.self.seat !== undefined || SERIOUS.has(h.victim.act) : !p.alive || p.inCar || p.weapon !== 'none' || p.floor !== 0);
+    if (gone || m.left <= 0 || m.walker.lost || this.npcs.agents.some((o) => o.active && o.role === 'police' && gap(o, a) < 6)) {
+      this.heist = null;
+      this.start(m, 'idle', 1.5, 'pockets');
+      return;
+    }
+    const d = gap(a, v);
+    if (d < 7) a.look = { x: v.x, z: v.z };
+    if (!this.walk(m, v, d > 7 ? 2.1 : d > 2.5 ? 1.7 : 3.4, dt, 0.85)) return;
+    h.loot = h.victim ? 12 + Math.floor(this.rnd() * 55) : this.hooks.purse?.() ?? 0;
+    a.strikes = (a.strikes ?? 0) + 1;
+    if (h.loot <= 0) {
+      this.heist = null;
+      this.start(m, 'flee', 5);
+      return;
+    }
+    h.taken = true;
+    if (h.victim?.self.bag) {
+      h.victim.self.bag = false;
+      a.bag = true;
+    }
+    this.threat(m, v.x, v.z);
+    this.start(m, 'getaway', 55, 'snatch');
+    this.hooks.snatched?.(a, h.victim?.self ?? null, h.loot);
+    let runners = 0;
+    if (h.victim) {
+      const o = h.victim;
+      o.robbed = true;
+      o.hush = 0;
+      this.threat(o, a.x, a.z);
+      this.say(o, 'thief');
+      if (o.traits.brave > 0.45 && !o.traits.elder) {
+        this.chase(o);
+        runners += 1;
+      } else this.start(o, 'watch', 5, 'point');
+    }
+    for (const o of this.near(a.x, a.z, 15)) {
+      if (o === m || o === h.victim || SERIOUS.has(o.act) || !this.hooks.sees(o.self, a.x, a.z)) continue;
+      this.threat(o, a.x, a.z);
+      if (o.traits.brave > 0.62 && !o.traits.elder && runners < 2) {
+        runners += 1;
+        this.chase(o);
+      } else if (!o.party && this.rnd() < 0.5) this.start(o, o.traits.curious > 0.5 ? 'film' : 'watch', 4);
+    }
+  }
+
+  private chase(m: Mind): void {
+    m.quarry = 'thief';
+    this.start(m, 'pursue', 11 + m.traits.brave * 6);
+    this.say(m, 'pursue', 0.7);
+  }
+
+  /** Corre con el botín hasta que nadie lo sigue ni lo ve. */
+  private getaway(m: Mind, p: Presence, dist: number, dt: number): void {
+    const a = m.self;
+    if (m.age > 0.5) a.gesture = undefined;
+    if (!this.heist) {
+      this.start(m, 'flee', 5);
+      return;
+    }
+    const chasers = [...this.minds.values()].filter((o) => o.act === 'pursue' && o.quarry === 'thief' && gap(o.self, a) < 14);
+    const lead = chasers.sort((x, y) => gap(x.self, a) - gap(y.self, a))[0];
+    if (lead) this.threat(m, lead.self.x, lead.self.z);
+    else if (dist < 8) this.threat(m, p.x, p.z);
+    if (!m.target || m.walker.lost || gap(a, m.target) < 0.7) m.target = this.refuge(m);
+    this.walk(m, m.target, 4.15, dt);
+    if (m.age % 3 < 0.7) a.look = { x: m.threatX, z: m.threatZ };
+    if ((m.age > 9 && chasers.length === 0 && !m.sees && dist > 15) || m.left <= 0) {
+      this.heist = null;
+      this.goIndoors(m, 70);
+    }
+  }
+
+  private pursue(m: Mind, p: Presence, dist: number, dt: number): void {
+    const a = m.self;
+    const thief = m.quarry === 'thief' ? this.heist?.taken ? this.heist.thief.self : null : null;
+    const to = m.quarry === 'player' ? (p.alive ? p : null) : thief;
+    const far = m.quarry === 'player' ? dist : thief ? gap(a, thief) : Infinity;
+    if (!to || far > 26 || m.left <= 0 || m.walker.lost) {
+      if (to) this.say(m, 'winded');
+      this.start(m, m.mustCall ? 'call' : 'idle', m.mustCall ? CALL_S : 2.5, 'hips');
+      return;
+    }
+    a.look = { x: to.x, z: to.z };
+    // Del susto tarda un momento en echar a correr.
+    if (thief && m.age < 0.9) return;
+    if (m.age > 2) this.say(m, m.quarry === 'player' ? 'thatsMine' : 'pursue', 0.012);
+    if (m.quarry === 'player' && !p.inCar && dist < 1.6) {
+      this.start(m, m.traits.brave > 0.5 && p.weapon === 'none' ? 'fight' : 'confront', 10);
+      return;
+    }
+    if (this.walk(m, to, 4.3 * (0.88 + m.traits.brave * 0.18), dt, m.quarry === 'player' ? 1.4 : 0.85) && thief) {
+      m.hush = 0;
+      this.say(m, 'gotcha');
+      this.collar('neighbour');
+      this.start(m, 'idle', 2.5, 'point');
+      m.posing = turnTo(a, thief);
+    }
+  }
+
+  /** El ladrón al alcance de la mano del jugador. */
+  nabbable(p: Presence): NpcAgent | null {
+    const a = this.fugitive;
+    return a && !p.inCar && p.floor === a.floor && gap(a, p) < 1.9 ? a : null;
+  }
+
+  /** El jugador lo agarra. */
+  nab(p: Presence): boolean {
+    if (!this.nabbable(p)) return false;
+    this.speakAs('playerNab');
+    this.collar('player');
+    return true;
+  }
+
+  /** Se acabó la carrera: suelta lo robado. */
+  collar(by: 'player' | 'police' | 'neighbour'): void {
+    const h = this.heist;
+    if (!h) return;
+    this.heist = null;
+    const m = h.thief;
+    m.self.bag = false;
+    m.jailed = by === 'police';
+    if (m.self.alive && m.self.down <= 0) {
+      m.hush = 0;
+      this.say(m, 'caught');
+      this.start(m, 'handsup', by === 'police' ? 3.5 : 2);
+    }
+    if (!h.taken) return;
+    if (h.victim && by !== 'player') {
+      h.victim.robbed = false;
+      h.victim.hush = 0;
+      this.say(h.victim, 'thanks');
+    }
+    this.hooks.recovered?.(h.loot, h.victim?.self ?? null, by);
+  }
+
+  /** El jugador devuelve lo recuperado. */
+  repaid(a: NpcAgent, p: Presence): void {
+    const m = this.mind(a);
+    m.robbed = false;
+    m.rapport += 2;
+    m.grudge = 0;
+    m.fear = 0;
+    m.met = true;
+    m.hush = 0;
+    this.say(m, 'thanks');
+    this.pause(m, p, 3, 'clap');
+  }
+
+  /** El jugador paga una ronda: quien esté cerca se lo agradece. */
+  treat(p: Presence): number {
+    const guests = this.near(p.x, p.z, 13).filter((m) => ROUTINE.has(m.act));
+    for (const m of guests) {
+      m.rapport += 1;
+      m.grudge = 0;
+      m.fear = 0;
+      m.met = true;
+      m.hush = 0;
+      this.say(m, 'cheers', 0.7);
+    }
+    return guests.length;
+  }
+
+  // --------------------------------------------------------------- carteristas
+
+  /** A quién se le puede meter mano al bolsillo, sin arma, y si está de espaldas. */
+  pocket(p: Presence): { agent: NpcAgent; behind: boolean } | null {
+    if (p.inCar || p.weapon !== 'none') return null;
+    const m = this.near(p.x, p.z, 1.55).filter((n) => ROUTINE.has(n.act) && n !== this.heist?.thief).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0];
+    if (!m) return null;
+    const a = m.self;
+    const facing = a.face ?? m.heading;
+    const cos = ((p.x - a.x) * Math.sin(facing) + (p.z - a.z) * Math.cos(facing)) / (gap(a, p) || 1);
+    return { agent: a, behind: cos < 0.1 };
+  }
+
+  /** Por detrás suele colar; de frente es un tirón. Devuelve lo que saca y si se ha dado cuenta. */
+  pickpocket(p: Presence): { victim: NpcAgent; cash: number; noticed: boolean } | null {
+    const mark = this.pocket(p);
+    if (!mark) return null;
+    const m = this.mind(mark.agent);
+    const { brave, temper, elder } = m.traits;
+    const risk = (mark.behind ? 0.16 : 0.92) + (p.speed > 2.4 ? 0.35 : 0) + (m.talk ? -0.1 : 0);
+    const noticed = this.rnd() < risk;
+    const gets = !m.robbed && (mark.behind || brave < 0.5 || elder);
+    const cash = gets ? 6 + Math.floor(this.rnd() * (elder ? 38 : 28)) : 0;
+    if (gets) m.robbed = true;
+    if (noticed) {
+      this.threat(m, p.x, p.z);
+      m.hush = 0;
+      m.grudge = Math.min(3, m.grudge + 1.6);
+      this.say(m, 'pickpocket');
+      if (brave + temper > 1.3) this.start(m, 'fight', 12);
+      else if (brave + temper > 0.8) this.start(m, 'confront', 5);
+      else {
+        m.fear = 120;
+        this.start(m, 'flee', 7);
+      }
+    }
+    return { victim: mark.agent, cash, noticed };
+  }
+
+  // ------------------------------------------------------------------ comercios
+
+  private tillOf(a: NpcAgent): Till {
+    let till = this.tills.get(a);
+    if (!till) {
+      const full = TILL_CASH[a.id % 3]! + Math.floor(this.rnd() * 60);
+      till = { cash: full, full, open: -1, alarmed: false, barred: 0 };
+      this.tills.set(a, till);
+    }
+    return till;
+  }
+
+  /** Dependiente al que se puede obligar a abrir la caja. */
+  clerkAt(p: Presence): NpcAgent | null {
+    if (p.weapon === 'none' || p.inCar) return null;
+    return this.npcs.agents.find((a) => a.role === 'clerk' && a.active && a.alive && a.floor === p.floor && gap(a, p) < TILL_REACH && this.serves(a, p) && this.tillOf(a).open < 0) ?? null;
+  }
+
+  private serves(a: NpcAgent, p: Vec2): boolean {
+    return this.hooks.indoors?.(a, p.x, p.z) === true || this.hooks.sees(a, p.x, p.z);
+  }
+
+  /** Parte de la caja que ya ha entregado. */
+  tillLeft(a: NpcAgent): number {
+    const till = this.tillOf(a);
+    return 1 - till.cash / till.full;
+  }
+
+  /** ¿Se niega a atender al jugador? */
+  barred(a: NpcAgent): boolean {
+    return this.tillOf(a).barred > 0;
+  }
+
+  /** Empieza el atraco; false si no queda nada en la caja. */
+  holdUp(p: Presence): NpcAgent | null {
+    const a = this.clerkAt(p);
+    if (!a) return null;
+    const till = this.tillOf(a);
+    const m = this.mind(a);
+    m.hush = 0;
+    this.speakAs('playerTill');
+    till.barred = 150;
+    if (till.cash < 15) {
+      this.say(m, 'tillEmpty');
+      return null;
+    }
+    till.open = 0;
+    till.alarmed = false;
+    this.say(m, 'tillOpen');
+    // Quien esté comprando sale corriendo.
+    for (const o of this.near(p.x, p.z, 9)) {
+      if (SERIOUS.has(o.act) || !this.hooks.sees(o.self, p.x, p.z)) continue;
+      this.threat(o, p.x, p.z);
+      this.start(o, o.traits.brave < 0.35 ? 'cower' : 'flee', 8);
+      this.say(o, 'panic', 0.6);
+    }
+    return a;
+  }
+
+  /** Va sacando el dinero mientras lo tengan amenazado; en cuanto puede, da la alarma. */
+  private emptyTill(m: Mind, till: Till, close: boolean, p: Presence, dt: number): void {
+    const a = m.self;
+    till.open += dt;
+    if (!till.alarmed && (till.open > 2.4 || !close || p.weapon === 'none')) {
+      till.alarmed = true;
+      this.hooks.alarm?.(a);
+    }
+    if (!close || p.weapon === 'none') {
+      till.open = -1;
+      m.hush = 0;
+      this.say(m, 'barred');
+      return;
+    }
+    const part = Math.min(till.cash, (till.full / TILL_S) * dt);
+    till.cash -= part;
+    this.hooks.till?.(a, part);
+    a.gesture = 'till';
+    a.face = undefined;
+    if (till.cash > 0.5) return;
+    till.cash = 0;
+    till.open = -1;
+    m.hush = 0;
+    this.say(m, 'tillDone');
   }
 
   /** Persona de la calle más cercana con la que se puede hablar. */
@@ -416,7 +999,7 @@ export class Crowd {
 
   /** Se queda parado mirando a un punto mientras contesta. */
   private pause(m: Mind, toward: Vec2, seconds: number, gesture?: Gesture): void {
-    if (m.act === 'stay' && m.landed) {
+    if ((m.act === 'stay' || m.act === 'gather') && m.landed) {
       // Sentado o apoyado no se levanta: contesta desde ahí.
       m.self.gesture = gesture;
       m.fidget = seconds;
@@ -564,7 +1147,8 @@ export class Crowd {
     if (this.playerSay && (this.playerSay.left -= dt) <= 0) this.playerSay = undefined;
     this.talks = this.talks.filter((t) => this.keepTalking(t, dt));
     this.incidents = this.incidents.filter((i) => (i.age += dt) < 75);
-    for (const a of this.npcs.agents) {
+    this.plot(dt, p);
+    for (const a of [...this.npcs.agents]) {
       if (a.role === 'police' || a.temporary) continue;
       if (a.role === 'clerk') {
         if (a.active && a.alive) this.attend(this.mind(a), p, dt);
@@ -604,13 +1188,14 @@ export class Crowd {
       if (m.wasDown && a.health === 100 && a.dead === 0 && m.health === 0) this.reborn(m);
       this.live(m, p, dt);
     }
+    for (const party of this.parties) party.update(dt);
     this.recall();
   }
 
   /** Otra persona ocupa el sitio de quien murió: carácter nuevo y sin recuerdos. */
   private reborn(m: Mind): void {
     m.self.who = this.newcomer();
-    Object.assign(m, { person: personOf(m.self.who), rapport: 0, met: false, traits: traitsOf(m.self.who), grudge: 0, fear: 0, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0 });
+    Object.assign(m, { person: personOf(m.self.who), rapport: 0, met: false, traits: traitsOf(m.self.who), grudge: 0, fear: 0, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
     for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
     m.knownDown.clear();
     this.start(m, 'idle', 1);
@@ -633,6 +1218,7 @@ export class Crowd {
     m.hush -= dt;
     m.glance -= dt;
     m.chatRest -= dt;
+    if (a.car) m.carIdle += dt;
     m.fear = Math.max(0, m.fear - dt);
     m.grudge = Math.max(0, m.grudge - dt * 0.012);
     m.sense -= dt;
@@ -666,7 +1252,7 @@ export class Crowd {
       a.goal = undefined;
       a.look = { x: passing.x, z: passing.z };
     }
-    a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? m.person.carriage : undefined;
+    a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? (m.party?.def.kind === 'visita' && m.party.members[0] === m ? 'umbrella' : m.person.carriage) : undefined;
     a.behavior = SERIOUS.has(m.act) && m.act !== 'fight' ? 'flee' : 'patrol';
   }
 
@@ -685,6 +1271,7 @@ export class Crowd {
       return;
     }
     if (a.health < m.health) {
+      if (this.heist?.thief === m) this.collar('player');
       m.health = a.health;
       m.wasDown = false;
       m.fear = 180;
@@ -735,6 +1322,10 @@ export class Crowd {
       if (facing > 0.93 && m.act !== 'handsup' && m.act !== 'cower') {
         this.threat(m, p.x, p.z);
         m.fear = 150;
+        if (this.heist?.thief === m) {
+          this.collar('player');
+          return;
+        }
         this.witness('threat', p.x, p.z, 14);
         this.start(m, 'handsup', 3 + this.rnd() * 2);
         this.say(m, 'aimed');
@@ -763,6 +1354,15 @@ export class Crowd {
     }
 
     if (!m.sees) return;
+    if (a.car?.occupied && p.inCar && dist < 16 && m.act !== 'pursue' && gap(a.car, p) < 1) {
+      // Pasa por delante con el coche que le quitó.
+      m.quarry = 'player';
+      m.hush = 0;
+      this.threat(m, p.x, p.z);
+      this.say(m, 'thatsMine');
+      this.start(m, 'pursue', 7);
+      return;
+    }
     if (p.weapon !== 'none' && dist < (p.weapon === 'gun' ? 10 : 5) && !p.inCar) {
       if (m.act === 'confront' || m.act === 'avoid' || m.act === 'film') return;
       this.threat(m, p.x, p.z);
@@ -828,6 +1428,36 @@ export class Crowd {
       case 'follow':
         this.accompany(m, dt);
         return;
+      case 'gather':
+        this.takePart(m, p, dt);
+        return;
+      case 'board':
+        this.boardCar(m, dt);
+        return;
+      case 'care':
+        this.careFor(m, p, dist, dt);
+        return;
+      case 'mourn': {
+        // Se queda mirando lo que queda de su coche, sin acercarse al fuego.
+        const wreck = a.car ?? here;
+        if (gap(a, wreck) > 8 && !m.walker.lost && this.walk(m, wreck, 3, dt, 7.5) === false && m.age < 7) return;
+        a.goal = undefined;
+        a.face = turnTo(a, wreck);
+        a.look = { x: wreck.x, z: wreck.z };
+        a.gesture = 'mourn';
+        this.say(m, 'myCarGone', 0.006);
+        if (m.left <= 0) this.start(m, 'idle', 1);
+        return;
+      }
+      case 'stalk':
+        this.stalk(m, p, dt);
+        return;
+      case 'getaway':
+        this.getaway(m, p, dist, dt);
+        return;
+      case 'pursue':
+        this.pursue(m, p, dist, dt);
+        return;
       case 'meet': {
         const other = m.partner;
         if (!other || other.partner !== m || m.left <= 0 || m.walker.lost) {
@@ -854,7 +1484,8 @@ export class Crowd {
       }
       case 'chat': {
         const talk = m.talk;
-        if (!talk || m.left <= 0) {
+        // Si acaban en la calzada, lo dejan y se apartan.
+        if (!talk || m.left <= 0 || (m.age > 1 && this.onRoad(m))) {
           m.chatRest = 25 + this.rnd() * 30;
           this.start(m, 'idle', 0.8, this.rnd() < 0.5 ? 'wave' : undefined);
           return;
@@ -916,6 +1547,11 @@ export class Crowd {
         a.face = turnTo(a, p);
         a.look = { x: p.x, z: p.z };
         a.gesture = 'handsup';
+        if (m.jailed) {
+          // Se lo llevan.
+          if (m.left <= 0) this.goIndoors(m, 260);
+          return;
+        }
         // En cuanto deja de encañonarlo, corre.
         if (!p.aiming && m.age > 0.8) m.left = Math.min(m.left, 0.4);
         if (m.left <= 0) this.start(m, p.aiming && dist < 9 ? 'cower' : 'flee', 7);
@@ -1026,6 +1662,78 @@ export class Crowd {
     this.start(m, 'idle', 0.4);
   }
 
+  /** Entra en un grupo y ocupa el primer puesto libre. */
+  private enter(m: Mind, party: Party): boolean {
+    const i = party.vacancy();
+    if (i < 0) return false;
+    this.start(m, 'gather', 999);
+    m.party = party;
+    party.members[i] = m;
+    m.fidget = 0;
+    return true;
+  }
+
+  /** Va a su puesto y se queda; los gestos los marca el grupo. */
+  private takePart(m: Mind, p: Presence, dt: number): void {
+    const a = m.self;
+    const party = m.party;
+    const slot = party?.slots[party.members.indexOf(m)];
+    if (!party || !slot) {
+      this.start(m, 'idle', 1);
+      return;
+    }
+    const { seated } = party.plan;
+    const front = slot.front ?? slot;
+    if (!m.landed) {
+      a.pin = undefined;
+      a.base = undefined;
+      m.fidget += dt;
+      if (this.walk(m, front, party.def.kind === 'visita' ? 1.3 : m.traits.pace, dt, seated ? 0.35 : 0.22)) {
+        m.landed = true;
+        m.age = 0;
+        m.fidget = 0;
+        m.walker.reset();
+        // A quien tiene el coche fuera no le dan las tantas.
+        if (m.left > 600) m.left = this.stayFor(party) * (a.car ? 0.4 : 1);
+      } else if (m.walker.lost || m.fidget > 45) this.start(m, 'idle', 1);
+      return;
+    }
+    a.face = slot.face;
+    if (!party.open(p.hour) || party.lonely > 40) m.left = Math.min(m.left, 0.6);
+    if (seated) {
+      const down = Math.min(1, m.age / 0.7, Math.max(0, m.left / 0.6));
+      a.pin = { x: front.x + (slot.x - front.x) * down, z: front.z + (slot.z - front.z) * down };
+      a.base = m.left > 0.6 ? 'sit' : undefined;
+    }
+    if (party.def.kind === 'terraza' && !m.talk && m.chatRest <= 0 && m.left > 8) {
+      const mate = (party.members as (Mind | null)[]).find((o) => o && o !== m && o.landed && !o.talk && o.left > 8);
+      if (mate) this.converse(m, mate);
+    }
+    if (m.left > 0) return;
+    this.start(m, 'idle', 0.8, this.rnd() < 0.4 ? 'wave' : undefined);
+  }
+
+  /** Grupo que más apetece ahora: se completan los empezados antes de abrir otro. */
+  private invitation(m: Mind, p: Presence): { party: Party; weight: number } | null {
+    const { elder, jogger } = m.traits;
+    if (jogger || m.self.bag || this.parties.length === 0) return null;
+    let best: Party | null = null;
+    let bestScore = 0.12;
+    const started = this.parties.filter((q) => q.size > 0 && q.size < q.plan.least).length;
+    for (const party of this.parties) {
+      if (!party.open(p.hour) || party.vacancy() < 0 || gap(party.def, m.self) > 60) continue;
+      if (party.size === 0 && started > 1) continue;
+      // Con el grupo formado, cada hueco que queda atrae menos.
+      const fresh = Math.max(0.1, 1 - party.age / 110);
+      const crowdPull = party.size === 0 ? 1.2 + Math.min(3, party.vacant / 25) : party.size < party.plan.least ? 4 * fresh : (1.1 * (1 - party.size / party.slots.length) + 0.2) * fresh;
+      const score = party.plan.weight * (elder ? party.plan.elder : 1) * crowdPull * (0.4 + this.rnd());
+      if (score <= bestScore) continue;
+      bestScore = score;
+      best = party;
+    }
+    return best ? { party: best, weight: 2.6 + (best.size > 0 && best.size < best.plan.least ? 2.5 : 0) } : null;
+  }
+
   private goIndoors(m: Mind, seconds: number): void {
     m.indoors = Math.max(8, seconds);
     m.self.away = true;
@@ -1059,6 +1767,10 @@ export class Crowd {
     a.gesture = undefined;
     const to = lead.self;
     const dist = gap(a, to);
+    if (lead.party && lead.party.vacancy() >= 0) {
+      this.enter(m, lead.party);
+      return;
+    }
     if (lead.act === 'stay' && lead.landed) {
       const seat = lead.spot?.kind === 'bench'
         ? this.places.spots.find((s) => s.kind === 'bench' && s.id !== lead.spot!.id && s.id.slice(0, -1) === lead.spot!.id.slice(0, -1)) : undefined;
@@ -1100,7 +1812,7 @@ export class Crowd {
       if (m.talk !== t) continue;
       m.talk = null;
       if (m.act === 'stay') m.fidget = 0;
-      else if (m.act === 'follow') m.self.gesture = undefined;
+      else if (m.act === 'follow' || m.act === 'gather') m.self.gesture = undefined;
     }
     if (over && t.quarrel) {
       // Uno se marcha dando la espalda.
@@ -1208,7 +1920,7 @@ export class Crowd {
     m.glance -= dt;
     if (a.say && (a.say.left -= dt) <= 0) a.say = undefined;
     const dist = p.floor === a.floor ? gap(a, p) : Infinity;
-    const close = dist < 5 && this.hooks.sees(a, p.x, p.z);
+    const close = dist < 5 && this.serves(a, p);
     a.look = close ? { x: p.x, z: p.z } : undefined;
     a.face = close ? turnTo(a, p) : undefined;
     // Un vecino en el mostrador también es cliente.
@@ -1219,7 +1931,14 @@ export class Crowd {
       this.say(m, 'selling', 0.01);
     }
     a.gesture = close && p.aiming && p.weapon === 'gun' ? 'handsup' : close || buyer ? undefined : 'listen';
-    if (close && m.glance <= 0) this.say(m, 'shop');
+    const till = this.tillOf(a);
+    till.barred = Math.max(0, till.barred - dt);
+    if (till.open >= 0) {
+      this.emptyTill(m, till, close, p, dt);
+      return;
+    }
+    till.cash = Math.min(till.full, till.cash + dt * 0.5);
+    if (close && m.glance <= 0) this.say(m, till.barred > 0 ? 'barred' : 'shop');
     if (close) m.glance = 20;
   }
 
@@ -1228,6 +1947,15 @@ export class Crowd {
   /** Qué hacer cuando no pasa nada. */
   private choose(m: Mind, p: Presence): void {
     const { traits } = m;
+    const { car } = m.self;
+    if (m.errand) {
+      if (car && this.garage?.usable(car)) {
+        this.start(m, 'board', 30);
+        return;
+      }
+      m.errand = false;
+      if (car && !this.garage?.owned(car)) m.self.car = undefined;
+    }
     const taken = new Set([...this.minds.values()].filter((o) => o !== m).map((o) => o.spot?.id));
     const free = (kind: SpotKind): Spot[] => this.places.spots.filter((s) => s.kind === kind && gap(s, m.self) < 45 && !taken.has(s.id));
     if (sleeping(p.hour) && !traits.owl) {
@@ -1274,6 +2002,11 @@ export class Crowd {
         if (talking) this.say(m, 'phone', 0.6);
       } },
     ];
+    const party = this.invitation(m, p);
+    if (party) options.push({ weight: party.weight * (car && m.carIdle > 60 ? 0.4 : 1), go: () => this.enter(m, party.party) });
+    if (car && this.garage?.usable(car) && gap(car, m.self) < 60) {
+      options.push({ weight: 0.8 + Math.min(7, m.carIdle / 14), go: () => this.start(m, 'board', 60) }, { weight: car.health < m.carHealth - 2 ? 6 : 0.6 + Math.min(3, m.carIdle / 35), go: () => this.start(m, 'care', 60) });
+    }
     const seated = [...this.minds.values()].filter((o) => o.spot?.kind === 'bench').length;
     for (const kind of Object.keys(ACTIVITIES) as SpotKind[]) {
       const { weight, hours } = ACTIVITIES[kind];
@@ -1373,7 +2106,7 @@ export class Crowd {
     const out: Mind[] = [];
     for (const m of this.minds.values()) {
       const a = m.self;
-      if (a.active && a.alive && a.role === 'civilian' && a.down <= 0 && !a.fling && a.floor === 0 && Math.hypot(a.x - x, a.z - z) <= radius) out.push(m);
+      if (a.active && !a.seat && a.alive && a.role === 'civilian' && a.down <= 0 && !a.fling && a.floor === 0 && Math.hypot(a.x - x, a.z - z) <= radius) out.push(m);
     }
     return out;
   }
@@ -1392,6 +2125,12 @@ export class Crowd {
         if (other.act === 'meet' || other.act === 'chat') this.start(other, 'idle', 1);
       }
     }
+    if (m.party) {
+      const i = m.party.members.indexOf(m);
+      if (i >= 0) m.party.members[i] = null;
+      m.party = null;
+    }
+    m.self.beat = undefined;
     m.spot = null;
     m.self.pin = undefined;
     m.self.base = undefined;

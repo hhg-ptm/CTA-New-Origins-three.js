@@ -15,6 +15,7 @@ import { HIT_AT, SHELL_S } from './game/hold';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { installMist, mistUniforms } from './render/mist';
+import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { World } from './world/world';
 import { Player } from './player/player';
@@ -32,11 +33,12 @@ import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
 import { NpcView } from './game/npcView';
 import { Traffic, type PlayerBody } from './game/traffic';
-import { BLAST_M, DRIVER_SEAT, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
+import { BLAST_M, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
   Arsenal,
   SHOP_WEAPONS,
+  WEAPON_CATALOG,
   WeaponRegistry,
   addIllegalWeapon,
   ammoById,
@@ -50,12 +52,22 @@ import {
   resolveShot,
   sellRegisteredWeapon,
   weaponById,
-  type OwnedWeapon,
   type ShotOutcome,
   type WeaponDef,
 } from './game/weapons';
 import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
-import { PICKUP_RADIUS } from './world/gunshop';
+import type { Building } from './world/building';
+import { isShop, PICKUP_RADIUS } from './world/shops';
+import { CAR_KINDS, CAR_MODELS } from './game/carModels';
+import { GatherView } from './game/gatherView';
+import { GOODS_ON_SALE, type Good } from './game/goods';
+import { Bindings, type Action } from './ui/bindings';
+import { h, keycap } from './ui/dom';
+import { Hud, type Prompt } from './ui/hud';
+import { PauseMenu } from './ui/menu';
+import { ShopUi, type Offer, type Stat } from './ui/shop';
+import { Thumbs } from './ui/thumbs';
+import { WeaponWheel, type WheelItem } from './ui/wheel';
 import type { PickupSpawn } from './world/zone';
 
 const mount = document.getElementById('viewport');
@@ -68,30 +80,11 @@ function element(id: string): HTMLElement {
   return node;
 }
 
-const hud = {
-  fps: element('hud-fps'),
-  draws: element('hud-draws'),
-  tris: element('hud-tris'),
-  cell: element('hud-cell'),
-  building: element('hud-building'),
-  floor: element('hud-floor'),
-  cut: element('hud-cut'),
-  height: element('hud-height'),
-  money: element('hud-money'),
-  wanted: element('hud-wanted'),
-  health: element('hud-health'),
-  weapon: element('hud-weapon'),
-  ammo: element('hud-ammo'),
-  action: element('hud-action'),
-  toast: element('hud-toast'),
-};
-const shopDialog = element('shop-dialog');
-const shopTitle = element('shop-title');
-const shopBuyTitle = element('shop-buy-title');
-const shopSellTitle = element('shop-sell-title');
-const shopBuy = element('shop-buy');
-const shopSell = element('shop-sell');
-const shopMessage = element('shop-message');
+const ui = element('ui');
+const hud = new Hud();
+/** Medidas de rendimiento, con su propia tecla. */
+const debugPanel = h('div.debug', { hidden: true });
+ui.append(hud.root, debugPanel);
 const reticle = element('reticle');
 
 // ------------------------------------------------------------------ renderer
@@ -105,13 +98,13 @@ renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
-renderer.shadowMap.needsUpdate = true;
 // Se reinicia a mano en cada fotograma para contar también el pase de sombras.
 renderer.info.autoReset = false;
 viewport.appendChild(renderer.domElement);
 
 // Antes de compilar ningún material.
 installMist();
+installSunShade();
 const scene = new THREE.Scene();
 
 const iso = new IsoCamera();
@@ -135,7 +128,7 @@ function cycleView(): void {
   const mode = view.cycle();
   if (!is3d() && document.pointerLockElement) document.exitPointerLock();
   applyDaylight();
-  renderer.shadowMap.needsUpdate = true;
+  shade.refresh();
   notify(mode === 'iso' ? 'Vista isométrica' : mode === 'third' ? 'Tercera persona (clic para capturar el ratón)' : 'Primera persona (clic para capturar el ratón)');
 }
 
@@ -144,22 +137,9 @@ function cycleView(): void {
 const hemi = new THREE.HemisphereLight(0x9fb6cc, 0x2a2622, 1.15);
 scene.add(hemi);
 
-const sun = new THREE.DirectionalLight(0xffe2b8, 2.4);
+const shade = new SunShade(renderer, scene);
+const { sun } = shade;
 sun.position.set(-20, 14, 16);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.02;
-const shadowSpan = 30;
-const shadowTexel = (shadowSpan * 2) / 2048;
-sun.shadow.camera.left = -shadowSpan;
-sun.shadow.camera.right = shadowSpan;
-sun.shadow.camera.top = shadowSpan;
-sun.shadow.camera.bottom = -shadowSpan;
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 120;
-scene.add(sun);
-scene.add(sun.target);
 
 const ambient = new THREE.AmbientLight(0x8899aa, 0.25);
 scene.add(ambient);
@@ -254,15 +234,16 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
   shadowClock += dt;
   if (shadowClock > 0.5) {
     shadowClock = 0;
-    renderer.shadowMap.needsUpdate = true;
+    shade.refresh();
   }
 }
 
 // ------------------------------------------------------------------ escena
 
 const mats = world.mats;
-scene.add(world.root);
-scene.add(buildHorizon(mats, world.terrain));
+const horizon = buildHorizon(mats, world.terrain, world.zone.bounds);
+scene.add(world.root, horizon);
+shade.fixed.push(world.root, horizon);
 
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
@@ -302,10 +283,11 @@ function careOf(car: Vehicle): Care {
 function wearOf(car: Vehicle): CarWear | null {
   const care = careOf(car);
   if (!care.wear && car.body.children.length > 0) care.wear = new CarWear(car.body, car.root);
+  if (care.wear) car.detail(true);
   return care.wear;
 }
 
-const PAINTS = [0x8c2f2a, 0xc9c4b6, 0x3d5a3f, 0xb98a2e, 0x4a4f58, 0x7a8fa3, 0x5a2f45] as const;
+const PAINTS = [0x8c2f2a, 0xc9c4b6, 0x3d5a3f, 0xb98a2e, 0x4a4f58, 0x7a8fa3, 0x5a2f45, 0xe4e2dc, 0x2b3f66, 0x26282b] as const;
 const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => fleet, {
   honk(car) {
     sound.play('horn', car, { gain: 0.45, reach: 26 });
@@ -325,9 +307,17 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => f
     car.renew(at);
     car.settle(world);
     careOf(car).wear?.repair();
+    car.detail(false);
     Object.assign(careOf(car), { smoke: 0, wreck: 0, shot: false });
   },
-});
+  alight(driver, car, upset) {
+    npcs.adopt(driver);
+    crowd.arrived(driver, car, upset);
+    sound.play('doorOpen', car, { gain: 0.35, reach: 14 });
+    sound.play('doorShut', car, { gain: 0.45, delay: 0.7, reach: 14 });
+  },
+  claim: () => crowd.claimCar(),
+}, 9, { bays: world.zone.parking, owned: world.zone.owners });
 /** Se apaga solo para medir lo que cuesta. */
 let trafficOn = true;
 /** Todos los coches que hay en la calle. */
@@ -336,12 +326,15 @@ function countFleet(): void {
   fleet = [homeCar, ...traffic.cars.filter((t) => t.out).map((t) => t.car)];
 }
 
-new GLTFLoader().load(`${import.meta.env.BASE_URL}models/compact-car.glb`, (gltf) => {
-  homeCar.attachModel(gltf.scene, 0x2f5668);
-  traffic.cars.forEach(({ car }, i) => car.attachModel(gltf.scene, PAINTS[i % PAINTS.length]!));
-  wearOf(homeCar);
-  renderer.shadowMap.needsUpdate = true;
-});
+for (const kind of CAR_KINDS) {
+  new GLTFLoader().load(`${import.meta.env.BASE_URL}models/${kind}.glb`, ({ scene: model }) => {
+    if (homeCar.kind === kind) homeCar.attachModel(model, 0x2f5668);
+    traffic.cars.forEach(({ car }, i) => {
+      if (car.kind === kind) car.attachModel(model, PAINTS[(i * 3) % PAINTS.length]!);
+    });
+    shade.refresh();
+  }, undefined, (error) => console.error(`No se pudo cargar el coche ${kind}:`, error));
+}
 homeCar.settle(world);
 scene.add(homeCar.root, ...traffic.cars.map((t) => t.car.root));
 
@@ -394,7 +387,7 @@ const sound = new Sound();
 /** Pisada según el suelo: tierra, madera de las plantas altas o piedra. */
 function stepSound(x: number, z: number, floor: number): SoundName {
   if (world.contains(x, z)) return floor > 0 ? 'stepWood' : 'stepStone';
-  return world.surfaceAt(x, z) === 'soil' ? 'stepEarth' : 'stepStone';
+  return world.surfaceAt(x, z) === 'soil' || world.surfaceAt(x, z) === 'sand' ? 'stepEarth' : 'stepStone';
 }
 player.onStep = (force) => sound.play(stepSound(player.position.x, player.position.z, player.floor), null, { gain: force * 0.5 });
 npcView.onStep = (agent, force) => sound.play(stepSound(agent.x, agent.z, agent.floor), agent, { gain: force * 0.4, reach: 4 });
@@ -502,12 +495,8 @@ function selectWeaponSlot(index: number): void {
 
 // ------------------------------------------------------------ mensajes HUD
 
-let toastUntil = 0;
-
 function notify(text: string, holdMs = 3200): void {
-  hud.toast.textContent = text;
-  hud.toast.hidden = false;
-  toastUntil = performance.now() + holdMs;
+  hud.note(text, holdMs);
 }
 
 // ------------------------------------------------------------------ puntería
@@ -669,6 +658,7 @@ function explodeCar(car: Vehicle): void {
   if (inside) hurtPlayer(MAX_HEALTH, 0, 1);
   else if (far < BLAST_M && player.floor === 0) hurtPlayer(120 * (1 - far / BLAST_M), dx / (far || 1), dz / (far || 1));
   crowd.gunshot(car.x, car.z);
+  crowd.carHarmed(car, 'burnt', presence);
   traffic.alarm(car.x, car.z);
   for (const other of fleet) {
     const gap = Math.hypot(other.x - car.x, other.z - car.z);
@@ -684,6 +674,7 @@ function newCar(): void {
   homeCar.settle(world);
   const care = careOf(homeCar);
   care.wear?.repair();
+  homeCar.detail(false);
   Object.assign(care, { smoke: 0, wreck: 0, shot: false });
 }
 
@@ -706,7 +697,9 @@ function crashCar(car: Vehicle, mine: boolean): void {
   other.root.updateWorldMatrix(true, false);
   const spot = other.root.worldToLocal(at);
   crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -1.9, 1.9), spot.z > 0 ? -1 : 1);
-  if (mine) traffic.bumped(other, force);
+  if (!mine) return;
+  traffic.bumped(other, force);
+  crowd.carHarmed(other, 'bump', presence);
 }
 
 /** Balas, impactos y sangre de un disparo ya resuelto. */
@@ -734,7 +727,10 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       if (shootCar(struckCar, damage)) {
         // Solo los disparos del jugador hacen daño aquí.
         if (damage > 0) careOf(struckCar).shot = true;
-        if (damage > 0) traffic.alarm(struckCar.x, struckCar.z, 2);
+        if (damage > 0) {
+          traffic.alarm(struckCar.x, struckCar.z, 2);
+          crowd.carHarmed(struckCar, 'shot', presence);
+        }
         impact('hitMetal');
         fx.tracer(muzzleAt, shotEnd);
         continue;
@@ -856,8 +852,50 @@ function clearView(from: NpcAgent, x: number, z: number): boolean {
   return firstWallDistance(footWorld, from.x, from.z, dx / dist, dz / dist, dist, from.floor) >= dist - 0.35;
 }
 
-const crowd = new Crowd(npcs, paths, {
+/** Lo que lleva encima el jugador y no es suyo: a quién se le ha quitado. */
+let loot: { owner: NpcAgent; cash: number } | null = null;
+/** Atraco a una caja en curso: céntimos sueltos y total. */
+let heist: { clerk: NpcAgent; loose: number; total: number; idle: number } | null = null;
+
+const crowd: Crowd = new Crowd(npcs, paths, {
   sees: clearView,
+  indoors: (from, x, z) => world.contains(x, z) && world.buildingAt(from.x, from.z) === world.buildingAt(x, z),
+  purse() {
+    const cash = Math.min(60, Math.floor(wallet.balance * 0.4));
+    wallet.spend(cash);
+    return cash;
+  },
+  snatched(thief, victim, cash) {
+    sound.play('whoosh', thief, { gain: 0.5, reach: 14 });
+    if (!victim) {
+      kickCamera(0.08, player.facingX, player.facingZ);
+      notify(`¡Te han quitado ${cash} €! Alcanza al ladrón.`, 4500);
+    } else if (Math.hypot(thief.x - player.position.x, thief.z - player.position.z) < 20) notify('Un ladrón acaba de dar un tirón.', 3200);
+  },
+  recovered(cash, victim, by) {
+    if (!victim) {
+      wallet.earn(cash);
+      notify(by === 'police' ? `La policía ha detenido al ladrón: recuperas ${cash} €.` : `Recuperas tus ${cash} €.`, 3600);
+    } else if (by === 'player') {
+      wallet.earn(cash);
+      loot = { owner: victim, cash };
+      notify(`Has recuperado ${cash} €. Puedes devolvérselos a ${crowd.nameOf(victim) ?? 'su dueño'} o quedártelos.`, 5200);
+    }
+  },
+  till(clerk, cash) {
+    heist ??= { clerk, loose: 0, total: 0, idle: 0 };
+    heist.loose += cash;
+    heist.total += cash;
+    heist.idle = 0;
+    const whole = Math.floor(heist.loose);
+    heist.loose -= whole;
+    wallet.earn(whole);
+  },
+  alarm(clerk) {
+    crime.report('robbery', 1, clerk.x, clerk.z, performance.now() / 1000);
+    force.tip(clerk.x, clerk.z);
+    notify('Ha saltado la alarma: la policía viene hacia aquí.', 4200);
+  },
   punch(from) {
     const dx = player.position.x - from.x;
     const dz = player.position.z - from.z;
@@ -880,6 +918,10 @@ const crowd = new Crowd(npcs, paths, {
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
 const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
+crowd.setGatherings(world.zone.gatherings, world.zone.views);
+crowd.garage = traffic;
+const gatherView = new GatherView((x, z) => world.groundAt(x, z));
+scene.add(gatherView.mesh);
 let survey: Generator<void, Places, void> | null = null;
 
 function updatePlaces(px: number, pz: number): void {
@@ -933,9 +975,14 @@ const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: 
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   sees: (from, to) => clearView(from, to.x, to.z),
   shoot: policeShot,
+  quarry: () => crowd.fugitive,
+  collar(officer) {
+    sound.play('cuffs', officer, { gain: 0.5, reach: 14 });
+    crowd.collar('police');
+  },
   warn(officer) {
     sound.play('whistle', officer, { gain: 0.5, reach: 18 });
-    notify(vehicle.occupied ? '¡Alto, policía! Detén el coche.' : '¡Alto, policía! Guarda el arma (0) o dispararán.', 3600);
+    notify(vehicle.occupied ? '¡Alto, policía! Detén el coche.' : '¡Alto, policía! Guarda el arma o dispararán.', 3600);
   },
 });
 
@@ -1169,161 +1216,250 @@ function policeWatching(px: number, pz: number, floor: number): number {
 
 // ------------------------------------------------------------------- diálogos
 
-type DialogMode = 'closed' | 'gunshop';
-let dialogMode: DialogMode = 'closed';
+const bindings = new Bindings(localStorage);
+const thumbs = new Thumbs();
+const shopUi = new ShopUi(releaseInput);
+const wheel = new WeaponWheel();
+/** Se guarda entre partidas, como las teclas. */
+const settings = { hints: localStorage.getItem('cta-ayudas') !== '0', sharp: localStorage.getItem('cta-nitidez') !== '0' };
+const menu = new PauseMenu(bindings, {
+  close: releaseInput,
+  toggles: [
+    { label: 'Sonido', note: 'Pasos, motores, disparos.', value: () => !sound.muted, flip: () => void sound.toggle() },
+    { label: 'Ayudas en pantalla', note: 'Qué puedes hacer en cada momento y con qué tecla.', value: () => settings.hints, flip() {
+      settings.hints = !settings.hints;
+      localStorage.setItem('cta-ayudas', settings.hints ? '1' : '0');
+    } },
+    { label: 'Máxima nitidez', note: 'Quítala si el juego no va fluido en pantallas de alta densidad.', value: () => settings.sharp, flip() {
+      settings.sharp = !settings.sharp;
+      localStorage.setItem('cta-nitidez', settings.sharp ? '1' : '0');
+      applySharpness();
+    } },
+    { label: 'Contador de rendimiento', note: 'Fotogramas, llamadas de dibujo y triángulos.', value: () => !debugPanel.hidden, flip: () => { debugPanel.hidden = !debugPanel.hidden; } },
+  ],
+  buttons: [
+    { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
+    { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
+  ],
+});
+ui.append(wheel.root, shopUi.root, menu.root);
+function applySharpness(): void {
+  renderer.setPixelRatio(settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1);
+}
+applySharpness();
+// Las miniaturas se retratan cuando el juego ya está en marcha.
+window.setTimeout(() => thumbs.shoot(WEAPON_CATALOG.map((w) => w.id)), 1500);
+
 let attackDelay = 0;
 let illegalSeenTimer = 0;
 
-function dialogOpen(): boolean {
-  return dialogMode !== 'closed';
+/** Suelta teclas y botones al abrir o cerrar una ventana. */
+function releaseInput(): void {
+  keys.clear();
+  mouse.left = false;
+  mouse.right = false;
+  mouse.middle = false;
 }
 
-function shopRow(
-  label: string,
-  detail: string,
-  buttonText: string,
-  disabled: boolean,
-  onClick: () => void,
-): HTMLElement {
-  const row = document.createElement('div');
-  row.className = 'shop-row';
-  const info = document.createElement('span');
-  info.className = 'shop-item';
-  const title = document.createElement('b');
-  title.textContent = label;
-  const note = document.createElement('small');
-  note.textContent = detail;
-  info.append(title, note);
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = buttonText;
-  button.disabled = disabled;
-  button.addEventListener('click', onClick);
-  row.append(info, button);
-  return row;
+function dialogOpen(): boolean {
+  return shopUi.open || menu.open || wheel.open;
+}
+
+function closeDialog(): void {
+  shopUi.close();
+  menu.close();
+  wheel.close();
 }
 
 function refreshHudNow(): void {
   updateHud(world.contains(player.position.x, player.position.z));
 }
 
-function renderGunShop(): void {
-  shopTitle.textContent = 'Armería';
-  shopBuyTitle.textContent = 'Comprar';
-  shopSellTitle.textContent = 'Vender (solo con licencia)';
-  shopBuy.replaceChildren();
-  shopSell.replaceChildren();
+const share = (label: string, value: number, most: number, text: string): Stat => ({ label, value: value / most, text });
+function weaponStats(w: WeaponDef): Stat[] {
+  const stats = [
+    share('Daño', w.damage * w.pellets, 110, w.pellets > 1 ? `${w.damage} × ${w.pellets}` : `${w.damage}`),
+    share('Alcance', w.range, 18, `${w.range} m`),
+    share('Cadencia', 1000 / w.cooldownMs, 9, `${(1000 / w.cooldownMs).toFixed(1).replace('.', ',')}/s`),
+  ];
+  if (w.magazine) stats.push(share('Cargador', w.magazine, 25, `${w.magazine}`), share('Precisión', 0.26 - w.spreadRad, 0.26, `±${THREE.MathUtils.radToDeg(w.spreadRad).toFixed(0)}°`));
+  return stats;
+}
 
-  const note = document.createElement('p');
-  note.className = 'shop-note';
-  note.textContent = 'Cada arma comprada aquí se registra con su licencia. Las armas sin registrar no se compran ni se venden.';
-  shopBuy.append(note);
-
-  for (const weapon of SHOP_WEAPONS) {
+function weaponOffers(): Offer[] {
+  return SHOP_WEAPONS.map((weapon) => {
     const price = market.buyPrice(weapon);
-    const owned = Boolean(inventory.slot(weapon.id));
-    const detail = weapon.weaponType === 'firearm'
-      ? `${weapon.damage} dmg${weapon.pellets > 1 ? ` ×${weapon.pellets} perdigones` : ''} · ${ammoById(weapon.ammoId)?.name ?? 'munición'}`
-      : `${weapon.damage} dmg · cuerpo a cuerpo · alcance ${weapon.range} m`;
-    const row = shopRow(
-      `${weapon.name} · ${price} €`,
-      owned ? `${detail} · ya la tienes` : detail,
-      owned ? 'En tu inventario' : 'Comprar',
-      owned || !wallet.canAfford(price) || !inventory.canAdd(weapon, 1),
-      () => {
+    const owned = inventory.count(weapon.id) > 0;
+    const ammo = ammoById(weapon.ammoId);
+    return {
+      id: weapon.id, name: weapon.name, image: thumbs.get(weapon.id), price, verb: 'Comprar con licencia', stats: weaponStats(weapon),
+      text: `${weapon.description}${ammo ? ` Usa ${ammo.name.toLowerCase()}.` : ''}`,
+      ...(owned ? { owned: 'La tienes', blocked: 'Ya la tienes' } : wallet.canAfford(price) ? {} : { blocked: 'No te llega' }),
+      run() {
         const result = buyShopWeapon(wallet, inventory, market, registry, weapon, performance.now() / 1000);
-        if (result.ok) {
-          arsenal.equip(inventory, weapon.id);
-          syncEquippedWeapon();
-          shopMessage.textContent = `Compraste ${weapon.name} · licencia ${result.serial}.`;
-        } else {
-          shopMessage.textContent = result.reason === 'money'
-            ? 'No tienes dinero suficiente.'
-            : result.reason === 'owned'
-              ? 'Ya tienes esa arma.'
-              : 'Esa arma no está a la venta.';
-        }
-        renderGunShop();
-        refreshHudNow();
+        if (!result.ok) return 'No se ha podido hacer la compra.';
+        arsenal.equip(inventory, weapon.id);
+        syncEquippedWeapon();
+        return `${weapon.name} es tuya, con la licencia ${result.serial}.`;
       },
-    );
-    row.dataset.weapon = weapon.id;
-    shopBuy.append(row);
-  }
+    };
+  });
+}
 
-  for (const ammo of AMMO_CATALOG) {
+function ammoOffers(): Offer[] {
+  return AMMO_CATALOG.map((ammo) => {
     const price = ammoPackPrice(ammo, market);
-    const row = shopRow(
-      `${ammo.name} ×${ammo.packSize} · ${price} €`,
-      `Tienes ${inventory.count(ammo.id)}`,
-      'Comprar',
-      !wallet.canAfford(price) || !inventory.canAdd(ammo, ammo.packSize),
-      () => {
-        shopMessage.textContent = buyAmmoPack(wallet, inventory, market, ammo)
-          ? `Compraste ${ammo.name} ×${ammo.packSize}.`
-          : 'No tienes dinero suficiente.';
-        renderGunShop();
-        refreshHudNow();
-      },
-    );
-    row.dataset.ammo = ammo.id;
-    shopBuy.append(row);
-  }
-
-  const weapons = inventory.items().filter((slot) => slot.item.category === 'weapon');
-  if (weapons.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'shop-empty';
-    empty.textContent = 'No llevas armas.';
-    shopSell.append(empty);
-  }
-  for (const slot of weapons) {
-    const weapon = weaponById(slot.item.id) ?? (slot.item as WeaponDef);
-    const serial = typeof slot.meta?.serial === 'string' ? slot.meta.serial : '';
-    const legal = slot.meta?.legal === true && registry.isLegal(serial);
-    const row = shopRow(
-      `${weapon.name} · ${legal ? serial : 'sin licencia'}`,
-      legal ? `Recompra ${market.sellPrice(weapon)} €` : 'La armería no acepta armas sin licencia',
-      legal ? 'Vender' : 'No admitida',
-      !legal,
-      () => {
-        arsenal.unload(inventory, weapon);
-        const result = sellRegisteredWeapon(wallet, inventory, market, registry, weapon.id);
-        if (result.ok) {
-          arsenal.prune(inventory);
-          syncEquippedWeapon();
-          shopMessage.textContent = `Vendiste ${weapon.name} (${result.serial}) por ${result.price} €.`;
-        } else {
-          shopMessage.textContent = 'La armería solo recompra armas con licencia activa.';
-        }
-        renderGunShop();
-        refreshHudNow();
-      },
-    );
-    row.dataset.sellWeapon = weapon.id;
-    shopSell.append(row);
-  }
+    return {
+      id: ammo.id, name: `${ammo.name} × ${ammo.packSize}`, image: thumbs.get(ammo.id), price, verb: 'Comprar caja', owned: `Llevas ${inventory.count(ammo.id)}`,
+      text: `Para ${WEAPON_CATALOG.filter((w) => w.shop && w.ammoId === ammo.id).map((w) => w.name.toLowerCase()).join(' y ')}.`,
+      ...(wallet.canAfford(price) ? {} : { blocked: 'No te llega' }),
+      run: () => (buyAmmoPack(wallet, inventory, market, ammo) ? `${ammo.packSize} más a la bolsa.` : 'No te llega.'),
+    };
+  });
 }
 
-function openGunShop(): void {
-  dialogMode = 'gunshop';
-  keys.clear();
-  mouse.left = false;
-  mouse.right = false;
-  shopMessage.textContent = 'Bienvenido a la armería. Las armas legales se registran a tu nombre.';
-  renderGunShop();
-  shopDialog.hidden = false;
+function saleOffers(): Offer[] {
+  return arsenal.owned(inventory).map(({ weapon, legal, serial }) => ({
+    id: `sell-${weapon.id}`, name: weapon.name, image: thumbs.get(weapon.id), price: market.sellPrice(weapon), verb: 'Vender', stats: weaponStats(weapon),
+    owned: legal ? serial : 'Sin licencia', text: legal ? `Registrada a tu nombre con el número ${serial}.` : 'Aquí no se tocan armas sin registrar.',
+    ...(legal ? {} : { blocked: 'No la aceptan' }),
+    run() {
+      arsenal.unload(inventory, weapon);
+      const result = sellRegisteredWeapon(wallet, inventory, market, registry, weapon.id);
+      if (!result.ok) return 'Solo recompran armas con licencia.';
+      arsenal.prune(inventory);
+      syncEquippedWeapon();
+      return `Vendida por ${result.price} €.`;
+    },
+  }));
 }
 
-function closeDialog(): void {
-  if (!dialogOpen()) return;
-  dialogMode = 'closed';
-  shopDialog.hidden = true;
-  keys.clear();
+function goodOffer(good: Good): Offer {
+  const well = health >= MAX_HEALTH;
+  return {
+    id: good.id, name: good.name, image: thumbs.get(good.id), price: good.price, text: good.text, verb: good.treat ? 'Invitar' : 'Tomar aquí',
+    stats: good.treat ? [] : [{ label: 'Vida', value: good.heal / MAX_HEALTH, text: `+${good.heal}` }],
+    ...(!wallet.canAfford(good.price) ? { blocked: 'No te llega' } : well && !good.treat ? { blocked: 'Estás perfectamente' } : {}),
+    run() {
+      wallet.spend(good.price);
+      health = Math.min(MAX_HEALTH, health + good.heal);
+      if (!good.treat) return `${good.name}: te sienta de maravilla.`;
+      const guests = crowd.treat(presence);
+      return guests > 0 ? `${guests === 1 ? 'Un vecino brinda' : `${guests} vecinos brindan`} contigo.` : 'No hay nadie cerca, pero el detalle cuenta.';
+    },
+  };
 }
 
-element('shop-close').addEventListener('click', closeDialog);
-shopDialog.addEventListener('click', (event) => { if (event.target === shopDialog) closeDialog(); });
+function openShop(shop: Building): void {
+  const kind = shop.def.kind;
+  if (!isShop(kind)) return;
+  const clerk = npcs.agents.find((a) => a.role === 'clerk' && world.buildingAt(a.x, a.z) === shop);
+  if (!clerk?.alive || clerk.down > 0) {
+    notify('No hay nadie que atienda.');
+    return;
+  }
+  if (crowd.barred(clerk)) {
+    notify('No quieren atenderte después de lo que has hecho. Vuelve más tarde.');
+    return;
+  }
+  releaseInput();
+  shopUi.show({
+    name: kind === 'gunshop' ? 'Armería' : kind === 'store' ? 'Ultramarinos' : 'Bar La Cigüeña',
+    line: kind === 'gunshop' ? 'Todo lo que se vende aquí sale con licencia a tu nombre.' : kind === 'store' ? 'Buenas, ¿qué te pongo?' : '¿Qué va a ser?',
+    money: () => wallet.balance,
+    tabs: kind === 'gunshop' ? [
+      { title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
+    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[kind].map(goodOffer) }],
+  });
+}
+
+function openWheel(): void {
+  if (vehicle.occupied || downFor >= 0 || dialogOpen()) return;
+  const items: WheelItem[] = [
+    { id: null, name: 'Manos libres', image: '', note: 'Sin arma a la vista', illegal: false },
+    ...arsenal.owned(inventory).map(({ weapon, legal }) => {
+      const ammo = ammoById(weapon.ammoId);
+      const rounds = ammo ? `${arsenal.loaded(weapon.id)} / ${inventory.count(ammo.id)}` : 'Cuerpo a cuerpo';
+      return { id: weapon.id, name: weapon.name, image: thumbs.get(weapon.id), note: legal ? rounds : `${rounds} · sin licencia`, illegal: !legal };
+    }),
+  ];
+  releaseInput();
+  wheel.show(items, arsenal.equippedId);
+}
+
+function closeWheel(): void {
+  const item = wheel.close();
+  if (!item || item.id === arsenal.equippedId) return;
+  if (item.id) {
+    sound.play(weaponById(item.id)?.weaponType === 'firearm' ? 'rack' : 'whoosh', null, { gain: 0.35 });
+    arsenal.equip(inventory, item.id);
+  } else arsenal.holster();
+  syncEquippedWeapon();
+  refreshHudNow();
+}
+
+function skipHours(): void {
+  cycle.hour = (cycle.hour + 3) % 24;
+  cycle.update(0);
+  shade.refresh();
+  notify(`Son las ${cycle.label}.`, 1800);
+}
+
+/** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
+function steal(): void {
+  if (dialogOpen() || downFor >= 0 || vehicle.occupied) return;
+  const { x, z } = player.position;
+  if (crowd.nab(presence)) {
+    player.attack(0.4);
+    return;
+  }
+  if (crowd.clerkAt(presence)) {
+    const clerk = crowd.holdUp(presence);
+    if (clerk) {
+      heist = { clerk, loose: 0, total: 0, idle: 0 };
+      commit('threat', x, z, 12);
+    } else notify('La caja está vacía.');
+    return;
+  }
+  if (crowd.mark(presence)) {
+    rob();
+    return;
+  }
+  const taken = crowd.pickpocket(presence);
+  if (!taken) return;
+  player.attack(0.35);
+  if (taken.cash > 0) wallet.earn(taken.cash);
+  if (taken.noticed) {
+    commit('theft', x, z, 12);
+    notify(taken.cash > 0 ? 'Se ha dado cuenta.' : 'Te ha pillado con la mano en el bolsillo.', 2600);
+  } else notify(taken.cash > 0 ? 'Ni se ha enterado.' : 'No llevaba nada.', 2200);
+  refreshHudNow();
+}
+
+/** Saludar a quien le robaron, con lo suyo en la mano, es devolvérselo. */
+function greet(): void {
+  const who = crowd.approach(presence);
+  if (loot && who === loot.owner && wallet.spend(loot.cash)) {
+    const { owner, cash } = loot;
+    loot = null;
+    crowd.repaid(owner, presence);
+    const thanks = Math.max(3, Math.round(cash * 0.3));
+    wallet.earn(thanks);
+    notify(`Se lo has devuelto. Te da ${thanks} € por las molestias.`, 4000);
+    return;
+  }
+  crowd.greeted(presence);
+}
+
+function updateHeist(dt: number): void {
+  if (!heist) return;
+  heist.idle += dt;
+  if (heist.idle > 0.6) {
+    hud.heist(null);
+    if (heist.total >= 1) notify(`Te llevas ${Math.round(heist.total)} € de la caja.`, 3000);
+    heist = null;
+  } else hud.heist(crowd.tillLeft(heist.clerk), heist.total);
+}
 
 function rob(): void {
   const { x, z } = player.position;
@@ -1355,8 +1491,9 @@ function interact(): void {
     toggleVehicle();
     return;
   }
-  if (world.isAtGunShopCounter(px, pz, player.floor)) {
-    openGunShop();
+  const shop = world.shopAt(px, pz, player.floor);
+  if (shop) {
+    openShop(shop);
     return;
   }
   const pickup = pickupNear();
@@ -1489,7 +1626,8 @@ function toggleVehicle(): void {
   car.speed = 0;
   car.enter(player.position.x, player.position.z);
   // Ya ocupado: así el propio coche no tapa la vista a los testigos.
-  if (stolen) commit('theft', car.x, car.z, 16);
+  if (stolen || traffic.owned(car)) commit('theft', car.x, car.z, 16);
+  if (!stolen) crowd.carHarmed(car, 'taken', presence);
   sound.play('doorOpen', vehicle, { gain: 0.5 });
   sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.3 });
 }
@@ -1497,50 +1635,57 @@ function toggleVehicle(): void {
 // ------------------------------------------------------------------- input
 
 const keys = new Set<string>();
+const pressed = (action: Action): boolean => bindings.held(keys, action);
+/** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
+const PRESS: Partial<Record<Action, () => void>> = {
+  jump: () => { if (!vehicle.occupied && downFor < 0) player.jump(); },
+  use: interact,
+  rob: steal,
+  greet() {
+    if (downFor >= 0) return;
+    if (!vehicle.occupied) greet();
+    else {
+      sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
+      crowd.honked(vehicle.x, vehicle.z, vehicle.heading);
+    }
+  },
+  ask: () => { if (downFor < 0 && !vehicle.occupied) crowd.questioned(presence); },
+  provoke: () => { if (downFor < 0 && !vehicle.occupied) crowd.provoked(presence); },
+  reload: startReload,
+  wheel: openWheel,
+  slot1: () => selectWeaponSlot(0),
+  slot2: () => selectWeaponSlot(1),
+  slot3: () => selectWeaponSlot(2),
+  slot4: () => selectWeaponSlot(3),
+  holster: () => selectWeaponSlot(-1),
+  sound: () => notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400),
+  debug: () => { debugPanel.hidden = !debugPanel.hidden; },
+  later: skipHours,
+  home: () => { if (!vehicle.occupied) resetPlayer(); },
+};
 window.addEventListener('keydown', (event) => {
-  keys.add(event.code);
-  if (event.code === 'KeyM' && !event.repeat) notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400);
-  if (event.code === 'Escape' && dialogOpen()) {
-    closeDialog();
-    return;
-  }
-  if (dialogOpen()) return;
-  if (event.code === 'KeyR' && !event.repeat) startReload();
-  if (!event.repeat && downFor < 0) {
-    if (vehicle.occupied) {
-      if (event.code === 'KeyG') {
-        sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
-        crowd.honked(vehicle.x, vehicle.z, vehicle.heading);
-      }
-    } else if (event.code === 'KeyG') crowd.greeted(presence);
-    else if (event.code === 'KeyH') crowd.questioned(presence);
-    else if (event.code === 'KeyB') crowd.provoked(presence);
-  }
-  if (event.code === 'KeyP' && !event.repeat) resetPlayer();
-  if (GROUND_VIEWS && event.code === 'KeyO' && !event.repeat) cycleView();
-  if (event.code === 'KeyT' && !event.repeat) {
-    cycle.hour = (cycle.hour + 3) % 24;
-    cycle.update(0);
-    renderer.shadowMap.needsUpdate = true;
-    notify(`Hora: ${cycle.label}`);
-  }
-  // F: interacción contextual única (coche, armería, armas del suelo).
-  if (event.code === 'KeyF' && !event.repeat) {
-    event.preventDefault();
-    interact();
-  }
-  // 1–4 eligen arma del inventario; 0 la guarda.
-  if (event.code === 'Digit1') selectWeaponSlot(0);
-  if (event.code === 'Digit2') selectWeaponSlot(1);
-  if (event.code === 'Digit3') selectWeaponSlot(2);
-  if (event.code === 'Digit4') selectWeaponSlot(3);
-  if (event.code === 'Digit0') selectWeaponSlot(-1);
-  if (event.code === 'Space') {
-    event.preventDefault();
-    if (!vehicle.occupied && !event.repeat && downFor < 0) player.jump();
+  const action = bindings.actionOf(event.code);
+  // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
+  if (action || dialogOpen()) event.preventDefault();
+  if (event.repeat && !shopUi.open) return;
+  if (menu.open) menu.key(event.code);
+  else if (shopUi.open) shopUi.key(event.code);
+  else if (wheel.open) {
+    if (event.code === 'Escape') wheel.close();
+    else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
+  } else if (event.code === 'Escape') {
+    releaseInput();
+    menu.show();
+  } else {
+    keys.add(event.code);
+    if (GROUND_VIEWS && event.code === 'KeyO') cycleView();
+    if (action) PRESS[action]?.();
   }
 });
-window.addEventListener('keyup', (event) => keys.delete(event.code));
+window.addEventListener('keyup', (event) => {
+  keys.delete(event.code);
+  if (wheel.open && bindings.actionOf(event.code) === 'wheel') closeWheel();
+});
 
 // Ratón: click izquierdo pega/dispara hacia el cursor; click derecho apunta.
 renderer.domElement.addEventListener('mousedown', (event) => {
@@ -1570,16 +1715,17 @@ window.addEventListener('mousemove', (event) => {
   if (mouse.middle && !is3d()) iso.rotateBy(event.movementX, event.movementY);
   mouse.x = event.clientX;
   mouse.y = event.clientY;
+  wheel.point(mouse.x - window.innerWidth / 2, mouse.y - window.innerHeight / 2);
   if (is3d() && document.pointerLockElement) view.look(event.movementX, event.movementY);
 });
 renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('blur', () => {
-  keys.clear();
-  mouse.left = false;
-  mouse.right = false;
-  mouse.middle = false;
+  releaseInput();
+  wheel.close();
 });
 window.addEventListener('wheel', (event) => {
+  if (wheel.open) wheel.next(Math.sign(event.deltaY));
+  if (dialogOpen()) return;
   if (is3d()) view.zoomBy(event.deltaY);
   else iso.zoomBy(event.deltaY);
 }, { passive: true });
@@ -1600,17 +1746,11 @@ let frames = 0;
 let fps = 0;
 let cuts = 0;
 let hudAt = performance.now();
+let spotted = false;
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let drive: { x: number; z: number; run: boolean } | null = null;
-const UP = new THREE.Vector3(0, 1, 0);
-const sunDir = new THREE.Vector3();
-const sunRight = new THREE.Vector3();
-const sunUp = new THREE.Vector3();
 const shadowAt = new THREE.Vector3();
-let lastShadowX = Number.NaN;
-let lastShadowY = Number.NaN;
-let lastShadowZ = Number.NaN;
 let lastCuts = -1;
 let lastGhosts = -1;
 
@@ -1620,7 +1760,8 @@ function frame(): void {
   const now = performance.now();
   const dt = Math.min((now - clock.last) / 1000, 0.05);
   clock.last = now;
-  step(dt, now);
+  // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
+  if (!menu.open) step(wheel.open ? dt * 0.2 : dt, now);
   draw();
   requestAnimationFrame(frame);
 }
@@ -1628,6 +1769,7 @@ function frame(): void {
 function draw(): void {
   renderer.info.reset();
   renderer.render(scene, activeCamera());
+  shade.restore();
 }
 
 function step(dt: number, now: number): void {
@@ -1647,10 +1789,6 @@ function step(dt: number, now: number): void {
   updateReload(dt);
   updateSwing(dt);
   syncEquippedWeapon();
-  if (toastUntil > 0 && performance.now() >= toastUntil) {
-    hud.toast.hidden = true;
-    toastUntil = 0;
-  }
 
   countFleet();
   const onFoot = !vehicle.occupied;
@@ -1661,22 +1799,22 @@ function step(dt: number, now: number): void {
     player.setAim(aim.dx, aim.dz, aiming);
   }
   const input = drive ?? {
-    x: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
-    z: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
-    run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+    x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
+    z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
+    run: pressed('run'),
     speedScale: aiming ? 0.62 : 1,
   };
   if (vehicle.occupied) {
     const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, boost: false, brake: true } : {
-      throttle: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
-      steer: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
-      boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
-      brake: keys.has('Space'),
+      throttle: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
+      steer: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
+      boost: pressed('run'),
+      brake: pressed('jump'),
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
     if (vehicle.crash > 1.5) crashCar(vehicle, true);
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
-    player.sit(vehicle.root, DRIVER_SEAT, vehicle.steerAngle);
+    player.sit(vehicle.root, vehicle.seat, vehicle.steerAngle);
   } else {
     player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
@@ -1732,6 +1870,8 @@ function step(dt: number, now: number): void {
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
+  updateHeist(dt);
+  gatherView.update(crowd.parties);
   npcs.update(dt, crowdWorld, px, pz, moving);
   settleFallen();
   if (watch.arrest) arrestPlayer();
@@ -1812,104 +1952,91 @@ function step(dt: number, now: number): void {
     }, world);
   }
 
-  // Sombras estables: el centro se ajusta al texel en los ejes de la propia luz.
-  sunDir.copy(cycle.sunOffset).normalize();
-  sunRight.crossVectors(UP, sunDir).normalize();
-  sunUp.crossVectors(sunDir, sunRight);
   shadowAt.set(px, player.position.y, pz);
-  const across = shadowAt.dot(sunRight);
-  const along = shadowAt.dot(sunUp);
-  shadowAt
-    .addScaledVector(sunRight, Math.round(across / shadowTexel) * shadowTexel - across)
-    .addScaledVector(sunUp, Math.round(along / shadowTexel) * shadowTexel - along);
-  sun.target.position.copy(shadowAt);
-  sun.position.copy(shadowAt).add(cycle.sunOffset);
-  const sx = shadowAt.x;
-  const sz = shadowAt.z;
-
+  const shifted = shade.follow(shadowAt, cycle.sunOffset);
   const npcInShadow = npcs.agents.some(
-    (a) => a.active && Math.abs(a.x - sx) <= shadowSpan + 2 && Math.abs(a.z - sz) <= shadowSpan + 2,
+    (a) => a.active && Math.abs(a.x - px) <= SPAN + 2 && Math.abs(a.z - pz) <= SPAN + 2,
   );
 
-  if (
-    npcInShadow ||
-    moving.length > 0 ||
-    sx !== lastShadowX ||
-    sz !== lastShadowZ ||
-    Math.abs(player.position.y - lastShadowY) > 0.01 ||
-    cuts !== lastCuts ||
-    world.ghostIds.length !== lastGhosts
-  ) {
-    lastShadowX = sx;
-    lastShadowY = player.position.y;
-    lastShadowZ = sz;
+  if (cuts !== lastCuts || world.ghostIds.length !== lastGhosts) {
     lastCuts = cuts;
     lastGhosts = world.ghostIds.length;
-    renderer.shadowMap.needsUpdate = true;
-  }
+    shade.refresh();
+  } else if (npcInShadow || moving.length > 0 || shifted) shade.stir();
 
+  spotted = watch.seen;
   frames += 1;
-  if (now - hudAt > 250) {
-    fps = frames / ((now - hudAt) / 1000);
+  if (now - hudAt > 120) {
+    fps += (frames / ((now - hudAt) / 1000) - fps) * (fps === 0 ? 1 : 0.3);
     hudAt = now;
     frames = 0;
     updateHud(inside);
   }
 }
 
-function weaponLabel(owned: OwnedWeapon | null): string {
-  if (!owned) return 'Desarmado';
-  return owned.legal
-    ? `${owned.weapon.name} · ${owned.serial}`
-    : `${owned.weapon.name} · ILEGAL`;
-}
-
-function actionHint(px: number, pz: number): string {
-  if (vehicle.occupied && vehicle.fuse >= 0) return '¡Arde! F salir';
-  if (vehicle.occupied) return Math.abs(vehicle.speed) > 0.35 ? 'Espacio frenar · F salir · G bocina' : 'F salir · G bocina';
-  if (dialogOpen()) return '—';
-  if (crowd.mark(presence, true)) return 'F atracar';
+/** Qué se puede hacer aquí y con qué tecla. */
+function promptsAt(px: number, pz: number): Prompt[] {
+  const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
+  if (!settings.hints || downFor >= 0 || dialogOpen()) return [];
+  if (vehicle.occupied) {
+    if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
+    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina')];
+  }
+  if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
+  const list: Prompt[] = [];
   const car = carAtHand(px, pz);
-  if (car) return traffic.driverOf(car) ? 'F robar el coche' : 'F entrar al coche';
-  if (world.isAtGunShopCounter(px, pz, player.floor)) return 'F armería';
-  if (pickupNear()) return 'F recoger arma';
-  if (crowd.mark(presence)) return 'F atracar';
+  const shop = world.shopAt(px, pz, player.floor);
+  if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
+  else if (car) {
+    const taken = traffic.driverOf(car) !== null || traffic.owned(car);
+    list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
+  } else if (shop) list.push(key('use', shop.def.kind === 'gunshop' ? 'Ver el escaparate' : 'Pedir algo'));
+  else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
+  const clerk = crowd.clerkAt(presence);
+  if (clerk && crowd.tillLeft(clerk) < 1) list.push(key('rob', 'Atracar la caja', true));
+  else if (!shop && crowd.mark(presence)) list.push(key('rob', 'Atracar', true));
+  if (list.length > 1) return list;
   const near = crowd.approach(presence);
-  if (near) return `G ${crowd.nameOf(near) ? `hablar con ${crowd.nameOf(near)}` : 'saludar'} · H preguntar · B provocar`;
-  return '—';
+  if (!near) return list;
+  const name = crowd.nameOf(near);
+  if (loot?.owner === near) list.push(key('greet', `Devolver ${loot.cash} €`));
+  else list.push(key('greet', name ? `Hablar con ${name}` : 'Saludar'), key('ask', 'Preguntar'));
+  if (crowd.pocket(presence)?.behind) list.push(key('rob', 'Meter mano al bolsillo', true));
+  return list;
 }
 
 function updateHud(inside: boolean): void {
   const px = player.position.x;
   const pz = player.position.z;
-  const maxFloor = world.maxFloorAt(px, pz);
-  hud.fps.textContent = fps.toFixed(1);
-  hud.draws.textContent = `${renderer.info.render.calls}`;
-  hud.tris.textContent = `${Math.round(renderer.info.render.triangles / 1000)} k`;
-  hud.cell.textContent = `${px.toFixed(1)}, ${pz.toFixed(1)}`;
-  hud.building.textContent = inside
-    ? (world.buildingAt(px, pz)?.def.id ?? '—').toString()
-    : 'calle';
-  hud.floor.textContent = `${Math.min(player.floor + 1, maxFloor)} / ${maxFloor}`;
-  hud.cut.textContent = inside ? (cuts > 0 ? `sí (${cuts})` : 'no') : 'fuera';
-  hud.height.textContent = `${player.position.y.toFixed(2)} m`;
-  hud.money.textContent = `${wallet.balance} €`;
-  hud.wanted.textContent = crime.wantedLevel > 0 ? '★'.repeat(crime.wantedLevel) : '—';
-  hud.health.textContent = `${Math.ceil(health)}`;
   const owned = arsenal.equipped(inventory);
-  hud.weapon.textContent = weaponLabel(owned);
-  if (!owned) {
-    hud.ammo.textContent = '—';
-  } else if (owned.weapon.weaponType === 'melee') {
-    hud.ammo.textContent = 'cuerpo a cuerpo';
-  } else {
-    const ammo = ammoById(owned.weapon.ammoId);
-    hud.ammo.textContent = ammo
-      ? `${arsenal.loaded(owned.weapon.id)} / ${inventory.count(ammo.id)} · ${reload ? 'recargando' : ammo.name}`
-      : '—';
-  }
-  hud.action.textContent = actionHint(px, pz);
+  const ammo = owned ? ammoById(owned.weapon.ammoId) : null;
+  hud.update({
+    health, money: wallet.balance, stars: crime.wantedLevel, spotted, hour: cycle.label,
+    weapon: owned && !vehicle.occupied ? {
+      name: owned.weapon.name.replace(' (sin registrar)', ''), note: owned.legal ? `Licencia ${owned.serial}` : 'Sin licencia', image: thumbs.get(owned.weapon.id), illegal: !owned.legal,
+      clip: ammo ? arsenal.loaded(owned.weapon.id) : null, reserve: ammo ? inventory.count(ammo.id) : 0, reloading: reload !== null,
+    } : null,
+    car: vehicle.occupied ? { name: CAR_MODELS[vehicle.kind].name, kmh: Math.abs(vehicle.speed) * 3.6, health: vehicle.health } : null,
+    prompts: promptsAt(px, pz),
+  });
+  if (debugPanel.hidden) return;
+  const { calls, triangles } = renderer.info.render;
+  debugPanel.textContent = `${fps.toFixed(0)} FPS   ${calls} llamadas   ${Math.round(triangles / 1000)} k triángulos\n`
+    + `x ${px.toFixed(1)}  z ${pz.toFixed(1)}  y ${player.position.y.toFixed(2)}   ${inside ? `edificio ${world.buildingAt(px, pz)?.def.id} planta ${player.floor + 1} corte ${cuts}` : 'calle'}`;
 }
+
+/** La primera vez, un recordatorio breve de lo imprescindible. */
+function firstSteps(): void {
+  if (localStorage.getItem('cta-visto') === '1') return;
+  localStorage.setItem('cta-visto', '1');
+  const line = (actions: readonly Action[], text: string): HTMLElement => h('div', {}, ...actions.map((a) => keycap(bindings.name(a))), h('span', {}, text));
+  const card = h('div.hint', {}, h('h2', {}, 'Lo imprescindible'), line(['forward', 'left', 'back', 'right'], 'moverse'), line(['run'], 'correr'),
+    line(['use'], 'usar lo que tengas delante'), line(['wheel'], 'armas'), h('div', {}, keycap('Esc'), h('span', {}, 'controles y ayuda')));
+  ui.append(card);
+  window.setTimeout(() => card.classList.add('gone'), 14000);
+  window.setTimeout(() => card.remove(), 14600);
+}
+firstSteps();
 
 // --------------------------------------------------------------- redimension
 
@@ -1941,6 +2068,12 @@ interface CtaApi {
   /** Da un arma registrada con munición y la empuña. */
   /** Volumen de salida y cuántas veces ha sonado cada cosa. */
   sound(): { state: string; peak: number; rms: number; played: Record<string, number> };
+  /** Dinero en el bolsillo. */
+  money(value: number): void;
+  /** Monta al momento el grupo número `index`. */
+  party(index: number): void;
+  /** Un vecino le da el tirón a otro o, sin víctima, al jugador. */
+  heist(thief: number, victim?: number): void;
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;
   arm(weaponId: string): void;
@@ -1959,13 +2092,15 @@ interface CtaApi {
     ghosts: number[];
     cam: [number, number, number];
     vehicle: { x: number; y: number; z: number; pitch: number; heading: number; speed: number; occupied: boolean; health: number; flat: boolean[]; fuse: number; wrecked: boolean };
-    traffic: { out: boolean; driver: number | null; x: number; z: number; speed: number; wait: number; panic: number; health: number; wrecked: boolean; occupied: boolean }[];
+    traffic: { out: boolean; driver: number | null; x: number; z: number; speed: number; wait: number; panic: number; health: number; wrecked: boolean; occupied: boolean; kind: string; stage: string; owner: number | null }[];
     health: number;
     police: { id: number; x: number; z: number; aiming: boolean; shots: number }[];
     money: number;
     heat: number;
     wanted: number;
-    dialog: DialogMode;
+    dialog: 'closed' | 'shop' | 'menu' | 'wheel';
+    parties: { kind: string; members: number[]; landed: number; balls: number }[];
+    fugitive: number | null;
     pickups: string[];
     licenses: string[];
     aiming: boolean;
@@ -2054,6 +2189,18 @@ const api: CtaApi = {
   sound() {
     return { ...sound.level(), played: Object.fromEntries(sound.played) };
   },
+  money(value: number): void {
+    wallet.balance = value;
+  },
+  party(index: number): void {
+    const party = crowd.parties[index];
+    if (party) crowd.convene(party);
+  },
+  heist(thief: number, victim?: number): void {
+    const find = (id: number): NpcAgent | null => npcs.agents.find((a) => a.id === id) ?? null;
+    const who = find(thief);
+    if (who) crowd.incite(who, victim === undefined ? null : find(victim));
+  },
   heat(value: number): void {
     crime.heat = value;
   },
@@ -2070,7 +2217,7 @@ const api: CtaApi = {
   setHour(hour: number): void {
     cycle.hour = hour;
     cycle.update(0);
-    renderer.shadowMap.needsUpdate = true;
+    shade.refresh();
   },
   pick(sx: number, sy: number) {
     const ndc = new THREE.Vector2((sx / window.innerWidth) * 2 - 1, -(sy / window.innerHeight) * 2 + 1);
@@ -2128,14 +2275,16 @@ const api: CtaApi = {
       },
       traffic: traffic.cars.map((t) => ({
         out: t.out, driver: t.driver?.id ?? null, x: +t.car.x.toFixed(2), z: +t.car.z.toFixed(2), speed: +t.car.speed.toFixed(2), wait: +t.wait.toFixed(1), panic: +t.panic.toFixed(1),
-        health: Math.round(t.car.health), wrecked: t.car.wrecked, occupied: t.car.occupied,
+        health: Math.round(t.car.health), wrecked: t.car.wrecked, occupied: t.car.occupied, kind: t.car.kind, stage: t.stage, owner: t.owner?.id ?? null,
       })),
       health,
       police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0 })),
       money: wallet.balance,
       heat: crime.heat,
       wanted: crime.wantedLevel,
-      dialog: dialogMode,
+      dialog: shopUi.open ? 'shop' : menu.open ? 'menu' : wheel.open ? 'wheel' : 'closed',
+      parties: crowd.parties.map((q) => ({ kind: q.def.kind, members: q.members.flatMap((m) => (m ? [m.self.id] : [])), landed: q.members.filter((m) => m?.landed).length, balls: q.balls.length })),
+      fugitive: crowd.fugitive?.id ?? null,
       pickups: world.weaponPickups.filter((p) => !pickedPickups.has(p.id)).map((p) => p.id),
       licenses: registry.list().map((record) => `${record.serial}:${record.weaponId}`),
       aiming: player.isAiming,

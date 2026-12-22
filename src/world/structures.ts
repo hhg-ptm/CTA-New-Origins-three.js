@@ -4,7 +4,7 @@ import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { hipRoof, leanRoof } from './roof';
 import type { StepsDef, Terrain } from './terrain';
-import type { ArcadeDef, BlockDef, WallDef } from './zone';
+import type { ArcadeDef, BlockDef, GatheringDef, WallDef } from './zone';
 
 /** Obstáculo vertical con huella poligonal. */
 export interface Solid {
@@ -397,6 +397,79 @@ export function addBench(parent: THREE.Object3D, mats: Materials, at: Vec2 & { a
     box(group, iron, 0.04, 0.2, 0.04, s, 0.52, 0.17);
   }
   parent.add(group);
+}
+
+/** Distancia del centro de la mesa al de cada silla. */
+export const CHAIR_M = 0.74;
+/** Medio campo de petanca: ancho y largo. */
+export const COURT = { w: 1.6, l: 5 } as const;
+
+/** Mobiliario de un corro: mesa con cuatro sillas o el bordillo del campo de petanca. */
+export function addGathering(parent: THREE.Object3D, mats: Materials, at: GatheringDef, y: number): void {
+  const group = new THREE.Group();
+  group.position.set(at.x, y, at.z);
+  group.rotation.y = at.angle;
+  parent.add(group);
+  if (at.kind === 'petanca') {
+    const curb = mats.surface('granite');
+    for (const s of [-1, 1]) {
+      box(group, curb, 0.14, 0.14, COURT.l * 2 + 0.28, s * (COURT.w + 0.07), 0.05, 0);
+      box(group, curb, COURT.w * 2, 0.14, 0.14, 0, 0.05, s * (COURT.l + 0.07));
+    }
+    return;
+  }
+  if (at.kind !== 'terraza' && at.kind !== 'partida') return;
+  const metal = mats.solid(0xb9bcbd, 0.32, 0.75);
+  const game = at.kind === 'partida';
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.03, 28), game ? mats.cloth(0x3f5f48) : metal);
+  top.position.y = 0.73;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.7, 10), metal);
+  post.position.y = 0.37;
+  const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.24, 0.03, 20), mats.solid(0x2a2d2c, 0.5, 0.55));
+  foot.position.y = 0.015;
+  for (const mesh of [top, post, foot]) {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  const ivory = mats.solid(0xefe8d6, 0.4);
+  if (game) {
+    // Fichas a medio colocar.
+    for (let i = 0; i < 9; i += 1) box(group, ivory, 0.028, 0.012, 0.056, -0.16 + (i % 5) * 0.07, 0.752, i < 5 ? 0 : 0.07).rotation.y = i % 3 === 0 ? 1.57 : 0;
+  } else {
+    for (const [x, z] of [[-0.14, 0.1], [0.12, -0.13], [0.17, 0.12]] as const) {
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.11, 12), x > 0.15 ? ivory : mats.solid(0xd89a35, 0.2));
+      glass.position.set(x, 0.8, z);
+      group.add(glass);
+    }
+    box(group, ivory, 0.15, 0.012, 0.1, -0.03, 0.752, -0.02);
+  }
+  const weave = mats.cloth(game ? 0x8a5f38 : 0x6f7d6a);
+  for (let i = 0; i < 4; i += 1) {
+    const chair = new THREE.Group();
+    const a = (i * Math.PI) / 2;
+    // La silla mira a la mesa.
+    chair.position.set(Math.sin(a) * CHAIR_M, 0, Math.cos(a) * CHAIR_M);
+    chair.rotation.y = a + Math.PI;
+    group.add(chair);
+    box(chair, weave, 0.42, 0.03, 0.4, 0, 0.45, 0);
+    box(chair, weave, 0.4, 0.3, 0.025, 0, 0.74, -0.215).rotation.x = -0.12;
+    for (const x of [-0.19, 0.19]) {
+      box(chair, metal, 0.022, 0.45, 0.022, x, 0.225, 0.18);
+      box(chair, metal, 0.022, 0.88, 0.022, x, 0.44, -0.2);
+    }
+  }
+}
+
+/** Huella de lo que estorba al pasar: la mesa y cada silla. */
+export function gatheringSolids(at: GatheringDef, y: number): Solid[] {
+  if (at.kind !== 'terraza' && at.kind !== 'partida') return [];
+  const out: Solid[] = [{ poly: rectPolygon(at.x, at.z, 0.6, 0.6, at.angle), top: y + 0.75 }];
+  for (let i = 0; i < 4; i += 1) {
+    const p = rotate(0, CHAIR_M, at.angle + (i * Math.PI) / 2);
+    out.push({ poly: rectPolygon(at.x + p.x, at.z + p.z, 0.36, 0.36, at.angle), top: y + 0.8 });
+  }
+  return out;
 }
 
 export function propColliders(

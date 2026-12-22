@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { ACTIONS, Bindings, keyName } from './bindings';
+
+function memory(initial: Record<string, string> = {}) {
+  const data = new Map(Object.entries(initial));
+  return { data, getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+}
+
+describe('Teclas', () => {
+  it('de fábrica no se repite ninguna', () => {
+    expect(new Set(ACTIONS.map((a) => a.code)).size).toBe(ACTIONS.length);
+    expect(new Bindings().actionOf('ArrowUp')).toBe('forward');
+    expect(keyName('KeyF')).toBe('F');
+    expect(keyName('Space')).toBe('Espacio');
+  });
+
+  it('al repetir una tecla intercambia las dos acciones y lo recuerda', () => {
+    const store = memory();
+    const keys = new Bindings(store);
+    expect(keys.set('use', 'KeyG')).toBe('greet');
+    expect(keys.actionOf('KeyG')).toBe('use');
+    expect(keys.actionOf('KeyF')).toBe('greet');
+    const again = new Bindings(store);
+    expect(again.code('use')).toBe('KeyG');
+    again.reset();
+    expect(new Bindings(store).code('use')).toBe('KeyF');
+  });
+
+  it('no deja usar Escape y descarta datos estropeados', () => {
+    const keys = new Bindings();
+    expect(keys.set('use', 'Escape')).toBe(false);
+    expect(keys.code('use')).toBe('KeyF');
+    expect(new Bindings(memory({ 'cta-teclas': '{roto' })).code('rob')).toBe('KeyX');
+    expect(new Bindings(memory({ 'cta-teclas': '{"use":"KeyX"}' })).code('use')).toBe('KeyF');
+  });
+
+  it('una tecla elegida manda sobre las flechas', () => {
+    const keys = new Bindings();
+    keys.set('use', 'ArrowUp');
+    expect(keys.actionOf('ArrowUp')).toBe('use');
+    expect(keys.held(new Set(['KeyW']), 'forward')).toBe(true);
+    expect(keys.held(new Set(['ArrowUp']), 'forward')).toBe(false);
+  });
+});

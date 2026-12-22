@@ -5,7 +5,8 @@ import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, chunkCoordsAt, chunkKey, surfaceAt, type WorldChunk } from './chunks';
-import { GUNSHOP_INTERACT } from './gunshop';
+import { isShop, SHOP_INTERACT } from './shops';
+import type { Solid } from './structures';
 import { Terrain } from './terrain';
 import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
@@ -14,6 +15,9 @@ const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
 const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
 /** Chunks activos alrededor del jugador en cada dirección. */
 const ACTIVE_RADIUS = 2;
+/** Celda del índice de choques y mayor radio que se consulta con él. */
+const CELL = 1.5;
+const CELL_REACH = 1.2;
 /** Tiempo que un volumen sigue atenuado tras dejar de tapar, para no parpadear. */
 const GHOST_HOLD_MS = 180;
 
@@ -33,6 +37,8 @@ export class World implements CollisionWorld {
   private readonly chunks = new Map<string, WorldChunk | null>();
   private active: WorldChunk[] = [];
   private readonly ghostUntil = new Map<number, number>();
+  /** Qué edificios y obstáculos tocan cada celda; se rellena al consultarla. */
+  private readonly near = new Map<number, { buildings: Building[]; solids: Solid[] }>();
   private activeCenterKey = '';
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
@@ -71,6 +77,7 @@ export class World implements CollisionWorld {
     this.buildings = this.active.flatMap((c) => c.buildings);
     this.npcSpawns = this.active.flatMap((c) => c.npcs);
     this.weaponPickups = this.active.flatMap((c) => c.pickups);
+    this.near.clear();
     return true;
   }
 
@@ -82,14 +89,14 @@ export class World implements CollisionWorld {
     return this.buildings.find((b) => b.def.kind === 'gunshop') ?? null;
   }
 
-  /** True si el jugador está dentro de la armería y frente al mostrador. */
-  isAtGunShopCounter(x: number, z: number, floor: number): boolean {
-    const shop = this.gunShop;
-    if (floor !== 0 || !shop || !shop.contains(x, z)) return false;
+  /** Local ante cuyo mostrador está ese punto, o `null`. */
+  shopAt(x: number, z: number, floor: number): Building | null {
+    if (floor !== 0) return null;
+    const shop = this.buildingAt(x, z);
+    if (!shop || !isShop(shop.def.kind)) return null;
     const p = worldToLocal(shop.def, x, z);
-    const dx = p.x - shop.def.x0 - GUNSHOP_INTERACT.x;
-    const dz = p.z - shop.def.z0 - GUNSHOP_INTERACT.z;
-    return Math.hypot(dx, dz) <= GUNSHOP_INTERACT.radius;
+    const dist = Math.hypot(p.x - shop.def.x0 - SHOP_INTERACT.x, p.z - shop.def.z0 - SHOP_INTERACT.z);
+    return dist <= SHOP_INTERACT.radius ? shop : null;
   }
 
   // ---------------------------------------------------------------- consulta
@@ -116,12 +123,38 @@ export class World implements CollisionWorld {
   collide(x: number, z: number, radius: number, floor: number): boolean {
     const { x0, x1, z0, z1 } = this.zone.bounds;
     if (x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1) return true;
-    for (const b of this.buildings) if (b.collide(x, z, radius, floor)) return true;
+    const { buildings, solids } = this.around(x, z, radius);
+    for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
     if (floor > 0) return false;
-    for (const chunk of this.active) {
-      for (const s of chunk.solids) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
-    }
+    for (const s of solids) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
     return false;
+  }
+
+  /** Candidatos a chocar con un círculo: los de su celda, o todos si es muy grande. */
+  private around(x: number, z: number, radius: number): { buildings: Building[]; solids: Solid[] } {
+    if (radius > CELL_REACH) return { buildings: this.buildings, solids: this.active.flatMap((c) => c.solids) };
+    const i = Math.floor(x / CELL);
+    const j = Math.floor(z / CELL);
+    const key = i * 4096 + j;
+    let cell = this.near.get(key);
+    if (!cell) {
+      // Círculo que envuelve la celda más el mayor radio admitido.
+      const cx = (i + 0.5) * CELL;
+      const cz = (j + 0.5) * CELL;
+      const reach = CELL * Math.SQRT1_2 + CELL_REACH;
+      cell = {
+        buildings: this.buildings.filter(({ def }) => {
+          const p = worldToLocal(def, cx, cz);
+          const dx = Math.max(def.x0 - p.x, 0, p.x - def.x0 - def.w);
+          const dz = Math.max(def.z0 - p.z, 0, p.z - def.z0 - def.d);
+          // Margen para lo que sobresale de la planta: escalones, toldos, jambas.
+          return Math.hypot(dx, dz) < reach + 1.5;
+        }),
+        solids: this.active.flatMap((c) => c.solids.filter((s) => circleHitsPolygon(cx, cz, reach, s.poly))),
+      };
+      this.near.set(key, cell);
+    }
+    return cell;
   }
 
   /** En una escalinata los coches van despacio. */

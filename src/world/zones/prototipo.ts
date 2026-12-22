@@ -1,16 +1,17 @@
 import { rectPolygon, type Vec2 } from '../../core/geom';
 import { localToWorld, type BuildingDef } from '../building';
-import { GUNSHOP_CLERK } from '../gunshop';
+import { SHOP_CLERK } from '../shops';
 import { gridFromFunction } from '../terrain';
 import type { ZoneDef } from '../zone';
 
 /**
- * Zona de pruebas inventada (62 × 43 m). No reproduce ningún lugar real: junta
+ * Zona de pruebas inventada (62 × 68 m). No reproduce ningún lugar real: junta
  * lo que tendrá Cáceres (placita alta con soportales, calles en cuesta,
  * escalinata y muros de contención) para probar motor y estilo.
  *
- * La placita y la calle norte están a +3 m; la calle sur, a 0. Las calles este y
- * oeste salvan el desnivel (14 %) y cierran un circuito para el coche.
+ * La placita y la calle norte están a +3 m; de la calle central al sur, todo a 0.
+ * Las calles este y oeste salvan el desnivel (14 %). Al sur queda la plaza baja,
+ * con bar, tienda y sitios donde se junta la gente, rodeada por su propia calle.
  */
 const HIGH = 3;
 
@@ -54,31 +55,62 @@ const CASA_GIRADA: BuildingDef = {
   id: 5, x0: 6.2, z0: 4.75, w: 6, d: 6.5, floors: 3, doorSide: 'zmax', tint: 0xdca878, angle: deg(12), y: SILL,
 };
 
+const TIENDA: BuildingDef = {
+  id: 6, x0: -15.6, z0: 21.4, w: 6, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xeadfc6, y: SILL, kind: 'store', name: 'ULTRAMARINOS',
+};
+const BAR: BuildingDef = {
+  id: 7, x0: -7.2, z0: 21.4, w: 6.5, d: 6.5, floors: 2, doorSide: 'zmax', tint: 0xe0b183, y: SILL, kind: 'bar', name: 'BAR LA CIGÜEÑA',
+};
+
+/** Quien atiende un local, detrás de su mostrador. */
+const clerk = (id: number, shop: BuildingDef): ZoneDef['npcs'][number] => ({
+  id, role: 'clerk', speed: 0, floor: 0, waypoints: [localToWorld(shop, shop.x0 + SHOP_CLERK.x, shop.z0 + SHOP_CLERK.z)],
+});
+const WEST = -Math.PI / 2;
+
 export const PROTOTIPO: ZoneDef = {
   id: 'prototipo',
-  bounds: { x0: -31, z0: -23, x1: 31, z1: 20 },
+  bounds: { x0: -31, z0: -23, x1: 31, z1: 45.4 },
   spawn: { x: 1, z: -2 },
   // Aparcado junto a la acera de la calle norte, a la vista desde la placita.
   car: { x: 5.2, z: -12.2, heading: Math.PI / 2 },
-  // Circuito de sentido único: norte, este, sur y oeste.
+  // Dos circuitos de sentido único que comparten las calles este y oeste.
   roads: {
-    nodes: [{ x: -19.6, z: -9.8 }, { x: 19.6, z: -9.8 }, { x: 19.6, z: 15.7 }, { x: -19.6, z: 15.7 }],
-    links: [{ from: 0, to: 1 }, { from: 1, to: 2, speed: 4.5 }, { from: 2, to: 3 }, { from: 3, to: 0, speed: 4.5 }],
+    nodes: [{ x: -19.6, z: -9.8 }, { x: 19.6, z: -9.8 }, { x: 19.6, z: 15.7 }, { x: -19.6, z: 15.7 }, { x: 19.6, z: 40 }, { x: -19.6, z: 40 }],
+    links: [
+      { from: 0, to: 1 }, { from: 1, to: 2, speed: 4.5 }, { from: 2, to: 3 }, { from: 3, to: 0, speed: 4.5 },
+      { from: 2, to: 4 }, { from: 4, to: 5 }, { from: 5, to: 3 },
+    ],
   },
   traffic: 4,
-  terrain: gridFromFunction(-56, -48, 56, 48, 0.5, prototypeHeight),
+  parking: [
+    { x: -4.5, z: -12.2, heading: -WEST },
+    { x: 9, z: 18.1, heading: WEST }, { x: -9, z: 18.1, heading: WEST },
+    { x: 8, z: 37.6, heading: WEST }, { x: 0, z: 37.6, heading: WEST }, { x: -8, z: 37.6, heading: WEST },
+    { x: 8, z: 42.4, heading: WEST }, { x: 0, z: 42.4, heading: WEST }, { x: -8, z: 42.4, heading: WEST },
+  ],
+  owners: 5,
+  terrain: gridFromFunction(-56, -48, 56, 72, 0.5, prototypeHeight),
   steps: [{ x: 0, z: 6, angle: 0, width: 6, length: 6, yTop: HIGH, yBottom: 0, count: 20 }],
   surfaces: [
-    { poly: rect(-24, -14.5, 24, 20), kind: 'paving' },
+    { poly: rect(-24, -14.5, 24, 45.5), kind: 'paving' },
     { poly: rect(-17, 3.5, 17, 13), kind: 'soil' },
     { poly: rect(-4.5, 3.5, 4.5, 13), kind: 'paving' },
     { poly: rect(-22, -13, 22, -8), kind: 'setts' },
     { poly: rect(-22, 13.2, 22, 18.2), kind: 'setts' },
-    { poly: rect(-22, -13, -17.2, 18.2), kind: 'setts' },
-    { poly: rect(17.2, -13, 22, 18.2), kind: 'setts' },
+    { poly: rect(-22, -13, -17.2, 43.5), kind: 'setts' },
+    { poly: rect(17.2, -13, 22, 43.5), kind: 'setts' },
+    { poly: rect(-22, 36.5, 22, 43.5), kind: 'setts' },
+    // Entrantes para aparcar sin comerse la calle central.
+    { poly: rect(-12, 18.2, -6, 19.1), kind: 'setts' },
+    { poly: rect(6, 18.2, 12, 19.1), kind: 'setts' },
+    // Plaza baja: losas, y albero para la petanca.
+    { poly: rect(-16, 28.4, 12, 35.6), kind: 'slabs' },
+    { poly: rect(0.4, 21, 12, 28.4), kind: 'slabs' },
+    { poly: rect(13, 22.6, 16.2, 32.6), kind: 'sand' },
     { poly: rect(-17, -7.8, 17, 3), kind: 'slabs' },
   ],
-  buildings: [CASA_SOPORTAL, CASA_ALTA, CASA_BAJA, ARMERIA, CASA_GIRADA],
+  buildings: [CASA_SOPORTAL, CASA_ALTA, CASA_BAJA, ARMERIA, CASA_GIRADA, TIENDA, BAR],
   // Manzanas macizas con huella irregular, como las que saldrán de OSM.
   blocks: [
     { id: 101, poly: [{ x: 3, z: -22 }, { x: 13.5, z: -22.6 }, { x: 14.6, z: -14.2 }, { x: 8, z: -14.8 }, { x: 7.6, z: -16.4 }, { x: 3.4, z: -16 }], y0: 2, y1: 10.2, tint: 0xe9dcc2 },
@@ -86,6 +118,12 @@ export const PROTOTIPO: ZoneDef = {
     { id: 103, poly: [{ x: 24, z: 1.5 }, { x: 30.4, z: 0.4 }, { x: 30.8, z: 14 }, { x: 24.6, z: 12.6 }], y0: -1, y1: 7.6, tint: 0xeee4cf },
     { id: 104, poly: [{ x: -30.6, z: -16 }, { x: -24, z: -14.6 }, { x: -24.3, z: 0 }, { x: -30, z: -1.2 }], y0: 0, y1: 10.8, tint: 0xe6d7b8 },
     { id: 105, poly: [{ x: -30, z: 3 }, { x: -24.2, z: 2 }, { x: -24, z: 15 }, { x: -30.4, z: 14.2 }], y0: -1, y1: 7, tint: 0xdfb084 },
+    // Alrededor de la plaza baja.
+    { id: 106, poly: [{ x: -30.4, z: 20.6 }, { x: -24, z: 21.4 }, { x: -24.3, z: 42.6 }, { x: -30.8, z: 43 }], y0: -1, y1: 8.6, tint: 0xe8dcc0 },
+    { id: 107, poly: [{ x: 24.2, z: 20.4 }, { x: 30.6, z: 21 }, { x: 30.2, z: 42 }, { x: 24, z: 42.8 }], y0: -1, y1: 9.6, tint: 0xe4c08c },
+    { id: 108, poly: [{ x: -22, z: 45.6 }, { x: -8.4, z: 45.3 }, { x: -8.4, z: 53 }, { x: -22, z: 54 }], y0: -1, y1: 8.4, tint: 0xddab7c },
+    { id: 109, poly: [{ x: -7.4, z: 45.3 }, { x: 6.6, z: 45.7 }, { x: 6.4, z: 54 }, { x: -7.6, z: 53.6 }], y0: -1, y1: 10.4, tint: 0xeee5d2 },
+    { id: 110, poly: [{ x: 7.8, z: 45.6 }, { x: 22.4, z: 45.3 }, { x: 22.6, z: 53 }, { x: 8, z: 54.2 }], y0: -1, y1: 7.4, tint: 0xe7d2a6 },
   ],
   arcades: [
     { id: 201, x: -7.6, z: -3, y: HIGH, angle: deg(90), length: 8, depth: 2.8, height: 3.2, bays: 3, tint: 0xc3bcac },
@@ -101,8 +139,10 @@ export const PROTOTIPO: ZoneDef = {
     { a: { x: -3.2, z: 3.5 }, b: { x: -3.2, z: 9.2 }, thick: 0.4, y0: -0.3, topA: 3.9, topB: 0.9 },
     { a: { x: 3.2, z: 3.5 }, b: { x: 3.2, z: 9.2 }, thick: 0.4, y0: -0.3, topA: 3.9, topB: 0.9 },
   ],
-  lamps: [{ x: -4.5, z: 1.8 }, { x: 12, z: 1.8 }, { x: 4, z: -7 }, { x: -20, z: -13.9 }, { x: 4.6, z: 12.4 }, { x: -13.5, z: 12.4 }],
-  benches: [{ x: 8, z: 1.9, angle: Math.PI }, { x: 14.8, z: -3, angle: deg(-90) }, { x: 6.5, z: 12.2, angle: 0 }],
+  lamps: [{ x: -4.5, z: 1.8 }, { x: 12, z: 1.8 }, { x: 4, z: -7 }, { x: -20, z: -13.9 }, { x: 4.6, z: 12.4 }, { x: -13.5, z: 12.4 },
+    { x: -8.4, z: 28.9 }, { x: 0.6, z: 28.9 }, { x: 12.5, z: 21.6 }, { x: -16.2, z: 35.4 }, { x: 12.4, z: 35.4 }, { x: 16.4, z: 20.6 }],
+  benches: [{ x: 8, z: 1.9, angle: Math.PI }, { x: 14.8, z: -3, angle: deg(-90) }, { x: 6.5, z: 12.2, angle: 0 },
+    { x: -10.5, z: 35.2, angle: Math.PI }, { x: 1.5, z: 35.2, angle: Math.PI }, { x: 7.5, z: 35.2, angle: Math.PI }, { x: 12.3, z: 27.6, angle: deg(90) }],
   trees: [
     { id: 301, kind: 'orange', x: 7.5, z: -2, size: 1.05 },
     { id: 302, kind: 'orange', x: 14.4, z: -6, size: 0.95 },
@@ -113,23 +153,35 @@ export const PROTOTIPO: ZoneDef = {
     { id: 307, kind: 'plane', x: 26.5, z: 17, size: 1.7 },
     { id: 308, kind: 'cypress', x: 16, z: -19.5, size: 1.15 },
     { id: 309, kind: 'plane', x: 20, z: -18, size: 1.4 },
+    { id: 310, kind: 'orange', x: -15, z: 31.4, size: 1 },
+    { id: 311, kind: 'orange', x: -1.2, z: 34.4, size: 0.95 },
+    { id: 312, kind: 'plane', x: 15.4, z: 34.8, size: 1.15 },
+    { id: 313, kind: 'orange', x: 4.6, z: 28.8, size: 1.05 },
+    { id: 314, kind: 'cypress', x: -23, z: 46.5, size: 1 },
+    { id: 315, kind: 'cypress', x: 23.4, z: 46.8, size: 1.1 },
   ],
   views: [
     // Pretiles de la placita, armería, pie de la escalinata y soportal.
     { x: 6, z: 2.4, angle: 0 }, { x: -8, z: 2.4, angle: 0 }, { x: -3.2, z: -13.4, angle: Math.PI }, { x: -3.4, z: 11.6, angle: deg(150) },
     { x: -6.4, z: -1, angle: deg(90) }, { x: 2.2, z: 2.2, angle: 0 }, { x: 13.2, z: 13, angle: Math.PI },
+    // Plaza baja: campo de petanca, fachada del bar y escaparate de la tienda.
+    { x: 12.4, z: 30.4, angle: deg(90) }, { x: -1.4, z: 32.4, angle: deg(-150) }, { x: -11.2, z: 29.8, angle: Math.PI },
   ],
-  policeEntries: [{ x: -20.5, z: -10.5 }, { x: 20.5, z: -10.5 }, { x: -20.5, z: 15.7 }, { x: 20.5, z: 15.7 }],
-  population: 14,
+  gatherings: [
+    { kind: 'terraza', x: -3, z: 30.6, angle: 0.3 }, { kind: 'terraza', x: -9.6, z: 31.6, angle: 0.9 }, { kind: 'terraza', x: -5.9, z: 33.3, angle: 0.1 },
+    { kind: 'partida', x: -13, z: 33.4, angle: 0.5 },
+    { kind: 'musico', x: 2.4, z: 22.6, angle: 0.25 },
+    { kind: 'clase', x: 8.6, z: 21.9, angle: 0 },
+    { kind: 'petanca', x: 14.6, z: 27.6, angle: 0 },
+    { kind: 'pachanga', x: 8.6, z: 31.4, angle: 0 },
+    { kind: 'visita', x: 2, z: 2, angle: 0 },
+  ],
+  policeEntries: [{ x: -20.5, z: -10.5 }, { x: 20.5, z: -10.5 }, { x: -20.5, z: 15.7 }, { x: 20.5, z: 15.7 }, { x: -20.5, z: 41 }, { x: 20.5, z: 41 }],
+  population: 27,
   npcs: [
     { id: 3, role: 'police', speed: 1.8, waypoints: [{ x: -14, z: -8.1 }, { x: 13, z: -8.1 }] },
-    {
-      id: 4,
-      role: 'clerk',
-      speed: 0,
-      floor: 0,
-      waypoints: [localToWorld(ARMERIA, ARMERIA.x0 + GUNSHOP_CLERK.x, ARMERIA.z0 + GUNSHOP_CLERK.z)],
-    },
+    { id: 5, role: 'police', speed: 1.7, waypoints: [{ x: -14.5, z: 36.1 }, { x: 14, z: 36.1 }] },
+    clerk(4, ARMERIA), clerk(6, TIENDA), clerk(7, BAR),
   ],
   pickups: [
     { id: 'alijo-casa-baja', weaponId: 'pistol_unregistered', floor: 0, ...localToWorld(CASA_BAJA, CASA_BAJA.x0 + 1.6, CASA_BAJA.z0 + 5.55) },
