@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { Materials } from '../render/materials';
-import { approach, bodyPose, gaitStep } from '../core/gait';
+import { fallPose } from '../core/fall';
+import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
+import { attachArms, curlHands, Hold } from './hold';
+import { createWeaponModel, weaponHold } from './weaponView';
 import { dressFigure, type Outfit } from '../render/outfit';
 import type { NpcAgent } from './npc';
 
@@ -60,10 +63,13 @@ interface NpcVisual {
   pushX: number;
   pushZ: number;
   fall: number;
+  /** Brazos y pistola de los agentes. */
+  armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
 }
 
-/** Lo que tarda en caer al suelo. */
+/** Lo que tarda en caer al suelo y en levantarse. */
 const FALL_S = 0.62;
+const RISE_S = 1.1;
 
 /**
  * Representación de los NPCs en escena, sincronizada con `NpcManager`.
@@ -100,6 +106,7 @@ export class NpcView {
     body.scale.set(look.width * 0.98, look.height, look.width * 0.98);
     visual.body = body;
     visual.root.add(body);
+    if (agent.role === 'police') this.arm(visual, body);
   }
 
   private bone(visual: NpcVisual, name: string, x: number, y = 0, z = 0): void {
@@ -107,40 +114,73 @@ export class NpcView {
     if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(x, y, z)));
   }
 
-  /** Se desploma: ceden las rodillas y cae hacia donde empuja el impacto. */
-  private fall(visual: NpcVisual, dt: number, hit: NpcAgent['hit']): void {
-    if (visual.fall >= 1) return;
-    visual.fall = Math.min(1, visual.fall + dt / FALL_S);
-    const t = visual.fall;
-    const drop = t * t;
-    const buckle = Math.sin(Math.min(1, t * 1.15) * Math.PI);
+  private fists: THREE.BufferGeometry | null = null;
+
+  /** Pistola de servicio y brazos que la llevan. */
+  private arm(visual: NpcVisual, body: THREE.Object3D): void {
+    const hold = new Hold();
+    attachArms(hold, body);
+    const holder = new THREE.Group();
+    const model = createWeaponModel('pistol');
+    holder.add(model);
+    holder.visible = false;
+    body.add(holder);
+    hold.equip(weaponHold('pistol'), model);
+    const found = body.getObjectByName('Hand');
+    const hand = found instanceof THREE.SkinnedMesh ? found : null;
+    if (hand && !this.fists) this.fists = curlHands(hand.geometry, hand.skeleton.bones.map((bone) => bone.name), ['Left', 'Right']);
+    visual.armed = { hold, holder, shots: 0, reloads: 0, hand, open: hand?.geometry ?? null };
+  }
+
+  /** Boca (o ventana de expulsión) de la pistola de un agente, en el mundo. */
+  gunPoint(id: number, part: 'muzzle' | 'eject', out: THREE.Vector3): boolean {
+    const armed = this.visuals.get(id)?.armed;
+    if (!armed) return false;
+    const [y, z] = weaponHold('pistol')[part];
+    armed.holder.updateWorldMatrix(true, false);
+    armed.holder.localToWorld(out.set(0, y, z));
+    return true;
+  }
+
+  private holdGun(visual: NpcVisual, agent: NpcAgent, dt: number): void {
+    const armed = visual.armed;
+    const chest = visual.bones.get('TorsoPivot')?.node;
+    const body = visual.body;
+    if (!armed || !chest || !body) return;
+    const { gun } = agent;
+    armed.holder.visible = gun !== undefined;
+    if (armed.hand && armed.open) armed.hand.geometry = gun && this.fists ? this.fists : armed.open;
+    if (!gun) return;
+    if (gun.shots > armed.shots) armed.hold.fire();
+    if (gun.reloads > armed.reloads) armed.hold.reload(1.8);
+    armed.shots = gun.shots;
+    armed.reloads = gun.reloads;
+    const frame = { dt, aiming: gun.aiming, swing: Math.sin(visual.phase), move: visual.move };
+    armed.hold.advance(frame);
+    armed.hold.apply(body, chest, armed.holder, frame);
+  }
+
+  /** Cae en la dirección del golpe; `fall` baja de 1 a 0 al levantarse. */
+  private fall(visual: NpcVisual, dt: number, hit: NpcAgent['hit'], rising: boolean): void {
+    visual.fall = THREE.MathUtils.clamp(visual.fall + (rising ? -dt / RISE_S : dt / FALL_S), 0, 1);
     const back = visual.pushZ < 0 ? -1 : 1;
     // Gira lo justo para caer en la dirección del golpe.
-    if (hit && Math.hypot(hit.dx, hit.dz) > 0.1) {
+    if (!rising && hit && Math.hypot(hit.dx, hit.dz) > 0.1) {
       const turn = Math.atan2(hit.dx * back, hit.dz * back) - visual.root.rotation.y;
       visual.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
     }
+    const pose = fallPose(visual.fall, back, visual.pushX > 0 ? 1 : -1);
     const body = visual.body;
     if (!body) {
-      visual.root.rotation.x = (Math.PI / 2) * drop;
+      visual.root.rotation.x = pose.lean;
       return;
     }
-    const lean = drop * 1.5 * back;
     // El cuerpo va girado media vuelta dentro del grupo.
-    body.rotation.set(-lean, Math.PI, 0, 'YXZ');
-    body.position.set(0, 0.11 * drop - 0.12 * buckle * (1 - drop), 0);
-    const side = visual.pushX > 0 ? 1 : -1;
-    this.bone(visual, 'TorsoPivot', -0.25 * buckle * back, side * 0.35 * drop, 0.1 * side * drop);
-    this.bone(visual, 'HeadPivot', 0.35 * buckle, -side * 0.6 * drop);
-    this.bone(visual, 'Hips', 0, 0, 0);
-    for (const [name, s] of [['Left', 1], ['Right', -1]] as const) {
-      const bent = name === 'Left' ? 0.55 : 0.2;
-      this.bone(visual, `Leg${name}`, 0.5 * buckle + bent * 0.5 * drop, 0, s * 0.16 * drop);
-      this.bone(visual, `Knee${name}`, -0.9 * buckle - bent * drop);
-      this.bone(visual, `Foot${name}`, -0.5 * drop);
-      this.bone(visual, `Arm${name}`, 0.6 * buckle - (back > 0 ? 0.1 : -0.3) * drop, 0, s * -(0.35 + bent) * drop);
-      this.bone(visual, `Elbow${name}`, 0.7 * buckle + bent * 0.8 * drop);
-    }
+    body.rotation.set(-pose.lean, Math.PI, 0, 'YXZ');
+    body.position.set(0, pose.y, 0);
+    for (const name of Object.keys(pose.bones) as BoneName[]) this.bone(visual, name, ...pose.bones[name]!);
+    if (visual.armed) visual.armed.holder.visible = false;
+    visual.move = 0;
   }
 
   private pose(visual: NpcVisual, speed: number): void {
@@ -163,6 +203,7 @@ export class NpcView {
     }
     const body = visual.body;
     // El modelo va girado media vuelta dentro del grupo.
+    if (body) body.rotation.set(0, Math.PI, 0);
     if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
@@ -171,7 +212,13 @@ export class NpcView {
     this.root.name = 'npcs';
   }
 
-  sync(agents: readonly NpcAgent[], dt: number): void {
+  sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion): void {
+    // Los refuerzos que se retiran dejan de existir.
+    for (const [id, visual] of this.visuals) {
+      if (agents.some((agent) => agent.id === id)) continue;
+      this.root.remove(visual.root);
+      this.visuals.delete(id);
+    }
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       if (!visual) {
@@ -183,7 +230,9 @@ export class NpcView {
 
       visual.root.visible = agent.active;
       if (!agent.active) continue;
-      visual.healthBar.visible = agent.alive && agent.health < 100;
+      visual.healthBar.visible = agent.alive && agent.health < 100 && agent.down <= 0 && !agent.fling;
+      // Siempre de cara a la cámara.
+      if (view) visual.healthBar.quaternion.copy(visual.root.quaternion).invert().multiply(view);
       const healthRatio = agent.health / 100;
       visual.healthFill.scale.x = healthRatio;
       visual.healthFill.position.x = -(1 - healthRatio) * 0.22;
@@ -204,16 +253,25 @@ export class NpcView {
         visual.pushZ = agent.hit.dx * Math.sin(yaw) + agent.hit.dz * Math.cos(yaw);
       }
       visual.flinch *= Math.exp(-6 * dt);
-      if (!agent.alive) {
-        this.fall(visual, dt, agent.hit);
-        continue;
+      if (!agent.hit) visual.hits = 0;
+      const lying = !agent.alive || agent.down > RISE_S || agent.fling !== undefined;
+      if (lying || visual.fall > 0) {
+        // Repuesto en su ruta: aparece ya de pie.
+        if (!lying && dist > 3) visual.fall = 0;
+        else {
+          // Despedido por un coche pierde pie al instante.
+          this.fall(visual, agent.fling ? dt * 1.9 : dt, agent.hit, !lying);
+          continue;
+        }
       }
       const going = dist > 1e-4;
-      if (going) {
-        const heading = Math.atan2(dx, dz) - visual.root.rotation.y;
+      if (going || agent.face !== undefined) {
+        const heading = (agent.face ?? Math.atan2(dx, dz)) - visual.root.rotation.y;
         visual.root.rotation.y += Math.atan2(Math.sin(heading), Math.cos(heading)) * (1 - Math.exp(-9 * dt));
+      }
+      if (going) {
         // Fase según la distancia recorrida, para que no patinen.
-        visual.run = approach(visual.run, agent.behavior === 'flee' ? 1 : 0, 6, dt);
+        visual.run = approach(visual.run, visual.speed > 2.6 ? 1 : 0, 6, dt);
         visual.phase += (dist * Math.PI) / gaitStep(visual.speed, visual.run);
       }
       if (dt > 0) visual.speed = approach(visual.speed, going ? Math.min(6, dist / dt) : visual.speed, 8, dt);
@@ -223,6 +281,7 @@ export class NpcView {
       visual.legL.rotation.x = swing;
       visual.legR.rotation.x = -swing;
       this.pose(visual, visual.speed);
+      this.holdGun(visual, agent, dt);
     }
   }
 

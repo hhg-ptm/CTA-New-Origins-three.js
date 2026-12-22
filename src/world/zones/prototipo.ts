@@ -108,6 +108,7 @@ export const PROTOTIPO: ZoneDef = {
     { id: 308, kind: 'cypress', x: 16, z: -19.5, size: 1.15 },
     { id: 309, kind: 'plane', x: 20, z: -18, size: 1.4 },
   ],
+  policeEntries: [{ x: -20.5, z: -10.5 }, { x: 20.5, z: -10.5 }, { x: -20.5, z: 15.7 }, { x: 20.5, z: 15.7 }],
   npcs: [
     { id: 1, role: 'civilian', speed: 1.4, waypoints: [{ x: 12, z: -5 }, { x: 4, z: -4 }, { x: 3, z: 0.5 }, { x: 11, z: 0 }] },
     // Sube y baja la escalinata.

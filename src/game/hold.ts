@@ -414,6 +414,22 @@ export class Hold {
   }
 }
 
+/** Hueco del puño derecho en la pose de reposo del modelo. */
+const HAND_REST = new THREE.Vector3(0.228, 0.795, -0.022);
+
+/** Engancha los brazos de un personaje recién clonado, aún en reposo. */
+export function attachArms(hold: Hold, model: THREE.Object3D): void {
+  model.updateWorldMatrix(true, true);
+  for (const side of ['Left', 'Right'] as const) {
+    const elbow = model.getObjectByName(`Elbow${side}`);
+    const arm = model.getObjectByName(`Arm${side}`);
+    if (!elbow || !arm) continue;
+    const palm = HAND_REST.clone();
+    if (side === 'Left') palm.x *= -1;
+    hold.attach(side, arm, elbow, elbow.worldToLocal(model.localToWorld(palm)));
+  }
+}
+
 /**
  * Copia la geometría de las manos cerrando los dedos en puño. `sides` dice qué
  * manos se cierran; se detecta el lado por el hueso que más pesa.

@@ -1,0 +1,171 @@
+import type { Vec2 } from './geom';
+
+export interface WalkWorld {
+  collide(x: number, z: number, radius: number, floor: number): boolean;
+  groundAt(x: number, z: number): number;
+}
+
+const CELL = 0.5;
+const RADIUS = 0.27;
+const MAX_CLIMB = 0.42;
+const MAX_VISITS = 7000;
+
+/**
+ * Caminos a pie por la planta baja en una cuadrícula de medio metro (A*). Las
+ * celdas se miran la primera vez que hacen falta y se recuerdan.
+ */
+export class PathGrid {
+  private readonly cols: number;
+  private readonly rows: number;
+  /** 0 sin mirar, 1 libre, 2 ocupada. */
+  private readonly state: Uint8Array;
+  private readonly height: Float32Array;
+  private readonly cost: Float32Array;
+  private readonly from: Int32Array;
+  private readonly stamp: Int32Array;
+  private run = 0;
+
+  constructor(
+    private readonly world: WalkWorld,
+    private readonly bounds: { x0: number; z0: number; x1: number; z1: number },
+  ) {
+    this.cols = Math.ceil((bounds.x1 - bounds.x0) / CELL);
+    this.rows = Math.ceil((bounds.z1 - bounds.z0) / CELL);
+    const count = this.cols * this.rows;
+    this.state = new Uint8Array(count);
+    this.height = new Float32Array(count);
+    this.cost = new Float32Array(count);
+    this.from = new Int32Array(count);
+    this.stamp = new Int32Array(count);
+  }
+
+  /** Olvida lo aprendido (cambian los trozos de mundo cargados). */
+  clear(): void {
+    this.state.fill(0);
+  }
+
+  private x(cell: number): number {
+    return this.bounds.x0 + ((cell % this.cols) + 0.5) * CELL;
+  }
+
+  private z(cell: number): number {
+    return this.bounds.z0 + (Math.floor(cell / this.cols) + 0.5) * CELL;
+  }
+
+  private free(cell: number): boolean {
+    if (this.state[cell] === 0) {
+      const x = this.x(cell);
+      const z = this.z(cell);
+      this.state[cell] = this.world.collide(x, z, RADIUS, 0) ? 2 : 1;
+      this.height[cell] = this.world.groundAt(x, z);
+    }
+    return this.state[cell] === 1;
+  }
+
+  /** Celda libre más cercana al punto, o −1. */
+  private near(p: Vec2): number {
+    const cx = Math.floor((p.x - this.bounds.x0) / CELL);
+    const cz = Math.floor((p.z - this.bounds.z0) / CELL);
+    let best = -1;
+    let bestDist = Infinity;
+    for (let dz = -3; dz <= 3; dz += 1) {
+      for (let dx = -3; dx <= 3; dx += 1) {
+        const x = cx + dx;
+        const z = cz + dz;
+        if (x < 0 || z < 0 || x >= this.cols || z >= this.rows) continue;
+        const cell = z * this.cols + x;
+        if (!this.free(cell)) continue;
+        const dist = Math.hypot(this.x(cell) - p.x, this.z(cell) - p.z);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = cell;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** ¿Se puede ir en línea recta sin tropezar? */
+  straight(a: Vec2, b: Vec2): boolean {
+    const dist = Math.hypot(b.x - a.x, b.z - a.z);
+    const steps = Math.ceil(dist / 0.3);
+    let y = this.world.groundAt(a.x, a.z);
+    for (let i = 1; i <= steps; i += 1) {
+      const x = a.x + ((b.x - a.x) * i) / steps;
+      const z = a.z + ((b.z - a.z) * i) / steps;
+      const next = this.world.groundAt(x, z);
+      if (Math.abs(next - y) > MAX_CLIMB || this.world.collide(x, z, RADIUS, 0)) return false;
+      y = next;
+    }
+    return true;
+  }
+
+  /** Puntos de paso hasta `to` (sin el de partida), o `null` si no hay camino. */
+  find(from: Vec2, to: Vec2): Vec2[] | null {
+    const start = this.near(from);
+    const goal = this.near(to);
+    if (start < 0 || goal < 0) return null;
+    this.run += 1;
+    const { cols, rows, run } = this;
+    const guess = (c: number): number => {
+      const dx = Math.abs((c % cols) - (goal % cols));
+      const dz = Math.abs(Math.floor(c / cols) - Math.floor(goal / cols));
+      return Math.max(dx, dz) + 0.414 * Math.min(dx, dz);
+    };
+    const heap: { cell: number; rank: number }[] = [];
+    const push = (cell: number, rank: number): void => {
+      let i = heap.push({ cell, rank }) - 1;
+      while (i > 0) {
+        const up = (i - 1) >> 1;
+        if (heap[up]!.rank <= heap[i]!.rank) break;
+        [heap[up], heap[i]] = [heap[i]!, heap[up]!];
+        i = up;
+      }
+    };
+    const pop = (): number => {
+      const top = heap[0]!.cell;
+      const last = heap.pop()!;
+      if (heap.length > 0) {
+        heap[0] = last;
+        for (let i = 0; ;) {
+          let small = i;
+          for (const child of [i * 2 + 1, i * 2 + 2]) if (child < heap.length && heap[child]!.rank < heap[small]!.rank) small = child;
+          if (small === i) break;
+          [heap[small], heap[i]] = [heap[i]!, heap[small]!];
+          i = small;
+        }
+      }
+      return top;
+    };
+    this.stamp[start] = run;
+    this.cost[start] = 0;
+    this.from[start] = -1;
+    push(start, guess(start));
+    for (let visits = 0; heap.length > 0 && visits < MAX_VISITS; visits += 1) {
+      const cell = pop();
+      if (cell === goal) {
+        const points: Vec2[] = [];
+        for (let c = cell; c !== start && c >= 0; c = this.from[c]!) points.push({ x: this.x(c), z: this.z(c) });
+        return points.reverse();
+      }
+      const cx = cell % cols;
+      const cz = Math.floor(cell / cols);
+      for (let dz = -1; dz <= 1; dz += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if ((dx === 0 && dz === 0) || cx + dx < 0 || cz + dz < 0 || cx + dx >= cols || cz + dz >= rows) continue;
+          const next = cell + dz * cols + dx;
+          if (!this.free(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
+          // En diagonal no se recortan esquinas.
+          if (dx !== 0 && dz !== 0 && (!this.free(cell + dx) || !this.free(cell + dz * cols))) continue;
+          const cost = this.cost[cell]! + (dx !== 0 && dz !== 0 ? 1.414 : 1);
+          if (this.stamp[next] === run && cost >= this.cost[next]!) continue;
+          this.stamp[next] = run;
+          this.cost[next] = cost;
+          this.from[next] = cell;
+          push(next, cost + guess(next));
+        }
+      }
+    }
+    return null;
+  }
+}

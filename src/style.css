@@ -180,3 +180,8 @@ kbd {
 #reticle::after { top: 50%; left: -7px; height: 2px; width: 36px; margin-top: -1px; }
 #reticle[hidden] { display: none; }
 @media (max-width: 560px) { .shop-columns { flex-direction: column; gap: 12px; } }
+
+/* Heridas y fundido al caer. */
+#wound, #blackout { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+#wound { background: radial-gradient(ellipse at center, transparent 45%, rgba(130, 12, 8, 0.75) 110%); }
+#blackout { background: #060507; }

@@ -9,10 +9,10 @@ ortográfica) ya no existe.
 1. **Base jugable en gris: hecho.**
 2. **Muestra con gráfico final: hecha.** El usuario dio por bueno el estilo y pidió
    pulir cabeza, animaciones y niebla (hecho).
-   Después pidió las armas y corregir la conducción: **hecho, pendiente de que lo
-   pruebe.**
+   Después pidió las armas y corregir la conducción: **hecho.**
+   Luego, policía armada y atropellos: **hecho, pendiente de que lo pruebe.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
-4. Funciones: vallar, dos coches con daños, peatones y policía.
+4. Funciones: vallar, dos coches con daños. Peatones y policía, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
 6. Misión corta.
 
@@ -69,6 +69,21 @@ ortográfica) ya no existe.
   el eje trasero las sigue y el ángulo baja con la velocidad. Pasa por la escalinata
   despacio, en los dos sentidos.
 
+### Policía, heridas y atropellos
+
+- Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
+  el jugador lleva un arma en la mano o huye en coche, da el alto y a los 1,6 s
+  dispara. Guardar el arma (`0`) permite que lo detengan sin tiros.
+- Llegan refuerzos por las bocacalles, hasta cuatro agentes con cinco estrellas, y se
+  retiran al acabar. Buscan camino con A* (`src/core/path.ts`), van al último sitio
+  donde lo vieron y la búsqueda solo baja si no lo ven.
+- El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
+  en el punto de inicio y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
+- Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
+  velocidad: hasta 1,6 m/s solo aparta y desde unos 8 m/s mata. Quien sobrevive se
+  levanta. Algunos peatones se apartan a tiempo.
+- La caída (`src/core/fall.ts`) la comparten jugador, peatones y policía.
+
 ## Medido
 
 RTX 5050 portátil, 1920 × 1080, navegador integrado de la app: 13,3 ms de media
@@ -78,8 +93,11 @@ por fotograma y 13,7 ms en el percentil 99, de día, de noche y a ras de suelo; 
 800 mil triángulos. No se ha medido en una ventana de Chrome
 normal ni en un equipo más modesto.
 
-51 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/` y
-`docs/evidence/armas/`.
+Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
+No se ha medido con cuatro.
+
+58 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+`docs/evidence/armas/` y `docs/evidence/policia-atropellos/`.
 
 ## Problemas conocidos
 
@@ -87,11 +105,12 @@ normal ni en un equipo más modesto.
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Faltan animaciones de salto y de arranque o frenada a pie.
-- No hay sonido. La policía persigue, pero no lleva armas.
-- El coche se para en seco al tocar a un peatón; los atropellos van en el hito 4.
+- No hay sonido.
+- La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
+- Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
 - Todas las personas comparten la misma cara; cambian torso, pelo, barba y ropa.
 - La armería conserva parte de sus muebles anteriores, más simples.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 837 kB (232 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 851 kB (238 kB comprimido) y Vite avisa por pasar de 500 kB.

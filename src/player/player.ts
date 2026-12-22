@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, gaitStep, type BoneName } from '../core/gait';
-import { curlHands, Hold, type Side } from '../game/hold';
+import { fallPose } from '../core/fall';
+import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
 import type { Materials } from '../render/materials';
 import { dressFigure, PLAYER_OUTFIT } from '../render/outfit';
@@ -37,9 +38,6 @@ export const MAX_STEP = 0.45;
 /**
  * Personaje del jugador. Mientras no carga `person.glb` se ve una figura simple.
  */
-/** Hueco del puño derecho en la pose de reposo del GLB. */
-const HAND_REST = new THREE.Vector3(0.228, 0.795, -0.022);
-
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 export class Player {
@@ -78,6 +76,11 @@ export class Player {
   private aimDirZ = -1;
   private jumpHeight = 0;
   private jumpV = 0;
+  /** Caída: 0 de pie, 1 en el suelo; `null` si está vivo. */
+  private falling: { t: number; back: number; side: number; yaw: number } | null = null;
+  private flinch = 0;
+  private flinchX = 0;
+  private flinchZ = 0;
   private hasWeapon = false;
   private readonly weaponHolder = new THREE.Group();
   private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
@@ -207,6 +210,9 @@ export class Player {
     this.floor = 0;
     this.phase = 0;
     this.velocity.set(0, 0);
+    this.falling = null;
+    this.flinch = 0;
+    if (this.model) this.model.rotation.set(0, 0, 0);
     this.attackTime = 0;
     this.aimLock = 0;
     this.aiming = false;
@@ -236,16 +242,7 @@ export class Player {
       }
     });
     this.root.add(model);
-    // Las manos son piel del antebrazo: se guarda el hueco del puño respecto a él.
-    model.updateWorldMatrix(true, true);
-    for (const side of ['Left', 'Right'] as const satisfies readonly Side[]) {
-      const elbow = this.rig[`Elbow${side}`];
-      const arm = this.rig[`Arm${side}`];
-      if (!elbow || !arm) continue;
-      const palm = HAND_REST.clone();
-      if (side === 'Left') palm.x *= -1;
-      this.hold.attach(side, arm, elbow, elbow.worldToLocal(model.localToWorld(palm)));
-    }
+    attachArms(this.hold, model);
     const hand = model.getObjectByName('Hand');
     if (hand instanceof THREE.SkinnedMesh) {
       const bones = hand.skeleton.bones.map((bone) => bone.name);
@@ -284,6 +281,46 @@ export class Player {
     this.attackTime = 0.14;
     this.aimLock = 0.9;
     this.hold.fire();
+  }
+
+  /** Sacudida al recibir un impacto que empuja hacia (dx, dz). */
+  hurt(dx: number, dz: number): void {
+    this.flinch = 1;
+    this.flinchX = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw);
+    this.flinchZ = dx * Math.sin(this.yaw) + dz * Math.cos(this.yaw);
+  }
+
+  /** Cae muerto en la dirección del golpe. */
+  die(dx: number, dz: number): void {
+    if (this.falling) return;
+    this.hurt(dx, dz);
+    // El frente es −Z: empujar hacia −Z tira de frente.
+    const back = this.flinchZ > 0 ? -1 : 1;
+    const yaw = Math.hypot(dx, dz) > 0.1 ? Math.atan2(-dx * back, -dz * back) : this.yaw;
+    this.falling = { t: 0, back, side: this.flinchX > 0 ? -1 : 1, yaw };
+    this.weaponHolder.visible = false;
+    this.velocity.set(0, 0);
+  }
+
+  get fallen(): boolean {
+    return this.falling !== null;
+  }
+
+  private fall(dt: number): void {
+    const f = this.falling!;
+    f.t = Math.min(1, f.t + dt / 0.62);
+    this.yaw += Math.atan2(Math.sin(f.yaw - this.yaw), Math.cos(f.yaw - this.yaw)) * (1 - Math.exp(-9 * dt));
+    this.jumpHeight = Math.max(0, this.jumpHeight - 5 * dt);
+    this.root.position.copy(this.position);
+    this.root.position.y += this.jumpHeight;
+    this.root.rotation.set(0, this.yaw, 0);
+    const pose = fallPose(f.t, f.back, f.side);
+    for (const name of Object.keys(pose.bones) as BoneName[]) this.poseRig(name, ...pose.bones[name]!);
+    this.showHands(0);
+    if (this.model) {
+      this.model.rotation.x = -pose.lean;
+      this.model.position.set(0, pose.y, 0);
+    }
   }
 
   /** Dirección hacia la que mira el modelo (frente local −Z girado por `yaw`). */
@@ -348,6 +385,11 @@ export class Player {
   /** 0 en reposo; de 0 a 1 mientras dura un golpe o disparo. */
   get attackProgress(): number {
     return this.attackTime > 0 ? 1 - this.attackTime / this.attackFor : 0;
+  }
+
+  /** Velocidad sobre el suelo (m/s). */
+  get pace(): number {
+    return this.velocity.length();
   }
 
   get stepPhase(): number {
@@ -431,7 +473,11 @@ export class Player {
     // Al apuntar, el pecho no se balancea: mira al objetivo.
     const steady = this.aiming || this.aimLock > 0;
     const twist = this.hold.twist;
-    this.poseRig('TorsoPivot', lean, (steady ? -hipYaw : chestYaw) - this.stride + twist, chestRoll + this.bank * 0.6);
+    const f = this.flinch;
+    this.poseRig(
+      'TorsoPivot', lean - f * 0.3 * this.flinchZ, (steady ? -hipYaw : chestYaw) - this.stride + twist + f * 0.35 * this.flinchX,
+      chestRoll + this.bank * 0.6 - f * 0.2 * this.flinchX,
+    );
     const [nod, headYaw, headRoll] = pose.bones.HeadPivot;
     this.poseRig('HeadPivot', steady ? -lean * 0.75 : nod, (steady ? 0 : headYaw) - twist, headRoll);
     if (this.model) this.model.position.set(pose.sway, -pose.drop, 0);
@@ -459,6 +505,11 @@ export class Player {
 
   update(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
     const frameDt = Math.min(Math.max(dt, 0), 0.05);
+    if (this.falling) {
+      this.fall(frameDt);
+      return;
+    }
+    this.flinch *= Math.exp(-7 * frameDt);
     this.attackTime = Math.max(0, this.attackTime - frameDt);
     this.aimLock = Math.max(0, this.aimLock - frameDt);
     const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1);

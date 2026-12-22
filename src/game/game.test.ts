@@ -73,6 +73,7 @@ describe('Core gameplay systems', () => {
 
     const cop = npcs.spawn(2, [{ x: 10, z: -2 }], 0, 1.8, 'police');
     cop.behavior = 'chase';
+    cop.goal = { x: 0, z: -2, speed: 4 };
     for (let i = 0; i < 30; i += 1) npcs.update(1 / 60, world, 0, -2);
     expect(cop.x).toBeLessThan(10);
   });

@@ -21,8 +21,10 @@ import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { CrimeTracker } from './game/crime';
 import { NpcManager, type NpcAgent } from './game/npc';
+import { PoliceForce, type Suspect } from './game/police';
+import { PathGrid } from './core/path';
 import { NpcView } from './game/npcView';
-import { DRIVER_SEAT, footCollisionWorld, Vehicle } from './game/vehicle';
+import { DRIVER_SEAT, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
   Arsenal,
@@ -36,6 +38,7 @@ import {
   confiscateIllegalWeapons,
   findMeleeTarget,
   firstWallDistance,
+  rayCircleT,
   resolveShot,
   sellRegisteredWeapon,
   weaponById,
@@ -68,6 +71,7 @@ const hud = {
   height: element('hud-height'),
   money: element('hud-money'),
   wanted: element('hud-wanted'),
+  health: element('hud-health'),
   weapon: element('hud-weapon'),
   ammo: element('hud-ammo'),
   action: element('hud-action'),
@@ -286,6 +290,7 @@ const registry = new WeaponRegistry();
 const arsenal = new Arsenal(registry);
 const npcs = new NpcManager();
 npcs.syncPopulation(world.npcSpawns);
+const paths = new PathGrid(world, world.zone.bounds);
 const npcView = new NpcView(mats);
 scene.add(npcView.root);
 const pickedPickups = new Set<string>();
@@ -488,11 +493,6 @@ function showShot(outcome: ShotOutcome): void {
   }
 }
 
-/** Charco bajo quien acaba de caer. */
-function woundEffects(agent: NpcAgent): void {
-  if (!agent.alive && agent.hit) fx.pool(agent.x + agent.hit.dx * 0.7, agent.z + agent.hit.dz * 0.7, agent.y + 0.5, 0.95);
-}
-
 /** Golpe lanzado que aún no ha llegado. */
 let swing: { left: number; damage: number; range: number; dx: number; dz: number; blade: boolean } | null = null;
 
@@ -508,11 +508,11 @@ function updateSwing(dt: number): void {
   if (!target) return;
   const len = Math.hypot(dx, dz) || 1;
   if (!npcs.damageAgent(target, damage, dx / len, dz / len)) return;
+  const officer = target.role === 'police';
   shotEnd.set(target.x - (dx / len) * 0.18, target.y + 1.25, target.z - (dz / len) * 0.18);
   if (blade || damage > 30) fx.blood(shotEnd, dx / len, dz / len, blade ? 0.6 : 0.2);
-  woundEffects(target);
   kickCamera(0.05, dx / len, dz / len);
-  reportAssault(x, z, performance.now() / 1000);
+  reportAssault(x, z, performance.now() / 1000, officer);
 }
 
 /** Sacudida corta de la cámara al disparar o golpear. */
@@ -582,11 +582,196 @@ function countWitnesses(px: number, pz: number, radius: number, floor: number): 
   return count;
 }
 
-function reportAssault(px: number, pz: number, atSec: number, radius = 12): void {
+function reportAssault(px: number, pz: number, atSec: number, officer = false, radius = 12): void {
   const witnesses = countWitnesses(px, pz, radius, player.floor);
   if (witnesses <= 0) return;
-  crime.report('assault', witnesses, px, pz, atSec);
+  crime.report(officer ? 'police_assault' : 'assault', witnesses, px, pz, atSec);
+  force.tip(px, pz);
   npcs.alertNear(px, pz, radius, 'flee');
+}
+
+// ------------------------------------------------------------------- policía
+
+const wound = element('wound');
+const blackout = element('blackout');
+
+const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: false, alive: true };
+
+const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
+  sees(from, to) {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.4) return true;
+    // El coche aparcado también tapa: sirve de parapeto.
+    return firstWallDistance(footWorld, from.x, from.z, dx / dist, dz / dist, dist, from.floor) >= dist - 0.35;
+  },
+  shoot: policeShot,
+  warn() {
+    notify(vehicle.occupied ? '¡Alto, policía! Detén el coche.' : '¡Alto, policía! Guarda el arma (0) o dispararán.', 3600);
+  },
+});
+
+const POLICE_DAMAGE = 12;
+
+/** Bala de un agente contra el jugador; no dispara si hay alguien en medio. */
+function policeShot(officer: NpcAgent): void {
+  const dx = player.position.x - officer.x;
+  const dz = player.position.z - officer.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  const inWay = npcs.agents.some((a) => {
+    if (a === officer || !a.active || !a.alive || a.down > 0 || a.floor !== officer.floor) return false;
+    const t = rayCircleT(officer.x, officer.z, dx / dist, dz / dist, a.x, a.z, 0.4);
+    return t !== null && t < dist;
+  });
+  if (inWay) return;
+  // Falla más de lejos, contra alguien que corre y contra el coche en marcha.
+  const spread = 0.035 + suspect.speed * 0.014;
+  const angle = Math.atan2(dx, dz) + (Math.random() + Math.random() - 1) * spread * 1.6;
+  const rx = Math.sin(angle);
+  const rz = Math.cos(angle);
+  const range = 20;
+  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor);
+  const body = rayCircleT(officer.x, officer.z, rx, rz, player.position.x, player.position.z, vehicle.occupied ? 1 : 0.27);
+  const hit = body !== null && body < wall;
+  const reach = hit ? body : wall;
+
+  if (!npcView.gunPoint(officer.id, 'muzzle', muzzleAt)) muzzleAt.set(officer.x, officer.y + 1.35, officer.z);
+  fx.shot(muzzleAt, rx, rz, 1);
+  if (npcView.gunPoint(officer.id, 'eject', shotEnd)) fx.casing(shotEnd, rx, rz, false);
+  if (!hit) {
+    showShot({
+      pellets: [{ angle: 0, dx: rx, dz: rz, endX: officer.x + rx * reach, endZ: officer.z + rz * reach, hitAgent: null, hitWall: wall < range, distance: reach }],
+      damageByAgent: new Map(), hitCount: 0,
+    });
+    return;
+  }
+  shotEnd.set(officer.x + rx * reach, player.position.y + (vehicle.occupied ? 0.85 : 1.15), officer.z + rz * reach);
+  fx.tracer(muzzleAt, shotEnd);
+  if (vehicle.occupied) {
+    // La chapa para dos de cada tres balas.
+    fx.impact(shotEnd, hitNormal.set(-rx, 0, -rz), 'metal', PLAIN, null);
+    if (Math.random() < 0.34) hurtPlayer(POLICE_DAMAGE, rx, rz);
+    return;
+  }
+  fx.blood(shotEnd, rx, rz, 0.4);
+  hurtPlayer(POLICE_DAMAGE, rx, rz);
+}
+
+// ---------------------------------------------------------- vida del jugador
+
+const MAX_HEALTH = 100;
+const REGEN_AFTER_S = 7;
+const REGEN_PER_S = 5;
+const HOSPITAL_FEE = 60;
+let health = MAX_HEALTH;
+let sinceHurt = Infinity;
+/** Segundos desde que cayó, o −1 si sigue en pie. */
+let downFor = -1;
+
+function hurtPlayer(damage: number, dx: number, dz: number): void {
+  if (downFor >= 0) return;
+  health = Math.max(0, health - damage);
+  sinceHurt = 0;
+  player.hurt(dx, dz);
+  kickCamera(0.07, -dx, -dz);
+  if (health > 0) return;
+  downFor = 0;
+  reload = null;
+  swing = null;
+  closeDialog();
+  if (vehicle.occupied) vehicle.speed *= 0.4;
+  else {
+    player.die(dx, dz);
+    fx.pool(player.position.x + dx * 0.7, player.position.z + dz * 0.7, player.position.y + 0.5, 0.95);
+  }
+  notify('Estás malherido…', 3000);
+}
+
+/** Recupera vida al rato sin recibir daño y, si cayó, lo lleva al hospital. */
+function updateHealth(dt: number): void {
+  sinceHurt += dt;
+  if (downFor < 0) {
+    if (sinceHurt > REGEN_AFTER_S) health = Math.min(MAX_HEALTH, health + REGEN_PER_S * dt);
+  } else {
+    downFor += dt;
+    if (downFor > 3.4) {
+      const fee = Math.min(wallet.balance, HOSPITAL_FEE);
+      wallet.spend(fee);
+      freshStart();
+      notify(`Te han atendido en el hospital: ${fee} €.`, 4500);
+    }
+  }
+  const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
+  const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
+  wound.style.opacity = Math.min(1, sting).toFixed(2);
+  blackout.style.opacity = fade.toFixed(2);
+}
+
+/** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
+function freshStart(): void {
+  crime.heat = 0;
+  illegalSeenTimer = 0;
+  health = MAX_HEALTH;
+  sinceHurt = Infinity;
+  downFor = -1;
+  if (vehicle.occupied) {
+    vehicle.occupied = false;
+    vehicle.speed = 0;
+  }
+  force.standDown();
+  npcs.replaceFallen();
+  resetPlayer();
+}
+
+function arrestPlayer(): void {
+  const confiscated = confiscateIllegalWeapons(inventory, registry);
+  arsenal.prune(inventory);
+  syncEquippedWeapon();
+  const fine = Math.min(wallet.balance, 25);
+  wallet.spend(fine);
+  freshStart();
+  notify(
+    confiscated.length > 0
+      ? `Detenido: ${confiscated.map((w) => w.name).join(', ')} confiscada(s) y multa de ${fine} €.`
+      : `Detenido: multa de ${fine} €.`,
+    4500,
+  );
+}
+
+// ----------------------------------------------------------------- atropellos
+
+function runOver(hits: readonly Struck<NpcAgent>[]): void {
+  for (const { who, impact, vx, vz } of hits) {
+    if (impact <= NUDGE) {
+      // A paso de persona solo lo aparta.
+      const len = Math.hypot(vx, vz) || 1;
+      npcs.shove(who, (vx / len) * 0.06, (vz / len) * 0.06, world);
+      continue;
+    }
+    const len = Math.hypot(vx, vz) || 1;
+    npcs.runOver(who, (impact - 1) * 14, vx, vz);
+    shotEnd.set(who.x, who.y + 0.9, who.z);
+    fx.blood(shotEnd, vx / len, vz / len, Math.min(1, impact / 9));
+    kickCamera(Math.min(0.3, impact * 0.03), vx / len, vz / len);
+    const seen = countWitnesses(who.x, who.z, 14, 0);
+    if (seen <= 0) continue;
+    crime.report(who.role === 'police' ? 'police_assault' : 'run_over', seen, who.x, who.z, performance.now() / 1000);
+    force.tip(vehicle.x, vehicle.z);
+    npcs.alertNear(who.x, who.z, 14, 'flee');
+  }
+}
+
+/** Charco de quien muere atropellado, cuando deja de rodar. */
+const pooled = new Set<NpcAgent>();
+function settleFallen(): void {
+  for (const a of npcs.agents) {
+    if (a.alive) pooled.delete(a);
+    else if (!a.fling && a.dead > 0.4 && !pooled.has(a)) {
+      pooled.add(a);
+      if (a.hit) fx.pool(a.x + a.hit.dx * 0.7, a.z + a.hit.dz * 0.7, a.y + 0.5, 0.95);
+    }
+  }
 }
 
 /** Policías que ven al jugador: misma planta y sin muro entre medias. */
@@ -766,7 +951,7 @@ element('shop-close').addEventListener('click', closeDialog);
 shopDialog.addEventListener('click', (event) => { if (event.target === shopDialog) closeDialog(); });
 
 function interact(): void {
-  if (dialogOpen()) return;
+  if (dialogOpen() || downFor >= 0) return;
   if (vehicle.occupied) {
     toggleVehicle();
     return;
@@ -786,7 +971,7 @@ function interact(): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || dialogOpen() || attackDelay > 0) return;
+  if (vehicle.occupied || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   const nowSec = performance.now() / 1000;
   const aim = aimDirection();
   player.setAim(aim.dx, aim.dz, mouse.right);
@@ -854,18 +1039,20 @@ function tryAttack(held = false): void {
   showShot(outcome);
   kickCamera(0.03 + power * 0.035, dirX, dirZ);
   let hits = 0;
+  let officerHit = false;
   for (const [agent, damage] of outcome.damageByAgent) {
     if (!npcs.damageAgent(agent, damage, dirX, dirZ)) continue;
     hits += 1;
-    woundEffects(agent);
+    officerHit ||= agent.role === 'police';
   }
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   const hears = countWitnesses(px, pz, 16, floor);
   if (hears > 0) {
     crime.report('gunfire', hears, px, pz, nowSec);
+    force.tip(px, pz);
     npcs.alertNear(px, pz, 16, 'flee');
   }
-  if (hits > 0) reportAssault(px, pz, nowSec);
+  if (hits > 0) reportAssault(px, pz, nowSec, officerHit);
   refreshHudNow();
 }
 
@@ -912,7 +1099,7 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'Digit0') selectWeaponSlot(-1);
   if (event.code === 'Space') {
     event.preventDefault();
-    if (!vehicle.occupied && !event.repeat) player.jump();
+    if (!vehicle.occupied && !event.repeat && downFor < 0) player.jump();
   }
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
@@ -1028,7 +1215,8 @@ function step(dt: number, now: number): void {
   }
 
   const onFoot = !vehicle.occupied;
-  const aiming = onFoot && mouse.right && !dialogOpen();
+  const able = downFor < 0;
+  const aiming = onFoot && able && mouse.right && !dialogOpen();
   if (onFoot) {
     const aim = aimDirection();
     player.setAim(aim.dx, aim.dz, aiming);
@@ -1040,12 +1228,13 @@ function step(dt: number, now: number): void {
     speedScale: aiming ? 0.62 : 1,
   };
   if (vehicle.occupied) {
-    vehicle.update(dt, {
+    const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, boost: false, brake: true } : {
       throttle: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
       steer: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
       boost: keys.has('ShiftLeft') || keys.has('ShiftRight'),
       brake: keys.has('Space'),
     }, world, npcs.agents);
+    runOver(hits);
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
     player.sit(vehicle.root, DRIVER_SEAT);
   } else {
@@ -1063,29 +1252,21 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
-  world.updateChunks(px, pz);
+  if (world.updateChunks(px, pz)) paths.clear();
   npcs.syncPopulation(world.npcSpawns);
   syncPickups();
-  const police = npcs.agents.filter((agent) => agent.active && agent.role === 'police');
-  for (const officer of police) officer.behavior = crime.wantedLevel >= 2 ? 'chase' : 'patrol';
-  npcs.update(dt, world, player.position.x, player.position.z);
-  if (police.some((officer) => officer.behavior === 'chase' && Math.hypot(officer.x - px, officer.z - pz) < 0.9)) {
-    const confiscated = confiscateIllegalWeapons(inventory, registry);
-    arsenal.prune(inventory);
-    syncEquippedWeapon();
-    const fine = Math.min(wallet.balance, 25);
-    wallet.spend(fine);
-    crime.heat = 0;
-    illegalSeenTimer = 0;
-    for (const officer of police) officer.behavior = 'patrol';
-    resetPlayer();
-    notify(
-      confiscated.length > 0
-        ? `Detenido: ${confiscated.map((w) => w.name).join(', ')} confiscada(s) y multa de ${fine} €.`
-        : `Detenido: multa de ${fine} €.`,
-      4500,
-    );
-  }
+  suspect.x = px;
+  suspect.z = pz;
+  suspect.floor = player.floor;
+  suspect.inCar = vehicle.occupied;
+  suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : player.pace;
+  suspect.armed = onFoot && arsenal.equippedId !== null;
+  suspect.alive = able;
+  const watch = force.update(dt, crime.wantedLevel, suspect);
+  npcs.update(dt, footWorld, px, pz, vehicle.occupied ? vehicle : undefined);
+  settleFallen();
+  if (watch.arrest) arrestPlayer();
+  updateHealth(dt);
 
   // Llevar a la vista un arma sin licencia delante de la policía es delito.
   if (onFoot && !dialogOpen()) {
@@ -1095,6 +1276,7 @@ function step(dt: number, now: number): void {
       const seen = policeWatching(px, pz, player.floor);
       if (seen > 0) {
         crime.report('illegal_weapon', seen, px, pz, now / 1000);
+        force.tip(px, pz);
         npcs.alertNear(px, pz, 12, 'flee');
         illegalSeenTimer = 10;
         notify('Un agente te ha visto con un arma sin registrar.', 3600);
@@ -1104,8 +1286,9 @@ function step(dt: number, now: number): void {
     illegalSeenTimer = 0;
   }
 
-  npcView.sync(npcs.agents, dt);
-  crime.decay(dt, 0.8);
+  npcView.sync(npcs.agents, dt, activeCamera().quaternion);
+  // Mientras te ven no se olvidan de ti.
+  if (!watch.seen) crime.decay(dt, 1.4);
 
   const inside = !vehicle.occupied && world.contains(px, pz);
   updateDayNight(dt, inside, player.position);
@@ -1217,7 +1400,8 @@ function updateHud(inside: boolean): void {
   hud.cut.textContent = inside ? (cuts > 0 ? `sí (${cuts})` : 'no') : 'fuera';
   hud.height.textContent = `${player.position.y.toFixed(2)} m`;
   hud.money.textContent = `${wallet.balance} €`;
-  hud.wanted.textContent = `${crime.wantedLevel}`;
+  hud.wanted.textContent = crime.wantedLevel > 0 ? '★'.repeat(crime.wantedLevel) : '—';
+  hud.health.textContent = `${Math.ceil(health)}`;
   const owned = arsenal.equipped(inventory);
   hud.weapon.textContent = weaponLabel(owned);
   if (!owned) {
@@ -1257,6 +1441,8 @@ interface CtaApi {
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
   /** Da un arma registrada con munición y la empuña. */
+  /** Fija el nivel de alerta (0–100). */
+  heat(value: number): void;
   arm(weaponId: string): void;
   pick(sx: number, sy: number): Array<Record<string, unknown>>;
   state(): {
@@ -1273,6 +1459,8 @@ interface CtaApi {
     ghosts: number[];
     cam: [number, number, number];
     vehicle: { x: number; y: number; z: number; pitch: number; heading: number; speed: number; occupied: boolean };
+    health: number;
+    police: { id: number; x: number; z: number; aiming: boolean; shots: number }[];
     money: number;
     heat: number;
     wanted: number;
@@ -1349,6 +1537,9 @@ const api: CtaApi = {
     vehicle.speed = 0;
     vehicle.settle(world);
   },
+  heat(value: number): void {
+    crime.heat = value;
+  },
   arm(weaponId: string): void {
     const weapon = weaponById(weaponId);
     if (!weapon) return;
@@ -1414,6 +1605,8 @@ const api: CtaApi = {
         speed: vehicle.speed,
         occupied: vehicle.occupied,
       },
+      health,
+      police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0 })),
       money: wallet.balance,
       heat: crime.heat,
       wanted: crime.wantedLevel,

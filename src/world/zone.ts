@@ -24,6 +24,8 @@ export interface ZoneDef {
   benches: readonly (Vec2 & { angle: number })[];
   trees: readonly TreeDef[];
   npcs: readonly NpcSpawn[];
+  /** Bocacalles por las que llegan los refuerzos de la policía. */
+  policeEntries: readonly Vec2[];
   pickups: readonly PickupSpawn[];
 }
 

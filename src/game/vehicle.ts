@@ -1,6 +1,18 @@
 import * as THREE from 'three';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 
+/** Peatón alcanzado por el coche en este fotograma. */
+export interface Struck<T> {
+  who: T;
+  /** Velocidad que se le transmite. */
+  vx: number;
+  vz: number;
+  /** Velocidad del golpe (m/s); por debajo de `NUDGE` solo lo aparta. */
+  impact: number;
+}
+/** Hasta esta velocidad el coche empuja sin hacer daño. */
+export const NUDGE = 1.6;
+
 export interface VehicleInput { throttle: number; steer: number; boost: boolean; brake: boolean }
 
 /** Huella del coche: tres círculos alineados con la carrocería (largo 4,1 m, ancho 1,9 m). */
@@ -139,12 +151,12 @@ export class Vehicle {
     return exit;
   }
 
-  update(
+  update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(
     dt: number,
     input: VehicleInput,
     world: CollisionWorld,
-    pedestrians: readonly { x: number; z: number; active: boolean }[] = [],
-  ): void {
+    pedestrians: readonly T[] = [],
+  ): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const before = this.speed;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
@@ -180,23 +192,33 @@ export class Vehicle {
     const nz = this.z - Math.cos(this.heading) * half + Math.cos(middle) * travel + Math.cos(heading) * half;
     const cos = Math.cos(heading);
     const sin = Math.sin(heading);
-    const hitsPedestrian = pedestrians.some((pedestrian) => {
-      if (!pedestrian.active) return false;
-      const dx = pedestrian.x - nx;
-      const dz = pedestrian.z - nz;
-      const localX = cos * dx - sin * dz;
-      const localZ = sin * dx + cos * dz;
-      return Math.abs(localX) < 1.25 && Math.abs(localZ) < 2.35;
-    });
-    if (!this.blocked(nx, nz, heading, world) && !hitsPedestrian) {
+    if (!this.blocked(nx, nz, heading, world)) {
       this.heading = heading;
       this.x = nx;
       this.z = nz;
     } else {
       this.speed = 0;
     }
+    const struck: Struck<T>[] = [];
+    for (const who of pedestrians) {
+      // A los que ya están en el suelo no se les vuelve a dar.
+      if (!who.active || who.alive === false || (who.down ?? 0) > 0) continue;
+      const dx = who.x - this.x;
+      const dz = who.z - this.z;
+      const side = cos * dx - sin * dz;
+      const along = sin * dx + cos * dz;
+      if (Math.abs(side) > 1.17 || Math.abs(along) > 2.27) continue;
+      const impact = Math.abs(this.speed);
+      // El golpe sale hacia delante y algo hacia el lado por el que lo pilla.
+      const push = side >= 0 ? 1 : -1;
+      const forward = this.speed * 0.85;
+      const aside = push * (0.5 + impact * 0.16);
+      struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
+      if (impact > NUDGE) this.speed *= 0.86;
+    }
     this.settle(world, stepDt);
     this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
+    return struck;
   }
 
   /** Ruedas que ruedan y giran, y carrocería que cabecea y se inclina. */
