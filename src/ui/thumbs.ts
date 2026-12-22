@@ -104,7 +104,7 @@ export class Thumbs {
   }
 
   /** Lo retrata todo con un visor propio y lo cierra. */
-  shoot(weapons: readonly string[]): void {
+  shoot(weapons: readonly string[], cars: ReadonlyMap<string, THREE.Object3D> = new Map()): void {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setSize(W, H, false);
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -141,6 +141,7 @@ export class Thumbs {
       build(group);
       shot(id, group, new THREE.Vector3(-0.3, 0.55, 1));
     }
+    for (const [id, car] of cars) shot(id, car, new THREE.Vector3(-1, 0.42, 0.85));
     renderer.dispose();
     renderer.forceContextLoss();
   }

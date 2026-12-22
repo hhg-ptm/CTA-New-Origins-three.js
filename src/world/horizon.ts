@@ -3,10 +3,10 @@ import type { Materials } from '../render/materials';
 import type { Terrain } from './terrain';
 import { distantTrees } from './vegetation';
 
-/** Ondulación de las lomas; crece al alejarse de la zona jugable. */
-function hills(x: number, z: number): number {
+/** Ondulación de las lomas; crece según lo que se aleja (`out`) del terreno de la zona. */
+function hills(x: number, z: number, out: number): number {
   const r = Math.hypot(x, z);
-  const rise = THREE.MathUtils.smoothstep(r, 62, 210);
+  const rise = THREE.MathUtils.smoothstep(out, 0, 140);
   const a = Math.atan2(z, x);
   return rise * (13 + Math.sin(a * 3 + 0.7) * 6 + Math.sin(a * 7 + r * 0.02) * 3.5 + Math.sin(a * 13 + 2) * 1.5) + Math.sin(x * 0.07) * Math.cos(z * 0.06) * rise * 2;
 }
@@ -18,7 +18,12 @@ export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: nu
   const { x0, z0, cell, nx, nz } = terrain.grid;
   const x1 = x0 + cell * (nx - 1);
   const z1 = z0 + cell * (nz - 1);
-  const height = (x: number, z: number): number => terrain.baseHeightAt(x, z) + hills(x, z);
+  /** Distancia del centro al borde del terreno en la dirección (c, s). */
+  const rim = (c: number, s: number): number => Math.min((c > 0 ? x1 : -x0) / Math.max(1e-6, Math.abs(c)), (s > 0 ? z1 : -z0) / Math.max(1e-6, Math.abs(s)));
+  const height = (x: number, z: number): number => {
+    const r = Math.hypot(x, z);
+    return terrain.baseHeightAt(x, z) + hills(x, z, r - rim(x / r, z / r));
+  };
   const around = 120;
   const rows = 26;
   const position: number[] = [];
@@ -30,7 +35,7 @@ export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: nu
       const a = (i / around) * Math.PI * 2;
       const c = Math.cos(a);
       const s = Math.sin(a);
-      const edge = Math.min((c > 0 ? x1 : -x0) / Math.max(1e-6, Math.abs(c)), (s > 0 ? z1 : -z0) / Math.max(1e-6, Math.abs(s))) - 0.5;
+      const edge = rim(c, s) - 0.5;
       const r = edge + (300 - edge) * t;
       const x = c * r;
       const z = s * r;

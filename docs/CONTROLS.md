@@ -33,9 +33,10 @@
 | Entrada | Hoy | Falta |
 |---|---|---|
 | `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir y turbo | — |
-| `F` | Coche, tiendas, recoger armas | Abrir puertas |
+| `F` | Coche, tiendas, taller, concesionario, recoger armas | Abrir puertas |
 | `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
-| `G`, `H`, `B` | Saludar (bocina en el coche), preguntar, provocar | — |
+| `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla) | — |
+| Arrastrar, en una tienda con vista previa | Girar la vista | — |
 | Click izquierdo | Pegar o disparar | — |
 | Click derecho | Apuntar | Cubrirse |
 | `Espacio` | Salto corto; freno en coche | Vallar obstáculos |

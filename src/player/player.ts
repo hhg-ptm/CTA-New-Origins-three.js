@@ -6,7 +6,8 @@ import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
 import type { Materials } from '../render/materials';
-import { dressFigure, PLAYER_OUTFIT } from '../render/outfit';
+import { dressFigure, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
+import { discard } from '../render/physique';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface MoveInput {
@@ -93,6 +94,9 @@ export class Player {
   private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
   private readonly ejectOffset = new THREE.Vector3();
   private importedSilhouette: THREE.Object3D | null = null;
+  private source: THREE.Group | null = null;
+  private mats: Materials | null = null;
+  private outfit: Outfit = PLAYER_OUTFIT;
   private readonly rigRestRotations = new Map<string, THREE.Quaternion>();
   private readonly rigEuler = new THREE.Euler();
   private readonly rigDelta = new THREE.Quaternion();
@@ -235,9 +239,30 @@ export class Player {
   }
 
   attachModel(model: THREE.Group, mats: Materials): void {
+    this.source = model;
+    this.mats = mats;
     for (const child of this.root.children) child.visible = false;
+    this.dress(this.outfit);
+    // El arma ya puede seguir al hueso del codo en espacio del jugador.
+    this.root.add(this.weaponHolder);
+  }
+
+  /** Cambia de ropa o de peinado: rehace la figura a partir del modelo sin vestir. */
+  dress(outfit: Outfit): void {
+    this.outfit = outfit;
+    if (!this.source || !this.mats) return;
+    if (this.model) {
+      this.root.remove(this.model);
+      discard(this.model);
+      // Las manos cerradas son copias de esta figura.
+      this.hands.slice(1).forEach((geometry) => geometry.dispose());
+    }
+    if (this.importedSilhouette) this.root.remove(this.importedSilhouette);
+    const { mats } = this;
+    const seen = this.importedSilhouette?.visible ?? false;
+    const model = cloneSkinned(this.source) as THREE.Group;
     model.name = 'person';
-    dressFigure(model, PLAYER_OUTFIT);
+    dressFigure(model, outfit);
     this.model = model;
     model.traverse((node) => {
       if ([
@@ -256,9 +281,6 @@ export class Player {
       this.handMesh = hand;
       this.hands = [hand.geometry, curlHands(hand.geometry, bones, ['Right']), curlHands(hand.geometry, bones, ['Left', 'Right'])];
     }
-    // El arma ya puede seguir al hueso del codo en espacio del jugador.
-    this.root.add(this.weaponHolder);
-
     const silhouette = cloneSkinned(model);
     silhouette.name = 'person-silhouette';
     silhouette.traverse((node) => {
@@ -269,7 +291,7 @@ export class Player {
         node.renderOrder = 999;
       }
     });
-    silhouette.visible = false;
+    silhouette.visible = seen;
     this.importedSilhouette = silhouette;
     this.root.add(silhouette);
   }
@@ -328,6 +350,13 @@ export class Player {
       this.model.rotation.x = -pose.lean;
       this.model.position.set(0, pose.y, 0);
     }
+  }
+
+  /** Se vuelve hacia un rumbo sin andar, para mirarse en el mostrador. */
+  turnTo(dx: number, dz: number): void {
+    this.yaw = Math.atan2(-dx, -dz);
+    this.lastYaw = this.yaw;
+    this.root.rotation.y = this.yaw;
   }
 
   /** Dirección hacia la que mira el modelo (frente local −Z girado por `yaw`). */

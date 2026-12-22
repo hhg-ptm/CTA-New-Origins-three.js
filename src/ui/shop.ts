@@ -19,6 +19,10 @@ export interface Offer {
   verb: string;
   /** Por qué no se puede; si falta, se puede. */
   blocked?: string;
+  /** Texto en lugar del precio («Tuyo»). */
+  tag?: string;
+  /** Se prueba al elegirlo, sin comprar. */
+  preview?(): void;
   /** Hace la operación y cuenta cómo ha ido. */
   run(): string;
 }
@@ -34,7 +38,14 @@ export interface ShopSpec {
   line: string;
   tabs: readonly ShopTab[];
   money(): number;
+  /** Deja ver la escena a la izquierda para probarse las cosas. */
+  live?: boolean;
+  /** Deshace lo probado sin comprar. */
+  revert?(): void;
+  onClose?(): void;
 }
+
+const priceOf = (offer: Offer): string => offer.tag ?? (offer.price === 0 ? 'Gratis' : `${offer.price.toLocaleString('es-ES')} €`);
 
 /** Mostrador: escaparate de tarjetas a la izquierda y ficha del artículo a la derecha. */
 export class ShopUi {
@@ -49,6 +60,7 @@ export class ShopUi {
   private readonly tabs = h('div.shop-tabs', { role: 'tablist' });
   private readonly grid = h('div.shop-grid', { role: 'listbox' });
   private readonly card = h('aside.shop-card');
+  private readonly turn = h('span', {}, 'Arrastra a la izquierda para girar la vista');
   private readonly more = h('span', {}, keycap('Tab'), ' cambiar de sección');
 
   constructor(private readonly onClose: () => void) {
@@ -56,27 +68,36 @@ export class ShopUi {
     this.root = h('section.shop', { hidden: true, role: 'dialog', ariaModal: 'true' },
       h('header', {}, h('div', {}, this.title, this.line), this.money, close),
       this.tabs, h('div.shop-body', {}, this.grid, this.card),
-      h('footer', {}, keycap('←'), keycap('→'), keycap('↑'), keycap('↓'), ' elegir', keycap('Intro'), ' aceptar', this.more));
+      h('footer', {}, keycap('←'), keycap('→'), keycap('↑'), keycap('↓'), ' elegir', keycap('Intro'), ' aceptar', this.more, this.turn));
   }
 
   get open(): boolean {
     return this.spec !== null;
   }
 
-  show(spec: ShopSpec): void {
+  /** ¿Se ve la escena mientras se elige? */
+  get live(): boolean {
+    return this.spec?.live === true;
+  }
+
+  show(spec: ShopSpec, pick = 0): void {
     this.spec = spec;
     this.tab = 0;
-    this.pick = 0;
+    this.pick = pick;
     this.title.textContent = spec.name;
     this.line.textContent = spec.line;
     this.root.hidden = false;
+    this.turn.hidden = !spec.live;
     this.render();
   }
 
   close(): void {
-    if (!this.spec) return;
+    const { spec } = this;
+    if (!spec) return;
     this.spec = null;
     this.root.hidden = true;
+    spec.revert?.();
+    spec.onClose?.();
     this.onClose();
   }
 
@@ -97,6 +118,7 @@ export class ShopUi {
   }
 
   private goTab(index: number): void {
+    this.spec?.revert?.();
     this.tab = index;
     this.pick = 0;
     this.render();
@@ -109,6 +131,7 @@ export class ShopUi {
       node.setAttribute('aria-selected', `${i === index}`);
     });
     this.grid.children[index]?.scrollIntoView({ block: 'nearest' });
+    this.offers[index]?.preview?.();
     this.detail();
   }
 
@@ -133,7 +156,7 @@ export class ShopUi {
     else {
       this.grid.replaceChildren(...this.offers.map((offer, i) => {
         const node = h(offer.blocked ? 'button.shop-item.off' : 'button.shop-item', { type: 'button', onclick: () => this.choose(i), ondblclick: () => this.accept() },
-          h('img', { src: offer.image, alt: '' }), h('span', {}, offer.name), h('b', {}, `${offer.price} €`), offer.owned ? h('em', {}, offer.owned) : null);
+          h('img', { src: offer.image, alt: '' }), h('span', {}, offer.name), h('b', {}, priceOf(offer)), offer.owned ? h('em', {}, offer.owned) : null);
         node.dataset.offer = offer.id;
         return node;
       }));
@@ -150,7 +173,7 @@ export class ShopUi {
     const stats = (offer.stats ?? []).map((s) => h('div.stat', {}, h('span', {}, s.label), h('div.stat-bar', {}, h('i', { style: `width:${Math.round(Math.max(0.03, Math.min(1, s.value)) * 100)}%` })), h('b', {}, s.text)));
     this.card.replaceChildren(
       h('img', { src: offer.image, alt: '' }), h('h2', {}, offer.name), h('p', {}, offer.text), ...stats,
-      h('button.shop-buy', { type: 'button', disabled: offer.blocked !== undefined, onclick: () => this.accept() }, h('span', {}, offer.blocked ?? offer.verb), h('b', {}, `${offer.price} €`)),
+      h('button.shop-buy', { type: 'button', disabled: offer.blocked !== undefined, onclick: () => this.accept() }, h('span', {}, offer.blocked ?? offer.verb), h('b', {}, priceOf(offer))),
     );
   }
 }

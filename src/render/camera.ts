@@ -23,6 +23,9 @@ export class IsoCamera {
   private readonly smooth = new THREE.Vector3();
   private readonly probe = new THREE.Vector3();
   private initialised = false;
+  /** Encuadre de probador: lo que había antes, para volver. */
+  private kept: { yaw: number; pitch: number; distance: number } | null = null;
+  private shift = 0;
 
   constructor() {
     this.apply();
@@ -33,12 +36,30 @@ export class IsoCamera {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Se acerca a algo dejando libre la parte derecha de la pantalla (`covered`, 0..1). */
+  stage(distance: number, pitchDeg: number, covered: number): void {
+    this.kept ??= { yaw: this.wantedYaw, pitch: this.wantedPitch, distance: this.wantedDistance };
+    this.wantedDistance = distance;
+    this.wantedPitch = rad(pitchDeg);
+    this.shift = covered;
+  }
+
+  /** Vuelve al encuadre de juego. */
+  unstage(): void {
+    if (!this.kept) return;
+    this.wantedYaw = this.kept.yaw;
+    this.wantedPitch = this.kept.pitch;
+    this.wantedDistance = this.kept.distance;
+    this.kept = null;
+    this.shift = 0;
+  }
+
   /** Arrastre del botón central, en píxeles. */
   rotateBy(dx: number, dy: number): void {
     this.wantedYaw += dx * CAMERA.rotateSpeed;
     this.wantedPitch = THREE.MathUtils.clamp(
       this.wantedPitch + dy * CAMERA.rotateSpeed * 0.6,
-      rad(CAMERA.elevationMin),
+      this.kept ? rad(6) : rad(CAMERA.elevationMin),
       rad(CAMERA.elevationMax),
     );
   }
@@ -76,8 +97,15 @@ export class IsoCamera {
     this.pitch += (this.wantedPitch - this.pitch) * ease;
     this.distance += (this.wantedDistance - this.distance) * ease;
 
+    // Desplaza la imagen media franja tapada: el sujeto queda centrado en lo que se ve.
+    const film = this.camera.getFilmWidth() * this.camera.aspect * Math.tan(rad(this.camera.fov / 2)) * this.shift;
+    if (Math.abs(this.camera.filmOffset - film) > 1e-3) {
+      this.camera.filmOffset += (film - this.camera.filmOffset) * ease;
+      this.camera.updateProjectionMatrix();
+    }
+
     let lift = 0;
-    if (hides) {
+    if (hides && !this.kept) {
       const max = rad(CAMERA.liftMax) - this.pitch;
       while (lift < max && hides(this.place(this.probe, point, this.pitch + lift))) lift += rad(4);
       lift = Math.min(lift, Math.max(0, max));

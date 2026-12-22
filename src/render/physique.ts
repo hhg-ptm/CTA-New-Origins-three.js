@@ -134,8 +134,13 @@ export function markBare(mesh: THREE.SkinnedMesh, kind: 'sleeves' | 'legs'): voi
   });
 }
 
-export function shapeHair(mesh: THREE.Mesh, style: HairStyle): void {
+export function shapeHair(mesh: THREE.Mesh, style: HairStyle, covered = false): void {
   reshape(mesh, (p) => {
+    if (covered) {
+      // Bajo un gorro el pelo va aplastado; si no, lo atraviesa.
+      const k = 1 - 0.16 * step(1.55, 1.64, p.y);
+      p.set(p.x * k, 1.6 + (p.y - 1.6) * k, 0.01 + (p.z - 0.01) * k);
+    }
     if (style === 'curly') {
       const out = 1 + step(1.52, 1.62, p.y) * (0.14 + 0.16 * noise(p.x, p.y, p.z));
       p.set(p.x * out, 1.6 + (p.y - 1.6) * out, 0.012 + (p.z - 0.012) * out);

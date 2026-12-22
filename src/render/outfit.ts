@@ -220,7 +220,7 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
     const skinned = node instanceof THREE.SkinnedMesh ? node : undefined;
     if (node.name === 'Pants') pants = skinned;
     if (look.face && HEADWEAR.has(node.name)) {
-      if (node.name === 'Hair' || node.name === 'LongHair') shapeHair(node, covered === undefined || style === 'cropped' ? style : 'short');
+      if (node.name === 'Hair' || node.name === 'LongHair') shapeHair(node, covered === undefined || style === 'cropped' || flowing ? style : 'short', covered !== undefined && flowing);
       if (node.name === 'Beard' && look.beardStyle) trimBeard(node, look.beardStyle);
       shapeHead(node, look.face);
     }

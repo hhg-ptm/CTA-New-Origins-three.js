@@ -138,8 +138,10 @@ describe('Grupos', () => {
 
   it('un tiro deshace el corro y libera los puestos', () => {
     const { crowd, run } = street();
-    run(1);
-    const terrace = crowd.parties.find((q) => q.size > 0 && q.def.kind !== 'visita')!;
+    // Hay que esperar a que lleguen: quien viene de camino está lejos y no oye el tiro.
+    const settled = () => crowd.parties.find((q) => q.size > 0 && q.def.kind !== 'visita' && q.members.every((m) => !m || m.landed));
+    for (let i = 0; i < 60 && !settled(); i += 1) run(1);
+    const terrace = settled()!;
     crowd.gunshot(terrace.def.x, terrace.def.z);
     run(1);
     expect(terrace.size).toBe(0);

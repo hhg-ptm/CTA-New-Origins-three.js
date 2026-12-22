@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
+import { shopSignTexture } from '../render/signs';
 import { hipRoof, leanRoof } from './roof';
 import type { StepsDef, Terrain } from './terrain';
 import type { ArcadeDef, BlockDef, GatheringDef, WallDef } from './zone';
@@ -73,6 +74,7 @@ export class Block {
     bakeMetricUv(this.body);
     mergeStatic(this.body);
     if (def.poly.length === 4) hipRoof(this.body, mats, offsetPolygon(def.poly, 0.45), def.y1 + 0.12, def.id);
+    if (def.front) this.body.add(frontSign(mats, def, def.front));
     const shell = new THREE.Mesh(geometry, mats.fadeShell(def.tint));
     this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(geometry), mats.outline));
     this.ghost.visible = false;
@@ -112,6 +114,76 @@ function offsetPolygon(poly: readonly Vec2[], by: number): Vec2[] {
   });
 }
 
+/** Lado `edge` de la huella con +X a lo largo del muro y +Z hacia la calle. */
+function facing(def: BlockDef, edge: number): { side: THREE.Group; len: number } {
+  let a = def.poly[edge]!;
+  let b = def.poly[(edge + 1) % def.poly.length]!;
+  const area = def.poly.reduce((sum, p, i) => {
+    const q = def.poly[(i + 1) % def.poly.length]!;
+    return sum + p.x * q.z - q.x * p.z;
+  }, 0);
+  if (area < 0) [a, b] = [b, a];
+  const side = new THREE.Group();
+  side.position.set(b.x, 0, b.z);
+  side.rotation.y = Math.atan2(b.z - a.z, a.x - b.x);
+  return { side, len: Math.hypot(b.x - a.x, b.z - a.z) };
+}
+
+function frontSign(mats: Materials, def: BlockDef, front: NonNullable<BlockDef['front']>): THREE.Group {
+  const { side, len } = facing(def, front.edge);
+  const w = Math.min(len - 1, 5.6);
+  const garage = front.kind === 'garage';
+  box(side, mats.solid(garage ? 0x1f2a33 : 0x9b3f2c, 0.6), w, 0.86, 0.12, len / 2, 3.92, 0.12);
+  const map = shopSignTexture(front.name);
+  if (map) {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.12, 0.76), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
+    panel.position.set(len / 2, 3.92, 0.185);
+    side.add(panel);
+  }
+  return side;
+}
+
+/** Portones del taller o escaparate del concesionario. */
+function dressFront(body: THREE.Group, mats: Materials, def: BlockDef, front: NonNullable<BlockDef['front']>): void {
+  const { side, len } = facing(def, front.edge);
+  body.add(side);
+  const dark = mats.solid(0x22262a, 0.6, 0.3);
+  const glow = mats.solid(0x3a3026, 0.9);
+  const pane = mats.solid(0x2b3a42, 0.1, 0.35);
+  if (front.kind === 'dealer') {
+    const panes = Math.floor((len - 0.8) / 1.7);
+    const w = (len - 0.8) / panes;
+    box(side, mats.surface('granite'), len, 0.4, 0.1, len / 2, 0.2, 0.05);
+    for (let i = 0; i < panes; i += 1) {
+      box(side, pane, w - 0.08, 2.7, 0.06, 0.4 + (i + 0.5) * w, 1.78, 0.03);
+      box(side, dark, 0.08, 2.8, 0.12, 0.4 + i * w, 1.8, 0.05);
+    }
+    box(side, dark, 0.08, 2.8, 0.12, len - 0.4, 1.8, 0.05);
+    box(side, dark, len - 0.7, 0.1, 0.14, len / 2, 3.18, 0.06);
+    return;
+  }
+  const shutter = mats.solid(0xb9bcb6, 0.5, 0.45);
+  const accent = mats.solid(0xc4521f, 0.6);
+  box(side, accent, len, 0.28, 0.05, len / 2, 3.32, 0.02);
+  for (const [x, open] of [[2.4, true], [6, false]] as const) {
+    const from = open ? 2.35 : 0;
+    box(side, dark, 3.2, 0.14, 0.18, x, 3.1, 0.06);
+    for (const s of [-1, 1]) box(side, dark, 0.12, 3.1, 0.16, x + s * 1.55, 1.55, 0.05);
+    for (let y = from + 0.12; y < 3; y += 0.24) box(side, shutter, 2.98, 0.2, 0.05, x, y, 0.05);
+    if (!open) continue;
+    // Fondo del taller, con estanterías y un tubo de luz.
+    box(side, glow, 2.98, 2.35, 0.02, x, 1.17, 0.015);
+    for (const y of [0.7, 1.25, 1.8]) {
+      box(side, dark, 2.6, 0.04, 0.1, x, y, 0.05);
+      for (let i = 0; i < 9; i += 1) box(side, [accent, shutter, pane][(i + Math.round(y * 4)) % 3]!, 0.16, 0.14 + (i % 3) * 0.06, 0.07, x - 1.15 + i * 0.28, y + 0.12 + (i % 3) * 0.03, 0.05);
+    }
+  }
+  if (len > 9) {
+    box(side, mats.timber(0x4b5a50), 0.95, 2.1, 0.08, len - 0.95, 1.05, 0.03);
+    box(side, pane, 0.6, 0.8, 0.1, len - 0.95, 1.55, 0.04);
+  }
+}
+
 /** Fachadas de las casas en las que no se entra: huecos por reglas en cada lado. */
 function dressBlock(body: THREE.Group, mats: Materials, def: BlockDef): void {
   const granite = mats.surface('granite');
@@ -125,7 +197,9 @@ function dressBlock(body: THREE.Group, mats: Materials, def: BlockDef): void {
     return sum + p.x * q.z - q.x * p.z;
   }, 0);
   const storey = 2.95;
+  if (def.front) dressFront(body, mats, def, def.front);
   outline.forEach((from, i) => {
+    if (i === def.front?.edge) return;
     let a = from;
     let b = outline[(i + 1) % outline.length]!;
     if (area < 0) [a, b] = [b, a];

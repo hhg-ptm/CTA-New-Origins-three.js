@@ -15,13 +15,14 @@ const world = new World(new Materials(), PROTOTIPO);
 describe('Zona y chunks', () => {
   it('reparte cada objeto de la zona en un solo chunk', () => {
     expect(chunkCoordsAt(-0.1, CHUNK_M)).toEqual({ cx: -1, cz: 1 });
-    expect(world.buildings.map((b) => b.def.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(world.npcSpawns).toHaveLength(PROTOTIPO.npcs.length);
+    expect(world.buildings.map((b) => b.def.id).sort()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    // La campa del concesionario queda fuera de los chunks activos.
+    expect(world.npcSpawns).toHaveLength(PROTOTIPO.npcs.filter((n) => n.waypoints[0]!.z < CHUNK_M * 2).length);
     expect(world.weaponPickups).toHaveLength(PROTOTIPO.pickups.length);
     // Cruzar de chunk no reconstruye ni duplica nada.
     const before = world.buildings[0];
     expect(world.updateChunks(-10, -10)).toBe(true);
-    expect(world.buildings).toHaveLength(7);
+    expect(world.buildings).toHaveLength(9);
     expect(world.buildings).toContain(before);
     expect(world.updateChunks(-11, -11)).toBe(false);
   });

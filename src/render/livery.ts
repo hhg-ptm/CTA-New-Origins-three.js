@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mulberry32 } from '../core/rng';
+import type { VinylName } from '../game/tuning';
 
 /**
  * Rotulación y vinilos: un dibujo por modelo que el shader proyecta sobre la
@@ -284,4 +286,148 @@ export function policeLivery(unit: number): Livery {
     });
   });
   return { map: { value: map }, amount: { value: 1 } };
+}
+
+/** Lengua de fuego de `from` a `tip`, con la base entre `y0` e `y1`. */
+function flame(p: Panel, u: (at: number) => number, from: number, tip: number, y0: number, y1: number, lift: number, color: string): void {
+  const { g } = p;
+  const mid = (from + tip) / 2;
+  const peak = (y0 + y1) / 2 + lift;
+  g.fillStyle = color;
+  g.beginPath();
+  g.moveTo(u(from), y0);
+  g.bezierCurveTo(u(mid), y0 - 0.05, u(mid), y0 + lift * 0.3, u(tip), peak);
+  g.bezierCurveTo(u(mid * 0.7 + from * 0.3), y1 + lift * 0.9, u(mid), y1, u(from), y1);
+  g.fill();
+}
+
+const CENTRE = HALF_LONG;
+const VINYLS: Record<VinylName, (s: Sheet) => void> = {
+  rayas: (s) => stripes(s, '#f0eee6'),
+  'rayas-negras': (s) => stripes(s, '#17181b'),
+  rally(s) {
+    const colors = ['#d8362c', '#e9a51f', '#2a6fb5'];
+    s.side((p, u) => {
+      colors.forEach((color, i) => {
+        const z = -0.72 - i * 0.24;
+        p.poly(color, [u(z), 0], [u(z - 0.2), 0], [u(z - 0.95), 1.5], [u(z - 0.75), 1.5]);
+        p.poly(color, [u(2.1), 0.24 + i * 0.055], [u(-0.6), 0.24 + i * 0.055], [u(-0.6), 0.285 + i * 0.055], [u(2.1), 0.285 + i * 0.055]);
+      });
+      p.g.fillStyle = '#f4f2ea';
+      p.g.beginPath();
+      p.g.arc(u(0.2), 0.62, 0.225, 0, Math.PI * 2);
+      p.g.fill();
+      p.text('27', u(0.2), 0.52, 0.2, BLACK, 'center', 0.27);
+    });
+    s.roof((p) => {
+      colors.forEach((color, i) => p.poly(color, [0, 0.62 + i * 0.1], [CENTRE * 2, 0.62 + i * 0.1], [CENTRE * 2, 0.7 + i * 0.1], [0, 0.7 + i * 0.1]));
+      for (const x of [CENTRE - 0.6, CENTRE + 1.35]) {
+        p.g.fillStyle = '#f4f2ea';
+        p.g.beginPath();
+        p.g.arc(x, 1.12, 0.34, 0, Math.PI * 2);
+        p.g.fill();
+        p.g.save();
+        p.g.translate(x + 0.15, 1.12);
+        p.g.rotate(Math.PI / 2);
+        p.text('27', 0, 0, 0.3, BLACK, 'center', 0.4);
+        p.g.restore();
+      }
+    });
+  },
+  llamas(s) {
+    const tongues = [[2.05, 0.1, 0.3, 0.44, 0.02], [2.05, -0.55, 0.42, 0.62, 0.1], [2.05, -0.15, 0.56, 0.76, 0.14], [2.05, 0.35, 0.68, 0.9, 0.1]] as const;
+    s.side((p, u) => {
+      for (const [inset, color] of [[0, '#c8281a'], [0.035, '#ee7a1c'], [0.075, '#f8cf3a']] as const) {
+        for (const [from, tip, y0, y1, lift] of tongues) flame(p, u, from, tip + inset * 7, y0 + inset, y1 - inset, lift, color);
+      }
+    });
+    s.roof((p) => {
+      for (const [inset, color] of [[0, '#c8281a'], [0.03, '#ee7a1c'], [0.07, '#f8cf3a']] as const) {
+        for (let i = 0; i < 6; i += 1) flame(p, (z) => CENTRE + z, 2.1, 0.85 + ((i * 7) % 4) * 0.14 + inset * 5, 0.2 + i * 0.27 + inset, 0.46 + i * 0.27 - inset, 0, color);
+      }
+    });
+    s.front((p) => p.poly('#c8281a', [0.15, 0.55], [1.85, 0.55], [1.85, 0.85], [0.15, 0.85]));
+  },
+  damero(s) {
+    const row = (p: Panel, x0: number, x1: number, y: number): void => {
+      const size = 0.115;
+      for (let i = 0; x0 + i * size < x1; i += 1) for (let k = 0; k < 2; k += 1) {
+        const x = x0 + i * size;
+        p.poly((i + k) % 2 ? '#f2f0e8' : '#17181b', [x, y + k * size], [x + size, y + k * size], [x + size, y + (k + 1) * size], [x, y + (k + 1) * size]);
+      }
+    };
+    s.side((p) => row(p, 0, p.w, 0.52));
+    s.rear((p) => row(p, 0, p.w, 0.52));
+  },
+  camuflaje(s) {
+    const rnd = mulberry32(77);
+    const blobs = (p: Panel): void => {
+      p.poly('#7a7c52', [0, 0], [p.w, 0], [p.w, p.h], [0, p.h]);
+      for (const color of ['#46542f', '#2b2a21', '#a39a6a', '#46542f']) {
+        p.g.fillStyle = color;
+        for (let i = 0; i < p.w * p.h * 3.2; i += 1) {
+          const x = rnd() * p.w;
+          const y = rnd() * p.h;
+          for (let k = 0; k < 4; k += 1) {
+            p.g.beginPath();
+            p.g.ellipse(x + (rnd() - 0.5) * 0.3, y + (rnd() - 0.5) * 0.14, 0.07 + rnd() * 0.13, 0.03 + rnd() * 0.06, (rnd() - 0.5) * 0.9, 0, Math.PI * 2);
+            p.g.fill();
+          }
+        }
+      }
+    };
+    s.side(blobs);
+    s.roof(blobs);
+    s.front(blobs);
+    s.rear(blobs);
+  },
+  torres(s) {
+    const towers = [[1.5, 0.3, 0.5], [1.02, 0.26, 0.66], [0.66, 0.4, 0.42], [0.2, 0.28, 0.78], [-0.16, 0.38, 0.5], [-0.62, 0.24, 0.7], [-0.96, 0.46, 0.44], [-1.5, 0.3, 0.6]] as const;
+    s.side((p, u) => {
+      const navy = '#1d2542';
+      p.poly(navy, [0, 0], [p.w, 0], [p.w, 0.3], [0, 0.3]);
+      // Luna y cigüeña detrás de las torres.
+      p.g.fillStyle = '#f1e3b0';
+      p.g.beginPath();
+      p.g.arc(u(-1.2), 0.86, 0.1, 0, Math.PI * 2);
+      p.g.fill();
+      for (const [z, wide, tall] of towers) {
+        const x = Math.min(u(z), u(z - wide));
+        p.poly(navy, [x, 0], [x + wide, 0], [x + wide, tall], [x, tall]);
+        for (let i = 0; i < 4; i += 1) p.poly(navy, [x + (i * wide) / 3.6, tall], [x + ((i + 0.6) * wide) / 3.6, tall], [x + ((i + 0.6) * wide) / 3.6, tall + 0.05], [x + (i * wide) / 3.6, tall + 0.05]);
+        p.poly('#f0bf4a', [x + wide * 0.4, tall - 0.16], [x + wide * 0.6, tall - 0.16], [x + wide * 0.6, tall - 0.07], [x + wide * 0.4, tall - 0.07]);
+      }
+      const nest = (u(0.2) + u(-0.08)) / 2;
+      p.poly('#6a4a2c', [nest - 0.11, 0.82], [nest + 0.11, 0.82], [nest + 0.07, 0.87], [nest - 0.07, 0.87]);
+      p.poly('#c8452a', [nest - 0.012, 0.86], [nest + 0.004, 0.86], [nest + 0.004, 0.95], [nest - 0.012, 0.95]);
+      p.poly('#f4f2ea', [nest - 0.1, 0.96], [nest + 0.02, 0.94], [nest + 0.05, 1.05], [nest + 0.025, 1.05], [nest, 0.99], [nest - 0.05, 1]);
+      p.poly('#17181b', [nest - 0.13, 0.95], [nest - 0.02, 0.95], [nest - 0.06, 0.985]);
+      p.poly('#c8452a', [nest + 0.045, 1.05], [nest + 0.13, 1.02], [nest + 0.045, 1.03]);
+    });
+    s.roof((p) => {
+      p.g.fillStyle = '#f1e3b0';
+      p.g.beginPath();
+      p.g.arc(CENTRE - 0.6, 1, 0.32, 0, Math.PI * 2);
+      p.g.fill();
+    });
+  },
+};
+
+/** Dos bandas a lo largo de todo el coche. */
+function stripes(s: Sheet, color: string): void {
+  const pair = (p: Panel, along: boolean): void => {
+    for (const y of [0.68, 1.08]) {
+      if (along) p.poly(color, [0, y], [p.w, y], [p.w, y + 0.24], [0, y + 0.24]);
+      else p.poly(color, [y, 0], [y + 0.24, 0], [y + 0.24, p.h], [y, p.h]);
+    }
+  };
+  s.roof((p) => pair(p, true));
+  s.front((p) => pair(p, false));
+  s.rear((p) => pair(p, false));
+}
+
+/** Pone o quita el vinilo de un coche ya montado. */
+export function applyVinyl(livery: Livery, name: VinylName | null): void {
+  livery.amount.value = name ? 1 : 0;
+  if (name) livery.map.value = sheet(`vinyl-${name}`, VINYLS[name]);
 }

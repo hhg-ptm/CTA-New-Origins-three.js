@@ -147,6 +147,15 @@ export class CarWear {
     body.add(this.holes);
   }
 
+  /** Lo que el coche lleva ahora pasa a ser su estado de fábrica. */
+  remember(): void {
+    for (const tint of this.tints) {
+      const { material } = tint;
+      tint.color.copy(material.color);
+      Object.assign(tint, { rough: material.roughness, metal: material.metalness, livery: (material.userData.livery as Livery | undefined)?.amount.value ?? 0 });
+    }
+  }
+
   /** Agujero de bala en la chapa; el punto y la normal vienen del mundo. */
   hole(at: THREE.Vector3, normal: THREE.Vector3): void {
     this.body.updateWorldMatrix(true, false);

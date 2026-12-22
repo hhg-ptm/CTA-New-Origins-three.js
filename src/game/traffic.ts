@@ -469,6 +469,12 @@ export class Traffic {
     const bay = this.bays[t.bay]!;
     const sin = Math.sin(bay.heading);
     const cos = Math.cos(bay.heading);
+    // De uno en uno: si salen a la vez dos de enfrente, se traban.
+    if (this.cars.some((o) => {
+      const other = this.bays[o.bay];
+      return o !== t && o.out && other !== undefined && other.link === bay.link && Math.abs(other.along - bay.along) < 11
+        && (o.stage === 'park' || (o.stage === 'leave' && o.swing > 0.05));
+    })) return true;
     return this.fleet().some((c) => {
       if (c === t.car || Math.abs(c.speed) < 0.4) return false;
       const along = (c.x - bay.x) * sin + (c.z - bay.z) * cos;
