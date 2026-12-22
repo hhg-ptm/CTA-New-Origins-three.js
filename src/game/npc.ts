@@ -25,6 +25,8 @@ export interface NpcAgent {
   behavior: NpcBehavior;
   waypoints: Waypoint[];
   waypointIndex: number;
+  /** Último impacto recibido: dirección del golpe, fuerza y número de orden. */
+  hit?: { dx: number; dz: number; force: number; count: number };
 }
 
 export class NpcManager {
@@ -95,9 +97,10 @@ export class NpcManager {
   }
 
   /** Aplica daño a un NPC concreto; devuelve true si el golpe lo ha alcanzado. */
-  damageAgent(agent: NpcAgent, damage: number): boolean {
+  damageAgent(agent: NpcAgent, damage: number, dx = 0, dz = 0): boolean {
     if (!agent.active || !agent.alive || damage <= 0) return false;
     agent.health = Math.max(0, agent.health - damage);
+    agent.hit = { dx, dz, force: Math.min(1, damage / 45), count: (agent.hit?.count ?? 0) + 1 };
     if (agent.health === 0) agent.alive = false;
     else agent.behavior = 'flee';
     return true;

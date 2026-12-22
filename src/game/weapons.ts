@@ -20,6 +20,12 @@ export interface WeaponDef extends ItemDef {
   aimSpreadRad: number;
   pellets: number;
   ammoId?: string;
+  /** Cartuchos que caben en el arma. */
+  magazine?: number;
+  /** Duración del cambio de cargador; en la escopeta se carga uno a uno. */
+  reloadMs?: number;
+  /** Sigue disparando con el botón pulsado. */
+  auto?: boolean;
   /** Solo las armas de la tienda se venden legalmente y quedan registradas. */
   shop: boolean;
   twoHanded: boolean;
@@ -82,6 +88,8 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     aimSpreadRad: 0.015,
     pellets: 1,
     ammoId: 'ammo_9mm',
+    magazine: 12,
+    reloadMs: 1500,
     shop: true,
     twoHanded: false,
     description: 'Equilibrada a media distancia.',
@@ -100,6 +108,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     aimSpreadRad: 0.14,
     pellets: 7,
     ammoId: 'ammo_shells',
+    magazine: 5,
     shop: true,
     twoHanded: true,
     description: 'Siete perdigones por disparo; devastadora de cerca.',
@@ -118,6 +127,9 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     aimSpreadRad: 0.04,
     pellets: 1,
     ammoId: 'ammo_9mm',
+    magazine: 25,
+    reloadMs: 1900,
+    auto: true,
     shop: true,
     twoHanded: true,
     description: 'Cadencia alta; gasta mucha munición.',
@@ -136,6 +148,8 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     aimSpreadRad: 0.018,
     pellets: 1,
     ammoId: 'ammo_9mm',
+    magazine: 12,
+    reloadMs: 1650,
     shop: false,
     twoHanded: false,
     description: 'Arma fuera de registro: poseerla es ilegal.',
@@ -239,6 +253,7 @@ export interface OwnedWeapon {
 export class Arsenal {
   equippedId: string | null = null;
   private readyAtMs = 0;
+  private readonly rounds = new Map<string, number>();
 
   constructor(private readonly registry: WeaponRegistry) {}
 
@@ -281,9 +296,45 @@ export class Arsenal {
     this.equippedId = null;
   }
 
+  /** Cartuchos metidos en el arma. */
+  loaded(weaponId: string): number {
+    return this.rounds.get(weaponId) ?? 0;
+  }
+
+  /** Cuántos cartuchos entrarían ahora con la munición que se lleva. */
+  missing(inv: Inventory, weapon: WeaponDef): number {
+    if (!weapon.ammoId || !weapon.magazine) return 0;
+    return Math.min(weapon.magazine - this.loaded(weapon.id), inv.count(weapon.ammoId));
+  }
+
+  /** Pasa munición del bolsillo al arma; devuelve cuántos entraron. */
+  load(inv: Inventory, weapon: WeaponDef, limit = Infinity): number {
+    const count = Math.min(this.missing(inv, weapon), limit);
+    if (count <= 0 || !inv.remove(weapon.ammoId!, count)) return 0;
+    this.rounds.set(weapon.id, this.loaded(weapon.id) + count);
+    return count;
+  }
+
+  /** Gasta un cartucho del arma; false si está vacía. */
+  spend(weaponId: string): boolean {
+    const count = this.loaded(weaponId);
+    if (count <= 0) return false;
+    this.rounds.set(weaponId, count - 1);
+    return true;
+  }
+
+  /** Descarga el arma al bolsillo, p. ej. antes de venderla. */
+  unload(inv: Inventory, weapon: WeaponDef): void {
+    const ammo = ammoById(weapon.ammoId);
+    const count = this.loaded(weapon.id);
+    if (ammo && count > 0) inv.add(ammo, count);
+    this.rounds.delete(weapon.id);
+  }
+
   /** Quita el arma equipada si ya no está en el inventario. */
   prune(inv: Inventory): void {
     if (this.equippedId && !inv.slot(this.equippedId)) this.equippedId = null;
+    for (const id of [...this.rounds.keys()]) if (!inv.slot(id)) this.rounds.delete(id);
   }
 
   ready(nowMs: number): boolean {
@@ -438,7 +489,16 @@ export function firstWallDistance(
 ): number {
   const step = 0.15;
   for (let d = step; d < maxRange; d += step) {
-    if (world.collide(ox + dx * d, oz + dz * d, 0.05, floor)) return d;
+    if (!world.collide(ox + dx * d, oz + dz * d, 0.05, floor)) continue;
+    // Afina el punto de impacto entre los dos últimos pasos.
+    let free = d - step;
+    let hit = d;
+    for (let i = 0; i < 5; i += 1) {
+      const middle = (free + hit) / 2;
+      if (world.collide(ox + dx * middle, oz + dz * middle, 0.05, floor)) hit = middle;
+      else free = middle;
+    }
+    return hit;
   }
   return maxRange;
 }

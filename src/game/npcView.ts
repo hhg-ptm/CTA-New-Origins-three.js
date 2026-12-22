@@ -54,7 +54,16 @@ interface NpcVisual {
   move: number;
   speed: number;
   time: number;
+  /** Impactos ya vistos, sacudida actual y tiempo desde la caída. */
+  hits: number;
+  flinch: number;
+  pushX: number;
+  pushZ: number;
+  fall: number;
 }
+
+/** Lo que tarda en caer al suelo. */
+const FALL_S = 0.62;
 
 /**
  * Representación de los NPCs en escena, sincronizada con `NpcManager`.
@@ -93,11 +102,64 @@ export class NpcView {
     visual.root.add(body);
   }
 
+  private bone(visual: NpcVisual, name: string, x: number, y = 0, z = 0): void {
+    const bone = visual.bones.get(name);
+    if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(x, y, z)));
+  }
+
+  /** Se desploma: ceden las rodillas y cae hacia donde empuja el impacto. */
+  private fall(visual: NpcVisual, dt: number, hit: NpcAgent['hit']): void {
+    if (visual.fall >= 1) return;
+    visual.fall = Math.min(1, visual.fall + dt / FALL_S);
+    const t = visual.fall;
+    const drop = t * t;
+    const buckle = Math.sin(Math.min(1, t * 1.15) * Math.PI);
+    const back = visual.pushZ < 0 ? -1 : 1;
+    // Gira lo justo para caer en la dirección del golpe.
+    if (hit && Math.hypot(hit.dx, hit.dz) > 0.1) {
+      const turn = Math.atan2(hit.dx * back, hit.dz * back) - visual.root.rotation.y;
+      visual.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
+    }
+    const body = visual.body;
+    if (!body) {
+      visual.root.rotation.x = (Math.PI / 2) * drop;
+      return;
+    }
+    const lean = drop * 1.5 * back;
+    // El cuerpo va girado media vuelta dentro del grupo.
+    body.rotation.set(-lean, Math.PI, 0, 'YXZ');
+    body.position.set(0, 0.11 * drop - 0.12 * buckle * (1 - drop), 0);
+    const side = visual.pushX > 0 ? 1 : -1;
+    this.bone(visual, 'TorsoPivot', -0.25 * buckle * back, side * 0.35 * drop, 0.1 * side * drop);
+    this.bone(visual, 'HeadPivot', 0.35 * buckle, -side * 0.6 * drop);
+    this.bone(visual, 'Hips', 0, 0, 0);
+    for (const [name, s] of [['Left', 1], ['Right', -1]] as const) {
+      const bent = name === 'Left' ? 0.55 : 0.2;
+      this.bone(visual, `Leg${name}`, 0.5 * buckle + bent * 0.5 * drop, 0, s * 0.16 * drop);
+      this.bone(visual, `Knee${name}`, -0.9 * buckle - bent * drop);
+      this.bone(visual, `Foot${name}`, -0.5 * drop);
+      this.bone(visual, `Arm${name}`, 0.6 * buckle - (back > 0 ? 0.1 : -0.3) * drop, 0, s * -(0.35 + bent) * drop);
+      this.bone(visual, `Elbow${name}`, 0.7 * buckle + bent * 0.8 * drop);
+    }
+  }
+
   private pose(visual: NpcVisual, speed: number): void {
     const pose = bodyPose(visual.phase, speed, visual.run, visual.move, visual.time);
     for (const name of BONES) {
       const bone = visual.bones.get(name);
       if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...pose.bones[name])));
+    }
+    // Sacudida al recibir un impacto.
+    const f = visual.flinch;
+    if (f > 0.02) {
+      const [x, y, z] = pose.bones.TorsoPivot;
+      this.bone(visual, 'TorsoPivot', x + f * 0.55 * visual.pushZ, y + f * 0.5 * visual.pushX, z - f * 0.3 * visual.pushX);
+      const [hx, hy, hz] = pose.bones.HeadPivot;
+      this.bone(visual, 'HeadPivot', hx - f * 0.4, hy, hz);
+      this.bone(visual, 'ArmLeft', f * 0.5, 0, -f * 0.5);
+      this.bone(visual, 'ArmRight', f * 0.6, 0, f * 0.4);
+      this.bone(visual, 'ElbowLeft', f * 1.2);
+      this.bone(visual, 'ElbowRight', f * 1.3);
     }
     const body = visual.body;
     // El modelo va girado media vuelta dentro del grupo.
@@ -133,9 +195,17 @@ export class NpcView {
       visual.lastZ = agent.z;
 
       visual.root.position.set(agent.x, agent.y, agent.z);
+      if (agent.hit && agent.hit.count !== visual.hits) {
+        visual.hits = agent.hit.count;
+        visual.flinch = 0.6 + agent.hit.force * 0.6;
+        // Dirección del golpe en ejes del cuerpo.
+        const yaw = visual.root.rotation.y;
+        visual.pushX = agent.hit.dx * Math.cos(yaw) - agent.hit.dz * Math.sin(yaw);
+        visual.pushZ = agent.hit.dx * Math.sin(yaw) + agent.hit.dz * Math.cos(yaw);
+      }
+      visual.flinch *= Math.exp(-6 * dt);
       if (!agent.alive) {
-        visual.root.rotation.x = Math.PI / 2;
-        visual.root.position.y = agent.y + 0.1;
+        this.fall(visual, dt, agent.hit);
         continue;
       }
       const going = dist > 1e-4;
@@ -225,6 +295,6 @@ export class NpcView {
 
     group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
-    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1 };
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0 };
   }
 }

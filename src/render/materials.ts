@@ -236,6 +236,7 @@ normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.
   private make(paint: PaintedKind, color: number, roughness: number, metalness = 0, relief = 1): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ color, roughness, metalness });
     material.userData.metric = true;
+    material.userData.surface = metalness > 0.3 ? 'metal' : paint;
     const source = this.painted[paint];
     if (!source) return material;
     material.map = scaled(source.map, source.tile);

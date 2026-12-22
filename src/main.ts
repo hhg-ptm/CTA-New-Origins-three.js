@@ -8,7 +8,9 @@ import { LAMP_HEIGHT, lampGlow } from './world/structures';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
+import { GunFx, type Surface } from './render/gunfx';
 import { Viewmodel } from './render/viewmodel';
+import { HIT_AT, SHELL_S } from './game/hold';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { installMist, mistUniforms } from './render/mist';
@@ -18,7 +20,7 @@ import { Player } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { CrimeTracker } from './game/crime';
-import { NpcManager } from './game/npc';
+import { NpcManager, type NpcAgent } from './game/npc';
 import { NpcView } from './game/npcView';
 import { DRIVER_SEAT, footCollisionWorld, Vehicle } from './game/vehicle';
 import {
@@ -41,7 +43,7 @@ import {
   type ShotOutcome,
   type WeaponDef,
 } from './game/weapons';
-import { createWeaponModel, createWeaponPickupModel } from './game/weaponView';
+import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
 import { PICKUP_RADIUS } from './world/gunshop';
 import type { PickupSpawn } from './world/zone';
 
@@ -292,32 +294,62 @@ const pickupRoot = new THREE.Group();
 pickupRoot.name = 'weapon-pickups';
 scene.add(pickupRoot);
 
-/** Boca del cañón en coordenadas locales de cada modelo de `weaponView`. */
-const MUZZLE: Record<string, readonly [number, number]> = {
-  knife: [0.3, 0.01],
-  bat: [0.68, 0],
-  pistol: [0.235, 0.022],
-  pistol_unregistered: [0.235, 0.022],
-  shotgun: [0.67, 0.045],
-  smg: [0.45, 0.028],
-};
-
 // ------------------------------------------------------------- arma en mano
 
 let shownWeaponId: string | null = null;
+
+/** Recarga en curso: cuándo acaba y, si va cartucho a cartucho, cuántos faltan. */
+let reload: { weapon: WeaponDef; left: number; dropAt: number; shells: number; next: number } | null = null;
+
+function startReload(): void {
+  const owned = arsenal.equipped(inventory);
+  if (!owned || reload || vehicle.occupied || dialogOpen()) return;
+  const { weapon } = owned;
+  const missing = arsenal.missing(inventory, weapon);
+  if (missing <= 0) return;
+  const shells = weapon.reloadMs ? 0 : missing;
+  const seconds = weapon.reloadMs ? weapon.reloadMs / 1000 : 0.2 + shells * SHELL_S + 0.45;
+  reload = { weapon, left: seconds, dropAt: seconds * 0.73, shells, next: 0.2 + SHELL_S * 0.8 };
+  player.hold.reload(seconds, shells);
+}
+
+function updateReload(dt: number): void {
+  if (!reload) return;
+  if (vehicle.occupied || arsenal.equippedId !== reload.weapon.id) {
+    reload = null;
+    player.hold.cancelReload();
+    return;
+  }
+  const before = reload.left;
+  reload.left -= dt;
+  if (reload.shells > 0) {
+    reload.next -= dt;
+    if (reload.next <= 0) {
+      arsenal.load(inventory, reload.weapon, 1);
+      reload.shells -= 1;
+      reload.next += SHELL_S;
+    }
+  } else if (reload.weapon.reloadMs && before > reload.dropAt && reload.left <= reload.dropAt) {
+    fx.magazine(player.ejectWorld(new THREE.Vector3()));
+  }
+  if (reload.left > 0) return;
+  arsenal.load(inventory, reload.weapon);
+  reload = null;
+  refreshHudNow();
+}
 
 function syncEquippedWeapon(): void {
   const owned = arsenal.equipped(inventory);
   const id = owned?.weapon.id ?? null;
   if (id === shownWeaponId) return;
   shownWeaponId = id;
+  reload = null;
   if (!owned) {
     player.setWeapon(null);
     viewmodel.setWeapon(null);
     return;
   }
-  const muzzle = MUZZLE[owned.weapon.id] ?? [0.25, 0.03];
-  player.setWeapon(createWeaponModel(owned.weapon.id), muzzle[0], muzzle[1]);
+  player.setWeapon(createWeaponModel(owned.weapon.id), weaponHold(owned.weapon.id));
   viewmodel.setWeapon(createWeaponModel(owned.weapon.id));
 }
 
@@ -386,58 +418,107 @@ function aimDirection(): { dx: number; dz: number } {
   return { dx: player.facingX, dz: player.facingZ };
 }
 
-// ---------------------------------------------------------------- trazadoras
+// ------------------------------------------------------------- efectos de tiro
 
-interface Tracer {
-  mesh: THREE.Mesh;
-  ttl: number;
+/** Suelo bajo un punto: terreno en la calle y el forjado de esa planta dentro. */
+function floorUnder(x: number, z: number, y: number): number {
+  const base = world.groundAt(x, z);
+  if (!world.contains(x, z)) return base;
+  const level = Math.max(0, Math.floor((y - base + 0.1) / FLOOR_M));
+  return base + level * FLOOR_M + (level > 0 ? 0.04 : 0);
 }
-const tracers: Tracer[] = [];
-const tracerGeometry = new THREE.BoxGeometry(1, 1, 1);
-const tracerMaterial = new THREE.MeshBasicMaterial({
-  color: 0xffe08a,
-  transparent: true,
-  opacity: 0.85,
-  depthWrite: false,
-});
-const tracerStart = new THREE.Vector3();
-const tracerEnd = new THREE.Vector3();
 
-function spawnTracers(outcome: ShotOutcome): void {
-  player.muzzleWorld(tracerStart);
-  const startY = Math.max(tracerStart.y, player.position.y + 1.0);
-  const rise = player.floor * FLOOR_M + 1.1;
+const fx = new GunFx(floorUnder);
+scene.add(fx.root);
+const muzzleAt = new THREE.Vector3();
+const shotEnd = new THREE.Vector3();
+const shotDir = new THREE.Vector3();
+const hitNormal = new THREE.Vector3();
+const bulletRay = new THREE.Raycaster();
+const PLAIN = new THREE.Color(0xb8ab94);
+
+/** Mallas a la vista que pueden recibir una bala; las hojas no la paran. */
+function bulletTargets(node: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
+  if (!node.visible) return out;
+  if (node instanceof THREE.Mesh && !(node instanceof THREE.InstancedMesh) && !(node.material as THREE.Material).alphaTest) out.push(node);
+  for (const child of node.children) bulletTargets(child, out);
+  return out;
+}
+
+function surfaceOf(material: THREE.MeshStandardMaterial): Surface {
+  if (material === world.mats.glass || material.name === 'Glass') return 'glass';
+  const kind = String(material.userData.surface ?? '');
+  if (kind === 'metal' || material.name) return 'metal';
+  if (kind === 'timber' || kind === 'leaf') return 'wood';
+  return kind === 'soil' || kind === 'grass' ? 'earth' : 'stone';
+}
+
+/** Balas, impactos y sangre de un disparo ya resuelto. */
+function showShot(outcome: ShotOutcome): void {
+  const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, bulletTargets(vehicle.root, [])) : [];
   for (const pellet of outcome.pellets) {
-    const ex = pellet.endX;
-    const ez = pellet.endZ;
-    const total = Math.hypot(ex - tracerStart.x, ez - tracerStart.z);
-    if (total < 0.35) continue;
-    const dx = (ex - tracerStart.x) / total;
-    const dz = (ez - tracerStart.z) / total;
-    const len = total - 0.3;
-    const sx = tracerStart.x + dx * 0.3;
-    const sz = tracerStart.z + dz * 0.3;
-    const mesh = new THREE.Mesh(tracerGeometry, tracerMaterial);
-    const endY = world.groundAt(ex, ez) + rise;
-    mesh.position.set(sx + dx * len * 0.5, (startY + endY) / 2, sz + dz * len * 0.5);
-    tracerEnd.set(sx + dx * len, endY, sz + dz * len);
-    mesh.lookAt(tracerEnd);
-    mesh.scale.set(0.03, 0.03, len);
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    tracers.push({ mesh, ttl: 0.085 });
+    shotEnd.set(pellet.endX, floorUnder(pellet.endX, pellet.endZ, player.position.y + 1) + 1.2, pellet.endZ);
+    if (pellet.hitAgent) {
+      fx.tracer(muzzleAt, shotEnd);
+      fx.blood(shotEnd, pellet.dx, pellet.dz, 0.5);
+      continue;
+    }
+    if (pellet.hitWall) {
+      // El choque se calcula en planta; aquí se busca el punto real de la malla.
+      shotDir.subVectors(shotEnd, muzzleAt);
+      const reach = shotDir.length();
+      bulletRay.set(muzzleAt, shotDir.normalize());
+      bulletRay.near = Math.max(0, reach - 1.2);
+      bulletRay.far = reach + 0.7;
+      const hit = bulletRay.intersectObjects(targets, false).find((h) => h.face);
+      if (hit) {
+        const mesh = hit.object as THREE.Mesh;
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        hitNormal.copy(hit.face!.normal).transformDirection(mesh.matrixWorld);
+        if (hitNormal.dot(shotDir) > 0) hitNormal.negate();
+        const surface = surfaceOf(material);
+        shotEnd.copy(hit.point);
+        // En el coche la marca se quedaría flotando al moverse.
+        fx.impact(hit.point, hitNormal, surface, material.color ?? PLAIN, surface === 'metal' || surface === 'glass' ? null : mesh);
+      } else {
+        fx.impact(shotEnd, hitNormal.copy(shotDir).negate(), 'stone', PLAIN, null);
+      }
+    }
+    fx.tracer(muzzleAt, shotEnd);
   }
 }
 
-function updateTracers(dt: number): void {
-  for (let i = tracers.length - 1; i >= 0; i -= 1) {
-    const tracer = tracers[i]!;
-    tracer.ttl -= dt;
-    if (tracer.ttl <= 0) {
-      scene.remove(tracer.mesh);
-      tracers.splice(i, 1);
-    }
-  }
+/** Charco bajo quien acaba de caer. */
+function woundEffects(agent: NpcAgent): void {
+  if (!agent.alive && agent.hit) fx.pool(agent.x + agent.hit.dx * 0.7, agent.z + agent.hit.dz * 0.7, agent.y + 0.5, 0.95);
+}
+
+/** Golpe lanzado que aún no ha llegado. */
+let swing: { left: number; damage: number; range: number; dx: number; dz: number; blade: boolean } | null = null;
+
+function updateSwing(dt: number): void {
+  if (!swing) return;
+  swing.left -= dt;
+  if (swing.left > 0) return;
+  const { damage, range, dx, dz, blade } = swing;
+  swing = null;
+  if (vehicle.occupied) return;
+  const { x, z } = player.position;
+  const target = findMeleeTarget(npcs.agents, x, z, dx, dz, range, player.floor);
+  if (!target) return;
+  const len = Math.hypot(dx, dz) || 1;
+  if (!npcs.damageAgent(target, damage, dx / len, dz / len)) return;
+  shotEnd.set(target.x - (dx / len) * 0.18, target.y + 1.25, target.z - (dz / len) * 0.18);
+  if (blade || damage > 30) fx.blood(shotEnd, dx / len, dz / len, blade ? 0.6 : 0.2);
+  woundEffects(target);
+  kickCamera(0.05, dx / len, dz / len);
+  reportAssault(x, z, performance.now() / 1000);
+}
+
+/** Sacudida corta de la cámara al disparar o golpear. */
+const shake = new THREE.Vector3();
+function kickCamera(force: number, dx: number, dz: number): void {
+  shake.set(-dx * force, force * 0.4, -dz * force);
 }
 
 // ----------------------------------------------------------- armas en el suelo
@@ -646,6 +727,7 @@ function renderGunShop(): void {
       legal ? 'Vender' : 'No admitida',
       !legal,
       () => {
+        arsenal.unload(inventory, weapon);
         const result = sellRegisteredWeapon(wallet, inventory, market, registry, weapon.id);
         if (result.ok) {
           arsenal.prune(inventory);
@@ -703,7 +785,7 @@ function interact(): void {
   if (pickup) takePickup(pickup);
 }
 
-function tryAttack(): void {
+function tryAttack(held = false): void {
   if (vehicle.occupied || dialogOpen() || attackDelay > 0) return;
   const nowSec = performance.now() / 1000;
   const aim = aimDirection();
@@ -713,33 +795,43 @@ function tryAttack(): void {
   const floor = player.floor;
   const owned = arsenal.equipped(inventory);
 
+  const length = Math.hypot(aim.dx, aim.dz) || 1;
+  const strike = (seconds: number, damage: number, range: number, blade: boolean): void => {
+    player.attack(seconds);
+    swing = { left: seconds * HIT_AT, damage, range, dx: aim.dx, dz: aim.dz, blade };
+  };
+
   if (!owned) {
     // Puñetazo sin arma: cono cuerpo a cuerpo corto.
     attackDelay = FREE_PUNCH.cooldownMs / 1000;
-    player.attack();
-    const target = findMeleeTarget(npcs.agents, px, pz, aim.dx, aim.dz, FREE_PUNCH.range, floor);
-    if (target && npcs.damageAgent(target, FREE_PUNCH.damage)) reportAssault(px, pz, nowSec);
+    strike(0.42, FREE_PUNCH.damage, FREE_PUNCH.range, false);
     return;
   }
 
   const weapon = owned.weapon;
   if (weapon.weaponType === 'melee') {
     attackDelay = weapon.cooldownMs / 1000;
-    player.attack();
-    const target = findMeleeTarget(npcs.agents, px, pz, aim.dx, aim.dz, weapon.range, floor);
-    if (target && npcs.damageAgent(target, weapon.damage)) reportAssault(px, pz, nowSec);
+    strike((weapon.cooldownMs / 1000) * 0.94, weapon.damage, weapon.range, weapon.id === 'knife');
     return;
   }
 
-  const ammo = ammoById(weapon.ammoId);
-  if (!ammo || inventory.count(ammo.id) <= 0) {
+  // Las armas que no son automáticas piden un clic por disparo.
+  if (held && !weapon.auto) return;
+  if (arsenal.loaded(weapon.id) <= 0) {
+    if (reload) return;
     attackDelay = 0.35;
-    notify(`Sin munición (${ammo?.name ?? 'balas'}). La armería vende cajas.`, 2200);
+    if (arsenal.missing(inventory, weapon) > 0) startReload();
+    else notify(`Sin munición (${ammoById(weapon.ammoId)?.name ?? 'balas'}). La armería vende cajas.`, 2200);
     return;
   }
-  inventory.remove(ammo.id, 1);
+  // Un cambio de cargador no se interrumpe; los cartuchos sueltos, sí.
+  if (reload && weapon.reloadMs) return;
+  reload = null;
+  arsenal.spend(weapon.id);
   attackDelay = weapon.cooldownMs / 1000;
-  player.attack();
+  player.fire();
+  // El brazo sube ya: la bala sale de donde se ve la boca del cañón.
+  player.update(0, { x: 0, z: 0, run: false }, is3d() ? view : iso.basis, footWorld);
   const outcome = resolveShot({
     ox: px,
     oz: pz,
@@ -753,10 +845,19 @@ function tryAttack(): void {
     world: footWorld,
     agents: npcs.agents,
   });
-  spawnTracers(outcome);
+  const dirX = aim.dx / length;
+  const dirZ = aim.dz / length;
+  const power = weaponHold(weapon.id).kick;
+  player.muzzleWorld(muzzleAt);
+  fx.shot(muzzleAt, dirX, dirZ, power);
+  fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
+  showShot(outcome);
+  kickCamera(0.03 + power * 0.035, dirX, dirZ);
   let hits = 0;
   for (const [agent, damage] of outcome.damageByAgent) {
-    if (npcs.damageAgent(agent, damage)) hits += 1;
+    if (!npcs.damageAgent(agent, damage, dirX, dirZ)) continue;
+    hits += 1;
+    woundEffects(agent);
   }
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   const hears = countWitnesses(px, pz, 16, floor);
@@ -766,7 +867,6 @@ function tryAttack(): void {
   }
   if (hits > 0) reportAssault(px, pz, nowSec);
   refreshHudNow();
-  if (hits > 0) notify(outcome.hitCount > 1 ? `Impacto (${outcome.hitCount} perdigones).` : 'Impacto.', 1200);
 }
 
 function toggleVehicle(): void {
@@ -790,7 +890,8 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (dialogOpen()) return;
-  if (event.code === 'KeyR') resetPlayer();
+  if (event.code === 'KeyR' && !event.repeat) startReload();
+  if (event.code === 'KeyP' && !event.repeat) resetPlayer();
   if (GROUND_VIEWS && event.code === 'KeyO' && !event.repeat) cycleView();
   if (event.code === 'KeyT' && !event.repeat) {
     cycle.hour = (cycle.hour + 3) % 24;
@@ -918,7 +1019,8 @@ function step(dt: number, now: number): void {
   }
 
   attackDelay = Math.max(0, attackDelay - dt);
-  updateTracers(dt);
+  updateReload(dt);
+  updateSwing(dt);
   syncEquippedWeapon();
   if (toastUntil > 0 && performance.now() >= toastUntil) {
     hud.toast.hidden = true;
@@ -949,7 +1051,7 @@ function step(dt: number, now: number): void {
   } else {
     player.update(dt, input, is3d() ? view : iso.basis, footWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
-    if (mouse.left && !dialogOpen()) tryAttack();
+    if (mouse.left && !dialogOpen()) tryAttack(true);
   }
 
   // Mira de apuntado bajo el cursor mientras se mantiene el click derecho.
@@ -1020,10 +1122,13 @@ function step(dt: number, now: number): void {
   viewmodel.update(player.attackProgress, mouse.right, player.stepPhase);
   player.setSilhouette(false);
 
-  cameraTarget.set(px, player.position.y + 1.0, pz);
+  shake.multiplyScalar(Math.exp(-14 * dt));
+  cameraTarget.set(px, player.position.y + 1.0, pz).add(shake);
   // Dentro de un edificio ya se abren los muros; fuera, la cámara se asoma si
   // un talud o un muro de contención tapa al jugador.
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
+  const lens = activeCamera() as THREE.PerspectiveCamera;
+  fx.update(dt, (renderer.domElement.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
   const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
   mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);
   mistUniforms.uMistAir.value.z = wind.value;
@@ -1121,7 +1226,9 @@ function updateHud(inside: boolean): void {
     hud.ammo.textContent = 'cuerpo a cuerpo';
   } else {
     const ammo = ammoById(owned.weapon.ammoId);
-    hud.ammo.textContent = ammo ? `×${inventory.count(ammo.id)} · ${ammo.name}` : '—';
+    hud.ammo.textContent = ammo
+      ? `${arsenal.loaded(owned.weapon.id)} / ${inventory.count(ammo.id)} · ${reload ? 'recargando' : ammo.name}`
+      : '—';
   }
   hud.action.textContent = actionHint(px, pz);
 }
@@ -1147,6 +1254,10 @@ interface CtaApi {
   /** Vistas a ras de suelo, aún sin tecla: solo para comprobar el cielo. */
   cycleView(): void;
   setHour(hour: number): void;
+  /** Coloca el coche parado; rumbo en grados. */
+  park(x: number, z: number, headingDeg: number): void;
+  /** Da un arma registrada con munición y la empuña. */
+  arm(weaponId: string): void;
   pick(sx: number, sy: number): Array<Record<string, unknown>>;
   state(): {
     x: number;
@@ -1169,7 +1280,8 @@ interface CtaApi {
     pickups: string[];
     licenses: string[];
     aiming: boolean;
-    tracers: number;
+    loaded: number;
+    reloading: boolean;
     jump: number;
     weaponDebug: Record<string, unknown>;
     weapon: { equipped: string | null; legal: boolean; serial: string; ammo: number; ammoId: string | null };
@@ -1230,6 +1342,23 @@ const api: CtaApi = {
     iso.look(yawDeg, pitchDeg, distance);
   },
   cycleView,
+  park(x: number, z: number, headingDeg: number): void {
+    vehicle.x = x;
+    vehicle.z = z;
+    vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
+    vehicle.speed = 0;
+    vehicle.settle(world);
+  },
+  arm(weaponId: string): void {
+    const weapon = weaponById(weaponId);
+    if (!weapon) return;
+    inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
+    const ammo = ammoById(weapon.ammoId);
+    if (ammo) inventory.add(ammo, 60);
+    arsenal.load(inventory, weapon);
+    arsenal.equip(inventory, weaponId);
+    syncEquippedWeapon();
+  },
   setHour(hour: number): void {
     cycle.hour = hour;
     cycle.update(0);
@@ -1292,7 +1421,8 @@ const api: CtaApi = {
       pickups: world.weaponPickups.filter((p) => !pickedPickups.has(p.id)).map((p) => p.id),
       licenses: registry.list().map((record) => `${record.serial}:${record.weaponId}`),
       aiming: player.isAiming,
-      tracers: tracers.length,
+      loaded: arsenal.equippedId ? arsenal.loaded(arsenal.equippedId) : 0,
+      reloading: reload !== null,
       jump: player.jumpHeightNow,
       weaponDebug: player.debugWeapon(),
       weapon: (() => {

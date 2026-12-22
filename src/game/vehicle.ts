@@ -7,6 +7,23 @@ export interface VehicleInput { throttle: number; steer: number; boost: boolean;
 const FOOTPRINT_OFFSETS = [-1.1, 0, 1.1] as const;
 const FOOTPRINT_RADIUS = 0.95;
 
+/** Distancia entre ejes y radio de rueda del modelo, en metros. */
+const WHEELBASE = 2.5;
+const WHEEL_RADIUS = 0.31;
+/** Giro máximo de las ruedas delanteras a poca velocidad (radianes). */
+const MAX_STEER = 0.6;
+/** Agarre: aceleración lateral que admiten los neumáticos (m/s²). */
+const GRIP = 5.5;
+
+const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
+/** Acerca `value` a `target` como mucho `step`. */
+const toward = (value: number, target: number, step: number): number => value + clamp(target - value, -step, step);
+
+/** Giro que admite la dirección a esa velocidad sin pasarse de agarre. */
+export function steerLimit(speed: number): number {
+  return Math.min(MAX_STEER, Math.atan((GRIP * WHEELBASE) / Math.max(speed * speed, 0.01)));
+}
+
 /** Dónde quedan los pies del modelo, en ejes del coche, con el conductor sentado. */
 export const DRIVER_SEAT = new THREE.Vector3(0.34, -0.47, -0.16);
 
@@ -22,6 +39,12 @@ export class Vehicle {
   roll = 0;
   speed = 0;
   occupied = false;
+  /** Ángulo de las ruedas delanteras; positivo gira hacia +rumbo (izquierda). */
+  steerAngle = 0;
+  /** Vaivén de la carrocería sobre las ruedas. */
+  private leanPitch = 0;
+  private leanRoll = 0;
+  private readonly body = new THREE.Group();
   private readonly wheels: THREE.Object3D[] = [];
 
   constructor(at = { x: 12.425, z: -0.5, heading: 0 }) {
@@ -56,6 +79,10 @@ export class Vehicle {
       const wheel = model.getObjectByName(name);
       if (wheel) this.wheels.push(wheel);
     }
+    // La carrocería se balancea aparte: las ruedas siguen pegadas al suelo.
+    for (const child of [...model.children]) if (!this.wheels.includes(child)) this.body.add(child);
+    for (const wheel of this.wheels) wheel.rotation.order = 'YXZ';
+    model.add(this.body);
     this.root.add(model);
   }
 
@@ -88,7 +115,7 @@ export class Vehicle {
     for (const offset of FOOTPRINT_OFFSETS) {
       const cx = x + sin * offset;
       const cz = z + cos * offset;
-      if (world.collide(cx, cz, FOOTPRINT_RADIUS, 0) || world.blocksVehicle?.(cx, cz, FOOTPRINT_RADIUS)) return true;
+      if (world.collide(cx, cz, FOOTPRINT_RADIUS, 0)) return true;
       // Un corte del terreno (bordillo alto, muro) también para el coche.
       const before = world.groundAt(this.x + Math.sin(this.heading) * offset, this.z + Math.cos(this.heading) * offset);
       if (Math.abs(world.groundAt(cx, cz) - before) > MAX_STEP) return true;
@@ -119,23 +146,40 @@ export class Vehicle {
     pedestrians: readonly { x: number; z: number; active: boolean }[] = [],
   ): void {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
-    const maxSpeed = input.boost ? 11 : 7;
+    const before = this.speed;
+    const steps = world.stepsAt?.(this.x, this.z) ?? false;
+    const maxSpeed = steps ? 3.2 : input.throttle < 0 ? 4 : input.boost ? 11 : 7;
     // Cuesta: positiva si el morro sube. Frena al subir y empuja al bajar.
     const grade = Math.tan(this.pitch);
-    const climb = Math.max(-0.25, Math.min(0.6, grade * Math.sign(input.throttle) * 1.6));
+    const climb = clamp(grade * Math.sign(input.throttle) * 1.6, -0.25, 0.6);
     const targetSpeed = input.brake ? 0 : input.throttle * maxSpeed * (1 - climb);
-    const response = input.brake ? 10 : input.throttle === 0 ? 2.8 : 4.5;
-    this.speed += (targetSpeed - this.speed) * Math.min(1, response * stepDt);
+    // Frenar (o cambiar de sentido) agarra más que acelerar; soltar solo retiene.
+    const braking = input.brake || (input.throttle !== 0 && this.speed * input.throttle < -0.05);
+    const push = braking ? 9 : input.throttle === 0 ? 1.8 : 4.6;
+    const eased = Math.min(push, Math.abs(targetSpeed - this.speed) * 3.5 + 0.4);
+    this.speed = toward(this.speed, targetSpeed, eased * stepDt);
     // En punto muerto la gravedad manda mientras rueda; parado, queda retenido.
     if (input.throttle === 0 && !input.brake && Math.abs(this.speed) > 0.4) this.speed -= grade * 9.81 * stepDt;
-    if (Math.abs(this.speed) < (Math.abs(grade) > 0.03 ? 0.4 : 0.025) && input.throttle === 0) this.speed = 0;
+    // Por la escalinata va siempre retenido.
+    if (steps) this.speed = toward(this.speed, clamp(this.speed, -maxSpeed, maxSpeed), 14 * stepDt);
+    if (Math.abs(this.speed) < (Math.abs(grade) > 0.03 ? 0.4 : 0.05) && input.throttle === 0) this.speed = 0;
 
-    const steerFactor = Math.min(1, Math.abs(this.speed) / 2.2);
-    this.heading -= input.steer * steerFactor * Math.sign(this.speed || 1) * 1.7 * stepDt;
-    const nx = this.x + Math.sin(this.heading) * this.speed * stepDt;
-    const nz = this.z + Math.cos(this.heading) * this.speed * stepDt;
-    const cos = Math.cos(this.heading);
-    const sin = Math.sin(this.heading);
+    // El volante tarda en girar y vuelve solo; a más velocidad, menos ángulo.
+    const wanted = -input.steer * steerLimit(this.speed);
+    const returning = Math.abs(wanted) < Math.abs(this.steerAngle) || wanted * this.steerAngle < 0;
+    this.steerAngle = toward(this.steerAngle, wanted, (returning ? 2.4 : 1.3) * stepDt);
+
+    // Modelo de bicicleta: el eje trasero sigue al coche y el morro va donde
+    // apuntan las ruedas delanteras. Parado no gira.
+    const turn = (this.speed * Math.tan(this.steerAngle)) / WHEELBASE;
+    const middle = this.heading + (turn * stepDt) / 2;
+    const heading = this.heading + turn * stepDt;
+    const travel = this.speed * stepDt;
+    const half = WHEELBASE / 2;
+    const nx = this.x - Math.sin(this.heading) * half + Math.sin(middle) * travel + Math.sin(heading) * half;
+    const nz = this.z - Math.cos(this.heading) * half + Math.cos(middle) * travel + Math.cos(heading) * half;
+    const cos = Math.cos(heading);
+    const sin = Math.sin(heading);
     const hitsPedestrian = pedestrians.some((pedestrian) => {
       if (!pedestrian.active) return false;
       const dx = pedestrian.x - nx;
@@ -144,14 +188,31 @@ export class Vehicle {
       const localZ = sin * dx + cos * dz;
       return Math.abs(localX) < 1.25 && Math.abs(localZ) < 2.35;
     });
-    if (!this.blocked(nx, nz, this.heading, world) && !hitsPedestrian) {
+    if (!this.blocked(nx, nz, heading, world) && !hitsPedestrian) {
+      this.heading = heading;
       this.x = nx;
       this.z = nz;
     } else {
       this.speed = 0;
     }
     this.settle(world, stepDt);
-    for (const wheel of this.wheels) wheel.rotation.x += this.speed * stepDt / 0.31;
+    this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
+  }
+
+  /** Ruedas que ruedan y giran, y carrocería que cabecea y se inclina. */
+  private moveParts(dt: number, accel: number, lateral: number, steps: boolean): void {
+    this.wheels.forEach((wheel, i) => {
+      wheel.rotation.x += (this.speed * dt) / WHEEL_RADIUS;
+      if (i < 2) wheel.rotation.y = this.steerAngle;
+    });
+    const t = 1 - Math.exp(-7 * dt);
+    this.leanPitch += (clamp(-accel * 0.006, -0.045, 0.045) - this.leanPitch) * t;
+    this.leanRoll += (clamp(lateral * 0.009, -0.05, 0.05) - this.leanRoll) * t;
+    // Traqueteo de los peldaños, según lo recorrido.
+    const shake = steps ? Math.min(1, Math.abs(this.speed)) : 0;
+    const roll = this.wheels[0]?.rotation.x ?? 0;
+    this.body.rotation.set(this.leanPitch + Math.sin(roll * 6.5) * 0.008 * shake, 0, this.leanRoll);
+    this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake;
   }
 
   /** Apoya el coche en el terreno; sin `dt` lo hace de golpe. */

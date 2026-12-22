@@ -174,8 +174,8 @@ describe('resolución de disparos y golpes', () => {
 
   it('firstWallDistance se detiene en el primer muro del mundo', () => {
     const world = { collide: (x: number) => x >= 3 };
-    // Pasos de 0,15 m: el primer punto que colisiona es 3,15.
-    expect(firstWallDistance(world, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3.15, 6);
+    // Avanza a pasos de 0,15 m y afina el choque a menos de 1 cm.
+    expect(firstWallDistance(world, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3, 2);
     expect(firstWallDistance({ collide: () => false }, 0, 0, 1, 0, 10, 0)).toBe(10);
   });
 
@@ -206,7 +206,7 @@ describe('resolución de disparos y golpes', () => {
     });
     expect(blocked.hitCount).toBe(0);
     expect(blocked.pellets[0]?.hitWall).toBe(true);
-    expect(blocked.pellets[0]?.distance).toBeCloseTo(4.05, 6);
+    expect(blocked.pellets[0]?.distance).toBeCloseTo(4, 2);
   });
 
   it('la escopeta reparte perdigones y acumula el daño por NPC', () => {

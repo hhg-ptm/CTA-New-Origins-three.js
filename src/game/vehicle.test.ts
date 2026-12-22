@@ -118,13 +118,47 @@ describe('Vehicle', () => {
     expect(top).toBeLessThan(6.5);
   });
 
-  it('no sube la escalinata ni salta los muros de contención', () => {
+  it('gira describiendo el arco de las ruedas y no se mueve de sitio parado', () => {
+    const flat: CollisionWorld = { ...wallAt(-1000), collide: () => false };
+    const still = new Vehicle({ x: 0, z: 0, heading: 0 });
+    for (let i = 0; i < 60; i += 1) still.update(1 / 60, { ...DRIVE, throttle: 0, steer: 1 }, flat);
+    expect(still.heading).toBe(0);
+    expect(still.steerAngle).toBeLessThan(-0.5);
+
+    // El eje trasero no derrapa: solo avanza en la dirección del coche.
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    const rear = (): { x: number; z: number } => ({ x: car.x - Math.sin(car.heading) * 1.25, z: car.z - Math.cos(car.heading) * 1.25 });
+    let top = 0;
+    for (let i = 0; i < 240; i += 1) {
+      const a = rear();
+      const h = car.heading;
+      car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 1 }, flat);
+      const b = rear();
+      const mid = (h + car.heading) / 2;
+      expect(Math.abs((b.x - a.x) * Math.cos(mid) - (b.z - a.z) * Math.sin(mid))).toBeLessThan(1e-6);
+      top = Math.max(top, (Math.abs(car.heading - h) * 60) * car.speed);
+    }
+    // Aceleración lateral dentro del agarre, con margen mientras vuelve el volante.
+    expect(top).toBeLessThan(8);
+  });
+
+  it('baja la escalinata despacio y no salta los muros de contención', () => {
     const mats = new Materials();
     const world = new World(mats, PROTOTIPO);
-    const car = new Vehicle({ x: 0, z: 12, heading: Math.PI });
-    for (let i = 0; i < 200; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
-    expect(car.z).toBeGreaterThan(9);
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    car.settle(world);
+    for (let i = 0; i < 420; i += 1) {
+      car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
+      if (car.z > 4.5 && car.z < 8.5) expect(car.speed).toBeLessThan(4.5);
+    }
+    expect(car.z).toBeGreaterThan(11);
     expect(car.y).toBeLessThan(0.1);
+
+    // Por el muro de contención, a un lado de la escalinata, no baja.
+    const side = new Vehicle({ x: 5.5, z: -1, heading: 0 });
+    side.settle(world);
+    for (let i = 0; i < 200; i += 1) side.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, world);
+    expect(side.z).toBeLessThan(3);
   });
 
   it('retiene el coche parado en cuesta', () => {

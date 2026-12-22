@@ -124,9 +124,9 @@ export class World implements CollisionWorld {
     return false;
   }
 
-  /** Las escalinatas son peatonales. */
-  blocksVehicle(x: number, z: number, radius: number): boolean {
-    return this.terrain.stepsAt(x, z, radius * 0.7) !== null;
+  /** En una escalinata los coches van despacio. */
+  stepsAt(x: number, z: number): boolean {
+    return this.terrain.stepsAt(x, z) !== null;
   }
 
   stairHeightAt(x: number, z: number, y: number): number | null {
