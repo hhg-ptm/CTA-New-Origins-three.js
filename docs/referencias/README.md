@@ -18,6 +18,9 @@ para comparar. No se copia ningún asset.
 | `11-noche-luces.webp` | noche azul con interiores cálidos |
 | `12-interiores-coche-plano-alto.webp` | cocina, comedor, coche, tejados y plano alto |
 | `13` a `15-personaje-*.webp` | personaje de espalda, perfil y frente; fachada con ventanas y alero |
+| `16-niebla-otono-plano-alto.webp` | bruma con la distancia |
+| `17-estilo-personas.webp`, `18-persona-pescando.png` | modelado y pintura de las personas |
+| `19-aspecto-mundo.webp` | aspecto general: cielo, luz y color |
 
 11 y 12 son montajes promocionales con rótulos, no capturas limpias del juego: sirven
 para el tono, no para medir.
@@ -40,11 +43,20 @@ para el tono, no para medir.
 - **Aire.** Niebla con la distancia (01) y más densa con lluvia (07).
 - **Vegetación.** Hierba densa de matas (01, 05) y copas hechas con muchas hojas
   o tarjetas, no con esferas.
-- **Personaje.** Proporciones realistas, ropa y equipo con textura detallada (05).
 
 - **Noche.** Ambiente azul y poco saturado; ventanas e interiores naranjas (11).
 - **Fachada.** Ventanas con marco y hoja en relieve, alero volado de chapa con
   sombra propia y paneles con juntas suaves (15).
+
+## Corrección del estilo (17, 18 y 19)
+
+- **Personas (17, 18).** Mandan sobre lo dicho antes: malla sencilla, cabeza grande,
+  hombros estrechos y caídos, cadera ancha, pantalón de pernera recta que tapa el
+  zapato, manos de manopla y pelo en casquete o láminas. Cara, pliegues y costuras
+  son pintura de baja resolución, sin relieve.
+- **Niebla (16).** Bruma azulada que crece con la distancia y es más densa abajo.
+- **Mundo (19).** Cielo azul intenso con nubes de bloques, horizonte rosado, luz
+  cálida, sombras azul violeta y vegetación densa con alguna copa de otoño.
 
 ## Lo que no se puede juzgar
 

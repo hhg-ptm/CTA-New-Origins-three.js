@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Materials } from '../render/materials';
 import { approach, gaitPose, gaitStep } from '../core/gait';
 import { dressFigure, type Outfit } from '../render/outfit';
@@ -10,23 +9,29 @@ const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
 const CLERK_JACKET = 0x6b4a2b;
 
 interface Look extends Outfit {
-  longHair?: boolean;
-  cap?: number;
-  apron?: boolean;
   width: number;
   height: number;
 }
 
-/** Aspectos fijos, todos distintos del jugador (castaño, barba, sobrecamisa verde y vaqueros). */
+/** Vestuarios fijos, todos distintos del jugador. */
 const CIVILIANS: readonly Look[] = [
-  { top: 0x9a3a30, shirt: 0xf0e8d8, pants: 0x3a3a40, hair: 0x14100e, skin: 0x8d6a55, width: 1.08, height: 1.02 },
-  { top: 0x5b7f62, shirt: 0xd8d2c0, pants: 0xb59a6a, hair: 0xd9b15a, skin: 0xffffff, longHair: true, width: 0.9, height: 0.94 },
-  { top: 0xc49b45, shirt: 0x444444, pants: 0x55606e, hair: 0xb9b9b4, skin: 0xf0d8c8, beard: true, width: 1.14, height: 0.96 },
-  { top: 0x75567f, shirt: 0xf2f2f2, pants: 0x22242a, hair: 0x8a2f1c, skin: 0xffe8dc, longHair: true, width: 0.88, height: 0.98 },
-  { top: 0xe9e6dc, shirt: 0x6aa0c8, pants: 0x6b4a32, hair: 0x2a1c14, skin: 0xc49a7c, width: 0.95, height: 1.06 },
+  { jacket: 0x7a4632, pants: 0x4a5a72, hair: 0x1d1713, skin: 0x9a7660, width: 1.02, height: 1.01 },
+  {
+    female: true, shirt: 0x9a4a3c, pattern: { kind: 'plaid', b: 0x2f2b30, c: 0xd8c7a0 }, pants: 0x55606e, hair: 0xb98a48, skin: 0xffffff,
+    longHair: true, boots: 0xc8a890, width: 0.97, height: 0.95,
+  },
+  { vest: 0x8d8256, shirt: 0xcfd3cf, pants: 0x575048, hair: 0xb9b5ac, skin: 0xf4ddcc, beard: true, hat: 0xa58a62, width: 1.08, height: 0.96 },
+  { female: true, jacket: 0x5d5474, pants: 0x2f3138, hair: 0x7a3320, skin: 0xffeadd, longHair: true, width: 0.96, height: 0.97 },
+  { shirt: 0x6f8a8c, pants: 0x5a4632, hair: 0x35241a, skin: 0xd2a98c, beanie: 0x8a5a34, width: 0.97, height: 1.03 },
 ];
-const POLICE: Look = { top: 0x34486e, shirt: 0xa9bcd8, pants: 0x2a3350, hair: 0x14100e, skin: 0xe0c0a8, cap: 0x172a63, width: 1.06, height: 1.04 };
-const CLERK: Look = { top: 0x8a6a48, shirt: 0xc8b890, pants: 0x34302c, hair: 0x6f6a64, skin: 0xf4dccc, beard: true, apron: true, width: 1.16, height: 0.99 };
+const POLICE: Look = {
+  vest: 0x343c52, reflective: true, shirt: 0x4a5f86, pants: 0x2e374e, hair: 0x1d1713, skin: 0xe6c8b2, cap: 0x3a4666,
+  gloves: true, width: 1.03, height: 1.02,
+};
+const CLERK: Look = {
+  shirt: 0xb8a27a, pattern: { kind: 'plaid', b: 0x5c3a2a, c: 0xe4d8ba }, pants: 0x3c3733, hair: 0x837b72, skin: 0xf4dccc, beard: true,
+  apron: 0x46574a, width: 1.08, height: 0.98,
+};
 const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight', 'TorsoPivot'] as const;
 
 interface NpcVisual {
@@ -75,37 +80,6 @@ export class NpcView {
         visual.bones.set(node.name, { node, rest: node.quaternion.clone() });
       }
     });
-    // Complementos, colgados del hueso que los mueve.
-    body.updateMatrixWorld(true);
-    const wear = (bone: string, geometry: THREE.BufferGeometry, color: number, x: number, y: number, z: number, rx = 0): void => {
-      const mesh = new THREE.Mesh(geometry, this.mats.solid(color, 0.85));
-      mesh.position.set(x, y, z);
-      mesh.rotation.x = rx;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      body.add(mesh);
-      mesh.updateMatrixWorld(true);
-      body.getObjectByName(bone)?.attach(mesh);
-    };
-    if (look.longHair) {
-      // Melena en mechones que rodean la nuca.
-      for (let i = 0; i < 7; i += 1) {
-        const a = ((i - 3) / 3) * 1.35;
-        const lock = new THREE.CapsuleGeometry(0.03, 0.17 + 0.03 * Math.cos(a), 4, 10);
-        wear('HeadPivot', lock, look.hair, Math.sin(a) * 0.066, 1.585 - (i % 2) * 0.012, 0.018 + Math.cos(a) * 0.062, 0.06);
-      }
-    }
-    if (look.cap !== undefined) {
-      const crown = [[0, 0.1], [0.1, 0.098], [0.142, 0.075], [0.146, 0.062], [0.1, 0.036], [0.098, 0]] as const;
-      wear('HeadPivot', new THREE.LatheGeometry(crown.map(([r, h]) => new THREE.Vector2(r, h)).reverse(), 28), look.cap, 0, 1.742, 0.012, -0.08);
-      const visor = new THREE.CylinderGeometry(0.098, 0.098, 0.008, 24, 1, false, Math.PI * 0.62, Math.PI * 0.76);
-      visor.scale(1, 1, 1.55);
-      wear('HeadPivot', visor, 0x101318, 0, 1.748, 0.012, -0.12);
-    }
-    if (look.apron) {
-      wear('TorsoPivot', new RoundedBoxGeometry(0.29, 0.52, 0.02, 3, 0.009), 0x2b3a33, 0, 1.06, -0.142);
-      wear('Hips', new RoundedBoxGeometry(0.33, 0.3, 0.02, 3, 0.009), 0x2b3a33, 0, 0.74, -0.15);
-    }
     // El modelo mira hacia -Z; el grupo del NPC avanza hacia +Z.
     body.rotation.y = Math.PI;
     body.scale.set(look.width * 0.98, look.height, look.width * 0.98);

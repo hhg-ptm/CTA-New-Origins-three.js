@@ -6,10 +6,13 @@ import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { LAMP_HEIGHT, lampGlow } from './world/structures';
 import { PROTOTIPO } from './world/zones/prototipo';
+import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
 import { Viewmodel } from './render/viewmodel';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
+import { installMist, mistUniforms } from './render/mist';
+import { buildHorizon } from './world/horizon';
 import { World } from './world/world';
 import { Player } from './player/player';
 import { Inventory } from './game/inventory';
@@ -83,7 +86,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'hi
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+installGrade(renderer);
 renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -93,6 +96,8 @@ renderer.shadowMap.needsUpdate = true;
 renderer.info.autoReset = false;
 viewport.appendChild(renderer.domElement);
 
+// Antes de compilar ningún material.
+installMist();
 const scene = new THREE.Scene();
 
 const iso = new IsoCamera();
@@ -105,8 +110,10 @@ view.camera.add(viewmodel.root);
 scene.add(view.camera);
 const is3d = (): boolean => view.mode !== 'iso';
 const activeCamera = (): THREE.Camera => (is3d() ? view.camera : iso.camera);
-const SKY = new THREE.Color(0xd9bfa6);
+const SKY = new THREE.Color(0xd8c6dc);
 const haze = new THREE.Fog(SKY, 25, 75);
+// Fog copia el color: se comparte el objeto para que siga a la hora del día.
+haze.color = SKY;
 scene.background = SKY;
 scene.fog = haze;
 
@@ -151,15 +158,35 @@ const skyOnly = new THREE.Scene();
 skyOnly.add(createSky(SKY, sun.position));
 const skyReflection = new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
 
+function haloTexture(): THREE.Texture {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i += 1) {
+    const r = Math.hypot((i % size) - 31.5, Math.floor(i / size) - 31.5) / 32;
+    const v = 255 * Math.max(0, 1 - r) ** 2.6;
+    data.set([v, v, v, 255], i * 4);
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 const cycle = new DayNight();
 cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 const world = new World(new Materials(), PROTOTIPO);
 const SPAWN = world.zone.spawn;
+/** Resplandor de las farolas en el aire húmedo. */
+const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 const lampLights = world.zone.lamps.map((at) => {
   const light = new THREE.PointLight(0xffb45a, 0, 13, 1.4);
   light.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
   scene.add(light);
+  const halo = new THREE.Sprite(haloMaterial);
+  halo.position.copy(light.position);
+  halo.scale.setScalar(4.2);
+  scene.add(halo);
   return light;
 });
 /** Luz de interior: sigue al jugador dentro de un edificio. */
@@ -167,16 +194,29 @@ const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
 scene.add(roomLight);
 let indoorBlend = 0;
 
-const WARM_SUN = new THREE.Color(0xffcf8f);
+const AIR = new THREE.Color(0xc8d2ec);
+const GLOW = new THREE.Color();
+const GLOW_OUT = { r: 0, g: 0, b: 0 };
+const WARM_SUN = new THREE.Color(0xffe0b8);
 function applyDaylight(): void {
   sky.visible = is3d();
-  sun.color.copy(cycle.sunColor).lerp(WARM_SUN, 0.3 * (1 - cycle.night));
+  sun.color.copy(cycle.sunColor).lerp(WARM_SUN, 0.5 * (1 - cycle.night));
   sun.intensity = cycle.sunPower;
   hemi.color.copy(cycle.hemiColor);
   hemi.groundColor.set(0x4a3b42);
   hemi.intensity = cycle.hemiPower * 1.3;
-  SKY.copy(cycle.sky);
+  // De día el aire tira a azul pálido; al amanecer y al atardecer conserva el tono del cielo.
+  const noon = Math.max(0, 1 - Math.abs(cycle.hour - 13) / 6.5);
+  SKY.copy(cycle.sky).lerp(AIR, 0.75 * noon);
+  const dawn = Math.max(0, 1 - Math.abs(cycle.hour - 7.5) / 3.5);
+  mistUniforms.uMistAir.value.x = 0.019 + dawn * 0.016 + cycle.night * 0.004;
+  mistUniforms.uMistAir.value.y = 0.30 + dawn * 0.35 + cycle.night * 0.1;
+  mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
+  GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
+  mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
+  haloMaterial.opacity = cycle.night * 0.5;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+  uniforms.drift!.value = wind.value;
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
   (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.sunOffset).normalize();
   renderer.toneMappingExposure = 1.2;
@@ -208,6 +248,7 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
 
 const mats = world.mats;
 scene.add(world.root);
+scene.add(buildHorizon(mats, world.terrain));
 
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
@@ -983,8 +1024,9 @@ function step(dt: number, now: number): void {
   // Dentro de un edificio ya se abren los muros; fuera, la cámara se asoma si
   // un talud o un muro de contención tapa al jugador.
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
-  haze.near = iso.distance + 35;
-  haze.far = iso.distance + 130;
+  const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
+  mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);
+  mistUniforms.uMistAir.value.z = wind.value;
   if (is3d()) {
     view.update(dt, {
       position: player.position,
@@ -1102,6 +1144,8 @@ interface CtaApi {
   drive(x: number, z: number, steps?: number): void;
   /** Giro e inclinación en grados y distancia en metros. */
   look(yawDeg: number, pitchDeg: number, distance: number): void;
+  /** Vistas a ras de suelo, aún sin tecla: solo para comprobar el cielo. */
+  cycleView(): void;
   setHour(hour: number): void;
   pick(sx: number, sy: number): Array<Record<string, unknown>>;
   state(): {
@@ -1185,6 +1229,7 @@ const api: CtaApi = {
   look(yawDeg: number, pitchDeg: number, distance: number): void {
     iso.look(yawDeg, pitchDeg, distance);
   },
+  cycleView,
   setHour(hour: number): void {
     cycle.hour = hour;
     cycle.update(0);

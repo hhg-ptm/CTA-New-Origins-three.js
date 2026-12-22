@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mist } from './mist';
 import { createSurfaces, leafTexture, type PaintedKind, type PaintedSurface } from './textures';
 
 /**
@@ -176,6 +177,7 @@ export class Materials {
     if (layers.some((l) => !l)) return material;
     material.customProgramCacheKey = () => 'terrain';
     material.onBeforeCompile = (shader) => {
+      mist(shader);
       shader.uniforms.uMask = { value: mask };
       shader.uniforms.uChunk = { value: new THREE.Vector3(origin.x, origin.y, size) };
       shader.uniforms.uMaps = { value: layers.map((l) => l!.map) };
@@ -261,6 +263,7 @@ function weathered(material: THREE.MeshStandardMaterial, mean: number): THREE.Me
   if (!material.map) return material;
   material.customProgramCacheKey = () => `weathered:${mean}`;
   material.onBeforeCompile = (shader) => {
+    mist(shader);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vMetres;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetres = uv;');
@@ -281,6 +284,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.67, 0.5
 function swaying(material: THREE.MeshStandardMaterial, amount: number): void {
   material.customProgramCacheKey = () => `sway:${amount}`;
   material.onBeforeCompile = (shader) => {
+    mist(shader);
     shader.uniforms.uWind = wind;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uWind;')

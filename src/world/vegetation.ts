@@ -238,3 +238,44 @@ export function scatterGrass(
   mesh.name = 'grass';
   parent.add(mesh);
 }
+
+/** Encinar lejano: da fondo a la niebla. Copas instanciadas, sin sombra propia. */
+export function distantTrees(mats: Materials, count: number, spot: (rnd: () => number) => { x: number; y: number; z: number } | null): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'distant-trees';
+  const rnd = mulberry32(4021);
+  const kinds = [
+    { crown: crownGeometry([{ at: V(0, 3.4, 0), r: V(2.5, 1.5, 2.4) }, { at: V(1.2, 2.9, 0.6), r: V(1.5, 1, 1.4) }, { at: V(-1.1, 3, -0.7), r: V(1.5, 1.1, 1.5) }], 34, 1.9, 5), kind: 'broad' as const, trunk: 2.6 },
+    { crown: crownGeometry([0.3, 0.55, 0.8].map((t) => ({ at: V(0, 8 * t, 0), r: V(1 - t * 0.6, 2, 1 - t * 0.6) })), 30, 1.1, 9), kind: 'needle' as const, trunk: 2 },
+  ];
+  const places = kinds.map(() => [] as THREE.Matrix4[]);
+  const o = new THREE.Object3D();
+  const tone = new THREE.Color();
+  for (let i = 0; i < count; i += 1) {
+    const at = spot(rnd);
+    if (!at) continue;
+    o.position.set(at.x, at.y - 0.1, at.z);
+    o.rotation.y = rnd() * 7;
+    o.scale.setScalar(0.75 + rnd() * 0.7);
+    o.updateMatrix();
+    places[rnd() < 0.8 ? 0 : 1]!.push(o.matrix.clone());
+  }
+  kinds.forEach(({ crown, kind, trunk }, k) => {
+    const leaves = mats.foliage(kind);
+    leaves.vertexColors = true;
+    const stem = new THREE.CylinderGeometry(0.14, 0.24, trunk, 7);
+    stem.translate(0, trunk / 2, 0);
+    for (const [geometry, material] of [[crown, leaves], [stem, mats.solid(0x54473a, 0.95)]] as const) {
+      const mesh = new THREE.InstancedMesh(geometry, material, places[k]!.length);
+      places[k]!.forEach((m, i) => {
+        mesh.setMatrixAt(i, m);
+        // Verdes variados y alguna copa de otoño.
+        const pick = rnd();
+        if (material === leaves) mesh.setColorAt(i, tone.set(kind === 'needle' || pick < 0.55 ? 0xd2e0d0 : pick < 0.82 ? 0xa9c4a4 : pick < 0.92 ? 0xffb45a : 0xffd070));
+      });
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  });
+  return group;
+}

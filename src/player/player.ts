@@ -37,7 +37,7 @@ export const MAX_STEP = 0.45;
  */
 const strideAngle = (speed: number): number => 0.3 + Math.min(1, speed / PLAYER.run) * 0.55;
 /** Centro de la mano derecha en la pose de reposo del GLB. */
-const HAND_REST = new THREE.Vector3(0.232, 0.8, -0.05);
+const HAND_REST = new THREE.Vector3(0.25, 0.785, -0.035);
 
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
@@ -556,20 +556,20 @@ export class Player {
         const arc = Math.sin(progress * Math.PI);
         if (this.aiming) {
           // Disparo: retroceso corto del brazo hacia arriba.
-          this.poseRig('ArmRight', 0.7 + arc * 0.2, 0, -0.15);
-          this.poseRig('ElbowRight', 1.0 + arc * 0.18, 0, 0);
-          this.poseRig('ArmLeft', 0.45, 0, 0.3);
-          this.poseRig('ElbowLeft', 0.6, 0, 0);
+          this.poseRig('ArmRight', 1.32 + arc * 0.22, 0, 0.26);
+          this.poseRig('ElbowRight', 0.2 + arc * 0.2, 0, 0);
+          this.poseRig('ArmLeft', 1.25, 0, -0.42);
+          this.poseRig('ElbowLeft', 0.3, 0, 0);
         } else {
           // Golpe cuerpo a cuerpo: barrido amplio de arriba abajo.
           this.poseRig('ArmRight', 0.25 + arc * 1.45, 0, -0.15 + arc * 0.35);
           this.poseRig('ElbowRight', 0.45 + (1 - arc) * 0.55, 0, 0);
         }
       } else if (this.aiming) {
-        this.poseRig('ArmRight', 0.7, 0, -0.15);
-        this.poseRig('ElbowRight', 1.0, 0, 0);
-        this.poseRig('ArmLeft', 0.45, 0, 0.3);
-        this.poseRig('ElbowLeft', 0.6, 0, 0);
+        this.poseRig('ArmRight', 1.32, 0, 0.26);
+        this.poseRig('ElbowRight', 0.2, 0, 0);
+        this.poseRig('ArmLeft', 1.25, 0, -0.42);
+        this.poseRig('ElbowLeft', 0.3, 0, 0);
       } else {
         // Postura de listo: arma adelantada y algo baja.
         this.poseRig('ArmRight', 0.26 + Math.sin(this.phase) * swing * 0.3, 0, -0.08);
