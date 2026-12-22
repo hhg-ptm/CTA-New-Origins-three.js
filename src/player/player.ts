@@ -476,8 +476,8 @@ export class Player {
     this.poseRig('ArmRight', Math.sin(this.phase) * swing * 0.9 - attackSwing);
     this.poseRig('ElbowLeft', 0.12 + Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.3));
     this.poseRig('ElbowRight', 0.12 + Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.3));
-    this.poseRig('KneeLeft', Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.46));
-    this.poseRig('KneeRight', Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.46));
+    this.poseRig('KneeLeft', -Math.max(0, Math.cos(this.phase)) * (0.18 + pace * 0.46));
+    this.poseRig('KneeRight', -Math.max(0, -Math.cos(this.phase)) * (0.18 + pace * 0.46));
     this.poseRig('FootLeft', -Math.max(0, Math.sin(this.phase)) * 0.12);
     this.poseRig('FootRight', -Math.max(0, -Math.sin(this.phase)) * 0.12);
     this.poseRig('Hips', 0, 0, moving ? Math.sin(this.phase * 0.5) * 0.018 : 0);

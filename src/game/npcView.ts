@@ -7,11 +7,31 @@ import type { NpcAgent } from './npc';
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
 const CLERK_JACKET = 0x6b4a2b;
 
-/** Multiplican la textura de la ropa; la piel y el pelo no se tiñen. */
-const CIVILIAN_TINTS = [0xffffff, 0xff9a80, 0x9fc0ff, 0xd8ffa8, 0xffe08a] as const;
-const POLICE_TINT = 0x5a78d8;
-const CLERK_TINT = 0xd8a060;
-const BARE = /^(Head|Face|Nose|Ears|Hair|Beard|Mustache|Hand|Neck)/;
+interface Look {
+  top: number;
+  shirt: number;
+  pants: number;
+  hair: number;
+  /** Multiplica la piel pintada. */
+  skin: number;
+  beard?: boolean;
+  longHair?: boolean;
+  cap?: number;
+  apron?: boolean;
+  width: number;
+  height: number;
+}
+
+/** Aspectos fijos, todos distintos del jugador (castaño, barba, chaqueta negra y vaqueros). */
+const CIVILIANS: readonly Look[] = [
+  { top: 0xb3352c, shirt: 0xf0e8d8, pants: 0x3a3a40, hair: 0x14100e, skin: 0x8d6a55, width: 1.08, height: 1.02 },
+  { top: 0x3f8f5a, shirt: 0x3f8f5a, pants: 0xb59a6a, hair: 0xd9b15a, skin: 0xffffff, longHair: true, width: 0.9, height: 0.94 },
+  { top: 0xe8c33c, shirt: 0x444444, pants: 0x55606e, hair: 0xb9b9b4, skin: 0xf0d8c8, beard: true, width: 1.14, height: 0.96 },
+  { top: 0x8a4fa0, shirt: 0xf2f2f2, pants: 0x22242a, hair: 0x8a2f1c, skin: 0xffe8dc, longHair: true, width: 0.88, height: 0.98 },
+  { top: 0xe9e6dc, shirt: 0x6aa0c8, pants: 0x6b4a32, hair: 0x2a1c14, skin: 0xc49a7c, width: 0.95, height: 1.06 },
+];
+const POLICE: Look = { top: 0x24479c, shirt: 0x9db8ee, pants: 0x1a2650, hair: 0x14100e, skin: 0xe0c0a8, cap: 0x172a63, width: 1.06, height: 1.04 };
+const CLERK: Look = { top: 0x8a6a48, shirt: 0xc8b890, pants: 0x34302c, hair: 0x6f6a64, skin: 0xf4dccc, beard: true, apron: true, width: 1.16, height: 0.99 };
 const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight'] as const;
 
 interface NpcVisual {
@@ -51,36 +71,57 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const tint =
-      agent.role === 'police' ? POLICE_TINT : agent.role === 'clerk' ? CLERK_TINT : CIVILIAN_TINTS[agent.id % CIVILIAN_TINTS.length]!;
+    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? CLERK : CIVILIANS[agent.id % CIVILIANS.length]!;
+    const cloth = (color: number): THREE.MeshStandardMaterial =>
+      new THREE.MeshStandardMaterial({ color, roughness: 0.9, emissive: color, emissiveIntensity: 0.12 });
     body.traverse((node) => {
       if ((BONES as readonly string[]).includes(node.name)) {
         visual.bones.set(node.name, { node, rest: node.quaternion.clone() });
       }
-      if (/^(Beard|Mustache)/.test(node.name) && agent.id % 2 === 0) node.visible = false;
-      if (node instanceof THREE.Mesh) {
-        node.castShadow = true;
-        node.receiveShadow = true;
-        if (!BARE.test(node.name) && !Array.isArray(node.material)) {
-          const material = (node.material as THREE.MeshStandardMaterial).clone();
-          material.color.multiply(new THREE.Color(tint));
-          node.material = material;
-        }
+      if (/^(Beard|Mustache)/.test(node.name) && !look.beard) node.visible = false;
+      if (!(node instanceof THREE.Mesh)) return;
+      node.castShadow = true;
+      node.receiveShadow = true;
+      // Color liso en ropa y pelo: teñir una textura oscura apenas se notaba.
+      if (/^(Jacket|Sleeve|Zipper)/.test(node.name)) node.material = cloth(look.top);
+      else if (/^Shirt/.test(node.name)) node.material = cloth(look.shirt);
+      else if (/^(Pants|Pelvis)/.test(node.name)) node.material = cloth(look.pants);
+      else if (/^(Hair|Beard|Mustache)/.test(node.name)) node.material = cloth(look.hair);
+      else if (/^(Head|Face|Nose|Ears|Neck|Hand)/.test(node.name)) {
+        const skin = (node.material as THREE.MeshStandardMaterial).clone();
+        skin.color.set(look.skin);
+        node.material = skin;
       }
     });
-    body.scale.setScalar(0.96 + (agent.id % 3) * 0.03);
+    // El modelo mira hacia -Z; el grupo del NPC avanza hacia +Z.
+    body.rotation.y = Math.PI;
+    body.scale.set(look.width * 0.98, look.height, look.width * 0.98);
+    const extra = (color: number, w: number, h: number, d: number, y: number, z: number): void => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), cloth(color));
+      mesh.position.set(0, y, z);
+      mesh.castShadow = true;
+      body.add(mesh);
+    };
+    if (look.longHair) extra(look.hair, 0.23, 0.34, 0.08, 1.6, 0.11);
+    if (look.cap !== undefined) {
+      extra(look.cap, 0.27, 0.08, 0.27, 1.84, 0);
+      extra(look.cap, 0.2, 0.025, 0.11, 1.81, -0.17);
+    }
+    if (look.apron) extra(0x23262a, 0.3, 0.52, 0.03, 0.95, -0.17);
     visual.root.add(body);
   }
 
   private pose(visual: NpcVisual, swing: number): void {
+    const stride = swing === 0 ? 0 : 0.7;
     const set = (name: string, x: number): void => {
       const bone = visual.bones.get(name);
       if (bone) bone.node.quaternion.copy(bone.rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), x));
     };
     set('LegLeft', swing);
     set('LegRight', -swing);
-    set('KneeLeft', Math.max(0, swing) * 0.9);
-    set('KneeRight', Math.max(0, -swing) * 0.9);
+    // Flexiona la pierna que avanza; el giro negativo lleva el pie hacia atrás.
+    set('KneeLeft', -Math.max(0, Math.cos(visual.phase)) * stride);
+    set('KneeRight', -Math.max(0, -Math.cos(visual.phase)) * stride);
     set('ArmLeft', -swing * 0.8);
     set('ArmRight', swing * 0.8);
     set('ElbowLeft', 0.2);
