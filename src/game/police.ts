@@ -25,6 +25,14 @@ export interface PoliceHooks {
   quarry?(): NpcAgent | null;
   /** Un agente lo alcanza. */
   collar?(officer: NpcAgent): void;
+  /** Agentes que van en coche: también ven. */
+  aboard?(): readonly NpcAgent[];
+  /** Puerta del coche patrulla de un agente, si puede volver a él. */
+  ride?(officer: NpcAgent): Vec2 | null;
+  /** Se sube a su coche. */
+  embark?(officer: NpcAgent): void;
+  /** Los refuerzos llegan en coche: no hacen falta los de a pie. */
+  motorised?(): boolean;
 }
 
 interface Duty {
@@ -104,14 +112,15 @@ export class PoliceForce {
         if (a.behavior !== 'patrol') a.behavior = 'patrol';
       }
       this.chaseThief(dt);
-      this.retire(suspect);
+      this.retire(suspect, dt);
       return result;
     }
 
     const officers = this.officers;
     const sight = officers.map((a) => a.down <= 0 && a.floor === suspect.floor
       && Math.hypot(a.x - suspect.x, a.z - suspect.z) < SIGHT && this.hooks.sees(a, suspect));
-    result.seen = sight.includes(true);
+    result.seen = sight.includes(true) || (this.hooks.aboard?.() ?? []).some((a) => suspect.floor === 0
+      && Math.hypot(a.x - suspect.x, a.z - suspect.z) < SIGHT && this.hooks.sees(a, suspect));
     if (result.seen || !this.lastSeen) this.tip(suspect.x, suspect.z);
     else this.unseen += dt;
 
@@ -165,6 +174,15 @@ export class PoliceForce {
     const gun = (a.gun ??= { aiming: false, shots: 0, reloads: 0 });
     duty.wait = Math.max(0, duty.wait - dt);
 
+    // Si se escapa en coche, vuelven al suyo.
+    const door = suspect.inCar && suspect.speed > 2 && dist > 9 ? this.hooks.ride?.(a) : null;
+    if (door) {
+      gun.aiming = false;
+      a.face = undefined;
+      this.toCar(a, duty, door, CHASE_SPEED, dt);
+      return false;
+    }
+
     const engage = deadly && sees && dist < RANGE;
     gun.aiming = engage;
     a.face = engage ? Math.atan2(dx, dz) : undefined;
@@ -216,6 +234,11 @@ export class PoliceForce {
     duty.walker.reset();
   }
 
+  private toCar(a: NpcAgent, duty: Duty, door: Vec2, speed: number, dt: number): void {
+    if (Math.hypot(a.x - door.x, a.z - door.z) < 0.7) this.hooks.embark?.(a);
+    else this.walk(a, duty, door, speed, dt);
+  }
+
   private walk(a: NpcAgent, duty: Duty, to: Vec2, speed: number, dt: number): void {
     const next = duty.walker.next(this.grid, a, to, dt, 0.7 + (a.id % 5) * 0.07);
     a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
@@ -223,7 +246,7 @@ export class PoliceForce {
 
   /** Con nivel 3 o más llegan agentes por las bocacalles, lejos de la vista. */
   private reinforce(dt: number, wanted: number, suspect: Suspect, count: number): void {
-    if (count >= FORCE_BY_LEVEL[wanted]!) return;
+    if (count >= FORCE_BY_LEVEL[wanted]! || this.hooks.motorised?.()) return;
     this.callIn -= dt;
     if (this.callIn > 0) return;
     this.callIn = REINFORCE_S;
@@ -236,17 +259,25 @@ export class PoliceForce {
     agent.temporary = true;
   }
 
-  /** Los refuerzos vuelven a su bocacalle y desaparecen. */
-  private retire(suspect: Suspect): void {
+  /** Los refuerzos vuelven a su coche, o a su bocacalle, y desaparecen. */
+  private retire(suspect: Suspect, dt: number): void {
     for (const a of [...this.npcs.agents]) {
       if (!a.temporary) continue;
       const home = a.waypoints[0]!;
       const away = Math.hypot(a.x - suspect.x, a.z - suspect.z);
-      if (away > 22 || (a.alive && Math.hypot(a.x - home.x, a.z - home.z) < 0.6)) this.npcs.remove(a);
-      else if (a.alive && !this.grid.straight(a, home)) {
+      const door = a.alive && a.down <= 0 ? this.hooks.ride?.(a) : null;
+      if (door) {
+        if (away > 30) this.hooks.embark?.(a);
+        else this.toCar(a, this.duty(a), door, 1.9, dt);
+        continue;
+      }
+      if (away > 22 || (a.alive && Math.hypot(a.x - home.x, a.z - home.z) < 0.6)) {
+        a.active = false;
+        this.npcs.remove(a);
+      } else if (a.alive && !this.grid.straight(a, home)) {
         // Si la vuelta no es recta, va por el camino.
         const duty = this.duty(a);
-        this.walk(a, duty, home, a.speed, 1 / 60);
+        this.walk(a, duty, home, a.speed, dt);
       } else a.goal = undefined;
     }
   }

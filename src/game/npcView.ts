@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
@@ -25,6 +26,14 @@ const CLERK: Look = {
   shirt: 0xb8a27a, pattern: { kind: 'plaid', b: 0x5c3a2a, c: 0xe4d8ba }, pants: 0x3c3733, hair: 0x837b72, skin: 0xf4dccc, beard: true,
   apron: 0x46574a, width: 1.08, height: 0.98,
 };
+/** Ropa de trabajo de cada oficio. */
+const TRADES: Record<Trade, Look> = {
+  tailor: { ...citizenLook(412), female: true, shirt: 0xe6dfd0, jacket: 0x5a3f6b, pants: 0x2f3138, hairStyle: 'bun', scarf: 0xc9a13f, glasses: 'clear' },
+  barber: { ...citizenLook(77), female: false, shirt: 0xeef0ee, apron: 0x2f5a7a, pants: 0x2a2c30, hairStyle: 'short', beardStyle: 'moustache', shortSleeves: true },
+  mechanic: { ...citizenLook(233), female: false, shirt: 0x33506e, pants: 0x33506e, vest: 0x2a4058, cap: 0xc4521f, gloves: true, boots: 0x6a5a50 },
+  sales: { ...citizenLook(158), female: false, shirt: 0xe4e2da, jacket: 0x2b3f66, pants: 0x2b3448, hairStyle: 'cropped' },
+};
+for (const look of Object.values(TRADES)) for (const key of ['pattern', 'skirt', 'backpack', 'camera', 'satchel', 'hat', 'beanie', 'headphones', 'shorts'] as const) delete look[key];
 const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight', 'TorsoPivot', 'HeadPivot', 'Hips'] as const;
 const EULER = new THREE.Euler();
 const TURN = new THREE.Quaternion();
@@ -112,7 +121,7 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? CLERK : citizenLook(agent.who ?? agent.id);
+    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.trade ? TRADES[agent.trade] : CLERK) : citizenLook(agent.who ?? agent.id);
     visual.manner = look.manner;
     dressFigure(body, look);
     body.traverse((node) => {
@@ -268,7 +277,7 @@ export class NpcView {
     visual.seated = true;
     visual.healthBar.visible = false;
     car.root.updateWorldMatrix(true, false);
-    car.root.localToWorld(visual.root.position.copy(car.seat));
+    car.root.localToWorld(visual.root.position.copy(car.seat).setX(agent.mate ? -car.seat.x : car.seat.x));
     visual.root.quaternion.copy(car.root.quaternion);
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);
@@ -276,10 +285,10 @@ export class NpcView {
     }
     for (const name of BONES) this.bone(visual, name, 0);
     this.bone(visual, 'TorsoPivot', 0.12);
-    this.bone(visual, 'HeadPivot', -0.1, car.steerAngle * 0.6);
+    this.bone(visual, 'HeadPivot', -0.1, agent.mate ? 0 : car.steerAngle * 0.6);
     for (const side of ['Left', 'Right'] as const) {
       const s = side === 'Left' ? 1 : -1;
-      const turn = s * car.steerAngle * 0.3;
+      const turn = agent.mate ? 0 : s * car.steerAngle * 0.3;
       this.bone(visual, `Leg${side}`, 1.72);
       this.bone(visual, `Knee${side}`, -0.55);
       this.bone(visual, `Foot${side}`, -0.75);

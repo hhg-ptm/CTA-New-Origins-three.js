@@ -42,6 +42,27 @@ export interface ZoneDef {
   /** Bocacalles por las que llegan los refuerzos de la policía. */
   policeEntries: readonly Vec2[];
   pickups: readonly PickupSpawn[];
+  /** Talleres y concesionarios al aire libre. */
+  garages: readonly GarageDef[];
+  dealers: readonly DealerDef[];
+}
+
+export type Bay = Vec2 & { heading: number };
+
+/** Taller: el coche se deja en `bay` y `clerk` es el mecánico. */
+export interface GarageDef {
+  bay: Bay;
+  clerk: number;
+}
+
+/** Campa de venta: coches expuestos, mesa del vendedor y plazas donde entrega los comprados. */
+export interface DealerDef {
+  spots: readonly Bay[];
+  desk: Vec2;
+  clerk: number;
+  deliveries: readonly Bay[];
+  /** Tiras de banderines. */
+  flags: readonly { a: Vec2; b: Vec2 }[];
 }
 
 export interface SurfaceDef {
@@ -78,6 +99,8 @@ export interface BlockDef {
   y0: number;
   y1: number;
   tint: number;
+  /** Fachada de negocio en uno de los lados (`edge` empieza en el vértice con ese índice). */
+  front?: { edge: number; kind: 'garage' | 'dealer'; name: string };
 }
 
 /** Soportal: pilares y arcos con cubierta. El frente mira a +Z local. */
@@ -110,7 +133,11 @@ export interface NpcSpawn {
   waypoints: Vec2[];
   speed: number;
   floor?: number;
+  /** Oficio del dependiente: cambia su ropa. */
+  trade?: Trade;
 }
+
+export type Trade = 'tailor' | 'barber' | 'mechanic' | 'sales';
 
 /** Arma sin registrar que yace en el mundo y se coge con `F`. */
 export interface PickupSpawn {

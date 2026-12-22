@@ -104,7 +104,7 @@ export class Hud {
   private showGain(change: number): void {
     this.gained = this.gain.classList.contains('show') ? this.gained + change : change;
     if (this.gained === 0) return;
-    this.gain.textContent = `${this.gained > 0 ? '+' : '−'}${Math.abs(this.gained)} €`;
+    this.gain.textContent = `${this.gained > 0 ? '+' : '−'}${Math.abs(this.gained).toLocaleString('es-ES')} €`;
     this.gain.classList.toggle('minus', this.gained < 0);
     this.gain.classList.add('show');
     window.clearTimeout(this.gainTimer);

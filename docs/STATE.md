@@ -14,7 +14,7 @@ ortográfica) ya no existe.
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
 4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
-   atracos e interfaz, adelantados.
+   atracos, interfaz, coches patrulla y tiendas, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
 6. Misión corta.
 
@@ -121,6 +121,26 @@ ortográfica) ya no existe.
   opciones y ayuda. `F3` enseña el rendimiento.
 - El bar y el ultramarinos venden comida que cura; en el bar se puede invitar a una ronda.
 
+### Tiendas, taller y concesionario
+
+- Calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
+  estar como antes. Los artículos son listas en `src/game/style.ts` y `src/game/tuning.ts`; un artículo
+  nuevo es una línea. Las pantallas están en `src/ui/counters.ts`.
+- Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
+- Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
+  reparación. Solo admite coches propios.
+- Concesionario: siete versiones de los cuatro modelos. Caben cuatro además del primero, y se revenden por
+  la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
+- **Dinero de pruebas:** se empieza con 1 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
+  normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
+
+### Coches patrulla
+
+- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso con luces y sirena, se baja y vuelve
+  a subir. Hasta tres unidades con cinco estrellas. Se pueden robar.
+- La decoración (`src/render/livery.ts`) sigue el anexo VIII de la norma extremeña de policías locales. El
+  modelo de coche es propio y sin marca; no copia un vehículo concreto de Cáceres.
+
 ### Policía, heridas y atropellos
 
 - Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
@@ -178,6 +198,13 @@ ortográfica) ya no existe.
 - Comprobado por medición (volumen, momento y FPS), **no de oído**.
 
 ## Medido
+
+**22-dic, con el portátil en batería (20 %):** 28 FPS en la plaza y 20 con el zoom al máximo. La versión
+anterior, en las mismas condiciones, daba 29 y 26: de cerca no cambia y de lejos se pierde en torno a un
+20 %. Enchufado, antes de la policía en coche y las tiendas, eran 64–67 y 46. Falta repetirlo enchufado. Cada casa
+son unas 34 mallas; fundirlas es la mejora pendiente más clara.
+
+Medidas anteriores:
 
 RTX 5050 portátil, 1920 × 1080, navegador integrado de la app: 13,3 ms de media
 por fotograma y 13,7 ms en el percentil 99, de día, de noche y a ras de suelo; son

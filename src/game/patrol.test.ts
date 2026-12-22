@@ -1,0 +1,123 @@
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../render/textures', async () => {
+  const three = await import('three');
+  return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
+});
+
+import { PathGrid } from '../core/path';
+import { nearestOnRoad, Route } from '../core/roads';
+import { Materials } from '../render/materials';
+import { World } from '../world/world';
+import { PROTOTIPO } from '../world/zones/prototipo';
+import { NpcManager } from './npc';
+import { Patrols } from './patrol';
+import { PoliceForce, type Suspect } from './police';
+import { Traffic } from './traffic';
+import { footCollisionWorld, type Vehicle } from './vehicle';
+
+const DT = 1 / 30;
+const world = new World(new Materials(), PROTOTIPO);
+world.updateChunks(0, -2);
+const grid = new PathGrid(world, PROTOTIPO.bounds);
+
+function town(at: Partial<Suspect>) {
+  const npcs = new NpcManager();
+  let list: Vehicle[] = [];
+  const log = { arrest: 0, crashes: 0, honks: 0 };
+  const traffic: Traffic = new Traffic(PROTOTIPO.traffic, PROTOTIPO.roads, world, () => list, {
+    honk: () => { log.honks += 1; },
+    bail: () => {},
+    struck: (hits) => { for (const h of hits) if (h.who.id !== -1) npcs.shove(h.who as never, h.vx * 0.05, h.vz * 0.05, world); },
+    crashed: () => { log.crashes += 1; },
+    hidden: () => true,
+    renew: (car, to) => { car.renew(to); car.settle(world); },
+  }, 9, undefined, 3);
+  const patrols = new Patrols(traffic, PROTOTIPO.roads, {
+    landed: (a) => npcs.adopt(a), gone: (a) => npcs.remove(a), hidden: () => true,
+  });
+  const force = new PoliceForce(npcs, grid, PROTOTIPO.policeEntries, {
+    sees: () => true, shoot: () => {}, warn: () => {}, aboard: () => patrols.aboard, ride: (a) => patrols.ride(a), embark: (a) => patrols.embark(a), motorised: () => true,
+  });
+  const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: false, alive: true, ...at };
+  const crowdWorld = footCollisionWorld(world, () => list, (car) => Math.abs(car.speed) < 0.5);
+  const run = (seconds: number, level: number, each?: (t: number) => void): void => {
+    for (let t = 0; t < seconds; t += DT) {
+      each?.(t);
+      list = traffic.cars.filter((c) => c.out).map((c) => c.car);
+      grid.obstacles = list.filter((c) => Math.abs(c.speed) < 0.5);
+      if (force.update(DT, level, suspect).arrest) log.arrest += 1;
+      patrols.update(DT, level, suspect, force.lastSeen);
+      traffic.update(DT, 12, npcs.agents, { x: suspect.x, z: suspect.z, onFoot: !suspect.inCar, aiming: false, dirX: 0, dirZ: 1 });
+      npcs.update(DT, crowdWorld, suspect.x, suspect.z);
+    }
+  };
+  const out = (): number => patrols.units.filter((u) => u.t.out).length;
+  return { npcs, traffic, patrols, force, suspect, run, log, out };
+}
+
+describe('coches patrulla', () => {
+  it('el camino lleva al sitio por el lado corto', () => {
+    for (const to of [{ x: 10, z: 40 }, { x: -19, z: 3 }, { x: 0, z: 16 }]) {
+      const route = new Route(PROTOTIPO.roads, 0, Math.random);
+      const goal = nearestOnRoad(PROTOTIPO.roads, to);
+      route.head(goal);
+      const seen = [route.link];
+      while (route.link !== goal.link && seen.length < 8) {
+        const { to: node } = PROTOTIPO.roads.links[route.link]!;
+        route.advance(PROTOTIPO.roads.nodes[node]!, 1);
+        seen.push(route.link);
+      }
+      expect(seen.length).toBeLessThan(5);
+    }
+  });
+
+  it('en calma uno hace la ronda sin sirena y sin chocar', () => {
+    const s = town({ x: 6, z: 25 });
+    s.run(60, 0);
+    expect(s.out()).toBe(1);
+    expect(s.patrols.aboard.length).toBe(2);
+    expect(s.patrols.units.some((u) => u.t.siren)).toBe(false);
+    expect(s.log.crashes).toBe(0);
+  });
+
+  it('acuden, bajan los agentes, detienen y luego vuelven al coche', () => {
+    const s = town({ x: 0, z: 32 });
+    s.run(5, 0);
+    let landed = 0;
+    s.run(40, 2, () => { landed = Math.max(landed, s.force.officers.length); });
+    expect(landed).toBe(2);
+    expect(s.log.arrest).toBeGreaterThan(0);
+    s.run(40, 0);
+    expect(s.force.officers.length).toBe(0);
+    expect(s.patrols.aboard.length).toBe(2);
+    expect(s.patrols.units.some((u) => u.t.car.beacons)).toBe(false);
+  });
+
+  it('con más nivel llegan más coches y siguen a quien huye en coche', () => {
+    const s = town({ x: 19.6, z: 0, inCar: true, speed: 6 });
+    s.run(4, 0);
+    let near = Infinity;
+    // Da vueltas al circuito a 6 m/s.
+    const { nodes } = PROTOTIPO.roads;
+    const loop = [nodes[0]!, nodes[1]!, nodes[2]!, nodes[4]!, nodes[5]!, nodes[3]!];
+    let leg = 1;
+    let done = 0;
+    s.run(60, 5, (t) => {
+      const a = loop[leg]!;
+      const b = loop[(leg + 1) % loop.length]!;
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      done += 6 * DT;
+      if (done > length) { done = 0; leg = (leg + 1) % loop.length; }
+      s.suspect.x = a.x + ((b.x - a.x) * done) / length;
+      s.suspect.z = a.z + ((b.z - a.z) * done) / length;
+      if (t > 15) for (const u of s.patrols.units) if (u.t.out) near = Math.min(near, Math.hypot(u.t.car.x - s.suspect.x, u.t.car.z - s.suspect.z));
+    });
+    expect(s.out()).toBe(3);
+    expect(near).toBeLessThan(9);
+    // Al volver la calma sobran dos.
+    s.suspect.inCar = false;
+    s.run(30, 0);
+    expect(s.out()).toBe(1);
+  });
+});

@@ -4,8 +4,9 @@ import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, worldToLocal } from './building';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, addLamp, gatheringSolids, type Solid } from './structures';
+import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
-import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
+import type { NpcSpawn, PickupSpawn, SurfaceDef, SurfaceKind, ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
 import { dataTexture } from '../render/textures';
 
@@ -78,6 +79,16 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
     addGathering(statics, mats, g, y);
     solids.push(...gatheringSolids(g, y));
   }
+  for (const g of zone.garages.filter((d) => mine(d.bay))) {
+    const y = terrain.heightAt(g.bay.x, g.bay.z);
+    addGarage(statics, mats, g, y);
+    solids.push(...garageSolids(g, y));
+  }
+  for (const d of zone.dealers.filter((o) => mine(o.desk))) {
+    const y = terrain.heightAt(d.desk.x, d.desk.z);
+    addDealer(statics, mats, d, y);
+    solids.push(...dealerSolids(d, y));
+  }
   for (const item of occluders) solids.push(...item.solids);
   bakeMetricUv(statics);
   mergeStatic(statics);
@@ -97,9 +108,12 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
 
 /** Pavimento en un punto: gana el último polígono que lo contiene. */
 export function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
-  let kind: SurfaceKind = 'soil';
-  for (const s of zone.surfaces) if (pointInPolygon(x, z, s.poly)) kind = s.kind;
-  return kind;
+  return kindAt(zone.surfaces, x, z);
+}
+
+function kindAt(surfaces: readonly SurfaceDef[], x: number, z: number): SurfaceKind {
+  for (let i = surfaces.length - 1; i >= 0; i -= 1) if (pointInPolygon(x, z, surfaces[i]!.poly)) return surfaces[i]!.kind;
+  return 'soil';
 }
 
 function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
@@ -125,10 +139,16 @@ const MASK = 256;
 
 /** Reparto de pavimentos del chunk: R losas, G acera, B adoquín, A bordillo, o albero si no hay pavimento. */
 function surfaceMask(ox: number, oz: number, zone: ZoneDef): THREE.Texture {
+  // Solo los pavimentos que tocan este chunk.
+  const near = zone.surfaces.filter(({ poly }) => {
+    const xs = poly.map((p) => p.x);
+    const zs = poly.map((p) => p.z);
+    return Math.min(...xs) < ox + CHUNK_M && Math.max(...xs) > ox && Math.min(...zs) < oz + CHUNK_M && Math.max(...zs) > oz;
+  });
   const kinds: SurfaceKind[] = new Array(MASK * MASK);
   for (let j = 0; j < MASK; j += 1) {
     for (let i = 0; i < MASK; i += 1) {
-      kinds[j * MASK + i] = surfaceAt(zone, ox + ((i + 0.5) / MASK) * CHUNK_M, oz + ((j + 0.5) / MASK) * CHUNK_M);
+      kinds[j * MASK + i] = kindAt(near, ox + ((i + 0.5) / MASK) * CHUNK_M, oz + ((j + 0.5) / MASK) * CHUNK_M);
     }
   }
   const data = new Uint8Array(MASK * MASK * 4);

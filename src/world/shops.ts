@@ -1,7 +1,9 @@
 /** Locales con mostrador. La distribución es la misma y cambian el género y el amueblado. */
-export type ShopKind = 'gunshop' | 'store' | 'bar';
+export type ShopKind = 'gunshop' | 'store' | 'bar' | 'clothes' | 'barber';
 
-export const isShop = (kind: string | undefined): kind is ShopKind => kind === 'gunshop' || kind === 'store' || kind === 'bar';
+const KINDS: readonly string[] = ['gunshop', 'store', 'bar', 'clothes', 'barber'] satisfies ShopKind[];
+
+export const isShop = (kind: string | undefined): kind is ShopKind => kind !== undefined && KINDS.includes(kind);
 
 /**
  * Medidas del local respecto a la esquina (x0, z0) de su edificio, para que

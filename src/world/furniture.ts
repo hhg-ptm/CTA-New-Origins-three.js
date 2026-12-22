@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, WALL_THICK } from '../config';
 import { mulberry32, pick } from '../core/rng';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { roundedBox } from '../render/roundedBox';
 import type { Materials } from '../render/materials';
 import type { AbRect, BuildingDef, StairSpec } from './building';
 import { SHOP_COUNTER } from './shops';
@@ -160,6 +160,32 @@ export function furnishFloor(
       g.rotation.y = Math.PI;
       buildPictures(g, mats, 3);
     }, eastRoom);
+  } else if (floor === 0 && def.kind === 'clothes') {
+    // --------------------------------------------------------- Ropa
+    counter((g) => buildClothesCounter(g, mats));
+    commit(X0 + 1.95, Z0 + 3.95, 2.2, 1.6, false, (g) => buildRug(g, mats, 2.2, 1.6, 0x4a4560), westRoom);
+    commit(X0 + 0.3, Z0 + 3.97, 0.5, 1.8, true, (g) => buildRail(g, mats, 1.8, 0), westRoom);
+    commit(westMaxX - 0.32, Z1 - 0.55, 0.5, 0.5, true, (g) => buildMannequin(g, mats, 0x9a4a3c, 0x2f3138), westRoom);
+    commit(X1 - 0.07, Z0 + 3.62, 0.08, 0.8, false, (g) => buildMirror(g, mats), eastRoom);
+    commit((eastMinX + X1) / 2, Z0 + 1.5, 2.0, 2.4, false, (g) => buildRug(g, mats, 2.0, 2.4, 0x7a4a42), eastRoom);
+    commit(X1 - 0.3, Z0 + 1.6, 0.5, 2.4, true, (g) => buildRail(g, mats, 2.4, 3), eastRoom);
+    commit(eastMinX + 0.74, Z0 + 1.9, 0.76, 1.1, true, (g) => {
+      g.rotation.y = Math.PI / 2;
+      buildFoldedTable(g, mats);
+    }, eastRoom);
+    commit(X1 - 0.5, Z1 - 0.55, 0.95, 1.0, true, (g) => buildFittingRoom(g, mats), eastRoom);
+    commit(eastMinX + 0.42, Z1 - 0.55, 0.5, 0.5, true, (g) => buildMannequin(g, mats, 0x34495c, 0x6b6558), eastRoom);
+  } else if (floor === 0 && def.kind === 'barber') {
+    // --------------------------------------------------------- Peluquería
+    counter((g) => buildCounter(g, mats, false));
+    commit(X0 + 0.26, Z0 + 4.0, 0.44, 1.7, true, (g) => buildWaitingBench(g, mats), westRoom);
+    commit(westMaxX - 0.09, Z1 - 1.0, 0.06, 1.0, false, (g) => buildWallPoster(g, mats, 0x2e5a7a), westRoom);
+    for (const z of [Z0 + 0.74, Z0 + 2.12]) {
+      commit(X1 - 0.24, z, 0.42, 1.25, true, (g) => buildBarberStation(g, mats), eastRoom);
+      commit(X1 - 1.15, z, 0.72, 0.72, true, (g) => buildBarberChair(g, mats), eastRoom);
+    }
+    commit(X1 - 0.42, Z1 - 0.62, 0.62, 0.8, true, (g) => buildWashBasin(g, mats), eastRoom);
+    commit(eastMinX + 0.36, Z1 - 0.5, 0.42, 0.42, true, (g) => buildPlant(g, mats), eastRoom);
   } else if (floor === 0 && def.kind === 'gunshop') {
     // --------------------------------------------------------- Armería
     // Mostrador con vitrina frente a la puerta; el armero atiende detrás.
@@ -268,6 +294,121 @@ export function furnishFloor(
   // Asegurar que la altura máxima de muebles no supere una planta.
   void FLOOR_M;
   return placed.filter((p) => p.solid).map((p) => p.rect);
+}
+
+// ------------------------------------------------- ropa y peluquería
+
+const FABRICS = [0x9a4a3c, 0x34495c, 0xe2ddd0, 0x5b7a4e, 0xc9a13f, 0x5d5474, 0x2f3138, 0x8c3f45, 0x6f8a8c] as const;
+
+function buildClothesCounter(g: THREE.Group, mats: Materials): void {
+  const { w, d } = SHOP_COUNTER;
+  const wood = mats.timber(0xb08a5e);
+  box(g, w - 0.04, 0.9, d - 0.06, 0, 0.46, 0, mats.solid(0xe6e0d2, 0.7));
+  for (let i = 0; i < 7; i += 1) box(g, 0.05, 0.8, 0.02, -w / 2 + 0.25 + i * 0.35, 0.46, d / 2 - 0.025, wood);
+  box(g, w, 0.06, d + 0.06, 0, 0.96, 0, wood);
+  box(g, 0.34, 0.16, 0.32, 0.95, 1.07, 0, mats.solid(0x2f3338, 0.6));
+  box(g, 0.3, 0.13, 0.05, 0.95, 1.2, 0.08, mats.solid(0x3d4248, 0.5)).rotation.x = -0.35;
+  for (let i = 0; i < 4; i += 1) box(g, 0.36, 0.05, 0.3, -0.75, 1.02 + i * 0.05, 0, mats.cloth(FABRICS[i * 2]!));
+  box(g, 0.2, 0.28, 0.1, 0.1, 1.13, 0, mats.solid(0x9b3f2c, 0.8));
+}
+
+/** Barra con prendas colgadas; va a lo largo de Z. */
+function buildRail(g: THREE.Group, mats: Materials, length: number, seed: number): void {
+  const metal = mats.solid(0x9ea3a5, 0.3, 0.8);
+  for (const z of [-length / 2 + 0.05, length / 2 - 0.05]) {
+    box(g, 0.04, 1.6, 0.04, 0, 0.8, z, metal);
+    box(g, 0.44, 0.04, 0.06, 0, 0.03, z, metal);
+  }
+  box(g, 0.035, 0.035, length - 0.08, 0, 1.6, 0, metal);
+  const count = Math.floor((length - 0.3) / 0.095);
+  for (let i = 0; i < count; i += 1) {
+    const z = -length / 2 + 0.18 + i * 0.095;
+    const cloth = mats.cloth(FABRICS[(Math.floor(i / 3) * 2 + seed) % FABRICS.length]!);
+    const long = i % 7 < 4 ? 0.68 : 0.95;
+    box(g, 0.02, 0.09, 0.012, 0, 1.55, z, metal);
+    box(g, 0.4, long - 0.08, 0.055, 0, 1.44 - long / 2, z, cloth);
+    box(g, 0.28, 0.1, 0.05, 0, 1.46, z, cloth);
+  }
+}
+
+function buildMannequin(g: THREE.Group, mats: Materials, top: number, bottom: number): void {
+  const skin = mats.solid(0xe9e2d4, 0.5);
+  const shirt = mats.cloth(top);
+  const pants = mats.cloth(bottom);
+  lathe(g, mats.solid(0x3a3d40, 0.4, 0.6), [[0, 0], [0.2, 0], [0.2, 0.02], [0, 0.03]], 0, 0, 0);
+  for (const s of [-1, 1]) {
+    lathe(g, pants, [[0.05, 0.04], [0.065, 0.1], [0.075, 0.5], [0.095, 0.82], [0.03, 0.9]], 0, 0, s * 0.09);
+    const arm = lathe(g, shirt, [[0.03, 0], [0.042, 0.05], [0.055, 0.5], [0.02, 0.56]], 0, 0.84, s * 0.27);
+    arm.rotation.x = -s * 0.12;
+  }
+  const torso = lathe(g, shirt, [[0, 0], [0.15, 0], [0.15, 0.12], [0.19, 0.42], [0.17, 0.54], [0.06, 0.6]], 0, 0.84, 0);
+  torso.scale.set(0.68, 1, 1.1);
+  lathe(g, skin, [[0.05, 0], [0.048, 0.1], [0.085, 0.17], [0.095, 0.27], [0.06, 0.37], [0, 0.39]], 0, 1.4, 0);
+}
+
+function buildMirror(g: THREE.Group, mats: Materials): void {
+  box(g, 0.04, 1.8, 0.8, 0, 1, 0, mats.timber(0x6a4a30));
+  box(g, 0.02, 1.68, 0.68, -0.02, 1, 0, mats.solid(0xc3d2d8, 0.06, 0.9));
+}
+
+function buildFoldedTable(g: THREE.Group, mats: Materials): void {
+  const wood = mats.timber(0x9a7443);
+  box(g, 1.1, 0.05, 0.8, 0, 0.72, 0, wood);
+  for (const x of [-0.48, 0.48]) for (const z of [-0.33, 0.33]) box(g, 0.06, 0.7, 0.06, x, 0.35, z, wood);
+  for (let i = 0; i < 6; i += 1) {
+    for (let k = 0; k < 2 + (i % 3); k += 1) box(g, 0.28, 0.045, 0.3, -0.35 + (i % 3) * 0.35, 0.77 + k * 0.046, i < 3 ? -0.19 : 0.19, mats.cloth(FABRICS[(i * 2 + k) % FABRICS.length]!));
+  }
+}
+
+/** Probador: tres tabiques y una cortina a medio correr. */
+function buildFittingRoom(g: THREE.Group, mats: Materials): void {
+  const wood = mats.timber(0x8a6a45);
+  box(g, 0.04, 2.05, 1, 0.45, 1.02, 0, wood);
+  for (const z of [-0.48, 0.48]) box(g, 0.94, 2.05, 0.04, 0, 1.02, z, wood);
+  box(g, 0.03, 0.03, 0.96, -0.46, 1.98, 0, mats.solid(0xb4b8ba, 0.28, 0.85));
+  for (let i = 0; i < 6; i += 1) box(g, 0.05, 1.8, 0.09, -0.46 + (i % 2) * 0.03, 1.05, -0.42 + i * 0.09, mats.cloth(0x7a2f33));
+}
+
+function buildWaitingBench(g: THREE.Group, mats: Materials): void {
+  const seat = mats.cloth(0x7a3530);
+  const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
+  for (const z of [-0.55, 0, 0.55]) {
+    box(g, 0.42, 0.08, 0.48, 0, 0.44, z, seat);
+    box(g, 0.06, 0.42, 0.48, -0.2, 0.74, z, seat);
+  }
+  for (const z of [-0.78, 0.78]) box(g, 0.36, 0.42, 0.04, 0, 0.21, z, metal);
+}
+
+/** Espejo con balda de productos; el frente mira a −X. */
+function buildBarberStation(g: THREE.Group, mats: Materials): void {
+  const wood = mats.timber(0x5e4028);
+  box(g, 0.04, 1.2, 1.1, 0.19, 1.55, 0, wood);
+  box(g, 0.02, 1.08, 0.98, 0.165, 1.55, 0, mats.solid(0xc3d2d8, 0.06, 0.9));
+  box(g, 0.4, 0.06, 1.25, 0, 0.88, 0, mats.surface('granite'));
+  box(g, 0.34, 0.5, 1.15, 0.03, 0.6, 0, wood);
+  for (let i = 0; i < 7; i += 1) lathe(g, mats.solid(GOODS[i]!, 0.3), [[0, 0], [0.03, 0], [0.03, 0.11 + (i % 3) * 0.03], [0.012, 0.15 + (i % 3) * 0.03], [0, 0.16 + (i % 3) * 0.03]], 0.08, 0.91, -0.48 + i * 0.16);
+}
+
+/** Sillón de barbero mirando al espejo (+X). */
+function buildBarberChair(g: THREE.Group, mats: Materials): void {
+  const leather = mats.solid(0x7a2a26, 0.45);
+  const metal = mats.solid(0xc4c8ca, 0.22, 0.9);
+  lathe(g, metal, [[0, 0], [0.3, 0], [0.3, 0.03], [0.06, 0.07], [0.05, 0.42], [0, 0.42]], 0, 0, 0);
+  box(g, 0.52, 0.12, 0.5, 0, 0.5, 0, leather);
+  box(g, 0.12, 0.6, 0.48, -0.27, 0.84, 0, leather).rotation.z = 0.14;
+  box(g, 0.1, 0.17, 0.26, -0.35, 1.24, 0, leather).rotation.z = 0.14;
+  for (const z of [-0.3, 0.3]) {
+    box(g, 0.42, 0.06, 0.08, 0, 0.74, z, leather);
+    box(g, 0.04, 0.24, 0.04, 0.1, 0.62, z, metal);
+  }
+  box(g, 0.2, 0.03, 0.36, 0.42, 0.2, 0, metal);
+}
+
+function buildWashBasin(g: THREE.Group, mats: Materials): void {
+  const china = mats.solid(0xf1eee6, 0.2);
+  box(g, 0.5, 0.75, 0.6, 0, 0.38, 0, mats.solid(0x33383c, 0.6));
+  lathe(g, china, [[0.1, 0], [0.26, 0.14], [0.28, 0.18], [0.24, 0.18], [0.08, 0.04], [0, 0.04]], 0, 0.75, 0);
+  box(g, 0.04, 0.22, 0.04, 0.24, 1, 0, mats.solid(0xc4c8ca, 0.2, 0.9));
 }
 
 // ------------------------------------------------------------- armería
@@ -525,7 +666,7 @@ function box(
 ): THREE.Mesh {
   // Cantos suaves: ningún mueble tiene aristas vivas.
   const radius = Math.min(0.03, Math.min(w, h, d) * 0.3);
-  const geometry = Math.min(w, h, d) < 0.03 ? new THREE.BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, radius);
+  const geometry = Math.min(w, h, d) < 0.03 ? new THREE.BoxGeometry(w, h, d) : roundedBox(w, h, d, 2, radius);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(x, y, z);
   parent.add(mesh);
@@ -543,7 +684,7 @@ function buildRug(g: THREE.Group, mats: Materials, w: number, d: number, color: 
 
 /** Pieza blanda: caja muy redondeada. */
 function cushion(g: THREE.Group, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, Math.min(w, h, d) * 0.42), mat);
+  const mesh = new THREE.Mesh(roundedBox(w, h, d, 4, Math.min(w, h, d) * 0.42), mat);
   mesh.position.set(x, y, z);
   g.add(mesh);
   return mesh;
@@ -718,7 +859,7 @@ function buildFridge(g: THREE.Group, mats: Materials): void {
 }
 
 function cushionless(g: THREE.Group, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
-  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(0.05, Math.min(w, h, d) * 0.45)), mat);
+  const mesh = new THREE.Mesh(roundedBox(w, h, d, 3, Math.min(0.05, Math.min(w, h, d) * 0.45)), mat);
   mesh.position.set(x, y, z);
   g.add(mesh);
 }

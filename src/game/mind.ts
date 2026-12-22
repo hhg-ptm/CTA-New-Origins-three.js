@@ -81,6 +81,8 @@ export type Act =
 const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 'call', 'getaway']);
 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
+/** Segundos que un vecino deja el coche aparcado antes de ir a por él pase lo que pase. */
+const CAR_PATIENCE = 130;
 const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'gather', 'board', 'care']);
 
 /** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
@@ -1238,6 +1240,8 @@ export class Crowd {
       this.notice(m, p, dist);
     }
     this.feel(m, p, dist);
+    // Con el coche mucho rato parado, deja la charla o el banco y se va a por él.
+    if (a.car && m.carIdle > CAR_PATIENCE && ROUTINE.has(m.act) && m.act !== 'board' && m.act !== 'care' && this.garage?.usable(a.car) && gap(a.car, a) < 60) this.start(m, 'board', 60);
     if (m.mustCall && this.incidents.length === 0) m.mustCall = false;
     // Lo ha visto sin asustarse: se aparta un poco y llama igualmente.
     if (m.mustCall && ROUTINE.has(m.act) && m.posing === undefined) {

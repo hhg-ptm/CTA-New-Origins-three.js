@@ -6,6 +6,29 @@ export interface RoadNet {
   links: readonly { from: number; to: number; /** Velocidad en m/s. */ speed?: number }[];
 }
 
+/** Punto de la calzada más cercano a un sitio. */
+export interface OnRoad extends Vec2 {
+  link: number;
+  along: number;
+  /** Metros desde el sitio. */
+  off: number;
+}
+
+export function nearestOnRoad(net: RoadNet, at: Vec2): OnRoad {
+  let best: OnRoad = { x: at.x, z: at.z, link: 0, along: 0, off: Infinity };
+  net.links.forEach(({ from, to }, link) => {
+    const a = net.nodes[from]!;
+    const b = net.nodes[to]!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const along = Math.min(length, Math.max(0, ((at.x - a.x) * (b.x - a.x) + (at.z - a.z) * (b.z - a.z)) / length));
+    const x = a.x + ((b.x - a.x) * along) / length;
+    const z = a.z + ((b.z - a.z) * along) / length;
+    const off = Math.hypot(at.x - x, at.z - z);
+    if (off < best.off) best = { x, z, link, along, off };
+  });
+  return best;
+}
+
 /** Metros antes y después de un cruce en los que se traza la curva. */
 const ROUNDING = 5.5;
 
@@ -18,6 +41,9 @@ export class Route {
 
   /** El tramo que acaba de dejar: la curva de salida aún depende de él. */
   private last: number | undefined;
+
+  /** Adónde va; sin destino, en cada cruce decide al azar. */
+  private target: OnRoad | null = null;
 
   constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number) {
     this.links = [link];
@@ -50,8 +76,34 @@ export class Route {
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
       const from = onward.length > 0 ? onward : exits;
       if (from.length === 0) return;
-      this.links.push(from[Math.floor(this.pick() * from.length)]!);
+      this.links.push(this.target ? this.shortest(exits, this.target) : from[Math.floor(this.pick() * from.length)]!);
     }
+  }
+
+  /** Salida que antes llega al destino. */
+  private shortest(exits: readonly number[], target: OnRoad): number {
+    // Coste de llegar desde el principio de cada tramo, relajando hasta que no mejore.
+    const cost = this.net.links.map((_, i) => (i === target.link ? target.along : Infinity));
+    for (let changed = true; changed;) {
+      changed = false;
+      this.net.links.forEach((l, i) => {
+        const next = Math.min(...this.net.links.flatMap((o, k) => (o.from === l.to ? [cost[k]!] : [])), Infinity) + this.length(i);
+        if (next < cost[i]! - 1e-6) {
+          cost[i] = next;
+          changed = true;
+        }
+      });
+    }
+    return exits.reduce((a, b) => (cost[b]! < cost[a]! ? b : a));
+  }
+
+  /** Va hacia un sitio, o sin rumbo con `null`. Los cruces que ya tiene encima no cambian. */
+  head(to: OnRoad | null): void {
+    if (!to && !this.target) return;
+    this.target = to;
+    if (!to) return;
+    this.links.length = Math.min(this.links.length, this.length() - this.along < 9 ? 2 : 1);
+    this.extend();
   }
 
   /** Avanza hasta la altura a la que está el coche; `ahead` da algo de margen en los cruces (−∞ no cambia de tramo). */

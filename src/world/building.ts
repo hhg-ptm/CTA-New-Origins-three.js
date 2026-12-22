@@ -5,6 +5,7 @@ import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import { furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
+import { shopSignTexture } from '../render/signs';
 import { isShop, type ShopKind } from './shops';
 
 /**
@@ -42,6 +43,9 @@ export interface BuildingDef {
   /** Nombre visible del local (p. ej. «Armería»). */
   name?: string;
 }
+
+/** Color del toldo de cada local. */
+const AWNINGS: Record<string, number> = { bar: 0x8c3a30, clothes: 0x5a3f6b, barber: 0x2f5a7a };
 
 /** Pasa un punto de la huella sin girar a coordenadas de mundo. */
 export function localToWorld(def: BuildingDef, x: number, z: number): Vec2 {
@@ -906,6 +910,7 @@ export class Building {
     }
 
     if (this.def.kind !== 'gunshop') this.buildAwning(parent);
+    if (this.def.kind === 'barber') this.buildBarberPole();
 
     const texture = shopSignTexture(label);
     if (texture) {
@@ -918,9 +923,30 @@ export class Building {
     }
   }
 
+  /** Cilindro de barbero junto a la puerta. */
+  private buildBarberPole(): void {
+    const at = new THREE.Group();
+    at.position.set(this.X0 + 0.55, 1.62, this.Z1 + FACE + 0.16);
+    const cap = this.mats.solid(0xc4c8ca, 0.22, 0.9);
+    const colors = [0xf1eee6, 0xb5302a, 0xf1eee6, 0x2b4f8c].map((c) => this.mats.solid(c, 0.4));
+    for (let i = 0; i < 12; i += 1) {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 14), colors[i % 4]!);
+      ring.position.y = -0.33 + i * 0.06;
+      ring.rotation.z = 0.22;
+      at.add(ring);
+    }
+    for (const y of [-0.42, 0.42]) {
+      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10), cap);
+      lid.position.y = y;
+      at.add(lid);
+    }
+    for (const mesh of at.children) mesh.castShadow = true;
+    (this.floors[0]?.group ?? this.root).add(at);
+  }
+
   /** Toldo de rayas sobre la puerta y el escaparate. */
   private buildAwning(parent: THREE.Object3D): void {
-    const stripes = [this.mats.cloth(this.def.kind === 'bar' ? 0x8c3a30 : 0x3f6b4e), this.mats.cloth(0xe9e0cb)];
+    const stripes = [this.mats.cloth(AWNINGS[this.def.kind ?? ''] ?? 0x3f6b4e), this.mats.cloth(0xe9e0cb)];
     const w = this.X1 - this.X0 - 0.7;
     const count = Math.round(w / 0.32);
     const z = this.Z1 + FACE;
@@ -1028,33 +1054,6 @@ export class Building {
     parent.add(mesh);
     return mesh;
   }
-}
-
-/**
- * Rótulo pintado en canvas para el letrero de la tienda. En entornos sin DOM
- * (tests de Node) devuelve `null` y el edificio conserva solo el tablero.
- */
-function shopSignTexture(label: string): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 112;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#14181c';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.strokeStyle = '#d9a441';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
-  ctx.fillStyle = '#f2c45a';
-  ctx.font = 'bold 70px Georgia, "Times New Roman", serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 4);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
 }
 
 /** Rectángulo grande menos un agujero (hasta 4 piezas). */

@@ -1,5 +1,6 @@
 import { FLOOR_M } from '../config';
 import type { Gesture } from '../core/gesture';
+import type { Trade } from '../world/zone';
 import type { Vehicle } from './vehicle';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 
@@ -52,6 +53,10 @@ export interface NpcAgent {
   strikes?: number;
   /** Coche que conduce: va sentado al volante. */
   seat?: Vehicle | undefined;
+  /** Oficio de quien atiende un negocio. */
+  trade?: Trade;
+  /** Va en el asiento de al lado. */
+  mate?: boolean | undefined;
   /** Coche propio, lo lleve puesto o no. */
   car?: Vehicle | undefined;
   /** Reloj común de un grupo: quienes hacen el mismo gesto van a la vez. */
@@ -141,11 +146,13 @@ export class NpcManager {
     speed: number;
     waypoints: Waypoint[];
     floor?: number;
+    trade?: Trade;
   }[]): void {
     for (const agent of this.agents) agent.active = agent.temporary === true || (agent.resident === true && agent.away !== true);
     for (const spawn of spawns) {
       let agent = this.byId.get(spawn.id);
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
+      if (spawn.trade) agent.trade = spawn.trade;
       agent.floor = spawn.floor ?? 0;
       agent.active = agent.away !== true;
     }
@@ -180,7 +187,10 @@ export class NpcManager {
   /** Repone a todos los caídos (tras una detención o el hospital). */
   replaceFallen(): void {
     for (const a of [...this.agents]) {
-      if (a.temporary) this.remove(a);
+      if (a.temporary) {
+        a.active = false;
+        this.remove(a);
+      }
       else if (!a.alive) this.replace(a);
     }
   }
