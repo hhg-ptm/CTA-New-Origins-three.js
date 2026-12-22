@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { FLOOR_M } from '../config';
 import type { Materials } from '../render/materials';
+import { legPose, stepLength } from '../core/gait';
 import type { NpcAgent } from './npc';
 
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
@@ -32,7 +33,7 @@ const CIVILIANS: readonly Look[] = [
 ];
 const POLICE: Look = { top: 0x24479c, shirt: 0x9db8ee, pants: 0x1a2650, hair: 0x14100e, skin: 0xe0c0a8, cap: 0x172a63, width: 1.06, height: 1.04 };
 const CLERK: Look = { top: 0x8a6a48, shirt: 0xc8b890, pants: 0x34302c, hair: 0x6f6a64, skin: 0xf4dccc, beard: true, apron: true, width: 1.16, height: 0.99 };
-const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight'] as const;
+const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight'] as const;
 
 interface NpcVisual {
   root: THREE.Group;
@@ -40,6 +41,7 @@ interface NpcVisual {
   legR: THREE.Group;
   /** Figura de cajas, visible solo mientras no haya modelo. */
   boxes: THREE.Object3D[];
+  body?: THREE.Object3D;
   bones: Map<string, { node: THREE.Object3D; rest: THREE.Quaternion }>;
   healthBar: THREE.Group;
   healthFill: THREE.Mesh;
@@ -108,20 +110,27 @@ export class NpcView {
       extra(look.cap, 0.2, 0.025, 0.11, 1.81, -0.17);
     }
     if (look.apron) extra(0x23262a, 0.3, 0.52, 0.03, 0.95, -0.17);
+    visual.body = body;
     visual.root.add(body);
   }
 
   private pose(visual: NpcVisual, swing: number): void {
-    const stride = swing === 0 ? 0 : 0.7;
+    // Parado: piernas rectas.
+    const amp = swing === 0 ? 0 : 0.45;
+    const left = legPose(visual.phase, amp);
+    const right = legPose(visual.phase + Math.PI, amp);
     const set = (name: string, x: number): void => {
       const bone = visual.bones.get(name);
       if (bone) bone.node.quaternion.copy(bone.rest).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), x));
     };
-    set('LegLeft', swing);
-    set('LegRight', -swing);
-    // Flexiona la pierna que avanza; el giro negativo lleva el pie hacia atrás.
-    set('KneeLeft', -Math.max(0, Math.cos(visual.phase)) * stride);
-    set('KneeRight', -Math.max(0, -Math.cos(visual.phase)) * stride);
+    set('LegLeft', left.hip);
+    set('LegRight', right.hip);
+    set('KneeLeft', left.knee);
+    set('KneeRight', right.knee);
+    set('FootLeft', left.foot);
+    set('FootRight', right.foot);
+    const body = visual.body;
+    if (body) body.position.y = -left.drop * body.scale.y;
     set('ArmLeft', -swing * 0.8);
     set('ArmRight', swing * 0.8);
     set('ElbowLeft', 0.2);
@@ -165,7 +174,7 @@ export class NpcView {
       if (dist > 1e-4) {
         visual.root.rotation.y = Math.atan2(dx, dz);
         // Fase según la distancia recorrida (paso de ~0,65 m) para que no patinen.
-        visual.phase += (dist * Math.PI) / 0.65;
+        visual.phase += (dist * Math.PI) / stepLength(0.45);
         const swing = Math.sin(visual.phase) * 0.45;
         visual.legL.rotation.x = swing;
         visual.legR.rotation.x = -swing;

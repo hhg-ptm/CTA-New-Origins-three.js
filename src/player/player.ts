@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
+import { legPose, stepLength } from '../core/gait';
 import type { Materials } from '../render/materials';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
@@ -26,12 +27,12 @@ export interface CollisionWorld {
 /**
  * Superviviente low-poly original, con volúmenes orgánicos y silueta articulada.
  */
-const LEG_M = 0.75;
 const strideAngle = (speed: number): number => 0.3 + Math.min(1, speed / PLAYER.run) * 0.55;
 /** Centro de la mano derecha en la pose de reposo del GLB. */
 const HAND_REST = new THREE.Vector3(0.232, 0.8, -0.05);
 
 export class Player {
+  private model: THREE.Object3D | null = null;
   private readonly handLocal = new THREE.Vector3();
   readonly root = new THREE.Group();
   readonly position = new THREE.Vector3();
@@ -199,6 +200,7 @@ export class Player {
   attachModel(model: THREE.Group, mats: Materials): void {
     for (const child of this.root.children) child.visible = false;
     model.name = 'blender-survivor';
+    this.model = model;
     model.traverse((node) => {
       if (node instanceof THREE.Mesh) {
         node.castShadow = true;
@@ -422,7 +424,7 @@ export class Player {
       // El modelo de Blender mira hacia -Z en local.
       // Un paso (media fase) avanza lo mismo que abren las piernas: así no patinan.
       const speed = this.velocity.length();
-      const step = 2 * LEG_M * Math.sin(strideAngle(speed));
+      const step = stepLength(strideAngle(speed));
       this.phase += (frameDt * speed * Math.PI) / step;
     } else {
       this.phase += frameDt * 1.4;
@@ -489,17 +491,20 @@ export class Player {
       0,
       moving ? Math.sin(this.phase * 0.5) * 0.025 : 0,
     );
-    this.poseRig('LegLeft', Math.sin(this.phase) * swing);
-    this.poseRig('LegRight', -Math.sin(this.phase) * swing);
+    const left = legPose(this.phase, swing);
+    const right = legPose(this.phase + Math.PI, swing);
+    this.poseRig('LegLeft', left.hip);
+    this.poseRig('LegRight', right.hip);
     this.poseRig('ArmLeft', -Math.sin(this.phase) * swing * 0.9);
     const attackSwing = this.attackTime > 0 ? Math.sin((1 - this.attackTime / 0.28) * Math.PI) * 1.1 : 0;
     this.poseRig('ArmRight', Math.sin(this.phase) * swing * 0.9 - attackSwing);
     this.poseRig('ElbowLeft', 0.12 + Math.max(0, -Math.sin(this.phase)) * (0.18 + pace * 0.3));
     this.poseRig('ElbowRight', 0.12 + Math.max(0, Math.sin(this.phase)) * (0.18 + pace * 0.3));
-    this.poseRig('KneeLeft', -Math.max(0, Math.cos(this.phase)) * (0.18 + pace * 0.46));
-    this.poseRig('KneeRight', -Math.max(0, -Math.cos(this.phase)) * (0.18 + pace * 0.46));
-    this.poseRig('FootLeft', -Math.max(0, Math.sin(this.phase)) * 0.12);
-    this.poseRig('FootRight', -Math.max(0, -Math.sin(this.phase)) * 0.12);
+    this.poseRig('KneeLeft', left.knee);
+    this.poseRig('KneeRight', right.knee);
+    this.poseRig('FootLeft', left.foot);
+    this.poseRig('FootRight', right.foot);
+    if (this.model) this.model.position.y = -left.drop;
     this.poseRig('Hips', 0, 0, moving ? Math.sin(this.phase * 0.5) * 0.018 : 0);
 
     // Pose del arma equipada: apuntar, listo, disparo o golpe cuerpo a cuerpo.
