@@ -45,6 +45,12 @@ export interface ZoneDef {
   /** Talleres y concesionarios al aire libre. */
   garages: readonly GarageDef[];
   dealers: readonly DealerDef[];
+  /** En ciudad: césped cuidado, casas hasta el horizonte y no campo. */
+  urban?: boolean;
+  zebras?: readonly ZebraDef[];
+  /** Trazos de separación de carriles: x, z y rumbo. */
+  marks?: readonly (readonly [number, number, number])[];
+  monuments?: readonly MonumentDef[];
 }
 
 export type Bay = Vec2 & { heading: number };
@@ -70,8 +76,14 @@ export interface SurfaceDef {
   kind: SurfaceKind;
 }
 
-/** `soil` es lo que hay donde no llega ningún pavimento; `sand`, tierra pisada sin hierba. */
-export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'sand';
+/**
+ * `soil` es lo que hay donde no llega ningún pavimento; `sand`, tierra pisada sin
+ * hierba, y `mosaic`, la solería ondulada roja y blanca del paseo de Cánovas.
+ */
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'sand' | 'asphalt' | 'mosaic';
+
+/** Por donde van los coches. */
+export const isRoad = (kind: SurfaceKind): boolean => kind === 'setts' || kind === 'asphalt';
 
 /** Lo que reúne a varias personas en un sitio. */
 export type GatheringKind = 'terraza' | 'partida' | 'musico' | 'clase' | 'petanca' | 'pachanga' | 'visita';
@@ -84,7 +96,7 @@ export interface GatheringDef extends Vec2 {
 
 export interface TreeDef {
   id: number;
-  kind: 'orange' | 'cypress' | 'plane';
+  kind: 'orange' | 'cypress' | 'plane' | 'palm';
   x: number;
   z: number;
   /** Escala respecto a un ejemplar normal. */
@@ -99,8 +111,39 @@ export interface BlockDef {
   y0: number;
   y1: number;
   tint: number;
+  /** Bloque de pisos: fachadas urbanas y azotea en vez de casa con tejado. */
+  flats?: FlatsDef;
   /** Fachada de negocio en uno de los lados (`edge` empieza en el vértice con ese índice). */
   front?: { edge: number; kind: 'garage' | 'dealer'; name: string };
+}
+
+export interface FlatsDef {
+  floors: number;
+  /** Cota de la acera ante el portal. */
+  base: number;
+  /** Primera planta a la vista en cada lado; −1 si es medianera. */
+  seen: readonly number[];
+  /** Edificio público: bandas de oficinas en vez de terrazas. */
+  civic?: boolean;
+  /** Hueco en los bajos para un comercio en el que se entra; `poly` es la planta baja ya recortada. */
+  notch?: { edge: number; from: number; to: number; poly: readonly Vec2[] };
+}
+
+/** Paso de cebra sobre un punto del eje; `angle` es el sentido de la marcha. */
+export interface ZebraDef extends Vec2 {
+  angle: number;
+  left: number;
+  right: number;
+}
+
+export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria';
+
+/** Pieza única modelada a mano. */
+export interface MonumentDef extends Vec2 {
+  kind: MonumentKind;
+  /** Radio que ocupa. */
+  r: number;
+  angle?: number;
 }
 
 /** Soportal: pilares y arcos con cubierta. El frente mira a +Z local. */

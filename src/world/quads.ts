@@ -1,0 +1,74 @@
+import * as THREE from 'three';
+
+/**
+ * Cajas sueltas acumuladas por material. Una fachada de ocho plantas son miles
+ * de piezas: hacer una malla de cada una y fundirlas después tardaba demasiado.
+ */
+export class Quads {
+  private readonly sheets = new Map<THREE.Material, { position: number[]; normal: number[]; index: number[] }>();
+  private origin = { x: 0, z: 0 };
+  private along = { x: 1, z: 0 };
+  private out = { x: 0, z: 1 };
+
+  /** Sistema local: `x` a lo largo de `along`, `z` hacia `out`. */
+  frame(origin: { x: number; z: number }, along: { x: number; z: number }, out: { x: number; z: number }): this {
+    this.origin = origin;
+    this.along = along;
+    this.out = out;
+    return this;
+  }
+
+  private sheet(material: THREE.Material): { position: number[]; normal: number[]; index: number[] } {
+    let sheet = this.sheets.get(material);
+    if (!sheet) this.sheets.set(material, sheet = { position: [], normal: [], index: [] });
+    return sheet;
+  }
+
+  private face(material: THREE.Material, corners: readonly (readonly [number, number, number])[], n: readonly [number, number, number]): void {
+    const { position, normal, index } = this.sheet(material);
+    const first = position.length / 3;
+    const { origin, along, out } = this;
+    for (const [x, y, z] of corners) {
+      position.push(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);
+      normal.push(along.x * n[0] + out.x * n[2], n[1], along.z * n[0] + out.z * n[2]);
+    }
+    index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  }
+
+  /** Caja de `x0` a `x1`, `y0` a `y1`, pegada al muro y con `depth` de vuelo. La cara trasera no se ve: no se hace. */
+  box(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, depth: number, back = 0): void {
+    const z = back + depth;
+    this.face(material, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1]);
+    this.face(material, [[x0, y1, z], [x1, y1, z], [x1, y1, back], [x0, y1, back]], [0, 1, 0]);
+    this.face(material, [[x0, y0, back], [x1, y0, back], [x1, y0, z], [x0, y0, z]], [0, -1, 0]);
+    this.face(material, [[x1, y0, z], [x1, y0, back], [x1, y1, back], [x1, y1, z]], [1, 0, 0]);
+    this.face(material, [[x0, y0, back], [x0, y0, z], [x0, y1, z], [x0, y1, back]], [-1, 0, 0]);
+  }
+
+  /** Solo la cara que mira a la calle. */
+  pane(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, out: number): void {
+    this.face(material, [[x0, y0, out], [x1, y0, out], [x1, y1, out], [x0, y1, out]], [0, 0, 1]);
+  }
+
+  /** Cara tumbada sobre el suelo, con la altura que dé `y` en cada esquina. */
+  floor(material: THREE.Material, x0: number, x1: number, z0: number, z1: number, y: (x: number, z: number) => number): void {
+    const at = (x: number, z: number): [number, number, number] =>
+      [x, y(this.origin.x + this.along.x * x + this.out.x * z, this.origin.z + this.along.z * x + this.out.z * z), z];
+    this.face(material, [at(x0, z1), at(x1, z1), at(x1, z0), at(x0, z0)], [0, 1, 0]);
+  }
+
+  /** Una malla por material. */
+  build(parent: THREE.Object3D, shadow = true): void {
+    for (const [material, { position, normal, index }] of this.sheets) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+      geometry.setIndex(index);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.castShadow = shadow;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+    }
+  }
+}

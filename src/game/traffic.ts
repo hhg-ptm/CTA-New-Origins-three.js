@@ -30,6 +30,8 @@ export interface TrafficHooks {
   crashed(car: Vehicle): void;
   /** ¿Puede aparecer o desaparecer un coche aquí sin que se vea? */
   hidden(x: number, z: number): boolean;
+  /** ¿Está lo bastante cerca del jugador para que merezca la pena que exista? `slack` da margen a lo que ya circula. */
+  inRange?(x: number, z: number, slack: boolean): boolean;
   /** El conductor se baja por su pie: ha aparcado o quiere ver un golpe. */
   alight?(driver: NpcAgent, car: Vehicle, upset: boolean): void;
   /** Vecino que se queda con un coche sin dueño. */
@@ -241,11 +243,13 @@ export class Traffic {
 
   /** Pone un coche en circulación en un punto libre y fuera de la vista. */
   launch(t: TrafficCar, anywhere: boolean): boolean {
-    for (let i = 0; i < 6; i += 1) {
+    // En un mapa grande la mayoría de las calles quedan lejos.
+    for (let i = 0; i < (this.hooks.inRange ? 40 : 6); i += 1) {
       const link = Math.floor(this.rnd() * this.net.links.length);
       const route = new Route(this.net, link, this.rnd);
       route.along = route.length() * (0.12 + this.rnd() * 0.7);
       const at = route.at(0);
+      if (this.hooks.inRange?.(at.x, at.z, false) === false) continue;
       if (!anywhere && !this.hooks.hidden(at.x, at.z)) continue;
       // `fleet` puede no incluir aún a los que han salido en este mismo instante.
       const near = (c: Vehicle): boolean => c !== t.car && Math.hypot(c.x - at.x, c.z - at.z) < 8;
@@ -283,8 +287,16 @@ export class Traffic {
         }
         continue;
       }
+      const gone = t.out && !seen && !t.car.occupied && this.hooks.inRange?.(t.car.x, t.car.z, true) === false;
+      if (gone) {
+        // Se ha quedado atrás: volverá a salir cerca del jugador.
+        if (t.driver && !t.owned) running -= 1;
+        this.retire(t);
+        if (t.owner) t.owner.car = undefined;
+        Object.assign(t, { owner: null, stage: 'drive', bay: -1 });
+      }
       if (t.owned) {
-        this.keepOwned(t, seen);
+        this.keepOwned(t, seen && !gone);
         continue;
       }
       if (t.out && !t.driver && !t.car.occupied && t.left > ABANDON_S && !seen) this.retire(t);
@@ -322,6 +334,7 @@ export class Traffic {
     for (let i = 0; i < this.bays.length; i += 1) {
       const index = (from + i) % this.bays.length;
       const bay = this.bays[index]!;
+      if (this.hooks.inRange?.(bay.x, bay.z, false) === false) continue;
       if (!this.vacant(index, t) || (!this.fresh && !this.hooks.hidden(bay.x, bay.z))) continue;
       this.hooks.renew(t.car, bay);
       t.car.root.visible = true;

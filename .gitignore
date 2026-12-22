@@ -10,3 +10,5 @@ __pycache__/
 docs/referencias/*.jpg
 docs/referencias/*.png
 docs/referencias/*.webp
+# Datos abiertos descargados por tools/build_canovas.mjs
+tools/cache/

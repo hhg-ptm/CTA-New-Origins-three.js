@@ -309,7 +309,7 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
   return { lime, granite, ashlar, rubble, slabs, paving, setts, soil, planks, clayTile, roof, grain, cloth, timber };
 }
 
-type LeafKind = 'broad' | 'needle' | 'grass' | 'flower';
+type LeafKind = 'broad' | 'needle' | 'grass' | 'flower' | 'frond';
 
 /** Ramillete de hojas con transparencia para copas, matas y macetas. */
 export function leafTexture(kind: LeafKind): THREE.Texture {
@@ -352,6 +352,15 @@ export function leafTexture(kind: LeafKind): THREE.Texture {
         leaf(x0 + lean * h * 0.4 * t * t, t * h, 6, 3.4 * (1 - t) + 0.9, Math.PI / 2 - lean * t * 0.8, scale3(color, 0.6 + t * 0.45));
       }
     }
+  } else if (kind === 'frond') {
+    // Nervio central y foliolos en espiga hacia la punta.
+    for (let y = 0; y < size; y += 5) {
+      for (const s of [-1, 1]) {
+        const angle = s > 0 ? 0.62 : Math.PI - 0.62;
+        leaf(size / 2 + s * 52, y + 38, 66, 3.6, angle, tint(0x4c6a34, 0x8aa050));
+      }
+    }
+    for (let y = 0; y < size; y += 4) leaf(size / 2, y, 7, 4, Math.PI / 2, hex(0x8d8a4e));
   } else {
     const count = kind === 'needle' ? 210 : kind === 'flower' ? 90 : 105;
     for (let i = 0; i < count; i += 1) {

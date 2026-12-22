@@ -12,7 +12,7 @@ function hills(x: number, z: number, out: number): number {
 }
 
 /** Fondo no jugable: campo ondulado y encinas que se pierden en la niebla. */
-export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: number; z0: number; x1: number; z1: number }): THREE.Group {
+export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: number; z0: number; x1: number; z1: number }, urban = false): THREE.Group {
   const group = new THREE.Group();
   group.name = 'horizon';
   const { x0, z0, cell, nx, nz } = terrain.grid;
@@ -36,7 +36,7 @@ export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: nu
       const c = Math.cos(a);
       const s = Math.sin(a);
       const edge = rim(c, s) - 0.5;
-      const r = edge + (300 - edge) * t;
+      const r = edge + (Math.max(300, edge + 160) - edge) * t;
       const x = c * r;
       const z = s * r;
       position.push(x, height(x, z) - (j === 0 ? 0.06 : 0), z);
@@ -55,6 +55,7 @@ export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: nu
   const field = new THREE.Mesh(geometry, mats.terrain(bare, new THREE.Vector2(0, 0), 1));
   field.receiveShadow = true;
   group.add(field);
+  if (urban) return group;
   group.add(distantTrees(mats, 420, (rnd) => {
     const a = rnd() * Math.PI * 2;
     const r = 36 + 150 * rnd() ** 1.4;

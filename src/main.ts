@@ -6,6 +6,8 @@ import { FLOOR_M, GROUND_VIEWS, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { LAMP_HEIGHT, lampGlow } from './world/structures';
+import { CHUNK_M } from './world/chunks';
+import { CANOVAS } from './world/zones/canovas';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
@@ -188,22 +190,37 @@ function haloTexture(): THREE.Texture {
 const cycle = new DayNight();
 cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
-const world = new World(new Materials(), PROTOTIPO);
+/** `?zona=pruebas` abre la zona inventada, con taller y concesionario. */
+const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
+const world = new World(new Materials(), inTestZone ? PROTOTIPO : CANOVAS);
 const SPAWN = world.zone.spawn;
 /** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
-const halos: THREE.Sprite[] = [];
-const lampLights = world.zone.lamps.map((at) => {
-  const light = new THREE.PointLight(0xffb45a, 0, 13, 1.4);
-  light.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
-  scene.add(light);
+const halos = world.zone.lamps.map((at) => {
   const halo = new THREE.Sprite(haloMaterial);
-  halo.position.copy(light.position);
+  halo.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
   halo.scale.setScalar(4.2);
-  halos.push(halo);
   scene.add(halo);
+  return halo;
+});
+/** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
+const LIT_LAMPS = 19;
+const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
+  const light = new THREE.PointLight(0xffb45a, 0, world.zone.urban ? 20 : 13, 1.4);
+  light.position.copy(halo.position);
+  scene.add(light);
   return light;
 });
+const litAt = new THREE.Vector2(Infinity, 0);
+function moveLamps(x: number, z: number): void {
+  if (halos.length <= LIT_LAMPS || Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
+  litAt.set(x, z);
+  const far = (o: THREE.Object3D): number => Math.hypot(o.position.x - x, o.position.z - z);
+  const near = halos.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
+  // Las que siguen encendidas no cambian de luz.
+  const spare = lampLights.filter((light) => !near.some((o) => o.position.equals(light.position)));
+  for (const o of near) if (!lampLights.some((light) => light.position.equals(o.position))) spare.pop()?.position.copy(o.position);
+}
 /** Luz de interior: sigue al jugador dentro de un edificio. */
 const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
 scene.add(roomLight);
@@ -230,7 +247,7 @@ function applyDaylight(): void {
   GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
   haloMaterial.opacity = cycle.night * 0.5;
-  for (const halo of halos) halo.visible = haloMaterial.opacity > 0.02;
+  for (const halo of halos) halo.visible = haloMaterial.opacity > 0.02 && Math.hypot(halo.position.x - litAt.x, halo.position.z - litAt.y) < 90 || (haloMaterial.opacity > 0.02 && halos.length <= LIT_LAMPS);
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   uniforms.drift!.value = wind.value;
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
@@ -264,7 +281,7 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
 // ------------------------------------------------------------------ escena
 
 const mats = world.mats;
-const horizon = buildHorizon(mats, world.terrain, world.zone.bounds);
+const horizon = buildHorizon(mats, world.terrain, world.zone.bounds, world.zone.urban);
 scene.add(world.root, horizon);
 shade.fixed.push(world.root, horizon);
 
@@ -336,6 +353,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => f
   struck: (hits, car) => struckByTraffic(hits, car),
   crashed: (car) => crashCar(car, false),
   hidden: (x, z) => unseen(x, z),
+  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x, z - player.position.z) < (slack ? 115 : 90) } : {}),
   renew(car, at) {
     // Si era el último del jugador, vuelve a contar el suyo.
     if (car === vehicle) vehicle = homeCar;
@@ -1401,8 +1419,10 @@ const menu = new PauseMenu(bindings, {
     } },
     { label: 'Contador de rendimiento', note: 'Fotogramas, llamadas de dibujo y triángulos.', value: () => !debugPanel.hidden, flip: () => { debugPanel.hidden = !debugPanel.hidden; } },
   ],
+  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: Dirección General del Catastro. Relieve: MDT05 © Instituto Geográfico Nacional (CC BY 4.0). Fachadas, comercios y personajes son inventados.',
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
+    { label: inTestZone ? 'Ir a Cánovas' : 'Ir a la zona de pruebas', note: inTestZone ? 'La avenida de España y su paseo.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
 });
@@ -2494,7 +2514,15 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
-  if (world.updateChunks(px, pz)) paths.clear();
+  if (world.updateChunks(px, pz)) {
+    for (const key of world.activated) {
+      const [cx, cz] = key.split(',').map(Number) as [number, number];
+      // Con margen: un edificio asoma en los trozos vecinos.
+      paths.forget(cx * CHUNK_M - CHUNK_M, cz * CHUNK_M - CHUNK_M, (cx + 2) * CHUNK_M, (cz + 2) * CHUNK_M);
+    }
+  }
+  world.prefetch(px, pz, vehicle.occupied ? 5 : 2.5);
+  moveLamps(px, pz);
   paths.obstacles = fleet.filter(carStopped);
   const moving = fleet.filter((car) => !carStopped(car));
   npcs.syncPopulation(world.npcSpawns);

@@ -147,7 +147,7 @@ export class Materials {
   }
 
   /** Follaje recortado que se mece con el viento. */
-  foliage(kind: 'broad' | 'needle' | 'grass' | 'flower', color = 0xffffff): THREE.MeshStandardMaterial {
+  foliage(kind: 'broad' | 'needle' | 'grass' | 'flower' | 'frond', color = 0xffffff): THREE.MeshStandardMaterial {
     return this.cached(`leaf:${kind}:${color}`, () => {
       const material = new THREE.MeshStandardMaterial({
         map: leafTexture(kind),
@@ -177,7 +177,7 @@ export class Materials {
   }
 
   /** Suelo: mezcla solerías, adoquín y tierra según la máscara del chunk. */
-  terrain(mask: THREE.Texture, origin: THREE.Vector2, size: number): THREE.MeshStandardMaterial {
+  terrain(mask: THREE.Texture, origin: THREE.Vector2, size: number, lawn = false): THREE.MeshStandardMaterial {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
     const layers = [this.painted.slabs, this.painted.paving, this.painted.setts, this.painted.soil];
     if (layers.some((l) => !l)) return material;
@@ -189,6 +189,7 @@ export class Materials {
       shader.uniforms.uMaps = { value: layers.map((l) => l!.map) };
       shader.uniforms.uNormals = { value: layers.map((l) => l!.normalMap) };
       shader.uniforms.uTiles = { value: layers.map((l) => l!.tile) };
+      shader.uniforms.uLawn = { value: lawn ? 1 : 0 };
       shader.uniforms.uKerb = { value: this.painted.granite!.map };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nvarying vec3 vUpward;')
@@ -200,6 +201,7 @@ varying vec3 vUpward;
 uniform sampler2D uMask;
 uniform sampler2D uKerb;
 uniform vec3 uChunk;
+uniform float uLawn;
 uniform sampler2D uMaps[4];
 uniform sampler2D uNormals[4];
 uniform float uTiles[4];
@@ -207,18 +209,47 @@ vec4 groundWeights;`)
         .replace('#include <map_fragment>', `
 vec4 mask = texture2D(uMask, (vGround.xz - uChunk.xy) / uChunk.z);
 float kerb = smoothstep(0.35, 0.65, mask.a);
+// Dos canales a la vez son otros pavimentos: rojo y azul, asfalto; rojo y verde, la solería del paseo.
+float tar = smoothstep(0.3, 0.7, min(mask.r, mask.b));
+// Umbral alto: en la junta entre losas y acera ambos canales pasan por la mitad.
+float wavy = smoothstep(0.55, 0.9, min(mask.r, mask.g)) * (1.0 - tar);
+mask.rgb *= 1.0 - max(tar, wavy);
 // El borde entre pavimentos se rompe un poco para que no parezca recortado.
 float rough = texture2D(uMaps[3], vGround.xz * 0.37).g;
 vec3 hard = smoothstep(0.3, 0.7, mask.rgb + (rough - 0.45) * 0.35 * step(0.02, mask.rgb) * step(mask.rgb, vec3(0.98)));
 groundWeights = vec4(hard, max(0.0, 1.0 - hard.r - hard.g - hard.b));
+// El relieve del asfalto es el de la tierra, fina.
+// En ciudad la tierra no asoma por las juntas entre pavimentos.
+groundWeights.w *= mix(1.0, smoothstep(0.3, 0.8, groundWeights.w), uLawn);
+float plainGround = smoothstep(0.55, 0.95, groundWeights.w) * (1.0 - max(tar, wavy));
 groundWeights /= max(0.001, dot(groundWeights, vec4(1.0)));
 vec3 ground = texture2D(uMaps[0], vGround.xz / uTiles[0]).rgb * groundWeights.x
   + texture2D(uMaps[1], vGround.xz / uTiles[1]).rgb * groundWeights.y
   + texture2D(uMaps[2], vGround.xz / uTiles[2]).rgb * groundWeights.z
   + texture2D(uMaps[3], vGround.xz / uTiles[3]).rgb * groundWeights.w;
 // Sin pavimento debajo, el canal del bordillo marca albero: tierra pisada y clara.
-float sand = kerb * smoothstep(0.55, 0.95, groundWeights.w);
+float sand = kerb * smoothstep(0.55, 0.95, plainGround);
 kerb -= sand;
+// Césped regado en los jardines.
+float blade = texture2D(uMaps[3], vGround.xz * 0.61).g;
+ground = mix(ground, mix(vec3(0.075, 0.14, 0.035), vec3(0.2, 0.3, 0.075), blade), uLawn * plainGround * 0.85);
+if (tar > 0.01) {
+  float speck = texture2D(uKerb, vGround.xz * 0.71).g;
+  float worn = texture2D(uKerb, vGround.zx * 0.037).g;
+  ground = mix(ground, vec3(0.105, 0.105, 0.112) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45), tar);
+}
+if (wavy > 0.01) {
+  // Bandas onduladas cruzadas al paseo, que corre de NNE a SSO.
+  vec2 lie = vec2(dot(vGround.xz, vec2(0.883, 0.469)), dot(vGround.xz, vec2(-0.469, 0.883)));
+  float wave = sin((lie.y + sin(lie.x * 1.25) * 0.55) * 1.75);
+  float red = smoothstep(-0.05, 0.05, wave + 0.12);
+  vec2 tile = abs(fract(lie * 4.0) - 0.5);
+  vec2 fine = fwidth(lie * 4.0);
+  float joint = (1.0 - smoothstep(0.0, 0.05 + max(fine.x, fine.y), 0.5 - max(tile.x, tile.y))) * clamp(1.0 - max(fine.x, fine.y) * 1.6, 0.0, 1.0);
+  float shade = 0.82 + texture2D(uKerb, floor(lie * 4.0) * 0.137).g * 0.3;
+  vec3 deck = mix(vec3(0.5, 0.45, 0.385), vec3(0.3, 0.145, 0.11), red) * shade * (1.0 - joint * 0.38);
+  ground = mix(ground, deck, wavy);
+}
 ground = mix(ground, texture2D(uKerb, vGround.xz * 0.5).rgb * 1.08, kerb);
 float grit = dot(texture2D(uMaps[3], vGround.xz * 0.9).rgb, vec3(0.33)) + texture2D(uKerb, vGround.zx * 0.23).g;
 ground = mix(ground, vec3(0.62, 0.44, 0.24) * (0.72 + grit * 0.4), sand);
@@ -230,7 +261,7 @@ vec3 bumps = (texture2D(uNormals[0], vGround.xz / uTiles[0]).xyz * groundWeights
   + texture2D(uNormals[1], vGround.xz / uTiles[1]).xyz * groundWeights.y
   + texture2D(uNormals[2], vGround.xz / uTiles[2]).xyz * groundWeights.z
   + texture2D(uNormals[3], vGround.xz / uTiles[3]).xyz * groundWeights.w) * 2.0 - 1.0;
-normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7)), 0.0)).xyz);`);
+normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7) * (1.0 - 0.75 * max(tar, wavy))), 0.0)).xyz);`);
     };
     return material;
   }

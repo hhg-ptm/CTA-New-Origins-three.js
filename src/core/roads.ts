@@ -33,6 +33,21 @@ export function nearestOnRoad(net: RoadNet, at: Vec2): OnRoad {
 const ROUNDING = 5.5;
 
 /** Recorrido de un coche: el tramo en el que está y los que vienen después. */
+/** Largo de cada tramo, medido una vez. */
+const lengths = new WeakMap<RoadNet, Float64Array>();
+
+function lengthsOf(net: RoadNet): Float64Array {
+  let list = lengths.get(net);
+  if (!list) {
+    list = Float64Array.from(net.links, (l) => Math.hypot(net.nodes[l.to]!.x - net.nodes[l.from]!.x, net.nodes[l.to]!.z - net.nodes[l.from]!.z));
+    lengths.set(net, list);
+  }
+  return list;
+}
+
+/** Metros de recorrido que se conocen como poco: en una glorieta tres tramos no llegan a nada. */
+const AHEAD_M = 26;
+
 export class Route {
   /** Tramos por delante; el primero es el actual. */
   private links: number[];
@@ -45,7 +60,10 @@ export class Route {
   /** Adónde va; sin destino, en cada cruce decide al azar. */
   private target: OnRoad | null = null;
 
+  private readonly long: Float64Array;
+
   constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number) {
+    this.long = lengthsOf(net);
     this.links = [link];
     this.extend();
   }
@@ -64,13 +82,18 @@ export class Route {
   }
 
   length(link = this.link): number {
-    const [a, b] = this.ends(link);
-    return Math.hypot(b.x - a.x, b.z - a.z);
+    return this.long[link]!;
+  }
+
+  private get known(): number {
+    let sum = 0;
+    for (let i = 1; i < this.links.length; i += 1) sum += this.long[this.links[i]!]!;
+    return sum;
   }
 
   /** Siempre se conocen dos cruces por delante. No vuelve atrás si hay otra salida. */
   private extend(): void {
-    while (this.links.length < 3) {
+    while (this.links.length < 3 || (this.links.length < 8 && this.known < AHEAD_M)) {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
       const exits = this.net.links.flatMap((l, i) => (l.from === last.to ? [i] : []));
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
