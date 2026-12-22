@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import type { Vehicle } from './vehicle';
+import { BOARD_S, boardPlace, boardPose } from '../core/ride';
 import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
 import { Footing } from '../core/footing';
+import { Countenance, type Mood } from '../core/expression';
 import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
 import { fallPose } from '../core/fall';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
@@ -11,10 +14,12 @@ import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { fuseFigure } from '../render/figure';
-import { dressFigure } from '../render/outfit';
+import { dressFigure, setExpression } from '../render/outfit';
 import { discard } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
+import { moodShown } from './moods';
 import type { NpcAgent } from './npc';
+import { traitsOf } from './persona';
 
 const BAR_BACK = new THREE.BoxGeometry(0.48, 0.07, 0.045);
 const BAR_FILL = new THREE.BoxGeometry(0.44, 0.045, 0.05);
@@ -43,10 +48,14 @@ const EULER = new THREE.Euler();
 const TURN = new THREE.Quaternion();
 const GOAL = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
+const FRONT = new THREE.Vector3();
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
 const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn']);
+
+/** Gestos con la vista en las manos. */
+const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
 
 /** Gesto en curso y cuánto pesa, de 0 a 1. */
 interface Layer {
@@ -86,11 +95,15 @@ interface NpcVisual {
   gesture: Layer;
   who: number;
   headTurn: number;
+  face: Countenance;
   strikes: number;
   strikeAge: number;
   carried?: Carried;
   footing?: Footing;
   seated?: boolean;
+  rideYaw?: number;
+  /** Subiendo (`way` 1) o bajando (−1) de un coche: desde o hacia un punto de la calle. */
+  ride?: { way: 1 | -1; p: number; car: Vehicle; mate: boolean; x: number; y: number; z: number; yaw: number } | undefined;
   /** Brazos y pistola de los agentes. */
   armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
 }
@@ -109,6 +122,9 @@ export class NpcView {
 
   /** Aviso de cada pisada. */
   onStep: ((agent: NpcAgent, force: number) => void) | null = null;
+
+  /** Cara impuesta a todos, para revisarlas. */
+  posed: Mood | undefined;
 
   private model: THREE.Group | null = null;
 
@@ -169,6 +185,25 @@ export class NpcView {
     visual.headTurn = approach(visual.headTurn, turn, 7, dt);
     const head = visual.bones.get('HeadPivot');
     if (head && Math.abs(visual.headTurn) > 0.01) head.node.quaternion.premultiply(TURN.setFromAxisAngle(UP, visual.headTurn));
+  }
+
+  /** Parpadeo, mirada, labios y ánimo. */
+  private express(visual: NpcVisual, agent: NpcAgent, dt: number): void {
+    if (!visual.body) return;
+    let look: [number, number] | undefined;
+    if (agent.look && !agent.seat) {
+      // Los ojos llegan antes que la cabeza, y adonde ella no alcanza.
+      const turn = Math.atan2(agent.look.x - agent.x, agent.look.z - agent.z) - visual.root.rotation.y - visual.headTurn;
+      look = [THREE.MathUtils.clamp(-Math.atan2(Math.sin(turn), Math.cos(turn)) * 1.4, -1, 1), 0];
+    } else if (agent.gesture && LOOKS_DOWN.has(agent.gesture)) look = [0, -0.9];
+    visual.face.update(dt, { mood: visual.flinch > 0.25 && agent.alive ? 'pain' : this.posed ?? moodShown(agent), text: agent.say?.text, look });
+    setExpression(visual.body, visual.face);
+  }
+
+  private countenance(agent: NpcAgent): Countenance {
+    const who = agent.who ?? agent.id;
+    const { temper, chatty } = traitsOf(who);
+    return agent.role === 'police' ? new Countenance(who, 0.75, 0.4) : agent.role === 'clerk' ? new Countenance(who, 0.4, 0.8) : new Countenance(who, temper, chatty);
   }
 
   /** Deshace un gesto antes de empezar el siguiente y lo mezcla con la postura. */
@@ -275,6 +310,31 @@ export class NpcView {
     for (const name of Object.keys(pose.bones) as BoneName[]) this.bone(visual, name, ...pose.bones[name]!);
     if (visual.armed) visual.armed.holder.visible = false;
     visual.move = 0;
+  }
+
+  /** Entrando o saliendo del coche; `false` cuando ha terminado. */
+  private climb(visual: NpcVisual, hauled: number, dt: number): boolean {
+    const r = visual.ride!;
+    r.p += (r.way * dt) / BOARD_S;
+    if (r.p >= 1 || r.p <= 0) {
+      visual.rideYaw = r.yaw;
+      visual.ride = undefined;
+      return false;
+    }
+    const { across, sink, turn } = boardPlace(r.p);
+    visual.rideYaw = r.yaw;
+    visual.healthBar.visible = false;
+    r.car.root.updateWorldMatrix(true, false);
+    const seat = r.car.root.localToWorld(FRONT.copy(r.car.seat).setX(r.mate ? -r.car.seat.x : r.car.seat.x));
+    visual.root.position.set(r.x + (seat.x - r.x) * across, r.y + (seat.y - r.y) * sink, r.z + (seat.z - r.z) * across);
+    visual.root.quaternion.setFromAxisAngle(UP, r.yaw).slerp(r.car.root.quaternion, turn);
+    if (visual.body) {
+      visual.body.rotation.set(0, Math.PI, 0);
+      visual.body.position.set(0, 0, 0);
+    }
+    const pose = boardPose(r.p, 0, hauled);
+    for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
+    return true;
   }
 
   /** Al volante: mismas medidas que el jugador (`Player.sit`). */
@@ -386,16 +446,35 @@ export class NpcView {
 
       visual.root.visible = agent.active;
       if (!agent.active) continue;
+      this.express(visual, agent, dt);
       if (agent.seat) {
+        const { x, y, z } = visual.root.position;
+        if (!visual.seated && agent.boards) visual.ride = { way: 1, p: 0, car: agent.seat, mate: agent.mate === true, x, y, z, yaw: visual.root.rotation.y };
+        agent.boards = undefined;
+        visual.seated = true;
+        if (visual.ride && this.climb(visual, 0, dt)) continue;
         this.drive(visual, agent, dt);
         continue;
       }
       if (visual.seated) {
         // Se baja: vuelve a estar de pie, junto a la puerta.
         visual.seated = false;
-        visual.root.rotation.set(0, visual.root.rotation.y, 0);
+        // El rumbo se toma del frente: en ángulos sueltos, tumbado con el coche, sale al revés.
+        const front = FRONT.set(0, 0, 1).applyQuaternion(visual.root.quaternion);
+        visual.root.rotation.set(0, Math.atan2(front.x, front.z), 0);
+        Object.assign(visual, { move: 0, run: 0, speed: 0 });
+        const car = agent.leaving ? agent.from : undefined;
+        if (car) visual.ride = { way: -1, p: 1, car: car.car, mate: car.mate, x: agent.x, y: agent.y, z: agent.z, yaw: Math.atan2(agent.x - car.car.x, agent.z - car.car.z) };
+        agent.from = undefined;
         visual.lastX = agent.x;
         visual.lastZ = agent.z;
+      }
+      if (visual.ride) {
+        visual.lastX = agent.x;
+        visual.lastZ = agent.z;
+        if (agent.leaving && !agent.fling && this.climb(visual, agent.hauled ? 1 : 0, dt)) continue;
+        visual.ride = undefined;
+        visual.root.rotation.set(0, visual.rideYaw ?? 0, 0);
       }
       visual.healthBar.visible = agent.alive && agent.health < 100 && agent.down <= 0 && !agent.fling;
       // Siempre de cara a la cámara.
@@ -526,6 +605,6 @@ export class NpcView {
 
     group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
-    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, strikes: 0, strikeAge: 9 };
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, face: this.countenance(agent), strikes: 0, strikeAge: 9 };
   }
 }

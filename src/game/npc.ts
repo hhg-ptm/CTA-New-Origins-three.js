@@ -1,4 +1,5 @@
 import { FLOOR_M } from '../config';
+import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import type { Trade } from '../world/zone';
 import type { Vehicle } from './vehicle';
@@ -45,6 +46,8 @@ export interface NpcAgent {
   /** Lo dirige `Crowd`: sin destino se queda quieto en vez de seguir su ruta. */
   led?: boolean;
   gesture?: Gesture | undefined;
+  /** Lo que se le nota en la cara. */
+  mood?: Mood | undefined;
   /** Punto al que vuelve la cabeza. */
   look?: { x: number; z: number } | undefined;
   /** Frase en curso y segundos que le quedan. */
@@ -59,6 +62,13 @@ export interface NpcAgent {
   mate?: boolean | undefined;
   /** Coche propio, lo lleve puesto o no. */
   car?: Vehicle | undefined;
+  /** Segundos que le faltan para acabar de bajarse; mientras, no anda. */
+  leaving?: number | undefined;
+  /** Coche del que se baja y asiento, y aviso de que acaba de subirse: los usa la vista. */
+  from?: { car: Vehicle; mate: boolean } | undefined;
+  boards?: boolean | undefined;
+  /** Lo sacan a la fuerza: acaba en el suelo, empujado hacia ahí. */
+  hauled?: { dx: number; dz: number } | undefined;
   /** Reloj común de un grupo: quienes hacen el mismo gesto van a la vez. */
   beat?: number | undefined;
   /** Lo ha golpeado un coche que no lleva el jugador. */
@@ -86,6 +96,9 @@ export interface NpcAgent {
   /** Segundos desde que cayó. */
   dead: number;
 }
+
+/** Distancia mínima entre el jugador y otra persona, de centro a centro. */
+const BODY_GAP = 0.5;
 
 /** Coche en marcha del que hay que apartarse. */
 export interface Traffic {
@@ -199,6 +212,7 @@ export class NpcManager {
   /** Atropello: sale despedido y, si vive, tarda en levantarse. */
   runOver(a: NpcAgent, damage: number, vx: number, vz: number): void {
     const speed = Math.hypot(vx, vz) || 1;
+    a.leaving = a.hauled = undefined;
     if (!this.damageAgent(a, damage, vx / speed, vz / speed)) return;
     a.fling = { vx, vz, vy: Math.min(4.2, 0.9 + speed * 0.32), lift: 0.05 };
     a.down = 2.2 + damage / 40;
@@ -274,6 +288,17 @@ export class NpcManager {
         a.down = Math.max(0, a.down - dt);
         continue;
       }
+      if (a.leaving) {
+        a.goal = undefined;
+        a.nudge = undefined;
+        a.leaving = Math.max(0, a.leaving - dt);
+        if (a.leaving === 0 && a.hauled) {
+          a.hit = { ...a.hauled, force: 0.3, count: (a.hit?.count ?? 0) + 1 };
+          a.hauled = undefined;
+          a.down = 2.4;
+        }
+        continue;
+      }
       if (a.nudge) {
         this.moveAgent(a, a.nudge.x, a.nudge.z, world);
         a.nudge = undefined;
@@ -284,10 +309,8 @@ export class NpcManager {
         continue;
       }
       if (a.role !== 'clerk' && traffic.some((car) => this.dodge(a, car, dt, world))) continue;
-      if (a.led) {
-        this.keepApart(a, dt, world);
-        if (!a.goal) continue;
-      }
+      if (a.role !== 'clerk') this.keepApart(a, dt, world);
+      if (a.led && !a.goal) continue;
       if (a.goal) {
         this.head(a, a.goal.x, a.goal.z, a.goal.speed * dt, world);
         continue;
@@ -368,6 +391,34 @@ export class NpcManager {
       if (dist > 0.6 || dist < 1e-4) continue;
       const push = Math.min(0.6 - dist, 1.2 * dt);
       this.moveAgent(a, (dx / dist) * push, (dz / dist) * push, world);
+    }
+  }
+
+  /**
+   * Nadie atraviesa al jugador: quien lo toca cede el sitio y, si no puede (está
+   * sentado, atiende o tiene una pared detrás), es el jugador quien se para.
+   */
+  partFrom(body: Waypoint & { floor: number }, dt: number, world: CollisionWorld, bodyWorld: CollisionWorld = world): void {
+    for (const a of this.agents) {
+      if (!a.active || !a.alive || a.floor !== body.floor || a.down > 0 || a.fling || a.leaving) continue;
+      const dx = a.x - body.x;
+      const dz = a.z - body.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist >= BODY_GAP) continue;
+      // De frente justo, cada cual por su derecha.
+      const angle = (dist < 1e-4 ? a.id : Math.atan2(dx, dz)) + 0.12;
+      const ux = Math.sin(angle);
+      const uz = Math.cos(angle);
+      if (!a.pin && a.role !== 'clerk') {
+        const push = Math.min(BODY_GAP - dist, 6 * dt);
+        this.moveAgent(a, ux * push, uz * push, world);
+      }
+      const left = Math.min(BODY_GAP - Math.hypot(a.x - body.x, a.z - body.z), 6 * dt);
+      if (left < 1e-3) continue;
+      const free = (x: number, z: number): boolean => !bodyWorld.collide(x, z, 0.24, body.floor)
+        && Math.abs(bodyWorld.groundAt(x, z) - bodyWorld.groundAt(body.x, body.z)) <= MAX_STEP;
+      if (free(body.x - ux * left, body.z)) body.x -= ux * left;
+      if (free(body.x, body.z - uz * left)) body.z -= uz * left;
     }
   }
 

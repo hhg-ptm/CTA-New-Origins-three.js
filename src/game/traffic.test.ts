@@ -80,7 +80,7 @@ describe('Tráfico', () => {
     const { car, route } = traffic.cars[0]!;
     const at = route.at(9);
     Object.assign(me, { x: at.x, z: at.z, onFoot: true });
-    run(12);
+    run(6);
     expect(Math.abs(car.speed)).toBeLessThan(0.1);
     expect(Math.hypot(car.x - me.x, car.z - me.z)).toBeGreaterThan(2.4);
     expect(log.player).toBe(0);
@@ -90,9 +90,48 @@ describe('Tráfico', () => {
     expect(car.speed).toBeGreaterThan(2);
   });
 
+  it('el de mal genio, harto de esperar, avisa y lo embiste', () => {
+    const { traffic, run, me, log } = town(1);
+    run(3);
+    const t = traffic.cars[0]!;
+    t.nerve = 0.95;
+    const { car } = t;
+    Object.assign(me, { onFoot: true, x: car.x + Math.sin(car.heading) * 9, z: car.z + Math.cos(car.heading) * 9 });
+    // Antes aguanta un rato: da tiempo de sobra a quitarse.
+    run(6);
+    expect(log.player).toBe(0);
+    let warned = -1;
+    run(14, (at) => { if (t.ram > 0 && warned < 0) warned = at; if (log.player) me.onFoot = false; });
+    expect(warned).toBeGreaterThan(0);
+    expect(log.player).toBeGreaterThan(0);
+    const { x, z } = car;
+    run(6);
+    expect(Math.hypot(car.x - x, car.z - z)).toBeGreaterThan(5);
+  });
+
+  it('a quien sacan a tirones acaba en el suelo, fuera del coche, y luego se levanta', () => {
+    const { traffic, npcs, run } = town(1);
+    run(3);
+    const { car, driver } = traffic.cars[0]!;
+    car.speed = 0;
+    traffic.evict(car, true);
+    const still = { x: driver!.x, z: driver!.z };
+    npcs.update(DT, world);
+    // Mientras sale por la puerta no echa a andar.
+    expect({ x: driver!.x, z: driver!.z }).toEqual(still);
+    let fell = 0;
+    for (let s = 0; s < 1.2; s += DT) { npcs.update(DT, world); fell = Math.max(fell, driver!.down); }
+    expect(fell).toBeGreaterThan(1.5);
+    for (let s = 0; s < 4; s += DT) npcs.update(DT, world);
+    expect(driver!.down).toBe(0);
+    expect(driver!.alive).toBe(true);
+    expect(driver!.leaving).toBeFalsy();
+  });
+
   it('si no se aparta, al rato lo rodea sin tocarlo', () => {
     const { traffic, run, me, log } = town(1);
     run(3);
+    traffic.cars[0]!.nerve = 0.2;
     const { car } = traffic.cars[0]!;
     Object.assign(me, { onFoot: true, x: car.x + Math.sin(car.heading) * 9, z: car.z + Math.cos(car.heading) * 9 });
     const start = { x: car.x, z: car.z };

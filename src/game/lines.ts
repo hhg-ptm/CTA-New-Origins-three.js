@@ -30,6 +30,7 @@ export const LINES = {
   refuse: ['A mí no me robas tú.', '¡Ni un céntimo!', '¡Inténtalo!'],
   empty: ['¡Ya no me queda nada!'],
   traffic: ['¡Venga, hombre!', '¡Que tengo prisa!', '¿Pasas o no pasas?', '¡Apártate de ahí!', '¡Vaya atasco!'],
+  fedup: ['¡Se acabó! ¡Quita!', '¡O te apartas o te llevo por delante!', '¡Me tienes harto!', '¡Que te quites ya!'],
   carjacked: ['¡Mi coche!', '¡Ladrón! ¡Que me roban el coche!', '¡Ni se te ocurra!', '¡Toma, llévatelo, pero no me hagas nada!'],
   horn: ['¡Ya va, ya va!', '¡Menos pitar!', '¡Que no estoy sordo!'],
   bye: ['Bueno, me voy.', 'Luego nos vemos.', 'Venga, hasta luego.'],

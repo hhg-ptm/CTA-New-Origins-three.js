@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { CarDoors } from './carDoor';
 import type { Livery } from './livery';
 import { mist } from './mist';
 
@@ -122,6 +123,7 @@ export class CarWear {
         };
         material = material.clone();
         crackable(material, /[LR]$/.test(node.name), pane);
+        (body.userData.doors as CarDoors | undefined)?.cut(material);
         node.material = material;
         this.panes.set(node, pane);
         return;

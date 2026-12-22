@@ -95,6 +95,16 @@ kbd {
 .hud-till { position: absolute; left: 50%; bottom: 92px; display: grid; gap: 6px; width: 300px; margin-left: -150px; font-size: 18px; font-weight: 600; text-align: center; }
 .hud-till i { background: var(--tile); }
 
+.pick { position: absolute; left: 50%; bottom: 84px; display: grid; justify-items: center; gap: 10px; width: 380px; margin-left: -190px; padding: 14px 20px 18px; font: 600 18px/1.2 var(--display); text-shadow: var(--shade); background: rgba(27, 26, 29, 0.82); border-radius: 8px; }
+.pick[hidden] { display: none; }
+.pick-pins { display: flex; gap: 8px; }
+.pick-pins i { width: 15px; height: 15px; border: 2px solid rgba(243, 236, 221, 0.5); border-radius: 50%; }
+.pick-pins .set { background: var(--lamp); border-color: var(--lamp); }
+.pick-track { position: relative; width: 100%; height: 20px; background: rgba(243, 236, 221, 0.14); border-radius: 4px; }
+.pick-notch { position: absolute; inset: 0 auto; background: var(--lamp); border-radius: 4px; }
+.pick-needle { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(20, 18, 20, 0.8); }
+.pick.jam .pick-track { background: var(--tile); }
+
 .debug { position: absolute; top: 24px; left: 50%; padding: 6px 12px; transform: translateX(-50%); font: 12px/1.5 "Cascadia Mono", Consolas, monospace; color: var(--lime); background: rgba(20, 18, 20, 0.78); border-radius: 4px; white-space: pre; }
 
 /* ----------------------------------------------------------------- tienda */
@@ -210,10 +220,13 @@ kbd {
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-#reticle { position: fixed; z-index: 4; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid var(--lamp); border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #0006; }
-#reticle::before, #reticle::after { content: ""; position: absolute; background: var(--lamp); }
-#reticle::before { left: 50%; top: -7px; width: 2px; height: 36px; margin-left: -1px; }
-#reticle::after { top: 50%; left: -7px; height: 2px; width: 36px; margin-top: -1px; }
+
+/* Mira de apuntado (ui/reticle.ts). */
+#reticle { position: fixed; z-index: 4; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#reticle svg { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; fill: none; stroke-linecap: round; }
+#reticle .edge { stroke: rgba(0, 0, 0, 0.55); stroke-width: 6; }
+#reticle .ink { stroke: currentColor; stroke-width: 3.2; }
+body.aiming, body.aiming canvas { cursor: none; }
 
 /* Lo que dice la gente. */
 #bubbles { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }

@@ -1,6 +1,6 @@
 import { rectPolygon, type Vec2 } from '../../core/geom';
 import { localToWorld, type BuildingDef } from '../building';
-import { SHOP_CLERK } from '../shops';
+import { isShop, SHOP_PLAN } from '../shops';
 import { gridFromFunction } from '../terrain';
 import type { Trade, ZoneDef } from '../zone';
 
@@ -71,9 +71,10 @@ const PELUQUERIA: BuildingDef = {
 };
 
 /** Quien atiende un local, detrás de su mostrador. */
-const clerk = (id: number, shop: BuildingDef, trade?: Trade): ZoneDef['npcs'][number] => ({
-  id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), waypoints: [localToWorld(shop, shop.x0 + SHOP_CLERK.x, shop.z0 + SHOP_CLERK.z)],
-});
+const clerk = (id: number, shop: BuildingDef, trade?: Trade): ZoneDef['npcs'][number] => {
+  const at = SHOP_PLAN[isShop(shop.kind) ? shop.kind : 'store'].clerk;
+  return { id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), waypoints: [localToWorld(shop, shop.x0 + at.x, shop.z0 + at.z)] };
+};
 const WEST = -Math.PI / 2;
 
 export const PROTOTIPO: ZoneDef = {
@@ -165,7 +166,7 @@ export const PROTOTIPO: ZoneDef = {
     { x: -8.4, z: 54.9 }, { x: 2.2, z: 54.9 }, { x: -11.8, z: 63.4 }, { x: 0, z: 63.4 }, { x: 10.6, z: 63.4 }, { x: -22.8, z: 58 }, { x: 22.8, z: 58 }],
   benches: [{ x: 8, z: 1.9, angle: Math.PI }, { x: 14.8, z: -3, angle: deg(-90) }, { x: 6.5, z: 12.2, angle: 0 },
     { x: -10.5, z: 35.2, angle: Math.PI }, { x: 1.5, z: 35.2, angle: Math.PI }, { x: 7.5, z: 35.2, angle: Math.PI }, { x: 12.3, z: 27.6, angle: deg(90) },
-    { x: 2, z: 53.1, angle: 0 }, { x: -12, z: 53.3, angle: 0 }],
+    { x: 2, z: 53.1, angle: 0 }, { x: -15, z: 53.3, angle: 0 }],
   trees: [
     { id: 301, kind: 'orange', x: 7.5, z: -2, size: 1.05 },
     { id: 302, kind: 'orange', x: 14.4, z: -6, size: 0.95 },
@@ -192,9 +193,9 @@ export const PROTOTIPO: ZoneDef = {
     { x: 6, z: 2.4, angle: 0 }, { x: -8, z: 2.4, angle: 0 }, { x: -3.2, z: -13.4, angle: Math.PI }, { x: -3.4, z: 11.6, angle: deg(150) },
     { x: -6.4, z: -1, angle: deg(90) }, { x: 2.2, z: 2.2, angle: 0 }, { x: 13.2, z: 13, angle: Math.PI },
     // Plaza baja: campo de petanca, fachada del bar y escaparate de la tienda.
-    { x: 12.4, z: 30.4, angle: deg(90) }, { x: -1.4, z: 32.4, angle: deg(-150) }, { x: -11.2, z: 29.8, angle: Math.PI },
+    { x: 12.4, z: 30.4, angle: deg(90) }, { x: -1.4, z: 32.4, angle: deg(-150) }, { x: -13.6, z: 29.8, angle: Math.PI },
     // Calle comercial: escaparates y coches en venta.
-    { x: -11.6, z: 53.6, angle: Math.PI }, { x: -4, z: 53.6, angle: Math.PI }, { x: -6.6, z: 65.2, angle: 0.3 }, { x: 1.8, z: 65.2, angle: -0.2 },
+    { x: -10.6, z: 53.6, angle: Math.PI }, { x: -6, z: 53.6, angle: Math.PI }, { x: -6.6, z: 65.2, angle: 0.3 }, { x: 1.8, z: 65.2, angle: -0.2 },
   ],
   gatherings: [
     { kind: 'terraza', x: -3, z: 30.6, angle: 0.3 }, { kind: 'terraza', x: -9.6, z: 31.6, angle: 0.9 }, { kind: 'terraza', x: -5.9, z: 33.3, angle: 0.1 },

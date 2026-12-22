@@ -9,7 +9,8 @@ export type CrimeKind =
   | 'police_assault'
   | 'brandish'
   | 'threat'
-  | 'robbery';
+  | 'robbery'
+  | 'burglary';
 
 export interface CrimeRecord {
   kind: CrimeKind;
@@ -36,6 +37,8 @@ const BASE_HEAT: Record<CrimeKind, number> = {
   threat: 26,
   // Atracar un comercio: vienen con refuerzos.
   robbery: 56,
+  // Forzar la puerta de una casa.
+  burglary: 30,
 };
 
 /** Lo grave que es un delito, para saber cuál cuenta primero un testigo. */

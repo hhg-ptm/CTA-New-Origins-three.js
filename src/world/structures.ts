@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
-import { shopSignTexture } from '../render/signs';
 import { hipRoof, leanRoof } from './roof';
+import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
 import type { ArcadeDef, BlockDef, GatheringDef, WallDef } from './zone';
 
@@ -131,15 +131,13 @@ function facing(def: BlockDef, edge: number): { side: THREE.Group; len: number }
 
 function frontSign(mats: Materials, def: BlockDef, front: NonNullable<BlockDef['front']>): THREE.Group {
   const { side, len } = facing(def, front.edge);
-  const w = Math.min(len - 1, 5.6);
-  const garage = front.kind === 'garage';
-  box(side, mats.solid(garage ? 0x1f2a33 : 0x9b3f2c, 0.6), w, 0.86, 0.12, len / 2, 3.92, 0.12);
-  const map = shopSignTexture(front.name);
-  if (map) {
-    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.12, 0.76), new THREE.MeshStandardMaterial({ map, roughness: 0.7 }));
-    panel.position.set(len / 2, 3.92, 0.185);
-    side.add(panel);
-  }
+  const sign = facadeSign(mats, front.kind, Math.min(len - 1, 4.9));
+  sign.position.set(len / 2, 3.94, 0.06);
+  const blade = bladeSign(mats, front.kind, 0.72);
+  blade.position.set(len - 0.3, 3.6, 0.03);
+  side.add(sign, blade);
+  bakeMetricUv(side);
+  mergeStatic(side, mats.paintwork);
   return side;
 }
 

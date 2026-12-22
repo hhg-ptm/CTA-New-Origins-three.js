@@ -5,8 +5,8 @@ import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import { furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
-import { shopSignTexture } from '../render/signs';
-import { isShop, type ShopKind } from './shops';
+import { DOOR_WIDTH, doorOf, isShop, SHOP_LOOK, SHOP_PLAN, shopWindows, type ShopKind, type ShopLook, type StairPlan } from './shops';
+import { bladeSign, facadeSign } from './signage';
 
 /**
  * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
@@ -19,6 +19,9 @@ import { isShop, type ShopKind } from './shops';
  *  - En esa planta, las fachadas que miran a la cámara y los tabiques situados
  *    entre ella y el personaje conservan solo el 25 % inferior; puertas y
  *    ventanas caen con su paño. Vale para cualquier giro de cámara.
+ *
+ * Por dentro no se construye nada hasta que se consigue entrar (`load`): de una
+ * casa cerrada solo existe la cáscara. Los choques sí están desde el principio.
  */
 
 export type BuildingKind = 'house' | ShopKind;
@@ -86,6 +89,15 @@ interface Run {
   inner: boolean;
 }
 
+/** Hoja de una puerta de calle que se abre y se cierra. */
+interface Leaf {
+  pivot: THREE.Group;
+  /** Paño del hueco: la hoja se oculta con él. */
+  piece: THREE.Object3D;
+  /** 0 cerrada, 1 abierta de par en par. */
+  open: number;
+}
+
 interface Piece {
   object: THREE.Object3D;
   /** Centro del paño en coordenadas locales. */
@@ -109,16 +121,13 @@ interface FloorGroup {
   hung: Hanging[];
 }
 
-export interface StairSpec {
+/** Tramo recto; ocupa el rectángulo y sube hacia `climb`. */
+export interface StairSpec extends AbRect {
   level: number;
-  xa: number;
-  xb: number;
-  z0: number;
-  z1: number;
-  east: boolean;
+  climb: StairPlan['climb'];
+  /** Lado de la barandilla, hacia la habitación. */
+  open: 1 | -1;
 }
-
-const DOOR_WIDTH = 1.2;
 const DOOR_TOP = 2.1;
 const SILL = 0.9;
 const WINDOW_TOP = 1.95;
@@ -138,11 +147,29 @@ const ROOMS: readonly (readonly [number, number])[] = [
 ];
 const JOINERY = [0x6d4326, 0x3f5b46, 0x7a4a2a, 0x4c3423, 0x3d5566] as const;
 
-const STAIR_STEPS = 16;
+const STAIR_STEPS = 13;
+/** Largo y ancho del tramo, y holgura con la pared en la que se apoya. */
+const STAIR_RUN = 2.6;
+const STAIR_WIDE = 1;
+const STAIR_GAP = 0.12;
+/** Fondo del pasillo de las plantas altas: la escalera y el paso a su lado. */
+const HALL = STAIR_GAP + STAIR_WIDE + 0.98;
+/** En las casas la escalera arranca a un paso largo del muro. */
+const HOUSE_STAIR: StairPlan = { wall: 'north', climb: 'east', from: 1 };
+
+/** Fracción subida en ese punto del tramo, de 0 a 1. */
+function climbed(s: StairSpec, x: number, z: number): number {
+  const t = s.climb === 'east' ? (x - s.x0) / (s.x1 - s.x0) : s.climb === 'west' ? (s.x1 - x) / (s.x1 - s.x0) : (s.z1 - z) / (s.z1 - s.z0);
+  return THREE.MathUtils.clamp(t, 0, 1);
+}
+
+const within = (r: AbRect, x: number, z: number, margin = 0): boolean => x > r.x0 - margin && x < r.x1 + margin && z > r.z0 - margin && z < r.z1 + margin;
+/** Alto del zócalo de los locales. */
+const DADO_TOP = 1.1;
 
 export class Building {
   readonly root = new THREE.Group();
-  readonly floors: FloorGroup[] = [];
+  floors: FloorGroup[] = [];
   readonly roof = new THREE.Group();
   /** Plantas fundidas y sin muebles: lo que se dibuja con la casa cerrada. */
   private closed = new THREE.Group();
@@ -158,12 +185,27 @@ export class Building {
   private readonly stairs: StairSpec[] = [];
   private readonly colliders: AbRect[][] = [];
   private readonly furnitureColliders: AbRect[][] = [];
+  /** Muebles que no han cabido en cada planta. */
+  readonly missed: string[][] = [];
   private readonly mats: Materials;
   private readonly ray = new THREE.Ray();
   private readonly scratch = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
   /** Cota de la solería de planta baja. */
   readonly baseY: number;
+  /** Acabados del local; las casas no tienen. */
+  private readonly look: ShopLook | null;
+  private leaf: Leaf | null = null;
+  /** Borde oeste de la puerta de calle. */
+  private readonly doorA: number;
+  /** El interior está montado. */
+  loaded = false;
+  /** Lo que cuelga de los muros del local, para volver a colgarlo al montarlo. */
+  private wares: THREE.Object3D[] = [];
+  /** Centro del umbral de la calle. */
+  readonly door: Vec2;
+  /** Cerradura de la puerta de calle: para el jugador, no para los vecinos. */
+  locked: boolean;
 
   constructor(mats: Materials, def: BuildingDef) {
     this.mats = mats;
@@ -174,6 +216,10 @@ export class Building {
     this.Z1 = def.z0 + def.d;
 
     this.baseY = def.y ?? 0;
+    this.look = isShop(def.kind) ? SHOP_LOOK[def.kind] : null;
+    this.locked = !this.look;
+    this.doorA = this.X0 + doorOf(def.kind);
+    this.door = this.doorstep(0);
 
     this.root.name = `house-${def.id}`;
     // Girar alrededor del centro: mundo = centro + R · (local − centro).
@@ -185,38 +231,10 @@ export class Building {
     this.roof.name = `house-${def.id}-roof`;
     this.ghostOutline.name = `house-${def.id}-ghost`;
 
-    for (let i = 0; i < def.floors - 1; i += 1) {
-      const band = 0.15 + i * 1.3;
-      this.stairs.push({
-        level: i,
-        // Pegada al muro oeste: sin hueco detrás de la escalera donde el
-        // jugador quedaría tapado por la propia escalera desde la cámara.
-        xa: this.X0 + 0.15,
-        xb: this.X0 + def.w * 0.52,
-        z0: this.Z0 + band,
-        z1: this.Z0 + band + 1.15,
-        east: true,
-      });
-    }
-
-    for (let floor = 0; floor < def.floors; floor += 1) {
-      const group = new THREE.Group();
-      group.name = `${this.root.name}-floor-${floor}`;
-      const furniture = new THREE.Group();
-      group.add(furniture);
-      this.floors.push({ group, furniture, pieces: [], hung: [] });
-      this.root.add(group);
-    }
-
-    for (let floor = 0; floor < def.floors; floor += 1) this.buildFloor(floor);
-    for (let floor = 0; floor < def.floors; floor += 1) this.buildSlab(floor);
-    this.buildStairs();
+    for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, isShop(def.kind) ? SHOP_PLAN[def.kind].stair : HOUSE_STAIR));
+    for (let floor = 0; floor < def.floors; floor += 1) this.colliders.push(this.buildColliders(floor));
+    this.floors = this.blankFloors();
     this.buildRoof();
-    if (isShop(def.kind)) this.buildShopSign(def.name ?? 'TIENDA');
-
-    for (let floor = 0; floor < def.floors; floor += 1) {
-      this.colliders.push(this.buildColliders(floor));
-    }
 
     // Caja de oclusión ajustada al volumen construido, sin margen: con margen,
     // estar pegado a la fachada contaba como "detrás del edificio" y el
@@ -230,24 +248,106 @@ export class Building {
     if (def.plinth) {
       this.mesh(this.root, 'rubble', def.w + FACE * 2 + 0.06, def.plinth, def.d + FACE * 2 + 0.06, def.x0 + def.w / 2, -0.09 - def.plinth / 2, def.z0 + def.d / 2, true);
     }
-    this.mergeMeshes();
+    this.buildShell();
   }
 
-  /** Funde lo que nunca se oculta por separado para ahorrar llamadas de dibujo. */
-  private mergeMeshes(): void {
+  /** Tramo de una planta a la siguiente. Los de una casa alta van uno encima de otro. */
+  private flight(level: number, { wall, climb, from }: StairPlan): StairSpec {
+    const base = { level, climb };
+    if (wall === 'north') return { ...base, open: 1, x0: this.X0 + from, x1: this.X0 + from + STAIR_RUN, z0: this.Z0 + STAIR_GAP, z1: this.Z0 + STAIR_GAP + STAIR_WIDE };
+    const x0 = wall === 'west' ? this.X0 + STAIR_GAP : this.X1 - STAIR_GAP - STAIR_WIDE;
+    return { ...base, open: wall === 'west' ? 1 : -1, x0, x1: x0 + STAIR_WIDE, z0: this.Z0 + from, z1: this.Z0 + from + STAIR_RUN };
+  }
+
+  private blankFloors(): FloorGroup[] {
+    return Array.from({ length: this.def.floors }, (_, floor) => {
+      const group = new THREE.Group();
+      group.name = `${this.root.name}-floor-${floor}`;
+      const furniture = new THREE.Group();
+      group.add(furniture);
+      return { group, furniture, pieces: [], hung: [] };
+    });
+  }
+
+  /** Lo que se ve con el edificio cerrado, fundido: fachadas y, en un local, lo que asoma por la luna. */
+  private buildShell(): void {
     const paint = this.mats.paintwork;
+    const floors = this.blankFloors();
+    const stage = new THREE.Group();
+    for (const [floor, entry] of floors.entries()) {
+      stage.add(entry.group);
+      const seen = this.look !== null && floor === 0;
+      for (const run of this.runsFor(floor)) if (!run.inner || seen) this.addRun(entry, run, floor * FLOOR_M);
+      if (floor < (this.look ? 2 : 1)) this.buildSlab(entry, floor);
+    }
+    const ground = floors[0]!;
+    if (this.look) {
+      this.buildStairs(ground, 0);
+      const hung = this.furnish(ground.furniture, 0);
+      this.wares = hung.map((item) => item.clone());
+      for (const item of hung) this.hangOn(ground, item);
+    }
+    this.buildShopSign(floors);
     bakeMetricUv(this.root);
-    const shell = new THREE.Group();
-    for (const entry of this.floors) shell.add(entry.group);
-    this.closed = mergedCopy(shell, paint, new Set(this.floors.map((f) => f.furniture)));
-    for (const entry of this.floors) this.root.add(entry.group);
+    bakeMetricUv(stage);
+    this.closed = mergedCopy(stage, paint, new Set(floors.map((f) => f.furniture)));
     this.root.add(this.closed);
-    for (const entry of this.floors) {
+    mergeStatic(this.roof, paint);
+    if (this.look) {
+      // Por la luna del escaparate se ve la tienda montada.
+      mergeStatic(ground.furniture, paint);
+      this.floors[0]!.furniture = ground.furniture;
+      this.root.add(ground.furniture);
+    }
+    if (this.leaf) {
+      mergeStatic(this.leaf.pivot, paint);
+      for (const mesh of this.leaf.pivot.children) mesh.castShadow = false;
+    }
+    this.showSolid();
+  }
+
+  /** Monta el interior: tabiques, forjados, escaleras, muebles y los paños que se cortan. */
+  load(): void {
+    if (this.loaded) return;
+    this.loaded = true;
+    const paint = this.mats.paintwork;
+    const stage = new THREE.Group();
+    const floors = this.blankFloors();
+    for (const [floor, entry] of floors.entries()) {
+      stage.add(entry.group);
+      for (const run of this.runsFor(floor)) this.addRun(entry, run, floor * FLOOR_M);
+      this.buildSlab(entry, floor);
+      this.buildStairs(entry, floor);
+      const shop = this.look !== null && floor === 0;
+      for (const item of shop ? this.wares.map((ware) => ware.clone()) : this.furnish(entry.furniture, floor)) this.hangOn(entry, item);
+    }
+    this.buildShopSign(floors);
+    bakeMetricUv(stage);
+    for (const [floor, entry] of floors.entries()) {
       for (const piece of entry.pieces) if (!(piece.object instanceof THREE.Mesh)) mergeStatic(piece.object, paint);
       mergeStatic(entry.furniture, paint);
       mergeStatic(entry.group, paint, new Set([entry.furniture, ...entry.pieces.map((p) => p.object)]));
+      if (this.look && floor === 0) entry.furniture = this.floors[0]!.furniture;
+      entry.group.visible = false;
+      this.root.add(entry.group);
+      entry.group.updateMatrixWorld(true);
+      entry.group.traverse((node) => { node.matrixAutoUpdate = false; });
     }
-    mergeStatic(this.roof, paint);
+    this.floors = floors;
+  }
+
+  /** Lo desmonta y devuelve la memoria. */
+  unload(): void {
+    if (!this.loaded) return;
+    this.loaded = false;
+    const floors = this.blankFloors();
+    if (this.look) floors[0]!.furniture = this.floors[0]!.furniture;
+    for (const { group } of this.floors) {
+      group.removeFromParent();
+      group.traverse((node) => { if (node instanceof THREE.Mesh) (node.geometry as THREE.BufferGeometry).dispose(); });
+    }
+    this.floors = floors;
+    if (this.leaf) this.leaf.piece = floors[0]!.group;
     this.showSolid();
   }
 
@@ -263,13 +363,8 @@ export class Building {
     const { x, z } = worldToLocal(this.def, wx, wz);
     let best: number | null = null;
     for (const s of this.stairs) {
-      if (x < s.xa || x > s.xb || z < s.z0 || z > s.z1) continue;
-      const t = THREE.MathUtils.clamp(
-        s.east ? (x - s.xa) / (s.xb - s.xa) : (s.xb - x) / (s.xb - s.xa),
-        0,
-        1,
-      );
-      const height = this.baseY + s.level * FLOOR_M + t * FLOOR_M;
+      if (!within(s, x, z)) continue;
+      const height = this.baseY + (s.level + climbed(s, x, z)) * FLOOR_M;
       if (best === null || Math.abs(height - y) < Math.abs(best - y)) best = height;
     }
     return best;
@@ -278,19 +373,20 @@ export class Building {
   /** ¿Hay una escalera a menos de `margin` metros? */
   nearStairs(wx: number, wz: number, margin: number): boolean {
     const { x, z } = worldToLocal(this.def, wx, wz);
-    return this.stairs.some((s) => x > s.xa - margin && x < s.xb + margin && z > s.z0 - margin && z < s.z1 + margin);
+    return this.stairs.some((s) => within(s, x, z, margin));
   }
 
   /** Huella del peldaño, o el forjado más cercano a `y`. */
   treadAt(wx: number, wz: number, y: number): number {
     const { x, z } = worldToLocal(this.def, wx, wz);
+    let best: number | null = null;
     for (const s of this.stairs) {
-      if (x < s.xa || x > s.xb || z < s.z0 || z > s.z1) continue;
-      const t = (s.east ? x - s.xa : s.xb - x) / (s.xb - s.xa);
-      const i = Math.min(STAIR_STEPS - 1, Math.floor(t * STAIR_STEPS));
+      if (!within(s, x, z)) continue;
+      const i = Math.min(STAIR_STEPS - 1, Math.floor(climbed(s, x, z) * STAIR_STEPS));
       const height = this.baseY + (s.level + (i + 1) / STAIR_STEPS) * FLOOR_M;
-      if (Math.abs(height - y) < 1.5) return height;
+      if (Math.abs(height - y) < 1.5 && (best === null || Math.abs(height - y) < Math.abs(best - y))) best = height;
     }
+    if (best !== null) return best;
     const level = Math.max(0, Math.round((y - this.baseY) / FLOOR_M));
     return this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
   }
@@ -304,6 +400,48 @@ export class Building {
       if ((x - cx) ** 2 + (z - cz) ** 2 < radius * radius) return true;
     }
     return false;
+  }
+
+  // ---------------------------------------------------------- puerta de calle
+
+  /** Punto a `out` metros del umbral, hacia la calle si es positivo. */
+  doorstep(out: number): Vec2 {
+    const zmax = this.def.doorSide === 'zmax';
+    return localToWorld(this.def, this.doorA + DOOR_WIDTH / 2, zmax ? this.Z1 + out : this.Z0 - out);
+  }
+
+  /** ¿Está ese punto en el hueco de la puerta, a menos de `reach` del muro? */
+  atDoor(wx: number, wz: number, reach: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    return Math.abs(x - this.doorA - DOOR_WIDTH / 2) < DOOR_WIDTH / 2 + 0.3 && Math.abs(z - (this.def.doorSide === 'zmax' ? this.Z1 : this.Z0)) < reach;
+  }
+
+  /** La hoja deja pasar. */
+  get ajar(): boolean {
+    return this.leaf === null || this.leaf.open > 0.4;
+  }
+
+  /** La puerta cerrada, como obstáculo para un círculo. */
+  doorBlocks(wx: number, wz: number, radius: number): boolean {
+    if (!this.leaf || this.ajar || Math.hypot(wx - this.door.x, wz - this.door.z) > radius + 0.7) return false;
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    const wall = this.def.doorSide === 'zmax' ? this.Z1 : this.Z0;
+    const cx = THREE.MathUtils.clamp(x, this.doorA, this.doorA + DOOR_WIDTH);
+    const cz = THREE.MathUtils.clamp(z, wall - 0.05, wall + 0.05);
+    return (x - cx) ** 2 + (z - cz) ** 2 < radius * radius;
+  }
+
+  /** Mueve la hoja hacia abierta o cerrada; devuelve si acaba de empezar a moverse. */
+  swingDoor(open: boolean, dt: number): boolean {
+    const leaf = this.leaf;
+    if (!leaf || leaf.open === Number(open)) return false;
+    const started = leaf.open === Number(!open);
+    leaf.open = THREE.MathUtils.clamp(leaf.open + (open ? 1 : -1) * dt * 3.2, 0, 1);
+    const eased = leaf.open * leaf.open * (3 - 2 * leaf.open);
+    leaf.pivot.rotation.y = (this.def.doorSide === 'zmax' ? 1 : -1) * eased * Math.PI * 0.53;
+    leaf.pivot.updateMatrix();
+    leaf.pivot.updateMatrixWorld(true);
+    return started;
   }
 
   /** ¿El volumen del edificio se interpone entre `from` y la cámara? */
@@ -324,13 +462,16 @@ export class Building {
 
   // ---------------------------------------------------------------- cutaway
 
-  updateCutaway(
-    inside: boolean,
-    floor: number,
-    eye: THREE.Vector3,
-    camera: THREE.Vector3,
-    ghost = false,
-  ): number {
+  updateCutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost = false): number {
+    if (inside) this.load();
+    const cuts = this.cutaway(inside, floor, eye, camera, ghost);
+    const ground = this.floors[0]!;
+    if (this.look) ground.furniture.visible = !ghost;
+    if (this.leaf) this.leaf.pivot.visible = this.closed.visible || (ground.group.visible && this.leaf.piece.visible);
+    return cuts;
+  }
+
+  private cutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost: boolean): number {
     // Edificio fantasma: tapa al jugador desde la cámara y no es el suyo. Se
     // oculta entero y deja su contorno; así se ve al personaje y la habitación
     // de detrás sin enseñar el interior de este (D17).
@@ -386,97 +527,120 @@ export class Building {
     for (const entry of this.floors) entry.group.visible = false;
     this.closed.visible = true;
     this.roof.visible = true;
+    if (this.look) this.floors[0]!.furniture.visible = true;
+    if (this.leaf) this.leaf.pivot.visible = true;
   }
 
   // ---------------------------------------------------------------- muros
 
   private runsFor(floor: number): Run[] {
-    const w = this.def.w;
-    const d = this.def.d;
+    const { w, d, kind } = this.def;
     const frontZ = this.def.doorSide === 'zmax' ? this.Z1 : this.Z0;
     const backZ = this.def.doorSide === 'zmax' ? this.Z0 : this.Z1;
-    const doorA = this.X0 + 1.0;
-    const frontWinA = this.X0 + w * 0.66;
+    const plan = isShop(kind) ? SHOP_PLAN[kind] : null;
+    const shop = floor === 0 ? plan : null;
     const sideWinA = this.Z0 + d * 0.45;
-    const backWinA = this.X0 + w * 0.2;
-
-    const front: Opening[] = [
-      { a: frontWinA, b: frontWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' },
-    ];
-    if (floor === 0) {
-      front.unshift({ a: doorA, b: doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' });
-    } else {
-      // Plantas altas: balconeras hasta el suelo, una sobre la puerta. La tienda
-      // lleva ventanas para dejar sitio al rótulo.
-      const low = isShop(this.def.kind) ? SILL : 0.06;
-      front[0]!.y0 = low;
-      front[0]!.y1 = DOOR_TOP;
-      front.unshift({ a: doorA + 0.1, b: doorA + 1.1, y0: low, y1: DOOR_TOP, kind: 'window' });
+    // Los costados del local, casi ciegos: dejan sitio a las estanterías.
+    const side = (wanted: boolean): Opening[] => (wanted ? [{ a: sideWinA, b: sideWinA + 1, y0: shop ? 1.62 : SILL, y1: shop ? DOOR_TOP : WINDOW_TOP, kind: 'window' }] : []);
+    const front: Opening[] = [];
+    if (floor === 0) front.push({ a: this.doorA, b: this.doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' });
+    if (shop && isShop(kind)) {
+      for (const { a, b } of shopWindows(kind, w)) front.push({ a: this.X0 + a, b: this.X0 + b, y0: 0.5, y1: DOOR_TOP, kind: 'window' });
+    } else if (plan) {
+      // Encima del local, ventanas: así cabe el rótulo.
+      for (const at of plan.upper) front.push({ a: this.X0 + w * at - 0.5, b: this.X0 + w * at + 0.5, y0: SILL, y1: DOOR_TOP, kind: 'window' });
+    } else if (floor === 0) front.push({ a: this.X0 + w * 0.66, b: this.X0 + w * 0.66 + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' });
+    else {
+      // Plantas altas: balconeras hasta el suelo, una sobre la puerta.
+      for (const a of [this.doorA + 0.1, this.X0 + w * 0.66]) front.push({ a, b: a + 1, y0: 0.06, y1: DOOR_TOP, kind: 'window' });
     }
-
-    const [doorZ0, doorZ1] = this.interiorDoorBand(floor);
-
+    // Al fondo está la escalera: abajo, muro ciego; arriba, una ventana que da luz al pasillo.
+    const backWinA = this.X0 + w * 0.68;
+    const outer = { inner: false };
     return [
-      { axis: 'x', fixed: frontZ, from: this.X0, to: this.X1, inner: false, openings: front },
-      {
-        axis: 'x',
-        fixed: backZ,
-        from: this.X0,
-        to: this.X1,
-        inner: false,
-        openings: [{ a: backWinA, b: backWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' }],
-      },
-      {
-        axis: 'z',
-        fixed: this.X0,
-        from: this.Z0,
-        to: this.Z1,
-        inner: false,
-        openings: [{ a: sideWinA, b: sideWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' }],
-      },
-      {
-        axis: 'z',
-        fixed: this.X1,
-        from: this.Z0,
-        to: this.Z1,
-        inner: false,
-        openings: [{ a: sideWinA, b: sideWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' }],
-      },
-      {
-        axis: 'z',
-        fixed: this.X0 + w * 0.62,
-        from: this.Z0,
-        to: this.Z1,
-        inner: true,
-        openings: [{ a: doorZ0, b: doorZ1, y0: 0, y1: DOOR_TOP, kind: 'door' }],
-      },
+      { ...outer, axis: 'x', fixed: frontZ, from: this.X0, to: this.X1, openings: front },
+      { ...outer, axis: 'x', fixed: backZ, from: this.X0, to: this.X1, openings: floor === 0 ? [] : [{ a: backWinA, b: backWinA + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' }] },
+      { ...outer, axis: 'z', fixed: this.X0, from: this.Z0, to: this.Z1, openings: side(!shop || shop.side.west) },
+      { ...outer, axis: 'z', fixed: this.X1, from: this.Z0, to: this.Z1, openings: side(!shop || shop.side.east) },
+      ...this.partitions(floor),
     ];
   }
 
-  private interiorDoorBand(floor: number): [number, number] {
-    const stair = floor > 0 ? this.stairs[floor - 1] : undefined;
-    if (stair) return [stair.z0 - 0.05, stair.z1 + 0.05];
-    return [this.Z0 + this.def.d * 0.5, this.Z0 + this.def.d * 0.5 + 1.1];
+  /** Tabique que separa las habitaciones este y oeste; en las plantas altas, por la mitad. */
+  private splitAt(floor: number): number {
+    return this.X0 + this.def.w * (floor === 0 ? 0.62 : 0.5);
   }
 
-  private buildFloor(floor: number): void {
-    const entry = this.floors[floor];
-    if (!entry) return;
-    const base = floor * FLOOR_M;
-    for (const run of this.runsFor(floor)) this.addRun(entry, run, base);
+  private partitions(floor: number): Run[] {
+    const { w, d, kind } = this.def;
+    const inner = { inner: true };
+    const door = (a: number): Opening => ({ a, b: a + 1.1, y0: 0, y1: DOOR_TOP, kind: 'door' });
+    const split = this.splitAt(floor);
+    if (isShop(kind)) {
+      const { wall, stair } = SHOP_PLAN[kind];
+      if (floor === 0) {
+        if (!wall) return [];
+        const [origin, across] = wall.axis === 'x' ? [this.X0, this.Z0] : [this.Z0, this.X0];
+        return [{ ...inner, axis: wall.axis, fixed: across + wall.at, from: origin + wall.from, to: origin + wall.to, openings: [] }];
+      }
+      // Arriba, el pasillo de la escalera y un solo cuarto.
+      if (stair.wall === 'north') return [{ ...inner, axis: 'x', fixed: this.Z0 + HALL, from: this.X0, to: this.X1, openings: [door(this.X0 + w * 0.45)] }];
+      return [{ ...inner, axis: 'z', fixed: stair.wall === 'west' ? this.X0 + HALL : this.X1 - HALL, from: this.Z0, to: this.Z1, openings: [door(this.Z0 + 1.6)] }];
+    }
+    if (floor === 0) return [{ ...inner, axis: 'z', fixed: split, from: this.Z0, to: this.Z1, openings: [door(this.Z0 + d * 0.5)] }];
+    // Pasillo con la escalera al fondo y una puerta a cada habitación.
+    return [
+      { ...inner, axis: 'x', fixed: this.Z0 + HALL, from: this.X0, to: this.X1, openings: [door(this.X0 + 1.1), door(split + 0.3)] },
+      { ...inner, axis: 'z', fixed: split, from: this.Z0 + HALL, to: this.Z1, openings: [] },
+    ];
+  }
+
+  /** Habitaciones de una planta (sin el pasillo) y sitios por los que hay que poder pasar. */
+  private layout(floor: number): { rooms: AbRect[]; clear: AbRect[] } {
+    const pad = WALL_THICK / 2 + 0.04;
+    const { kind } = this.def;
+    const whole = { x0: this.X0 + pad, x1: this.X1 - pad, z0: this.Z0 + pad, z1: this.Z1 - pad };
+    const split = this.splitAt(floor);
+    let rooms: AbRect[];
+    if (isShop(kind)) {
+      const { wall } = SHOP_PLAN[kind].stair;
+      rooms = floor === 0 ? [whole]
+        : wall === 'north' ? [{ ...whole, z0: this.Z0 + HALL + pad }]
+          : wall === 'west' ? [{ ...whole, x0: this.X0 + HALL + pad }] : [{ ...whole, x1: this.X1 - HALL - pad }];
+    } else {
+      const z0 = floor === 0 ? whole.z0 : this.Z0 + HALL + pad;
+      rooms = [{ ...whole, z0, x1: split - pad }, { ...whole, z0, x0: split + pad }];
+    }
+    const clear: AbRect[] = [];
+    if (floor === 0) {
+      const [z0, z1] = this.def.doorSide === 'zmax' ? [whole.z1 - 1.35, whole.z1 + 0.2] : [whole.z0 - 0.2, whole.z0 + 1.35];
+      clear.push({ x0: this.doorA - 0.35, x1: this.doorA + DOOR_WIDTH + 0.35, z0, z1 });
+    }
+    for (const run of this.partitions(floor)) {
+      const across = (reach: number, a: number, b: number): AbRect => (run.axis === 'x'
+        ? { x0: a, x1: b, z0: run.fixed - reach, z1: run.fixed + reach } : { x0: run.fixed - reach, x1: run.fixed + reach, z0: a, z1: b });
+      clear.push(across(WALL_THICK / 2, run.from, run.to));
+      for (const o of run.openings) clear.push(across(run.axis === 'x' ? 0.55 : 1.05, o.a - (run.axis === 'x' ? 0 : 0.35), o.b + (run.axis === 'x' ? 0 : 0.35)));
+    }
+    // Escalera que sube desde aquí y hueco de la que llega, con sitio para entrar y salir.
+    for (const s of this.stairs) {
+      if (s.level !== floor && s.level !== floor - 1) continue;
+      const foot = s.level === floor ? 0.75 : 0;
+      const top = s.level === floor ? 0 : 0.75;
+      clear.push(s.climb === 'east' ? { x0: s.x0 - foot, x1: s.x1 + top, z0: s.z0, z1: s.z1 }
+        : s.climb === 'west' ? { x0: s.x0 - top, x1: s.x1 + foot, z0: s.z0, z1: s.z1 }
+          : { x0: s.x0, x1: s.x1, z0: s.z0 - top, z1: s.z1 + foot });
+    }
+    return { rooms, clear };
+  }
+
+  /** Amuebla una planta y devuelve lo que va colgado. Sin `group`, solo calcula lo que estorba. */
+  private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
     const hung: THREE.Object3D[] = [];
-    const [doorZ0, doorZ1] = this.interiorDoorBand(floor);
-    this.furnitureColliders[floor] = furnishFloor(entry.furniture, this.mats, {
-      def: this.def,
-      floor,
-      baseY: base,
-      splitX: this.X0 + this.def.w * 0.62,
-      doorZ0,
-      doorZ1,
-      stairs: this.stairs,
-      hang: (item) => { hung.push(item); },
+    this.furnitureColliders[floor] = furnishFloor(group, this.mats, {
+      def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
     });
-    for (const item of hung) this.hangOn(entry, item);
+    return hung;
   }
 
   /** Cuelga un cuadro del paño que tiene detrás. */
@@ -504,8 +668,8 @@ export class Building {
     const cuts: number[] = [run.from, run.to];
     for (const o of run.openings) cuts.push(o.a, o.b);
     // Cada habitación tiene su color: el muro se parte en el tabique.
-    const split = this.X0 + this.def.w * 0.62;
-    if (run.axis === 'x') cuts.push(split);
+    const split = this.splitAt(Math.round(base / FLOOR_M));
+    if (run.axis === 'x' && split > run.from && split < run.to) cuts.push(split);
     cuts.sort((a, b) => a - b);
 
     for (const opening of run.openings) this.addDressing(entry, run, opening, base);
@@ -542,7 +706,15 @@ export class Building {
 
   /** Tramo de muro: hoja interior pintada, hoja exterior de cal y sus remates. */
   private wallSection(parent: THREE.Group, run: Run, a: number, b: number, y0: number, y1: number, base: number): void {
-    const rooms = ROOMS[this.def.id % ROOMS.length]!;
+    const look = this.look;
+    const rooms = look ? [look.wall, look.wall] : ROOMS[this.def.id % ROOMS.length]!;
+    // Zócalo de azulejo o madera en la planta baja de los locales.
+    const dado = (from: number, to: number, across: number, s: number): void => {
+      if (!look?.dado || base > 0.1 || y0 > DADO_TOP - 0.02) return;
+      const top = Math.min(y1, DADO_TOP);
+      box(this.mats.solid(look.dado, look.gloss), from, to, across + s * 0.008, 0.016, (y0 + top) / 2, top - y0);
+      if (y1 >= DADO_TOP) box(this.mats.solid(look.trim, look.gloss), from, to, across + s * 0.014, 0.028, DADO_TOP - 0.02, 0.05);
+    };
     const h = y1 - y0;
     const y = y0 + h / 2;
     const box = (mat: THREE.Material, from: number, to: number, across: number, thick: number, cy = y, height = h): void => {
@@ -562,12 +734,13 @@ export class Building {
     if (run.inner) {
       for (const s of [-1, 1]) {
         box(this.mats.innerWall(rooms[s < 0 ? 0 : 1]), a, b, (s * WALL_THICK) / 4, WALL_THICK / 2);
-        if (low) box(skirting, a, b, s * (WALL_THICK / 2 + 0.008), 0.016, base + 0.05, 0.1);
+        dado(a, b, (s * WALL_THICK) / 2, s);
+        if (low) box(skirting, a, b, s * (WALL_THICK / 2 + 0.008), 0.02, base + 0.05, 0.1);
       }
       return;
     }
     const side = this.outward(run);
-    const room = run.axis === 'x' ? ((a + b) / 2 < this.X0 + this.def.w * 0.62 ? 0 : 1) : side < 0 ? 0 : 1;
+    const room = run.axis === 'x' ? ((a + b) / 2 < this.splitAt(Math.round(base / FLOOR_M)) ? 0 : 1) : side < 0 ? 0 : 1;
     // Las hojas del eje X se llevan las esquinas; las del eje Z encajan entre ellas.
     const grow = (inner: number): [number, number] => {
       const k = run.axis === 'x' ? inner : -inner;
@@ -575,7 +748,8 @@ export class Building {
     };
     const [ia, ib] = grow(WALL_THICK / 2);
     box(this.mats.innerWall(rooms[room]!), ia, ib, 0, WALL_THICK);
-    if (low) box(skirting, a, b, -side * (WALL_THICK / 2 + 0.008), 0.016, base + 0.05, 0.1);
+    dado(a, b, (-side * WALL_THICK) / 2, -side);
+    if (low) box(skirting, a, b, -side * (WALL_THICK / 2 + 0.008), 0.02, base + 0.05, 0.1);
 
     const outer = side * (WALL_THICK / 2 + SKIN / 2);
     const [oa, ob] = run.axis === 'x' ? grow(FACE) : [ia - 0.14 * Number(ia !== a), ib + 0.14 * Number(ib !== b)];
@@ -612,7 +786,16 @@ export class Building {
     };
     group.position.set(run.axis === 'x' ? center : run.fixed, base, run.axis === 'x' ? run.fixed : center);
 
-    if (opening.kind === 'window') {
+    const shopfront = this.look !== null && base < 0.1;
+    let leaf: THREE.Group | null = null;
+    if (opening.kind === 'window' && shopfront) {
+      // Luna de escaparate: marco y un montante cada metro largo.
+      const panes = Math.max(1, Math.round(len / 1.3));
+      for (const s of [-1, 1]) bar(joinery, 0, mid + s * (h / 2 - 0.035), len, 0.07, 0.12, 0.05);
+      for (let i = 0; i <= panes; i += 1) bar(joinery, (-len / 2 + 0.035) + ((len - 0.07) * i) / panes, mid, 0.07, h, 0.12, 0.05);
+      bar(this.mats.glass, 0, mid, len - 0.08, h - 0.08, 0.012, 0.05).castShadow = false;
+      bar(this.mats.surface('granite'), 0, opening.y0 - 0.02, len, 0.05, 0.34, 0.1);
+    } else if (opening.kind === 'window') {
       // Marco y dos hojas con peinazos.
       const t = 0.06;
       for (const s of [-1, 1]) {
@@ -645,13 +828,21 @@ export class Building {
       if (run.axis === 'x') pivot.position.x = -len / 2 + jamb;
       else pivot.position.z = -len / 2 + jamb;
       // Las puertas interiores quedan entreabiertas: se ven y se cruzan sin estorbo.
-      if (run.inner) pivot.rotation.y = Math.PI * 0.42;
+      if (run.inner) pivot.rotation.y = Math.PI * 0.42 * (run.axis === 'x' ? -1 : 1);
+      // La del local está abierta de par en par en horario de tienda, que es siempre.
+      else if (shopfront) pivot.rotation.y = side * Math.PI * 0.53;
+      else leaf = pivot;
       const paint = run.inner ? this.mats.timber(0x5d8292) : joinery;
       const panel = this.mats.timber(run.inner ? 0x4f7282 : 0x5a3720);
-      bar(paint, leafLen / 2, (h - jamb) / 2, leafLen, h - jamb, 0.045, 0.03, pivot);
+      if (shopfront && !run.inner) {
+        // Puerta acristalada con zócalo.
+        for (const off of [0.06, leafLen - 0.06]) bar(paint, off, (h - jamb) / 2, 0.12, h - jamb, 0.045, 0.03, pivot);
+        for (const [y, height] of [[0.3, 0.6], [h - jamb - 0.07, 0.14]] as const) bar(paint, leafLen / 2, y, leafLen, height, 0.045, 0.03, pivot);
+        bar(this.mats.glass, leafLen / 2, 1.24, leafLen - 0.2, 1.3, 0.012, 0.03, pivot).castShadow = false;
+      } else bar(paint, leafLen / 2, (h - jamb) / 2, leafLen, h - jamb, 0.045, 0.03, pivot);
       const cols = run.inner ? 2 : 2;
       const rows = [[0.12, 0.62], [0.86, 0.5], [1.46, 0.44]] as const;
-      for (let c = 0; c < cols; c += 1) {
+      for (let c = 0; c < (shopfront && !run.inner ? 0 : cols); c += 1) {
         const w = leafLen / cols - 0.12;
         for (const [y, height] of rows) {
           bar(panel, (leafLen / cols) * (c + 0.5), y + height / 2, w, height, 0.07, 0.03, pivot);
@@ -662,12 +853,18 @@ export class Building {
       bar(brass, leafLen - 0.08, 1.02, 0.03, 0.16, 0.1, 0.03, pivot);
       bar(brass, leafLen - 0.12, 1.02, 0.12, 0.025, 0.14, 0.03, pivot);
       if (!run.inner) bar(brass, leafLen / 2, 1.42, 0.1, 0.12, 0.12, 0.03, pivot);
-      group.add(pivot);
+      if (!leaf) group.add(pivot);
     }
 
     if (!run.inner) this.addStonework(bar, group, run, opening, base);
     entry.group.add(group);
     entry.pieces.push({ object: group, ...this.facing(run, opening.a, opening.b), half: 0, cut: false });
+    if (leaf && this.leaf) this.leaf.piece = group;
+    else if (leaf) {
+      leaf.position.add(group.position);
+      this.root.add(leaf);
+      this.leaf = { pivot: leaf, piece: group, open: 0 };
+    }
   }
 
   /** Dos paños fruncidos por dentro del hueco. */
@@ -713,7 +910,8 @@ export class Building {
     for (const s of [-1, 1]) bar(granite, s * (len / 2 + jamb / 2), mid, jamb, h, 0.12, FACE - 0.02);
     bar(granite, 0, opening.y1 + jamb / 2, len + jamb * 2, jamb, 0.13, FACE - 0.02);
 
-    if (front && base < 0.1 && this.def.id % 2 === 1) {
+    // Los locales llevan el suyo a todo lo ancho. Sobre la puerta taparía a quien la fuerza.
+    if (front && base < 0.1 && this.def.id % 2 === 1 && !this.look && !door) {
       // Toldo a rayas con faldón.
       const colors = this.def.id % 4 === 1 ? [0x3f6f97, 0xe9dfca] : [0xa2402f, 0xe9dfca];
       const width = len + 0.8;
@@ -751,7 +949,7 @@ export class Building {
       this.addPots(bar, group, run, width, edge);
     } else {
       bar(granite, 0, opening.y0 - 0.07, len + jamb * 2, 0.12, 0.2, FACE + 0.02);
-      if (base > 0.1) return;
+      if (base > 0.1 || (this.look && run.axis === 'x' && front)) return;
       for (let off = -len / 2 + 0.08; off < len / 2; off += 0.14) bar(iron, off, mid, 0.018, h - 0.02, 0.018, FACE + 0.05);
       for (const k of [0.06, 0.5, 0.94]) bar(iron, 0, opening.y0 + h * k, len + 0.06, 0.03, 0.022, FACE + 0.05);
     }
@@ -795,25 +993,15 @@ export class Building {
 
   // ---------------------------------------------------------------- forjados
 
-  private buildSlab(floor: number): void {
-    const entry = this.floors[floor];
-    if (!entry) return;
-
+  private buildSlab(entry: FloorGroup, floor: number): void {
     if (floor === 0) {
       this.mesh(entry.group, 'clayTile', this.def.w, 0.08, this.def.d, (this.X0 + this.X1) / 2, -0.04, (this.Z0 + this.Z1) / 2, false);
+      if (this.look) layFloor(entry.group, this.mats, this.look.floor, { x0: this.X0, x1: this.X1, z0: this.Z0, z1: this.Z1 });
       return;
     }
 
     const stair = this.stairs[floor - 1];
-    const hole = stair
-      ? {
-          x0: stair.xa,
-          x1: stair.xb + 0.05,
-          z0: stair.z0,
-          z1: stair.z1,
-        }
-      : null;
-    const rects = subtractRect(this.X0, this.X1, this.Z0, this.Z1, hole);
+    const rects = subtractRect(this.X0, this.X1, this.Z0, this.Z1, stair ?? null);
     const base = floor * FLOOR_M;
     const y = base - SLAB_THICK / 2;
     for (const r of rects) {
@@ -826,35 +1014,67 @@ export class Building {
     }
   }
 
-  private buildStairs(): void {
-    const steps = STAIR_STEPS;
-    const rise = FLOOR_M / steps;
-    for (const s of this.stairs) {
-      const entry = this.floors[s.level];
-      if (!entry) continue;
-      const run = (s.xb - s.xa) / steps;
-      const depth = s.z1 - s.z0;
-      const zc = (s.z0 + s.z1) / 2;
-      const base = s.level * FLOOR_M;
-      for (let i = 0; i < steps; i += 1) {
-        const top = base + (i + 1) * rise;
-        const x = s.east ? s.xa + i * run + run / 2 : s.xb - i * run - run / 2;
-        // Tabica encalada y huella de barro con mamperlán de madera.
-        this.mesh(entry.group, 'plasterInner', run, top - base - 0.05, depth, x, base + (top - base - 0.05) / 2, zc, true);
-        this.mesh(entry.group, 'clayTile', run, 0.05, depth, x, top - 0.025, zc, true);
-        this.mesh(entry.group, 'door', 0.05, 0.06, depth + 0.02, x - (s.east ? run / 2 : -run / 2), top - 0.03, zc, true);
-        // Barandilla del lado abierto.
-        const rail = s.z1 - 0.04;
-        if (i % 2 === 0) this.mesh(entry.group, 'dark', 0.025, 0.86, 0.025, x, top + 0.43, rail, true);
+  /** El tramo que sube desde una planta y la baranda del hueco por el que se llega a ella. */
+  private buildStairs(entry: FloorGroup, floor: number): void {
+    const s = this.stairs[floor];
+    const arrival = this.stairs[floor - 1];
+    if (arrival && !s) this.buildBalustrade(entry, arrival, floor * FLOOR_M);
+    if (!s) return;
+    const alongX = s.climb !== 'north';
+    const length = alongX ? s.x1 - s.x0 : s.z1 - s.z0;
+    const wide = alongX ? s.z1 - s.z0 : s.x1 - s.x0;
+    const going = length / STAIR_STEPS;
+    const rise = FLOOR_M / STAIR_STEPS;
+    const base = floor * FLOOR_M;
+    /** `u`, metros desde el arranque; `v`, desde la pared hacia la barandilla. */
+    const put = (kind: Surface, lu: number, h: number, lv: number, u: number, y: number, v: number): THREE.Mesh => {
+      const x = s.climb === 'east' ? s.x0 + u : s.climb === 'west' ? s.x1 - u : s.open > 0 ? s.x0 + v : s.x1 - v;
+      const z = s.climb === 'north' ? s.z1 - u : s.open > 0 ? s.z0 + v : s.z1 - v;
+      return this.mesh(entry.group, kind, alongX ? lu : lv, h, alongX ? lv : lu, x, y, z, true);
+    };
+    for (let i = 0; i < STAIR_STEPS; i += 1) {
+      const top = base + (i + 1) * rise;
+      const u = (i + 0.5) * going;
+      // El primer tramo es macizo; los de encima dejan cabeza a quien sube por debajo.
+      const body = floor === 0 ? top - base - 0.05 : Math.min(top - base - 0.05, rise + 0.1);
+      // Tabica encalada y huella de barro con mamperlán de madera.
+      put('plasterInner', going, body, wide, u, top - 0.05 - body / 2, wide / 2);
+      put('clayTile', going, 0.05, wide, u, top - 0.025, wide / 2);
+      put('door', 0.05, 0.06, wide + 0.02, u - going / 2, top - 0.03, wide / 2);
+      // Dos balaustres por peldaño.
+      for (const k of [-0.25, 0.25]) put('dark', 0.022, 0.86, 0.022, u + k * going, top + 0.43, wide - 0.05);
+      // Zanca de madera contra la pared.
+      put('door', going + 0.02, 0.24, 0.025, u, top + 0.06, 0.012);
+    }
+    const rail = put('door', Math.hypot(length, FLOOR_M), 0.06, 0.07, length / 2, base + FLOOR_M / 2 + rise / 2 + 0.88, wide - 0.05);
+    const tilt = Math.atan2(FLOOR_M, length);
+    if (alongX) rail.rotation.z = s.climb === 'east' ? tilt : -tilt;
+    else rail.rotation.x = tilt;
+    // Pilarote de arranque y de llegada.
+    put('door', 0.1, 1.12, 0.1, 0.05, base + 0.56, wide - 0.05);
+    put('door', 0.1, 1.0, 0.1, length - 0.05, base + FLOOR_M + 0.5, wide - 0.05);
+  }
+
+  /** Baranda alrededor del hueco de la escalera, abierta por donde se llega. */
+  private buildBalustrade(entry: FloorGroup, s: StairSpec, base: number): void {
+    const rail = (x0: number, z0: number, x1: number, z1: number): void => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const alongX = x1 - x0 > z1 - z0;
+      this.mesh(entry.group, 'door', alongX ? len : 0.07, 0.06, alongX ? 0.07 : len, (x0 + x1) / 2, base + 0.95, (z0 + z1) / 2, true);
+      const count = Math.round(len / 0.13);
+      for (let i = 0; i <= count; i += 1) {
+        const post = i === 0 || i === count;
+        this.mesh(entry.group, post ? 'door' : 'dark', post ? 0.08 : 0.022, 0.92, post ? 0.08 : 0.022, x0 + ((x1 - x0) * i) / count, base + 0.48, z0 + ((z1 - z0) * i) / count, true);
       }
-      const slope = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.hypot(s.xb - s.xa, FLOOR_M), 0.06, 0.07),
-        this.mats.surface('door'),
-      );
-      slope.position.set((s.xa + s.xb) / 2, base + FLOOR_M / 2 + rise / 2 + 0.88, s.z1 - 0.04);
-      slope.rotation.z = Math.atan2(FLOOR_M, s.xb - s.xa) * (s.east ? 1 : -1);
-      slope.castShadow = true;
-      entry.group.add(slope);
+    };
+    if (s.climb === 'north') {
+      const x = s.open > 0 ? s.x1 + 0.04 : s.x0 - 0.04;
+      rail(x, s.z0, x, s.z1);
+      rail(s.x0, s.z1 + 0.04, s.x1, s.z1 + 0.04);
+    } else {
+      const foot = s.climb === 'east' ? s.x0 - 0.04 : s.x1 + 0.04;
+      rail(s.x0, s.z1 + 0.04, s.x1, s.z1 + 0.04);
+      rail(foot, s.z0, foot, s.z1);
     }
   }
 
@@ -905,55 +1125,25 @@ export class Building {
     return mesh;
   }
 
-  /** Letrero del local en la fachada, sobre el escaparate de la planta baja. */
-  private buildShopSign(label: string): void {
-    const parent = this.floors[1]?.group ?? this.root;
-    const w = 3.4;
-    const h = 0.64;
-    const cx = (this.X0 + this.X1) / 2;
-    const y = 2.78;
-    const z = this.Z1 + FACE + 0.1;
-
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(w, h, 0.1),
-      this.mats.solid(0x1b1f24, 0.7),
-    );
-    board.position.set(cx, y, z);
-    board.castShadow = true;
-    board.receiveShadow = true;
-    parent.add(board);
-
-    const trim = this.mats.solid(0xd9a441, 0.42, 0.35);
-    const t = 0.045;
-    for (const [tw, th, ox, oy] of [
-      [w + 0.08, t, 0, h / 2 + 0.02],
-      [w + 0.08, t, 0, -h / 2 - 0.02],
-      [t, h + 0.08, -w / 2 - 0.02, 0],
-      [t, h + 0.08, w / 2 + 0.02, 0],
-    ] as const) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(tw, th, 0.13), trim);
-      bar.position.set(cx + ox, y + oy, z + 0.005);
-      parent.add(bar);
-    }
-
-    if (this.def.kind !== 'gunshop') this.buildAwning(parent);
-    if (this.def.kind === 'barber') this.buildBarberPole();
-
-    const texture = shopSignTexture(label);
-    if (texture) {
-      const panel = new THREE.Mesh(
-        new THREE.PlaneGeometry(w - 0.16, h - 0.14),
-        new THREE.MeshStandardMaterial({ map: texture, roughness: 0.7 }),
-      );
-      panel.position.set(cx, y, z + 0.056);
-      parent.add(panel);
-    }
+  /** Letrero del local sobre la puerta y el escaparate, y banderola en la esquina. */
+  private buildShopSign(floors: readonly FloorGroup[]): void {
+    const { kind } = this.def;
+    if (!isShop(kind)) return;
+    const parent = (floors[1] ?? floors[0]!).group;
+    const wall = this.Z1 + FACE;
+    const sign = facadeSign(this.mats, kind, Math.min(4.2, this.def.w - 1.7));
+    sign.position.set((this.X0 + this.X1) / 2, 2.83, wall);
+    const blade = bladeSign(this.mats, kind);
+    blade.position.set(this.X1 - 0.36, 3.2, wall);
+    parent.add(sign, blade);
+    if (kind !== 'gunshop') this.buildAwning(parent);
+    if (kind === 'barber') this.buildBarberPole(floors[0]!.group);
   }
 
   /** Cilindro de barbero junto a la puerta. */
-  private buildBarberPole(): void {
+  private buildBarberPole(parent: THREE.Object3D): void {
     const at = new THREE.Group();
-    at.position.set(this.X0 + 0.55, 1.62, this.Z1 + FACE + 0.16);
+    at.position.set(this.doorA - 0.33, 1.62, this.Z1 + FACE + 0.16);
     const cap = this.mats.solid(0xc4c8ca, 0.22, 0.9);
     const colors = [0xf1eee6, 0xb5302a, 0xf1eee6, 0x2b4f8c].map((c) => this.mats.solid(c, 0.4));
     for (let i = 0; i < 12; i += 1) {
@@ -968,7 +1158,7 @@ export class Building {
       at.add(lid);
     }
     for (const mesh of at.children) mesh.castShadow = true;
-    (this.floors[0]?.group ?? this.root).add(at);
+    parent.add(at);
   }
 
   /** Toldo de rayas sobre la puerta y el escaparate. */
@@ -1056,8 +1246,8 @@ export class Building {
         else rects.push({ x0: run.fixed - lo, x1: run.fixed + hi, z0: a, z1: b });
       }
     }
-    const extras = this.furnitureColliders[floor];
-    if (extras) rects.push(...extras);
+    this.furnish(null, floor);
+    rects.push(...this.furnitureColliders[floor]!);
     return rects;
   }
 
@@ -1080,6 +1270,43 @@ export class Building {
     mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
+  }
+}
+
+/** Solado de un local: baldosa a baldosa o tabla a tabla, sobre la solera. */
+function layFloor(parent: THREE.Object3D, mats: Materials, floor: ShopLook['floor'], room: AbRect): void {
+  const lay = (mat: THREE.Material, x0: number, z0: number, x1: number, z1: number, y: number, turn = 0): void => {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat);
+    mesh.rotation.set(-Math.PI / 2, 0, turn);
+    mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  };
+  const across = Math.round((room.x1 - room.x0) / floor.size);
+  const w = (room.x1 - room.x0) / across;
+  if (floor.kind === 'boards') {
+    // Tablas de ancho parejo y largo desigual, a junta perdida.
+    for (let i = 0; i < across; i += 1) {
+      let z = room.z0;
+      for (let k = 0; z < room.z1 - 0.01; k += 1) {
+        const end = Math.min(room.z1, z + 1.1 + ((i * 7 + k * 5) % 6) * 0.24);
+        lay(mats.timber(floor.tones[(i * 3 + k * 2) % floor.tones.length]!, 0.5), room.x0 + i * w, z, room.x0 + (i + 1) * w - 0.008, end - 0.008, 0.004);
+        z = end;
+      }
+    }
+    return;
+  }
+  const along = Math.round((room.z1 - room.z0) / floor.size);
+  const d = (room.z1 - room.z0) / along;
+  for (let i = 0; i < across; i += 1) {
+    for (let j = 0; j < along; j += 1) {
+      const x = room.x0 + i * w;
+      const z = room.z0 + j * d;
+      lay(mats.solid(floor.tones[(i + j) % 2]!, 0.42), x, z, x + w - 0.008, z + d - 0.008, 0.004);
+      // Baldosa hidráulica: un rombo en cada cruce.
+      const inlay = floor.tones[2];
+      if (inlay !== undefined && i > 0 && j > 0) lay(mats.solid(inlay, 0.42), x - w * 0.2, z - d * 0.2, x + w * 0.2, z + d * 0.2, 0.007, Math.PI / 4);
+    }
   }
 }
 

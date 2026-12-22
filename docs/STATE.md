@@ -51,19 +51,24 @@ ortográfica) ya no existe.
   reposo y paso lateral al apuntar. Lo comparten jugador, peatones y policía. Andar
   bajó de 3,1 a 2 m/s: antes era un trote.
 - En las escaleras cada pie busca su huella (`src/core/footing.ts`), sin hundirse. Ahí se
-  anda más despacio y con pasos cortos; las escaleras interiores tienen 16 peldaños.
+  anda más despacio y con pasos cortos; las escaleras interiores tienen 13 peldaños.
 - Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
   color según la hora. Alrededor de la zona hay campo y encinas de fondo, no
   jugables (`src/world/horizon.ts`).
 - Revelado de color sin pase extra (`src/render/grade.ts`) y cielo azul con nubes de
   bloques (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
 - El conductor va sentado dentro del coche.
+- Con `F` el personaje anda hasta la puerta, la abre, sube y cierra; al bajar, al revés. Moverse mientras va
+  hacia la puerta lo cancela. Las puertas delanteras se recortan del modelo por shader
+  (`src/render/carDoor.ts`), también en coches abollados. Los vecinos y la policía suben y bajan igual.
 
 ### Armas y conducción
 
 - Seis armas modeladas por código (`src/game/weaponView.ts`), con piezas móviles.
 - El arma se coloca primero y las manos van a ella por cinemática inversa
   (`src/game/hold.ts`): bajada, apuntar, retroceso, recarga y golpes.
+- Mira propia (`src/ui/reticle.ts`): un anillo partido que se cierra al quedarse quieto y se abre al moverse o
+  disparar, según la dispersión real. El color indica la probabilidad de acertar; sale una cruz si hay un muro.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y
@@ -87,8 +92,11 @@ ortográfica) ya no existe.
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
 - Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
-  tras 12 s) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
-- `F` saca al conductor y roba el coche. Es un robo con testigos, y el dueño huye o se encara.
+  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+- Si el jugador sigue quieto delante, el conductor avisa y lo rodea. El de mal genio, o el que no cabe o ya lo
+  ha intentado dos veces, embiste: quita vida y tira al jugador al suelo, que se levanta solo. La policía no embiste.
+- `F` saca al conductor a tirones y roba el coche. El conductor cae, se levanta y huye; el valiente se queda
+  aporreando el coche. Es un robo con testigos.
 - Un coche abandonado o quemado vuelve a circular, con otra persona, cuando nadie lo ve.
 - Los golpes entre coches dañan a los dos. Los atropellos ajenos no cuentan como delito del jugador.
 - Solo atropella el morro (o la trasera, marcha atrás); el costado empuja hacia fuera.
@@ -134,12 +142,50 @@ ortográfica) ya no existe.
 - **Dinero de pruebas:** se empieza con 1 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
   normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
 
+- Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
+  iluminan. El interior se ve por el escaparate.
+- Cada local tiene su propia planta: puerta, mostrador, tabiques y escalera en sitios distintos (`SHOP_PLAN` en
+  `src/world/shops.ts`), con sus muebles (`src/world/shopfit.ts`) y almacén arriba. Una
+  prueba comprueba que todo cabe y que se llega al mostrador, a la escalera y al fondo.
+
+### Interiores
+
+- El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
+  borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
+  de unos 80–150 ms, medido con teletransporte.
+- La escalera va separada de la pared, con barandilla y rellano (`StairSpec` en `src/world/building.ts`).
+
+### Sucesos de día y de noche
+
+- `src/game/scenes.ts`. De noche: borracho, pelea con mirones y merodeador que tantea una puerta. De día: vendedor
+  de lotería, turista perdido y reparto a domicilio. Uno nuevo es una entrada en `SCENES` y su método.
+- `__cta.event('pelea')` empieza uno al momento, para probar.
+
+### Puertas de las casas
+
+- Las casas están cerradas con llave; las tiendas, abiertas. Con `F` se fuerza la cerradura
+  (`src/game/lock.ts`): hay que pulsar cuando la aguja pasa por la muesca, tres veces (cuatro en casas de tres
+  plantas). Al tercer fallo se parte la ganzúa y hay que esperar 3 s. Moverse, `Esc` o recibir daño lo cancela.
+- Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
+- Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
+  40 m la casa vuelve a quedar cerrada. Las balas no atraviesan una puerta cerrada.
+
 ### Coches patrulla
 
 - `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso con luces y sirena, se baja y vuelve
   a subir. Hasta tres unidades con cinco estrellas. Se pueden robar.
 - La decoración (`src/render/livery.ts`) sigue el anexo VIII de la norma extremeña de policías locales. El
   modelo de coche es propio y sin marca; no copia un vehículo concreto de Cáceres.
+
+### Expresiones
+
+- Ojos, cejas y boca se pintan en el sombreador (`FACE_PAINT` en `src/render/outfit.ts`) y ya no van en la textura
+  del modelo. No añade llamadas de dibujo. Al abrir la boca baja la barbilla, con la barba.
+- `src/core/expression.ts`: parpadeo, ojos que se mueven, labios que siguen las letras del bocadillo y trece ánimos.
+  Uno nuevo es una línea en `MOODS`. El carácter de cada uno marca su cara en reposo.
+- `src/game/moods.ts` decide el ánimo por la frase, lo que está haciendo o el gesto. Dolor y muerte mandan.
+- La cámara se acerca hasta 4,5 m (antes 9) para ver las caras; a la distancia normal apenas se distinguen.
+- `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
 
 ### Policía, heridas y atropellos
 
@@ -175,6 +221,7 @@ ortográfica) ya no existe.
 - Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
   puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
   casi todos se recogen.
+- Nadie atraviesa al jugador: ceden el sitio o lo rodean. No charlan con un pilar en medio.
 - Los coches parados cuentan como obstáculos en las rutas (`PathGrid.obstacles`). Quien lleva 0,8 s sin
   avanzar busca un hueco libre y, a la tercera, cambia de plan.
 - El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), robar (`X`) y
@@ -219,7 +266,10 @@ al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 **Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
 las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
 
-133 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
+frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
+
+164 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -240,7 +290,7 @@ las lejanas ya no se calculan. La gráfica admite un número limitado: habrá qu
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- La armería conserva parte de sus muebles anteriores, más simples.
+- Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 945 kB (274 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 1200 kB (367 kB comprimido) y Vite avisa por pasar de 500 kB.

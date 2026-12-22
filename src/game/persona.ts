@@ -44,12 +44,12 @@ export const JOBS: Record<Job, JobDef> = {
     lines: ['Me preparo para la media maratón.', 'Esta cuesta es la que hace piernas.', 'Si paro, me enfrío.'],
   },
   estudiante: {
-    title: ['estudiante', 'estudiante'], weight: 1.4, likes: { bench: 1.3, view: 0.6, sweep: 0 }, phone: 2.2,
+    title: ['estudiante', 'estudiante'], weight: 1.4, likes: { bench: 1.3, view: 0.6, sweep: 0, lean: 0 }, phone: 2.2,
     does: { bench: { fidgets: ['phone', 'read', 'read', undefined] } },
     lines: ['El martes tengo examen y no he abierto el libro.', 'Vivo de bocadillos.', 'Comparto piso con cuatro.', 'Estudio Historia, y aquí me sobra.'],
   },
   turista: {
-    title: ['turista', 'turista'], weight: 1.2, likes: { view: 5, lean: 0.4, sweep: 0, home: 0.2 }, phone: 0.8,
+    title: ['turista', 'turista'], weight: 1.2, likes: { view: 5, lean: 0, sweep: 0, home: 0.2 }, phone: 0.8,
     does: { view: { fidgets: ['photo', 'photo', 'hips', 'point'] } },
     lines: ['¡Qué piedra más bonita!', '¿Esto es romano o árabe?', 'He hecho trescientas fotos.', 'Mañana nos vamos a Trujillo.'],
   },

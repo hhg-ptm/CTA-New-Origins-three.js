@@ -5,7 +5,7 @@ import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, chunkCoordsAt, chunkKey, surfaceAt, type WorldChunk } from './chunks';
-import { isShop, SHOP_INTERACT } from './shops';
+import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
 import type { Solid } from './structures';
 import { Terrain } from './terrain';
 import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
@@ -20,6 +20,10 @@ const CELL = 1.5;
 const CELL_REACH = 1.2;
 /** Tiempo que un volumen sigue atenuado tras dejar de tapar, para no parpadear. */
 const GHOST_HOLD_MS = 180;
+/** A esta distancia de la puerta de un local se monta su interior. */
+const NEAR_SHOP_M = 5;
+/** Lejos de una casa forzada, su puerta vuelve a tener llave y el interior se desmonta. */
+const RELOCK_M = 40;
 
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
@@ -94,9 +98,54 @@ export class World implements CollisionWorld {
     if (floor !== 0) return null;
     const shop = this.buildingAt(x, z);
     if (!shop || !isShop(shop.def.kind)) return null;
+    const { client } = SHOP_PLAN[shop.def.kind];
     const p = worldToLocal(shop.def, x, z);
-    const dist = Math.hypot(p.x - shop.def.x0 - SHOP_INTERACT.x, p.z - shop.def.z0 - SHOP_INTERACT.z);
-    return dist <= SHOP_INTERACT.radius ? shop : null;
+    return Math.hypot(p.x - shop.def.x0 - client.x, p.z - shop.def.z0 - client.z) <= SHOP_REACH ? shop : null;
+  }
+
+  // ------------------------------------------------------------------ puertas
+
+  /** Casa cerrada con llave ante cuya puerta está ese punto de la calle. */
+  lockedAt(x: number, z: number, floor: number): Building | null {
+    if (floor !== 0) return null;
+    return this.buildings.find((b) => b.locked && !b.ajar && !b.contains(x, z) && b.atDoor(x, z, 1.05)) ?? null;
+  }
+
+  /** Una puerta con la llave echada no deja entrar; desde dentro se abre sin más. */
+  lockBlocks(x: number, z: number, radius: number, floor: number): boolean {
+    return floor === 0 && this.buildings.some((b) => b.locked && !b.contains(x, z) && b.doorBlocks(x, z, radius));
+  }
+
+  /** Una puerta cerrada, con llave o sin ella, para balas y miradas. */
+  doorBlocks(x: number, z: number, radius: number, floor: number): boolean {
+    return floor === 0 && this.buildings.some((b) => b.doorBlocks(x, z, radius));
+  }
+
+  /**
+   * Abre las puertas de calle a quien se acerca y las cierra detrás. Los vecinos
+   * tienen llave; el jugador solo pasa si no está echada o si sale. Al irse lejos
+   * se vuelve a echar. `moved` avisa de la que empieza a abrirse o cerrarse.
+   */
+  updateDoors(dt: number, player: (Vec2 & { floor: number }) | null, people: readonly (Vec2 & { floor: number; active: boolean })[], moved: (at: Vec2, open: boolean) => void): void {
+    for (const b of this.buildings) {
+      const away = player ? Math.hypot(player.x - b.door.x, player.z - b.door.z) : Infinity;
+      if (player && away > RELOCK_M) b.unload();
+      if (isShop(b.def.kind)) {
+        if (away < NEAR_SHOP_M) b.load();
+        continue;
+      }
+      let open = people.some((a) => a.active && a.floor === 0 && Math.hypot(a.x - b.door.x, a.z - b.door.z) < 1.2 && b.atDoor(a.x, a.z, 0.62));
+      if (player) {
+        const near = player.floor === 0 && b.atDoor(player.x, player.z, 1.05);
+        if (near && b.contains(player.x, player.z)) b.locked = false;
+        if (near && (!b.locked || b.ajar)) {
+          open = true;
+          b.load();
+        }
+        if (away > RELOCK_M) b.locked = true;
+      }
+      if (b.swingDoor(open, dt)) moved(b.door, open);
+    }
   }
 
   // ---------------------------------------------------------------- consulta

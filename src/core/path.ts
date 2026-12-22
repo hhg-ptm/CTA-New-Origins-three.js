@@ -159,6 +159,15 @@ export class PathGrid {
     return true;
   }
 
+  /** ¿Hay aire entre dos personas, sin pilar ni muro que cruce sus manos? */
+  between(a: Vec2, b: Vec2): boolean {
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1);
+    for (let i = 1; i < steps; i += 1) {
+      if (this.world.collide(a.x + ((b.x - a.x) * i) / steps, a.z + ((b.z - a.z) * i) / steps, 0.12, 0)) return false;
+    }
+    return true;
+  }
+
   /** Puntos de paso hasta `to` (sin el de partida), o `null` si no hay camino. */
   find(from: Vec2, to: Vec2): Vec2[] | null {
     const start = this.near(from);

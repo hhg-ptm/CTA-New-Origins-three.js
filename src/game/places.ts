@@ -1,9 +1,10 @@
 import type { Vec2 } from '../core/geom';
+import { LEAN_M } from '../core/gesture';
 import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
-import { localToWorld } from '../world/building';
+import { FACE, localToWorld } from '../world/building';
 import { blockColumns } from '../world/structures';
-import { isShop, SHOP_CLERK, SHOP_INTERACT } from '../world/shops';
+import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
 import type { SurfaceKind, ZoneDef } from '../world/zone';
 
 export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home';
@@ -66,24 +67,26 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   });
   zone.views.forEach((v, i) => add({ id: `view-${i}`, kind: 'view', x: v.x, z: v.z, face: v.angle }));
 
-  /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. */
-  const lean = (id: string, at: Vec2, nx: number, nz: number): void => {
-    const front = { x: at.x + nx * 0.7, z: at.z + nz * 0.7 };
+  /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. `face`: de `at` a la cara del muro. */
+  const lean = (id: string, at: Vec2, nx: number, nz: number, face = 0): void => {
+    const off = face + LEAN_M;
+    const front = { x: at.x + nx * (off + 0.45), z: at.z + nz * (off + 0.45) };
     const kind = world.surfaceAt(front.x, front.z);
     if (kind === 'soil' || kind === 'setts' || world.collide(front.x, front.z, 0.3, 0)) return;
-    add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * 0.27, z: at.z + nz * 0.27, face: Math.atan2(nx, nz), front });
+    add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * off, z: at.z + nz * off, face: Math.atan2(nx, nz), front });
   };
   for (const b of zone.buildings) {
     if (!near({ x: b.x0, z: b.z0 }, 20)) continue;
     const out = b.doorSide === 'zmax' ? 1 : -1;
     const frontZ = b.doorSide === 'zmax' ? b.z0 + b.d : b.z0;
-    const door = b.x0 + 1.6;
+    const door = b.x0 + doorOf(b.kind) + DOOR_WIDTH / 2;
     const inside = localToWorld(b, door, frontZ - out * 1.7);
     const step = localToWorld(b, door, frontZ + out * 0.8);
     const facing = Math.atan2(step.x - inside.x, step.z - inside.z);
     if (isShop(b.kind)) {
-      const at = localToWorld(b, b.x0 + SHOP_INTERACT.x, b.z0 + SHOP_INTERACT.z + 0.75);
-      const clerk = localToWorld(b, b.x0 + SHOP_CLERK.x, b.z0 + SHOP_CLERK.z);
+      const plan = SHOP_PLAN[b.kind];
+      const at = localToWorld(b, b.x0 + plan.client.x, b.z0 + plan.client.z);
+      const clerk = localToWorld(b, b.x0 + plan.clerk.x, b.z0 + plan.clerk.z);
       add({ id: `counter-${b.id}`, kind: 'counter', ...at, face: Math.atan2(clerk.x - at.x, clerk.z - at.z) });
     } else {
       add({ id: `home-${b.id}`, kind: 'home', ...inside, face: facing });
@@ -94,9 +97,11 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     const faces = [[b.x0 + (2.2 + b.w * 0.66) / 2, frontZ, 0, out], [b.x0 + b.w * 0.2 + 2.4, frontZ - out * b.d, 0, -out],
       [b.x0, b.z0 + b.d * 0.45 + 2.1, -1, 0], [b.x0 + b.w, b.z0 + b.d * 0.45 + 2.1, 1, 0]] as const;
     faces.forEach(([x, z, nx, nz], side) => {
+      // Delante de un escaparate no se apoya nadie.
+      if (side === 0 && isShop(b.kind)) return;
       const at = localToWorld(b, x, z);
       const ahead = localToWorld(b, x + nx, z + nz);
-      lean(`${b.id}-${side}`, at, ahead.x - at.x, ahead.z - at.z);
+      lean(`${b.id}-${side}`, at, ahead.x - at.x, ahead.z - at.z, FACE);
     });
     yield;
   }

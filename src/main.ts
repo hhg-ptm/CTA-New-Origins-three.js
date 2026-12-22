@@ -1,3 +1,4 @@
+import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
@@ -8,6 +9,7 @@ import { LAMP_HEIGHT, lampGlow } from './world/structures';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
+import { lightSigns } from './render/signs';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
 import { Viewmodel } from './render/viewmodel';
@@ -18,9 +20,11 @@ import { installMist, mistUniforms } from './render/mist';
 import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { World } from './world/world';
-import { Player } from './player/player';
+import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
+import { BOARD_S } from './core/ride';
+import { houseLock, LockPick } from './game/lock';
 import { CrimeTracker, gravity, type CrimeKind } from './game/crime';
 import { NpcManager, type NpcAgent } from './game/npc';
 import { PoliceForce, type Suspect } from './game/police';
@@ -28,7 +32,7 @@ import { Bubbles, type Speaker } from './game/bubbles';
 import { Crowd, type Presence } from './game/mind';
 import type { Traits } from './game/persona';
 import { findPlaces, surveyPlaces, type Places } from './game/places';
-import { PathGrid } from './core/path';
+import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
 import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
@@ -56,7 +60,11 @@ import {
   weaponById,
   type ShotOutcome,
   type WeaponDef,
+  hitChance,
+  spreadNow,
+  steadied,
 } from './game/weapons';
+import { Reticle } from './ui/reticle';
 import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
 import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
@@ -68,6 +76,8 @@ import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
 import { PauseMenu } from './ui/menu';
 import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnCar } from './ui/counters';
+import type { Mood } from './core/expression';
+import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { BAY_REACH } from './world/premises';
@@ -75,6 +85,7 @@ import { Profiler, type Profile } from './render/profiler';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
+import { LockUi } from './ui/lockpick';
 import { WeaponWheel, type WheelItem } from './ui/wheel';
 import type { Bay, PickupSpawn } from './world/zone';
 
@@ -93,7 +104,7 @@ const hud = new Hud();
 /** Medidas de rendimiento, con su propia tecla. */
 const debugPanel = h('div.debug', { hidden: true });
 ui.append(hud.root, debugPanel);
-const reticle = element('reticle');
+const reticle = new Reticle(element('reticle'));
 
 // ------------------------------------------------------------------ renderer
 
@@ -179,8 +190,8 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 const world = new World(new Materials(), PROTOTIPO);
 const SPAWN = world.zone.spawn;
-/** Resplandor de las farolas en el aire húmedo. */
-const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+/** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
+const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
 const halos: THREE.Sprite[] = [];
 const lampLights = world.zone.lamps.map((at) => {
   const light = new THREE.PointLight(0xffb45a, 0, 13, 1.4);
@@ -230,6 +241,7 @@ function applyDaylight(): void {
   lampGlow.emissiveIntensity = 0.15 + cycle.night * 2.6;
   for (const light of lampLights) light.intensity = cycle.night * 14;
   world.mats.curtain.emissiveIntensity = cycle.night * 1.1;
+  lightSigns(cycle.night);
 }
 applyDaylight();
 
@@ -318,7 +330,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => f
       return;
     }
     npcs.adopt(driver);
-    crowd.ousted(driver, player.position.x, player.position.z, car === vehicle);
+    crowd.ousted(driver, player.position.x, player.position.z, car === vehicle || car === ride?.car);
     sound.play('doorOpen', car, { gain: 0.5 });
   },
   struck: (hits, car) => struckByTraffic(hits, car),
@@ -386,12 +398,17 @@ for (const kind of CAR_KINDS) {
 homeCar.settle(world);
 scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map((t) => t.car.root));
 
+/** El mismo mundo, con las puertas de calle que diga `shut` como obstáculo. */
+function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): CollisionWorld {
+  return { ...base, collide: (x, z, r, floor) => base.collide(x, z, r, floor) || shut(x, z, r, floor) };
+}
+
 /** Parado estorba a la gente aunque lleve conductor; en marcha, se apartan. */
 const carStopped = (car: Vehicle): boolean => Math.abs(car.speed) < 0.5;
 /** Para balas y miradas cuenta cualquier coche menos el del jugador. */
-const footWorld = footCollisionWorld(world, () => fleet);
+const footWorld = behindDoors(footCollisionWorld(world, () => fleet), (x, z, r, floor) => world.doorBlocks(x, z, r, floor));
 /** A pie no se choca con uno en marcha: atropella. */
-const strollWorld = footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car));
+const strollWorld = behindDoors(footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car)), (x, z, r, floor) => world.lockBlocks(x, z, r, floor));
 const crowdWorld = footCollisionWorld(world, () => fleet, carStopped);
 
 const seenAt = new THREE.Vector3();
@@ -515,6 +532,7 @@ function syncEquippedWeapon(): void {
 }
 
 function selectWeaponSlot(index: number): void {
+  if (ride) return;
   if (vehicle.occupied || dialogOpen()) return;
   if (index < 0) {
     if (!arsenal.equippedId) return;
@@ -584,6 +602,43 @@ function aimDirection(): { dx: number; dz: number } {
     if (Math.hypot(dx, dz) > 0.35) return { dx, dz };
   }
   return { dx: player.facingX, dz: player.facingZ };
+}
+
+/** Pulso del jugador: la dispersión de la mira es la misma que la del disparo. */
+let steady = 0;
+const sightAt = new THREE.Vector3();
+const sightEdge = new THREE.Vector3();
+
+/** Pone la mira bajo el cursor (o en el centro, a ras de suelo) con lo que de verdad pasaría al disparar. */
+function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null): void {
+  if (!aiming || !aim) {
+    reticle.show(null);
+    return;
+  }
+  const weapon = arsenal.equipped(inventory)?.weapon ?? null;
+  const gun = weapon?.weaponType === 'firearm' ? weapon : null;
+  const reach = weapon?.range ?? FREE_PUNCH.range;
+  const cursor = Math.hypot(aim.dx, aim.dz);
+  const { position: at, floor } = player;
+  // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, agents: npcs.agents }).pellets[0]!;
+  const spread = gun ? spreadNow(gun, steady) : 0;
+  const distance = Math.min(is3d() ? reach : cursor, reach * 1.6);
+  // Radio en pantalla de la dispersión a esa distancia.
+  sightAt.set(at.x + (aim.dx / cursor) * distance, at.y + 0.95, at.z + (aim.dz / cursor) * distance);
+  sightEdge.setFromMatrixColumn(activeCamera().matrixWorld, 0).multiplyScalar(Math.tan(spread) * distance).add(sightAt);
+  const radius = Math.abs(sightEdge.project(activeCamera()).x - sightAt.project(activeCamera()).x) * window.innerWidth * 0.5;
+  const reloading = reload && gun?.reloadMs ? 1 - reload.left / (gun.reloadMs / 1000) : null;
+  reticle.show({
+    x: is3d() ? window.innerWidth / 2 : mouse.x,
+    y: is3d() ? window.innerHeight / 2 : mouse.y,
+    radius,
+    chance: line.hitAgent ? hitChance(spread, line.distance) : null,
+    blocked: gun !== null && line.hitWall && !aimedCar && !is3d() && line.distance < cursor - 0.4,
+    far: !is3d() && cursor > reach + 0.4,
+    reload: reloading,
+    empty: gun !== null && arsenal.loaded(gun.id) <= 0,
+  });
 }
 
 // ------------------------------------------------------------- efectos de tiro
@@ -1124,6 +1179,20 @@ let sinceHurt = Infinity;
 let downFor = -1;
 let beat = 0;
 
+/** Cara del jugador según lo que le pasa. */
+function playerMood(): Mood | undefined {
+  if (npcView.posed) return npcView.posed;
+  if (health <= 0) return 'dead';
+  if (player.fallen || sinceHurt < 0.7) return 'pain';
+  const said = moodOfLine(crowd.playerSay?.text);
+  if (said) return said;
+  if (swing) return 'angry';
+  if (player.isAiming || picking) return 'focus';
+  if (health < 35) return 'worried';
+  if (!vehicle.occupied && player.pace > 3.4) return 'effort';
+  return crime.wantedLevel >= 2 ? 'worried' : undefined;
+}
+
 function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (downFor >= 0) return;
   health = Math.max(0, health - damage);
@@ -1135,6 +1204,7 @@ function hurtPlayer(damage: number, dx: number, dz: number): void {
   reload = null;
   swing = null;
   closeDialog();
+  cancelRide();
   if (vehicle.occupied) vehicle.speed *= 0.4;
   else {
     player.die(dx, dz);
@@ -1174,6 +1244,11 @@ function updateHealth(dt: number): void {
 function freshStart(): void {
   // Pueden detenerlo con una tienda abierta.
   closeDialog();
+  stopPicking();
+  if (ride) {
+    ride.car.boarding = false;
+    ride = null;
+  }
   crime.heat = 0;
   illegalSeenTimer = 0;
   health = MAX_HEALTH;
@@ -1238,8 +1313,20 @@ function struckByTraffic(hits: readonly Struck<NpcAgent | PlayerBody>[], car: Ve
       if (impact > NUDGE) {
         sound.play('carHit', null, { gain: Math.min(1, 0.3 + impact * 0.08) });
         // Un golpe por atropello, no uno por fotograma.
-        if (sinceHurt > 0.8) hurtPlayer((impact - 1) * 11, dx, dz);
+        if (sinceHurt > 0.8 && !player.fallen) {
+          cancelRide();
+          hurtPlayer((impact - 1) * 11, dx, dz);
+          if (downFor < 0) {
+            // Sale despedido hacia el lado por el que lo pilla.
+            const side = (player.position.x - car.x) * dz - (player.position.z - car.z) * dx < 0 ? -1 : 1;
+            const kx = dx * 0.5 + dz * side * 0.87;
+            const kz = dz * 0.5 - dx * side * 0.87;
+            player.knock(kx, kz, Math.min(8, 3.5 + impact * 0.6));
+            sound.play('fall', null, { gain: 0.6, delay: 0.42 });
+          }
+        }
       }
+      if (player.fallen) continue;
       const x = player.position.x + dx * 0.09;
       const z = player.position.z + dz * 0.09;
       if (!world.collide(x, z, 0.3, 0) && Math.abs(world.groundAt(x, z) - player.position.y) < 0.4) {
@@ -1659,7 +1746,7 @@ function openShop(shop: Building): void {
 }
 
 function openWheel(): void {
-  if (vehicle.occupied || downFor >= 0 || dialogOpen()) return;
+  if (vehicle.occupied || ride || downFor >= 0 || dialogOpen()) return;
   const items: WheelItem[] = [
     { id: null, name: 'Manos libres', image: '', note: 'Sin arma a la vista', illegal: false },
     ...arsenal.owned(inventory).map(({ weapon, legal }) => {
@@ -1692,7 +1779,7 @@ function skipHours(): void {
 
 /** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
 function steal(): void {
-  if (dialogOpen() || downFor >= 0 || vehicle.occupied) return;
+  if (dialogOpen() || downFor >= 0 || vehicle.occupied || ride || player.fallen) return;
   const { x, z } = player.position;
   if (crowd.nab(presence)) {
     player.attack(0.4);
@@ -1760,9 +1847,13 @@ function rob(): void {
 }
 
 function interact(): void {
-  if (dialogOpen() || downFor >= 0) return;
+  if (dialogOpen() || downFor >= 0 || ride || player.fallen) return;
   if (vehicle.occupied) {
     toggleVehicle();
+    return;
+  }
+  if (picking) {
+    strikePick();
     return;
   }
   const px = player.position.x;
@@ -1770,6 +1861,11 @@ function interact(): void {
   // Quien ya tiene las manos en alto va antes que el coche o el mostrador.
   if (crowd.mark(presence, true)) {
     rob();
+    return;
+  }
+  const house = world.lockedAt(px, pz, player.floor);
+  if (house) {
+    startPicking(house);
     return;
   }
   const garage = garageAt(px, pz);
@@ -1796,8 +1892,94 @@ function interact(): void {
   else if (crowd.mark(presence)) rob();
 }
 
+// ------------------------------------------------------------------ ganzúa
+
+const lockUi = new LockUi();
+ui.append(lockUi.root);
+/** Cerradura que se está forzando. */
+let picking: { house: Building; lock: LockPick; age: number; seen: boolean } | null = null;
+/** Con la ganzúa rota hay que preparar otra. */
+let pickReady = 0;
+/** Casa ajena en la que está. */
+let intruding: Building | null = null;
+
+function startPicking(house: Building): void {
+  if (pickReady > 0) {
+    notify('Estás enderezando otra ganzúa.', 1600);
+    return;
+  }
+  arsenal.holster();
+  syncEquippedWeapon();
+  picking = { house, lock: new LockPick(houseLock(house.def.floors)), age: 0, seen: false };
+  sound.play('empty', null, { gain: 0.35, rate: 0.8 });
+}
+
+function stopPicking(): void {
+  picking = null;
+  player.workAt = null;
+  lockUi.show(null);
+}
+
+function strikePick(): void {
+  if (!picking) return;
+  const { house, lock } = picking;
+  const { x, z } = player.position;
+  const result = lock.strike();
+  if (result === 'jammed') return;
+  if (result === 'set') sound.play('empty', null, { gain: 0.6, rate: 0.9 + lock.pin * 0.12 });
+  else if (result === 'open') {
+    sound.play('magIn', null, { gain: 0.6 });
+    house.locked = false;
+    stopPicking();
+    notify('Cerradura forzada.', 1800);
+  } else {
+    // El resbalón se oye a unos pasos.
+    sound.play('hitMetal', null, { gain: 0.35, rate: 1.4 });
+    commit('burglary', x, z, 5, true);
+    if (result === 'slip') return;
+    pickReady = 3;
+    stopPicking();
+    notify('Se te ha partido la ganzúa.', 2200);
+  }
+}
+
+/** Un paso de la ganzúa, y lo que pasa al colarse en una casa. */
+function updateBreakIn(dt: number): void {
+  pickReady = Math.max(0, pickReady - dt);
+  const { x, z } = player.position;
+  const inside = vehicle.occupied ? null : world.buildingAt(x, z);
+  const home = inside && !isShop(inside.def.kind) ? inside : null;
+  // Los de dentro se dan cuenta de que hay un extraño.
+  if (home && home !== intruding) commit('trespass', x, z, 9);
+  intruding = home;
+  if (!picking) return;
+  const { house, lock } = picking;
+  const away = ['forward', 'back', 'left', 'right', 'jump'].some((action) => pressed(action as Action));
+  if (away || downFor >= 0 || vehicle.occupied || sinceHurt < 0.2 || arsenal.equippedId || world.lockedAt(x, z, player.floor) !== house) {
+    stopPicking();
+    return;
+  }
+  picking.age += dt;
+  lock.advance(dt);
+  lockUi.show(lock);
+  // Se planta delante de la hoja, sin saltos.
+  const spot = house.doorstep(0.72);
+  const gap = Math.hypot(spot.x - x, spot.z - z);
+  const part = gap > 0 ? Math.min(1, (dt * 1.6) / gap) : 0;
+  player.position.x += (spot.x - x) * part;
+  player.position.z += (spot.z - z) * part;
+  const to = house.door;
+  player.workAt = { dx: to.x - spot.x, dz: to.z - spot.z };
+  // Un vistazo no basta: hay que verlo un momento hurgando.
+  if (!picking.seen && picking.age > 1.4) {
+    picking.seen = true;
+    commit('burglary', x, z, 11);
+  }
+}
+
 function tryAttack(held = false): void {
-  if (vehicle.occupied || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || player.fallen || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (picking) stopPicking();
   const aim = aimDirection();
   player.setAim(aim.dx, aim.dz, mouse.right);
   const px = player.position.x;
@@ -1854,7 +2036,7 @@ function tryAttack(held = false): void {
     oz: pz,
     dirX: aim.dx,
     dirZ: aim.dz,
-    spreadRad: mouse.right ? weapon.aimSpreadRad : weapon.spreadRad,
+    spreadRad: spreadNow(weapon, steady),
     pellets: weapon.pellets,
     range: weapon.range,
     damage: weapon.damage,
@@ -1865,6 +2047,7 @@ function tryAttack(held = false): void {
   const dirX = aim.dx / length;
   const dirZ = aim.dz / length;
   const power = weaponHold(weapon.id).kick;
+  steady = Math.max(0, steady - 0.12 - power * 0.3);
   player.muzzleWorld(muzzleAt);
   fx.shot(muzzleAt, dirX, dirZ, power);
   fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
@@ -1927,39 +2110,169 @@ function carAtHand(px: number, pz: number): Vehicle | null {
   return best;
 }
 
+/** Subiendo o bajando de un coche. */
+interface Ride {
+  car: Vehicle;
+  stage: 'walk' | 'open' | 'haul' | 'in' | 'out';
+  t: number;
+  at: THREE.Vector3;
+  /** Hacia dónde queda el coche desde la puerta. */
+  dx: number;
+  dz: number;
+  side: 'left' | 'right' | null;
+  walker: Walker;
+}
+let ride: Ride | null = null;
+const HANDLE_S = 0.32;
+const HAUL_S = 0.75;
+const OUT_FROM = 1.25;
+const northward = { forward: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0) };
+
+/** Junto a la puerta `p` del coche: algo más cerca que donde se deja a quien baja. */
+function rideFrom(car: Vehicle, spot: { x: number; z: number }, stage: Ride['stage']): Ride {
+  const side = car.sideOf(spot.x, spot.z);
+  const len = Math.hypot(car.x - spot.x, car.z - spot.z) || 1;
+  const at = new THREE.Vector3(spot.x, world.groundAt(spot.x, spot.z), spot.z);
+  return { car, stage, t: 0, at, dx: (car.x - spot.x) / len, dz: (car.z - spot.z) / len, side, walker: new Walker() };
+}
+
+function cancelRide(): void {
+  if (!ride) return;
+  ride.car.boarding = false;
+  if (ride.stage !== 'walk') player.reset(ride.at.x, ride.at.z, ride.at.y);
+  ride = null;
+}
+
+function takeCar(car: Vehicle): void {
+  const stolen = traffic.driverOf(car) !== null;
+  const official = car.kind === 'patrol';
+  // Contado como ocupado: así el propio coche no tapa la vista a los testigos.
+  car.occupied = true;
+  const again = careOf(car).stolen && !stolen;
+  if (official && !again) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
+  else if (!again && (stolen || traffic.owned(car))) commit('theft', car.x, car.z, 16);
+  car.occupied = false;
+  if (stolen || official || traffic.owned(car)) careOf(car).stolen = true;
+  if (!stolen) crowd.carHarmed(car, 'taken', presence);
+}
+
+function updateRide(dt: number): void {
+  if (!ride) return;
+  const { car, at, dx, dz, side } = ride;
+  ride.t += dt;
+  if (ride.stage !== 'out') {
+    traffic.detain(car);
+    if (car.wrecked || car.fuse >= 0 || downFor >= 0) {
+      cancelRide();
+      return;
+    }
+  }
+  if (ride.stage === 'walk') {
+    // Va solo hasta la puerta; si se toca el movimiento, lo deja.
+    const away = Math.hypot(at.x - player.position.x, at.z - player.position.z);
+    const moving = (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
+    if (Math.abs(car.speed) < 0.1) {
+      // El coche aún rodaba al ir a por él: la puerta ya no está donde estaba.
+      const door = car.doorway(traffic.around(car));
+      if (door && Math.hypot(door.x - at.x, door.z - at.z) > 0.25) Object.assign(ride, { ...rideFrom(car, door, 'walk'), t: ride.t, walker: ride.walker });
+    }
+    if (moving || (ride.t > 5 && away > 0.9)) {
+      cancelRide();
+      return;
+    }
+    if (away < 0.3 || (away < 0.9 && (ride.t > 5 || ride.walker.lost))) {
+      if (Math.abs(car.speed) > 0.1) {
+        player.update(dt, { x: 0, z: 0, run: false }, northward, strollWorld);
+        return;
+      }
+      ride.at.set(player.position.x, player.position.y, player.position.z);
+      ride.stage = 'open';
+      ride.t = 0;
+      return;
+    }
+    const next = away < 0.8 ? at : ride.walker.next(paths, player.position, at, dt) ?? at;
+    const gx = next.x - player.position.x;
+    const gz = next.z - player.position.z;
+    const len = Math.hypot(gx, gz) || 1;
+    player.update(dt, { x: gx / len, z: gz / len, run: away > 2.2, speedScale: away < 0.8 ? 0.7 : 1 }, northward, strollWorld);
+  } else if (ride.stage === 'open') {
+    if (ride.t - dt <= 0) {
+      if (side) car.openDoor(side === 'right', HANDLE_S + 0.75);
+      sound.play('doorOpen', car, { gain: 0.5 });
+    }
+    player.reachDoor(dx, dz, ride.t / (HANDLE_S * 1.6), dt);
+    if (ride.t < HANDLE_S) return;
+    ride.t = 0;
+    const victim = traffic.driverOf(car);
+    takeCar(car);
+    if (victim) {
+      if (!traffic.evict(car, true)) {
+        cancelRide();
+        return;
+      }
+      car.speed = 0;
+      if (side) car.openDoor(side === 'right', HAUL_S + 0.75);
+      sound.play('whoosh', car, { gain: 0.4, reach: 14 });
+      sound.play('fall', car, { gain: 0.45, delay: HAUL_S + 0.3, reach: 16 });
+      ride.stage = 'haul';
+    } else ride.stage = 'in';
+  } else if (ride.stage === 'haul') {
+    player.reachDoor(dx, dz, 0.5 + (ride.t / HAUL_S) * 0.5, dt);
+    if (ride.t < HAUL_S) return;
+    ride.stage = 'in';
+    ride.t = 0;
+  } else if (ride.stage === 'in') {
+    const p = ride.t / BOARD_S;
+    if (p < 1) {
+      player.climb(car.root, car.seat, at, dx, dz, p);
+      return;
+    }
+    car.boarding = false;
+    car.speed = 0;
+    car.occupied = true;
+    vehicle = car;
+    player.position.set(car.x, car.y, car.z);
+    sound.play('doorShut', car, { gain: 0.6 });
+    ride = null;
+  } else {
+    // Con el coche ardiendo se sale más deprisa.
+    const p = OUT_FROM - ride.t / (BOARD_S * (car.fuse >= 0 ? 0.6 : 1));
+    if (p > 0) {
+      player.climb(car.root, car.seat, at, -dx, -dz, Math.min(1, p));
+      return;
+    }
+    player.reset(at.x, at.z, at.y);
+    sound.play('doorShut', car, { gain: 0.6, delay: 0.15 });
+    ride = null;
+  }
+}
+
 function toggleVehicle(): void {
+  if (ride) return;
   if (vehicle.occupied) {
     const exit = vehicle.exit(footWorld);
     if (!exit) {
       if (Math.abs(vehicle.speed) < 0.35) notify('No hay sitio para abrir la puerta. Mueve un poco el coche.', 2200);
       return;
     }
-    player.reset(exit.x, exit.z, world.groundAt(exit.x, exit.z));
+    vehicle.speed = 0;
+    ride = rideFrom(vehicle, exit, 'out');
+    if (ride.side) vehicle.openDoor(ride.side === 'right', BOARD_S * 1.15);
     player.root.visible = true;
     sound.play('doorOpen', vehicle, { gain: 0.5 });
-    sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.45 });
     return;
   }
   const car = carAtHand(player.position.x, player.position.z);
   if (!car) return;
-  const before = vehicle;
-  vehicle = car;
-  const stolen = traffic.driverOf(car) !== null;
-  const official = car.kind === 'patrol';
-  if (stolen && !traffic.evict(car)) {
-    vehicle = before;
+  const door = car.doorway(traffic.around(car));
+  if (!door) {
+    notify('No hay sitio para abrir la puerta.', 2000);
     return;
   }
-  car.speed = 0;
-  car.enter(player.position.x, player.position.z);
-  // Ya ocupado: así el propio coche no tapa la vista a los testigos.
-  const again = careOf(car).stolen && !stolen;
-  if (official && !again) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
-  else if (!again && (stolen || traffic.owned(car))) commit('theft', car.x, car.z, 16);
-  if (stolen || official || traffic.owned(car)) careOf(car).stolen = true;
-  if (!stolen) crowd.carHarmed(car, 'taken', presence);
-  sound.play('doorOpen', vehicle, { gain: 0.5 });
-  sound.play('doorShut', vehicle, { gain: 0.6, delay: 0.3 });
+  reload = null;
+  player.hold.cancelReload();
+  car.boarding = true;
+  ride = rideFrom(car, door, 'walk');
 }
 
 // ------------------------------------------------------------------- input
@@ -1968,7 +2281,7 @@ const keys = new Set<string>();
 const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
-  jump: () => { if (!vehicle.occupied && downFor < 0) player.jump(); },
+  jump: () => { if (!vehicle.occupied && !ride && !player.fallen && downFor < 0) player.jump(); },
   use: interact,
   rob: steal,
   greet() {
@@ -2000,7 +2313,7 @@ const PRESS: Partial<Record<Action, () => void>> = {
   sound: () => notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400),
   debug: () => { debugPanel.hidden = !debugPanel.hidden; },
   later: skipHours,
-  home: () => { if (!vehicle.occupied && downFor < 0) resetPlayer(); },
+  home: () => { if (!vehicle.occupied && !ride && downFor < 0) resetPlayer(); },
 };
 window.addEventListener('keydown', (event) => {
   const action = bindings.actionOf(event.code);
@@ -2012,7 +2325,8 @@ window.addEventListener('keydown', (event) => {
   else if (wheel.open) {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
-  } else if (event.code === 'Escape') {
+  } else if (event.code === 'Escape' && picking) stopPicking();
+  else if (event.code === 'Escape') {
     releaseInput();
     menu.show();
   } else {
@@ -2136,11 +2450,10 @@ function step(dt: number, now: number): void {
   countFleet();
   const onFoot = !vehicle.occupied;
   const able = downFor < 0;
-  const aiming = onFoot && able && mouse.right && !dialogOpen();
-  if (onFoot) {
-    const aim = aimDirection();
-    player.setAim(aim.dx, aim.dz, aiming);
-  }
+  const aiming = onFoot && able && !ride && !player.fallen && mouse.right && !dialogOpen();
+  const aim = onFoot ? aimDirection() : null;
+  if (aim) player.setAim(aim.dx, aim.dz, aiming);
+  steady = steadied(steady, dt, aiming, suspect.speed);
   const input = drive ?? {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
@@ -2158,18 +2471,14 @@ function step(dt: number, now: number): void {
     if (vehicle.crash > 1.5) crashCar(vehicle, true);
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
     player.sit(vehicle.root, vehicle.seat, vehicle.steerAngle);
-  } else {
+  } else if (ride) updateRide(dt);
+  else {
     player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack(true);
   }
 
-  // Mira de apuntado bajo el cursor mientras se mantiene el click derecho.
-  if (reticle.hidden === aiming) reticle.hidden = !aiming;
-  if (aiming) {
-    reticle.style.left = `${is3d() ? window.innerWidth / 2 : mouse.x}px`;
-    reticle.style.top = `${is3d() ? window.innerHeight / 2 : mouse.y}px`;
-  }
+  updateReticle(aiming, aim);
 
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
@@ -2208,7 +2517,8 @@ function step(dt: number, now: number): void {
   const facing = aimDirection();
   presence.dirX = facing.dx;
   presence.dirZ = facing.dz;
-  presence.inCar = vehicle.occupied;
+  // Metiéndose en el coche ya cuenta como dentro: nadie se pega con quien está a medio sentar.
+  presence.inCar = vehicle.occupied || ride?.stage === 'haul' || ride?.stage === 'in';
   presence.alive = able;
   presence.hour = cycle.hour;
   presence.wanted = crime.wantedLevel;
@@ -2216,9 +2526,22 @@ function step(dt: number, now: number): void {
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
+  player.express(dt, { mood: playerMood(), text: crowd.playerSay?.text });
   updateHeist(dt);
+  updateBreakIn(dt);
   gatherView.update(crowd.parties);
   npcs.update(dt, crowdWorld, px, pz, moving);
+  if (onFoot && able && !ride && !player.fallen) {
+    const body = { x: player.position.x, z: player.position.z, floor: player.floor };
+    npcs.partFrom(body, dt, crowdWorld, strollWorld);
+    player.position.x = body.x;
+    player.position.z = body.z;
+    player.root.position.x = body.x;
+    player.root.position.z = body.z;
+  }
+  world.updateDoors(dt, vehicle.occupied ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
+    sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
+  });
   settleFallen();
   if (watch.arrest) arrestPlayer();
   updateHealth(dt);
@@ -2323,17 +2646,19 @@ function step(dt: number, now: number): void {
 /** Qué se puede hacer aquí y con qué tecla. */
 function promptsAt(px: number, pz: number): Prompt[] {
   const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
-  if (!settings.hints || downFor >= 0 || dialogOpen()) return [];
+  if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.fallen) return [];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
     return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(vehicle.kind === 'patrol' ? [key('provoke', 'Sirena')] : [])];
   }
+  if (picking) return [key('use', 'Fijar el perno', true)];
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const list: Prompt[] = [];
   const car = carAtHand(px, pz);
   const shop = world.shopAt(px, pz, player.floor);
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
+  else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
   else if (garage) list.push(key('use', garage.car ? 'Arreglar o tunear el coche' : 'Hablar con el mecánico'));
   else if (car) {
     const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || car.kind === 'patrol'));
@@ -2426,6 +2751,10 @@ interface CtaApi {
   tune(kind: CarKind, tuning: Partial<Tuning>): void;
   /** Monta al momento el grupo número `index`. */
   party(index: number): void;
+  /** Empieza ya un suceso de los de día o de noche. */
+  event(kind: SceneKind): boolean;
+  /** La misma cara para todos, para compararlas; sin nada, la suya. */
+  mood(name?: Mood): void;
   /** Un vecino le da el tirón a otro o, sin víctima, al jugador. */
   heist(thief: number, victim?: number): void;
   /** Fija el nivel de alerta (0–100). */
@@ -2433,6 +2762,8 @@ interface CtaApi {
   arm(weaponId: string): void;
   pick(sx: number, sy: number): Array<Record<string, unknown>>;
   state(): {
+    /** Suceso en marcha. */
+    event: { kind: string; step: string; cast: number[] } | null;
     x: number;
     z: number;
     y: number;
@@ -2442,6 +2773,10 @@ interface CtaApi {
     camera: { yaw: number; pitch: number; distance: number };
     draws: number;
     triangles: number;
+    ride: string | null;
+    fallen: boolean;
+    picking: { at: number; centre: number; width: number; pin: number; slips: number } | null;
+    locked: number[];
     building: number | null;
     ghosts: number[];
     cam: [number, number, number];
@@ -2483,8 +2818,10 @@ const api: CtaApi = {
   ready: true,
   scene,
   renderer,
+  mood(name) { npcView.posed = name; },
   profile: (count) => profiler.measure(count),
   teleport(x: number, z: number, floor = 0): void {
+    cancelRide();
     const y = world.groundAt(x, z);
     player.reset(x, z, y);
     if (floor > 0) {
@@ -2542,6 +2879,7 @@ const api: CtaApi = {
   },
   park(x: number, z: number, headingDeg: number): void {
     newCar();
+    cancelRide();
     if (vehicle.occupied) vehicle.occupied = false;
     vehicle = homeCar;
     vehicle.x = x;
@@ -2558,6 +2896,9 @@ const api: CtaApi = {
   party(index: number): void {
     const party = crowd.parties[index];
     if (party) crowd.convene(party);
+  },
+  event(kind: SceneKind): boolean {
+    return crowd.scenes.begin(kind, presence);
   },
   heist(thief: number, victim?: number): void {
     const find = (id: number): NpcAgent | null => npcs.agents.find((a) => a.id === id) ?? null;
@@ -2620,6 +2961,11 @@ const api: CtaApi = {
       camera: { yaw: iso.yaw, pitch: iso.pitch, distance: iso.distance },
       draws: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
+      event: crowd.scenes.current && { kind: crowd.scenes.current.kind, step: crowd.scenes.current.step, cast: crowd.scenes.current.cast.map((m) => m.self.id) },
+      ride: ride?.stage ?? null,
+      fallen: player.fallen,
+      picking: picking && { at: picking.lock.at, centre: picking.lock.centre, width: picking.lock.width, pin: picking.lock.pin, slips: picking.lock.slips },
+      locked: world.buildings.filter((b) => b.locked).map((b) => b.def.id),
       building: world.buildingAt(player.position.x, player.position.z)?.def.id ?? null,
       ghosts: world.ghostIds,
       cam: [iso.camera.position.x, iso.camera.position.y, iso.camera.position.z],

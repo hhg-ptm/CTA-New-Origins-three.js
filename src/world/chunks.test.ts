@@ -9,6 +9,7 @@ import { Materials } from '../render/materials';
 import { CHUNK_M, chunkCoordsAt } from './chunks';
 import { World } from './world';
 import { PROTOTIPO } from './zones/prototipo';
+import { DOOR_WIDTH, doorOf, SHOP_PLAN } from './shops';
 
 const world = new World(new Materials(), PROTOTIPO);
 
@@ -37,7 +38,7 @@ describe('Zona y chunks', () => {
 
   it('las puertas quedan a ras de la calle', () => {
     for (const b of world.buildings) {
-      const out = b.root.localToWorld(b.root.position.clone().set(b.def.x0 + 1.6, 0, b.def.z0 + b.def.d + 0.4));
+      const out = b.root.localToWorld(b.root.position.clone().set(b.def.x0 + doorOf(b.def.kind) + DOOR_WIDTH / 2, 0, b.def.z0 + b.def.d + 0.4));
       expect(Math.abs(world.terrain.heightAt(out.x, out.z) - b.baseY)).toBeLessThan(0.15);
       expect(world.collide(out.x, out.z, 0.24, 0)).toBe(false);
     }
@@ -45,11 +46,12 @@ describe('Zona y chunks', () => {
 
   it('coloca armero, mostrador y alijo en huecos libres', () => {
     const shop = world.gunShop!;
-    const front = { x: shop.def.x0 + 1.55, z: shop.def.z0 + 2.7 };
+    const { client, counter } = SHOP_PLAN.gunshop;
+    const front = { x: shop.def.x0 + client.x, z: shop.def.z0 + client.z };
     expect(world.shopAt(front.x, front.z, 0)).toBe(shop);
     expect(world.shopAt(front.x, front.z, 1)).toBeNull();
     expect(world.shopAt(0, -2, 0)).toBeNull();
-    expect(world.collide(front.x, shop.def.z0 + 2.05, 0.24, 0)).toBe(true);
+    expect(world.collide(shop.def.x0 + counter.x, shop.def.z0 + counter.z, 0.24, 0)).toBe(true);
     const clerk = world.npcSpawns.find((s) => s.role === 'clerk')!.waypoints[0]!;
     expect(world.buildingAt(clerk.x, clerk.z)).toBe(shop);
     expect(world.collide(clerk.x, clerk.z, 0.24, 0)).toBe(false);

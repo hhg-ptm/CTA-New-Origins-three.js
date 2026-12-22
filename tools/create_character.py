@@ -641,16 +641,7 @@ def paint_head(p, n, tag):
     c = mix(c, srgb(0x9a6248), 0.45 * face * side)
     c = mix(c, srgb(0xf0c9a4), 0.45 * face * step(0.007, 0.002, m) * step(1.527, 1.540, z) * step(1.60, 1.58, z))
     c = mix(c, srgb(0x6a3a2c), 0.75 * face * step(0.018, 0.012, m) * bump(z, 1.5185, 0.0048))
-    # Ojos: blanco apagado, iris grande y párpado marcado.
-    ex, ez = m - 0.034, z - 1.576 - 0.10 * (m - 0.034)
-    eye = (ex / 0.0150) ** 2 + (ez / 0.0068) ** 2
-    c = mix(c, srgb(0xc9bdb0), face * step(1.15, 0.80, eye))
-    c = mix(c, srgb(0x2c211c), face * step(1.15, 0.80, eye) * step(0.0074, 0.0054, np.abs(ex)))
-    c = mix(c, srgb(0x33211b), 0.90 * face * step(0.0175, 0.0150, np.abs(ex)) * bump(ez, 0.0066 - 14 * ex ** 2, 0.0026))
-    c = mix(c, srgb(0x4a3024), 0.85 * face * step(0.0200, 0.0150, np.abs(ex - 0.001)) * bump(z, 1.5965 - 10 * (ex - 0.002) ** 2, 0.0038))
-    # Boca.
-    c = mix(c, srgb(0xa85f50), 0.70 * face * step(0.024, 0.016, m) * bump(z, 1.4935, 0.0068))
-    c = mix(c, srgb(0x5c2f28), 0.90 * face * step(0.025, 0.020, m) * bump(z, 1.4950 + 3 * m ** 2, 0.0020))
+    # Ojos, cejas y boca los pinta el juego, que los mueve (FACE_PAINT en outfit.ts).
     c = mix(c, srgb(0x8f5a44), 0.35 * face * step(0.018, 0.010, m) * bump(z, 1.482, 0.0045))
     return mix(c, srgb(0xa8664c), 0.40 * (tag == 'ear'))
 
