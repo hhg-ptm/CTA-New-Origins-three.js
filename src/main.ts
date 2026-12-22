@@ -97,7 +97,7 @@ const view = new Viewpoint();
 view.resize(window.innerWidth, window.innerHeight);
 const is3d = (): boolean => view.mode !== 'iso';
 const activeCamera = (): THREE.Camera => (is3d() ? view.camera : iso.camera);
-const SKY = new THREE.Color(0xbfd3e6);
+const SKY = new THREE.Color(0xd9bfa6);
 const NIGHT = scene.background as THREE.Color;
 const haze = new THREE.Fog(SKY, 25, 75);
 
@@ -117,7 +117,7 @@ const hemi = new THREE.HemisphereLight(0x9fb6cc, 0x2a2622, 1.15);
 scene.add(hemi);
 
 const sun = new THREE.DirectionalLight(0xffe2b8, 2.4);
-sun.position.set(14, 24, 10);
+sun.position.set(-20, 14, 16);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0005;
@@ -143,18 +143,19 @@ const skyOnly = new THREE.Scene();
 skyOnly.add(createSky(SKY, sun.position));
 const skyReflection = new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
 
-/** En 3D, sol de tarde extremeña; la isométrica conserva su luz original. */
+/** Hora dorada en todas las vistas: sol bajo y cálido, sombras largas y azuladas. */
 function applyDaylight(): void {
-  const day = is3d();
-  sky.visible = day;
-  sun.color.set(day ? 0xffd9a0 : 0xffe2b8);
-  sun.intensity = day ? 3.2 : 2.4;
-  hemi.color.set(day ? 0xbcd6ff : 0x9fb6cc);
-  hemi.groundColor.set(day ? 0x8a7458 : 0x2a2622);
-  hemi.intensity = day ? 1.0 : 1.15;
-  scene.environment = day ? skyReflection : null;
+  sky.visible = is3d();
+  sun.color.set(0xffab4a);
+  sun.intensity = 3.8;
+  hemi.color.set(0x7d98d6);
+  hemi.groundColor.set(0x4a3b42);
+  hemi.intensity = 1.0;
+  renderer.toneMappingExposure = 1.08;
+  scene.environment = is3d() ? skyReflection : null;
   scene.environmentIntensity = 0.3;
 }
+applyDaylight();
 
 // ------------------------------------------------------------------ escena
 
@@ -1017,7 +1018,7 @@ function step(dt: number, now: number): void {
 
   const sx = Math.round(px / shadowTexel) * shadowTexel;
   const sz = Math.round(pz / shadowTexel) * shadowTexel;
-  sun.position.set(sx + 14, 24, sz + 10);
+  sun.position.set(sx - 20, 14, sz + 16);
   sun.target.position.set(sx, 0, sz);
 
   const npcInShadow = npcs.agents.some(

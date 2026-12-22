@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <title>CTA: New Origins — Three.js</title>
+    <style>
+      canvas { filter: saturate(1.14) contrast(1.07); }
+      body::after { content: ''; position: fixed; inset: 0; pointer-events: none;
+        background: radial-gradient(ellipse at center, transparent 55%, rgba(10, 8, 24, 0.5) 100%); }
+    </style>
   </head>
   <body>
     <div id="viewport"></div>

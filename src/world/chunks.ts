@@ -3,6 +3,7 @@ import { mulberry32, pick } from '../core/rng';
 import type { Materials } from '../render/materials';
 import { Building, type BuildingDef } from './building';
 
+import { addScenery } from './scenery';
 import { GUNSHOP_PICKUP, GUNSHOP_CLERK } from './gunshop';
 
 export const CHUNK_W = 44;
@@ -91,6 +92,7 @@ export function buildChunk(
       root.add(building.root);
     }
     addStarterProps(root, mats);
+    addScenery(root, mats);
     npcs.push(
       { id: 1, role: 'civilian', speed: 1.5, waypoints: [{ x: -12, z: -2.8 }, { x: 12, z: -2.8 }] },
       // Civil de inicio en alcance de interacción para poder probar comercio.
