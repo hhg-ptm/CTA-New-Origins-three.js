@@ -12,12 +12,12 @@ function hills(x: number, z: number): number {
 }
 
 /** Fondo no jugable: campo ondulado y encinas que se pierden en la niebla. */
-export function buildHorizon(mats: Materials, terrain: Terrain): THREE.Group {
+export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: number; z0: number; x1: number; z1: number }): THREE.Group {
   const group = new THREE.Group();
   group.name = 'horizon';
   const { x0, z0, cell, nx, nz } = terrain.grid;
-  const hx = Math.min(-x0, x0 + cell * (nx - 1));
-  const hz = Math.min(-z0, z0 + cell * (nz - 1));
+  const x1 = x0 + cell * (nx - 1);
+  const z1 = z0 + cell * (nz - 1);
   const height = (x: number, z: number): number => terrain.baseHeightAt(x, z) + hills(x, z);
   const around = 120;
   const rows = 26;
@@ -30,7 +30,7 @@ export function buildHorizon(mats: Materials, terrain: Terrain): THREE.Group {
       const a = (i / around) * Math.PI * 2;
       const c = Math.cos(a);
       const s = Math.sin(a);
-      const edge = Math.min(hx / Math.max(1e-6, Math.abs(c)), hz / Math.max(1e-6, Math.abs(s))) - 0.5;
+      const edge = Math.min((c > 0 ? x1 : -x0) / Math.max(1e-6, Math.abs(c)), (s > 0 ? z1 : -z0) / Math.max(1e-6, Math.abs(s))) - 0.5;
       const r = edge + (300 - edge) * t;
       const x = c * r;
       const z = s * r;
@@ -56,7 +56,7 @@ export function buildHorizon(mats: Materials, terrain: Terrain): THREE.Group {
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     // Fuera de las casas y las calles.
-    if (Math.abs(x) < 35 && Math.abs(z) < 27) return null;
+    if (x > bounds.x0 - 4 && x < bounds.x1 + 4 && z > bounds.z0 - 4 && z < bounds.z1 + 12) return null;
     return { x, y: height(x, z), z };
   }));
   return group;

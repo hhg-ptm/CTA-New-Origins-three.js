@@ -16,6 +16,10 @@ export interface ZoneDef {
   /** Calles por las que circulan coches, y cuántos hay de día. */
   roads: RoadNet;
   traffic: number;
+  /** Plazas de aparcamiento en línea, paralelas a la calle y mirando en su sentido. */
+  parking: readonly (Vec2 & { heading: number })[];
+  /** Vecinos que tienen coche propio. */
+  owners: number;
   terrain: TerrainGrid;
   steps: readonly StepsDef[];
   /** Pavimentos: gana el último que contenga el punto. */
@@ -33,6 +37,8 @@ export interface ZoneDef {
   population: number;
   /** Sitios con algo que mirar: la gente se para ahí un rato. */
   views: readonly (Vec2 & { angle: number })[];
+  /** Sitios donde se junta la gente. */
+  gatherings: readonly GatheringDef[];
   /** Bocacalles por las que llegan los refuerzos de la policía. */
   policeEntries: readonly Vec2[];
   pickups: readonly PickupSpawn[];
@@ -43,8 +49,17 @@ export interface SurfaceDef {
   kind: SurfaceKind;
 }
 
-/** `soil` es lo que hay donde no llega ningún pavimento. */
-export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil';
+/** `soil` es lo que hay donde no llega ningún pavimento; `sand`, tierra pisada sin hierba. */
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'sand';
+
+/** Lo que reúne a varias personas en un sitio. */
+export type GatheringKind = 'terraza' | 'partida' | 'musico' | 'clase' | 'petanca' | 'pachanga' | 'visita';
+
+/** `angle` es el rumbo al que mira quien lleva la voz cantante. */
+export interface GatheringDef extends Vec2 {
+  kind: GatheringKind;
+  angle: number;
+}
 
 export interface TreeDef {
   id: number;

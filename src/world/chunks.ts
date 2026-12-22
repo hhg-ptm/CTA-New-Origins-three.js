@@ -3,7 +3,7 @@ import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, worldToLocal } from './building';
-import { addSteps, addWall, Arcade, Block, propColliders, addBench, addLamp, type Solid } from './structures';
+import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, addLamp, gatheringSolids, type Solid } from './structures';
 import type { Terrain } from './terrain';
 import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
@@ -73,6 +73,11 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
   for (const lamp of lamps) addLamp(statics, mats, lamp, terrain.heightAt(lamp.x, lamp.z));
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
+  for (const g of zone.gatherings.filter(mine)) {
+    const y = terrain.heightAt(g.x, g.z);
+    addGathering(statics, mats, g, y);
+    solids.push(...gatheringSolids(g, y));
+  }
   for (const item of occluders) solids.push(...item.solids);
   bakeMetricUv(statics);
   mergeStatic(statics);
@@ -118,7 +123,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
 
 const MASK = 256;
 
-/** Reparto de pavimentos del chunk: R losas, G acera, B adoquín, A bordillo. */
+/** Reparto de pavimentos del chunk: R losas, G acera, B adoquín, A bordillo, o albero si no hay pavimento. */
 function surfaceMask(ox: number, oz: number, zone: ZoneDef): THREE.Texture {
   const kinds: SurfaceKind[] = new Array(MASK * MASK);
   for (let j = 0; j < MASK; j += 1) {
@@ -138,7 +143,7 @@ function surfaceMask(ox: number, oz: number, zone: ZoneDef): THREE.Texture {
       data[k + 2] = kind === 'setts' ? 255 : 0;
       const paved = kind === 'slabs' || kind === 'paving';
       const edge = paved && (at(i - 2, j) === 'setts' || at(i + 2, j) === 'setts' || at(i, j - 2) === 'setts' || at(i, j + 2) === 'setts');
-      data[k + 3] = edge ? 255 : 0;
+      data[k + 3] = edge || kind === 'sand' ? 255 : 0;
     }
   }
   const texture = dataTexture(data, MASK, false, false);

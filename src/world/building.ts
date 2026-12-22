@@ -5,6 +5,7 @@ import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import { furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
+import { isShop, type ShopKind } from './shops';
 
 /**
  * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
@@ -19,7 +20,7 @@ import { hipRoof, ROOF_PITCH } from './roof';
  *    ventanas caen con su paño. Vale para cualquier giro de cámara.
  */
 
-export type BuildingKind = 'house' | 'gunshop';
+export type BuildingKind = 'house' | ShopKind;
 
 export interface BuildingDef {
   id: number;
@@ -199,7 +200,7 @@ export class Building {
     for (let floor = 0; floor < def.floors; floor += 1) this.buildSlab(floor);
     this.buildStairs();
     this.buildRoof();
-    if (def.kind === 'gunshop') this.buildShopSign(def.name ?? 'ARMERÍA');
+    if (isShop(def.kind)) this.buildShopSign(def.name ?? 'TIENDA');
 
     for (let floor = 0; floor < def.floors; floor += 1) {
       this.colliders.push(this.buildColliders(floor));
@@ -394,7 +395,7 @@ export class Building {
     } else {
       // Plantas altas: balconeras hasta el suelo, una sobre la puerta. La tienda
       // lleva ventanas para dejar sitio al rótulo.
-      const low = this.def.kind === 'gunshop' ? SILL : 0.06;
+      const low = isShop(this.def.kind) ? SILL : 0.06;
       front[0]!.y0 = low;
       front[0]!.y1 = DOOR_TOP;
       front.unshift({ a: doorA + 0.1, b: doorA + 1.1, y0: low, y1: DOOR_TOP, kind: 'window' });
@@ -904,6 +905,8 @@ export class Building {
       parent.add(bar);
     }
 
+    if (this.def.kind !== 'gunshop') this.buildAwning(parent);
+
     const texture = shopSignTexture(label);
     if (texture) {
       const panel = new THREE.Mesh(
@@ -912,6 +915,27 @@ export class Building {
       );
       panel.position.set(cx, y, z + 0.056);
       parent.add(panel);
+    }
+  }
+
+  /** Toldo de rayas sobre la puerta y el escaparate. */
+  private buildAwning(parent: THREE.Object3D): void {
+    const stripes = [this.mats.cloth(this.def.kind === 'bar' ? 0x8c3a30 : 0x3f6b4e), this.mats.cloth(0xe9e0cb)];
+    const w = this.X1 - this.X0 - 0.7;
+    const count = Math.round(w / 0.32);
+    const z = this.Z1 + FACE;
+    for (let i = 0; i < count; i += 1) {
+      const x = this.X0 + 0.35 + ((i + 0.5) * w) / count;
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(w / count, 0.025, 1.15), stripes[i % 2]!);
+      slope.position.set(x, 2.26, z + 0.55);
+      slope.rotation.x = 0.27;
+      const fall = new THREE.Mesh(new THREE.BoxGeometry(w / count, 0.17, 0.02), stripes[i % 2]!);
+      fall.position.set(x, 2.02, z + 1.1);
+      for (const mesh of [slope, fall]) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        parent.add(mesh);
+      }
     }
   }
 

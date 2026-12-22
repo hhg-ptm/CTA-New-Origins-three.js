@@ -1,10 +1,12 @@
 import { Route, type RoadNet } from '../core/roads';
 import { mulberry32 } from '../core/rng';
+import type { Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
+import { CAR_KINDS } from './carModels';
 import { LINES } from './lines';
 import type { NpcAgent } from './npc';
 import { personOf } from './persona';
-import { steerLimit, Vehicle, type Struck, type VehicleInput } from './vehicle';
+import { steerLimit, Vehicle, WHEELBASE, type Struck, type VehicleInput } from './vehicle';
 
 /** El jugador visto por los conductores. */
 export interface RoadUser {
@@ -27,6 +29,10 @@ export interface TrafficHooks {
   crashed(car: Vehicle): void;
   /** ¿Puede aparecer o desaparecer un coche aquí sin que se vea? */
   hidden(x: number, z: number): boolean;
+  /** El conductor se baja por su pie: ha aparcado o quiere ver un golpe. */
+  alight?(driver: NpcAgent, car: Vehicle, upset: boolean): void;
+  /** Vecino que se queda con un coche sin dueño. */
+  claim?(car: Vehicle): NpcAgent | null;
   /** Deja un coche como de fábrica. */
   renew(car: Vehicle, at: { x: number; z: number; heading: number }): void;
 }
@@ -38,8 +44,31 @@ export interface PlayerBody {
   active: boolean;
 }
 
+/** Plaza en línea junto a un carril. */
+export interface Bay extends Vec2 {
+  heading: number;
+  link: number;
+  /** Metros desde el principio del tramo y distancia al carril (izquierda, positiva). */
+  along: number;
+  side: number;
+}
+
 export interface TrafficCar {
   readonly car: Vehicle;
+  /** Es de un vecino: aparca, espera a su dueño y nunca se retira. */
+  readonly owned: boolean;
+  owner: NpcAgent | null;
+  stage: 'drive' | 'parked' | 'leave' | 'park';
+  /** Plaza que ocupa o a la que va; −1 si ninguna. */
+  bay: number;
+  /** Metros de maniobra: 0 en la plaza, `SWING` ya en el carril. */
+  swing: number;
+  /** Diferencia entre el sitio donde paró y el principio exacto de la maniobra. */
+  off: { x: number; z: number; heading: number };
+  /** Segundos de paseo que faltan antes de buscar sitio. */
+  trip: number;
+  /** Le han dado un golpe: para y se baja a mirarlo. */
+  upset: boolean;
   /** Está en la calle; si no, espera turno fuera de la vista. */
   out: boolean;
   driver: NpcAgent | null;
@@ -65,8 +94,12 @@ export interface TrafficCar {
 /** Distancia del centro al parachoques y media anchura con la que circula. */
 const NOSE = 2.05;
 const HALF = 0.95;
+/** A cuántos metros del cruce se espera para ceder el paso. */
+const YIELD_LINE = 5.5;
 const COMFORT_BRAKE = 3.5;
-const WHEELBASE = 2.5;
+/** Metros que recorre el eje trasero al entrar o salir de una plaza en línea, y a qué paso. */
+export const SWING = 6.2;
+const SWING_SPEED = 1.5;
 const PANIC_SPEED = 9;
 const ABANDON_S = 35;
 const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
@@ -74,6 +107,44 @@ const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
 const FIRST_ID = 5000;
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
+
+/** Encaja una plaza en el tramo de calle que tiene al lado, o `null` si no hay ninguno. */
+export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null {
+  for (const [link, { from, to }] of net.links.entries()) {
+    const a = net.nodes[from]!;
+    const b = net.nodes[to]!;
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const dx = (b.x - a.x) / length;
+    const dz = (b.z - a.z) / length;
+    if (dx * Math.sin(at.heading) + dz * Math.cos(at.heading) < 0.97) continue;
+    const along = (at.x - a.x) * dx + (at.z - a.z) * dz;
+    const side = (at.x - a.x) * dz - (at.z - a.z) * dx;
+    if (along < 3 || along + SWING > length - 3 || Math.abs(side) < 1.9 || Math.abs(side) > 2.9) continue;
+    return { x: at.x, z: at.z, heading: Math.atan2(dx, dz), link, along, side };
+  }
+  return null;
+}
+
+/**
+ * Pose a `s` metros de la plaza: el eje trasero sigue una curva suave hasta el
+ * carril. Se sale hacia delante y se entra por el mismo camino, marcha atrás.
+ */
+export function swingPose(bay: Bay, s: number): { x: number; z: number; heading: number; steer: number } {
+  const u = clamp(s / SWING, 0, 1);
+  const shift = -bay.side * u * u * u * (10 - 15 * u + 6 * u * u);
+  const slope = (-bay.side * 30 * u * u * (1 - u) * (1 - u)) / SWING;
+  const bend = (-bay.side * 60 * u * (1 - u) * (1 - 2 * u)) / (SWING * SWING);
+  const sin = Math.sin(bay.heading);
+  const cos = Math.cos(bay.heading);
+  const half = WHEELBASE / 2;
+  const heading = bay.heading + Math.atan(slope);
+  return {
+    x: bay.x + sin * (s - half) + cos * shift + Math.sin(heading) * half,
+    z: bay.z + cos * (s - half) - sin * shift + Math.cos(heading) * half,
+    heading,
+    steer: Math.atan(WHEELBASE * bend / (1 + slope * slope) ** 1.5),
+  };
+}
 
 /** Coches que hay a la vez según la hora: de noche apenas uno. */
 export function trafficAt(hour: number, most: number): number {
@@ -91,6 +162,7 @@ export class Traffic {
   private people = 0;
   private census = 0;
   private fresh = true;
+  readonly bays: readonly Bay[];
 
   /** `fleet` da todos los coches de la calle, también el del jugador. */
   constructor(
@@ -100,10 +172,14 @@ export class Traffic {
     private readonly fleet: () => readonly Vehicle[],
     private readonly hooks: TrafficHooks,
     seed = 9,
+    parking: { bays: readonly (Vec2 & { heading: number })[]; owned: number } = { bays: [], owned: 0 },
   ) {
     this.rnd = mulberry32(seed);
-    this.cars = Array.from({ length: net.links.length > 0 ? count : 0 }, () => ({
-      car: new Vehicle({ x: 0, z: 0, heading: 0 }), out: false, driver: null, route: new Route(net, 0, this.rnd), side: 0, wanted: 0, look: 0,
+    this.bays = parking.bays.flatMap((at) => bayOf(net, at) ?? []);
+    const owned = Math.min(parking.owned, this.bays.length - 1);
+    this.cars = Array.from({ length: net.links.length > 0 ? count + Math.max(0, owned) : 0 }, (_, i) => ({
+      car: new Vehicle({ x: 0, z: 0, heading: 0 }, CAR_KINDS[(i + 1) % CAR_KINDS.length]), owned: i >= count, owner: null, stage: 'drive', bay: -1, swing: 0,
+      off: { x: 0, z: 0, heading: 0 }, trip: 0, upset: false, out: false, driver: null, route: new Route(net, 0, this.rnd), side: 0, wanted: 0, look: 0,
       panic: 0, held: 0, wait: 0, stuck: 0, back: 0, horn: 0, left: 0, nerve: this.rnd(),
     }));
     for (const { car } of this.cars) car.root.visible = false;
@@ -154,16 +230,22 @@ export class Traffic {
 
   private retire(t: TrafficCar): void {
     t.out = false;
+    if (t.driver) Object.assign(t.driver, { seat: undefined, car: undefined, active: false });
     t.driver = null;
     t.car.root.visible = false;
   }
 
   /** Mantiene en la calle los coches que tocan a esta hora. */
   private keepUp(hour: number): void {
-    const most = trafficAt(hour, this.cars.length);
-    let running = this.cars.filter((t) => t.driver).length;
+    const passing = this.cars.filter((t) => !t.owned);
+    const most = trafficAt(hour, passing.length);
+    let running = passing.filter((t) => t.driver).length;
     for (const t of this.cars) {
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
+      if (t.owned) {
+        this.keepOwned(t, seen);
+        continue;
+      }
       if (t.out && !t.driver && !t.car.occupied && t.left > ABANDON_S && !seen) this.retire(t);
       else if (t.driver && running > most && !seen) {
         this.retire(t);
@@ -174,19 +256,198 @@ export class Traffic {
     this.fresh = false;
   }
 
+  /** Coche de un vecino: que tenga dueño y, si se perdió, que vuelva a una plaza. */
+  private keepOwned(t: TrafficCar, seen: boolean): void {
+    if (t.owner && (!t.owner.alive || t.owner.car !== t.car)) {
+      if (t.owner.car === t.car) t.owner.car = undefined;
+      t.owner = null;
+    }
+    const lost = !t.out || (t.stage === 'drive' && !t.driver && !t.car.occupied && t.left > ABANDON_S * (t.car.wrecked ? 1 : 3) && !seen);
+    if (lost && !this.stow(t)) return;
+    if (!t.owner && !t.car.occupied && !t.car.wrecked) {
+      t.owner = this.hooks.claim?.(t.car) ?? null;
+      if (t.owner) t.owner.car = t.car;
+    }
+  }
+
+  /** Lo deja como nuevo en una plaza que no se vea. */
+  private stow(t: TrafficCar): boolean {
+    const from = Math.floor(this.rnd() * this.bays.length);
+    for (let i = 0; i < this.bays.length; i += 1) {
+      const index = (from + i) % this.bays.length;
+      const bay = this.bays[index]!;
+      if (!this.vacant(index, t) || (!this.fresh && !this.hooks.hidden(bay.x, bay.z))) continue;
+      this.hooks.renew(t.car, bay);
+      t.car.root.visible = true;
+      Object.assign(t, { out: true, stage: 'parked', bay: index, swing: 0, panic: 0, upset: false, left: 0, nerve: this.rnd() });
+      return true;
+    }
+    return false;
+  }
+
+  private vacant(index: number, self: TrafficCar): boolean {
+    const bay = this.bays[index]!;
+    if (this.cars.some((o) => o !== self && o.out && o.bay === index)) return false;
+    const sin = Math.sin(bay.heading);
+    const cos = Math.cos(bay.heading);
+    // Quien espera en el carril de al lado no la ocupa.
+    const near = (c: Vehicle): boolean => {
+      const dx = c.x - bay.x;
+      const dz = c.z - bay.z;
+      return c !== self.car && Math.abs(c.speed) < 1 && Math.abs(dx * sin + dz * cos) < 4.3 && Math.abs(dx * cos - dz * sin) < 1.7;
+    };
+    return !this.fleet().some(near) && !this.cars.some((o) => o.out && near(o.car));
+  }
+
+  /** ¿Puede cogerlo ahora su dueño? */
+  usable(car: Vehicle): boolean {
+    const t = this.of(car);
+    return t !== undefined && t.out && !t.driver && !car.occupied && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.1;
+  }
+
+  owned(car: Vehicle): boolean {
+    return this.of(car)?.owned ?? false;
+  }
+
+  /** Por dónde se sube. */
+  door(car: Vehicle): Vec2 | null {
+    return car.doorway(this.world);
+  }
+
+  /** Alguien se pone al volante de un coche parado; desde una plaza, empieza a salir. */
+  board(driver: NpcAgent, car: Vehicle): boolean {
+    const t = this.of(car);
+    if (!t || !this.usable(car)) return false;
+    Object.assign(driver, { seat: car, x: car.x, z: car.z, y: car.y, goal: undefined, gesture: undefined, look: undefined, pin: undefined, base: undefined });
+    if (!t.owned) driver.resident = false;
+    Object.assign(t, { driver, left: 0, held: 0, wait: 0, stuck: 0, back: 0, panic: 0, upset: false, trip: 25 + this.rnd() * 45 });
+    if (t.stage === 'parked') {
+      t.stage = 'leave';
+      t.swing = 0;
+      t.off = { x: 0, z: 0, heading: 0 };
+    } else this.rejoin(t);
+    return true;
+  }
+
+  /** Retoma la calle más cercana desde donde esté. */
+  private rejoin(t: TrafficCar): void {
+    t.stage = 'drive';
+    t.bay = -1;
+    let best = Infinity;
+    for (let link = 0; link < this.net.links.length; link += 1) {
+      const route = new Route(this.net, link, this.rnd);
+      route.advance(t.car, -Infinity);
+      const at = route.at(0);
+      const turn = 1 - (at.dx * Math.sin(t.car.heading) + at.dz * Math.cos(t.car.heading));
+      const score = Math.hypot(at.x - t.car.x, at.z - t.car.z) + turn * 3;
+      if (score >= best) continue;
+      best = score;
+      t.route = route;
+      t.side = clamp((t.car.x - at.x) * at.dz - (t.car.z - at.z) * at.dx, -3, 3);
+      t.wanted = 0;
+    }
+  }
+
+  /** Pone al conductor en la calle, junto a su puerta. */
+  private stepOut(t: TrafficCar): NpcAgent | null {
+    const { car, driver } = t;
+    const door = driver ? car.doorway(this.world) : null;
+    if (!driver || !door) return null;
+    t.driver = null;
+    t.left = 0;
+    t.upset = false;
+    car.hazard = false;
+    Object.assign(driver, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, resident: true, say: undefined, look: undefined });
+    driver.waypoints = [door];
+    return driver;
+  }
+
   /** Saca al conductor a la calle, por su puerta si está libre. Devuelve quién era. */
   evict(car: Vehicle): NpcAgent | null {
     const t = this.of(car);
-    const driver = t?.driver;
+    const driver = t && this.stepOut(t);
     if (!t || !driver) return null;
-    const door = car.doorway(this.world);
-    if (!door) return null;
-    t.driver = null;
-    t.left = 0;
-    Object.assign(driver, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, resident: true, say: undefined, look: undefined });
-    driver.waypoints = [door];
+    if (t.stage !== 'parked') {
+      t.stage = 'drive';
+      t.bay = -1;
+    }
     this.hooks.bail(driver, car);
     return driver;
+  }
+
+  // --------------------------------------------------------------- maniobras
+
+  /** Entra o sale de la plaza al paso; se detiene si alguien se cruza. */
+  private manoeuvre(t: TrafficCar, dt: number, people: readonly NpcAgent[], player: RoadUser): void {
+    const bay = this.bays[t.bay]!;
+    const { car } = t;
+    const way = t.stage === 'leave' ? 1 : -1;
+    const rest = way > 0 ? SWING - t.swing : t.swing;
+    car.hazard = true;
+    const blocked = this.hindered(t, way, people, player) || (way > 0 && t.swing < 0.05 && this.laneBusy(t));
+    const goal = blocked ? 0 : Math.min(SWING_SPEED, 0.3 + rest * 1.4, 0.4 + (SWING - rest) * 1.4);
+    const pace = Math.abs(car.speed) + clamp(goal - Math.abs(car.speed), -6 * dt, 1.8 * dt);
+    t.wait = blocked ? t.wait + dt : 0;
+    t.swing = clamp(t.swing + way * pace * dt, 0, SWING);
+    const pose = swingPose(bay, t.swing);
+    // Lo que se desvió al parar se corrige por el camino.
+    const keep = t.swing / SWING;
+    car.glide(dt, {
+      x: pose.x + t.off.x * keep, z: pose.z + t.off.z * keep, heading: pose.heading + t.off.heading * keep, steer: pose.steer,
+    }, way * pace, this.world);
+    if (way > 0 && t.swing >= SWING) {
+      const route = new Route(this.net, bay.link, this.rnd);
+      route.advance(car, -Infinity);
+      Object.assign(t, { stage: 'drive', bay: -1, route, side: 0, wanted: 0, look: 0, wait: 0 });
+      car.hazard = false;
+    } else if (way < 0 && t.swing <= 0) {
+      t.stage = 'parked';
+      car.speed = 0;
+    } else if (way < 0 && t.wait > 9 && t.swing > SWING * 0.7) {
+      // No le dejan sitio: sigue y ya encontrará otro.
+      this.rejoin(t);
+      t.trip = 12;
+      car.hazard = false;
+    }
+  }
+
+  /** ¿Se acerca a alguien o a algo si sigue la maniobra? */
+  private hindered(t: TrafficCar, way: number, people: readonly NpcAgent[], player: RoadUser): boolean {
+    const bay = this.bays[t.bay]!;
+    const parts = (p: { x: number; z: number; heading: number }): Vec2[] =>
+      [-1.25, 0, 1.25].map((s) => ({ x: p.x + Math.sin(p.heading) * s, z: p.z + Math.cos(p.heading) * s }));
+    const now = parts(t.car);
+    const next = [0.6, 1.3].map((s) => parts(swingPose(bay, clamp(t.swing + way * s, 0, SWING))));
+    const reach = (list: readonly Vec2[], at: Vec2): number => Math.min(...list.map((p) => Math.hypot(p.x - at.x, p.z - at.z)));
+    const closing = (at: Vec2, room: number): boolean => Math.hypot(at.x - t.car.x, at.z - t.car.z) < 6
+      && next.some((list) => reach(list, at) < room && reach(list, at) < reach(now, at) - 0.02);
+    if (player.onFoot && closing(player, HALF + 0.4)) return true;
+    if (people.some((a) => a.active && a.floor === 0 && closing(a, HALF + 0.35))) return true;
+    return this.fleet().some((c) => c !== t.car && Math.hypot(c.x - t.car.x, c.z - t.car.z) < 8 && parts(c).some((p) => closing(p, HALF * 2 - 0.12)));
+  }
+
+  /** Mira por el retrovisor antes de salir. */
+  private laneBusy(t: TrafficCar): boolean {
+    const bay = this.bays[t.bay]!;
+    const sin = Math.sin(bay.heading);
+    const cos = Math.cos(bay.heading);
+    return this.fleet().some((c) => {
+      if (c === t.car || Math.abs(c.speed) < 0.4) return false;
+      const along = (c.x - bay.x) * sin + (c.z - bay.z) * cos;
+      const side = (c.x - bay.x) * cos - (c.z - bay.z) * sin + bay.side;
+      return Math.abs(side) < 1.6 && along > -4 - Math.abs(c.speed) * 2.2 && along < 9;
+    });
+  }
+
+  /** Cumplido el paseo, se fija en la primera plaza libre que tenga por delante. */
+  private seekBay(t: TrafficCar): void {
+    let best = Infinity;
+    this.bays.forEach((bay, i) => {
+      const ahead = bay.along + SWING - t.route.along;
+      if (bay.link !== t.route.link || ahead < 9 || ahead >= best || !this.vacant(i, t)) return;
+      best = ahead;
+      t.bay = i;
+    });
   }
 
   /** Un disparo, una explosión o un golpe asusta a quien conduce cerca. */
@@ -203,7 +464,11 @@ export class Traffic {
     const t = this.of(car);
     if (!t?.driver) return;
     if (force > 0.5) this.alarm(car.x, car.z, 1);
-    else this.say(t, 'car');
+    else {
+      this.say(t, 'car');
+      // Un toque con daños: se baja a mirarlo.
+      if (force > 0.08 && t.stage === 'drive' && t.panic <= 0) t.upset = true;
+    }
     t.horn = Math.min(t.horn, 0.6);
   }
 
@@ -222,7 +487,13 @@ export class Traffic {
     const body: PlayerBody = { id: -1, x: player.x, z: player.z, active: player.onFoot };
     const targets: (NpcAgent | PlayerBody)[] = [...people, body];
     for (const t of this.cars) {
-      if (!t.out || t.car.occupied) continue;
+      if (!t.out) continue;
+      if (t.car.occupied) {
+        // Se lo ha llevado el jugador: deja de contar en su plaza.
+        Object.assign(t, { stage: 'drive', bay: -1, left: 0 });
+        t.car.hazard = false;
+        continue;
+      }
       if (!t.driver) {
         t.left += dt;
         if (Math.abs(t.car.speed) < 0.05 || t.car.wrecked) t.car.rest(dt);
@@ -231,11 +502,44 @@ export class Traffic {
       }
       this.threatened(t, player, dt);
       if (!t.driver) continue;
-      this.roll(t, dt, this.steer(t, dt, people, player), targets);
       const { driver, car } = t;
+      if (t.stage === 'leave' || t.stage === 'park') this.manoeuvre(t, dt, people, player);
+      else if (t.stage === 'parked') car.rest(dt);
+      else {
+        const input = this.steer(t, dt, people, player);
+        this.roll(t, dt, t.upset && t.panic <= 0 ? { throttle: 0, steer: 0, boost: false, brake: true } : input, targets);
+        if (t.owned) this.wind(t, dt);
+      }
       Object.assign(driver, { x: car.x, z: car.z, y: car.y });
       if (driver.say && (driver.say.left -= dt) <= 0) driver.say = undefined;
+      const upset = t.upset && t.panic <= 0;
+      if ((t.stage === 'parked' || upset) && Math.abs(car.speed) < 0.05 && this.hooks.alight) {
+        if (this.stepOut(t)) this.hooks.alight(driver, car, upset);
+      }
     }
+  }
+
+  /** Lleva la cuenta del paseo y, al llegar a la altura de su plaza, empieza a entrar. */
+  private wind(t: TrafficCar, dt: number): void {
+    t.trip -= dt;
+    if (t.panic > 0) t.bay = -1;
+    if (t.bay < 0) {
+      if (t.trip <= 0 && t.panic <= 0 && Math.abs(t.wanted) < 0.1) this.seekBay(t);
+      return;
+    }
+    const bay = this.bays[t.bay]!;
+    const left = bay.along + SWING - t.route.along;
+    if (t.route.link !== bay.link || left < -0.7 || !this.vacant(t.bay, t)) {
+      t.bay = -1;
+      return;
+    }
+    t.car.hazard = left < 9;
+    if (left > 0.3 || Math.abs(t.car.speed) > 0.12) return;
+    const pose = swingPose(bay, SWING);
+    const turn = t.car.heading - pose.heading;
+    t.off = { x: t.car.x - pose.x, z: t.car.z - pose.z, heading: Math.atan2(Math.sin(turn), Math.cos(turn)) };
+    t.stage = 'park';
+    t.swing = SWING;
   }
 
   private roll(t: TrafficCar, dt: number, input: VehicleInput, targets: readonly (NpcAgent | PlayerBody)[]): void {
@@ -342,8 +646,30 @@ export class Traffic {
     for (const c of this.fleet()) {
       if (c === car) continue;
       for (const s of [-1.1, 0, 1.1]) test(c.x + Math.sin(c.heading) * s, c.z + Math.cos(c.heading) * s, HALF - 0.1, c.occupied);
+      // A quien va a entrar marcha atrás se le deja sitio.
+      const other = c.hazard ? this.of(c) : undefined;
+      if (other?.driver && ((other.stage === 'drive' && other.bay >= 0) || (other.stage === 'park' && other.swing > 2))) {
+        const h = this.bays[other.bay]!.heading;
+        for (const s of [-2.8, -4.4, -6, -7.4]) test(c.x + Math.sin(h) * s, c.z + Math.cos(h) * s, HALF - 0.1, false);
+      }
     }
     return { free, alive };
+  }
+
+  /** Metros hasta donde esperar en un cruce al que otro llega antes por otra calle. */
+  private giveWay(t: TrafficCar): number {
+    const left = t.route.length() - t.route.along;
+    if (left > 14 || left < YIELD_LINE - 0.8 || t.panic > 0) return Infinity;
+    const node = this.net.links[t.route.link]!.to;
+    const mine = this.cars.indexOf(t);
+    const other = this.cars.some((o, i) => {
+      if (o === t || !o.out || !o.driver || o.stage !== 'drive' || o.route.link === t.route.link || this.net.links[o.route.link]!.to !== node) return false;
+      const far = o.route.length() - o.route.along;
+      // Quien está parado lejos de la línea no tiene la vez.
+      if (far > 12 || (far > YIELD_LINE && Math.abs(o.car.speed) < 0.2 && o.wait > 1.5)) return false;
+      return far < left - 0.05 || (Math.abs(far - left) <= 0.05 && i < mine);
+    });
+    return other ? Math.max(0, left - YIELD_LINE) : Infinity;
   }
 
   private steer(t: TrafficCar, dt: number, people: readonly NpcAgent[], player: RoadUser): VehicleInput {
@@ -366,6 +692,8 @@ export class Traffic {
     const bend = route.untilBend() - 3.5;
     const corner = scared ? 4.2 : 3;
     target = Math.min(target, Math.sqrt(corner * corner + 2 * COMFORT_BRAKE * Math.max(0, bend)));
+    if (t.bay >= 0) target = Math.min(target, Math.sqrt(4 * Math.max(0, this.bays[t.bay]!.along + SWING - route.along - 0.1)));
+    target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, this.giveWay(t) - 0.3)));
     // Al desviarse va con cuidado.
     if (Math.abs(t.wanted - t.side) > 0.3) target = Math.min(target, 2.6);
     if (Math.abs(car.steerAngle) > 0.35) target = Math.min(target, corner);
@@ -390,7 +718,7 @@ export class Traffic {
     const rear = WHEELBASE / 2;
     const rx = car.x - Math.sin(car.heading) * rear;
     const rz = car.z - Math.cos(car.heading) * rear;
-    const aim = route.at(2.4 + v * 0.45, t.side);
+    const aim = route.at(1.4 + v * 0.35, t.side);
     const dist = Math.max(1.5, Math.hypot(aim.x - rx, aim.z - rz));
     const off = Math.atan2(aim.x - rx, aim.z - rz) - car.heading;
     const wheel = Math.atan((2 * WHEELBASE * Math.sin(Math.atan2(Math.sin(off), Math.cos(off)))) / dist);

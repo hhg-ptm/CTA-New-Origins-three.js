@@ -27,7 +27,8 @@ export type PaintedKind =
   | 'cloth'
   | 'timber';
 
-const SIZE = 512;
+/** Lado en píxeles. Las pruebas no miran las texturas: pintarlas enteras cuesta 3 s cada vez. */
+const SIZE = import.meta.env.MODE === 'test' ? 32 : 512;
 
 type Rgb = [number, number, number];
 /** Color 0..1 y altura 0..1 de un punto; `u` y `v` van de 0 a 1. */

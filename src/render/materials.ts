@@ -210,7 +210,12 @@ vec3 ground = texture2D(uMaps[0], vGround.xz / uTiles[0]).rgb * groundWeights.x
   + texture2D(uMaps[1], vGround.xz / uTiles[1]).rgb * groundWeights.y
   + texture2D(uMaps[2], vGround.xz / uTiles[2]).rgb * groundWeights.z
   + texture2D(uMaps[3], vGround.xz / uTiles[3]).rgb * groundWeights.w;
+// Sin pavimento debajo, el canal del bordillo marca albero: tierra pisada y clara.
+float sand = kerb * smoothstep(0.55, 0.95, groundWeights.w);
+kerb -= sand;
 ground = mix(ground, texture2D(uKerb, vGround.xz * 0.5).rgb * 1.08, kerb);
+float grit = dot(texture2D(uMaps[3], vGround.xz * 0.9).rgb, vec3(0.33)) + texture2D(uKerb, vGround.zx * 0.23).g;
+ground = mix(ground, vec3(0.62, 0.44, 0.24) * (0.72 + grit * 0.4), sand);
 // Manchas grandes: evitan que se note la repetición.
 float macro = texture2D(uKerb, vGround.xz * 0.043).g * 0.6 + texture2D(uMaps[3], vGround.zx * 0.021).g * 0.6;
 diffuseColor.rgb *= ground * (0.72 + macro * 0.5);`)
@@ -219,7 +224,7 @@ vec3 bumps = (texture2D(uNormals[0], vGround.xz / uTiles[0]).xyz * groundWeights
   + texture2D(uNormals[1], vGround.xz / uTiles[1]).xyz * groundWeights.y
   + texture2D(uNormals[2], vGround.xz / uTiles[2]).xyz * groundWeights.z
   + texture2D(uNormals[3], vGround.xz / uTiles[3]).xyz * groundWeights.w) * 2.0 - 1.0;
-normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb)), 0.0)).xyz);`);
+normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7)), 0.0)).xyz);`);
     };
     return material;
   }

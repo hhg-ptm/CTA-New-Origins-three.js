@@ -11,8 +11,7 @@ import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { dressFigure } from '../render/outfit';
 import { discard } from '../render/physique';
-import { Carried, GESTURE_PROP } from './props';
-import { DRIVER_SEAT } from './vehicle';
+import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import type { NpcAgent } from './npc';
 
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
@@ -34,7 +33,7 @@ const UP = new THREE.Vector3(0, 1, 0);
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn']);
 
 /** Gesto en curso y cuánto pesa, de 0 a 1. */
 interface Layer {
@@ -138,12 +137,13 @@ export class NpcView {
     }
     visual.strikeAge += dt;
     this.layer(visual, visual.base, agent.base ?? (agent.bag ? undefined : agent.carriage), dt);
-    this.layer(visual, visual.gesture, agent.gesture, dt);
+    this.layer(visual, visual.gesture, agent.gesture, dt, agent.beat);
     if (visual.carried) {
       const { name, weight } = visual.gesture;
       const held = name && weight > 0.35 ? GESTURE_PROP[name] : undefined;
-      for (const prop of ['phone', 'paper', 'cup', 'broom'] as const) visual.carried.show(prop, held === prop);
+      for (const prop of GESTURE_PROPS) visual.carried.show(prop, held === prop);
       visual.carried.show('cane', visual.base.name === 'cane' && visual.base.weight > 0.5 && !held);
+      visual.carried.show('umbrella', visual.base.name === 'umbrella' && visual.base.weight > 0.5 && !held);
       visual.carried.show('bag', agent.bag === true && visual.fall === 0 && !agent.base && !(name && BOTH_HANDS.has(name)));
     }
     let turn = 0;
@@ -157,7 +157,7 @@ export class NpcView {
   }
 
   /** Deshace un gesto antes de empezar el siguiente y lo mezcla con la postura. */
-  private layer(visual: NpcVisual, layer: Layer, asked: Gesture | undefined, dt: number): void {
+  private layer(visual: NpcVisual, layer: Layer, asked: Gesture | undefined, dt: number, beat = visual.time): void {
     const wanted = asked && !(visual.move > 0.5 && STILL_GESTURES.has(asked) && asked !== 'guard') ? asked : undefined;
     if (layer.name !== wanted) {
       layer.weight -= dt * (wanted === 'handsup' || wanted === 'cower' ? 9 : 5);
@@ -168,7 +168,7 @@ export class NpcView {
     } else if (wanted) layer.weight = Math.min(1, layer.weight + dt * (wanted === 'sit' || wanted === 'kneel' || wanted === 'lean' ? 1.8 : 4));
     if (!layer.name || layer.weight <= 0) return;
     const w = eased(layer.weight);
-    const pose = gesturePose(layer.name, visual.time, visual.strikeAge / 0.42);
+    const pose = gesturePose(layer.name, beat, visual.strikeAge / 0.42);
     for (const [part, angles] of Object.entries(pose.bones)) {
       // Andando, las piernas siguen su paso.
       if (visual.move > 0.3 && /^(Leg|Knee|Foot)/.test(part)) continue;
@@ -268,7 +268,7 @@ export class NpcView {
     visual.seated = true;
     visual.healthBar.visible = false;
     car.root.updateWorldMatrix(true, false);
-    car.root.localToWorld(visual.root.position.copy(DRIVER_SEAT));
+    car.root.localToWorld(visual.root.position.copy(car.seat));
     visual.root.quaternion.copy(car.root.quaternion);
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);

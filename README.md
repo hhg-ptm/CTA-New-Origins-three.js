@@ -31,14 +31,18 @@ se construye automáticamente desde `master` con GitHub Actions.
 |---|---|
 | `W` `A` `S` `D` / flechas | moverse o conducir |
 | `Shift` | correr / turbo |
-| `F` | coche, armería, recoger armas |
+| `F` | coche, tiendas, recoger armas |
+| `X` | robar, atracar, agarrar a un ladrón |
+| `G`, `H`, `B` | saludar o tocar la bocina, preguntar, provocar |
 | Click izquierdo / derecho | pegar o disparar / apuntar |
-| `1`–`4`, `0` | elegir arma, guardarla |
+| `Tab` (mantener), `1`–`4`, `0` | rueda de armas, elegir, guardar |
 | `Espacio` | saltar / frenar |
 | Botón central (arrastrar) | girar e inclinar la cámara |
 | Rueda | zoom |
 | `T` | adelantar 3 horas |
-| `R` | volver al inicio |
+| `R` | recargar |
+| `P` | volver al inicio |
+| `Esc` | menú: cambiar teclas, opciones y ayuda |
 
 ## Verificar
 

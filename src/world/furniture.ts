@@ -4,7 +4,7 @@ import { mulberry32, pick } from '../core/rng';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Materials } from '../render/materials';
 import type { AbRect, BuildingDef, StairSpec } from './building';
-import { GUNSHOP_COUNTER } from './gunshop';
+import { SHOP_COUNTER } from './shops';
 
 const SOFA_COLORS = [0x4c5d6b, 0x6b4e43, 0x4f6152, 0x5d5368] as const;
 const BED_COLORS = [0x456078, 0x734b4b, 0x4d6b57, 0x6b6047] as const;
@@ -133,18 +133,37 @@ export function furnishFloor(
   const westRoom: AbRect = { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 };
   const eastRoom: AbRect = { x0: eastMinX, x1: X1, z0: Z0, z1: Z1 };
 
-  if (floor === 0 && def.kind === 'gunshop') {
+  const counter = (build: (g: THREE.Group) => void): void => {
+    commit(def.x0 + SHOP_COUNTER.x, def.z0 + SHOP_COUNTER.z, SHOP_COUNTER.w, SHOP_COUNTER.d, true, build, westRoom);
+  };
+
+  if (floor === 0 && def.kind === 'store') {
+    // --------------------------------------------------------- Ultramarinos
+    counter((g) => buildCounter(g, mats, false));
+    commit(X0 + 0.2, Z0 + 4.0, 0.36, 2.2, true, (g) => buildShelves(g, mats, 2.2, 1), westRoom);
+    commit(westMaxX - 0.42, Z1 - 0.5, 0.62, 0.62, true, (g) => buildFruit(g, mats), westRoom);
+    commit(X1 - 0.34, Z0 + 0.36, 0.64, 0.64, true, (g) => buildFridge(g, mats), eastRoom);
+    commit(X1 - 0.2, (Z0 + Z1) / 2 + 0.5, 0.36, 3.0, true, (g) => {
+      g.rotation.y = Math.PI;
+      buildShelves(g, mats, 3.0, 2);
+    }, eastRoom);
+    commit(eastMinX + 0.42, Z1 - 0.5, 0.62, 0.62, true, (g) => buildFruit(g, mats), eastRoom);
+    commit(eastMinX + 0.5, Z0 + 0.5, 0.7, 0.6, true, (g) => buildCrate(g, mats, 0.7, 0.6, 0.6, woodColor), eastRoom);
+  } else if (floor === 0 && def.kind === 'bar') {
+    // --------------------------------------------------------- Bar
+    counter((g) => buildCounter(g, mats, true));
+    commit(X0 + 0.42, Z1 - 1.75, 0.7, 1.3, true, (g) => buildDiningSet(g, mats, woodColor), westRoom);
+    commit(westMaxX - 0.09, Z1 - 1.0, 0.06, 1.0, false, (g) => buildWallPoster(g, mats, 0xb07a2e), westRoom);
+    commit((eastMinX + X1) / 2, Z0 + 1.3, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
+    commit((eastMinX + X1) / 2, Z1 - 1.2, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
+    commit(X1 - 0.05, (Z0 + Z1) / 2, 0.05, 1, false, (g) => {
+      g.rotation.y = Math.PI;
+      buildPictures(g, mats, 3);
+    }, eastRoom);
+  } else if (floor === 0 && def.kind === 'gunshop') {
     // --------------------------------------------------------- Armería
     // Mostrador con vitrina frente a la puerta; el armero atiende detrás.
-    commit(
-      def.x0 + GUNSHOP_COUNTER.x,
-      def.z0 + GUNSHOP_COUNTER.z,
-      GUNSHOP_COUNTER.w,
-      GUNSHOP_COUNTER.d,
-      true,
-      (g) => buildGunCounter(g, mats, GUNSHOP_COUNTER.w, GUNSHOP_COUNTER.d),
-      westRoom,
-    );
+    counter((g) => buildGunCounter(g, mats, SHOP_COUNTER.w, SHOP_COUNTER.d));
 
     // Estantería de armas en la pared oeste, entre el mostrador y la puerta.
     commit(X0 + 0.12, Z0 + 4.04, 0.1, 2.3, false, (g) => {
@@ -305,6 +324,77 @@ function buildGunCounter(g: THREE.Group, mats: Materials, w: number, d: number):
   // Salvapapeles con formularios de licencia a la derecha.
   box(g, 0.24, 0.02, 0.3, 0.42, 0.99, -0.02, mats.solid(0x3a2c20, 0.8));
   box(g, 0.2, 0.012, 0.26, 0.42, 1.004, -0.02, paper);
+}
+
+const GOODS = [0xb5402f, 0xd8a53a, 0x4f7a3c, 0x45637a, 0xe6dcc4, 0x8b4c3d, 0xc9743a] as const;
+
+/** Mostrador de tienda o barra de bar, con su caja. El cliente queda en +Z. */
+function buildCounter(g: THREE.Group, mats: Materials, bar: boolean): void {
+  const { w, d } = SHOP_COUNTER;
+  const wood = mats.timber(bar ? 0x6a3f26 : 0x9a7443);
+  const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
+  const dark = mats.solid(0x1d1f22, 0.5);
+  box(g, w - 0.08, 0.1, d - 0.1, 0, 0.05, 0, dark);
+  box(g, w - 0.04, 0.84, d - 0.06, 0, 0.52, 0, wood);
+  for (let i = 0; i < 6; i += 1) box(g, 0.34, 0.6, 0.02, -w / 2 + 0.27 + i * 0.42, 0.52, d / 2 - 0.03, mats.timber(bar ? 0x7d4c2e : 0xb0885a));
+  box(g, w, 0.06, d + 0.06, 0, 0.96, 0, bar ? mats.surface('granite') : wood);
+  // Caja registradora.
+  box(g, 0.34, 0.16, 0.32, 0.95, 1.07, 0, mats.solid(0x2f3338, 0.6));
+  box(g, 0.3, 0.13, 0.05, 0.95, 1.2, 0.08, mats.solid(0x3d4248, 0.5)).rotation.x = -0.35;
+  if (bar) {
+    // Cafetera, grifo de cerveza, expositor de tapas y botellas.
+    box(g, 0.6, 0.36, 0.36, -0.9, 1.19, -0.04, metal);
+    box(g, 0.56, 0.05, 0.3, -0.9, 1.4, -0.04, mats.solid(0x8c3a30, 0.4));
+    for (const x of [-1.02, -0.78]) box(g, 0.05, 0.05, 0.14, x, 1.12, 0.18, dark);
+    lathe(g, mats.solid(0xa07c40, 0.3, 0.8), [[0, 0], [0.06, 0], [0.03, 0.04], [0.025, 0.3], [0.05, 0.34], [0, 0.36]], -0.38, 0.99, 0);
+    box(g, 0.7, 0.03, 0.34, 0.22, 1.0, 0, metal);
+    for (let i = 0; i < 4; i += 1) lathe(g, mats.solid(0xe9e2d2, 0.4), [[0, 0], [0.06, 0], [0.085, 0.025], [0, 0.02]], -0.04 + i * 0.17, 1.02, 0);
+    for (let i = 0; i < 4; i += 1) box(g, 0.08, 0.035, 0.07, -0.04 + i * 0.17, 1.05, 0, mats.solid(GOODS[(i * 2) % GOODS.length]!, 0.7));
+    box(g, 0.72, 0.012, 0.36, 0.22, 1.2, 0, mats.glass);
+    return;
+  }
+  // Báscula, tarros de caramelos y periódicos.
+  box(g, 0.3, 0.07, 0.26, 0.4, 1.03, 0, mats.solid(0xdfe0da, 0.34, 0.1));
+  lathe(g, metal, [[0, 0], [0.12, 0], [0.15, 0.03], [0, 0.02]], 0.4, 1.08, 0);
+  for (let i = 0; i < 3; i += 1) {
+    lathe(g, mats.solid(GOODS[i]!, 0.25), [[0, 0], [0.065, 0], [0.07, 0.14], [0.05, 0.17], [0, 0.17]], -0.3 - i * 0.19, 0.99, 0);
+    lathe(g, dark, [[0.055, 0], [0.055, 0.03], [0, 0.035]], -0.3 - i * 0.19, 1.16, 0);
+  }
+  box(g, 0.3, 0.06, 0.4, -1.08, 1.02, 0, mats.solid(0xd9d5c8, 0.95));
+}
+
+/** Estantería de tienda con botes y cajas; el frente mira a +X. */
+function buildShelves(g: THREE.Group, mats: Materials, length: number, seed: number): void {
+  const wood = mats.timber(0x8a6a45);
+  box(g, 0.03, 1.8, length, -0.16, 0.9, 0, wood);
+  for (const z of [-length / 2, length / 2]) box(g, 0.34, 1.8, 0.03, 0, 0.9, z, wood);
+  for (const [row, y] of [0.12, 0.5, 0.88, 1.26, 1.64].entries()) {
+    box(g, 0.34, 0.03, length, 0, y, 0, wood);
+    let z = -length / 2 + 0.1;
+    for (let i = 0; z < length / 2 - 0.12; i += 1) {
+      const pick = (i * 5 + row * 3 + seed) % 7;
+      const color = GOODS[(Math.floor(i / 3) + row * 2 + seed) % GOODS.length]!;
+      if (pick < 4) lathe(g, mats.solid(color, 0.4), [[0, 0], [0.05, 0], [0.05, 0.13 + pick * 0.02], [0, 0.13 + pick * 0.02]], 0.02, y + 0.015, z);
+      else box(g, 0.16, 0.2 + (pick % 3) * 0.03, 0.1, 0.01, y + 0.13 + (pick % 3) * 0.015, z, mats.solid(color, 0.8));
+      z += 0.125;
+    }
+  }
+}
+
+/** Cajón de fruta sobre caballete. */
+function buildFruit(g: THREE.Group, mats: Materials): void {
+  const wood = mats.timber(0xb08a5a);
+  box(g, 0.56, 0.05, 0.56, 0, 0.55, 0, wood);
+  for (const x of [-0.24, 0.24]) for (const z of [-0.24, 0.24]) box(g, 0.05, 0.54, 0.05, x, 0.27, z, wood);
+  for (const s of [-1, 1]) {
+    box(g, 0.56, 0.14, 0.03, 0, 0.64, s * 0.27, wood);
+    box(g, 0.03, 0.14, 0.56, s * 0.27, 0.64, 0, wood);
+  }
+  for (let i = 0; i < 25; i += 1) {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 7), mats.solid(i % 5 < 3 ? 0xe08a24 : 0xb9402f, 0.5));
+    ball.position.set(-0.2 + (i % 5) * 0.1, 0.64 + ((i * 7) % 3) * 0.018, -0.2 + Math.floor(i / 5) * 0.1);
+    g.add(ball);
+  }
 }
 
 /** Pistola low-poly expuesta en el mostrador, con cañón hacia +X. */

@@ -112,7 +112,7 @@ export class CarWear {
   constructor(private readonly body: THREE.Object3D, root: THREE.Object3D) {
     const seen = new Set<THREE.Material>();
     root.traverse((node) => {
-      if (!(node instanceof THREE.Mesh)) return;
+      if (!(node instanceof THREE.Mesh) || node.userData.lite) return;
       let material = node.material as THREE.MeshStandardMaterial;
       if (node.name.startsWith('Glass')) {
         const pane: Pane = {
@@ -131,7 +131,7 @@ export class CarWear {
       }
     });
     body.traverse((node) => {
-      if (!(node instanceof THREE.Mesh) || node.name === 'Steering') return;
+      if (!(node instanceof THREE.Mesh) || node.name === 'Steering' || node.userData.lite) return;
       // La geometría es del modelo compartido: cada coche abolla la suya.
       node.geometry = node.geometry.clone();
       this.sheets.push({ mesh: node, rest: Float32Array.from(node.geometry.attributes.position!.array) });

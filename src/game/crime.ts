@@ -8,7 +8,8 @@ export type CrimeKind =
   | 'run_over'
   | 'police_assault'
   | 'brandish'
-  | 'threat';
+  | 'threat'
+  | 'robbery';
 
 export interface CrimeRecord {
   kind: CrimeKind;
@@ -33,6 +34,8 @@ const BASE_HEAT: Record<CrimeKind, number> = {
   // Pasear un arma o encañonar a alguien.
   brandish: 14,
   threat: 26,
+  // Atracar un comercio: vienen con refuerzos.
+  robbery: 56,
 };
 
 /** Lo grave que es un delito, para saber cuál cuenta primero un testigo. */

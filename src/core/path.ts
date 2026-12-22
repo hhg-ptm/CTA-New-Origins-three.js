@@ -17,7 +17,7 @@ const OBSTACLE_REACH = 2.6;
 const CELL = 0.5;
 const RADIUS = 0.27;
 const MAX_CLIMB = 0.42;
-const MAX_VISITS = 7000;
+const MAX_VISITS = 24000;
 
 /**
  * Caminos a pie por la planta baja en una cuadrícula de medio metro (A*). Las
@@ -133,6 +133,11 @@ export class PathGrid {
     };
   }
 
+  /** ¿Hay algo fijo en ese punto? */
+  blocked(p: Vec2): boolean {
+    return this.world.collide(p.x, p.z, RADIUS, 0);
+  }
+
   /** Centro de la celda libre más cercana: por ahí se sale de un enganche. */
   refuge(p: Vec2): Vec2 | null {
     const cell = this.near(p);
@@ -195,8 +200,12 @@ export class PathGrid {
     this.cost[start] = 0;
     this.from[start] = -1;
     push(start, guess(start));
-    for (let visits = 0; heap.length > 0 && visits < MAX_VISITS; visits += 1) {
+    for (let visits = 0; heap.length > 0 && visits < MAX_VISITS;) {
+      const { rank } = heap[0]!;
       const cell = pop();
+      // Quedó anticuada: ya se encontró un camino más corto hasta ella.
+      if (rank > this.cost[cell]! + guess(cell) + 1e-3) continue;
+      visits += 1;
       if (cell === goal) {
         const points: Vec2[] = [];
         for (let c = cell; c !== start && c >= 0; c = this.from[c]!) points.push({ x: this.x(c), z: this.z(c) });

@@ -52,6 +52,10 @@ export interface NpcAgent {
   strikes?: number;
   /** Coche que conduce: va sentado al volante. */
   seat?: Vehicle | undefined;
+  /** Coche propio, lo lleve puesto o no. */
+  car?: Vehicle | undefined;
+  /** Reloj común de un grupo: quienes hacen el mismo gesto van a la vez. */
+  beat?: number | undefined;
   /** Lo ha golpeado un coche que no lleva el jugador. */
   accident?: boolean;
   /** Sitio exacto, sin choques (sentado en un banco). */

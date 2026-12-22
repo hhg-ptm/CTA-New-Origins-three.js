@@ -3,7 +3,7 @@ import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
 import { localToWorld } from '../world/building';
 import { blockColumns } from '../world/structures';
-import { GUNSHOP_CLERK, GUNSHOP_INTERACT } from '../world/gunshop';
+import { isShop, SHOP_CLERK, SHOP_INTERACT } from '../world/shops';
 import type { SurfaceKind, ZoneDef } from '../world/zone';
 
 export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home';
@@ -81,15 +81,15 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     const inside = localToWorld(b, door, frontZ - out * 1.7);
     const step = localToWorld(b, door, frontZ + out * 0.8);
     const facing = Math.atan2(step.x - inside.x, step.z - inside.z);
-    if (b.kind === 'gunshop') {
-      const at = localToWorld(b, b.x0 + GUNSHOP_INTERACT.x, b.z0 + GUNSHOP_INTERACT.z + 0.75);
-      const clerk = localToWorld(b, b.x0 + GUNSHOP_CLERK.x, b.z0 + GUNSHOP_CLERK.z);
+    if (isShop(b.kind)) {
+      const at = localToWorld(b, b.x0 + SHOP_INTERACT.x, b.z0 + SHOP_INTERACT.z + 0.75);
+      const clerk = localToWorld(b, b.x0 + SHOP_CLERK.x, b.z0 + SHOP_CLERK.z);
       add({ id: `counter-${b.id}`, kind: 'counter', ...at, face: Math.atan2(clerk.x - at.x, clerk.z - at.z) });
     } else {
       add({ id: `home-${b.id}`, kind: 'home', ...inside, face: facing });
     }
     add({ id: `sweep-${b.id}`, kind: 'sweep', ...step, face: facing + 0.7 });
-    if (b.name) landmarks.push({ name: `la ${b.name.toLowerCase()}`, ...step });
+    if (b.name) landmarks.push({ name: `${/A$/i.test(b.name) ? 'la' : 'el'} ${b.name.toLowerCase()}`, ...step });
     // Entre los huecos que pone `Building` en cada cara.
     const faces = [[b.x0 + (2.2 + b.w * 0.66) / 2, frontZ, 0, out], [b.x0 + b.w * 0.2 + 2.4, frontZ - out * b.d, 0, -out],
       [b.x0, b.z0 + b.d * 0.45 + 2.1, -1, 0], [b.x0 + b.w, b.z0 + b.d * 0.45 + 2.1, 1, 0]] as const;
