@@ -169,3 +169,49 @@ export class PathGrid {
     return null;
   }
 }
+
+/** Lleva a una persona hasta un destino, replanificando de vez en cuando. */
+export class Walker {
+  private path: Vec2[] = [];
+  private wait = 0;
+  private goalX = NaN;
+  private goalZ = NaN;
+  /** No hay forma de llegar. */
+  lost = false;
+
+  reset(): void {
+    this.path = [];
+    this.wait = 0;
+    this.goalX = this.goalZ = NaN;
+    this.lost = false;
+  }
+
+  /** Siguiente punto hacia el que caminar. `search` deja (o no) buscar camino ahora. */
+  next(grid: PathGrid, from: Vec2, to: Vec2, dt: number, every = 0.8, search: () => boolean = () => true): Vec2 | null {
+    this.wait -= dt;
+    const moved = Math.hypot(to.x - this.goalX, to.z - this.goalZ);
+    if (this.wait <= 0 || !(moved <= 3)) {
+      if (grid.straight(from, to)) {
+        this.path = [{ x: to.x, z: to.z }];
+        this.lost = false;
+      } else if (search()) {
+        const found = grid.find(from, to);
+        this.lost = !found || found.length === 0;
+        this.path = found ?? [];
+      } else return this.path[0] ?? null;
+      this.wait = every;
+      this.goalX = to.x;
+      this.goalZ = to.z;
+    }
+    const { path } = this;
+    while (path.length > 1 && Math.hypot(path[0]!.x - from.x, path[0]!.z - from.z) < 0.45) path.shift();
+    // Ataja al punto más lejano al que se llega en línea recta.
+    for (const ahead of [8, 4, 2]) {
+      if (path.length > ahead && grid.straight(from, path[ahead]!)) {
+        path.splice(0, ahead);
+        break;
+      }
+    }
+    return path[0] ?? null;
+  }
+}

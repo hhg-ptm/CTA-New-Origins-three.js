@@ -1,4 +1,5 @@
 import { FLOOR_M } from '../config';
+import type { Gesture } from '../core/gesture';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 
 export type NpcBehavior = 'patrol' | 'alert' | 'flee' | 'chase';
@@ -39,6 +40,23 @@ export interface NpcAgent {
   face?: number | undefined;
   /** Arma en la mano, con contadores que la vista convierte en gestos. */
   gun?: { aiming: boolean; shots: number; reloads: number } | undefined;
+  /** Lo dirige `Crowd`: sin destino se queda quieto en vez de seguir su ruta. */
+  led?: boolean;
+  gesture?: Gesture | undefined;
+  /** Punto al que vuelve la cabeza. */
+  look?: { x: number; z: number } | undefined;
+  /** Frase en curso y segundos que le quedan. */
+  say?: { text: string; left: number; loud: boolean } | undefined;
+  /** Puñetazos lanzados: la vista anima cada uno. */
+  strikes?: number;
+  /** Sitio exacto, sin choques (sentado en un banco). */
+  pin?: { x: number; z: number } | undefined;
+  /** Empujón pendiente de un tropiezo. */
+  nudge?: { x: number; z: number } | undefined;
+  /** Se ha ido a casa: no está en la calle. */
+  away?: boolean;
+  /** Acaba de esquivar un coche. */
+  dodged?: boolean;
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
   /** Segundos desde que cayó. */
@@ -108,7 +126,7 @@ export class NpcManager {
       let agent = this.byId.get(spawn.id);
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
       agent.floor = spawn.floor ?? 0;
-      agent.active = true;
+      agent.active = agent.away !== true;
     }
   }
 
@@ -126,6 +144,9 @@ export class NpcManager {
     a.hit = undefined;
     a.gun = undefined;
     a.fling = undefined;
+    a.pin = undefined;
+    a.goal = undefined;
+    a.away = false;
   }
 
   /** Repone a todos los caídos (tras una detención o el hospital). */
@@ -214,7 +235,20 @@ export class NpcManager {
         a.down = Math.max(0, a.down - dt);
         continue;
       }
+      if (a.nudge) {
+        this.moveAgent(a, a.nudge.x, a.nudge.z, world);
+        a.nudge = undefined;
+      }
+      if (a.pin) {
+        a.x = a.pin.x;
+        a.z = a.pin.z;
+        continue;
+      }
       if (traffic && a.role !== 'clerk' && this.dodge(a, traffic, dt, world)) continue;
+      if (a.led) {
+        this.keepApart(a, dt, world);
+        if (!a.goal) continue;
+      }
       if (a.goal) {
         this.head(a, a.goal.x, a.goal.z, a.goal.speed * dt, world);
         continue;
@@ -275,11 +309,39 @@ export class NpcManager {
     const s = side >= 0 ? 1 : -1;
     const from = { x: a.x, z: a.z };
     this.moveAgent(a, fz * s * DODGE_SPEED * dt, -fx * s * DODGE_SPEED * dt, world);
-    if (a.role === 'civilian') {
+    if (a.led) a.dodged = true;
+    else if (a.role === 'civilian') {
       a.behavior = 'flee';
       a.panic = Math.max(a.panic, 2.5);
     }
     return from.x !== a.x || from.z !== a.z;
+  }
+
+  /** Nadie se queda encima de otro: los que están muy juntos se separan. */
+  private keepApart(a: NpcAgent, dt: number, world: CollisionWorld): void {
+    for (const o of this.agents) {
+      if (o === a || !o.active || !o.alive || o.floor !== a.floor || o.down > 0) continue;
+      const dx = a.x - o.x;
+      const dz = a.z - o.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.6 || dist < 1e-4) continue;
+      const push = Math.min(0.6 - dist, 1.2 * dt);
+      this.moveAgent(a, (dx / dist) * push, (dz / dist) * push, world);
+    }
+  }
+
+  /** Cuánto se abre hacia su derecha para no chocar con quien viene. */
+  private giveWay(a: NpcAgent, angle: number): number {
+    const fx = Math.sin(angle);
+    const fz = Math.cos(angle);
+    for (const o of this.agents) {
+      if (o === a || !o.active || !o.alive || o.floor !== a.floor) continue;
+      const dx = o.x - a.x;
+      const dz = o.z - a.z;
+      const ahead = dx * fx + dz * fz;
+      if (ahead > 0.15 && ahead < 1.7 && Math.abs(dx * fz - dz * fx) < 0.55) return -0.55 * (1 - ahead / 2.4);
+    }
+    return 0;
   }
 
   /** Un paso hacia el punto; si algo estorba, prueba a rodearlo. */
@@ -289,7 +351,8 @@ export class NpcManager {
     const dist = Math.hypot(dx, dz);
     const step = Math.min(dist, length);
     if (step < 1e-6) return;
-    const angle = Math.atan2(dx, dz);
+    let angle = Math.atan2(dx, dz);
+    if (a.led && dist > 1.4) angle += this.giveWay(a, angle);
     for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
       const way = angle + (a.id % 2 ? turn : -turn);
       const fromX = a.x;

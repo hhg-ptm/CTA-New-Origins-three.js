@@ -6,7 +6,9 @@ export type CrimeKind =
   | 'gunfire'
   | 'illegal_weapon'
   | 'run_over'
-  | 'police_assault';
+  | 'police_assault'
+  | 'brandish'
+  | 'threat';
 
 export interface CrimeRecord {
   kind: CrimeKind;
@@ -28,7 +30,15 @@ const BASE_HEAT: Record<CrimeKind, number> = {
   illegal_weapon: 45,
   run_over: 34,
   police_assault: 62,
+  // Pasear un arma o encañonar a alguien.
+  brandish: 14,
+  threat: 26,
 };
+
+/** Lo grave que es un delito, para saber cuál cuenta primero un testigo. */
+export function gravity(kind: CrimeKind): number {
+  return BASE_HEAT[kind];
+}
 
 export class CrimeTracker {
   heat = 0;

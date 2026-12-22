@@ -181,6 +181,24 @@ kbd {
 #reticle[hidden] { display: none; }
 @media (max-width: 560px) { .shop-columns { flex-direction: column; gap: 12px; } }
 
+/* Lo que dice la gente. */
+#bubbles { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 280px;
+  padding: 3px 9px;
+  font: 600 16px/1.3 "Segoe UI", system-ui, sans-serif;
+  color: #f2eee4;
+  background: rgba(18, 18, 22, 0.74);
+  border-radius: 9px;
+  text-align: center;
+  text-shadow: 0 1px 2px #000;
+}
+.bubble.loud { color: #ffd9a0; font-size: 18px; background: rgba(70, 18, 12, 0.8); }
+.bubble[hidden] { display: none; }
+
 /* Heridas y fundido al caer. */
 #wound, #blackout { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
 #wound { background: radial-gradient(ellipse at center, transparent 45%, rgba(130, 12, 8, 0.75) 110%); }

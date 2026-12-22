@@ -11,7 +11,7 @@ ortográfica) ya no existe.
    pulir cabeza, animaciones y niebla (hecho).
    Después pidió las armas y corregir la conducción: **hecho.**
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
-   lo escuche.**
+   lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
 4. Funciones: vallar, dos coches con daños. Peatones y policía, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro).
@@ -87,6 +87,19 @@ ortográfica) ya no existe.
   levanta. Algunos peatones se apartan a tiempo.
 - La caída (`src/core/fall.ts`) la comparten jugador, peatones y policía.
 
+### Peatones
+
+- Diez vecinos, cada uno con su carácter (valor, genio, curiosidad, ganas de hablar, si
+  trasnocha), decidido por su número (`src/game/mind.ts`). Frases en `src/game/lines.ts`.
+- Rutina: pasean, se sientan, miran las vistas, usan el teléfono y charlan por turnos. De
+  noche casi todos se van a casa por las bocacalles.
+- Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
+  las manos, huir con destino, auxiliar a un caído o devolver los golpes.
+- Recuerdan un delito unos dos minutos y medio, y los empujones algo menos. `G` saluda.
+- **La policía ya no lo sabe todo al momento:** o lo ve un agente, o un testigo tiene que
+  llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
+- Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
+
 ### Sonido
 
 - Todo se calcula por código (`src/audio/synth.ts`) en un hilo aparte al cargar; no hay
@@ -110,8 +123,10 @@ normal ni en un equipo más modesto.
 Con policía persiguiendo y disparando: 13,3 ms de media y 13,8 ms de máximo, con dos agentes.
 No se ha medido con cuatro.
 
-64 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
-`docs/evidence/armas/` y `docs/evidence/policia-atropellos/`.
+Con diez peatones huyendo de una ráfaga: 13,4 ms de mediana y 14,6 ms de máximo.
+
+74 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+`docs/evidence/armas/`, `docs/evidence/policia-atropellos/` y `docs/evidence/peatones/`.
 
 ## Problemas conocidos
 
@@ -119,6 +134,9 @@ No se ha medido con cuatro.
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Faltan animaciones de salto y de arranque o frenada a pie.
+- Los peatones hablan solo por escrito, no suben a plantas altas ni entran en las casas, y
+  no llevan objetos aparte del teléfono.
+- Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - La policía solo va a pie: huir en coche es fácil, y no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.

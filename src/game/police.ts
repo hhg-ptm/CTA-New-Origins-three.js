@@ -1,5 +1,5 @@
 import type { Vec2 } from '../core/geom';
-import type { PathGrid } from '../core/path';
+import { Walker, type PathGrid } from '../core/path';
 import type { NpcAgent, NpcManager } from './npc';
 
 /** Lo que la policía sabe del jugador en cada fotograma. */
@@ -27,10 +27,7 @@ interface Duty {
   aimed: number;
   wait: number;
   rounds: number;
-  path: Vec2[];
-  replan: number;
-  goalX: number;
-  goalZ: number;
+  walker: Walker;
   cuff: number;
 }
 
@@ -124,7 +121,7 @@ export class PoliceForce {
   private duty(a: NpcAgent): Duty {
     let duty = this.duties.get(a.id);
     if (!duty) {
-      duty = { aimed: 0, wait: 0, rounds: MAGAZINE, path: [], replan: 0, goalX: 0, goalZ: 0, cuff: 0 };
+      duty = { aimed: 0, wait: 0, rounds: MAGAZINE, walker: new Walker(), cuff: 0 };
       this.duties.set(a.id, duty);
     }
     return duty;
@@ -193,27 +190,12 @@ export class PoliceForce {
     const angle = (a.id * 1.7 + Math.floor(this.unseen / 2) * 2.4) % (Math.PI * 2);
     const at = this.lastSeen!;
     this.lastSeen = { x: at.x + Math.cos(angle) * 6, z: at.z + Math.sin(angle) * 6 };
-    duty.replan = 0;
+    duty.walker.reset();
   }
 
   private walk(a: NpcAgent, duty: Duty, to: Vec2, speed: number, dt: number): void {
-    duty.replan -= dt;
-    const moved = Math.hypot(to.x - duty.goalX, to.z - duty.goalZ);
-    if (duty.replan <= 0 || moved > 3) {
-      duty.replan = 0.7 + (a.id % 5) * 0.07;
-      duty.goalX = to.x;
-      duty.goalZ = to.z;
-      duty.path = this.grid.straight(a, to) ? [{ x: to.x, z: to.z }] : this.grid.find(a, to) ?? [];
-    }
-    while (duty.path.length > 1 && Math.hypot(duty.path[0]!.x - a.x, duty.path[0]!.z - a.z) < 0.45) duty.path.shift();
-    // Ataja al punto más lejano al que se llega en línea recta.
-    for (const ahead of [8, 4, 2]) {
-      if (duty.path.length > ahead && this.grid.straight(a, duty.path[ahead]!)) {
-        duty.path.splice(0, ahead);
-        break;
-      }
-    }
-    a.goal = duty.path[0] ? { x: duty.path[0].x, z: duty.path[0].z, speed } : undefined;
+    const next = duty.walker.next(this.grid, a, to, dt, 0.7 + (a.id % 5) * 0.07);
+    a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }
 
   /** Con nivel 3 o más llegan agentes por las bocacalles, lejos de la vista. */
