@@ -430,12 +430,13 @@ export class Vehicle {
 
 /**
  * Mundo de colisión para el jugador a pie: el mundo más la carrocería del
- * coche aparcado (cuando no lo está conduciendo el propio jugador).
+ * coche aparcado (cuando no lo está conduciendo el propio jugador). `solid`
+ * cambia cuándo estorba.
  */
-export function footCollisionWorld(world: CollisionWorld, vehicle: Vehicle): CollisionWorld {
+export function footCollisionWorld(world: CollisionWorld, vehicle: Vehicle, solid = (): boolean => !vehicle.occupied): CollisionWorld {
   return {
     collide: (x, z, radius, floor) =>
-      world.collide(x, z, radius, floor) || (floor === 0 && !vehicle.occupied && vehicle.collides(x, z, radius)),
+      world.collide(x, z, radius, floor) || (floor === 0 && solid() && vehicle.collides(x, z, radius)),
     stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
     contains: (x, z) => world.contains(x, z),
     maxFloorAt: (x, z) => world.maxFloorAt(x, z),

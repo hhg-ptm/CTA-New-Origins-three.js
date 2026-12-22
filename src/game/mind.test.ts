@@ -5,7 +5,7 @@ vi.mock('../render/textures', async () => {
   return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
-import { PathGrid } from '../core/path';
+import { PathGrid, Walker } from '../core/path';
 import { Materials } from '../render/materials';
 import { firstWallDistance } from './weapons';
 import { World } from '../world/world';
@@ -15,6 +15,7 @@ import { JOBS } from './persona';
 import { findPlaces } from './places';
 import { Crowd, type Incident, type Presence } from './mind';
 import { NpcManager, type NpcAgent } from './npc';
+import { Vehicle, footCollisionWorld } from './vehicle';
 
 const DT = 1 / 30;
 
@@ -277,6 +278,45 @@ describe('Gente de la calle', () => {
     Object.assign(m.traits, { temper: 0.9, brave: 0.9 });
     crowd.provoked(p);
     expect(m.act).toBe('confront');
+  });
+
+  describe('coche parado en medio de la calle', () => {
+    const car = new Vehicle({ x: 2.5, z: -10.6, heading: Math.PI / 2 });
+    const solid = footCollisionWorld(world, car);
+    const route = new PathGrid(world, world.zone.bounds);
+    route.obstacle = car;
+    /** Lleva a alguien de un punto a otro y cuenta lo que tarda y lo que pasa parado. */
+    const trip = (from: { x: number; z: number }, to: { x: number; z: number }, paths = route) => {
+      const npcs = new NpcManager();
+      const a = npcs.spawn(900, [from]);
+      a.led = true;
+      const walker = new Walker();
+      let still = 0;
+      let t = 0;
+      for (; t < 25 && !walker.lost && Math.hypot(a.x - to.x, a.z - to.z) > 0.35; t += DT) {
+        const next = walker.next(paths, a, to, DT);
+        a.goal = next ? { ...next, speed: 1.4 } : undefined;
+        const { x, z } = a;
+        npcs.update(DT, solid);
+        if (Math.hypot(a.x - x, a.z - z) < 1e-3) still += DT;
+      }
+      return { t, still, lost: walker.lost };
+    };
+
+    it('lo rodean sin pararse', () => {
+      for (const [from, to] of [[{ x: 2.5, z: -12.4 }, { x: 2.5, z: -8.6 }], [{ x: -1.5, z: -10.6 }, { x: 6.5, z: -10.6 }]] as const) {
+        for (const result of [trip(from, to), trip(to, from)]) {
+          expect(result.lost).toBe(false);
+          expect(result.t).toBeLessThan(9);
+          expect(result.still).toBeLessThan(0.3);
+        }
+      }
+    });
+
+    it('desisten si el destino ha quedado debajo o el estorbo no se conoce', () => {
+      expect(trip({ x: -1.5, z: -10.6 }, { x: 2.5, z: -10.6 }).lost).toBe(true);
+      expect(trip({ x: 2.5, z: -12.4 }, { x: 2.5, z: -8.6 }, grid).t).toBeLessThan(8);
+    });
   });
 
   it('se presenta con su nombre y su oficio cuando hay confianza', () => {

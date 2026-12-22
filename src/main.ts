@@ -285,6 +285,9 @@ new GLTFLoader().load(`${import.meta.env.BASE_URL}models/compact-car.glb`, (gltf
 vehicle.settle(world);
 scene.add(vehicle.root);
 const footWorld = footCollisionWorld(world, vehicle);
+/** Parado estorba a la gente aunque lleve conductor; en marcha, se apartan. */
+const carStopped = (): boolean => !vehicle.occupied || Math.abs(vehicle.speed) < 0.5;
+const crowdWorld = footCollisionWorld(world, vehicle, carStopped);
 
 // ------------------------------------------------------------ sistemas juego
 
@@ -1528,6 +1531,7 @@ function step(dt: number, now: number): void {
   const px = player.position.x;
   const pz = player.position.z;
   if (world.updateChunks(px, pz)) paths.clear();
+  paths.obstacle = carStopped() ? vehicle : null;
   npcs.syncPopulation(world.npcSpawns);
   syncPickups();
   suspect.x = px;
@@ -1556,7 +1560,7 @@ function step(dt: number, now: number): void {
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
-  npcs.update(dt, footWorld, px, pz, vehicle.occupied ? vehicle : undefined);
+  npcs.update(dt, crowdWorld, px, pz, vehicle.occupied ? vehicle : undefined);
   settleFallen();
   if (watch.arrest) arrestPlayer();
   updateHealth(dt);

@@ -568,6 +568,11 @@ export class Crowd {
         a.look = undefined;
         a.say = undefined;
         m.wasDown = true;
+        // Sin sitio ni pareja no puede retomar lo que hacía.
+        if (ROUTINE.has(m.act)) {
+          m.act = 'idle';
+          m.left = 0.5;
+        }
         if (!a.alive) {
           m.mustCall = false;
           m.act = 'idle';

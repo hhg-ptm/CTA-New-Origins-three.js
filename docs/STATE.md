@@ -112,6 +112,8 @@ ortográfica) ya no existe.
 - Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
   puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
   casi todos se recogen.
+- El coche parado cuenta como obstáculo en las rutas (`PathGrid.obstacle`). Quien lleva 0,8 s sin
+  avanzar busca un hueco libre y, a la tercera, cambia de plan.
 - El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), atracar con un arma (`F`) y
   tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
 - Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
@@ -149,7 +151,7 @@ Con catorce vecinos en rutina: 13,3 ms de mediana y 15,6 ms de máximo. Con diez
 Con interior del coche y vecinos distintos, el portátil estaba **con batería**: 14,5 a 14,7 ms de
 mediana, frente a 13,7 a 14,7 ms del commit anterior en las mismas condiciones. Falta repetirlo enchufado.
 
-82 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
+84 pruebas, tipos y build en verde. Capturas en `docs/evidence/hito-2/`,
 `docs/evidence/armas/`, `docs/evidence/policia-atropellos/`, `docs/evidence/peatones/` y `docs/evidence/coche/`.
 
 ## Problemas conocidos
