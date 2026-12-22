@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
 import type { Materials } from '../render/materials';
 
+export const lampGlow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffb347, emissiveIntensity: 2 });
+export const LAMP_X = [-13, 0, 13] as const;
+
 /** Decorado del chunk inicial según la referencia visual. Solo visual: no colisiona. */
 export function addScenery(root: THREE.Group, mats: Materials): void {
   const rnd = mulberry32(4242);
@@ -57,8 +60,8 @@ export function addScenery(root: THREE.Group, mats: Materials): void {
   }
 
   // Farolas con luz cálida.
-  const glow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffb347, emissiveIntensity: 2 });
-  for (const x of [-13, 0, 13]) {
+  const glow = lampGlow;
+  for (const x of LAMP_X) {
     box(0x23252a, 0.11, 3.2, 0.11, x, 1.6, 3.95);
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.28), glow);
     lamp.position.set(x, 3.3, 3.95);

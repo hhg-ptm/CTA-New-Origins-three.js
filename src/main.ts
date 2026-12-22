@@ -3,6 +3,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
+import { DayNight } from './render/daynight';
+import { LAMP_X, lampGlow } from './world/scenery';
 import { createSky } from './render/sky';
 import { Viewmodel } from './render/viewmodel';
 import { Viewpoint } from './render/viewpoint';
@@ -137,7 +139,8 @@ sun.shadow.camera.far = 70;
 scene.add(sun);
 scene.add(sun.target);
 
-scene.add(new THREE.AmbientLight(0x8899aa, 0.25));
+const ambient = new THREE.AmbientLight(0x8899aa, 0.25);
+scene.add(ambient);
 
 const sky = createSky(SKY, sun.position);
 sky.visible = false;
@@ -147,19 +150,55 @@ const skyOnly = new THREE.Scene();
 skyOnly.add(createSky(SKY, sun.position));
 const skyReflection = new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
 
-/** Hora dorada en todas las vistas: sol bajo y cálido, sombras largas y azuladas. */
+const cycle = new DayNight();
+cycle.update(0);
+// Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
+const lampLights = LAMP_X.map((x) => {
+  const light = new THREE.PointLight(0xffb45a, 0, 11, 1.4);
+  light.position.set(x, 3.2, 3.6);
+  scene.add(light);
+  return light;
+});
+/** Luz de interior: sigue al jugador dentro de un edificio. */
+const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
+scene.add(roomLight);
+let indoorBlend = 0;
+
 function applyDaylight(): void {
   sky.visible = is3d();
-  sun.color.set(0xffab4a);
-  sun.intensity = 3.8;
-  hemi.color.set(0x7d98d6);
+  sun.color.copy(cycle.sunColor);
+  sun.intensity = cycle.sunPower;
+  hemi.color.copy(cycle.hemiColor);
   hemi.groundColor.set(0x4a3b42);
-  hemi.intensity = 1.0;
+  hemi.intensity = cycle.hemiPower;
+  SKY.copy(cycle.sky);
+  const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+  (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
+  (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.sunOffset).normalize();
   renderer.toneMappingExposure = 1.08;
   scene.environment = is3d() ? skyReflection : null;
-  scene.environmentIntensity = 0.3;
+  scene.environmentIntensity = 0.3 * (1 - cycle.night * 0.8);
+  lampGlow.emissiveIntensity = 0.15 + cycle.night * 2.6;
+  for (const light of lampLights) light.intensity = cycle.night * 14;
 }
 applyDaylight();
+
+let shadowClock = 0;
+/** Avanza la hora e ilumina los interiores, que si no quedan a oscuras. */
+function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
+  cycle.update(dt);
+  applyDaylight();
+  indoorBlend += ((indoors ? 1 : 0) - indoorBlend) * (1 - Math.exp(-6 * dt));
+  ambient.intensity = 0.25 + cycle.night * 0.15 + indoorBlend * 0.75;
+  roomLight.position.set(at.x, at.y + 2.15, at.z);
+  roomLight.intensity = indoorBlend * (5 + cycle.night * 4);
+  sun.position.copy(sun.target.position).add(cycle.sunOffset);
+  shadowClock += dt;
+  if (shadowClock > 0.5) {
+    shadowClock = 0;
+    renderer.shadowMap.needsUpdate = true;
+  }
+}
 
 // ------------------------------------------------------------------ escena
 
@@ -803,6 +842,12 @@ window.addEventListener('keydown', (event) => {
   if (dialogOpen()) return;
   if (event.code === 'KeyR') resetPlayer();
   if (event.code === 'KeyO' && !event.repeat) cycleView();
+  if (event.code === 'KeyT' && !event.repeat) {
+    cycle.hour = (cycle.hour + 3) % 24;
+    cycle.update(0);
+    renderer.shadowMap.needsUpdate = true;
+    notify(`Hora: ${cycle.label}`);
+  }
   // F: interacción contextual única (coche, armería, armas del suelo, saqueo, comercio).
   if (event.code === 'KeyF' && !event.repeat) {
     event.preventDefault();
@@ -1011,6 +1056,7 @@ function step(dt: number, now: number): void {
 
   eye.set(px, player.position.y + 1.15, pz);
   const inside = world.contains(px, pz);
+  updateDayNight(dt, inside, player.position);
   if (is3d()) {
     world.showSolid();
     cuts = 0;
@@ -1037,7 +1083,7 @@ function step(dt: number, now: number): void {
 
   const sx = Math.round(px / shadowTexel) * shadowTexel;
   const sz = Math.round(pz / shadowTexel) * shadowTexel;
-  sun.position.set(sx - 20, 14, sz + 16);
+  sun.position.set(sx, 0, sz).add(cycle.sunOffset);
   sun.target.position.set(sx, 0, sz);
 
   const npcInShadow = npcs.agents.some(
