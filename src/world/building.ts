@@ -254,6 +254,16 @@ export class Building {
     return cuts;
   }
 
+  /** Edificio completo y opaco: lo usan las cámaras 3D, que no necesitan corte. */
+  showSolid(): void {
+    this.ghostOutline.visible = false;
+    for (const entry of this.floors) {
+      entry.group.visible = true;
+      for (const piece of entry.pieces) piece.object.visible = true;
+    }
+    this.roof.visible = true;
+  }
+
   // ---------------------------------------------------------------- muros
 
   private runsFor(floor: number): Run[] {

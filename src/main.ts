@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { CAMERA, FLOOR_M } from './config';
 import { IsoCamera } from './render/camera';
+import { Viewpoint } from './render/viewpoint';
 import { Materials } from './render/materials';
 import { World, SPAWN } from './world/world';
 import { Player } from './player/player';
@@ -90,6 +91,23 @@ scene.background = new THREE.Color(0x171b20);
 
 const iso = new IsoCamera();
 iso.resize(window.innerWidth, window.innerHeight);
+
+const view = new Viewpoint();
+view.resize(window.innerWidth, window.innerHeight);
+const is3d = (): boolean => view.mode !== 'iso';
+const activeCamera = (): THREE.Camera => (is3d() ? view.camera : iso.camera);
+const SKY = new THREE.Color(0x8fb4d8);
+const NIGHT = scene.background as THREE.Color;
+const haze = new THREE.Fog(SKY, 25, 75);
+
+function cycleView(): void {
+  const mode = view.cycle();
+  scene.background = is3d() ? SKY : NIGHT;
+  scene.fog = is3d() ? haze : null;
+  if (!is3d() && document.pointerLockElement) document.exitPointerLock();
+  renderer.shadowMap.needsUpdate = true;
+  notify(mode === 'iso' ? 'Vista isométrica' : mode === 'third' ? 'Tercera persona (clic para capturar el ratón)' : 'Primera persona (clic para capturar el ratón)');
+}
 
 // -------------------------------------------------------------------- luces
 
@@ -233,6 +251,14 @@ const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, left: false
 
 /** Dirección (XZ) desde el jugador hasta el punto del plano de puntería bajo el cursor. */
 function aimDirection(): { dx: number; dz: number } {
+  if (is3d()) {
+    // La mira está en el centro: se apunta a un punto lejano bajo ella, desde el personaje.
+    const reach = view.distance + 12;
+    return {
+      dx: view.camera.position.x + view.forward.x * reach - player.position.x,
+      dz: view.camera.position.z + view.forward.z * reach - player.position.z,
+    };
+  }
   pointerNdc.set((mouse.x / window.innerWidth) * 2 - 1, -(mouse.y / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointerNdc, iso.camera);
   aimPlane.constant = -(player.position.y + 0.95);
@@ -735,6 +761,7 @@ window.addEventListener('keydown', (event) => {
   }
   if (dialogOpen()) return;
   if (event.code === 'KeyR') resetPlayer();
+  if (event.code === 'KeyO' && !event.repeat) cycleView();
   // F: interacción contextual única (coche, armería, armas del suelo, saqueo, comercio).
   if (event.code === 'KeyF' && !event.repeat) {
     event.preventDefault();
@@ -756,6 +783,11 @@ window.addEventListener('keyup', (event) => keys.delete(event.code));
 // Ratón: click izquierdo pega/dispara hacia el cursor; click derecho apunta.
 renderer.domElement.addEventListener('mousedown', (event) => {
   if (dialogOpen()) return;
+  // En 3D el primer clic solo captura el ratón.
+  if (is3d() && !document.pointerLockElement) {
+    void renderer.domElement.requestPointerLock();
+    return;
+  }
   if (event.button === 0) {
     mouse.left = true;
     tryAttack();
@@ -770,6 +802,7 @@ window.addEventListener('mouseup', (event) => {
 window.addEventListener('mousemove', (event) => {
   mouse.x = event.clientX;
   mouse.y = event.clientY;
+  if (is3d() && document.pointerLockElement) view.look(event.movementX, event.movementY);
 });
 renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('blur', () => {
@@ -778,7 +811,8 @@ window.addEventListener('blur', () => {
   mouse.right = false;
 });
 window.addEventListener('wheel', (event) => {
-  iso.zoomBy(event.deltaY);
+  if (is3d()) view.zoomBy(event.deltaY);
+  else iso.zoomBy(event.deltaY);
 }, { passive: true });
 
 function resetPlayer(): void {
@@ -828,7 +862,7 @@ function frame(): void {
   const dt = Math.min((now - clock.last) / 1000, 0.05);
   clock.last = now;
   step(dt, now);
-  renderer.render(scene, iso.camera);
+  renderer.render(scene, activeCamera());
   requestAnimationFrame(frame);
 }
 
@@ -843,6 +877,7 @@ function step(dt: number, now: number): void {
     viewH = height;
     renderer.setSize(width, height, false);
     iso.resize(width, height);
+    view.resize(width, height);
   }
 
   attackDelay = Math.max(0, attackDelay - dt);
@@ -875,7 +910,7 @@ function step(dt: number, now: number): void {
     player.position.set(vehicle.x, 0, vehicle.z);
     player.root.position.copy(player.position);
   } else {
-    player.update(dt, input, basis, footWorld);
+    player.update(dt, input, is3d() ? view : basis, footWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack();
   }
@@ -883,8 +918,8 @@ function step(dt: number, now: number): void {
   // Mira de apuntado bajo el cursor mientras se mantiene el click derecho.
   if (reticle.hidden === aiming) reticle.hidden = !aiming;
   if (aiming) {
-    reticle.style.left = `${mouse.x}px`;
-    reticle.style.top = `${mouse.y}px`;
+    reticle.style.left = `${is3d() ? window.innerWidth / 2 : mouse.x}px`;
+    reticle.style.top = `${is3d() ? window.innerHeight / 2 : mouse.y}px`;
   }
 
   const px = player.position.x;
@@ -935,11 +970,27 @@ function step(dt: number, now: number): void {
 
   eye.set(px, player.position.y + 1.15, pz);
   const inside = world.contains(px, pz);
-  cuts = world.updateCutaway(px, pz, player.floor, eye, viewDir);
+  if (is3d()) {
+    world.showSolid();
+    cuts = 0;
+  } else {
+    cuts = world.updateCutaway(px, pz, player.floor, eye, viewDir);
+  }
+  if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
+  player.root.visible = !(view.mode === 'first' && !vehicle.occupied);
   player.setSilhouette(false);
 
   cameraTarget.set(px, player.position.y + 1.0, pz);
   iso.follow(cameraTarget, dt);
+  if (is3d()) {
+    view.update(dt, {
+      position: player.position,
+      floor: player.floor,
+      indoors: inside,
+      aiming,
+      heading: vehicle.occupied ? vehicle.heading : null,
+    }, world);
+  }
 
   const sx = Math.round(px / shadowTexel) * shadowTexel;
   const sz = Math.round(pz / shadowTexel) * shadowTexel;

@@ -193,6 +193,11 @@ export class World implements CollisionWorld {
     return false;
   }
 
+  showSolid(): void {
+    this.ghostIds = [];
+    for (const b of this.buildings) b.showSolid();
+  }
+
   updateCutaway(
     px: number,
     pz: number,

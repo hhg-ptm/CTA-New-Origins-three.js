@@ -15,6 +15,7 @@
 | `Espacio` | Saltar / escalar obstáculo |
 | `Shift` | Sprint |
 | Rueda del ratón | Zoom |
+| `O` | Cambiar vista: isométrica, tercera persona, primera persona (estilo Project Viewpoint) |
 | `Q` / `E` | Girar la cámara en el eje X — **más tarde, cuando el juego esté preparado para ello** |
 
 ## Matices
