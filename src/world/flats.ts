@@ -4,6 +4,7 @@ import type { Vec2 } from '../core/geom';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
+import { dressLocal, overLocal, spansOf } from './locals';
 import { doorway, footing, plinth, type Ground } from './slope';
 import type { BlockDef, FlatsDef } from './zone';
 
@@ -64,14 +65,17 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
     if (from === 0) {
       // El contorno del lado va al revés que el hueco del comercio, medido desde el primer vértice.
       const gap = flats.notch?.edge === i ? [len - flats.notch.to, len - flats.notch.from] as const : null;
-      const clear = (x0: number, x1: number): boolean => !gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01;
-      for (const [a, b] of gap ? [[0, gap[0]], [gap[1], len]] as const : [[0, len]] as const) plinth(quads, cladding, a, b, foot, 0.45, 0.05);
+      const taken = [...(gap ? [gap] : []), ...spansOf(flats.locals, i)];
+      const clear = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p + 0.01 || x0 >= q - 0.01);
+      plinth(quads, cladding, 0, len, foot, 0.45, 0.05, taken);
       const ceiling = flats.base + GROUND_M;
+      for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ceiling, local);
       quads.box(trim, -0.05, len + 0.05, flats.base + GROUND_M - 0.2, flats.base + GROUND_M, 0.14);
       if (flats.civic) {
         // Vestíbulo acristalado entre pilares, sin comercios.
         for (let k = 0; k < bays; k += 1) {
           const c = (k + 0.5) * step;
+          if (!clear(c - step / 2, c + step / 2)) continue;
           quads.pane(glass, c - step / 2 + 0.2, c + step / 2 - 0.2, flats.base + 0.45, flats.base + 3, 0.06);
           quads.box(stone, c + step / 2 - 0.2, c + step / 2 + 0.2, flats.base, flats.base + GROUND_M, 0.3);
           quads.box(frame, c - 0.03, c + 0.03, flats.base + 0.45, flats.base + 3, 0.1);
@@ -147,7 +151,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         const rise = y - foot(c - 0.7, c + 0.7).high;
         // El piso que queda por debajo de la calle no tiene huecos.
         if (rise < -0.5) continue;
-        const terrace = every > 0 && k % every === every - 1 && step > 2.4 && len > 5 && rise > 2.4;
+        const terrace = every > 0 && k % every === every - 1 && step > 2.4 && len > 5 && rise > 2.4 && !(n === 1 && overLocal(flats.locals, i, c, step / 2));
         const w = terrace ? Math.min(1.05, step / 2 - 0.35) : Math.min(0.68, step / 2 - 0.35);
         const low = terrace ? y + 0.06 : y + 0.92;
         const high = y + 2.25;

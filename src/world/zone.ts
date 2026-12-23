@@ -138,6 +138,15 @@ export interface BlockDef {
   front?: { edge: number; kind: 'garage' | 'dealer'; name: string };
 }
 
+/** Local a pie de calle: ocupa de `a` a `b` metros del lado `edge`, medidos como en `edgeFrame`. */
+export interface LocalDef {
+  edge: number;
+  a: number;
+  b: number;
+  kind: string;
+  name: string;
+}
+
 export interface FlatsDef {
   floors: number;
   /** Cota de la acera ante el portal. */
@@ -153,6 +162,8 @@ export interface FlatsDef {
   feet?: readonly number[];
   /** En calle comercial: bajos con escaparate. */
   trade?: boolean;
+  /** Negocios con rótulo propio, en su sitio real. */
+  locals?: readonly LocalDef[];
   /** Hueco en los bajos para un comercio en el que se entra; `poly` es la planta baja ya recortada. */
   notch?: { edge: number; from: number; to: number; poly: readonly Vec2[]; /** Fondo de un soportal abierto a la calle, en vez de un comercio. */ arcade?: number };
 }

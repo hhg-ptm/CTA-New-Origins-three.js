@@ -47,9 +47,10 @@ export function addMarkings(
     const bars = Math.max(1, Math.floor(wide + 0.5));
     for (let i = 0; i < bars; i += 1) {
       const x = -zebra.left + (wide - bars + 0.5) / 2 + i;
-      // En dos tramos: la calzada puede ir en cuesta.
-      quads.floor(paint, x, x + 0.5, -2, 0, y);
-      quads.floor(paint, x, x + 0.5, 0, 2, y);
+      // Por trozos: la calzada puede ir en cuesta, y la raya se acaba donde empieza la acera.
+      const [s, c] = [Math.sin(zebra.angle), Math.cos(zebra.angle)];
+      const dry = (z: number): boolean => [0.05, 0.45].every((d) => onRoad(zebra.x - c * (x + d) - s * z, zebra.z + s * (x + d) - c * z));
+      for (let z = -2; z < 2; z += 0.5) if (dry(z + 0.05) && dry(z + 0.45)) quads.floor(paint, x, x + 0.5, z, z + 0.5, y);
     }
   }
   // Línea de detención, por trozos para seguir el bombeo de la calle.

@@ -12,6 +12,7 @@
  * La primera vez descarga los datos a `tools/cache/` (no se versiona); para
  * actualizarlos basta con borrar esa carpeta.
  */
+import { LOCALES } from './locales.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -998,6 +999,44 @@ for (const z of zebras) {
   const [left, right] = [toKerb(z, -1), toKerb(z, 1)];
   if (left < 13 && right < 13) Object.assign(z, { left: round(left - 0.3), right: round(right - 0.3) });
 }
+{
+  // Los que caen en la boca de un cruce quedan sesgados: se corren por su calle hasta donde los dos bordillos
+  // van rectos, y se ponen a escuadra con ella.
+  const EDGE = [-2, -1, 0, 1, 2];
+  const kerbs = (z) => [-1, 1].map((side) => EDGE.map((ahead) => toKerb(z, side, ahead)));
+  const bias = (z) => Math.max(...kerbs(z).map((k) => Math.max(...k) - Math.min(...k)));
+  let [moved, removed] = [0, 0];
+  for (const z of [...zebras]) {
+    const was = bias(z);
+    if (was < 1) continue;
+    let best = null;
+    for (const w of roads) for (let i = 1; i < w.line.length; i += 1) {
+      const [a, b] = [w.line[i - 1], w.line[i]];
+      const len = dist(a, b);
+      if (len < 0.5 || toSegment(z, a, b).d > 14) continue;
+      let angle = Math.atan2(b.x - a.x, b.z - a.z);
+      if (Math.cos(angle - z.angle) < 0) angle += Math.PI;
+      if (Math.cos(angle - z.angle) < 0.8) continue;
+      for (let s = 0; s <= len; s += 0.5) {
+        const p = { x: a.x + ((b.x - a.x) * s) / len, z: a.z + ((b.z - a.z) * s) / len, angle };
+        const far = dist(p, z);
+        if (far > 14 || (best && far >= best.far)) continue;
+        const k = kerbs(p);
+        if (Math.max(...k.map((v) => Math.max(...v) - Math.min(...v))) > 0.8 || k[0][2] + k[1][2] > 15 || k.some((v) => v[2] < 1)) continue;
+        if (zebras.some((o) => o !== z && dist(o, p) < 6.5)) continue;
+        best = { far, x: p.x, z: p.z, angle, left: Math.min(...k[0]) - 0.3, right: Math.min(...k[1]) - 0.3 };
+      }
+    }
+    if (best) {
+      Object.assign(z, pack(best), { angle: Math.round(Math.atan2(Math.sin(best.angle), Math.cos(best.angle)) * 1e4) / 1e4, left: round(best.left), right: round(best.right) });
+      moved += 1;
+    } else if (was > 3) {
+      zebras.splice(zebras.indexOf(z), 1);
+      removed += 1;
+    }
+  }
+  console.log(`pasos: ${moved} a escuadra, ${removed} fuera`);
+}
 /** ¿Cae en un paso o en la acera por la que se entra en él? */
 const onCrossing = (p) => zebras.some((z) => {
   const ahead = (p.x - z.x) * Math.sin(z.angle) + (p.z - z.z) * Math.cos(z.angle);
@@ -1282,10 +1321,62 @@ const tidy = (b, i) => {
     ...(ways.some((w) => w.id === 38329389 && w.line.some((p) => inside(p, b.poly))) && b.floors > 5 ? { civic: true } : {}),
   };
 };
+const ready = blocks.map(tidy);
+{
+  // Locales: del sitio que da el mapa a la fachada de calle más cercana, sin pisarse.
+  const WIDE = { burger: 9, super: 9, cinema: 10, bank: 7.5, hotel: 7, restaurant: 6.5, clothes: 6.5, post: 7.5 };
+  const CLOSED = new Set(['tower', 'rampart', 'belfry', 'church', 'chapel', 'theatre']);
+  const GROUND = { old: 3.4, palace: 4.2, manor: 4.4, white: 3, townhall: 5.2 };
+  const lost = [];
+  let count = 0;
+  let far = 0;
+  for (const [id, { kind, name }] of LOCALES) {
+    const e = id[0] === 'n' ? nodes.find((n) => n.id === Number(id.slice(1))) : ways.find((w) => w.id === Number(id.slice(1)));
+    if (!e) { lost.push(`${name}: no está`); continue; }
+    const p = id[0] === 'n' ? e : centroid(e.line);
+    if (!within(p, TERRAIN)) continue;
+    let best = null;
+    for (const b of ready) {
+      if (CLOSED.has(b.style) || (b.civic && kind !== 'post') || !within(p, box(b.poly), 24)) continue;
+      const inner = inside(p, b.poly);
+      b.poly.forEach((v, i) => {
+        if (b.seen[i] !== 0) return;
+        const arcade = b.notch?.arcade && b.notch.edge === i;
+        const ring = arcade ? b.notch.poly : b.poly;
+        // Como `edgeFrame`: se mide desde el segundo vértice.
+        const [q, o] = [ring[i], ring[(i + 1) % ring.length]];
+        const len = dist(q, o);
+        const wide = Math.min(WIDE[kind] ?? 5.5, len - 0.8);
+        if (wide < 2.8) return;
+        const [ux, uz] = [(q.x - o.x) / len, (q.z - o.z) / len];
+        const taken = (b.locals ?? []).filter((l) => l.edge === i).map((l) => [l.a, l.b]);
+        if (b.notch && b.notch.edge === i && !arcade) taken.push([len - b.notch.to, len - b.notch.from]);
+        for (let a = 0.4; a + wide <= len - 0.39; a += 0.4) {
+          if (taken.some(([s, t]) => a < t + 0.3 && a + wide > s - 0.3)) continue;
+          const c = a + wide / 2;
+          const d = dist(p, { x: o.x + ux * c, z: o.z + uz * c });
+          if (!within({ x: o.x + ux * c, z: o.z + uz * c }, TERRAIN, -8) || d > 26 || (best && d + (inner ? 0 : 5) >= best.score)) continue;
+          // Con otra casa delante no se vería.
+          if ([0.25, 1, 2.6].some((d) => [0.1, 0.5, 0.9].some((t) => { const e = { x: o.x + ux * (a + wide * t) - uz * d, z: o.z + uz * (a + wide * t) + ux * d }; return ready.some((k) => k !== b && within(e, box(k.poly)) && inside(e, k.notch?.arcade ? k.notch.poly : k.poly)); }))) continue;
+          const feet = [0, 0.25, 0.5, 0.75, 1].map((t) => heightAt({ x: o.x + ux * (a + wide * t) - uz * 0.4, z: o.z + uz * (a + wide * t) + ux * 0.4 }));
+          const room = b.base + (arcade ? 3.2 : GROUND[b.style] ?? 3.7) - Math.max(...feet);
+          if (room < 2.6) continue;
+          const score = d + (inner ? 0 : 5) + Math.max(0, 3.1 - room) * 8 + (Math.max(...feet) - Math.min(...feet)) * 4;
+          if (!best || score < best.score) best = { score, b, edge: i, a, wide, d };
+        }
+      });
+    }
+    if (!best) { lost.push(`${name} (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`); continue; }
+    (best.b.locals ??= []).push({ edge: best.edge, a: round(best.a), b: round(best.a + best.wide), kind, name });
+    count += 1;
+    far = Math.max(far, best.d);
+  }
+  console.log(`locales: ${count} colocados, a ${far.toFixed(0)} m como mucho; sin sitio: ${lost.join('; ') || 'ninguno'}`);
+}
 const data = {
   terrain: { ...TERRAIN, nx, nz, heights: heights.map((h) => Math.round(h * 100)) },
   bounds: BOUNDS,
-  surfaces, blocks: blocks.map(tidy), shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS, signals, buses,
+  surfaces, blocks: ready, shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS, signals, buses,
 };
 writeFileSync(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${Math.min(...heights).toFixed(1)}…${Math.max(...heights).toFixed(1)}`);

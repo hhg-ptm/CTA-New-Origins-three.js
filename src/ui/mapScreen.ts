@@ -381,7 +381,7 @@ export class MapScreen {
       return;
     }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    this.list.replaceChildren(...[list('Garaje', own), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind))))].filter((n) => n !== null));
+    this.list.replaceChildren(...[list('Garaje', own), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind))))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo

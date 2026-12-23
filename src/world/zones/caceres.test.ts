@@ -11,6 +11,7 @@ import { laneEnds, Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
 import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
+import { edgeFrame } from '../flats';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { World } from '../world';
 import { isRoad } from '../zone';
@@ -69,6 +70,38 @@ describe('Cáceres', () => {
     });
     // Alguno cae donde el mapa no da el ancho de la calle: que sea la excepción.
     expect(off).toBeLessThan(zebras.length * 0.03);
+  });
+
+  it('las rayas de los pasos salen rectas, a escuadra con los bordillos', () => {
+    const crooked = (CACERES.zebras ?? []).filter((z) => {
+      const [s, c] = [Math.sin(z.angle), Math.cos(z.angle)];
+      let [off, all] = [0, 0];
+      for (let right = -z.left + 0.25; right < z.right; right += 1) for (let ahead = -1.9; ahead < 2; ahead += 0.95) {
+        all += 1;
+        if (!isRoad(surfaceAt(CACERES, z.x - c * right + s * ahead, z.z + s * right + c * ahead))) off += 1;
+      }
+      return off / all > 0.06;
+    });
+    expect(crooked).toEqual([]);
+  });
+
+  it('los locales caben en su fachada, no se pisan y ninguno lleva una marca real', () => {
+    const real = /burger ?king|mcdonald|telepizza|domino|100 montaditos|carrefour|\bspar\b|\bdia\b|unide|santander|bbva|caixa|unicaja|sabadell|bankinter|\babanca|vodafone|correos|tagliatella|\bnh\b|hilton|parador|atrio/i;
+    let count = 0;
+    for (const block of CACERES.blocks) {
+      const locals = block.flats?.locals ?? [];
+      const notch = block.flats?.notch;
+      for (const l of locals) {
+        count += 1;
+        const { origin, along, out, len } = edgeFrame(notch?.arcade && notch.edge === l.edge ? notch.poly : block.poly, l.edge);
+        expect(l.a >= 0 && l.b <= len && l.b - l.a > 2.5, l.name).toBe(true);
+        expect(locals.some((o) => o !== l && o.edge === l.edge && o.a < l.b && o.b > l.a), `${l.name} pisa a otro`).toBe(false);
+        const c = (l.a + l.b) / 2;
+        expect(inBlock(origin.x + along.x * c + out.x, origin.z + along.z * c + out.z), `${l.name} tapado`).toBe(false);
+        expect(l.name).not.toMatch(real);
+      }
+    }
+    expect(count).toBeGreaterThan(180);
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {

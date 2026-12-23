@@ -1,6 +1,7 @@
 import { GLYPHS, INK, WIDTH_OF_ARROW, type MarkKind } from './mapInk';
 import type { Vec2 } from '../core/geom';
 import { localToWorld } from '../world/building';
+import { edgeFrame } from '../world/flats';
 import { isShop } from '../world/shops';
 import type { SurfaceKind, ZoneDef } from '../world/zone';
 
@@ -42,6 +43,8 @@ const SURFACE_INK: Record<SurfaceKind, string> = {
 
 const SHOP_MARK: Record<string, MarkKind> = { gunshop: 'gunshop', clothes: 'clothes', barber: 'barber', store: 'store', bar: 'bar' };
 
+const LOCAL_MARK: Record<string, MarkKind> = Object.fromEntries([...['burger', 'pizza', 'kebab', 'sandwich', 'restaurant', 'tavern', 'pub', 'cafe', 'icecream', 'wine'].map((k) => [k, 'bar']), ['clothes', 'clothes'], ['shoes', 'clothes'], ['hairdresser', 'barber']]);
+
 /** Se dibuja una vez a esta escala para el minimapa. */
 const SHEET_SCALE = 2;
 const MARGIN = 40;
@@ -56,6 +59,8 @@ interface Label {
 /** Plano de la zona: dibujo de la ciudad, nombres y sitios. Lo usan el minimapa y el mapa grande. */
 export class CityMap {
   readonly places: readonly Place[];
+  /** Negocios con rótulo; salen al buscar y en la lista, sin llenar el plano de marcas. */
+  readonly locals: readonly Place[];
   readonly bounds: ZoneDef['bounds'];
   private readonly layers: { ink: string; path: Path2D }[] = [];
   private readonly blocks = new Path2D();
@@ -72,6 +77,11 @@ export class CityMap {
 
   constructor(private readonly zone: ZoneDef) {
     this.bounds = zone.bounds;
+    this.locals = zone.blocks.flatMap((block) => (block.flats?.locals ?? []).map((l): Place => {
+      const { origin, along, out } = edgeFrame(block.poly, l.edge);
+      const s = (l.a + l.b) / 2;
+      return { name: l.name, kind: LOCAL_MARK[l.kind] ?? 'store', x: origin.x + along.x * s + out.x * 1.6, z: origin.z + along.z * s + out.z * 1.6 };
+    }));
     this.real = zone.chart !== undefined;
     const trace = (path: Path2D, poly: readonly Vec2[]): void => {
       poly.forEach((p, i) => (i ? path.lineTo(p.x, p.z) : path.moveTo(p.x, p.z)));
@@ -116,6 +126,7 @@ export class CityMap {
     const middle = (line: readonly number[]): Vec2 => { const i = Math.floor(line.length / 4) * 2; return { x: line[i]!, z: line[i + 1]! }; };
     const all: Place[] = [
       ...this.places,
+      ...this.locals,
       ...(this.zone.chart?.squares ?? []).map((s): Place => ({ name: s.name, kind: 'sight', x: s.x, z: s.z })),
       ...(this.zone.chart?.streets ?? []).map((s): Place => ({ name: s.name, kind: 'sight', ...middle([...s.lines].sort((a, b) => b.length - a.length)[0]!) })),
     ];

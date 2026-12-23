@@ -4,6 +4,7 @@ import { rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { Quads } from './quads';
+import { arcadeBoard, dressLocal, overLocal, spansOf } from './locals';
 import { above, doorway, footing, plinth, type Footing, type Ground } from './slope';
 import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
 
@@ -364,11 +365,17 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const under = footing(street, inner);
     quads.frame(inner.origin, inner.along, inner.out);
     const n = Math.max(1, Math.floor(inner.len / 3));
+    const mine = (flats.locals ?? []).filter((l) => l.edge === edge);
+    for (const local of mine) {
+      dressLocal(body, quads, mats, inner, under, base + 3.2, local);
+      arcadeBoard(body, quads, mats, frame, top, local);
+    }
+    quads.frame(inner.origin, inner.along, inner.out);
     for (let k = 0; k < n; k += 1) {
       const c = ((k + 0.5) * inner.len) / n;
       const shop = rnd() < 0.6 && style !== 'townhall';
       const floor = under(c - 1.05, c + 1.05).high;
-      if (base + 2.5 - floor < 1.8) continue;
+      if (base + 2.5 - floor < 1.8 || mine.some((l) => c + 1.2 > l.a && c - 1.2 < l.b)) continue;
       opening(quads, skin, c, shop ? 1.05 : 0.75, floor + (shop ? 0.4 : 0.03), base + 2.5, 0.16, shop ? skin.glass : skin.door);
       if (shop) {
         quads.box(mats.solid(pick(FASCIAS), 0.6), c - 1.2, c + 1.2, base + 2.62, base + 3.05, 0.1);
@@ -388,6 +395,9 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     quads.frame(origin, along, out);
     /** Calle ante cada tramo de este lado: cada puerta arranca de la suya. */
     const foot = footing(street, frame);
+    // En un soportal el local está al fondo, no en los arcos.
+    const locals = arcade > 0 && flats.notch!.edge === i ? [] : (flats.locals ?? []).filter((l) => l.edge === i);
+    const taken = spansOf(locals, i);
     const middle = foot(len / 2 - Math.min(1.2, len / 2), len / 2 + Math.min(1.2, len / 2));
     if (bare) {
       if (style === 'belfry') {
@@ -522,9 +532,12 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         quads.box(granite, len - w, len, y, y + 0.6, 0.035);
       }
       const ceiling = base + ground;
-      const portal = i === main ? doorway(n, Math.floor(n / 2), (k) => ceiling - foot((k + 0.5) * step - 1.2, (k + 0.5) * step + 1.2).high, 3.9) : -1;
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local);
+      const room = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p || x0 >= q);
+      const portal = i === main ? doorway(n, Math.floor(n / 2), (k) => !room((k + 0.5) * step - 1.9, (k + 0.5) * step + 1.9) ? -99 : ceiling - foot((k + 0.5) * step - 1.2, (k + 0.5) * step + 1.2).high, 3.9) : -1;
       if (from === 0) for (let k = 0; k < n; k += 1) {
         const c = (k + 0.5) * step;
+        if (!room(c - (k === portal ? 1.9 : 0.75), c + (k === portal ? 1.9 : 0.75))) continue;
         if (k === portal && len > 4) {
           const under = foot(c - 1.2, c + 1.2);
           const sill = under.high;
@@ -596,22 +609,24 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
 
     const gap = flats.notch?.edge === i ? [len - flats.notch.to, len - flats.notch.from] as const : null;
-    const clear = (x0: number, x1: number): boolean => !gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01;
+    const clear = (x0: number, x1: number): boolean => (!gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01) && taken.every(([p, q]) => x1 <= p + 0.01 || x0 >= q - 0.01);
     const hall = style === 'townhall';
     const n = len < 2 ? 0 : Math.max(1, Math.floor((len - 0.5) / (plain ? 2.6 : hall ? 5.6 : 3.8)));
     const step = len / Math.max(1, n);
     const topline = def.y1;
-    const doors: [number, number][] = [];
+    const doors: [number, number][] = [...taken];
     // Esquinas de sillar en las casas de más porte.
     if (style === 'palace' || def.id % 4 === 0) {
       for (const x of [0, len - 0.4]) quads.box(granite, x, x + 0.4, gap ? base + 3.3 : Math.min(base, foot(0, len).low), topline, 0.035);
     }
     if (from === 0) {
       const ceiling = base + ground;
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local);
+      quads.frame(origin, along, out);
       const tallest = style === 'palace' ? 2.9 : 2.35;
       const fits = (k: number): number => {
         const c = (k + 0.5) * step;
-        return clear(c - 1.35, c + 1.35) || !gap ? ceiling - foot(c - 0.7, c + 0.7).high : -99;
+        return clear(c - 1.35, c + 1.35) ? ceiling - foot(c - 0.7, c + 0.7).high : -99;
       };
       const portal = i === main ? doorway(n, Math.floor(rnd() * n), fits, tallest + 0.45) : -1;
       for (let k = 0; k < n; k += 1) {
@@ -704,7 +719,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           for (let x = a + 0.08; x < b - 0.2; x += (b - a - 0.08) / 3) quads.pane(skin.glass, x, x + (b - a) / 3 - 0.1, y + 0.8, high, 0.72);
           continue;
         }
-        const door = balconies && !(attic && rnd() < 0.5) && rise > 2.2;
+        const door = balconies && !(attic && rnd() < 0.5) && rise > 2.2 && !(f === 1 && overLocal(flats.locals, i, c, half + 0.24));
         const low = door ? y + 0.04 : y + 0.95;
         opening(quads, skin, c, half, low, high, plain ? 0.14 : 0.24, rnd() < 0.12 ? mats.curtain : skin.glass);
         window(quads, skin, c, half, low, high);

@@ -3,6 +3,7 @@ import { FLOOR_M } from '../config';
 import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
+import { prepareBoards } from './locals';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
@@ -95,6 +96,7 @@ export class World implements CollisionWorld {
     this.terrain = new Terrain(zone.terrain, zone.steps);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
+    prepareBoards(zone.blocks.flatMap((b) => b.flats?.locals ?? []));
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
     if (this.backdrop) this.root.add(this.backdrop.root);

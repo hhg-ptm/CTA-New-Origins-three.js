@@ -321,6 +321,16 @@ ortográfica) ya no existe.
   las torres modernas sobre sus bajos.
 - Bancos y farolas no se ponen pegados a un muro ni en un paso estrecho.
 
+### Locales con nombre
+
+- 192 locales en su sitio real (bancos, bares, farmacias, supermercados, hoteles…): el sitio y el tipo salen de
+  OpenStreetMap y el nombre es inventado (`tools/locales.mjs`). Rótulo, colores y toldo según el negocio en
+  `src/world/locals.ts`; los textos comparten unas pocas láminas (`src/render/localSigns.ts`).
+- Son fachadas: solo se entra en los comercios de siempre. En el mapa se buscan por nombre.
+- Solo están los negocios que constan en OpenStreetMap; el resto de bajos sigue con rótulo sin letras. Faltan dos quioscos.
+- Los pasos de peatones que caían en la boca de un cruce se corren por su calle hasta quedar a escuadra (37); uno, sin
+  sitio, se quitó.
+
 ### Fachadas en cuesta
 
 - Cada puerta, escaparate y ventana mira la cota de su trozo de acera (`src/world/slope.ts`), y el zócalo sigue la cuesta. Donde no hay
@@ -379,7 +389,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-218 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+220 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
