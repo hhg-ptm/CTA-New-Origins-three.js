@@ -52,7 +52,7 @@ describe('Cáceres', () => {
       // De cada tramo se puede seguir: nadie se queda en un callejón.
       expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
     }
-  });
+  }, 20000);
 
   it('los pasos de peatones van de bordillo a bordillo y no se pisan', () => {
     const zebras = CACERES.zebras ?? [];

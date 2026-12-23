@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mist } from './mist';
 import { Paintwork } from './paintwork';
+import { spillMaterial, windowMaterial } from './windows';
 import { createSurfaces, leafTexture, type PaintedKind, type PaintedSurface } from './textures';
 
 /**
@@ -41,6 +42,9 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
   dark: { paint: 'grain', color: 0x24262a, roughness: 0.9 },
 };
 
+/** Tonos de fachada que son de ladrillo visto y no de enfoscado. */
+const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e]);
+
 /** Segundos de viento, compartidos por toda la vegetación. */
 export const wind = { value: 0 };
 
@@ -57,6 +61,10 @@ export class Materials {
   readonly outline: THREE.LineBasicMaterial;
   /** Visillos: de noche dejan pasar la luz de dentro. */
   readonly curtain: THREE.MeshStandardMaterial;
+  /** Ventanas de los edificios en los que no se entra, con su habitación dibujada detrás. */
+  readonly window = windowMaterial();
+  /** Luz de los escaparates en la acera. */
+  readonly spill = spillMaterial();
   private readonly fadeCache = new Map<number, THREE.MeshBasicMaterial>();
 
   constructor() {
@@ -109,8 +117,9 @@ export class Materials {
     return material;
   }
 
-  /** Enfoscado de cal teñido, con humedad en la base y manchas grandes. */
+  /** Muro exterior de ese color, con humedad en la base y manchas grandes: enfoscado de cal o, en los tonos rojizos de los bloques, ladrillo. */
   plasterTinted(color: number): THREE.MeshStandardMaterial {
+    if (BRICKS.has(color)) return this.cached(`brick:${color}`, () => this.damp(this.make('brick', new THREE.Color(color).multiplyScalar(1.7).getHex(), 0.93), 'brick', 0.72));
     return this.cached(`lime:${color}`, () => this.damp(this.make('lime', color, 0.95), 'lime', 0.87));
   }
 

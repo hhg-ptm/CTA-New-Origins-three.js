@@ -29,7 +29,6 @@ export class Backdrop {
     material.onBeforeCompile = mist;
     this.root.add(ground(zone, terrain, material));
     const groups = new Map<string, Quads>();
-    const window = mats.solid(0x4b545b, 0.4, 0.1);
     for (const def of zone.blocks) {
       if (isHuge(def.poly)) continue;
       const at = chunkCoordsAt(middle(def.poly).x, middle(def.poly).z);
@@ -43,8 +42,8 @@ export class Backdrop {
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
         const from = def.flats?.seen[i] ?? -1;
         if (from < 0 || len < 4 || (style && style !== 'old' && style !== 'palace' && style !== 'manor' && style !== 'white')) return;
-        // Una banda oscura por planta: de lejos hace de ventanas.
-        for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.pane(window, 0.6, len - 0.6, y, y + 1.3, 0.04);
+        // Una banda por planta en la que el cristal dibuja sus ventanas.
+        for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.window(mats.window, 0.6, len - 0.6, y, y + 1.3, 0.04, 'band', (def.id * 0.137 + i * 0.31 + y * 0.077) % 1);
       });
     }
     const lids: { key: string; poly: readonly Vec2[]; y: number }[] = [];

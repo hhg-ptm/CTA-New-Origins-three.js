@@ -13,6 +13,7 @@ import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
 import { lightSigns } from './render/signs';
+import { shineIndoors } from './render/windows';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
 import { Viewmodel } from './render/viewmodel';
@@ -289,6 +290,7 @@ function applyDaylight(): void {
   for (const light of lampLights) light.intensity = cycle.night * 14;
   world.mats.curtain.emissiveIntensity = cycle.night * 1.1;
   lightSigns(cycle.night);
+  shineIndoors(cycle.hour, cycle.night, wind.value, cycle.hemiColor, 0.95 - cycle.night * 0.9);
 }
 applyDaylight();
 

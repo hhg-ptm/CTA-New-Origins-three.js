@@ -14,6 +14,9 @@ import { NpcManager, type NpcAgent } from './npc';
 import { findPlaces } from './places';
 import { bayOf, SWING, swingPose, Traffic, trafficAt, type RoadUser } from './traffic';
 import { footCollisionWorld, NUDGE, Vehicle } from './vehicle';
+import { Signals } from '../core/signals';
+import { signalsOf } from '../world/signalPosts';
+import { CACERES } from '../world/zones/caceres';
 
 const DT = 1 / 30;
 const world = new World(new Materials(), PROTOTIPO);
@@ -54,6 +57,33 @@ function town(count = PROTOTIPO.traffic, seed = 9) {
   };
   return { traffic, npcs, parked, extra, fleet, me, run, log };
 }
+
+describe('Atascos en Cáceres', () => {
+  it.each([[614, -790, 3], [614, -790, 21], [480, -845, 8]])('ningún coche se queda encajado con otro junto a %i, %i', (cx, cz, seed) => {
+    const city = new World(new Materials(), CACERES);
+    city.updateChunks(cx, cz);
+    const outer = {
+      collide: (x: number, z: number, r: number, floor: number) => city.touches(x, z, r, floor), groundAt: (x: number, z: number) => city.groundAt(x, z), contains: (x: number, z: number) => city.contains(x, z),
+      stairHeightAt: (x: number, z: number, y: number) => city.stairHeightAt(x, z, y), maxFloorAt: (x: number, z: number) => city.maxFloorAt(x, z), stepsAt: (x: number, z: number) => city.stepsAt(x, z),
+    };
+    let list: Vehicle[] = [];
+    let t = 0;
+    const off = (x: number, z: number): number => Math.hypot(x - cx, z - cz);
+    // Quien mira está en el centro: ahí nadie desaparece para arreglar un atasco.
+    const traffic: Traffic = new Traffic(12, CACERES.roads, outer, () => list, {
+      honk() {}, bail() {}, struck() {}, crashed() {}, hidden: (x, z) => t < 3 || off(x, z) > 55, renew: (c, at) => { c.renew(at); c.settle(city); }, inRange: (x, z, m) => off(x, z) < (m ? 95 : 80),
+    }, seed, undefined, 0);
+    traffic.signals = new Signals(signalsOf(CACERES).plan);
+    let worst = 0;
+    for (; t < 120; t += DT) {
+      list = traffic.cars.filter((c) => c.out).map((c) => c.car);
+      traffic.signals.advance(DT);
+      traffic.update(DT, 12, [], { x: 9999, z: 0, onFoot: false, aiming: false, dirX: 0, dirZ: 1 });
+      worst = Math.max(worst, ...traffic.cars.filter((c) => c.out).map((c) => c.jam));
+    }
+    expect(worst).toBeLessThan(30);
+  }, 20000);
+});
 
 describe('Tráfico', () => {
   it('da vueltas sin chocar ni quedarse parado, también junto al coche aparcado', () => {

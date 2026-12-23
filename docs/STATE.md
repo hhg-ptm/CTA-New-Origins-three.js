@@ -185,7 +185,8 @@ ortográfica) ya no existe.
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
 - Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
-  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Si varios se esperan unos a otros, pasa quien solo
+  cedía el paso o recula el que tiene más sitio detrás (`untie`, `backOut`). Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
 - Si el jugador sigue quieto delante, el conductor avisa y lo rodea. El de mal genio, o el que no cabe o ya lo
   ha intentado dos veces, embiste: quita vida y tira al jugador al suelo, que se levanta solo. La policía no embiste.
 - `F` saca al conductor a tirones y roba el coche. El conductor cae, se levanta y huye; el valiente se queda
@@ -364,9 +365,19 @@ ortográfica) ya no existe.
   horario (`src/game/shopLife.ts`). Se montan a 40 m y se sueltan a 56; dentro se ven como mucho 14 personas a la vez. Fuera de
   hora quedan a oscuras y vacíos. Los otros 36 siguen con la luna opaca: detrás no hay sitio o la calle tiene demasiada cuesta.
 - No se entra en ellos: solo en los comercios de siempre. En el mapa se buscan por nombre.
-- Solo están los negocios que constan en OpenStreetMap; el resto de bajos sigue con rótulo sin letras. Faltan dos quioscos.
+- Solo están los negocios que constan en OpenStreetMap; el resto de bajos lleva nombres inventados de una lista (`src/world/trades.ts`), que no corresponden a ningún comercio real. Faltan dos quioscos.
 - Los pasos de peatones que caían en la boca de un cruce se corren por su calle hasta quedar a escuadra (37); uno, sin
   sitio, se quitó.
+
+### Ventanas y vida en los edificios
+
+- Cada cristal dibuja en el sombreador una habitación en perspectiva (`src/render/windows.ts`): muebles, cortinas, lámpara, tele y a veces
+  alguien. No hay mallas dentro; todos los cristales de un edificio son una sola. Los de la ciudad lejana usan el mismo material.
+- Cada casa, comercio, oficina y bar enciende y apaga a su hora (`lightsAt`). El escaparate encendido ilumina la acera.
+- Bloques de ladrillo visto; azoteas con casetón, antenas, tendederos y aparatos de aire (`src/world/rooftop.ts`); ropa tendida y flores en fachada.
+- **Inventado:** todo lo que se ve dentro. Las tiendas dibujadas solo distinguen ropa, alimentación, bar, oficina y baldas.
+- Medido a 1080p y de noche, de Margallo hacia el oeste: 13,7 ms de mediana y 18,8 ms en el percentil 95. Capturas en `docs/evidence/edificios/`.
+- `tools/hoja.js` saca hojas de contacto de varios sitios para revisar.
 
 ### Fachadas en cuesta
 

@@ -62,7 +62,7 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
 /** Copia con índice y solo con lo que usa el sombreado. */
 function indexed(source: THREE.BufferGeometry): THREE.BufferGeometry {
   const copy = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv', 'color']) {
+  for (const name of ['position', 'normal', 'uv', 'color', 'room']) {
     const attribute = source.getAttribute(name);
     if (attribute) copy.setAttribute(name, attribute.clone());
   }

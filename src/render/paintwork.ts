@@ -8,8 +8,8 @@ import type { PaintedKind, PaintedSurface } from './textures';
  * casa entera se funde en una malla en vez de en una por material.
  */
 
-/** Humedad y manchas de los muros exteriores: tono medio del dibujo, 0 si va limpio. */
-const WEATHERED: Partial<Record<PaintedKind, number>> = { lime: 0.87, rubble: 0.52, ashlar: 0.52 };
+/** Humedad y manchas de los muros exteriores: tono medio del dibujo, 0 si va limpio. El ladrillo se mancha con el dibujo de la cal, que el suyo agrandado haría cuadros. */
+const WEATHERED: Partial<Record<PaintedKind, number>> = { lime: 0.87, brick: 0.87, rubble: 0.52, ashlar: 0.52 };
 /** El suelo tiene su propio material. */
 const GROUND: ReadonlySet<PaintedKind> = new Set(['slabs', 'paving', 'setts', 'soil']);
 /** Marca de muro con humedad, sumada al número de capa. */
@@ -95,9 +95,10 @@ diffuseColor.rgb *= texture(uPaints, vec3(vPaintUv, sheet)).rgb;
 vec2 alongX = dFdx(vMetres);
 vec2 alongY = dFdy(vMetres);
 if (vLayer.y > 0.1) {
-  float large = textureGrad(uPaints, vec3(vMetres * 0.061 + 0.37, sheet), alongX * 0.061, alongY * 0.061).g;
+  float grime = vLayer.y > 0.8 ? 0.0 : sheet;
+  float large = textureGrad(uPaints, vec3(vMetres * 0.061 + 0.37, grime), alongX * 0.061, alongY * 0.061).g;
   vec2 drops = vec2(0.23, 0.03);
-  float drip = textureGrad(uPaints, vec3(vMetres * drops, sheet), alongX * drops, alongY * drops).g;
+  float drip = textureGrad(uPaints, vec3(vMetres * drops, grime), alongX * drops, alongY * drops).g;
   large = large / vLayer.y - 1.0;
   drip = drip / vLayer.y - 1.0;
   diffuseColor.rgb *= clamp(1.0 + large * 0.8 + drip * 0.35, 0.72, 1.15);

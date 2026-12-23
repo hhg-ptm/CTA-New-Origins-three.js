@@ -5,7 +5,9 @@ import { rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { Quads } from './quads';
-import { arcadeBoard, dressLocal, overLocal, spansOf } from './locals';
+import { arcadeBoard, dressLocal, hang, insideOf, lookOf, overLocal, shine, spansOf } from './locals';
+import { tradeAt } from './trades';
+import type { WindowKind } from '../render/windows';
 import { above, doorway, footing, plinth, type Footing, type Ground } from './slope';
 import type { BlockDef, Crown, FlatsDef, LocalDef, OldStyle } from './zone';
 
@@ -21,7 +23,6 @@ export const groundCeiling = (flats: FlatsDef, style: OldStyle): number => flats
 const LIMES = [0xf1ece0, 0xefe6d2, 0xf4f1ea, 0xe8d6ae, 0xdcc08a, 0xe3c9a0, 0xd9b48a, 0xe9dcc4, 0xf0e2c0, 0xd6a77e];
 const DOORS = [0x5a3a24, 0x4a2f1e, 0x6b4a2c, 0x38473a, 0x3b2a20];
 const SHUTTERS = [0x5b4030, 0x3f5a48, 0xe9e6dc, 0x6d4a30, 0x40352c];
-const FASCIAS = [0x2f4a3c, 0x23262b, 0x7b2d2a, 0x27456b, 0x6b4a2c, 0xd9d3c6];
 
 export const oldTint = (id: number, style: OldStyle): number => (style === 'white' ? 0xf7f4ec : style === 'townhall' ? 0xf6f3ea : style === 'theatre' ? 0xf3c198 : style === 'chapel' ? 0xf3eee2 : LIMES[(id * 7) % LIMES.length]!);
 
@@ -159,14 +160,18 @@ interface Skin {
   jamb: THREE.Material;
   iron: THREE.Material;
   glass: THREE.Material;
+  /** Cristal con habitación detrás, y el azar que decide cuál. */
+  window: THREE.Material;
+  life: () => number;
   frame: THREE.Material;
   door: THREE.Material;
   shutter: THREE.Material;
 }
 
 /** Hueco con jambas y dintel. */
-function opening(q: Quads, s: Skin, c: number, half: number, low: number, high: number, trim: number, fill: THREE.Material): void {
-  q.pane(fill, c - half, c + half, low, high, 0.02);
+function opening(q: Quads, s: Skin, c: number, half: number, low: number, high: number, trim: number, fill: THREE.Material | WindowKind, seed = s.life()): void {
+  if (typeof fill === 'string') q.window(s.window, c - half, c + half, low, high, 0.02, fill, seed);
+  else q.pane(fill, c - half, c + half, low, high, 0.02);
   q.box(s.jamb, c - half - trim, c - half, low, high + trim, 0.08);
   q.box(s.jamb, c + half, c + half + trim, low, high + trim, 0.08);
   q.box(s.jamb, c - half, c + half, high, high + trim, 0.09);
@@ -340,6 +345,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     jamb: style === 'old' && rnd() < 0.45 ? painted : granite,
     iron: mats.solid(0x1f2224, 0.5, 0.55),
     glass: mats.solid(0x2f3b42, 0.16, 0.25),
+    window: mats.window,
+    life: mulberry32(def.id * 977 + 5),
     frame: mats.solid(pick(SHUTTERS), 0.7),
     door: mats.timber(pick(DOORS)),
     shutter: mats.solid(pick(SHUTTERS), 0.75),
@@ -370,7 +377,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const n = Math.max(1, Math.floor(inner.len / 3));
     const mine = (flats.locals ?? []).filter((l) => l.edge === edge);
     for (const local of mine) {
-      dressLocal(body, quads, mats, inner, under, base + 3.2, local, open.has(local));
+      dressLocal(body, quads, mats, inner, under, street, base + 3.2, local, open.has(local));
       arcadeBoard(body, quads, mats, frame, top, local);
     }
     quads.frame(inner.origin, inner.along, inner.out);
@@ -379,9 +386,13 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       const shop = rnd() < 0.6 && style !== 'townhall';
       const floor = under(c - 1.05, c + 1.05).high;
       if (base + 2.5 - floor < 1.8 || mine.some((l) => c + 1.2 > l.a && c - 1.2 < l.b)) continue;
-      opening(quads, skin, c, shop ? 1.05 : 0.75, floor + (shop ? 0.4 : 0.03), base + 2.5, 0.16, shop ? skin.glass : skin.door);
+      const seed = skin.life();
+      opening(quads, skin, c, shop ? 1.05 : 0.75, floor + (shop ? 0.4 : 0.03), base + 2.5, 0.16, shop ? insideOf(tradeAt(def.id, edge, k).kind) : skin.door, seed);
       if (shop) {
-        quads.box(mats.solid(pick(FASCIAS), 0.6), c - 1.2, c + 1.2, base + 2.62, base + 3.05, 0.1);
+        const { kind, name } = tradeAt(def.id, edge, k);
+        quads.box(mats.solid(lookOf(kind).board, 0.6), c - 1.2, c + 1.2, base + 2.62, base + 3.05, 0.1);
+        hang(body, inner, name, lookOf(kind), c, base + 2.835, 2.4, 0.4, 0.105);
+        shine(quads, mats, inner, street, c - 1.05, c + 1.05, insideOf(kind), seed);
         quads.box(skin.frame, c - 0.03, c + 0.03, floor + 0.4, base + 2.5, 0.06);
       }
     }
@@ -535,7 +546,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         quads.box(granite, len - w, len, y, y + 0.6, 0.035);
       }
       const ceiling = base + ground;
-      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local, open.has(local));
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, street, ceiling, local, open.has(local));
       const room = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p || x0 >= q);
       const portal = i === main ? doorway(n, Math.floor(n / 2), (k) => !room((k + 0.5) * step - 1.9, (k + 0.5) * step + 1.9) ? -99 : ceiling - foot((k + 0.5) * step - 1.2, (k + 0.5) * step + 1.2).high, 3.9) : -1;
       if (from === 0) for (let k = 0; k < n; k += 1) {
@@ -573,7 +584,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           if (rise < -0.4) continue;
           if (k === portal && f === 1) {
             // Sobre la puerta, ventana noble entre dos escudos.
-            opening(quads, skin, c, 0.6, y + 0.5, y + 2.2, 0.3, skin.glass);
+            opening(quads, skin, c, 0.6, y + 0.5, y + 2.2, 0.3, 'home');
             window(quads, skin, c, 0.6, y + 0.5, y + 2.2);
             quads.box(granite, c - 1.05, c + 1.05, y + 2.5, y + 2.66, 0.24);
             if (len > 6) for (const x of [-1.7, 1.7]) arms(body, frame, granite, c + x, y + 0.7, 0.95);
@@ -591,7 +602,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           }
           const iron = kind > 0.86 && rise > 2.2;
           const low = iron ? y + 0.05 : y + 0.75;
-          opening(quads, skin, c, 0.5, low, y + 2.15, 0.24, skin.glass);
+          opening(quads, skin, c, 0.5, low, y + 2.15, 0.24, 'home');
           window(quads, skin, c, 0.5, low, y + 2.15);
           if (iron) balcony(quads, skin, c - 0.85, c + 0.85, y, 0.5, granite);
           else quads.box(granite, c - 0.72, c + 0.72, low - 0.14, low, 0.14);
@@ -625,7 +636,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     if (from === 0) {
       const ceiling = base + ground;
-      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local, open.has(local));
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, street, ceiling, local, open.has(local));
       quads.frame(origin, along, out);
       const tallest = style === 'palace' ? 2.9 : 2.35;
       const fits = (k: number): number => {
@@ -654,10 +665,16 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           const lift = Math.min(0, free - 3.15);
           const top = sill + lift;
           // Comercio de toda la vida: escaparate de madera y rótulo.
-          opening(quads, skin, c, room, sill + 0.42, top + 2.45, 0.12, rnd() < 0.3 ? mats.curtain : skin.glass);
+          const trade = tradeAt(def.id, i, k);
+          const board = mats.solid(lookOf(trade.kind).board, 0.6);
+          rnd();
+          const seed = skin.life();
+          opening(quads, skin, c, room, sill + 0.42, top + 2.45, 0.12, insideOf(trade.kind), seed);
           quads.box(skin.frame, c - 0.04, c + 0.04, sill + 0.42, top + 2.45, 0.07);
-          quads.box(mats.solid(pick(FASCIAS), 0.6), c - room - 0.12, c + room + 0.12, top + 2.55, base + 3.02, 0.14);
-          quads.box(painted, c - room * 0.6, c + room * 0.6, top + 2.7, top + 2.88, 0.17);
+          quads.box(board, c - room - 0.12, c + room + 0.12, top + 2.55, base + 3.02, 0.14);
+          rnd();
+          hang(body, frame, trade.name, lookOf(trade.kind), c, (top + 2.55 + base + 3.02) / 2, room * 2 + 0.2, Math.min(0.42, Math.max(0.2, base + 0.47 - top)), 0.145);
+          shine(quads, mats, frame, street, c - room, c + room, insideOf(trade.kind), seed);
           if (rnd() < 0.25) quads.box(mats.cloth(pick([0x2f6f5c, 0x7b2d2a, 0xd3c08a])), c - room, c + room, top + 2.4, top + 2.55, 0.9);
           continue;
         }
@@ -668,7 +685,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         const high = Math.min(low + 1.3, ceiling - 0.4);
         for (const [a, b] of base - sill > 2.2 ? [[low, high], [sill + 1.1, sill + 2.2]] as const : [[low, high]] as const) {
           if (b - a < 0.5) continue;
-          opening(quads, skin, c, half, a, b, 0.14, skin.glass);
+          opening(quads, skin, c, half, a, b, 0.14, 'home');
           window(quads, skin, c, half, a, b);
           grille(quads, skin, c, half + 0.05, a, b);
         }
@@ -701,17 +718,17 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
             quads.box(granite, c - 1.25, c + 1.25, top + 0.24, top + 0.38, 0.34);
             continue;
           }
-          opening(quads, skin, c, 0.72, y + 0.04, tall, 0.26, skin.glass);
+          opening(quads, skin, c, 0.72, y + 0.04, tall, 0.26, 'office');
           window(quads, skin, c, 0.72, y + 0.04, tall);
           const peak = new THREE.Shape([new THREE.Vector2(-1.2, 0), new THREE.Vector2(1.2, 0), new THREE.Vector2(0, 0.62)]);
           stick(body, frame, peak, granite, c, tall + 0.36, 0, 0.3);
           quads.box(granite, c - 1.25, c + 1.25, tall + 0.24, tall + 0.38, 0.34);
-          opening(quads, skin, c, 0.62, topline - 1.75, topline - 1.05, 0.14, skin.glass);
+          opening(quads, skin, c, 0.62, topline - 1.75, topline - 1.05, 0.14, 'office');
           if (!gap) balcony(quads, skin, c - 1.05, c + 1.05, y, 0.6, granite);
           continue;
         }
         if (attic && def.id % 2) {
-          opening(quads, skin, c, half * 0.8, y + 0.9, y + 1.75, 0.12, skin.glass);
+          opening(quads, skin, c, half * 0.8, y + 0.9, y + 1.75, 0.12, 'home');
           window(quads, skin, c, half * 0.8, y + 0.9, y + 1.75);
           continue;
         }
@@ -721,12 +738,13 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           const white = mats.solid(0xf0ece2, 0.7);
           const [a, b] = [c - half - 0.25, c + half + 0.25];
           quads.box(white, a, b, y - 0.1, high + 0.25, 0.7);
-          for (let x = a + 0.08; x < b - 0.2; x += (b - a - 0.08) / 3) quads.pane(skin.glass, x, x + (b - a) / 3 - 0.1, y + 0.8, high, 0.72);
+          for (let x = a + 0.08; x < b - 0.2; x += (b - a - 0.08) / 3) quads.window(skin.window, x, x + (b - a) / 3 - 0.1, y + 0.8, high, 0.72, 'home', skin.life());
           continue;
         }
         const door = balconies && !(attic && rnd() < 0.5) && rise > 2.2 && !(f === 1 && overLocal(flats.locals, i, c, half + 0.24));
         const low = door ? y + 0.04 : y + 0.95;
-        opening(quads, skin, c, half, low, high, plain ? 0.14 : 0.24, rnd() < 0.12 ? mats.curtain : skin.glass);
+        opening(quads, skin, c, half, low, high, plain ? 0.14 : 0.24, 'home');
+        rnd();
         window(quads, skin, c, half, low, high);
         if (rnd() < 0.4) for (const s of [-1, 1]) quads.box(skin.shutter, s < 0 ? c - half : c + half * 0.5, s < 0 ? c - half * 0.5 : c + half, low, high, 0.04);
         if (door) balcony(quads, skin, c - half - 0.24, c + half + 0.24, y, plain ? 0.42 : 0.6, granite);
@@ -806,7 +824,7 @@ function theatre(body: THREE.Object3D, q: Quads, mats: Materials, skin: Skin, fr
   if (front) {
     const c = len / 2;
     if (open) {
-      opening(q, { ...skin, jamb: grey }, c, 1.7, sill, sill + 2.7, 0.2, skin.glass);
+      opening(q, { ...skin, jamb: grey }, c, 1.7, sill, sill + 2.7, 0.2, 'hall');
       for (let x = -1.7; x <= 1.71; x += 0.68) q.box(white, c + x - 0.05, c + x + 0.05, sill, sill + 2.7, 0.08);
       for (const h of [0.9, 1.8]) q.box(white, c - 1.7, c + 1.7, sill + h, sill + h + 0.08, 0.08);
     }

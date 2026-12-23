@@ -1,11 +1,21 @@
 import * as THREE from 'three';
+import { WINDOW, type WindowKind } from '../render/windows';
+
+interface Sheet {
+  position: number[];
+  normal: number[];
+  index: number[];
+  /** Metros dentro del hueco, y [ancho, alto, semilla, clase] de su habitación. */
+  uv: number[];
+  room: number[];
+}
 
 /**
  * Cajas sueltas acumuladas por material. Una fachada de ocho plantas son miles
  * de piezas: hacer una malla de cada una y fundirlas después tardaba demasiado.
  */
 export class Quads {
-  private readonly sheets = new Map<THREE.Material, { position: number[]; normal: number[]; index: number[] }>();
+  private readonly sheets = new Map<THREE.Material, Sheet>();
   private origin = { x: 0, z: 0 };
   private along = { x: 1, z: 0 };
   private out = { x: 0, z: 1 };
@@ -18,9 +28,9 @@ export class Quads {
     return this;
   }
 
-  private sheet(material: THREE.Material): { position: number[]; normal: number[]; index: number[] } {
+  private sheet(material: THREE.Material): Sheet {
     let sheet = this.sheets.get(material);
-    if (!sheet) this.sheets.set(material, sheet = { position: [], normal: [], index: [] });
+    if (!sheet) this.sheets.set(material, sheet = { position: [], normal: [], index: [], uv: [], room: [] });
     return sheet;
   }
 
@@ -63,6 +73,23 @@ export class Quads {
     this.face(material, [[x0, y0, out], [x1, y0, out], [x1, y1, out], [x0, y1, out]], [0, 0, 1]);
   }
 
+  /** Cristal con una habitación detrás; `seed`, de 0 a 1, decide cuál. */
+  window(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, out: number, kind: WindowKind, seed: number): void {
+    this.pane(material, x0, x1, y0, y1, out);
+    const { uv, room } = this.sheet(material);
+    const [w, h] = [x1 - x0, y1 - y0];
+    uv.push(0, 0, w, 0, w, h, 0, h);
+    for (let i = 0; i < 4; i += 1) room.push(w, h, seed, WINDOW[kind]);
+  }
+
+  /** Mancha de luz en la acera, desde el pie del muro; con la clase y la semilla de su escaparate. */
+  spill(material: THREE.Material, x0: number, x1: number, reach: number, y: (x: number, z: number) => number, kind: WindowKind, seed: number): void {
+    this.floor(material, x0, x1, 0.02, reach, y);
+    const { uv, room } = this.sheet(material);
+    uv.push(0, 1, 1, 1, 1, 0, 0, 0);
+    for (let i = 0; i < 4; i += 1) room.push(x1 - x0, reach, seed, WINDOW[kind]);
+  }
+
   /** Cara tumbada sobre el suelo, con la altura que dé `y` en cada esquina. */
   floor(material: THREE.Material, x0: number, x1: number, z0: number, z1: number, y: (x: number, z: number) => number): void {
     const at = (x: number, z: number): [number, number, number] =>
@@ -72,15 +99,18 @@ export class Quads {
 
   /** Una malla por material. */
   build(parent: THREE.Object3D, shadow = true): void {
-    for (const [material, { position, normal, index }] of this.sheets) {
+    for (const [material, { position, normal, index, uv, room }] of this.sheets) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv.length ? uv : new Float32Array((position.length / 3) * 2), 2));
+      if (room.length) geometry.setAttribute('room', new THREE.Float32BufferAttribute(room, 4));
       geometry.setIndex(index);
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.castShadow = shadow;
-      mesh.receiveShadow = true;
+      // Un cristal a ras de muro o una mancha de luz no dan sombra.
+      const flat = uv.length > 0;
+      mesh.castShadow = shadow && !flat;
+      mesh.receiveShadow = !flat;
       parent.add(mesh);
     }
   }

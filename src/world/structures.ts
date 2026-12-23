@@ -158,7 +158,7 @@ export class Block {
     bakeMetricUv(this.body);
     mergeStatic(this.body, mats.paintwork);
     // La luna deja pasar el sol.
-    for (const m of this.body.children) if (m instanceof THREE.Mesh && m.material === mats.pane) m.castShadow = false;
+    for (const m of this.body.children) if (m instanceof THREE.Mesh && (m.material === mats.pane || m.material === mats.window || m.material === mats.spill)) m.castShadow = false;
     if (def.front) this.body.add(frontSign(mats, def, def.front));
     const shell = new THREE.Mesh(geometry, mats.fadeShell(def.tint));
     this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(geometry), mats.outline));

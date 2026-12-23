@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { localBoard, paintBoard } from '../render/localSigns';
 import type { Materials } from '../render/materials';
+import type { WindowKind } from '../render/windows';
 import type { Vec2 } from '../core/geom';
 import type { Quads } from './quads';
-import type { Footing } from './slope';
+import type { Footing, Ground } from './slope';
+import { TRADES } from './trades';
 import type { LocalDef } from './zone';
 
 /** Aspecto de un negocio: rótulo, letras, y si lleva toldo. */
@@ -55,6 +57,12 @@ const LOOKS: Record<string, LocalLook> = {
   cinema: { board: 0x2a1a34, ink: '#ffd070', font: 'heavy' },
   office: { board: 0x55606a, ink: '#ffffff', font: 'narrow' },
 };
+/** Negocios que por dentro son un bar, y los que son una oficina. */
+const DRINKS: ReadonlySet<string> = new Set(['pub', 'tavern', 'restaurant', 'cafe', 'kebab', 'pizza', 'burger', 'sandwich', 'wine']);
+const DESKS: ReadonlySet<string> = new Set(['bank', 'office', 'dentist', 'clinic', 'post']);
+const WEAR: ReadonlySet<string> = new Set(['clothes', 'shoes']);
+const FOOD: ReadonlySet<string> = new Set(['greengrocer', 'florist', 'fish', 'butcher', 'bakery', 'pastry', 'super']);
+export const insideOf = (kind: string): WindowKind => (DRINKS.has(kind) ? 'pub' : DESKS.has(kind) ? 'office' : WEAR.has(kind) ? 'clothes' : FOOD.has(kind) ? 'market' : 'shop');
 type Side = { origin: Vec2; along: Vec2; out: Vec2 };
 
 const PLAIN: LocalLook = { board: 0x2f5a46, ink: '#fff4e0', font: 'narrow' };
@@ -64,7 +72,7 @@ export const lookOf = (kind: string): LocalLook => LOOKS[kind] ?? PLAIN;
 /** Pinta todos los rótulos al cargar, para no dar un tirón al llegar a cada calle. */
 export function prepareBoards(locals: readonly LocalDef[]): void {
   if (typeof document === 'undefined') return;
-  for (const { kind, name } of locals) paintBoard(name, lookOf(kind));
+  for (const { kind, name } of [...locals, ...TRADES]) paintBoard(name, lookOf(kind));
 }
 
 /** Locales de un lado de la manzana, como tramos ocupados de su fachada. */
@@ -83,7 +91,13 @@ export function arcadeBoard(body: THREE.Object3D, quads: Quads, mats: Materials,
   hang(body, side, name, look, c, top - 0.2, half * 2, 0.48, 0.125, half * 2 + 0.08);
 }
 
-function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: LocalLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
+/** Luz del escaparate en la acera. */
+export function shine(quads: Quads, mats: Materials, { origin, along, out }: Side, ground: Ground, x0: number, x1: number, kind: WindowKind, seed: number): void {
+  quads.frame(origin, along, out).spill(mats.spill, x0 - 0.25, x1 + 0.25, 2.7, (x, z) => ground(x, z) + 0.05, kind, seed);
+}
+
+/** Cuelga un rótulo con su nombre; `x` e `y`, su centro. */
+export function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: LocalLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
   const sign = localBoard(name, look, w, h, full);
   if (!sign) return;
   sign.position.set(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);
@@ -105,7 +119,7 @@ export function measure(foot: Footing, ceiling: number, local: LocalDef): { door
 }
 
 /** Fachada de un local: escaparate, puerta, rótulo con su nombre y, según el negocio, toldo o banderola. */
-export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, side: Side, foot: Footing, ceiling: number, local: LocalDef, open = false): void {
+export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, side: Side, foot: Footing, ground: Ground, ceiling: number, local: LocalDef, open = false): void {
   const { a, b, kind, name } = local;
   const look = lookOf(kind);
   const wide = b - a;
@@ -113,8 +127,13 @@ export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, 
   const sill = entry.high;
   const board = mats.solid(look.board, 0.55);
   const frame = mats.solid(look.dim ? 0x15161a : 0x2c2f33, 0.45, 0.35);
-  const glass = open ? mats.pane : look.dim ? mats.solid(0x14171b, 0.2, 0.3) : mats.solid(0x3c4d56, 0.12, 0.25);
-  const lit = look.dim ? glass : mats.curtain;
+  const inside = insideOf(kind);
+  const seedOf = (n: number): number => ((a + side.origin.x) * 0.1373 + n * 0.391 + 97) % 1;
+  /** Con el interior de verdad, una luna; si no, el dibujado. */
+  const glaze = (x0: number, x1: number, y0: number, y1: number, z: number, n: number): void => {
+    if (open) quads.pane(mats.pane, x0, x1, y0, y1, z);
+    else quads.window(mats.window, x0, x1, y0, y1, z, inside, seedOf(n));
+  };
   quads.frame(side.origin, side.along, side.out);
   for (const x of [a, b - 0.2]) quads.box(board, x, x + 0.2, low - 0.4, top, 0.12);
   // Lunas a los lados de la puerta, sobre un murete.
@@ -125,8 +144,8 @@ export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, 
     }
     const under = foot(x0, x1);
     quads.box(board, x0, x1, under.low - 0.4, under.high + 0.42, 0.1);
-    if (!open) quads.pane(kind === 'pub' ? glass : lit, x0, x1, under.high + 0.42, top, 0.045);
-    quads.pane(glass, x0, x1, under.high + 0.42, open ? top : top - 0.5, 0.055);
+    glaze(x0, x1, under.high + 0.42, top, 0.055, x0 < doorAt ? 0 : 1);
+    if (!look.dim) shine(quads, mats, side, ground, x0, x1, inside, open ? 0 : seedOf(x0 < doorAt ? 0 : 1));
     const n = Math.max(1, Math.round((x1 - x0) / 1.7));
     for (let k = 0; k <= n; k += 1) {
       const x = x0 + ((x1 - x0) * k) / n;
@@ -139,7 +158,7 @@ export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, 
     quads.box(frame, doorAt - 0.6, doorAt + 0.6, Math.min(top - 0.1, sill + 2.1), top, 0.05);
   } else quads.box(frame, doorAt - 0.6, doorAt + 0.6, sill + 0.02, top, 0.05);
   // Con interior a la vista la hoja se abre: la pone `ShopLife`.
-  if (!open) quads.pane(glass, doorAt - 0.48, doorAt + 0.48, sill + 0.22, Math.min(top - 0.1, sill + 2.1), 0.065);
+  if (!open) glaze(doorAt - 0.48, doorAt + 0.48, sill + 0.22, Math.min(top - 0.1, sill + 2.1), 0.065, 2);
   quads.box(board, doorAt - 0.6, doorAt + 0.6, entry.low - 0.4, sill + 0.05, 0.22);
   if (!open) quads.box(mats.solid(0xc9c4b8, 0.35, 0.6), doorAt + 0.34, doorAt + 0.38, sill + 0.8, sill + 1.35, 0.12);
   quads.box(board, a - 0.06, b + 0.06, top, top + tall, 0.2);
