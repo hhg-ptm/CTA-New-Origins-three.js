@@ -185,7 +185,8 @@ ortográfica) ya no existe.
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
 - Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
-  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Si varios se esperan unos a otros, pasa quien solo
+  cedía el paso o recula el que tiene más sitio detrás (`untie`, `backOut`). Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
 - Si el jugador sigue quieto delante, el conductor avisa y lo rodea. El de mal genio, o el que no cabe o ya lo
   ha intentado dos veces, embiste: quita vida y tira al jugador al suelo, que se levanta solo. La policía no embiste.
 - `F` saca al conductor a tirones y roba el coche. El conductor cae, se levanta y huye; el valiente se queda

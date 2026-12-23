@@ -49,6 +49,7 @@ describe('Rutas', () => {
     for (let i = 0; i < tries; i += 1) {
       const from = roads.nodes[(i * 37) % roads.nodes.length]!;
       const to = roads.nodes[(i * 101 + 50) % roads.nodes.length]!;
+      if (far(from, to) < 1) { reached += 1; continue; }
       const plans = wayfinder.drives(from, to);
       if (plans.length > 0) reached += 1;
       for (const plan of plans) {

@@ -987,9 +987,10 @@ const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route
     console.log('CERRADAS', [...new Set(ways.filter((w) => DRIVABLE.has(w.tags.highway) && closedOff(w) && w.line[0].z < -664).map((w) => w.tags.name))].join('; '));
   }
   net = net.filter((l) => best.has(l.from) && best.has(l.to));
-  // En un fondo de saco corto no hay sitio para dar la vuelta: no se entra.
+  // En un fondo de saco corto no hay sitio para dar la vuelta, y en uno estrecho el que sale topa con el que entra: no se entra.
   for (;;) {
-    const stub = net.find((l) => (dist(spots.get(l.from), spots.get(l.to)) < 14 && net.every((o) => o.from !== l.to || o.to === l.from)) || net.every((o) => o.to !== l.from));
+    const twin = (l) => net.some((o) => o.from === l.to && o.to === l.from);
+    const stub = net.find((l) => ((dist(spots.get(l.from), spots.get(l.to)) < 14 || (twin(l) && Math.abs(l.side ?? 0) < 1)) && net.every((o) => o.from !== l.to || o.to === l.from)) || net.every((o) => o.to !== l.from));
     if (!stub) break;
     net = net.filter((l) => l !== stub);
   }
@@ -1013,6 +1014,8 @@ for (const l of net) if (!l.side && net.some((o) => o.from === l.to && o.to === 
       const [a, b] = [spots.get(into[0].from), spots.get(out[0].to)];
       const through = [...(into[0].via ?? []), spots.get(id), ...(out[0].via ?? [])];
       if (Math.max(...through.map((p) => toSegment(p, a, b).d)) > 0.9) continue;
+      // Al enderezar no se arrima a una esquina que la calle rodeaba.
+      if (tight(a, b) && !tight(a, spots.get(id)) && !tight(spots.get(id), b)) continue;
       net = net.filter((l) => l !== into[0] && l !== out[0]);
       net.push({ from: into[0].from, to: out[0].to, speed: into[0].speed, parking: into[0].parking && out[0].parking, via: through, refs: [...(into[0].refs ?? []), id, ...(out[0].refs ?? [])], ...(into[0].bus ? { bus: true } : {}) });
       changed = true;
