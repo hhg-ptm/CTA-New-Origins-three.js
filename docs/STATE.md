@@ -32,6 +32,8 @@ ortográfica) ya no existe.
 - Armas, armería, dinero (€) y policía se conservan. Sin supervivencia.
 - `O` (primera y tercera persona) está desactivada con `GROUND_VIEWS` en
   `src/config.ts`; volverá con el detalle a ras de suelo.
+- Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
+  lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 
 ### Cánovas

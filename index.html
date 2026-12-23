@@ -4,20 +4,64 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
+    <!-- Los modelos bajan a la vez que el juego, no después. -->
+    <link rel="preload" as="fetch" type="model/gltf-binary" crossorigin href="%BASE_URL%models/person.glb" />
+    <link rel="preload" as="fetch" type="model/gltf-binary" crossorigin href="%BASE_URL%models/compact-car.glb" />
+    <link rel="preload" as="fetch" type="model/gltf-binary" crossorigin href="%BASE_URL%models/sedan.glb" />
+    <link rel="preload" as="fetch" type="model/gltf-binary" crossorigin href="%BASE_URL%models/van.glb" />
+    <link rel="preload" as="fetch" type="model/gltf-binary" crossorigin href="%BASE_URL%models/offroad.glb" />
+    <link rel="preload" as="fetch" type="model/gltf-binary" crossorigin href="%BASE_URL%models/patrol.glb" />
     <title>CTA: New Origins — Three.js</title>
     <style>
       canvas { filter: saturate(1.14) contrast(1.07); }
       body::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1;
         background: radial-gradient(ellipse at center, transparent 55%, rgba(10, 8, 24, 0.5) 100%); }
+      /* La pantalla de carga va aquí entera: se ve antes de que llegue nada más. */
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1a2b; }
+      #loading { position: fixed; inset: 0; z-index: 50; overflow: hidden; color: #f3ecdd; transition: opacity 0.7s;
+        font-family: "Bahnschrift", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+        background: linear-gradient(#1c1a2b 0%, #3d2f4d 38%, #8f4a48 68%, #e09a4e 100%); }
+      #loading.gone { opacity: 0; pointer-events: none; }
+      #loading svg { position: absolute; left: 50%; bottom: 0; width: max(100%, 1100px); transform: translateX(-50%); }
+      #loading .sheet { position: absolute; left: clamp(20px, 7vw, 110px); right: 20px; top: clamp(28px, 13vh, 130px); max-width: 480px; }
+      #loading h1 { margin: 0; font-size: clamp(40px, 7vw, 76px); font-weight: 700; line-height: 0.95; text-wrap: balance; }
+      #loading .place { margin: 10px 0 34px; font-size: 20px; color: #e2d8c4; }
+      #loading .bar { height: 6px; background: rgba(20, 16, 30, 0.55); overflow: hidden; position: relative; }
+      #loading .bar b { display: block; height: 100%; width: 100%; background: #f3ecdd; transform: scaleX(0.03); transform-origin: left; transition: transform 0.35s ease-out; }
+      /* Solo mueve transform: sigue viva aunque el juego esté ocupado montando el barrio. */
+      #loading .bar i { position: absolute; inset: 0; width: 30%; background: linear-gradient(90deg, transparent, #e7aa45, transparent); animation: sweep 1.5s linear infinite; }
+      @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+      #loading .now { margin: 12px 0 0; font-size: 18px; min-height: 1.4em; line-height: 1.4; }
+      #loading.failed .bar { display: none; }
+      #loading button { margin-top: 18px; padding: 10px 20px; border: 0; font: 600 18px inherit; font-family: inherit; color: #1b1a1d; background: #f3ecdd; cursor: pointer; }
+      #loading button:focus-visible { outline: 3px solid #e7aa45; outline-offset: 3px; }
+      #loading [hidden] { display: none; }
+      @media (prefers-reduced-motion: reduce) { #loading .bar i { animation: none; opacity: 0; } }
     </style>
   </head>
   <body>
+    <div id="loading">
+      <svg viewBox="0 0 1600 420" aria-hidden="true">
+        <path fill="#5b3346" d="M0 420V300l120-30 150 20 190-60 160 40 210-50 180 45 220-35 170 40 200-30v220z" />
+        <path fill="#2b1d30" d="M0 420V340h70v-40l45-26 45 26v40h50V210h14v-14h12v14h14v-14h12v14h14v-14h12v14h14v130h60v-34l60-30 60 30v34h40V150h12v-14h14v14h14v-14h14v14h14v-14h14v14h12v190h50v-60h36v-70l28-58 28 58v70h40v60h60v-50l50-28 50 28v50h44V240h12v-12h12v12h12v-12h12v12h12v-12h12v12h12v100h56V185l34-54 34 54v155h60v-44l56-28 56 28v44h50v-70h90v70h80v80z" />
+        <g fill="none" stroke="#2b1d30" stroke-linecap="round" stroke-linejoin="round"><path d="M715 156h30M730 156v-24" stroke-width="4" /><path d="M708 132q18-16 34 0q-16 10-34 0M739 129q8-8 5-22l15 6" fill="#2b1d30" stroke-width="4" /><path d="M1161 135h30M1176 135v-24" stroke-width="4" /><path d="M1154 111q18-16 34 0q-16 10-34 0M1185 108q8-8 5-22l15 6" fill="#2b1d30" stroke-width="4" /></g>
+        <path fill="#e7aa45" d="M250 250h9v18h-9zM560 190h9v18h-9zM585 230h9v18h-9zM726 225h9v18h-9zM905 305h9v18h-9zM1040 275h9v18h-9zM1172 205h9v18h-9zM1322 305h9v18h-9zM415 310h9v18h-9z" />
+      </svg>
+      <div class="sheet">
+        <h1>CTA: New Origins</h1>
+        <p class="place">Cáceres</p>
+        <div class="bar" role="progressbar" aria-label="Carga del juego" aria-valuemin="0" aria-valuemax="100"><b></b><i></i></div>
+        <p class="now" role="status">Descargando el juego…</p>
+        <button type="button" hidden>Volver a intentarlo</button>
+      </div>
+    </div>
+    <noscript>Este juego necesita JavaScript.</noscript>
     <div id="viewport"></div>
     <div id="bubbles"></div>
     <div id="wound"></div>
     <div id="blackout"></div>
     <div id="reticle" hidden></div>
     <div id="ui"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

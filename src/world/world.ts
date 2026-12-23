@@ -89,8 +89,8 @@ export class World implements CollisionWorld {
     this.root.add(chunk.root);
   }
 
-  /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms. */
-  prefetch(x: number, z: number, budget: number): void {
+  /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms. True si ya están todos. */
+  prefetch(x: number, z: number, budget: number): boolean {
     const until = performance.now() + budget;
     while (performance.now() < until) {
       if (!this.making) {
@@ -103,7 +103,7 @@ export class World implements CollisionWorld {
             if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d };
           }
         }
-        if (!best) return;
+        if (!best) return true;
         this.making = { key: chunkKey(best.cx, best.cz), work: chunkSteps(best.cx, best.cz, this.zone, this.terrain, this.mats) };
       }
       const step = this.making.work.next();
@@ -114,6 +114,7 @@ export class World implements CollisionWorld {
       }
       this.making = null;
     }
+    return false;
   }
 
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */

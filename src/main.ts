@@ -2,6 +2,7 @@ import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
+import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
@@ -115,6 +116,10 @@ ui.append(hud.root, debugPanel);
 const reticle = new Reticle(element('reticle'));
 
 // ------------------------------------------------------------------ renderer
+
+/** Se cumple cuando han llegado los modelos; también si alguno falla, para no esperar para siempre. */
+const modelsReady = new Promise<void>((resolve) => { THREE.DefaultLoadingManager.onLoad = resolve; });
+THREE.DefaultLoadingManager.onProgress = (_url, done, total) => loading.show('Llegan los vecinos y los coches…', 0.4 + 0.3 * (done / total));
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -2902,7 +2907,6 @@ function firstSteps(): void {
   window.setTimeout(() => card.classList.add('gone'), 14000);
   window.setTimeout(() => card.remove(), 14600);
 }
-firstSteps();
 
 // --------------------------------------------------------------- redimension
 
@@ -3235,4 +3239,25 @@ const api: CtaApi = {
 };
 (window as unknown as { __cta: CtaApi }).__cta = api;
 
-requestAnimationFrame(frame);
+/** Lo prepara todo con la pantalla de carga puesta y, cuando ya se ve la calle, la quita. */
+async function start(): Promise<void> {
+  const breathe = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
+  // Con la conexión atascada se empieza igual: los modelos entran cuando lleguen.
+  await Promise.race([modelsReady, new Promise((resolve) => { setTimeout(resolve, 30000); })]);
+  loading.show('Montando las calles…', 0.75);
+  while (!world.prefetch(player.position.x, player.position.z, 40)) await breathe();
+  loading.show('Encendiendo las luces…', 0.88);
+  await breathe();
+  step(1 / 60, performance.now());
+  // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
+  await Promise.race([renderer.compileAsync(scene, activeCamera()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
+  loading.show('Listo', 1);
+  await breathe();
+  draw();
+  await breathe();
+  clock.last = performance.now();
+  requestAnimationFrame(frame);
+  loading.done();
+  firstSteps();
+}
+export const started = start();
