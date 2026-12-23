@@ -7,6 +7,7 @@ import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, MonumentDef, 
 import type { Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
+import chart from './caceres-mapa.json';
 
 /**
  * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
@@ -99,6 +100,12 @@ const gatherings: GatheringDef[] = [
   { kind: 'visita', x: 633, z: -484, angle: 1.2 }, { kind: 'visita', x: 644, z: -297, angle: 0.4 }, { kind: 'musico', x: 666, z: -411, angle: -1 },
 ];
 
+/** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
+const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
+  ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria],
+  ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
+];
+
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
 
@@ -145,6 +152,7 @@ export const CACERES: ZoneDef = {
   zebras: data.zebras,
   marks: data.marks,
   monuments,
+  chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
   pickups: [],
   garages: [],
   dealers: [],

@@ -1,0 +1,405 @@
+import { GLYPHS, INK, WIDTH_OF_ARROW, type MarkKind } from './mapInk';
+import type { Vec2 } from '../core/geom';
+import { localToWorld } from '../world/building';
+import { isShop } from '../world/shops';
+import type { SurfaceKind, ZoneDef } from '../world/zone';
+
+/** Encuadre: el punto del mundo `x, z` cae en el píxel `px, py` con `scale` píxeles por metro y girado `angle`. */
+export interface MapView {
+  x: number;
+  z: number;
+  px: number;
+  py: number;
+  scale: number;
+  angle: number;
+}
+
+export interface Place extends Vec2 {
+  name: string;
+  kind: MarkKind;
+}
+
+type Ctx = CanvasRenderingContext2D;
+
+/** Giro del plano para que un rumbo quede hacia arriba. */
+export const headingUp = (fx: number, fz: number): number => -Math.PI / 2 - Math.atan2(fz, fx);
+
+export function toScreen(v: MapView, x: number, z: number): [number, number] {
+  const [dx, dz] = [(x - v.x) * v.scale, (z - v.z) * v.scale];
+  const [c, s] = [Math.cos(v.angle), Math.sin(v.angle)];
+  return [v.px + dx * c - dz * s, v.py + dx * s + dz * c];
+}
+
+export function toWorld(v: MapView, px: number, py: number): Vec2 {
+  const [dx, dy] = [(px - v.px) / v.scale, (py - v.py) / v.scale];
+  const [c, s] = [Math.cos(v.angle), Math.sin(v.angle)];
+  return { x: v.x + dx * c + dy * s, z: v.z - dx * s + dy * c };
+}
+
+const SURFACE_INK: Record<SurfaceKind, string> = {
+  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.park, asphalt: INK.road, setts: INK.road,
+};
+
+const SHOP_MARK: Record<string, MarkKind> = { gunshop: 'gunshop', clothes: 'clothes', barber: 'barber', store: 'store', bar: 'bar' };
+
+/** Se dibuja una vez a esta escala para el minimapa. */
+const SHEET_SCALE = 2;
+const MARGIN = 40;
+
+interface Label {
+  name: string;
+  main: boolean;
+  /** Tramos casi rectos donde cabe el nombre: centro, largo y giro. */
+  spots: { x: number; z: number; length: number; angle: number }[];
+}
+
+/** Plano de la zona: dibujo de la ciudad, nombres y sitios. Lo usan el minimapa y el mapa grande. */
+export class CityMap {
+  readonly places: readonly Place[];
+  readonly bounds: ZoneDef['bounds'];
+  private readonly layers: { ink: string; path: Path2D }[] = [];
+  private readonly blocks = new Path2D();
+  private readonly oldBlocks = new Path2D();
+  private readonly walls = new Path2D();
+  private readonly main = new Path2D();
+  private readonly labels: Label[];
+  private readonly squares: readonly (Vec2 & { name: string; r: number })[];
+  private sheet: { canvas: HTMLCanvasElement; x: number; z: number } | null = null;
+  private readonly widths = new Map<string, number>();
+
+  /** Mapa real, con sus fuentes por citar; no la zona inventada. */
+  readonly real: boolean;
+
+  constructor(private readonly zone: ZoneDef) {
+    this.bounds = zone.bounds;
+    this.real = zone.chart !== undefined;
+    const trace = (path: Path2D, poly: readonly Vec2[]): void => {
+      poly.forEach((p, i) => (i ? path.lineTo(p.x, p.z) : path.moveTo(p.x, p.z)));
+      path.closePath();
+    };
+    // Gana el último pavimento: se agrupan solo los seguidos del mismo color.
+    for (const { kind, poly } of zone.surfaces) {
+      const ink = SURFACE_INK[kind];
+      let layer = this.layers[this.layers.length - 1];
+      if (layer?.ink !== ink) this.layers.push(layer = { ink, path: new Path2D() });
+      // Todos con el mismo sentido: si no, dos pavimentos solapados se restan.
+      const area = poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0);
+      trace(layer.path, area < 0 ? [...poly].reverse() : poly);
+    }
+    for (const b of zone.blocks) trace(b.flats?.style ? this.oldBlocks : this.blocks, b.poly);
+    for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) trace(this.blocks, [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
+    for (const w of zone.walls) {
+      this.walls.moveTo(w.a.x, w.a.z);
+      this.walls.lineTo(w.b.x, w.b.z);
+    }
+    for (const s of zone.chart?.streets ?? []) if (s.main) for (const line of s.lines) for (let i = 0; i < line.length; i += 2) this.main[i ? 'lineTo' : 'moveTo'](line[i]!, line[i + 1]!);
+    this.labels = (zone.chart?.streets ?? []).map((s) => ({ name: short(s.name), main: s.main, spots: s.lines.flatMap(straights) }));
+    this.squares = (zone.chart?.squares ?? []).map((s) => ({ ...s, name: s.name.replace(/^Calle /, 'C. ') }));
+    this.places = [
+      ...zone.buildings.flatMap((b): Place[] => {
+        const kind = SHOP_MARK[b.kind ?? ''];
+        if (!kind) return [];
+        const at = localToWorld(b, b.x0 + b.w / 2, b.z0 + b.d + 0.6);
+        return [{ name: titled(b.name ?? 'Comercio'), kind, x: at.x, z: at.z }];
+      }),
+      ...zone.garages.map((g): Place => ({ name: 'Taller', kind: 'garage', x: g.bay.x, z: g.bay.z })),
+      ...zone.dealers.map((d): Place => ({ name: 'Concesionario', kind: 'garage', x: d.desk.x, z: d.desk.z })),
+      ...(zone.chart?.sights ?? []).map((s): Place => ({ name: s.name, kind: s.kind as MarkKind, x: s.x, z: s.z })),
+    ];
+  }
+
+  /** Calle o plaza en la que está un punto. */
+  streetAt(x: number, z: number): string | null {
+    const { chart } = this.zone;
+    if (!chart) return null;
+    const square = chart.squares.filter((s) => Math.hypot(s.x - x, s.z - z) < s.r * 0.95).sort((a, b) => a.r - b.r)[0];
+    if (square) return square.name;
+    let best: string | null = null;
+    let near = 26;
+    for (const s of chart.streets) for (const line of s.lines) {
+      for (let i = 2; i < line.length; i += 2) {
+        const [ax, az, bx, bz] = [line[i - 2]!, line[i - 1]!, line[i]!, line[i + 1]!];
+        const [dx, dz] = [bx - ax, bz - az];
+        const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+        const off = Math.hypot(x - ax - dx * t, z - az - dz * t);
+        if (off < near) [near, best] = [off, s.name];
+      }
+    }
+    return best;
+  }
+
+  /** La ciudad sin rótulos. */
+  paint(ctx: Ctx, view: MapView, width: number, height: number, ratio: number): void {
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.fillStyle = INK.outside;
+    ctx.fillRect(0, 0, width, height);
+    this.enter(ctx, view);
+    this.drawCity(ctx, view.scale);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  /** Lo mismo a partir del dibujo ya hecho: barato para cada fotograma. */
+  stamp(ctx: Ctx, view: MapView, width: number, height: number, ratio: number, sky = false): void {
+    const sheet = this.sheet ??= this.makeSheet();
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    // En pleno vuelo, fuera de la ciudad se ve el cielo.
+    if (sky) ctx.clearRect(0, 0, width, height);
+    else {
+      ctx.fillStyle = INK.outside;
+      ctx.fillRect(0, 0, width, height);
+    }
+    this.enter(ctx, view);
+    ctx.drawImage(sheet.canvas, sheet.x, sheet.z, sheet.canvas.width / SHEET_SCALE, sheet.canvas.height / SHEET_SCALE);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  private makeSheet(): { canvas: HTMLCanvasElement; x: number; z: number } {
+    const { x0, z0, x1, z1 } = this.bounds;
+    const canvas = document.createElement('canvas');
+    canvas.width = (x1 - x0 + MARGIN * 2) * SHEET_SCALE;
+    canvas.height = (z1 - z0 + MARGIN * 2) * SHEET_SCALE;
+    const ctx = canvas.getContext('2d')!;
+    ctx.setTransform(SHEET_SCALE, 0, 0, SHEET_SCALE, (MARGIN - x0) * SHEET_SCALE, (MARGIN - z0) * SHEET_SCALE);
+    this.drawCity(ctx, SHEET_SCALE);
+    return { canvas, x: x0 - MARGIN, z: z0 - MARGIN };
+  }
+
+  private enter(ctx: Ctx, v: MapView): void {
+    ctx.translate(v.px, v.py);
+    ctx.rotate(v.angle);
+    ctx.scale(v.scale, v.scale);
+    ctx.translate(-v.x, -v.z);
+  }
+
+  private drawCity(ctx: Ctx, scale: number): void {
+    ctx.save();
+    ctx.beginPath();
+    const { x0, z0, x1, z1 } = this.bounds;
+    ctx.rect(x0 - 24, z0 - 24, x1 - x0 + 48, z1 - z0 + 48);
+    ctx.clip();
+    for (const { ink, path } of this.layers) {
+      ctx.fillStyle = ink;
+      ctx.fill(path);
+    }
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = INK.main;
+    ctx.lineWidth = Math.max(5, 3 / scale);
+    ctx.stroke(this.main);
+    // Una sombra corta despega los edificios del suelo.
+    ctx.save();
+    ctx.translate(1.3, 1.6);
+    ctx.fillStyle = INK.shadow;
+    ctx.fill(this.blocks);
+    ctx.fill(this.oldBlocks);
+    ctx.restore();
+    ctx.lineWidth = Math.max(0.35, 0.6 / scale);
+    ctx.strokeStyle = INK.edge;
+    ctx.fillStyle = INK.block;
+    ctx.fill(this.blocks);
+    ctx.stroke(this.blocks);
+    ctx.fillStyle = INK.old;
+    ctx.fill(this.oldBlocks);
+    ctx.stroke(this.oldBlocks);
+    ctx.strokeStyle = INK.wall;
+    ctx.lineWidth = Math.max(0.6, 0.8 / scale);
+    ctx.stroke(this.walls);
+    ctx.restore();
+  }
+
+  /** Nombres de calles y plazas donde caben, sin pisarse. */
+  names(ctx: Ctx, view: MapView, width: number, height: number, alpha: number, taken: DOMRectReadOnly[]): void {
+    if (alpha <= 0) return;
+    const size = Math.min(15, 10.5 + view.scale * 0.9);
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const free = (x: number, y: number, w: number, h: number): boolean => {
+      const box = new DOMRectReadOnly(x - w / 2, y - h / 2, w, h);
+      if (taken.some((t) => box.left < t.right && box.right > t.left && box.top < t.bottom && box.bottom > t.top)) return false;
+      taken.push(box);
+      return true;
+    };
+    const write = (text: string, x: number, y: number, angle: number, ink: string): void => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = INK.halo;
+      ctx.strokeText(text, 0, 0);
+      ctx.fillStyle = ink;
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+    ctx.font = `600 ${size + 1.5}px ${INK.font}`;
+    for (const s of this.squares) {
+      const [x, y] = toScreen(view, s.x, s.z);
+      if (s.r * view.scale < 17 || x < -80 || y < -20 || x > width + 80 || y > height + 20) continue;
+      if (free(x, y, this.measure(ctx, s.name, size + 1.5) + 8, size + 8)) write(s.name, x, y, 0, INK.square);
+    }
+    for (const main of [true, false]) {
+      ctx.font = `${main ? 600 : 400} ${size}px ${INK.font}`;
+      for (const label of this.labels) {
+        if (label.main !== main) continue;
+        const long = this.measure(ctx, label.name, size) + 10;
+        const placed: [number, number][] = [];
+        for (const s of label.spots) {
+          if (s.length * view.scale < long) continue;
+          const [x, y] = toScreen(view, s.x, s.z);
+          if (x < -60 || y < -60 || x > width + 60 || y > height + 60 || placed.some(([a, b]) => Math.hypot(a - x, b - y) < 340)) continue;
+          let angle = s.angle + view.angle;
+          angle -= Math.PI * Math.round(angle / Math.PI);
+          const [c, n] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+          if (!free(x, y, long * c + size * n, long * n + size * c)) continue;
+          write(label.name, x, y, angle, main ? INK.name : INK.lane);
+          placed.push([x, y]);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private measure(ctx: Ctx, text: string, size: number): number {
+    // El ancho crece con el cuerpo: se mide una vez.
+    const known = this.widths.get(text);
+    if (known) return known * size;
+    const unit = ctx.measureText(text).width / size;
+    this.widths.set(text, unit);
+    return unit * size;
+  }
+}
+
+/** Partes casi rectas de una calle, de mayor a menor. */
+function straights(line: readonly number[]): Label['spots'] {
+  const out: Label['spots'] = [];
+  let start = 0;
+  const add = (end: number): void => {
+    const [ax, az, bx, bz] = [line[start]!, line[start + 1]!, line[end]!, line[end + 1]!];
+    out.push({ x: (ax + bx) / 2, z: (az + bz) / 2, length: Math.hypot(bx - ax, bz - az), angle: Math.atan2(bz - az, bx - ax) });
+  };
+  for (let i = 4; i < line.length; i += 2) {
+    const [sx, sz] = [line[start]!, line[start + 1]!];
+    // Hasta que algún punto intermedio se separa de la cuerda.
+    const [dx, dz] = [line[i]! - sx, line[i + 1]! - sz];
+    const long = Math.hypot(dx, dz) || 1;
+    let bent = false;
+    for (let k = start + 2; k < i && !bent; k += 2) bent = Math.abs((line[k]! - sx) * dz - (line[k + 1]! - sz) * dx) / long > 3;
+    if (!bent) continue;
+    add(i - 2);
+    start = i - 2;
+  }
+  add(line.length - 2);
+  return out.sort((a, b) => b.length - a.length);
+}
+
+/** Como en los planos: «C. Pintores», «Av. de España». */
+const short = (name: string): string => name.replace(/^Calle /, 'C. ').replace(/^Avenida/, 'Av.').replace(/^Plaza /, 'Pza. ');
+
+/** De rótulo en mayúsculas a nombre: «BAR LA CIGÜEÑA» → «Bar La Cigüeña». */
+function titled(name: string): string {
+  return name.toLocaleLowerCase('es').replace(/(^|\s)\p{L}/gu, (c) => c.toLocaleUpperCase('es')).replace(/ (De|Y|Del) /g, (w) => w.toLocaleLowerCase('es'));
+}
+
+/** Recorrido: funda oscura y trazo vivo; a puntos lo que se anda. `part` lo dibuja solo hasta ahí. */
+export function drawRoute(ctx: Ctx, view: MapView, points: readonly Vec2[], drive: { from: number; to: number } | null, width: number, ink: string = INK.route, part = 1): void {
+  if (points.length < 2) return;
+  const spots = points.map((p) => toScreen(view, p.x, p.z));
+  let total = 0;
+  const upTo = spots.map((p, i) => (total += i ? Math.hypot(p[0] - spots[i - 1]![0], p[1] - spots[i - 1]![1]) : 0));
+  const limit = total * part;
+  const run = (from: number, to: number, dotted: boolean): void => {
+    if (to <= from || upTo[from]! >= limit) return;
+    ctx.beginPath();
+    ctx.moveTo(...spots[from]!);
+    for (let i = from + 1; i <= to; i += 1) {
+      if (upTo[i]! <= limit) {
+        ctx.lineTo(...spots[i]!);
+        continue;
+      }
+      const t = (limit - upTo[i - 1]!) / (upTo[i]! - upTo[i - 1]! || 1);
+      ctx.lineTo(spots[i - 1]![0] + (spots[i]![0] - spots[i - 1]![0]) * t, spots[i - 1]![1] + (spots[i]![1] - spots[i - 1]![1]) * t);
+      break;
+    }
+    ctx.setLineDash([]);
+    if (dotted) ctx.setLineDash([0.01, width * 1.75]);
+    ctx.strokeStyle = INK.casing;
+    ctx.lineWidth = width + 3;
+    ctx.stroke();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = dotted ? width * 1.05 : width;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const last = points.length - 1;
+  if (!drive) run(0, last, true);
+  else {
+    run(0, drive.from, true);
+    run(drive.to, last, true);
+    run(drive.from, drive.to, false);
+  }
+}
+
+/** Chapa redonda con su dibujo. */
+export function drawMark(ctx: Ctx, kind: MarkKind, x: number, y: number, size: number, lit = false): void {
+  const { ink, back, path } = GLYPHS[kind];
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
+  ctx.fillStyle = lit ? INK.route : back;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = INK.casing;
+  ctx.stroke();
+  const k = (size * 0.62) / 24;
+  ctx.scale(k, k);
+  ctx.translate(-12, -12);
+  ctx.fillStyle = lit ? INK.casing : ink;
+  ctx.fill(path, 'evenodd');
+  ctx.restore();
+}
+
+/** Punta de flecha del jugador; `angle` 0 apunta hacia arriba. */
+export function drawArrow(ctx: Ctx, x: number, y: number, angle: number, size = WIDTH_OF_ARROW): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.beginPath();
+  ctx.moveTo(0, -size * 0.62);
+  ctx.lineTo(size * 0.46, size * 0.48);
+  ctx.lineTo(0, size * 0.22);
+  ctx.lineTo(-size * 0.46, size * 0.48);
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = INK.casing;
+  ctx.stroke();
+  ctx.fillStyle = INK.me;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Banderín del destino, clavado en su punto. */
+export function drawPin(ctx: Ctx, x: number, y: number, size: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-size * 0.12, -size * 0.36, -size * 0.42, -size * 0.45, -size * 0.42, -size * 0.8);
+  ctx.arc(0, -size * 0.8, size * 0.42, Math.PI, 0);
+  ctx.bezierCurveTo(size * 0.42, -size * 0.45, size * 0.12, -size * 0.36, 0, 0);
+  ctx.closePath();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = INK.casing;
+  ctx.fillStyle = INK.route;
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, -size * 0.8, size * 0.15, 0, Math.PI * 2);
+  ctx.fillStyle = INK.casing;
+  ctx.fill();
+  ctx.restore();
+}

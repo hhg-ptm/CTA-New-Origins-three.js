@@ -3,7 +3,7 @@ export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
   | 'use' | 'rob' | 'greet' | 'ask' | 'provoke'
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
-  | 'sound' | 'debug' | 'later' | 'home';
+  | 'map' | 'sound' | 'debug' | 'later' | 'home';
 
 export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Juego';
 
@@ -35,7 +35,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'slot3', label: 'Arma 3', group: 'Armas', code: 'Digit3' },
   { id: 'slot4', label: 'Arma 4', group: 'Armas', code: 'Digit4' },
   { id: 'holster', label: 'Guardar el arma', group: 'Armas', code: 'Digit0' },
-  { id: 'sound', label: 'Quitar o poner el sonido', group: 'Juego', code: 'KeyM' },
+  { id: 'map', label: 'Abrir el mapa', group: 'Juego', code: 'KeyM' },
+  { id: 'sound', label: 'Quitar o poner el sonido', group: 'Juego', code: 'KeyN' },
   { id: 'debug', label: 'Contador de rendimiento', group: 'Juego', code: 'F3' },
   { id: 'later', label: 'Adelantar 3 horas', group: 'Juego', code: 'KeyT' },
   { id: 'home', label: 'Volver al inicio', group: 'Juego', code: 'KeyP' },
@@ -69,6 +70,8 @@ export class Bindings {
         const code = saved[id];
         if (typeof code === 'string' && !RESERVED.has(code)) this.codes.set(id, code);
       }
+      // Teclas guardadas antes de que existiera el mapa: la M era el sonido.
+      if (!('map' in saved) && saved.sound === 'KeyM') this.codes.set('sound', 'KeyN');
       // Guardadas a mano o de otra versión: nunca dos acciones en la misma tecla.
       if (new Set(this.codes.values()).size < ACTIONS.length) this.reset(false);
     } catch {

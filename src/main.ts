@@ -83,6 +83,10 @@ import { GOODS_ON_SALE, type Good } from './game/goods';
 import { Bindings, type Action } from './ui/bindings';
 import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
+import { CityMap } from './ui/cityMap';
+import { MapScreen } from './ui/mapScreen';
+import { Minimap, type MapNow } from './ui/minimap';
+import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
 import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
@@ -109,10 +113,8 @@ function element(id: string): HTMLElement {
 }
 
 const ui = element('ui');
-const hud = new Hud();
 /** Medidas de rendimiento, con su propia tecla. */
 const debugPanel = h('div.debug', { hidden: true });
-ui.append(hud.root, debugPanel);
 const reticle = new Reticle(element('reticle'));
 
 // ------------------------------------------------------------------ renderer
@@ -205,6 +207,13 @@ cycle.update(0);
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
 const world = new World(new Materials(), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
+const cityMap = new CityMap(world.zone);
+const minimap = new Minimap(cityMap);
+const hud = new Hud(minimap.root);
+ui.append(hud.root, debugPanel);
+const wayfinder = new Wayfinder(roadGraph(world.zone.roads), world.zone.chart ? footGraph(world.zone.chart.foot.nodes, world.zone.chart.foot.links) : null);
+/** Ruta marcada en el mapa. */
+const guide = new Guide(wayfinder);
 /** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
 const halos = world.zone.lamps.map((at) => {
@@ -1545,7 +1554,37 @@ const menu = new PauseMenu(bindings, {
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
 });
-ui.append(wheel.root, shopUi.root, menu.root);
+/** Lo que se ve en los dos mapas en este momento. */
+function mapNow(): MapNow {
+  const { x, z } = player.position;
+  const up = is3d() ? view.forward : iso.basis.forward;
+  const driving = vehicle.occupied ? vehicle : myBus;
+  return {
+    me: { x, z }, up: { x: up.x, z: up.z },
+    facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
+    speed: driving ? Math.abs(driving.speed) : 0,
+    cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
+    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police'), ...patrols.units.filter(({ t }) => t.driver !== null).map(({ t }) => t.car)] : [],
+    target: guide.target, route: guide.ahead, metres: guide.metres,
+  };
+}
+const mapScreen = new MapScreen(cityMap, {
+  plans(target) {
+    const now = mapNow();
+    const drives = wayfinder.drives(now.me, target, vehicle.occupied ? now.facing : undefined);
+    if (vehicle.occupied) return drives;
+    // Lo cercano se hace a pie; para lo demás, primero la carretera.
+    const walk = wayfinder.walk(now.me, target);
+    return walk.metres < 350 ? [walk, ...drives] : [...drives, walk];
+  },
+  follow: (plan, target) => guide.follow(plan, target, vehicle.occupied),
+  clear: () => guide.clear(),
+  now: mapNow,
+  corner: () => minimap.pose,
+  keyName: () => bindings.name('map'),
+  closed: releaseInput,
+});
+ui.append(wheel.root, shopUi.root, mapScreen.root, menu.root);
 function applySharpness(): void {
   renderer.setPixelRatio(settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1);
 }
@@ -1597,12 +1636,13 @@ function releaseInput(): void {
 }
 
 function dialogOpen(): boolean {
-  return shopUi.open || menu.open || wheel.open;
+  return shopUi.open || menu.open || wheel.open || mapScreen.pausing;
 }
 
 function closeDialog(): void {
   shopUi.close();
   menu.close();
+  mapScreen.close();
   wheel.close();
 }
 
@@ -2485,6 +2525,11 @@ const PRESS: Partial<Record<Action, () => void>> = {
   slot3: () => selectWeaponSlot(2),
   slot4: () => selectWeaponSlot(3),
   holster: () => selectWeaponSlot(-1),
+  map() {
+    if (downFor >= 0) return;
+    releaseInput();
+    mapScreen.show();
+  },
   sound: () => notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400),
   debug: () => { debugPanel.hidden = !debugPanel.hidden; },
   later: skipHours,
@@ -2496,6 +2541,7 @@ window.addEventListener('keydown', (event) => {
   if (action || dialogOpen()) event.preventDefault();
   if (event.repeat && !shopUi.open) return;
   if (menu.open) menu.key(event.code);
+  else if (mapScreen.pausing) mapScreen.key(event.code, action === 'map');
   else if (shopUi.open) shopUi.key(event.code);
   else if (wheel.open) {
     if (event.code === 'Escape') wheel.close();
@@ -2512,6 +2558,7 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => {
   keys.delete(event.code);
+  mapScreen.release(event.code);
   if (wheel.open && bindings.actionOf(event.code) === 'wheel') closeWheel();
 });
 
@@ -2594,7 +2641,7 @@ function frame(): void {
   const dt = Math.min((now - clock.last) / 1000, 0.05);
   clock.last = now;
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
-  profiler.frame(() => { if (!menu.open) step(wheel.open ? dt * 0.2 : dt, now); }, draw);
+  profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
   requestAnimationFrame(frame);
 }
 
@@ -2824,6 +2871,9 @@ function step(dt: number, now: number): void {
   } else if (npcInShadow || moving.length > 0 || shifted) shade.stir();
 
   spotted = watch.seen;
+  const chart = mapNow();
+  if (guide.update(dt, chart.me, vehicle.occupied, chart.facing)) notify('Has llegado a tu destino.', 2600);
+  minimap.draw(chart, dt);
   frames += 1;
   if (now - hudAt > 120) {
     fps += (frames / ((now - hudAt) / 1000) - fps) * (fps === 0 ? 1 : 0.3);
@@ -2878,6 +2928,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
 }
 
 function updateHud(inside: boolean): void {
+  minimap.label(mapNow());
   const px = player.position.x;
   const pz = player.position.z;
   const owned = arsenal.equipped(inventory);
@@ -2930,6 +2981,8 @@ interface CtaApi {
   /** Mide fotogramas reales: lógica, dibujo y gráfica por separado. */
   profile(frames?: number): Promise<Profile>;
   readonly scene: THREE.Scene;
+  readonly map: MapScreen;
+  readonly guide: Guide;
   readonly renderer: THREE.WebGLRenderer;
   advance(steps?: number, dtMs?: number): void;
   drive(x: number, z: number, steps?: number): void;
@@ -2986,7 +3039,7 @@ interface CtaApi {
     money: number;
     heat: number;
     wanted: number;
-    dialog: 'closed' | 'shop' | 'menu' | 'wheel';
+    dialog: 'map' | 'closed' | 'shop' | 'menu' | 'wheel';
     parties: { kind: string; members: number[]; landed: number; balls: number }[];
     fugitive: number | null;
     pickups: string[];
@@ -3014,6 +3067,8 @@ interface CtaApi {
 }
 
 const api: CtaApi = {
+  map: mapScreen,
+  guide,
   ready: true,
   scene,
   renderer,
@@ -3196,7 +3251,7 @@ const api: CtaApi = {
       own: ownCars.map(({ car, name }) => ({ name, x: car.x, z: car.z, kind: car.kind, tuning: car.tuning, health: car.health })),
       heat: crime.heat,
       wanted: crime.wantedLevel,
-      dialog: shopUi.open ? 'shop' : menu.open ? 'menu' : wheel.open ? 'wheel' : 'closed',
+      dialog: mapScreen.pausing ? 'map' : shopUi.open ? 'shop' : menu.open ? 'menu' : wheel.open ? 'wheel' : 'closed',
       parties: crowd.parties.map((q) => ({ kind: q.def.kind, members: q.members.flatMap((m) => (m ? [m.self.id] : [])), landed: q.members.filter((m) => m?.landed).length, balls: q.balls.length })),
       fugitive: crowd.fugitive?.id ?? null,
       pickups: world.weaponPickups.filter((p) => !pickedPickups.has(p.id)).map((p) => p.id),

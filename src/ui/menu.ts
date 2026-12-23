@@ -23,6 +23,7 @@ const MOUSE = [
   ['Botón central', 'Arrastrar para girar la cámara'], ['Rueda', 'Acercar o alejar'],
 ] as const;
 const HELP = [
+  ['Mapa', 'Ábrelo y haz clic en cualquier sitio, o elígelo en la lista, para marcar el destino. Escoge entre las rutas en coche y a pie: la verás en el minimapa y se rehace sola si te desvías.'],
   ['Tiendas', 'Entra y usa el mostrador. En la armería hay armas con licencia; en el ultramarinos y el bar, algo para recuperarte.'],
   ['Robar', 'Por la espalda y sin arma, un bolsillo casi nunca se entera. Con un arma en la mano puedes atracar a alguien o vaciar la caja de un comercio, pero saltará la alarma.'],
   ['Ladrones', 'A veces dan un tirón a un vecino, o a ti. Si alcanzas al ladrón suelta el botín: devuélvelo saludando a su dueño y te lo agradecerá, o quédatelo.'],
