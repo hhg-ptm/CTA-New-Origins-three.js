@@ -28,6 +28,11 @@ export interface PaintSpot {
 
 export class Paintwork {
   readonly material: THREE.MeshStandardMaterial;
+  /** Lo mismo con luz propia, para los interiores que se ven tras un escaparate: local abierto y cerrado. */
+  readonly bright: THREE.MeshStandardMaterial;
+  readonly dark: THREE.MeshStandardMaterial;
+  readonly lit = { value: 0.3 };
+  readonly dim = { value: 0.05 };
   private readonly layers: PaintedKind[];
   private readonly coats = new WeakMap<THREE.Material, Coat>();
 
@@ -38,11 +43,12 @@ export class Paintwork {
     const bumps = stack(sheets.map((sheet) => sheet.normalMap));
     const scales = sheets.map((sheet) => 1 / sheet.tile);
     const means = this.layers.map((kind) => WEATHERED[kind] ?? 1);
-    this.material = new THREE.MeshStandardMaterial({ name: '', vertexColors: true });
-    this.material.customProgramCacheKey = () => 'paintwork';
-    this.material.onBeforeCompile = (shader) => {
+    const paint = (glow: THREE.IUniform<number>): THREE.MeshStandardMaterial => {
+      const material = new THREE.MeshStandardMaterial({ name: '', vertexColors: true });
+      material.customProgramCacheKey = () => 'paintwork';
+      material.onBeforeCompile = (shader) => {
       mist(shader);
-      Object.assign(shader.uniforms, { uPaints: { value: paints }, uBumps: { value: bumps }, uScales: { value: scales }, uMeans: { value: means } });
+      Object.assign(shader.uniforms, { uPaints: { value: paints }, uBumps: { value: bumps }, uScales: { value: scales }, uMeans: { value: means }, uGlow: glow });
       const count = this.layers.length;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
@@ -63,6 +69,7 @@ vFinish = coat.yzw;
 vLayer = vec2(float(layer), damped * uMeans[layer]);`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
+uniform float uGlow;
 uniform highp sampler2DArray uPaints;
 uniform highp sampler2DArray uBumps;
 varying vec2 vMetres;
@@ -102,8 +109,14 @@ if (vLayer.y > 0.1) {
         .replace('#include <normal_fragment_maps>', `
 vec3 bump = texture(uBumps, vec3(vPaintUv, sheet)).xyz * 2.0 - 1.0;
 bump.xy *= vFinish.z;
-normal = normalize(paintFrame(-vViewPosition, normal, vPaintUv) * bump);`);
+normal = normalize(paintFrame(-vViewPosition, normal, vPaintUv) * bump);`)
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * uGlow;');
+      };
+      return material;
     };
+    this.material = paint({ value: 0 });
+    this.bright = paint(this.lit);
+    this.dark = paint(this.dim);
   }
 
   /** Apunta que ese material se puede fundir con los demás. */
@@ -115,6 +128,11 @@ normal = normalize(paintFrame(-vViewPosition, normal, vPaintUv) * bump);`);
   /** Lo que brilla o cambia por su cuenta va aparte. */
   exclude(material: THREE.Material): void {
     this.coats.delete(material);
+  }
+
+  /** ¿Es el material común, en cualquiera de sus luces? */
+  owns(material: THREE.Material): boolean {
+    return material === this.material || material === this.bright || material === this.dark;
   }
 
   covers(material: THREE.Material): boolean {

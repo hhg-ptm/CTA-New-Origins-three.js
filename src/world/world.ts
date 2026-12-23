@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
 import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
@@ -250,6 +251,11 @@ export class World implements CollisionWorld {
     this.near.clear();
     this.forget(x, z);
     return true;
+  }
+
+  /** Locales con interior a la vista en los trozos activos. */
+  localRooms(): LocalRoom[] {
+    return this.active.flatMap((c) => c.occluders.flatMap((o) => (o instanceof Block ? o.rooms : [])));
   }
 
   activeChunkCount(): number {

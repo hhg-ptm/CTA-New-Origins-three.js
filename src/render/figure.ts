@@ -109,8 +109,10 @@ function figureMaterial(look: Outfit, map: THREE.Texture | null, body: THREE.Obj
   const uniforms = {
     ...patternUniforms(look.pattern, look.skin),
     ...faceUniforms(look.face, body),
+    uLit: { value: 0 },
     uCloth: { value: look.pattern ? PATTERNS[look.pattern.kind] : 0 },
   };
+  material.userData.lit = uniforms.uLit;
   material.customProgramCacheKey = () => 'figure';
   material.onBeforeCompile = (shader) => {
     mist(shader);
@@ -122,6 +124,7 @@ function figureMaterial(look: Outfit, map: THREE.Texture | null, body: THREE.Obj
       .replace('#include <common>', `#include <common>
 varying vec3 vRest;
 varying vec4 vTrait;
+uniform float uLit;
 uniform int uCloth;
 uniform vec3 uSkin;
 uniform vec3 uTintB;
@@ -147,6 +150,7 @@ if (part == ${PART.face}) {
 ${FACE_PAINT}
 }`)
       .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * uLit;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vTrait.x;');
   };
   return material;

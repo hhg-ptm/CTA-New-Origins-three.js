@@ -96,6 +96,7 @@ import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { BAY_REACH } from './world/premises';
 import { Profiler, type Profile } from './render/profiler';
+import { ShopLife } from './game/shopLife';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
@@ -582,6 +583,7 @@ if (zebras?.length) {
   });
 }
 const npcView = new NpcView(mats, world);
+const shopLife = new ShopLife(mats);
 scene.add(npcView.root);
 const pickedPickups = new Set<string>();
 const pickupViews = new Map<string, THREE.Group>();
@@ -2940,7 +2942,8 @@ function step(dt: number, now: number): void {
   }
 
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
-  npcView.sync(everyone, dt, activeCamera().quaternion);
+  shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, 2);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
   bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
     if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);

@@ -107,6 +107,8 @@ interface NpcVisual {
   /** Subiendo (`way` 1) o bajando (−1) de un coche: desde o hacia un punto de la calle. */
   ride?: { way: 1 | -1; p: number; car: Vehicle; mate: boolean; x: number; y: number; z: number; yaw: number } | undefined;
   /** Brazos y pistola de los agentes. */
+  /** Luz propia de la figura. */
+  lit?: { value: number } | undefined;
   armed?: { hold: Hold; holder: THREE.Group; shots: number; reloads: number; hand: THREE.SkinnedMesh | null; open: THREE.BufferGeometry | null };
 }
 
@@ -148,7 +150,8 @@ export class NpcView {
     dressFigure(body, look);
     // Los agentes cierran las manos sobre la pistola: van aparte.
     // La mochila también: se la quitan para sentarse.
-    fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
+    const figure = fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
+    visual.lit = (figure?.material as THREE.Material | undefined)?.userData.lit as { value: number } | undefined;
     visual.pack = Rucksack.of(body, this.root);
     if (agent.unload || agent.aboard?.sit) visual.pack?.settle(agent.aboard ? 'lap' : 'floor');
     body.traverse((node) => {
@@ -509,6 +512,7 @@ export class NpcView {
         visual.pack?.hide(true);
         continue;
       }
+      if (visual.lit) visual.lit.value = agent.lit ?? 0;
       this.express(visual, agent, dt);
       if (agent.seat && agent.aboard) {
         this.passenger(visual, agent, agent.aboard, dt);

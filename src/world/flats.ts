@@ -6,7 +6,7 @@ import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
 import { dressLocal, overLocal, spansOf } from './locals';
 import { doorway, footing, plinth, type Ground } from './slope';
-import type { BlockDef, FlatsDef } from './zone';
+import type { BlockDef, FlatsDef, LocalDef } from './zone';
 
 /** Alto de la planta baja comercial y de cada piso. */
 export const GROUND_M = 3.7;
@@ -33,7 +33,7 @@ export function edgeFrame(poly: readonly Vec2[], i: number): { origin: Vec2; alo
 }
 
 /** Fachadas de un bloque de pisos: bajos comerciales, ventanas con persiana, terrazas y toldos. */
-export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, ground: Ground): void {
+export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, ground: Ground, open: ReadonlySet<LocalDef> = new Set()): void {
   const rnd = mulberry32(def.id * 131);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
   const quads = new Quads();
@@ -69,7 +69,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
       const clear = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p + 0.01 || x0 >= q - 0.01);
       plinth(quads, cladding, 0, len, foot, 0.45, 0.05, taken);
       const ceiling = flats.base + GROUND_M;
-      for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ceiling, local);
+      for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ceiling, local, open.has(local));
       quads.box(trim, -0.05, len + 0.05, flats.base + GROUND_M - 0.2, flats.base + GROUND_M, 0.14);
       if (flats.civic) {
         // Vestíbulo acristalado entre pilares, sin comercios.

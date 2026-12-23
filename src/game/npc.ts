@@ -97,6 +97,8 @@ export interface NpcAgent {
   bag?: boolean;
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
+  /** Luz del local en el que está, si se le ve tras un escaparate. */
+  lit?: number;
   /** Segundos desde que cayó. */
   dead: number;
 }

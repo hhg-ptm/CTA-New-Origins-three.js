@@ -326,7 +326,10 @@ ortográfica) ya no existe.
 - 192 locales en su sitio real (bancos, bares, farmacias, supermercados, hoteles…): el sitio y el tipo salen de
   OpenStreetMap y el nombre es inventado (`tools/locales.mjs`). Rótulo, colores y toldo según el negocio en
   `src/world/locals.ts`; los textos comparten unas pocas láminas (`src/render/localSigns.ts`).
-- Son fachadas: solo se entra en los comercios de siempre. En el mapa se buscan por nombre.
+- 156 tienen interior a la vista tras la luna: muebles según el negocio (`src/world/localRooms.ts`) y dependientes y clientes con
+  horario (`src/game/shopLife.ts`). Se montan a 40 m y se sueltan a 56; dentro se ven como mucho 14 personas a la vez. Fuera de
+  hora quedan a oscuras y vacíos. Los otros 36 siguen con la luna opaca: detrás no hay sitio o la calle tiene demasiada cuesta.
+- No se entra en ellos: solo en los comercios de siempre. En el mapa se buscan por nombre.
 - Solo están los negocios que constan en OpenStreetMap; el resto de bajos sigue con rótulo sin letras. Faltan dos quioscos.
 - Los pasos de peatones que caían en la boca de un cruce se corren por su calle hasta quedar a escuadra (37); uno, sin
   sitio, se quitó.
@@ -389,7 +392,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-220 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+224 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

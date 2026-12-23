@@ -51,6 +51,8 @@ export class Materials {
   /** Material común de las mallas fundidas. */
   readonly paintwork: Paintwork;
   readonly glass: THREE.MeshStandardMaterial;
+  /** Luna de escaparate: casi todo se ve a través. */
+  readonly pane: THREE.MeshStandardMaterial;
   readonly silhouette: THREE.MeshBasicMaterial;
   readonly outline: THREE.LineBasicMaterial;
   /** Visillos: de noche dejan pasar la luz de dentro. */
@@ -68,6 +70,7 @@ export class Materials {
       opacity: 0.42,
       envMapIntensity: 2.4,
     });
+    this.pane = new THREE.MeshStandardMaterial({ color: 0x9fb8c0, roughness: 0.06, metalness: 0.2, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6 });
     this.curtain = this.make('cloth', 0xe9dfca, 0.95);
     this.curtain.side = THREE.DoubleSide;
     this.curtain.emissive.set(0xffa64d);

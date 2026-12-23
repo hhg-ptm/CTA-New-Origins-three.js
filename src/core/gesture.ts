@@ -3,7 +3,7 @@ import type { BoneName } from './gait';
 /** Postura o gesto que se superpone a estar de pie o andar. */
 export type Gesture =
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
-  | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella'
+  | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'pick' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella'
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips' | 'huddle';
 
@@ -229,6 +229,11 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
     case 'reach': {
       const u = 0.5 - 0.5 * Math.cos(t * 2.1);
       return { drop: 0, bones: { ArmLeft: [2.9 * u, 0, 0.12 + 0.2 * u], ArmRight: [2.9 * u, 0, -0.12 - 0.2 * u], ElbowLeft: [0.12, 0, 0], ElbowRight: [0.12, 0, 0], HeadPivot: [0.14 * u, 0, 0], TorsoPivot: [0.05 * u, 0, 0] } };
+    }
+    case 'pick': {
+      // Alarga un brazo a la balda, coge algo y se lo acerca para mirarlo.
+      const u = 0.5 - 0.5 * Math.cos(t * 1.3);
+      return { drop: 0, bones: { ArmRight: [0.55 + 0.95 * u, 0, -0.05], ElbowRight: [1.35 - 1.2 * u, 0, 0], ArmLeft: [0.1, 0, 0.06], ElbowLeft: [0.25, 0, 0], TorsoPivot: [-0.05 - 0.07 * u, 0.12 * u, 0], HeadPivot: [-0.2 + 0.18 * u, 0.1 * u, 0] } };
     }
     case 'twist': {
       const u = Math.sin(t * 2.1);

@@ -6,7 +6,7 @@ import { edgeFrame } from './flats';
 import { Quads } from './quads';
 import { arcadeBoard, dressLocal, overLocal, spansOf } from './locals';
 import { above, doorway, footing, plinth, type Footing, type Ground } from './slope';
-import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
+import type { BlockDef, Crown, FlatsDef, LocalDef, OldStyle } from './zone';
 
 /**
  * El casco viejo: casas de cal y piedra con balcón de forja y tejado de teja,
@@ -15,6 +15,8 @@ import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
 
 /** Alto de la planta baja y de cada piso, por estilo. */
 const STOREYS: Partial<Record<OldStyle, readonly [number, number]>> = { old: [3.4, 3.1], white: [3, 2.7], manor: [4.4, 3.9], palace: [4.2, 3.8], townhall: [5.6, 4.6], theatre: [6, 5] };
+/** Techo de la planta baja, hasta donde pueden subir los locales. */
+export const groundCeiling = (flats: FlatsDef, style: OldStyle): number => flats.base + (flats.notch?.arcade ? 3.2 : STOREYS[style]?.[0] ?? 0);
 const LIMES = [0xf1ece0, 0xefe6d2, 0xf4f1ea, 0xe8d6ae, 0xdcc08a, 0xe3c9a0, 0xd9b48a, 0xe9dcc4, 0xf0e2c0, 0xd6a77e];
 const DOORS = [0x5a3a24, 0x4a2f1e, 0x6b4a2c, 0x38473a, 0x3b2a20];
 const SHUTTERS = [0x5b4030, 0x3f5a48, 0xe9e6dc, 0x6d4a30, 0x40352c];
@@ -325,7 +327,7 @@ function arches(body: THREE.Object3D, mat: THREE.Material, trim: THREE.Material,
 }
 
 /** Fachadas de una pieza del casco viejo. Devuelve los pilares del soportal, si lo tiene. */
-export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, style: OldStyle, street: Ground): { poly: Vec2[]; top: number }[] {
+export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, style: OldStyle, street: Ground, open: ReadonlySet<LocalDef> = new Set()): { poly: Vec2[]; top: number }[] {
   const rnd = mulberry32(def.id * 131 + 7);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
   const quads = new Quads();
@@ -367,7 +369,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const n = Math.max(1, Math.floor(inner.len / 3));
     const mine = (flats.locals ?? []).filter((l) => l.edge === edge);
     for (const local of mine) {
-      dressLocal(body, quads, mats, inner, under, base + 3.2, local);
+      dressLocal(body, quads, mats, inner, under, base + 3.2, local, open.has(local));
       arcadeBoard(body, quads, mats, frame, top, local);
     }
     quads.frame(inner.origin, inner.along, inner.out);
@@ -532,7 +534,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         quads.box(granite, len - w, len, y, y + 0.6, 0.035);
       }
       const ceiling = base + ground;
-      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local);
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local, open.has(local));
       const room = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p || x0 >= q);
       const portal = i === main ? doorway(n, Math.floor(n / 2), (k) => !room((k + 0.5) * step - 1.9, (k + 0.5) * step + 1.9) ? -99 : ceiling - foot((k + 0.5) * step - 1.2, (k + 0.5) * step + 1.2).high, 3.9) : -1;
       if (from === 0) for (let k = 0; k < n; k += 1) {
@@ -621,7 +623,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     if (from === 0) {
       const ceiling = base + ground;
-      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local);
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local, open.has(local));
       quads.frame(origin, along, out);
       const tallest = style === 'palace' ? 2.9 : 2.35;
       const fits = (k: number): number => {
