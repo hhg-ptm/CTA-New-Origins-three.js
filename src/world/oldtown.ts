@@ -449,12 +449,14 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     if (crown === 'porch') {
       // Ermita de la Paz: porche de arcos con rejas y espadaña pequeña.
-      plinth(quads, granite, 0, len, foot, 0.35, 0.06);
+      const feet = flats.feet ?? [];
+      const front = feet[i] === Math.min(...feet);
+      const spans = Math.max(1, Math.floor(len / 3.4));
+      const gate = ((Math.floor(spans / 2) + 0.5) * len) / spans;
+      plinth(quads, granite, 0, len, foot, 0.35, 0.06, front ? [[gate - 1.15, gate + 1.15]] : []);
       quads.box(granite, -0.1, len + 0.1, def.y1 - 0.3, def.y1 + 0.03, 0.24);
       // Los tres arcos miran a la plaza, a nivel; el costado de la escalinata es muro liso.
-      const feet = flats.feet ?? [];
-      if (feet[i] !== Math.min(...feet)) return;
-      const spans = Math.max(1, Math.floor(len / 3.4));
+      if (!front) return;
       for (let k = 0; k < spans; k += 1) {
         const c = ((k + 0.5) * len) / spans;
         archway(body, frame, granite, dark, c, base, 1.15, 1.9, 0.38);
