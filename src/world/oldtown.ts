@@ -4,7 +4,7 @@ import { rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { Quads } from './quads';
-import type { BlockDef, FlatsDef, OldStyle } from './zone';
+import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
 
 /**
  * El casco viejo: casas de cal y piedra con balcón de forja y tejado de teja,
@@ -12,24 +12,29 @@ import type { BlockDef, FlatsDef, OldStyle } from './zone';
  */
 
 /** Alto de la planta baja y de cada piso, por estilo. */
-const STOREYS: Partial<Record<OldStyle, readonly [number, number]>> = { old: [3.4, 3.1], palace: [4.2, 3.8], townhall: [5.6, 4.6] };
+const STOREYS: Partial<Record<OldStyle, readonly [number, number]>> = { old: [3.4, 3.1], white: [3, 2.7], manor: [4.4, 3.9], palace: [4.2, 3.8], townhall: [5.6, 4.6], theatre: [6, 5] };
 const LIMES = [0xf1ece0, 0xefe6d2, 0xf4f1ea, 0xe8d6ae, 0xdcc08a, 0xe3c9a0, 0xd9b48a, 0xe9dcc4, 0xf0e2c0, 0xd6a77e];
 const DOORS = [0x5a3a24, 0x4a2f1e, 0x6b4a2c, 0x38473a, 0x3b2a20];
 const SHUTTERS = [0x5b4030, 0x3f5a48, 0xe9e6dc, 0x6d4a30, 0x40352c];
 const FASCIAS = [0x2f4a3c, 0x23262b, 0x7b2d2a, 0x27456b, 0x6b4a2c, 0xd9d3c6];
 
-export const oldTint = (id: number, style: OldStyle): number => (style === 'townhall' ? 0xf0e2bf : style === 'chapel' ? 0xf3eee2 : LIMES[(id * 7) % LIMES.length]!);
+export const oldTint = (id: number, style: OldStyle): number => (style === 'white' ? 0xf7f4ec : style === 'townhall' ? 0xf6f3ea : style === 'theatre' ? 0xf3c198 : style === 'chapel' ? 0xf3eee2 : LIMES[(id * 7) % LIMES.length]!);
 
 /** Con qué está hecho el muro. */
 export function oldWall(mats: Materials, def: BlockDef, style: OldStyle): THREE.MeshStandardMaterial {
+  const crown = def.flats?.crown;
+  if (crown === 'adobe') return mats.plasterTinted(0xc49a68);
+  if (crown === 'porch') return mats.surface('rubble');
   if (style === 'tower' || style === 'rampart') return mats.surface('rubble');
+  if (style === 'belfry') return crown === 'spire' ? mats.plasterTinted(0xf4f1ea) : crown === 'dome' ? mats.surface('rubble') : mats.surface('ashlar');
+  if (style === 'manor') return mats.surface(def.id % 4 ? 'rubble' : 'ashlar');
   if (style === 'church') return mats.surface('ashlar');
   if (style === 'palace') return mats.surface(def.id % 3 ? 'ashlar' : 'rubble');
   return mats.plasterTinted(def.tint);
 }
 
 /** Las torres y la muralla se rematan con almenas; lo demás, con teja. */
-export const pitched = (style: OldStyle): boolean => style !== 'tower' && style !== 'rampart';
+export const pitched = (style: OldStyle): boolean => style !== 'tower' && style !== 'rampart' && style !== 'belfry' && style !== 'theatre';
 
 // -------------------------------------------------------------------- tejados
 
@@ -91,9 +96,15 @@ function sheet(material: THREE.Material, positions: number[], uvs: number[]): TH
 }
 
 /** Tejado a dos aguas sobre cualquier huella: faldones de teja y hastiales hasta donde lleguen. */
+/** Cumbrera de la cubierta sobre el arranque `y`, y su altura en cada punto. */
+export function roofOver(poly: readonly Vec2[], y: number): { ridge: number; at: (p: Vec2) => number } {
+  const roof = pitchOf(poly);
+  return { ridge: y + roof.half * roof.slope, at: (p) => y + Math.max(-0.15, (roof.half - Math.abs(across(roof, p))) * roof.slope) };
+}
+
 export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], y: number, wall: THREE.Material): void {
   const roof = pitchOf(poly);
-  const height = (p: Vec2): number => y + Math.max(-0.15, (roof.half - Math.abs(across(roof, p))) * roof.slope);
+  const height = roofOver(poly, y).at;
   const position: number[] = [];
   const uv: number[] = [];
   const run = Math.hypot(1, roof.slope);
@@ -189,6 +200,87 @@ function battlements(q: Quads, mat: THREE.Material, len: number, y: number): voi
   }
 }
 
+/** Coloca una figura plana (x a lo largo, y hacia arriba) sobre un lado del edificio. */
+function stick(body: THREE.Object3D, frame: ReturnType<typeof edgeFrame>, shape: THREE.Shape, material: THREE.Material, x: number, y: number, from: number, deep: number): void {
+  const { origin, along, out } = frame;
+  const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: deep, bevelEnabled: false, curveSegments: 9 }), material);
+  const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(along.x, 0, along.z), new THREE.Vector3(0, 1, 0), new THREE.Vector3(out.x, 0, out.z));
+  mesh.applyMatrix4(basis.setPosition(origin.x + along.x * x + out.x * from, y, origin.z + along.z * x + out.z * from));
+  body.add(mesh);
+}
+
+/** Hueco de medio punto con su rosca de dovelas. `spring` es el alto del arranque sobre `y`. */
+function archway(body: THREE.Object3D, frame: ReturnType<typeof edgeFrame>, stone: THREE.Material, fill: THREE.Material, x: number, y: number, half: number, spring: number, band: number): void {
+  const gap = new THREE.Shape();
+  gap.moveTo(-half, 0);
+  gap.lineTo(half, 0);
+  gap.lineTo(half, spring);
+  gap.absarc(0, spring, half, 0, Math.PI, false);
+  gap.closePath();
+  stick(body, frame, gap, fill, x, y, 0, 0.03);
+  const rim = new THREE.Shape();
+  rim.moveTo(half, 0);
+  rim.lineTo(half + band, 0);
+  rim.lineTo(half + band, spring);
+  rim.absarc(0, spring, half + band, 0, Math.PI, false);
+  rim.lineTo(-half - band, 0);
+  rim.lineTo(-half, 0);
+  rim.lineTo(-half, spring);
+  rim.absarc(0, spring, half, Math.PI, 0, true);
+  rim.closePath();
+  stick(body, frame, rim, stone, x, y, 0, 0.09);
+}
+
+/** Escudo de piedra con su yelmo. */
+function arms(body: THREE.Object3D, frame: ReturnType<typeof edgeFrame>, stone: THREE.Material, x: number, y: number, size: number): void {
+  const shield = new THREE.Shape();
+  shield.moveTo(-0.5 * size, size);
+  shield.lineTo(-0.5 * size, 0.42 * size);
+  shield.quadraticCurveTo(-0.45 * size, 0.1 * size, 0, 0);
+  shield.quadraticCurveTo(0.45 * size, 0.1 * size, 0.5 * size, 0.42 * size);
+  shield.lineTo(0.5 * size, size);
+  shield.closePath();
+  stick(body, frame, shield, stone, x, y, 0, 0.16);
+  const helm = new THREE.Shape();
+  helm.absarc(0, size * 1.16, size * 0.2, 0, Math.PI * 2, false);
+  stick(body, frame, helm, stone, x, y, 0, 0.2);
+  const q = new Quads().frame(frame.origin, frame.along, frame.out);
+  q.box(stone, x - size * 0.03, x + size * 0.03, y + size * 0.15, y + size * 0.95, 0.2);
+  q.box(stone, x - size * 0.42, x + size * 0.42, y + size * 0.55, y + size * 0.61, 0.2);
+  q.build(body);
+}
+
+/** Lo que remata un campanario: pináculos, chapitel o cúpula. */
+function crownTower(body: THREE.Object3D, mats: Materials, def: BlockDef, crown: Crown | undefined): void {
+  const c = { x: def.poly.reduce((s, p) => s + p.x, 0) / def.poly.length, z: def.poly.reduce((s, p) => s + p.z, 0) / def.poly.length };
+  const stone = mats.surface('granite');
+  const reach = Math.hypot(def.poly[0]!.x - c.x, def.poly[0]!.z - c.z);
+  const turn = Math.atan2(def.poly[0]!.x - c.x, def.poly[0]!.z - c.z);
+  const put = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, ry = 0): void => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = ry;
+    body.add(mesh);
+  };
+  const lathe = (profile: readonly (readonly [number, number])[], material: THREE.Material, x: number, y: number, z: number, sides = 12): void => put(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), sides), material, x, y, z);
+  if (crown === 'spire') {
+    const cone = new THREE.ConeGeometry(reach + 0.25, 4.4, 4).toNonIndexed();
+    cone.computeVertexNormals();
+    cone.setIndex(Array.from({ length: cone.getAttribute('position').count }, (_, i) => i));
+    put(cone, mats.surface('oldRoof'), c.x, def.y1 + 2.2, c.z, turn);
+    lathe([[0.12, 0], [0.2, 0.3], [0.05, 0.6], [0, 1.3]], stone, c.x, def.y1 + 4.2, c.z);
+  } else if (crown === 'dome') {
+    const r = reach * 0.66;
+    lathe([[r + 0.15, 0], [r + 0.15, 0.6], [r, 0.7], ...Array.from({ length: 8 }, (_, i) => [r * Math.cos(((i + 1) / 9) * Math.PI / 2), 0.7 + r * Math.sin(((i + 1) / 9) * Math.PI / 2)] as [number, number]), [0.45, 0.7 + r], [0.45, 1.7 + r], [0.6, 1.8 + r], [0, 2.6 + r]], mats.solid(0xa9764f, 0.9), c.x, def.y1, c.z, 20);
+  }
+  for (const p of crown === 'spire' || crown === 'finials' ? def.poly : []) {
+    // Pináculo torneado en cada esquina.
+    const [x, z] = [p.x + (c.x - p.x) * 0.1, p.z + (c.z - p.z) * 0.1];
+    const k = crown === 'spire' ? 0.6 : 1;
+    lathe([[0.42 * k, 0], [0.42 * k, 0.8 * k], [0.2 * k, 1 * k], [0.16 * k, 2 * k], [0.55 * k, 2.35 * k], [0.55 * k, 2.55 * k], [0.12 * k, 2.8 * k], [0, 3.3 * k]], stone, x, def.y1, z);
+  }
+}
+
 /** Lo que bajan los pilares por debajo de la cota de la casa: la calle puede ir en cuesta. */
 const BURIED = 2.5;
 
@@ -248,6 +340,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     shutter: mats.solid(pick(SHUTTERS), 0.75),
   };
   const dark = mats.solid(0x17191b, 0.7);
+  /** Casa corriente, de color o encalada. */
+  const plain = style === 'old' || style === 'white';
   const { base } = flats;
   const pillars: { poly: Vec2[]; top: number }[] = [];
   const seenSides = def.poly.map((_, i) => ({ i, len: edgeFrame(def.poly, i).len })).filter(({ i }) => (flats.seen[i] ?? -1) >= 0).sort((a, b) => b.len - a.len);
@@ -260,7 +354,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const frame = edgeFrame(def.poly, edge);
     const thick = style === 'townhall' ? 0.8 : 0.55;
     const top = arcadeTop(flats, style);
-    for (const p of arches(body, style === 'townhall' || rnd() < 0.4 ? granite : wall, granite, frame, base, top, thick, style === 'townhall' ? 4.6 : 3.3)) {
+    for (const p of arches(body, style === 'townhall' ? stone : rnd() < 0.4 ? granite : wall, granite, frame, base, top, thick, style === 'townhall' ? 5.6 : 3.3)) {
       const c = { x: frame.origin.x + frame.along.x * p.at - frame.out.x * (thick / 2), z: frame.origin.z + frame.along.z * p.at - frame.out.z * (thick / 2) };
       pillars.push({ poly: rectPolygon(c.x, c.z, p.w, thick, Math.atan2(-frame.along.z, frame.along.x)), top });
     }
@@ -280,17 +374,53 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
   }
 
   def.poly.forEach((_, i) => {
-    const bare = style === 'tower' || style === 'rampart';
+    const bare = style === 'tower' || style === 'rampart' || style === 'belfry';
+    const { crown } = flats;
     // Una torre asoma por encima de lo que tenga pegado.
     const from = bare ? 0 : flats.seen[i] ?? -1;
     if (from < 0) return;
-    const { origin, along, out, len } = edgeFrame(def.poly, i);
+    const frame = edgeFrame(def.poly, i);
+    const { origin, along, out, len } = frame;
     quads.frame(origin, along, out);
     /** Umbral de las puertas de este lado. */
     const sill = Math.min(base + 0.9, Math.max(base - 1.8, flats.feet?.[i] ?? base));
     if (bare) {
-      battlements(quads, wall, len, def.y1);
-      if (style === 'rampart') return;
+      if (style === 'belfry') {
+        const trim = crown === 'dome' ? granite : stone;
+        const bell = def.y1 - Math.min(5.2, len * 0.72);
+        for (let y = def.y0; y < def.y1 - 0.3; y += 0.62) {
+          const w = Math.round(y / 0.62) % 2 ? 0.8 : 0.55;
+          quads.box(trim, 0, w, y, y + 0.6, 0.04);
+          quads.box(trim, len - w, len, y, y + 0.6, 0.04);
+        }
+        quads.box(granite, -0.1, len + 0.1, bell - 0.5, bell - 0.2, 0.18);
+        quads.box(granite, -0.2, len + 0.2, def.y1 - 0.4, def.y1 + 0.02, 0.35);
+        // Vanos de campanas; en la casa de la cúpula, ventanas.
+        const spots = len > 6.8 ? [0.32, 0.68] : [0.5];
+        for (const t of spots) {
+          archway(body, frame, granite, dark, len * t, bell + 0.2, len * (spots.length > 1 ? 0.12 : 0.17), len * 0.27, 0.22);
+          if (crown !== 'dome') quads.box(mats.solid(0x6a5a36, 0.45, 0.6), len * t - len * 0.075, len * t + len * 0.075, bell + 0.75, bell + 0.75 + len * 0.17, 0.08);
+        }
+        if (crown === 'dome') for (const f of [0.35, 0.58]) opening(quads, { ...skin, jamb: granite }, len / 2, 0.6, base + (def.y1 - base) * f, base + (def.y1 - base) * f + 1.9, 0.25, skin.glass);
+        else opening(quads, { ...skin, jamb: granite }, len / 2, 0.2, base + (def.y1 - base) * 0.45, base + (def.y1 - base) * 0.45 + 1.3, 0.2, dark);
+        return;
+      }
+      if (crown === 'ivy') {
+        // Hiedra: matas de hoja de varios verdes sobre el muro.
+        const greens = [0x3f6b2c, 0x4f7d34, 0x5c8a3a, 0x35602a].map((g) => mats.solid(g, 1));
+        for (let y = base + 3.2; y < def.y1 - 0.2; y += 0.42) for (let x = 0; x < len - 0.1; x += 0.5) {
+          const w = 0.42 + rnd() * 0.35;
+          quads.box(greens[Math.floor(rnd() * 4)]!, x, Math.min(len, x + w), y + rnd() * 0.2, y + 0.45 + rnd() * 0.25, 0.08 + rnd() * 0.2);
+        }
+        battlements(quads, wall, len, def.y1);
+        return;
+      }
+      if (crown === 'round') {
+        quads.box(stone, 0, len, def.y1 - 0.35, def.y1, 0.1);
+        return;
+      }
+      if (style === 'tower' || i % 2 === 0 || len > 1.9) battlements(quads, wall, len, def.y1);
+      if (style === 'rampart' || crown === 'adobe') return;
       // Esquinas de sillar y saeteras.
       for (let y = def.y0; y < def.y1 - 0.3; y += 0.62) {
         const w = Math.round(y / 0.62) % 2 ? 0.75 : 0.5;
@@ -300,11 +430,39 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       const tall = def.y1 - base;
       if (len > 5) for (const f of [0.42, 0.7]) opening(quads, { ...skin, jamb: stone }, len / 2, f > 0.6 ? 0.42 : 0.16, base + tall * f, base + tall * f + 1.5, 0.22, dark);
       if (tall > 20 && len > 6) {
-        // Matacanes y balcón de la torre de Bujaco.
-        quads.box(stone, len / 2 - 1.5, len / 2 + 1.5, base + tall * 0.7 - 0.25, base + tall * 0.7, 0.75);
-        for (const x of [-1.2, 0, 1.2]) quads.box(stone, len / 2 + x - 0.14, len / 2 + x + 0.14, base + tall * 0.7 - 0.7, base + tall * 0.7 - 0.25, 0.6);
-        quads.box(stone, len / 2 - 1.5, len / 2 + 1.5, base + tall * 0.7, base + tall * 0.7 + 0.95, 0.16, 0.59);
+        // Matacanes de la torre de Bujaco: uno al centro, bajo las almenas, y otro a media altura junto a la esquina.
+        for (const [c, y] of [[len / 2, def.y1 - 1.5], [len - 2.2, base + tall * 0.36]] as const) {
+          for (const x of [-1.2, -0.4, 0.4, 1.2]) {
+            quads.box(stone, c + x - 0.16, c + x + 0.16, y - 0.9, y - 0.45, 0.35);
+            quads.box(stone, c + x - 0.16, c + x + 0.16, y - 0.45, y, 0.7);
+          }
+          quads.box(wall, c - 1.45, c + 1.45, y, y + 1.5, 0.25, 0.5);
+          for (const s of [-1, 1]) quads.box(wall, c + s * 1.32 - 0.13, c + s * 1.32 + 0.13, y, y + 1.5, 0.5);
+        }
       }
+      return;
+    }
+    if (crown === 'porch') {
+      // Ermita de la Paz: porche de arcos con rejas y espadaña pequeña.
+      quads.box(granite, 0, len, sill - 0.6, sill + 0.35, 0.06);
+      quads.box(granite, -0.1, len + 0.1, def.y1 - 0.3, def.y1 + 0.03, 0.24);
+      const spans = from === 0 && len > 4 ? Math.max(1, Math.floor(len / 3.4)) : 0;
+      for (let k = 0; k < spans; k += 1) {
+        const c = ((k + 0.5) * len) / spans;
+        archway(body, frame, granite, dark, c, sill + 0.05, 1.05, 1.9, 0.38);
+        for (let x = -0.9; x < 1; x += 0.225) quads.box(skin.iron, c + x - 0.014, c + x + 0.014, sill + 0.05, sill + 1.95 + Math.sqrt(1.1 - x * x), 0.07);
+        for (const h of [0.5, 1.95]) quads.box(skin.iron, c - 1.03, c + 1.03, sill + h, sill + h + 0.05, 0.075);
+      }
+      if (i === main) {
+        const c = len / 2;
+        quads.box(granite, c - 0.75, c + 0.75, def.y1, def.y1 + 1.9, 0.05, -1.4);
+        quads.box(granite, c - 0.95, c + 0.95, def.y1 + 1.9, def.y1 + 2.1, 0.16, -1.55);
+        quads.box(dark, c - 0.28, c + 0.28, def.y1 + 0.7, def.y1 + 1.6, 0.08, -1.4);
+      }
+      return;
+    }
+    if (style === 'theatre') {
+      theatre(body, quads, mats, skin, frame, { base, sill, top: def.y1, front: len > 5 && len < 9, open: from === 0 });
       return;
     }
     if (style === 'church' || style === 'chapel') {
@@ -318,9 +476,22 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       }
       if (i === main) {
         const h = Math.min(tall * 0.42, 4.6);
-        opening(quads, { ...skin, jamb: granite }, len / 2, 1.05, sill, sill + h * 0.72, 0.5, skin.door);
+        archway(body, frame, granite, skin.door, len / 2, sill, 1.15, h * 0.72 - 1.1, 0.5);
         quads.box(granite, len / 2 - 2.1, len / 2 + 2.1, sill + h * 0.72 + 0.5, sill + h * 0.72 + 0.8, 0.35);
         for (const x of [-1.85, 1.85]) quads.box(granite, len / 2 + x - 0.2, len / 2 + x + 0.2, sill - 0.3, sill + h * 0.72 + 0.5, 0.25);
+        if (crown === 'gable') {
+          // Espadaña de dos huecos con su cruz.
+          const wide = Math.min(4.4, len * 0.7);
+          quads.box(stone, len / 2 - wide / 2, len / 2 + wide / 2, def.y1 - 0.2, def.y1 + 3.4, 0.05, -0.75);
+          quads.box(granite, len / 2 - wide / 2 - 0.15, len / 2 + wide / 2 + 0.15, def.y1 + 3.4, def.y1 + 3.65, 0.18, -0.9);
+          quads.box(stone, len / 2 - wide * 0.28, len / 2 + wide * 0.28, def.y1 + 3.65, def.y1 + 4.4, 0.05, -0.75);
+          quads.box(skin.iron, len / 2 - 0.05, len / 2 + 0.05, def.y1 + 4.4, def.y1 + 5.4, -0.3, 0.1);
+          quads.box(skin.iron, len / 2 - 0.32, len / 2 + 0.32, def.y1 + 4.95, def.y1 + 5.05, -0.3, 0.1);
+          for (const t of [-0.24, 0.24]) {
+            archway(body, frame, granite, dark, len / 2 + wide * t, def.y1 + 0.7, wide * 0.13, 1.2, 0.14);
+            quads.box(mats.solid(0x6a5a36, 0.45, 0.6), len / 2 + wide * t - wide * 0.08, len / 2 + wide * t + wide * 0.08, def.y1 + 1.15, def.y1 + 1.8, 0.14);
+          }
+        }
         if (style === 'church') opening(quads, { ...skin, jamb: granite }, len / 2, 0.9, base + tall * 0.6, base + tall * 0.6 + 1.8, 0.3, skin.glass);
       } else if (len > 4) {
         const n = Math.max(1, Math.floor(len / 7));
@@ -329,9 +500,84 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       return;
     }
 
+    if (style === 'manor') {
+      const n = len < 2 ? 0 : Math.max(1, Math.floor(len / 4.6));
+      const step = len / Math.max(1, n);
+      for (let y = Math.min(base, sill); y < def.y1 - 0.5; y += 0.62) {
+        const w = Math.round(y / 0.62) % 2 ? 0.7 : 0.45;
+        if (len < 2) break;
+        quads.box(granite, 0, w, y, y + 0.6, 0.035);
+        quads.box(granite, len - w, len, y, y + 0.6, 0.035);
+      }
+      const portal = i === main ? Math.floor(n / 2) : -1;
+      if (from === 0) for (let k = 0; k < n; k += 1) {
+        const c = (k + 0.5) * step;
+        if (k === portal && len > 4) {
+          archway(body, frame, granite, skin.door, c, sill, 1.15, 1.75, 0.72);
+          quads.box(granite, c - 1.6, c + 1.6, sill - 0.6, sill + 0.06, 0.25);
+          quads.box(skin.iron, c - 0.012, c + 0.012, sill + 0.1, sill + 2.8, 0.05);
+          if (def.y1 - sill > 6) {
+            // Alfiz y escudo sobre la portada.
+            for (const x of [-2, 2]) if (len > 5) quads.box(granite, c + x - 0.08, c + x + 0.08, sill + 1.9, sill + 4, 0.12);
+            if (len > 5) quads.box(granite, c - 2.08, c + 2.08, sill + 4, sill + 4.16, 0.14);
+          }
+          continue;
+        }
+        if (rnd() > 0.5) continue;
+        const half = 0.4 + rnd() * 0.12;
+        opening(quads, skin, c, half, base + 1.7, base + 2.8, 0.22, dark);
+        grille(quads, skin, c, half + 0.05, base + 1.7, base + 2.8);
+      }
+      for (let f = Math.max(1, from); f < flats.floors; f += 1) {
+        const y = base + ground + (f - 1) * storey;
+        for (let k = 0; k < n; k += 1) {
+          const c = (k + 0.5) * step;
+          if (step < 1.8) continue;
+          if (k === portal && f === 1) {
+            // Sobre la puerta, ventana noble entre dos escudos.
+            opening(quads, skin, c, 0.6, y + 0.5, y + 2.2, 0.3, skin.glass);
+            window(quads, skin, c, 0.6, y + 0.5, y + 2.2);
+            quads.box(granite, c - 1.05, c + 1.05, y + 2.5, y + 2.66, 0.24);
+            if (len > 6) for (const x of [-1.7, 1.7]) arms(body, frame, granite, c + x, y + 0.7, 0.95);
+            else arms(body, frame, granite, c, y + 2.75, 0.7);
+            continue;
+          }
+          const kind = rnd();
+          if (kind < 0.24) continue;
+          if (kind < 0.42) {
+            // Ajimez: dos arquillos con parteluz.
+            for (const s of [-0.36, 0.36]) archway(body, frame, granite, dark, c + s, y + 0.7, 0.27, 1.05, 0.1);
+            quads.box(granite, c - 0.95, c + 0.95, y + 0.55, y + 0.7, 0.16);
+            quads.box(granite, c - 0.95, c + 0.95, y + 2.2, y + 2.34, 0.14);
+            continue;
+          }
+          const iron = kind > 0.86;
+          const low = iron ? y + 0.05 : y + 0.75;
+          opening(quads, skin, c, 0.5, low, y + 2.15, 0.24, skin.glass);
+          window(quads, skin, c, 0.5, low, y + 2.15);
+          if (iron) balcony(quads, skin, c - 0.85, c + 0.85, y, 0.5, granite);
+          else quads.box(granite, c - 0.72, c + 0.72, low - 0.14, low, 0.14);
+        }
+      }
+      quads.box(granite, -0.05, len + 0.05, def.y1 - 0.28, def.y1 - 0.02, 0.3);
+      if (crown === 'crest') {
+        // Crestería: antepecho calado con flameros.
+        quads.box(granite, 0, len, def.y1, def.y1 + 0.22, 0.12, -0.35);
+        quads.box(granite, 0, len, def.y1 + 1, def.y1 + 1.2, 0.12, -0.35);
+        for (let x = 0.2; x < len; x += 0.62) quads.box(granite, x, x + 0.3, def.y1 + 0.22, def.y1 + 1, 0.05, -0.25);
+        const posts = Math.max(1, Math.round(len / 3.2));
+        for (let k = 0; k <= posts; k += 1) {
+          const x = (k * len) / posts;
+          for (const [w, a, b] of [[0.26, 1.2, 1.6], [0.16, 1.6, 2], [0.24, 2, 2.3], [0.1, 2.3, 2.75]] as const) quads.box(granite, x - w, x + w, def.y1 + a, def.y1 + b, w - 0.12, -w - 0.12);
+        }
+      }
+      return;
+    }
+
     const gap = flats.notch?.edge === i ? [len - flats.notch.to, len - flats.notch.from] as const : null;
     const clear = (x0: number, x1: number): boolean => !gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01;
-    const n = len < 2 ? 0 : Math.max(1, Math.floor((len - 0.5) / (style === 'old' ? 2.6 : 3.8)));
+    const hall = style === 'townhall';
+    const n = len < 2 ? 0 : Math.max(1, Math.floor((len - 0.5) / (plain ? 2.6 : hall ? 5.6 : 3.8)));
     const step = len / Math.max(1, n);
     const topline = def.y1;
     if (from === 0 && !gap) {
@@ -370,22 +616,34 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         grille(quads, skin, c, half + 0.05, base + 1.05, base + 2.35);
       }
     }
-    const balconies = style !== 'old' || rnd() < 0.8;
+    const balconies = style === 'white' ? rnd() < 0.3 : style !== 'old' || rnd() < 0.8;
     const bow = style === 'old' && rnd() < 0.14 ? Math.floor(rnd() * n) : -1;
     for (let f = Math.max(1, from); f < flats.floors; f += 1) {
       const y = base + ground + (f - 1) * storey;
-      if (style !== 'old') quads.box(granite, 0, len, y - 0.14, y + 0.06, 0.12);
-      const attic = f === flats.floors - 1 && f > 1 && style === 'old';
+      if (!plain) quads.box(granite, 0, len, y - 0.14, y + 0.06, 0.12);
+      const attic = f === flats.floors - 1 && f > 1 && plain;
       for (let k = 0; k < n; k += 1) {
         const c = (k + 0.5) * step;
-        const half = Math.min(style === 'old' ? 0.52 : 0.68, step / 2 - 0.25);
+        const half = Math.min(plain ? 0.52 : 0.68, step / 2 - 0.25);
         if (half < 0.3) continue;
+        if (hall) {
+          // Balcón con guardapolvo de frontón y, encima, el ventanuco del desván.
+          const tall = y + 2.9;
+          opening(quads, skin, c, 0.72, y + 0.04, tall, 0.26, skin.glass);
+          window(quads, skin, c, 0.72, y + 0.04, tall);
+          const peak = new THREE.Shape([new THREE.Vector2(-1.2, 0), new THREE.Vector2(1.2, 0), new THREE.Vector2(0, 0.62)]);
+          stick(body, frame, peak, granite, c, tall + 0.36, 0, 0.3);
+          quads.box(granite, c - 1.25, c + 1.25, tall + 0.24, tall + 0.38, 0.34);
+          opening(quads, skin, c, 0.62, topline - 1.75, topline - 1.05, 0.14, skin.glass);
+          if (!gap) balcony(quads, skin, c - 1.05, c + 1.05, y, 0.6, granite);
+          continue;
+        }
         if (attic && def.id % 2) {
           opening(quads, skin, c, half * 0.8, y + 0.9, y + 1.75, 0.12, skin.glass);
           window(quads, skin, c, half * 0.8, y + 0.9, y + 1.75);
           continue;
         }
-        const high = y + (style === 'old' ? 2.25 : 2.7);
+        const high = y + (plain ? 2.25 : 2.7);
         if (k === bow) {
           // Mirador acristalado de madera blanca.
           const white = mats.solid(0xf0ece2, 0.7);
@@ -396,12 +654,18 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         }
         const door = balconies && !(attic && rnd() < 0.5);
         const low = door ? y + 0.04 : y + 0.95;
-        opening(quads, skin, c, half, low, high, style === 'old' ? 0.14 : 0.24, rnd() < 0.12 ? mats.curtain : skin.glass);
+        opening(quads, skin, c, half, low, high, plain ? 0.14 : 0.24, rnd() < 0.12 ? mats.curtain : skin.glass);
         window(quads, skin, c, half, low, high);
         if (rnd() < 0.4) for (const s of [-1, 1]) quads.box(skin.shutter, s < 0 ? c - half : c + half * 0.5, s < 0 ? c - half * 0.5 : c + half, low, high, 0.04);
-        if (door) balcony(quads, skin, c - half - 0.24, c + half + 0.24, y, style === 'old' ? 0.42 : 0.6, granite);
+        if (door) balcony(quads, skin, c - half - 0.24, c + half + 0.24, y, plain ? 0.42 : 0.6, granite);
         else quads.box(granite, c - half - 0.12, c + half + 0.12, low - 0.1, low, 0.14);
-        if (style !== 'old') quads.box(granite, c - half - 0.4, c + half + 0.4, high + 0.24, high + 0.4, 0.26);
+        if (!plain) quads.box(granite, c - half - 0.4, c + half + 0.4, high + 0.24, high + 0.4, 0.26);
+        // Macetas colgadas en la cal.
+        if (style === 'white' && !door && rnd() < 0.6) for (const x of [-0.75, 0.75]) {
+          quads.box(mats.solid(0x2f64a8, 0.7), c + x - 0.1, c + x + 0.1, y + 0.7, y + 0.9, 0.2);
+          quads.box(mats.solid(0x4f7a38, 0.9), c + x - 0.16, c + x + 0.16, y + 0.9, y + 1.15, 0.26);
+          quads.box(mats.solid(0xd8405a, 0.8), c + x - 0.1, c + x + 0.1, y + 1.1, y + 1.2, 0.22);
+        }
         // Tiestos en la barandilla.
         if (door && rnd() < 0.3) for (const x of [-0.35, 0, 0.35]) {
           quads.box(mats.solid(0xa2553a, 0.9), c + x - 0.09, c + x + 0.09, y, y + 0.18, 0.2, 0.18);
@@ -411,18 +675,23 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       }
     }
     // Cornisa, canalón y bajante.
-    quads.box(style === 'old' ? painted : granite, -0.05, len + 0.05, topline - 0.24, topline - 0.02, style === 'old' ? 0.2 : 0.42);
-    if (len > 5 && style === 'old') {
+    quads.box(plain ? painted : granite, -0.05, len + 0.05, topline - 0.24, topline - 0.02, plain ? 0.2 : 0.42);
+    if (len > 5 && plain) {
       const zinc = mats.solid(0x7d7a72, 0.5, 0.4);
       quads.box(zinc, len - 0.2, len - 0.1, base + (gap ? 3.3 : 0.2), topline - 0.2, 0.13);
     }
     if (style === 'townhall' && gap) {
       // Frontón con el escudo y el reloj, y banderas en el balcón corrido.
       const c = len / 2;
-      balcony(quads, skin, c - 5, c + 5, base + ground, 1, granite);
-      quads.box(wall, c - 3.4, c + 3.4, topline - 0.05, topline + 2.3, 0.3, -0.3);
-      quads.box(granite, c - 3.7, c + 3.7, topline + 2.3, topline + 2.6, 0.55, -0.4);
-      quads.box(granite, c - 1.6, c + 1.6, topline + 2.6, topline + 3.4, 0.3, -0.3);
+      balcony(quads, skin, 0.2, len - 0.2, base + ground, 1, granite);
+      // Balaustrada de granito y, al centro, el cuerpo del reloj.
+      quads.box(granite, 0, len, topline, topline + 0.22, 0.3, -0.3);
+      quads.box(granite, 0, len, topline + 1, topline + 1.18, 0.3, -0.3);
+      for (let x = 0.3; x < len; x += 0.42) if (Math.abs(x - c) > 2.4) quads.box(granite, x - 0.09, x + 0.09, topline + 0.22, topline + 1, 0.18, -0.2);
+      for (let k = 0; k <= n; k += 1) if (Math.abs(k * step - c) > 2.6) quads.box(granite, Math.max(0, k * step - 0.3), Math.min(len, k * step + 0.3), topline, topline + 1.4, 0.36, -0.33);
+      quads.box(stone, c - 2.4, c + 2.4, topline, topline + 2.2, 0.3, -0.4);
+      quads.box(granite, c - 2.65, c + 2.65, topline + 2.2, topline + 2.42, 0.45, -0.5);
+      stick(body, frame, new THREE.Shape([new THREE.Vector2(-2.6, 0), new THREE.Vector2(2.6, 0), new THREE.Vector2(0, 1.15)]), stone, c, topline + 2.42, -0.4, 0.75);
       const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.1, 28), mats.solid(0xf4f1e6, 0.5));
       dial.position.set(origin.x + along.x * c + out.x * 0.32, topline + 1.2, origin.z + along.z * c + out.z * 0.32);
       dial.rotation.set(Math.PI / 2, Math.atan2(out.x, out.z), 0, 'YXZ');
@@ -436,7 +705,68 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
   });
   quads.build(body);
+  if (style === 'belfry') crownTower(body, mats, def, flats.crown);
   return pillars;
+}
+
+/** Letras de 5 × 7 puntos. */
+const LETTERS: Record<string, string> = {
+  G: '.####|#....|#....|#.###|#...#|#...#|.####', R: '####.|#...#|#...#|####.|#.#..|#..#.|#...#', A: '.###.|#...#|#...#|#####|#...#|#...#|#...#',
+  N: '#...#|##..#|#.#.#|#.#.#|#..##|#...#|#...#', T: '#####|..#..|..#..|..#..|..#..|..#..|..#..', E: '#####|#....|#....|####.|#....|#....|#####', O: '.###.|#...#|#...#|#...#|#...#|#...#|.###.',
+};
+
+/** Gran Teatro: fachada anaranjada con pilastras y recercados grises; la puerta y el rótulo, en el chaflán. */
+function theatre(body: THREE.Object3D, q: Quads, mats: Materials, skin: Skin, frame: ReturnType<typeof edgeFrame>, { base, sill, top, front, open }: { base: number; sill: number; top: number; front: boolean; open: boolean }): void {
+  const { len } = frame;
+  const grey = mats.solid(0xb9b6ae, 0.9);
+  const white = mats.solid(0xe9e6dd, 0.85);
+  const upper = base + 6;
+  // Zócalo, partido por la puerta del chaflán.
+  for (const [a, b] of front && open ? [[0, len / 2 - 1.95], [len / 2 + 1.95, len]] as const : [[0, len]] as const) q.box(grey, a, b, Math.min(base, sill) - 0.6, Math.min(base, sill) + 0.9, 0.08);
+  q.box(grey, 0, len, upper - 0.5, upper - 0.1, 0.2);
+  q.box(white, -0.05, len + 0.05, top - 0.5, top - 0.2, 0.3);
+  q.box(grey, 0, len, top - 0.2, top + 0.9, 0.12, -0.3);
+  for (const x of [0, len - 0.55]) q.box(grey, x, x + 0.55, base, top - 0.5, 0.1);
+  if (front) {
+    const c = len / 2;
+    if (open) {
+      opening(q, { ...skin, jamb: grey }, c, 1.7, sill, sill + 2.7, 0.2, skin.glass);
+      for (let x = -1.7; x <= 1.71; x += 0.68) q.box(white, c + x - 0.05, c + x + 0.05, sill, sill + 2.7, 0.08);
+      for (const h of [0.9, 1.8]) q.box(white, c - 1.7, c + 1.7, sill + h, sill + h + 0.08, 0.08);
+    }
+    q.box(white, c - 2.3, c + 2.3, sill + 2.95, sill + 3.1, 1.2);
+    archway(body, frame, white, skin.glass, c, base + 3.25, 1.35, 0.1, 0.3);
+    archway(body, frame, white, skin.glass, c, upper + 1.7, 1.25, 0.7, 0.32);
+    // Rótulo en el friso.
+    const dot = 0.072;
+    const words = 'GRAN TEATRO';
+    q.box(white, c - 2.6, c + 2.6, upper + 0.25, upper + 1.15, 0.05);
+    [...words].forEach((letter, k) => {
+      const x0 = c + (k - words.length / 2) * dot * 6;
+      LETTERS[letter]?.split('|').forEach((row, j) => [...row].forEach((on, i) => {
+        if (on === '#') q.box(skin.iron, x0 + i * dot, x0 + (i + 1) * dot, upper + 0.95 - (j + 1) * dot, upper + 0.95 - j * dot, 0.1);
+      }));
+    });
+    return;
+  }
+  if (len < 4) return;
+  const n = Math.max(1, Math.round(len / 3.6));
+  for (let k = 0; k < n; k += 1) {
+    const c = ((k + 0.5) * len) / n;
+    archway(body, frame, white, skin.glass, c, upper + 1.1, 0.72, 1.7, 0.26);
+    if (!open) continue;
+    if (k % 3 === 1) opening(q, { ...skin, jamb: grey }, c, 0.8, sill, sill + 2.9, 0.18, skin.door);
+    else {
+      // Ojo de buey con su recerco.
+      const at = (r: number, deep: number, material: THREE.Material): void => {
+        const disc = new THREE.Shape();
+        disc.absarc(0, 0, r, 0, Math.PI * 2, false);
+        stick(body, frame, disc, material, c, base + 3.2, 0, deep);
+      };
+      at(0.85, 0.06, white);
+      at(0.55, 0.09, skin.glass);
+    }
+  }
 }
 
 /** Cota del techo del soportal. */

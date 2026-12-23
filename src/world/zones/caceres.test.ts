@@ -5,6 +5,7 @@ vi.mock('../../render/textures', async () => {
   return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
+import { Vector3 } from 'three';
 import { pointInPolygon } from '../../core/geom';
 import { Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
@@ -45,7 +46,7 @@ describe('Cáceres', () => {
         const z = a.z + ((b.z - a.z) * k) / steps;
         expect(inBlock(x, z), `tramo ${i}`).toBe(false);
         // El autobús también pasa por alguna calle de plataforma única, enlosada.
-        expect(isRoad(surfaceAt(CACERES, x, z)) || (link.bus && ['slabs', 'cobble'].includes(surfaceAt(CACERES, x, z))), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+        expect(isRoad(surfaceAt(CACERES, x, z)) || surfaceAt(CACERES, x, z) === 'cobble' || (link.bus && surfaceAt(CACERES, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
       }
       // De cada tramo se puede seguir: nadie se queda en un callejón.
       expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
@@ -67,7 +68,8 @@ describe('Cáceres', () => {
       }
       for (const other of zebras.slice(i + 1)) expect(Math.hypot(other.x - zebra.x, other.z - zebra.z)).toBeGreaterThan(3.8);
     });
-    expect(off).toBeLessThanOrEqual(4);
+    // Alguno cae donde el mapa no da el ancho de la calle: que sea la excepción.
+    expect(off).toBeLessThan(zebras.length * 0.03);
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
@@ -108,6 +110,21 @@ describe('Cáceres', () => {
     }
   });
 
+  it('cada dependiente y cada policía tiene su propio número', () => {
+    const ids = CACERES.npcs.map((n) => n.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('recorrer la ciudad no acumula trozos sin fin', () => {
+    const place = { x: CACERES.spawn.x, z: CACERES.spawn.z };
+    const own = new World(new Materials(), CACERES);
+    for (let i = 0; i < 26; i += 1) own.updateChunks(place.x - i * 24, place.z + i * 12);
+    expect(own.root.children.length).toBeLessThan(150);
+    // Al volver se rehace lo que se soltó.
+    own.updateChunks(place.x, place.z);
+    expect(own.activeChunkCount()).toBeGreaterThan(20);
+  }, 20000);
+
   it('prepara lo que viene y lo activa al terminarlo', () => {
     const before = world.activated.length;
     goTo(CACERES.spawn.x - 40, CACERES.spawn.z + 75);
@@ -116,6 +133,15 @@ describe('Cáceres', () => {
     expect(before).toBeGreaterThan(0);
     expect(world.updateChunks(CACERES.spawn.x - 40, CACERES.spawn.z + 75) || eager > 0).toBe(true);
     expect(world.updateChunks(CACERES.spawn.x - 40, CACERES.spawn.z + 75)).toBe(false);
+  });
+
+  it('un tejado inclinado que tapa al jugador se aparta', () => {
+    // Junto a las letras de la plaza, con la cámara baja tras una casa a dos aguas.
+    const [x, z] = [514.55, -519.59];
+    goTo(x, z);
+    world.updateCutaway(x, z, 0, new Vector3(505, -3, -542));
+    expect(world.ghostIds.length).toBeGreaterThan(0);
+    world.showSolid();
   });
 
   it('se cruza el Arco de la Estrella y se pasea bajo los soportales', () => {

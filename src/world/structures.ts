@@ -4,7 +4,7 @@ import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
 import { dressFlats, flatsPlan } from './flats';
-import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof } from './oldtown';
+import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
@@ -61,6 +61,8 @@ export class Block {
   private readonly plan: THREE.Group | null = null;
   private readonly def: BlockDef;
   private readonly around: Vec2[];
+  /** Cubierta inclinada: también tapa, por encima de los muros. */
+  private readonly roof: ReturnType<typeof roofOver> | null = null;
   private cameraInside = false;
 
   constructor(mats: Materials, def: BlockDef) {
@@ -82,8 +84,10 @@ export class Block {
       if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style));
       else dressFlats(this.body, mats, def, flats);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
-      if (style && pitched(style)) pitchedRoof(this.body, mats, def.poly, offsetPolygon(def.poly, 0.32), def.y1, wall);
-      else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
+      if (style && pitched(style)) {
+        this.roof = roofOver(def.poly, def.y1);
+        pitchedRoof(this.body, mats, def.poly, offsetPolygon(def.poly, 0.32), def.y1, wall);
+      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);
@@ -111,7 +115,21 @@ export class Block {
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
     // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
     this.cameraInside = (camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around)) || pointInPolygon(from.x, from.z, this.def.poly);
-    return segmentHitsPrism(from, camera, this.def.poly, this.def.y1);
+    return segmentHitsPrism(from, camera, this.def.poly, this.def.y1) || this.underRoof(from, camera);
+  }
+
+  /** La vista pasa por encima de los muros pero corta el tejado. */
+  private underRoof(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    if (!this.roof || !segmentHitsPrism(from, camera, this.around, this.roof.ridge)) return false;
+    const steps = Math.ceil(from.distanceTo(camera) / 0.4);
+    for (let i = 1; i < steps; i += 1) {
+      const t = i / steps;
+      const y = from.y + (camera.y - from.y) * t;
+      if (y > this.roof.ridge) return false;
+      const p = { x: from.x + (camera.x - from.x) * t, z: from.z + (camera.z - from.z) * t };
+      if (y > this.def.y1 - 0.2 && y < this.roof.at(p) + 0.1 && pointInPolygon(p.x, p.z, this.around)) return true;
+    }
+    return false;
   }
 
   setHidden(hidden: boolean): void {
@@ -138,7 +156,8 @@ function offsetPolygon(poly: readonly Vec2[], by: number): Vec2[] {
     };
     const n1 = n(a, p);
     const n2 = n(p, b);
-    const k = by / (1 + n1.x * n2.x + n1.z * n2.z);
+    // En las esquinas muy agudas se recorta: si no, el alero saldría disparado en punta.
+    const k = Math.min(1 / (1 + n1.x * n2.x + n1.z * n2.z), 1.8 / (Math.hypot(n1.x + n2.x, n1.z + n2.z) || 1)) * by;
     return { x: p.x + (n1.x + n2.x) * k, z: p.z + (n1.z + n2.z) * k };
   });
 }
@@ -477,12 +496,12 @@ export function addLamp(parent: THREE.Object3D, mats: Materials, at: Vec2, y: nu
 }
 
 /** Banco de tablas con patas de fundición. */
-export function addBench(parent: THREE.Object3D, mats: Materials, at: Vec2 & { angle: number }, y: number): void {
+export function addBench(parent: THREE.Object3D, mats: Materials, at: Vec2 & { angle: number; iron?: boolean }, y: number): void {
   const group = new THREE.Group();
   group.position.set(at.x, y, at.z);
   group.rotation.y = at.angle;
   const iron = mats.solid(0x2a2d2c, 0.5, 0.55);
-  const wood = mats.timber(0x8a5f38, 0.75);
+  const wood = at.iron ? mats.solid(0x26332d, 0.55, 0.35) : mats.timber(0x8a5f38, 0.75);
   for (let i = 0; i < 4; i += 1) box(group, wood, 1.8, 0.035, 0.09, 0, 0.44, -0.17 + i * 0.115);
   for (let i = 0; i < 3; i += 1) {
     const slat = box(group, wood, 1.8, 0.09, 0.03, 0, 0.58 + i * 0.125, -0.25 - i * 0.035);

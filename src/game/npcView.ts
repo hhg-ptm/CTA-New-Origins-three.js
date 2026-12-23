@@ -474,6 +474,9 @@ export class NpcView {
     discard(visual.root);
   }
 
+  /** Milisegundos por fotograma para crear figuras nuevas. */
+  patience = Infinity;
+
   sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion): void {
     // Los refuerzos que se retiran dejan de existir.
     for (const [id, visual] of this.visuals) {
@@ -481,6 +484,8 @@ export class NpcView {
       this.drop(visual);
       this.visuals.delete(id);
     }
+    const since = performance.now();
+    let made = 0;
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       // Otra persona en su lugar: cambia de aspecto.
@@ -490,6 +495,9 @@ export class NpcView {
         visual = undefined;
       }
       if (!visual) {
+        // Vestir a alguien cuesta: si llegan varios a la vez, unos fotogramas de cola.
+        if (made > 0 && performance.now() - since > this.patience) continue;
+        made += 1;
         visual = this.createVisual(agent);
         this.dress(visual, agent);
         this.visuals.set(agent.id, visual);

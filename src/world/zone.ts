@@ -29,7 +29,8 @@ export interface ZoneDef {
   arcades: readonly ArcadeDef[];
   walls: readonly WallDef[];
   lamps: readonly Vec2[];
-  benches: readonly (Vec2 & { angle: number })[];
+  /** `iron`: banco de fundición oscura, como los del paseo de Cánovas. */
+  benches: readonly (Vec2 & { angle: number; iron?: boolean })[];
   trees: readonly TreeDef[];
   /** Puestos fijos: policía de ronda y dependientes. */
   npcs: readonly NpcSpawn[];
@@ -106,7 +107,7 @@ export interface WorksDef extends Vec2 {
 
 export interface TreeDef {
   id: number;
-  kind: 'orange' | 'cypress' | 'plane' | 'palm';
+  kind: 'orange' | 'cypress' | 'plane' | 'palm' | 'olive';
   x: number;
   z: number;
   /** Escala respecto a un ejemplar normal. */
@@ -137,6 +138,7 @@ export interface FlatsDef {
   civic?: boolean;
   /** Casco viejo: su propia fachada y tejado de teja, o almenas. */
   style?: OldStyle;
+  crown?: Crown;
   /** Cota de la calle ante cada lado, para que las puertas lleguen al suelo aunque haya cuesta. */
   feet?: readonly number[];
   /** En calle comercial: bajos con escaparate. */
@@ -145,8 +147,11 @@ export interface FlatsDef {
   notch?: { edge: number; from: number; to: number; poly: readonly Vec2[]; /** Fondo de un soportal abierto a la calle, en vez de un comercio. */ arcade?: number };
 }
 
-/** Casa de vecinos, palacio, iglesia, ermita, torre, lienzo de muralla y ayuntamiento. */
-export type OldStyle = 'old' | 'palace' | 'church' | 'chapel' | 'tower' | 'rampart' | 'townhall';
+/** Remate: pináculos, chapitel, cúpula, espadaña, crestería, hiedra, torre redonda o tapial. */
+export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch';
+
+/** Casa de vecinos, palacio, casa solar de mampostería, casa encalada, campanario, iglesia, ermita, torre, lienzo de muralla y ayuntamiento. */
+export type OldStyle = 'old' | 'palace' | 'manor' | 'white' | 'belfry' | 'church' | 'chapel' | 'tower' | 'rampart' | 'townhall' | 'theatre';
 
 /** Paso de cebra sobre un punto del eje; `angle` es el sentido de la marcha. */
 export interface ZebraDef extends Vec2 {
@@ -184,7 +189,7 @@ export interface BusNetwork {
   lines: readonly BusLineDef[];
 }
 
-export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar';
+export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {

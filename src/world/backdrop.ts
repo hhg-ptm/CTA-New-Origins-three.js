@@ -40,7 +40,7 @@ export class Backdrop {
         const { origin, along, out, len } = edgeFrame(def.poly, i);
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
         const from = def.flats?.seen[i] ?? -1;
-        if (from < 0 || len < 4 || (style && style !== 'old' && style !== 'palace')) return;
+        if (from < 0 || len < 4 || (style && style !== 'old' && style !== 'palace' && style !== 'manor' && style !== 'white')) return;
         // Una banda oscura por planta: de lejos hace de ventanas.
         for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.pane(window, 0.6, len - 0.6, y, y + 1.3, 0.04);
       });

@@ -17,8 +17,8 @@ ortográfica) ya no existe.
    atracos, interfaz, coches patrulla y tiendas, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
-   1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha, pendiente de su visto bueno.**
-   2. Ciudad Monumental, intramuros.
+   1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**
+   2. Ciudad Monumental, intramuros: **hecha, pendiente de su visto bueno.**
    3. Los demás barrios (San Francisco, Margallo…) y, más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
@@ -42,19 +42,28 @@ ortográfica) ya no existe.
   rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 
-### Ciudad, parte 1
+### Ciudad
 
-- De Cánovas a la Plaza Mayor sin cortes: unos 800 × 940 m, 2503 edificios y 495 tramos de calle (360 con coches).
+- De Cánovas a la Plaza Mayor y la ciudad vieja, sin cortes: unos 1040 × 940 m, 3037 edificios y 713 tramos de calle.
 - `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 4 s, con las fuentes ya descargadas).
-- Casco antiguo en `src/world/oldtown.ts`: tejados a dos aguas, balcones, rejas, miradores, soportales, bajos comerciales,
-  torres e iglesias. El umbral de cada puerta sigue la cuesta de su calle.
-- **Real:** trazado, huellas, plantas, relieve, línea de la muralla y sitio de los monumentos. **Inventado:** fachadas,
-  colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
-- Modelados a mano, simplificados: Ayuntamiento, torres, Arco de la Estrella, letras, Genio, Leoncia, Nazareno y pilar.
-  Solo el arco se hizo con fotos delante; los demás hay que contrastarlos con quien conozca la ciudad.
-- Intramuros hay casas, pero sin trabajar: es la parte 2.
-- Medido a 1600 × 900: 13,3 ms por fotograma (75 FPS) en la Plaza Mayor y junto a San Antón. Al conducir
-  deprisa hay tirones sueltos de 60–96 ms cuando se montan trozos nuevos.
+- Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
+  umbral de cada puerta sigue la cuesta de su calle.
+- **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
+  corrientes, colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
+- Hechos con fotos delante, simplificados: Ayuntamiento, Bujaco, ermita de la Paz, letras de la Plaza Mayor, Gran Teatro, Arco de la Estrella,
+  Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
+  está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
+- Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
+- Pendiente: la Ribera del Marco y Fuente Concejo.
+
+### Rendimiento
+
+- Medido a 1920 × 1080 en el equipo de desarrollo: 13,3 ms por fotograma (75 FPS). En cuatro recorridos que cruzan el mapa a 22 m/s, el
+  99 % de los fotogramas baja de 20 ms; en la última pasada, de unos 100 s, hubo un solo tirón de más de 33 ms (61 ms).
+- Los trozos se montan por pasos y se suben a la gráfica poco a poco antes de verse (`World.warmUp`). Se guardan 120; los
+  más lejanos se sueltan (`World.forget`), así que la memoria no crece al recorrer la ciudad.
+- Los peatones piden camino y se calcula entre fotogramas (`PathGrid.ask` y `work`, con `lazy`). Antes una sola búsqueda
+  podía parar el juego 190 ms. En las pruebas `lazy` está apagado.
 
 ### Cánovas
 

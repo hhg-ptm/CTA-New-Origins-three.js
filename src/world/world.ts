@@ -16,6 +16,10 @@ const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
 const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
 /** Chunks activos alrededor del jugador en cada dirección. */
 const ACTIVE_RADIUS = 2;
+/** Trozos que se guardan hechos; los más lejanos se sueltan. */
+const KEPT_CHUNKS = 120;
+/** Vértices que se suben a la gráfica por fotograma, como mucho y a pieza entera. */
+const WARM_VERTICES = 30000;
 /** Celda del índice de choques y mayor radio que se consulta con él. */
 const CELL = 1.5;
 const CELL_REACH = 1.2;
@@ -25,6 +29,31 @@ const GHOST_HOLD_MS = 180;
 const NEAR_SHOP_M = 5;
 /** Lejos de una casa forzada, su puerta vuelve a tener llave y el interior se desmonta. */
 const RELOCK_M = 40;
+
+/** Caja de cada obstáculo de un trozo (x0, x1, z0, z1) y, al final, la de todos juntos. */
+const solidBoxes = new WeakMap<readonly Solid[], Float32Array>();
+
+function boxesOf(solids: readonly Solid[]): Float32Array {
+  let boxes = solidBoxes.get(solids);
+  if (boxes) return boxes;
+  boxes = new Float32Array((solids.length + 1) * 4);
+  const all = [Infinity, -Infinity, Infinity, -Infinity];
+  solids.forEach(({ poly }, i) => {
+    const box = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of poly) {
+      box[0] = Math.min(box[0]!, p.x);
+      box[1] = Math.max(box[1]!, p.x);
+      box[2] = Math.min(box[2]!, p.z);
+      box[3] = Math.max(box[3]!, p.z);
+    }
+    boxes!.set(box, i * 4);
+    for (const k of [0, 2]) all[k] = Math.min(all[k]!, box[k]!);
+    for (const k of [1, 3]) all[k] = Math.max(all[k]!, box[k]!);
+  });
+  boxes.set(all, solids.length * 4);
+  solidBoxes.set(solids, boxes);
+  return boxes;
+}
 
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
@@ -54,6 +83,10 @@ export class World implements CollisionWorld {
   private readonly late = new Set<string>();
   /** Chunk que se está preparando antes de que haga falta. */
   private making: { key: string; work: Generator<void, WorldChunk | null, void> } | null = null;
+  /** Trozos recién hechos cuya geometría se sube a la gráfica poco a poco, antes de que hagan falta. */
+  private readonly warming: { chunk: WorldChunk; next: number }[] = [];
+  /** Lo que se está subiendo en este fotograma. */
+  private warm: THREE.Object3D[] = [];
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
   constructor(mats: Materials, zone: ZoneDef) {
@@ -87,11 +120,69 @@ export class World implements CollisionWorld {
     if (!chunk) return;
     chunk.root.visible = false;
     this.root.add(chunk.root);
+    this.warming.push({ chunk, next: 0 });
+  }
+
+  /**
+   * Dibuja una vez, fuera de la vista, unas pocas piezas de un trozo preparado. Al activarlo
+   * ya está todo en la gráfica y no se nota el salto.
+   */
+  private warmUp(): void {
+    for (const node of this.warm) node.traverse((o) => { o.frustumCulled = true; });
+    this.warm = [];
+    const job = this.warming[0];
+    if (!job) return;
+    const { children } = job.chunk.root;
+    if (this.active.includes(job.chunk) || job.next >= children.length) {
+      for (const child of children) child.visible = true;
+      if (!this.active.includes(job.chunk)) job.chunk.root.visible = false;
+      this.warming.shift();
+      return;
+    }
+    let room = WARM_VERTICES;
+    children.forEach((child, i) => {
+      child.visible = i === job.next && room > 0;
+      if (!child.visible) return;
+      job.next += 1;
+      child.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.frustumCulled = false;
+        room -= (o.geometry as THREE.BufferGeometry).getAttribute('position')?.count ?? 0;
+      });
+      this.warm.push(child);
+    });
+    job.chunk.root.visible = true;
+  }
+
+  /** Suelta los trozos más lejanos: recorrer la ciudad no debe llenar la memoria. */
+  private forget(x: number, z: number): void {
+    if (this.chunks.size <= KEPT_CHUNKS) return;
+    const far = [...this.chunks].map(([key, chunk]) => {
+      const [cx, cz] = key.split(',').map(Number) as [number, number];
+      return { key, chunk, d: Math.hypot((cx + 0.5) * CHUNK_M - x, (cz + 0.5) * CHUNK_M - z) };
+    }).sort((a, b) => b.d - a.d);
+    for (const { key, chunk } of far.slice(0, this.chunks.size - KEPT_CHUNKS)) {
+      if (chunk && this.active.includes(chunk)) continue;
+      this.chunks.delete(key);
+      if (!chunk) continue;
+      const queued = this.warming.findIndex((job) => job.chunk === chunk);
+      if (queued >= 0) this.warming.splice(queued, 1);
+      this.root.remove(chunk.root);
+      chunk.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
+        (o.geometry as THREE.BufferGeometry).dispose();
+        if (o instanceof THREE.InstancedMesh) o.dispose();
+      });
+      // El suelo es lo único con material propio: la máscara de pavimentos.
+      const ground = chunk.root.getObjectByName('terrain');
+      if (ground instanceof THREE.Mesh) this.mats.dropTerrain(ground.material as THREE.MeshStandardMaterial);
+    }
   }
 
   /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms. True si ya están todos. */
   prefetch(x: number, z: number, budget: number): boolean {
     const until = performance.now() + budget;
+    this.warmUp();
     while (performance.now() < until) {
       if (!this.making) {
         const { cx, cz } = chunkCoordsAt(x, z);
@@ -144,7 +235,10 @@ export class World implements CollisionWorld {
         if (chunk) this.active.push(chunk);
       }
     }
-    for (const chunk of this.chunks.values()) if (chunk) chunk.root.visible = this.active.includes(chunk);
+    for (const chunk of this.chunks.values()) if (chunk) {
+      chunk.root.visible = this.active.includes(chunk);
+      if (chunk.root.visible) for (const child of chunk.root.children) child.visible = true;
+    }
     this.activated = this.active.filter((c) => !before.has(c)).map((c) => c.key);
     if (this.huge) this.active.push(this.huge);
     this.backdrop?.hide(this.active.map((c) => c.key));
@@ -152,6 +246,7 @@ export class World implements CollisionWorld {
     this.npcSpawns = this.active.flatMap((c) => c.npcs);
     this.weaponPickups = this.active.flatMap((c) => c.pickups);
     this.near.clear();
+    this.forget(x, z);
     return true;
   }
 
@@ -255,7 +350,7 @@ export class World implements CollisionWorld {
 
   /** Candidatos a chocar con un círculo: los de su celda, o todos si es muy grande. */
   private around(x: number, z: number, radius: number): { buildings: Building[]; solids: Solid[] } {
-    if (radius > CELL_REACH) return { buildings: this.buildings, solids: this.active.flatMap((c) => c.solids) };
+    if (radius > CELL_REACH) return { buildings: this.buildings, solids: this.solidsNear(x, z, radius) };
     const i = Math.floor(x / CELL);
     const j = Math.floor(z / CELL);
     const key = i * 4096 + j;
@@ -273,11 +368,24 @@ export class World implements CollisionWorld {
           // Margen para lo que sobresale de la planta: escalones, toldos, jambas.
           return Math.hypot(dx, dz) < reach + 1.5;
         }),
-        solids: this.active.flatMap((c) => c.solids.filter((s) => circleHitsPolygon(cx, cz, reach, s.poly))),
+        solids: this.solidsNear(cx, cz, reach),
       };
       this.near.set(key, cell);
     }
     return cell;
+  }
+
+  /** Obstáculos que toca un círculo. Las cajas descartan casi todo sin mirar los polígonos. */
+  private solidsNear(x: number, z: number, reach: number): Solid[] {
+    const out: Solid[] = [];
+    for (const chunk of this.active) {
+      const box = boxesOf(chunk.solids);
+      const n = chunk.solids.length;
+      const hit = (k: number): boolean => box[k]! < x + reach && box[k + 1]! > x - reach && box[k + 2]! < z + reach && box[k + 3]! > z - reach;
+      if (!hit(n * 4)) continue;
+      for (let i = 0; i < n; i += 1) if (hit(i * 4) && circleHitsPolygon(x, z, reach, chunk.solids[i]!.poly)) out.push(chunk.solids[i]!);
+    }
+    return out;
   }
 
   /** En una escalinata los coches van despacio. */

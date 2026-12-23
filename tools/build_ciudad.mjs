@@ -20,8 +20,8 @@ const OUT = join(HERE, '../src/world/zones/caceres.json');
 /** Centro del mapa (0, 0): paseo de Cánovas. */
 const ORIGIN = { lat: 39.47035, lon: -6.378 };
 /** Terreno que se dibuja y zona por la que se puede andar. */
-const TERRAIN = { x0: -224, z0: -704, x1: 704, z1: 320, cell: 4 };
-const BOUNDS = { x0: -188, z0: -664, x1: 618, z1: 276 };
+const TERRAIN = { x0: -224, z0: -704, x1: 912, z1: 320, cell: 4 };
+const BOUNDS = { x0: -188, z0: -664, x1: 852, z1: 276 };
 const BBOX = { s: 39.4668, w: -6.3814, n: 39.4786, e: -6.3664 };
 /** El Catastro no sirve áreas grandes de una vez: se pide por cuadros. */
 const TILES = 3;
@@ -231,6 +231,9 @@ const paint = (kind, poly) => {
   if (b.x1 > TERRAIN.x0 && b.x0 < TERRAIN.x1 && b.z1 > TERRAIN.z0 && b.z0 < TERRAIN.z1) surfaces.push({ kind, poly: poly.map(pack) });
 };
 paint('paving', [{ x: TERRAIN.x0, z: TERRAIN.z0 }, { x: TERRAIN.x1, z: TERRAIN.z0 }, { x: TERRAIN.x1, z: TERRAIN.z1 }, { x: TERRAIN.x0, z: TERRAIN.z1 }]);
+// Fuera de la muralla de levante, la ladera de la Ribera: tierra, huertas y olivos.
+const SLOPE = [[760, -376], [768, -420], [780, -455], [787, -476], [800, -470], [812, -462], [830, -480], [846, -540], [850, -600], [912, -640], [912, 320], [716, 320], [712, -60], [706, -120], [730, -205], [752, -240], [757, -300], [753, -330]].map(([x, z]) => ({ x, z }));
+paint('soil', SLOPE);
 const closed = (w) => dist(w.line[0], w.line.at(-1)) < 0.1;
 // Por donde solo se anda: losa o empedrado, de fachada a fachada.
 const walks = ways.filter((o) => ['pedestrian', 'living_street', 'steps', 'footway', 'path'].includes(o.tags.highway) || (DRIVABLE.has(o.tags.highway) && closedOff(o))).filter((o) => o.tags.footway !== 'sidewalk' && o.tags.footway !== 'crossing');
@@ -383,24 +386,47 @@ const square = (c, side, angle) => {
   const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => ({ x: c.x + u.x * a + v.x * b, z: c.z + u.z * a + v.z * b }));
   return signedArea(ring) > 0 ? ring : ring.reverse();
 };
+/** Cuadrado con una esquina en `p`, un lado hacia `q` y el resto del lado de `inner`. */
+const corner = (p, q, inner, side) => {
+  const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const [ux, uz] = [(q[0] - p[0]) / len, (q[1] - p[1]) / len];
+  const s = (inner[0] - p[0]) * -uz + (inner[1] - p[1]) * ux > 0 ? 1 : -1;
+  const ring = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => ({ x: p[0] + (ux * a - uz * s * b) * side, z: p[1] + (uz * a + ux * s * b) * side }));
+  return signedArea(ring) > 0 ? ring : ring.reverse();
+};
 const node = (id) => nodes.find((n) => n.id === id);
 /** Rumbo de la muralla de poniente, de la torre de Bujaco al foro de los Balbos. */
 const RAMPART = Math.atan2(-20.2, -13.4) - 0.029;
 const special = [
   { style: 'townhall', floors: 2, high: 13.5, poly: outline(22358108) },
   { style: 'tower', floors: 1, high: 25, poly: outline(385037728) },
-  { style: 'chapel', floors: 1, high: 7.5, poly: outline(568471701) },
+  { style: 'chapel', crown: 'porch', floors: 1, high: 6.2, poly: outline(568471701) },
+  { style: 'theatre', floors: 2, high: 12, poly: outline(385030732) },
   { style: 'tower', floors: 1, high: 16, poly: square(node(5856037679), 7, RAMPART) },
   { style: 'tower', floors: 1, high: 17, poly: square(node(2408675382), 7.5, RAMPART) },
-  // Torre de la iglesia de San Juan.
-  { style: 'tower', floors: 1, high: 20, poly: square({ x: 362, z: -341.5 }, 7.5, Math.atan2(12, -8)) },
+  { style: 'belfry', crown: 'finials', floors: 1, high: 20, poly: square({ x: 362, z: -341.5 }, 7.5, Math.atan2(12, -8)) },
+  // Campanarios: la concatedral, las dos torres blancas de San Francisco Javier, San Mateo y Santiago.
+  { style: 'belfry', crown: 'finials', floors: 1, high: 25, poly: corner([648.1, -480.1], [656, -488.8], [660, -475], 8) },
+  { style: 'belfry', crown: 'spire', floors: 1, high: 22, poly: corner([640.4, -390.1], [658, -380.8], [636, -370], 5.6) },
+  { style: 'belfry', crown: 'spire', floors: 1, high: 22, poly: corner([658.2, -380.7], [640.6, -390.1], [636, -370], 5.6) },
+  { style: 'belfry', crown: 'finials', floors: 1, high: 21, poly: corner([578.9, -323.3], [592.2, -315], [596, -335], 7) },
+  { style: 'belfry', crown: 'finials', floors: 1, high: 23, poly: corner([723.3, -661.5], [733.3, -669.5], [745, -665], 6.5) },
+  // Casa de Toledo-Moctezuma, con su torre de cúpula.
+  { style: 'belfry', crown: 'dome', floors: 1, high: 18, poly: corner([638.9, -559], [626, -570], [630, -582], 8) },
+  { style: 'tower', floors: 1, high: 24, poly: outline(1239507133) },
+  { style: 'tower', crown: 'round', floors: 1, high: 17, poly: outline(467504814) },
+  { style: 'tower', floors: 1, high: 14, poly: outline(978693971) },
+  { style: 'tower', crown: 'adobe', floors: 1, high: 11, poly: outline(547024032) },
+  { style: 'tower', crown: 'adobe', floors: 1, high: 9, poly: outline(385037715) },
+  { style: 'tower', crown: 'adobe', floors: 1, high: 11, poly: disc(node(777395949), 4.2, 8) },
   { style: 'tower', floors: 1, high: 15, poly: square(node(2408674671), 7, RAMPART) },
 ];
 for (const w of ways.filter((o) => o.tags.amenity === 'place_of_worship' && o.tags.building && o.id !== 568471701 && closed(o))) {
   if (!w.line.every((p) => within(p, TERRAIN, -4))) continue;
   const poly = outline(w.id);
   const small = /Ermita/.test(w.tags.name ?? '');
-  special.push({ style: small ? 'chapel' : 'church', floors: 1, high: small ? 7 : 13.5, poly });
+  const bells = [385037720, 385037721, 759878874].includes(w.id);
+  special.push({ style: small ? 'chapel' : 'church', floors: 1, high: small ? 7 : w.id === 385037720 ? 9.5 : 13.5, poly, ...(bells ? { crown: 'gable' } : {}) });
 }
 const centroid = (poly) => ({ x: poly.reduce((s, q) => s + q.x, 0) / poly.length, z: poly.reduce((s, q) => s + q.z, 0) / poly.length });
 /** Parte de `poly` que pisa `other`, por muestreo. */
@@ -444,17 +470,59 @@ blocks.push(...special.map((s, i) => ({ parcel: `pieza-${i}`, ...s })));
     }
   }
 }
+{
+  // Lienzos de levante, de tapial y mampostería, con hueco donde los cruza una calle.
+  const near = gridOf(blocks, (b) => b.poly);
+  const ways2 = ways.filter((w) => w.tags.highway && w.tags.footway !== 'sidewalk');
+  const crossed = (p) => ways2.some((w) => w.line.some((q, i) => i > 0 && dist(q, p) < 200 && toSegment(p, w.line[i - 1], q).d < 2.6));
+  for (const id of [62250091, 848967840, 385037711, 889150257]) {
+    const line = ways.find((w) => w.id === id).line;
+    for (let i = 1; i < line.length; i += 1) {
+      const [a, b] = [line[i - 1], line[i]];
+      const n = Math.max(1, Math.round(dist(a, b) / 1.5));
+      const at = (k) => ({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n });
+      let from = -1;
+      for (let k = 0; k <= n; k += 1) {
+        const free = k < n && !near(at(k + 0.5)).some((o) => inside(at(k + 0.5), o.poly)) && !crossed(at(k + 0.5)) && dist(at(k + 0.5), { x: 755.6, z: -374.4 }) > 4.4;
+        if (free && from < 0) from = k;
+        if (from < 0 || (free && k - from < 6)) continue;
+        if (k > from) {
+          const poly = ribbon([at(from), at(k)], 0.9, 0.9);
+          blocks.push({ parcel: 'muralla', style: 'rampart', floors: 1, high: 6.5, poly: signedArea(poly) > 0 ? poly : poly.reverse(), ...(id === 848967840 || id === 889150257 ? { crown: 'adobe' } : {}) });
+        }
+        from = free ? k : -1;
+      }
+    }
+  }
+}
+/** Recinto amurallado y, dentro, la judería vieja: casas bajas y encaladas. */
+const INTRAMUROS = [[531, -435], [550, -487], [567, -489], [591, -526], [609, -560], [646, -563], [664, -590], [700, -563], [748, -529], [779, -499], [790, -486], [756, -378], [752, -321], [746, -250], [705, -225], [690, -205], [645, -172], [622, -180], [560, -205], [541, -240], [545, -300], [541, -380]].map(([x, z]) => ({ x, z }));
+const JEWRY = [[692, -372], [757, -385], [756, -250], [705, -225], [668, -215], [668, -262], [690, -282], [688, -330]].map(([x, z]) => ({ x, z }));
+// Intramuros se comparte la calle: se pasea por el empedrado y los pocos coches van detrás.
+for (const s of surfaces) if (s.kind === 'setts' && inside(centroid(s.poly), INTRAMUROS)) s.kind = 'cobble';
 const palaces = [...nodes.filter((n) => /^(monument|castle|manor|building)$/.test(n.tags.historic ?? '')), ...ways.filter((w) => /^(monument|castle|manor|building)$/.test(w.tags.historic ?? '') && closed(w)).map((w) => centroid(w.line))];
 for (const b of blocks) {
   if (b.style) continue;
+  const c = centroid(b.poly);
+  if (b.floors <= 5 && inside(c, INTRAMUROS)) {
+    const size = signedArea(b.poly);
+    b.style = inside(c, JEWRY) && size < 260 ? 'white' : size > 150 || Math.floor(c.x * 7 + c.z * 3) % 5 < 2 ? 'manor' : 'old';
+    continue;
+  }
   const year = years.get(b.parcel) ?? 1970;
   if (b.floors <= 4 && palaces.some((p) => within(p, box(b.poly), 1) && (inside(p, b.poly) || toOutline(p, b.poly) < 1))) b.style = 'palace';
   else if (b.floors <= 4 && year < 1952) b.style = 'old';
 }
+// Casas señaladas: crestería de los Golfines y las Veletas, y torres de casa fuerte.
+for (const [x, z, set] of [[650, -425, { style: 'manor', crown: 'crest' }], [637, -431, { style: 'tower', high: 17 }], [652, -285, { style: 'manor', crown: 'crest' }], [579, -342, { style: 'tower', crown: 'ivy', high: 15 }]]) {
+  const b = blocks.find((o) => inside({ x, z }, o.poly));
+  if (b) Object.assign(b, set);
+  else console.log('sin casa en', x, z);
+}
 // Lo que pisa la calzada son vuelos o pasos subterráneos.
 blocks = blocks.filter((b) => {
   const c = { x: b.poly.reduce((s, q) => s + q.x, 0) / b.poly.length, z: b.poly.reduce((s, q) => s + q.z, 0) / b.poly.length };
-  return b.style === 'tower' || !(onRoad(c) && signedArea(b.poly) < 120);
+  return b.style === 'tower' || b.style === 'belfry' || !(onRoad(c) && signedArea(b.poly) < 120);
 });
 for (const b of blocks) b.box = box(b.poly);
 const blocksNear = gridOf(blocks, (b) => b.poly, 5);
@@ -530,7 +598,7 @@ asphaltNear = gridOf(asphalt, (poly) => poly, 2);
 const plaza = ways.find((w) => w.id === 62237623).line.slice(0, -1);
 for (const b of blocks) {
   const hall = b.style === 'townhall';
-  if (!hall && (b.style === 'tower' || b.style === 'rampart' || b.floors < 2)) continue;
+  if (!hall && (b.style === 'theatre' || b.style === 'tower' || b.style === 'rampart' || b.style === 'belfry' || b.floors < 2)) continue;
   let best = null;
   b.poly.forEach((p, i) => {
     const q = b.poly[(i + 1) % b.poly.length];
@@ -712,6 +780,12 @@ const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route
     if (both.size > best.size) best = both;
   }
   net = net.filter((l) => best.has(l.from) && best.has(l.to));
+  // En un fondo de saco corto no hay sitio para dar la vuelta: no se entra.
+  for (;;) {
+    const stub = net.find((l) => (dist(spots.get(l.from), spots.get(l.to)) < 14 && net.every((o) => o.from !== l.to || o.to === l.from)) || net.every((o) => o.to !== l.from));
+    if (!stub) break;
+    net = net.filter((l) => l !== stub);
+  }
 }
 // Lo que recorre el autobús y no los coches: tramos que solo usa él.
 for (const run of lines.flatMap((l) => l.runs)) {
@@ -900,7 +974,8 @@ LANDMARKS.templete = centre(590570800);
 LANDMARKS.floristeria = centre(775713222);
 /** Lo que se coloca a mano en `caceres.ts`: ni bancos, ni farolas, ni árboles encima. */
 const PLACED = [[590.8, -526.4, 5], [516.7, -517.5, 5.5], [557.2, -480.2, 1.8], [355.5, -368, 1.8], [351.5, -356.5, 1.8], [548.4, -467.8, 2.4],
-  ...[[528, -534], [531.5, -537.5], [538, -545], [541.5, -548.5], [548.5, -556.5], [552, -560], [560, -569], [563.5, -572.5], [570, -580], [573.5, -583.5], [419, -394], [430.5, -391.5], [418, -590]].map(([x, z]) => [x, z, 2.2])];
+  ...[[528, -534], [531.5, -537.5], [538, -545], [541.5, -548.5], [548.5, -556.5], [552, -560], [560, -569], [563.5, -572.5], [570, -580], [573.5, -583.5], [419, -394], [430.5, -391.5], [418, -590]].map(([x, z]) => [x, z, 2.2]),
+  [755.7, -374.3, 5], [647, -475.6, 1.6], [655, -396, 2], [633, -484, 3], [644, -297, 3]];
 const reserved = [...PLACED.map(([x, z, r]) => ({ x, z, r })), ...Object.values(LANDMARKS).map((l) => ({ x: l.x, z: l.z, r: (l.r ?? 1.5) + 1.6 })), ...halts.map((h) => ({ x: h.x, z: h.z, r: 4.6 }))];
 /** Semáforos que tienen los coches delante; los de los pasos van en `zebras`. */
 const signals = nodes.filter((n) => n.tags.highway === 'traffic_signals' && spots.has(n.id) && within(spots.get(n.id), TERRAIN)).map((n) => pack(spots.get(n.id)));
@@ -983,9 +1058,20 @@ for (const g of greens) {
   for (let i = 0; i < Math.abs(signedArea(g.poly)) / 5; i += 1) {
     const p = { x: b.x0 + rnd() * (b.x1 - b.x0), z: b.z0 + rnd() * (b.z1 - b.z0) };
     if (!inside(p, g.poly) || toOutline(p, g.poly) < 0.9 || !clear(p, 7.2) || onRoad(p, 1.5) || builtAt(p) || wallNear(p, 1.6)) continue;
+    if (g.id === 385037724 || inside(p, SLOPE)) {
+      plant(p, 'olive', 1 + rnd() * 0.35);
+      continue;
+    }
     const pick = rnd();
     plant(p, pick < 0.24 ? 'palm' : pick < 0.32 ? 'cypress' : 'plane', pick < 0.24 ? 0.9 + rnd() * 0.35 : pick < 0.32 ? 0.8 + rnd() * 0.3 : 1.55 + rnd() * 0.5);
   }
+}
+
+// Olivos y algún ciprés en la ladera de la Ribera, claros y sin orden.
+for (let i = 0; i < 2600; i += 1) {
+  const p = { x: 700 + rnd() * 208, z: -650 + rnd() * 960 };
+  if (!inside(p, SLOPE) || !plantable(p) || wallNear(p, 2.4) || onRoad(p, 2) || !clear(p, 9) || walks.some((w) => dist(w.line[0], p) < 260 && w.line.some((q, k) => k > 0 && toSegment(p, w.line[k - 1], q).d < 3))) continue;
+  plant(p, rnd() < 0.86 ? 'olive' : 'cypress', 0.95 + rnd() * 0.4);
 }
 
 const benches = [];
@@ -1063,16 +1149,19 @@ for (const w of roads) {
 
 // ------------------------------------------------------------------- salida
 
+// Restos de lienzo de un par de metros: parecen postes sueltos.
+blocks = blocks.filter((b) => b.style !== 'rampart' || Math.abs(signedArea(b.poly)) >= 6);
+
 const tidy = (b, i) => {
   const base = b.poly.map(heightAt);
   const low = Math.min(...base);
   const high = Math.max(...base);
   const first = b.shopY ?? b.level ?? low + (high - low) * 0.5;
   return {
-    id: 1000 + i, floors: b.floors, poly: b.poly.map(pack), seen: b.seen, y0: round(low - 0.6), base: round(first), y1: round(first + (b.high ?? (b.style === 'old' ? 3.4 + (b.floors - 1) * 3.1 : b.style === 'palace' ? 4.2 + (b.floors - 1) * 3.8 : 3.7 + (b.floors - 1) * 3.05))),
+    id: 1000 + i, floors: b.floors, poly: b.poly.map(pack), seen: b.seen, y0: round(low - 0.6), base: round(first), y1: round(Math.max(high + 2.5, first + (b.high ?? (b.style === 'old' ? 3.4 + (b.floors - 1) * 3.1 : b.style === 'palace' ? 4.2 + (b.floors - 1) * 3.8 : b.style === 'manor' ? 4.4 + (b.floors - 1) * 3.9 : b.style === 'white' ? 3 + (b.floors - 1) * 2.7 : 3.7 + (b.floors - 1) * 3.05)))),
     // Suelo ante cada fachada: en cuesta, la puerta no puede quedar colgada.
     ...(b.style && b.style !== 'tower' && b.style !== 'rampart' ? { feet: b.poly.map((p, k) => { const q = b.poly[(k + 1) % b.poly.length]; return b.seen[k] === 0 ? round(heightAt({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 })) : 0; }) } : {}),
-    ...(b.style ? { style: b.style } : {}), ...(b.trade ? { trade: true } : {}),
+    ...(b.style ? { style: b.style } : {}), ...(b.crown ? { crown: b.crown } : {}), ...(b.trade ? { trade: true } : {}),
     ...(b.notch ? { notch: b.notch } : {}),
     ...(ways.some((w) => w.id === 38329389 && w.line.some((p) => inside(p, b.poly))) && b.floors > 5 ? { civic: true } : {}),
   };
@@ -1094,7 +1183,7 @@ if (svgAt > 0) {
   writeFileSync(process.argv[svgAt + 1], `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${TERRAIN.x0} ${TERRAIN.z0} ${TERRAIN.x1 - TERRAIN.x0} ${TERRAIN.z1 - TERRAIN.z0}">
 <image id="orto" href="orto.jpg" x="${nw.x}" y="${nw.z}" width="${se.x - nw.x}" height="${se.z - nw.z}" preserveAspectRatio="none"/><g id="map" opacity=".85">
 ${surfaces.map((s) => `<path d="${d(s.poly)}" fill="${INK[s.kind]}"/>`).join('')}
-${data.blocks.map((b) => `<path d="${d(b.poly)}" fill="${{ old: "#f3d9a0", palace: "#d8a860", church: "#c070c0", chapel: "#e0a0e0", tower: "#a04040", rampart: "#a04040", townhall: "#6090e0" }[b.style] ?? `hsl(${30 - b.floors * 2} 25% ${88 - b.floors * 4}%)`}" stroke="#432" stroke-width=".3"/><text x="${b.poly[0].x}" y="${b.poly[0].z}" font-size="4">${b.floors}</text>`).join('')}
+${data.blocks.map((b) => `<path d="${d(b.poly)}" fill="${{ old: "#f3d9a0", palace: "#d8a860", manor: "#c98f4a", white: "#ffffff", belfry: "#802080", church: "#c070c0", chapel: "#e0a0e0", tower: "#a04040", rampart: "#a04040", townhall: "#6090e0" }[b.style] ?? `hsl(${30 - b.floors * 2} 25% ${88 - b.floors * 4}%)`}" stroke="#432" stroke-width=".3"/><text x="${b.poly[0].x}" y="${b.poly[0].z}" font-size="4">${b.floors}</text>`).join('')}
 ${data.blocks.flatMap((b) => b.poly.map((p, i) => (b.seen[i] >= 0 ? `<path d="M${p.x} ${p.z}L${b.poly[(i + 1) % b.poly.length].x} ${b.poly[(i + 1) % b.poly.length].z}" stroke="#06f" stroke-width=".7"/>` : ''))).join('')}
 ${data.blocks.filter((b) => b.notch).map((b) => `<path d="${d(b.notch.poly)}" fill="none" stroke="red" stroke-width=".7"/>`).join('')}
 ${zebras.map((z) => `<circle cx="${z.x}" cy="${z.z}" r="2" fill="#fff"/>`).join('')}

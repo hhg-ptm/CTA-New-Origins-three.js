@@ -148,6 +148,12 @@ export class Materials {
     });
   }
 
+  /** Suelta el suelo de un trozo que ya no se usa. */
+  dropTerrain(material: THREE.MeshStandardMaterial): void {
+    (material.userData.mask as THREE.Texture | undefined)?.dispose();
+    material.dispose();
+  }
+
   /** Follaje recortado que se mece con el viento. */
   foliage(kind: 'broad' | 'needle' | 'grass' | 'flower' | 'frond', color = 0xffffff): THREE.MeshStandardMaterial {
     return this.cached(`leaf:${kind}:${color}`, () => {
@@ -183,6 +189,7 @@ export class Materials {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.95 });
     const layers = [this.painted.slabs, this.painted.paving, this.painted.setts, this.painted.soil];
     if (layers.some((l) => !l)) return material;
+    material.userData.mask = mask;
     material.customProgramCacheKey = () => 'terrain';
     material.onBeforeCompile = (shader) => {
       mist(shader);

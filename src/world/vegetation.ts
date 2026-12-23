@@ -205,7 +205,7 @@ export class Tree {
     bakeMetricUv(wood);
     mergeStatic(wood, mats.paintwork);
 
-    this.full = mats.foliage(def.kind === 'cypress' ? 'needle' : def.kind === 'palm' ? 'frond' : 'broad');
+    this.full = mats.foliage(def.kind === 'cypress' ? 'needle' : def.kind === 'palm' ? 'frond' : 'broad', def.kind === 'olive' ? 0xb4c0a4 : 0xffffff);
     (this.full as THREE.MeshStandardMaterial).vertexColors = true;
     this.faded = mats.faded(this.full as THREE.MeshStandardMaterial);
     this.crown = new THREE.Mesh(def.kind === 'palm' ? palmCrown(5.2 * s, s, def.id * 13) : crownGeometry(crowns, cards, size, def.id * 13), this.full);
@@ -221,7 +221,7 @@ export class Tree {
 
   private addFruit(mats: Materials, crowns: readonly Crown[], rnd: () => number): void {
     const skin = mats.solid(0xe38a22, 0.55);
-    const geometry = new THREE.IcosahedronGeometry(0.055, 1);
+    const geometry = new THREE.IcosahedronGeometry(0.06, 0);
     for (let i = 0; i < 34; i += 1) {
       const c = crowns[Math.floor(rnd() * crowns.length)]!;
       const a = rnd() * Math.PI * 2;

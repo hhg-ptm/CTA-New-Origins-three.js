@@ -3,7 +3,7 @@ import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
 import type { TerrainGrid } from '../terrain';
-import type { BlockDef, BusNetwork, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import type { Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
@@ -21,7 +21,7 @@ interface Source {
   terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; heights: number[] };
   bounds: ZoneDef['bounds'];
   surfaces: SurfaceDef[];
-  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[] }[];
+  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
@@ -40,8 +40,14 @@ const data = source as unknown as Source;
 
 const terrain: TerrainGrid = { ...data.terrain, heights: Float32Array.from(data.terrain.heights, (cm) => cm / 100) };
 
-const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet }) => ({
-  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}) },
+/** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
+const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z > -250;
+
+/** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
+const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
+
+const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown }) => ({
+  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -64,11 +70,14 @@ const monuments: MonumentDef[] = [
   { kind: 'tritones', ...at.tritones, r: at.tritones.r! }, { kind: 'templete', ...at.templete, r: at.templete.r!, angle: DOWN }, { kind: 'floristeria', ...at.floristeria, r: 2.6, angle: DOWN },
   // El arco va oblicuo a la muralla; se mira desde la escalinata, que sube del noroeste.
   { kind: 'arco', x: 590.8, z: -526.4, r: 3.4, angle: 1.02 + Math.PI },
-  { kind: 'letras', x: 516.7, z: -517.5, r: 4.6, angle: 0.8 },
+  { kind: 'letras', x: 516.7, z: -517.5, r: 5.5, angle: 0.8 },
   { kind: 'genio', x: 557.2, z: -480.2, r: 1, angle: -2.13 },
   { kind: 'leoncia', x: 355.5, z: -368, r: 0.7, angle: 1.1 },
   { kind: 'nazareno', x: 351.5, z: -356.5, r: 0.9, angle: -2.4 },
   { kind: 'pilar', x: 548.4, z: -467.8, r: 1.6, angle: -2.13 },
+  { kind: 'cristo', x: 755.7, z: -374.3, r: 4.5, angle: 0.445 },
+  { kind: 'alcantara', x: 647, z: -475.6, r: 0.8, angle: 0.4 },
+  { kind: 'sanjorge', x: 655, z: -396, r: 1.6, angle: 1.1 },
 ];
 
 /** Punto del paseo: `along` metros hacia la Cruz desde el templete y `side` hacia el oeste. */
@@ -86,6 +95,8 @@ const gatherings: GatheringDef[] = [
   { kind: 'visita', x: 573, z: -534, angle: 2 }, { kind: 'musico', x: 556, z: -512, angle: 2.4 },
   { kind: 'terraza', x: 419, z: -394, angle: 0.4 }, { kind: 'terraza', x: 430.5, z: -391.5, angle: 1.2 },
   { kind: 'partida', x: 418, z: -590, angle: 0.5 },
+  // Intramuros: visitas guiadas ante la concatedral y las Veletas, y música en San Jorge.
+  { kind: 'visita', x: 633, z: -484, angle: 1.2 }, { kind: 'visita', x: 644, z: -297, angle: 0.4 }, { kind: 'musico', x: 666, z: -411, angle: -1 },
 ];
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
@@ -109,13 +120,15 @@ export const CACERES: ZoneDef = {
   arcades: [],
   walls: data.walls,
   lamps: data.lamps,
-  benches: data.benches,
-  trees: data.trees,
+  benches: data.benches.map((b) => (inPark(b) ? { ...b, iron: true } : b)),
+  // En el paseo los plátanos son viejos y altos, y dan sombra a todo.
+  trees: data.trees.map((t) => (t.kind === 'plane' && inPark(t) ? { ...t, size: t.size * 1.35 } : t)),
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },
     { id: 5, role: 'police', speed: 1.7, waypoints: [walk(100, 0.5), walk(112, 0.5)] },
     { id: 7, role: 'police', speed: 1.7, waypoints: [{ x: 545, z: -512 }, { x: 574, z: -534 }] },
     { id: 9, role: 'police', speed: 1.7, waypoints: [{ x: 402, z: -374 }, { x: 414, z: -386 }] },
+    { id: 1, role: 'police', speed: 1.7, waypoints: [{ x: 636, z: -478 }, { x: 641, z: -470 }] },
     ...clerks,
   ],
   population: 44,

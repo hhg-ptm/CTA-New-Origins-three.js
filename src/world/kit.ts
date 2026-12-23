@@ -16,7 +16,9 @@ export function box(
 ): THREE.Mesh {
   // Cantos suaves: ningún mueble tiene aristas vivas.
   const radius = Math.min(0.03, Math.min(w, h, d) * 0.3);
-  const geometry = Math.min(w, h, d) < 0.03 ? new THREE.BoxGeometry(w, h, d) : roundedBox(w, h, d, 2, radius);
+  // En lo pequeño el canto no se aprecia y sale carísimo: una tienda tiene cientos de botes.
+  const size = Math.max(w, h, d);
+  const geometry = Math.min(w, h, d) < 0.03 || size < 0.3 ? new THREE.BoxGeometry(w, h, d) : roundedBox(w, h, d, size < 0.9 ? 1 : 2, radius);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(x, y, z);
   parent.add(mesh);
@@ -25,7 +27,7 @@ export function box(
 
 /** Objeto torneado: `profile` son pares radio, altura. */
 export function lathe(g: THREE.Group, mat: THREE.Material, profile: [number, number][], x: number, y: number, z: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 18), mat);
+  const mesh = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), Math.max(...profile.map(([r]) => r)) < 0.09 ? 8 : 16), mat);
   mesh.position.set(x, y, z);
   g.add(mesh);
   return mesh;
@@ -33,7 +35,7 @@ export function lathe(g: THREE.Group, mat: THREE.Material, profile: [number, num
 
 /** Pieza blanda: caja muy redondeada. */
 export function cushion(g: THREE.Group, mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(roundedBox(w, h, d, 4, Math.min(w, h, d) * 0.42), mat);
+  const mesh = new THREE.Mesh(roundedBox(w, h, d, 2, Math.min(w, h, d) * 0.42), mat);
   mesh.position.set(x, y, z);
   g.add(mesh);
   return mesh;
