@@ -115,14 +115,15 @@ ortográfica) ya no existe.
 - Naranjos, cipreses y hierba con viento (`vegetation.ts`).
 - Cuatro coches generados con Blender (`tools/create_car.py`): utilitario, berlina, furgoneta y
   todoterreno, cada uno con su aguante y su velocidad (`src/game/carModels.ts`).
-- Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 100
+- Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 500
   triángulos con todo el vestuario, y pliegues, costuras y cara pintados en una
   textura de 1024, sin relieve. Hay torso masculino y femenino. La ropa va en gris y
   el juego elige y tiñe las prendas (`src/render/outfit.ts`).
 - Andar y correr (`src/core/gait.ts`): trayectoria del pie en metros y cinemática
   inversa, con talón, planta y despegue; pelvis y hombros en contra, respiración en
   reposo y paso lateral al apuntar. Lo comparten jugador, peatones y policía. Andar
-  bajó de 3,1 a 2 m/s: antes era un trote.
+  bajó de 3,1 a 2 m/s: antes era un trote. Al correr, la pierna en el aire pasa por posturas
+  clave (talón atrás, rodilla al frente, pierna que se abre); en los peldaños el paso se recoge.
 - En las escaleras cada pie busca su huella (`src/core/footing.ts`), sin hundirse. Ahí se
   anda más despacio y con pasos cortos; las escaleras interiores tienen 13 peldaños.
 - Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
@@ -348,7 +349,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-189 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+191 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

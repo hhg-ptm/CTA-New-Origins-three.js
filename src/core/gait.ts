@@ -3,7 +3,7 @@
  * se define en metros (talón, planta, despegue de la punta y vuelo) y la cadera y
  * la rodilla salen por cinemática inversa: así el pie apoyado no patina.
  */
-import type { Footing } from './footing';
+import { STAIR_RUN, type Footing } from './footing';
 
 const BONE_M = 0.38;
 /** Altura de la cadera y del tobillo en la pose de reposo de `person.glb`. */
@@ -59,7 +59,15 @@ interface Style {
   /** Adelanta el momento en que el pie va más alto (0 = a mitad del vuelo). */
   early: number;
   swingBack: number;
+  /** Vuelo de la pierna al correr, por posturas; andando basta con el arco. */
+  flight?: readonly FlightKey[] | undefined;
 }
+
+/** Postura a mitad del vuelo: momento, muslo adelante, rodilla doblada y flexión del tobillo, en grados. */
+type FlightKey = readonly [t: number, thigh: number, knee: number, ankle: number];
+/** Al trote y a la carrera: talón atrás, rodilla al frente y la pierna que se abre antes de pisar. */
+const JOG: readonly FlightKey[] = [[0.2, -6, 62, -16], [0.42, 16, 88, -8], [0.64, 34, 74, 2], [0.86, 33, 34, 4]];
+const FAST: readonly FlightKey[] = [[0.2, -8, 78, -20], [0.42, 24, 114, -10], [0.64, 52, 98, 2], [0.86, 45, 38, 5]];
 
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const clamp01 = (t: number): number => Math.max(0, Math.min(1, t));
@@ -78,9 +86,13 @@ export const gaitStep = (speed: number, run: number): number => mix(walkStep(spe
 const walkStyle = (speed: number): Style => ({
   cycle: walkStep(speed) * 2, stance: 0.6, ahead: 0.36, heelStrike: 0.32, toeOff: 0.95, heelRise: 0.5, lift: 0.055, early: 0.3, swingBack: 0.5,
 });
-const runStyle = (speed: number): Style => ({
-  cycle: runStep(speed) * 2, stance: 0.23, ahead: 0.32, heelStrike: 0.1, toeOff: 0.85, heelRise: 0.45, lift: 0.28, early: 0.35, swingBack: 0.4,
-});
+const runStyle = (speed: number): Style => {
+  const fast = clamp01((speed - 2.6) / 2.4);
+  return {
+    cycle: runStep(speed) * 2, stance: mix(0.28, 0.215, fast), ahead: 0.29, heelStrike: 0.12, toeOff: 1, heelRise: 0.42, lift: 0.28, early: 0.35, swingBack: 0.4,
+    flight: JOG.map((slow, i) => slow.map((v, k) => mix(v, FAST[i]![k]!, fast)) as unknown as FlightKey),
+  };
+};
 
 /** Número de pisadas dadas hasta esta fase: cambia cuando un pie toca el suelo. */
 export const footfalls = (phase: number): number => Math.floor(phase / Math.PI - 0.5);
@@ -117,8 +129,41 @@ function planted(style: Style, u: number, down = 0): Foot {
   return onBall(ground, raise);
 }
 
+const RAD = Math.PI / 180;
+/** Altura media de la cadera corriendo: con ella se pasan las posturas a posición del pie. */
+const RUN_HIP_M = HIP_M - 0.05;
+
+/** Vuelo al correr: curva suave que pasa por cada postura, del despegue a la pisada. */
+function flying(style: Style, keys: readonly FlightKey[], t: number, down: number): Foot {
+  const spots: (Foot & { t: number })[] = [
+    { t: 0, ...planted(style, style.stance) },
+    ...keys.map(([at, thigh, knee, ankle]) => {
+      const [a, b] = [thigh * RAD, (thigh - knee) * RAD];
+      return { t: at, x: BONE_M * (Math.sin(a) + Math.sin(b)), y: RUN_HIP_M - BONE_M * (Math.cos(a) + Math.cos(b)), pitch: b + ankle * RAD };
+    }),
+    { t: 1, ...planted(style, 0, down) },
+  ];
+  let i = 0;
+  while (i < spots.length - 2 && t > spots[i + 1]!.t) i += 1;
+  const [a, b] = [spots[i]!, spots[i + 1]!];
+  const span = b.t - a.t;
+  const k = (t - a.t) / span;
+  // En los extremos el pie sale y llega casi parado respecto al suelo.
+  const ground = -style.cycle * (1 - style.stance);
+  const slope = (n: number, of: 'x' | 'y' | 'pitch'): number => {
+    if (n === 0 || n === spots.length - 1) return of === 'x' ? ground * (n === 0 ? 0.55 : 0.35) : of === 'y' ? (n === 0 ? 0.75 : -0.3) : n === 0 ? -2 : -0.4;
+    return (spots[n + 1]![of] - spots[n - 1]![of]) / (spots[n + 1]!.t - spots[n - 1]!.t);
+  };
+  const curve = (of: 'x' | 'y' | 'pitch'): number => {
+    const [k2, k3] = [k * k, k * k * k];
+    return (2 * k3 - 3 * k2 + 1) * a[of] + (k3 - 2 * k2 + k) * span * slope(i, of) + (3 * k2 - 2 * k3) * b[of] + (k3 - k2) * span * slope(i + 1, of);
+  };
+  return { x: curve('x'), y: curve('y'), pitch: curve('pitch') };
+}
+
 function footAt(style: Style, u: number, down = 0): Foot {
   if (u < style.stance) return planted(style, u, down);
+  if (style.flight) return flying(style, style.flight, (u - style.stance) / (1 - style.stance), down);
   const from = planted(style, style.stance);
   const to = planted(style, 0, down);
   const t = (u - style.stance) / (1 - style.stance);
@@ -180,7 +225,18 @@ function legsOnStairs(phase: number, speed: number, run: number, move: number, f
   footing.run = run;
   const shorten = (style: Style): Style => ({ ...style, cycle: style.cycle * footing.shrink });
   const walking = shorten(walkStyle(speed));
+  // En los peldaños se corre con el paso más recogido; al volver al llano se funde con el normal.
   const running = shorten(runStyle(speed));
+  const compact: Style = { ...running, stance: 0.23, ahead: 0.32, heelStrike: 0.1, toeOff: 0.85, heelRise: 0.45, flight: undefined };
+  const onSteps = clamp01((1 - footing.shrink) / (1 - STAIR_RUN));
+  const runFoot = (u: number, side: 1 | -1): StairFoot => {
+    if (onSteps >= 0.98) return footOnStairs(compact, u, side, footing);
+    const free = footOnStairs(running, u, side, footing);
+    if (onSteps <= 0.02) return free;
+    const tight = footOnStairs(compact, u, side, footing);
+    const at = (k: keyof StairFoot): number => mix(free[k], tight[k], onSteps);
+    return { x: at('x'), y: at('y'), pitch: at('pitch'), level: at('level'), air: at('air') };
+  };
   const foot = (side: 1 | -1, u: number): StairFoot => {
     const still = footing.hold(0, side);
     const out = { x: still.shift, y: ANKLE_M + still.y, pitch: 0, level: still.y, air: 0 };
@@ -192,9 +248,9 @@ function legsOnStairs(phase: number, speed: number, run: number, move: number, f
       out.air = mix(out.air, b.air, t);
     };
     if (move > 0) {
-      const stride = footOnStairs(run < 1 ? walking : running, u, side, footing);
+      const stride = run < 1 ? footOnStairs(walking, u, side, footing) : runFoot(u, side);
       if (run > 0 && run < 1) {
-        const fast = footOnStairs(running, u, side, footing);
+        const fast = runFoot(u, side);
         stride.x = mix(stride.x, fast.x, run);
         stride.y = mix(stride.y, fast.y, run);
         stride.pitch = mix(stride.pitch, fast.pitch, run);
@@ -223,7 +279,7 @@ function walkHip(style: Style, phase: number): number {
 
 /** Carrera: hunde la cadera al apoyar y la eleva en el vuelo. */
 function runHip(phase: number): number {
-  return HIP_M - 0.045 + 0.035 * Math.cos(2 * (phase - 0.785));
+  return RUN_HIP_M + 0.028 * Math.cos(2 * (phase - 0.76));
 }
 
 export interface LegsPose {
@@ -261,12 +317,12 @@ export function bodyPose(phase: number, speed: number, run: number, move: number
   const still = 1 - move;
 
   // Pelvis: avanza el lado de la pierna adelantada y cae el de la que vuela.
-  const hipYaw = -mix(0.09 * brisk, 0.13, run) * sin * move;
-  const hipRoll = mix(0.04, 0.03, run) * cos * move + 0.012 * Math.sin(time * 0.5) * still;
+  const hipYaw = -mix(0.09 * brisk, 0.17, run) * sin * move;
+  const hipRoll = mix(0.04, 0.055, run) * cos * move + 0.012 * Math.sin(time * 0.5) * still;
   // Hombros al contrario que la pelvis; la cabeza se queda mirando al frente.
-  const chestYaw = mix(0.09 * brisk, 0.2, run) * sin * move;
+  const chestYaw = mix(0.09 * brisk, 0.24, run) * sin * move;
   const breath = Math.sin(time * 1.7);
-  const lean = -(mix(0.035, 0.17, run) + mix(0.012, 0.03, run) * Math.cos(2 * phase - 0.6)) * move + 0.010 * breath * still;
+  const lean = -(mix(0.035, 0.09 + 0.012 * Math.min(speed, 6), run) + mix(0.012, 0.035, run) * Math.cos(2 * phase - 0.6)) * move + 0.010 * breath * still;
   const look = (0.16 * Math.sin(time * 0.31) + 0.08 * Math.sin(time * 0.83 + 1)) * still;
 
   const arm = (side: 1 | -1): { upper: Angles; fore: Angles } => {
@@ -274,11 +330,17 @@ export function bodyPose(phase: number, speed: number, run: number, move: number
     const swing = side * Math.sin(phase - 0.25);
     const ahead = clamp01(swing);
     const walkUpper = -0.07 + swing * mix(0.24, 0.38, brisk);
-    const runUpper = -0.12 + swing * 0.78;
-    const inward = mix(0.02 + 0.07 * ahead, 0.08 + 0.26 * ahead, run) * move;
-    const flex = mix(0.14 + 0.26 * clamp01(0.5 + swing * 0.5) * brisk, 1.5 + 0.3 * swing, run);
+    // Corriendo manda el codo hacia atrás; delante la mano no pasa del pecho.
+    const effort = clamp01((speed - 2) / 3.5);
+    const runUpper = -0.3 + swing * mix(0.42, 0.62, effort);
+    const inward = mix(0.02 + 0.07 * ahead, -0.07 + 0.09 * ahead, run) * move;
+    // El codo se cierra al subir la mano y se abre al pasar junto a la cadera.
+    const pass = Math.cos(phase - 0.25) ** 2;
+    const flex = mix(0.14 + 0.26 * clamp01(0.5 + swing * 0.5) * brisk, 1.62 + 0.24 * swing - 0.16 * pass, run);
+    // El antebrazo cruza hacia el pecho, sin llegar al centro.
+    const across = (0.22 + 0.22 * ahead) * run * move;
     return {
-      upper: [mix(walkUpper, runUpper, run) * move + (0.03 + 0.012 * breath) * still, 0, side * inward],
+      upper: [mix(walkUpper, runUpper, run) * move + (0.03 + 0.012 * breath) * still, -side * across, side * inward],
       fore: [flex * move + 0.16 * still, 0, 0],
     };
   };

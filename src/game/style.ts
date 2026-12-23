@@ -113,7 +113,7 @@ export const HAIRCUTS: readonly HairCut[] = [
 
 /** Rasgos del jugador: los de la figura base, para poder cambiarle el peinado. */
 export const PLAYER_FACE: Face = {
-  width: 0, jaw: 0, length: 0, nose: 0, droop: 0, cheeks: 0, chin: 0, eyes: 0x3a2415, brows: 0x4a3222, browWidth: 1.2, lips: undefined, stubble: 0, wrinkles: 0, freckles: 0,
+  width: 0, jaw: 0, length: 0, nose: 0, droop: 0, cheeks: 0, chin: 0, eyes: 0x3a2415, brows: 0x4a3222, browWidth: 1.2, lips: undefined, stubble: 0.7, wrinkles: 0, freckles: 0,
 };
 
 /** El mismo vestuario con otra prenda puesta; con `null` se vacía esa parte. */

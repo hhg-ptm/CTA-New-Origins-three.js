@@ -43,6 +43,17 @@ describe('marcha', () => {
     }
   });
 
+  it('al correr el talón sube atrás, la rodilla va al frente y el pie acompaña a la espinilla', () => {
+    const poses = cycle(0, 1).map((phase) => legsPose(phase, 5.3, 1)).map((pose) => ({ ...pose.left, ...ankle(pose.left, pose.drop) }));
+    const heel = poses.reduce((a, b) => (b.y > a.y ? b : a));
+    expect(heel.y).toBeGreaterThan(0.42);
+    expect(heel.x).toBeLessThan(0);
+    expect(Math.min(...poses.map((p) => p.knee))).toBeLessThan(-1.8);
+    expect(Math.max(...poses.map((p) => p.hip))).toBeGreaterThan(0.8);
+    // El tobillo no se dobla más de lo que da una persona.
+    for (const p of poses) expect(Math.abs(p.foot)).toBeLessThan(0.95);
+  });
+
   it('avanza sin saltos entre fotogramas ni entre andar y correr', () => {
     for (let phase = 0; phase < 6.3; phase += 0.02) {
       for (const [speed, run] of [[2, 0], [3.5, 0.5], [5.3, 1]] as const) {
