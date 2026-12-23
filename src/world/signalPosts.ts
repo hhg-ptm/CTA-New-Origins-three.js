@@ -46,6 +46,26 @@ export function signalsOf(zone: ZoneDef): SignalSet {
   return set;
 }
 
+/** Dos calles que se juntan en ángulo cruzarían sus líneas de detención: cada una acaba donde topa con la otra. */
+export function uncross(paint: StopPaint[]): void {
+  paint.forEach((a, i) => {
+    for (const b of paint.slice(i + 1)) {
+      if (Math.hypot(a.x - b.x, a.z - b.z) > 20) continue;
+      // La izquierda de quien llega con rumbo θ es (cos θ, −sin θ); a lo largo de ella corren las líneas.
+      const [ax, az, bx, bz] = [Math.cos(a.angle), -Math.sin(a.angle), Math.cos(b.angle), -Math.sin(b.angle)];
+      const cross = ax * bz - az * bx;
+      if (Math.abs(cross) < 0.1) continue;
+      const [dx, dz] = [b.x - a.x, b.z - a.z];
+      const [s, t] = [(dx * bz - dz * bx) / cross, (dx * az - dz * ax) / cross];
+      if (s < -a.right || s > a.left || t < -b.right || t > b.left) continue;
+      if (s > 0) a.left = Math.max(0, s - 0.3);
+      else a.right = Math.max(0, -s - 0.3);
+      if (t > 0) b.left = Math.max(0, t - 0.3);
+      else b.right = Math.max(0, -t - 0.3);
+    }
+  });
+}
+
 function layOut(zone: ZoneDef): SignalSet {
   const plan = planSignals(zone.roads, zone.signals ?? [], zone.zebras ?? []);
   const posts: SignalPost[] = [];
@@ -81,6 +101,7 @@ function layOut(zone: ZoneDef): SignalSet {
     }
     if (left !== null && (wide > 6 || right === null)) post(step(ahead, toLeft, left + 0.5), toRight, { of: { stop }, y: 2.35, face, reach: 0 });
   }
+  uncross(paint);
   for (const crossing of plan.crossings) {
     const { zebra } = crossing;
     for (const side of [-1, 1]) {

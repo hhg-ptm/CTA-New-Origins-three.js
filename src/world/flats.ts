@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
-import type { Vec2 } from '../core/geom';
+import { pointInPolygon, type Vec2 } from '../core/geom';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
@@ -195,16 +195,25 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
 }
 
 /** Bloque cortado a la altura de la cintura: suelo liso y arranque de los muros. */
-export function flatsPlan(mats: Materials, def: BlockDef, flats: FlatsDef): THREE.Group {
+export function flatsPlan(mats: Materials, def: BlockDef, flats: FlatsDef, ground: (x: number, z: number) => number): THREE.Group {
   const plan = new THREE.Group();
   const poly = flats.notch?.poly ?? def.poly;
+  // En cuesta, la calle de arriba asomaría por el suelo: se corta por encima del punto más alto de la parcela.
+  const box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+  let floor = flats.base;
+  for (const p of poly) {
+    floor = Math.max(floor, ground(p.x, p.z));
+    Object.assign(box, { x0: Math.min(box.x0, p.x), x1: Math.max(box.x1, p.x), z0: Math.min(box.z0, p.z), z1: Math.max(box.z1, p.z) });
+  }
+  for (let x = box.x0; x < box.x1; x += 2) for (let z = box.z0; z < box.z1; z += 2) if (pointInPolygon(x, z, poly)) floor = Math.max(floor, ground(x, z));
+  floor = Math.min(floor, def.y1 - 0.5);
   const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
-  plan.add(new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, flats.base + 0.12, 0), mats.surface('concrete')));
+  plan.add(new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, floor + 0.12, 0), mats.surface('concrete')));
   const quads = new Quads();
   const wall = mats.plasterTinted(def.tint);
   poly.forEach((_, i) => {
     const { origin, along, out, len } = edgeFrame(poly, i);
-    quads.frame(origin, along, out).box(wall, 0, len, def.y0, flats.base + 0.8, 0, -0.28);
+    quads.frame(origin, along, out).box(wall, 0, len, def.y0, floor + 0.8, 0, -0.28);
   });
   quads.build(plan, false);
   bakeMetricUv(plan);

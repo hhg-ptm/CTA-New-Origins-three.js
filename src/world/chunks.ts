@@ -10,6 +10,7 @@ import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
 import { addMarkings } from './marking';
+import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
 import { isRoad, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
@@ -23,7 +24,7 @@ export interface WorldChunk {
   root: THREE.Group;
   buildings: Building[];
   /** Volúmenes que pueden tapar al jugador (manzanas, soportales y árboles). */
-  occluders: (Block | Arcade | Tree)[];
+  occluders: (Block | Arcade | Tree | RingArc)[];
   solids: Solid[];
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
@@ -88,10 +89,16 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield* building.stock();
     yield;
   }
-  const occluders: (Block | Arcade | Tree)[] = [];
+  const occluders: (Block | Arcade | Tree | RingArc)[] = [];
   for (const d of zone.blocks) {
     if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
     occluders.push(new Block(mats, d, (x, z) => terrain.heightAt(x, z)));
+    yield;
+  }
+  const { bullring } = zone;
+  if (bullring) for (let i = 0; i < RING_ARCS; i += 1) {
+    if (!mine(arcCentre(bullring, i))) continue;
+    occluders.push(new RingArc(mats, bullring, i, terrain.heightAt(bullring.x, bullring.z)));
     yield;
   }
   for (const d of zone.arcades.filter(mine)) occluders.push(new Arcade(mats, d));

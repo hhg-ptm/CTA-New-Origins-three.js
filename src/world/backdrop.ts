@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import type { Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { mist } from '../render/mist';
+import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle, surfaceAt } from './chunks';
 import { edgeFrame, flatTint } from './flats';
 import { oldWall, pitched, pitchedRoof } from './oldtown';
@@ -45,6 +47,25 @@ export class Backdrop {
         for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.pane(window, 0.6, len - 0.6, y, y + 1.3, 0.04);
       });
     }
+    const lids: { key: string; poly: readonly Vec2[]; y: number }[] = [];
+    if (zone.bullring) {
+      const y = terrain.baseHeightAt(zone.bullring.x, zone.bullring.z) + RING_TOP;
+      const plaster = mats.plasterTinted(0xf0ece2);
+      for (let i = 0; i < RING_ARCS; i += 1) {
+        const at = chunkCoordsAt(arcCentre(zone.bullring, i).x, arcCentre(zone.bullring, i).z);
+        const key = chunkKey(at.cx, at.cz);
+        let quads = groups.get(key);
+        if (!quads) groups.set(key, quads = new Quads());
+        const poly = arcPlan(zone.bullring, i);
+        poly.forEach((p, k) => {
+          const q = poly[(k + 1) % poly.length]!;
+          const len = Math.hypot(q.x - p.x, q.z - p.z);
+          const along = { x: (q.x - p.x) / len, z: (q.z - p.z) / len };
+          quads.frame(p, along, { x: -along.z, z: along.x }).pane(plaster, 0, len, y - RING_TOP - 1, y, 0);
+        });
+        lids.push({ key, poly, y });
+      }
+    }
     for (const [key, quads] of groups) {
       const group = new THREE.Group();
       quads.build(group, false);
@@ -62,6 +83,10 @@ export class Backdrop {
       const shape = new THREE.Shape(def.poly.map((p) => new THREE.Vector2(p.x, -p.z)));
       const lid = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, def.y1, 0), def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete'));
       this.far.get(chunkKey(at.cx, at.cz))!.add(lid);
+    }
+    for (const { key, poly, y } of lids) {
+      const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
+      this.far.get(key)!.add(new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, y, 0), mats.surface('clayTile')));
     }
     this.finish(mats);
   }

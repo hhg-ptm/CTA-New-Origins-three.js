@@ -215,6 +215,24 @@ n1293967457 hotel Hotel Hispania
 w385039502 hotel Hotel Palacio del Marqués
 w732767752 hotel Hotel Palacio del Indiano
 w385037726 hotel Hospedería de la Villa
+n729132330 cafe Churrería La Rosca
+n1200629264 pharmacy Farmacia
+n1673173682 pharmacy Farmacia
+n2453190944 store El Anisete
+n2453194611 tavern Bar El Santo
+n2453759692 tavern Bar El Pasito
+n2465034211 restaurant Asador El Crucero
+n4138123294 super Súper Margallo
+n6404092155 hairdresser Peluquería Clavel
+n6404092156 bike Taller Norvicar
+n6404092157 tobacco Loterías El Pellizco
+n6404092158 restaurant El Escondite
+n6404092159 restaurant Bar Salitas
+n6404092160 stationery Papelería Deméter
+n11841230169 restaurant Pica y Calla
+n4524318190 hotel Hostal Don Gaspar
+n4857927618 hotel La Casa Pintona
+w308024062 clinic Centro de Salud
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

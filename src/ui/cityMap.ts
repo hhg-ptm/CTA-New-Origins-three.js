@@ -1,3 +1,4 @@
+import { arcPlan, RING_ARCS } from '../world/bullring';
 import { GLYPHS, INK, WIDTH_OF_ARROW, type MarkKind } from './mapInk';
 import type { Vec2 } from '../core/geom';
 import { localToWorld } from '../world/building';
@@ -96,6 +97,7 @@ export class CityMap {
       const area = poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0);
       trace(layer.path, area < 0 ? [...poly].reverse() : poly);
     }
+    if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) trace(this.oldBlocks, arcPlan(zone.bullring, i));
     for (const b of zone.blocks) trace(b.flats?.style ? this.oldBlocks : this.blocks, b.poly);
     for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) trace(this.blocks, [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
     for (const w of zone.walls) {

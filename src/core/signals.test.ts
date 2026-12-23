@@ -30,16 +30,17 @@ describe('semáforos', () => {
     for (const plan of [planSignals(net, [{ x: 0, z: -6 }, { x: -6, z: 0 }], zebras), planSignals(CACERES.roads, CACERES.signals!, CACERES.zebras!)]) {
       const signals = new Signals(plan);
       const walked = new Set<object>();
+      // La línea que está justo antes del paso tiene que estar en rojo.
+      const before = new Map(plan.crossings.map((c) => [c, plan.stops.filter((stop) => {
+        const ahead = (c.zebra.x - stop.x) * Math.sin(stop.angle) + (c.zebra.z - stop.z) * Math.cos(stop.angle);
+        const side = Math.abs((c.zebra.x - stop.x) * Math.cos(stop.angle) - (c.zebra.z - stop.z) * Math.sin(stop.angle));
+        return ahead > 0 && ahead < 6 && side < 2.5;
+      })]));
       for (let t = 0; t < 140; t += 0.5) {
         for (const c of plan.crossings) {
           if (signals.walk(c) === 'stop') continue;
           walked.add(c);
-          // La línea que está justo antes del paso tiene que estar en rojo.
-          for (const stop of plan.stops) {
-            const ahead = (c.zebra.x - stop.x) * Math.sin(stop.angle) + (c.zebra.z - stop.z) * Math.cos(stop.angle);
-            const side = Math.abs((c.zebra.x - stop.x) * Math.cos(stop.angle) - (c.zebra.z - stop.z) * Math.sin(stop.angle));
-            if (ahead > 0 && ahead < 6 && side < 2.5) expect(signals.light(stop)).toBe('red');
-          }
+          for (const stop of before.get(c)!) expect(signals.light(stop)).toBe('red');
         }
         signals.advance(0.5);
       }
