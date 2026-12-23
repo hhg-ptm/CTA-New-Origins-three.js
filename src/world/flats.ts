@@ -1,0 +1,184 @@
+import * as THREE from 'three';
+import { mulberry32 } from '../core/rng';
+import type { Vec2 } from '../core/geom';
+import { bakeMetricUv, type Materials } from '../render/materials';
+import { mergeStatic } from '../render/merge';
+import { Quads } from './quads';
+import type { BlockDef, FlatsDef } from './zone';
+
+/** Alto de la planta baja comercial y de cada piso. */
+export const GROUND_M = 3.7;
+export const STOREY_M = 3.05;
+
+/** Huecos de una fachada de pisos, repartidos por igual. */
+export const flatBays = (length: number): number => Math.max(0, Math.floor((length - 0.5) / 2.9));
+
+/** Colores vistos en los bloques de la avenida: ladrillo, crudo, blanco, ocre y gris. */
+const WALLS = [0x9a6450, 0xe9dfcb, 0xf0ebe0, 0xcfae88, 0xa87560, 0xdccfb4, 0xc9b9a0, 0xe0cba8, 0xd8d4cb, 0xb08a6e];
+const TRIMS = [0xe8e2d4, 0xd8cfbe, 0xc8bfae, 0xf0ece2];
+const AWNINGS = [0x2f6f5c, 0x2f6f5c, 0xb0532f, 0x3d5f86, 0xd3c08a];
+const FASCIAS = [0x23262b, 0x27456b, 0x7b2d2a, 0x2f5a46, 0x8a6a3a, 0x3c3c44, 0xd9d3c6];
+
+export const flatTint = (id: number): number => WALLS[(id * 7) % WALLS.length]!;
+
+/** Lados con +X a lo largo del muro y el exterior en +Z. El contorno viene en sentido positivo. */
+export function edgeFrame(poly: readonly Vec2[], i: number): { origin: Vec2; along: Vec2; out: Vec2; len: number } {
+  const a = poly[i]!;
+  const b = poly[(i + 1) % poly.length]!;
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const along = { x: (a.x - b.x) / len, z: (a.z - b.z) / len };
+  return { origin: b, along, out: { x: -along.z, z: along.x }, len };
+}
+
+/** Fachadas de un bloque de pisos: bajos comerciales, ventanas con persiana, terrazas y toldos. */
+export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef): void {
+  const rnd = mulberry32(def.id * 131);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
+  const quads = new Quads();
+  const trim = mats.solid(flats.civic ? 0xd9cfb8 : pick(TRIMS), 0.9);
+  const glass = mats.solid(flats.civic ? 0x4a5f6c : 0x33434e, 0.14, 0.25);
+  const frame = mats.solid(rnd() < 0.6 ? 0xd9dadb : rnd() < 0.5 ? 0x5b4030 : 0x3b3f44, 0.5, 0.1);
+  const shutter = mats.solid(rnd() < 0.6 ? 0xe6e2d8 : 0xb98f5e, 0.75);
+  const iron = mats.solid(0x2a2d30, 0.5, 0.55);
+  const stone = mats.surface('granite');
+  const awning = mats.cloth(pick(AWNINGS));
+  const dark = mats.solid(0x1e2226, 0.35, 0.2);
+  const parapet = rnd() < 0.45 ? mats.plasterTinted(def.tint) : null;
+  // Cada bloque tiene su ritmo: una de cada dos o tres calles de huecos lleva terraza.
+  const every = flats.civic ? 0 : 2 + Math.floor(rnd() * 2);
+  const deep = 0.75 + rnd() * 0.35;
+  const cladding = rnd() < 0.5 ? stone : mats.solid(pick([0x9b9186, 0x6d6760, 0xb7a98f]), 0.6);
+
+  def.poly.forEach((_, i) => {
+    const from = flats.seen[i] ?? -1;
+    if (from < 0) return;
+    const { origin, along, out, len } = edgeFrame(def.poly, i);
+    quads.frame(origin, along, out);
+    const bays = flatBays(len);
+    const step = len / Math.max(1, bays);
+    const floorY = (n: number): number => (n === 0 ? flats.base : flats.base + GROUND_M + (n - 1) * STOREY_M);
+
+    if (from === 0) {
+      // El contorno del lado va al revés que el hueco del comercio, medido desde el primer vértice.
+      const gap = flats.notch?.edge === i ? [len - flats.notch.to, len - flats.notch.from] as const : null;
+      const clear = (x0: number, x1: number): boolean => !gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01;
+      const y0 = flats.base - 0.5;
+      const strip = (mat: THREE.Material, a: number, b: number, low: number, high: number, depth: number): void => {
+        if (!gap) return quads.box(mat, a, b, low, high, depth);
+        if (gap[0] - a > 0.05) quads.box(mat, a, Math.min(b, gap[0]), low, high, depth);
+        if (b - gap[1] > 0.05) quads.box(mat, Math.max(a, gap[1]), b, low, high, depth);
+      };
+      strip(cladding, 0, len, y0, flats.base + 0.45, 0.05);
+      quads.box(trim, -0.05, len + 0.05, flats.base + GROUND_M - 0.2, flats.base + GROUND_M, 0.14);
+      if (flats.civic) {
+        // Vestíbulo acristalado entre pilares, sin comercios.
+        for (let k = 0; k < bays; k += 1) {
+          const c = (k + 0.5) * step;
+          quads.pane(glass, c - step / 2 + 0.2, c + step / 2 - 0.2, flats.base + 0.45, flats.base + 3, 0.06);
+          quads.box(stone, c + step / 2 - 0.2, c + step / 2 + 0.2, flats.base, flats.base + GROUND_M, 0.3);
+          quads.box(frame, c - 0.03, c + 0.03, flats.base + 0.45, flats.base + 3, 0.1);
+        }
+      }
+      const portal = Math.floor(rnd() * Math.max(1, bays));
+      for (let k = 0; k < bays && !flats.civic; k += 1) {
+        const c = (k + 0.5) * step;
+        const half = step / 2 - 0.22;
+        if (!clear(c - half, c + half)) continue;
+        if (k === portal) {
+          // Portal: puerta de forja y cristal, con su escalón.
+          quads.box(stone, c - 0.95, c + 0.95, flats.base - 0.4, flats.base + 2.75, 0.07);
+          quads.box(dark, c - 0.72, c + 0.72, flats.base + 0.03, flats.base + 2.5, 0.09);
+          for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) quads.box(iron, c + x - 0.02, c + x + 0.02, flats.base + 0.05, flats.base + 2.48, 0.13);
+          quads.box(stone, c - 0.95, c + 0.95, flats.base - 0.4, flats.base + 0.06, 0.3);
+          continue;
+        }
+        const style = rnd();
+        if (style < 0.16) {
+          // Cierre echado.
+          for (let y = flats.base + 0.1; y < flats.base + 2.7; y += 0.26) quads.box(shutter, c - half, c + half, y, y + 0.22, 0.07);
+          continue;
+        }
+        const fascia = mats.solid(pick(FASCIAS), 0.6);
+        quads.pane(glass, c - half, c + half, flats.base + 0.4, flats.base + 2.65, 0.06);
+        for (const x of [-half, 0, half]) quads.box(frame, c + x - 0.04, c + x + 0.04, flats.base + 0.35, flats.base + 2.7, 0.1);
+        quads.box(frame, c - half, c + half, flats.base + 0.35, flats.base + 0.43, 0.1);
+        quads.box(fascia, c - half - 0.1, c + half + 0.1, flats.base + 2.68, flats.base + 3.3, 0.16);
+        // Rótulo sin letras: a esta escala basta con la mancha.
+        quads.box(trim, c - half * 0.6, c + half * 0.6, flats.base + 2.88, flats.base + 3.1, 0.19);
+      }
+    }
+
+    for (let n = Math.max(1, from); n < flats.floors; n += 1) {
+      const y = floorY(n);
+      if (flats.civic) quads.box(trim, 0, len, y - 0.1, y + 0.12, 0.16);
+      else if (n % 2 === 0) quads.box(trim, 0, len, y - 0.06, y + 0.06, 0.05);
+      for (let k = 0; k < bays; k += 1) {
+        const c = (k + 0.5) * step;
+        if (flats.civic) {
+          // Oficinas: bandas de ventanas entre costillas verticales.
+          quads.pane(glass, c - step / 2 + 0.14, c + step / 2 - 0.14, y + 0.85, y + 2.6, 0.05);
+          quads.box(trim, c + step / 2 - 0.14, c + step / 2 + 0.14, y + 0.1, y + 2.95, 0.3);
+          quads.box(frame, c - 0.03, c + 0.03, y + 0.85, y + 2.6, 0.09);
+          continue;
+        }
+        const terrace = every > 0 && k % every === every - 1 && step > 2.4 && len > 5;
+        const w = terrace ? Math.min(1.05, step / 2 - 0.35) : Math.min(0.68, step / 2 - 0.35);
+        const low = terrace ? y + 0.06 : y + 0.92;
+        const high = y + 2.25;
+        // Con luz de noche detrás de algunos visillos.
+        quads.pane(rnd() < 0.2 ? mats.curtain : glass, c - w, c + w, low, high, 0.03);
+        quads.box(frame, c - 0.03, c + 0.03, low, high, 0.06);
+        quads.box(trim, c - w - 0.1, c - w, low, high + 0.1, 0.08);
+        quads.box(trim, c + w, c + w + 0.1, low, high + 0.1, 0.08);
+        quads.box(trim, c - w - 0.1, c + w + 0.1, high, high + 0.12, 0.1);
+        const drop = rnd();
+        if (drop > 0.25) quads.box(shutter, c - w, c + w, high - (high - low) * (0.15 + drop * 0.75), high, 0.07);
+        if (!terrace) {
+          quads.box(trim, c - w - 0.14, c + w + 0.14, low - 0.08, low, 0.16);
+          if (rnd() < 0.09) quads.box(shutter, c - 0.4, c + 0.4, low - 0.72, low - 0.18, 0.32);
+          continue;
+        }
+        const a = c - step / 2 + 0.12;
+        const b = c + step / 2 - 0.12;
+        quads.box(trim, a, b, y - 0.12, y + 0.05, deep);
+        if (parapet) {
+          quads.box(parapet, a, b, y + 0.05, y + 0.95, 0.08, deep - 0.08);
+          for (const x of [a, b - 0.08]) quads.box(parapet, x, x + 0.08, y + 0.05, y + 0.95, deep - 0.08);
+        } else {
+          for (const [d, back] of [[0.04, deep - 0.05]] as const) {
+            quads.box(iron, a, b, y + 0.95, y + 1, d, back);
+            quads.box(iron, a, b, y + 0.12, y + 0.15, d, back);
+            for (let x = a; x <= b; x += 0.16) quads.pane(iron, x, x + 0.025, y + 0.1, y + 0.96, back + d);
+          }
+          for (const x of [a, b - 0.03]) quads.box(iron, x, x + 0.03, y + 0.95, y + 1, deep - 0.05);
+        }
+        if (rnd() < 0.24) quads.box(awning, a, b, high - 0.05, high + 0.3, deep * 0.85);
+      }
+    }
+    // Remate: cornisa y peto de la azotea.
+    quads.box(trim, -0.08, len + 0.08, def.y1 - 0.12, def.y1 + 0.1, 0.22);
+    quads.box(mats.plasterTinted(def.tint), 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
+  });
+  quads.build(body);
+}
+
+/** Bloque cortado a la altura de la cintura: suelo liso y arranque de los muros. */
+export function flatsPlan(mats: Materials, def: BlockDef, flats: FlatsDef): THREE.Group {
+  const plan = new THREE.Group();
+  const poly = flats.notch?.poly ?? def.poly;
+  const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
+  plan.add(new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, flats.base + 0.12, 0), mats.surface('concrete')));
+  const quads = new Quads();
+  const wall = mats.plasterTinted(def.tint);
+  poly.forEach((_, i) => {
+    const { origin, along, out, len } = edgeFrame(poly, i);
+    quads.frame(origin, along, out).box(wall, 0, len, def.y0, flats.base + 0.8, 0.28, -0.28);
+    // Cara interior, que `box` no hace.
+    quads.frame({ x: origin.x + along.x * len, z: origin.z + along.z * len }, { x: -along.x, z: -along.z }, { x: -out.x, z: -out.z }).pane(wall, 0, len, flats.base, flats.base + 0.8, 0.28);
+  });
+  quads.build(plan, false);
+  bakeMetricUv(plan);
+  mergeStatic(plan, mats.paintwork);
+  for (const mesh of plan.children) mesh.receiveShadow = true;
+  return plan;
+}

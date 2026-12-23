@@ -11,6 +11,8 @@ export interface Toggle {
 export interface MenuActions {
   close(): void;
   toggles: readonly Toggle[];
+  /** De dónde salen los datos del mapa. */
+  credits?: string;
   buttons: readonly { label: string; note: string; run(): void }[];
 }
 
@@ -112,6 +114,7 @@ export class PauseMenu {
 
   private help(): HTMLElement[] {
     return [h('header', {}, h('h2', {}, 'Cómo se juega')), ...HELP.map(([title, text]) => h('article', {}, h('h3', {}, title), h('p', {}, text))),
+      ...(this.actions.credits ? [h('article', {}, h('h3', {}, 'El mapa'), h('p', {}, this.actions.credits))] : []),
       h('p.menu-tip', {}, keycap(this.keys.name('use')), ' usar', keycap(this.keys.name('rob')), ' robar', keycap(this.keys.name('greet')), ' saludar', keycap(this.keys.name('wheel')), ' armas')];
   }
 }

@@ -5,7 +5,7 @@ import { applyVinyl, noLivery, withLivery, type Livery } from '../render/livery'
 import { mist } from '../render/mist';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
-import { CAR_MODELS, type CarKind, type CarModel } from './carModels';
+import { bulkOf, CAR_MODELS, type CarBulk, type CarKind, type CarModel } from './carModels';
 
 /** Peatón alcanzado por el coche en este fotograma. */
 export interface Struck<T> {
@@ -20,10 +20,6 @@ export interface Struck<T> {
 export const NUDGE = 1.6;
 
 export interface VehicleInput { throttle: number; steer: number; boost: boolean; brake: boolean }
-
-/** Huella del coche: tres círculos alineados con la carrocería (largo 4,1 m, ancho 1,9 m). */
-const FOOTPRINT_OFFSETS = [-1.1, 0, 1.1] as const;
-const FOOTPRINT_RADIUS = 0.95;
 
 /** Distancia entre ejes, en metros: la misma en todos los modelos. */
 export const WHEELBASE = 2.5;
@@ -112,6 +108,8 @@ export class Vehicle {
   /** Cuánto se hunde por las ruedas pinchadas: cabeceo, balanceo y altura. */
   private sag = { pitch: 0, roll: 0, drop: 0 };
   readonly model: CarModel;
+  /** Huella: círculos alineados con la carrocería. */
+  readonly bulk: CarBulk;
   /** Dónde quedan los pies del modelo, en ejes del coche, con el conductor sentado. */
   readonly seat: THREE.Vector3;
   private readonly hull: readonly THREE.Box3[];
@@ -140,6 +138,7 @@ export class Vehicle {
 
   constructor(at = { x: 12.425, z: -0.5, heading: 0 }, readonly kind: CarKind = 'compact-car') {
     this.model = CAR_MODELS[kind];
+    this.bulk = bulkOf(kind);
     this.seat = new THREE.Vector3(0.34, -0.42 + this.model.lift, -0.16);
     this.hull = hullOf(this.model);
     this.x = at.x;
@@ -373,26 +372,49 @@ export class Vehicle {
     return !this.wrecked && this.fuse < 0 && Math.hypot(this.x - x, this.z - z) <= 4.2;
   }
 
+  /** Más allá de esto, a su centro, no toca a nadie. */
+  get reach(): number {
+    return this.bulk.nose + 0.55;
+  }
+
   /** True si un círculo (x, z, radius) toca la carrocería en su pose actual. */
   collides(x: number, z: number, radius: number): boolean {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
-    for (const offset of FOOTPRINT_OFFSETS) {
+    for (const offset of this.bulk.spine) {
       const cx = this.x + sin * offset;
       const cz = this.z + cos * offset;
-      if (Math.hypot(x - cx, z - cz) < radius + FOOTPRINT_RADIUS) return true;
+      if (Math.hypot(x - cx, z - cz) < radius + this.bulk.half) return true;
     }
     return false;
+  }
+
+  /** Metros que un círculo se mete en la carrocería; negativo, los que le faltan. */
+  depth(x: number, z: number, radius: number): number {
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    let most = -Infinity;
+    for (const offset of this.bulk.spine) {
+      most = Math.max(most, radius + this.bulk.half - Math.hypot(x - this.x - sin * offset, z - this.z - cos * offset));
+    }
+    return most;
+  }
+
+  /** Lo mismo entre dos coches, como si este hubiera avanzado unos metros. */
+  overlap(other: Vehicle, ahead = 0): number {
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    return Math.max(...this.bulk.spine.map((s) => other.depth(this.x + sin * (s + ahead), this.z + cos * (s + ahead), this.bulk.half)));
   }
 
   /** True si la huella del coche choca con el mundo en la pose candidata. */
   private blocked(x: number, z: number, heading: number, world: CollisionWorld): boolean {
     const sin = Math.sin(heading);
     const cos = Math.cos(heading);
-    for (const offset of FOOTPRINT_OFFSETS) {
+    for (const offset of this.bulk.spine) {
       const cx = x + sin * offset;
       const cz = z + cos * offset;
-      if (world.collide(cx, cz, FOOTPRINT_RADIUS, 0)) return true;
+      if (world.collide(cx, cz, this.bulk.half, 0)) return true;
       // Un corte del terreno (bordillo alto, muro) también para el coche.
       const before = world.groundAt(this.x + Math.sin(this.heading) * offset, this.z + Math.cos(this.heading) * offset);
       if (Math.abs(world.groundAt(cx, cz) - before) > MAX_STEP) return true;
@@ -508,8 +530,6 @@ export class Vehicle {
     const half = WHEELBASE / 2;
     const nx = this.x - Math.sin(this.heading) * half + Math.sin(middle) * travel + Math.sin(heading) * half;
     const nz = this.z - Math.cos(this.heading) * half + Math.cos(middle) * travel + Math.cos(heading) * half;
-    const cos = Math.cos(heading);
-    const sin = Math.sin(heading);
     if (!this.blocked(nx, nz, heading, world)) {
       this.heading = heading;
       this.x = nx;
@@ -519,6 +539,22 @@ export class Vehicle {
       this.contact(world, heading);
       this.speed = 0;
     }
+    const struck = this.strike(pedestrians);
+    this.throttle = Math.abs(input.throttle);
+    // Chirrían al frenar fuerte o al apurar la curva.
+    const lock = braking && Math.abs(before) > 2.5 ? Math.min(1, Math.abs(before) / 7) : 0;
+    const corner = clamp((Math.abs(turn * this.speed) / (GRIP * this.grip) - 0.78) / 0.3, 0, 1) * 0.7;
+    this.slip = Math.max(lock, corner);
+    this.settle(world, stepDt);
+    this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
+    return struck;
+  }
+
+  /** A quién se lleva por delante en su sitio y velocidad actuales. */
+  strike<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(pedestrians: readonly T[]): Struck<T>[] {
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    const { nose, half } = this.bulk;
     const struck: Struck<T>[] = [];
     for (const who of pedestrians) {
       // A los que ya están en el suelo no se les vuelve a dar.
@@ -527,9 +563,9 @@ export class Vehicle {
       const dz = who.z - this.z;
       const side = cos * dx - sin * dz;
       const along = sin * dx + cos * dz;
-      if (Math.abs(side) > 1.17 || Math.abs(along) > 2.27) continue;
+      if (Math.abs(side) > half + 0.22 || Math.abs(along) > nose + 0.22) continue;
       // Atropella con el morro (o la trasera, marcha atrás); el costado solo empuja hacia fuera.
-      const flank = along * Math.sign(this.speed) < 1.3;
+      const flank = along * Math.sign(this.speed) < nose - 0.75;
       const impact = flank ? Math.min(NUDGE, Math.abs(this.speed)) : Math.abs(this.speed);
       // El golpe sale hacia delante y algo hacia el lado por el que lo pilla.
       const push = side >= 0 ? 1 : -1;
@@ -538,13 +574,6 @@ export class Vehicle {
       struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
       if (impact > NUDGE) this.speed *= 0.86;
     }
-    this.throttle = Math.abs(input.throttle);
-    // Chirrían al frenar fuerte o al apurar la curva.
-    const lock = braking && Math.abs(before) > 2.5 ? Math.min(1, Math.abs(before) / 7) : 0;
-    const corner = clamp((Math.abs(turn * this.speed) / (GRIP * this.grip) - 0.78) / 0.3, 0, 1) * 0.7;
-    this.slip = Math.max(lock, corner);
-    this.settle(world, stepDt);
-    this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
     return struck;
   }
 
@@ -628,13 +657,14 @@ export class Vehicle {
   settle(world: Pick<CollisionWorld, 'groundAt'>, dt = 1): void {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
-    const front = world.groundAt(this.x + sin * 1.25, this.z + cos * 1.25);
-    const back = world.groundAt(this.x - sin * 1.25, this.z - cos * 1.25);
+    const axle = this.bulk.base / 2;
+    const front = world.groundAt(this.x + sin * axle, this.z + cos * axle);
+    const back = world.groundAt(this.x - sin * axle, this.z - cos * axle);
     const right = world.groundAt(this.x + cos * 0.85, this.z - sin * 0.85);
     const left = world.groundAt(this.x - cos * 0.85, this.z + sin * 0.85);
     const t = 1 - Math.exp(-16 * dt);
     this.y += ((front + back + left + right) / 4 - this.y) * t;
-    this.pitch += (Math.atan2(front - back, 2.5) - this.pitch) * t;
+    this.pitch += (Math.atan2(front - back, this.bulk.base) - this.pitch) * t;
     this.roll += (Math.atan2(right - left, 1.7) - this.roll) * t;
     this.syncTransform();
   }

@@ -1,5 +1,5 @@
 import { mulberry32 } from '../core/rng';
-import { personOf } from '../game/persona';
+import { personOf, type Service } from '../game/persona';
 import type { Outfit, Pattern } from './outfit';
 import type { Build, Face } from './physique';
 
@@ -29,12 +29,33 @@ const HATS = [0xa58a62, 0x5a5148, 0x8a5a34, 0x3b4a5a, 0xd8cba8] as const;
 const SPORT = [0xd4562e, 0x2f7fae, 0x4a9a58, 0xd8c23a, 0xb0408a] as const;
 const BAGS = [0x9a3b30, 0x2f5a7a, 0x4a5a3a, 0xc08a2e, 0x35353a] as const;
 
+/** Ropa de trabajo: solo la lleva quien está de servicio. */
+function uniform(look: Look, service: Service, pick: <T>(list: readonly T[]) => T, chance: (p: number) => boolean): void {
+  const tidy = look.hairStyle === 'short' || look.hairStyle === 'cropped' || look.hairStyle === 'bald' || look.hairStyle === 'ponytail';
+  switch (service) {
+    case 'cartero':
+      Object.assign(look, { shirt: 0xd9b23a, vest: 0x2c3f66, pants: 0x2c3650, cap: tidy && chance(0.6) ? 0x2c3f66 : undefined, satchel: 0xc79a2e });
+      break;
+    case 'barrendero':
+      Object.assign(look, { shirt: 0x5f7a4a, vest: 0xc8d83a, reflective: true, pants: 0x3f5a3c, gloves: true, cap: tidy ? 0x3f5a3c : undefined });
+      break;
+    case 'camarero':
+      Object.assign(look, { shirt: 0xe8e6e0, apron: pick([0x2a2a2e, 0x5a2a2a, 0x2f4a3a]), pants: 0x25262b, shortSleeves: chance(0.4) });
+      break;
+    case 'obrero':
+      Object.assign(look, { shirt: pick([0x6f7f8c, 0x8a5a3a, 0x9a9a90]), pants: pick([0x35507a, 0x6b6558]), boots: 0xd0a060, vest: 0xe07a28, reflective: true, gloves: true, cap: tidy ? 0xe8c83a : undefined });
+      break;
+    case 'conductor':
+      Object.assign(look, { shirt: 0xa9c0d6, vest: 0x26364f, pants: 0x232a38 });
+  }
+}
+
 /**
  * Aspecto de un vecino: sale de su número, así que cabe una ciudad entera. El
  * oficio decide las prendas; cara, cuerpo, pelo y andares son solo suyos.
  */
 export function citizenLook(who: number): Look {
-  const { elder, female, jogger, job, temper, chatty } = personOf(who);
+  const { elder, female, jogger, job, service, temper, chatty } = personOf(who);
   const rnd = mulberry32(who * 104729 + 71);
   rnd();
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
@@ -102,6 +123,10 @@ export function citizenLook(who: number): Look {
     if (chance(0.6)) look.hat = pick(HATS);
     else look.beanie = pick(HATS);
   };
+  if (service) {
+    uniform(look, service, pick, chance);
+    return look;
+  }
   switch (job) {
     case 'deportista':
       Object.assign(look, { shirt: pick(SPORT), shortSleeves: true, pants: 0x24272e, shorts: chance(0.6), boots: 0xe4e4e0, headphones: chance(0.5) ? 0x2a2a2e : undefined });
@@ -123,19 +148,11 @@ export function citizenLook(who: number): Look {
       Object.assign(look, { pants: pick([0x2f3138, 0x3f4a63, 0x4a4a50]), satchel: chance(0.6) ? 0x4a3020 : undefined });
       break;
     case 'cartero':
-      Object.assign(look, { shirt: 0xd9b23a, vest: 0x2c3f66, pants: 0x2c3650, cap: chance(0.6) ? 0x2c3f66 : undefined, satchel: 0xc79a2e });
-      break;
     case 'barrendero':
-      Object.assign(look, { shirt: 0x5f7a4a, vest: 0xc8d83a, reflective: true, pants: 0x3f5a3c, gloves: true });
-      cover(0.5);
-      break;
     case 'camarero':
-      Object.assign(look, { shirt: 0xe8e6e0, apron: pick([0x2a2a2e, 0x5a2a2a, 0x2f4a3a]), pants: 0x25262b, shortSleeves: chance(0.4) });
-      break;
     case 'obrero':
-      Object.assign(look, { shirt: pick([0x6f7f8c, 0x8a5a3a, 0x9a9a90]), pants: pick([0x35507a, 0x6b6558]), shortSleeves: chance(0.5), boots: 0xd0a060 });
-      if (chance(0.45)) Object.assign(look, { vest: 0xe07a28, reflective: true });
-      cover(0.4);
+      dress();
+      cover(0.15);
       break;
     case 'artista':
       dress();

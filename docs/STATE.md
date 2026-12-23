@@ -1,4 +1,4 @@
-# Estado — 2026-12-22
+# Estado — 2026-12-23
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -15,11 +15,14 @@ ortográfica) ya no existe.
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
 4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
-5. Mapa real de Cáceres (OSM, IGN, Catastro).
+5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
+   pendientes de su visto bueno.** Después, la Plaza Mayor.
 6. Misión corta.
 
 ## Qué hay
 
+- El juego arranca en Cánovas. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`: el taller y el
+  concesionario solo están allí.
 - Zona inventada (`src/world/zones/prototipo.ts`) con 3 m de desnivel: placita alta, soportal,
   escalinata, muros de contención y, al sur, una plaza baja con bar, terraza, ultramarinos y
   pista de petanca. Tres calles en circuito, con plazas de aparcamiento. **No es ningún lugar real.**
@@ -30,6 +33,37 @@ ortográfica) ya no existe.
 - `O` (primera y tercera persona) está desactivada con `GROUND_VIEWS` en
   `src/config.ts`; volverá con el detalle a ras de suelo.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
+
+### Cánovas
+
+- De Clara Campoamor y el Edificio Múltiples a la Cruz de los Caídos, a escala real: unos 340 × 560 m transitables,
+  379 edificios, 101 tramos de calle, 187 árboles, 161 bancos y 220 farolas.
+- `node tools/build_canovas.mjs` genera `src/world/zones/canovas.json` (unos 2 s; descarga las fuentes a `tools/cache/`):
+  calles, jardines, pasos y filas de árboles de OpenStreetMap (© colaboradores, ODbL); huellas y alturas del Catastro;
+  relieve MDT05 del IGN (CC BY 4.0). La atribución está en el menú, *Cómo se juega*. Encaja con la ortofoto del IGN.
+- **Real:** trazado y sentidos de las calles, jardines, huellas, número de plantas, relieve y sitio de los monumentos.
+  **Inventado:** fachadas, colores, comercios (cinco en los que se entra) y rótulos. Los bancos, las farolas, los
+  aparcamientos y buena parte de los árboles del paseo los reparte el script: OSM no los tiene uno a uno.
+- Modelados a mano con fotos de dominio público (`src/world/monuments.ts`): cruz, templete, tres fuentes, tres estatuas y
+  quiosco de flores. Son versiones simplificadas.
+- Bloques de pisos en `src/world/flats.ts`. El que tapa al jugador se corta y deja el arranque de los muros.
+- Los trozos de 32 m se preparan poco a poco antes de llegar (`World.prefetch`); más allá se ven volúmenes lisos
+  (`src/world/backdrop.ts`). Solo alumbran las 19 farolas más cercanas.
+- El tráfico, los vecinos y las patrullas existen solo alrededor del jugador.
+
+### Semáforos y autobuses
+
+- Todo sale de los datos: `tools/build_canovas.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
+  para el resto del mapa. En Cánovas hay 21 cruces con semáforo, 18 pasos regulados, 9 paradas y 10 líneas reales.
+- `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
+  cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
+- La gente cruza por los pasos: se mueve por aceras unidas entre sí (`PathGrid.wards`) y solo a veces por donde no debe.
+- Autobuses (`src/game/buses.ts`, `src/render/busModel.ts`): recorren su línea, paran, abren, suben y bajan viajeros. De
+  noche no hay. Librea y rótulos propios, sin marca de la empresa real. Los horarios y la frecuencia son inventados.
+- El jugador sube con `F` en una parada (1 €), pide parada con `F` y baja en la siguiente. Donde se acaba el mapa,
+  se acaba la línea.
+- Uniforme solo de servicio (`SERVICES` en `src/game/persona.ts`): barrendero, cartero, obrero, camarero y conductor
+  trabajan en su horario y no pasean ni se sientan. Fuera de él, visten de calle.
 
 ### Aspecto (hito 2)
 
@@ -263,13 +297,19 @@ al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
 **Falta repetirlo con batería**, que es donde se vieron 28 y 20 FPS. Tampoco se ha medido en equipos más modestos.
 `__cta.profile(100)` repite la medida y `F3` enseña los FPS.
 
-**Al ampliar el mapa:** cada farola sigue siendo una luz que reciben todos los materiales, aunque las apagadas y
-las lejanas ya no se calculan. La gráfica admite un número limitado: habrá que dejar solo las cercanas.
+**Cánovas, 23-dic**, 1920 × 1080, mismo equipo: entre 100 y 310 llamadas de dibujo. Lógica y dibujo en CPU, avanzando fotograma a
+fotograma: parado, 4,3 ms de mediana y 8,8 de máximo; conduciendo a 40 km/h por la avenida, 6,8 ms de mediana y 3 de 900
+fotogramas por encima de 16 ms. El contador marcó 57–58 FPS al cargar. **Falta medir los FPS y la GPU con calma**: el navegador
+frenaba la pestaña de pruebas.
 
 Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
 frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
 
-164 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Semáforos y autobuses, 23-dic:** lógica y dibujo en CPU, 2,7–2,8 ms de mediana y 4–5 en el percentil 95 en dos puntos de Cánovas.
+En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
+**Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
+
+179 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -280,9 +320,12 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 - Faltan animaciones de salto y de arranque o frenada a pie.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- El reciclado de vecinos lejanos está probado con pruebas, no en un mapa grande de verdad.
+- Los trozos de mapa ya visitados no se descargan: la memoria crece al recorrer todo Cánovas.
+- En Cánovas no se entra en los portales, y los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
+- Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
+- Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
 - Los coches no llevan los faros encendidos de noche.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía no sube a las plantas altas.
@@ -293,4 +336,4 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 - Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 1200 kB (367 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 1560 kB (471 kB comprimido) y Vite avisa por pasar de 500 kB.

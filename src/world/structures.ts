@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
+import { FLOOR_M } from '../config';
+import { dressFlats, flatsPlan } from './flats';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
@@ -54,6 +56,8 @@ export class Block {
   readonly id: number;
   private readonly body = new THREE.Group();
   private readonly ghost = new THREE.Group();
+  /** Planta de un bloque de pisos quitado de en medio, para que no quede un solar vacío. */
+  private readonly plan: THREE.Group | null = null;
   private readonly def: BlockDef;
   private readonly around: Vec2[];
   private cameraInside = false;
@@ -63,11 +67,24 @@ export class Block {
     this.id = def.id;
     this.around = offsetPolygon(def.poly, 0.6);
     this.root.name = `block-${def.id}`;
-    this.solids = [{ poly: def.poly, top: def.y1 }];
+    const { flats } = def;
+    this.solids = [{ poly: flats?.notch?.poly ?? def.poly, top: def.y1 }];
     const geometry = prism(def.poly, def.y0, def.y1);
-    this.body.add(new THREE.Mesh(geometry, mats.plasterTinted(def.tint)));
-    dressBlock(this.body, mats, def);
-    if (def.poly.length === 4) hipRoof(this.body, mats, offsetPolygon(def.poly, 0.45), def.y1 + 0.12, def.id);
+    const wall = mats.plasterTinted(def.tint);
+    if (flats) {
+      if (flats.notch) {
+        // Los bajos rodean el comercio; de la primera planta hacia arriba, el bloque entero.
+        const lift = flats.base + FLOOR_M - 0.04;
+        this.body.add(new THREE.Mesh(prism(flats.notch.poly, def.y0, lift), wall), new THREE.Mesh(prism(def.poly, lift, def.y1), wall));
+      } else this.body.add(new THREE.Mesh(geometry, wall));
+      dressFlats(this.body, mats, def, flats);
+      // Azotea de baldosa roja o de grava, como se ven desde el aire.
+      this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
+    } else {
+      this.body.add(new THREE.Mesh(geometry, wall));
+      dressBlock(this.body, mats, def);
+    }
+    if (!flats && def.poly.length === 4) hipRoof(this.body, mats, offsetPolygon(def.poly, 0.45), def.y1 + 0.12, def.id);
     for (const m of this.body.children) {
       m.castShadow = true;
       m.receiveShadow = true;
@@ -79,17 +96,25 @@ export class Block {
     this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(geometry), mats.outline));
     this.ghost.visible = false;
     this.root.add(this.body, this.ghost);
+    if (flats) {
+      const plan = flatsPlan(mats, def, flats);
+      plan.visible = false;
+      this.plan = plan;
+      this.root.add(plan);
+    }
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
     // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
-    this.cameraInside = camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around);
+    this.cameraInside = (camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around)) || pointInPolygon(from.x, from.z, this.def.poly);
     return segmentHitsPrism(from, camera, this.def.poly, this.def.y1);
   }
 
   setHidden(hidden: boolean): void {
     this.body.visible = !hidden;
-    this.ghost.visible = hidden && !this.cameraInside;
+    // Un caparazón de diez plantas teñiría media pantalla: de los bloques solo queda la planta.
+    this.ghost.visible = hidden && !this.cameraInside && !this.plan;
+    if (this.plan) this.plan.visible = hidden;
   }
 }
 

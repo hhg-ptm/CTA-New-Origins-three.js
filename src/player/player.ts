@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
+import { gesturePose } from '../core/gesture';
 import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
@@ -45,6 +46,8 @@ export const MAX_STEP = 0.45;
 /**
  * Personaje del jugador. Mientras no carga `person.glb` se ve una figura simple.
  */
+const SPIN = new THREE.Quaternion();
+const UPWARD = new THREE.Vector3(0, 1, 0);
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 export class Player {
@@ -535,6 +538,26 @@ export class Player {
     this.weaponHolder.visible = false;
     this.showHands(p > 0.6 ? 2 : 0);
     this.rideBones(boardPose(p));
+  }
+
+  /** De viaje en autobús: sentado o andando por el pasillo. `at` va en ejes de `car`. */
+  travel(car: THREE.Object3D, at: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number }, ground: number, dt: number): void {
+    car.updateWorldMatrix(true, false);
+    car.localToWorld(this.root.position.set(at.x, at.y, at.z));
+    this.root.quaternion.copy(car.quaternion).multiply(SPIN.setFromAxisAngle(UPWARD, at.yaw + Math.PI));
+    this.position.set(this.root.position.x, ground, this.root.position.z);
+    this.yaw = car.rotation.y + at.yaw + Math.PI;
+    this.velocity.set(0, 0);
+    this.weaponHolder.visible = false;
+    this.showHands(0);
+    this.phase += (at.pace * dt * Math.PI) / gaitStep(1.2, 0);
+    if (at.sit) {
+      const { bones, drop } = gesturePose('sit', this.phase);
+      this.rideBones(bones as ReturnType<typeof boardPose>);
+      this.model?.position.set(0, -drop, 0);
+      return;
+    }
+    this.rideBones(bodyPose(this.phase, 1.2, 0, at.pace > 0 ? 1 : 0, 0, null).bones as ReturnType<typeof boardPose>);
   }
 
   private rideBones(pose: ReturnType<typeof boardPose>): void {

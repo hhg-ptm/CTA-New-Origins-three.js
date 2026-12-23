@@ -4,9 +4,10 @@ import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '
 import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
 import { worldToLocal, type Building } from './building';
-import { buildChunk, chunkCoordsAt, chunkKey, surfaceAt, type WorldChunk } from './chunks';
+import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
-import type { Solid } from './structures';
+import { Backdrop } from './backdrop';
+import { Block, type Solid } from './structures';
 import { Terrain } from './terrain';
 import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
@@ -44,6 +45,15 @@ export class World implements CollisionWorld {
   /** Qué edificios y obstáculos tocan cada celda; se rellena al consultarla. */
   private readonly near = new Map<number, { buildings: Building[]; solids: Solid[] }>();
   private activeCenterKey = '';
+  /** Los que entraron en el último cambio. */
+  activated: readonly string[] = [];
+  /** Edificios demasiado grandes para repartirlos: siempre cargados. */
+  private readonly huge: WorldChunk | null;
+  private readonly backdrop: Backdrop | null;
+  /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
+  private readonly late = new Set<string>();
+  /** Chunk que se está preparando antes de que haga falta. */
+  private making: { key: string; work: Generator<void, WorldChunk | null, void> } | null = null;
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
   constructor(mats: Materials, zone: ZoneDef) {
@@ -52,10 +62,59 @@ export class World implements CollisionWorld {
     this.terrain = new Terrain(zone.terrain, zone.steps);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
+    this.huge = this.buildHuge();
+    this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
+    if (this.backdrop) this.root.add(this.backdrop.root);
     this.updateChunks(zone.spawn.x, zone.spawn.z);
   }
 
   // ------------------------------------------------------------------ chunks
+
+  private buildHuge(): WorldChunk | null {
+    const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d));
+    if (occluders.length === 0) return null;
+    const root = new THREE.Group();
+    root.name = 'chunk-huge';
+    for (const o of occluders) root.add(o.root);
+    root.updateMatrixWorld(true);
+    root.traverse((node) => { node.matrixAutoUpdate = false; });
+    this.root.add(root);
+    return { key: 'huge', root, buildings: [], occluders, solids: occluders.flatMap((o) => o.solids), npcs: [], pickups: [] };
+  }
+
+  private keep(key: string, chunk: WorldChunk | null): void {
+    this.chunks.set(key, chunk);
+    if (!chunk) return;
+    chunk.root.visible = false;
+    this.root.add(chunk.root);
+  }
+
+  /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms. */
+  prefetch(x: number, z: number, budget: number): void {
+    const until = performance.now() + budget;
+    while (performance.now() < until) {
+      if (!this.making) {
+        const { cx, cz } = chunkCoordsAt(x, z);
+        let best: { cx: number; cz: number; d: number } | null = null;
+        for (let dz = -ACTIVE_RADIUS - 1; dz <= ACTIVE_RADIUS + 1; dz += 1) {
+          for (let dx = -ACTIVE_RADIUS - 1; dx <= ACTIVE_RADIUS + 1; dx += 1) {
+            if (this.chunks.has(chunkKey(cx + dx, cz + dz))) continue;
+            const d = Math.hypot((cx + dx + 0.5) * CHUNK_M - x, (cz + dz + 0.5) * CHUNK_M - z);
+            if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d };
+          }
+        }
+        if (!best) return;
+        this.making = { key: chunkKey(best.cx, best.cz), work: chunkSteps(best.cx, best.cz, this.zone, this.terrain, this.mats) };
+      }
+      const step = this.making.work.next();
+      if (!step.done) continue;
+      if (!this.chunks.has(this.making.key)) {
+        this.keep(this.making.key, step.value);
+        if (this.late.delete(this.making.key)) this.activeCenterKey = '';
+      }
+      this.making = null;
+    }
+  }
 
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
   updateChunks(x: number, z: number): boolean {
@@ -64,20 +123,30 @@ export class World implements CollisionWorld {
     if (centerKey === this.activeCenterKey) return false;
     this.activeCenterKey = centerKey;
 
+    const first = this.active.length === 0;
+    const before = new Set(this.active);
+    this.late.clear();
     this.active = [];
     for (let dz = -ACTIVE_RADIUS; dz <= ACTIVE_RADIUS; dz += 1) {
       for (let dx = -ACTIVE_RADIUS; dx <= ACTIVE_RADIUS; dx += 1) {
         const key = chunkKey(cx + dx, cz + dz);
         let chunk = this.chunks.get(key);
+        // Los del borde pueden esperar si detrás hay algo que los tape; los de al lado, no.
+        if (chunk === undefined && this.backdrop && !first && Math.max(Math.abs(dx), Math.abs(dz)) === ACTIVE_RADIUS) {
+          this.late.add(key);
+          continue;
+        }
         if (chunk === undefined) {
           chunk = buildChunk(cx + dx, cz + dz, this.zone, this.terrain, this.mats);
-          this.chunks.set(key, chunk);
-          if (chunk) this.root.add(chunk.root);
+          this.keep(key, chunk);
         }
         if (chunk) this.active.push(chunk);
       }
     }
     for (const chunk of this.chunks.values()) if (chunk) chunk.root.visible = this.active.includes(chunk);
+    this.activated = this.active.filter((c) => !before.has(c)).map((c) => c.key);
+    if (this.huge) this.active.push(this.huge);
+    this.backdrop?.hide(this.active.map((c) => c.key));
     this.buildings = this.active.flatMap((c) => c.buildings);
     this.npcSpawns = this.active.flatMap((c) => c.npcs);
     this.weaponPickups = this.active.flatMap((c) => c.pickups);
@@ -171,7 +240,11 @@ export class World implements CollisionWorld {
 
   collide(x: number, z: number, radius: number, floor: number): boolean {
     const { x0, x1, z0, z1 } = this.zone.bounds;
-    if (x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1) return true;
+    return x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1 || this.touches(x, z, radius, floor);
+  }
+
+  /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
+  touches(x: number, z: number, radius: number, floor: number): boolean {
     const { buildings, solids } = this.around(x, z, radius);
     for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
     if (floor > 0) return false;

@@ -82,6 +82,47 @@ function crownGeometry(crowns: readonly Crown[], cards: number, size: number, se
   return geometry;
 }
 
+/** Palma: nervio arqueado con foliolos a los dos lados. */
+function frond(position: number[], normal: number[], uv: number[], color: number[], at: THREE.Vector3, a: number, lift: number, length: number, light: number): void {
+  const dir = V(Math.cos(a), 0, Math.sin(a));
+  const side = V(-dir.z, 0, dir.x);
+  const rows = 7;
+  const point = (t: number): THREE.Vector3 => at.clone().addScaledVector(dir, length * t * (1 - 0.18 * t)).add(V(0, length * (lift * t - (0.42 + lift * 0.75) * t * t), 0));
+  for (let i = 0; i < rows; i += 1) {
+    const p = point(i / rows);
+    const q = point((i + 1) / rows);
+    const wide = (t: number): number => length * 0.17 * Math.sin(Math.PI * Math.min(0.98, 0.16 + t * 0.84)) + 0.02;
+    for (const s of [-1, 1]) {
+      const p1 = p.clone().addScaledVector(side, s * wide(i / rows)).add(V(0, -wide(i / rows) * 0.55, 0));
+      const q1 = q.clone().addScaledVector(side, s * wide((i + 1) / rows)).add(V(0, -wide((i + 1) / rows) * 0.55, 0));
+      for (const [v, u, w] of [[p, 0.5, i / rows], [q, 0.5, (i + 1) / rows], [q1, 0.5 + s * 0.5, (i + 1) / rows], [p, 0.5, i / rows], [q1, 0.5 + s * 0.5, (i + 1) / rows], [p1, 0.5 + s * 0.5, i / rows]] as const) {
+        position.push(v.x, v.y, v.z);
+        normal.push(side.x * s * 0.35, 0.9, side.z * s * 0.35);
+        uv.push(u, w);
+        color.push(light, light, light);
+      }
+    }
+  }
+}
+
+function palmCrown(top: number, s: number, seed: number): THREE.BufferGeometry {
+  const rnd = mulberry32(seed);
+  const [position, normal, uv, color]: [number[], number[], number[], number[]] = [[], [], [], []];
+  for (let ring = 0; ring < 4; ring += 1) {
+    const n = 9 + ring * 2;
+    for (let i = 0; i < n; i += 1) {
+      const a = ((i + ring * 0.5) / n) * Math.PI * 2 + rnd() * 0.25;
+      frond(position, normal, uv, color, V(0, top, 0), a, 1.15 - ring * 0.42 + rnd() * 0.12, (2.5 + rnd() * 0.5) * s, 1.05 - ring * 0.17);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  return geometry;
+}
+
 const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
 
 /** Árbol con alcorque. La copa se aclara cuando tapa al jugador. */
@@ -116,6 +157,22 @@ export class Tree {
       }));
       cards = 90;
       size = 0.62 * s;
+    } else if (def.kind === 'palm') {
+      const top = 5.2 * s;
+      wood.add(new THREE.Mesh(limb([V(0, -0.2, 0), V(0.06, top * 0.5, 0.04), V(0, top, 0)], 0.3, 0.24), mats.timber(0x7d6a50, 0.98)));
+      // Anillos de las palmas cortadas y la piña de arriba.
+      for (let y = 0.35; y < top - 0.2; y += 0.38) {
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.33 - y * 0.012, 0.27 - y * 0.01, 0.14, 9), mats.timber(0x6a5941, 0.98));
+        collar.position.set(Math.sin((y / top) * Math.PI) * 0.06, y, Math.sin((y / top) * Math.PI) * 0.04);
+        collar.rotation.y = y * 3;
+        wood.add(collar);
+      }
+      const heart = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 9), mats.timber(0x8a6f45, 0.95));
+      heart.position.y = top - 0.08;
+      wood.add(heart);
+      crowns = [];
+      cards = 0;
+      size = s;
     } else {
       const top = 1.75 * s;
       wood.add(new THREE.Mesh(limb([V(0, -0.2, 0), V(0.05, 0.7 * s, 0.03), V(-0.03, top, 0)], 0.13 * s, 0.085 * s), bark));
@@ -148,10 +205,10 @@ export class Tree {
     bakeMetricUv(wood);
     mergeStatic(wood, mats.paintwork);
 
-    this.full = mats.foliage(def.kind === 'cypress' ? 'needle' : 'broad');
+    this.full = mats.foliage(def.kind === 'cypress' ? 'needle' : def.kind === 'palm' ? 'frond' : 'broad');
     (this.full as THREE.MeshStandardMaterial).vertexColors = true;
     this.faded = mats.faded(this.full as THREE.MeshStandardMaterial);
-    this.crown = new THREE.Mesh(crownGeometry(crowns, cards, size, def.id * 13), this.full);
+    this.crown = new THREE.Mesh(def.kind === 'palm' ? palmCrown(5.2 * s, s, def.id * 13) : crownGeometry(crowns, cards, size, def.id * 13), this.full);
     this.crown.castShadow = true;
     this.crown.receiveShadow = true;
     this.root.add(wood, this.crown, this.fruit);
@@ -199,6 +256,8 @@ export function scatterGrass(
   seed: number,
   heightAt: (x: number, z: number) => number,
   accepts: (p: Vec2) => number,
+  color = 0xffffff,
+  tall = 1,
 ): void {
   const rnd = mulberry32(seed);
   const spots: { x: number; z: number; s: number }[] = [];
@@ -218,21 +277,21 @@ export function scatterGrass(
     const n = g.getAttribute('normal');
     for (let i = 0; i < n.count; i += 1) n.setXYZ(i, 0, 1, 0);
     cards.push(g);
-    holder.add(new THREE.Mesh(g, mats.foliage('grass')));
+    holder.add(new THREE.Mesh(g, mats.foliage('grass', color)));
   }
   mergeStatic(holder, mats.paintwork);
   const tuft = holder.children[0] as THREE.Mesh;
-  const mesh = new THREE.InstancedMesh(tuft.geometry, mats.foliage('grass'), spots.length);
+  const mesh = new THREE.InstancedMesh(tuft.geometry, mats.foliage('grass', color), spots.length);
   const o = new THREE.Object3D();
-  const color = new THREE.Color();
+  const tone = new THREE.Color();
   spots.forEach((p, i) => {
     o.position.set(p.x, heightAt(p.x, p.z), p.z);
     o.rotation.y = rnd() * Math.PI;
-    o.scale.set(p.s, p.s * (0.7 + rnd() * 0.6), p.s);
+    o.scale.set(p.s, p.s * (0.7 + rnd() * 0.6) * tall, p.s);
     o.updateMatrix();
     mesh.setMatrixAt(i, o.matrix);
     const k = 0.75 + rnd() * 0.35;
-    mesh.setColorAt(i, color.setRGB(k, k, k * 0.92));
+    mesh.setColorAt(i, tone.setRGB(k, k, k * 0.92));
   });
   mesh.receiveShadow = true;
   mesh.name = 'grass';

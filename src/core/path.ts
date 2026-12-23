@@ -10,6 +10,8 @@ export interface Obstacle {
   x: number;
   z: number;
   collides(x: number, z: number, radius: number): boolean;
+  /** Metros a los que puede tocar a alguien, si no es un turismo. */
+  reach?: number;
 }
 
 /** Más allá de esta distancia a su centro, un obstáculo no toca a nadie. */
@@ -17,7 +19,13 @@ const OBSTACLE_REACH = 2.6;
 const CELL = 0.5;
 const RADIUS = 0.27;
 const MAX_CLIMB = 0.42;
-const MAX_VISITS = 24000;
+const MAX_VISITS = 12000;
+/** Cuánto tira la meta: por encima de 1 se miran muchas menos celdas a cambio de algún rodeo pequeño. */
+const PULL = 1.3;
+/** Lo que cuesta cada metro de calzada frente a uno de acera. */
+const TOLL = 7;
+/** Celdas alrededor de la meta que se miran para saber si está encerrada. */
+const POCKET = 700;
 
 /**
  * Caminos a pie por la planta baja en una cuadrícula de medio metro (A*). Las
@@ -33,8 +41,15 @@ export class PathGrid {
   private readonly from: Int32Array;
   private readonly stamp: Int32Array;
   private run = 0;
-  /** Estorbos del momento; no se guardan en las celdas. */
-  obstacles: readonly Obstacle[] = [];
+  private current: readonly Obstacle[] = [];
+  /** Celdas tapadas por los estorbos: valen las que llevan el sello de este reparto. */
+  private readonly busy: Int32Array;
+  private layout = 1;
+  private drawn = false;
+  /** Sitio por el que se prefiere no andar: calzada fuera de un paso. */
+  toll: ((x: number, z: number) => boolean) | null = null;
+  /** 0 sin mirar, 1 sin recargo, 2 con él. */
+  private readonly charge: Uint8Array;
 
   constructor(
     private readonly world: WalkWorld,
@@ -45,14 +60,47 @@ export class PathGrid {
     const count = this.cols * this.rows;
     this.state = new Uint8Array(count);
     this.height = new Float32Array(count);
+    this.charge = new Uint8Array(count);
     this.cost = new Float32Array(count);
     this.from = new Int32Array(count);
     this.stamp = new Int32Array(count);
+    this.busy = new Int32Array(count);
+  }
+
+  /** Estorbos del momento; no se guardan en las celdas. */
+  set obstacles(list: readonly Obstacle[]) {
+    this.current = list;
+    this.drawn = false;
+  }
+
+  /** Sella las celdas que tapan los estorbos, solo cuando alguien va a buscar camino. */
+  private drawObstacles(): void {
+    this.drawn = true;
+    this.layout += 1;
+    for (const o of this.current) {
+      const cx = Math.floor((o.x - this.bounds.x0) / CELL);
+      const cz = Math.floor((o.z - this.bounds.z0) / CELL);
+      const reach = Math.ceil((o.reach ?? OBSTACLE_REACH) / CELL);
+      for (let z = Math.max(0, cz - reach); z <= Math.min(this.rows - 1, cz + reach); z += 1) {
+        for (let x = Math.max(0, cx - reach); x <= Math.min(this.cols - 1, cx + reach); x += 1) {
+          const cell = z * this.cols + x;
+          if (o.collides(this.x(cell), this.z(cell), RADIUS)) this.busy[cell] = this.layout;
+        }
+      }
+    }
   }
 
   /** Olvida lo aprendido (cambian los trozos de mundo cargados). */
   clear(): void {
     this.state.fill(0);
+  }
+
+  /** Olvida solo un rectángulo del mundo: lo que acaba de cargarse. */
+  forget(x0: number, z0: number, x1: number, z1: number): void {
+    const rows = Math.ceil(this.state.length / this.cols);
+    const col = (x: number): number => Math.min(this.cols, Math.max(0, Math.floor((x - this.bounds.x0) / CELL)));
+    const row = (z: number): number => Math.min(rows, Math.max(0, Math.floor((z - this.bounds.z0) / CELL)));
+    for (let j = row(z0); j < row(z1); j += 1) this.state.fill(0, j * this.cols + col(x0), j * this.cols + col(x1));
   }
 
   private x(cell: number): number {
@@ -64,11 +112,12 @@ export class PathGrid {
   }
 
   private hampered(x: number, z: number): boolean {
-    return this.obstacles.some((o) => Math.abs(x - o.x) < OBSTACLE_REACH && Math.abs(z - o.z) < OBSTACLE_REACH && o.collides(x, z, RADIUS));
+    return this.current.some((o) => Math.abs(x - o.x) < (o.reach ?? OBSTACLE_REACH) && Math.abs(z - o.z) < (o.reach ?? OBSTACLE_REACH) && o.collides(x, z, RADIUS));
   }
 
   private free(cell: number): boolean {
-    return this.open(cell) && !(this.obstacles.length > 0 && this.hampered(this.x(cell), this.z(cell)));
+    if (!this.drawn) this.drawObstacles();
+    return this.open(cell) && this.busy[cell] !== this.layout;
   }
 
   /** Libre en el mapa fijo, haya o no algo aparcado encima. */
@@ -133,6 +182,48 @@ export class PathGrid {
     };
   }
 
+  /**
+   * Barrios a pie: trozos de acera unidos entre sí por pasos de peatones. Da el
+   * número del de cada punto; 0, si está en la calzada o fuera del radio.
+   */
+  *wards(center: Vec2, radius: number): Generator<void, (p: Vec2) => number, void> {
+    const ward = new Uint16Array(this.cols * this.rows);
+    const col = (x: number): number => Math.max(0, Math.min(this.cols - 1, Math.floor((x - this.bounds.x0) / CELL)));
+    const row = (z: number): number => Math.max(0, Math.min(this.rows - 1, Math.floor((z - this.bounds.z0) / CELL)));
+    const [x0, x1, z0, z1] = [col(center.x - radius), col(center.x + radius), row(center.z - radius), row(center.z + radius)];
+    let count = 0;
+    let work = 0;
+    // Basta con mirar uno de cada tantos puntos para dar con todos los barrios que cuentan.
+    for (let sz = z0; sz <= z1; sz += 4) {
+      for (let sx = x0; sx <= x1; sx += 4) {
+        const seed = sz * this.cols + sx;
+        if (ward[seed] || !this.open(seed) || this.tolled(seed)) continue;
+        count += 1;
+        ward[seed] = count;
+        const queue = [seed];
+        for (let head = 0; head < queue.length; head += 1) {
+          const cell = queue[head]!;
+          const cx = cell % this.cols;
+          const cz = Math.floor(cell / this.cols);
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const x = cx + dx;
+            const z = cz + dz;
+            if (x < x0 || z < z0 || x > x1 || z > z1) continue;
+            const next = z * this.cols + x;
+            if (ward[next] || !this.open(next) || this.tolled(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
+            ward[next] = count;
+            queue.push(next);
+          }
+          if ((work += 1) % 32 === 0) yield;
+        }
+      }
+    }
+    return (p) => {
+      const cell = this.near(p);
+      return cell < 0 ? 0 : ward[cell]!;
+    };
+  }
+
   /** ¿Hay algo fijo en ese punto? */
   blocked(p: Vec2): boolean {
     return this.world.collide(p.x, p.z, RADIUS, 0);
@@ -159,6 +250,24 @@ export class PathGrid {
     return true;
   }
 
+  private tolled(cell: number): boolean {
+    if (this.charge[cell] === 0) this.charge[cell] = this.toll?.(this.x(cell), this.z(cell)) ? 2 : 1;
+    return this.charge[cell] === 2;
+  }
+
+  /** ¿Se va en línea recta sin cruzar la calzada por donde no toca? Si ya está en ella, qué más da. */
+  proper(a: Vec2, b: Vec2): boolean {
+    if (!this.toll) return true;
+    const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5);
+    for (let i = 0; i <= steps; i += 1) {
+      const cx = Math.floor((a.x + ((b.x - a.x) * i) / Math.max(1, steps) - this.bounds.x0) / CELL);
+      const cz = Math.floor((a.z + ((b.z - a.z) * i) / Math.max(1, steps) - this.bounds.z0) / CELL);
+      if (cx < 0 || cz < 0 || cx >= this.cols || cz >= this.rows) continue;
+      if (this.tolled(cz * this.cols + cx)) return i === 0;
+    }
+    return true;
+  }
+
   /** ¿Hay aire entre dos personas, sin pilar ni muro que cruce sus manos? */
   between(a: Vec2, b: Vec2): boolean {
     const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.1);
@@ -168,17 +277,42 @@ export class PathGrid {
     return true;
   }
 
-  /** Puntos de paso hasta `to` (sin el de partida), o `null` si no hay camino. */
-  find(from: Vec2, to: Vec2): Vec2[] | null {
+  /** La meta está en un hueco cerrado (un patio, detrás de unas mesas) que no incluye la salida. */
+  private pocketed(goal: number, start: number): boolean {
+    this.run += 1;
+    const queue = [goal];
+    this.stamp[goal] = this.run;
+    for (let head = 0; head < queue.length; head += 1) {
+      const cell = queue[head]!;
+      if (cell === start || queue.length > POCKET) return false;
+      const cx = cell % this.cols;
+      for (const step of [cx + 1 < this.cols ? 1 : 0, cx > 0 ? -1 : 0, this.cols, -this.cols]) {
+        const next = cell + step;
+        if (step === 0 || next < 0 || next >= this.state.length || this.stamp[next] === this.run) continue;
+        if (!this.free(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
+        this.stamp[next] = this.run;
+        queue.push(next);
+      }
+    }
+    return true;
+  }
+
+  /** Puntos de paso hasta `to` (sin el de partida), o `null` si no hay camino. `civic` cruza por los pasos si no quedan muy lejos. */
+  find(from: Vec2, to: Vec2, civic = false): Vec2[] | null {
     const start = this.near(from);
     const goal = this.near(to);
-    if (start < 0 || goal < 0) return null;
+    if (start < 0 || goal < 0 || this.pocketed(goal, start)) return null;
+    // Si el rodeo es demasiado largo, cruza por donde está.
+    return (civic && this.toll ? this.search(start, goal, true) : null) ?? this.search(start, goal, false);
+  }
+
+  private search(start: number, goal: number, civic: boolean): Vec2[] | null {
     this.run += 1;
     const { cols, rows, run } = this;
     const guess = (c: number): number => {
       const dx = Math.abs((c % cols) - (goal % cols));
       const dz = Math.abs(Math.floor(c / cols) - Math.floor(goal / cols));
-      return Math.max(dx, dz) + 0.414 * Math.min(dx, dz);
+      return PULL * (Math.max(dx, dz) + 0.414 * Math.min(dx, dz));
     };
     const heap: { cell: number; rank: number }[] = [];
     const push = (cell: number, rank: number): void => {
@@ -229,7 +363,7 @@ export class PathGrid {
           if (!this.free(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
           // En diagonal no se recortan esquinas.
           if (dx !== 0 && dz !== 0 && (!this.free(cell + dx) || !this.free(cell + dz * cols))) continue;
-          const cost = this.cost[cell]! + (dx !== 0 && dz !== 0 ? 1.414 : 1);
+          const cost = this.cost[cell]! + (dx !== 0 && dz !== 0 ? 1.414 : 1) * (civic && this.tolled(next) ? TOLL : 1);
           if (this.stamp[next] === run && cost >= this.cost[next]!) continue;
           this.stamp[next] = run;
           this.cost[next] = cost;
@@ -261,6 +395,14 @@ export class Walker {
   private detour: Vec2 | null = null;
   /** No hay forma de llegar. */
   lost = false;
+  /** Sin prisa: cruza por los pasos de peatones. */
+  civic = false;
+
+  /** Está esperando porque quiere: no es un enganche. */
+  hold(): void {
+    this.markX = this.markZ = NaN;
+    this.idle = this.stalls = 0;
+  }
 
   reset(): void {
     this.path = [];
@@ -311,11 +453,11 @@ export class Walker {
     }
     const moved = Math.hypot(to.x - this.goalX, to.z - this.goalZ);
     if (this.wait <= 0 || !(moved <= 3)) {
-      if (grid.straight(from, to)) {
+      if (grid.straight(from, to) && (!this.civic || grid.proper(from, to))) {
         this.path = [{ x: to.x, z: to.z }];
         this.lost = false;
       } else if (search()) {
-        const found = grid.find(from, to);
+        const found = grid.find(from, to, this.civic);
         this.lost = !found || found.length === 0;
         this.path = found ?? [];
       } else return this.path[0] ?? null;
@@ -334,7 +476,7 @@ export class Walker {
     }
     // Ataja al punto más lejano al que se llega en línea recta.
     for (const ahead of [8, 4, 2]) {
-      if (path.length > ahead && grid.straight(from, path[ahead]!)) {
+      if (path.length > ahead && grid.straight(from, path[ahead]!) && (!this.civic || grid.proper(from, path[ahead]!))) {
         path.splice(0, ahead);
         break;
       }

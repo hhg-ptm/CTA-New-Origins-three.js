@@ -43,6 +43,8 @@ export interface BuildingDef {
   plinth?: number;
   /** Tipo de local: cambia el letrero y el amueblado de la planta baja. */
   kind?: BuildingKind;
+  /** Local en los bajos de un bloque: sin tejado propio. */
+  under?: boolean;
   /** Nombre visible del local (p. ej. «Armería»). */
   name?: string;
 }
@@ -234,7 +236,7 @@ export class Building {
     for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, isShop(def.kind) ? SHOP_PLAN[def.kind].stair : HOUSE_STAIR));
     for (let floor = 0; floor < def.floors; floor += 1) this.colliders.push(this.buildColliders(floor));
     this.floors = this.blankFloors();
-    this.buildRoof();
+    if (!def.under) this.buildRoof();
 
     // Caja de oclusión ajustada al volumen construido, sin margen: con margen,
     // estar pegado a la fachada contaba como "detrás del edificio" y el

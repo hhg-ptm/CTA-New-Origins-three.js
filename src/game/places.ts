@@ -3,11 +3,13 @@ import { LEAN_M } from '../core/gesture';
 import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
 import { FACE, localToWorld } from '../world/building';
+import { waitingSpots } from '../world/busStops';
 import { blockColumns } from '../world/structures';
 import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
-import type { SurfaceKind, ZoneDef } from '../world/zone';
+import { flatBays } from '../world/flats';
+import { isRoad, type SurfaceKind, type ZoneDef } from '../world/zone';
 
-export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home';
+export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home' | 'work' | 'stop';
 
 /** Sitio en el que la gente hace algo. */
 export interface Spot extends Vec2 {
@@ -17,6 +19,9 @@ export interface Spot extends Vec2 {
   face: number;
   /** Punto libre por el que se llega, si el sitio en sí no se puede pisar. */
   front?: Vec2;
+  /** Parada de autobús a la que pertenece, y si se espera sentado. */
+  stop?: number;
+  sit?: boolean;
 }
 
 export interface Landmark extends Vec2 {
@@ -28,6 +33,8 @@ export interface Places {
   /** Puntos de acera y plaza por los que se pasea. */
   strolls: readonly Vec2[];
   landmarks: readonly Landmark[];
+  /** Barrio a pie de un punto: dentro de uno mismo no hace falta pisar la calzada. */
+  ward?(p: Vec2): number;
   /** ¿Es calzada? Se cruza, pero nadie se para en ella. */
   road?(x: number, z: number): boolean;
 }
@@ -38,7 +45,7 @@ export interface PlaceWorld {
   contains(x: number, z: number): boolean;
 }
 
-type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds'>;
+type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds' | 'buses'>;
 
 /** Radio que se estudia alrededor del jugador. */
 export const SURVEY_M = 60;
@@ -67,12 +74,16 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   });
   zone.views.forEach((v, i) => add({ id: `view-${i}`, kind: 'view', x: v.x, z: v.z, face: v.angle }));
 
+  zone.buses?.stops.forEach((stop, i) => waitingSpots(stop).forEach(({ seat, ...at }, n) => {
+    if (seat || !isRoad(world.surfaceAt(at.x, at.z))) add({ id: `stop-${i}-${n}`, kind: 'stop', stop: i, sit: seat, ...at });
+  }));
+
   /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. `face`: de `at` a la cara del muro. */
   const lean = (id: string, at: Vec2, nx: number, nz: number, face = 0): void => {
     const off = face + LEAN_M;
     const front = { x: at.x + nx * (off + 0.45), z: at.z + nz * (off + 0.45) };
     const kind = world.surfaceAt(front.x, front.z);
-    if (kind === 'soil' || kind === 'setts' || world.collide(front.x, front.z, 0.3, 0)) return;
+    if (kind === 'soil' || isRoad(kind) || world.collide(front.x, front.z, 0.3, 0)) return;
     add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * off, z: at.z + nz * off, face: Math.atan2(nx, nz), front });
   };
   for (const b of zone.buildings) {
@@ -105,16 +116,18 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     });
     yield;
   }
-  for (const { id, poly } of zone.blocks) {
+  for (const { id, poly, flats } of zone.blocks) {
     if (!near(poly[0]!, 30)) continue;
     const mid = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
     poly.forEach((a, edge) => {
+      if (flats && (flats.seen[edge] !== 0 || flats.notch?.edge === edge)) return;
       const b = poly[(edge + 1) % poly.length]!;
       const length = Math.hypot(b.x - a.x, b.z - a.z);
       let nx = (b.z - a.z) / length;
       let nz = -(b.x - a.x) / length;
-      if ((mid.x - a.x) * nx + (mid.z - a.z) * nz > 0) [nx, nz] = [-nx, -nz];
-      const columns = blockColumns(length);
+      // Con patios y entrantes el centro no vale: el contorno de los bloques viene siempre en el mismo sentido.
+      if (!flats && (mid.x - a.x) * nx + (mid.z - a.z) * nz > 0) [nx, nz] = [-nx, -nz];
+      const columns = flats ? flatBays(length) : blockColumns(length);
       for (let c = 1; c < columns; c += 1) {
         const k = c / columns;
         lean(`${id}-${edge}-${c}`, { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }, nx, nz);
@@ -133,11 +146,17 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     for (let x = x0; x < x1; x += STROLL_STEP) {
       const p = { x: x + rnd() * 1.4, z: z + rnd() * 1.4 };
       const kind = world.surfaceAt(p.x, p.z);
-      if ((kind === 'slabs' || kind === 'paving') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0) && reach(p)) strolls.push(p);
+      if ((kind === 'slabs' || kind === 'paving' || kind === 'mosaic') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0) && reach(p)) strolls.push(p);
     }
     yield;
   }
-  return { spots, strolls, landmarks, road: (x, z) => world.surfaceAt(x, z) === 'setts' && !world.contains(x, z) };
+  if (!grid.toll) return { spots, strolls, landmarks, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  const ward = yield* grid.wards(center, SURVEY_M);
+  // A las isletas entre carriles no se va a pasear.
+  const size = new Map<number, number>();
+  const wards = strolls.map((p) => ward(p));
+  for (const w of wards) size.set(w, (size.get(w) ?? 0) + 1);
+  return { spots, strolls: strolls.filter((_, i) => wards[i] !== 0 && size.get(wards[i]!)! > 25), landmarks, ward, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
 }
 
 /** Lo mismo, de una vez (al cargar y en las pruebas). */
