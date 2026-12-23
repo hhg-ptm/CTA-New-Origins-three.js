@@ -20,6 +20,8 @@ import { HIT_AT, SHELL_S } from './game/hold';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { installMist, mistUniforms } from './render/mist';
+import { restful, settled } from './render/idle';
+import { Pace } from './render/pace';
 import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { World } from './world/world';
@@ -79,6 +81,7 @@ import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, type CarKind } from './game/carModels';
 import { Dogs } from './game/dogs';
+import { BREEDS, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
 import { Bindings, type Action } from './ui/bindings';
@@ -219,13 +222,16 @@ const wayfinder = new Wayfinder(roadGraph(world.zone.roads), world.zone.chart ? 
 const guide = new Guide(wayfinder);
 /** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
+const haloRoot = new THREE.Group();
 const halos = world.zone.lamps.map((at) => {
   const halo = new THREE.Sprite(haloMaterial);
   halo.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
   halo.scale.setScalar(4.2);
-  scene.add(halo);
+  haloRoot.add(halo);
   return halo;
 });
+scene.add(haloRoot);
+settled(haloRoot);
 /** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
 const LIT_LAMPS = 19;
 const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
@@ -238,6 +244,7 @@ const litAt = new THREE.Vector2(Infinity, 0);
 function moveLamps(x: number, z: number): void {
   if (halos.length <= LIT_LAMPS || Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
   litAt.set(x, z);
+  for (const halo of halos) halo.visible = Math.hypot(halo.position.x - x, halo.position.z - z) < 90;
   const far = (o: THREE.Object3D): number => Math.hypot(o.position.x - x, o.position.z - z);
   const near = halos.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
   // Las que siguen encendidas no cambian de luz.
@@ -270,7 +277,7 @@ function applyDaylight(): void {
   GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
   haloMaterial.opacity = cycle.night * 0.5;
-  for (const halo of halos) halo.visible = haloMaterial.opacity > 0.02 && Math.hypot(halo.position.x - litAt.x, halo.position.z - litAt.y) < 90 || (haloMaterial.opacity > 0.02 && halos.length <= LIT_LAMPS);
+  haloRoot.visible = haloMaterial.opacity > 0.02;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   uniforms.drift!.value = wind.value;
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
@@ -306,6 +313,7 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
 const mats = world.mats;
 const horizon = buildHorizon(mats, world.terrain, world.zone.bounds, world.zone.urban);
 scene.add(world.root, horizon);
+settled(world.root);
 shade.fixed.push(world.root, horizon);
 
 const player = new Player(mats);
@@ -415,6 +423,7 @@ const patrols = new Patrols(traffic, world.zone.roads, {
     sound.play('doorShut', car, { gain: 0.5, reach: 18 });
   },
   hidden: (x, z) => unseen(x, z),
+  away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 130,
 });
 /** Semáforos de la zona: un solo reloj para luces, coches y peatones. */
 const { plan: signalPlan, posts: signalPosts } = signalsOf(world.zone);
@@ -505,6 +514,8 @@ function updateBusRide(dt: number): void {
 
 /** Se apaga solo para medir lo que cuesta. */
 let trafficOn = true;
+/** Más allá no se ve ni volando alto. */
+const OWN_CAR_M = 135;
 /** Todos los coches que hay en la calle. */
 let fleet: readonly Vehicle[] = [homeCar];
 function countFleet(): void {
@@ -534,7 +545,7 @@ for (const kind of CAR_KINDS) {
   }, undefined, (error) => console.error(`No se pudo cargar el coche ${kind}:`, error));
 }
 homeCar.settle(world);
-scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map((t) => t.car.root));
+scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map((t) => restful(t.car.root)));
 
 /** El mismo mundo, con las puertas de calle que diga `shut` como obstáculo. */
 function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): CollisionWorld {
@@ -1560,6 +1571,7 @@ const menu = new PauseMenu(bindings, {
     { label: 'Máxima nitidez', note: 'Quítala si el juego no va fluido en pantallas de alta densidad.', value: () => settings.sharp, flip() {
       settings.sharp = !settings.sharp;
       localStorage.setItem('cta-nitidez', settings.sharp ? '1' : '0');
+      pace.reset();
       applySharpness();
     } },
     { label: 'Contador de rendimiento', note: 'Fotogramas, llamadas de dibujo y triángulos.', value: () => !debugPanel.hidden, flip: () => { debugPanel.hidden = !debugPanel.hidden; } },
@@ -1629,13 +1641,15 @@ const mapScreen = new MapScreen(cityMap, {
   keyName: () => bindings.name('map'),
   closed: releaseInput,
   jump: () => (creative.on ? (target, name) => {
-    const at = appear(target);
-    notify(at ? `${name}.` : 'Ahí no hay sitio donde ponerse de pie.', 2200);
+    journey = { x: target.x, z: target.z, name, left: 4 };
+    notify(`Camino de ${name}…`, 1400);
   } : null),
 });
 ui.append(wheel.root, shopUi.root, mapScreen.root, menu.root);
+/** Afloja la resolución si la gráfica no llega. */
+const pace = new Pace();
 function applySharpness(): void {
-  renderer.setPixelRatio(settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1);
+  renderer.setPixelRatio((settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1) * pace.scale);
 }
 applySharpness();
 /**
@@ -2716,6 +2730,18 @@ function appear(target: { x: number; z: number }): boolean {
   return true;
 }
 
+/** Destino al que se va a aparecer: antes se monta el barrio poco a poco, para no parar la imagen. */
+let journey: { x: number; z: number; name: string; left: number } | null = null;
+function updateJourney(dt: number): void {
+  if (!journey) return;
+  journey.left -= dt;
+  if (!world.prefetch(journey.x, journey.z, 13, 2) && journey.left > 0) return;
+  const { name } = journey;
+  const at = appear(journey);
+  journey = null;
+  notify(at ? `${name}.` : 'Ahí no hay sitio donde ponerse de pie.', 2200);
+}
+
 function takeOff(): void {
   if (!creative.on || vehicle.occupied || ride || myBus || player.fallen || downFor >= 0) return;
   if (creative.flying) land();
@@ -2785,19 +2811,30 @@ let lastGhosts = -1;
 iso.snapTo(new THREE.Vector3(player.position.x, player.position.y + 1, player.position.z));
 
 const profiler = new Profiler(renderer);
+/** Milisegundos de procesador que se reparten los trabajos que pueden esperar, y lo gastado en este fotograma. */
+const FRAME_WORK = 10;
+let frameStart = 0;
+let drawing = 0;
+/** Lo que puede gastar ahora un trabajo aplazable: mucho si el fotograma va sobrado, `least` si va justo. */
+const spare = (most: number, least = 0.5): number => Math.max(least, Math.min(most, FRAME_WORK - drawing - (performance.now() - frameStart)));
 function frame(): void {
   const now = performance.now();
-  const dt = Math.min((now - clock.last) / 1000, 0.05);
+  const took = now - clock.last;
+  const dt = Math.min(took / 1000, 0.05);
   clock.last = now;
+  frameStart = now;
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
   profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
+  if (!menu.open && !mapScreen.pausing && pace.note(took, performance.now() - now)) applySharpness();
   requestAnimationFrame(frame);
 }
 
 function draw(): void {
+  const since = performance.now();
   renderer.info.reset();
   renderer.render(scene, activeCamera());
   shade.restore();
+  drawing = Math.min(performance.now() - since, 6);
 }
 
 function step(dt: number, now: number): void {
@@ -2813,6 +2850,7 @@ function step(dt: number, now: number): void {
     view.resize(width, height);
   }
 
+  updateJourney(dt);
   attackDelay = Math.max(0, attackDelay - dt);
   updateReload(dt);
   updateSwing(dt);
@@ -2877,6 +2915,8 @@ function step(dt: number, now: number): void {
   updateBusRide(dt);
   countFleet();
   for (const car of fleet) updateCarState(car, dt);
+  // El coche propio se queda donde se dejó, pero de lejos no se dibuja.
+  for (const { car } of ownCars) car.root.visible = car.occupied || Math.hypot(car.x - player.position.x, car.z - player.position.z) < OWN_CAR_M;
 
   const px = player.position.x;
   const pz = player.position.z;
@@ -2887,8 +2927,10 @@ function step(dt: number, now: number): void {
       paths.forget(cx * CHUNK_M - CHUNK_M, cz * CHUNK_M - CHUNK_M, (cx + 2) * CHUNK_M, (cz + 2) * CHUNK_M);
     }
   }
-  world.prefetch(px, pz, vehicle.occupied || myBus ? 5 : 2.5);
-  paths.work(1.5);
+  // Tumbado, se va montando el sitio donde se va a levantar.
+  if (downFor >= 0) world.prefetch(SPAWN.x, SPAWN.z, 5);
+  else if (!journey) world.prefetch(px, pz, spare(vehicle.occupied || myBus ? 5 : 3, 1));
+  paths.work(spare(1.5));
   moveLamps(px, pz);
   paths.obstacles = fleet.filter(carStopped);
   const moving = fleet.filter((car) => !carStopped(car));
@@ -2958,7 +3000,8 @@ function step(dt: number, now: number): void {
   }
 
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
-  shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, 2, npcs.agents);
+  shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, spare(2), npcs.agents);
+  if (paths.lazy) npcView.patience = spare(3, 0);
   npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot);
   dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
@@ -3468,6 +3511,7 @@ async function start(): Promise<void> {
   while (!world.prefetch(player.position.x, player.position.z, 40)) await breathe();
   loading.show('Encendiendo las luces…', 0.88);
   await breathe();
+  frameStart = performance.now();
   step(1 / 60, performance.now());
   // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
   await Promise.race([renderer.compileAsync(scene, activeCamera()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
@@ -3478,7 +3522,7 @@ async function start(): Promise<void> {
   clock.last = performance.now();
   // A partir de aquí, nada de trabajos largos de una vez.
   paths.lazy = true;
-  npcView.patience = 3;
+  for (const breed of BREEDS) new DogFigure(breed, world.mats.solid(0xffffff)).dispose();
   requestAnimationFrame(frame);
   loading.done();
   firstSteps();

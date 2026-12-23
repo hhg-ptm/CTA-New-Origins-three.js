@@ -64,6 +64,18 @@ ortográfica) ya no existe.
   más lejanos se sueltan (`World.forget`), así que la memoria no crece al recorrer la ciudad.
 - Los peatones piden camino y se calcula entre fotogramas (`PathGrid.ask` y `work`, con `lazy`). Antes una sola búsqueda
   podía parar el juego 190 ms. En las pruebas `lazy` está apagado.
+- **Lejos del jugador no hay nadie.** Los vecinos y trabajadores a más de 78 m se borran o se mudan cerca (`Crowd.clearFar`); el tráfico
+  y los coches aparcados se retiran a 115 m, los autobuses a 120 y las patrullas a 130. El coche propio se queda donde se dejó, sin
+  dibujarse a más de 135 m. Si alguien vuelve a salir, recuerda lo que vivió.
+- Three.js rehacía cada fotograma las matrices de los 14 000 objetos de la escena: 4 de los 6 ms de dibujo. La ciudad y las farolas ya
+  no se recorren (`settled`) y los coches retirados tampoco (`restful`), en `src/render/idle.ts`. Quien mueva algo dentro de la ciudad
+  tiene que llamar a `updateMatrixWorld(true)` en esa pieza.
+- Montar barrio, caminos, interiores y figuras se reparten lo que sobra del fotograma (`spare`, 10 ms en total).
+- El teletransporte del mapa monta antes el destino (`updateJourney`), cosa de un segundo, en vez de parar la imagen entre 150 y 490 ms.
+- Si la gráfica no llega a 50 FPS, baja la resolución de dibujo hasta el 72 %; si no sirve de nada, la devuelve (`Pace`). Probado solo
+  con pruebas automáticas: en el equipo de desarrollo no llega a saltar.
+- `tools/recorrido.js` recorre 700 m de calles a 16 m/s y dice qué alarga cada fotograma lento. A 1920 × 1080, fotogramas de más de
+  24 ms: 32 de 2400 antes y 4 de 2100 después; el peor, de 32 a 27 ms. Dibujo en CPU: Plaza Mayor 5,5 → 2,3 ms, Cánovas 5,3 → 2,7.
 
 ### Cánovas
 
@@ -291,6 +303,11 @@ ortográfica) ya no existe.
   con el jugador se guarda aunque se marche; no pasa de una partida a otra.
 - Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
   qué está haciendo cada uno. Lo que ocurre en el barrio se comenta después en las charlas.
+- **Van a algo** (`src/game/agenda.ts`): cinco ganas que crecen con el tiempo (comer, descansar, compañía, diversión, recados) y
+  una veintena de planes de varios pasos. Eligen por necesidad, carácter y costumbres propias, con muy poco azar. Dicen por qué van, el aviso de
+  saludar enseña el plan, y si algo los interrumpe lo retoman. Quedan con amigos, y a veces vuelven a casa a por lo olvidado.
+- Se fijan en el jugador si los sigue, los mira fijo o les corta el paso; reaccionan según carácter y confianza.
+- Los portales de los bloques son casas (`src/world/portals.ts`): abren con llave, entran y salen. Una puerta sin camino se descarta.
 - Perros (`src/game/dogs.ts`, `src/render/dogFigure.ts`): seis castas, con patas que pisan el suelo. Van de la
   correa al lado del dueño, lo rodean, olisquean, se sientan y esperan a la puerta de las tiendas.
 - Sucesos nuevos en `scenes.ts`: la compra por el suelo, el perro que se suelta (se les puede ayudar), un mareo,
@@ -402,7 +419,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-244 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+261 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

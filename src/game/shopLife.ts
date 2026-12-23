@@ -112,7 +112,10 @@ export class ShopLife {
     const wanted = visitors.some((a) => a.active && Math.hypot(a.x - at.x, a.z - at.z) < 0.95) ? 1 : 0;
     if (Math.abs(wanted - f.ajar) < 0.002) return;
     f.ajar += (wanted - f.ajar) * (1 - Math.exp(-7 * dt));
-    f.leaf.rotation.y = room.turn + f.ajar * 1.45;
+    const turn = room.turn + f.ajar * 1.45;
+    if (f.leaf.rotation.y === turn) return;
+    f.leaf.rotation.y = turn;
+    f.leaf.updateMatrixWorld(true);
   }
 
   /** `rooms`, los locales de los trozos activos; `hour`, de 0 a 24; `budget`, los milisegundos que puede gastar montando. */
@@ -163,6 +166,7 @@ export class ShopLife {
       root.traverse((o) => { o.matrixAutoUpdate = false; });
       const leaf = this.hinge(room);
       room.holder.add(leaf);
+      leaf.updateMatrixWorld(true);
       const fitted: Fitted = { room, root, people: this.cast(room, spots), open: false, leaf, ajar: 0 };
       this.fitted.set(room, fitted);
       this.paint(fitted, isOpen(room.local.kind, hour));

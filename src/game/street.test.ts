@@ -70,6 +70,30 @@ function street(seed = 5, gatherings = PROTOTIPO.gatherings) {
   return { npcs, crowd, p, run, folk, only, put, log };
 }
 
+describe('Lejos del jugador no queda nadie', () => {
+  const residents = (npcs: NpcManager): NpcAgent[] => npcs.agents.filter((a) => a.resident);
+
+  it('al irse a un descampado se borra a todos, también a los que tienen coche', () => {
+    const { npcs, crowd, p } = street();
+    expect(residents(npcs).length).toBeGreaterThan(20);
+    residents(npcs)[0]!.car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    crowd.setPlaces({ ...places, spots: [], strolls: [] });
+    crowd.populate(PROTOTIPO.population, { ...p, x: 900, z: 900 }, 1);
+    expect(residents(npcs)).toHaveLength(0);
+    expect(crowd.parties.every((q) => q.size === 0)).toBe(true);
+  });
+
+  it('al volver, la calle ya tiene gente y toda cerca', () => {
+    const { npcs, crowd, p } = street();
+    crowd.setPlaces({ ...places, spots: [], strolls: [] });
+    crowd.populate(PROTOTIPO.population, { ...p, x: 900, z: 900 }, 1);
+    crowd.setPlaces(places);
+    crowd.populate(PROTOTIPO.population, { ...p, x: 0, z: 14 }, 1);
+    expect(residents(npcs).length).toBeGreaterThan(20);
+    for (const a of residents(npcs)) expect(Math.hypot(a.x, a.z - 14)).toBeLessThan(78);
+  });
+});
+
 describe('Grupos', () => {
   it('todos los puestos se pueden pisar y no se solapan', () => {
     const taken: { x: number; z: number }[] = [];

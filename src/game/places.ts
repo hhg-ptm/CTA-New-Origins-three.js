@@ -8,6 +8,7 @@ import { blockColumns } from '../world/structures';
 import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
 import { edgeFrame, flatBays } from '../world/flats';
 import { doorAlong } from '../world/locals';
+import { portalsOf } from '../world/portals';
 import { isRoad, type LocalDef, type SurfaceKind, type ZoneDef } from '../world/zone';
 
 export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home' | 'work' | 'stop' | 'shop' | 'window';
@@ -23,6 +24,8 @@ export interface Spot extends Vec2 {
   /** Parada de autobús a la que pertenece, y si se espera sentado. */
   stop?: number;
   sit?: boolean;
+  /** Puerta de una casa que no se ve por dentro: se abre con llave y se desaparece tras ella. */
+  portal?: true;
   /** Local al que se entra o cuyo escaparate se mira. */
   local?: LocalDef;
 }
@@ -130,6 +133,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
       // El escaparate, al lado contrario de la puerta.
       add({ id: `window-${id}-${n}`, kind: 'window', face, local, ...at(door < (local.a + local.b) / 2 ? local.b - 1.5 : local.a + 1.5, 0.95) });
     });
+    for (const at of portalsOf(id)) add({ ...at, kind: 'home', portal: true });
     const mid = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
     poly.forEach((a, edge) => {
       if (flats && (flats.seen[edge] !== 0 || flats.notch?.edge === edge)) return;

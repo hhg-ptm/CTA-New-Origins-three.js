@@ -207,6 +207,8 @@ export class Scenes {
   private goalOf(kind: SceneKind, m: Mind, p: Presence): Vec2 | null | undefined {
     if (kind !== 'merodeador' && kind !== 'reparto' && kind !== 'llaves') return null;
     const { spots } = this.stage.places();
+    const near = spots.filter((s) => s.portal && gap(s, m.self) < 45 && (kind !== 'merodeador' || gap(s, p) > 9)).sort((a, b) => gap(a, p) - gap(b, p))[0];
+    if (near) return { x: near.x + Math.sin(near.face) * 0.2, z: near.z + Math.cos(near.face) * 0.2 };
     const homes = new Set(spots.filter((s) => s.kind === 'home').map((s) => s.id.slice(5)));
     const doors = spots.filter((s) => s.kind === 'sweep' && homes.has(s.id.slice(6)) && gap(s, m.self) < 55 && (kind !== 'merodeador' || gap(s, p) > 9));
     const spot = doors.sort((a, b) => gap(a, p) - gap(b, p))[Math.floor(this.rnd() * Math.min(2, doors.length))];
@@ -343,7 +345,7 @@ export class Scenes {
     }
     // Hurga en la cerradura y mira a un lado y a otro.
     const home = this.stage.places().spots.filter((o) => o.kind === 'home').sort((x, y) => gap(x, door) - gap(y, door))[0]!;
-    a.face = turnTo(a, home);
+    a.face = home.portal ? home.face : turnTo(a, home);
     const peek = s.since % 4.4 > 3;
     a.gesture = peek ? undefined : 'pry';
     if (peek) {
@@ -421,7 +423,7 @@ export class Scenes {
     }
     // Se va juntando gente.
     if (s.step !== 'over' && s.crowd.length < MOB && this.rnd() < dt * 1.4) {
-      const m = this.stage.near(mid.x, mid.z, 12).find((o) => !s.cast.includes(o) && !s.crowd.includes(o) && this.spare(o) && this.stage.sees(o.self, mid.x, mid.z));
+      const m = this.stage.near(mid.x, mid.z, 16).find((o) => !s.cast.includes(o) && !s.crowd.includes(o) && this.spare(o) && this.stage.sees(o.self, mid.x, mid.z));
       if (m) {
         this.stage.start(m, 'scene', 999);
         s.crowd.push(m);
@@ -488,7 +490,7 @@ export class Scenes {
       return;
     }
     const home = this.stage.places().spots.filter((o) => o.kind === 'home').sort((x, y) => gap(x, a) - gap(y, a))[0]!;
-    a.face = turnTo(a, home);
+    a.face = home.portal ? home.face : turnTo(a, home);
     a.gesture = s.next > 2 ? 'wave' : s.next > 0.6 ? 'knock' : 'hips';
     if (s.next > 0) return;
     s.count += 1;
@@ -911,7 +913,7 @@ export class Scenes {
       return;
     }
     const home = this.stage.places().spots.filter((o) => o.kind === 'home').sort((x, y) => gap(x, a) - gap(y, a))[0]!;
-    a.face = turnTo(a, home);
+    a.face = home.portal ? home.face : turnTo(a, home);
     a.gesture = s.since < 5 ? 'knock' : 'watch';
     if (s.since < 7.5) return;
     a.bag = false;
