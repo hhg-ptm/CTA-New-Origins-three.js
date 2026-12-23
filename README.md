@@ -42,6 +42,8 @@ se construye automáticamente desde `master` con GitHub Actions.
 | `T` | adelantar 3 horas |
 | `R` | recargar |
 | `P` | volver al inicio |
+| `M` | mapa: marcar destino y elegir ruta |
+| `N` | sonido |
 | `Esc` | menú: cambiar teclas, opciones y ayuda |
 
 ## Verificar

@@ -1,0 +1,464 @@
+import { distanceLabel, timeLabel, type RouteKind, type RoutePlan } from '../core/navigate';
+import type { Vec2 } from '../core/geom';
+import { drawArrow, drawMark, drawPin, drawRoute, toScreen, toWorld, type CityMap, type MapView, type Place } from './cityMap';
+import { h, keycap } from './dom';
+import { INK } from './mapInk';
+import type { MapNow } from './minimap';
+
+export interface MapHooks {
+  /** Recorridos posibles hasta un sitio, el recomendado primero. */
+  plans(target: Vec2): RoutePlan[];
+  follow(plan: RoutePlan, target: Vec2): void;
+  clear(): void;
+  now(): MapNow;
+  /** Encuadre del minimapa y su hueco en la pantalla. */
+  corner(): { view: MapView; rect: DOMRect };
+  keyName(): string;
+  closed(): void;
+}
+
+const OPEN_S = 0.95;
+const CLOSE_S = 0.42;
+const DRAW_S = 0.7;
+const PANEL_W = 350;
+const SCALE_MAX = 7;
+const ROUTE_NAME: Record<RouteKind, string> = { fast: 'En coche, la más rápida', short: 'En coche, la más corta', other: 'En coche, otra ruta', walk: 'A pie' };
+const SHOPS = new Set(['gunshop', 'clothes', 'barber', 'store', 'bar', 'garage']);
+const PAN: Record<string, readonly [number, number]> = { KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0], KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1] };
+
+const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const smooth = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
+/** Se pasa un poco y vuelve, como algo que se clava. */
+const spring = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2);
+
+/**
+ * Mapa a pantalla completa. Al abrirlo, el minimapa despega de su esquina: la ciudad se
+ * aleja, se inclina, gira hasta poner el norte arriba y se posa ya a toda pantalla.
+ */
+export class MapScreen {
+  private readonly canvas = h('canvas.map-canvas');
+  private readonly panel = h('aside.map-panel');
+  private readonly tip = h('div.map-tip', { hidden: true });
+  readonly root = h('section.map', { hidden: true, role: 'dialog', ariaModal: 'true', ariaLabel: 'Mapa de la ciudad' }, this.canvas, this.tip, this.panel);
+  private readonly ctx = this.canvas.getContext('2d')!;
+  /** 0 en la esquina, 1 a pantalla completa. */
+  private progress = 0;
+  private opening = false;
+  private raf = 0;
+  private last = 0;
+  private width = 0;
+  private height = 0;
+  private ratio = 1;
+  /** Centro del mapa y escala ya posado. */
+  private at = { x: 0, z: 0, scale: 1.6 };
+  private wanted = { x: 0, z: 0, scale: 1.6 };
+  private from: { view: MapView; rect: DOMRect } | null = null;
+  private readonly held = new Set<string>();
+  private plans: RoutePlan[] = [];
+  private chosen = 0;
+  private hovered = -1;
+  private target: (Vec2 & { name: string }) | null = null;
+  private drawn = 1;
+  private dropped = 1;
+  private drag: { x: number; y: number; moved: number } | null = null;
+  private over: Place | null = null;
+  private dirty = true;
+  /** En movimiento se usa el dibujo hecho; al parar, el fino. */
+  private moving = false;
+
+  constructor(private readonly city: CityMap, private readonly hooks: MapHooks) {
+    const { canvas } = this;
+    if (city.real) this.root.append(h('small.map-credit', {}, '© colaboradores de OpenStreetMap · Catastro'));
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button > 1) return;
+      this.drag = { x: e.clientX, y: e.clientY, moved: 0 };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this.drag) {
+        this.hover(e.clientX, e.clientY);
+        return;
+      }
+      const [dx, dy] = [e.clientX - this.drag.x, e.clientY - this.drag.y];
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+      this.drag.moved += Math.abs(dx) + Math.abs(dy);
+      if (this.drag.moved < 5) return;
+      this.hover(-1, -1);
+      this.at.x -= dx / this.at.scale;
+      this.at.z -= dy / this.at.scale;
+      this.wanted = { ...this.at };
+      this.keepInside();
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      const click = this.drag && this.drag.moved < 5 && e.button === 0;
+      this.drag = null;
+      if (click && this.progress === 1) this.click(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointercancel', () => { this.drag = null; });
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      this.forget();
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.zoom(Math.exp(-clamp(e.deltaY, -240, 240) * 0.0022), e.clientX, e.clientY);
+    }, { passive: false });
+  }
+
+  get open(): boolean {
+    return !this.root.hidden;
+  }
+
+  /** Para el juego desde que se pide hasta que empieza a cerrarse. */
+  get pausing(): boolean {
+    return this.open && this.opening;
+  }
+
+  show(): void {
+    if (this.open) return;
+    const { me } = this.hooks.now();
+    this.root.hidden = false;
+    this.measure();
+    this.from = this.hooks.corner();
+    const scale = clamp(1.7, this.least(), SCALE_MAX);
+    this.at = { x: me.x - this.covered() / 2 / scale, z: me.z, scale };
+    this.wanted = { ...this.at };
+    this.keepInside();
+    this.at = { ...this.wanted };
+    if (!this.hooks.now().target) {
+      this.target = null;
+      this.plans = [];
+    } else this.replan();
+    this.dropped = 1;
+    this.drawn = 1;
+    this.opening = true;
+    this.render();
+    this.start();
+  }
+
+  close(): void {
+    if (!this.open || !this.opening) return;
+    this.opening = false;
+    this.held.clear();
+    this.drag = null;
+    this.tip.hidden = true;
+    this.root.classList.remove('in');
+    this.hooks.closed();
+  }
+
+  key(code: string, mapKey: boolean): void {
+    if (code === 'Escape' || mapKey) this.close();
+    else if (PAN[code]) this.held.add(code);
+    else if (code === 'Space') this.centre(this.hooks.now().me);
+    else if (code === 'Delete' || code === 'Backspace' || code === 'KeyX') this.forget();
+    else if (code === 'Equal' || code === 'NumpadAdd' || code === 'BracketRight') this.zoom(1.4);
+    else if (code === 'Minus' || code === 'NumpadSubtract' || code === 'Slash') this.zoom(1 / 1.4);
+    else if (/^Digit[1-4]$/.test(code) && this.plans[Number(code[5]) - 1]) this.choose(Number(code[5]) - 1);
+  }
+
+  release(code: string): void {
+    this.held.delete(code);
+  }
+
+  /** Marca un destino y elige la primera ruta. */
+  aim(to: Vec2, name?: string): void {
+    this.target = { x: to.x, z: to.z, name: name ?? this.city.streetAt(to.x, to.z) ?? 'Punto marcado' };
+    this.plans = this.hooks.plans(to);
+    this.dropped = 0;
+    this.choose(0);
+  }
+
+  forget(): void {
+    if (!this.target) return;
+    this.target = null;
+    this.plans = [];
+    this.hooks.clear();
+    this.render();
+    this.dirty = true;
+  }
+
+  private choose(i: number): void {
+    if (!this.target) return;
+    this.chosen = i;
+    this.hovered = -1;
+    this.drawn = 0;
+    const plan = this.plans[i];
+    if (plan) this.hooks.follow(plan, this.target);
+    this.render();
+  }
+
+  /** Ya había destino: rutas desde donde se está ahora, con la misma elegida. */
+  private replan(): void {
+    const { target } = this.hooks.now();
+    if (!target) return;
+    const kind = this.plans[this.chosen]?.kind;
+    const name = this.target && Math.hypot(this.target.x - target.x, this.target.z - target.z) < 1 ? this.target.name : this.city.streetAt(target.x, target.z) ?? 'Punto marcado';
+    this.target = { ...target, name };
+    this.plans = this.hooks.plans(target);
+    this.chosen = Math.max(0, this.plans.findIndex((p) => p.kind === kind));
+    const plan = this.plans[this.chosen];
+    if (plan) this.hooks.follow(plan, target);
+  }
+
+  // ------------------------------------------------------------------ encuadre
+
+  private covered(): number {
+    return this.width > 820 ? PANEL_W : 0;
+  }
+
+  private least(): number {
+    const { x0, x1, z0, z1 } = this.city.bounds;
+    return Math.min((this.width - this.covered()) / (x1 - x0 + 60), this.height / (z1 - z0 + 60));
+  }
+
+  private measure(): void {
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const [w, hgt] = [window.innerWidth, window.innerHeight];
+    if (w === this.width && hgt === this.height && ratio === this.ratio) return;
+    [this.width, this.height, this.ratio] = [w, hgt, ratio];
+    this.canvas.width = Math.round(w * ratio);
+    this.canvas.height = Math.round(hgt * ratio);
+    this.dirty = true;
+  }
+
+  /** El plano no se puede perder de vista. */
+  private keepInside(): void {
+    const { x0, x1, z0, z1 } = this.city.bounds;
+    for (const v of [this.wanted, this.at]) {
+      const lean = this.covered() / 2 / v.scale;
+      v.x = clamp(v.x, x0 - lean, x1 - lean);
+      v.z = clamp(v.z, z0, z1);
+    }
+    this.dirty = true;
+  }
+
+  private zoom(by: number, px = (this.width + this.covered()) / 2, py = this.height / 2): void {
+    const scale = clamp(this.wanted.scale * by, this.least(), SCALE_MAX);
+    // El punto bajo el cursor no se mueve.
+    const [ox, oy] = [px - this.width / 2, py - this.height / 2];
+    this.wanted = { x: this.wanted.x + ox / this.wanted.scale - ox / scale, z: this.wanted.z + oy / this.wanted.scale - oy / scale, scale };
+    this.keepInside();
+  }
+
+  private centre(p: Vec2): void {
+    const scale = Math.max(this.wanted.scale, 2);
+    this.wanted = { x: p.x - this.covered() / 2 / scale, z: p.z, scale };
+    this.keepInside();
+  }
+
+  /** Encuadra la ruta elegida entera. */
+  private frame(): void {
+    const points = this.plans[this.chosen]?.points ?? (this.target ? [this.target] : []);
+    if (points.length === 0) return;
+    const [xs, zs] = [points.map((p) => p.x), points.map((p) => p.z)];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const scale = clamp(Math.min((this.width - this.covered() - 130) / (x1 - x0 + 1), (this.height - 150) / (z1 - z0 + 1)), this.least(), 3);
+    this.wanted = { x: (x0 + x1) / 2 - this.covered() / 2 / scale, z: (z0 + z1) / 2, scale };
+    this.keepInside();
+  }
+
+  private resting(): MapView {
+    return { x: this.at.x, z: this.at.z, px: this.width / 2, py: this.height / 2, scale: this.at.scale, angle: 0 };
+  }
+
+  // -------------------------------------------------------------------- ratón
+
+  private placeAt(px: number, py: number): Place | null {
+    const view = this.resting();
+    let best: Place | null = null;
+    let near = 15;
+    for (const p of this.city.places) {
+      if (!this.shown(p, view.scale)) continue;
+      const [x, y] = toScreen(view, p.x, p.z);
+      const off = Math.hypot(x - px, y - py);
+      if (off < near) [near, best] = [off, p];
+    }
+    return best;
+  }
+
+  private shown(p: Place, scale: number): boolean {
+    return SHOPS.has(p.kind) || p.kind === 'sight' || scale > 1.25;
+  }
+
+  private hover(px: number, py: number): void {
+    const place = this.progress === 1 && px >= 0 ? this.placeAt(px, py) : null;
+    if (place !== this.over) {
+      this.over = place;
+      this.dirty = true;
+      this.tip.hidden = !place;
+      if (place) this.tip.textContent = place.name;
+    }
+    if (place) {
+      const [x, y] = toScreen(this.resting(), place.x, place.z);
+      this.tip.style.transform = `translate(${x}px, ${y - 20}px) translate(-50%, -100%)`;
+    }
+    this.canvas.style.cursor = place ? 'pointer' : '';
+  }
+
+  private click(px: number, py: number): void {
+    const view = this.resting();
+    if (this.target) {
+      const [x, y] = toScreen(view, this.target.x, this.target.z);
+      // Un clic en el banderín lo quita.
+      if (Math.hypot(px - x, py - (y - 22)) < 16) {
+        this.forget();
+        return;
+      }
+    }
+    const place = this.placeAt(px, py);
+    const at = place ?? toWorld(view, px, py);
+    const { x0, x1, z0, z1 } = this.city.bounds;
+    if (at.x < x0 || at.x > x1 || at.z < z0 || at.z > z1) return;
+    this.aim(at, place?.name);
+  }
+
+  // -------------------------------------------------------------------- panel
+
+  private render(): void {
+    const scroll = this.panel.querySelector('.map-places')?.scrollTop ?? 0;
+    const { me, cars } = this.hooks.now();
+    const parts: HTMLElement[] = [h('header', {}, h('h1', {}, this.city.real ? 'Cáceres' : 'Zona de pruebas'), h('button.map-close', { type: 'button', onclick: () => this.close() }, keycap(this.hooks.keyName()), 'Cerrar'))];
+    if (this.target) {
+      parts.push(h('section.map-goal', {},
+        h('div.map-goal-head', {}, h('h2', {}, this.target.name), h('button.plain', { type: 'button', onclick: () => this.forget() }, 'Quitar')),
+        ...this.plans.map((p, i) => {
+          const button = h(i === this.chosen ? 'button.map-route.on' : 'button.map-route', { type: 'button', ariaPressed: `${i === this.chosen}`, onclick: () => this.choose(i) },
+            h(p.travel === 'foot' ? 'i.walk' : 'i'), h('span', {}, p.travel === 'car' && this.plans.filter((q) => q.travel === 'car').length === 1 ? 'En coche' : ROUTE_NAME[p.kind]), h('b', {}, timeLabel(p.seconds)), h('small', {}, distanceLabel(p.metres)));
+          button.addEventListener('pointerenter', () => { this.hovered = i; this.dirty = true; });
+          button.addEventListener('pointerleave', () => { this.hovered = -1; this.dirty = true; });
+          return button;
+        }),
+        this.plans.length === 0 ? h('p', {}, 'No hay camino hasta ahí.') : h('button.map-go', { type: 'button', onclick: () => this.close() }, 'En marcha')));
+    } else parts.push(h('p.map-lead', {}, 'Haz clic en el mapa o elige un sitio para marcar el destino.'));
+    const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
+    const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
+      ...[...places].sort((a, b) => far(a) - far(b)).map((p) => h('button.map-place', { type: 'button', onclick: () => { this.aim(p, p.name); this.frame(); } }, h('span', {}, p.name), h('small', {}, distanceLabel(far(p)))))));
+    const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
+    const box = h('div.map-places', {});
+    box.append(...[list('Garaje', own), list('Comercios', this.city.places.filter((p) => SHOPS.has(p.kind))), list('Monumentos', this.city.places.filter((p) => !SHOPS.has(p.kind)))].filter((n) => n !== null));
+    parts.push(box, h('footer', {}, keycap('Espacio'), 'dónde estoy', keycap('X'), 'quitar destino'));
+    this.panel.replaceChildren(...parts);
+    box.scrollTop = scroll;
+    this.dirty = true;
+  }
+
+  // ------------------------------------------------------------------- dibujo
+
+  private start(): void {
+    cancelAnimationFrame(this.raf);
+    this.last = performance.now();
+    const loop = (now: number): void => {
+      const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+      this.last = now;
+      this.tick(dt);
+      if (this.open) this.raf = requestAnimationFrame(loop);
+    };
+    this.tick(0);
+    this.raf = requestAnimationFrame(loop);
+  }
+
+  /** Un paso de la animación; las pruebas lo llaman a mano. */
+  tick(dt: number): void {
+    this.measure();
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const before = this.progress;
+    if (this.opening) this.progress = calm ? 1 : Math.min(1, this.progress + dt / OPEN_S);
+    else this.progress = calm ? 0 : Math.max(0, this.progress - dt / CLOSE_S);
+    if (this.opening && this.progress > 0.62) this.root.classList.add('in');
+    if (!this.opening && this.progress === 0) {
+      this.root.hidden = true;
+      return;
+    }
+    if (this.held.size > 0) {
+      const step = (620 * dt) / this.wanted.scale;
+      for (const code of this.held) {
+        this.wanted.x += PAN[code]![0] * step;
+        this.wanted.z += PAN[code]![1] * step;
+      }
+      this.keepInside();
+    }
+    const k = calm ? 1 : 1 - Math.exp(-14 * dt);
+    const drift = Math.abs(this.wanted.x - this.at.x) * this.at.scale + Math.abs(this.wanted.z - this.at.z) * this.at.scale + Math.abs(this.wanted.scale / this.at.scale - 1) * 400;
+    if (drift > 0.2) {
+      this.at.x = mix(this.at.x, this.wanted.x, k);
+      this.at.z = mix(this.at.z, this.wanted.z, k);
+      this.at.scale = mix(this.at.scale, this.wanted.scale, k);
+      this.dirty = true;
+      this.hover(-1, -1);
+    }
+    if (this.drawn < 1 || this.dropped < 1) {
+      this.drawn = calm ? 1 : Math.min(1, this.drawn + dt / DRAW_S);
+      this.dropped = calm ? 1 : Math.min(1, this.dropped + dt / 0.35);
+      this.dirty = true;
+    }
+    const moving = drift > 0.2 || this.drag !== null && this.drag.moved >= 5;
+    if (this.moving && !moving) this.dirty = true;
+    this.moving = moving;
+    // Quieto no se vuelve a dibujar.
+    if (!this.dirty && before === this.progress) return;
+    this.dirty = false;
+    this.draw();
+  }
+
+  private draw(): void {
+    const { ctx, width, height, ratio, progress } = this;
+    const now = this.hooks.now();
+    const flying = progress < 1;
+    const e = smooth(progress);
+    /** Vuelo: máximo a mitad de camino, nada en los extremos. */
+    const lift = Math.sin(Math.PI * e);
+    const rest = this.resting();
+    let view = rest;
+    if (flying && this.from) {
+      const { view: small, rect } = this.from;
+      const [ex, ey] = toScreen(rest, small.x, small.z);
+      const turn = Math.atan2(Math.sin(small.angle), Math.cos(small.angle));
+      view = {
+        x: small.x, z: small.z,
+        px: mix(rect.left + small.px, ex, e), py: mix(rect.top + small.py, ey, e),
+        scale: Math.exp(mix(Math.log(small.scale), Math.log(rest.scale), e)) * (1 - 0.3 * lift), angle: turn * (1 - e),
+      };
+      // El hueco crece antes que el vuelo, para que se vea la ciudad inclinada.
+      const wide = smooth(Math.min(1, progress * 1.5));
+      const inset = [rect.top, width - rect.right, height - rect.bottom, rect.left].map((v) => `${(v * (1 - wide)).toFixed(1)}px`).join(' ');
+      this.root.style.clipPath = `inset(${inset} round ${(6 * (1 - e)).toFixed(1)}px)`;
+      this.canvas.style.transform = `perspective(${Math.round(height * 1.1)}px) rotateX(${(lift * 54).toFixed(2)}deg) scale(${(1 + lift * 0.7).toFixed(3)})`;
+      this.root.style.setProperty('--lift', lift.toFixed(3));
+      this.city.stamp(ctx, view, width, height, ratio, true);
+    } else {
+      this.root.style.clipPath = '';
+      this.canvas.style.transform = '';
+      this.root.style.setProperty('--lift', '0');
+      if (this.moving) this.city.stamp(ctx, view, width, height, ratio);
+      else this.city.paint(ctx, view, width, height, ratio);
+    }
+    const ink = clamp((progress - 0.72) / 0.28, 0, 1);
+    const taken: DOMRectReadOnly[] = [];
+    const marks = this.city.places.filter((p) => this.shown(p, rest.scale)).map((p, i) => ({ p, at: toScreen(view, p.x, p.z), late: (i % 14) * 0.012 }));
+    for (const { at: [x, y] } of marks) taken.push(new DOMRectReadOnly(x - 11, y - 11, 22, 22));
+    this.city.names(ctx, view, width, height, ink, taken);
+
+    // Las rutas que no se han elegido quedan debajo, apagadas.
+    const top = this.hovered >= 0 ? this.hovered : this.chosen;
+    const thick = clamp(3 + rest.scale * 1.3, 4.5, 9);
+    this.plans.forEach((p, i) => { if (i !== top) { ctx.globalAlpha = 0.6 * ink; drawRoute(ctx, view, p.points, p.drive, thick * 0.7, INK.other); ctx.globalAlpha = 1; } });
+    const best = this.plans[top];
+    if (best) drawRoute(ctx, view, best.points, best.drive, thick, INK.route, this.hovered >= 0 ? 1 : smooth(this.drawn));
+
+    for (const { p, at: [x, y], late } of marks) {
+      // Caen uno detrás de otro cuando la ciudad ya se está posando.
+      const t = this.opening ? spring((progress - 0.62 - late) / 0.2) : progress;
+      if (t <= 0 || x < -20 || y < -20 || x > width + 20 || y > height + 20) continue;
+      drawMark(ctx, p.kind, x, y - (1 - Math.min(1, t)) * 26, (SHOPS.has(p.kind) ? 23 : 19) * Math.max(0.01, t) * (p === this.over ? 1.25 : 1), p === this.over);
+    }
+    for (const c of now.cars) drawMark(ctx, 'car', ...toScreen(view, c.x, c.z), 24);
+    if (this.target) {
+      const [x, y] = toScreen(view, this.target.x, this.target.z);
+      drawPin(ctx, x, y - (1 - spring(this.dropped)) * 60, 32);
+    }
+    const [mx, my] = toScreen(view, now.me.x, now.me.z);
+    drawArrow(ctx, mx, my, Math.atan2(now.facing.x, -now.facing.z) + view.angle, mix(20, 27, e));
+  }
+}

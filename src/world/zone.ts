@@ -56,6 +56,16 @@ export interface ZoneDef {
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
   monuments?: readonly MonumentDef[];
+  /** Lo que solo sirve para el mapa del jugador. */
+  chart?: ChartDef;
+}
+
+/** Nombres de calles y plazas, sitios señalados y caminos a pie. Las líneas van en listas planas x, z. */
+export interface ChartDef {
+  streets: readonly { name: string; main: boolean; lines: readonly (readonly number[])[] }[];
+  squares: readonly (Vec2 & { name: string; r: number })[];
+  sights: readonly (Vec2 & { name: string; kind: string })[];
+  foot: { nodes: readonly number[]; links: readonly number[] };
 }
 
 export type Bay = Vec2 & { heading: number };

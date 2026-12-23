@@ -485,8 +485,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           quads.box(stone, len / 2 - wide / 2, len / 2 + wide / 2, def.y1 - 0.2, def.y1 + 3.4, 0.05, -0.75);
           quads.box(granite, len / 2 - wide / 2 - 0.15, len / 2 + wide / 2 + 0.15, def.y1 + 3.4, def.y1 + 3.65, 0.18, -0.9);
           quads.box(stone, len / 2 - wide * 0.28, len / 2 + wide * 0.28, def.y1 + 3.65, def.y1 + 4.4, 0.05, -0.75);
-          quads.box(skin.iron, len / 2 - 0.05, len / 2 + 0.05, def.y1 + 4.4, def.y1 + 5.4, -0.3, 0.1);
-          quads.box(skin.iron, len / 2 - 0.32, len / 2 + 0.32, def.y1 + 4.95, def.y1 + 5.05, -0.3, 0.1);
+          quads.box(skin.iron, len / 2 - 0.05, len / 2 + 0.05, def.y1 + 4.4, def.y1 + 5.4, -0.3, -0.4);
+          quads.box(skin.iron, len / 2 - 0.32, len / 2 + 0.32, def.y1 + 4.95, def.y1 + 5.05, -0.3, -0.4);
           for (const t of [-0.24, 0.24]) {
             archway(body, frame, granite, dark, len / 2 + wide * t, def.y1 + 0.7, wide * 0.13, 1.2, 0.14);
             quads.box(mats.solid(0x6a5a36, 0.45, 0.6), len / 2 + wide * t - wide * 0.08, len / 2 + wide * t + wide * 0.08, def.y1 + 1.15, def.y1 + 1.8, 0.14);

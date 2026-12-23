@@ -832,7 +832,8 @@ export class Player {
     const chest = this.rig.TorsoPivot;
     if (chest) {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);
-      this.showHands(this.hold.weight.Left > 0.4 ? 2 : this.hold.weight.Right > 0.4 ? 1 : 0);
+      // Corriendo se cierran los puños.
+      this.showHands(this.hold.weight.Left > 0.4 || run * move > 0.5 ? 2 : this.hold.weight.Right > 0.4 ? 1 : 0);
     } else if (this.hasWeapon) {
       // Sin modelo cargado: el brazo se levanta hacia delante.
       this.armR.rotation.x = this.aiming ? 1.3 : 0.5;

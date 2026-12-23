@@ -172,9 +172,7 @@ export function flatsPlan(mats: Materials, def: BlockDef, flats: FlatsDef): THRE
   const wall = mats.plasterTinted(def.tint);
   poly.forEach((_, i) => {
     const { origin, along, out, len } = edgeFrame(poly, i);
-    quads.frame(origin, along, out).box(wall, 0, len, def.y0, flats.base + 0.8, 0.28, -0.28);
-    // Cara interior, que `box` no hace.
-    quads.frame({ x: origin.x + along.x * len, z: origin.z + along.z * len }, { x: -along.x, z: -along.z }, { x: -out.x, z: -out.z }).pane(wall, 0, len, flats.base, flats.base + 0.8, 0.28);
+    quads.frame(origin, along, out).box(wall, 0, len, def.y0, flats.base + 0.8, 0, -0.28);
   });
   quads.build(plan, false);
   bakeMetricUv(plan);

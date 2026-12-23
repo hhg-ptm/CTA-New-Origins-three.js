@@ -4,6 +4,9 @@
  *  - Huella y plantas de cada edificio: Dirección General del Catastro (INSPIRE).
  *  - Relieve: MDT05 del IGN (CC BY 4.0).
  *
+ * Y `caceres-mapa.json`, para el mapa del juego: nombres de calles y plazas, sitios
+ * señalados y la red de caminos a pie.
+ *
  *   node tools/build_ciudad.mjs [--svg salida.svg]
  *
  * La primera vez descarga los datos a `tools/cache/` (no se versiona); para
@@ -16,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CACHE = join(HERE, 'cache');
 const OUT = join(HERE, '../src/world/zones/caceres.json');
+const OUT_MAP = join(HERE, '../src/world/zones/caceres-mapa.json');
 
 /** Centro del mapa (0, 0): paseo de Cánovas. */
 const ORIGIN = { lat: 39.47035, lon: -6.378 };
@@ -1173,6 +1177,101 @@ const data = {
 };
 writeFileSync(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${Math.min(...heights).toFixed(1)}…${Math.max(...heights).toFixed(1)}`);
+
+// ---------------------------------------------------------- mapa del juego
+
+/** Trozos de una línea dentro del terreno. */
+function clipped(line) {
+  const parts = [];
+  let part = [];
+  for (const p of line) {
+    if (within(p, TERRAIN)) part.push(p);
+    else { if (part.length > 1) parts.push(part); part = []; }
+  }
+  if (part.length > 1) parts.push(part);
+  return parts;
+}
+const tenth = (p) => [round(p.x, 10), round(p.z, 10)];
+const PUBLIC = new Set([...DRIVABLE, 'pedestrian', 'living_street', 'service', 'steps', 'footway', 'path', 'unclassified', 'cycleway']);
+const strolls = ways.filter((w) => PUBLIC.has(w.tags.highway) && w.tags.tunnel !== 'yes' && !/^(private|no)$/.test(w.tags.access ?? '') && w.tags.foot !== 'no');
+
+const streets = new Map();
+const squares = [];
+for (const w of ways.filter((o) => o.tags.name && (strolls.includes(o) || o.tags.place === 'square'))) {
+  if (closed(w) && (w.tags.place === 'square' || w.tags.area === 'yes' || w.tags.highway === 'pedestrian')) {
+    const c = centroid(w.line);
+    if (within(c, TERRAIN)) squares.push({ name: w.tags.name, ...pack(c), r: round(Math.sqrt(Math.abs(signedArea(w.line)) / Math.PI), 10) });
+    continue;
+  }
+  if (w.tags.highway === 'service' || w.tags.highway === 'footway') continue;
+  for (const line of clipped(w.line)) {
+    const street = streets.get(w.tags.name) ?? streets.set(w.tags.name, { name: w.tags.name, main: false, lines: [] }).get(w.tags.name);
+    street.main ||= /^(primary|secondary|tertiary)$/.test(w.tags.highway);
+    street.lines.push(simplify(line, 0.8).flatMap(tenth));
+  }
+}
+
+/** Red a pie: cruces de caminos y tramos entre ellos, sin las islas sueltas. */
+const spotsOf = new Map();
+const touching = new Map();
+for (const w of strolls) w.refs.forEach((ref, i) => {
+  if (!within(w.line[i], TERRAIN)) return;
+  spotsOf.set(ref, w.line[i]);
+  touching.set(ref, (touching.get(ref) ?? 0) + (i === 0 || i === w.refs.length - 1 ? 1 : 2));
+});
+const footLinks = [];
+const refOf = new Map();
+for (const w of strolls) {
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) {
+      const kept = simplify(run.map((k) => ({ ...w.line[k], k })), 0.8).map(({ k }) => w.refs[k]);
+      for (let i = 1; i < kept.length; i += 1) if (kept[i] !== kept[i - 1]) footLinks.push([kept[i - 1], kept[i]]);
+    }
+    run = [];
+  };
+  w.refs.forEach((ref, i) => {
+    if (!spotsOf.has(ref)) { flush(); return; }
+    run.push(i);
+    // En un cruce se corta, para que la simplificación no lo quite.
+    if (touching.get(ref) > 2) { flush(); run.push(i); }
+  });
+  flush();
+}
+// Una plaza se cruza por el medio, no bordeándola: se unen sus entradas que se ven entre sí.
+for (const w of strolls.filter((o) => closed(o) && (o.tags.area === 'yes' || o.tags.highway === 'pedestrian'))) {
+  const gates = [...new Set(w.refs)].filter((ref) => spotsOf.has(ref) && touching.get(ref) > 2);
+  gates.forEach((a, i) => gates.slice(i + 1).forEach((b) => {
+    const [p, q] = [spotsOf.get(a), spotsOf.get(b)];
+    const clear = [0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 0.94].every((t) => { const m = { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }; return inside(m, w.line) && !blocks.some((k) => inside(m, k.poly)); });
+    if (clear) footLinks.push([a, b]);
+  }));
+}
+const neighbours = new Map();
+for (const [a, b] of footLinks) for (const [p, q] of [[a, b], [b, a]]) neighbours.set(p, [...(neighbours.get(p) ?? []), q]);
+let mainland = new Set();
+const visited = new Set();
+for (const start of neighbours.keys()) {
+  if (visited.has(start)) continue;
+  const island = new Set([start]);
+  const queue = [start];
+  while (queue.length) for (const n of neighbours.get(queue.pop())) if (!island.has(n)) { island.add(n); queue.push(n); }
+  for (const n of island) visited.add(n);
+  if (island.size > mainland.size) mainland = island;
+}
+const footNodes = [];
+for (const ref of mainland) { refOf.set(ref, footNodes.length); footNodes.push(tenth(spotsOf.get(ref))); }
+
+const sights = [...nodes, ...ways.filter(closed).map((w) => ({ tags: w.tags, ...centroid(w.line) }))]
+  .filter((p) => p.tags.name && within(p, BOUNDS) && (p.tags.amenity === 'place_of_worship' || p.tags.tourism === 'museum' || /^(monument|castle|manor|city_gate|tower)$/.test(p.tags.historic ?? '')))
+  .map((p) => ({ name: p.tags.name, kind: p.tags.amenity === 'place_of_worship' ? 'church' : p.tags.tourism === 'museum' ? 'museum' : 'palace', ...pack(p) }))
+  .filter((p, i, all) => all.findIndex((q) => q.name === p.name) === i);
+const mapData = {
+  streets: [...streets.values()], squares: squares.filter((p, i) => squares.findIndex((q) => q.name === p.name) === i), sights,
+  foot: { nodes: footNodes.flat(), links: footLinks.filter(([a]) => mainland.has(a)).flatMap(([a, b]) => [refOf.get(a), refOf.get(b)]) },
+};
+writeFileSync(OUT_MAP, JSON.stringify(mapData));
+console.log(`mapa: ${mapData.streets.length} calles, ${mapData.squares.length} plazas, ${sights.length} sitios, a pie ${footNodes.length}/${mapData.foot.links.length / 2}`);
 
 const svgAt = process.argv.indexOf('--svg');
 if (svgAt > 0) {

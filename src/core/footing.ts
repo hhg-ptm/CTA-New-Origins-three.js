@@ -11,7 +11,7 @@ const MAX_RISE = 6;
 
 /** Zancada en la escalera respecto a la de llano: corriendo se acorta más. */
 const STAIR_STRIDE = 0.76;
-const STAIR_RUN = 0.58;
+export const STAIR_RUN = 0.58;
 
 /** Punto de apoyo elegido: cuánto se corre el pie y la altura de la huella. */
 export interface Hold {

@@ -35,9 +35,14 @@ export class Quads {
     index.push(first, first + 1, first + 2, first, first + 2, first + 3);
   }
 
-  /** Caja de `x0` a `x1`, `y0` a `y1`, pegada al muro y con `depth` de vuelo. La cara trasera no se ve: no se hace. */
+  /**
+   * Caja de `x0` a `x1`, `y0` a `y1`, pegada al muro y con `depth` de vuelo desde `back`.
+   * Con `back` negativo la pieza va exenta sobre el muro: ocupa de `back` a `depth`.
+   * La cara trasera solo falta donde la tapa el muro o en hierros demasiado finos para verla.
+   */
   box(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, depth: number, back = 0): void {
-    const z = back + depth;
+    const z = back < 0 ? depth : back + depth;
+    if (back < 0 || (back > 0 && depth >= 0.05)) this.face(material, [[x1, y0, back], [x0, y0, back], [x0, y1, back], [x1, y1, back]], [0, 0, -1]);
     this.face(material, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1]);
     this.face(material, [[x0, y1, z], [x1, y1, z], [x1, y1, back], [x0, y1, back]], [0, 1, 0]);
     this.face(material, [[x0, y0, back], [x1, y0, back], [x1, y0, z], [x0, y0, z]], [0, -1, 0]);

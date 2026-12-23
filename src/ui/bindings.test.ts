@@ -34,6 +34,13 @@ describe('Teclas', () => {
     expect(new Bindings(memory({ 'cta-teclas': '{"use":"KeyX"}' })).code('use')).toBe('KeyF');
   });
 
+  it('quien tenía teclas propias de antes del mapa las conserva', () => {
+    const keys = new Bindings(memory({ 'cta-teclas': '{"use":"KeyE","sound":"KeyM"}' }));
+    expect(keys.code('use')).toBe('KeyE');
+    expect(keys.actionOf('KeyM')).toBe('map');
+    expect(keys.actionOf('KeyN')).toBe('sound');
+  });
+
   it('una tecla elegida manda sobre las flechas', () => {
     const keys = new Bindings();
     keys.set('use', 'ArrowUp');

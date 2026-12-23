@@ -145,7 +145,7 @@ AROUND = np.radians(HALF + [360 - a for a in HALF[-2:0:-1]])
 # z, medio ancho, medio fondo, centro en y
 MALE = [(1.432, 0.066, 0.058, -0.010), (1.408, 0.092, 0.070, -0.012), (1.390, 0.132, 0.080, -0.012), (1.368, 0.164, 0.090, -0.010),
         (1.325, 0.176, 0.102, -0.004), (1.275, 0.176, 0.110, 0.000), (1.230, 0.170, 0.110, 0.000), (1.140, 0.156, 0.103, 0.002),
-        (1.050, 0.145, 0.099, 0.002), (0.980, 0.146, 0.102, 0.000), (0.930, 0.150, 0.106, -0.004)]
+        (1.050, 0.147, 0.101, 0.002), (0.980, 0.146, 0.102, 0.000), (0.930, 0.150, 0.106, -0.004)]
 FEMALE = [(1.432, 0.058, 0.052, -0.010), (1.408, 0.080, 0.062, -0.012), (1.390, 0.114, 0.072, -0.012), (1.368, 0.142, 0.080, -0.010),
           (1.325, 0.152, 0.092, -0.002), (1.275, 0.150, 0.106, 0.006), (1.230, 0.145, 0.106, 0.008), (1.140, 0.124, 0.088, 0.002),
           (1.050, 0.122, 0.086, 0.000), (0.980, 0.141, 0.100, -0.004), (0.930, 0.150, 0.106, -0.006)]
@@ -157,7 +157,8 @@ def table_at(table, z):
 
 
 def torso_weight(p):
-    low = float(step(1.03, 0.92, p[2]))
+    # La cintura va con la pelvis: si no, al inclinarse la camisa se saldría del cinturón.
+    low = float(step(1.11, 0.99, p[2]))
     leg = 0.35 * float(step(0.90, 0.78, p[2])) * float(step(0.03, 0.10, abs(p[0])))
     w = {'TorsoPivot': 1 - low, 'Hips': low * (1 - leg)}
     if leg:
@@ -176,8 +177,9 @@ def torso(part, table, grow=0.0, hem=None, sleeves=True, thick=0.0, shoulder=0.0
         y = np.where(y < 0, y * (0.94 if z > 1.06 else 1), y) + cy
         y = y + bust * bump(z, 1.262, 0.050) * bump(np.abs(x), 0.066, 0.042) * (y > 0)
         index.append(part.add(np.stack([x, y, np.full(len(x), z + (grow * 0.6 if z > 1.38 else 0))], 1), torso_weight))
-    holes = {(r, c) for r in (3, 4, 5) for c in (3, 4, 10, 11)}
-    part.skin(index, skip=holes, tag='torso')
+    holes = {(r, c) for r in (3, 4, 5) for c in (3, 4, 11, 12)}
+    # La costura de la textura va por la espalda: delante cortaría la tira de botones.
+    part.skin([row[8:] + row[:8] for row in index], skip={(r, (c + 8) % 16) for r, c in holes}, tag='torso')
     # Canto inferior: vuelve hacia dentro para que no se vea hueco.
     inner = [part.verts[i] * V(0.86, 0.86, 1) + V(0, 0, 0.012) for i in index[-1]]
     part.skin([index[-1], part.add(inner, torso_weight)], tag='inside')
@@ -221,10 +223,10 @@ def torso(part, table, grow=0.0, hem=None, sleeves=True, thick=0.0, shoulder=0.0
 
 # ---------------------------------------------------------------- pantalón
 PELVIS = [(1.000, 0.150, 0.107, -0.004), (0.962, 0.158, 0.113, -0.006), (0.900, 0.176, 0.124, -0.010), (0.845, 0.180, 0.126, -0.014)]
-LEG_ANGLES = np.radians([-30, 10, 50, 90, 130, 170, 210, 240, 270, 300])
+LEG_ANGLES = np.radians([-30, 10, 50, 90, 130, 165, 198, 232, 270, 300])
 # z, medio ancho, medio fondo, centro
 LEG = [(0.765, 0.091, 0.108, 0.093, -0.008), (0.640, 0.083, 0.094, 0.098, -0.002), (0.535, 0.076, 0.083, 0.102, 0.004), (0.470, 0.075, 0.080, 0.103, 0.004),
-       (0.340, 0.078, 0.086, 0.105, -0.008), (0.180, 0.080, 0.090, 0.107, -0.006), (0.085, 0.085, 0.098, 0.108, 0.002), (0.040, 0.086, 0.102, 0.108, 0.004)]
+       (0.340, 0.074, 0.084, 0.105, -0.008), (0.180, 0.074, 0.090, 0.107, -0.006), (0.085, 0.077, 0.104, 0.108, 0.000), (0.034, 0.079, 0.112, 0.109, 0.002)]
 
 
 def pants_part(part):
@@ -288,9 +290,9 @@ def hands_part(part):
         put = (lambda pts: pts) if side > 0 else flipped
         w = {'Elbow' + s: 1}
         rows = []
-        for t, a, b, fy in ((-0.045, 0.026, 0.030, 0), (0.008, 0.022, 0.029, 0), (0.045, 0.024, 0.042, 0.004), (0.090, 0.022, 0.046, 0.004), (0.135, 0.018, 0.041, 0.006), (0.172, 0.014, 0.033, 0.010), (0.190, 0.008, 0.020, 0.012)):
+        for t, a, b, fy in ((-0.045, 0.026, 0.030, 0), (0.008, 0.022, 0.029, 0), (0.045, 0.024, 0.042, 0.004), (0.090, 0.022, 0.046, 0.004), (0.132, 0.019, 0.042, 0.006), (0.160, 0.016, 0.038, 0.009), (0.176, 0.010, 0.029, 0.011)):
             rows.append(part.add(put(limb_ring(WRIST + axis * t + V(-0.0016 * (t * 100) ** 1.1 if t > 0 else 0, fy, 0), axis, a, b, angles)), w))
-        rows.append(part.pole(put([WRIST + axis * 0.196 + V(-0.036, 0.013, 0)]), w, 8))
+        rows.append(part.pole(put([WRIST + axis * 0.181 + V(-0.036, 0.013, 0)]), w, 8))
         part.skin(rows, flip=side < 0, tag='hand')
         thumb = V(-0.10, 0.55, -0.83)
         thumb /= np.linalg.norm(thumb)
@@ -392,7 +394,7 @@ def hair_shell(part, edge, thick, seed, ragged=0.007):
 
 
 def hair_part(part):
-    hair_shell(part, ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.643, 1.637, 1.624, 1.606, 1.570, 1.600, 1.562, 1.522, 1.505]), 0.011, 5, 0.011)
+    hair_shell(part, ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.645, 1.640, 1.628, 1.608, 1.574, 1.594, 1.562, 1.522, 1.505]), 0.011, 5, 0.005)
 
 
 def long_hair_part(part):
@@ -416,19 +418,22 @@ def long_hair_part(part):
 
 
 def beard_part(part):
-    degs = np.array([-84, -66, -48, -32, -16, 0, 16, 32, 48, 66, 84])
+    # De patilla a patilla, pegada a la mandíbula: los bordes se hunden en la piel para que no floten.
+    degs = np.array([-88, -78, -66, -54, -42, -30, -20, -10, 0, 10, 20, 30, 42, 54, 66, 78, 88])
     d = np.abs(degs)
-    high = np.interp(d, [0, 16, 32, 48, 66, 84], [1.480, 1.482, 1.500, 1.522, 1.545, 1.572])
+    high = np.interp(d, [0, 14, 24, 36, 50, 66, 78, 88], [1.480, 1.481, 1.489, 1.505, 1.520, 1.538, 1.560, 1.584])
+    low = np.interp(d, [0, 32, 50, 66, 78, 88], [1.440, 1.443, 1.452, 1.472, 1.500, 1.532])
+    ends = np.interp(d, [66, 88], [1, 0.45])
     rows = []
-    for t, grow in ((0, 0.001), (0.25, 0.010), (0.7, 0.014), (1.0, 0.006)):
-        low = np.interp(d, [0, 32, 60, 84], [1.440, 1.446, 1.480, 1.540])
+    for t, grow in ((0, -0.004), (0.10, 0.005), (0.40, 0.011), (0.75, 0.012), (0.94, 0.007), (1.0, -0.006)):
         z = high + (low - high) * t
-        rows.append(part.add(big([scalp(math.radians(a % 360), k, grow) for a, k in zip(degs, z)]), ONLY_HEAD))
-    under = [np.array((x * 0.045 / 0.09, 0.045, 1.452)) for x in np.linspace(-0.09, 0.09, len(degs))]
+        rows.append(part.add(big([scalp(math.radians(a % 360), k, grow * (e if grow > 0 else 1)) for a, k, e in zip(degs, z, ends)]), ONLY_HEAD))
+    # Bajo la barbilla se cierra hacia el cuello.
+    under = [p * V(0.80, 0.80, 1) + V(0, 0, 0.004) for p in small(np.array([part.verts[i] for i in rows[-1]]))]
     rows.append(part.add(big(under), ONLY_HEAD))
     part.skin(rows, closed=False, tag='hair')
-    degs = np.array([-34, -18, 0, 18, 34])
-    rows = [part.add(big([scalp(math.radians(a % 360), z - abs(a) * 0.0004, g) for a in degs]), ONLY_HEAD) for z, g in ((1.519, 0.002), (1.510, 0.010), (1.500, 0.003))]
+    degs = np.array([-32, -24, -14, -6, 0, 6, 14, 24, 32])
+    rows = [part.add(big([scalp(math.radians(a % 360), z - fall * (abs(a) / 32) ** 1.5, g) for a in degs]), ONLY_HEAD) for z, fall, g in ((1.5185, 0.012, -0.002), (1.5150, 0.014, 0.006), (1.5080, 0.018, 0.008), (1.5015, 0.022, -0.002))]
     part.skin(rows, closed=False, tag='hair')
 
 
@@ -474,14 +479,15 @@ def collar(part, a, b, cy, z, high, tag='collar'):
     """Cuello doblado, abierto por delante."""
     degs = np.radians([14, 40, 70, 110, 150, 180, 210, 250, 290, 320, 346])
     ring = lambda k, dz, drop: [(math.sin(t) * a * k, math.cos(t) * b * k + cy, z + dz - drop * (math.cos(t) > 0.7)) for t in degs]
-    rows = [ring(0.92, 0.0, 0.01), ring(0.98, high, 0.012), ring(1.12, high - 0.004, 0.012), ring(1.32, -0.012, 0.030)]
+    rows = [ring(0.92, 0.0, 0.01), ring(0.98, high, 0.012), ring(1.12, high - 0.004, 0.012), ring(1.30, 0.002, 0.016), ring(1.22, -0.006, 0.020)]
     part.skin([part.add(r, {'TorsoPivot': 1}) for r in rows], closed=False, tag=tag)
 
 
 def shirt_part(table, bust):
     def build(part):
-        torso(part, table, bust=bust)
-        collar(part, table[0][1], table[0][2], table[0][3], 1.424, 0.026)
+        # Se ahueca un poco sobre el cinturón y se mete por dentro.
+        torso(part, table, bust=bust, hem=[(1.022, 0.153, 0.107, -0.002), (1.000, 0.149, 0.105, -0.004), (0.986, 0.128, 0.086, -0.004), (0.940, 0.120, 0.080, -0.004)])
+        collar(part, table[0][1], table[0][2], table[0][3], 1.426, 0.026)
     return build
 
 

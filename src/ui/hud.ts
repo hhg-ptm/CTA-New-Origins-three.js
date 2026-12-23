@@ -50,7 +50,8 @@ export class Hud {
   private gainTimer = 0;
   private gained = 0;
 
-  constructor() {
+  /** `corner` va encima de la vida: el minimapa. */
+  constructor(corner: HTMLElement | null = null) {
     this.stars.innerHTML = STAR.repeat(STARS);
     this.weapon.append(this.picture, h('div', {}, this.weaponName, this.weaponNote), this.clip);
     this.car.append(h('div', {}, this.speed, h('span', {}, 'km/h')), this.carName, h('div.hud-life', {}, this.carBar));
@@ -59,7 +60,7 @@ export class Hud {
     this.root = h('div.hud', {},
       h('div.hud-top', {}, h('div.hud-line', {}, this.clock, this.money), this.gain, this.stars, this.weapon),
       this.notes, this.till,
-      h('div.hud-low', {}, this.life, this.car), this.prompts);
+      h('div.hud-low', {}, corner, this.life, this.car), this.prompts);
   }
 
   update(s: HudState): void {
