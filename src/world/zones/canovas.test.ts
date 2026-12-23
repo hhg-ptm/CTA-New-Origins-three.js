@@ -52,6 +52,24 @@ describe('Cánovas', () => {
     }
   });
 
+  it('los pasos de peatones van de bordillo a bordillo y no se pisan', () => {
+    const zebras = CANOVAS.zebras ?? [];
+    const road = (x: number, z: number): boolean => isRoad(surfaceAt(CANOVAS, x, z));
+    expect(zebras.length).toBeGreaterThan(30);
+    let off = 0;
+    zebras.forEach((zebra, i) => {
+      const sin = Math.sin(zebra.angle);
+      const cos = Math.cos(zebra.angle);
+      for (const [side, reach] of [[-1, zebra.left], [1, zebra.right]] as const) {
+        const at = (d: number): boolean => road(zebra.x - side * d * cos, zebra.z + side * d * sin);
+        // Llega casi al bordillo y no se sube a la acera.
+        if (!at(reach - 0.6) || at(reach + 1.2)) off += 1;
+      }
+      for (const other of zebras.slice(i + 1)) expect(Math.hypot(other.x - zebra.x, other.z - zebra.z)).toBeGreaterThan(3.8);
+    });
+    expect(off).toBeLessThanOrEqual(4);
+  });
+
   it('ninguna plaza de aparcamiento invade un carril', () => {
     const { nodes, links } = CANOVAS.roads!;
     for (const bay of CANOVAS.parking!) {

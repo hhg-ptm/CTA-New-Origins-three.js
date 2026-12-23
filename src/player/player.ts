@@ -234,6 +234,7 @@ export class Player {
     this.aimLock = 0;
     this.aiming = false;
     this.jumpHeight = 0;
+    this.shoulder(true);
     this.jumpV = 0;
     this.root.position.copy(this.position);
     this.weaponHolder.visible = this.hasWeapon;
@@ -269,6 +270,7 @@ export class Player {
     const model = cloneSkinned(this.source) as THREE.Group;
     model.name = 'person';
     dressFigure(model, outfit);
+    this.bagOn = true;
     this.model = model;
     model.traverse((node) => {
       if ([
@@ -490,6 +492,7 @@ export class Player {
 
   /** Sentado al volante: sigue a la carrocería, con piernas y brazos doblados. */
   sit(car: THREE.Object3D, seat: THREE.Vector3, steer = 0): void {
+    this.shoulder(false);
     car.updateWorldMatrix(true, false);
     car.localToWorld(this.root.position.copy(seat));
     // El modelo mira a −Z y el coche a +Z.
@@ -513,6 +516,17 @@ export class Player {
     }
   }
 
+  /** Mochila a la espalda; sentado se quita de en medio. */
+  private shoulder(on: boolean): void {
+    if (this.bagOn === on) return;
+    this.bagOn = on;
+    this.root.traverse((node) => {
+      if (node.name === 'piece-backpack') node.visible = on;
+    });
+  }
+
+  private bagOn = true;
+
   /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
   reachDoor(dx: number, dz: number, part: number, dt: number): void {
     const turn = Math.atan2(-dx, -dz) - this.yaw;
@@ -525,6 +539,7 @@ export class Player {
 
   /** Entre la calle (`p` 0, en `at`, mirando a `dx, dz`) y el asiento (`p` 1). */
   climb(car: THREE.Object3D, seat: THREE.Vector3, at: THREE.Vector3, dx: number, dz: number, p: number): void {
+    this.shoulder(p < 0.3);
     const { across, sink, turn } = boardPlace(p);
     car.updateWorldMatrix(true, false);
     const to = car.localToWorld(this.root.position.copy(seat));
@@ -549,6 +564,7 @@ export class Player {
     this.yaw = car.rotation.y + at.yaw + Math.PI;
     this.velocity.set(0, 0);
     this.weaponHolder.visible = false;
+    this.shoulder(!at.sit);
     this.showHands(0);
     this.phase += (at.pace * dt * Math.PI) / gaitStep(1.2, 0);
     if (at.sit) {

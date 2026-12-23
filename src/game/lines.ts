@@ -37,6 +37,15 @@ export const LINES = {
   stormOff: ['¡Contigo no se puede hablar!', '¡Pues ahí te quedas!', '¡Se acabó!'],
   jog: ['Uf… uf…', 'Una vuelta más.'],
   warn: ['Anda con ojo, te está buscando la policía.', 'Yo que tú me quitaba de en medio.'],
+  // Autobuses.
+  missedBus: ['¡Eh, espere, espere!', '¡No me ha esperado!', '¡Se me ha ido en la cara!', '¡Por un segundo!'],
+  busTaken: ['¡Mi autobús!', '¡Que llevo gente dentro!', '¡Está usted loco! ¡Que es un autobús!', '¡A mí no me haga nada, se lo lleva!'],
+  busThief: ['¡Deme ese autobús!', '¡Baje de ahí ahora mismo!', '¡Que respondo yo de esa gente!'],
+  busStolen: ['¡Socorro!', '¿Qué hace este loco?', '¡Que nos secuestran!', '¡Que alguien llame a la policía!', '¡Pare, por Dios!', '¡Ha tirado al conductor!', '¡Más despacio, que nos matamos!', '¡No nos haga nada!', '¡Yo solo iba a la compra!'],
+  busShut: ['¡Abra la puerta!', '¡Déjeme bajar!', '¡Quiero bajarme aquí!', '¡La puerta, por favor!'],
+  busCrash: ['¡Que nos mata!', '¡Aaah!', '¡Mire por dónde va!', '¡Ay, mi cabeza!'],
+  busOut: ['¡Corred, corred!', '¡Fuera, fuera!', '¡Ayuda!', '¡Han robado el autobús!'],
+  busEnds: ['Fin del servicio. Bajen todos, por favor.', 'Son las once, señores: última parada.'],
   noIdea: ['Pues no sabría decirle.', 'No soy de aquí.'],
   // Coches propios.
   board: ['Voy a dar una vuelta.', 'A ver si arranca.', 'Me voy, que llego tarde.', 'Tengo que ir a por la compra.'],

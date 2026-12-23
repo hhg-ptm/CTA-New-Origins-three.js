@@ -3,6 +3,8 @@ import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
 import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
 import { moodOf } from './moods';
+import { stopAnswer, stopLine, stopTalk, type StopNews } from './stopTalk';
+import { FIRST_BUS, inService, LAST_BUS } from './timetable';
 import { JOBS, onShift, personOf, serviceOf, SERVICES, traitsOf, workerId, type Person, type Service, type Traits } from './persona';
 import type { Places, Spot, SpotKind } from './places';
 import { mulberry32 } from '../core/rng';
@@ -13,6 +15,8 @@ import { Party } from './gather';
 import type { NpcAgent, NpcManager } from './npc';
 import type { Coach } from './buses';
 import type { Signals } from '../core/signals';
+import { PACK_S } from '../core/packing';
+import { citizenLook } from '../render/citizens';
 import type { Vehicle } from './vehicle';
 import { worksSpots } from '../world/gatherings';
 import type { GatheringDef, WorksDef } from '../world/zone';
@@ -120,7 +124,7 @@ const ACTIVITIES: Record<SpotKind, Activity> = {
   counter: { weight: 0.7, seconds: [9, 16], fidgets: ['talk', undefined, 'hips'], hours: [9, 21] },
   home: { weight: 0.45, seconds: [20, 60], fidgets: [undefined] },
   // Hasta que llega el autobús o se cansa de esperar.
-  stop: { weight: 2.2, seconds: [45, 100], fidgets: ['phone', undefined, 'watch', 'listen', undefined, 'read'], hours: [6.8, 23] },
+  stop: { weight: 2.2, seconds: [45, 100], fidgets: ['phone', undefined, 'watch', 'listen', undefined, 'read'], hours: [FIRST_BUS + 0.3, LAST_BUS - 0.4] },
   // Paradas de quien está trabajando: las pone `serve`.
   work: { weight: 0, seconds: [5, 10], fidgets: [undefined] },
 };
@@ -202,6 +206,9 @@ export interface Mind {
   knownDown: Set<NpcAgent>;
   talk: Talk | null;
   line: number;
+  /** Lleva mochila, y lo que le falta para volver a ponérsela. */
+  pack: boolean;
+  packing: number;
   /** Con quién va de paseo y cuánto le queda de compañía. */
   friend: Mind | null;
   friendLeft: number;
@@ -272,6 +279,9 @@ export class Crowd {
   garage: Garage | null = null;
   /** Semáforos, si los hay: a pie también se respetan. */
   signals: Signals | null = null;
+  /** Qué pasa por una parada; lo saben los autobuses. */
+  timetable: ((stop: number) => StopNews) | null = null;
+  private hour = 12;
   /** Sucesos propios de cada hora. */
   readonly scenes: Scenes;
   private heist: Heist | null = null;
@@ -538,7 +548,7 @@ export class Crowd {
         party: null, errand: false, carIdle: this.rnd() * 70, carHealth: 100, jailed: false, quarry: 'thief',
         person: personOf(a.who ?? a.id), rapport: 0, met: false, traits: traitsOf(a.who ?? a.id), act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, grudge: 0, fear: 0,
         threatX: 0, threatZ: 0, mustCall: false, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
-        knownDown: new Set(), talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
+        knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
       };
       this.minds.set(a, m);
       a.led = true;
@@ -633,11 +643,11 @@ export class Crowd {
       m.fear = 0;
       m.quarry = 'player';
       this.start(m, 'pursue', 14);
-      this.say(m, 'thatsMine');
+      this.say(m, m.person.service === 'conductor' ? 'busThief' : 'thatsMine');
       return;
     }
     this.start(m, 'flee', 9);
-    this.say(m, robbed ? 'carjacked' : 'panic');
+    this.say(m, !robbed ? 'panic' : m.person.service === 'conductor' ? 'busTaken' : 'carjacked');
   }
 
   // ------------------------------------------------------------ coches propios
@@ -754,8 +764,10 @@ export class Crowd {
     const a = m.self;
     const door = m.coach?.door();
     if (!door || m.left <= 0 || m.walker.lost) {
+      // Cerró cuando ya llegaba.
+      if (m.coach && m.age > 1) this.say(m, 'missedBus');
       m.coach = null;
-      this.start(m, 'idle', 1.5, 'hips');
+      this.start(m, 'idle', 2.5, 'hips');
       return;
     }
     if (!this.walk(m, door, m.traits.pace * 1.15, dt, 0.5)) return;
@@ -779,6 +791,15 @@ export class Crowd {
     Object.assign(m, { wasDown: false, health: a.health, lastX: a.x, lastZ: a.z, hush: 0, heading: face });
     this.start(m, 'stroll', 40);
     m.target = this.around(m, 14);
+  }
+
+  /** Ha escapado de un autobús robado. */
+  escaped(a: NpcAgent, face: number, x: number, z: number): void {
+    this.dropped(a, face);
+    this.ousted(a, x, z, false);
+    const m = this.mind(a);
+    m.hush = 0;
+    this.say(m, 'busOut', 0.7);
   }
 
   /** Alguien nuevo para la calle o para un autobús. */
@@ -1268,6 +1289,11 @@ export class Crowd {
       return m.self;
     }
     m.asked += 1;
+    if (m.spot?.stop !== undefined && this.timetable) {
+      this.pause(m, p, 3.4, 'talk');
+      this.tell(m, stopAnswer(this.timetable(m.spot.stop), p.hour, m.asked));
+      return m.self;
+    }
     const mark = this.places.landmarks[(m.asked - 1) % Math.max(1, this.places.landmarks.length)];
     let text: string;
     if (mark && m.asked % 3 === 1) {
@@ -1360,6 +1386,7 @@ export class Crowd {
 
   update(dt: number, p: Presence): void {
     if (dt <= 0) return;
+    this.hour = p.hour;
     this.calm += dt;
     this.searches = 1;
     if (this.playerSay && (this.playerSay.left -= dt) <= 0) this.playerSay = undefined;
@@ -1420,7 +1447,7 @@ export class Crowd {
   /** Otra persona ocupa el sitio de quien murió: carácter nuevo y sin recuerdos. */
   private reborn(m: Mind): void {
     m.self.who = this.newcomer();
-    Object.assign(m, { person: personOf(m.self.who), rapport: 0, met: false, traits: traitsOf(m.self.who), grudge: 0, fear: 0, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
+    Object.assign(m, { person: personOf(m.self.who), pack: citizenLook(m.self.who!).backpack !== undefined, packing: 0, rapport: 0, met: false, traits: traitsOf(m.self.who), grudge: 0, fear: 0, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
     for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
     m.knownDown.clear();
     this.start(m, 'idle', 1);
@@ -1440,6 +1467,7 @@ export class Crowd {
     const a = m.self;
     m.age += dt;
     m.left -= dt;
+    if (!a.goal) m.packing -= dt;
     m.hush -= dt;
     m.glance -= dt;
     m.chatRest -= dt;
@@ -1877,6 +1905,12 @@ export class Crowd {
         m.age = 0;
         m.left = seconds[0] + this.rnd() * (seconds[1] - seconds[0]);
         m.fidget = 0;
+        // Llega y se le acaba de ir.
+        if (spot.stop !== undefined && this.timetable?.(spot.stop).gone && dist < 18) {
+          m.hush = 0;
+          this.grumble(m, spot.stop, 0.8);
+        }
+        if (spot.stop !== undefined) m.chatRest = Math.min(m.chatRest, 3 + this.rnd() * 8);
       } else if (m.walker.lost) this.start(m, 'idle', 2);
       return;
     }
@@ -1887,24 +1921,40 @@ export class Crowd {
       return;
     }
     // Se da la vuelta, se acomoda y, al acabar, se levanta.
-    const down = Math.min(1, m.age / 0.7, Math.max(0, m.left / 0.6));
+    const load = m.pack && (spot.sit || base === 'sit' || base === 'lean') ? PACK_S : 0;
+    a.unload = load > 0 && m.left > 0.6;
+    const down = Math.min(1, Math.max(0, (m.age - load) / 0.7), Math.max(0, m.left / 0.6));
     if (spot.front) a.pin = { x: front.x + (spot.x - front.x) * down, z: front.z + (spot.z - front.z) * down };
-    a.base = m.left > 0.6 ? (spot.sit ? 'sit' : base) : undefined;
+    a.base = m.left > 0.6 && m.age >= load ? (spot.sit ? 'sit' : base) : undefined;
     m.fidget -= dt;
     if (m.fidget <= 0) {
       m.fidget = 5 + this.rnd() * 7;
       a.gesture = fidgets[Math.floor(this.rnd() * fidgets.length)];
       // Con alguien al lado en el banco, se charla.
-      const mate = spot.kind === 'bench' && !m.talk && m.chatRest <= 0 ? this.neighbour(m) : null;
+      const mate = (spot.kind === 'bench' || spot.kind === 'stop') && !m.talk && m.chatRest <= 0 ? this.neighbour(m, spot.kind) : null;
       if (mate) this.converse(m, mate);
       if (spot.kind === 'counter') this.say(m, 'shopping');
-      else if (dist < 14) this.mutter(m, 0.22);
+      else if (dist < 14 && !(spot.stop !== undefined && this.grumble(m, spot.stop, 0.7))) this.mutter(m, 0.22);
+    }
+    // Ya no pasan más: se dan cuenta y se van.
+    if (spot.stop !== undefined && !inService(this.hour) && m.left > 4) {
+      m.left = 1.5 + this.rnd() * 2.5;
+      m.hush = 0;
+      if (!m.talk) this.grumble(m, spot.stop, 0.8);
     }
     if (m.left > 0.6) return;
     if (!m.talk) a.gesture = undefined;
     if (m.left > 0) return;
     if (spot.kind === 'counter') a.bag = true;
     this.start(m, 'idle', 0.4);
+  }
+
+  /** Comenta cómo va lo del autobús. */
+  private grumble(m: Mind, stop: number, chance: number): boolean {
+    if (!this.timetable || m.hush > 0 || m.talk || this.rnd() > chance) return false;
+    this.tell(m, stopLine(this.timetable(stop), this.hour, this.rnd));
+    m.hush = 11;
+    return true;
   }
 
   /** Entra en un grupo y ocupa el primer puesto libre. */
@@ -1946,9 +1996,11 @@ export class Crowd {
     a.face = slot.face;
     if (!party.open(p.hour) || party.lonely > 40) m.left = Math.min(m.left, 0.6);
     if (seated) {
-      const down = Math.min(1, m.age / 0.7, Math.max(0, m.left / 0.6));
+      const load = m.pack ? PACK_S : 0;
+      a.unload = load > 0 && m.left > 0.6;
+      const down = Math.min(1, Math.max(0, (m.age - load) / 0.7), Math.max(0, m.left / 0.6));
       a.pin = { x: front.x + (slot.x - front.x) * down, z: front.z + (slot.z - front.z) * down };
-      a.base = m.left > 0.6 ? 'sit' : undefined;
+      a.base = m.left > 0.6 && m.age >= load ? 'sit' : undefined;
     }
     if (party.def.kind === 'terraza' && !m.talk && m.chatRest <= 0 && m.left > 8) {
       const mate = (party.members as (Mind | null)[]).find((o) => o && o !== m && o.landed && !o.talk && o.left > 8);
@@ -1991,9 +2043,9 @@ export class Crowd {
   }
 
   /** Quien ocupa la otra plaza del mismo banco, ya sentado. */
-  private neighbour(m: Mind): Mind | null {
+  private neighbour(m: Mind, kind: SpotKind): Mind | null {
     for (const o of this.minds.values()) {
-      if (o !== m && o.act === 'stay' && o.landed && o.spot?.kind === 'bench' && !o.talk && o.left > 6 && gap(o.self, m.self) < 1.3) return o;
+      if (o !== m && o.act === 'stay' && o.landed && o.spot?.kind === kind && !o.talk && o.left > 6 && gap(o.self, m.self) < (kind === 'stop' ? 2.6 : 1.3)) return o;
     }
     return null;
   }
@@ -2039,7 +2091,9 @@ export class Crowd {
   private converse(m: Mind, other: Mind): void {
     const quarrel = m.act === 'chat' && m.traits.temper > 0.5 && other.traits.temper > 0.5 && this.rnd() < 0.5;
     const pool = quarrel ? QUARRELS : this.calm < 120 ? TALKS_AFTER : TALKS;
-    const talk: Talk = { a: m, b: other, lines: pool[Math.floor(this.rnd() * pool.length)]!, quarrel, age: 0, extra: quarrel ? 0 : 1 + this.rnd() * 6 };
+    const stop = quarrel ? undefined : m.spot?.stop;
+    const lines = stop !== undefined && other.spot?.stop === stop && this.timetable ? stopTalk(this.timetable(stop), this.hour, this.rnd) : pool[Math.floor(this.rnd() * pool.length)]!;
+    const talk: Talk = { a: m, b: other, lines, quarrel, age: 0, extra: quarrel ? 0 : 1 + this.rnd() * 6 };
     this.talks.push(talk);
     for (const each of [m, other]) {
       each.talk = talk;
@@ -2395,6 +2449,8 @@ export class Crowd {
     m.spot = null;
     m.self.pin = undefined;
     m.self.base = undefined;
+    if (m.self.unload) m.packing = PACK_S;
+    m.self.unload = undefined;
   }
 
   private start(m: Mind, act: Act, left: number, gesture?: NpcAgent['gesture']): void {
@@ -2445,6 +2501,12 @@ export class Crowd {
   /** Camina hacia el punto; true si ya está a menos de `near` metros. */
   private walk(m: Mind, to: Vec2, speed: number, dt: number, near = 0.35): boolean {
     if (gap(m.self, to) <= near) return true;
+    // Primero se pone la mochila; con prisa la agarra y se va.
+    if (m.packing > 0 && speed < 2.4) {
+      m.self.goal = undefined;
+      return false;
+    }
+    m.packing = 0;
     m.walker.civic = speed < 2.4 && !SERIOUS.has(m.act);
     const next = m.walker.next(this.grid, m.self, to, dt, 1.6, () => (this.searches -= 1) >= 0);
     m.self.goal = next ? { x: next.x, z: next.z, speed } : undefined;

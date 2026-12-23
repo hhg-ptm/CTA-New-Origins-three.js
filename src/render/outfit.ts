@@ -384,8 +384,9 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
   if (style === 'bun' && covered === undefined) wear(root, 'bun', look.hair, face, build);
   if (style === 'ponytail') wear(root, 'ponytail', look.hair, face, build);
   if (look.headphones !== undefined && covered === undefined) wear(root, 'headphones', look.headphones, face, build, 0.5);
-  if (look.backpack !== undefined) wear(root, 'backpack', look.backpack, face, build);
-  if (look.satchel !== undefined) wear(root, 'satchel', look.satchel, face, build);
+  const pad = look.jacket !== undefined || look.vest !== undefined ? 0.015 : 0;
+  if (look.backpack !== undefined) wear(root, 'backpack', look.backpack, face, build, 0.88, pad);
+  if (look.satchel !== undefined) wear(root, 'satchel', look.satchel, face, build, 0.8, pad);
   if (look.camera) wear(root, 'camera', 0x1c1c20, face, build, 0.5);
   if (look.scarf !== undefined) wear(root, 'scarf', look.scarf, face, build);
 }

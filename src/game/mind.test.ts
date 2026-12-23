@@ -109,6 +109,21 @@ describe('Gente de la calle', () => {
     expect(stuck / samples).toBeLessThan(0.02);
   }, 20000);
 
+  it('nadie se sienta con la mochila puesta', () => {
+    const { crowd, npcs, run } = street(9);
+    let seated = 0;
+    // La mitad del barrio lleva mochila.
+    for (const a of npcs.agents) if (a.role === 'civilian') crowd.mind(a).pack = a.id % 2 === 0;
+    run(150, () => {
+      for (const a of npcs.agents) {
+        if (a.base !== 'sit' || a.seat || !crowd.mind(a).pack) continue;
+        seated += 1;
+        expect(a.unload).toBe(true);
+      }
+    });
+    expect(seated).toBeGreaterThan(0);
+  });
+
   it('de noche se van a casa y por la mañana vuelven', () => {
     const { run, folk, crowd, p } = street();
     p.hour = 23.5;

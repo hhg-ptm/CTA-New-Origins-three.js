@@ -578,7 +578,56 @@ for (const c of crossings) {
     break;
   }
 }
-const zebraFree = (p, room) => zebras.every((z) => dist(p, z) > room);
+/** Punto de un paso: `right` metros a la derecha de la marcha y `ahead` hacia delante. */
+const onZebra = (z, right, ahead = 0) => ({ x: z.x - Math.cos(z.angle) * right + Math.sin(z.angle) * ahead, z: z.z + Math.sin(z.angle) * right + Math.cos(z.angle) * ahead });
+/** Del centro de un paso al bordillo de un lado (−1 izquierda, 1 derecha), hasta 14 m. */
+const toKerb = (z, side, ahead = 0) => {
+  let d = 0;
+  while (d < 14 && onRoad(onZebra(z, side * d, ahead))) d += 0.1;
+  return d;
+};
+/** ¿Llega de bordillo a bordillo en todo su ancho? */
+const fits = (z) => [-1, 1].every((side) => [-1.8, 0, 1.8].every((ahead) => toKerb(z, side, ahead) < (side < 0 ? z.left : z.right) + 1.1));
+/** Lado del paso `a` que queda de espaldas a `b`. */
+const away = (a, b) => ((b.x - a.x) * -Math.cos(a.angle) + (b.z - a.z) * Math.sin(a.angle) > 0 ? -1 : 1);
+// Donde la calle se abre en dos, el mapa trae un paso por calzada: es uno solo, de acera a acera.
+for (let i = 0; i < zebras.length; i += 1) {
+  const j = zebras.findIndex((o, k) => {
+    const z = zebras[i];
+    if (k <= i || dist(o, z) > 9 || fits(z) || fits(o) || Math.abs(Math.cos(o.angle - z.angle)) < 0.88) return false;
+    const ahead = (o.x - z.x) * Math.sin(z.angle) + (o.z - z.z) * Math.cos(z.angle);
+    // Si por fuera no hay acera cerca, son dos bocacalles seguidas.
+    return Math.abs(ahead) < dist(o, z) * 0.6 && toKerb(z, away(z, o)) < 13 && toKerb(o, away(o, z)) < 13;
+  });
+  if (j < 0) continue;
+  const [z, o] = [zebras[i], zebras[j]];
+  const outer = (a, b) => onZebra(a, away(a, b) * toKerb(a, away(a, b)));
+  const [a, b] = [outer(z, o), outer(o, z)];
+  let angle = Math.atan2(b.x - a.x, b.z - a.z) + Math.PI / 2;
+  if (Math.cos(angle - z.angle) < 0) angle -= Math.PI;
+  const half = round(dist(a, b) / 2 - 0.3);
+  zebras.splice(j, 1);
+  zebras[i] = { ...pack({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }), angle: Math.round(angle * 1e4) / 1e4, left: half, right: half, ...(z.lit || o.lit ? { lit: true } : {}), len: z.len };
+}
+for (const z of zebras) {
+  if (fits(z)) continue;
+  // En la boca de una bocacalle: se mete en ella hasta que haya acera a los dos lados.
+  const moved = Array.from({ length: 48 }, (_, i) => ({ ...z, ...onZebra(z, 0, (i % 2 ? 1 : -1) * Math.ceil((i + 1) / 2) * 0.5) })).find((at) => onRoad(at) && fits(at));
+  if (moved) Object.assign(z, pack(moved));
+}
+for (const z of zebras) {
+  if (fits(z)) continue;
+  // Calzada partida con un solo carril en el mapa: el paso llega hasta la otra acera.
+  const [left, right] = [toKerb(z, -1), toKerb(z, 1)];
+  if (left < 13 && right < 13) Object.assign(z, { left: round(left - 0.3), right: round(right - 0.3) });
+}
+/** ¿Cae en un paso o en la acera por la que se entra en él? */
+const onCrossing = (p) => zebras.some((z) => {
+  const ahead = (p.x - z.x) * Math.sin(z.angle) + (p.z - z.z) * Math.cos(z.angle);
+  const right = (p.x - z.x) * -Math.cos(z.angle) + (p.z - z.z) * Math.sin(z.angle);
+  return Math.abs(ahead) < 2.4 && right > -z.left - 2.5 && right < z.right + 2.5;
+});
+const zebraFree = (p, room) => !onCrossing(p) && zebras.every((z) => dist(p, z) > room);
 for (const w of roads) {
   if (w.lanes < 2 || /roundabout|circular/.test(w.tags.junction ?? '')) continue;
   for (let i = 1; i < w.line.length; i += 1) {
@@ -654,7 +703,7 @@ const buses = {
 const rnd = random(77);
 const trees = [];
 const clear = (p, room) => trees.every((t) => dist(t, p) > room) && reserved.every((r) => dist(r, p) > r.r + 0.6);
-const plantable = (p) => within(p, TERRAIN, -2) && !builtAt(p) && !onRoad(p, 0.7) && open(p);
+const plantable = (p) => within(p, TERRAIN, -2) && !onCrossing(p) && !builtAt(p) && !onRoad(p, 0.7) && open(p);
 const wallNear = (p, room) => blocks.some((b) => within(p, b.box, room) && toOutline(p, b.poly) < room);
 function plant(p, kind, size) {
   trees.push({ id: 3000 + trees.length, kind, ...pack(p), size: round(size) });

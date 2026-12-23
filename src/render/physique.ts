@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { backpackLoose, backpackWorn, satchelWorn } from './sewn';
 
 /** Complexión: `heft` −1 flaco … 1 corpulento; `shoulders` ensancha la espalda. */
 export interface Build {
@@ -84,10 +85,20 @@ function share(mesh: THREE.SkinnedMesh, i: number, test: RegExp): number {
   return sum;
 }
 
-/** Tronco, brazos y piernas según la complexión. */
-export function shapeBody(mesh: THREE.SkinnedMesh, { heft, shoulders }: Build): void {
+/** Cuánto cambia el tronco a la altura de `p`; sirve también para lo que va pegado a él. */
+function shapeTorso(p: THREE.Vector3, { heft, shoulders }: Build): void {
   const fat = Math.max(0, heft);
   const thin = Math.min(0, heft);
+  const neck = step(1.41, 1.33, p.y);
+  const belly = bump(p.y, 1.04, 0.14);
+  p.x *= 1 + neck * (fat * (0.05 + 0.2 * belly) + thin * 0.09 + shoulders * bump(p.y, 1.33, 0.1));
+  p.z *= 1 + neck * (p.z < 0 ? fat * (0.08 + 0.55 * belly) : fat * 0.16) + neck * thin * 0.12;
+}
+
+/** Tronco, brazos y piernas según la complexión. */
+export function shapeBody(mesh: THREE.SkinnedMesh, build: Build): void {
+  const { heft, shoulders } = build;
+  const fat = Math.max(0, heft);
   reshape(mesh, (p, i) => {
     const arm = share(mesh, i, /^(Arm|Elbow)/);
     if (arm > 0.5) {
@@ -98,11 +109,8 @@ export function shapeBody(mesh: THREE.SkinnedMesh, { heft, shoulders }: Build): 
       p.z *= 1 + heft * 0.12;
       return;
     }
-    const neck = step(1.41, 1.33, p.y);
     if (p.y > 0.86) {
-      const belly = bump(p.y, 1.04, 0.14);
-      p.x *= 1 + neck * (fat * (0.05 + 0.2 * belly) + thin * 0.09 + shoulders * bump(p.y, 1.33, 0.1));
-      p.z *= 1 + neck * (p.z < 0 ? fat * (0.08 + 0.55 * belly) : fat * 0.16) + neck * thin * 0.12;
+      shapeTorso(p, build);
       return;
     }
     const axis = Math.sign(p.x) * 0.1;
@@ -243,18 +251,10 @@ const PIECES = {
     place(new THREE.BoxGeometry(0.02, 0.004, 0.004), 0, 1.592, -0.126),
   ]),
   shades: () => mergeGeometries(both((s) => place(new THREE.CylinderGeometry(0.0215, 0.0215, 0.003, 14), s * 0.0375, 1.588, -0.1235, Math.PI / 2, 0, s * 0.16))),
-  backpack: () => mergeGeometries([
-    place(new THREE.CapsuleGeometry(0.12, 0.17, 5, 12).scale(1.05, 1, 0.68), 0, 1.16, 0.18),
-    place(new THREE.CapsuleGeometry(0.075, 0.05, 4, 10).scale(1.1, 1, 0.5), 0, 1.06, 0.262),
-    ...both((s) => place(new THREE.BoxGeometry(0.036, 0.26, 0.012), s * 0.098, 1.27, -0.118, 0.08)),
-    ...both((s) => place(new THREE.BoxGeometry(0.036, 0.012, 0.23), s * 0.098, 1.402, -0.005)),
-  ]),
-  satchel: () => mergeGeometries([
-    place(new THREE.BoxGeometry(0.09, 0.21, 0.28), 0.215, 0.9, 0.03),
-    place(new THREE.BoxGeometry(0.1, 0.1, 0.285), 0.217, 0.97, 0.03),
-    place(new THREE.BoxGeometry(0.03, 0.5, 0.012), 0.02, 1.18, -0.135, 0.05, 0, -0.68),
-    place(new THREE.BoxGeometry(0.03, 0.5, 0.012), 0.02, 1.18, 0.128, 0, 0, -0.68),
-  ]),
+  backpack: backpackWorn,
+  /** La misma, fuera de la espalda. */
+  pack: backpackLoose,
+  satchel: satchelWorn,
   camera: () => mergeGeometries([
     place(new THREE.BoxGeometry(0.115, 0.075, 0.05), 0, 1.13, -0.165),
     place(new THREE.CylinderGeometry(0.03, 0.034, 0.05, 12), 0, 1.128, -0.21, Math.PI / 2),
@@ -278,19 +278,54 @@ const PIECES = {
 export type Piece = keyof typeof PIECES;
 const HEAD_PIECES: ReadonlySet<Piece> = new Set(['glasses', 'shades', 'headphones', 'bun', 'ponytail']);
 const made = new Map<Piece, THREE.BufferGeometry>();
-
-/** Cuelga un complemento del hueso que toca; el cuerpo debe estar en reposo. */
-export function wear(body: THREE.Object3D, piece: Piece, color: number, face: Face | undefined, build: Build | undefined, rough = 0.85): void {
+function pieceOf(piece: Piece): THREE.BufferGeometry {
   let geometry = made.get(piece);
   if (!geometry) {
     geometry = PIECES[piece]();
     made.set(piece, geometry);
   }
+  return geometry;
+}
+
+/** La mochila de `worn` fuera de la espalda, para llevarla en la mano o dejarla en el suelo. */
+export function loosePack(worn: THREE.Mesh): THREE.Mesh {
+  const mesh = new THREE.Mesh(pieceOf('pack'), worn.material);
+  mesh.name = 'piece-pack';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Lo que va pegado al tronco: copia ajustada a la complexión y al grosor de la ropa. */
+const SNUG: ReadonlySet<Piece> = new Set(['backpack', 'satchel']);
+function snug(piece: THREE.BufferGeometry, build: Build, pad: number): THREE.BufferGeometry {
+  const geometry = piece.clone();
+  const at = geometry.attributes.position as THREE.BufferAttribute;
+  const p = new THREE.Vector3();
+  for (let i = 0; i < at.count; i += 1) {
+    p.fromBufferAttribute(at, i);
+    // El saco no se deforma: solo se aparta lo que engorda la espalda.
+    const bag = p.z > 0.11 ? p.z - 0.11 : 0;
+    p.z -= bag;
+    shapeTorso(p, build);
+    const flat = Math.hypot(p.x * 0.5, p.z) || 1;
+    if (pad > 0) p.add(new THREE.Vector3(0, pad * step(1.33, 1.42, p.y), (p.z / flat) * pad * step(1.45, 1.38, p.y)));
+    p.z += bag;
+    at.setXYZ(i, p.x, p.y, p.z);
+  }
+  return geometry;
+}
+
+/** Cuelga un complemento del hueso que toca; el cuerpo debe estar en reposo. `pad` es lo que abulta la ropa. */
+export function wear(body: THREE.Object3D, piece: Piece, color: number, face: Face | undefined, build: Build | undefined, rough = 0.85, pad = 0): void {
+  const geometry = pieceOf(piece);
   const head = HEAD_PIECES.has(piece);
   const bone = body.getObjectByName(head ? 'HeadPivot' : 'TorsoPivot');
   if (!bone) return;
   body.updateWorldMatrix(true, true);
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: rough }));
+  const fitted = SNUG.has(piece);
+  const mesh = new THREE.Mesh(fitted ? snug(geometry, build ?? { heft: 0, shoulders: 0 }, pad) : geometry, new THREE.MeshStandardMaterial({ color, roughness: rough, vertexColors: geometry.hasAttribute('color') }));
+  if (fitted) mesh.userData.own = true;
   mesh.name = `piece-${piece}`;
   // Los pequeños quedan dentro de la sombra del cuerpo.
   mesh.castShadow = piece === 'backpack' || piece === 'satchel';
@@ -299,9 +334,9 @@ export function wear(body: THREE.Object3D, piece: Piece, color: number, face: Fa
   if (head && face) {
     // Mismo cambio de proporciones que la cabeza.
     fit.makeTranslation(0, 1.45, 0).multiply(new THREE.Matrix4().makeScale(1 + face.width, 1 + face.length, 1)).multiply(new THREE.Matrix4().makeTranslation(0, -1.45, 0));
-  } else if (build && piece !== 'scarf') {
+  } else if (build && piece === 'camera') {
     const fat = Math.max(0, build.heft);
-    fit.makeScale(1 + fat * 0.12, 1, 1 + fat * (piece === 'camera' || piece === 'satchel' ? 0.38 : 0.12));
+    fit.makeScale(1 + fat * 0.12, 1, 1 + fat * 0.38);
   }
   const local = bone.matrixWorld.clone().invert().multiply(body.matrixWorld).multiply(fit);
   local.decompose(mesh.position, mesh.quaternion, mesh.scale);

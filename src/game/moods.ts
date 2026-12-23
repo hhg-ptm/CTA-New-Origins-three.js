@@ -10,8 +10,8 @@ const LINE_MOOD: Partial<Record<LineKind, Mood>> = {
   greet: 'amused', greetMorning: 'amused', greetEvening: 'amused', greetNight: 'amused', friend: 'happy', bye: 'amused',
   bump: 'annoyed', annoyed: 'annoyed', challenge: 'angry', winFight: 'angry', provoked: 'angry', hurt: 'sad', refuse: 'angry', stormOff: 'angry',
   seeWeapon: 'worried', confrontWeapon: 'annoyed', aimed: 'afraid', shots: 'afraid', panic: 'afraid', violence: 'worried', robbed: 'afraid', empty: 'afraid',
-  call: 'worried', film: 'surprised', body: 'afraid', recognise: 'worried', warn: 'worried', noIdea: 'surprised',
-  car: 'angry', traffic: 'annoyed', fedup: 'angry', carjacked: 'angry', horn: 'annoyed', thatsMine: 'angry', carHit: 'angry',
+  missedBus: 'annoyed', busStolen: 'afraid', busTaken: 'afraid', busShut: 'afraid', busCrash: 'afraid', busOut: 'afraid', call: 'worried', film: 'surprised', body: 'afraid', recognise: 'worried', warn: 'worried', noIdea: 'surprised',
+  car: 'angry', traffic: 'annoyed', fedup: 'angry', carjacked: 'angry', horn: 'annoyed', thatsMine: 'angry', busThief: 'angry', carHit: 'angry',
   parked: 'amused', carCare: 'happy', carDamaged: 'sad', myCarHit: 'angry', myCarShot: 'afraid', myCarGone: 'sad',
   cheers: 'happy', thanks: 'happy', jog: 'effort', winded: 'effort',
   thief: 'angry', pursue: 'angry', gotcha: 'angry', caught: 'afraid', pickpocket: 'angry',
@@ -36,7 +36,7 @@ const ACT_MOOD: Partial<Record<Act, Mood>> = {
 };
 
 const GESTURE_MOOD: Partial<Record<Gesture, Mood>> = {
-  fist: 'angry', guard: 'angry', handsup: 'afraid', cower: 'afraid', mourn: 'sad', kneel: 'worried', tipsy: 'drunk', clap: 'happy', wave: 'happy', sway: 'happy',
+  fist: 'angry', guard: 'angry', handsup: 'afraid', cower: 'afraid', huddle: 'afraid', mourn: 'sad', kneel: 'worried', tipsy: 'drunk', clap: 'happy', wave: 'happy', sway: 'happy',
   guitar: 'amused', throw: 'focus', kick: 'focus', pry: 'focus', tile: 'focus', squat: 'effort', stretch: 'effort', twist: 'effort', till: 'afraid', photo: 'amused',
 };
 

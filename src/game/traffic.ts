@@ -511,6 +511,7 @@ export class Traffic {
     const sin = Math.sin(car.heading);
     const cos = Math.cos(car.heading);
     const spot = ([[2, -1.5], [1.7, -1.7], [1.7, 1.7], [2.4, 0]] as const)
+      .map(([side, back]) => [side, back + car.doorAhead] as const)
       .map(([side, along]) => ({ x: car.x + cos * side * out + sin * along, z: car.z - sin * side * out + cos * along }))
       .find((p) => !world.collide(p.x, p.z, 0.24, 0) && Math.abs(this.world.groundAt(p.x, p.z) - car.y) < 0.4);
     if (spot) Object.assign(a, { ...spot, y: this.world.groundAt(spot.x, spot.z) });

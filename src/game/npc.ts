@@ -91,6 +91,8 @@ export interface NpcAgent {
   base?: Gesture | undefined;
   /** Manera de llevar los brazos mientras no hace otra cosa. */
   carriage?: Gesture | undefined;
+  /** Se quita la mochila, si lleva, y la deja en el suelo. */
+  unload?: boolean | undefined;
   /** Lleva una bolsa de la compra. */
   bag?: boolean;
   /** Refuerzo que no pertenece a la zona. */

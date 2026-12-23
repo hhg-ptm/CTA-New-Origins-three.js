@@ -18,6 +18,7 @@ import { dressFigure, setExpression } from '../render/outfit';
 import { discard } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import { moodShown } from './moods';
+import { Rucksack } from './rucksack';
 import type { NpcAgent } from './npc';
 import { traitsOf } from './persona';
 
@@ -52,7 +53,7 @@ const FRONT = new THREE.Vector3();
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle']);
 
 /** Gestos con la vista en las manos. */
 const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
@@ -99,6 +100,7 @@ interface NpcVisual {
   strikes: number;
   strikeAge: number;
   carried?: Carried;
+  pack?: Rucksack | undefined;
   footing?: Footing;
   seated?: boolean;
   rideYaw?: number;
@@ -145,7 +147,10 @@ export class NpcView {
     visual.manner = look.manner;
     dressFigure(body, look);
     // Los agentes cierran las manos sobre la pistola: van aparte.
-    fuseFigure(body, look, agent.role === 'police' ? new Set(['Hand']) : undefined);
+    // La mochila también: se la quitan para sentarse.
+    fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
+    visual.pack = Rucksack.of(body, this.root);
+    if (agent.unload || agent.aboard?.sit) visual.pack?.settle(agent.aboard ? 'lap' : 'floor');
     body.traverse((node) => {
       if ((BONES as readonly string[]).includes(node.name)) {
         visual.bones.set(node.name, { node, rest: node.quaternion.clone() });
@@ -171,7 +176,7 @@ export class NpcView {
     this.layer(visual, visual.gesture, agent.gesture, dt, agent.beat);
     if (visual.carried) {
       const { name, weight } = visual.gesture;
-      const held = name && weight > 0.35 ? GESTURE_PROP[name] : undefined;
+      const held = name && weight > 0.35 && !visual.pack?.busy ? GESTURE_PROP[name] : undefined;
       for (const prop of GESTURE_PROPS) visual.carried.show(prop, held === prop);
       visual.carried.show('cane', visual.base.name === 'cane' && visual.base.weight > 0.5 && !held);
       visual.carried.show('umbrella', visual.base.name === 'umbrella' && visual.base.weight > 0.5 && !held);
@@ -185,6 +190,22 @@ export class NpcView {
     visual.headTurn = approach(visual.headTurn, turn, 7, dt);
     const head = visual.bones.get('HeadPivot');
     if (head && Math.abs(visual.headTurn) > 0.01) head.node.quaternion.premultiply(TURN.setFromAxisAngle(UP, visual.headTurn));
+  }
+
+  /** Quitarse la mochila antes de sentarse y ponérsela al levantarse. */
+  private unpack(visual: NpcVisual, agent: NpcAgent, wanted: 'floor' | 'lap' | null, dt: number): void {
+    const { pack, body } = visual;
+    if (!pack || !body) return;
+    const pose = pack.update(dt, wanted, visual.move > 0.5 && !wanted ? 2.2 : 1);
+    if (pose && pose.weight > 0) {
+      for (const [part, angles] of Object.entries(pose.bones)) {
+        if (visual.move > 0.3 && /^(Leg|Knee|Foot)/.test(part)) continue;
+        const bone = visual.bones.get(part);
+        if (bone) bone.node.quaternion.slerp(GOAL.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...angles))), pose.weight);
+      }
+      if (visual.move < 0.3) body.position.y -= pose.drop * pose.weight * body.scale.y;
+    }
+    pack.place(agent.y);
   }
 
   /** Parpadeo, mirada, labios y ánimo. */
@@ -341,6 +362,7 @@ export class NpcView {
   private drive(visual: NpcVisual, agent: NpcAgent, dt: number): void {
     const car = agent.seat!;
     visual.seated = true;
+    visual.pack?.stow();
     visual.healthBar.visible = false;
     car.root.updateWorldMatrix(true, false);
     car.root.localToWorld(visual.root.position.copy(car.seat).setX(agent.mate ? -car.seat.x : car.seat.x));
@@ -387,6 +409,7 @@ export class NpcView {
     }
     agent.base = at.sit ? 'sit' : undefined;
     this.gestures(visual, agent, dt);
+    this.unpack(visual, agent, at.sit ? 'lap' : null, dt);
     visual.lastX = agent.x;
     visual.lastZ = agent.z;
   }
@@ -445,20 +468,24 @@ export class NpcView {
     this.root.name = 'npcs';
   }
 
+  private drop(visual: NpcVisual): void {
+    this.root.remove(visual.root);
+    visual.pack?.dispose();
+    discard(visual.root);
+  }
+
   sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion): void {
     // Los refuerzos que se retiran dejan de existir.
     for (const [id, visual] of this.visuals) {
       if (agents.some((agent) => agent.id === id)) continue;
-      this.root.remove(visual.root);
-      discard(visual.root);
+      this.drop(visual);
       this.visuals.delete(id);
     }
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       // Otra persona en su lugar: cambia de aspecto.
       if (visual && visual.who !== (agent.who ?? agent.id)) {
-        this.root.remove(visual.root);
-        discard(visual.root);
+        this.drop(visual);
         this.visuals.delete(agent.id);
         visual = undefined;
       }
@@ -470,7 +497,10 @@ export class NpcView {
       }
 
       visual.root.visible = agent.active;
-      if (!agent.active) continue;
+      if (!agent.active) {
+        visual.pack?.hide(true);
+        continue;
+      }
       this.express(visual, agent, dt);
       if (agent.seat && agent.aboard) {
         this.passenger(visual, agent, agent.aboard, dt);
@@ -536,6 +566,7 @@ export class NpcView {
         else {
           // Despedido por un coche pierde pie al instante.
           this.fall(visual, agent.fling ? dt * 1.9 : dt, agent.hit, !lying);
+          visual.pack?.place(agent.y);
           continue;
         }
       }
@@ -559,6 +590,7 @@ export class NpcView {
       visual.legR.rotation.x = -swing;
       this.pose(visual, visual.speed, dt);
       this.gestures(visual, agent, dt);
+      this.unpack(visual, agent, agent.unload ? 'floor' : null, dt);
       this.holdGun(visual, agent, dt);
     }
   }

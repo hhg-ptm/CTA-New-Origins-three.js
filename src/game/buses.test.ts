@@ -12,7 +12,7 @@ import { signalsOf } from '../world/signalPosts';
 import { World } from '../world/world';
 import { isRoad } from '../world/zone';
 import { CANOVAS } from '../world/zones/canovas';
-import { Buses, type Bus } from './buses';
+import { Buses, busesAt, type Bus } from './buses';
 import type { NpcAgent } from './npc';
 import { serviceOf } from './persona';
 import { Traffic } from './traffic';
@@ -113,10 +113,64 @@ describe('líneas de autobús', () => {
     expect(bus.kind).toBe('bus');
   }, 30000);
 
-  it('no abolla ni se puede robar', () => {
+  it('de línea no se abolla; se sube por la puerta de delante, no por la cola', () => {
     const { bus } = line('L1', 0);
-    bus.hurt();
+    bus.hurt(500);
     expect(bus.health).toBe(100);
-    expect(bus.canEnter()).toBe(false);
+    const door = bus.toWorld({ x: -1.8, z: 4.75 });
+    const tail = bus.toWorld({ x: -1.8, z: -5 });
+    expect(bus.canEnter(door.x, door.z)).toBe(true);
+    expect(bus.canEnter(tail.x, tail.z)).toBe(false);
   });
+
+  it('robado deja la línea y el pasaje, asustado, escapa en cuanto se abren las puertas', () => {
+    const { buses, bus, t, traffic, run, log } = line('L1', 0);
+    let riders: NpcAgent[] = [];
+    run(200, (b) => {
+      if (riders.length === 0 && b.stage === 'run' && b.riders.length > 0 && Math.abs(b.speed) < 0.1) riders = [];
+    });
+    while (bus.riders.length < 3) {
+      Object.assign(bus, { stage: 'dwell', open: 1, off: false });
+      if (!buses.board(bus, { id: 50 + bus.riders.length, active: true, alive: true, x: 0, z: 0, y: 0, who: 9 } as NpcAgent)) break;
+    }
+    riders = bus.riders.map((rider) => rider.agent!);
+    expect(riders.length).toBeGreaterThan(0);
+    bus.speed = 0;
+    expect(traffic.evict(bus, true)).not.toBeNull();
+    expect(t.driver).toBeNull();
+    buses.seize(bus);
+    expect(riders.every((a) => a.mood === 'afraid')).toBe(true);
+    // Con el jugador al volante y las puertas cerradas nadie sale.
+    Object.assign(bus, { occupied: true, ajar: false, gate: 0, open: 0 });
+    const inside = bus.riders.length;
+    const at = { x: bus.x, z: bus.z };
+    run(6);
+    expect(bus.riders).toHaveLength(inside);
+    expect(Math.hypot(bus.x - at.x, bus.z - at.z)).toBeLessThan(0.01);
+    expect(buses.toggleDoors(bus)).toBe(true);
+    run(25);
+    expect(bus.riders).toHaveLength(0);
+    for (const a of riders) expect(log.alighted).toContain(a);
+  }, 30000);
+
+  it('a las once se acaba el servicio: bajan todos y el autobús se retira', () => {
+    expect(busesAt(22.9)).toBeGreaterThan(0);
+    expect(busesAt(23)).toBe(0);
+    expect(busesAt(3)).toBe(0);
+    const { buses, bus, t, signals } = line('L1', 0);
+    const stop = bus.halts.at(-2)!.stop;
+    expect(buses.news(stop).next?.ref).toBe('L1');
+    let stops = 0;
+    let was = bus.stage;
+    for (let time = 0; time < 300 && t.out; time += DT) {
+      Object.assign(player, { x: bus.x, z: bus.z + 30 });
+      signals.advance(DT);
+      buses.update(DT, 23.1, [], player);
+      if (bus.stage === 'dwell' && was !== 'dwell') stops += 1;
+      was = bus.stage;
+    }
+    expect(stops).toBeLessThanOrEqual(1);
+    expect(bus.riders).toHaveLength(0);
+    expect(buses.news(stop).next).toBeNull();
+  }, 30000);
 });

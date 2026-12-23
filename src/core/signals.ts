@@ -94,7 +94,13 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
     visit(link, along, reach, [link]);
     return out;
   };
-  const across = (zebra: Crossing): { link: number; along: number }[] => over(zebra, Math.max(zebra.left, zebra.right) * 0.75).filter(({ link }) => Math.abs(Math.cos(angleOf(link) - zebra.angle)) > 0.8);
+  /** Tramos que cruza un paso, vayan por el lado que vayan. */
+  const across = (zebra: Crossing): { link: number; along: number }[] => over(zebra, Math.max(zebra.left, zebra.right)).filter(({ link, along }) => {
+    const angle = angleOf(link);
+    const a = node(net.links[link]!.from);
+    const right = (a.z + Math.cos(angle) * along - zebra.z) * Math.sin(zebra.angle) - (a.x + Math.sin(angle) * along - zebra.x) * Math.cos(zebra.angle);
+    return Math.abs(Math.cos(angle - zebra.angle)) > 0.8 && right > -zebra.left && right < zebra.right;
+  });
 
   // Líneas de detención: donde está el semáforo, o antes del paso que tenga justo delante.
   const lines: { link: number; along: number }[] = [];
