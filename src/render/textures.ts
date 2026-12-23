@@ -16,6 +16,7 @@ export type PaintedKind =
   | 'granite'
   | 'ashlar'
   | 'rubble'
+  | 'brick'
   | 'slabs'
   | 'paving'
   | 'setts'
@@ -225,6 +226,14 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: mix3(scale3(hex(0xb5a588), 0.8 + fine[i]! * 0.3), c, body), h: body * 0.7 + step(0.1, 0.6, s.edge) * 0.25 + fine[i]! * 0.2 };
   });
 
+  // Ladrillo visto: el color lo pone cada fachada; la llaga, más clara.
+  const brick = paint(2, 2.4, (u, v, i) => {
+    const b = bond(u, v, 2, 28, 8, 13, 0);
+    const joint = step(0.003, 0.008, b.edge + (fine[i]! - 0.5) * 0.004);
+    const c = scale3([1, 0.95, 0.92], (0.62 + hash(b.id, 5) * 0.22) * (0.9 + soft[i]! * 0.2) + (speck[i]! - 0.5) * 0.06);
+    return { c: mix3([0.98, 1, 1], c, joint), h: joint * 0.6 + fine[i]! * 0.15 };
+  });
+
   const slabs = paint(4, 2.2, (u, v, i) => {
     const b = bond(u, v, 4, 8, 5, 21, (mid[i]! - 0.5) * 0.02);
     const joint = step(0.003, 0.016, b.edge + (fine[i]! - 0.5) * 0.01);
@@ -323,7 +332,7 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: [k, k * 0.98, k * 0.95], h: g };
   });
 
-  return { lime, granite, ashlar, rubble, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
+  return { lime, granite, ashlar, rubble, brick, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
 }
 
 type LeafKind = 'broad' | 'needle' | 'grass' | 'flower' | 'frond';

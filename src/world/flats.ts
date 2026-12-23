@@ -4,7 +4,10 @@ import { pointInPolygon, type Vec2 } from '../core/geom';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
-import { dressLocal, overLocal, spansOf } from './locals';
+import { dressLocal, hang, insideOf, lookOf, overLocal, shine, spansOf } from './locals';
+import { airUnit, dressRoof, laundry } from './rooftop';
+import { tradeAt } from './trades';
+import type { WindowKind } from '../render/windows';
 import { notePortal } from './portals';
 import { doorway, footing, plinth, type Ground } from './slope';
 import type { BlockDef, FlatsDef, LocalDef } from './zone';
@@ -20,7 +23,7 @@ export const flatBays = (length: number): number => Math.max(0, Math.floor((leng
 const WALLS = [0x9a6450, 0xe9dfcb, 0xf0ebe0, 0xcfae88, 0xa87560, 0xdccfb4, 0xc9b9a0, 0xe0cba8, 0xd8d4cb, 0xb08a6e];
 const TRIMS = [0xe8e2d4, 0xd8cfbe, 0xc8bfae, 0xf0ece2];
 const AWNINGS = [0x2f6f5c, 0x2f6f5c, 0xb0532f, 0x3d5f86, 0xd3c08a];
-const FASCIAS = [0x23262b, 0x27456b, 0x7b2d2a, 0x2f5a46, 0x8a6a3a, 0x3c3c44, 0xd9d3c6];
+const POTS = [0xc8323c, 0xe07a9a, 0xe8c040, 0xf2eee6];
 
 export const flatTint = (id: number): number => WALLS[(id * 7) % WALLS.length]!;
 
@@ -39,18 +42,32 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
   const quads = new Quads();
   const trim = mats.solid(flats.civic ? 0xd9cfb8 : pick(TRIMS), 0.9);
-  const glass = mats.solid(flats.civic ? 0x4a5f6c : 0x33434e, 0.14, 0.25);
+  // Lo que distingue a cada casa va con su propio azar: así no cambia el reparto de huecos.
+  const life = mulberry32(def.id * 977 + 5);
+  const glaze = (x0: number, x1: number, y0: number, y1: number, z: number, kind: WindowKind = 'home', seed = life()): void => quads.window(mats.window, x0, x1, y0, y1, z, kind, seed);
+  const wall = mats.plasterTinted(def.tint);
   const frame = mats.solid(rnd() < 0.6 ? 0xd9dadb : rnd() < 0.5 ? 0x5b4030 : 0x3b3f44, 0.5, 0.1);
   const shutter = mats.solid(rnd() < 0.6 ? 0xe6e2d8 : 0xb98f5e, 0.75);
   const iron = mats.solid(0x2a2d30, 0.5, 0.55);
   const stone = mats.surface('granite');
   const awning = mats.cloth(pick(AWNINGS));
   const dark = mats.solid(0x1e2226, 0.35, 0.2);
-  const parapet = rnd() < 0.45 ? mats.plasterTinted(def.tint) : null;
+  const parapet = rnd() < 0.45 ? wall : null;
   // Cada bloque tiene su ritmo: una de cada dos o tres calles de huecos lleva terraza.
   const every = flats.civic ? 0 : 2 + Math.floor(rnd() * 2);
   const deep = 0.75 + rnd() * 0.35;
   const cladding = rnd() < 0.5 ? stone : mats.solid(pick([0x9b9186, 0x6d6760, 0xb7a98f]), 0.6);
+
+  /** Jardinera con flor. */
+  const flowers = (x0: number, x1: number, y: number, back: number): void => {
+    quads.box(mats.solid(0x9a5236, 0.9), x0, x1, y, y + 0.16, 0.2, back);
+    const petal = mats.solid(POTS[Math.floor(life() * POTS.length)]!, 0.85);
+    for (let x = x0 + 0.04; x < x1 - 0.1; x += 0.17) {
+      const h = 0.14 + life() * 0.16;
+      quads.box(mats.solid(life() < 0.5 ? 0x4f7a38 : 0x3f6a2e, 0.95), x, x + 0.16, y + 0.12, y + 0.16 + h, 0.24, back - 0.01);
+      if (life() < 0.6) quads.box(petal, x + 0.04, x + 0.12, y + 0.12 + h, y + 0.2 + h, 0.2, back + 0.02);
+    }
+  };
 
   def.poly.forEach((_, i) => {
     const from = flats.seen[i] ?? -1;
@@ -70,14 +87,15 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
       const clear = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p + 0.01 || x0 >= q - 0.01);
       plinth(quads, cladding, 0, len, foot, 0.45, 0.05, taken);
       const ceiling = flats.base + GROUND_M;
-      for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ceiling, local, open.has(local));
+      for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ground, ceiling, local, open.has(local));
+      quads.frame(origin, along, out);
       quads.box(trim, -0.05, len + 0.05, flats.base + GROUND_M - 0.2, flats.base + GROUND_M, 0.14);
       if (flats.civic) {
         // Vestíbulo acristalado entre pilares, sin comercios.
         for (let k = 0; k < bays; k += 1) {
           const c = (k + 0.5) * step;
           if (!clear(c - step / 2, c + step / 2)) continue;
-          quads.pane(glass, c - step / 2 + 0.2, c + step / 2 - 0.2, flats.base + 0.45, flats.base + 3, 0.06);
+          glaze(c - step / 2 + 0.2, c + step / 2 - 0.2, flats.base + 0.45, flats.base + 3, 0.06, 'hall');
           quads.box(stone, c + step / 2 - 0.2, c + step / 2 + 0.2, flats.base, flats.base + GROUND_M, 0.3);
           quads.box(frame, c - 0.03, c + 0.03, flats.base + 0.45, flats.base + 3, 0.1);
         }
@@ -97,6 +115,9 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           // Portal: puerta de forja y cristal, con su escalón.
           quads.box(stone, c - 0.95, c + 0.95, step.low - 0.4, floor + top + 0.25, 0.07);
           quads.box(dark, c - 0.72, c + 0.72, floor + 0.03, floor + top, 0.09);
+          glaze(c - 0.64, c + 0.64, floor + 0.1, floor + top - 0.08, 0.095, 'hall');
+          // Portero automático.
+          quads.box(mats.solid(0xb8babb, 0.35, 0.6), c + 0.78, c + 0.9, floor + 1.25, floor + 1.6, 0.09);
           for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) quads.box(iron, c + x - 0.02, c + x + 0.02, floor + 0.05, floor + top - 0.02, 0.13);
           quads.box(stone, c - 0.95, c + 0.95, step.low - 0.4, floor + 0.06, 0.3);
           continue;
@@ -106,7 +127,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         const room = ceiling - floor;
         // Calle abajo la planta baja es más alta: encima del local va un entresuelo.
         for (let y = floor + 4.4; y + 2.1 < ceiling; y += STOREY_M) {
-          quads.pane(glass, c - 0.6, c + 0.6, y, y + 1.3, 0.03);
+          glaze(c - 0.6, c + 0.6, y, y + 1.3, 0.03, 'office');
           quads.box(trim, c - 0.72, c + 0.72, y - 0.08, y, 0.14);
           quads.box(trim, c - 0.72, c + 0.72, y + 1.3, y + 1.42, 0.1);
           quads.box(frame, c - 0.03, c + 0.03, y, y + 1.3, 0.06);
@@ -114,7 +135,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         if (room < 2.75) {
           // Calle arriba solo cabe un ventanal bajo, o nada.
           if (room > 1.6) {
-            quads.pane(glass, c - half * 0.7, c + half * 0.7, floor + 0.55, ceiling - 0.45, 0.06);
+            glaze(c - half * 0.7, c + half * 0.7, floor + 0.55, ceiling - 0.45, 0.06, 'shop');
             quads.box(frame, c - half * 0.7, c + half * 0.7, floor + 0.47, floor + 0.55, 0.1);
             quads.box(frame, c - 0.03, c + 0.03, floor + 0.55, ceiling - 0.45, 0.1);
           }
@@ -127,13 +148,23 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           for (let y = floor + 0.1; y < floor + 2.7 - squeeze; y += 0.26) quads.box(shutter, c - half, c + half, y, y + 0.22, 0.07);
           continue;
         }
-        const fascia = mats.solid(pick(FASCIAS), 0.6);
-        quads.pane(glass, c - half, c + half, floor + 0.4, floor + 2.65 - squeeze, 0.06);
+        const trade = tradeAt(def.id, i, k);
+        const look = lookOf(trade.kind);
+        const inside = insideOf(trade.kind);
+        const seed = life();
+        const fascia = mats.solid(look.board, 0.6);
+        glaze(c - half, c + half, floor + 0.4, floor + 2.65 - squeeze, 0.06, inside, seed);
+        shine(quads, mats, side, ground, c - half, c + half, inside, seed);
         for (const x of [-half, 0, half]) quads.box(frame, c + x - 0.04, c + x + 0.04, floor + 0.35, floor + 2.7 - squeeze, 0.1);
         quads.box(frame, c - half, c + half, floor + 0.35, floor + 0.43, 0.1);
         quads.box(fascia, c - half - 0.1, c + half + 0.1, floor + 2.68 - squeeze, floor + 3.3 - squeeze, 0.16);
-        // Rótulo sin letras: a esta escala basta con la mancha.
-        quads.box(trim, c - half * 0.6, c + half * 0.6, floor + 2.88 - squeeze, floor + 3.1 - squeeze, 0.19);
+        hang(body, side, trade.name, look, c, floor + 2.99 - squeeze, half * 2 + 0.2, 0.56, 0.165);
+        if (look.awning !== undefined && life() < 0.6) quads.box(mats.cloth(look.awning), c - half, c + half, floor + 2.58 - squeeze, floor + 2.68 - squeeze, 0.85);
+        // Macetero o cartel en la puerta.
+        if (life() < 0.22) {
+          quads.box(mats.solid(0x4a3a2c, 0.8), c + half - 0.42, c + half - 0.08, floor, floor + 0.32, 0.34, 0.16);
+          quads.box(mats.solid(0x44702f, 0.95), c + half - 0.46, c + half - 0.04, floor + 0.32, floor + 0.86, 0.4, 0.13);
+        }
       }
     }
 
@@ -145,7 +176,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         const c = (k + 0.5) * step;
         if (flats.civic) {
           // Oficinas: bandas de ventanas entre costillas verticales.
-          quads.pane(glass, c - step / 2 + 0.14, c + step / 2 - 0.14, y + 0.85, y + 2.6, 0.05);
+          glaze(c - step / 2 + 0.14, c + step / 2 - 0.14, y + 0.85, y + 2.6, 0.05, 'office');
           quads.box(trim, c + step / 2 - 0.14, c + step / 2 + 0.14, y + 0.1, y + 2.95, 0.3);
           quads.box(frame, c - 0.03, c + 0.03, y + 0.85, y + 2.6, 0.09);
           continue;
@@ -157,17 +188,22 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         const w = terrace ? Math.min(1.05, step / 2 - 0.35) : Math.min(0.68, step / 2 - 0.35);
         const low = terrace ? y + 0.06 : y + 0.92;
         const high = y + 2.25;
-        // Con luz de noche detrás de algunos visillos.
-        quads.pane(rnd() < 0.2 ? mats.curtain : glass, c - w, c + w, low, high, 0.03);
+        glaze(c - w, c + w, low, high, 0.03);
         quads.box(frame, c - 0.03, c + 0.03, low, high, 0.06);
         quads.box(trim, c - w - 0.1, c - w, low, high + 0.1, 0.08);
         quads.box(trim, c + w, c + w + 0.1, low, high + 0.1, 0.08);
         quads.box(trim, c - w - 0.1, c + w + 0.1, high, high + 0.12, 0.1);
         const drop = rnd();
-        if (drop > 0.25) quads.box(shutter, c - w, c + w, high - (high - low) * (0.15 + drop * 0.75), high, 0.07);
+        // Persianas: casi todas recogidas o a medias; alguna, echada del todo.
+        if (drop > 0.35) quads.box(shutter, c - w, c + w, high - (high - low) * (drop > 0.93 ? 0.98 : 0.08 + (drop - 0.35) * 0.85), high, 0.07);
         if (!terrace) {
           quads.box(trim, c - w - 0.14, c + w + 0.14, low - 0.08, low, 0.16);
-          if (rnd() < 0.09) quads.box(shutter, c - 0.4, c + 0.4, low - 0.72, low - 0.18, 0.32);
+          const extra = life();
+          if (extra < 0.13) airUnit(quads, mats, c, low - 0.72);
+          else if (extra < 0.19 && rise > 2.4) {
+            for (const s of [-1, 1]) quads.box(iron, c + s * 0.66 - 0.012, c + s * 0.66 + 0.012, low - 0.2, low - 0.17, 0.5);
+            laundry(quads, mats, life, c - 0.64, c + 0.64, low - 0.18, 0.44);
+          } else if (extra < 0.31) flowers(c - w, c + w, low, 0.02);
           continue;
         }
         const a = c - step / 2 + 0.12;
@@ -185,12 +221,20 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           for (const x of [a, b - 0.03]) quads.box(iron, x, x + 0.03, y + 0.95, y + 1, deep - 0.05);
         }
         if (rnd() < 0.24) quads.box(awning, a, b, high - 0.05, high + 0.3, deep * 0.85);
+        const mine = life();
+        if (mine < 0.3) flowers(a + 0.1, b - 0.1, y + 0.62, deep - 0.3);
+        else if (mine < 0.48) laundry(quads, mats, life, a + 0.12, b - 0.12, y + 1.5, deep - 0.16);
+        else if (mine < 0.6) airUnit(quads, mats, a + 0.5, y + 0.06, 0.02);
       }
     }
     // Remate: cornisa y peto de la azotea.
     quads.box(trim, -0.08, len + 0.08, def.y1 - 0.12, def.y1 + 0.1, 0.22);
-    quads.box(mats.plasterTinted(def.tint), 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
+    quads.box(wall, 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
+    // Bajante.
+    if (len > 6 && !flats.civic) quads.box(mats.solid(0x8a877f, 0.55, 0.35), len - 0.24, len - 0.14, from === 0 ? foot(len - 0.3, len).high + 0.2 : floorY(from), def.y1 - 0.12, 0.12);
   });
+  const front = def.poly.map((_, i) => edgeFrame(def.poly, i)).reduce((p, q) => (q.len > p.len ? q : p));
+  dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life);
   quads.build(body);
 }
 
