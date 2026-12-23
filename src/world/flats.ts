@@ -5,6 +5,7 @@ import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
 import { dressLocal, overLocal, spansOf } from './locals';
+import { notePortal } from './portals';
 import { doorway, footing, plinth, type Ground } from './slope';
 import type { BlockDef, FlatsDef, LocalDef } from './zone';
 
@@ -89,6 +90,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         const half = span;
         if (!clear(c - half, c + half)) continue;
         if (k === portal) {
+          notePortal(def.id, i, side, c);
           const step = foot(c - 0.95, c + 0.95);
           const floor = step.high;
           const top = Math.min(2.5, Math.max(2, ceiling - floor - 0.45));

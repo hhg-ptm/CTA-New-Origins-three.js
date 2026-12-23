@@ -1,3 +1,4 @@
+import { notePortal } from './portals';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
 import { rectPolygon, type Vec2 } from '../core/geom';
@@ -541,6 +542,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         const c = (k + 0.5) * step;
         if (!room(c - (k === portal ? 1.9 : 0.75), c + (k === portal ? 1.9 : 0.75))) continue;
         if (k === portal && len > 4) {
+          notePortal(def.id, i, frame, c);
           const under = foot(c - 1.2, c + 1.2);
           const sill = under.high;
           const spring = Math.min(1.75, Math.max(0.95, ceiling - sill - 2.05));
@@ -639,6 +641,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         const sill = under.high;
         const free = ceiling - sill;
         if (k === portal || (flats.trade && rnd() < 0.15 && free > 2.6)) {
+          if (k === portal) notePortal(def.id, i, frame, c);
           const half = style === 'palace' ? 0.95 : 0.62;
           const tall = Math.min(tallest, Math.max(1.95, free - 0.4));
           doors.push([c - Math.min(half, room), c + Math.min(half, room)]);

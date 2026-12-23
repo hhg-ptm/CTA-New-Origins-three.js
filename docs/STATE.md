@@ -303,6 +303,11 @@ ortográfica) ya no existe.
   con el jugador se guarda aunque se marche; no pasa de una partida a otra.
 - Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
   qué está haciendo cada uno. Lo que ocurre en el barrio se comenta después en las charlas.
+- **Van a algo** (`src/game/agenda.ts`): cinco ganas que crecen con el tiempo (comer, descansar, compañía, diversión, recados) y
+  una veintena de planes de varios pasos. Eligen por necesidad, carácter y costumbres propias, con muy poco azar. Dicen por qué van, el aviso de
+  saludar enseña el plan, y si algo los interrumpe lo retoman. Quedan con amigos, y a veces vuelven a casa a por lo olvidado.
+- Se fijan en el jugador si los sigue, los mira fijo o les corta el paso; reaccionan según carácter y confianza.
+- Los portales de los bloques son casas (`src/world/portals.ts`): abren con llave, entran y salen. Una puerta sin camino se descarta.
 - Perros (`src/game/dogs.ts`, `src/render/dogFigure.ts`): seis castas, con patas que pisan el suelo. Van de la
   correa al lado del dueño, lo rodean, olisquean, se sientan y esperan a la puerta de las tiendas.
 - Sucesos nuevos en `scenes.ts`: la compra por el suelo, el perro que se suelta (se les puede ayudar), un mareo,
@@ -414,7 +419,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-252 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+261 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

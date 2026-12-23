@@ -8,6 +8,7 @@ import { FIRST_BUS, inService, LAST_BUS } from './timetable';
 import { JOBS, onShift, personOf, serviceOf, SERVICES, traitsOf, workerId, type Person, type Service, type Traits } from './persona';
 import { bondOf, errandOf, hauntOf, inTown, isOut, lifeOf, NATURES, passing, portrait, smallTalk, thought, TOWN, type Bond, type Life, type Memory } from './life';
 import { isOpen } from './hours';
+import { appeal, grow, newNeeds, newPlan, NOTICED, PLAN_IDS, suits, type Needs, type Plan, type PlanId, type Step } from './agenda';
 import type { Places, Spot, SpotKind } from './places';
 import type { LocalDef } from '../world/zone';
 import { mulberry32 } from '../core/rng';
@@ -89,7 +90,7 @@ export interface Garage {
 
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
-  | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
+  | 'seek' | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
   | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold';
 
 /** Actos que un susto menor no interrumpe. */
@@ -98,7 +99,7 @@ const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
 /** Segundos que un vecino deja el coche aparcado antes de ir a por él pase lo que pase. */
 const CAR_PATIENCE = 130;
-const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care', 'hop']);
+const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care', 'hop', 'seek']);
 
 /** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
 function activity(person: Person, kind: SpotKind): Activity {
@@ -198,6 +199,19 @@ export interface Mind {
   wronged: boolean;
   /** Recado que está haciendo dentro de un local que no se ve por dentro. */
   errands: LocalDef | null;
+  /** Lo que le falta, lo que se ha propuesto y lo último que se propuso. */
+  needs: Needs;
+  plan: Plan | null;
+  lastPlan: PlanId | null;
+  /** A quién ha ido a buscar. */
+  sought: Mind | null;
+  /** Segundos con el jugador detrás, plantado delante o cortándole el paso, y los que faltan para volver a fijarse. */
+  tailed: number;
+  stared: number;
+  blocked: number;
+  ignore: number;
+  /** Segundos que aprieta el paso. */
+  quick: number;
   act: Act;
   /** Segundos que lleva en lo que hace y los que le quedan. */
   age: number;
@@ -232,6 +246,8 @@ export interface Mind {
   fidget: number;
   /** Segundos en casa, fuera de la calle. */
   indoors: number;
+  /** Está tras un portal, del que puede salir a la vista de cualquiera. */
+  porch: boolean;
   /** Ya le han robado. */
   robbed: boolean;
   asked: number;
@@ -297,6 +313,8 @@ export class Crowd {
   private talks: Talk[] = [];
   private nextId = 100;
   private census = 0;
+  /** Sitios a los que no se ha sabido llegar, y quiénes: ellos no insisten, y si son dos, nadie. */
+  private readonly shut = new Map<string, Set<number>>();
   /** Dónde estaba el jugador en el último recuento, y si acaba de llegar de lejos. */
   private lastCount: Vec2 | null = null;
   private arriving = true;
@@ -369,6 +387,7 @@ export class Crowd {
 
   /** Sitios de la parte del mapa en la que está el jugador. */
   setPlaces(places: Places): void {
+    this.shut.clear();
     this.places = places;
     this.byKind.clear();
     for (const s of places.spots) {
@@ -645,6 +664,9 @@ export class Crowd {
     const mate = m.talk ? (m.talk.a === m ? m.talk.b : m.talk.a) : m.friend;
     if (m.person.service) return `trabajando: ${SERVICES[m.person.service].title[m.person.female ? 1 : 0]}`;
     if (m.talk) return m.talk.quarrel ? 'discutiendo' : `charlando${mate?.met ? ` con ${mate.person.name}` : ''}`;
+    if (m.act === 'seek') return m.sought?.met ? `buscando a ${m.sought.person.name}` : 'buscando a alguien';
+    // De camino se le nota a qué va.
+    if (m.plan && (m.act === 'stroll' || m.act === 'idle' || (m.act === 'stay' && !m.landed && m.spot?.kind !== 'shop'))) return m.plan.def.goal;
     switch (m.act) {
       case 'stay': {
         const { spot } = m;
@@ -675,7 +697,7 @@ export class Crowd {
       const at = around[Math.floor(this.rnd() * around.length)];
       return at ? { x: at.x, z: at.z } : null;
     }
-    const homes = spots.filter((s) => s.kind === 'home' && gap(s, p) > 9 && gap(s, p) < KEEP_M);
+    const homes = spots.filter((s) => s.kind === 'home' && gap(s, p) > (s.portal ? 16 : 9) && gap(s, p) < KEEP_M);
     const far = strolls.filter((s) => gap(s, p) > 30 && gap(s, p) < KEEP_M * 0.9);
     const from = far.length > 0 && (homes.length === 0 || this.rnd() < 0.5) ? far : homes;
     const at = from[Math.floor(this.rnd() * from.length)];
@@ -718,8 +740,9 @@ export class Crowd {
       m = {
         party: null, errand: false, carIdle: this.rnd() * 70, carHealth: 100, jailed: false, quarry: 'thief',
         person: personOf(a.who ?? a.id), traits: traitsOf(a.who ?? a.id), life: lifeOf(a.who ?? a.id), humor: NATURES[lifeOf(a.who ?? a.id).nature].humor, errands: null, act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, ...this.memoryOf(a.who ?? a.id),
+        needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, tailed: 0, stared: 0, blocked: 0, ignore: 0, quick: 0,
         threatX: 0, threatZ: 0, mustCall: false, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
-        knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
+        knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
       };
       this.minds.set(a, m);
       a.led = true;
@@ -1489,6 +1512,10 @@ export class Crowd {
       const hour = Math.floor(p.hour);
       text = `${hour === 1 ? 'Es la' : 'Son las'} ${hour}:${String(half).padStart(2, '0')}.`;
       this.pause(m, p, 2.6, 'phone');
+    } else if (m.plan && m.asked % 2 === 1) {
+      // Cuenta a qué va; lo retoma al acabar de hablar.
+      text = m.plan.def.tell;
+      this.pause(m, p, 3.2, 'talk');
     } else {
       text = m.traits.chatty > 0.3 ? RUMOURS[Math.floor(this.rnd() * RUMOURS.length)]! : LINES.noIdea[Math.floor(this.rnd() * LINES.noIdea.length)]!;
       this.pause(m, p, 3.2, 'talk');
@@ -1594,7 +1621,7 @@ export class Crowd {
       if (a.away) {
         m.indoors -= dt;
         // Sale de casa cuando toca y nadie mira la puerta.
-        if (m.indoors <= 0 && (!sleeping(p.hour) || m.traits.owl) && (m.errands !== null || gap(a, p) > 12 || !this.hooks.sees(a, p.x, p.z))) {
+        if (m.indoors <= 0 && (!sleeping(p.hour) || m.traits.owl) && (m.errands !== null || gap(a, p) > (m.porch ? 2 : 12) || !this.hooks.sees(a, p.x, p.z))) {
           a.away = false;
           this.start(m, 'stroll', 40);
           m.target = this.around(m);
@@ -1636,7 +1663,7 @@ export class Crowd {
     this.remember(m);
     m.self.who = this.newcomer(p);
     const life = lifeOf(m.self.who);
-    Object.assign(m, { person: personOf(m.self.who), pack: citizenLook(m.self.who!).backpack !== undefined, packing: 0, traits: traitsOf(m.self.who), ...this.memoryOf(m.self.who), life, humor: NATURES[life.nature].humor, errands: null, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
+    Object.assign(m, { person: personOf(m.self.who), pack: citizenLook(m.self.who!).backpack !== undefined, packing: 0, traits: traitsOf(m.self.who), ...this.memoryOf(m.self.who), life, humor: NATURES[life.nature].humor, errands: null, needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
     for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
     m.knownDown.clear();
     this.start(m, 'idle', 1);
@@ -1689,6 +1716,12 @@ export class Crowd {
       const close = m.sees && dist < 7;
       if (close) this.threat(m, p.x, p.z);
       this.start(m, close ? 'avoid' : 'call', CALL_S);
+    }
+    grow(m.needs, dt);
+    m.quick -= dt;
+    if (ROUTINE.has(m.act) && m.act !== 'scene' && m.posing === undefined) {
+      this.aware(m, p, dist, dt);
+      this.lapse(m, dist);
     }
     this.act(m, p, dist, dt);
     if (m.talk) this.speak(m);
@@ -1887,7 +1920,10 @@ export class Crowd {
         if (m.left <= 0) this.choose(m, p);
         return;
       case 'stroll':
-        if (this.walk(m, m.target!, m.traits.jogger ? 3 : m.traits.pace, dt) || m.left <= 0 || m.walker.lost) this.loiter(m);
+        if (this.walk(m, m.target!, m.traits.jogger ? 3 : this.stride(m), dt) || m.left <= 0 || m.walker.lost) {
+          this.reached(m, 'wander');
+          this.loiter(m);
+        }
         return;
       case 'stay':
         this.stay(m, dist, dt);
@@ -1965,12 +2001,26 @@ export class Crowd {
         // Si acaban en la calzada, lo dejan y se apartan.
         if (!talk || m.left <= 0 || (m.age > 1 && this.onRoad(m))) {
           m.chatRest = 25 + this.rnd() * 30;
+          if (m.plan?.def.gift && m.plan.did && m.sought) {
+            // Le da lo que lleva en la bolsa.
+            m.hush = 0;
+            this.tell(m, this.fresh(NOTICED.gift));
+            m.self.bag = false;
+            m.sought.self.bag = true;
+            this.cheer(m.sought, 0.6);
+            m.sought = null;
+            this.start(m, 'idle', 2.4, 'reach');
+            return;
+          }
           this.start(m, 'idle', 0.8, this.rnd() < 0.5 ? 'wave' : undefined);
           return;
         }
         a.face = turnTo(a, (talk.a === m ? talk.b : talk.a).self);
         return;
       }
+      case 'seek':
+        this.seek(m, dt);
+        return;
       case 'scold':
         a.face = turnTo(a, p);
         a.look = { x: p.x, z: p.z };
@@ -2046,9 +2096,9 @@ export class Crowd {
         }
         if (!m.target || m.walker.lost) m.target = this.refuge(m);
         if (this.walk(m, m.target, FLEE_SPEED * (0.9 + m.traits.brave * 0.15), dt)) {
-          const inside = this.places.spots.some((s) => s.kind === 'home' && gap(s, m.target!) < 0.1);
+          const inside = this.places.spots.find((s) => s.kind === 'home' && gap(s, m.target!) < 0.1);
           // Se ha metido en una casa: no sale hasta que se calma todo.
-          if (inside && !m.mustCall && !m.sees) {
+          if (inside && !m.mustCall && (!m.sees || inside.portal)) {
             this.goIndoors(m, 25 + this.rnd() * 30);
             return;
           }
@@ -2106,7 +2156,7 @@ export class Crowd {
     const { base, fidgets, seconds } = activity(m.person, spot.kind);
     const front = spot.front ?? spot;
     if (!m.landed) {
-      if (this.walk(m, front, m.traits.pace, dt)) {
+      if (this.walk(m, front, this.stride(m), dt)) {
         m.landed = true;
         m.age = 0;
         const [least, most] = spot.kind === 'shop' ? errandOf(spot.local!.kind).seconds : seconds;
@@ -2118,12 +2168,27 @@ export class Crowd {
           this.grumble(m, spot.stop, 0.8);
         }
         if (spot.stop !== undefined) m.chatRest = Math.min(m.chatRest, 3 + this.rnd() * 8);
-      } else if (m.walker.lost) this.start(m, 'idle', 2);
+      } else if (m.walker.lost) {
+        this.shut.set(spot.id, (this.shut.get(spot.id) ?? new Set()).add(a.id));
+        this.start(m, 'idle', 1);
+      } else if (m.plan?.def.haste && m.plan.def.haste > 1.5 && m.age % 6 < 1.1 && !m.talk) a.gesture = 'watch';
+      else if (m.plan) a.gesture = undefined;
       return;
     }
     a.face = spot.face;
     if (spot.kind === 'shop') {
       this.shop(m, spot, dt);
+      return;
+    }
+    if (spot.portal) {
+      // Mete la llave, empuja y entra.
+      const step = Math.max(0, m.age - 1.5) / 0.6;
+      a.gesture = step > 0 ? undefined : 'pry';
+      if (step > 0) a.pin = { x: spot.x + Math.sin(spot.face) * 0.55 * Math.min(1, step), z: spot.z + Math.cos(spot.face) * 0.55 * Math.min(1, step) };
+      if (step < 1) return;
+      a.pin = undefined;
+      this.goIndoors(m, m.left);
+      Object.assign(a, { x: spot.x, z: spot.z });
       return;
     }
     if (spot.kind === 'home' && (!m.sees || dist > 12)) {
@@ -2157,6 +2222,7 @@ export class Crowd {
     if (!m.talk) a.gesture = undefined;
     if (m.left > 0) return;
     if (spot.kind === 'counter') a.bag = true;
+    this.reached(m, 'spot');
     this.start(m, 'idle', 0.4);
   }
 
@@ -2216,6 +2282,7 @@ export class Crowd {
     const { after, bag } = errandOf(local.kind);
     m.errands = null;
     m.self.dogAt = undefined;
+    this.reached(m, 'shop');
     if (m.act === 'stay') this.start(m, 'idle', 0.8);
     if (bag) m.self.bag = true;
     this.cheer(m, 0.1);
@@ -2313,6 +2380,8 @@ export class Crowd {
 
   private goIndoors(m: Mind, seconds: number): void {
     m.indoors = Math.max(8, seconds);
+    m.porch = m.spot?.portal === true;
+    if (m.spot?.kind === 'home') this.reached(m, 'home');
     m.self.away = true;
     m.self.bag = false;
     m.errands = null;
@@ -2547,7 +2616,8 @@ export class Crowd {
       this.serve(m, m.person.service, p);
       return;
     }
-    const taken = new Set<string>();
+    const barred = new Set([...this.shut].filter(([, who]) => who.size > 1 || who.has(m.self.id)).map(([id]) => id));
+    const taken = new Set<string>(barred);
     for (const o of this.minds.values()) if (o !== m && o.spot) taken.add(o.spot.id);
     // Casi siempre se queda en su lado de la calle, o en el que tenga paso.
     const { ward } = this.places;
@@ -2555,8 +2625,9 @@ export class Crowd {
     const free = (kind: SpotKind): Spot[] => (this.byKind.get(kind) ?? []).filter((s) => gap(s, m.self) < 45 && !taken.has(s.id) && (!home || ward!(s.front ?? s) === home));
     if (sleeping(p.hour) && !traits.owl) {
       // Varios pueden vivir en la misma casa.
-      const homes = this.places.spots.filter((s) => s.kind === 'home').sort((a, b) => gap(a, m.self) - gap(b, m.self));
+      const homes = this.places.spots.filter((s) => s.kind === 'home' && !barred.has(s.id)).sort((a, b) => gap(a, m.self) - gap(b, m.self));
       if (homes.length > 0) {
+        m.plan = null;
         this.begin(m, homes[m.self.id % Math.min(3, homes.length)]!);
         return;
       }
@@ -2575,7 +2646,7 @@ export class Crowd {
       return;
     }
     const { likes: tastes } = NATURES[m.life.nature];
-    if (m.chatRest <= 0 && this.rnd() < (0.2 + traits.chatty * 0.3) * (tastes.talk ?? 1)) {
+    if (m.chatRest <= 0 && (m.plan?.def.haste ?? 1) < 1.2 && this.rnd() < (0.2 + traits.chatty * 0.3) * (tastes.talk ?? 1)) {
       const other = this.company(m);
       if (other) {
         this.start(m, 'meet', 14);
@@ -2585,7 +2656,8 @@ export class Crowd {
         return;
       }
     }
-    // Sorteo con pesos entre pasear, mirar el móvil y lo que ofrezca el barrio.
+    if (this.carryOut(m, p, free)) return;
+    // Sin nada que hacer: sorteo con pesos entre pasear, mirar el móvil y lo que ofrezca el barrio.
     const options: { weight: number; go: () => void }[] = [
       { weight: 2.4 * (tastes.stroll ?? 1) * (m.self.dog === undefined ? 1 : 2), go: () => {
         this.start(m, 'stroll', 40);
@@ -2634,6 +2706,261 @@ export class Crowd {
       option.go();
       return;
     }
+  }
+
+  /** Hace lo siguiente de su plan, o se busca uno. False si prefiere dejarse llevar. */
+  private carryOut(m: Mind, p: Presence, free: (kind: SpotKind) => Spot[]): boolean {
+    // Con el coche esperando, primero el coche.
+    if (m.self.car && (m.carIdle > 60 || (!m.plan && this.rnd() < 0.6))) return false;
+    // De vez en cuando no va a nada en concreto.
+    if (!m.plan && this.rnd() < 0.25) return false;
+    const plan = m.plan ??= this.intend(m, p, free);
+    if (!plan) return false;
+    if (plan.did) Object.assign(plan, { at: plan.at + 1, tries: 0, did: false });
+    for (; plan.at < plan.steps.length; plan.at += 1) {
+      const step = plan.steps[plan.at]!;
+      if (plan.tries < 3 && this.embark(m, step, p, free)) {
+        if (plan.at === 0 && plan.tries === 0 && m.hush <= 0 && this.rnd() < 0.6) this.tell(m, this.fresh(plan.def.why));
+        plan.tries += 1;
+        return true;
+      }
+      plan.tries = 0;
+      if (step.maybe) continue;
+      // No se puede: lo dice y piensa otra cosa.
+      m.plan = null;
+      this.start(m, 'idle', 2 + this.rnd(), 'scratch');
+      if (m.hush <= 0) this.tell(m, this.fresh(NOTICED.closed));
+      return true;
+    }
+    m.plan = null;
+    m.needs[plan.def.need] = 0;
+    this.cheer(m, 0.15);
+    this.start(m, 'idle', 1.6 + this.rnd() * 2, m.person.habits[0]);
+    if (m.hush <= 0 && plan.steps.at(-1)!.do !== 'home') this.tell(m, this.fresh(plan.def.done));
+    return true;
+  }
+
+  /** Lo que más falta le hace de lo que se puede hacer por aquí a esta hora. */
+  private intend(m: Mind, p: Presence, free: (kind: SpotKind) => Spot[]): Plan | null {
+    const known = new Map<SpotKind, Spot[]>();
+    const cached = (kind: SpotKind): Spot[] => {
+      let list = known.get(kind);
+      if (!list) known.set(kind, list = free(kind));
+      return list;
+    };
+    let best: PlanId | null = null;
+    let most = 0.22;
+    for (const id of PLAN_IDS) {
+      if (!suits(id, m.person, m.life, m.self.dog !== undefined, p.hour)) continue;
+      const score = appeal(id, a0(m), m.life.nature, m.needs, this.rnd()) * (id === m.lastPlan ? 0.35 : 1);
+      if (score <= most || !newPlan(id).steps.every((step) => step.maybe || this.possible(m, step, p, cached))) continue;
+      most = score;
+      best = id;
+    }
+    if (!best) return null;
+    m.lastPlan = best;
+    const dreamy = m.life.nature === 'sonador' || m.life.nature === 'nervioso';
+    return newPlan(best, m.person.job !== 'turista' && best !== 'casa' && this.rnd() < (dreamy ? 0.22 : 0.08) && cached('home').length > 0);
+  }
+
+  /** Cada cual va siempre a los mismos sitios: el que le pilla cerca, salvo que tenga su preferido. */
+  private favourite(m: Mind, spots: readonly Spot[]): Spot | null {
+    let best: Spot | null = null;
+    let least = Infinity;
+    for (const s of spots) {
+      const taste = mulberry32(a0(m) * 31 + Math.round(s.x * 7 + s.z * 13))();
+      const score = gap(s, m.self) + taste * 30;
+      if (score < least) [best, least] = [s, score];
+    }
+    return best;
+  }
+
+  private spotFor(m: Mind, step: Step, free: (kind: SpotKind) => Spot[]): Spot | null {
+    if (step.do === 'home') return this.favourite(m, free('home'));
+    if (step.do === 'shop') {
+      // Por un recado sí se cruza la calle.
+      const busy = new Set([...this.minds.values()].map((o) => o.spot?.id));
+      return this.favourite(m, (this.byKind.get('shop') ?? []).filter((s) => step.kinds.includes(s.local!.kind) && isOpen(s.local!.kind, this.hour) && gap(s, m.self) < 60 && !busy.has(s.id) && !this.shut.has(s.id)));
+    }
+    if (step.do !== 'spot') return null;
+    const { kind } = step;
+    const { hours } = ACTIVITIES[kind];
+    if (hours && (this.hour < hours[0] || this.hour > hours[1])) return null;
+    if (kind === 'stop' && (m.self.car || m.self.dog !== undefined)) return null;
+    let same = 0;
+    for (const o of this.minds.values()) if (o.spot?.kind === kind) same += 1;
+    if ((kind === 'bench' && same * 3 >= this.minds.size - 2) || (kind === 'stop' && same >= 7)) return null;
+    return this.favourite(m, free(kind));
+  }
+
+  private possible(m: Mind, step: Step, p: Presence, free: (kind: SpotKind) => Spot[]): boolean {
+    if (step.do === 'find') return this.dear(m) !== null;
+    if (step.do === 'party') return this.invitation(m, p) !== null;
+    return step.do === 'pause' || step.do === 'wander' || this.spotFor(m, step, free) !== null;
+  }
+
+  /** Se pone a dar un paso del plan. */
+  private embark(m: Mind, step: Step, p: Presence, free: (kind: SpotKind) => Spot[]): boolean {
+    switch (step.do) {
+      case 'pause':
+        this.start(m, 'idle', step.seconds, step.gesture);
+        m.plan!.did = true;
+        return true;
+      case 'wander':
+        this.start(m, 'stroll', 40);
+        m.target = this.around(m, 14);
+        return true;
+      case 'party': {
+        const invited = this.invitation(m, p);
+        if (!invited || !this.enter(m, invited.party)) return false;
+        m.plan!.did = true;
+        return true;
+      }
+      case 'find': {
+        const other = this.dear(m);
+        if (!other) return false;
+        this.start(m, 'seek', 50);
+        m.sought = other;
+        return true;
+      }
+      default: {
+        const spot = this.spotFor(m, step, free);
+        if (!spot) return false;
+        this.begin(m, spot);
+        return true;
+      }
+    }
+  }
+
+  /** Da por hecho el paso en curso si es de esa clase. */
+  private reached(m: Mind, what: Step['do']): void {
+    if (m.plan && m.plan.steps[m.plan.at]?.do === what) m.plan.did = true;
+  }
+
+  /** ¿Se le puede ir a buscar? */
+  private reachable(o: Mind): boolean {
+    const { self } = o;
+    return self.active && !self.away && self.alive && self.down <= 0 && !self.seat && self.floor === 0 && !o.person.service && !o.traits.jogger && !o.talk && !o.friend && !o.party && !o.mustCall
+      && (o.act === 'idle' || o.act === 'stroll' || o.act === 'phone' || (o.act === 'stay' && o.spot?.kind !== 'shop' && o.spot?.kind !== 'home'));
+  }
+
+  /** Alguien a quien quiere ver y que anda por aquí: antes la pareja, luego la familia y los amigos. */
+  private dear(m: Mind): Mind | null {
+    let best: Mind | null = null;
+    let least = Infinity;
+    for (const o of this.minds.values()) {
+      const d = gap(o.self, m.self);
+      if (o === m || d > 55 || d < 4 || !this.reachable(o)) continue;
+      const bond = this.bond(m, o);
+      if (!bond || bond === 'renidos') continue;
+      const score = d + { pareja: 0, familia: 20, amigos: 30, vecinos: 60 }[bond];
+      if (score < least) [best, least] = [o, score];
+    }
+    return best;
+  }
+
+  /** Va hacia quien busca, lo llama al verlo y se juntan. */
+  private seek(m: Mind, dt: number): void {
+    const other = m.sought;
+    if (!other || !this.reachable(other) || m.left <= 0 || m.walker.lost) {
+      m.sought = null;
+      m.plan = null;
+      this.start(m, 'idle', 3, 'phone');
+      if (m.hush <= 0) this.tell(m, this.fresh(NOTICED.lost));
+      return;
+    }
+    if (gap(m.self, other.self) > 7 || !this.grid.between(m.self, other.self)) {
+      this.walk(m, other.self, this.stride(m), dt, 1.15);
+      return;
+    }
+    this.reached(m, 'find');
+    this.start(m, 'meet', 14);
+    this.start(other, 'meet', 14);
+    m.partner = other;
+    other.partner = m;
+    m.sought = other;
+    this.tell(m, this.fresh(NOTICED.hail).replace('{n}', other.person.name));
+    if (!m.plan?.def.together || m.friend || [...this.minds.values()].some((o) => o.friend === other)) return;
+    // Deja lo suyo y se va con él.
+    other.plan = null;
+    other.needs.company = 0;
+    other.friend = m;
+    other.friendLeft = 70 + this.rnd() * 60;
+  }
+
+  /** A media calle se acuerda de lo que se ha dejado en casa, y vuelve. */
+  private lapse(m: Mind, dist: number): void {
+    const { plan } = m;
+    if (!plan?.slip || m.age < 4 || m.talk || !(m.act === 'stroll' || (m.act === 'stay' && !m.landed)) || dist > 40) return;
+    plan.slip = false;
+    if (plan.did || plan.steps[plan.at]?.do === 'home') return;
+    plan.steps.splice(plan.at, 0, { do: 'home', maybe: true });
+    plan.tries = 0;
+    this.start(m, 'idle', 2, 'scratch');
+    m.hush = 0;
+    this.tell(m, this.fresh(NOTICED.forgot));
+  }
+
+  /** Paso que lleva: el suyo, más vivo si tiene prisa. */
+  private stride(m: Mind): number {
+    return Math.min(2.35, m.traits.pace * (m.plan?.def.haste ?? 1) * (m.quick > 0 ? 1.3 : 1));
+  }
+
+  /** Se da cuenta de lo que el jugador hace con él: seguirle, plantársele delante o no dejarle pasar. */
+  private aware(m: Mind, p: Presence, dist: number, dt: number): void {
+    const a = m.self;
+    m.ignore -= dt;
+    const calm = m.ignore <= 0 && !m.talk && !p.inCar && !m.person.service && p.weapon === 'none' && m.fear <= 0 && dist < 9;
+    const [dx, dz] = [p.x - a.x, p.z - a.z];
+    const ahead = (dx * Math.sin(m.heading) + dz * Math.cos(m.heading)) / (dist || 1);
+    const behind = calm && dist < 6.5 && dist > 0.8 && m.pace > 0.6 && p.speed > 0.4 && ahead < -0.35;
+    m.tailed = behind ? m.tailed + dt : Math.max(0, m.tailed - dt * 1.5);
+    m.stared = calm && dist < 1.7 && p.speed < 0.2 && m.pace < 0.25 && !a.goal && m.act !== 'idle' ? m.stared + dt : Math.max(0, m.stared - dt * 2);
+    m.blocked = calm && dist < 1 && p.speed < 0.2 && m.pace < 0.3 && ahead > 0.4 && (m.act === 'stroll' || (m.act === 'stay' && !m.landed)) ? m.blocked + dt : 0;
+    if (!calm) return;
+    const kind = m.grudge < 0.3 && (m.met || m.rapport > 0);
+    const bold = m.traits.brave * 0.6 + m.traits.temper * 0.5 > 0.5;
+    const answer = (lines: { kind: readonly string[]; bold: readonly string[]; shy: readonly string[] }): void => {
+      m.hush = 0;
+      this.tell(m, this.fresh(kind ? lines.kind : bold ? lines.bold : lines.shy));
+    };
+    if (m.blocked > 1.3) {
+      m.blocked = 0;
+      m.ignore = 9;
+      m.glance = 1.6;
+      a.look = { x: p.x, z: p.z };
+      m.hush = 0;
+      this.tell(m, this.fresh(NOTICED.blocked));
+      return;
+    }
+    // Primero mira de reojo; si sigue ahí, reacciona según es.
+    if (m.tailed > 5 && m.glance <= -2.5) {
+      m.glance = 0.9;
+      a.look = { x: p.x, z: p.z };
+      if (!kind) m.quick = 5;
+    }
+    if (m.tailed > 11) {
+      m.tailed = 0;
+      m.ignore = 45;
+      answer({ kind: NOTICED.followedKind, bold: NOTICED.followedBold, shy: NOTICED.followedShy });
+      if (kind || bold) {
+        this.pause(m, p, 3.2, kind ? 'wave' : 'hips');
+        if (!kind) m.grudge = Math.min(3, m.grudge + 0.2);
+      } else {
+        m.quick = 14;
+        this.threat(m, p.x, p.z);
+        if (m.act === 'stroll') m.target = this.refuge(m);
+      }
+      return;
+    }
+    if (m.stared <= 6) return;
+    m.stared = 0;
+    m.ignore = 30;
+    m.glance = 3;
+    a.look = { x: p.x, z: p.z };
+    answer({ kind: NOTICED.staredKind, bold: NOTICED.staredBold, shy: NOTICED.staredShy });
+    // Al que le incomoda, se levanta y se va.
+    if (!kind && !bold && m.landed) m.left = Math.min(m.left, 2.5);
   }
 
   private begin(m: Mind, spot: Spot): void {
@@ -2759,6 +3086,8 @@ export class Crowd {
       m.talk = null;
     }
     const keep = act === 'help' ? m.target : null;
+    // Un susto de verdad le quita los planes; con lo demás, los retoma.
+    if (SERIOUS.has(act)) m.plan = null;
     m.act = act;
     m.age = 0;
     m.left = left;
