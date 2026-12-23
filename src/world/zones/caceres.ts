@@ -70,7 +70,7 @@ const monuments: MonumentDef[] = [
   { kind: 'tritones', ...at.tritones, r: at.tritones.r! }, { kind: 'templete', ...at.templete, r: at.templete.r!, angle: DOWN }, { kind: 'floristeria', ...at.floristeria, r: 2.6, angle: DOWN },
   // El arco va oblicuo a la muralla; se mira desde la escalinata, que sube del noroeste.
   { kind: 'arco', x: 590.8, z: -526.4, r: 3.4, angle: 1.02 + Math.PI },
-  { kind: 'letras', x: 516.7, z: -517.5, r: 4.6, angle: 0.8 },
+  { kind: 'letras', x: 516.7, z: -517.5, r: 5.5, angle: 0.8 },
   { kind: 'genio', x: 557.2, z: -480.2, r: 1, angle: -2.13 },
   { kind: 'leoncia', x: 355.5, z: -368, r: 0.7, angle: 1.1 },
   { kind: 'nazareno', x: 351.5, z: -356.5, r: 0.9, angle: -2.4 },

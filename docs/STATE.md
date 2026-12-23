@@ -50,7 +50,7 @@ ortográfica) ya no existe.
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
   corrientes, colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
-- Hechos con fotos delante, simplificados: Ayuntamiento, Bujaco, ermita de la Paz, Gran Teatro, Arco de la Estrella,
+- Hechos con fotos delante, simplificados: Ayuntamiento, Bujaco, ermita de la Paz, letras de la Plaza Mayor, Gran Teatro, Arco de la Estrella,
   Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
   está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.

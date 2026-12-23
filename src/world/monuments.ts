@@ -314,25 +314,43 @@ function arco(s: Sculpture, mats: Materials): void {
   }
 }
 
-/** Cubos de colores con las letras de la ciudad. */
-const GLYPHS: Record<string, string> = {
-  C: '.###.#...##....#....#....#...#.###.', A: '.###.#...##...#######...##...##...#', Á: '.###.#...##...#######...##...##...#',
-  E: '######....#....####.#....#....#####', R: '####.#...##...#####.#.#..#..#.#...#', S: '.#####....#.....###.....#....#####.',
+type Outline = readonly (readonly [number, number])[];
+const EYELET: Outline = [[0.36, 0.6], [0.66, 0.6], [0.66, 0.74], [0.36, 0.74]];
+/** Letras talladas en un cubo: contorno de 0 a 1 y, si lo tiene, su ojo. */
+const GLYPHS: Record<string, { out: Outline; eye?: Outline }> = {
+  C: { out: [[0, 0], [1, 0], [1, 0.36], [0.36, 0.36], [0.36, 0.64], [1, 0.64], [1, 1], [0, 1]] },
+  A: { out: [[0, 0], [0.34, 0], [0.34, 0.32], [0.66, 0.32], [0.66, 0], [1, 0], [1, 1], [0, 1]], eye: EYELET },
+  E: { out: [[0, 0], [1, 0], [1, 0.25], [0.34, 0.25], [0.34, 0.4], [1, 0.4], [1, 0.6], [0.34, 0.6], [0.34, 0.75], [1, 0.75], [1, 1], [0, 1]] },
+  R: { out: [[0, 0], [0.34, 0], [0.34, 0.34], [0.46, 0.34], [0.64, 0], [1, 0], [1, 0.08], [0.84, 0.4], [1, 0.5], [1, 1], [0, 1]], eye: EYELET },
+  S: { out: [[0, 0], [1, 0], [1, 0.6], [0.36, 0.6], [0.36, 0.75], [1, 0.75], [1, 1], [0, 1], [0, 0.4], [0.64, 0.4], [0.64, 0.25], [0, 0.25]] },
 };
+/** Lado de cada cubo y distancia entre centros. */
+const CUBE = 1.12;
+const PITCH = 1.6;
+/** Las letras de la plaza: cubos amarillos tallados por las dos caras, que se leen desde ambos lados. */
 function letras(s: Sculpture, mats: Materials): void {
-  const tones = [0x3f9a55, 0xe07b2c, 0x7a4a9c, 0x2f77b5, 0xc83a3a, 0xe8b82e, 0x35a0a0];
-  const white = mats.solid(0xf6f3ea, 0.6);
-  [...'CÁCERES'].forEach((letter, i) => {
-    const x = (i - 3) * 1.24;
-    const tone = mats.solid(tones[i]!, 0.6);
-    s.box(tone, 1.12, 1.12, 1.12, x, 0, 0);
-    [...GLYPHS[letter]!].forEach((dot, k) => {
-      if (dot !== '#') return;
-      const [dx, dy] = [(k % 5) - 2, 3 - Math.floor(k / 5)];
-      s.box(white, 0.135, 0.125, 0.03, x + dx * 0.135, 0.5 + dy * 0.125 - 0.06, 0.57);
-      s.box(white, 0.135, 0.125, 0.03, x - dx * 0.135, 0.5 + dy * 0.125 - 0.06, -0.57);
-    });
-    if (letter === 'Á') for (const side of [1, -1]) s.box(white, 0.26, 0.07, 0.03, x + 0.05 * side, 0.97, side * 0.57);
+  const word = 'CACERES';
+  const yellow = mats.solid(0xf0ac12, 0.55);
+  const shade = mats.solid(0x5e3f06, 0.85);
+  const foot = mats.solid(0x26282c, 0.9);
+  const depth = CUBE * 0.12;
+  const trim = 0.02;
+  const place = ([x, y]: readonly [number, number]): THREE.Vector2 => new THREE.Vector2((x - 0.5) * (CUBE - trim * 2), y * (CUBE - trim * 2) + trim);
+  [...word].forEach((front, i) => {
+    const x = (i - 3) * PITCH;
+    // El cubo que por delante es la primera letra, por detrás es la última.
+    for (const [letter, side] of [[front, 1], [word[word.length - 1 - i]!, -1]] as const) {
+      const { out, eye } = GLYPHS[letter]!;
+      const shape = new THREE.Shape(out.map(place));
+      if (eye) shape.holes.push(new THREE.Path(eye.map(place)));
+      const cut = new THREE.ExtrudeGeometry(shape, { depth: depth - trim, bevelEnabled: true, bevelSize: trim, bevelThickness: trim, bevelSegments: 1, curveSegments: 1 });
+      s.add(cut, yellow, x, 0.08, side * (CUBE / 2 - depth), [0, side > 0 ? 0 : Math.PI, 0]);
+    }
+    // El macizo de en medio, y el fondo de la talla en oscuro para que la letra se lea a pleno sol.
+    const core = CUBE - depth * 2 + trim * 2;
+    s.box(yellow, CUBE, CUBE, core, x, 0.08, 0);
+    s.box(shade, CUBE - 0.03, CUBE - 0.03, core + 0.012, x, 0.095, 0);
+    for (const dx of [-0.42, 0.42]) for (const dz of [-0.42, 0.42]) s.box(foot, 0.1, 0.09, 0.1, x + dx, 0, dz);
   });
 }
 
@@ -485,7 +503,7 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
     }
     case 'alcantara': return [{ poly: rectPolygon(def.x, def.z, 1.2, 1.2, def.angle), top: y + 3 }];
     case 'sanjorge': return [{ poly: rectPolygon(def.x, def.z, 1.1, 3, def.angle), top: y + 3 }];
-    case 'letras': return [{ poly: rectPolygon(def.x, def.z, 8.6, 1.14, def.angle), top: y + 1.12 }];
+    case 'letras': return [{ poly: rectPolygon(def.x, def.z, PITCH * 6 + CUBE, CUBE, def.angle), top: y + CUBE + 0.08 }];
     case 'pilar': return [{ poly: rectPolygon(def.x, def.z, 2.9, 1.9, def.angle), top: y + 2.1 }];
     case 'genio': return [{ poly: rectPolygon(def.x, def.z, 1.5, 1.5, def.angle), top: y + 3 }];
     case 'leoncia': return [{ poly: rectPolygon(def.x, def.z, 1, 1, def.angle), top: y + 1.8 }];

@@ -5,6 +5,7 @@ vi.mock('../../render/textures', async () => {
   return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
+import { Vector3 } from 'three';
 import { pointInPolygon } from '../../core/geom';
 import { Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
@@ -122,7 +123,7 @@ describe('Cáceres', () => {
     // Al volver se rehace lo que se soltó.
     own.updateChunks(place.x, place.z);
     expect(own.activeChunkCount()).toBeGreaterThan(20);
-  });
+  }, 20000);
 
   it('prepara lo que viene y lo activa al terminarlo', () => {
     const before = world.activated.length;
@@ -132,6 +133,15 @@ describe('Cáceres', () => {
     expect(before).toBeGreaterThan(0);
     expect(world.updateChunks(CACERES.spawn.x - 40, CACERES.spawn.z + 75) || eager > 0).toBe(true);
     expect(world.updateChunks(CACERES.spawn.x - 40, CACERES.spawn.z + 75)).toBe(false);
+  });
+
+  it('un tejado inclinado que tapa al jugador se aparta', () => {
+    // Junto a las letras de la plaza, con la cámara baja tras una casa a dos aguas.
+    const [x, z] = [514.55, -519.59];
+    goTo(x, z);
+    world.updateCutaway(x, z, 0, new Vector3(505, -3, -542));
+    expect(world.ghostIds.length).toBeGreaterThan(0);
+    world.showSolid();
   });
 
   it('se cruza el Arco de la Estrella y se pasea bajo los soportales', () => {

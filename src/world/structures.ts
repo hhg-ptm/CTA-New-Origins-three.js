@@ -4,7 +4,7 @@ import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
 import { dressFlats, flatsPlan } from './flats';
-import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof } from './oldtown';
+import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
@@ -61,6 +61,8 @@ export class Block {
   private readonly plan: THREE.Group | null = null;
   private readonly def: BlockDef;
   private readonly around: Vec2[];
+  /** Cubierta inclinada: también tapa, por encima de los muros. */
+  private readonly roof: ReturnType<typeof roofOver> | null = null;
   private cameraInside = false;
 
   constructor(mats: Materials, def: BlockDef) {
@@ -82,8 +84,10 @@ export class Block {
       if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style));
       else dressFlats(this.body, mats, def, flats);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
-      if (style && pitched(style)) pitchedRoof(this.body, mats, def.poly, offsetPolygon(def.poly, 0.32), def.y1, wall);
-      else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
+      if (style && pitched(style)) {
+        this.roof = roofOver(def.poly, def.y1);
+        pitchedRoof(this.body, mats, def.poly, offsetPolygon(def.poly, 0.32), def.y1, wall);
+      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);
@@ -111,7 +115,21 @@ export class Block {
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
     // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
     this.cameraInside = (camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around)) || pointInPolygon(from.x, from.z, this.def.poly);
-    return segmentHitsPrism(from, camera, this.def.poly, this.def.y1);
+    return segmentHitsPrism(from, camera, this.def.poly, this.def.y1) || this.underRoof(from, camera);
+  }
+
+  /** La vista pasa por encima de los muros pero corta el tejado. */
+  private underRoof(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    if (!this.roof || !segmentHitsPrism(from, camera, this.around, this.roof.ridge)) return false;
+    const steps = Math.ceil(from.distanceTo(camera) / 0.4);
+    for (let i = 1; i < steps; i += 1) {
+      const t = i / steps;
+      const y = from.y + (camera.y - from.y) * t;
+      if (y > this.roof.ridge) return false;
+      const p = { x: from.x + (camera.x - from.x) * t, z: from.z + (camera.z - from.z) * t };
+      if (y > this.def.y1 - 0.2 && y < this.roof.at(p) + 0.1 && pointInPolygon(p.x, p.z, this.around)) return true;
+    }
+    return false;
   }
 
   setHidden(hidden: boolean): void {

@@ -96,9 +96,15 @@ function sheet(material: THREE.Material, positions: number[], uvs: number[]): TH
 }
 
 /** Tejado a dos aguas sobre cualquier huella: faldones de teja y hastiales hasta donde lleguen. */
+/** Cumbrera de la cubierta sobre el arranque `y`, y su altura en cada punto. */
+export function roofOver(poly: readonly Vec2[], y: number): { ridge: number; at: (p: Vec2) => number } {
+  const roof = pitchOf(poly);
+  return { ridge: y + roof.half * roof.slope, at: (p) => y + Math.max(-0.15, (roof.half - Math.abs(across(roof, p))) * roof.slope) };
+}
+
 export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], y: number, wall: THREE.Material): void {
   const roof = pitchOf(poly);
-  const height = (p: Vec2): number => y + Math.max(-0.15, (roof.half - Math.abs(across(roof, p))) * roof.slope);
+  const height = roofOver(poly, y).at;
   const position: number[] = [];
   const uv: number[] = [];
   const run = Math.hypot(1, roof.slope);
