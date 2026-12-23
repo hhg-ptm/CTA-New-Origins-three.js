@@ -1,6 +1,6 @@
 import type { Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
-import { Route, type RoadNet } from '../core/roads';
+import { laneEnds, Route, type RoadNet } from '../core/roads';
 import type { CollisionWorld } from '../player/player';
 import { BUS_DOORS, BUS_FLOOR, BUS_SEATS, createBus, type BusParts } from '../render/busModel';
 import type { Materials } from '../render/materials';
@@ -381,8 +381,8 @@ export class Buses {
   }
 
   private lengthOf(link: number): number {
-    const { from, to } = this.net.links[link]!;
-    return Math.hypot(this.net.nodes[to]!.x - this.net.nodes[from]!.x, this.net.nodes[to]!.z - this.net.nodes[from]!.z);
+    const [a, b] = laneEnds(this.net, link);
+    return Math.hypot(b.x - a.x, b.z - a.z);
   }
 
   /** Busca por dónde puede entrar uno sin que se le vea aparecer y que vaya a pasar cerca. */
@@ -397,8 +397,7 @@ export class Buses {
         const points: { s: number; far: number; x: number; z: number }[] = [];
         let base = 0;
         for (const link of links) {
-          const { from, to } = this.net.links[link]!;
-          const [a, b] = [this.net.nodes[from]!, this.net.nodes[to]!];
+          const [a, b] = laneEnds(this.net, link);
           const length = this.lengthOf(link);
           for (let d = 0; d < length; d += 6) {
             const p = { x: a.x + ((b.x - a.x) * d) / length, z: a.z + ((b.z - a.z) * d) / length };

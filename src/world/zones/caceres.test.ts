@@ -7,7 +7,7 @@ vi.mock('../../render/textures', async () => {
 
 import { Vector3 } from 'three';
 import { pointInPolygon } from '../../core/geom';
-import { Route } from '../../core/roads';
+import { laneEnds, Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
 import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
@@ -36,10 +36,9 @@ describe('Cáceres', () => {
   }, 20000);
 
   it('las calles van por el asfalto y no cruzan edificios', () => {
-    const { nodes, links } = CACERES.roads!;
+    const { links } = CACERES.roads!;
     for (const [i, link] of links.entries()) {
-      const a = nodes[link.from]!;
-      const b = nodes[link.to]!;
+      const [a, b] = laneEnds(CACERES.roads!, i);
       const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2);
       for (let k = 0; k <= steps; k += 1) {
         const x = a.x + ((b.x - a.x) * k) / steps;
@@ -73,12 +72,12 @@ describe('Cáceres', () => {
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
-    const { nodes, links } = CACERES.roads!;
+    const { links } = CACERES.roads!;
     for (const bay of CACERES.parking!) {
       for (const s of [-1.9, 0, 1.9]) {
         const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
-        const near = Math.min(...links.map(({ from, to }) => {
-          const [a, b] = [nodes[from]!, nodes[to]!];
+        const near = Math.min(...links.map((_, i) => {
+          const [a, b] = laneEnds(CACERES.roads!, i);
           const [dx, dz] = [b.x - a.x, b.z - a.z];
           const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
           return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);

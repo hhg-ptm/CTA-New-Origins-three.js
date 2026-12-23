@@ -4,7 +4,7 @@ import { rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { Quads } from './quads';
-import { doorway, footing, plinth, type Footing, type Ground } from './slope';
+import { above, doorway, footing, plinth, type Footing, type Ground } from './slope';
 import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
 
 /**
@@ -654,12 +654,11 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         }
       }
     }
-    if (from === 0 && !gap) plinth(quads, granite, 0, len, foot, style === 'palace' ? 0.9 : 0.55, 0.05, doors);
     const balconies = style === 'white' ? rnd() < 0.3 : style !== 'old' || rnd() < 0.8;
     const bow = style === 'old' && rnd() < 0.14 ? Math.floor(rnd() * n) : -1;
     for (let f = Math.max(1, from); f < flats.floors; f += 1) {
       const y = base + ground + (f - 1) * storey;
-      if (!plain) quads.box(granite, 0, len, y - 0.14, y + 0.06, 0.12);
+      if (!plain) for (const [a, b] of above(len, foot, y - 0.14, 1.2)) if (b - a > 2 || b - a === len) quads.box(granite, a, b, y - 0.14, y + 0.06, 0.12);
       const attic = f === flats.floors - 1 && f > 1 && plain;
       for (let k = 0; k < n; k += 1) {
         const c = (k + 0.5) * step;
@@ -671,6 +670,17 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         if (hall) {
           // Balcón con guardapolvo de frontón y, encima, el ventanuco del desván.
           const tall = y + 2.9;
+          if (rise < 1.6) {
+            // Por detrás la calle llega a la planta noble: portón a pie de calle, sin balcón.
+            const under = foot(c - 1.1, c + 1.1);
+            const top = Math.max(tall, under.high + 2.5);
+            doors.push([c - 0.95, c + 0.95]);
+            opening(quads, { ...skin, jamb: granite }, c, 0.85, under.high, top, 0.32, skin.door);
+            quads.box(skin.iron, c - 0.012, c + 0.012, under.high + 0.1, top - 0.05, 0.04);
+            quads.box(granite, c - 1.2, c + 1.2, under.low - 0.4, under.high + 0.08, 0.25);
+            quads.box(granite, c - 1.25, c + 1.25, top + 0.24, top + 0.38, 0.34);
+            continue;
+          }
           opening(quads, skin, c, 0.72, y + 0.04, tall, 0.26, skin.glass);
           window(quads, skin, c, 0.72, y + 0.04, tall);
           const peak = new THREE.Shape([new THREE.Vector2(-1.2, 0), new THREE.Vector2(1.2, 0), new THREE.Vector2(0, 0.62)]);
@@ -716,6 +726,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         }
       }
     }
+    if (from === 0 && !gap) plinth(quads, granite, 0, len, foot, style === 'palace' ? 0.9 : 0.55, 0.05, doors);
     // Cornisa, canalón y bajante.
     quads.box(plain ? painted : granite, -0.05, len + 0.05, topline - 0.24, topline - 0.02, plain ? 0.2 : 0.42);
     if (len > 5 && plain) {

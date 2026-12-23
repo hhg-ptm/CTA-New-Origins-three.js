@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { between, doorway, footing } from './slope';
+import { above, between, doorway, footing } from './slope';
 
 const wall = { origin: { x: 0, z: 0 }, along: { x: 1, z: 0 }, out: { x: 0, z: 1 } };
 
@@ -14,6 +14,13 @@ describe('fachadas en cuesta', () => {
   it('el zócalo se corta en las puertas', () => {
     expect(between(0, 10, [[6, 7], [1, 2]])).toEqual([[0, 1], [2, 6], [7, 10]]);
     expect(between(0, 10, [[-1, 1], [9, 12]])).toEqual([[1, 9]]);
+  });
+
+  it('las molduras se cortan donde la calle las alcanza', () => {
+    const hill = (_: number, b: number): { low: number; high: number } => ({ low: 0, high: b * 0.5 });
+    expect(above(10, hill, 3, 1)).toEqual([[0, 4]]);
+    expect(above(10, () => ({ low: 0, high: 0 }), 3, 1)).toEqual([[0, 10]]);
+    expect(above(10, () => ({ low: 3, high: 3 }), 3, 1)).toEqual([]);
   });
 
   it('la puerta se queda donde estaba si cabe', () => {

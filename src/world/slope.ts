@@ -54,6 +54,20 @@ export function plinth(quads: Quads, material: THREE.Material, a: number, b: num
   for (let i = 0; i < n; i += 1) quads.slope(material, at(i), at(i + 1), all.low - 0.5, y(i) + up, y(i + 1) + up, depth);
 }
 
+/** Tramos de un lado en los que algo a la cota `y` queda por encima de la calle, con `room` metros de holgura. */
+export function above(len: number, foot: Footing, y: number, room: number): [number, number][] {
+  const n = Math.max(1, Math.ceil(len));
+  const parts: [number, number][] = [];
+  for (let i = 0; i < n; i += 1) {
+    const [a, b] = [(i * len) / n, ((i + 1) * len) / n];
+    if (foot(a, b).high + room > y) continue;
+    const last = parts[parts.length - 1];
+    if (last && Math.abs(last[1] - a) < 1e-6) last[1] = b;
+    else parts.push([a, b]);
+  }
+  return parts;
+}
+
 /** De los huecos posibles, el más cercano al preferido en el que cabe una puerta; si no cabe en ninguno, el de más altura. */
 export function doorway(count: number, wanted: number, room: (k: number) => number, need: number): number {
   let best = -1;

@@ -3,8 +3,55 @@ import type { Vec2 } from './geom';
 /** Tramos de calle de sentido único entre cruces; una de doble sentido son dos. */
 export interface RoadNet {
   nodes: readonly Vec2[];
-  links: readonly { from: number; to: number; /** Velocidad en m/s. */ speed?: number; /** Solo pasa el autobús. */ bus?: boolean }[];
+  links: readonly { from: number; to: number; /** Velocidad en m/s. */ speed?: number; /** Solo pasa el autobús. */ bus?: boolean; /** Metros del eje de la calle al carril, a la derecha: en doble sentido cada cual va por el suyo. */ side?: number }[];
 }
+
+/** Lo que se calcula una vez de cada red. */
+interface Lanes {
+  ends: readonly (readonly [Vec2, Vec2])[];
+  length: Float64Array;
+  /** Tramos que salen de cada nudo y que llegan a él. */
+  out: readonly (readonly number[])[];
+  into: readonly (readonly number[])[];
+  /** El mismo tramo en sentido contrario, o −1. */
+  back: Int32Array;
+}
+const known = new WeakMap<RoadNet, Lanes>();
+
+function lanesOf(net: RoadNet): Lanes {
+  let lanes = known.get(net);
+  if (!lanes) {
+    const ends = net.links.map(({ from, to, side = 0 }): readonly [Vec2, Vec2] => {
+      const [a, b] = [net.nodes[from]!, net.nodes[to]!];
+      if (!side) return [a, b];
+      const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const [ox, oz] = [(-(b.z - a.z) / length) * side, ((b.x - a.x) / length) * side];
+      return [{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }];
+    });
+    const out: number[][] = net.nodes.map(() => []);
+    const into: number[][] = net.nodes.map(() => []);
+    net.links.forEach((l, i) => {
+      out[l.from]!.push(i);
+      into[l.to]!.push(i);
+    });
+    const back = Int32Array.from(net.links, (l) => out[l.to]!.find((i) => net.links[i]!.to === l.from) ?? -1);
+    lanes = { ends, out, into, back, length: Float64Array.from(ends, ([a, b]) => Math.hypot(b.x - a.x, b.z - a.z)) };
+    known.set(net, lanes);
+  }
+  return lanes;
+}
+
+/** Principio y final de un tramo por el carril que le toca. */
+export const laneEnds = (net: RoadNet, link: number): readonly [Vec2, Vec2] => lanesOf(net).ends[link]!;
+
+/** Tramo de la misma calle en sentido contrario, o −1. */
+export const reverseOf = (net: RoadNet, link: number): number => lanesOf(net).back[link]!;
+
+/** Separación al eje con la que ya se cruzan dos coches. */
+const PASSING_M = 1;
+
+/** Calle de doble sentido en la que solo cabe uno. */
+export const narrow = (net: RoadNet, link: number): boolean => (net.links[link]!.side ?? 0) < PASSING_M && reverseOf(net, link) >= 0;
 
 /** Punto de la calzada más cercano a un sitio. */
 export interface OnRoad extends Vec2 {
@@ -16,9 +63,8 @@ export interface OnRoad extends Vec2 {
 
 export function nearestOnRoad(net: RoadNet, at: Vec2): OnRoad {
   let best: OnRoad = { x: at.x, z: at.z, link: 0, along: 0, off: Infinity };
-  net.links.forEach(({ from, to }, link) => {
-    const a = net.nodes[from]!;
-    const b = net.nodes[to]!;
+  net.links.forEach((_, link) => {
+    const [a, b] = laneEnds(net, link);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const along = Math.min(length, Math.max(0, ((at.x - a.x) * (b.x - a.x) + (at.z - a.z) * (b.z - a.z)) / length));
     const x = a.x + ((b.x - a.x) * along) / length;
@@ -32,22 +78,24 @@ export function nearestOnRoad(net: RoadNet, at: Vec2): OnRoad {
 /** Metros antes y después de un cruce en los que se traza la curva. */
 const ROUNDING = 5.5;
 
-/** Recorrido de un coche: el tramo en el que está y los que vienen después. */
-/** Largo de cada tramo, medido una vez. */
-const lengths = new WeakMap<RoadNet, Float64Array>();
-
-function lengthsOf(net: RoadNet): Float64Array {
-  let list = lengths.get(net);
-  if (!list) {
-    list = Float64Array.from(net.links, (l) => Math.hypot(net.nodes[l.to]!.x - net.nodes[l.from]!.x, net.nodes[l.to]!.z - net.nodes[l.from]!.z));
-    lengths.set(net, list);
-  }
-  return list;
-}
-
 /** Metros de recorrido que se conocen como poco: en una glorieta tres tramos no llegan a nada. */
 const AHEAD_M = 26;
 
+/** Donde se cruzan dos carriles, para trazar la curva; si van casi en línea, a medio camino. */
+function corner([a, b]: readonly [Vec2, Vec2], [c, d]: readonly [Vec2, Vec2], reach: number): Vec2 {
+  const middle = { x: (b.x + c.x) / 2, z: (b.z + c.z) / 2 };
+  if (Math.hypot(b.x - c.x, b.z - c.z) < 0.01) return b;
+  const [l0, l1] = [Math.hypot(b.x - a.x, b.z - a.z), Math.hypot(d.x - c.x, d.z - c.z)];
+  const [ux, uz, vx, vz] = [(b.x - a.x) / l0, (b.z - a.z) / l0, (d.x - c.x) / l1, (d.z - c.z) / l1];
+  const cross = ux * vz - uz * vx;
+  if (Math.abs(cross) < 0.15) return middle;
+  const t = ((c.x - b.x) * vz - (c.z - b.z) * vx) / cross;
+  const s = ((c.x - b.x) * uz - (c.z - b.z) * ux) / cross;
+  // Solo si cae entre el final de uno y el principio del otro, o cerca.
+  return t > -reach && t < 8 && s < reach && s > -8 ? { x: b.x + ux * t, z: b.z + uz * t } : middle;
+}
+
+/** Recorrido de un coche: el tramo en el que está y los que vienen después. */
 export class Route {
   /** Tramos por delante; el primero es el actual. */
   private links: number[];
@@ -60,12 +108,14 @@ export class Route {
   /** Adónde va; sin destino, en cada cruce decide al azar. */
   private target: OnRoad | null = null;
 
+  private readonly lanes: Lanes;
   private readonly long: Float64Array;
   private readonly plan: number[] | null;
 
   /** `plan` son los tramos que siguen, por orden: el recorrido de una línea. Sin él, decide en cada cruce. */
   constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number, plan?: readonly number[]) {
-    this.long = lengthsOf(net);
+    this.lanes = lanesOf(net);
+    this.long = this.lanes.length;
     this.links = [link];
     this.plan = plan ? [...plan] : null;
     this.extend();
@@ -80,8 +130,12 @@ export class Route {
   }
 
   private ends(link: number): readonly [Vec2, Vec2] {
-    const { from, to } = this.net.links[link]!;
-    return [this.net.nodes[from]!, this.net.nodes[to]!];
+    return this.lanes.ends[link]!;
+  }
+
+  /** El tramo que viene después, si ya se sabe. */
+  get next(): number | undefined {
+    return this.links[1];
   }
 
   length(link = this.link): number {
@@ -102,7 +156,7 @@ export class Route {
     }
     while (this.links.length < 3 || (this.links.length < 8 && this.known < AHEAD_M)) {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
-      const exits = this.net.links.flatMap((l, i) => (l.from === last.to && !l.bus ? [i] : []));
+      const exits = this.lanes.out[last.to]!.filter((i) => !this.net.links[i]!.bus);
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
       const from = onward.length > 0 ? onward : exits;
       if (from.length === 0) return;
@@ -112,17 +166,17 @@ export class Route {
 
   /** Salida que antes llega al destino. */
   private shortest(exits: readonly number[], target: OnRoad): number {
-    // Coste de llegar desde el principio de cada tramo, relajando hasta que no mejore.
-    const cost = this.net.links.map((_, i) => (i === target.link ? target.along : Infinity));
-    for (let changed = true; changed;) {
-      changed = false;
-      this.net.links.forEach((l, i) => {
-        const next = Math.min(...this.net.links.flatMap((o, k) => (o.from === l.to ? [cost[k]!] : [])), Infinity) + this.length(i);
-        if (next < cost[i]! - 1e-6) {
-          cost[i] = next;
-          changed = true;
-        }
-      });
+    // Coste de llegar desde el principio de cada tramo, del destino hacia atrás.
+    const cost = new Float64Array(this.net.links.length).fill(Infinity);
+    cost[target.link] = target.along;
+    const queue = [target.link];
+    for (const link of queue) {
+      for (const before of this.lanes.into[this.net.links[link]!.from]!) {
+        const next = cost[link]! + this.long[before]!;
+        if (next >= cost[before]! - 1e-6) continue;
+        cost[before] = next;
+        queue.push(before);
+      }
     }
     return exits.reduce((a, b) => (cost[b]! < cost[a]! ? b : a));
   }
@@ -205,12 +259,13 @@ export class Route {
     if (from && to) {
       const reach = Math.min(ROUNDING, this.length(from) / 2, this.length(to) / 2);
       if (Math.abs(past) < reach) {
-        const [a, node] = this.ends(from);
-        const b = this.ends(to)[1];
+        const [a, end] = this.ends(from);
+        const [start, b] = this.ends(to);
+        const node = corner(this.ends(from), this.ends(to), reach);
         const k0 = reach / this.length(from);
         const k1 = reach / this.length(to);
-        const p0 = { x: node.x + (a.x - node.x) * k0, z: node.z + (a.z - node.z) * k0 };
-        const p1 = { x: node.x + (b.x - node.x) * k1, z: node.z + (b.z - node.z) * k1 };
+        const p0 = { x: end.x + (a.x - end.x) * k0, z: end.z + (a.z - end.z) * k0 };
+        const p1 = { x: start.x + (b.x - start.x) * k1, z: start.z + (b.z - start.z) * k1 };
         const t = (past + reach) / (2 * reach);
         const u = 1 - t;
         const tx = (node.x - p0.x) * u + (p1.x - node.x) * t;
