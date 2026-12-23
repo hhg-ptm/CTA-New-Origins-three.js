@@ -109,6 +109,11 @@ describe('Cáceres', () => {
     }
   });
 
+  it('cada dependiente y cada policía tiene su propio número', () => {
+    const ids = CACERES.npcs.map((n) => n.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('recorrer la ciudad no acumula trozos sin fin', () => {
     const place = { x: CACERES.spawn.x, z: CACERES.spawn.z };
     const own = new World(new Materials(), CACERES);

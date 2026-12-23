@@ -128,7 +128,7 @@ export const CACERES: ZoneDef = {
     { id: 5, role: 'police', speed: 1.7, waypoints: [walk(100, 0.5), walk(112, 0.5)] },
     { id: 7, role: 'police', speed: 1.7, waypoints: [{ x: 545, z: -512 }, { x: 574, z: -534 }] },
     { id: 9, role: 'police', speed: 1.7, waypoints: [{ x: 402, z: -374 }, { x: 414, z: -386 }] },
-    { id: 11, role: 'police', speed: 1.7, waypoints: [{ x: 636, z: -478 }, { x: 641, z: -470 }] },
+    { id: 1, role: 'police', speed: 1.7, waypoints: [{ x: 636, z: -478 }, { x: 641, z: -470 }] },
     ...clerks,
   ],
   population: 44,
