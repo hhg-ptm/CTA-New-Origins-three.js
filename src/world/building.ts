@@ -209,7 +209,8 @@ export class Building {
   /** Cerradura de la puerta de calle: para el jugador, no para los vecinos. */
   locked: boolean;
 
-  constructor(mats: Materials, def: BuildingDef) {
+  /** Con `later`, la tienda se monta después, a trozos, con `stock`. */
+  constructor(mats: Materials, def: BuildingDef, later = false) {
     this.mats = mats;
     this.def = def;
     this.X0 = def.x0;
@@ -251,6 +252,7 @@ export class Building {
       this.mesh(this.root, 'rubble', def.w + FACE * 2 + 0.06, def.plinth, def.d + FACE * 2 + 0.06, def.x0 + def.w / 2, -0.09 - def.plinth / 2, def.z0 + def.d / 2, true);
     }
     this.buildShell();
+    if (!later) for (const _ of this.stock());
   }
 
   /** Tramo de una planta a la siguiente. Los de una casa alta van uno encima de otro. */
@@ -283,28 +285,37 @@ export class Building {
       if (floor < (this.look ? 2 : 1)) this.buildSlab(entry, floor);
     }
     const ground = floors[0]!;
-    if (this.look) {
-      this.buildStairs(ground, 0);
-      const hung = this.furnish(ground.furniture, 0);
-      this.wares = hung.map((item) => item.clone());
-      for (const item of hung) this.hangOn(ground, item);
-    }
+    if (this.look) this.buildStairs(ground, 0);
     this.buildShopSign(floors);
     bakeMetricUv(this.root);
     bakeMetricUv(stage);
     this.closed = mergedCopy(stage, paint, new Set(floors.map((f) => f.furniture)));
     this.root.add(this.closed);
     mergeStatic(this.roof, paint);
-    if (this.look) {
-      // Por la luna del escaparate se ve la tienda montada.
-      mergeStatic(ground.furniture, paint);
-      this.floors[0]!.furniture = ground.furniture;
-      this.root.add(ground.furniture);
-    }
     if (this.leaf) {
       mergeStatic(this.leaf.pivot, paint);
       for (const mesh of this.leaf.pivot.children) mesh.castShadow = false;
     }
+    this.showSolid();
+  }
+
+  /** Lo que se ve de la tienda por la luna del escaparate, con lo que cuelga de sus paredes. */
+  *stock(): Generator<void, void, void> {
+    if (!this.look) return;
+    const { furniture } = this.floors[0]!;
+    const hung = this.furnish(furniture, 0);
+    this.wares = hung.map((item) => item.clone());
+    yield;
+    bakeMetricUv(furniture);
+    yield;
+    mergeStatic(furniture, this.mats.paintwork);
+    // Los carteles van con la fachada cerrada: al entrar los llevan los paños que se cortan.
+    const decor = new THREE.Group();
+    decor.add(...hung);
+    bakeMetricUv(decor);
+    mergeStatic(decor, this.mats.paintwork);
+    this.closed.add(decor);
+    this.root.add(furniture);
     this.showSolid();
   }
 

@@ -138,7 +138,8 @@ function offsetPolygon(poly: readonly Vec2[], by: number): Vec2[] {
     };
     const n1 = n(a, p);
     const n2 = n(p, b);
-    const k = by / (1 + n1.x * n2.x + n1.z * n2.z);
+    // En las esquinas muy agudas se recorta: si no, el alero saldría disparado en punta.
+    const k = Math.min(1 / (1 + n1.x * n2.x + n1.z * n2.z), 1.8 / (Math.hypot(n1.x + n2.x, n1.z + n2.z) || 1)) * by;
     return { x: p.x + (n1.x + n2.x) * k, z: p.z + (n1.z + n2.z) * k };
   });
 }
@@ -477,12 +478,12 @@ export function addLamp(parent: THREE.Object3D, mats: Materials, at: Vec2, y: nu
 }
 
 /** Banco de tablas con patas de fundición. */
-export function addBench(parent: THREE.Object3D, mats: Materials, at: Vec2 & { angle: number }, y: number): void {
+export function addBench(parent: THREE.Object3D, mats: Materials, at: Vec2 & { angle: number; iron?: boolean }, y: number): void {
   const group = new THREE.Group();
   group.position.set(at.x, y, at.z);
   group.rotation.y = at.angle;
   const iron = mats.solid(0x2a2d2c, 0.5, 0.55);
-  const wood = mats.timber(0x8a5f38, 0.75);
+  const wood = at.iron ? mats.solid(0x26332d, 0.55, 0.35) : mats.timber(0x8a5f38, 0.75);
   for (let i = 0; i < 4; i += 1) box(group, wood, 1.8, 0.035, 0.09, 0, 0.44, -0.17 + i * 0.115);
   for (let i = 0; i < 3; i += 1) {
     const slat = box(group, wood, 1.8, 0.09, 0.03, 0, 0.58 + i * 0.125, -0.25 - i * 0.035);

@@ -27,6 +27,52 @@ const TOLL = 7;
 /** Celdas alrededor de la meta que se miran para saber si está encerrada. */
 const POCKET = 700;
 
+/** Un camino pedido que se calcula poco a poco. */
+export interface RouteJob {
+  path: Vec2[] | null;
+  done: boolean;
+  /** Ya no interesa. */
+  dropped: boolean;
+  steps: Generator<void, Vec2[] | null, void>;
+}
+
+/** Huecos de la libreta: bastante más de lo que llega a tocar una búsqueda. */
+const SLOTS = 1 << 17;
+
+/**
+ * Lo que apunta una búsqueda de cada celda que toca. Es una tabla pequeña y no
+ * una casilla por cada medio metro de ciudad, que serían decenas de megas.
+ */
+class Notes {
+  readonly cost = new Float32Array(SLOTS);
+  readonly from = new Int32Array(SLOTS);
+  private readonly cell = new Int32Array(SLOTS);
+  private readonly stamp = new Int32Array(SLOTS);
+  private run = 0;
+
+  clear(): void {
+    this.run += 1;
+  }
+
+  private seat(cell: number): number {
+    let i = (Math.imul(cell, 0x9e3779b1) >>> 0) & (SLOTS - 1);
+    while (this.stamp[i] === this.run && this.cell[i] !== cell) i = (i + 1) & (SLOTS - 1);
+    return i;
+  }
+
+  has(cell: number): boolean {
+    return this.stamp[this.seat(cell)] === this.run;
+  }
+
+  /** Hueco de la celda; si no tenía, se le da. */
+  slot(cell: number): number {
+    const i = this.seat(cell);
+    this.stamp[i] = this.run;
+    this.cell[i] = cell;
+    return i;
+  }
+}
+
 /**
  * Caminos a pie por la planta baja en una cuadrícula de medio metro (A*). Las
  * celdas se miran la primera vez que hacen falta y se recuerdan.
@@ -37,10 +83,11 @@ export class PathGrid {
   /** 0 sin mirar, 1 libre, 2 ocupada. */
   private readonly state: Uint8Array;
   private readonly height: Float32Array;
-  private readonly cost: Float32Array;
-  private readonly from: Int32Array;
-  private readonly stamp: Int32Array;
-  private run = 0;
+  private readonly notes = new Notes();
+  private readonly lazyNotes = new Notes();
+  private readonly jobs: RouteJob[] = [];
+  /** Con esto, quien anda pide el camino y sigue a lo suyo hasta que `work` lo tenga. */
+  lazy = false;
   private current: readonly Obstacle[] = [];
   /** Celdas tapadas por los estorbos: valen las que llevan el sello de este reparto. */
   private readonly busy: Int32Array;
@@ -61,9 +108,6 @@ export class PathGrid {
     this.state = new Uint8Array(count);
     this.height = new Float32Array(count);
     this.charge = new Uint8Array(count);
-    this.cost = new Float32Array(count);
-    this.from = new Int32Array(count);
-    this.stamp = new Int32Array(count);
     this.busy = new Int32Array(count);
   }
 
@@ -278,19 +322,19 @@ export class PathGrid {
   }
 
   /** La meta está en un hueco cerrado (un patio, detrás de unas mesas) que no incluye la salida. */
-  private pocketed(goal: number, start: number): boolean {
-    this.run += 1;
+  private pocketed(goal: number, start: number, notes: Notes): boolean {
+    notes.clear();
     const queue = [goal];
-    this.stamp[goal] = this.run;
+    notes.slot(goal);
     for (let head = 0; head < queue.length; head += 1) {
       const cell = queue[head]!;
       if (cell === start || queue.length > POCKET) return false;
       const cx = cell % this.cols;
       for (const step of [cx + 1 < this.cols ? 1 : 0, cx > 0 ? -1 : 0, this.cols, -this.cols]) {
         const next = cell + step;
-        if (step === 0 || next < 0 || next >= this.state.length || this.stamp[next] === this.run) continue;
+        if (step === 0 || next < 0 || next >= this.state.length || notes.has(next)) continue;
         if (!this.free(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
-        this.stamp[next] = this.run;
+        notes.slot(next);
         queue.push(next);
       }
     }
@@ -299,16 +343,48 @@ export class PathGrid {
 
   /** Puntos de paso hasta `to` (sin el de partida), o `null` si no hay camino. `civic` cruza por los pasos si no quedan muy lejos. */
   find(from: Vec2, to: Vec2, civic = false): Vec2[] | null {
-    const start = this.near(from);
-    const goal = this.near(to);
-    if (start < 0 || goal < 0 || this.pocketed(goal, start)) return null;
-    // Si el rodeo es demasiado largo, cruza por donde está.
-    return (civic && this.toll ? this.search(start, goal, true) : null) ?? this.search(start, goal, false);
+    const work = this.route(from, to, civic, this.notes);
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
   }
 
-  private search(start: number, goal: number, civic: boolean): Vec2[] | null {
-    this.run += 1;
-    const { cols, rows, run } = this;
+  /** Lo mismo, sin prisa: `work` lo va haciendo entre fotogramas. */
+  ask(from: Vec2, to: Vec2, civic = false): RouteJob {
+    const job: RouteJob = { path: null, done: false, dropped: false, steps: this.route({ x: from.x, z: from.z }, { x: to.x, z: to.z }, civic, this.lazyNotes) };
+    this.jobs.push(job);
+    return job;
+  }
+
+  /** Avanza los caminos pedidos sin pasar de `budget` ms. */
+  work(budget: number): void {
+    const until = performance.now() + budget;
+    while (this.jobs.length > 0) {
+      const job = this.jobs[0]!;
+      const step = job.dropped ? null : job.steps.next();
+      if (!step || step.done) {
+        job.path = step?.value ?? null;
+        job.done = true;
+        this.jobs.shift();
+      }
+      if (performance.now() >= until) return;
+    }
+  }
+
+  private *route(from: Vec2, to: Vec2, civic: boolean, notes: Notes): Generator<void, Vec2[] | null, void> {
+    const start = this.near(from);
+    const goal = this.near(to);
+    if (start < 0 || goal < 0 || this.pocketed(goal, start, notes)) return null;
+    yield;
+    // Si el rodeo es demasiado largo, cruza por donde está.
+    return (civic && this.toll ? yield* this.search(start, goal, true, notes) : null) ?? (yield* this.search(start, goal, false, notes));
+  }
+
+  private *search(start: number, goal: number, civic: boolean, notes: Notes): Generator<void, Vec2[] | null, void> {
+    notes.clear();
+    const { cols, rows } = this;
+    const { cost, from } = notes;
     const guess = (c: number): number => {
       const dx = Math.abs((c % cols) - (goal % cols));
       const dz = Math.abs(Math.floor(c / cols) - Math.floor(goal / cols));
@@ -339,21 +415,23 @@ export class PathGrid {
       }
       return top;
     };
-    this.stamp[start] = run;
-    this.cost[start] = 0;
-    this.from[start] = -1;
+    const first = notes.slot(start);
+    cost[first] = 0;
+    from[first] = -1;
     push(start, guess(start));
     for (let visits = 0; heap.length > 0 && visits < MAX_VISITS;) {
       const { rank } = heap[0]!;
       const cell = pop();
       // Quedó anticuada: ya se encontró un camino más corto hasta ella.
-      if (rank > this.cost[cell]! + guess(cell) + 1e-3) continue;
+      if (rank > cost[notes.slot(cell)]! + guess(cell) + 1e-3) continue;
       visits += 1;
+      if (visits % 48 === 0) yield;
       if (cell === goal) {
         const points: Vec2[] = [];
-        for (let c = cell; c !== start && c >= 0; c = this.from[c]!) points.push({ x: this.x(c), z: this.z(c) });
+        for (let c = cell; c !== start && c >= 0; c = from[notes.slot(c)]!) points.push({ x: this.x(c), z: this.z(c) });
         return points.reverse();
       }
+      const spent = cost[notes.slot(cell)]!;
       const cx = cell % cols;
       const cz = Math.floor(cell / cols);
       for (let dz = -1; dz <= 1; dz += 1) {
@@ -363,12 +441,13 @@ export class PathGrid {
           if (!this.free(next) || Math.abs(this.height[next]! - this.height[cell]!) > MAX_CLIMB) continue;
           // En diagonal no se recortan esquinas.
           if (dx !== 0 && dz !== 0 && (!this.free(cell + dx) || !this.free(cell + dz * cols))) continue;
-          const cost = this.cost[cell]! + (dx !== 0 && dz !== 0 ? 1.414 : 1) * (civic && this.tolled(next) ? TOLL : 1);
-          if (this.stamp[next] === run && cost >= this.cost[next]!) continue;
-          this.stamp[next] = run;
-          this.cost[next] = cost;
-          this.from[next] = cell;
-          push(next, cost + guess(next));
+          const total = spent + (dx !== 0 && dz !== 0 ? 1.414 : 1) * (civic && this.tolled(next) ? TOLL : 1);
+          const known = notes.has(next);
+          const at = notes.slot(next);
+          if (known && total >= cost[at]!) continue;
+          cost[at] = total;
+          from[at] = cell;
+          push(next, total + guess(next));
         }
       }
     }
@@ -393,6 +472,8 @@ export class Walker {
   private stalls = 0;
   /** Punto despejado al que ir antes de seguir. */
   private detour: Vec2 | null = null;
+  private job: RouteJob | null = null;
+  private jobTo: Vec2 = { x: 0, z: 0 };
   /** No hay forma de llegar. */
   lost = false;
   /** Sin prisa: cruza por los pasos de peatones. */
@@ -406,11 +487,30 @@ export class Walker {
 
   reset(): void {
     this.path = [];
+    this.drop();
     this.wait = 0;
     this.goalX = this.goalZ = this.markX = this.markZ = NaN;
     this.idle = this.stalls = 0;
     this.detour = null;
     this.lost = false;
+  }
+
+  private drop(): void {
+    if (this.job) this.job.dropped = true;
+    this.job = null;
+  }
+
+  /** Recoge el camino pedido, si ya está. Mientras se hacía ha seguido andando: se salta lo que queda atrás. */
+  private collect(from: Vec2): void {
+    const { job } = this;
+    if (!job?.done) return;
+    this.job = null;
+    const path = job.path ?? [];
+    this.lost = path.length === 0;
+    let nearest = 0;
+    const off = (p: Vec2): number => Math.hypot(p.x - from.x, p.z - from.z);
+    for (let i = 1; i < Math.min(path.length, 24); i += 1) if (off(path[i]!) < off(path[nearest]!)) nearest = i;
+    this.path = path.slice(nearest);
   }
 
   /** Lleva la cuenta de lo que avanza; true si acaba de engancharse. */
@@ -434,12 +534,17 @@ export class Walker {
   /** Siguiente punto hacia el que caminar. `search` deja (o no) buscar camino ahora. */
   next(grid: PathGrid, from: Vec2, to: Vec2, dt: number, every = 0.8, search: () => boolean = () => true): Vec2 | null {
     this.wait -= dt;
-    if (this.stalled(from, dt)) {
+    this.collect(from);
+    if (this.job && Math.hypot(to.x - this.jobTo.x, to.z - this.jobTo.z) > 3) this.drop();
+    // Esperar a que esté el camino no es engancharse.
+    if (this.job && this.path.length === 0) this.hold();
+    else if (this.stalled(from, dt)) {
       this.wait = 0;
       this.detour = grid.refuge(from);
       if (this.stalls >= STALLS) {
         this.stalls = 0;
         this.lost = true;
+        this.drop();
         this.path = [];
         this.wait = every;
         this.goalX = to.x;
@@ -452,14 +557,21 @@ export class Walker {
       this.detour = null;
     }
     const moved = Math.hypot(to.x - this.goalX, to.z - this.goalZ);
-    if (this.wait <= 0 || !(moved <= 3)) {
+    if (!this.job && (this.wait <= 0 || !(moved <= 3))) {
       if (grid.straight(from, to) && (!this.civic || grid.proper(from, to))) {
         this.path = [{ x: to.x, z: to.z }];
         this.lost = false;
       } else if (search()) {
-        const found = grid.find(from, to, this.civic);
-        this.lost = !found || found.length === 0;
-        this.path = found ?? [];
+        if (grid.lazy) {
+          this.job = grid.ask(from, to, this.civic);
+          this.jobTo = { x: to.x, z: to.z };
+          // A otro sitio: el camino viejo ya no vale.
+          if (!(moved <= 3)) this.path = [];
+        } else {
+          const found = grid.find(from, to, this.civic);
+          this.lost = !found || found.length === 0;
+          this.path = found ?? [];
+        }
       } else return this.path[0] ?? null;
       this.wait = every;
       this.goalX = to.x;

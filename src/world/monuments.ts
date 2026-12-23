@@ -388,8 +388,80 @@ function pilar(s: Sculpture, mats: Materials): void {
   }
 }
 
+/** Arco del Cristo: puerta romana bajo una casa de tapial, con la hornacina encima. */
+function cristo(s: Sculpture, mats: Materials): void {
+  const wall = mats.plasterTinted(0xb99a78);
+  const stone = mats.surface('ashlar');
+  const [half, deep, top] = [4.4, 5.8, 7.2];
+  const face = new THREE.Shape();
+  face.moveTo(-half, -1.5);
+  face.lineTo(-half, top);
+  face.lineTo(half, top);
+  face.lineTo(half, -1.5);
+  face.lineTo(1.75, -1.5);
+  face.lineTo(1.75, 2.2);
+  face.absarc(0, 2.2, 1.75, 0, Math.PI, false);
+  face.lineTo(-1.75, -1.5);
+  s.add(new THREE.ExtrudeGeometry(face, { depth: deep, bevelEnabled: false, curveSegments: 20 }), wall, 0, 0, -deep / 2);
+  const band = new THREE.Shape();
+  band.absarc(0, 2.2, 2.35, 0, Math.PI, false);
+  band.absarc(0, 2.2, 1.72, Math.PI, 0, true);
+  band.closePath();
+  s.add(new THREE.ExtrudeGeometry(band, { depth: deep + 0.12, bevelEnabled: false, curveSegments: 20 }), stone, 0, 0, -deep / 2 - 0.06);
+  for (const x of [-2.02, 2.02]) s.box(stone, 0.6, 3.7, deep + 0.12, x, -1.5, 0);
+  // Tejado a dos aguas.
+  const roof = new THREE.Shape([new THREE.Vector2(-deep / 2 - 0.35, 0), new THREE.Vector2(deep / 2 + 0.35, 0), new THREE.Vector2(0, 1.5)]);
+  s.add(new THREE.ExtrudeGeometry(roof, { depth: half * 2 + 0.5, bevelEnabled: false }), mats.surface('oldRoof'), -half - 0.25, top, 0, [0, Math.PI / 2, 0]);
+  const dark = mats.solid(0x23262a, 0.6);
+  for (const side of [-1, 1]) {
+    const z = side * (deep / 2);
+    s.box(mats.surface('granite'), 1.3, 1.9, 0.2, 0, 4.75, z);
+    s.box(dark, 0.9, 1.45, 0.24, 0, 4.95, z);
+    s.box(mats.solid(0xc9a06a, 0.8), 0.12, 1, 0.3, 0, 5.1, z);
+    s.box(mats.solid(0xc9a06a, 0.8), 0.6, 0.12, 0.3, 0, 5.65, z);
+    s.box(mats.surface('granite'), 0.85, 1.1, 0.1, 2.9, 5.1, z);
+    s.box(dark, 0.6, 0.85, 0.14, 2.9, 5.22, z);
+  }
+}
+
+/** San Pedro de Alcántara, de bronce, en la esquina de la concatedral. */
+function alcantara(s: Sculpture, mats: Materials): void {
+  const bronze = mats.solid(0x4a4036, 0.45, 0.55);
+  s.box(mats.surface('granite'), 1.2, 0.5, 1.2, 0, 0, 0);
+  s.box(mats.surface('granite'), 0.9, 0.7, 0.9, 0, 0.5, 0);
+  s.lathe(bronze, [[0.46, 0], [0.38, 0.5], [0.31, 1.2], [0.33, 1.75], [0.36, 1.95], [0.14, 2.15], [0.1, 2.25]], 0, 1.2, 0, 14);
+  s.add(new THREE.SphereGeometry(0.17, 14, 10), bronze, 0, 3.58, 0.08).scale.set(0.85, 1.15, 1);
+  s.limb(bronze, [0.33, 3, 0], [0.32, 2.5, 0.28], 0.11, 0.09);
+  s.limb(bronze, [-0.33, 3, 0], [-0.3, 2.5, 0.28], 0.11, 0.09);
+  s.box(bronze, 0.3, 1.5, 0.07, 0, 1.6, 0.36);
+  s.limb(bronze, [0.18, 2.3, 0.4], [0.2, 1.5, 0.44], 0.02, 0.02);
+}
+
+/** San Jorge a caballo alanceando al dragón, sobre su repisa. */
+function sanjorge(s: Sculpture, mats: Materials): void {
+  const bronze = mats.solid(0x3f423f, 0.42, 0.55);
+  s.box(mats.surface('granite'), 1.1, 1.1, 3, 0, 0, 0);
+  s.add(new THREE.SphereGeometry(0.42, 16, 12), bronze, 0, 2.35, -0.1, [-0.45, 0, 0]).scale.set(0.8, 0.95, 1.75);
+  s.limb(bronze, [0, 2.7, 0.45], [0, 3.35, 0.85], 0.27, 0.17);
+  s.limb(bronze, [0, 3.38, 0.82], [0, 3.05, 1.25], 0.16, 0.09);
+  s.limb(bronze, [0, 2.1, -0.75], [0, 1.45, -1.25], 0.09, 0.03);
+  for (const x of [-0.18, 0.18]) {
+    s.limb(bronze, [x, 2, -0.6], [x, 1.1, -0.65], 0.15, 0.07);
+    s.limb(bronze, [x, 2.45, 0.6], [x, 2.15, 1.05 + x], 0.13, 0.08);
+    s.limb(bronze, [x, 2.15, 1.05 + x], [x, 1.75, 0.95 + x], 0.07, 0.06);
+  }
+  s.limb(bronze, [0, 2.75, -0.1], [0, 3.35, -0.05], 0.2, 0.21);
+  s.add(new THREE.SphereGeometry(0.15, 12, 10), bronze, 0, 3.68, -0.03);
+  s.lathe(bronze, [[0.18, 0], [0.13, 0.12], [0, 0.22]], 0, 3.72, -0.03, 10);
+  s.limb(bronze, [0.22, 3.3, 0], [0.3, 3.35, 0.35], 0.08, 0.06);
+  s.limb(bronze, [0.3, 3.9, -0.1], [0.12, 1.35, 1.25], 0.025, 0.02);
+  // El dragón, a los pies.
+  s.limb(bronze, [0, 1.25, 0.2], [0.05, 1.3, 1], 0.16, 0.13);
+  s.limb(bronze, [0.05, 1.3, 1], [0.05, 1.55, 1.35], 0.11, 0.07);
+}
+
 const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number) => void> = {
-  cruz, estatua, busto, jinete, luminosa, templete, floristeria, arco, letras, genio, leoncia, nazareno, pilar,
+  cruz, estatua, busto, jinete, luminosa, templete, floristeria, arco, letras, genio, leoncia, nazareno, pilar, cristo, alcantara, sanjorge,
   cisnes: (s, mats, r) => tazas(s, mats, r, true),
   tritones: (s, mats, r) => tazas(s, mats, r, false),
 };
@@ -407,6 +479,12 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
       const [c, n] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
       return [-3.62, 3.62].map((off) => ({ poly: rectPolygon(def.x + c * off, def.z - n * off, 1.15, 2.2, def.angle), top: y + 8 }));
     }
+    case 'cristo': {
+      const [c, n] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
+      return [-3.1, 3.1].map((off) => ({ poly: rectPolygon(def.x + c * off, def.z - n * off, 2.65, 5.9, def.angle), top: y + 7 }));
+    }
+    case 'alcantara': return [{ poly: rectPolygon(def.x, def.z, 1.2, 1.2, def.angle), top: y + 3 }];
+    case 'sanjorge': return [{ poly: rectPolygon(def.x, def.z, 1.1, 3, def.angle), top: y + 3 }];
     case 'letras': return [{ poly: rectPolygon(def.x, def.z, 8.6, 1.14, def.angle), top: y + 1.12 }];
     case 'pilar': return [{ poly: rectPolygon(def.x, def.z, 2.9, 1.9, def.angle), top: y + 2.1 }];
     case 'genio': return [{ poly: rectPolygon(def.x, def.z, 1.5, 1.5, def.angle), top: y + 3 }];

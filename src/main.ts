@@ -2683,6 +2683,7 @@ function step(dt: number, now: number): void {
     }
   }
   world.prefetch(px, pz, vehicle.occupied || myBus ? 5 : 2.5);
+  paths.work(1.5);
   moveLamps(px, pz);
   paths.obstacles = fleet.filter(carStopped);
   const moving = fleet.filter((car) => !carStopped(car));
@@ -3256,6 +3257,9 @@ async function start(): Promise<void> {
   draw();
   await breathe();
   clock.last = performance.now();
+  // A partir de aquí, nada de trabajos largos de una vez.
+  paths.lazy = true;
+  npcView.patience = 3;
   requestAnimationFrame(frame);
   loading.done();
   firstSteps();

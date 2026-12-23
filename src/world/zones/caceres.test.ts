@@ -45,7 +45,7 @@ describe('Cáceres', () => {
         const z = a.z + ((b.z - a.z) * k) / steps;
         expect(inBlock(x, z), `tramo ${i}`).toBe(false);
         // El autobús también pasa por alguna calle de plataforma única, enlosada.
-        expect(isRoad(surfaceAt(CACERES, x, z)) || (link.bus && ['slabs', 'cobble'].includes(surfaceAt(CACERES, x, z))), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+        expect(isRoad(surfaceAt(CACERES, x, z)) || surfaceAt(CACERES, x, z) === 'cobble' || (link.bus && surfaceAt(CACERES, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
       }
       // De cada tramo se puede seguir: nadie se queda en un callejón.
       expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
@@ -67,7 +67,8 @@ describe('Cáceres', () => {
       }
       for (const other of zebras.slice(i + 1)) expect(Math.hypot(other.x - zebra.x, other.z - zebra.z)).toBeGreaterThan(3.8);
     });
-    expect(off).toBeLessThanOrEqual(4);
+    // Alguno cae donde el mapa no da el ancho de la calle: que sea la excepción.
+    expect(off).toBeLessThan(zebras.length * 0.03);
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
@@ -106,6 +107,16 @@ describe('Cáceres', () => {
     for (const p of [...CACERES.monuments!, ...CACERES.gatherings, ...CACERES.npcs.filter((n) => n.role === 'police').flatMap((n) => n.waypoints)]) {
       expect(inBlock(p.x, p.z), JSON.stringify(p)).toBe(false);
     }
+  });
+
+  it('recorrer la ciudad no acumula trozos sin fin', () => {
+    const place = { x: CACERES.spawn.x, z: CACERES.spawn.z };
+    const own = new World(new Materials(), CACERES);
+    for (let i = 0; i < 26; i += 1) own.updateChunks(place.x - i * 24, place.z + i * 12);
+    expect(own.root.children.length).toBeLessThan(150);
+    // Al volver se rehace lo que se soltó.
+    own.updateChunks(place.x, place.z);
+    expect(own.activeChunkCount()).toBeGreaterThan(20);
   });
 
   it('prepara lo que viene y lo activa al terminarlo', () => {

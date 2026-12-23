@@ -82,7 +82,10 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
 
   const buildings: Building[] = [];
   for (const d of zone.buildings.filter((b) => mine({ x: b.x0 + b.w / 2, z: b.z0 + b.d / 2 }))) {
-    buildings.push(new Building(mats, d));
+    const building = new Building(mats, d, true);
+    buildings.push(building);
+    yield;
+    yield* building.stock();
     yield;
   }
   const occluders: (Block | Arcade | Tree)[] = [];
@@ -151,6 +154,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const item of occluders) solids.push(...item.solids);
   yield;
   bakeMetricUv(statics);
+  yield;
   mergeStatic(statics, mats.paintwork);
   root.add(statics);
   yield;

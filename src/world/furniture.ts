@@ -277,7 +277,7 @@ function buildDiningSet(g: THREE.Group, mats: Materials, woodColor: number): voi
   box(g, 0.4, 0.006, 0.6, 0, 0.774, 0, mats.cloth(0xc9d2c4));
   lathe(g, mats.solid(0xe6dfce, 0.3), [[0, 0], [0.06, 0], [0.15, 0.07], [0.14, 0.075], [0.05, 0.015], [0, 0.015]], 0, 0.777, 0);
   for (const [x, z, color] of [[-0.04, 0.02, 0xe08a24], [0.05, -0.02, 0xe08a24], [0.0, 0.06, 0xb9402f]] as const) {
-    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.042, 14, 10), mats.solid(color, 0.5));
+    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), mats.solid(color, 0.5));
     fruit.position.set(x, 0.845, z);
     g.add(fruit);
   }
