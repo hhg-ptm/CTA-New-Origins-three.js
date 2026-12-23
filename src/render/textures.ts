@@ -243,11 +243,19 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: mix3(hex(0x7d705c), c, joint), h: joint * 0.6 + fine[i]! * 0.12 + hash(b.id, 4) * 0.12 - line * 0.2 };
   });
 
-  const paving = paint(3, 2, (u, v, i) => {
-    const b = bond(u, v, 3, 6, 6, 31, 0);
-    const joint = step(0.002, 0.012, b.edge);
-    const c = scale3(stone(i, hex(0xb9ad9a), 0.15), 0.9 + hash(b.id, 6) * 0.14);
-    return { c: mix3(hex(0x7a6f60), c, joint), h: joint * 0.5 + fine[i]! * 0.15 };
+  // Loseta hidráulica de cuatro pastillas, la de casi todas las aceras: gris claro y de 40 cm.
+  const paving = paint(3.2, 2, (u, v, i) => {
+    const n = 8;
+    const [x, y] = [u * n, v * n];
+    const [lx, ly] = [x - Math.floor(x), y - Math.floor(y)];
+    const id = Math.floor(y) * 31 + Math.floor(x);
+    const joint = step(0.002, 0.009, Math.min(lx, 1 - lx, ly, 1 - ly) * (3.2 / n));
+    const groove = step(0.002, 0.012, Math.min(Math.abs(lx - 0.5), Math.abs(ly - 0.5)) * (3.2 / n));
+    // Alguna suelta es de otra partida, y todas tienen años de pisadas.
+    const batch = hash(id, 9) > 0.93 ? 0.86 : 1;
+    let c = scale3(mix3(hex(0xb3aca0), hex(0xc0b8aa), hash(id, 6)), (0.86 + soft[i]! * 0.22 + (fine[i]! - 0.5) * 0.1 + (speck[i]! - 0.5) * 0.08) * batch);
+    c = mix3(c, hex(0x837a6d), step(0.56, 0.74, mid[i]!) * 0.22);
+    return { c: mix3(hex(0x736c61), scale3(c, 0.9 + 0.1 * groove), joint), h: joint * 0.5 + groove * 0.3 + fine[i]! * 0.12 };
   });
 
   const setts = paint(2, 3, (u, v, i) => {
@@ -302,17 +310,23 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
   // Tejado de teja árabe visto entero: canales y cobijas en hiladas. `v` baja por el faldón.
   const teja = paint(2.4, 5, (u, v, i) => {
     const x = u * 10;
-    const y = v * 6 + (hash(Math.floor(x), 12) - 0.5) * 0.16;
-    const lx = x - Math.floor(x);
+    const column = Math.floor(x);
+    const y = v * 6 + (hash(column, 12) - 0.5) * 0.16;
+    const lx = x - column;
     const ly = y - Math.floor(y);
     const cover = Math.sin(lx * Math.PI);
-    const id = (Math.floor(y) % 6) * 10 + Math.floor(x);
-    const lap = step(0, 0.09, ly);
-    let c = mix3(hex(0x9c6449), hex(0xb98c6a), hash(id, 5));
-    c = mix3(c, hex(0xcdb292), step(0.72, 0.9, hash(id, 9)) * 0.55);
-    c = mix3(c, hex(0x77704f), step(0.52, 0.72, mid[i]!) * 0.45);
-    c = scale3(c, (0.42 + 0.58 * step(0.05, 0.55, cover)) * (0.6 + 0.4 * lap) * (0.84 + fine[i]! * 0.3));
-    return { c, h: cover * 0.9 + (1 - ly) * 0.25 };
+    const id = (((Math.floor(y) % 6) + 6) % 6) * 10 + column;
+    // Cada teja tapa el arranque de la siguiente y le echa su sombra.
+    const lap = step(0, 0.13, ly);
+    const lip = step(0.86, 0.97, ly) * (1 - step(0.985, 1, ly));
+    let c = mix3(hex(0xb06c4c), hex(0xd49e78), hash(id, 5));
+    c = mix3(c, hex(0xe6c096), step(0.7, 0.88, hash(id, 9)) * 0.6);
+    c = mix3(c, hex(0x85573f), step(0.84, 0.95, hash(id, 17)) * 0.55);
+    // Líquenes en lo alto de la teja y verdín en las canales.
+    c = mix3(c, hex(0x8c8562), step(0.54, 0.7, mid[i]!) * 0.38);
+    c = mix3(c, hex(0xc9bf9c), step(0.66, 0.74, fine[i]!) * step(0.4, 0.6, soft[i]!) * 0.4);
+    c = scale3(c, (0.36 + 0.64 * step(0.05, 0.6, cover)) * (0.5 + 0.5 * lap) * (1 + lip * 0.14) * (0.84 + fine[i]! * 0.3));
+    return { c, h: cover * 0.8 + ly * 0.4 * step(0.1, 0.5, cover) };
   });
 
   const grain = paint(1.6, 0.8, (_u, _v, i) => {

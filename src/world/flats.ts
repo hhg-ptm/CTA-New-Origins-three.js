@@ -229,12 +229,12 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
     }
     // Remate: cornisa y peto de la azotea.
     quads.box(trim, -0.08, len + 0.08, def.y1 - 0.12, def.y1 + 0.1, 0.22);
-    quads.box(wall, 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
+    if (!flats.clay) quads.box(wall, 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
     // Bajante.
     if (len > 6 && !flats.civic) quads.box(mats.solid(0x8a877f, 0.55, 0.35), len - 0.24, len - 0.14, from === 0 ? foot(len - 0.3, len).high + 0.2 : floorY(from), def.y1 - 0.12, 0.12);
   });
   const front = def.poly.map((_, i) => edgeFrame(def.poly, i)).reduce((p, q) => (q.len > p.len ? q : p));
-  dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life);
+  if (!flats.clay) dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life);
   quads.build(body);
 }
 

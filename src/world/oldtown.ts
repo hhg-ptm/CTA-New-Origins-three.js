@@ -1,7 +1,7 @@
 import { notePortal } from './portals';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
-import { rectPolygon, type Vec2 } from '../core/geom';
+import { pointInPolygon, rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { Quads } from './quads';
@@ -40,7 +40,7 @@ export function oldWall(mats: Materials, def: BlockDef, style: OldStyle): THREE.
 }
 
 /** Las torres y la muralla se rematan con almenas; lo demás, con teja. */
-export const pitched = (style: OldStyle): boolean => style !== 'tower' && style !== 'rampart' && style !== 'belfry' && style !== 'theatre';
+export const pitched = ({ style, clay }: FlatsDef): boolean => (style ? style !== 'tower' && style !== 'rampart' && style !== 'belfry' && style !== 'theatre' : clay !== undefined);
 
 // -------------------------------------------------------------------- tejados
 
@@ -101,14 +101,139 @@ function sheet(material: THREE.Material, positions: number[], uvs: number[]): TH
   return new THREE.Mesh(geometry, material);
 }
 
-/** Tejado a dos aguas sobre cualquier huella: faldones de teja y hastiales hasta donde lleguen. */
 /** Cumbrera de la cubierta sobre el arranque `y`, y su altura en cada punto. */
 export function roofOver(poly: readonly Vec2[], y: number): { ridge: number; at: (p: Vec2) => number } {
   const roof = pitchOf(poly);
   return { ridge: y + roof.half * roof.slope, at: (p) => y + Math.max(-0.15, (roof.half - Math.abs(across(roof, p))) * roof.slope) };
 }
 
-export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], y: number, wall: THREE.Material): void {
+/** Tejados de distinta edad: el normal, el soleado y el viejo. */
+const ROOFS = ['darkRoof', 'oldRoof', 'newRoof'] as const;
+/** Ancho de una hilada de tejas y largo de lo que asoma de cada una: los mismos que lleva dibujados la textura. */
+const ROW = 0.24;
+const TILE = 0.4;
+/** Media sección de una cobija: separación del eje, altura y normal. */
+const COVER = [[-0.095, 0, -0.9, 0.44], [-0.05, 0.062, -0.45, 0.89], [0.05, 0.062, 0.45, 0.89], [0.095, 0, 0.9, 0.44]] as const;
+
+/** Tramos de la recta `axis = at` que caen dentro de un recinto. */
+function chords(poly: readonly (readonly [number, number])[], axis: 0 | 1, at: number): [number, number][] {
+  const cuts: number[] = [];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length]!;
+    if (p[axis] > at !== q[axis] > at) cuts.push(p[1 - axis]! + ((at - p[axis]) * (q[1 - axis]! - p[1 - axis]!)) / (q[axis] - p[axis]));
+  });
+  cuts.sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  for (let k = 0; k + 1 < cuts.length; k += 2) out.push([cuts[k]!, cuts[k + 1]!]);
+  return out;
+}
+
+/** Lo que da bulto al tejado: hiladas de cobijas, cumbrera, alero con su canto y chimenea. */
+function reliefRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], roof: Pitch, height: (p: Vec2) => number, clay: THREE.Material, wall: THREE.MeshStandardMaterial, seed: number): void {
+  const { c, u, slope } = roof;
+  const run = Math.hypot(1, slope);
+  const spot = (s: number, t: number): Vec2 => ({ x: c.x + u.x * s - u.z * t, z: c.z + u.z * s + u.x * t });
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  /** `n` va en los ejes del tejado: a lo largo, arriba y hacia el alero. */
+  const put = (s: number, y: number, t: number, n: readonly [number, number, number], a: number, b: number): void => {
+    const p = spot(s, t);
+    position.push(p.x, y, p.z);
+    normal.push(u.x * n[0] - u.z * n[2], n[1], u.z * n[0] + u.x * n[2]);
+    uv.push(a, b);
+  };
+  const plan = eaves.map((p) => [(p.x - c.x) * u.x + (p.z - c.z) * u.z, across(roof, p)] as const);
+  const [s0, s1] = [Math.min(...plan.map((p) => p[0])), Math.max(...plan.map((p) => p[0]))];
+  for (let row = Math.ceil(s0 / ROW - 0.2); (row + 0.8) * ROW < s1; row += 1) {
+    const s = (row + 0.5) * ROW;
+    for (const [low, high] of chords(plan, 0, s)) for (const sign of [1, -1] as const) {
+      const [t0, t1] = [Math.max(0, sign > 0 ? low : -high), sign > 0 ? high : -low];
+      if (t1 - t0 < 0.15) continue;
+      const first = position.length / 3;
+      const end = t1 + 0.04;
+      for (const t of [t0, end]) for (const [side, up, across_, rise] of COVER) put(s + side, height(spot(s, t * sign)) + 0.06 + up, t * sign, [across_, rise / run, (sign * rise * slope) / run], s + side, t * run);
+      for (let k = 0; k < 3; k += 1) {
+        const [a, b] = [first + k, first + k + 4];
+        if (sign > 0) index.push(a, b, a + 1, a + 1, b, b + 1);
+        else index.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+      // La boca de la teja, que es lo que dibuja la onda del alero.
+      const mouth = position.length / 3;
+      for (const [side, up] of COVER) put(s + side, height(spot(s, end * sign)) + 0.06 + up, end * sign, [0, 0, sign], s + side * 0.4, 0.03);
+      if (sign > 0) index.push(mouth, mouth + 3, mouth + 1, mouth + 1, mouth + 3, mouth + 2);
+      else index.push(mouth, mouth + 1, mouth + 3, mouth + 1, mouth + 2, mouth + 3);
+    }
+  }
+  // Cumbrera: tejas a caballo, cada una montada sobre la anterior.
+  const crest = height(c) + 0.05;
+  for (const [a, b] of chords(plan, 1, 0)) for (let s = a, k = 0; s < b - 0.1; s += TILE, k += 1) {
+    const first = position.length / 3;
+    const end = Math.min(b, s + TILE + 0.04);
+    for (const [at, r, lift] of [[s, 0.12, 0], [end, 0.145, 0.025]] as const) for (let i = 0; i <= 4; i += 1) {
+      const angle = (i / 4) * Math.PI;
+      const [side, up] = [Math.cos(angle), Math.sin(angle)];
+      put(at, crest + lift - 0.02 + up * r, side * r * 1.15, [0, up, side], ((k * 7) % 10) * ROW + ROW * (0.2 + 0.15 * i), k * TILE + (at === s ? 0.01 : TILE - 0.01));
+    }
+    for (let i = 0; i < 4; i += 1) index.push(first + i, first + i + 1, first + i + 5, first + i + 1, first + i + 6, first + i + 5);
+  }
+  if (index.length > 0) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geometry.setIndex(index);
+    geometry.userData.metric = true;
+    parent.add(new THREE.Mesh(geometry, clay));
+  }
+  // Canto del alero y su cara de abajo.
+  const edge: number[] = [];
+  const edgeUv: number[] = [];
+  const under: number[] = [];
+  const underUv: number[] = [];
+  eaves.forEach((m, i) => {
+    const j = (i + 1) % eaves.length;
+    const n = eaves[j]!;
+    const [hm, hn] = [height(m), height(n)];
+    const len = Math.hypot(n.x - m.x, n.z - m.z);
+    for (const [v, h, s] of [[n, hn - 0.05, len], [m, hm - 0.05, 0], [m, hm + 0.06, 0], [n, hn - 0.05, len], [m, hm + 0.06, 0], [n, hn + 0.06, len]] as const) {
+      edge.push(v.x, h, v.z);
+      edgeUv.push(s, 0.02);
+    }
+    if (eaves.length !== poly.length) return;
+    const [wm, wn] = [poly[i]!, poly[j]!];
+    for (const v of [m, n, wn, m, wn, wm]) {
+      under.push(v.x, height(v) - 0.05, v.z);
+      underUv.push(v.x, v.z);
+    }
+  });
+  parent.add(sheet(clay, edge, edgeUv));
+  if (under.length > 0) parent.add(sheet(mats.solid(0xd9cfbd, 0.95), under, underUv));
+  // Chimenea de obra con su tejadillo, en un faldón y lejos de los bordes.
+  if (seed % 5 > 2) return;
+  const rnd = mulberry32(seed + 71);
+  const quads = new Quads();
+  const cap = mats.solid(0xb4704f, 0.92);
+  for (let i = 0; i < 6; i += 1) {
+    const at = spot(s0 + (s1 - s0) * (0.2 + rnd() * 0.6), (rnd() < 0.5 ? -1 : 1) * roof.half * (0.15 + rnd() * 0.4));
+    const reach = [[0.6, 0.6], [-0.6, 0.6], [0.6, -0.6], [-0.6, -0.6]] as const;
+    if (!reach.every(([x, z]) => pointInPolygon(at.x + x, at.z + z, poly))) continue;
+    const [low, top] = [height(at) - 0.3, height(at) + 1.15 + rnd() * 0.4];
+    const w = 0.24 + rnd() * 0.16;
+    quads.frame(at, u, { x: -u.z, z: u.x });
+    quads.box(wall, -w, w, low, top, 0.24, -0.24);
+    quads.box(cap, -w - 0.07, w + 0.07, top, top + 0.06, 0.31, -0.31);
+    for (const x of [-w + 0.02, w - 0.1]) quads.box(wall, x, x + 0.08, top + 0.06, top + 0.24, 0.2, -0.2);
+    quads.box(cap, -w - 0.09, w + 0.09, top + 0.24, top + 0.31, 0.33, -0.33);
+    quads.build(parent);
+    break;
+  }
+}
+
+/** Tejado a dos aguas sobre cualquier huella: faldones de teja y hastiales hasta donde lleguen. */
+export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], y: number, wall: THREE.MeshStandardMaterial, seed: number, age: 1 | 2 | 3 = 2, near = false): void {
+  const clay = mats.surface(ROOFS[age - 1]!);
   const roof = pitchOf(poly);
   const height = roofOver(poly, y).at;
   const position: number[] = [];
@@ -129,7 +254,8 @@ export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: reado
       }
     }
   }
-  if (position.length > 0) parent.add(sheet(mats.surface('oldRoof'), position, uv));
+  if (position.length > 0) parent.add(sheet(clay, position, uv));
+  if (near) reliefRoof(parent, mats, poly, eaves, roof, height, clay, wall, seed);
   // Hastiales: del arranque de la cubierta a la teja.
   const gable: number[] = [];
   const marks: number[] = [];

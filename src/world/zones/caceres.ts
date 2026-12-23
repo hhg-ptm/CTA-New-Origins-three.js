@@ -20,10 +20,12 @@ import chart from './caceres-mapa.json';
  * se colocan las cosas del juego. x va hacia el este y z hacia el sur.
  */
 interface Source {
-  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; heights: number[] };
+  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; relief: number[] };
   bounds: ZoneDef['bounds'];
-  surfaces: SurfaceDef[];
-  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
+  surfaces: { kind: SurfaceDef['kind']; poly: number[] }[];
+  islets: { poly: number[]; paved?: boolean; bars?: boolean }[];
+  hatches: number[][];
+  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
@@ -41,7 +43,30 @@ interface Source {
 }
 const data = source as unknown as Source;
 
-const terrain: TerrainGrid = { ...data.terrain, heights: Float32Array.from(data.terrain.heights, (cm) => cm / 100) };
+/** Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros. */
+function heightsOf({ nx, relief }: Source['terrain']): Float32Array {
+  const cm = new Int32Array(relief.length);
+  relief.forEach((d, k) => {
+    const [i, j] = [k % nx, Math.floor(k / nx)];
+    cm[k] = d + (i && j ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : j ? cm[k - nx]! : 0);
+  });
+  return Float32Array.from(cm, (h) => h / 100);
+}
+const { relief: _relief, ...grid } = data.terrain;
+const terrain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
+
+/** Recinto escrito a saltos de un vértice al siguiente, en centímetros. */
+function walked(hops: readonly number[]): Vec2[] {
+  const out: Vec2[] = [];
+  let [x, z] = [0, 0];
+  for (let i = 0; i < hops.length; i += 2) {
+    x += hops[i]!;
+    z += hops[i + 1]!;
+    out.push({ x: x / 100, z: z / 100 });
+  }
+  return out;
+}
+const plots = data.blocks.map((b) => ({ ...b, poly: walked(b.poly) }));
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
 const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z > -250;
@@ -49,8 +74,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown, locals }) => ({
-  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown, locals, clay }) => ({
+  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -129,7 +154,9 @@ export const CACERES: ZoneDef = {
   owners: 22,
   terrain,
   steps: data.steps,
-  surfaces: data.surfaces,
+  surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
+  islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
+  hatches: data.hatches.map(walked),
   buildings,
   blocks,
   arcades: [],

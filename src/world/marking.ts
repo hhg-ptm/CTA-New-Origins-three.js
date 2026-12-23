@@ -29,8 +29,9 @@ export function addMarkings(
   stops: readonly StopPaint[] = [],
   halts: readonly (Vec2 & { angle: number })[] = [],
   onRoad: (x: number, z: number) => boolean = () => true,
+  hatches: readonly (readonly Vec2[])[] = [],
 ): void {
-  if (zebras.length + marks.length + stops.length + halts.length === 0) return;
+  if (hatches.length + zebras.length + marks.length + stops.length + halts.length === 0) return;
   const paint = mats.solid(0xe9e6de, 0.75);
   const quads = new Quads();
   const y = (x: number, z: number): number => heightAt(x, z) + LIFT;
@@ -78,6 +79,38 @@ export function addMarkings(
       for (const [a, b, low, high] of LETTERS[letter]!) patch(left + a * 0.56, left + b * 0.56, foot - high * 2.2, foot - low * 2.2);
     });
   }
+  for (const poly of hatches) hatch(poly, quads, paint, y);
   for (const [x, z, angle] of marks) aim({ x, z }, angle).floor(paint, -0.06, 0.06, -1, 1, y);
   quads.build(parent, false);
+}
+
+/** Cebreado: el triángulo entre carriles en el que no se puede entrar, a franjas y con su borde. */
+function hatch(poly: readonly Vec2[], quads: Quads, paint: THREE.Material, y: (x: number, z: number) => number): void {
+  let [long, turn] = [0, 0];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length]!;
+    const len = Math.hypot(q.x - p.x, q.z - p.z);
+    if (len > long) [long, turn] = [len, Math.atan2(q.z - p.z, q.x - p.x)];
+    if (len < 0.4) return;
+    const along = { x: (q.x - p.x) / len, z: (q.z - p.z) / len };
+    const n = Math.ceil(len / 2);
+    for (let k = 0; k < n; k += 1) quads.frame(p, along, { x: -along.z, z: along.x }).floor(paint, (len * k) / n, (len * (k + 1)) / n, -0.07, 0.07, y);
+  });
+  const along = { x: Math.cos(turn + Math.PI / 4), z: Math.sin(turn + Math.PI / 4) };
+  const out = { x: -along.z, z: along.x };
+  const spots = poly.map((p) => ({ s: p.x * along.x + p.z * along.z, t: p.x * out.x + p.z * out.z }));
+  const frame = quads.frame({ x: 0, z: 0 }, along, out);
+  for (let t = Math.min(...spots.map((p) => p.t)) + 0.6; t < Math.max(...spots.map((p) => p.t)) - 0.3; t += 1.35) {
+    const cuts: number[] = [];
+    spots.forEach((p, i) => {
+      const q = spots[(i + 1) % spots.length]!;
+      if (p.t > t !== q.t > t) cuts.push(p.s + ((t - p.t) * (q.s - p.s)) / (q.t - p.t));
+    });
+    cuts.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < cuts.length; k += 2) {
+      const [a, b] = [cuts[k]! + 0.1, cuts[k + 1]! - 0.1];
+      const n = Math.ceil((b - a) / 2);
+      for (let i = 0; i < n; i += 1) frame.floor(paint, a + ((b - a) * i) / n, a + ((b - a) * (i + 1)) / n, t - 0.24, t + 0.24, y);
+    }
+  }
 }

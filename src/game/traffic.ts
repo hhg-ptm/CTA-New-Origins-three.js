@@ -1002,11 +1002,14 @@ export class Traffic {
     let free = reach;
     let alive = false;
     let by: Vehicle | null = null;
+    // El recorrido es el mismo para todo lo que haya cerca: cada punto se calcula una vez.
+    const lane: { x: number; z: number }[] = [];
     const test = (x: number, z: number, r: number, moves: boolean, who: Vehicle | null = null): void => {
       if (Math.hypot(x - car.x, z - car.z) > reach + car.bulk.nose + 2) return;
-      for (let s = 0.6; s < reach + nose; s += 0.5) {
-        const p = route.at(s, t.side);
-        if (Math.hypot(p.x - x, p.z - z) > half + r) continue;
+      let i = 0;
+      for (let s = 0.6; s < reach + nose; s += 0.5, i += 1) {
+        const p = lane[i] ??= route.at(s, t.side);
+        if ((p.x - x) ** 2 + (p.z - z) ** 2 > (half + r) ** 2) continue;
         // Lo que ya está a la altura de las puertas no se atropella.
         const ahead = (x - car.x) * Math.sin(car.heading) + (z - car.z) * Math.cos(car.heading);
         if (ahead < car.bulk.nose - 0.85) return;

@@ -54,6 +54,10 @@ export interface ZoneDef {
   /** En ciudad: césped cuidado, casas hasta el horizonte y no campo. */
   urban?: boolean;
   zebras?: readonly ZebraDef[];
+  /** Isletas entre carriles, con bordillo: `paved`, de losa; si no, ajardinadas. `bars`, pintado a franjas rojas y blancas. */
+  islets?: readonly { poly: readonly Vec2[]; paved?: boolean; bars?: boolean }[];
+  /** Triángulos cebreados en el asfalto. */
+  hatches?: readonly (readonly Vec2[])[];
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
   monuments?: readonly MonumentDef[];
@@ -162,6 +166,8 @@ export interface FlatsDef {
   crown?: Crown;
   /** Cota de la calle ante cada lado, para que las puertas lleguen al suelo aunque haya cuesta. */
   feet?: readonly number[];
+  /** Tejado de teja, visto en la ortofoto: 1, vieja; 2, corriente; 3, nueva. Sin él, azotea. */
+  clay?: 1 | 2 | 3;
   /** En calle comercial: bajos con escaparate. */
   trade?: boolean;
   /** Negocios con rótulo propio, en su sitio real. */

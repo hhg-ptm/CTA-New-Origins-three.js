@@ -1,4 +1,4 @@
-# Estado — 2026-12-23
+# Estado — 2026-12-24
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -51,7 +51,7 @@ ortográfica) ya no existe.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
-- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 14 s, con las fuentes ya descargadas).
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 25 s, con las fuentes ya descargadas).
 - Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
@@ -62,8 +62,21 @@ ortográfica) ya no existe.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
 - Pendiente: la Ribera del Marco y Fuente Concejo.
 
+### Aceras y tejados
+
+- La calzada se funde en una sola pieza en `tools/build_ciudad.mjs`: esquinas redondeadas y cortada en cuadros de 32 m. Cada triángulo entre
+  carriles se miró en la ortofoto del PNOA (IGN) y es jardincillo, isleta, cebreado o solo asfalto. Las dos isletas de palmeras junto a la fuente
+  luminosa están dibujadas sobre ella.
+- Bordillo con relieve en `src/world/kerbs.ts`, rebajado en los pasos y a franjas rojas y blancas en las isletas de Cánovas.
+- Tejados con hiladas de teja en volumen, cumbrera, alero y chimenea (`reliefRoof` en `src/world/oldtown.ts`); a lo lejos son lisos. La ortofoto
+  decide qué bloques modernos llevan teja (881) y cuáles azotea, y si la teja es vieja o nueva.
+
 ### Rendimiento
 
+- **Última medida (24 de diciembre), 1920 × 1080, 36 s a 16 m/s.** De día: 13,3 ms de mediana, 99 % por debajo de 19,6 y ningún fotograma de más de
+  50 ms. De noche: 13,3 de mediana, 99 % por debajo de 19,4 y el peor de 32 ms (antes, 104 ms y tres de más de 50).
+- El fondo lejano y los edificios enormes solo se recorren si entran en cámara (`World.cull`), y el fondo se monta por trozos: de 2,9 s a 0,06 s.
+- La descarga baja de 7,4 a 3,6 MB: el mapa va comprimido a saltos, y los modelos se publican en `.bin` (gzip) y se abren en `src/render/model.ts`.
 - Medido a 1920 × 1080 en el equipo de desarrollo: 13,3 ms por fotograma (75 FPS). En cuatro recorridos que cruzan el mapa a 22 m/s, el
   99 % de los fotogramas baja de 20 ms; en la última pasada, de unos 100 s, hubo un solo tirón de más de 33 ms (61 ms).
 - En el norte, 25 s a 16 m/s: 13,2 ms de mediana, 99 % por debajo de 20 ms y cinco fotogramas de entre 24 y 33 ms (`tools/recorrido.js`).
@@ -437,7 +450,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-264 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+276 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -448,7 +461,6 @@ En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fu
 - Faltan animaciones de salto y de arranque o frenada a pie.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- Los trozos de mapa ya visitados no se descargan: la memoria crece al recorrer la ciudad.
 - En Cánovas no se entra en los portales, y los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
@@ -462,6 +474,6 @@ En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fu
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
 - Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
-- `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
+- `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 2800 kB (830 kB comprimido), casi la mitad datos del mapa, y Vite avisa por pasar de 500 kB.
+- Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.
