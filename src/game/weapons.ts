@@ -252,7 +252,6 @@ export interface OwnedWeapon {
 
 export class Arsenal {
   equippedId: string | null = null;
-  private readyAtMs = 0;
   private readonly rounds = new Map<string, number>();
 
   constructor(private readonly registry: WeaponRegistry) {}
@@ -335,18 +334,6 @@ export class Arsenal {
   prune(inv: Inventory): void {
     if (this.equippedId && !inv.slot(this.equippedId)) this.equippedId = null;
     for (const id of [...this.rounds.keys()]) if (!inv.slot(id)) this.rounds.delete(id);
-  }
-
-  ready(nowMs: number): boolean {
-    return nowMs >= this.readyAtMs;
-  }
-
-  nextReadyAt(): number {
-    return this.readyAtMs;
-  }
-
-  markAttack(nowMs: number, cooldownMs: number): void {
-    this.readyAtMs = nowMs + cooldownMs;
   }
 }
 

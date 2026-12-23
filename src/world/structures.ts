@@ -106,17 +106,24 @@ export class Block {
   private readonly body = new THREE.Group();
   private readonly ghost = new THREE.Group();
   /** Planta de un bloque de pisos quitado de en medio, para que no quede un solar vacío. */
-  private readonly plan: THREE.Group | null = null;
+  private plan: THREE.Group | null = null;
+  /** Volumen liso, hasta que `finish` lo usa. */
+  private shape: THREE.BufferGeometry | null = null;
   private readonly def: BlockDef;
   private readonly around: Vec2[];
+  /** Caja que envuelve el alero: x0, x1, z0, z1. */
+  private readonly box: readonly [number, number, number, number];
   /** Cubierta inclinada: también tapa, por encima de los muros. */
   private readonly roof: ReturnType<typeof roofOver> | null = null;
   private cameraInside = false;
 
-  constructor(mats: Materials, def: BlockDef, ground: Ground = () => def.flats?.base ?? 0) {
+  /** Con `later`, falta llamar a `finish`: así montar un bloque grande se reparte en dos fotogramas. */
+  constructor(private readonly mats: Materials, def: BlockDef, private readonly ground: Ground = () => def.flats?.base ?? 0, later = false) {
     this.def = def;
     this.id = def.id;
     this.around = offsetPolygon(def.poly, 0.6);
+    const [xs, zs] = [this.around.concat(def.poly).map((p) => p.x), this.around.concat(def.poly).map((p) => p.z)];
+    this.box = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     this.root.name = `block-${def.id}`;
     const { flats } = def;
     this.solids = [{ poly: flats?.notch?.poly ?? def.poly, top: def.y1 }];
@@ -142,15 +149,24 @@ export class Block {
       if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style, ground, open));
       else dressFlats(this.body, mats, def, flats, ground, open);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
-      if (style && pitched(style)) {
+      if (pitched(flats)) {
         this.roof = roofOver(def.poly, def.y1);
-        pitchedRoof(this.body, mats, def.poly, offsetPolygon(def.poly, 0.32), def.y1, wall);
-      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
+        pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly), def.y1, wall, def.id, flats.clay, true);
+      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('roofing')));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);
     }
     if (!flats && def.poly.length === 4) hipRoof(this.body, mats, offsetPolygon(def.poly, 0.45), def.y1 + 0.12, def.id);
+    this.shape = geometry;
+    if (!later) this.finish();
+  }
+
+  /** Funde las piezas y prepara lo que se ve cuando estorba. */
+  finish(): void {
+    const { mats, def, ground, shape } = this;
+    if (!shape) return;
+    this.shape = null;
     for (const m of this.body.children) {
       m.castShadow = true;
       m.receiveShadow = true;
@@ -160,12 +176,12 @@ export class Block {
     // La luna deja pasar el sol.
     for (const m of this.body.children) if (m instanceof THREE.Mesh && (m.material === mats.pane || m.material === mats.window || m.material === mats.spill)) m.castShadow = false;
     if (def.front) this.body.add(frontSign(mats, def, def.front));
-    const shell = new THREE.Mesh(geometry, mats.fadeShell(def.tint));
-    this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(geometry), mats.outline));
+    const shell = new THREE.Mesh(shape, mats.fadeShell(def.tint));
+    this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(shape), mats.outline));
     this.ghost.visible = false;
     this.root.add(this.body, this.ghost);
-    if (flats) {
-      const plan = flatsPlan(mats, def, flats, ground);
+    if (def.flats) {
+      const plan = flatsPlan(mats, def, def.flats, ground);
       plan.visible = false;
       this.plan = plan;
       this.root.add(plan);
@@ -173,6 +189,9 @@ export class Block {
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    const [x0, x1, z0, z1] = this.box;
+    // La mayoría ni se acerca a la línea de la cámara.
+    if (Math.max(from.x, camera.x) < x0 || Math.min(from.x, camera.x) > x1 || Math.max(from.z, camera.z) < z0 || Math.min(from.z, camera.z) > z1) return this.cameraInside = false;
     // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
     this.cameraInside = (camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around)) || pointInPolygon(from.x, from.z, this.def.poly);
     return segmentHitsPrism(from, camera, this.def.poly, this.def.y1) || this.underRoof(from, camera);
@@ -192,12 +211,29 @@ export class Block {
     return false;
   }
 
+  /** Esfera que lo contiene entero, para no recorrer sus piezas cuando no se ve. */
+  bounds(): THREE.Sphere {
+    const [x0, x1, z0, z1] = this.box;
+    const { y0, y1 } = this.def;
+    return new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, z1 - z0, y1 - y0) / 2 + 8);
+  }
+
   setHidden(hidden: boolean): void {
     this.body.visible = !hidden;
     // Un caparazón de diez plantas teñiría media pantalla: de los bloques solo queda la planta.
     this.ghost.visible = hidden && !this.cameraInside && !this.plan;
     if (this.plan) this.plan.visible = hidden;
   }
+}
+
+/** Contorno del alero. En una esquina aguda el vuelo se iría lejísimos: ahí se recorta. */
+function eavesOf(poly: readonly Vec2[], out = 0.32): Vec2[] {
+  return offsetPolygon(poly, out).map((p, i) => {
+    const w = poly[i]!;
+    const far = Math.hypot(p.x - w.x, p.z - w.z);
+    const k = Math.min(1, (out * 1.6) / (far || 1));
+    return { x: w.x + (p.x - w.x) * k, z: w.z + (p.z - w.z) * k };
+  });
 }
 
 /** Polígono agrandado hacia fuera (huella más alero). */

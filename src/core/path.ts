@@ -12,6 +12,8 @@ export interface Obstacle {
   collides(x: number, z: number, radius: number): boolean;
   /** Metros a los que puede tocar a alguien, si no es un turismo. */
   reach?: number;
+  /** Hacia dónde mira, si girarlo cambia lo que tapa. */
+  heading?: number;
 }
 
 /** Más allá de esta distancia a su centro, un obstáculo no toca a nadie. */
@@ -92,6 +94,8 @@ export class PathGrid {
   /** Celdas tapadas por los estorbos: valen las que llevan el sello de este reparto. */
   private readonly busy: Int32Array;
   private layout = 1;
+  /** Celdas que tapa cada estorbo donde está: un coche aparcado se mira una vez, no en cada fotograma. */
+  private readonly prints = new WeakMap<Obstacle, { x: number; z: number; heading: number | undefined; cells: number[] }>();
   private drawn = false;
   /** Sitio por el que se prefiere no andar: calzada fuera de un paso. */
   toll: ((x: number, z: number) => boolean) | null = null;
@@ -122,16 +126,27 @@ export class PathGrid {
     this.drawn = true;
     this.layout += 1;
     for (const o of this.current) {
-      const cx = Math.floor((o.x - this.bounds.x0) / CELL);
-      const cz = Math.floor((o.z - this.bounds.z0) / CELL);
-      const reach = Math.ceil((o.reach ?? OBSTACLE_REACH) / CELL);
-      for (let z = Math.max(0, cz - reach); z <= Math.min(this.rows - 1, cz + reach); z += 1) {
-        for (let x = Math.max(0, cx - reach); x <= Math.min(this.cols - 1, cx + reach); x += 1) {
-          const cell = z * this.cols + x;
-          if (o.collides(this.x(cell), this.z(cell), RADIUS)) this.busy[cell] = this.layout;
-        }
+      let print = this.prints.get(o);
+      if (!print || print.x !== o.x || print.z !== o.z || print.heading !== o.heading) {
+        print = { x: o.x, z: o.z, heading: o.heading, cells: this.covered(o) };
+        this.prints.set(o, print);
+      }
+      for (const cell of print.cells) this.busy[cell] = this.layout;
+    }
+  }
+
+  private covered(o: Obstacle): number[] {
+    const cells: number[] = [];
+    const cx = Math.floor((o.x - this.bounds.x0) / CELL);
+    const cz = Math.floor((o.z - this.bounds.z0) / CELL);
+    const reach = Math.ceil((o.reach ?? OBSTACLE_REACH) / CELL);
+    for (let z = Math.max(0, cz - reach); z <= Math.min(this.rows - 1, cz + reach); z += 1) {
+      for (let x = Math.max(0, cx - reach); x <= Math.min(this.cols - 1, cx + reach); x += 1) {
+        const cell = z * this.cols + x;
+        if (o.collides(this.x(cell), this.z(cell), RADIUS)) cells.push(cell);
       }
     }
+    return cells;
   }
 
   /** Olvida lo aprendido (cambian los trozos de mundo cargados). */
@@ -459,6 +474,8 @@ export class PathGrid {
 const STALL_M = 0.25;
 const STALL_S = 0.8;
 const STALLS = 3;
+/** Cada cuánto busca un atajo quien camina. */
+const GLANCE_S = 0.06;
 
 /** Lleva a una persona hasta un destino, replanificando de vez en cuando. */
 export class Walker {
@@ -470,6 +487,8 @@ export class Walker {
   private markZ = NaN;
   private idle = 0;
   private stalls = 0;
+  /** Lo que falta para volver a buscar un atajo. */
+  private glance = 0;
   /** Punto despejado al que ir antes de seguir. */
   private detour: Vec2 | null = null;
   private job: RouteJob | null = null;
@@ -586,7 +605,10 @@ export class Walker {
       if (off > 0.45 || (off > 0.12 && !grid.straight(from, path[1]!))) break;
       path.shift();
     }
-    // Ataja al punto más lejano al que se llega en línea recta.
+    // Ataja al punto más lejano al que se llega en línea recta; mirarlo en cada fotograma no lo hace andar mejor.
+    this.glance -= dt;
+    if (this.glance > 0) return path[0] ?? null;
+    this.glance = GLANCE_S;
     for (const ahead of [8, 4, 2]) {
       if (path.length > ahead && grid.straight(from, path[ahead]!) && (!this.civic || grid.proper(from, path[ahead]!))) {
         path.splice(0, ahead);

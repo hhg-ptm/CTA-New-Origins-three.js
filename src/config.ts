@@ -4,9 +4,6 @@
  * 1 celda = 1 m, 1 planta = 2,45 m (192 px a 78,38 px/m).
  */
 
-/** Lado de una celda en metros. */
-export const CELL_M = 1;
-
 /** Altura de una planta (2,45 m). */
 export const FLOOR_M = 2.45;
 

@@ -31,6 +31,10 @@ const GHOST_HOLD_MS = 180;
 const NEAR_SHOP_M = 5;
 /** Lejos de una casa forzada, su puerta vuelve a tener llave y el interior se desmonta. */
 const RELOCK_M = 40;
+/** Hasta dónde puede llegar a la vista la sombra de un edificio que no entra en cámara. */
+const SHADE_M = 110;
+/** Hasta dónde se distinguen los edificios del fondo entre la niebla. */
+const HORIZON_M = 150;
 
 /** Caja de cada obstáculo de un trozo (x0, x1, z0, z1) y, al final, la de todos juntos. */
 const solidBoxes = new WeakMap<readonly Solid[], Float32Array>();
@@ -89,6 +93,9 @@ export class World implements CollisionWorld {
   private readonly warming: { chunk: WorldChunk; next: number }[] = [];
   /** Lo que se está subiendo en este fotograma. */
   private warm: THREE.Object3D[] = [];
+  private hugeOnes: { root: THREE.Object3D; sphere: THREE.Sphere }[] = [];
+  private readonly frustum = new THREE.Frustum();
+  private readonly lens = new THREE.Matrix4();
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
   constructor(mats: Materials, zone: ZoneDef) {
@@ -109,6 +116,7 @@ export class World implements CollisionWorld {
   private buildHuge(): WorldChunk | null {
     const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d, (x, z) => this.terrain.heightAt(x, z)));
     if (occluders.length === 0) return null;
+    this.hugeOnes = occluders.map((o) => ({ root: o.root, sphere: o.bounds() }));
     const root = new THREE.Group();
     root.name = 'chunk-huge';
     for (const o of occluders) root.add(o.root);
@@ -197,7 +205,10 @@ export class World implements CollisionWorld {
             if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d };
           }
         }
-        if (!best) return true;
+        if (!best) {
+          this.backdrop?.work(x, z, Infinity, until);
+          return true;
+        }
         this.making = { key: chunkKey(best.cx, best.cz), work: chunkSteps(best.cx, best.cz, this.zone, this.terrain, this.mats) };
       }
       const step = this.making.work.next();
@@ -209,6 +220,11 @@ export class World implements CollisionWorld {
       this.making = null;
     }
     return false;
+  }
+
+  /** Monta la ciudad que se ve al fondo desde ahí, sin pasar de `budget` ms. True si ya está. */
+  outskirts(x: number, z: number, budget: number): boolean {
+    return this.backdrop?.work(x, z, HORIZON_M, performance.now() + budget) ?? true;
   }
 
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
@@ -433,6 +449,17 @@ export class World implements CollisionWorld {
   }
 
   // ----------------------------------------------------------------- cutaway
+
+  /** Antes de dibujar: aparta los edificios grandes y la ciudad lejana que no entran en cámara. */
+  cull(camera: THREE.Camera, x: number, z: number): void {
+    camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(this.lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.backdrop?.cull(this.frustum);
+    for (const { root, sphere } of this.hugeOnes) {
+      // Cerca se quedan aunque no se vean: su sombra sí.
+      root.visible = Math.hypot(sphere.center.x - x, sphere.center.z - z) < sphere.radius + SHADE_M || this.frustum.intersectsSphere(sphere);
+    }
+  }
 
   showSolid(): void {
     this.ghostIds = [];

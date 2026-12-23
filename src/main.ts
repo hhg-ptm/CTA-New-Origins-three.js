@@ -1,6 +1,6 @@
 import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadModel } from './render/model';
 import './style.css';
 import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
@@ -321,15 +321,10 @@ shade.fixed.push(world.root, horizon);
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
 scene.add(player.root);
-new GLTFLoader().load(
-  `${import.meta.env.BASE_URL}models/person.glb`,
-  ({ scene: figure }) => {
-    npcView.attachModel(figure);
-    player.attachModel(figure, mats);
-  },
-  undefined,
-  (error) => console.error('No se pudo cargar el personaje:', error),
-);
+loadModel('person').then((figure) => {
+  npcView.attachModel(figure);
+  player.attachModel(figure, mats);
+}).catch((error: unknown) => console.error('No se pudo cargar el personaje:', error));
 /** Coche propio, aparcado en su plaza al empezar. */
 const homeCar = new Vehicle(world.zone.car);
 homeCar.tuning = stock(0x2f5668);
@@ -535,7 +530,7 @@ const displays = world.zone.dealers.flatMap((dealer) => dealer.spots.map((spot, 
 const carModels = new Map<CarKind, THREE.Object3D>();
 
 for (const kind of CAR_KINDS) {
-  new GLTFLoader().load(`${import.meta.env.BASE_URL}models/${kind}.glb`, ({ scene: model }) => {
+  loadModel(kind).then((model) => {
     carModels.set(kind, model);
     for (const car of [homeCar, ...displays]) if (car.kind === kind) car.attachModel(model, car.tuning!.paint);
     traffic.cars.forEach(({ car, unit }, i) => {
@@ -544,7 +539,7 @@ for (const kind of CAR_KINDS) {
       else car.attachModel(model, PAINTS[(i * 3) % PAINTS.length]!);
     });
     shade.refresh();
-  }, undefined, (error) => console.error(`No se pudo cargar el coche ${kind}:`, error));
+  }).catch((error: unknown) => console.error(`No se pudo cargar el coche ${kind}:`, error));
 }
 homeCar.settle(world);
 scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map((t) => restful(t.car.root)));
@@ -1669,6 +1664,12 @@ function warmUp(): void {
     spare.add(car.root);
   }
   for (const { id } of WEAPON_CATALOG) spare.add(createWeaponModel(id));
+  // Copas que se aclaran al pasar por debajo y matas de hierba.
+  const leaf = new THREE.PlaneGeometry();
+  leaf.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
+  const tuft = new THREE.InstancedMesh(leaf, mats.foliage('grass'), 1);
+  tuft.setColorAt(0, new THREE.Color());
+  spare.add(new THREE.Mesh(leaf, mats.faded(mats.foliage('broad'))), tuft);
   void renderer.compileAsync(spare, iso.camera, scene);
 }
 // Las miniaturas se retratan cuando el juego ya está en marcha.
@@ -2737,7 +2738,7 @@ let journey: { x: number; z: number; name: string; left: number } | null = null;
 function updateJourney(dt: number): void {
   if (!journey) return;
   journey.left -= dt;
-  if (!world.prefetch(journey.x, journey.z, 13, 2) && journey.left > 0) return;
+  if (!(world.prefetch(journey.x, journey.z, 13, 2) && world.outskirts(journey.x, journey.z, 6)) && journey.left > 0) return;
   const { name } = journey;
   const at = appear(journey);
   journey = null;
@@ -2834,6 +2835,7 @@ function frame(): void {
 function draw(): void {
   const since = performance.now();
   renderer.info.reset();
+  world.cull(activeCamera(), player.position.x, player.position.z);
   renderer.render(scene, activeCamera());
   shade.restore();
   drawing = Math.min(performance.now() - since, 6);
@@ -3511,6 +3513,7 @@ async function start(): Promise<void> {
   await Promise.race([modelsReady, new Promise((resolve) => { setTimeout(resolve, 30000); })]);
   loading.show('Montando las calles…', 0.75);
   while (!world.prefetch(player.position.x, player.position.z, 40)) await breathe();
+  while (!world.outskirts(player.position.x, player.position.z, 40)) await breathe();
   loading.show('Encendiendo las luces…', 0.88);
   await breathe();
   frameStart = performance.now();

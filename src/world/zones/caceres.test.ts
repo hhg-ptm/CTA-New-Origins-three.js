@@ -54,6 +54,18 @@ describe('Cáceres', () => {
     }
   }, 20000);
 
+  it('nadie circula ni aparca sobre una isleta', () => {
+    const { links } = CACERES.roads!;
+    for (const { poly } of CACERES.islets ?? []) {
+      for (const i of links.keys()) {
+        const [a, b] = laneEnds(CACERES.roads!, i);
+        const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
+        for (let k = 0; k <= steps; k += 1) expect(pointInPolygon(a.x + ((b.x - a.x) * k) / steps, a.z + ((b.z - a.z) * k) / steps, poly), `tramo ${i}`).toBe(false);
+      }
+      for (const p of CACERES.parking) for (const s of [-2, 0, 2]) expect(pointInPolygon(p.x + Math.sin(p.heading) * s, p.z + Math.cos(p.heading) * s, poly), `plaza en ${p.x}, ${p.z}`).toBe(false);
+    }
+  });
+
   it('los pasos de peatones van de bordillo a bordillo y no se pisan', () => {
     const zebras = CACERES.zebras ?? [];
     const road = (x: number, z: number): boolean => isRoad(surfaceAt(CACERES, x, z));
@@ -65,7 +77,10 @@ describe('Cáceres', () => {
       for (const [side, reach] of [[-1, zebra.left], [1, zebra.right]] as const) {
         const at = (d: number): boolean => road(zebra.x - side * d * cos, zebra.z + side * d * sin);
         // Llega casi al bordillo y no se sube a la acera.
-        if (!at(reach - 0.6) || at(reach + 1.2)) off += 1;
+        // Salvo que al otro lado del cebreado siga el paso de la otra calzada.
+        const end = { x: zebra.x - side * (reach + 1.2) * cos, z: zebra.z + side * (reach + 1.2) * sin };
+        const goesOn = zebras.some((o) => o !== zebra && Math.abs((end.x - o.x) * Math.sin(o.angle) + (end.z - o.z) * Math.cos(o.angle)) < 4 && Math.abs((o.x - end.x) * Math.cos(o.angle) + (end.z - o.z) * Math.sin(o.angle)) < Math.max(o.left, o.right) + 5);
+        if (!at(reach - 0.6) || (at(reach + 1.2) && !goesOn)) off += 1;
       }
       for (const other of zebras.slice(i + 1)) expect(Math.hypot(other.x - zebra.x, other.z - zebra.z)).toBeGreaterThan(3.8);
     });

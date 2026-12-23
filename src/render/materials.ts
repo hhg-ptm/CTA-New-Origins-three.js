@@ -18,9 +18,13 @@ export type Surface =
   | 'wood'
   | 'clayTile'
   | 'concrete'
+  | 'roofing'
+  | 'kerb'
   | 'ceiling'
   | 'roofTile'
   | 'oldRoof'
+  | 'newRoof'
+  | 'darkRoof'
   | 'door'
   | 'metal'
   | 'dark';
@@ -34,9 +38,13 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
   wood: { paint: 'planks', color: 0xffffff, roughness: 0.62, relief: 0.6 },
   clayTile: { paint: 'clayTile', color: 0xffffff, roughness: 0.66, relief: 0.6 },
   concrete: { paint: 'granite', color: 0xe8e2d6, roughness: 0.92 },
+  roofing: { paint: 'granite', color: 0xc3c6c9, roughness: 0.95, relief: 0.5 },
+  kerb: { paint: 'granite', color: 0xcdd5df, roughness: 0.9 },
   ceiling: { paint: 'grain', color: 0xe4dccb, roughness: 0.95 },
   roofTile: { paint: 'roof', color: 0x855039, roughness: 0.9 },
-  oldRoof: { paint: 'teja', color: 0xd9cfc4, roughness: 0.92 },
+  oldRoof: { paint: 'teja', color: 0xfbe6d2, roughness: 0.92 },
+  newRoof: { paint: 'teja', color: 0xffe2c4, roughness: 0.9 },
+  darkRoof: { paint: 'teja', color: 0xd8cbbc, roughness: 0.94 },
   door: { paint: 'timber', color: 0x7a4a2a, roughness: 0.6, relief: 0.7 },
   metal: { paint: 'grain', color: 0x6d7175, roughness: 0.42, metalness: 0.75, relief: 0.2 },
   dark: { paint: 'grain', color: 0x24262a, roughness: 0.9 },
@@ -146,6 +154,7 @@ export class Materials {
     return this.cached(kind, () => {
       const s = SURFACES[kind];
       const material = this.make(s.paint, s.color, s.roughness, s.metalness, s.relief);
+      if (s.paint === 'teja') return this.damp(material, 'teja', 0.87);
       return kind === 'rubble' || kind === 'ashlar' ? this.damp(material, kind, 0.52) : material;
     });
   }
@@ -188,6 +197,8 @@ export class Materials {
       material.onBeforeCompile = source.onBeforeCompile;
       material.customProgramCacheKey = source.customProgramCacheKey;
       material.transparent = true;
+      // Sin esto se dibuja dos veces, por detrás y por delante, y se compila otras tantas en plena calle.
+      material.forceSinglePass = true;
       // Las hojas se superponen por decenas: cada capa ha de tapar muy poco.
       material.opacity = 0.06;
       material.alphaTest = 0.022;
@@ -271,7 +282,7 @@ if (wavy > 0.01) {
   vec3 deck = mix(vec3(0.5, 0.45, 0.385), vec3(0.3, 0.145, 0.11), red) * shade * (1.0 - joint * 0.38);
   ground = mix(ground, deck, wavy);
 }
-ground = mix(ground, texture2D(uKerb, vGround.xz * 0.5).rgb * 1.08, kerb);
+ground = mix(ground, texture2D(uKerb, vGround.xz * 0.5).rgb * vec3(0.72, 0.77, 0.84), kerb);
 float grit = dot(texture2D(uMaps[3], vGround.xz * 0.9).rgb, vec3(0.33)) + texture2D(uKerb, vGround.zx * 0.23).g;
 ground = mix(ground, vec3(0.62, 0.44, 0.24) * (0.72 + grit * 0.4), sand);
 // Manchas grandes: evitan que se note la repetición.

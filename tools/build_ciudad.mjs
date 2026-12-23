@@ -13,6 +13,7 @@
  * actualizarlos basta con borrar esa carpeta.
  */
 import { LOCALES } from './locales.mjs';
+import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1578,10 +1579,318 @@ const ready = blocks.map(tidy);
   }
   console.log(`locales: ${count} colocados, a ${far.toFixed(0)} m como mucho; sin sitio: ${lost.join('; ') || 'ninguno'}`);
 }
+// ------------------------------------------------------------ aceras y calzada
+
+/**
+ * Las calles se han ido pintando a tiras y donde se cruzan quedan picos y triángulos de acera
+ * que no existen. Aquí se funden en una sola calzada con las esquinas redondeadas, y cada
+ * triángulo entre carriles pasa a ser lo que es en la ortofoto: jardincillo, isleta o cebreado.
+ */
+const TAR = 0.25;
+const TILE_M = 32;
+const wide = Math.round((TERRAIN.x1 - TERRAIN.x0) / TAR);
+const deep = Math.round((TERRAIN.z1 - TERRAIN.z0) / TAR);
+const tarX = (i) => TERRAIN.x0 + (i + 0.5) * TAR;
+const tarZ = (j) => TERRAIN.z0 + (j + 0.5) * TAR;
+/** Llama a cada celda cuyo centro cae dentro del recinto. */
+function fillPoly(poly, put, any = false) {
+  const b = box(poly);
+  for (let j = Math.max(0, Math.ceil((b.z0 - TERRAIN.z0) / TAR - 0.5)); j < Math.min(deep, (b.z1 - TERRAIN.z0) / TAR + 0.5); j += 1) {
+    const z = tarZ(j);
+    const cuts = [];
+    poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; if (p.z > z !== q.z > z) cuts.push([p.x + ((z - p.z) * (q.x - p.x)) / (q.z - p.z), q.z > p.z ? 1 : -1]); });
+    cuts.sort((m, n) => m[0] - n[0]);
+    let turns = 0;
+    for (let k = 0; k + 1 < cuts.length; k += 1) {
+      turns += cuts[k][1];
+      if (any ? turns === 0 : k % 2 === 1) continue;
+      for (let i = Math.max(0, Math.ceil((cuts[k][0] - TERRAIN.x0) / TAR - 0.5)); i < Math.min(wide, (cuts[k + 1][0] - TERRAIN.x0) / TAR - 0.5); i += 1) put(j * wide + i);
+    }
+  }
+}
+const GROUNDS = [...new Set(surfaces.map((s) => s.kind))];
+const floorAt = new Uint8Array(wide * deep);
+for (const s of surfaces) { const k = GROUNDS.indexOf(s.kind); fillPoly(s.poly, (c) => { floorAt[c] = k; }, s.kind === 'asphalt'); }
+const [ASPHALT, SETTS, PAVED] = ['asphalt', 'setts', 'paving'].map((k) => GROUNDS.indexOf(k));
+const tar = new Float32Array(wide * deep);
+for (let c = 0; c < tar.length; c += 1) tar[c] = floorAt[c] === ASPHALT || floorAt[c] === SETTS ? 1 : 0;
+
+/** Desenfoque de caja, tres veces: redondea las esquinas sin mover los bordes rectos. */
+function soften(field, w, h, r, times = 3) {
+  let [from, to] = [field, new Float32Array(field.length)];
+  const pass = (n, lines, step, skip) => {
+    for (let l = 0; l < lines; l += 1) {
+      const o = l * skip;
+      let sum = 0;
+      for (let k = -r; k <= r; k += 1) sum += from[o + Math.max(0, Math.min(n - 1, k)) * step];
+      for (let k = 0; k < n; k += 1) {
+        to[o + k * step] = sum / (2 * r + 1);
+        sum += from[o + Math.min(n - 1, k + r + 1) * step] - from[o + Math.max(0, k - r) * step];
+      }
+    }
+    [from, to] = [to, from];
+  };
+  for (let t = 0; t < times; t += 1) { pass(w, h, 1, w); pass(h, w, w, 1); }
+  return from;
+}
+/** Contornos a la altura 0,5 (cuadrados de marcha), cerrados y con lo alto a un lado. */
+function contours(field, w, h, x, z) {
+  const at = (i, j) => (i < 0 || j < 0 || i >= w || j >= h ? 0 : field[j * w + i]);
+  const next = new Map();
+  const key = (i, j, side) => ((j + 1) * (w + 2) + i + 1) * 2 + side;
+  const spot = new Map();
+  const cross = (i, j, side) => {
+    const k = key(i, j, side);
+    if (!spot.has(k)) {
+      const [a, b] = [at(i, j), side ? at(i, j + 1) : at(i + 1, j)];
+      const t = (0.5 - a) / (b - a);
+      spot.set(k, { x: x(i + (side ? 0 : t)), z: z(j + (side ? t : 0)) });
+    }
+    return k;
+  };
+  for (let j = -1; j < h; j += 1) for (let i = -1; i < w; i += 1) {
+    const [a, b, c, d] = [at(i, j) > 0.5, at(i + 1, j) > 0.5, at(i + 1, j + 1) > 0.5, at(i, j + 1) > 0.5];
+    const code = a * 1 + b * 2 + c * 4 + d * 8;
+    if (code === 0 || code === 15) continue;
+    const [T, R, B, L] = [() => cross(i, j, 0), () => cross(i + 1, j, 1), () => cross(i, j + 1, 0), () => cross(i, j, 1)];
+    const go = { 1: [[T, L]], 2: [[R, T]], 3: [[R, L]], 4: [[B, R]], 5: [[T, L], [B, R]], 6: [[B, T]], 7: [[B, L]], 8: [[L, B]], 9: [[T, B]], 10: [[R, T], [L, B]], 11: [[R, B]], 12: [[L, R]], 13: [[T, R]], 14: [[L, T]] }[code];
+    for (const [p, q] of go) next.set(p(), q());
+  }
+  const rings = [];
+  for (const start of [...next.keys()]) {
+    if (!next.has(start)) continue;
+    const ring = [];
+    for (let k = start; next.has(k);) { ring.push(spot.get(k)); const n = next.get(k); next.delete(k); k = n; }
+    if (ring.length > 3) rings.push(ring);
+  }
+  return rings;
+}
+/** Recinto de unas celdas, con las esquinas redondeadas. */
+function ringOf(cells, r) {
+  const m = r * 3 + 2;
+  let [i0, i1, j0, j1] = [Infinity, 0, Infinity, 0];
+  for (const c of cells) { const [i, j] = [c % wide, Math.floor(c / wide)]; [i0, i1, j0, j1] = [Math.min(i0, i), Math.max(i1, i), Math.min(j0, j), Math.max(j1, j)]; }
+  const [w, h] = [i1 - i0 + 1 + m * 2, j1 - j0 + 1 + m * 2];
+  const field = new Float32Array(w * h);
+  for (const c of cells) field[(Math.floor(c / wide) - j0 + m) * w + (c % wide) - i0 + m] = 1;
+  const rings = contours(r ? soften(field, w, h, r) : field, w, h, (i) => tarX(i + i0 - m), (j) => tarZ(j + j0 - m));
+  return rings.length ? simplifyRing(rings.reduce((a, b) => (Math.abs(signedArea(a)) > Math.abs(signedArea(b)) ? a : b)), 0.05) : null;
+}
+
+/** Píxeles de un recorte de 900 px y 110 m de la ortofoto del PNOA (IGN), centrado en un punto. */
+const fromOrtho = (cx, cz, px) => px.map(([u, v]) => ({ x: cx + (u - 450) * (110 / 900), z: cz + (v - 450) * (110 / 900) }));
+/** Isletas dibujadas sobre la ortofoto. */
+const DRAWN = [
+  // Junto a la fuente luminosa: dos jardincillos con palmeras y una mediana, de bordillo rojo y blanco.
+  { bars: true, poly: fromOrtho(50, -150, [[437, 297], [458, 305], [474, 322], [482, 342], [478, 365], [468, 388], [455, 401], [438, 396], [425, 382], [417, 362], [418, 335], [425, 312]]), palms: [[449, 342], [462, 330]] },
+  { bars: true, poly: fromOrtho(50, -150, [[372, 426], [382, 421], [398, 428], [408, 437], [407, 449], [396, 462], [384, 478], [372, 500], [356, 521], [342, 526], [334, 518], [340, 500], [352, 480], [363, 455]]), palms: [[352, 500], [382, 462]] },
+];
+/** Lo que se ve en la ortofoto en cada triángulo del que las medidas no dicen bastante. */
+const SEEN = [
+  ...[[787, -1113], [-129, -560], [-98, -431], [-77, -349], [282, -218], [-93, 197], [-127, 224], [421, 227], [-124, 269]].map((at) => [...at, 'cebreado']),
+  ...[[790, -757], [664, 31], [564, 124], [535, 132]].map((at) => [...at, 'calzada']),
+  ...[[131, 94], [58, 210]].map((at) => [...at, 'jardín']), [454, 276, 'acera'],
+];
+const islets = [];
+const hatches = [];
+{
+  const seen = new Uint8Array(tar.length);
+  const zebraEnds = zebras.flatMap((z) => [-z.left - 0.8, z.right + 0.8].map((s) => ({ x: z.x - Math.cos(z.angle) * s, z: z.z + Math.sin(z.angle) * s })));
+  const kept = [];
+  for (let start = 0; start < tar.length; start += 1) {
+    if (seen[start] || tar[start] || floorAt[start] !== PAVED) continue;
+    const cells = [start];
+    seen[start] = 1;
+    let open = false;
+    for (let k = 0; k < cells.length; k += 1) {
+      const c = cells[k];
+      const i = c % wide;
+      if (i === 0 || i === wide - 1 || c < wide || c >= tar.length - wide) { open = true; continue; }
+      for (const n of [c - 1, c + 1, c - wide, c + wide]) {
+        if (tar[n]) continue;
+        if (floorAt[n] !== PAVED) open = true;
+        if (!seen[n]) { seen[n] = 1; cells.push(n); }
+      }
+    }
+    const area = cells.length * TAR * TAR;
+    if (open || area > 700) continue;
+    const own = new Set(cells);
+    const has = (p) => own.has(Math.floor((p.z - TERRAIN.z0) / TAR) * wide + Math.floor((p.x - TERRAIN.x0) / TAR));
+    if (ready.some((b) => b.poly.some(has)) || Object.values(LANDMARKS).some(has) || halts.some(has)) continue;
+    const mid = { x: cells.reduce((s, c) => s + tarX(c % wide), 0) / cells.length, z: cells.reduce((s, c) => s + tarZ(Math.floor(c / wide)), 0) / cells.length };
+    // Grosor: cuántas veces se le puede quitar el borde.
+    let left = own;
+    let thick = 0;
+    while (left.size) { left = new Set([...left].filter((c) => left.has(c - 1) && left.has(c + 1) && left.has(c - wide) && left.has(c + wide))); thick += TAR * 2; }
+    kept.push({ cells, area, thick, mid, walk: zebraEnds.some(has), drawn: DRAWN.some((d) => d.poly.some(has)) });
+    for (const c of cells) tar[c] = 1;
+  }
+  for (const k of kept) {
+    const known = SEEN.find(([x, z]) => dist(k.mid, { x, z }) < 4)?.[2];
+    k.as = k.drawn ? 'dibujada' : known ?? (k.area < 5 ? 'calzada' : k.walk ? 'acera' : k.thick < 2.6 || k.area < 24 ? 'cebreado' : 'jardín');
+    if (k.drawn || k.as === 'calzada') continue;
+    const poly = ringOf(k.cells, k.as === 'cebreado' ? 0 : 4);
+    if (!poly || poly.length < 3) continue;
+    if (k.as === 'cebreado') hatches.push({ poly: simplifyRing(poly, 0.3) });
+    else islets.push({ poly, ...(k.as === 'acera' ? { paved: true } : {}) });
+  }
+  for (const d of DRAWN) islets.push({ poly: d.poly, bars: true });
+  for (const k of kept) if (k.area > 5) console.log(k.as, Math.round(k.mid.x), Math.round(k.mid.z), Math.round(k.area) + ' m2', 'grosor', k.thick);
+}
+// Por donde va un carril tiene que caber un coche, por estrecho que sea el callejón.
+for (const { from, to } of roadNet.links) {
+  const [a, b] = [roadNet.nodes[from], roadNet.nodes[to]];
+  const len = dist(a, b) || 1;
+  const [ox, oz] = [((b.z - a.z) / len) * 1.5, ((a.x - b.x) / len) * 1.5];
+  fillPoly([{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }, { x: b.x - ox, z: b.z - oz }, { x: a.x - ox, z: a.z - oz }], (c) => { if (floorAt[c] === PAVED || GROUNDS[floorAt[c]] === 'soil') tar[c] = 1; });
+}
+// Una calle estrecha se quedaría sin sitio con tanto redondeo: ahí manda uno más suave.
+const narrow = soften(tar.slice(), wide, deep, 2);
+const smooth = soften(tar, wide, deep, 5);
+for (let c = 0; c < smooth.length; c += 1) smooth[c] = Math.max(smooth[c], narrow[c]);
+const onTarNow = (p) => { const i = Math.floor((p.x - TERRAIN.x0) / TAR); const j = Math.floor((p.z - TERRAIN.z0) / TAR); return i >= 0 && j >= 0 && i < wide && j < deep && smooth[j * wide + i] > 0.5; };
+const inIslet = (p) => islets.some((s) => inside(p, s.poly));
+{
+  const rings = contours(smooth, wide, deep, tarX, tarZ).map((ring) => {
+    // Partido por su punto más lejano al primero: con miles de vértices no se pueden mirar todas las parejas.
+    const far = ring.reduce((best, p, i) => (dist(p, ring[0]) > dist(ring[best], ring[0]) ? i : best), 0);
+    return [...simplify(ring.slice(0, far + 1), 0.04).slice(0, -1), ...simplify([...ring.slice(far), ring[0]], 0.04).slice(0, -1)];
+  }).filter((ring) => Math.abs(signedArea(ring)) > 1);
+  // Cada cuadro de ciudad lleva su trozo de calzada: así nadie mira la red entera para saber qué pisa.
+  const clip = (ring, inner, cut) => ring.flatMap((p, i) => { const q = ring[(i + 1) % ring.length]; const [a, b] = [inner(p), inner(q)]; return [...(a ? [p] : []), ...(a !== b ? [cut(p, q)] : [])]; });
+  const alongX = (v) => (p, q) => ({ x: v, z: p.z + ((q.z - p.z) * (v - p.x)) / (q.x - p.x) });
+  const alongZ = (v) => (p, q) => ({ x: p.x + ((q.x - p.x) * (v - p.z)) / (q.z - p.z), z: v });
+  const plain = surfaces.filter((s) => s.kind !== 'asphalt' && s.kind !== 'setts');
+  const over = surfaces.filter((s) => s.kind === 'setts');
+  surfaces.length = 0;
+  surfaces.push(...plain);
+  const columns = new Map();
+  const spread = (list, lo, hi) => { for (const ring of list) { const b = box(ring); for (let k = Math.floor(lo(b) / TILE_M); k <= Math.floor(hi(b) / TILE_M); k += 1) columns.set(k, [...(columns.get(k) ?? []), ring]); } };
+  spread(rings, (b) => b.x0, (b) => b.x1);
+  let count = 0;
+  for (const [cx, list] of columns) {
+    const [x0, x1] = [cx * TILE_M, (cx + 1) * TILE_M];
+    const strip = list.map((ring) => clip(clip(ring, (p) => p.x >= x0, alongX(x0)), (p) => p.x <= x1, alongX(x1))).filter((ring) => ring.length > 2);
+    for (let cz = Math.floor(TERRAIN.z0 / TILE_M); cz * TILE_M < TERRAIN.z1; cz += 1) {
+      const [z0, z1] = [cz * TILE_M, (cz + 1) * TILE_M];
+      const parts = strip.map((ring) => clip(clip(ring, (p) => p.z >= z0, alongZ(z0)), (p) => p.z <= z1, alongZ(z1))).filter((ring) => ring.length > 2 && Math.abs(signedArea(ring)) > 0.02);
+      if (!parts.length) continue;
+      // Un solo recorrido: cada contorno se engancha al primero por una línea de ida y vuelta, que no encierra nada.
+      const hook = parts[0][0];
+      const poly = [...parts[0], hook];
+      for (const part of parts.slice(1)) poly.push(...part, part[0], hook);
+      surfaces.push({ kind: 'asphalt', poly: (parts.length > 1 ? poly : parts[0]).map(pack) });
+      count += poly.length;
+    }
+  }
+  surfaces.push(...over);
+  for (const s of islets) surfaces.push({ kind: s.paved ? 'paving' : 'soil', poly: s.poly.map(pack) });
+  // Los pasos, hasta el bordillo de ahora.
+  let [longer, shorter] = [0, 0];
+  for (let i = zebras.length - 1; i >= 0; i -= 1) if (!within(zebras[i], { x0: TERRAIN.x0 + 4, x1: TERRAIN.x1 - 4, z0: TERRAIN.z0 + 4, z1: TERRAIN.z1 - 4 })) zebras.splice(i, 1);
+  for (const z of zebras) for (const [key, side] of [['left', -1], ['right', 1]]) {
+    let reach = 14;
+    for (const ahead of [-2, -1, 0, 1, 2]) {
+      let d = 0;
+      while (d < 14 && onTarNow(onZebra(z, side * d, ahead)) && !inIslet(onZebra(z, side * d, ahead))) d += 0.1;
+      reach = Math.min(reach, d);
+    }
+    if (reach < 1 || reach >= 14) continue;
+    // Al otro lado de un cebreado empieza el paso de la otra calzada: no se montan.
+    const twin = Math.min(...zebras.filter((o) => o !== z && Math.abs((o.x - z.x) * Math.sin(z.angle) + (o.z - z.z) * Math.cos(z.angle)) < 4).map((o) => ((z.x - o.x) * Math.cos(z.angle) + (o.z - z.z) * Math.sin(z.angle)) * side).filter((d) => d > 0));
+    const next = round(Math.min(reach - 0.3, Math.max(z[key], twin / 2 - 0.2)));
+    if (next > z[key] + 0.05) longer += 1;
+    else if (next < z[key] - 0.05) shorter += 1;
+    z[key] = next;
+  }
+  console.log('pasos alargados:', longer, 'acortados:', shorter);
+  console.log('calzada:', rings.length, 'contornos,', count, 'vértices;', islets.length, 'isletas,', hatches.length, 'cebreados');
+  // Nadie aparca en una isleta, en un cebreado ni en un paso.
+  const bodyOf = (p) => [-2.1, 0, 2.1].flatMap((ahead) => [-0.9, 0.9].map((right) => ({ x: p.x + Math.sin(p.heading) * ahead + Math.cos(p.heading) * right, z: p.z + Math.cos(p.heading) * ahead - Math.sin(p.heading) * right })));
+  for (let i = bays.length - 1; i >= 0; i -= 1) if (bodyOf(bays[i]).some((p) => inIslet(p) || onCrossing(p) || hatches.some((h) => inside(p, h.poly)))) bays.splice(i, 1);
+  // Lo que ha quedado en mitad de la calzada se quita.
+  const before = [lamps.length, trees.length, benches.length];
+  for (const list of [lamps, trees, benches]) for (let i = list.length - 1; i >= 0; i -= 1) if (onTarNow(list[i]) && !(list === trees && inIslet(list[i]))) list.splice(i, 1);
+  for (const d of DRAWN) for (const p of fromOrtho(50, -150, d.palms)) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack(p), size: 1 });
+  console.log('en la calzada:', before[0] - lamps.length, 'farolas,', before[1] - trees.length + 4, 'árboles,', before[2] - benches.length, 'bancos');
+}
+// ------------------------------------------------------------------- cubiertas
+
+/** Lee un PNG de 8 bits sin más dependencias; devuelve el color de cada píxel. */
+function readPng(buf) {
+  let [p, w, h, type, palette] = [8, 0, 0, 0, null];
+  const chunks = [];
+  while (p < buf.length) {
+    const n = buf.readUInt32BE(p);
+    const name = buf.toString('latin1', p + 4, p + 8);
+    const body = buf.subarray(p + 8, p + 8 + n);
+    if (name === 'IHDR') [w, h, type] = [body.readUInt32BE(0), body.readUInt32BE(4), body[9]];
+    else if (name === 'PLTE') palette = body;
+    else if (name === 'IDAT') chunks.push(body);
+    p += 12 + n;
+  }
+  const deep = { 2: 3, 3: 1, 6: 4 }[type];
+  const raw = inflateSync(Buffer.concat(chunks));
+  const row = w * deep;
+  const out = Buffer.alloc(row * h);
+  for (let y = 0; y < h; y += 1) {
+    const filter = raw[y * (row + 1)];
+    for (let x = 0; x < row; x += 1) {
+      const a = x >= deep ? out[y * row + x - deep] : 0;
+      const b = y ? out[(y - 1) * row + x] : 0;
+      const c = x >= deep && y ? out[(y - 1) * row + x - deep] : 0;
+      const [pa, pb, pc] = [Math.abs(b - c), Math.abs(a - c), Math.abs(a + b - 2 * c)];
+      out[y * row + x] = raw[y * (row + 1) + 1 + x] + [0, a, b, (a + b) >> 1, pa <= pb && pa <= pc ? a : pb <= pc ? b : c][filter];
+    }
+  }
+  return (x, y) => { const i = y * row + x * deep; const [from, k] = palette ? [palette, out[i] * 3] : [out, i]; return [from[k], from[k + 1], from[k + 2]]; };
+}
+{
+  // La ortofoto del PNOA dice qué edificios llevan teja y cuáles azotea: el naranja de la teja no lo tiene ninguna otra cubierta.
+  const SIDE = 512;
+  const PX = 0.5;
+  const across = Math.ceil((TERRAIN.x1 - TERRAIN.x0) / SIDE);
+  const down = Math.ceil((TERRAIN.z1 - TERRAIN.z0) / SIDE);
+  const sheets = await Promise.all(Array.from({ length: across * down }, async (_, k) => {
+    const [i, j] = [k % across, Math.floor(k / across)];
+    const [e, n] = [ZERO.e + TERRAIN.x0 + i * SIDE, ZERO.n - TERRAIN.z0 - j * SIDE];
+    return readPng(Buffer.from(await cached(`norte-orto-${i}${j}.png`, `https://www.ign.es/wms-inspire/pnoa-ma?service=WMS&version=1.3.0&request=GetMap&layers=OI.OrthoimageCoverage&styles=&crs=EPSG:25829&bbox=${e},${n - SIDE},${e + SIDE},${n}&width=${SIDE / PX}&height=${SIDE / PX}&format=image/png`), 'latin1'));
+  }));
+  const cells = SIDE / PX;
+  let tiled = 0;
+  for (const b of ready) {
+    const { x0, x1, z0, z1 } = box(b.poly);
+    let [seen, clay, worn] = [0, 0, 0];
+    for (let x = x0 + PX / 2; x < x1; x += PX) for (let z = z0 + PX / 2; z < z1; z += PX) {
+      if (!inside({ x, z }, b.poly)) continue;
+      const [u, v] = [Math.floor((x - TERRAIN.x0) / PX), Math.floor((z - TERRAIN.z0) / PX)];
+      const sheet = u >= 0 && v >= 0 && u < cells * across ? sheets[Math.floor(v / cells) * across + Math.floor(u / cells)] : undefined;
+      if (!sheet) continue;
+      const [red, green, blue] = sheet(u % cells, v % cells);
+      if (red + green + blue < 200) continue;
+      seen += 1;
+      if (red - blue > red * 0.3 && red > green * 1.18) clay += 1;
+      // Teja con años: parda y apagada. La grava es más clara, y la baldosa y la tela asfáltica no tiran a pardo.
+      else if (red + green + blue < 470 && red > green * 1.07 && green > blue * 1.03 && red - blue > red * 0.15) worn += 1;
+    }
+    const share = seen ? clay / seen : 0;
+    // 1, teja vieja; 2, corriente; 3, nueva.
+    const old = seen ? (clay + worn) / seen : 0;
+    if (b.style || (share > 0.2 && b.floors < 9) || (old > 0.5 && b.floors < 6)) b.clay = share < 0.12 ? 1 : share < 0.5 ? 2 : 3;
+    if (!b.style && b.clay) tiled += 1;
+  }
+  console.log('bloques modernos con tejado de teja:', tiled);
+}
+
+/** Recinto en centímetros y a saltos de un vértice al siguiente: comprimido ocupa la mitad. */
+const hops = (poly) => { let [x, z] = [0, 0]; return poly.flatMap((p) => { const [a, b] = [Math.round(p.x * 100), Math.round(p.z * 100)]; const step = [a - x, b - z]; [x, z] = [a, b]; return step; }); };
+/** Cada cota, como diferencia con lo que harían pensar sus vecinas. */
+const relief = heights.map((h) => Math.round(h * 100)).map((h, k, all) => { const [i, j] = [k % nx, Math.floor(k / nx)]; return h - (i && j ? all[k - 1] + all[k - nx] - all[k - nx - 1] : i ? all[k - 1] : j ? all[k - nx] : 0); });
 const data = {
-  terrain: { ...TERRAIN, nx, nz, heights: heights.map((h) => Math.round(h * 100)) },
+  terrain: { ...TERRAIN, nx, nz, relief },
   bounds: BOUNDS,
-  surfaces, blocks: ready, shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS, bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
+  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)),
+  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS, bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
 };
 writeFileSync(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${Math.min(...heights).toFixed(1)}…${Math.max(...heights).toFixed(1)}`);
@@ -1690,9 +1999,9 @@ if (svgAt > 0) {
   writeFileSync(process.argv[svgAt + 1], `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${TERRAIN.x0} ${TERRAIN.z0} ${TERRAIN.x1 - TERRAIN.x0} ${TERRAIN.z1 - TERRAIN.z0}">
 <image id="orto" href="orto.jpg" x="${nw.x}" y="${nw.z}" width="${se.x - nw.x}" height="${se.z - nw.z}" preserveAspectRatio="none"/><g id="map" opacity=".85">
 ${surfaces.map((s) => `<path d="${d(s.poly)}" fill="${INK[s.kind]}"/>`).join('')}
-${data.blocks.map((b) => `<path d="${d(b.poly)}" fill="${{ old: "#f3d9a0", palace: "#d8a860", manor: "#c98f4a", white: "#ffffff", belfry: "#802080", church: "#c070c0", chapel: "#e0a0e0", tower: "#a04040", rampart: "#a04040", townhall: "#6090e0" }[b.style] ?? `hsl(${30 - b.floors * 2} 25% ${88 - b.floors * 4}%)`}" stroke="#432" stroke-width=".3"/><text x="${b.poly[0].x}" y="${b.poly[0].z}" font-size="4">${b.floors}</text>`).join('')}
-${data.blocks.flatMap((b) => b.poly.map((p, i) => (b.seen[i] >= 0 ? `<path d="M${p.x} ${p.z}L${b.poly[(i + 1) % b.poly.length].x} ${b.poly[(i + 1) % b.poly.length].z}" stroke="#06f" stroke-width=".7"/>` : ''))).join('')}
-${data.blocks.filter((b) => b.notch).map((b) => `<path d="${d(b.notch.poly)}" fill="none" stroke="red" stroke-width=".7"/>`).join('')}
+${ready.map((b) => `<path d="${d(b.poly)}" fill="${{ old: "#f3d9a0", palace: "#d8a860", manor: "#c98f4a", white: "#ffffff", belfry: "#802080", church: "#c070c0", chapel: "#e0a0e0", tower: "#a04040", rampart: "#a04040", townhall: "#6090e0" }[b.style] ?? `hsl(${30 - b.floors * 2} 25% ${88 - b.floors * 4}%)`}" stroke="#432" stroke-width=".3"/><text x="${b.poly[0].x}" y="${b.poly[0].z}" font-size="4">${b.floors}</text>`).join('')}
+${ready.flatMap((b) => b.poly.map((p, i) => (b.seen[i] >= 0 ? `<path d="M${p.x} ${p.z}L${b.poly[(i + 1) % b.poly.length].x} ${b.poly[(i + 1) % b.poly.length].z}" stroke="#06f" stroke-width=".7"/>` : ''))).join('')}
+${ready.filter((b) => b.notch).map((b) => `<path d="${d(b.notch.poly)}" fill="none" stroke="red" stroke-width=".7"/>`).join('')}
 ${zebras.map((z) => `<circle cx="${z.x}" cy="${z.z}" r="2" fill="#fff"/>`).join('')}
 ${roadNet.links.map((l) => `<path d="M${roadNet.nodes[l.from].x} ${roadNet.nodes[l.from].z}L${roadNet.nodes[l.to].x} ${roadNet.nodes[l.to].z}" stroke="#ff0" stroke-width=".6"/>`).join('')}
 ${roadNet.nodes.map((p) => `<circle cx="${p.x}" cy="${p.z}" r=".9" fill="#f80"/>`).join('')}

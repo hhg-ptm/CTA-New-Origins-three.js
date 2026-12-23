@@ -9,7 +9,7 @@ import type { PaintedKind, PaintedSurface } from './textures';
  */
 
 /** Humedad y manchas de los muros exteriores: tono medio del dibujo, 0 si va limpio. El ladrillo se mancha con el dibujo de la cal, que el suyo agrandado haría cuadros. */
-const WEATHERED: Partial<Record<PaintedKind, number>> = { lime: 0.87, brick: 0.87, rubble: 0.52, ashlar: 0.52 };
+const WEATHERED: Partial<Record<PaintedKind, number>> = { lime: 0.87, brick: 0.87, rubble: 0.52, ashlar: 0.52, teja: 0.87 };
 /** El suelo tiene su propio material. */
 const GROUND: ReadonlySet<PaintedKind> = new Set(['slabs', 'paving', 'setts', 'soil']);
 /** Marca de muro con humedad, sumada al número de capa. */

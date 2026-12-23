@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
+import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, worldToLocal } from './building';
@@ -92,7 +93,10 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   const occluders: (Block | Arcade | Tree | RingArc)[] = [];
   for (const d of zone.blocks) {
     if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
-    occluders.push(new Block(mats, d, (x, z) => terrain.heightAt(x, z)));
+    const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
+    yield;
+    block.finish();
+    occluders.push(block);
     yield;
   }
   const { bullring } = zone;
@@ -146,8 +150,9 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
     solids.push(...addMonument(root, mats, m, terrain.heightAt(m.x, m.z)));
   }
-  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)));
+  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))));
   yield;
+  yield* kerbs(statics, x0, z0, x1, z1, zone, terrain, mats, mine);
   for (const g of zone.garages.filter((d) => mine(d.bay))) {
     const y = terrain.heightAt(g.bay.x, g.bay.z);
     addGarage(statics, mats, g, y);
@@ -212,20 +217,39 @@ function kindAt(surfaces: readonly SurfaceDef[], x: number, z: number): SurfaceK
   return 'soil';
 }
 
+/** Bordillos de las aceras y de las isletas del trozo. */
+function* kerbs(parent: THREE.Object3D, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials, mine: (p: Vec2) => boolean): Generator<void, void, void> {
+  if (!zone.urban) return;
+  const zebras = (zone.zebras ?? []).filter((z) => z.x > x0 - 20 && z.x < x1 + 20 && z.z > z0 - 20 && z.z < z1 + 20);
+  const height = (x: number, z: number): number => terrain.baseHeightAt(x, z);
+  for (const { kind, poly } of surfacesNear(zone, (x0 + x1) / 2, (z0 + z1) / 2)) {
+    if (kind !== 'asphalt') continue;
+    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, (x, z) => !isRoad(surfaceAt(zone, x, z)));
+    yield;
+  }
+  for (const { poly, bars } of zone.islets ?? []) if (mine(middle(poly))) addKerbs(parent, mats, kerbLines([...poly, poly[0]!], null, true), [], height, () => true, bars);
+}
+
 function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
   const blocks = zone.blocks.filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
+  // Solo lo que cae cerca: se pregunta por cada mata.
+  const near = (x: number, z: number, reach: number): boolean => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
+  const steps = zone.steps.filter((s) => near(s.x, s.z, Math.hypot(s.width, s.length)));
+  const buildings = zone.buildings.filter((b) => near(b.x0, b.z0, 40));
+  const walls = zone.walls.map((w) => segmentPolygon(w.a, w.b, w.thick + 0.7)).filter((poly) => poly.some((p) => near(p.x, p.z, 40)));
+  const monuments = (zone.monuments ?? []).filter((m) => near(m.x, m.z, m.r + 1));
   const blocked = (x: number, z: number): boolean =>
     blocks.some((b) => pointInPolygon(x, z, b.poly)) ||
-    zone.steps.some((s) => Math.abs(x - s.x) < s.width / 2 + 0.3 && Math.abs(z - s.z) < s.length / 2 + 0.3) ||
-    zone.buildings.some((b) => {
+    steps.some((s) => Math.abs(x - s.x) < s.width / 2 + 0.3 && Math.abs(z - s.z) < s.length / 2 + 0.3) ||
+    buildings.some((b) => {
       const p = worldToLocal(b, x, z);
       return p.x > b.x0 - 0.35 && p.x < b.x0 + b.w + 0.35 && p.z > b.z0 - 0.35 && p.z < b.z0 + b.d + 0.35;
     });
   const wallNear = (x: number, z: number): boolean =>
-    zone.walls.some((w) => pointInPolygon(x, z, segmentPolygon(w.a, w.b, w.thick + 0.7)));
+    walls.some((poly) => pointInPolygon(x, z, poly));
   scatterGrass(root, mats, { x0, z0, x1, z1 }, 3.2, x0 * 31 + z0 * 7 + 900, (x, z) => terrain.baseHeightAt(x, z), ({ x, z }) => {
     if (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z)) return 0;
-    if (zone.urban) return (zone.monuments ?? []).some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.9;
+    if (zone.urban) return monuments.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.9;
     // A rodales, y más cerrada al pie de los muros.
     const patch = Math.sin(x * 0.7 + z * 0.31) + Math.sin(z * 0.83 - x * 0.27);
     return wallNear(x, z) ? 0.95 : patch > 0.2 ? 0.85 : 0.18;
@@ -263,7 +287,7 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
   const coarse = new Uint8Array(wide * wide);
   for (let j = 0; j < wide; j += 1) {
     for (let i = 0; i < wide; i += 1) coarse[j * wide + i] = sample(i * FINE + 1, j * FINE + 1);
-    if (j % 24 === 0) yield;
+    if (j % 12 === 0) yield;
   }
   const kerbed = KINDS.map((kind) => isRoad(kind) || (zone.urban === true && kind === 'soil'));
   const paved = KINDS.map((kind) => kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble');
