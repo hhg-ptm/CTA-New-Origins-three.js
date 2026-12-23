@@ -45,9 +45,9 @@ function town(hour: number, seed = 5, cops = false) {
 describe('sucesos de día y de noche', () => {
   it('cada uno tiene su horario, también pasada la medianoche', () => {
     const at = (hour: number): SceneKind[] => KINDS.filter((k) => sceneOpen(k, hour));
-    expect(at(12)).toEqual(['loteria', 'turista', 'reparto']);
-    expect(at(1)).toEqual(['borracho', 'pelea', 'merodeador']);
-    expect(at(23.8)).toEqual(['borracho', 'pelea', 'merodeador']);
+    expect(at(12)).toEqual(['loteria', 'turista', 'reparto', 'compra', 'perro', 'mareo', 'reencuentro']);
+    expect(at(1)).toEqual(['borracho', 'pelea', 'merodeador', 'llaves']);
+    expect(at(23.8)).toEqual(['borracho', 'pelea', 'merodeador', 'reencuentro', 'pedida', 'llaves']);
     expect(at(6.5)).toEqual([]);
   });
 
@@ -77,6 +77,28 @@ describe('sucesos de día y de noche', () => {
     expect(floored).toBeGreaterThan(3);
     expect(mob).toBeGreaterThan(0);
     expect(cast.every((a) => a.alive && a.health === 100)).toBe(true);
+    expect(npcs.agents.some((a) => crowd.mind(a).act === 'scene')).toBe(false);
+  });
+
+  it.each(['compra', 'mareo', 'reencuentro', 'pedida', 'llaves', 'perro'] as SceneKind[])('%s llega a su final y no deja nada por medio', (kind) => {
+    const { crowd, run, p, npcs } = town(kind === 'llaves' ? 23 : 19);
+    if (kind === 'perro') npcs.agents.find((a) => a.resident && !crowd.mind(a).person.service && !crowd.mind(a).traits.jogger)!.dog = 1;
+    const chosen = kind === 'perro' ? [...crowd.minds.values()].filter((m) => m.self.dog !== undefined).slice(0, 1) : [];
+    expect(crowd.scenes.begin(kind, p, chosen)).toBe(true);
+    const steps = new Set<string>();
+    let age = 0;
+    run(SCENES[kind].seconds + 1, () => {
+      const s = crowd.scenes.current;
+      if (s?.kind === kind) {
+        steps.add(s.step);
+        age = s.age;
+      }
+      return !s;
+    });
+    const last = { compra: 'thanks', mareo: 'up', reencuentro: 'talk', pedida: 'yes', llaves: 'call', perro: 'pet' }[kind as string];
+    expect([...steps], kind).toContain(last);
+    expect(age).toBeLessThan(SCENES[kind].seconds);
+    expect(crowd.scenes.fruit).toHaveLength(0);
     expect(npcs.agents.some((a) => crowd.mind(a).act === 'scene')).toBe(false);
   });
 

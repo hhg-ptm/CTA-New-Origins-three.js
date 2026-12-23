@@ -78,6 +78,7 @@ import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/w
 import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, type CarKind } from './game/carModels';
+import { Dogs } from './game/dogs';
 import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
 import { Bindings, type Action } from './ui/bindings';
@@ -559,6 +560,13 @@ function unseen(x: number, z: number): boolean {
   }
   return true;
 }
+
+/** Dentro del encuadre, con margen para la sombra. */
+function inShot({ x, y, z }: { x: number; y: number; z: number }): boolean {
+  shotAt.set(x, y + 0.9, z).project(activeCamera());
+  return shotAt.z < 1.02 && Math.abs(shotAt.x) < 1.35 && Math.abs(shotAt.y) < 1.45;
+}
+const shotAt = new THREE.Vector3();
 
 // ------------------------------------------------------------ sistemas juego
 
@@ -1130,6 +1138,7 @@ let heist: { clerk: NpcAgent; loose: number; total: number; idle: number } | nul
 
 const crowd: Crowd = new Crowd(npcs, paths, {
   sees: clearView,
+  doorway: (local) => shopLife.doorway(local),
   indoors: (from, x, z) => world.contains(x, z) && world.buildingAt(from.x, from.z) === world.buildingAt(x, z),
   purse() {
     const cash = Math.min(60, Math.floor(wallet.balance * 0.4));
@@ -1186,6 +1195,7 @@ const crowd: Crowd = new Crowd(npcs, paths, {
     notify('Han avisado a la policía.', 2600);
   },
 });
+crowd.town = world.zone.bounds;
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
 const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
@@ -1195,6 +1205,8 @@ crowd.timetable = (stop) => buses.news(stop);
 if (signalPlan.crossings.length > 0) crowd.signals = signals;
 const gatherView = new GatherView((x, z) => world.groundAt(x, z));
 scene.add(gatherView.mesh);
+const dogs = new Dogs((x, z) => world.groundAt(x, z), (x, z) => world.collide(x, z, 0.18, 0), (a, hand, out) => npcView.palmPoint(a.id, hand, out));
+scene.add(dogs.root);
 let survey: Generator<void, Places, void> | null = null;
 
 function updatePlaces(px: number, pz: number): void {
@@ -2042,7 +2054,11 @@ function greet(): void {
     notify(`Se lo has devuelto. Te da ${thanks} € por las molestias.`, 4000);
     return;
   }
+  const known = who ? crowd.portrait(who) : null;
   crowd.greeted(presence);
+  // Cada vez que se sabe algo más de alguien, su ficha.
+  const now = who ? crowd.portrait(who) : null;
+  if (now && now !== known) notify(now, 5200);
 }
 
 function updateHeist(dt: number): void {
@@ -2908,7 +2924,7 @@ function step(dt: number, now: number): void {
   player.express(dt, { mood: playerMood(), text: crowd.playerSay?.text });
   updateHeist(dt);
   updateBreakIn(dt);
-  gatherView.update(crowd.parties);
+  gatherView.update([...crowd.parties, { balls: crowd.scenes.fruit }]);
   npcs.update(dt, crowdWorld, px, pz, moving);
   if (onFoot && able && !ride && !player.fallen) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
@@ -2942,8 +2958,9 @@ function step(dt: number, now: number): void {
   }
 
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
-  shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, 2);
-  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion);
+  shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, 2, npcs.agents);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot);
+  dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
   bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
     if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);
@@ -3066,7 +3083,10 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (!near) return list;
   const name = crowd.nameOf(near);
   if (loot?.owner === near && loot.who === near.who) list.push(key('greet', `Devolver ${loot.cash} €`));
-  else list.push(key('greet', name ? `Hablar con ${name}` : 'Saludar'), key('ask', 'Preguntar'));
+  else {
+    const doing = crowd.doing(near);
+    list.push(key('greet', `${name ? `Hablar con ${name}` : 'Saludar'}${doing ? ` · ${doing}` : ''}`), key('ask', 'Preguntar'));
+  }
   if (crowd.pocket(presence)?.behind) list.push(key('rob', 'Meter mano al bolsillo', true));
   return list;
 }

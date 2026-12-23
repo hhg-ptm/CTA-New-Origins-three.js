@@ -53,7 +53,7 @@ const FRONT = new THREE.Vector3();
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle']);
 
 /** Gestos con la vista en las manos. */
 const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
@@ -99,6 +99,8 @@ interface NpcVisual {
   face: Countenance;
   strikes: number;
   strikeAge: number;
+  /** Palmas, en ejes de cada antebrazo. */
+  palms?: { bone: THREE.Object3D; at: THREE.Vector3 }[];
   carried?: Carried;
   pack?: Rucksack | undefined;
   footing?: Footing;
@@ -158,6 +160,11 @@ export class NpcView {
       if ((BONES as readonly string[]).includes(node.name)) {
         visual.bones.set(node.name, { node, rest: node.quaternion.clone() });
       }
+    });
+    body.updateWorldMatrix(true, true);
+    visual.palms = ['ElbowLeft', 'ElbowRight'].flatMap((name, i) => {
+      const bone = visual.bones.get(name)?.node;
+      return bone ? [{ bone, at: bone.worldToLocal(body.localToWorld(new THREE.Vector3(i ? 0.228 : -0.228, 0.775, -0.03))) }] : [];
     });
     // El modelo mira hacia -Z; el grupo del NPC avanza hacia +Z.
     body.rotation.y = Math.PI;
@@ -250,6 +257,16 @@ export class NpcView {
       if (bone) bone.node.quaternion.slerp(GOAL.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...angles))), w);
     }
     if (visual.body && visual.move < 0.3) visual.body.position.y -= pose.drop * w * visual.body.scale.y;
+  }
+
+  /** Palma de la mano izquierda (0) o derecha (1), en el mundo. */
+  palmPoint(id: number, hand: 0 | 1, out: THREE.Vector3): boolean {
+    const visual = this.visuals.get(id);
+    const palm = visual?.palms?.[hand];
+    if (!palm || !visual!.root.parent) return false;
+    palm.bone.updateWorldMatrix(true, false);
+    palm.bone.localToWorld(out.copy(palm.at));
+    return true;
   }
 
   /** Punto sobre la cabeza, para los bocadillos. */
@@ -480,10 +497,18 @@ export class NpcView {
   /** Milisegundos por fotograma para crear figuras nuevas. */
   patience = Infinity;
 
-  sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion): void {
+  /** Figuras sacadas de la escena por no verse. */
+  hidden = 0;
+  private readonly alive = new Set<number>();
+
+  /** `seen`: ¿puede verse, él o su sombra, a quien está ahí? A los demás no se les mueve ni un hueso. */
+  sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion, seen?: (agent: NpcAgent) => boolean): void {
+    this.hidden = 0;
+    this.alive.clear();
+    for (const { id } of agents) this.alive.add(id);
     // Los refuerzos que se retiran dejan de existir.
     for (const [id, visual] of this.visuals) {
-      if (agents.some((agent) => agent.id === id)) continue;
+      if (this.alive.has(id)) continue;
       this.drop(visual);
       this.visuals.delete(id);
     }
@@ -507,9 +532,15 @@ export class NpcView {
         this.root.add(visual.root);
       }
 
-      visual.root.visible = agent.active;
-      if (!agent.active) {
+      const shown = agent.active && (!seen || agent.gun !== undefined || seen(agent));
+      if (shown !== (visual.root.parent !== null)) {
+        if (shown) this.root.add(visual.root);
+        else visual.root.removeFromParent();
+      }
+      if (!shown) {
+        this.hidden += 1;
         visual.pack?.hide(true);
+        if (agent.active) this.skip(visual, agent, dt);
         continue;
       }
       if (visual.lit) visual.lit.value = agent.lit ?? 0;
@@ -605,6 +636,16 @@ export class NpcView {
       this.unpack(visual, agent, agent.unload ? 'floor' : null, dt);
       this.holdGun(visual, agent, dt);
     }
+  }
+
+  /** Fuera de cuadro: solo se lleva la cuenta, para que al volver no dé un salto. */
+  private skip(visual: NpcVisual, agent: NpcAgent, dt: number): void {
+    const dist = Math.hypot(agent.x - visual.lastX, agent.z - visual.lastZ);
+    if (dist > 1e-4 || agent.face !== undefined) visual.root.rotation.set(0, agent.face ?? Math.atan2(agent.x - visual.lastX, agent.z - visual.lastZ), 0);
+    visual.root.position.set(agent.x, agent.y, agent.z);
+    Object.assign(visual, { lastX: agent.x, lastZ: agent.z, hits: agent.hit?.count ?? 0, flinch: 0, strikes: agent.strikes ?? 0, ride: undefined, seated: agent.seat !== undefined, fall: !agent.alive || agent.down > RISE_S ? 1 : 0, speed: dt > 0 ? Math.min(6, dist / dt) : visual.speed, time: visual.time + dt });
+    agent.boards = undefined;
+    if (!agent.seat) agent.from = undefined;
   }
 
   private createVisual(agent: NpcAgent): NpcVisual {

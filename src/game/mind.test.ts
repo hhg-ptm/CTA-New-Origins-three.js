@@ -12,7 +12,8 @@ import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
 import { citizenLook } from '../render/citizens';
 import { JOBS, serviceOf } from './persona';
-import { findPlaces } from './places';
+import type { LocalDef } from '../world/zone';
+import { findPlaces, type Spot } from './places';
 import { Crowd, type Incident, type Presence } from './mind';
 import { NpcManager, type NpcAgent } from './npc';
 import { Vehicle, footCollisionWorld } from './vehicle';
@@ -397,9 +398,64 @@ describe('Gente de la calle', () => {
     crowd.greeted(p);
     expect(a.say?.text).toContain(m.person.name);
     expect(crowd.nameOf(a)).toBe(m.person.name);
+    // Primero lo suyo, por entregas; después, cosas del oficio.
+    for (const part of m.life.story.told) {
+      crowd.greeted(p);
+      expect(a.say?.text).toBe(part);
+    }
     crowd.greeted(p);
     expect(JOBS[m.person.job].lines).toContain(a.say?.text);
   });
+  it('quien se marcha del barrio y vuelve se acuerda de lo vivido con el jugador', () => {
+    const { crowd, folk, put, only, p } = street();
+    const [a, b] = folk as [NpcAgent, NpcAgent];
+    only(a);
+    put(a, 0, 18);
+    Object.assign(p, { x: 0, z: 19.5 });
+    for (let i = 0; i < 3; i += 1) crowd.greeted(p);
+    const { who } = a;
+    const before = crowd.mind(a);
+    expect(before.told).toBe(1);
+    Object.assign(before, { wronged: true, grudge: 2 });
+    const swap = crowd as unknown as { reborn(m: typeof before): void; newcomer(): number };
+    swap.reborn(before);
+    expect(a.who).not.toBe(who);
+    expect(before.met).toBe(false);
+    const draw = swap.newcomer;
+    swap.newcomer = () => who!;
+    swap.reborn(crowd.mind(b));
+    swap.newcomer = draw;
+    const back = crowd.mind(b);
+    expect(back.person.name).toBe(crowd.nameOf(b));
+    expect(back.told).toBe(1);
+    expect(back.wronged).toBe(true);
+    expect(crowd.portrait(b)).toContain('Vive en');
+  });
+
+  it('hacen recados: entran en los comercios abiertos, compran y salen', () => {
+    const { crowd, npcs, folk, put, run, p, only } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    p.hour = 12;
+    const m = put(a, 0, 14);
+    a.bag = false;
+    const local: LocalDef = { edge: 0, a: 0, b: 4, kind: 'bakery', name: 'Pan de prueba' };
+    const at = { x: a.x + 1.5, z: a.z };
+    (crowd as unknown as { begin(m: unknown, s: Spot): void }).begin(m, { id: 'shop-x', kind: 'shop', face: 0, local, ...at });
+    expect(crowd.doing(a)).toContain('Pan de prueba');
+    let hidden = 0;
+    let bagged = false;
+    run(45, () => {
+      hidden += a.away && !bagged ? DT : 0;
+      // Después ya puede irse a otro recado o a casa.
+      if (hidden > 0 && !a.away && a.bag) bagged = true;
+    });
+    expect(hidden).toBeGreaterThan(6);
+    expect(hidden).toBeLessThan(18);
+    expect(bagged).toBe(true);
+    expect(npcs.agents).toContain(a);
+  });
+
 
   it('no hay dos vecinos iguales a la vista', () => {
     const { crowd, folk } = street();

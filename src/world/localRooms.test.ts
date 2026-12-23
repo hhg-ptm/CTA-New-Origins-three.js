@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon } from '../core/geom';
-import { isOpen, shopkeeper } from '../game/shopLife';
+import { isOpen } from '../game/hours';
+import { shopkeeper } from '../game/shopLife';
 import { personOf } from '../game/persona';
 import { Materials } from '../render/materials';
 import { carve, furnish } from './localRooms';

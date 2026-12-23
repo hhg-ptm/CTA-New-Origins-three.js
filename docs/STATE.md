@@ -284,8 +284,18 @@ ortográfica) ya no existe.
   llama a los portales, el turista hace fotos, el barrendero barre. Un oficio nuevo es una entrada.
 - Cara y cuerpo propios (`src/render/physique.ts`): se deforma una copia de la malla de cada
   uno. Ocho peinados, tres barbas, manga corta, falda, gafas, mochila, bandolera y bufanda.
-- Al saludar dos veces, el vecino dice su nombre y oficio; después cuenta sus cosas y se acuerda
-  del jugador mientras siga en la zona.
+- **La vida de cada uno** (`src/game/life.ts`): un censo cerrado de 640 vecinos con edad, barrio, familia,
+  afición, uno de diez temperamentos, humor que cambia con lo que les pasa y lazos (pareja, familia, amigos,
+  vecinos, reñidos). El mismo número es siempre la misma persona, y vuelve a su barrio a sus horas.
+- Al saludar dos veces dice su nombre; después cuenta su historia por entregas y sale su ficha. Lo que ha vivido
+  con el jugador se guarda aunque se marche; no pasa de una partida a otra.
+- Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
+  qué está haciendo cada uno. Lo que ocurre en el barrio se comenta después en las charlas.
+- Perros (`src/game/dogs.ts`, `src/render/dogFigure.ts`): seis castas, con patas que pisan el suelo. Van de la
+  correa al lado del dueño, lo rodean, olisquean, se sientan y esperan a la puerta de las tiendas.
+- Sucesos nuevos en `scenes.ts`: la compra por el suelo, el perro que se suelta (se les puede ayudar), un mareo,
+  un reencuentro, una pedida de mano y quien se deja las llaves.
+- A quien queda fuera de cuadro no se le mueven los huesos (`NpcView.sync`): de 1,2 a 0,7 ms en la Plaza Mayor.
 - Al llegar alguien nuevo se evita repetir nombre y oficio con quien ya está en la calle.
 - **Preparado para una ciudad mayor:** `Crowd.populate` mantiene `population` vecinos alrededor
   del jugador y recicla a los que quedan a más de 62 m. Los sitios los busca `places.ts` en el
@@ -392,7 +402,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-224 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+244 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

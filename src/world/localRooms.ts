@@ -25,6 +25,9 @@ export interface LocalRoom {
   readonly top: number;
   /** Centro de la puerta, desde la esquina izquierda. */
   readonly door: number;
+  /** Cota del umbral y alto de la hoja. */
+  readonly sill: number;
+  readonly leaf: number;
   /** Donde cuelgan los muebles: así se esconden con su edificio. */
   readonly holder: THREE.Object3D;
 }
