@@ -12,7 +12,8 @@ import chart from './caceres-mapa.json';
 /**
  * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
  * Cánovas, y el centro histórico de extramuros, de San Antón y San Juan a la Plaza
- * Mayor y la muralla de poniente.
+ * Mayor y la muralla de poniente; intramuros; y el norte, de Las Delicias y la plaza
+ * de toros a Margallo y San Blas.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -36,6 +37,7 @@ interface Source {
   benches: ZoneDef['benches'];
   lamps: Vec2[];
   landmarks: Record<MonumentKind, Vec2 & { r?: number }>;
+  bullring: NonNullable<ZoneDef['bullring']>;
 }
 const data = source as unknown as Source;
 
@@ -98,12 +100,18 @@ const gatherings: GatheringDef[] = [
   { kind: 'partida', x: 418, z: -590, angle: 0.5 },
   // Intramuros: visitas guiadas ante la concatedral y las Veletas, y música en San Jorge.
   { kind: 'visita', x: 633, z: -484, angle: 1.2 }, { kind: 'visita', x: 644, z: -297, angle: 0.4 }, { kind: 'musico', x: 666, z: -411, angle: -1 },
+  // Norte: la gente que mira la plaza de toros, y las tertulias de las plazas de barrio.
+  { kind: 'visita', x: 133, z: -1126, angle: 1.25 }, { kind: 'terraza', x: 25, z: -1139, angle: 0.4 }, { kind: 'partida', x: 28, z: -1172, angle: 1 },
+  { kind: 'partida', x: 463, z: -1001, angle: 0.8 }, { kind: 'terraza', x: 448, z: -1061, angle: 0.6 },
+  { kind: 'terraza', x: 633, z: -819, angle: 0.5 }, { kind: 'terraza', x: 639, z: -825, angle: 1.3 },
+  { kind: 'partida', x: 671, z: -1068, angle: 0.8 }, { kind: 'musico', x: 677, z: -1087, angle: 0.4 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
 const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria],
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
+  ['Plaza de Toros', data.bullring],
 ];
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
@@ -136,6 +144,8 @@ export const CACERES: ZoneDef = {
     { id: 7, role: 'police', speed: 1.7, waypoints: [{ x: 545, z: -512 }, { x: 574, z: -534 }] },
     { id: 9, role: 'police', speed: 1.7, waypoints: [{ x: 402, z: -374 }, { x: 414, z: -386 }] },
     { id: 1, role: 'police', speed: 1.7, waypoints: [{ x: 636, z: -478 }, { x: 641, z: -470 }] },
+    { id: 2, role: 'police', speed: 1.7, waypoints: [{ x: 142, z: -1135 }, { x: 148, z: -1144 }] },
+    { id: 4, role: 'police', speed: 1.7, waypoints: [{ x: 665, z: -1080 }, { x: 665, z: -1089 }] },
     ...clerks,
   ],
   population: 44,
@@ -152,6 +162,7 @@ export const CACERES: ZoneDef = {
   zebras: data.zebras,
   marks: data.marks,
   monuments,
+  bullring: data.bullring,
   chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
   pickups: [],
   garages: [],

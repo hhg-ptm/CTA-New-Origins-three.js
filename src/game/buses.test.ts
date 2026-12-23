@@ -56,7 +56,7 @@ describe('líneas de autobús', () => {
         const due = bus.halts.map((h) => h.stop);
         let off = 0;
         let n = 0;
-        run(400, (b) => {
+        run(900, (b) => {
           if (b.stage === 'dwell') {
             const stop = CACERES.buses!.stops[b.halts[b.next]!.stop]!;
             const door = b.toWorld({ x: -1.27, z: 4.75 });
@@ -99,7 +99,7 @@ describe('líneas de autobús', () => {
     const { buses, bus, t, run, log } = line('L3', 1);
     expect(serviceOf(t.driver!.who!)).toBe('conductor');
     let boarded: NpcAgent | null = null;
-    run(400, (b) => {
+    run(900, (b) => {
       if (boarded || b.stage !== 'dwell' || b.open < 1) return;
       const agent = { id: 1, active: true, alive: true, x: 0, z: 0, y: 0, who: 9 } as NpcAgent;
       const before = b.riders.length;

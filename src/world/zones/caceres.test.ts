@@ -13,6 +13,7 @@ import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
 import { edgeFrame } from '../flats';
 import { DOOR_WIDTH, doorOf } from '../shops';
+import { uncross, type StopPaint } from '../signalPosts';
 import { World } from '../world';
 import { isRoad } from '../zone';
 import { CACERES } from './caceres';
@@ -23,7 +24,7 @@ const inBlock = (x: number, z: number): boolean => CACERES.blocks.some((b) => po
 
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
-    expect(CACERES.buildings.map((b) => b.kind).sort()).toEqual(['bar', 'bar', 'barber', 'barber', 'clothes', 'clothes', 'gunshop', 'store', 'store']);
+    expect(CACERES.buildings.map((b) => b.kind).sort()).toEqual(['bar', 'bar', 'bar', 'barber', 'barber', 'clothes', 'clothes', 'clothes', 'gunshop', 'store', 'store', 'store']);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def.kind) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
@@ -184,5 +185,32 @@ describe('Cáceres', () => {
     for (const off of [-3.6, 3.6]) expect(world.collide(arch.x + c * off, arch.z - s * off, 0.27, 0)).toBe(true);
     const covered = CACERES.blocks.filter((b) => b.flats?.notch?.arcade);
     expect(covered.length).toBeGreaterThan(15);
+  });
+
+  it('en la plaza de toros se entra por la puerta grande y solo por ella', () => {
+    const { x, z, r, gate } = CACERES.bullring!;
+    goTo(x, z);
+    const blocked = (angle: number, d: number): boolean => world.collide(x + Math.sin(angle) * d, z + Math.cos(angle) * d, 0.27, 0);
+    for (let d = 0; d <= r + 2; d += 0.25) expect(blocked(gate, d), `a ${d} m`).toBe(false);
+    for (let k = 1; k < 26; k += 1) {
+      const angle = gate + (k * Math.PI * 2) / 26;
+      expect(Array.from({ length: 60 }, (_, i) => r - 14 + i * 0.25).some((d) => blocked(angle, d)), `tramo ${k}`).toBe(true);
+    }
+    // Los arcos no estorban a calles ni casas.
+    for (const b of CACERES.blocks) for (const p of b.poly) expect(Math.hypot(p.x - x, p.z - z)).toBeGreaterThan(r);
+  });
+
+  it('las escaleras de la calle acaban en la acera', () => {
+    for (const s of CACERES.steps!) for (const k of [-0.45, 0, 0.45]) {
+      const p = { x: s.x + Math.sin(s.angle) * s.length * k, z: s.z + Math.cos(s.angle) * s.length * k };
+      expect(['asphalt', 'setts'], `${s.x}, ${s.z}`).not.toContain(surfaceAt(CACERES, p.x, p.z));
+    }
+  });
+
+  it('dos líneas de detención que confluyen no se cruzan', () => {
+    const line = (angle: number): StopPaint => ({ x: 0, z: 0, angle, left: 3, right: 3 });
+    const [a, b] = [line(0.2), { ...line(0.9), x: 1 }];
+    uncross([a, b]);
+    expect(Math.min(a.left, a.right) + Math.min(b.left, b.right)).toBeLessThan(3);
   });
 });

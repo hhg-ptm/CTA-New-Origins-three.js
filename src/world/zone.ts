@@ -1,3 +1,4 @@
+import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
@@ -56,6 +57,7 @@ export interface ZoneDef {
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
   monuments?: readonly MonumentDef[];
+  bullring?: BullringDef;
   /** Lo que solo sirve para el mapa del jugador. */
   chart?: ChartDef;
 }

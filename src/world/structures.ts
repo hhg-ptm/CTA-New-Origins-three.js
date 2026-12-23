@@ -165,7 +165,7 @@ export class Block {
     this.ghost.visible = false;
     this.root.add(this.body, this.ghost);
     if (flats) {
-      const plan = flatsPlan(mats, def, flats);
+      const plan = flatsPlan(mats, def, flats, ground);
       plan.visible = false;
       this.plan = plan;
       this.root.add(plan);

@@ -19,7 +19,9 @@ ortográfica) ya no existe.
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
    1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**
    2. Ciudad Monumental, intramuros: **hecha, pendiente de su visto bueno.**
-   3. Los demás barrios (San Francisco, Margallo…) y, más tarde, las cocheras de Vectalia.
+   3. Norte (Las Delicias, plaza de Argel, Barrio Nuevo, Margallo, Audiencia, Santiago, San Blas y plaza de toros): **hecho, pendiente de su visto
+      bueno.**
+   4. Los demás barrios (oeste, sur, San Francisco, Ribera del Marco) y, más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
 ## Qué hay
@@ -44,8 +46,12 @@ ortográfica) ya no existe.
 
 ### Ciudad
 
-- De Cánovas a la Plaza Mayor y la ciudad vieja, sin cortes: unos 1040 × 940 m, 3037 edificios y 713 tramos de calle.
-- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 4 s, con las fuentes ya descargadas).
+- De Cánovas a la Plaza Mayor, la ciudad vieja y el norte hasta San Blas y la plaza de toros, sin cortes: unos 1040 × 1450 m, 4667 edificios y
+  1409 tramos de calle.
+- Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
+- Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
+  coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 14 s, con las fuentes ya descargadas).
 - Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
@@ -60,6 +66,7 @@ ortográfica) ya no existe.
 
 - Medido a 1920 × 1080 en el equipo de desarrollo: 13,3 ms por fotograma (75 FPS). En cuatro recorridos que cruzan el mapa a 22 m/s, el
   99 % de los fotogramas baja de 20 ms; en la última pasada, de unos 100 s, hubo un solo tirón de más de 33 ms (61 ms).
+- En el norte, 25 s a 16 m/s: 13,2 ms de mediana, 99 % por debajo de 20 ms y cinco fotogramas de entre 24 y 33 ms (`tools/recorrido.js`).
 - Los trozos se montan por pasos y se suben a la gráfica poco a poco antes de verse (`World.warmUp`). Se guardan 120; los
   más lejanos se sueltan (`World.forget`), así que la memoria no crece al recorrer la ciudad.
 - Los peatones piden camino y se calcula entre fotogramas (`PathGrid.ask` y `work`, con `lazy`). Antes una sola búsqueda
@@ -96,7 +103,7 @@ ortográfica) ya no existe.
 ### Semáforos y autobuses
 
 - Todo sale de los datos: `tools/build_ciudad.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
-  para el resto del mapa. En Cánovas hay 21 cruces con semáforo, 16 pasos regulados, 9 paradas y 10 líneas reales.
+  para el resto del mapa. En total hay 47 semáforos, 23 paradas y 10 líneas reales.
 - `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
   cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
 - La gente cruza por los pasos: se mueve por aceras unidas entre sí (`PathGrid.wards`) y solo a veces por donde no debe.
@@ -419,7 +426,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-261 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+264 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

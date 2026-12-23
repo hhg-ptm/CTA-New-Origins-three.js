@@ -69,11 +69,13 @@ interface Hop { link: number; from: number; to: number }
  */
 export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: readonly Crossing[]): SignalPlan {
   const node = (i: number): Vec2 => net.nodes[i]!;
-  const lengths = net.links.map((_, i) => { const [a, b] = laneEnds(net, i); return Math.hypot(b.x - a.x, b.z - a.z); });
+  const lanes = net.links.map((_, i) => laneEnds(net, i));
+  const lengths = lanes.map(([a, b]) => Math.hypot(b.x - a.x, b.z - a.z));
   const angleOf = (i: number): number => Math.atan2(node(net.links[i]!.to).x - node(net.links[i]!.from).x, node(net.links[i]!.to).z - node(net.links[i]!.from).z);
   /** Tramos que pasan por un punto y a qué altura. */
   const over = (p: Vec2, room: number): { link: number; along: number }[] => net.links.flatMap((_, link) => {
-    const [[a, b], length] = [laneEnds(net, link), lengths[link]!];
+    const [[a, b], length] = [lanes[link]!, lengths[link]!];
+    if (p.x < Math.min(a.x, b.x) - room || p.x > Math.max(a.x, b.x) + room || p.z < Math.min(a.z, b.z) - room || p.z > Math.max(a.z, b.z) + room) return [];
     const along = Math.max(0, Math.min(length, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / length));
     const off = Math.hypot(p.x - a.x - ((b.x - a.x) * along) / length, p.z - a.z - ((b.z - a.z) * along) / length);
     // En un nudo cuenta el tramo que llega, no los que salen.
@@ -95,12 +97,13 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
     return out;
   };
   /** Tramos que cruza un paso, vayan por el lado que vayan. */
-  const across = (zebra: Crossing): { link: number; along: number }[] => over(zebra, Math.max(zebra.left, zebra.right)).filter(({ link, along }) => {
+  const crossed = new Map(zebras.map((zebra) => [zebra, over(zebra, Math.max(zebra.left, zebra.right)).filter(({ link, along }) => {
     const angle = angleOf(link);
-    const [a] = laneEnds(net, link);
+    const [a] = lanes[link]!;
     const right = (a.z + Math.cos(angle) * along - zebra.z) * Math.sin(zebra.angle) - (a.x + Math.sin(angle) * along - zebra.x) * Math.cos(zebra.angle);
     return Math.abs(Math.cos(angle - zebra.angle)) > 0.8 && right > -zebra.left && right < zebra.right;
-  });
+  })]));
+  const across = (zebra: Crossing): { link: number; along: number }[] => crossed.get(zebra)!;
 
   // Líneas de detención: donde está el semáforo, o antes del paso que tenga justo delante.
   const lines: { link: number; along: number }[] = [];
