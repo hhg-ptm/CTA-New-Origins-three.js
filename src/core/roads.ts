@@ -3,7 +3,7 @@ import type { Vec2 } from './geom';
 /** Tramos de calle de sentido único entre cruces; una de doble sentido son dos. */
 export interface RoadNet {
   nodes: readonly Vec2[];
-  links: readonly { from: number; to: number; /** Velocidad en m/s. */ speed?: number }[];
+  links: readonly { from: number; to: number; /** Velocidad en m/s. */ speed?: number; /** Solo pasa el autobús. */ bus?: boolean }[];
 }
 
 /** Punto de la calzada más cercano a un sitio. */
@@ -61,10 +61,13 @@ export class Route {
   private target: OnRoad | null = null;
 
   private readonly long: Float64Array;
+  private readonly plan: number[] | null;
 
-  constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number) {
+  /** `plan` son los tramos que siguen, por orden: el recorrido de una línea. Sin él, decide en cada cruce. */
+  constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number, plan?: readonly number[]) {
     this.long = lengthsOf(net);
     this.links = [link];
+    this.plan = plan ? [...plan] : null;
     this.extend();
   }
 
@@ -85,7 +88,7 @@ export class Route {
     return this.long[link]!;
   }
 
-  private get known(): number {
+  get known(): number {
     let sum = 0;
     for (let i = 1; i < this.links.length; i += 1) sum += this.long[this.links[i]!]!;
     return sum;
@@ -93,9 +96,13 @@ export class Route {
 
   /** Siempre se conocen dos cruces por delante. No vuelve atrás si hay otra salida. */
   private extend(): void {
+    if (this.plan) {
+      while (this.plan.length > 0 && (this.links.length < 3 || this.known < AHEAD_M)) this.links.push(this.plan.shift()!);
+      return;
+    }
     while (this.links.length < 3 || (this.links.length < 8 && this.known < AHEAD_M)) {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
-      const exits = this.net.links.flatMap((l, i) => (l.from === last.to ? [i] : []));
+      const exits = this.net.links.flatMap((l, i) => (l.from === last.to && !l.bus ? [i] : []));
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
       const from = onward.length > 0 ? onward : exits;
       if (from.length === 0) return;
@@ -127,6 +134,33 @@ export class Route {
     if (!to) return;
     this.links.length = Math.min(this.links.length, this.length() - this.along < 9 ? 2 : 1);
     this.extend();
+  }
+
+  /** Tramos que tiene por delante y metros hasta donde empieza cada uno (negativos en el actual). */
+  legs(reach: number): { link: number; start: number }[] {
+    const out: { link: number; start: number }[] = [];
+    let start = -this.along;
+    for (const link of this.links) {
+      if (start > reach) break;
+      out.push({ link, start });
+      start += this.length(link);
+    }
+    return out;
+  }
+
+  /** Avanza unos metros exactos por el recorrido; `false` si se ha acabado. */
+  travel(metres: number): boolean {
+    this.along += metres;
+    while (this.along > this.length()) {
+      if (this.links.length < 2) {
+        this.along = this.length();
+        return false;
+      }
+      this.along -= this.length();
+      this.last = this.links.shift();
+      this.extend();
+    }
+    return true;
   }
 
   /** Avanza hasta la altura a la que está el coche; `ahead` da algo de margen en los cruces (−∞ no cambia de tramo). */

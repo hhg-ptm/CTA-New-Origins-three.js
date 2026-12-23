@@ -240,7 +240,11 @@ export class World implements CollisionWorld {
 
   collide(x: number, z: number, radius: number, floor: number): boolean {
     const { x0, x1, z0, z1 } = this.zone.bounds;
-    if (x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1) return true;
+    return x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1 || this.touches(x, z, radius, floor);
+  }
+
+  /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
+  touches(x: number, z: number, radius: number, floor: number): boolean {
     const { buildings, solids } = this.around(x, z, radius);
     for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
     if (floor > 0) return false;

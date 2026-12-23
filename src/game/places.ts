@@ -3,12 +3,13 @@ import { LEAN_M } from '../core/gesture';
 import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
 import { FACE, localToWorld } from '../world/building';
+import { waitingSpots } from '../world/busStops';
 import { blockColumns } from '../world/structures';
 import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
 import { flatBays } from '../world/flats';
 import { isRoad, type SurfaceKind, type ZoneDef } from '../world/zone';
 
-export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home';
+export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home' | 'work' | 'stop';
 
 /** Sitio en el que la gente hace algo. */
 export interface Spot extends Vec2 {
@@ -18,6 +19,9 @@ export interface Spot extends Vec2 {
   face: number;
   /** Punto libre por el que se llega, si el sitio en sí no se puede pisar. */
   front?: Vec2;
+  /** Parada de autobús a la que pertenece, y si se espera sentado. */
+  stop?: number;
+  sit?: boolean;
 }
 
 export interface Landmark extends Vec2 {
@@ -29,6 +33,8 @@ export interface Places {
   /** Puntos de acera y plaza por los que se pasea. */
   strolls: readonly Vec2[];
   landmarks: readonly Landmark[];
+  /** Barrio a pie de un punto: dentro de uno mismo no hace falta pisar la calzada. */
+  ward?(p: Vec2): number;
   /** ¿Es calzada? Se cruza, pero nadie se para en ella. */
   road?(x: number, z: number): boolean;
 }
@@ -39,7 +45,7 @@ export interface PlaceWorld {
   contains(x: number, z: number): boolean;
 }
 
-type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds'>;
+type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds' | 'buses'>;
 
 /** Radio que se estudia alrededor del jugador. */
 export const SURVEY_M = 60;
@@ -67,6 +73,10 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     }
   });
   zone.views.forEach((v, i) => add({ id: `view-${i}`, kind: 'view', x: v.x, z: v.z, face: v.angle }));
+
+  zone.buses?.stops.forEach((stop, i) => waitingSpots(stop).forEach(({ seat, ...at }, n) => {
+    if (seat || !isRoad(world.surfaceAt(at.x, at.z))) add({ id: `stop-${i}-${n}`, kind: 'stop', stop: i, sit: seat, ...at });
+  }));
 
   /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. `face`: de `at` a la cara del muro. */
   const lean = (id: string, at: Vec2, nx: number, nz: number, face = 0): void => {
@@ -140,7 +150,13 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     }
     yield;
   }
-  return { spots, strolls, landmarks, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  if (!grid.toll) return { spots, strolls, landmarks, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  const ward = yield* grid.wards(center, SURVEY_M);
+  // A las isletas entre carriles no se va a pasear.
+  const size = new Map<number, number>();
+  const wards = strolls.map((p) => ward(p));
+  for (const w of wards) size.set(w, (size.get(w) ?? 0) + 1);
+  return { spots, strolls: strolls.filter((_, i) => wards[i] !== 0 && size.get(wards[i]!)! > 25), landmarks, ward, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
 }
 
 /** Lo mismo, de una vez (al cargar y en las pruebas). */

@@ -1,0 +1,658 @@
+import type { Vec2 } from '../core/geom';
+import { mulberry32 } from '../core/rng';
+import { Route, type RoadNet } from '../core/roads';
+import type { CollisionWorld } from '../player/player';
+import { BUS_DOORS, BUS_FLOOR, BUS_SEATS, createBus, type BusParts } from '../render/busModel';
+import type { Materials } from '../render/materials';
+import type { BusLineDef, BusNetwork, BusStopDef } from '../world/zone';
+import type { NpcAgent } from './npc';
+import { workerId } from './persona';
+import type { PlayerBody, RoadUser, Traffic, TrafficCar } from './traffic';
+import { Vehicle, type Struck } from './vehicle';
+
+/** Precio del billete, en euros. */
+export const FARE = 1;
+const HALF = 1.27;
+const BASE = 5.9;
+/** Hueco que deja con el bordillo y con el poste por delante de la puerta. */
+const KERB_GAP = 0.35;
+const POLE_M = 0.6;
+/** Metros en los que se arrima a la parada, o se aparta de ella. */
+const EASE_M = 13;
+const DOOR_S = 0.9;
+const DWELL_S = 7;
+const MOST_DWELL_S = 20;
+const AISLE_SPEED = 1.15;
+/** Distancias al jugador a las que aparecen y a la que dejan de contar. */
+const SPAWN = [52, 90] as const;
+const KEEP_M = 120;
+const FIRST_ID = 7000;
+/** Parada que no está en la red: donde se acaba el mapa. */
+const LAST = -1;
+
+/** Alguien a bordo, en ejes del autobús. */
+export interface Aboard {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  sit: boolean;
+  /** m/s por el pasillo. */
+  pace: number;
+}
+
+interface Rider {
+  /** `null` es el jugador. */
+  agent: NpcAgent | null;
+  at: Aboard;
+  seat: number;
+  path: Vec2[];
+  /** Paradas que le quedan; −1, no se baja. */
+  left: number;
+  leaving: boolean;
+}
+
+/** Lo que ofrece un autobús con las puertas abiertas a quien espera en la parada. */
+export interface Coach {
+  /** Dónde ponerse para subir, o `null` si ya cierra. */
+  door(): Vec2 | null;
+  board(a: NpcAgent): boolean;
+}
+
+export interface BusHooks {
+  hidden(x: number, z: number): boolean;
+  /** Más allá no puede ir el jugador: ahí acaba su viaje. */
+  outside?(x: number, z: number): boolean;
+  /** Metros de calzada desde un punto hacia un rumbo. */
+  kerb?(x: number, z: number, way: number): number | null;
+  struck(hits: readonly Struck<NpcAgent | PlayerBody>[], bus: Vehicle): void;
+  honk(bus: Vehicle): void;
+  /** Se abren las puertas: devuelve cuántos vienen a subir. */
+  opened(stop: number, coach: Coach): number;
+  /** Alguien se ha bajado en ese punto. */
+  alight(a: NpcAgent, at: Vec2, face: number): void;
+  /** Viajeros que ya venían dentro: quiénes son. */
+  stranger(): number;
+  /** El autobús se retira con esta gente dentro. */
+  gone(a: NpcAgent): void;
+  /** Suenan las puertas. */
+  doors?(bus: Vehicle, open: boolean): void;
+  /** El jugador ha bajado, o no le queda más remedio. */
+  dropped(at: Vec2): void;
+}
+
+/** Autobús: va por su línea como por raíles, con el eje delantero en el carril y el trasero siguiéndolo. */
+export class Bus extends Vehicle {
+  readonly parts: BusParts;
+  line: BusLineDef;
+  route: Route;
+  /** Metros recorridos por el eje delantero y longitud del recorrido. */
+  s = 0;
+  total = 0;
+  /** Paradas del recorrido, con el punto en el que se detiene el eje delantero. */
+  halts: { stop: number; s: number; shift: number }[] = [];
+  next = 0;
+  /** 0 cerradas, 1 abiertas. */
+  open = 0;
+  stage: 'run' | 'open' | 'dwell' | 'close' | 'end' = 'run';
+  dwell = 0;
+  coming = 0;
+  /** Segundos con las puertas abiertas. */
+  stay = 0;
+  rear: Vec2 = { x: 0, z: 0 };
+  readonly riders: Rider[] = [];
+  /** Metros que se aparta del carril para no rozar con lo aparcado, y a los que va. */
+  dodge = 0;
+  berth = 0;
+  look = 0;
+  /** Lleva un rato sin poder moverse. */
+  jam = 0;
+  horn = 0;
+  private spin = 0;
+  private blinkAt = 0;
+
+  constructor(mats: Materials, line: BusLineDef, route: Route) {
+    super({ x: 0, z: 0, heading: 0 }, 'bus');
+    this.line = line;
+    this.route = route;
+    this.seat.set(0.62, 0.02, 4.15);
+    this.parts = createBus(mats);
+    this.body.add(this.parts.body);
+    this.root.add(this.body, ...this.parts.wheels);
+  }
+
+  /** Es de servicio público: ni arde ni se abolla. */
+  override hurt(): void {}
+
+  override canEnter(): boolean {
+    return false;
+  }
+
+  /** Punto de la calle o de dentro, en el mundo. */
+  toWorld(p: Vec2): Vec2 {
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    return { x: this.x + cos * p.x + sin * p.z, z: this.z - sin * p.x + cos * p.z };
+  }
+
+  /** Lo que se arrima al bordillo a esa altura del recorrido (negativo: hacia la derecha). */
+  shiftAt(s: number): number {
+    let shift = 0;
+    for (const halt of this.halts) {
+      const far = Math.abs(s - halt.s);
+      if (far >= EASE_M) continue;
+      const k = 1 - far / EASE_M;
+      const smooth = Math.min(1, k * 1.25);
+      shift = Math.max(shift, halt.shift * smooth * smooth * (3 - 2 * smooth));
+    }
+    return -shift;
+  }
+
+  /** Coloca el autobús según su eje delantero y gira ruedas y puertas. */
+  follow(dt: number, world: Pick<CollisionWorld, 'groundAt'>, fresh = false): void {
+    const f = this.route.at(0, this.shiftAt(this.s) + this.dodge);
+    if (fresh) this.rear = { x: f.x - f.dx * BASE, z: f.z - f.dz * BASE };
+    const len = Math.hypot(f.x - this.rear.x, f.z - this.rear.z) || 1;
+    const dx = (f.x - this.rear.x) / len;
+    const dz = (f.z - this.rear.z) / len;
+    this.rear = { x: f.x - dx * BASE, z: f.z - dz * BASE };
+    const heading = Math.atan2(dx, dz);
+    const turn = Math.atan2(f.dx, f.dz) - heading;
+    const steer = Math.max(-0.75, Math.min(0.75, Math.atan2(Math.sin(turn), Math.cos(turn))));
+    this.glide(dt, { x: f.x - (dx * BASE) / 2, z: f.z - (dz * BASE) / 2, heading, steer }, this.speed, world);
+    this.spin += (this.speed * dt) / 0.48;
+    this.parts.wheels.forEach((wheel, i) => wheel.rotation.set(this.spin, i < 2 ? steer : 0, 0));
+    this.parts.doors(this.open);
+  }
+
+  signal(dt: number, braking: boolean, blink: boolean): void {
+    this.blinkAt = (this.blinkAt + dt) % 0.8;
+    this.parts.lights(braking, blink && this.blinkAt < 0.42);
+  }
+
+  freeSeat(): number {
+    const taken = new Set(this.riders.map((r) => r.seat));
+    const free = BUS_SEATS.flatMap((_, i) => (taken.has(i) ? [] : [i]));
+    return free.length === 0 ? -1 : free[(this.riders.length * 7 + this.next * 3) % free.length]!;
+  }
+}
+
+/** Autobuses que conviene tener rodando a esa hora. */
+export function busesAt(hour: number): number {
+  if (hour < 6.5 || hour >= 23.5) return 0;
+  return hour < 7.5 || hour >= 22 ? 1 : 2;
+}
+
+const STREET_X = -HALF - 0.45;
+
+/**
+ * Líneas de autobús de la zona. Solo circulan los pocos que pasan cerca del
+ * jugador: salen de donde nadie los ve, hacen sus paradas y se retiran al
+ * alejarse, así que da igual lo grande que sea el mapa.
+ */
+export class Buses {
+  readonly fleet: { bus: Bus; t: TrafficCar }[] = [];
+  private readonly rnd: () => number;
+  private wait = 1;
+  private ids = 0;
+
+  constructor(
+    most: number,
+    private readonly net: RoadNet,
+    private readonly network: BusNetwork,
+    private readonly traffic: Traffic,
+    private readonly world: CollisionWorld,
+    mats: Materials,
+    private readonly hooks: BusHooks,
+    seed = 21,
+  ) {
+    this.rnd = mulberry32(seed);
+    if (network.lines.length === 0) return;
+    for (let i = 0; i < most; i += 1) {
+      const bus = new Bus(mats, network.lines[0]!, new Route(net, 0, this.rnd));
+      this.fleet.push({ bus, t: traffic.enlist(bus) });
+    }
+  }
+
+  get running(): Bus[] {
+    return this.fleet.filter((f) => f.t.out).map((f) => f.bus);
+  }
+
+  /** Conductores y viajeros, para dibujarlos. */
+  get people(): NpcAgent[] {
+    return this.fleet.flatMap(({ bus, t }) => (t.out ? bus.riders.flatMap((r) => r.agent ?? []) : []));
+  }
+
+  stopOf(i: number): BusStopDef {
+    return this.network.stops[i]!;
+  }
+
+  /** Próxima parada de un autobús. */
+  nextStop(bus: Bus): BusStopDef | null {
+    const halt = bus.halts[bus.next];
+    return halt && halt.stop !== LAST ? this.stopOf(halt.stop) : null;
+  }
+
+  // -------------------------------------------------------------- recorridos
+
+  /** Pone en marcha un autobús de una línea a cierta altura del recorrido. */
+  launch(index: number, line: BusLineDef, path: number, s: number): boolean {
+    const { bus, t } = this.fleet[index]!;
+    const { links, stops } = line.paths[path]!;
+    const lengths = links.map((l) => this.lengthOf(l));
+    let first = 0;
+    let left = s;
+    while (first < links.length - 1 && left > lengths[first]!) {
+      left -= lengths[first]!;
+      first += 1;
+    }
+    bus.route = new Route(this.net, links[first]!, this.rnd, links.slice(first + 1));
+    bus.route.travel(left);
+    bus.line = line;
+    bus.s = s;
+    bus.total = lengths.reduce((n, l) => n + l, 0);
+    bus.halts = [];
+    let base = 0;
+    const pending = [...stops];
+    links.forEach((link, i) => {
+      while (pending.length > 0 && this.stopOf(pending[0]!).link === link) {
+        const stop = pending.shift()!;
+        const def = this.stopOf(stop);
+        // El poste queda junto a la puerta de delante.
+        const at = Math.min(bus.total - 0.5, base + def.along - (BUS_DOORS.front - BASE / 2) - POLE_M);
+        if (at > s + EASE_M + 2) bus.halts.push({ stop, s: at, shift: Math.max(0, def.kerb - HALF - KERB_GAP) });
+      }
+      base += lengths[i]!;
+    });
+    Object.assign(bus, { next: 0, open: 0, stage: 'run', dwell: 0, coming: 0, jam: 0, dodge: 0, berth: 0, look: 0, stay: 0, speed: 5 });
+    bus.riders.length = 0;
+    const driver = this.person(workerId('conductor', (this.ids += 1)));
+    driver.seat = bus;
+    Object.assign(t, { out: true, driver, route: bus.route, hold: 0, side: 0, red: false });
+    for (let n = 2 + Math.floor(this.rnd() * 5); n > 0; n -= 1) {
+      const agent = this.person(this.hooks.stranger());
+      const seat = bus.freeSeat();
+      const { x, z } = BUS_SEATS[seat]!;
+      bus.riders.push({ agent, seat, at: { x, y: BUS_FLOOR, z, yaw: 0, sit: true, pace: 0 }, path: [], left: this.rnd() < 0.5 ? 1 + Math.floor(this.rnd() * 2) : -1, leaving: false });
+      Object.assign(agent, { seat: bus, aboard: bus.riders.at(-1)!.at });
+    }
+    bus.parts.show(line.ref, line.name, line.color);
+    bus.parts.roof.visible = true;
+    bus.root.visible = true;
+    bus.follow(1, this.world, true);
+    bus.settle(this.world);
+    return true;
+  }
+
+  private person(who: number): NpcAgent {
+    this.ids += 1;
+    return {
+      id: FIRST_ID + this.ids, active: true, alive: true, health: 100, role: 'civilian', x: 0, z: 0, y: 0, floor: 0, speed: 1.4, behavior: 'patrol',
+      waypoints: [], waypointIndex: 0, down: 0, panic: 0, dead: 0, who, led: true,
+    };
+  }
+
+  private lengthOf(link: number): number {
+    const { from, to } = this.net.links[link]!;
+    return Math.hypot(this.net.nodes[to]!.x - this.net.nodes[from]!.x, this.net.nodes[to]!.z - this.net.nodes[from]!.z);
+  }
+
+  /** Busca por dónde puede entrar uno sin que se le vea aparecer y que vaya a pasar cerca. */
+  private dispatch(index: number, player: Vec2): void {
+    const busy = new Set(this.running.map((b) => b.line.ref));
+    const options: { line: BusLineDef; path: number; s: number }[] = [];
+    for (const line of this.network.lines) {
+      if (busy.has(line.ref)) continue;
+      line.paths.forEach(({ links, stops }, path) => {
+        if (stops.length === 0) return;
+        // Puntos cada pocos metros y lo cerca que quedan del jugador.
+        const points: { s: number; far: number; x: number; z: number }[] = [];
+        let base = 0;
+        for (const link of links) {
+          const { from, to } = this.net.links[link]!;
+          const [a, b] = [this.net.nodes[from]!, this.net.nodes[to]!];
+          const length = this.lengthOf(link);
+          for (let d = 0; d < length; d += 6) {
+            const p = { x: a.x + ((b.x - a.x) * d) / length, z: a.z + ((b.z - a.z) * d) / length };
+            points.push({ s: base + d, far: Math.hypot(p.x - player.x, p.z - player.z), ...p });
+          }
+          base += length;
+        }
+        points.forEach((p, i) => {
+          if (p.far < SPAWN[0] || p.far > SPAWN[1] || p.s > base - 40 || p.s < 7) return;
+          if (!points.some((q, j) => j > i && q.s < p.s + 140 && q.far < 32)) return;
+          // De punta a punta: mide doce metros.
+          if ([points[i - 1], p, points[i + 1]].every((q) => !q || this.hooks.hidden(q.x, q.z)) && this.clear(p)) options.push({ line, path, s: p.s });
+        });
+      });
+    }
+    if (options.length === 0) return;
+    // Primero la línea y luego el sitio: así salen todas por igual.
+    const lines = [...new Set(options.map((o) => o.line))];
+    const line = lines[Math.floor(this.rnd() * lines.length)]!;
+    const mine = options.filter((o) => o.line === line);
+    const { path, s } = mine[Math.floor(this.rnd() * mine.length)]!;
+    this.launch(index, line, path, s);
+  }
+
+  private clear(p: Vec2): boolean {
+    return !this.traffic.cars.some((t) => t.out && Math.hypot(t.car.x - p.x, t.car.z - p.z) < 14);
+  }
+
+  private retire({ bus, t }: { bus: Bus; t: TrafficCar }): void {
+    for (const { agent } of bus.riders) {
+      if (!agent) continue;
+      Object.assign(agent, { seat: undefined, aboard: undefined, active: false });
+      this.hooks.gone(agent);
+    }
+    bus.riders.length = 0;
+    bus.root.visible = false;
+    Object.assign(t, { out: false, driver: null });
+  }
+
+  // ----------------------------------------------------------------- a bordo
+
+  /** Punto de la acera junto a la puerta de delante, si está abierta. */
+  doorOf(bus: Bus): Vec2 | null {
+    return bus.stage === 'dwell' && bus.open >= 1 ? bus.toWorld({ x: STREET_X, z: BUS_DOORS.front }) : null;
+  }
+
+  /** Autobús al que puede subir quien esté en ese punto. */
+  at(x: number, z: number): Bus | null {
+    return this.running.find((bus) => {
+      const door = this.doorOf(bus);
+      return door !== null && Math.hypot(door.x - x, door.z - z) < 1.9;
+    }) ?? null;
+  }
+
+  /** Sube alguien; el jugador es `null`. */
+  board(bus: Bus, agent: NpcAgent | null): Aboard | null {
+    const seat = bus.freeSeat();
+    if (seat < 0 || !this.doorOf(bus)) return null;
+    const { x, z } = BUS_SEATS[seat]!;
+    const at: Aboard = { x: STREET_X, y: 0, z: BUS_DOORS.front, yaw: Math.PI / 2, sit: false, pace: 0 };
+    const stops = bus.halts.length - bus.next - 1;
+    bus.riders.push({ agent, seat, at, path: [{ x: -0.75, z: BUS_DOORS.front }, { x: 0, z: 4.1 }, { x: 0, z }, { x, z }], left: agent && stops > 0 ? 1 + Math.floor(this.rnd() * stops) : -1, leaving: false });
+    if (agent) Object.assign(agent, { seat: bus, aboard: at, goal: undefined, face: undefined, look: undefined, gesture: undefined, base: undefined, pin: undefined });
+    bus.dwell = Math.max(bus.dwell, 1.6);
+    return at;
+  }
+
+  /** Con el jugador dentro, la línea acaba antes de salirse del mapa. */
+  private shorten(bus: Bus): void {
+    const { outside, kerb } = this.hooks;
+    if (!outside) return;
+    for (let s = 0; s < bus.route.known; s += 3) {
+      const p = bus.route.at(s + 6);
+      if (!outside(p.x, p.z)) continue;
+      if (s < 12 || bus.halts.some((h) => Math.abs(h.s - bus.s - s) < 1)) return;
+      const way = Math.atan2(p.dx, p.dz);
+      const at = bus.route.at(s);
+      const width = kerb?.(at.x, at.z, way - Math.PI / 2) ?? null;
+      bus.halts = [...bus.halts.filter((h) => h.s < bus.s + s - EASE_M), { stop: LAST, s: bus.s + s, shift: width === null ? 0 : Math.max(0, width - HALF - KERB_GAP) }];
+      return;
+    }
+  }
+
+  /** El jugador se levanta para bajar; `false` si las puertas están cerradas. */
+  leave(bus: Bus): boolean {
+    const rider = bus.riders.find((r) => r.agent === null);
+    if (!rider || (bus.stage !== 'dwell' && bus.stage !== 'end') || bus.open < 1 || rider.leaving) return false;
+    this.stand(bus, rider);
+    return true;
+  }
+
+  /** Saca al jugador de golpe, sin animación. */
+  drop(bus: Bus): void {
+    const i = bus.riders.findIndex((r) => r.agent === null);
+    if (i >= 0) bus.riders.splice(i, 1);
+    bus.parts.roof.visible = true;
+  }
+
+  private stand(bus: Bus, rider: Rider): void {
+    const { at } = rider;
+    at.sit = false;
+    rider.leaving = true;
+    rider.path = [{ x: 0, z: at.z }, { x: 0, z: BUS_DOORS.middle }, { x: -0.75, z: BUS_DOORS.middle }, { x: STREET_X - 0.1, z: BUS_DOORS.middle }];
+    bus.dwell = Math.max(bus.dwell, 3);
+  }
+
+  private moveRiders(bus: Bus, dt: number, near: boolean): void {
+    for (const rider of [...bus.riders]) {
+      const { at, path, agent } = rider;
+      const goal = path[0];
+      at.pace = 0;
+      if (goal) {
+        // De uno en uno por la puerta: el que va detrás espera.
+        const queued = bus.riders.some((o) => o !== rider && o.path.length > 0 && o.leaving === rider.leaving && o.path.length <= path.length && Math.hypot(o.at.x - at.x, o.at.z - at.z) < 0.5 && bus.riders.indexOf(o) < bus.riders.indexOf(rider));
+        const far = Math.hypot(goal.x - at.x, goal.z - at.z);
+        if (!queued && far > 1e-3) {
+          const step = Math.min(far, AISLE_SPEED * dt);
+          at.x += ((goal.x - at.x) / far) * step;
+          at.z += ((goal.z - at.z) / far) * step;
+          const turn = Math.atan2(goal.x - at.x, goal.z - at.z) - at.yaw;
+          if (far > step) at.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-10 * dt));
+          at.pace = AISLE_SPEED;
+        }
+        if (Math.hypot(goal.x - at.x, goal.z - at.z) < 0.03) path.shift();
+        // El escalón, de la acera al piso.
+        at.y = BUS_FLOOR * Math.max(0, Math.min(1, (at.x - STREET_X) / 0.55));
+        if (path.length === 0) {
+          if (rider.leaving) {
+            this.getOff(bus, rider);
+            continue;
+          }
+          at.sit = true;
+          at.yaw = 0;
+        }
+      }
+      if (agent) {
+        const p = bus.toWorld(at);
+        Object.assign(agent, { x: p.x, z: p.z, y: bus.y + at.y, active: near });
+        if (agent.say && (agent.say.left -= dt) <= 0) agent.say = undefined;
+      }
+    }
+  }
+
+  private getOff(bus: Bus, rider: Rider): void {
+    bus.riders.splice(bus.riders.indexOf(rider), 1);
+    let at = bus.toWorld({ x: STREET_X - 0.1, z: BUS_DOORS.middle });
+    for (const x of [0, -0.4, -0.8, -1.3]) {
+      const p = bus.toWorld({ x: STREET_X - 0.1 + x, z: BUS_DOORS.middle });
+      if (this.world.collide(p.x, p.z, 0.27, 0)) continue;
+      at = p;
+      break;
+    }
+    const { agent } = rider;
+    if (!agent) {
+      bus.parts.roof.visible = true;
+      this.hooks.dropped(at);
+      return;
+    }
+    Object.assign(agent, { x: at.x, z: at.z, y: this.world.groundAt(at.x, at.z), seat: undefined, aboard: undefined, active: true, waypoints: [at] });
+    this.hooks.alight(agent, at, bus.heading - Math.PI / 2);
+  }
+
+  // ------------------------------------------------------------------ marcha
+
+  update(dt: number, hour: number, people: readonly NpcAgent[], player: RoadUser): void {
+    if (dt <= 0) return;
+    this.wait -= dt;
+    if (this.wait <= 0) {
+      this.wait = 4;
+      const idle = this.fleet.findIndex((f) => !f.t.out);
+      if (idle >= 0 && this.running.length < busesAt(hour)) this.dispatch(idle, player);
+    }
+    for (const entry of this.fleet) {
+      if (!entry.t.out) continue;
+      const { bus } = entry;
+      const far = Math.hypot(bus.x - player.x, bus.z - player.z);
+      const mine = bus.riders.some((r) => r.agent === null);
+      const over = bus.stage === 'end' && bus.dwell <= 0;
+      if (!mine && (far > KEEP_M || over || bus.jam > 45) && (far > KEEP_M || [-4.5, 0, 4.5].every((z) => { const p = bus.toWorld({ x: 0, z }); return this.hooks.hidden(p.x, p.z); }))) {
+        this.retire(entry);
+        continue;
+      }
+      if (mine && bus.stage === 'run' && bus.halts.at(-1)?.stop !== LAST) this.shorten(bus);
+      this.drive(entry, dt, people, player);
+      this.moveRiders(bus, dt, far < 55);
+      const { driver } = entry.t;
+      if (driver) {
+        Object.assign(driver, { x: bus.x, z: bus.z, y: bus.y, active: far < 55 });
+        if (driver.say && (driver.say.left -= dt) <= 0) driver.say = undefined;
+      }
+    }
+  }
+
+  private drive({ bus, t }: { bus: Bus; t: TrafficCar }, dt: number, people: readonly NpcAgent[], player: RoadUser): void {
+    if (bus.stage !== 'run') this.atStop(bus, t, dt);
+    const halt = bus.halts[bus.next];
+    const left = halt ? halt.s - bus.s : Infinity;
+    let target = 0;
+    if (bus.stage === 'run') {
+      this.sidestep(bus, dt);
+      t.side = bus.shiftAt(bus.s) + bus.dodge;
+      const limits = this.traffic.pace(t, people, player, { cruise: Math.min(9, bus.route.speed) * 0.92, corner: 2.7, margin: 1.4 });
+      target = Math.min(limits.target, Math.sqrt(2 * 1.5 * Math.max(0, left)) + 0.12);
+      if (this.brushing(bus)) target = 0;
+      if (target < 0.3 && left > 0.5) {
+        bus.jam = t.red ? 0 : bus.jam + dt;
+        // Si no puede salir, deja que lo rodeen: a veces se esperan el uno al otro.
+        t.hold = bus.jam > 3 ? 2 : 0;
+        bus.horn -= dt;
+        if (limits.alive && !t.red && bus.jam > 3 && bus.horn <= 0) {
+          bus.horn = 6 + this.rnd() * 4;
+          this.hooks.honk(bus);
+        }
+      } else {
+        bus.jam = 0;
+        t.hold = 0;
+      }
+    }
+    const before = bus.speed;
+    // Frena con suavidad, salvo que se le crucen.
+    bus.speed += Math.max(-(target < 0.2 && bus.speed > 1 ? 6 : 3.4) * dt, Math.min(1.15 * dt, target - bus.speed));
+    if (bus.speed < 0.02 && target === 0) bus.speed = 0;
+    if (target === 0 && bus.speed < 1.5 && this.brushing(bus)) bus.speed = 0;
+    const step = Math.min(bus.speed * dt, Math.max(0, left));
+    bus.s += step;
+    if (!bus.route.travel(step) && bus.stage === 'run') Object.assign(bus, { stage: 'end', speed: 0, dwell: 6 });
+    bus.follow(dt, this.world);
+    bus.signal(dt, bus.speed < before - 0.4 * dt || bus.speed === 0, bus.stage !== 'run' || left < 24);
+    if (bus.stage === 'run' && left < 0.06) {
+      Object.assign(bus, { stage: 'open', speed: 0, dwell: 0 });
+      this.hooks.doors?.(bus, true);
+    }
+    if (bus.speed > 0.2) {
+      const body: PlayerBody = { id: -1, x: player.x, z: player.z, active: player.onFoot };
+      const hits = bus.strike<NpcAgent | PlayerBody>([...people, body]);
+      if (hits.length > 0) this.hooks.struck(hits, bus);
+    }
+  }
+
+  /** Si sigue, roza a un coche con alguien dentro: lo deja pasar. */
+  private brushing(bus: Bus): boolean {
+    const ahead = 0.3 + bus.speed * 0.35;
+    return this.traffic.cars.some(({ car, out, driver }) => {
+      if (car === bus || !out || !(driver || car.occupied) || Math.hypot(car.x - bus.x, car.z - bus.z) > 10) return false;
+      const deep = bus.overlap(car, ahead);
+      return deep > 0 && deep > bus.overlap(car) + 0.01;
+    });
+  }
+
+  /** Se separa lo justo de los coches aparcados que asoman a su carril. */
+  private sidestep(bus: Bus, dt: number): void {
+    bus.look -= dt;
+    if (bus.look <= 0) {
+      bus.look = 0.35;
+      const parked = this.traffic.cars.filter((o) => o.out && !o.bus && Math.abs(o.car.speed) < 0.2 && (!o.driver || o.stage !== 'drive') && Math.hypot(o.car.x - bus.x, o.car.z - bus.z) < 24);
+      let [left, right] = [0, 0];
+      for (const { car } of parked) {
+        for (let s = -BASE; s < 15; s += 1.5) {
+          const p = bus.route.at(s, bus.shiftAt(bus.s + s));
+          for (const k of car.bulk.spine) {
+            const dx = car.x + Math.sin(car.heading) * k - p.x;
+            const dz = car.z + Math.cos(car.heading) * k - p.z;
+            if (Math.abs(dx * p.dx + dz * p.dz) > 0.8) continue;
+            // Positivo, a la izquierda del autobús.
+            const side = dx * p.dz - dz * p.dx;
+            const need = HALF + car.bulk.half + 0.18 - Math.abs(side);
+            // Lo que está en medio no se esquiva: se espera.
+            if (need <= 0 || Math.abs(side) < 1.1) continue;
+            if (side > 0) right = Math.max(right, need);
+            else left = Math.max(left, need);
+          }
+        }
+      }
+      bus.berth = Math.min(1.1, left) - Math.min(1.1, right);
+    }
+    const rate = Math.min(0.55, Math.abs(bus.speed) * 0.3 + 0.05) * dt;
+    bus.dodge += Math.max(-rate, Math.min(rate, bus.berth - bus.dodge));
+  }
+
+  /** Alguien lo está adelantando: no arranca hasta que pasa. */
+  private overtaken(bus: Bus): boolean {
+    const [sin, cos] = [Math.sin(bus.heading), Math.cos(bus.heading)];
+    return this.traffic.cars.some(({ car, out, bus: other }) => {
+      if (!out || other || Math.abs(car.speed) < 0.3) return false;
+      const [dx, dz] = [car.x - bus.x, car.z - bus.z];
+      const side = dx * cos - dz * sin;
+      const along = dx * sin + dz * cos;
+      return side > 0.5 && side < 5 && along > -11 && along < 11 && Math.sin(car.heading) * sin + Math.cos(car.heading) * cos > 0.5;
+    });
+  }
+
+  /** Abre, espera a que suban y bajen, y cierra. */
+  private atStop(bus: Bus, t: TrafficCar, dt: number): void {
+    t.hold = 5;
+    bus.jam = 0;
+    if (bus.stage === 'open') {
+      bus.open = Math.min(1, bus.open + dt / DOOR_S);
+      if (bus.open < 1) return;
+      Object.assign(bus, { stage: 'dwell', dwell: DWELL_S, coming: 0 });
+      for (const rider of bus.riders) if (rider.agent && rider.at.sit && rider.left > 0 && (rider.left -= 1) === 0) this.stand(bus, rider);
+      const { next } = bus;
+      const open = (): boolean => bus.stage === 'dwell' && bus.next === next && t.out;
+      const seats = BUS_SEATS.length - bus.riders.length;
+      const { stop } = bus.halts[next]!;
+      if (stop === LAST) this.leave(bus);
+      bus.coming = seats <= 0 || stop === LAST ? 0 : this.hooks.opened(stop, {
+        door: () => (open() ? this.doorOf(bus) : null),
+        board: (a) => {
+          if (!open()) return false;
+          bus.coming -= 1;
+          return this.board(bus, a) !== null;
+        },
+      });
+      return;
+    }
+    if (bus.stage === 'dwell') {
+      bus.dwell -= dt;
+      t.red = false;
+      this.linger(bus, dt);
+      return;
+    }
+    if (bus.stage === 'end') {
+      bus.dwell -= dt;
+      bus.open = Math.min(1, bus.open + dt / DOOR_S);
+      if (bus.open >= 1) this.leave(bus);
+      return;
+    }
+    bus.open = Math.max(0, bus.open - dt / DOOR_S);
+    bus.stay += dt;
+    if (bus.open > 0 || (bus.stay < 14 && this.overtaken(bus))) return;
+    bus.stay = 0;
+    bus.stage = 'run';
+    bus.next += 1;
+    t.hold = 0;
+  }
+
+  /** Mientras haya alguien en la puerta o viniendo, no se va, hasta un límite. */
+  private linger(bus: Bus, dt: number): void {
+    bus.stay += dt;
+    const moving = bus.riders.some((r) => (r.leaving || Math.abs(r.at.x) > 0.4 && r.at.z > 4) && r.path.length > 0);
+    if (moving || bus.dwell > 0 || (bus.coming > 0 && bus.stay < MOST_DWELL_S)) return;
+    bus.stay = 0;
+    bus.stage = 'close';
+    this.hooks.doors?.(bus, false);
+  }
+}

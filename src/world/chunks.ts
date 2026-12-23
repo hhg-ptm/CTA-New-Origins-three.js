@@ -3,6 +3,9 @@ import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, worldToLocal } from './building';
+import { addBusStop, busStopSolids } from './busStops';
+import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
+import { addWorks, worksSolids } from './streetworks';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, addLamp, gatheringSolids, type Solid } from './structures';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
@@ -113,11 +116,27 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     addGathering(statics, mats, g, y);
     solids.push(...gatheringSolids(g, y));
   }
+  for (const w of (zone.works ?? []).filter(mine)) {
+    const y = terrain.heightAt(w.x, w.z);
+    addWorks(statics, mats, w, y);
+    solids.push(...worksSolids(w, y));
+  }
+  const signals = signalsOf(zone);
+  for (const post of signals.posts.filter(mine)) {
+    const y = terrain.heightAt(post.x, post.z);
+    addSignalPost(statics, mats, post, y);
+    solids.push(signalSolids(post, y));
+  }
+  for (const stop of zone.buses?.stops.filter(mine) ?? []) {
+    const y = terrain.heightAt(stop.x, stop.z);
+    addBusStop(statics, mats, stop, zone.buses!.lines, y);
+    solids.push(...busStopSolids(stop, y));
+  }
   for (const m of (zone.monuments ?? []).filter(mine)) {
     yield;
     solids.push(...addMonument(root, mats, m, terrain.heightAt(m.x, m.z)));
   }
-  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z));
+  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine));
   yield;
   for (const g of zone.garages.filter((d) => mine(d.bay))) {
     const y = terrain.heightAt(g.bay.x, g.bay.z);

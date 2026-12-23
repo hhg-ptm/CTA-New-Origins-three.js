@@ -1,6 +1,7 @@
 import { rotate, type Vec2 } from '../core/geom';
 import { CHAIR_M, COURT } from './structures';
-import type { GatheringDef, GatheringKind } from './zone';
+import type { Spot } from '../game/places';
+import type { GatheringDef, GatheringKind, WorksDef } from './zone';
 
 /** Puesto de una persona dentro de un grupo. */
 export interface Slot extends Vec2 {
@@ -63,4 +64,12 @@ export function slotsOf(at: Vec2 & { kind: GatheringDef['kind']; angle: number }
     return { x: at.x + q.x, z: at.z + q.z };
   };
   return PLANS[at.kind].slots.map(({ x, z, turn, front }) => ({ ...place({ x, z }), face: turn + angle, ...(front ? { front: place(front) } : {}) }));
+}
+
+/** Puestos de una obra, dentro del vallado y a los lados del hueco. */
+export function worksSpots(def: WorksDef): Spot[] {
+  return [[-1, 0.15, Math.PI / 2], [1, -0.15, -Math.PI / 2], [0.2, 1, Math.PI]].map(([x, z, face], i) => {
+    const p = rotate(x!, z!, def.angle);
+    return { id: `works-${def.x}:${def.z}:${i}`, kind: 'work', x: def.x + p.x, z: def.z + p.z, face: def.angle + face! };
+  });
 }

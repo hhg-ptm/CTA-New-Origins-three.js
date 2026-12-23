@@ -431,6 +431,56 @@ for (const w of roads) {
 }
 for (const s of spots.values()) Object.assign(s, { x: s.x / s.n, z: s.z / s.n });
 let net = links.filter((l) => within(spots.get(l.from), RUN) && within(spots.get(l.to), RUN));
+
+/**
+ * Líneas de autobús: las relaciones `route=bus` de OSM, trozo a trozo mientras no
+ * se salgan del mapa. Cada trozo es la lista de nodos por los que pasa.
+ */
+const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route' && e.tags.route === 'bus' && e.tags.colour).map((rel) => {
+  const runs = [];
+  let run = [];
+  const flush = () => {
+    if (run.length > 1) runs.push(run);
+    run = [];
+  };
+  /** Llega hasta el borde mismo del mapa, donde nadie lo ve aparecer. */
+  const edgeOf = (inner, outer) => {
+    const [a, b] = [spots.get(inner), spots.get(outer)];
+    const cut = Math.min(...[[a.x, b.x, RUN.x0, RUN.x1], [a.z, b.z, RUN.z0, RUN.z1]].map(([p, q, low, high]) => (q > high ? (high - p) / (q - p) : q < low ? (low - p) / (q - p) : 1)));
+    const id = `${inner}/${outer}`;
+    if (cut * dist(a, b) < 4) return;
+    spots.set(id, { x: a.x + (b.x - a.x) * cut, z: a.z + (b.z - a.z) * cut });
+    run.push(id);
+  };
+  const parts = rel.members.filter((m) => m.type === 'way' && !/platform|stop/.test(m.role)).map((m) => ways.find((w) => w.id === m.ref));
+  parts.forEach((w, i) => {
+    if (!w) {
+      flush();
+      return;
+    }
+    let refs = w.refs;
+    if (w.tags.oneway !== 'yes' && !w.tags.junction) {
+      const next = parts[i + 1]?.refs;
+      const ends = next ? [next[0], next.at(-1)] : [];
+      if (run.length > 0 ? run.at(-1) === refs.at(-1) : ends.includes(refs[0])) refs = [...refs].reverse();
+    }
+    if (run.length > 0 && run.at(-1) !== refs[0]) flush();
+    // Calles por las que solo pasa el autobús.
+    const lane = ribbon(w.line, 0, Number(w.tags.lanes) === 2 ? 1.65 : 0).slice(0, w.line.length);
+    w.refs.forEach((ref, k) => { if (!spots.has(ref)) spots.set(ref, { ...lane[k] }); });
+    refs.forEach((ref, k) => {
+      const here = within(spots.get(ref), RUN);
+      if (here && run.length === 0 && k > 0) edgeOf(ref, refs[k - 1]);
+      if (here && run.at(-1) !== ref) run.push(ref);
+      if (here || run.length === 0) return;
+      edgeOf(run.at(-1), ref);
+      flush();
+    });
+  });
+  flush();
+  const reach = (list) => list.slice(1).reduce((sum, ref, i) => sum + dist(spots.get(list[i]), spots.get(ref)), 0);
+  return { ref: rel.tags.ref, name: rel.tags.name.replace(/^L\w+\s*\((.*)\)$/, '$1'), color: rel.tags.colour, halts: rel.members.filter((m) => m.type === 'node').map((m) => m.ref), runs: runs.filter((list) => reach(list) > 60) };
+}).filter((l) => l.runs.length > 0);
 {
   // Solo lo que se puede recorrer sin acabar en un callejón: la mayor parte fuertemente conexa.
   const reach = (start, list, a, b) => {
@@ -452,6 +502,12 @@ let net = links.filter((l) => within(spots.get(l.from), RUN) && within(spots.get
   }
   net = net.filter((l) => best.has(l.from) && best.has(l.to));
 }
+// Lo que recorre el autobús y no los coches: tramos que solo usa él.
+for (const run of lines.flatMap((l) => l.runs)) {
+  run.slice(1).forEach((to, i) => {
+    if (!net.some((l) => l.from === run[i] && l.to === to)) net.push({ from: run[i], to, speed: 6, bus: true });
+  });
+}
 {
   // Los puntos intermedios de una calle se quitan mientras la curva lo permita.
   for (let changed = true; changed;) {
@@ -464,14 +520,47 @@ let net = links.filter((l) => within(spots.get(l.from), RUN) && within(spots.get
       const through = [...(into[0].via ?? []), spots.get(id), ...(out[0].via ?? [])];
       if (Math.max(...through.map((p) => toSegment(p, a, b).d)) > 0.9) continue;
       net = net.filter((l) => l !== into[0] && l !== out[0]);
-      net.push({ from: into[0].from, to: out[0].to, speed: into[0].speed, parking: into[0].parking && out[0].parking, via: through });
+      net.push({ from: into[0].from, to: out[0].to, speed: into[0].speed, parking: into[0].parking && out[0].parking, via: through, refs: [...(into[0].refs ?? []), id, ...(out[0].refs ?? [])], ...(into[0].bus ? { bus: true } : {}) });
       changed = true;
       break;
     }
   }
 }
 const ids = [...new Set(net.flatMap((l) => [l.from, l.to]))];
-const roadNet = { nodes: ids.map((id) => pack(spots.get(id))), links: net.map((l) => ({ from: ids.indexOf(l.from), to: ids.indexOf(l.to), speed: l.speed })) };
+const roadNet = { nodes: ids.map((id) => pack(spots.get(id))), links: net.map((l) => ({ from: ids.indexOf(l.from), to: ids.indexOf(l.to), speed: l.speed, ...(l.bus ? { bus: true } : {}) })) };
+
+// ------------------------------------------------------------------ autobuses
+
+const edge = new Map();
+net.forEach((l, i) => [l.from, ...(l.refs ?? []), l.to].reduce((a, b) => (edge.set(`${a}>${b}`, i), b)));
+for (const line of lines) line.paths = line.runs.map((run) => run.slice(1).map((to, i) => edge.get(`${run[i]}>${to}`)).filter((l, i, list) => l !== list[i - 1]));
+/** Paradas: el poste va en la acera, a la derecha del carril por el que llega el autobús. */
+const here = new Set(nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN)).map((n) => n.id));
+const halts = nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN)).flatMap((n) => {
+  let best = null;
+  for (const link of new Set(lines.flatMap((l) => l.paths.flat()))) {
+    const [a, b] = [spots.get(net[link].from), spots.get(net[link].to)];
+    const s = toSegment(n, a, b);
+    const len = dist(a, b);
+    const right = (-(b.z - a.z) * (n.x - s.x) + (b.x - a.x) * (n.z - s.z)) / len;
+    const score = s.d + (right > 0 ? 0 : 20);
+    if (score < 22 && (!best || score < best.score)) best = { score, link, s, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, along: s.t * len, len };
+  }
+  if (!best) return [];
+  const { link, ux, uz, len } = best;
+  const along = Math.min(best.along, len - 3);
+  const a = spots.get(net[link].from);
+  const at = (off, s = along) => ({ x: a.x + ux * s - uz * off, z: a.z + uz * s + ux * off });
+  let kerb = 1;
+  while (kerb < 9 && onRoad(at(kerb))) kerb += 0.1;
+  const names = lines.filter((l) => l.paths.flat().includes(link) && (l.halts.includes(n.id) || !l.halts.some((id) => here.has(id))));
+  if (names.length === 0 || kerb >= 9) return [];
+  const room = [0.4, 1.4, 2.6].every((d) => [-2, 0, 2].every((s) => {
+    const p = at(kerb + d, along - 2.6 + s);
+    return !onRoad(p) && !builtAt(p) && !onGreen(p);
+  }));
+  return [{ id: n.id, name: (n.tags.name ?? 'Avenida de España').replace('(parada taxis)', '').trim(), ...pack(at(kerb + 0.5)), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, link, along: round(along), kerb: round(kerb), shelter: room && n.tags.shelter !== 'no', lines: names.map((l) => l.ref) }];
+});
 
 // ------------------------------------------------------ marcas y aparcamiento
 
@@ -485,7 +574,7 @@ for (const c of crossings) {
     const a = w.line[Math.max(0, k - 1)];
     const b = w.line[Math.min(w.line.length - 1, k + 1)];
     const len = dist(a, b);
-    zebras.push({ ...pack(c), angle: Math.round(Math.atan2(b.x - a.x, b.z - a.z) * 1e4) / 1e4, left: round(w.left - 0.3), right: round(w.right - 0.3), len });
+    zebras.push({ ...pack(c), angle: Math.round(Math.atan2(b.x - a.x, b.z - a.z) * 1e4) / 1e4, left: round(w.left - 0.3), right: round(w.right - 0.3), ...(c.tags.crossing === 'traffic_signals' || c.tags['crossing:signals'] === 'yes' ? { lit: true } : {}), len });
     break;
   }
 }
@@ -520,7 +609,14 @@ for (const l of net) {
   for (let s = 9; s + 11 < len; s += 6.4) {
     const p = { x: a.x + ux * s - uz * 2.45, z: a.z + uz * s + ux * 2.45 };
     const ends = [-2.2, 0, 2.2].flatMap((t) => [-0.8, 0.8].map((v) => ({ x: p.x + ux * t - uz * v, z: p.z + uz * t + ux * v })));
+    // Junto a la parada no se aparca: es donde se arrima el autobús.
+    if (halts.some((h) => {
+      const ahead = (p.x - h.x) * Math.sin(h.angle) + (p.z - h.z) * Math.cos(h.angle);
+      return ahead > -25 && ahead < 16 && Math.abs((p.x - h.x) * Math.cos(h.angle) - (p.z - h.z) * Math.sin(h.angle)) < 5;
+    })) continue;
     if (!ends.every((q) => onRoad(q)) || !zebraFree(p, 7) || ends.some((q) => onGreen(q))) continue;
+    // Donde se juntan dos calles, la plaza de una puede caer en el carril de la otra.
+    if (net.some((o) => o !== l && [-1.9, 0, 1.9].some((t) => toSegment({ x: p.x + ux * t, z: p.z + uz * t }, spots.get(o.from), spots.get(o.to)).d < 2.05))) continue;
     bays.push({ ...pack(p), heading: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4 });
   }
 }
@@ -543,7 +639,17 @@ LANDMARKS.cisnes = centre(590570798);
 LANDMARKS.tritones = centre(775818076);
 LANDMARKS.templete = centre(590570800);
 LANDMARKS.floristeria = centre(775713222);
-const reserved = Object.values(LANDMARKS).map((l) => ({ x: l.x, z: l.z, r: (l.r ?? 1.5) + 1.6 }));
+const reserved = [...Object.values(LANDMARKS).map((l) => ({ x: l.x, z: l.z, r: (l.r ?? 1.5) + 1.6 })), ...halts.map((h) => ({ x: h.x, z: h.z, r: 4.6 }))];
+/** Semáforos que tienen los coches delante; los de los pasos van en `zebras`. */
+const signals = nodes.filter((n) => n.tags.highway === 'traffic_signals' && spots.has(n.id) && within(spots.get(n.id), TERRAIN)).map((n) => pack(spots.get(n.id)));
+const stopIds = new Map(halts.map((h, i) => [h.id, i]));
+const buses = {
+  stops: halts.map(({ id, ...h }) => h),
+  lines: lines.map((l) => ({
+    ref: l.ref, name: l.name, color: parseInt(l.color.slice(1), 16),
+    paths: l.paths.map((links) => ({ links, stops: links.flatMap((link) => halts.filter((h) => h.link === link && h.lines.includes(l.ref)).sort((a, b) => a.along - b.along).map((h) => stopIds.get(h.id))) })),
+  })),
+};
 
 const rnd = random(77);
 const trees = [];
@@ -633,10 +739,10 @@ const tidy = (b, i) => {
 const data = {
   terrain: { ...TERRAIN, nx, nz, heights: heights.map((h) => Math.round(h * 100)) },
   bounds: BOUNDS,
-  surfaces, blocks: blocks.map(tidy), shops, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS,
+  surfaces, blocks: blocks.map(tidy), shops, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS, signals, buses,
 };
 writeFileSync(OUT, JSON.stringify(data));
-console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${Math.min(...heights).toFixed(1)}…${Math.max(...heights).toFixed(1)}`);
+console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${Math.min(...heights).toFixed(1)}…${Math.max(...heights).toFixed(1)}`);
 
 const svgAt = process.argv.indexOf('--svg');
 if (svgAt > 0) {

@@ -3,7 +3,7 @@ import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
 import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
 import { moodOf } from './moods';
-import { JOBS, personOf, traitsOf, type Person, type Traits } from './persona';
+import { JOBS, onShift, personOf, serviceOf, SERVICES, traitsOf, workerId, type Person, type Service, type Traits } from './persona';
 import type { Places, Spot, SpotKind } from './places';
 import { mulberry32 } from '../core/rng';
 import type { CrimeKind } from './crime';
@@ -11,8 +11,11 @@ import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import { Party } from './gather';
 import type { NpcAgent, NpcManager } from './npc';
+import type { Coach } from './buses';
+import type { Signals } from '../core/signals';
 import type { Vehicle } from './vehicle';
-import type { GatheringDef } from '../world/zone';
+import { worksSpots } from '../world/gatherings';
+import type { GatheringDef, WorksDef } from '../world/zone';
 
 /** El jugador tal como lo percibe la calle en este fotograma. */
 export interface Presence {
@@ -77,7 +80,7 @@ export interface Garage {
 
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
-  | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
+  | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
   | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold';
 
 /** Actos que un susto menor no interrumpe. */
@@ -86,10 +89,14 @@ const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
 /** Segundos que un vecino deja el coche aparcado antes de ir a por él pase lo que pase. */
 const CAR_PATIENCE = 130;
-const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care']);
+const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care', 'hop']);
 
 /** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
 function activity(person: Person, kind: SpotKind): Activity {
+  if (person.service) {
+    const { fidgets, seconds } = SERVICES[person.service];
+    return { weight: 0, fidgets, seconds };
+  }
   const { does } = JOBS[person.job];
   return { ...ACTIVITIES[kind], ...does?.[kind] };
 }
@@ -112,6 +119,10 @@ const ACTIVITIES: Record<SpotKind, Activity> = {
   sweep: { weight: 0.5, seconds: [16, 32], fidgets: ['sweep'], hours: [7, 21] },
   counter: { weight: 0.7, seconds: [9, 16], fidgets: ['talk', undefined, 'hips'], hours: [9, 21] },
   home: { weight: 0.45, seconds: [20, 60], fidgets: [undefined] },
+  // Hasta que llega el autobús o se cansa de esperar.
+  stop: { weight: 2.2, seconds: [45, 100], fidgets: ['phone', undefined, 'watch', 'listen', undefined, 'read'], hours: [6.8, 23] },
+  // Paradas de quien está trabajando: las pone `serve`.
+  work: { weight: 0, seconds: [5, 10], fidgets: [undefined] },
 };
 
 /** Conversación entre dos: habla uno en las frases pares y otro en las impares. */
@@ -209,6 +220,8 @@ export interface Mind {
   walker: Walker;
   target: Vec2 | null;
   wasDown: boolean;
+  /** Autobús que le espera con las puertas abiertas. */
+  coach: Coach | null;
   /** Rumbo fijo mientras posa. */
   posing: number | undefined;
 }
@@ -246,6 +259,9 @@ export class Crowd {
   private calm = Infinity;
   private searches = 0;
   private people = 0;
+  /** Trabajadores que ya han pasado por la calle. */
+  private shift = 0;
+  private works: Spot[] = [];
   private places: Places = { spots: [], strolls: [], landmarks: [] };
   private talks: Talk[] = [];
   private nextId = 100;
@@ -254,6 +270,8 @@ export class Crowd {
   parties: Party[] = [];
   /** Coches con dueño, si los hay. */
   garage: Garage | null = null;
+  /** Semáforos, si los hay: a pie también se respetan. */
+  signals: Signals | null = null;
   /** Sucesos propios de cada hora. */
   readonly scenes: Scenes;
   private heist: Heist | null = null;
@@ -297,7 +315,8 @@ export class Crowd {
   }
 
   /** Prepara los sitios de reunión del barrio y las paradas de las visitas. */
-  setGatherings(defs: readonly GatheringDef[], stops: readonly (Vec2 & { angle: number })[]): void {
+  setGatherings(defs: readonly GatheringDef[], stops: readonly (Vec2 & { angle: number })[], works: readonly WorksDef[] = []): void {
+    this.works = works.flatMap(worksSpots);
     const fit = (p: Vec2): Vec2 => (this.grid.straight(p, p) && !this.grid.blocked(p) ? { x: p.x, z: p.z } : this.grid.refuge(p) ?? { x: p.x, z: p.z });
     this.parties = defs.map((def) => new Party(def, stops, fit, this.rnd));
   }
@@ -310,12 +329,13 @@ export class Crowd {
     this.census -= dt;
     if (this.census > 0 || this.places.strolls.length === 0) return;
     this.census = POPULATE_S;
-    const residents = this.npcs.agents.filter((a) => a.resident);
+    this.staff(p);
+    const residents = this.npcs.agents.filter((a) => a.resident && !serviceOf(a.who ?? 0));
     const first = residents.length === 0;
     // Quien va al volante de su coche también cuenta; los conductores retirados se olvidan.
     let aboard = 0;
     for (const [a, m] of this.minds) {
-      if (a.seat && a.resident) aboard += 1;
+      if (a.seat && a.resident && !serviceOf(a.who ?? 0)) aboard += 1;
       else if (!a.seat && !a.active && !a.away && a.role === 'civilian' && !this.npcs.agents.includes(a)) {
         this.release(m);
         this.minds.delete(a);
@@ -352,9 +372,81 @@ export class Crowd {
     }
   }
 
+  /**
+   * Turnos de trabajo: cada servicio con faena cerca pone a su gente, de uniforme
+   * y aparte de los vecinos. Al acabar el turno, o al quedar lejos, se retiran.
+   */
+  private staff(p: Presence): void {
+    const crew = [...this.minds.values()].filter((m) => m.person.service && m.self.role === 'civilian' && !m.self.seat);
+    for (const m of crew) {
+      const a = m.self;
+      const far = gap(a, p);
+      if (m.mustCall || !(far > KEEP_M || (far > 28 && !onShift(m.person.service!, p.hour)) || !a.alive && far > 28)) continue;
+      this.release(m);
+      this.minds.delete(a);
+      this.npcs.remove(a);
+      crew.splice(crew.indexOf(m), 1);
+      break;
+    }
+    for (const service of Object.keys(SERVICES) as Service[]) {
+      const mine = crew.filter((m) => m.person.service === service).length;
+      if (mine >= SERVICES[service].crew || !onShift(service, p.hour)) continue;
+      const stops = this.rounds(service, p);
+      if (stops.length === 0) continue;
+      // La primera vez ya están en faena; luego llegan por donde no se les vea.
+      const at = this.npcs.agents.some((a) => a.resident) ? this.entry(p, false) : stops[Math.floor(this.rnd() * stops.length)]!;
+      if (!at) return;
+      this.shift += 1;
+      const a = this.npcs.spawn(this.nextId, [{ x: at.x, z: at.z }], 0, 1.4, 'civilian');
+      this.nextId += 1;
+      a.resident = true;
+      a.who = workerId(service, this.shift);
+      this.mind(a);
+    }
+  }
+
+  /** Paradas de un servicio alrededor de un punto. */
+  private rounds(service: Service, at: Vec2): Spot[] {
+    const { spots, strolls } = this.places;
+    const close = (s: Vec2): boolean => gap(s, at) < 45;
+    const work = (id: string, s: Vec2, face: number): Spot => ({ id: `work-${id}`, kind: 'work', x: s.x, z: s.z, face });
+    switch (service) {
+      case 'barrendero':
+        return strolls.filter((s, i) => i % 5 === 0 && gap(s, at) < 30).map((s) => work(`${s.x.toFixed(1)}:${s.z.toFixed(1)}`, s, s.x * 7 + s.z * 3));
+      case 'cartero':
+        // Portales y telefonillos: la puerta de los locales y los tramos de fachada.
+        return spots.filter((s) => (s.kind === 'sweep' || (s.kind === 'lean' && s.front)) && close(s)).map((s) => work(s.id, s.front ?? s, s.face + Math.PI));
+      case 'obrero':
+        return this.works.filter(close);
+      case 'camarero':
+        return this.parties.filter((q) => q.def.kind === 'terraza' && close(q.def)).flatMap((q) => [0, 1, 2, 3].map((i) => {
+          const a = q.def.angle + Math.PI / 4 + (i * Math.PI) / 2;
+          return work(`${q.def.x}:${q.def.z}:${i}`, { x: q.def.x + Math.sin(a) * 0.95, z: q.def.z + Math.cos(a) * 0.95 }, a + Math.PI);
+        })).filter((s) => !this.grid.blocked(s));
+      case 'conductor':
+        return [];
+    }
+  }
+
+  /** De servicio no se pasea ni se descansa: de una parada a la siguiente. */
+  private serve(m: Mind, service: Service, p: Presence): void {
+    const a = m.self;
+    const taken = new Set([...this.minds.values()].map((o) => o.spot?.id));
+    const stops = onShift(service, p.hour) ? this.rounds(service, a).filter((s) => !taken.has(s.id) && gap(s, a) > 1.2) : [];
+    if (stops.length === 0) {
+      this.start(m, 'stroll', 30);
+      m.target = this.around(m, 30);
+      return;
+    }
+    // El camarero atiende antes donde hay gente; los demás, lo que pille más cerca.
+    const busy = (s: Vec2): number => (service === 'camarero' && this.parties.some((q) => q.size > 0 && gap(q.def, s) < 1.2) ? -20 : 0);
+    stops.sort((s, o) => gap(s, a) + busy(s) - gap(o, a) - busy(o));
+    this.begin(m, stops[Math.floor(this.rnd() * Math.min(service === 'camarero' ? 6 : 4, stops.length))]!);
+  }
+
   /** Al empezar el día ya hay corros en marcha. */
   private seedParties(hour: number): void {
-    const free = [...this.minds.values()].filter((m) => m.self.resident && !m.friend && !m.traits.jogger);
+    const free = [...this.minds.values()].filter((m) => m.self.resident && !m.person.service && !m.friend && !m.traits.jogger);
     const open = this.parties.filter((q) => q.open(hour)).map((q) => ({ q, r: this.rnd() })).sort((a, b) => a.r - b.r).map(({ q }) => q);
     for (const party of open) {
       const want = party.plan.least;
@@ -364,7 +456,7 @@ export class Crowd {
   }
 
   /** Monta un grupo con gente ya en su sitio. */
-  convene(party: Party, want = party.slots.length, free = [...this.minds.values()].filter((m) => m.self.resident && m.self.active && !m.self.seat && !m.party && !m.friend && !m.traits.jogger)): void {
+  convene(party: Party, want = party.slots.length, free = [...this.minds.values()].filter((m) => m.self.resident && !m.person.service && m.self.active && !m.self.seat && !m.party && !m.friend && !m.traits.jogger)): void {
     for (let i = 0; i < want && free.length > 0 && party.vacancy() >= 0; i += 1) {
       const elder = party.plan.elder > 1;
       const [m] = free.splice(Math.max(0, free.findIndex((o) => o.traits.elder === elder)), 1);
@@ -418,7 +510,7 @@ export class Crowd {
   /** Alguien que estaba en casa sale a la calle, por donde no se le vea aparecer. */
   private fetch(p: Presence): Mind | null {
     const at = this.entry(p, false);
-    const m = [...this.minds.values()].find((o) => o.self.away && o.self.active && o.self.resident && o.self.alive && !o.jailed && !o.self.car && !o.traits.jogger && !o.friend);
+    const m = [...this.minds.values()].find((o) => o.self.away && o.self.active && o.self.resident && !o.person.service && o.self.alive && !o.jailed && !o.self.car && !o.traits.jogger && !o.friend);
     if (!at || !m) return null;
     Object.assign(m.self, { x: at.x, z: at.z, away: false });
     m.indoors = 0;
@@ -430,7 +522,7 @@ export class Crowd {
     const a = m.self;
     a.bag = !m.traits.jogger && this.rnd() < 0.16;
     if (m.traits.jogger || this.rnd() > 0.32) return;
-    const mates = [...this.minds.values()].filter((o) => o !== m && o.self.active && !o.friend && !o.traits.jogger && o.self.role === 'civilian'
+    const mates = [...this.minds.values()].filter((o) => o !== m && o.self.active && !o.friend && !o.traits.jogger && !o.person.service && o.self.role === 'civilian'
       && ROUTINE.has(o.act) && gap(o.self, a) < 25 && ![...this.minds.values()].some((x) => x.friend === o));
     const mate = mates[Math.floor(this.rnd() * mates.length)];
     if (!mate) return;
@@ -446,7 +538,7 @@ export class Crowd {
         party: null, errand: false, carIdle: this.rnd() * 70, carHealth: 100, jailed: false, quarry: 'thief',
         person: personOf(a.who ?? a.id), rapport: 0, met: false, traits: traitsOf(a.who ?? a.id), act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, grudge: 0, fear: 0,
         threatX: 0, threatZ: 0, mustCall: false, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
-        knownDown: new Set(), talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined,
+        knownDown: new Set(), talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
       };
       this.minds.set(a, m);
       a.led = true;
@@ -554,7 +646,7 @@ export class Crowd {
   claimCar(): NpcAgent | null {
     const fits = [...this.minds.values()].filter((m) => {
       const a = m.self;
-      return a.resident && a.alive && !a.seat && !a.car && !m.traits.jogger && !m.jailed && m !== this.heist?.thief && m.person.job !== 'turista' && m.person.job !== 'estudiante';
+      return a.resident && !m.person.service && a.alive && !a.seat && !a.car && !m.traits.jogger && !m.jailed && m !== this.heist?.thief && m.person.job !== 'turista' && m.person.job !== 'estudiante';
     });
     const m = fits[Math.floor(this.rnd() * fits.length)];
     if (!m) return null;
@@ -644,6 +736,75 @@ export class Crowd {
     this.npcs.remove(a);
   }
 
+  // ----------------------------------------------------------------- autobús
+
+  /** Llega el autobús: quien lo esperaba va hacia la puerta. Devuelve cuántos. */
+  hail(stop: number, coach: Coach): number {
+    let n = 0;
+    for (const m of this.minds.values()) {
+      if (m.act !== 'stay' || !m.landed || m.spot?.stop !== stop || m.mustCall) continue;
+      this.start(m, 'hop', 24);
+      m.coach = coach;
+      n += 1;
+    }
+    return n;
+  }
+
+  private boardBus(m: Mind, dt: number): void {
+    const a = m.self;
+    const door = m.coach?.door();
+    if (!door || m.left <= 0 || m.walker.lost) {
+      m.coach = null;
+      this.start(m, 'idle', 1.5, 'hips');
+      return;
+    }
+    if (!this.walk(m, door, m.traits.pace * 1.15, dt, 0.5)) return;
+    const { coach } = m;
+    this.start(m, 'drive', 0);
+    m.coach = null;
+    if (!coach!.board(a)) {
+      this.start(m, 'idle', 1.5, 'hips');
+      return;
+    }
+    m.friend = null;
+    for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
+    this.npcs.remove(a);
+  }
+
+  /** Se ha bajado del autobús y sigue a lo suyo. */
+  dropped(a: NpcAgent, face: number): void {
+    this.npcs.adopt(a);
+    a.resident = true;
+    const m = this.mind(a);
+    Object.assign(m, { wasDown: false, health: a.health, lastX: a.x, lastZ: a.z, hush: 0, heading: face });
+    this.start(m, 'stroll', 40);
+    m.target = this.around(m, 14);
+  }
+
+  /** Alguien nuevo para la calle o para un autobús. */
+  stranger(): number {
+    return this.newcomer();
+  }
+
+  /** Delante de un paso con el muñeco en rojo se espera; si ya parpadea, se aprieta. */
+  private heeds(m: Mind): boolean {
+    const a = m.self;
+    const { signals } = this;
+    if (!signals || !a.goal) return false;
+    const len = Math.hypot(a.goal.x - a.x, a.goal.z - a.z);
+    if (len < 0.05) return false;
+    const inside = signals.crossingAt(a);
+    if (inside) {
+      if (signals.walk(inside) !== 'go') a.goal.speed = Math.max(a.goal.speed, 2);
+      return false;
+    }
+    const k = 0.75 / len;
+    const ahead = signals.crossingAt({ x: a.x + (a.goal.x - a.x) * k, z: a.z + (a.goal.z - a.z) * k });
+    if (!ahead || signals.walk(ahead) === 'go') return false;
+    a.look = { x: ahead.zebra.x, z: ahead.zebra.z };
+    return true;
+  }
+
   /** Da una vuelta alrededor del coche: lo limpia o lamenta lo que le han hecho. */
   private careFor(m: Mind, p: Presence, dist: number, dt: number): void {
     const a = m.self;
@@ -704,7 +865,7 @@ export class Crowd {
     if ((p.wanted ?? 0) > 0 || this.calm < 30) return;
     const spare = (m: Mind): boolean => m.self.active && !m.self.away && m.self.alive && m.self.down <= 0 && m.self.role === 'civilian' && !m.self.seat && (m.act === 'idle' || m.act === 'stroll') && !m.talk;
     const guarded = (m: Mind): boolean => this.npcs.agents.some((o) => o.active && o.role === 'police' && gap(o, m.self) < 12);
-    const thieves = [...this.minds.values()].filter((m) => spare(m) && m.self.resident && !m.self.car && !m.traits.elder && !m.traits.jogger && !m.friend && m.traits.brave > 0.3 && m.rapport === 0 && !guarded(m));
+    const thieves = [...this.minds.values()].filter((m) => spare(m) && m.self.resident && !m.person.service && !m.self.car && !m.traits.elder && !m.traits.jogger && !m.friend && m.traits.brave > 0.3 && m.rapport === 0 && !guarded(m));
     const thief = thieves[Math.floor(this.rnd() * thieves.length)];
     if (!thief) return;
     const marks = [...this.minds.values()].filter((m) => m !== thief && !m.robbed && gap(m.self, thief.self) < 24 && (spare(m) || (m.act === 'phone' && m.self.active)) && !m.traits.jogger);
@@ -1080,7 +1241,7 @@ export class Crowd {
       } else {
         // Con confianza se presenta y después cuenta sus cosas.
         const { name, job, female } = m.person;
-        const { lines, title } = JOBS[job];
+        const { lines, title } = m.person.service ? SERVICES[m.person.service] : JOBS[job];
         const own = title[female ? 1 : 0];
         this.tell(m, m.met ? lines[Math.max(0, m.rapport - 3) % lines.length]! : `Soy ${name}, ${job === 'vecino' ? own : `${female ? 'la' : 'el'} ${own}`}.`);
         m.met = true;
@@ -1318,6 +1479,12 @@ export class Crowd {
       a.goal = undefined;
       a.look = { x: passing.x, z: passing.z };
     }
+    if (a.goal && ROUTINE.has(m.act) && this.heeds(m)) {
+      a.face = turnTo(a, a.goal);
+      a.goal = undefined;
+      m.walker.hold();
+      m.left += dt;
+    }
     a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? (m.party?.def.kind === 'visita' && m.party.members[0] === m ? 'umbrella' : m.person.carriage) : undefined;
     a.behavior = SERIOUS.has(m.act) && m.act !== 'fight' ? 'flee' : 'patrol';
   }
@@ -1503,6 +1670,9 @@ export class Crowd {
         return;
       case 'board':
         this.boardCar(m, dt);
+        return;
+      case 'hop':
+        this.boardBus(m, dt);
         return;
       case 'care':
         this.careFor(m, p, dist, dt);
@@ -1719,7 +1889,7 @@ export class Crowd {
     // Se da la vuelta, se acomoda y, al acabar, se levanta.
     const down = Math.min(1, m.age / 0.7, Math.max(0, m.left / 0.6));
     if (spot.front) a.pin = { x: front.x + (spot.x - front.x) * down, z: front.z + (spot.z - front.z) * down };
-    a.base = m.left > 0.6 ? base : undefined;
+    a.base = m.left > 0.6 ? (spot.sit ? 'sit' : base) : undefined;
     m.fidget -= dt;
     if (m.fidget <= 0) {
       m.fidget = 5 + this.rnd() * 7;
@@ -2036,8 +2206,15 @@ export class Crowd {
       m.errand = false;
       if (car && !this.garage?.owned(car)) m.self.car = undefined;
     }
+    if (m.person.service) {
+      this.serve(m, m.person.service, p);
+      return;
+    }
     const taken = new Set([...this.minds.values()].filter((o) => o !== m).map((o) => o.spot?.id));
-    const free = (kind: SpotKind): Spot[] => this.places.spots.filter((s) => s.kind === kind && gap(s, m.self) < 45 && !taken.has(s.id));
+    // Casi siempre se queda en su lado de la calle, o en el que tenga paso.
+    const { ward } = this.places;
+    const home = ward && this.rnd() < 0.92 ? ward(m.self) : 0;
+    const free = (kind: SpotKind): Spot[] => this.places.spots.filter((s) => s.kind === kind && gap(s, m.self) < 45 && !taken.has(s.id) && (!home || ward!(s.front ?? s) === home));
     if (sleeping(p.hour) && !traits.owl) {
       // Varios pueden vivir en la misma casa.
       const homes = this.places.spots.filter((s) => s.kind === 'home').sort((a, b) => gap(a, m.self) - gap(b, m.self));
@@ -2094,6 +2271,7 @@ export class Crowd {
       // Nunca más de un tercio de la calle sentada a la vez.
       if (kind === 'bench' && seated * 3 >= this.minds.size - 2) continue;
       if (kind === 'counter' && m.self.bag) continue;
+      if (kind === 'stop' && (car || [...this.minds.values()].filter((o) => o.spot?.kind === 'stop').length >= 7)) continue;
       const places = free(kind);
       if (places.length === 0) continue;
       const bias = m.self.bag && kind === 'home' ? 3 : 1;
@@ -2119,7 +2297,7 @@ export class Crowd {
     let best: Mind | null = null;
     let bestDist = 13;
     for (const o of this.minds.values()) {
-      if (o === m || !o.self.active || o.self.away || !o.self.alive || o.self.down > 0 || o.self.role !== 'civilian' || o.self.floor !== m.self.floor) continue;
+      if (o === m || o.person.service || !o.self.active || o.self.away || !o.self.alive || o.self.down > 0 || o.self.role !== 'civilian' || o.self.floor !== m.self.floor) continue;
       if (o.chatRest > 0 || o.traits.chatty < 0.25 || !(o.act === 'idle' || o.act === 'stroll' || (o.act === 'stay' && o.landed && o.spot?.kind === 'view')) || o.friend || o.talk) continue;
       const d = gap(o.self, m.self);
       if (d < bestDist) {
@@ -2149,11 +2327,14 @@ export class Crowd {
 
   /** Destino de paseo por las calles cercanas. */
   private around(m: Mind, least = 6): Vec2 {
-    const { strolls } = this.places;
+    const { strolls, ward } = this.places;
+    const home = ward && this.rnd() < 0.92 ? ward(m.self) : 0;
     let best: Vec2 = m.self;
-    for (let i = 0; i < 12 && strolls.length > 0; i += 1) {
-      best = strolls[Math.floor(this.rnd() * strolls.length)]!;
-      const d = gap(best, m.self);
+    for (let i = 0; i < (home ? 30 : 12) && strolls.length > 0; i += 1) {
+      const to = strolls[Math.floor(this.rnd() * strolls.length)]!;
+      const d = gap(to, m.self);
+      if (home && ward!(to) !== home) continue;
+      best = to;
       if (d >= least && d < Math.max(30, least * 1.6)) break;
     }
     return { x: best.x, z: best.z };
@@ -2251,7 +2432,7 @@ export class Crowd {
   /** De vez en cuando comenta algo de lo suyo. */
   private mutter(m: Mind, chance: number): void {
     if (m.hush > 0 || m.talk || this.rnd() > chance) return;
-    const { lines } = JOBS[m.person.job];
+    const { lines } = m.person.service ? SERVICES[m.person.service] : JOBS[m.person.job];
     this.tell(m, lines[Math.floor(this.rnd() * lines.length)]!);
     m.hush = 14;
   }
@@ -2264,6 +2445,7 @@ export class Crowd {
   /** Camina hacia el punto; true si ya está a menos de `near` metros. */
   private walk(m: Mind, to: Vec2, speed: number, dt: number, near = 0.35): boolean {
     if (gap(m.self, to) <= near) return true;
+    m.walker.civic = speed < 2.4 && !SERIOUS.has(m.act);
     const next = m.walker.next(this.grid, m.self, to, dt, 1.6, () => (this.searches -= 1) >= 0);
     m.self.goal = next ? { x: next.x, z: next.z, speed } : undefined;
     return false;

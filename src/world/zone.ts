@@ -39,6 +39,10 @@ export interface ZoneDef {
   views: readonly (Vec2 & { angle: number })[];
   /** Sitios donde se junta la gente. */
   gatherings: readonly GatheringDef[];
+  works?: readonly WorksDef[];
+  /** Semáforos para los coches; los de los pasos van en `zebras`. */
+  signals?: readonly Vec2[];
+  buses?: BusNetwork;
   /** Bocacalles por las que llegan los refuerzos de la policía. */
   policeEntries: readonly Vec2[];
   pickups: readonly PickupSpawn[];
@@ -94,6 +98,11 @@ export interface GatheringDef extends Vec2 {
   angle: number;
 }
 
+/** Obra en la acera: vallas, conos y un hueco abierto. */
+export interface WorksDef extends Vec2 {
+  angle: number;
+}
+
 export interface TreeDef {
   id: number;
   kind: 'orange' | 'cypress' | 'plane' | 'palm';
@@ -134,6 +143,35 @@ export interface ZebraDef extends Vec2 {
   angle: number;
   left: number;
   right: number;
+  /** Con semáforo para quien cruza. */
+  lit?: boolean;
+}
+
+/** Parada de autobús: el poste está en la acera, a la derecha de la marcha. */
+export interface BusStopDef extends Vec2 {
+  name: string;
+  /** Sentido de la marcha del autobús. */
+  angle: number;
+  /** Tramo de la red, metros desde su principio y del carril al bordillo. */
+  link: number;
+  along: number;
+  kerb: number;
+  shelter: boolean;
+  /** Líneas que paran. */
+  lines: readonly string[];
+}
+
+export interface BusLineDef {
+  ref: string;
+  name: string;
+  color: number;
+  /** Recorridos dentro del mapa: tramos seguidos de la red y paradas, por orden. */
+  paths: readonly { links: readonly number[]; stops: readonly number[] }[];
+}
+
+export interface BusNetwork {
+  stops: readonly BusStopDef[];
+  lines: readonly BusLineDef[];
 }
 
 export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria';

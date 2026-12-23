@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { Quads } from './quads';
+import type { StopPaint } from './signalPosts';
 import type { ZebraDef } from './zone';
 
 /** Lo que se separa la pintura del asfalto para que no parpadee. */
@@ -14,8 +15,9 @@ export function addMarkings(
   zebras: readonly ZebraDef[],
   marks: readonly (readonly [number, number, number])[],
   heightAt: (x: number, z: number) => number,
+  stops: readonly StopPaint[] = [],
 ): void {
-  if (zebras.length + marks.length === 0) return;
+  if (zebras.length + marks.length + stops.length === 0) return;
   const paint = mats.solid(0xe9e6de, 0.75);
   const quads = new Quads();
   const y = (x: number, z: number): number => heightAt(x, z) + LIFT;
@@ -32,6 +34,11 @@ export function addMarkings(
       quads.floor(paint, x, x + 0.5, -2, 0, y);
       quads.floor(paint, x, x + 0.5, 0, 2, y);
     }
+  }
+  // Línea de detención, por trozos para seguir el bombeo de la calle.
+  for (const stop of stops) {
+    aim(stop, stop.angle);
+    for (let x = -stop.left; x < stop.right; x += 1.2) quads.floor(paint, x, Math.min(stop.right, x + 1.2), -0.2, 0.2, y);
   }
   for (const [x, z, angle] of marks) aim({ x, z }, angle).floor(paint, -0.06, 0.06, -1, 1, y);
   quads.build(parent, false);

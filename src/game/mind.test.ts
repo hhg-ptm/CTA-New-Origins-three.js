@@ -11,7 +11,7 @@ import { firstWallDistance } from './weapons';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
 import { citizenLook } from '../render/citizens';
-import { JOBS } from './persona';
+import { JOBS, serviceOf } from './persona';
 import { findPlaces } from './places';
 import { Crowd, type Incident, type Presence } from './mind';
 import { NpcManager, type NpcAgent } from './npc';
@@ -50,7 +50,7 @@ function street(seed = 5) {
       each?.();
     }
   };
-  const folk = npcs.agents.filter((a) => a.role === 'civilian');
+  const folk = npcs.agents.filter((a) => a.role === 'civilian' && !serviceOf(a.who ?? 0));
   /** Coloca a uno, le da carácter y lo deja sin nada que hacer. */
   const put = (a: NpcAgent, x: number, z: number, traits: Partial<ReturnType<Crowd['mind']>['traits']> = {}) => {
     const m = crowd.mind(a);
@@ -307,7 +307,7 @@ describe('Gente de la calle', () => {
     Object.assign(p, { x: 28, z: 0 });
     for (const a of folk.slice(0, 5)) a.x = -60;
     crowd.populate(PROTOTIPO.population, p, 1);
-    expect(npcs.agents.filter((a) => a.resident)).toHaveLength(PROTOTIPO.population);
+    expect(npcs.agents.filter((a) => a.resident && !serviceOf(a.who ?? 0))).toHaveLength(PROTOTIPO.population);
     folk.slice(0, 5).forEach((a, i) => {
       expect(a.who).not.toBe(who[i]);
       expect(Math.hypot(a.x - p.x, a.z - p.z)).toBeLessThan(62);

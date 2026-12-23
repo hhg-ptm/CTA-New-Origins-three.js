@@ -34,6 +34,52 @@ export interface JobDef {
   lines: readonly string[];
 }
 
+/** Servicio que se está prestando ahora mismo, con su uniforme. */
+export type Service = 'barrendero' | 'cartero' | 'obrero' | 'camarero' | 'conductor';
+
+/** Un turno de trabajo en la calle. Un servicio nuevo es una entrada más y su ropa en `citizenLook`. */
+export interface ServiceDef {
+  title: readonly [string, string];
+  job: Job;
+  hours: readonly (readonly [number, number])[];
+  /** Cuántos hay a la vez alrededor del jugador, como mucho. */
+  crew: number;
+  /** Lo que hace en cada parada y cuánto se queda. */
+  fidgets: readonly (Gesture | undefined)[];
+  seconds: readonly [number, number];
+  lines: readonly string[];
+}
+
+export const SERVICES: Record<Service, ServiceDef> = {
+  barrendero: {
+    title: ['barrendero', 'barrendera'], job: 'barrendero', hours: [[6, 14], [16, 21]], crew: 1, fidgets: ['sweep'], seconds: [12, 24],
+    lines: ['Barro una hoja y caen dos.', 'Las papeleras no muerden, ¿eh?', 'A las seis ya estoy en la calle.'],
+  },
+  cartero: {
+    title: ['cartero', 'cartera'], job: 'cartero', hours: [[8, 15]], crew: 1, fidgets: ['knock', 'reach'], seconds: [4, 8],
+    lines: ['¡Cartero!', 'Una certificada, hay que firmar.', 'Me conozco todos los portales.'],
+  },
+  obrero: {
+    title: ['peón de obra', 'peona de obra'], job: 'obrero', hours: [[8, 14], [15.5, 19]], crew: 2, fidgets: ['kneel', 'till', 'hips', 'till', 'point'], seconds: [9, 18],
+    lines: ['Cuidado con la zanja.', 'Donde picas, sale una piedra romana.', 'Esto lo tapamos hoy, si no llueve.'],
+  },
+  camarero: {
+    title: ['camarero', 'camarera'], job: 'camarero', hours: [[9.5, 23.5]], crew: 1, fidgets: ['talk', 'wipe', 'reach', 'wipe'], seconds: [4, 8],
+    lines: ['¿Qué va a ser?', 'Hoy hay migas de menú.', 'Ahora mismo se lo traigo.'],
+  },
+  conductor: {
+    title: ['conductor de autobús', 'conductora de autobús'], job: 'vecino', hours: [[0, 24]], crew: 0, fidgets: [undefined], seconds: [1, 1],
+    lines: ['Pasen al fondo, por favor.'],
+  },
+};
+const SERVICE_LIST = Object.keys(SERVICES) as Service[];
+
+/** Los números a partir de este son gente trabajando: el resto está en su tiempo libre. */
+const FIRST_WORKER = 1_000_000;
+export const workerId = (service: Service, n: number): number => FIRST_WORKER + n * SERVICE_LIST.length + SERVICE_LIST.indexOf(service);
+export const serviceOf = (who: number): Service | null => (who < FIRST_WORKER ? null : SERVICE_LIST[(who - FIRST_WORKER) % SERVICE_LIST.length]!);
+export const onShift = (service: Service, hour: number): boolean => SERVICES[service].hours.some(([from, to]) => hour >= from && hour < to);
+
 export const JOBS: Record<Job, JobDef> = {
   jubilado: {
     title: ['jubilado', 'jubilada'], weight: 0, likes: { bench: 2.2, sweep: 1.6, lean: 0.4 }, phone: 0.3,
@@ -58,21 +104,19 @@ export const JOBS: Record<Job, JobDef> = {
     lines: ['Tengo una reunión a menos cuarto.', 'El jefe me llama hasta comiendo.', 'Diez minutos de descanso y ya.', 'Esto podía ser un correo.'],
   },
   cartero: {
-    title: ['cartero', 'cartera'], weight: 0.8, likes: { sweep: 12, bench: 0.3, lean: 0.2, view: 0.2, counter: 0.4 }, phone: 0.3,
-    does: { sweep: { fidgets: ['knock'], seconds: [4, 7] } },
-    lines: ['¡Cartero!', 'Una certificada, hay que firmar.', 'Ya nadie escribe cartas, solo facturas.', 'Me conozco todos los portales.'],
+    title: ['cartero', 'cartera'], weight: 0.8, likes: { sweep: 0, counter: 1.3 }, phone: 0.6,
+    lines: ['Hoy libro: que las cartas esperen.', 'Ya nadie escribe cartas, solo facturas.', 'Todo el día andando y salgo a pasear.'],
   },
   barrendero: {
-    title: ['barrendero', 'barrendera'], weight: 0.8, likes: { sweep: 12, bench: 0.6, view: 0.2, home: 0.2 }, phone: 0.4,
-    lines: ['Barro una hoja y caen dos.', 'Las papeleras no muerden, ¿eh?', 'A las seis ya estoy en la calle.'],
+    title: ['barrendero', 'barrendera'], weight: 0.8, likes: { sweep: 0, bench: 1.4 }, phone: 0.7,
+    lines: ['Hoy que barra otro, que es mi día libre.', 'Miro el suelo por costumbre.', 'Mañana madrugo, a las seis en la calle.'],
   },
   camarero: {
-    title: ['camarero', 'camarera'], weight: 0.9, likes: { lean: 2.2, bench: 0.8 },
-    does: { lean: { fidgets: ['drink', 'listen', undefined, 'watch'] } },
-    lines: ['Entro a las ocho y ya me duelen los pies.', 'Hoy hay migas de menú.', 'Salgo un momento a que me dé el aire.'],
+    title: ['camarero', 'camarera'], weight: 0.9, likes: { lean: 1.4, sweep: 0 },
+    lines: ['Entro a las ocho y ya me duelen los pies.', 'Hoy que me sirvan a mí.', 'En el bar me entero de todo.'],
   },
   obrero: {
-    title: ['albañil', 'albañil'], weight: 0.9, likes: { lean: 1.8, view: 0.7, sweep: 0.5 },
+    title: ['albañil', 'albañil'], weight: 0.9, likes: { lean: 1.4, sweep: 0 },
     does: { view: { fidgets: ['hips', 'point', 'scratch'] } },
     lines: ['Esa cornisa no aguanta el invierno.', 'Donde picas, sale una piedra romana.', 'El bocadillo de las diez es sagrado.'],
   },
@@ -96,6 +140,8 @@ const CARRIAGES: readonly (Gesture | undefined)[] = ['pockets', undefined, undef
 export interface Person extends Traits {
   name: string;
   job: Job;
+  /** Está de servicio, de uniforme y a lo suyo. */
+  service: Service | null;
   /** Cómo lleva los brazos al andar. */
   carriage: Gesture | undefined;
   /** Dos manías propias. */
@@ -115,19 +161,22 @@ export function personOf(who: number): Person {
   const owl = rnd() < 0.25;
   const pace = 1.15 + rnd() * 0.55;
   const female = rnd() < 0.5;
-  const elder = rnd() < 0.22;
-  const jogger = !elder && rnd() < 0.1;
+  const working = serviceOf(who) !== null;
+  const elder = rnd() < 0.22 && !working;
+  const jogger = !elder && rnd() < 0.1 && !working;
   let job: Job = elder ? 'jubilado' : 'deportista';
   if (!elder && !jogger) {
     const jobs = Object.keys(JOBS) as Job[];
     let roll = rnd() * jobs.reduce((n, j) => n + JOBS[j].weight, 0);
     job = jobs.find((j) => (roll -= JOBS[j].weight) < 0) ?? 'vecino';
   }
+  const service = serviceOf(who);
+  if (service) job = SERVICES[service].job;
   const first = pick(HABITS);
-  const carriage = jogger ? undefined : elder ? pick(['cane', 'behind', undefined, 'behind'] as const) : job === 'estudiante' || job === 'turista' ? pick(['straps', undefined, 'pockets'] as const) : pick(CARRIAGES);
+  const carriage = jogger || service ? undefined : elder ? pick(['cane', 'behind', undefined, 'behind'] as const) : job === 'estudiante' || job === 'turista' ? pick(['straps', undefined, 'pockets'] as const) : pick(CARRIAGES);
   person = {
     brave, temper, curious, chatty, owl, pace: elder ? pace * 0.72 : pace, elder, female, jogger,
-    name: pick(female ? WOMEN : MEN), job, carriage, habits: [first, pick(HABITS.filter((h) => h !== first))],
+    name: pick(female ? WOMEN : MEN), job, service, carriage, habits: [first, pick(HABITS.filter((h) => h !== first))],
   };
   people.set(who, person);
   return person;

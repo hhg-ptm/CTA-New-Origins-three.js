@@ -44,10 +44,27 @@ describe('Cánovas', () => {
         const x = a.x + ((b.x - a.x) * k) / steps;
         const z = a.z + ((b.z - a.z) * k) / steps;
         expect(inBlock(x, z), `tramo ${i}`).toBe(false);
-        expect(isRoad(surfaceAt(CANOVAS, x, z)), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+        // El autobús también pasa por alguna calle de plataforma única, enlosada.
+        expect(isRoad(surfaceAt(CANOVAS, x, z)) || (link.bus && surfaceAt(CANOVAS, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
       }
       // De cada tramo se puede seguir: nadie se queda en un callejón.
-      expect(links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
+      expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
+    }
+  });
+
+  it('ninguna plaza de aparcamiento invade un carril', () => {
+    const { nodes, links } = CANOVAS.roads!;
+    for (const bay of CANOVAS.parking!) {
+      for (const s of [-1.9, 0, 1.9]) {
+        const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
+        const near = Math.min(...links.map(({ from, to }) => {
+          const [a, b] = [nodes[from]!, nodes[to]!];
+          const [dx, dz] = [b.x - a.x, b.z - a.z];
+          const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
+          return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+        }));
+        expect(near, `plaza en ${bay.x}, ${bay.z}`).toBeGreaterThan(2);
+      }
     }
   });
 

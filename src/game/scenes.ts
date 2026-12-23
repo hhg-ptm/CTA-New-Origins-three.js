@@ -28,7 +28,7 @@ export const SCENES: Record<SceneKind, SceneDef> = {
   merodeador: { hours: [23.5, 5], weight: 0.8, cast: 1, suits: (m) => !m.traits.elder, seconds: 80 },
   loteria: { hours: [9.5, 20], weight: 0.9, cast: 1, seconds: 100 },
   turista: { hours: [10, 20.5], weight: 1, cast: 1, seconds: 70 },
-  reparto: { hours: [8, 15], weight: 1, cast: 1, suits: (m) => !m.traits.elder, seconds: 80 },
+  reparto: { hours: [8, 15], weight: 1, cast: 1, suits: (m) => m.person.service === 'cartero', seconds: 80 },
 };
 
 /** ¿Puede pasar a esa hora? */
@@ -133,12 +133,12 @@ export class Scenes {
     this.finish();
     const def = SCENES[kind];
     const cast = [...chosen];
-    const free = [...this.stage.minds.values()].filter((m) => this.spare(m) && !cast.includes(m) && gap(m.self, p) < REACH_M && gap(m.self, p) > 5 && (def.suits?.(m) ?? true));
+    const free = [...this.stage.minds.values()].filter((m) => this.spare(m) && (kind === 'reparto' || !m.person.service) && !cast.includes(m) && gap(m.self, p) < REACH_M && gap(m.self, p) > 5 && (def.suits?.(m) ?? true));
     while (cast.length < def.cast) {
       const lead = cast[0];
       // El segundo, el que esté más a mano del primero.
       if (lead) free.sort((a, b) => gap(a.self, lead.self) - gap(b.self, lead.self));
-      const m = free.splice(lead ? 0 : Math.floor(this.rnd() * free.length), 1)[0] ?? this.stage.fetch(p);
+      const m = free.splice(lead ? 0 : Math.floor(this.rnd() * free.length), 1)[0] ?? (kind === 'reparto' ? null : this.stage.fetch(p));
       if (!m || cast.includes(m)) return false;
       cast.push(m);
     }

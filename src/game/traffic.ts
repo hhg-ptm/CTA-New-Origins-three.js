@@ -7,6 +7,7 @@ import { CIVIL_KINDS } from './carModels';
 import { LINES } from './lines';
 import type { NpcAgent } from './npc';
 import { personOf } from './persona';
+import type { Signals } from '../core/signals';
 import { steerLimit, Vehicle, WHEELBASE, type Struck, type VehicleInput } from './vehicle';
 
 /** El jugador visto por los conductores. */
@@ -77,6 +78,10 @@ export interface TrafficCar {
   driver: NpcAgent | null;
   /** Número de coche patrulla, o 0. Los dirige `Patrols`. */
   readonly unit: number;
+  /** Es un autobús de línea: lo lleva `Buses` y aquí solo cuenta para los demás. */
+  readonly bus: boolean;
+  /** Lo tiene parado un semáforo. */
+  red: boolean;
   /** Compañero del agente que conduce. */
   mate: NpcAgent | null;
   /** Va con las luces y la sirena: le dejan paso. */
@@ -113,8 +118,7 @@ export interface TrafficCar {
   ram: number;
 }
 
-/** Distancia del centro al parachoques y media anchura con la que circula. */
-const NOSE = 2.05;
+/** Media anchura con la que circula un turismo. */
 const HALF = 0.95;
 /** A cuántos metros del cruce se espera para ceder el paso. */
 const YIELD_LINE = 5.5;
@@ -134,6 +138,12 @@ const ABANDON_S = 35;
 const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
 /** Conductores: identificadores y personas aparte de los vecinos a pie. */
 const FIRST_ID = 5000;
+
+/**
+ * Metros del punto del recorrido en el que va el vehículo hasta su parachoques:
+ * un coche se mide desde el centro; el autobús, que va sobre raíles, desde el eje delantero.
+ */
+const noseOf = (car: Vehicle): number => (car.kind === 'bus' ? car.bulk.nose - car.bulk.base / 2 : car.bulk.nose);
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 
@@ -192,6 +202,8 @@ export class Traffic {
   private census = 0;
   private fresh = true;
   readonly bays: readonly Bay[];
+  /** Semáforos de la zona, si los hay. */
+  signals: Signals | null = null;
 
   /** `fleet` da todos los coches de la calle, también el del jugador. */
   constructor(
@@ -210,11 +222,23 @@ export class Traffic {
     const civil = count + Math.max(0, owned);
     this.cars = Array.from({ length: net.links.length > 0 ? civil + units : 0 }, (_, i) => ({
       car: new Vehicle({ x: 0, z: 0, heading: 0 }, i < civil ? CIVIL_KINDS[(i + 1) % CIVIL_KINDS.length] : 'patrol'), owned: i >= count && i < civil,
-      unit: Math.max(0, i - civil + 1), mate: null, siren: false, halt: false, owner: null, stage: 'drive', bay: -1, swing: 0,
+      unit: Math.max(0, i - civil + 1), bus: false, red: false, mate: null, siren: false, halt: false, owner: null, stage: 'drive', bay: -1, swing: 0,
       off: { x: 0, z: 0, heading: 0 }, trip: 0, upset: false, out: false, driver: null, route: new Route(net, 0, this.rnd), side: 0, wanted: 0, look: 0,
       panic: 0, held: 0, wait: 0, stuck: 0, back: 0, mark: { x: 0, z: 0 }, jam: 0, tries: 0, round: 0, horn: 0, left: 0, nerve: this.rnd(), hold: 0, rounds: 0, ram: 0,
     }));
     for (const { car } of this.cars) car.root.visible = false;
+  }
+
+  /** Añade un vehículo que se mueve por su cuenta, para que los demás le cedan el paso y lo esquiven. */
+  enlist(car: Vehicle): TrafficCar {
+    const t: TrafficCar = {
+      car, owned: false, unit: 0, bus: true, red: false, mate: null, siren: false, halt: false, owner: null, stage: 'drive', bay: -1, swing: 0, off: { x: 0, z: 0, heading: 0 }, trip: 0, upset: false,
+      out: false, driver: null, route: new Route(this.net, 0, this.rnd), side: 0, wanted: 0, look: 0, panic: 0, held: 0, wait: 0, stuck: 0, back: 0, mark: { x: 0, z: 0 }, jam: 0, tries: 0, round: 0,
+      horn: 0, left: 0, nerve: 0.2, hold: 0, rounds: 0, ram: 0,
+    };
+    car.root.visible = false;
+    this.cars.push(t);
+    return t;
   }
 
   get drivers(): NpcAgent[] {
@@ -246,6 +270,7 @@ export class Traffic {
     // En un mapa grande la mayoría de las calles quedan lejos.
     for (let i = 0; i < (this.hooks.inRange ? 40 : 6); i += 1) {
       const link = Math.floor(this.rnd() * this.net.links.length);
+      if (this.net.links[link]!.bus) continue;
       const route = new Route(this.net, link, this.rnd);
       route.along = route.length() * (0.12 + this.rnd() * 0.7);
       const at = route.at(0);
@@ -273,11 +298,11 @@ export class Traffic {
 
   /** Mantiene en la calle los coches que tocan a esta hora. */
   private keepUp(hour: number): void {
-    const passing = this.cars.filter((t) => !t.owned && !t.unit);
+    const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
     const most = trafficAt(hour, passing.length);
     let running = passing.filter((t) => t.driver).length;
     for (const t of this.cars) {
-      if (t.unit) continue;
+      if (t.unit || t.bus) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
       if (this.jammed(t) && !seen) {
         if (t.owned) this.stow(t);
@@ -407,6 +432,7 @@ export class Traffic {
     t.bay = -1;
     let best = Infinity;
     for (let link = 0; link < this.net.links.length; link += 1) {
+      if (this.net.links[link]!.bus) continue;
       const route = new Route(this.net, link, this.rnd);
       route.advance(t.car, -Infinity);
       const at = route.at(0);
@@ -575,7 +601,7 @@ export class Traffic {
   /** Un disparo, una explosión o un golpe asusta a quien conduce cerca. */
   alarm(x: number, z: number, reach = 22): void {
     for (const t of this.cars) {
-      if (!t.driver || t.unit || Math.hypot(t.car.x - x, t.car.z - z) > reach) continue;
+      if (!t.driver || t.unit || t.bus || Math.hypot(t.car.x - x, t.car.z - z) > reach) continue;
       if (t.panic <= 0) this.say(t, 'panic');
       t.panic = 9 + t.nerve * 5;
     }
@@ -585,7 +611,8 @@ export class Traffic {
   bumped(car: Vehicle, force: number): void {
     const t = this.of(car);
     if (!t?.driver || t.unit) return;
-    if (force > 0.5) this.alarm(car.x, car.z, 1);
+    if (t.bus) this.say(t, 'car');
+    else if (force > 0.5) this.alarm(car.x, car.z, 1);
     else {
       this.say(t, 'car');
       // Un toque con daños: se baja a mirarlo.
@@ -609,7 +636,7 @@ export class Traffic {
     const body: PlayerBody = { id: -1, x: player.x, z: player.z, active: player.onFoot };
     const targets: (NpcAgent | PlayerBody)[] = [...people, body];
     for (const t of this.cars) {
-      if (!t.out) continue;
+      if (!t.out || t.bus) continue;
       if (t.car.occupied) {
         // Se lo ha llevado el jugador: deja de contar en su plaza.
         Object.assign(t, { stage: 'drive', bay: -1, left: 0 });
@@ -648,7 +675,7 @@ export class Traffic {
   /** Cuenta lo que lleva en el mismo sitio. */
   private progress(t: TrafficCar, dt: number, people: readonly NpcAgent[], player: RoadUser): void {
     const { x, z } = t.car;
-    if (t.halt || Math.hypot(x - t.mark.x, z - t.mark.z) > 3) Object.assign(t, { mark: { x, z }, jam: 0, tries: 0 });
+    if (t.halt || t.red || Math.hypot(x - t.mark.x, z - t.mark.z) > 3) Object.assign(t, { mark: { x, z }, jam: 0, tries: 0 });
     else t.jam += dt;
     t.round = Math.max(0, t.round - dt);
     if (!player.onFoot || Math.hypot(player.x - x, player.z - z) > 12) t.rounds = 0;
@@ -702,6 +729,7 @@ export class Traffic {
   }
 
   private roll(t: TrafficCar, dt: number, input: VehicleInput, targets: readonly (NpcAgent | PlayerBody)[]): void {
+    this.unstick(t, dt);
     const hits = t.car.update(dt, input, this.around(t.car), targets);
     if (hits.length > 0) this.hooks.struck(hits, t.car);
     if (t.car.crash > 1.5) this.hooks.crashed(t.car);
@@ -710,10 +738,12 @@ export class Traffic {
   /** El mundo tal como lo nota un coche: también topa con los demás. */
   around(self: Vehicle): CollisionWorld {
     const { world } = this;
-    const others = this.fleet().filter((c) => c !== self && Math.hypot(c.x - self.x, c.z - self.z) < 9);
+    const others = this.fleet().filter((c) => c !== self && Math.hypot(c.x - self.x, c.z - self.z) < 6.4 + c.reach);
     if (others.length === 0) return world;
+    // Si ya se están rozando puede moverse, con tal de no meterse más: si no, ninguno de los dos saldría.
+    const slack = others.map((c) => Math.max(0, self.overlap(c)));
     return {
-      collide: (x, z, r, floor) => world.collide(x, z, r, floor) || others.some((c) => c.collides(x, z, r)),
+      collide: (x, z, r, floor) => world.collide(x, z, r, floor) || others.some((c, i) => c.depth(x, z, r) > slack[i]!),
       groundAt: (x, z) => world.groundAt(x, z),
       contains: (x, z) => world.contains(x, z),
       stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
@@ -737,6 +767,21 @@ export class Traffic {
     if (slow && (car.fuse >= 0 || (t.panic > 0 && (t.held > 1 || t.wait > 1.5 || t.stuck > 1.5 || flats > 1)))) this.evict(car);
   }
 
+  /** Aparta poco a poco a quien ha quedado pegado al costado de un autobús. */
+  private unstick(t: TrafficCar, dt: number): void {
+    const { car } = t;
+    for (const { car: bus, out, bus: big } of this.cars) {
+      if (!big || !out || Math.hypot(bus.x - car.x, bus.z - car.z) > 9 || car.overlap(bus) < 0.005) continue;
+      const [sin, cos] = [Math.sin(bus.heading), Math.cos(bus.heading)];
+      const way = (car.x - bus.x) * cos - (car.z - bus.z) * sin >= 0 ? 1 : -1;
+      const [mx, mz] = [cos * way * 0.35 * dt, -sin * way * 0.35 * dt];
+      const world = this.around(car);
+      if (car.bulk.spine.some((s) => world.collide(car.x + mx + Math.sin(car.heading) * s, car.z + mz + Math.cos(car.heading) * s, car.bulk.half, 0))) continue;
+      car.x += mx;
+      car.z += mz;
+    }
+  }
+
   /** Lo que está quieto y hay que rodear: coches sin conductor o parados, y caídos. */
   private still(t: TrafficCar, people: readonly NpcAgent[], player: RoadUser): { x: number; z: number; r: number }[] {
     const out: { x: number; z: number; r: number }[] = [];
@@ -746,8 +791,11 @@ export class Traffic {
     const fedUp = t.round > 0;
     if (fedUp && t.ram <= 0 && player.onFoot && Math.hypot(player.x - self.x, player.z - self.z) < 14) out.push({ x: player.x, z: player.z, r: 0.5 });
     for (const c of this.fleet()) {
-      if (c === self || Math.hypot(c.x - self.x, c.z - self.z) > 16 || Math.abs(c.speed) > (hurry ? 2.6 : 0.3) || (!hurry && this.driverOf(c))) continue;
-      for (const s of [-1.1, 0, 1.1]) out.push({ x: c.x + Math.sin(c.heading) * s, z: c.z + Math.cos(c.heading) * s, r: HALF });
+      if (c === self || Math.hypot(c.x - self.x, c.z - self.z) > 20 || Math.abs(c.speed) > (hurry ? 2.6 : 0.3)) continue;
+      const other = this.of(c);
+      // A un autobús en su parada se le adelanta; a quien espera el semáforo, no.
+      if (!hurry && ((other?.driver && !(other.bus && other.hold > 1)) || (t.red && c.occupied))) continue;
+      for (const s of c.bulk.spine) out.push({ x: c.x + Math.sin(c.heading) * s, z: c.z + Math.cos(c.heading) * s, r: c.bulk.half });
     }
     for (const a of people) if (a.active && a.floor === 0 && (fedUp || !a.alive || a.down > 0) && Math.hypot(a.x - self.x, a.z - self.z) < 14) out.push({ x: a.x, z: a.z, r: 0.5 });
     return out;
@@ -801,20 +849,57 @@ export class Traffic {
     });
   }
 
+  /** Metros del parachoques a la línea de un semáforo que no deja pasar. */
+  redAhead(t: TrafficCar): number {
+    const { signals } = this;
+    if (!signals || t.siren || t.panic > 0 || t.ram > 0) return Infinity;
+    const v = Math.abs(t.car.speed);
+    const nose = noseOf(t.car);
+    for (const { link, start } of t.route.legs(30)) {
+      for (const stop of signals.on(link)) {
+        const left = start + stop.along - nose;
+        // Ya la ha rebasado, o en ámbar no le da tiempo a frenar.
+        if (left < -0.7) continue;
+        const light = signals.light(stop);
+        if (light === 'red' || (light === 'amber' && left > (v * v) / (2 * COMFORT_BRAKE) - 0.5)) return Math.max(0, left);
+      }
+    }
+    return Infinity;
+  }
+
+  /** Está en la cola de un semáforo: el de delante espera el verde. */
+  private queued(t: TrafficCar): boolean {
+    const { car } = t;
+    const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+    return this.cars.some((o) => {
+      if (o === t || !o.out || !o.red || !o.driver) return false;
+      const [dx, dz] = [o.car.x - car.x, o.car.z - car.z];
+      const ahead = dx * sin + dz * cos;
+      return ahead > 0 && ahead < car.bulk.nose + o.car.bulk.nose + 3.5 && Math.abs(dx * cos - dz * sin) < 2.2;
+    });
+  }
+
+  /** Su calle tiene semáforo antes del cruce: si está en verde, pasa sin mirar. */
+  private ruled(t: TrafficCar): boolean {
+    return this.signals !== null && this.signals.on(t.route.link).some((s) => t.route.length() - s.along < 26);
+  }
+
   /** Metros libres por delante del parachoques y si lo que estorba se puede mover. */
-  private gap(t: TrafficCar, reach: number, people: readonly NpcAgent[], player: RoadUser): { free: number; alive: boolean } {
+  gap(t: TrafficCar, reach: number, people: readonly NpcAgent[], player: RoadUser): { free: number; alive: boolean } {
     const { car, route } = t;
+    const { half } = car.bulk;
+    const nose = noseOf(car);
     let free = reach;
     let alive = false;
     const test = (x: number, z: number, r: number, moves: boolean): void => {
-      if (Math.hypot(x - car.x, z - car.z) > reach + NOSE + 2) return;
-      for (let s = 0.6; s < reach + NOSE; s += 0.5) {
+      if (Math.hypot(x - car.x, z - car.z) > reach + car.bulk.nose + 2) return;
+      for (let s = 0.6; s < reach + nose; s += 0.5) {
         const p = route.at(s, t.side);
-        if (Math.hypot(p.x - x, p.z - z) > HALF + r) continue;
+        if (Math.hypot(p.x - x, p.z - z) > half + r) continue;
         // Lo que ya está a la altura de las puertas no se atropella.
         const ahead = (x - car.x) * Math.sin(car.heading) + (z - car.z) * Math.cos(car.heading);
-        if (ahead < 1.2) return;
-        const room = Math.max(0, s - NOSE);
+        if (ahead < car.bulk.nose - 0.85) return;
+        const room = Math.max(0, s - nose);
         if (room < free) {
           free = room;
           alive = moves;
@@ -836,7 +921,7 @@ export class Traffic {
     if (player.onFoot && t.ram <= 0) test(player.x, player.z, 0.45, true);
     for (const c of this.fleet()) {
       if (c === car) continue;
-      for (const s of [-1.1, 0, 1.1]) test(c.x + Math.sin(c.heading) * s, c.z + Math.cos(c.heading) * s, HALF - 0.1, c.occupied);
+      for (const s of c.bulk.spine) test(c.x + Math.sin(c.heading) * s, c.z + Math.cos(c.heading) * s, c.bulk.half - 0.1, c.occupied);
       // A quien va a entrar marcha atrás se le deja sitio.
       const other = c.hazard ? this.of(c) : undefined;
       if (other?.driver && ((other.stage === 'drive' && other.bay >= 0) || (other.stage === 'park' && other.swing > 2))) {
@@ -853,15 +938,35 @@ export class Traffic {
     if (left > 14 || left < YIELD_LINE - 0.8 || t.panic > 0 || t.siren) return Infinity;
     const node = this.net.links[t.route.link]!.to;
     const mine = this.cars.indexOf(t);
+    const ruled = this.ruled(t);
     const other = this.cars.some((o, i) => {
       if (o === t || !o.out || !o.driver || o.stage !== 'drive' || o.route.link === t.route.link || this.net.links[o.route.link]!.to !== node) return false;
       const far = o.route.length() - o.route.along;
       if (o.siren) return far < 20;
+      // Con semáforo solo cuenta quien lo tiene abierto, y va antes que quien sale de una calle sin él.
+      if (o.red) return false;
+      if (ruled !== this.ruled(o)) return !ruled && far < 14;
       // Quien está parado lejos de la línea no tiene la vez.
       if (far > 12 || (far > YIELD_LINE && Math.abs(o.car.speed) < 0.2 && o.wait > 1.5)) return false;
       return far < left - 0.05 || (Math.abs(far - left) <= 0.05 && i < mine);
     });
     return other ? Math.max(0, left - YIELD_LINE) : Infinity;
+  }
+
+  /** Velocidad a la que conviene ir ahora: lo que haya delante, curvas, semáforos y cruces. */
+  pace(t: TrafficCar, people: readonly NpcAgent[], player: RoadUser, limits: { cruise: number; corner: number; margin: number }): { target: number; alive: boolean } {
+    const { car, route } = t;
+    const v = Math.abs(car.speed);
+    const reach = 1.6 + (v * v) / (2 * COMFORT_BRAKE) + v * 0.6;
+    const { free, alive } = this.gap(t, reach, people, player);
+    const brake = (room: number): number => Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, room));
+    const red = this.redAhead(t);
+    t.red = red < 12 || (free < 3 && v < 1 && this.queued(t));
+    const bend = route.untilBend() - (noseOf(car) + 1.45);
+    return {
+      alive,
+      target: Math.min(limits.cruise, free >= reach ? Infinity : brake(free - limits.margin), Math.sqrt(limits.corner ** 2 + 2 * COMFORT_BRAKE * Math.max(0, bend)), brake(this.giveWay(t) - 0.3), brake(red - 0.35)),
+    };
   }
 
   private steer(t: TrafficCar, dt: number, people: readonly NpcAgent[], player: RoadUser): VehicleInput {
@@ -877,15 +982,11 @@ export class Traffic {
 
     const scared = t.panic > 0;
     const cruise = t.ram > 0 ? RAM_SPEED : scared ? PANIC_SPEED : t.siren ? SIREN_SPEED : this.yields(t) ? 1.8 : route.speed * (t.unit ? 0.75 : 0.85 + t.nerve * 0.3);
-    const reach = 1.6 + (v * v) / (2 * COMFORT_BRAKE) + v * 0.6;
-    const { free, alive } = this.gap(t, reach, people, player);
-    const margin = scared ? 0.5 : 1.1;
-    let target = Math.min(cruise, free >= reach ? Infinity : Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, free - margin)));
-    const bend = route.untilBend() - 3.5;
     const corner = scared || t.siren ? 4.2 : 3;
-    target = Math.min(target, Math.sqrt(corner * corner + 2 * COMFORT_BRAKE * Math.max(0, bend)));
+    const limits = this.pace(t, people, player, { cruise, corner, margin: scared ? 0.5 : 1.1 });
+    const { alive } = limits;
+    let { target } = limits;
     if (t.bay >= 0) target = Math.min(target, Math.sqrt(4 * Math.max(0, this.bays[t.bay]!.along + SWING - route.along - 0.1)));
-    target = Math.min(target, Math.sqrt(2 * COMFORT_BRAKE * Math.max(0, this.giveWay(t) - 0.3)));
     // Al desviarse va con cuidado.
     if (Math.abs(t.wanted - t.side) > 0.3) target = Math.min(target, t.siren ? 4 : 2.6);
     if (t.halt) target = 0;
@@ -894,7 +995,7 @@ export class Traffic {
     t.horn -= dt;
     if (target < 0.3) {
       t.wait += dt;
-      if (alive && !t.unit && t.wait > 2.2 - t.nerve && t.horn <= 0) {
+      if (alive && !t.unit && !t.red && t.wait > 2.2 - t.nerve && t.horn <= 0) {
         t.horn = 4 + this.rnd() * 4;
         this.hooks.honk(car);
         if (this.rnd() < 0.6) this.say(t, 'traffic');

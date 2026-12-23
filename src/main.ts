@@ -41,6 +41,11 @@ import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
 import { Traffic, type PlayerBody } from './game/traffic';
+import { Buses, FARE, type Bus } from './game/buses';
+import { Signals } from './core/signals';
+import { isRoad } from './world/zone';
+import { SignalLamps, signalsOf } from './world/signalPosts';
+import type { Aboard } from './game/buses';
 import { BLAST_M, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
@@ -326,6 +331,7 @@ function careOf(car: Vehicle): Care {
 }
 /** Los daños visibles se preparan con el primer golpe: la mayoría nunca los usa. */
 function wearOf(car: Vehicle): CarWear | null {
+  if (car.kind === 'bus') return null;
   const care = careOf(car);
   if (!care.wear && car.body.children.length > 0) care.wear = new CarWear(car.body, car.root);
   if (care.wear) car.detail(true);
@@ -333,7 +339,16 @@ function wearOf(car: Vehicle): CarWear | null {
 }
 
 const PAINTS = [0x8c2f2a, 0xc9c4b6, 0x3d5a3f, 0xb98a2e, 0x4a4f58, 0x7a8fa3, 0x5a2f45, 0xe4e2dc, 0x2b3f66, 0x26282b] as const;
-const traffic = new Traffic(world.zone.traffic, world.zone.roads, world, () => fleet, {
+/** Para el tráfico el mapa no se acaba: solo topa con lo que hay. */
+const roadWorld: CollisionWorld = {
+  collide: (x, z, r, floor) => world.touches(x, z, r, floor),
+  groundAt: (x, z) => world.groundAt(x, z),
+  contains: (x, z) => world.contains(x, z),
+  stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
+  maxFloorAt: (x, z) => world.maxFloorAt(x, z),
+  stepsAt: (x, z) => world.stepsAt(x, z),
+};
+const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () => fleet, {
   honk(car) {
     sound.play('horn', car, { gain: 0.45, reach: 26 });
     crowd.honked(car.x, car.z, car.heading, false);
@@ -383,6 +398,84 @@ const patrols = new Patrols(traffic, world.zone.roads, {
   },
   hidden: (x, z) => unseen(x, z),
 });
+/** Semáforos de la zona: un solo reloj para luces, coches y peatones. */
+const { plan: signalPlan, posts: signalPosts } = signalsOf(world.zone);
+const signals = new Signals(signalPlan);
+if (signalPlan.stops.length > 0) traffic.signals = signals;
+const signalLamps = new SignalLamps(signals, signalPosts, (x, z) => world.groundAt(x, z), haloMaterial.map!);
+scene.add(signalLamps.root);
+
+const buses = new Buses(2, world.zone.roads, world.zone.buses ?? { stops: [], lines: [] }, traffic, world, world.mats, {
+  hidden: (x, z) => unseen(x, z),
+  outside(x, z) {
+    const { x0, x1, z0, z1 } = world.zone.bounds;
+    return x < x0 + 6 || x > x1 - 6 || z < z0 + 6 || z > z1 - 6;
+  },
+  kerb(x, z, way) {
+    for (let d = 1; d < 9; d += 0.2) if (!isRoad(world.surfaceAt(x + Math.sin(way) * d, z + Math.cos(way) * d))) return d;
+    return null;
+  },
+  honk: (bus) => sound.play('horn', bus, { gain: 0.6, rate: 0.75, reach: 34 }),
+  struck: (hits, bus) => struckByTraffic(hits, bus),
+  opened(stop, coach) {
+    const { name } = buses.stopOf(stop);
+    if (myBus && !alighting && myBus.stage === 'dwell' && myBus.halts[myBus.next]?.stop === stop) notify(`Parada: ${name}.`, 2600);
+    return crowd.hail(stop, coach);
+  },
+  alight: (a, _at, face) => crowd.dropped(a, face),
+  stranger: () => crowd.stranger(),
+  gone: () => {},
+  doors: (bus, open) => sound.play(open ? 'doorOpen' : 'doorShut', bus, { gain: 0.5, rate: 0.8, reach: 18 }),
+  dropped(at) {
+    myBus = null;
+    seatIn = null;
+    alighting = false;
+    player.reset(at.x, at.z, world.groundAt(at.x, at.z));
+  },
+});
+/** Autobús en el que viaja el jugador, su sitio y si ha pedido bajar. */
+let myBus: Bus | null = null;
+let seatIn: Aboard | null = null;
+let alighting = false;
+
+/** Sube pagando el billete. */
+function takeBus(bus: Bus): void {
+  if (!wallet.canAfford(FARE)) {
+    notify(`El billete cuesta ${FARE} €.`, 2200);
+    return;
+  }
+  const at = buses.board(bus, null);
+  if (!at) {
+    notify('Va lleno.', 1800);
+    return;
+  }
+  wallet.spend(FARE);
+  reload = null;
+  player.hold.cancelReload();
+  myBus = bus;
+  seatIn = at;
+  alighting = false;
+  bus.parts.roof.visible = false;
+  notify(`Línea ${bus.line.ref} · ${bus.line.name}. Billete: ${FARE} €.`, 3600);
+}
+
+/** Pide parada, o baja si ya está en una. */
+function leaveBus(): void {
+  if (!myBus) return;
+  if (buses.leave(myBus)) {
+    alighting = true;
+    return;
+  }
+  alighting = !alighting;
+  if (alighting) sound.play('empty', null, { gain: 0.5, rate: 1.8 });
+}
+
+function updateBusRide(dt: number): void {
+  if (!myBus || !seatIn) return;
+  if (alighting && seatIn.sit) buses.leave(myBus);
+  if (myBus) player.travel(myBus.root, seatIn, myBus.y, dt);
+}
+
 /** Se apaga solo para medir lo que cuesta. */
 let trafficOn = true;
 /** Todos los coches que hay en la calle. */
@@ -454,6 +547,15 @@ const arsenal = new Arsenal(registry);
 const npcs = new NpcManager();
 npcs.syncPopulation(world.npcSpawns);
 const paths = new PathGrid(world, world.zone.bounds);
+const { zebras } = world.zone;
+if (zebras?.length) {
+  // Se cruza por los pasos: el resto de la calzada se evita si el rodeo no es muy grande.
+  paths.toll = (x, z) => isRoad(world.surfaceAt(x, z)) && !zebras.some((q) => {
+    const [dx, dz, sin, cos] = [x - q.x, z - q.z, Math.sin(q.angle), Math.cos(q.angle)];
+    const right = dz * sin - dx * cos;
+    return Math.abs(dx * sin + dz * cos) < 2 && right > -q.left - 0.8 && right < q.right + 0.8;
+  });
+}
 const npcView = new NpcView(mats, world);
 scene.add(npcView.root);
 const pickedPickups = new Set<string>();
@@ -1060,8 +1162,9 @@ const crowd: Crowd = new Crowd(npcs, paths, {
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
 const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
-crowd.setGatherings(world.zone.gatherings, world.zone.views);
+crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
 crowd.garage = traffic;
+if (signalPlan.crossings.length > 0) crowd.signals = signals;
 const gatherView = new GatherView((x, z) => world.groundAt(x, z));
 scene.add(gatherView.mesh);
 let survey: Generator<void, Places, void> | null = null;
@@ -1766,7 +1869,7 @@ function openShop(shop: Building): void {
 }
 
 function openWheel(): void {
-  if (vehicle.occupied || ride || downFor >= 0 || dialogOpen()) return;
+  if (vehicle.occupied || ride || myBus || downFor >= 0 || dialogOpen()) return;
   const items: WheelItem[] = [
     { id: null, name: 'Manos libres', image: '', note: 'Sin arma a la vista', illegal: false },
     ...arsenal.owned(inventory).map(({ weapon, legal }) => {
@@ -1799,7 +1902,7 @@ function skipHours(): void {
 
 /** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
 function steal(): void {
-  if (dialogOpen() || downFor >= 0 || vehicle.occupied || ride || player.fallen) return;
+  if (dialogOpen() || downFor >= 0 || vehicle.occupied || ride || myBus || player.fallen) return;
   const { x, z } = player.position;
   if (crowd.nab(presence)) {
     player.attack(0.4);
@@ -1872,6 +1975,10 @@ function interact(): void {
     toggleVehicle();
     return;
   }
+  if (myBus) {
+    leaveBus();
+    return;
+  }
   if (picking) {
     strikePick();
     return;
@@ -1891,6 +1998,11 @@ function interact(): void {
   const garage = garageAt(px, pz);
   if (garage) {
     openGarage(garage);
+    return;
+  }
+  const bus = busAtHand(px, pz);
+  if (bus) {
+    takeBus(bus);
     return;
   }
   if (carAtHand(px, pz)) {
@@ -1998,7 +2110,7 @@ function updateBreakIn(dt: number): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || ride || player.fallen || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || myBus || player.fallen || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
   const aim = aimDirection();
   player.setAim(aim.dx, aim.dz, mouse.right);
@@ -2130,6 +2242,9 @@ function carAtHand(px: number, pz: number): Vehicle | null {
   return best;
 }
 
+/** Autobús parado con la puerta abierta al lado. Buscado por la policía no se sube. */
+const busAtHand = (px: number, pz: number): Bus | null => (player.floor === 0 && !vehicle.occupied ? buses.at(px, pz) : null);
+
 /** Subiendo o bajando de un coche. */
 interface Ride {
   car: Vehicle;
@@ -2157,6 +2272,13 @@ function rideFrom(car: Vehicle, spot: { x: number; z: number }, stage: Ride['sta
 }
 
 function cancelRide(): void {
+  if (myBus) {
+    buses.drop(myBus);
+    player.reset(player.position.x, player.position.z, world.groundAt(player.position.x, player.position.z));
+    myBus = null;
+    seatIn = null;
+    alighting = false;
+  }
   if (!ride) return;
   ride.car.boarding = false;
   if (ride.stage !== 'walk') player.reset(ride.at.x, ride.at.z, ride.at.y);
@@ -2301,7 +2423,7 @@ const keys = new Set<string>();
 const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
-  jump: () => { if (!vehicle.occupied && !ride && !player.fallen && downFor < 0) player.jump(); },
+  jump: () => { if (!vehicle.occupied && !ride && !myBus && !player.fallen && downFor < 0) player.jump(); },
   use: interact,
   rob: steal,
   greet() {
@@ -2333,7 +2455,7 @@ const PRESS: Partial<Record<Action, () => void>> = {
   sound: () => notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400),
   debug: () => { debugPanel.hidden = !debugPanel.hidden; },
   later: skipHours,
-  home: () => { if (!vehicle.occupied && !ride && downFor < 0) resetPlayer(); },
+  home: () => { if (!vehicle.occupied && !ride && !myBus && downFor < 0) resetPlayer(); },
 };
 window.addEventListener('keydown', (event) => {
   const action = bindings.actionOf(event.code);
@@ -2468,7 +2590,7 @@ function step(dt: number, now: number): void {
   syncEquippedWeapon();
 
   countFleet();
-  const onFoot = !vehicle.occupied;
+  const onFoot = !vehicle.occupied && !myBus;
   const able = downFor < 0;
   const aiming = onFoot && able && !ride && !player.fallen && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
@@ -2492,7 +2614,7 @@ function step(dt: number, now: number): void {
     player.position.set(vehicle.x, vehicle.y, vehicle.z);
     player.sit(vehicle.root, vehicle.seat, vehicle.steerAngle);
   } else if (ride) updateRide(dt);
-  else {
+  else if (!myBus) {
     player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack(true);
@@ -2509,6 +2631,12 @@ function step(dt: number, now: number): void {
     x: player.position.x, z: player.position.z, onFoot: onFoot && able && player.floor === 0 && !world.contains(player.position.x, player.position.z),
     aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
   });
+  signals.advance(dt);
+  signalLamps.update(cycle.night);
+  if (trafficOn) {
+    buses.update(dt, cycle.hour, npcs.agents, { x: player.position.x, z: player.position.z, onFoot: onFoot && able && player.floor === 0 && !world.contains(player.position.x, player.position.z), aiming: false, dirX: 0, dirZ: 1 });
+  }
+  updateBusRide(dt);
   countFleet();
   for (const car of fleet) updateCarState(car, dt);
 
@@ -2521,7 +2649,7 @@ function step(dt: number, now: number): void {
       paths.forget(cx * CHUNK_M - CHUNK_M, cz * CHUNK_M - CHUNK_M, (cx + 2) * CHUNK_M, (cz + 2) * CHUNK_M);
     }
   }
-  world.prefetch(px, pz, vehicle.occupied ? 5 : 2.5);
+  world.prefetch(px, pz, vehicle.occupied || myBus ? 5 : 2.5);
   moveLamps(px, pz);
   paths.obstacles = fleet.filter(carStopped);
   const moving = fleet.filter((car) => !carStopped(car));
@@ -2530,8 +2658,8 @@ function step(dt: number, now: number): void {
   suspect.x = px;
   suspect.z = pz;
   suspect.floor = player.floor;
-  suspect.inCar = vehicle.occupied;
-  suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : player.pace;
+  suspect.inCar = vehicle.occupied || myBus !== null;
+  suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : myBus ? myBus.speed : player.pace;
   suspect.armed = onFoot && arsenal.equippedId !== null;
   suspect.alive = able;
   const watch = force.update(dt, crime.wantedLevel, suspect);
@@ -2546,7 +2674,7 @@ function step(dt: number, now: number): void {
   presence.dirX = facing.dx;
   presence.dirZ = facing.dz;
   // Metiéndose en el coche ya cuenta como dentro: nadie se pega con quien está a medio sentar.
-  presence.inCar = vehicle.occupied || ride?.stage === 'haul' || ride?.stage === 'in';
+  presence.inCar = vehicle.occupied || myBus !== null || ride?.stage === 'haul' || ride?.stage === 'in';
   presence.alive = able;
   presence.hour = cycle.hour;
   presence.wanted = crime.wantedLevel;
@@ -2567,7 +2695,7 @@ function step(dt: number, now: number): void {
     player.root.position.x = body.x;
     player.root.position.z = body.z;
   }
-  world.updateDoors(dt, vehicle.occupied ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
+  world.updateDoors(dt, vehicle.occupied || myBus ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
   });
   settleFallen();
@@ -2590,7 +2718,7 @@ function step(dt: number, now: number): void {
     }
   }
 
-  const everyone = [...npcs.agents, ...traffic.drivers];
+  const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
   npcView.sync(everyone, dt, activeCamera().quaternion);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
   bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
@@ -2679,15 +2807,23 @@ function promptsAt(px: number, pz: number): Prompt[] {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
     return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(vehicle.kind === 'patrol' ? [key('provoke', 'Sirena')] : [])];
   }
+  if (myBus) {
+    const next = buses.nextStop(myBus);
+    if (seatIn && !seatIn.sit) return [];
+    if (myBus.stage === 'dwell') return [key('use', 'Bajar aquí')];
+    return [key('use', `${alighting ? 'Parada solicitada' : 'Pedir parada'}${next ? `: ${next.name}` : ' al final de la línea'}`)];
+  }
   if (picking) return [key('use', 'Fijar el perno', true)];
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const list: Prompt[] = [];
+  const bus = busAtHand(px, pz);
   const car = carAtHand(px, pz);
   const shop = world.shopAt(px, pz, player.floor);
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
   else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
   else if (garage) list.push(key('use', garage.car ? 'Arreglar o tunear el coche' : 'Hablar con el mecánico'));
+  else if (bus) list.push(key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`));
   else if (car) {
     const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || car.kind === 'patrol'));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
@@ -3011,9 +3147,13 @@ const api: CtaApi = {
         wrecked: vehicle.wrecked,
       },
       traffic: traffic.cars.map((t) => ({
-        out: t.out, driver: t.driver?.id ?? null, x: +t.car.x.toFixed(2), z: +t.car.z.toFixed(2), speed: +t.car.speed.toFixed(2), wait: +t.wait.toFixed(1), panic: +t.panic.toFixed(1),
+        out: t.out, red: t.red, driver: t.driver?.id ?? null, x: +t.car.x.toFixed(2), z: +t.car.z.toFixed(2), speed: +t.car.speed.toFixed(2), wait: +t.wait.toFixed(1), panic: +t.panic.toFixed(1),
         health: Math.round(t.car.health), wrecked: t.car.wrecked, occupied: t.car.occupied, kind: t.car.kind, stage: t.stage, owner: t.owner?.id ?? null,
       })),
+      buses: buses.running.map((b) => ({ line: b.line.ref, x: +b.x.toFixed(2), z: +b.z.toFixed(2), speed: +b.speed.toFixed(2), stage: b.stage, next: buses.nextStop(b)?.name ?? null, s: +b.s.toFixed(1), jam: +b.jam.toFixed(1), riders: b.riders.length, open: b.open })),
+      riding: myBus?.line.ref ?? null,
+      waiting: [...crowd.minds.values()].filter((m) => m.spot?.kind === 'stop').length,
+      lights: signalPlan.stops.map((s) => signals.light(s)).join(' '),
       health,
       police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0 })),
       money: wallet.balance,
@@ -3054,6 +3194,8 @@ const api: CtaApi = {
           health: agent.health,
           behavior: agent.behavior,
           act: crowd.minds.get(agent)?.act ?? null,
+          service: crowd.minds.get(agent)?.person.service ?? null,
+          spot: crowd.minds.get(agent)?.spot?.kind ?? null,
           gesture: agent.gesture ?? agent.base ?? null,
           say: agent.say?.text ?? null,
         })),

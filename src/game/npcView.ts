@@ -366,6 +366,31 @@ export class NpcView {
     visual.time += dt;
   }
 
+  /** De viaje en autobús: sentado o andando por el pasillo. */
+  private passenger(visual: NpcVisual, agent: NpcAgent, at: NonNullable<NpcAgent['aboard']>, dt: number): void {
+    const bus = agent.seat!;
+    visual.seated = true;
+    visual.healthBar.visible = false;
+    bus.root.updateWorldMatrix(true, false);
+    bus.root.localToWorld(visual.root.position.set(at.x, at.y, at.z));
+    visual.root.quaternion.copy(bus.root.quaternion).multiply(GOAL.setFromAxisAngle(UP, at.yaw));
+    visual.speed = at.pace;
+    visual.run = 0;
+    visual.move = approach(visual.move, at.pace > 0 ? 1 : 0, 9, dt);
+    visual.phase += (at.pace * dt * Math.PI) / gaitStep(Math.max(0.5, at.pace), 0);
+    visual.time += dt;
+    const pose = bodyPose(visual.phase, at.pace, 0, visual.move, visual.time, null);
+    for (const name of BONES) this.bone(visual, name, ...pose.bones[name]);
+    if (visual.body) {
+      visual.body.rotation.set(0, Math.PI, 0);
+      visual.body.position.set(0, -pose.drop * visual.body.scale.y, 0);
+    }
+    agent.base = at.sit ? 'sit' : undefined;
+    this.gestures(visual, agent, dt);
+    visual.lastX = agent.x;
+    visual.lastZ = agent.z;
+  }
+
   private stairFooting(visual: NpcVisual, dt: number): Footing | null {
     const { x, y, z } = visual.root.position;
     if (!visual.body || !this.ground?.nearStairs(x, z)) {
@@ -447,6 +472,10 @@ export class NpcView {
       visual.root.visible = agent.active;
       if (!agent.active) continue;
       this.express(visual, agent, dt);
+      if (agent.seat && agent.aboard) {
+        this.passenger(visual, agent, agent.aboard, dt);
+        continue;
+      }
       if (agent.seat) {
         const { x, y, z } = visual.root.position;
         if (!visual.seated && agent.boards) visual.ride = { way: 1, p: 0, car: agent.seat, mate: agent.mate === true, x, y, z, yaw: visual.root.rotation.y };

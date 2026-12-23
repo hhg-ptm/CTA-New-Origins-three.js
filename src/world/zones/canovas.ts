@@ -2,7 +2,7 @@ import { SHOP_PLAN, isShop } from '../shops';
 import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import type { TerrainGrid } from '../terrain';
-import type { BlockDef, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import type { BlockDef, BusNetwork, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import type { Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './canovas.json';
@@ -24,6 +24,8 @@ interface Source {
   roads: RoadNet;
   parking: ZoneDef['parking'];
   zebras: ZebraDef[];
+  signals: Vec2[];
+  buses: BusNetwork;
   marks: [number, number, number][];
   trees: TreeDef[];
   benches: ZoneDef['benches'];
@@ -103,6 +105,9 @@ export const CANOVAS: ZoneDef = {
   }),
   gatherings,
   policeEntries: data.roads.nodes.filter((p) => p.x > data.bounds.x0 + 3 && p.x < data.bounds.x1 - 3 && p.z > data.bounds.z0 + 3 && p.z < data.bounds.z1 - 3),
+  works: [near(walk(-30, 4.2), DOWN)],
+  signals: data.signals,
+  buses: data.buses,
   zebras: data.zebras,
   marks: data.marks,
   monuments,

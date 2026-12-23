@@ -15,7 +15,8 @@ ortográfica) ya no existe.
 3. Resto del prototipo con ese estilo: clima, muebles, viento.
 4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
-5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho, pendiente de su visto bueno.** Después, la Plaza Mayor.
+5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
+   pendientes de su visto bueno.** Después, la Plaza Mayor.
 6. Misión corta.
 
 ## Qué hay
@@ -49,6 +50,20 @@ ortográfica) ya no existe.
 - Los trozos de 32 m se preparan poco a poco antes de llegar (`World.prefetch`); más allá se ven volúmenes lisos
   (`src/world/backdrop.ts`). Solo alumbran las 19 farolas más cercanas.
 - El tráfico, los vecinos y las patrullas existen solo alrededor del jugador.
+
+### Semáforos y autobuses
+
+- Todo sale de los datos: `tools/build_canovas.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
+  para el resto del mapa. En Cánovas hay 21 cruces con semáforo, 18 pasos regulados, 9 paradas y 10 líneas reales.
+- `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
+  cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
+- La gente cruza por los pasos: se mueve por aceras unidas entre sí (`PathGrid.wards`) y solo a veces por donde no debe.
+- Autobuses (`src/game/buses.ts`, `src/render/busModel.ts`): recorren su línea, paran, abren, suben y bajan viajeros. De
+  noche no hay. Librea y rótulos propios, sin marca de la empresa real. Los horarios y la frecuencia son inventados.
+- El jugador sube con `F` en una parada (1 €), pide parada con `F` y baja en la siguiente. Donde se acaba el mapa,
+  se acaba la línea.
+- Uniforme solo de servicio (`SERVICES` en `src/game/persona.ts`): barrendero, cartero, obrero, camarero y conductor
+  trabajan en su horario y no pasean ni se sientan. Fuera de él, visten de calle.
 
 ### Aspecto (hito 2)
 
@@ -290,7 +305,11 @@ frenaba la pestaña de pruebas.
 Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
 frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
 
-169 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Semáforos y autobuses, 23-dic:** lógica y dibujo en CPU, 2,7–2,8 ms de mediana y 4–5 en el percentil 95 en dos puntos de Cánovas.
+En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
+**Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
+
+179 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -305,6 +324,8 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 - En Cánovas no se entra en los portales, y los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
+- Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
+- Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
 - Los coches no llevan los faros encendidos de noche.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía no sube a las plantas altas.
