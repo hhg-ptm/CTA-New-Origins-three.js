@@ -3,7 +3,7 @@ export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
   | 'use' | 'rob' | 'greet' | 'ask' | 'provoke'
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
-  | 'map' | 'sound' | 'debug' | 'later' | 'home';
+  | 'map' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
 
 export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Juego';
 
@@ -40,6 +40,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'debug', label: 'Contador de rendimiento', group: 'Juego', code: 'F3' },
   { id: 'later', label: 'Adelantar 3 horas', group: 'Juego', code: 'KeyT' },
   { id: 'home', label: 'Volver al inicio', group: 'Juego', code: 'KeyP' },
+  { id: 'fly', label: 'Volar (modo creativo)', group: 'Juego', code: 'KeyV' },
+  { id: 'sink', label: 'Bajar volando', group: 'Juego', code: 'KeyC' },
 ];
 
 const STORE_KEY = 'cta-teclas';

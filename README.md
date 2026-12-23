@@ -44,6 +44,7 @@ se construye automáticamente desde `master` con GitHub Actions.
 | `P` | volver al inicio |
 | `M` | mapa: marcar destino y elegir ruta |
 | `N` | sonido |
+| `V` | volar, en modo creativo (`Espacio` sube, `C` baja) |
 | `Esc` | menú: cambiar teclas, opciones y ayuda |
 
 ## Verificar

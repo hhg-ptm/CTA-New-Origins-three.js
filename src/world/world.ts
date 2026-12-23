@@ -104,7 +104,7 @@ export class World implements CollisionWorld {
   // ------------------------------------------------------------------ chunks
 
   private buildHuge(): WorldChunk | null {
-    const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d));
+    const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d, (x, z) => this.terrain.heightAt(x, z)));
     if (occluders.length === 0) return null;
     const root = new THREE.Group();
     root.name = 'chunk-huge';
@@ -436,10 +436,10 @@ export class World implements CollisionWorld {
    * Abre el edificio del jugador y atenúa lo que se interponga entre su cuerpo y
    * la cámara. Funciona con cualquier giro: solo depende de la posición de esta.
    */
-  updateCutaway(px: number, pz: number, floor: number, camera: THREE.Vector3): number {
-    const own = this.buildingAt(px, pz);
+  updateCutaway(px: number, pz: number, floor: number, camera: THREE.Vector3, aloft: number | null = null): number {
+    const own = aloft === null ? this.buildingAt(px, pz) : null;
     const now = performance.now();
-    const feet = this.groundAt(px, pz) + floor * FLOOR_M;
+    const feet = aloft ?? this.groundAt(px, pz) + floor * FLOOR_M;
     const points = BODY_SAMPLES.map((h) => new THREE.Vector3(px, feet + h, pz));
     // Dentro de casa también cuenta el suelo de alrededor: la habitación se ve entera.
     if (own) {

@@ -238,6 +238,12 @@ function stroll(foot: Graph | null, from: Vec2, to: Vec2): { points: Vec2[]; met
 export class Wayfinder {
   constructor(private readonly roads: Graph, private readonly foot: Graph | null) {}
 
+  /** Punto de los caminos a pie más cercano a un sitio. */
+  nearestWalk(to: Vec2): Vec2 {
+    const near = this.foot && hooks(this.foot, to, 0)[0];
+    return near ? { x: near.x, z: near.z } : to;
+  }
+
   walk(from: Vec2, to: Vec2): RoutePlan {
     const { points, metres } = stroll(this.foot, from, to);
     return { kind: 'walk', travel: 'foot', points, drive: null, metres, seconds: metres / WALK_SPEED };

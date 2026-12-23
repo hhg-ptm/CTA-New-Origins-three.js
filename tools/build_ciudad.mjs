@@ -1016,6 +1016,14 @@ for (const w of ways.filter((o) => o.tags.highway === 'steps' && o.tags.tunnel !
     steps.push({ x: round(mid.x), z: round(mid.z), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, width: round(reach * 2), length: round(len), yTop: round(ya + bump + 0.03), yBottom: round(yb + bump + 0.03), count: Math.max(2, Math.min(Math.round((ya - yb) / 0.15), Math.floor(len / 0.28))) });
   }
 }
+// Gradas de la ermita de la Paz: el pórtico queda cuatro peldaños por encima de la plaza.
+for (const b of blocks.filter((o) => o.crown === 'porch')) {
+  const front = b.poly.map((p, k) => ({ p, q: b.poly[(k + 1) % b.poly.length] })).map(({ p, q }) => ({ p, q, mid: { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 } })).sort((m, n) => heightAt(m.mid) - heightAt(n.mid))[0];
+  const len = dist(front.p, front.q);
+  const [ox, oz] = [(front.q.z - front.p.z) / len, -(front.q.x - front.p.x) / len];
+  const floor = heightAt(front.mid);
+  steps.push({ x: round(front.mid.x + ox * 0.8), z: round(front.mid.z + oz * 0.8), angle: Math.round(Math.atan2(ox, oz) * 1e4) / 1e4, width: round(len), length: 1.6, yTop: round(floor + 0.6), yBottom: round(floor), count: 4 });
+}
 const onStairs = (p, margin = 0) => steps.some((s) => {
   const [dx, dz] = [p.x - s.x, p.z - s.z];
   return Math.abs(dx * Math.sin(s.angle) + dz * Math.cos(s.angle)) < s.length / 2 + margin && Math.abs(dx * Math.cos(s.angle) - dz * Math.sin(s.angle)) < s.width / 2 + margin;
@@ -1157,10 +1165,19 @@ for (const w of roads) {
 blocks = blocks.filter((b) => b.style !== 'rampart' || Math.abs(signedArea(b.poly)) >= 6);
 
 const tidy = (b, i) => {
-  const base = b.poly.map(heightAt);
+  /** Suelo a lo largo de unos lados, cada metro y medio. */
+  const along = (sides) => sides.flatMap(([p, q]) => Array.from({ length: Math.ceil(dist(p, q) / 1.5) + 1 }, (_, k, all) => { const t = k / Math.max(1, Math.ceil(dist(p, q) / 1.5)); return heightAt({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }); }));
+  const sides = b.poly.map((p, k) => [p, b.poly[(k + 1) % b.poly.length]]);
+  const base = along(sides);
   const low = Math.min(...base);
   const high = Math.max(...base);
-  const first = b.shopY ?? b.level ?? low + (high - low) * 0.5;
+  // En cuesta la planta baja se mide desde arriba, para que allí quepa una puerta: calle abajo queda más alta.
+  const street = along(sides.filter((_, k) => b.seen[k] === 0));
+  const mid = low + (high - low) * 0.5;
+  const uphill = b.style === 'tower' || b.style === 'rampart' || b.style === 'belfry' || street.length === 0 ? mid : Math.max(mid, Math.min(Math.max(...street) - 0.9, mid + 2.5));
+  // El pórtico de la ermita da a la plaza, sobre sus gradas.
+  const porch = b.crown === 'porch' ? Math.min(...sides.map(([p, q]) => heightAt({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }))) + 0.6 : null;
+  const first = b.shopY ?? b.level ?? porch ?? uphill;
   return {
     id: 1000 + i, floors: b.floors, poly: b.poly.map(pack), seen: b.seen, y0: round(low - 0.6), base: round(first), y1: round(Math.max(high + 2.5, first + (b.high ?? (b.style === 'old' ? 3.4 + (b.floors - 1) * 3.1 : b.style === 'palace' ? 4.2 + (b.floors - 1) * 3.8 : b.style === 'manor' ? 4.4 + (b.floors - 1) * 3.9 : b.style === 'white' ? 3 + (b.floors - 1) * 2.7 : 3.7 + (b.floors - 1) * 3.05)))),
     // Suelo ante cada fachada: en cuesta, la puerta no puede quedar colgada.

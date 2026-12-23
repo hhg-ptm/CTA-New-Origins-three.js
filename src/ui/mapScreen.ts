@@ -15,6 +15,8 @@ export interface MapHooks {
   corner(): { view: MapView; rect: DOMRect };
   keyName(): string;
   closed(): void;
+  /** En modo creativo, aparece allí; si no, `null`. */
+  jump(): ((target: Vec2, name: string) => void) | null;
 }
 
 const OPEN_S = 0.95;
@@ -39,6 +41,8 @@ const spring = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : 1 + 2.4 * (t - 
 export class MapScreen {
   private readonly canvas = h('canvas.map-canvas');
   private readonly panel = h('aside.map-panel');
+  private readonly search = h('input.map-search', { type: 'search', placeholder: 'Buscar calle, plaza o sitio', ariaLabel: 'Buscar en el mapa', autocomplete: 'off', spellcheck: false });
+  private readonly list = h('div.map-places');
   private readonly tip = h('div.map-tip', { hidden: true });
   readonly root = h('section.map', { hidden: true, role: 'dialog', ariaModal: 'true', ariaLabel: 'Mapa de la ciudad' }, this.canvas, this.tip, this.panel);
   private readonly ctx = this.canvas.getContext('2d')!;
@@ -69,6 +73,14 @@ export class MapScreen {
 
   constructor(private readonly city: CityMap, private readonly hooks: MapHooks) {
     const { canvas } = this;
+    this.search.addEventListener('input', () => this.fill());
+    this.search.addEventListener('keydown', (e) => {
+      if (e.code !== 'Enter') return;
+      const first = this.city.find(this.search.value)[0];
+      if (!first) return;
+      this.search.blur();
+      this.go(first);
+    });
     if (city.real) this.root.append(h('small.map-credit', {}, '© colaboradores de OpenStreetMap · Catastro'));
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button > 1) return;
@@ -133,6 +145,7 @@ export class MapScreen {
     } else this.replan();
     this.dropped = 1;
     this.drawn = 1;
+    this.search.value = '';
     this.opening = true;
     this.render();
     this.start();
@@ -153,6 +166,7 @@ export class MapScreen {
     else if (PAN[code]) this.held.add(code);
     else if (code === 'Space') this.centre(this.hooks.now().me);
     else if (code === 'Delete' || code === 'Backspace' || code === 'KeyX') this.forget();
+    else if (code === 'KeyT') this.leap();
     else if (code === 'Equal' || code === 'NumpadAdd' || code === 'BracketRight') this.zoom(1.4);
     else if (code === 'Minus' || code === 'NumpadSubtract' || code === 'Slash') this.zoom(1 / 1.4);
     else if (/^Digit[1-4]$/.test(code) && this.plans[Number(code[5]) - 1]) this.choose(Number(code[5]) - 1);
@@ -160,6 +174,21 @@ export class MapScreen {
 
   release(code: string): void {
     this.held.delete(code);
+  }
+
+  private go(p: Place): void {
+    this.aim(p, p.name);
+    this.frame();
+  }
+
+  /** Aparece en el destino marcado. */
+  private leap(): void {
+    const jump = this.hooks.jump();
+    const { target } = this;
+    if (!jump || !target) return;
+    this.forget();
+    jump(target, target.name);
+    this.close();
   }
 
   /** Marca un destino y elige la primera ruta. */
@@ -317,8 +346,7 @@ export class MapScreen {
   // -------------------------------------------------------------------- panel
 
   private render(): void {
-    const scroll = this.panel.querySelector('.map-places')?.scrollTop ?? 0;
-    const { me, cars } = this.hooks.now();
+    const scroll = this.list.scrollTop;
     const parts: HTMLElement[] = [h('header', {}, h('h1', {}, this.city.real ? 'Cáceres' : 'Zona de pruebas'), h('button.map-close', { type: 'button', onclick: () => this.close() }, keycap(this.hooks.keyName()), 'Cerrar'))];
     if (this.target) {
       parts.push(h('section.map-goal', {},
@@ -330,18 +358,30 @@ export class MapScreen {
           button.addEventListener('pointerleave', () => { this.hovered = -1; this.dirty = true; });
           return button;
         }),
-        this.plans.length === 0 ? h('p', {}, 'No hay camino hasta ahí.') : h('button.map-go', { type: 'button', onclick: () => this.close() }, 'En marcha')));
+        this.plans.length === 0 ? h('p', {}, 'No hay camino hasta ahí.') : h('button.map-go', { type: 'button', onclick: () => this.close() }, 'En marcha'),
+        ...(this.hooks.jump() ? [h('button.map-leap', { type: 'button', onclick: () => this.leap() }, keycap('T'), 'Teletransportarme aquí')] : [])));
     } else parts.push(h('p.map-lead', {}, 'Haz clic en el mapa o elige un sitio para marcar el destino.'));
+    parts.push(this.search, this.list, h('footer', {}, keycap('Espacio'), 'dónde estoy', keycap('X'), 'quitar destino'));
+    this.panel.replaceChildren(...parts);
+    this.fill();
+    this.list.scrollTop = scroll;
+    this.dirty = true;
+  }
+
+  /** Lista de sitios, o lo que se haya buscado. */
+  private fill(): void {
+    const { me, cars } = this.hooks.now();
     const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
     const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
-      ...[...places].sort((a, b) => far(a) - far(b)).map((p) => h('button.map-place', { type: 'button', onclick: () => { this.aim(p, p.name); this.frame(); } }, h('span', {}, p.name), h('small', {}, distanceLabel(far(p)))))));
+      ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name), h('small', {}, distanceLabel(far(p)))))));
+    const near = (places: readonly Place[]): Place[] => [...places].sort((a, b) => far(a) - far(b));
+    if (this.search.value.trim()) {
+      const found = this.city.find(this.search.value);
+      this.list.replaceChildren(list('Resultados', found) ?? h('p', {}, 'No hay ningún sitio con ese nombre en esta parte de la ciudad.'));
+      return;
+    }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    const box = h('div.map-places', {});
-    box.append(...[list('Garaje', own), list('Comercios', this.city.places.filter((p) => SHOPS.has(p.kind))), list('Monumentos', this.city.places.filter((p) => !SHOPS.has(p.kind)))].filter((n) => n !== null));
-    parts.push(box, h('footer', {}, keycap('Espacio'), 'dónde estoy', keycap('X'), 'quitar destino'));
-    this.panel.replaceChildren(...parts);
-    box.scrollTop = scroll;
-    this.dirty = true;
+    this.list.replaceChildren(...[list('Garaje', own), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind))))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo

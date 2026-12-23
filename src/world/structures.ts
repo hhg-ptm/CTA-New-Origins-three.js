@@ -4,6 +4,7 @@ import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
 import { dressFlats, flatsPlan } from './flats';
+import type { Ground } from './slope';
 import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
@@ -65,7 +66,7 @@ export class Block {
   private readonly roof: ReturnType<typeof roofOver> | null = null;
   private cameraInside = false;
 
-  constructor(mats: Materials, def: BlockDef) {
+  constructor(mats: Materials, def: BlockDef, ground: Ground = () => def.flats?.base ?? 0) {
     this.def = def;
     this.id = def.id;
     this.around = offsetPolygon(def.poly, 0.6);
@@ -81,8 +82,8 @@ export class Block {
         const lift = flats.notch.arcade ? arcadeTop(flats, style ?? 'old') : flats.base + FLOOR_M - 0.04;
         this.body.add(new THREE.Mesh(prism(flats.notch.poly, def.y0, lift), wall), new THREE.Mesh(prism(def.poly, lift, def.y1), wall));
       } else this.body.add(new THREE.Mesh(geometry, wall));
-      if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style));
-      else dressFlats(this.body, mats, def, flats);
+      if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style, ground));
+      else dressFlats(this.body, mats, def, flats, ground);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
       if (style && pitched(style)) {
         this.roof = roofOver(def.poly, def.y1);

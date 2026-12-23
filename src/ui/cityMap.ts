@@ -108,6 +108,22 @@ export class CityMap {
     ];
   }
 
+  /** Sitios, plazas y calles que contienen lo escrito, sin mirar tildes; primero los que empiezan así. */
+  find(text: string): Place[] {
+    const plain = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const wanted = plain(text).trim().split(/\s+/).filter(Boolean);
+    if (wanted.length === 0) return [];
+    const middle = (line: readonly number[]): Vec2 => { const i = Math.floor(line.length / 4) * 2; return { x: line[i]!, z: line[i + 1]! }; };
+    const all: Place[] = [
+      ...this.places,
+      ...(this.zone.chart?.squares ?? []).map((s): Place => ({ name: s.name, kind: 'sight', x: s.x, z: s.z })),
+      ...(this.zone.chart?.streets ?? []).map((s): Place => ({ name: s.name, kind: 'sight', ...middle([...s.lines].sort((a, b) => b.length - a.length)[0]!) })),
+    ];
+    const seen = new Set<string>();
+    return all.map((p) => ({ p, name: plain(p.name) })).filter(({ name }) => wanted.every((w) => name.includes(w)) && !seen.has(name) && seen.add(name))
+      .sort((a, b) => Number(b.name.startsWith(wanted[0]!)) - Number(a.name.startsWith(wanted[0]!)) || a.name.localeCompare(b.name)).slice(0, 30).map(({ p }) => p);
+  }
+
   /** Calle o plaza en la que está un punto. */
   streetAt(x: number, z: number): string | null {
     const { chart } = this.zone;

@@ -307,6 +307,18 @@ ortográfica) ya no existe.
   llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
 - Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
 
+### Modo creativo
+
+- Menú, *Modo creativo*, contraseña `NANDO` (`src/game/creative.ts`). Se recuerda hasta que se desactiva. Está en el código, que es público: no protege nada.
+- Todas las armas y munición, volar (`V`; `Espacio` sube, `C` baja, `Mayús` acelera), aparecer en un sitio del mapa (`T` con el destino
+  marcado), invencible, sin policía, traer el coche, dinero y hora. Si el sitio cae en un edificio, aparece en la calle más cercana.
+
+### Fachadas en cuesta
+
+- Cada puerta, escaparate y ventana mira la cota de su trozo de acera (`src/world/slope.ts`), y el zócalo sigue la cuesta. Donde no hay
+  altura no se pone puerta; calle abajo aparece un entresuelo. La ermita de la Paz sigue la foto de Wikimedia Commons: tres arcos
+  a nivel sobre gradas y el costado de la escalinata liso.
+
 ### Mapa y rutas
 
 - Minimapa abajo a la izquierda (`src/ui/minimap.ts`): gira con la cámara, se aleja al correr en coche y enseña ruta, comercios, coche
@@ -359,7 +371,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-204 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+214 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
