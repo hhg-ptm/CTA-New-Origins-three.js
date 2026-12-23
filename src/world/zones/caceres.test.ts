@@ -7,10 +7,11 @@ vi.mock('../../render/textures', async () => {
 
 import { Vector3 } from 'three';
 import { pointInPolygon } from '../../core/geom';
-import { Route } from '../../core/roads';
+import { laneEnds, Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
 import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
+import { edgeFrame } from '../flats';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { World } from '../world';
 import { isRoad } from '../zone';
@@ -36,10 +37,9 @@ describe('Cáceres', () => {
   }, 20000);
 
   it('las calles van por el asfalto y no cruzan edificios', () => {
-    const { nodes, links } = CACERES.roads!;
+    const { links } = CACERES.roads!;
     for (const [i, link] of links.entries()) {
-      const a = nodes[link.from]!;
-      const b = nodes[link.to]!;
+      const [a, b] = laneEnds(CACERES.roads!, i);
       const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2);
       for (let k = 0; k <= steps; k += 1) {
         const x = a.x + ((b.x - a.x) * k) / steps;
@@ -72,13 +72,45 @@ describe('Cáceres', () => {
     expect(off).toBeLessThan(zebras.length * 0.03);
   });
 
+  it('las rayas de los pasos salen rectas, a escuadra con los bordillos', () => {
+    const crooked = (CACERES.zebras ?? []).filter((z) => {
+      const [s, c] = [Math.sin(z.angle), Math.cos(z.angle)];
+      let [off, all] = [0, 0];
+      for (let right = -z.left + 0.25; right < z.right; right += 1) for (let ahead = -1.9; ahead < 2; ahead += 0.95) {
+        all += 1;
+        if (!isRoad(surfaceAt(CACERES, z.x - c * right + s * ahead, z.z + s * right + c * ahead))) off += 1;
+      }
+      return off / all > 0.06;
+    });
+    expect(crooked).toEqual([]);
+  });
+
+  it('los locales caben en su fachada, no se pisan y ninguno lleva una marca real', () => {
+    const real = /burger ?king|mcdonald|telepizza|domino|100 montaditos|carrefour|\bspar\b|\bdia\b|unide|santander|bbva|caixa|unicaja|sabadell|bankinter|\babanca|vodafone|correos|tagliatella|\bnh\b|hilton|parador|atrio/i;
+    let count = 0;
+    for (const block of CACERES.blocks) {
+      const locals = block.flats?.locals ?? [];
+      const notch = block.flats?.notch;
+      for (const l of locals) {
+        count += 1;
+        const { origin, along, out, len } = edgeFrame(notch?.arcade && notch.edge === l.edge ? notch.poly : block.poly, l.edge);
+        expect(l.a >= 0 && l.b <= len && l.b - l.a > 2.5, l.name).toBe(true);
+        expect(locals.some((o) => o !== l && o.edge === l.edge && o.a < l.b && o.b > l.a), `${l.name} pisa a otro`).toBe(false);
+        const c = (l.a + l.b) / 2;
+        expect(inBlock(origin.x + along.x * c + out.x, origin.z + along.z * c + out.z), `${l.name} tapado`).toBe(false);
+        expect(l.name).not.toMatch(real);
+      }
+    }
+    expect(count).toBeGreaterThan(180);
+  });
+
   it('ninguna plaza de aparcamiento invade un carril', () => {
-    const { nodes, links } = CACERES.roads!;
+    const { links } = CACERES.roads!;
     for (const bay of CACERES.parking!) {
       for (const s of [-1.9, 0, 1.9]) {
         const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
-        const near = Math.min(...links.map(({ from, to }) => {
-          const [a, b] = [nodes[from]!, nodes[to]!];
+        const near = Math.min(...links.map((_, i) => {
+          const [a, b] = laneEnds(CACERES.roads!, i);
           const [dx, dz] = [b.x - a.x, b.z - a.z];
           const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
           return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);

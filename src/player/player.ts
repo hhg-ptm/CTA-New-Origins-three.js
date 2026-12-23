@@ -61,6 +61,9 @@ export class Player {
   readonly hold = new Hold();
   readonly root = new THREE.Group();
   readonly position = new THREE.Vector3();
+  /** Va por el aire en modo creativo: no da pasos y se inclina al avanzar. */
+  aloft = false;
+  private tilt = 0;
   readonly silhouette: THREE.Object3D;
   floor = 0;
 
@@ -713,7 +716,7 @@ export class Player {
     const changeX = targetX - this.velocity.x;
     const changeZ = targetZ - this.velocity.y;
     const changeLength = Math.hypot(changeX, changeZ);
-    const maxChange = PLAYER.accel * frameDt;
+    const maxChange = PLAYER.accel * (this.aloft ? 4 : 1) * frameDt;
     const scale = changeLength > maxChange && changeLength > 0 ? maxChange / changeLength : 1;
     this.velocity.x += changeX * scale;
     this.velocity.y += changeZ * scale;
@@ -756,7 +759,7 @@ export class Player {
       // Marcha atrás: al apuntar hacia el lado contrario al que se camina.
       const back = -this.velocity.x * Math.sin(this.yaw) - this.velocity.y * Math.cos(this.yaw) < -0.25 * pace;
       const steps = footfalls(this.phase);
-      this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / (gaitStep(pace, this.runBlend) * (this.footing?.shrink ?? 1));
+      if (!this.aloft) this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / (gaitStep(pace, this.runBlend) * (this.footing?.shrink ?? 1));
       if (footfalls(this.phase) !== steps && this.jumpHeight === 0) this.onStep?.(0.35 + 0.4 * this.runBlend);
     }
     this.time += frameDt;
@@ -802,12 +805,13 @@ export class Player {
 
     this.root.position.copy(this.position);
     this.root.position.y += this.jumpHeight;
-    this.root.rotation.set(0, this.yaw, 0);
+    const speedNow = this.aloft ? 0 : this.velocity.length();
+    this.tilt = approach(this.tilt, this.aloft ? -Math.min(1.1, this.velocity.length() * 0.055) : 0, 6, frameDt);
+    this.root.rotation.set(this.tilt, this.yaw, 0, 'YXZ');
 
-    const speedNow = this.velocity.length();
     const running = THREE.MathUtils.smoothstep(speedNow, PLAYER.walk * 1.15, PLAYER.run * 0.9);
     this.runBlend = approach(this.runBlend, running, 6, frameDt);
-    this.moveBlend = approach(this.moveBlend, moving ? 1 : 0, 12, frameDt);
+    this.moveBlend = approach(this.moveBlend, moving && !this.aloft ? 1 : 0, 12, frameDt);
     const run = this.runBlend;
     const move = this.moveBlend;
     const swing = 0.5 * move;

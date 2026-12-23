@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightBoards } from './localSigns';
 
 /**
  * Rotulación de los locales. Cada uno tiene una sola lámina pintada en canvas
@@ -367,4 +368,5 @@ export function signPanel(kind: SignKind, spot: ArtSpot, w: number, h: number): 
 /** De noche los rótulos se iluminan. */
 export function lightSigns(night: number): void {
   for (const material of sheets.values()) material.emissiveIntensity = night * 0.6;
+  lightBoards(night);
 }

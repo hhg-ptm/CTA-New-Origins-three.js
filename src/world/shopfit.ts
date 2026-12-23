@@ -174,7 +174,7 @@ function buildPoster(g: THREE.Group, mats: Materials, kind: ShopKind, spot: ArtS
 // --------------------------------------------------------------- ultramarinos
 
 /** Puesto de fruta en dos alturas con cajas inclinadas; el frente mira a +X. */
-function buildGreengrocer(g: THREE.Group, mats: Materials, length: number): void {
+export function buildGreengrocer(g: THREE.Group, mats: Materials, length: number): void {
   const wood = mats.timber(0x9a7443);
   const slat = mats.timber(0xb89260);
   box(g, 0.3, 0.78, length, -0.2, 0.39, 0, wood);
@@ -224,7 +224,7 @@ function stock(g: THREE.Group, mats: Materials, x: number, y: number, length: nu
 }
 
 /** Estantería de género; el frente mira a +X. */
-function buildShelves(g: THREE.Group, mats: Materials, length: number, seed: number, rows: number): void {
+export function buildShelves(g: THREE.Group, mats: Materials, length: number, seed: number, rows: number): void {
   const wood = mats.timber(0x8a6a45);
   const top = 0.12 + rows * 0.36;
   box(g, 0.03, top, length, -0.16, top / 2, 0, wood);
@@ -241,7 +241,7 @@ function buildShelves(g: THREE.Group, mats: Materials, length: number, seed: num
 }
 
 /** Góndola baja de dos caras, para el centro de la sala. */
-function buildGondola(g: THREE.Group, mats: Materials, length: number): void {
+export function buildGondola(g: THREE.Group, mats: Materials, length: number): void {
   const wood = mats.timber(0x9a7443);
   box(g, 0.04, 1.24, length, 0, 0.62, 0, wood);
   box(g, 0.64, 0.1, length, 0, 0.05, 0, mats.solid(0x33463a, 0.7));
@@ -279,7 +279,7 @@ function buildFreezer(g: THREE.Group, mats: Materials, length: number): void {
 }
 
 /** Armario de bebidas con puertas de cristal; el frente mira a +X. */
-function buildDrinks(g: THREE.Group, mats: Materials, length: number): void {
+export function buildDrinks(g: THREE.Group, mats: Materials, length: number): void {
   const body = mats.solid(0x2b3238, 0.4);
   const inside = mats.solid(0xdfe9ec, 0.5);
   box(g, 0.04, 1.7, length, -0.25, 0.95, 0, inside);
@@ -303,7 +303,7 @@ function buildDrinks(g: THREE.Group, mats: Materials, length: number): void {
 }
 
 /** Vitrina de quesos y embutido, con jamones colgados detrás. El frente mira a +Z. */
-function buildDeli(g: THREE.Group, mats: Materials, w: number): void {
+export function buildDeli(g: THREE.Group, mats: Materials, w: number): void {
   const white = mats.solid(0xefe9da, 0.4);
   box(g, w, 0.72, 0.6, 0, 0.38, 0, white);
   box(g, w + 0.01, 0.1, 0.61, 0, 0.62, 0, mats.solid(0x23563c, 0.5));
@@ -356,7 +356,7 @@ function platform(g: THREE.Group, mats: Materials, w: number, color: number): vo
   box(g, w + 0.02, 0.04, 0.56, 0, 0.44, 0, mats.timber(color));
 }
 
-function buildGroceryWindow(g: THREE.Group, mats: Materials, w: number): void {
+export function buildGroceryWindow(g: THREE.Group, mats: Materials, w: number): void {
   platform(g, mats, w, 0x9a7443);
   // Pirámide de latas de pimentón.
   for (let row = 0; row < 4; row += 1) {
@@ -404,7 +404,7 @@ function buildCafeTable(g: THREE.Group, mats: Materials): void {
   }
 }
 
-function buildBarrel(g: THREE.Group, mats: Materials, table: boolean): void {
+export function buildBarrel(g: THREE.Group, mats: Materials, table: boolean): void {
   lathe(g, mats.timber(0x7a4d2c), [[0, 0], [0.21, 0], [0.25, 0.2], [0.265, 0.42], [0.25, 0.64], [0.21, 0.84], [0, 0.84]], 0, 0, 0);
   for (const [r, y] of [[0.232, 0.1], [0.262, 0.3], [0.262, 0.52], [0.232, 0.72]] as const) lathe(g, iron(mats), [[r, 0], [r + 0.012, 0], [r + 0.012, 0.04], [r, 0.04]], 0, y, 0);
   if (!table) return;
@@ -458,7 +458,7 @@ function buildFoosball(g: THREE.Group, mats: Materials): void {
 }
 
 /** Botellero de pared con espejo; el frente mira a +Z. */
-function buildBottles(g: THREE.Group, mats: Materials, w: number): void {
+export function buildBottles(g: THREE.Group, mats: Materials, w: number): void {
   const wood = mats.timber(0x5e3a24);
   box(g, w, 0.86, 0.28, 0, 0.43, 0, wood);
   for (let i = 0; i < 4; i += 1) box(g, w / 4 - 0.05, 0.66, 0.02, -w / 2 + (i + 0.5) * (w / 4), 0.45, 0.145, mats.timber(0x7a4d2e));
@@ -502,7 +502,7 @@ function register(g: THREE.Group, mats: Materials, x: number): void {
   box(g, 0.15, 0.035, 0.01, x, 1.24, 0.137, mats.solid(0x7fd08a, 0.4));
 }
 
-function buildClothesCounter(g: THREE.Group, mats: Materials, w: number): void {
+export function buildClothesCounter(g: THREE.Group, mats: Materials, w: number): void {
   const d = COUNTER_DEPTH;
   const wood = mats.timber(0xb08a5e);
   box(g, w - 0.04, 0.9, d - 0.06, 0, 0.46, 0, mats.solid(0xe6e0d2, 0.7));
@@ -514,7 +514,7 @@ function buildClothesCounter(g: THREE.Group, mats: Materials, w: number): void {
 }
 
 /** Barra con prendas colgadas; va a lo largo de Z. */
-function buildRail(g: THREE.Group, mats: Materials, length: number, seed: number): void {
+export function buildRail(g: THREE.Group, mats: Materials, length: number, seed: number): void {
   const metal = mats.solid(0x9ea3a5, 0.3, 0.8);
   for (const z of [-length / 2 + 0.05, length / 2 - 0.05]) {
     box(g, 0.04, 1.6, 0.04, 0, 0.8, z, metal);
@@ -582,7 +582,7 @@ function buildWaitingBench(g: THREE.Group, mats: Materials): void {
 }
 
 /** Espejo con balda de productos; el frente mira a −X. */
-function buildBarberStation(g: THREE.Group, mats: Materials): void {
+export function buildBarberStation(g: THREE.Group, mats: Materials): void {
   const wood = mats.timber(0x5e4028);
   box(g, 0.04, 1.2, 1.1, 0.19, 1.55, 0, wood);
   box(g, 0.02, 1.08, 0.98, 0.165, 1.55, 0, mats.solid(0xc3d2d8, 0.06, 0.9));
@@ -592,7 +592,7 @@ function buildBarberStation(g: THREE.Group, mats: Materials): void {
 }
 
 /** Sillón de barbero mirando al espejo (+X). */
-function buildBarberChair(g: THREE.Group, mats: Materials): void {
+export function buildBarberChair(g: THREE.Group, mats: Materials): void {
   const leather = mats.solid(0x7a2a26, 0.45);
   const metal = mats.solid(0xc4c8ca, 0.22, 0.9);
   lathe(g, metal, [[0, 0], [0.3, 0], [0.3, 0.03], [0.06, 0.07], [0.05, 0.42], [0, 0.42]], 0, 0, 0);
@@ -661,7 +661,7 @@ function buildGunCounter(g: THREE.Group, mats: Materials, w: number, d: number):
 }
 
 /** Mostrador de tienda o barra de bar, con su caja. El cliente queda en +Z. */
-function buildCounter(g: THREE.Group, mats: Materials, bar: boolean, w: number): void {
+export function buildCounter(g: THREE.Group, mats: Materials, bar: boolean, w: number): void {
   const d = COUNTER_DEPTH;
   const wood = mats.timber(bar ? 0x6a3f26 : 0x9a7443);
   const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
@@ -783,7 +783,7 @@ function buildCrate(
 }
 
 /** Perchero redondo con prendas alrededor. */
-function buildRoundRack(g: THREE.Group, mats: Materials): void {
+export function buildRoundRack(g: THREE.Group, mats: Materials): void {
   const metal = chrome(mats);
   lathe(g, metal, [[0, 0], [0.24, 0], [0.24, 0.02], [0.03, 0.04], [0.022, 1.3], [0, 1.3]], 0, 0, 0);
   const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.014, 6, 30), metal);
@@ -807,7 +807,7 @@ function buildRoundRack(g: THREE.Group, mats: Materials): void {
 }
 
 /** Casillero con zapatos abajo y bolsos arriba; el frente mira a +X. */
-function buildCubbies(g: THREE.Group, mats: Materials, length: number): void {
+export function buildCubbies(g: THREE.Group, mats: Materials, length: number): void {
   const wood = mats.solid(0xf0eadd, 0.6);
   const count = Math.round(length / 0.4);
   const wide = length / count;
@@ -838,13 +838,13 @@ function buildCubbies(g: THREE.Group, mats: Materials, length: number): void {
   for (let i = 0; i < 4; i += 1) lathe(g, mats.cloth([0xcdb58c, 0x4a4038, 0x7a4a42, 0xe2ddd0][i]!), [[0, 0.13], [0.07, 0.12], [0.085, 0.02], [0.16, 0.01], [0.16, 0], [0, 0]], 0, 1.5, -length / 2 + (i + 0.5) * (length / 4));
 }
 
-function buildPouf(g: THREE.Group, mats: Materials): void {
+export function buildPouf(g: THREE.Group, mats: Materials): void {
   lathe(g, mats.cloth(0xb0596a), [[0, 0], [0.2, 0], [0.235, 0.06], [0.24, 0.32], [0.2, 0.4], [0, 0.42]], 0, 0, 0);
   ball(g, mats.solid(0xe8d7a0, 0.5), 0.025, 0, 0.42, 0);
 }
 
 /** Maniquíes sobre la tarima, vestidos y mirando a la calle. */
-function buildFashionWindow(g: THREE.Group, mats: Materials, w: number): void {
+export function buildFashionWindow(g: THREE.Group, mats: Materials, w: number): void {
   platform(g, mats, w, 0xd8c3a0);
   const looks = [[0xb0394a, 0x2f3138], [0xe2ddd0, 0x34495c], [0xc9a13f, 0x5d5474], [0x5b7a4e, 0x6b6558]] as const;
   const count = Math.max(2, Math.floor(w / 0.85));

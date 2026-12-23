@@ -14,9 +14,10 @@ export interface MenuActions {
   /** De dónde salen los datos del mapa. */
   credits?: string;
   buttons: readonly { label: string; note: string; run(): void }[];
+  creative: { on(): boolean; enter(word: string): boolean; leave(): void; toggles: readonly Toggle[]; buttons: readonly { label: string; note: string; run(): void }[] };
 }
 
-type Page = 'controles' | 'opciones' | 'ayuda';
+type Page = 'controles' | 'opciones' | 'ayuda' | 'creativo';
 const GROUPS: readonly ActionGroup[] = ['Moverse', 'Calle', 'Armas', 'Juego'];
 const MOUSE = [
   ['Clic izquierdo', 'Pegar o disparar'], ['Clic derecho', 'Apuntar, con menos dispersión'],
@@ -84,9 +85,10 @@ export class PauseMenu {
       this.render();
     };
     this.nav.replaceChildren(link('Continuar', false, () => this.close()), link('Controles', this.page === 'controles', go('controles')),
-      link('Opciones', this.page === 'opciones', go('opciones')), link('Cómo se juega', this.page === 'ayuda', go('ayuda')));
+      link('Opciones', this.page === 'opciones', go('opciones')), link('Cómo se juega', this.page === 'ayuda', go('ayuda')),
+      link('Modo creativo', this.page === 'creativo', go('creativo')));
     const scroll = this.pane.scrollTop;
-    this.pane.replaceChildren(...(this.page === 'controles' ? this.controls() : this.page === 'opciones' ? this.options() : this.help()));
+    this.pane.replaceChildren(...(this.page === 'controles' ? this.controls() : this.page === 'opciones' ? this.options() : this.page === 'creativo' ? this.creative() : this.help()));
     this.pane.scrollTop = scroll;
   }
 
@@ -107,9 +109,37 @@ export class PauseMenu {
   private options(): HTMLElement[] {
     return [
       h('header', {}, h('h2', {}, 'Opciones')),
-      ...this.actions.toggles.map((t) => h('div.menu-row.wide', {}, h('span', {}, t.label, h('small', {}, t.note)),
+      ...this.rows(this.actions.toggles, this.actions.buttons),
+    ];
+  }
+
+  private rows(toggles: readonly Toggle[], buttons: MenuActions['buttons']): HTMLElement[] {
+    return [
+      ...toggles.map((t) => h('div.menu-row.wide', {}, h('span', {}, t.label, h('small', {}, t.note)),
         h(t.value() ? 'button.switch.on' : 'button.switch', { type: 'button', role: 'switch', ariaChecked: `${t.value()}`, ariaLabel: t.label, onclick: () => { t.flip(); this.render(); } }, h('i')))),
-      ...this.actions.buttons.map((b) => h('div.menu-row.wide', {}, h('span', {}, b.label, h('small', {}, b.note)), h('button.plain', { type: 'button', onclick: b.run }, 'Hacerlo'))),
+      ...buttons.map((b) => h('div.menu-row.wide', {}, h('span', {}, b.label, h('small', {}, b.note)), h('button.plain', { type: 'button', onclick: b.run }, 'Hacerlo'))),
+    ];
+  }
+
+  private creative(): HTMLElement[] {
+    const { creative } = this.actions;
+    if (!creative.on()) {
+      const word = h('input', { type: 'password', ariaLabel: 'Contraseña', placeholder: 'Contraseña', autocomplete: 'off' });
+      const form = h('form.menu-word', {}, word, h('button.plain', { type: 'submit' }, 'Entrar'));
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.message = creative.enter(word.value) ? '' : 'Esa no es la contraseña.';
+        this.render();
+      });
+      queueMicrotask(() => word.focus());
+      return [h('header', {}, h('h2', {}, 'Modo creativo'), h('p', {}, this.message || 'Escribe la contraseña para activarlo.')), form];
+    }
+    return [
+      h('header', {}, h('h2', {}, 'Modo creativo'), h('button.plain', { type: 'button', onclick: () => { creative.leave(); this.render(); } }, 'Desactivar')),
+      h('article', {}, h('p', {}, 'Tienes todas las armas y munición sin fin.')),
+      h('article', {}, h('p', {}, keycap(this.keys.name('fly')), ' volar o dejar de volar. En el aire, ', keycap(this.keys.name('jump')), ' sube, ', keycap(this.keys.name('sink')), ' baja y ', keycap(this.keys.name('run')), ' acelera.')),
+      h('article', {}, h('p', {}, keycap(this.keys.name('map')), ' abre el mapa: elige o busca un sitio y pulsa ', keycap('T'), ' para aparecer allí.')),
+      ...this.rows(creative.toggles, creative.buttons),
     ];
   }
 

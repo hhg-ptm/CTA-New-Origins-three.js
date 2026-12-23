@@ -91,7 +91,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   const occluders: (Block | Arcade | Tree)[] = [];
   for (const d of zone.blocks) {
     if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
-    occluders.push(new Block(mats, d));
+    occluders.push(new Block(mats, d, (x, z) => terrain.heightAt(x, z)));
     yield;
   }
   for (const d of zone.arcades.filter(mine)) occluders.push(new Arcade(mats, d));

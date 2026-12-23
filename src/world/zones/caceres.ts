@@ -3,7 +3,7 @@ import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
 import type { TerrainGrid } from '../terrain';
-import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import type { Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
@@ -22,7 +22,7 @@ interface Source {
   terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; heights: number[] };
   bounds: ZoneDef['bounds'];
   surfaces: SurfaceDef[];
-  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown }[];
+  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
@@ -47,8 +47,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown }) => ({
-  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}) },
+const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown, locals }) => ({
+  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({

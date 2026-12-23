@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
 import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
 import type { Materials } from '../render/materials';
+import { prepareBoards } from './locals';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
@@ -95,6 +97,7 @@ export class World implements CollisionWorld {
     this.terrain = new Terrain(zone.terrain, zone.steps);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
+    prepareBoards(zone.blocks.flatMap((b) => b.flats?.locals ?? []));
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
     if (this.backdrop) this.root.add(this.backdrop.root);
@@ -104,7 +107,7 @@ export class World implements CollisionWorld {
   // ------------------------------------------------------------------ chunks
 
   private buildHuge(): WorldChunk | null {
-    const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d));
+    const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d, (x, z) => this.terrain.heightAt(x, z)));
     if (occluders.length === 0) return null;
     const root = new THREE.Group();
     root.name = 'chunk-huge';
@@ -248,6 +251,11 @@ export class World implements CollisionWorld {
     this.near.clear();
     this.forget(x, z);
     return true;
+  }
+
+  /** Locales con interior a la vista en los trozos activos. */
+  localRooms(): LocalRoom[] {
+    return this.active.flatMap((c) => c.occluders.flatMap((o) => (o instanceof Block ? o.rooms : [])));
   }
 
   activeChunkCount(): number {
@@ -436,10 +444,10 @@ export class World implements CollisionWorld {
    * Abre el edificio del jugador y atenúa lo que se interponga entre su cuerpo y
    * la cámara. Funciona con cualquier giro: solo depende de la posición de esta.
    */
-  updateCutaway(px: number, pz: number, floor: number, camera: THREE.Vector3): number {
-    const own = this.buildingAt(px, pz);
+  updateCutaway(px: number, pz: number, floor: number, camera: THREE.Vector3, aloft: number | null = null): number {
+    const own = aloft === null ? this.buildingAt(px, pz) : null;
     const now = performance.now();
-    const feet = this.groundAt(px, pz) + floor * FLOOR_M;
+    const feet = aloft ?? this.groundAt(px, pz) + floor * FLOOR_M;
     const points = BODY_SAMPLES.map((h) => new THREE.Vector3(px, feet + h, pz));
     // Dentro de casa también cuenta el suelo de alrededor: la habitación se ve entera.
     if (own) {

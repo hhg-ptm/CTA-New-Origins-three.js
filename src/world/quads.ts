@@ -50,6 +50,14 @@ export class Quads {
     this.face(material, [[x0, y0, back], [x0, y0, z], [x0, y1, z], [x0, y1, back]], [-1, 0, 0]);
   }
 
+  /** Pieza pegada al muro con la base a nivel y el canto de arriba inclinado, de `t0` a `t1`. */
+  slope(material: THREE.Material, x0: number, x1: number, y0: number, t0: number, t1: number, depth: number): void {
+    this.face(material, [[x0, y0, depth], [x1, y0, depth], [x1, t1, depth], [x0, t0, depth]], [0, 0, 1]);
+    this.face(material, [[x0, t0, depth], [x1, t1, depth], [x1, t1, 0], [x0, t0, 0]], [0, 1, 0]);
+    this.face(material, [[x1, y0, depth], [x1, y0, 0], [x1, t1, 0], [x1, t1, depth]], [1, 0, 0]);
+    this.face(material, [[x0, y0, 0], [x0, y0, depth], [x0, t0, depth], [x0, t0, 0]], [-1, 0, 0]);
+  }
+
   /** Solo la cara que mira a la calle. */
   pane(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, out: number): void {
     this.face(material, [[x0, y0, out], [x1, y0, out], [x1, y1, out], [x0, y1, out]], [0, 0, 1]);

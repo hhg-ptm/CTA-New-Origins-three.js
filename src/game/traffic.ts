@@ -1,5 +1,5 @@
 import { BOARD_S } from '../core/ride';
-import { Route, type RoadNet } from '../core/roads';
+import { laneEnds, narrow, reverseOf, Route, type RoadNet } from '../core/roads';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
@@ -149,9 +149,8 @@ const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(
 
 /** Encaja una plaza en el tramo de calle que tiene al lado, o `null` si no hay ninguno. */
 export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null {
-  for (const [link, { from, to }] of net.links.entries()) {
-    const a = net.nodes[from]!;
-    const b = net.nodes[to]!;
+  for (let link = 0; link < net.links.length; link += 1) {
+    const [a, b] = laneEnds(net, link);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const dx = (b.x - a.x) / length;
     const dz = (b.z - a.z) / length;
@@ -822,11 +821,13 @@ export class Traffic {
     // Al oír la sirena se arrima a la derecha.
     const lane = this.yields(t) ? -1 : 0;
     if (bodies.length === 0 && lane === 0) return 0;
-    let best = t.wanted;
+    const oncoming = this.oncoming(t);
+    let best = oncoming && t.wanted > 0.5 ? 0 : t.wanted;
     let bestCost = Infinity;
     for (const side of SIDES) {
       const cost = Math.abs(side - lane) + Math.abs(side - t.wanted) * 0.4;
-      if (cost >= bestCost) continue;
+      // Para invadir el otro carril espera a que no venga nadie.
+      if (cost >= bestCost || (oncoming && side > 0.5)) continue;
       let clear = true;
       for (let s = 0; s <= 11 && clear; s += 0.8) {
         const p = t.route.at(s, side);
@@ -837,6 +838,19 @@ export class Traffic {
       bestCost = cost;
     }
     return best;
+  }
+
+  /** ¿Viene alguien de frente por el otro carril? */
+  private oncoming(t: TrafficCar): boolean {
+    if (!this.net.links[t.route.link]!.side || t.siren) return false;
+    const [sin, cos] = [Math.sin(t.car.heading), Math.cos(t.car.heading)];
+    return this.fleet().some((c) => {
+      if (c === t.car || Math.abs(c.speed) < 0.8 || Math.sin(c.heading) * sin + Math.cos(c.heading) * cos > -0.7) return false;
+      const [dx, dz] = [c.x - t.car.x, c.z - t.car.z];
+      const ahead = dx * sin + dz * cos;
+      const left = dx * cos - dz * sin;
+      return ahead > -2 && ahead < 28 && left > -1 && left < 5;
+    });
   }
 
   /** Tiene detrás, o casi encima, un coche patrulla con la sirena puesta. */
@@ -933,6 +947,27 @@ export class Traffic {
     return { free, alive };
   }
 
+  /** Metros hasta la boca de una calle en la que solo cabe uno, si ya viene otro por ella. */
+  private squeeze(t: TrafficCar): number {
+    if (t.siren || t.panic > 0 || narrow(this.net, t.route.link)) return Infinity;
+    const left = t.route.length() - t.route.along;
+    if (left > 16) return Infinity;
+    const facing = new Set<number>();
+    for (const { link } of t.route.legs(160).slice(1)) {
+      if (!narrow(this.net, link)) break;
+      facing.add(reverseOf(this.net, link));
+    }
+    if (facing.size === 0) return Infinity;
+    const mine = this.cars.indexOf(t);
+    const busy = this.cars.some((o, i) => {
+      if (o === t || !o.out || !o.driver || o.stage !== 'drive') return false;
+      if (facing.has(o.route.link)) return true;
+      // Los dos a punto de entrar, cada uno por una punta: pasa el primero de la lista.
+      return i < mine && o.route.next !== undefined && facing.has(o.route.next) && o.route.length() - o.route.along < 10;
+    });
+    return busy ? Math.max(0, left - YIELD_LINE) : Infinity;
+  }
+
   /** Metros hasta donde esperar en un cruce al que otro llega antes por otra calle. */
   private giveWay(t: TrafficCar): number {
     const left = t.route.length() - t.route.along;
@@ -942,6 +977,8 @@ export class Traffic {
     const ruled = this.ruled(t);
     const other = this.cars.some((o, i) => {
       if (o === t || !o.out || !o.driver || o.stage !== 'drive' || o.route.link === t.route.link || this.net.links[o.route.link]!.to !== node) return false;
+      // De frente y los dos siguen su calle: cada uno va por su carril.
+      if (reverseOf(this.net, o.route.link) === t.route.next && reverseOf(this.net, t.route.link) === o.route.next && !narrow(this.net, t.route.link) && !narrow(this.net, o.route.link)) return false;
       const far = o.route.length() - o.route.along;
       if (o.siren) return far < 20;
       // Con semáforo solo cuenta quien lo tiene abierto, y va antes que quien sale de una calle sin él.
@@ -966,7 +1003,7 @@ export class Traffic {
     const bend = route.untilBend() - (noseOf(car) + 1.45);
     return {
       alive,
-      target: Math.min(limits.cruise, free >= reach ? Infinity : brake(free - limits.margin), Math.sqrt(limits.corner ** 2 + 2 * COMFORT_BRAKE * Math.max(0, bend)), brake(this.giveWay(t) - 0.3), brake(red - 0.35)),
+      target: Math.min(limits.cruise, free >= reach ? Infinity : brake(free - limits.margin), Math.sqrt(limits.corner ** 2 + 2 * COMFORT_BRAKE * Math.max(0, bend)), brake(this.giveWay(t) - 0.3), brake(this.squeeze(t) - 0.3), brake(red - 0.35)),
     };
   }
 

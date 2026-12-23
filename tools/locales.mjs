@@ -1,0 +1,223 @@
+/**
+ * Locales de la zona: el sitio y el tipo de negocio salen de OpenStreetMap; el nombre es inventado, para no
+ * usar marcas ni rótulos de nadie. Clave: elemento de OSM. Valor: tipo y nombre en el juego.
+ */
+const LIST = `
+n7147113980 bank Albanca
+n837777228 bank Albanca
+n7147113977 bank Banco BiBa
+n837777189 bank Banca Poyete
+n1548625985 bank Banco Sabadía
+n7147113972 bank Banco Santanar
+n7147113976 bank Banco Santanar
+n6309056386 bank Interbanka
+n3960414198 bank CajaBanca
+n7147113975 bank CajaBanca
+n7183995071 bank CajaBanca
+n7147113973 bank Caja Almendro
+n452580412 bank Multicaja
+n7147113970 bank Multicaja
+n7147113971 bank Multicaja
+n7147113974 bank Multicaja
+n721915061 bank Multicaja
+n777401990 bank Multicaja
+n1293963380 pub Artemisa
+n5856038385 tavern Bar La Placita
+n11135805172 tavern Bar Las Verjas
+n6179065116 pub Capitán Bacalao
+n3166313111 pub El Patio de las Zancudas
+n1292168328 pub Kontras
+n3170501296 pub La Pileta
+n3170501297 pub La Bahía
+n3170501293 pub La Aída
+n3170470139 pub Pepa Delantales
+n3170501290 pub Maese Pero
+n9288120449 pub Pipo
+n1292158822 pub Rockbar Múnich
+n6179065122 pub Dirigible
+n13481970150 cafe Bar San Fulgencio
+n4498041403 cafe Café Oceanía
+n1685895868 cafe Café Bar Michu
+n5226118121 cafe Bombonats
+n6708322711 cafe Don Curro
+n4498041401 bakery Horno Santa Olalla
+n13723268741 cafe La Nata
+n9287655305 cafe La Casa del Laminero
+n5199951322 cafe Los Seis Patios
+n9287681273 cafe Lola Guapa
+n13723074146 cafe Monte Nevado
+n13509640202 cafe Zuri Café de Tueste
+n1292157205 icecream Yogurísimo
+n342267906 cinema Cines La Cigüeña
+n4831663221 clinic Centro de Salud
+n5672527784 dentist Clínica Dental El Colmillo
+n13544129258 dentist Dental Sonríe Ya
+n1277494889 burger BurriKing
+n5279418256 pizza Fichas Pizza
+n1292213672 kebab Bósforo Kebab
+n1292154583 pizza TeleMasa
+n10051121174 burger WikiWok Burger
+n10984593182 icecream Heladería Don Agustín
+n1293392093 icecream Heladería Rómulo
+n420090745 pub Sala Múnich
+n727339308 pharmacy Farmacia
+n5226575022 pharmacy Farmacia
+n727343388 pharmacy Farmacia
+n10782756050 pharmacy Farmacia
+n360465024 pharmacy Farmacia
+n452580404 post Correo Postal
+n1549541579 sandwich Mil Bocaítos
+n9287712416 pub Abadía del Trébol
+n9287705836 pub Crisol
+n11940316969 pub Las Cuadras
+n6404092154 pub La Vuelta del Cantero
+n11234516723 pub La Chicha de Minerva
+n13722893344 pub La Lola
+n3882469590 tavern Los Pucheritos
+n1292168322 pub Mañanin
+n1292158827 sandwich Mil Bocaítos
+n3882478721 restaurant Noveno Arte
+n11780439418 restaurant Astrolabio
+n12820785063 kebab Petra Kebab
+n3882475189 restaurant Rivendal
+n1293339308 restaurant Patio Romano
+n11935545269 tavern Tapería Los Dos
+n13481970149 tavern Bar En Ca Reme
+n13481970148 tavern Tapería Danubio
+n2707226668 restaurant Ramillete
+n6179065119 restaurant Hojas Tiernas
+n5013678825 restaurant Hojas Tiernas
+w775713214 cafe Cafetería Pinzón
+n3882475789 restaurant Los Idus
+n5198761991 tavern Avalon Café y Tapas
+n1293387517 cafe Café del Medio
+n3170501294 restaurant Donatella
+n1292154582 restaurant Restaurante La Ribera
+n5198782688 restaurant El Doce y Medio
+n1293388518 restaurant El Fogón de Eutimio
+n10189106686 restaurant El Balcón del Obispo
+n4831642722 tavern El Recluta
+n1292154594 restaurant El Ganso Gris
+n3170501295 burger La Esquina de la Burger
+n3882466720 restaurant La Bellota
+n4830392521 restaurant Jardín de Ovando
+n3166312497 tavern La Quincalla
+n1293387522 tavern La Corchea
+n324077836 restaurant La Moctezuma
+n5198761993 tavern La Barra de Tapas
+n13799697657 tavern La Tomasa
+n12554739195 tavern La Abuela
+n9288882240 restaurant Sabor de Dehesa
+n1293350828 restaurant Los Delfines
+n9287693864 tavern Los Jamoneros
+n2717302276 restaurant Madroñuelo
+n1403524173 restaurant Mesón El Alcornoque
+n1292158824 restaurant Mesón Las Bóvedas
+n1293388397 restaurant Mesón San Blas
+n1292213688 restaurant Mesón La Torre
+n2883847201 restaurant Mesón de la Paletilla
+n2883847301 restaurant Pontevedra
+n3883819533 restaurant Quizás
+n1403524165 restaurant Puerta del Lucero
+n2883844703 tavern Punto y Gol
+n5198782687 restaurant Restaurante Chino Gran Dragón
+n5226520721 restaurant Restaurante Aroma
+n5225046327 restaurant La Trigueña
+n5224999623 restaurant La Tallarinella
+n5198761992 restaurant Casa Fermina
+n10275992447 tavern Tapería Alma y Pan
+n9420268801 restaurant Shinkai Sushi
+n14136925801 tavern Taberna El Rinconcino
+n6179065118 tavern Tapería La Tía Tecla
+n1293388396 tavern Tapería Jerónimos
+n777365156 restaurant Torre de Arena
+n5198761994 restaurant Trinidad y Media
+n1292154591 restaurant El Cocido
+n3372910763 office Consulado
+n14366608421 office Jefatura de Tráfico
+n13181987748 office Gestión Sanitaria
+n8462932497 office Abogados Solana
+n5400832343 office Bufete Monteverde
+n6179065115 office Cámara de Mercaderes
+n11241894925 wine CerveCiervo
+n12170148319 art El Ochavo Ilustración
+n5226094522 bakery El Granero
+n3695191087 bike Bicis La Cadena
+n730765637 bike El Piñón Fijo
+n9706009462 bike Ruta 200
+n10621530605 bike Ciclos Radio
+n14076521996 books La Puerta de Orión
+n14074607828 books Librería Andrómeda
+n12828911101 books Una Lectora Empedernida
+n4947460249 butcher Carnicería Mostaza
+n11763712741 clothes Olas y Tablas
+n9528258424 clothes Bujará Moda
+n14258616101 computer Megabait Informática
+n734515531 store Autoservicio Los Artigas
+n9589430750 super Carrefú Exprés
+n9837247473 super Carrefú Exprés
+n2066587620 store La Tienda del Rincón
+n734515559 store Multitienda Siete y Media
+n734515579 store Multitienda Los 4 Vientos
+n734515566 store Multitienda Pitufina
+n11135878436 store Multitienda El Chollazo
+n5856516487 store Tienda 24 Horas
+n10189106689 deli Embutidos Mostaza
+n5246224962 deli Ibéricos Aroma
+n4498180242 florist Flores Juan Clavel
+n5225045833 gift Artesanía La Tinaja
+w770690696 gift Azzurro Decoración
+n1685895953 greengrocer Frutería La Huerta
+n13923593901 hairdresser Peluquería Atenea
+n745956274 hardware Ferretería El Tornillo
+n745956276 hardware Ferretería La Tuerca
+n9288953543 hardware Suministros Martillo
+n13723130571 jewelry Joyería Carolo
+w775713218 kiosk El Triciclo
+n6179065120 music Música Semifusa
+n4498180238 press Prensa y Revistas
+n13689516563 optician Óptica Azulón
+n8386729672 pastry Pastelería La Cereza
+n14475232019 pastry Dulce Locura
+n4540354095 perfume Perfumería Ópalo
+n13723066893 fish Pescadería El Salmonete
+n10971195867 shoes Pies en Venus
+n10189106687 stationery Papelería Martínez
+n3170501291 super Súper Noche
+n1549541578 super El Arbusto
+n5279353786 super Frutas y Carnes El Puerto
+n10782766653 super Súper Pizarro
+n10782771039 super Más o Menos
+n14144331801 store Multitienda Chispa
+n2615969578 super Súper Esparto
+n5226110321 super Súper Esparto
+n1293412996 super Súper Tambor
+n3170501292 super Súper Tambor
+n5310695479 super Súper Unidos
+n6179065117 tea El Abrigo del Té
+n6179065121 phone VozaFón
+n5856516486 tobacco Estanco
+n5360648423 travel Viajes Brújula
+n837777209 photo Foto Cine Joaquín
+n792333383 hotel Albergue Las Tejas
+n12778282801 hotel Pensión El Augusto
+n9528454941 hotel Hotel La Arboleda
+n1237064824 hotel Hotel Alfonso XX
+w385032856 hotel Hotel Foro
+w59216237 hotel Gran Hotel Don Mauro
+n9625684148 hotel Hostal Al-Qantir
+n1237064698 hotel Hostal Orellana
+w539117489 hotel Hotel La Alberca
+n703722737 hotel Hotel Tajo
+n1237064766 hotel Hotel Los Limoneros
+n1292154585 hotel Hotel Don Rodrigo
+n1293967457 hotel Hotel Hispania
+w385039502 hotel Hotel Palacio del Marqués
+w732767752 hotel Hotel Palacio del Indiano
+w385037726 hotel Hospedería de la Villa
+`;
+
+export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {
+  const [id, kind, ...name] = row.split(' ');
+  return [id, { kind, name: name.join(' ') }];
+}));

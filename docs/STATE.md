@@ -307,6 +307,39 @@ ortográfica) ya no existe.
   llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
 - Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
 
+### Modo creativo
+
+- Menú, *Modo creativo*, contraseña `NANDO` (`src/game/creative.ts`). Se recuerda hasta que se desactiva. Está en el código, que es público: no protege nada.
+- Todas las armas y munición, volar (`V`; `Espacio` sube, `C` baja, `Mayús` acelera), aparecer en un sitio del mapa (`T` con el destino
+  marcado), invencible, sin policía, traer el coche, dinero y hora. Si el sitio cae en un edificio, aparece en la calle más cercana.
+
+### Doble sentido y edificios que se pisaban
+
+- En una calle de doble sentido cada tramo guarda `side`, los metros del eje a su carril (`laneEnds` en `src/core/roads.ts`). Sin indicar en
+  OSM, una calle es de doble sentido, salvo las glorietas. Donde no caben dos coches, uno espera en la boca. Para adelantar se mira si viene alguien.
+- El generador recorta las piezas que se pisan en planta (catastro y monumentos puestos a mano). Se dejan los campanarios sobre su iglesia y
+  las torres modernas sobre sus bajos.
+- Bancos y farolas no se ponen pegados a un muro ni en un paso estrecho.
+
+### Locales con nombre
+
+- 192 locales en su sitio real (bancos, bares, farmacias, supermercados, hoteles…): el sitio y el tipo salen de
+  OpenStreetMap y el nombre es inventado (`tools/locales.mjs`). Rótulo, colores y toldo según el negocio en
+  `src/world/locals.ts`; los textos comparten unas pocas láminas (`src/render/localSigns.ts`).
+- 156 tienen interior a la vista tras la luna: muebles según el negocio (`src/world/localRooms.ts`) y dependientes y clientes con
+  horario (`src/game/shopLife.ts`). Se montan a 40 m y se sueltan a 56; dentro se ven como mucho 14 personas a la vez. Fuera de
+  hora quedan a oscuras y vacíos. Los otros 36 siguen con la luna opaca: detrás no hay sitio o la calle tiene demasiada cuesta.
+- No se entra en ellos: solo en los comercios de siempre. En el mapa se buscan por nombre.
+- Solo están los negocios que constan en OpenStreetMap; el resto de bajos sigue con rótulo sin letras. Faltan dos quioscos.
+- Los pasos de peatones que caían en la boca de un cruce se corren por su calle hasta quedar a escuadra (37); uno, sin
+  sitio, se quitó.
+
+### Fachadas en cuesta
+
+- Cada puerta, escaparate y ventana mira la cota de su trozo de acera (`src/world/slope.ts`), y el zócalo sigue la cuesta. Donde no hay
+  altura no se pone puerta; calle abajo aparece un entresuelo. La ermita de la Paz sigue la foto de Wikimedia Commons: tres arcos
+  a nivel sobre gradas y el costado de la escalinata liso.
+
 ### Mapa y rutas
 
 - Minimapa abajo a la izquierda (`src/ui/minimap.ts`): gira con la cámara, se aleja al correr en coche y enseña ruta, comercios, coche
@@ -359,7 +392,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-204 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+224 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

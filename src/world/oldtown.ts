@@ -4,7 +4,9 @@ import { rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { Quads } from './quads';
-import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
+import { arcadeBoard, dressLocal, overLocal, spansOf } from './locals';
+import { above, doorway, footing, plinth, type Footing, type Ground } from './slope';
+import type { BlockDef, Crown, FlatsDef, LocalDef, OldStyle } from './zone';
 
 /**
  * El casco viejo: casas de cal y piedra con balcón de forja y tejado de teja,
@@ -13,6 +15,8 @@ import type { BlockDef, Crown, FlatsDef, OldStyle } from './zone';
 
 /** Alto de la planta baja y de cada piso, por estilo. */
 const STOREYS: Partial<Record<OldStyle, readonly [number, number]>> = { old: [3.4, 3.1], white: [3, 2.7], manor: [4.4, 3.9], palace: [4.2, 3.8], townhall: [5.6, 4.6], theatre: [6, 5] };
+/** Techo de la planta baja, hasta donde pueden subir los locales. */
+export const groundCeiling = (flats: FlatsDef, style: OldStyle): number => flats.base + (flats.notch?.arcade ? 3.2 : STOREYS[style]?.[0] ?? 0);
 const LIMES = [0xf1ece0, 0xefe6d2, 0xf4f1ea, 0xe8d6ae, 0xdcc08a, 0xe3c9a0, 0xd9b48a, 0xe9dcc4, 0xf0e2c0, 0xd6a77e];
 const DOORS = [0x5a3a24, 0x4a2f1e, 0x6b4a2c, 0x38473a, 0x3b2a20];
 const SHUTTERS = [0x5b4030, 0x3f5a48, 0xe9e6dc, 0x6d4a30, 0x40352c];
@@ -323,7 +327,7 @@ function arches(body: THREE.Object3D, mat: THREE.Material, trim: THREE.Material,
 }
 
 /** Fachadas de una pieza del casco viejo. Devuelve los pilares del soportal, si lo tiene. */
-export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, style: OldStyle): { poly: Vec2[]; top: number }[] {
+export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, style: OldStyle, street: Ground, open: ReadonlySet<LocalDef> = new Set()): { poly: Vec2[]; top: number }[] {
   const rnd = mulberry32(def.id * 131 + 7);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
   const quads = new Quads();
@@ -360,15 +364,24 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     // Fondo del soportal: puertas y escaparates.
     const inner = edgeFrame(flats.notch!.poly, edge);
+    const under = footing(street, inner);
     quads.frame(inner.origin, inner.along, inner.out);
     const n = Math.max(1, Math.floor(inner.len / 3));
+    const mine = (flats.locals ?? []).filter((l) => l.edge === edge);
+    for (const local of mine) {
+      dressLocal(body, quads, mats, inner, under, base + 3.2, local, open.has(local));
+      arcadeBoard(body, quads, mats, frame, top, local);
+    }
+    quads.frame(inner.origin, inner.along, inner.out);
     for (let k = 0; k < n; k += 1) {
       const c = ((k + 0.5) * inner.len) / n;
       const shop = rnd() < 0.6 && style !== 'townhall';
-      opening(quads, skin, c, shop ? 1.05 : 0.75, base + (shop ? 0.4 : 0.05), base + 2.5, 0.16, shop ? skin.glass : skin.door);
+      const floor = under(c - 1.05, c + 1.05).high;
+      if (base + 2.5 - floor < 1.8 || mine.some((l) => c + 1.2 > l.a && c - 1.2 < l.b)) continue;
+      opening(quads, skin, c, shop ? 1.05 : 0.75, floor + (shop ? 0.4 : 0.03), base + 2.5, 0.16, shop ? skin.glass : skin.door);
       if (shop) {
         quads.box(mats.solid(pick(FASCIAS), 0.6), c - 1.2, c + 1.2, base + 2.62, base + 3.05, 0.1);
-        quads.box(skin.frame, c - 0.03, c + 0.03, base + 0.4, base + 2.5, 0.06);
+        quads.box(skin.frame, c - 0.03, c + 0.03, floor + 0.4, base + 2.5, 0.06);
       }
     }
   }
@@ -382,8 +395,12 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const frame = edgeFrame(def.poly, i);
     const { origin, along, out, len } = frame;
     quads.frame(origin, along, out);
-    /** Umbral de las puertas de este lado. */
-    const sill = Math.min(base + 0.9, Math.max(base - 1.8, flats.feet?.[i] ?? base));
+    /** Calle ante cada tramo de este lado: cada puerta arranca de la suya. */
+    const foot = footing(street, frame);
+    // En un soportal el local está al fondo, no en los arcos.
+    const locals = arcade > 0 && flats.notch!.edge === i ? [] : (flats.locals ?? []).filter((l) => l.edge === i);
+    const taken = spansOf(locals, i);
+    const middle = foot(len / 2 - Math.min(1.2, len / 2), len / 2 + Math.min(1.2, len / 2));
     if (bare) {
       if (style === 'belfry') {
         const trim = crown === 'dome' ? granite : stone;
@@ -444,41 +461,48 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     if (crown === 'porch') {
       // Ermita de la Paz: porche de arcos con rejas y espadaña pequeña.
-      quads.box(granite, 0, len, sill - 0.6, sill + 0.35, 0.06);
+      const feet = flats.feet ?? [];
+      const front = feet[i] === Math.min(...feet);
+      const spans = Math.max(1, Math.floor(len / 3.4));
+      const gate = ((Math.floor(spans / 2) + 0.5) * len) / spans;
+      plinth(quads, granite, 0, len, foot, 0.35, 0.06, front ? [[gate - 1.15, gate + 1.15]] : []);
       quads.box(granite, -0.1, len + 0.1, def.y1 - 0.3, def.y1 + 0.03, 0.24);
-      const spans = from === 0 && len > 4 ? Math.max(1, Math.floor(len / 3.4)) : 0;
+      // Los tres arcos miran a la plaza, a nivel; el costado de la escalinata es muro liso.
+      if (!front) return;
       for (let k = 0; k < spans; k += 1) {
         const c = ((k + 0.5) * len) / spans;
-        archway(body, frame, granite, dark, c, sill + 0.05, 1.05, 1.9, 0.38);
-        for (let x = -0.9; x < 1; x += 0.225) quads.box(skin.iron, c + x - 0.014, c + x + 0.014, sill + 0.05, sill + 1.95 + Math.sqrt(1.1 - x * x), 0.07);
-        for (const h of [0.5, 1.95]) quads.box(skin.iron, c - 1.03, c + 1.03, sill + h, sill + h + 0.05, 0.075);
+        archway(body, frame, granite, dark, c, base, 1.15, 1.9, 0.38);
+        const step = k === Math.floor(spans / 2) ? 0.04 : 0.95;
+        // Los arcos de los lados se cierran con un murete bajo la reja.
+        if (step > 0.5) quads.box(granite, c - 1.15, c + 1.15, base - 0.1, base + step, 0.08);
+        for (let x = -1.05; x < 1.1; x += 0.21) quads.box(skin.iron, c + x - 0.014, c + x + 0.014, base + step, base + 1.9 + Math.sqrt(1.3 - x * x), 0.07);
+        for (const h of [step + 0.1, 1.95]) quads.box(skin.iron, c - 1.13, c + 1.13, base + h, base + h + 0.05, 0.075);
       }
-      if (i === main) {
-        const c = len / 2;
-        quads.box(granite, c - 0.75, c + 0.75, def.y1, def.y1 + 1.9, 0.05, -1.4);
-        quads.box(granite, c - 0.95, c + 0.95, def.y1 + 1.9, def.y1 + 2.1, 0.16, -1.55);
-        quads.box(dark, c - 0.28, c + 0.28, def.y1 + 0.7, def.y1 + 1.6, 0.08, -1.4);
-      }
+      const c = len / 2;
+      quads.box(granite, c - 0.75, c + 0.75, def.y1, def.y1 + 1.9, 0.05, -1.4);
+      quads.box(granite, c - 0.95, c + 0.95, def.y1 + 1.9, def.y1 + 2.1, 0.16, -1.55);
+      quads.box(dark, c - 0.28, c + 0.28, def.y1 + 0.7, def.y1 + 1.6, 0.08, -1.4);
       return;
     }
     if (style === 'theatre') {
-      theatre(body, quads, mats, skin, frame, { base, sill, top: def.y1, front: len > 5 && len < 9, open: from === 0 });
+      theatre(body, quads, mats, skin, frame, { base, foot, top: def.y1, front: len > 5 && len < 9, open: from === 0 });
       return;
     }
     if (style === 'church' || style === 'chapel') {
       const tall = def.y1 - base;
-      quads.box(granite, 0, len, base - 0.6, base + 0.7, 0.08);
+      plinth(quads, granite, 0, len, foot, 0.7, 0.08, i === main ? [[len / 2 - 1.65, len / 2 + 1.65]] : []);
+      const sill = middle.high;
       quads.box(stone, -0.1, len + 0.1, def.y1 - 0.4, def.y1 + 0.05, 0.28);
       if (style === 'church' && len > 5) for (const x of len > 12 ? [0, len / 2 - 0.5, len - 1] : [0, len - 1]) {
         if (i === main && x > 0 && x < len - 1.1) continue;
-        quads.box(stone, x, x + 1, base - 0.6, def.y1 - 1.6, 0.8);
+        quads.box(stone, x, x + 1, Math.min(base, foot(x, x + 1).low) - 0.6, def.y1 - 1.6, 0.8);
         quads.box(granite, x - 0.06, x + 1.06, def.y1 - 1.6, def.y1 - 1.4, 0.86);
       }
       if (i === main) {
         const h = Math.min(tall * 0.42, 4.6);
         archway(body, frame, granite, skin.door, len / 2, sill, 1.15, h * 0.72 - 1.1, 0.5);
         quads.box(granite, len / 2 - 2.1, len / 2 + 2.1, sill + h * 0.72 + 0.5, sill + h * 0.72 + 0.8, 0.35);
-        for (const x of [-1.85, 1.85]) quads.box(granite, len / 2 + x - 0.2, len / 2 + x + 0.2, sill - 0.3, sill + h * 0.72 + 0.5, 0.25);
+        for (const x of [-1.85, 1.85]) quads.box(granite, len / 2 + x - 0.2, len / 2 + x + 0.2, middle.low - 0.3, sill + h * 0.72 + 0.5, 0.25);
         if (crown === 'gable') {
           // Espadaña de dos huecos con su cruz.
           const wide = Math.min(4.4, len * 0.7);
@@ -503,19 +527,26 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     if (style === 'manor') {
       const n = len < 2 ? 0 : Math.max(1, Math.floor(len / 4.6));
       const step = len / Math.max(1, n);
-      for (let y = Math.min(base, sill); y < def.y1 - 0.5; y += 0.62) {
+      for (let y = Math.min(base, foot(0, len).low); y < def.y1 - 0.5; y += 0.62) {
         const w = Math.round(y / 0.62) % 2 ? 0.7 : 0.45;
         if (len < 2) break;
         quads.box(granite, 0, w, y, y + 0.6, 0.035);
         quads.box(granite, len - w, len, y, y + 0.6, 0.035);
       }
-      const portal = i === main ? Math.floor(n / 2) : -1;
+      const ceiling = base + ground;
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local, open.has(local));
+      const room = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p || x0 >= q);
+      const portal = i === main ? doorway(n, Math.floor(n / 2), (k) => !room((k + 0.5) * step - 1.9, (k + 0.5) * step + 1.9) ? -99 : ceiling - foot((k + 0.5) * step - 1.2, (k + 0.5) * step + 1.2).high, 3.9) : -1;
       if (from === 0) for (let k = 0; k < n; k += 1) {
         const c = (k + 0.5) * step;
+        if (!room(c - (k === portal ? 1.9 : 0.75), c + (k === portal ? 1.9 : 0.75))) continue;
         if (k === portal && len > 4) {
-          archway(body, frame, granite, skin.door, c, sill, 1.15, 1.75, 0.72);
-          quads.box(granite, c - 1.6, c + 1.6, sill - 0.6, sill + 0.06, 0.25);
-          quads.box(skin.iron, c - 0.012, c + 0.012, sill + 0.1, sill + 2.8, 0.05);
+          const under = foot(c - 1.2, c + 1.2);
+          const sill = under.high;
+          const spring = Math.min(1.75, Math.max(0.95, ceiling - sill - 2.05));
+          archway(body, frame, granite, skin.door, c, sill, 1.15, spring, 0.72);
+          quads.box(granite, c - 1.6, c + 1.6, under.low - 0.4, sill + 0.06, 0.25);
+          quads.box(skin.iron, c - 0.012, c + 0.012, sill + 0.1, sill + spring + 1.05, 0.05);
           if (def.y1 - sill > 6) {
             // Alfiz y escudo sobre la portada.
             for (const x of [-2, 2]) if (len > 5) quads.box(granite, c + x - 0.08, c + x + 0.08, sill + 1.9, sill + 4, 0.12);
@@ -525,14 +556,19 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         }
         if (rnd() > 0.5) continue;
         const half = 0.4 + rnd() * 0.12;
-        opening(quads, skin, c, half, base + 1.7, base + 2.8, 0.22, dark);
-        grille(quads, skin, c, half + 0.05, base + 1.7, base + 2.8);
+        const low = Math.max(base + 1.7, foot(c - half, c + half).high + 1.2);
+        const high = Math.min(low + 1.1, ceiling - 0.5);
+        if (high - low < 0.5) continue;
+        opening(quads, skin, c, half, low, high, 0.22, dark);
+        grille(quads, skin, c, half + 0.05, low, high);
       }
       for (let f = Math.max(1, from); f < flats.floors; f += 1) {
         const y = base + ground + (f - 1) * storey;
         for (let k = 0; k < n; k += 1) {
           const c = (k + 0.5) * step;
           if (step < 1.8) continue;
+          const rise = y - foot(c - 0.7, c + 0.7).high;
+          if (rise < -0.4) continue;
           if (k === portal && f === 1) {
             // Sobre la puerta, ventana noble entre dos escudos.
             opening(quads, skin, c, 0.6, y + 0.5, y + 2.2, 0.3, skin.glass);
@@ -551,7 +587,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
             quads.box(granite, c - 0.95, c + 0.95, y + 2.2, y + 2.34, 0.14);
             continue;
           }
-          const iron = kind > 0.86;
+          const iron = kind > 0.86 && rise > 2.2;
           const low = iron ? y + 0.05 : y + 0.75;
           opening(quads, skin, c, 0.5, low, y + 2.15, 0.24, skin.glass);
           window(quads, skin, c, 0.5, low, y + 2.15);
@@ -575,60 +611,93 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
 
     const gap = flats.notch?.edge === i ? [len - flats.notch.to, len - flats.notch.from] as const : null;
-    const clear = (x0: number, x1: number): boolean => !gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01;
+    const clear = (x0: number, x1: number): boolean => (!gap || x1 <= gap[0] + 0.01 || x0 >= gap[1] - 0.01) && taken.every(([p, q]) => x1 <= p + 0.01 || x0 >= q - 0.01);
     const hall = style === 'townhall';
     const n = len < 2 ? 0 : Math.max(1, Math.floor((len - 0.5) / (plain ? 2.6 : hall ? 5.6 : 3.8)));
     const step = len / Math.max(1, n);
     const topline = def.y1;
-    if (from === 0 && !gap) {
-      quads.box(granite, 0, len, base - 0.7, base + (style === 'palace' ? 0.9 : 0.55), 0.05);
-    }
+    const doors: [number, number][] = [...taken];
     // Esquinas de sillar en las casas de más porte.
     if (style === 'palace' || def.id % 4 === 0) {
-      for (const x of [0, len - 0.4]) quads.box(granite, x, x + 0.4, gap ? base + 3.3 : base, topline, 0.035);
+      for (const x of [0, len - 0.4]) quads.box(granite, x, x + 0.4, gap ? base + 3.3 : Math.min(base, foot(0, len).low), topline, 0.035);
     }
     if (from === 0) {
-      const portal = i === main ? Math.floor(rnd() * n) : -1;
+      const ceiling = base + ground;
+      for (const local of locals) dressLocal(body, quads, mats, frame, foot, ceiling, local, open.has(local));
+      quads.frame(origin, along, out);
+      const tallest = style === 'palace' ? 2.9 : 2.35;
+      const fits = (k: number): number => {
+        const c = (k + 0.5) * step;
+        return clear(c - 1.35, c + 1.35) ? ceiling - foot(c - 0.7, c + 0.7).high : -99;
+      };
+      const portal = i === main ? doorway(n, Math.floor(rnd() * n), fits, tallest + 0.45) : -1;
       for (let k = 0; k < n; k += 1) {
         const c = (k + 0.5) * step;
         const room = Math.min(step / 2 - 0.25, 1.15);
         if (!clear(c - room - 0.2, c + room + 0.2) || room < 0.35) continue;
-        if (k === portal || (flats.trade && rnd() < 0.15)) {
+        const under = foot(c - room, c + room);
+        const sill = under.high;
+        const free = ceiling - sill;
+        if (k === portal || (flats.trade && rnd() < 0.15 && free > 2.6)) {
           const half = style === 'palace' ? 0.95 : 0.62;
-          opening(quads, skin, c, Math.min(half, room), sill, sill + (style === 'palace' ? 2.9 : 2.35), style === 'palace' ? 0.55 : 0.2, skin.door);
-          quads.box(granite, c - half - 0.15, c + half + 0.15, sill - 0.5, sill + 0.1, 0.22);
-          quads.box(skin.iron, c - 0.012, c + 0.012, sill + 0.1, sill + 2.3, 0.04);
+          const tall = Math.min(tallest, Math.max(1.95, free - 0.4));
+          doors.push([c - Math.min(half, room), c + Math.min(half, room)]);
+          opening(quads, skin, c, Math.min(half, room), sill, sill + tall, style === 'palace' ? 0.55 : 0.2, skin.door);
+          quads.box(granite, c - half - 0.15, c + half + 0.15, under.low - 0.4, sill + 0.1, 0.22);
+          quads.box(skin.iron, c - 0.012, c + 0.012, sill + 0.1, sill + tall - 0.05, 0.04);
           continue;
         }
-        if (flats.trade && rnd() < 0.8) {
+        if (flats.trade && rnd() < 0.8 && free > 2.6) {
+          const lift = Math.min(0, free - 3.15);
+          const top = sill + lift;
           // Comercio de toda la vida: escaparate de madera y rótulo.
-          opening(quads, skin, c, room, base + 0.42, base + 2.45, 0.12, rnd() < 0.3 ? mats.curtain : skin.glass);
-          quads.box(skin.frame, c - 0.04, c + 0.04, base + 0.42, base + 2.45, 0.07);
-          quads.box(mats.solid(pick(FASCIAS), 0.6), c - room - 0.12, c + room + 0.12, base + 2.55, base + 3.02, 0.14);
-          quads.box(painted, c - room * 0.6, c + room * 0.6, base + 2.7, base + 2.88, 0.17);
-          if (rnd() < 0.25) quads.box(mats.cloth(pick([0x2f6f5c, 0x7b2d2a, 0xd3c08a])), c - room, c + room, base + 2.4, base + 2.55, 0.9);
+          opening(quads, skin, c, room, sill + 0.42, top + 2.45, 0.12, rnd() < 0.3 ? mats.curtain : skin.glass);
+          quads.box(skin.frame, c - 0.04, c + 0.04, sill + 0.42, top + 2.45, 0.07);
+          quads.box(mats.solid(pick(FASCIAS), 0.6), c - room - 0.12, c + room + 0.12, top + 2.55, base + 3.02, 0.14);
+          quads.box(painted, c - room * 0.6, c + room * 0.6, top + 2.7, top + 2.88, 0.17);
+          if (rnd() < 0.25) quads.box(mats.cloth(pick([0x2f6f5c, 0x7b2d2a, 0xd3c08a])), c - room, c + room, top + 2.4, top + 2.55, 0.9);
           continue;
         }
         if (rnd() < 0.22) continue;
         const half = Math.min(0.5, room);
-        opening(quads, skin, c, half, base + 1.05, base + 2.35, 0.14, skin.glass);
-        window(quads, skin, c, half, base + 1.05, base + 2.35);
-        grille(quads, skin, c, half + 0.05, base + 1.05, base + 2.35);
+        // Las ventanas van a nivel; en cuesta, la calle se acerca a ellas y las de arriba se acortan.
+        const low = Math.max(base + 1.05, sill + 0.85);
+        const high = Math.min(low + 1.3, ceiling - 0.4);
+        for (const [a, b] of base - sill > 2.2 ? [[low, high], [sill + 1.1, sill + 2.2]] as const : [[low, high]] as const) {
+          if (b - a < 0.5) continue;
+          opening(quads, skin, c, half, a, b, 0.14, skin.glass);
+          window(quads, skin, c, half, a, b);
+          grille(quads, skin, c, half + 0.05, a, b);
+        }
       }
     }
     const balconies = style === 'white' ? rnd() < 0.3 : style !== 'old' || rnd() < 0.8;
     const bow = style === 'old' && rnd() < 0.14 ? Math.floor(rnd() * n) : -1;
     for (let f = Math.max(1, from); f < flats.floors; f += 1) {
       const y = base + ground + (f - 1) * storey;
-      if (!plain) quads.box(granite, 0, len, y - 0.14, y + 0.06, 0.12);
+      if (!plain) for (const [a, b] of above(len, foot, y - 0.14, 1.2)) if (b - a > 2 || b - a === len) quads.box(granite, a, b, y - 0.14, y + 0.06, 0.12);
       const attic = f === flats.floors - 1 && f > 1 && plain;
       for (let k = 0; k < n; k += 1) {
         const c = (k + 0.5) * step;
         const half = Math.min(plain ? 0.52 : 0.68, step / 2 - 0.25);
         if (half < 0.3) continue;
+        const rise = y - foot(c - half, c + half).high;
+        // El piso que queda por debajo de la calle no tiene huecos.
+        if (rise < -0.5) continue;
         if (hall) {
           // Balcón con guardapolvo de frontón y, encima, el ventanuco del desván.
           const tall = y + 2.9;
+          if (rise < 1.6) {
+            // Por detrás la calle llega a la planta noble: portón a pie de calle, sin balcón.
+            const under = foot(c - 1.1, c + 1.1);
+            const top = Math.max(tall, under.high + 2.5);
+            doors.push([c - 0.95, c + 0.95]);
+            opening(quads, { ...skin, jamb: granite }, c, 0.85, under.high, top, 0.32, skin.door);
+            quads.box(skin.iron, c - 0.012, c + 0.012, under.high + 0.1, top - 0.05, 0.04);
+            quads.box(granite, c - 1.2, c + 1.2, under.low - 0.4, under.high + 0.08, 0.25);
+            quads.box(granite, c - 1.25, c + 1.25, top + 0.24, top + 0.38, 0.34);
+            continue;
+          }
           opening(quads, skin, c, 0.72, y + 0.04, tall, 0.26, skin.glass);
           window(quads, skin, c, 0.72, y + 0.04, tall);
           const peak = new THREE.Shape([new THREE.Vector2(-1.2, 0), new THREE.Vector2(1.2, 0), new THREE.Vector2(0, 0.62)]);
@@ -652,7 +721,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           for (let x = a + 0.08; x < b - 0.2; x += (b - a - 0.08) / 3) quads.pane(skin.glass, x, x + (b - a) / 3 - 0.1, y + 0.8, high, 0.72);
           continue;
         }
-        const door = balconies && !(attic && rnd() < 0.5);
+        const door = balconies && !(attic && rnd() < 0.5) && rise > 2.2 && !(f === 1 && overLocal(flats.locals, i, c, half + 0.24));
         const low = door ? y + 0.04 : y + 0.95;
         opening(quads, skin, c, half, low, high, plain ? 0.14 : 0.24, rnd() < 0.12 ? mats.curtain : skin.glass);
         window(quads, skin, c, half, low, high);
@@ -674,11 +743,12 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         }
       }
     }
+    if (from === 0 && !gap) plinth(quads, granite, 0, len, foot, style === 'palace' ? 0.9 : 0.55, 0.05, doors);
     // Cornisa, canalón y bajante.
     quads.box(plain ? painted : granite, -0.05, len + 0.05, topline - 0.24, topline - 0.02, plain ? 0.2 : 0.42);
     if (len > 5 && plain) {
       const zinc = mats.solid(0x7d7a72, 0.5, 0.4);
-      quads.box(zinc, len - 0.2, len - 0.1, base + (gap ? 3.3 : 0.2), topline - 0.2, 0.13);
+      quads.box(zinc, len - 0.2, len - 0.1, gap ? base + 3.3 : foot(len - 0.3, len).high + 0.2, topline - 0.2, 0.13);
     }
     if (style === 'townhall' && gap) {
       // Frontón con el escudo y el reloj, y banderas en el balcón corrido.
@@ -716,13 +786,16 @@ const LETTERS: Record<string, string> = {
 };
 
 /** Gran Teatro: fachada anaranjada con pilastras y recercados grises; la puerta y el rótulo, en el chaflán. */
-function theatre(body: THREE.Object3D, q: Quads, mats: Materials, skin: Skin, frame: ReturnType<typeof edgeFrame>, { base, sill, top, front, open }: { base: number; sill: number; top: number; front: boolean; open: boolean }): void {
+function theatre(body: THREE.Object3D, q: Quads, mats: Materials, skin: Skin, frame: ReturnType<typeof edgeFrame>, { base, foot, top, front, open }: { base: number; foot: Footing; top: number; front: boolean; open: boolean }): void {
   const { len } = frame;
+  const sill = foot(Math.max(0, len / 2 - 1.7), Math.min(len, len / 2 + 1.7)).high;
   const grey = mats.solid(0xb9b6ae, 0.9);
   const white = mats.solid(0xe9e6dd, 0.85);
   const upper = base + 6;
   // Zócalo, partido por la puerta del chaflán.
-  for (const [a, b] of front && open ? [[0, len / 2 - 1.95], [len / 2 + 1.95, len]] as const : [[0, len]] as const) q.box(grey, a, b, Math.min(base, sill) - 0.6, Math.min(base, sill) + 0.9, 0.08);
+  const windows = Math.max(1, Math.round(len / 3.6));
+  const doors = !open ? [] : front ? [[len / 2 - 1.95, len / 2 + 1.95] as const] : len < 4 ? [] : Array.from({ length: windows }, (_, k) => k).filter((k) => k % 3 === 1).map((k) => [((k + 0.5) * len) / windows - 0.8, ((k + 0.5) * len) / windows + 0.8] as const);
+  plinth(q, grey, 0, len, foot, 0.9, 0.08, doors);
   q.box(grey, 0, len, upper - 0.5, upper - 0.1, 0.2);
   q.box(white, -0.05, len + 0.05, top - 0.5, top - 0.2, 0.3);
   q.box(grey, 0, len, top - 0.2, top + 0.9, 0.12, -0.3);
@@ -755,7 +828,8 @@ function theatre(body: THREE.Object3D, q: Quads, mats: Materials, skin: Skin, fr
     const c = ((k + 0.5) * len) / n;
     archway(body, frame, white, skin.glass, c, upper + 1.1, 0.72, 1.7, 0.26);
     if (!open) continue;
-    if (k % 3 === 1) opening(q, { ...skin, jamb: grey }, c, 0.8, sill, sill + 2.9, 0.18, skin.door);
+    const floor = foot(c - 0.8, c + 0.8).high;
+    if (k % 3 === 1) opening(q, { ...skin, jamb: grey }, c, 0.8, floor, Math.max(floor + 2, Math.min(floor + 2.9, upper - 0.8)), 0.18, skin.door);
     else {
       // Ojo de buey con su recerco.
       const at = (r: number, deep: number, material: THREE.Material): void => {

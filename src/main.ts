@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
 import { loading } from './ui/loading';
-import { FLOOR_M, GROUND_VIEWS, START_MONEY } from './config';
+import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { LAMP_HEIGHT, lampGlow } from './world/structures';
@@ -86,6 +86,7 @@ import { Hud, type Prompt } from './ui/hud';
 import { CityMap } from './ui/cityMap';
 import { MapScreen } from './ui/mapScreen';
 import { Minimap, type MapNow } from './ui/minimap';
+import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
 import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnCar } from './ui/counters';
@@ -95,6 +96,7 @@ import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { BAY_REACH } from './world/premises';
 import { Profiler, type Profile } from './render/profiler';
+import { ShopLife } from './game/shopLife';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
@@ -581,6 +583,7 @@ if (zebras?.length) {
   });
 }
 const npcView = new NpcView(mats, world);
+const shopLife = new ShopLife(mats);
 scene.add(npcView.root);
 const pickedPickups = new Set<string>();
 const pickupViews = new Map<string, THREE.Group>();
@@ -1339,8 +1342,10 @@ function playerMood(): Mood | undefined {
   return crime.wantedLevel >= 2 ? 'worried' : undefined;
 }
 
+const creative = new Creative(localStorage);
+
 function hurtPlayer(damage: number, dx: number, dz: number): void {
-  if (downFor >= 0) return;
+  if (downFor >= 0 || (creative.on && creative.tough)) return;
   health = Math.max(0, health - damage);
   sinceHurt = 0;
   player.hurt(dx, dz);
@@ -1553,6 +1558,34 @@ const menu = new PauseMenu(bindings, {
     { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
+  creative: {
+    on: () => creative.on,
+    enter(word) {
+      if (!creative.enter(word)) return false;
+      armUp();
+      notify('Modo creativo activado.', 2600);
+      return true;
+    },
+    leave() {
+      land();
+      creative.leave();
+      notify('Modo creativo desactivado.', 2600);
+    },
+    toggles: [
+      { label: 'Invencible', note: 'Ni los golpes, ni los tiros, ni los coches te hacen daño.', value: () => creative.tough, flip: () => { creative.tough = !creative.tough; } },
+      { label: 'Sin policía', note: 'Hagas lo que hagas, no te buscan.', value: () => creative.calm, flip: () => { creative.calm = !creative.calm; } },
+    ],
+    buttons: [
+      { label: 'Traer mi coche', note: 'Aparece a tu lado.', run() { if (bringCar()) menu.close(); } },
+      { label: 'Un millón de euros', note: 'Para comprar lo que quieras.', run() { wallet.earn(1_000_000); refreshHudNow(); } },
+      ...([['Mediodía', 13], ['Atardecer', 20], ['Noche', 23.5]] as const).map(([label, hour]) => ({ label, note: `Pone el reloj a las ${hour === 23.5 ? '23:30' : `${hour}:00`}.`, run() {
+        cycle.hour = hour;
+        cycle.update(0);
+        shade.refresh();
+        menu.close();
+      } })),
+    ],
+  },
 });
 /** Lo que se ve en los dos mapas en este momento. */
 function mapNow(): MapNow {
@@ -1583,6 +1616,10 @@ const mapScreen = new MapScreen(cityMap, {
   corner: () => minimap.pose,
   keyName: () => bindings.name('map'),
   closed: releaseInput,
+  jump: () => (creative.on ? (target, name) => {
+    const at = appear(target);
+    notify(at ? `${name}.` : 'Ahí no hay sitio donde ponerse de pie.', 2200);
+  } : null),
 });
 ui.append(wheel.root, shopUi.root, mapScreen.root, menu.root);
 function applySharpness(): void {
@@ -1958,7 +1995,7 @@ function skipHours(): void {
 
 /** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
 function steal(): void {
-  if (dialogOpen() || downFor >= 0 || vehicle.occupied || ride || myBus || player.fallen) return;
+  if (creative.flying || dialogOpen() || downFor >= 0 || vehicle.occupied || ride || myBus || player.fallen) return;
   const { x, z } = player.position;
   if (crowd.nab(presence)) {
     player.attack(0.4);
@@ -2032,7 +2069,7 @@ function rob(): void {
 }
 
 function interact(): void {
-  if (dialogOpen() || downFor >= 0 || ride || player.fallen) return;
+  if (creative.flying || dialogOpen() || downFor >= 0 || ride || player.fallen) return;
   if (vehicle.occupied) {
     toggleVehicle();
     return;
@@ -2495,7 +2532,8 @@ const keys = new Set<string>();
 const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
-  jump: () => { if (!vehicle.occupied && !ride && !myBus && !player.fallen && downFor < 0) player.jump(); },
+  fly: takeOff,
+  jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !myBus && !player.fallen && downFor < 0) player.jump(); },
   use: interact,
   rob: steal,
   greet() {
@@ -2536,6 +2574,11 @@ const PRESS: Partial<Record<Action, () => void>> = {
   home: () => { if (!vehicle.occupied && !ride && !myBus && downFor < 0) resetPlayer(); },
 };
 window.addEventListener('keydown', (event) => {
+  // Escribiendo en una casilla, las teclas son letras.
+  if (event.target instanceof HTMLInputElement) {
+    if (event.code === 'Escape') event.target.blur();
+    return;
+  }
   const action = bindings.actionOf(event.code);
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
   if (action || dialogOpen()) event.preventDefault();
@@ -2609,7 +2652,97 @@ window.addEventListener('wheel', (event) => {
   else iso.zoomBy(event.deltaY);
 }, { passive: true });
 
+// --------------------------------------------------------------- modo creativo
+
+/** Todas las armas de la armería, con licencia y cargadas. */
+function armUp(): void {
+  for (const weapon of SHOP_WEAPONS) {
+    if (!arsenal.owned(inventory).some((o) => o.weapon.id === weapon.id)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
+    const ammo = ammoById(weapon.ammoId);
+    if (ammo && inventory.count(ammo.id) < 200) inventory.add(ammo, 200 - inventory.count(ammo.id));
+    arsenal.load(inventory, weapon);
+  }
+  refreshHudNow();
+}
+
+/** Donde no se puede estar de pie en la calle. */
+const noRoom = (x: number, z: number): boolean => {
+  const { x0, x1, z0, z1 } = world.zone.bounds;
+  return x < x0 + 1 || x > x1 - 1 || z < z0 + 1 || z > z1 - 1 || world.contains(x, z) || strollWorld.collide(x, z, PLAYER.radius, 0);
+};
+
+function placePlayer(x: number, z: number): void {
+  creative.altitude = null;
+  player.aloft = false;
+  const y = world.groundAt(x, z);
+  player.reset(x, z, y);
+  iso.snapTo(new THREE.Vector3(x, y + 1, z));
+}
+
+/** Aparece en un punto del mapa: allí mismo o, si cae en un edificio, en la calle que lleva a él. */
+function appear(target: { x: number; z: number }): boolean {
+  if (downFor >= 0) return false;
+  cancelRide();
+  if (myBus) leaveBus();
+  if (vehicle.occupied) {
+    vehicle.occupied = false;
+    vehicle.speed = 0;
+  }
+  const { x, z } = player.position;
+  world.updateChunks(target.x, target.z);
+  const street = noRoom(target.x, target.z) ? wayfinder.nearestWalk(target) : target;
+  const spot = freeSpot(street.x, street.z, noRoom);
+  if (!spot) {
+    world.updateChunks(x, z);
+    return false;
+  }
+  placePlayer(spot.x, spot.z);
+  return true;
+}
+
+function takeOff(): void {
+  if (!creative.on || vehicle.occupied || ride || myBus || player.fallen || downFor >= 0) return;
+  if (creative.flying) land();
+  else {
+    stopPicking();
+    creative.altitude = player.position.y + 2.5;
+    player.aloft = true;
+  }
+}
+
+/** Baja a la calle más cercana a la que esté debajo. */
+function land(): void {
+  if (!player.aloft) return;
+  const { x, z } = player.position;
+  const spot = freeSpot(x, z, noRoom) ?? SPAWN;
+  creative.altitude = null;
+  player.aloft = false;
+  if (spot.x !== x || spot.z !== z) placePlayer(spot.x, spot.z);
+}
+
+function bringCar(): boolean {
+  if (vehicle.occupied || ride || myBus || creative.flying || world.contains(player.position.x, player.position.z)) return false;
+  const at = freeSpot(player.position.x + 3, player.position.z, (x, z) => noRoom(x, z) || strollWorld.collide(x, z, 2.3, 0), 25);
+  const own = ownCars[0];
+  if (!at || !own) return false;
+  if (own.car.wrecked || own.car.fuse >= 0) newCar(own);
+  own.car.x = at.x;
+  own.car.z = at.z;
+  own.car.speed = 0;
+  own.car.settle(world);
+  return true;
+}
+
+/** El aire: sin paredes y con el suelo a la altura de vuelo. */
+const skyWorld: CollisionWorld = {
+  collide: (x, z) => { const { x0, x1, z0, z1 } = world.zone.bounds; return x < x0 || x > x1 || z < z0 || z > z1; },
+  stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 0,
+  groundAt: () => creative.altitude ?? 0,
+};
+
 function resetPlayer(): void {
+  creative.altitude = null;
+  player.aloft = false;
   const y = world.groundAt(SPAWN.x, SPAWN.z);
   player.reset(SPAWN.x, SPAWN.z, y);
   iso.snapTo(new THREE.Vector3(SPAWN.x, y + 1, SPAWN.z));
@@ -2669,6 +2802,10 @@ function step(dt: number, now: number): void {
   updateSwing(dt);
   syncEquippedWeapon();
 
+  if (creative.on) {
+    if (creative.calm) crime.heat = 0;
+    for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, 200);
+  }
   countFleet();
   const onFoot = !vehicle.occupied && !myBus;
   const able = downFor < 0;
@@ -2695,7 +2832,12 @@ function step(dt: number, now: number): void {
     player.sit(vehicle.root, vehicle.seat, vehicle.steerAngle);
   } else if (ride) updateRide(dt);
   else if (!myBus) {
-    player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
+    if (creative.on && creative.flying) {
+      const { x, z } = player.position;
+      if (creative.climb(dt, (pressed('jump') ? 1 : 0) - (pressed('sink') ? 1 : 0), input.run, world.groundAt(x, z))) land();
+    }
+    if (creative.flying) player.update(dt, { ...input, speedScale: input.run ? FLY.fast / PLAYER.run : FLY.speed / PLAYER.walk }, is3d() ? view : iso.basis, skyWorld);
+    else player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack(true);
   }
@@ -2708,13 +2850,13 @@ function step(dt: number, now: number): void {
   if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen);
   updateSirens(dt);
   if (trafficOn) traffic.update(dt, cycle.hour, npcs.agents, {
-    x: player.position.x, z: player.position.z, onFoot: onFoot && able && player.floor === 0 && !world.contains(player.position.x, player.position.z),
+    x: player.position.x, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
     aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
   });
   signals.advance(dt);
   signalLamps.update(cycle.night);
   if (trafficOn) {
-    buses.update(dt, cycle.hour, npcs.agents, { x: player.position.x, z: player.position.z, onFoot: onFoot && able && player.floor === 0 && !world.contains(player.position.x, player.position.z), aiming: false, dirX: 0, dirZ: 1 });
+    buses.update(dt, cycle.hour, npcs.agents, { x: player.position.x, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z), aiming: false, dirX: 0, dirZ: 1 });
   }
   updateBusRide(dt);
   countFleet();
@@ -2800,7 +2942,8 @@ function step(dt: number, now: number): void {
   }
 
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
-  npcView.sync(everyone, dt, activeCamera().quaternion);
+  shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, 2);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
   bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
     if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);
@@ -2812,7 +2955,7 @@ function step(dt: number, now: number): void {
   // Mientras te ven no se olvidan de ti.
   if (!watch.seen) crime.decay(dt, 1.4);
 
-  const inside = !vehicle.occupied && world.contains(px, pz);
+  const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz);
   sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);
   sound.drive({
     running: vehicle.occupied,
@@ -2829,7 +2972,7 @@ function step(dt: number, now: number): void {
     world.showSolid();
     cuts = 0;
   } else {
-    cuts = world.updateCutaway(px, pz, player.floor, iso.camera.position);
+    cuts = world.updateCutaway(px, pz, player.floor, iso.camera.position, creative.altitude);
   }
   if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
   player.root.visible = view.mode !== 'first';
@@ -2887,6 +3030,7 @@ function step(dt: number, now: number): void {
 function promptsAt(px: number, pz: number): Prompt[] {
   const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
   if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.fallen) return [];
+  if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
     return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(vehicle.kind === 'patrol' ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];

@@ -3,12 +3,15 @@ import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
-import { dressFlats, flatsPlan } from './flats';
-import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
+import { dressFlats, edgeFrame, flatsPlan, GROUND_M } from './flats';
+import { footing, type Ground } from './slope';
+import { measure } from './locals';
+import { carve, JAMB_M, roomDepth, SHALLOWEST, type LocalRoom } from './localRooms';
+import { arcadeTop, dressOld, groundCeiling, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
-import type { ArcadeDef, BlockDef, GatheringDef, WallDef } from './zone';
+import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LocalDef, WallDef } from './zone';
 
 /** Obstáculo vertical con huella poligonal. */
 export interface Solid {
@@ -50,10 +53,55 @@ function prism(poly: readonly Vec2[], y0: number, y1: number): THREE.BufferGeome
   return geometry;
 }
 
+/** Hueco tras un escaparate: el local y su planta, de la fachada al fondo y vuelta. */
+export interface Bay {
+  room: Omit<LocalRoom, 'holder'>;
+  hole: Vec2[];
+}
+
+/** Lo más que puede quedar el suelo de un local por encima de su puerta. */
+const STEP_IN = 0.3;
+
+/** Locales de una pieza a los que se les puede abrir un interior a la vista. */
+export function baysOf(def: BlockDef, flats: FlatsDef, ground: Ground, lift: number): Bay[] {
+  const ring = flats.notch?.poly ?? def.poly;
+  const bays: Bay[] = [];
+  for (const local of flats.locals ?? []) {
+    const frame = edgeFrame(ring, local.edge);
+    // El hueco de un comercio en el que se entra parte el lado en trozos: se busca el suyo por la fachada.
+    const { origin, along, out } = flats.notch?.arcade ? frame : edgeFrame(def.poly, local.edge);
+    const ceiling = flats.style ? groundCeiling(flats, flats.style) : flats.base + GROUND_M;
+    const { doorAt, entry, top } = measure(footing(ground, { origin, along, out }), ceiling, local);
+    const [a, b] = [local.a + JAMB_M, local.b - JAMB_M];
+    const at = (s: number, d: number): Vec2 => ({ x: origin.x + along.x * s - out.x * d, z: origin.z + along.z * s - out.z * d });
+    let deep = roomDepth(ring, origin, along, out, a, b, bays.map((o) => o.hole));
+    // En una cuesta el terreno sube por detrás de la fachada: el suelo del local va por encima y, si es mucho, el local es más corto.
+    const buried = (): number => {
+      let high = entry.high;
+      for (let i = 0; i <= 5; i += 1) for (let k = 0; k <= 6; k += 1) {
+        const p = at(a + ((b - a) * k) / 6, (deep * i) / 5);
+        high = Math.max(high, ground(p.x, p.z));
+      }
+      return high;
+    };
+    while (deep >= SHALLOWEST && buried() - entry.high > STEP_IN) deep -= 0.3;
+    if (deep < SHALLOWEST) continue;
+    const floor = buried() + 0.04;
+    if (top - floor < 1.95 || top > (flats.notch?.arcade ? lift : def.y1) - 0.05) continue;
+    bays.push({
+      room: { local, at: at(a, 0), turn: Math.atan2(out.x, out.z), wide: b - a, deep, floor, top, door: doorAt - a },
+      hole: [at(a, 0), at(a, deep), at(b, deep), at(b, 0)],
+    });
+  }
+  return bays;
+}
+
 /** Manzana maciza de huella irregular; se vuelve translúcida si tapa al jugador. */
 export class Block {
   readonly root = new THREE.Group();
   readonly solids: Solid[];
+  /** Locales con interior a la vista. */
+  readonly rooms: LocalRoom[] = [];
   readonly id: number;
   private readonly body = new THREE.Group();
   private readonly ghost = new THREE.Group();
@@ -65,7 +113,7 @@ export class Block {
   private readonly roof: ReturnType<typeof roofOver> | null = null;
   private cameraInside = false;
 
-  constructor(mats: Materials, def: BlockDef) {
+  constructor(mats: Materials, def: BlockDef, ground: Ground = () => def.flats?.base ?? 0) {
     this.def = def;
     this.id = def.id;
     this.around = offsetPolygon(def.poly, 0.6);
@@ -76,13 +124,23 @@ export class Block {
     const style = flats?.style;
     const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.tint);
     if (flats) {
-      if (flats.notch) {
-        // Los bajos rodean el comercio; de la primera planta hacia arriba, el bloque entero.
-        const lift = flats.notch.arcade ? arcadeTop(flats, style ?? 'old') : flats.base + FLOOR_M - 0.04;
-        this.body.add(new THREE.Mesh(prism(flats.notch.poly, def.y0, lift), wall), new THREE.Mesh(prism(def.poly, lift, def.y1), wall));
+      // Los bajos rodean el comercio; de la primera planta hacia arriba, el bloque entero.
+      const lift = !flats.notch ? def.y0 : flats.notch.arcade ? arcadeTop(flats, style ?? 'old') : flats.base + FLOOR_M - 0.04;
+      const bays = baysOf(def, flats, ground, lift);
+      if (flats.notch || bays.length > 0) {
+        // Por capas: cada una, con los huecos de los locales que la cruzan.
+        const levels = [...new Set([def.y0, lift, def.y1, ...bays.flatMap(({ room }) => [room.floor, room.top])])].sort((p, q) => p - q);
+        for (let i = 1; i < levels.length; i += 1) {
+          const [y0, y1] = [levels[i - 1]!, levels[i]!];
+          const mid = (y0 + y1) / 2;
+          const holes = bays.filter(({ room }) => mid > room.floor && mid < room.top).map(({ hole }) => hole);
+          this.body.add(new THREE.Mesh(prism(carve(mid < lift ? flats.notch!.poly : def.poly, holes), y0, y1), wall));
+        }
       } else this.body.add(new THREE.Mesh(geometry, wall));
-      if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style));
-      else dressFlats(this.body, mats, def, flats);
+      for (const { room } of bays) this.rooms.push({ ...room, holder: this.body });
+      const open: ReadonlySet<LocalDef> = new Set(bays.map(({ room }) => room.local));
+      if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style, ground, open));
+      else dressFlats(this.body, mats, def, flats, ground, open);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
       if (style && pitched(style)) {
         this.roof = roofOver(def.poly, def.y1);
@@ -99,6 +157,8 @@ export class Block {
     }
     bakeMetricUv(this.body);
     mergeStatic(this.body, mats.paintwork);
+    // La luna deja pasar el sol.
+    for (const m of this.body.children) if (m instanceof THREE.Mesh && m.material === mats.pane) m.castShadow = false;
     if (def.front) this.body.add(frontSign(mats, def, def.front));
     const shell = new THREE.Mesh(geometry, mats.fadeShell(def.tint));
     this.ghost.add(shell, new THREE.LineSegments(new THREE.EdgesGeometry(geometry), mats.outline));

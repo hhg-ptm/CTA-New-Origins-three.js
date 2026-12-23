@@ -1,0 +1,161 @@
+import * as THREE from 'three';
+import { localBoard, paintBoard } from '../render/localSigns';
+import type { Materials } from '../render/materials';
+import type { Vec2 } from '../core/geom';
+import type { Quads } from './quads';
+import type { Footing } from './slope';
+import type { LocalDef } from './zone';
+
+/** Aspecto de un negocio: rótulo, letras, y si lleva toldo. */
+export interface LocalLook {
+  board: number;
+  ink: string;
+  font: 'heavy' | 'narrow' | 'serif' | 'hand';
+  awning?: number;
+  /** Oscuro por fuera, como los bares de copas. */
+  dim?: boolean;
+}
+
+const LOOKS: Record<string, LocalLook> = {
+  burger: { board: 0xa8281e, ink: '#ffd27a', font: 'heavy', awning: 0xa8281e },
+  pizza: { board: 0x1f5d3a, ink: '#fff4dc', font: 'heavy' },
+  kebab: { board: 0x8c2f1c, ink: '#ffe2a0', font: 'heavy' },
+  sandwich: { board: 0x3a2a1c, ink: '#f0b84a', font: 'heavy' },
+  restaurant: { board: 0x3b2620, ink: '#e9d7ae', font: 'serif', awning: 0x6e2a24 },
+  tavern: { board: 0x5a3420, ink: '#f3e3bd', font: 'hand' },
+  pub: { board: 0x1b1d24, ink: '#e2a94e', font: 'narrow', dim: true },
+  cafe: { board: 0x4a3324, ink: '#f4e6cc', font: 'hand', awning: 0xc9a56a },
+  icecream: { board: 0xd98a9a, ink: '#ffffff', font: 'hand', awning: 0xf0d9dc },
+  bank: { board: 0x1f3f6b, ink: '#ffffff', font: 'narrow' },
+  pharmacy: { board: 0xf2f2ec, ink: '#1f8a4a', font: 'narrow' },
+  super: { board: 0xb8322a, ink: '#ffffff', font: 'heavy' },
+  store: { board: 0xd98a1f, ink: '#26201a', font: 'heavy' },
+  bakery: { board: 0x7a4a26, ink: '#ffeccb', font: 'serif', awning: 0xd9b98a },
+  pastry: { board: 0x9a4a62, ink: '#fff0e6', font: 'hand', awning: 0xe8c4cc },
+  books: { board: 0x24443c, ink: '#f0e6cf', font: 'serif' },
+  hotel: { board: 0x27303e, ink: '#e6cf98', font: 'serif' },
+  clothes: { board: 0x2a2a2e, ink: '#f5f1ea', font: 'narrow' },
+  shoes: { board: 0x7a2f22, ink: '#ffe9d2', font: 'heavy' },
+  hairdresser: { board: 0x5b4a6e, ink: '#f7efff', font: 'narrow' },
+  optician: { board: 0x1f5f8a, ink: '#ffffff', font: 'narrow' },
+  jewelry: { board: 0x1f2a2a, ink: '#e0c078', font: 'serif' },
+  florist: { board: 0x3f6b3a, ink: '#fff6e0', font: 'hand', awning: 0x7a9a5a },
+  greengrocer: { board: 0x3f7a34, ink: '#fff6d8', font: 'heavy', awning: 0x5a8a4a },
+  hardware: { board: 0x27456b, ink: '#ffd25a', font: 'heavy' },
+  bike: { board: 0x2c5a4a, ink: '#f2f2e6', font: 'narrow' },
+  dentist: { board: 0xe6eef0, ink: '#1f6f8a', font: 'narrow' },
+  clinic: { board: 0xeef0ea, ink: '#2a6a52', font: 'narrow' },
+  tobacco: { board: 0x6b2f1c, ink: '#f2c64a', font: 'heavy' },
+  phone: { board: 0xc02a35, ink: '#ffffff', font: 'heavy' },
+  butcher: { board: 0x8a2626, ink: '#ffffff', font: 'heavy' },
+  deli: { board: 0x5e2420, ink: '#f0d9a8', font: 'serif' },
+  fish: { board: 0x1f5a7a, ink: '#eaf6fa', font: 'heavy' },
+  wine: { board: 0x4a1f2c, ink: '#f0d9b0', font: 'serif' },
+  post: { board: 0xe0b021, ink: '#23355a', font: 'heavy' },
+  cinema: { board: 0x2a1a34, ink: '#ffd070', font: 'heavy' },
+  office: { board: 0x55606a, ink: '#ffffff', font: 'narrow' },
+};
+type Side = { origin: Vec2; along: Vec2; out: Vec2 };
+
+const PLAIN: LocalLook = { board: 0x2f5a46, ink: '#fff4e0', font: 'narrow' };
+
+export const lookOf = (kind: string): LocalLook => LOOKS[kind] ?? PLAIN;
+
+/** Pinta todos los rótulos al cargar, para no dar un tirón al llegar a cada calle. */
+export function prepareBoards(locals: readonly LocalDef[]): void {
+  if (typeof document === 'undefined') return;
+  for (const { kind, name } of locals) paintBoard(name, lookOf(kind));
+}
+
+/** Locales de un lado de la manzana, como tramos ocupados de su fachada. */
+export const spansOf = (locals: readonly LocalDef[] | undefined, edge: number): [number, number][] => (locals ?? []).filter((l) => l.edge === edge).map((l) => [l.a, l.b]);
+
+/** ¿Cae un hueco del primer piso encima de un local? Ahí no va balcón, que taparía el rótulo. */
+export const overLocal = (locals: readonly LocalDef[] | undefined, edge: number, c: number, half: number): boolean => (locals ?? []).some((l) => l.edge === edge && c + half > l.a && c - half < l.b);
+
+/** En un soportal el rótulo se repite sobre los arcos: el del fondo no se ve desde la calle. */
+export function arcadeBoard(body: THREE.Object3D, quads: Quads, mats: Materials, side: Side, top: number, { a, b, kind, name }: LocalDef): void {
+  const look = lookOf(kind);
+  const c = (a + b) / 2;
+  const half = Math.min(1.8, (b - a) / 2);
+  quads.frame(side.origin, side.along, side.out);
+  quads.box(mats.solid(look.board, 0.55), c - half - 0.04, c + half + 0.04, top - 0.44, top + 0.04, 0.12);
+  hang(body, side, name, look, c, top - 0.2, half * 2, 0.48, 0.125, half * 2 + 0.08);
+}
+
+function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: LocalLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
+  const sign = localBoard(name, look, w, h, full);
+  if (!sign) return;
+  sign.position.set(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);
+  sign.rotation.y = Math.atan2(out.x, out.z);
+  body.add(sign);
+}
+
+/** Medidas de la fachada de un local; `ceiling`, el techo de la planta baja. */
+export function measure(foot: Footing, ceiling: number, { a, b }: LocalDef): { doorAt: number; low: number; high: number; entry: ReturnType<Footing>; top: number; tall: number } {
+  const doorAt = b - a > 6.5 ? (a + b) / 2 : a + 0.95;
+  const { low, high } = foot(a, b);
+  // El rótulo va a nivel; con la calle en cuesta manda la parte alta.
+  const top = Math.max(high + 2, Math.min(high + 2.65, ceiling - 0.75));
+  return { doorAt, low, high, entry: foot(doorAt - 0.6, doorAt + 0.6), top, tall: Math.min(0.72, Math.max(0.5, ceiling + 0.05 - top)) };
+}
+
+/** Fachada de un local: escaparate, puerta, rótulo con su nombre y, según el negocio, toldo o banderola. */
+export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, side: Side, foot: Footing, ceiling: number, local: LocalDef, open = false): void {
+  const { a, b, kind, name } = local;
+  const look = lookOf(kind);
+  const wide = b - a;
+  const { doorAt, low, entry, top, tall } = measure(foot, ceiling, local);
+  const sill = entry.high;
+  const board = mats.solid(look.board, 0.55);
+  const frame = mats.solid(look.dim ? 0x15161a : 0x2c2f33, 0.45, 0.35);
+  const glass = open ? mats.pane : look.dim ? mats.solid(0x14171b, 0.2, 0.3) : mats.solid(0x3c4d56, 0.12, 0.25);
+  const lit = look.dim ? glass : mats.curtain;
+  quads.frame(side.origin, side.along, side.out);
+  for (const x of [a, b - 0.2]) quads.box(board, x, x + 0.2, low - 0.4, top, 0.12);
+  // Lunas a los lados de la puerta, sobre un murete.
+  for (const [x0, x1] of [[a + 0.2, doorAt - 0.6], [doorAt + 0.6, b - 0.2]] as const) {
+    if (x1 - x0 < 0.3) {
+      if (x1 > x0) quads.box(board, x0, x1, low - 0.4, top, 0.1);
+      continue;
+    }
+    const under = foot(x0, x1);
+    quads.box(board, x0, x1, under.low - 0.4, under.high + 0.42, 0.1);
+    if (!open) quads.pane(kind === 'pub' ? glass : lit, x0, x1, under.high + 0.42, top, 0.045);
+    quads.pane(glass, x0, x1, under.high + 0.42, open ? top : top - 0.5, 0.055);
+    const n = Math.max(1, Math.round((x1 - x0) / 1.7));
+    for (let k = 0; k <= n; k += 1) {
+      const x = x0 + ((x1 - x0) * k) / n;
+      quads.box(frame, Math.max(x0, x - 0.035), Math.min(x1, x + 0.035), under.high + 0.42, top, 0.09);
+    }
+    if (!open) quads.box(frame, x0, x1, top - 0.54, top - 0.48, 0.09);
+  }
+  if (open) {
+    for (const s of [-1, 1]) quads.box(frame, doorAt + s * 0.54 - 0.06, doorAt + s * 0.54 + 0.06, sill + 0.02, top, 0.05);
+    quads.box(frame, doorAt - 0.6, doorAt + 0.6, sill + 0.02, sill + 0.22, 0.05);
+    quads.box(frame, doorAt - 0.6, doorAt + 0.6, Math.min(top - 0.1, sill + 2.1), top, 0.05);
+  } else quads.box(frame, doorAt - 0.6, doorAt + 0.6, sill + 0.02, top, 0.05);
+  quads.pane(glass, doorAt - 0.48, doorAt + 0.48, sill + 0.22, Math.min(top - 0.1, sill + 2.1), 0.065);
+  quads.box(board, doorAt - 0.6, doorAt + 0.6, entry.low - 0.4, sill + 0.05, 0.22);
+  quads.box(mats.solid(0xc9c4b8, 0.35, 0.6), doorAt + 0.34, doorAt + 0.38, sill + 0.8, sill + 1.35, 0.12);
+  quads.box(board, a - 0.06, b + 0.06, top, top + tall, 0.2);
+  // Con interior a la vista el toldo va recogido: desde arriba taparía media luna.
+  if (look.awning !== undefined) quads.box(mats.cloth(look.awning), a + 0.1, b - 0.1, top - (open ? 0.1 : 0.16), top - 0.02, open ? 0.38 : 0.95);
+  hang(body, side, name, look, (a + b) / 2, top + tall / 2, Math.min(wide - 0.1, tall * 8), tall, 0.205, wide + 0.12);
+  emblem(quads, mats, kind, b - 0.35, top + tall + 0.1);
+}
+
+/** Banderola: la cruz verde de las farmacias y la hamburguesa. */
+function emblem(quads: Quads, mats: Materials, kind: string, x: number, y: number): void {
+  const iron = mats.solid(0x25272a, 0.55, 0.6);
+  if (kind === 'pharmacy') {
+    const green = mats.solid(0x27a35a, 0.4);
+    quads.box(iron, x - 0.02, x + 0.02, y + 0.43, y + 0.47, 0.35);
+    quads.box(green, x - 0.05, x + 0.05, y + 0.3, y + 0.6, 0.9, 0.3);
+    quads.box(green, x - 0.05, x + 0.05, y, y + 0.9, 0.3, 0.6);
+  } else if (kind === 'burger') {
+    // Pan, lechuga, carne y pan, de perfil a la calle.
+    quads.box(iron, x - 0.02, x + 0.02, y + 0.4, y + 0.44, 0.3);
+    for (const [color, y0, y1, from, deep] of [[0xd08a3a, 0, 0.18, 0.3, 0.9], [0x5a2c18, 0.18, 0.36, 0.27, 0.96], [0x5f9a3a, 0.36, 0.44, 0.24, 1.02], [0xd99546, 0.44, 0.66, 0.3, 0.9], [0xd99546, 0.66, 0.78, 0.42, 0.66]] as const) quads.box(mats.solid(color, 0.6), x - 0.14, x + 0.14, y + y0, y + y1, deep, from);
+  }
+}
