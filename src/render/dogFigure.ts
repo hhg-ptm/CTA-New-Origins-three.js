@@ -60,6 +60,9 @@ export interface DogPose {
   wag: number;
 }
 
+/** La malla de cada raza se hace una vez y la comparten todos los suyos. */
+const MODELS = new Map<Breed, THREE.BufferGeometry>();
+
 /** Perro de una pieza con huesos: patas que pisan el suelo, hocico, orejas y rabo. */
 export class DogFigure {
   readonly root = new THREE.Group();
@@ -105,6 +108,7 @@ export class DogFigure {
       link(this.bones[`shank${side}`], `heel${side}`, 0, -this.hind[1], 0);
     }
 
+    this.collar.set(0, -t * 0.12, t * 0.27);
     const parts: THREE.BufferGeometry[] = [];
     const add = (part: Part, g: THREE.BufferGeometry, paint: number | ((x: number, y: number, z: number) => number)): void => {
       const n = g.attributes.position!.count;
@@ -128,79 +132,83 @@ export class DogFigure {
       parts.push(out);
     };
 
-    // Pelo del tronco: manchas arriba y vientre claro.
-    const fur = (_: number, y: number, z: number): number => {
-      if (y < -t * 0.1) return pale;
-      if (patch === undefined) return coat;
-      return Math.sin(z / t * 7.3 + 1.1) + Math.sin(z / t * 3.1) * 0.6 + y / t * 2.4 > 0.55 ? patch : coat;
+    const model = (): THREE.BufferGeometry => {
+      // Pelo del tronco: manchas arriba y vientre claro.
+      const fur = (_: number, y: number, z: number): number => {
+        if (y < -t * 0.1) return pale;
+        if (patch === undefined) return coat;
+        return Math.sin(z / t * 7.3 + 1.1) + Math.sin(z / t * 3.1) * 0.6 + y / t * 2.4 > 0.55 ? patch : coat;
+      };
+      // Grupa, cintura recogida, costillar hondo y pecho.
+      add('body', loft([
+        [-L * 0.2, t * 0.06, w * 0.12, t * 0.04], [-L * 0.17, t * 0.05, w * 0.62, t * 0.12], [-L * 0.05, t * 0.045, w * 0.92, t * 0.165],
+        [S * 0.3, t * 0.055, w * 0.86, t * 0.15], [S * 0.58, t * 0.02, w * 1.02, t * 0.19], [S * 0.88, -t * 0.005, w * 1.06, t * 0.215],
+        [S + t * 0.07, t * 0.01, w * 0.9, t * 0.19], [S + t * 0.15, t * 0.03, w * 0.55, t * 0.12], [S + t * 0.18, t * 0.04, w * 0.12, t * 0.04],
+      ]), fur);
+      // Cuello: de la cruz a la nuca.
+      add('neck', loft([[-t * 0.04, 0, w * 0.4, t * 0.1], [t * 0.06, 0, w * 0.82, t * 0.145], [t * 0.22, 0, w * 0.64, t * 0.11], [t * 0.4, 0, w * 0.56, t * 0.095], [t * 0.45, 0, w * 0.2, t * 0.04]]), (_, y) => (y < -t * 0.05 ? pale : patch ?? coat));
+      add('neck', new THREE.TorusGeometry(1, 0.1, 6, 16).scale(w * 0.64, t * 0.115, t * 0.13).translate(0, 0, t * 0.27), 0xb3271f);
+      add('neck', new THREE.SphereGeometry(t * 0.022, 8, 6).translate(this.collar.x, this.collar.y - t * 0.01, this.collar.z), 0xd9b04a);
+
+      // Cabeza: cráneo, caída de la frente y hocico cuadrado.
+      const h = t * 0.115 + 0.012;
+      const nose = h * (0.95 + 0.82 * snout);
+      add('head', loft([
+        [-h * 1.05, h * 0.05, h * 0.25, h * 0.25], [-h * 0.8, h * 0.08, h * 0.75, h * 0.75], [-h * 0.2, h * 0.14, h * 0.96, h * 0.92], [h * 0.4, h * 0.05, h * 0.84, h * 0.78],
+        [h * 0.78, -h * 0.16, h * 0.6, h * 0.56], [(h * 0.9 + nose) / 2, -h * 0.24, h * 0.5, h * 0.45], [nose - h * 0.12, -h * 0.26, h * 0.45, h * 0.38], [nose, -h * 0.26, h * 0.16, h * 0.14],
+      ]), (x, y, z) => (z > h * 0.72 || (y < -h * 0.3 && z > 0) || (patch !== undefined && Math.abs(x) < h * 0.16 && z > h * 0.1) ? pale : patch ?? coat));
+      // Boca entreabierta: mandíbula y lengua.
+      add('head', new THREE.SphereGeometry(h, 10, 6).scale(0.32, 0.13, (nose - h * 0.6) / h * 0.5).translate(0, -h * 0.66, (h * 0.6 + nose) / 2 - h * 0.12), 0x3a2622);
+      add('head', new THREE.SphereGeometry(h * 0.18, 8, 6).scale(0.95, 0.25, 1.9).translate(0, -h * 0.6, nose - h * 0.42), 0xd8737c);
+      add('head', new THREE.SphereGeometry(h * 0.2, 9, 7).scale(1.05, 0.8, 0.8).translate(0, -h * 0.08, nose - h * 0.02), 0x1a1514);
+      for (const s of [1, -1]) {
+        add('head', new THREE.SphereGeometry(h * 0.15, 9, 7).translate(s * h * 0.47, h * 0.24, h * 0.62), 0x1b1310);
+        add('head', new THREE.SphereGeometry(h * 0.045, 6, 5).translate(s * h * 0.5, h * 0.31, h * 0.75), 0xffffff);
+        const ear = ears === 'prick'
+          ? new THREE.ConeGeometry(h * 0.4, h * 1.15, 7).scale(1, 1, 0.45).rotateZ(-s * 0.22).translate(s * h * 0.56, h * 1.25, -h * 0.22)
+          : new THREE.SphereGeometry(h * 0.62, 9, 7).scale(0.26, 1.15, 0.72).rotateZ(s * 0.2).translate(s * h * 0.98, -h * 0.05, -h * 0.14);
+        add('head', ear, patch ?? new THREE.Color(coat).multiplyScalar(0.72).getHex());
+      }
+
+      const bow = tail === 'curl' ? 5.2 : tail === 'up' ? 1.6 : -0.7;
+      const curl: THREE.Vector3[] = [];
+      let [cy, cz, dir] = [0, 0, tail === 'low' ? -0.85 : 0.75];
+      for (let i = 0; i <= 8; i += 1) {
+        curl.push(new THREE.Vector3(0, cy, cz));
+        cy += Math.sin(dir) * t * 0.065;
+        cz -= Math.cos(dir) * t * 0.065;
+        dir += (bow / 8) * (tail === 'low' ? -1.6 : 1);
+      }
+      const plume = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curl), 9, t * 0.036, 7);
+      taper(plume, 9, 7, 1.15, 0.45);
+      add('tail', plume, (_, y, z) => (Math.hypot(y, z) > t * 0.34 ? pale : patch ?? coat));
+
+      const [f1, f2] = this.fore;
+      const [h1, h2, h3] = this.hind;
+      const limb = (len: number, from: number, to: number, bulge = 1): THREE.BufferGeometry => loft([[-from * 0.9, 0, from * 0.4, from * 0.4], [0, 0, from * bulge, from * bulge * 1.2], [len * 0.45, 0, (from + to) / 2, (from + to) / 1.8], [len, 0, to, to * 1.1], [len + to * 0.8, 0, to * 0.4, to * 0.4]]).rotateX(Math.PI / 2);
+      const foot = (len: number, r: number): THREE.BufferGeometry => new THREE.SphereGeometry(r, 9, 7).scale(1, 0.72, 1.45).translate(0, -len - this.paw * 0.35, r * 0.4);
+      const r = t * 0.05 * Math.sqrt(stout);
+      for (const side of ['L', 'R'] as const) {
+        add(`fore${side}`, limb(f1, r * 1.5, r * 0.92, 1.1), coat);
+        add(`wrist${side}`, limb(f2, r * 0.92, r * 0.72), (_, y) => (y < -f2 * 0.4 ? pale : coat));
+        add(`wrist${side}`, foot(f2, r * 1.02), pale);
+        add(`thigh${side}`, limb(h1, r * 2.1, r * 1.15, 1.15), patch ?? coat);
+        add(`shank${side}`, limb(h2, r * 1.2, r * 0.7), coat);
+        add(`heel${side}`, limb(h3, r * 0.72, r * 0.66), pale);
+        add(`heel${side}`, foot(h3, r), pale);
+      }
+
+      const geometry = mergeGeometries(parts);
+      for (const g of parts) g.dispose();
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, t * 0.5, 0), t * 1.8);
+      return geometry;
     };
-    // Grupa, cintura recogida, costillar hondo y pecho.
-    add('body', loft([
-      [-L * 0.2, t * 0.06, w * 0.12, t * 0.04], [-L * 0.17, t * 0.05, w * 0.62, t * 0.12], [-L * 0.05, t * 0.045, w * 0.92, t * 0.165],
-      [S * 0.3, t * 0.055, w * 0.86, t * 0.15], [S * 0.58, t * 0.02, w * 1.02, t * 0.19], [S * 0.88, -t * 0.005, w * 1.06, t * 0.215],
-      [S + t * 0.07, t * 0.01, w * 0.9, t * 0.19], [S + t * 0.15, t * 0.03, w * 0.55, t * 0.12], [S + t * 0.18, t * 0.04, w * 0.12, t * 0.04],
-    ]), fur);
-    // Cuello: de la cruz a la nuca.
-    add('neck', loft([[-t * 0.04, 0, w * 0.4, t * 0.1], [t * 0.06, 0, w * 0.82, t * 0.145], [t * 0.22, 0, w * 0.64, t * 0.11], [t * 0.4, 0, w * 0.56, t * 0.095], [t * 0.45, 0, w * 0.2, t * 0.04]]), (_, y) => (y < -t * 0.05 ? pale : patch ?? coat));
-    add('neck', new THREE.TorusGeometry(1, 0.1, 6, 16).scale(w * 0.64, t * 0.115, t * 0.13).translate(0, 0, t * 0.27), 0xb3271f);
-    this.collar.set(0, -t * 0.12, t * 0.27);
-    add('neck', new THREE.SphereGeometry(t * 0.022, 8, 6).translate(this.collar.x, this.collar.y - t * 0.01, this.collar.z), 0xd9b04a);
-
-    // Cabeza: cráneo, caída de la frente y hocico cuadrado.
-    const h = t * 0.115 + 0.012;
-    const nose = h * (0.95 + 0.82 * snout);
-    add('head', loft([
-      [-h * 1.05, h * 0.05, h * 0.25, h * 0.25], [-h * 0.8, h * 0.08, h * 0.75, h * 0.75], [-h * 0.2, h * 0.14, h * 0.96, h * 0.92], [h * 0.4, h * 0.05, h * 0.84, h * 0.78],
-      [h * 0.78, -h * 0.16, h * 0.6, h * 0.56], [(h * 0.9 + nose) / 2, -h * 0.24, h * 0.5, h * 0.45], [nose - h * 0.12, -h * 0.26, h * 0.45, h * 0.38], [nose, -h * 0.26, h * 0.16, h * 0.14],
-    ]), (x, y, z) => (z > h * 0.72 || (y < -h * 0.3 && z > 0) || (patch !== undefined && Math.abs(x) < h * 0.16 && z > h * 0.1) ? pale : patch ?? coat));
-    // Boca entreabierta: mandíbula y lengua.
-    add('head', new THREE.SphereGeometry(h, 10, 6).scale(0.32, 0.13, (nose - h * 0.6) / h * 0.5).translate(0, -h * 0.66, (h * 0.6 + nose) / 2 - h * 0.12), 0x3a2622);
-    add('head', new THREE.SphereGeometry(h * 0.18, 8, 6).scale(0.95, 0.25, 1.9).translate(0, -h * 0.6, nose - h * 0.42), 0xd8737c);
-    add('head', new THREE.SphereGeometry(h * 0.2, 9, 7).scale(1.05, 0.8, 0.8).translate(0, -h * 0.08, nose - h * 0.02), 0x1a1514);
-    for (const s of [1, -1]) {
-      add('head', new THREE.SphereGeometry(h * 0.15, 9, 7).translate(s * h * 0.47, h * 0.24, h * 0.62), 0x1b1310);
-      add('head', new THREE.SphereGeometry(h * 0.045, 6, 5).translate(s * h * 0.5, h * 0.31, h * 0.75), 0xffffff);
-      const ear = ears === 'prick'
-        ? new THREE.ConeGeometry(h * 0.4, h * 1.15, 7).scale(1, 1, 0.45).rotateZ(-s * 0.22).translate(s * h * 0.56, h * 1.25, -h * 0.22)
-        : new THREE.SphereGeometry(h * 0.62, 9, 7).scale(0.26, 1.15, 0.72).rotateZ(s * 0.2).translate(s * h * 0.98, -h * 0.05, -h * 0.14);
-      add('head', ear, patch ?? new THREE.Color(coat).multiplyScalar(0.72).getHex());
-    }
-
-    const bow = tail === 'curl' ? 5.2 : tail === 'up' ? 1.6 : -0.7;
-    const curl: THREE.Vector3[] = [];
-    let [cy, cz, dir] = [0, 0, tail === 'low' ? -0.85 : 0.75];
-    for (let i = 0; i <= 8; i += 1) {
-      curl.push(new THREE.Vector3(0, cy, cz));
-      cy += Math.sin(dir) * t * 0.065;
-      cz -= Math.cos(dir) * t * 0.065;
-      dir += (bow / 8) * (tail === 'low' ? -1.6 : 1);
-    }
-    const plume = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curl), 9, t * 0.036, 7);
-    taper(plume, 9, 7, 1.15, 0.45);
-    add('tail', plume, (_, y, z) => (Math.hypot(y, z) > t * 0.34 ? pale : patch ?? coat));
-
-    const [f1, f2] = this.fore;
-    const [h1, h2, h3] = this.hind;
-    const limb = (len: number, from: number, to: number, bulge = 1): THREE.BufferGeometry => loft([[-from * 0.9, 0, from * 0.4, from * 0.4], [0, 0, from * bulge, from * bulge * 1.2], [len * 0.45, 0, (from + to) / 2, (from + to) / 1.8], [len, 0, to, to * 1.1], [len + to * 0.8, 0, to * 0.4, to * 0.4]]).rotateX(Math.PI / 2);
-    const foot = (len: number, r: number): THREE.BufferGeometry => new THREE.SphereGeometry(r, 9, 7).scale(1, 0.72, 1.45).translate(0, -len - this.paw * 0.35, r * 0.4);
-    const r = t * 0.05 * Math.sqrt(stout);
-    for (const side of ['L', 'R'] as const) {
-      add(`fore${side}`, limb(f1, r * 1.5, r * 0.92, 1.1), coat);
-      add(`wrist${side}`, limb(f2, r * 0.92, r * 0.72), (_, y) => (y < -f2 * 0.4 ? pale : coat));
-      add(`wrist${side}`, foot(f2, r * 1.02), pale);
-      add(`thigh${side}`, limb(h1, r * 2.1, r * 1.15, 1.15), patch ?? coat);
-      add(`shank${side}`, limb(h2, r * 1.2, r * 0.7), coat);
-      add(`heel${side}`, limb(h3, r * 0.72, r * 0.66), pale);
-      add(`heel${side}`, foot(h3, r), pale);
-    }
-
-    const geometry = mergeGeometries(parts);
-    for (const g of parts) g.dispose();
-    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, t * 0.5, 0), t * 1.8);
+    const geometry = MODELS.get(breed) ?? model();
+    MODELS.set(breed, geometry);
     this.mesh = new THREE.SkinnedMesh(geometry, material);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
-    this.mesh.boundingSphere = geometry.boundingSphere.clone();
+    this.mesh.boundingSphere = geometry.boundingSphere!.clone();
     this.root.add(this.mesh);
     // Cada pieza está medida desde su hueso: no hay postura de reposo que deshacer.
     this.mesh.bind(new THREE.Skeleton(PARTS.map((n) => this.bones[n]), PARTS.map(() => new THREE.Matrix4())), new THREE.Matrix4());
@@ -270,7 +278,6 @@ export class DogFigure {
   }
 
   dispose(): void {
-    this.mesh.geometry.dispose();
     this.mesh.skeleton.dispose();
     this.root.removeFromParent();
   }

@@ -19,6 +19,8 @@ export interface PatrolHooks {
   /** Ha vuelto a subirse: deja de andar por ahí. */
   gone(officer: NpcAgent, car: Vehicle): void;
   hidden(x: number, z: number): boolean;
+  /** Queda demasiado lejos del jugador para que merezca la pena que exista. */
+  away?(x: number, z: number): boolean;
 }
 
 interface Unit {
@@ -124,7 +126,7 @@ export class Patrols {
     if (!goal) {
       t.halt = false;
       t.route.head(null);
-      if ((!needed || (outside.length === 0 && this.traffic.jammed(t))) && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
+      if ((!needed || this.hooks.away?.(car.x, car.z) || (outside.length === 0 && this.traffic.jammed(t))) && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
       return;
     }
     const far = Math.hypot(goal.x - car.x, goal.z - car.z);

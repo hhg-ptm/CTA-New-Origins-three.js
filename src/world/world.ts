@@ -182,16 +182,16 @@ export class World implements CollisionWorld {
     }
   }
 
-  /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms. True si ya están todos. */
-  prefetch(x: number, z: number, budget: number): boolean {
+  /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms; `ring`, cuántos a cada lado. True si ya están todos. */
+  prefetch(x: number, z: number, budget: number, ring = ACTIVE_RADIUS + 1): boolean {
     const until = performance.now() + budget;
     this.warmUp();
     while (performance.now() < until) {
       if (!this.making) {
         const { cx, cz } = chunkCoordsAt(x, z);
         let best: { cx: number; cz: number; d: number } | null = null;
-        for (let dz = -ACTIVE_RADIUS - 1; dz <= ACTIVE_RADIUS + 1; dz += 1) {
-          for (let dx = -ACTIVE_RADIUS - 1; dx <= ACTIVE_RADIUS + 1; dx += 1) {
+        for (let dz = -ring; dz <= ring; dz += 1) {
+          for (let dx = -ring; dx <= ring; dx += 1) {
             if (this.chunks.has(chunkKey(cx + dx, cz + dz))) continue;
             const d = Math.hypot((cx + dx + 0.5) * CHUNK_M - x, (cz + dz + 0.5) * CHUNK_M - z);
             if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d };

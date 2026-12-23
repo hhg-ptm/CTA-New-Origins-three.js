@@ -268,6 +268,10 @@ const gap = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** A más de esto del jugador, el vecino se recicla en otro que esté más cerca. */
 const KEEP_M = 62;
+/** Más allá no queda nadie: sin sitio cerca del jugador al que mudarse, deja de existir. */
+const VANISH_M = 78;
+/** Un salto así entre dos recuentos es un traslado, no un paseo. */
+const JUMP_M = 60;
 const POPULATE_S = 0.5;
 
 /**
@@ -293,6 +297,9 @@ export class Crowd {
   private talks: Talk[] = [];
   private nextId = 100;
   private census = 0;
+  /** Dónde estaba el jugador en el último recuento, y si acaba de llegar de lejos. */
+  private lastCount: Vec2 | null = null;
+  private arriving = true;
   /** Corros, partidas y visitas del barrio. */
   parties: Party[] = [];
   /** Coches con dueño, si los hay. */
@@ -384,11 +391,17 @@ export class Crowd {
    */
   populate(count: number, p: Presence, dt = POPULATE_S): void {
     this.census -= dt;
-    if (this.census > 0 || this.places.strolls.length === 0) return;
+    if (this.census > 0) return;
     this.census = POPULATE_S;
+    // Recién llegado de golpe, la calle ya tiene gente; andando, van apareciendo sin que se les vea.
+    if (!this.lastCount || gap(this.lastCount, p) > JUMP_M) this.arriving = true;
+    const opening = !this.lastCount;
+    this.lastCount = { x: p.x, z: p.z };
+    this.clearFar(p);
+    if (this.places.strolls.length === 0) return;
     this.staff(p);
     const residents = this.npcs.agents.filter((a) => a.resident && !serviceOf(a.who ?? 0));
-    const first = residents.length === 0;
+    const first = residents.length === 0 && this.arriving;
     // Quien va al volante de su coche también cuenta; los conductores retirados se olvidan.
     let aboard = 0;
     for (const [a, m] of this.minds) {
@@ -399,35 +412,60 @@ export class Crowd {
       }
     }
     for (let n = residents.length + aboard; n < count; n += 1) {
-      const at = this.entry(p, first);
+      const at = this.entry(p, first, opening);
       if (!at) break;
+      this.arriving = false;
       const a = this.npcs.spawn(this.nextId, [at], 0, 1.4, 'civilian');
       this.nextId += 1;
       a.resident = true;
       a.who = this.newcomer(p);
       this.settleIn(this.mind(a));
     }
-    if (first) this.seedParties(p.hour);
+    if (first && !this.arriving) this.seedParties(p.hour);
     // Conductores que se quedaron a pie: sobran cuando ya no se les ve.
     let spare = residents.length + aboard - count;
     for (const a of residents) {
       const m = this.mind(a);
       if (a.car || this.heist?.thief === m) continue;
       if (spare > 0 && a.alive && !m.mustCall && (a.away || gap(a, p) > KEEP_M)) {
-        this.release(m);
-        this.remember(m);
-        for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
-        this.minds.delete(a);
-        this.npcs.remove(a);
+        this.erase(m);
         spare -= 1;
         continue;
       }
       if (!a.alive || m.mustCall || gap(a, p) < KEEP_M) continue;
       const at = this.entry(p, false);
-      if (!at) continue;
+      if (!at) {
+        if (gap(a, p) > VANISH_M) this.erase(m);
+        continue;
+      }
       Object.assign(a, { x: at.x, z: at.z, waypoints: [at], away: false, health: 100 });
       this.reborn(m, p);
     }
+  }
+
+  /** Nadie sigue con su vida donde no está el jugador: se recuerda lo vivido y se borra el resto. */
+  private clearFar(p: Presence): void {
+    for (const a of [...this.npcs.agents]) {
+      if (!a.resident || a.seat || Math.abs(a.x - p.x) + Math.abs(a.z - p.z) < VANISH_M || gap(a, p) < VANISH_M) continue;
+      const m = this.mind(a);
+      // El ladrón y quien va a avisar a la policía acaban antes lo suyo.
+      if (this.heist?.thief === m || m.mustCall) continue;
+      // Quien aún tiene sitio cerca del jugador se muda, como siempre, con su cuerpo ya hecho.
+      if (!m.person.service && !a.car && a.alive && this.places.strolls.some((s) => gap(s, p) < KEEP_M)) continue;
+      this.erase(m);
+    }
+  }
+
+  private erase(m: Mind): void {
+    const a = m.self;
+    this.release(m);
+    this.remember(m);
+    for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
+    m.talk = null;
+    a.car = undefined;
+    a.active = false;
+    this.minds.delete(a);
+    this.npcs.remove(a);
   }
 
   /**
@@ -630,9 +668,13 @@ export class Crowd {
   }
 
   /** Dónde aparece alguien sin que se note: una casa o una calle fuera de la vista. */
-  private entry(p: Presence, anywhere: boolean): Vec2 | null {
+  private entry(p: Presence, anywhere: boolean, opening = false): Vec2 | null {
     const { spots, strolls } = this.places;
-    if (anywhere) return { ...strolls[Math.floor(this.rnd() * strolls.length)]! };
+    if (anywhere) {
+      const around = opening ? strolls : strolls.filter((s) => gap(s, p) < KEEP_M);
+      const at = around[Math.floor(this.rnd() * around.length)];
+      return at ? { x: at.x, z: at.z } : null;
+    }
     const homes = spots.filter((s) => s.kind === 'home' && gap(s, p) > 9 && gap(s, p) < KEEP_M);
     const far = strolls.filter((s) => gap(s, p) > 30 && gap(s, p) < KEEP_M * 0.9);
     const from = far.length > 0 && (homes.length === 0 || this.rnd() < 0.5) ? far : homes;
