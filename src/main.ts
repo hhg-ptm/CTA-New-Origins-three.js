@@ -8,7 +8,7 @@ import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { LAMP_HEIGHT, lampGlow } from './world/structures';
 import { CHUNK_M } from './world/chunks';
-import { CANOVAS } from './world/zones/canovas';
+import { CACERES } from './world/zones/caceres';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
@@ -203,7 +203,7 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 /** `?zona=pruebas` abre la zona inventada, con taller y concesionario. */
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
-const world = new World(new Materials(), inTestZone ? PROTOTIPO : CANOVAS);
+const world = new World(new Materials(), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
 /** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
@@ -1541,7 +1541,7 @@ const menu = new PauseMenu(bindings, {
   credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: Dirección General del Catastro. Relieve: MDT05 © Instituto Geográfico Nacional (CC BY 4.0). Fachadas, comercios y personajes son inventados.',
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
-    { label: inTestZone ? 'Ir a Cánovas' : 'Ir a la zona de pruebas', note: inTestZone ? 'La avenida de España y su paseo.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
+    { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
 });

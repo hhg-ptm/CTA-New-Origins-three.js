@@ -6,7 +6,7 @@ import type { Solid } from './structures';
 import type { MonumentDef } from './zone';
 
 /**
- * Piezas únicas del paseo de Cánovas y la plaza de América, modeladas a mano.
+ * Piezas únicas de la ciudad, modeladas a mano.
  * Proporciones tomadas de fotos de dominio público (Wikimedia Commons).
  */
 
@@ -271,8 +271,125 @@ function floristeria(s: Sculpture, mats: Materials): void {
   }
 }
 
+/** Arco de la Estrella: arco rebajado muy abierto, almenas y templete con la Virgen. */
+function arco(s: Sculpture, mats: Materials): void {
+  const rubble = mats.surface('rubble');
+  const stone = mats.surface('ashlar');
+  const granite = mats.surface('granite');
+  const [half, deep, top] = [4.2, 2.2, 8.3];
+  const face = new THREE.Shape();
+  face.moveTo(-half, -1);
+  face.lineTo(-half, top);
+  face.lineTo(half, top);
+  face.lineTo(half, -1);
+  face.lineTo(3.05, -1);
+  face.lineTo(3.05, 3.2);
+  face.absellipse(0, 3.2, 3.05, 1.9, 0, Math.PI, false, 0);
+  face.lineTo(-3.05, -1);
+  s.add(new THREE.ExtrudeGeometry(face, { depth: deep, bevelEnabled: false, curveSegments: 28 }), rubble, 0, 0, -deep / 2);
+  // Rosca de dovelas.
+  const band = new THREE.Shape();
+  band.absellipse(0, 3.2, 3.8, 2.65, 0, Math.PI, false, 0);
+  band.absellipse(0, 3.2, 3.02, 1.87, Math.PI, 0, true, 0);
+  band.closePath();
+  s.add(new THREE.ExtrudeGeometry(band, { depth: deep + 0.14, bevelEnabled: false, curveSegments: 28 }), stone, 0, 0, -deep / 2 - 0.07);
+  for (const x of [-3.42, 3.42]) s.box(stone, 0.8, 4.2, deep + 0.14, x, -1, 0);
+  for (let i = 0; i < 6; i += 1) {
+    const x = -3.7 + i * 1.48;
+    for (const z of [-0.85, 0.85]) s.box(rubble, 0.85, 0.95, 0.45, x, top, z);
+  }
+  // Templete de la Virgen, hacia la ciudad vieja.
+  s.box(granite, 2.5, 0.35, 0.9, 0, top - 1.5, -1.1);
+  s.box(granite, 2.1, 2.7, 0.35, 0, top - 1.15, -0.95);
+  for (const x of [-0.95, 0.95]) s.box(granite, 0.3, 2.7, 0.7, x, top - 1.15, -1.15);
+  s.box(granite, 2.5, 0.25, 0.95, 0, top + 1.55, -1.1);
+  s.add(new THREE.CylinderGeometry(0.02, 1.45, 0.75, 4), granite, 0, top + 2.15, -1.1, [0, Math.PI / 4, 0]).scale.set(1.15, 1, 0.45);
+  s.box(granite, 0.12, 0.85, 0.12, 0, top + 2.45, -1.1);
+  s.box(granite, 0.5, 0.12, 0.12, 0, top + 2.9, -1.1);
+  s.lathe(mats.solid(0xb9a27c, 0.85), [[0.34, 0], [0.26, 0.6], [0.2, 1.15], [0.09, 1.3], [0.13, 1.45], [0, 1.6]], 0, top - 0.85, -1.3, 14);
+  // Faroles a los lados del paso.
+  for (const x of [-3.7, 3.7]) {
+    s.box(mats.solid(0x1f2224, 0.5, 0.5), 0.06, 0.06, 0.7, x, 4.4, deep / 2 + 0.35);
+    s.box(mats.solid(0xf3d9a0, 0.4), 0.26, 0.42, 0.26, x, 3.92, deep / 2 + 0.6);
+  }
+}
+
+/** Cubos de colores con las letras de la ciudad. */
+const GLYPHS: Record<string, string> = {
+  C: '.###.#...##....#....#....#...#.###.', A: '.###.#...##...#######...##...##...#', Á: '.###.#...##...#######...##...##...#',
+  E: '######....#....####.#....#....#####', R: '####.#...##...#####.#.#..#..#.#...#', S: '.#####....#.....###.....#....#####.',
+};
+function letras(s: Sculpture, mats: Materials): void {
+  const tones = [0x3f9a55, 0xe07b2c, 0x7a4a9c, 0x2f77b5, 0xc83a3a, 0xe8b82e, 0x35a0a0];
+  const white = mats.solid(0xf6f3ea, 0.6);
+  [...'CÁCERES'].forEach((letter, i) => {
+    const x = (i - 3) * 1.24;
+    const tone = mats.solid(tones[i]!, 0.6);
+    s.box(tone, 1.12, 1.12, 1.12, x, 0, 0);
+    [...GLYPHS[letter]!].forEach((dot, k) => {
+      if (dot !== '#') return;
+      const [dx, dy] = [(k % 5) - 2, 3 - Math.floor(k / 5)];
+      s.box(white, 0.135, 0.125, 0.03, x + dx * 0.135, 0.5 + dy * 0.125 - 0.06, 0.57);
+      s.box(white, 0.135, 0.125, 0.03, x - dx * 0.135, 0.5 + dy * 0.125 - 0.06, -0.57);
+    });
+    if (letter === 'Á') for (const side of [1, -1]) s.box(white, 0.26, 0.07, 0.03, x + 0.05 * side, 0.97, side * 0.57);
+  });
+}
+
+/** Figura togada de mármol en su pedestal: el Genio Andrógino. */
+function genio(s: Sculpture, mats: Materials): void {
+  const marble = mats.solid(0xe6e0d2, 0.55);
+  s.box(mats.surface('granite'), 1.5, 0.3, 1.5, 0, 0, 0);
+  s.box(mats.surface('granite'), 1.05, 1.5, 1.05, 0, 0.3, 0);
+  s.lathe(marble, [[0.36, 0], [0.3, 0.5], [0.24, 0.95], [0.3, 1.3], [0.12, 1.5]], 0, 1.8, 0, 18);
+  s.limb(marble, [-0.27, 3.05, 0], [-0.45, 2.6, 0.12], 0.09, 0.07);
+  s.limb(marble, [0.27, 3.05, 0], [0.42, 2.65, 0.2], 0.09, 0.07);
+  s.limb(marble, [0.42, 2.65, 0.2], [0.3, 2.95, 0.42], 0.07, 0.05);
+  s.add(new THREE.SphereGeometry(0.15, 16, 12), marble, 0, 3.43, 0).scale.set(0.9, 1.15, 1);
+}
+
+/** Leoncia, la vendedora de periódicos, en bronce y a ras de suelo. */
+function leoncia(s: Sculpture, mats: Materials): void {
+  const bronze = mats.solid(0x5a4a38, 0.45, 0.55);
+  s.box(mats.surface('granite'), 1.1, 0.12, 1.1, 0, 0, 0);
+  s.lathe(bronze, [[0.36, 0], [0.33, 0.4], [0.22, 0.85], [0.25, 1.2], [0.1, 1.36]], 0, 0.12, 0, 18);
+  s.add(new THREE.SphereGeometry(0.13, 16, 12), bronze, 0, 1.6, 0.02).scale.set(0.9, 1.12, 1);
+  s.add(new THREE.SphereGeometry(0.07, 10, 8), bronze, 0, 1.66, -0.14);
+  s.limb(bronze, [0.23, 1.26, 0], [0.42, 1.5, 0.18], 0.07, 0.05);
+  s.limb(bronze, [0.42, 1.5, 0.18], [0.36, 1.82, 0.26], 0.05, 0.04);
+  s.box(mats.solid(0x8a7a60, 0.5, 0.4), 0.3, 0.36, 0.03, 0.34, 1.8, 0.28);
+  s.limb(bronze, [-0.23, 1.26, 0], [-0.32, 0.98, 0.1], 0.07, 0.05);
+  s.limb(bronze, [-0.32, 0.98, 0.1], [-0.12, 0.95, 0.28], 0.05, 0.04);
+  s.box(mats.solid(0x8a7a60, 0.5, 0.4), 0.42, 0.14, 0.3, -0.18, 0.96, 0.24);
+}
+
+/** Cofrade con túnica y capirote, en bronce. */
+function nazareno(s: Sculpture, mats: Materials): void {
+  const bronze = mats.solid(0x44423c, 0.45, 0.55);
+  s.box(mats.surface('granite'), 1.5, 0.45, 1.5, 0, 0, 0);
+  s.lathe(bronze, [[0.42, 0], [0.34, 0.6], [0.27, 1.1], [0.29, 1.42], [0.17, 1.55], [0.17, 1.75], [0, 2.75]], 0, 0.45, 0, 18);
+  s.limb(bronze, [0.27, 1.8, 0], [0.45, 1.45, 0.25], 0.08, 0.06);
+  s.limb(bronze, [0.5, 0.45, 0.3], [0.5, 2.6, 0.3], 0.03, 0.03);
+  s.limb(bronze, [-0.27, 1.8, 0], [-0.2, 1.4, 0.28], 0.08, 0.06);
+}
+
+/** Pilar adosado: frontal de granito, caños y pilón con agua. */
+function pilar(s: Sculpture, mats: Materials): void {
+  const granite = mats.surface('granite');
+  s.box(granite, 2.8, 2.1, 0.5, 0, 0, -0.7);
+  s.box(granite, 3.1, 0.22, 0.7, 0, 2.1, -0.7);
+  s.box(granite, 0.9, 0.9, 0.4, 0, 2.32, -0.7);
+  for (const z of [-0.4, 0.8]) s.box(granite, 2.8, 0.62, 0.18, 0, 0, z);
+  for (const x of [-1.31, 1.31]) s.box(granite, 0.18, 0.62, 1.3, x, 0, 0.2);
+  s.box(water, 2.5, 0.05, 1.1, 0, 0.45, 0.2);
+  for (const x of [-0.6, 0.6]) {
+    s.limb(mats.solid(0x4b4a44, 0.4, 0.6), [x, 1.15, -0.45], [x, 1.15, -0.2], 0.04, 0.03);
+    jet(s, [x, 1.13, -0.2], [x, 0.48, 0.12], 0.08, 0.02);
+  }
+}
+
 const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number) => void> = {
-  cruz, estatua, busto, jinete, luminosa, templete, floristeria,
+  cruz, estatua, busto, jinete, luminosa, templete, floristeria, arco, letras, genio, leoncia, nazareno, pilar,
   cisnes: (s, mats, r) => tazas(s, mats, r, true),
   tritones: (s, mats, r) => tazas(s, mats, r, false),
 };
@@ -286,6 +403,15 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
   s.group.rotation.y = def.angle ?? 0;
   parent.add(s.group);
   switch (def.kind) {
+    case 'arco': {
+      const [c, n] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
+      return [-3.62, 3.62].map((off) => ({ poly: rectPolygon(def.x + c * off, def.z - n * off, 1.15, 2.2, def.angle), top: y + 8 }));
+    }
+    case 'letras': return [{ poly: rectPolygon(def.x, def.z, 8.6, 1.14, def.angle), top: y + 1.12 }];
+    case 'pilar': return [{ poly: rectPolygon(def.x, def.z, 2.9, 1.9, def.angle), top: y + 2.1 }];
+    case 'genio': return [{ poly: rectPolygon(def.x, def.z, 1.5, 1.5, def.angle), top: y + 3 }];
+    case 'leoncia': return [{ poly: rectPolygon(def.x, def.z, 1, 1, def.angle), top: y + 1.8 }];
+    case 'nazareno': return [{ poly: rectPolygon(def.x, def.z, 1.5, 1.5, def.angle), top: y + 3 }];
     case 'estatua': return [{ poly: rectPolygon(def.x, def.z, 3, 3.4, def.angle), top: y + 5 }];
     case 'busto': return [{ poly: rectPolygon(def.x, def.z, 1.6, 1.6, def.angle), top: y + 3 }];
     case 'jinete': return [{ poly: rectPolygon(def.x, def.z, 2.3, 4.3, def.angle), top: y + 5 }];

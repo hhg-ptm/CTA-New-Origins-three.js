@@ -202,8 +202,9 @@ function kindAt(surfaces: readonly SurfaceDef[], x: number, z: number): SurfaceK
 }
 
 function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
+  const blocks = zone.blocks.filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
   const blocked = (x: number, z: number): boolean =>
-    zone.blocks.some((b) => pointInPolygon(x, z, b.poly)) ||
+    blocks.some((b) => pointInPolygon(x, z, b.poly)) ||
     zone.steps.some((s) => Math.abs(x - s.x) < s.width / 2 + 0.3 && Math.abs(z - s.z) < s.length / 2 + 0.3) ||
     zone.buildings.some((b) => {
       const p = worldToLocal(b, x, z);
@@ -224,10 +225,10 @@ const MASK = 256;
 /** Muestras por lado en cada texel del borde de un pavimento, y texels de margen que miran al chunk vecino. */
 const FINE = 3;
 const MARGIN = 2;
-const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic'];
+const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble'];
 /** Canales de cada pavimento: R losas, G acera, B adoquín; R y B juntos, asfalto; R y G, el mosaico del paseo. */
 const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
-  soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0],
+  soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1],
 };
 
 /** Reparto de pavimentos del chunk. En A va el bordillo, o albero si no hay pavimento. Los bordes salen suavizados. */
@@ -254,7 +255,7 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
     if (j % 24 === 0) yield;
   }
   const kerbed = KINDS.map((kind) => isRoad(kind) || (zone.urban === true && kind === 'soil'));
-  const paved = KINDS.map((kind) => kind === 'slabs' || kind === 'paving' || kind === 'mosaic');
+  const paved = KINDS.map((kind) => kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble');
   const data = new Uint8Array(MASK * MASK * 4);
   const reach = MARGIN * FINE;
   for (let j = 0; j < MASK; j += 1) {

@@ -19,6 +19,7 @@ export type Surface =
   | 'concrete'
   | 'ceiling'
   | 'roofTile'
+  | 'oldRoof'
   | 'door'
   | 'metal'
   | 'dark';
@@ -34,6 +35,7 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
   concrete: { paint: 'granite', color: 0xe8e2d6, roughness: 0.92 },
   ceiling: { paint: 'grain', color: 0xe4dccb, roughness: 0.95 },
   roofTile: { paint: 'roof', color: 0x855039, roughness: 0.9 },
+  oldRoof: { paint: 'teja', color: 0xd9cfc4, roughness: 0.92 },
   door: { paint: 'timber', color: 0x7a4a2a, roughness: 0.6, relief: 0.7 },
   metal: { paint: 'grain', color: 0x6d7175, roughness: 0.42, metalness: 0.75, relief: 0.2 },
   dark: { paint: 'grain', color: 0x24262a, roughness: 0.9 },

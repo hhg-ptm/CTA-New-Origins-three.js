@@ -5,11 +5,12 @@ import { mergeStatic } from '../render/merge';
 import { mist } from '../render/mist';
 import { chunkCoordsAt, chunkKey, isHuge, middle, surfaceAt } from './chunks';
 import { edgeFrame, flatTint } from './flats';
+import { oldWall, pitched, pitchedRoof } from './oldtown';
 import { Quads } from './quads';
 import type { Terrain } from './terrain';
 import type { SurfaceKind, ZoneDef } from './zone';
 
-const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, soil: 0x65793f, sand: 0xb89a6a };
+const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, soil: 0x65793f, sand: 0xb89a6a };
 const CELL = 4;
 
 /**
@@ -33,12 +34,13 @@ export class Backdrop {
       const key = chunkKey(at.cx, at.cz);
       let quads = groups.get(key);
       if (!quads) groups.set(key, quads = new Quads());
-      const wall = mats.plasterTinted(def.flats ? flatTint(def.id) : def.tint);
+      const style = def.flats?.style;
+      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.flats ? flatTint(def.id) : def.tint);
       def.poly.forEach((_, i) => {
         const { origin, along, out, len } = edgeFrame(def.poly, i);
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
         const from = def.flats?.seen[i] ?? -1;
-        if (from < 0 || len < 4) return;
+        if (from < 0 || len < 4 || (style && style !== 'old' && style !== 'palace')) return;
         // Una banda oscura por planta: de lejos hace de ventanas.
         for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.pane(window, 0.6, len - 0.6, y, y + 1.3, 0.04);
       });
@@ -53,6 +55,10 @@ export class Backdrop {
     for (const def of zone.blocks) {
       if (isHuge(def.poly)) continue;
       const at = chunkCoordsAt(middle(def.poly).x, middle(def.poly).z);
+      if (def.flats?.style && pitched(def.flats.style)) {
+        pitchedRoof(this.far.get(chunkKey(at.cx, at.cz))!, mats, def.poly, def.poly, def.y1, oldWall(mats, def, def.flats.style));
+        continue;
+      }
       const shape = new THREE.Shape(def.poly.map((p) => new THREE.Vector2(p.x, -p.z)));
       const lid = new THREE.Mesh(new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, def.y1, 0), def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete'));
       this.far.get(chunkKey(at.cx, at.cz))!.add(lid);

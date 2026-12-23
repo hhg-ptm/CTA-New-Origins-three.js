@@ -16,12 +16,15 @@ ortográfica) ya no existe.
 4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
-   pendientes de su visto bueno.** Después, la Plaza Mayor.
+   pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
+   1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha, pendiente de su visto bueno.**
+   2. Ciudad Monumental, intramuros.
+   3. Los demás barrios (San Francisco, Margallo…) y, más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
 ## Qué hay
 
-- El juego arranca en Cánovas. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`: el taller y el
+- El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`: el taller y el
   concesionario solo están allí.
 - Zona inventada (`src/world/zones/prototipo.ts`) con 3 m de desnivel: placita alta, soportal,
   escalinata, muros de contención y, al sur, una plaza baja con bar, terraza, ultramarinos y
@@ -39,11 +42,24 @@ ortográfica) ya no existe.
   rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 
+### Ciudad, parte 1
+
+- De Cánovas a la Plaza Mayor sin cortes: unos 800 × 940 m, 2503 edificios y 495 tramos de calle (360 con coches).
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 4 s, con las fuentes ya descargadas).
+- Casco antiguo en `src/world/oldtown.ts`: tejados a dos aguas, balcones, rejas, miradores, soportales, bajos comerciales,
+  torres e iglesias. El umbral de cada puerta sigue la cuesta de su calle.
+- **Real:** trazado, huellas, plantas, relieve, línea de la muralla y sitio de los monumentos. **Inventado:** fachadas,
+  colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
+- Modelados a mano, simplificados: Ayuntamiento, torres, Arco de la Estrella, letras, Genio, Leoncia, Nazareno y pilar.
+  Solo el arco se hizo con fotos delante; los demás hay que contrastarlos con quien conozca la ciudad.
+- Intramuros hay casas, pero sin trabajar: es la parte 2.
+- Medido a 1600 × 900: 13,3 ms por fotograma (75 FPS) en la Plaza Mayor y junto a San Antón. Al conducir
+  deprisa hay tirones sueltos de 60–96 ms cuando se montan trozos nuevos.
+
 ### Cánovas
 
-- De Clara Campoamor y el Edificio Múltiples a la Cruz de los Caídos, a escala real: unos 340 × 560 m transitables,
-  379 edificios, 101 tramos de calle, 182 árboles, 161 bancos y 217 farolas.
-- `node tools/build_canovas.mjs` genera `src/world/zones/canovas.json` (unos 2 s; descarga las fuentes a `tools/cache/`):
+- De Clara Campoamor y el Edificio Múltiples a la Cruz de los Caídos, a escala real.
+- Fuentes (se descargan a `tools/cache/`):
   calles, jardines, pasos y filas de árboles de OpenStreetMap (© colaboradores, ODbL); huellas y alturas del Catastro;
   relieve MDT05 del IGN (CC BY 4.0). La atribución está en el menú, *Cómo se juega*. Encaja con la ortofoto del IGN.
 - **Real:** trazado y sentidos de las calles, jardines, huellas, número de plantas, relieve y sitio de los monumentos.
@@ -58,7 +74,7 @@ ortográfica) ya no existe.
 
 ### Semáforos y autobuses
 
-- Todo sale de los datos: `tools/build_canovas.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
+- Todo sale de los datos: `tools/build_ciudad.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
   para el resto del mapa. En Cánovas hay 21 cruces con semáforo, 16 pasos regulados, 9 paradas y 10 líneas reales.
 - `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
   cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
@@ -323,7 +339,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-179 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+189 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -334,7 +350,7 @@ En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fu
 - Faltan animaciones de salto y de arranque o frenada a pie.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- Los trozos de mapa ya visitados no se descargan: la memoria crece al recorrer todo Cánovas.
+- Los trozos de mapa ya visitados no se descargan: la memoria crece al recorrer la ciudad.
 - En Cánovas no se entra en los portales, y los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
@@ -350,4 +366,4 @@ En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fu
 - Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
 - `survivor.*` y sus herramientas antiguas ya no se usan; falta decidir si se borran.
 - `Espacio` salta, pero todavía no sirve para vallar.
-- El JS pesa unos 1560 kB (471 kB comprimido) y Vite avisa por pasar de 500 kB.
+- El JS pesa unos 2800 kB (830 kB comprimido), casi la mitad datos del mapa, y Vite avisa por pasar de 500 kB.

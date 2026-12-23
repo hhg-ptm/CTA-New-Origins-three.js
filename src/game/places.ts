@@ -146,7 +146,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     for (let x = x0; x < x1; x += STROLL_STEP) {
       const p = { x: x + rnd() * 1.4, z: z + rnd() * 1.4 };
       const kind = world.surfaceAt(p.x, p.z);
-      if ((kind === 'slabs' || kind === 'paving' || kind === 'mosaic') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0) && reach(p)) strolls.push(p);
+      if ((kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0) && reach(p)) strolls.push(p);
     }
     yield;
   }

@@ -42,6 +42,10 @@ export function gridFromFunction(
   return { x0, z0, cell, nx, nz, heights };
 }
 
+/** Lado de los cuadros del índice de escalinatas y holgura con la que se buscan. */
+const PATCH = 8;
+const PATCH_MARGIN = 3;
+
 /** Altura del suelo: malla del terreno más escalinatas exactas encima. */
 export class Terrain {
   readonly grid: TerrainGrid;
@@ -67,8 +71,25 @@ export class Terrain {
     return near * (1 - fv) + far * fv;
   }
 
+  /** Escalinatas que pueden tocar cada cuadro: se pregunta por ellas miles de veces por fotograma. */
+  private readonly near = new Map<number, readonly StepsDef[]>();
+
+  private stepsNear(x: number, z: number): readonly StepsDef[] {
+    const i = Math.floor(x / PATCH);
+    const j = Math.floor(z / PATCH);
+    const key = i * 65536 + j;
+    let list = this.near.get(key);
+    if (!list) {
+      const reach = PATCH * Math.SQRT1_2 + PATCH_MARGIN;
+      list = this.steps.filter((s) => Math.hypot(s.x - (i + 0.5) * PATCH, s.z - (j + 0.5) * PATCH) < reach + Math.hypot(s.width, s.length) / 2);
+      this.near.set(key, list);
+    }
+    return list;
+  }
+
+  /** `margin` no pasa de un par de metros. */
   stepsAt(x: number, z: number, margin = 0): StepsDef | null {
-    for (const s of this.steps) {
+    for (const s of this.stepsNear(x, z)) {
       const p = rotate(x - s.x, z - s.z, -s.angle);
       if (Math.abs(p.x) <= s.width / 2 + margin && Math.abs(p.z) <= s.length / 2 + margin) return s;
     }

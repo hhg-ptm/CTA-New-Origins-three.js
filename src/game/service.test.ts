@@ -9,7 +9,7 @@ import { PathGrid } from '../core/path';
 import { Materials } from '../render/materials';
 import { citizenLook } from '../render/citizens';
 import { World } from '../world/world';
-import { CANOVAS } from '../world/zones/canovas';
+import { CACERES } from '../world/zones/caceres';
 import { Crowd, type Presence } from './mind';
 import { NpcManager } from './npc';
 import { onShift, SERVICES, serviceOf, workerId, type Service } from './persona';
@@ -35,15 +35,15 @@ describe('De servicio y de calle', () => {
   it('cada uno trabaja en su horario y no se sienta ni charla de uniforme', () => {
     expect(onShift('cartero', 10)).toBe(true);
     expect(onShift('cartero', 20)).toBe(false);
-    const world = new World(new Materials(), CANOVAS);
+    const world = new World(new Materials(), CACERES);
     const at = { x: -10, z: -10 };
     world.updateChunks(at.x, at.z);
-    const grid = new PathGrid(world, CANOVAS.bounds);
+    const grid = new PathGrid(world, CACERES.bounds);
     const npcs = new NpcManager();
     const crowd = new Crowd(npcs, grid, { sees: () => true, punch: () => {}, calling: () => {}, reported: () => {} }, 3);
     const p: Presence = { x: 150, z: 200, floor: 0, speed: 0, weapon: 'none', aiming: false, dirX: 0, dirZ: 1, inCar: false, alive: true, hour: 11 };
-    crowd.setPlaces(findPlaces(CANOVAS, world, grid, at));
-    crowd.populate(CANOVAS.population, { ...p, ...at });
+    crowd.setPlaces(findPlaces(CACERES, world, grid, at));
+    crowd.populate(CACERES.population, { ...p, ...at });
     const seen = new Set<Service>();
     for (let i = 0; i < 1800; i += 1) {
       npcs.syncPopulation(world.npcSpawns);

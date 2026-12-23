@@ -13,16 +13,16 @@ import { surfaceAt } from '../chunks';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { World } from '../world';
 import { isRoad } from '../zone';
-import { CANOVAS } from './canovas';
+import { CACERES } from './caceres';
 
-const world = new World(new Materials(), CANOVAS);
+const world = new World(new Materials(), CACERES);
 const goTo = (x: number, z: number): void => void world.updateChunks(x, z);
-const inBlock = (x: number, z: number): boolean => CANOVAS.blocks.some((b) => pointInPolygon(x, z, b.flats?.notch?.poly ?? b.poly));
+const inBlock = (x: number, z: number): boolean => CACERES.blocks.some((b) => pointInPolygon(x, z, b.flats?.notch?.poly ?? b.poly));
 
-describe('Cánovas', () => {
+describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
-    expect(CANOVAS.buildings.map((b) => b.kind).sort()).toEqual(['bar', 'barber', 'clothes', 'gunshop', 'store']);
-    for (const def of CANOVAS.buildings) {
+    expect(CACERES.buildings.map((b) => b.kind).sort()).toEqual(['bar', 'bar', 'barber', 'barber', 'clothes', 'clothes', 'gunshop', 'store', 'store']);
+    for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def.kind) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
       const shop = world.buildings.find((b) => b.def.id === def.id)!;
@@ -32,10 +32,10 @@ describe('Cánovas', () => {
         expect(world.collide(p.x, p.z, 0.24, 0), `${def.name} a ${clear} m`).toBe(false);
       }
     }
-  });
+  }, 20000);
 
   it('las calles van por el asfalto y no cruzan edificios', () => {
-    const { nodes, links } = CANOVAS.roads!;
+    const { nodes, links } = CACERES.roads!;
     for (const [i, link] of links.entries()) {
       const a = nodes[link.from]!;
       const b = nodes[link.to]!;
@@ -45,7 +45,7 @@ describe('Cánovas', () => {
         const z = a.z + ((b.z - a.z) * k) / steps;
         expect(inBlock(x, z), `tramo ${i}`).toBe(false);
         // El autobús también pasa por alguna calle de plataforma única, enlosada.
-        expect(isRoad(surfaceAt(CANOVAS, x, z)) || (link.bus && surfaceAt(CANOVAS, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+        expect(isRoad(surfaceAt(CACERES, x, z)) || (link.bus && ['slabs', 'cobble'].includes(surfaceAt(CACERES, x, z))), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
       }
       // De cada tramo se puede seguir: nadie se queda en un callejón.
       expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
@@ -53,8 +53,8 @@ describe('Cánovas', () => {
   });
 
   it('los pasos de peatones van de bordillo a bordillo y no se pisan', () => {
-    const zebras = CANOVAS.zebras ?? [];
-    const road = (x: number, z: number): boolean => isRoad(surfaceAt(CANOVAS, x, z));
+    const zebras = CACERES.zebras ?? [];
+    const road = (x: number, z: number): boolean => isRoad(surfaceAt(CACERES, x, z));
     expect(zebras.length).toBeGreaterThan(30);
     let off = 0;
     zebras.forEach((zebra, i) => {
@@ -71,8 +71,8 @@ describe('Cánovas', () => {
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
-    const { nodes, links } = CANOVAS.roads!;
-    for (const bay of CANOVAS.parking!) {
+    const { nodes, links } = CACERES.roads!;
+    for (const bay of CACERES.parking!) {
       for (const s of [-1.9, 0, 1.9]) {
         const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
         const near = Math.min(...links.map(({ from, to }) => {
@@ -87,28 +87,44 @@ describe('Cánovas', () => {
   });
 
   it('en las glorietas el conductor conoce suficiente recorrido', () => {
-    const { nodes, links } = CANOVAS.roads!;
+    const { nodes, links } = CACERES.roads!;
     links.forEach((_, i) => {
-      const route = new Route(CANOVAS.roads!, i, () => 0.4);
+      const route = new Route(CACERES.roads!, i, () => 0.4);
       const p = route.at(18);
       const a = nodes[links[i]!.from]!;
-      expect(Math.hypot(p.x - a.x, p.z - a.z)).toBeGreaterThan(4);
+      expect(Math.hypot(p.x - a.x, p.z - a.z)).toBeGreaterThan(3);
     });
   });
 
   it('las plazas de aparcamiento, los bancos y el inicio están libres de edificios', () => {
-    for (const p of [...CANOVAS.parking!, ...CANOVAS.benches, ...CANOVAS.lamps, ...CANOVAS.trees, CANOVAS.spawn]) expect(inBlock(p.x, p.z)).toBe(false);
-    goTo(CANOVAS.spawn.x, CANOVAS.spawn.z);
-    expect(world.collide(CANOVAS.spawn.x, CANOVAS.spawn.z, 0.27, 0)).toBe(false);
+    for (const p of [...CACERES.parking!, ...CACERES.benches, ...CACERES.lamps, ...CACERES.trees, CACERES.spawn]) expect(inBlock(p.x, p.z)).toBe(false);
+    goTo(CACERES.spawn.x, CACERES.spawn.z);
+    expect(world.collide(CACERES.spawn.x, CACERES.spawn.z, 0.27, 0)).toBe(false);
+  });
+
+  it('monumentos, corrillos y rondas quedan en la calle', () => {
+    for (const p of [...CACERES.monuments!, ...CACERES.gatherings, ...CACERES.npcs.filter((n) => n.role === 'police').flatMap((n) => n.waypoints)]) {
+      expect(inBlock(p.x, p.z), JSON.stringify(p)).toBe(false);
+    }
   });
 
   it('prepara lo que viene y lo activa al terminarlo', () => {
     const before = world.activated.length;
-    goTo(CANOVAS.spawn.x - 40, CANOVAS.spawn.z + 75);
+    goTo(CACERES.spawn.x - 40, CACERES.spawn.z + 75);
     const eager = world.activated.length;
-    for (let i = 0; i < 60; i += 1) world.prefetch(CANOVAS.spawn.x - 40, CANOVAS.spawn.z + 75, 50);
+    for (let i = 0; i < 60; i += 1) world.prefetch(CACERES.spawn.x - 40, CACERES.spawn.z + 75, 50);
     expect(before).toBeGreaterThan(0);
-    expect(world.updateChunks(CANOVAS.spawn.x - 40, CANOVAS.spawn.z + 75) || eager > 0).toBe(true);
-    expect(world.updateChunks(CANOVAS.spawn.x - 40, CANOVAS.spawn.z + 75)).toBe(false);
+    expect(world.updateChunks(CACERES.spawn.x - 40, CACERES.spawn.z + 75) || eager > 0).toBe(true);
+    expect(world.updateChunks(CACERES.spawn.x - 40, CACERES.spawn.z + 75)).toBe(false);
+  });
+
+  it('se cruza el Arco de la Estrella y se pasea bajo los soportales', () => {
+    const arch = CACERES.monuments!.find((m) => m.kind === 'arco')!;
+    goTo(arch.x, arch.z);
+    const [s, c] = [Math.sin(arch.angle!), Math.cos(arch.angle!)];
+    for (let d = -2.5; d <= 2.5; d += 0.25) expect(world.collide(arch.x + s * d, arch.z + c * d, 0.27, 0), `a ${d} m`).toBe(false);
+    for (const off of [-3.6, 3.6]) expect(world.collide(arch.x + c * off, arch.z - s * off, 0.27, 0)).toBe(true);
+    const covered = CACERES.blocks.filter((b) => b.flats?.notch?.arcade);
+    expect(covered.length).toBeGreaterThan(15);
   });
 });

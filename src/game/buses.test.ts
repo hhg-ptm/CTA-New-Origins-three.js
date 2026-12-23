@@ -11,7 +11,7 @@ import { surfaceAt } from '../world/chunks';
 import { signalsOf } from '../world/signalPosts';
 import { World } from '../world/world';
 import { isRoad } from '../world/zone';
-import { CANOVAS } from '../world/zones/canovas';
+import { CACERES } from '../world/zones/caceres';
 import { Buses, busesAt, type Bus } from './buses';
 import type { NpcAgent } from './npc';
 import { serviceOf } from './persona';
@@ -20,21 +20,21 @@ import type { Vehicle } from './vehicle';
 
 const DT = 1 / 30;
 const mats = new Materials();
-const world = new World(mats, CANOVAS);
+const world = new World(mats, CACERES);
 const player = { x: 0, z: 0, onFoot: false, aiming: false, dirX: 0, dirZ: 1 };
 
 function line(ref: string, path: number, s = 0) {
   let fleet: Vehicle[] = [];
   const log = { alighted: [] as NpcAgent[], opened: [] as number[] };
-  const traffic: Traffic = new Traffic(0, CANOVAS.roads, world, () => fleet, { honk: () => {}, bail: () => {}, struck: () => {}, crashed: () => {}, hidden: () => true, renew: () => {} });
-  const signals = new Signals(signalsOf(CANOVAS).plan);
+  const traffic: Traffic = new Traffic(0, CACERES.roads, world, () => fleet, { honk: () => {}, bail: () => {}, struck: () => {}, crashed: () => {}, hidden: () => true, renew: () => {} });
+  const signals = new Signals(signalsOf(CACERES).plan);
   traffic.signals = signals;
-  const buses = new Buses(1, CANOVAS.roads, CANOVAS.buses!, traffic, world, mats, {
+  const buses = new Buses(1, CACERES.roads, CACERES.buses!, traffic, world, mats, {
     hidden: () => false, struck: () => {}, honk: () => {}, stranger: () => 7, gone: () => {}, dropped: () => {},
     opened: (stop) => { log.opened.push(stop); return 0; },
     alight: (a) => { log.alighted.push(a); },
   });
-  buses.launch(0, CANOVAS.buses!.lines.find((l) => l.ref === ref)!, path, s);
+  buses.launch(0, CACERES.buses!.lines.find((l) => l.ref === ref)!, path, s);
   const { bus, t } = buses.fleet[0]!;
   const run = (seconds: number, each?: (bus: Bus) => void): void => {
     for (let time = 0; time < seconds && t.out; time += DT) {
@@ -58,7 +58,7 @@ describe('líneas de autobús', () => {
         let n = 0;
         run(400, (b) => {
           if (b.stage === 'dwell') {
-            const stop = CANOVAS.buses!.stops[b.halts[b.next]!.stop]!;
+            const stop = CACERES.buses!.stops[b.halts[b.next]!.stop]!;
             const door = b.toWorld({ x: -1.27, z: 4.75 });
             // La puerta queda junto al poste.
             expect(Math.hypot(door.x - stop.x, door.z - stop.z), stop.name).toBeLessThan(2.2);
@@ -66,7 +66,7 @@ describe('líneas de autobús', () => {
           for (const z of [-5.5, -2.9, 2.9, 5.5]) {
             const p = b.toWorld({ x: 0, z });
             n += 1;
-            if (Math.abs(p.x) < 95 && p.z < 210 && !isRoad(surfaceAt(CANOVAS, p.x, p.z))) off += 1;
+            if (Math.abs(p.x) < 95 && p.z < 210 && !isRoad(surfaceAt(CACERES, p.x, p.z))) off += 1;
           }
         });
         expect(log.opened, `${ref}/${path}`).toEqual(due);
