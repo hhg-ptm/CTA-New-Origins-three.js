@@ -32,12 +32,17 @@ ortográfica) ya no existe.
 - Armas, armería, dinero (€) y policía se conservan. Sin supervivencia.
 - `O` (primera y tercera persona) está desactivada con `GROUND_VIEWS` en
   `src/config.ts`; volverá con el detalle a ras de suelo.
+- Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
+  lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
+  La foto, `public/portada.webp`, es una escena hecha con los gráficos del juego: las letras del mirador de la Montaña y
+  Cáceres detrás, con las huellas de OpenStreetMap y el relieve del IGN (las alturas de los edificios son estimadas). Para
+  rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 
 ### Cánovas
 
 - De Clara Campoamor y el Edificio Múltiples a la Cruz de los Caídos, a escala real: unos 340 × 560 m transitables,
-  379 edificios, 101 tramos de calle, 187 árboles, 161 bancos y 220 farolas.
+  379 edificios, 101 tramos de calle, 182 árboles, 161 bancos y 217 farolas.
 - `node tools/build_canovas.mjs` genera `src/world/zones/canovas.json` (unos 2 s; descarga las fuentes a `tools/cache/`):
   calles, jardines, pasos y filas de árboles de OpenStreetMap (© colaboradores, ODbL); huellas y alturas del Catastro;
   relieve MDT05 del IGN (CC BY 4.0). La atribución está en el menú, *Cómo se juega*. Encaja con la ortofoto del IGN.
@@ -54,14 +59,23 @@ ortográfica) ya no existe.
 ### Semáforos y autobuses
 
 - Todo sale de los datos: `tools/build_canovas.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
-  para el resto del mapa. En Cánovas hay 21 cruces con semáforo, 18 pasos regulados, 9 paradas y 10 líneas reales.
+  para el resto del mapa. En Cánovas hay 21 cruces con semáforo, 16 pasos regulados, 9 paradas y 10 líneas reales.
 - `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
   cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
 - La gente cruza por los pasos: se mueve por aceras unidas entre sí (`PathGrid.wards`) y solo a veces por donde no debe.
-- Autobuses (`src/game/buses.ts`, `src/render/busModel.ts`): recorren su línea, paran, abren, suben y bajan viajeros. De
-  noche no hay. Librea y rótulos propios, sin marca de la empresa real. Los horarios y la frecuencia son inventados.
+- Autobuses (`src/game/buses.ts`, `src/render/busModel.ts`): recorren su línea, paran, abren, suben y bajan viajeros. El
+  servicio acaba a las 23:00 (`src/game/timetable.ts`): los que quedan dejan al pasaje en la siguiente parada y se retiran. Librea y rótulos propios, sin marca de la empresa real. Los horarios y la frecuencia son inventados.
 - El jugador sube con `F` en una parada (1 €), pide parada con `F` y baja en la siguiente. Donde se acaba el mapa,
   se acaba la línea.
+- También se roban: `X` en la parada, o `F` si está parado en la calle. Se saca al conductor, y el pasaje se asusta, avisa a la
+  policía y escapa por las puertas (`B` las abre y las cierra; rodando se cierran solas). Quien queda dentro sigue gritando.
+- En la parada se habla de lo que pasa de verdad (`src/game/stopTalk.ts`): cuánto falta para el próximo, el que se acaba
+  de escapar y la hora del último. Con `H` se pregunta.
+- **Pendiente:** que a las 23:00 los autobuses se vayan a las cocheras de Vectalia con «FS» (fuera de servicio) en el rótulo,
+  en vez de la línea. Hace falta tener esa parte del mapa.
+- Los pasos de peatones van de bordillo a bordillo, sin repetirse ni pisar plazas; las paradas llevan su dársena amarilla.
+- Quien lleva mochila se la quita antes de sentarse, la deja junto a los pies y se la pone al levantarse
+  (`src/core/packing.ts`, `src/game/rucksack.ts`). En el autobús la lleva en el regazo.
 - Uniforme solo de servicio (`SERVICES` en `src/game/persona.ts`): barrendero, cartero, obrero, camarero y conductor
   trabajan en su horario y no pasean ni se sientan. Fuera de él, visten de calle.
 

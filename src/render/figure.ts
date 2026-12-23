@@ -90,11 +90,13 @@ function bake(mesh: THREE.Mesh, toHolder: THREE.Matrix4, bones: readonly THREE.B
   out.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
 
   const tint = mesh.userData.tint === undefined ? material.color : new THREE.Color(mesh.userData.tint as number);
+  const shade = attributes.color;
   const color = new Float32Array(count * 3);
   // Aspereza, si lleva dibujo, qué parte es y cuánta piel asoma.
   const trait = new Uint8Array(count * 4);
   for (let i = 0; i < count; i += 1) {
     tint.toArray(color, i * 3);
+    if (shade) for (let k = 0; k < 3; k += 1) color[i * 3 + k]! *= shade.getComponent(i, k);
     trait.set([material.roughness * 255, material.map ? 255 : 0, (mesh.userData.part as number | undefined) ?? PART.plain, (attributes.bare?.getX(i) ?? 0) * 255], i * 4);
   }
   out.setAttribute('color', new THREE.BufferAttribute(color, 3));

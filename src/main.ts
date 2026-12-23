@@ -2,6 +2,7 @@ import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import './style.css';
+import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
@@ -41,7 +42,8 @@ import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
 import { Traffic, type PlayerBody } from './game/traffic';
-import { Buses, FARE, type Bus } from './game/buses';
+import { Bus, Buses } from './game/buses';
+import { FARE } from './game/timetable';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
@@ -114,6 +116,10 @@ ui.append(hud.root, debugPanel);
 const reticle = new Reticle(element('reticle'));
 
 // ------------------------------------------------------------------ renderer
+
+/** Se cumple cuando han llegado los modelos; también si alguno falla, para no esperar para siempre. */
+const modelsReady = new Promise<void>((resolve) => { THREE.DefaultLoadingManager.onLoad = resolve; });
+THREE.DefaultLoadingManager.onProgress = (_url, done, total) => loading.show('Llegan los vecinos y los coches…', 0.4 + 0.3 * (done / total));
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -425,6 +431,15 @@ const buses = new Buses(2, world.zone.roads, world.zone.buses ?? { stops: [], li
   alight: (a, _at, face) => crowd.dropped(a, face),
   stranger: () => crowd.stranger(),
   gone: () => {},
+  fled: (a, face) => crowd.escaped(a, face, player.position.x, player.position.z),
+  called(bus) {
+    if (crime.wantedLevel > 0) force.tip(bus.x, bus.z);
+    else commit('theft', bus.x, bus.z, 20);
+  },
+  retired(bus) {
+    if (vehicle === bus) vehicle = homeCar;
+    Object.assign(careOf(bus), { smoke: 0, stolen: false, shot: false });
+  },
   doors: (bus, open) => sound.play(open ? 'doorOpen' : 'doorShut', bus, { gain: 0.5, rate: 0.8, reach: 18 }),
   dropped(at) {
     myBus = null;
@@ -834,7 +849,7 @@ function shootCar(car: Vehicle, damage: number): boolean {
 const carSpot = new THREE.Vector3();
 function updateCarState(car: Vehicle, dt: number): void {
   const care = careOf(car);
-  const onEngine = (): THREE.Vector3 => car.root.localToWorld(carSpot.set((Math.random() - 0.5) * 0.7, 0.92, 1.1 + Math.random() * 0.5));
+  const onEngine = (): THREE.Vector3 => car.root.localToWorld(carSpot.set((Math.random() - 0.5) * 0.7, 0.92, (car.kind === 'bus' ? -5.9 : 1.1) + Math.random() * 0.5));
   care.smoke -= dt;
   if (car.wrecked) {
     care.wreck += dt;
@@ -925,7 +940,7 @@ function crashCar(car: Vehicle, mine: boolean): void {
   crumple(car, car.crashX, car.crashZ, -way);
   if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
   car.root.updateWorldMatrix(true, false);
-  const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * 2.3));
+  const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * (car.kind === 'bus' ? car.bulk.nose + 0.3 : 2.3)));
   const other = fleet.find((c) => c !== car && c.collides(at.x, at.z, 0.35));
   if (!other) return;
   other.root.updateWorldMatrix(true, false);
@@ -1164,6 +1179,7 @@ const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
 crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
 crowd.garage = traffic;
+crowd.timetable = (stop) => buses.news(stop);
 if (signalPlan.crossings.length > 0) crowd.signals = signals;
 const gatherView = new GatherView((x, z) => world.groundAt(x, z));
 scene.add(gatherView.mesh);
@@ -1738,8 +1754,8 @@ function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: V
     const mechanic = npcs.agents.find((a) => a.id === clerk);
     const inBay = (car: Vehicle): boolean => Math.hypot(car.x - bay.x, car.z - bay.z) < BAY_REACH;
     if (vehicle.occupied) {
-      if (inBay(vehicle) && Math.abs(vehicle.speed) < 0.35) return { clerk: mechanic, car: vehicle };
-    } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2) return { clerk: mechanic, car: fleet.find((car) => inBay(car) && !traffic.driverOf(car)) ?? null };
+      if (vehicle.kind !== 'bus' && inBay(vehicle) && Math.abs(vehicle.speed) < 0.35) return { clerk: mechanic, car: vehicle };
+    } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2) return { clerk: mechanic, car: fleet.find((car) => car.kind !== 'bus' && inBay(car) && !traffic.driverOf(car)) ?? null };
   }
   return null;
 }
@@ -1906,6 +1922,12 @@ function steal(): void {
   const { x, z } = player.position;
   if (crowd.nab(presence)) {
     player.attack(0.4);
+    return;
+  }
+  // Parado en su parada: subir es pagar, y esto es llevárselo.
+  const bus = busAtHand(x, z);
+  if (bus && !crowd.mark(presence, true)) {
+    boardCar(bus);
     return;
   }
   if (crowd.clerkAt(presence)) {
@@ -2233,7 +2255,7 @@ function carAtHand(px: number, pz: number): Vehicle | null {
   let best: Vehicle | null = null;
   let closest = 3.4;
   for (const car of fleet) {
-    const dist = Math.hypot(car.x - px, car.z - pz);
+    const dist = car.entryGap(px, pz);
     const driven = traffic.driverOf(car) !== null;
     if (dist >= closest || !car.canEnter(px, pz) || player.floor !== 0 || (driven && Math.abs(car.speed) > 2.5)) continue;
     best = car;
@@ -2304,6 +2326,7 @@ function updateRide(dt: number): void {
   ride.t += dt;
   if (ride.stage !== 'out') {
     traffic.detain(car);
+    if (car instanceof Bus) car.held = 0.4;
     if (car.wrecked || car.fuse >= 0 || downFor >= 0) {
       cancelRide();
       return;
@@ -2351,6 +2374,11 @@ function updateRide(dt: number): void {
       if (!traffic.evict(car, true)) {
         cancelRide();
         return;
+      }
+      if (car instanceof Bus) {
+        const inside = car.riders.length;
+        buses.seize(car);
+        if (inside > 0) notify(`Van ${inside} dentro. Con las puertas abiertas saldrán corriendo.`, 4200);
       }
       car.speed = 0;
       if (side) car.openDoor(side === 'right', HAUL_S + 0.75);
@@ -2405,7 +2433,11 @@ function toggleVehicle(): void {
     return;
   }
   const car = carAtHand(player.position.x, player.position.z);
-  if (!car) return;
+  if (car) boardCar(car);
+}
+
+/** Va hasta la puerta de un coche y se sube. */
+function boardCar(car: Vehicle): void {
   const door = car.doorway(traffic.around(car));
   if (!door) {
     notify('No hay sitio para abrir la puerta.', 2000);
@@ -2444,6 +2476,7 @@ const PRESS: Partial<Record<Action, () => void>> = {
     if (downFor >= 0) return;
     if (!vehicle.occupied) crowd.provoked(presence);
     else if (vehicle.kind === 'patrol') vehicle.beacons = !vehicle.beacons;
+    else if (vehicle instanceof Bus && Math.abs(vehicle.speed) < 0.5) buses.toggleDoors(vehicle);
   },
   reload: startReload,
   wheel: openWheel,
@@ -2805,7 +2838,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.fallen) return [];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
-    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(vehicle.kind === 'patrol' ? [key('provoke', 'Sirena')] : [])];
+    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(vehicle.kind === 'patrol' ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
   }
   if (myBus) {
     const next = buses.nextStop(myBus);
@@ -2823,7 +2856,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
   else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
   else if (garage) list.push(key('use', garage.car ? 'Arreglar o tunear el coche' : 'Hablar con el mecánico'));
-  else if (bus) list.push(key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`));
+  else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (car) {
     const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || car.kind === 'patrol'));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
@@ -2874,7 +2907,6 @@ function firstSteps(): void {
   window.setTimeout(() => card.classList.add('gone'), 14000);
   window.setTimeout(() => card.remove(), 14600);
 }
-firstSteps();
 
 // --------------------------------------------------------------- redimension
 
@@ -2891,6 +2923,8 @@ interface CtaApi {
   project(x: number, y: number, z: number): [number, number];
   /** Coloca a un vecino con un gesto y un carácter; `faceDeg` 0 mira a +Z. */
   stage(id: number, x: number, z: number, faceDeg: number, gesture?: NpcAgent['gesture'], traits?: Partial<Traits>, seconds?: number): void;
+  /** El vecino tal cual, para retocarlo a mano en las pruebas. */
+  agent(id: number): NpcAgent | undefined;
   bench(frames?: number): number;
   /** Mide fotogramas reales: lógica, dibujo y gráfica por separado. */
   profile(frames?: number): Promise<Profile>;
@@ -2998,6 +3032,7 @@ const api: CtaApi = {
     const agent = npcs.agents.find((a) => a.id === id);
     if (agent) crowd.stage(agent, x, z, THREE.MathUtils.degToRad(faceDeg), gesture, traits, seconds);
   },
+  agent: (id) => npcs.agents.find((a) => a.id === id),
   project(x: number, y: number, z: number): [number, number] {
     const v = new THREE.Vector3(x, y, z).project(iso.camera);
     return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];
@@ -3204,4 +3239,25 @@ const api: CtaApi = {
 };
 (window as unknown as { __cta: CtaApi }).__cta = api;
 
-requestAnimationFrame(frame);
+/** Lo prepara todo con la pantalla de carga puesta y, cuando ya se ve la calle, la quita. */
+async function start(): Promise<void> {
+  const breathe = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
+  // Con la conexión atascada se empieza igual: los modelos entran cuando lleguen.
+  await Promise.race([modelsReady, new Promise((resolve) => { setTimeout(resolve, 30000); })]);
+  loading.show('Montando las calles…', 0.75);
+  while (!world.prefetch(player.position.x, player.position.z, 40)) await breathe();
+  loading.show('Encendiendo las luces…', 0.88);
+  await breathe();
+  step(1 / 60, performance.now());
+  // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
+  await Promise.race([renderer.compileAsync(scene, activeCamera()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
+  loading.show('Listo', 1);
+  await breathe();
+  draw();
+  await breathe();
+  clock.last = performance.now();
+  requestAnimationFrame(frame);
+  loading.done();
+  firstSteps();
+}
+export const started = start();

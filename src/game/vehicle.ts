@@ -33,15 +33,17 @@ const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(
 const toward = (value: number, target: number, step: number): number => value + clamp(target - value, -step, step);
 
 /** Giro que admite la dirección a esa velocidad sin pasarse de agarre. */
-export function steerLimit(speed: number, grip = 1): number {
-  return Math.min(MAX_STEER, Math.atan((GRIP * grip * WHEELBASE) / Math.max(speed * speed, 0.01)));
+export function steerLimit(speed: number, grip = 1, base = WHEELBASE): number {
+  return Math.min(MAX_STEER, Math.atan((GRIP * grip * base) / Math.max(speed * speed, 0.01)));
 }
 
 /** Cajas de la carrocería y de la cabina, para saber a qué parte se apunta. */
-const hullOf = ({ lift, cabin }: CarModel): readonly THREE.Box3[] => [
+const hullOf = ({ lift, cabin }: CarModel, { nose, half }: CarBulk): readonly THREE.Box3[] => (nose > 4 ? [
+  new THREE.Box3(new THREE.Vector3(-half, 0.25, -nose), new THREE.Vector3(half, cabin.top, nose)),
+] : [
   new THREE.Box3(new THREE.Vector3(-0.84, 0.08, -2), new THREE.Vector3(0.84, 0.92 + lift, 2)),
   new THREE.Box3(new THREE.Vector3(-cabin.half, 0.92 + lift, cabin.back), new THREE.Vector3(cabin.half, cabin.top, cabin.front)),
-];
+]);
 
 let glowMap: THREE.Texture | null = null;
 /** Mancha de luz que se difumina hacia los bordes. */
@@ -140,7 +142,7 @@ export class Vehicle {
     this.model = CAR_MODELS[kind];
     this.bulk = bulkOf(kind);
     this.seat = new THREE.Vector3(0.34, -0.42 + this.model.lift, -0.16);
-    this.hull = hullOf(this.model);
+    this.hull = hullOf(this.model, this.bulk);
     this.x = at.x;
     this.z = at.z;
     this.heading = at.heading;
@@ -372,6 +374,16 @@ export class Vehicle {
     return !this.wrecked && this.fuse < 0 && Math.hypot(this.x - x, this.z - z) <= 4.2;
   }
 
+  /** Metros desde un punto hasta donde se sube. */
+  entryGap(x: number, z: number): number {
+    return Math.hypot(this.x - x, this.z - z);
+  }
+
+  /** A qué altura del coche queda la puerta del conductor. */
+  get doorAhead(): number {
+    return 0;
+  }
+
   /** Más allá de esto, a su centro, no toca a nadie. */
   get reach(): number {
     return this.bulk.nose + 0.55;
@@ -453,13 +465,14 @@ export class Vehicle {
     const sin = Math.sin(heading);
     const cos = Math.cos(heading);
     const ground = world.groundAt(this.x, this.z);
+    const nose = this.kind === 'bus' ? this.bulk.nose + 0.1 : 2.15;
     const hits = [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].filter((side) => {
-      const x = this.x + sin * way * 2.15 + cos * side;
-      const z = this.z + cos * way * 2.15 - sin * side;
+      const x = this.x + sin * way * nose + cos * side;
+      const z = this.z + cos * way * nose - sin * side;
       return world.collide(x, z, 0.12, 0) || Math.abs(world.groundAt(x, z) - ground) > MAX_STEP;
     });
     this.crashX = hits.length > 0 ? hits.reduce((n, v) => n + v, 0) / hits.length : 0;
-    this.crashZ = way * 1.9;
+    this.crashZ = way * (nose - 0.25);
   }
 
   exit(world: CollisionWorld): { x: number; z: number } | null {
@@ -517,17 +530,18 @@ export class Vehicle {
     // El volante tarda en girar y vuelve solo; a más velocidad, menos ángulo.
     // Una rueda delantera pinchada tira hacia su lado.
     const pull = ((this.flat[0] ? 1 : 0) - (this.flat[1] ? 1 : 0)) * 0.07;
-    const wanted = -input.steer * steerLimit(this.speed, this.grip) + pull;
+    const base = this.bulk.base;
+    const wanted = -input.steer * steerLimit(this.speed, this.grip, base) + pull;
     const returning = Math.abs(wanted) < Math.abs(this.steerAngle) || wanted * this.steerAngle < 0;
     this.steerAngle = toward(this.steerAngle, wanted, (returning ? 4 : 2.5) * stepDt);
 
     // Modelo de bicicleta: el eje trasero sigue al coche y el morro va donde
     // apuntan las ruedas delanteras. Parado no gira.
-    const turn = (this.speed * Math.tan(this.steerAngle)) / WHEELBASE;
+    const turn = (this.speed * Math.tan(this.steerAngle)) / base;
     const middle = this.heading + (turn * stepDt) / 2;
     const heading = this.heading + turn * stepDt;
     const travel = this.speed * stepDt;
-    const half = WHEELBASE / 2;
+    const half = base / 2;
     const nx = this.x - Math.sin(this.heading) * half + Math.sin(middle) * travel + Math.sin(heading) * half;
     const nz = this.z - Math.cos(this.heading) * half + Math.cos(middle) * travel + Math.cos(heading) * half;
     if (!this.blocked(nx, nz, heading, world)) {

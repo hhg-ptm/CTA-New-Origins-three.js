@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Gesture } from '../core/gesture';
 import type { Materials } from '../render/materials';
+import { guitarBody, guitarStrap } from '../render/sewn';
 
 export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'cloth';
 
@@ -38,11 +39,17 @@ const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y
 const CANE = new THREE.CylinderGeometry(0.011, 0.009, 0.84, 7);
 const CROOK = new THREE.TorusGeometry(0.036, 0.011, 6, 10, Math.PI);
 
-const BOUT = new THREE.CylinderGeometry(0.175, 0.175, 0.085, 22);
-const WAIST = new THREE.CylinderGeometry(0.135, 0.135, 0.085, 20);
-const NECK = new THREE.BoxGeometry(0.045, 0.5, 0.025);
-const PEGS = new THREE.BoxGeometry(0.07, 0.13, 0.022);
-const HOLE = new THREE.CylinderGeometry(0.045, 0.045, 0.088, 16);
+const GUITAR = guitarBody(0.085);
+const SOUNDBOARD = guitarBody(0.012).scale(0.955, 0.945, 1);
+const HOLE = new THREE.CircleGeometry(0.04, 20);
+const ROSETTE = new THREE.RingGeometry(0.042, 0.052, 24);
+const NECK = new THREE.BoxGeometry(0.33, 0.042, 0.022);
+const FRETBOARD = new THREE.BoxGeometry(0.4, 0.044, 0.006);
+const HEADSTOCK = new THREE.BoxGeometry(0.12, 0.062, 0.016);
+const PEG = new THREE.CylinderGeometry(0.007, 0.007, 0.088, 6);
+const BRIDGE = new THREE.BoxGeometry(0.022, 0.1, 0.01);
+const STRINGS = new THREE.BoxGeometry(0.62, 0.0016, 0.0016);
+const STRAP = guitarStrap();
 const CANOPY = new THREE.ConeGeometry(0.09, 0.62, 9);
 const RAG = new THREE.BoxGeometry(0.15, 0.03, 0.12);
 
@@ -80,21 +87,28 @@ const PROPS: Record<PropName, PropDef> = {
     },
   },
   guitar: {
-    bone: 'TorsoPivot', at: [0.09, 1.04, -0.2], turn: [Math.PI / 2 - 0.12, 0, 0.08],
+    // La correa va en coordenadas del modelo y la guitarra, contra la barriga con el mástil en alto.
+    bone: 'TorsoPivot', at: [0, 0, 0],
     build(mats) {
+      const wood = mats.solid(0x9a5a2a, 0.35);
+      const top = mats.solid(0xd9a259, 0.35);
+      const dark = mats.solid(0x2c1b12, 0.5);
+      const steel = mats.solid(0xc9c4b4, 0.35);
+      const body = new THREE.Group();
+      // De frente a la persona, +Z es la tapa.
+      body.add(mesh(GUITAR, wood), mesh(SOUNDBOARD, top, 0, 0, 0.0375), mesh(ROSETTE, dark, -0.045, 0, 0.0442), mesh(HOLE, dark, -0.045, 0, 0.0441));
+      body.add(mesh(NECK, wood, -0.35, 0, 0.026), mesh(FRETBOARD, dark, -0.305, 0, 0.04), mesh(BRIDGE, dark, 0.095, 0, 0.046));
+      const head = mesh(HEADSTOCK, wood, -0.565, 0, 0.022);
+      head.rotation.y = -0.2;
+      body.add(head, ...[-0.53, -0.565, -0.6].map((x) => mesh(PEG, steel, x, 0, 0.02 - (x + 0.53) * -0.2)));
+      body.add(...[-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((i) => mesh(STRINGS, steel, -0.21, i * 0.0062, 0.0485)));
+      const along = new THREE.Vector3(Math.cos(0.33), -Math.sin(0.33), 0.16).normalize();
+      const face = new THREE.Vector3(0, 0.12, -1);
+      face.addScaledVector(along, -face.dot(along)).normalize();
+      body.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, face.clone().cross(along), face));
+      body.position.set(0.07, 1.03, -0.185);
       const group = new THREE.Group();
-      const lie = new THREE.Group();
-      const wood = mats.solid(0xb4733a, 0.35);
-      const dark = mats.solid(0x3a2416, 0.5);
-      // Tapa hacia delante y mástil hacia la izquierda.
-      lie.add(mesh(BOUT, wood, 0, 0, 0), mesh(WAIST, wood, -0.2, 0, 0), mesh(HOLE, dark, -0.09, -0.002, 0));
-      const neck = mesh(NECK, dark, -0.53, -0.045, 0);
-      neck.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-      const pegs = mesh(PEGS, wood, -0.82, -0.045, 0);
-      pegs.rotation.copy(neck.rotation);
-      lie.add(neck, pegs);
-      lie.rotation.y = -0.32;
-      group.add(lie);
+      group.add(body, mesh(STRAP, mats.solid(0x5a2f22, 0.8)));
       return group;
     },
   },

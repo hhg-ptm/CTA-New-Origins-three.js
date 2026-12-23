@@ -5,7 +5,7 @@ export type Gesture =
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
   | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella'
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
-  | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips';
+  | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips' | 'huddle';
 
 /** De la cara del muro al eje del cuerpo de quien se apoya en él. */
 export const LEAN_M = 0.2;
@@ -148,6 +148,17 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
         },
       };
     }
+    case 'huddle': {
+      // Sentado y encogido, con los brazos sobre la cabeza.
+      const shake = 0.03 * Math.sin(t * 21);
+      return {
+        drop: 0,
+        bones: {
+          TorsoPivot: [-0.5 + shake, 0, 0], HeadPivot: [-0.4, shake * 2, 0],
+          ArmLeft: [2.3, 0, -0.25], ArmRight: [2.3, 0, 0.25], ElbowLeft: [2.05 + shake, 0, 0], ElbowRight: [2.05 - shake, 0, 0],
+        },
+      };
+    }
     case 'kneel':
       return {
         drop: 0.4,
@@ -172,10 +183,14 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
     }
     case 'guitar': {
       const strum = Math.sin(t * 9.5);
+      // Cambia de acorde cada pocos compases.
+      const fret = 0.5 + 0.5 * Math.min(1, Math.max(-1, Math.sin(t * 1.2) * 5));
       return {
         drop: 0,
         bones: {
-          ArmLeft: [0.62 + 0.03 * slow, 0.12, 0.5], ElbowLeft: [1.72 + 0.04 * Math.sin(t * 2.4), 0, 0], ArmRight: [0.02, -0.75, -0.42], ElbowRight: [1.5 + 0.13 * strum, 0, 0],
+          // Una mano va y viene por el mástil; la otra barre las cuerdas. Van con la guitarra de `props.ts`.
+          ArmLeft: [-0.225 + 0.139 * fret, 0.059 - 0.367 * fret, 0.251 - 0.156 * fret], ElbowLeft: [1.7 - 0.1 * fret, 0, 0],
+          ArmRight: [-0.109 - 0.065 * strum, -0.978 + 0.071 * strum, -0.61 - 0.08 * strum], ElbowRight: [1.338 + 0.175 * strum, 0, 0],
           HeadPivot: [-0.2 + 0.05 * Math.sin(t * 4.7), 0.22, 0], TorsoPivot: [0.03, 0.05 * Math.sin(t * 2.4), 0.03 * Math.sin(t * 2.4)],
         },
       };
