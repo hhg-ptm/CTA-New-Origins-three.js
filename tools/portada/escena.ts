@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mulberry32 } from '../../src/core/rng';
-import { gesturePose } from '../../src/core/gesture';
 import { installGrade } from '../../src/render/grade';
 import { bakeMetricUv, Materials } from '../../src/render/materials';
 import { installMist, mistUniforms } from '../../src/render/mist';
@@ -336,16 +335,69 @@ const letterX = (i: number): number => (i - 3) * STEP + 0.35;
 // ------------------------------------------------------------------- persona
 
 const person = cloneSkinned((await new GLTFLoader().loadAsync('/CTA-New-Origins-three.js/models/person.glb')).scene);
-dressFigure(person, PLAYER_OUTFIT);
-const pose = gesturePose('sit', 0.4);
-Object.assign(pose.bones, {
-  // Relajado: las manos apoyadas en el canto y la cabeza hacia la ciudad.
-  TorsoPivot: [-0.09, 0, 0.02], HeadPivot: [0.06, 0.16, 0.02],
-  ArmLeft: [-0.3, 0, -0.24], ArmRight: [-0.3, 0, 0.24], ElbowLeft: [0.12, 0, 0], ElbowRight: [0.12, 0, 0],
-  KneeLeft: [-1.3, 0, 0], KneeRight: [-1.62, 0, 0],
-});
-for (const [name, angles] of Object.entries(pose.bones)) person.getObjectByName(name)?.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles)));
-person.position.set(letterX(5), SIDE - 0.73, -SIDE / 2 + 0.31);
+const HOODIE = 0xa23a3a;
+dressFigure(person, { ...PLAYER_OUTFIT, shirt: HOODIE, pants: 0x86a9d2, boots: 0xf4f0ea });
+const joint = (name: string): THREE.Object3D => person.getObjectByName(name)!;
+const spot = (name: string): THREE.Vector3 => joint(name).getWorldPosition(new THREE.Vector3());
+person.updateMatrixWorld(true);
+const rest = new Map(['Leg', 'Knee', 'Foot', 'Arm', 'Elbow'].flatMap((n) => [n + 'Left', n + 'Right']).map((n) => [n, joint(n).getWorldQuaternion(new THREE.Quaternion())]));
+const restDir = new Map([['Leg', 'Knee'], ['Knee', 'Foot'], ['Arm', 'Elbow']].flatMap(([a, b]) => ['Left', 'Right'].map((s) => [a! + s, spot(b! + s).sub(spot(a! + s)).normalize()] as const)));
+/** Hueso a lo largo de `dir` con el frente hacia `front`; en reposo cuelga y mira a −Z. */
+function aim(name: string, dir: THREE.Vector3, front: THREE.Vector3): void {
+  const frame = (d: THREE.Vector3, f: THREE.Vector3): THREE.Matrix4 => {
+    const y = d.clone().normalize();
+    const x = new THREE.Vector3().crossVectors(y, f).normalize();
+    return new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y));
+  };
+  const swing = frame(dir, front).multiply(frame(restDir.get(name) ?? restDir.get(name.replace('Elbow', 'Arm'))!, new THREE.Vector3(0, 0, -1)).invert());
+  const bone = joint(name);
+  const world = new THREE.Quaternion().setFromRotationMatrix(swing).multiply(rest.get(name)!);
+  bone.quaternion.copy(bone.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+  person.updateMatrixWorld(true);
+}
+/** Lleva el extremo a `to` con la articulación del medio hacia `pole`; `knee`, si dobla como una rodilla. */
+function reach(upper: string, lower: string, a: number, b: number, to: THREE.Vector3, pole: THREE.Vector3, knee: boolean): void {
+  const from = spot(upper);
+  const line = to.clone().sub(from);
+  const d = Math.min(line.length(), a + b - 0.002);
+  line.normalize();
+  const side = pole.clone().addScaledVector(line, -pole.dot(line)).normalize();
+  const along = (a * a - b * b + d * d) / (2 * d);
+  const mid = from.clone().addScaledVector(line, along).addScaledVector(side, Math.sqrt(Math.max(0, a * a - along * along)));
+  const front = side.multiplyScalar(knee ? 1 : -1);
+  aim(upper, mid.clone().sub(from), front);
+  aim(lower, from.clone().addScaledVector(line, d).sub(mid), front);
+}
+const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
+/** Altura del asiento con la figura en su sitio de reposo. */
+const SEAT = 0.78;
+joint('TorsoPivot').rotation.set(-0.2, 0, 0);
+joint('HeadPivot').rotation.set(0.12, -0.95, 0);
+person.updateMatrixWorld(true);
+// Una pierna recogida en el suelo y la otra con la rodilla en alto.
+reach('LegLeft', 'KneeLeft', 0.38, 0.38, at(0.04, SEAT + 0.07, -0.24), at(-1, 0.15, -0.9), true);
+reach('LegRight', 'KneeRight', 0.38, 0.38, at(0.13, SEAT + 0.11, -0.47), at(0, 1, 0), true);
+joint('FootRight').quaternion.copy(joint('KneeRight').getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rest.get('FootRight')!));
+// Un brazo descansa sobre la rodilla y el otro cae hasta el tobillo.
+reach('ArmRight', 'ElbowRight', 0.236, 0.235, at(0.1, 1.2, -0.42), at(1, 0.3, 0.3), false);
+reach('ArmLeft', 'ElbowLeft', 0.236, 0.235, at(0, SEAT + 0.2, -0.36), at(-1, 0, 0.5), false);
+{
+  // Capucha caída sobre la espalda.
+  const cloth = new THREE.MeshStandardMaterial({ color: HOODIE, roughness: 0.95 });
+  const hood = new THREE.Group();
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.032, 10, 24).rotateX(Math.PI / 2), cloth);
+  roll.position.set(0, 0.45, 0.015);
+  roll.rotation.x = 0.35;
+  const sack = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), cloth);
+  sack.scale.set(0.125, 0.105, 0.06);
+  sack.position.set(0, 0.395, 0.07);
+  sack.rotation.x = 0.2;
+  hood.add(roll, sack);
+  hood.traverse((m) => { m.castShadow = m.receiveShadow = true; });
+  joint('TorsoPivot').add(hood);
+}
+person.rotation.y = 62 * RAD;
+person.position.set(letterX(5) + 0.25, SIDE + 0.05 - SEAT, 0.12);
 person.traverse((node) => { node.frustumCulled = false; });
 scene.add(person);
 
