@@ -5,7 +5,7 @@ export type Gesture =
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
   | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'pick' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella'
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
-  | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips' | 'huddle';
+  | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips' | 'huddle' | 'hug';
 
 /** De la cara del muro al eje del cuerpo de quien se apoya en él. */
 export const LEAN_M = 0.2;
@@ -159,6 +159,14 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
         },
       };
     }
+    case 'hug':
+      return {
+        drop: 0,
+        bones: {
+          TorsoPivot: [-0.1, 0.06 * slow, 0], HeadPivot: [-0.08, 0.3, 0.12],
+          ArmLeft: [1.35, 0.1, -0.1], ArmRight: [1.05, -0.1, 0.1], ElbowLeft: [0.75 + 0.06 * slow, 0, 0], ElbowRight: [0.95 - 0.06 * slow, 0, 0],
+        },
+      };
     case 'kneel':
       return {
         drop: 0.4,

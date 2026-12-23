@@ -6,10 +6,11 @@ import { FACE, localToWorld } from '../world/building';
 import { waitingSpots } from '../world/busStops';
 import { blockColumns } from '../world/structures';
 import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
-import { flatBays } from '../world/flats';
-import { isRoad, type SurfaceKind, type ZoneDef } from '../world/zone';
+import { edgeFrame, flatBays } from '../world/flats';
+import { doorAlong } from '../world/locals';
+import { isRoad, type LocalDef, type SurfaceKind, type ZoneDef } from '../world/zone';
 
-export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home' | 'work' | 'stop';
+export type SpotKind = 'bench' | 'view' | 'lean' | 'sweep' | 'counter' | 'home' | 'work' | 'stop' | 'shop' | 'window';
 
 /** Sitio en el que la gente hace algo. */
 export interface Spot extends Vec2 {
@@ -22,6 +23,8 @@ export interface Spot extends Vec2 {
   /** Parada de autobús a la que pertenece, y si se espera sentado. */
   stop?: number;
   sit?: boolean;
+  /** Local al que se entra o cuyo escaparate se mira. */
+  local?: LocalDef;
 }
 
 export interface Landmark extends Vec2 {
@@ -118,6 +121,15 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   }
   for (const { id, poly, flats } of zone.blocks) {
     if (!near(poly[0]!, 30)) continue;
+    (flats?.locals ?? []).forEach((local, n) => {
+      const { origin, along, out } = edgeFrame(flats!.notch?.arcade ? flats!.notch.poly : poly, local.edge);
+      const at = (s: number, d: number): Vec2 => ({ x: origin.x + along.x * s + out.x * d, z: origin.z + along.z * s + out.z * d });
+      const face = Math.atan2(-out.x, -out.z);
+      const door = doorAlong(local);
+      add({ id: `shop-${id}-${n}`, kind: 'shop', face, local, ...at(door, 0.62) });
+      // El escaparate, al lado contrario de la puerta.
+      add({ id: `window-${id}-${n}`, kind: 'window', face, local, ...at(door < (local.a + local.b) / 2 ? local.b - 1.5 : local.a + 1.5, 0.95) });
+    });
     const mid = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
     poly.forEach((a, edge) => {
       if (flats && (flats.seen[edge] !== 0 || flats.notch?.edge === edge)) return;

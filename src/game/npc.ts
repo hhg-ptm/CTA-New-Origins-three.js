@@ -76,7 +76,11 @@ export interface NpcAgent {
   /** Lo ha golpeado un coche que no lleva el jugador. */
   accident?: boolean;
   /** Sitio exacto, sin choques (sentado en un banco). */
-  pin?: { x: number; z: number } | undefined;
+  pin?: { x: number; z: number; /** Cota, si no pisa la calle. */ y?: number } | undefined;
+  /** Pasea un perro: el número decide cuál. */
+  dog?: number | undefined;
+  /** Dónde está el perro si no va a su lado: atado a una puerta o a la fuga. */
+  dogAt?: { x: number; z: number; loose: boolean } | undefined;
   /** Empujón pendiente de un tropiezo. */
   nudge?: { x: number; z: number } | undefined;
   /** Se ha ido a casa: no está en la calle. */
@@ -280,7 +284,7 @@ export class NpcManager {
     for (const a of this.agents) {
       if (!a.active) continue;
       this.fly(a, dt, world);
-      a.y = world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? 0);
+      a.y = a.pin?.y ?? world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? 0);
       if (!a.alive) {
         a.dead += dt;
         const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;
@@ -393,6 +397,7 @@ export class NpcManager {
       if (o === a || !o.active || !o.alive || o.floor !== a.floor || o.down > 0) continue;
       const dx = a.x - o.x;
       const dz = a.z - o.z;
+      if (dx > 0.6 || dx < -0.6 || dz > 0.6 || dz < -0.6) continue;
       const dist = Math.hypot(dx, dz);
       if (dist > 0.6 || dist < 1e-4) continue;
       const push = Math.min(0.6 - dist, 1.2 * dt);

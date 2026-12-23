@@ -1,6 +1,7 @@
 import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import { LINES, type LineKind } from './lines';
+import { NATURES } from './life';
 import type { Act, Mind } from './mind';
 import type { NpcAgent } from './npc';
 import { SCENE_LINES } from './scenes';
@@ -22,6 +23,7 @@ const LINE_MOOD: Partial<Record<LineKind, Mood>> = {
 const SCENE_MOOD: Record<keyof typeof SCENE_LINES, Mood | undefined> = {
   sing: 'drunk', tipsy: 'drunk', mate: 'drunk', tut: 'annoyed', insults: 'angry', onlookers: 'worried', pry: 'focus',
   lottery: 'happy', buys: 'amused', lost: 'worried', asks: 'worried', directs: 'amused', parcel: 'amused',
+  spilt: 'surprised', picksUp: 'amused', grateful: 'happy', alone: 'annoyed', dizzy: 'pain', tends: 'worried', better: 'worried', shutOut: 'annoyed', cheers: 'happy',
 };
 
 const SPOKEN = new Map<string, Mood | undefined>([
@@ -50,8 +52,12 @@ export function moodOf(m: Mind): Mood | undefined {
   if (m.fear > 90) return 'worried';
   if (m.grudge > 1 && m.sees) return 'annoyed';
   if (m.traits.jogger && m.pace > 2) return 'effort';
-  if (m.talk || m.party) return m.traits.chatty > 0.4 ? 'amused' : undefined;
-  return undefined;
+  if (m.talk || m.party) return m.humor < -0.4 ? 'annoyed' : m.traits.chatty > 0.4 ? 'amused' : undefined;
+  // Sin nada entre manos se le nota cómo lleva el día.
+  if (m.humor < -0.6) return m.life.nature === 'melancolico' ? 'sad' : 'annoyed';
+  if (m.humor > 0.7) return 'happy';
+  const { humor, mood } = NATURES[m.life.nature];
+  return m.self.role === 'civilian' && Math.sign(m.humor) === Math.sign(humor) && Math.abs(m.humor) > 0.2 ? mood : undefined;
 }
 
 /** Cara que toca enseñar, de lo más grave a lo más leve. */

@@ -91,9 +91,13 @@ function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, 
   body.add(sign);
 }
 
+/** Centro de la puerta de un local, a lo largo de su lado. */
+export const doorAlong = ({ a, b }: LocalDef): number => (b - a > 6.5 ? (a + b) / 2 : a + 0.95);
+
 /** Medidas de la fachada de un local; `ceiling`, el techo de la planta baja. */
-export function measure(foot: Footing, ceiling: number, { a, b }: LocalDef): { doorAt: number; low: number; high: number; entry: ReturnType<Footing>; top: number; tall: number } {
-  const doorAt = b - a > 6.5 ? (a + b) / 2 : a + 0.95;
+export function measure(foot: Footing, ceiling: number, local: LocalDef): { doorAt: number; low: number; high: number; entry: ReturnType<Footing>; top: number; tall: number } {
+  const { a, b } = local;
+  const doorAt = doorAlong(local);
   const { low, high } = foot(a, b);
   // El rótulo va a nivel; con la calle en cuesta manda la parte alta.
   const top = Math.max(high + 2, Math.min(high + 2.65, ceiling - 0.75));
@@ -132,12 +136,12 @@ export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, 
   }
   if (open) {
     for (const s of [-1, 1]) quads.box(frame, doorAt + s * 0.54 - 0.06, doorAt + s * 0.54 + 0.06, sill + 0.02, top, 0.05);
-    quads.box(frame, doorAt - 0.6, doorAt + 0.6, sill + 0.02, sill + 0.22, 0.05);
     quads.box(frame, doorAt - 0.6, doorAt + 0.6, Math.min(top - 0.1, sill + 2.1), top, 0.05);
   } else quads.box(frame, doorAt - 0.6, doorAt + 0.6, sill + 0.02, top, 0.05);
-  quads.pane(glass, doorAt - 0.48, doorAt + 0.48, sill + 0.22, Math.min(top - 0.1, sill + 2.1), 0.065);
+  // Con interior a la vista la hoja se abre: la pone `ShopLife`.
+  if (!open) quads.pane(glass, doorAt - 0.48, doorAt + 0.48, sill + 0.22, Math.min(top - 0.1, sill + 2.1), 0.065);
   quads.box(board, doorAt - 0.6, doorAt + 0.6, entry.low - 0.4, sill + 0.05, 0.22);
-  quads.box(mats.solid(0xc9c4b8, 0.35, 0.6), doorAt + 0.34, doorAt + 0.38, sill + 0.8, sill + 1.35, 0.12);
+  if (!open) quads.box(mats.solid(0xc9c4b8, 0.35, 0.6), doorAt + 0.34, doorAt + 0.38, sill + 0.8, sill + 1.35, 0.12);
   quads.box(board, a - 0.06, b + 0.06, top, top + tall, 0.2);
   // Con interior a la vista el toldo va recogido: desde arriba taparía media luna.
   if (look.awning !== undefined) quads.box(mats.cloth(look.awning), a + 0.1, b - 0.1, top - (open ? 0.1 : 0.16), top - 0.02, open ? 0.38 : 0.95);

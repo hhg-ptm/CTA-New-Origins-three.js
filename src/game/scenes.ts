@@ -1,15 +1,18 @@
 import type { Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
+import { lifeOf, smallTalk, type Bond } from './life';
 import type { Act, Mind, Presence } from './mind';
 import type { NpcAgent } from './npc';
 import type { Places } from './places';
 
 /**
- * Sucesos de la calle que solo pasan a ciertas horas: de noche, borrachos, peleas
- * y quien prueba cerraduras; de día, lotería, turistas perdidos y repartidores.
+ * Sucesos de la calle que solo pasan a ciertas horas: de noche, borrachos, peleas,
+ * quien prueba cerraduras o se ha quedado sin llaves; de día, lotería, turistas
+ * perdidos, repartidores, la compra por los suelos, un perro que se suelta, un
+ * mareo; y a casi cualquier hora, dos que se reencuentran o una pedida de mano.
  * Un suceso nuevo es una entrada en `SCENES` y su función.
  */
-export type SceneKind = 'borracho' | 'pelea' | 'merodeador' | 'loteria' | 'turista' | 'reparto';
+export type SceneKind = 'borracho' | 'pelea' | 'merodeador' | 'loteria' | 'turista' | 'reparto' | 'compra' | 'perro' | 'mareo' | 'reencuentro' | 'pedida' | 'llaves';
 
 interface SceneDef {
   /** De qué hora a qué hora; si la segunda es menor, pasa por medianoche. */
@@ -18,6 +21,8 @@ interface SceneDef {
   /** Protagonistas que hacen falta. */
   cast: 1 | 2;
   suits?(m: Mind): boolean;
+  /** Lo que une a los dos, de más a menos deseable; si falta, vale cualquiera. */
+  bonds?: readonly Bond[];
   /** Segundos que dura como mucho. */
   seconds: number;
 }
@@ -29,6 +34,12 @@ export const SCENES: Record<SceneKind, SceneDef> = {
   loteria: { hours: [9.5, 20], weight: 0.9, cast: 1, seconds: 100 },
   turista: { hours: [10, 20.5], weight: 1, cast: 1, seconds: 70 },
   reparto: { hours: [8, 15], weight: 1, cast: 1, suits: (m) => m.person.service === 'cartero', seconds: 80 },
+  compra: { hours: [9.5, 21], weight: 1.1, cast: 1, suits: (m) => m.self.dog === undefined, seconds: 45 },
+  perro: { hours: [7.5, 23], weight: 1.6, cast: 1, suits: (m) => m.self.dog !== undefined, seconds: 70 },
+  mareo: { hours: [11, 20], weight: 0.6, cast: 1, seconds: 50 },
+  reencuentro: { hours: [9, 24], weight: 1.2, cast: 2, bonds: ['amigos', 'familia'], seconds: 50 },
+  pedida: { hours: [18, 24], weight: 0.5, cast: 2, suits: (m) => !m.traits.elder && m.life.age > 22 && m.person.job !== 'turista', bonds: ['pareja'], seconds: 60 },
+  llaves: { hours: [22, 4], weight: 0.9, cast: 1, seconds: 70 },
 };
 
 /** ¿Puede pasar a esa hora? */
@@ -49,11 +60,25 @@ export interface SceneStage {
   tell(m: Mind, text: string, loud?: boolean): void;
   walk(m: Mind, to: Vec2, speed: number, dt: number, near?: number): boolean;
   around(m: Mind, least?: number): Vec2;
+  /** Se puede ir en línea recta. */
+  open(from: Vec2, to: Vec2): boolean;
   /** Echa a correr alejándose de un punto. */
   scare(m: Mind, from: Vec2): void;
   goIndoors(m: Mind, seconds: number): void;
   /** Saca de casa a alguien donde no se le vea aparecer. */
   fetch(p: Presence): Mind | null;
+  bond(a: Mind, b: Mind): Bond | null;
+  /** Algo de lo que se hablará luego por la calle. */
+  hearsay(text: string): void;
+  /** Le alegra o le amarga el día. */
+  cheer(m: Mind, by: number): void;
+}
+
+/** Fruta por el suelo; la dibuja `GatherView`. */
+interface Fruit extends Vec2 {
+  y: number;
+  size: number;
+  color: number;
 }
 
 interface Scene {
@@ -70,6 +95,8 @@ interface Scene {
   target: Vec2 | null;
   other: Mind | null;
   landing: { on: Mind; by: Mind; left: number } | null;
+  /** Conversación escrita para la ocasión. */
+  talk: readonly string[];
 }
 
 export const SCENE_LINES = {
@@ -86,6 +113,15 @@ export const SCENE_LINES = {
   asks: ['Perdone, ¿la Plaza Mayor?', 'Disculpe, ¿el Arco de la Estrella?', '¿Me puede ayudar? Me he perdido.'],
   directs: ['Todo recto y luego a la izquierda.', 'Está ahí mismo, no tiene pérdida.', 'Baje la calle y lo verá.'],
   parcel: ['¡Paquete!', '¿Hay alguien?', '¡Reparto!'],
+  spilt: ['¡Ay, la bolsa!', '¡Las naranjas! ¡Mis naranjas!', '¡Se ha roto! ¡Si es que lo sabía!'],
+  picksUp: ['Deje, deje, que le ayudo.', '¡Espere, que se le va una!', 'Tenga, esta casi llega a Mérida.'],
+  grateful: ['Muchísimas gracias, de verdad.', 'Todavía queda gente buena.', 'Coja una, ande, por las molestias.'],
+  alone: ['Pues hala, sin ayuda.', 'Aquí nadie se agacha, ¿eh?'],
+  dizzy: ['Uy… qué mareo…', 'No me encuentro bien…'],
+  tends: ['¡Que se ha caído! ¡Ayuda!', '¡Un poco de agua, por favor!', '¡Dejadle aire!', 'Tranquilidad, que ya se le pasa.'],
+  better: ['Ya… ya estoy mejor. Es que no he desayunado.', 'Qué susto. Gracias, de verdad.'],
+  shutOut: ['¡Baja las llaves!', '¡Que soy yo! ¡Ábreme!', '¡Me las he dejado dentro!', '¡Un minuto llevo, ya son veinte!'],
+  cheers: ['¡Vivan los novios!', '¡Que se besen!', '¡Bravo!', 'Ay, que me emociono…'],
 } as const;
 
 /** Vida corriente que se puede dejar para meterse en un suceso. */
@@ -100,6 +136,8 @@ const turnTo = (from: Vec2, to: Vec2): number => Math.atan2(to.x - from.x, to.z 
 
 export class Scenes {
   current: Scene | null = null;
+  /** Lo que ha rodado por el suelo. */
+  readonly fruit: Fruit[] = [];
   private wait: number;
   private last: SceneKind | null = null;
   private readonly rnd: () => number;
@@ -137,17 +175,26 @@ export class Scenes {
     while (cast.length < def.cast) {
       const lead = cast[0];
       // El segundo, el que esté más a mano del primero.
-      if (lead) free.sort((a, b) => gap(a.self, lead.self) - gap(b.self, lead.self));
-      const m = free.splice(lead ? 0 : Math.floor(this.rnd() * free.length), 1)[0] ?? (kind === 'reparto' ? null : this.stage.fetch(p));
+      // Y, si el suceso lo pide, con quien le une algo.
+      const far = (o: Mind): number => {
+        const bond = def.bonds ? this.stage.bond(lead!, o) : null;
+        return gap(o.self, lead!.self) - (bond && def.bonds!.includes(bond) ? 60 : 0);
+      };
+      if (lead) free.sort((a, b) => far(a) - far(b));
+      const m = free.splice(lead ? 0 : Math.floor(this.rnd() * free.length), 1)[0] ?? (kind === 'reparto' || kind === 'perro' || kind === 'pedida' ? null : this.stage.fetch(p));
       if (!m || cast.includes(m)) return false;
       cast.push(m);
     }
     const target = this.goalOf(kind, cast[0]!, p);
     if (target === undefined) return false;
-    for (const m of cast) this.stage.start(m, 'scene', 999);
-    this.current = { kind, cast, crowd: [], age: 0, step: 'go', since: 0, next: 1.5, count: 0, target, other: null, landing: null };
+    for (const m of cast) {
+      this.stage.start(m, 'scene', 999);
+      // Lo que no encontró antes no cuenta ahora.
+      m.walker.lost = false;
+    }
+    this.current = { kind, cast, crowd: [], age: 0, step: 'go', since: 0, next: 1.5, count: 0, target, other: null, landing: null, talk: [] };
     this.last = kind;
-    if (kind === 'reparto') cast[0]!.self.bag = true;
+    if (kind === 'reparto' || kind === 'compra') cast[0]!.self.bag = true;
     return true;
   }
 
@@ -158,10 +205,10 @@ export class Scenes {
 
   /** Puerta de una casa, para llamar o forzarla; `undefined` si no hay adónde ir. */
   private goalOf(kind: SceneKind, m: Mind, p: Presence): Vec2 | null | undefined {
-    if (kind !== 'merodeador' && kind !== 'reparto') return null;
+    if (kind !== 'merodeador' && kind !== 'reparto' && kind !== 'llaves') return null;
     const { spots } = this.stage.places();
     const homes = new Set(spots.filter((s) => s.kind === 'home').map((s) => s.id.slice(5)));
-    const doors = spots.filter((s) => s.kind === 'sweep' && homes.has(s.id.slice(6)) && gap(s, m.self) < 55 && (kind === 'reparto' || gap(s, p) > 9));
+    const doors = spots.filter((s) => s.kind === 'sweep' && homes.has(s.id.slice(6)) && gap(s, m.self) < 55 && (kind !== 'merodeador' || gap(s, p) > 9));
     const spot = doors.sort((a, b) => gap(a, p) - gap(b, p))[Math.floor(this.rnd() * Math.min(2, doors.length))];
     if (!spot) return undefined;
     const home = spots.find((s) => s.id === `home-${spot.id.slice(6)}`)!;
@@ -175,7 +222,9 @@ export class Scenes {
     const s = this.current;
     if (!s) return;
     this.current = null;
-    this.wait = 40 + this.rnd() * 50;
+    this.wait = 24 + this.rnd() * 32;
+    this.fruit.length = 0;
+    for (const m of s.cast) m.self.dogAt = undefined;
     for (const m of [...s.cast, ...s.crowd]) if (this.playing(m)) this.stage.start(m, 'idle', 0.5 + this.rnd() * 2);
   }
 
@@ -199,6 +248,8 @@ export class Scenes {
       return;
     }
     if (s.kind === 'pelea') this.brawl(s, dt, p);
+    if (s.kind === 'mareo') this.faint(s);
+    if (s.kind === 'pedida' && s.step === 'yes') this.gather(s, s.cast[0]!, dt);
     if (s.kind === 'merodeador') {
       const [m] = s.cast as [Mind];
       const cop = this.stage.police(m.self, 11);
@@ -218,7 +269,16 @@ export class Scenes {
       this.stage.start(m, 'idle', 0.5);
       return;
     }
-    if (s.crowd.includes(m)) this.look(s, m, dt);
+    if (s.crowd.includes(m)) {
+      if (s.kind === 'mareo') this.tend(s, m, dt);
+      else if (s.kind === 'compra') this.pickUp(s, m, dt);
+      else this.look(s, m, dt);
+    } else if (s.kind === 'compra') this.spill(s, m, p, dt);
+    else if (s.kind === 'perro') this.chase(s, m, p, dt);
+    else if (s.kind === 'mareo') this.sway(s, m, dt);
+    else if (s.kind === 'reencuentro') this.reunion(s, m, dt);
+    else if (s.kind === 'pedida') this.propose(s, m, dt);
+    else if (s.kind === 'llaves') this.callUp(s, m, dt);
     else if (s.kind === 'pelea') this.brawler(s, m, dt);
     else if (s.kind === 'borracho') this.drunk(s, m, p, dt);
     else if (s.kind === 'merodeador') this.prowl(s, m, dt);
@@ -409,15 +469,336 @@ export class Scenes {
     const d = gap(a, at);
     a.face = turnTo(a, at);
     a.look = { x: at.x, z: at.z };
-    a.gesture = m.traits.curious > 0.55 ? 'film' : m.traits.temper > 0.5 ? 'point' : 'hips';
+    const joy = s.kind === 'pedida';
+    a.gesture = joy ? 'clap' : m.traits.curious > 0.55 ? 'film' : m.traits.temper > 0.5 ? 'point' : 'hips';
     if (d > 5.5) {
       a.gesture = undefined;
       this.stage.walk(m, at, 1.7, dt, 4.6);
     }
-    if (m.hush <= 0 && this.rnd() < dt * 0.12) this.stage.tell(m, this.any(SCENE_LINES.onlookers), true);
+    if (m.hush <= 0 && this.rnd() < dt * (joy ? 0.4 : 0.12)) this.stage.tell(m, this.any(joy ? SCENE_LINES.cheers : SCENE_LINES.onlookers), true);
+  }
+
+  /** Sin llaves y de noche: da voces a la ventana hasta que le abren. */
+  private callUp(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      if (m.walker.lost) this.finish();
+      else if (this.stage.walk(m, s.target!, 1.4, dt)) this.go(s, 'call', 0);
+      return;
+    }
+    const home = this.stage.places().spots.filter((o) => o.kind === 'home').sort((x, y) => gap(x, a) - gap(y, a))[0]!;
+    a.face = turnTo(a, home);
+    a.gesture = s.next > 2 ? 'wave' : s.next > 0.6 ? 'knock' : 'hips';
+    if (s.next > 0) return;
+    s.count += 1;
+    s.next = 4.2;
+    if (s.count < 5) {
+      this.stage.tell(m, SCENE_LINES.shutOut[(s.count - 1) % SCENE_LINES.shutOut.length]!, true);
+      const other = this.stage.near(a.x, a.z, 9).find((o) => o !== m && this.spare(o));
+      if (s.count === 3 && other) this.stage.tell(other, '¡Que son horas de dormir!', true);
+      return;
+    }
+    this.stage.goIndoors(m, 90);
+    this.finish();
   }
 
   // -------------------------------------------------------------------- de día
+
+  /** Uno que pasa por ahí y puede echar una mano. */
+  private recruit(s: Scene, at: Vec2, radius: number): Mind | null {
+    const m = this.stage.near(at.x, at.z, radius).find((o) => !s.cast.includes(o) && !s.crowd.includes(o) && this.spare(o));
+    if (!m) return null;
+    this.stage.start(m, 'scene', 999);
+    s.crowd.push(m);
+    return m;
+  }
+
+  /** Se va juntando gente alrededor. */
+  private gather(s: Scene, around: Mind, dt: number): void {
+    if (s.crowd.length < MOB && this.rnd() < dt * 1.6) this.recruit(s, around.self, 14);
+  }
+
+  /** Se le rompe la bolsa, la fruta rueda y hay que agacharse. */
+  private spill(s: Scene, m: Mind, p: Presence, dt: number): void {
+    const a = m.self;
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      s.target ??= this.stage.around(m, 8);
+      this.stage.walk(m, s.target, m.traits.pace, dt, 0.8);
+      if (s.since < 2.5) return;
+      a.bag = false;
+      for (let i = 0; i < 7; i += 1) {
+        const angle = m.heading + (this.rnd() - 0.5) * 2.4;
+        const far = 0.5 + this.rnd() * 0.9;
+        this.fruit.push({ x: a.x + Math.sin(angle) * far, z: a.z + Math.cos(angle) * far, y: 0.045, size: 0.045, color: this.rnd() < 0.7 ? 0xe07a1c : 0xb9342a });
+      }
+      this.stage.tell(m, this.any(SCENE_LINES.spilt), true);
+      this.stage.cheer(m, -0.3);
+      this.go(s, 'drop', 1.6);
+      return;
+    }
+    const near = this.fruit[0];
+    if (near) {
+      a.face = turnTo(a, near);
+      a.look = near;
+    }
+    if (s.step === 'drop') {
+      a.gesture = 'hips';
+      if (s.next > 0) return;
+      this.recruit(s, a, 11);
+      this.go(s, 'pick', 2.4);
+      return;
+    }
+    if (near) {
+      a.gesture = 'kneel';
+      const friendly = p.alive && !p.inCar && p.floor === 0 && p.weapon === 'none' && gap(p, near) < 1.3;
+      if (friendly && !s.other) {
+        s.other = m;
+        m.rapport += 1;
+        this.stage.tell(m, '¡Gracias, qué amable!');
+      }
+      // Entre dos se recoge antes; también si el jugador se acerca.
+      const hands = 1 + (friendly ? 1 : 0) + s.crowd.filter((o) => gap(o.self, a) < 2.2).length;
+      if (s.next > 0) return;
+      this.fruit.shift();
+      s.next = 2.2 / hands;
+      return;
+    }
+    if (s.step === 'pick') {
+      a.bag = true;
+      a.gesture = undefined;
+      const helped = s.crowd.length > 0 || s.other !== null;
+      this.stage.tell(m, this.any(helped ? SCENE_LINES.grateful : SCENE_LINES.alone));
+      this.stage.cheer(m, helped ? 0.6 : -0.3);
+      for (const o of s.crowd) this.stage.cheer(o, 0.3);
+      this.go(s, 'thanks', 2.8);
+    }
+    a.look = s.crowd[0]?.self ?? a.look;
+    a.gesture = 'talk';
+    if (s.next <= 0) this.finish();
+  }
+
+  private pickUp(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const at = this.fruit[this.fruit.length - 1] ?? s.cast[0]!.self;
+    a.look = { x: at.x, z: at.z };
+    a.gesture = undefined;
+    if (!this.stage.walk(m, at, 2, dt, 0.9)) return;
+    a.face = turnTo(a, at);
+    a.gesture = this.fruit.length > 0 ? 'kneel' : 'listen';
+    if (m.landed && m.hush <= 0 && this.fruit.length > 0) {
+      this.stage.tell(m, this.any(SCENE_LINES.picksUp));
+      m.hush = 20;
+    }
+  }
+
+  /** El perro se suelta y hay que correr detrás. */
+  private chase(s: Scene, m: Mind, p: Presence, dt: number): void {
+    const a = m.self;
+    const name = lifeOf(a.who ?? a.id).dog ?? 'Trufa';
+    if (s.step === 'go') {
+      a.dogAt = this.bolt(m);
+      this.stage.tell(m, `¡${name}! ¡${name}, ven aquí!`, true);
+      this.go(s, 'run', 5);
+      return;
+    }
+    const at = a.dogAt;
+    if (s.step === 'run' && at) {
+      a.gesture = undefined;
+      a.look = { x: at.x, z: at.z };
+      if (s.next <= 0) {
+        s.next = 5;
+        this.stage.tell(m, this.any([`¡${name}, quieto!`, '¡Cogedlo, cogedlo!', '¡Que no hace nada, solo quiere jugar!']), true);
+      }
+      const held = s.since > 2 && p.alive && !p.inCar && p.floor === 0 && gap(p, at) < 1.2;
+      if (held) {
+        // El jugador lo ha parado.
+        at.loose = false;
+        if (!s.other) {
+          s.other = m;
+          m.rapport += 2;
+        }
+      }
+      if (this.stage.walk(m, at, m.traits.elder ? 1.7 : 3.1, dt, 1)) {
+        s.count += 1;
+        if (s.count < 3 && !s.other) {
+          a.dogAt = this.bolt(m);
+        } else {
+          at.loose = false;
+          this.stage.tell(m, s.other ? '¡Menos mal que estaba usted! Gracias.' : `¡Malo, ${name}! Anda, ven aquí, tonto.`);
+          this.stage.cheer(m, 0.3);
+          this.go(s, 'pet', 3.4);
+        }
+      } else if (m.walker.lost) {
+        // Se ha metido donde no hay paso: que tire para otro lado.
+        m.walker.lost = false;
+        a.dogAt = this.bolt(m);
+      }
+      return;
+    }
+    if (at) a.face = turnTo(a, at);
+    a.gesture = 'kneel';
+    if (s.next <= 0) this.finish();
+  }
+
+  /** Adónde tira el perro: a un sitio despejado, para que no acabe contra una pared. */
+  private bolt(m: Mind): NonNullable<NpcAgent['dogAt']> {
+    const from = m.self.dogAt ?? m.self;
+    let to = this.stage.around(m, 6);
+    for (let i = 0; i < 8 && !this.stage.open(from, to); i += 1) to = this.stage.around(m, 6);
+    return { x: to.x, z: to.z, loose: true };
+  }
+
+  private sway(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    if (s.step === 'go') {
+      a.gesture = 'tipsy';
+      s.target ??= this.stage.around(m, 8);
+      this.stage.walk(m, s.target, 0.6, dt, 0.8);
+      if (s.count === 0) {
+        s.count = 1;
+        this.stage.tell(m, this.any(SCENE_LINES.dizzy));
+      }
+      if (s.since < 3) return;
+      a.down = 9;
+      a.hit = { dx: Math.sin(m.heading), dz: Math.cos(m.heading), force: 0.2, count: (a.hit?.count ?? 0) + 1 };
+      this.go(s, 'down');
+      return;
+    }
+    // Ya en pie.
+    if (s.step === 'down') {
+      this.stage.tell(m, this.any(SCENE_LINES.better));
+      this.go(s, 'up', 3.6);
+    }
+    a.gesture = 'talk';
+    if (s.crowd[0]) a.look = { x: s.crowd[0].self.x, z: s.crowd[0].self.z };
+    if (s.next > 0) return;
+    for (const o of s.crowd) this.stage.cheer(o, 0.3);
+    this.stage.hearsay(`A ${m.person.name} le ha dado un mareo en plena calle. Ya está bien.`);
+    this.finish();
+  }
+
+  /** Mientras está en el suelo acude quien lo ha visto. */
+  private faint(s: Scene): void {
+    if (s.step === 'down' && s.crowd.length < 3) this.recruit(s, s.cast[0]!.self, 13);
+  }
+
+  private tend(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const at = s.cast[0]!.self;
+    const turn = s.crowd.indexOf(m);
+    a.look = { x: at.x, z: at.z };
+    a.gesture = undefined;
+    if (m.hush <= 0) {
+      this.stage.tell(m, SCENE_LINES.tends[turn % SCENE_LINES.tends.length]!, turn < 2);
+      m.hush = 5;
+    }
+    if (!this.stage.walk(m, at, 2.6, dt, turn === 0 ? 0.95 : 1.7)) return;
+    a.face = turnTo(a, at);
+    a.gesture = s.step !== 'down' ? 'listen' : turn === 0 ? 'kneel' : turn === 1 ? 'call' : 'hips';
+  }
+
+  // ------------------------------------------------------------- a cualquier hora
+
+  /** Dos que hacía años que no se veían. */
+  private reunion(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const [one, two] = s.cast as [Mind, Mind];
+    const other = m === one ? two : one;
+    a.look = { x: other.self.x, z: other.self.z };
+    a.face = turnTo(a, other.self);
+    if (s.step === 'go') {
+      if (s.count === 0) {
+        s.count = 1;
+        this.stage.tell(one, `¡${two.person.name}! ¿Eres tú?`, true);
+      } else if (s.count === 1 && s.since > 1.8) {
+        s.count = 2;
+        this.stage.tell(two, `¡${one.person.name}! ¡No me lo creo!`, true);
+      }
+      a.gesture = s.since < 2.4 ? (m === one || s.since > 1.8 ? 'wave' : undefined) : undefined;
+      if (m.walker.lost || s.since > 25) this.finish();
+      else if (s.since > 2.2 && this.stage.walk(m, other.self, m.traits.elder ? 1.6 : 2.4, dt, 0.62)) this.go(s, 'hug', 3);
+      return;
+    }
+    if (s.step === 'hug') {
+      a.gesture = 'hug';
+      m.feels = 'happy';
+      if (gap(a, other.self) > 0.62) this.stage.walk(m, other.self, 0.8, dt, 0.6);
+      if (s.next > 0) return;
+      s.talk = ['¡Cuántos años! ¿Diez?', 'Doce. Estás igual.', ...smallTalk(one.self.who ?? 0, two.self.who ?? 0, 'amigos', null, this.rnd).slice(1), 'Venga, te invito a algo.'];
+      s.count = 0;
+      this.go(s, 'talk', 0.4);
+      return;
+    }
+    const mine = s.count % 2 === (m === one ? 1 : 0);
+    a.gesture = mine ? 'talk' : 'listen';
+    if (m !== one || s.next > 0) return;
+    const line = s.talk[s.count];
+    if (line !== undefined) {
+      this.stage.tell(s.count % 2 ? two : one, line);
+      s.count += 1;
+      s.next = 2.9;
+      return;
+    }
+    this.stage.cheer(one, 0.7);
+    this.stage.cheer(two, 0.7);
+    this.together(one, two);
+  }
+
+  /** Se van juntos. */
+  private together(one: Mind, two: Mind): void {
+    this.finish();
+    this.stage.start(one, 'stroll', 60);
+    one.target = this.stage.around(one, 16);
+    two.friend = one;
+    two.friendLeft = 120;
+  }
+
+  /** Rodilla al suelo en mitad de la calle. */
+  private propose(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const [one, two] = s.cast as [Mind, Mind];
+    const other = m === one ? two : one;
+    a.look = { x: other.self.x, z: other.self.z };
+    a.face = turnTo(a, other.self);
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      if (m.walker.lost || s.since > 25) this.finish();
+      else if (this.stage.walk(m, other.self, 1.4, dt, 1.05)) {
+        s.talk = [`${two.person.name}, llevo semanas queriendo decirte algo.`, '¿Qué pasa? Me estás asustando.'];
+        this.go(s, 'talk', 0.3);
+      }
+      return;
+    }
+    if (s.step === 'talk') {
+      a.gesture = s.count % 2 === (m === one ? 1 : 0) ? 'talk' : 'listen';
+      if (m !== one || s.next > 0) return;
+      const line = s.talk[s.count];
+      s.next = 3;
+      if (line !== undefined) this.stage.tell(s.count % 2 ? two : one, line);
+      else {
+        this.go(s, 'ask', 4.2);
+        this.stage.tell(one, '¿Quieres casarte conmigo?', true);
+      }
+      s.count += 1;
+      return;
+    }
+    if (s.step === 'ask') {
+      a.gesture = m === one ? 'kneel' : 'clap';
+      m.feels = m === one ? 'worried' : 'surprised';
+      if (m !== one || s.next > 0) return;
+      this.stage.tell(two, '¡Sí! ¡Claro que sí!', true);
+      for (const o of s.cast) this.stage.cheer(o, 1.5);
+      this.stage.hearsay(`¡${one.person.name} y ${two.person.name} se casan! Se lo ha pedido en plena calle.`);
+      this.go(s, 'yes', 9);
+      return;
+    }
+    a.gesture = s.since > 0.8 ? 'hug' : undefined;
+    m.feels = 'happy';
+    if (gap(a, other.self) > 0.62) this.stage.walk(m, other.self, 1, dt, 0.6);
+    if (m === one && s.next <= 0) this.together(one, two);
+  }
 
   /** Pregona y le vende un décimo a quien pilla cerca. */
   private hawk(s: Scene, m: Mind, dt: number): void {

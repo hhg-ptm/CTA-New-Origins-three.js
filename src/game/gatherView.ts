@@ -16,7 +16,7 @@ export class GatherView {
     this.mesh.frustumCulled = false;
   }
 
-  update(parties: readonly Party[]): void {
+  update(parties: readonly Pick<Party, 'balls'>[]): void {
     let n = 0;
     for (const { balls } of parties) {
       for (const b of balls) {

@@ -3,6 +3,11 @@ import { mulberry32 } from '../core/rng';
 import type { Paintwork } from '../render/paintwork';
 import type { Materials } from '../render/materials';
 import { furnish, type LocalRoom, type RoomSpot } from '../world/localRooms';
+import type { LocalDef } from '../world/zone';
+import { box } from '../world/kit';
+import { mergeStatic } from '../render/merge';
+import { bakeMetricUv } from '../render/materials';
+import { isOpen } from './hours';
 import type { NpcAgent } from './npc';
 import { personOf, workerId } from './persona';
 
@@ -13,16 +18,6 @@ const FAR_M = 56;
 const PEOPLE_M = 25;
 const MOST_PEOPLE = 14;
 const FIRST_ID = 40_000_000;
-
-type Hours = readonly (readonly [number, number])[];
-const SHOP: Hours = [[9.5, 21]];
-const HOURS: Record<string, Hours> = {
-  burger: [[11, 25]], pizza: [[12, 25]], kebab: [[12, 26]], sandwich: [[10, 24.5]], restaurant: [[12, 24.5]], tavern: [[9, 25]], wine: [[12, 24]],
-  pub: [[17, 27.5]], cafe: [[7, 22]], icecream: [[11, 24]], bakery: [[7, 21]], pastry: [[8, 21]], super: [[9, 22]], store: [[8, 25]], pharmacy: [[9, 22]],
-  bank: [[8.5, 15]], post: [[8.5, 20.5]], office: [[9, 19]], clinic: [[8, 20]], dentist: [[9, 20]], hotel: [[0, 24]], cinema: [[16, 25]],
-};
-/** Un negocio que cierra de madrugada sigue abierto a la 1: eso es la hora 25. */
-export const isOpen = (kind: string, hour: number): boolean => (HOURS[kind] ?? SHOP).some(([from, to]) => (hour >= from && hour < to) || hour + 24 < to);
 
 const EATERIES: ReadonlySet<string> = new Set(['burger', 'pizza', 'kebab', 'sandwich', 'restaurant', 'tavern', 'pub', 'cafe', 'icecream', 'wine', 'bakery', 'pastry']);
 
@@ -46,7 +41,22 @@ interface Fitted {
   root: THREE.Group;
   people: Person[];
   open: boolean;
+  /** Hoja de la puerta y cuánto está abierta. */
+  leaf: THREE.Group;
+  ajar: number;
 }
+
+/** Por dónde se entra en un local y hasta dónde. */
+export interface Doorway {
+  /** Punto junto al mostrador, cota del suelo y luz. */
+  x: number;
+  z: number;
+  y: number;
+  lit: number;
+}
+
+/** Metros que se adentra un cliente que viene de la calle. */
+const INSIDE_M = 1.35;
 
 /** Vida tras los escaparates: muebles, dependientes y clientes de los locales cercanos. */
 export class ShopLife {
@@ -62,8 +72,51 @@ export class ShopLife {
 
   constructor(private readonly mats: Materials) {}
 
+  /** Interior de un local, si está montado y abierto. */
+  doorway(local: LocalDef): Doorway | null {
+    for (const f of this.fitted.values()) {
+      if (f.room.local !== local) continue;
+      if (!f.open) return null;
+      const { room } = f;
+      const [s, c] = [Math.sin(room.turn), Math.cos(room.turn)];
+      const deep = Math.min(INSIDE_M, room.deep - 0.4);
+      return { x: room.at.x + room.door * c - deep * s, z: room.at.z - room.door * s - deep * c, y: room.floor + 0.02, lit: this.light };
+    }
+    return null;
+  }
+
+  /** Puerta de aluminio y cristal, con las bisagras en el origen. */
+  private hinge(room: LocalRoom): THREE.Group {
+    const leaf = new THREE.Group();
+    const metal = this.mats.solid(0x2c2f33, 0.45, 0.35);
+    const tall = room.leaf - 0.04;
+    box(leaf, 0.94, 0.2, 0.05, 0.48, 0.12, 0, metal);
+    box(leaf, 0.94, 0.07, 0.05, 0.48, tall - 0.02, 0, metal);
+    for (const x of [0.04, 0.92]) box(leaf, 0.06, tall, 0.05, x, tall / 2 + 0.02, 0, metal);
+    for (const z of [-0.05, 0.05]) box(leaf, 0.03, 0.5, 0.03, 0.84, 1.08, z, this.mats.solid(0xc9c4b8, 0.35, 0.6));
+    box(leaf, 0.84, tall - 0.2, 0.012, 0.48, tall / 2 + 0.1, 0, this.mats.pane);
+    bakeMetricUv(leaf);
+    mergeStatic(leaf, this.mats.paintwork);
+    const [s, c] = [Math.sin(room.turn), Math.cos(room.turn)];
+    const x = room.door - 0.48;
+    leaf.position.set(room.at.x + x * c - 0.02 * s, room.sill, room.at.z - x * s - 0.02 * c);
+    leaf.rotation.y = room.turn;
+    return leaf;
+  }
+
+  /** La puerta se abre hacia dentro a quien la cruza. */
+  private swing(f: Fitted, visitors: readonly NpcAgent[], dt: number): void {
+    const { room } = f;
+    const [s, c] = [Math.sin(room.turn), Math.cos(room.turn)];
+    const at = { x: room.at.x + room.door * c, z: room.at.z - room.door * s };
+    const wanted = visitors.some((a) => a.active && Math.hypot(a.x - at.x, a.z - at.z) < 0.95) ? 1 : 0;
+    if (Math.abs(wanted - f.ajar) < 0.002) return;
+    f.ajar += (wanted - f.ajar) * (1 - Math.exp(-7 * dt));
+    f.leaf.rotation.y = room.turn + f.ajar * 1.45;
+  }
+
   /** `rooms`, los locales de los trozos activos; `hour`, de 0 a 24; `budget`, los milisegundos que puede gastar montando. */
-  update(dt: number, rooms: () => readonly LocalRoom[], at: { x: number; z: number }, hour: number, night: number, budget: number): void {
+  update(dt: number, rooms: () => readonly LocalRoom[], at: { x: number; z: number }, hour: number, night: number, budget: number, visitors: readonly NpcAgent[] = []): void {
     const { lit, dim } = this.mats.paintwork;
     this.light = 0.3 + night * 0.5;
     lit.value = this.light;
@@ -81,6 +134,7 @@ export class ShopLife {
     }
     this.build(hour, budget);
     for (const f of this.fitted.values()) {
+      this.swing(f, visitors, dt);
       const shown = f.open && f.room.holder.visible;
       for (const p of f.people) {
         if (!this.people.includes(p.agent)) continue;
@@ -107,7 +161,9 @@ export class ShopLife {
       room.holder.add(root);
       root.updateMatrixWorld(true);
       root.traverse((o) => { o.matrixAutoUpdate = false; });
-      const fitted: Fitted = { room, root, people: this.cast(room, spots), open: false };
+      const leaf = this.hinge(room);
+      room.holder.add(leaf);
+      const fitted: Fitted = { room, root, people: this.cast(room, spots), open: false, leaf, ajar: 0 };
       this.fitted.set(room, fitted);
       this.paint(fitted, isOpen(room.local.kind, hour));
     } while (performance.now() < until);
@@ -181,9 +237,11 @@ export class ShopLife {
     });
   }
 
-  private release(room: LocalRoom, { root }: Fitted): void {
-    root.removeFromParent();
-    root.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).dispose(); });
+  private release(room: LocalRoom, { root, leaf }: Fitted): void {
+    for (const part of [root, leaf]) {
+      part.removeFromParent();
+      part.traverse((o) => { if (o instanceof THREE.Mesh) (o.geometry as THREE.BufferGeometry).dispose(); });
+    }
     this.fitted.delete(room);
   }
 }

@@ -89,7 +89,7 @@ export function baysOf(def: BlockDef, flats: FlatsDef, ground: Ground, lift: num
     const floor = buried() + 0.04;
     if (top - floor < 1.95 || top > (flats.notch?.arcade ? lift : def.y1) - 0.05) continue;
     bays.push({
-      room: { local, at: at(a, 0), turn: Math.atan2(out.x, out.z), wide: b - a, deep, floor, top, door: doorAt - a },
+      room: { local, at: at(a, 0), turn: Math.atan2(out.x, out.z), wide: b - a, deep, floor, top, door: doorAt - a, sill: entry.high, leaf: Math.min(top - 0.1, entry.high + 2.1) - entry.high },
       hole: [at(a, 0), at(a, deep), at(b, deep), at(b, 0)],
     });
   }
