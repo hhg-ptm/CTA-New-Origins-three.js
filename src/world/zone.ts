@@ -82,9 +82,10 @@ export interface SurfaceDef {
 
 /**
  * `soil` es lo que hay donde no llega ningún pavimento; `sand`, tierra pisada sin
- * hierba, y `mosaic`, la solería ondulada roja y blanca del paseo de Cánovas.
+ * hierba, `mosaic`, la solería ondulada roja y blanca
+ * del paseo de Cánovas, y `cobble`, el empedrado de las calles por las que solo se anda.
  */
-export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'sand' | 'asphalt' | 'mosaic';
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'sand' | 'asphalt' | 'mosaic' | 'cobble';
 
 /** Por donde van los coches. */
 export const isRoad = (kind: SurfaceKind): boolean => kind === 'setts' || kind === 'asphalt';
@@ -134,9 +135,18 @@ export interface FlatsDef {
   seen: readonly number[];
   /** Edificio público: bandas de oficinas en vez de terrazas. */
   civic?: boolean;
+  /** Casco viejo: su propia fachada y tejado de teja, o almenas. */
+  style?: OldStyle;
+  /** Cota de la calle ante cada lado, para que las puertas lleguen al suelo aunque haya cuesta. */
+  feet?: readonly number[];
+  /** En calle comercial: bajos con escaparate. */
+  trade?: boolean;
   /** Hueco en los bajos para un comercio en el que se entra; `poly` es la planta baja ya recortada. */
-  notch?: { edge: number; from: number; to: number; poly: readonly Vec2[] };
+  notch?: { edge: number; from: number; to: number; poly: readonly Vec2[]; /** Fondo de un soportal abierto a la calle, en vez de un comercio. */ arcade?: number };
 }
+
+/** Casa de vecinos, palacio, iglesia, ermita, torre, lienzo de muralla y ayuntamiento. */
+export type OldStyle = 'old' | 'palace' | 'church' | 'chapel' | 'tower' | 'rampart' | 'townhall';
 
 /** Paso de cebra sobre un punto del eje; `angle` es el sentido de la marcha. */
 export interface ZebraDef extends Vec2 {
@@ -174,7 +184,7 @@ export interface BusNetwork {
   lines: readonly BusLineDef[];
 }
 
-export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria';
+export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {

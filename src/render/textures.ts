@@ -23,6 +23,7 @@ export type PaintedKind =
   | 'planks'
   | 'clayTile'
   | 'roof'
+  | 'teja'
   | 'grain'
   | 'cloth'
   | 'timber';
@@ -289,6 +290,22 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c, h: fine[i]! };
   });
 
+  // Tejado de teja árabe visto entero: canales y cobijas en hiladas. `v` baja por el faldón.
+  const teja = paint(2.4, 5, (u, v, i) => {
+    const x = u * 10;
+    const y = v * 6 + (hash(Math.floor(x), 12) - 0.5) * 0.16;
+    const lx = x - Math.floor(x);
+    const ly = y - Math.floor(y);
+    const cover = Math.sin(lx * Math.PI);
+    const id = (Math.floor(y) % 6) * 10 + Math.floor(x);
+    const lap = step(0, 0.09, ly);
+    let c = mix3(hex(0x9c6449), hex(0xb98c6a), hash(id, 5));
+    c = mix3(c, hex(0xcdb292), step(0.72, 0.9, hash(id, 9)) * 0.55);
+    c = mix3(c, hex(0x77704f), step(0.52, 0.72, mid[i]!) * 0.45);
+    c = scale3(c, (0.42 + 0.58 * step(0.05, 0.55, cover)) * (0.6 + 0.4 * lap) * (0.84 + fine[i]! * 0.3));
+    return { c, h: cover * 0.9 + (1 - ly) * 0.25 };
+  });
+
   const grain = paint(1.6, 0.8, (_u, _v, i) => {
     const k = 0.93 + (soft[i]! - 0.5) * 0.14 + (fine[i]! - 0.5) * 0.05;
     return { c: [k, k, k], h: fine[i]! * 0.6 };
@@ -306,7 +323,7 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: [k, k * 0.98, k * 0.95], h: g };
   });
 
-  return { lime, granite, ashlar, rubble, slabs, paving, setts, soil, planks, clayTile, roof, grain, cloth, timber };
+  return { lime, granite, ashlar, rubble, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
 }
 
 type LeafKind = 'broad' | 'needle' | 'grass' | 'flower' | 'frond';

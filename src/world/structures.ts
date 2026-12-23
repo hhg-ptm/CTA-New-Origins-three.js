@@ -4,6 +4,7 @@ import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
 import { dressFlats, flatsPlan } from './flats';
+import { arcadeTop, dressOld, oldWall, pitched, pitchedRoof } from './oldtown';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
@@ -70,16 +71,19 @@ export class Block {
     const { flats } = def;
     this.solids = [{ poly: flats?.notch?.poly ?? def.poly, top: def.y1 }];
     const geometry = prism(def.poly, def.y0, def.y1);
-    const wall = mats.plasterTinted(def.tint);
+    const style = flats?.style;
+    const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.tint);
     if (flats) {
       if (flats.notch) {
         // Los bajos rodean el comercio; de la primera planta hacia arriba, el bloque entero.
-        const lift = flats.base + FLOOR_M - 0.04;
+        const lift = flats.notch.arcade ? arcadeTop(flats, style ?? 'old') : flats.base + FLOOR_M - 0.04;
         this.body.add(new THREE.Mesh(prism(flats.notch.poly, def.y0, lift), wall), new THREE.Mesh(prism(def.poly, lift, def.y1), wall));
       } else this.body.add(new THREE.Mesh(geometry, wall));
-      dressFlats(this.body, mats, def, flats);
+      if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style));
+      else dressFlats(this.body, mats, def, flats);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
-      this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
+      if (style && pitched(style)) pitchedRoof(this.body, mats, def.poly, offsetPolygon(def.poly, 0.32), def.y1, wall);
+      else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('concrete')));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);
@@ -502,6 +506,9 @@ export const CHAIR_M = 0.74;
 export const COURT = { w: 1.6, l: 5 } as const;
 
 /** Mobiliario de un corro: mesa con cuatro sillas o el bordillo del campo de petanca. */
+/** Lo que se aparta de la mesa el pie de la sombrilla, en cada eje. */
+const PARASOL = 0.92;
+
 export function addGathering(parent: THREE.Object3D, mats: Materials, at: GatheringDef, y: number): void {
   const group = new THREE.Group();
   group.position.set(at.x, y, at.z);
@@ -540,6 +547,18 @@ export function addGathering(parent: THREE.Object3D, mats: Materials, at: Gather
       group.add(glass);
     }
     box(group, ivory, 0.15, 0.012, 0.1, -0.03, 0.752, -0.02);
+    // Sombrilla a un lado de la mesa, para que desde arriba se vea a quien se sienta.
+    const tone = [0xf0e8d6, 0xe9dcc0, 0x3b6b57, 0xf0e8d6][Math.abs(Math.round(at.x * 3 + at.z)) % 4]!;
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 1.35, 0.5, 8), mats.cloth(tone));
+    shade.position.set(PARASOL, 2.45, -PARASOL);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.7, 8), metal);
+    mast.position.set(PARASOL, 1.35, -PARASOL);
+    for (const mesh of [shade, mast]) {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    box(group, mats.surface('concrete'), 0.42, 0.1, 0.42, PARASOL, 0.05, -PARASOL);
   }
   const weave = mats.cloth(game ? 0x8a5f38 : 0x6f7d6a);
   for (let i = 0; i < 4; i += 1) {

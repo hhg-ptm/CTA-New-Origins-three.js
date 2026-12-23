@@ -1,17 +1,19 @@
 import { SHOP_PLAN, isShop } from '../shops';
 import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
+import { oldTint } from '../oldtown';
 import type { TerrainGrid } from '../terrain';
-import type { BlockDef, BusNetwork, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import type { BlockDef, BusNetwork, FlatsDef, GatheringDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import type { Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
-import source from './canovas.json';
+import source from './caceres.json';
 
 /**
- * Avenida de España y paseo de Cánovas (Cáceres), del Edificio Múltiples y la
- * avenida Clara Campoamor a la Cruz de los Caídos, a escala real.
+ * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
+ * Cánovas, y el centro histórico de extramuros, de San Antón y San Juan a la Plaza
+ * Mayor y la muralla de poniente.
  *
- * Los datos los genera `tools/build_canovas.mjs` a partir de OpenStreetMap
+ * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
  * se colocan las cosas del juego. x va hacia el este y z hacia el sur.
  */
@@ -19,8 +21,10 @@ interface Source {
   terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; heights: number[] };
   bounds: ZoneDef['bounds'];
   surfaces: SurfaceDef[];
-  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean }[];
+  blocks: { id: number; floors: number; poly: Vec2[]; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[] }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
+  steps: ZoneDef['steps'];
+  walls: ZoneDef['walls'];
   roads: RoadNet;
   parking: ZoneDef['parking'];
   zebras: ZebraDef[];
@@ -36,8 +40,8 @@ const data = source as unknown as Source;
 
 const terrain: TerrainGrid = { ...data.terrain, heights: Float32Array.from(data.terrain.heights, (cm) => cm / 100) };
 
-const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic }) => ({
-  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}) },
+const blocks: BlockDef[] = data.blocks.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet }) => ({
+  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -58,6 +62,13 @@ const monuments: MonumentDef[] = [
   { kind: 'cruz', ...at.cruz, r: 5, angle: DOWN }, { kind: 'estatua', ...at.estatua, r: 2.9, angle: DOWN }, { kind: 'busto', ...at.busto, r: 0.9, angle: DOWN + Math.PI },
   { kind: 'jinete', ...at.jinete, r: 2.4, angle: DOWN }, { kind: 'luminosa', ...at.luminosa, r: at.luminosa.r! }, { kind: 'cisnes', ...at.cisnes, r: at.cisnes.r! },
   { kind: 'tritones', ...at.tritones, r: at.tritones.r! }, { kind: 'templete', ...at.templete, r: at.templete.r!, angle: DOWN }, { kind: 'floristeria', ...at.floristeria, r: 2.6, angle: DOWN },
+  // El arco va oblicuo a la muralla; se mira desde la escalinata, que sube del noroeste.
+  { kind: 'arco', x: 590.8, z: -526.4, r: 3.4, angle: 1.02 + Math.PI },
+  { kind: 'letras', x: 516.7, z: -517.5, r: 4.6, angle: 0.8 },
+  { kind: 'genio', x: 557.2, z: -480.2, r: 1, angle: -2.13 },
+  { kind: 'leoncia', x: 355.5, z: -368, r: 0.7, angle: 1.1 },
+  { kind: 'nazareno', x: 351.5, z: -356.5, r: 0.9, angle: -2.4 },
+  { kind: 'pilar', x: 548.4, z: -467.8, r: 1.6, angle: -2.13 },
 ];
 
 /** Punto del paseo: `along` metros hacia la Cruz desde el templete y `side` hacia el oeste. */
@@ -68,12 +79,20 @@ const gatherings: GatheringDef[] = [
   { kind: 'partida', ...near(walk(-9.5, -3), 0.5) },
   { kind: 'musico', ...near(walk(13.5, 0.4), DOWN + Math.PI) },
   { kind: 'visita', ...near(walk(-14, 0), DOWN) },
+  // Plaza Mayor: terrazas ante los soportales, y grupos al pie de la torre.
+  ...([
+    [528, -534, 0.6], [531.5, -537.5, 1.2], [538, -545, 1], [541.5, -548.5, 0.4], [548.5, -556.5, 0.7], [552, -560, 1.3], [560, -569, 0.9], [563.5, -572.5, 0.2], [570, -580, 0.6], [573.5, -583.5, 1.1],
+  ] as const).map(([x, z, angle]) => ({ kind: 'terraza' as const, x, z, angle })),
+  { kind: 'visita', x: 573, z: -534, angle: 2 }, { kind: 'musico', x: 556, z: -512, angle: 2.4 },
+  { kind: 'terraza', x: 419, z: -394, angle: 0.4 }, { kind: 'terraza', x: 430.5, z: -391.5, angle: 1.2 },
+  { kind: 'partida', x: 418, z: -590, angle: 0.5 },
 ];
 
-const spawn = walk(12, 6);
+/** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
+const spawn = { x: 566, z: -529 };
 
-export const CANOVAS: ZoneDef = {
-  id: 'canovas',
+export const CACERES: ZoneDef = {
+  id: 'caceres',
   urban: true,
   bounds: data.bounds,
   spawn,
@@ -81,23 +100,25 @@ export const CANOVAS: ZoneDef = {
   roads: data.roads,
   traffic: 9,
   parking: data.parking,
-  owners: 8,
+  owners: 22,
   terrain,
-  steps: [],
+  steps: data.steps,
   surfaces: data.surfaces,
   buildings,
   blocks,
   arcades: [],
-  walls: [],
+  walls: data.walls,
   lamps: data.lamps,
   benches: data.benches,
   trees: data.trees,
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },
     { id: 5, role: 'police', speed: 1.7, waypoints: [walk(100, 0.5), walk(112, 0.5)] },
+    { id: 7, role: 'police', speed: 1.7, waypoints: [{ x: 545, z: -512 }, { x: 574, z: -534 }] },
+    { id: 9, role: 'police', speed: 1.7, waypoints: [{ x: 402, z: -374 }, { x: 414, z: -386 }] },
     ...clerks,
   ],
-  population: 34,
+  population: 44,
   views: monuments.filter((m) => m.kind !== 'jinete' && m.kind !== 'luminosa').map((m) => {
     // Se miran desde el paseo, a un par de pasos.
     const from = { x: m.x + 0.469 * (m.r + 1.6), z: m.z - 0.883 * (m.r + 1.6) };

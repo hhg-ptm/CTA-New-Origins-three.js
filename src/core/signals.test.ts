@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RoadNet } from './roads';
 import { planSignals, Signals, type Crossing } from './signals';
-import { CANOVAS } from '../world/zones/canovas';
+import { CACERES } from '../world/zones/caceres';
 
 /** Cruce en cruz: dos calles de sentido único y un paso al otro lado de cada una. */
 const net: RoadNet = {
@@ -27,7 +27,7 @@ describe('semáforos', () => {
   });
 
   it('nadie cruza a pie por donde pasan coches con el verde', () => {
-    for (const plan of [planSignals(net, [{ x: 0, z: -6 }, { x: -6, z: 0 }], zebras), planSignals(CANOVAS.roads, CANOVAS.signals!, CANOVAS.zebras!)]) {
+    for (const plan of [planSignals(net, [{ x: 0, z: -6 }, { x: -6, z: 0 }], zebras), planSignals(CACERES.roads, CACERES.signals!, CACERES.zebras!)]) {
       const signals = new Signals(plan);
       const walked = new Set<object>();
       for (let t = 0; t < 140; t += 0.5) {
@@ -48,7 +48,7 @@ describe('semáforos', () => {
   });
 
   it('los de Cánovas salen todos del mapa, sin colocar ninguno a mano', () => {
-    const plan = planSignals(CANOVAS.roads, CANOVAS.signals!, CANOVAS.zebras!);
+    const plan = planSignals(CACERES.roads, CACERES.signals!, CACERES.zebras!);
     expect(plan.stops.length).toBeGreaterThan(20);
     expect(plan.crossings.length).toBeGreaterThan(12);
   });
