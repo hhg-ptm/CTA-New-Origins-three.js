@@ -27,7 +27,9 @@ ortográfica) ya no existe.
       Hispanidad): **hecho, pendiente de su visto bueno.**
    6. Este (San Marquino, Tenerías, Vadillo, Fuente Concejo, San Francisco, Huerta del Conde, Espíritu Santo, Ribera del Marco y Ronda
       Sureste): **hecho, pendiente de su visto bueno.**
-   6. Este (San Francisco, Ribera del Marco, Fuente Concejo) y, más tarde, las cocheras de Vectalia.
+   7. Sur profundo (estación de autobuses, Nuevo Cáceres, Las Trescientas, Llopis Ivorra, Maltravieso y Vistahermosa): **hecho, pendiente
+      de su visto bueno.**
+   8. Más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
 ## Qué hay
@@ -52,13 +54,19 @@ ortográfica) ya no existe.
 ### Ciudad
 
 - De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
-  y el este hasta la Ronda Sureste, sin cortes: 6206 edificios y 4050 tramos de carril.
+  y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso: 7379 edificios y 5322 tramos de carril.
 - Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
   desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
   anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
 - Este a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 23,5 en seis sitios. **Pendiente:** en ocho zonas de
   tráfico salieron dos toques leves, sin atasco: en la curva de la calle Concordia (956, −480) y en la cola del borde del mapa, fuera de
   lo pisable (1237, −173). En otra pasada, uno en el cruce del Espíritu Santo (957, 1057). Capturas en `docs/evidence/este/`.
+- Sur profundo en `tools/hondo.mjs`. Calles, huellas y parques comparados con la foto aérea del PNOA en toda la zona nueva. Las manzanas con
+  patio lo tienen abierto en todo el mapa (45 lo tenían macizo), y los bajos siguen el uso del Catastro: ni las naves ni las casas de una o
+  dos viviendas llevan ya escaparates inventados (2127), solo los negocios que da OSM. **Aproximado:** la altura de las marquesinas y de unos
+  pocos cuerpos bajos que se ven en la foto y no están en el Catastro. La estación de autobuses se entra; su interior es inventado.
+- Sur profundo a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,5 en cinco sitios. En seis zonas de
+  tráfico salió un toque leve, sin atasco, en (−37, 1309). Capturas en `docs/evidence/hondo/`.
 - Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
   descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
   `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.
@@ -83,7 +91,7 @@ ortográfica) ya no existe.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
-- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 2 min, con las fuentes ya descargadas).
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 5 min, con las fuentes ya descargadas).
 - Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
@@ -92,7 +100,6 @@ ortográfica) ya no existe.
   Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
   está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
-- Pendiente: la Ribera del Marco y Fuente Concejo.
 
 ### Aceras y tejados
 

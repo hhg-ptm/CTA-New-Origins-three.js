@@ -105,8 +105,9 @@ export class Canopy {
     const { poly, high, kind } = def;
     const y = Math.max(...poly.map((p) => ground(p.x, p.z)));
     this.top = y + high + 0.5;
-    const station = kind === 'andén';
-    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(station ? 0x46525f : 0xe8e4da, 0.7, 0.1));
+    const station = kind !== 'gasolinera';
+    const shade = kind === 'aparcamiento';
+    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(station && !shade ? 0x46525f : 0xe8e4da, 0.7, 0.1));
     roof.castShadow = true;
     roof.receiveShadow = true;
     this.upper.add(roof);
@@ -133,7 +134,7 @@ export class Canopy {
     }
     if (station) {
       // Bancos entre poste y poste, y luz colgada.
-      for (let k = 1; k < count; k += 2) block(low, mats.solid(0x7b5a3c, 0.8), (len * k) / count - 0.9, (len * k) / count + 0.9, y + 0.38, y + 0.46, 0.25, -0.25);
+      for (let k = 1; k < count && !shade; k += 2) block(low, mats.solid(0x7b5a3c, 0.8), (len * k) / count - 0.9, (len * k) / count + 0.9, y + 0.38, y + 0.46, 0.25, -0.25);
     } else {
       // Franja de color al borde y surtidores entre los postes.
       const band = mats.solid(0x2f7d6b, 0.6);

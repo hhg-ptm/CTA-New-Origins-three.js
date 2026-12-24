@@ -15,6 +15,7 @@
 import * as CALCO from './calco.mjs';
 import * as SUR from './sur.mjs';
 import * as ESTE from './este.mjs';
+import * as HONDO from './hondo.mjs';
 import { garden } from './jardines.mjs';
 import { LOCALES } from './locales.mjs';
 import { inflateSync } from 'node:zlib';
@@ -32,15 +33,17 @@ const OUT_MAP = join(HERE, '../src/world/zones/caceres-mapa.json');
 /** Centro del mapa (0, 0): paseo de Cánovas. */
 const ORIGIN = { lat: 39.47035, lon: -6.378 };
 /** Terreno que se dibuja y zona por la que se puede andar. */
-const TERRAIN = { x0: -736, z0: -1216, x1: 1264, z1: 1104, cell: 4 };
-const BOUNDS = { x0: -700, z0: -1176, x1: 1228, z1: 1060 };
+const TERRAIN = { x0: -736, z0: -1216, x1: 1264, z1: 1760, cell: 4 };
+const BOUNDS = { x0: -700, z0: -1176, x1: 1228, z1: 1716 };
 const BBOX = { s: 39.4668, w: -6.3876, n: 39.4824, e: -6.3664 };
 /** Los datos se piden por franjas, según ha ido creciendo el mapa. El Catastro no sirve áreas grandes de una vez: cada franja va por cuadros. */
-const STRIPS = [{ name: 'norte', w: -6.3814, e: BBOX.e, x: 3, z: 4 }, { name: 'oeste', w: BBOX.w, e: -6.3814, x: 2, z: 4 }, { name: 'sur', s: 39.4598, n: BBOX.s, w: -6.3884, e: -6.3656, x: 3, z: 2 }, { name: 'este', s: 39.4598, n: BBOX.n, w: -6.3680, e: -6.3600, x: 2, z: 6 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
+const STRIPS = [{ name: 'norte', w: -6.3814, e: BBOX.e, x: 3, z: 4 }, { name: 'oeste', w: BBOX.w, e: -6.3814, x: 2, z: 4 }, { name: 'sur', s: 39.4598, n: BBOX.s, w: -6.3884, e: -6.3656, x: 3, z: 2 }, { name: 'este', s: 39.4598, n: BBOX.n, w: -6.3680, e: -6.3600, x: 2, z: 6 }, { name: 'hondo', s: 39.4540, n: 39.4598, w: -6.3884, e: -6.3600, x: 4, z: 2 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
 /** De aquí para abajo, el sur: lo último que se añadió. */
 const SOUTH = 300;
 /** Y de aquí para la derecha, el este. */
 const EAST = 909;
+/** Y lo de más al sur: Llopis Ivorra, Las Trescientas, Nuevo Cáceres y Maltravieso. */
+const DEEP_SOUTH = 1104;
 /** Las partes hechas de una vez con la foto delante. */
 const fresh = (p) => p.z > SOUTH || p.x > EAST;
 
@@ -166,10 +169,10 @@ function random(seed) {
 const rasterOf = async (name, { s, n, w, e }) => {
   const mdt = await cached(name, `https://servicios.idee.es/wcs-inspire/mdt?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=Elevacion4258_5&subset=Lat(${s - 0.0004},${n + 0.0004})&subset=Long(${w - 0.0006},${e + 0.0006})&format=application/asc`);
   const head = (key) => Number(mdt.match(new RegExp(`${key}\\s+([-\\d.]+)`))[1]);
-  const size = { nx: head('ncols'), nz: head('nrows'), lon: head('xllcorner'), lat: head('yllcorner'), cell: head('cellsize') };
-  return { ...size, samples: mdt.slice(mdt.indexOf('cellsize')).split('\n').slice(1).join(' ').trim().split(/\s+/).map(Number).filter(Number.isFinite).slice(0, size.nx * size.nz) };
+  const size = { nx: head('ncols'), nz: head('nrows'), lon: head('xllcorner'), lat: head('yllcorner'), ...(/cellsize/.test(mdt) ? { dx: head('cellsize'), dy: head('cellsize') } : { dx: head('dx'), dy: head('dy') }) };
+  return { ...size, samples: mdt.slice(mdt.search(/cellsize|dy /)).split('\n').slice(1).join(' ').trim().split(/\s+/).map(Number).filter(Number.isFinite).slice(0, size.nx * size.nz) };
 };
-const [upper, lower, right] = await Promise.all([rasterOf('oeste-mdt.asc', BBOX), rasterOf('sur-mdt.asc', STRIPS[2]), rasterOf('este-mdt.asc', STRIPS[3])]);
+const [upper, lower, right, bottom] = await Promise.all([rasterOf('oeste-mdt.asc', BBOX), rasterOf('sur-mdt.asc', STRIPS[2]), rasterOf('este-mdt.asc', STRIPS[3]), rasterOf('hondo-mdt.asc', STRIPS[4])]);
 const east = utm(ORIGIN.lat, ORIGIN.lon + 0.001);
 const north = utm(ORIGIN.lat + 0.001, ORIGIN.lon);
 /** Inversa local de la proyección, de sobra para esta distancia. */
@@ -184,7 +187,7 @@ const builtHeight = await (async () => {
   const zone30 = (p) => { const g = geographic(p); return utm(g.lat, g.lon, -3); };
   const c = [[TERRAIN.x0, TERRAIN.z0], [TERRAIN.x1, TERRAIN.z0], [TERRAIN.x0, TERRAIN.z1], [TERRAIN.x1, TERRAIN.z1]].map(([x, z]) => zone30({ x, z }));
   const span = (k, pad) => `${Math.round(Math.min(...c.map((p) => p[k])) - pad)},${Math.round(Math.max(...c.map((p) => p[k])) + pad)}`;
-  const file = await cached(`ciudad-mdsn-${TERRAIN.x1}.asc`, `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=mdsn_e025&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
+  const file = await cached(`ciudad-mdsn-${TERRAIN.x1}-${TERRAIN.z1}.asc`, `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=mdsn_e025&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
   const head = (key) => Number(file.match(new RegExp(`${key}\\s+([-\\d.]+)`))[1]);
   const [cols, rows, x0, y0, dx, dy] = ['ncols', 'nrows', 'xllcorner', 'yllcorner', 'dx', 'dy'].map(head);
   const samples = file.split('\n').filter((l) => /^\s*-?\d/.test(l)).join(' ').trim().split(/\s+/).map(Number);
@@ -197,10 +200,10 @@ const builtHeight = await (async () => {
 })();
 function rawHeight(p) {
   const g = geographic(p);
-  const raster = g.lon > BBOX.e ? right : g.lat > BBOX.s ? upper : lower;
+  const raster = g.lat < STRIPS[4].n ? bottom : g.lon > BBOX.e ? right : g.lat > BBOX.s ? upper : lower;
   const { samples } = raster;
-  const u = Math.max(0, Math.min(raster.nx - 1.001, (g.lon - raster.lon) / raster.cell - 0.5));
-  const v = Math.max(0, Math.min(raster.nz - 1.001, raster.nz - 0.5 - (g.lat - raster.lat) / raster.cell));
+  const u = Math.max(0, Math.min(raster.nx - 1.001, (g.lon - raster.lon) / raster.dx - 0.5));
+  const v = Math.max(0, Math.min(raster.nz - 1.001, raster.nz - 0.5 - (g.lat - raster.lat) / raster.dy));
   const i = Math.floor(u);
   const j = Math.floor(v);
   const at = (x, z) => samples[z * raster.nx + x];
@@ -526,16 +529,19 @@ const paint = (kind, poly) => {
 paint('paving', [{ x: TERRAIN.x0, z: TERRAIN.z0 }, { x: TERRAIN.x1, z: TERRAIN.z0 }, { x: TERRAIN.x1, z: TERRAIN.z1 }, { x: TERRAIN.x0, z: TERRAIN.z1 }]);
 // Fuera de la muralla de levante, la ladera de la Ribera: tierra, huertas y olivos.
 const SLOPE = ESTE.CAMPO;
+const BARRIOS = [...ESTE.BARRIOS, ...HONDO.BARRIOS];
+const rural = (p) => inside(p, SLOPE) || HONDO.CAMPO.some((poly) => inside(p, poly));
 paint('field', SLOPE);
 paint('field', COUNTRY);
-for (const poly of ESTE.BARRIOS) paint('paving', poly);
+for (const poly of HONDO.CAMPO) paint('field', poly);
+for (const poly of BARRIOS) paint('paving', poly);
 // Toda calle de barrio tiene acera, también las que bordean el campo.
-for (const w of roads) if (!ESTE.RURAL.test(w.tags.name ?? '') && !DECKED.has(w.id) && w.line.some((p) => inside(p, SLOPE) || p.x > 700 && p.z > -80 && p.z < 420)) paint('paving', ribbon(w.line, w.left + 4.2, w.right + 4.2));
+for (const w of roads) if (!ESTE.RURAL.test(w.tags.name ?? '') && !DECKED.has(w.id) && w.line.some((p) => rural(p) || p.x > 700 && p.z > -80 && p.z < 420)) paint('paving', ribbon(w.line, w.left + 4.2, w.right + 4.2));
 paint('field', SUR.YARD);
 const closed = (w) => dist(w.line[0], w.line.at(-1)) < 0.1;
 for (const w of ways.filter((o) => closed(o) && (/^(heath|scrub|grassland)$/.test(o.tags.natural ?? '') || /^(brownfield|orchard|construction|forest|meadow)$/.test(o.tags.landuse ?? '')))) paint('field', w.line.slice(0, -1));
 /** Parques de verdad, con tierra y arbolado: se pintan antes que sus caminos. */
-const woods = ways.filter((w) => w.tags.leisure === 'park' && closed(w) && (SUR.WOODS.includes(w.id) || ESTE.WOODS.includes(w.id) || /Parque (del Príncipe|Valhondo|El Refugio|Infantil San Blas)/.test(`${w.tags.name ?? ''} ${w.tags.designation ?? ''}`))).map((w) => ({ id: w.id, poly: w.line.slice(0, -1) }));
+const woods = ways.filter((w) => w.tags.leisure === 'park' && closed(w) && (SUR.WOODS.includes(w.id) || ESTE.WOODS.includes(w.id) || HONDO.WOODS.includes(w.id) || /Parque (del Príncipe|Valhondo|El Refugio|Infantil San Blas)/.test(`${w.tags.name ?? ''} ${w.tags.designation ?? ''}`))).map((w) => ({ id: w.id, poly: w.line.slice(0, -1) }));
 for (const w of woods) paint('field', w.poly);
 /** Vías del tren y andenes. */
 const tracks = ways.filter((w) => w.tags.railway === 'rail' && w.tags.tunnel !== 'yes').flatMap((w) => clipped(w.line).map((line) => ({ wired: w.tags.electrified === 'contact_line', line: simplify(line, 0.12) })));
@@ -543,8 +549,8 @@ const platforms = ways.filter((w) => w.tags.railway === 'platform' && closed(w))
 for (const t of tracks) t.line.slice(1).forEach((p, i) => paint('sand', ribbon([t.line[i], p], 2.3, 2.3)));
 for (const poly of platforms) paint('slabs', poly);
 // Por donde solo se anda: losa o empedrado, de fachada a fachada.
-const walks = ways.filter((o) => ['pedestrian', 'living_street', 'steps', 'footway', 'path', 'track', 'cycleway'].includes(o.tags.highway) || (DRIVABLE.has(o.tags.highway) && closedOff(o))).filter((o) => o.tags.footway !== 'sidewalk' && o.tags.footway !== 'crossing');
-const wild = (p) => woods.some((w) => inside(p, w.poly)) || inside(p, COUNTRY) || inside(p, SLOPE) && !ESTE.BARRIOS.some((poly) => inside(p, poly));
+const walks = ways.filter((o) => ['pedestrian', 'living_street', 'steps', 'footway', 'path', 'track', 'cycleway'].includes(o.tags.highway) || (DRIVABLE.has(o.tags.highway) && closedOff(o))).filter((o) => (o.tags.footway !== 'sidewalk' || woods.some((w) => HONDO.WOODS.includes(w.id) && o.line.every((p) => inside(p, w.poly)))) && o.tags.footway !== 'crossing');
+const wild = (p) => woods.some((w) => inside(p, w.poly)) || inside(p, COUNTRY) || rural(p) && !BARRIOS.some((poly) => inside(p, poly));
 const floorOf = (w) => (SETT.test(w.tags.surface ?? '') ? 'cobble' : w.tags.highway === 'track' && /asphalt|concrete|paved/.test(w.tags.surface ?? '') ? 'paving' : w.tags.highway === 'track' || DRIVABLE.has(w.tags.highway) && DIRT.test(w.tags.surface ?? '') || (/^(footway|path)$/.test(w.tags.highway) && !/asphalt|concrete|paving/.test(w.tags.surface ?? '') && wild(w.line[w.line.length >> 1])) ? 'sand' : w.tags.highway === 'cycleway' ? 'paving' : 'slabs');
 for (const area of [true, false]) {
   for (const w of walks.filter((o) => (closed(o) && o.tags.area !== 'no' && (o.tags.area === 'yes' || o.tags.highway === 'pedestrian')) === area)) {
@@ -557,6 +563,7 @@ const PASEO = 30824096;
 for (const w of parks) paint(w.id === PASEO || w.id === 30824095 ? 'mosaic' : 'slabs', w.line.slice(0, -1));
 for (const w of ways.filter((o) => o.tags.leisure === 'playground' && closed(o))) paint('sand', w.line.slice(0, -1));
 for (const poly of ESTE.SAND) paint('sand', poly);
+for (const poly of [HONDO.SLAB, HONDO.PLAZA]) paint('slabs', poly);
 {
   // La línea del mapa abierto no siempre va por el medio: entre dos fachadas se corre hasta que quepa acera a los dos lados.
   const walls = [];
@@ -624,9 +631,9 @@ const asphalt = [];
 const sett = new Set();
 for (const w of ways.filter((o) => o.tags.highway === 'service' && !/parking_aisle/.test(o.tags.service ?? '') && o.tags.tunnel !== 'yes' && !/Parking/.test(o.tags.name ?? ''))) asphalt.push(ribbon(simplify(w.line, 0.3), 1.8, 1.8));
 for (const w of ways.filter((o) => CALCO.AISLES.includes(o.id))) asphalt.push(ribbon(simplify(w.line, 0.3), 4.3, 4.3));
-asphalt.push(...CALCO.ASPHALT, ...SUR.ASPHALT);
+asphalt.push(...CALCO.ASPHALT, ...SUR.ASPHALT, ...HONDO.ASPHALT);
 /** Aparcamientos del sur con su recinto, y los pasillos por los que se reparten las plazas. */
-const lots = ways.filter((w) => w.tags.amenity === 'parking' && closed(w) && !/street_side|underground|multi-storey|rooftop/.test(w.tags.parking ?? '') && fresh(w.line[0]) && w.line.some((p) => within(p, TERRAIN))).map((w) => w.line.slice(0, -1));
+const lots = ways.filter((w) => w.tags.amenity === 'parking' && !HONDO.NO_LOT.includes(w.id) && closed(w) && !/street_side|underground|multi-storey|rooftop/.test(w.tags.parking ?? '') && fresh(w.line[0]) && w.line.some((p) => within(p, TERRAIN))).map((w) => w.line.slice(0, -1));
 const aisles = ways.filter((w) => /parking_aisle/.test(w.tags.service ?? '') && w.tags.tunnel !== 'yes' && w.line.some((p) => fresh(p) && within(p, TERRAIN)));
 for (const poly of lots) asphalt.push(poly);
 for (const w of aisles) asphalt.push(ribbon(simplify(w.line, 0.3), 3, 3));
@@ -690,7 +697,7 @@ for (const w of sett) paint('setts', ribbon(w.line, w.left, w.right));
 for (const p of pools) paint('slabs', p.kind === 'estanque' ? p.poly : grown(p.poly, p.kind === 'piscina' ? 1.6 : 0.9));
 for (const c of courts) paint(c.grass ? 'soil' : 'paving', c.poly);
 for (const poly of SUR.DRY) paint('field', poly);
-for (const poly of SUR.DIRT) paint('sand', poly);
+for (const poly of [...SUR.DIRT, ...HONDO.DIRT]) paint('sand', poly);
 { const { x, z, w, d, angle } = SUR.TRACK; const [a, b] = [(w - d) / 2, d / 2 - 9.8]; paint('soil', [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => ({ x: x + Math.cos(angle) * u + Math.sin(angle) * v, z: z - Math.sin(angle) * u + Math.cos(angle) * v }))); }
 paint('slabs', disc(BULLRING, BULLRING.r + 1.6, 40));
 paint('sand', disc(BULLRING, BULLRING.r * 0.7, 40));
@@ -753,12 +760,12 @@ for (const part of await cadastre('BuildingPart')) {
 }
 
 /** Une recintos que comparten lados: los lados repetidos se anulan y quedan los contornos. */
-function union(polys) {
+function union(polys, voids = []) {
   const key = (p) => `${Math.round(p.x * 50)},${Math.round(p.z * 50)}`;
-  const all = polys.flat();
+  const all = [...polys, ...voids].flat();
   const edges = new Map();
-  for (const poly of polys) {
-    const ring = signedArea(poly) > 0 ? poly : [...poly].reverse();
+  for (const poly of [...polys, ...voids]) {
+    const ring = signedArea(poly) > 0 === !voids.includes(poly) ? poly : [...poly].reverse();
     ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length];
       // Vértices de otros recintos que caen en este lado.
@@ -788,9 +795,38 @@ function union(polys) {
       if (e.to === first.from) break;
       e = next.get(e.to)?.[0];
     }
-    if (ring.length > 2 && signedArea(ring) > 0) rings.push(ring);
+    if (ring.length > 2) rings.push(ring);
   }
-  return rings;
+  // Manzana con patio: el patio se queda abierto, y la manzana se parte en dos por donde menos muro corta.
+  const yards = rings.filter((o) => signedArea(o) < -90);
+  return rings.filter((o) => signedArea(o) > 0).flatMap((ring) => opened(ring, yards));
+}
+function opened(ring, yards) {
+  const own = yards.filter((o) => inside({ x: (o[0].x + o[1].x) / 2, z: (o[0].z + o[1].z) / 2 }, ring)).sort((a, b) => signedArea(a) - signedArea(b));
+  if (own.length === 0) return [ring];
+  const c = { x: own[0].reduce((s, p) => s + p.x, 0) / own[0].length, z: own[0].reduce((s, p) => s + p.z, 0) / own[0].length };
+  // Desde el centro del patio, cada rumbo da un corte: de su último muro a la primera fachada, si no pisa nada más.
+  const hits = (o, ux, uz) => o.flatMap((a, i) => {
+    const b = o[(i + 1) % o.length];
+    const [u, v] = [(a.x - c.x) * uz - (a.z - c.z) * ux, (b.x - c.x) * uz - (b.z - c.z) * ux];
+    if (u > 0 === v > 0) return [];
+    const at = { x: a.x + ((b.x - a.x) * u) / (u - v), z: a.z + ((b.z - a.z) * u) / (u - v) };
+    const s = (at.x - c.x) * ux + (at.z - c.z) * uz;
+    return s > 0 ? [{ i, at, s }] : [];
+  }).sort((a, b) => a.s - b.s);
+  const cuts = Array.from({ length: 72 }, (_, k) => {
+    const [ux, uz] = [Math.cos((k * Math.PI) / 36 + 0.013), Math.sin((k * Math.PI) / 36 + 0.013)];
+    const y = hits(own[0], ux, uz).at(-1);
+    const x = y && hits(ring, ux, uz).find((o) => o.s > y.s);
+    return x && !own.slice(1).some((o) => hits(o, ux, uz).some((h) => h.s > y.s && h.s < x.s)) ? { k, x, y, len: x.s - y.s } : null;
+  }).filter(Boolean);
+  let best = null;
+  for (const m of cuts) for (const n of cuts) if (n.k - m.k >= 24 && n.k - m.k <= 48 && (!best || m.len + n.len < best[0].len + best[1].len)) best = [m, n];
+  if (!best) return [ring];
+  const arc = (o, from, to) => { const out = [from.at]; for (let i = (from.i + 1) % o.length; ; i = (i + 1) % o.length) { out.push(o[i]); if (i === to.i) break; } return [...out, to.at]; };
+  opened.count = (opened.count ?? 0) + 1;
+  const [m, n] = best;
+  return [[m, n], [n, m]].map(([p, q]) => [...arc(ring, p.x, q.x), ...arc(own[0], q.y, p.y)]).flatMap((half) => opened(half, own.slice(1)));
 }
 
 const TALL = 3;
@@ -799,7 +835,7 @@ for (const [parcel, parts] of parcels) {
   for (const tall of [true, false]) {
     const group = parts.filter((p) => p.floors >= TALL === tall);
     if (group.length === 0) continue;
-    for (const ring of union(group.map((p) => p.rings[0]))) {
+    for (const ring of union(group.map((p) => p.rings[0]), group.flatMap((p) => p.rings.slice(1).filter((o) => Math.abs(signedArea(o)) > 90)))) {
       if (signedArea(ring) < 14) continue;
       const poly = simplifyRing(ring, 0.7);
       if (poly.length < 3 || signedArea(poly) < 14) continue;
@@ -814,6 +850,7 @@ for (const [parcel, parts] of parcels) {
     }
   }
 }
+console.log('manzanas abiertas por el patio:', opened.count ?? 0);
 for (const [id, floors] of SUR.MISSING) {
   const w = ways.find((o) => o.id === id);
   if (!w) { console.log('edificio que ya no está en el mapa:', id); continue; }
@@ -821,8 +858,9 @@ for (const [id, floors] of SUR.MISSING) {
   if (ring.every((p) => within(p, TERRAIN, -4))) blocks.push({ parcel: `osm${id}`, floors, poly: signedArea(ring) > 0 ? ring : ring.reverse() });
 }
 // Lo que cubre una marquesina no es un edificio: se levanta aparte, y la tienda de al lado va en `SEEN`.
-blocks = blocks.filter((b) => !SUR.CANOPIES.some((c) => inside({ x: c.poly.reduce((n, p) => n + p.x, 0) / c.poly.length, z: c.poly.reduce((n, p) => n + p.z, 0) / c.poly.length }, b.poly)));
-for (const { floors, poly } of SUR.SEEN) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() });
+blocks = blocks.filter((b) => ![...SUR.CANOPIES, ...HONDO.CANOPIES].some((c) => inside({ x: c.poly.reduce((n, p) => n + p.x, 0) / c.poly.length, z: c.poly.reduce((n, p) => n + p.z, 0) / c.poly.length }, b.poly)));
+blocks = blocks.filter((b) => !HONDO.NOT_BUILT.some((p) => inside(p, b.poly)));
+for (const { floors, poly } of [...SUR.SEEN, ...HONDO.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() });
 // Lo bajo que queda dentro de un bloque alto no se ve.
 for (const b of blocks) b.box = box(b.poly);
 const over = gridOf(blocks, (b) => b.poly, 0.5);
@@ -1057,6 +1095,7 @@ blocks = blocks.filter((b) => {
       if (both > size * 0.6) {
         dropped.add(b);
         gone += 1;
+        if (process.env.VER) console.log('fuera', b.parcel, Math.round(centroid(b.poly).x), Math.round(centroid(b.poly).z), Math.round(size), 'por', o.parcel);
         continue;
       }
       const ring = signedArea(o.poly) > 0 ? o.poly : [...o.poly].reverse();
@@ -1074,6 +1113,7 @@ blocks = blocks.filter((b) => {
   }
   blocks = blocks.filter((b) => !dropped.has(b));
   console.log(`solapes: ${cut} recortados, ${gone} fuera, ${left} sin arreglo`);
+  if (process.env.VER) process.exit();
 }
 /** Naves sin viviendas que se vacían para un concesionario o un taller: `x`, `z`, el centro de su fachada; `angle`, hacia dónde mira. */
 const halls = HALL_SITES.map((site) => {
@@ -1425,7 +1465,7 @@ const laneOf = (l) => {
   const [ox, oz] = [(-(b.z - a.z) / len) * (l.side ?? 0), ((b.x - a.x) / len) * (l.side ?? 0)];
   return [{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }];
 };
-for (const w of roads.filter((o) => !ESTE.NO_TRAFFIC.includes(o.id))) {
+for (const w of roads.filter((o) => ![...ESTE.NO_TRAFFIC, ...HONDO.NO_TRAFFIC].includes(o.id))) {
   // Con dos carriles en el mismo sentido se circula por el derecho; en doble sentido, cada cual por el suyo.
   const shift = w.lanes === 2 && !w.both ? 1.65 : 0;
   const wanted = !w.both ? 0 : w.lanes >= 2 || /Fuente Fría/.test(w.tags.name ?? '') ? 1.65 : 1.3;
@@ -1876,7 +1916,7 @@ for (const l of net) {
       return ahead > -25 && ahead < 16 && Math.abs((p.x - h.x) * Math.cos(h.angle) - (p.z - h.z) * Math.sin(h.angle)) < 5;
     })) continue;
     // En la carretera, ya fuera del barrio, no aparca nadie.
-    if (inside(p, SLOPE) && !ESTE.BARRIOS.some((b) => inside(p, b))) continue;
+    if (rural(p) && !BARRIOS.some((b) => inside(p, b))) continue;
     // Ni delante de un vado.
     if (halls.some((h) => dist(h, p) < 13 && Math.abs((p.x - h.x) * Math.cos(h.angle) - (p.z - h.z) * Math.sin(h.angle)) < 6)) continue;
     if (!ends.every((q) => onRoad(q)) || !zebraFree(p, 7) || ends.some((q) => onGreen(q) || builtAt(q) || wallNear(q, 0.4))) continue;
@@ -2260,8 +2300,8 @@ const tidy = (b, i) => {
 /** Colegios, centros de salud, polideportivos, emisoras, comisarías, teatros, juzgados y la estación: sin tiendas en los bajos. */
 const publicOnes = ways.filter((w) => closed(w) && (/^(school|college|kindergarten|clinic|hospital|library|studio|place_of_worship|police|theatre|social_facility|courthouse|townhall|fire_station|community_centre)$/.test(w.tags.amenity ?? '') || w.tags.leisure === 'sports_centre' || w.tags.building === 'train_station')).map((w) => w.line.slice(0, -1));
 // Lo nuevo, al final: así cada casa de antes conserva su número, y con él su color.
-const batch = (b) => (box(b.poly).x0 > EAST ? 2 : box(b.poly).z0 > SOUTH ? 1 : 0);
-blocks = [0, 1, 2].flatMap((n) => blocks.filter((b) => batch(b) === n));
+const batch = (b) => (box(b.poly).z0 > DEEP_SOUTH ? 3 : box(b.poly).x0 > EAST ? 2 : box(b.poly).z0 > SOUTH ? 1 : 0);
+blocks = [0, 1, 2, 3].flatMap((n) => blocks.filter((b) => batch(b) === n));
 const ready = blocks.map(tidy);
 {
   // Locales: del sitio que da el mapa a la fachada de calle más cercana, sin pisarse.
@@ -2644,9 +2684,20 @@ const inIslet = (p) => islets.some((s) => inside(p, s.poly));
   console.log(`carriles apartados de los aparcamientos: ${aside}; plazas que aun así estorban: ${wanted - free.length}`);
   const fit = free.filter((b) => !onCrossing(b) && !inIslet(b) && onTarNow(b));
   bays.push(...fit);
+  {
+    // Dos coches no caben en el mismo sitio, ni donde está el poste de una marquesina.
+    const axes = (b) => [{ x: Math.sin(b.heading), z: Math.cos(b.heading) }, { x: Math.cos(b.heading), z: -Math.sin(b.heading) }];
+    const reach = (b, n) => axes(b).reduce((sum, a, k) => sum + (k ? 0.95 : 2.2) * Math.abs(a.x * n.x + a.z * n.z), 0);
+    const clash = (a, b) => dist(a, b) < 5 && [...axes(a), ...axes(b)].every((n) => Math.abs((a.x - b.x) * n.x + (a.z - b.z) * n.z) < reach(a, n) + reach(b, n) - 0.1);
+    const shades = [...SUR.CANOPIES, ...HONDO.CANOPIES].map(({ poly: [a, b, c, d] }) => [{ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, { x: (c.x + d.x) / 2, z: (c.z + d.z) / 2 }]);
+    const kept = [];
+    for (const b of bays) if (!kept.some((o) => clash(o, b)) && !shades.some(([p, q]) => [...bodyOf(b), b].some((v) => toSegment(v, p, q).d < 0.4))) kept.push(b);
+    console.log('plazas encimadas o con un poste en medio:', bays.length - kept.length);
+    bays.splice(0, bays.length, ...kept);
+  }
   // Lo que ha quedado en mitad de la calzada se quita.
   const before = [lamps.length, trees.length, benches.length];
-  for (const list of [lamps, trees, benches]) for (let i = list.length - 1; i >= 0; i -= 1) if (onTarNow(list[i]) && !(list === trees && inIslet(list[i]))) list.splice(i, 1);
+  for (const list of [lamps, trees, benches]) for (let i = list.length - 1; i >= 0; i -= 1) if (list === trees && inside(list[i], HONDO.SLAB) || onTarNow(list[i]) && !(list === trees && inIslet(list[i]))) list.splice(i, 1);
   for (const [x, z] of CALCO.TREES) trees.push({ id: 100000 + trees.length + 5000, kind: 'plane', ...pack({ x, z }), size: 1 });
   for (const d of DRAWN) for (const p of fromOrtho(50, -150, d.palms)) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack(p), size: 1 });
   console.log('en la calzada:', before[0] - lamps.length, 'farolas,', before[1] - trees.length + 4, 'árboles,', before[2] - benches.length, 'bancos');
@@ -2711,14 +2762,29 @@ function readPng(buf) {
 }
 
 /** Recinto en centímetros y a saltos de un vértice al siguiente: comprimido ocupa la mitad. */
+// En los bajos, lo que diga el Catastro: ni una nave ni una casa de una familia tienen escaparates.
+{
+  const tally = { civic: 0, shed: 0, home: 0 };
+  ready.forEach((b, i) => {
+    if (b.style || b.civic || b.notch) return;
+    const { use = '', homes = 1 } = uses.get(blocks[i].parcel) ?? {};
+    const kind = /publicServices/.test(use) && b.floors < 7 && !b.locals ? 'civic' : /industrial|agriculture/.test(use) || blocks[i].parcel === 'foto' ? 'shed' : /residential/.test(use) && homes > 0 && homes <= 2 && b.floors <= 3 ? 'home' : null;
+    if (!kind) return;
+    tally[kind] += 1;
+    if (kind === 'civic') b.civic = true;
+    else b.plain = kind;
+  });
+  console.log('bajos sin comercio:', JSON.stringify(tally));
+}
 const hops = (poly) => { let [x, z] = [0, 0]; return poly.flatMap((p) => { const [a, b] = [Math.round(p.x * 100), Math.round(p.z * 100)]; const step = [a - x, b - z]; [x, z] = [a, b]; return step; }); };
 /** Cada cota, como diferencia con lo que harían pensar sus vecinas. */
 const relief = heights.map((h) => Math.round(h * 100)).map((h, k, all) => { const [i, j] = [k % nx, Math.floor(k / nx)]; return h - (i && j ? all[k - 1] + all[k - nx] - all[k - nx - 1] : i ? all[k - 1] : j ? all[k - nx] : 0); });
-const { shrubs, hedges } = garden({
+const { shrubs: planted, hedges } = garden({
   geo: { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf },
-  river: (p) => streams.some((s) => s.line.some((q) => dist(q, p) < 24)), trees, lamps, benches, blocks: ready, roads, walks, greens, woods, slope: SLOPE, country: COUNTRY, ways, islets, onCrossing, onStairs, onLeisure, leafyAround: (p) => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => isVerdant({ x: p.x + Math.cos((k * Math.PI) / 4) * 2.5, z: p.z + Math.sin((k * Math.PI) / 4) * 2.5 })), paseo: paseo.line, bounds: BOUNDS,
+  river: (p) => streams.some((s) => s.line.some((q) => dist(q, p) < 24)), trees, lamps, benches, blocks: ready, roads, walks, greens, woods, slope: SLOPE, far: HONDO.CAMPO, country: COUNTRY, ways, islets, onCrossing, onStairs, onLeisure, leafyAround: (p) => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => isVerdant({ x: p.x + Math.cos((k * Math.PI) / 4) * 2.5, z: p.z + Math.sin((k * Math.PI) / 4) * 2.5 })), paseo: paseo.line, bounds: BOUNDS,
   onRoad: (p, margin = 0) => onTarNow(p) || (margin > 0 && [0, 1, 2, 3].some((k) => onTarNow({ x: p.x + Math.sin((k * Math.PI) / 2) * margin, z: p.z + Math.cos((k * Math.PI) / 2) * margin }))),
 });
+const shrubs = planted.filter(([, x, z]) => !inside({ x, z }, HONDO.SLAB));
 {
   // Berrocales: los canchos de la ladera, donde el mapa abierto marca roca viva.
   const ROCK = 7;
@@ -2755,7 +2821,7 @@ const data = {
   streams: streams.map((s) => ({ wide: s.wide, line: s.line.flatMap((p) => [p.x, p.z, p.y]) })),
   decks: decks.map(({ span, ...d }) => ({ ...d, ...(span ? { piers: span.flatMap(([a, b]) => { const n = Math.max(1, Math.round(dist(a, b) / 7)); return Array.from({ length: n }, (_, k) => ({ x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n })); }).filter((p) => !onTarNow(p) && ![0, 1, 2, 3, 4, 5].some((k) => onTarNow({ x: p.x + Math.cos(k) * 0.7, z: p.z + Math.sin(k) * 0.7 })) && d.slabs.some((s) => inside(p, s.poly) && deckY(s, p) - heightAt(p) > 1.6)).map(pack) } : {}), slabs: d.slabs.map((s) => ({ ...s, poly: s.poly.map(pack) })), rails: d.rails.map((s) => s.map(pack)) })),
   tracks: tracks.map((t) => ({ wired: t.wired, line: t.line.flatMap((p) => [round(p.x), round(p.z)]) })), platforms: platforms.map((poly) => poly.map(pack)),
-  canopies: SUR.CANOPIES.map((c) => ({ ...c, poly: c.poly.map(pack) })), train: SUR.TRAIN,
+  canopies: [...SUR.CANOPIES, ...HONDO.CANOPIES].map((c) => ({ ...c, poly: c.poly.map(pack) })), train: SUR.TRAIN,
 };
 writeFileSync(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${heights.reduce((a, b) => Math.min(a, b)).toFixed(1)}…${heights.reduce((a, b) => Math.max(a, b)).toFixed(1)}`);

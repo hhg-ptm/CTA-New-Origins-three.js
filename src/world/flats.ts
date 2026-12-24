@@ -143,6 +143,22 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           for (let y = floor + 0.1; y < floor + 2.7 - squeeze; y += 0.26) quads.box(shutter, c - half, c + half, y, y + 0.22, 0.07);
           continue;
         }
+        if (flats.plain) {
+          const seed = life();
+          if (flats.plain === 'shed' && style < 0.45) {
+            // Portón de la nave.
+            const top = floor + Math.min(3.1, room - 0.35);
+            for (let y = floor + 0.05; y < top; y += 0.26) quads.box(shutter, c - half, c + half, y, Math.min(top, y + 0.22), 0.07);
+            continue;
+          }
+          // La casa, ventana con reja; la nave, ventanal alto y corrido.
+          const [w, y0, y1] = flats.plain === 'home' ? [Math.min(half, 0.65), floor + 1, floor + Math.min(2.3, room - 0.4)] : [half * 0.85, floor + Math.min(1.7, room - 1.3), floor + Math.min(2.7, room - 0.4)];
+          glaze(c - w, c + w, y0, y1, 0.03, flats.plain === 'home' ? 'home' : 'office', seed);
+          quads.box(trim, c - w - 0.1, c + w + 0.1, y0 - 0.09, y0, 0.14);
+          quads.box(frame, c - 0.03, c + 0.03, y0, y1, 0.06);
+          if (flats.plain === 'home') for (let x = -w; x <= w + 0.01; x += w / 3) quads.box(iron, c + x - 0.012, c + x + 0.012, y0, y1, 0.13, 0.1);
+          continue;
+        }
         const trade = tradeAt(def.id, i, k);
         const look = lookOf(trade.kind);
         const inside = insideOf(trade.kind);

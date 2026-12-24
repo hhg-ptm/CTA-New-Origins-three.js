@@ -182,9 +182,9 @@ export interface RailwayDef {
   service?: readonly number[];
 }
 
-/** Marquesina sobre postes: la de un andén o la de una gasolinera. */
+/** Marquesina sobre postes: la de un andén, la de una gasolinera o la que da sombra a un aparcamiento. */
 export interface CanopyDef {
-  kind: 'andén' | 'gasolinera';
+  kind: 'andén' | 'gasolinera' | 'aparcamiento';
   high: number;
   poly: readonly Vec2[];
 }
@@ -293,6 +293,8 @@ export interface FlatsDef {
   seen: readonly number[];
   /** Edificio público: bandas de oficinas en vez de terrazas. */
   civic?: boolean;
+  /** Bajos sin negocio: los de una vivienda unifamiliar o los de una nave. */
+  plain?: 'home' | 'shed';
   /** Casco viejo: su propia fachada y tejado de teja, o almenas. */
   style?: OldStyle;
   crown?: Crown;

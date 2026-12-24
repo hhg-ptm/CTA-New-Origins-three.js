@@ -230,4 +230,28 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[0, 'Hoy está completo. Para algunos.'], [2, 'Ese dijo que sin cebolla. Seguro.']],
     gift: [0, 'Ha sobrado del bote. No lo digas muy alto, que está el tesorero.', 15],
   },
+  cueva: {
+    events: { excursion: { good: [0, 'Ahora los cuento al salir, al entrar y en medio. Gracias a ti.'], lost: [1, 'El de la gorra volvió solo. Con una teoría nueva, el insensato.'], bad: [0, 'El de los mil años. Muy gracioso. La familia no se rió.'], missed: [2, 'El perdido estaba en el bar. Me fui con él.'] } },
+    friend: [[0, '¡Mi ayudante! Hoy traigo grupo tranquilo.'], [1, 'Ven, que tengo una hipótesis. Y dos croquetas.']],
+    foe: [[0, 'Este viene a reírse de la prehistoria.'], [2, 'Yo, con él, a la cueva no bajo.']],
+    gift: [0, 'Nos han dado una ayuda para el parque. Una parte es tuya, por las vueltas.', 14],
+  },
+  autobuses: {
+    events: { maleta: { good: [1, 'La cremallera aguanta. Le he puesto tu nombre.'], meh: [1, 'Al final viajé con dos sudaderas y el abrigo. En junio.'], bad: [1, 'El del espectáculo. Hoy no hay función.'], missed: [0, 'La maleta del chico fue con el cinturón de mi bata. Aún lo espero.'] } },
+    friend: [[0, '¡Mira quién viene! Te he guardado chorizo.'], [2, '¡Buenos días! Hoy sí me despierto.']],
+    foe: [[0, 'Agarrad los bultos, que viene ese.'], [1, 'El gracioso de la estación.']],
+    gift: [0, 'Mi hijo te manda esto. Por cuidar de su madre y del chorizo.', 13],
+  },
+  fresco: {
+    events: { maceta: { good: [1, 'El geranio está precioso. En su sitio. No digas cuál era.'], lost: [1, 'El rojo sigue sin aparecer. Yo ya desconfío de mí.'], bad: [0, 'Tú eres el que me acusó. Sandía, ni las pepitas.'], missed: [2, 'El geranio estaba en su ventana. Lleva una semana sin hablar.'] } },
+    friend: [[0, '¡Una silla para este! La de enea.'], [2, '¡Hola! Mi abuela ya sabe dónde has estado.']],
+    foe: [[1, 'Meted las macetas.'], [0, 'De ese hay mucho que contar. Y lo cuento.']],
+    gift: [0, 'Nos ha tocado el reintegro a medias. Tu parte, que aquí se reparte.', 12],
+  },
+  junta: {
+    events: { acta: { good: [0, 'El acta está aprobada. La enmarqué.'], meh: [2, 'Por su culpa fui presidente cuatro días. Los peores.'], bad: [0, 'Se levantó la sesión. Y volvió a sentarse.'], missed: [1, 'Repetimos la junta entera. ¡Entera!'] } },
+    friend: [[0, '¡El testigo! Pase, que falta quorum.'], [1, 'Este sí que entiende de ascensores.']],
+    foe: [[1, 'Usted no vota.'], [2, 'Que conste en acta que ha venido.']],
+    gift: [0, 'Sobró de la derrama. Sí, yo tampoco me lo creo. Tenga.', 15],
+  },
 };

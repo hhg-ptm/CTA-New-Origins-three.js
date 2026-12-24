@@ -35,4 +35,6 @@ export const HALL_SITES: readonly HallSite[] = [
   { name: 'ESTACIÓN DE CÁCERES', near: { x: -622.4, z: 1038 }, w: 17, d: 9 },
   // Palacio de Congresos, por la fachada norte.
   { name: 'PALACIO DE CONGRESOS', near: { x: -143.5, z: 963.7 }, w: 12.7, d: 22 },
+  // La estación de autobuses, por la avenida.
+  { name: 'ESTACIÓN DE AUTOBUSES', near: { x: -349, z: 1133 }, w: 16, d: 9 },
 ];

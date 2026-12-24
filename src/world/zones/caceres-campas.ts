@@ -54,6 +54,11 @@ const FINISH: readonly Trim[] = [
     id: 7, kind: 'congress', h: 7.4,
     look: { clad: 'panel', wall: 0xd5d3cc, trim: 0x7a2630, frame: 0x2a2f33, roof: 0x6b7075, board: 0x2b2f34, ink: '#f1ece0', font: 'serif' },
   },
+  // La estación de autobuses: chapa blanca y rótulo verde.
+  {
+    id: 9, kind: 'station', h: 5.6,
+    look: { clad: 'panel', wall: 0xe8e6de, trim: 0x2f7a5a, frame: 0x3a4146, roof: 0x9aa0a2, board: 0x1f5a42, ink: '#ffffff', font: 'narrow' },
+  },
 ];
 
 /** Plazas de la calle en las que se entregan los coches comprados. */
@@ -61,7 +66,7 @@ const HANDOVER = 6;
 
 export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): { halls: HallDef[]; dealers: DealerDef[]; garages: GarageDef[]; clerks: NpcSpawn[] } {
   const halls = HALL_SITES.map(({ name, w, d }, i): HallDef => ({ ...places[i]!, ...FINISH[i]!, name, w, d }));
-  const [silva, motor, amberes, rosillo, arco, rodeo, ribera, station, congress] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
+  const [silva, motor, amberes, rosillo, arco, rodeo, ribera, station, congress, coaches] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
   /** Punto en los ejes de la nave: `v` negativa, hacia dentro. */
   const at = ({ x, z, angle }: HallDef, u: number, v: number): Vec2 => {
     const p = rotate(u, v, angle);
@@ -120,6 +125,7 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
       { id: 79, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xb5762a, waypoints: [at(ribera, -1.2, -6.4)] },
       { id: 77, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x1c3f63, waypoints: [behind(station)] },
       { id: 78, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x7a2630, waypoints: [behind(congress)] },
+      { id: 80, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x1f5a42, waypoints: [behind(coaches)] },
     ],
   };
 }

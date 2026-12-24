@@ -20,7 +20,8 @@ import chart from './caceres-mapa.json';
  * de toros a Margallo y San Blas; y el oeste, de La Madrila y Virgen de Guadalupe al
  * parque del Príncipe y la Ronda Norte; y el sur, de Antonio Hurtado y el Rodeo a la
  * estación y la avenida de la Hispanidad; y el este, de San Marquino y Fuente Concejo
- * a la Huerta del Conde y el Espíritu Santo, con la Ribera del Marco de sur a norte.
+ * a la Huerta del Conde y el Espíritu Santo, con la Ribera del Marco de sur a norte;
+ * y el sur profundo, de la estación de autobuses y Nuevo Cáceres a Maltravieso.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -35,7 +36,7 @@ interface Source {
   stripes: [number, number, number, number][];
   courts: NonNullable<ZoneDef['courts']>;
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
-  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
+  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
@@ -95,8 +96,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown, locals, clay }) => ({
-  id, poly, y0, y1, tint: civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay }) => ({
+  id, poly, y0, y1, tint: civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -162,6 +163,9 @@ const gatherings: GatheringDef[] = [
   // Este: la plaza de arena del Espíritu Santo, el mirador, la Huerta del Conde y el complejo San Francisco.
   { kind: 'petanca', x: 905, z: 949, angle: 0.2 }, { kind: 'partida', x: 921, z: 912, angle: 0.7 }, { kind: 'terraza', x: 958, z: 640, angle: 0.4 },
   { kind: 'visita', x: 1018, z: -262, angle: 0.6 }, { kind: 'visita', x: 833, z: 301, angle: 1.2 },
+  // Sur profundo: el paseo y los bulevares de Nuevo Cáceres, Las Trescientas y los parques de Maltravieso.
+  { kind: 'petanca', x: -9.5, z: 1310.5, angle: 0.3 }, { kind: 'terraza', x: -238.5, z: 1389, angle: 0.4 }, { kind: 'terraza', x: -99, z: 1439.5, angle: 1.1 },
+  { kind: 'partida', x: 241.5, z: 1302.5, angle: 0.7 }, { kind: 'clase', x: 440, z: 1318, angle: 0.5 }, { kind: 'musico', x: 717, z: 1605, angle: 0.2 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -169,6 +173,7 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria],
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
   ['Plaza de Toros', data.bullring],
+  ['Cueva de Maltravieso', { x: 676, z: 1376 }],
 ];
 
 const corners = cornersOf(walk);
@@ -182,6 +187,23 @@ const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
+
+/** Punta del andén principal: hasta ahí llega el regional, que entra por el norte. */
+const PLATFORM_END = { x: -650.35, z: 1038.35 };
+/** De las vías que entran por el norte, la que pasa por la punta del andén, cortada ahí. */
+function platformTrack(tracks: readonly (readonly number[])[]): number[] {
+  const cut = tracks.filter((line) => line[1]! < 800).flatMap((line) => {
+    for (let i = 2; i < line.length; i += 2) {
+      const [ax, az, bx, bz] = [line[i - 2]!, line[i - 1]!, line[i]!, line[i + 1]!];
+      if (bz >= PLATFORM_END.z - 0.01) {
+        const x = ax + ((bx - ax) * (PLATFORM_END.z - az)) / (bz - az);
+        return [{ off: Math.abs(x - PLATFORM_END.x), line: [...line.slice(0, i), x, PLATFORM_END.z] }];
+      }
+    }
+    return [];
+  });
+  return cut.sort((a, b) => a.off - b.off)[0]!.line;
+}
 
 export const CACERES: ZoneDef = {
   id: 'caceres',
@@ -206,7 +228,7 @@ export const CACERES: ZoneDef = {
   railway: {
     tracks: data.tracks, platforms: data.platforms, train: data.train,
     // La vía que pasa pegada al andén principal.
-    service: [...data.tracks].sort((a, b) => Math.abs(a.line.at(-2)! + 650.35) - Math.abs(b.line.at(-2)! + 650.35))[0]!.line,
+    service: platformTrack(data.tracks.map((t) => t.line)),
   },
   canopies: data.canopies,
   buildings,
@@ -233,6 +255,9 @@ export const CACERES: ZoneDef = {
     { id: 93, role: 'police', speed: 1.7, waypoints: [{ x: -203, z: 954 }, { x: -199, z: 957 }] },
     { id: 94, role: 'police', speed: 1.7, waypoints: [{ x: 945.5, z: 757 }, { x: 945.5, z: 763 }] },
     { id: 95, role: 'police', speed: 1.7, waypoints: [{ x: 962, z: -437 }, { x: 966, z: -446 }] },
+    // En la puerta de la comisaría y en el paseo de Maltravieso.
+    { id: 96, role: 'police', speed: 1.7, waypoints: [{ x: 88, z: 1625.5 }, { x: 86.5, z: 1619.5 }] },
+    { id: 97, role: 'police', speed: 1.7, waypoints: [{ x: 702, z: 1603.5 }, { x: 707, z: 1602.5 }] },
     ...clerks, ...premises.clerks,
   ],
   population: 44,

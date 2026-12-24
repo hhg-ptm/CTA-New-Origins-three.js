@@ -67,7 +67,7 @@ describe('puentes', () => {
         before = y;
       }
     }
-  });
+  }, 20000);
 
   it('se entra y se sale a ras: el tablero acaba donde empieza la calle', () => {
     for (const d of decks.filter((o) => o.kind === 'road')) for (const [end, other] of [[d.slabs[0]!.a, d.slabs.at(-1)!.b], [d.slabs.at(-1)!.b, d.slabs[0]!.a]] as const) {

@@ -318,6 +318,37 @@ n6099238302 tavern Bar Don Luis
 n6099238303 optician Óptica Vista y Oído
 n6099351927 tavern Bar Hugolino
 n13722828295 restaurant Miso y Compañía
+n344499812 car_rental Trigales Alquiler
+n724058817 pharmacy Farmacia
+n726730853 tavern Cervecería Dionisos
+n726730861 super Ultramarinos Évora
+n726730870 restaurant Antojo Caribeño
+n726730887 pharmacy Farmacia
+n726730919 cafe Churrería La Porra
+n729600018 tavern Bar Otra Ronda
+n738092732 pharmacy Farmacia
+n745956277 hardware Ferretería El Tornillo
+n2684550526 tavern Café Bar Área
+n2694595493 bank Multicaja
+n2694595501 hairdresser Peluquería Mechas
+n4053628790 bank Caja Aldeana
+n4235492054 optician Vista y Oído Finos
+n4845640687 pizza Fichas Pizza
+n6085173415 hairdresser Kiki Peluqueros
+n6085173417 restaurant Santa Mónica
+n6097066764 restaurant La Casa Grande
+n6111177415 restaurant Otro Cachino
+n6111177416 restaurant Casa Joaquín
+n6111177417 super Súper Tambor
+n6111177419 deli El Pollo Dorado
+n6111177420 office Academia El Pupitre
+n6133669165 super Súper Tambor
+n6433972823 clinic Masajes Buenas Manos
+n7147113952 bank Banca Poyete
+n11738359470 store Bazar Tito
+n11738359471 computer Electrochispa
+n12156222926 restaurant Restaurante La Caverna
+w1240152383 supermarket Aldón
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

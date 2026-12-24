@@ -8,6 +8,7 @@ import type { ShopFit } from '../shopPlan';
  * va de neón y noche, y Virgen de Guadalupe, de barrio de los setenta puesto al día. Al
  * sur, Antonio Hurtado y Alemania son avenidas de bloques: aluminio, rótulos corridos y barra de batalla.
  * Al este, la Ribera es de huerta y tenerías: cal, piedra y madera; la Huerta del Conde, de urbanización nueva.
+ * Al sur del todo, Nuevo Cáceres lleva locales anchos y claros, y Llopis Ivorra y Las Trescientas, tienda de barrio.
  *
  * `tools/build_ciudad.mjs` lee de aquí el tamaño y la zona para buscarle sitio;
  * por eso este archivo no importa nada más que tipos. Nombres inventados.
@@ -424,5 +425,46 @@ export const TIENDAS: readonly ShopEntry[] = [
     show: 'country', wood: WALNUT, tone: 0x6a4a2a, clad: 'stone',
     look: { wall: 0xd8c8a4, dado: 0x5a3a20, trim: 0x25272a, gloss: 0.45, floor: { kind: 'tiles', size: 0.4, tones: [0x8a7a64, 0x7c6d58] } },
     front: { joinery: 0x3a2618, glass: 'small', sill: 0.7, clad: { kind: 'stone', color: 0x9a8a70 }, sign: { form: 'iron', board: 0x2c2018, trim: 0x25272a, ink: '#e8cf94', font: 'serif' } },
+  },
+
+  // ---------------------------------------------------- el sur profundo
+  {
+    name: 'CAFETERÍA EL ANDÉN', kind: 'bar', w: 10, d: 6.6, near: { x: -290, z: 1290 }, within: 150,
+    greet: 'Si pierdes el autobús, aquí hay sitio. Si no lo pierdes, también.',
+    door: 1.2, counter: { wall: 'e', at: 3.4, off: 1.6, w: 3.6 },
+    walls: { n: ['nevera', 'tragaperras', 1.4], e: [0.6, 'botellero:3.4'], w: ['planta', 2, 'cartel'] },
+    floor: [['taburete', 7.5, 2, 'e'], ['taburete', 7.5, 4.8, 'e'], ['mesa', 2, 2.6, 's'], ['mesa', 4.6, 2.6, 's'], ['mesa', 4.6, 4.9, 's']],
+    table: { top: 0xe4e0d6, chair: 0x2f5f8a, food: 'plate' },
+    show: 'none', wood: 0xb0906a, tone: 0x2f5f8a, clad: 'plain',
+    look: { wall: 0xf0ede4, dado: 0x2f5f8a, trim: 0xf0b83a, gloss: 0.4, floor: { kind: 'tiles', size: 0.6, tones: [0xcfcac0, 0xc2bdb2] } },
+    front: { joinery: 0x3a4146, glass: 'plate', sill: 0.2, clad: { kind: 'plain', color: 0xe8e4da }, awning: { kind: 'plain', over: 'all', colors: [0x2f5f8a] }, sign: { form: 'band', board: 0x1f4666, trim: 0xf0b83a, ink: '#ffffff', font: 'narrow' }, extras: ['menu', 'planters'], blade: true },
+  },
+  {
+    name: 'BAZAR LAS TRESCIENTAS', kind: 'store', w: 7.8, d: 5.6, near: { x: 330, z: 1430 }, within: 200,
+    greet: 'De todo, menos ganas de cerrar.',
+    door: 6.4, counter: { wall: 'w', at: 2.9, off: 1.6, w: 2.4 },
+    walls: { n: ['estantes:2.4', 'nevera:1.3', 'estantes:2.4'], w: [1.5, 'estantes:2.4'], e: ['estantes:2'] },
+    floor: [['góndola:1.7', 3.9, 2.8, 'e']],
+    show: 'grocery', wood: PINE, tone: 0xc8402f, clad: 'plain',
+    look: { wall: 0xfbf6ea, dado: 0xc8402f, trim: 0xf0c650, gloss: 0.3, floor: { kind: 'tiles', size: 0.35, tones: [0xe0d8c6, 0xd0c6b0] } },
+    front: { joinery: 0xb8b8b2, glass: 'wide', sill: 0.5, clad: { kind: 'brick', color: 0xb5785a }, awning: { kind: 'stripes', over: 'windows', colors: [0xc8402f, 0xfbf6ea] }, sign: { form: 'band', board: 0xa82f22, trim: 0xf0c650, ink: '#ffffff', font: 'hand' }, extras: ['pots'] },
+  },
+  {
+    name: 'MODAS OLÍMPICA', kind: 'clothes', w: 8.2, d: 8.2, near: { x: -60, z: 1450 }, within: 170,
+    greet: 'Todo a tu talla. Si no, te cambio la talla.', door: 4.1, counter: { wall: 'e', at: 5.6, off: 1.5, w: 2.4 },
+    walls: { n: ['probador', 'probador', 'probador', 'doblado:2.4'], w: ['perchero:2.2', 'zapatos:1.6', 1.2], e: ['perchero:2', 2.4] },
+    floor: [['redondo', 3, 3.4, 's'], ['redondo', 5.2, 3.4, 's'], ['mesa ropa', 2.9, 5.7, 's']],
+    show: 'fashion', wood: 0xd8d0c4, tone: 0x2a7a8a, clad: 'plain',
+    look: { wall: 0xf6f6f2, dado: 0xdfe4e4, trim: 0x2a7a8a, gloss: 0.5, floor: { kind: 'tiles', size: 0.8, tones: [0xdad8d2, 0xd0cec8] } },
+    front: { joinery: 0x24282b, glass: 'plate', sill: 0.05, clad: { kind: 'stone', color: 0xd8d4ca }, sign: { form: 'band', board: 0xf4f4f0, trim: 0x2a7a8a, ink: '#1f5a68', font: 'narrow' }, blade: true },
+  },
+  {
+    name: 'PELUQUERÍA LLOPIS', kind: 'barber', w: 5.8, d: 8.4, near: { x: 470, z: 1190 }, within: 200,
+    greet: 'Corte, peinado y las últimas noticias del barrio.', door: 0.9, counter: { wall: 'n', at: 2.6, off: 1.6, w: 1.8 },
+    walls: { n: ['percha', 0.2, 'productos:1.8', 'lavabo'], e: [1.9, 'tocador', 'tocador', 'cartel'], w: [3, 'secador', 0.4] },
+    floor: [['sillón', 4.45, 3.4, 'e'], ['sillón', 4.45, 5.1, 'e']],
+    show: 'none', wood: 0xb58a5a, tone: 0xc86a4a, clad: 'plain',
+    look: { wall: 0xfaf0e4, dado: 0xd89a7a, trim: 0xffffff, gloss: 0.3, floor: { kind: 'tiles', size: 0.33, tones: [0xeadfd0, 0xc89a7a] } },
+    front: { joinery: 0xe8e4dc, glass: 'tall', sill: 0.6, clad: { kind: 'plain', color: 0xf0e0cc }, awning: { kind: 'round', over: 'windows', colors: [0xc86a4a] }, sign: { form: 'band', board: 0x9a4a30, trim: 0xf0e0cc, ink: '#ffffff', font: 'hand' }, extras: ['planters'] },
   },
 ];

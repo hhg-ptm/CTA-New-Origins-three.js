@@ -6,7 +6,7 @@ const rooms = CACERES.halls!.filter((h) => h.kind === 'station' || h.kind === 'c
 
 describe('salas públicas', () => {
   it('están la estación y el Palacio de Congresos', () => {
-    expect(rooms.map((h) => h.kind)).toEqual(['station', 'congress']);
+    expect(rooms.map((h) => h.kind)).toEqual(['station', 'congress', 'station']);
   });
 
   it('se llega andando de la puerta a quien atiende y al fondo', () => {

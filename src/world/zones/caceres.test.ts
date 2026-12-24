@@ -34,7 +34,7 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([5, 8, 12, 7, 6]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([5, 9, 13, 8, 7]);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
@@ -134,12 +134,12 @@ describe('Cáceres', () => {
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
-    const { links } = CACERES.roads!;
+    const lanes = CACERES.roads!.links.map((_, i) => laneEnds(CACERES.roads!, i));
     for (const bay of CACERES.parking!) {
       for (const s of [-1.9, 0, 1.9]) {
         const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
-        const near = Math.min(...links.map((_, i) => {
-          const [a, b] = laneEnds(CACERES.roads!, i);
+        const close = lanes.filter(([a, b]) => Math.min(a.x, b.x) < x + 3 && Math.max(a.x, b.x) > x - 3 && Math.min(a.z, b.z) < z + 3 && Math.max(a.z, b.z) > z - 3);
+        const near = Math.min(...close.map(([a, b]) => {
           const [dx, dz] = [b.x - a.x, b.z - a.z];
           const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
           return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);

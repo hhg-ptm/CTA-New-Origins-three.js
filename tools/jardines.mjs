@@ -12,9 +12,10 @@ const [BALL, BUSH, OLEANDER, LAVENDER, ROSES, FLOWERS, BROOM] = [0, 1, 2, 3, 4, 
 
 const hashOf = (text) => [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 
-export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
+export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, far, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
   const { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf } = geo;
   const rnd = random(991);
+  const rural = (p) => inside(p, slope) || far.some((poly) => inside(p, poly));
   const near = gridOf(blocks, (b) => b.poly, 14);
   const wallAt = (p) => near(p).reduce((best, b) => (within(p, b.box ?? box(b.poly), 14) ? Math.min(best, inside(p, b.poly) ? 0 : toOutline(p, b.poly)) : best), 14);
   const pieces = (list) => list.flatMap((w) => w.line.slice(1).map((b, i) => ({ a: w.line[i], b, w })));
@@ -56,7 +57,7 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
   for (const t of trees) {
     const g = green(t);
     const wood = woods.some((w) => inside(t, w.poly));
-    const field = inside(t, slope) || inside(t, country);
+    const field = rural(t) || inside(t, country);
     const street = closest(t, streets(t));
     if (t.size !== 1 || t.kind !== 'palm') {
       if (river(t)) t.kind = choose(PLANTING.ribera);
@@ -99,7 +100,7 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
   };
   const SIZE = [[0.7, 0.5], [0.8, 0.6], [1, 0.5], [0.8, 0.3], [0.8, 0.3], [0.8, 0.3], [0.8, 0.6]];
   for (const g of greens) {
-    if (inside(g.poly[0], slope)) continue;
+    if (rural(g.poly[0])) continue;
     const groups = Math.min(90, Math.ceil(g.area / 26));
     for (let i = 0; i < groups; i += 1) {
       const c = { x: g.box.x0 + rnd() * (g.box.x1 - g.box.x0), z: g.box.z0 + rnd() * (g.box.z1 - g.box.z0) };
@@ -124,7 +125,7 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
     }
   }
   // Retamas y matas de la ladera y de los parques grandes.
-  for (const w of [{ poly: slope }, { poly: country }, ...woods]) {
+  for (const w of [{ poly: slope }, { poly: country }, ...far.map((poly) => ({ poly })), ...woods]) {
     const b = box(w.poly);
     const [x0, x1, z0, z1] = [Math.max(b.x0, bounds.x0 - 20), Math.min(b.x1, bounds.x1 + 60), Math.max(b.z0, bounds.z0 - 20), Math.min(b.z1, bounds.z1 + 20)];
     if (x1 <= x0 || z1 <= z0) continue;
@@ -150,7 +151,7 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
   }
   // Setos bajos recortados al borde de los parterres, con huecos para pasar.
   for (const g of greens) {
-    if (g.area < 40 || inside(g.poly[0], slope) || (g.theme !== 'paseo' && hashOf(`seto${g.id}`) % 10 > 3)) continue;
+    if (g.area < 40 || rural(g.poly[0]) || (g.theme !== 'paseo' && hashOf(`seto${g.id}`) % 10 > 3)) continue;
     const ring = signedArea(g.poly) > 0 ? g.poly : [...g.poly].reverse();
     ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length];
