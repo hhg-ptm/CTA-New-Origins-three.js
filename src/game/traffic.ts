@@ -151,6 +151,10 @@ export interface Prey extends Vec2 {
 const HALF = 0.95;
 /** A cuántos metros del cruce se espera para ceder el paso. */
 const YIELD_LINE = 5.5;
+/** Un tramo más corto no da para parar dentro. */
+const SHORT_LINK = 8;
+/** Llegada a un cruce: tramo, el que sigue si se sabe, y metros que faltan. */
+interface Approach { link: number; next: number | undefined; left: number }
 /** Lo que espera a que alguien se aparte antes de rodearlo, y lo que tarda en darse por bloqueado. */
 const PATIENCE_S = 12;
 const JAM_S = 25;
@@ -1136,18 +1140,44 @@ export class Traffic {
     return busy ? { room: Math.max(0, left - YIELD_LINE), by: busy } : OPEN;
   }
 
+  /**
+   * Cruces a los que está llegando: por qué tramo y a cuántos metros. Un tramo más corto que lo que se
+   * tarda en parar no da tiempo a mirar: el cruce de después cuenta ya desde el anterior.
+   */
+  private approaches({ route }: TrafficCar): Approach[] {
+    const left = route.length() - route.along;
+    const first = { link: route.link, next: route.next, left };
+    if (route.next === undefined || left > 14) return [first];
+    const { from, to } = this.net.links[route.next]!;
+    const [a, b] = [this.net.nodes[from]!, this.net.nodes[to]!];
+    const more = Math.hypot(b.x - a.x, b.z - a.z);
+    return more < SHORT_LINK ? [first, { link: route.next, next: undefined, left: left + more }] : [first];
+  }
+
   /** Metros hasta donde esperar en un cruce al que otro llega antes por otra calle. */
   private giveWay(t: TrafficCar): Turn {
-    const left = t.route.length() - t.route.along;
-    if (left > 14 || left < YIELD_LINE - 0.8 || t.panic > 0 || t.siren || t.first > 0) return OPEN;
-    const node = this.net.links[t.route.link]!.to;
+    if (t.panic > 0 || t.siren || t.first > 0) return OPEN;
+    let turn = OPEN;
+    for (const at of this.approaches(t)) {
+      const found = this.giveWayAt(t, at);
+      if (found.room < turn.room) turn = found;
+    }
+    return turn;
+  }
+
+  private giveWayAt(t: TrafficCar, { link, next, left }: Approach): Turn {
+    if (left > 14 || left < YIELD_LINE - 0.8) return OPEN;
+    const node = this.net.links[link]!.to;
     const mine = this.cars.indexOf(t);
     const ruled = this.ruled(t);
     const other = this.cars.find((o, i) => {
-      if (o === t || !o.out || !o.driver || o.stage !== 'drive' || o.route.link === t.route.link || this.net.links[o.route.link]!.to !== node) return false;
+      if (o === t || !o.out || !o.driver || o.stage !== 'drive') return false;
+      if (Math.abs(o.car.x - t.car.x) > 40 || Math.abs(o.car.z - t.car.z) > 40) return false;
+      const came = this.approaches(o).find((p) => this.net.links[p.link]!.to === node);
+      if (!came || came.link === link) return false;
       // De frente y los dos siguen su calle: cada uno va por su carril.
-      if (reverseOf(this.net, o.route.link) === t.route.next && reverseOf(this.net, t.route.link) === o.route.next && !narrow(this.net, t.route.link) && !narrow(this.net, o.route.link)) return false;
-      const far = o.route.length() - o.route.along;
+      if (reverseOf(this.net, came.link) === next && reverseOf(this.net, link) === came.next && !narrow(this.net, link) && !narrow(this.net, came.link)) return false;
+      const far = came.left;
       if (o.siren) return far < 20;
       // Con semáforo solo cuenta quien lo tiene abierto, y va antes que quien sale de una calle sin él.
       if (o.red) return false;

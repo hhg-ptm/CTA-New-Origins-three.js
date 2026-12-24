@@ -197,7 +197,11 @@ export const CACERES: ZoneDef = {
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   decks: data.decks,
-  railway: { tracks: data.tracks, platforms: data.platforms, train: data.train },
+  railway: {
+    tracks: data.tracks, platforms: data.platforms, train: data.train,
+    // La vía que pasa pegada al andén principal.
+    service: [...data.tracks].sort((a, b) => Math.abs(a.line.at(-2)! + 650.35) - Math.abs(b.line.at(-2)! + 650.35))[0]!.line,
+  },
   canopies: data.canopies,
   buildings,
   blocks,

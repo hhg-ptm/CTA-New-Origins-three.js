@@ -23,3 +23,6 @@ export const STOREY_M = 2.4;
 
 /** ¿Está algo a otro nivel que quien pregunta? */
 export const apart = (y: number): boolean => asking !== null && Math.abs(y - asking) > STOREY_M;
+
+/** ¿Queda algo un piso por debajo de quien pregunta? Quien cruza un puente no choca con el lago. */
+export const under = (top: number): boolean => asking !== null && asking - top > STOREY_M;

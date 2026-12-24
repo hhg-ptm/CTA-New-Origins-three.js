@@ -110,6 +110,13 @@ function corner([a, b]: readonly [Vec2, Vec2], [c, d]: readonly [Vec2, Vec2], re
   return t > -reach && t < 8 && s < reach && s > -8 ? { x: b.x + ux * t, z: b.z + uz * t } : middle;
 }
 
+/** ¿Se vuelve casi por donde se venía? */
+function hairpin({ nodes }: RoadNet, a: RoadNet['links'][number], b: RoadNet['links'][number]): boolean {
+  const [p, q, r] = [nodes[a.from]!, nodes[a.to]!, nodes[b.to]!];
+  const [ux, uz, vx, vz] = [q.x - p.x, q.z - p.z, r.x - q.x, r.z - q.z];
+  return ux * vx + uz * vz < -0.72 * Math.hypot(ux, uz) * Math.hypot(vx, vz);
+}
+
 /** Recorrido de un coche: el tramo en el que está y los que vienen después. */
 export class Route {
   /** Tramos por delante; el primero es el actual. */
@@ -173,8 +180,10 @@ export class Route {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
       const exits = this.lanes.out[last.to]!.filter((i) => !this.net.links[i]!.bus);
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
+      // Ni toma una horquilla, que no cabe en la calzada.
+      const gentle = onward.filter((i) => !hairpin(this.net, last, this.net.links[i]!));
       // Sin nada que hacer allí, nadie se mete en un callejón.
-      const through = onward.filter((i) => !blindAlley(this.net, i));
+      const through = (gentle.length > 0 ? gentle : onward).filter((i) => !blindAlley(this.net, i));
       const from = through.length > 0 ? through : onward.length > 0 ? onward : exits;
       if (from.length === 0) return;
       this.links.push(this.target ? this.shortest(exits, this.target) : from[Math.floor(this.pick() * from.length)]!);

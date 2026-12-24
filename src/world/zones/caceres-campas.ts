@@ -1,8 +1,9 @@
 import { rotate, type Vec2 } from '../../core/geom';
 import type { Bay, DealerDef, GarageDef, HallDef, NpcSpawn } from '../zone';
+import { deskOf } from '../hallRooms';
 import { HALL_SITES } from './caceres-naves';
 
-/** Concesionarios y talleres, cada uno dentro de su nave. El sitio lo busca `tools/build_ciudad.mjs`. */
+/** Concesionarios, talleres y salas públicas, cada uno dentro de su nave. El sitio lo busca `tools/build_ciudad.mjs`. */
 type Placed = Vec2 & { angle: number; y: number };
 type Trim = Omit<HallDef, 'name' | 'w' | 'd' | keyof Placed>;
 
@@ -38,6 +39,16 @@ const FINISH: readonly Trim[] = [
     id: 5, kind: 'garage', h: 4.6, door: 1.2, gate: 4.6,
     look: { clad: 'metal', wall: 0xdfe2e0, trim: 0xa82a26, frame: 0x2e3236, roof: 0x8b9296, gate: 0xa82a26, board: 0x2e3236, ink: '#ffffff', font: 'heavy' },
   },
+  // La estación: revoco claro, cantería y rótulo azul.
+  {
+    id: 6, kind: 'station', h: 6.6,
+    look: { clad: 'plaster', wall: 0xe4dac4, trim: 0x2f5f7a, frame: 0x3a4146, roof: 0x8d8578, board: 0x1c3f63, ink: '#ffffff', font: 'narrow' },
+  },
+  // Palacio de Congresos: panel gris claro y butacas granates.
+  {
+    id: 7, kind: 'congress', h: 7.4,
+    look: { clad: 'panel', wall: 0xd5d3cc, trim: 0x7a2630, frame: 0x2a2f33, roof: 0x6b7075, board: 0x2b2f34, ink: '#f1ece0', font: 'serif' },
+  },
 ];
 
 /** Plazas de la calle en las que se entregan los coches comprados. */
@@ -45,13 +56,14 @@ const HANDOVER = 6;
 
 export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): { halls: HallDef[]; dealers: DealerDef[]; garages: GarageDef[]; clerks: NpcSpawn[] } {
   const halls = HALL_SITES.map(({ name, w, d }, i): HallDef => ({ ...places[i]!, ...FINISH[i]!, name, w, d }));
-  const [silva, motor, amberes, rosillo, arco, rodeo] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
+  const [silva, motor, amberes, rosillo, arco, rodeo, station, congress] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
   /** Punto en los ejes de la nave: `v` negativa, hacia dentro. */
   const at = ({ x, z, angle }: HallDef, u: number, v: number): Vec2 => {
     const p = rotate(u, v, angle);
     return { x: x + p.x, z: z + p.z };
   };
   const bay = (hall: HallDef, u: number, v: number, turn = 0): Bay => ({ ...at(hall, u, v), heading: hall.angle + turn });
+  const behind = (hall: HallDef): Vec2 => { const p = deskOf(hall); return at(hall, p.x, p.z); };
   const outside = (hall: HallDef): Bay[] => [...parking].sort((a, b) => Math.hypot(a.x - hall.x, a.z - hall.z) - Math.hypot(b.x - hall.x, b.z - hall.z)).slice(0, HANDOVER);
   return {
     halls,
@@ -96,6 +108,8 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
       { id: 73, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x3f6b4e, waypoints: [at(rosillo, -1.3, -6)] },
       { id: 72, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x2c5a8a, waypoints: [at(arco, -0.8, -6)] },
       { id: 76, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xa82a26, waypoints: [at(rodeo, -1.1, -6.3)] },
+      { id: 77, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x1c3f63, waypoints: [behind(station)] },
+      { id: 78, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x7a2630, waypoints: [behind(congress)] },
     ],
   };
 }

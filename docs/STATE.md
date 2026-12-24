@@ -50,11 +50,15 @@ ortográfica) ya no existe.
 ### Ciudad
 
 - De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París y el sur hasta la Hispanidad,
-  sin cortes: 5715 edificios y 3320 tramos de carril.
+  sin cortes: 5720 edificios y 3320 tramos de carril.
 - Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
   descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
-  `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`. El tren no circula. Las alturas de los
-  tableros son estimadas; el interior del Palacio de Congresos y de la estación no está hecho.
+  `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.
+  Las alturas de tableros, marquesinas y bloques están contrastadas con el modelo de superficies del IGN (láser desde avión, malla de 2,5 y
+  5 m, CC BY 4.0). La estación y el Palacio de Congresos tienen interior (`src/world/hallRooms.ts`).
+  74 bloques cambian de altura porque el Catastro se iba más de planta y media de lo medido. El vuelo es el de la primera cobertura: lo
+  construido después sigue con las plantas del Catastro. Los tejados viejos no se suben, porque la cumbrera mide de más.
+- Sur a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,2 en estación, los dos puentes, Alemania y Palacio.
 - Pistas de deporte, piscinas, fuentes y estanques en `src/world/leisure.ts`, donde los da OSM y con el terreno llano debajo. En el oeste los
   árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
   tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.

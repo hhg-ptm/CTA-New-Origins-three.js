@@ -99,7 +99,7 @@ export interface GarageDef {
 /** Nave con interior. `x`, `z` es el centro de la fachada, `y`, su suelo y `angle`, hacia dónde mira. */
 export interface HallDef extends Vec2 {
   id: number;
-  kind: 'garage' | 'showroom';
+  kind: 'garage' | 'showroom' | 'station' | 'congress';
   name: string;
   angle: number;
   y: number;
@@ -177,6 +177,8 @@ export interface RailwayDef {
   platforms: readonly (readonly Vec2[])[];
   /** Tren parado, de punta a punta. */
   train?: { from: readonly [number, number]; to: readonly [number, number] };
+  /** Vía por la que llega y se va el regional: de fuera del mapa a la punta del andén. */
+  service?: readonly number[];
 }
 
 /** Marquesina sobre postes: la de un andén o la de una gasolinera. */

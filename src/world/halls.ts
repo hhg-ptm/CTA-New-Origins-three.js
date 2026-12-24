@@ -3,6 +3,7 @@ import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from
 import { localBoard } from '../render/localSigns';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
+import { furnishRoom, roomBlockers } from './hallRooms';
 import { buildPlant } from './kit';
 import type { Solid } from './structures';
 import type { HallDef } from './zone';
@@ -81,7 +82,8 @@ export class Hall {
     this.root.add(inside, this.roof);
     this.floor(inside);
     if (def.kind === 'garage') this.workshop(inside);
-    else this.lounge(inside);
+    else if (def.kind === 'showroom') this.lounge(inside);
+    else furnishRoom(inside, mats, def, (mat, ...size) => { this.box(inside, mat, ...size); });
     this.front();
     this.wall({ x: 0, z: -1 }, w, 0, -d + THICK / 2, 0);
     this.wall({ x: -1, z: 0 }, d, -w / 2 + THICK / 2, -d / 2, Math.PI / 2);
@@ -380,7 +382,9 @@ export class Hall {
       { ...put(u, -THICK / 2, half * 2, THICK), of: doorId(def) },
       ...(kind === 'garage'
         ? [put(-w / 2 + THICK + 0.3 + bench / 2, back + 0.36, bench, 0.7, 1), put(w / 2 - THICK - 1.5, back + 0.3, 2.3, 0.55, 2.3), put(w / 2 - THICK - 3.5, back + 0.4, 1.1, 0.55, 1)]
-        : [put(s * (w / 2 - 2), -d + 0.9, 2.3, 1, 0.9), put(s * (w / 2 - 2), -d + 2.05, 0.9, 0.5, 0.45), put(s * (w / 2 - 0.7), -1, 0.5, 0.5, 1.2), put(-s * (w / 2 - 0.7), -d + 0.8, 0.5, 0.5, 1.2)]),
+        : kind !== 'showroom'
+          ? roomBlockers(def).map((b) => put(...b))
+          : [put(s * (w / 2 - 2), -d + 0.9, 2.3, 1, 0.9), put(s * (w / 2 - 2), -d + 2.05, 0.9, 0.5, 0.45), put(s * (w / 2 - 0.7), -1, 0.5, 0.5, 1.2), put(-s * (w / 2 - 0.7), -d + 0.8, 0.5, 0.5, 1.2)]),
     ];
   }
 

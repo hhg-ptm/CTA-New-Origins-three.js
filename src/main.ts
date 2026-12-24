@@ -55,6 +55,7 @@ import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
 import { Traffic, type PlayerBody } from './game/traffic';
 import { Bus, Buses } from './game/buses';
+import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
 import { wait } from './game/stopTalk';
 import { Signals } from './core/signals';
@@ -1304,6 +1305,9 @@ crowd.timetable = (stop) => buses.news(stop);
 if (signalPlan.crossings.length > 0) crowd.signals = signals;
 const gatherView = new GatherView((x, z) => world.groundAt(x, z));
 scene.add(gatherView.mesh);
+const service = world.zone.railway?.service;
+const train = service ? new Train(world.mats, Array.from({ length: service.length / 2 }, (_, i) => ({ x: service[i * 2]!, z: service[i * 2 + 1]! })), (x, z) => world.terrain.baseHeightAt(x, z)) : null;
+if (train) scene.add(train.root);
 const dogs = new Dogs((x, z) => world.groundAt(x, z), (x, z) => world.collide(x, z, 0.18, 0), (a, hand, out) => npcView.palmPoint(a.id, hand, out));
 scene.add(dogs.root);
 let survey: Generator<void, Places, void> | null = null;
@@ -1903,7 +1907,7 @@ const menu = new PauseMenu(bindings, {
     } },
     { label: 'Contador de rendimiento', note: 'Fotogramas, llamadas de dibujo y triángulos.', value: () => !debugPanel.hidden, flip: () => { debugPanel.hidden = !debugPanel.hidden; } },
   ],
-  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: Dirección General del Catastro. Relieve: MDT05 © Instituto Geográfico Nacional (CC BY 4.0). Fachadas, comercios y personajes son inventados.',
+  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: Dirección General del Catastro. Relieve y alturas: MDT05 y MDSn © Instituto Geográfico Nacional (CC BY 4.0). Fachadas, comercios y personajes son inventados.',
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
     { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
@@ -3624,6 +3628,11 @@ function step(dt: number, now: number): void {
     x: player.position.x, y: player.position.y, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
     aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
   });
+  if (train) {
+    const here = player.position;
+    train.update(dt, here, creative.flying ? fleet : [...fleet, here]);
+    world.rolling = train.solids;
+  }
   signals.advance(dt);
   signalLamps.update(cycle.night);
   if (trafficOn) {
@@ -3765,6 +3774,7 @@ function step(dt: number, now: number): void {
   } else {
     // Bajo un puente se pisa la calle, no el tablero.
     cuts = from(vehicle?.occupied ? vehicle.y : player.position.y, () => world.updateCutaway(px, pz, player.floor, iso.camera.position, creative.altitude));
+    if (train) train.reveal(cameraTarget, iso.camera.position);
   }
   if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
   player.root.visible = view.mode !== 'first';
@@ -3939,6 +3949,10 @@ interface CtaApi {
   readonly guide: Guide;
   readonly renderer: THREE.WebGLRenderer;
   advance(steps?: number, dtMs?: number): void;
+  /** Llama al tren y dice por dónde va. */
+  train(): { stage: string; nose: number; speed: number } | null;
+  /** Qué hay en un punto: cota y, si algo estorba, la planta del obstáculo. */
+  probe(x: number, z: number, radius?: number): { y: number; hit: boolean; solids: (readonly { x: number; z: number }[])[] };
   drive(x: number, z: number, steps?: number): void;
   /** Giro e inclinación en grados y distancia en metros. */
   look(yawDeg: number, pitchDeg: number, distance: number): void;
@@ -4063,6 +4077,11 @@ const api: CtaApi = {
     for (let i = 0; i < count; i += 1) draw();
     return (performance.now() - start) / count;
   },
+  train() {
+    train?.call();
+    return train && { stage: train.stage, nose: +train.nose.toFixed(1), speed: +train.speed.toFixed(1) };
+  },
+  probe: (x, z, radius = 0.9) => ({ y: +world.groundAt(x, z).toFixed(2), hit: world.touches(x, z, radius, 0), solids: world.solidsAt(x, z, radius) }),
   advance(steps = 30, dtMs = 16.7): void {
     let t = performance.now();
     for (let i = 0; i < steps; i += 1) {

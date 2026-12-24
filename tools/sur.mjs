@@ -46,10 +46,10 @@ export const SEEN = [
 
 /** Marquesinas: el recinto que cubren y lo que levantan. */
 export const CANOPIES = [
-  { kind: 'andén', high: 4.4, poly: at([[-663, 1002.5], [-654.3, 1002.5], [-646.5, 1079.5], [-654.5, 1079.5]]) },
-  { kind: 'andén', high: 4.4, poly: at([[-647.4, 1000.5], [-641.4, 1000.5], [-633, 1079.5], [-639, 1079.5]]) },
+  { kind: 'andén', high: 5.2, poly: at([[-663, 1002.5], [-654.3, 1002.5], [-646.5, 1079.5], [-654.5, 1079.5]]) },
+  { kind: 'andén', high: 5.2, poly: at([[-647.4, 1000.5], [-641.4, 1000.5], [-633, 1079.5], [-639, 1079.5]]) },
   { kind: 'andén', high: 5.6, poly: at([[663.8, 612.5], [672.5, 608], [712, 691.5], [703.8, 695]]) },
-  { kind: 'gasolinera', high: 5.2, poly: at([[-447.4, 909.6], [-439.8, 912], [-451, 939], [-458.4, 936]]) },
+  { kind: 'gasolinera', high: 4.8, poly: at([[-447.4, 909.6], [-439.8, 912], [-451, 939], [-458.4, 936]]) },
 ];
 
 /** Tren parado en la vía de apartadero: centro de las dos puntas. */
@@ -65,23 +65,24 @@ export const WOODS = [-17907507, 440566210];
 
 /**
  * Puentes. Los de coche son un tablero llano de esquinas dadas; la pasarela, una cinta de 2,2 m que sigue
- * una línea con alturas. `level` es la calzada de abajo, que en el modelo del terreno sale a medio subir.
+ * una línea con alturas. Las alturas salen del modelo de superficies del IGN, medido con láser. `level` es la calzada de abajo, que en el modelo del terreno sale a medio subir.
  */
 export const BRIDGES = [
   {
     // Avenida de Cervantes sobre la de la Hispanidad.
-    name: 'cervantes', kind: 'road', y: [-13, -13], axis: at([[486, 972], [506, 998.6]]),
-    poly: at([[473.3, 978.5], [501.3, 972.1], [522.2, 999.9], [494.1, 1006.2]]),
+    name: 'cervantes', kind: 'road', y: [-13.2, -13.2], axis: at([[486, 972], [506, 998.6]]),
+    // Dos metros y medio más largo por punta que el vuelo: el tablero apoya en tierra firme.
+    poly: at([[471.8, 976.5], [499.8, 970.1], [523.7, 1001.9], [495.6, 1008.2]]),
     lanes: [[-3.5, 7.4], [5.1, 7.4]], over: [29438083, 29438086, 29438084, 23022701, 29438087, 38086133],
-    level: -18, below: { line: at([[455, 996.4], [494, 990.2], [545, 976]]), half: 8.6 },
-    ramps: [{ line: at([[466, 953], [487.5, 975]]), y: [-13, -13], half: 13 }, { line: at([[507, 1001], [522, 1021]]), y: [-13, -13], half: 13 }],
+    level: -18.2, below: { line: at([[455, 996.4], [494, 990.2], [545, 976]]), half: 8.6 },
+    ramps: [{ line: at([[466, 953], [487.5, 975]]), y: [-13, -13.2], half: 13 }, { line: at([[507, 1001], [522, 1021]]), y: [-13.2, -13.2], half: 13 }],
   },
   {
     // Avenida del Brocense sobre el lago del Rodeo.
-    name: 'brocense', kind: 'road', y: [-13.6, -14.4], axis: at([[550, 441.3], [566.7, 474.5]]), wide: 6.4,
+    name: 'brocense', kind: 'road', y: [-13, -12.9], axis: at([[548.9, 439.1], [567.8, 476.7]]), wide: 6.4,
     lanes: [[0, 7.6]], over: [112390194, 775923331, 112390206],
     level: -19.45, below: { line: at([[541, 458], [576, 458]]), half: 7.5 },
-    ramps: [{ line: at([[546, 418], [546.4, 434], [550.4, 442]]), y: [-13.6, -13.6], half: 6 }, { line: at([[566.2, 473.5], [573, 488]]), y: [-14.4, -14.4], half: 6 }],
+    ramps: [{ line: at([[546, 418], [546.4, 434], [550.4, 442]]), y: [-13.6, -13], half: 6 }, { line: at([[566.2, 473.5], [573, 488]]), y: [-12.9, -13.3], half: 6 }],
   },
   {
     // Pasarela de la avenida del Ferrocarril, junto a la estación.
@@ -90,18 +91,21 @@ export const BRIDGES = [
   },
 ];
 
-/** Pasos de cebra que el mapa abierto pone fuera de sitio, donde se ven pintados. `left` y `right`, del centro a cada bordillo. */
+/** Pasos de cebra que el mapa abierto pone fuera de sitio, donde se ven pintados. `left` y `right`, del centro a cada bordillo. Con dos medidas, el paso ya está cuadrado y no se toca. */
 export const ZEBRAS = [
-  [438.2, 933.9, 1.05, 4.8], [446.2, 948, -0.66, 3.5], [453, 953.7, -0.75, 4.6], [586.4, 952.3, -1.68, 2.2], [392.7, 1002.9, 1.62, 6.2, true],
-  [477.2, 942.2, -1.69, 2.2], [-343.4, 1064.6, 0.2, 2.3], [531.6, 1057, 1.22, 2.4], [-283.7, 569.9, 2.55, 8.2], [192.9, 564.4, -0.95, 8.5],
-  [-488.6, 456.9, 2.65, 4.3], [-536, 611.5, 2.65, 2.3], [-580.7, 603, -1.57, 2.4], [163, 1032.5, 1.66, 7], [743, 1051.8, 1.15, 4.3],
+  [438.6, 938.5, -0.274, [2, 2]], [446.9, 948, -1.67, [2.3, 2.3]], [586.4, 952.3, -1.68, 2.2], [392.7, 1002.9, 1.62, 6.2, true],
+  [477.2, 942.2, -1.69, 2.2], [-343.4, 1064.6, 0.2, 2.3], [531.6, 1057, 1.22, 2.4], [-283.7, 569.9, 2.55, 8.2], [192.9, 564.1, -1, [8.6, 8]],
+  [-488.6, 456.9, 2.65, 4.3], [-536, 611.5, 2.65, 2.3], [-580.7, 603, -1.57, 2.4], [163, 1032.5, 1.66, [5.5, 8.1]], [743, 1051.8, 1.15, 4.3],
   [891.5, 438.3, -2.82, 3.2, true],
   [-91.5, 337.2, 0, 5.5], [-77.5, 357.5, 1.4, 5], [-48.5, 455, 1.5, 7.5], [-198, 379.6, 1.145, 4.5], [-180.7, 364.2, -0.49, 5], [-172, 369.8, -0.49, 3.6, true], [-133, 412.1, 1.18, 8.3],
   [-265.5, 525.8, -0.43, 4.5], [-259.8, 529.6, -0.43, 3.4], [-296.3, 542.4, 1.107, 4], [481.3, 303.4, 0.69, 3.5], [551.6, 303.3, 1.5, 4.3], [152.7, 550.8, 2.28, 4], [115.8, 579.8, 2.28, 4],
   [363.5, 537, 0.62, 4.5], [-471.8, 737.8, -0.49, 4], [524, 748.5, 0.62, 5], [649.5, 808.8, 1.82, 4], [708.8, 787, 1.87, 3.7], [716.5, 820.7, 0.84, 4.5], [758.2, 848.7, 2.25, 3.5],
   [-577.8, 974.5, 1.99, 4.7], [-470.6, 949.3, 1.65, 3.7], [-305.7, 932.2, 1.13, 3.8], [-268.9, 1060.5, 0, 3.3], [67.2, 960.5, 1.57, 3], [387.5, 1019.8, 0, 3.5], [420.5, 957.4, 0.67, 4],
   [593.4, 989.5, 1.2, 4], [732.2, 1040.6, 0.64, 4.5], [872.6, 377.5, 0.34, 4.7], [876.7, 367.5, 1.3, 2.6], [876.2, 1047.1, 0.15, 3.5], [-588.5, 519.5, 1.1, 5],
-].map(([x, z, angle, half, lit]) => ({ x, z, angle, left: half, right: half, ...(lit ? { lit } : {}) }));
+].map(([x, z, angle, half, lit]) => ({ x, z, angle, left: half[0] ?? half, right: half[1] ?? half, ...(half[0] ? { exact: true } : {}), ...(lit ? { lit } : {}) }));
+
+/** Farolas que estorban a los coches al girar. */
+export const NO_LAMP = [[-9.05, 795.24]];
 
 /** Pasos del mapa abierto que en la foto no están. */
 export const NO_ZEBRA = [[403.8, 1009], [402.4, 991.7], [549.4, 293.8], [-579.3, 523.1]];

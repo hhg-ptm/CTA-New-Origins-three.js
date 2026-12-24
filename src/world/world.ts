@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
 import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
+import { under } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { onTracks } from './railway';
 import { deckAt, deckBlocks, deckSurface } from './decks';
@@ -409,13 +410,22 @@ export class World implements CollisionWorld {
     return x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1 || this.touches(x, z, radius, floor);
   }
 
+  /** Obstáculos que cambian de sitio: los coches del tren. */
+  rolling: readonly Solid[] = [];
+
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number): boolean {
     const { buildings, solids } = this.around(x, z, radius);
     for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
     if (floor > 0) return false;
-    for (const s of solids) if (deckBlocks(s) && circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of solids) if (deckBlocks(s) && !under(s.top) && circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
     return false;
+  }
+
+  /** Plantas de los obstáculos que toca un círculo. */
+  solidsAt(x: number, z: number, radius: number): (readonly Vec2[])[] {
+    return this.solidsNear(x, z, radius).filter(deckBlocks).map((s) => s.poly);
   }
 
   /** Candidatos a chocar con un círculo: los de su celda, o todos si es muy grande. */

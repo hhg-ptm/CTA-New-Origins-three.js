@@ -21,6 +21,26 @@ const middle = (d: (typeof decks)[number]): { x: number; z: number; y: number } 
 };
 
 describe('puentes', () => {
+  // Con 0,45 m un coche choca; a la orilla del carril se admite algo menos.
+  it('se entra y se sale rodando, sin escalón', () => {
+    for (const d of decks.filter((o) => o.kind === 'road')) {
+      const { a, b } = d.slabs[0]!;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+      for (const [t, w] of d.lanes!) for (const k of [-0.4, -0.2, 0, 0.2, 0.4]) {
+        let before: number | null = null;
+        for (let s = -14; s <= len + 14; s += 0.25) {
+          const off = t + w * k;
+          const [x, z] = [a.x + ux * s - uz * off, a.z + uz * s + ux * off];
+          const y: number = from(a.y, () => world.groundAt(x, z));
+          if (before !== null) expect(Math.abs(y - before), `${d.name} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.3);
+          before = y;
+          if (Math.abs(k) < 0.3) expect(from(y, () => world.touches(x, z, 0.9, 0)), `${d.name}: obstáculo en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(false);
+        }
+      }
+    }
+  });
+
   it('se pasa por encima y por debajo, y a cada cual le toca su suelo', () => {
     for (const d of decks) {
       const { x, z, y } = middle(d);

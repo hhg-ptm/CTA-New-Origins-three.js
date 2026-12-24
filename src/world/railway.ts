@@ -167,36 +167,40 @@ export class Canopy {
   }
 }
 
-/** Tren regional de tres coches, parado en su vía. */
+/** Coches de un tren regional y lo que mide cada uno. */
+export const TRAIN_CARS = 3;
+
+/** Un coche entre dos distancias al origen del marco de `quads`; las puntas del tren acaban en cuña. Los bajos pueden ir aparte. */
+export function trainCar(quads: Quads, mats: Materials, s0: number, s1: number, first: boolean, last: boolean, y: number, low = quads): void {
+  const [body, trim, glass, dark, roof] = [mats.solid(0xe9e8e3, 0.4, 0.1), mats.solid(0x4b7f58, 0.5), mats.solid(0x1c262c, 0.12, 0.3), mats.solid(0x2b2e31, 0.8), mats.solid(0xa9adae, 0.6)];
+  const long = s1 - s0;
+  const [n0, n1] = [first ? 1.5 : 0, last ? 1.5 : 0];
+  block(low, dark, s0 + 0.4, s1 - 0.4, y + 0.25, y + 0.95, 1.2, -1.2);
+  block(quads, body, s0, s1, y + 0.9, y + 2.0, 1.45, -1.45);
+  block(quads, body, s0 + n0 * 0.5, s1 - n1 * 0.5, y + 2.0, y + 2.95, 1.43, -1.43);
+  block(quads, body, s0 + n0, s1 - n1, y + 2.95, y + 3.7, 1.35, -1.35);
+  block(quads, roof, s0 + n0 + 0.2, s1 - n1 - 0.2, y + 3.7, y + 3.85, 1.1, -1.1);
+  block(quads, roof, s0 + long * 0.4, s0 + long * 0.62, y + 3.85, y + 4.15, 0.8, -0.8);
+  for (const side of [1, -1]) {
+    const face = (mat: THREE.Material, a: number, b: number, h0: number, h1: number): void => { block(quads, mat, a, b, y + h0, y + h1, side > 0 ? 1.47 : -1.45, side > 0 ? 1.45 : -1.47); };
+    face(trim, s0, s1, 1.15, 1.4);
+    for (let s = s0 + 1.6 + n0; s + 1.5 < s1 - n1 - 0.6; s += 1.9) face(glass, s, s + 1.5, 2.02, 2.85);
+    for (const d of [0.28, 0.72]) face(trim, s0 + long * d - 0.65, s0 + long * d + 0.65, 1.0, 2.95);
+  }
+  if (n0) block(quads, glass, s0 + 0.72, s0 + 0.78, y + 2.1, y + 2.9, 1.2, -1.2);
+  if (n1) block(quads, glass, s1 - 0.78, s1 - 0.72, y + 2.1, y + 2.9, 1.2, -1.2);
+  for (const d of [0.16, 0.84]) for (const t of [-1.1, 1.1]) for (const side of [GAUGE, -GAUGE]) block(low, dark, s0 + long * d + t - 0.42, s0 + long * d + t + 0.42, y, y + 0.84, side + 0.07, side - 0.07);
+}
+
+/** Tren regional parado en su vía. */
 export function addTrain(parent: THREE.Object3D, mats: Materials, { from, to }: NonNullable<RailwayDef['train']>, ground: Ground): Solid[] {
   const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
   const [ux, uz] = [(to[0] - from[0]) / len, (to[1] - from[1]) / len];
   const y = ground((from[0] + to[0]) / 2, (from[1] + to[1]) / 2) + 0.23;
   const quads = new Quads();
   quads.frame({ x: from[0], z: from[1] }, { x: ux, z: uz }, { x: -uz, z: ux });
-  const [body, trim, glass, dark, roof] = [mats.solid(0xe9e8e3, 0.4, 0.1), mats.solid(0x4b7f58, 0.5), mats.solid(0x1c262c, 0.12, 0.3), mats.solid(0x2b2e31, 0.8), mats.solid(0xa9adae, 0.6)];
-  const cars = 3;
-  const long = len / cars;
-  for (let k = 0; k < cars; k += 1) {
-    const [s0, s1] = [long * k + (k ? 0.3 : 0), long * (k + 1) - (k < cars - 1 ? 0.3 : 0)];
-    // Morro en cuña en las dos puntas.
-    const [n0, n1] = [k === 0 ? 1.5 : 0, k === cars - 1 ? 1.5 : 0];
-    block(quads, dark, s0 + 0.4, s1 - 0.4, y + 0.25, y + 0.95, 1.2, -1.2);
-    block(quads, body, s0, s1, y + 0.9, y + 2.0, 1.45, -1.45);
-    block(quads, body, s0 + n0 * 0.5, s1 - n1 * 0.5, y + 2.0, y + 2.95, 1.43, -1.43);
-    block(quads, body, s0 + n0, s1 - n1, y + 2.95, y + 3.7, 1.35, -1.35);
-    block(quads, roof, s0 + n0 + 0.2, s1 - n1 - 0.2, y + 3.7, y + 3.85, 1.1, -1.1);
-    block(quads, roof, s0 + long * 0.4, s0 + long * 0.62, y + 3.85, y + 4.15, 0.8, -0.8);
-    for (const side of [1, -1]) {
-      const face = (mat: THREE.Material, a: number, b: number, h0: number, h1: number): void => { block(quads, mat, a, b, y + h0, y + h1, side > 0 ? 1.47 : -1.45, side > 0 ? 1.45 : -1.47); };
-      face(trim, s0, s1, 1.15, 1.4);
-      for (let s = s0 + 1.6 + n0; s + 1.5 < s1 - n1 - 0.6; s += 1.9) face(glass, s, s + 1.5, 2.02, 2.85);
-      for (const d of [0.28, 0.72]) face(trim, s0 + long * d - 0.65, s0 + long * d + 0.65, 1.0, 2.95);
-    }
-    if (n0) block(quads, glass, s0 + 0.72, s0 + 0.78, y + 2.1, y + 2.9, 1.2, -1.2);
-    if (n1) block(quads, glass, s1 - 0.78, s1 - 0.72, y + 2.1, y + 2.9, 1.2, -1.2);
-    for (const d of [0.16, 0.84]) for (const t of [-1.1, 1.1]) for (const side of [GAUGE, -GAUGE]) block(quads, dark, s0 + long * d + t - 0.42, s0 + long * d + t + 0.42, y, y + 0.84, side + 0.07, side - 0.07);
-  }
+  const long = len / TRAIN_CARS;
+  for (let k = 0; k < TRAIN_CARS; k += 1) trainCar(quads, mats, long * k + (k ? 0.3 : 0), long * (k + 1) - (k < TRAIN_CARS - 1 ? 0.3 : 0), k === 0, k === TRAIN_CARS - 1, y);
   quads.build(parent);
   return [{ poly: segmentPolygon({ x: from[0], z: from[1] }, { x: to[0], z: to[1] }, 2.95), top: y + 3.8 }];
 }

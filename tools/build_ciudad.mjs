@@ -2,7 +2,7 @@
  * Genera `src/world/zones/caceres.json` con datos abiertos:
  *  - Calles, jardines, pasos de cebra y árboles: OpenStreetMap (ODbL).
  *  - Huella y plantas de cada edificio: Dirección General del Catastro (INSPIRE).
- *  - Relieve: MDT05 del IGN (CC BY 4.0).
+ *  - Relieve: MDT05 del IGN (CC BY 4.0). Altura de los edificios: MDSn 2,5 m del IGN (CC BY 4.0).
  *
  * Y `caceres-mapa.json`, para el mapa del juego: nombres de calles y plazas, sitios
  * señalados y la red de caminos a pie.
@@ -53,13 +53,13 @@ async function cached(name, url, body) {
 }
 
 /** Geográficas a UTM 29N (ETRS89), las coordenadas del Catastro. */
-function utm(lat, lon) {
+function utm(lat, lon, central = -9) {
   const a = 6378137;
   const f = 1 / 298.257222101;
   const e2 = f * (2 - f);
   const rad = Math.PI / 180;
   const p = lat * rad;
-  const l = (lon + 9) * rad;
+  const l = (lon - central) * rad;
   const ep = e2 / (1 - e2);
   const n = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2);
   const t = Math.tan(p) ** 2;
@@ -173,6 +173,23 @@ function geographic(p) {
   const det = a * d - b * c;
   return { lon: ORIGIN.lon + ((p.x * d + p.z * b) / det) * 0.001, lat: ORIGIN.lat + ((-p.z * a - p.x * c) / det) * 0.001 };
 }
+/** Altura de los edificios sobre el suelo, medida con láser desde avión (IGN, MDSn de edificación, 2,5 m, CC BY 4.0). */
+const builtHeight = await (async () => {
+  // Este modelo solo se sirve en el huso 30.
+  const zone30 = (p) => { const g = geographic(p); return utm(g.lat, g.lon, -3); };
+  const c = [[TERRAIN.x0, TERRAIN.z0], [TERRAIN.x1, TERRAIN.z0], [TERRAIN.x0, TERRAIN.z1], [TERRAIN.x1, TERRAIN.z1]].map(([x, z]) => zone30({ x, z }));
+  const span = (k, pad) => `${Math.round(Math.min(...c.map((p) => p[k])) - pad)},${Math.round(Math.max(...c.map((p) => p[k])) + pad)}`;
+  const file = await cached('ciudad-mdsn.asc', `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=mdsn_e025&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
+  const head = (key) => Number(file.match(new RegExp(`${key}\\s+([-\\d.]+)`))[1]);
+  const [cols, rows, x0, y0, dx, dy] = ['ncols', 'nrows', 'xllcorner', 'yllcorner', 'dx', 'dy'].map(head);
+  const samples = file.split('\n').filter((l) => /^\s*-?\d/.test(l)).join(' ').trim().split(/\s+/).map(Number);
+  if (samples.length !== cols * rows) throw new Error('ciudad-mdsn.asc: tamaño inesperado');
+  return (p) => {
+    const u = zone30(p);
+    const [i, j] = [Math.floor((u.e - x0) / dx), rows - 1 - Math.floor((u.n - y0) / dy)];
+    return i < 0 || j < 0 || i >= cols || j >= rows ? 0 : samples[j * cols + i];
+  };
+})();
 function rawHeight(p) {
   const g = geographic(p);
   const raster = g.lat > BBOX.s ? upper : lower;
@@ -893,6 +910,40 @@ for (const [x, z, set] of [[647, -768, { style: 'manor' }], [650, -425, { style:
   if (b) Object.assign(b, set);
   else console.log('sin casa en', x, z);
 }
+{
+  // Alturas medidas: el modelo de superficies del IGN trae cada 2,5 m lo que levanta un edificio. Donde las plantas
+  // del Catastro se van de lo medido en más de planta y media, manda lo medido. Lo que en el vuelo no estaba se deja.
+  const RISE = { old: [3.4, 3.1], palace: [4.2, 3.8], manor: [4.4, 3.9], white: [3, 2.7] };
+  let [taller, lower] = [0, 0];
+  for (const b of blocks) {
+    if (b.high || b.crown || (b.style && !RISE[b.style])) continue;
+    const e = box(b.poly);
+    const seen = [];
+    for (let x = e.x0 + 1; x < e.x1; x += 2) for (let z = e.z0 + 1; z < e.z1; z += 2) if (inside({ x, z }, b.poly) && toOutline({ x, z }, b.poly) > 1.6) seen.push(builtHeight({ x, z }));
+    if (seen.length < 8 || seen.filter((v) => !(v > 1.5)).length > seen.length * 0.2) continue;
+    seen.sort((p, q) => p - q);
+    const [mid, top] = [seen[seen.length >> 1], seen[Math.floor(seen.length * 0.8)]];
+    const [ground, step] = RISE[b.style] ?? [3.7, 3.05];
+    const now = ground + (b.floors - 1) * step;
+    if (now > mid - 4.5 && now < top + 4.5) continue;
+    // Mitad alta y mitad baja: no es una sola altura, así que no se toca.
+    if (top - seen[Math.floor(seen.length * 0.2)] > 7) continue;
+    const floors = Math.max(1, Math.round((mid + 0.6 - ground) / step) + 1);
+    if (floors === b.floors) continue;
+    if (floors > b.floors) {
+      // Un patio entre pisos o la cumbrera de un tejado viejo miden de más: solo suben los bloques grandes y sin estilo.
+      if (b.style || signedArea(b.poly) < 200) continue;
+      taller += 1;
+      // Una nave de una planta no gana pisos con ventanas: gana techo.
+      if (b.floors < TALL) b.high = round(mid);
+      else b.floors = floors;
+      continue;
+    }
+    lower += 1;
+    b.floors = floors;
+  }
+  console.log('edificios con la altura medida por el IGN: suben', taller, 'y bajan', lower);
+}
 // Lo que pisa la calzada son vuelos o pasos subterráneos.
 blocks = blocks.filter((b) => {
   const c = { x: b.poly.reduce((s, q) => s + q.x, 0) / b.poly.length, z: b.poly.reduce((s, q) => s + q.z, 0) / b.poly.length };
@@ -1599,10 +1650,12 @@ const toKerb = (z, side, ahead = 0) => {
 for (let i = zebras.length - 1; i >= 0; i -= 1) if (SUR.NO_ZEBRA.some(([x, z]) => dist(zebras[i], { x, z }) < 1.5)) zebras.splice(i, 1);
 for (const own of [...CALCO.ZEBRAS, ...SUR.ZEBRAS]) {
   for (let i = zebras.length - 1; i >= 0; i -= 1) if (!zebras[i].traced && dist(zebras[i], own) < 10) zebras.splice(i, 1);
-  zebras.push({ ...own, len: 10, traced: true });
+  const { exact, ...z } = own;
+  zebras.push({ ...z, len: 10, traced: true });
 }
 // Los del sur van medidos a ojo en la foto: se cuadran con los bordillos de aquí, sin apartarse más de un par de metros.
 for (const own of SUR.ZEBRAS) {
+  if (own.exact) continue;
   const z = zebras.find((o) => o.traced && o.x === own.x && o.z === own.z);
   let best = null;
   for (let turn = -9; turn <= 9; turn += 1) for (let ahead = -5; ahead <= 5; ahead += 1) for (let aside = -4; aside <= 4; aside += 1) {
@@ -2094,6 +2147,20 @@ for (const w of roads) {
 }
 
 // ------------------------------------------------------------------- salida
+
+{
+  // Una farola en la trazada de un carril la acaba tocando alguien.
+  const lanes = roadNet.links.map((l) => {
+    const [a, b] = [roadNet.nodes[l.from], roadNet.nodes[l.to]];
+    const len = dist(a, b) || 1;
+    const [ox, oz] = [(-(b.z - a.z) / len) * (l.side ?? 0), ((b.x - a.x) / len) * (l.side ?? 0)];
+    return [{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }];
+  });
+  const laneAt = gridOf(lanes, (l) => l, 2);
+  const before = lamps.length;
+  for (let i = before - 1; i >= 0; i -= 1) if (laneAt(lamps[i]).some(([a, b]) => toSegment(lamps[i], a, b).d < 1.45) || SUR.NO_LAMP.some(([x, z]) => dist(lamps[i], { x, z }) < 2)) lamps.splice(i, 1);
+  console.log('farolas quitadas de la trazada:', before - lamps.length);
+}
 
 // Restos de lienzo de un par de metros: parecen postes sueltos.
 blocks = blocks.filter((b) => b.style !== 'bullring' && b.style !== 'hall' && (b.style !== 'rampart' || Math.abs(signedArea(b.poly)) >= 6));
