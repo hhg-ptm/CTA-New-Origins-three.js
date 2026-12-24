@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { rectPolygon, type Vec2 } from '../core/geom';
 import { bakeMetricUv, type Materials } from '../render/materials';
+import { mulberry32 } from '../core/rng';
 import { mergeStatic } from '../render/merge';
+import { Leaves, V } from './flora';
 import type { Solid } from './structures';
 import type { MonumentDef } from './zone';
 
@@ -21,6 +23,9 @@ function flatten(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
 
 class Sculpture {
   readonly group = new THREE.Group();
+
+  /** `floor`: suelo en un punto de la pieza, respecto a su base. */
+  constructor(readonly floor: (x: number, z: number) => number = () => 0) {}
 
   add(geometry: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0, turn: [number, number, number] = [0, 0, 0]): THREE.Mesh {
     // Pocas caras: aristas vivas, no un bulto redondeado.
@@ -68,17 +73,35 @@ function jet(s: Sculpture, from: readonly [number, number, number], to: readonly
   mesh.castShadow = false;
 }
 
-/** Macizo de flores bajas alrededor de algo. */
+/** Macizo de flores apretadas alrededor de algo, a coronas de un color. */
 function flowerbed(s: Sculpture, mats: Materials, r0: number, r1: number, colors: readonly number[]): void {
-  const n = Math.round((r1 * r1 - r0 * r0) * 5);
-  const bloom = new THREE.IcosahedronGeometry(0.1, 0);
-  const leaf = new THREE.IcosahedronGeometry(0.17, 0);
+  const earth = new THREE.RingGeometry(r0, r1, 40, 4);
+  earth.rotateX(-Math.PI / 2);
+  // En cuesta, media corona quedaría bajo el asfalto: sigue el suelo.
+  const p = earth.getAttribute('position');
+  for (let i = 0; i < p.count; i += 1) p.setY(i, s.floor(p.getX(i), p.getZ(i)) + 0.06);
+  s.add(earth, mats.solid(0x4b4a2a, 1)).castShadow = false;
+  const rnd = mulberry32(Math.round(r1 * 100));
+  const green = new Leaves();
+  const bloom = new Leaves();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler(0, 0, 0, 'YXZ');
+  const up = V(0, 1, 0);
+  const n = Math.round((r1 * r1 - r0 * r0) * Math.PI * 5);
   for (let i = 0; i < n; i += 1) {
     const a = i * 2.39996;
     const r = Math.sqrt(r0 * r0 + ((i + 0.5) / n) * (r1 * r1 - r0 * r0));
-    const band = Math.floor(((r - r0) / (r1 - r0)) * colors.length * 0.999);
-    s.add(leaf.clone(), mats.solid(0x4f7a38, 0.9), Math.cos(a) * r, 0.12, Math.sin(a) * r).castShadow = false;
-    s.add(bloom.clone(), mats.solid(colors[band]!, 0.7), Math.cos(a) * r, 0.27, Math.sin(a) * r).castShadow = false;
+    const color = colors[Math.floor(((r - r0) / (r1 - r0)) * colors.length * 0.999)]!;
+    const at = V(Math.cos(a) * r, 0, Math.sin(a) * r);
+    const low = s.floor(at.x, at.z);
+    at.y = low + 0.15;
+    green.card(at, q.setFromEuler(e.set(-0.7, rnd() * 6, 0)), 0.44, 0.4, up, green.tint([0x4d6b30, 0x8a9f52], rnd(), 0.65 + rnd() * 0.25));
+    bloom.card(at.setY(low + 0.28), q.setFromEuler(e.set(-1.1, rnd() * 6, 0)), 0.32, 0.32, up, bloom.tint([color, color], 0, 0.8 + rnd() * 0.3));
+  }
+  for (const [leaves, leaf] of [[green, 'leaf'], [bloom, 'bloom']] as const) {
+    const material = mats.foliage(leaf);
+    material.vertexColors = true;
+    s.add(leaves.geometry(), material).castShadow = false;
   }
 }
 
@@ -484,8 +507,9 @@ const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: numb
   tritones: (s, mats, r) => tazas(s, mats, r, false),
 };
 
-export function addMonument(parent: THREE.Object3D, mats: Materials, def: MonumentDef, y: number): Solid[] {
-  const s = new Sculpture();
+export function addMonument(parent: THREE.Object3D, mats: Materials, def: MonumentDef, y: number, ground: (x: number, z: number) => number = () => y): Solid[] {
+  const [cos, sin] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
+  const s = new Sculpture((x, z) => ground(def.x + x * cos + z * sin, def.z - x * sin + z * cos) - y);
   BUILD[def.kind](s, mats, def.r);
   bakeMetricUv(s.group);
   mergeStatic(s.group, mats.paintwork);

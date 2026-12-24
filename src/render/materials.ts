@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mist } from './mist';
 import { Paintwork } from './paintwork';
 import { spillMaterial, windowMaterial } from './windows';
-import { createSurfaces, leafTexture, type PaintedKind, type PaintedSurface } from './textures';
+import { createSurfaces, leafTexture, type LeafKind, type PaintedKind, type PaintedSurface } from './textures';
 
 /**
  * Superficies compartidas. Las texturas van a escala real: las UV se dan en
@@ -176,7 +176,7 @@ export class Materials {
   }
 
   /** Follaje recortado que se mece con el viento. */
-  foliage(kind: 'broad' | 'needle' | 'grass' | 'flower' | 'frond', color = 0xffffff): THREE.MeshStandardMaterial {
+  foliage(kind: LeafKind, color = 0xffffff): THREE.MeshStandardMaterial {
     return this.cached(`leaf:${kind}:${color}`, () => {
       const material = new THREE.MeshStandardMaterial({
         map: leafTexture(kind),
@@ -185,6 +185,8 @@ export class Materials {
         alphaTest: 0.4,
         side: THREE.DoubleSide,
       });
+      // Los dibujos en claro se tiñen con el color de cada especie, que al multiplicarse oscurece.
+      if (kind === 'leaf' || kind === 'fine' || kind === 'fan') material.color.multiplyScalar(1.55);
       swaying(material, kind === 'grass' ? 0.1 : 0.05);
       return material;
     });
@@ -245,7 +247,9 @@ float kerb = smoothstep(0.35, 0.65, mask.a);
 float tar = smoothstep(0.3, 0.7, min(mask.r, mask.b));
 // Umbral alto: en la junta entre losas y acera ambos canales pasan por la mitad.
 float wavy = smoothstep(0.55, 0.9, min(mask.r, mask.g)) * (1.0 - tar);
-mask.rgb *= 1.0 - max(tar, wavy);
+// Verde y azul, campo: pasto seco con rodales verdes.
+float wild = smoothstep(0.55, 0.9, min(mask.g, mask.b)) * (1.0 - tar);
+mask.rgb *= 1.0 - max(max(tar, wavy), wild);
 // El borde entre pavimentos se rompe un poco para que no parezca recortado.
 float rough = texture2D(uMaps[3], vGround.xz * 0.37).g;
 vec3 hard = smoothstep(0.3, 0.7, mask.rgb + (rough - 0.45) * 0.35 * step(0.02, mask.rgb) * step(mask.rgb, vec3(0.98)));
@@ -264,7 +268,15 @@ float sand = kerb * smoothstep(0.55, 0.95, plainGround);
 kerb -= sand;
 // Césped regado en los jardines.
 float blade = texture2D(uMaps[3], vGround.xz * 0.61).g;
-ground = mix(ground, mix(vec3(0.075, 0.14, 0.035), vec3(0.2, 0.3, 0.075), blade), uLawn * plainGround * 0.85);
+ground = mix(ground, mix(vec3(0.075, 0.14, 0.035), vec3(0.2, 0.3, 0.075), blade), uLawn * plainGround * (1.0 - wild) * 0.85);
+// Calvas y trébol: ningún césped es de un solo verde.
+float tired = smoothstep(0.42, 0.7, texture2D(uKerb, vGround.zx * 0.057).g * 0.6 + texture2D(uMaps[3], vGround.xz * 0.113).g * 0.55);
+ground = mix(ground, mix(vec3(0.17, 0.17, 0.06), vec3(0.3, 0.27, 0.12), blade), uLawn * plainGround * (1.0 - wild) * tired * 0.55);
+if (wild > 0.01) {
+  float herb = smoothstep(0.35, 0.65, texture2D(uKerb, vGround.xz * 0.031).g * 0.55 + texture2D(uMaps[3], vGround.zx * 0.083).g * 0.5);
+  vec3 straw = mix(vec3(0.3, 0.23, 0.12), vec3(0.46, 0.38, 0.2), blade);
+  ground = mix(ground, mix(straw, mix(vec3(0.12, 0.14, 0.05), vec3(0.24, 0.26, 0.1), blade), herb * 0.8), wild * 0.82);
+}
 if (tar > 0.01) {
   float speck = texture2D(uKerb, vGround.xz * 0.71).g;
   float worn = texture2D(uKerb, vGround.zx * 0.037).g;

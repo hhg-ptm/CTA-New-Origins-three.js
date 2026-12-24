@@ -144,7 +144,11 @@ ortográfica) ya no existe.
   trozo de mapa (`src/world/chunks.ts`).
 - Casas con muros gruesos, huecos hondos, cortinas, rejas, balcones y tejado de
   teja en volumen (`building.ts`, `roof.ts`); muebles en `furniture.ts`.
-- Naranjos, cipreses y hierba con viento (`vegetation.ts`).
+- Doce especies de árbol con viento (`flora.ts`, `vegetation.ts`): palmera canaria y de abanico, plátano, naranjo, ciprés, olivo, encina,
+  pino, cedro, sófora, ciruelo rojo y aligustre. Arbustos, setos, parterres, trepadoras, macetas y hojarasca en `garden.ts`.
+- `tools/jardines.mjs`, al final de `build_ciudad.mjs`, reparte especies, setos y farolas según el sitio, mirando fotos libres de la ciudad
+  (avenida de España, Ruta de la Plata, Parque del Príncipe, casco antiguo). La especie de cada árbol y los setos que OSM no trae son inventados.
+- Seis farolas (`lamps.ts`): farol, doble (Cánovas), de pared (casco antiguo), globo (parques), moderna (barrios) y de avenida.
 - Cuatro coches generados con Blender (`tools/create_car.py`): utilitario, berlina, furgoneta y
   todoterreno, cada uno con su aguante y su velocidad (`src/game/carModels.ts`).
 - Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 500
@@ -278,9 +282,17 @@ ortográfica) ya no existe.
   llevan de un rincón a otro (manta, queso) y 22 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
 - Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
   `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
-- Esa gente se descuenta de los vecinos, y el decorado se recoge fuera de hora cuando el jugador está lejos. No cuesta fotogramas:
-  13,3 ms de mediana a 1080p y p99 de 19,9 ms en recorrido, igual que antes.
+- No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
+  y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
+- Recuerdan lo que se hizo (`src/game/cornerMemory.ts`, frases en `caceres-recuerdos.ts`): saludan por ello, cambian de trato, hacen
+  regalos o echan al jugador. Se guarda en el navegador de una partida a otra.
+- Esa gente se descuenta de los vecinos. No cuesta fotogramas: 13,2 ms de mediana a 1080p y p99 de 19,9 ms en recorrido.
 - `__cta.corner('obra', 'hallazgo')` empieza un incidente; sin segundo dato, los lista.
+
+### Perros
+
+- `src/game/dogs.ts`: el perro solo elige sitios donde le cabe el cuerpo entero, contando bancos, paredes y pies de la gente. Nadie lo
+  empuja dentro de un banco. Hay una prueba con gente de pie delante del banco, que el código anterior no pasa.
 
 ### Puertas de las casas
 
@@ -465,7 +477,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-313 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+320 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

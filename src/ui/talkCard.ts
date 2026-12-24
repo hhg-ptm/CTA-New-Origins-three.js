@@ -1,6 +1,8 @@
 import type { Card } from '../game/corners';
 import { h, keycap } from './dom';
 
+const BOND = { amigo: 'Le caes bien', conocido: 'Te conoce', enemigo: 'No te traga' } as const;
+
 /**
  * Conversación con alguien de un rincón: quién es, qué dice y qué se le puede
  * contestar, con las teclas 1 a 4 o el ratón. No para el juego.
@@ -23,7 +25,7 @@ export class TalkCard {
     this.shown = card;
     this.root.hidden = false;
     this.root.replaceChildren(
-      h('header', {}, h('b', {}, card.name), h('span', {}, card.title)),
+      h('header', {}, h('b', {}, card.name), h('span', {}, card.title), card.bond ? h(card.bond === 'enemigo' ? 'em.sour' : 'em', {}, BOND[card.bond]) : null),
       h('p', {}, card.text),
       h('div.talk-replies', {}, ...card.replies.map((r, i) => h(r.ok ? 'button.talk-reply' : 'button.talk-reply.short', {
         type: 'button', tabIndex: -1,

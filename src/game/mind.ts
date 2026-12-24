@@ -1,4 +1,5 @@
 import { Scenes } from './scenes';
+import type { SavedCorners } from './cornerMemory';
 import { Corners, type CornerDef, type CornerHooks } from './corners';
 import { roleOf } from './roles';
 import type { Vec2 } from '../core/geom';
@@ -385,8 +386,8 @@ export class Crowd {
   }
 
   /** Prepara los rincones de la zona; `known` son los que ya se han visitado. */
-  setCorners(defs: readonly CornerDef[], known: readonly string[] = []): void {
-    this.corners = new Corners(defs, this.cornerHooks, 11, known);
+  setCorners(defs: readonly CornerDef[], known: readonly string[] = [], saved: SavedCorners | null = null, seed = 11): void {
+    this.corners = new Corners(defs, this.cornerHooks, seed, known, saved);
   }
 
   private readonly cornerHooks: CornerHooks = {
@@ -404,7 +405,8 @@ export class Crowd {
   private readonly roles = new Map<number, Mind>();
 
   private enrol(who: number, at: Vec2, p: Presence, afoot: boolean): boolean {
-    if (this.gone.has(who)) return false;
+    // Quien estuvo en el hospital vuelve cuando lo dice su rincón.
+    this.gone.delete(who);
     const from = afoot ? this.entry(p, false) : at;
     if (!from) return false;
     const a = this.npcs.spawn(this.nextId, [{ x: from.x, z: from.z }], 0, 1.4, 'civilian');
@@ -537,7 +539,7 @@ export class Crowd {
     for (const m of crew) {
       const a = m.self;
       const far = gap(a, p);
-      if (m.mustCall || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m, p.hour) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
+      if (m.mustCall || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
       this.erase(m);
       crew.splice(crew.indexOf(m), 1);
       break;
@@ -2657,7 +2659,7 @@ export class Crowd {
       m.errand = false;
       if (car && !this.garage?.owned(car)) m.self.car = undefined;
     }
-    if (m.person.service === 'propio' && this.corners.onDuty(m, p.hour)) {
+    if (m.person.service === 'propio' && this.corners.onDuty(m)) {
       this.start(m, 'corner', 1e9);
       return;
     }

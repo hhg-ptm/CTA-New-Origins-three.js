@@ -23,7 +23,6 @@ export const flatBays = (length: number): number => Math.max(0, Math.floor((leng
 const WALLS = [0x9a6450, 0xe9dfcb, 0xf0ebe0, 0xcfae88, 0xa87560, 0xdccfb4, 0xc9b9a0, 0xe0cba8, 0xd8d4cb, 0xb08a6e];
 const TRIMS = [0xe8e2d4, 0xd8cfbe, 0xc8bfae, 0xf0ece2];
 const AWNINGS = [0x2f6f5c, 0x2f6f5c, 0xb0532f, 0x3d5f86, 0xd3c08a];
-const POTS = [0xc8323c, 0xe07a9a, 0xe8c040, 0xf2eee6];
 
 export const flatTint = (id: number): number => WALLS[(id * 7) % WALLS.length]!;
 
@@ -58,15 +57,11 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
   const deep = 0.75 + rnd() * 0.35;
   const cladding = rnd() < 0.5 ? stone : mats.solid(pick([0x9b9186, 0x6d6760, 0xb7a98f]), 0.6);
 
+  const blooms = mats.foliage('flower');
   /** Jardinera con flor. */
   const flowers = (x0: number, x1: number, y: number, back: number): void => {
     quads.box(mats.solid(0x9a5236, 0.9), x0, x1, y, y + 0.16, 0.2, back);
-    const petal = mats.solid(POTS[Math.floor(life() * POTS.length)]!, 0.85);
-    for (let x = x0 + 0.04; x < x1 - 0.1; x += 0.17) {
-      const h = 0.14 + life() * 0.16;
-      quads.box(mats.solid(life() < 0.5 ? 0x4f7a38 : 0x3f6a2e, 0.95), x, x + 0.16, y + 0.12, y + 0.16 + h, 0.24, back - 0.01);
-      if (life() < 0.6) quads.box(petal, x + 0.04, x + 0.12, y + 0.12 + h, y + 0.2 + h, 0.2, back + 0.02);
-    }
+    for (let x = x0 + 0.16; x < x1 - 0.06; x += 0.26) quads.plant(blooms, x, y + 0.08, back + 0.11, 0.42, 0.3 + life() * 0.16);
   };
 
   def.poly.forEach((_, i) => {

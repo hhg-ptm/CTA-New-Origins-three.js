@@ -148,7 +148,12 @@ describe('Cáceres', () => {
   });
 
   it('las plazas de aparcamiento, los bancos y el inicio están libres de edificios', () => {
-    for (const p of [...CACERES.parking!, ...CACERES.benches, ...CACERES.lamps, ...CACERES.trees, CACERES.spawn]) expect(inBlock(p.x, p.z)).toBe(false);
+    for (const p of [...CACERES.parking!, ...CACERES.benches, ...CACERES.lamps.filter((l) => l.kind !== 'mural'), ...CACERES.trees, ...CACERES.shrubs!, ...CACERES.hedges!.flatMap((h) => h.line), CACERES.spawn]) expect(inBlock(p.x, p.z)).toBe(false);
+    // Los faroles de pared cuelgan justo de la fachada y miran a la calle.
+    for (const { x, z, angle } of CACERES.lamps.filter((l) => l.kind === 'mural')) {
+      expect(inBlock(x - Math.sin(angle!) * 0.1, z - Math.cos(angle!) * 0.1)).toBe(true);
+      expect(inBlock(x + Math.sin(angle!) * 0.6, z + Math.cos(angle!) * 0.6)).toBe(false);
+    }
     goTo(CACERES.spawn.x, CACERES.spawn.z);
     expect(world.collide(CACERES.spawn.x, CACERES.spawn.z, 0.27, 0)).toBe(false);
   });
@@ -201,10 +206,17 @@ describe('Cáceres', () => {
     own.updateChunks(at.x, at.z);
     for (let i = 0; i < 60; i += 1) own.prefetch(at.x, at.z, 1, 1);
     const set = [...own['chunks'].values()].map((c) => c?.sets.get(at.id)).find(Boolean)!;
-    expect(set.visible).toBe(false);
+    expect(set.root.visible).toBe(false);
     expect(own.collide(at.x, at.z, 0.2, 0)).toBe(false);
     own.dress(at.id, true);
-    expect(set.visible).toBe(true);
+    expect(set.root.visible).toBe(true);
+    expect(own.collide(at.x, at.z, 0.2, 0)).toBe(true);
+    // También pieza a pieza: el puesto del centro se quita y se vuelve a poner.
+    const middle = set.parts.findIndex((p) => Math.hypot(p.x - at.x, p.z - at.z) < 0.6);
+    expect(set.parts.length).toBeGreaterThanOrEqual(3);
+    own.dressPart(at.id, middle, false);
+    expect(own.collide(at.x, at.z, 0.2, 0)).toBe(false);
+    own.dressPart(at.id, middle, true);
     expect(own.collide(at.x, at.z, 0.2, 0)).toBe(true);
   }, 30000);
 

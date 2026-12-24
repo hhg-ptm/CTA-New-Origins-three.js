@@ -3,8 +3,9 @@ import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
+import { SHRUBS } from '../garden';
 import type { TerrainGrid } from '../terrain';
-import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import type { Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
@@ -38,7 +39,11 @@ interface Source {
   marks: [number, number, number][];
   trees: TreeDef[];
   benches: ZoneDef['benches'];
-  lamps: Vec2[];
+  /** Clase, según el orden de `SHRUBS`, x, z y tamaño. */
+  shrubs: [number, number, number, number][];
+  /** Alto y, a pares, los puntos de la línea. */
+  hedges: number[][];
+  lamps: LampDef[];
   landmarks: Record<MonumentKind, Vec2 & { r?: number }>;
   bullring: NonNullable<ZoneDef['bullring']>;
 }
@@ -140,6 +145,11 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Plaza de Toros', data.bullring],
 ];
 
+const corners = cornersOf(walk);
+
+/** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
+const inTheWay = (p: Vec2, room: number): boolean => [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
 
@@ -164,8 +174,9 @@ export const CACERES: ZoneDef = {
   walls: data.walls,
   lamps: data.lamps,
   benches: data.benches.map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  // En el paseo los plátanos son viejos y altos, y dan sombra a todo.
-  trees: data.trees.map((t) => (t.kind === 'plane' && inPark(t) ? { ...t, size: t.size * 1.35 } : t)),
+  trees: data.trees,
+  shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
+  hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },
     { id: 5, role: 'police', speed: 1.7, waypoints: [walk(100, 0.5), walk(112, 0.5)] },
@@ -185,7 +196,7 @@ export const CACERES: ZoneDef = {
   gatherings,
   policeEntries: data.roads.nodes.filter((p) => p.x > data.bounds.x0 + 3 && p.x < data.bounds.x1 - 3 && p.z > data.bounds.z0 + 3 && p.z < data.bounds.z1 - 3),
   works: [near(walk(-30, 4.2), DOWN)],
-  corners: cornersOf(walk),
+  corners,
   signals: data.signals,
   buses: data.buses,
   zebras: data.zebras,

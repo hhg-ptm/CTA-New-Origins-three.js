@@ -4,6 +4,7 @@ import { mulberry32 } from '../core/rng';
 import { pointInPolygon, rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
+import { climber, ivySheet } from './garden';
 import { Quads } from './quads';
 import { arcadeBoard, dressLocal, hang, insideOf, lookOf, overLocal, shine, spansOf } from './locals';
 import { tradeAt } from './trades';
@@ -561,12 +562,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         return;
       }
       if (crown === 'ivy') {
-        // Hiedra: matas de hoja de varios verdes sobre el muro.
-        const greens = [0x3f6b2c, 0x4f7d34, 0x5c8a3a, 0x35602a].map((g) => mats.solid(g, 1));
-        for (let y = base + 3.2; y < def.y1 - 0.2; y += 0.42) for (let x = 0; x < len - 0.1; x += 0.5) {
-          const w = 0.42 + rnd() * 0.35;
-          quads.box(greens[Math.floor(rnd() * 4)]!, x, Math.min(len, x + w), y + rnd() * 0.2, y + 0.45 + rnd() * 0.25, 0.08 + rnd() * 0.2);
-        }
+        body.add(ivySheet(mats, frame, base + 1.4, def.y1 + 0.1, def.id * 7 + i));
         battlements(quads, wall, len, def.y1);
         return;
       }
@@ -879,18 +875,21 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         // Macetas colgadas en la cal.
         if (style === 'white' && !door && rnd() < 0.6) for (const x of [-0.75, 0.75]) {
           quads.box(mats.solid(0x2f64a8, 0.7), c + x - 0.1, c + x + 0.1, y + 0.7, y + 0.9, 0.2);
-          quads.box(mats.solid(0x4f7a38, 0.9), c + x - 0.16, c + x + 0.16, y + 0.9, y + 1.15, 0.26);
-          quads.box(mats.solid(0xd8405a, 0.8), c + x - 0.1, c + x + 0.1, y + 1.1, y + 1.2, 0.22);
+          quads.plant(mats.foliage('flower'), c + x, y + 0.82, 0.13, 0.46, 0.4);
         }
         // Tiestos en la barandilla.
         if (door && rnd() < 0.3) for (const x of [-0.35, 0, 0.35]) {
           quads.box(mats.solid(0xa2553a, 0.9), c + x - 0.09, c + x + 0.09, y, y + 0.18, 0.2, 0.18);
-          quads.box(mats.solid(0x4f7a38, 0.9), c + x - 0.13, c + x + 0.13, y + 0.18, y + 0.42, 0.26, 0.15);
-          quads.box(mats.solid(0xc8323c, 0.8), c + x - 0.08, c + x + 0.08, y + 0.38, y + 0.48, 0.18, 0.2);
+          quads.plant(mats.foliage('flower'), c + x, y + 0.1, 0.28, 0.42, 0.4);
         }
       }
     }
     if (from === 0 && !gap) plinth(quads, granite, 0, len, foot, style === 'palace' ? 0.9 : 0.55, 0.05, doors);
+    // Alguna casa tiene una buganvilla o una hiedra que trepa por la esquina y se abre bajo el alero del primer piso.
+    if (i === main && !gap && locals.length === 0 && !hall && len > 4.5 && (def.id * 13) % 17 < 2) {
+      const left = (def.id >> 2) % 2 === 0;
+      body.add(...climber(mats, frame, left ? 0.35 : len - 0.35, foot(left ? 0 : len - 0.7, left ? 0.7 : len).low, Math.min(base + ground + 0.1, topline - 0.4), (left ? 1 : -1) * Math.min(3.2, len * 0.45), (def.id * 13) % 17 === 0 || plain, def.id));
+    }
     // Cornisa, canalón y bajante.
     quads.box(plain ? painted : granite, -0.05, len + 0.05, topline - 0.24, topline - 0.02, plain ? 0.2 : 0.42);
     if (len > 5 && plain) {

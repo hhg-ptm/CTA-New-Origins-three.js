@@ -23,6 +23,13 @@ export function mergedCopy(root: THREE.Object3D, paintwork: Paintwork, skip: Rea
   return group;
 }
 
+/** Trozo del índice de una malla fundida que es de una misma pieza. */
+export interface PartRun {
+  part: number;
+  start: number;
+  count: number;
+}
+
 function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D>): { mesh: THREE.Mesh; from: THREE.Mesh[] }[] {
   root.updateMatrixWorld(true);
   const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -52,6 +59,15 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
     if (!merged) continue;
     const first = meshes[0]!;
     const mesh = new THREE.Mesh(merged, painted ? paintwork.material : first.material);
+    // Dónde ha quedado cada pieza, para poder quitarla después.
+    if (first.userData.part !== undefined) {
+      let start = 0;
+      mesh.userData.runs = parts.map((part, i): PartRun => {
+        const count = part.index!.count;
+        start += count;
+        return { part: meshes[i]!.userData.part as number, start: start - count, count };
+      });
+    }
     mesh.castShadow = first.castShadow;
     mesh.receiveShadow = first.receiveShadow;
     result.push({ mesh, from: meshes });

@@ -349,14 +349,15 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
   return { lime, granite, ashlar, rubble, brick, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
 }
 
-type LeafKind = 'broad' | 'needle' | 'grass' | 'flower' | 'frond';
+/** `leaf`, `fine`, `fan` y `bloom` van en claro: el color de cada especie lo pone la geometría. */
+export type LeafKind = 'broad' | 'needle' | 'grass' | 'flower' | 'frond' | 'leaf' | 'fine' | 'citrus' | 'fan' | 'bloom';
 
 /** Ramillete de hojas con transparencia para copas, matas y macetas. */
 export function leafTexture(kind: LeafKind): THREE.Texture {
   const size = 256;
   const data = new Uint8Array(size * size * 4);
   const rnd = mulberry32(kind.length * 97 + kind.charCodeAt(0));
-  const base = hex(kind === 'needle' ? 0x3f5a36 : kind === 'grass' ? 0x9a9a4e : 0x5f8038);
+  const base = hex(({ needle: 0x3f5a36, grass: 0x9a9a4e, leaf: 0xb9bda6, fine: 0xb9bda6, citrus: 0x3d5a2a, fan: 0xb4b79c, bloom: 0xe6e0da } as Partial<Record<LeafKind, number>>)[kind] ?? 0x5f8038);
   // El fondo lleva el color de la hoja: así los bordes no salen negros al reducir.
   for (let i = 0; i < size * size; i += 1) {
     for (let k = 0; k < 3; k += 1) data[i * 4 + k] = base[k]! * 235;
@@ -392,17 +393,77 @@ export function leafTexture(kind: LeafKind): THREE.Texture {
         leaf(x0 + lean * h * 0.4 * t * t, t * h, 6, 3.4 * (1 - t) + 0.9, Math.PI / 2 - lean * t * 0.8, scale3(color, 0.6 + t * 0.45));
       }
     }
+  } else if (kind === 'fan') {
+    // Abanico: radios que salen del pie, con la punta partida.
+    for (let i = 0; i < 19; i += 1) {
+      const t = (i - 9) / 9;
+      const angle = Math.PI / 2 + t * 1.5;
+      const tone = tint(0x9c9f86, 0xf4f3dc);
+      const reach = size * (0.86 - Math.abs(t) * 0.24);
+      for (let k = 0; k < 26; k += 1) {
+        const d = (k / 26) * reach;
+        leaf(size / 2 + Math.cos(angle) * d, 4 + Math.sin(angle) * d, 9, (k < 17 ? 2 + k * 0.42 : (26 - k) * 0.95) + 0.6, angle, scale3(tone, 0.72 + k * 0.012));
+      }
+    }
+  } else if (kind === 'leaf') {
+    for (let i = 0; i < 118; i += 1) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * size * 0.41;
+      leaf(size / 2 + Math.cos(a) * r, size / 2 + Math.sin(a) * r, 14 + rnd() * 9, 7.5 + rnd() * 3.5, rnd() * Math.PI * 2, tint(0x7f8a70, 0xf6f2d6));
+    }
+  } else if (kind === 'fine') {
+    // Ramillas con foliolos menudos: deja ver el cielo entre medias.
+    for (let i = 0; i < 26; i += 1) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * size * 0.26;
+      const x0 = size / 2 + Math.cos(a) * r;
+      const y0 = size / 2 + Math.sin(a) * r;
+      const angle = a + (rnd() - 0.5) * 1.4;
+      const color = tint(0x828c74, 0xf4f1d8);
+      for (let k = 0; k < 8; k += 1) {
+        for (const s of [-1, 1]) {
+          const lean = angle + s * 1.05;
+          leaf(x0 + Math.cos(angle) * k * 8 + Math.cos(lean) * 7, y0 + Math.sin(angle) * k * 8 + Math.sin(lean) * 7, 8.5, 3.6, lean, scale3(color, 0.82 + k * 0.03));
+        }
+      }
+    }
+  } else if (kind === 'bloom') {
+    for (let i = 0; i < 34; i += 1) {
+      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(rnd()) * size * 0.41;
+      const cx = size / 2 + Math.cos(a) * r;
+      const cy = size / 2 + Math.sin(a) * r;
+      const color = tint(0xc4beb8, 0xffffff);
+      for (let p = 0; p < 5; p += 1) {
+        const t = (p / 5) * Math.PI * 2 + a;
+        leaf(cx + Math.cos(t) * 8, cy + Math.sin(t) * 8, 9, 7, t, color);
+      }
+      leaf(cx, cy, 4, 4, 0, scale3(color, 0.72));
+    }
   } else if (kind === 'frond') {
     // Nervio central y foliolos en espiga hacia la punta.
-    for (let y = 0; y < size; y += 5) {
+    for (let y = -30; y < size; y += 9) {
       for (const s of [-1, 1]) {
         const angle = s > 0 ? 0.62 : Math.PI - 0.62;
-        leaf(size / 2 + s * 52, y + 38, 66, 3.6, angle, tint(0x4c6a34, 0x8aa050));
+        leaf(size / 2 + s * 52, y + 38 + s * 2, 68, 4.1, angle, tint(0x466232, 0x8c9e56));
       }
     }
     for (let y = 0; y < size; y += 4) leaf(size / 2, y, 7, 4, Math.PI / 2, hex(0x8d8a4e));
   } else {
-    const count = kind === 'needle' ? 210 : kind === 'flower' ? 90 : 105;
+    if (kind === 'citrus') {
+      for (let i = 0; i < 5; i += 1) {
+        const a = i * 2.4 + rnd();
+        const [cx, cy, big] = [size / 2 + Math.cos(a) * size * 0.27, size / 2 + Math.sin(a) * size * 0.27, 13 + rnd() * 3];
+        for (let y = -big; y <= big; y += 1) for (let x = -big; x <= big; x += 1) {
+          if (x * x + y * y > big * big) continue;
+          const c = scale3(hex(0xe8871c), 0.78 + ((x + y) / big) * 0.18);
+          const k = ((Math.round(cy) + Math.round(y)) * size + Math.round(cx) + Math.round(x)) * 4;
+          for (let n = 0; n < 3; n += 1) data[k + n] = clamp01(c[n]!) * 255;
+          data[k + 3] = 255;
+        }
+      }
+    }
+    const count = kind === 'citrus' ? 84 : kind === 'needle' ? 210 : kind === 'flower' ? 90 : 105;
     for (let i = 0; i < count; i += 1) {
       const a = rnd() * Math.PI * 2;
       const r = Math.sqrt(rnd()) * size * 0.4;
@@ -415,6 +476,9 @@ export function leafTexture(kind: LeafKind): THREE.Texture {
           const t = (p / 5) * Math.PI * 2 + a;
           leaf(cx + Math.cos(t) * 7, cy + Math.sin(t) * 7, 8, 6, t, color);
         }
+      } else if (kind === 'citrus') {
+        // Las naranjas asoman entre las hojas.
+        if (data[(Math.round(cy) * size + Math.round(cx)) * 4]! < 170 || rnd() < 0.3) leaf(cx, cy, 13 + rnd() * 7, 6.5 + rnd() * 2.5, rnd() * Math.PI * 2, tint(0x2c4a1c, 0x6d8a3a));
       } else if (kind === 'needle') leaf(cx, cy, 13 + rnd() * 8, 3.4, a + (rnd() - 0.5), tint(0x2c4428, 0x587446));
       else leaf(cx, cy, 15 + rnd() * 9, 7 + rnd() * 3, rnd() * Math.PI * 2, tint(0x3c5a26, 0x86a04a));
     }

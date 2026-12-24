@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { rectPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { mergeStatic } from '../render/merge';
-import { bakeMetricUv, type Materials } from '../render/materials';
+import type { Materials } from '../render/materials';
+import { specimen, UP, V } from './flora';
 import type { Solid } from './structures';
 import type { TreeDef } from './zone';
 
@@ -10,28 +11,6 @@ interface Crown {
   /** Centro y radios de cada masa de hojas, en metros sobre el suelo. */
   at: THREE.Vector3;
   r: THREE.Vector3;
-}
-
-/** Tubo que se estrecha a lo largo de una curva. */
-function limb(points: THREE.Vector3[], r0: number, r1: number): THREE.BufferGeometry {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const rows = 8;
-  const geometry = new THREE.TubeGeometry(curve, rows, 1, 9, false);
-  const p = geometry.getAttribute('position');
-  const centre = new THREE.Vector3();
-  const v = new THREE.Vector3();
-  for (let row = 0; row <= rows; row += 1) {
-    const t = row / rows;
-    curve.getPointAt(t, centre);
-    for (let i = 0; i < 10; i += 1) {
-      const k = row * 10 + i;
-      const knot = 1 + Math.sin(i * 2.1 + row * 1.7) * 0.08;
-      v.fromBufferAttribute(p, k).sub(centre).multiplyScalar((r0 + (r1 - r0) * t) * knot).add(centre);
-      p.setXYZ(k, v.x, v.y, v.z);
-    }
-  }
-  geometry.computeVertexNormals();
-  return geometry;
 }
 
 /** Copa de ramilletes recortados; las normales salen del centro de cada masa. */
@@ -82,157 +61,62 @@ function crownGeometry(crowns: readonly Crown[], cards: number, size: number, se
   return geometry;
 }
 
-/** Palma: nervio arqueado con foliolos a los dos lados. */
-function frond(position: number[], normal: number[], uv: number[], color: number[], at: THREE.Vector3, a: number, lift: number, length: number, light: number): void {
-  const dir = V(Math.cos(a), 0, Math.sin(a));
-  const side = V(-dir.z, 0, dir.x);
-  const rows = 7;
-  const point = (t: number): THREE.Vector3 => at.clone().addScaledVector(dir, length * t * (1 - 0.18 * t)).add(V(0, length * (lift * t - (0.42 + lift * 0.75) * t * t), 0));
-  for (let i = 0; i < rows; i += 1) {
-    const p = point(i / rows);
-    const q = point((i + 1) / rows);
-    const wide = (t: number): number => length * 0.17 * Math.sin(Math.PI * Math.min(0.98, 0.16 + t * 0.84)) + 0.02;
-    for (const s of [-1, 1]) {
-      const p1 = p.clone().addScaledVector(side, s * wide(i / rows)).add(V(0, -wide(i / rows) * 0.55, 0));
-      const q1 = q.clone().addScaledVector(side, s * wide((i + 1) / rows)).add(V(0, -wide((i + 1) / rows) * 0.55, 0));
-      for (const [v, u, w] of [[p, 0.5, i / rows], [q, 0.5, (i + 1) / rows], [q1, 0.5 + s * 0.5, (i + 1) / rows], [p, 0.5, i / rows], [q1, 0.5 + s * 0.5, (i + 1) / rows], [p1, 0.5 + s * 0.5, i / rows]] as const) {
-        position.push(v.x, v.y, v.z);
-        normal.push(side.x * s * 0.35, 0.9, side.z * s * 0.35);
-        uv.push(u, w);
-        color.push(light, light, light);
-      }
-    }
-  }
-}
+/** Alcorque: ancho y fondo de cada pieza de granito, y dónde va. */
+const PIT = [[1.5, 0.16, 0, -0.67], [1.5, 0.16, 0, 0.67], [0.16, 1.18, -0.67, 0], [0.16, 1.18, 0.67, 0]] as const;
 
-function palmCrown(top: number, s: number, seed: number): THREE.BufferGeometry {
-  const rnd = mulberry32(seed);
-  const [position, normal, uv, color]: [number[], number[], number[], number[]] = [[], [], [], []];
-  for (let ring = 0; ring < 4; ring += 1) {
-    const n = 9 + ring * 2;
-    for (let i = 0; i < n; i += 1) {
-      const a = ((i + ring * 0.5) / n) * Math.PI * 2 + rnd() * 0.25;
-      frond(position, normal, uv, color, V(0, top, 0), a, 1.15 - ring * 0.42 + rnd() * 0.12, (2.5 + rnd() * 0.5) * s, 1.05 - ring * 0.17);
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  return geometry;
-}
-
-const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
-
-/** Árbol con alcorque. La copa se aclara cuando tapa al jugador. */
+/** Árbol. La copa va suelta, para aclararla cuando tapa al jugador; el tronco se funde con el decorado de `statics`. */
 export class Tree {
   readonly root = new THREE.Group();
   readonly solids: Solid[];
   readonly id: number;
   private readonly crown: THREE.Mesh;
-  private readonly fruit = new THREE.Group();
-  private readonly full: THREE.Material;
+  private readonly full: THREE.MeshStandardMaterial;
   private readonly faded: THREE.Material;
   private readonly centre: THREE.Vector3;
   private readonly radius: number;
 
-  constructor(mats: Materials, def: TreeDef, y: number) {
+  /** `pit`: en acera, con alcorque de granito; en césped o en el campo sale del suelo. */
+  constructor(mats: Materials, def: TreeDef, y: number, statics: THREE.Object3D, pit = true) {
     this.id = def.id;
+    const { size } = def;
+    const { wood, crown, leaf, girth, centre, radius } = specimen(mats, def.kind, def.id);
     this.root.name = `tree-${def.id}`;
     this.root.position.set(def.x, y, def.z);
-    const rnd = mulberry32(def.id * 71);
-    const s = def.size;
-    this.root.rotation.y = rnd() * 6;
-    const bark = mats.timber(def.kind === 'cypress' ? 0x6d5a45 : 0x75624c, 0.95);
-    const wood = new THREE.Group();
-    let crowns: Crown[];
-    let cards: number;
-    let size: number;
-    if (def.kind === 'cypress') {
-      wood.add(new THREE.Mesh(limb([V(0, -0.2, 0), V(0.03, 1, 0), V(0, 3.4 * s, 0)], 0.17 * s, 0.05), bark));
-      crowns = [0.24, 0.42, 0.6, 0.77, 0.92].map((t, i) => ({
-        at: V((rnd() - 0.5) * 0.12, 7.4 * s * t, (rnd() - 0.5) * 0.12),
-        r: V(0.72, 1.15, 0.72).multiplyScalar(s * [1, 1.02, 0.88, 0.64, 0.36][i]!),
-      }));
-      cards = 90;
-      size = 0.62 * s;
-    } else if (def.kind === 'palm') {
-      const top = 5.2 * s;
-      wood.add(new THREE.Mesh(limb([V(0, -0.2, 0), V(0.06, top * 0.5, 0.04), V(0, top, 0)], 0.3, 0.24), mats.timber(0x7d6a50, 0.98)));
-      // Anillos de las palmas cortadas y la piña de arriba.
-      for (let y = 0.35; y < top - 0.2; y += 0.38) {
-        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.33 - y * 0.012, 0.27 - y * 0.01, 0.14, 9), mats.timber(0x6a5941, 0.98));
-        collar.position.set(Math.sin((y / top) * Math.PI) * 0.06, y, Math.sin((y / top) * Math.PI) * 0.04);
-        collar.rotation.y = y * 3;
-        wood.add(collar);
+    this.root.rotation.y = (def.id * 2.399) % (Math.PI * 2);
+    this.root.scale.setScalar(size);
+    const trunk = new THREE.Group();
+    trunk.position.copy(this.root.position);
+    trunk.rotation.copy(this.root.rotation);
+    trunk.scale.copy(this.root.scale);
+    for (const part of wood) trunk.add(part.clone());
+    statics.add(trunk);
+    if (pit) {
+      const tub = new THREE.Group();
+      tub.position.copy(this.root.position);
+      const stone = mats.surface('granite');
+      for (const [w, d, x, z] of PIT) {
+        const kerb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), stone);
+        kerb.position.set(x, 0.03, z);
+        tub.add(kerb);
       }
-      const heart = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 9), mats.timber(0x8a6f45, 0.95));
-      heart.position.y = top - 0.08;
-      wood.add(heart);
-      crowns = [];
-      cards = 0;
-      size = s;
-    } else {
-      const top = 1.75 * s;
-      wood.add(new THREE.Mesh(limb([V(0, -0.2, 0), V(0.05, 0.7 * s, 0.03), V(-0.03, top, 0)], 0.13 * s, 0.085 * s), bark));
-      crowns = [{ at: V(0, 2.75 * s, 0), r: V(1, 0.85, 1).multiplyScalar(1.05 * s) }];
-      for (let i = 0; i < 6; i += 1) {
-        const a = (i / 6) * Math.PI * 2 + rnd() * 0.6;
-        const r = (0.72 + rnd() * 0.25) * s;
-        const at = V(Math.cos(a) * r, (2.4 + rnd() * 0.65) * s, Math.sin(a) * r);
-        crowns.push({ at, r: V(1, 0.82, 1).multiplyScalar((0.62 + rnd() * 0.2) * s) });
-        wood.add(new THREE.Mesh(limb([V(-0.03, top - 0.15, 0), at.clone().multiplyScalar(0.55).setY(top + 0.3 * s), at], 0.06 * s, 0.018), bark));
-      }
-      cards = 74;
-      size = 0.72 * s;
-      if (def.kind === 'orange') this.addFruit(mats, crowns, rnd);
+      const earth = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 1.2), mats.solid(0x4b3a2a, 1));
+      earth.position.y = 0.02;
+      tub.add(earth);
+      for (const m of tub.children) m.receiveShadow = m.castShadow = true;
+      statics.add(tub);
     }
-    // Alcorque de granito con tierra.
-    const stone = mats.surface('granite');
-    for (const [w, d, x, z] of [[1.5, 0.16, 0, -0.67], [1.5, 0.16, 0, 0.67], [0.16, 1.18, -0.67, 0], [0.16, 1.18, 0.67, 0]] as const) {
-      const kerb = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), stone);
-      kerb.position.set(x, 0.03, z);
-      wood.add(kerb);
-    }
-    const earth = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.06, 1.2), mats.solid(0x4b3a2a, 1));
-    earth.position.y = 0.02;
-    wood.add(earth);
-    for (const m of wood.children) {
-      m.castShadow = true;
-      m.receiveShadow = true;
-    }
-    bakeMetricUv(wood);
-    mergeStatic(wood, mats.paintwork);
 
-    this.full = mats.foliage(def.kind === 'cypress' ? 'needle' : def.kind === 'palm' ? 'frond' : 'broad', def.kind === 'olive' ? 0xb4c0a4 : 0xffffff);
-    (this.full as THREE.MeshStandardMaterial).vertexColors = true;
-    this.faded = mats.faded(this.full as THREE.MeshStandardMaterial);
-    this.crown = new THREE.Mesh(def.kind === 'palm' ? palmCrown(5.2 * s, s, def.id * 13) : crownGeometry(crowns, cards, size, def.id * 13), this.full);
+    this.full = mats.foliage(leaf);
+    this.full.vertexColors = true;
+    this.faded = mats.faded(this.full);
+    this.crown = new THREE.Mesh(crown, this.full);
     this.crown.castShadow = true;
     this.crown.receiveShadow = true;
-    this.root.add(wood, this.crown, this.fruit);
-
-    const box = new THREE.Box3().setFromBufferAttribute(this.crown.geometry.getAttribute('position') as THREE.BufferAttribute);
-    this.centre = box.getCenter(new THREE.Vector3()).applyAxisAngle(V(0, 1, 0), this.root.rotation.y).add(this.root.position);
-    this.radius = (box.max.x - box.min.x) * 0.46;
-    this.solids = [{ poly: rectPolygon(def.x, def.z, 0.34, 0.34), top: y + 2 }];
-  }
-
-  private addFruit(mats: Materials, crowns: readonly Crown[], rnd: () => number): void {
-    const skin = mats.solid(0xe38a22, 0.55);
-    const geometry = new THREE.IcosahedronGeometry(0.06, 0);
-    for (let i = 0; i < 34; i += 1) {
-      const c = crowns[Math.floor(rnd() * crowns.length)]!;
-      const a = rnd() * Math.PI * 2;
-      const h = rnd() * 1.4 - 0.8;
-      const ring = Math.sqrt(Math.max(0, 1 - h * h));
-      const ball = new THREE.Mesh(geometry.clone(), skin);
-      ball.position.set(Math.cos(a) * ring, h, Math.sin(a) * ring).multiply(c.r).multiplyScalar(1.02).add(c.at);
-      ball.castShadow = false;
-      this.fruit.add(ball);
-    }
-    mergeStatic(this.fruit, mats.paintwork);
+    this.root.add(this.crown);
+    this.centre = centre.clone().multiplyScalar(size).applyAxisAngle(UP, this.root.rotation.y).add(this.root.position);
+    this.radius = radius * size;
+    const wide = girth * Math.min(1.3, size);
+    this.solids = [{ poly: rectPolygon(def.x, def.z, wide, wide), top: y + 2 }];
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
@@ -243,7 +127,6 @@ export class Tree {
 
   setHidden(hidden: boolean): void {
     this.crown.material = hidden ? this.faded : this.full;
-    this.fruit.visible = !hidden;
   }
 }
 
@@ -258,6 +141,7 @@ export function scatterGrass(
   accepts: (p: Vec2) => number,
   color = 0xffffff,
   tall = 1,
+  wide = 1,
 ): void {
   const rnd = mulberry32(seed);
   const spots: { x: number; z: number; s: number }[] = [];
@@ -287,7 +171,7 @@ export function scatterGrass(
   spots.forEach((p, i) => {
     o.position.set(p.x, heightAt(p.x, p.z), p.z);
     o.rotation.y = rnd() * Math.PI;
-    o.scale.set(p.s, p.s * (0.7 + rnd() * 0.6) * tall, p.s);
+    o.scale.set(p.s * wide, p.s * (0.7 + rnd() * 0.6) * tall, p.s * wide);
     o.updateMatrix();
     mesh.setMatrixAt(i, o.matrix);
     const k = 0.75 + rnd() * 0.35;

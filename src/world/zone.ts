@@ -30,10 +30,12 @@ export interface ZoneDef {
   blocks: readonly BlockDef[];
   arcades: readonly ArcadeDef[];
   walls: readonly WallDef[];
-  lamps: readonly Vec2[];
+  lamps: readonly LampDef[];
   /** `iron`: banco de fundición oscura, como los del paseo de Cánovas. */
   benches: readonly (Vec2 & { angle: number; iron?: boolean })[];
   trees: readonly TreeDef[];
+  shrubs?: readonly ShrubDef[];
+  hedges?: readonly HedgeDef[];
   /** Puestos fijos: policía de ronda y dependientes. */
   npcs: readonly NpcSpawn[];
   /** Vecinos que hay a la vez alrededor del jugador, vivan donde vivan. */
@@ -105,7 +107,8 @@ export interface SurfaceDef {
  * hierba, `mosaic`, la solería ondulada roja y blanca
  * del paseo de Cánovas, y `cobble`, el empedrado de las calles por las que solo se anda.
  */
-export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'sand' | 'asphalt' | 'mosaic' | 'cobble';
+/** `soil` es césped de jardín en ciudad; `field`, campo: hierba seca y tierra. */
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'field' | 'sand' | 'asphalt' | 'mosaic' | 'cobble';
 
 /** Por donde van los coches. */
 export const isRoad = (kind: SurfaceKind): boolean => kind === 'setts' || kind === 'asphalt';
@@ -124,9 +127,31 @@ export interface WorksDef extends Vec2 {
   angle: number;
 }
 
+/** `mural` va pegado a la fachada; el resto, de pie. `angle`: hacia dónde mira el brazo. */
+export interface LampDef extends Vec2 {
+  kind?: 'farol' | 'doble' | 'mural' | 'globo' | 'moderna' | 'avenida';
+  angle?: number;
+}
+
+export type TreeKind = 'orange' | 'cypress' | 'plane' | 'palm' | 'olive' | 'sophora' | 'privet' | 'plum' | 'cedar' | 'pine' | 'holm' | 'fanpalm';
+
+/** Arbustos y flores: bola recortada, mata, adelfa, lavanda, rosal, flores de temporada y retama. */
+export type ShrubKind = 'ball' | 'bush' | 'oleander' | 'lavender' | 'roses' | 'flowers' | 'broom';
+
+export interface ShrubDef extends Vec2 {
+  kind: ShrubKind;
+  size: number;
+}
+
+/** Seto recortado: `h` metros de alto a lo largo de la línea. */
+export interface HedgeDef {
+  h: number;
+  line: readonly Vec2[];
+}
+
 export interface TreeDef {
   id: number;
-  kind: 'orange' | 'cypress' | 'plane' | 'palm' | 'olive';
+  kind: TreeKind;
   x: number;
   z: number;
   /** Escala respecto a un ejemplar normal. */

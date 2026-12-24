@@ -58,7 +58,7 @@ export class Minimap {
     drawRoute(ctx, view, now.route.points, now.route.drive, 4.5);
 
     for (const p of this.city.places) {
-      if (p.kind === 'palace' || p.kind === 'museum') continue;
+      if (p.kind === 'palace' || p.kind === 'museum' || p.away) continue;
       const [x, y] = toScreen(view, p.x, p.z);
       if (x > 6 && y > 6 && x < W - 6 && y < H - 6) drawMark(ctx, p.kind, x, y, 17);
     }

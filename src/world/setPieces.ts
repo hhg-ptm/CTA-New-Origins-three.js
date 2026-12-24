@@ -3,6 +3,8 @@ import { rectPolygon, rotate } from '../core/geom';
 import type { CornerDef } from '../game/corners';
 import { boardTexture } from '../render/board';
 import type { Materials } from '../render/materials';
+import type { Vec2 } from '../core/geom';
+import type { PartRun } from '../render/merge';
 import type { Solid } from './structures';
 
 /**
@@ -316,6 +318,59 @@ function pedestal(k: Kit): void {
 }
 
 const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, tertulia, apuntes, mochilas, pedestal };
+
+/** Decorado montado: se puede recoger entero o pieza a pieza. */
+export class SetPiece {
+  private readonly gone = new Set<number>();
+  private readonly whole = new Map<THREE.BufferGeometry, THREE.TypedArray>();
+
+  constructor(readonly root: THREE.Object3D, readonly parts: readonly Vec2[]) {}
+
+  /** Pone o quita una pieza. */
+  show(part: number, on: boolean): void {
+    if (this.gone.has(part) !== on) return;
+    if (on) this.gone.delete(part);
+    else this.gone.add(part);
+    for (const child of this.root.children) {
+      const mesh = child as THREE.Mesh;
+      const runs = (mesh.userData.runs as PartRun[] | undefined)?.filter((run) => run.part === part);
+      if (!runs) mesh.visible = !this.gone.has(mesh.userData.part as number);
+      else if (runs.length > 0) {
+        const index = mesh.geometry.index!;
+        let full = this.whole.get(mesh.geometry);
+        if (!full) this.whole.set(mesh.geometry, full = index.array.slice() as THREE.TypedArray);
+        for (const { start, count } of runs) {
+          // Triángulos sin área: no se dibujan, y la malla sigue siendo una.
+          if (on) index.array.set(full.subarray(start, start + count), start);
+          else index.array.fill(0, start, start + count);
+        }
+        index.needsUpdate = true;
+      }
+    }
+  }
+}
+
+/** Agrupa lo que está junto en piezas que se cogen de una vez, y anota de cuál es cada malla y cada estorbo. */
+export function partsOf(root: THREE.Object3D, solids: Solid[]): Vec2[] {
+  const near = 0.5;
+  const piles: THREE.Object3D[][] = [];
+  for (const g of root.children) {
+    const touching = piles.filter((pile) => pile.some((o) => Math.hypot(o.position.x - g.position.x, o.position.z - g.position.z) < near));
+    const pile = [g, ...touching.flat()];
+    for (const old of touching) piles.splice(piles.indexOf(old), 1);
+    piles.push(pile);
+  }
+  const parts = piles.map((pile, part) => {
+    for (const g of pile) g.traverse((node) => { node.userData.part = part; });
+    return { x: pile.reduce((n, g) => n + g.position.x, 0) / pile.length, z: pile.reduce((n, g) => n + g.position.z, 0) / pile.length };
+  });
+  for (const s of solids) {
+    const [x, z] = [s.poly.reduce((n, p) => n + p.x, 0) / s.poly.length, s.poly.reduce((n, p) => n + p.z, 0) / s.poly.length];
+    const off = parts.map((p) => Math.hypot(p.x - x, p.z - z));
+    s.part = off.indexOf(Math.min(...off));
+  }
+  return parts;
+}
 
 /** Monta el decorado de un rincón y devuelve lo que estorba al paso. */
 export function addSetPiece(parent: THREE.Object3D, mats: Materials, at: CornerDef, y: number, ground: (x: number, z: number) => number = () => y): Solid[] {

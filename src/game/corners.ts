@@ -2,6 +2,7 @@ import type { Gesture } from '../core/gesture';
 import { rotate, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import type { Look } from '../render/citizens';
+import { CornerMemory, recollect, rollShifts, type Job, type Line, type Outcome, type Recall, type SavedCorners, type Shift } from './cornerMemory';
 import type { Mind, Presence } from './mind';
 import { enlist, roleId, roleOf, seatOf } from './roles';
 
@@ -100,6 +101,10 @@ export interface CornerDef extends Vec2 {
   hint: string;
   angle: number;
   hours: readonly (readonly [number, number])[];
+  /** Probabilidad de que vengan en cada franja; con 1, vienen siempre y a su hora. */
+  chance?: number;
+  /** Lo que recuerdan del jugador. */
+  recall?: Recall;
   set?: SetKind;
   cast: readonly CastDef[];
   /** Recorrido cerrado, si el grupo va de marcha. */
@@ -157,8 +162,13 @@ export interface CornerDesk {
   note(text: string, ms?: number): void;
   flash(): void;
   found(def: CornerDef, count: number, total: number): void;
-  /** Monta o recoge el decorado. */
+  /** Monta o recoge el decorado de una vez. */
   dress(def: CornerDef, on: boolean): void;
+  /** Dónde está cada pieza del decorado, para montarlo a mano; `null` si no se puede. */
+  parts?(def: CornerDef): readonly Vec2[] | null;
+  part?(def: CornerDef, part: number, on: boolean): void;
+  /** Ha cambiado algo que hay que guardar. */
+  save?(): void;
 }
 
 interface Order {
@@ -176,23 +186,49 @@ const HEAR_M = 15;
 const MARCH = 0.62;
 const TALK_REACH = 3.8;
 const LEAVE_M = 6;
+/** Fuera de la vista: se monta o se recoge de golpe. */
+const UNSEEN_M = 45;
+/** Probabilidad de que vengan, si el rincón no dice otra cosa; sube cada día que faltan. */
+const CHANCE = 0.45;
+const MISSED_DAY = 0.15;
+/** Probabilidad de que pase algo en un turno, y días hasta que puede repetirse. */
+const EVENTFUL = 0.5;
+const REPEAT_DAYS = 5;
+/** Días que falta quien acaba en el hospital. */
+const HOSPITAL_DAYS = 3;
+const FAREWELL = ['Venga, recogemos, que ya es hora.', 'Por hoy está bien. A recoger.', 'Ayudadme con esto y nos vamos.'];
 
 const gap = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Site {
-  readonly memory: Record<string, number> = {};
+  readonly past = new CornerMemory();
+  /** Turnos previstos, en horas desde el primer día. */
+  shifts: Shift[] = [];
+  private absent = 0;
+  /** Fuera, montando, en lo suyo o recogiendo. */
+  phase: 'off' | 'setting' | 'on' | 'packing' = 'off';
+  /** Piezas del decorado que faltan por poner o por quitar. */
+  parts: readonly Vec2[] = [];
+  readonly left = new Set<number>();
+  readonly jobs = new Map<number, Job>();
+  /** Este turno pasa algo. */
+  eventful = false;
+  /** Segundos desde la última charla con el jugador. */
+  quiet = 99;
+  private near = false;
+  /** Asientos ya apuntados por algo que hizo el jugador. */
+  readonly wronged = new Set<number>();
   readonly orders = new Map<number, Order>();
   clock = 0;
   along = 0;
   incident: { def: Incident; age: number; next: number; seen: boolean } | null = null;
-  lastIncident = '';
   untilIncident: number;
   untilChant = 4;
   reply: { text: string; at: number; by: number; does: Gesture | undefined } | null = null;
   untilChat = 5;
   chat: { lines: readonly (readonly [number, string])[]; next: number; at: number } | null = null;
   known = false;
-  /** Con el decorado puesto. */
+  /** Con el decorado a la vista. */
   dressed: boolean | null = null;
   /** Tramos del recorrido y su largo total. */
   private readonly legs: { from: Vec2; to: Vec2; start: number; len: number }[] = [];
@@ -216,8 +252,31 @@ export class Site {
     this.along = rnd() * start;
   }
 
-  open(hour: number): boolean {
-    return this.def.hours.some(([from, to]) => (hour >= from && hour < to) || hour + 24 < to);
+  /** Reparte los turnos de un día. */
+  plan(day: number, rnd: () => number): void {
+    this.shifts = this.shifts.filter((s) => s.to > day * 24);
+    const chance = this.def.chance ?? CHANCE;
+    const next = rollShifts(this.def.hours, chance >= 1 ? 1 : Math.min(0.9, chance + this.absent * MISSED_DAY), day, rnd);
+    this.absent = next.length > 0 ? 0 : this.absent + 1;
+    this.shifts.push(...next);
+  }
+
+  /** ¿Les toca estar, a esta hora contada desde el primer día? */
+  due(now: number): boolean {
+    return this.shifts.some((s) => now >= s.from && now < s.to);
+  }
+
+  get here(): boolean {
+    return this.phase !== 'off';
+  }
+
+  /** Cuenta las visitas: hay que haberse ido para volver. */
+  visited(far: number): void {
+    if (far > 30) this.near = false;
+    else if (far < 14 && !this.near) {
+      this.near = true;
+      this.past.visit += 1;
+    }
   }
 
   /** Centro y rumbo ahora mismo. */
@@ -257,6 +316,8 @@ export interface Card {
   name: string;
   title: string;
   text: string;
+  /** Qué le parece el jugador. */
+  bond: 'amigo' | 'conocido' | 'enemigo' | null;
   replies: readonly { say: string; cost: number; ok: boolean }[];
 }
 
@@ -268,8 +329,12 @@ export interface Card {
 export class Corners {
   readonly sites: readonly Site[];
   /** Charla abierta con el jugador. */
-  private open: { site: Site; seat: number; talk: Talk } | null = null;
-  task: { site: Site; def: Task; step: number; left: number; held: number } | null = null;
+  private open: { site: Site; seat: number; talk: Talk; mood: number; event: string | null } | null = null;
+  task: { site: Site; def: Task; step: number; left: number; held: number; event: string } | null = null;
+  /** Días que han pasado, y hora contada desde el primero. */
+  day = 0;
+  private now = 0;
+  private lastHour = -1;
   desk: CornerDesk | null = null;
   private readonly bag = new Set<string>();
   /** Segundos desde que el jugador apareció aquí de golpe: la gente ya está en su sitio. */
@@ -278,10 +343,36 @@ export class Corners {
   private presence: Presence | null = null;
   private last: Vec2 | null = null;
 
-  constructor(defs: readonly CornerDef[], private readonly hooks: CornerHooks, seed = 11, known: readonly string[] = []) {
+  constructor(defs: readonly CornerDef[], private readonly hooks: CornerHooks, seed = 11, known: readonly string[] = [], saved: SavedCorners | null = null) {
     this.rnd = mulberry32(seed);
     this.sites = defs.map((def, i) => new Site(def, i, this.rnd));
-    for (const site of this.sites) site.known = known.includes(site.def.id);
+    if (saved) {
+      this.day = saved.day;
+      for (const thing of saved.bag) this.bag.add(thing);
+    }
+    for (const site of this.sites) {
+      site.known = known.includes(site.def.id);
+      const old = saved?.corners[site.def.id];
+      if (old) site.past.load(old);
+      // El de anoche puede durar todavía.
+      site.plan(this.day - 1, this.rnd);
+      site.plan(this.day, this.rnd);
+    }
+  }
+
+  /** Lo que recuerda cada rincón, para la próxima partida. */
+  save(): SavedCorners {
+    return { day: this.day, bag: [...this.bag], corners: Object.fromEntries(this.sites.filter((s) => s.past.deeds.length > 0 || Object.keys(s.past.flags).length > 0).map((s) => [s.def.id, s.past.save()])) };
+  }
+
+  /** Hace venir ahora a la gente de un rincón. */
+  summon(site: Site, hours = 5): void {
+    site.shifts.push({ from: this.now, to: this.now + hours });
+  }
+
+  private remember(site: Site, id: string, how: Outcome, seat?: number): void {
+    site.past.note(id, how, this.day, seat);
+    this.desk?.save?.();
   }
 
   private who(site: Site, seat: number): Mind | null {
@@ -307,9 +398,8 @@ export class Corners {
   }
 
   /** ¿Sigue siendo su hora? */
-  onDuty(m: Mind, hour: number): boolean {
-    const at = this.find(m);
-    return at !== null && (at.site.open(hour) || this.task?.site === at.site);
+  onDuty(m: Mind): boolean {
+    return this.find(m)?.site.here === true;
   }
 
   /** Gente de los rincones que hay en la calle: descuenta de los vecinos. */
@@ -321,7 +411,7 @@ export class Corners {
 
   private stage(site: Site): Stage {
     return {
-      def: site.def, hour: this.presence?.hour ?? 12, memory: site.memory, bag: this.bag, money: this.desk?.money() ?? 0, me: { x: this.presence?.x ?? 0, z: this.presence?.z ?? 0 },
+      def: site.def, hour: this.presence?.hour ?? 12, memory: site.past.flags, bag: this.bag, money: this.desk?.money() ?? 0, me: { x: this.presence?.x ?? 0, z: this.presence?.z ?? 0 },
       rnd: this.rnd,
       earn: (cash) => this.desk?.earn(cash),
       say: (seat, text, does, loud) => this.speak(site, seat, text, does, loud),
@@ -332,13 +422,14 @@ export class Corners {
       note: (text) => this.desk?.note(text, 3600),
       hearsay: (text) => this.hooks.hearsay(text),
       cheer: (by) => {
+        if (this.open?.site === site) this.open.mood += by;
         for (let i = 0; i < site.def.cast.length; i += 1) {
           const m = this.who(site, i);
           if (m) m.humor = Math.max(-1, Math.min(1, m.humor + by));
         }
       },
       task: (def) => {
-        this.task = { site, def, step: 0, left: def.seconds, held: 0 };
+        this.task = { site, def, step: 0, left: def.seconds, held: 0, event: this.open?.event ?? 'encargo' };
         if (def.escort !== undefined) {
           site.orders.set(def.escort, { until: Infinity, follow: true });
           this.stir(site, def.escort);
@@ -379,19 +470,24 @@ export class Corners {
     this.since = jumped ? 0 : this.since + dt;
     this.last = { x: p.x, z: p.z };
     this.presence = p;
+    // Si el reloj va hacia atrás, es que ha empezado otro día.
+    if (p.hour < this.lastHour - 0.01) {
+      this.day += 1;
+      for (const site of this.sites) site.plan(this.day, this.rnd);
+    }
+    this.lastHour = p.hour;
+    this.now = this.day * 24 + p.hour;
     for (const site of this.sites) {
       // La marcha espera a quien se para a hablar.
       if (site.def.path && this.open?.site !== site) site.along += MARCH * dt;
       const at = site.anchor();
       const far = gap(at, p);
-      // Se monta y se recoge cuando no hay nadie mirando. La obra se queda.
-      if (site.def.set && (site.dressed === null || jumped || far > 45)) {
-        const on = site.def.set === 'obra' || site.open(p.hour);
-        if (on !== site.dressed) this.desk?.dress(site.def, on);
-        site.dressed = on;
-      }
+      site.quiet = this.open?.site === site || this.task?.site === site ? 0 : site.quiet + dt;
+      this.turn(site, jumped || far > UNSEEN_M || this.since < 1);
       if (far > SPAWN_M + 40) continue;
       site.clock += dt;
+      site.visited(far);
+      this.grievances(site, p);
       this.muster(site, far, p);
       if (far > 40) continue;
       if (!site.known && far < 17 && p.floor === 0 && site.def.cast.some((_, i) => this.free(this.who(site, i)))) {
@@ -408,12 +504,161 @@ export class Corners {
     this.advance(p, dt);
   }
 
+  /** Vienen, montan, están, recogen y se van. Lejos de la vista, de golpe. */
+  private turn(site: Site, unseen: boolean): void {
+    const { def } = site;
+    // La obra se queda montada aunque no trabaje nadie.
+    const set = def.set !== undefined && def.set !== 'obra';
+    const show = (on: boolean): void => {
+      if (def.set && site.dressed !== on) this.desk?.dress(def, on);
+      site.dressed = on;
+    };
+    if (site.dressed === null) show(def.set === 'obra');
+    const engaged = this.open?.site === site || this.task?.site === site || site.incident !== null;
+    // Con el jugador de charla no recogen: se quedan un rato más.
+    const due = site.due(this.now) || (site.here && (engaged || (site.phase === 'on' && site.quiet < 20 && !unseen)));
+    const crewed = (): boolean => def.cast.some((_, i) => this.free(this.who(site, i)));
+    const work = (phase: 'setting' | 'packing'): boolean => {
+      const parts = set && !unseen ? this.desk?.parts?.(def) : null;
+      if (!parts || parts.length === 0) return false;
+      // Si aún no habían acabado de montar, solo se quita lo puesto.
+      const placed = parts.map((_, i) => i).filter((i) => site.phase !== 'setting' || !site.left.has(i));
+      site.parts = parts;
+      site.left.clear();
+      site.jobs.clear();
+      for (const i of phase === 'packing' ? placed : parts.keys()) site.left.add(i);
+      if (phase === 'setting') {
+        this.desk?.dress(def, true);
+        for (const i of parts.keys()) this.desk?.part?.(def, i, false);
+        site.dressed = true;
+      }
+      site.phase = phase;
+      return true;
+    };
+    if (site.phase === 'off') {
+      if (!due) return;
+      site.eventful = this.rnd() < (def.chance === 1 ? 1 : EVENTFUL);
+      site.untilIncident = 10 + this.rnd() * 26;
+      if (!work('setting')) {
+        if (set) show(true);
+        site.phase = 'on';
+      }
+      return;
+    }
+    if (site.phase === 'on') {
+      if (due) return;
+      site.chat = null;
+      site.reply = null;
+      if (crewed() && work('packing')) {
+        const seat = def.cast.findIndex((c, i) => !c.busy && this.free(this.who(site, i)));
+        if (seat >= 0) this.speak(site, seat, FAREWELL[Math.floor(this.rnd() * FAREWELL.length)]!);
+        return;
+      }
+      // Han salido corriendo: lo suyo se queda ahí hasta que no mire nadie.
+      if (set && !unseen && !crewed() && this.desk?.parts?.(def)) return;
+      if (set) show(false);
+      site.phase = 'off';
+      return;
+    }
+    if (site.phase === 'setting' && !due) {
+      if (!work('packing')) site.left.clear();
+      site.phase = 'packing';
+    }
+    if (site.left.size > 0 && !unseen) return;
+    const packed = site.phase === 'packing';
+    site.left.clear();
+    site.jobs.clear();
+    show(!packed);
+    if (!packed) this.desk?.dress(def, true);
+    site.phase = packed ? 'off' : 'on';
+  }
+
+  /** Pone o quita piezas del decorado. Devuelve si está en ello. */
+  private labour(m: Mind, site: Site, seat: number, dt: number): boolean {
+    const a = m.self;
+    let job = site.jobs.get(seat);
+    if (!job) {
+      const taken = new Set([...site.jobs.values()].map((j) => j.part));
+      const free = [...site.left].filter((i) => !taken.has(i)).sort((i, j) => gap(site.parts[i]!, a) - gap(site.parts[j]!, a));
+      if (free.length === 0) return site.phase === 'packing';
+      job = { part: free[0]!, at: site.parts[free[0]!]!, age: 0, busy: 0 };
+      site.jobs.set(seat, job);
+      m.walker.reset();
+    }
+    a.pin = undefined;
+    a.base = undefined;
+    m.landed = false;
+    job.age += dt;
+    if (job.busy === 0 && gap(a, job.at) > 1.5 && job.age < 7) {
+      a.gesture = undefined;
+      this.hooks.walk(m, job.at, 1.5, dt, 1.2);
+      if (!m.walker.lost) return true;
+    }
+    job.busy += dt;
+    a.gesture = 'kneel';
+    a.face = Math.atan2(job.at.x - a.x, job.at.z - a.z);
+    if (job.busy < 1.1) return true;
+    site.jobs.delete(seat);
+    if (site.left.delete(job.part)) this.desk?.part?.(site.def, job.part, site.phase === 'setting');
+    a.gesture = undefined;
+    return true;
+  }
+
+  /** Lo que el jugador les ha hecho por las malas también se recuerda. */
+  private grievances(site: Site, p: Presence): void {
+    for (let i = 0; i < site.def.cast.length; i += 1) {
+      const m = this.hooks.mindOf(roleId(site.index, i));
+      if (!m) continue;
+      if (!m.self.alive || m.health <= 0) {
+        if (site.past.out.has(i)) continue;
+        site.past.out.set(i, this.day + HOSPITAL_DAYS);
+        if (m.wronged || m.grudge > 0.9) this.remember(site, 'ataque', 'death', i);
+      } else if (m.wronged && !site.wronged.has(i)) {
+        site.wronged.add(i);
+        this.remember(site, 'ataque', 'harm', i);
+      } else if (p.weapon === 'gun' && p.aiming && m.act !== 'corner' && gap(m.self, p) < 14 && site.past.deeds.every((d) => d.id !== 'susto' || d.visit !== site.past.visit)) this.remember(site, 'susto', 'scare', i);
+    }
+  }
+
+  /** Alguien reconoce al jugador al verlo llegar. */
+  private hail(site: Site, here: readonly boolean[]): boolean {
+    const { past } = site;
+    if (past.hailed === past.visit || past.visit === 0) return false;
+    const line = this.recognise(site, here);
+    if (!line) {
+      past.hailed = past.visit;
+      return false;
+    }
+    past.hailed = past.visit;
+    this.speak(site, line[0], line[1], past.esteem < -1 ? 'hips' : 'wave', true);
+    site.untilChat = Math.max(site.untilChat, 5);
+    return true;
+  }
+
+  private recognise(site: Site, here: readonly boolean[]): Line | null {
+    const { past, def } = site;
+    const deed = past.pending;
+    if (deed) {
+      deed.told = true;
+      const line = recollect(def.recall, deed, (seat) => def.cast[seat]?.name ?? 'alguien');
+      if (line && here[line[0]]) return line;
+      const spare = def.cast.findIndex((c, i) => here[i] && !c.busy);
+      if (line) return [spare < 0 ? here.indexOf(true) : spare, line[1]];
+    }
+    const lines = (past.bond === 'enemigo' ? def.recall?.foe : past.bond === 'amigo' ? def.recall?.friend : undefined)?.filter(([seat]) => here[seat]);
+    return lines && lines.length > 0 ? lines[Math.floor(this.rnd() * lines.length)]! : null;
+  }
+
   /** Llegan los que faltan, si es su hora. */
   private muster(site: Site, far: number, p: Presence): void {
-    if (far > SPAWN_M || !site.open(p.hour)) return;
+    if (far > SPAWN_M || !site.due(this.now) || (site.phase !== 'on' && site.phase !== 'setting')) return;
     for (let i = 0; i < site.def.cast.length; i += 1) {
       const who = roleId(site.index, i);
       if (this.hooks.mindOf(who)) continue;
+      const back = site.past.out.get(i);
+      if (back !== undefined && this.day < back) continue;
+      site.past.out.delete(i);
+      site.wronged.delete(i);
       const slot = site.slot(i);
       const near = this.since > 3 && gap(slot, p) < CLOSE_M;
       if (this.hooks.enrol(who, slot.front ?? slot, p, near) && this.since > 3) return;
@@ -441,15 +686,17 @@ export class Corners {
       }
       if (incident.age > incident.def.seconds && !talking) {
         this.settle(site);
+        if (incident.seen) this.remember(site, incident.def.id, 'missed', incident.def.who);
         incident.def.missed?.(this.stage(site));
       }
       return;
     }
-    if (talking || busy || far > 24 || !here.some(Boolean)) return;
-    site.untilIncident -= (p.wanted ?? 0) === 0 ? dt : 0;
-    if (site.untilIncident <= 0 && far < 20 && !this.open && !this.task) {
+    if (talking || busy || far > 24 || !here.some(Boolean) || site.phase === 'packing') return;
+    if (far < 10 && p.floor === 0 && !p.inCar && this.hail(site, here)) return;
+    if (site.phase === 'on' && site.eventful) site.untilIncident -= (p.wanted ?? 0) === 0 ? dt : 0;
+    if (site.phase === 'on' && site.eventful && site.untilIncident <= 0 && far < 20 && !this.open && !this.task) {
       const stage = this.stage(site);
-      const fits = def.incidents.filter((k) => here[k.who] && (def.incidents.length === 1 || k.id !== site.lastIncident) && (k.fits?.(stage) ?? true));
+      const fits = def.incidents.filter((k) => here[k.who] && (def.chance === 1 || site.past.since(k.id, this.day) >= REPEAT_DAYS) && (k.fits?.(stage) ?? true));
       const next = fits[Math.floor(this.rnd() * fits.length)];
       site.untilIncident = 30;
       if (next) {
@@ -507,8 +754,9 @@ export class Corners {
 
   /** Empieza un incidente. */
   begin(site: Site, def: Incident): void {
+    // Uno por turno: si no, dejan de ser casualidad.
+    if (site.def.chance !== 1) site.eventful = false;
     site.incident = { def, age: 0, next: 0, seen: false };
-    site.lastIncident = def.id;
     site.chat = null;
     site.reply = null;
   }
@@ -576,8 +824,46 @@ export class Corners {
       return true;
     }
     site.chat = null;
-    this.open = { site, seat, talk: incident ? incident.def.offer(stage) : site.def.talk(stage, seat) };
+    const talk = incident ? incident.def.offer(stage) : this.reunion(site, seat) ?? site.def.talk(stage, seat);
+    this.open = { site, seat, talk, mood: 0, event: incident?.def.id ?? null };
     return true;
+  }
+
+  /** Hacen las paces, en lo que toca. */
+  private appease(site: Site, esteem: number): void {
+    site.past.esteem = Math.max(-5, Math.min(5, esteem));
+    for (let i = 0; i < site.def.cast.length; i += 1) {
+      const m = this.hooks.mindOf(roleId(site.index, i));
+      if (m) Object.assign(m, { grudge: 0, wronged: false });
+    }
+    this.desk?.save?.();
+  }
+
+  /** Primera charla después de algo: se nota que se acuerdan. */
+  private reunion(site: Site, seat: number): Talk | null {
+    const { past, def } = site;
+    const here = def.cast.map((_, i) => this.free(this.who(site, i)));
+    if (past.bond === 'enemigo') {
+      const line = this.recognise(site, here) ?? [seat, 'Contigo no tengo nada que hablar.'];
+      past.hailed = past.visit;
+      return { who: line[0], text: line[1], replies: [
+        { say: 'Vengo a pedir perdón.', then: () => { this.appease(site, past.esteem + 1.2); return past.esteem > -1.5 ? 'Está bien. Pero que no se repita.' : 'Hace falta más que eso. Pero es un principio.'; } },
+        { say: 'Tomad, por las molestias.', cost: 20, then: () => { this.appease(site, Math.max(past.esteem + 2.5, -0.5)); return 'Mira, con eso se empieza a hablar.'; } },
+        { say: 'Peor para vosotros.', then: () => { past.esteem = Math.max(-5, past.esteem - 0.5); this.desk?.save?.(); return 'Pues ya sabes por dónde se sale.'; } },
+      ] };
+    }
+    const gift = def.recall?.gift;
+    if (gift && past.bond === 'amigo' && this.day - past.gift >= 2 && here[gift[0]]) {
+      past.gift = this.day;
+      past.hailed = past.visit;
+      this.desk?.save?.();
+      return { who: gift[0], text: gift[1], replies: [{ say: '¡Muchas gracias!', then: (c) => { c.earn(gift[2]); return 'A ti, por venir a vernos.'; } }, { say: 'No hace falta, de verdad.', then: () => { past.esteem = Math.min(5, past.esteem + 0.5); return 'Pues eso dice mucho de ti.'; } }] };
+    }
+    if (past.hailed === past.visit) return null;
+    const line = this.recognise(site, here);
+    past.hailed = past.visit;
+    // Lo que sigue es la charla de siempre, con quien se ha acordado.
+    return line ? { ...def.talk(this.stage(site), line[0]), who: line[0], text: line[1] } : null;
   }
 
   /** Dónde está quien habla ahora con el jugador. */
@@ -592,7 +878,7 @@ export class Corners {
     const { site, seat, talk } = this.open;
     const cast = site.def.cast[talk.who ?? seat]!;
     const money = this.desk?.money() ?? 0;
-    return { name: cast.name, title: cast.title, text: talk.text, replies: talk.replies.map((r) => ({ say: r.say, cost: r.cost ?? 0, ok: (r.cost ?? 0) <= money })) };
+    return { name: cast.name, title: cast.title, text: talk.text, bond: site.past.bond, replies: talk.replies.map((r) => ({ say: r.say, cost: r.cost ?? 0, ok: (r.cost ?? 0) <= money })) };
   }
 
   /** Contesta con la opción `n`. */
@@ -604,15 +890,17 @@ export class Corners {
       this.desk?.note('No llevas tanto encima.', 2000);
       return;
     }
-    const { site, seat, talk } = open;
+    const { site, seat, talk, event } = open;
     this.hooks.playerSays(reply.say);
     const result = reply.then(this.stage(site));
     if (result && typeof result !== 'string') {
-      this.open = { site, seat, talk: result };
+      this.open = { ...open, talk: result };
       return;
     }
     // La respuesta puede haber abierto otra cosa.
     this.open = null;
+    // Si queda un encargo, se verá cómo acaba.
+    if (this.task?.site !== site && (event || open.mood !== 0)) this.remember(site, event ?? 'charla', open.mood > 0 ? 'good' : open.mood < 0 ? 'bad' : 'meh', talk.who ?? seat);
     if (site.incident) this.settle(site);
     if (result) this.speak(site, talk.who ?? seat, result);
   }
@@ -663,11 +951,12 @@ export class Corners {
   }
 
   private finish(well: boolean): void {
-    const { site, def } = this.task!;
+    const { site, def, event } = this.task!;
     this.task = null;
     const stage = this.stage(site);
     const text = well ? def.done(stage) : def.fail(stage);
     const who = def.who ?? def.escort ?? 0;
+    this.remember(site, event, well ? 'good' : 'lost', who);
     if (def.escort !== undefined) {
       site.orders.delete(def.escort);
       this.stir(site, def.escort);
@@ -682,7 +971,7 @@ export class Corners {
   /** Un paso de alguien que está en su rincón. */
   perform(m: Mind, p: Presence, dt: number): void {
     const at = this.find(m);
-    if (!at || !this.onDuty(m, p.hour)) {
+    if (!at || !this.onDuty(m)) {
       this.hooks.leave(m);
       return;
     }
@@ -714,6 +1003,9 @@ export class Corners {
       if (d > 1.9) this.hooks.walk(m, p, d > 5 ? 2.9 : Math.max(1.3, Math.min(2.3, p.speed + 0.3)), dt, 1.7);
       a.look = { x: p.x, z: p.z };
       return;
+    }
+    if (site.left.size > 0 || site.phase === 'packing') {
+      if (this.labour(m, site, seat, dt)) return;
     }
     if (site.def.path && !order?.to) {
       this.march(m, site, seat, talking, dt);
