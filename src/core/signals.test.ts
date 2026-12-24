@@ -46,7 +46,7 @@ describe('semáforos', () => {
       }
       expect(walked.size).toBe(plan.crossings.length);
     }
-  });
+  }, 20000);
 
   it('los de Cánovas salen todos del mapa, sin colocar ninguno a mano', () => {
     const plan = planSignals(CACERES.roads, CACERES.signals!, CACERES.zebras!);

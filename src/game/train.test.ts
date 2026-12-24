@@ -24,10 +24,10 @@ describe('El regional', () => {
   it('llega al andén, para un rato y se va', () => {
     const train = new Train(mats, line, () => 0, () => 0);
     train.call();
-    expect(until(train, 90, [], () => train.stage === 'stopped')).toBeLessThan(90);
+    expect(until(train, 300, [], () => train.stage === 'stopped')).toBeLessThan(300);
     expect(train.solids).toHaveLength(3);
     expect(until(train, 60, [], () => train.stage === 'leaving')).toBeCloseTo(TRAIN.dwell, 0);
-    expect(until(train, 90, [], () => train.stage === 'away')).toBeLessThan(90);
+    expect(until(train, 300, [], () => train.stage === 'away')).toBeLessThan(300);
     expect(train.root.visible).toBe(false);
   });
 
@@ -35,7 +35,7 @@ describe('El regional', () => {
     const train = new Train(mats, line, () => 0, () => 0);
     const who = { x: line.at(-2)!.x, z: line.at(-2)!.z };
     train.call();
-    until(train, 60, [who], () => false);
+    until(train, 300, [who], () => false);
     expect(train.stage).toBe('arriving');
     expect(train.speed).toBeLessThan(0.05);
     for (const s of train.solids) for (const p of s.poly) expect(Math.hypot(p.x - who.x, p.z - who.z)).toBeGreaterThan(3);

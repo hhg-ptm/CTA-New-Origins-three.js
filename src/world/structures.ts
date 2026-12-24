@@ -23,7 +23,7 @@ export interface Solid {
   /** Pieza del decorado de la que forma parte. */
   part?: number;
   /** De un puente: a quién estorba, al que va por encima o al que va por debajo de esa cota. */
-  deck?: { over: boolean; y: number; kind: 'road' | 'foot' };
+  deck?: { over: boolean; y: number; kind: 'road' | 'foot' | 'rail' };
 }
 
 /** Columnas de huecos de una fachada maciza; van repartidas por igual. */

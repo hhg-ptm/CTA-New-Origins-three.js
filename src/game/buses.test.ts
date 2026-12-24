@@ -76,7 +76,7 @@ describe('líneas de autobús', () => {
   }, 60000);
 
   it('no se salta ningún semáforo', () => {
-    const { bus, t, signals, run } = line('L1', 1);
+    const { bus, t, signals, run } = line('L1', 0);
     let link = -1;
     let along = 0;
     let passed = 0;

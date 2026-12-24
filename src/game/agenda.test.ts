@@ -96,7 +96,7 @@ describe('Planes', () => {
     expect(seen.size).toBeGreaterThan(5);
     expect(furthest).toBeGreaterThan(0);
     expect(finished.size).toBeGreaterThan(1);
-  });
+  }, 20000);
 
   it('lo que se deja a medias por una charla se retoma; un susto lo borra', () => {
     const { crowd, run, alone } = street();

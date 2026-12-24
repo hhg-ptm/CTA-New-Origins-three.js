@@ -254,4 +254,52 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[1, 'Usted no vota.'], [2, 'Que conste en acta que ha venido.']],
     gift: [0, 'Sobró de la derrama. Sí, yo tampoco me lo creo. Tenga.', 15],
   },
+  correa: {
+    events: { fuga: { good: [0, 'Croqueta ya no se escapa. Va detrás de ti, que es distinto.'], lost: [0, 'Volvió sola. Con un bocadillo entero en la boca.'], bad: [1, 'El que dijo que la perra tenía más criterio. Pues mira, sí.'], missed: [2, 'Croqueta estaba en mi casa. Le gusta mi sofá.'] } },
+    friend: [[0, '¡Mira quién ha venido! Croqueta te ha olido desde la rotonda.'], [2, '¡Hombre! Hoy te presento al nuevo cachorro.']],
+    foe: [[1, 'Atad a los perros, que viene ese.'], [0, 'Croqueta le gruñe. Y Croqueta no gruñe a nadie.']],
+    gift: [0, 'Hemos vendido el calendario de los perros. Tu parte, por julio.', 13],
+  },
+  sofas: {
+    events: { sofa: { good: [0, 'El sofá está perfecto. No cabe nadie más, pero está perfecto.'], meh: [1, 'Subió por la ventana. El vecino aplaudió.'], bad: [0, 'Al final lo subimos nosotros. Mi espalda se acuerda de ti.'], missed: [2, 'Vendieron el sofá. A mí. Me encanta.'] } },
+    friend: [[0, '¡Sube cuando quieras! Ya tenemos hasta sillas.'], [1, '¡El de la mudanza! Te debemos una cena.']],
+    foe: [[1, 'Ese es el que miraba.'], [2, 'Yo cobro por mirar. Él lo hizo gratis.']],
+    gift: [1, 'Apareció la caja de las monedas. Coge, que pesa mucho.', 14],
+  },
+  cometa: {
+    events: { cometa: { good: [2, 'La cometa vuela otra vez. Le he pintado tu nombre.'], lost: [2, 'La cometa sigue por ahí. Igual ya es de Portugal.'], bad: [0, 'El que decía que las cometas son cosa de críos. Tristeza de hombre.'], missed: [1, 'La cometa bajó sola. En una encina. En la más alta.'] } },
+    friend: [[0, 'Siéntate, que hoy se ve hasta la sierra.'], [2, '¡Has vuelto! ¡Hoy hay viento bueno!']],
+    foe: [[0, 'Aquí se viene a callar. Aprovecha.'], [1, 'Qué pena de vista, con lo despejado que estaba.']],
+    gift: [0, 'Vendí un cuadro. El de la cuesta. Esto es tuyo, que sales de espaldas.', 15],
+  },
+  opositores: {
+    events: { tema: { good: [1, 'Me cayó el tema. ¡El tuyo! Aprobé el primero.'], meh: [0, 'Al final caí en el cuarenta y dos. No me sabía ni el título.'], bad: [2, 'El que nos dijo que lo dejáramos. Cada noche estudio por ti.'], missed: [0, 'Nos lo preguntamos entre nosotros. Aprobó la pared.'] } },
+    friend: [[0, '¡El tribunal bueno! Pregunta, pregunta.'], [1, '¡Hola! Ya voy por el tema treinta.']],
+    foe: [[2, 'No le miréis. Baja la nota.'], [0, 'Hoy no, que tengo simulacro.']],
+    gift: [1, 'Vendí los apuntes viejos. Los tuyos eran los mejores párrafos. Toma.', 12],
+  },
+  prismaticos: {
+    events: { aguila: { good: [1, 'La imperial está en la libreta. Y tú, a pie de página.'], lost: [1, 'La libreta apareció en marzo. Dentro había anidado un escarabajo.'], bad: [0, 'El de la paloma. Una paloma de dos metros, sí.'], missed: [0, 'Sigue como «probable». No duermo.'] } },
+    friend: [[0, 'Ven, ven, despacio. Te he guardado un buitre.'], [2, '¡Hombre! Hoy el bocadillo es de lomo.']],
+    foe: [[0, 'Chsss. Ha llegado el ruido.'], [1, 'Con ese no se ve ni un gorrión.']],
+    gift: [1, 'Me han publicado la foto del águila. Sale tu dedo. Tu parte.', 14],
+  },
+  cromos: {
+    events: { cromo: { good: [0, 'Álbum terminado. He empezado otro. No me juzgues.'], lost: [0, 'El doce sigue por ahí. Le he puesto un cartel.'], bad: [1, 'El del «trozo de papel». Tres noches sin dormir, Fructuoso.'], missed: [2, 'Le di uno de los míos. No se lo digas a nadie, que tengo una fama.'] } },
+    friend: [[1, '¡Aquí está mi socio! Hoy el brillante cotiza a seis.'], [0, 'Siéntate, que te enseño el doce.']],
+    foe: [[1, 'Guardad los brillantes.'], [2, 'A ese, ni los repes.']],
+    gift: [2, 'Vendí tres repes a un coleccionista. Me dio vergüenza el precio. Toma.', 13],
+  },
+  carros: {
+    events: { carro: { good: [2, 'Gracias al golpe encontré el coche. Ahora lo reconozco: es el del golpe.'], meh: [1, 'El que silbaba. Y mal.'], missed: [0, 'El carro sigue libre. Dicen que lo han visto por la Ronda.'] } },
+    friend: [[0, '¡El de la moneda! Tengo tu carro. El bueno.'], [2, '¡Hola! Hoy he aparcado junto a una farola. ¡Una farola!']],
+    foe: [[1, 'Esconda la lista, que viene ese.'], [0, 'A este, el carro que chirría.']],
+    gift: [1, 'Me tocó el sorteo del tique. Tu parte, por aguantar la cola.', 12],
+  },
+  olivar: {
+    events: { firmas: { good: [2, 'Entregadas. Ciento trece. Nos han dado un número.'], lost: [2, 'Repetí el bloque siete. Tengo gemelos de ciclista.'], meh: [1, 'Me llegó el código. Lo leyó mi nieto. Caducó.'], bad: [0, 'El que decía que el autobús no iba a venir. Tenía razón, y no se lo perdono.'], missed: [2, 'Con noventa también vale. Eso me han dicho. A ver.'] } },
+    friend: [[0, '¡Vecino! Porque tú ya eres de aquí.'], [1, 'Mira el olivo: ha echado una hoja. La tuya.']],
+    foe: [[0, 'Ese no firma nada bueno.'], [2, 'Disimulad con las carpetas.']],
+    gift: [1, 'Sacamos aceite del olivo. Un vasito. Lo vendimos caro. Toma.', 15],
+  },
 };

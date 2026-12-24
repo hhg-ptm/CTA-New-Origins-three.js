@@ -29,7 +29,10 @@ ortográfica) ya no existe.
       Sureste): **hecho, pendiente de su visto bueno.**
    7. Sur profundo (estación de autobuses, Nuevo Cáceres, Las Trescientas, Llopis Ivorra, Maltravieso y Vistahermosa): **hecho, pendiente
       de su visto bueno.**
-   8. Más tarde, las cocheras de Vectalia.
+   8. Norte alto (Aguas Vivas, cementerio, Montesol y parque comercial de la Ronda Norte): **hecho, pendiente de su visto bueno.**
+   9. Poniente (Cabezarrubia, La Sierrilla, Los Castellanos, El Vivero, Macondo, Los Arenales y El Junquillo): **hecho, pendiente de su
+      visto bueno.**
+   10. Más tarde, las cocheras de Vectalia. Sin hacer: Mejostilla, Aldea Moret y Capellanías.
 6. Misión corta.
 
 ## Qué hay
@@ -54,7 +57,8 @@ ortográfica) ya no existe.
 ### Ciudad
 
 - De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
-  y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso: 7379 edificios y 5322 tramos de carril.
+  y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso; al norte, hasta Montesol, y a
+  poniente de la Ronda, hasta El Junquillo: 11 008 edificios y 9508 tramos de carril.
 - Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
   desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
   anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
@@ -67,6 +71,14 @@ ortográfica) ya no existe.
   pocos cuerpos bajos que se ven en la foto y no están en el Catastro. La estación de autobuses se entra; su interior es inventado.
 - Sur profundo a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,5 en cinco sitios. En seis zonas de
   tráfico salió un toque leve, sin atasco, en (−37, 1309). Capturas en `docs/evidence/hondo/`.
+- Norte alto en `tools/alto.mjs` y poniente en `tools/poniente.mjs`: barrios, campo, marquesinas, puentes y pistas que no trae el mapa
+  abierto, comparados con la foto aérea del PNOA. La vía cruza dos avenidas sobre tableros propios (`kind: 'rail'` en `src/world/decks.ts`).
+  Las calles de coexistencia de poniente se tratan como residenciales: en la foto tienen calzada y aceras. **Aproximado:** en la dehesa
+  hay menos encinas que en la foto, y los fustes y cantos de los puentes están estimados sobre el modelo de superficies del IGN.
+  A 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) en ocho sitios; p99 entre 25 y 37 ms, medido segundo y medio después de
+  aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
+- La pintura de la calle se apoya en el suelo tal como se dibuja (`drawnHeightAt`): antes el asfalto tapaba trozos de paso en cuestas torcidas.
+- Regenerar el mapa entero tarda unos 13 minutos y necesita `node --max-old-space-size=12000 tools/build_ciudad.mjs`.
 - Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
   descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
   `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.

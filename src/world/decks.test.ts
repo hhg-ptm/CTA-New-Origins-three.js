@@ -7,18 +7,18 @@ vi.mock('../render/textures', async () => {
 
 import { from } from '../core/level';
 import { Materials } from '../render/materials';
-import { deckAt, deckSurface, slabY } from './decks';
+import { buried, deckAt, deckSurface, slabY } from './decks';
 import { onTracks } from './railway';
 import { World } from './world';
 import { CACERES } from './zones/caceres';
 
 const decks = CACERES.decks!;
 const world = new World(new Materials(), CACERES);
-const middle = (d: (typeof decks)[number]): { x: number; z: number; y: number } => {
-  const s = d.slabs[Math.floor(d.slabs.length / 2)]!;
+/** Mitad del tramo que más alto va sobre la calle: los demás pueden ser rampa. */
+const middle = (d: (typeof decks)[number]): { x: number; z: number; y: number } => d.slabs.map((s) => {
   const [x, z] = [(s.a.x + s.b.x) / 2, (s.a.z + s.b.z) / 2];
   return { x, z, y: slabY(s, x, z) };
-};
+}).reduce((a, b) => (b.y - world.terrain.baseHeightAt(b.x, b.z) > a.y - world.terrain.baseHeightAt(a.x, a.z) ? b : a));
 
 describe('puentes', () => {
   // Con 0,45 m un coche choca; a la orilla del carril se admite algo menos.
@@ -50,6 +50,13 @@ describe('puentes', () => {
       expect(from(y, () => world.groundAt(x, z)), d.name).toBeCloseTo(y, 1);
       expect(from(street, () => world.groundAt(x, z)), d.name).toBeCloseTo(street, 1);
     }
+  });
+
+  it('ninguna tapia ni mata de debajo asoma por la calzada', () => {
+    const ground = (x: number, z: number): number => world.terrain.baseHeightAt(x, z);
+    const hidden = (x: number, z: number): boolean => buried(decks, ground, x, z);
+    expect(CACERES.walls.filter((w) => hidden(w.a.x, w.a.z) || hidden(w.b.x, w.b.z))).toEqual([]);
+    expect((CACERES.shrubs ?? []).filter((s) => hidden(s.x, s.z))).toEqual([]);
   });
 
   it('las pasarelas del arroyo se cruzan sin escalón', () => {

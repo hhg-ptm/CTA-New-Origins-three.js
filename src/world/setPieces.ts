@@ -243,6 +243,24 @@ function fiesta(k: Kit): void {
   for (let i = 0; i < 7; i += 1) k.rod(k.spot(2.7 + ((i * 37) % 11) * 0.12, 2.2 + ((i * 17) % 7) * 0.1), mats.solid([0xc8402f, 0xf0f0ea, 0xe7aa45][i % 3]!, 0.5), 0.03, 0.1, 0, 0.05, 0, 0.038);
 }
 
+/** El sofá que no cabe por la puerta y las cajas que ya han bajado del camión. */
+function mudanza(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, 0.5);
+  const cloth = mats.solid(0x5f7f86, 0.95);
+  k.box(g, cloth, 2, 0.26, 0.82, 0, 0.25, 0);
+  k.box(g, cloth, 2, 0.5, 0.2, 0, 0.6, 0.31);
+  for (const x of [-0.92, 0.92]) k.box(g, cloth, 0.18, 0.34, 0.82, x, 0.5, 0);
+  for (const x of [-0.42, 0.42]) k.box(g, mats.solid(0x7c9aa0, 0.95), 0.78, 0.14, 0.56, x, 0.44, -0.08);
+  k.solid(0, 0.5, 2.02, 0.84, 0.85);
+  const card = mats.solid(0xb58a57, 0.95);
+  for (const [x, z, n] of [[2.7, -0.9, 3], [-2.7, -1, 2], [3.3, 0.6, 1]] as const) {
+    const pile = k.spot(x, z, x);
+    for (let i = 0; i < n; i += 1) k.box(pile, card, 0.52, 0.36, 0.42, (i % 2) * 0.05, 0.18 + i * 0.36, 0);
+    k.solid(x, z, 0.6, 0.5, 0.36 * n, x);
+  }
+}
+
 function reparto(k: Kit): void {
   const { mats } = k;
   const g = k.spot(0, 0);
@@ -404,7 +422,7 @@ function pedestal(k: Kit): void {
   }
 }
 
-const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, tertulia, apuntes, mochilas, pedestal, esterillas, picnic, telescopio, paella };
+const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, mudanza, tertulia, apuntes, mochilas, pedestal, esterillas, picnic, telescopio, paella };
 
 /** Decorado montado: se puede recoger entero o pieza a pieza. */
 export class SetPiece {

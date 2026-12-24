@@ -3,6 +3,8 @@ import type { CornerDef, Stage, Talk } from '../../game/corners';
 import { RECALLS } from './caceres-recuerdos';
 import { WEST } from './caceres-rincones-oeste';
 import { DEEP } from './caceres-rincones-hondo';
+import { HIGH } from './caceres-rincones-alto';
+import { FARWEST } from './caceres-rincones-poniente';
 import { EAST } from './caceres-rincones-este';
 import { SOUTH } from './caceres-rincones-sur';
 import { any, bye, FACING, no, quiz } from './rincon';
@@ -252,7 +254,7 @@ const others: readonly CornerDef[] = [
     ],
   },
   {
-    id: 'mercadillo', name: 'El mercadillo', hint: 'Puestos por la mañana en la plaza de Antonio Canales. Se regatea.', x: 81, z: -668, angle: FACING, hours: [[8.5, 15.5]], set: 'mercado',
+    id: 'mercadillo', name: 'El mercadillo', hint: 'Puestos por la mañana en la plaza de Antonio Canales. Se regatea.', x: 79, z: -669, angle: FACING, hours: [[8.5, 15.5]], set: 'mercado',
     cast: [
       { name: 'Encarni', title: 'puesto de mantas y ropa', female: true, look: { hair: 0x1d1713, hairStyle: 'ponytail', shirt: 0xb5607a, apron: 0x2f4a3a, skin: 0xe0bda4 }, at: [-3.9, -0.95], turn: 0, does: ['stall', 'stall', 'hips'], lines: ['¡Tres por diez, reina, tres por diez!', 'Mercadillo de toda la vida: mi suegra, mi madre y yo.'] },
       { name: 'Rafael', title: 'puesto de mantas y ropa', look: { hair: 0x15110f, hairStyle: 'short', beardStyle: 'full', shirt: 0x34495c, skin: 0xd2a98c }, at: [-2.6, -0.95], turn: 0, does: ['reach', 'listen', 'stall'], lines: ['A las cinco ya estábamos montando.', '¡Mantas que abrigan hasta en Hervás!'] },
@@ -640,7 +642,7 @@ const others: readonly CornerDef[] = [
 ];
 
 /** Todos los rincones; `walk` da los puntos del paseo de Cánovas. */
-export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST, ...SOUTH, ...EAST, ...DEEP].map((def) => {
+export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST, ...SOUTH, ...EAST, ...DEEP, ...HIGH, ...FARWEST].map((def) => {
   const recall = RECALLS[def.id];
   return recall ? { ...def, recall } : def;
 });

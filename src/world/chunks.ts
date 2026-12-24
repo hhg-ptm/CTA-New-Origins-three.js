@@ -16,7 +16,7 @@ import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering
 import { Hall } from './halls';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
-import { Deck } from './decks';
+import { buried, Deck, trackBed } from './decks';
 import { addRailway, addTrain, Canopy } from './railway';
 import { addCourt, addPool, addStream, courtSolids, poolSolids } from './leisure';
 import { addMarkings } from './marking';
@@ -197,11 +197,11 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   }
   for (const s of zone.streams ?? []) addStream(statics, s, mine);
   if (zone.railway) {
-    solids.push(...addRailway(statics, mats, zone.railway, mine, (x, z) => terrain.baseHeightAt(x, z)));
+    solids.push(...addRailway(statics, mats, zone.railway, mine, trackBed(zone.decks ?? [], (x, z) => terrain.baseHeightAt(x, z))));
     const { train } = zone.railway;
     if (train && mine({ x: (train.from[0] + train.to[0]) / 2, z: (train.from[1] + train.to[1]) / 2 })) solids.push(...addTrain(statics, mats, train, (x, z) => terrain.baseHeightAt(x, z)));
   }
-  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
+  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.drawnHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
   yield;
   yield* kerbs(statics, x0, z0, x1, z1, zone, terrain, mats, mine);
   const height = (x: number, z: number): number => terrain.heightAt(x, z);
@@ -276,7 +276,7 @@ function* kerbs(parent: THREE.Object3D, x0: number, z0: number, x1: number, z1: 
   const height = (x: number, z: number): number => terrain.baseHeightAt(x, z);
   for (const { kind, poly } of surfacesNear(zone, (x0 + x1) / 2, (z0 + z1) / 2)) {
     if (kind !== 'asphalt') continue;
-    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, (x, z) => !isRoad(surfaceAt(zone, x, z)));
+    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, (x, z) => !isRoad(surfaceAt(zone, x, z)) && !buried(zone.decks ?? [], height, x, z));
     yield;
   }
   for (const { poly, bars } of zone.islets ?? []) if (mine(middle(poly))) addKerbs(parent, mats, kerbLines([...poly, poly[0]!], null, true), [], height, () => true, bars);
@@ -375,7 +375,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   }
   // Césped corto en los jardines, y pasto alto y seco en el campo.
   scatterGrass(root, mats, area, 4, seed, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z) || monuments.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.92), 0xaef076, 0.3, 0.62);
-  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
+  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) || buried(zone.decks ?? [], heightAt, x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
 }
 
 const MASK = 256;

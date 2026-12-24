@@ -349,6 +349,119 @@ n11738359470 store Bazar Tito
 n11738359471 computer Electrochispa
 n12156222926 restaurant Restaurante La Caverna
 w1240152383 supermarket Aldón
+n340365744 pharmacy Farmacia
+n369690677 bank Caja Aldeana
+n443650696 bank Unicuenta
+n443653456 restaurant Bar-Restaurante El Alcotán
+n448017516 tavern La Osadía
+n451024384 restaurant Gastrobar Sardina
+n653314697 pharmacy Farmacia
+n719154504 store Dulce y Algo Más
+n721915066 greengrocer Frutería El Cesto
+n1214156593 deli El Pollo Feliciano
+n1656039977 pharmacy Farmacia
+n2089879738 hairdresser Peluquería Tijera Fina
+n2395078943 clinic Veterinaria El Bigote
+n3909531392 lottery Lotería La Perra Gorda
+n3910397013 hairdresser Peluquería El Flequillo
+n3910397858 store Abierto a Deshoras
+n3910427760 office Autoescuela San Volante
+n3910427761 office Academia Diez y Medio
+n3995377448 travel Viajes Maleta Chica
+n4147068402 clinic Veterinaria Pata Blanca
+n4233775228 clinic Psicología El Diván
+n4233909296 computer PC Resucita
+n4233909297 hardware Ferretería La Alcayata
+n4233909298 cafe Churrería El Lazo
+n4233909299 store Multitienda Doña Chelo
+n4233909300 perfume Estética Nube
+n4233909301 hairdresser Peluquería Rulos
+n4233909302 tavern Bar La Sobremesa
+n4233909304 dentist Clínica Dental Muela Sana
+n4233909305 butcher Carnicería El Solomillo
+n4233909306 stationery Papelería Cartabón
+n4233909307 cafe Café Bar Castaño
+n4233909308 jewelry Joyería Rubí
+n4233909309 stationery Papelería Tinta y Goma
+n4233909310 clothes Mercería Ganchillo
+n4233909311 stationery Copias Creativas
+n4233909312 tavern El Mesón de Don Diego
+n4258860220 super Súper Dehesa
+n5027197957 pizza TeleMasa
+n7115341086 tavern La Cantina de Xavi
+n7115360786 hardware Bricolaje La Broca
+n7115360787 fish La Pescadería del Barrio
+n7115360886 hairdresser Peluquería Bajamar
+n7115360887 greengrocer La Huerta de Martita
+n9221131807 deli Asador O Galo
+n11215725138 bike Taller de Bicis La Cadena
+n13008762144 clinic Fisioterapia Contractura Cero
+n13008762145 store Multitienda El Ratón
+n13014865520 dentist Clínica Dental El Colmillo
+w30254231 supermarket Mercadeña
+w153048734 supermarket Súper Díaz
+w260308368 furniture Muebles Zeta
+w260308369 shoes Esprínter Deportes
+w381270787 computer Electrocaja
+w381270788 store Tienda Animalia
+w381270789 supermarket Aldón
+w381270791 burger BurriKing
+w381547851 burger MacDonato's
+w439152020 butcher Carnes El Campesino
+w814907837 store D'Hogar
+n323304104 burger MacDonato's
+n343715488 restaurant Pinchos Lizarraga
+n343715491 sandwich Panes y Compañía
+n380545473 bank Banco Santanar
+n463543761 bank Unicuenta
+n603087025 restaurant Palacio de Bambú
+n2323994986 restaurant Palacio de Bambú
+n654432961 computer PC Uno Más
+n675984982 tavern Casa Ferrero
+n675984997 bank Unicuenta
+n676867823 bank CajaBanca
+n676867824 tavern Mesón Don Lanzarote
+n676867839 bank CajaBanca
+n687495165 books Librería Marejada
+n687495174 pharmacy Farmacia
+n710822817 clinic Veterinaria San Tobías
+n710822854 pub El Rincón Azul
+n713695461 restaurant La Casa Grande
+n713695702 supermarket Supercorte
+n733674337 bank Unicuenta
+n738092736 pharmacy Farmacia
+n738834075 pharmacy Farmacia
+n745956275 hardware Ferretería Autotuerca
+n1237103563 pharmacy Farmacia
+n1494411822 supermarket Mercadeña
+n1543149501 tavern Bar La Charca
+n1543149515 tavern Bar Amapola
+n1543149520 cafe Café Bar Síbaris Chico
+n1651772084 clinic Centro Médico El Salto
+n2322792885 bike Bicicletas Pinchazo
+n4305062866 tavern Mesón El Acebuche
+n6085318441 store Lavandería Burbuja
+n10114872044 cafe Tapería La Libélula Azul
+n10552592122 phone Mandarina Móvil
+n10552592123 computer Electrochispa
+n10552592124 optician Óptica Alán
+n10552592125 clothes La Casa del Bolso
+n10552592126 store Chuches Belmonte
+n10552592130 cafe Café Dorita
+n10552592131 restaurant Sushi Oriente
+n10552592136 phone Yogui Móvil
+n10552592137 phone Vocafón
+n10552592138 store Mascotilandia
+n10552592139 furniture Colchones Flexo
+n11393702418 shoes Zapatos Crac
+n12160461792 restaurant La Tapa Rara
+n12380379188 office Asesoría Punto y Aparte
+n13596394864 car Talleres Mías
+w29390738 supermarket Carrefú
+w32388238 hotel Hotel V Aniversario
+w590548512 tavern Bar de la Asociación El Arco
+w791317247 supermarket Súper Eco
+w1270214837 shoes Decatrón
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

@@ -159,10 +159,10 @@ export interface DeckSlab {
   b: Vec2 & { y: number };
 }
 
-/** Puente de coches o pasarela: se pasa por encima y por debajo. */
+/** Puente de coches, pasarela o puente del tren: se pasa por encima y por debajo. */
 export interface DeckDef {
   name: string;
-  kind: 'road' | 'foot';
+  kind: 'road' | 'foot' | 'rail';
   slabs: readonly DeckSlab[];
   rails: readonly (readonly [Vec2, Vec2])[];
   /** Donde por debajo no cabe una persona: x, z, ancho y fondo. */

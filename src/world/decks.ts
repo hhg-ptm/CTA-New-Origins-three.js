@@ -10,7 +10,7 @@ import type { DeckDef, DeckSlab } from './zone';
 /** Lo más que se sube de un paso al tablero: quien está más abajo va por la calle. */
 const REACH_M = 1.5;
 /** Canto del tablero, de coches y de andar. */
-const THICK = { road: 0.95, foot: 0.3 } as const;
+const THICK = { road: 0.95, foot: 0.3, rail: 1.1 } as const;
 const RAIL_M = 1.05;
 
 /** Cota del tablero en un punto. */
@@ -30,11 +30,25 @@ const above = (y: number, kind: DeckDef['kind']): boolean => {
 export function deckAt(decks: readonly DeckDef[], x: number, z: number): number | null {
   let best: number | null = null;
   for (const d of decks) for (const s of d.slabs) {
-    if (Math.abs(x - s.a.x) > 60 || Math.abs(z - s.a.z) > 60 || !pointInPolygon(x, z, s.poly)) continue;
+    if (Math.abs(x - s.a.x) > 90 || Math.abs(z - s.a.z) > 90 || !pointInPolygon(x, z, s.poly)) continue;
     const y = slabY(s, x, z);
     if (above(y, d.kind) && (best === null || y > best)) best = y;
   }
   return best;
+}
+
+/** ¿Toca el tablero casi el suelo en ese punto? Lo que crece o se levanta debajo asomaría por la calzada. */
+export function buried(decks: readonly DeckDef[], ground: Ground, x: number, z: number): boolean {
+  return decks.some((d) => d.slabs.some((s) => Math.abs(x - s.a.x) < 90 && Math.abs(z - s.a.z) < 90 && pointInPolygon(x, z, s.poly) && ground(x, z) > slabY(s, x, z) - 1.4));
+}
+
+/** Cota de la plataforma del tren: el terreno, o el tablero donde la vía pasa por un puente. */
+export function trackBed(decks: readonly DeckDef[], ground: Ground): Ground {
+  const slabs = decks.filter((d) => d.kind === 'rail').flatMap((d) => d.slabs);
+  return (x, z) => {
+    const s = slabs.find((o) => pointInPolygon(x, z, o.poly));
+    return s ? slabY(s, x, z) : ground(x, z);
+  };
 }
 
 /** Lo que se pisa en un puente de coches: calzada o acera. */
@@ -61,7 +75,7 @@ export class Deck {
     const { kind } = def;
     const thick = THICK[kind];
     const concrete = mats.surface('concrete');
-    const steel = mats.solid(kind === 'road' ? 0x8d9296 : 0xaeb6bb, 0.5, 0.4);
+    const steel = mats.solid(kind !== 'foot' ? 0x8d9296 : 0xaeb6bb, 0.5, 0.4);
     const pavement = mats.solid(0xb7aea2, 0.92);
     const piers = new THREE.Group();
     const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, mat: THREE.Material): void => {

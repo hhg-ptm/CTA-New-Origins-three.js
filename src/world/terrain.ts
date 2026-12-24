@@ -71,6 +71,23 @@ export class Terrain {
     return near * (1 - fv) + far * fv;
   }
 
+  /**
+   * Altura del suelo tal como se dibuja, en dos triángulos por celda. En una cuesta torcida
+   * se separa varios centímetros de la suavizada: la pintura de la calle se apoya en esta.
+   */
+  drawnHeightAt(x: number, z: number): number {
+    const { x0, z0, cell, nx, nz, heights } = this.grid;
+    const u = Math.max(0, Math.min(nx - 1.0001, (x - x0) / cell));
+    const v = Math.max(0, Math.min(nz - 1.0001, (z - z0) / cell));
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const [fu, fv] = [u - i, v - j];
+    const k = j * nx + i;
+    const [right, below] = [heights[k + 1]!, heights[k + nx]!];
+    if (fu + fv <= 1) return heights[k]! + (right - heights[k]!) * fu + (below - heights[k]!) * fv;
+    const corner = heights[k + nx + 1]!;
+    return corner + (below - corner) * (1 - fu) + (right - corner) * (1 - fv);
+  }
+
   /** Escalinatas que pueden tocar cada cuadro: se pregunta por ellas miles de veces por fotograma. */
   private readonly near = new Map<number, readonly StepsDef[]>();
 

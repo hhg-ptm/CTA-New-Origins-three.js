@@ -6,7 +6,8 @@ import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
 import { SHRUBS } from '../garden';
-import type { TerrainGrid } from '../terrain';
+import { Terrain, type TerrainGrid } from '../terrain';
+import { buried } from '../decks';
 import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
@@ -21,7 +22,9 @@ import chart from './caceres-mapa.json';
  * parque del Príncipe y la Ronda Norte; y el sur, de Antonio Hurtado y el Rodeo a la
  * estación y la avenida de la Hispanidad; y el este, de San Marquino y Fuente Concejo
  * a la Huerta del Conde y el Espíritu Santo, con la Ribera del Marco de sur a norte;
- * y el sur profundo, de la estación de autobuses y Nuevo Cáceres a Maltravieso.
+ * y el sur profundo, de la estación de autobuses y Nuevo Cáceres a Maltravieso; y el
+ * norte alto, de Aguas Vivas y el cementerio a Montesol; y el oeste de la Ronda, de
+ * Cabezarrubia y La Sierrilla a Los Castellanos, El Vivero y El Junquillo.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -76,6 +79,8 @@ function heightsOf({ nx, relief }: Source['terrain']): Float32Array {
 }
 const { relief: _relief, ...grid } = data.terrain;
 const terrain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
+const relief = new Terrain(terrain);
+const underDeck = (x: number, z: number): boolean => buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
 
 /** Recinto escrito a saltos de un vértice al siguiente, en centímetros. */
 function walked(hops: readonly number[]): Vec2[] {
@@ -166,6 +171,11 @@ const gatherings: GatheringDef[] = [
   // Sur profundo: el paseo y los bulevares de Nuevo Cáceres, Las Trescientas y los parques de Maltravieso.
   { kind: 'petanca', x: -9.5, z: 1310.5, angle: 0.3 }, { kind: 'terraza', x: -238.5, z: 1389, angle: 0.4 }, { kind: 'terraza', x: -99, z: 1439.5, angle: 1.1 },
   { kind: 'partida', x: 241.5, z: 1302.5, angle: 0.7 }, { kind: 'clase', x: 440, z: 1318, angle: 0.5 }, { kind: 'musico', x: 717, z: 1605, angle: 0.2 },
+  // Norte alto: las plazas de Montesol y Aguas Vivas.
+  { kind: 'terraza', x: 560, z: -1933.5, angle: 0.5 }, { kind: 'partida', x: 7.5, z: -1866.5, angle: 0.8 },
+  // Oeste de la Ronda: el bulevar de Las Madres, Los Castellanos, el parque del Doctor Gil Llanos, Los Arenales y El Junquillo.
+  { kind: 'terraza', x: -1090, z: -288.5, angle: 0.4 }, { kind: 'musico', x: -1200, z: -330, angle: 0.9 }, { kind: 'partida', x: -1360.5, z: -63, angle: 0.5 }, { kind: 'terraza', x: -1026.5, z: 197, angle: 1.1 },
+  { kind: 'petanca', x: -1470, z: 120, angle: 0.3 }, { kind: 'clase', x: -1720, z: -60, angle: 0.4 }, { kind: 'petanca', x: -2010, z: 20, angle: 0.8 }, { kind: 'partida', x: -2033, z: 632, angle: 0.5 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -202,7 +212,10 @@ function platformTrack(tracks: readonly (readonly number[])[]): number[] {
     }
     return [];
   });
-  return cut.sort((a, b) => a.off - b.off)[0]!.line;
+  let { line } = cut.sort((a, b) => a.off - b.off)[0]!;
+  // Los puentes parten la vía en tramos: se siguen hacia atrás hasta la orilla del mapa.
+  for (let back: readonly number[] | undefined; (back = tracks.find((t) => Math.hypot(t.at(-2)! - line[0]!, t.at(-1)! - line[1]!) < 0.2)); ) line = [...back.slice(0, -2), ...line];
+  return line;
 }
 
 export const CACERES: ZoneDef = {
@@ -234,11 +247,12 @@ export const CACERES: ZoneDef = {
   buildings,
   blocks,
   arcades: [],
-  walls: data.walls,
+  // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
+  walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
   lamps: data.lamps.filter((l) => !onMarch(l)),
   benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
   trees: data.trees.filter((t) => !onMarch(t)),
-  shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
+  shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },
@@ -258,6 +272,11 @@ export const CACERES: ZoneDef = {
     // En la puerta de la comisaría y en el paseo de Maltravieso.
     { id: 96, role: 'police', speed: 1.7, waypoints: [{ x: 88, z: 1625.5 }, { x: 86.5, z: 1619.5 }] },
     { id: 97, role: 'police', speed: 1.7, waypoints: [{ x: 702, z: 1603.5 }, { x: 707, z: 1602.5 }] },
+    // Montesol, el bulevar de Las Madres, la Ruta de la Plata y El Junquillo.
+    { id: 98, role: 'police', speed: 1.7, waypoints: [{ x: 560, z: -1978.5 }, { x: 565, z: -1978.5 }] },
+    { id: 99, role: 'police', speed: 1.7, waypoints: [{ x: -1174.5, z: -316.5 }, { x: -1179, z: -318.5 }] },
+    { id: 90, role: 'police', speed: 1.7, waypoints: [{ x: -1008.5, z: 167 }, { x: -1010, z: 170 }] },
+    { id: 89, role: 'police', speed: 1.7, waypoints: [{ x: -2036, z: 669 }, { x: -2034, z: 665 }] },
     ...clerks, ...premises.clerks,
   ],
   population: 44,

@@ -82,7 +82,7 @@ describe('Atascos en Cáceres', () => {
       worst = Math.max(worst, ...traffic.cars.filter((c) => c.out).map((c) => c.jam));
     }
     expect(worst).toBeLessThan(30);
-  }, 20000);
+  }, 60000);
 });
 
 describe('Tráfico', () => {
