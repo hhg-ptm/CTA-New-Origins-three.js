@@ -51,12 +51,12 @@ function line(ref: string, path: number, s = 0) {
 describe('líneas de autobús', () => {
   it('hace todas las paradas de su recorrido, arrimado al bordillo y sin salirse de la calle', () => {
     for (const ref of ['L1', 'L3']) {
-      for (const path of [0, 1]) {
+      for (const path of CACERES.buses!.lines.find((l) => l.ref === ref)!.paths.keys()) {
         const { bus, run, log } = line(ref, path);
         const due = bus.halts.map((h) => h.stop);
         let off = 0;
         let n = 0;
-        run(1500, (b) => {
+        run(3600, (b) => {
           if (b.stage === 'dwell') {
             const stop = CACERES.buses!.stops[b.halts[b.next]!.stop]!;
             const door = b.toWorld({ x: -1.27, z: 4.75 });

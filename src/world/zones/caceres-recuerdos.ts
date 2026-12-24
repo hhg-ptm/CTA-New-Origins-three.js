@@ -302,4 +302,28 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[0, 'Ese no firma nada bueno.'], [2, 'Disimulad con las carpetas.']],
     gift: [1, 'Sacamos aceite del olivo. Un vasito. Lo vendimos caro. Toma.', 15],
   },
+  almuerzo: {
+    events: { pale: { good: [0, 'No faltó ni una naranja. Bueno, la de Paco.'], lost: [1, 'Aún sale zumo cuando llueve. Mérito tuyo.'], bad: [2, 'El de las dos naranjas. Contadas, eran cinco.'], missed: [1, 'El día de las naranjas faltaste. Olía de bien…'] } },
+    friend: [[0, '¡Hombre, la visita buena! Paco, haz sitio.'], [1, '¡Eh! Te he guardado panceta. Media.']],
+    foe: [[0, 'Se acabó el descanso, que viene ese.'], [2, 'Subid las cajas, no vaya a ser.']],
+    gift: [2, 'Los cencerros los vendimos a una romería. Tu parte, sin ruido.', 14],
+  },
+  legion: {
+    events: { estandarte: { good: [0, 'El águila desfiló el sábado. Con un ala, pero desfiló.'], lost: [2, 'Livia ha hecho otra águila. Parece una gallina. No se lo digas.'], meh: [1, 'El águila de papel de plata ganó un premio. De repostería.'], bad: [0, 'El que dijo que sin águila no había legión. Pues hay.'], missed: [2, 'El águila la tenía yo. Esto no sale de aquí.'] } },
+    friend: [[0, '¡Ave! ¡Abrid filas, que es de los nuestros!'], [2, '¡Salve! ¿Me cambias el tambor?']],
+    foe: [[0, 'Formación en tortuga. Que no nos hable.'], [1, 'Bárbaro a la vista.']],
+    gift: [1, 'Nos pagaron por salir en las fiestas. Tu parte, en denarios de los de ahora.', 15],
+  },
+  mineros: {
+    events: { llave: { good: [1, 'La llave va ahora con un cencerro. Idea de Emeterio.'], lost: [1, 'La llave estaba en el delantal. Que no salga de aquí.'], meh: [0, 'El colegio ha vuelto. Preguntan por mí. ¡Por mí!'], bad: [1, 'Aquí está el de «cerrad, y a casa». Pues abierto está.'], missed: [2, 'Los niños entraron. Salieron mineros los cincuenta.'] } },
+    friend: [[0, 'Siéntate, compañero. Hoy toca el pozo tres.'], [1, '¡Mira quién baja! Te enseño una foto nueva. De 1951.']],
+    foe: [[0, 'A ese no le cuento yo ni la hora.'], [1, 'Está cerrado. Para él.']],
+    gift: [1, 'Se vendieron los calendarios de la mina. Esto te toca.', 14],
+  },
+  grada: {
+    events: { balon: { good: [2, 'Con ese balón empatamos. ¡Empatamos! Lloró Fermín.'], lost: [2, 'El balón sigue en la calle. Dicen que lo ha fichado otro.'], meh: [1, 'Lo de la naranja fue el mejor partido del año.'], bad: [0, 'Ese es el de la tarjeta. Le quedan dos partidos.'], missed: [1, 'El de la furgoneta lleva siete goles.'] } },
+    friend: [[1, '¡Ven, ven! Que hoy solo perdemos de dos.'], [0, '¡Este sí que ve el fútbol! No como el árbitro.']],
+    foe: [[0, '¡Fuera! ¡Fuera del campo! ¡Y de la grada!'], [1, 'Ese trae mala suerte. Más.']],
+    gift: [1, 'Te tocó la rifa. El jamón no llegó, pero esto sí.', 13],
+  },
 };

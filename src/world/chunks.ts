@@ -22,7 +22,7 @@ import { addCourt, addPool, addStream, courtSolids, poolSolids } from './leisure
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
-import { isRoad, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
+import { isRoad, type BlockDef, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
 import { dataTexture } from '../render/textures';
 
@@ -59,6 +59,25 @@ export function isHuge(poly: readonly Vec2[]): boolean {
   const xs = poly.map((p) => p.x);
   const zs = poly.map((p) => p.z);
   return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) > HUGE_M;
+}
+
+interface Lot { def: BlockDef; key: string; huge: boolean; x0: number; x1: number; z0: number; z1: number }
+const lotIndex = new WeakMap<ZoneDef, Lot[]>();
+
+/** Los edificios con su recuadro y su chunk ya calculados: son miles y se repasan en cada trozo. */
+function lotsOf(zone: ZoneDef): Lot[] {
+  let lots = lotIndex.get(zone);
+  if (!lots) {
+    lots = zone.blocks.map((def) => {
+      let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const p of def.poly) [x0, x1, z0, z1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(z0, p.z), Math.max(z1, p.z)];
+      const m = middle(def.poly);
+      const { cx, cz } = chunkCoordsAt(m.x, m.z);
+      return { def, key: chunkKey(cx, cz), huge: isHuge(def.poly), x0, x1, z0, z1 };
+    });
+    lotIndex.set(zone, lots);
+  }
+  return lots;
 }
 
 /** Punto que decide en qué chunk cae una manzana. */
@@ -104,8 +123,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   const occluders: Occluder[] = [];
-  for (const d of zone.blocks) {
-    if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
+  for (const { def: d } of lotsOf(zone).filter((l) => !l.huge && l.key === key)) {
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
     yield;
     block.finish();
@@ -244,24 +262,59 @@ export function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
 }
 
 /** Pavimentos que tocan cada cuadro de la zona: con cientos de calles no se pueden mirar todas en cada consulta. */
-const surfaceIndex = new WeakMap<ZoneDef, Map<string, readonly SurfaceDef[]>>();
+const surfaceIndex = new WeakMap<ZoneDef, { cells: Map<string, SurfaceDef[]>; ready: Map<string, readonly SurfaceDef[]> }>();
+/** Lo que se mira más allá del borde de un cuadro al pintar su suelo. */
+const SPILL_M = 8;
+/** Un barrio entero tiene miles de lados: de estos en adelante, cada cuadro se queda con su recorte. */
+const MANY_SIDES = 24;
+const NOTHING: readonly SurfaceDef[] = [];
 
 function surfacesNear(zone: ZoneDef, x: number, z: number): readonly SurfaceDef[] {
   let index = surfaceIndex.get(zone);
-  if (!index) surfaceIndex.set(zone, index = new Map());
+  if (!index) {
+    index = { cells: new Map(), ready: new Map() };
+    surfaceIndex.set(zone, index);
+    for (const surface of zone.surfaces) {
+      let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const p of surface.poly) [x0, x1, z0, z1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(z0, p.z), Math.max(z1, p.z)];
+      for (let cx = Math.floor(x0 / CHUNK_M); cx * CHUNK_M < x1; cx += 1) for (let cz = Math.floor(z0 / CHUNK_M); cz * CHUNK_M < z1; cz += 1) {
+        const key = chunkKey(cx, cz);
+        const cell = index.cells.get(key);
+        if (cell) cell.push(surface);
+        else index.cells.set(key, [surface]);
+      }
+    }
+  }
   const { cx, cz } = chunkCoordsAt(x, z);
   const key = chunkKey(cx, cz);
-  let list = index.get(key);
+  let list = index.ready.get(key);
   if (!list) {
     const [ox, oz] = [cx * CHUNK_M, cz * CHUNK_M];
-    list = zone.surfaces.filter(({ poly }) => {
-      const xs = poly.map((p) => p.x);
-      const zs = poly.map((p) => p.z);
-      return Math.min(...xs) < ox + CHUNK_M && Math.max(...xs) > ox && Math.min(...zs) < oz + CHUNK_M && Math.max(...zs) > oz;
+    // Los bordillos necesitan la calzada entera; de lo demás solo importa qué hay dentro.
+    list = (index.cells.get(key) ?? NOTHING).flatMap((s) => {
+      if (s.kind === 'asphalt' || s.poly.length < MANY_SIDES) return [s];
+      const poly = clipTo(s.poly, ox - SPILL_M, oz - SPILL_M, ox + CHUNK_M + SPILL_M, oz + CHUNK_M + SPILL_M);
+      return poly.length < 3 ? [] : [{ ...s, poly }];
     });
-    index.set(key, list);
+    index.ready.set(key, list);
   }
   return list;
+}
+
+/** Recorte de un polígono a un rectángulo. Dentro de él, lo de dentro y lo de fuera no cambian. */
+export function clipTo(poly: readonly Vec2[], x0: number, z0: number, x1: number, z1: number): Vec2[] {
+  let out = [...poly];
+  for (const [axis, edge, sign] of [['x', x0, 1], ['x', x1, -1], ['z', z0, 1], ['z', z1, -1]] as const) {
+    const kept: Vec2[] = [];
+    out.forEach((b, i) => {
+      const a = out[(i + out.length - 1) % out.length]!;
+      const [da, db] = [(a[axis] - edge) * sign, (b[axis] - edge) * sign];
+      if (da >= 0 !== db >= 0) { const t = da / (da - db); kept.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }); }
+      if (db >= 0) kept.push(b);
+    });
+    out = kept;
+  }
+  return out;
 }
 
 function kindAt(surfaces: readonly SurfaceDef[], x: number, z: number): SurfaceKind {
@@ -310,9 +363,10 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
         Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs)));
     }
     yield;
-    for (const d of zone.blocks) {
+    const { cx, cz } = chunkCoordsAt((x0 + x1) / 2, (z0 + z1) / 2);
+    for (const { def: d } of lotsOf(zone).filter((l) => l.key === chunkKey(cx, cz))) {
       const style = d.flats?.style;
-      if (!style || !mine(middle(d.poly))) continue;
+      if (!style) continue;
       if (style !== 'rampart' && style !== 'tower' && d.id % 5 < 2) for (const portal of portalsOf(d.id)) if (!isRoad(surfaceAt(zone, portal.x, portal.z))) garden.doorPots(portal, d.id);
       d.poly.forEach((a, i) => {
         const b = d.poly[(i + 1) % d.poly.length]!;
@@ -348,7 +402,7 @@ function toEdge(p: Vec2, poly: readonly Vec2[]): number {
 }
 
 function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
-  const blocks = zone.blocks.filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
+  const blocks = lotsOf(zone).filter((l) => l.x1 > x0 - 60 && l.x0 < x1 + 60 && l.z1 > z0 - 60 && l.z0 < z1 + 60).map((l) => l.def).filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
   // Solo lo que cae cerca: se pregunta por cada mata.
   const near = (x: number, z: number, reach: number): boolean => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
   const steps = zone.steps.filter((s) => near(s.x, s.z, Math.hypot(s.width, s.length)));

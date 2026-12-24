@@ -56,6 +56,33 @@ function lanesOf(net: RoadNet): Lanes {
 /** Principio y final de un tramo por el carril que le toca. */
 export const laneEnds = (net: RoadNet, link: number): readonly [Vec2, Vec2] => lanesOf(net).ends[link]!;
 
+/** Lado de los cuadros en que se reparten los tramos para buscarlos por sitio. */
+const CELL_M = 48;
+const cellsOf = new WeakMap<RoadNet, Map<string, number[]>>();
+
+/** Tramos cuyo recuadro pasa cerca de un punto, en orden; quien llama mide la distancia de verdad. Son miles: no se pueden mirar todos cada vez. */
+export function linksNear(net: RoadNet, p: Vec2, room: number): number[] {
+  let cells = cellsOf.get(net);
+  if (!cells) {
+    cells = new Map();
+    for (const [i, [a, b]] of lanesOf(net).ends.entries()) {
+      for (let u = Math.floor(Math.min(a.x, b.x) / CELL_M); u <= Math.floor(Math.max(a.x, b.x) / CELL_M); u += 1) {
+        for (let v = Math.floor(Math.min(a.z, b.z) / CELL_M); v <= Math.floor(Math.max(a.z, b.z) / CELL_M); v += 1) {
+          const list = cells.get(`${u},${v}`);
+          if (list) list.push(i);
+          else cells.set(`${u},${v}`, [i]);
+        }
+      }
+    }
+    cellsOf.set(net, cells);
+  }
+  const found = new Set<number>();
+  for (let u = Math.floor((p.x - room) / CELL_M); u <= Math.floor((p.x + room) / CELL_M); u += 1) {
+    for (let v = Math.floor((p.z - room) / CELL_M); v <= Math.floor((p.z + room) / CELL_M); v += 1) for (const i of cells.get(`${u},${v}`) ?? []) found.add(i);
+  }
+  return [...found].sort((m, n) => m - n);
+}
+
 /** Tramo de la misma calle en sentido contrario, o −1. */
 export const reverseOf = (net: RoadNet, link: number): number => lanesOf(net).back[link]!;
 

@@ -462,6 +462,77 @@ w32388238 hotel Hotel V Aniversario
 w590548512 tavern Bar de la Asociación El Arco
 w791317247 supermarket Súper Eco
 w1270214837 shoes Decatrón
+n712712642 sandwich Donde Antonino
+n368309520 restaurant Restaurante El Mirlo
+n10536915819 pharmacy Bidabotica
+w1207269780 car ITV La Pegatina
+n712712582 car Autos Capilla
+n712712590 bike MotoDriva
+n712712599 car Volbo Mavisa
+n712712602 car Carcoche
+n712712608 car NeoMotor
+n712712623 car NeoMotor Ocasión
+n11186558540 car Fordi Mavén
+w1207269779 car Recambios El Tornillo
+n598260841 car Neumáticos Draiver
+n712712559 car Autos Susana
+n712712600 car Autos Las Capas
+n712712641 car Taller Diésel Barrizo
+n14342225573 car Lunas Glasé
+n712712634 furniture Don Mueblón
+n712712644 furniture Muebles Truco
+n713695369 tavern Bar La Mejosta
+n713695483 tavern Bar El Mirlo Blanco
+w1101565379 car Lavadero PetroOro
+n9826077520 burger Hamburguesería El Gredal
+w381574463 store PetroOro
+n4236073889 pharmacy Farmacia
+n9826077518 tavern Bar El Taponazo
+n9826077519 restaurant Restaurante Los Vílchez
+n13711480718 office Inmobiliaria Rubiales
+n4604445218 car Automoción Valondo
+n1676267183 store Multitienda El Dragón
+n1874586715 store Multitienda Las Adelfillas
+n9826077521 store Multitienda Los Gredos
+n2252022110 store Mascotas Guau Guau
+n2609199912 store Pelo a Pelo Mascotas
+n3178925735 restaurant Los Siete Quejigos
+n9221131808 cafe Churrería Los Siete Quejigos
+w381580252 restaurant Restaurante Alegatos
+n1673133318 store Multitienda La Última
+w381580251 store Repsal
+w30254014 clothes Oportunidades El Corte Extremeño
+n472148823 bank Unicuenta
+n757277980 cafe Café Bar Romerito
+n772848497 tavern Mesón La Dehesilla
+n287011351 store Pasarín
+n287011365 store Conchita Gas
+n1497896676 pharmacy Farmacia
+w1329951547 pharmacy Farmacia
+n757278003 cafe El Penúltimo Café
+n6124805011 hardware Hierros Noches
+w296422482 clinic Centro de Salud Aldea Moret
+w1133251313 store Banco de Alimentos
+n6124805006 computer Electrocaja
+n6124805008 furniture IDEHA
+n702747226 car Extracar
+n1789782393 car Nisán
+n1789782397 car Renó
+n1789782402 car Tracsa
+w1330254413 car Jonda Rajas Motor
+n3001093151 car Ópel Ocasión
+n14342225572 car Lunas Glasé
+n4296814883 clothes Utopista Skate
+n6124805007 store BigCasa
+n3002750780 greengrocer Frutas del Barrio
+n3004629493 greengrocer Frutería Paquita
+n2694627345 hairdresser Negro y Blanco
+n1497896632 supermarket El Arbusto
+w1063648634 supermarket Eurospán
+w1072104008 supermarket Cash El Granel
+w1101565354 supermarket Mercadeña
+w650043563 supermarket Unido Cash
+n702742927 hotel Hotel Pasarín
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

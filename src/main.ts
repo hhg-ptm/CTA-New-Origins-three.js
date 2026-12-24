@@ -11,6 +11,7 @@ import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
+import { inReach } from './world/reach';
 import { CHUNK_M } from './world/chunks';
 import { trackBed } from './world/decks';
 import { CACERES } from './world/zones/caceres';
@@ -472,10 +473,7 @@ scene.add(signalLamps.root);
 
 const buses = new Buses(2, world.zone.roads, world.zone.buses ?? { stops: [], lines: [] }, traffic, world, world.mats, {
   hidden: (x, z) => unseen(x, z),
-  outside(x, z) {
-    const { x0, x1, z0, z1 } = world.zone.bounds;
-    return x < x0 + 6 || x > x1 - 6 || z < z0 + 6 || z > z1 - 6;
-  },
+  outside: (x, z) => !inReach(world.zone, x, z, 6),
   kerb(x, z, way) {
     for (let d = 1; d < 9; d += 0.2) if (!isRoad(world.surfaceAt(x + Math.sin(way) * d, z + Math.cos(way) * d))) return d;
     return null;
@@ -1280,7 +1278,7 @@ const crowd: Crowd = new Crowd(npcs, paths, {
     notify(`Han avisado a la policía. Buscan ${hunt.wantedFor}.`, 3600);
   },
 });
-crowd.town = world.zone.bounds;
+crowd.town = world.zone;
 
 /** Rincones que ya ha encontrado el jugador, de una partida a otra. */
 function foundCorners(): string[] {
@@ -3404,8 +3402,7 @@ function armUp(): void {
 
 /** Donde no se puede estar de pie en la calle. */
 const noRoom = (x: number, z: number): boolean => {
-  const { x0, x1, z0, z1 } = world.zone.bounds;
-  return x < x0 + 1 || x > x1 - 1 || z < z0 + 1 || z > z1 - 1 || world.contains(x, z) || strollWorld.collide(x, z, PLAYER.radius, 0);
+  return !inReach(world.zone, x, z, 1) || world.contains(x, z) || strollWorld.collide(x, z, PLAYER.radius, 0);
 };
 
 function placePlayer(x: number, z: number): void {
@@ -3484,7 +3481,7 @@ function bringCar(): boolean {
 
 /** El aire: sin paredes y con el suelo a la altura de vuelo. */
 const skyWorld: CollisionWorld = {
-  collide: (x, z) => { const { x0, x1, z0, z1 } = world.zone.bounds; return x < x0 || x > x1 || z < z0 || z > z1; },
+  collide: (x, z) => !inReach(world.zone, x, z),
   stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 0,
   groundAt: () => creative.altitude ?? 0,
 };

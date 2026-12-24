@@ -1,4 +1,5 @@
 import type { CornerDef } from '../game/corners';
+import type { Rect } from './reach';
 import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
@@ -12,7 +13,9 @@ import type { StepsDef, TerrainGrid } from './terrain';
 export interface ZoneDef {
   id: string;
   /** Límite por el que se puede mover el jugador. */
-  bounds: { x0: number; z0: number; x1: number; z1: number };
+  bounds: Rect;
+  /** Si la zona no es un rectángulo, los que la forman, montados unos sobre otros. */
+  reach?: readonly Rect[];
   spawn: Vec2;
   car: Vec2 & { heading: number };
   /** Calles por las que circulan coches, y cuántos hay de día. */

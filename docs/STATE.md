@@ -32,7 +32,8 @@ ortográfica) ya no existe.
    8. Norte alto (Aguas Vivas, cementerio, Montesol y parque comercial de la Ronda Norte): **hecho, pendiente de su visto bueno.**
    9. Poniente (Cabezarrubia, La Sierrilla, Los Castellanos, El Vivero, Macondo, Los Arenales y El Junquillo): **hecho, pendiente de su
       visto bueno.**
-   10. Más tarde, las cocheras de Vectalia. Sin hacer: Mejostilla, Aldea Moret y Capellanías.
+   10. Tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías: **hecho, pendiente de su visto bueno.**
+   11. Más tarde, las cocheras de Vectalia, el polígono Mejostilla, el Ganadero, el recinto ferial y el campus.
 6. Misión corta.
 
 ## Qué hay
@@ -58,7 +59,8 @@ ortográfica) ya no existe.
 
 - De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
   y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso; al norte, hasta Montesol, y a
-  poniente de la Ronda, hasta El Junquillo: 11 008 edificios y 9508 tramos de carril.
+  poniente de la Ronda, hasta El Junquillo. Desde ahí salen tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías.
+  En total, 14 338 edificios y 14 013 tramos de carril.
 - Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
   desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
   anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
@@ -77,8 +79,17 @@ ortográfica) ya no existe.
   hay menos encinas que en la foto, y los fustes y cantos de los puentes están estimados sobre el modelo de superficies del IGN.
   A 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) en ocho sitios; p99 entre 25 y 37 ms, medido segundo y medio después de
   aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
+- Los tres brazos, en `tools/brazos.mjs`: calles, medianas, jardines, árboles y aparcamientos comparados con la foto aérea del PNOA, y puentes
+  de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
+  (`src/world/reach.ts`) dice hasta dónde se puede ir. **Fuera todavía:** el polígono Mejostilla, el Ganadero, casi todo el recinto ferial y el campus.
+  La carretera de Badajoz consta cortada por obras y aquí se dibuja abierta, como en la foto. El carril bici que salva la Ronda Sur va a ras.
+- Brazos a 1920 × 1080 (24 de diciembre): 16,6 ms de mediana (60 FPS) y p98 por debajo de 31 en seis sitios; sin toques entre coches en
+  esos seis. Capturas en `docs/evidence/brazos/`.
+- La carga depende mucho menos del tamaño del mapa: los edificios enormes se levantan al acercarse (`World.raise`), el fondo lejano hasta 1400 m,
+  y los pavimentos, los edificios, los semáforos y las plazas de aparcamiento se buscan por cuadros. De abrir la página a poder jugar,
+  con la versión compilada en local: de 30 s a 9 s.
 - La pintura de la calle se apoya en el suelo tal como se dibuja (`drawnHeightAt`): antes el asfalto tapaba trozos de paso en cuestas torcidas.
-- Regenerar el mapa entero tarda unos 13 minutos y necesita `node --max-old-space-size=12000 tools/build_ciudad.mjs`.
+- Regenerar el mapa entero tarda unos 5 minutos y necesita `node --max-old-space-size=12000 tools/build_ciudad.mjs`.
 - Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
   descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
   `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.

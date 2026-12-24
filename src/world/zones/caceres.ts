@@ -13,6 +13,7 @@ import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
 import chart from './caceres-mapa.json';
+import { inReach } from '../reach';
 
 /**
  * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
@@ -24,15 +25,18 @@ import chart from './caceres-mapa.json';
  * a la Huerta del Conde y el Espíritu Santo, con la Ribera del Marco de sur a norte;
  * y el sur profundo, de la estación de autobuses y Nuevo Cáceres a Maltravieso; y el
  * norte alto, de Aguas Vivas y el cementerio a Montesol; y el oeste de la Ronda, de
- * Cabezarrubia y La Sierrilla a Los Castellanos, El Vivero y El Junquillo.
+ * Cabezarrubia y La Sierrilla a Los Castellanos, El Vivero y El Junquillo; y tres brazos
+ * que salen de la ciudad: Las Capellanías; Gredos, Mejostilla, Cáceres el Viejo y Vegas
+ * del Mocho; y Aldea Moret con Casa Plata. Entre brazo y brazo es campo, sin detalle.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
  * se colocan las cosas del juego. x va hacia el este y z hacia el sur.
  */
 interface Source {
-  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; relief: number[] };
+  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; relief: string };
   bounds: ZoneDef['bounds'];
+  reach: NonNullable<ZoneDef['reach']>;
   surfaces: { kind: SurfaceDef['kind']; poly: number[] }[];
   islets: { poly: number[]; paved?: boolean; bars?: boolean }[];
   hatches: number[][];
@@ -68,13 +72,24 @@ interface Source {
 }
 const data = source as unknown as Source;
 
-/** Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros. */
-function heightsOf({ nx, relief }: Source['terrain']): Float32Array {
-  const cm = new Int32Array(relief.length);
-  relief.forEach((d, k) => {
-    const [i, j] = [k % nx, Math.floor(k / nx)];
-    cm[k] = d + (i && j ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : j ? cm[k - nx]! : 0);
-  });
+/**
+ * Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros y en una letra (la «P» es
+ * cero); las que no caben en una letra, entre `~` y `;`.
+ */
+function heightsOf({ nx, nz, relief }: Source['terrain']): Float32Array {
+  const cm = new Int32Array(nx * nz);
+  let at = 0;
+  for (let k = 0; k < cm.length; k += 1) {
+    let d = relief.charCodeAt(at) - 80;
+    at += 1;
+    if (d === 46) {
+      const end = relief.indexOf(';', at);
+      d = Number(relief.slice(at, end));
+      at = end + 1;
+    }
+    const i = k % nx;
+    cm[k] = d + (i && k >= nx ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : k ? cm[k - nx]! : 0);
+  }
   return Float32Array.from(cm, (h) => h / 100);
 }
 const { relief: _relief, ...grid } = data.terrain;
@@ -176,6 +191,10 @@ const gatherings: GatheringDef[] = [
   // Oeste de la Ronda: el bulevar de Las Madres, Los Castellanos, el parque del Doctor Gil Llanos, Los Arenales y El Junquillo.
   { kind: 'terraza', x: -1090, z: -288.5, angle: 0.4 }, { kind: 'musico', x: -1200, z: -330, angle: 0.9 }, { kind: 'partida', x: -1360.5, z: -63, angle: 0.5 }, { kind: 'terraza', x: -1026.5, z: 197, angle: 1.1 },
   { kind: 'petanca', x: -1470, z: 120, angle: 0.3 }, { kind: 'clase', x: -1720, z: -60, angle: 0.4 }, { kind: 'petanca', x: -2010, z: 20, angle: 0.8 }, { kind: 'partida', x: -2033, z: 632, angle: 0.5 },
+  // Aldea Moret y Casa Plata.
+  { kind: 'partida', x: -900.5, z: 2099.5, angle: 0.6 }, { kind: 'terraza', x: -960, z: 2330, angle: 0.3 }, { kind: 'musico', x: -940.5, z: 2333, angle: 1.4 }, { kind: 'clase', x: 480, z: 2124.5, angle: 0.4 },
+  // Gredos, Mejostilla, Cáceres el Viejo y Vegas del Mocho.
+  { kind: 'terraza', x: 637, z: -2700, angle: 0.5 }, { kind: 'petanca', x: 1696, z: -2812, angle: 0.2 }, { kind: 'terraza', x: 1554.5, z: -2203, angle: 0.9 }, { kind: 'partida', x: 1298.5, z: -1433.5, angle: 0.7 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -184,12 +203,14 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
   ['Plaza de Toros', data.bullring],
   ['Cueva de Maltravieso', { x: 676, z: 1376 }],
+  ['Minas de Aldea Moret', { x: -1291.5, z: 2350 }],
 ];
 
 const corners = cornersOf(walk);
 
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
-const inTheWay = (p: Vec2, room: number): boolean => [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
+const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
 
 /** Por donde pasa una marcha no hay farola, banco ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
@@ -200,6 +221,7 @@ const spawn = { x: 566, z: -529 };
 
 /** Punta del andén principal: hasta ahí llega el regional, que entra por el norte. */
 const PLATFORM_END = { x: -650.35, z: 1038.35 };
+const LONGEST_RUN = 2800;
 /** De las vías que entran por el norte, la que pasa por la punta del andén, cortada ahí. */
 function platformTrack(tracks: readonly (readonly number[])[]): number[] {
   const cut = tracks.filter((line) => line[1]! < 800).flatMap((line) => {
@@ -215,6 +237,17 @@ function platformTrack(tracks: readonly (readonly number[])[]): number[] {
   let { line } = cut.sort((a, b) => a.off - b.off)[0]!;
   // Los puentes parten la vía en tramos: se siguen hacia atrás hasta la orilla del mapa.
   for (let back: readonly number[] | undefined; (back = tracks.find((t) => Math.hypot(t.at(-2)! - line[0]!, t.at(-1)! - line[1]!) < 0.2)); ) line = [...back.slice(0, -2), ...line];
+  // Basta con que salga de donde no se le ve venir: con la vía entera tardaría minutos en llegar.
+  let run = 0;
+  for (let i = line.length - 2; i >= 2; i -= 2) {
+    const [ax, az, bx, bz] = [line[i - 2]!, line[i - 1]!, line[i]!, line[i + 1]!];
+    const step = Math.hypot(bx - ax, bz - az);
+    run += step;
+    if (run > LONGEST_RUN) {
+      const t = (run - LONGEST_RUN) / step;
+      return [ax + (bx - ax) * t, az + (bz - az) * t, ...line.slice(i)];
+    }
+  }
   return line;
 }
 
@@ -222,6 +255,7 @@ export const CACERES: ZoneDef = {
   id: 'caceres',
   urban: true,
   bounds: data.bounds,
+  reach: data.reach,
   spawn,
   car: { ...data.parking.reduce((a, b) => (Math.hypot(b.x - spawn.x, b.z - spawn.z) < Math.hypot(a.x - spawn.x, a.z - spawn.z) ? b : a)) },
   roads: data.roads,
@@ -277,6 +311,12 @@ export const CACERES: ZoneDef = {
     { id: 99, role: 'police', speed: 1.7, waypoints: [{ x: -1174.5, z: -316.5 }, { x: -1179, z: -318.5 }] },
     { id: 90, role: 'police', speed: 1.7, waypoints: [{ x: -1008.5, z: 167 }, { x: -1010, z: 170 }] },
     { id: 89, role: 'police', speed: 1.7, waypoints: [{ x: -2036, z: 669 }, { x: -2034, z: 665 }] },
+    // Las Capellanías, Aldea Moret, Casa Plata, Gredos y Vegas del Mocho.
+    { id: 82, role: 'police', speed: 1.7, waypoints: [{ x: -3421.5, z: -1700 }, { x: -3417, z: -1704 }] },
+    { id: 83, role: 'police', speed: 1.7, waypoints: [{ x: -903.5, z: 2120.5 }, { x: -903.5, z: 2126 }] },
+    { id: 84, role: 'police', speed: 1.7, waypoints: [{ x: 525, z: 2075 }, { x: 527, z: 2070 }] },
+    { id: 85, role: 'police', speed: 1.7, waypoints: [{ x: 583, z: -2703 }, { x: 583, z: -2698 }] },
+    { id: 86, role: 'police', speed: 1.7, waypoints: [{ x: 1286.5, z: -1435 }, { x: 1291, z: -1434 }] },
     ...clerks, ...premises.clerks,
   ],
   population: 44,
@@ -286,7 +326,7 @@ export const CACERES: ZoneDef = {
     return { ...from, angle: Math.atan2(m.x - from.x, m.z - from.z) };
   }),
   gatherings,
-  policeEntries: data.roads.nodes.filter((p) => p.x > data.bounds.x0 + 3 && p.x < data.bounds.x1 - 3 && p.z > data.bounds.z0 + 3 && p.z < data.bounds.z1 - 3),
+  policeEntries: data.roads.nodes.filter((p) => inReach(data, p.x, p.z, 3)),
   works: [near(walk(-30, 4.2), DOWN)],
   corners,
   signals: data.signals,

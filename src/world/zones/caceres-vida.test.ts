@@ -9,6 +9,7 @@ import { Site, type Talk, type Task } from '../../game/corners';
 import { pointInPolygon } from '../../core/geom';
 import { Materials } from '../../render/materials';
 import { surfaceAt } from '../chunks';
+import { COURT } from '../structures';
 import { World } from '../world';
 import { isRoad } from '../zone';
 import { CACERES } from './caceres';
@@ -59,6 +60,14 @@ describe('la vida de Cáceres', () => {
     }
     expect([...new Set(wrong)]).toEqual([]);
   }, 60000);
+
+  it('los campos de petanca no invaden la calzada ni una casa', () => {
+    const wrong = CACERES.gatherings.filter((g) => g.kind === 'petanca').flatMap((g) => [-1, 0, 1].flatMap((i) => [-1, -0.5, 0, 0.5, 1].map((k) => {
+      const [u, v] = [i * (COURT.w + 0.2), k * (COURT.l + 0.2)];
+      return { x: g.x + Math.cos(g.angle) * u + Math.sin(g.angle) * v, z: g.z - Math.sin(g.angle) * u + Math.cos(g.angle) * v };
+    }))).filter((p) => isRoad(surfaceAt(CACERES, p.x, p.z)) || inBlock(p.x, p.z));
+    expect(wrong).toEqual([]);
+  });
 
   it('un puesto recogido ni se ve ni estorba', () => {
     const own = new World(new Materials(), CACERES);

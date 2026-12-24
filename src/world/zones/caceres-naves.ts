@@ -37,4 +37,6 @@ export const HALL_SITES: readonly HallSite[] = [
   { name: 'PALACIO DE CONGRESOS', near: { x: -143.5, z: 963.7 }, w: 12.7, d: 22 },
   // La estación de autobuses, por la avenida.
   { name: 'ESTACIÓN DE AUTOBUSES', near: { x: -349, z: 1133 }, w: 16, d: 9 },
+  // Nave del polígono de Las Capellanías.
+  { name: 'TALLERES EL TRAILER', near: { x: -3337.6, z: -1438 }, w: 14, d: 11.5 },
 ];

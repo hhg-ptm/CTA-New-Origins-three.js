@@ -1,5 +1,5 @@
 import { BOARD_S } from '../core/ride';
-import { blindAlley, laneEnds, narrow, reverseOf, Route, type RoadNet } from '../core/roads';
+import { blindAlley, laneEnds, linksNear, narrow, reverseOf, Route, type RoadNet } from '../core/roads';
 import { apart, from } from '../core/level';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
@@ -197,7 +197,7 @@ const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(
 /** Encaja una plaza en el tramo de calle que tiene al lado, o `null` si no hay ninguno. */
 export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null {
   let best: Bay | null = null;
-  for (let link = 0; link < net.links.length; link += 1) {
+  for (const link of linksNear(net, at, 9)) {
     const [a, b] = laneEnds(net, link);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const dx = (b.x - a.x) / length;
@@ -216,7 +216,7 @@ export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null 
 function lotOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null {
   let best: Bay | null = null;
   let near = LOT_M;
-  for (let link = 0; link < net.links.length; link += 1) {
+  for (const link of linksNear(net, at, LOT_M)) {
     const [a, b] = laneEnds(net, link);
     if (Math.min(a.x, b.x) > at.x + near || Math.max(a.x, b.x) < at.x - near || Math.min(a.z, b.z) > at.z + near || Math.max(a.z, b.z) < at.z - near) continue;
     const length = Math.hypot(b.x - a.x, b.z - a.z);

@@ -1,4 +1,5 @@
 import { Scenes } from './scenes';
+import { spotIn, type Bounded } from '../world/reach';
 import type { SavedCorners } from './cornerMemory';
 import { Corners, type CornerDef, type CornerHooks } from './corners';
 import { roleOf } from './roles';
@@ -349,7 +350,7 @@ export class Crowd {
   /** Frases recientes: no se repiten seguidas. */
   private readonly spoken: string[] = [];
   /** Extensión de la ciudad, para que cada uno pare por su barrio. */
-  town: { x0: number; z0: number; x1: number; z1: number } | null = null;
+  town: Bounded | null = null;
   /** Sucesos propios de cada hora. */
   readonly scenes: Scenes;
   /** Rincones con gente propia; vacío si la zona no tiene. */
@@ -656,8 +657,7 @@ export class Crowd {
       let score = isOut(who, p?.hour ?? this.hour) ? 0 : 3;
       if (p && this.town) {
         const [u, v] = hauntOf(who);
-        const { x0, z0, x1, z1 } = this.town;
-        score += Math.min(6, gap({ x: x0 + u * (x1 - x0), z: z0 + v * (z1 - z0) }, p) / 45);
+        score += Math.min(6, gap(spotIn(this.town, u, v), p) / 45);
       }
       let known = 0;
       for (const { person: o, self } of around) {

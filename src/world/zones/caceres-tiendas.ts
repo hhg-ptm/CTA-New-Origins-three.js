@@ -8,6 +8,8 @@ import type { ShopFit } from '../shopPlan';
  * va de neón y noche, y Virgen de Guadalupe, de barrio de los setenta puesto al día. Al
  * sur, Antonio Hurtado y Alemania son avenidas de bloques: aluminio, rótulos corridos y barra de batalla.
  * Al este, la Ribera es de huerta y tenerías: cal, piedra y madera; la Huerta del Conde, de urbanización nueva.
+ * Al nordeste, Gredos y Mejostilla son de urbanización nueva: ladrillo y aluminio claros. Las Capellanías, de polígono:
+ * chapa, luz fría y café a las seis; y Aldea Moret, de poblado minero: cal, almagre y madera gastada.
  * Al sur del todo, Nuevo Cáceres lleva locales anchos y claros, y Llopis Ivorra y Las Trescientas, tienda de barrio.
  *
  * `tools/build_ciudad.mjs` lee de aquí el tamaño y la zona para buscarle sitio;
@@ -558,5 +560,92 @@ export const TIENDAS: readonly ShopEntry[] = [
     show: 'country', wood: OAK, tone: 0x3a4a5a, clad: 'stone',
     look: { wall: 0xcfd2c6, dado: 0x3a4a5a, trim: 0x8a6a3a, gloss: 0.4, floor: { kind: 'boards', size: 0.2, tones: [0x7a5c3a, 0x6e5232, 0x866644] } },
     front: { joinery: 0x2a3642, glass: 'plate', sill: 0.65, clad: { kind: 'brick', color: 0x8a5a42 }, sign: { form: 'frame', board: 0x26323e, trim: 0x8a6a3a, ink: '#e8d8a8', font: 'serif' }, extras: ['lanterns'] },
+  },
+
+  // ---------------------------------------------------- Mejostilla y la Ronda
+  {
+    name: 'BAR LA CUMBRE DE GREDOS', kind: 'bar', w: 10.2, d: 8.6, near: { x: 800, z: -2890 }, within: 260,
+    greet: 'Tapa de altura. La del cuarto piso, dicen los del cuarto.',
+    door: 8, counter: { wall: 'w', at: 4.4, off: 1.6, w: 5 },
+    walls: { n: [0.5, 'nevera:1.2', 1.6, 'cocina:2.4', 1, 'planta'], w: [1.7, 'botellero:4.6'], e: ['tele', 1.2, 'cuadros', 'tragaperras'] },
+    floor: [['taburete', 2.7, 2.4, 'w'], ['taburete', 2.7, 3.2, 'w'], ['taburete', 2.7, 5.9, 'w'], ['mesa', 5.2, 3.2, 's'], ['mesa', 7.8, 3.2, 's'], ['mesa', 5.2, 5.8, 's']],
+    table: { top: 0xd2c2a4, chair: 0x35607a, food: 'plate' },
+    show: 'none', wood: 0xb49468, tone: 0x35607a, clad: 'plain',
+    look: { wall: 0xf4f4ee, dado: 0x35607a, trim: 0xd8dcd8, gloss: 0.4, floor: { kind: 'tiles', size: 0.6, tones: [0xbcc0bc, 0xb0b4b0] } },
+    front: { joinery: 0x8a9298, glass: 'wide', sill: 0.4, clad: { kind: 'brick', color: 0xc08a62 }, awning: { kind: 'plain', over: 'all', colors: [0x35607a] }, sign: { form: 'band', board: 0x274a60, trim: 0xe8ecec, ink: '#ffffff', font: 'narrow' }, extras: ['menu', 'planters'] },
+  },
+  {
+    name: 'PELUQUERÍA MEJOSTILLA', kind: 'barber', w: 7.6, d: 8.6, near: { x: 1640, z: -2880 }, within: 300,
+    greet: 'Entras Mejostilla y sales mejor. El chiste es de la casa.', door: 5.4, counter: { wall: 'w', at: 6.6, off: 1.5, w: 2.2 },
+    walls: { n: ['lavabo', 'lavabo', 'productos:1.8'], e: ['tocador', 'tocador', 'tocador', 'planta'], w: ['secador', 'secador', 'cuadros', 2.6] },
+    floor: [['sillón', 6.2, 1.8, 'e'], ['sillón', 6.2, 3.2, 'e'], ['sillón', 6.2, 4.6, 'e']],
+    show: 'none', wood: 0xc8b090, tone: 0xb86a7a, clad: 'plain',
+    look: { wall: 0xfaf2f0, dado: 0xdcaab0, trim: 0xb86a7a, gloss: 0.45, floor: { kind: 'tiles', size: 0.6, tones: [0xe0dad6, 0xd2ccc8] } },
+    front: { joinery: 0xc8ccd0, glass: 'plate', sill: 0.3, clad: { kind: 'plain', color: 0xeadcd6 }, sign: { form: 'band', board: 0x9a4a5c, trim: 0xf4dede, ink: '#fff2f2', font: 'hand' }, extras: ['planters'] },
+  },
+  {
+    name: 'EL COLMADO DEL MOCHO', kind: 'store', w: 9, d: 8.4, near: { x: 1560, z: -2180 }, within: 320,
+    greet: 'De la vega a la caja. Los tomates no han visto un camión.',
+    door: 1.4, counter: { wall: 'e', at: 3.8, off: 1.6, w: 3 },
+    walls: { n: ['fruta:2.2', 'fruta:2.2', 'nevera:1.3', 0.8], e: [2.2, 'estantes:3'], w: ['estantes:2.6', 'pan:1.4', 1.8] },
+    floor: [['góndola:2.2', 3.4, 3.6, 'e'], ['góndola:2.2', 5.4, 3.6, 'e'], ['cestas', 6.2, 6.5, 's']],
+    show: 'grocery', wood: 0xa87c4a, tone: 0x4a7a3a, clad: 'slats',
+    look: { wall: 0xf6f2e2, dado: 0x4a7a3a, trim: 0xc8502e, gloss: 0.3, floor: { kind: 'tiles', size: 0.35, tones: [0xb87a56, 0xaa6e4c] } },
+    front: { joinery: 0x3a5a2e, glass: 'tall', sill: 0.4, clad: { kind: 'brick', color: 0xb47a52 }, awning: { kind: 'stripes', over: 'all', colors: [0x4a7a3a, 0xf4f0dc] }, sign: { form: 'frame', board: 0x2e4a24, trim: 0xe8c878, ink: '#fbf2d2', font: 'hand' }, extras: ['pots'] },
+  },
+
+  // ---------------------------------------------------- Las Capellanías
+  {
+    name: 'ARMERÍA EL POLÍGONO', kind: 'gunshop', w: 9.4, d: 8.2, near: { x: -3120, z: -1500 }, within: 420,
+    greet: 'Precio de almacén. La licencia, esa no la rebajo.',
+    door: 6.9, counter: { wall: 'n', at: 4, off: 1.75, w: 4.2 },
+    walls: { n: ['munición:2', 'armero:4.4', 'caja'], w: ['caza:1.8', 'dianas:2.4', 'cartel'], e: [0.4, 'cañas:2.2', 'caza:1.6'] },
+    floor: [['vitrina', 2, 4.6, 'e'], ['vitrina', 4.4, 4.6, 'w'], ['cajón', 7.4, 3.4, 'n']],
+    show: 'country', wood: PINE, tone: 0xc8842a, clad: 'plain',
+    look: { wall: 0xd6d8d6, dado: 0x4a5258, trim: 0xc8842a, gloss: 0.3, floor: { kind: 'tiles', size: 0.8, tones: [0x9a9c9a, 0x909290] } },
+    front: { joinery: 0x3a4044, glass: 'plate', sill: 0.2, clad: { kind: 'plain', color: 0xb8bcbc }, sign: { form: 'band', board: 0x2e3438, trim: 0xc8842a, ink: '#ffc46a', font: 'heavy' }, extras: ['barrels'] },
+  },
+  {
+    name: 'CAFETERÍA LA NAVE', kind: 'bar', w: 11, d: 9, near: { x: -3180, z: -1560 }, within: 420,
+    greet: 'Abrimos cuando el gallo aún se lo está pensando.',
+    door: 2, counter: { wall: 'n', at: 6.4, off: 1.65, w: 6 },
+    walls: { n: [2.2, 'botellero:5.4', 0.6, 'nevera:1.2'], w: ['tragaperras', 'cartel', 1.6], e: ['tele', 1.4, 'cuadros'] },
+    floor: [['taburete', 4, 2.8, 'n'], ['taburete', 5, 2.8, 'n'], ['taburete', 8, 2.8, 'n'], ['mesa', 5, 5.4, 's'], ['mesa', 7.6, 5.4, 's']],
+    table: { top: 0xc9ccca, chair: 0xc2602a, food: 'coffee' },
+    show: 'none', wood: 0x8a8e90, tone: 0xc2602a, clad: 'tiles',
+    look: { wall: 0xe8eae6, dado: 0x9aa4a8, trim: 0xc2602a, gloss: 0.35, floor: { kind: 'tiles', size: 0.75, tones: [0x8e908c, 0x848682] } },
+    front: { joinery: 0x50585c, glass: 'wide', sill: 0.5, clad: { kind: 'plain', color: 0xc6cac8 }, awning: { kind: 'stripes', over: 'windows', colors: [0xc2602a, 0xf0eee8] }, sign: { form: 'band', board: 0xc2602a, trim: 0xf0eee8, ink: '#ffffff', font: 'heavy' }, extras: ['menu'] },
+  },
+
+  // ---------------------------------------------------- Aldea Moret y Casa Plata
+  {
+    name: 'LA CANTINA DE LA ABUNDANCIA', kind: 'bar', w: 7.4, d: 9.4, near: { x: -860, z: 2280 }, within: 380,
+    greet: 'Lleva el nombre de la mina. Las raciones, también.',
+    door: 5.6, counter: { wall: 'w', at: 4.6, off: 1.6, w: 4.6 },
+    walls: { n: ['barril', 1.4, 'chimenea', 0.8], w: [2, 'botellero:4'], e: ['cuadros', 1.4, 'percha', 'cartel'] },
+    floor: [['taburete', 2.7, 3.4, 'w'], ['taburete', 2.7, 5.6, 'w'], ['mesa', 5, 3, 's'], ['mesa', 5, 5.6, 's']],
+    table: { top: 0x5e4028, chair: 0x3a2c22, food: 'pint' },
+    show: 'none', wood: 0x55382a, tone: 0x9a4a34, clad: 'slats',
+    look: { wall: 0xeee2ca, dado: 0x9a4a34, trim: 0x33241a, gloss: 0.5, floor: { kind: 'boards', size: 0.24, tones: [0x6e4c32, 0x62432c, 0x7a5638] } },
+    front: { joinery: 0x5a2c20, glass: 'small', sill: 0.75, clad: { kind: 'stone', color: 0xa89478 }, sign: { form: 'iron', board: 0x40261a, trim: 0x2a2a2c, ink: '#f0d49a', font: 'serif' }, extras: ['lanterns', 'barrels'] },
+  },
+  {
+    name: 'ULTRAMARINOS SANTA BÁRBARA', kind: 'store', w: 6.4, d: 7.2, near: { x: -900, z: 2070 }, within: 340,
+    greet: 'Patrona de los mineros y del que llega a las nueve menos cinco.',
+    door: 4.8, counter: { wall: 'w', at: 3.4, off: 1.6, w: 2.4 },
+    walls: { n: ['estantes:2', 'sacos', 'nevera'], w: [2, 'estantes:2.4'], e: ['fruta:1.6', 'estantes:1.8', 1] },
+    floor: [['góndola:1.6', 4, 3.2, 'e']],
+    show: 'grocery', wood: 0x8a6440, tone: 0x9a3f34, clad: 'plain',
+    look: { wall: 0xf2ead8, dado: 0x9a3f34, trim: 0xd8b060, gloss: 0.35, floor: { kind: 'tiles', size: 0.3, tones: [0xc8b494, 0x9a5a44] } },
+    front: { joinery: 0x7a2f28, glass: 'tall', sill: 0.55, clad: { kind: 'plain', color: 0xf0e8d6 }, awning: { kind: 'plain', over: 'windows', colors: [0x9a3f34] }, sign: { form: 'band', board: 0x6a261f, trim: 0xd8b060, ink: '#f8e6b8', font: 'serif' }, extras: ['pots'] },
+  },
+  {
+    name: 'MODA CASA PLATA', kind: 'clothes', w: 9, d: 8.8, near: { x: 380, z: 2080 }, within: 420,
+    greet: 'De la plata, el nombre. Los precios son de calderilla.', door: 3.6, counter: { wall: 'e', at: 6, off: 1.5, w: 2.4 },
+    walls: { n: ['probador', 'probador', 'planta', 'doblado:2.6'], w: ['perchero:2.2', 'zapatos:2', 'planta'], e: ['perchero:2', 'cuadros', 2.6] },
+    floor: [['redondo', 3, 3.2, 's'], ['redondo', 5.8, 3.2, 's'], ['mesa ropa', 5, 5.4, 's']],
+    show: 'fashion', wood: 0xb8bcc0, tone: 0x5a7a96, clad: 'panels',
+    look: { wall: 0xf6f7f8, dado: 0xc8d0d8, trim: 0x8a98a6, gloss: 0.5, floor: { kind: 'tiles', size: 0.9, tones: [0xd6d8da, 0xcacdd0] } },
+    front: { joinery: 0xaeb6bc, glass: 'plate', sill: 0.1, clad: { kind: 'stone', color: 0xd8dadb }, sign: { form: 'band', board: 0x4a6478, trim: 0xdfe6ea, ink: '#ffffff', font: 'serif' }, extras: ['planters'] },
   },
 ];

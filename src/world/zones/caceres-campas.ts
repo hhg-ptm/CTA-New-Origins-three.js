@@ -59,6 +59,11 @@ const FINISH: readonly Trim[] = [
     id: 9, kind: 'station', h: 5.6,
     look: { clad: 'panel', wall: 0xe8e6de, trim: 0x2f7a5a, frame: 0x3a4146, roof: 0x9aa0a2, board: 0x1f5a42, ink: '#ffffff', font: 'narrow' },
   },
+  // El de Las Capellanías: chapa crema, portón azul de camión y rótulo amarillo.
+  {
+    id: 10, kind: 'garage', h: 5.8, door: 1.6, gate: 6,
+    look: { clad: 'metal', wall: 0xd9d2bd, trim: 0x274a78, frame: 0x23303a, roof: 0x7a8084, gate: 0x274a78, board: 0x274a78, ink: '#ffe27a', font: 'heavy' },
+  },
 ];
 
 /** Plazas de la calle en las que se entregan los coches comprados. */
@@ -66,7 +71,7 @@ const HANDOVER = 6;
 
 export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): { halls: HallDef[]; dealers: DealerDef[]; garages: GarageDef[]; clerks: NpcSpawn[] } {
   const halls = HALL_SITES.map(({ name, w, d }, i): HallDef => ({ ...places[i]!, ...FINISH[i]!, name, w, d }));
-  const [silva, motor, amberes, rosillo, arco, rodeo, ribera, station, congress, coaches] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
+  const [silva, motor, amberes, rosillo, arco, rodeo, ribera, station, congress, coaches, trailer] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
   /** Punto en los ejes de la nave: `v` negativa, hacia dentro. */
   const at = ({ x, z, angle }: HallDef, u: number, v: number): Vec2 => {
     const p = rotate(u, v, angle);
@@ -114,6 +119,10 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
         bay: bay(ribera, 1.6, -5), clerk: 79,
         style: { name: ribera.name, greet: 'Tractores, motos y algún burro. Lo tuyo es fácil.', frame: 0xb5762a, cart: 0x2f5a48, drum: 0x8a3a2c },
       },
+      {
+        bay: bay(trailer, 1.8, -5.6), clerk: 81,
+        style: { name: trailer.name, greet: 'Aquí entran camiones de dieciocho metros. Lo tuyo lo miro con lupa.', frame: 0x274a78, cart: 0xd9a21b, drum: 0x5a6a72 },
+      },
     ],
     clerks: [
       { id: 70, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x23303f, waypoints: [at(silva, 0, -9.1)] },
@@ -123,6 +132,7 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
       { id: 72, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x2c5a8a, waypoints: [at(arco, -0.8, -6)] },
       { id: 76, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xa82a26, waypoints: [at(rodeo, -1.1, -6.3)] },
       { id: 79, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xb5762a, waypoints: [at(ribera, -1.2, -6.4)] },
+      { id: 81, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x274a78, waypoints: [at(trailer, -1.6, -7)] },
       { id: 77, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x1c3f63, waypoints: [behind(station)] },
       { id: 78, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x7a2630, waypoints: [behind(congress)] },
       { id: 80, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x1f5a42, waypoints: [behind(coaches)] },

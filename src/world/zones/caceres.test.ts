@@ -33,7 +33,7 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([6, 11, 15, 10, 9]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 13, 18, 11, 10]);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
@@ -96,14 +96,14 @@ describe('Cáceres', () => {
         // Llega casi al bordillo y no se sube a la acera.
         // Salvo que al otro lado del cebreado siga el paso de la otra calzada.
         const end = { x: zebra.x - side * (reach + 1.2) * cos, z: zebra.z + side * (reach + 1.2) * sin };
-        const goesOn = zebras.some((o) => o !== zebra && Math.abs((end.x - o.x) * Math.sin(o.angle) + (end.z - o.z) * Math.cos(o.angle)) < 4 && Math.abs((o.x - end.x) * Math.cos(o.angle) + (end.z - o.z) * Math.sin(o.angle)) < Math.max(o.left, o.right) + 5);
+        const goesOn = zebras.some((o) => o !== zebra && Math.abs(o.x - zebra.x) < 60 && Math.abs(o.z - zebra.z) < 60 && Math.abs((end.x - o.x) * Math.sin(o.angle) + (end.z - o.z) * Math.cos(o.angle)) < 4 && Math.abs((o.x - end.x) * Math.cos(o.angle) + (end.z - o.z) * Math.sin(o.angle)) < Math.max(o.left, o.right) + 5);
         if (!at(reach - 0.6) || (at(reach + 1.2) && !goesOn)) off += 1;
       }
-      for (const other of zebras.slice(i + 1)) expect(Math.hypot(other.x - zebra.x, other.z - zebra.z)).toBeGreaterThan(3.8);
+      expect(zebras.filter((o, k) => k > i && Math.hypot(o.x - zebra.x, o.z - zebra.z) <= 3.8)).toEqual([]);
     });
     // Alguno cae donde el mapa no da el ancho de la calle: que sea la excepción.
     expect(off).toBeLessThan(zebras.length * 0.03);
-  });
+  }, 20000);
 
   it('las rayas de los pasos salen rectas, a escuadra con los bordillos', () => {
     const crooked = (CACERES.zebras ?? []).filter((z) => {

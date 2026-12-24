@@ -343,8 +343,7 @@ export class MapScreen {
     }
     const place = this.placeAt(px, py);
     const at = place ?? toWorld(view, px, py);
-    const { x0, x1, z0, z1 } = this.city.bounds;
-    if (at.x < x0 || at.x > x1 || at.z < z0 || at.z > z1) return;
+    if (!this.city.has(at)) return;
     this.aim(at, place?.name);
   }
 
