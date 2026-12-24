@@ -15,6 +15,8 @@ interface Lanes {
   into: readonly (readonly number[])[];
   /** El mismo tramo en sentido contrario, o −1. */
   back: Int32Array;
+  /** Tramos que no llevan a ninguna parte: al final solo queda dar la vuelta. */
+  blind: Uint8Array;
 }
 const known = new WeakMap<RoadNet, Lanes>();
 
@@ -35,7 +37,17 @@ function lanesOf(net: RoadNet): Lanes {
       into[l.to]!.push(i);
     });
     const back = Int32Array.from(net.links, (l) => out[l.to]!.find((i) => net.links[i]!.to === l.from) ?? -1);
-    lanes = { ends, out, into, back, length: Float64Array.from(ends, ([a, b]) => Math.hypot(b.x - a.x, b.z - a.z)) };
+    // De los callejones hacia fuera: el que solo sale a otro sin salida, tampoco la tiene.
+    const blind = new Uint8Array(net.links.length);
+    for (let more = true; more;) {
+      more = false;
+      net.links.forEach((l, i) => {
+        if (blind[i] || out[l.to]!.some((k) => k !== back[i] && !blind[k])) return;
+        blind[i] = 1;
+        more = true;
+      });
+    }
+    lanes = { ends, out, into, back, blind, length: Float64Array.from(ends, ([a, b]) => Math.hypot(b.x - a.x, b.z - a.z)) };
     known.set(net, lanes);
   }
   return lanes;
@@ -46,6 +58,9 @@ export const laneEnds = (net: RoadNet, link: number): readonly [Vec2, Vec2] => l
 
 /** Tramo de la misma calle en sentido contrario, o −1. */
 export const reverseOf = (net: RoadNet, link: number): number => lanesOf(net).back[link]!;
+
+/** ¿Es una calle pequeña que se acaba, sin más salida que volver por donde se vino? Las avenidas que salen del mapa no cuentan. */
+export const blindAlley = (net: RoadNet, link: number): boolean => lanesOf(net).blind[link] === 1 && (net.links[link]!.speed ?? 5) <= 5;
 
 /** Separación al eje con la que ya se cruzan dos coches. */
 const PASSING_M = 1;
@@ -158,7 +173,9 @@ export class Route {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
       const exits = this.lanes.out[last.to]!.filter((i) => !this.net.links[i]!.bus);
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
-      const from = onward.length > 0 ? onward : exits;
+      // Sin nada que hacer allí, nadie se mete en un callejón.
+      const through = onward.filter((i) => !blindAlley(this.net, i));
+      const from = through.length > 0 ? through : onward.length > 0 ? onward : exits;
       if (from.length === 0) return;
       this.links.push(this.target ? this.shortest(exits, this.target) : from[Math.floor(this.pick() * from.length)]!);
     }

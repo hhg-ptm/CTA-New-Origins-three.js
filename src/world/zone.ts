@@ -123,7 +123,8 @@ export interface HallDef extends Vec2 {
 
 /** Concesionario: coches expuestos, mesa del vendedor y plazas donde entrega los comprados. */
 export interface DealerDef {
-  spots: readonly Bay[];
+  /** Plazas de exposición; las `small`, de moto. */
+  spots: readonly (Bay & { small?: boolean })[];
   desk: Vec2 & { angle?: number };
   clerk: number;
   deliveries: readonly Bay[];
@@ -131,6 +132,8 @@ export interface DealerDef {
   flags: readonly { a: Vec2; b: Vec2 }[];
   /** Qué vende: un coche en cada plaza. Si falta, de todo. */
   stock?: readonly string[];
+  /** Lo que vende sin tenerlo expuesto. */
+  order?: readonly string[];
   style?: { name: string; greet: string; pale: number; trim: number };
 }
 

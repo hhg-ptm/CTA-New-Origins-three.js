@@ -52,4 +52,4 @@ export const CAMERA = {
  * Dinero con el que se empieza. De momento es de pruebas: da para comprar todo
  * lo que hay en las tiendas. La cifra de la partida normal era 180 €.
  */
-export const START_MONEY = 1_000_000;
+export const START_MONEY = 2_000_000;

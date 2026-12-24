@@ -26,6 +26,8 @@ export interface CarSound {
   /** Deslizamiento de los neumáticos, 0..1. */
   slip: number;
   cobbles: boolean;
+  /** Tono del motor: 1, el de un coche. */
+  pitch?: number;
 }
 
 const VARIANTS = 3;
@@ -240,7 +242,7 @@ export class Sound {
     const target = engineRpm(state.speed, state.throttle);
     // Sube deprisa y baja con inercia; el cambio de marcha se oye como una caída.
     this.rpm += (target - this.rpm) * (1 - Math.exp(-(target > this.rpm ? 7 : 5) * dt));
-    const rate = this.rpm / ENGINE_RPM;
+    const rate = (this.rpm / ENGINE_RPM) * (state.pitch ?? 1);
     const heard = hear(this.listener, this.right, state, 9);
     const set = (param: AudioParam, value: number, time = 0.04): void => {
       param.setTargetAtTime(value, now, time);

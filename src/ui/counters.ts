@@ -1,7 +1,7 @@
 import type { Wallet } from '../game/economy';
-import { CAR_MODELS } from '../game/carModels';
+import { CAR_MODELS, isBike } from '../game/carModels';
 import { dressedIn, GARMENTS, groomed, HAIRCUTS, OPTIONAL_SLOTS, wears, type Garment, type HairCut, type Slot } from '../game/style';
-import { ARMOUR, BRAKES, CARS_ON_SALE, ENGINE, fitted, GRIPS, repairPrice, resale, UPGRADES, type CarOnSale, type Tuning, type Upgrade } from '../game/tuning';
+import { ARMOUR, BRAKES, CARS_ON_SALE, ENGINE, fitsBike, fitted, GRIPS, repairPrice, resale, UPGRADES, type CarOnSale, type Tuning, type Upgrade } from '../game/tuning';
 import type { Vehicle } from '../game/vehicle';
 import type { Outfit } from '../render/outfit';
 import { icon } from './icons';
@@ -85,8 +85,8 @@ export function carStats(kind: Vehicle['kind'], t: Tuning): Stat[] {
   const hard = tough * ARMOUR[t.armour]!;
   const times = (v: number): string => `× ${v.toFixed(2).replace('.', ',')}`;
   return [
-    { label: 'Velocidad', value: topSpeed(kind, t) / 68, text: `${Math.round(topSpeed(kind, t))} km/h` },
-    { label: 'Empuje', value: push / 2.2, text: times(push) },
+    { label: 'Velocidad', value: Math.min(1, topSpeed(kind, t) / 85), text: `${Math.round(topSpeed(kind, t))} km/h` },
+    { label: 'Empuje', value: Math.min(1, push / 3), text: times(push) },
     { label: 'Frenada', value: BRAKES[t.brakes]! / 1.65, text: times(BRAKES[t.brakes]!) },
     { label: 'Agarre', value: (GRIPS[t.tyres]! - 0.6) / 0.6, text: t.tyres === 2 ? 'Antibalas' : times(GRIPS[t.tyres]!) },
     { label: 'Dureza', value: hard / 5.8, text: times(hard) },
@@ -108,7 +108,7 @@ function upgradeOffer(up: Upgrade, shop: Workshop, wallet: Wallet, stats: boolea
   const on = fitted(shop.tuning, up.set);
   const next = { ...shop.tuning, ...up.set };
   return {
-    id: up.id, name: up.name, image: icon(up.icon, up.color), price: up.price, text: up.text, verb: up.price === 0 ? 'Dejarlo así' : 'Montar',
+    id: up.id, name: up.name, image: icon(up.icon === 'paint' && isBike(shop.car.kind) ? 'moto' : up.icon, up.color), price: up.price, text: up.text, verb: up.price === 0 ? 'Dejarlo así' : 'Montar',
     ...(stats ? { stats: carStats(shop.car.kind, next) } : {}),
     ...(on ? { tag: 'Puesto', blocked: 'Ya lo lleva' } : short(wallet, up.price)),
     preview: () => shop.car.tune(next),
@@ -123,7 +123,7 @@ function upgradeOffer(up: Upgrade, shop: Workshop, wallet: Wallet, stats: boolea
 
 export function garageTabs(shop: Workshop, wallet: Wallet): ShopTab[] {
   return [
-    ...UPGRADES.map(({ title, items }): ShopTab => ({ title, empty: '', offers: () => items.map((up) => upgradeOffer(up, shop, wallet, title === 'Mecánica')) })),
+    ...UPGRADES.map(({ title, items }): ShopTab => ({ title, empty: '', offers: () => items.filter((up) => !shop.car.model.bike || fitsBike(up)).map((up) => upgradeOffer(up, shop, wallet, title === 'Mecánica')) })),
     {
       title: 'Reparar', empty: 'Está como nuevo: no hay nada que arreglar.',
       offers() {
@@ -190,7 +190,7 @@ export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
         const tuning = own.car.tuning!;
         const price = resale(own.price, tuning, own.car.health);
         return {
-          id: `venta-${i}`, name: own.name, image: icon('paint', tuning.paint), price, verb: 'Vender', text: 'Pagamos la mitad de lo que costó, y algo más por lo que le hayas puesto.', stats: carStats(own.car.kind, tuning),
+          id: `venta-${i}`, name: own.name, image: icon(isBike(own.car.kind) ? 'moto' : 'paint', tuning.paint), price, verb: 'Vender', text: 'Pagamos la mitad de lo que costó, y algo más por lo que le hayas puesto.', stats: carStats(own.car.kind, tuning),
           ...(own.car.wrecked || own.car.fuse >= 0 ? { blocked: 'Así no lo queremos' } : {}),
           run() {
             wallet.earn(price);

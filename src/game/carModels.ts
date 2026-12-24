@@ -1,5 +1,7 @@
-/** Modelos de coche: cada uno es un `.glb` de tools/create_car.py con el mismo esqueleto. */
-export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'bus';
+/** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py o tools/create_bike.py. */
+export type BikeKind = 'scooter' | 'naked' | 'racer' | 'trail' | 'cruiser' | 'retro' | 'cafe' | 'tourer';
+export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
+  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | BikeKind;
 
 export interface CarModel {
   name: string;
@@ -16,6 +18,16 @@ export interface CarModel {
   windscreen: readonly [number, number];
   /** Medidas de lo que no es un turismo. */
   bulk?: CarBulk;
+  /** `.glb` del que sale, si no se llama como él. */
+  file?: string;
+  /** Color que lleva siempre. */
+  paint?: number;
+  /** Dónde va el alerón (alto, z), si no es al final del techo. */
+  wing?: readonly [number, number];
+  /** Cartel luminoso en el techo. */
+  sign?: string;
+  /** Solo en las motos: asiento (alto de los pies de la figura y z) e inclinación de la horquilla. */
+  bike?: { seat: readonly [number, number]; rake: number };
 }
 
 export interface CarBulk {
@@ -30,12 +42,48 @@ export interface CarBulk {
 const TOURER: CarBulk = { nose: 2.05, half: 0.95, base: 2.5, spine: [-1.1, 0, 1.1] };
 export const bulkOf = (kind: CarKind): CarBulk => CAR_MODELS[kind].bulk ?? TOURER;
 
+/** Una moto no tiene cabina: solo cuentan su bulto y su asiento. */
+const bike = (name: string, top: number, pull: number, tough: number, wheel: number, bulk: CarBulk, seat: readonly [number, number], rake: number): CarModel => ({
+  name, top, pull, tough, wheel, lift: 0, cabin: { top: 1.1, back: -0.5, front: 0.4, half: 0.3 }, windscreen: [0, 0], bulk, bike: { seat, rake },
+});
+
 export const CAR_MODELS: Record<CarKind, CarModel> = {
-  'compact-car': { name: 'utilitario', top: 1, pull: 1, tough: 1, wheel: 0.31, lift: 0, cabin: { top: 1.42, back: -1.7, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.3] },
-  sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2] },
+  'compact-car': { name: 'utilitario', top: 1, pull: 1, tough: 1, wheel: 0.31, lift: 0, cabin: { top: 1.42, back: -1.7, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.3], wing: [1.4, -1.34] },
+  sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], wing: [0.98, -1.86] },
   van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.31, lift: 0, cabin: { top: 1.8, back: -1.95, front: 0.7, half: 0.75 }, windscreen: [0.98, 0.36] },
   offroad: { name: 'todoterreno', top: 0.96, pull: 1.05, tough: 1.6, wheel: 0.37, lift: 0.12, cabin: { top: 1.64, back: -1.92, front: 0.78, half: 0.73 }, windscreen: [0.98, 0.58] },
   patrol: { name: 'patrulla', top: 1.2, pull: 1.3, tough: 1.8, wheel: 0.335, lift: 0.05, cabin: { top: 1.57, back: -1.75, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.32] },
+  estate: { name: 'familiar', top: 1.1, pull: 1.04, tough: 1.1, wheel: 0.31, lift: 0, cabin: { top: 1.43, back: -1.95, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.2] },
+  coupe: { name: 'deportivo', top: 1.42, pull: 1.5, tough: 0.95, wheel: 0.33, lift: -0.07, cabin: { top: 1.29, back: -1.2, front: 0.5, half: 0.65 }, windscreen: [0.98, 0.06], wing: [0.94, -1.84] },
+  pickup: { name: 'camioneta', top: 0.98, pull: 1.0, tough: 1.55, wheel: 0.365, lift: 0.12, cabin: { top: 1.62, back: -0.85, front: 0.7, half: 0.72 }, windscreen: [0.98, 0.44] },
+  suv: { name: 'todocamino', top: 1.08, pull: 1.08, tough: 1.35, wheel: 0.355, lift: 0.1, cabin: { top: 1.62, back: -1.85, front: 0.62, half: 0.72 }, windscreen: [0.98, 0.3] },
+  micro: { name: 'urbano', top: 0.92, pull: 0.95, tough: 0.85, wheel: 0.29, lift: 0, cabin: { top: 1.5, back: -1.55, front: 0.7, half: 0.7 }, windscreen: [0.98, 0.42] },
+  classic: { name: 'clásico', top: 0.88, pull: 0.8, tough: 0.95, wheel: 0.3, lift: 0, cabin: { top: 1.4, back: -1.35, front: 0.7, half: 0.7 }, windscreen: [0.98, 0.5], wing: [0.93, -1.72] },
+  taxi: { name: 'taxi', top: 1.1, pull: 1.05, tough: 1.1, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], file: 'sedan', paint: 0xeeede8, sign: 'TAXI', wing: [0.98, -1.86] },
+  // Gama alta.
+  limousine: { name: 'berlina de lujo', top: 1.18, pull: 1.15, tough: 1.6, wheel: 0.36, lift: 0.03, cabin: { top: 1.52, back: -1.7, front: 0.6, half: 0.7 }, windscreen: [0.98, 0.34], wing: [1.02, -2.3],
+    bulk: { nose: 2.5, half: 0.95, base: 2.84, spine: [-1.55, -0.5, 0.5, 1.45] } },
+  hypercar: { name: 'superdeportivo', top: 1.7, pull: 1.95, tough: 0.9, wheel: 0.32, lift: -0.05, cabin: { top: 1.27, back: -1.1, front: 0.5, half: 0.62 }, windscreen: [1.1, 0.1], wing: [1.2, -2.02],
+    bulk: { nose: 2.15, half: 0.95, base: 2.64, spine: [-1.2, 0, 1.2] } },
+  grandtour: { name: 'todoterreno de lujo', top: 1.12, pull: 1.2, tough: 1.8, wheel: 0.4, lift: 0.13, cabin: { top: 1.75, back: -2, front: 0.62, half: 0.74 }, windscreen: [0.98, 0.52],
+    bulk: { nose: 2.2, half: 0.96, base: 2.68, spine: [-1.25, 0, 1.2] } },
+  turbo: { name: 'deportivo de motor trasero', top: 1.5, pull: 1.65, tough: 0.95, wheel: 0.32, lift: -0.03, cabin: { top: 1.33, back: -1.2, front: 0.5, half: 0.65 }, windscreen: [0.98, 0.26], wing: [0.92, -1.82] },
+  // Clásicos.
+  muscle: { name: 'cupé americano', top: 1.32, pull: 1.5, tough: 1.15, wheel: 0.34, lift: 0, cabin: { top: 1.38, back: -1.4, front: 0.5, half: 0.67 }, windscreen: [0.9, 0.3], wing: [0.94, -2.1],
+    bulk: { nose: 2.42, half: 0.95, base: 2.84, spine: [-1.4, -0.45, 0.45, 1.45] } },
+  bubble: { name: 'burbuja', top: 0.86, pull: 0.78, tough: 1, wheel: 0.325, lift: 0, cabin: { top: 1.49, back: -1.4, front: 0.62, half: 0.66 }, windscreen: [0.92, 0.56] },
+  sixties: { name: 'popular', top: 0.75, pull: 0.65, tough: 0.8, wheel: 0.275, lift: 0, cabin: { top: 1.44, back: -1.3, front: 0.62, half: 0.67 }, windscreen: [0.92, 0.52],
+    bulk: { nose: 1.75, half: 0.88, base: 2.2, spine: [-0.85, 0, 0.85] } },
+  british: { name: 'utilitario inglés', top: 1.08, pull: 1.2, tough: 0.9, wheel: 0.305, lift: 0, cabin: { top: 1.41, back: -1.55, front: 0.7, half: 0.7 }, windscreen: [0.98, 0.56],
+    bulk: { nose: 1.82, half: 0.93, base: 2.44, spine: [-0.9, 0, 0.9] } },
+  scooter: bike('scooter', 0.95, 1.15, 0.45, 0.235, { nose: 0.98, half: 0.37, base: 1.32, spine: [-0.6, 0, 0.55] }, [0.01, -0.2], 0.44),
+  naked: bike('moto', 1.4, 1.7, 0.55, 0.3, { nose: 1.02, half: 0.38, base: 1.4, spine: [-0.6, 0, 0.6] }, [0.05, -0.22], 0.42),
+  racer: bike('moto deportiva', 1.62, 2.05, 0.5, 0.3, { nose: 1.0, half: 0.38, base: 1.38, spine: [-0.6, 0, 0.6] }, [0.03, -0.27], 0.4),
+  trail: bike('moto trail', 1.3, 1.5, 0.7, 0.335, { nose: 1.1, half: 0.42, base: 1.5, spine: [-0.65, 0, 0.65] }, [0.13, -0.2], 0.46),
+  cruiser: bike('moto custom', 1.2, 1.25, 0.7, 0.315, { nose: 1.15, half: 0.42, base: 1.64, spine: [-0.7, 0, 0.7] }, [-0.125, -0.34], 0.6),
+  retro: bike('scooter clásico', 0.9, 1.05, 0.5, 0.225, { nose: 0.95, half: 0.38, base: 1.26, spine: [-0.58, 0, 0.52] }, [0.01, -0.2], 0.46),
+  cafe: bike('moto clásica', 1.35, 1.55, 0.55, 0.315, { nose: 1.03, half: 0.38, base: 1.42, spine: [-0.6, 0, 0.6] }, [0.05, -0.25], 0.44),
+  tourer: bike('moto gran turismo', 1.38, 1.6, 0.9, 0.315, { nose: 1.2, half: 0.44, base: 1.68, spine: [-0.75, 0, 0.75] }, [-0.125, -0.34], 0.52),
   bus: {
     name: 'autobús', top: 0.9, pull: 0.5, tough: 12, wheel: 0.48, lift: 0, cabin: { top: 3.05, back: -5.9, front: 5.9, half: 1.25 }, windscreen: [5.95, 5.9],
     bulk: { nose: 6, half: 1.27, base: 5.9, spine: [-4.7, -3.13, -1.57, 0, 1.57, 3.13, 4.7] },
@@ -44,5 +92,12 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
 
 /** Los que vienen de un `.glb`: el autobús se monta en `render/busModel.ts`. */
 export const CAR_KINDS = (Object.keys(CAR_MODELS) as CarKind[]).filter((kind) => kind !== 'bus');
-/** Los que lleva la gente. */
-export const CIVIL_KINDS = CAR_KINDS.filter((kind) => kind !== 'patrol');
+export const isBike = (kind: CarKind): boolean => CAR_MODELS[kind].bike !== undefined;
+/** Los que se le pueden comprar a un particular: ni patrullas ni taxis. */
+export const CIVIL_KINDS = CAR_KINDS.filter((kind) => kind !== 'patrol' && kind !== 'taxi' && !isBike(kind));
+/** Lo que se ve por la calle, por orden: se repite lo corriente y lo raro sale poco. */
+export const STREET_KINDS: readonly CarKind[] = [
+  'sedan', 'scooter', 'compact-car', 'taxi', 'estate', 'naked', 'van', 'suv', 'micro',
+  'compact-car', 'british', 'scooter', 'offroad', 'classic', 'turbo', 'trail', 'sedan', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'coupe', 'cruiser',
+  'van', 'micro', 'muscle', 'racer', 'taxi', 'tourer', 'hypercar',
+];

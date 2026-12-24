@@ -163,8 +163,11 @@ ortográfica) ya no existe.
 - `tools/jardines.mjs`, al final de `build_ciudad.mjs`, reparte especies, setos y farolas según el sitio, mirando fotos libres de la ciudad
   (avenida de España, Ruta de la Plata, Parque del Príncipe, casco antiguo). La especie de cada árbol y los setos que OSM no trae son inventados.
 - Seis farolas (`lamps.ts`): farol, doble (Cánovas), de pared (casco antiguo), globo (parques), moderna (barrios) y de avenida.
-- Cuatro coches generados con Blender (`tools/create_car.py`): utilitario, berlina, furgoneta y
-  todoterreno, cada uno con su aguante y su velocidad (`src/game/carModels.ts`).
+- Dieciocho coches de calle (`tools/create_car.py`) y ocho motos (`tools/create_bike.py`) hechos con Blender, cada uno con sus medidas, su
+  aguante y su velocidad (`src/game/carModels.ts`). Los hay de diario, de lujo y clásicos; recuerdan a coches reales solo por la silueta,
+  sin marcas ni escudos. El taxi es la berlina en blanco con su letrero.
+- Motos (`src/game/bike.ts`): se tumban en las curvas, paradas se apoya el pie, y con un golpe fuerte (4,2 m/s) el conductor sale despedido.
+  Al volver a subir se levanta del suelo. Todos llevan casco. Las posturas las calcula `tools/motos.js`.
 - Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 500
   triángulos con todo el vestuario, y pliegues, costuras y cara pintados en una
   textura de 1024, sin relieve. Hay torso masculino y femenino. La ropa va en gris y
@@ -215,6 +218,7 @@ ortográfica) ya no existe.
   red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
+- Qué modelos circulan cambia en cada partida. Nadie entra en un callejón sin salida si no va a aparcar allí (`blindAlley`).
 - Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
   tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Si varios se esperan unos a otros, pasa quien solo
   cedía el paso o recula el que tiene más sitio detrás (`untie`, `backOut`). Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
@@ -273,9 +277,10 @@ ortográfica) ya no existe.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
 - Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
   reparación. Solo admite coches propios.
-- Concesionario: siete versiones de los cuatro modelos. Caben cuatro además del primero, y se revenden por
+- Concesionario: 30 vehículos entre los dos. Silva expone la gama alta y Motor Andalucía, los clásicos y las motos; lo que no está expuesto
+  se ve al elegirlo. El tráfico no aparca en las plazas de entrega. Caben seis además del primero, y se revenden por
   la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
-- **Dinero de pruebas:** se empieza con 1 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
+- **Dinero de pruebas:** se empieza con 2 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
   normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
 
 - Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se

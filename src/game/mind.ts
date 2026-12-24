@@ -4,7 +4,7 @@ import { Corners, type CornerDef, type CornerHooks } from './corners';
 import { roleOf } from './roles';
 import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
-import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
+import { BIKE_LINES, QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
 import { moodOf } from './moods';
 import { stopAnswer, stopLine, stopTalk, type StopNews } from './stopTalk';
 import { FIRST_BUS, inService, LAST_BUS } from './timetable';
@@ -200,6 +200,8 @@ export interface Mind {
   /** Entregas de su historia que ha contado, y si el jugador le hizo daño alguna vez. */
   told: number;
   wronged: boolean;
+  /** Lo que le han quitado era una moto. */
+  biker?: boolean;
   /** Recado que está haciendo dentro de un local que no se ve por dentro. */
   errands: LocalDef | null;
   /** Lo que le falta, lo que se ha propuesto y lo último que se propuso. */
@@ -868,8 +870,9 @@ export class Crowd {
   }
 
   /** Le han quitado el coche o lo ha dejado huyendo. */
-  ousted(a: NpcAgent, x: number, z: number, robbed: boolean): void {
+  ousted(a: NpcAgent, x: number, z: number, robbed: boolean, car?: Vehicle): void {
     const m = this.mind(a);
+    m.biker = car?.model.bike !== undefined;
     m.errand = false;
     if (a.car && !this.garage?.owned(a.car)) a.car = undefined;
     this.threat(m, x, z);
@@ -3153,7 +3156,7 @@ export class Crowd {
   private say(m: Mind, kind: LineKind, chance = 1): void {
     const urgent = URGENT.has(kind);
     if ((m.hush > 0 && !urgent) || this.rnd() > chance) return;
-    m.self.say = { text: this.fresh(LINES[kind]), left: 2.4, loud: urgent };
+    m.self.say = { text: this.fresh(((m.biker || (m.self.seat ?? m.self.car)?.model.bike) && BIKE_LINES[kind]) || LINES[kind]), left: 2.4, loud: urgent };
     m.hush = 3.2 + this.rnd() * 2;
   }
 

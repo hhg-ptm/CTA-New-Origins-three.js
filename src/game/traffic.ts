@@ -1,14 +1,15 @@
 import { BOARD_S } from '../core/ride';
-import { laneEnds, narrow, reverseOf, Route, type RoadNet } from '../core/roads';
+import { blindAlley, laneEnds, narrow, reverseOf, Route, type RoadNet } from '../core/roads';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
-import { CIVIL_KINDS } from './carModels';
+import { createVehicle } from './bike';
+import { STREET_KINDS } from './carModels';
 import { LINES } from './lines';
 import type { NpcAgent } from './npc';
 import { personOf } from './persona';
 import type { Signals } from '../core/signals';
-import { steerLimit, Vehicle, WHEELBASE, type Struck, type VehicleInput } from './vehicle';
+import { steerLimit, WHEELBASE, type Struck, type Vehicle, type VehicleInput } from './vehicle';
 
 /** El jugador visto por los conductores. */
 export interface RoadUser {
@@ -239,13 +240,15 @@ export class Traffic {
     seed = 9,
     parking: { bays: readonly (Vec2 & { heading: number })[]; owned: number } = { bays: [], owned: 0 },
     units = 0,
+    /** Por qué modelo se empieza a repartir: así no circulan siempre los mismos. */
+    first = 0,
   ) {
     this.rnd = mulberry32(seed);
     this.bays = parking.bays.flatMap((at) => bayOf(net, at) ?? []);
     const owned = Math.min(parking.owned, this.bays.length - 1);
     const civil = count + Math.max(0, owned);
     this.cars = Array.from({ length: net.links.length > 0 ? civil + units : 0 }, (_, i) => ({
-      car: new Vehicle({ x: 0, z: 0, heading: 0 }, i < civil ? CIVIL_KINDS[(i + 1) % CIVIL_KINDS.length] : 'patrol'), owned: i >= count && i < civil,
+      car: createVehicle({ x: 0, z: 0, heading: 0 }, i < civil ? STREET_KINDS[(i + first) % STREET_KINDS.length]! : 'patrol'), owned: i >= count && i < civil,
       unit: Math.max(0, i - civil + 1), bus: false, red: false, mate: null, siren: false, halt: false, owner: null, stage: 'drive', bay: -1, swing: 0,
       off: { x: 0, z: 0, heading: 0 }, trip: 0, upset: false, out: false, driver: null, route: new Route(net, 0, this.rnd), side: 0, wanted: 0, look: 0,
       panic: 0, held: 0, wait: 0, stuck: 0, back: 0, mark: { x: 0, z: 0 }, jam: 0, tries: 0, round: 0, horn: 0, left: 0, nerve: this.rnd(), hold: 0, rounds: 0, ram: 0, ...FREE,
@@ -294,7 +297,7 @@ export class Traffic {
     // En un mapa grande la mayoría de las calles quedan lejos.
     for (let i = 0; i < (this.hooks.inRange ? 40 : 6); i += 1) {
       const link = Math.floor(this.rnd() * this.net.links.length);
-      if (this.net.links[link]!.bus) continue;
+      if (this.net.links[link]!.bus || blindAlley(this.net, link)) continue;
       const route = new Route(this.net, link, this.rnd);
       route.along = route.length() * (0.12 + this.rnd() * 0.7);
       const at = route.at(0);
@@ -1175,14 +1178,15 @@ export class Traffic {
       t.tries += 1;
       t.look = 0;
     }
-    const rear = WHEELBASE / 2;
+    const { base } = car.bulk;
+    const rear = base / 2;
     const rx = car.x - Math.sin(car.heading) * rear;
     const rz = car.z - Math.cos(car.heading) * rear;
     const aim = route.at(1.4 + v * 0.35, t.side);
     const dist = Math.max(1.5, Math.hypot(aim.x - rx, aim.z - rz));
     const off = Math.atan2(aim.x - rx, aim.z - rz) - car.heading;
-    const wheel = Math.atan((2 * WHEELBASE * Math.sin(Math.atan2(Math.sin(off), Math.cos(off)))) / dist);
-    const steer = clamp(-wheel / steerLimit(car.speed), -1, 1);
+    const wheel = Math.atan((2 * base * Math.sin(Math.atan2(Math.sin(off), Math.cos(off)))) / dist);
+    const steer = clamp(-wheel / steerLimit(car.speed, 1, base), -1, 1);
     if (t.back > 0) {
       t.back -= dt;
       const bx = car.x - Math.sin(car.heading) * 3;

@@ -7,11 +7,12 @@ import { Footing } from '../core/footing';
 import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
+import type { Vehicle } from '../game/vehicle';
 import type { Materials } from '../render/materials';
 import { Countenance, type Feeling } from '../core/expression';
 import { dressFigure, setExpression, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
 import { Carried } from '../game/props';
-import { discard } from '../render/physique';
+import { discard, helmetFor } from '../render/physique';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface MoveInput {
@@ -50,6 +51,9 @@ export const MAX_STEP = 0.45;
 const SPIN = new THREE.Quaternion();
 const UPWARD = new THREE.Vector3(0, 1, 0);
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+
+/** Lo que hace falta de un coche o una moto para ir en él. */
+type Mount = Pick<Vehicle, 'root' | 'seat' | 'model' | 'ridePose'>;
 
 export class Player {
   /** Mezclas suaves: 0..1 de carrera y de movimiento. */
@@ -232,6 +236,7 @@ export class Player {
     this.phase = 0;
     this.velocity.set(0, 0);
     this.falling = null;
+    this.helm(false);
     this.flinch = 0;
     if (this.model) this.model.rotation.set(0, 0, 0);
     this.attackTime = 0;
@@ -418,6 +423,7 @@ export class Player {
     f.t = rising ? f.t - dt / 0.95 : Math.min(1, f.t + dt / 0.62);
     if (f.t <= 0) {
       this.falling = null;
+      this.helm(false);
       if (this.model) this.model.rotation.set(0, 0, 0);
       this.weaponHolder.visible = this.hasWeapon;
       return;
@@ -517,8 +523,11 @@ export class Player {
   }
 
   /** Sentado al volante: sigue a la carrocería, con piernas y brazos doblados. */
-  sit(car: THREE.Object3D, seat: THREE.Vector3, steer = 0): void {
-    this.shoulder(false);
+  sit(mount: Mount, steer = 0): void {
+    const { root: car, seat } = mount;
+    const bike = mount.model.bike !== undefined;
+    this.shoulder(bike);
+    this.helm(bike);
     car.updateWorldMatrix(true, false);
     car.localToWorld(this.root.position.copy(seat));
     // El modelo mira a −Z y el coche a +Z.
@@ -527,6 +536,10 @@ export class Player {
     if (this.model) this.model.position.set(0, 0, 0);
     this.weaponHolder.visible = false;
     this.showHands(2);
+    if (bike) {
+      this.rideBones(mount.ridePose(1, steer));
+      return;
+    }
     this.poseRig('Hips');
     this.poseRig('TorsoPivot', 0.12);
     this.poseRig('HeadPivot', -0.1);
@@ -552,6 +565,22 @@ export class Player {
   }
 
   private bagOn = true;
+  private helmet: THREE.Object3D | null = null;
+
+  /** Casco: con él puesto, el sombrero o la gorra se guardan. */
+  helm(on: boolean): void {
+    const head = this.rig.HeadPivot;
+    if (!head || (on === (this.helmet?.visible ?? false) && this.helmet?.parent === head) || (!on && !this.helmet)) return;
+    if (this.helmet?.parent !== head) this.helmet = helmetFor(head, 1);
+    this.helmet!.visible = on;
+    this.model?.traverse((node) => {
+      if (node.name !== 'Hat' && node.name !== 'Cap' && node.name !== 'Beanie') return;
+      if (on) {
+        node.userData.worn = node.visible;
+        node.visible = false;
+      } else if (node.userData.worn) node.visible = true;
+    });
+  }
 
   /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
   reachDoor(dx: number, dz: number, part: number, dt: number): void {
@@ -564,8 +593,11 @@ export class Player {
   }
 
   /** Entre la calle (`p` 0, en `at`, mirando a `dx, dz`) y el asiento (`p` 1). */
-  climb(car: THREE.Object3D, seat: THREE.Vector3, at: THREE.Vector3, dx: number, dz: number, p: number): void {
-    this.shoulder(p < 0.3);
+  climb(mount: Mount, at: THREE.Vector3, dx: number, dz: number, p: number): void {
+    const { root: car, seat } = mount;
+    const bike = mount.model.bike !== undefined;
+    this.shoulder(bike || p < 0.3);
+    this.helm(bike && p > 0.3);
     const { across, sink, turn } = boardPlace(p);
     car.updateWorldMatrix(true, false);
     const to = car.localToWorld(this.root.position.copy(seat));
@@ -578,7 +610,7 @@ export class Player {
     this.velocity.set(0, 0);
     this.weaponHolder.visible = false;
     this.showHands(p > 0.6 ? 2 : 0);
-    this.rideBones(boardPose(p));
+    this.rideBones(mount.ridePose(p));
   }
 
   /** De viaje en autobús: sentado o andando por el pasillo. `at` va en ejes de `car`. */

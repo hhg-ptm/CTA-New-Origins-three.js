@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vehicle } from './vehicle';
-import { BOARD_S, boardPlace, boardPose } from '../core/ride';
+import { BOARD_S, boardPlace } from '../core/ride';
 import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
@@ -15,7 +15,7 @@ import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { fuseFigure } from '../render/figure';
 import { dressFigure, setExpression } from '../render/outfit';
-import { discard } from '../render/physique';
+import { discard, helmetFor } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import { moodShown } from './moods';
 import { Rucksack } from './rucksack';
@@ -116,6 +116,10 @@ interface NpcVisual {
   pack?: Rucksack | undefined;
   footing?: Footing;
   seated?: boolean;
+  /** Casco, que se crea la primera vez que coge una moto, y si lleva algo en la cabeza que asomaría por él. */
+  helmet?: THREE.Object3D | undefined;
+  /** Vestido para llevar casco. */
+  rider?: boolean;
   rideYaw?: number;
   /** Subiendo (`way` 1) o bajando (−1) de un coche: desde o hacia un punto de la calle. */
   ride?: { way: 1 | -1; p: number; car: Vehicle; mate: boolean; x: number; y: number; z: number; yaw: number } | undefined;
@@ -158,7 +162,10 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : citizenLook(agent.who ?? agent.id);
+    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
+    // Quien va en moto no lleva sombrero: no cabe bajo el casco.
+    visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
+    if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });
     visual.manner = look.manner;
     dressFigure(body, look);
     // Los agentes cierran las manos sobre la pistola: van aparte.
@@ -386,7 +393,8 @@ export class NpcView {
       visual.body.rotation.set(0, Math.PI, 0);
       visual.body.position.set(0, 0, 0);
     }
-    const pose = boardPose(r.p, 0, hauled);
+    if (r.car.model.bike) this.helm(visual, r.p > 0.3);
+    const pose = r.car.ridePose(r.p, 0, hauled);
     for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
     return true;
   }
@@ -395,7 +403,7 @@ export class NpcView {
   private drive(visual: NpcVisual, agent: NpcAgent, dt: number): void {
     const car = agent.seat!;
     visual.seated = true;
-    visual.pack?.stow();
+    if (!car.model.bike) visual.pack?.stow();
     visual.healthBar.visible = false;
     car.root.updateWorldMatrix(true, false);
     car.root.localToWorld(visual.root.position.copy(car.seat).setX(agent.mate ? -car.seat.x : car.seat.x));
@@ -403,6 +411,15 @@ export class NpcView {
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);
       visual.body.position.set(0, 0, 0);
+    }
+    visual.lastX = agent.x;
+    visual.lastZ = agent.z;
+    visual.time += dt;
+    if (car.model.bike) {
+      this.helm(visual, true);
+      const pose = car.ridePose(1, car.steerAngle);
+      for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
+      return;
     }
     for (const name of BONES) this.bone(visual, name, 0);
     this.bone(visual, 'TorsoPivot', 0.12);
@@ -416,9 +433,12 @@ export class NpcView {
       this.bone(visual, `Arm${side}`, 1.12 - turn, 0, s * -0.12);
       this.bone(visual, `Elbow${side}`, 0.63 + Math.abs(turn) * 0.3);
     }
-    visual.lastX = agent.x;
-    visual.lastZ = agent.z;
-    visual.time += dt;
+  }
+
+  private helm(visual: NpcVisual, on: boolean): void {
+    const head = visual.bones.get('HeadPivot')?.node;
+    if (!visual.helmet && on && head) visual.helmet = helmetFor(head, visual.who);
+    if (visual.helmet) visual.helmet.visible = on;
   }
 
   /** De viaje en autobús: sentado o andando por el pasillo. */
@@ -530,7 +550,7 @@ export class NpcView {
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       // Otra persona en su lugar: cambia de aspecto.
-      if (visual && visual.who !== (agent.who ?? agent.id)) {
+      if (visual && (visual.who !== (agent.who ?? agent.id) || (!visual.rider && agent.seat?.model.bike))) {
         this.drop(visual);
         this.visuals.delete(agent.id);
         visual = undefined;
@@ -591,6 +611,8 @@ export class NpcView {
         visual.ride = undefined;
         visual.root.rotation.set(0, visual.rideYaw ?? 0, 0);
       }
+      // Si se cae de la moto, el casco se lo quita ya de pie.
+      if (visual.helmet?.visible && agent.alive && agent.down <= 0 && !agent.fling) this.helm(visual, false);
       visual.healthBar.visible = agent.alive && agent.health < 100 && agent.down <= 0 && !agent.fling;
       // Siempre de cara a la cámara.
       if (view) visual.healthBar.quaternion.copy(visual.root.quaternion).invert().multiply(view);

@@ -5,7 +5,7 @@ import type { Face } from '../render/physique';
 export type IconName =
   | 'shirt' | 'tee' | 'jacket' | 'vest' | 'trousers' | 'shorts' | 'skirt' | 'shoes' | 'hat' | 'beanie' | 'cap' | 'glasses' | 'backpack' | 'satchel' | 'scarf' | 'headphones' | 'gloves'
   | 'hair' | 'cropped' | 'curly' | 'bald' | 'long' | 'bob' | 'bun' | 'ponytail' | 'dye' | 'beard' | 'moustache' | 'goatee' | 'razor'
-  | 'paint' | 'finish' | 'rim' | 'vinyl' | 'window' | 'glow' | 'spoiler' | 'engine' | 'brakes' | 'tyre' | 'armour' | 'wrench';
+  | 'paint' | 'moto' | 'finish' | 'rim' | 'vinyl' | 'window' | 'glow' | 'spoiler' | 'engine' | 'brakes' | 'tyre' | 'armour' | 'wrench';
 
 /** Parte del cuerpo que ocupa una prenda: ponerse una quita la que hubiera. */
 export type Slot = 'top' | 'bottom' | 'shoes' | 'head' | 'eyes' | 'back' | 'neck' | 'hands';

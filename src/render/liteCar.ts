@@ -17,8 +17,10 @@ const ROLES: Record<string, number> = { Indicator: 1, BeaconL: 2, BeaconR: 3, Ri
 
 const cache = new WeakMap<THREE.BufferGeometry, Parts>();
 
-/** Lo que da silueta va primero: así la sombra dibuja solo ese tramo. */
-const castsShade = (name: string): boolean => name === 'Paint' || name === 'Gap' || name === 'Tyre';
+/** Lo que da silueta va primero: así la sombra dibuja solo ese tramo. En una moto, además, el motor y los asientos. */
+const castsShade = (name: string): boolean => name === 'Paint' || name === 'Gap' || name === 'Tyre' || name === 'Engine' || name === 'Contrast' || name === 'Leather';
+/** Partes de la carrocería que se mueven por su cuenta: el volante o el manillar entero, y la pata de cabra. */
+const PIVOTS: ReadonlySet<string> = new Set(['Steering', 'Stand']);
 
 /** Una parte que se mueve por su cuenta: carrocería, cada rueda y el volante. */
 interface Limb {
@@ -141,8 +143,14 @@ else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1
     for (const { root, meshes } of [...limbs]) {
       root.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
-        if (node.name === 'Steering') limbs.push({ root: node, meshes: [node] });
-        else meshes.push(node);
+        // Con varios materiales, la pieza es un grupo y sus mallas cuelgan de él.
+        const pivot = [node, node.parent].find((o) => o && PIVOTS.has(o.name));
+        if (!pivot) meshes.push(node);
+        else {
+          const limb = limbs.find((o) => o.root === pivot);
+          if (limb) limb.meshes.push(node);
+          else limbs.push({ root: pivot, meshes: [node] });
+        }
       });
     }
     this.full.push(...limbs.flatMap((limb) => limb.meshes));

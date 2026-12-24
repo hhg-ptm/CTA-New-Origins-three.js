@@ -161,6 +161,19 @@ export function shapeHair(mesh: THREE.Mesh, style: HairStyle, covered = false): 
   });
 }
 
+/** Casco: medios ejes y altura del centro sobre el giro de la cabeza, que en reposo está a 1,42 m. */
+const DOME = { r: 0.153, x: 0.92, y: 1.08, z: 1.08, up: 0.17, back: -0.004 };
+
+/** Mete el pelo dentro del casco; la melena que cuelga por debajo se queda como está. */
+export function tuckHair(mesh: THREE.Mesh): void {
+  reshape(mesh, (p) => {
+    const [dy, dz] = [p.y - 1.42 - DOME.up, p.z - DOME.back];
+    const out = Math.hypot(p.x / DOME.x, dy / DOME.y, dz / DOME.z) / (DOME.r * 0.94);
+    if (out <= 1 || dy < -0.09) return;
+    p.set(p.x / out, p.y - dy + dy / out, DOME.back + dz / out);
+  });
+}
+
 /** Deja solo el bigote o la perilla de la barba completa. */
 export function trimBeard(mesh: THREE.Mesh, style: BeardStyle): void {
   if (style === 'full') return;
@@ -341,6 +354,32 @@ export function wear(body: THREE.Object3D, piece: Piece, color: number, face: Fa
   const local = bone.matrixWorld.clone().invert().multiply(body.matrixWorld).multiply(fit);
   local.decompose(mesh.position, mesh.quaternion, mesh.scale);
   bone.add(mesh);
+}
+
+let shell: { helmet: THREE.BufferGeometry; visor: THREE.BufferGeometry } | null = null;
+const VISOR = new THREE.MeshStandardMaterial({ color: 0x14181c, roughness: 0.12, metalness: 0.4 });
+const SHELLS = [0xe8e6de, 0x17181a, 0xb01c18, 0x2f5668, 0xd9a520, 0x55585c, 0x3d5a3f] as const;
+
+/** Casco integral colgado de la cabeza, sin ponérselo aún. `who` decide el color. */
+export function helmetFor(head: THREE.Object3D, who: number): THREE.Object3D {
+  if (!shell) {
+    const ball = (r: number, ...cut: number[]): THREE.BufferGeometry => new THREE.SphereGeometry(r, 26, 18, ...cut).scale(DOME.x, DOME.y, DOME.z);
+    shell = {
+      helmet: mergeGeometries([ball(DOME.r, 0, Math.PI * 2, 0, Math.PI * 0.8), place(new THREE.TorusGeometry(0.09, 0.02, 8, 24).scale(0.95, 1.12, 1), 0, -0.132, 0, Math.PI / 2)]).translate(0, DOME.up, DOME.back),
+      // La esfera empieza en −X y pasa por +Z: el frente de la figura, −Z, queda a tres cuartos.
+      visor: ball(0.1555, Math.PI * 1.2, Math.PI * 0.6, Math.PI * 0.36, Math.PI * 0.2).translate(0, DOME.up, DOME.back),
+    };
+  }
+  const helmet = new THREE.Group();
+  helmet.name = 'Helmet';
+  const paint = new THREE.MeshStandardMaterial({ color: SHELLS[Math.abs(who) % SHELLS.length]!, roughness: 0.3, side: THREE.DoubleSide });
+  const dome = new THREE.Mesh(shell.helmet, paint);
+  dome.name = 'piece-helmet';
+  dome.castShadow = true;
+  helmet.add(dome, new THREE.Mesh(shell.visor, VISOR));
+  helmet.visible = false;
+  head.add(helmet);
+  return helmet;
 }
 
 /** Libera lo que una figura no comparte con las demás. */

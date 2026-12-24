@@ -82,6 +82,17 @@ export const LINES = {
 
 export type LineKind = keyof typeof LINES;
 
+/** Lo mismo, dicho por quien va en moto. */
+export const BIKE_LINES: Partial<Record<LineKind, readonly string[]>> = {
+  carjacked: ['¡Mi moto!', '¡Ladrón! ¡Que me roban la moto!', '¡Ni se te ocurra!', '¡Toma, llévatela, pero no me hagas nada!'],
+  carDamaged: ['¡Pero quién me ha hecho esto!', '¡Me la han tirado al suelo!', 'Esto no estaba así ayer…', '¿Y ahora quién paga el carenado?'],
+  myCarHit: ['¡Eh, que esa es mi moto!', '¡Mira lo que has hecho!', '¡Me la has destrozado!'],
+  myCarShot: ['¡Mi moto no, por favor!', '¡Que le están disparando a mi moto!'],
+  myCarGone: ['Mi moto… ¡mi moto!', 'Aún me quedaban tres años de letras.', 'No puede ser…'],
+  thatsMine: ['¡Esa es mi moto!', '¡Párate, ladrón!', '¡Devuélveme la moto!'],
+  carCare: ['Como una patena.', 'Otra vez las palomas…', 'Le toca engrasar la cadena.', 'A esta le queda cuerda.'],
+};
+
 /** Conversaciones: cada una alterna quién habla. */
 export const TALKS: readonly (readonly string[])[] = [
   ['¿Has visto cómo está el pan?', 'Por las nubes, hija.', 'Pues a mí me lo suben cada mes.', 'Habrá que amasarlo en casa.'],
