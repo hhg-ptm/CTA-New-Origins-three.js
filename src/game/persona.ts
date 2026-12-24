@@ -1,6 +1,7 @@
 import { mulberry32 } from '../core/rng';
 import type { Gesture } from '../core/gesture';
 import type { SpotKind } from './places';
+import { FIRST_ROLE, roleOf } from './roles';
 
 /** Carácter: cada rasgo va de 0 a 1 y no cambia mientras viva esa persona. */
 export interface Traits {
@@ -35,7 +36,7 @@ export interface JobDef {
 }
 
 /** Servicio que se está prestando ahora mismo, con su uniforme. */
-export type Service = 'barrendero' | 'cartero' | 'obrero' | 'camarero' | 'conductor';
+export type Service = 'barrendero' | 'cartero' | 'obrero' | 'camarero' | 'conductor' | 'propio';
 
 /** Un turno de trabajo en la calle. Un servicio nuevo es una entrada más y su ropa en `citizenLook`. */
 export interface ServiceDef {
@@ -71,13 +72,15 @@ export const SERVICES: Record<Service, ServiceDef> = {
     title: ['conductor de autobús', 'conductora de autobús'], job: 'vecino', hours: [[0, 24]], crew: 0, fidgets: [undefined], seconds: [1, 1],
     lines: ['Pasen al fondo, por favor.'],
   },
+  // Gente de un rincón (`corners.ts`): cada cual con su nombre, su título y sus frases.
+  propio: { title: ['vecino', 'vecina'], job: 'vecino', hours: [[0, 24]], crew: 0, fidgets: [undefined], seconds: [1, 1], lines: ['Aquí estamos.'] },
 };
-const SERVICE_LIST = Object.keys(SERVICES) as Service[];
+const SERVICE_LIST: readonly Service[] = (Object.keys(SERVICES) as Service[]).filter((s) => s !== 'propio');
 
 /** Los números a partir de este son gente trabajando: el resto está en su tiempo libre. */
 const FIRST_WORKER = 1_000_000;
 export const workerId = (service: Service, n: number): number => FIRST_WORKER + n * SERVICE_LIST.length + SERVICE_LIST.indexOf(service);
-export const serviceOf = (who: number): Service | null => (who < FIRST_WORKER ? null : SERVICE_LIST[(who - FIRST_WORKER) % SERVICE_LIST.length]!);
+export const serviceOf = (who: number): Service | null => (who < FIRST_WORKER ? null : who >= FIRST_ROLE ? 'propio' : SERVICE_LIST[(who - FIRST_WORKER) % SERVICE_LIST.length]!);
 export const onShift = (service: Service, hour: number): boolean => SERVICES[service].hours.some(([from, to]) => hour >= from && hour < to);
 
 export const JOBS: Record<Job, JobDef> = {
@@ -160,9 +163,10 @@ export function personOf(who: number): Person {
   const [brave, temper, curious, chatty] = [rnd(), rnd(), rnd(), rnd()];
   const owl = rnd() < 0.25;
   const pace = 1.15 + rnd() * 0.55;
-  const female = rnd() < 0.5;
+  const role = roleOf(who);
+  const female = role?.female ?? rnd() < 0.5;
   const working = serviceOf(who) !== null;
-  const elder = rnd() < 0.22 && !working;
+  const elder = role?.elder ?? (rnd() < 0.22 && !working);
   const jogger = !elder && rnd() < 0.1 && !working;
   let job: Job = elder ? 'jubilado' : 'deportista';
   if (!elder && !jogger) {
@@ -176,10 +180,18 @@ export function personOf(who: number): Person {
   const carriage = jogger || service ? undefined : elder ? pick(['cane', 'behind', undefined, 'behind'] as const) : job === 'estudiante' || job === 'turista' ? pick(['straps', undefined, 'pockets'] as const) : pick(CARRIAGES);
   person = {
     brave, temper, curious, chatty, owl, pace: elder ? pace * 0.72 : pace, elder, female, jogger,
-    name: pick(female ? WOMEN : MEN), job, service, carriage, habits: [first, pick(HABITS.filter((h) => h !== first))],
+    name: role?.name ?? pick(female ? WOMEN : MEN), job, service, carriage: role ? role.carriage : carriage, habits: [first, pick(HABITS.filter((h) => h !== first))],
   };
   people.set(who, person);
   return person;
+}
+
+/** Cómo se presenta alguien por su trabajo y de qué habla. */
+export function tradeOf(who: number, p: Person): { title: string; lines: readonly string[] } {
+  const role = roleOf(who);
+  if (role) return role;
+  const { title, lines } = p.service ? SERVICES[p.service] : JOBS[p.job];
+  return { title: title[p.female ? 1 : 0], lines };
 }
 
 /** Copia del carácter: cada vecino puede cambiar el suyo sin tocar al original. */

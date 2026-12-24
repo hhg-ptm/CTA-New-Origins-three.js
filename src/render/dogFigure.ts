@@ -1,29 +1,67 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/** Medidas y pelaje de cada casta. `tall` es la alzada hasta la cruz. */
+/** Medidas y pelaje de cada raza. `tall` es la alzada hasta la cruz. */
 export interface Breed {
+  /** Con artículo, como se diría en la calle. */
+  name: string;
   tall: number;
   /** Largo respecto a la alzada, grosor del cuerpo y largo del hocico. */
   long: number;
   stout: number;
   snout: number;
-  ears: 'floppy' | 'prick';
-  tail: 'up' | 'curl' | 'low';
+  ears: 'floppy' | 'prick' | 'bat' | 'long';
+  tail: 'up' | 'curl' | 'low' | 'stub';
   coat: number;
   /** Pecho, morro y pies. */
   pale: number;
-  /** Manchas en el lomo, si las tiene. */
+  /** Segundo color, y cómo se reparte: a manchas, en el lomo, a motas o de collar. */
   patch?: number;
+  marks?: 'patches' | 'saddle' | 'spots' | 'collie';
+  /** Hocico oscuro. */
+  mask?: number;
+  /** Tamaño de la cabeza y hondura del cuerpo, respecto a lo normal. */
+  head?: number;
+  deep?: number;
+  /** Pelo largo, o rizado con pompones. */
+  fur?: 'long' | 'curly';
 }
 export const BREEDS: readonly Breed[] = [
-  { tall: 0.38, long: 1.12, stout: 1.02, snout: 1, ears: 'floppy', tail: 'up', coat: 0xa56a35, pale: 0xeee3cf, patch: 0x4b3527 },
-  { tall: 0.52, long: 1.08, stout: 1.02, snout: 1.05, ears: 'floppy', tail: 'low', coat: 0xd2a45c, pale: 0xecd3a0 },
-  { tall: 0.54, long: 1.14, stout: 0.94, snout: 1.2, ears: 'prick', tail: 'low', coat: 0x9c6d3e, pale: 0xc79a62, patch: 0x3d3029 },
-  { tall: 0.27, long: 1.2, stout: 1.08, snout: 0.8, ears: 'prick', tail: 'curl', coat: 0xe6dccb, pale: 0xf5efe2, patch: 0xb07a45 },
-  { tall: 0.56, long: 1.02, stout: 0.78, snout: 1.3, ears: 'floppy', tail: 'low', coat: 0xa79c8d, pale: 0xd9d0c0 },
-  { tall: 0.32, long: 1.02, stout: 1.3, snout: 0.5, ears: 'prick', tail: 'up', coat: 0x57504b, pale: 0xe6e0d4 },
+  { name: 'un sabueso', tall: 0.38, long: 1.12, stout: 1.1, snout: 1, ears: 'long', tail: 'up', coat: 0xa56a35, pale: 0xeee3cf, patch: 0x4b3527, marks: 'saddle' },
+  { name: 'un labrador', tall: 0.55, long: 1.08, stout: 1.15, snout: 1, ears: 'floppy', tail: 'low', coat: 0xc7a473, pale: 0xe3d2ae },
+  { name: 'un labrador negro', tall: 0.55, long: 1.08, stout: 1.15, snout: 1, ears: 'floppy', tail: 'low', coat: 0x26221f, pale: 0x37312c },
+  { name: 'un pastor alemán', tall: 0.6, long: 1.16, stout: 0.98, snout: 1.2, ears: 'prick', tail: 'low', coat: 0xa8713a, pale: 0xc79a62, patch: 0x2a2320, marks: 'saddle', mask: 0x2a2320 },
+  { name: 'un galgo', tall: 0.66, long: 1.02, stout: 0.66, snout: 1.5, ears: 'floppy', tail: 'low', coat: 0xa79c8d, pale: 0xd9d0c0, head: 0.82 },
+  { name: 'un galgo', tall: 0.64, long: 1.02, stout: 0.66, snout: 1.5, ears: 'floppy', tail: 'low', coat: 0xc08a4c, pale: 0xefe4cf, head: 0.82 },
+  { name: 'un bulldog francés', tall: 0.29, long: 1.1, stout: 1.65, snout: 0.3, ears: 'bat', tail: 'stub', coat: 0x4c4540, pale: 0xe6e0d4, head: 1.35, deep: 1.25 },
+  { name: 'un teckel', tall: 0.23, long: 2.05, stout: 1.4, snout: 1.35, ears: 'long', tail: 'low', coat: 0x5a2f1b, pale: 0xa9622e, head: 1.12, deep: 1.35 },
+  { name: 'un mastín', tall: 0.76, long: 1.14, stout: 1.3, snout: 0.95, ears: 'floppy', tail: 'low', coat: 0xb98d5a, pale: 0xd8bd8e, mask: 0x3b2d25, head: 1.12, deep: 1.12 },
+  { name: 'un caniche', tall: 0.36, long: 0.98, stout: 0.95, snout: 1.1, ears: 'long', tail: 'up', coat: 0xf1ece2, pale: 0xf1ece2, fur: 'curly' },
+  { name: 'un caniche', tall: 0.33, long: 0.98, stout: 0.95, snout: 1.1, ears: 'long', tail: 'up', coat: 0x9a5f3a, pale: 0x9a5f3a, fur: 'curly' },
+  { name: 'un dálmata', tall: 0.57, long: 1.06, stout: 0.95, snout: 1.1, ears: 'floppy', tail: 'low', coat: 0xf4f0e8, pale: 0xf4f0e8, patch: 0x1f1c1b, marks: 'spots' },
+  { name: 'un border collie', tall: 0.5, long: 1.12, stout: 1.05, snout: 1.05, ears: 'floppy', tail: 'low', coat: 0x24211f, pale: 0xf4f0e8, patch: 0xf4f0e8, marks: 'collie', fur: 'long' },
+  { name: 'un yorkshire', tall: 0.23, long: 1.2, stout: 1.15, snout: 0.7, ears: 'prick', tail: 'up', coat: 0x5c6068, pale: 0xc08a4a, head: 1.3, deep: 1.1, fur: 'long' },
+  { name: 'un podenco', tall: 0.52, long: 1.04, stout: 0.8, snout: 1.35, ears: 'bat', tail: 'curl', coat: 0xb8693a, pale: 0xf3ead9 },
+  { name: 'un husky', tall: 0.56, long: 1.1, stout: 0.92, snout: 1, ears: 'prick', tail: 'curl', coat: 0x5b626b, pale: 0xf2f0ea, fur: 'long' },
+  { name: 'un perro de aguas', tall: 0.45, long: 1.05, stout: 1.12, snout: 0.85, ears: 'floppy', tail: 'stub', coat: 0x3a2a22, pale: 0x4a372c, fur: 'curly' },
+  { name: 'un ratonero', tall: 0.31, long: 1.05, stout: 0.95, snout: 0.95, ears: 'prick', tail: 'up', coat: 0xf3eee2, pale: 0xf3eee2, patch: 0x3a2a20, marks: 'patches' },
+  { name: 'un mestizo', tall: 0.42, long: 1.12, stout: 1, snout: 1, ears: 'floppy', tail: 'curl', coat: 0xc8a271, pale: 0xefe3cb, patch: 0x7a5434, marks: 'patches' },
 ];
+/** Raza del perro de cada vecino: siempre la misma. */
+export const breedOf = (who: number): Breed => BREEDS[Math.floor((((who * 0.6180339887) % 1) + 1) % 1 * BREEDS.length)]!;
+
+/** Mechones: mueve cada vértice hacia fuera o hacia dentro según dónde está, sin abrir las costuras. */
+function ruffle(g: THREE.BufferGeometry, by: number, grain: number): THREE.BufferGeometry {
+  const at = g.attributes.position!;
+  const normal = g.attributes.normal!;
+  for (let i = 0; i < at.count; i += 1) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const wave = Math.sin(x * grain + 1.3) * Math.sin(y * grain * 1.1 + 0.4) + Math.sin(z * grain * 0.9 + x * grain * 0.7);
+    at.setXYZ(i, x + normal.getX(i) * wave * by, y + normal.getY(i) * wave * by, z + normal.getZ(i) * wave * by);
+  }
+  g.computeVertexNormals();
+  return g;
+}
 
 /** Corte del cuerpo: a lo largo, altura y radios. */
 type Ring = readonly [z: number, y: number, rx: number, ry: number];
@@ -51,8 +89,9 @@ export interface DogPose {
   phase: number;
   go: number;
   run: number;
-  /** Sentado, de 0 a 1. */
+  /** Sentado, de 0 a 1, y tumbado (además de sentado). */
   sit: number;
+  lie: number;
   /** Olisqueando el suelo. */
   sniff: number;
   headYaw: number;
@@ -76,7 +115,7 @@ export class DogFigure {
   private readonly collar = new THREE.Vector3();
 
   constructor(readonly breed: Breed, material: THREE.Material) {
-    const { tall: t, long, stout, snout, ears, tail, coat, pale, patch } = breed;
+    const { tall: t, long, stout, snout, ears, tail, coat, pale, patch, marks, mask, fur, head = 1, deep = 1 } = breed;
     const L = t * long;
     this.span = L * 0.68;
     this.fore = [t * 0.36, t * 0.36];
@@ -134,29 +173,45 @@ export class DogFigure {
 
     const model = (): THREE.BufferGeometry => {
       // Pelo del tronco: manchas arriba y vientre claro.
-      const fur = (_: number, y: number, z: number): number => {
+      const spotted = (x: number, y: number, z: number): boolean => Math.sin((x * 31 + z * 9) * 1.7 + 2) * Math.sin((y * 27 - z * 13) * 1.9) * Math.sin(z * 41 + x * 23) > 0.22;
+      const pelt = (x: number, y: number, z: number): number => {
+        if (marks === 'spots') return spotted(x, y, z) ? patch! : coat;
+        if (marks === 'collie') return z > S * 0.82 || y < -t * 0.09 ? patch! : coat;
         if (y < -t * 0.1) return pale;
-        if (patch === undefined) return coat;
-        return Math.sin(z / t * 7.3 + 1.1) + Math.sin(z / t * 3.1) * 0.6 + y / t * 2.4 > 0.55 ? patch : coat;
+        if (marks === 'saddle') return y > t * 0.05 && z > -L * 0.1 && z < S * 0.98 ? patch! : coat;
+        if (marks === 'patches') return Math.sin(z / t * 7.3 + 1.1) + Math.sin(z / t * 3.1) * 0.6 + y / t * 2.4 > 0.55 ? patch! : coat;
+        return coat;
       };
+      /** Color de la nuca y las orejas. */
+      const crown = marks === 'collie' ? coat : marks === 'saddle' ? coat : marks === 'spots' ? coat : patch ?? coat;
+      const fluffy = fur !== undefined;
+      const curl = (g: THREE.BufferGeometry): THREE.BufferGeometry => (fur === 'curly' ? ruffle(g, t * 0.016, 34 / t) : fluffy ? ruffle(g, t * 0.02, 17 / t) : g);
+      /** El pelo abulta. */
+      const puff = fur === 'curly' ? 1.22 : fluffy ? 1.28 : 1;
       // Grupa, cintura recogida, costillar hondo y pecho.
-      add('body', loft([
+      add('body', curl(loft(([
         [-L * 0.2, t * 0.06, w * 0.12, t * 0.04], [-L * 0.17, t * 0.05, w * 0.62, t * 0.12], [-L * 0.05, t * 0.045, w * 0.92, t * 0.165],
         [S * 0.3, t * 0.055, w * 0.86, t * 0.15], [S * 0.58, t * 0.02, w * 1.02, t * 0.19], [S * 0.88, -t * 0.005, w * 1.06, t * 0.215],
         [S + t * 0.07, t * 0.01, w * 0.9, t * 0.19], [S + t * 0.15, t * 0.03, w * 0.55, t * 0.12], [S + t * 0.18, t * 0.04, w * 0.12, t * 0.04],
-      ]), fur);
+      ] as Ring[]).map(([z, y, rx, ry]): Ring => [z, y, rx * puff, ry * deep * (fluffy ? 1.14 : 1)]))), pelt);
       // Cuello: de la cruz a la nuca.
-      add('neck', loft([[-t * 0.04, 0, w * 0.4, t * 0.1], [t * 0.06, 0, w * 0.82, t * 0.145], [t * 0.22, 0, w * 0.64, t * 0.11], [t * 0.4, 0, w * 0.56, t * 0.095], [t * 0.45, 0, w * 0.2, t * 0.04]]), (_, y) => (y < -t * 0.05 ? pale : patch ?? coat));
-      add('neck', new THREE.TorusGeometry(1, 0.1, 6, 16).scale(w * 0.64, t * 0.115, t * 0.13).translate(0, 0, t * 0.27), 0xb3271f);
+      add('neck', curl(loft(([[-t * 0.04, 0, w * 0.4, t * 0.1], [t * 0.06, 0, w * 0.82, t * 0.145], [t * 0.22, 0, w * 0.64, t * 0.11], [t * 0.4, 0, w * 0.56, t * 0.095], [t * 0.45, 0, w * 0.2, t * 0.04]] as Ring[]).map(([z, y, rx, ry]): Ring => [z, y, rx * puff, ry * (fluffy ? 1.15 : 1)]))), (x, y, z) => (marks === 'collie' ? pale : marks === 'spots' ? (spotted(x, y, z) ? patch! : coat) : y < -t * 0.05 ? pale : crown));
+      add('neck', new THREE.TorusGeometry(1, 0.1, 6, 16).scale(w * 0.64 * (fluffy ? 1.12 : 1), t * 0.115 * (fluffy ? 1.05 : 1), t * 0.13).translate(0, 0, t * 0.27), 0xb3271f);
       add('neck', new THREE.SphereGeometry(t * 0.022, 8, 6).translate(this.collar.x, this.collar.y - t * 0.01, this.collar.z), 0xd9b04a);
 
       // Cabeza: cráneo, caída de la frente y hocico cuadrado.
-      const h = t * 0.115 + 0.012;
+      const h = (t * 0.115 + 0.012) * head;
       const nose = h * (0.95 + 0.82 * snout);
       add('head', loft([
         [-h * 1.05, h * 0.05, h * 0.25, h * 0.25], [-h * 0.8, h * 0.08, h * 0.75, h * 0.75], [-h * 0.2, h * 0.14, h * 0.96, h * 0.92], [h * 0.4, h * 0.05, h * 0.84, h * 0.78],
         [h * 0.78, -h * 0.16, h * 0.6, h * 0.56], [(h * 0.9 + nose) / 2, -h * 0.24, h * 0.5, h * 0.45], [nose - h * 0.12, -h * 0.26, h * 0.45, h * 0.38], [nose, -h * 0.26, h * 0.16, h * 0.14],
-      ]), (x, y, z) => (z > h * 0.72 || (y < -h * 0.3 && z > 0) || (patch !== undefined && Math.abs(x) < h * 0.16 && z > h * 0.1) ? pale : patch ?? coat));
+      ]), (x, y, z) => {
+        if (marks === 'spots') return spotted(x, y, z) ? patch! : coat;
+        const muzzle = z > h * 0.72 || (y < -h * 0.3 && z > 0);
+        if (muzzle) return mask ?? pale;
+        // Lista blanca entre los ojos.
+        return (marks === 'patches' || marks === 'collie') && Math.abs(x) < h * 0.2 && z > h * 0.1 ? pale : crown;
+      });
       // Boca entreabierta: mandíbula y lengua.
       add('head', new THREE.SphereGeometry(h, 10, 6).scale(0.32, 0.13, (nose - h * 0.6) / h * 0.5).translate(0, -h * 0.66, (h * 0.6 + nose) / 2 - h * 0.12), 0x3a2622);
       add('head', new THREE.SphereGeometry(h * 0.18, 8, 6).scale(0.95, 0.25, 1.9).translate(0, -h * 0.6, nose - h * 0.42), 0xd8737c);
@@ -164,35 +219,56 @@ export class DogFigure {
       for (const s of [1, -1]) {
         add('head', new THREE.SphereGeometry(h * 0.15, 9, 7).translate(s * h * 0.47, h * 0.24, h * 0.62), 0x1b1310);
         add('head', new THREE.SphereGeometry(h * 0.045, 6, 5).translate(s * h * 0.5, h * 0.31, h * 0.75), 0xffffff);
-        const ear = ears === 'prick'
+        const ear = ears === 'bat'
+          ? new THREE.ConeGeometry(h * 0.46, h * 1.7, 8).scale(1, 1, 0.4).rotateZ(-s * 0.3).translate(s * h * 0.68, h * 1.45, -h * 0.2)
+          : ears === 'long'
+          ? curl(new THREE.SphereGeometry(h * 0.62, 10, 8).scale(0.3, 1.65, 0.85).rotateZ(s * 0.14).translate(s * h * 1.02, -h * 0.45, -h * 0.16))
+          : ears === 'prick'
           ? new THREE.ConeGeometry(h * 0.4, h * 1.15, 7).scale(1, 1, 0.45).rotateZ(-s * 0.22).translate(s * h * 0.56, h * 1.25, -h * 0.22)
           : new THREE.SphereGeometry(h * 0.62, 9, 7).scale(0.26, 1.15, 0.72).rotateZ(s * 0.2).translate(s * h * 0.98, -h * 0.05, -h * 0.14);
-        add('head', ear, patch ?? new THREE.Color(coat).multiplyScalar(0.72).getHex());
+        add('head', ear, marks === 'spots' ? patch! : marks === 'patches' ? patch! : new THREE.Color(coat).multiplyScalar(fur === 'curly' ? 0.92 : 0.72).getHex());
+      }
+
+      if (fur === 'curly') {
+        // Moño en la coronilla.
+        add('head', curl(new THREE.SphereGeometry(h * 0.98, 14, 10).translate(0, h * 0.78, -h * 0.25)), coat);
+      } else if (fluffy) {
+        // Barbas y gola.
+        add('head', curl(new THREE.SphereGeometry(h * 0.7, 12, 8).scale(1.25, 0.9, 0.8).translate(0, -h * 0.35, h * 0.12)), pale);
+        add('neck', curl(new THREE.SphereGeometry(t * 0.2, 14, 10).scale(0.95, 1, 0.8).translate(0, -t * 0.05, t * 0.08)), pale);
       }
 
       const bow = tail === 'curl' ? 5.2 : tail === 'up' ? 1.6 : -0.7;
-      const curl: THREE.Vector3[] = [];
+      const spine: THREE.Vector3[] = [];
+      const curlAt = (i: number): THREE.Vector3 => spine[i]!;
       let [cy, cz, dir] = [0, 0, tail === 'low' ? -0.85 : 0.75];
       for (let i = 0; i <= 8; i += 1) {
-        curl.push(new THREE.Vector3(0, cy, cz));
+        spine.push(new THREE.Vector3(0, cy, cz));
         cy += Math.sin(dir) * t * 0.065;
         cz -= Math.cos(dir) * t * 0.065;
         dir += (bow / 8) * (tail === 'low' ? -1.6 : 1);
       }
-      const plume = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curl), 9, t * 0.036, 7);
-      taper(plume, 9, 7, 1.15, 0.45);
-      add('tail', plume, (_, y, z) => (Math.hypot(y, z) > t * 0.34 ? pale : patch ?? coat));
+      const plume = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(spine), 9, t * 0.036, 7);
+      taper(plume, 9, 7, 1.15 * (fur === 'long' ? 2.1 : 1), 0.45 * (fur === 'long' ? 2.4 : 1));
+      if (tail === 'stub') add('tail', new THREE.SphereGeometry(t * 0.055, 9, 7).scale(1, 1, 1.3), coat);
+      else add('tail', plume, (_, y, z) => (Math.hypot(y, z) > t * 0.34 ? pale : marks === 'patches' ? patch! : coat));
+      if (fur === 'curly' && tail !== 'stub') add('tail', curl(new THREE.SphereGeometry(t * 0.1, 12, 9).translate(0, curlAt(6).y, curlAt(6).z)), coat);
 
       const [f1, f2] = this.fore;
       const [h1, h2, h3] = this.hind;
       const limb = (len: number, from: number, to: number, bulge = 1): THREE.BufferGeometry => loft([[-from * 0.9, 0, from * 0.4, from * 0.4], [0, 0, from * bulge, from * bulge * 1.2], [len * 0.45, 0, (from + to) / 2, (from + to) / 1.8], [len, 0, to, to * 1.1], [len + to * 0.8, 0, to * 0.4, to * 0.4]]).rotateX(Math.PI / 2);
       const foot = (len: number, r: number): THREE.BufferGeometry => new THREE.SphereGeometry(r, 9, 7).scale(1, 0.72, 1.45).translate(0, -len - this.paw * 0.35, r * 0.4);
-      const r = t * 0.05 * Math.sqrt(stout);
+      const r = t * 0.05 * Math.sqrt(stout) * (fluffy ? 1.25 : 1);
+      const sock = marks === 'saddle' && mask === undefined ? pale : marks === 'spots' ? coat : pale;
       for (const side of ['L', 'R'] as const) {
         add(`fore${side}`, limb(f1, r * 1.5, r * 0.92, 1.1), coat);
-        add(`wrist${side}`, limb(f2, r * 0.92, r * 0.72), (_, y) => (y < -f2 * 0.4 ? pale : coat));
+        add(`wrist${side}`, limb(f2, r * 0.92, r * 0.72), (_, y) => (y < -f2 * 0.4 ? sock : coat));
+        if (fur === 'curly') {
+          add(`wrist${side}`, curl(new THREE.SphereGeometry(r * 1.9, 11, 8).translate(0, -f2 * 0.72, 0)), coat);
+          add(`heel${side}`, curl(new THREE.SphereGeometry(r * 1.8, 11, 8).translate(0, -h3 * 0.4, 0)), coat);
+        }
         add(`wrist${side}`, foot(f2, r * 1.02), pale);
-        add(`thigh${side}`, limb(h1, r * 2.1, r * 1.15, 1.15), patch ?? coat);
+        add(`thigh${side}`, limb(h1, r * 2.1, r * 1.15, 1.15), marks === 'patches' ? patch! : coat);
         add(`shank${side}`, limb(h2, r * 1.2, r * 0.7), coat);
         add(`heel${side}`, limb(h3, r * 0.72, r * 0.66), pale);
         add(`heel${side}`, foot(h3, r), pale);
@@ -227,7 +303,8 @@ export class DogFigure {
     const bob = Math.sin(p.phase * 2) * 0.012 * t * p.go + p.run * p.go * Math.sin(p.phase) * 0.05 * t;
     // La grupa baja al sentarse; las manos siguen donde estaban y el lomo se inclina.
     const hipY = t * 0.77 * (1 - p.sit) + t * 0.245 * p.sit + bob;
-    const chestY = t * (0.77 - 0.1 * p.sniff) + bob * 0.6;
+    // Tumbado, el pecho baja hasta apoyar los codos.
+    const chestY = t * (0.77 - 0.1 * p.sniff - 0.4 * p.lie) + bob * 0.6;
     const pitch = Math.asin(THREE.MathUtils.clamp((chestY - hipY) / S, -0.9, 0.9)) + p.run * p.go * Math.cos(p.phase) * 0.09;
     body.position.set(0, hipY, -S / 2 + p.sit * t * 0.06);
     body.rotation.x = -pitch;
@@ -240,7 +317,7 @@ export class DogFigure {
     for (const [side, s] of [['L', 0], ['R', 1]] as const) {
       // Al paso, en diagonal; al galope, las dos manos casi a la vez.
       const [fz, fy] = foot(s * Math.PI * (1 - 0.8 * p.run));
-      this.place(`fore${side}`, `wrist${side}`, S / 2 + fz, this.paw + fy, this.fore, -1, pitch);
+      this.place(`fore${side}`, `wrist${side}`, S / 2 + fz + p.lie * t * 0.14, this.paw + fy, this.fore, -1, pitch);
       const [hz, hy] = foot(Math.PI * (1 - s) * (1 - 0.8 * p.run) + p.run * 0.2 * Math.PI + p.run * Math.PI * 0.8);
       const lean = 0.18 + 1.25 * p.sit - (hz / t) * 0.8;
       const h3 = this.hind[2];

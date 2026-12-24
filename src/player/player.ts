@@ -10,6 +10,7 @@ import type { WeaponHold } from '../game/weaponView';
 import type { Materials } from '../render/materials';
 import { Countenance, type Feeling } from '../core/expression';
 import { dressFigure, setExpression, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
+import { Carried } from '../game/props';
 import { discard } from '../render/physique';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
@@ -285,6 +286,8 @@ export class Player {
       }
     });
     this.root.add(model);
+    this.load = this.mats ? new Carried(model, this.mats).measure() : null;
+    if (this.hauling) this.load?.show('sack', true);
     attachArms(this.hold, model);
     const hand = model.getObjectByName('Hand');
     if (hand instanceof THREE.SkinnedMesh) {
@@ -309,6 +312,26 @@ export class Player {
 
   /** Hacia dónde manipula algo con las manos, o `null`. */
   workAt: { dx: number; dz: number } | null = null;
+  /** Lo hace agachado, a ras de suelo. */
+  stooped = false;
+  private stoop = 0;
+
+  private load: Carried | null = null;
+  private hauling = false;
+
+  /** Lleva un saco al hombro. */
+  set haul(on: boolean) {
+    if (on === this.hauling) return;
+    this.hauling = on;
+    this.load?.show('sack', on);
+  }
+
+  get haul(): boolean {
+    return this.hauling;
+  }
+
+  /** Parado, se vuelve hacia aquí: con quien habla. */
+  heed: { dx: number; dz: number } | null = null;
 
   /** Golpe cuerpo a cuerpo de `seconds`; se encara a donde se ataca. */
   attack(seconds = 0.28): void {
@@ -665,6 +688,20 @@ export class Player {
   }
 
   /** Agachado ante la cerradura, con las dos manos en ella. */
+  /** De rodillas, con una mano yendo y viniendo sobre el lomo. */
+  private poseStoop(): void {
+    const { bones, drop } = gesturePose('kneel', this.time);
+    if (this.model) this.model.position.y -= drop * this.stoop;
+    for (const [bone, turn] of Object.entries(bones)) {
+      const node = this.rig[bone as keyof typeof this.rig];
+      if (!node || !turn) continue;
+      const from = node.quaternion.clone();
+      const stroke = bone === 'ArmRight' ? Math.sin(this.time * 5) * 0.16 : 0;
+      this.poseRig(bone as keyof typeof this.rig, turn[0] + stroke, turn[1], turn[2]);
+      node.quaternion.slerpQuaternions(from, node.quaternion.clone(), this.stoop);
+    }
+  }
+
   private poseWork(): void {
     const fiddle = Math.sin(this.time * 9) * 0.05 + Math.sin(this.time * 23) * 0.025;
     this.poseRig('TorsoPivot', -0.42);
@@ -772,7 +809,7 @@ export class Player {
       ? Math.atan2(-this.aimDirX, -this.aimDirZ)
       : moving
         ? Math.atan2(-this.velocity.x, -this.velocity.y)
-        : null;
+        : this.heed ? Math.atan2(-this.heed.dx, -this.heed.dz) : null;
     if (targetYaw !== null) {
       let delta = targetYaw - this.yaw;
       while (delta > Math.PI) delta -= Math.PI * 2;
@@ -832,7 +869,10 @@ export class Player {
     const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0, swing: Math.sin(this.phase), move };
     this.hold.advance(frame);
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
-    if (this.workAt && !moving) this.poseWork();
+    this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
+    if (this.stoop > 0.02) this.poseStoop();
+    else if (this.workAt && !moving) this.poseWork();
+    else if (this.hauling) for (const [bone, turn] of Object.entries(gesturePose('haul', this.time).bones)) if (turn) this.poseRig(bone as keyof typeof this.rig, ...turn);
     const chest = this.rig.TorsoPivot;
     if (chest) {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);

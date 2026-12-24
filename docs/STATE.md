@@ -268,6 +268,20 @@ ortográfica) ya no existe.
   de lotería, turista perdido y reparto a domicilio. Uno nuevo es una entrada en `SCENES` y su método.
 - `__cta.event('pelea')` empieza uno al momento, para probar.
 
+### Rincones: gente que solo está en su sitio
+
+- Catorce, con 61 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
+  turistas (Santa María), los Salazar y su flamenco (Caldereros), mercadillo con regateo (Antonio Canales), obra con jubilados (San Blas),
+  rodaje (San Jorge), peregrinos (Santiago), tuna y estatua viviente (Plaza Mayor), quedada nocturna (Albatros), vecinas al fresco
+  (Judería Vieja), periodistas (Audiencia) y voluntarios (Conquistadores). Salen en el mapa, en *Gente y sucesos*, con sus horas.
+- Se habla con `F` y se contesta con `1`–`4` o el ratón. Hay encargos con marca en el suelo, preguntas sobre Cáceres, regalos que se
+  llevan de un rincón a otro (manta, queso) y 22 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
+- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
+  `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
+- Esa gente se descuenta de los vecinos, y el decorado se recoge fuera de hora cuando el jugador está lejos. No cuesta fotogramas:
+  13,3 ms de mediana a 1080p y p99 de 19,9 ms en recorrido, igual que antes.
+- `__cta.corner('obra', 'hallazgo')` empieza un incidente; sin segundo dato, los lista.
+
 ### Puertas de las casas
 
 - Las casas están cerradas con llave; las tiendas, abiertas. Con `F` se fuerza la cerradura
@@ -329,8 +343,9 @@ ortográfica) ya no existe.
   saludar enseña el plan, y si algo los interrumpe lo retoman. Quedan con amigos, y a veces vuelven a casa a por lo olvidado.
 - Se fijan en el jugador si los sigue, los mira fijo o les corta el paso; reaccionan según carácter y confianza.
 - Los portales de los bloques son casas (`src/world/portals.ts`): abren con llave, entran y salen. Una puerta sin camino se descarta.
-- Perros (`src/game/dogs.ts`, `src/render/dogFigure.ts`): seis castas, con patas que pisan el suelo. Van de la
-  correa al lado del dueño, lo rodean, olisquean, se sientan y esperan a la puerta de las tiendas.
+- Perros (`src/game/dogs.ts`, `src/render/dogFigure.ts`): 16 razas y 19 capas (`BREEDS`), con patas que pisan el suelo. Van de la
+  correa al lado del dueño, lo rodean, olisquean y esperan a la puerta de las tiendas. Con el dueño sentado se echan delante o
+  al lado del banco, nunca detrás. Se pueden acariciar (`F`).
 - Sucesos nuevos en `scenes.ts`: la compra por el suelo, el perro que se suelta (se les puede ayudar), un mareo,
   un reencuentro, una pedida de mano y quien se deja las llaves.
 - A quien queda fuera de cuadro no se le mueven los huesos (`NpcView.sync`): de 1,2 a 0,7 ms en la Plaza Mayor.
@@ -450,7 +465,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-276 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+313 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

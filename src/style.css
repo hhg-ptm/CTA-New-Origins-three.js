@@ -105,6 +105,33 @@ kbd {
 .pick-needle { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(20, 18, 20, 0.8); }
 .pick.jam .pick-track { background: var(--tile); }
 
+.map-place em { display: block; font-size: 13px; font-style: normal; color: var(--dim); }
+.hud-task { position: absolute; left: 50%; top: 24px; display: grid; gap: 7px; width: 420px; margin-left: -210px; font: 600 19px/1.25 var(--display); text-align: center; text-shadow: var(--shade); }
+.hud-task .hud-life { width: 220px; margin: 0 auto; }
+.hud-task i { background: var(--lamp); }
+.hud-task.late i { background: var(--tile); }
+
+.talk { position: absolute; left: 50%; bottom: 74px; width: min(600px, 92vw); padding: 16px 20px 14px; transform: translateX(-50%); pointer-events: auto; background: rgba(27, 26, 29, 0.9); border-radius: 8px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); }
+.talk header { display: flex; align-items: baseline; gap: 10px; padding-right: 84px; font-family: var(--display); }
+.talk header b { font-size: 21px; color: var(--lamp); }
+.talk header span { font-size: 16px; color: var(--dim); }
+.talk p { margin: 7px 0 13px; font-size: 17px; line-height: 1.45; text-wrap: pretty; }
+.talk.fresh p, .talk.fresh .talk-replies { animation: speak 0.22s ease-out; }
+@keyframes speak { from { opacity: 0; transform: translateY(5px); } }
+.talk-replies { display: grid; gap: 5px; }
+.talk-reply { display: flex; align-items: center; gap: 11px; padding: 7px 10px; font: 600 16px/1.3 var(--text); text-align: left; background: rgba(243, 236, 221, 0.07); border: 0; border-radius: 5px; }
+.talk-reply:hover { background: rgba(231, 170, 69, 0.24); }
+.talk-reply span { flex: 1; }
+.talk-reply small { font: 600 16px/1 var(--display); color: var(--lamp); }
+.talk-reply.short { color: var(--dim); }
+.talk-reply.short small { color: #f08a70; }
+.talk-close { position: absolute; top: 12px; right: 14px; display: flex; align-items: center; gap: 7px; padding: 3px; font-size: 14px; color: var(--dim); background: none; border: 0; }
+.talk-close:hover { color: var(--lime); }
+.photo-flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.photo-flash.on { animation: shot 0.5s ease-out; }
+@keyframes shot { from { opacity: 0.85; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .photo-flash.on, .talk.fresh p, .talk.fresh .talk-replies { animation: none; } }
+
 .debug { position: absolute; top: 24px; left: 50%; padding: 6px 12px; transform: translateX(-50%); font: 12px/1.5 "Cascadia Mono", Consolas, monospace; color: var(--lime); background: rgba(20, 18, 20, 0.78); border-radius: 4px; white-space: pre; }
 
 /* ----------------------------------------------------------------- tienda */

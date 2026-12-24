@@ -1,11 +1,13 @@
 import { Scenes } from './scenes';
+import { Corners, type CornerDef, type CornerHooks } from './corners';
+import { roleOf } from './roles';
 import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
 import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
 import { moodOf } from './moods';
 import { stopAnswer, stopLine, stopTalk, type StopNews } from './stopTalk';
 import { FIRST_BUS, inService, LAST_BUS } from './timetable';
-import { JOBS, onShift, personOf, serviceOf, SERVICES, traitsOf, workerId, type Person, type Service, type Traits } from './persona';
+import { JOBS, onShift, personOf, serviceOf, SERVICES, tradeOf, traitsOf, workerId, type Person, type Service, type Traits } from './persona';
 import { bondOf, errandOf, hauntOf, inTown, isOut, lifeOf, NATURES, passing, portrait, smallTalk, thought, TOWN, type Bond, type Life, type Memory } from './life';
 import { isOpen } from './hours';
 import { appeal, grow, newNeeds, newPlan, NOTICED, PLAN_IDS, suits, type Needs, type Plan, type PlanId, type Step } from './agenda';
@@ -90,7 +92,7 @@ export interface Garage {
 
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
-  | 'seek' | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
+  | 'corner' | 'seek' | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
   | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold';
 
 /** Actos que un susto menor no interrumpe. */
@@ -99,7 +101,7 @@ const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
 /** Segundos que un vecino deja el coche aparcado antes de ir a por él pase lo que pase. */
 const CAR_PATIENCE = 130;
-const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care', 'hop', 'seek']);
+const ROUTINE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'stay', 'phone', 'meet', 'chat', 'follow', 'scene', 'gather', 'board', 'care', 'hop', 'seek', 'corner']);
 
 /** Sitio y lo que ese oficio hace en él, si se sale de lo común. */
 function activity(person: Person, kind: SpotKind): Activity {
@@ -340,6 +342,8 @@ export class Crowd {
   town: { x0: number; z0: number; x1: number; z1: number } | null = null;
   /** Sucesos propios de cada hora. */
   readonly scenes: Scenes;
+  /** Rincones con gente propia; vacío si la zona no tiene. */
+  corners: Corners;
   private heist: Heist | null = null;
   private nextHeist = 55;
   private readonly tills = new Map<NpcAgent, Till>();
@@ -353,6 +357,7 @@ export class Crowd {
     seed = 5,
   ) {
     this.rnd = mulberry32(seed);
+    this.corners = new Corners([], this.cornerHooks);
     this.scenes = new Scenes({
       minds: this.minds,
       places: () => this.places,
@@ -377,6 +382,39 @@ export class Crowd {
       hearsay: (text) => this.hearsay(text),
       cheer: (m, by) => this.cheer(m, by),
     }, seed);
+  }
+
+  /** Prepara los rincones de la zona; `known` son los que ya se han visitado. */
+  setCorners(defs: readonly CornerDef[], known: readonly string[] = []): void {
+    this.corners = new Corners(defs, this.cornerHooks, 11, known);
+  }
+
+  private readonly cornerHooks: CornerHooks = {
+    mindOf: (who) => this.roles.get(who) ?? null,
+    enrol: (who, at, p, afoot) => this.enrol(who, at, p, afoot),
+    walk: (m, to, speed, step, near) => this.walk(m, to, speed, step, near),
+    leave: (m) => {
+      this.start(m, 'stroll', 60);
+      m.target = this.around(m, 34);
+    },
+    playerSays: (text) => { this.playerSay = { text, left: 1.4 + text.length * 0.04, loud: false }; },
+    hearsay: (text) => this.hearsay(text),
+  };
+  /** Gente de los rincones que está en la calle. */
+  private readonly roles = new Map<number, Mind>();
+
+  private enrol(who: number, at: Vec2, p: Presence, afoot: boolean): boolean {
+    if (this.gone.has(who)) return false;
+    const from = afoot ? this.entry(p, false) : at;
+    if (!from) return false;
+    const a = this.npcs.spawn(this.nextId, [{ x: from.x, z: from.z }], 0, 1.4, 'civilian');
+    this.nextId += 1;
+    a.resident = true;
+    a.who = who;
+    const m = this.mind(a);
+    this.roles.set(who, m);
+    this.start(m, 'corner', 1e9);
+    return true;
   }
 
   /** Delito del jugador que se comenta en la calle. */
@@ -417,6 +455,8 @@ export class Crowd {
     const opening = !this.lastCount;
     this.lastCount = { x: p.x, z: p.z };
     this.clearFar(p);
+    // La gente de los rincones ocupa el sitio de otros vecinos: el gasto es el mismo.
+    count = Math.max(24, count - this.corners.crew);
     if (this.places.strolls.length === 0) return;
     this.staff(p);
     const residents = this.npcs.agents.filter((a) => a.resident && !serviceOf(a.who ?? 0));
@@ -477,6 +517,7 @@ export class Crowd {
 
   private erase(m: Mind): void {
     const a = m.self;
+    if (a.who !== undefined && this.roles.get(a.who) === m) this.roles.delete(a.who);
     this.release(m);
     this.remember(m);
     for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
@@ -496,10 +537,8 @@ export class Crowd {
     for (const m of crew) {
       const a = m.self;
       const far = gap(a, p);
-      if (m.mustCall || !(far > KEEP_M || (far > 28 && !onShift(m.person.service!, p.hour)) || !a.alive && far > 28)) continue;
-      this.release(m);
-      this.minds.delete(a);
-      this.npcs.remove(a);
+      if (m.mustCall || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m, p.hour) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
+      this.erase(m);
       crew.splice(crew.indexOf(m), 1);
       break;
     }
@@ -539,6 +578,7 @@ export class Crowd {
           return work(`${q.def.x}:${q.def.z}:${i}`, { x: q.def.x + Math.sin(a) * 0.95, z: q.def.z + Math.cos(a) * 0.95 }, a + Math.PI);
         })).filter((s) => !this.grid.blocked(s));
       case 'conductor':
+      case 'propio':
         return [];
     }
   }
@@ -625,7 +665,7 @@ export class Crowd {
   /** Se va de la calle: guarda lo que ha vivido con el jugador por si vuelve. */
   private remember(m: Mind): void {
     const { who } = m.self;
-    if (who === undefined || !inTown(who)) return;
+    if (who === undefined || !(inTown(who) || this.roles.has(who) || roleOf(who))) return;
     if (m.health <= 0 || !m.self.alive) {
       this.gone.add(who);
       this.memories.delete(who);
@@ -654,7 +694,7 @@ export class Crowd {
   /** Ficha de quien se ha presentado: cuanto más trato, más se sabe. */
   portrait(a: NpcAgent): string | null {
     const m = this.minds.get(a);
-    return m?.met ? portrait(a.who ?? a.id, m.told) : null;
+    return m?.met && m.person.service !== 'propio' ? portrait(a.who ?? a.id, m.told) : null;
   }
 
   /** Lo que se ve que está haciendo, en pocas palabras. */
@@ -662,7 +702,7 @@ export class Crowd {
     const m = this.minds.get(a);
     if (!m) return null;
     const mate = m.talk ? (m.talk.a === m ? m.talk.b : m.talk.a) : m.friend;
-    if (m.person.service) return `trabajando: ${SERVICES[m.person.service].title[m.person.female ? 1 : 0]}`;
+    if (m.person.service) return `${m.person.service === 'propio' ? '' : 'trabajando: '}${tradeOf(a0(m), m.person).title}`;
     if (m.talk) return m.talk.quarrel ? 'discutiendo' : `charlando${mate?.met ? ` con ${mate.person.name}` : ''}`;
     if (m.act === 'seek') return m.sought?.met ? `buscando a ${m.sought.person.name}` : 'buscando a alguien';
     // De camino se le nota a qué va.
@@ -1436,7 +1476,7 @@ export class Crowd {
 
   /** Se queda parado mirando a un punto mientras contesta. */
   private pause(m: Mind, toward: Vec2, seconds: number, gesture?: Gesture): void {
-    if ((m.act === 'stay' || m.act === 'gather') && m.landed) {
+    if ((m.act === 'stay' || m.act === 'gather' || m.act === 'corner') && m.landed) {
       // Sentado o apoyado no se levanta: contesta desde ahí.
       m.self.gesture = gesture;
       m.fidget = seconds;
@@ -1462,8 +1502,7 @@ export class Crowd {
       } else {
         // Con confianza se presenta y después cuenta lo suyo, por entregas; al acabar, cosas del oficio.
         const { name, job, female } = m.person;
-        const { lines, title } = m.person.service ? SERVICES[m.person.service] : JOBS[job];
-        const own = title[female ? 1 : 0];
+        const { lines, title: own } = tradeOf(a0(m), m.person);
         const { meets } = NATURES[m.life.nature];
         const { told } = m.life.story;
         if (!m.met) this.tell(m, `Soy ${name}, ${job === 'vecino' ? own : `${female ? 'la' : 'el'} ${own}`}. ${m.person.service ? '' : meets[(a0(m) + job.length) % meets.length]!}`.trim());
@@ -1606,6 +1645,7 @@ export class Crowd {
     if (this.news.length > 0) this.news = this.news.filter((n) => (n.age += dt) < 260);
     this.anyDown = this.npcs.agents.some((a) => a.active && (!a.alive || a.down > 0));
     this.plot(dt, p);
+    this.corners.update(dt, p);
     this.scenes.update(dt, p, (p.wanted ?? 0) === 0 && this.calm > 30 && !this.heist);
     for (const a of [...this.npcs.agents]) {
       if (a.role === 'police' || a.temporary) continue;
@@ -1661,6 +1701,8 @@ export class Crowd {
   /** Otra persona ocupa el sitio de quien murió: carácter nuevo y sin recuerdos. */
   private reborn(m: Mind, p: Presence | null = null): void {
     this.remember(m);
+    // Quien ocupa el sitio de alguien de un rincón ya es otro vecino.
+    if (m.self.who !== undefined && this.roles.get(m.self.who) === m) this.roles.delete(m.self.who);
     m.self.who = this.newcomer(p);
     const life = lifeOf(m.self.who);
     Object.assign(m, { person: personOf(m.self.who), pack: citizenLook(m.self.who!).backpack !== undefined, packing: 0, traits: traitsOf(m.self.who), ...this.memoryOf(m.self.who), life, humor: NATURES[life.nature].humor, errands: null, needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
@@ -1936,6 +1978,9 @@ export class Crowd {
         return;
       case 'gather':
         this.takePart(m, p, dt);
+        return;
+      case 'corner':
+        this.corners.perform(m, p, dt);
         return;
       case 'board':
         this.boardCar(m, dt);
@@ -2612,6 +2657,10 @@ export class Crowd {
       m.errand = false;
       if (car && !this.garage?.owned(car)) m.self.car = undefined;
     }
+    if (m.person.service === 'propio' && this.corners.onDuty(m, p.hour)) {
+      this.start(m, 'corner', 1e9);
+      return;
+    }
     if (m.person.service) {
       this.serve(m, m.person.service, p);
       return;
@@ -3125,7 +3174,7 @@ export class Crowd {
   /** De vez en cuando comenta algo de lo suyo. */
   private mutter(m: Mind, chance: number): void {
     if (m.hush > 0 || m.talk || this.rnd() > chance) return;
-    const { lines } = m.person.service ? SERVICES[m.person.service] : JOBS[m.person.job];
+    const { lines } = tradeOf(a0(m), m.person);
     let text = this.fresh(lines);
     if (!m.person.service && this.rnd() < 0.72) {
       text = thought(a0(m), this.hour, m.humor, this.rnd);

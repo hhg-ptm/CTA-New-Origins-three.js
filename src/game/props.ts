@@ -1,24 +1,27 @@
 import * as THREE from 'three';
 import type { Gesture } from '../core/gesture';
 import type { Materials } from '../render/materials';
+import { boardTexture } from '../render/board';
 import { guitarBody, guitarStrap } from '../render/sewn';
 
-export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'cloth';
+export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'cloth' | 'sign' | 'megaphone' | 'camera' | 'mic' | 'sack';
 
 /** Objeto que pide cada gesto. */
 export const GESTURE_PROP: Partial<Record<Gesture, PropName>> = {
   phone: 'phone', call: 'phone', film: 'phone', read: 'paper', drink: 'cup', sweep: 'broom', cane: 'cane',
   guitar: 'guitar', umbrella: 'umbrella', wipe: 'cloth',
+  sign: 'sign', megaphone: 'megaphone', camera: 'camera', mic: 'mic', haul: 'sack',
 };
 /** Objetos que aparecen y desaparecen con el gesto. */
-export const GESTURE_PROPS: readonly PropName[] = ['phone', 'paper', 'cup', 'broom', 'guitar', 'cloth'];
+export const GESTURE_PROPS: readonly PropName[] = ['phone', 'paper', 'cup', 'broom', 'guitar', 'cloth', 'sign', 'megaphone', 'camera', 'mic', 'sack'];
 
 interface PropDef {
   bone: string;
   /** Sitio en el modelo en reposo, que mira a −Z. */
   at: readonly [number, number, number];
   turn?: readonly [number, number, number];
-  build(mats: Materials): THREE.Object3D;
+  /** `text` es lo que lleva escrito, si lleva algo. */
+  build(mats: Materials, text?: string): THREE.Object3D;
 }
 
 const PHONE = new THREE.BoxGeometry(0.082, 0.17, 0.014);
@@ -53,7 +56,64 @@ const STRAP = guitarStrap();
 const CANOPY = new THREE.ConeGeometry(0.09, 0.62, 9);
 const RAG = new THREE.BoxGeometry(0.15, 0.03, 0.12);
 
+const POLE = new THREE.CylinderGeometry(0.014, 0.014, 1.5, 6);
+const PLACARD = new THREE.BoxGeometry(0.72, 0.5, 0.012);
+const HORN = new THREE.CylinderGeometry(0.035, 0.11, 0.26, 16, 1, true).rotateX(-Math.PI / 2);
+const MOUTHPIECE = new THREE.CylinderGeometry(0.04, 0.04, 0.09, 12).rotateX(Math.PI / 2);
+const RIG = new THREE.BoxGeometry(0.13, 0.17, 0.36);
+const LENS = new THREE.CylinderGeometry(0.05, 0.045, 0.16, 14).rotateX(Math.PI / 2);
+const GRIP = new THREE.BoxGeometry(0.03, 0.05, 0.2);
+const WAND = new THREE.CylinderGeometry(0.013, 0.011, 0.19, 8);
+const BALL = new THREE.SphereGeometry(0.03, 12, 9);
+const CUBE = new THREE.BoxGeometry(0.055, 0.045, 0.055);
+const SACK = new THREE.CapsuleGeometry(0.15, 0.42, 5, 12).rotateX(Math.PI / 2).scale(1.05, 0.72, 1);
+
+/** Objetos que lleva también el jugador. */
+export const sackOf = (mats: Materials): THREE.Mesh => mesh(SACK, mats.cloth(0xb9a98a));
+
 const PROPS: Record<PropName, PropDef> = {
+  sign: {
+    bone: 'TorsoPivot', at: [0, 1.52, -0.34], turn: [0.06, 0, 0],
+    build(mats, text = '¡BASTA YA!') {
+      const group = new THREE.Group();
+      const board = new THREE.MeshStandardMaterial({ map: boardTexture(text), color: 0xffffff, roughness: 0.9 });
+      const card = mats.solid(0xe9e4d6, 0.95);
+      const face = new THREE.Mesh(PLACARD, [card, card, card, card, board, board]);
+      face.position.y = 0.72;
+      face.castShadow = true;
+      // La figura mira a −Z: el cartel se lee de frente y por detrás.
+      group.add(mesh(POLE, mats.solid(0xa07c4a, 0.8), 0, 0, 0.014), face);
+      return group;
+    },
+  },
+  megaphone: {
+    bone: 'HeadPivot', at: [0.03, 1.555, -0.2],
+    build(mats) {
+      const group = new THREE.Group();
+      const red = mats.solid(0xc8402f, 0.45).clone();
+      red.side = THREE.DoubleSide;
+      group.add(mesh(HORN, red, 0, 0, -0.17), mesh(MOUTHPIECE, mats.solid(0xe9e6dc, 0.5)));
+      return group;
+    },
+  },
+  camera: {
+    bone: 'TorsoPivot', at: [0.17, 1.63, -0.1],
+    build(mats) {
+      const group = new THREE.Group();
+      const dark = mats.solid(0x1d1f23, 0.45);
+      group.add(mesh(RIG, dark), mesh(LENS, dark, 0, 0.01, -0.25), mesh(GRIP, mats.solid(0x3a3d42, 0.6), 0, 0.12, -0.04), mesh(CUBE, mats.solid(0xb7362b, 0.4), 0.05, 0.1, 0.12));
+      return group;
+    },
+  },
+  mic: {
+    bone: 'ElbowRight', at: [0.222, 0.71, -0.06], turn: [-Math.PI / 2 + 0.2, 0, 0],
+    build(mats) {
+      const group = new THREE.Group();
+      group.add(mesh(WAND, mats.solid(0x202226, 0.4)), mesh(BALL, mats.solid(0x2c2f35, 0.95), 0, 0.12, 0), mesh(CUBE, mats.solid(0x2f7fae, 0.5), 0, 0.065, 0));
+      return group;
+    },
+  },
+  sack: { bone: 'TorsoPivot', at: [0.2, 1.6, 0.02], turn: [0.1, 0.15, 0], build: sackOf },
   phone: { bone: 'ElbowRight', at: [0.222, 0.725, -0.045], build: (mats) => mesh(PHONE, mats.solid(0x16181c, 0.35)) },
   cup: { bone: 'ElbowRight', at: [0.222, 0.75, -0.06], turn: [-1.4, 0, 0], build: (mats) => mesh(CUP, mats.solid(0xe9e2d2, 0.7)) },
   paper: {
@@ -139,7 +199,7 @@ const PROPS: Record<PropName, PropDef> = {
 export class Carried {
   private readonly made = new Map<PropName, THREE.Object3D>();
 
-  constructor(private readonly body: THREE.Object3D, private readonly mats: Materials) {}
+  constructor(private readonly body: THREE.Object3D, private readonly mats: Materials, private readonly text?: string) {}
 
   show(name: PropName, visible: boolean): void {
     let prop = this.made.get(name);
@@ -159,7 +219,7 @@ export class Carried {
     const bone = this.body.getObjectByName(def.bone);
     const anchor = this.anchors.get(def.bone);
     if (!bone || !anchor) return null;
-    const prop = def.build(this.mats);
+    const prop = def.build(this.mats, this.text);
     const place = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...(def.turn ?? [0, 0, 0]))).setPosition(...def.at);
     place.premultiply(anchor);
     place.decompose(prop.position, prop.quaternion, prop.scale);

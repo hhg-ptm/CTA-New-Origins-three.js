@@ -17,6 +17,8 @@ import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LocalDef, WallDef } f
 export interface Solid {
   poly: readonly Vec2[];
   top: number;
+  /** Rincón al que pertenece, si se recoge fuera de su horario. */
+  of?: string;
 }
 
 /** Columnas de huecos de una fachada maciza; van repartidas por igual. */

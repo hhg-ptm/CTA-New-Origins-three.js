@@ -1,5 +1,6 @@
 import { mulberry32 } from '../core/rng';
 import { personOf, type Service } from '../game/persona';
+import { roleOf } from '../game/roles';
 import type { Outfit, Pattern } from './outfit';
 import type { Build, Face } from './physique';
 
@@ -47,6 +48,8 @@ function uniform(look: Look, service: Service, pick: <T>(list: readonly T[]) => 
       break;
     case 'conductor':
       Object.assign(look, { shirt: 0xa9c0d6, vest: 0x26364f, pants: 0x232a38 });
+      break;
+    case 'propio':
   }
 }
 
@@ -123,6 +126,16 @@ export function citizenLook(who: number): Look {
     if (chance(0.6)) look.hat = pick(HATS);
     else look.beanie = pick(HATS);
   };
+  const role = roleOf(who);
+  if (role) {
+    if (elder) cover(0);
+    dress();
+    // Lo suyo manda: una camisa quita la chaqueta que hubiera salido.
+    if (role.look.shirt !== undefined) Object.assign(look, { jacket: undefined, pattern: undefined, vest: undefined });
+    if (role.look.jacket !== undefined) Object.assign(look, { pattern: undefined, vest: undefined });
+    Object.assign(look, role.look);
+    return look;
+  }
   if (service) {
     uniform(look, service, pick, chance);
     return look;

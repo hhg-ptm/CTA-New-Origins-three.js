@@ -21,6 +21,7 @@ import { moodShown } from './moods';
 import { Rucksack } from './rucksack';
 import type { NpcAgent } from './npc';
 import { traitsOf } from './persona';
+import { roleOf } from './roles';
 
 const BAR_BACK = new THREE.BoxGeometry(0.48, 0.07, 0.045);
 const BAR_FILL = new THREE.BoxGeometry(0.44, 0.045, 0.05);
@@ -53,7 +54,7 @@ const FRONT = new THREE.Vector3();
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'flourish', 'drum', 'statue', 'stall']);
 
 /** Gestos con la vista en las manos. */
 const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
@@ -172,7 +173,7 @@ export class NpcView {
     visual.body = body;
     visual.root.add(body);
     if (agent.role === 'police') this.arm(visual, body);
-    else visual.carried = new Carried(body, this.mats).measure();
+    else visual.carried = new Carried(body, this.mats, roleOf(agent.who ?? agent.id)?.slogan).measure();
   }
 
   /** Mezcla el gesto con la postura de andar o estar quieto y gira la cabeza. */
@@ -187,7 +188,9 @@ export class NpcView {
     if (visual.carried) {
       const { name, weight } = visual.gesture;
       const held = name && weight > 0.35 && !visual.pack?.busy ? GESTURE_PROP[name] : undefined;
-      for (const prop of GESTURE_PROPS) visual.carried.show(prop, held === prop);
+      // Un cartel no se suelta para saludar.
+      const kept = visual.base.name && visual.base.weight > 0.5 && (!held || visual.base.name === 'sign') ? GESTURE_PROP[visual.base.name] : undefined;
+      for (const prop of GESTURE_PROPS) visual.carried.show(prop, held === prop || (kept === prop && (agent.alive || prop !== 'sign')));
       visual.carried.show('cane', visual.base.name === 'cane' && visual.base.weight > 0.5 && !held);
       visual.carried.show('umbrella', visual.base.name === 'umbrella' && visual.base.weight > 0.5 && !held);
       visual.carried.show('bag', agent.bag === true && visual.fall === 0 && !agent.base && !(name && BOTH_HANDS.has(name)));
