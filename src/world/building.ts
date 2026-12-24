@@ -5,7 +5,9 @@ import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import { furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
-import { DOOR_WIDTH, doorOf, isShop, SHOP_LOOK, SHOP_PLAN, shopWindows, type ShopKind, type ShopLook, type StairPlan } from './shops';
+import type { ShopFit } from './shopPlan';
+import { dressFront, frontSolids, wallCladding } from './shopFront';
+import { DOOR_WIDTH, doorOf, isShop, lookOf, planOf, shopWindows, type ShopKind, type ShopLook, type StairPlan } from './shops';
 import { bladeSign, facadeSign } from './signage';
 
 /**
@@ -43,6 +45,8 @@ export interface BuildingDef {
   plinth?: number;
   /** Tipo de local: cambia el letrero y el amueblado de la planta baja. */
   kind?: BuildingKind;
+  /** Planta, muebles y fachada propios de este comercio. */
+  fit?: ShopFit;
   /** Local en los bajos de un bloque: sin tejado propio. */
   under?: boolean;
   /** Nombre visible del local (p. ej. «Armería»). */
@@ -219,9 +223,9 @@ export class Building {
     this.Z1 = def.z0 + def.d;
 
     this.baseY = def.y ?? 0;
-    this.look = isShop(def.kind) ? SHOP_LOOK[def.kind] : null;
+    this.look = lookOf(def);
     this.locked = !this.look;
-    this.doorA = this.X0 + doorOf(def.kind);
+    this.doorA = this.X0 + doorOf(def);
     this.door = this.doorstep(0);
 
     this.root.name = `house-${def.id}`;
@@ -234,7 +238,7 @@ export class Building {
     this.roof.name = `house-${def.id}-roof`;
     this.ghostOutline.name = `house-${def.id}-ghost`;
 
-    for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, isShop(def.kind) ? SHOP_PLAN[def.kind].stair : HOUSE_STAIR));
+    for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, isShop(def.kind) ? planOf(def).stair : HOUSE_STAIR));
     for (let floor = 0; floor < def.floors; floor += 1) this.colliders.push(this.buildColliders(floor));
     this.floors = this.blankFloors();
     if (!def.under) this.buildRoof();
@@ -311,7 +315,7 @@ export class Building {
     mergeStatic(furniture, this.mats.paintwork);
     // Los carteles van con la fachada cerrada: al entrar los llevan los paños que se cortan.
     const decor = new THREE.Group();
-    decor.add(...hung);
+    for (const item of hung) decor.add(item);
     bakeMetricUv(decor);
     mergeStatic(decor, this.mats.paintwork);
     this.closed.add(decor);
@@ -550,7 +554,7 @@ export class Building {
     const { w, d, kind } = this.def;
     const frontZ = this.def.doorSide === 'zmax' ? this.Z1 : this.Z0;
     const backZ = this.def.doorSide === 'zmax' ? this.Z0 : this.Z1;
-    const plan = isShop(kind) ? SHOP_PLAN[kind] : null;
+    const plan = isShop(kind) ? planOf(this.def) : null;
     const shop = floor === 0 ? plan : null;
     const sideWinA = this.Z0 + d * 0.45;
     // Los costados del local, casi ciegos: dejan sitio a las estanterías.
@@ -558,7 +562,7 @@ export class Building {
     const front: Opening[] = [];
     if (floor === 0) front.push({ a: this.doorA, b: this.doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' });
     if (shop && isShop(kind)) {
-      for (const { a, b } of shopWindows(kind, w)) front.push({ a: this.X0 + a, b: this.X0 + b, y0: 0.5, y1: DOOR_TOP, kind: 'window' });
+      for (const { a, b } of shopWindows(this.def)) front.push({ a: this.X0 + a, b: this.X0 + b, y0: this.def.fit?.front.sill ?? 0.5, y1: DOOR_TOP, kind: 'window' });
     } else if (plan) {
       // Encima del local, ventanas: así cabe el rótulo.
       for (const at of plan.upper) front.push({ a: this.X0 + w * at - 0.5, b: this.X0 + w * at + 0.5, y0: SILL, y1: DOOR_TOP, kind: 'window' });
@@ -590,7 +594,7 @@ export class Building {
     const door = (a: number): Opening => ({ a, b: a + 1.1, y0: 0, y1: DOOR_TOP, kind: 'door' });
     const split = this.splitAt(floor);
     if (isShop(kind)) {
-      const { wall, stair } = SHOP_PLAN[kind];
+      const { wall, stair } = planOf(this.def);
       if (floor === 0) {
         if (!wall) return [];
         const [origin, across] = wall.axis === 'x' ? [this.X0, this.Z0] : [this.Z0, this.X0];
@@ -616,7 +620,7 @@ export class Building {
     const split = this.splitAt(floor);
     let rooms: AbRect[];
     if (isShop(kind)) {
-      const { wall } = SHOP_PLAN[kind].stair;
+      const { wall } = planOf(this.def).stair;
       rooms = floor === 0 ? [whole]
         : wall === 'north' ? [{ ...whole, z0: this.Z0 + HALL + pad }]
           : wall === 'west' ? [{ ...whole, x0: this.X0 + HALL + pad }] : [{ ...whole, x1: this.X1 - HALL - pad }];
@@ -766,8 +770,10 @@ export class Building {
 
     const outer = side * (WALL_THICK / 2 + SKIN / 2);
     const [oa, ob] = run.axis === 'x' ? grow(FACE) : [ia - 0.14 * Number(ia !== a), ib + 0.14 * Number(ib !== b)];
-    box(this.mats.plasterTinted(this.def.tint), oa, ob, outer, SKIN);
     const face = side * FACE;
+    const front = this.def.fit?.front;
+    const street = front && run.axis === 'x' && side > 0 && base < 0.1;
+    box(street ? wallCladding(this.mats, front, parent, { a: oa, b: ob, y0, y1, face: run.fixed + face }) : this.mats.plasterTinted(this.def.tint), oa, ob, outer, SKIN);
     // Zócalo de granito y una imposta que marca cada forjado.
     if (low && base < 0.1) box(this.mats.surface('ashlar'), oa, ob, face + side * 0.015, 0.07);
     if (y1 > base + FLOOR_M - 0.01) {
@@ -783,7 +789,8 @@ export class Building {
     const mid = opening.y0 + h / 2;
     const side = run.inner ? 1 : this.outward(run);
     const group = new THREE.Group();
-    const joinery = this.mats.timber(JOINERY[this.def.id % JOINERY.length]!);
+    const { front } = this.def.fit ?? {};
+    const joinery = this.mats.timber(front?.joinery ?? JOINERY[this.def.id % JOINERY.length]!);
     /** `off` a lo largo del muro; `out` desde su eje hacia la calle. */
     const bar = (mat: THREE.Material, off: number, y: number, w: number, height: number, depth: number, out: number, parent: THREE.Object3D = group): THREE.Mesh => {
       const mesh = new THREE.Mesh(
@@ -803,9 +810,12 @@ export class Building {
     let leaf: THREE.Group | null = null;
     if (opening.kind === 'window' && shopfront) {
       // Luna de escaparate: marco y un montante cada metro largo.
-      const panes = Math.max(1, Math.round(len / 1.3));
+      const glass = front?.glass ?? 'wide';
+      const panes = Math.max(1, Math.round(len / { wide: 1.3, small: 0.42, tall: 0.55, plate: 99 }[glass]));
       for (const s of [-1, 1]) bar(joinery, 0, mid + s * (h / 2 - 0.035), len, 0.07, 0.12, 0.05);
-      for (let i = 0; i <= panes; i += 1) bar(joinery, (-len / 2 + 0.035) + ((len - 0.07) * i) / panes, mid, 0.07, h, 0.12, 0.05);
+      for (let i = 0; i <= panes; i += 1) bar(joinery, (-len / 2 + 0.035) + ((len - 0.07) * i) / panes, mid, glass === 'small' && i > 0 && i < panes ? 0.035 : 0.07, h, glass === 'small' ? 0.08 : 0.12, 0.05);
+      if (glass === 'small') for (let i = 1; i < Math.round(h / 0.42); i += 1) bar(joinery, 0, opening.y0 + (h * i) / Math.round(h / 0.42), len, 0.035, 0.08, 0.05);
+      if (glass === 'tall') bar(joinery, 0, opening.y1 - 0.42, len, 0.06, 0.12, 0.05);
       bar(this.mats.glass, 0, mid, len - 0.08, h - 0.08, 0.012, 0.05).castShadow = false;
       bar(this.mats.surface('granite'), 0, opening.y0 - 0.02, len, 0.05, 0.34, 0.1);
     } else if (opening.kind === 'window') {
@@ -914,7 +924,8 @@ export class Building {
     const len = opening.b - opening.a;
     const h = opening.y1 - opening.y0;
     const mid = opening.y0 + h / 2;
-    const granite = this.mats.surface('granite');
+    const own = this.def.fit?.front;
+    const granite = own && own.clad.kind === 'timber' ? this.mats.timber(own.joinery) : this.mats.surface('granite');
     const iron = this.mats.solid(0x25272a, 0.55, 0.6);
     const door = opening.kind === 'door';
     const front = run.axis === 'x' && this.outward(run) > 0;
@@ -1144,6 +1155,15 @@ export class Building {
     if (!isShop(kind)) return;
     const parent = (floors[1] ?? floors[0]!).group;
     const wall = this.Z1 + FACE;
+    if (this.def.fit) {
+      // Al entrar desaparece con la fachada: si no, taparía media tienda.
+      const sign = new THREE.Group();
+      dressFront(this.mats, this.def, sign, floors[0]!.group, wall);
+      parent.add(sign);
+      floors[0]!.pieces.push({ object: sign, at: { x: (this.X0 + this.X1) / 2, z: this.Z1 }, out: { x: 0, z: 1 }, half: 0, cut: false });
+      if (this.def.fit.pole) this.buildBarberPole(floors[0]!.group);
+      return;
+    }
     const sign = facadeSign(this.mats, kind, Math.min(4.2, this.def.w - 1.7));
     sign.position.set((this.X0 + this.X1) / 2, 2.83, wall);
     const blade = bladeSign(this.mats, kind);
@@ -1259,6 +1279,7 @@ export class Building {
         else rects.push({ x0: run.fixed - lo, x1: run.fixed + hi, z0: a, z1: b });
       }
     }
+    if (floor === 0 && this.def.fit) rects.push(...frontSolids(this.def, this.Z1 + FACE));
     this.furnish(null, floor);
     rects.push(...this.furnitureColliders[floor]!);
     return rects;

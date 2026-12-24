@@ -58,6 +58,7 @@ export interface NpcAgent {
   seat?: Vehicle | undefined;
   /** Oficio de quien atiende un negocio. */
   trade?: Trade;
+  uniform?: number;
   /** Viaja en autobús: dónde va, en ejes de `seat`. */
   aboard?: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number } | undefined;
   /** Va en el asiento de al lado. */
@@ -170,12 +171,14 @@ export class NpcManager {
     waypoints: Waypoint[];
     floor?: number;
     trade?: Trade;
+    uniform?: number;
   }[]): void {
     for (const agent of this.agents) agent.active = agent.temporary === true || (agent.resident === true && agent.away !== true);
     for (const spawn of spawns) {
       let agent = this.byId.get(spawn.id);
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
       if (spawn.trade) agent.trade = spawn.trade;
+      if (spawn.uniform !== undefined) agent.uniform = spawn.uniform;
       agent.floor = spawn.floor ?? 0;
       agent.active = agent.away !== true;
     }

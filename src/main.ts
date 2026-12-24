@@ -111,7 +111,7 @@ import { ShopUi, type Offer, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
 import { LockUi } from './ui/lockpick';
 import { WeaponWheel, type WheelItem } from './ui/wheel';
-import type { Bay, PickupSpawn } from './world/zone';
+import type { Bay, DealerDef, GarageDef, PickupSpawn } from './world/zone';
 
 const mount = document.getElementById('viewport');
 if (!mount) throw new Error('Falta #viewport en index.html');
@@ -527,12 +527,14 @@ function countFleet(): void {
 }
 
 /** Coches en exposición: uno de cada modelo, con la pinta del que se esté mirando. */
-const displays = world.zone.dealers.flatMap((dealer) => dealer.spots.map((spot, i) => {
-  const car = new Vehicle(spot, CIVIL_KINDS[i % CIVIL_KINDS.length]!);
-  car.tuning = { ...CARS_ON_SALE.find((sale) => sale.kind === car.kind)!.tuning };
+const showrooms = world.zone.dealers.map((dealer) => dealer.spots.map((spot, i) => {
+  const sale = CARS_ON_SALE.find((s) => (dealer.stock ? s.id === dealer.stock[i] : s.kind === CIVIL_KINDS[i % CIVIL_KINDS.length]))!;
+  const car = new Vehicle(spot, sale.kind);
+  car.tuning = { ...sale.tuning };
   car.settle(world);
-  return car;
+  return { car, sale };
 }));
+const displays = showrooms.flat().map((d) => d.car);
 /** Modelos ya cargados, para montar los coches que se compren. */
 const carModels = new Map<CarKind, THREE.Object3D>();
 
@@ -1902,10 +1904,10 @@ player.dress(closet.outfit);
 
 /** Lo que enfoca la cámara mientras se compra. */
 let stageAt: THREE.Vector3 | null = null;
-function stage(at: THREE.Vector3, distance: number, pitch: number): void {
+function stage(at: THREE.Vector3, distance: number, pitch: number, yaw?: number): void {
   stageAt = at;
   const covered = shopUi.root.clientWidth / Math.max(1, window.innerWidth);
-  iso.stage(distance, pitch, covered < 0.8 ? covered : 0);
+  iso.stage(distance, pitch, covered < 0.8 ? covered : 0, yaw);
 }
 function unstage(): void {
   stageAt = null;
@@ -1913,7 +1915,7 @@ function unstage(): void {
 }
 
 /** Ropa y peluquería: el jugador se ve en grande mientras se prueba las cosas. */
-function openMirror(kind: 'clothes' | 'barber'): void {
+function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']): void {
   releaseInput();
   const barber = kind === 'barber';
   if (barber) {
@@ -1922,8 +1924,8 @@ function openMirror(kind: 'clothes' | 'barber'): void {
     closet.show(closet.outfit);
   }
   shopUi.show({
-    name: kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
-    line: kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
+    name: fit ? name! : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
+    line: fit ? fit.greet : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
     money: () => wallet.balance,
     tabs: kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
     live: true, revert: () => closet.show(closet.outfit),
@@ -1940,18 +1942,18 @@ function openMirror(kind: 'clothes' | 'barber'): void {
 }
 
 /** Taller en cuya plaza hay un coche, o a cuyo mecánico se tiene delante. */
-function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: Vehicle | null } | null {
-  for (const { bay, clerk } of world.zone.garages) {
+function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: Vehicle | null; style: GarageDef['style'] } | null {
+  for (const { bay, clerk, style } of world.zone.garages) {
     const mechanic = npcs.agents.find((a) => a.id === clerk);
     const inBay = (car: Vehicle): boolean => Math.hypot(car.x - bay.x, car.z - bay.z) < BAY_REACH;
     if (vehicle.occupied) {
-      if (vehicle.kind !== 'bus' && inBay(vehicle) && Math.abs(vehicle.speed) < 0.35) return { clerk: mechanic, car: vehicle };
-    } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2) return { clerk: mechanic, car: fleet.find((car) => car.kind !== 'bus' && inBay(car) && !traffic.driverOf(car)) ?? null };
+      if (vehicle.kind !== 'bus' && inBay(vehicle) && Math.abs(vehicle.speed) < 0.35) return { clerk: mechanic, car: vehicle, style };
+    } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2) return { clerk: mechanic, car: fleet.find((car) => car.kind !== 'bus' && inBay(car) && !traffic.driverOf(car)) ?? null, style };
   }
   return null;
 }
 
-function openGarage({ clerk, car }: NonNullable<ReturnType<typeof garageAt>>): void {
+function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
   if (!attended(clerk)) return;
   if (!car) {
     notify('«Déjamelo en la marca amarilla y lo miramos.»', 3600);
@@ -1981,30 +1983,35 @@ function openGarage({ clerk, car }: NonNullable<ReturnType<typeof garageAt>>): v
     },
   };
   shopUi.show({
-    name: 'Taller', line: '¿Qué le hacemos? Lo que elijas se ve puesto antes de pagar.', money: () => wallet.balance, tabs: garageTabs(shop, wallet),
+    name: style?.name ?? 'Taller', line: style?.greet ?? '¿Qué le hacemos? Lo que elijas se ve puesto antes de pagar.', money: () => wallet.balance, tabs: garageTabs(shop, wallet),
     live: true, revert: () => car.tune(shop.tuning), onClose: unstage,
   });
   stage(new THREE.Vector3(car.x, car.y + 0.55, car.z), 9.5, 24);
 }
 
+/** Lo que vende un concesionario. */
+const salesOf = ({ stock }: DealerDef): readonly CarOnSale[] => (stock ? stock.map((id) => CARS_ON_SALE.find((s) => s.id === id)!) : CARS_ON_SALE);
+
 /** Concesionario: el vendedor o uno de los coches expuestos (con su posición en la lista). */
-function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: number; deliveries: readonly Bay[] } | null {
+function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: number; dealer: DealerDef; room: (typeof showrooms)[number] } | null {
   if (vehicle.occupied || player.floor !== 0) return null;
-  for (const dealer of world.zone.dealers) {
+  for (const [i, dealer] of world.zone.dealers.entries()) {
+    const room = showrooms[i]!;
     const clerk = npcs.agents.find((a) => a.id === dealer.clerk);
-    if (Math.hypot(dealer.desk.x - px, dealer.desk.z - pz) < 2.2) return { clerk, pick: 0, deliveries: dealer.deliveries };
+    if (Math.hypot(dealer.desk.x - px, dealer.desk.z - pz) < 2.2) return { clerk, pick: 0, dealer, room };
     const away = (d: Vehicle): number => Math.hypot(d.x - px, d.z - pz);
-    const car = displays.reduce<Vehicle | null>((best, d) => (away(d) < (best ? away(best) : 3.7) ? d : best), null);
-    if (car) return { clerk, pick: Math.max(0, CARS_ON_SALE.findIndex((sale) => sale.kind === car.kind)), deliveries: dealer.deliveries };
+    const near = room.reduce<(typeof room)[number] | null>((best, d) => (away(d.car) < (best ? away(best.car) : 3.7) ? d : best), null);
+    if (near) return { clerk, pick: Math.max(0, salesOf(dealer).indexOf(near.sale)), dealer, room };
   }
   return null;
 }
 
-function openDealer({ clerk, pick, deliveries }: NonNullable<ReturnType<typeof dealerAt>>): void {
+function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof dealerAt>>): void {
   if (!attended(clerk)) return;
+  const { deliveries, style } = dealer;
   releaseInput();
   // Los de la exposición se arreglan antes de enseñarlos.
-  for (const car of displays) {
+  for (const { car } of room) {
     if (!cares.has(car)) continue;
     cares.get(car)!.wear?.repair();
     car.detail(false);
@@ -2013,20 +2020,21 @@ function openDealer({ clerk, pick, deliveries }: NonNullable<ReturnType<typeof d
   }
   const freeBay = (): Bay | undefined => deliveries.find((bay) => !fleet.some((car) => Math.hypot(car.x - bay.x, car.z - bay.z) < 4.4));
   const restore = (): void => {
-    for (const car of displays) car.tune(CARS_ON_SALE.find((sale) => sale.kind === car.kind)!.tuning);
+    for (const { car, sale } of room) car.tune(sale.tuning);
   };
   shopUi.show({
-    name: 'Concesionario', line: 'Todos con papeles, seguro y la llave en la mano.', money: () => wallet.balance, live: true, revert: restore, onClose: unstage,
+    name: style?.name ?? 'Concesionario', line: style?.greet ?? 'Todos con papeles, seguro y la llave en la mano.', money: () => wallet.balance, live: true, revert: restore, onClose: unstage,
     tabs: dealerTabs({
+      sales: salesOf(dealer),
       own: () => ownCars,
       full: () => (ownCars.length > deliveries.length ? 'No te caben más coches' : freeBay() ? null : 'No hay hueco para entregarlo'),
       image: (id) => thumbs.get(id),
       preview(sale) {
         restore();
-        const car = displays.find((d) => d.kind === sale.kind);
+        const car = (room.find((d) => d.sale === sale) ?? room.find((d) => d.sale.kind === sale.kind))?.car;
         if (!car) return;
         car.tune(sale.tuning);
-        stage(new THREE.Vector3(car.x, car.y + 0.7, car.z), 8.4, 11); // Por debajo de los banderines.
+        stage(new THREE.Vector3(car.x, car.y + 0.7, car.z), 8.4, 11, Math.PI / 2 - car.heading + 0.25); // De frente y por debajo de los banderines.
       },
       deliver(sale) {
         const bay = freeBay();
@@ -2061,13 +2069,13 @@ function openShop(shop: Building): void {
   if (!isShop(kind)) return;
   if (!attended(npcs.agents.find((a) => a.role === 'clerk' && world.buildingAt(a.x, a.z) === shop))) return;
   if (kind === 'clothes' || kind === 'barber') {
-    openMirror(kind);
+    openMirror(kind, shop.def);
     return;
   }
   releaseInput();
   shopUi.show({
-    name: kind === 'gunshop' ? 'Armería' : kind === 'store' ? 'Ultramarinos' : 'Bar La Cigüeña',
-    line: kind === 'gunshop' ? 'Todo lo que se vende aquí sale con licencia a tu nombre.' : kind === 'store' ? 'Buenas, ¿qué te pongo?' : '¿Qué va a ser?',
+    name: shop.def.fit ? shop.def.name! : kind === 'gunshop' ? 'Armería' : kind === 'store' ? 'Ultramarinos' : 'Bar La Cigüeña',
+    line: shop.def.fit ? shop.def.fit.greet : kind === 'gunshop' ? 'Todo lo que se vende aquí sale con licencia a tu nombre.' : kind === 'store' ? 'Buenas, ¿qué te pongo?' : '¿Qué va a ser?',
     money: () => wallet.balance,
     tabs: kind === 'gunshop' ? [
       { title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
@@ -3008,6 +3016,7 @@ function step(dt: number, now: number): void {
   countFleet();
   for (const car of fleet) updateCarState(car, dt);
   // El coche propio se queda donde se dejó, pero de lejos no se dibuja.
+  for (const car of displays) car.root.visible = Math.hypot(car.x - player.position.x, car.z - player.position.z) < OWN_CAR_M;
   for (const { car } of ownCars) car.root.visible = car.occupied || Math.hypot(car.x - player.position.x, car.z - player.position.z) < OWN_CAR_M;
 
   const px = player.position.x;

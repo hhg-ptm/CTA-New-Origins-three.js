@@ -9,7 +9,7 @@ vi.mock('../render/textures', async () => {
 import { FLOOR_M, PLAYER } from '../config';
 import { Materials } from '../render/materials';
 import { Building, localToWorld, type BuildingDef } from './building';
-import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from './shops';
+import { DOOR_WIDTH, doorOf, isShop, planOf } from './shops';
 import { World } from './world';
 import { PROTOTIPO } from './zones/prototipo';
 
@@ -147,7 +147,7 @@ describe('Building & Furniture', () => {
     for (const shop of shops) {
       const { def } = shop;
       for (const missed of shop.missed) expect(missed, def.name).toEqual([]);
-      const plan = SHOP_PLAN[isShop(def.kind) ? def.kind : 'bar'];
+      const plan = planOf(def);
       // De la puerta al mostrador, y rodeándolo hasta la escalera.
       const free = (x: number, z: number): boolean => {
         const p = localToWorld(def, def.x0 + x, def.z0 + z);
@@ -155,7 +155,7 @@ describe('Building & Furniture', () => {
       };
       const step = 0.1;
       const seen = new Set<string>();
-      const queue: [number, number][] = [[Math.round((doorOf(def.kind) + DOOR_WIDTH / 2) / step), Math.round((def.d - 0.5) / step)]];
+      const queue: [number, number][] = [[Math.round((doorOf(def) + DOOR_WIDTH / 2) / step), Math.round((def.d - 0.5) / step)]];
       while (queue.length > 0) {
         const [i, j] = queue.pop()!;
         const key = `${i},${j}`;

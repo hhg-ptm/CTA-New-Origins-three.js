@@ -4,7 +4,8 @@ import { mulberry32 } from '../core/rng';
 import type { Gesture } from '../core/gesture';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
-import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, lathe } from './kit';
+import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, lathe, dinnerTable } from './kit';
+import type { TableStyle } from './shopPlan';
 import * as fit from './shopfit';
 import type { LocalDef } from './zone';
 
@@ -153,62 +154,16 @@ class Fitter {
   }
 
   /** Mesas pegadas al cristal, con sitio para dos en cada una. */
-  tables(style: Table, z = -0.62): void {
+  tables(style: TableStyle, z = -0.62): void {
     for (const { x, w } of this.windows) {
       const n = Math.max(1, Math.floor(w / 1.72));
       for (let k = 0; k < n; k += 1) {
         const c = x + (k - (n - 1) / 2) * Math.min(1.85, w / n);
-        this.put(c, z, (g) => table(g, this.mats, style, k));
+        this.put(c, z, (g) => dinnerTable(g, this.mats, style, k));
         for (const s of [-1, 1]) this.spots.push({ x: c + s * 0.57, z, dx: -s, dz: 0, sit: true, does: ['talk', 'listen', 'drink', undefined, 'talk', 'phone'] });
       }
     }
   }
-}
-
-interface Table {
-  top: number;
-  chair: number;
-  /** Mantel hasta media pata. */
-  cloth?: boolean;
-  food: 'burger' | 'plate' | 'coffee' | 'pint';
-}
-
-/** Mesa cuadrada con dos sillas enfrentadas y lo que se está tomando. */
-function table(g: THREE.Group, mats: Materials, { top, chair, cloth, food }: Table, seed: number): void {
-  const metal = mats.solid(0x3a3c40, 0.45, 0.5);
-  const seat = mats.solid(chair, 0.6);
-  box(g, 0.07, 0.7, 0.07, 0, 0.36, 0, metal);
-  box(g, 0.42, 0.03, 0.42, 0, 0.02, 0, metal);
-  box(g, 0.72, 0.04, 0.72, 0, 0.74, 0, cloth ? mats.cloth(top) : mats.solid(top, 0.4));
-  if (cloth) for (const [w, d, x, z] of [[0.73, 0.012, 0, 0.36], [0.73, 0.012, 0, -0.36], [0.012, 0.73, 0.36, 0], [0.012, 0.73, -0.36, 0]] as const) box(g, w, 0.24, d, x, 0.63, z, mats.cloth(top));
-  for (const s of [-1, 1]) {
-    const x = s * 0.62;
-    box(g, 0.4, 0.05, 0.4, x, 0.44, 0, seat);
-    box(g, 0.04, 0.4, 0.4, x + s * 0.2, 0.72, 0, seat);
-    for (const dx of [-0.17, 0.17]) for (const z of [-0.17, 0.17]) box(g, 0.03, 0.43, 0.03, x + dx, 0.22, z, metal);
-    const at = s * 0.2;
-    const white = mats.solid(0xf4f1ea, 0.3);
-    if (food === 'burger') {
-      box(g, 0.24, 0.015, 0.34, at, 0.77, 0, mats.solid(0x8a4a2a, 0.5));
-      for (const [r, y, color] of [[0.05, 0.79, 0xd08a3a], [0.054, 0.81, 0x5a2c18], [0.056, 0.825, 0x5f9a3a], [0.05, 0.84, 0xd99546]] as const) lathe(g, mats.solid(color, 0.6), [[0, 0], [r, 0], [r * 0.85, 0.022], [0, 0.026]], at, y - 0.01, -0.07);
-      box(g, 0.07, 0.07, 0.05, at, 0.81, 0.05, mats.solid(0xb8281e, 0.6));
-      for (let i = 0; i < 4; i += 1) box(g, 0.01, 0.07, 0.01, at - 0.022 + i * 0.015, 0.86, 0.05, mats.solid(0xf0c650, 0.6));
-      lathe(g, white, [[0, 0], [0.028, 0], [0.036, 0.13], [0, 0.13]], at, 0.77, 0.13);
-      box(g, 0.006, 0.1, 0.006, at, 0.93, 0.13, mats.solid(0xb8281e, 0.5));
-    } else if (food === 'coffee') {
-      lathe(g, white, [[0, 0], [0.065, 0.005], [0.07, 0.015], [0, 0.012]], at, 0.76, 0.04);
-      lathe(g, white, [[0, 0], [0.025, 0], [0.036, 0.05], [0, 0.045]], at, 0.77, 0.04);
-      if ((seed + s) % 2) lathe(g, mats.solid(0xc88a48, 0.8), [[0, 0], [0.06, 0], [0.05, 0.04], [0, 0.05]], at, 0.765, -0.14);
-    } else if (food === 'pint') {
-      lathe(g, mats.solid(0xe0a232, 0.25), [[0, 0], [0.03, 0], [0.038, 0.13], [0, 0.13]], at, 0.76, 0.06);
-      lathe(g, mats.solid(0xfdf7ea, 0.7), [[0, 0], [0.038, 0], [0.04, 0.025], [0, 0.03]], at, 0.89, 0.06);
-    } else {
-      lathe(g, white, [[0, 0], [0.08, 0], [0.12, 0.018], [0, 0.012]], at, 0.76, 0);
-      lathe(g, mats.solid([0x8a4a2a, 0x6f8a3a, 0xc9793c][(seed + s + 3) % 3]!, 0.7), [[0, 0], [0.07, 0], [0.045, 0.03], [0, 0.035]], at, 0.772, 0);
-      lathe(g, mats.solid(0x7a1f2a, 0.25), [[0, 0], [0.026, 0], [0.03, 0.08], [0, 0.08]], at * 0.8, 0.79, 0.19);
-    }
-  }
-  if (food === 'plate') lathe(g, mats.solid(0x2c3b22, 0.22), [[0, 0], [0.036, 0], [0.038, 0.18], [0.013, 0.24], [0.013, 0.31], [0, 0.31]], 0, 0.76, -0.2);
 }
 
 /** Estante de pared a la calle: baldas claras con género de los colores dados, de `w` metros. */
@@ -479,7 +434,7 @@ FITTINGS.tavern = (f) => dining(f, { top: 0x9a6a40, chair: 0x6a4428, food: 'pint
 FITTINGS.wine = FITTINGS.tavern;
 for (const [kind, colors] of Object.entries({ phone: TOYS, computer: TOYS, optician: [0x2a2c30, 0x8a5a34, 0xb8c0c8], perfume: [0xe8b0c0, 0xf0d890, 0xa8c8d8, 0xc890c0], jewelry: [0xe0c060, 0xd8dce0, 0x3a6a5a], tobacco: [0x8a4a2a, 0xd8c090, 0xb0302a], stationery: [0xe05a3a, 0x3f7ab0, 0xf0c840, 0x5a9a50], music: [0x9a5a2a, 0x1f2024, 0xc08040], gift: [0xc0704a, 0x4a8a8a, 0xe0c080], art: [0xc0405a, 0x3f6a9a, 0xe0b040], tea: [0x5a7a4a, 0xc09050, 0x8a3a2a], press: [0xf0ece0, 0xc0402a, 0x3f6a9a], photo: [0x1f2024, 0x8f9498, 0xc0a050], kiosk: BOTTLES })) FITTINGS[kind] = (f) => goods(f, (g, w) => showcase(g, f.mats, w, colors), colors);
 
-function dining(f: Fitter, style: Table): void {
+function dining(f: Fitter, style: TableStyle): void {
   f.tables(style);
   f.back((g, w) => fit.buildBottles(g, f.mats, w), 0.18);
   f.counter((g, w) => fit.buildCounter(g, f.mats, true, w), ['wipe', 'till', 'talk']);

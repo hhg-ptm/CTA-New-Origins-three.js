@@ -1,3 +1,5 @@
+import { planOfFit, type ShopFit } from './shopPlan';
+
 /** Locales con mostrador. Cada uno con su planta, su género y sus acabados. */
 export type ShopKind = 'gunshop' | 'store' | 'bar' | 'clothes' | 'barber';
 
@@ -74,13 +76,27 @@ export const SHOP_PLAN: Record<ShopKind, ShopPlan> = {
 export const SHOP_REACH = 1.9;
 export const DOOR_WIDTH = 1.2;
 
+/** Lo que hace falta saber de un edificio para conocer su planta. */
+interface Premises {
+  kind?: string;
+  w: number;
+  d: number;
+  fit?: ShopFit;
+}
+
+/** Planta de un comercio: la suya propia o la corriente de su negocio. */
+export const planOf = (def: Premises): ShopPlan => (def.fit ? planOfFit(def.fit, def.w, def.d) : SHOP_PLAN[isShop(def.kind) ? def.kind : 'store']);
+
+/** Acabados de un comercio por dentro; `null` en una vivienda. */
+export const lookOf = (def: Premises): ShopLook | null => (isShop(def.kind) ? def.fit?.look ?? SHOP_LOOK[def.kind] : null);
+
 /** Borde oeste de la puerta de calle. */
-export const doorOf = (kind: string | undefined): number => (isShop(kind) ? SHOP_PLAN[kind].door : 1);
+export const doorOf = (def: Premises): number => (isShop(def.kind) ? def.fit?.door ?? SHOP_PLAN[def.kind].door : 1);
 
 /** Lunas del escaparate: a cada lado de la puerta, donde quepan. */
-export function shopWindows(kind: ShopKind, width: number): { a: number; b: number }[] {
-  const { door } = SHOP_PLAN[kind];
-  return [{ a: 0.5, b: door - 0.55 }, { a: door + DOOR_WIDTH + 0.55, b: width - 0.5 }].filter(({ a, b }) => b - a > 0.8);
+export function shopWindows(def: Premises): { a: number; b: number }[] {
+  const door = doorOf(def);
+  return [{ a: 0.5, b: door - 0.55 }, { a: door + DOOR_WIDTH + 0.55, b: def.w - 0.5 }].filter(({ a, b }) => b - a > 0.8);
 }
 
 /** Radio para recoger un arma del suelo. */

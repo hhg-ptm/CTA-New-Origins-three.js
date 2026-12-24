@@ -38,7 +38,7 @@ describe('Zona y chunks', () => {
 
   it('las puertas quedan a ras de la calle', () => {
     for (const b of world.buildings) {
-      const out = b.root.localToWorld(b.root.position.clone().set(b.def.x0 + doorOf(b.def.kind) + DOOR_WIDTH / 2, 0, b.def.z0 + b.def.d + 0.4));
+      const out = b.root.localToWorld(b.root.position.clone().set(b.def.x0 + doorOf(b.def) + DOOR_WIDTH / 2, 0, b.def.z0 + b.def.d + 0.4));
       expect(Math.abs(world.terrain.heightAt(out.x, out.z) - b.baseY)).toBeLessThan(0.15);
       expect(world.collide(out.x, out.z, 0.24, 0)).toBe(false);
     }

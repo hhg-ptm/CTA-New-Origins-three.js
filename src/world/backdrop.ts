@@ -175,6 +175,7 @@ export function kindsOf(zone: ZoneDef, x0: number, z0: number, cols: number, row
 
 /** Suelo de toda la zona, algo más bajo que el de verdad. En losas, para no dibujar la ciudad entera cada vez. */
 function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THREE.Group {
+  const shops = zone.buildings.filter((b) => b.under);
   const { x0, z0, cell, nx, nz } = terrain.grid;
   const cols = Math.round(((nx - 1) * cell) / CELL);
   const rows = Math.round(((nz - 1) * cell) / CELL);
@@ -192,7 +193,9 @@ function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THRE
       const [x, z] = [x0 + i * CELL, z0 + j * CELL];
       const tone = tones[kinds[k]!]!;
       const light = 0.92 + rnd() * 0.16;
-      position.set([x, terrain.baseHeightAt(x, z) - 0.35, z], k * 3);
+      // Los comercios no tienen acera debajo: que tampoco asome esto por su suelo.
+      const floor = Math.min(...shops.filter((b) => Math.hypot(b.x0 + b.w / 2 - x, b.z0 + b.d / 2 - z) < CELL * 1.5 + Math.hypot(b.w, b.d) / 2).map((b) => (b.y ?? 0) - 0.3));
+      position.set([x, Math.min(floor, terrain.baseHeightAt(x, z) - 0.35), z], k * 3);
       up.set(terrain.baseHeightAt(x - CELL, z) - terrain.baseHeightAt(x + CELL, z), CELL * 2, terrain.baseHeightAt(x, z - CELL) - terrain.baseHeightAt(x, z + CELL)).normalize();
       normal.set([up.x, up.y, up.z], k * 3);
       color.set([tone.r * light, tone.g * light, tone.b * light], k * 3);

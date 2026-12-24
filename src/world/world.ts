@@ -7,7 +7,8 @@ import type { Materials } from '../render/materials';
 import { prepareBoards } from './locals';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
-import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
+import { isShop, planOf, SHOP_REACH } from './shops';
+import { prepareSigns } from './shopFront';
 import { Backdrop } from './backdrop';
 import type { SetPiece } from './setPieces';
 import { Block, type Solid } from './structures';
@@ -105,6 +106,7 @@ export class World implements CollisionWorld {
     this.terrain = new Terrain(zone.terrain, zone.steps);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
+    prepareSigns(zone);
     prepareBoards(zone.blocks.flatMap((b) => b.flats?.locals ?? []));
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
@@ -293,7 +295,7 @@ export class World implements CollisionWorld {
     if (floor !== 0) return null;
     const shop = this.buildingAt(x, z);
     if (!shop || !isShop(shop.def.kind)) return null;
-    const { client } = SHOP_PLAN[shop.def.kind];
+    const { client } = planOf(shop.def);
     const p = worldToLocal(shop.def, x, z);
     return Math.hypot(p.x - shop.def.x0 - client.x, p.z - shop.def.z0 - client.z) <= SHOP_REACH ? shop : null;
   }

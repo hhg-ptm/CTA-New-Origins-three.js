@@ -26,8 +26,7 @@ ortográfica) ya no existe.
 
 ## Qué hay
 
-- El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`: el taller y el
-  concesionario solo están allí.
+- El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.
 - Zona inventada (`src/world/zones/prototipo.ts`) con 3 m de desnivel: placita alta, soportal,
   escalinata, muros de contención y, al sur, una plaza baja con bar, terraza, ultramarinos y
   pista de petanca. Tres calles en circuito, con plazas de aparcamiento. **No es ningún lugar real.**
@@ -242,7 +241,15 @@ ortográfica) ya no existe.
 
 ### Tiendas, taller y concesionario
 
-- Calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
+- Cáceres tiene 20 tiendas, de 29 a 103 m², cada una con su medida, distribución, fachada, colores y saludo
+  según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
+  muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
+  volver a ejecutar `node tools/build_ciudad.mjs`.
+- También dos concesionarios (Catedrático Antonio Silva y Hernán Cortés), cada uno con sus coches, y dos
+  talleres (Tejado del Arco y Abilio Rodríguez Rosillo), en `caceres-campas.ts`. Los sitios son explanadas libres,
+  no negocios reales. Unas pruebas comprueban que todo cabe, que no hay dos iguales y que el coche sale a la calle.
+- `tools/tiendas.js` saca láminas de cualquiera de ellas, por dentro o por fuera.
+- En la zona de pruebas, calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
   estar como antes. Los artículos son listas en `src/game/style.ts` y `src/game/tuning.ts`; un artículo
   nuevo es una línea. Las pantallas están en `src/ui/counters.ts`.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
@@ -477,7 +484,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-320 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+344 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

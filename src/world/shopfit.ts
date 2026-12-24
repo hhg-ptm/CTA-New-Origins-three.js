@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { Materials } from '../render/materials';
 import { signPanel, type ArtSpot } from '../render/signs';
 import type { AbRect, BuildingDef } from './building';
-import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, cushion, lathe } from './kit';
-import { COUNTER_DEPTH, SHOP_PLAN, shopWindows, type ShopKind } from './shops';
+import { box, buildArmchair, buildBookshelf, buildDesk, buildMannequin, buildPlant, buildRug, cushion, lathe } from './kit';
+import { buildPiece, counterFront, houseColors } from './shopPieces';
+import { HEADING, PIECES, spotsOf, type ShopFit } from './shopPlan';
+import { COUNTER_DEPTH, planOf, shopWindows, type ShopKind } from './shops';
 
 /** Coloca un mueble de `w` × `d` centrado en (cx, cz); `false` si no cabe. */
 export type Commit = (
@@ -47,11 +49,16 @@ export function furnishShop(floor: number, kind: ShopKind, mats: Materials, ctx:
     return;
   }
 
-  const plan = SHOP_PLAN[kind].counter;
+  if (def.fit) {
+    furnishFit(def.fit, kind, mats, ctx);
+    return;
+  }
+
+  const plan = planOf(def).counter;
   const sideways = Math.abs(Math.sin(plan.turn)) > 0.5;
   const counter = (build: Build): void => put('mostrador', W + plan.x, N + plan.z, sideways ? COUNTER_DEPTH : plan.w, sideways ? plan.w : COUNTER_DEPTH, build, true, plan.turn);
   // Tarimas de los escaparates, pegadas a las lunas.
-  const windows = shopWindows(kind, def.w).map(({ a, b }) => ({ x: W + (a + b) / 2, w: b - a + 0.2 }));
+  const windows = shopWindows(def).map(({ a, b }) => ({ x: W + (a + b) / 2, w: b - a + 0.2 }));
   const show = (build: (g: THREE.Group, w: number) => void): void => { for (const { x, w } of windows) put('escaparate', x, S - 0.42, w, 0.54, (g) => build(g, w)); };
   /** De espaldas al muro del fondo, mirando a la calle (lo que de por sí mira a +X). */
   const SOUTH = -Math.PI / 2;
@@ -122,6 +129,128 @@ export function furnishShop(floor: number, kind: ShopKind, mats: Materials, ctx:
     put('caja fuerte', E - 0.44, N + 1.7, 0.55, 0.55, (g) => buildSafe(g, mats), true, Math.PI);
     put('cajones', E - 0.38, N + 5.15, 0.5, 0.7, (g) => buildCrate(g, mats, 0.5, 0.5, 0.7, 0x6e4b30));
     show((g, w) => buildCountryWindow(g, mats, w));
+  }
+}
+
+/** Hacia dónde mira de por sí cada mueble corriente; los de `shopPieces.ts`, a +Z. */
+const EAST_FACED: ReadonlySet<string> = new Set(['fruta', 'estantes', 'góndola', 'nevera', 'arcón', 'sacos', 'tele', 'cartel', 'cuerna', 'espejo', 'zapatos', 'perchero', 'espera', 'productos', 'munición', 'vitrina', 'caza', 'banco', 'cajón', 'puf', 'revistas', 'tragaperras']);
+const WEST_FACED: ReadonlySet<string> = new Set(['tocador', 'sillón', 'probador']);
+
+/** Amuebla un comercio con planta propia, teñido con los colores de la casa. */
+function furnishFit(fit: ShopFit, kind: ShopKind, plain: Materials, ctx: ShopContext): void {
+  const { def, room } = ctx;
+  const mats = houseColors(plain, fit.wood, fit.tone);
+  const table = fit.table ?? { top: 0xf2f0ea, chair: fit.tone, food: 'coffee' };
+  const S = def.z0 + def.d;
+  const { counter } = planOf(def);
+  const across = Math.abs(Math.sin(counter.turn)) > 0.5;
+  const put = (name: string, x: number, z: number, long: number, deep: number, turn: number, build: Build, solid = true): void => {
+    const sideways = Math.abs(Math.sin(turn)) > 0.5;
+    if (!ctx.commit(def.x0 + x, def.z0 + z, sideways ? deep : long, sideways ? long : deep, solid, build, room)) ctx.missed.push(name);
+  };
+  if (!ctx.commit(def.x0 + counter.x, def.z0 + counter.z, across ? COUNTER_DEPTH : counter.w, across ? counter.w : COUNTER_DEPTH, true, (g) => {
+    g.rotation.y = counter.turn;
+    const { w } = counter;
+    if (kind === 'gunshop') buildGunCounter(g, mats, w, COUNTER_DEPTH);
+    else if (kind === 'clothes') buildClothesCounter(g, mats, w);
+    else if (kind === 'barber') buildBarberDesk(g, mats, w);
+    else buildCounter(g, mats, kind === 'bar', w);
+    if (kind !== 'gunshop') counterFront(g, mats, fit.clad, w, COUNTER_DEPTH / 2 - 0.015);
+    if (fit.hams) buildHamRail(g, mats, 1.5, -w / 2 + 0.85, 1.98, 5);
+  }, room)) ctx.missed.push('mostrador');
+
+  for (const [i, { piece, x, z, faces, long }] of spotsOf(fit, def.w, def.d).entries()) {
+    const { deep, hung, flat } = PIECES[piece]!;
+    const turn = HEADING[faces] - (EAST_FACED.has(piece) ? Math.PI / 2 : WEST_FACED.has(piece) ? -Math.PI / 2 : piece === 'caja' ? Math.PI : 0);
+    const seed = def.id * 3 + i;
+    if (hung) {
+      const done = ctx.hang(def.x0 + x, def.z0 + z, deep, long, false, (g) => {
+        g.name = piece;
+        g.rotation.y = turn;
+        // Pegado al paramento, que queda algo más allá del borde útil de la sala.
+        if (piece === 'cuadros' || piece === 'toro') g.position.x += faces === 'e' ? -0.05 : 0.05;
+        if (!buildPiece(g, mats, piece, long, seed, table)) buildCommon(g, mats, kind, piece, long, seed);
+      }, room);
+      if (!done) ctx.missed.push(piece);
+      continue;
+    }
+    put(piece, x, z, long, deep, HEADING[faces], (g) => {
+      g.rotation.y = turn;
+      if (!buildPiece(g, mats, piece, long, seed, table)) buildCommon(g, mats, kind, piece, long, seed);
+    }, !flat);
+  }
+
+  if (fit.show === 'none') return;
+  for (const { a, b } of shopWindows(def)) {
+    const w = b - a + 0.1;
+    if (!ctx.commit(def.x0 + (a + b) / 2, S - 0.42, w, 0.54, true, (g) => {
+      if (fit.show === 'country') buildCountryWindow(g, mats, w);
+      else if (fit.show === 'grocery') buildGroceryWindow(g, mats, w);
+      else if (fit.show === 'fashion') buildFashionWindow(g, mats, w);
+      else if (fit.show === 'wine') buildWineWindow(g, mats, w);
+      else for (let x = -w / 2 + 0.3; x < w / 2 - 0.2; x += 0.62) {
+        const pot = new THREE.Group();
+        pot.position.x = x;
+        buildPlant(pot, mats);
+        g.add(pot);
+      }
+    }, room)) ctx.missed.push('escaparate');
+  }
+}
+
+/** Los muebles corrientes, por su nombre en la planta. */
+function buildCommon(g: THREE.Group, mats: Materials, kind: ShopKind, piece: string, long: number, seed: number): void {
+  switch (piece) {
+    case 'fruta': buildGreengrocer(g, mats, long); break;
+    case 'estantes': buildShelves(g, mats, long, seed, 5); break;
+    case 'góndola': buildGondola(g, mats, long); break;
+    case 'arcón': buildFreezer(g, mats, long); break;
+    case 'nevera': buildDrinks(g, mats, long); break;
+    case 'quesos': buildDeli(g, mats, long); break;
+    case 'sacos': buildSacks(g, mats); break;
+    case 'taburete': buildStool(g, mats); break;
+    case 'velador': buildCafeTable(g, mats); break;
+    case 'barril': buildBarrel(g, mats, true); break;
+    case 'botellero': buildBottles(g, mats, long); break;
+    case 'tragaperras': buildSlotMachine(g, mats); break;
+    case 'tele': buildTv(g, mats); break;
+    case 'cartel': buildPoster(g, mats, kind, seed % 2 ? 'posterA' : 'posterB', 0.56, 0.72, 1.55); break;
+    case 'cuerna': buildAntlers(g, mats); break;
+    case 'espejo': buildMirror(g, mats); break;
+    case 'zapatos': buildCubbies(g, mats, long); break;
+    case 'probador': buildFittingRoom(g, mats); break;
+    case 'perchero': buildRail(g, mats, long, seed); break;
+    case 'redondo': buildRoundRack(g, mats); break;
+    case 'mesa ropa': buildFoldedTable(g, mats); break;
+    case 'puf': buildPouf(g, mats); break;
+    case 'alfombra': buildRug(g, mats, long, 1.5, 0x6b5a78); break;
+    case 'lavabo': buildWashUnit(g, mats); break;
+    case 'tocador': buildBarberStation(g, mats); break;
+    case 'sillón': buildBarberChair(g, mats); break;
+    case 'secador': buildDryer(g, mats); break;
+    case 'espera': buildWaitingBench(g, mats); break;
+    case 'revistas': buildMagazines(g, mats); break;
+    case 'productos': buildShelves(g, mats, long, seed, 4); break;
+    case 'munición': buildAmmoShelves(g, mats, long); break;
+    case 'vitrina': buildVitrine(g, mats); break;
+    case 'caza': buildHuntingRail(g, mats, long); break;
+    case 'banco': buildWorkbench(g, mats, long); break;
+    case 'caja': buildSafe(g, mats); break;
+    case 'cajón': buildCrate(g, mats, 0.5, 0.5, 0.7, 0x6e4b30); break;
+    case 'planta': buildPlant(g, mats); break;
+    case 'percha': buildCoatStand(g, mats); break;
+    default: throw new Error(`Mueble desconocido: ${piece}`);
+  }
+}
+
+/** Escaparate de vinos: cajas, botellas de pie y un queso. */
+function buildWineWindow(g: THREE.Group, mats: Materials, w: number): void {
+  platform(g, mats, w, 0x5e3a24);
+  for (let x = -w / 2 + 0.3, i = 0; x < w / 2 - 0.2; x += 0.42, i += 1) {
+    if (i % 3 === 1) {
+      box(g, 0.36, 0.2, 0.34, x, 0.56, 0, mats.timber(0xb89260));
+      lathe(g, mats.solid(0xd9b45e, 0.7), [[0, 0], [0.13, 0], [0.14, 0.05], [0.13, 0.1], [0, 0.1]], x, 0.66, 0);
+    } else for (let k = 0; k < 5; k += 1) bottle(g, mats, [0x24301f, 0x3a1720, 0x6b5a24][(i + k) % 3]!, x - 0.12 + (k % 3) * 0.12, 0.46, k < 3 ? -0.1 : 0.08, 1.15);
   }
 }
 
@@ -530,21 +659,6 @@ export function buildRail(g: THREE.Group, mats: Materials, length: number, seed:
     box(g, 0.4, long - 0.08, 0.055, 0, 1.44 - long / 2, z, cloth);
     box(g, 0.28, 0.1, 0.05, 0, 1.46, z, cloth);
   }
-}
-
-function buildMannequin(g: THREE.Group, mats: Materials, top: number, bottom: number): void {
-  const skin = mats.solid(0xe9e2d4, 0.5);
-  const shirt = mats.cloth(top);
-  const pants = mats.cloth(bottom);
-  lathe(g, mats.solid(0x3a3d40, 0.4, 0.6), [[0, 0], [0.2, 0], [0.2, 0.02], [0, 0.03]], 0, 0, 0);
-  for (const s of [-1, 1]) {
-    lathe(g, pants, [[0.05, 0.04], [0.065, 0.1], [0.075, 0.5], [0.095, 0.82], [0.03, 0.9]], 0, 0, s * 0.09);
-    const arm = lathe(g, shirt, [[0.03, 0], [0.042, 0.05], [0.055, 0.5], [0.02, 0.56]], 0, 0.84, s * 0.27);
-    arm.rotation.x = -s * 0.12;
-  }
-  const torso = lathe(g, shirt, [[0, 0], [0.15, 0], [0.15, 0.12], [0.19, 0.42], [0.17, 0.54], [0.06, 0.6]], 0, 0.84, 0);
-  torso.scale.set(0.68, 1, 1.1);
-  lathe(g, skin, [[0.05, 0], [0.048, 0.1], [0.085, 0.17], [0.095, 0.27], [0.06, 0.37], [0, 0.39]], 0, 1.4, 0);
 }
 
 function buildMirror(g: THREE.Group, mats: Materials): void {

@@ -43,10 +43,10 @@ export function facadeSign(mats: Materials, kind: SignKind, w: number): THREE.Gr
 }
 
 /** Banderola: placa de canto a la fachada, colgada de un brazo de forja; se lee calle abajo. */
-export function bladeSign(mats: Materials, kind: SignKind, size = 0.62): THREE.Group {
+export function bladeSign(mats: Materials, kind: SignKind, size = 0.62, colors = FRAMES[kind]): THREE.Group {
   const g = new THREE.Group();
   const iron = mats.solid(0x25272a, 0.55, 0.6);
-  const [board, trim] = FRAMES[kind];
+  const [board, trim] = colors;
   const out = 0.2 + size / 2;
   box(g, iron, 0.05, 0.34, 0.03, 0, size / 2 + 0.02, 0.015);
   box(g, iron, 0.03, 0.03, out + size / 2, 0, size / 2 + 0.12, (out + size / 2) / 2);
