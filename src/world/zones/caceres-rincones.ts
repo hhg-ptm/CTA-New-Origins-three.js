@@ -44,7 +44,7 @@ const march = (walk: (along: number, side: number) => Vec2): CornerDef => {
   return {
     id: 'manifestacion', name: 'La manifestación', hint: 'Marcha por Cánovas a mediodía y por la tarde.', ...at, angle: 0,
     hours: [[10.5, 14.5], [17.5, 21]], chance: 0.35,
-    path: [walk(-57, 8.6), walk(135, 8.6), walk(135, -8.0), walk(-57, -8.0)],
+    path: [walk(-55, 8.6), walk(135, 8.6), walk(135, -8.3), walk(-55, -8.3)],
     banner: { left: 0, right: 1, text: cause.banner },
     cast: [
       { name: 'Milagros', title: 'portavoz de la marcha', female: true, look: { hairStyle: 'curly', shirt: 0x8c3f45, scarf: 0x5b7a4e }, at: [-1.15, 0], turn: 0, does: [undefined], carriage: 'banner', busy: true, lines: ['¡No aflojéis, que nos ve todo Cánovas!', 'Juntos, que parecemos más.'] },

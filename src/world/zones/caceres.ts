@@ -30,6 +30,7 @@ interface Source {
   surfaces: { kind: SurfaceDef['kind']; poly: number[] }[];
   islets: { poly: number[]; paved?: boolean; bars?: boolean }[];
   hatches: number[][];
+  stripes: [number, number, number, number][];
   courts: NonNullable<ZoneDef['courts']>;
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
   blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
@@ -179,6 +180,7 @@ export const CACERES: ZoneDef = {
   surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
   hatches: data.hatches.map(walked),
+  stripes: data.stripes,
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   buildings,

@@ -57,6 +57,9 @@ ortográfica) ya no existe.
   cinco metros de ancho y planta donde ve copas (187 jardines, 8.786 árboles). OSM llama «parque» a los jardines entre bloques y antes se enlosaban.
   Solo se ha comparado con la foto aérea: no hay fotos libres a pie de calle de La Madrila, así que fachadas y especies son estimadas.
 - Se aparca a los dos lados donde cabe, lejos de las esquinas; en curvas cerradas no hay plazas. Los caminos y escaleras van por encima del jardín.
+- Revisión de todo el mapa contra la foto aérea del PNOA (25 cm por píxel): isletas, cebreados, aparcamiento del parque del Príncipe y pistas que OSM
+  no trae o da mal están calcados a mano en `tools/calco.mjs`. Las calles se centran entre fachadas y las plazas se arriman al bordillo; donde no hay
+  bordillo al lado, no hay plaza. Lo que tapan árboles o sombras, y las aceras a ras de suelo, no se ha podido comprobar.
 - `tools/aerea.mjs` recorta la foto aérea en coordenadas del juego; `tools/roces.js` cuenta los golpes del tráfico.
 - Pendiente: discotecas de La Madrila con interior.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.

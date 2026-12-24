@@ -64,6 +64,8 @@ export interface ZoneDef {
   islets?: readonly { poly: readonly Vec2[]; paved?: boolean; bars?: boolean }[];
   /** Triángulos cebreados en el asfalto. */
   hatches?: readonly (readonly Vec2[])[];
+  /** Rayas de las plazas de un aparcamiento: x, z de una punta y de la otra. */
+  stripes?: readonly (readonly [number, number, number, number])[];
   courts?: readonly CourtDef[];
   pools?: readonly PoolDef[];
   /** Trazos de separación de carriles: x, z y rumbo. */
