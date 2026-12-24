@@ -12,7 +12,7 @@ const [BALL, BUSH, OLEANDER, LAVENDER, ROSES, FLOWERS, BROOM] = [0, 1, 2, 3, 4, 
 
 const hashOf = (text) => [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 
-export function garden({ geo, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, ways, islets, onRoad, onCrossing, onStairs, paseo, bounds }) {
+export function garden({ geo, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, paseo, bounds }) {
   const { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf } = geo;
   const rnd = random(991);
   const near = gridOf(blocks, (b) => b.poly, 14);
@@ -54,7 +54,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
   for (const t of trees) {
     const g = green(t);
     const wood = woods.some((w) => inside(t, w.poly));
-    const field = inside(t, slope);
+    const field = inside(t, slope) || inside(t, country);
     const street = closest(t, streets(t));
     if (t.size !== 1 || t.kind !== 'palm') {
       if (field) t.kind = choose(PLANTING.ladera);
@@ -74,12 +74,14 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
   }
 
   // ------------------------------------------------------------------ arbustos
+  /** Explanadas de losa dentro de los parques. */
+  const squares = gridOf([...walks, ...ways.filter((w) => w.tags.leisure === 'playground')].filter((w) => w.line.length > 3 && dist(w.line[0], w.line.at(-1)) < 0.1 && w.tags.area !== 'no' && (w.tags.area === 'yes' || w.tags.highway === 'pedestrian') || w.tags.leisure === 'playground').map((w) => w.line), (l) => l, 1);
   const shrubs = [];
   const spots = gridOf(trees, (t) => [t], 3);
   const taken = new Set();
   const plant = (kind, p, size, room = 0.7) => {
     const cell = `${Math.round(p.x / room)},${Math.round(p.z / room)}`;
-    if (taken.has(cell) || !within(p, bounds, 30) || spots(p).some((t) => dist(t, p) < 0.75) || onRoad(p, 0.7) || onCrossing(p) || onStairs(p, 0.8) || wallAt(p) < size * 0.6 + 0.2 || !offPath(p, 1.5)) return false;
+    if (taken.has(cell) || !within(p, bounds, 30) || spots(p).some((t) => dist(t, p) < 0.75) || onRoad(p, 0.7) || onLeisure(p, 1.4) || squares(p).some((poly) => inside(p, poly)) || onCrossing(p) || onStairs(p, 0.8) || wallAt(p) < size * 0.6 + 0.2 || !offPath(p, 1.5)) return false;
     if ([...benches, ...lamps].some((o) => Math.abs(o.x - p.x) < 1.3 && Math.abs(o.z - p.z) < 1.3)) return false;
     taken.add(cell);
     shrubs.push([kind, round(p.x), round(p.z), round(size)]);
@@ -116,7 +118,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
     }
   }
   // Retamas y matas de la ladera y de los parques grandes.
-  for (const w of [{ poly: slope }, ...woods]) {
+  for (const w of [{ poly: slope }, { poly: country }, ...woods]) {
     const b = box(w.poly);
     const [x0, x1, z0, z1] = [Math.max(b.x0, bounds.x0 - 20), Math.min(b.x1, bounds.x1 + 60), Math.max(b.z0, bounds.z0 - 20), Math.min(b.z1, bounds.z1 + 20)];
     if (x1 <= x0 || z1 <= z0) continue;
@@ -129,7 +131,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
   // --------------------------------------------------------------------- setos
   const hedges = [];
   const line = (h, pts) => { if (pts.length > 1) hedges.push([h, ...pts.flatMap((p) => [round(p.x), round(p.z)])]); };
-  const clear = (p) => !onRoad(p, 0.5) && !onCrossing(p) && !onStairs(p, 0.8) && wallAt(p) > 0.5 && offPath(p, 1.7) && within(p, bounds, 30);
+  const clear = (p) => !onRoad(p, 0.5) && !onLeisure(p, 1) && !onCrossing(p) && !onStairs(p, 0.8) && wallAt(p) > 0.5 && offPath(p, 1.7) && within(p, bounds, 30);
   for (const w of ways.filter((o) => o.tags.barrier === 'hedge')) {
     for (let i = 1; i < w.line.length; i += 1) {
       const [a, b] = [w.line[i - 1], w.line[i]];

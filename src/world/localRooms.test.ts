@@ -27,7 +27,8 @@ describe('interiores tras los escaparates', () => {
     for (const { def, bays } of all) {
       const ring = def.flats!.notch?.poly ?? def.poly;
       const holes = bays.map(({ hole }) => hole);
-      expect(area(ring) - area(carve(ring, holes))).toBeCloseTo(holes.reduce((n, h) => n + area(h), 0), 1);
+      // El contorno viene redondeado al centímetro.
+      expect(Math.abs(area(ring) - area(carve(ring, holes)) - holes.reduce((n, h) => n + area(h), 0))).toBeLessThan(0.1);
     }
   });
 

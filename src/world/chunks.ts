@@ -15,6 +15,7 @@ import { portalsOf } from './portals';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
+import { addCourt, addPool, courtSolids, poolSolids } from './leisure';
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
@@ -171,6 +172,17 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const m of (zone.monuments ?? []).filter(mine)) {
     yield;
     solids.push(...addMonument(root, mats, m, terrain.heightAt(m.x, m.z), (x, z) => terrain.baseHeightAt(x, z)));
+  }
+  for (const c of (zone.courts ?? []).filter(mine)) {
+    addCourt(statics, mats, c, (x, z) => terrain.baseHeightAt(x, z));
+    solids.push(...courtSolids(c, terrain.heightAt(c.x, c.z)));
+    yield;
+  }
+  for (const p of zone.pools ?? []) {
+    const at = middle(p.poly);
+    if (!mine(at)) continue;
+    addPool(statics, mats, p, terrain.heightAt(at.x, at.z));
+    solids.push(...poolSolids(p, terrain.heightAt(at.x, at.z)));
   }
   addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))));
   yield;

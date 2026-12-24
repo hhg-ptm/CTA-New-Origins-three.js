@@ -4,7 +4,8 @@ import type { ShopFit } from '../shopPlan';
  * Comercios en los que se entra. Cada uno tiene sus metros, su planta y sus
  * acabados, según el barrio: paseo de Cánovas (mármol, latón y toldos), centro
  * de extramuros (madera pintada y azulejo), intramuros (piedra, forja y sin toldos)
- * y los barrios del norte (ladrillo, aluminio y colores vivos).
+ * y los barrios del norte (ladrillo, aluminio y colores vivos). Al oeste, La Madrila
+ * va de neón y noche, y Virgen de Guadalupe, de barrio de los setenta puesto al día.
  *
  * `tools/build_ciudad.mjs` lee de aquí el tamaño y la zona para buscarle sitio;
  * por eso este archivo no importa nada más que tipos. Nombres inventados.
@@ -235,5 +236,86 @@ export const TIENDAS: readonly ShopEntry[] = [
     show: 'none', wood: PINE, tone: 0x2e6b9a, clad: 'plain', pole: true,
     look: { wall: 0xf2d9dc, dado: 0x7ab0c8, trim: 0xffffff, gloss: 0.25, floor: { kind: 'tiles', size: 0.4, tones: [0xf0ece4, 0x9cc0d0] } },
     front: { joinery: 0xe8e6e0, glass: 'wide', sill: 0.5, clad: { kind: 'tiles', color: 0xe8b4bc, second: 0xf6f0ea }, awning: { kind: 'stripes', over: 'windows', colors: [0x7ab0c8, 0xffffff] }, sign: { form: 'band', board: 0x3f7f9a, trim: 0xffffff, ink: '#ffffff', font: 'hand' } },
+  },
+
+  // --------------------------------------------- el oeste, de todos los ramos
+  {
+    name: 'SALA NIZA', kind: 'bar', w: 7.2, d: 9.6, near: { x: -270, z: -225 },
+    greet: 'Copa a seis, y con esa cara, a cinco.',
+    door: 0.9, counter: { wall: 'e', at: 4.6, off: 1.5, w: 5.6 },
+    walls: { n: ['tragaperras', 'tragaperras', 'sofá', 'sofá'], w: ['reservado', 'reservado', 'cuadros', 'percha', 1.4], e: [1.3, 'botellero:5.2', 'cartel'] },
+    floor: [['taburete', 5.05, 2.6, 'e'], ['taburete', 5.05, 3.3, 'e'], ['taburete', 5.05, 5.9, 'e'], ['taburete', 5.05, 6.6, 'e'], ['barril', 3.2, 3.6, 's'], ['barril', 3.2, 6.2, 's']],
+    table: { top: 0x1c1a24, chair: 0x5a2a7a, food: 'pint' },
+    show: 'none', wood: 0x221c2a, tone: 0xb8308a, clad: 'slats',
+    look: { wall: 0x33264a, dado: 0x1c1626, trim: 0xe04aa8, gloss: 0.25, floor: { kind: 'tiles', size: 0.5, tones: [0x2a2832, 0x3a3644] } },
+    front: { joinery: 0x17141d, glass: 'small', sill: 0.9, clad: { kind: 'plain', color: 0x2a2036 }, sign: { form: 'band', board: 0x120e18, trim: 0xe04aa8, ink: '#ff8ad8', font: 'narrow' }, extras: ['barrels'], blade: true },
+  },
+  {
+    name: 'LA TERRAZA DEL ÁLAMO', kind: 'bar', w: 10.6, d: 5.1, near: { x: -390, z: -460 }, within: 60,
+    greet: 'Dentro se está fresco, y fuera hay sombra. Tú dirás.',
+    door: 5, counter: { wall: 'n', at: 8, off: 1.6, w: 4 },
+    walls: { n: ['planta', 'cocina:2.4', 'nevera', 'botellero:4.4'], w: [0.3, 'cuadros', 'cuadros'], e: [1.6, 'cartel', 'cuadros'] },
+    floor: [['mesa', 1.5, 3, 's'], ['mesa', 3.7, 3, 's'], ['taburete', 6.7, 2.35, 'n'], ['taburete', 9.2, 2.35, 'n'], ['mesa', 9, 3.6, 's']],
+    table: { top: 0xb98a58, chair: 0x4a7a4a, food: 'plate' },
+    show: 'plants', wood: 0xb98a58, tone: 0x4a7a4a, clad: 'slats',
+    look: { wall: 0xeef0e2, dado: 0x7a9a6a, trim: 0xb98a58, gloss: 0.4, floor: { kind: 'tiles', size: 0.4, tones: [0xb8684a, 0xa85a3e] } },
+    front: { joinery: 0x3f5f3f, glass: 'plate', sill: 0.2, clad: { kind: 'timber', color: 0x8a9a6e }, awning: { kind: 'plain', over: 'all', colors: [0x4a7a4a] }, sign: { form: 'frame', board: 0x3f5f3f, trim: 0xe9e0c8, ink: '#f4f0d8', font: 'hand' }, extras: ['planters', 'menu'] },
+  },
+  {
+    name: 'FRUTAS LA MEJOSTILLA', kind: 'store', w: 5.6, d: 6.8, near: { x: -425, z: 215 },
+    greet: 'Las cerezas son del Jerte. Pruébalas, anda.',
+    door: 0.8, counter: { wall: 'n', at: 3.6, off: 1.65, w: 2.4 },
+    walls: { n: ['nevera:1', 'estantes:3'], w: [0.5, 'fruta:2.4', 1.4], e: [1.5, 'fruta:1.8', 'fruta:1.4'] },
+    floor: [['sacos', 3.1, 3.7, 's'], ['cestas', 3.1, 4.6, 's']],
+    show: 'grocery', wood: PINE, tone: 0x6a9a2f, clad: 'slats',
+    look: { wall: 0xf4f0d6, dado: 0x8ab04a, trim: 0xe07a2f, gloss: 0.3, floor: { kind: 'tiles', size: 0.5, tones: [0xe0dccc, 0xd2ccb8] } },
+    front: { joinery: 0xe9e4d4, glass: 'wide', sill: 0.45, clad: { kind: 'tiles', color: 0x8ab04a, second: 0xf4f0dc }, awning: { kind: 'stripes', over: 'all', colors: [0x6a9a2f, 0xf6f2e0] }, sign: { form: 'band', board: 0x4f7a22, trim: 0xf0c650, ink: '#fff6c8', font: 'hand' } },
+  },
+  {
+    name: 'VEINTICUATRO LUNAS', kind: 'store', w: 8.6, d: 5.8, near: { x: -300, z: -255 },
+    greet: 'Abierto siempre. Hielo, al fondo.',
+    door: 6.6, counter: { wall: 'w', at: 3.1, off: 1.6, w: 2.2 },
+    walls: { n: [1.7, 'nevera:1.3', 'nevera:1.3', 'nevera:1.3', 'arcón:1.6'], w: [0.7, 'estantes:2.4'], e: [0.6, 'pan:1.2', 'estantes:1.4', 'cartel'] },
+    floor: [['góndola:1.7', 4.4, 3, 'e'], ['góndola:1.7', 6.1, 2.8, 'e']],
+    show: 'none', wood: 0x8d9296, tone: 0x2a4a9a, clad: 'plain',
+    look: { wall: 0xe4e8f0, dado: 0x2a4a9a, trim: 0xf0d23a, gloss: 0.2, floor: { kind: 'tiles', size: 0.6, tones: [0xd4d8dc, 0xc6cbd2] } },
+    front: { joinery: 0x2a2f3a, glass: 'plate', sill: 0.25, clad: { kind: 'plain', color: 0x2a3f7a }, sign: { form: 'band', board: 0x14224a, trim: 0xf0d23a, ink: '#ffe95a', font: 'heavy' }, blade: true },
+  },
+  {
+    name: 'CALLE BRUSELAS', kind: 'clothes', w: 8.4, d: 7, near: { x: -235, z: -205 },
+    greet: 'La sudadera esa se la llevó ayer todo el instituto.', door: 6.3, counter: { wall: 'n', at: 6.6, off: 1.6, w: 2.4 },
+    walls: { n: ['probador', 'probador', 'zapatos:2', 0.4, 'doblado:3'], w: ['perchero:2', 'cartel', 'perchero:2'], e: [1.7, 'espejo', 'cartel'] },
+    floor: [['mesa ropa', 2.9, 3.6, 's'], ['redondo', 4.9, 4.5, 's'], ['puf', 2.7, 5.1, 's']],
+    show: 'fashion', wood: 0x3a3c40, tone: 0xe0a02a, clad: 'plain',
+    look: { wall: 0xb8b4ac, trim: 0x2a2c30, gloss: 0.6, floor: { kind: 'tiles', size: 1, tones: [0x9a9890, 0x928f88] } },
+    front: { joinery: 0x23252a, glass: 'tall', sill: 0.2, clad: { kind: 'plain', color: 0xe0a02a }, sign: { form: 'band', board: 0x1c1d20, trim: 0xe0a02a, ink: '#ffc84a', font: 'heavy' }, blade: true },
+  },
+  {
+    name: 'DEPORTES RUTA DE LA PLATA', kind: 'clothes', w: 10.8, d: 8.8, near: { x: -460, z: 75 },
+    greet: 'Para correr, para el monte o para el sofá. ¿Qué buscas?', door: 4.9, counter: { wall: 'e', at: 4.8, off: 1.65, w: 2.8 },
+    walls: { n: ['zapatos:2.4', 'zapatos:2.4', 0.5, 'probador', 'probador', 'espejo doble'], w: ['perchero:2.2', 'espejo', 'perchero:2.2', 'cartel'], e: [1.9, 'doblado:3', 'cuadros'] },
+    floor: [['perchero:2', 3.2, 3.4, 'e'], ['perchero:2', 5, 3.4, 'e'], ['mesa ropa', 6.9, 4, 's'], ['puf', 2.2, 1.3, 'n'], ['redondo', 3, 6.1, 's']],
+    show: 'fashion', wood: 0xc8ccd0, tone: 0x1f6fb0, clad: 'plain',
+    look: { wall: 0xf0f2f2, dado: 0x1f6fb0, trim: 0xe8562a, gloss: 0.3, floor: { kind: 'tiles', size: 0.7, tones: [0x8c9aa0, 0x84929a] } },
+    front: { joinery: 0xd4d8da, glass: 'plate', sill: 0.1, clad: { kind: 'plain', color: 0xf0f2f2 }, awning: { kind: 'plain', over: 'windows', colors: [0x1f6fb0] }, sign: { form: 'band', board: 0x1f6fb0, trim: 0xe8562a, ink: '#ffffff', font: 'narrow' } },
+  },
+  {
+    name: 'BARBER AMBERES', kind: 'barber', w: 5.4, d: 8.4, near: { x: -640, z: 165 },
+    greet: 'Degradado, barba, o las dos. Tú siéntate.', door: 3.4, counter: { wall: 'e', at: 5.6, off: 1.5, w: 2.2 },
+    walls: { n: ['lavabo', 'lavabo', 'percha', 'planta'], w: ['tocador', 'tocador', 'tocador', 'cartel', 0.6], e: [0.3, 'productos:1.8', 'sofá', 1.9, 'cuadros'] },
+    floor: [['sillón', 1.35, 2.55, 'w'], ['sillón', 1.35, 4.2, 'w'], ['sillón', 1.35, 5.9, 'w']],
+    show: 'none', wood: 0x2c2420, tone: 0xb8862a, clad: 'slats', pole: true,
+    look: { wall: 0x4a4e52, dado: 0x26282a, trim: 0xb8862a, gloss: 0.3, floor: { kind: 'boards', size: 0.2, tones: [0x8a6a48, 0x7c5e3e, 0x967552] } },
+    front: { joinery: 0x1a1b1d, glass: 'plate', sill: 0.4, clad: { kind: 'brick', color: 0x7a4a3a }, sign: { form: 'band', board: 0x1a1b1d, trim: 0xb8862a, ink: '#f0d08a', font: 'narrow' }, extras: ['lanterns'] },
+  },
+  {
+    name: 'ARMERÍA LA DEHESA', kind: 'gunshop', w: 7, d: 9.4, near: { x: -555, z: 85 },
+    greet: 'La montería, en octubre. ¿Vienes con tiempo o con prisa?',
+    door: 1.1, counter: { wall: 'e', at: 3.6, off: 1.7, w: 4 },
+    walls: { n: ['caja', 'cañas:2', 'dianas:2.6'], w: ['caza:1.6', 'cuerna', 'caza:1.6', 'cuerna', 'cartel'], e: [0.6, 'armero:4', 0.4, 'munición:1.8', 'cartel'] },
+    floor: [['vitrina', 2.9, 3.2, 'w'], ['alfombra:2', 2.6, 6.6, 's'], ['cajón', 4.9, 7.3, 'n']],
+    show: 'country', wood: OAK, tone: 0x6a5a2a, clad: 'stone',
+    look: { wall: 0xd9cba4, dado: 0x7a6a3a, trim: 0x4a3a1e, gloss: 0.4, floor: { kind: 'boards', size: 0.22, tones: [0x9a7848, 0x8c6c40, 0xa68452] } },
+    front: { joinery: 0x4a3a1e, glass: 'wide', sill: 0.6, clad: { kind: 'timber', color: 0x7a6236 }, awning: { kind: 'stripes', over: 'windows', colors: [0x6a5a2a, 0xe6dcc0] }, sign: { form: 'frame', board: 0x3a2e18, trim: 0xb98f3f, ink: '#f0ddb0', font: 'serif' }, extras: ['pots'] },
   },
 ];

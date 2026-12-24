@@ -17,7 +17,8 @@ import chart from './caceres-mapa.json';
  * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
  * Cánovas, y el centro histórico de extramuros, de San Antón y San Juan a la Plaza
  * Mayor y la muralla de poniente; intramuros; y el norte, de Las Delicias y la plaza
- * de toros a Margallo y San Blas.
+ * de toros a Margallo y San Blas; y el oeste, de La Madrila y Virgen de Guadalupe al
+ * parque del Príncipe y la Ronda Norte.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -29,6 +30,8 @@ interface Source {
   surfaces: { kind: SurfaceDef['kind']; poly: number[] }[];
   islets: { poly: number[]; paved?: boolean; bars?: boolean }[];
   hatches: number[][];
+  courts: NonNullable<ZoneDef['courts']>;
+  pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
   blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   steps: ZoneDef['steps'];
@@ -83,7 +86,7 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
 const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown, locals, clay }) => ({
-  id, poly, y0, y1, tint: civic ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
+  id, poly, y0, y1, tint: civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -138,6 +141,9 @@ const gatherings: GatheringDef[] = [
   { kind: 'partida', x: 463, z: -1001, angle: 0.8 }, { kind: 'terraza', x: 448, z: -1061, angle: 0.6 },
   { kind: 'terraza', x: 633, z: -819, angle: 0.5 }, { kind: 'terraza', x: 639, z: -825, angle: 1.3 },
   { kind: 'partida', x: 671, z: -1068, angle: 0.8 }, { kind: 'musico', x: 677, z: -1087, angle: 0.4 },
+  // Oeste: la terraza del parque, La Madrila y las plazas de Virgen de Guadalupe.
+  { kind: 'terraza', x: -383, z: -452, angle: 0.4 }, { kind: 'terraza', x: -387, z: -445, angle: 1.1 }, { kind: 'musico', x: -262, z: -263, angle: 0.9 },
+  { kind: 'partida', x: -620, z: 199, angle: 0.5 }, { kind: 'terraza', x: -438, z: 204, angle: 0.7 }, { kind: 'musico', x: -470, z: 33, angle: -0.6 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -170,6 +176,8 @@ export const CACERES: ZoneDef = {
   surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
   hatches: data.hatches.map(walked),
+  courts: data.courts,
+  pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   buildings,
   blocks,
   arcades: [],
@@ -187,6 +195,8 @@ export const CACERES: ZoneDef = {
     { id: 1, role: 'police', speed: 1.7, waypoints: [{ x: 636, z: -478 }, { x: 641, z: -470 }] },
     { id: 2, role: 'police', speed: 1.7, waypoints: [{ x: 142, z: -1135 }, { x: 148, z: -1144 }] },
     { id: 4, role: 'police', speed: 1.7, waypoints: [{ x: 665, z: -1080 }, { x: 665, z: -1089 }] },
+    { id: 6, role: 'police', speed: 1.7, waypoints: [{ x: -247, z: -212 }, { x: -233, z: -222 }] },
+    { id: 8, role: 'police', speed: 1.7, waypoints: [{ x: -420, z: 213 }, { x: -408, z: 221 }] },
     ...clerks, ...YARD_CLERKS,
   ],
   population: 44,
