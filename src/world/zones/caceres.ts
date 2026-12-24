@@ -173,7 +173,7 @@ export const CACERES: ZoneDef = {
   roads: data.roads,
   traffic: 9,
   parking: data.parking,
-  owners: 22,
+  owners: 40,
   terrain,
   steps: data.steps,
   surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),

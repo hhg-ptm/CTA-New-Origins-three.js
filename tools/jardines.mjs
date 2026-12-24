@@ -12,7 +12,7 @@ const [BALL, BUSH, OLEANDER, LAVENDER, ROSES, FLOWERS, BROOM] = [0, 1, 2, 3, 4, 
 
 const hashOf = (text) => [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 
-export function garden({ geo, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, paseo, bounds }) {
+export function garden({ geo, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
   const { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf } = geo;
   const rnd = random(991);
   const near = gridOf(blocks, (b) => b.poly, 14);
@@ -27,7 +27,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
     g.box = box(g.poly);
     g.area = Math.abs(signedArea(g.poly));
     // Cada jardín tiene su carácter, no una mezcla de todo.
-    g.theme = g.poly.some((p) => inside(p, paseo)) ? 'paseo' : ['sombra', 'palmeras', 'pinar', 'seco', 'flores'][hashOf(String(g.id)) % 5];
+    g.theme = g.seen ? 'barrio' : g.poly.some((p) => inside(p, paseo)) ? 'paseo' : ['sombra', 'palmeras', 'pinar', 'seco', 'flores'][hashOf(String(g.id)) % 5];
   }
   const choose = (table) => {
     let pick = rnd() * table.reduce((sum, [, w]) => sum + w, 0);
@@ -40,6 +40,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
     pinar: [['pine', 46], ['cypress', 26], ['holm', 18], ['cedar', 10]],
     seco: [['olive', 52], ['cypress', 26], ['holm', 22]],
     flores: [['plum', 34], ['fanpalm', 22], ['orange', 24], ['sophora', 20]],
+    barrio: [['plane', 44], ['sophora', 26], ['pine', 12], ['holm', 8], ['cypress', 5], ['palm', 5]],
     parque: [['pine', 28], ['holm', 18], ['plane', 24], ['sophora', 16], ['cypress', 8], ['cedar', 6]],
     ladera: [['olive', 58], ['holm', 26], ['cypress', 8], ['pine', 8]],
   };
@@ -62,6 +63,8 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
       else if (g) t.kind = t.kind === 'cypress' && g.theme !== 'paseo' ? (rnd() < 0.7 ? 'cypress' : 'cedar') : choose(PLANTING[g.theme]);
       else if (t.kind === 'cypress') t.kind = rnd() < 0.75 ? 'cypress' : 'cedar';
       else if (inside(t, paseo)) t.kind = choose([['plane', 70], ['sophora', 30]]);
+      // Una copa que en la foto mide más de cinco metros no es un naranjo.
+      else if (leafyAround(t)) t.kind = choose(PLANTING.barrio);
       else if (old(t)) t.kind = 'orange';
       else if (street.w) t.kind = alongStreet(street.w.tags.name ?? 'calle')[Math.floor(rnd() * 2)];
       else t.kind = choose([['plane', 40], ['sophora', 30], ['privet', 30]]);
@@ -89,6 +92,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
   };
   const MIX = {
     paseo: [[BALL, 34], [BUSH, 24], [FLOWERS, 24], [ROSES, 18]], sombra: [[BUSH, 50], [BALL, 30], [FLOWERS, 20]], palmeras: [[OLEANDER, 34], [BALL, 34], [FLOWERS, 32]],
+    barrio: [[BUSH, 44], [BALL, 24], [OLEANDER, 20], [FLOWERS, 12]],
     pinar: [[BUSH, 46], [LAVENDER, 34], [BROOM, 20]], seco: [[LAVENDER, 60], [BUSH, 40]], flores: [[ROSES, 34], [OLEANDER, 30], [FLOWERS, 36]],
   };
   const SIZE = [[0.7, 0.5], [0.8, 0.6], [1, 0.5], [0.8, 0.3], [0.8, 0.3], [0.8, 0.3], [0.8, 0.6]];

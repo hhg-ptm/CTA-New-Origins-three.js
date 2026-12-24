@@ -53,6 +53,12 @@ ortográfica) ya no existe.
   árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
   tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.
 - Los colegios, centros de salud y polideportivos ya no llevan tiendas en los bajos.
+- Jardines y árboles de toda la ciudad (no solo del oeste) salen de la foto aérea: `build_ciudad.mjs` mira qué es verde, hace jardín lo que tiene
+  cinco metros de ancho y planta donde ve copas (187 jardines, 8.786 árboles). OSM llama «parque» a los jardines entre bloques y antes se enlosaban.
+  Solo se ha comparado con la foto aérea: no hay fotos libres a pie de calle de La Madrila, así que fachadas y especies son estimadas.
+- Se aparca a los dos lados donde cabe, lejos de las esquinas; en curvas cerradas no hay plazas. Los caminos y escaleras van por encima del jardín.
+- `tools/aerea.mjs` recorta la foto aérea en coordenadas del juego; `tools/roces.js` cuenta los golpes del tráfico.
+- Pendiente: discotecas de La Madrila con interior.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.

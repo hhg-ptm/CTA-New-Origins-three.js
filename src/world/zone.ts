@@ -135,6 +135,8 @@ export interface DealerDef {
 /** Pista de deporte: `w` es el largo, a lo largo de su +X; `angle`, el giro. */
 export interface CourtDef extends Vec2 {
   kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines';
+  /** Color del suelo, si en la foto aérea se distingue. */
+  tint?: 'rojo' | 'azul' | 'verde';
   w: number;
   d: number;
   angle: number;

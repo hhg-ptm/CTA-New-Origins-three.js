@@ -21,7 +21,14 @@ import { CACERES } from './caceres';
 
 const world = new World(new Materials(), CACERES);
 const goTo = (x: number, z: number): void => void world.updateChunks(x, z);
-const inBlock = (x: number, z: number): boolean => CACERES.blocks.some((b) => pointInPolygon(x, z, b.flats?.notch?.poly ?? b.poly));
+/** Edificios por cuadros de 32 m: son miles y se consulta por cada árbol. */
+const blocksBy = new Map<string, (typeof CACERES.blocks)[number][]>();
+for (const b of CACERES.blocks) {
+  const poly = [...b.poly, ...(b.flats?.notch?.poly ?? [])];
+  const [xs, zs] = [poly.map((p) => Math.floor(p.x / 32)), poly.map((p) => Math.floor(p.z / 32))];
+  for (let i = Math.min(...xs); i <= Math.max(...xs); i += 1) for (let j = Math.min(...zs); j <= Math.max(...zs); j += 1) blocksBy.set(`${i},${j}`, [...(blocksBy.get(`${i},${j}`) ?? []), b]);
+}
+const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) ?? []).some((b) => pointInPolygon(x, z, b.flats?.notch?.poly ?? b.poly));
 
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {

@@ -55,6 +55,8 @@ export interface Bay extends Vec2 {
   /** Metros desde el principio del tramo y distancia al carril (izquierda, positiva). */
   along: number;
   side: number;
+  /** Sin sitio para la maniobra: quien aparca aquí no sale por su cuenta. */
+  still?: boolean;
 }
 
 export interface TrafficCar {
@@ -178,8 +180,9 @@ export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null 
     if (dx * Math.sin(at.heading) + dz * Math.cos(at.heading) < 0.97) continue;
     const along = (at.x - a.x) * dx + (at.z - a.z) * dz;
     const side = (at.x - a.x) * dz - (at.z - a.z) * dx;
-    if (along < 3 || along + SWING > length - 3 || Math.abs(side) < 1.9 || Math.abs(side) > 2.9) continue;
-    return { x: at.x, z: at.z, heading: Math.atan2(dx, dz), link, along, side };
+    if (along < 0 || along > length || Math.abs(side) < 1.9 || Math.abs(side) > 2.9) continue;
+    // En un tramo corto o en curva no hay sitio para la maniobra: el coche se queda aparcado.
+    return { x: at.x, z: at.z, heading: Math.atan2(dx, dz), link, along, side, still: along < 3 || along + SWING > length - 3 };
   }
   return null;
 }
@@ -406,7 +409,7 @@ export class Traffic {
   /** ¿Puede cogerlo ahora su dueño? */
   usable(car: Vehicle): boolean {
     const t = this.of(car);
-    return t !== undefined && t.out && !t.driver && !car.occupied && !car.boarding && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.1;
+    return t !== undefined && t.out && !t.driver && !car.occupied && !car.boarding && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.1 && !(t.stage === 'parked' && this.bays[t.bay]?.still);
   }
 
   owned(car: Vehicle): boolean {
@@ -613,7 +616,7 @@ export class Traffic {
     let best = Infinity;
     this.bays.forEach((bay, i) => {
       const ahead = bay.along + SWING - t.route.along;
-      if (bay.link !== t.route.link || ahead < 9 || ahead >= best || !this.vacant(i, t)) return;
+      if (bay.still || bay.link !== t.route.link || ahead < 9 || ahead >= best || !this.vacant(i, t)) return;
       best = ahead;
       t.bay = i;
     });

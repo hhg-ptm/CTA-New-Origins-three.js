@@ -12,6 +12,8 @@ export interface HallSite {
   near: { x: number; z: number };
   w: number;
   d: number;
+  /** Metros que se retira de la fachada del Catastro, para que quede acera delante. */
+  back?: number;
 }
 
 export const HALL_SITES: readonly HallSite[] = [
@@ -20,7 +22,7 @@ export const HALL_SITES: readonly HallSite[] = [
   // Centro de ocio de 2004 en la calle Roma.
   { name: 'MOTOR ANDALUCÍA', near: { x: -595, z: 85 }, w: 18, d: 13 },
   // Nave de 1944 en Gil Cordero.
-  { name: 'CHAPA Y PINTURA GUADALUPE', near: { x: -394, z: 130 }, w: 15, d: 14 },
+  { name: 'CHAPA Y PINTURA GUADALUPE', near: { x: -394, z: 130 }, w: 15, d: 12, back: 2 },
   // Nave de 1983 en Lucio Cornelio Balbo.
   { name: 'TALLERES ROSILLO', near: { x: 15, z: -370 }, w: 15.8, d: 9.7 },
   // Nave de 1910 en la calle San José.
