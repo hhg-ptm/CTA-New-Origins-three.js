@@ -100,6 +100,8 @@ export interface NpcAgent {
   unload?: boolean | undefined;
   /** Lleva una bolsa de la compra. */
   bag?: boolean;
+  /** Agente de la Policía Nacional; si no, es municipal. */
+  national?: boolean;
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
   /** Luz del local en el que está, si se le ve tras un escaparate. */

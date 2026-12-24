@@ -1,6 +1,6 @@
 /** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py o tools/create_bike.py. */
 export type BikeKind = 'scooter' | 'naked' | 'racer' | 'trail' | 'cruiser' | 'retro' | 'cafe' | 'tourer';
-export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
+export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'zeta' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
   | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | BikeKind;
 
 export interface CarModel {
@@ -52,7 +52,8 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
   sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], wing: [0.98, -1.86] },
   van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.31, lift: 0, cabin: { top: 1.8, back: -1.95, front: 0.7, half: 0.75 }, windscreen: [0.98, 0.36] },
   offroad: { name: 'todoterreno', top: 0.96, pull: 1.05, tough: 1.6, wheel: 0.37, lift: 0.12, cabin: { top: 1.64, back: -1.92, front: 0.78, half: 0.73 }, windscreen: [0.98, 0.58] },
-  patrol: { name: 'patrulla', top: 1.2, pull: 1.3, tough: 1.8, wheel: 0.335, lift: 0.05, cabin: { top: 1.57, back: -1.75, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.32] },
+  patrol: { name: 'patrulla', top: 1.35, pull: 1.3, tough: 1.8, wheel: 0.335, lift: 0.05, cabin: { top: 1.57, back: -1.75, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.32] },
+  zeta: { name: 'patrulla de la Nacional', top: 1.42, pull: 1.45, tough: 1.9, wheel: 0.33, lift: 0.02, cabin: { top: 1.45, back: -1.95, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.2] },
   estate: { name: 'familiar', top: 1.1, pull: 1.04, tough: 1.1, wheel: 0.31, lift: 0, cabin: { top: 1.43, back: -1.95, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.2] },
   coupe: { name: 'deportivo', top: 1.42, pull: 1.5, tough: 0.95, wheel: 0.33, lift: -0.07, cabin: { top: 1.29, back: -1.2, front: 0.5, half: 0.65 }, windscreen: [0.98, 0.06], wing: [0.94, -1.84] },
   pickup: { name: 'camioneta', top: 0.98, pull: 1.0, tough: 1.55, wheel: 0.365, lift: 0.12, cabin: { top: 1.62, back: -0.85, front: 0.7, half: 0.72 }, windscreen: [0.98, 0.44] },
@@ -93,8 +94,12 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
 /** Los que vienen de un `.glb`: el autobús se monta en `render/busModel.ts`. */
 export const CAR_KINDS = (Object.keys(CAR_MODELS) as CarKind[]).filter((kind) => kind !== 'bus');
 export const isBike = (kind: CarKind): boolean => CAR_MODELS[kind].bike !== undefined;
+/** Coches patrulla: municipales y, para lo grave, de la Nacional. */
+export const isPolice = (kind: CarKind): boolean => kind === 'patrol' || kind === 'zeta';
+export const LOCAL_UNITS = 3;
+export const unitKind = (unit: number): CarKind => (unit > LOCAL_UNITS ? 'zeta' : 'patrol');
 /** Los que se le pueden comprar a un particular: ni patrullas ni taxis. */
-export const CIVIL_KINDS = CAR_KINDS.filter((kind) => kind !== 'patrol' && kind !== 'taxi' && !isBike(kind));
+export const CIVIL_KINDS = CAR_KINDS.filter((kind) => !isPolice(kind) && kind !== 'taxi' && !isBike(kind));
 /** Lo que se ve por la calle, por orden: se repite lo corriente y lo raro sale poco. */
 export const STREET_KINDS: readonly CarKind[] = [
   'sedan', 'scooter', 'compact-car', 'taxi', 'estate', 'naked', 'van', 'suv', 'micro',

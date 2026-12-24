@@ -33,6 +33,8 @@ const POLICE: Look = {
   vest: 0x343c52, reflective: true, shirt: 0x4a5f86, pants: 0x2e374e, hair: 0x1d1713, skin: 0xe6c8b2, cap: 0x3a4666,
   gloves: true, width: 1.03, height: 1.02,
 };
+/** La Nacional viene de oscuro y con chaleco negro. */
+const NATIONAL: Look = { ...POLICE, vest: 0x15171d, reflective: false, shirt: 0x1f2b4c, pants: 0x181d2b, cap: 0x141a2c, width: 1.08, height: 1.04 };
 const CLERK: Look = {
   shirt: 0xb8a27a, pattern: { kind: 'plaid', b: 0x5c3a2a, c: 0xe4d8ba }, pants: 0x3c3733, hair: 0x837b72, skin: 0xf4dccc, beard: true,
   apron: 0x46574a, width: 1.08, height: 0.98,
@@ -162,7 +164,7 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
+    const look = agent.role === 'police' ? (agent.national ? NATIONAL : POLICE) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
     // Quien va en moto no lleva sombrero: no cabe bajo el casco.
     visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
     if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });

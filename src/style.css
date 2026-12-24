@@ -59,6 +59,11 @@ kbd {
 .hud-stars.on { opacity: 1; }
 .hud-stars svg { width: 27px; height: 27px; fill: rgba(20, 18, 20, 0.5); stroke: rgba(243, 236, 221, 0.35); stroke-width: 1; }
 .hud-stars .lit { fill: var(--lamp); stroke: #7a4d10; }
+.hud-hunt { display: grid; justify-items: end; gap: 4px; font-size: 14px; text-align: right; max-width: 270px; }
+.hud-hunt[hidden] { display: none; }
+.hud-hunt .hud-life { width: 130px; }
+.hud-hunt .hud-life i { background: var(--lamp); }
+.hud-hunt.safe .hud-life i { background: #6fae74; }
 .hud-stars.lost .lit { animation: blink 0.9s steps(2, jump-none) infinite; }
 @keyframes blink { from { fill: var(--lamp); } to { fill: rgba(231, 170, 69, 0.25); } }
 

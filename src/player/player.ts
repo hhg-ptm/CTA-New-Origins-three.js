@@ -336,16 +336,16 @@ export class Player {
     return this.hauling;
   }
 
-  /** Móvil en la mano: mirándolo, en la oreja o haciendo una foto. */
-  private gadget: 'phone' | 'call' | 'film' | null = null;
+  /** Móvil en la mano: mirándolo, en la oreja o haciendo una foto. También, las manos en alto. */
+  private gadget: 'phone' | 'call' | 'film' | 'handsup' | null = null;
   private gadgetWeight = 0;
-  private lastGadget: 'phone' | 'call' | 'film' = 'phone';
+  private lastGadget: 'phone' | 'call' | 'film' | 'handsup' = 'phone';
 
-  handset(use: 'phone' | 'call' | 'film' | null): void {
+  handset(use: 'phone' | 'call' | 'film' | 'handsup' | null): void {
     if (use === this.gadget) return;
     this.gadget = use;
     if (use) this.lastGadget = use;
-    this.load?.show('phone', use !== null);
+    this.load?.show('phone', use !== null && use !== 'handsup');
   }
 
   /** Lo que mueve el gesto se mezcla con lo que ya hiciera el cuerpo, para sacarlo y guardarlo sin saltos. */
@@ -354,7 +354,7 @@ export class Player {
     if (this.gadgetWeight < 0.02) return;
     for (const [bone, turn] of Object.entries(gesturePose(this.lastGadget, this.time).bones)) {
       const node = this.rig[bone as keyof typeof this.rig];
-      if (!node || !turn || (this.lastGadget !== 'film' && bone.endsWith('Left'))) continue;
+      if (!node || !turn || (this.lastGadget !== 'film' && this.lastGadget !== 'handsup' && bone.endsWith('Left'))) continue;
       const before = node.quaternion.clone();
       this.poseRig(bone as keyof typeof this.rig, ...turn);
       node.quaternion.slerp(before, 1 - this.gadgetWeight);

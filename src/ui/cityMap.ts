@@ -412,6 +412,18 @@ export function drawMark(ctx: Ctx, kind: MarkKind, x: number, y: number, size: n
 }
 
 /** Punta de flecha del jugador; `angle` 0 apunta hacia arriba. */
+/** Círculo de la zona en la que busca la policía. */
+export function drawHunt(ctx: CanvasRenderingContext2D, view: MapView, zone: Vec2 & { r: number }): void {
+  const [x, y] = toScreen(view, zone.x, zone.z);
+  ctx.beginPath();
+  ctx.arc(x, y, zone.r * view.scale, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(79, 143, 224, 0.16)';
+  ctx.strokeStyle = 'rgba(79, 143, 224, 0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.fill();
+  ctx.stroke();
+}
+
 export function drawArrow(ctx: Ctx, x: number, y: number, angle: number, size = WIDTH_OF_ARROW): void {
   ctx.save();
   ctx.translate(x, y);

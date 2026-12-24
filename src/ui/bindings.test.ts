@@ -45,6 +45,8 @@ describe('Teclas', () => {
     const keys = new Bindings(memory({ 'cta-teclas': '{"use":"KeyQ"}' }));
     expect(keys.code('use')).toBe('KeyQ');
     expect(keys.code('phone')).toBe('KeyE');
+    // Rendirse, que llegó después, coge otra libre.
+    expect(keys.code('yield')).toBe('KeyJ');
   });
 
   it('una tecla elegida manda sobre las flechas', () => {

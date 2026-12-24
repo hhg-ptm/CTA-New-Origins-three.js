@@ -138,3 +138,17 @@ export function groomed(outfit: Outfit, cut: HairCut): Outfit {
 export function wears(outfit: Outfit, wear: Partial<Outfit>): boolean {
   return Object.entries(wear).every(([key, value]) => JSON.stringify(outfit[key as keyof Outfit]) === JSON.stringify(value));
 }
+
+/** Cómo describiría un testigo lo que lleva alguien: la prenda de arriba y, si se le ve, lo de la cabeza. */
+export function describeOutfit(outfit: Outfit): string {
+  const wears = (g: Garment): boolean => Object.entries(g.wear).every(([key, value]) => typeof value === 'object' || outfit[key as keyof Outfit] === value);
+  const named = (slot: Garment['slot']): string | undefined => GARMENTS.filter((g) => g.slot === slot && wears(g)).sort((a, b) => Object.keys(b.wear).length - Object.keys(a.wear).length)[0]?.name.toLowerCase();
+  return [named('top') ?? 'ropa normal', named('head')].filter(Boolean).join(' y ');
+}
+
+/** Lo que cambia a alguien a ojos de un testigo: ropa y complementos, no la cara. */
+export function outfitKey(outfit: Outfit): string {
+  const { shirt, jacket, vest, pants, skirt, cap, hat, beanie, glasses, pattern } = outfit;
+  // Un complemento suelto no basta: cuenta lo de arriba, y con ello lo demás.
+  return JSON.stringify([shirt, jacket, vest, pattern?.kind, Boolean(cap ?? hat ?? beanie) && glasses === 'sun', skirt ?? pants]);
+}

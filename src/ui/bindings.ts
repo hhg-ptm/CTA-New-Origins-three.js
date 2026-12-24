@@ -1,7 +1,7 @@
 /** Teclas del juego: qué hace cada una, cómo se llama y cómo cambiarla. */
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
-  | 'use' | 'rob' | 'greet' | 'ask' | 'provoke'
+  | 'use' | 'rob' | 'greet' | 'ask' | 'provoke' | 'yield'
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
   | 'phone' | 'map' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
 
@@ -28,6 +28,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'greet', label: 'Saludar / bocina', group: 'Calle', code: 'KeyG' },
   { id: 'ask', label: 'Preguntar', group: 'Calle', code: 'KeyH' },
   { id: 'provoke', label: 'Provocar', group: 'Calle', code: 'KeyB' },
+  { id: 'yield', label: 'Levantar las manos', group: 'Calle', code: 'KeyE' },
   { id: 'wheel', label: 'Rueda de armas (mantener)', group: 'Armas', code: 'Tab' },
   { id: 'reload', label: 'Recargar', group: 'Armas', code: 'KeyR' },
   { id: 'slot1', label: 'Arma 1', group: 'Armas', code: 'Digit1' },
@@ -75,10 +76,13 @@ export class Bindings {
       }
       // Teclas guardadas antes de que existiera el mapa: la M era el sonido.
       if (!('map' in saved) && saved.sound === 'KeyM') this.codes.set('sound', 'KeyN');
-      // Y de antes del móvil: si su tecla ya tiene dueño, coge una libre.
-      if (!('phone' in saved)) {
-        const taken = new Set([...this.codes].filter(([a]) => a !== 'phone').map(([, c]) => c));
-        this.codes.set('phone', ['KeyQ', 'KeyE', 'KeyJ', 'KeyK', 'KeyL'].find((c) => !taken.has(c)) ?? 'KeyQ');
+      // Y de antes del móvil o de rendirse: si su tecla ya tiene dueño, cogen una libre.
+      const late = (['phone', 'yield'] as const).filter((id) => !(id in saved));
+      const taken = new Set([...this.codes].filter(([a]) => !(late as readonly Action[]).includes(a)).map(([, c]) => c));
+      for (const id of late) {
+        const free = [this.code(id), 'KeyE', 'KeyJ', 'KeyK', 'KeyL'].find((c) => !taken.has(c)) ?? this.code(id);
+        this.codes.set(id, free);
+        taken.add(free);
       }
       // Guardadas a mano o de otra versión: nunca dos acciones en la misma tecla.
       if (new Set(this.codes.values()).size < ACTIONS.length) this.reset(false);

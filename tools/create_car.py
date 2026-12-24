@@ -64,8 +64,12 @@ SPECS = {
                 'back': (-1.93, -1.87), 'pillar': (0.36, 0.32), 'spokes': 5, 'rough': True,
                 'top': [(-1.99, 0.82), (-1.94, 0.885), (-1.82, 0.915), (-1.4, 0.92), (0.6, 0.91), (0.98, 0.915), (1.45, 0.90), (1.78, 0.875), (1.93, 0.83), (1.99, 0.76)]},
     # Crossover alto; la rotulación la pone el juego (src/render/livery.ts).
-    'patrol': {'roof': 1.52, 'lift': 0.05, 'radius': 0.335, 'half': (0.785, 0.635), 'front': (0.98, 0.32), 'back': (-1.90, -1.60), 'spokes': 5,
-               'beacons': True},
+    'patrol': {'rear': -2.06, 'nose': 2.04, 'roof': 1.53, 'lift': 0.07, 'radius': 0.345, 'wheel_x': 0.75, 'tyre': 1.08, 'half': (0.785, 0.645), 'front': (0.98, 0.28), 'back': (-1.96, -1.60),
+               'pillar': (0.46, 0.42), 'spokes': 10, 'face': 'bold', 'tail': 0.14, 'clad': True, 'beacons': True, 'bumper': 'Paint',
+               'top': [(-1.99, 0.84), (-1.94, 0.90), (-1.82, 0.935), (-1.4, 0.935), (0.6, 0.91), (0.98, 0.91), (1.45, 0.88), (1.78, 0.835), (1.93, 0.775), (1.99, 0.70)]},
+    # Familiar rápido de la Nacional: más bajo y largo.
+    'zeta': {'rear': -2.20, 'nose': 2.06, 'roof': 1.44, 'lift': 0.02, 'radius': 0.33, 'wheel_x': 0.75, 'tyre': 1.12, 'front': (0.98, 0.16), 'back': (-2.08, -1.80), 'pillar': (0.42, 0.36), 'half': (0.78, 0.605), 'bench': 0.10,
+             'bumper': 'Paint', 'spokes': 5, 'face': 'sedan', 'tail': 0.13, 'beacons': True},
     # Familiar: la berlina con el techo hasta el final.
     'estate': {'rear': -2.20, 'roof': 1.43, 'front': (0.98, 0.20), 'back': (-2.08, -1.84), 'pillar': (0.40, 0.34), 'half': (0.775, 0.60), 'bench': 0.10,
                'bumper': 'Paint', 'spokes': 5, 'face': 'sedan', 'tail': 0.32, 'rails': True},
@@ -700,19 +704,52 @@ if KIND == 'muscle':
     # Doble escape.
     tube('exhaust', [(0.42, 0.27, -1.7 + REAR), (0.42, 0.265, -2.02 + REAR)], 0.032, 'Chrome', sides=12)
 if S['beacons']:
-    # Puente de luces azules, con altavoz en medio, y mampara de detenidos.
-    top = ROOF + 0.012
-    rbox('bar', (1.12, 0.035, 0.25), (0, top + 0.03, -0.30), 'Trim', 0.015)
+    # Puente de luces bajo, por módulos: azules a los lados, focos blancos en medio y ámbar detrás.
+    MAT['Amber'] = material('Amber', (0.62, 0.27, 0.02), 0.2)
+    top, bz = ROOF + 0.012, -0.34
+    rbox('bar', (1.14, 0.022, 0.27), (0, top + 0.036, bz), 'Trim', 0.01)
+    rbox('bar-top', (1.10, 0.014, 0.22), (0, top + 0.096, bz), 'Trim', 0.006)
     for s in (-1, 1):
-        rbox('foot', (0.05, 0.05, 0.16), (s * 0.44, top + 0.005, -0.30), 'Trim', 0.012)
-        rbox('beacon', (0.40, 0.075, 0.23), (s * 0.355, top + 0.083, -0.30), 'BeaconL' if s > 0 else 'BeaconR', 0.035, seg=3)
-        rbox('strobe', (0.09, 0.022, 0.02), (s * 0.20, FACE_Y, 2.004), 'BeaconL' if s > 0 else 'BeaconR', 0.006, seg=1)
-    rbox('speaker', (0.27, 0.07, 0.19), (0, top + 0.078, -0.30), 'Trim', 0.02)
-    rbox('lens', (0.20, 0.03, 0.01), (0, top + 0.078, -0.203), 'Headlight', 0.004)
+        rbox('foot', (0.06, 0.05, 0.12), (s * 0.46, top + 0.008, bz), 'Trim', 0.012)
+        side = 'BeaconL' if s > 0 else 'BeaconR'
+        # Punta redondeada y cinco módulos por lado, con su junta.
+        rbox('beacon', (0.10, 0.056, 0.24), (s * 0.525, top + 0.066, bz), side, 0.026, seg=3)
+        for i in range(4):
+            for f in (-1, 1):
+                rbox('module', (0.092, 0.05, 0.112), (s * (0.425 - i * 0.099), top + 0.066, bz + f * 0.062), side if f > 0 or i < 2 else 'Amber', 0.008, seg=2)
+        # Destellos en la parrilla, en los retrovisores y en la luna trasera.
+        rbox('strobe', (0.13, 0.026, 0.02), (s * 0.17, FACE_Y + (0.0 if KIND == 'patrol' else 0.085), 2.022 + FRONT), side, 0.006, seg=1)
+        rbox('mirror-strobe', (0.075, 0.018, 0.012), (s * 0.915, 0.955, 0.648), side, 0.004, (0, s * 0.15, 0), 1)
+        rbox('rear-strobe', (0.15, 0.03, 0.02), (s * 0.36, ROOF - 0.105, S['back'][1] - 0.02), side, 0.006, seg=1)
+        # Foco de búsqueda junto al montante.
+        if s > 0:
+            tube('spot-arm', [(0.735, 1.02, 0.63), (0.80, 1.06, 0.66)], 0.012, 'Trim', sides=6)
+            tube('spot', [(0.815, 1.07, 0.62), (0.815, 1.075, 0.72)], 0.042, 'Trim', sides=12)
+            tube('spot-lens', [(0.815, 1.075, 0.718), (0.815, 1.075, 0.727)], 0.036, 'Headlight', sides=12)
+    rbox('alley', (0.17, 0.04, 0.02), (0, top + 0.066, bz + 0.108), 'Headlight', 0.006, seg=1)
+    rbox('siren', (0.17, 0.05, 0.19), (0, top + 0.066, bz - 0.005), 'Trim', 0.01)
+    # Antenas de la emisora.
+    for x in (-0.30, 0.30):
+        rbox('fin', (0.03, 0.05, 0.11), (x, ROOF + 0.025, -1.12), 'Trim', 0.012, (0.3, 0, 0))
+    tube('whip', [(0.0, ROOF + 0.01, -1.30), (0.0, ROOF + 0.42, -1.44)], 0.005, 'Trim', sides=4)
+    # Mampara con reja, emisora, portátil y defensa entre los asientos.
     rbox('screen-bar', (1.18, 0.03, 0.03), (0, 1.02, -0.62), 'Trim', 0.01)
-    rbox('screen-top', (1.10, 0.03, 0.03), (0, 1.36, -0.66), 'Trim', 0.01)
-    for x in (-0.52, -0.26, 0, 0.26, 0.52):
-        tube('screen-post', [(x, 0.70, -0.60), (x, 1.36, -0.66)], 0.008, 'Trim', sides=4)
+    rbox('screen-top', (1.10, 0.03, 0.03), (0, min(1.36, ROOF - 0.10), -0.66), 'Trim', 0.01)
+    for i in range(9):
+        x = -0.52 + i * 0.13
+        tube('screen-post', [(x, 0.70, -0.60), (x, min(1.36, ROOF - 0.10), -0.66)], 0.006, 'Trim', sides=4)
+    rbox('radio-set', (0.17, 0.09, 0.10), (0, 0.70, 0.52), 'Trim', 0.012)
+    rbox('radio-lit', (0.09, 0.022, 0.004), (0, 0.715, 0.468), 'Dial', 0.002, seg=1)
+    tube('mic-cord', [(0.05, 0.68, 0.47), (0.07, 0.56, 0.42), (0.03, 0.52, 0.38)], 0.005, 'Trim', sides=4)
+    tube('laptop-arm', [(-0.10, 0.40, 0.42), (-0.12, 0.74, 0.40)], 0.014, 'Trim', sides=6)
+    rbox('laptop', (0.30, 0.018, 0.21), (-0.14, 0.76, 0.36), 'Trim', 0.006, (0, 0.35, 0))
+    rbox('laptop-lid', (0.30, 0.20, 0.012), (-0.10, 0.865, 0.475), 'Trim', 0.006, (-0.25, 0.35, 0))
+    rbox('laptop-screen', (0.26, 0.155, 0.004), (-0.103, 0.866, 0.466), 'Dial', 0.002, (-0.25, 0.35, 0), 1)
+    # Reja de la luna trasera, por dentro.
+    for i in range(7):
+        y = lerp(BELT + 0.08, ROOF - 0.14, i / 6)
+        z = lerp(S['back'][0], S['back'][1], ((y - BELT) / (ROOF - 0.055 - BELT)) ** 1.3) + 0.07
+        tube('grid', [(-0.50, y, z), (0.50, y, z)], 0.0045, 'Trim', sides=4)
 tube('exhaust', [(-0.42, 0.27, -1.7 + REAR), (-0.42, 0.265, -2.02 + REAR)], 0.026, 'Chrome', sides=12)
 # Limpiaparabrisas, capó y portón.
 for x in (-0.12, 0.42):

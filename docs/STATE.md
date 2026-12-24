@@ -336,10 +336,14 @@ ortográfica) ya no existe.
 
 ### Coches patrulla
 
-- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso con luces y sirena, se baja y vuelve
-  a subir. Hasta tres unidades con cinco estrellas. Se pueden robar.
-- La decoración (`src/render/livery.ts`) sigue el anexo VIII de la norma extremeña de policías locales. El
-  modelo de coche es propio y sin marca; no copia un vehículo concreto de Cáceres.
+- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Tres coches
+  de la Local y, con cinco estrellas, dos de la Nacional. Con una estrella van con destellos y sin sirena. Se roban.
+- Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
+  Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
+  atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
+- Modelos `patrol` y `zeta` en `tools/create_car.py`: puente de luces, destellos, foco, mampara, portátil y antenas.
+- La decoración (`src/render/livery.ts`) de la Local sigue el anexo VIII de la norma extremeña. La de la Nacional es
+  una versión libre en azul marino. Los modelos son propios y sin marca: no copian un vehículo concreto de Cáceres.
 
 ### Expresiones
 
@@ -353,12 +357,15 @@ ortográfica) ya no existe.
 
 ### Policía, heridas y atropellos
 
-- Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
-  el jugador lleva un arma en la mano o huye en coche, da el alto y a los 1,6 s
-  dispara. Guardar el arma (`0`) permite que lo detengan sin tiros.
-- Llegan refuerzos por las bocacalles, hasta cuatro agentes con cinco estrellas, y se
-  retiran al acabar. Buscan camino con A* (`src/core/path.ts`), van al último sitio
-  donde lo vieron y la búsqueda solo baja si no lo ven.
+- Delitos (`src/game/crime.ts`): cada uno tiene su tope de estrellas y su multa. Conducir a más de 58 km/h o saltarse
+  un semáforo cuenta si lo ve un agente.
+- Policía (`src/game/police.ts`): con una estrella se acerca, habla y multa; irse es desobediencia. Con dos viene a
+  detener. Desde tres dispara, tras dar el alto, a quien lleva un arma en la mano o huye en coche. Corren, placan, se
+  cubren, cortan el paso, se turnan al disparar y se retiran heridos. A quien levanta las manos (`E`) no le disparan.
+- Búsqueda (`src/game/manhunt.ts`): zona que crece, visible en el mapa con lo que ve cada agente. Buscan la ropa o el
+  coche que vio el testigo; cambiarlos sin ser visto ayuda. Escapar de tres o más deja cuatro minutos de orden de busca.
+- Detenido: sale cuatro horas después en la C/ Diego María Crehuet, donde está la comisaría, con la multa
+  desglosada en el móvil y sin las armas ilegales. El edificio exacto no está modelado.
 - El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
   en el punto de inicio y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
 - Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la

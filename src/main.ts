@@ -35,7 +35,10 @@ import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { BOARD_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
-import { CrimeTracker, gravity, type CrimeKind } from './game/crime';
+import type { Vec2 } from './core/geom';
+import { nearestOnRoad } from './core/roads';
+import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
+import { Manhunt, type Guise } from './game/manhunt';
 import { NpcManager, type NpcAgent } from './game/npc';
 import { PoliceForce, type Suspect } from './game/police';
 import { Bubbles, type Speaker } from './game/bubbles';
@@ -46,7 +49,8 @@ import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
 import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
-import { policeLivery } from './render/livery';
+import { SpikeStrips } from './render/spikes';
+import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
 import { Traffic, type PlayerBody } from './game/traffic';
 import { Bus, Buses } from './game/buses';
@@ -86,7 +90,7 @@ import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/w
 import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
-import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind } from './game/carModels';
+import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind, isPolice } from './game/carModels';
 import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
@@ -107,7 +111,7 @@ import { PauseMenu } from './ui/menu';
 import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
-import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
+import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
@@ -444,8 +448,17 @@ const patrols = new Patrols(traffic, world.zone.roads, {
     sound.play('doorShut', car, { gain: 0.5, reach: 18 });
   },
   hidden: (x, z) => unseen(x, z),
+  open: roomToDrive,
+  blocked: () => notify('Han cortado la calle más adelante.', 3000),
   away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 130,
 });
+/** ¿Pasa un coche en línea recta de un punto a otro? Solo cuentan los muros. */
+function roomToDrive(a: Vec2, b: Vec2): boolean {
+  const far = Math.hypot(b.x - a.x, b.z - a.z);
+  for (let s = 1.5; s < far; s += 1.2) if (world.collide(a.x + ((b.x - a.x) * s) / far, a.z + ((b.z - a.z) * s) / far, 0.9, 0)) return false;
+  return true;
+}
+const spikes = new SpikeStrips(scene, (x, z) => world.groundAt(x, z));
 /** Semáforos de la zona: un solo reloj para luces, coches y peatones. */
 const { plan: signalPlan, posts: signalPosts } = signalsOf(world.zone);
 const signals = new Signals(signalPlan);
@@ -563,7 +576,7 @@ for (const file of new Set(CAR_KINDS.map(fileOf))) {
     for (const car of [homeCar, ...displays]) if (fileOf(car.kind) === file) car.attachModel(model, car.tuning!.paint);
     traffic.cars.forEach(({ car, unit }, i) => {
       if (car.kind === 'bus' || fileOf(car.kind) !== file) return;
-      if (unit) car.attachModel(model, 0xe9e9e4, policeLivery(unit));
+      if (unit) car.attachModel(model, car.kind === 'zeta' ? NATIONAL_BLUE : 0xe9e9e4, car.kind === 'zeta' ? nationalLivery(unit) : policeLivery(unit));
       else car.attachModel(model, car.model.paint ?? PAINTS[(i * 3) % PAINTS.length]!);
     });
     shade.refresh();
@@ -612,6 +625,7 @@ const inventory = new Inventory();
 const wallet = new Wallet(START_MONEY);
 const market = new Market();
 const crime = new CrimeTracker();
+const hunt = new Manhunt();
 const registry = new WeaponRegistry();
 const arsenal = new Arsenal(registry);
 const npcs = new NpcManager();
@@ -965,7 +979,7 @@ function explodeCar(car: Vehicle): void {
     const gap = Math.hypot(other.x - car.x, other.z - car.z);
     if (other !== car && gap < BLAST_M) other.hurt(70 * (1 - gap / BLAST_M) + 15);
   }
-  if (care.shot) commit(crew.length === 0 ? 'vandalism' : car.kind === 'patrol' ? 'police_assault' : 'assault', car.x, car.z, 26, true);
+  if (care.shot) commit(crew.length === 0 ? 'vandalism' : isPolice(car.kind) ? 'police_assault' : 'assault', car.x, car.z, 26, true);
   care.shot = false;
 }
 
@@ -1004,6 +1018,12 @@ function crashCar(car: Vehicle, mine: boolean): void {
   const spot = other.root.worldToLocal(at);
   crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
   if (other instanceof Bike && car.crash > 2.6) spill(other, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
+  // La patrulla que lo embiste por detrás le descoloca el coche.
+  if (!mine && other === vehicle && vehicle.occupied && patrols.manned(car) && Math.abs(vehicle.speed) > 3) {
+    vehicle.speed *= 0.82;
+    vehicle.heading += (spot.x > 0 ? 1 : -1) * Math.min(0.3, car.crash * 0.05);
+    kickCamera(0.12, Math.sin(car.heading), Math.cos(car.heading));
+  }
   if (!mine) return;
   if (patrols.manned(other) && force > 0.1) commit('police_assault', other.x, other.z, 16);
   traffic.bumped(other, force);
@@ -1234,7 +1254,7 @@ const crowd: Crowd = new Crowd(npcs, paths, {
   },
   alarm(clerk) {
     crime.report('robbery', 1, clerk.x, clerk.z, performance.now() / 1000);
-    force.tip(clerk.x, clerk.z);
+    raise(clerk);
     notify('Ha saltado la alarma: la policía viene hacia aquí.', 4200);
   },
   punch(from) {
@@ -1252,8 +1272,8 @@ const crowd: Crowd = new Crowd(npcs, paths, {
     const worst = [...incidents].sort((a, b) => gravity(b.kind) - gravity(a.kind))[0]!;
     for (let n = 0; n < Math.min(2, worst.times); n += 1) crime.report(worst.kind, 1, worst.x, worst.z, performance.now() / 1000);
     const last = incidents[incidents.length - 1]!;
-    force.tip(last.x, last.z);
-    notify('Han avisado a la policía.', 2600);
+    raise(last);
+    notify(`Han avisado a la policía. Buscan ${hunt.wantedFor}.`, 3600);
   },
 });
 crowd.town = world.zone.bounds;
@@ -1379,13 +1399,34 @@ function commit(kind: CrimeKind, x: number, z: number, radius: number, heard = f
   const officers = [...npcs.agents, ...patrols.aboard].filter((a) => a.active && a.alive && a.role === 'police'
     && Math.hypot(a.x - x, a.z - z) <= Math.max(16, radius) && (heard || clearView(a, x, z)));
   if (officers.length > 0) {
+    deed = guise();
     crime.report(kind, officers.length, x, z, performance.now() / 1000);
-    force.tip(player.position.x, player.position.z);
-  } else crowd.witness(kind, x, z, radius, heard);
+    raise(player.position);
+  } else if (crowd.witness(kind, x, z, radius, heard) > 0) deed = guise();
+}
+
+/** Cómo iba el jugador la última vez que alguien lo vio hacer algo. */
+let deed: Guise | null = null;
+
+function guise(): Guise {
+  const { outfit } = closet;
+  const driving = vehicle.occupied ? vehicle : null;
+  return {
+    clothes: outfitKey(outfit), clothesText: describeOutfit(outfit),
+    ride: driving ? `${fleet.indexOf(driving)}-${driving.kind}-${driving.tuning?.paint ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
+  };
+}
+
+/** La policía sabe que ha pasado algo aquí, y a quién buscar. */
+function raise(at: Vec2): void {
+  hunt.describe(deed ?? guise());
+  force.tip(at.x, at.z);
+  hunt.spot(at, Math.max(1, crime.wantedLevel));
 }
 
 function reportAssault(victim: NpcAgent | null, px: number, pz: number): void {
-  commit(victim?.role === 'police' ? 'police_assault' : 'assault', px, pz, 14);
+  const dead = victim !== null && !victim.alive;
+  commit(victim?.role === 'police' ? (dead ? 'police_homicide' : 'police_assault') : dead ? 'homicide' : 'assault', px, pz, 14);
   crowd.violence(px, pz, 13, victim);
 }
 
@@ -1399,6 +1440,17 @@ const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: 
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   // Desde dentro del coche, el propio coche no tapa.
   sees: (from, to) => clearView(from, to.x, to.z),
+  open(from, to) {
+    const [dx, dz] = [to.x - from.x, to.z - from.z];
+    const dist = Math.hypot(dx, dz);
+    return dist < 0.4 || firstWallDistance(footWorld, from.x, from.z, dx / dist, dz / dist, dist, 0) >= dist - 0.35;
+  },
+  tackle,
+  resist(officer) {
+    crime.report('resisting', 1, officer.x, officer.z, performance.now() / 1000);
+    raise(player.position);
+    notify('Te has ido sin parar: ahora vienen a detenerte.', 3600);
+  },
   aboard: () => patrols.aboard,
   ride: (officer) => patrols.ride(officer),
   embark: (officer) => patrols.embark(officer),
@@ -1411,11 +1463,45 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   },
   warn(officer) {
     sound.play('whistle', officer, { gain: 0.5, reach: 18 });
-    notify(vehicle.occupied ? '¡Alto, policía! Detén el coche.' : '¡Alto, policía! Guarda el arma o dispararán.', 3600);
+    notify(vehicle.occupied ? '¡Alto, policía! Detén el coche.' : `¡Alto, policía! Guarda el arma o levanta las manos (${bindings.name('yield')}).`, 3600);
   },
 });
 
-const POLICE_DAMAGE = 12;
+/** Placaje: lo tira al suelo o se lleva el agente la costalada. */
+function tackle(officer: NpcAgent): void {
+  const [dx, dz] = [player.position.x - officer.x, player.position.z - officer.z];
+  const len = Math.hypot(dx, dz) || 1;
+  if (Math.random() < 0.4) {
+    officer.hit = { dx: dx / len, dz: dz / len, force: 0.3, count: (officer.hit?.count ?? 0) + 1 };
+    officer.down = 1.9;
+    sound.play('fall', officer, { gain: 0.5 });
+    return;
+  }
+  handsUp = false;
+  hurtPlayer(4, dx / len, dz / len);
+  if (downFor >= 0) return;
+  player.knock(dx / len, dz / len, 3);
+  sound.play('fall', null, { gain: 0.6, delay: 0.2 });
+}
+
+/** Se entrega con las manos en alto; moverse las baja. */
+let handsUp = false;
+
+function toggleHands(): void {
+  if (handsUp) {
+    handsUp = false;
+    return;
+  }
+  if (crime.wantedLevel < 1 || vehicle.occupied || ride || myBus || downFor >= 0 || player.fallen || creative.flying) return;
+  phone.close();
+  if (arsenal.equippedId !== null) {
+    arsenal.holster();
+    syncEquippedWeapon();
+  }
+  handsUp = true;
+}
+
+const POLICE_DAMAGE = 9;
 
 /** Bala de un agente contra el jugador; con alguien en medio no dispara y devuelve `false`. */
 function policeShot(officer: NpcAgent): boolean {
@@ -1539,7 +1625,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = Math.max(fade, cabDark).toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark, custodyDark).toFixed(2);
 }
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
@@ -1551,7 +1637,9 @@ function freshStart(): void {
     ride.car.boarding = false;
     ride = null;
   }
-  crime.heat = 0;
+  crime.clear();
+  hunt.clear();
+  handsUp = false;
   illegalSeenTimer = 0;
   health = MAX_HEALTH;
   sinceHurt = Infinity;
@@ -1567,20 +1655,129 @@ function freshStart(): void {
   resetPlayer();
 }
 
+/** Camino de comisaría: se funde a negro, se monta el barrio y sale a la calle unas horas después. */
+let custody: { t: number; stage: 'out' | 'in'; to: Vec2 } | null = null;
+let custodyDark = 0;
+const CUSTODY_H = 4;
+
 function arrestPlayer(): void {
+  if (custody) return;
+  handsUp = false;
+  phone.close();
+  closeDialog();
+  sound.play('cuffs', null, { gain: 0.6 });
+  notify('Detenido.', 2200);
+  // La comisaría de verdad está en esa calle; el punto exacto es el centro de la calle.
+  const street = cityMap.find('Diego María Crehuet')[0];
+  custody = { t: 0, stage: 'out', to: street ?? SPAWN };
+}
+
+/** Cobra lo pendiente y lo resume. */
+function settleCharges(): { euros: number; lines: string } {
+  const fines = finesOf(crime.charges);
+  const euros = Math.min(wallet.balance, fines.reduce((sum, f) => sum + f.euros, 0));
+  if (euros > 0) pay(euros, 'Multa');
+  return { euros, lines: fines.map((f) => `${f.name}${f.times > 1 ? ` ×${f.times}` : ''}: ${f.euros.toLocaleString('es-ES')} €`).join('. ') };
+}
+
+/** Sitio libre fuera de la calzada, lo más cerca posible. */
+function kerbside(at: Vec2): Vec2 {
+  for (let r = 4; r < 16; r += 0.8) for (let i = 0; i < 16; i += 1) {
+    const spot = { x: at.x + Math.cos(i * 0.393) * r, z: at.z + Math.sin(i * 0.393) * r };
+    if (nearestOnRoad(world.zone.roads, spot).off > 4 && !noRoom(spot.x, spot.z) && !world.contains(spot.x, spot.z)) return spot;
+  }
+  return at;
+}
+
+function updateCustody(dt: number): void {
+  if (!custody) return;
+  custody.t += dt;
+  if (custody.stage === 'in') {
+    custodyDark = Math.max(0, 1 - (custody.t - 0.25) / 0.8);
+    if (custodyDark === 0) custody = null;
+    return;
+  }
+  custodyDark = Math.min(1, Math.max(0, custody.t - 0.7) / 0.8);
+  if (custodyDark < 1) return;
+  const { to } = custody;
+  if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && custody.t < 7) return;
   const confiscated = confiscateIllegalWeapons(inventory, registry);
   arsenal.prune(inventory);
   syncEquippedWeapon();
-  const fine = Math.min(wallet.balance, 25);
-  pay(fine, 'Multa');
+  const { euros, lines } = settleCharges();
   freshStart();
-  sound.play('cuffs', null, { gain: 0.6 });
-  notify(
-    confiscated.length > 0
-      ? `Detenido: te quitan ${confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()).join(' y ')} y multa de ${fine} €.`
-      : `Detenido: multa de ${fine} €.`,
-    4500,
-  );
+  world.updateChunks(to.x, to.z);
+  if (to !== SPAWN) appear(kerbside(to));
+  cycle.hour = (cycle.hour + CUSTODY_H) % 24;
+  cycle.update(0);
+  shade.refresh();
+  const taken = confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()).join(' y ');
+  notify(`En la calle otra vez, ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
+  if (lines) apps.receive('Comisaría', `${lines}. Total cobrado: ${euros.toLocaleString('es-ES')} €.`);
+  Object.assign(custody, { stage: 'in', t: 0 });
+}
+
+/** Infracción leve: se paga y cada uno a lo suyo. */
+function ticketPlayer(): void {
+  const { euros, lines } = settleCharges();
+  crime.clear();
+  hunt.clear();
+  force.standDown();
+  sound.play('ping', null, { gain: 0.4 });
+  notify(`Multa de ${euros.toLocaleString('es-ES')} €. Puedes irte.`, 3600);
+  if (lines) apps.receive('Policía Local', `Denuncia: ${lines}.`);
+}
+
+let policeEye = 0;
+let slackOff = 0;
+let nameTime = 0;
+/** Tramo por el que va y a qué altura, para saber si se ha saltado una línea de detención. */
+let lastRoad: { link: number; along: number } | null = null;
+
+/** Conducir mal solo cuenta si lo ve un agente. */
+function watchDriving(dt: number): void {
+  slackOff = Math.max(0, slackOff - dt);
+  policeEye -= dt;
+  if (policeEye > 0) return;
+  policeEye = 0.2;
+  const on = vehicle.occupied && !(isPolice(vehicle.kind) && vehicle.beacons) && Math.abs(vehicle.speed) > 2 && slackOff <= 0;
+  if (!on || policeWatching(vehicle.x, vehicle.z, 0, 22) === 0) {
+    lastRoad = null;
+    return;
+  }
+  const report = (text: string): void => {
+    slackOff = 25;
+    deed = guise();
+    crime.report('reckless', 1, vehicle.x, vehicle.z, performance.now() / 1000);
+    raise(vehicle);
+    notify(text, 3600);
+  };
+  const kmh = Math.abs(vehicle.speed) * 3.6;
+  if (kmh > 58) {
+    report(`Un agente te ha visto a ${Math.round(kmh)} km/h. Para si no quieres líos.`);
+    return;
+  }
+  const road = nearestOnRoad(world.zone.roads, vehicle);
+  const before = lastRoad;
+  lastRoad = road.off < 3 ? { link: road.link, along: road.along } : null;
+  if (!before || before.link !== road.link || road.along <= before.along) return;
+  if (signals.on(road.link).some((stop) => stop.along > before.along && stop.along <= road.along && signals.light(stop) === 'red')) report('Un agente te ha visto saltarte el semáforo.');
+}
+
+/** Tras escapar de algo grave, un agente puede reconocerlo por la calle. */
+function checkWarrant(dt: number): void {
+  if (crime.wantedLevel > 0) return;
+  if (hunt.warrant <= 0) {
+    if (crime.charges.length > 0) crime.charges = [];
+    nameTime = 0;
+    return;
+  }
+  nameTime = hunt.recognised(guise()) && downFor < 0 && policeWatching(player.position.x, player.position.z, player.floor) > 0 ? nameTime + dt : Math.max(0, nameTime - dt);
+  if (nameTime < 2.5) return;
+  nameTime = 0;
+  crime.heat = 40;
+  raise(player.position);
+  notify('Un agente te ha reconocido.', 3200);
 }
 
 // ----------------------------------------------------------------- atropellos
@@ -1600,7 +1797,7 @@ function runOver(hits: readonly Struck<NpcAgent>[]): void {
     shotEnd.set(who.x, who.y + 0.9, who.z);
     fx.blood(shotEnd, vx / len, vz / len, Math.min(1, impact / 9));
     kickCamera(Math.min(0.3, impact * 0.03), vx / len, vz / len);
-    commit(who.role === 'police' ? 'police_assault' : 'run_over', who.x, who.z, 14);
+    commit(who.role === 'police' ? (who.alive ? 'police_assault' : 'police_homicide') : 'run_over', who.x, who.z, 14);
     crowd.violence(who.x, who.z, 14, who);
   }
 }
@@ -1663,14 +1860,14 @@ function settleFallen(): void {
 }
 
 /** Policías que ven al jugador: misma planta y sin muro entre medias. */
-function policeWatching(px: number, pz: number, floor: number): number {
+function policeWatching(px: number, pz: number, floor: number, reach = 10): number {
   let count = 0;
   for (const agent of [...npcs.agents, ...patrols.aboard]) {
     if (!agent.active || !agent.alive || agent.role !== 'police' || agent.floor !== floor) continue;
     const dx = px - agent.x;
     const dz = pz - agent.z;
     const dist = Math.hypot(dx, dz);
-    if (dist > 10) continue;
+    if (dist > reach) continue;
     if (dist < 0.2) {
       count += 1;
       continue;
@@ -1740,6 +1937,7 @@ const menu = new PauseMenu(bindings, {
   },
 });
 /** Lo que se ve en los dos mapas en este momento. */
+let spotted = false;
 function mapNow(): MapNow {
   const { x, z } = player.position;
   const up = is3d() ? view.forward : iso.basis.forward;
@@ -1749,7 +1947,8 @@ function mapNow(): MapNow {
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
     cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
-    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police'), ...patrols.units.filter(({ t }) => t.driver !== null).map(({ t }) => t.car)] : [],
+    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver !== null).map(({ t }) => t.car)] : [],
+    hunt: crime.wantedLevel > 0 && !spotted ? hunt.zone : null,
     target: guide.target, route: guide.ahead, metres: guide.metres,
   };
 }
@@ -2598,7 +2797,7 @@ function cancelRide(): void {
 
 function takeCar(car: Vehicle): void {
   const stolen = traffic.driverOf(car) !== null;
-  const official = car.kind === 'patrol';
+  const official = isPolice(car.kind);
   // Contado como ocupado: así el propio coche no tapa la vista a los testigos.
   car.occupied = true;
   const again = careOf(car).stolen && !stolen;
@@ -2960,7 +3159,8 @@ const apps = new PhoneApps({
     const fee = lawyerFee(crime.wantedLevel);
     if (spotted) return '«Con un agente mirándote no puedo hacer nada. Piérdelos de vista y me llamas.»';
     if (!pay(fee, 'Abogada')) return '«Sin provisión de fondos no muevo un papel.»';
-    crime.heat = 0;
+    crime.clear();
+    hunt.clear();
     force.standDown();
     return '«Arreglado. No has estado allí y nadie te ha visto. Pórtate bien.»';
   },
@@ -2979,7 +3179,7 @@ const apps = new PhoneApps({
     hoaxes += 1;
     if (hoaxes < 2) return '«¿Y qué ha pasado exactamente? ¿Nada? No use este número para charlar.»';
     crime.report('trespass', 1, player.position.x, player.position.z, performance.now() / 1000);
-    force.tip(player.position.x, player.position.z);
+    raise(player.position);
     return '«Otra vez usted. Le mandamos una patrulla para que se ría en persona.»';
   },
   stops: () => (world.zone.buses?.stops ?? []).map((s, i) => ({ s, i, metres: Math.hypot(s.x - player.position.x, s.z - player.position.z) })).sort((a, b) => a.metres - b.metres).slice(0, 6)
@@ -3016,7 +3216,7 @@ function updatePhone(dt: number, able: boolean): void {
     syncEquippedWeapon();
   }
   phone.update(dt, cycle.label);
-  player.handset(phone.open && !vehicle.occupied && !myBus ? phonePose : null);
+  player.handset(handsUp ? 'handsup' : phone.open && !vehicle.occupied && !myBus ? phonePose : null);
   // Quien se presenta da su número al rato.
   numbersIn -= dt;
   if (numbersIn > 0) return;
@@ -3069,9 +3269,10 @@ const PRESS: Partial<Record<Action, () => void>> = {
   provoke() {
     if (downFor >= 0) return;
     if (!vehicle.occupied) crowd.provoked(presence);
-    else if (vehicle.kind === 'patrol') vehicle.beacons = !vehicle.beacons;
+    else if (isPolice(vehicle.kind)) vehicle.beacons = !vehicle.beacons;
     else if (vehicle instanceof Bus && Math.abs(vehicle.speed) < 0.5) buses.toggleDoors(vehicle);
   },
+  yield: toggleHands,
   reload: startReload,
   wheel: openWheel,
   slot1: () => selectWeaponSlot(0),
@@ -3299,7 +3500,6 @@ let frames = 0;
 let fps = 0;
 let cuts = 0;
 let hudAt = performance.now();
-let spotted = false;
 let viewW = window.innerWidth;
 let viewH = window.innerHeight;
 let drive: { x: number; z: number; run: boolean } | null = null;
@@ -3358,18 +3558,23 @@ function step(dt: number, now: number): void {
   syncEquippedWeapon();
 
   if (creative.on) {
-    if (creative.calm) crime.heat = 0;
+    if (creative.calm) {
+      crime.clear();
+      hunt.clear();
+    }
     for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, 200);
   }
   countFleet();
   const onFoot = !vehicle.occupied && !myBus;
   const able = downFor < 0;
   updatePhone(dt, able);
+  updateCustody(dt);
+  if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
   const aiming = onFoot && able && !ride && !player.fallen && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   steady = steadied(steady, dt, aiming, suspect.speed);
-  const input = drive ?? (cabDark > 0 ? { x: 0, z: 0, run: false } : {
+  const input = drive ?? (cabDark > 0 || custody ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
@@ -3406,7 +3611,12 @@ function step(dt: number, now: number): void {
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
-  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen);
+  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.unseen);
+  spikes.update(patrols.strips, vehicle.occupied ? vehicle : null, (wheel) => {
+    vehicle.shot('tyre', 0, 0, wheel);
+    sound.play('hitGlass', vehicle, { gain: 0.6 });
+  });
+  watchDriving(dt);
   updateSirens(dt);
   if (trafficOn) traffic.update(dt, cycle.hour, npcs.agents, {
     x: player.position.x, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
@@ -3448,7 +3658,11 @@ function step(dt: number, now: number): void {
   suspect.inCar = vehicle.occupied || myBus !== null;
   suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : myBus ? myBus.speed : player.pace;
   suspect.armed = onFoot && arsenal.equippedId !== null;
-  suspect.alive = able;
+  suspect.alive = able && !custody;
+  suspect.down = player.fallen;
+  suspect.yields = handsUp;
+  // De noche se ve menos, y a quien va cambiado hay que tenerlo delante.
+  suspect.sight = (hunt.recognised(guise()) ? 24 : 7) * (1 - 0.3 * cycle.night);
   const watch = force.update(dt, crime.wantedLevel, suspect);
   const held = onFoot ? arsenal.equipped(inventory)?.weapon : undefined;
   presence.x = px;
@@ -3489,6 +3703,7 @@ function step(dt: number, now: number): void {
   });
   settleFallen();
   if (watch.arrest) arrestPlayer();
+  else if (watch.fine) ticketPlayer();
   updateHealth(dt);
 
   // Llevar a la vista un arma sin licencia delante de la policía es delito.
@@ -3500,7 +3715,8 @@ function step(dt: number, now: number): void {
       const seen = policeWatching(px, pz, player.floor);
       if (seen > 0) {
         crime.report('illegal_weapon', seen, px, pz, now / 1000);
-        force.tip(px, pz);
+        deed = guise();
+        raise(player.position);
         illegalSeenTimer = 10;
         notify('Un agente te ha visto con un arma sin registrar.', 3600);
       }
@@ -3521,7 +3737,11 @@ function step(dt: number, now: number): void {
     return [(headAt.x * 0.5 + 0.5) * window.innerWidth, (0.5 - headAt.y * 0.5) * window.innerHeight];
   });
   // Mientras te ven no se olvidan de ti.
-  if (!watch.seen) crime.decay(dt, 1.4);
+  if (hunt.update(dt, crime.wantedLevel, watch.seen, player.position, guise())) {
+    crime.heat = 0;
+    notify(hunt.warrant > 0 ? 'Los has perdido, pero queda una orden de busca: cámbiate de ropa.' : 'Los has perdido.', 3600);
+  }
+  checkWarrant(dt);
 
   const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz);
   sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);
@@ -3604,7 +3824,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
-    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(vehicle.kind === 'patrol' ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
+    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(isPolice(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
   }
   if (myBus) {
     const next = buses.nextStop(myBus);
@@ -3624,7 +3844,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (car) {
-    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || car.kind === 'patrol'));
+    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isPolice(car.kind)));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
@@ -3647,6 +3867,15 @@ function promptsAt(px: number, pz: number): Prompt[] {
   return list;
 }
 
+/** Lo que se sabe de la búsqueda cuando no lo ven. */
+function huntNote(): { text: string; left: number; safe: boolean } | null {
+  const { zone } = hunt;
+  if (crime.wantedLevel < 1 || spotted || !zone) return null;
+  const unknown = !hunt.recognised(guise());
+  const out = Math.hypot(player.position.x - zone.x, player.position.z - zone.z) > zone.r;
+  return { text: unknown ? 'Así no te reconocen' : out ? 'Fuera de la zona' : `Buscan ${hunt.wantedFor}`, left: hunt.left, safe: unknown || out };
+}
+
 function updateHud(inside: boolean): void {
   minimap.label(mapNow());
   const px = player.position.x;
@@ -3654,7 +3883,7 @@ function updateHud(inside: boolean): void {
   const owned = arsenal.equipped(inventory);
   const ammo = owned ? ammoById(owned.weapon.ammoId) : null;
   hud.update({
-    health, money: wallet.balance, stars: crime.wantedLevel, spotted, hour: cycle.label,
+    health, money: wallet.balance, stars: crime.wantedLevel, spotted, hunt: huntNote(), hour: cycle.label,
     weapon: owned && !vehicle.occupied ? {
       name: owned.weapon.name.replace(' (sin registrar)', ''), note: owned.legal ? `Licencia ${owned.serial}` : 'Sin licencia', image: thumbs.get(owned.weapon.id), illegal: !owned.legal,
       clip: ammo ? arsenal.loaded(owned.weapon.id) : null, reserve: ammo ? inventory.count(ammo.id) : 0, reloading: reload !== null,
@@ -3735,6 +3964,8 @@ interface CtaApi {
   mood(name?: Mood): void;
   /** Un vecino le da el tirón a otro o, sin víctima, al jugador. */
   heist(thief: number, victim?: number): void;
+  /** Pone delante un coche patrulla parado, para verlo de cerca; con luces o sin ellas. */
+  unit(index: number, x: number, z: number, headingDeg: number, lit: boolean): void;
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;
   arm(weaponId: string): void;
@@ -3760,12 +3991,14 @@ interface CtaApi {
     ghosts: number[];
     cam: [number, number, number];
     vehicle: { x: number; y: number; z: number; pitch: number; heading: number; speed: number; occupied: boolean; health: number; flat: boolean[]; fuse: number; wrecked: boolean };
-    traffic: { out: boolean; driver: number | null; x: number; z: number; speed: number; wait: number; panic: number; health: number; wrecked: boolean; occupied: boolean; kind: string; stage: string; owner: number | null }[];
+    traffic: { out: boolean; driver: number | null; x: number; z: number; speed: number; wait: number; panic: number; health: number; wrecked: boolean; occupied: boolean; kind: string; stage: string; owner: number | null; siren: boolean; halt: boolean; chasing: string | null }[];
     health: number;
-    police: { id: number; x: number; z: number; aiming: boolean; shots: number }[];
+    police: { id: number; x: number; z: number; aiming: boolean; shots: number; say: string | null; down: number; alive: boolean; seat: boolean; national: boolean }[];
     money: number;
     heat: number;
     wanted: number;
+    /** Búsqueda en curso, lo que se le imputa y las tiras de pinchos puestas. */
+    hunt: { left: number; warrant: number; r: number | null; seen: boolean; unseen: number; charges: string[]; strips: Vec2[]; custody: boolean; hands: boolean };
     dialog: 'map' | 'closed' | 'shop' | 'menu' | 'wheel';
     parties: { kind: string; members: number[]; landed: number; balls: number }[];
     fugitive: number | null;
@@ -3901,8 +4134,18 @@ const api: CtaApi = {
     const who = find(thief);
     if (who) crowd.incite(who, victim === undefined ? null : find(victim));
   },
+  unit(index, x, z, headingDeg, lit) {
+    const { car } = patrols.units[index]!.t;
+    car.renew({ x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
+    patrols.units[index]!.t.out = false;
+    car.settle(world);
+    car.beacons = lit;
+    car.root.visible = true;
+  },
   heat(value: number): void {
     crime.heat = value;
+    if (value > 0) raise(player.position);
+    else hunt.clear();
   },
   arm(weaponId: string): void {
     const weapon = weaponById(weaponId);
@@ -3981,18 +4224,19 @@ const api: CtaApi = {
       },
       traffic: traffic.cars.map((t) => ({
         out: t.out, red: t.red, driver: t.driver?.id ?? null, x: +t.car.x.toFixed(2), z: +t.car.z.toFixed(2), speed: +t.car.speed.toFixed(2), wait: +t.wait.toFixed(1), panic: +t.panic.toFixed(1),
-        health: Math.round(t.car.health), wrecked: t.car.wrecked, occupied: t.car.occupied, kind: t.car.kind, stage: t.stage, owner: t.owner?.id ?? null,
+        health: Math.round(t.car.health), wrecked: t.car.wrecked, occupied: t.car.occupied, kind: t.car.kind, stage: t.stage, owner: t.owner?.id ?? null, siren: t.siren, halt: t.halt, chasing: t.prey === null ? null : t.prey.haste === undefined ? 'him' : 'trail',
       })),
       buses: buses.running.map((b) => ({ line: b.line.ref, x: +b.x.toFixed(2), z: +b.z.toFixed(2), speed: +b.speed.toFixed(2), stage: b.stage, next: buses.nextStop(b)?.name ?? null, s: +b.s.toFixed(1), jam: +b.jam.toFixed(1), riders: b.riders.length, open: b.open })),
       riding: myBus?.line.ref ?? null,
       waiting: [...crowd.minds.values()].filter((m) => m.spot?.kind === 'stop').length,
       lights: signalPlan.stops.map((s) => signals.light(s)).join(' '),
       health,
-      police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0 })),
+      police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0, say: a.say?.text ?? null, down: a.down, alive: a.alive, seat: a.seat !== undefined && a.seat !== null, national: a.national === true })),
       money: wallet.balance,
       own: ownCars.map(({ car, name }) => ({ name, x: car.x, z: car.z, kind: car.kind, tuning: car.tuning, health: car.health })),
       heat: crime.heat,
       wanted: crime.wantedLevel,
+      hunt: { left: hunt.left, warrant: hunt.warrant, r: hunt.zone?.r ?? null, seen: spotted, unseen: force.unseen, charges: [...crime.charges], strips: patrols.strips.map(({ x, z }) => ({ x, z })), custody: custody !== null, hands: handsUp },
       dialog: mapScreen.pausing ? 'map' : shopUi.open ? 'shop' : menu.open ? 'menu' : wheel.open ? 'wheel' : 'closed',
       parties: crowd.parties.map((q) => ({ kind: q.def.kind, members: q.members.flatMap((m) => (m ? [m.self.id] : [])), landed: q.members.filter((m) => m?.landed).length, balls: q.balls.length })),
       fugitive: crowd.fugitive?.id ?? null,

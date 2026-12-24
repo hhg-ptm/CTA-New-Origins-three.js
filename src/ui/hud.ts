@@ -13,6 +13,8 @@ export interface HudState {
   stars: number;
   /** La policía lo tiene a la vista. */
   spotted: boolean;
+  /** A quién buscan o cómo va la huida; `null` si lo están viendo. */
+  hunt: { text: string; left: number; safe: boolean } | null;
   hour: string;
   weapon: { name: string; note: string; image: string; clip: number | null; reserve: number; reloading: boolean; illegal: boolean } | null;
   car: { name: string; kmh: number; health: number } | null;
@@ -29,6 +31,9 @@ export class Hud {
   private readonly money = h('span.hud-money');
   private readonly gain = h('span.hud-gain');
   private readonly stars = h('div.hud-stars');
+  private readonly huntText = h('span');
+  private readonly huntBar = h('i');
+  private readonly hunt = h('div.hud-hunt', {}, this.huntText, h('div.hud-life', {}, this.huntBar));
   private readonly weapon = h('div.hud-weapon');
   private readonly picture = h('img', { alt: '' });
   private readonly weaponName = h('b');
@@ -63,7 +68,7 @@ export class Hud {
     this.chore.append(this.choreText, h('div.hud-life', {}, this.choreBar));
     this.chore.hidden = true;
     this.root = h('div.hud', {},
-      h('div.hud-top', {}, h('div.hud-line', {}, this.clock, this.money), this.gain, this.stars, this.weapon),
+      h('div.hud-top', {}, h('div.hud-line', {}, this.clock, this.money), this.gain, this.stars, this.hunt, this.weapon),
       this.notes, this.till, this.chore,
       h('div.hud-low', {}, corner, this.life, this.car), this.prompts);
   }
@@ -85,6 +90,12 @@ export class Hud {
     this.stars.classList.toggle('on', s.stars > 0);
     this.stars.classList.toggle('lost', s.stars > 0 && !s.spotted);
     [...this.stars.children].forEach((star, i) => star.classList.toggle('lit', i < s.stars));
+    this.hunt.hidden = s.hunt === null;
+    if (s.hunt) {
+      put(this.huntText, s.hunt.text);
+      this.huntBar.style.width = `${Math.round(s.hunt.left * 100)}%`;
+      this.hunt.classList.toggle('safe', s.hunt.safe);
+    }
     this.bar.style.width = `${Math.max(0, Math.min(100, s.health))}%`;
     this.life.classList.toggle('low', s.health < 35);
     this.life.setAttribute('aria-label', `Vida ${Math.ceil(s.health)} de 100`);

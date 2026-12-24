@@ -1,6 +1,6 @@
 import { distanceLabel } from '../core/navigate';
 import type { Vec2 } from '../core/geom';
-import { drawArrow, drawMark, drawPin, drawRoute, headingUp, toScreen, type CityMap, type MapView } from './cityMap';
+import { drawArrow, drawHunt, drawMark, drawPin, drawRoute, headingUp, toScreen, type CityMap, type MapView } from './cityMap';
 import { h, put } from './dom';
 import { INK } from './mapInk';
 
@@ -13,7 +13,10 @@ export interface MapNow {
   /** En m/s: en marcha se ve más lejos. */
   speed: number;
   cars: readonly Vec2[];
-  police: readonly Vec2[];
+  /** Agentes y coches patrulla; con rumbo, se ve hacia dónde miran. */
+  police: readonly (Vec2 & { heading?: number | undefined })[];
+  /** Zona en la que lo buscan. */
+  hunt: (Vec2 & { r: number }) | null;
   target: Vec2 | null;
   route: { points: readonly Vec2[]; drive: { from: number; to: number } | null };
   metres: number;
@@ -62,8 +65,20 @@ export class Minimap {
       const [x, y] = toScreen(view, p.x, p.z);
       if (x > 6 && y > 6 && x < W - 6 && y < H - 6) drawMark(ctx, p.kind, x, y, 17);
     }
+    if (now.hunt) drawHunt(ctx, view, now.hunt);
     for (const p of now.police) {
       const [x, y] = toScreen(view, p.x, p.z);
+      if (now.hunt && p.heading !== undefined) {
+        // Hasta donde alcanza la vista de cada uno.
+        const [fx, fy] = toScreen(view, p.x + Math.sin(p.heading) * 20, p.z + Math.cos(p.heading) * 20);
+        const aim = Math.atan2(fy - y, fx - x);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.arc(x, y, Math.hypot(fx - x, fy - y), aim - 0.75, aim + 0.75);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(79, 143, 224, 0.28)';
+        ctx.fill();
+      }
       ctx.beginPath();
       ctx.arc(x, y, 4.5, 0, Math.PI * 2);
       ctx.fillStyle = INK.police;

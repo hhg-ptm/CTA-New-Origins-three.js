@@ -1,17 +1,27 @@
 import type { Vec2 } from '../core/geom';
-import { nearestOnRoad, type RoadNet } from '../core/roads';
+import { laneEnds, nearestOnRoad, type OnRoad, type RoadNet } from '../core/roads';
 import type { NpcAgent } from './npc';
 import type { Suspect } from './police';
 import type { Traffic, TrafficCar } from './traffic';
 import type { Vehicle } from './vehicle';
 
 /** Coches patrulla en la calle según el nivel de búsqueda: en calma, uno de ronda. */
-export const UNITS_BY_LEVEL = [1, 1, 1, 1, 2, 3] as const;
+export const UNITS_BY_LEVEL = [1, 1, 1, 2, 3, 5] as const;
 /** A esta distancia del sospechoso paran y se bajan. */
 const REACH = 9;
 /** Lo que espera el coche al compañero que viene de camino. */
 const WAIT_S = 14;
 const LEFT_S = 25;
+/** A cuántos metros por delante del que huye se corta la calle. */
+const BLOCK_M = 85;
+/** Metros entre puntos del rastro. */
+const TRAIL_M = 3;
+
+/** Tira de pinchos: centro, sentido de la calle y media anchura. */
+export interface Strip extends Vec2 {
+  heading: number;
+  half: number;
+}
 
 export interface PatrolHooks {
   /** Un agente pone el pie en la calle. */
@@ -21,6 +31,10 @@ export interface PatrolHooks {
   hidden(x: number, z: number): boolean;
   /** Queda demasiado lejos del jugador para que merezca la pena que exista. */
   away?(x: number, z: number): boolean;
+  /** ¿Cabe un coche en línea recta de un punto a otro? */
+  open?(from: Vec2, to: Vec2): boolean;
+  /** Han cortado una calle. */
+  blocked?(car: Vehicle): void;
 }
 
 interface Unit {
@@ -29,6 +43,9 @@ interface Unit {
   waited: number;
   /** Para no recalcular el camino en cada fotograma. */
   look: number;
+  spot: OnRoad | null;
+  /** Pinchos del corte de calle que ha montado, si está en uno. */
+  block: Strip | null;
 }
 
 /**
@@ -38,9 +55,16 @@ interface Unit {
  */
 export class Patrols {
   readonly units: readonly Unit[];
+  private at: Vec2 | null = null;
+  private vel = { x: 0, z: 0 };
+  /** Por dónde ha pasado al huir, un punto cada pocos metros: por ahí cabe un coche seguro. */
+  private trail: Vec2[] = [];
+  /** Segundos que lleva huyendo en coche, y los que faltan para poder cortarle la calle. */
+  private chase = 0;
+  private nextBlock = 0;
 
   constructor(private readonly traffic: Traffic, private readonly net: RoadNet, private readonly hooks: PatrolHooks) {
-    this.units = traffic.cars.filter((t) => t.unit > 0).map((t) => ({ t, crew: [], waited: 0, look: 0 }));
+    this.units = traffic.cars.filter((t) => t.unit > 0).map((t) => ({ t, crew: [], waited: 0, look: 0, spot: null, block: null }));
   }
 
   private unitOf(a: NpcAgent): Unit | undefined {
@@ -82,33 +106,168 @@ export class Patrols {
     unit.t.siren = false;
   }
 
-  update(dt: number, level: number, suspect: Suspect, lastSeen: Vec2 | null): void {
-    const alert = level >= 2 && suspect.alive;
+  update(dt: number, level: number, suspect: Suspect, lastSeen: Vec2 | null, unseen = 0): void {
+    const alert = level >= 1 && suspect.alive;
     const goal = alert ? lastSeen ?? suspect : null;
+    this.follow(suspect, dt);
+    const fleeing = alert && level >= 2 && suspect.inCar && suspect.speed > 1.5;
+    this.chase = fleeing ? this.chase + dt : 0;
+    if (!alert || !suspect.inCar) this.trail = [];
+    else if (unseen < 2) {
+      const last = this.trail[this.trail.length - 1];
+      if (!last || Math.hypot(suspect.x - last.x, suspect.z - last.z) > TRAIL_M) this.trail.push({ x: suspect.x, z: suspect.z });
+      if (this.trail.length > 60) this.trail.shift();
+    }
     let wanted: number = UNITS_BY_LEVEL[Math.min(level, UNITS_BY_LEVEL.length - 1)]!;
+    this.nextBlock -= dt;
     for (const unit of this.units) {
       const { t } = unit;
       if (!t.out) {
+        unit.block = null;
         if (wanted > 0 && (unit.look -= dt) <= 0) {
           unit.look = alert ? 0.5 : 3;
-          if (this.traffic.launch(t, false)) unit.crew = [t.driver!, t.mate!];
+          // Con la persecución en marcha, el que falta le corta la calle más adelante.
+          const cut = level >= 3 && this.chase > 6 && this.nextBlock <= 0 && this.cutRoad(unit, suspect);
+          if (cut || this.traffic.launch(t, false, fleeing ? { x: suspect.x + this.vel.x * 6, z: suspect.z + this.vel.z * 6, r: 75 } : goal ? { x: goal.x, z: goal.z, r: 85 } : undefined)) unit.crew = [t.driver!, t.mate!];
         }
         if (t.out) wanted -= 1;
         continue;
       }
       wanted -= 1;
-      this.run(unit, dt, goal, suspect, wanted >= 0);
+      this.run(unit, dt, goal, suspect, wanted >= 0, { level, fleeing, unseen });
+    }
+    // En una huida larga, el que se ha quedado atrás deja el sitio a uno que corte la calle.
+    if (level >= 3 && this.chase > 8 && this.nextBlock <= 0 && !this.units.some((u) => u.block)) {
+      const last = this.units.filter(({ t }) => t.out && t.driver && !t.car.occupied && Math.hypot(t.car.x - suspect.x, t.car.z - suspect.z) > 60 && this.hooks.hidden(t.car.x, t.car.z))[0];
+      if (last) {
+        this.traffic.retire(last.t);
+        last.look = 0;
+      }
     }
   }
 
-  private run(unit: Unit, dt: number, goal: Vec2 | null, suspect: Suspect, needed: boolean): void {
+  /** Velocidad del sospechoso, para adelantarse a él. */
+  private follow(suspect: Suspect, dt: number): void {
+    if (this.at && dt > 0) {
+      const [vx, vz] = [(suspect.x - this.at.x) / dt, (suspect.z - this.at.z) / dt];
+      const t = 1 - Math.exp(-6 * dt);
+      if (Math.hypot(vx, vz) < 60) {
+        this.vel.x += (vx - this.vel.x) * t;
+        this.vel.z += (vz - this.vel.z) * t;
+      }
+    }
+    this.at = { x: suspect.x, z: suspect.z };
+  }
+
+  /** Cruza el coche en la calle por la que huye, fuera de su vista, con una tira de pinchos en el otro carril. */
+  private cutRoad(unit: Unit, suspect: Suspect): boolean {
+    this.nextBlock = 3;
+    const pace = Math.hypot(this.vel.x, this.vel.z);
+    if (pace < 3) return false;
+    const from = this.lane(suspect, this.vel);
+    if (from.off > 7) return false;
+    for (const { link, start } of this.onward(from.link, from.along, 130)) {
+      const [a, b] = laneEnds(this.net, link);
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      const along = Math.max(5, BLOCK_M - start);
+      if (start + along > 130 || along > length - 4 || this.net.links[link]!.bus) continue;
+      const at = this.traffic.barricade(unit.t, link, along);
+      if (!at) continue;
+      const cos = Math.cos(at.heading);
+      const sin = Math.sin(at.heading);
+      // Los pinchos, unos metros antes del coche; si hay carril contrario, también lo cubren.
+      const way = this.net.links[link]!;
+      const both = this.net.links.some((l) => l.from === way.to && l.to === way.from);
+      const aside = both ? 1.5 : 0;
+      unit.block = { x: at.x - sin * 7 + cos * aside, z: at.z - cos * 7 - sin * aside, heading: at.heading, half: both ? 3.4 : 2.3 };
+      this.nextBlock = 25;
+      this.hooks.blocked?.(unit.t.car);
+      return true;
+    }
+    return false;
+  }
+
+  /** Tramos que tiene por delante quien sigue recto en cada cruce, y a cuántos metros empiezan. */
+  private onward(link: number, along: number, reach: number): { link: number; start: number }[] {
+    const out: { link: number; start: number }[] = [];
+    const way = (i: number): Vec2 => {
+      const [a, b] = laneEnds(this.net, i);
+      const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return { x: (b.x - a.x) / length, z: (b.z - a.z) / length };
+    };
+    let start = -along;
+    for (let at = link; start < reach && out.length < 12;) {
+      out.push({ link: at, start });
+      const [a, b] = laneEnds(this.net, at);
+      start += Math.hypot(b.x - a.x, b.z - a.z);
+      const now = way(at);
+      const straight = (i: number): number => now.x * way(i).x + now.z * way(i).z;
+      let next = -1;
+      this.net.links.forEach((l, i) => {
+        if (l.from === this.net.links[at]!.to && !l.bus && straight(i) > 0.5 && (next < 0 || straight(i) > straight(next))) next = i;
+      });
+      if (next < 0) break;
+      at = next;
+    }
+    return out;
+  }
+
+  /** Punto del rastro al que ir desde donde está el coche, si lo tiene a mano. */
+  private crumb(car: Vehicle): Vec2 | null {
+    let best = -1;
+    let least = 14;
+    this.trail.forEach((p, i) => {
+      const off = Math.hypot(p.x - car.x, p.z - car.z);
+      // A igual distancia, el más reciente.
+      if (off > least + 1) return;
+      least = Math.min(least, off);
+      best = i;
+    });
+    // Al final del rastro ya no hay nada que seguir.
+    if (best < 0 || best > this.trail.length - 3) return null;
+    const next = this.trail[Math.min(this.trail.length - 1, best + 3)]!;
+    return this.hooks.open?.(car, next) ?? false ? next : null;
+  }
+
+  /** Carril más cercano que va hacia donde va él. */
+  private lane(at: Vec2, way: Vec2): { link: number; along: number; off: number } {
+    const pace = Math.hypot(way.x, way.z) || 1;
+    let best = { link: 0, along: 0, off: Infinity };
+    let least = Infinity;
+    this.net.links.forEach((_, link) => {
+      const [a, b] = laneEnds(this.net, link);
+      const [dx, dz] = [b.x - a.x, b.z - a.z];
+      const length = Math.hypot(dx, dz);
+      const along = Math.min(length, Math.max(0, ((at.x - a.x) * dx + (at.z - a.z) * dz) / length));
+      const off = Math.hypot(at.x - a.x - (dx * along) / length, at.z - a.z - (dz * along) / length);
+      const cost = off + (1 - (dx * way.x + dz * way.z) / (length * pace)) * 5;
+      if (cost < least) {
+        least = cost;
+        best = { link, along, off };
+      }
+    });
+    return best;
+  }
+
+  /** Tiras de pinchos puestas en la calzada. */
+  get strips(): Strip[] {
+    return this.units.flatMap((u) => (u.block && u.t.out ? [u.block] : []));
+  }
+
+  private run(unit: Unit, dt: number, goal: Vec2 | null, suspect: Suspect, needed: boolean, now: { level: number; fleeing: boolean; unseen: number }): void {
     const { t } = unit;
     const { car } = t;
-    if (car.occupied) return;
+    if (car.occupied) {
+      unit.block = null;
+      return;
+    }
+    // En calma, el corte de calle se levanta.
+    if (!goal) unit.block = null;
     const outside = unit.crew.filter((a) => a.alive && a.active && !a.seat);
     if (!t.driver) {
       t.siren = false;
-      car.beacons = goal !== null && !car.wrecked && outside.length > 0;
+      t.prey = null;
+      car.beacons = (goal !== null || unit.block !== null) && !car.wrecked && outside.length > 0;
       // Sin nadie que vuelva a por él, lo recoge la grúa cuando no se ve.
       if (outside.length === 0 && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
       return;
@@ -117,30 +276,59 @@ export class Patrols {
       this.deploy(car);
       return;
     }
+    if (unit.block) {
+      t.halt = true;
+      car.beacons = true;
+      if (Math.abs(car.speed) < 0.3) this.deploy(car);
+      return;
+    }
     if (outside.length > 0 && (unit.waited += dt) < WAIT_S && outside.some((a) => this.ride(a))) {
       t.halt = true;
       return;
     }
-    t.siren = goal !== null;
-    car.beacons = t.siren;
+    // Para una multa bastan los destellos; la sirena, para lo serio.
+    t.siren = goal !== null && now.level >= 2;
+    car.beacons = goal !== null;
     if (!goal) {
+      if (t.prey) this.traffic.regain(t);
       t.halt = false;
       t.route.head(null);
       if ((!needed || this.hooks.away?.(car.x, car.z) || (outside.length === 0 && this.traffic.jammed(t))) && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
       return;
     }
     const far = Math.hypot(goal.x - car.x, goal.z - car.z);
-    const spot = nearestOnRoad(this.net, goal);
+    // Pegado al que huye y sin nada en medio, deja el carril y va a por él.
+    const direct = now.fleeing && now.unseen < 1 && far < (t.prey ? 26 : 19) && (this.hooks.open?.(car, suspect) ?? false);
+    const crumb = !direct && now.fleeing && far < 170 ? this.crumb(car) : null;
+    if (crumb) t.prey = { ...crumb, vx: 0, vz: 0, ram: false, haste: Math.min(15, Math.hypot(this.vel.x, this.vel.z) + 2 + far * 0.08) };
+    else if (direct) t.prey = { x: suspect.x, z: suspect.z, vx: this.vel.x, vz: this.vel.z, ram: now.level >= 3 };
+    else if (t.prey) {
+      this.traffic.regain(t);
+      unit.look = 0;
+    }
+    // Se ha quedado demasiado lejos para servir de algo: da el aviso y sale otro más cerca.
+    if (!t.prey && far > (now.fleeing ? 95 : 110) && outside.length === 0 && this.hooks.hidden(car.x, car.z)) {
+      this.traffic.retire(t);
+      unit.look = 0;
+      return;
+    }
+    // Perdido, cada coche peina una calle distinta de los alrededores.
+    const roam = now.unseen > 6;
     unit.look -= dt;
     if (unit.look <= 0) {
-      unit.look = 0.6;
-      t.route.head(spot);
+      unit.look = roam ? 7 : 0.6;
+      const angle = t.unit * 2.1 + now.unseen * 0.3;
+      const wide = Math.min(70, 15 + now.unseen);
+      unit.spot = nearestOnRoad(this.net, roam ? { x: goal.x + Math.sin(angle) * wide, z: goal.z + Math.cos(angle) * wide }
+        : now.fleeing ? { x: goal.x + this.vel.x * Math.min(2.5, far / 12), z: goal.z + this.vel.z * Math.min(2.5, far / 12) } : goal);
+      t.route.head(unit.spot);
     }
+    const spot = unit.spot ?? goal;
     // En marcha se le sigue; a pie o parado, se detiene junto a él.
-    const fleeing = suspect.inCar && suspect.speed > 1.5;
     const there = far < REACH || Math.hypot(spot.x - car.x, spot.z - car.z) < 3.5;
     const jammed = t.wait > 5 && far < 30;
-    t.halt = !fleeing && (there || jammed);
+    const crewed = outside.length === 0 || far < 30;
+    t.halt = !now.fleeing && !(roam && far > 12) && crewed && (there || jammed);
     if (t.halt && Math.abs(car.speed) < 0.3) this.deploy(car);
   }
 }

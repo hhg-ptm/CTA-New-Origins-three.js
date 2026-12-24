@@ -18,14 +18,14 @@
 | Botón central (arrastrar) | Girar e inclinar la cámara |
 | `O` | Cambiar a tercera y primera persona — **más adelante**, con el detalle a ras de suelo |
 | `Q` | Sacar o guardar el móvil (flechas, `Intro` y `Retroceso` para manejarlo) |
-| `E` | Libre |
+| `E` | Levantar las manos para entregarse |
 
 ## Matices
 
 - `F` es una sola tecla de interacción contextual: el juego decide la acción
   según lo que haya delante (coche, puerta, arma en el suelo, etc.).
 - Los clics izquierdo y derecho son botones del ratón, no teclas.
-- La cámara gira con el botón central; `E` queda libre.
+- La cámara gira con el botón central. `E` solo actúa si la policía te busca.
 - El esquema es para el juego en general (a pie y en vehículo), no solo para
   el coche de pruebas.
 
@@ -37,6 +37,7 @@
 | `F` | Coche, tiendas, taller, concesionario, recoger armas | Abrir puertas |
 | `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
 | `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla) | — |
+| `E` | Levantar las manos ante la policía; moverse las baja | — |
 | Arrastrar, en una tienda con vista previa | Girar la vista | — |
 | Click izquierdo | Pegar o disparar | — |
 | Click derecho | Apuntar | Cubrirse |
