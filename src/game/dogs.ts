@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
-import { BREEDS, DogFigure, type DogPose } from '../render/dogFigure';
+import { breedOf, DogFigure, type DogPose } from '../render/dogFigure';
 import type { NpcAgent } from './npc';
 
 export interface Dog {
@@ -21,6 +21,10 @@ export interface Dog {
   still: number;
   nose: number;
   time: number;
+  /** Hueco elegido junto al dueño sentado, y dónde estaba él al elegirlo. */
+  lair: (Spot & { yaw: number; byX: number; byZ: number }) | null;
+  /** Segundos de caricias que le quedan. */
+  petted: number;
 }
 
 interface Spot {
@@ -33,6 +37,10 @@ const FAR_M = 45;
 /** Sitio que ocupa una persona: el perro no se mete ahí. */
 const LEGS_M = 0.27;
 const PALM_Y = 0.8;
+/** Segundos quieto antes de tumbarse. */
+const LIE_S = 9;
+/** Sitios junto a quien está sentado: metros a su lado y por delante. Detrás, solo si no hay otro. */
+const LAIRS = [[0.62, 0.72], [-0.62, 0.72], [1.05, 0.55], [-1.05, 0.55], [0, 1.15], [0.95, 0], [-0.95, 0], [0.9, -0.6], [-0.9, -0.6], [0, -1]] as const;
 const { clamp } = THREE.MathUtils;
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -123,15 +131,15 @@ export class Dogs {
     const who = a.dog!;
     const rnd = mulberry32(who * 977 + 3);
     rnd();
-    const figure = new DogFigure(BREEDS[Math.floor(rnd() * BREEDS.length)]!, this.coat);
+    const figure = new DogFigure(breedOf(who), this.coat);
     const leash = new Leash(this.strap);
     this.root.add(figure.root, leash.mesh);
     const side = rnd() < 0.5 ? 1 : -1;
     const yaw = a.face ?? 0;
     const at = a.dogAt ?? this.heel(a, yaw, side, figure);
     return {
-      who, figure, leash, x: at.x, z: at.z, yaw, pace: 0, side, ownX: a.x, ownZ: a.z, ownYaw: yaw, still: 0, nose: 5 + rnd() * 8, time: rnd() * 20,
-      pose: { phase: 0, go: 0, run: 0, sit: 0, sniff: 0, headYaw: 0, headPitch: 0, wag: 0 },
+      who, figure, leash, x: at.x, z: at.z, yaw, pace: 0, side, ownX: a.x, ownZ: a.z, ownYaw: yaw, still: 0, nose: 5 + rnd() * 8, time: rnd() * 20, lair: null, petted: 0,
+      pose: { phase: 0, go: 0, run: 0, sit: 0, lie: 0, sniff: 0, headYaw: 0, headPitch: 0, wag: 0 },
     };
   }
 
@@ -139,6 +147,49 @@ export class Dogs {
   private heel(a: Spot, yaw: number, side: number, { breed }: DogFigure): Spot {
     const out = 0.44 + breed.tall * 0.3;
     return { x: a.x + Math.cos(yaw) * out * side + Math.sin(yaw) * 0.12, z: a.z - Math.sin(yaw) * out * side + Math.cos(yaw) * 0.12 };
+  }
+
+  /** Hueco para echarse junto a quien se ha sentado o apoyado: delante o al lado, sin banco de por medio ni piernas de nadie. */
+  private settle(dog: Dog, a: NpcAgent, agents: readonly NpcAgent[]): Spot & { yaw: number } {
+    const kept = dog.lair;
+    if (kept && Math.hypot(kept.byX - a.x, kept.byZ - a.z) < 0.25) return kept;
+    const face = a.face ?? dog.ownYaw;
+    const half = dog.figure.length;
+    const feet = agents.filter((o) => o !== a && o.active && o.pin && Math.hypot(o.x - a.x, o.z - a.z) < 2.6).map((o) => ({ x: o.x + Math.sin(o.face ?? 0) * 0.35, z: o.z + Math.cos(o.face ?? 0) * 0.35 }));
+    const options = LAIRS.map(([side, ahead], i) => {
+      const across = side * dog.side;
+      const at = { x: a.x + Math.cos(face) * across + Math.sin(face) * ahead, z: a.z - Math.sin(face) * across + Math.cos(face) * ahead };
+      // Atravesado ante los pies, con el morro hacia fuera.
+      const yaw = face + (across < 0 ? -1 : 1) * (ahead > 0.3 ? 1.25 : 0);
+      const body = [-0.8, 0, 0.9].map((k) => ({ x: at.x + Math.sin(yaw) * half * k, z: at.z + Math.cos(yaw) * half * k }));
+      const hits = body.filter((p) => this.blocked(p.x, p.z)).length + (this.blocked(at.x, at.z) ? 3 : 0);
+      const trodden = feet.filter((f) => body.some((p) => Math.hypot(p.x - f.x, p.z - f.z) < 0.42)).length;
+      return { ...at, yaw, cost: hits * 10 + trodden * 6 + i };
+    });
+    const best = options.reduce((p, q) => (q.cost < p.cost ? q : p));
+    dog.lair = { x: best.x, z: best.z, yaw: best.yaw, byX: a.x, byZ: a.z };
+    return dog.lair;
+  }
+
+  /** Perro al alcance de la mano, con su dueño. */
+  within(x: number, z: number, reach: number): NpcAgent | null {
+    let best: NpcAgent | null = null;
+    let least = reach;
+    for (const [a, dog] of this.pack) {
+      const d = Math.hypot(dog.x - x, dog.z - z);
+      if (d >= least || a.dogAt?.loose || !a.alive) continue;
+      least = d;
+      best = a;
+    }
+    return best;
+  }
+
+  /** Lo acarician: se queda quieto, se sienta y no para de mover el rabo. Devuelve dónde está. */
+  pet(a: NpcAgent): { x: number; z: number } | null {
+    const dog = this.pack.get(a);
+    if (!dog) return null;
+    dog.petted = 4;
+    return { x: dog.x, z: dog.z };
   }
 
   private live(dog: Dog, a: NpcAgent, agents: readonly NpcAgent[], eye: Spot, dt: number): void {
@@ -154,8 +205,12 @@ export class Dogs {
     const own = a.dogAt;
     const loose = own?.loose === true;
 
-    let goal: Spot = own ?? this.heel(a, dog.ownYaw, dog.side, figure);
-    if (!own) {
+    // Con el dueño sentado o apoyado, el sitio de al lado puede ser el propio banco.
+    const lair = !own && a.pin && a.base ? this.settle(dog, a, agents) : null;
+    if (!a.pin) dog.lair = null;
+    dog.petted -= dt;
+    let goal: Spot = dog.petted > 0 && !loose ? { x: dog.x, z: dog.z } : own ?? lair ?? this.heel(a, dog.ownYaw, dog.side, figure);
+    if (!own && !lair && dog.petted <= 0) {
       // Si el dueño se da la vuelta o hay pared, le queda más cerca el otro lado.
       const other = this.heel(a, dog.ownYaw, -dog.side, figure);
       const shut = this.blocked(goal.x, goal.z);
@@ -174,7 +229,7 @@ export class Dogs {
 
     // Se para a olisquear y luego recupera el paso.
     dog.nose -= dt;
-    const sniffing = dog.nose < 0 && !own && d < 1.3 && walked < 2 * dt;
+    const sniffing = dog.nose < 0 && !own && !lair && dog.petted <= 0 && d < 1.3 && walked < 2 * dt;
     if (dog.nose < -2.4) dog.nose = 7 + ((dog.time * 7) % 9);
 
     const ownPace = walked / dt;
@@ -210,7 +265,7 @@ export class Dogs {
     const moving = dog.pace > 0.25;
     // Quieto, se pone mirando a donde mira el dueño.
     if (moving) dog.yaw += wrap(heading - dog.yaw) * (1 - Math.exp(-9 * dt));
-    else if (!own && !sniffing) dog.yaw += wrap(dog.ownYaw - dog.yaw) * (1 - Math.exp(-2.5 * dt));
+    else if (!own && !sniffing) dog.yaw += wrap((lair?.yaw ?? dog.ownYaw) - dog.yaw) * (1 - Math.exp(-2.5 * dt));
 
     const { tall } = figure.breed;
     dog.still = moving || sniffing ? 0 : dog.still + dt;
@@ -220,8 +275,10 @@ export class Dogs {
     // El pie recorre en el suelo lo que avanza el cuerpo.
     pose.phase += (step * Math.PI) / (2 * (0.17 + 0.13 * pose.run) * tall * (1 + pose.run * 0.8));
     pose.sit = ease(pose.sit, dog.still > 1.4 ? 1 : 0, dog.still > 0 ? 3.2 : 8);
+    pose.lie = ease(pose.lie, dog.still > LIE_S && dog.petted <= 0 ? 1 : 0, dog.still > 0 ? 1.8 : 8);
     pose.sniff = ease(pose.sniff, sniffing ? 1 : 0, 5);
-    pose.wag = Math.sin(dog.time * (loose ? 17 : 11)) * (loose ? 0.6 : 0.4) * (0.45 + 0.55 * Math.max(0, Math.sin(dog.time * 0.6)));
+    const glad = loose || dog.petted > 0;
+    pose.wag = Math.sin(dog.time * (glad ? 17 : 11)) * (glad ? 0.6 : 0.4) * (0.45 + 0.55 * Math.max(0, Math.sin(dog.time * 0.6)));
     // Sentado mira a quien se le acerca y, si no, al dueño.
     const near = Math.hypot(eye.x - dog.x, eye.z - dog.z) < 3.2;
     const at = near ? eye : a;

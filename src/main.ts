@@ -81,8 +81,11 @@ import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/w
 import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, type CarKind } from './game/carModels';
+import { lifeOf } from './game/life';
 import { Dogs } from './game/dogs';
-import { BREEDS, DogFigure } from './render/dogFigure';
+import { CornerView } from './game/cornerView';
+import { TalkCard } from './ui/talkCard';
+import { BREEDS, breedOf, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
 import { Bindings, type Action } from './ui/bindings';
@@ -1204,10 +1207,18 @@ const crowd: Crowd = new Crowd(npcs, paths, {
   },
 });
 crowd.town = world.zone.bounds;
+
+/** Rincones que ya ha encontrado el jugador, de una partida a otra. */
+function foundCorners(): string[] {
+  return (localStorage.getItem('cta-rincones') ?? '').split(',').filter(Boolean);
+}
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
 const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
 crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
+crowd.setCorners(world.zone.corners ?? [], foundCorners());
+const cornerView = new CornerView((id, hand, out) => npcView.palmPoint(id, hand, out), (x, z) => world.groundAt(x, z));
+scene.add(cornerView.root);
 crowd.garage = traffic;
 crowd.timetable = (stop) => buses.news(stop);
 if (signalPlan.crossings.length > 0) crowd.signals = signals;
@@ -1231,6 +1242,62 @@ function updatePlaces(px: number, pz: number): void {
     crowd.setPlaces(step.value);
     survey = null;
   }
+}
+
+const photo = h('div.photo-flash');
+const talkCard = new TalkCard({ answer: (n) => crowd.corners.answer(n), close: () => crowd.corners.close() });
+ui.append(photo, talkCard.root);
+crowd.corners.desk = {
+  money: () => wallet.balance,
+  spend: (cash) => wallet.spend(cash),
+  earn: (cash) => wallet.earn(cash),
+  note: (text, ms) => notify(text, ms),
+  flash() {
+    photo.classList.remove('on');
+    void photo.offsetWidth;
+    photo.classList.add('on');
+  },
+  dress(def, on) {
+    world.dress(def.id, on);
+    shade.refresh();
+  },
+  found(def, count, total) {
+    localStorage.setItem('cta-rincones', crowd.corners.sites.filter((s) => s.known).map((s) => s.def.id).join(','));
+    notify(`${def.name} (${count} de ${total}). ${def.hint}`, 6500);
+  },
+};
+
+/** Conversación, encargo y decorado vivo de los rincones. */
+function updateCorners(dt: number): void {
+  const { corners } = crowd;
+  talkCard.update(corners.card);
+  const { speaker } = corners;
+  player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
+  const { goal, task } = corners;
+  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : null, goal && task ? goal.left / task.def.seconds : 0);
+  for (const site of corners.sites) if (site.def.path) cityMap.move(site.def.name, site.anchor());
+  player.haul = corners.loaded;
+  cornerView.update(corners, dt);
+  if (petting > 0 && (petting -= dt) <= 0) {
+    player.workAt = null;
+    player.stooped = false;
+  }
+}
+
+/** Segundos que le quedan acariciando a un perro. */
+let petting = 0;
+
+function petDog(): boolean {
+  const owner = player.floor === 0 ? dogs.within(player.position.x, player.position.z, 1.7) : null;
+  if (!owner) return false;
+  const dog = dogs.pet(owner);
+  if (!dog || petting > 0) return true;
+  petting = 2.8;
+  player.stooped = true;
+  player.workAt = { dx: dog.x - player.position.x, dz: dog.z - player.position.z };
+  const { name } = breedOf(owner.who ?? owner.id);
+  owner.say = { text: [`Es ${name}. Más bueno que el pan.`, `Le has caído bien. Es ${name}, por si pregunta.`, 'Cuidado, que ahora no te suelta.', 'Si te da la pata, ya es tuyo.'][Math.floor(Math.random() * 4)]!, left: 3.4, loud: false };
+  return true;
 }
 
 const bubbles = new Bubbles(element('bubbles'));
@@ -2071,6 +2138,7 @@ function greet(): void {
     notify(`Se lo has devuelto. Te da ${thanks} € por las molestias.`, 4000);
     return;
   }
+  if (who && crowd.corners.at(presence)?.m.self === who && crowd.corners.engage(presence)) return;
   const known = who ? crowd.portrait(who) : null;
   crowd.greeted(presence);
   // Cada vez que se sabe algo más de alguien, su ficha.
@@ -2102,7 +2170,7 @@ function rob(): void {
 }
 
 function interact(): void {
-  if (creative.flying || dialogOpen() || downFor >= 0 || ride || player.fallen) return;
+  if (creative.flying || dialogOpen() || downFor >= 0 || ride || player.fallen || crowd.corners.card) return;
   if (vehicle.occupied) {
     toggleVehicle();
     return;
@@ -2153,7 +2221,7 @@ function interact(): void {
   }
   const pickup = pickupNear();
   if (pickup) takePickup(pickup);
-  else if (crowd.mark(presence)) rob();
+  else if (!crowd.corners.engage(presence) && !petDog() && crowd.mark(presence)) rob();
 }
 
 // ------------------------------------------------------------------ ganzúa
@@ -2622,7 +2690,9 @@ window.addEventListener('keydown', (event) => {
   else if (wheel.open) {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
-  } else if (event.code === 'Escape' && picking) stopPicking();
+  } else if (crowd.corners.card && event.code === 'Escape') crowd.corners.close();
+  else if (crowd.corners.card && /^(Digit|Numpad)[1-9]$/.test(event.code)) crowd.corners.answer(Number(event.code.slice(-1)) - 1);
+  else if (event.code === 'Escape' && picking) stopPicking();
   else if (event.code === 'Escape') {
     releaseInput();
     menu.show();
@@ -2874,7 +2944,7 @@ function step(dt: number, now: number): void {
   const input = drive ?? {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
-    run: pressed('run'),
+    run: pressed('run') && !player.haul,
     speedScale: aiming ? 0.62 : 1,
   };
   if (vehicle.occupied) {
@@ -2969,6 +3039,7 @@ function step(dt: number, now: number): void {
   crowd.update(dt, presence);
   player.express(dt, { mood: playerMood(), text: crowd.playerSay?.text });
   updateHeist(dt);
+  updateCorners(dt);
   updateBreakIn(dt);
   gatherView.update([...crowd.parties, { balls: crowd.scenes.fruit }]);
   npcs.update(dt, crowdWorld, px, pz, moving);
@@ -3090,10 +3161,12 @@ function step(dt: number, now: number): void {
   }
 }
 
+const dogNameOf = (a: NpcAgent): string => lifeOf(a.who ?? a.id).dog ?? 'su perro';
+
 /** Qué se puede hacer aquí y con qué tecla. */
 function promptsAt(px: number, pz: number): Prompt[] {
   const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
-  if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.fallen) return [];
+  if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.fallen || crowd.corners.card) return [];
   if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
@@ -3122,6 +3195,8 @@ function promptsAt(px: number, pz: number): Prompt[] {
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver los coches en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
   else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
+  else if (crowd.corners.prompt(presence)) return [key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
+  else if (player.floor === 0 && dogs.within(px, pz, 1.7)) list.push(key('use', `Acariciar a ${dogNameOf(dogs.within(px, pz, 1.7)!)}`));
   const clerk = crowd.clerkAt(presence);
   if (clerk && crowd.tillLeft(clerk) < 1) list.push(key('rob', 'Atracar la caja', true));
   else if (!shop && crowd.mark(presence)) list.push(key('rob', 'Atracar', true));
@@ -3214,6 +3289,8 @@ interface CtaApi {
   tune(kind: CarKind, tuning: Partial<Tuning>): void;
   /** Monta al momento el grupo número `index`. */
   party(index: number): void;
+  /** Va a un rincón y, si se dice, empieza uno de sus incidentes. */
+  corner(id: string, incident?: string): string[];
   /** Empieza ya un suceso de los de día o de noche. */
   event(kind: SceneKind): boolean;
   /** La misma cara para todos, para compararlas; sin nada, la suya. */
@@ -3237,6 +3314,7 @@ interface CtaApi {
     draws: number;
     triangles: number;
     ride: string | null;
+    corners: { crew: number; card: unknown; goal: unknown; incident: string | null };
     fallen: boolean;
     picking: { at: number; centre: number; width: number; pin: number; slips: number } | null;
     locked: number[];
@@ -3363,6 +3441,13 @@ const api: CtaApi = {
     const party = crowd.parties[index];
     if (party) crowd.convene(party);
   },
+  corner(id, incident) {
+    const site = crowd.corners.sites.find((s) => s.def.id === id);
+    if (!site) return crowd.corners.sites.map((s) => s.def.id);
+    const what = site.def.incidents.find((k) => k.id === incident);
+    if (what) crowd.corners.begin(site, what);
+    return site.def.incidents.map((k) => k.id);
+  },
   event(kind: SceneKind): boolean {
     return crowd.scenes.begin(kind, presence);
   },
@@ -3428,6 +3513,7 @@ const api: CtaApi = {
       draws: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       event: crowd.scenes.current && { kind: crowd.scenes.current.kind, step: crowd.scenes.current.step, cast: crowd.scenes.current.cast.map((m) => m.self.id) },
+      corners: { crew: crowd.corners.crew, card: crowd.corners.card, goal: crowd.corners.goal, incident: crowd.corners.sites.find((s) => s.incident)?.incident?.def.id ?? null },
       ride: ride?.stage ?? null,
       fallen: player.fallen,
       picking: picking && { at: picking.lock.at, centre: picking.lock.centre, width: picking.lock.width, pin: picking.lock.pin, slips: picking.lock.slips },

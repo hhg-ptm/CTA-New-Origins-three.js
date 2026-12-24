@@ -1,0 +1,344 @@
+import * as THREE from 'three';
+import { rectPolygon, rotate } from '../core/geom';
+import type { CornerDef } from '../game/corners';
+import { boardTexture } from '../render/board';
+import type { Materials } from '../render/materials';
+import type { Solid } from './structures';
+
+/**
+ * Decorado de los rincones: sillas, puestos, obra, rodaje… Cada pieza se apoya en
+ * su trozo de suelo, que en la parte antigua casi nunca está a nivel.
+ */
+class Kit {
+  readonly solids: Solid[] = [];
+
+  constructor(
+    private readonly parent: THREE.Object3D,
+    readonly mats: Materials,
+    private readonly at: CornerDef,
+    private readonly ground: (x: number, z: number) => number,
+  ) {}
+
+  /** Grupo apoyado en el suelo en un punto del rincón. */
+  spot(x: number, z: number, turn = 0): THREE.Group {
+    const p = rotate(x, z, this.at.angle);
+    const g = new THREE.Group();
+    g.position.set(this.at.x + p.x, this.ground(this.at.x + p.x, this.at.z + p.z), this.at.z + p.z);
+    g.rotation.y = this.at.angle + turn;
+    this.parent.add(g);
+    return g;
+  }
+
+  add(g: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    return mesh;
+  }
+
+  box(g: THREE.Object3D, material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
+    return this.add(g, new THREE.BoxGeometry(w, h, d), material, x, y, z);
+  }
+
+  rod(g: THREE.Object3D, material: THREE.Material, r: number, h: number, x: number, y: number, z: number, top = r): THREE.Mesh {
+    return this.add(g, new THREE.CylinderGeometry(top, r, h, 12), material, x, y, z);
+  }
+
+  /** Estorbo al paso, con su altura. */
+  solid(x: number, z: number, w: number, d: number, top: number, turn = 0): void {
+    const p = rotate(x, z, this.at.angle);
+    const [wx, wz] = [this.at.x + p.x, this.at.z + p.z];
+    this.solids.push({ poly: rectPolygon(wx, wz, w, d, this.at.angle + turn), top: this.ground(wx, wz) + top });
+  }
+
+  /** Cartel pintado, con texto por delante. */
+  board(g: THREE.Object3D, text: string, w: number, h: number, x: number, y: number, z: number, back = '#f3efe2', ink = '#26221f'): THREE.Mesh {
+    const face = new THREE.MeshStandardMaterial({ map: boardTexture(text, { ratio: w / h, back, ink }), roughness: 0.9 });
+    return this.add(g, new THREE.PlaneGeometry(w, h), face, x, y, z);
+  }
+
+  chair(x: number, z: number, turn: number, tone: number): void {
+    const g = this.spot(x, z, turn);
+    const wood = this.mats.timber(tone, 0.7);
+    this.box(g, this.mats.cloth(0xc2a46a), 0.42, 0.035, 0.4, 0, 0.45, 0);
+    for (const y of [0.64, 0.8]) this.box(g, wood, 0.4, 0.07, 0.022, 0, y, -0.2);
+    for (const s of [-0.19, 0.19]) {
+      this.box(g, wood, 0.03, 0.45, 0.03, s, 0.225, 0.18);
+      this.box(g, wood, 0.03, 0.9, 0.03, s, 0.45, -0.2);
+    }
+    this.solid(x, z, 0.36, 0.36, 0.8, turn);
+  }
+
+  sacks(g: THREE.Object3D, tone: number, count: number): void {
+    const cloth = this.mats.cloth(tone);
+    for (let i = 0; i < count; i += 1) {
+      const sack = this.add(g, new THREE.CapsuleGeometry(0.15, 0.4, 4, 10).rotateZ(Math.PI / 2).scale(1, 0.6, 1.1), cloth, (i % 2 ? 0.38 : -0.38), 0.22 + Math.floor(i / 4) * 0.17, (Math.floor(i / 2) % 2 ? 0.2 : -0.2));
+      sack.rotation.y = ((i * 7) % 5) * 0.05 - 0.1;
+    }
+  }
+
+  pallet(x: number, z: number, turn = 0): THREE.Group {
+    const g = this.spot(x, z, turn);
+    const wood = this.mats.timber(0xb08d5b, 0.85);
+    for (let i = 0; i < 6; i += 1) this.box(g, wood, 0.16, 0.025, 1, -0.5 + i * 0.2, 0.115, 0);
+    for (const s of [-0.42, 0, 0.42]) this.box(g, wood, 1.2, 0.09, 0.09, 0, 0.055, s);
+    this.solid(x, z, 1.2, 1, 0.6, turn);
+    return g;
+  }
+}
+
+/** Puesto de mercado: mostrador, faldón y toldo a rayas. Se atiende por detrás. */
+function stall(k: Kit, x: number, tones: readonly [number, number], goods: 'ropa' | 'queso' | 'cuero'): void {
+  const g = k.spot(x, 0);
+  const { mats } = k;
+  const pole = mats.solid(0xb9bcbd, 0.4, 0.6);
+  for (const px of [-1.35, 1.35]) for (const pz of [-1.55, 0.5]) k.rod(g, pole, 0.022, pz > 0 ? 2.15 : 2.5, px, (pz > 0 ? 2.15 : 2.5) / 2, pz);
+  k.box(g, mats.timber(0x9a7443, 0.8), 2.7, 0.05, 0.85, 0, 0.84, 0);
+  k.box(g, mats.cloth(tones[0]), 2.72, 0.78, 0.02, 0, 0.45, 0.43);
+  const bands = 9;
+  for (let i = 0; i < bands; i += 1) {
+    const w = 3 / bands;
+    const at = -1.5 + w * (i + 0.5);
+    const cloth = mats.cloth(tones[i % 2]!);
+    const roof = k.box(g, cloth, w, 0.02, 2.4, at, 2.36, -0.5);
+    roof.rotation.x = 0.17;
+    k.box(g, cloth, w, 0.24, 0.015, at, 2.05, 0.69);
+  }
+  const at = (i: number, row: number): [number, number] => [-1.15 + i * 0.33, row * 0.3 - 0.16];
+  if (goods === 'ropa') {
+    const shades = [0x8c3f45, 0x34495c, 0xc9a13f, 0x5b7a4e, 0xe2ddd0, 0xb5607a, 0x6f8a8c, 0x7a4632];
+    for (let i = 0; i < 16; i += 1) { const [px, pz] = at(i % 8, Math.floor(i / 8)); k.box(g, mats.cloth(shades[(i * 3) % 8]!), 0.28, 0.07 + (i % 3) * 0.05, 0.25, px, 0.9 + (i % 3) * 0.025, pz); }
+    for (let i = 0; i < 6; i += 1) k.box(g, mats.cloth(shades[i]!), 0.36, 0.72, 0.03, -1.05 + i * 0.42, 1.72, -1.5);
+  } else if (goods === 'queso') {
+    for (let i = 0; i < 7; i += 1) { const [px, pz] = at(i, 0); for (let j = 0; j <= i % 3; j += 1) k.add(g, new THREE.CylinderGeometry(0.12, 0.12, 0.07, 18), mats.solid(i % 2 ? 0xe5c878 : 0xc98f3f, 0.7), px, 0.9 + j * 0.075, pz); }
+    for (let i = 0; i < 8; i += 1) { const [px, pz] = at(i, 1); k.rod(g, mats.solid(0xd08a1e, 0.2), 0.045, 0.13, px, 0.93, pz); k.rod(g, mats.solid(0xf0e8d6, 0.6), 0.048, 0.025, px, 1.005, pz); }
+  } else {
+    for (let i = 0; i < 5; i += 1) { const [px] = at(i * 1.6, 0); const basket = k.add(g, new THREE.CylinderGeometry(0.19, 0.13, 0.24, 14), mats.cloth(i % 2 ? 0xd8b673 : 0xa8743c), px, 0.99, 0); basket.rotation.y = i; }
+    for (let i = 0; i < 10; i += 1) k.box(g, mats.solid([0x5a2f22, 0x2a2628, 0x8a5a34][i % 3]!, 0.5), 0.035, 0.85, 0.012, -1.1 + i * 0.24, 1.66, -1.5);
+  }
+  k.solid(x, 0, 2.7, 0.85, 0.9);
+  for (const px of [-1.35, 1.35]) k.solid(x + px, -1.55, 0.1, 0.1, 2.4);
+}
+
+function obra(k: Kit): void {
+  const { mats } = k;
+  const yellow = mats.solid(0xe2b526, 0.5);
+  const steel = mats.solid(0x8a8f94, 0.45, 0.6);
+  const soil = mats.solid(0x5a4632, 1);
+  // Zanja con la tubería al aire y la tierra a un lado.
+  const trench = k.spot(0, -1.7);
+  k.box(trench, mats.solid(0x2c231b, 1), 5.4, 0.02, 0.8, 0, 0.015, 0);
+  k.add(trench, new THREE.CylinderGeometry(0.13, 0.13, 5.2, 14).rotateZ(Math.PI / 2), mats.solid(0xc46a35, 0.6), 0, 0.05, 0);
+  for (let i = 0; i < 7; i += 1) k.add(trench, new THREE.ConeGeometry(0.45 + (i % 3) * 0.12, 0.4 + (i % 2) * 0.14, 10), soil, -2.4 + i * 0.8, 0.2, -0.85);
+  k.solid(0, -2.5, 5.6, 0.9, 0.5);
+  // Hormigonera.
+  const mixer = k.spot(-3.9, 0, 0.5);
+  const drum = new THREE.Group();
+  drum.position.set(0, 0.95, 0);
+  drum.rotation.z = 0.7;
+  mixer.add(drum);
+  k.add(drum, new THREE.CylinderGeometry(0.24, 0.42, 0.42, 20, 1, true), yellow, 0, 0.32, 0);
+  k.add(drum, new THREE.CylinderGeometry(0.42, 0.3, 0.42, 20), yellow, 0, -0.1, 0);
+  k.add(drum, new THREE.CylinderGeometry(0.21, 0.21, 0.02, 20), mats.solid(0x55504a, 1), 0, 0.46, 0);
+  for (const s of [-0.38, 0.38]) k.rod(mixer, steel, 0.03, 0.95, 0, 0.47, s);
+  k.box(mixer, mats.solid(0xc8402f, 0.5), 0.4, 0.42, 0.34, 0.42, 0.55, 0);
+  k.add(mixer, new THREE.CylinderGeometry(0.2, 0.2, 0.08, 16).rotateX(Math.PI / 2), mats.solid(0x202226, 0.9), -0.1, 0.2, 0.5);
+  k.solid(-3.9, 0, 1, 1, 1.3);
+  // Palé de sacos y otro de ladrillos.
+  k.sacks(k.pallet(4.4, 1.5, 0.1), 0xb9a98a, 8);
+  const bricks = k.pallet(4.6, -0.6, -0.08);
+  for (let i = 0; i < 4; i += 1) for (let j = 0; j < 4; j += 1) k.box(bricks, mats.solid(i % 2 ? 0xb0563a : 0xa24c33, 0.95), 0.27, 0.13, 0.84, -0.42 + j * 0.28, 0.2 + i * 0.135, 0);
+  // Caseta y vallas; delante, los inspectores.
+  const fence = (x: number, z: number, length: number, turn: number): void => {
+    const f = k.spot(x, z, turn);
+    for (const h of [1.02, 0.2]) k.box(f, yellow, length, 0.035, 0.035, 0, h, 0);
+    const bars = Math.round(length / 0.17);
+    for (let i = 0; i <= bars; i += 1) k.box(f, yellow, i % bars ? 0.014 : 0.035, 0.84, 0.014, -length / 2 + (i * length) / bars, 0.61, 0);
+    k.solid(x, z, length, 0.1, 1.05, turn);
+  };
+  for (const x of [-2.6, -0.4]) fence(x, 3.75, 2.1, 0);
+  const sign = k.spot(-4.3, 3.6, 0.2);
+  k.rod(sign, steel, 0.025, 1.5, 0, 0.75, -0.02);
+  k.board(sign, 'PERDONEN LAS MOLESTIAS', 1, 0.62, 0, 1.25, 0.02, '#e2b526');
+  k.solid(-4.3, 3.6, 0.5, 0.2, 1.4);
+  for (const [x, z] of [[1.1, 3.7], [3.6, 3.9], [5.7, 0.5]] as const) {
+    const c = k.spot(x, z);
+    k.box(c, mats.solid(0xc8502f, 0.7), 0.34, 0.03, 0.34, 0, 0.015, 0);
+    k.rod(c, mats.solid(0xc8502f, 0.7), 0.13, 0.62, 0, 0.33, 0, 0.025);
+    k.rod(c, mats.solid(0xe9e6dc, 0.6), 0.092, 0.17, 0, 0.36, 0, 0.062);
+  }
+}
+
+function rodaje(k: Kit): void {
+  const { mats } = k;
+  const dark = mats.solid(0x22242a, 0.5, 0.3);
+  const lit = new THREE.MeshStandardMaterial({ color: 0xfff2d2, emissive: 0xffe2a8, emissiveIntensity: 1.6 });
+  // Dos focos con visera.
+  for (const [x, z, turn] of [[-2.7, 2.7, 2.45], [2.9, 2.9, -2.5]] as const) {
+    const g = k.spot(x, z, turn);
+    k.rod(g, dark, 0.025, 2.1, 0, 1.05, 0);
+    for (const a of [0, 2.09, 4.19]) k.box(g, dark, 0.03, 0.03, 0.6, Math.sin(a) * 0.28, 0.1, Math.cos(a) * 0.28).rotation.y = a;
+    const head = new THREE.Group();
+    head.position.y = 2.2;
+    head.rotation.x = 0.28;
+    g.add(head);
+    k.box(head, dark, 0.5, 0.4, 0.26, 0, 0, -0.02);
+    k.box(head, lit, 0.44, 0.34, 0.02, 0, 0, 0.12);
+    for (const s of [-1, 1]) k.box(head, dark, 0.02, 0.42, 0.24, s * 0.31, 0, 0.2).rotation.y = s * 0.5;
+    k.solid(x, z, 0.4, 0.4, 2.4);
+  }
+  // Silla de tijera de la directora.
+  const seat = k.spot(2.4, 1.9, Math.PI - 0.6);
+  const canvas = mats.cloth(0x2f2b30);
+  k.box(seat, canvas, 0.5, 0.03, 0.42, 0, 0.52, 0);
+  k.box(seat, canvas, 0.52, 0.2, 0.02, 0, 0.9, -0.22);
+  for (const s of [-0.25, 0.25]) {
+    k.box(seat, mats.timber(0xa07c4a), 0.03, 0.72, 0.03, s, 0.62, -0.21);
+    for (const lean of [-0.75, 0.75]) k.box(seat, mats.timber(0xa07c4a), 0.03, 0.62, 0.03, s, 0.27, 0).rotation.x = lean;
+  }
+  k.solid(2.4, 1.9, 0.5, 0.45, 0.9, -0.6);
+  // Cajas de material y monitor.
+  const crates = k.spot(3.5, 0.2, 0.3);
+  k.box(crates, dark, 0.7, 0.36, 0.45, 0, 0.18, 0);
+  k.box(crates, dark, 0.55, 0.3, 0.4, 0.05, 0.51, 0);
+  k.box(crates, mats.solid(0x9a9ea2, 0.4, 0.6), 0.72, 0.03, 0.47, 0, 0.3, 0);
+  k.box(crates, mats.solid(0x15171b, 0.3), 0.42, 0.28, 0.04, 0.05, 0.82, 0);
+  k.solid(3.5, 0.2, 0.75, 0.5, 0.95, 0.3);
+  // Marcas de los actores y cables por el suelo.
+  const tape = mats.solid(0xc8402f, 0.8);
+  for (const [x, z] of [[-0.7, -0.9], [0.7, -0.9], [-2.6, -1.4]] as const) {
+    const m = k.spot(x, z);
+    k.box(m, tape, 0.36, 0.006, 0.05, 0, 0.012, 0).rotation.y = 0.785;
+    k.box(m, tape, 0.36, 0.006, 0.05, 0, 0.014, 0).rotation.y = -0.785;
+  }
+}
+
+function mercado(k: Kit): void {
+  stall(k, -3.3, [0x8c3f45, 0xf0e8d6], 'ropa');
+  stall(k, 0, [0x3b6b57, 0xf0e8d6], 'queso');
+  stall(k, 3.3, [0xc9922e, 0xf0e8d6], 'cuero');
+}
+
+function fiesta(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0.2, 0.35);
+  const dark = mats.solid(0x1a1b20, 0.6);
+  for (const s of [-0.75, 0.75]) {
+    k.box(g, dark, 0.42, 0.95, 0.4, s, 0.48, 0);
+    for (const [y, r] of [[0.32, 0.15], [0.68, 0.1]] as const) k.add(g, new THREE.CylinderGeometry(r, r * 0.8, 0.03, 20).rotateX(Math.PI / 2), mats.solid(0x55595f, 0.4, 0.4), s, y, 0.205);
+  }
+  k.box(g, mats.timber(0x8a6a44), 1.02, 0.04, 0.42, 0, 0.82, 0);
+  k.box(g, mats.solid(0x2f343c, 0.4), 0.62, 0.05, 0.28, 0, 0.865, 0);
+  for (const s of [-0.17, 0.17]) k.rod(g, new THREE.MeshStandardMaterial({ color: 0x9fd8ff, emissive: 0x4fb4ff, emissiveIntensity: 1.2 }), 0.1, 0.012, s, 0.897, 0);
+  k.solid(0.2, 0.35, 1.95, 0.42, 1);
+  // Nevera y vasos.
+  const box = k.spot(3.3, 1.7, 0.5);
+  k.box(box, mats.solid(0x2f7fae, 0.5), 0.62, 0.34, 0.38, 0, 0.17, 0);
+  k.box(box, mats.solid(0xf0f0ea, 0.5), 0.64, 0.06, 0.4, 0, 0.37, 0);
+  k.solid(3.3, 1.7, 0.62, 0.38, 0.42, 0.5);
+  for (let i = 0; i < 7; i += 1) k.rod(k.spot(2.7 + ((i * 37) % 11) * 0.12, 2.2 + ((i * 17) % 7) * 0.1), mats.solid([0xc8402f, 0xf0f0ea, 0xe7aa45][i % 3]!, 0.5), 0.03, 0.1, 0, 0.05, 0, 0.038);
+}
+
+function reparto(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, 0);
+  k.box(g, mats.solid(0xe9e6dc, 0.6), 2.6, 0.05, 0.8, 0, 0.76, 0);
+  for (const x of [-1.15, 1.15]) for (const z of [-0.3, 0.3]) k.rod(g, mats.solid(0x8a8f94, 0.4, 0.6), 0.02, 0.76, x, 0.38, z);
+  k.board(g, 'COMIDA PARA TODOS', 2.6, 0.6, 0, 0.45, 0.41, '#2f8a6a', '#ffffff');
+  for (let i = 0; i < 8; i += 1) k.box(g, mats.solid([0xc8402f, 0xe7c25a, 0x5b7a4e, 0xe9e2d2][i % 4]!, 0.6), 0.12, 0.16 + (i % 3) * 0.05, 0.09, -1.1 + i * 0.3, 0.87 + (i % 3) * 0.025, (i % 2) * 0.24 - 0.1);
+  k.solid(0, 0, 2.6, 0.8, 0.8);
+  const card = mats.solid(0xb58a57, 0.95);
+  for (const [x, z, n] of [[2.3, -0.9, 3], [3.6, 0.7, 5], [3, -0.8, 2]] as const) {
+    const pile = k.spot(x, z, x);
+    for (let i = 0; i < n; i += 1) k.box(pile, card, 0.5, 0.34, 0.4, (i % 2) * 0.05, 0.17 + i * 0.35 * (n > 3 ? 0.6 : 1), 0);
+    k.solid(x, z, 0.6, 0.5, 1, x);
+  }
+  k.sacks(k.pallet(-3.2, 1.3, 0.1), 0xc9b48c, 6);
+}
+
+function tertulia(k: Kit): void {
+  const g = k.spot(0.1, 0.75);
+  const { mats } = k;
+  k.add(g, new THREE.CylinderGeometry(0.27, 0.27, 0.03, 20), mats.timber(0x7a5434), 0, 0.5, 0);
+  k.rod(g, mats.timber(0x7a5434), 0.035, 0.5, 0, 0.25, 0);
+  k.add(g, new THREE.CylinderGeometry(0.075, 0.055, 0.2, 12), mats.solid(0xb0683f, 0.8), 0.06, 0.61, -0.04);
+  for (const [x, z] of [[-0.12, 0.08], [0.02, 0.16]] as const) k.rod(g, mats.solid(0xcfe0e4, 0.15), 0.028, 0.08, x, 0.555, z);
+  k.solid(0.1, 0.75, 0.45, 0.45, 0.55);
+  // Un cuarto asiento, por si viene alguien.
+  k.chair(-1.6, 1.15, 1.5, 0x5a3a24);
+}
+
+function apuntes(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, 0.75);
+  k.box(g, mats.timber(0x8a6a44), 0.8, 0.04, 0.7, 0, 0.72, 0);
+  for (const x of [-0.34, 0.34]) for (const z of [-0.3, 0.3]) k.box(g, mats.solid(0x2a2d2c, 0.5), 0.03, 0.72, 0.03, x, 0.36, z);
+  const covers = [0x8c3f45, 0x34495c, 0xc9a13f, 0x5b7a4e];
+  for (let i = 0; i < 5; i += 1) k.box(g, mats.solid(covers[i % 4]!, 0.7), 0.2, 0.035, 0.27, -0.2 + (i % 2) * 0.02, 0.76 + i * 0.037, 0.1).rotation.y = i * 0.13;
+  k.box(g, mats.solid(0xf0ece0, 0.95), 0.22, 0.008, 0.3, 0.16, 0.745, 0.05).rotation.y = 0.3;
+  k.solid(0, 0.75, 0.7, 0.6, 0.8);
+  for (const [x, z, tone] of [[-1.8, 0.1, 0x2f5a7a], [1.6, 1.4, 0xc08a2e]] as const) rucksack(k, x, z, tone);
+}
+
+function rucksack(k: Kit, x: number, z: number, tone: number): void {
+  const g = k.spot(x, z, x * 2);
+  const cloth = k.mats.cloth(tone);
+  k.add(g, new THREE.CapsuleGeometry(0.15, 0.22, 5, 12).scale(1.1, 1, 0.75), cloth, 0, 0.24, 0).rotation.x = -0.15;
+  k.box(g, cloth, 0.22, 0.16, 0.07, 0, 0.18, 0.13);
+}
+
+function mochilas(k: Kit): void {
+  for (const [x, z, tone] of [[-1.5, 0.5, 0x5b7a4e], [-1.9, 0.1, 0x2f5a7a], [0.9, -0.8, 0x9a3b30]] as const) {
+    rucksack(k, x, z, tone);
+    // Esterilla enrollada.
+    k.add(k.spot(x, z, x * 2), new THREE.CylinderGeometry(0.075, 0.075, 0.42, 12).rotateZ(Math.PI / 2), k.mats.cloth(0x6f8a8c), 0, 0.5, -0.02);
+  }
+  const staff = k.spot(-1.2, 0.9, 0.4);
+  k.rod(staff, k.mats.timber(0x8a5f38), 0.014, 1.6, 0, 0.03, 0).rotation.z = Math.PI / 2;
+}
+
+function pedestal(k: Kit): void {
+  const cap = k.spot(1.1, 1.3, 0.4);
+  k.add(cap, new THREE.CylinderGeometry(0.17, 0.12, 0.09, 18, 1, true), k.mats.cloth(0x3b3a40), 0, 0.05, 0);
+  k.rod(cap, k.mats.cloth(0x2f2b30), 0.12, 0.01, 0, 0.012, 0);
+  for (let i = 0; i < 6; i += 1) k.rod(cap, k.mats.solid(0xd9b04a, 0.3, 0.8), 0.013, 0.004, ((i * 5) % 7) * 0.02 - 0.06, 0.022, ((i * 3) % 5) * 0.025 - 0.05);
+  const sign = k.spot(-1, 0.9, 0.3);
+  k.board(sign, 'UNA MONEDA Y DESPIERTA', 0.72, 0.52, 0, 0.42, 0.03).rotation.x = -0.25;
+  k.box(sign, k.mats.timber(0x8a6a44), 0.03, 0.5, 0.03, 0, 0.22, -0.12).rotation.x = 0.35;
+  // Cerco de tiza alrededor del hidalgo.
+  const chalk = k.mats.solid(0xf0ece0, 0.9);
+  for (let i = 0; i < 24; i += 1) {
+    const a = (i / 24) * Math.PI * 2;
+    k.box(k.spot(Math.sin(a) * 0.65, Math.cos(a) * 0.65, a), chalk, 0.13, 0.006, 0.045, 0, 0.012, 0);
+  }
+}
+
+const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, tertulia, apuntes, mochilas, pedestal };
+
+/** Monta el decorado de un rincón y devuelve lo que estorba al paso. */
+export function addSetPiece(parent: THREE.Object3D, mats: Materials, at: CornerDef, y: number, ground: (x: number, z: number) => number = () => y): Solid[] {
+  const k = new Kit(parent, mats, at, ground);
+  SETS[at.set!]?.(k);
+  for (const c of at.cast) {
+    if (!c.seated) continue;
+    if (c.does[0] !== 'drum') {
+      k.chair(c.at[0], c.at[1], c.turn, at.set === 'corro' ? 0x7a5434 : 0x5a3a24);
+      continue;
+    }
+    // El cajón hace de asiento.
+    const g = k.spot(c.at[0], c.at[1], c.turn);
+    k.box(g, mats.timber(0xb07a42, 0.5), 0.34, 0.46, 0.32, 0, 0.23, -0.02);
+    k.add(g, new THREE.CircleGeometry(0.055, 16).rotateY(Math.PI), mats.solid(0x1a1410, 1), 0, 0.27, -0.182);
+    k.solid(c.at[0], c.at[1], 0.34, 0.32, 0.5, c.turn);
+  }
+  if (at.set === 'corro') {
+    // Funda abierta de la guitarra, con cuatro monedas.
+    const c = k.spot(-3.4, 2.4, 0.4);
+    k.add(c, new THREE.CapsuleGeometry(0.17, 0.75, 4, 14).rotateZ(Math.PI / 2).scale(1, 0.35, 1), mats.solid(0x6b3f28, 0.6), 0, 0.06, 0);
+    k.add(c, new THREE.CapsuleGeometry(0.13, 0.72, 4, 14).rotateZ(Math.PI / 2).scale(1, 0.2, 1), mats.cloth(0x8c2f3a), 0, 0.105, 0);
+    k.solid(-3.4, 2.4, 1, 0.35, 0.15, 0.4);
+  }
+  return k.solids;
+}

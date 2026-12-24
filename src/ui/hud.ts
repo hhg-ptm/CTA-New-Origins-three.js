@@ -45,6 +45,9 @@ export class Hud {
   private readonly till = h('div.hud-till');
   private readonly tillBar = h('i');
   private readonly tillText = h('span');
+  private readonly chore = h('div.hud-task');
+  private readonly choreText = h('span');
+  private readonly choreBar = h('i');
   private lastPrompts = '';
   private lastMoney: number | null = null;
   private gainTimer = 0;
@@ -57,10 +60,21 @@ export class Hud {
     this.car.append(h('div', {}, this.speed, h('span', {}, 'km/h')), this.carName, h('div.hud-life', {}, this.carBar));
     this.till.append(this.tillText, h('div.hud-life', {}, this.tillBar));
     this.till.hidden = true;
+    this.chore.append(this.choreText, h('div.hud-life', {}, this.choreBar));
+    this.chore.hidden = true;
     this.root = h('div.hud', {},
       h('div.hud-top', {}, h('div.hud-line', {}, this.clock, this.money), this.gain, this.stars, this.weapon),
-      this.notes, this.till,
+      this.notes, this.till, this.chore,
       h('div.hud-low', {}, corner, this.life, this.car), this.prompts);
+  }
+
+  /** Encargo en marcha y el tiempo que queda, de 1 a 0. */
+  task(text: string | null, left = 0): void {
+    this.chore.hidden = text === null;
+    if (text === null) return;
+    put(this.choreText, text);
+    this.choreBar.style.width = `${Math.round(left * 100)}%`;
+    this.chore.classList.toggle('late', left < 0.25);
   }
 
   update(s: HudState): void {

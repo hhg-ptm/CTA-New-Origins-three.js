@@ -6,6 +6,7 @@ import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, worldToLocal } from './building';
 import { addBusStop, busStopSolids } from './busStops';
 import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
+import { addSetPiece } from './setPieces';
 import { addWorks, worksSolids } from './streetworks';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, addLamp, gatheringSolids, type Solid } from './structures';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
@@ -29,6 +30,8 @@ export interface WorldChunk {
   solids: Solid[];
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
+  /** Decorado de los rincones, que se monta y se desmonta. */
+  sets: ReadonlyMap<string, THREE.Object3D>;
 }
 
 export function chunkCoordsAt(x: number, z: number): { cx: number; cz: number } {
@@ -113,6 +116,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const item of [...buildings, ...occluders]) root.add(item.root);
 
   const solids: Solid[] = [];
+  const sets = new Map<string, THREE.Object3D>();
   const statics = new THREE.Group();
   for (const wall of zone.walls) {
     if (!mine(wall.a)) continue;
@@ -134,6 +138,17 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     const y = terrain.heightAt(w.x, w.z);
     addWorks(statics, mats, w, y);
     solids.push(...worksSolids(w, y));
+  }
+  for (const c of (zone.corners ?? []).filter((d) => d.set !== undefined && mine(d))) {
+    const set = new THREE.Group();
+    const y = terrain.heightAt(c.x, c.z);
+    solids.push(...addSetPiece(set, mats, c, y, (x, z) => terrain.heightAt(x, z)).map((s) => ({ ...s, of: c.id })));
+    bakeMetricUv(set);
+    mergeStatic(set, mats.paintwork);
+    // En su propio grupo: `World.warmUp` enciende y apaga los hijos directos del trozo.
+    root.add(new THREE.Group().add(set));
+    sets.set(c.id, set);
+    yield;
   }
   const signals = signalsOf(zone);
   for (const post of signals.posts.filter(mine)) {
@@ -181,6 +196,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     buildings,
     occluders,
     solids,
+    sets,
     npcs: zone.npcs.filter((n) => mine(n.waypoints[0]!)),
     pickups: zone.pickups.filter(mine),
   };

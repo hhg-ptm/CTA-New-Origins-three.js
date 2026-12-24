@@ -123,12 +123,13 @@ export class World implements CollisionWorld {
     root.updateMatrixWorld(true);
     root.traverse((node) => { node.matrixAutoUpdate = false; });
     this.root.add(root);
-    return { key: 'huge', root, buildings: [], occluders, solids: occluders.flatMap((o) => o.solids), npcs: [], pickups: [] };
+    return { key: 'huge', root, buildings: [], occluders, solids: occluders.flatMap((o) => o.solids), npcs: [], pickups: [], sets: new Map() };
   }
 
   private keep(key: string, chunk: WorldChunk | null): void {
     this.chunks.set(key, chunk);
     if (!chunk) return;
+    for (const [id, set] of chunk.sets) set.visible = !this.struck.has(id);
     chunk.root.visible = false;
     this.root.add(chunk.root);
     this.warming.push({ chunk, next: 0 });
@@ -407,9 +408,24 @@ export class World implements CollisionWorld {
       const n = chunk.solids.length;
       const hit = (k: number): boolean => box[k]! < x + reach && box[k + 1]! > x - reach && box[k + 2]! < z + reach && box[k + 3]! > z - reach;
       if (!hit(n * 4)) continue;
-      for (let i = 0; i < n; i += 1) if (hit(i * 4) && circleHitsPolygon(x, z, reach, chunk.solids[i]!.poly)) out.push(chunk.solids[i]!);
+      for (let i = 0; i < n; i += 1) if (hit(i * 4) && !this.struck.has(chunk.solids[i]!.of ?? '') && circleHitsPolygon(x, z, reach, chunk.solids[i]!.poly)) out.push(chunk.solids[i]!);
     }
     return out;
+  }
+
+  /** Rincones recogidos: ni se ven ni estorban. */
+  private readonly struck = new Set<string>();
+
+  /** Monta o recoge el decorado de un rincón. */
+  dress(id: string, on: boolean): void {
+    if (this.struck.has(id) !== on) return;
+    if (on) this.struck.delete(id);
+    else this.struck.add(id);
+    this.near.clear();
+    for (const chunk of this.chunks.values()) {
+      const set = chunk?.sets.get(id);
+      if (set) set.visible = on;
+    }
   }
 
   /** En una escalinata los coches van despacio. */

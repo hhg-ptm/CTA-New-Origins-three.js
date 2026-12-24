@@ -1,4 +1,5 @@
 import { SHOP_PLAN, isShop } from '../shops';
+import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
@@ -184,6 +185,7 @@ export const CACERES: ZoneDef = {
   gatherings,
   policeEntries: data.roads.nodes.filter((p) => p.x > data.bounds.x0 + 3 && p.x < data.bounds.x1 - 3 && p.z > data.bounds.z0 + 3 && p.z < data.bounds.z1 - 3),
   works: [near(walk(-30, 4.2), DOWN)],
+  corners: cornersOf(walk),
   signals: data.signals,
   buses: data.buses,
   zebras: data.zebras,

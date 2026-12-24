@@ -19,6 +19,8 @@ export interface MapView {
 export interface Place extends Vec2 {
   name: string;
   kind: MarkKind;
+  /** Horas a las que hay alguien. */
+  when?: string;
 }
 
 type Ctx = CanvasRenderingContext2D;
@@ -58,6 +60,8 @@ interface Label {
 }
 
 /** Plano de la zona: dibujo de la ciudad, nombres y sitios. Lo usan el minimapa y el mapa grande. */
+const clock = (hour: number): string => `${Math.floor(hour) % 24}:${hour % 1 ? '30' : '00'}`;
+
 export class CityMap {
   readonly places: readonly Place[];
   /** Negocios con rótulo; salen al buscar y en la lista, sin llenar el plano de marcas. */
@@ -117,7 +121,14 @@ export class CityMap {
       ...zone.garages.map((g): Place => ({ name: 'Taller', kind: 'garage', x: g.bay.x, z: g.bay.z })),
       ...zone.dealers.map((d): Place => ({ name: 'Concesionario', kind: 'garage', x: d.desk.x, z: d.desk.z })),
       ...(zone.chart?.sights ?? []).map((s): Place => ({ name: s.name, kind: s.kind as MarkKind, x: s.x, z: s.z })),
+      ...(zone.corners ?? []).map((c): Place => ({ name: c.name, kind: 'people', x: c.x, z: c.z, when: c.hours.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(' y ') })),
     ];
+  }
+
+  /** Marca de un grupo que va andando. */
+  move(name: string, at: Vec2): void {
+    const place = this.places.find((p) => p.name === name);
+    if (place) [place.x, place.z] = [at.x, at.z];
   }
 
   /** Sitios, plazas y calles que contienen lo escrito, sin mirar tildes; primero los que empiezan así. */

@@ -1,3 +1,4 @@
+import type { CornerDef } from '../game/corners';
 import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
@@ -42,6 +43,8 @@ export interface ZoneDef {
   /** Sitios donde se junta la gente. */
   gatherings: readonly GatheringDef[];
   works?: readonly WorksDef[];
+  /** Gente propia de cada sitio. */
+  corners?: readonly CornerDef[];
   /** Semáforos para los coches; los de los pasos van en `zebras`. */
   signals?: readonly Vec2[];
   buses?: BusNetwork;
