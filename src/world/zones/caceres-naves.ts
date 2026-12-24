@@ -27,4 +27,6 @@ export const HALL_SITES: readonly HallSite[] = [
   { name: 'TALLERES ROSILLO', near: { x: 15, z: -370 }, w: 15.8, d: 9.7 },
   // Nave de 1910 en la calle San José.
   { name: 'MECÁNICA EL ARCO', near: { x: 231, z: -850 }, w: 10.9, d: 9.5 },
+  // Local de 1974 junto al parque del Rodeo.
+  { name: 'TALLER HISPANIDAD', near: { x: 347.6, z: 902.4 }, w: 9, d: 9.8 },
 ];

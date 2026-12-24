@@ -259,6 +259,60 @@ n13667640597 furniture Muebles Reina
 n13689516562 optician Óptica Más Vista
 w26975034 hotel Hotel Extremeño
 w34916542 clinic Centro de Salud
+n4498180241 dentist Clínica Dental Molar
+n380545474 restaurant Pasta e Basta
+n455231003 pub La Cochera
+n14163007064 super Súper Tambor
+n4498180243 dentist Dental Hurtado
+n4040074770 bank Iberduero Caja
+n12132114629 dentist Clínica Dental Marfil
+n7147113965 bank Multicaja
+n4317443617 pub Tapas El Loto
+n4040016876 pharmacy Farmacia
+n6145748674 restaurant Taquería Los Compadres
+n9837247474 super Provisiones El Rodeo
+n14163007065 super Súper Tambor
+n1654497498 pharmacy Farmacia
+n4498180239 super Súper Tambor
+n9837247475 super Provisiones Perú
+n4830351323 hotel Hostal Tritón
+n4830382121 tavern Bodega Tritón
+n13136184930 lottery Salones La Fortuna
+n6145748675 restaurant Restaurante Levante
+n450674139 restaurant Un Cachito Más
+n6145748676 bike La Bici Verde
+n4040002971 pharmacy Farmacia
+n3413078223 tavern El Bocado de Ulises
+n1651772089 clinic Fisioterapia Ágil
+n702743047 bakery Panadería La Miga
+n6291465034 clinic Clínica Oftalmológica
+n6309056394 cafe Churrería Don Germán
+n5679977561 clinic Espiga Salud
+n726730897 pharmacy Farmacia
+n13185895279 cafe Kiosco del Lago
+n3232939314 office Colegio de Ingenieros
+n7147113964 bank Banco BiBa
+w383029268 hardware Lerén y Marlín
+n8498131916 cafe Cafetería La Meta
+n13185902588 pharmacy Farmacia
+n2340755850 cafe Café Bar Los Primos
+n6145748672 store Antojos
+n1871200303 bike Ciclos El Radio
+n6145748671 bank CajaBanca
+n6145748665 restaurant Pizza sobre Ruedas
+n3042763945 tavern El Ventanal
+n4373533989 pharmacy Farmacia
+n447854965 cafe Café El Gramático
+n420137317 restaurant El Zepelín
+n6099351926 bakery Despacho de Pan
+n6145748670 cafe Churrería La Espiral
+n673776310 car_rental Alquila y Rueda
+n702742959 cafe Café La Biela
+n757083251 tavern Café Bar Colorín
+n6099238299 pharmacy Farmacia
+n6085176785 restaurant Bar Los Parterres
+n7147113953 bank Multicaja
+n6099238300 super Súper Marucha
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

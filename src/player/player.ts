@@ -4,6 +4,7 @@ import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/
 import { gesturePose } from '../core/gesture';
 import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
+import { from } from '../core/level';
 import { fallPose } from '../core/fall';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
@@ -40,6 +41,8 @@ export interface CollisionWorld {
   /** Peldaños cerca y altura real de cada huella, para los pies. */
   nearStairs?(x: number, z: number): boolean;
   treadAt?(x: number, z: number, y: number): number;
+  /** Hay un puente en ese punto: el suelo depende de si se va por encima o por debajo. */
+  bridged?(x: number, z: number): boolean;
 }
 
 /** Desnivel máximo que se salva andando de un paso. */
@@ -791,6 +794,10 @@ export class Player {
   }
 
   update(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
+    from(this.position.y, () => this.advance(dt, input, basis, world));
+  }
+
+  private advance(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
     const frameDt = Math.min(Math.max(dt, 0), 0.05);
     if (this.falling) {
       this.fall(frameDt, world);

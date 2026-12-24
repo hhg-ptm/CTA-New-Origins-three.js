@@ -8,7 +8,7 @@ import { oldTint } from '../oldtown';
 import { SHRUBS } from '../garden';
 import type { TerrainGrid } from '../terrain';
 import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
-import type { Vec2 } from '../../core/geom';
+import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
 import chart from './caceres-mapa.json';
@@ -18,7 +18,8 @@ import chart from './caceres-mapa.json';
  * Cánovas, y el centro histórico de extramuros, de San Antón y San Juan a la Plaza
  * Mayor y la muralla de poniente; intramuros; y el norte, de Las Delicias y la plaza
  * de toros a Margallo y San Blas; y el oeste, de La Madrila y Virgen de Guadalupe al
- * parque del Príncipe y la Ronda Norte.
+ * parque del Príncipe y la Ronda Norte; y el sur, de Antonio Hurtado y el Rodeo a la
+ * estación y la avenida de la Hispanidad. Falta el este: San Francisco y la Ribera.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -53,6 +54,11 @@ interface Source {
   lamps: LampDef[];
   landmarks: Record<MonumentKind, Vec2 & { r?: number }>;
   bullring: NonNullable<ZoneDef['bullring']>;
+  decks: NonNullable<ZoneDef['decks']>;
+  tracks: NonNullable<ZoneDef['railway']>['tracks'];
+  platforms: Vec2[][];
+  train: NonNullable<NonNullable<ZoneDef['railway']>['train']>;
+  canopies: NonNullable<ZoneDef['canopies']>;
 }
 const data = source as unknown as Source;
 
@@ -148,6 +154,9 @@ const gatherings: GatheringDef[] = [
   // Oeste: la terraza del parque, La Madrila y las plazas de Virgen de Guadalupe.
   { kind: 'terraza', x: -383, z: -452, angle: 0.4 }, { kind: 'terraza', x: -387, z: -445, angle: 1.1 }, { kind: 'musico', x: -262, z: -263, angle: 0.9 },
   { kind: 'partida', x: -620, z: 199, angle: 0.5 }, { kind: 'terraza', x: -438, z: 204, angle: 0.7 }, { kind: 'musico', x: -470, z: 33, angle: -0.6 },
+  // Sur: los paseos de Antonio Hurtado y Alemania, el Rodeo, la estación y la ciudad deportiva.
+  { kind: 'partida', x: -447, z: 741, angle: 0.4 }, { kind: 'terraza', x: -334, z: 597, angle: 0.8 }, { kind: 'musico', x: -622, z: 976, angle: 0.3 },
+  { kind: 'petanca', x: -3, z: 1012, angle: 0 }, { kind: 'clase', x: 528, z: 716, angle: 1 }, { kind: 'terraza', x: 635, z: 607, angle: 0.5 }, { kind: 'visita', x: -190, z: 954, angle: 0.6 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -161,6 +170,10 @@ const corners = cornersOf(walk);
 
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
 const inTheWay = (p: Vec2, room: number): boolean => [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+
+/** Por donde pasa una marcha no hay farola, banco ni tronco en medio. */
+const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
+const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
@@ -183,13 +196,16 @@ export const CACERES: ZoneDef = {
   stripes: data.stripes,
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
+  decks: data.decks,
+  railway: { tracks: data.tracks, platforms: data.platforms, train: data.train },
+  canopies: data.canopies,
   buildings,
   blocks,
   arcades: [],
   walls: data.walls,
-  lamps: data.lamps,
-  benches: data.benches.map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees,
+  lamps: data.lamps.filter((l) => !onMarch(l)),
+  benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
+  trees: data.trees.filter((t) => !onMarch(t)),
   shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
@@ -202,6 +218,9 @@ export const CACERES: ZoneDef = {
     { id: 4, role: 'police', speed: 1.7, waypoints: [{ x: 665, z: -1080 }, { x: 665, z: -1089 }] },
     { id: 6, role: 'police', speed: 1.7, waypoints: [{ x: -247, z: -212 }, { x: -233, z: -222 }] },
     { id: 8, role: 'police', speed: 1.7, waypoints: [{ x: -420, z: 213 }, { x: -408, z: 221 }] },
+    { id: 91, role: 'police', speed: 1.7, waypoints: [{ x: -616, z: 968 }, { x: -634, z: 984 }] },
+    { id: 92, role: 'police', speed: 1.7, waypoints: [{ x: 808, z: 482 }, { x: 803, z: 484 }] },
+    { id: 93, role: 'police', speed: 1.7, waypoints: [{ x: -203, z: 954 }, { x: -199, z: 957 }] },
     ...clerks, ...premises.clerks,
   ],
   population: 44,

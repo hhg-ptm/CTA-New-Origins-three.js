@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
-import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
+import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
+import { onTracks } from './railway';
+import { deckAt, deckBlocks, deckSurface } from './decks';
 import type { Materials } from '../render/materials';
 import { prepareBoards } from './locals';
 import { worldToLocal, type Building } from './building';
@@ -101,7 +103,10 @@ export class World implements CollisionWorld {
   private readonly lens = new THREE.Matrix4();
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
+  private readonly tracks: ((x: number, z: number) => boolean) | null;
+
   constructor(mats: Materials, zone: ZoneDef) {
+    this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
     this.terrain = new Terrain(zone.terrain, zone.steps);
@@ -386,7 +391,17 @@ export class World implements CollisionWorld {
 
   /** Cota del suelo de planta baja: solería del edificio o terreno. */
   groundAt(x: number, z: number): number {
-    return this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
+    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
+  }
+
+  /** Cota del puente que se pisa en ese punto, o `null`. Depende de la altura desde la que se pregunta. */
+  deckAt(x: number, z: number): number | null {
+    return this.zone.decks ? deckAt(this.zone.decks, x, z) : null;
+  }
+
+  /** ¿Hay un puente en ese punto, por arriba o por abajo? */
+  bridged(x: number, z: number): boolean {
+    return this.zone.decks?.some((d) => d.slabs.some((s) => pointInPolygon(x, z, s.poly))) ?? false;
   }
 
   collide(x: number, z: number, radius: number, floor: number): boolean {
@@ -399,7 +414,7 @@ export class World implements CollisionWorld {
     const { buildings, solids } = this.around(x, z, radius);
     for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
     if (floor > 0) return false;
-    for (const s of solids) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of solids) if (deckBlocks(s) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     return false;
   }
 
@@ -503,12 +518,14 @@ export class World implements CollisionWorld {
 
   /** Pavimento de la calle en ese punto. */
   surfaceAt(x: number, z: number): SurfaceKind {
+    if (this.tracks?.(x, z)) return 'asphalt';
+    if (this.deckAt(x, z) !== null) return deckSurface(this.zone.decks!, x, z);
     return this.terrain.stepsAt(x, z) ? 'slabs' : surfaceAt(this.zone, x, z);
   }
 
   /** Altura real que se pisa, peldaño a peldaño. */
   treadAt(x: number, z: number, y: number): number {
-    return this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
+    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
   }
 
   /** True si el terreno o un muro de contención tapan `target` desde `camera`. */

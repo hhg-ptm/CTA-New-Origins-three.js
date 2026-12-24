@@ -350,6 +350,7 @@ describe('Gente de la calle', () => {
 
   describe('coche parado en medio de la calle', () => {
     const car = new Vehicle({ x: 2.5, z: -10.6, heading: Math.PI / 2 });
+    car.settle(world);
     const solid = footCollisionWorld(world, car);
     const route = new PathGrid(world, world.zone.bounds);
     route.obstacles = [car];

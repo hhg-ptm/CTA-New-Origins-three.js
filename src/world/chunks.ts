@@ -16,6 +16,8 @@ import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering
 import { Hall } from './halls';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
+import { Deck } from './decks';
+import { addRailway, addTrain, Canopy } from './railway';
 import { addCourt, addPool, courtSolids, poolSolids } from './leisure';
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
@@ -27,12 +29,14 @@ import { dataTexture } from '../render/textures';
 /** Lado del chunk en metros. La rejilla es fija y vale para cualquier zona. */
 export const CHUNK_M = 32;
 
+/** Lo que puede tapar al jugador: manzanas, soportales, árboles, puentes y marquesinas. */
+export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy;
+
 export interface WorldChunk {
   key: string;
   root: THREE.Group;
   buildings: Building[];
-  /** Volúmenes que pueden tapar al jugador (manzanas, soportales y árboles). */
-  occluders: (Block | Arcade | Tree | RingArc | Hall)[];
+  occluders: Occluder[];
   solids: Solid[];
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
@@ -99,7 +103,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield* building.stock();
     yield;
   }
-  const occluders: (Block | Arcade | Tree | RingArc | Hall)[] = [];
+  const occluders: Occluder[] = [];
   for (const d of zone.blocks) {
     if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
@@ -119,6 +123,8 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   for (const d of zone.arcades.filter(mine)) occluders.push(new Arcade(mats, d));
+  for (const [i, d] of (zone.decks ?? []).entries()) if (mine(middle(d.slabs.flatMap((s) => s.poly)))) occluders.push(new Deck(mats, d, 880000 + i, (x, z) => terrain.heightAt(x, z)));
+  for (const [i, d] of (zone.canopies ?? []).entries()) if (mine(middle(d.poly))) occluders.push(new Canopy(mats, d, 881000 + i, (x, z) => terrain.heightAt(x, z)));
   const statics = new THREE.Group();
   const trees = zone.trees.filter(mine);
   for (const d of trees) {
@@ -188,6 +194,11 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     if (!mine(at)) continue;
     addPool(statics, mats, p, terrain.heightAt(at.x, at.z));
     solids.push(...poolSolids(p, terrain.heightAt(at.x, at.z)));
+  }
+  if (zone.railway) {
+    solids.push(...addRailway(statics, mats, zone.railway, mine, (x, z) => terrain.baseHeightAt(x, z)));
+    const { train } = zone.railway;
+    if (train && mine({ x: (train.from[0] + train.to[0]) / 2, z: (train.from[1] + train.to[1]) / 2 })) solids.push(...addTrain(statics, mats, train, (x, z) => terrain.baseHeightAt(x, z)));
   }
   addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
   yield;

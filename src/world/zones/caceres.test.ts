@@ -12,6 +12,7 @@ import { laneEnds, Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
 import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
+import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
@@ -33,7 +34,7 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([4, 6, 8, 6, 4]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([4, 7, 10, 7, 5]);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
@@ -56,7 +57,7 @@ describe('Cáceres', () => {
         const z = a.z + ((b.z - a.z) * k) / steps;
         expect(inBlock(x, z), `tramo ${i}`).toBe(false);
         // El autobús también pasa por alguna calle de plataforma única, enlosada.
-        expect(isRoad(surfaceAt(CACERES, x, z)) || surfaceAt(CACERES, x, z) === 'cobble' || (link.bus && surfaceAt(CACERES, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+        expect(isRoad(surfaceAt(CACERES, x, z)) || surfaceAt(CACERES, x, z) === 'cobble' || deckAt(CACERES.decks!, x, z) !== null || (link.bus && surfaceAt(CACERES, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
       }
       // De cada tramo se puede seguir: nadie se queda en un callejón.
       expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
@@ -66,8 +67,11 @@ describe('Cáceres', () => {
   it('nadie circula ni aparca sobre una isleta', () => {
     const { links } = CACERES.roads!;
     for (const { poly } of CACERES.islets ?? []) {
+      const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+      const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
       for (const i of links.keys()) {
         const [a, b] = laneEnds(CACERES.roads!, i);
+        if (Math.max(a.x, b.x) < x0 || Math.min(a.x, b.x) > x1 || Math.max(a.z, b.z) < z0 || Math.min(a.z, b.z) > z1) continue;
         const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
         for (let k = 0; k <= steps; k += 1) expect(pointInPolygon(a.x + ((b.x - a.x) * k) / steps, a.z + ((b.z - a.z) * k) / steps, poly), `tramo ${i}`).toBe(false);
       }

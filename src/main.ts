@@ -37,6 +37,7 @@ import { BOARD_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
 import { nearestOnRoad } from './core/roads';
+import { from } from './core/level';
 import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
 import { Manhunt, type Guise } from './game/manhunt';
 import { NpcManager, type NpcAgent } from './game/npc';
@@ -397,6 +398,7 @@ const roadWorld: CollisionWorld = {
   stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
   maxFloorAt: (x, z) => world.maxFloorAt(x, z),
   stepsAt: (x, z) => world.stepsAt(x, z),
+  bridged: (x, z) => world.bridged(x, z),
 };
 const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () => fleet, {
   honk(car) {
@@ -3619,7 +3621,7 @@ function step(dt: number, now: number): void {
   watchDriving(dt);
   updateSirens(dt);
   if (trafficOn) traffic.update(dt, cycle.hour, npcs.agents, {
-    x: player.position.x, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
+    x: player.position.x, y: player.position.y, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
     aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
   });
   signals.advance(dt);
@@ -3761,7 +3763,8 @@ function step(dt: number, now: number): void {
     world.showSolid();
     cuts = 0;
   } else {
-    cuts = world.updateCutaway(px, pz, player.floor, iso.camera.position, creative.altitude);
+    // Bajo un puente se pisa la calle, no el tablero.
+    cuts = from(vehicle?.occupied ? vehicle.y : player.position.y, () => world.updateCutaway(px, pz, player.floor, iso.camera.position, creative.altitude));
   }
   if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
   player.root.visible = view.mode !== 'first';

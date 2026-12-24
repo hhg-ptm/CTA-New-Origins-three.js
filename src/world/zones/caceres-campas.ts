@@ -33,6 +33,11 @@ const FINISH: readonly Trim[] = [
     id: 4, kind: 'garage', h: 4.9, door: 1.9, gate: 4.6,
     look: { clad: 'plaster', wall: 0xa87560, trim: 0x2c5a8a, frame: 0x1c3a5a, roof: 0x6d7175, gate: 0x9fb0bb, board: 0x1c3a5a, ink: '#ffd25a', font: 'heavy' },
   },
+  // Blanco y rojo, de polígono, metido en un barrio.
+  {
+    id: 5, kind: 'garage', h: 4.6, door: 1.2, gate: 4.6,
+    look: { clad: 'metal', wall: 0xdfe2e0, trim: 0xa82a26, frame: 0x2e3236, roof: 0x8b9296, gate: 0xa82a26, board: 0x2e3236, ink: '#ffffff', font: 'heavy' },
+  },
 ];
 
 /** Plazas de la calle en las que se entregan los coches comprados. */
@@ -40,7 +45,7 @@ const HANDOVER = 6;
 
 export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): { halls: HallDef[]; dealers: DealerDef[]; garages: GarageDef[]; clerks: NpcSpawn[] } {
   const halls = HALL_SITES.map(({ name, w, d }, i): HallDef => ({ ...places[i]!, ...FINISH[i]!, name, w, d }));
-  const [silva, motor, amberes, rosillo, arco] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef];
+  const [silva, motor, amberes, rosillo, arco, rodeo] = halls as [HallDef, HallDef, HallDef, HallDef, HallDef, HallDef];
   /** Punto en los ejes de la nave: `v` negativa, hacia dentro. */
   const at = ({ x, z, angle }: HallDef, u: number, v: number): Vec2 => {
     const p = rotate(u, v, angle);
@@ -55,37 +60,42 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
         spots: [bay(silva, -10.6, -4.6, 0.45), bay(silva, -5.6, -4.6, 0.45), bay(silva, 5.6, -4.6, -0.45), bay(silva, 10.6, -4.6, -0.45)],
         stock: ['lujo', 'superdeportivo', 'turbo', 'todoterreno-lujo'],
         order: ['deportivo', 'deportivo-gt', 'americano', 'berlina-gt', 'todoterreno-blindado', 'todocamino', 'berlina', 'familiar', 'todoterreno', 'camioneta', 'gran-turismo'],
-        desk: { ...at(silva, 0, -8.2), angle: silva.angle }, clerk: 40, deliveries: outside(silva), flags: [],
+        desk: { ...at(silva, 0, -8.2), angle: silva.angle }, clerk: 70, deliveries: outside(silva), flags: [],
         style: { name: silva.name, greet: 'Aquí no vendemos coches: los presentamos.', pale: 0xeceae4, trim: 0xb98f3f },
       },
       {
         spots: [...[-6.4, -2.4, 1.6].map((u) => bay(motor, u, -4.4, 0.5)), ...[-5.8, -4.2, -2.6, -1, 0.6].map((u) => ({ ...bay(motor, u, -9.4, 0.5), small: true }))],
         stock: ['ingles', 'popular', 'burbuja', 'escuter-clasica', 'naked', 'deportiva', 'trail', 'cafe'],
         order: ['utilitario', 'urbano', 'clasico', 'utilitario-copa', 'furgoneta', 'scooter', 'custom'],
-        desk: { ...at(motor, 5, -9.4), angle: motor.angle }, clerk: 44, deliveries: outside(motor), flags: [],
+        desk: { ...at(motor, 5, -9.4), angle: motor.angle }, clerk: 74, deliveries: outside(motor), flags: [],
         style: { name: motor.name, greet: 'Pruébalo sin compromiso. Dos vueltas a la manzana y me cuentas.', pale: 0xe8ece6, trim: 0x2f8a5a },
       },
     ],
     garages: [
       {
-        bay: bay(amberes, 0, -6.6), clerk: 45,
+        bay: bay(amberes, 0, -6.6), clerk: 75,
         style: { name: amberes.name, greet: 'Ese bollo te lo quito yo en una tarde.', frame: 0xc2602a, cart: 0x3a4046, drum: 0x4a6a8a, mirror: true },
       },
       {
-        bay: bay(rosillo, 1.4, -4.8), clerk: 43,
+        bay: bay(rosillo, 1.4, -4.8), clerk: 73,
         style: { name: rosillo.name, greet: 'Mi padre ya arreglaba el de tu padre. Dime.', frame: 0x3f6b4e, cart: 0x8a2626, drum: 0xd9c27a },
       },
       {
-        bay: bay(arco, 1.9, -4.8), clerk: 42,
+        bay: bay(arco, 1.9, -4.8), clerk: 72,
         style: { name: arco.name, greet: 'Déjalo ahí. ¿Le hacemos algo más que mirarlo?', frame: 0x2c5a8a, cart: 0xe0a021, drum: 0x8a3a2c },
+      },
+      {
+        bay: bay(rodeo, 1.4, -5), clerk: 76,
+        style: { name: rodeo.name, greet: 'Te lo dejo fino para la autovía. O para la policía.', frame: 0xa82a26, cart: 0x2e3236, drum: 0x3f6b4e },
       },
     ],
     clerks: [
-      { id: 40, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x23303f, waypoints: [at(silva, 0, -9.1)] },
-      { id: 44, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x2f8a5a, waypoints: [at(motor, 5, -10.3)] },
-      { id: 45, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xc2602a, waypoints: [at(amberes, 2.7, -8)] },
-      { id: 43, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x3f6b4e, waypoints: [at(rosillo, -1.3, -6)] },
-      { id: 42, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x2c5a8a, waypoints: [at(arco, -0.8, -6)] },
+      { id: 70, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x23303f, waypoints: [at(silva, 0, -9.1)] },
+      { id: 74, role: 'clerk', speed: 0, floor: 0, trade: 'sales', uniform: 0x2f8a5a, waypoints: [at(motor, 5, -10.3)] },
+      { id: 75, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xc2602a, waypoints: [at(amberes, 2.7, -8)] },
+      { id: 73, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x3f6b4e, waypoints: [at(rosillo, -1.3, -6)] },
+      { id: 72, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0x2c5a8a, waypoints: [at(arco, -0.8, -6)] },
+      { id: 76, role: 'clerk', speed: 0, floor: 0, trade: 'mechanic', uniform: 0xa82a26, waypoints: [at(rodeo, -1.1, -6.3)] },
     ],
   };
 }

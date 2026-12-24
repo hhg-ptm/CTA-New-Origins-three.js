@@ -8,7 +8,7 @@ import type { CourtDef, PoolDef } from './zone';
 
 /** Pistas de deporte, piscinas y fuentes. El terreno viene llano debajo de cada una. */
 
-const FLOOR: Record<CourtDef['kind'], number> = { futbol: 0x9a8a5e, patio: 0x4f7d6a, tenis: 0x3f6f9a, baloncesto: 0xa8553c, patines: 0xb9b6ae };
+const FLOOR: Record<CourtDef['kind'], number> = { futbol: 0x9a8a5e, patio: 0x4f7d6a, tenis: 0x3f6f9a, baloncesto: 0xa8553c, patines: 0xb9b6ae, atletismo: 0xa4533f };
 const TINT = { rojo: 0xa8553c, azul: 0x3f6f9a, verde: 0x4f7d5a };
 const LINE = 0.08;
 
@@ -29,6 +29,10 @@ export function addCourt(parent: THREE.Object3D, mats: Materials, court: CourtDe
     const nz = Math.max(1, Math.ceil((z1 - z0) / 2));
     for (let i = 0; i < nx; i += 1) for (let j = 0; j < nz; j += 1) quads.floor(mat, x0 + ((x1 - x0) * i) / nx, x0 + ((x1 - x0) * (i + 1)) / nx, z0 + ((z1 - z0) * j) / nz, z0 + ((z1 - z0) * (j + 1)) / nz, (px, pz) => ground(px, pz) + lift);
   };
+  if (kind === 'atletismo') {
+    addTrack(parent, mats, court, ground);
+    return;
+  }
   if (!court.grass) lay(mats.solid(court.tint ? TINT[court.tint] : FLOOR[kind], 0.9), -w / 2 + 0.2, w / 2 - 0.2, -d / 2 + 0.2, d / 2 - 0.2, 0.03);
   /** Caja exenta, por sus límites. */
   const block = (mat: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => quads.box(mat, x0, x1, y0, y1, z0 < 0 ? z1 : z1 - z0, z0);
@@ -90,9 +94,67 @@ export function addCourt(parent: THREE.Object3D, mats: Materials, court: CourtDe
   quads.build(parent);
 }
 
+/** Calles de una pista de atletismo y su ancho. */
+const LANES = 8;
+const LANE_M = 1.22;
+
+/** Pista de atletismo: dos rectas y dos curvas, con el campo de hierba en medio. */
+function addTrack(parent: THREE.Object3D, mats: Materials, { x, z, w, d, angle }: CourtDef, ground: (x: number, z: number) => number): void {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const straight = w / 2 - d / 2;
+  /** Punto del óvalo que queda a `in` metros del borde de fuera, según el ángulo. */
+  const at = (t: number, inner: number): Vec2 => {
+    const r = d / 2 - inner;
+    // La vuelta entera: media curva, recta, media curva, recta.
+    const arc = Math.PI * r;
+    const all = 2 * arc + 4 * straight;
+    let q = t * all;
+    let [u, v] = [0, 0];
+    if (q < 2 * straight) [u, v] = [-straight + q, -r];
+    else if ((q -= 2 * straight) < arc) [u, v] = [straight + Math.sin(q / r) * r, -Math.cos(q / r) * r];
+    else if ((q -= arc) < 2 * straight) [u, v] = [straight - q, r];
+    else [u, v] = [-straight - Math.sin((q - 2 * straight) / r) * r, Math.cos((q - 2 * straight) / r) * r];
+    return { x: x + c * u + s * v, z: z - s * u + c * v };
+  };
+  const N = 160;
+  const strip = (from: number, to: number, lift: number, mat: THREE.Material): void => {
+    const [pos, index]: [number[], number[]] = [[], []];
+    for (let i = 0; i <= N; i += 1) for (const inner of [from, to]) { const p = at((i % N) / N, inner); pos.push(p.x, ground(p.x, p.z) + lift, p.z); }
+    for (let i = 0; i < N; i += 1) { const k = i * 2; index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    // Hacia arriba, gire como gire la vuelta.
+    const [p, q, r] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(pos, k * 3)) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    g.setIndex(q.clone().sub(p).cross(r.clone().sub(p)).y > 0 ? index : index.reverse());
+    g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  };
+  const wide = LANES * LANE_M;
+  strip(0, wide, 0.03, mats.solid(FLOOR.atletismo, 0.95));
+  const paint = mats.solid(0xeceae2, 0.75);
+  for (let k = 0; k <= LANES; k += 1) strip(k * LANE_M - 0.03 + (k ? 0 : 0.05), k * LANE_M + 0.03 + (k ? 0 : 0.05), 0.045, paint);
+  // Las dos medias lunas de dentro también son de tartán; el resto, campo de fútbol.
+  const inner = d / 2 - wide;
+  for (const side of [-1, 1]) {
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, inner, -Math.PI / 2, Math.PI / 2, false);
+    const g = new THREE.ShapeGeometry(shape, 20).rotateX(-Math.PI / 2);
+    if (side < 0) g.rotateY(Math.PI);
+    g.translate(side * straight, 0, 0).rotateY(angle).translate(x, 0, z);
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i += 1) p.setY(i, ground(p.getX(i), p.getZ(i)) + 0.028);
+    const mesh = new THREE.Mesh(g, mats.solid(FLOOR.atletismo, 0.95));
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  }
+  addCourt(parent, mats, { kind: 'futbol', grass: true, x, z, w: straight * 2, d: inner * 2 - 3, angle }, ground);
+}
+
 const POSTS = (court: CourtDef): readonly (readonly [number, number])[] => {
-  const a = court.w / 2 - 0.9;
-  if (court.kind === 'futbol') return [[-a, -3.4], [-a, 3.4], [a, -3.4], [a, 3.4]];
+  const a = (court.kind === 'atletismo' ? court.w / 2 - court.d / 2 : court.w / 2) - 0.9;
+  if (court.kind === 'futbol' || court.kind === 'atletismo') return [[-a, -3.4], [-a, 3.4], [a, -3.4], [a, 3.4]];
   return court.kind === 'patio' || court.kind === 'baloncesto' ? [[-a - 0.4, 0], [a + 0.4, 0]] : [];
 };
 

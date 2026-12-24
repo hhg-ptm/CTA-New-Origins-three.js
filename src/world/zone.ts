@@ -68,6 +68,9 @@ export interface ZoneDef {
   stripes?: readonly (readonly [number, number, number, number])[];
   courts?: readonly CourtDef[];
   pools?: readonly PoolDef[];
+  decks?: readonly DeckDef[];
+  railway?: RailwayDef;
+  canopies?: readonly CanopyDef[];
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
   monuments?: readonly MonumentDef[];
@@ -139,13 +142,48 @@ export interface DealerDef {
 
 /** Pista de deporte: `w` es el largo, a lo largo de su +X; `angle`, el giro. */
 export interface CourtDef extends Vec2 {
-  kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines';
+  kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines' | 'atletismo';
   /** Color del suelo, si en la foto aérea se distingue. */
   tint?: 'rojo' | 'azul' | 'verde';
   w: number;
   d: number;
   angle: number;
   grass?: boolean;
+}
+
+/** Tramo de tablero: su recinto y las cotas de los dos extremos del eje. */
+export interface DeckSlab {
+  poly: readonly Vec2[];
+  a: Vec2 & { y: number };
+  b: Vec2 & { y: number };
+}
+
+/** Puente de coches o pasarela: se pasa por encima y por debajo. */
+export interface DeckDef {
+  name: string;
+  kind: 'road' | 'foot';
+  slabs: readonly DeckSlab[];
+  rails: readonly (readonly [Vec2, Vec2])[];
+  /** Donde por debajo no cabe una persona: x, z, ancho y fondo. */
+  low: readonly (readonly [number, number, number, number])[];
+  /** Calzadas: a cuántos metros del eje va su centro, a la derecha, y su ancho. */
+  lanes?: readonly (readonly [number, number])[];
+  piers?: readonly Vec2[];
+}
+
+/** Vías con sus andenes. Las líneas van en listas planas x, z. */
+export interface RailwayDef {
+  tracks: readonly { wired: boolean; line: readonly number[] }[];
+  platforms: readonly (readonly Vec2[])[];
+  /** Tren parado, de punta a punta. */
+  train?: { from: readonly [number, number]; to: readonly [number, number] };
+}
+
+/** Marquesina sobre postes: la de un andén o la de una gasolinera. */
+export interface CanopyDef {
+  kind: 'andén' | 'gasolinera';
+  high: number;
+  poly: readonly Vec2[];
 }
 
 /** Lámina de agua: piscina, fuente con surtidores o estanque. */

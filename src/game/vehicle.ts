@@ -3,6 +3,7 @@ import { CarDoors } from '../render/carDoor';
 import { LiteCar } from '../render/liteCar';
 import { applyVinyl, noLivery, withLivery, type Livery } from '../render/livery';
 import { mist } from '../render/mist';
+import { apart, from, STOREY_M } from '../core/level';
 import { boardPose, type Pose } from '../core/ride';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
@@ -431,6 +432,7 @@ export class Vehicle {
 
   /** True si un círculo (x, z, radius) toca la carrocería en su pose actual. */
   collides(x: number, z: number, radius: number): boolean {
+    if (apart(this.y)) return false;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     for (const offset of this.bulk.spine) {
@@ -443,6 +445,7 @@ export class Vehicle {
 
   /** Metros que un círculo se mete en la carrocería; negativo, los que le faltan. */
   depth(x: number, z: number, radius: number): number {
+    if (apart(this.y)) return -Infinity;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     let most = -Infinity;
@@ -525,6 +528,10 @@ export class Vehicle {
 
   /** Sitio libre para bajarse: la puerta del conductor (o la del copiloto), la otra, detrás o delante. */
   doorway(world: CollisionWorld, right = false): { x: number; z: number } | null {
+    return from(this.y, () => this.wayOut(world, right));
+  }
+
+  private wayOut(world: CollisionWorld, right: boolean): { x: number; z: number } | null {
     const sideX = Math.cos(this.heading) * (right ? -1.7 : 1.7);
     const sideZ = -Math.sin(this.heading) * (right ? -1.7 : 1.7);
     const candidates = [
@@ -536,12 +543,16 @@ export class Vehicle {
     return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }
 
-  update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(
+  update<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(
     dt: number,
     input: VehicleInput,
     world: CollisionWorld,
     pedestrians: readonly T[] = [],
   ): Struck<T>[] {
+    return from(this.y, () => this.advance(dt, input, world, pedestrians));
+  }
+
+  private advance<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[]): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const before = this.speed;
     this.crash = 0;
@@ -606,14 +617,14 @@ export class Vehicle {
   }
 
   /** A quién se lleva por delante en su sitio y velocidad actuales. */
-  strike<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(pedestrians: readonly T[]): Struck<T>[] {
+  strike<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(pedestrians: readonly T[]): Struck<T>[] {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const { nose, half } = this.bulk;
     const struck: Struck<T>[] = [];
     for (const who of pedestrians) {
       // A los que ya están en el suelo no se les vuelve a dar.
-      if (!who.active || who.alive === false || (who.down ?? 0) > 0) continue;
+      if (!who.active || who.alive === false || (who.down ?? 0) > 0 || (who.y !== undefined && Math.abs(who.y - this.y) > STOREY_M)) continue;
       const dx = who.x - this.x;
       const dz = who.z - this.z;
       const side = cos * dx - sin * dz;
@@ -711,6 +722,10 @@ export class Vehicle {
 
   /** Apoya el coche en el terreno; sin `dt` lo hace de golpe. */
   settle(world: Pick<CollisionWorld, 'groundAt'>, dt = 1): void {
+    from(this.y, () => this.bear(world, dt));
+  }
+
+  private bear(world: Pick<CollisionWorld, 'groundAt'>, dt: number): void {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const axle = this.bulk.base / 2;

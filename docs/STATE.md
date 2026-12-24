@@ -23,7 +23,9 @@ ortográfica) ya no existe.
       bueno.**
    4. Oeste (La Madrila, Virgen de Guadalupe, Argentina, El Perú, parque del Príncipe y campo hasta la Ronda Norte): **hecho, pendiente de su
       visto bueno.**
-   5. Los demás barrios (sur, San Francisco, Ribera del Marco) y, más tarde, las cocheras de Vectalia.
+   5. Sur (Antonio Hurtado, Alemania, El Rodeo, Ciudad Deportiva, hospital San Pedro, estación, Palacio de Congresos y avenida de la
+      Hispanidad): **hecho, pendiente de su visto bueno.**
+   6. Este (San Francisco, Ribera del Marco, Fuente Concejo) y, más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
 ## Qué hay
@@ -47,8 +49,12 @@ ortográfica) ya no existe.
 
 ### Ciudad
 
-- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, y el oeste hasta la avenida de París, sin cortes:
-  unos 1550 × 1450 m, 4893 edificios y 1781 tramos de calle.
+- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París y el sur hasta la Hispanidad,
+  sin cortes: 5715 edificios y 3320 tramos de carril.
+- Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
+  descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
+  `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`. El tren no circula. Las alturas de los
+  tableros son estimadas; el interior del Palacio de Congresos y de la estación no está hecho.
 - Pistas de deporte, piscinas, fuentes y estanques en `src/world/leisure.ts`, donde los da OSM y con el terreno llano debajo. En el oeste los
   árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
   tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.
@@ -65,7 +71,7 @@ ortográfica) ya no existe.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
-- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 45 s, con las fuentes ya descargadas).
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 2 min, con las fuentes ya descargadas).
 - Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas

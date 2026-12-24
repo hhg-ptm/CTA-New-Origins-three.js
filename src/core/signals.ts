@@ -132,6 +132,11 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
   const group = lines.map((_, i) => i);
   const root = (i: number): number => (group[i] === i ? i : root(group[i]!));
   lines.forEach((_, a) => lines.forEach((__, b) => { if (a < b && meets(a, b)) group[root(b)] = root(a); }));
+  // Los que se paran ante el mismo paso van juntos, aunque sus calles no se toquen: el peatón los cruza a la vez.
+  for (const zebra of lit) {
+    const facing = lines.flatMap((l, i) => (follow(l.link, l.along, LINE_M + 2.4).some((h) => across(zebra).some((o) => o.link === h.link && o.along >= h.from && o.along <= h.to)) ? [i] : []));
+    for (const i of facing.slice(1)) group[root(i)] = root(facing[0]!);
+  }
   /** Se estorban si llegan al mismo tramo por sitios distintos; si uno está de camino del otro, no. */
   const clash = (a: number, b: number): boolean => meets(a, b)
     && !paths[a]!.some((h) => h.link === lines[b]!.link && h.from <= lines[b]!.along && h.to >= lines[b]!.along)

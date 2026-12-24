@@ -5,7 +5,8 @@ import type { ShopFit } from '../shopPlan';
  * acabados, según el barrio: paseo de Cánovas (mármol, latón y toldos), centro
  * de extramuros (madera pintada y azulejo), intramuros (piedra, forja y sin toldos)
  * y los barrios del norte (ladrillo, aluminio y colores vivos). Al oeste, La Madrila
- * va de neón y noche, y Virgen de Guadalupe, de barrio de los setenta puesto al día.
+ * va de neón y noche, y Virgen de Guadalupe, de barrio de los setenta puesto al día. Al
+ * sur, Antonio Hurtado y Alemania son avenidas de bloques: aluminio, rótulos corridos y barra de batalla.
  *
  * `tools/build_ciudad.mjs` lee de aquí el tamaño y la zona para buscarle sitio;
  * por eso este archivo no importa nada más que tipos. Nombres inventados.
@@ -317,5 +318,57 @@ export const TIENDAS: readonly ShopEntry[] = [
     show: 'country', wood: OAK, tone: 0x6a5a2a, clad: 'stone',
     look: { wall: 0xd9cba4, dado: 0x7a6a3a, trim: 0x4a3a1e, gloss: 0.4, floor: { kind: 'boards', size: 0.22, tones: [0x9a7848, 0x8c6c40, 0xa68452] } },
     front: { joinery: 0x4a3a1e, glass: 'wide', sill: 0.6, clad: { kind: 'timber', color: 0x7a6236 }, awning: { kind: 'stripes', over: 'windows', colors: [0x6a5a2a, 0xe6dcc0] }, sign: { form: 'frame', board: 0x3a2e18, trim: 0xb98f3f, ink: '#f0ddb0', font: 'serif' }, extras: ['pots'] },
+  },
+
+  // ------------------------------------------------ el sur, hasta la Hispanidad
+  {
+    name: 'EL ÚLTIMO VAGÓN', kind: 'bar', w: 8.2, d: 7.6, near: { x: -470, z: 850 }, within: 140,
+    greet: 'Si es para el de Madrid, tienes tiempo. Siempre hay tiempo.',
+    door: 6.4, counter: { wall: 'w', at: 3.4, off: 1.5, w: 4 },
+    walls: { n: [1.6, 'cocina:2.2', 'nevera'], w: [1.2, 'botellero:4.2'], e: ['cuadros', 'tragaperras', 'cuadros', 1.9] },
+    floor: [['taburete', 2.3, 1.9, 'w'], ['taburete', 2.3, 2.6, 'w'], ['taburete', 2.3, 4.9, 'w'], ['mesa', 5.2, 2.6, 's'], ['mesa', 4.6, 5.4, 's']],
+    table: { top: 0x8a5a34, chair: 0x2f4a5f, food: 'pint' },
+    show: 'none', wood: 0x6b4428, tone: 0x2f4a5f, clad: 'slats',
+    look: { wall: 0xe6dcc4, dado: 0x2f4a5f, trim: 0xb8862a, gloss: 0.4, floor: { kind: 'tiles', size: 0.45, tones: [0xb9a88a, 0xa89878] } },
+    front: { joinery: 0x2f4a5f, glass: 'tall', sill: 0.7, clad: { kind: 'tiles', color: 0x2f4a5f, second: 0xe6dcc4 }, awning: { kind: 'plain', over: 'all', colors: [0x2f4a5f] }, sign: { form: 'band', board: 0x1d2f3d, trim: 0xb8862a, ink: '#f2d48a', font: 'narrow' }, extras: ['menu'], blade: true },
+  },
+  {
+    name: 'CHURROS HURTADO', kind: 'bar', w: 6.6, d: 7.4, near: { x: -330, z: 540 }, within: 140,
+    greet: 'Media docena y chocolate. No me digas que no.',
+    door: 1, counter: { wall: 'n', at: 3.9, off: 1.7, w: 3.8 },
+    walls: { n: ['nevera', 'cocina:4.4'], w: [0.4, 'cartel', 'cuadros'], e: [1.8, 'cuadros', 'planta'] },
+    floor: [['taburete', 3.2, 2.7, 'n'], ['taburete', 4.6, 2.7, 'n'], ['mesa', 4.6, 4.9, 's']],
+    table: { top: 0xe8e4da, chair: 0xc2602a, food: 'plate' },
+    show: 'none', wood: 0xc49a62, tone: 0xc2602a, clad: 'plain',
+    look: { wall: 0xfaf0da, dado: 0xc2602a, trim: 0xffffff, gloss: 0.2, floor: { kind: 'tiles', size: 0.33, tones: [0xe2d8c4, 0xb8a488] } },
+    front: { joinery: 0xd8d4c8, glass: 'wide', sill: 0.6, clad: { kind: 'tiles', color: 0xfaf0da, second: 0xc2602a }, awning: { kind: 'stripes', over: 'windows', colors: [0xc2602a, 0xfaf0da] }, sign: { form: 'band', board: 0x8a3a18, trim: 0xfaf0da, ink: '#fff0c8', font: 'heavy' } },
+  },
+  {
+    name: 'LA TIENDA DEL LAGO', kind: 'store', w: 7.4, d: 7.4, near: { x: 380, z: 690 }, within: 160,
+    greet: 'Pan para los patos no vendo, que les sienta mal.',
+    door: 3.2, counter: { wall: 'e', at: 3.6, off: 1.6, w: 2.4 },
+    walls: { n: ['nevera:1.3', 'nevera:1.3', 'estantes:3'], w: [0.6, 'fruta:2', 'pan:1.2'], e: [2.2, 'estantes:2.6'] },
+    floor: [['góndola:1.7', 2.6, 3.4, 'e'], ['arcón:1.6', 4.6, 1.75, 's']],
+    show: 'grocery', wood: 0x9a7443, tone: 0x2a7a8a, clad: 'plain',
+    look: { wall: 0xeef4f2, dado: 0x2a7a8a, trim: 0xf0c650, gloss: 0.3, floor: { kind: 'tiles', size: 0.5, tones: [0xdcdcd2, 0xced2ca] } },
+    front: { joinery: 0x2a5a66, glass: 'plate', sill: 0.3, clad: { kind: 'brick', color: 0xb08468 }, awning: { kind: 'stripes', over: 'windows', colors: [0x2a7a8a, 0xf4f2e6] }, sign: { form: 'band', board: 0x1f5a68, trim: 0xf0c650, ink: '#ffffff', font: 'hand' } },
+  },
+  {
+    name: 'CASA GERMANIA', kind: 'clothes', w: 8.8, d: 7.4, near: { x: -360, z: 680 }, within: 160,
+    greet: 'Lo del escaparate es la última talla. Las demás, detrás.', door: 0.9, counter: { wall: 'n', at: 6.2, off: 1.6, w: 2.6 },
+    walls: { n: ['probador', 'probador', 0.3, 'doblado:3'], w: [0.4, 'perchero:2.2', 'cuadros'], e: [2, 'perchero:2', 'zapatos:1.6'] },
+    floor: [['redondo', 3.2, 4.6, 's'], ['mesa ropa', 5.9, 4.7, 's'], ['maniquí', 4.5, 3.1, 's']],
+    show: 'fashion', wood: 0x8a6a48, tone: 0x8a2f3f, clad: 'panels',
+    look: { wall: 0xe8e2da, dado: 0x6b2a36, trim: 0xb8a07a, gloss: 0.5, floor: { kind: 'boards', size: 0.24, tones: [0xb08a5c, 0xa27e52, 0xbc9668] } },
+    front: { joinery: 0xb0b4b4, glass: 'plate', sill: 0.25, clad: { kind: 'stone', color: 0x6b2a36 }, sign: { form: 'band', board: 0x4a1a26, trim: 0xb8a07a, ink: '#f2e4d0', font: 'serif' }, blade: true },
+  },
+  {
+    name: 'PELUQUERÍA LAS TORRES', kind: 'barber', w: 7.4, d: 7.2, near: { x: -270, z: 600 }, within: 160,
+    greet: 'Cuéntamelo todo, que aquí no sale nada. Bueno, casi nada.', door: 2.9, counter: { wall: 'e', at: 5, off: 1.5, w: 2.2 },
+    walls: { n: ['lavabo', 'lavabo', 'productos:2', 'planta'], w: ['tocador', 'tocador', 'tocador', 'cartel'], e: [0.6, 'secador', 'secador', 1.6, 'cuadros'] },
+    floor: [['sillón', 1.35, 2.5, 'w'], ['sillón', 1.35, 4.2, 'w'], ['revistas', 4.5, 3.1, 'w']],
+    show: 'none', wood: 0xc49a62, tone: 0x6a4a8a, clad: 'plain',
+    look: { wall: 0xeee6f0, dado: 0x9a82b0, trim: 0xffffff, gloss: 0.3, floor: { kind: 'tiles', size: 0.45, tones: [0xe0dae0, 0xcfc6d2] } },
+    front: { joinery: 0xe2e0e4, glass: 'plate', sill: 0.4, clad: { kind: 'plain', color: 0x8a72a4 }, awning: { kind: 'round', over: 'windows', colors: [0x6a4a8a] }, sign: { form: 'band', board: 0x4a3266, trim: 0xe8d8f0, ink: '#ffffff', font: 'narrow' }, extras: ['planters'] },
   },
 ];

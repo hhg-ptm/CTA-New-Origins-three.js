@@ -56,7 +56,7 @@ describe('líneas de autobús', () => {
         const due = bus.halts.map((h) => h.stop);
         let off = 0;
         let n = 0;
-        run(900, (b) => {
+        run(1500, (b) => {
           if (b.stage === 'dwell') {
             const stop = CACERES.buses!.stops[b.halts[b.next]!.stop]!;
             const door = b.toWorld({ x: -1.27, z: 4.75 });
