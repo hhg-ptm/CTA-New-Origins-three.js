@@ -1,6 +1,6 @@
 import { planOf } from '../shops';
 import { TIENDAS } from './caceres-tiendas';
-import { DEALERS, GARAGES, YARD_CLERKS } from './caceres-campas';
+import { premisesOf } from './caceres-campas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
@@ -34,6 +34,7 @@ interface Source {
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
   blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
+  halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
   roads: RoadNet;
@@ -99,6 +100,8 @@ const clerks: NpcSpawn[] = buildings.map((b) => {
   const trade = TRADES[b.kind ?? ''];
   return { id: b.id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), uniform: b.fit!.tone, waypoints: [localToWorld(b, b.x0 + at.x, b.z0 + at.z)] };
 });
+
+const premises = premisesOf(data.halls, data.parking);
 
 /** Rumbo de la avenida, bajando hacia la Cruz. */
 const DOWN = Math.atan2(-0.469, 0.883);
@@ -170,7 +173,7 @@ export const CACERES: ZoneDef = {
   roads: data.roads,
   traffic: 9,
   parking: data.parking,
-  owners: 22,
+  owners: 40,
   terrain,
   steps: data.steps,
   surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
@@ -197,7 +200,7 @@ export const CACERES: ZoneDef = {
     { id: 4, role: 'police', speed: 1.7, waypoints: [{ x: 665, z: -1080 }, { x: 665, z: -1089 }] },
     { id: 6, role: 'police', speed: 1.7, waypoints: [{ x: -247, z: -212 }, { x: -233, z: -222 }] },
     { id: 8, role: 'police', speed: 1.7, waypoints: [{ x: -420, z: 213 }, { x: -408, z: 221 }] },
-    ...clerks, ...YARD_CLERKS,
+    ...clerks, ...premises.clerks,
   ],
   population: 44,
   views: monuments.filter((m) => m.kind !== 'jinete' && m.kind !== 'luminosa').map((m) => {
@@ -217,6 +220,7 @@ export const CACERES: ZoneDef = {
   bullring: data.bullring,
   chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
   pickups: [],
-  garages: GARAGES,
-  dealers: DEALERS,
+  halls: premises.halls,
+  garages: premises.garages,
+  dealers: premises.dealers,
 };

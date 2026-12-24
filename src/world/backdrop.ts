@@ -8,9 +8,10 @@ import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle } from './chunks';
 import { edgeFrame, flatTint } from './flats';
 import { oldWall, pitched, pitchedRoof } from './oldtown';
+import { hallPolygon } from './halls';
 import { Quads } from './quads';
 import type { Terrain } from './terrain';
-import type { BlockDef, SurfaceKind, ZoneDef } from './zone';
+import type { BlockDef, HallDef, SurfaceKind, ZoneDef } from './zone';
 
 const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, soil: 0x65793f, field: 0x8b8551, sand: 0xb89a6a };
 const CELL = 4;
@@ -22,6 +23,7 @@ const KINDS = Object.keys(TONES) as SurfaceKind[];
 interface Plot {
   blocks: BlockDef[];
   arcs: number[];
+  halls: HallDef[];
   box: THREE.Box3;
   sphere: THREE.Sphere;
   group: THREE.Group | null;
@@ -48,7 +50,7 @@ export class Backdrop {
       const { cx, cz } = chunkCoordsAt(p.x, p.z);
       const key = chunkKey(cx, cz);
       let plot = this.plots.get(key);
-      if (!plot) this.plots.set(key, plot = { blocks: [], arcs: [], box: new THREE.Box3(), sphere: new THREE.Sphere(), group: null });
+      if (!plot) this.plots.set(key, plot = { blocks: [], arcs: [], halls: [], box: new THREE.Box3(), sphere: new THREE.Sphere(), group: null });
       return plot;
     };
     const point = new THREE.Vector3();
@@ -58,6 +60,11 @@ export class Backdrop {
       plot.blocks.push(def);
       // Con sitio de sobra para la cubierta y el alero.
       for (const p of def.poly) for (const y of [def.y0, def.y1 + 4]) plot.box.expandByPoint(point.set(p.x, y, p.z));
+    }
+    for (const def of zone.halls ?? []) {
+      const plot = plotAt(def);
+      plot.halls.push(def);
+      for (const p of hallPolygon(def)) for (const y of [def.y - 0.5, def.y + def.h]) plot.box.expandByPoint(point.set(p.x, y, p.z));
     }
     const { bullring } = zone;
     if (bullring) for (let i = 0; i < RING_ARCS; i += 1) {
@@ -123,6 +130,14 @@ export class Backdrop {
         quads.frame(p, along, { x: -along.z, z: along.x }).pane(mats.plasterTinted(0xf0ece2), 0, len, y - RING_TOP - 1, y, 0);
       });
       lid(poly, y, mats.surface('clayTile'));
+    }
+    for (const def of plot.halls) {
+      const poly = hallPolygon(def);
+      poly.forEach((_, i) => {
+        const { origin, along, out, len } = edgeFrame(poly, i);
+        quads.frame(origin, along, out).pane(mats.solid(def.look.wall, 0.5), 0, len, def.y - 0.5, def.y + def.h, 0);
+      });
+      lid(poly, def.y + def.h, mats.solid(def.look.roof, 0.55, 0.25));
     }
     quads.build(group, false);
     yield;

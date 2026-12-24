@@ -13,6 +13,7 @@ import { addLamp } from './lamps';
 import { Garden } from './garden';
 import { portalsOf } from './portals';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
+import { Hall } from './halls';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
 import { addCourt, addPool, courtSolids, poolSolids } from './leisure';
@@ -31,7 +32,7 @@ export interface WorldChunk {
   root: THREE.Group;
   buildings: Building[];
   /** Volúmenes que pueden tapar al jugador (manzanas, soportales y árboles). */
-  occluders: (Block | Arcade | Tree | RingArc)[];
+  occluders: (Block | Arcade | Tree | RingArc | Hall)[];
   solids: Solid[];
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
@@ -98,13 +99,17 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield* building.stock();
     yield;
   }
-  const occluders: (Block | Arcade | Tree | RingArc)[] = [];
+  const occluders: (Block | Arcade | Tree | RingArc | Hall)[] = [];
   for (const d of zone.blocks) {
     if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
     yield;
     block.finish();
     occluders.push(block);
+    yield;
+  }
+  for (const d of (zone.halls ?? []).filter(mine)) {
+    occluders.push(new Hall(mats, d));
     yield;
   }
   const { bullring } = zone;

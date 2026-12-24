@@ -1,3 +1,4 @@
+import { hallPolygon } from '../world/halls';
 import { arcPlan, RING_ARCS } from '../world/bullring';
 import { GLYPHS, INK, WIDTH_OF_ARROW, type MarkKind } from './mapInk';
 import { rectPolygon, type Vec2 } from '../core/geom';
@@ -109,6 +110,7 @@ export class CityMap {
     if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) trace(this.oldBlocks, arcPlan(zone.bullring, i));
     for (const b of zone.blocks) trace(b.flats?.style ? this.oldBlocks : this.blocks, b.poly);
     for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) trace(this.blocks, [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
+    for (const h of zone.halls ?? []) trace(this.blocks, hallPolygon(h));
     for (const w of zone.walls) {
       this.walls.moveTo(w.a.x, w.a.z);
       this.walls.lineTo(w.b.x, w.b.z);

@@ -17,7 +17,7 @@ const lookOfSign = ({ sign }: ShopFront): LocalLook => ({ board: sign.board, ink
 export function prepareSigns(zone: ZoneDef): void {
   if (typeof document === 'undefined') return;
   for (const { fit, name } of zone.buildings) if (fit && name) paintBoard(name, lookOfSign(fit.front));
-  for (const { style } of [...zone.garages, ...zone.dealers]) if (style) paintBoard(style.name, style.hut);
+  for (const { name, look, logo } of zone.halls ?? []) for (const colors of [look, logo ?? look]) paintBoard(name, { ...look, board: colors.board, ink: colors.ink });
 }
 
 const TILE = 0.21;

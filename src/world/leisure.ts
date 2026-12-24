@@ -9,6 +9,7 @@ import type { CourtDef, PoolDef } from './zone';
 /** Pistas de deporte, piscinas y fuentes. El terreno viene llano debajo de cada una. */
 
 const FLOOR: Record<CourtDef['kind'], number> = { futbol: 0x9a8a5e, patio: 0x4f7d6a, tenis: 0x3f6f9a, baloncesto: 0xa8553c, patines: 0xb9b6ae };
+const TINT = { rojo: 0xa8553c, azul: 0x3f6f9a, verde: 0x4f7d5a };
 const LINE = 0.08;
 
 const POOL_BLUE = new THREE.MeshStandardMaterial({ color: 0x4fb7d6, roughness: 0.12, metalness: 0.05 });
@@ -28,7 +29,7 @@ export function addCourt(parent: THREE.Object3D, mats: Materials, court: CourtDe
     const nz = Math.max(1, Math.ceil((z1 - z0) / 2));
     for (let i = 0; i < nx; i += 1) for (let j = 0; j < nz; j += 1) quads.floor(mat, x0 + ((x1 - x0) * i) / nx, x0 + ((x1 - x0) * (i + 1)) / nx, z0 + ((z1 - z0) * j) / nz, z0 + ((z1 - z0) * (j + 1)) / nz, (px, pz) => ground(px, pz) + lift);
   };
-  if (!court.grass) lay(mats.solid(FLOOR[kind], 0.9), -w / 2 + 0.2, w / 2 - 0.2, -d / 2 + 0.2, d / 2 - 0.2, 0.03);
+  if (!court.grass) lay(mats.solid(court.tint ? TINT[court.tint] : FLOOR[kind], 0.9), -w / 2 + 0.2, w / 2 - 0.2, -d / 2 + 0.2, d / 2 - 0.2, 0.03);
   /** Caja exenta, por sus límites. */
   const block = (mat: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void => quads.box(mat, x0, x1, y0, y1, z0 < 0 ? z1 : z1 - z0, z0);
   const line = (x0: number, z0: number, x1: number, z1: number): void => lay(paint, Math.min(x0, x1) - LINE / 2, Math.max(x0, x1) + LINE / 2, Math.min(z0, z1) - LINE / 2, Math.max(z0, z1) + LINE / 2, 0.045);

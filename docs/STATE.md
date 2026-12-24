@@ -53,6 +53,12 @@ ortográfica) ya no existe.
   árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
   tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.
 - Los colegios, centros de salud y polideportivos ya no llevan tiendas en los bajos.
+- Jardines y árboles de toda la ciudad (no solo del oeste) salen de la foto aérea: `build_ciudad.mjs` mira qué es verde, hace jardín lo que tiene
+  cinco metros de ancho y planta donde ve copas (187 jardines, 8.786 árboles). OSM llama «parque» a los jardines entre bloques y antes se enlosaban.
+  Solo se ha comparado con la foto aérea: no hay fotos libres a pie de calle de La Madrila, así que fachadas y especies son estimadas.
+- Se aparca a los dos lados donde cabe, lejos de las esquinas; en curvas cerradas no hay plazas. Los caminos y escaleras van por encima del jardín.
+- `tools/aerea.mjs` recorta la foto aérea en coordenadas del juego; `tools/roces.js` cuenta los golpes del tráfico.
+- Pendiente: discotecas de La Madrila con interior.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
@@ -251,9 +257,12 @@ ortográfica) ya no existe.
   según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
   muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
   volver a ejecutar `node tools/build_ciudad.mjs`.
-- También tres concesionarios (Catedrático Antonio Silva, Hernán Cortés y plaza de Andalucía), cada uno con sus coches, y tres
-  talleres (Tejado del Arco, Abilio Rodríguez Rosillo y Calle Amberes), en `caceres-campas.ts`. Los sitios son explanadas libres,
-  no negocios reales. Unas pruebas comprueban que todo cabe, que no hay dos iguales y que el coche sale a la calle.
+- Dos concesionarios (Automóviles Silva, calle Diana; Motor Andalucía, calle Roma) y tres talleres (Gil Cordero, Lucio Cornelio Balbo y San
+  José), todos dentro de edificios reales **sin viviendas según el Catastro**: `build_ciudad.mjs` se para si en alguno vive gente. Son pocos a
+  propósito: más adelante los coches se comprarán también desde el móvil. Los nombres y los negocios son inventados.
+- El sitio y las medidas están en `caceres-naves.ts`; colores, coches y dependientes, en `caceres-campas.ts`; la nave, en `src/world/halls.ts`.
+  En el taller el portón sube al llegar en coche, baja al parar dentro y se abre la lista sola; al cerrarla vuelve a subir. Los coches
+  comprados se entregan en la plaza de aparcamiento más cercana. `tools/naves.js` hace la visita entera en coche y saca láminas.
 - `tools/tiendas.js` saca láminas de cualquiera de ellas, por dentro o por fuera.
 - En la zona de pruebas, calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
   estar como antes. Los artículos son listas en `src/game/style.ts` y `src/game/tuning.ts`; un artículo

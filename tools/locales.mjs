@@ -233,7 +233,6 @@ n11841230169 restaurant Pica y Calla
 n4524318190 hotel Hostal Don Gaspar
 n4857927618 hotel La Casa Pintona
 w308024062 clinic Centro de Salud
-n330601394 fuel Petrosol
 n370689078 pharmacy Farmacia
 n430945068 hotel Hostal La Pampa
 n598260194 restaurant Casa Orejón
