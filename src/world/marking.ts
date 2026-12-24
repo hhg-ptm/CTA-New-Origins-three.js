@@ -30,8 +30,9 @@ export function addMarkings(
   halts: readonly (Vec2 & { angle: number })[] = [],
   onRoad: (x: number, z: number) => boolean = () => true,
   hatches: readonly (readonly Vec2[])[] = [],
+  stripes: readonly (readonly [number, number, number, number])[] = [],
 ): void {
-  if (hatches.length + zebras.length + marks.length + stops.length + halts.length === 0) return;
+  if (stripes.length + hatches.length + zebras.length + marks.length + stops.length + halts.length === 0) return;
   const paint = mats.solid(0xe9e6de, 0.75);
   const quads = new Quads();
   const y = (x: number, z: number): number => heightAt(x, z) + LIFT;
@@ -80,6 +81,12 @@ export function addMarkings(
     });
   }
   for (const poly of hatches) hatch(poly, quads, paint, y);
+  for (const [x, z, u, v] of stripes) {
+    const len = Math.hypot(u - x, v - z);
+    const along = { x: (u - x) / len, z: (v - z) / len };
+    const n = Math.ceil(len / 2);
+    for (let k = 0; k < n; k += 1) quads.frame({ x, z }, along, { x: -along.z, z: along.x }).floor(paint, (len * k) / n, (len * (k + 1)) / n, -0.06, 0.06, y);
+  }
   for (const [x, z, angle] of marks) aim({ x, z }, angle).floor(paint, -0.06, 0.06, -1, 1, y);
   quads.build(parent, false);
 }

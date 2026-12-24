@@ -172,6 +172,7 @@ const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(
 
 /** Encaja una plaza en el tramo de calle que tiene al lado, o `null` si no hay ninguno. */
 export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null {
+  let best: Bay | null = null;
   for (let link = 0; link < net.links.length; link += 1) {
     const [a, b] = laneEnds(net, link);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
@@ -180,11 +181,11 @@ export function bayOf(net: RoadNet, at: Vec2 & { heading: number }): Bay | null 
     if (dx * Math.sin(at.heading) + dz * Math.cos(at.heading) < 0.97) continue;
     const along = (at.x - a.x) * dx + (at.z - a.z) * dz;
     const side = (at.x - a.x) * dz - (at.z - a.z) * dx;
-    if (along < 0 || along > length || Math.abs(side) < 1.9 || Math.abs(side) > 2.9) continue;
-    // En un tramo corto o en curva no hay sitio para la maniobra: el coche se queda aparcado.
-    return { x: at.x, z: at.z, heading: Math.atan2(dx, dz), link, along, side, still: along < 3 || along + SWING > length - 3 };
+    if (along < 0 || along > length || Math.abs(side) < 1.9 || Math.abs(side) > 9 || (best && Math.abs(side) >= Math.abs(best.side))) continue;
+    // En un tramo corto o en curva, o lejos del carril, no hay sitio para la maniobra: el coche se queda aparcado.
+    best = { x: at.x, z: at.z, heading: Math.atan2(dx, dz), link, along, side, still: along < 3 || along + SWING > length - 3 || Math.abs(side) > 3.1 };
   }
-  return null;
+  return best;
 }
 
 /**
