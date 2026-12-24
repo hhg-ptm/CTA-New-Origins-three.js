@@ -1,0 +1,123 @@
+import type { Recall } from '../../game/cornerMemory';
+
+/**
+ * Lo que la gente de cada rincón recuerda del jugador. Cada frase lleva el
+ * asiento de quien la dice, según el reparto de `caceres-rincones.ts`.
+ */
+export const RECALLS: Readonly<Record<string, Recall>> = {
+  manifestacion: {
+    events: {
+      voz: { good: [2, '¡Mi relevo! He recuperado la voz, pero la gente pregunta por la tuya.'], missed: [2, 'Tú estabas mirando el otro día, cuando me quedé sin voz.'] },
+      mareo: { good: [6, '¡Mi salvador! Hoy he desayunado, mire: dos tostadas.'], bad: [6, 'Usted es el que me mandó a casa. Pues aquí sigo.'], missed: [6, 'El otro día casi me caigo redonda y usted pasó de largo.'] },
+    },
+    work: { good: [2, 'De las octavillas que repartiste vinieron veinte personas. ¡Veinte!'], lost: [2, 'Aún quedan octavillas tuyas volando por Cánovas.'] },
+    friend: [[0, '¡Abrid hueco, que viene uno de los nuestros!'], [4, 'Le guardé un cartel, por si volvía.']],
+    foe: [[1, 'Ese es el gracioso del otro día. Ni caso.'], [0, 'Si viene a reírse, la acera es ancha.']],
+    gift: [0, 'Hemos hecho colecta para bocadillos y ha sobrado. Esto es tuyo, por lo que has ayudado.', 15],
+  },
+  erasmus: {
+    events: {
+      viento: { good: [2, '¡Aprobé! Un siete. Y el tema cuatro lo salvaste tú.'], lost: [2, 'Suspendí. Cayó el tema cuatro. El que se voló.'], bad: [2, 'El saber no ocupa lugar, ¿eh? Todavía busco la hoja nueve.'], missed: [2, 'Te vimos ver volar nuestros apuntes. Con mucha calma.'] },
+      llamada: { good: [0, 'Mi madre ya tiene tres tortas del Casar. ¡Quiere conocerte!'], meh: [0, 'Mi madre aún cree que la torta es una bofetada.'], missed: [0, 'Al final le expliqué la torta con dibujos.'] },
+    },
+    friend: [[1, '¡Ciao, profe! Hoy no hay examen, solo hambre.'], [3, '¡El que sabe! Siéntate, que esto va para largo.']],
+    foe: [[3, 'Cuidado, que viene el que da ánimos.'], [2, 'Si vienes a molestar, estamos estudiando. Más o menos.']],
+    gift: [0, 'Te hemos guardado esto del bote. Por las lecciones. ¡No digas que no!', 12],
+  },
+  extranjeros: {
+    events: {
+      cartera: { good: [2, 'Der ehrliche Mann! ¡El de mi cartera! Lo he contado en Hamburgo.'], lost: [2, 'Nunca apareció. Ahora llevo el dinero en el calcetín.'], bad: [2, 'Usted preguntó cuánto llevaba dentro. No lo olvido.'], missed: [2, 'La cartera estaba en el otro bolsillo. No lo cuente.'] },
+      nido: { good: [1, 'Kōnotori-san. Ya sé decirlo: ci-güe-ña. Gracias a usted.'], meh: [1, 'Pregunté en el hotel. No era una antena.'], missed: [0, '¡Era un pájaro! ¡Lo de la torre era un pájaro!'] },
+    },
+    friend: [[0, '¡Nuestro fotógrafo! ¿Otra? ¿Por favor?'], [3, '¡Hombre, el guía! Ya no me pierdo. Casi.']],
+    foe: [[3, 'Este es el que nos mandó al otro lado. Mejor el mapa.'], [2, 'Bolsillos cerrados, por favor.']],
+    gift: [1, 'En Japón, quien ayuda recibe un regalo. Muy pequeño. Acepte, por favor.', 15],
+  },
+  flamenco: {
+    events: {
+      cuerda: { good: [0, 'Esta prima es la que me trajiste. No se ha desafinado ni una vez.'], meh: [0, 'La cuerda se cambió, sí. Sola no fue.'], lost: [4, 'Aquella tarde acabamos a palo seco. Pero acabamos.'], missed: [0, 'El otro día me quedé sin prima y tú te quedaste mirando.'] },
+      baile: { good: [3, '¡Mi pareja! ¿Has ensayado? Se te ve en los hombros que no.'], meh: [3, 'Hoy no te libras. El otro día saliste corriendo.'], missed: [3, 'Al final bailé con Tío Joaquín. Me pisó menos que tú, seguro.'] },
+    },
+    friend: [[4, '¡Ay, mi niño! ¿Has comido? Tú no has comido.'], [0, 'Dejadle sitio, que este es de casa.']],
+    foe: [[4, 'A ti ya te conozco. Aquí se viene con respeto.'], [1, 'Sigue andando, que la música hoy no es para ti.']],
+    gift: [4, 'Toma, y no me lo devuelvas, que me enfado. Para que te compres algo de abrigo.', 20],
+  },
+  mercadillo: {
+    events: {
+      toldo: { good: [0, '¡El del toldo! Hoy sopla, no te vayas muy lejos.'], lost: [1, 'El toldo nuevo nos costó ochenta euros. Qué mañana aquella.'], meh: [0, 'Hoy lo he atado con doble nudo. Por si no eres de este gremio.'], missed: [1, 'Lo del toldo lo arreglamos solos, gracias.'] },
+      cambio: { good: [2, '¡Mi contable! La Visi no ha vuelto a discutir desde aquel día.'], meh: [4, 'Usted no sabía restar. Me acuerdo.'], missed: [2, 'Todavía me discute los cuatro euros, no se crea.'] },
+    },
+    friend: [[3, '¡Amigo! Para ti, precio de familia. De la que me cae bien.'], [0, '¡Reina, aparta, que viene un cliente de los buenos!']],
+    foe: [[1, 'Se mira con los ojos, que de usted no me fío.'], [2, 'Hoy no me quedan muestras. Para usted.']],
+    gift: [2, 'Esto es de lo que ganamos gracias a ti. Y un beso, que ese no cuesta.', 12],
+  },
+  obra: {
+    events: {
+      hallazgo: { good: [4, '¡Salimos en el periódico, por la lápida! Página doce. Recorté dos.'], meh: [5, 'Aquí falta una piedra. Y yo sé quién la tiene. Y no digo nada.'], bad: [5, 'Aquí falta una piedra. Y yo sé quién la tiene. Y no digo nada.'], missed: [0, 'La lápida está en el museo. Y nosotros, tres semanas parados.'] },
+      bocadillo: { good: [3, '¡El de la tortilla! Hoy he traído dos: uno es tuyo.'], meh: [3, 'Hoy me he traído el bocadillo. Con candado.'], missed: [3, 'Aquel día comí aire. Hoy, lentejas.'] },
+    },
+    work: { good: [0, '¡El de los sacos! ¿Qué tal la espalda? Aquí siempre hay más.'], lost: [0, 'Los sacos aquellos los acabó Hamza. De noche.'] },
+    friend: [[4, 'Este sí que entiende. Póngase aquí, que hay buena vista.'], [1, '¡Hombre, compañero! Te he guardado un casco.']],
+    foe: [[0, 'Fuera de la zanja, que ya nos conocemos.'], [4, 'Ese es de los que tapan lápidas. O algo peor.']],
+    gift: [0, 'Al hacer cuentas me salió de más. Será de cuando arrimaste el hombro.', 25],
+  },
+  rodaje: {
+    events: {
+      frase: { good: [2, '¡Mi apuntador! Han dejado tu frase en el montaje final.'], meh: [2, 'La toma del santo equivocado es la más vista del equipo.'], missed: [2, 'Ya me sé la frase. La sueño.'] },
+      dron: { good: [4, 'Lo del rebuzno funcionó. El burro cobra más que yo.'], meh: [4, 'El burro bajó al tercer día. Con mejor cara que yo.'], missed: [4, 'Al final el burro no vino. Hizo de burro un figurante.'] },
+    },
+    work: { good: [0, '¡El que no hacía nada como nadie! He visto la toma: magnífico.'], lost: [0, 'El que se movía. Hoy, por favor, detrás de la cámara.'] },
+    friend: [[3, '¡Colega de reparto! Silencio, que hoy ruedan mi muerte.'], [0, 'Tú, no te vayas. Tengo una idea y sale tu cogote.']],
+    foe: [[4, 'Zona cerrada. Para usted, sobre todo.'], [0, 'Quitadme a ese del encuadre.']],
+    gift: [4, 'Producción me ha dado esto: «por servicios al cine». Yo tampoco lo entiendo.', 20],
+  },
+  peregrinos: {
+    events: {
+      ampolla: { good: [0, 'Ya no son familia las ampollas: solo conocidas. ¡Gracias a ti!'], lost: [0, 'Todavía cojeo. Pero con estilo.'], meh: [1, 'Marisol sigue aquí. El pie manda.'], missed: [0, 'Me la cosió Jean-Luc. Con hilo. No preguntes.'] },
+    },
+    friend: [[2, 'Hay sopa para uno más, si ese uno es usted.'], [1, 'Mon ami! He hablado de usted a mi mujer. Por teléfono.']],
+    foe: [[1, 'Usted nos manda siempre hacia atrás. No, gracias.'], [2, 'El camino es ancho. Siga usted.']],
+    gift: [2, 'Alguien dejó esto para «quien haga falta». Hoy creo que es usted.', 10],
+  },
+  tuna: {
+    events: { agua: { good: [0, '¡Nuestro estratega! El vecino del cubo ya nos pide canciones.'], meh: [2, 'Aún se me está secando la capa. Y no era mía.'], missed: [2, 'El otro día acabamos empapados. Y usted, riéndose.'] } },
+    friend: [[0, '¡Paso al mecenas de esta humilde tuna!'], [1, '¡Caballero! Esta va por usted, y sin cobrar.']],
+    foe: [[1, 'Bigotes, ese es el que no aprecia el arte.'], [0, 'Toquemos más fuerte, a ver si se marcha.']],
+    gift: [0, 'La tuna también sabe pagar rondas. Tomad, noble señor, de la gorra a vuestra bolsa.', 10],
+  },
+  estatua: {
+    events: { paloma: { good: [1, '¡El de la paloma! Batió el récord: tres horas y doce minutos.'], bad: [1, 'Nada de palmadas hoy, ¿eh? Que perdimos el récord.'], meh: [1, 'La paloma ha vuelto. Creo que ya es del espectáculo.'], missed: [1, 'La paloma se fue sola. A las dos horas.'] } },
+    friend: [[1, '¡Hidalgo, ha venido tu favorito! …Ha movido una ceja. Lo juro.'], [1, 'A ti te habla gratis. Pero no lo digas por ahí.']],
+    foe: [[1, 'Las manos quietas, que él no puede defenderse.'], [1, 'Hoy hay función para todos menos para uno.']],
+    gift: [1, 'El hidalgo quiere invitarte a un café. Lo sé porque lleva tres días sin decir nada.', 8],
+  },
+  fiesta: {
+    events: {
+      patrulla: { good: [0, '¡El abogado de la quedada! Hoy la música, bajita. Bueno, media.'], meh: [0, 'Por lo de la otra noche casi me quitan el altavoz.'], missed: [1, '¡Era el camión de la basura! ¿Te acuerdas?'] },
+      mareo: { good: [1, '¡Mi mejor amigo! Hoy, agua. Mira: agua.'], meh: [1, 'No me hables de llamar a mi madre.'], missed: [2, 'A Izan lo llevé yo a casa. Alguien tenía que hacerlo.'] },
+    },
+    work: { good: [4, 'Llegué a casa a la una. ¡A la una! Eres un héroe.'], lost: [4, 'La otra noche me dejaste a medio camino. Con estos zapatos.'] },
+    friend: [[1, '¡¡Ya está aquí!! ¡Ahora empieza la fiesta!'], [3, '¡Hermano! ¿Tienes…? No, espera, que hoy invito yo.']],
+    foe: [[2, 'Tú, mejor no te acerques al altavoz.'], [4, 'Genial. Y ahora viene este.']],
+    gift: [3, '¿Te acuerdas de los cinco euros? Pues con intereses. ¡Y tú no te fiabas!', 10],
+  },
+  fresca: {
+    events: { gato: { good: [0, 'Bujaquito pregunta por ti. Hoy ha dormido en tu silla.'], lost: [0, 'El gato volvió a los dos días. Más gordo. Vete a saber.'], bad: [0, 'El gato volvió. Mis hijos, no. Pero gracias por el consejo.'], missed: [2, 'El gato estaba debajo de la silla. Siempre está debajo de la silla.'] } },
+    friend: [[0, '¡Hijo! Trae esa silla, que te cuento lo del dragón.'], [1, 'Siéntate, que tengo noticias. Y no son buenas para la del cuatro.']],
+    foe: [[1, 'Bajad la voz, que viene ese.'], [2, 'Sus zapatos dicen que se marcha usted ya.']],
+    gift: [0, 'Toma, que me sobra de la pensión. No me sobra, pero toma.', 15],
+  },
+  juzgado: {
+    events: { directo: { good: [0, '¡El experto! Me han felicitado por ti. ¿Tienes algo que opinar hoy?'], meh: [0, 'Aún me preguntan quién era el que echó a correr.'], missed: [1, 'Aquel directo fue sobre el viento. Cuatro minutos de viento.'] } },
+    friend: [[0, '¡Nuestra voz de la calle! La audiencia pregunta por usted.'], [2, 'A usted la consulta se la hago de pie, que sale gratis.']],
+    foe: [[2, 'Compañera, tome nota de la hora y de la cara.'], [0, 'Txema, no le grabes. Que luego pasa lo que pasa.']],
+    gift: [2, 'Gané el pleito, y fue por algo que dijo usted en la tele. Tenga, honorarios.', 20],
+  },
+  reparto: {
+    events: { pena: { good: [2, '¡La niña ya pesa cinco kilos! Su madre quiere darle las gracias.'], meh: [2, 'En la farmacia me ayudaron. Buen consejo el tuyo.'], bad: [2, 'De la leche ya se ocupó otro. No te preocupes. Ya vi que no.'], missed: [2, 'El otro día te vi escuchar. Escuchar ya es algo.'] } },
+    work: { good: [1, '¡Vuelven los brazos! Aquellos sacos dieron para once casas.'], lost: [0, 'Los sacos los acabó de llevar Samu. Él solito.'] },
+    friend: [[0, 'Mirad quién viene. Hoy el día va a ir bien.'], [1, '¡Eh! Ya he contado en clase lo que haces aquí.']],
+    foe: [[0, 'Las cajas están contadas. Lo digo por si acaso.'], [2, 'Ese no viene a ayudar, Inma.']],
+    gift: [2, 'Mis hijos han hecho una hucha para ti. Cógela, que les hace ilusión a ellos.', 6],
+  },
+};

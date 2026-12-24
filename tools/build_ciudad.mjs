@@ -12,6 +12,7 @@
  * La primera vez descarga los datos a `tools/cache/` (no se versiona); para
  * actualizarlos basta con borrar esa carpeta.
  */
+import { garden } from './jardines.mjs';
 import { LOCALES } from './locales.mjs';
 import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -273,12 +274,12 @@ const paint = (kind, poly) => {
 paint('paving', [{ x: TERRAIN.x0, z: TERRAIN.z0 }, { x: TERRAIN.x1, z: TERRAIN.z0 }, { x: TERRAIN.x1, z: TERRAIN.z1 }, { x: TERRAIN.x0, z: TERRAIN.z1 }]);
 // Fuera de la muralla de levante, la ladera de la Ribera: tierra, huertas y olivos.
 const SLOPE = [[760, -376], [768, -420], [780, -455], [787, -476], [800, -470], [812, -462], [830, -480], [846, -540], [850, -600], [912, -640], [912, 320], [716, 320], [712, -60], [706, -120], [730, -205], [752, -240], [757, -300], [753, -330]].map(([x, z]) => ({ x, z }));
-paint('soil', SLOPE);
+paint('field', SLOPE);
 const closed = (w) => dist(w.line[0], w.line.at(-1)) < 0.1;
-for (const w of ways.filter((o) => closed(o) && (/^(heath|scrub|grassland)$/.test(o.tags.natural ?? '') || /^(brownfield|orchard|construction)$/.test(o.tags.landuse ?? '')))) paint('soil', w.line.slice(0, -1));
+for (const w of ways.filter((o) => closed(o) && (/^(heath|scrub|grassland)$/.test(o.tags.natural ?? '') || /^(brownfield|orchard|construction)$/.test(o.tags.landuse ?? '')))) paint('field', w.line.slice(0, -1));
 /** Parques de verdad, con tierra y arbolado: se pintan antes que sus caminos. */
 const woods = ways.filter((w) => w.tags.leisure === 'park' && closed(w) && /Parque (del Príncipe|Valhondo|El Refugio|Infantil San Blas)/.test(`${w.tags.name ?? ''} ${w.tags.designation ?? ''}`)).map((w) => ({ id: w.id, poly: w.line.slice(0, -1) }));
-for (const w of woods) paint('soil', w.poly);
+for (const w of woods) paint('field', w.poly);
 // Por donde solo se anda: losa o empedrado, de fachada a fachada.
 const walks = ways.filter((o) => ['pedestrian', 'living_street', 'steps', 'footway', 'path'].includes(o.tags.highway) || (DRIVABLE.has(o.tags.highway) && closedOff(o))).filter((o) => o.tags.footway !== 'sidewalk' && o.tags.footway !== 'crossing');
 const floorOf = (w) => (SETT.test(w.tags.surface ?? '') ? 'cobble' : 'slabs');
@@ -1742,7 +1743,7 @@ for (const { from, to } of roadNet.links) {
   const [a, b] = [roadNet.nodes[from], roadNet.nodes[to]];
   const len = dist(a, b) || 1;
   const [ox, oz] = [((b.z - a.z) / len) * 1.5, ((a.x - b.x) / len) * 1.5];
-  fillPoly([{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }, { x: b.x - ox, z: b.z - oz }, { x: a.x - ox, z: a.z - oz }], (c) => { if (floorAt[c] === PAVED || GROUNDS[floorAt[c]] === 'soil') tar[c] = 1; });
+  fillPoly([{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }, { x: b.x - ox, z: b.z - oz }, { x: a.x - ox, z: a.z - oz }], (c) => { if (floorAt[c] === PAVED || /^(soil|field)$/.test(GROUNDS[floorAt[c]])) tar[c] = 1; });
 }
 // Una calle estrecha se quedaría sin sitio con tanto redondeo: ahí manda uno más suave.
 const narrow = soften(tar.slice(), wide, deep, 2);
@@ -1886,11 +1887,16 @@ function readPng(buf) {
 const hops = (poly) => { let [x, z] = [0, 0]; return poly.flatMap((p) => { const [a, b] = [Math.round(p.x * 100), Math.round(p.z * 100)]; const step = [a - x, b - z]; [x, z] = [a, b]; return step; }); };
 /** Cada cota, como diferencia con lo que harían pensar sus vecinas. */
 const relief = heights.map((h) => Math.round(h * 100)).map((h, k, all) => { const [i, j] = [k % nx, Math.floor(k / nx)]; return h - (i && j ? all[k - 1] + all[k - nx] - all[k - nx - 1] : i ? all[k - 1] : j ? all[k - nx] : 0); });
+const { shrubs, hedges } = garden({
+  geo: { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf },
+  trees, lamps, benches, blocks: ready, roads, walks, greens, woods, slope: SLOPE, ways, islets, onCrossing, onStairs, paseo: paseo.line, bounds: BOUNDS,
+  onRoad: (p, margin = 0) => onTarNow(p) || (margin > 0 && [0, 1, 2, 3].some((k) => onTarNow({ x: p.x + Math.sin((k * Math.PI) / 2) * margin, z: p.z + Math.cos((k * Math.PI) / 2) * margin }))),
+});
 const data = {
   terrain: { ...TERRAIN, nx, nz, relief },
   bounds: BOUNDS,
   surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)),
-  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, benches, lamps, landmarks: LANDMARKS, bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
+  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, shrubs, hedges, benches, lamps, landmarks: LANDMARKS, bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
 };
 writeFileSync(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${Math.min(...heights).toFixed(1)}…${Math.max(...heights).toFixed(1)}`);
@@ -1993,7 +1999,7 @@ console.log(`mapa: ${mapData.streets.length} calles, ${mapData.squares.length} p
 const svgAt = process.argv.indexOf('--svg');
 if (svgAt > 0) {
   const d = (poly) => poly.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.z}`).join('') + 'Z';
-  const INK = { cobble: '#b8a894', setts: '#777', sand: '#dcb', paving: '#cbbfae', slabs: '#d9cdb8', mosaic: '#d9a79a', asphalt: '#555', soil: '#7d9a55' };
+  const INK = { cobble: '#b8a894', setts: '#777', sand: '#dcb', paving: '#cbbfae', slabs: '#d9cdb8', mosaic: '#d9a79a', asphalt: '#555', soil: '#7d9a55', field: '#b0a565' };
   const nw = ground(BBOX.n, BBOX.w);
   const se = ground(BBOX.s, BBOX.e);
   writeFileSync(process.argv[svgAt + 1], `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${TERRAIN.x0} ${TERRAIN.z0} ${TERRAIN.x1 - TERRAIN.x0} ${TERRAIN.z1 - TERRAIN.z0}">

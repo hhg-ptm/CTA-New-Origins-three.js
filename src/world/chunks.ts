@@ -1,20 +1,24 @@
 import * as THREE from 'three';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
+import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, worldToLocal } from './building';
 import { addBusStop, busStopSolids } from './busStops';
 import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
-import { addSetPiece } from './setPieces';
+import { addSetPiece, partsOf, SetPiece } from './setPieces';
 import { addWorks, worksSolids } from './streetworks';
-import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, addLamp, gatheringSolids, type Solid } from './structures';
+import { addLamp } from './lamps';
+import { Garden } from './garden';
+import { portalsOf } from './portals';
+import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
-import { isRoad, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type ZoneDef } from './zone';
+import { isRoad, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
 import { dataTexture } from '../render/textures';
 
@@ -31,7 +35,7 @@ export interface WorldChunk {
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
   /** Decorado de los rincones, que se monta y se desmonta. */
-  sets: ReadonlyMap<string, THREE.Object3D>;
+  sets: ReadonlyMap<string, SetPiece>;
 }
 
 export function chunkCoordsAt(x: number, z: number): { cx: number; cz: number } {
@@ -109,15 +113,16 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   for (const d of zone.arcades.filter(mine)) occluders.push(new Arcade(mats, d));
-  for (const d of zone.trees.filter(mine)) {
-    occluders.push(new Tree(mats, d, terrain.heightAt(d.x, d.z)));
+  const statics = new THREE.Group();
+  const trees = zone.trees.filter(mine);
+  for (const d of trees) {
+    occluders.push(new Tree(mats, d, terrain.heightAt(d.x, d.z), statics, !isEarth(surfaceAt(zone, d.x, d.z))));
     yield;
   }
   for (const item of [...buildings, ...occluders]) root.add(item.root);
 
   const solids: Solid[] = [];
-  const sets = new Map<string, THREE.Object3D>();
-  const statics = new THREE.Group();
+  const sets = new Map<string, SetPiece>();
   for (const wall of zone.walls) {
     if (!mine(wall.a)) continue;
     addWall(statics, mats, wall);
@@ -142,12 +147,14 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const c of (zone.corners ?? []).filter((d) => d.set !== undefined && mine(d))) {
     const set = new THREE.Group();
     const y = terrain.heightAt(c.x, c.z);
-    solids.push(...addSetPiece(set, mats, c, y, (x, z) => terrain.heightAt(x, z)).map((s) => ({ ...s, of: c.id })));
+    const props = addSetPiece(set, mats, c, y, (x, z) => terrain.heightAt(x, z)).map((s): Solid => ({ ...s, of: c.id }));
+    const parts = partsOf(set, props);
+    solids.push(...props);
     bakeMetricUv(set);
     mergeStatic(set, mats.paintwork);
     // En su propio grupo: `World.warmUp` enciende y apaga los hijos directos del trozo.
     root.add(new THREE.Group().add(set));
-    sets.set(c.id, set);
+    sets.set(c.id, new SetPiece(set, parts));
     yield;
   }
   const signals = signalsOf(zone);
@@ -163,7 +170,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   }
   for (const m of (zone.monuments ?? []).filter(mine)) {
     yield;
-    solids.push(...addMonument(root, mats, m, terrain.heightAt(m.x, m.z)));
+    solids.push(...addMonument(root, mats, m, terrain.heightAt(m.x, m.z), (x, z) => terrain.baseHeightAt(x, z)));
   }
   addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))));
   yield;
@@ -180,6 +187,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   }
   for (const item of occluders) solids.push(...item.solids);
   yield;
+  yield* plantGarden(root, statics, solids, x0, z0, x1, z1, zone, terrain, mats, mine, trees);
   bakeMetricUv(statics);
   yield;
   mergeStatic(statics, mats.paintwork);
@@ -246,6 +254,71 @@ function* kerbs(parent: THREE.Object3D, x0: number, z0: number, x1: number, z1: 
   for (const { poly, bars } of zone.islets ?? []) if (mine(middle(poly))) addKerbs(parent, mats, kerbLines([...poly, poly[0]!], null, true), [], height, () => true, bars);
 }
 
+const isEarth = (kind: SurfaceKind): boolean => kind === 'soil' || kind === 'field' || kind === 'sand';
+
+/** Especies que siempre tienen hojas secas al pie, y de qué color. */
+const LITTER: Partial<Record<TreeKind, readonly [number, number]>> = { plane: [0x7a5a2c, 0xb99148], sophora: [0xa08a3c, 0xd0ba60], plum: [0x4a1c28, 0x8a3c46], holm: [0x4c3f28, 0x7c6a42] };
+
+/** Setos, arbustos, flores, macetas, hierbajos y lo que cuelga de las tapias. */
+function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[], x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials, mine: (p: Vec2) => boolean, trees: readonly TreeDef[]): Generator<void, void, void> {
+  const garden = new Garden(mats, statics, (x, z) => terrain.heightAt(x, z));
+  for (const [i, s] of (zone.shrubs ?? []).filter(mine).entries()) {
+    garden.shrub(s);
+    if (i % 6 === 5) yield;
+  }
+  yield;
+  for (const h of zone.hedges ?? []) {
+    if (!mine(h.line[0]!)) continue;
+    garden.hedge(h);
+    yield;
+  }
+  if (zone.urban) {
+    for (const wall of zone.walls) if (mine(wall.a)) garden.overWall(wall);
+    for (const { poly, paved, bars } of zone.islets ?? []) {
+      if (paved || !bars) continue;
+      const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+      // Lo que cae en este trozo, sin pisar el bordillo ni los troncos.
+      garden.bedding((x, z) => mine({ x, z }) && pointInPolygon(x, z, poly) && toEdge({ x, z }, poly) > 0.45 && zone.trees.every((t) => Math.hypot(t.x - x, t.z - z) > 0.6),
+        Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs)));
+    }
+    yield;
+    for (const d of zone.blocks) {
+      const style = d.flats?.style;
+      if (!style || !mine(middle(d.poly))) continue;
+      if (style !== 'rampart' && style !== 'tower' && d.id % 5 < 2) for (const portal of portalsOf(d.id)) if (!isRoad(surfaceAt(zone, portal.x, portal.z))) garden.doorPots(portal, d.id);
+      d.poly.forEach((a, i) => {
+        const b = d.poly[(i + 1) % d.poly.length]!;
+        if ((d.flats?.seen[i] ?? -1) === 0 && (d.id + i) % 3 === 0 && Math.hypot(b.x - a.x, b.z - a.z) > 2) garden.weeds(a, b, d.id * 31 + i);
+      });
+    }
+    yield;
+    for (const t of trees) {
+      const tints = LITTER[t.kind];
+      if (tints) garden.litter(t.x, t.z, 2.4 * t.size, tints, t.id);
+    }
+    const rnd = mulberry32(Math.round(x0) * 7 + Math.round(z0) * 3 + 5);
+    const spots: Vec2[] = [];
+    for (let i = 0; i < 150; i += 1) {
+      const p = { x: x0 + rnd() * (x1 - x0), z: z0 + rnd() * (z1 - z0) };
+      if (Math.sin(p.x * 0.4) + Math.sin(p.z * 0.33 + 1) > 0.3 && surfaceAt(zone, p.x, p.z) === 'soil') spots.push(p);
+    }
+    garden.daisies(spots, Math.round(x0 + z0));
+  }
+  solids.push(...garden.solids);
+  garden.finish(root);
+  yield;
+}
+
+/** Metros de un punto al borde de un recinto. */
+function toEdge(p: Vec2, poly: readonly Vec2[]): number {
+  return Math.min(...poly.map((a, i) => {
+    const b = poly[(i + 1) % poly.length]!;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
+  }));
+}
+
 function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
   const blocks = zone.blocks.filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
   // Solo lo que cae cerca: se pregunta por cada mata.
@@ -263,23 +336,28 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
     });
   const wallNear = (x: number, z: number): boolean =>
     walls.some((poly) => pointInPolygon(x, z, poly));
-  scatterGrass(root, mats, { x0, z0, x1, z1 }, 3.2, x0 * 31 + z0 * 7 + 900, (x, z) => terrain.baseHeightAt(x, z), ({ x, z }) => {
-    if (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z)) return 0;
-    if (zone.urban) return monuments.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.9;
-    // A rodales, y más cerrada al pie de los muros.
-    const patch = Math.sin(x * 0.7 + z * 0.31) + Math.sin(z * 0.83 - x * 0.27);
-    return wallNear(x, z) ? 0.95 : patch > 0.2 ? 0.85 : 0.18;
-  }, zone.urban ? 0x9ed16a : undefined, zone.urban ? 0.45 : 1);
+  const heightAt = (x: number, z: number): number => terrain.baseHeightAt(x, z);
+  const area = { x0, z0, x1, z1 };
+  const seed = x0 * 31 + z0 * 7 + 900;
+  // A rodales, y más cerrada al pie de los muros.
+  const wild = (x: number, z: number): number => (wallNear(x, z) ? 0.95 : Math.sin(x * 0.7 + z * 0.31) + Math.sin(z * 0.83 - x * 0.27) > 0.2 ? 0.85 : 0.18);
+  if (!zone.urban) {
+    scatterGrass(root, mats, area, 3.2, seed, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z) ? 0 : wild(x, z)));
+    return;
+  }
+  // Césped corto en los jardines, y pasto alto y seco en el campo.
+  scatterGrass(root, mats, area, 4, seed, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z) || monuments.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.92), 0xaef076, 0.3, 0.62);
+  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
 }
 
 const MASK = 256;
 /** Muestras por lado en cada texel del borde de un pavimento, y texels de margen que miran al chunk vecino. */
 const FINE = 3;
 const MARGIN = 2;
-const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble'];
-/** Canales de cada pavimento: R losas, G acera, B adoquín; R y B juntos, asfalto; R y G, el mosaico del paseo. */
+const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble', 'field'];
+/** Canales de cada pavimento: R losas, G acera, B adoquín; R y B juntos, asfalto; R y G, el mosaico del paseo; G y B, el campo. */
 const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
-  soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1],
+  soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1], field: [0, 1, 1],
 };
 
 /** Reparto de pavimentos del chunk. En A va el bordillo, o albero si no hay pavimento. Los bordes salen suavizados. */

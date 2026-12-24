@@ -9,6 +9,7 @@ import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { isShop, SHOP_PLAN, SHOP_REACH } from './shops';
 import { Backdrop } from './backdrop';
+import type { SetPiece } from './setPieces';
 import { Block, type Solid } from './structures';
 import { Terrain } from './terrain';
 import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
@@ -129,7 +130,10 @@ export class World implements CollisionWorld {
   private keep(key: string, chunk: WorldChunk | null): void {
     this.chunks.set(key, chunk);
     if (!chunk) return;
-    for (const [id, set] of chunk.sets) set.visible = !this.struck.has(id);
+    for (const [id, set] of chunk.sets) {
+      set.root.visible = !this.struck.has(id);
+      for (const part of this.packed.get(id) ?? []) set.show(part, false);
+    }
     chunk.root.visible = false;
     this.root.add(chunk.root);
     this.warming.push({ chunk, next: 0 });
@@ -182,7 +186,8 @@ export class World implements CollisionWorld {
       this.root.remove(chunk.root);
       chunk.root.traverse((o) => {
         if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
-        (o.geometry as THREE.BufferGeometry).dispose();
+        // Las copas las comparten todos los árboles de la misma especie.
+        if (!o.geometry.userData.shared) (o.geometry as THREE.BufferGeometry).dispose();
         if (o instanceof THREE.InstancedMesh) o.dispose();
       });
       // El suelo es lo único con material propio: la máscara de pavimentos.
@@ -408,7 +413,7 @@ export class World implements CollisionWorld {
       const n = chunk.solids.length;
       const hit = (k: number): boolean => box[k]! < x + reach && box[k + 1]! > x - reach && box[k + 2]! < z + reach && box[k + 3]! > z - reach;
       if (!hit(n * 4)) continue;
-      for (let i = 0; i < n; i += 1) if (hit(i * 4) && !this.struck.has(chunk.solids[i]!.of ?? '') && circleHitsPolygon(x, z, reach, chunk.solids[i]!.poly)) out.push(chunk.solids[i]!);
+      for (let i = 0; i < n; i += 1) if (hit(i * 4) && !this.cleared(chunk.solids[i]!) && circleHitsPolygon(x, z, reach, chunk.solids[i]!.poly)) out.push(chunk.solids[i]!);
     }
     return out;
   }
@@ -418,14 +423,43 @@ export class World implements CollisionWorld {
 
   /** Monta o recoge el decorado de un rincón. */
   dress(id: string, on: boolean): void {
+    for (const part of [...this.packed.get(id) ?? []]) this.dressPart(id, part, true);
     if (this.struck.has(id) !== on) return;
     if (on) this.struck.delete(id);
     else this.struck.add(id);
     this.near.clear();
+    const set = this.setOf(id);
+    if (set) set.root.visible = on;
+  }
+
+  /** Piezas quitadas de decorados que se están montando o recogiendo. */
+  private readonly packed = new Map<string, Set<number>>();
+
+  private setOf(id: string): SetPiece | undefined {
     for (const chunk of this.chunks.values()) {
       const set = chunk?.sets.get(id);
-      if (set) set.visible = on;
+      if (set) return set;
     }
+    return undefined;
+  }
+
+  private cleared({ of, part }: Solid): boolean {
+    return of !== undefined && (this.struck.has(of) || (part !== undefined && this.packed.get(of)?.has(part) === true));
+  }
+
+  /** Dónde está cada pieza de un rincón, si está a mano. */
+  partsOf(id: string): readonly Vec2[] | null {
+    return this.setOf(id)?.parts ?? null;
+  }
+
+  /** Pone o quita una pieza suelta del decorado. */
+  dressPart(id: string, part: number, on: boolean): void {
+    let gone = this.packed.get(id);
+    if (!gone) this.packed.set(id, gone = new Set());
+    if (on) gone.delete(part);
+    else gone.add(part);
+    this.near.clear();
+    this.setOf(id)?.show(part, on);
   }
 
   /** En una escalinata los coches van despacio. */

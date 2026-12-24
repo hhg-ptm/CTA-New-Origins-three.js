@@ -308,7 +308,7 @@ export class MapScreen {
   }
 
   private shown(p: Place, scale: number): boolean {
-    return SHOPS.has(p.kind) || p.kind === 'sight' || p.kind === 'people' || scale > 1.25;
+    return !p.away && (SHOPS.has(p.kind) || p.kind === 'sight' || p.kind === 'people' || scale > 1.25);
   }
 
   private hover(px: number, py: number): void {
@@ -373,7 +373,7 @@ export class MapScreen {
     const { me, cars } = this.hooks.now();
     const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
     const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
-      ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', {}, p.when) : null), h('small', {}, distanceLabel(far(p)))))));
+      ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', p.away ? {} : { className: 'now' }, p.away ? `A veces, ${p.when}` : 'Ahora mismo') : null), h('small', {}, distanceLabel(far(p)))))));
     const near = (places: readonly Place[]): Place[] => [...places].sort((a, b) => far(a) - far(b));
     if (this.search.value.trim()) {
       const found = this.city.find(this.search.value);
@@ -381,7 +381,7 @@ export class MapScreen {
       return;
     }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    this.list.replaceChildren(...[list('Garaje', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people'))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
+    this.list.replaceChildren(...[list('Garaje', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo

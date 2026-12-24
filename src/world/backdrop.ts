@@ -12,7 +12,7 @@ import { Quads } from './quads';
 import type { Terrain } from './terrain';
 import type { BlockDef, SurfaceKind, ZoneDef } from './zone';
 
-const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, soil: 0x65793f, sand: 0xb89a6a };
+const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, soil: 0x65793f, field: 0x8b8551, sand: 0xb89a6a };
 const CELL = 4;
 /** Lado de cada losa de suelo, en celdas. */
 const TILE = 32;
@@ -152,7 +152,7 @@ export class Backdrop {
 
 /** Pavimento de cada nudo del suelo lejano. Se pinta recinto a recinto: preguntar punto por punto tardaba más de un segundo. */
 export function kindsOf(zone: ZoneDef, x0: number, z0: number, cols: number, rows: number): Uint8Array {
-  const kinds = new Uint8Array((cols + 1) * (rows + 1)).fill(KINDS.indexOf('soil'));
+  const kinds = new Uint8Array((cols + 1) * (rows + 1)).fill(KINDS.indexOf('field'));
   for (const { kind, poly } of zone.surfaces) {
     const value = KINDS.indexOf(kind);
     let [low, high] = [Infinity, -Infinity];

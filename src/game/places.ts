@@ -89,7 +89,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     const off = face + LEAN_M;
     const front = { x: at.x + nx * (off + 0.45), z: at.z + nz * (off + 0.45) };
     const kind = world.surfaceAt(front.x, front.z);
-    if (kind === 'soil' || isRoad(kind) || world.collide(front.x, front.z, 0.3, 0)) return;
+    if (kind === 'soil' || kind === 'field' || isRoad(kind) || world.collide(front.x, front.z, 0.3, 0)) return;
     add({ id: `lean-${id}`, kind: 'lean', x: at.x + nx * off, z: at.z + nz * off, face: Math.atan2(nx, nz), front });
   };
   for (const b of zone.buildings) {

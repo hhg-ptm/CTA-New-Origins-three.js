@@ -1,5 +1,6 @@
 import type { Vec2 } from '../../core/geom';
 import type { CornerDef, Reply, Stage, Talk } from '../../game/corners';
+import { RECALLS } from './caceres-recuerdos';
 
 /**
  * Rincones de Cáceres: gente que solo está ahí, y lo que pasa con ella. Todos los
@@ -50,7 +51,7 @@ const march = (walk: (along: number, side: number) => Vec2): CornerDef => {
   const at = walk(0, 8.6);
   return {
     id: 'manifestacion', name: 'La manifestación', hint: 'Marcha por Cánovas a mediodía y por la tarde.', ...at, angle: 0,
-    hours: [[10.5, 14.5], [17.5, 21]],
+    hours: [[10.5, 14.5], [17.5, 21]], chance: 0.35,
     path: [walk(-57, 8.6), walk(135, 8.6), walk(135, -8.0), walk(-57, -8.0)],
     banner: { left: 0, right: 1, text: cause.banner },
     cast: [
@@ -298,7 +299,7 @@ const others: readonly CornerDef[] = [
     ],
   },
   {
-    id: 'obra', name: 'La obra y sus inspectores', hint: 'Albañiles en San Blas, y jubilados que lo supervisan todo.', x: 675, z: -1080, angle: FACING, hours: [[8, 14.5], [15.5, 19.5]], set: 'obra',
+    id: 'obra', name: 'La obra y sus inspectores', hint: 'Albañiles en San Blas, y jubilados que lo supervisan todo.', x: 675, z: -1080, angle: FACING, hours: [[8, 14.5], [15.5, 19.5]], chance: 0.6, set: 'obra',
     cast: [
       { name: 'Eusebio', title: 'encargado de la obra', look: { shirt: 0xcfd3cf, vest: 0xe07a28, reflective: true, cap: 0xf0f0ea, hairStyle: 'short', beardStyle: 'moustache', pants: 0x35507a }, at: [0, 1.1], turn: 0.2, does: ['point', 'hips', 'call', 'watch'], lines: ['Esto tenía que estar acabado en marzo. No digo de qué año.', '¡Ese nivel, que parece la torre de Pisa!'] },
       { name: 'Vasile', title: 'albañil', look: { shirt: 0x8a5a3a, vest: 0xe07a28, reflective: true, cap: 0xe8c83a, hairStyle: 'cropped', gloves: true, pants: 0x35507a }, at: [-1.7, -0.6], turn: -0.4, does: ['kneel', 'till', 'till'], lines: ['Veinte años levantando Cáceres. Media ciudad es mía.', 'El mortero es como la masa: paciencia.'] },
@@ -644,4 +645,7 @@ const others: readonly CornerDef[] = [
 ];
 
 /** Todos los rincones; `walk` da los puntos del paseo de Cánovas. */
-export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others];
+export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others].map((def) => {
+  const recall = RECALLS[def.id];
+  return recall ? { ...def, recall } : def;
+});

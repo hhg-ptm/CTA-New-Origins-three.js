@@ -6,7 +6,7 @@ import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
-import { LAMP_HEIGHT, lampGlow } from './world/structures';
+import { lampGlow, lampHead } from './world/lamps';
 import { CHUNK_M } from './world/chunks';
 import { CACERES } from './world/zones/caceres';
 import { PROTOTIPO } from './world/zones/prototipo';
@@ -84,6 +84,7 @@ import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, type CarKind } from './game/carMode
 import { lifeOf } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
+import type { SavedCorners } from './game/cornerMemory';
 import { TalkCard } from './ui/talkCard';
 import { BREEDS, breedOf, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
@@ -229,7 +230,10 @@ const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTextur
 const haloRoot = new THREE.Group();
 const halos = world.zone.lamps.map((at) => {
   const halo = new THREE.Sprite(haloMaterial);
-  halo.position.set(at.x, world.terrain.heightAt(at.x, at.z) + LAMP_HEIGHT - 0.1, at.z);
+  const head = lampHead(at);
+  halo.position.set(at.x + head.x, world.terrain.heightAt(at.x, at.z) + head.y - 0.1, at.z + head.z);
+  // El foco de un báculo queda tan alto que apenas llegaría al suelo: su luz sale de más abajo.
+  halo.userData.bulb = halo.position.clone().setY(halo.position.y - Math.max(0, head.y - 4.2));
   halo.scale.setScalar(4.2);
   haloRoot.add(halo);
   return halo;
@@ -240,7 +244,7 @@ settled(haloRoot);
 const LIT_LAMPS = 19;
 const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
   const light = new THREE.PointLight(0xffb45a, 0, world.zone.urban ? 20 : 13, 1.4);
-  light.position.copy(halo.position);
+  light.position.copy(halo.userData.bulb as THREE.Vector3);
   scene.add(light);
   return light;
 });
@@ -252,8 +256,8 @@ function moveLamps(x: number, z: number): void {
   const far = (o: THREE.Object3D): number => Math.hypot(o.position.x - x, o.position.z - z);
   const near = halos.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
   // Las que siguen encendidas no cambian de luz.
-  const spare = lampLights.filter((light) => !near.some((o) => o.position.equals(light.position)));
-  for (const o of near) if (!lampLights.some((light) => light.position.equals(o.position))) spare.pop()?.position.copy(o.position);
+  const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o.userData.bulb as THREE.Vector3)));
+  for (const o of near) if (!lampLights.some((light) => light.position.equals(o.userData.bulb as THREE.Vector3))) spare.pop()?.position.copy(o.userData.bulb as THREE.Vector3);
 }
 /** Luz de interior: sigue al jugador dentro de un edificio. */
 const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
@@ -617,7 +621,7 @@ const sound = new Sound();
 /** Pisada según el suelo: tierra, madera de las plantas altas o piedra. */
 function stepSound(x: number, z: number, floor: number): SoundName {
   if (world.contains(x, z)) return floor > 0 ? 'stepWood' : 'stepStone';
-  return world.surfaceAt(x, z) === 'soil' || world.surfaceAt(x, z) === 'sand' ? 'stepEarth' : 'stepStone';
+  return /^(soil|field|sand)$/.test(world.surfaceAt(x, z)) ? 'stepEarth' : 'stepStone';
 }
 player.onStep = (force) => sound.play(stepSound(player.position.x, player.position.z, player.floor), null, { gain: force * 0.5 });
 npcView.onStep = (agent, force) => sound.play(stepSound(agent.x, agent.z, agent.floor), agent, { gain: force * 0.4, reach: 4 });
@@ -841,7 +845,7 @@ function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
   const kind = spot ? (spot.metal ? 'metal' : spot.kind) : String(material.userData.surface ?? '');
   if (kind === 'metal' || material.name) return 'metal';
   if (kind === 'timber' || kind === 'leaf') return 'wood';
-  return kind === 'soil' || kind === 'grass' ? 'earth' : 'stone';
+  return kind === 'soil' || kind === 'field' || kind === 'grass' ? 'earth' : 'stone';
 }
 
 /** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
@@ -1216,7 +1220,15 @@ function foundCorners(): string[] {
 const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
 crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
-crowd.setCorners(world.zone.corners ?? [], foundCorners());
+/** Lo que la gente de los rincones recuerda del jugador. */
+function cornerMemories(): SavedCorners | null {
+  try {
+    return JSON.parse(localStorage.getItem('cta-rincones-memoria') ?? 'null') as SavedCorners | null;
+  } catch {
+    return null;
+  }
+}
+crowd.setCorners(world.zone.corners ?? [], foundCorners(), cornerMemories(), Math.floor(Math.random() * 1e9));
 const cornerView = new CornerView((id, hand, out) => npcView.palmPoint(id, hand, out), (x, z) => world.groundAt(x, z));
 scene.add(cornerView.root);
 crowd.garage = traffic;
@@ -1261,6 +1273,12 @@ crowd.corners.desk = {
     world.dress(def.id, on);
     shade.refresh();
   },
+  parts: (def) => world.partsOf(def.id),
+  part(def, part, on) {
+    world.dressPart(def.id, part, on);
+    shade.refresh();
+  },
+  save: () => localStorage.setItem('cta-rincones-memoria', JSON.stringify(crowd.corners.save())),
   found(def, count, total) {
     localStorage.setItem('cta-rincones', crowd.corners.sites.filter((s) => s.known).map((s) => s.def.id).join(','));
     notify(`${def.name} (${count} de ${total}). ${def.hint}`, 6500);
@@ -1275,7 +1293,7 @@ function updateCorners(dt: number): void {
   player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
   const { goal, task } = corners;
   hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : null, goal && task ? goal.left / task.def.seconds : 0);
-  for (const site of corners.sites) if (site.def.path) cityMap.move(site.def.name, site.anchor());
+  for (const site of corners.sites) cityMap.move(site.def.name, site.def.path ? site.anchor() : null, site.here);
   player.haul = corners.loaded;
   cornerView.update(corners, dt);
   if (petting > 0 && (petting -= dt) <= 0) {
@@ -3445,6 +3463,7 @@ const api: CtaApi = {
     const site = crowd.corners.sites.find((s) => s.def.id === id);
     if (!site) return crowd.corners.sites.map((s) => s.def.id);
     const what = site.def.incidents.find((k) => k.id === incident);
+    if (!site.here) crowd.corners.summon(site);
     if (what) crowd.corners.begin(site, what);
     return site.def.incidents.map((k) => k.id);
   },

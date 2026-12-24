@@ -48,4 +48,27 @@ describe('perros de la correa', () => {
       expect(dog.pose.lie, 'acaba tumbado').toBeGreaterThan(0.9);
     }
   });
+
+  it('con gente de pie delante del banco tampoco acaba debajo', () => {
+    const bench = (x: number, z: number, room: number): boolean => Math.abs(x) < 0.9 + room && Math.abs(z) < 0.25 + room;
+    for (let who = 1; who <= 24; who += 1) {
+      const npcs = new NpcManager();
+      const a = npcs.spawn(1, [{ x: 0.45, z: -0.02 }]);
+      Object.assign(a, { dog: who, face: 0, pin: { x: 0.45, z: -0.02 }, base: 'sit' });
+      // Dos amigos se acercan a charlar justo donde se echaría.
+      const friends = [npcs.spawn(2, [{ x: 0.1, z: 4 }]), npcs.spawn(3, [{ x: 0.9, z: 4 }])];
+      const dogs = new Dogs(() => 0, (x, z) => bench(x, z, 0.18));
+      let under = 0;
+      for (let t = 0; t < 14; t += DT) {
+        for (const f of friends) f.z = Math.max(0.85, 4 - t * 1.2);
+        // A mitad, el dueño se levanta y se queda de pie a un lado.
+        if (t > 9) Object.assign(a, { pin: undefined, base: undefined, x: 0.45, z: 0.7 });
+        dogs.update(npcs.agents, { x: 30, z: 0 }, DT);
+        const dog = dogs.pack.get(a)!;
+        const [fx, fz] = [Math.sin(dog.yaw) * dog.figure.length, Math.cos(dog.yaw) * dog.figure.length];
+        if ([-0.7, 0, 0.8].some((k) => bench(dog.x + fx * k, dog.z + fz * k, 0.02))) under += DT;
+      }
+      expect(under, `perro ${who}`).toBeLessThan(0.75);
+    }
+  });
 });

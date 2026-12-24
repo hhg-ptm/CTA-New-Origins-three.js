@@ -50,7 +50,8 @@ export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: nu
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   geometry.setIndex(index);
   geometry.computeVertexNormals();
-  const bare = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  // En ciudad, lo de fuera es campo.
+  const bare = new THREE.DataTexture(new Uint8Array(urban ? [0, 255, 255, 0] : [0, 0, 0, 0]), 1, 1);
   bare.needsUpdate = true;
   const field = new THREE.Mesh(geometry, mats.terrain(bare, new THREE.Vector2(0, 0), 1));
   field.receiveShadow = true;

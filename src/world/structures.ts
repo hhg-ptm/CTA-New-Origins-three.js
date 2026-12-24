@@ -11,7 +11,8 @@ import { arcadeTop, dressOld, groundCeiling, oldWall, pitched, pitchedRoof, roof
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
-import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LocalDef, WallDef } from './zone';
+import { lampSolids } from './lamps';
+import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LampDef, LocalDef, WallDef } from './zone';
 
 /** Obstáculo vertical con huella poligonal. */
 export interface Solid {
@@ -19,13 +20,13 @@ export interface Solid {
   top: number;
   /** Rincón al que pertenece, si se recoge fuera de su horario. */
   of?: string;
+  /** Pieza del decorado de la que forma parte. */
+  part?: number;
 }
 
 /** Columnas de huecos de una fachada maciza; van repartidas por igual. */
 export const blockColumns = (length: number): number => Math.floor((length - 0.8) / 2.5);
 
-export const lampGlow = new THREE.MeshStandardMaterial({ color: 0xffe2a0, emissive: 0xffb347, emissiveIntensity: 2 });
-export const LAMP_HEIGHT = 3.3;
 
 function box(
   parent: THREE.Object3D,
@@ -554,45 +555,6 @@ export function addSteps(parent: THREE.Object3D, mats: Materials, def: StepsDef)
   parent.add(group);
 }
 
-/** Farola de fundición con farol acristalado. */
-export function addLamp(parent: THREE.Object3D, mats: Materials, at: Vec2, y: number): void {
-  const iron = mats.solid(0x2a2d2c, 0.5, 0.55);
-  const group = new THREE.Group();
-  group.position.set(at.x, y, at.z);
-  const profile: [number, number][] = [
-    [0.2, 0], [0.2, 0.08], [0.15, 0.12], [0.13, 0.42], [0.09, 0.5], [0.1, 0.56], [0.055, 0.66], [0.045, 1.7],
-    [0.07, 1.75], [0.045, 1.8], [0.036, LAMP_HEIGHT - 0.42], [0.075, LAMP_HEIGHT - 0.36], [0.03, LAMP_HEIGHT - 0.3], [0.03, LAMP_HEIGHT - 0.2],
-  ];
-  const post = new THREE.Mesh(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 14), iron);
-  group.add(post);
-  // Farol: tronco de pirámide invertido, cuatro montantes y copete.
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.11, 0.36, 4, 1), lampGlow);
-  glass.rotation.y = Math.PI / 4;
-  glass.position.y = LAMP_HEIGHT;
-  group.add(glass);
-  for (let i = 0; i < 4; i += 1) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.4, 0.018), iron);
-    bar.position.set(Math.cos(a) * 0.145, LAMP_HEIGHT, Math.sin(a) * 0.145);
-    bar.rotation.set(Math.sin(a) * 0.16, 0, -Math.cos(a) * 0.16);
-    group.add(bar);
-  }
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.24, 0.16, 4, 1), iron);
-  lid.rotation.y = Math.PI / 4;
-  lid.position.y = LAMP_HEIGHT + 0.26;
-  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), iron);
-  tip.position.y = LAMP_HEIGHT + 0.37;
-  const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.05, 0.05, 4, 1), iron);
-  floor.rotation.y = Math.PI / 4;
-  floor.position.y = LAMP_HEIGHT - 0.2;
-  group.add(lid, tip, floor);
-  group.traverse((m) => {
-    m.castShadow = m !== glass;
-    m.receiveShadow = true;
-  });
-  parent.add(group);
-}
-
 /** Banco de tablas con patas de fundición. */
 export function addBench(parent: THREE.Object3D, mats: Materials, at: Vec2 & { angle: number; iron?: boolean }, y: number): void {
   const group = new THREE.Group();
@@ -706,12 +668,12 @@ export function gatheringSolids(at: GatheringDef, y: number): Solid[] {
 }
 
 export function propColliders(
-  lamps: readonly Vec2[],
+  lamps: readonly LampDef[],
   benches: readonly (Vec2 & { angle: number })[],
   terrain: Terrain,
 ): Solid[] {
   return [
-    ...lamps.map((p) => ({ poly: rectPolygon(p.x, p.z, 0.26, 0.26), top: terrain.heightAt(p.x, p.z) + LAMP_HEIGHT })),
+    ...lamps.flatMap((p) => lampSolids(p, terrain.heightAt(p.x, p.z))),
     ...benches.map((p) => ({ poly: rectPolygon(p.x, p.z, 1.8, 0.5, p.angle), top: terrain.heightAt(p.x, p.z) + 0.5 })),
   ];
 }

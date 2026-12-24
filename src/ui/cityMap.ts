@@ -21,6 +21,8 @@ export interface Place extends Vec2 {
   kind: MarkKind;
   /** Horas a las que hay alguien. */
   when?: string;
+  /** Gente que hoy no ha venido, o ya se ha ido. */
+  away?: boolean;
 }
 
 type Ctx = CanvasRenderingContext2D;
@@ -41,7 +43,7 @@ export function toWorld(v: MapView, px: number, py: number): Vec2 {
 }
 
 const SURFACE_INK: Record<SurfaceKind, string> = {
-  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.park, asphalt: INK.road, setts: INK.road,
+  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.park, field: INK.park, asphalt: INK.road, setts: INK.road,
 };
 
 const SHOP_MARK: Record<string, MarkKind> = { gunshop: 'gunshop', clothes: 'clothes', barber: 'barber', store: 'store', bar: 'bar' };
@@ -125,10 +127,12 @@ export class CityMap {
     ];
   }
 
-  /** Marca de un grupo que va andando. */
-  move(name: string, at: Vec2): void {
+  /** Marca de un grupo: si está, y dónde, cuando va andando. */
+  move(name: string, at: Vec2 | null, here: boolean): void {
     const place = this.places.find((p) => p.name === name);
-    if (place) [place.x, place.z] = [at.x, at.z];
+    if (!place) return;
+    place.away = !here;
+    if (at) [place.x, place.z] = [at.x, at.z];
   }
 
   /** Sitios, plazas y calles que contienen lo escrito, sin mirar tildes; primero los que empiezan así. */

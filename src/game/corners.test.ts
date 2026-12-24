@@ -11,7 +11,8 @@ import { Materials } from '../render/materials';
 import { World } from '../world/world';
 import { CACERES } from '../world/zones/caceres';
 import { PROTOTIPO } from '../world/zones/prototipo';
-import type { CornerDef, Stage, Talk, Task } from './corners';
+import type { SavedCorners } from './cornerMemory';
+import { Corners, Site, type CornerDef, type Stage, type Talk, type Task } from './corners';
 import { Crowd, type Presence } from './mind';
 import { NpcManager } from './npc';
 import { findPlaces } from './places';
@@ -24,7 +25,7 @@ const grid = new PathGrid(world, PROTOTIPO.bounds);
 const places = findPlaces(PROTOTIPO, world, grid, { x: 0, z: 14 });
 
 const trio: CornerDef = {
-  id: 'trio', name: 'El trío', hint: 'Tres.', x: 0, z: 15, angle: 0, hours: [[10, 14], [22, 25]],
+  id: 'trio', chance: 1, name: 'El trío', hint: 'Tres.', x: 0, z: 15, angle: 0, hours: [[10, 14], [22, 25]],
   cast: [
     { name: 'Uno', title: 'el primero', at: [-1, 0], turn: 0, does: ['talk'], lines: ['Uno dice algo.'] },
     { name: 'Dos', title: 'la segunda', female: true, at: [1, 0], turn: 0, does: ['hips'], lines: ['Dos dice algo.'] },
@@ -181,6 +182,119 @@ describe('gente de los rincones', () => {
   });
 });
 
+describe('van y vienen, y se acuerdan', () => {
+  const props: CornerDef = { ...trio, id: 'puesto', set: 'corro' };
+
+  /** Con un decorado de tres piezas que se puede montar a mano. */
+  function stand(hour: number) {
+    const all = town(hour, [props]);
+    const parts = [{ x: -1.6, z: 15.8 }, { x: 0, z: 14.4 }, { x: 1.6, z: 15.8 }];
+    const up = new Set<number>();
+    const log: string[] = [];
+    Object.assign(all.crowd.corners.desk!, {
+      dress: (_: CornerDef, on: boolean) => { log.push(on ? 'monta' : 'recoge'); up.clear(); if (on) parts.forEach((__, i) => up.add(i)); },
+      parts: () => parts,
+      part: (_: CornerDef, i: number, on: boolean) => { log.push(`${on ? '+' : '-'}${i}`); if (on) up.add(i); else up.delete(i); },
+    });
+    return { ...all, up, log };
+  }
+
+  it('al irse recogen sus cosas pieza a pieza, aunque el jugador esté delante', () => {
+    const { run, p, up, log, crowd, cast } = stand(12);
+    run(3);
+    expect(up.size).toBe(3);
+    log.length = 0;
+    p.hour = 14.1;
+    let least = 3;
+    run(45, () => { least = Math.min(least, up.size); return crowd.corners.sites[0]!.phase === 'off'; });
+    expect(crowd.corners.sites[0]!.phase).toBe('off');
+    expect(up.size).toBe(0);
+    expect(log.filter((l) => l.startsWith('-')).sort()).toEqual(['-0', '-1', '-2']);
+    run(25);
+    for (const a of cast()) expect(Math.hypot(a.x, a.z - 15)).toBeGreaterThan(2.5);
+  });
+
+  it('al llegar montan lo suyo si los están mirando, y de golpe si no', () => {
+    const { run, up, log, p, crowd } = stand(9.9);
+    run(5);
+    expect(up.size).toBe(0);
+    p.hour = 10.1;
+    run(60, () => crowd.corners.sites[0]!.phase === 'on');
+    expect(up.size).toBe(3);
+    expect(log.filter((l) => l.startsWith('+'))).toHaveLength(3);
+    const far = stand(9.9);
+    far.p.z = 80;
+    far.run(2);
+    far.p.hour = 10.1;
+    far.run(1);
+    expect(far.up.size).toBe(3);
+    expect(far.log.some((l) => l.startsWith('+'))).toBe(false);
+  });
+
+  it('unos días vienen y otros no, y nunca faltan mucho tiempo', () => {
+    const site = new Site({ ...trio, chance: 0.45 }, 0, mulberry32(3));
+    const rnd = mulberry32(9);
+    let [came, gap, worst] = [0, 0, 0];
+    for (let day = 0; day < 200; day += 1) {
+      site.plan(day, rnd);
+      const today = site.shifts.filter((s) => s.from >= day * 24);
+      for (const s of today) {
+        expect(s.to - s.from).toBeGreaterThanOrEqual(3 - 1e-9);
+        expect(s.from % 24).toBeGreaterThanOrEqual(10 - 1e-9);
+      }
+      came += today.length;
+      gap = today.length > 0 ? 0 : gap + 1;
+      worst = Math.max(worst, gap);
+    }
+    expect(came).toBeGreaterThan(140);
+    expect(came).toBeLessThan(280);
+    expect(worst).toBeLessThan(6);
+  });
+
+  it('un incidente resuelto se recuerda en la visita siguiente, también tras recargar', () => {
+    const recall = { events: { lio: { good: [2, 'Tú me ayudaste.'], missed: [2, 'Pasaste de largo.'] } }, friend: [[0, '¡Amigo!']], foe: [[1, 'Largo.']], gift: [0, 'Toma.', 9] } as const;
+    const def: CornerDef = { ...trio, recall, incidents: [{ ...trio.incidents[0]!, offer: () => ({ text: '¿Me ayudas?', replies: [{ say: 'Sí.', then: (c) => { c.cheer(0.5); return 'Gracias.'; } }, { say: 'No.', then: (c) => { c.cheer(-0.5); return 'Vaya.'; } }] }) }] };
+    const first = town(12, [def]);
+    first.run(3);
+    const site = first.crowd.corners.sites[0]!;
+    first.crowd.corners.begin(site, def.incidents[0]!);
+    first.run(1);
+    first.crowd.corners.engage(first.p);
+    first.crowd.corners.answer(0);
+    expect(site.past.deeds).toMatchObject([{ id: 'lio', how: 'good' }]);
+    // Sin haberse ido no lo sacan a relucir.
+    first.run(3);
+    expect(first.said.has('Tú me ayudaste.')).toBe(false);
+    first.p.z = 60;
+    first.run(1);
+    first.p.z = 18;
+    first.run(4);
+    expect(first.said.has('Tú me ayudaste.')).toBe(true);
+    // Otra partida, con lo guardado.
+    const saved = JSON.parse(JSON.stringify(first.crowd.corners.save())) as SavedCorners;
+    saved.corners.trio!.deeds[0]!.told = false;
+    const later = new Corners([def], { mindOf: () => null, enrol: () => false, walk: () => true, leave() {}, playerSays() {}, hearsay() {} }, 1, [], saved);
+    later.sites[0]!.visited(5);
+    expect(later.sites[0]!.past.pending).toMatchObject({ id: 'lio', how: 'good' });
+  });
+
+  it('a quien les ha hecho daño no lo reciben igual, hasta que hace las paces', () => {
+    const { crowd, p, run, purse } = town(12, [{ ...trio, recall: { events: {}, friend: [[0, '¡Amigo!']], foe: [[1, 'Largo.']], gift: [0, 'Toma.', 9] } }]);
+    run(3);
+    const { past } = crowd.corners.sites[0]!;
+    past.note('charla', 'bad', 0, 1);
+    past.note('ataque', 'harm', 0, 1);
+    expect(past.bond).toBe('enemigo');
+    crowd.corners.engage(p);
+    expect(crowd.corners.card).toMatchObject({ bond: 'enemigo' });
+    crowd.corners.answer(1);
+    expect(purse.cash).toBe(80);
+    expect(past.bond).not.toBe('enemigo');
+    crowd.corners.engage(p);
+    expect(crowd.corners.card!.replies).toHaveLength(4);
+  });
+});
+
 describe('contenido de los rincones de Cáceres', () => {
   const defs = CACERES.corners!;
 
@@ -189,6 +303,20 @@ describe('contenido de los rincones de Cáceres', () => {
     expect(new Set(defs.map((d) => d.id)).size).toBe(defs.length);
     const names = defs.flatMap((d) => d.cast.map((c) => c.name));
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('todos saben qué decir de cada cosa que ha podido pasar', () => {
+    for (const def of defs) {
+      const { recall, cast, incidents } = def;
+      expect(recall, def.id).toBeDefined();
+      const lines = [...recall!.friend, ...recall!.foe, recall!.gift, ...Object.values(recall!.work ?? {}), ...Object.values(recall!.events).flatMap((e) => Object.values(e))];
+      for (const [seat, text] of lines) {
+        expect(seat, text).toBeLessThan(cast.length);
+        expect(text.length).toBeLessThan(120);
+      }
+      expect(Object.keys(recall!.events).sort()).toEqual(incidents.map((k) => k.id).sort());
+      for (const e of Object.values(recall!.events)) expect(e.good && e.missed).toBeTruthy();
+    }
   });
 
   it.each(defs.map((d) => [d.id, d] as const))('%s: todas las conversaciones llevan a algún sitio', (_, def) => {

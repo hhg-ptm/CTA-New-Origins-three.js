@@ -16,6 +16,7 @@ interface Sheet {
  */
 export class Quads {
   private readonly sheets = new Map<THREE.Material, Sheet>();
+  private readonly leafy = new Set<THREE.Material>();
   private origin = { x: 0, z: 0 };
   private along = { x: 1, z: 0 };
   private out = { x: 0, z: 1 };
@@ -68,6 +69,17 @@ export class Quads {
     this.face(material, [[x0, y0, 0], [x0, y0, depth], [x0, t0, depth], [x0, t0, 0]], [-1, 0, 0]);
   }
 
+  /** Planta de maceta: ramilletes cruzados con el pie en `y`, a `z` metros del muro. */
+  plant(material: THREE.Material, x: number, y: number, z: number, w: number, h: number): void {
+    const half = w / 2;
+    const { uv } = this.sheet(material);
+    for (const [ax, az, lean] of [[0.8, 0.6, 0], [0.8, -0.6, 0], [1, 0, 0.75]] as const) {
+      this.face(material, [[x - half * ax, y, z - half * az], [x + half * ax, y, z + half * az], [x + half * ax, y + h, z + half * az - lean * h * 0.6], [x - half * ax, y + h, z - half * az - lean * h * 0.6]], [0, 0.85, 0.5]);
+      uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    }
+    this.leafy.add(material);
+  }
+
   /** Solo la cara que mira a la calle. */
   pane(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, out: number): void {
     this.face(material, [[x0, y0, out], [x1, y0, out], [x1, y1, out], [x0, y1, out]], [0, 0, 1]);
@@ -108,8 +120,8 @@ export class Quads {
       geometry.setIndex(index);
       const mesh = new THREE.Mesh(geometry, material);
       // Un cristal a ras de muro o una mancha de luz no dan sombra.
-      const flat = uv.length > 0;
-      mesh.castShadow = shadow && !flat;
+      const flat = uv.length > 0 && !this.leafy.has(material);
+      mesh.castShadow = shadow && uv.length === 0;
       mesh.receiveShadow = !flat;
       parent.add(mesh);
     }
