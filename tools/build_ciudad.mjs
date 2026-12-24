@@ -18,6 +18,7 @@ import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HALL_SITES } from '../src/world/zones/caceres-naves.ts';
 import { TIENDAS } from '../src/world/zones/caceres-tiendas.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -447,7 +448,10 @@ async function cadastre(type) {
   });
 }
 /** Año de construcción de cada parcela. */
-const years = new Map((await cadastre('Building')).map((b) => [b.match(/gml:id="ES\.SDGC\.BU\.([^_"]+)/)[1], Number(b.match(/beginning>(\d{4})/)?.[1] ?? 1970)]));
+const fiches = await cadastre('Building');
+const years = new Map(fiches.map((b) => [b.match(/gml:id="ES\.SDGC\.BU\.([^_"]+)/)[1], Number(b.match(/beginning>(\d{4})/)?.[1] ?? 1970)]));
+/** Uso de cada parcela y viviendas que tiene. */
+const uses = new Map(fiches.map((b) => [b.match(/gml:id="ES\.SDGC\.BU\.([^_"]+)/)[1], { use: b.match(/currentUse>([^<]+)/)?.[1] ?? '', homes: Number(b.match(/numberOfDwellings>(\d+)/)?.[1] ?? 1) }]));
 const parcels = new Map();
 for (const part of await cadastre('BuildingPart')) {
   const parcel = part.match(/gml:id="ES\.SDGC\.BU\.([^_"]+)/)[1];
@@ -743,6 +747,49 @@ blocks = blocks.filter((b) => {
   blocks = blocks.filter((b) => !dropped.has(b));
   console.log(`solapes: ${cut} recortados, ${gone} fuera, ${left} sin arreglo`);
 }
+/** Naves sin viviendas que se vacían para un concesionario o un taller: `x`, `z`, el centro de su fachada; `angle`, hacia dónde mira. */
+const halls = HALL_SITES.map((site) => {
+  let best = null;
+  for (const b of blocks) {
+    if (b.style && b.style !== 'old') continue;
+    b.poly.forEach((p, i) => {
+      const q = b.poly[(i + 1) % b.poly.length];
+      const { d } = toSegment(site.near, p, q);
+      if (dist(p, q) > site.w && (!best || d < best.away)) best = { b, i, p, q, away: d };
+    });
+  }
+  if (!best || best.away > 3) throw new Error(`Sin nave para ${site.name}`);
+  const { b, i, p, q } = best;
+  const { use, homes } = uses.get(b.parcel) ?? {};
+  if (homes !== 0 || /residential/.test(use)) throw new Error(`En la nave de ${site.name} vive gente`);
+  const len = dist(p, q);
+  const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
+  const at = (s, d) => ({ x: p.x + ux * s - uz * d, z: p.z + uz * s + ux * d });
+  const s = Math.max(0.05, Math.min(len - site.w - 0.05, (site.near.x - p.x) * ux + (site.near.z - p.z) * uz - site.w / 2));
+  const rect = [at(s, 0), at(s + site.w, 0), at(s + site.w, site.d), at(s, site.d)];
+  if (!rect.every((c) => inside(c, b.poly) || toOutline(c, b.poly) < 0.4)) throw new Error(`${site.name} no cabe en su nave`);
+  // Lo que queda del edificio: el fondo, si la nave ocupa todo el frente, o todo menos el bocado.
+  // Con un palmo de aire, para que su alero no asome dentro.
+  const deep = (v) => -(v.x - p.x) * uz + (v.z - p.z) * ux - site.d - 0.45;
+  const rest = s < 1.2 && len - s - site.w < 1.2
+    ? b.poly.flatMap((v, k) => { const w = b.poly[(k + 1) % b.poly.length]; const [m, n] = [deep(v), deep(w)]; return [...(m >= 0 ? [v] : []), ...(m * n < 0 ? [{ x: v.x + ((w.x - v.x) * m) / (m - n), z: v.z + ((w.z - v.z) * m) / (m - n) }] : [])]; })
+    : [...b.poly.slice(0, i + 1), at(s, 0), at(s, site.d), at(s + site.w, site.d), at(s + site.w, 0), ...b.poly.slice(i + 1)];
+  if (rest.length > 2 && signedArea(rest) > signedArea(b.poly) * 0.25) b.poly = rest;
+  else blocks.splice(blocks.indexOf(b), 1);
+  const middle = at(s + site.w / 2, 0);
+  const level = heightAt(at(s + site.w / 2, -0.8));
+  // El suelo de dentro, llano y a la altura de la puerta: hay que igualar todos los nudos que tocan la nave.
+  heights = heights.map((h, k) => {
+    const v = { x: TERRAIN.x0 + (k % nx) * TERRAIN.cell, z: TERRAIN.z0 + Math.floor(k / nx) * TERRAIN.cell };
+    return inside(v, rect) || toOutline(v, rect) < TERRAIN.cell * 1.42 ? level : h;
+  });
+  blocks.push({ parcel: 'nave', style: 'hall', floors: 2, poly: signedArea(rect) > 0 ? rect : rect.reverse() });
+  /** Punto de la calle, a `u` metros del centro de la fachada y `v` por delante. */
+  const ahead = (u, v) => at(s + site.w / 2 + u, -v);
+  let road = 1;
+  while (road < 20 && !onRoad(ahead(0, road))) road += 0.5;
+  return { ...pack(middle), angle: Math.round(Math.atan2(uz, -ux) * 1e4) / 1e4, y: round(level), rect, apron: [ahead(-site.w / 2, 0), ahead(site.w / 2, 0), ahead(site.w / 2, road + 1), ahead(-site.w / 2, road + 1)], clear: [-0.36, -0.12, 0.12, 0.36].flatMap((u) => Array.from({ length: Math.ceil(road / 2) + 1 }, (_, k) => ({ ...ahead(u * site.w, k * 2), r: 2.2 }))) };
+});
 // Mientras se reparte todo lo demás, la plaza de toros cuenta como un edificio.
 blocks.push({ parcel: 'toros', style: 'bullring', floors: 3, poly: disc(BULLRING, BULLRING.r, 40) });
 for (const b of blocks) b.box = box(b.poly);
@@ -1330,6 +1377,8 @@ for (const l of net) {
       const ahead = (p.x - h.x) * Math.sin(h.angle) + (p.z - h.z) * Math.cos(h.angle);
       return ahead > -25 && ahead < 16 && Math.abs((p.x - h.x) * Math.cos(h.angle) - (p.z - h.z) * Math.sin(h.angle)) < 5;
     })) continue;
+    // Ni delante de un vado.
+    if (halls.some((h) => dist(h, p) < 13 && Math.abs((p.x - h.x) * Math.cos(h.angle) - (p.z - h.z) * Math.sin(h.angle)) < 6)) continue;
     if (!ends.every((q) => onRoad(q)) || !zebraFree(p, 7) || ends.some((q) => onGreen(q))) continue;
     // Donde se juntan dos calles, la plaza de una puede caer en el carril de la otra.
     if (net.some((o) => o !== l && [-1.9, 0, 1.9].some((t) => toSegment({ x: p.x + ux * t, z: p.z + uz * t }, ...laneOf(o)).d < 2.05))) continue;
@@ -1358,10 +1407,9 @@ LANDMARKS.floristeria = centre(775713222);
 /** Lo que se coloca a mano en `caceres.ts`: ni bancos, ni farolas, ni árboles encima. */
 const PLACED = [[590.8, -526.4, 5], [516.7, -517.5, 5.5], [557.2, -480.2, 1.8], [355.5, -368, 1.8], [351.5, -356.5, 1.8], [548.4, -467.8, 2.4],
   ...[[528, -534], [531.5, -537.5], [538, -545], [541.5, -548.5], [548.5, -556.5], [552, -560], [560, -569], [563.5, -572.5], [570, -580], [573.5, -583.5], [419, -394], [430.5, -391.5], [418, -590]].map(([x, z]) => [x, z, 2.2]),
-  // Concesionarios y talleres.
-  [106, 65, 8], [114, 65, 8], [158, -1020, 9], [168, -1020, 9], [176, -1020, 8], [705, 140, 8], [-175, -430, 8], [-693, 91, 8], [-683, 96, 8], [-396, -463.5, 3.5], [-681, 174, 8.5],
+  [-396, -463.5, 3.5],
   [755.7, -374.3, 5], [647, -475.6, 1.6], [655, -396, 2], [633, -484, 3], [644, -297, 3]];
-const reserved = [...PLACED.map(([x, z, r]) => ({ x, z, r })), ...Object.values(LANDMARKS).map((l) => ({ x: l.x, z: l.z, r: (l.r ?? 1.5) + 1.6 })), ...halts.map((h) => ({ x: h.x, z: h.z, r: 4.6 }))];
+const reserved = [...halls.flatMap((h) => h.clear), ...PLACED.map(([x, z, r]) => ({ x, z, r })), ...Object.values(LANDMARKS).map((l) => ({ x: l.x, z: l.z, r: (l.r ?? 1.5) + 1.6 })), ...halts.map((h) => ({ x: h.x, z: h.z, r: 4.6 }))];
 /** Semáforos que tienen los coches delante; los de los pasos van en `zebras`. */
 const signals = nodes.filter((n) => n.tags.highway === 'traffic_signals' && spots.has(n.id) && within(spots.get(n.id), TERRAIN)).map((n) => pack(spots.get(n.id)));
 const stopIds = new Map(halts.map((h, i) => [h.id, i]));
@@ -1612,7 +1660,7 @@ for (const w of roads) {
 // ------------------------------------------------------------------- salida
 
 // Restos de lienzo de un par de metros: parecen postes sueltos.
-blocks = blocks.filter((b) => b.style !== 'bullring' && (b.style !== 'rampart' || Math.abs(signedArea(b.poly)) >= 6));
+blocks = blocks.filter((b) => b.style !== 'bullring' && b.style !== 'hall' && (b.style !== 'rampart' || Math.abs(signedArea(b.poly)) >= 6));
 
 const tidy = (b, i) => {
   /** Suelo a lo largo de unos lados, cada metro y medio. */
@@ -1877,7 +1925,7 @@ const inIslet = (p) => islets.some((s) => inside(p, s.poly));
   const plain = surfaces.filter((s) => s.kind !== 'asphalt' && s.kind !== 'setts');
   const over = surfaces.filter((s) => s.kind === 'setts');
   surfaces.length = 0;
-  surfaces.push(...plain);
+  surfaces.push(...plain, ...halls.flatMap((h) => [h.apron, h.rect]).map((poly) => ({ kind: 'slabs', poly: poly.map(pack) })));
   const columns = new Map();
   const spread = (list, lo, hi) => { for (const ring of list) { const b = box(ring); for (let k = Math.floor(lo(b) / TILE_M); k <= Math.floor(hi(b) / TILE_M); k += 1) columns.set(k, [...(columns.get(k) ?? []), ring]); } };
   spread(rings, (b) => b.x0, (b) => b.x1);
@@ -2000,7 +2048,7 @@ const data = {
   terrain: { ...TERRAIN, nx, nz, relief },
   bounds: BOUNDS,
   surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)),
-  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => c), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
+  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, ...z }) => z), marks, trees, shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => c), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
 };
 writeFileSync(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${heights.reduce((a, b) => Math.min(a, b)).toFixed(1)}…${heights.reduce((a, b) => Math.max(a, b)).toFixed(1)}`);

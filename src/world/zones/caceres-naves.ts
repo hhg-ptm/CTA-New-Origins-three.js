@@ -1,0 +1,28 @@
+/**
+ * Edificios que se vacían para meter dentro un concesionario o un taller. Son
+ * naves y locales en los que, según el Catastro, no vive nadie: así ningún vecino
+ * se encuentra su casa convertida en garaje. `tools/build_ciudad.mjs` lee de aquí
+ * el sitio y las medidas, comprueba que no haya viviendas y para si las hay; por
+ * eso este archivo no importa nada.
+ *
+ * `near` es un punto de la fachada; `w`, el ancho y `d`, el fondo, en metros.
+ */
+export interface HallSite {
+  name: string;
+  near: { x: number; z: number };
+  w: number;
+  d: number;
+}
+
+export const HALL_SITES: readonly HallSite[] = [
+  // Local comercial de 1950 en la calle Diana.
+  { name: 'AUTOMÓVILES SILVA', near: { x: 147, z: -727 }, w: 27.4, d: 11.4 },
+  // Centro de ocio de 2004 en la calle Roma.
+  { name: 'MOTOR ANDALUCÍA', near: { x: -595, z: 85 }, w: 18, d: 13 },
+  // Nave de 1944 en Gil Cordero.
+  { name: 'CHAPA Y PINTURA GUADALUPE', near: { x: -394, z: 130 }, w: 15, d: 14 },
+  // Nave de 1983 en Lucio Cornelio Balbo.
+  { name: 'TALLERES ROSILLO', near: { x: 15, z: -370 }, w: 15.8, d: 9.7 },
+  // Nave de 1910 en la calle San José.
+  { name: 'MECÁNICA EL ARCO', near: { x: 231, z: -850 }, w: 10.9, d: 9.5 },
+];

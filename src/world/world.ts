@@ -7,6 +7,7 @@ import type { Materials } from '../render/materials';
 import { prepareBoards } from './locals';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
+import { doorId, Hall, inHall } from './halls';
 import { isShop, planOf, SHOP_REACH } from './shops';
 import { prepareSigns } from './shopFront';
 import { Backdrop } from './backdrop';
@@ -345,10 +346,32 @@ export class World implements CollisionWorld {
     }
   }
 
+  /** Abre los portones y las puertas de cristal a quien llega, y los cierra detrás. `moved` avisa al empezar. */
+  updateHalls(dt: number, who: Vec2 & { car: boolean; leaving: boolean }, moved: (hall: Hall, open: boolean) => void): void {
+    for (const hall of this.halls()) {
+      if (hall.swing(hall.wants(who), dt)) moved(hall, hall.open > 0 && hall.open < 0.5);
+      // A medio abrir ya se cabe; el paso solo se corta cuando casi toca el suelo.
+      const [id, free] = [doorId(hall.def), hall.open > 0.6];
+      if (this.struck.has(id) === free) continue;
+      if (free) this.struck.add(id);
+      else this.struck.delete(id);
+      this.near.clear();
+    }
+  }
+
+  private halls(): Hall[] {
+    return this.active.flatMap((c) => c.occluders.filter((o) => o instanceof Hall));
+  }
+
+  /** Nave en la que cae ese punto. */
+  hallAt(x: number, z: number): Hall | null {
+    return this.halls().find((o) => inHall(o.def, x, z)) ?? null;
+  }
+
   // ---------------------------------------------------------------- consulta
 
   contains(x: number, z: number): boolean {
-    return this.buildingAt(x, z) !== null;
+    return this.buildingAt(x, z) !== null || (this.zone.halls?.some((h) => Math.abs(h.x - x) < 40 && Math.abs(h.z - z) < 40 && inHall(h, x, z)) ?? false);
   }
 
   buildingAt(x: number, z: number): Building | null {

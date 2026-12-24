@@ -251,9 +251,12 @@ ortográfica) ya no existe.
   según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
   muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
   volver a ejecutar `node tools/build_ciudad.mjs`.
-- También tres concesionarios (Catedrático Antonio Silva, Hernán Cortés y plaza de Andalucía), cada uno con sus coches, y tres
-  talleres (Tejado del Arco, Abilio Rodríguez Rosillo y Calle Amberes), en `caceres-campas.ts`. Los sitios son explanadas libres,
-  no negocios reales. Unas pruebas comprueban que todo cabe, que no hay dos iguales y que el coche sale a la calle.
+- Dos concesionarios (Automóviles Silva, calle Diana; Motor Andalucía, calle Roma) y tres talleres (Gil Cordero, Lucio Cornelio Balbo y San
+  José), todos dentro de edificios reales **sin viviendas según el Catastro**: `build_ciudad.mjs` se para si en alguno vive gente. Son pocos a
+  propósito: más adelante los coches se comprarán también desde el móvil. Los nombres y los negocios son inventados.
+- El sitio y las medidas están en `caceres-naves.ts`; colores, coches y dependientes, en `caceres-campas.ts`; la nave, en `src/world/halls.ts`.
+  En el taller el portón sube al llegar en coche, baja al parar dentro y se abre la lista sola; al cerrarla vuelve a subir. Los coches
+  comprados se entregan en la plaza de aparcamiento más cercana. `tools/naves.js` hace la visita entera en coche y saca láminas.
 - `tools/tiendas.js` saca láminas de cualquiera de ellas, por dentro o por fuera.
 - En la zona de pruebas, calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
   estar como antes. Los artículos son listas en `src/game/style.ts` y `src/game/tuning.ts`; un artículo

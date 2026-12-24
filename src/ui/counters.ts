@@ -179,7 +179,7 @@ export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
           run() {
             wallet.spend(sale.price);
             room.deliver(sale);
-            return `${sale.name}: tuyo. Te espera aparcado en la calle, frente a la campa.`;
+            return `${sale.name}: tuyo. Te espera aparcado en la calle; lo tienes marcado en el mapa.`;
           },
         };
       }),

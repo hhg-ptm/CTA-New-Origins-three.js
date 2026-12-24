@@ -53,7 +53,8 @@ export interface ZoneDef {
   /** Bocacalles por las que llegan los refuerzos de la policía. */
   policeEntries: readonly Vec2[];
   pickups: readonly PickupSpawn[];
-  /** Talleres y concesionarios al aire libre. */
+  /** Naves de los talleres y concesionarios. */
+  halls?: readonly HallDef[];
   garages: readonly GarageDef[];
   dealers: readonly DealerDef[];
   /** En ciudad: césped cuidado, casas hasta el horizonte y no campo. */
@@ -87,23 +88,38 @@ export type Bay = Vec2 & { heading: number };
 export interface GarageDef {
   bay: Bay;
   clerk: number;
-  style?: { name: string; greet: string; frame: number; cart: number; drum: number; mirror?: boolean; hut: HutDef };
+  style?: { name: string; greet: string; frame: number; cart: number; drum: number; mirror?: boolean };
 }
 
-/** Caseta de un taller o de un concesionario, con el rótulo hacia su +Z. */
-export interface HutDef extends Bay {
+/** Nave con interior. `x`, `z` es el centro de la fachada, `y`, su suelo y `angle`, hacia dónde mira. */
+export interface HallDef extends Vec2 {
+  id: number;
+  kind: 'garage' | 'showroom';
+  name: string;
+  angle: number;
+  y: number;
   w: number;
   d: number;
   h: number;
-  walls: 'glass' | 'metal' | 'brick';
-  tint?: number;
-  roof: number | 'tiles';
-  board: number;
-  ink: string;
-  font: 'heavy' | 'narrow' | 'serif' | 'hand';
+  /** Centro de la puerta respecto al de la fachada; y, en un taller, ancho del portón. */
+  door?: number;
+  gate?: number;
+  /** Colores del rótulo grande de dentro. */
+  logo?: { board: number; ink: string };
+  look: {
+    clad: 'plaster' | 'metal' | 'panel';
+    wall: number;
+    trim: number;
+    frame: number;
+    roof: number;
+    gate?: number;
+    board: number;
+    ink: string;
+    font: 'heavy' | 'narrow' | 'serif' | 'hand';
+  };
 }
 
-/** Campa de venta: coches expuestos, mesa del vendedor y plazas donde entrega los comprados. */
+/** Concesionario: coches expuestos, mesa del vendedor y plazas donde entrega los comprados. */
 export interface DealerDef {
   spots: readonly Bay[];
   desk: Vec2 & { angle?: number };
@@ -113,7 +129,7 @@ export interface DealerDef {
   flags: readonly { a: Vec2; b: Vec2 }[];
   /** Qué vende: un coche en cada plaza. Si falta, de todo. */
   stock?: readonly string[];
-  style?: { name: string; greet: string; pale: number; trim: number; cloth: number; hut: HutDef };
+  style?: { name: string; greet: string; pale: number; trim: number };
 }
 
 /** Pista de deporte: `w` es el largo, a lo largo de su +X; `angle`, el giro. */

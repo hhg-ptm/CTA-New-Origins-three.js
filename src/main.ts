@@ -103,6 +103,8 @@ import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS } from './game/style';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
+import { rotate } from './core/geom';
+import { inHall, toHall } from './world/halls';
 import { BAY_REACH } from './world/premises';
 import { Profiler, type Profile } from './render/profiler';
 import { ShopLife } from './game/shopLife';
@@ -240,6 +242,14 @@ const halos = world.zone.lamps.map((at) => {
 });
 scene.add(haloRoot);
 settled(haloRoot);
+/** Focos que alumbran: los de las farolas y los de techo de las naves. */
+const bulbs: THREE.Object3D[] = [...halos, ...(world.zone.halls ?? []).flatMap((hall) => (hall.w > 14 ? [-hall.w / 4, hall.w / 4] : [0]).map((u) => {
+  const p = rotate(u, -hall.d / 2, hall.angle);
+  const bulb = new THREE.Object3D();
+  bulb.position.set(hall.x + p.x, hall.y + 3.4, hall.z + p.z);
+  bulb.userData.bulb = bulb.position;
+  return bulb;
+}))];
 /** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
 const LIT_LAMPS = 19;
 const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
@@ -254,7 +264,7 @@ function moveLamps(x: number, z: number): void {
   litAt.set(x, z);
   for (const halo of halos) halo.visible = Math.hypot(halo.position.x - x, halo.position.z - z) < 90;
   const far = (o: THREE.Object3D): number => Math.hypot(o.position.x - x, o.position.z - z);
-  const near = halos.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
+  const near = bulbs.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
   // Las que siguen encendidas no cambian de luz.
   const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o.userData.bulb as THREE.Vector3)));
   for (const o of near) if (!lampLights.some((light) => light.position.equals(o.userData.bulb as THREE.Vector3))) spare.pop()?.position.copy(o.userData.bulb as THREE.Vector3);
@@ -1945,7 +1955,9 @@ function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']):
 function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: Vehicle | null; style: GarageDef['style'] } | null {
   for (const { bay, clerk, style } of world.zone.garages) {
     const mechanic = npcs.agents.find((a) => a.id === clerk);
-    const inBay = (car: Vehicle): boolean => Math.hypot(car.x - bay.x, car.z - bay.z) < BAY_REACH;
+    // En una nave vale cualquier sitio, con el coche ya dentro del todo.
+    const hall = world.zone.halls?.find((h) => inHall(h, bay.x, bay.z));
+    const inBay = (car: Vehicle): boolean => (hall ? inHall(hall, car.x, car.z) && toHall(hall, car.x, car.z).z < -3.2 : Math.hypot(car.x - bay.x, car.z - bay.z) < BAY_REACH);
     if (vehicle.occupied) {
       if (vehicle.kind !== 'bus' && inBay(vehicle) && Math.abs(vehicle.speed) < 0.35) return { clerk: mechanic, car: vehicle, style };
     } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2) return { clerk: mechanic, car: fleet.find((car) => car.kind !== 'bus' && inBay(car) && !traffic.driverOf(car)) ?? null, style };
@@ -1953,10 +1965,32 @@ function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: V
   return null;
 }
 
+/** Visita al taller: el coche entra, baja el portón, se abre la lista y al acabar vuelve a subir. */
+const visit = { hall: null as ReturnType<World['hallAt']>, done: false, still: 0 };
+
+function updateHalls(dt: number): void {
+  const driving = vehicle.occupied && !creative.flying;
+  const at = driving ? vehicle : { x: player.position.x, z: player.position.z };
+  const hall = player.floor === 0 ? world.hallAt(at.x, at.z) : null;
+  if (hall !== visit.hall || !driving) Object.assign(visit, { hall, done: false, still: 0 });
+  const garage = driving && hall && !visit.done ? garageAt(at.x, at.z) : null;
+  // Con el portón bajado del todo y el coche en su sitio, atienden sin tener que pedirlo.
+  if (garage) {
+    visit.still += dt;
+    if (visit.still > 0.4 && hall!.open === 0) {
+      visit.done = true;
+      openGarage(garage);
+    }
+  } else visit.still = 0;
+  world.updateHalls(dt, { x: at.x, z: at.z, car: driving, leaving: visit.done || Math.abs(vehicle.speed) > 0.6 }, (o, open) => {
+    sound.play(open ? 'doorOpen' : 'doorShut', o.def, { gain: o.def.kind === 'garage' ? 0.7 : 0.35, ...(open ? {} : { delay: o.def.kind === 'garage' ? 1.1 : 0.4 }) });
+  });
+}
+
 function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
   if (!attended(clerk)) return;
   if (!car) {
-    notify('«Déjamelo en la marca amarilla y lo miramos.»', 3600);
+    notify('«Mételo en el elevador y lo miramos.»', 3600);
     return;
   }
   if (!ownCars.some((o) => o.car === car)) {
@@ -3078,6 +3112,7 @@ function step(dt: number, now: number): void {
     player.root.position.x = body.x;
     player.root.position.z = body.z;
   }
+  updateHalls(dt);
   world.updateDoors(dt, vehicle.occupied || myBus ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
   });

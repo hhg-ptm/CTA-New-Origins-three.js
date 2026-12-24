@@ -1,3 +1,4 @@
+import { rotate } from '../../core/geom';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../render/textures', async () => {
@@ -17,6 +18,9 @@ import { CACERES } from './caceres';
 import { TIENDAS } from './caceres-tiendas';
 
 const mats = new Materials();
+
+/** Metros del coche en el elevador a la fachada, cambiados de signo. */
+const hallDepth = (hall: { x: number; z: number }, bay: { x: number; z: number; heading: number }): number => -((hall.x - bay.x) * Math.sin(bay.heading) + (hall.z - bay.z) * Math.cos(bay.heading) - 0.1);
 
 describe('comercios de Cáceres', () => {
   it('todos los del catálogo están en el mapa, con los metros que dice', () => {
@@ -84,16 +88,32 @@ describe('comercios de Cáceres', () => {
     };
     for (const { bay, clerk, style } of CACERES.garages) {
       world.updateChunks(bay.x, bay.z);
+      const hall = world.hallAt(bay.x, bay.z)!;
+      expect(hall?.def.kind, style!.name).toBe('garage');
+      // Con el portón bajado no se pasa; al llegar en coche se abre solo.
+      const gate = { x: hall.def.x + Math.sin(bay.heading) * 5, z: hall.def.z + Math.cos(bay.heading) * 5, car: true, leaving: false };
+      expect(world.collide(bay.x + Math.sin(bay.heading) * -hallDepth(hall.def, bay), bay.z + Math.cos(bay.heading) * -hallDepth(hall.def, bay), 0.3, 0)).toBe(true);
+      for (let t = 0; t < 2; t += 0.1) world.updateHalls(0.1, gate, () => {});
       toRoad(style!.name, bay.x, bay.z, bay.heading);
       const { x, z } = CACERES.npcs.find((n) => n.id === clerk)!.waypoints[0]!;
       clear(`mecánico de ${style!.name}`, x, z, 0.24);
     }
     for (const { desk, deliveries, clerk, spots, stock, style } of CACERES.dealers) {
       world.updateChunks(desk.x, desk.z);
+      const hall = world.hallAt(desk.x, desk.z)!;
+      expect(hall?.def.kind, style!.name).toBe('showroom');
+      for (const s of spots) expect(world.hallAt(s.x, s.z), style!.name).toBe(hall);
+      for (let t = 0; t < 1; t += 0.1) world.updateHalls(0.1, { x: hall.def.x + Math.cos(hall.def.angle) * (hall.def.door ?? 0), z: hall.def.z - Math.sin(hall.def.angle) * (hall.def.door ?? 0), car: false, leaving: false }, () => {});
+      // De la puerta a la mesa se llega andando en línea recta.
+      for (let v = 1.5; v > -hall.def.d + 4.6; v -= 0.3) {
+        const p = rotate(hall.def.door ?? 0, v, hall.def.angle);
+        clear(`paso de ${style!.name}`, hall.def.x + p.x, hall.def.z + p.z, 0.3);
+      }
       expect(stock).toHaveLength(spots.length);
       for (const d of deliveries) {
         for (const s of [-1.6, 0, 1.6]) clear(`entrega de ${style!.name}`, d.x + Math.sin(d.heading) * s, d.z + Math.cos(d.heading) * s, 0.95);
-        toRoad(style!.name, d.x, d.z, desk.angle!);
+        expect(isRoad(surfaceAt(CACERES, d.x, d.z)), 'se entrega en la calle').toBe(true);
+        expect(Math.hypot(d.x - desk.x, d.z - desk.z), `entrega de ${style!.name}`).toBeLessThan(140);
       }
       const { x, z } = CACERES.npcs.find((n) => n.id === clerk)!.waypoints[0]!;
       clear(`vendedor de ${style!.name}`, x, z, 0.24);
