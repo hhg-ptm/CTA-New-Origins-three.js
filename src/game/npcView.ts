@@ -45,6 +45,16 @@ const TRADES: Record<Trade, Look> = {
   sales: { ...citizenLook(158), female: false, shirt: 0xe4e2da, jacket: 0x2b3f66, pants: 0x2b3448, hairStyle: 'cropped' },
 };
 for (const look of Object.values(TRADES)) for (const key of ['pattern', 'skirt', 'backpack', 'camera', 'satchel', 'hat', 'beanie', 'headphones', 'shorts'] as const) delete look[key];
+/** Quien atiende una tienda con estilo propio: una persona cualquiera con la ropa de la casa. */
+function attendant(id: number, tone: number, trade?: Trade): Look {
+  const look: Look = { ...citizenLook(id * 97 + 13) };
+  for (const key of ['pattern', 'skirt', 'backpack', 'camera', 'satchel', 'hat', 'beanie', 'headphones', 'shorts', 'jacket', 'scarf', 'vest', 'cap'] as const) delete look[key];
+  look.pants = [0x2a2c30, 0x3c3733, 0x2b3448][id % 3]!;
+  look.shirt = [0xf0ede4, 0xd8d2c2, 0x2f3136, 0xc9d2d6][id % 4]!;
+  if (trade === 'tailor' || trade === 'sales') look.jacket = tone;
+  else look.apron = tone;
+  return look;
+}
 const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight', 'TorsoPivot', 'HeadPivot', 'Hips'] as const;
 const EULER = new THREE.Euler();
 const TURN = new THREE.Quaternion();
@@ -148,7 +158,7 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.trade ? TRADES[agent.trade] : CLERK) : citizenLook(agent.who ?? agent.id);
+    const look = agent.role === 'police' ? POLICE : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : citizenLook(agent.who ?? agent.id);
     visual.manner = look.manner;
     dressFigure(body, look);
     // Los agentes cierran las manos sobre la pistola: van aparte.

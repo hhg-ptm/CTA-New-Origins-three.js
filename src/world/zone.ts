@@ -85,16 +85,33 @@ export type Bay = Vec2 & { heading: number };
 export interface GarageDef {
   bay: Bay;
   clerk: number;
+  style?: { name: string; greet: string; frame: number; cart: number; drum: number; mirror?: boolean; hut: HutDef };
+}
+
+/** Caseta de un taller o de un concesionario, con el rótulo hacia su +Z. */
+export interface HutDef extends Bay {
+  w: number;
+  d: number;
+  h: number;
+  walls: 'glass' | 'metal' | 'brick';
+  tint?: number;
+  roof: number | 'tiles';
+  board: number;
+  ink: string;
+  font: 'heavy' | 'narrow' | 'serif' | 'hand';
 }
 
 /** Campa de venta: coches expuestos, mesa del vendedor y plazas donde entrega los comprados. */
 export interface DealerDef {
   spots: readonly Bay[];
-  desk: Vec2;
+  desk: Vec2 & { angle?: number };
   clerk: number;
   deliveries: readonly Bay[];
   /** Tiras de banderines. */
   flags: readonly { a: Vec2; b: Vec2 }[];
+  /** Qué vende: un coche en cada plaza. Si falta, de todo. */
+  stock?: readonly string[];
+  style?: { name: string; greet: string; pale: number; trim: number; cloth: number; hut: HutDef };
 }
 
 export interface SurfaceDef {
@@ -288,6 +305,8 @@ export interface NpcSpawn {
   floor?: number;
   /** Oficio del dependiente: cambia su ropa. */
   trade?: Trade;
+  /** Color de la casa: con él, el dependiente es una persona propia con ese delantal o chaqueta. */
+  uniform?: number;
 }
 
 export type Trade = 'tailor' | 'barber' | 'mechanic' | 'sales';

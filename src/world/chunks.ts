@@ -4,7 +4,7 @@ import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
-import { Building, worldToLocal } from './building';
+import { Building, localToWorld, worldToLocal } from './building';
 import { addBusStop, busStopSolids } from './busStops';
 import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
 import { addSetPiece, partsOf, SetPiece } from './setPieces';
@@ -175,15 +175,14 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))));
   yield;
   yield* kerbs(statics, x0, z0, x1, z1, zone, terrain, mats, mine);
+  const height = (x: number, z: number): number => terrain.heightAt(x, z);
   for (const g of zone.garages.filter((d) => mine(d.bay))) {
-    const y = terrain.heightAt(g.bay.x, g.bay.z);
-    addGarage(statics, mats, g, y);
-    solids.push(...garageSolids(g, y));
+    addGarage(statics, mats, g, height);
+    solids.push(...garageSolids(g, height));
   }
   for (const d of zone.dealers.filter((o) => mine(o.desk))) {
-    const y = terrain.heightAt(d.desk.x, d.desk.z);
-    addDealer(statics, mats, d, y);
-    solids.push(...dealerSolids(d, y));
+    addDealer(statics, mats, d, height);
+    solids.push(...dealerSolids(d, height));
   }
   for (const item of occluders) solids.push(...item.solids);
   yield;
@@ -423,6 +422,32 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
   return texture;
 }
 
+interface Corner extends Vec2 {
+  y: number;
+}
+
+/** Lo que queda de un polígono convexo al quitarle otro, también en trozos convexos. */
+export function cutOut(poly: Corner[], hole: readonly Vec2[]): Corner[][] {
+  const out: Corner[][] = [];
+  let rest = poly;
+  const turn = Math.sign(hole.reduce((sum, a, i) => sum + a.x * hole[(i + 1) % 4]!.z - hole[(i + 1) % 4]!.x * a.z, 0));
+  for (let i = 0; i < hole.length && rest.length > 2; i += 1) {
+    const [a, b] = [hole[i]!, hole[(i + 1) % hole.length]!];
+    const inside = (p: Vec2): number => ((b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x)) * turn;
+    const half = (sign: 1 | -1): Corner[] => rest.flatMap((p, k) => {
+      const q = rest[(k + 1) % rest.length]!;
+      const [s, t] = [inside(p) * sign, inside(q) * sign];
+      const u = s / (s - t);
+      return [...(s >= 0 ? [p] : []), ...(s * t < 0 ? [{ x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u, z: p.z + (q.z - p.z) * u }] : [])];
+    });
+    const away = half(-1);
+    if (away.length > 2) out.push(away);
+    rest = half(1);
+  }
+  // Si no llega a tocarse, sigue de una pieza.
+  return rest.length > 2 ? out : [poly];
+}
+
 function* terrainMesh(
   x0: number,
   z0: number,
@@ -439,11 +464,8 @@ function* terrainMesh(
   const normals: number[] = [];
   const index: number[] = [];
   const normal = new THREE.Vector3();
-  for (let j = 0; j <= nz; j += 1) {
-    for (let i = 0; i <= nx; i += 1) {
-      const x = x0 + i * cell;
-      const z = z0 + j * cell;
-      positions.push(x, terrain.baseHeightAt(x, z), z);
+  const vertex = (x: number, z: number, y = terrain.baseHeightAt(x, z)): void => {
+      positions.push(x, y, z);
       // Normal analítica: así no hay costuras de luz entre chunks.
       normal.set(
         terrain.baseHeightAt(x - cell, z) - terrain.baseHeightAt(x + cell, z),
@@ -451,13 +473,28 @@ function* terrainMesh(
         terrain.baseHeightAt(x, z - cell) - terrain.baseHeightAt(x, z + cell),
       ).normalize();
       normals.push(normal.x, normal.y, normal.z);
-    }
-  }
+  };
+  for (let j = 0; j <= nz; j += 1) for (let i = 0; i <= nx; i += 1) vertex(x0 + i * cell, z0 + j * cell);
+  // Bajo los comercios de los bloques no hay acera: en una calle en cuesta asomaría por su suelo.
+  const pits = zone.buildings.filter((b) => b.under).map((b) => [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
   for (let j = 0; j < nz; j += 1) {
     for (let i = 0; i < nx; i += 1) {
       const a = j * (nx + 1) + i;
       const b = a + nx + 1;
-      index.push(a, b, a + 1, a + 1, b, b + 1);
+      const [cx, cz] = [x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell];
+      const near = pits.filter((pit) => pit.some((p) => Math.hypot(p.x - cx, p.z - cz) < cell + 12));
+      if (near.length === 0) {
+        index.push(a, b, a + 1, a + 1, b, b + 1);
+        continue;
+      }
+      for (const corners of [[a, b, a + 1], [a + 1, b, b + 1]]) {
+        const triangle = corners.map((k) => ({ x: positions[k * 3]!, y: positions[k * 3 + 1]!, z: positions[k * 3 + 2]! }));
+        for (const piece of near.reduce<Corner[][]>((left, pit) => left.flatMap((p) => cutOut(p, pit)), [triangle])) {
+          const first = positions.length / 3;
+          for (const p of piece) vertex(p.x, p.z, p.y);
+          for (let k = 2; k < piece.length; k += 1) index.push(first, first + k - 1, first + k);
+        }
+      }
     }
   }
   const geometry = new THREE.BufferGeometry();

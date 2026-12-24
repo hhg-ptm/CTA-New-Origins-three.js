@@ -155,6 +155,8 @@ export interface OwnCar {
 }
 
 export interface Showroom {
+  /** Lo que se vende en este; si falta, de todo. */
+  sales?: readonly CarOnSale[];
   own(): readonly OwnCar[];
   /** Por qué no se puede entregar otro, o `null`. */
   full(): string | null;
@@ -168,7 +170,7 @@ export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
   return [
     {
       title: 'Comprar', empty: '',
-      offers: () => CARS_ON_SALE.map((sale) => {
+      offers: () => (room.sales ?? CARS_ON_SALE).map((sale) => {
         const full = room.full();
         return {
           id: sale.id, name: sale.name, image: room.image(sale.id), price: sale.price, text: sale.text, verb: 'Comprar', stats: carStats(sale.kind, sale.tuning),

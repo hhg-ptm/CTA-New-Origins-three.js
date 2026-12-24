@@ -1,4 +1,6 @@
-import { SHOP_PLAN, isShop } from '../shops';
+import { planOf } from '../shops';
+import { TIENDAS } from './caceres-tiendas';
+import { DEALERS, GARAGES, YARD_CLERKS } from './caceres-campas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
@@ -85,14 +87,14 @@ const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, no
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
-  ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true,
+  ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,
 }));
 
 const TRADES: Partial<Record<string, Trade>> = { clothes: 'tailor', barber: 'barber' };
 const clerks: NpcSpawn[] = buildings.map((b) => {
-  const at = SHOP_PLAN[isShop(b.kind) ? b.kind : 'store'].clerk;
+  const at = planOf(b).clerk;
   const trade = TRADES[b.kind ?? ''];
-  return { id: b.id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), waypoints: [localToWorld(b, b.x0 + at.x, b.z0 + at.z)] };
+  return { id: b.id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), uniform: b.fit!.tone, waypoints: [localToWorld(b, b.x0 + at.x, b.z0 + at.z)] };
 });
 
 /** Rumbo de la avenida, bajando hacia la Cruz. */
@@ -185,7 +187,7 @@ export const CACERES: ZoneDef = {
     { id: 1, role: 'police', speed: 1.7, waypoints: [{ x: 636, z: -478 }, { x: 641, z: -470 }] },
     { id: 2, role: 'police', speed: 1.7, waypoints: [{ x: 142, z: -1135 }, { x: 148, z: -1144 }] },
     { id: 4, role: 'police', speed: 1.7, waypoints: [{ x: 665, z: -1080 }, { x: 665, z: -1089 }] },
-    ...clerks,
+    ...clerks, ...YARD_CLERKS,
   ],
   population: 44,
   views: monuments.filter((m) => m.kind !== 'jinete' && m.kind !== 'luminosa').map((m) => {
@@ -205,6 +207,6 @@ export const CACERES: ZoneDef = {
   bullring: data.bullring,
   chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
   pickups: [],
-  garages: [],
-  dealers: [],
+  garages: GARAGES,
+  dealers: DEALERS,
 };

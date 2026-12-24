@@ -120,8 +120,8 @@ export class CityMap {
         const at = localToWorld(b, b.x0 + b.w / 2, b.z0 + b.d + 0.6);
         return [{ name: titled(b.name ?? 'Comercio'), kind, x: at.x, z: at.z }];
       }),
-      ...zone.garages.map((g): Place => ({ name: 'Taller', kind: 'garage', x: g.bay.x, z: g.bay.z })),
-      ...zone.dealers.map((d): Place => ({ name: 'Concesionario', kind: 'garage', x: d.desk.x, z: d.desk.z })),
+      ...zone.garages.map((g): Place => ({ name: titled(g.style?.name ?? 'Taller'), kind: 'garage', x: g.bay.x, z: g.bay.z })),
+      ...zone.dealers.map((d): Place => ({ name: titled(d.style?.name ?? 'Concesionario'), kind: 'garage', x: d.desk.x, z: d.desk.z })),
       ...(zone.chart?.sights ?? []).map((s): Place => ({ name: s.name, kind: s.kind as MarkKind, x: s.x, z: s.z })),
       ...(zone.corners ?? []).map((c): Place => ({ name: c.name, kind: 'people', x: c.x, z: c.z, when: c.hours.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(' y ') })),
     ];

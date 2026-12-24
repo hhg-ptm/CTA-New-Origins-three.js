@@ -18,6 +18,7 @@ import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TIENDAS } from '../src/world/zones/caceres-tiendas.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CACHE = join(HERE, 'cache');
@@ -787,26 +788,13 @@ for (const b of blocks) {
 
 // ------------------------------------------------------------------ comercios
 
-const SHOPS = [
-  { kind: 'gunshop', name: 'ARMERÍA', w: 5.5, d: 6.5, near: { x: -70, z: -20 } },
-  { kind: 'store', name: 'ULTRAMARINOS', w: 6, d: 6.5, near: { x: 60, z: -30 } },
-  { kind: 'bar', name: 'BAR LA CIGÜEÑA', w: 6.5, d: 6.5, near: { x: -30, z: -90 } },
-  { kind: 'clothes', name: 'TIENDA DE ROPA', w: 7, d: 6.5, near: { x: 0, z: 70 } },
-  { kind: 'barber', name: 'PELUQUERÍA', w: 6.4, d: 6.5, near: { x: -60, z: 140 } },
-  { kind: 'bar', name: 'MESÓN EL PORTAL', w: 6.5, d: 6.5, near: { x: 470, z: -470 } },
-  { kind: 'clothes', name: 'MODAS PINTORES', w: 7, d: 6.5, near: { x: 455, z: -425 } },
-  { kind: 'store', name: 'ULTRAMARINOS SAN JUAN', w: 6, d: 6.5, near: { x: 400, z: -380 } },
-  { kind: 'barber', name: 'BARBERÍA LA CONCEPCIÓN', w: 6.4, d: 6.5, near: { x: 425, z: -590 } },
-  { kind: 'bar', name: 'TABERNA LA BARRERA', w: 6.5, d: 6.5, near: { x: 170, z: -1040 } },
-  { kind: 'store', name: 'ULTRAMARINOS MARGALLO', w: 6, d: 6.5, near: { x: 480, z: -800 } },
-  { kind: 'clothes', name: 'MODAS SAN BLAS', w: 7, d: 6.5, near: { x: 735, z: -960 } },
-];
+const SHOPS = TIENDAS;
 const FACE = 0.27;
 const shops = [];
 SHOPS.forEach((shop, n) => {
   let best = null;
   for (const b of blocks) {
-    if (b.floors < (shop.near.x > 200 ? 2 : TALL) || b.notch || (b.style && b.style !== 'old') || dist(centroid(b.poly), shop.near) > 160) continue;
+    if (b.floors < (shop.near.x > 200 ? 2 : TALL) || b.notch || (b.style && b.style !== 'old') || dist(centroid(b.poly), shop.near) > (shop.within ?? 160)) continue;
     b.poly.forEach((p, i) => {
       if (b.seen[i] !== 0) return;
       const q = b.poly[(i + 1) % b.poly.length];

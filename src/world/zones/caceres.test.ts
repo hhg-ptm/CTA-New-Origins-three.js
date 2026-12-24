@@ -25,14 +25,15 @@ const inBlock = (x: number, z: number): boolean => CACERES.blocks.some((b) => po
 
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
-    expect(CACERES.buildings.map((b) => b.kind).sort()).toEqual(['bar', 'bar', 'bar', 'barber', 'barber', 'clothes', 'clothes', 'clothes', 'gunshop', 'store', 'store', 'store']);
+    const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([3, 4, 6, 4, 3]);
     for (const def of CACERES.buildings) {
-      const out = localToWorld(def, def.x0 + doorOf(def.kind) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
+      const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
       const shop = world.buildings.find((b) => b.def.id === def.id)!;
       expect(Math.abs(world.terrain.heightAt(out.x, out.z) - shop.baseY)).toBeLessThan(0.25);
       for (const clear of [0.6, 1.2]) {
-        const p = localToWorld(def, def.x0 + doorOf(def.kind) + DOOR_WIDTH / 2, def.z0 + def.d + clear);
+        const p = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + clear);
         expect(world.collide(p.x, p.z, 0.24, 0), `${def.name} a ${clear} m`).toBe(false);
       }
     }

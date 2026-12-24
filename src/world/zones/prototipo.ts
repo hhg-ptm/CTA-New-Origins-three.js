@@ -1,6 +1,6 @@
 import { rectPolygon, type Vec2 } from '../../core/geom';
 import { localToWorld, type BuildingDef } from '../building';
-import { isShop, SHOP_PLAN } from '../shops';
+import { planOf } from '../shops';
 import { gridFromFunction } from '../terrain';
 import type { Trade, ZoneDef } from '../zone';
 
@@ -72,7 +72,7 @@ const PELUQUERIA: BuildingDef = {
 
 /** Quien atiende un local, detrás de su mostrador. */
 const clerk = (id: number, shop: BuildingDef, trade?: Trade): ZoneDef['npcs'][number] => {
-  const at = SHOP_PLAN[isShop(shop.kind) ? shop.kind : 'store'].clerk;
+  const at = planOf(shop).clerk;
   return { id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), waypoints: [localToWorld(shop, shop.x0 + at.x, shop.z0 + at.z)] };
 };
 const WEST = -Math.PI / 2;

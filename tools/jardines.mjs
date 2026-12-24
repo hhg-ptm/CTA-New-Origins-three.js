@@ -172,14 +172,17 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
         b.poly.forEach((p, i) => {
           const q = b.poly[(i + 1) % b.poly.length];
           const at = toSegment(l, p, q);
-          if (at.d < (best?.d ?? 2.6) && (b.seen?.[i] ?? 0) === 0 && dist(p, q) > 2.4) best = { ...at, p, q, b };
+          if (at.d < (best?.d ?? 2.6) && (b.seen?.[i] ?? 0) === 0 && dist(p, q) > 2.4) best = { ...at, p, q, b, i };
         });
       }
       if (best) {
-        const { p, q, b } = best;
+        const { p, q, b, i } = best;
         const len = dist(p, q);
         const along = best.t * len;
-        const s = along < 6 && along <= len - along ? 0.4 : len - along < 6 ? len - 0.4 : along;
+        let s = along < 6 && along <= len - along ? 0.4 : len - along < 6 ? len - 0.4 : along;
+        // Delante de una tienda, a un lado de su portada.
+        const { notch } = b;
+        if (notch?.edge === i && !notch.arcade && s > notch.from - 0.3 && s < notch.to + 0.3) s = notch.from > 0.8 ? notch.from - 0.4 : notch.to + 0.4;
         const spot = { x: p.x + ((q.x - p.x) * s) / len, z: p.z + ((q.z - p.z) * s) / len };
         const out = { x: (q.z - p.z) / len, z: (p.x - q.x) / len };
         const probe = { x: spot.x + out.x * 0.7, z: spot.z + out.z * 0.7 };

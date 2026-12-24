@@ -37,10 +37,12 @@ export class IsoCamera {
   }
 
   /** Se acerca a algo dejando libre la parte derecha de la pantalla (`covered`, 0..1). */
-  stage(distance: number, pitchDeg: number, covered: number): void {
+  stage(distance: number, pitchDeg: number, covered: number, yaw?: number): void {
     this.kept ??= { yaw: this.wantedYaw, pitch: this.wantedPitch, distance: this.wantedDistance };
     this.wantedDistance = distance;
     this.wantedPitch = rad(pitchDeg);
+    // Por el lado más corto.
+    if (yaw !== undefined) this.wantedYaw += Math.atan2(Math.sin(yaw - this.wantedYaw), Math.cos(yaw - this.wantedYaw));
     this.shift = covered;
   }
 

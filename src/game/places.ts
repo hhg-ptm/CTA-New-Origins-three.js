@@ -5,7 +5,7 @@ import { mulberry32 } from '../core/rng';
 import { FACE, localToWorld } from '../world/building';
 import { waitingSpots } from '../world/busStops';
 import { blockColumns } from '../world/structures';
-import { DOOR_WIDTH, doorOf, isShop, SHOP_PLAN } from '../world/shops';
+import { DOOR_WIDTH, doorOf, isShop, planOf } from '../world/shops';
 import { edgeFrame, flatBays } from '../world/flats';
 import { doorAlong } from '../world/locals';
 import { portalsOf } from '../world/portals';
@@ -96,12 +96,12 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     if (!near({ x: b.x0, z: b.z0 }, 20)) continue;
     const out = b.doorSide === 'zmax' ? 1 : -1;
     const frontZ = b.doorSide === 'zmax' ? b.z0 + b.d : b.z0;
-    const door = b.x0 + doorOf(b.kind) + DOOR_WIDTH / 2;
+    const door = b.x0 + doorOf(b) + DOOR_WIDTH / 2;
     const inside = localToWorld(b, door, frontZ - out * 1.7);
     const step = localToWorld(b, door, frontZ + out * 0.8);
     const facing = Math.atan2(step.x - inside.x, step.z - inside.z);
     if (isShop(b.kind)) {
-      const plan = SHOP_PLAN[b.kind];
+      const plan = planOf(b);
       const at = localToWorld(b, b.x0 + plan.client.x, b.z0 + plan.client.z);
       const clerk = localToWorld(b, b.x0 + plan.clerk.x, b.z0 + plan.clerk.z);
       add({ id: `counter-${b.id}`, kind: 'counter', ...at, face: Math.atan2(clerk.x - at.x, clerk.z - at.z) });
@@ -109,7 +109,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
       add({ id: `home-${b.id}`, kind: 'home', ...inside, face: facing });
     }
     add({ id: `sweep-${b.id}`, kind: 'sweep', ...step, face: facing + 0.7 });
-    if (b.name) landmarks.push({ name: `${/A$/i.test(b.name) ? 'la' : 'el'} ${b.name.toLowerCase()}`, ...step });
+    if (b.name) landmarks.push({ name: spoken(b.name), ...step });
     // Entre los huecos que pone `Building` en cada cara.
     const faces = [[b.x0 + (2.2 + b.w * 0.66) / 2, frontZ, 0, out], [b.x0 + b.w * 0.2 + 2.4, frontZ - out * b.d, 0, -out],
       [b.x0, b.z0 + b.d * 0.45 + 2.1, -1, 0], [b.x0 + b.w, b.z0 + b.d * 0.45 + 2.1, 1, 0]] as const;
@@ -182,4 +182,12 @@ export function findPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid, c
     const step = work.next();
     if (step.done) return step.value;
   }
+}
+
+/** Un comercio, como se nombra al hablar: «la barbería La Concepción». */
+function spoken(name: string): string {
+  const words = name.toLowerCase().split(' ').map((w) => (/^(y|de|del)$/.test(w) ? w : w[0]!.toUpperCase() + w.slice(1)));
+  const first = words[0]!;
+  if (/^(La|El|Caza|Modas)$/.test(first)) return words.join(' ');
+  return `${/(a|Boutique)$/.test(first) ? 'la' : 'el'} ${[first.toLowerCase(), ...words.slice(1)].join(' ')}`;
 }
