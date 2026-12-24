@@ -21,7 +21,9 @@ ortográfica) ya no existe.
    2. Ciudad Monumental, intramuros: **hecha, pendiente de su visto bueno.**
    3. Norte (Las Delicias, plaza de Argel, Barrio Nuevo, Margallo, Audiencia, Santiago, San Blas y plaza de toros): **hecho, pendiente de su visto
       bueno.**
-   4. Los demás barrios (oeste, sur, San Francisco, Ribera del Marco) y, más tarde, las cocheras de Vectalia.
+   4. Oeste (La Madrila, Virgen de Guadalupe, Argentina, El Perú, parque del Príncipe y campo hasta la Ronda Norte): **hecho, pendiente de su
+      visto bueno.**
+   5. Los demás barrios (sur, San Francisco, Ribera del Marco) y, más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
 ## Qué hay
@@ -45,12 +47,16 @@ ortográfica) ya no existe.
 
 ### Ciudad
 
-- De Cánovas a la Plaza Mayor, la ciudad vieja y el norte hasta San Blas y la plaza de toros, sin cortes: unos 1040 × 1450 m, 4667 edificios y
-  1409 tramos de calle.
+- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, y el oeste hasta la avenida de París, sin cortes:
+  unos 1550 × 1450 m, 4893 edificios y 1781 tramos de calle.
+- Pistas de deporte, piscinas, fuentes y estanques en `src/world/leisure.ts`, donde los da OSM y con el terreno llano debajo. En el oeste los
+  árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
+  tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.
+- Los colegios, centros de salud y polideportivos ya no llevan tiendas en los bajos.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
-- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 25 s, con las fuentes ya descargadas).
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 45 s, con las fuentes ya descargadas).
 - Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
@@ -241,12 +247,12 @@ ortográfica) ya no existe.
 
 ### Tiendas, taller y concesionario
 
-- Cáceres tiene 20 tiendas, de 29 a 103 m², cada una con su medida, distribución, fachada, colores y saludo
+- Cáceres tiene 28 tiendas, de 29 a 103 m², cada una con su medida, distribución, fachada, colores y saludo
   según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
   muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
   volver a ejecutar `node tools/build_ciudad.mjs`.
-- También dos concesionarios (Catedrático Antonio Silva y Hernán Cortés), cada uno con sus coches, y dos
-  talleres (Tejado del Arco y Abilio Rodríguez Rosillo), en `caceres-campas.ts`. Los sitios son explanadas libres,
+- También tres concesionarios (Catedrático Antonio Silva, Hernán Cortés y plaza de Andalucía), cada uno con sus coches, y tres
+  talleres (Tejado del Arco, Abilio Rodríguez Rosillo y Calle Amberes), en `caceres-campas.ts`. Los sitios son explanadas libres,
   no negocios reales. Unas pruebas comprueban que todo cabe, que no hay dos iguales y que el coche sale a la calle.
 - `tools/tiendas.js` saca láminas de cualquiera de ellas, por dentro o por fuera.
 - En la zona de pruebas, calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
@@ -281,13 +287,14 @@ ortográfica) ya no existe.
 
 ### Rincones: gente que solo está en su sitio
 
-- Catorce, con 61 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
+- Diecinueve, con 79 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
   turistas (Santa María), los Salazar y su flamenco (Caldereros), mercadillo con regateo (Antonio Canales), obra con jubilados (San Blas),
   rodaje (San Jorge), peregrinos (Santiago), tuna y estatua viviente (Plaza Mayor), quedada nocturna (Albatros), vecinas al fresco
-  (Judería Vieja), periodistas (Audiencia) y voluntarios (Conquistadores). Salen en el mapa, en *Gente y sucesos*, con sus horas.
+  (Judería Vieja), periodistas (Audiencia), voluntarios (Conquistadores), la noche de
+  La Madrila (plaza de Bruselas), yoga, pedida de mano y observadores de aves (parque del Príncipe) y arroz vecinal (Unión Europea). Salen en el mapa, en *Gente y sucesos*, con sus horas.
 - Se habla con `F` y se contesta con `1`–`4` o el ratón. Hay encargos con marca en el suelo, preguntas sobre Cáceres, regalos que se
-  llevan de un rincón a otro (manta, queso) y 22 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
-- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
+  llevan de un rincón a otro (manta, queso) y 30 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
+- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` y `caceres-rincones-oeste.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
   `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
 - No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
   y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
@@ -484,7 +491,7 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-344 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+357 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

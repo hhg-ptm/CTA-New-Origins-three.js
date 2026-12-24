@@ -284,6 +284,93 @@ function apuntes(k: Kit): void {
   for (const [x, z, tone] of [[-1.8, 0.1, 0x2f5a7a], [1.6, 1.4, 0xc08a2e]] as const) rucksack(k, x, z, tone);
 }
 
+function esterillas(k: Kit): void {
+  const tones = [0x7a4a6a, 0x3f7f9a, 0x5b7a4e, 0xc8853a];
+  ([[0, -1.5], [-1.7, 1.1], [0, 1.4], [1.7, 1.1]] as const).forEach(([x, z], i) => {
+    // Un poco por encima del suelo, que en el parque ondula.
+    k.box(k.spot(x, z), k.mats.solid(tones[i]!, 0.95), 0.66, 0.05, 1.8, 0, 0.02, 0);
+  });
+  const g = k.spot(2.9, -0.6, 0.4);
+  for (const [x, tone] of [[0, 0x3f7f9a], [0.16, 0xe0e4e6]] as const) k.rod(g, k.mats.solid(tone, 0.4), 0.04, 0.24, x, 0.12, 0);
+  rucksack(k, 3.2, 0.3, 0x3b3a40);
+}
+
+function picnic(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, 0.5, 0.15);
+  // Mantel a cuadros, cesta, tortilla y dos copas.
+  for (let i = 0; i < 4; i += 1) for (let j = 0; j < 4; j += 1) k.box(g, mats.cloth((i + j) % 2 ? 0xb0382a : 0xf0ece0), 0.4, 0.05, 0.4, -0.6 + i * 0.4, 0.03, -0.6 + j * 0.4);
+  k.box(g, mats.timber(0x9a7443), 0.46, 0.24, 0.32, -0.42, 0.17, -0.4);
+  k.add(g, new THREE.TorusGeometry(0.2, 0.014, 6, 16, Math.PI), mats.timber(0x7a5434), -0.42, 0.28, -0.4);
+  k.rod(g, mats.solid(0xf4f2ea, 0.4), 0.17, 0.015, 0.15, 0.065, 0.1);
+  k.rod(g, mats.solid(0xd9a63a, 0.8), 0.13, 0.05, 0.15, 0.09, 0.1);
+  for (const x of [0.45, 0.6]) k.rod(g, mats.solid(0xdfeef0, 0.1), 0.018, 0.16, x, 0.13, -0.2, 0.032);
+  k.rod(g, mats.solid(0x25402c, 0.2), 0.038, 0.28, 0.5, 0.19, 0.1, 0.03);
+  k.solid(0, 0.5, 1.5, 1.5, 0.2, 0.15);
+  // Velas en tarros, alrededor.
+  for (let i = 0; i < 9; i += 1) {
+    const t = (i / 9) * Math.PI * 2;
+    const jar = k.spot(Math.cos(t) * 2.7, 0.3 + Math.sin(t) * 2.7);
+    k.rod(jar, mats.solid(0xe9e2d2, 0.4), 0.05, 0.11, 0, 0.055, 0);
+    k.rod(jar, new THREE.MeshStandardMaterial({ color: 0xffc46a, emissive: 0xff9a35, emissiveIntensity: 1.6 }), 0.02, 0.05, 0, 0.13, 0, 0.004);
+  }
+}
+
+function telescopio(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0.2, 0.3);
+  const steel = mats.solid(0x2a2d30, 0.5, 0.4);
+  for (let i = 0; i < 3; i += 1) {
+    const t = (i / 3) * Math.PI * 2 + 0.5;
+    const leg = k.rod(g, steel, 0.016, 1.3, Math.cos(t) * 0.2, 0.62, Math.sin(t) * 0.2);
+    leg.rotation.set(-Math.sin(t) * 0.32, 0, Math.cos(t) * 0.32);
+  }
+  const tube = k.add(g, new THREE.CylinderGeometry(0.055, 0.035, 0.55, 14).rotateX(Math.PI / 2), mats.solid(0x4a5a3a, 0.5), 0, 1.32, 0.05);
+  tube.rotation.x = 0.08;
+  k.solid(0.2, 0.3, 0.6, 0.6, 1.4);
+  // Mesa plegable con la guía y los cuadernos.
+  const t = k.spot(2.5, 1, 0.5);
+  k.box(t, mats.timber(0x8a6a44), 0.9, 0.03, 0.55, 0, 0.7, 0);
+  for (const x of [-0.4, 0.4]) for (const z of [-0.22, 0.22]) k.box(t, steel, 0.025, 0.7, 0.025, x, 0.35, z);
+  for (const [x, tone] of [[-0.25, 0x3f6b4e], [0.05, 0xf0ece0], [0.28, 0xc9a13f]] as const) k.box(t, mats.solid(tone, 0.8), 0.2, 0.03, 0.27, x, 0.73, 0).rotation.y = x;
+  k.board(t, '104 ESPECIES', 0.8, 0.28, 0, 0.5, 0.29, '#3f6b4e', '#f4f0d8');
+  k.solid(2.5, 1, 0.9, 0.55, 0.75, 0.5);
+}
+
+function paella(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, 0.35);
+  const iron = mats.solid(0x22252a, 0.6, 0.5);
+  for (let i = 0; i < 4; i += 1) {
+    const t = (i / 4) * Math.PI * 2 + 0.78;
+    k.rod(g, iron, 0.025, 0.55, Math.cos(t) * 0.55, 0.27, Math.sin(t) * 0.55);
+  }
+  k.rod(g, iron, 0.74, 0.1, 0, 0.6, 0, 0.8);
+  k.rod(g, mats.solid(0xd9a02f, 0.95), 0.74, 0.02, 0, 0.645, 0);
+  for (let i = 0; i < 26; i += 1) {
+    const [t, r] = [i * 2.4, 0.13 * Math.sqrt(i)];
+    k.box(g, mats.solid([0xb0382a, 0x4f7a22, 0xe8dcc0][i % 3]!, 0.8), 0.09, 0.025, 0.04, Math.cos(t) * r, 0.665, Math.sin(t) * r).rotation.y = t;
+  }
+  const ember = new THREE.MeshStandardMaterial({ color: 0xff8a35, emissive: 0xff5a1a, emissiveIntensity: 1.5 });
+  for (let i = 0; i < 5; i += 1) k.box(g, i % 2 ? ember : mats.timber(0x5a3a24), 0.5, 0.07, 0.08, Math.cos(i) * 0.12, 0.05 + i * 0.025, Math.sin(i) * 0.12).rotation.y = i * 1.3;
+  k.solid(0, 0.35, 1.5, 1.2, 0.7);
+  // Mesa con el pan y los platos.
+  const t = k.spot(-3, 1.2, 0.5);
+  k.box(t, mats.solid(0xf0ece0, 0.8), 1.7, 0.04, 0.7, 0, 0.75, 0);
+  for (const x of [-0.75, 0.75]) for (const z of [-0.28, 0.28]) k.rod(t, iron, 0.018, 0.75, x, 0.37, z);
+  for (let i = 0; i < 5; i += 1) k.add(t, new THREE.CapsuleGeometry(0.045, 0.4, 4, 8).rotateZ(Math.PI / 2), mats.solid(0xc48a45, 0.9), -0.45, 0.81 + (i > 2 ? 0.07 : 0), -0.18 + (i % 3) * 0.12);
+  for (let i = 0; i < 6; i += 1) k.rod(t, mats.solid(0xfafaf6, 0.3), 0.11, 0.014, 0.45, 0.78 + i * 0.016, 0);
+  k.solid(-3, 1.2, 1.7, 0.7, 0.8, 0.5);
+  const sign = k.spot(3.6, 1.6, -0.3);
+  for (const x of [-0.55, 0.55]) k.rod(sign, iron, 0.02, 1.5, x, 0.75, 0);
+  k.board(sign, 'ARROZ 3 €', 1.1, 0.55, 0, 1.2, 0.03, '#b0382a', '#fff0c0');
+  k.solid(3.6, 1.6, 1.2, 0.12, 1.5, -0.3);
+  // La leña.
+  const logs = k.spot(-5.2, 3.5, 0.2);
+  for (let i = 0; i < 9; i += 1) k.add(logs, new THREE.CylinderGeometry(0.07, 0.07, 0.7, 8).rotateX(Math.PI / 2), mats.timber(0x7a5a3a), -0.3 + (i % 4) * 0.16 + (i > 3 ? 0.08 : 0), 0.07 + Math.floor(i / 4) * 0.13, 0);
+  k.solid(-5.2, 3.5, 0.8, 0.7, 0.4, 0.2);
+}
+
 function rucksack(k: Kit, x: number, z: number, tone: number): void {
   const g = k.spot(x, z, x * 2);
   const cloth = k.mats.cloth(tone);
@@ -317,7 +404,7 @@ function pedestal(k: Kit): void {
   }
 }
 
-const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, tertulia, apuntes, mochilas, pedestal };
+const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, tertulia, apuntes, mochilas, pedestal, esterillas, picnic, telescopio, paella };
 
 /** Decorado montado: se puede recoger entero o pieza a pieza. */
 export class SetPiece {

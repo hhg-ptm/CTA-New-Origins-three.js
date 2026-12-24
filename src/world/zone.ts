@@ -63,6 +63,8 @@ export interface ZoneDef {
   islets?: readonly { poly: readonly Vec2[]; paved?: boolean; bars?: boolean }[];
   /** Triángulos cebreados en el asfalto. */
   hatches?: readonly (readonly Vec2[])[];
+  courts?: readonly CourtDef[];
+  pools?: readonly PoolDef[];
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
   monuments?: readonly MonumentDef[];
@@ -112,6 +114,21 @@ export interface DealerDef {
   /** Qué vende: un coche en cada plaza. Si falta, de todo. */
   stock?: readonly string[];
   style?: { name: string; greet: string; pale: number; trim: number; cloth: number; hut: HutDef };
+}
+
+/** Pista de deporte: `w` es el largo, a lo largo de su +X; `angle`, el giro. */
+export interface CourtDef extends Vec2 {
+  kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines';
+  w: number;
+  d: number;
+  angle: number;
+  grass?: boolean;
+}
+
+/** Lámina de agua: piscina, fuente con surtidores o estanque. */
+export interface PoolDef {
+  kind: 'piscina' | 'fuente' | 'estanque';
+  poly: readonly Vec2[];
 }
 
 export interface SurfaceDef {

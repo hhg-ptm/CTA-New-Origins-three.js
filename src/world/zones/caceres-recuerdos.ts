@@ -120,4 +120,47 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[0, 'Las cajas están contadas. Lo digo por si acaso.'], [2, 'Ese no viene a ayudar, Inma.']],
     gift: [2, 'Mis hijos han hecho una hucha para ti. Cógela, que les hace ilusión a ellos.', 6],
   },
+  madrila: {
+    events: {
+      tarta: { good: [0, '¡El de las velas! La foto de esa noche la tengo de fondo.'], bad: [1, 'Aún me recuerdan lo de las velas. Gracias por el apoyo.'], missed: [1, 'Soplamos una cerilla. Una. Fue triste y bonito.'] },
+      vecina: { good: [0, 'La del tercero ya nos saluda. Se llama Emilia y baila mejor que Saúl.'], bad: [3, 'Llamó a mi madre. La señora llamó a MI madre.'], missed: [2, 'Nos cayó una zapatilla. Del cuarenta. La tengo en casa.'] },
+    },
+    work: { good: [0, 'La mesa que encontraste ya es nuestra mesa.'], lost: [1, 'Te esperamos una hora en el banco, ¿eh?'] },
+    friend: [[0, '¡Este sí que sabe salir! ¡Hazle hueco, Hugo!'], [2, 'Contigo hasta los bares malos son buenos.']],
+    foe: [[3, 'Chicos, vámonos ya, que viene el de siempre.'], [0, 'Hoy tenemos mesa. De cuatro.']],
+    gift: [0, 'Hicimos bote de cumpleaños y sobró. Tu parte. ¡Que sí!', 15],
+  },
+  yoga: {
+    events: {
+      tiron: { good: [1, 'La espalda, perfecta. Ayer repartí un paquete, por gusto.'], bad: [1, 'Mantente lejos de mis lumbares, por favor.'], lost: [1, 'Llegué al banco solo. Tardé cuarenta minutos.'], missed: [1, 'El otro día me quedé doblado, y tú mirando el paisaje.'] },
+      llave: { good: [3, '¡El de la llave! La llevo colgada al cuello, mira.'], meh: [3, 'Subí por la ventana. No se lo digas al tribunal.'], lost: [3, 'El cerrajero me cobró noventa euros. Noventa.'], missed: [3, 'La llave estaba en el zapato. Tres horas después.'] },
+    },
+    work: { good: [0, 'Eres de los que cuidan. Eso no se enseña.'], lost: [0, 'Empezar y no acabar también cansa, ¿sabes?'] },
+    friend: [[0, 'Tu sitio está libre. Hombros abajo y sonríe.'], [2, '¡Ven, guapo! Que hoy te gano otra vez.']],
+    foe: [[0, 'Aquí se viene en paz, o no se viene.'], [2, 'Este tiene mal aire. Y peor postura.']],
+    gift: [2, 'Te he hecho unas perrunillas y te doy la vuelta del bote. Come, que estás tieso.', 10],
+  },
+  mirador: {
+    events: { anillo: { good: [0, '¡Dijo que sí! Nos casamos en mayo. Tú vienes. Es que tú vienes.'], bad: [2, 'A ese lo tengo yo en la lista. En la de los que no.'], lost: [0, 'Se lo pedí con una anilla. Dijo que sí. Y que buscara el otro.'], missed: [2, 'Lo tenía en el dedo. El anillo. En el dedo, el niño.'] } },
+    work: { good: [2, 'Ese anillo lleva cien años en casa, y sigue gracias a ti.'] },
+    friend: [[2, '¡El padrino! Siéntate, que hay tortilla.'], [0, 'Venimos aquí cada semana. Trae suerte. O la traes tú.']],
+    foe: [[2, 'Guarda la cesta, Rodrigo, que viene ese.'], [0, 'Hoy preferimos estar solos.']],
+    gift: [2, 'Esto es de parte de la novia. Y el tupper me lo devuelves.', 25],
+  },
+  aves: {
+    events: { pollo: { good: [2, '¡Mira en la libreta! Vencejo número ciento cinco: lleva tu nombre.'], bad: [2, 'Tú eres el que dijo que se buscara la vida. Pues se la buscó.'], lost: [1, 'Al pájaro lo subí yo. Con setenta y ocho años y un bastón.'], missed: [0, 'El otro día nos habría venido bien otro par de manos.'] } },
+    friend: [[0, 'Pasa, que a ti ya no te tienen miedo.'], [2, '¡Ciento nueve! ¡Llevo ciento nueve!']],
+    foe: [[0, 'Chsss. Y esta vez va en serio.'], [1, 'Los pájaros se acuerdan de las caras. Yo también.']],
+    gift: [0, 'Ganamos el concurso de avistamientos. Una parte es tuya: tú nos guardaste el silencio.', 15],
+  },
+  paella: {
+    events: {
+      fuego: { good: [0, '¡El bombero al revés! Hoy hay leña para tres días.'], bad: [0, 'Ensalada, dijiste. Doscientas personas esperando y tú: ensalada.'], lost: [2, 'Aquel día vendí todo el pan. No hay mal que por bien no venga.'], missed: [0, 'Se me apagó el fuego delante de ti. Delante. De ti.'] },
+      tique: { good: [1, 'El columpio nuevo lleva tres euros tuyos. El asiento, creo.'], meh: [3, 'Doscientos platos. Todavía tengo las manos arrugadas.'], missed: [3, 'Nunca se supo quién comió dos veces. Nunca.'] },
+    },
+    work: { good: [1, '¡Las sillas, que ha venido el de las sillas!'], lost: [2, 'La leña la llevé yo. Y las sillas. Y a Don Elías.'] },
+    friend: [[1, '¡Este ya es del barrio! ¿Te apunto a la asociación?'], [3, 'Dile a Paquito que le falta sal. A ti te hace caso.']],
+    foe: [[1, 'Se paga antes de comer. Tú, antes de mirar.'], [0, 'Para ti queda lo quemado.']],
+    gift: [1, 'La asociación ha votado: catorce a uno. El uno fue Elías. Toma, por todo.', 20],
+  },
 };

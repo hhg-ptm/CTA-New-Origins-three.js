@@ -1,6 +1,6 @@
 import { arcPlan, RING_ARCS } from '../world/bullring';
 import { GLYPHS, INK, WIDTH_OF_ARROW, type MarkKind } from './mapInk';
-import type { Vec2 } from '../core/geom';
+import { rectPolygon, type Vec2 } from '../core/geom';
 import { localToWorld } from '../world/building';
 import { edgeFrame } from '../world/flats';
 import { isShop } from '../world/shops';
@@ -103,6 +103,9 @@ export class CityMap {
       const area = poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0);
       trace(layer.path, area < 0 ? [...poly].reverse() : poly);
     }
+    this.layers.push({ ink: INK.walk, path: new Path2D() }, { ink: INK.water, path: new Path2D() });
+    for (const c of zone.courts ?? []) trace(this.layers.at(-2)!.path, rectPolygon(c.x, c.z, c.w, c.d, c.angle));
+    for (const p of zone.pools ?? []) trace(this.layers.at(-1)!.path, p.poly);
     if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) trace(this.oldBlocks, arcPlan(zone.bullring, i));
     for (const b of zone.blocks) trace(b.flats?.style ? this.oldBlocks : this.blocks, b.poly);
     for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) trace(this.blocks, [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));

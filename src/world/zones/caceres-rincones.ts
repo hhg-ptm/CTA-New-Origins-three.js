@@ -1,22 +1,14 @@
 import type { Vec2 } from '../../core/geom';
-import type { CornerDef, Reply, Stage, Talk } from '../../game/corners';
+import type { CornerDef, Stage, Talk } from '../../game/corners';
 import { RECALLS } from './caceres-recuerdos';
+import { WEST } from './caceres-rincones-oeste';
+import { any, bye, FACING, no, quiz } from './rincon';
 
 /**
  * Rincones de Cáceres: gente que solo está ahí, y lo que pasa con ella. Todos los
  * nombres son inventados; los datos de historia y costumbres son los de la ciudad.
  * Los sitios van en ejes del rincón: +Z es hacia donde mira el grupo.
  */
-const FACING = 0.8;
-const bye = (text: string) => (): string => text;
-const no = (say = 'Otro día.', answer = 'Pues con Dios.'): Reply => ({ say, then: bye(answer) });
-const any = <T>(c: Stage, list: readonly T[]): T => list[Math.floor(c.rnd() * list.length)]!;
-/** Una respuesta buena y dos malas, barajadas. */
-const quiz = (c: Stage, text: string, good: string, bad: readonly string[], right: (c: Stage) => Talk | string, wrong: (c: Stage) => Talk | string): Talk => {
-  const replies: Reply[] = [{ say: good, then: right }, ...bad.map((say) => ({ say, then: wrong }))];
-  return { text, replies: replies.map((r) => ({ r, k: c.rnd() })).sort((a, b) => a.k - b.k).map(({ r }) => r) };
-};
-
 const EXAM: readonly (readonly [string, string, readonly string[]])[] = [
   ['¿En qué año fue Cáceres Patrimonio de la Humanidad?', 'En 1986', ['En 1992', 'En 1974']],
   ['¿Qué rey conquistó la villa en 1229?', 'Alfonso IX', ['Fernando III', 'Carlos V']],
@@ -645,7 +637,7 @@ const others: readonly CornerDef[] = [
 ];
 
 /** Todos los rincones; `walk` da los puntos del paseo de Cánovas. */
-export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others].map((def) => {
+export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST].map((def) => {
   const recall = RECALLS[def.id];
   return recall ? { ...def, recall } : def;
 });

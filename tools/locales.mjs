@@ -233,6 +233,33 @@ n11841230169 restaurant Pica y Calla
 n4524318190 hotel Hostal Don Gaspar
 n4857927618 hotel La Casa Pintona
 w308024062 clinic Centro de Salud
+n330601394 fuel Petrosol
+n370689078 pharmacy Farmacia
+n430945068 hotel Hostal La Pampa
+n598260194 restaurant Casa Orejón
+n640288443 hotel Hotel Alba
+n673776336 car_rental Eurocarro
+n687495170 bank Banco Santanar
+n727343390 pharmacy Farmacia
+n1494411821 hotel Hostal El Rosedal
+n2530719331 pub Carlota
+n2684559127 pub Circus Noche
+n2999990680 restaurant Eustaquia
+n3822586205 restaurant Restaurante El Almendral
+n5856516485 insurance Mutua Las Torres
+n6309055484 bakery Panadería El Tango
+n6309056387 greengrocer Frutería Julieta
+n6309056388 supermarket La Plazuela
+n6309056401 tavern Bar Yoni
+n6309056402 cafe El Rincón de Ginebra
+n7147113967 bank Caja Aldeana
+n7147113968 bank Caja Almendro
+n12387970359 lawyer Asesoría Gavilán
+n13136184927 lottery Juegos El Trébol
+n13667640597 furniture Muebles Reina
+n13689516562 optician Óptica Más Vista
+w26975034 hotel Hotel Extremeño
+w34916542 clinic Centro de Salud
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {
