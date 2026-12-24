@@ -29,6 +29,8 @@ export const HALL_SITES: readonly HallSite[] = [
   { name: 'MECÁNICA EL ARCO', near: { x: 231, z: -850 }, w: 10.9, d: 9.5 },
   // Local de 1974 junto al parque del Rodeo.
   { name: 'TALLER HISPANIDAD', near: { x: 347.6, z: 902.4 }, w: 9, d: 9.8 },
+  // Nave del polígono viejo de San Marquino.
+  { name: 'TALLERES LA RIBERA', near: { x: 1106, z: -586.5 }, w: 12, d: 10 },
   // Vestíbulo de la estación, en la avenida de Alemania.
   { name: 'ESTACIÓN DE CÁCERES', near: { x: -622.4, z: 1038 }, w: 17, d: 9 },
   // Palacio de Congresos, por la fachada norte.

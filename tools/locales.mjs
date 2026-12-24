@@ -313,6 +313,11 @@ n6099238299 pharmacy Farmacia
 n6085176785 restaurant Bar Los Parterres
 n7147113953 bank Multicaja
 n6099238300 super Súper Marucha
+n6099238301 cafe Bar El Mollete
+n6099238302 tavern Bar Don Luis
+n6099238303 optician Óptica Vista y Oído
+n6099351927 tavern Bar Hugolino
+n13722828295 restaurant Miso y Compañía
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

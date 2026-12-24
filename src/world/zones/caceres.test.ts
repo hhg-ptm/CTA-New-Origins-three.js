@@ -34,7 +34,7 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([4, 7, 10, 7, 5]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([5, 8, 12, 7, 6]);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);

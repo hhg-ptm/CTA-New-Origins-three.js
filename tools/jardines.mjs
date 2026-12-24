@@ -12,7 +12,7 @@ const [BALL, BUSH, OLEANDER, LAVENDER, ROSES, FLOWERS, BROOM] = [0, 1, 2, 3, 4, 
 
 const hashOf = (text) => [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 
-export function garden({ geo, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
+export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
   const { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf } = geo;
   const rnd = random(991);
   const near = gridOf(blocks, (b) => b.poly, 14);
@@ -42,6 +42,7 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
     flores: [['plum', 34], ['fanpalm', 22], ['orange', 24], ['sophora', 20]],
     barrio: [['plane', 44], ['sophora', 26], ['pine', 12], ['holm', 8], ['cypress', 5], ['palm', 5]],
     parque: [['pine', 28], ['holm', 18], ['plane', 24], ['sophora', 16], ['cypress', 8], ['cedar', 6]],
+    ribera: [['plane', 46], ['sophora', 36], ['privet', 12], ['cypress', 6]],
     ladera: [['olive', 58], ['holm', 26], ['cypress', 8], ['pine', 8]],
   };
   /** Una calle, una especie: así se plantan. */
@@ -58,8 +59,9 @@ export function garden({ geo, trees, lamps, benches, blocks, roads, walks, green
     const field = inside(t, slope) || inside(t, country);
     const street = closest(t, streets(t));
     if (t.size !== 1 || t.kind !== 'palm') {
-      if (field) t.kind = choose(PLANTING.ladera);
+      if (river(t)) t.kind = choose(PLANTING.ribera);
       else if (wood) t.kind = choose(PLANTING.parque);
+      else if (field) t.kind = choose(PLANTING.ladera);
       else if (g) t.kind = t.kind === 'cypress' && g.theme !== 'paseo' ? (rnd() < 0.7 ? 'cypress' : 'cedar') : choose(PLANTING[g.theme]);
       else if (t.kind === 'cypress') t.kind = rnd() < 0.75 ? 'cypress' : 'cedar';
       else if (inside(t, paseo)) t.kind = choose([['plane', 70], ['sophora', 30]]);

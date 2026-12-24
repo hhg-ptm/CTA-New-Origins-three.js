@@ -18,7 +18,7 @@ import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
 import { Deck } from './decks';
 import { addRailway, addTrain, Canopy } from './railway';
-import { addCourt, addPool, courtSolids, poolSolids } from './leisure';
+import { addCourt, addPool, addStream, courtSolids, poolSolids } from './leisure';
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
@@ -195,6 +195,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     addPool(statics, mats, p, terrain.heightAt(at.x, at.z));
     solids.push(...poolSolids(p, terrain.heightAt(at.x, at.z)));
   }
+  for (const s of zone.streams ?? []) addStream(statics, s, mine);
   if (zone.railway) {
     solids.push(...addRailway(statics, mats, zone.railway, mine, (x, z) => terrain.baseHeightAt(x, z)));
     const { train } = zone.railway;

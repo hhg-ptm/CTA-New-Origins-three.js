@@ -4,7 +4,7 @@ import { edgeFrame } from './flats';
 import type { Materials } from '../render/materials';
 import { Quads } from './quads';
 import type { Solid } from './structures';
-import type { CourtDef, PoolDef } from './zone';
+import type { CourtDef, PoolDef, StreamDef } from './zone';
 
 /** Pistas de deporte, piscinas y fuentes. El terreno viene llano debajo de cada una. */
 
@@ -221,3 +221,33 @@ export function addPool(parent: THREE.Object3D, mats: Materials, { kind, poly }:
 
 /** A una lámina de agua no se entra andando. */
 export const poolSolids = ({ kind, poly }: PoolDef, y: number): Solid[] => [{ poly: [...poly], top: y + (kind === 'fuente' ? 0.5 : 0.2) }];
+
+const BROOK = new THREE.MeshStandardMaterial({ color: 0x5a7466, roughness: 0.16, metalness: 0.08 });
+
+/** El agua de un arroyo, tramo a tramo: solo los que caen en este trozo de ciudad. Es somero, así que se vadea. */
+export function addStream(parent: THREE.Object3D, { wide, line }: StreamDef, mine: (p: Vec2) => boolean): void {
+  const n = line.length / 3;
+  const at = (i: number): { x: number; z: number; y: number } => ({ x: line[i * 3]!, z: line[i * 3 + 1]!, y: line[i * 3 + 2]! });
+  /** Orillas en un punto, por la bisectriz de sus dos tramos. */
+  const banks = (i: number): readonly [number, number, number][] => {
+    const [a, p, b] = [at(Math.max(0, i - 1)), at(i), at(Math.min(n - 1, i + 1))];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const [ox, oz] = [(-(b.z - a.z) / len) * wide, ((b.x - a.x) / len) * wide];
+    return [[p.x + ox, p.y, p.z + oz], [p.x - ox, p.y, p.z - oz]];
+  };
+  const points: number[] = [];
+  for (let i = 0; i + 1 < n; i += 1) {
+    const [p, q] = [at(i), at(i + 1)];
+    if (!mine({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 })) continue;
+    const [[r0, l0], [r1, l1]] = [banks(i), banks(i + 1)] as unknown as [[number[], number[]], [number[], number[]]];
+    points.push(...r0, ...r1, ...l0, ...l0, ...r1, ...l1);
+  }
+  if (points.length === 0) return;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.flatMap((_, k) => (k % 3 === 0 ? [points[k]!, points[k + 2]!] : [])), 2));
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, BROOK);
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+}

@@ -19,7 +19,8 @@ import chart from './caceres-mapa.json';
  * Mayor y la muralla de poniente; intramuros; y el norte, de Las Delicias y la plaza
  * de toros a Margallo y San Blas; y el oeste, de La Madrila y Virgen de Guadalupe al
  * parque del Príncipe y la Ronda Norte; y el sur, de Antonio Hurtado y el Rodeo a la
- * estación y la avenida de la Hispanidad. Falta el este: San Francisco y la Ribera.
+ * estación y la avenida de la Hispanidad; y el este, de San Marquino y Fuente Concejo
+ * a la Huerta del Conde y el Espíritu Santo, con la Ribera del Marco de sur a norte.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -54,6 +55,7 @@ interface Source {
   lamps: LampDef[];
   landmarks: Record<MonumentKind, Vec2 & { r?: number }>;
   bullring: NonNullable<ZoneDef['bullring']>;
+  streams: NonNullable<ZoneDef['streams']>;
   decks: NonNullable<ZoneDef['decks']>;
   tracks: NonNullable<ZoneDef['railway']>['tracks'];
   platforms: Vec2[][];
@@ -157,6 +159,9 @@ const gatherings: GatheringDef[] = [
   // Sur: los paseos de Antonio Hurtado y Alemania, el Rodeo, la estación y la ciudad deportiva.
   { kind: 'partida', x: -447, z: 741, angle: 0.4 }, { kind: 'terraza', x: -334, z: 597, angle: 0.8 }, { kind: 'musico', x: -622, z: 976, angle: 0.3 },
   { kind: 'petanca', x: -3, z: 1012, angle: 0 }, { kind: 'clase', x: 528, z: 716, angle: 1 }, { kind: 'terraza', x: 635, z: 607, angle: 0.5 }, { kind: 'visita', x: -190, z: 954, angle: 0.6 },
+  // Este: la plaza de arena del Espíritu Santo, el mirador, la Huerta del Conde y el complejo San Francisco.
+  { kind: 'petanca', x: 905, z: 949, angle: 0.2 }, { kind: 'partida', x: 921, z: 912, angle: 0.7 }, { kind: 'terraza', x: 958, z: 640, angle: 0.4 },
+  { kind: 'visita', x: 1018, z: -262, angle: 0.6 }, { kind: 'visita', x: 833, z: 301, angle: 1.2 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -196,6 +201,7 @@ export const CACERES: ZoneDef = {
   stripes: data.stripes,
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
+  streams: data.streams ?? [],
   decks: data.decks,
   railway: {
     tracks: data.tracks, platforms: data.platforms, train: data.train,
@@ -225,6 +231,8 @@ export const CACERES: ZoneDef = {
     { id: 91, role: 'police', speed: 1.7, waypoints: [{ x: -616, z: 968 }, { x: -634, z: 984 }] },
     { id: 92, role: 'police', speed: 1.7, waypoints: [{ x: 808, z: 482 }, { x: 803, z: 484 }] },
     { id: 93, role: 'police', speed: 1.7, waypoints: [{ x: -203, z: 954 }, { x: -199, z: 957 }] },
+    { id: 94, role: 'police', speed: 1.7, waypoints: [{ x: 945.5, z: 757 }, { x: 945.5, z: 763 }] },
+    { id: 95, role: 'police', speed: 1.7, waypoints: [{ x: 962, z: -437 }, { x: 966, z: -446 }] },
     ...clerks, ...premises.clerks,
   ],
   population: 44,

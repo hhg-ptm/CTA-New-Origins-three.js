@@ -7,6 +7,7 @@ import type { ShopFit } from '../shopPlan';
  * y los barrios del norte (ladrillo, aluminio y colores vivos). Al oeste, La Madrila
  * va de neón y noche, y Virgen de Guadalupe, de barrio de los setenta puesto al día. Al
  * sur, Antonio Hurtado y Alemania son avenidas de bloques: aluminio, rótulos corridos y barra de batalla.
+ * Al este, la Ribera es de huerta y tenerías: cal, piedra y madera; la Huerta del Conde, de urbanización nueva.
  *
  * `tools/build_ciudad.mjs` lee de aquí el tamaño y la zona para buscarle sitio;
  * por eso este archivo no importa nada más que tipos. Nombres inventados.
@@ -370,5 +371,58 @@ export const TIENDAS: readonly ShopEntry[] = [
     show: 'none', wood: 0xc49a62, tone: 0x6a4a8a, clad: 'plain',
     look: { wall: 0xeee6f0, dado: 0x9a82b0, trim: 0xffffff, gloss: 0.3, floor: { kind: 'tiles', size: 0.45, tones: [0xe0dae0, 0xcfc6d2] } },
     front: { joinery: 0xe2e0e4, glass: 'plate', sill: 0.4, clad: { kind: 'plain', color: 0x8a72a4 }, awning: { kind: 'round', over: 'windows', colors: [0x6a4a8a] }, sign: { form: 'band', board: 0x4a3266, trim: 0xe8d8f0, ink: '#ffffff', font: 'narrow' }, extras: ['planters'] },
+  },
+
+  // ---------------------------------------------------- el este, la Ribera
+  {
+    name: 'CASA VADILLO', kind: 'bar', w: 7.6, d: 7.2, near: { x: 905, z: -790 }, within: 170,
+    greet: 'El vino es de la casa. La casa, del banco.',
+    door: 5.6, counter: { wall: 'w', at: 3.2, off: 1.5, w: 3.6 },
+    walls: { n: [1.5, 'cocina:2.2', 'barril'], w: [1, 'botellero:3.8'], e: ['cuadros', 'barril', 1.9] },
+    floor: [['taburete', 2.3, 1.8, 'w'], ['taburete', 2.3, 2.4, 'w'], ['taburete', 2.3, 4.6, 'w'], ['mesa', 5, 3.2, 's'], ['mesa', 4.2, 5.6, 's']],
+    table: { top: 0x6b4428, chair: 0x4a2a1a, food: 'plate' },
+    show: 'none', wood: 0x5a3820, tone: 0x7a3a22, clad: 'stone',
+    look: { wall: 0xeee2c8, dado: 0x7a3a22, trim: 0x3b2618, gloss: 0.4, floor: { kind: 'tiles', size: 0.3, tones: [0x9a5236, 0x8a4830] } },
+    front: { joinery: 0x4a2a1a, glass: 'small', sill: 0.8, clad: { kind: 'stone', color: 0xa8977c }, sign: { form: 'frame', board: 0x3a2416, trim: 0x7a3a22, ink: '#f4e0b4', font: 'hand' }, extras: ['lanterns', 'menu'] },
+  },
+  {
+    name: 'ULTRAMARINOS SAN MARQUINO', kind: 'store', w: 6.2, d: 6.6, near: { x: 1040, z: -440 }, within: 170,
+    greet: 'Si no está en la estantería, está en la trastienda. Y si no, no hace falta.',
+    door: 0.9, counter: { wall: 'e', at: 3.2, off: 1.6, w: 2.4 },
+    walls: { n: ['nevera:1.3', 'estantes:2.4', 'pan:1.2'], w: [0.4, 'estantes:2.2'], e: [1.7, 'estantes:2.4'] },
+    floor: [['góndola:1.7', 2.6, 3.3, 'e']],
+    show: 'grocery', wood: OAK, tone: 0xb5762a, clad: 'plain',
+    look: { wall: 0xfaf4e4, dado: 0xb5762a, trim: 0x4a6a3a, gloss: 0.3, floor: { kind: 'tiles', size: 0.4, tones: [0xd8c8a8, 0xc4b290] } },
+    front: { joinery: 0x4a6a3a, glass: 'tall', sill: 0.6, clad: { kind: 'plain', color: 0xf2e8d0 }, awning: { kind: 'stripes', over: 'windows', colors: [0x4a6a3a, 0xf2e8d0] }, sign: { form: 'band', board: 0x3a5230, trim: 0xb5762a, ink: '#fbeec8', font: 'serif' }, extras: ['pots'] },
+  },
+  {
+    name: 'LA TERRAZA DEL CONDE', kind: 'bar', w: 9.2, d: 7.4, near: { x: 965, z: 640 }, within: 190,
+    greet: 'La cocina cierra cuando cierra el cocinero.',
+    door: 4.2, counter: { wall: 'n', at: 4.6, off: 1.7, w: 4.6 },
+    walls: { n: ['nevera', 'cocina:2.4', 'botellero:3'], w: ['planta', 'cuadros', 1.6], e: ['planta', 'cuadros', 'tragaperras'] },
+    floor: [['taburete', 3.5, 2.7, 'n'], ['taburete', 5.7, 2.7, 'n'], ['mesa', 2, 4.4, 's'], ['mesa', 7, 4.4, 's']],
+    table: { top: 0xd8d4c8, chair: 0x3f6b4e, food: 'plate' },
+    show: 'none', wood: PINE, tone: 0x3f6b4e, clad: 'slats',
+    look: { wall: 0xe9efe6, dado: 0x3f6b4e, trim: 0xe0a83a, gloss: 0.35, floor: { kind: 'boards', size: 0.22, tones: [0xb89468, 0xaa885c, 0xc4a074] } },
+    front: { joinery: 0x2a2f33, glass: 'plate', sill: 0.1, clad: { kind: 'plain', color: 0xdfe4da }, awning: { kind: 'plain', over: 'all', colors: [0x3f6b4e] }, sign: { form: 'band', board: 0x2a4a36, trim: 0xe0a83a, ink: '#ffffff', font: 'narrow' }, extras: ['planters', 'menu'], blade: true },
+  },
+  {
+    name: 'BARBERÍA EL MARCO', kind: 'barber', w: 5, d: 6.6, near: { x: 945, z: 870 }, within: 190,
+    greet: 'Aquí se arregla el pelo. Lo demás, con tiempo.', door: 3.2, counter: { wall: 'e', at: 3.3, off: 1.5, w: 1.8 },
+    walls: { n: ['lavabo', 'percha', 'planta'], w: ['tocador', 'tocador', 'cartel', 0.8], e: [0.3, 'productos:1.6', 1.9] },
+    floor: [['sillón', 1.35, 2.3, 'w'], ['sillón', 1.35, 3.95, 'w']],
+    show: 'none', wood: 0x7a5232, tone: 0x2f5f8a, clad: 'plain', pole: true,
+    look: { wall: 0xeaf0f4, dado: 0x2f5f8a, trim: 0xa82a26, gloss: 0.35, floor: { kind: 'tiles', size: 0.3, tones: [0xe8e8e4, 0x4a5258] } },
+    front: { joinery: 0x24465f, glass: 'wide', sill: 0.5, clad: { kind: 'tiles', color: 0xeaf0f4, second: 0x2f5f8a }, sign: { form: 'band', board: 0x24465f, trim: 0xa82a26, ink: '#ffffff', font: 'serif' } },
+  },
+  {
+    name: 'CUCHILLERÍA TENERÍAS', kind: 'gunshop', w: 5.6, d: 7, near: { x: 890, z: -650 }, within: 170,
+    greet: 'Mi abuelo afilaba navajas. Yo he ido a más.',
+    door: 0.8, counter: { wall: 'n', at: 3.2, off: 1.75, w: 3 },
+    walls: { n: ['armero:3.2', 'caja'], w: [0.6, 'munición:1.8', 'cuerna'], e: ['caza:1.4', 'cuadros', 'cañas:1.4'] },
+    floor: [['vitrina', 3.6, 4.1, 's'], ['cajón', 4.3, 5.6, 'w']],
+    show: 'country', wood: WALNUT, tone: 0x6a4a2a, clad: 'stone',
+    look: { wall: 0xd8c8a4, dado: 0x5a3a20, trim: 0x25272a, gloss: 0.45, floor: { kind: 'tiles', size: 0.4, tones: [0x8a7a64, 0x7c6d58] } },
+    front: { joinery: 0x3a2618, glass: 'small', sill: 0.7, clad: { kind: 'stone', color: 0x9a8a70 }, sign: { form: 'iron', board: 0x2c2018, trim: 0x25272a, ink: '#e8cf94', font: 'serif' } },
   },
 ];

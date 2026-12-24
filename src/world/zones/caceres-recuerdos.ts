@@ -204,4 +204,30 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[1, 'Lo siento, está completo. Para usted.'], [0, 'El debate, dentro. Y con educación.']],
     gift: [0, 'Ha sobrado presupuesto de actas. No se lo diga a nadie.', 15],
   },
+  lluvia: {
+    events: { linterna: { good: [2, 'Las pilas siguen vivas. Yo también. Gracias.'], bad: [2, '«Detrás de ti», ¿eh? Llevo tres noches durmiendo con la luz dada.'], missed: [0, 'La otra noche nos quedamos a oscuras. Se vio de maravilla.'] } },
+    friend: [[0, 'Ven, que te he guardado Saturno.'], [1, '¡Hoy hay bocadillo de los buenos!']],
+    foe: [[0, 'Usted trae nubes.'], [2, 'Con ese no me quedo yo a oscuras.']],
+    gift: [0, 'Vendí el telescopio viejo. Esto te toca, por el ojo.', 14],
+  },
+  huertas: {
+    events: { gallina: { good: [0, 'La gallina te busca. Creo que le gustas.'], lost: [0, 'Media hoja se comió. La buena. Aún me acuerdo.'], bad: [0, 'Usted es el de la naturaleza sabia. Pues mire mi calabaza.'], missed: [2, 'Le tocó correr a un servidor. Con el bastón.'] } },
+    work: { good: [1, 'Desde que regaste, crece hasta la de Eufemia. No sé si darte las gracias.'], lost: [0, 'El bancal se secó. Y mi confianza.'] },
+    friend: [[0, '¡Ya está aquí mi jurado!'], [1, 'Pasa, pero sin pisar.']],
+    foe: [[0, 'A ese, ni una lechuga.'], [2, 'Yo me voy a ver los patos.']],
+    gift: [0, 'Gané la feria. Con tu riego. La mitad es tuya; la calabaza, no.', 16],
+  },
+  ensayo: {
+    events: { partitura: { good: [2, 'La página cuatro va plastificada. En tu honor.'], bad: [0, 'Vaya, el que nos prefiere cortos.'], missed: [0, 'El otro día tocamos sin la cuatro. Nadie lo notó. Es lo triste.'] } },
+    friend: [[0, 'Llegas a tiempo. Compás uno.'], [1, '¡El cuarto hombre!']],
+    foe: [[0, 'Silencio, que hay público difícil.'], [1, 'A ese le dedico yo la desafinada.']],
+    gift: [0, 'Nos pagaron un bolo. Somos cuatro a repartir, contándote a ti y no a Damián.', 15],
+  },
+  verbena: {
+    events: { guirnalda: { good: [1, 'Sigue encendida. No la mires mucho, por si acaso.'], lost: [2, 'Las velas de cumpleaños dieron el apaño. Cumplimos todos ciento doce.'], bad: [1, 'El que quería un electricista. Pues aquí me tienes.'], missed: [0, 'Aquella noche cenamos a tientas. Alguien se comió una servilleta.'] } },
+    work: { good: [0, 'Tu silla tiene ya tu nombre. A lápiz.'] },
+    friend: [[0, '¡Abrid sitio, que viene el nuestro!'], [2, '¡Con cebolla, como a ti te gusta!']],
+    foe: [[0, 'Hoy está completo. Para algunos.'], [2, 'Ese dijo que sin cebolla. Seguro.']],
+    gift: [0, 'Ha sobrado del bote. No lo digas muy alto, que está el tesorero.', 15],
+  },
 };

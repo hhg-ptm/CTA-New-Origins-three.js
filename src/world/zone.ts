@@ -68,6 +68,7 @@ export interface ZoneDef {
   stripes?: readonly (readonly [number, number, number, number])[];
   courts?: readonly CourtDef[];
   pools?: readonly PoolDef[];
+  streams?: readonly StreamDef[];
   decks?: readonly DeckDef[];
   railway?: RailwayDef;
   canopies?: readonly CanopyDef[];
@@ -189,6 +190,12 @@ export interface CanopyDef {
 }
 
 /** Lámina de agua: piscina, fuente con surtidores o estanque. */
+/** Arroyo: ancho del agua y, de tres en tres, x, z y cota. El cauce ya viene hundido en el terreno. */
+export interface StreamDef {
+  wide: number;
+  line: readonly number[];
+}
+
 export interface PoolDef {
   kind: 'piscina' | 'fuente' | 'estanque';
   poly: readonly Vec2[];
@@ -233,7 +240,7 @@ export interface LampDef extends Vec2 {
 export type TreeKind = 'orange' | 'cypress' | 'plane' | 'palm' | 'olive' | 'sophora' | 'privet' | 'plum' | 'cedar' | 'pine' | 'holm' | 'fanpalm';
 
 /** Arbustos y flores: bola recortada, mata, adelfa, lavanda, rosal, flores de temporada y retama. */
-export type ShrubKind = 'ball' | 'bush' | 'oleander' | 'lavender' | 'roses' | 'flowers' | 'broom';
+export type ShrubKind = 'ball' | 'bush' | 'oleander' | 'lavender' | 'roses' | 'flowers' | 'broom' | 'rock';
 
 export interface ShrubDef extends Vec2 {
   kind: ShrubKind;

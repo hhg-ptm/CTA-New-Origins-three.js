@@ -25,6 +25,8 @@ ortográfica) ya no existe.
       visto bueno.**
    5. Sur (Antonio Hurtado, Alemania, El Rodeo, Ciudad Deportiva, hospital San Pedro, estación, Palacio de Congresos y avenida de la
       Hispanidad): **hecho, pendiente de su visto bueno.**
+   6. Este (San Marquino, Tenerías, Vadillo, Fuente Concejo, San Francisco, Huerta del Conde, Espíritu Santo, Ribera del Marco y Ronda
+      Sureste): **hecho, pendiente de su visto bueno.**
    6. Este (San Francisco, Ribera del Marco, Fuente Concejo) y, más tarde, las cocheras de Vectalia.
 6. Misión corta.
 
@@ -49,8 +51,14 @@ ortográfica) ya no existe.
 
 ### Ciudad
 
-- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París y el sur hasta la Hispanidad,
-  sin cortes: 5720 edificios y 3320 tramos de carril.
+- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
+  y el este hasta la Ronda Sureste, sin cortes: 6206 edificios y 4050 tramos de carril.
+- Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
+  desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
+  anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
+- Este a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 23,5 en seis sitios. **Pendiente:** en ocho zonas de
+  tráfico salieron dos toques leves, sin atasco: en la curva de la calle Concordia (956, −480) y en la cola del borde del mapa, fuera de
+  lo pisable (1237, −173). En otra pasada, uno en el cruce del Espíritu Santo (957, 1057). Capturas en `docs/evidence/este/`.
 - Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
   descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
   `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.
@@ -321,7 +329,7 @@ ortográfica) ya no existe.
   La Madrila (plaza de Bruselas), yoga, pedida de mano y observadores de aves (parque del Príncipe) y arroz vecinal (Unión Europea). Salen en el mapa, en *Gente y sucesos*, con sus horas.
 - Se habla con `F` y se contesta con `1`–`4` o el ratón. Hay encargos con marca en el suelo, preguntas sobre Cáceres, regalos que se
   llevan de un rincón a otro (manta, queso) y 30 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
-- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` y `caceres-rincones-oeste.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
+- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` `caceres-rincones-oeste.ts`, `-sur.ts` y `-este.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
   `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
 - No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
   y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.

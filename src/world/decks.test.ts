@@ -42,12 +42,30 @@ describe('puentes', () => {
   });
 
   it('se pasa por encima y por debajo, y a cada cual le toca su suelo', () => {
-    for (const d of decks) {
+    // Las pasarelas del arroyo van a un palmo del agua: por debajo no pasa nadie.
+    for (const d of decks.filter((o) => !o.name.startsWith('senda-'))) {
       const { x, z, y } = middle(d);
       const street = world.terrain.heightAt(x, z);
       expect(y - street, d.name).toBeGreaterThan(3.4);
       expect(from(y, () => world.groundAt(x, z)), d.name).toBeCloseTo(y, 1);
       expect(from(street, () => world.groundAt(x, z)), d.name).toBeCloseTo(street, 1);
+    }
+  });
+
+  it('las pasarelas del arroyo se cruzan sin escalón', () => {
+    const low = decks.filter((o) => o.name.startsWith('senda-'));
+    expect(low.length).toBeGreaterThan(3);
+    for (const d of low) {
+      const [a, b] = [d.slabs[0]!.a, d.slabs.at(-1)!.b];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      let before: number | null = null;
+      for (let s = -4; s <= len + 4; s += 0.2) {
+        const [x, z] = [a.x + ((b.x - a.x) * s) / len, a.z + ((b.z - a.z) * s) / len];
+        world.updateChunks(x, z);
+        const y: number = from(before ?? world.terrain.heightAt(x, z), () => world.groundAt(x, z));
+        if (before !== null) expect(Math.abs(y - before), `${d.name} a ${s.toFixed(1)} m de ${len.toFixed(1)}`).toBeLessThan(0.36);
+        before = y;
+      }
     }
   });
 
