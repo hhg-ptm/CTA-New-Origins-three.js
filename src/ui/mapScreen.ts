@@ -123,6 +123,11 @@ export class MapScreen {
     return !this.root.hidden;
   }
 
+  /** Nombre del destino marcado. */
+  get goal(): string | null {
+    return this.target && this.hooks.now().target ? this.target.name : null;
+  }
+
   /** Para el juego desde que se pide hasta que empieza a cerrarse. */
   get pausing(): boolean {
     return this.open && this.opening;

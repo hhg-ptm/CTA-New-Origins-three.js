@@ -173,6 +173,13 @@ interface Till {
   barred: number;
 }
 
+/** Alguien que ya se ha presentado al jugador, y dónde está si anda por la calle. */
+export interface Acquaintance {
+  who: number;
+  grudge: number;
+  agent: NpcAgent | null;
+}
+
 export interface Mind {
   /** Ánimo que le pone un suceso mientras participa en él. */
   feels?: Mood | undefined;
@@ -725,6 +732,29 @@ export class Crowd {
       case 'follow': return mate?.met ? `de paseo con ${mate.person.name}` : 'de paseo, en compañía';
       default: return a.dog !== undefined && m.life.dog ? `paseando a ${m.life.dog}` : a.bag ? 'con la compra' : m.traits.jogger ? 'corriendo' : 'dando un paseo';
     }
+  }
+
+  /** Gente que se ha presentado al jugador: la que anda por la calle y la que se recuerda. */
+  acquaintances(): Acquaintance[] {
+    const out = new Map<number, Acquaintance>();
+    for (const [who, { met, grudge }] of this.memories) if (met) out.set(who, { who, grudge, agent: null });
+    for (const [agent, m] of this.minds) {
+      const who = agent.who ?? agent.id;
+      if (!m.met || m.person.service === 'propio') continue;
+      if (agent.alive) out.set(who, { who, grudge: m.grudge, agent });
+      else out.delete(who);
+    }
+    return [...out.values()];
+  }
+
+  /** Un detalle con alguien, aunque no esté delante. */
+  favour(who: number): void {
+    const m = [...this.minds.values()].find((o) => (o.self.who ?? o.self.id) === who);
+    const kept = m ?? this.memories.get(who);
+    if (!kept) return;
+    kept.rapport += 2;
+    kept.grudge = 0;
+    kept.wronged = false;
   }
 
   /** Nombre de alguien que ya se ha presentado. */

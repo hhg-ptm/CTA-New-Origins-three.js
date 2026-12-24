@@ -3,7 +3,7 @@ export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
   | 'use' | 'rob' | 'greet' | 'ask' | 'provoke'
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
-  | 'map' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
+  | 'phone' | 'map' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
 
 export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Juego';
 
@@ -35,6 +35,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'slot3', label: 'Arma 3', group: 'Armas', code: 'Digit3' },
   { id: 'slot4', label: 'Arma 4', group: 'Armas', code: 'Digit4' },
   { id: 'holster', label: 'Guardar el arma', group: 'Armas', code: 'Digit0' },
+  { id: 'phone', label: 'Sacar o guardar el móvil', group: 'Juego', code: 'KeyQ' },
   { id: 'map', label: 'Abrir el mapa', group: 'Juego', code: 'KeyM' },
   { id: 'sound', label: 'Quitar o poner el sonido', group: 'Juego', code: 'KeyN' },
   { id: 'debug', label: 'Contador de rendimiento', group: 'Juego', code: 'F3' },
@@ -74,6 +75,11 @@ export class Bindings {
       }
       // Teclas guardadas antes de que existiera el mapa: la M era el sonido.
       if (!('map' in saved) && saved.sound === 'KeyM') this.codes.set('sound', 'KeyN');
+      // Y de antes del móvil: si su tecla ya tiene dueño, coge una libre.
+      if (!('phone' in saved)) {
+        const taken = new Set([...this.codes].filter(([a]) => a !== 'phone').map(([, c]) => c));
+        this.codes.set('phone', ['KeyQ', 'KeyE', 'KeyJ', 'KeyK', 'KeyL'].find((c) => !taken.has(c)) ?? 'KeyQ');
+      }
       // Guardadas a mano o de otra versión: nunca dos acciones en la misma tecla.
       if (new Set(this.codes.values()).size < ACTIONS.length) this.reset(false);
     } catch {

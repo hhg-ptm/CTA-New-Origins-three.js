@@ -2,6 +2,10 @@ import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
 import { loadModel } from './render/model';
 import './style.css';
+import './ui/phone.css';
+import { Phone } from './ui/phone';
+import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
+import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
@@ -36,7 +40,7 @@ import { NpcManager, type NpcAgent } from './game/npc';
 import { PoliceForce, type Suspect } from './game/police';
 import { Bubbles, type Speaker } from './game/bubbles';
 import { Crowd, type Presence } from './game/mind';
-import type { Traits } from './game/persona';
+import { personOf, type Traits } from './game/persona';
 import { findPlaces, surveyPlaces, type Places } from './game/places';
 import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
@@ -46,7 +50,8 @@ import { policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
 import { Traffic, type PlayerBody } from './game/traffic';
 import { Bus, Buses } from './game/buses';
-import { FARE } from './game/timetable';
+import { FARE, inService } from './game/timetable';
+import { wait } from './game/stopTalk';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
@@ -81,8 +86,8 @@ import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/w
 import type { Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
-import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, STREET_KINDS, type CarKind } from './game/carModels';
-import { lifeOf } from './game/life';
+import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind } from './game/carModels';
+import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
 import type { SavedCorners } from './game/cornerMemory';
@@ -110,7 +115,7 @@ import { BAY_REACH } from './world/premises';
 import { Profiler, type Profile } from './render/profiler';
 import { ShopLife } from './game/shopLife';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
-import { ShopUi, type Offer, type Stat } from './ui/shop';
+import { ShopUi, type Offer, type ShopTab, type Stat } from './ui/shop';
 import { Thumbs } from './ui/thumbs';
 import { LockUi } from './ui/lockpick';
 import { WeaponWheel, type WheelItem } from './ui/wheel';
@@ -501,7 +506,7 @@ function takeBus(bus: Bus): void {
     notify('Va lleno.', 1800);
     return;
   }
-  wallet.spend(FARE);
+  pay(FARE, `Autobús ${bus.line.ref}`);
   reload = null;
   player.hold.cancelReload();
   myBus = bus;
@@ -1526,7 +1531,7 @@ function updateHealth(dt: number): void {
     downFor += dt;
     if (downFor > 3.4) {
       const fee = Math.min(wallet.balance, HOSPITAL_FEE);
-      wallet.spend(fee);
+      pay(fee, 'Hospital');
       freshStart();
       notify(`Te han atendido en el hospital: ${fee} €.`, 4500);
     }
@@ -1534,7 +1539,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = fade.toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark).toFixed(2);
 }
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
@@ -1567,7 +1572,7 @@ function arrestPlayer(): void {
   arsenal.prune(inventory);
   syncEquippedWeapon();
   const fine = Math.min(wallet.balance, 25);
-  wallet.spend(fine);
+  pay(fine, 'Multa');
   freshStart();
   sound.play('cuffs', null, { gain: 0.6 });
   notify(
@@ -2096,7 +2101,7 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
     tabs: dealerTabs({
       sales: salesOf(dealer),
       own: () => ownCars,
-      full: () => (ownCars.length > deliveries.length ? 'No te caben más vehículos' : freeBay() ? null : 'No hay hueco para entregarlo'),
+      full: () => (roomForMore() ?? (freeBay() ? null : 'No hay hueco para entregarlo')),
       image: (id) => thumbs.get(id),
       preview(sale) {
         restore();
@@ -2117,15 +2122,18 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
         const bay = freeBay();
         if (bay) deliver(sale, bay);
       },
-      takeBack({ car }) {
-        ownCars = ownCars.filter((o) => o.car !== car);
-        if (vehicle === car) vehicle = homeCar;
-        cares.delete(car);
-        car.dispose();
-        countFleet();
-      },
+      takeBack: takeBackCar,
     }, wallet),
   }, pick);
+}
+
+/** Coche vendido: desaparece de la calle. */
+function takeBackCar({ car }: { car: Vehicle }): void {
+  ownCars = ownCars.filter((o) => o.car !== car);
+  if (vehicle === car) vehicle = homeCar;
+  cares.delete(car);
+  car.dispose();
+  countFleet();
 }
 
 /** Coche recién comprado, aparcado en una plaza de entrega. */
@@ -2731,6 +2739,309 @@ function boardCar(car: Vehicle): void {
   ride = rideFrom(car, door, 'walk');
 }
 
+// ------------------------------------------------------------------- móvil
+
+const errands = new Errands();
+const ledger = new Ledger();
+wallet.onMove = (amount) => ledger.note(wallet.concept || shopUi.name || (amount > 0 ? 'Ingreso en efectivo' : 'Pago'), amount, cycle.label, performance.now() / 1000);
+/** Paga algo dejando dicho qué es. */
+function pay(amount: number, concept: string): boolean {
+  wallet.concept = concept;
+  const done = wallet.spend(amount);
+  wallet.concept = '';
+  return done;
+}
+
+const streetOf = (at: { x: number; z: number }): string => cityMap.streetAt(at.x, at.z) ?? 'Cáceres';
+
+/** Hueco de aparcamiento libre cerca del jugador, mejor si no se ve aparecer nada en él. */
+function dropBay(): Bay | null {
+  const { x, z } = player.position;
+  const away = (b: { x: number; z: number }): number => Math.hypot(b.x - x, b.z - z);
+  const near = world.zone.parking.filter((b) => away(b) > 9 && !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4.6)).sort((a, b) => away(a) - away(b));
+  if (near[0] && away(near[0]) < 160) return near.filter((b) => away(b) < 160).find((b) => unseen(b.x, b.z)) ?? near[0];
+  // En las calles peatonales no hay plazas: se deja a un lado, en un sitio ancho por el que se pase andando.
+  const clear = (x2: number, z2: number): boolean => !noRoom(x2, z2) && !strollWorld.collide(x2, z2, 2.4, 0) && !isRoad(world.surfaceAt(x2, z2)) && Math.abs(world.groundAt(x2, z2) - world.groundAt(x, z)) < 4
+    && ![...fleet, ...npcs.agents.filter((a) => a.active)].some((o) => Math.hypot(o.x - x2, o.z - z2) < 4.6);
+  let shown: Bay | null = null;
+  for (let r = 12; r <= 72; r += 6) for (let i = 0; i < 16; i += 1) {
+    const turn = (i / 16) * Math.PI * 2 + r;
+    const at = { x: x + Math.cos(turn) * r, z: z + Math.sin(turn) * r, heading: turn };
+    if (!clear(at.x, at.z)) continue;
+    const path = wayfinder.nearestWalk(at);
+    if (Math.hypot(path.x - at.x, path.z - at.z) > 9) continue;
+    if (unseen(at.x, at.z)) return at;
+    shown ??= at;
+  }
+  return shown ?? near[0] ?? null;
+}
+
+/** Coches y motos que se han pedido y aún no han llegado. */
+let onTheWay = 0;
+const roomForMore = (): string | null => (ownCars.length + onTheWay >= GARAGE_MAX ? 'No te caben más vehículos' : null);
+
+function orderCar(sale: CarOnSale): void {
+  onTheWay += 1;
+  const arrive = (): void => {
+    const bay = dropBay();
+    if (!bay) {
+      errands.after(5, arrive);
+      return;
+    }
+    onTheWay -= 1;
+    deliver(sale, bay);
+    mapScreen.aim(bay, sale.name);
+    apps.receive('Al Volante', `${sale.name}: aparcado en ${streetOf(bay)}. Llaves puestas y depósito lleno. Te lo hemos marcado en el mapa.`);
+  };
+  errands.after(12, arrive);
+}
+
+/** El mecánico acerca uno de los vehículos propios. */
+const towing = new Set<Vehicle>();
+function bringOwn(index: number): string {
+  const own = ownCars[index];
+  if (!own) return 'Ese ya no está.';
+  const { car, name } = own;
+  if (car.occupied || car.boarding) return 'Vas subido en él.';
+  if (towing.has(car)) return 'Ya está de camino.';
+  const broken = car.wrecked || car.fuse >= 0;
+  if (!pay(TOW_FEE + (broken ? FIX_FEE : 0), `Mecánico · ${name}`)) return 'No te llega.';
+  towing.add(car);
+  const arrive = (): void => {
+    const bay = dropBay();
+    if (!bay && !car.occupied) {
+      errands.after(5, arrive);
+      return;
+    }
+    towing.delete(car);
+    // Se lo ha llevado él mientras tanto.
+    if (!bay || car.occupied || !ownCars.some((o) => o.car === car)) return;
+    if (broken) newCar(own);
+    Object.assign(car, { x: bay.x, z: bay.z, heading: bay.heading, speed: 0 });
+    car.settle(world);
+    countFleet();
+    shade.refresh();
+    mapScreen.aim(bay, name);
+    apps.receive('Fermín, el mecánico', `Tienes ${name} en ${streetOf(bay)}. ${broken ? 'Ha costado, pero anda.' : 'No le he tocado la radio.'}`);
+  };
+  errands.after(9, arrive);
+  return 'Fermín va para allá.';
+}
+
+/** Carrera de taxi: espera, funde a negro, monta el barrio de destino y aparece allí. */
+let cab: { to: { x: number; z: number }; name: string; fare: number; metres: number; t: number; stage: 'wait' | 'out' | 'in' } | null = null;
+let cabDark = 0;
+const cabMetres = (to: { x: number; z: number }): number => Math.hypot(to.x - player.position.x, to.z - player.position.z) * 1.3;
+
+function callCab(to: { x: number; z: number }, name: string): string {
+  if (cab) return 'Ya hay un taxi de camino.';
+  if (crime.wantedLevel >= 2) return 'Con la policía detrás no te cogen.';
+  if (vehicle.occupied || myBus) return 'Bájate primero.';
+  if (creative.flying || player.floor > 0 || world.contains(player.position.x, player.position.z)) return 'Espera al taxi en la calle.';
+  const metres = cabMetres(to);
+  if (metres < 60) return 'Está ahí mismo. Andando llegas antes.';
+  const fare = taxiFare(metres, cycle.hour);
+  if (!wallet.canAfford(fare)) return 'No te llega para la carrera.';
+  cab = { to, name, fare, metres, t: 0, stage: 'wait' };
+  return `Taxi a ${name}: ${fare} €. Llega enseguida.`;
+}
+
+function updateCab(dt: number): void {
+  if (!cab) return;
+  cab.t += dt;
+  if (cab.stage !== 'in' && (downFor >= 0 || vehicle.occupied || ride || myBus || crime.wantedLevel >= 2)) {
+    cab = null;
+    cabDark = 0;
+    notify('El taxi se ha ido sin ti.', 2600);
+    return;
+  }
+  if (cab.stage === 'wait') {
+    if (cab.t < 5) return;
+    phone.close();
+    sound.play('doorShut', null, { gain: 0.5 });
+    Object.assign(cab, { stage: 'out', t: 0 });
+  } else if (cab.stage === 'out') {
+    cabDark = Math.min(1, cab.t / 0.7);
+    if (cabDark < 1) return;
+    const { to } = cab;
+    if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && cab.t < 5) return;
+    if (appear(to)) {
+      pay(cab.fare, `Taxi a ${cab.name}`);
+      cycle.hour = (cycle.hour + (cab.metres / 1000) * 0.06) % 24;
+      notify(`${cab.name}. ${cab.fare} € la carrera.`, 3000);
+    } else notify('«Por ahí no se puede parar.»', 2600);
+    sound.play('doorOpen', null, { gain: 0.5 });
+    Object.assign(cab, { stage: 'in', t: 0 });
+  } else {
+    cabDark = Math.max(0, 1 - (cab.t - 0.25) / 0.7);
+    if (cabDark === 0) cab = null;
+  }
+}
+
+/** Comida que llega al rato, estés donde estés. */
+function mealOffer(good: Good): Offer {
+  const { blocked: _blocked, ...offer } = goodOffer(good);
+  return {
+    ...offer, verb: 'Pedir', text: `${good.text} En la mano en un cuarto de minuto.`,
+    ...(wallet.canAfford(good.price) ? {} : { blocked: 'No te llega' }),
+    run() {
+      wallet.spend(good.price);
+      errands.after(14, () => {
+        if (downFor >= 0) return;
+        health = Math.min(MAX_HEALTH, health + good.heal);
+        apps.receive('Ñam a domicilio', `${good.name}: entregado. Que aproveche.`);
+      });
+      return 'Pedido hecho. Va para allá.';
+    },
+  };
+}
+
+const LUXURY = 44_000;
+const carShelf = (title: string, fits: (s: CarOnSale) => boolean): ShopTab => {
+  const [tab] = dealerTabs({ sales: CARS_ON_SALE.filter(fits), own: () => ownCars, full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar, takeBack() {} }, wallet);
+  return { title, empty: '', offers: () => tab!.offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
+};
+const usedCars = dealerTabs({
+  own: () => ownCars.filter(({ car }) => !car.occupied && !car.boarding && !towing.has(car)), full: () => null, image: () => '', preview() {}, deliver() {}, takeBack: takeBackCar,
+}, wallet)[1]!;
+
+let hoaxes = 0;
+/** Vecinos a los que ya se les ha apuntado el número. */
+const numbers = new Set<number>();
+const fullName = (who: number): string => `${personOf(who).name} ${lifeOf(who).surname}`;
+
+/** Lo que cuenta la gente en la red: lo suyo, los corrillos que hay ahora y lo que se ha visto. */
+function gossip(): { who: string; text: string }[] {
+  const crowdNow = [...crowd.minds.values()].filter((m) => m.self.resident && !m.person.service && m.self.alive).slice(0, 14);
+  const voices = crowdNow.map((m) => fullName(m.self.who ?? m.self.id));
+  const events = cityMap.places.filter((p) => p.kind === 'people' && p.away === false).slice(0, 3).map((p) => `${p.name}, ahora mismo en ${streetOf(p)}. Yo que tú me pasaba.`);
+  const scares = newsOf(crime.records, (x, z) => cityMap.streetAt(x, z), 2).map((s) => `¿Alguien sabe algo de esto? «${s.title}».`);
+  const own = crowdNow.map((m) => m.life.hobbyLines[(m.self.who ?? 0) % m.life.hobbyLines.length]!);
+  const texts = [...new Set([...scares, ...events, ...own])].slice(0, 9);
+  return texts.map((text, i) => ({ who: voices[(i * 5 + 3) % Math.max(1, voices.length)] ?? 'Corrillo', text }));
+}
+
+const nextBus = (stop: number): string => {
+  if (!inService(cycle.hour)) return 'Servicio terminado hasta mañana.';
+  const news = buses.news(stop);
+  return news.next ? wait(news) : 'Ninguno a la vista.';
+};
+
+let phonePose: 'phone' | 'call' | 'film' = 'phone';
+const apps = new PhoneApps({
+  hour: () => cycle.hour, clock: () => cycle.label, money: () => wallet.balance, stars: () => crime.wantedLevel, health: () => health,
+  me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf,
+  friends: () => crowd.acquaintances().map(({ who, grudge, agent }): Friend => ({
+    who, name: fullName(who), about: portrait(who, 1).replace(/^[^,]*, /, ''), sour: grudge > 0.5, doing: agent ? crowd.doing(agent) : null, at: agent ? { x: agent.x, z: agent.z } : null,
+  })).sort((a, b) => a.name.localeCompare(b.name)),
+  gift(friend, euros) {
+    if (!pay(euros, `Para ${friend.name}`)) return false;
+    crowd.favour(friend.who);
+    return true;
+  },
+  cars: () => ownCars.map(({ car, name }): MyCar => ({ name, x: car.x, z: car.z, street: streetOf(car), broken: car.wrecked || car.fuse >= 0, image: thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '') })),
+  bring: bringOwn,
+  shops: {
+    cars: [carShelf('Coches', (s) => !isBike(s.kind) && s.price < LUXURY), carShelf('Lujo', (s) => !isBike(s.kind) && s.price >= LUXURY), carShelf('Motos', (s) => isBike(s.kind))],
+    arms: [{ title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }],
+    clothes: clothesTabs(closet, wallet),
+    food: [{ title: 'Carta', empty: '', offers: () => [...GOODS_ON_SALE.bar, ...GOODS_ON_SALE.store].filter((g) => !g.treat).map(mealOffer) }],
+    used: [usedCars],
+  },
+  undress: () => closet.show(closet.outfit),
+  concept: (text) => { wallet.concept = text; },
+  find: (text) => cityMap.find(text), places: () => cityMap.places,
+  target: () => mapScreen.goal,
+  guide: (at, name) => mapScreen.aim(at, name),
+  unguide: () => { mapScreen.forget(); guide.clear(); },
+  openMap: () => PRESS.map!(),
+  taxi: callCab, taxiPrice: (to) => taxiFare(cabMetres(to), cycle.hour),
+  lawyer() {
+    const fee = lawyerFee(crime.wantedLevel);
+    if (spotted) return '«Con un agente mirándote no puedo hacer nada. Piérdelos de vista y me llamas.»';
+    if (!pay(fee, 'Abogada')) return '«Sin provisión de fondos no muevo un papel.»';
+    crime.heat = 0;
+    force.standDown();
+    return '«Arreglado. No has estado allí y nadie te ha visto. Pórtate bien.»';
+  },
+  doctor() {
+    if (health >= MAX_HEALTH) return '«Por lo que me cuenta está usted como una rosa. Deje la línea libre.»';
+    if (!pay(DOCTOR_FEE, 'Médico')) return '«Vaya al hospital, que ahí no cobran por adelantado.»';
+    errands.after(8, () => {
+      if (downFor >= 0) return;
+      health = MAX_HEALTH;
+      apps.receive('Emergencias', 'Ya está usted atendido. Reposo y nada de carreras.');
+    });
+    return `«Mandamos a alguien. Aguante donde está.» Son ${DOCTOR_FEE} €.`;
+  },
+  surrender: arrestPlayer,
+  hoax() {
+    hoaxes += 1;
+    if (hoaxes < 2) return '«¿Y qué ha pasado exactamente? ¿Nada? No use este número para charlar.»';
+    crime.report('trespass', 1, player.position.x, player.position.z, performance.now() / 1000);
+    force.tip(player.position.x, player.position.z);
+    return '«Otra vez usted. Le mandamos una patrulla para que se ría en persona.»';
+  },
+  stops: () => (world.zone.buses?.stops ?? []).map((s, i) => ({ s, i, metres: Math.hypot(s.x - player.position.x, s.z - player.position.z) })).sort((a, b) => a.metres - b.metres).slice(0, 6)
+    .map(({ s, i, metres }) => ({ name: s.name, at: { x: s.x, z: s.z }, metres, lines: s.lines, next: nextBus(i) })),
+  news: () => newsOf(crime.records, (x, z) => cityMap.streetAt(x, z)),
+  licences: () => registry.list().map((r) => ({ name: WEAPON_CATALOG.find((w) => w.id === r.weaponId)?.name ?? r.weaponId, serial: r.serial })),
+  posts: gossip,
+  pose: (use) => { phonePose = use; },
+  sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),
+  after: (seconds, run) => errands.after(seconds, run),
+  peek: (from, text) => notify(`Mensaje de ${from}: ${text}`, 5200),
+  inbox: new Inbox(), ledger,
+}, localStorage);
+const phone = new Phone(apps.home, {
+  opened() {
+    phonePose = 'phone';
+    arsenal.holster();
+    syncEquippedWeapon();
+  },
+  closed: () => { phonePose = 'phone'; },
+  tap: () => sound.play('tap', null, { gain: 0.15 }),
+});
+apps.phone = phone;
+ui.insertBefore(phone.root, wheel.root);
+errands.after(7, () => apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, tiendas, mapa, banco y lo que haga falta.`));
+
+let numbersIn = 0;
+function updatePhone(dt: number, able: boolean): void {
+  errands.update(dt);
+  updateCab(dt);
+  if (phone.open && (dialogOpen() || !able || ride || player.fallen)) phone.close();
+  if (phone.open && arsenal.equippedId) {
+    arsenal.holster();
+    syncEquippedWeapon();
+  }
+  phone.update(dt, cycle.label);
+  player.handset(phone.open && !vehicle.occupied && !myBus ? phonePose : null);
+  // Quien se presenta da su número al rato.
+  numbersIn -= dt;
+  if (numbersIn > 0) return;
+  numbersIn = 1.5;
+  for (const { who } of crowd.acquaintances()) {
+    if (numbers.has(who)) continue;
+    numbers.add(who);
+    errands.after(6, () => apps.receive(fullName(who), `Soy ${personOf(who).name}, nos acabamos de conocer. Guárdate mi número por si acaso.`));
+  }
+}
+
+/** Lo que ve la cámara del móvil: un recorte del fotograma, con el jugador en medio. */
+const finderAt = new THREE.Vector3();
+function drawFinder(): void {
+  const { finder, zoom } = apps;
+  if (!finder) return;
+  const view = renderer.domElement;
+  finderAt.set(player.position.x, player.position.y + 1, player.position.z).project(activeCamera());
+  const tall = (view.height * 0.8) / zoom;
+  const wide = (tall * finder.width) / finder.height;
+  const x = Math.max(0, Math.min(view.width - wide, (finderAt.x * 0.5 + 0.5) * view.width - wide / 2));
+  const y = Math.max(0, Math.min(view.height - tall, (0.5 - finderAt.y * 0.5) * view.height - tall / 2));
+  finder.getContext('2d')!.drawImage(view, x, y, wide, tall, 0, 0, finder.width, finder.height);
+}
+
 // ------------------------------------------------------------------- input
 
 const keys = new Set<string>();
@@ -2768,8 +3079,13 @@ const PRESS: Partial<Record<Action, () => void>> = {
   slot3: () => selectWeaponSlot(2),
   slot4: () => selectWeaponSlot(3),
   holster: () => selectWeaponSlot(-1),
+  phone() {
+    if (phone.open) phone.close();
+    else if (downFor < 0 && !ride && !player.fallen && !cabDark) phone.show();
+  },
   map() {
     if (downFor >= 0) return;
+    phone.close();
     releaseInput();
     mapScreen.show();
   },
@@ -2787,14 +3103,15 @@ window.addEventListener('keydown', (event) => {
   const action = bindings.actionOf(event.code);
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
   if (action || dialogOpen()) event.preventDefault();
-  if (event.repeat && !shopUi.open) return;
+  if (event.repeat && !shopUi.open && !(phone.open && event.code.startsWith('Arrow'))) return;
   if (menu.open) menu.key(event.code);
   else if (mapScreen.pausing) mapScreen.key(event.code, action === 'map');
   else if (shopUi.open) shopUi.key(event.code);
   else if (wheel.open) {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
-  } else if (crowd.corners.card && event.code === 'Escape') crowd.corners.close();
+  } else if (action !== 'phone' && phone.key(event.code)) event.preventDefault();
+  else if (crowd.corners.card && event.code === 'Escape') crowd.corners.close();
   else if (crowd.corners.card && /^(Digit|Numpad)[1-9]$/.test(event.code)) crowd.corners.answer(Number(event.code.slice(-1)) - 1);
   else if (event.code === 'Escape' && picking) stopPicking();
   else if (event.code === 'Escape') {
@@ -2823,6 +3140,11 @@ renderer.domElement.addEventListener('mousedown', (event) => {
   if (is3d() && !document.pointerLockElement) {
     void renderer.domElement.requestPointerLock();
     return;
+  }
+  // Con el móvil en la mano, el primer clic en la calle lo guarda.
+  if (phone.open && event.button !== 1) {
+    phone.close();
+    if (event.button === 0) return;
   }
   if (event.button === 0) {
     mouse.left = true;
@@ -2854,7 +3176,7 @@ window.addEventListener('blur', () => {
 });
 window.addEventListener('wheel', (event) => {
   if (wheel.open) wheel.next(Math.sign(event.deltaY));
-  if (dialogOpen()) return;
+  if (dialogOpen() || phone.root.contains(event.target as Node)) return;
   if (is3d()) view.zoomBy(event.deltaY);
   else iso.zoomBy(event.deltaY);
 }, { passive: true });
@@ -3012,6 +3334,7 @@ function draw(): void {
   world.cull(activeCamera(), player.position.x, player.position.z);
   renderer.render(scene, activeCamera());
   shade.restore();
+  drawFinder();
   drawing = Math.min(performance.now() - since, 6);
 }
 
@@ -3041,16 +3364,17 @@ function step(dt: number, now: number): void {
   countFleet();
   const onFoot = !vehicle.occupied && !myBus;
   const able = downFor < 0;
+  updatePhone(dt, able);
   const aiming = onFoot && able && !ride && !player.fallen && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   steady = steadied(steady, dt, aiming, suspect.speed);
-  const input = drive ?? {
+  const input = drive ?? (cabDark > 0 ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
-    run: pressed('run') && !player.haul,
+    run: pressed('run') && !player.haul && !phone.open,
     speedScale: aiming ? 0.62 : 1,
-  };
+  });
   if (vehicle.occupied) {
     const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, boost: false, brake: true } : {
       throttle: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
@@ -3378,6 +3702,8 @@ interface CtaApi {
   profile(frames?: number): Promise<Profile>;
   readonly scene: THREE.Scene;
   readonly map: MapScreen;
+  readonly phone: Phone;
+  readonly apps: PhoneApps;
   readonly guide: Guide;
   readonly renderer: THREE.WebGLRenderer;
   advance(steps?: number, dtMs?: number): void;
@@ -3469,6 +3795,8 @@ interface CtaApi {
 
 const api: CtaApi = {
   map: mapScreen,
+  phone,
+  apps,
   guide,
   ready: true,
   scene,

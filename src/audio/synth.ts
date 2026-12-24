@@ -306,6 +306,12 @@ export const RECIPES = {
       out[i]! += (Math.sin(TAU * a) * 0.6 + Math.sin(TAU * b) * 0.45 + breath) * on * (0.45 + 0.55 * trill);
     }
   }),
+  // Móvil: tono de llamada, aviso y pulsación.
+  ring: make(1.1, 0.4, 1, (out) => {
+    for (const [at, hz] of [[0, 659], [0.14, 784], [0.28, 988], [0.42, 784], [0.56, 988], [0.7, 1175]] as const) { tone(out, at, hz, 0.11, 0.6); tone(out, at, hz * 2, 0.05, 0.2); }
+  }),
+  ping: make(0.5, 0.35, 1, (out) => { tone(out, 0, 1047, 0.09, 0.6); tone(out, 0.09, 1568, 0.13, 0.5); }),
+  tap: make(0.06, 0.35, 1, (out, rnd) => burst(out, rnd, { decay: 0.006, gain: 1, from: 2600, kind: 'bp' })),
   cuffs: make(0.7, 0.5, 1.2, (out, rnd) => {
     for (const start of [0, 0.34]) for (let i = 0; i < 6; i += 1) clank(out, rnd, start + i * 0.026, 2300 + i * 60, 0.012, 0.5 + i * 0.1);
   }),

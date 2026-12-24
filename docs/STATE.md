@@ -456,6 +456,18 @@ ortográfica) ya no existe.
   altura no se pone puerta; calle abajo aparece un entresuelo. La ermita de la Paz sigue la foto de Wikimedia Commons: tres arcos
   a nivel sobre gradas y el costado de la escalinata liso.
 
+### Móvil
+
+- `Q` lo saca (`src/ui/phone.ts`: marco, pila de pantallas y teclas; `phoneApps.ts`: aplicaciones; `phoneSites.ts`: webs; `src/game/phone.ts`:
+  mensajes, extracto, tarifas y encargos, con pruebas). El juego no se para: se anda, pero no se corre ni se dispara. Flechas, `Intro` y
+  `Retroceso`, o el ratón.
+- **Llamadas**: taxi (funde a negro y aparece en el destino; no hay un taxi que venga conduciendo), mecánico que acerca los vehículos propios, abogada que quita la
+  búsqueda si ningún agente te ve, 112, buses, comida y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
+  cercana o, en zona peatonal, a un lado; tope de `GARAGE_MAX` contando los del concesionario.
+- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, ropa,
+  comida, armería, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
+- Capturas: `docs/evidence/movil/`.
+
 ### Mapa y rutas
 
 - Minimapa abajo a la izquierda (`src/ui/minimap.ts`): gira con la cámara, se aleja al correr en coche y enseña ruta, comercios, coche
