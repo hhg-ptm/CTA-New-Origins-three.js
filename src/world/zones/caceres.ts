@@ -1,3 +1,4 @@
+import { FLOOR_M } from '../../config';
 import type { FenceDef } from '../fences';
 import type { FixtureDef } from '../fixtures';
 import { planOf } from '../shops';
@@ -134,7 +135,12 @@ const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, no
 /** El bloque en el que está un piso bajo, para pintarlo del mismo color. */
 const hosts = blocks.filter((b) => b.flats?.notch && !b.flats.notch.arcade);
 const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef | undefined => hosts.find((b) => pointInPolygon(h.x0 + h.w / 2, h.z0 + h.d / 2, b.poly));
-const homes: BuildingDef[] = (data.homes ?? []).map((h) => ({ ...h, kind: 'house', floors: 1, doorSide: 'zmax', tint: hostOf(h)?.tint ?? 0xe6d8bd, under: true }));
+/** En las casas de dos alturas la vivienda es la casa entera; en los bloques, solo el piso bajo. */
+const homes: BuildingDef[] = (data.homes ?? []).map((h) => {
+  const host = hostOf(h);
+  const whole = host?.flats?.floors === 2 && host.y1 - h.y > FLOOR_M * 2 + 0.4;
+  return { ...h, kind: 'house', floors: whole ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true };
+});
 const shops: BuildingDef[] = data.shops.map((s) => ({
   ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,
 }));
@@ -248,7 +254,7 @@ const corners = cornersOf(walk);
 const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
 const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
 
-/** Por donde pasa una marcha no hay farola, banco ni tronco en medio. */
+/** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
 const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
 
@@ -320,7 +326,7 @@ export const CACERES: ZoneDef = {
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
   walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
   fences: data.fences ?? [],
-  fixtures: data.fixtures ?? [],
+  fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l)),
   benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
   trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t)),

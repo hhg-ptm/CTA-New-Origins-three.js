@@ -22,6 +22,19 @@ corregido, sin reproducirlo.
 jugando: forzar la cerradura (tres pernos), aviso del testigo y los cuatro muebles. El espejo del baño, que quedaba en el aire al
 cortarse el tabique, ahora se quita con él.
 
+**Último repaso:** a un vecino se lo podía tomar por un mecánico o un vendedor (compartían número) y salía «Hablar con el mecánico» dentro
+de una casa; corregido, y además un tabique por medio ya no deja hablar con el del taller. Las terrazas se vacían cuando llueve, los
+faros se cortan en lo que tienen delante y en las casas puede haber alguien. Todo probado jugando.
+
+**Casas de dos plantas:** al probarlas salieron cuatro fallos que ya estaban.
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| La policía no entraba en muchas casas | La cuadrícula de caminos no pasa por una puerta estrecha en un muro girado: en 6 de las 16 casas probadas se quedaban fuera | prueba y jugando |
+| La patrulla paraba en la calle de atrás | Iba a la calzada más cercana en línea recta y los agentes se quedaban plantados sin camino. Si te perdía de vista dentro de una casa, seguía de largo | prueba y jugando |
+| Los caminos a pie se calculaban varias veces | Por redondeo, cada celda ya mirada parecía mejorar y se repetía. Ahora se miran un 25 % menos y se encuentran más caminos; afecta a todo el que anda | medido |
+| Cuatro casas con la puerta a un patio cerrado | No se podía llegar a ellas desde la calle | prueba |
+
 ## Corregidos
 
 ### Graves
@@ -53,6 +66,8 @@ cortarse el tabique, ahora se quita con él.
 | Coches de exposición de piedra | Los disparos no los dañaban. Ahora sí, es delito y se reparan al abrir la tienda | jugando |
 | Memoria del taller y de las ventas | Cada alerón o neón probado y cada coche vendido dejaban restos | jugando |
 | Volver a robar el mismo coche | Bajarse y subirse contaba como otro robo | código |
+| La policía no subía a las plantas altas | Arriba no te detenían. Ahora suben por la escalera | prueba y jugando |
+| Agentes subiendo y bajando sin parar | El repaso de la población los devolvía a la calle en cada fotograma | jugando |
 
 ### Leves
 
@@ -69,7 +84,6 @@ cortarse el tabique, ahora se quita con él.
 
 | Fallo o límite | Importancia |
 |---|---|
-| La policía no sube a las plantas altas: arriba no te detienen | Media |
 | No se guarda la partida | Media |
 | El menú no se maneja con el teclado, solo con el ratón | Baja |
 | Con una tienda o el menú abiertos no funcionan F5 ni F12 | Baja |

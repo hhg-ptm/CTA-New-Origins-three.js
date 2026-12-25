@@ -8,6 +8,8 @@ vi.mock('../render/textures', async () => {
 import { PathGrid } from '../core/path';
 import { Materials } from '../render/materials';
 import { PLANS, slotsOf } from '../world/gatherings';
+import { localToWorld } from '../world/building';
+import { isShop } from '../world/shops';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
 import { Crowd, type Garage, type Incident, type Presence } from './mind';
@@ -91,6 +93,40 @@ describe('Lejos del jugador no queda nadie', () => {
     crowd.populate(PROTOTIPO.population, { ...p, x: 0, z: 14 }, 1);
     expect(residents(npcs).length).toBeGreaterThan(20);
     for (const a of residents(npcs)) expect(Math.hypot(a.x, a.z - 14)).toBeLessThan(78);
+  });
+});
+
+describe('Lluvia y vecinos en casa', () => {
+  it('cuando llueve se levantan de la terraza y nadie vuelve hasta que escampa', () => {
+    const { crowd, run, folk } = street(5, PROTOTIPO.gatherings.filter((g) => g.kind === 'terraza'));
+    const [party] = crowd.parties;
+    crowd.convene(party!, 3, folk.filter((a) => a.resident).map((a) => crowd.mind(a)).filter((m) => !m.person.service && !m.party));
+    run(2);
+    expect(party!.size).toBeGreaterThan(1);
+    crowd.raining = true;
+    run(9);
+    expect(crowd.parties.every((q) => q.size === 0)).toBe(true);
+    run(25, () => expect(crowd.parties.every((q) => q.size === 0)).toBe(true));
+  });
+
+  it('en su casa sigue a lo suyo hasta que ve al intruso; el tranquilo huye y llama, el bravo se encara', () => {
+    for (const brave of [0.1, 0.9]) {
+      const { crowd, p, run, only } = street();
+      const home = world.buildings.find((b) => !isShop(b.def.kind))!;
+      home.load();
+      const at = localToWorld(home.def, home.def.x0 + home.def.w / 2, home.def.z0 + home.def.d / 2);
+      const free = grid.refuge(at)!;
+      const a = crowd.lodge(p, { at: free, front: free, face: 0, seated: false, asleep: false });
+      Object.assign(crowd.mind(a).traits, { brave, temper: brave, elder: false });
+      only(a);
+      run(5);
+      expect(crowd.mind(a).act).toBe('lodge');
+      Object.assign(p, { x: a.x + 0.9, z: a.z });
+      crowd.startle(a, p);
+      expect(crowd.mind(a).act).toBe(brave > 0.5 ? 'confront' : 'flee');
+      expect(crowd.mind(a).mustCall).toBe(true);
+      expect(crowd.mind(a).lodging).toBeNull();
+    }
   });
 });
 

@@ -33,6 +33,8 @@ export interface PatrolHooks {
   away?(x: number, z: number): boolean;
   /** ¿Cabe un coche en línea recta de un punto a otro? */
   open?(from: Vec2, to: Vec2): boolean;
+  /** Punto de la calzada desde el que se llega andando a un sitio, si se sabe. */
+  landing?(goal: Vec2): Vec2 | null;
   /** Han cortado una calle. */
   blocked?(car: Vehicle): void;
 }
@@ -314,18 +316,19 @@ export class Patrols {
     }
     // Perdido, cada coche peina una calle distinta de los alrededores.
     const roam = now.unseen > 6;
+    const stop = roam || now.fleeing ? null : this.hooks.landing?.(goal) ?? null;
     unit.look -= dt;
     if (unit.look <= 0) {
       unit.look = roam ? 7 : 0.6;
       const angle = t.unit * 2.1 + now.unseen * 0.3;
       const wide = Math.min(70, 15 + now.unseen);
       unit.spot = nearestOnRoad(this.net, roam ? { x: goal.x + Math.sin(angle) * wide, z: goal.z + Math.cos(angle) * wide }
-        : now.fleeing ? { x: goal.x + this.vel.x * Math.min(2.5, far / 12), z: goal.z + this.vel.z * Math.min(2.5, far / 12) } : goal);
+        : now.fleeing ? { x: goal.x + this.vel.x * Math.min(2.5, far / 12), z: goal.z + this.vel.z * Math.min(2.5, far / 12) } : stop ?? goal);
       t.route.head(unit.spot);
     }
     const spot = unit.spot ?? goal;
-    // En marcha se le sigue; a pie o parado, se detiene junto a él.
-    const there = far < REACH || Math.hypot(spot.x - car.x, spot.z - car.z) < 3.5;
+    // En marcha se le sigue; a pie o parado, se detiene junto a él. Una vez pisado el freno no lo suelta por pasarse unos metros.
+    const there = (far < REACH && !stop) || Math.hypot(spot.x - car.x, spot.z - car.z) < (stop ? (t.halt ? 14 : 7) : 3.5);
     const jammed = t.wait > 5 && far < 30;
     const crewed = outside.length === 0 || far < 30;
     t.halt = !now.fleeing && !(roam && far > 12) && crewed && (there || jammed);

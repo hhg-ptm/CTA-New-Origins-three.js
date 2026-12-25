@@ -13,7 +13,7 @@ ortográfica) ya no existe.
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
 3. Resto del prototipo con ese estilo: clima, muebles, viento. **Hecho, pendiente de su visto bueno.**
-4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
+4. Funciones: saltar vallas, hecho. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
@@ -38,6 +38,7 @@ ortográfica) ya no existe.
       de su visto bueno.**
    13. Más tarde, el polígono Ganadero y el recinto ferial.
 6. Misión corta.
+7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
 
@@ -128,7 +129,12 @@ ortográfica) ya no existe.
     pretil y barandilla en Fuente Rocha y Concepción Arenal; valla en toda la mediana de Alemania. Se declaran en `tools/repaso.mjs`
     (`BORDES`, `MUROS`, `LADRILLO`, `ALBERO`, `ADELFAS`, `QUITAMIEDOS`, `SIN_ACERA`, `UN_CARRIL`). A 1920 × 1080: 60 FPS de mediana en
     seis sitios y p99 de 24 a 32 ms.
-  - **Sin hacer:** pérgolas de la explanada de Amapola, bolardos de Concepción Arenal y paneles de curva de Fuente Rocha.
+  - Bolardos del mirador de Concepción Arenal y paneles de curva de Fuente Rocha (`BOLARDOS` y `PANELES` en `tools/repaso.mjs`): vistos desde
+    la calle, con la posición sacada a ojo de esa vista. Las pérgolas apuntadas en Amapola no están: ni la foto aérea ni las vistas de Amapola
+    y Dalia las enseñan. Lo que hay entre los bloques son cuatro suelos de goma con juegos
+    (`GOMAS`), medidos en la foto aérea. **Sin comprobar:** qué juego tiene cada uno.
+  - Juegos en los 63 parques infantiles de OpenStreetMap (`playgrounds` en `tools/mobiliario.mjs`). El recinto es real; qué juegos hay y cómo
+    están puestos **no consta**: se reparten según el tamaño.
   - Comprobado: 86 edificios, con los 40 mayores, paran al jugador. A 1920 × 1080, con el servidor de desarrollo: 60 FPS de mediana en siete
     sitios y p99 de 22 a 31 ms. Capturas en `docs/evidence/pie-de-calle/`.
 - Las pruebas leen `caceres.json` del disco (`readMap` en `vite.config.ts`): pasado por el empaquetador, Vitest no puede con su tamaño.
@@ -204,12 +210,14 @@ ortográfica) ya no existe.
   `__cta.sky(null)` lo suelta; en el modo creativo hay botones.
 - `src/render/wetness.ts` guarda los valores que comparten los materiales: suelo mojado, charcos con el cielo, ondas de las gotas y
   tejas y muros oscurecidos. La lluvia (`src/render/rain.ts`) y las hojas sueltas son dos llamadas de dibujo.
-- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa.
+- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa. Las terrazas, los corros y los
+  bancos se vacían en unos segundos y nadie vuelve hasta que escampa; solo siguen las visitas guiadas.
 - `src/render/headlights.ts`: haz de los faros, una sola llamada para todos los coches y ninguna luz real. `shineOn` pasa los
   seis coches más cercanos al material de todo lo que está de pie: personas, coches y paredes se iluminan delante del morro. Faros y pilotos se
-  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan.
+  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan. La luz se corta en el coche o la pared que tenga
+  delante (`BeamStops`), con su sombra detrás; un poste no la corta.
 - En mojado (`road.wet`, en `vehicle.ts`) todos los vehículos pierden un 30 % de agarre y de freno, y un 12 % de tracción; el tráfico
-  baja un 15 % la velocidad.
+  baja un 15 % la velocidad. Medido en el juego a 25 km/h: 2,7 m de frenada en seco y 3,8 m en mojado.
 
 ### Lo que cuelga de las fachadas
 
@@ -334,6 +342,8 @@ ortográfica) ya no existe.
 
 ### Armas y conducción
 
+- `Espacio` salta. Delante de una valla baja, un banco o un pretil, lo pasa por encima apoyando la mano (`src/core/leap.ts`). El cuerpo se
+  inclina al arrancar y al frenar, y las rodillas ceden al caer.
 - Seis armas modeladas por código (`src/game/weaponView.ts`), con piezas móviles.
 - El arma se coloca primero y las manos van a ella por cinemática inversa
   (`src/game/hold.ts`): bajada, apuntar, retroceso, recarga y golpes.
@@ -437,8 +447,17 @@ ortográfica) ya no existe.
 - Viviendas: 61 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
   Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
   En armario, mesilla, escritorio y cocina se puede registrar con `F` (`src/game/loot.ts`): 2,6 s quieto, a veces no hay nada, y cada
-  mueble se rellena al cabo de un día de juego. Llevarse dinero es un delito si alguien lo ve.
-  Por dentro son inventados. Antes solo había casas en la zona de pruebas, así que en Cáceres la ganzúa no servía de nada.
+  mueble se rellena al cabo de un día de juego. Llevarse algo es un delito si alguien lo ve.
+  Cuatro de cada diez hallazgos son objetos (reloj, joyero, cubertería…): los compra Casimiro, en la agenda del móvil, por el 60 % de su
+  valor. Si te detienen, te los quitan.
+- A veces hay alguien en casa (`someoneHome`): casi siempre de noche, menos por la mañana. Al ponerse con la cerradura se oye si hay
+  gente. El vecino está en el sofá o en la cocina (acto `lodge` en `mind.ts`); si ve al intruso, el de carácter lo echa y puede llegar a las
+  manos, y el resto huye y llama a la policía. De madrugada duerme tumbado en su cama: solo lo despiertan las carreras, acercarse
+  demasiado o el ruido de revolver cajones.
+- Donde el edificio tiene dos plantas, la casa también: abajo salón, cocina, baño y despacho con la escalera; arriba, los dormitorios. La
+  fachada del bloque no cambia. A quien se despierta arriba se lo ve bajar la escalera y salir a la calle.
+- Las puertas dan siempre a una calle a la que se llega andando. Una fachada a un patio de manzana cerrado va a `SHUT`, en el generador.
+- Por dentro son inventadas: no retratan la casa de nadie.
 
 - El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
   borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
@@ -506,6 +525,10 @@ ortográfica) ya no existe.
 
 ### Policía, heridas y atropellos
 
+- El coche para en la calzada más cercana **a pie** (`src/game/landing.ts`), no en la más cercana en línea recta, que puede ser la calle de
+  atrás. Los agentes cruzan las puertas de las casas de frente, porque la cuadrícula de caminos es basta para un muro girado.
+- Si el jugador se encierra en una planta alta, los agentes suben por la escalera, rodean tabiques y muebles y lo detienen; después bajan
+  (`src/game/upstairs.ts`). Lo dejan a los 45 s sin verlo.
 - Delitos (`src/game/crime.ts`): cada uno tiene su tope de estrellas y su multa. Conducir a más de 58 km/h o saltarse
   un semáforo cuenta si lo ve un agente.
 - Policía (`src/game/police.ts`): con una estrella se acerca, habla y multa; irse es desobediencia. Con dos viene a
@@ -689,7 +712,9 @@ pasada. Lloviendo, 3,71 en Salamanca y 3,90 en San Vicente. La lógica sube a 8 
 **Faros, vegetación y robos, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana. GPU: Salamanca 3,66; Plaza Mayor 2,35; San Vicente de
 noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GPU da a ratos 7–16 ms sin que cambie nada; no se cuentan.
 
-512 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Saltos, policía y parques, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en el parque infantil de Cánovas y en el mayor de los nuevos.
+
+544 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -697,7 +722,6 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Pegado por detrás a un muro de contención, con la cámara al otro lado, solo se
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
-- Faltan animaciones de salto y de arranque o frenada a pie.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
 - No se entra en los portales de los bloques; sí en los pisos bajos repartidos por la ciudad, y los bajos sin nombre son decorado.
@@ -705,17 +729,14 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Faltan sonidos de ambiente, voces y música.
 - Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
 - Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
-- La luz de los faros no se corta con lo que hay en medio: alumbra también a quien está detrás de otro coche. En una cuesta fuerte, el
-  haz del suelo puede clavarse en él.
-- La lluvia no vacía las terrazas.
+- En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
 - Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- La policía no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
-- Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
+- Se dispara a la altura del pecho de quien está bajo el cursor. No se puede elegir apuntar a la cabeza o a las piernas.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- En las casas solo se roba dinero, y nunca hay nadie dentro.
+- Solo hay una persona por casa. Quien duerme lo hace encima de la colcha y con la ropa puesta.
 - `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
-- `Espacio` salta, pero todavía no sirve para vallar.
+- Se saltan obstáculos de hasta 1,25 m; las verjas y tapias más altas, no.
 - Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

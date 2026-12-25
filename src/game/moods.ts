@@ -16,6 +16,7 @@ const LINE_MOOD: Partial<Record<LineKind, Mood>> = {
   parked: 'amused', carCare: 'happy', carDamaged: 'sad', myCarHit: 'angry', myCarShot: 'afraid', myCarGone: 'sad',
   cheers: 'happy', thanks: 'happy', jog: 'effort', winded: 'effort',
   thief: 'angry', pursue: 'angry', gotcha: 'angry', caught: 'afraid', pickpocket: 'angry',
+  rain: 'annoyed', burglar: 'afraid', getOut: 'angry',
   tillOpen: 'afraid', tillDone: 'afraid', tillEmpty: 'afraid', barred: 'angry', shop: 'amused', selling: 'amused',
   playerGreet: 'amused', playerAsk: 'surprised', playerProvoke: 'angry', playerTill: 'angry', playerNab: 'angry', playerRob: 'angry',
 };
@@ -63,7 +64,7 @@ export function moodOf(m: Mind): Mood | undefined {
 
 /** Cara que toca enseñar, de lo más grave a lo más leve. */
 export function moodShown(a: NpcAgent): Mood | undefined {
-  if (!a.alive) return 'dead';
+  if (!a.alive || a.sleeps) return 'dead';
   if (a.down > 0 || a.fling || a.hauled) return 'pain';
   return moodOfLine(a.say?.text) ?? a.mood ?? (a.gesture && GESTURE_MOOD[a.gesture]) ?? (a.gun?.aiming ? 'focus' : a.role === 'police' && a.behavior === 'chase' ? 'annoyed' : undefined);
 }

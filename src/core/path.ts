@@ -22,12 +22,19 @@ const CELL = 0.5;
 const RADIUS = 0.27;
 const MAX_CLIMB = 0.42;
 const MAX_VISITS = 12000;
+/** Para quien no se rinde, como la policía: rodeos de varias manzanas. */
+const FAR_VISITS = 60000;
+/** Un camino así de largo cuesta de buscar: se repite con más calma. */
+const LONG_STEPS = 40;
 /** Cuánto tira la meta: por encima de 1 se miran muchas menos celdas a cambio de algún rodeo pequeño. */
 const PULL = 1.3;
 /** Lo que cuesta cada metro de calzada frente a uno de acera. */
 const TOLL = 7;
 /** Celdas alrededor de la meta que se miran para saber si está encerrada. */
 const POCKET = 700;
+
+/** Celdas que se recorren como mucho para dar con el sitio más a mano: casi cuatro hectáreas. */
+const MAX_SPREAD = 150000;
 
 /** Un camino pedido que se calcula poco a poco. */
 export interface RouteJob {
@@ -272,6 +279,35 @@ export class PathGrid {
     };
   }
 
+  /** De unos cuantos sitios, el que queda más cerca andando. Cede el paso cada pocas celdas. */
+  *closest(from: Vec2, spots: readonly Vec2[]): Generator<void, Vec2 | null, void> {
+    const { cols, rows } = this;
+    const wanted = new Map<number, Vec2>();
+    for (const p of spots) {
+      const [x, z] = [Math.floor((p.x - this.bounds.x0) / CELL), Math.floor((p.z - this.bounds.z0) / CELL)];
+      if (x >= 0 && z >= 0 && x < cols && z < rows) wanted.set(z * cols + x, p);
+    }
+    const start = this.near(from);
+    if (start < 0 || wanted.size === 0) return null;
+    const seen = new Set([start]);
+    const queue = [start];
+    for (let head = 0; head < queue.length && head < MAX_SPREAD; head += 1) {
+      const cell = queue[head]!;
+      const spot = wanted.get(cell);
+      if (spot) return spot;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const x = (cell % cols) + dx;
+        const z = Math.floor(cell / cols) + dz;
+        const next = z * cols + x;
+        if (x < 0 || z < 0 || x >= cols || z >= rows || seen.has(next) || !this.open(next) || Math.abs(this.heightOf(next) - this.heightOf(cell)) > MAX_CLIMB) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+      if (head % 32 === 31) yield;
+    }
+    return null;
+  }
+
   /**
    * Barrios a pie: trozos de acera unidos entre sí por pasos de peatones. Da el
    * número del de cada punto; 0, si está en la calzada o fuera del radio.
@@ -393,8 +429,8 @@ export class PathGrid {
   }
 
   /** Puntos de paso hasta `to` (sin el de partida), o `null` si no hay camino. `civic` cruza por los pasos si no quedan muy lejos. */
-  find(from: Vec2, to: Vec2, civic = false): Vec2[] | null {
-    const work = this.route(from, to, civic, this.notes);
+  find(from: Vec2, to: Vec2, civic = false, far = false): Vec2[] | null {
+    const work = this.route(from, to, civic, this.notes, far);
     for (;;) {
       const step = work.next();
       if (step.done) return step.value;
@@ -402,8 +438,8 @@ export class PathGrid {
   }
 
   /** Lo mismo, sin prisa: `work` lo va haciendo entre fotogramas. */
-  ask(from: Vec2, to: Vec2, civic = false): RouteJob {
-    const job: RouteJob = { path: null, done: false, dropped: false, steps: this.route({ x: from.x, z: from.z }, { x: to.x, z: to.z }, civic, this.lazyNotes) };
+  ask(from: Vec2, to: Vec2, civic = false, far = false): RouteJob {
+    const job: RouteJob = { path: null, done: false, dropped: false, steps: this.route({ x: from.x, z: from.z }, { x: to.x, z: to.z }, civic, this.lazyNotes, far) };
     this.jobs.push(job);
     return job;
   }
@@ -423,16 +459,21 @@ export class PathGrid {
     }
   }
 
-  private *route(from: Vec2, to: Vec2, civic: boolean, notes: Notes): Generator<void, Vec2[] | null, void> {
+  private *route(from: Vec2, to: Vec2, civic: boolean, notes: Notes, far: boolean): Generator<void, Vec2[] | null, void> {
     const start = this.near(from);
     const goal = this.near(to);
     if (start < 0 || goal < 0 || this.pocketed(goal, start, notes)) return null;
     yield;
+    if (far) {
+      // De atrás hacia delante: el escondite suele estar en el lado estrecho y desde la calle abierta se miraría media ciudad.
+      const back = yield* this.search(goal, start, false, notes, FAR_VISITS);
+      return back && [...back.reverse().slice(1), { x: this.x(goal), z: this.z(goal) }];
+    }
     // Si el rodeo es demasiado largo, cruza por donde está.
-    return (civic && this.toll ? yield* this.search(start, goal, true, notes) : null) ?? (yield* this.search(start, goal, false, notes));
+    return (civic && this.toll ? yield* this.search(start, goal, true, notes, MAX_VISITS) : null) ?? (yield* this.search(start, goal, false, notes, MAX_VISITS));
   }
 
-  private *search(start: number, goal: number, civic: boolean, notes: Notes): Generator<void, Vec2[] | null, void> {
+  private *search(start: number, goal: number, civic: boolean, notes: Notes, most: number): Generator<void, Vec2[] | null, void> {
     notes.clear();
     const { cols, rows } = this;
     const { cost, from } = notes;
@@ -470,7 +511,7 @@ export class PathGrid {
     cost[first] = 0;
     from[first] = -1;
     push(start, guess(start));
-    for (let visits = 0; heap.length > 0 && visits < MAX_VISITS;) {
+    for (let visits = 0; heap.length > 0 && visits < most;) {
       const { rank } = heap[0]!;
       const cell = pop();
       // Quedó anticuada: ya se encontró un camino más corto hasta ella.
@@ -495,7 +536,8 @@ export class PathGrid {
           const total = spent + (dx !== 0 && dz !== 0 ? 1.414 : 1) * (civic && this.tolled(next) ? TOLL : 1);
           const known = notes.has(next);
           const at = notes.slot(next);
-          if (known && total >= cost[at]!) continue;
+          // Se guarda con menos cifras de las que se calcula: sin margen, por redondeo todo parece una mejora y se repite.
+          if (known && total >= cost[at]! - 1e-3) continue;
           cost[at] = total;
           from[at] = cell;
           push(next, total + guess(next));
@@ -533,6 +575,8 @@ export class Walker {
   lost = false;
   /** Sin prisa: cruza por los pasos de peatones. */
   civic = false;
+  /** Busca aunque el rodeo sea de varias manzanas. */
+  far = false;
 
   /** Está esperando porque quiere: no es un enganche. */
   hold(): void {
@@ -618,17 +662,17 @@ export class Walker {
         this.lost = false;
       } else if (search()) {
         if (grid.lazy) {
-          this.job = grid.ask(from, to, this.civic);
+          this.job = grid.ask(from, to, this.civic, this.far);
           this.jobTo = { x: to.x, z: to.z };
           // A otro sitio: el camino viejo ya no vale.
           if (!(moved <= 3)) this.path = [];
         } else {
-          const found = grid.find(from, to, this.civic);
+          const found = grid.find(from, to, this.civic, this.far);
           this.lost = !found || found.length === 0;
           this.path = found ?? [];
         }
       } else return this.path[0] ?? null;
-      this.wait = every;
+      this.wait = this.far && this.path.length > LONG_STEPS ? every * 5 : every;
       this.goalX = to.x;
       this.goalZ = to.z;
     }

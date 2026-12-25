@@ -1,4 +1,5 @@
 import type { Vec2 } from '../core/geom';
+import type { Storeys, Upstairs } from './upstairs';
 import { Walker, type PathGrid } from '../core/path';
 import type { NpcAgent, NpcManager } from './npc';
 
@@ -43,6 +44,8 @@ export interface PoliceHooks {
   ride?(officer: NpcAgent): Vec2 | null;
   /** Se sube a su coche. */
   embark?(officer: NpcAgent): void;
+  /** Escaleras de los edificios: sin esto no suben. */
+  upstairs?: Upstairs;
   /** Los refuerzos llegan en coche: no hacen falta los de a pie. */
   motorised?(): boolean;
 }
@@ -103,6 +106,8 @@ const PATIENCE_S = 2.6;
 /** Entre todos no disparan más seguido que esto. */
 const VOLLEY_S = 0.34;
 const MAGAZINE = 10;
+/** Lo que insisten en buscarlo por la casa en la que lo han visto entrar. */
+const SIEGE_S = 45;
 const RELOAD_S = 2.2;
 /** Agentes a la vez según el nivel de búsqueda. */
 export const FORCE_BY_LEVEL = [1, 1, 1, 2, 3, 4] as const;
@@ -116,6 +121,7 @@ const LINES = {
   chase: ['¡Va corriendo hacia allí!', '¡Córtale por el otro lado!', '¡No lo pierdas!', '¡Se nos va!'],
   cover: ['¡A cubierto!', '¡Cúbreme!', '¡Yo por la derecha!'],
   hurt: ['¡Me han dado!', '¡Agente herido!'],
+  upstairs: ['¡Está arriba!', '¡Subo yo!', '¡Por la escalera!'],
   lost: ['¿Dónde se ha metido?', 'Lo he perdido.', 'Mirad por ahí detrás.'],
   clear: ['Aquí no hay nadie.', 'Despejado.', 'Por aquí no está.'],
   found: ['¡Ahí está!', '¡Lo tengo a la vista!'],
@@ -205,8 +211,9 @@ export class PoliceForce {
   /** Avanza un fotograma. `seen` frena el olvido, `arrest` detiene al jugador y `fine` lo multa. */
   update(dt: number, wanted: number, suspect: Suspect): { seen: boolean; arrest: boolean; fine: boolean } {
     const result = { seen: false, arrest: false, fine: false };
-    const officers = this.officers;
-    this.observe(officers, dt);
+    const all = this.officers;
+    this.observe(all, dt);
+    const officers = all.filter((a) => !this.comeDown(a, wanted, suspect, dt));
     if (wanted < 1 || !suspect.alive) {
       if (this.lastSeen || this.warned) {
         const last = officers[0];
@@ -256,6 +263,33 @@ export class PoliceForce {
     });
     this.reinforce(dt, wanted, suspect, crew.length);
     return result;
+  }
+
+  /** Saben en qué casa se ha encerrado: los coches paran allí en vez de peinar las calles. */
+  besieging(suspect: Suspect): Storeys | null {
+    return this.lair(suspect);
+  }
+
+  /** El edificio en el que está encerrado el sospechoso, si los agentes lo han visto entrar. */
+  private lair(suspect: Suspect): Storeys | null {
+    const house = suspect.floor > 0 && !suspect.inCar ? this.hooks.upstairs?.houseAt(suspect) ?? null : null;
+    if (!house || !this.lastSeen || this.unseen > SIEGE_S) return null;
+    const { x0, z0, x1, z1 } = house.bounds;
+    const { x, z } = this.lastSeen;
+    return x > x0 - 3 && x < x1 + 3 && z > z0 - 3 && z < z1 + 3 ? house : null;
+  }
+
+  /** Quien se ha quedado arriba sin nada que hacer allí baja a la calle. */
+  private comeDown(a: NpcAgent, wanted: number, suspect: Suspect, dt: number): boolean {
+    const up = this.hooks.upstairs;
+    if (!up || (a.floor === 0 && !up.climbing(a))) return false;
+    const house = wanted >= 2 && suspect.alive ? this.lair(suspect) : null;
+    if (house && up.houseAt(a) === house) return false;
+    a.gesture = undefined;
+    a.look = undefined;
+    if (a.gun) a.gun.aiming = false;
+    if (a.down <= 0) up.toFloor(a, 0, wanted >= 2 ? 3.6 : 1.8, dt);
+    return true;
   }
 
   /** Rumbo de cada uno y lo que les queda por decir. */
@@ -432,6 +466,20 @@ export class PoliceForce {
       this.tell(a, 'hurt', true);
     }
 
+    const up = this.hooks.upstairs;
+    const house = this.lair(suspect);
+    if (up && house && (a.floor !== suspect.floor || up.climbing(a))) {
+      gun.aiming = false;
+      a.face = undefined;
+      duty.nook = null;
+      duty.aimed = duty.cuff = 0;
+      if (this.unseen < 6) this.tell(a, 'upstairs');
+      if (up.houseAt(a) === house) up.toFloor(a, suspect.floor, 3.4, dt);
+      else this.walk(a, duty, house.flights[0]!.foot, this.stride(a, duty, dt), dt);
+      return false;
+    }
+    const indoors = a.floor > 0;
+
     // Si se escapa en coche, vuelven al suyo.
     const door = suspect.inCar && suspect.speed > 2 && dist > 9 ? this.hooks.ride?.(a) : null;
     if (door) {
@@ -443,7 +491,7 @@ export class PoliceForce {
     }
 
     // Con tiros de por medio, primero dónde ponerse.
-    if (deadly && !suspect.inCar && this.unseen < 4 && dist < RANGE + 4) {
+    if (deadly && !indoors && !suspect.inCar && this.unseen < 4 && dist < RANGE + 4) {
       this.settle(a, duty, suspect);
       if (duty.nook) {
         this.fromCover(a, duty, sees, suspect, dt);
@@ -458,7 +506,7 @@ export class PoliceForce {
       if (dist > 9) this.walk(a, duty, suspect, 1.7, dt);
       if (this.ready(duty)) this.fire(a, duty);
       // Un compañero o un vecino en medio: se echa a un lado.
-      if (duty.wait > 0 && duty.wait < 0.3 && gun.shots === 0 && !a.goal) this.sidestep(a, suspect);
+      if (duty.wait > 0 && duty.wait < 0.3 && gun.shots === 0 && !a.goal && !indoors) this.sidestep(a, suspect);
       return false;
     }
     duty.aimed = 0;
@@ -491,6 +539,11 @@ export class PoliceForce {
     if (sees && !suspect.inCar && !suspect.down && suspect.speed > 2.4 && dist < 1.25 && duty.winded <= 0 && this.hooks.tackle) {
       duty.winded = 7;
       this.hooks.tackle(a);
+      return false;
+    }
+    if (indoors) {
+      // Arriba hay pocas habitaciones: las mira una a una.
+      this.walk(a, duty, suspect, sees ? 3.4 : 2.2, dt);
       return false;
     }
     if (!sees && this.unseen > 1.2 && (this.unseen > 5 || gap(a, this.lastSeen ?? suspect) < 2.5 || duty.probe)) {
@@ -682,6 +735,12 @@ export class PoliceForce {
   }
 
   private walk(a: NpcAgent, duty: Duty, to: Vec2, speed: number, dt: number): void {
+    if (a.floor > 0 && this.hooks.upstairs) {
+      this.hooks.upstairs.walk(a, to, speed, dt);
+      return;
+    }
+    if (this.hooks.upstairs?.through(a, to, speed, dt)) return;
+    duty.walker.far = true;
     const next = duty.walker.next(this.grid, a, to, dt, 0.7 + (a.id % 5) * 0.07);
     a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }
@@ -715,8 +774,10 @@ export class PoliceForce {
       }
       if (away > 22 || (a.alive && Math.hypot(a.x - home.x, a.z - home.z) < 0.6)) {
         a.active = false;
+        this.hooks.upstairs?.drop(a);
         this.npcs.remove(a);
-      } else if (a.alive && !this.grid.straight(a, home)) {
+      } else if (a.floor > 0 || this.hooks.upstairs?.climbing(a)) continue;
+      else if (a.alive && !this.grid.straight(a, home)) {
         // Si la vuelta no es recta, va por el camino.
         const duty = this.duty(a);
         this.walk(a, duty, home, a.speed, dt);

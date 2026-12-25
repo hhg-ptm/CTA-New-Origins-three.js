@@ -105,7 +105,7 @@ export const GARAGE_MAX = 8;
 
 // ---------------------------------------------------------------- marcar
 
-export type ContactId = 'taxi' | 'tow' | 'law' | 'help' | 'bus' | 'food' | 'time';
+export type ContactId = 'taxi' | 'tow' | 'law' | 'help' | 'bus' | 'food' | 'time' | 'fence';
 
 export interface Contact {
   id: ContactId;
@@ -123,6 +123,7 @@ export const CONTACTS: readonly Contact[] = [
   { id: 'law', name: 'Amparo Rueda, abogada', note: 'Arregla líos con la policía', number: '5003', color: '#6b5b95' },
   { id: 'food', name: 'Ñam a domicilio', note: 'Comida en la mano en un rato', number: '5004', color: '#b8653a' },
   { id: 'bus', name: 'Información de autobuses', note: 'Cuándo pasa el próximo', number: '5005', color: '#4c7a4a' },
+  { id: 'fence', name: 'Casimiro, compra de todo', note: 'No pregunta de dónde sale', number: '5007', color: '#8a6d3b' },
   { id: 'time', name: 'La hora exacta', note: 'Una voz que nunca se cansa', number: '5006', color: '#7a7467' },
 ];
 

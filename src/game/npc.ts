@@ -95,6 +95,8 @@ export interface NpcAgent {
   who?: number;
   /** Postura de fondo (sentado, apoyado); `gesture` va encima. */
   base?: Gesture | undefined;
+  /** Tumbado boca arriba, dormido. */
+  sleeps?: boolean;
   /** Manera de llevar los brazos mientras no hace otra cosa. */
   carriage?: Gesture | undefined;
   /** Se quita la mochila, si lleva, y la deja en el suelo. */
@@ -182,7 +184,8 @@ export class NpcManager {
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
       if (spawn.trade) agent.trade = spawn.trade;
       if (spawn.uniform !== undefined) agent.uniform = spawn.uniform;
-      agent.floor = spawn.floor ?? 0;
+      // La policía sube y baja escaleras: su planta es cosa suya.
+      if (agent.role !== 'police') agent.floor = spawn.floor ?? 0;
       agent.active = agent.away !== true;
     }
   }
@@ -212,6 +215,7 @@ export class NpcManager {
     a.goal = undefined;
     a.accident = false;
     a.away = false;
+    if (a.role === 'police') a.floor = 0;
   }
 
   /** Repone a todos los caídos (tras una detención o el hospital). */

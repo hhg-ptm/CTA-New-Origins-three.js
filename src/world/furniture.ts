@@ -135,7 +135,7 @@ export function furnishFloor(group: THREE.Group | null, mats: Materials, ctx: Fu
     // ------------------------------------------------------ Plantas altas
     // El primer piso tiene el baño; los demás, un estudio o un cuarto de niños.
     const accent = pick(mulberry32(def.id * 53 + floor), [0x5f8f96, 0xb8694f, 0x7a8f5a, 0x5a6f9a]);
-    if (floor === 1) {
+    if (floor === 1 && !def.under) {
       if (group) bathFloor(group, mats, westRoom, baseY, accent);
       commit(X0 + 0.4, Z1 - 0.88, 0.74, 1.64, true, (g) => buildBathtub(g, mats, accent), westRoom);
       const facingWest = (build: (g: THREE.Group) => void) => (g: THREE.Group): void => {
@@ -168,8 +168,8 @@ export function furnishFloor(group: THREE.Group | null, mats: Materials, ctx: Fu
     // Dormitorio en la zona este, con la cabecera contra el tabique del pasillo.
     commit(X1 - 0.68, Z0 + 1.02, 1.25, 1.88, true, (g) => buildBed(g, mats, woodColor, bedColor), eastRoom);
     commit(X1 - 0.95, Z0 + 1.35, 1.8, 2.2, false, (g) => buildRug(g, mats, 1.8, 2.2, rugColor), eastRoom);
-    commit(X1 - 0.3, Z1 - 0.75, 0.52, 1.1, true, (g) => buildWardrobe(g, mats, woodColor), eastRoom);
-    commit(eastMinX + 0.3, Z1 - 1.6, 0.48, 0.48, true, (g) => buildNightstand(g, mats, woodColor), eastRoom);
+    if (commit(X1 - 0.3, Z1 - 0.75, 0.52, 1.1, true, (g) => buildWardrobe(g, mats, woodColor), eastRoom)) ctx.stash?.('wardrobe', X1 - 0.3, Z1 - 0.75);
+    if (commit(eastMinX + 0.3, Z1 - 1.6, 0.48, 0.48, true, (g) => buildNightstand(g, mats, woodColor), eastRoom)) ctx.stash?.('nightstand', eastMinX + 0.3, Z1 - 1.6);
   }
 
   // Asegurar que la altura máxima de muebles no supere una planta.
@@ -215,6 +215,14 @@ export function furnishFlat(group: THREE.Group | null, mats: Materials, ctx: Fur
   must('lavabo', commit(bath.x1 - 0.28, bath.z0 + 1.3, 0.5, 0.62, true, facingWest((g) => buildWashbasin(g, mats, accent)), bath));
   commit(bath.x0 + 0.32, bath.z0 + 2.14, 0.58, 0.6, true, (g) => buildWasher(g, mats, accent), bath);
 
+  if (def.floors > 1) {
+    // Los dormitorios están arriba: aquí, la escalera y un rincón de trabajo.
+    if (commit(bedroom.x0 + 0.4, bedroom.z0 + 2.15, 0.68, 1.25, true, (g) => buildDesk(g, mats, wood, sofa), bedroom)) ctx.stash?.('desk', bedroom.x0 + 0.4, bedroom.z0 + 2.15);
+    must('butaca', commit(bedroom.x1 - 0.46, bedroom.z0 + 1.44, 0.75, 0.75, true, facingWest((g) => buildArmchair(g, mats, sofa, wood)), bedroom));
+    commit(bedroom.x1 - 1.6, bedroom.z0 + 2.3, 1.5, 1.4, false, (g) => buildRug(g, mats, 1.5, 1.4, rug), bedroom);
+    hang(bedroom.x0 + 0.05, bedroom.z0 + 2.1, 0.05, 1.1, false, (g) => buildPictures(g, mats, def.id + 1), bedroom);
+    return placed.filter((p) => p.solid).map((p) => p.rect);
+  }
   const pillow = (bedroom.x0 + bedroom.x1) / 2 + 0.1;
   commit(pillow, bedroom.z0 + 1.6, 2.3, 1.9, false, (g) => buildRug(g, mats, 2.3, 1.9, rug), bedroom);
   must('cama', commit(pillow, bedroom.z0 + 1.02, 1.25, 1.88, true, (g) => buildBed(g, mats, wood, bed), bedroom));

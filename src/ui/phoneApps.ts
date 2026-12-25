@@ -54,6 +54,9 @@ export interface PhoneHost {
   taxiPrice(to: Vec2): number;
   lawyer(): string;
   doctor(): string;
+  /** Objetos que se pueden vender y lo que dan por todos. */
+  swag(): { names: readonly string[]; offer: number };
+  sellSwag(): string;
   surrender(): void;
   hoax(): string;
   stops(): { name: string; at: Vec2; metres: number; lines: readonly string[]; next: string }[];
@@ -236,6 +239,11 @@ export class PhoneApps {
     const { host } = this;
     switch (id) {
       case 'time': return this.say(`«Son las ${host.clock()}. Al oír la señal seguirán siendo casi las mismas.»`);
+      case 'fence': {
+        const { names, offer } = host.swag();
+        if (names.length === 0) return this.say('«¿Tienes algo para mí? Pues cuando lo tengas, me llamas.»');
+        return this.say(`«A ver… ${names.join(', ')}. Te doy ${euros(offer)} por todo y no quiero saber más.»`, [{ say: `Vender por ${euros(offer)}`, act: () => this.say(host.sellSwag()) }]);
+      }
       case 'food': return this.say('«Ñam, ¿qué te apetece?»', [{ say: 'Ver la carta', act: () => this.phone.swap(this.shop('Ñam', '#c06a2b', host.shops.food, 'Comida a domicilio')) }]);
       case 'bus': {
         const [stop] = host.stops();

@@ -60,3 +60,63 @@ export function furnish({ nodes, roads, bays, within, bounds, dist, gridOf, toSe
   console.log('señales de paso', count[4], 'contenedores', count[0], 'buzones', count[1], 'fuentes', count[2], 'badenes', count[3]);
   return out;
 }
+
+/** Puesto en `FIXTURES` y metros libres que pide a su alrededor cada juego. */
+export const TOYS = { playset: [7, 2.3], swings: [8, 2.1], seesaw: [9, 1.6], rocker: [10, 0.9] };
+
+/**
+ * Juegos en los parques infantiles de OpenStreetMap: el recinto es real; qué juegos tiene cada uno y cómo están puestos, no consta
+ * y se reparte según lo grande que es. `clear(p, r)` dice si hay `r` metros libres.
+ */
+export function playgrounds({ ways, dist, inside, toOutline, clear }) {
+  const out = [];
+  let [parks, bare] = [0, 0];
+  const seen = new Set();
+  for (const w of ways) {
+    if (w.tags.leisure !== 'playground' || seen.has(w.id) || w.line.length < 4 || dist(w.line[0], w.line.at(-1)) > 0.1) continue;
+    seen.add(w.id);
+    const ring = w.line.slice(0, -1);
+    const area = Math.abs(ring.reduce((n, p, i) => { const q = ring[(i + 1) % ring.length]; return n + p.x * q.z - q.x * p.z; }, 0)) / 2;
+    const wanted = ['playset', ...(area > 85 ? ['swings'] : []), 'rocker', ...(area > 160 ? ['seesaw', 'rocker'] : []), ...(area > 420 ? ['playset', 'swings'] : [])];
+    // A escuadra con el lado más largo.
+    const [a, b] = ring.map((p, i) => [p, ring[(i + 1) % ring.length]]).sort((m, n) => dist(...n) - dist(...m))[0];
+    const way = Math.atan2(b.x - a.x, b.z - a.z);
+    const xs = ring.map((p) => p.x);
+    const zs = ring.map((p) => p.z);
+    const mid = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
+    const spots = [];
+    for (let z = Math.min(...zs) + 0.5; z < Math.max(...zs); z += 1) for (let x = Math.min(...xs) + 0.5; x < Math.max(...xs); x += 1) {
+      const p = { x, z };
+      if (inside(p, ring)) spots.push({ p, edge: toOutline(p, ring), off: dist(p, mid) });
+    }
+    spots.sort((m, n) => m.off - n.off);
+    const put = [];
+    for (const toy of wanted) {
+      const [code, room] = TOYS[toy];
+      const at = spots.find((s) => s.edge > room * 0.85 && put.every((o) => dist(o.p, s.p) > o.room + room + 0.4) && clear(s.p, room));
+      if (!at) continue;
+      put.push({ p: at.p, room });
+      const turn = way + (toy === 'rocker' ? (put.length % 3) * 0.9 : toy === 'playset' ? 0 : Math.PI / 2);
+      out.push([code, Math.round(at.p.x * 100) / 100, Math.round(at.p.z * 100) / 100, Math.round(Math.atan2(Math.sin(turn), Math.cos(turn)) * 1000), 0]);
+    }
+    if (put.length) parks += 1;
+    else bare += 1;
+  }
+  console.log('parques infantiles con juegos', parks, 'sin sitio', bare, 'juegos', out.length);
+  return out;
+}
+
+/** Metros alrededor de cada juego en los que no puede crecer nada, por clase de mueble. */
+const TOY_ROOM = { 7: 2.1, 8: 2, 9: 1.6, 10: 0.8 };
+
+/** Matas que no brotan de un suelo de goma ni entre los hierros de un juego. */
+export function offToys(shrubs, fixtures) {
+  const toys = fixtures.filter(([kind]) => TOY_ROOM[kind] || kind === 11);
+  return shrubs.filter(([, x, z]) => !toys.some(([kind, a, b, turn, wide, deep]) => {
+    if (Math.abs(x - a) > 9 || Math.abs(z - b) > 9) return false;
+    if (kind !== 11) return Math.hypot(x - a, z - b) < TOY_ROOM[kind];
+    const [s, c] = [Math.sin(turn / 1000), Math.cos(turn / 1000)];
+    const [u, v] = [(x - a) * c - (z - b) * s, (x - a) * s + (z - b) * c];
+    return Math.abs(u) < wide / 200 + 0.5 && Math.abs(v) < deep / 200 + 0.5;
+  }));
+}

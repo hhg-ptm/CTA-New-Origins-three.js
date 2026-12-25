@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LANDING_M, type Flight } from '../game/upstairs';
 import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from '../config';
 import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic } from '../render/merge';
@@ -290,6 +291,8 @@ export class Building {
     for (const [floor, entry] of floors.entries()) {
       stage.add(entry.group);
       const seen = this.look !== null && floor === 0;
+      // La planta alta de una casa la viste la fachada del bloque que la contiene.
+      if (this.flat && floor > 0) continue;
       for (const run of this.runsFor(floor)) if (!run.inner || seen) this.addRun(entry, run, floor * FLOOR_M);
       if (floor < (this.look ? 2 : 1)) this.buildSlab(entry, floor);
     }
@@ -392,6 +395,18 @@ export class Building {
       if (best === null || Math.abs(height - y) < Math.abs(best - y)) best = height;
     }
     return best;
+  }
+
+  /** Tramos de escalera en el mundo: el pie y la cabeza de cada uno, a un paso de los peldaños. */
+  flights(): Flight[] {
+    return this.stairs.map((s) => {
+      const [mx, mz] = [(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2];
+      const [low, high] = s.climb === 'east' ? [{ x: s.x0 - LANDING_M, z: mz }, { x: s.x1 + LANDING_M, z: mz }]
+        : s.climb === 'west' ? [{ x: s.x1 + LANDING_M, z: mz }, { x: s.x0 - LANDING_M, z: mz }]
+          : [{ x: mx, z: s.z1 + LANDING_M }, { x: mx, z: s.z0 - LANDING_M }];
+      const y = this.baseY + s.level * FLOOR_M;
+      return { foot: { ...localToWorld(this.def, low.x, low.z), y }, head: { ...localToWorld(this.def, high.x, high.z), y: y + FLOOR_M } };
+    });
   }
 
   /** ¿Hay una escalera a menos de `margin` metros? */
@@ -570,8 +585,9 @@ export class Building {
     if (this.flat) {
       const window = (a: number): Opening => ({ a, b: a + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' });
       const wall = { inner: false, openings: [] };
+      const street: Opening[] = floor === 0 ? [{ a: this.doorA, b: this.doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' }, window(this.X0 + w * 0.43), window(this.X0 + w * 0.76)] : [window(this.X0 + w * 0.2), window(this.X0 + w * 0.7)];
       return [
-        { ...wall, axis: 'x', fixed: frontZ, from: this.X0, to: this.X1, openings: [{ a: this.doorA, b: this.doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' }, window(this.X0 + w * 0.43), window(this.X0 + w * 0.76)] },
+        { ...wall, axis: 'x', fixed: frontZ, from: this.X0, to: this.X1, openings: street },
         { ...wall, axis: 'x', fixed: backZ, from: this.X0, to: this.X1 },
         { ...wall, axis: 'z', fixed: this.X0, from: this.Z0, to: this.Z1 },
         { ...wall, axis: 'z', fixed: this.X1, from: this.Z0, to: this.Z1 },
@@ -604,7 +620,7 @@ export class Building {
     ];
   }
 
-  /** Vivienda en los bajos de un bloque: salón y cocina a la calle; baño y dormitorio al fondo. */
+  /** Vivienda en los bajos de un bloque: salón y cocina a la calle; baño y dormitorio al fondo. Con planta alta, al fondo va la escalera. */
   private get flat(): boolean {
     return this.def.under === true && !isShop(this.def.kind);
   }
@@ -612,7 +628,7 @@ export class Building {
   /** Tabiques de esa vivienda: el que la cruza y los que parten cada mitad. */
   private get flatWalls(): { cross: number; front: number; back: number } {
     const { w, d } = this.def;
-    return { cross: this.Z1 - d * 0.52, front: this.X0 + w * 0.61, back: this.X0 + w * 0.36 };
+    return { cross: this.Z1 - d * 0.52, front: this.X0 + w * 0.61, back: this.X0 + w * (this.def.floors > 1 ? 0.6 : 0.36) };
   }
 
   /** Tabique que separa las habitaciones este y oeste; en las plantas altas, por la mitad. */
@@ -625,12 +641,13 @@ export class Building {
     const inner = { inner: true };
     const door = (a: number): Opening => ({ a, b: a + 1.1, y0: 0, y1: DOOR_TOP, kind: 'door' });
     const split = this.splitAt(floor);
-    if (this.flat) {
+    if (this.flat && floor === 0) {
       const { cross, front, back } = this.flatWalls;
+      const tall = this.def.floors > 1;
       return [
-        { ...inner, axis: 'x', fixed: cross, from: this.X0, to: this.X1, openings: [door(this.X0 + w * 0.13), door(back + 0.35)] },
+        { ...inner, axis: 'x', fixed: cross, from: this.X0, to: this.X1, openings: [door(this.X0 + w * 0.13), ...(tall ? [] : [door(back + 0.35)])] },
         { ...inner, axis: 'z', fixed: front, from: cross, to: this.Z1, openings: [door(this.Z1 - 1.7)] },
-        { ...inner, axis: 'z', fixed: back, from: this.Z0, to: cross, openings: [] },
+        { ...inner, axis: 'z', fixed: back, from: this.Z0, to: cross, openings: tall ? [door(cross - 1.65)] : [] },
       ];
     }
     if (isShop(kind)) {
@@ -659,9 +676,11 @@ export class Building {
     const whole = { x0: this.X0 + pad, x1: this.X1 - pad, z0: this.Z0 + pad, z1: this.Z1 - pad };
     const split = this.splitAt(floor);
     let rooms: AbRect[];
-    if (this.flat) {
+    if (this.flat && floor === 0) {
       const { cross, front, back } = this.flatWalls;
-      rooms = [{ ...whole, z0: cross + pad, x1: front - pad }, { ...whole, z0: cross + pad, x0: front + pad }, { ...whole, z1: cross - pad, x1: back - pad }, { ...whole, z1: cross - pad, x0: back + pad }];
+      const [west, east] = [{ ...whole, z1: cross - pad, x1: back - pad }, { ...whole, z1: cross - pad, x0: back + pad }];
+      // El baño va delante: al este si la escalera ocupa el oeste.
+      rooms = [{ ...whole, z0: cross + pad, x1: front - pad }, { ...whole, z0: cross + pad, x0: front + pad }, ...(this.def.floors > 1 ? [east, west] : [west, east])];
     } else if (isShop(kind)) {
       const { wall } = planOf(this.def).stair;
       rooms = floor === 0 ? [whole]
@@ -698,14 +717,41 @@ export class Building {
   private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
     const hung: THREE.Object3D[] = [];
     if (floor === 0) this.stashes = [];
-    const pieces = (this.flat ? furnishFlat : furnishFloor)(group, this.mats, {
+    const pieces = (this.flat && floor === 0 ? furnishFlat : furnishFloor)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
-      stash: (kind, x, z) => { this.stashes.push({ kind, ...localToWorld(this.def, x, z) }); },
+      stash: (kind, x, z) => { this.stashes.push({ kind, floor, ...localToWorld(this.def, x, z) }); },
     });
     // Al montarlo se sabe lo que levanta cada mueble.
     if (group) this.furnitureColliders[floor]?.forEach((rect, i) => { rect.top = pieces[i]?.top; });
     else this.furnitureColliders[floor] = pieces;
     return hung;
+  }
+
+  /** Sitios de la vivienda en los que se está: el sofá, de cara a la tele, y la cocina. Con el hueco para ponerse de pie. */
+  get perches(): Record<'sofa' | 'kitchen', { at: Vec2; front: Vec2; face: number }> {
+    const [salon, kitchen] = this.layout(0).rooms as [AbRect, AbRect];
+    const put = (x: number, z: number): Vec2 => localToWorld(this.def, x, z);
+    const face = (from: Vec2, to: Vec2): number => Math.atan2(to.x - from.x, to.z - from.z);
+    const couch = salon.z0 + 1.66;
+    const seat = put(salon.x0 + 0.66, couch + 0.41);
+    const stove = put(kitchen.x0 + 0.75, kitchen.z0 + 0.98);
+    return {
+      sofa: { at: seat, front: put(salon.x0 + 1.32, couch + 0.98), face: face(seat, put(salon.x1, couch + 0.41)) },
+      kitchen: { at: stove, front: stove, face: face(stove, put(kitchen.x0 + 0.75, kitchen.z0)) },
+    };
+  }
+
+  /** La cama: el centro del colchón, por dónde se levanta uno, hacia dónde caen los pies y en qué planta está. */
+  get bed(): { at: Vec2 & { y: number }; front: Vec2; face: number; floor: number } {
+    const floor = this.def.floors - 1;
+    const room = this.layout(floor).rooms[floor > 0 ? 1 : 3]!;
+    const x = floor > 0 ? room.x1 - 0.68 : (room.x0 + room.x1) / 2 + 0.1;
+    const z = room.z0 + 1.02;
+    const [head, feet] = [localToWorld(this.def, x, z), localToWorld(this.def, x, z + 0.9)];
+    return {
+      at: { ...feet, y: this.baseY + floor * FLOOR_M + 0.56 }, front: localToWorld(this.def, x - 1.05, z + 0.35),
+      face: Math.atan2(feet.x - head.x, feet.z - head.z), floor,
+    };
   }
 
   /** ¿Están en la misma habitación? */
@@ -812,7 +858,9 @@ export class Building {
       return;
     }
     const side = this.outward(run);
-    const room = run.axis === 'x' ? ((a + b) / 2 < this.splitAt(Math.round(base / FLOOR_M)) ? 0 : 1) : side < 0 ? 0 : 1;
+    // Al fondo de las plantas altas corre el pasillo, de un solo color.
+    const hall = run.axis === 'x' && side < 0 && base > 0;
+    const room = hall ? 0 : run.axis === 'x' ? ((a + b) / 2 < this.splitAt(Math.round(base / FLOOR_M)) ? 0 : 1) : side < 0 ? 0 : 1;
     // Las hojas del eje X se llevan las esquinas; las del eje Z encajan entre ellas.
     const grow = (inner: number): [number, number] => {
       const k = run.axis === 'x' ? inner : -inner;

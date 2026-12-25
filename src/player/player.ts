@@ -6,6 +6,7 @@ import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
+import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, type Vault } from '../core/leap';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
 import type { Vehicle } from '../game/vehicle';
@@ -98,6 +99,13 @@ export class Player {
   private aimDirZ = -1;
   private jumpHeight = 0;
   private jumpV = 0;
+  /** Salto de una valla en marcha: lo que lleva hecho, de 0 a 1. */
+  private vaulting: (Vault & { t: number; yaw: number; pace: number }) | null = null;
+  /** En el aire, encajando la caída y arrancón (+) o frenazo (−), suavizados. */
+  private air = 0;
+  private dip = 0;
+  private surge = 0;
+  private lastPace = 0;
   /** Caída: 0 de pie, 1 en el suelo; `null` si está vivo. */
   /** `slide`: derribado, no muerto; sale despedido y `rest` segundos después se levanta. */
   private falling: { t: number; back: number; side: number; yaw: number; slide?: { vx: number; vz: number; rest: number } } | null = null;
@@ -247,6 +255,8 @@ export class Player {
     this.aimLock = 0;
     this.aiming = false;
     this.jumpHeight = 0;
+    this.vaulting = null;
+    this.air = this.dip = this.surge = this.lastPace = 0;
     this.shoulder(true);
     this.jumpV = 0;
     this.root.position.copy(this.position);
@@ -407,6 +417,12 @@ export class Player {
       delete this.falling.slide;
       return;
     }
+    if (this.vaulting) {
+      // Lo pillan a medio salto: acaba en el lado que le quede más cerca.
+      const { t, from: a, to: b } = this.vaulting;
+      this.position.set(t < 0.5 ? a.x : b.x, t < 0.5 ? a.y : b.y, t < 0.5 ? a.z : b.z);
+      this.vaulting = null;
+    }
     this.hurt(dx, dz);
     // El frente es −Z: empujar hacia −Z tira de frente.
     const back = this.flinchZ > 0 ? -1 : 1;
@@ -425,6 +441,11 @@ export class Player {
 
   get fallen(): boolean {
     return this.falling !== null;
+  }
+
+  /** Por el suelo o a medio salto: no puede hacer otra cosa. */
+  get tied(): boolean {
+    return this.falling !== null || this.vaulting !== null;
   }
 
   private fall(dt: number, world: CollisionWorld): void {
@@ -527,9 +548,17 @@ export class Player {
     this.aiming = aiming;
   }
 
-  /** Salto corto en el sitio (a pie). Devuelve false si ya está en el aire. */
-  jump(): boolean {
-    if (this.jumpHeight > 0.001 || this.jumpV !== 0) return false;
+  /** Salta la valla que tenga delante o, si no hay, da un salto en el sitio. Devuelve false si ya está en el aire. */
+  jump(world?: CollisionWorld): boolean {
+    if (this.jumpHeight > 0.001 || this.jumpV !== 0 || this.vaulting) return false;
+    const pace = this.velocity.length();
+    const [dx, dz] = pace > 0.5 ? [this.velocity.x / pace, this.velocity.y / pace] : [-Math.sin(this.yaw), -Math.cos(this.yaw)];
+    const vault = world && this.floor === 0 ? from(this.position.y, () => vaultAhead(world, this.position.x, this.position.z, dx, dz)) : null;
+    if (vault) {
+      this.vaulting = { ...vault, t: 0, yaw: Math.atan2(-dx, -dz), pace };
+      this.weaponHolder.visible = false;
+      return true;
+    }
     this.jumpV = 4.4;
     return true;
   }
@@ -698,6 +727,69 @@ export class Player {
     if (this.handMesh && shape && this.handMesh.geometry !== shape) this.handMesh.geometry = shape;
   }
 
+  /** Un fotograma del salto de una valla. */
+  private leap(dt: number): void {
+    const v = this.vaulting!;
+    v.t = Math.min(1, v.t + dt / v.time);
+    const at = vaultAt(v, v.t);
+    this.position.set(at.x, v.t < 0.5 ? v.from.y : v.to.y, at.z);
+    this.yaw += Math.atan2(Math.sin(v.yaw - this.yaw), Math.cos(v.yaw - this.yaw)) * (1 - Math.exp(-16 * dt));
+    this.lastYaw = this.yaw;
+    this.root.position.set(at.x, at.y, at.z);
+    this.root.rotation.set(0, this.yaw, 0);
+    const { bones, roll } = vaultPose(v.t);
+    for (const name of Object.keys(this.rig) as (keyof typeof this.rig)[]) this.poseRig(name, ...(bones[name] ?? [0, 0, 0]));
+    if (this.model) {
+      this.model.position.set(0, 0, 0);
+      this.model.rotation.z = roll;
+    }
+    this.showHands(0);
+    if (v.t < 1) return;
+    if (this.model) this.model.rotation.z = 0;
+    this.vaulting = null;
+    this.weaponHolder.visible = this.hasWeapon;
+    // Sigue con el impulso que traía.
+    const pace = Math.min(v.pace, 4);
+    this.velocity.set(-Math.sin(v.yaw) * pace, -Math.cos(v.yaw) * pace);
+    this.lastPace = pace;
+    this.dip = Math.min(1, 0.55 + Math.max(0, v.from.y - v.to.y) * 0.3);
+    this.onStep?.(1);
+  }
+
+  /** Lo que se suma a la zancada: el aire, la caída, el arrancón y el frenazo. */
+  private carry(move: number, dt: number): void {
+    const pace = this.velocity.length();
+    const change = dt > 0 ? (pace - this.lastPace) / dt / PLAYER.accel : 0;
+    this.lastPace = pace;
+    const push = THREE.MathUtils.clamp(change, -1, 1) * (this.aiming ? 0.3 : 1);
+    this.surge = approach(this.surge, push, Math.abs(push) > Math.abs(this.surge) ? 15 : 5, dt);
+    this.air = approach(this.air, this.jumpHeight > 0 ? 1 : 0, this.jumpHeight > 0 ? 16 : 24, dt);
+    this.dip *= Math.exp(-6.5 * dt);
+    const add = (bones: ReturnType<typeof airPose>, weight = 1): void => {
+      for (const [bone, turn] of Object.entries(bones)) {
+        const node = this.rig[bone as keyof typeof this.rig];
+        if (!node || !turn) continue;
+        this.rigDelta.setFromEuler(this.rigEuler.set(turn[0] * weight, turn[1] * weight, turn[2] * weight));
+        node.quaternion.multiply(this.rigDelta);
+      }
+    };
+    if (Math.abs(this.surge) > 0.02) add(surgeBones(this.surge));
+    if (this.dip > 0.02) {
+      const { bones, drop } = landing(this.dip * (1 - 0.65 * move));
+      add(bones);
+      if (this.model) this.model.position.y -= drop;
+    }
+    if (this.air > 0.02) {
+      for (const [bone, turn] of Object.entries(airPose(this.jumpV))) {
+        const node = this.rig[bone as keyof typeof this.rig];
+        if (!node || !turn) continue;
+        const now = node.quaternion.clone();
+        this.poseRig(bone as keyof typeof this.rig, ...turn);
+        node.quaternion.slerpQuaternions(now, node.quaternion.clone(), this.air);
+      }
+    }
+  }
+
   private onSteps(world: CollisionWorld): boolean {
     return world.stepsAt?.(this.position.x, this.position.z) || this.rampAt(world) !== null;
   }
@@ -804,6 +896,10 @@ export class Player {
       this.fall(frameDt, world);
       return;
     }
+    if (this.vaulting) {
+      this.leap(frameDt);
+      return;
+    }
     this.flinch *= Math.exp(-7 * frameDt);
     this.attackTime = Math.max(0, this.attackTime - frameDt);
     this.aimLock = Math.max(0, this.aimLock - frameDt);
@@ -903,6 +999,7 @@ export class Player {
         this.onStep?.(1);
         this.jumpHeight = 0;
         this.jumpV = 0;
+        this.dip = 0.8;
       }
     }
 
@@ -935,6 +1032,7 @@ export class Player {
     const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0, swing: Math.sin(this.phase), move };
     this.hold.advance(frame);
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
+    if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();
