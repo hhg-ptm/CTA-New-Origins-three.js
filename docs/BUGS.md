@@ -26,6 +26,15 @@ cortarse el tabique, ahora se quita con él.
 de una casa; corregido, y además un tabique por medio ya no deja hablar con el del taller. Las terrazas se vacían cuando llueve, los
 faros se cortan en lo que tienen delante y en las casas puede haber alguien. Todo probado jugando.
 
+**Casas de dos plantas:** al probarlas salieron cuatro fallos que ya estaban.
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| La policía no entraba en muchas casas | La cuadrícula de caminos no pasa por una puerta estrecha en un muro girado: en 6 de las 16 casas probadas se quedaban fuera | prueba y jugando |
+| La patrulla paraba en la calle de atrás | Iba a la calzada más cercana en línea recta y los agentes se quedaban plantados sin camino. Si te perdía de vista dentro de una casa, seguía de largo | prueba y jugando |
+| Los caminos a pie se calculaban varias veces | Por redondeo, cada celda ya mirada parecía mejorar y se repetía. Ahora se miran un 25 % menos y se encuentran más caminos; afecta a todo el que anda | medido |
+| Cuatro casas con la puerta a un patio cerrado | No se podía llegar a ellas desde la calle | prueba |
+
 ## Corregidos
 
 ### Graves

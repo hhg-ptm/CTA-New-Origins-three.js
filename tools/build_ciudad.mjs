@@ -1886,6 +1886,8 @@ SHOPS.forEach((shop, n) => {
 
 // ------------------------------------------------------------------ viviendas en bajos
 
+/** Fachadas que dan a un patio de manzana del que no se sale a la calle: x, z y rumbo. Las vigila `caceres-viviendas.test.ts`. */
+const SHUT = [[846, -939, 2.8014], [695, -3055, 2.6382], [-954, 2491, -2.338], [2009, -488, -0.0255], [1936, -490, -0.0255], [863, -945, 0.931]];
 /**
  * Pisos bajos en los que se puede entrar. Solo donde el Catastro da vivienda en la planta baja y ningún comercio, y
  * bien separados: uno por barrio, más o menos. Por dentro son inventados; no retratan la casa de nadie.
@@ -1913,6 +1915,7 @@ await (async () => {
       if (len < w + 4) return;
       const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
       const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
+      if (SHUT.some(([x, z, angle]) => dist(at(len / 2, -1.2), { x, z }) < 45 && Math.cos(Math.atan2(uz, -ux) - angle) > 0.95)) return;
       for (let s = 0.9; s + w + 0.9 <= len; s += 0.5) {
         if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
         // Se puede llegar a la puerta y asomarse a la ventana.

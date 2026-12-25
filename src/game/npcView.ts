@@ -8,7 +8,7 @@ import type { Materials } from '../render/materials';
 import { Footing } from '../core/footing';
 import { Countenance, type Mood } from '../core/expression';
 import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
-import { fallPose } from '../core/fall';
+import { fallPose, sleepPose } from '../core/fall';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
@@ -399,6 +399,20 @@ export class NpcView {
     visual.move = 0;
   }
 
+  /** En la cama, boca arriba, con las manos en la barriga. */
+  private sleep(visual: NpcVisual, agent: NpcAgent): void {
+    visual.root.rotation.set(0, agent.face ?? 0, 0);
+    const { lean, bones } = sleepPose(performance.now() / 1000 + agent.id);
+    visual.move = 0;
+    if (!visual.body) {
+      visual.root.rotation.x = -lean;
+      return;
+    }
+    visual.body.rotation.set(lean, Math.PI, 0, 'YXZ');
+    visual.body.position.set(0, 0.1, 0);
+    for (const name of BONES) this.bone(visual, name, ...(bones[name] ?? [0, 0, 0]));
+  }
+
   /** Entrando o saliendo del coche; `false` cuando ha terminado. */
   private climb(visual: NpcVisual, hauled: number, dt: number): boolean {
     const r = visual.ride!;
@@ -683,6 +697,10 @@ export class NpcView {
           visual.pack?.place(agent.y);
           continue;
         }
+      }
+      if (agent.sleeps) {
+        this.sleep(visual, agent);
+        continue;
       }
       const going = dist > 1e-4;
       if (going || agent.face !== undefined) {

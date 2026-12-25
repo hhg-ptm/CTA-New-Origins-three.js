@@ -265,6 +265,11 @@ export class PoliceForce {
     return result;
   }
 
+  /** Saben en qué casa se ha encerrado: los coches paran allí en vez de peinar las calles. */
+  besieging(suspect: Suspect): Storeys | null {
+    return this.lair(suspect);
+  }
+
   /** El edificio en el que está encerrado el sospechoso, si los agentes lo han visto entrar. */
   private lair(suspect: Suspect): Storeys | null {
     const house = suspect.floor > 0 && !suspect.inCar ? this.hooks.upstairs?.houseAt(suspect) ?? null : null;
@@ -734,6 +739,8 @@ export class PoliceForce {
       this.hooks.upstairs.walk(a, to, speed, dt);
       return;
     }
+    if (this.hooks.upstairs?.through(a, to, speed, dt)) return;
+    duty.walker.far = true;
     const next = duty.walker.next(this.grid, a, to, dt, 0.7 + (a.id % 5) * 0.07);
     a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }

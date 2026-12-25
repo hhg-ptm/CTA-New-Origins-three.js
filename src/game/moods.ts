@@ -64,7 +64,7 @@ export function moodOf(m: Mind): Mood | undefined {
 
 /** Cara que toca enseñar, de lo más grave a lo más leve. */
 export function moodShown(a: NpcAgent): Mood | undefined {
-  if (!a.alive) return 'dead';
+  if (!a.alive || a.sleeps) return 'dead';
   if (a.down > 0 || a.fling || a.hauled) return 'pain';
   return moodOfLine(a.say?.text) ?? a.mood ?? (a.gesture && GESTURE_MOOD[a.gesture]) ?? (a.gun?.aiming ? 'focus' : a.role === 'police' && a.behavior === 'chase' ? 'annoyed' : undefined);
 }

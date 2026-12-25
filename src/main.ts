@@ -57,6 +57,7 @@ import { findPlaces, surveyPlaces, type Places } from './game/places';
 import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
+import { Landing } from './game/landing';
 import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { SpikeStrips } from './render/spikes';
 import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
@@ -486,6 +487,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
   taken: (at) => parked.holds(at),
   // Las plazas donde los concesionarios entregan lo vendido quedan libres.
 }, 9, { bays: world.zone.parking.filter((b) => !world.zone.dealers?.some((d) => d.deliveries.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 0.5))), owned: world.zone.owners }, Math.max(...UNITS_BY_LEVEL), Math.floor(Math.random() * STREET_KINDS.length));
+let landing: Landing | null = null;
 const patrols = new Patrols(traffic, world.zone.roads, {
   landed(officer, car) {
     npcs.adopt(officer);
@@ -498,6 +500,7 @@ const patrols = new Patrols(traffic, world.zone.roads, {
   },
   hidden: (x, z) => unseen(x, z),
   open: roomToDrive,
+  landing: (goal) => (landing ??= new Landing(paths, world.zone.roads)).to(force.besieging(suspect)?.door?.out ?? goal),
   blocked: () => notify('Han cortado la calle más adelante.', 3000),
   away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 130,
 });
@@ -1573,18 +1576,18 @@ const blackout = element('blackout');
 
 const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: false, alive: true };
 
-/** Edificios con escalera, tal como los ve la policía. */
+/** Casas y locales por dentro, tal como los ve la policía. */
 const storeys = new WeakMap<Building, Storeys>();
 function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
   const house = world.buildingAt(x, z);
-  if (!house || house.def.floors < 2) return null;
+  if (!house) return null;
   let known = storeys.get(house);
   if (!known) {
     const { def } = house;
     const corners = [[def.x0, def.z0], [def.x0 + def.w, def.z0], [def.x0, def.z0 + def.d], [def.x0 + def.w, def.z0 + def.d]].map(([u, v]) => localToWorld(def, u!, v!));
     const [xs, zs] = [corners.map((p) => p.x), corners.map((p) => p.z)];
     storeys.set(house, known = {
-      id: def.id, flights: house.flights(),
+      id: def.id, flights: house.flights(), door: { out: house.doorstep(1.2), in: house.doorstep(-0.8) },
       bounds: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) },
       collide: (px, pz, r, floor) => !house.contains(px, pz) || house.collide(px, pz, r, floor),
     });
@@ -1592,8 +1595,9 @@ function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
   return known;
 }
 
+const upstairs = new Upstairs(paths, storeysAt);
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
-  upstairs: new Upstairs(paths, storeysAt),
+  upstairs,
   // Desde dentro del coche, el propio coche no tapa.
   sees: (from, to) => clearView(from, to.x, to.z),
   open(a, b) {
@@ -2723,13 +2727,13 @@ const played = (): number => performance.now() / 1000;
 /** Mueble al alcance en la casa en la que está. */
 function stashNear(): { house: Building; stash: Stash } | null {
   const { x, z } = player.position;
-  const house = player.floor === 0 && !vehicle.occupied ? world.buildingAt(x, z) : null;
+  const house = vehicle.occupied ? null : world.buildingAt(x, z);
   if (!house) return null;
   const near = house.stashes
-    .filter((s) => !rummaged.has(house.def.id, s.kind, played()) && Math.hypot(s.x - x, s.z - z) < STASH_REACH)
+    .filter((s) => s.floor === player.floor && !rummaged.has(house.def.id, s.kind, played()) && Math.hypot(s.x - x, s.z - z) < STASH_REACH)
     .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
     // Un tabique por medio no deja: la cocina no se registra desde el dormitorio.
-    .find((s) => house.sameRoom({ x, z }, s));
+    .find((s) => house.sameRoom({ x, z }, s, player.floor));
   return near ? { house, stash: near } : null;
 }
 
@@ -2771,6 +2775,8 @@ function updateSearch(dt: number): void {
   refreshHudNow();
 }
 
+/** A quien despiertan arriba: huye por la escalera. */
+let woken: NpcAgent | null = null;
 /** Quien está en la casa que se ha abierto, y las casas en las que ya se ha mirado hoy. */
 let dweller: NpcAgent | null = null;
 const visited = new Map<Building, number>();
@@ -2786,12 +2792,16 @@ function occupy(house: Building): void {
   if (visited.has(house) && played() - visited.get(house)! <= REFILL_S) return;
   visited.set(house, played());
   if (!someone) return;
+  if (abed()) {
+    dweller = crowd.lodge(presence, { ...house.bed, seated: false, asleep: true });
+    return;
+  }
   const h = cycle.hour;
   const cooking = (h >= 7.5 && h < 9.5) || (h >= 13.5 && h < 15) || (h >= 20.5 && h < 22);
   const perch = house.perches[cooking ? 'kitchen' : 'sofa'];
   // El asiento del sofá queda algo más alto que un banco.
   const at = cooking ? perch.at : { ...perch.at, y: house.baseY + 0.07 };
-  dweller = crowd.lodge(presence, { ...perch, at, seated: !cooking, asleep: abed() });
+  dweller = crowd.lodge(presence, { ...perch, at, seated: !cooking, asleep: false });
 }
 
 /** Casa ajena en la que está. */
@@ -2852,7 +2862,16 @@ function updateBreakIn(dt: number): void {
   // Quien lo descubre en su salón se queda con su cara y su ropa.
   if (dweller && (!dweller.active || crowd.mind(dweller).act !== 'lodge')) {
     if (dweller.active && home) deed = guise();
+    woken = dweller.floor > 0 ? dweller : null;
     dweller = null;
+  }
+  if (woken) {
+    const act = woken.active && woken.alive ? crowd.mind(woken).act : null;
+    // Quien planta cara se queda en la habitación mientras siga allí el intruso.
+    const stays = act === 'confront' && player.floor === woken.floor && !upstairs.climbing(woken);
+    if (!act || woken.down > 0) upstairs.drop(woken);
+    else if (!stays && !upstairs.toFloor(woken, 0, 3.2, dt)) woken = null;
+    if (!act) woken = null;
   }
   updateSearch(dt);
   if (!picking) return;
@@ -3890,7 +3909,7 @@ function step(dt: number, now: number): void {
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
-  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.unseen);
+  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen);
   spikes.update(patrols.strips, vehicle.occupied ? vehicle : null, (wheel) => {
     vehicle.shot('tyre', 0, 0, wheel);
     sound.play('hitGlass', vehicle, { gain: 0.6 });

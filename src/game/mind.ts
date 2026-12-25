@@ -101,7 +101,8 @@ export interface Lodging {
   front: Vec2;
   face: number;
   seated: boolean;
-  /** Dormido solo se entera si se le acercan mucho o hay ruido. */
+  floor?: number;
+  /** Dormido, y en la cama: solo se entera si se le acercan mucho o hay ruido. */
   asleep: boolean;
 }
 
@@ -934,7 +935,7 @@ export class Crowd {
 
   /** Pone a un vecino dentro de su casa, a lo suyo hasta que alguien se cuele. */
   lodge(p: Presence, lodging: Lodging): NpcAgent {
-    const a = this.npcs.spawn(this.nextId, [{ x: lodging.front.x, z: lodging.front.z }], 0, 1.4, 'civilian');
+    const a = this.npcs.spawn(this.nextId, [{ x: lodging.front.x, z: lodging.front.z }], lodging.floor ?? 0, 1.4, 'civilian');
     this.nextId += 1;
     a.resident = true;
     a.who = this.newcomer(p);
@@ -959,6 +960,10 @@ export class Crowd {
     if (lodging.seated) {
       a.pin = lodging.at;
       a.base = 'sit';
+    }
+    if (lodging.asleep) {
+      a.pin = lodging.at;
+      a.sleeps = true;
     }
     if (lodging.asleep || m.fidget > m.age) return;
     m.fidget = m.age + 5 + this.rnd() * 6;
@@ -2020,7 +2025,7 @@ export class Crowd {
     }
     if (m.act === 'lodge') {
       // A quien duerme lo despiertan las carreras o que se le echen encima.
-      const range = !m.lodging?.asleep ? 9 : p.speed > 2.5 ? 5 : 0.9;
+      const range = !m.lodging?.asleep ? 9 : p.speed > 2.5 ? 5 : 1.3;
       if (m.sees && dist < range && this.within(m, p)) this.startle(m.self, p);
       return;
     }
@@ -3306,7 +3311,7 @@ export class Crowd {
 
   private release(m: Mind): void {
     if (m.lodging) {
-      Object.assign(m.self, { x: m.lodging.front.x, z: m.lodging.front.z });
+      Object.assign(m.self, { x: m.lodging.front.x, z: m.lodging.front.z, sleeps: false });
       m.lodging = null;
     }
     if (m.partner) {

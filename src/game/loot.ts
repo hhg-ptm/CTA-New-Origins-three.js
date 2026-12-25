@@ -5,6 +5,7 @@ export type StashKind = 'wardrobe' | 'nightstand' | 'desk' | 'kitchen';
 
 export interface Stash {
   kind: StashKind;
+  floor: number;
   x: number;
   z: number;
 }

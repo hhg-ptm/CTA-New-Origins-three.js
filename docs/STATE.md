@@ -452,9 +452,12 @@ ortográfica) ya no existe.
   valor. Si te detienen, te los quitan.
 - A veces hay alguien en casa (`someoneHome`): casi siempre de noche, menos por la mañana. Al ponerse con la cerradura se oye si hay
   gente. El vecino está en el sofá o en la cocina (acto `lodge` en `mind.ts`); si ve al intruso, el de carácter lo echa y puede llegar a las
-  manos, y el resto huye y llama a la policía. De madrugada duerme sentado en el sofá: solo lo despiertan las carreras, acercarse
+  manos, y el resto huye y llama a la policía. De madrugada duerme tumbado en su cama: solo lo despiertan las carreras, acercarse
   demasiado o el ruido de revolver cajones.
-  Por dentro son inventados. Antes solo había casas en la zona de pruebas, así que en Cáceres la ganzúa no servía de nada.
+- Donde el edificio tiene dos plantas, la casa también: abajo salón, cocina, baño y despacho con la escalera; arriba, los dormitorios. La
+  fachada del bloque no cambia. A quien se despierta arriba se lo ve bajar la escalera y salir a la calle.
+- Las puertas dan siempre a una calle a la que se llega andando. Una fachada a un patio de manzana cerrado va a `SHUT`, en el generador.
+- Por dentro son inventadas: no retratan la casa de nadie.
 
 - El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
   borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
@@ -522,6 +525,8 @@ ortográfica) ya no existe.
 
 ### Policía, heridas y atropellos
 
+- El coche para en la calzada más cercana **a pie** (`src/game/landing.ts`), no en la más cercana en línea recta, que puede ser la calle de
+  atrás. Los agentes cruzan las puertas de las casas de frente, porque la cuadrícula de caminos es basta para un muro girado.
 - Si el jugador se encierra en una planta alta, los agentes suben por la escalera, rodean tabiques y muebles y lo detienen; después bajan
   (`src/game/upstairs.ts`). Lo dejan a los 45 s sin verlo.
 - Delitos (`src/game/crime.ts`): cada uno tiene su tope de estrellas y su multa. Conducir a más de 58 km/h o saltarse
@@ -709,7 +714,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 **Saltos, policía y parques, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en el parque infantil de Cánovas y en el mayor de los nuevos.
 
-525 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+544 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -727,12 +732,11 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
 - Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- La policía sube a las plantas altas, pero en Cáceres no hay ninguna casa visitable con planta alta: solo se ve en la zona de pruebas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
-- Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
+- Se dispara a la altura del pecho de quien está bajo el cursor. No se puede elegir apuntar a la cabeza o a las piernas.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- El vecino que duerme lo hace sentado: no hay postura tumbada. Solo hay una persona por casa y ninguna en las plantas altas.
+- Solo hay una persona por casa. Quien duerme lo hace encima de la colcha y con la ropa puesta.
 - `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
 - Se saltan obstáculos de hasta 1,25 m; las verjas y tapias más altas, no.
 - Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

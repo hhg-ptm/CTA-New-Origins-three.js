@@ -1,3 +1,4 @@
+import { FLOOR_M } from '../../config';
 import type { FenceDef } from '../fences';
 import type { FixtureDef } from '../fixtures';
 import { planOf } from '../shops';
@@ -134,7 +135,12 @@ const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, no
 /** El bloque en el que está un piso bajo, para pintarlo del mismo color. */
 const hosts = blocks.filter((b) => b.flats?.notch && !b.flats.notch.arcade);
 const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef | undefined => hosts.find((b) => pointInPolygon(h.x0 + h.w / 2, h.z0 + h.d / 2, b.poly));
-const homes: BuildingDef[] = (data.homes ?? []).map((h) => ({ ...h, kind: 'house', floors: 1, doorSide: 'zmax', tint: hostOf(h)?.tint ?? 0xe6d8bd, under: true }));
+/** En las casas de dos alturas la vivienda es la casa entera; en los bloques, solo el piso bajo. */
+const homes: BuildingDef[] = (data.homes ?? []).map((h) => {
+  const host = hostOf(h);
+  const whole = host?.flats?.floors === 2 && host.y1 - h.y > FLOOR_M * 2 + 0.4;
+  return { ...h, kind: 'house', floors: whole ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true };
+});
 const shops: BuildingDef[] = data.shops.map((s) => ({
   ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,
 }));

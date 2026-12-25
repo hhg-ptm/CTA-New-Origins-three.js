@@ -12,12 +12,15 @@ export interface Flight {
 export interface Storeys {
   id: number;
   flights: readonly Flight[];
+  /** La puerta de la calle: un punto a cada lado del muro, uno frente al otro. */
+  door?: { out: Vec2; in: Vec2 };
   /** Caja que lo contiene, en el mundo. */
   bounds: { x0: number; z0: number; x1: number; z1: number };
   collide(x: number, z: number, radius: number, floor: number): boolean;
 }
 
 interface Climb {
+  who: NpcAgent;
   house: Storeys;
   level: number;
   up: boolean;
@@ -148,7 +151,14 @@ export class Upstairs {
     if (!flight) return false;
     const start = up ? flight.foot : flight.head;
     if (gap(a, start) < 0.6) {
-      this.climbs.set(a.id, { house, level, up, t: 0, off: { x: a.x - start.x, z: a.z - start.z } });
+      // De uno en uno: el siguiente espera a que haya unos peldaños libres.
+      for (const other of this.climbs.values()) {
+        // Un herido o alguien que ya no está no cierra el paso.
+        if (!other.who.active || !other.who.alive || other.who.down > 0 || !other.who.pin || other.house !== house || other.level !== level || (other.up === up && other.t > 0.3)) continue;
+        a.goal = undefined;
+        return true;
+      }
+      this.climbs.set(a.id, { who: a, house, level, up, t: 0, off: { x: a.x - start.x, z: a.z - start.z } });
       a.pin = { x: a.x, z: a.z, y: start.y };
       a.goal = undefined;
       this.walkers.delete(a.id);
@@ -162,21 +172,58 @@ export class Upstairs {
   /** Anda por la planta en la que está. */
   walk(a: NpcAgent, to: Vec2, speed: number, dt: number): void {
     const house = a.floor > 0 ? this.at(a) : null;
+    if (this.through(a, to, speed, dt)) return;
     if (gap(a, to) < 0.7) a.goal = { x: to.x, z: to.z, speed };
-    else if (house) {
-      let trail = this.trails.get(a.id);
-      if (!trail) this.trails.set(a.id, trail = { path: [], to: { x: NaN, z: NaN }, wait: 0 });
-      trail.wait -= dt;
-      if (trail.wait <= 0 || !(gap(trail.to, to) < 1)) Object.assign(trail, { path: this.rooms(house, a.floor).find(a, to), to: { x: to.x, z: to.z }, wait: 0.6 });
-      const { path } = trail;
-      while (path.length > 1 && gap(path[0]!, a) < 0.16) path.shift();
-      a.goal = path[0] ? { x: path[0].x, z: path[0].z, speed } : undefined;
-    } else {
-      let walker = this.walkers.get(a.id);
-      if (!walker) this.walkers.set(a.id, walker = new Walker());
-      const next = walker.next(this.ground, a, to, dt, 0.35);
-      a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
+    else if (house) this.cross(a, house, to, speed, dt);
+    else this.stroll(a, to, speed, dt);
+  }
+
+  /**
+   * Entrar en una casa, salir de ella o andar por su planta baja. La cuadrícula
+   * de la calle es muy basta para una puerta estrecha en un muro girado: se va
+   * hasta un lado y se cruza recto. Devuelve `false` si no hay casa de por medio.
+   */
+  through(a: NpcAgent, to: Vec2, speed: number, dt: number): boolean {
+    if (a.floor > 0) return false;
+    const [here, there] = [this.at(a), this.at(to)];
+    const house = here ?? there;
+    if (!house?.door) return false;
+    if (here === there) {
+      if (gap(a, to) < 0.7) a.goal = { x: to.x, z: to.z, speed };
+      else this.cross(a, house, to, speed, dt);
+      return true;
     }
+    const { door } = house;
+    const [near, far] = here ? [door.in, door.out] : [door.out, door.in];
+    const wide = gap(near, far) || 1;
+    const [ux, uz] = [(far.x - near.x) / wide, (far.z - near.z) / wide];
+    const [dx, dz] = [a.x - near.x, a.z - near.z];
+    const along = dx * ux + dz * uz;
+    if (Math.abs(dx * uz - dz * ux) < 0.2 && along > -0.3 && along < wide) a.goal = { x: far.x, z: far.z, speed };
+    else if (gap(a, near) < 0.7) a.goal = { x: near.x, z: near.z, speed };
+    else if (here) this.cross(a, here, near, speed, dt);
+    else this.stroll(a, near, speed, dt);
+    return true;
+  }
+
+  private cross(a: NpcAgent, house: Storeys, to: Vec2, speed: number, dt: number): void {
+    let trail = this.trails.get(a.id);
+    if (!trail) this.trails.set(a.id, trail = { path: [], to: { x: NaN, z: NaN }, wait: 0 });
+    trail.wait -= dt;
+    if (trail.wait <= 0 || !(gap(trail.to, to) < 1)) Object.assign(trail, { path: this.rooms(house, a.floor).find(a, to), to: { x: to.x, z: to.z }, wait: 0.6 });
+    const { path } = trail;
+    while (path.length > 1 && gap(path[0]!, a) < 0.16) path.shift();
+    a.goal = path[0] ? { x: path[0].x, z: path[0].z, speed } : undefined;
+  }
+
+  private stroll(a: NpcAgent, to: Vec2, speed: number, dt: number): void {
+    let walker = this.walkers.get(a.id);
+    if (!walker) {
+      this.walkers.set(a.id, walker = new Walker());
+      walker.far = true;
+    }
+    const next = walker.next(this.ground, a, to, dt, 0.35);
+    a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }
 
   private rooms(house: Storeys, floor: number): Rooms {

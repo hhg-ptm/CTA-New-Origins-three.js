@@ -95,6 +95,8 @@ export interface NpcAgent {
   who?: number;
   /** Postura de fondo (sentado, apoyado); `gesture` va encima. */
   base?: Gesture | undefined;
+  /** Tumbado boca arriba, dormido. */
+  sleeps?: boolean;
   /** Manera de llevar los brazos mientras no hace otra cosa. */
   carriage?: Gesture | undefined;
   /** Se quita la mochila, si lleva, y la deja en el suelo. */
