@@ -28,6 +28,7 @@ import { garden } from './jardines.mjs';
 import { wallColor } from './color_fachada.mjs';
 import * as COLORES from './colores.mjs';
 import { boundaries, fenceOff } from './lindes.mjs';
+import { finishZebras } from './pasos.mjs';
 import { furnish } from './mobiliario.mjs';
 import { LOCALES } from './locales.mjs';
 import { inflateSync } from 'node:zlib';
@@ -4269,6 +4270,7 @@ function save(file, text) {
     }
   }
 }
+finishZebras(data);
 save(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${heights.reduce((a, b) => Math.min(a, b)).toFixed(1)}…${heights.reduce((a, b) => Math.max(a, b)).toFixed(1)}`);
 

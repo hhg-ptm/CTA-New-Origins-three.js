@@ -15,6 +15,8 @@ corregido, sin reproducirlo.
 | Coches sin luces de noche | Faros y pilotos apagados siempre | jugando |
 | Línea de detención sobre el paso de cebra | En cruces apretados se pintaba encima de las bandas | prueba |
 | README desfasado | Hablaba de una zona inventada | código |
+| Pasos de peatones torcidos o a medias | 374 de 2697 iban al sesgo en la boca de un cruce, 141 se quedaban en mitad de la avenida y 4 se pisaban; unos 170 acababan en la hierba | prueba y jugando |
+| Pintura y parches encima de las bandas | Cebreados, líneas y remiendos de asfalto cruzaban los pasos | prueba y jugando |
 
 **Después, el mismo día:** los faros alumbran a personas y paredes, el agarre baja en mojado y las casas tienen algo que robar. Probado
 jugando: forzar la cerradura (tres pernos), aviso del testigo y los cuatro muebles. El espejo del baño, que quedaba en el aire al

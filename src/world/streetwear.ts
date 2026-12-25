@@ -108,14 +108,14 @@ export function addStreetWear({ parent, mats, zone, box, heightAt, onRoad, onPav
     });
     each(EVERY.mend, (t, roll) => {
       const [half, wide, off] = [0.5 + roll() * 1.7, 0.35 + roll() * 0.75, (roll() - 0.4) * 2.2];
-      if (!dry(t, off, half, wide)) return;
+      if (!dry(t, off, half, wide) || crossing(...pair(spot(t, off)), Math.max(half, wide) + 0.3)) return;
       patch(quads, mats.surface(roll() < 0.65 ? 'mend' : 'oldMend'), seal, spot(t, off), along, right, half, wide, at(MEND));
     });
     each(EVERY.trench, (t, roll) => {
       // Zanja de una acometida: cruza el carril hasta el bordillo.
-      const kerb = edge(t);
-      if (kerb < 1.5 || crossing(...pair(spot(t, 0)), 1)) return;
       const from = -1.2;
+      const kerb = edge(t);
+      if (kerb < 1.5 || [from, 0, kerb].some((o) => crossing(...pair(spot(t, o)), 0.8))) return;
       const half = 0.26 + roll() * 0.16;
       if (dry(t, from, half, 0.1)) patch(quads, mats.surface('mend'), seal, spot(t, (kerb + from) / 2), along, right, half, (kerb - from) / 2 - 0.05, at(MEND));
     });
@@ -143,10 +143,21 @@ export function addStreetWear({ parent, mats, zone, box, heightAt, onRoad, onPav
     let kerb = -1.2;
     while (kerb < 2 && onRoad(end.x + out.x * kerb, end.z + out.z * kerb)) kerb += 0.1;
     if (kerb >= 2 || kerb < -1.1) continue;
-    quads.frame(end, side, out);
+    // El bordillo puede ir al sesgo: la franja gira con él.
+    const edge = (u: number): number => { let d = kerb - 1.5; while (d < kerb + 1.5 && onRoad(end.x + side.x * u + out.x * d, end.z + side.z * u + out.z * d)) d += 0.05; return d; };
+    const lean = Math.atan((edge(1.4) - edge(-1.4)) / 2.8);
+    if (Math.abs(lean) < 0.45) {
+      const [k, m] = [Math.cos(lean), Math.sin(lean)];
+      const turned = { x: side.x * k + out.x * m, z: side.z * k + out.z * m };
+      Object.assign(out, { x: out.x * k - side.x * m, z: out.z * k - side.z * m });
+      Object.assign(side, turned);
+    }
+    // Girado, el bordillo se mide otra vez desde el eje del paso.
+    const from = { x: end.x + end.ox * kerb - out.x * kerb, z: end.z + end.oz * kerb - out.z * kerb };
+    quads.frame(from, side, out);
     for (let u = -2; u < 2; u += 0.4) {
       const near = kerb + 0.42;
-      const clear = [u + 0.05, u + 0.35].every((x) => [near + 0.05, near + 0.75].every((d) => onPavement(end.x + side.x * x + out.x * d, end.z + side.z * x + out.z * d)));
+      const clear = [u + 0.05, u + 0.35].every((x) => [near + 0.05, near + 0.75].every((d) => onPavement(from.x + side.x * x + out.x * d, from.z + side.z * x + out.z * d)));
       if (clear) for (const d of [0, 0.4]) quads.floor(buttons, u, u + 0.4, near + d, near + d + 0.4, at(TACTILE));
     }
   }

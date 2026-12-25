@@ -597,8 +597,10 @@ ortográfica) ya no existe.
   hora quedan a oscuras y vacíos. Los otros 36 siguen con la luna opaca: detrás no hay sitio o la calle tiene demasiada cuesta.
 - No se entra en ellos: solo en los comercios de siempre. En el mapa se buscan por nombre.
 - Solo están los negocios que constan en OpenStreetMap; el resto de bajos lleva nombres inventados de una lista (`src/world/trades.ts`), que no corresponden a ningún comercio real. Faltan dos quioscos.
-- Los pasos de peatones que caían en la boca de un cruce se corren por su calle hasta quedar a escuadra (37); uno, sin
-  sitio, se quitó.
+- Pasos de peatones: `tools/pasos.mjs` los repasa al final, con la calzada ya terminada. Une las dos mitades de una avenida sin isleta,
+  gira o corre por su calle los que caían en la boca de un cruce, quita los que se pisan y pone un trozo de acera donde acababan en la
+  hierba. Se corren unos metros respecto a OpenStreetMap: la mayoría menos de 4 y alguno hasta 10. Quedan 2635. El cebreado, las líneas y los remiendos de
+  asfalto se cortan al llegar a un paso, y la franja de botones sigue el bordillo.
 
 ### Ventanas y vida en los edificios
 
@@ -687,7 +689,7 @@ pasada. Lloviendo, 3,71 en Salamanca y 3,90 en San Vicente. La lógica sube a 8 
 **Faros, vegetación y robos, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana. GPU: Salamanca 3,66; Plaza Mayor 2,35; San Vicente de
 noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GPU da a ratos 7–16 ms sin que cambie nada; no se cuentan.
 
-509 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+512 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -706,6 +708,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - La luz de los faros no se corta con lo que hay en medio: alumbra también a quien está detrás de otro coche. En una cuesta fuerte, el
   haz del suelo puede clavarse en él.
 - La lluvia no vacía las terrazas.
+- Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
