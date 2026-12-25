@@ -182,7 +182,8 @@ ortográfica) ya no existe.
   no trae o da mal están calcados a mano en `tools/calco.mjs`. Las calles se centran entre fachadas y las plazas se arriman al bordillo; donde no hay
   bordillo al lado, no hay plaza. Lo que tapan árboles o sombras, y las aceras a ras de suelo, no se ha podido comprobar.
 - `tools/aerea.mjs` recorta la foto aérea en coordenadas del juego; `tools/roces.js` cuenta los golpes del tráfico.
-- Pendiente: discotecas de La Madrila con interior.
+- Tres discotecas en La Madrila en las que se entra: Sala Niza, La Luciérnaga y Sala Penumbra. **Inventado:** los nombres, la gente, el interior y el
+  local exacto; el barrio sí es la zona de copas. Detalle en «Discotecas».
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
@@ -411,9 +412,17 @@ ortográfica) ya no existe.
   opciones y ayuda. `F3` enseña el rendimiento.
 - El bar y el ultramarinos venden comida que cura; en el bar se puede invitar a una ronda.
 
+### Caídas y puntería
+
+- Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
+  `src/core/ragdoll.ts`, sin librería de física. Rodillas y codos solo doblan hacia su lado, y se levanta desde como haya quedado, boca arriba o
+  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
+- Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (daño × 2,6, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
+  45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
+
 ### Tiendas, taller y concesionario
 
-- Cáceres tiene 28 tiendas, de 29 a 103 m², cada una con su medida, distribución, fachada, colores y saludo
+- Cáceres tiene 65 locales en los que se entra, de hasta unos 140 m², cada uno con su medida, distribución, fachada, colores y saludo
   según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
   muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
   volver a ejecutar `node tools/build_ciudad.mjs`.
@@ -427,6 +436,10 @@ ortográfica) ya no existe.
 - En la zona de pruebas, calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
   estar como antes. Los artículos son listas en `src/game/style.ts` y `src/game/tuning.ts`; un artículo
   nuevo es una línea. Las pantallas están en `src/ui/counters.ts`.
+- **Discotecas.** Son un bar con `club` en su ficha (horario, pista, colores y bola de espejos). Abren a las 23:00, 23:30 y 0:00 y
+  cierran a las 5:30, 6:00 y 6:30; de día la puerta está cerrada y el aviso dice hasta cuándo. Quien esté dentro al cerrar puede salir.
+  Su gente (DJ, pista, sofás y portero) está en `src/world/zones/caceres-discotecas.ts` y funciona como un rincón; las luces, en
+  `src/render/clubShow.ts`. En la pista se baila con `B` y otra pulsación cambia el paso. Con un disparo la pista se vacía.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
 - Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
   reparación. Solo admite coches propios.
@@ -714,11 +727,17 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 **Saltos, policía y parques, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en el parque infantil de Cánovas y en el mayor de los nuevos.
 
-544 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Discotecas, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en las tres. GPU: Niza 3,05; Penumbra 2,48; La Luciérnaga 8,93 en una sola pasada.
+
+**Cuerpos sueltos, 25-dic**, a 1920 × 1080 en la Plaza Mayor: con 12 cayendo a la vez, 16,7 ms de mediana y 3,1 ms de lógica, como sin ninguno.
+
+561 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
 
+- En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más
+  alto que el de la sala y el corte no baja de ahí. Con la cámara de siempre se ve entera.
 - Pegado por detrás a un muro de contención, con la cámara al otro lado, solo se
   ve la cabeza del jugador aunque la cámara se eleve.
 - Las farolas y los cipreses pueden tapar en parte al jugador.
@@ -732,8 +751,8 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
 - Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- Los atropellados giran como un bloque; no hay física de cuerpo articulado.
-- Se dispara a la altura del pecho de quien está bajo el cursor. No se puede elegir apuntar a la cabeza o a las piernas.
+- Los cuerpos que caen no chocan entre sí ni con los coches, y el tronco no se dobla por la cintura.
+- La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
 - Solo hay una persona por casa. Quien duerme lo hace encima de la colcha y con la ropa puesta.

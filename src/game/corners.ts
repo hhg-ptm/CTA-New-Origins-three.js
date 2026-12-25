@@ -148,6 +148,8 @@ export interface CornerHooks {
   mindOf(who: number): Mind | null;
   /** Pone a alguien en la calle: en su sitio, o llegando a pie si se le vería aparecer. */
   enrol(who: number, at: Vec2, p: Presence, afoot: boolean): boolean;
+  /** ¿Está bajo techo? Con `p`, ¿en la misma casa que él? */
+  roofed?(at: Vec2, p?: Vec2): boolean;
   walk(m: Mind, to: Vec2, speed: number, dt: number, near?: number): boolean;
   leave(m: Mind): void;
   playerSays(text: string): void;
@@ -660,7 +662,10 @@ export class Corners {
       site.past.out.delete(i);
       site.wronged.delete(i);
       const slot = site.slot(i);
-      const near = this.since > 3 && gap(slot, p) < CLOSE_M;
+      // En un interior nadie llega de la calle ni aparece delante del jugador: ya estaban al entrar.
+      const roofed = this.hooks.roofed?.(slot) === true;
+      if (roofed && this.since > 1 && this.hooks.roofed?.(slot, p)) continue;
+      const near = !roofed && this.since > 3 && gap(slot, p) < CLOSE_M;
       if (this.hooks.enrol(who, slot.front ?? slot, p, near) && this.since > 3) return;
     }
   }
@@ -781,6 +786,40 @@ export class Corners {
 
   // ------------------------------------------------------------- el jugador
 
+  /** Uno dentro de una casa y el otro fuera, o en casas distintas. */
+  private walled(a: Vec2, p: Vec2): boolean {
+    const { roofed } = this.hooks;
+    return roofed !== undefined && (roofed(a) || roofed(p)) && !roofed(a, p);
+  }
+
+  /** El jugador se ha puesto a bailar: los que están cerca lo jalean. */
+  applaud(p: Presence): boolean {
+    for (const site of this.sites) {
+      if (gap(site.anchor(), p) > 12) continue;
+      const fans = site.def.cast.flatMap((c, i) => {
+        const m = this.who(site, i);
+        return this.free(m) && !c.busy && gap(m.self, p) < 4.5 && !this.walled(m.self, p) ? [i] : [];
+      });
+      if (fans.length === 0) continue;
+      const seat = fans[Math.floor(this.rnd() * fans.length)]!;
+      const lines = ['¡Eso es, sin vergüenza!', '¡Mirad cómo se mueve!', '¡Dale, dale!', '¡Tú has bailado antes!', '¡Hacedle sitio!'];
+      this.speak(site, seat, lines[Math.floor(this.rnd() * lines.length)]!, 'clap', true);
+      for (const i of fans) {
+        const m = this.who(site, i);
+        if (m) m.humor = Math.min(1, m.humor + 0.15);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** Lo que está pasando, si el jugador puede meterse: desde la calle no se arregla lo de dentro. */
+  private meddle(site: Site, p: Presence): Site['incident'] {
+    const { incident } = site;
+    const m = incident && this.who(site, incident.def.who);
+    return m && this.walled(m.self, p) ? null : incident;
+  }
+
   /** Con quién se puede hablar aquí mismo. Durante un incidente, con quien lo protagoniza. */
   at(p: Presence): { site: Site; seat: number; m: Mind } | null {
     if (p.floor !== 0 || p.inCar || p.weapon !== 'none') return null;
@@ -790,7 +829,7 @@ export class Corners {
       if (gap(site.anchor(), p) > 24 && this.task?.site !== site) continue;
       for (let i = 0; i < site.def.cast.length; i += 1) {
         const m = this.who(site, i);
-        if (!this.free(m)) continue;
+        if (!this.free(m) || this.walled(m.self, p)) continue;
         const d = gap(m.self, p) - (site.incident?.def.who === i ? 1.2 : 0);
         if (d < least) [least, best] = [d, { site, seat: i, m }];
       }
@@ -802,7 +841,7 @@ export class Corners {
   prompt(p: Presence): string | null {
     const at = this.open ? null : this.at(p);
     if (!at) return null;
-    const { incident } = at.site;
+    const incident = this.meddle(at.site, p);
     if (incident && this.task?.site !== at.site) return incident.def.prompt;
     const cast = at.site.def.cast[at.seat]!;
     return `Hablar con ${cast.name} · ${cast.title}`;
@@ -812,7 +851,8 @@ export class Corners {
   engage(p: Presence): boolean {
     const at = this.at(p);
     if (!at) return false;
-    const { site, incident } = { site: at.site, incident: at.site.incident };
+    const { site } = at;
+    const incident = this.meddle(site, p);
     const stage = this.stage(site);
     if (this.task?.site === site) {
       this.speak(site, at.seat, '¿Cómo va lo que hablamos?');

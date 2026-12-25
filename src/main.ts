@@ -1,3 +1,4 @@
+import type { BodyPart } from './core/ragdoll';
 import type { SceneKind } from './game/scenes';
 import * as THREE from 'three';
 import { loadModel } from './render/model';
@@ -18,6 +19,7 @@ import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
 import { lightSigns } from './render/signs';
+import { ClubShow, onDanceFloor } from './render/clubShow';
 import { shineIndoors } from './render/windows';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
@@ -86,6 +88,9 @@ import {
   confiscateIllegalWeapons,
   findMeleeTarget,
   CHEST_M,
+  HEAD_R,
+  PART_Y,
+  partAt,
   firstWallDistance,
   GUN_M,
   shotLine,
@@ -113,6 +118,7 @@ import { TalkCard } from './ui/talkCard';
 import { BREEDS, breedOf, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
+import { clockText, clubOpen } from './game/hours';
 import { Bindings, type Action } from './ui/bindings';
 import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
@@ -294,8 +300,11 @@ function moveLamps(x: number, z: number): void {
   for (const o of near) if (!lampLights.some((light) => light.position.equals(o.userData.bulb as THREE.Vector3))) spare.pop()?.position.copy(o.userData.bulb as THREE.Vector3);
 }
 /** Luz de interior: sigue al jugador dentro de un edificio. */
-const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
+const ROOM_TONE = new THREE.Color(0xffe3bd);
+const roomLight = new THREE.PointLight(ROOM_TONE, 0, 11, 1);
 scene.add(roomLight);
+const clubShow = new ClubShow(world.zone.buildings, (x, z) => world.groundAt(x, z));
+scene.add(clubShow.root);
 let indoorBlend = 0;
 
 const AIR = new THREE.Color(0xc8d2ec);
@@ -371,6 +380,11 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
   ambient.intensity = 0.25 + cycle.night * 0.15 + indoorBlend * 0.75;
   roomLight.position.set(at.x, at.y + 2.15, at.z);
   roomLight.intensity = indoorBlend * (5 + cycle.night * 4);
+  // En una discoteca abierta mandan sus focos.
+  const here = indoors ? world.buildingAt(at.x, at.z)?.def ?? null : null;
+  clubShow.update(dt, at, here, (def) => clubOpen(def.fit?.club, cycle.hour), (def) => world.buildings.some((b) => b.def === def && !b.ghosted));
+  roomLight.color.lerp(clubShow.mood ?? ROOM_TONE, 1 - Math.exp(-5 * dt));
+  if (clubShow.mood) ambient.intensity = 0.4 + indoorBlend * 0.25;
   shadowClock += dt;
   if (shadowClock > 0.5) {
     shadowClock = 0;
@@ -737,7 +751,8 @@ if (zebras?.length) {
 const npcView = new NpcView(mats, world);
 const shopLife = new ShopLife(mats);
 scene.add(npcView.root);
-const pickedPickups = new Set<string>();
+/** Alijos ya cogidos, con el arma que tenían. */
+const pickedPickups = new Map<string, string>();
 const pickupViews = new Map<string, THREE.Group>();
 const pickupRoot = new THREE.Group();
 pickupRoot.name = 'weapon-pickups';
@@ -871,10 +886,39 @@ const pointerNdc = new THREE.Vector2();
 const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const aimPoint = new THREE.Vector3();
 let aimedCar: THREE.Vector3 | null = null;
+/** Persona bajo el cursor y la parte del cuerpo señalada. */
+let aimedBody: { agent: NpcAgent; part: BodyPart; y: number } | null = null;
+const bodyFoot = new THREE.Vector3();
+const bodyTop = new THREE.Vector3();
+const onRay = new THREE.Vector3();
+const onBody = new THREE.Vector3();
+
+/** A quién señala el cursor, y en qué parte: el más cercano a la cámara. */
+function bodyUnder(ray: THREE.Ray): typeof aimedBody {
+  let best: typeof aimedBody = null;
+  let near = Infinity;
+  for (const a of npcs.agents) {
+    if (!a.active || !a.alive || a.seat || a.floor !== player.floor || Math.hypot(a.x - player.position.x, a.z - player.position.z) > 45) continue;
+    const low = a.down > 0 || a.fling !== undefined;
+    const tall = low ? 0.4 : a.gesture === 'sit' || a.base === 'sit' ? 1.32 : a.gesture === 'cower' || a.gesture === 'kneel' ? 1.2 : 1.78;
+    bodyFoot.set(a.x, a.y, a.z);
+    bodyTop.set(a.x, a.y + tall, a.z);
+    if (ray.distanceSqToSegment(bodyFoot, bodyTop, onRay, onBody) > (low ? 0.35 : 0.07)) continue;
+    const away = onRay.distanceTo(ray.origin);
+    if (away >= near) continue;
+    near = away;
+    const part = low ? 'torso' : partAt((onBody.y - a.y) / tall);
+    best = { agent: a, part, y: a.y + (low ? 0.25 : (PART_Y[part] * tall) / 1.78) };
+  }
+  return best;
+}
 const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, left: false, right: false, middle: false };
+
+const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin);
 
 /** Dirección (XZ) desde el jugador hasta el punto del plano de puntería bajo el cursor. */
 function aimDirection(): { dx: number; dz: number } {
+  aimedBody = null;
   if (is3d()) {
     // La mira está en el centro: se apunta a un punto lejano bajo ella, desde el personaje.
     const reach = view.distance + 12;
@@ -894,7 +938,10 @@ function aimDirection(): { dx: number; dz: number } {
       if (at && (!aimedCar || at.distanceTo(raycaster.ray.origin) < aimedCar.distanceTo(raycaster.ray.origin))) aimedCar = at;
     }
   }
-  const hit = aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
+  aimedBody = arsenal.equippedId !== null && !vehicle.occupied ? bodyUnder(raycaster.ray) : null;
+  if (aimedBody && aimedCar && onCar(aimedCar) < onCar(aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z))) aimedBody = null;
+  if (aimedBody) aimedCar = null;
+  const hit = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
   if (hit) {
     const dx = hit.x - player.position.x;
     const dz = hit.z - player.position.z;
@@ -911,7 +958,7 @@ function bulletLine(aim: { dx: number; dz: number }, range: number): (distance: 
   const { position: at, floor } = player;
   const cursor = Math.hypot(aim.dx, aim.dz) || 1;
   const reach = Math.min(cursor, range);
-  const to = aimedCar ? aimedCar.y : chestAt(at.x + (aim.dx / cursor) * reach, at.z + (aim.dz / cursor) * reach, floor, at.y);
+  const to = aimedBody ? aimedBody.y : aimedCar ? aimedCar.y : chestAt(at.x + (aim.dx / cursor) * reach, at.z + (aim.dz / cursor) * reach, floor, at.y);
   return shotLine(at.y + GUN_M, to, reach);
 }
 
@@ -932,7 +979,7 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
   const cursor = Math.hypot(aim.dx, aim.dz);
   const { position: at, floor } = player;
   // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
-  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents }).pellets[0]!;
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, aimed: aimedBody ?? undefined }).pellets[0]!;
   const spread = gun ? spreadNow(gun, steady) : 0;
   const distance = Math.min(is3d() ? reach : cursor, reach * 1.6);
   // Radio en pantalla de la dispersión a esa distancia.
@@ -944,7 +991,8 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
     x: is3d() ? window.innerWidth / 2 : mouse.x,
     y: is3d() ? window.innerHeight / 2 : mouse.y,
     radius,
-    chance: line.hitAgent ? hitChance(spread, line.distance) : null,
+    chance: line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
+    part: gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
     blocked: gun !== null && line.hitWall && !aimedCar && !is3d() && line.distance < cursor - 0.4,
     far: !is3d() && cursor > reach + 0.4,
     reload: reloading,
@@ -1191,7 +1239,7 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
   };
   for (const pellet of outcome.pellets) {
     const ground = floorUnder(pellet.endX, pellet.endZ, player.position.y + 1);
-    shotEnd.set(pellet.endX, pellet.endY === undefined || pellet.hitAgent ? ground + 1.2 : Math.max(ground + 0.05, pellet.endY), pellet.endZ);
+    shotEnd.set(pellet.endX, pellet.endY === undefined || pellet.hitAgent ? (pellet.endY !== undefined && pellet.part !== 'torso' ? pellet.endY : ground + 1.2) : Math.max(ground + 0.05, pellet.endY), pellet.endZ);
     if (pellet.hitAgent) {
       fx.tracer(muzzleAt, shotEnd);
       fx.blood(shotEnd, pellet.dx, pellet.dz, 0.5);
@@ -1318,7 +1366,7 @@ function takePickup(spawn: PickupSpawn): void {
     notify('Ya tienes esa arma.');
     return;
   }
-  pickedPickups.add(spawn.id);
+  pickedPickups.set(spawn.id, weapon.id);
   const group = pickupViews.get(spawn.id);
   if (group) group.visible = false;
   arsenal.equip(inventory, weapon.id);
@@ -1335,6 +1383,12 @@ function clearView(viewer: NpcAgent, x: number, z: number): boolean {
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
   return firstWallDistance(viewer.seat ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
+}
+
+/** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
+function clubAt(x: number, z: number): Building | null {
+  const b = world.buildingAt(x, z);
+  return b?.def.fit?.club ? b : null;
 }
 
 /** Lo que lleva encima el jugador y no es suyo: a quién se le ha quitado. */
@@ -1693,8 +1747,8 @@ function policeShot(officer: NpcAgent): boolean {
   if (npcView.gunPoint(officer.id, 'eject', shotEnd)) fx.casing(shotEnd, rx, rz, false);
   if (!hit) {
     showShot({
-      pellets: [{ angle: 0, dx: rx, dz: rz, endX: officer.x + rx * reach, endZ: officer.z + rz * reach, endY: height(reach), hitAgent: null, hitWall: wall < range, distance: reach }],
-      damageByAgent: new Map(), hitCount: 0,
+      pellets: [{ angle: 0, dx: rx, dz: rz, endX: officer.x + rx * reach, endZ: officer.z + rz * reach, endY: height(reach), hitAgent: null, part: 'torso', hitWall: wall < range, distance: reach }],
+      damageByAgent: new Map(), partByAgent: new Map(), hitCount: 0,
     });
     return true;
   }
@@ -1759,7 +1813,7 @@ function hurtPlayer(damage: number, dx: number, dz: number): void {
   else {
     player.die(dx, dz);
     sound.play('fall', null, { gain: 0.7, delay: 0.42 });
-    fx.pool(player.position.x + dx * 0.7, player.position.z + dz * 0.7, player.position.y + 0.5, 0.95);
+    fx.pool(player.position.x + dx * 0.3, player.position.z + dz * 0.3, player.position.y + 0.5, 0.95);
   }
   notify('Estás malherido…', 3000);
 }
@@ -1867,6 +1921,9 @@ function updateCustody(dt: number): void {
   const { to } = custody;
   if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && custody.t < 7) return;
   const confiscated = confiscateIllegalWeapons(inventory, registry);
+  // Lo confiscado se repone en su escondite.
+  for (const [id, weapon] of pickedPickups) if (confiscated.some((w) => w.id === weapon)) pickedPickups.delete(id);
+  syncPickups();
   arsenal.prune(inventory);
   syncEquippedWeapon();
   const { euros, lines } = settleCharges();
@@ -2019,7 +2076,7 @@ function settleFallen(): void {
     else if (!a.fling && a.dead > 0.4 && !pooled.has(a)) {
       pooled.add(a);
       sound.play('fall', a, { gain: 0.6 });
-      if (a.hit) fx.pool(a.x + a.hit.dx * 0.7, a.z + a.hit.dz * 0.7, a.y + 0.5, 0.95);
+      if (a.hit) fx.pool(a.x + a.hit.dx * 0.3, a.z + a.hit.dz * 0.3, a.y + 0.5, 0.95);
     }
   }
 }
@@ -2518,6 +2575,20 @@ function deliver(sale: CarOnSale, bay: Bay): void {
   shade.refresh();
 }
 
+/** En la pista de una discoteca abierta y con las manos libres. */
+function canDance(): boolean {
+  if (vehicle.occupied || player.floor !== 0 || arsenal.equippedId || dialogOpen()) return false;
+  const def = world.buildingAt(player.position.x, player.position.z)?.def;
+  return def?.fit?.club !== undefined && clubOpen(def.fit.club, cycle.hour) && onDanceFloor(def, player.position.x, player.position.z);
+}
+
+const STEPS = ['dance', 'groove', 'jump'] as const;
+/** Se pone a bailar o cambia de paso; andar lo deja. */
+function dance(): void {
+  player.dancing = STEPS[(player.dancing ? STEPS.indexOf(player.dancing) + 1 : 0) % STEPS.length]!;
+  crowd.corners.applaud(presence);
+}
+
 function openShop(shop: Building): void {
   const kind = shop.def.kind;
   if (!isShop(kind)) return;
@@ -2533,7 +2604,7 @@ function openShop(shop: Building): void {
     money: () => wallet.balance,
     tabs: kind === 'gunshop' ? [
       { title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
-    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[kind as 'store' | 'bar'].map(goodOffer) }],
+    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[shop.def.fit?.club ? 'club' : (kind as 'store' | 'bar')].map(goodOffer) }],
   });
 }
 
@@ -2672,6 +2743,10 @@ function interact(): void {
     return;
   }
   const house = world.lockedAt(px, pz, player.floor);
+  if (house?.def.fit?.club) {
+    notify(`Cerrado. Abre a las ${clockText(house.def.fit.club.hours[0])}.`);
+    return;
+  }
   if (house) {
     startPicking(house);
     return;
@@ -2707,7 +2782,7 @@ function interact(): void {
   }
   const pickup = pickupNear();
   if (pickup) takePickup(pickup);
-  else if (!crowd.corners.engage(presence) && !petDog() && crowd.mark(presence)) rob();
+  else if (!crowd.corners.engage(presence)) petDog();
 }
 
 // ------------------------------------------------------------------ ganzúa
@@ -2967,6 +3042,7 @@ function tryAttack(held = false): void {
     world: footWorld,
     height: bulletLine(aim, weapon.range),
     agents: npcs.agents,
+    aimed: aimedBody ?? undefined,
   });
   const dirX = aim.dx / length;
   const dirZ = aim.dz / length;
@@ -2980,7 +3056,7 @@ function tryAttack(held = false): void {
   let hits = 0;
   let victim: NpcAgent | null = null;
   for (const [agent, damage] of outcome.damageByAgent) {
-    if (!npcs.damageAgent(agent, damage, dirX, dirZ)) continue;
+    if (!npcs.damageAgent(agent, damage, dirX, dirZ, outcome.partByAgent.get(agent))) continue;
     hits += 1;
     if (!victim || agent.role === 'police') victim = agent;
   }
@@ -3559,7 +3635,8 @@ const PRESS: Partial<Record<Action, () => void>> = {
   },
   provoke() {
     if (downFor >= 0) return;
-    if (!vehicle.occupied) crowd.provoked(presence);
+    if (canDance()) dance();
+    else if (!vehicle.occupied) crowd.provoked(presence);
     else if (isPolice(vehicle.kind)) vehicle.beacons = !vehicle.beacons;
     else if (vehicle instanceof Bus && Math.abs(vehicle.speed) < 0.5) buses.toggleDoors(vehicle);
   },
@@ -3594,7 +3671,8 @@ window.addEventListener('keydown', (event) => {
   }
   const action = bindings.actionOf(event.code);
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
-  if (action || dialogOpen()) event.preventDefault();
+  // Con una pantalla abierta el navegador conserva las suyas (F5, F12, Ctrl+…).
+  if (action || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
   if (event.repeat && !shopUi.open && !(phone.open && event.code.startsWith('Arrow'))) return;
   if (menu.open) menu.key(event.code);
   else if (mapScreen.pausing) mapScreen.key(event.code, action === 'map');
@@ -3999,7 +4077,7 @@ function step(dt: number, now: number): void {
   updateHalls(dt);
   world.updateDoors(dt, vehicle.occupied || myBus ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
-  });
+  }, cycle.hour);
   settleFallen();
   if (watch.arrest) arrestPlayer();
   else if (watch.fine) ticketPlayer();
@@ -4025,10 +4103,14 @@ function step(dt: number, now: number): void {
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
   shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, spare(2), npcs.agents);
   if (paths.lazy) npcView.patience = arrivalFor >= 0 ? 14 : spare(3, 0);
-  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot, upAbove);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, (a) => inShot(a) && !clubAt(a.x, a.z)?.ghosted, upAbove);
   dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
-  bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
+  // Lo que se dice en una discoteca no se oye desde la calle, ni al revés.
+  if (player.dancing && !canDance()) player.dancing = null;
+  const clubHere = clubAt(px, pz);
+  const heard = everyone.filter((a) => !a.say || !a.active || clubAt(a.x, a.z) === clubHere);
+  bubbles.sync([...heard, me], px, pz, player.floor, (id) => {
     if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);
     else if (!npcView.headPoint(id, headAt)) return null;
     headAt.project(activeCamera());
@@ -4148,12 +4230,16 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (searching) return [];
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const list: Prompt[] = [];
+  if (canDance()) list.push(key('provoke', player.dancing ? 'Cambiar de paso' : 'Bailar'));
   const bus = busAtHand(px, pz);
   const car = carAtHand(px, pz);
   const shop = world.shopAt(px, pz, player.floor);
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
-  else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
+  else if (world.lockedAt(px, pz, player.floor)) {
+    const { club } = world.lockedAt(px, pz, player.floor)!.def.fit ?? {};
+    list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
+  }
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
@@ -4163,7 +4249,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
   else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
-  else if (crowd.corners.prompt(presence)) return [key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
+  else if (crowd.corners.prompt(presence)) return [...list, key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
   else if (player.floor === 0 && dogs.within(px, pz, 1.7)) list.push(key('use', `Acariciar a ${dogNameOf(dogs.within(px, pz, 1.7)!)}`));
   const clerk = crowd.clerkAt(presence);
   if (clerk && crowd.tillLeft(clerk) < 1) list.push(key('rob', 'Atracar la caja', true));

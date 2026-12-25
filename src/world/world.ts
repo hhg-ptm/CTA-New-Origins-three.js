@@ -14,6 +14,7 @@ import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { doorId, Hall, inHall } from './halls';
 import { isShop, planOf, SHOP_REACH } from './shops';
+import { clubOpen } from '../game/hours';
 import { prepareSigns } from './shopFront';
 import { Backdrop } from './backdrop';
 import type { SetPiece } from './setPieces';
@@ -390,23 +391,26 @@ export class World implements CollisionWorld {
    * tienen llave; el jugador solo pasa si no está echada o si sale. Al irse lejos
    * se vuelve a echar. `moved` avisa de la que empieza a abrirse o cerrarse.
    */
-  updateDoors(dt: number, player: (Vec2 & { floor: number }) | null, people: readonly (Vec2 & { floor: number; active: boolean })[], moved: (at: Vec2, open: boolean) => void): void {
+  updateDoors(dt: number, player: (Vec2 & { floor: number }) | null, people: readonly (Vec2 & { floor: number; active: boolean })[], moved: (at: Vec2, open: boolean) => void, hour = 12): void {
     for (const b of this.buildings) {
       const away = player ? Math.hypot(player.x - b.door.x, player.z - b.door.z) : Infinity;
       if (player && away > RELOCK_M) b.unload();
+      const club = b.def.fit?.club;
       if (isShop(b.def.kind)) {
         if (away < NEAR_SHOP_M) b.load();
-        continue;
+        if (!club) continue;
       }
       let open = people.some((a) => a.active && a.floor === 0 && Math.hypot(a.x - b.door.x, a.z - b.door.z) < 1.2 && b.atDoor(a.x, a.z, 0.62));
       if (player) {
         const near = player.floor === 0 && b.atDoor(player.x, player.z, 1.05);
-        if (near && b.contains(player.x, player.z)) b.locked = false;
+        // Una discoteca abre a sus horas; quien esté dentro al cerrar puede salir.
+        if (club) b.locked = !clubOpen(club, hour) && !b.contains(player.x, player.z);
+        else if (near && b.contains(player.x, player.z)) b.locked = false;
         if (near && (!b.locked || b.ajar)) {
           open = true;
           b.load();
         }
-        if (away > RELOCK_M) b.locked = true;
+        if (!club && away > RELOCK_M) b.locked = true;
       }
       if (b.swingDoor(open, dt)) moved(b.door, open);
     }

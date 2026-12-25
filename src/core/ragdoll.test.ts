@@ -1,0 +1,95 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { Lying, Ragdoll, type RigBone } from './ragdoll';
+
+/** Esqueleto como el de `person.glb`, de pie en el origen. */
+function person(): { root: THREE.Group; body: THREE.Group; rig: Map<string, RigBone> } {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const rig = new Map<string, RigBone>();
+  const bone = (name: string, parent: THREE.Object3D, x: number, y: number, flip = false): THREE.Object3D => {
+    const node = new THREE.Object3D();
+    node.position.set(x, y, 0);
+    if (flip) node.rotation.x = Math.PI;
+    parent.add(node);
+    rig.set(name, { node, rest: node.quaternion.clone() });
+    return node;
+  };
+  const hips = bone('Hips', body, 0, 0.69);
+  const torso = bone('TorsoPivot', body, 0, 0.94);
+  bone('HeadPivot', torso, 0, 0.48);
+  for (const [side, s] of [['Left', -1], ['Right', 1]] as const) {
+    bone(`Foot${side}`, bone(`Knee${side}`, bone(`Leg${side}`, hips, s * 0.095, 0.18, true), 0, 0.38), 0, 0.38);
+    bone(`Elbow${side}`, bone(`Arm${side}`, torso, s * 0.172, 0.395, true), 0, 0.236);
+  }
+  return { root, body, rig };
+}
+
+const run = (rag: Ragdoll, seconds: number, ground = (_x: number, _z: number): number => 0): void => {
+  for (let t = 0; t < seconds; t += 1 / 60) rag.update(1 / 60, 0, 0, false, { ground });
+};
+
+describe('Cuerpo suelto', () => {
+  it('cae al suelo, se queda quieto y no se estira', () => {
+    for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-0.7, 0.7]] as const) {
+      const { body, rig } = person();
+      const rag = new Ragdoll(body, rig, new THREE.Vector3());
+      const span = (a: number, b: number): number => rag.points[a]!.distanceTo(rag.points[b]!);
+      const [thigh, arm] = [span(0, 2), span(6, 8)];
+      rag.push('torso', x * 2, 0, z * 2);
+      run(rag, 7.2);
+      expect(rag.resting).toBe(true);
+      for (const p of rag.points) {
+        expect(Number.isFinite(p.x + p.y + p.z)).toBe(true);
+        expect(p.y).toBeGreaterThan(0);
+        expect(p.y).toBeLessThan(0.75);
+      }
+      expect(rag.points[12]!.y).toBeLessThan(0.45);
+      expect(span(0, 2) / thigh).toBeCloseTo(1, 1);
+      expect(span(6, 8) / arm).toBeCloseTo(1, 1);
+    }
+  });
+
+  it('un golpe en el pecho lo tumba en esa dirección', () => {
+    const { body, rig } = person();
+    const rag = new Ragdoll(body, rig, new THREE.Vector3());
+    rag.push('torso', 0, 0, 3);
+    run(rag, 7.2);
+    expect(rag.lying().z).toBeGreaterThan(0.3);
+  });
+
+  it('los huesos siguen a los puntos', () => {
+    const { body, rig } = person();
+    const rag = new Ragdoll(body, rig, new THREE.Vector3(2, 2, 1));
+    run(rag, 1.5);
+    body.updateWorldMatrix(true, true);
+    const at = new THREE.Vector3();
+    for (const [name, i] of [['KneeLeft', 2], ['FootRight', 5], ['ElbowRight', 9], ['LegLeft', 0]] as const) {
+      expect(rig.get(name)!.node.getWorldPosition(at).distanceTo(rag.points[i]!), name).toBeLessThan(0.08);
+    }
+  });
+
+  it('en una cuesta descansa sobre el terreno', () => {
+    const { body, rig } = person();
+    const slope = (x: number): number => x * 0.2;
+    const rag = new Ragdoll(body, rig, new THREE.Vector3());
+    rag.push('head', 3, 0, 0);
+    run(rag, 7.2, slope);
+    for (const p of rag.points) expect(p.y - slope(p.x)).toBeGreaterThan(0.03);
+  });
+
+  it('al girar el grupo para levantarse el cuerpo no se mueve del sitio', () => {
+    const { root, body, rig } = person();
+    body.position.set(0.3, 0.1, 0.8);
+    body.rotation.set(1.2, 0.4, 0);
+    body.updateWorldMatrix(true, true);
+    const before = rig.get('HeadPivot')!.node.getWorldPosition(new THREE.Vector3());
+    const lying = new Lying(body, rig).turned(0.9);
+    root.rotation.y = 0.9;
+    body.rotation.set(0, 0, 0);
+    lying.blend(1);
+    body.updateWorldMatrix(true, true);
+    expect(rig.get('HeadPivot')!.node.getWorldPosition(new THREE.Vector3()).distanceTo(before)).toBeLessThan(1e-6);
+  });
+});

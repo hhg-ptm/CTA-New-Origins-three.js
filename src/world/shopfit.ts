@@ -154,7 +154,7 @@ function furnishFit(fit: ShopFit, kind: ShopKind, plain: Materials, ctx: ShopCon
     if (kind === 'gunshop') buildGunCounter(g, mats, w, COUNTER_DEPTH);
     else if (kind === 'clothes') buildClothesCounter(g, mats, w);
     else if (kind === 'barber') buildBarberDesk(g, mats, w);
-    else buildCounter(g, mats, kind === 'bar', w);
+    else buildCounter(g, mats, kind === 'bar', w, fit.club !== undefined);
     if (kind !== 'gunshop') counterFront(g, mats, fit.clad, w, COUNTER_DEPTH / 2 - 0.015);
     if (fit.hams) buildHamRail(g, mats, 1.5, -w / 2 + 0.85, 1.98, 5);
   }, room)) ctx.missed.push('mostrador');
@@ -775,7 +775,7 @@ function buildGunCounter(g: THREE.Group, mats: Materials, w: number, d: number):
 }
 
 /** Mostrador de tienda o barra de bar, con su caja. El cliente queda en +Z. */
-export function buildCounter(g: THREE.Group, mats: Materials, bar: boolean, w: number): void {
+export function buildCounter(g: THREE.Group, mats: Materials, bar: boolean, w: number, club = false): void {
   const d = COUNTER_DEPTH;
   const wood = mats.timber(bar ? 0x6a3f26 : 0x9a7443);
   const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
@@ -785,6 +785,17 @@ export function buildCounter(g: THREE.Group, mats: Materials, bar: boolean, w: n
   for (let i = 0; i < Math.floor((w - 0.1) / 0.42); i += 1) box(g, 0.34, 0.6, 0.02, -w / 2 + 0.27 + i * 0.42, 0.52, d / 2 - 0.03, mats.timber(bar ? 0x7d4c2e : 0xb0885a));
   box(g, w, 0.06, d + 0.06, 0, 0.96, 0, bar ? mats.surface('granite') : wood);
   register(g, mats, 0.95);
+  if (club) {
+    // Grifo, cubitera con botellas, cocteleras, copas y vasos de tubo.
+    lathe(g, metal, [[0, 0], [0.06, 0], [0.03, 0.04], [0.025, 0.3], [0.05, 0.34], [0, 0.36]], -0.38, 0.99, 0);
+    lathe(g, metal, [[0, 0], [0.13, 0], [0.17, 0.2], [0.16, 0.2], [0.13, 0.12], [0, 0.12]], -0.95, 0.99, 0);
+    for (let i = 0; i < 3; i += 1) lathe(g, mats.solid([0x24301f, 0x3a1720, 0xd8e4e8][i]!, 0.2), [[0, 0], [0.036, 0], [0.036, 0.19], [0.013, 0.25], [0.013, 0.32], [0, 0.32]], -1 + i * 0.06, 1.05, (i % 2) * 0.07 - 0.03).rotation.z = 0.25 - i * 0.2;
+    for (const x of [0.05, 0.2]) lathe(g, metal, [[0, 0], [0.04, 0], [0.05, 0.13], [0.035, 0.19], [0.018, 0.21], [0, 0.22]], x, 0.99, -0.12);
+    for (let i = 0; i < 6; i += 1) lathe(g, mats.solid(i % 3 === 0 ? 0xe0a232 : i % 3 === 1 ? 0xdfeef0 : 0x38c8a8, 0.12), [[0, 0], [0.028, 0], [0.034, 0.15], [0, 0.13]], 0.02 + (i % 3) * 0.1, 0.99, 0.04 + Math.floor(i / 3) * 0.12);
+    box(g, 0.34, 0.012, 0.24, w / 2 - 0.35, 0.997, 0.08, dark);
+    for (let i = 0; i < 4; i += 1) lathe(g, mats.solid(0xdfeef0, 0.1), [[0, 0], [0.034, 0], [0.006, 0.01], [0.006, 0.08], [0.05, 0.14], [0.042, 0.19], [0, 0.17]], w / 2 - 0.46 + (i % 2) * 0.2, 1, 0.02 + Math.floor(i / 2) * 0.12);
+    return;
+  }
   if (bar) {
     // Cafetera, grifo de cerveza, expositor de tapas y botellas.
     box(g, 0.6, 0.36, 0.36, -0.9, 1.19, -0.04, metal);

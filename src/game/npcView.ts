@@ -5,10 +5,13 @@ import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
 import type { Materials } from '../render/materials';
+import { FLOOR_M } from '../config';
 import { Footing } from '../core/footing';
+import { from } from '../core/level';
 import { Countenance, type Mood } from '../core/expression';
 import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
 import { fallPose, sleepPose } from '../core/fall';
+import { hipShift, Lying, Ragdoll } from '../core/ragdoll';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
@@ -67,7 +70,7 @@ const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'flourish', 'drum', 'statue', 'stall']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall']);
 
 /** Gestos con la vista en las manos. */
 const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
@@ -105,6 +108,9 @@ interface NpcVisual {
   pushX: number;
   pushZ: number;
   fall: number;
+  /** Cuerpo suelto mientras cae y, al levantarse, la postura de la que parte. */
+  rag?: Ragdoll | undefined;
+  lying?: Lying | undefined;
   /** Postura de fondo y gesto encima, cada uno con su peso. */
   base: Layer;
   gesture: Layer;
@@ -139,6 +145,10 @@ interface NpcVisual {
 /** Lo que tarda en caer al suelo y en levantarse. */
 const FALL_S = 0.62;
 const RISE_S = 1.1;
+/** Cuerpos cayendo a la vez que se calculan sueltos; los demás se desploman sin más. */
+const MAX_LOOSE = 12;
+/** Metros por segundo que da un disparo según dónde acierta. */
+const PUNCH = { head: 3.6, torso: 2.2, legs: 2.4 } as const;
 
 /**
  * Representación de los NPCs en escena, sincronizada con `NpcManager`.
@@ -377,26 +387,71 @@ export class NpcView {
   }
 
   /** Cae en la dirección del golpe; `fall` baja de 1 a 0 al levantarse. */
-  private fall(visual: NpcVisual, dt: number, hit: NpcAgent['hit'], rising: boolean): void {
+  private fall(visual: NpcVisual, agent: NpcAgent, dt: number, rising: boolean): void {
+    const { hit } = agent;
+    const { body, root } = visual;
+    if (!rising && visual.fall === 0 && body && !visual.rag && this.loose < MAX_LOOSE) visual.rag = this.release(visual, agent, body);
     visual.fall = THREE.MathUtils.clamp(visual.fall + (rising ? -dt / RISE_S : dt / FALL_S), 0, 1);
+    if (visual.armed) visual.armed.holder.visible = false;
+    visual.move = 0;
+    const { rag } = visual;
+    if (rag && !rising) {
+      if (!rag.resting) this.loose += 1;
+      from(agent.y, () => rag.update(dt, agent.x, agent.z, agent.fling !== undefined, {
+        ground: (x, z) => (this.ground?.groundAt(x, z) ?? 0) + agent.floor * FLOOR_M,
+        blocked: (x, z, y) => this.ground?.collide(x, z, 0.04, agent.floor, y) ?? false,
+      }));
+      return;
+    }
+    if (rag && body) {
+      // Se levanta desde donde ha quedado, boca abajo o boca arriba.
+      const { x, z, prone } = rag.lying();
+      const back = prone ? 1 : -1;
+      const yaw = Math.atan2(x * back, z * back);
+      visual.lying = new Lying(body, visual.bones).turned(yaw - root.rotation.y);
+      visual.pushZ = back;
+      root.rotation.y = yaw;
+      visual.rag = undefined;
+      visual.fall = 1;
+    }
     const back = visual.pushZ < 0 ? -1 : 1;
     // Gira lo justo para caer en la dirección del golpe.
     if (!rising && hit && Math.hypot(hit.dx, hit.dz) > 0.1) {
-      const turn = Math.atan2(hit.dx * back, hit.dz * back) - visual.root.rotation.y;
-      visual.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
+      const turn = Math.atan2(hit.dx * back, hit.dz * back) - root.rotation.y;
+      root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
     }
     const pose = fallPose(visual.fall, back, visual.pushX > 0 ? 1 : -1);
-    const body = visual.body;
     if (!body) {
-      visual.root.rotation.x = pose.lean;
+      root.rotation.x = pose.lean;
       return;
     }
     // El cuerpo va girado media vuelta dentro del grupo.
     body.rotation.set(-pose.lean, Math.PI, 0, 'YXZ');
-    body.position.set(0, pose.y, 0);
+    body.position.set(0, pose.y, -hipShift(pose.lean) * body.scale.y);
     for (const name of Object.keys(pose.bones) as BoneName[]) this.bone(visual, name, ...pose.bones[name]!);
-    if (visual.armed) visual.armed.holder.visible = false;
-    visual.move = 0;
+    visual.lying?.blend(eased(THREE.MathUtils.clamp((visual.fall - 0.45) / 0.55, 0, 1)));
+    if (visual.fall === 0) visual.lying = undefined;
+  }
+
+  /** Cuerpos sueltos en este fotograma. */
+  private loose = 0;
+
+  /** Suelta el cuerpo con el impulso del coche, del disparo o de la carrera que llevaba. */
+  private release(visual: NpcVisual, agent: NpcAgent, body: THREE.Object3D): Ragdoll {
+    const { fling, hit } = agent;
+    const yaw = visual.root.rotation.y;
+    const pace = visual.speed * visual.move * 0.8;
+    const rag = new Ragdoll(body, visual.bones, fling ? FRONT.set(fling.vx, fling.vy, fling.vz) : FRONT.set(Math.sin(yaw) * pace, 0, Math.cos(yaw) * pace));
+    if (fling) {
+      // El parachoques le quita las piernas y el cuerpo vuelca hacia el coche.
+      rag.push('legs', fling.vx * 0.3, 0.5, fling.vz * 0.3);
+      rag.push('head', -fling.vx * 0.35, 0, -fling.vz * 0.35);
+    } else if (hit) {
+      const part = hit.part ?? 'torso';
+      const v = PUNCH[part] * (0.5 + hit.force * 0.5);
+      rag.push(part, hit.dx * v, part === 'legs' ? 0.6 : 0.2, hit.dz * v);
+    }
+    return rag;
   }
 
   /** En la cama, boca arriba, con las manos en la barriga. */
@@ -556,7 +611,7 @@ export class NpcView {
     if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
-  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'stepsAt'>) {
+  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'stepsAt' | 'groundAt' | 'collide'>) {
     this.mats = mats;
     this.root.name = 'npcs';
   }
@@ -583,6 +638,7 @@ export class NpcView {
    */
   sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion, seen?: (agent: NpcAgent) => boolean, above?: (agent: NpcAgent) => boolean): void {
     this.hidden = 0;
+    this.loose = 0;
     this.alive.clear();
     for (const { id } of agents) this.alive.add(id);
     // Los refuerzos que se retiran dejan de existir.
@@ -690,10 +746,9 @@ export class NpcView {
       const lying = !agent.alive || agent.down > RISE_S || agent.fling !== undefined;
       if (lying || visual.fall > 0) {
         // Repuesto en su ruta: aparece ya de pie.
-        if (!lying && dist > 3) visual.fall = 0;
+        if (!lying && dist > 3) Object.assign(visual, { fall: 0, rag: undefined, lying: undefined });
         else {
-          // Despedido por un coche pierde pie al instante.
-          this.fall(visual, agent.fling ? dt * 1.9 : dt, agent.hit, !lying);
+          this.fall(visual, agent, dt, !lying);
           visual.pack?.place(agent.y);
           continue;
         }
@@ -733,6 +788,9 @@ export class NpcView {
     if (dist > 1e-4 || agent.face !== undefined) visual.root.rotation.set(0, agent.face ?? Math.atan2(agent.x - visual.lastX, agent.z - visual.lastZ), 0);
     visual.root.position.set(agent.x, agent.y, agent.z);
     Object.assign(visual, { lastX: agent.x, lastZ: agent.z, hits: agent.hit?.count ?? 0, flinch: 0, strikes: agent.strikes ?? 0, ride: undefined, seated: agent.seat !== undefined, fall: !agent.alive || agent.down > RISE_S ? 1 : 0, speed: dt > 0 ? Math.min(6, dist / dt) : visual.speed, time: visual.time + dt });
+    // Un caído se queda como estaba; a medio levantar ya aparece de pie.
+    if (visual.fall === 0) visual.rag = undefined;
+    visual.lying = undefined;
     agent.boards = undefined;
     if (!agent.seat) agent.from = undefined;
   }

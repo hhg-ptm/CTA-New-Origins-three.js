@@ -80,15 +80,17 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - Los bocadillos de quien se iba quedaban en la página (*código*).
 - `P` devolvía al inicio estando caído (*código*).
 
+- Desde la calle se podía intervenir en lo que pasaba dentro de un local, a través del muro (*juego*).
+- El menú se maneja con flechas, `Intro` y `Esc` (*juego*).
+- Con una tienda o el menú abiertos vuelven a funcionar F5, F12 y los atajos con Ctrl (*juego*).
+- `F` junto a alguien con un arma en la mano ya no atraca: solo `X` (*código*).
+- El arma ilegal que confisca la policía vuelve a su escondite (*código*).
+
 ## Abiertos
 
 | Fallo o límite | Importancia |
 |---|---|
 | No se guarda la partida | Media |
-| El menú no se maneja con el teclado, solo con el ratón | Baja |
-| Con una tienda o el menú abiertos no funcionan F5 ni F12 | Baja |
-| `F` junto a alguien con un arma en la mano también atraca, aunque el aviso solo enseña `X` | Baja |
-| El arma ilegal que te quitan no vuelve a aparecer en su sitio | Baja |
 | Un coche bloqueado **a la vista** del jugador puede tardar en salir: no se retira para que no desaparezca delante | Baja |
 
 Los demás límites conocidos están en [STATE.md](STATE.md#problemas-conocidos).

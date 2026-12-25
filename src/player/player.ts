@@ -6,6 +6,7 @@ import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
+import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
 import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, type Vault } from '../core/leap';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
@@ -108,7 +109,7 @@ export class Player {
   private lastPace = 0;
   /** Caída: 0 de pie, 1 en el suelo; `null` si está vivo. */
   /** `slide`: derribado, no muerto; sale despedido y `rest` segundos después se levanta. */
-  private falling: { t: number; back: number; side: number; yaw: number; slide?: { vx: number; vz: number; rest: number } } | null = null;
+  private falling: { t: number; back: number; side: number; yaw: number; slide?: { vx: number; vz: number; rest: number }; rag?: Ragdoll | undefined; lying?: Lying } | null = null;
   private flinch = 0;
   private flinchX = 0;
   private flinchZ = 0;
@@ -335,6 +336,10 @@ export class Player {
   /** Lo hace agachado, a ras de suelo. */
   stooped = false;
   private stoop = 0;
+  /** Paso de baile en curso; andar lo corta. */
+  dancing: 'dance' | 'groove' | 'jump' | null = null;
+  private rhythm = 0;
+  private step: 'dance' | 'groove' | 'jump' = 'dance';
 
   private load: Carried | null = null;
   private hauling = false;
@@ -436,7 +441,7 @@ export class Player {
   knock(dx: number, dz: number, speed: number): void {
     if (this.falling) return;
     this.die(dx, dz);
-    this.falling!.slide = { vx: dx * speed, vz: dz * speed, rest: 0.7 };
+    this.falling!.slide = { vx: dx * speed, vz: dz * speed, rest: 1 };
   }
 
   get fallen(): boolean {
@@ -470,7 +475,8 @@ export class Player {
       } else this.position.y = ground;
       if (f.t >= 1) s.rest -= dt;
     }
-    const rising = f.slide && f.slide.rest <= 0;
+    const rising = f.slide !== undefined && f.slide.rest <= 0;
+    if (f.t === 0 && !rising && this.model && !f.rag) f.rag = this.release(this.model);
     f.t = rising ? f.t - dt / 0.95 : Math.min(1, f.t + dt / 0.62);
     if (f.t <= 0) {
       this.falling = null;
@@ -478,6 +484,27 @@ export class Player {
       if (this.model) this.model.rotation.set(0, 0, 0);
       this.weaponHolder.visible = this.hasWeapon;
       return;
+    }
+    if (f.rag && this.model) {
+      this.root.position.copy(this.position);
+      if (!rising) {
+        const held = f.slide !== undefined && Math.hypot(f.slide.vx, f.slide.vz) > 0.8;
+        f.rag.update(dt, this.position.x, this.position.z, held, {
+          ground: (x, z) => (this.floor > 0 ? this.position.y : world.groundAt(x, z)),
+          blocked: (x, z, y) => world.collide(x, z, 0.04, this.floor, y),
+        });
+        this.jumpHeight = 0;
+        this.showHands(0);
+        return;
+      }
+      // Se levanta desde donde ha quedado, boca abajo o boca arriba.
+      const { x, z, prone } = f.rag.lying();
+      f.back = prone ? 1 : -1;
+      f.yaw = Math.atan2(-x * f.back, -z * f.back);
+      f.lying = new Lying(this.model, this.bones()).turned(f.yaw - this.root.rotation.y);
+      this.yaw = f.yaw;
+      f.rag = undefined;
+      f.t = 1;
     }
     this.yaw += Math.atan2(Math.sin(f.yaw - this.yaw), Math.cos(f.yaw - this.yaw)) * (1 - Math.exp(-9 * dt));
     this.jumpHeight = Math.max(0, this.jumpHeight - 5 * dt);
@@ -488,9 +515,30 @@ export class Player {
     for (const name of Object.keys(pose.bones) as BoneName[]) this.poseRig(name, ...pose.bones[name]!);
     this.showHands(0);
     if (this.model) {
-      this.model.rotation.x = -pose.lean;
-      this.model.position.set(0, pose.y, 0);
+      this.model.rotation.set(-pose.lean, 0, 0);
+      this.model.position.set(0, pose.y, hipShift(pose.lean) * this.model.scale.y);
+      const w = Math.min(1, Math.max(0, (f.t - 0.45) / 0.55));
+      f.lying?.blend(w * w * (3 - 2 * w));
     }
+  }
+
+  private bones(): Rig {
+    return new Map(Object.entries(this.rig).map(([name, node]) => [name, { node, rest: this.rigRestRotations.get(name)! }]));
+  }
+
+  /** Suelta el cuerpo, con el empujón del coche o del disparo. */
+  private release(model: THREE.Object3D): Ragdoll {
+    const { slide } = this.falling!;
+    this.root.position.copy(this.position);
+    this.root.position.y += this.jumpHeight;
+    const [dx, dz] = [this.flinchX * Math.cos(this.yaw) + this.flinchZ * Math.sin(this.yaw), -this.flinchX * Math.sin(this.yaw) + this.flinchZ * Math.cos(this.yaw)];
+    const speed = slide ? Math.hypot(slide.vx, slide.vz) : 0;
+    const rag = new Ragdoll(model, this.bones(), new THREE.Vector3(slide?.vx ?? this.velocity.x, slide ? 0.6 + speed * 0.3 : 0, slide?.vz ?? this.velocity.y));
+    if (slide) {
+      rag.push('legs', slide.vx * 0.3, 0.4, slide.vz * 0.3);
+      rag.push('head', -slide.vx * 0.3, 0, -slide.vz * 0.3);
+    } else rag.push('torso', dx * 2, 0.2, dz * 2);
+    return rag;
   }
 
   /** Se vuelve hacia un rumbo sin andar, para mirarse en el mostrador. */
@@ -856,6 +904,19 @@ export class Player {
     }
   }
 
+  /** El cuerpo entero al compás, entrando y saliendo sin saltos. */
+  private poseDance(): void {
+    const { bones, drop } = gesturePose(this.step, this.time);
+    if (this.model) this.model.position.y -= drop * this.rhythm;
+    for (const [bone, turn] of Object.entries(bones)) {
+      const node = this.rig[bone as keyof typeof this.rig];
+      if (!node || !turn) continue;
+      const from = node.quaternion.clone();
+      this.poseRig(bone as keyof typeof this.rig, ...turn);
+      node.quaternion.slerpQuaternions(from, node.quaternion.clone(), this.rhythm);
+    }
+  }
+
   private poseWork(): void {
     const fiddle = Math.sin(this.time * 9) * 0.05 + Math.sin(this.time * 23) * 0.025;
     this.poseRig('TorsoPivot', -0.42);
@@ -1034,6 +1095,10 @@ export class Player {
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
     if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
+    if (moving || this.hasWeapon) this.dancing = null;
+    if (this.dancing) this.step = this.dancing;
+    this.rhythm = approach(this.rhythm, this.dancing ? 1 : 0, 6, frameDt);
+    if (this.rhythm > 0.02) this.poseDance();
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();
     else if (this.hauling) for (const [bone, turn] of Object.entries(gesturePose('haul', this.time).bones)) if (turn) this.poseRig(bone as keyof typeof this.rig, ...turn);

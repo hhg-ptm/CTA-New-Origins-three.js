@@ -357,6 +357,56 @@ function dressform(g: THREE.Group, mats: Materials): void {
   g.children.forEach((c) => { c.rotation.y -= Math.PI / 2; });
 }
 
+/** Cabina del pinchadiscos: el público está en +Z, y quien pincha, detrás. */
+function djBooth(g: THREE.Group, mats: Materials, w: number): void {
+  const black = mats.solid(0x16171a, 0.5, 0.2);
+  const metal = steel(mats);
+  box(g, w, 1, 0.06, 0, 0.5, 0.36, mats.solid(0x1d1e22, 0.35, 0.3));
+  for (const s of [-1, 1]) box(g, 0.06, 1, 0.74, s * (w / 2 - 0.03), 0.5, 0, black);
+  box(g, w, 0.06, 0.78, 0, 0.98, 0, black);
+  // Paneles del frente, con su junta.
+  const n = Math.round(w / 0.4);
+  for (let i = 0; i < n; i += 1) box(g, w / n - 0.05, 0.78, 0.02, -w / 2 + (i + 0.5) * (w / n), 0.5, 0.4, mats.solid(i % 2 ? 0x34363d : 0x2a2c32, 0.25, 0.4));
+  for (const s of [-1, 1]) {
+    // Plato con su disco y el brazo.
+    box(g, 0.44, 0.07, 0.36, s * 0.52, 1.045, 0, mats.solid(0x3a3c41, 0.35, 0.5));
+    lathe(g, metal, [[0, 0], [0.155, 0], [0.155, 0.014], [0, 0.014]], s * 0.52 - 0.04, 1.08, 0);
+    lathe(g, mats.solid(0x0f0f11, 0.2), [[0, 0], [0.145, 0], [0.145, 0.006], [0, 0.006]], s * 0.52 - 0.04, 1.094, 0);
+    lathe(g, mats.solid(s > 0 ? 0xd8a020 : 0xc0392b, 0.6), [[0, 0], [0.045, 0], [0.045, 0.002], [0, 0.002]], s * 0.52 - 0.04, 1.1, 0);
+    box(g, 0.014, 0.014, 0.24, s * 0.52 + 0.15, 1.12, 0.01, metal).rotation.y = 0.35;
+  }
+  // Mesa de mezclas: mandos y correderas.
+  box(g, 0.3, 0.08, 0.36, 0, 1.05, 0, mats.solid(0x24262b, 0.4, 0.3));
+  for (let i = 0; i < 4; i += 1) {
+    for (let k = 0; k < 3; k += 1) lathe(g, mats.solid([0xe8e8e8, 0x38a0d8, 0xd84848][k]!, 0.4), [[0, 0], [0.013, 0], [0.01, 0.022], [0, 0.022]], -0.1 + i * 0.066, 1.09, 0.12 - k * 0.055);
+    box(g, 0.022, 0.018, 0.03, -0.1 + i * 0.066, 1.098, -0.1 + (i % 3) * 0.02, metal);
+  }
+  if (w < 2.2) return;
+  // Portátil y una caja de discos.
+  box(g, 0.32, 0.015, 0.22, w / 2 - 0.24, 1.02, 0.02, metal);
+  box(g, 0.32, 0.22, 0.012, w / 2 - 0.24, 1.13, 0.14, metal).rotation.x = 0.25;
+  for (let i = 0; i < 9; i += 1) box(g, 0.022, 0.26, 0.28, -w / 2 + 0.12 + i * 0.026, 1.14, 0, mats.solid([0xb0402e, 0x2e6b7a, 0xe2ddd0, 0x3a2a4a, 0xc9a13f][i % 5]!, 0.7));
+}
+
+/** Torre de sonido: graves abajo y agudos arriba. */
+function speaker(g: THREE.Group, mats: Materials): void {
+  const cabinet = mats.solid(0x17181b, 0.7);
+  const cone = mats.solid(0x2c2e33, 0.5);
+  const ring = mats.solid(0x4a4d54, 0.4, 0.5);
+  const driver = (r: number, x: number, y: number): void => {
+    lathe(g, ring, [[0, 0], [r, 0], [r, 0.02], [r * 0.9, 0.024], [0, 0.024]], x, y, 0.275).rotation.x = Math.PI / 2;
+    lathe(g, cone, [[r * 0.84, 0.03], [r * 0.3, 0.006], [r * 0.26, 0.03], [0, 0.036]], x, y, 0.275).rotation.x = Math.PI / 2;
+  };
+  box(g, 0.58, 0.95, 0.54, 0, 0.5, 0, cabinet);
+  box(g, 0.5, 0.72, 0.48, 0, 1.36, 0.02, cabinet);
+  driver(0.23, 0, 0.32);
+  driver(0.23, 0, 0.76);
+  driver(0.17, 0, 1.22);
+  box(g, 0.34, 0.14, 0.02, 0, 1.58, 0.265, ring);
+  box(g, 0.28, 0.09, 0.02, 0, 1.58, 0.272, cone);
+  for (const s of [-1, 1]) box(g, 0.02, 0.05, 0.2, s * 0.295, 0.7, 0, ring);
+}
+
 /** Construye uno de estos muebles; `false` si no es de aquí. */
 export function buildPiece(g: THREE.Group, mats: Materials, piece: string, long: number, seed: number, table: TableStyle): boolean {
   switch (piece) {
@@ -379,6 +429,8 @@ export function buildPiece(g: THREE.Group, mats: Materials, piece: string, long:
     case 'dianas': targets(g, mats, long); break;
     case 'toro': bull(g, mats); break;
     case 'cuadros': pictures(g, mats, seed); break;
+    case 'cabina': djBooth(g, mats, long); break;
+    case 'altavoz': speaker(g, mats); break;
     case 'maniquí': dressform(g, mats); break;
     default: return false;
   }

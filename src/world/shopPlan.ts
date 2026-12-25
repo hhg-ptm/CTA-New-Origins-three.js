@@ -51,6 +51,19 @@ export interface ShopFit {
   front: ShopFront;
   /** Saludo de quien atiende. */
   greet: string;
+  /** Es una discoteca: ni lunas ni puerta abierta, y solo de noche. */
+  club?: ClubPlan;
+}
+
+export interface ClubPlan {
+  /** Horas de apertura; las de la madrugada siguen contando: las 6 son las 30. */
+  hours: readonly [number, number];
+  /** Pista: centro y medidas, en metros desde la esquina del fondo. */
+  floor: { x: number; z: number; w: number; d: number };
+  /** Colores de los focos y del neón. */
+  lights: readonly number[];
+  /** Bola de espejos sobre la pista. */
+  ball?: boolean;
 }
 
 /** Fondo y largo de cada mueble; `hung`, colgado de una pared de los lados. */
@@ -64,6 +77,7 @@ export const PIECES: Record<string, { deep: number; long: number; hung?: boolean
   podio: { deep: 1, long: 1.7 }, sofá: { deep: 0.76, long: 1.6 }, puf: { deep: 0.5, long: 0.5 }, maniquí: { deep: 0.42, long: 0.5 }, alfombra: { deep: 1.5, long: 2, flat: true },
   lavabo: { deep: 1.5, long: 0.68 }, tocador: { deep: 0.42, long: 1.25 }, sillón: { deep: 0.86, long: 0.72 }, isla: { deep: 0.5, long: 1.4 }, secador: { deep: 0.72, long: 0.68 }, espera: { deep: 0.44, long: 1.7 }, revistas: { deep: 0.4, long: 0.66 }, productos: { deep: 0.34, long: 1 },
   armero: { deep: 0.42, long: 2.6 }, munición: { deep: 0.36, long: 1.6 }, vitrina: { deep: 0.7, long: 1.5 }, caza: { deep: 0.5, long: 1.2 }, banco: { deep: 0.64, long: 1.6 }, caja: { deep: 0.55, long: 0.55 }, cajón: { deep: 0.5, long: 0.7 }, cañas: { deep: 0.4, long: 1.4 }, dianas: { deep: 0.2, long: 2.4 },
+  cabina: { deep: 0.8, long: 2 }, altavoz: { deep: 0.6, long: 0.6 },
   planta: { deep: 0.42, long: 0.42 }, percha: { deep: 0.4, long: 0.4 },
 };
 

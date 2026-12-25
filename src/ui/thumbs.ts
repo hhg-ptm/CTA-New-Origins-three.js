@@ -66,6 +66,19 @@ const STILLS: Record<string, (g: THREE.Group) => void> = {
     piece(g, box(0.09, 0.3, 0.3), solid(0xf4f0e6, 0.6));
     piece(g, new THREE.TorusGeometry(0.12, 0.025, 10, 24, Math.PI), solid(0x2a2626, 0.6), 0, 0.25);
   },
+  soda(g) {
+    piece(g, cylinder(0.17, 0.13, 0.56), solid(0xb5522a, 0.15));
+    for (const [x, y, z, t] of [[-0.05, 0.27, 0.02, 0.3], [0.07, 0.3, -0.04, 0.9], [0, 0.33, 0.07, 1.6]] as const) piece(g, box(0.1, 0.1, 0.1), solid(0xe8f4f8, 0.1), x, y, z, t, t);
+    piece(g, cylinder(0.016, 0.016, 0.5), solid(0xf0ece0, 0.6), 0.08, 0.34, 0, 0, -0.3);
+  },
+  cocktail(g) {
+    const glass = solid(0xd8ecef, 0.08);
+    piece(g, cylinder(0.2, 0.2, 0.02), glass, 0, -0.36);
+    piece(g, cylinder(0.022, 0.022, 0.34), glass, 0, -0.19);
+    piece(g, cylinder(0.32, 0.03, 0.3), solid(0x38c8a8, 0.15), 0, 0.12);
+    piece(g, new THREE.TorusGeometry(0.13, 0.035, 10, 24), solid(0xf0a030, 0.6), 0.26, 0.28);
+    piece(g, cylinder(0.012, 0.012, 0.4), solid(0xe04a8a, 0.5), -0.08, 0.3, 0, 0, 0.4);
+  },
   coffee(g) {
     const china = solid(0xf3efe5, 0.3);
     piece(g, cylinder(0.42, 0.3, 0.05), china, 0, -0.2);

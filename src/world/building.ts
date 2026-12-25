@@ -230,7 +230,7 @@ export class Building {
 
     this.baseY = def.y ?? 0;
     this.look = lookOf(def);
-    this.locked = !this.look;
+    this.locked = !this.look || def.fit?.club !== undefined;
     this.doorA = this.X0 + doorOf(def);
     this.door = this.doorstep(0);
 
@@ -483,6 +483,11 @@ export class Building {
     leaf.pivot.updateMatrix();
     leaf.pivot.updateMatrixWorld(true);
     return started;
+  }
+
+  /** Tapa al jugador y solo se le ve el contorno: lo de dentro tampoco se enseña. */
+  get ghosted(): boolean {
+    return this.ghostOutline.visible || (!this.closed.visible && !this.floors[0]!.group.visible);
   }
 
   /** ¿El volumen del edificio se interpone entre `from` y la cámara? */
@@ -909,7 +914,7 @@ export class Building {
     };
     group.position.set(run.axis === 'x' ? center : run.fixed, base, run.axis === 'x' ? run.fixed : center);
 
-    const shopfront = this.look !== null && base < 0.1;
+    const shopfront = this.look !== null && !this.def.fit?.club && base < 0.1;
     let leaf: THREE.Group | null = null;
     if (opening.kind === 'window' && shopfront) {
       // Luna de escaparate: marco y un montante cada metro largo.
