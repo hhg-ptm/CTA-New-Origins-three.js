@@ -10,7 +10,7 @@ import { LINES } from './lines';
 import type { NpcAgent } from './npc';
 import { personOf } from './persona';
 import type { Signals } from '../core/signals';
-import { steerLimit, WHEELBASE, type Struck, type Vehicle, type VehicleInput } from './vehicle';
+import { road, steerLimit, WHEELBASE, type Struck, type Vehicle, type VehicleInput } from './vehicle';
 
 /** El jugador visto por los conductores. */
 export interface RoadUser {
@@ -1208,7 +1208,7 @@ export class Traffic {
     const bend = route.untilBend() - (noseOf(car) + 1.45);
     return {
       alive,
-      target: Math.min(limits.cruise, free >= reach ? Infinity : brake(free - limits.margin), Math.sqrt(limits.corner ** 2 + 2 * COMFORT_BRAKE * Math.max(0, bend)), brake(turn.room - 0.3), brake(mouth.room - 0.3), brake(red - 0.35)),
+      target: Math.min(limits.cruise * (1 - 0.15 * road.wet), free >= reach ? Infinity : brake(free - limits.margin), Math.sqrt(limits.corner ** 2 + 2 * COMFORT_BRAKE * Math.max(0, bend)), brake(turn.room - 0.3), brake(mouth.room - 0.3), brake(red - 0.35)),
     };
   }
 
@@ -1241,7 +1241,7 @@ export class Traffic {
     const [rx, rz] = [car.x - (sin * base) / 2, car.z - (cos * base) / 2];
     const off = Math.atan2(ax - rx, az - rz) - car.heading;
     const wheel = Math.atan((2 * base * Math.sin(Math.atan2(Math.sin(off), Math.cos(off)))) / Math.max(2, Math.hypot(ax - rx, az - rz)));
-    const steer = clamp(-wheel / steerLimit(car.speed, 1, base), -1, 1);
+    const steer = clamp(-wheel / steerLimit(car.speed, car.grip, base), -1, 1);
     let target = prey.haste ?? Math.min(16, pace + (prey.ram ? 2.5 : (far - 7) * 0.7));
     // Con gente delante, levanta el pie.
     if (people.some((a) => {
@@ -1334,7 +1334,7 @@ export class Traffic {
     const dist = Math.max(1.5, Math.hypot(aim.x - rx, aim.z - rz));
     const off = Math.atan2(aim.x - rx, aim.z - rz) - car.heading;
     const wheel = Math.atan((2 * base * Math.sin(Math.atan2(Math.sin(off), Math.cos(off)))) / dist);
-    const steer = clamp(-wheel / steerLimit(car.speed, 1, base), -1, 1);
+    const steer = clamp(-wheel / steerLimit(car.speed, car.grip, base), -1, 1);
     if (t.back > 0) {
       t.back -= dt;
       const bx = car.x - Math.sin(car.heading) * 3;

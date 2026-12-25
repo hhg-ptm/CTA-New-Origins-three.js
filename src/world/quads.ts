@@ -109,6 +109,44 @@ export class Quads {
     this.face(material, [at(x0, z1), at(x1, z1), at(x1, z0), at(x0, z0)], [0, 1, 0]);
   }
 
+  /** Hilo pegado al muro entre dos puntos, de `wide` de grueso: cara y canto de arriba. */
+  wire(material: THREE.Material, x0: number, y0: number, x1: number, y1: number, wide: number, out: number): void {
+    this.face(material, [[x0, y0, out], [x1, y1, out], [x1, y1 + wide, out], [x0, y0 + wide, out]], [0, 0, 1]);
+    this.face(material, [[x0, y0 + wide, out], [x1, y1 + wide, out], [x1, y1 + wide, 0], [x0, y0 + wide, 0]], [0, 1, 0]);
+  }
+
+  /** Disco de cara a la calle; con `lean`, mirando algo hacia arriba y visto por los dos lados. */
+  shield(material: THREE.Material, x: number, y: number, z: number, radius: number, lean = 0): void {
+    const [up, back] = [Math.cos(lean), Math.sin(lean)];
+    const at = (k: number): [number, number, number] => {
+      const [u, v] = [Math.cos((k * Math.PI) / 6) * radius, Math.sin((k * Math.PI) / 6) * radius];
+      return [x + u, y + v * up, z - v * back];
+    };
+    for (let k = 0; k < 5; k += 1) {
+      this.face(material, [at(12 - k), at(11 - k), at(k + 1), at(k)], [0, back, up]);
+      if (lean) this.face(material, [at(k), at(k + 1), at(11 - k), at(12 - k)], [0, -back, -up]);
+    }
+  }
+
+  /** Tablero inclinado: de `y0` en el canto `z0` a `y1` en el `z1`, con su grueso. */
+  tilt(material: THREE.Material, x0: number, x1: number, z0: number, y0: number, z1: number, y1: number): void {
+    const len = Math.hypot(z1 - z0, y1 - y0);
+    const n = [0, Math.abs(z1 - z0) / len, ((y0 - y1) / len) * Math.sign(z1 - z0)] as const;
+    const [near, far] = z0 > z1 ? [[z0, y0], [z1, y1]] as const : [[z1, y1], [z0, y0]] as const;
+    this.face(material, [[x0, near[1], near[0]], [x1, near[1], near[0]], [x1, far[1], far[0]], [x0, far[1], far[0]]], n);
+    this.face(material, [[x1, near[1] - 0.04, near[0]], [x0, near[1] - 0.04, near[0]], [x0, far[1] - 0.04, far[0]], [x1, far[1] - 0.04, far[0]]], [0, -n[1], -n[2]]);
+  }
+
+  /** Disco tumbado en el origen del sistema. */
+  disc(material: THREE.Material, r: number, y: (x: number, z: number) => number): void {
+    const at = (k: number): [number, number, number] => {
+      const [x, z] = [Math.cos((k * Math.PI) / 7) * r, Math.sin((k * Math.PI) / 7) * r];
+      return [x, y(this.origin.x + this.along.x * x + this.out.x * z, this.origin.z + this.along.z * x + this.out.z * z), z];
+    };
+    // De tira en tira, de un borde al otro.
+    for (let k = 0; k < 6; k += 1) this.face(material, [at(14 - k), at(13 - k), at(k + 1), at(k)], [0, 1, 0]);
+  }
+
   /** Una malla por material. */
   build(parent: THREE.Object3D, shadow = true): void {
     for (const [material, { position, normal, index, uv, room }] of this.sheets) {

@@ -3,7 +3,8 @@ import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from 
 import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
-import { furnishFloor } from './furniture';
+import type { Stash } from '../game/loot';
+import { furnishFlat, furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
 import type { ShopFit } from './shopPlan';
 import { dressFront, frontSolids, wallCladding } from './shopFront';
@@ -195,6 +196,8 @@ export class Building {
   private readonly furnitureColliders: AbRect[][] = [];
   /** Muebles que no han cabido en cada planta. */
   readonly missed: string[][] = [];
+  /** Muebles que se pueden registrar, en coordenadas del mundo. */
+  stashes: Stash[] = [];
   private readonly mats: Materials;
   private readonly ray = new THREE.Ray();
   private readonly scratch = new THREE.Vector3();
@@ -291,6 +294,8 @@ export class Building {
       if (floor < (this.look ? 2 : 1)) this.buildSlab(entry, floor);
     }
     const ground = floors[0]!;
+    // Cerrada tiene techo: si se corta el bloque de encima, no se ve una sala sin muebles.
+    if (this.flat) this.mesh(ground.group, 'concrete', this.def.w + 0.2, SLAB_THICK, this.def.d + 0.2, (this.X0 + this.X1) / 2, FLOOR_M - SLAB_THICK / 2 + 0.01, (this.Z0 + this.Z1) / 2, false);
     if (this.look) this.buildStairs(ground, 0);
     this.buildShopSign(floors);
     bakeMetricUv(this.root);
@@ -561,6 +566,18 @@ export class Building {
     const plan = isShop(kind) ? planOf(this.def) : null;
     const shop = floor === 0 ? plan : null;
     const sideWinA = this.Z0 + d * 0.45;
+    // Un piso bajo da a la calle por delante y a sus vecinos por los otros tres lados.
+    if (this.flat) {
+      const window = (a: number): Opening => ({ a, b: a + 1, y0: SILL, y1: WINDOW_TOP, kind: 'window' });
+      const wall = { inner: false, openings: [] };
+      return [
+        { ...wall, axis: 'x', fixed: frontZ, from: this.X0, to: this.X1, openings: [{ a: this.doorA, b: this.doorA + DOOR_WIDTH, y0: 0, y1: DOOR_TOP, kind: 'door' }, window(this.X0 + w * 0.43), window(this.X0 + w * 0.76)] },
+        { ...wall, axis: 'x', fixed: backZ, from: this.X0, to: this.X1 },
+        { ...wall, axis: 'z', fixed: this.X0, from: this.Z0, to: this.Z1 },
+        { ...wall, axis: 'z', fixed: this.X1, from: this.Z0, to: this.Z1 },
+        ...this.partitions(floor),
+      ];
+    }
     // Los costados del local, casi ciegos: dejan sitio a las estanterías.
     const side = (wanted: boolean): Opening[] => (wanted ? [{ a: sideWinA, b: sideWinA + 1, y0: shop ? 1.62 : SILL, y1: shop ? DOOR_TOP : WINDOW_TOP, kind: 'window' }] : []);
     const front: Opening[] = [];
@@ -587,6 +604,17 @@ export class Building {
     ];
   }
 
+  /** Vivienda en los bajos de un bloque: salón y cocina a la calle; baño y dormitorio al fondo. */
+  private get flat(): boolean {
+    return this.def.under === true && !isShop(this.def.kind);
+  }
+
+  /** Tabiques de esa vivienda: el que la cruza y los que parten cada mitad. */
+  private get flatWalls(): { cross: number; front: number; back: number } {
+    const { w, d } = this.def;
+    return { cross: this.Z1 - d * 0.52, front: this.X0 + w * 0.61, back: this.X0 + w * 0.36 };
+  }
+
   /** Tabique que separa las habitaciones este y oeste; en las plantas altas, por la mitad. */
   private splitAt(floor: number): number {
     return this.X0 + this.def.w * (floor === 0 ? 0.62 : 0.5);
@@ -597,6 +625,14 @@ export class Building {
     const inner = { inner: true };
     const door = (a: number): Opening => ({ a, b: a + 1.1, y0: 0, y1: DOOR_TOP, kind: 'door' });
     const split = this.splitAt(floor);
+    if (this.flat) {
+      const { cross, front, back } = this.flatWalls;
+      return [
+        { ...inner, axis: 'x', fixed: cross, from: this.X0, to: this.X1, openings: [door(this.X0 + w * 0.13), door(back + 0.35)] },
+        { ...inner, axis: 'z', fixed: front, from: cross, to: this.Z1, openings: [door(this.Z1 - 1.7)] },
+        { ...inner, axis: 'z', fixed: back, from: this.Z0, to: cross, openings: [] },
+      ];
+    }
     if (isShop(kind)) {
       const { wall, stair } = planOf(this.def);
       if (floor === 0) {
@@ -623,7 +659,10 @@ export class Building {
     const whole = { x0: this.X0 + pad, x1: this.X1 - pad, z0: this.Z0 + pad, z1: this.Z1 - pad };
     const split = this.splitAt(floor);
     let rooms: AbRect[];
-    if (isShop(kind)) {
+    if (this.flat) {
+      const { cross, front, back } = this.flatWalls;
+      rooms = [{ ...whole, z0: cross + pad, x1: front - pad }, { ...whole, z0: cross + pad, x0: front + pad }, { ...whole, z1: cross - pad, x1: back - pad }, { ...whole, z1: cross - pad, x0: back + pad }];
+    } else if (isShop(kind)) {
       const { wall } = planOf(this.def).stair;
       rooms = floor === 0 ? [whole]
         : wall === 'north' ? [{ ...whole, z0: this.Z0 + HALL + pad }]
@@ -658,13 +697,22 @@ export class Building {
   /** Amuebla una planta y devuelve lo que va colgado. Sin `group`, solo calcula lo que estorba. */
   private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
     const hung: THREE.Object3D[] = [];
-    const pieces = furnishFloor(group, this.mats, {
+    if (floor === 0) this.stashes = [];
+    const pieces = (this.flat ? furnishFlat : furnishFloor)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
+      stash: (kind, x, z) => { this.stashes.push({ kind, ...localToWorld(this.def, x, z) }); },
     });
     // Al montarlo se sabe lo que levanta cada mueble.
     if (group) this.furnitureColliders[floor]?.forEach((rect, i) => { rect.top = pieces[i]?.top; });
     else this.furnitureColliders[floor] = pieces;
     return hung;
+  }
+
+  /** ¿Están en la misma habitación? */
+  sameRoom(a: Vec2, b: Vec2, floor = 0): boolean {
+    const [p, q] = [worldToLocal(this.def, a.x, a.z), worldToLocal(this.def, b.x, b.z)];
+    const holds = (r: AbRect, at: Vec2): boolean => at.x > r.x0 - 0.2 && at.x < r.x1 + 0.2 && at.z > r.z0 - 0.2 && at.z < r.z1 + 0.2;
+    return this.layout(floor).rooms.some((room) => holds(room, p) && holds(room, q));
   }
 
   /** Cuelga un cuadro del paño que tiene detrás. */

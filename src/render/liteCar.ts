@@ -13,7 +13,7 @@ interface Parts {
 }
 
 /** Piezas que cambian de color o se encienden: se marcan en cada vértice. */
-const ROLES: Record<string, number> = { Indicator: 1, BeaconL: 2, BeaconR: 3, Rim: 4 };
+const ROLES: Record<string, number> = { Indicator: 1, BeaconL: 2, BeaconR: 3, Rim: 4, Headlight: 5, TailLight: 6 };
 
 const cache = new WeakMap<THREE.BufferGeometry, Parts>();
 
@@ -111,6 +111,8 @@ export class LiteCar {
   private readonly full: THREE.Mesh[] = [];
   /** Intermitentes y las dos mitades del puente de luces. */
   private readonly blink = { value: new THREE.Vector3() };
+  /** Faros y pilotos. */
+  private readonly lamps = { value: new THREE.Vector2() };
   private readonly rim = { value: new THREE.Color(0xffffff) };
   /** Aspereza y metalizado de la pintura; −1 deja los del modelo. */
   private readonly coat = { value: new THREE.Vector2(-1, -1) };
@@ -122,22 +124,24 @@ export class LiteCar {
     this.material.customProgramCacheKey = () => 'car-shell';
     this.material.onBeforeCompile = (shader) => {
       mist(shader);
-      Object.assign(shader.uniforms, { uPaint: tint, uBlink: this.blink, uRim: this.rim, uCoat: this.coat, uLivery: livery.map, uLiveryOn: livery.amount });
+      Object.assign(shader.uniforms, { uPaint: tint, uBlink: this.blink, uLamps: this.lamps, uRim: this.rim, uCoat: this.coat, uLivery: livery.map, uLiveryOn: livery.amount });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 aCoat;\nvarying vec4 vCoat;\n' + LIVERY_VERTEX.pars)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoat = aCoat;\n' + LIVERY_VERTEX.main);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec4 vCoat;\nuniform vec3 uPaint;\nuniform vec3 uBlink;\nuniform vec3 uRim;\nuniform vec2 uCoat;\n' + LIVERY_FRAGMENT.pars)
+        .replace('#include <common>', '#include <common>\nvarying vec4 vCoat;\nuniform vec3 uPaint;\nuniform vec3 uBlink;\nuniform vec2 uLamps;\nuniform vec3 uRim;\nuniform vec2 uCoat;\n' + LIVERY_FRAGMENT.pars)
         .replace('#include <color_fragment>', `#include <color_fragment>
 if (vCoat.z > 0.5) {
   ${LIVERY_FRAGMENT.main}
   diffuseColor.rgb = mix(diffuseColor.rgb * uPaint, livery.rgb, livery.a);
-} else if (vCoat.w > 3.5) diffuseColor.rgb *= uRim;`)
+} else if (vCoat.w > 3.5 && vCoat.w < 4.5) diffuseColor.rgb *= uRim;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vCoat.z > 0.5 && uCoat.x >= 0.0 ? uCoat.x : vCoat.x;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vCoat.z > 0.5 && uCoat.y >= 0.0 ? uCoat.y : vCoat.y;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 if (vCoat.w > 0.5 && vCoat.w < 1.5) totalEmissiveRadiance += vec3(1.0, 0.254, 0.012) * uBlink.x;
-else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1, 1.0) * (vCoat.w < 2.5 ? uBlink.y : uBlink.z);`);
+else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1, 1.0) * (vCoat.w < 2.5 ? uBlink.y : uBlink.z);
+else if (vCoat.w > 5.5) totalEmissiveRadiance += vec3(1.0, 0.03, 0.015) * uLamps.y;
+else if (vCoat.w > 4.5) totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * uLamps.x;`);
     };
     const limbs = [body, ...wheels].map((root): Limb => ({ root, meshes: [] }));
     for (const { root, meshes } of [...limbs]) {
@@ -183,6 +187,11 @@ else if (vCoat.w > 1.5 && vCoat.w < 3.5) totalEmissiveRadiance += vec3(0.02, 0.1
   /** Intermitentes, 0..1. */
   flash(level: number): void {
     this.blink.value.x = level * 2.4;
+  }
+
+  /** Faros y pilotos encendidos, y cuánto. */
+  lights(head: number, tail: number): void {
+    this.lamps.value.set(head, tail);
   }
 
   /** Puente de luces: mitad izquierda y derecha, 0..1. */

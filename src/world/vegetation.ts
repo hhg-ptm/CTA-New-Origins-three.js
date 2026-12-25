@@ -64,6 +64,38 @@ function crownGeometry(crowns: readonly Crown[], cards: number, size: number, se
 /** Alcorque: ancho y fondo de cada pieza de granito, y dónde va. */
 const PIT = [[1.5, 0.16, 0, -0.67], [1.5, 0.16, 0, 0.67], [0.16, 1.18, -0.67, 0], [0.16, 1.18, 0.67, 0]] as const;
 
+const FRUIT = new THREE.IcosahedronGeometry(0.045, 1);
+const LEAF = new THREE.CircleGeometry(0.075, 5).rotateX(-Math.PI / 2).scale(1, 1, 0.62);
+/** Lo que suelta cada especie sobre la acera: cuánto y de qué color. */
+const FALLEN: Partial<Record<TreeDef['kind'], { n: number; tones: readonly number[] }>> = {
+  orange: { n: 5, tones: [0x5d7a34, 0x8b8a3a] }, plane: { n: 16, tones: [0xa9863f, 0x8a6a34, 0xb79a52] }, sophora: { n: 11, tones: [0xb9ad5a, 0x9d9a4a] },
+  plum: { n: 9, tones: [0x5e2630, 0x7a3a3a] }, privet: { n: 5, tones: [0x4a5f2e, 0x7a7a3c] },
+};
+
+/** Hojas caídas al pie, y naranjas bajo los naranjos: siempre las mismas en el mismo árbol. */
+function litter(mats: Materials, def: TreeDef, y: number, ground: (x: number, z: number) => number): THREE.Mesh[] {
+  const fallen = FALLEN[def.kind];
+  if (!fallen || def.id % 3 === 0) return [];
+  const rnd = mulberry32(def.id * 401 + 3);
+  const lie = (geometry: THREE.BufferGeometry, material: THREE.Material, near: number, far: number, lift: number): THREE.Mesh[] => {
+    const [a, d] = [rnd() * Math.PI * 2, near + rnd() * (far - near)];
+    const [x, z] = [def.x + Math.cos(a) * d, def.z + Math.sin(a) * d];
+    const at = ground(x, z);
+    const turn = rnd() * 6;
+    // En un escalón o un bordillo, no: quedaría flotando.
+    if (Math.abs(at - y) > 0.12) return [];
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, at + lift, z);
+    mesh.rotation.y = turn;
+    mesh.receiveShadow = true;
+    return [mesh];
+  };
+  const out: THREE.Mesh[] = [];
+  for (let i = 0; i < fallen.n; i += 1) out.push(...lie(LEAF, mats.solid(fallen.tones[i % fallen.tones.length]!, 0.95), 0.75, 2 * def.size + 0.6, 0.03));
+  if (def.kind === 'orange') for (let i = 0; i < 4; i += 1) out.push(...lie(FRUIT, mats.solid(0xe07f1c, 0.55), 0.2, 1.5, 0.06));
+  return out;
+}
+
 /** Árbol. La copa va suelta, para aclararla cuando tapa al jugador; el tronco se funde con el decorado de `statics`. */
 export class Tree {
   readonly root = new THREE.Group();
@@ -76,14 +108,16 @@ export class Tree {
   private readonly radius: number;
 
   /** `pit`: en acera, con alcorque de granito; en césped o en el campo sale del suelo. */
-  constructor(mats: Materials, def: TreeDef, y: number, statics: THREE.Object3D, pit = true) {
+  constructor(mats: Materials, def: TreeDef, y: number, statics: THREE.Object3D, pit = true, ground: (x: number, z: number) => number = () => y) {
     this.id = def.id;
     const { size } = def;
     const { wood, crown, leaf, girth, centre, radius } = specimen(mats, def.kind, def.id);
     this.root.name = `tree-${def.id}`;
     this.root.position.set(def.x, y, def.z);
     this.root.rotation.y = (def.id * 2.399) % (Math.PI * 2);
-    this.root.scale.setScalar(size);
+    // Ninguno crece igual: unos se estiran y otros se abren.
+    const slim = 1 + (((def.id * 37) % 23) / 22 - 0.5) * 0.22;
+    this.root.scale.set(size / Math.sqrt(slim), size * slim, size / Math.sqrt(slim));
     const trunk = new THREE.Group();
     trunk.position.copy(this.root.position);
     trunk.rotation.copy(this.root.rotation);
@@ -105,6 +139,8 @@ export class Tree {
       for (const m of tub.children) m.receiveShadow = m.castShadow = true;
       statics.add(tub);
     }
+
+    if (pit) for (const leaf of litter(mats, def, y, ground)) statics.add(leaf);
 
     this.full = mats.foliage(leaf);
     this.full.vertexColors = true;
@@ -151,6 +187,19 @@ export function scatterGrass(
     const k = accepts(p);
     if (rnd() < k) spots.push({ ...p, s: 0.55 + rnd() * 0.7 });
   }
+  plantTufts(parent, mats, spots, rnd, heightAt, color, tall, wide);
+}
+
+/** Hierbajos en los alcorques que nadie arranca: uno de cada dos. */
+export function weeds(parent: THREE.Object3D, mats: Materials, pits: readonly TreeDef[], heightAt: (x: number, z: number) => number): void {
+  const spots = pits.filter((t) => t.id % 2 === 0).flatMap((t) => {
+    const rnd = mulberry32(t.id * 233 + 11);
+    return Array.from({ length: 3 + Math.floor(rnd() * 5) }, () => ({ x: t.x + (rnd() - 0.5) * 1.05, z: t.z + (rnd() - 0.5) * 1.05, s: 0.3 + rnd() * 0.32 }));
+  });
+  plantTufts(parent, mats, spots, mulberry32(77), heightAt, 0xdfe6b0, 0.9, 0.8);
+}
+
+function plantTufts(parent: THREE.Object3D, mats: Materials, spots: readonly { x: number; z: number; s: number }[], rnd: () => number, heightAt: (x: number, z: number) => number, color: number, tall: number, wide: number): void {
   if (!spots.length) return;
   const cards: THREE.BufferGeometry[] = [];
   const holder = new THREE.Group();

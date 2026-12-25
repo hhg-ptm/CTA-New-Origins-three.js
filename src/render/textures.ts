@@ -27,7 +27,11 @@ export type PaintedKind =
   | 'teja'
   | 'grain'
   | 'cloth'
-  | 'timber';
+  | 'timber'
+  | 'tar'
+  | 'marking'
+  | 'buttons'
+  | 'kerbstone';
 
 /** Lado en píxeles. Las pruebas no miran las texturas: pintarlas enteras cuesta 3 s cada vez. */
 const SIZE = import.meta.env.MODE === 'test' ? 32 : 512;
@@ -354,7 +358,40 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: [k, k * 0.98, k * 0.95], h: g };
   });
 
-  return { lime, granite, ashlar, rubble, brick, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
+  // Aglomerado: árido fino, con alguna piedra clara.
+  const tar = paint(1.6, 1.4, (_u, _v, i) => {
+    const k = 0.62 + (speck[i]! - 0.5) * 0.2 + (fine[i]! - 0.5) * 0.18 + (soft[i]! - 0.5) * 0.3;
+    return { c: [k, k, k * 0.99], h: speck[i]! * 0.7 + fine[i]! * 0.3 };
+  });
+
+  // Pintura vial: cuarteada y comida por las ruedas; por los rotos asoma el asfalto.
+  const marking = paint(2, 1, (_u, _v, i) => {
+    const line = Math.max(crack(veins[i]!, 0.007), crack(mid[i]!, 0.012)) * step(0.4, 0.56, soft[i]!);
+    const gone = Math.max(line * 0.8, step(0.6, 0.67, mid[i]! * 0.6 + fine[i]! * 0.4) * 0.85);
+    const k = 0.97 + (soft[i]! - 0.5) * 0.12 + (speck[i]! - 0.5) * 0.08;
+    return { c: mix3([k, k, k], [0.5, 0.5, 0.5], gone), h: 0.4 - gone * 0.3 };
+  });
+
+  // Loseta de botones: cuatro por lado en 40 cm.
+  const buttons = paint(0.8, 3, (u, v, i) => {
+    const [x, y] = [u * 8, v * 8];
+    const d = Math.hypot(x - Math.floor(x) - 0.5, y - Math.floor(y) - 0.5);
+    const dome = 1 - step(0.2, 0.3, d);
+    const [jx, jy] = [(u * 2) % 1, (v * 2) % 1];
+    const joint = step(0.004, 0.018, Math.min(jx, 1 - jx, jy, 1 - jy));
+    const k = (0.8 + dome * 0.18 + (fine[i]! - 0.5) * 0.12) * (0.88 + soft[i]! * 0.2) * (0.68 + 0.32 * joint);
+    return { c: [k, k, k], h: dome * 0.9 + joint * 0.2 };
+  });
+
+  // Bordillo de granito: piezas de un metro a testa.
+  const kerbstone = paint(2, 1.6, (u, _v, i) => {
+    const x = (u * 2) % 1;
+    const joint = step(0.004, 0.016, Math.min(x, 1 - x) + (fine[i]! - 0.5) * 0.006);
+    const c = scale3(stone(i, hex(0xc9bfac), 0.2), 0.9 + hash(Math.floor(u * 2), 3) * 0.14);
+    return { c: mix3(hex(0x5f594e), c, joint), h: joint * 0.6 + fine[i]! * 0.3 };
+  });
+
+  return { tar, marking, buttons, kerbstone, lime, granite, ashlar, rubble, brick, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
 }
 
 /** `leaf`, `fine`, `fan` y `bloom` van en claro: el color de cada especie lo pone la geometría. */

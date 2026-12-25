@@ -9,6 +9,7 @@ export function createSky(horizon: THREE.Color, sunDirection: THREE.Vector3): TH
       horizon: { value: horizon },
       zenith: { value: new THREE.Color(0x3f78c4) },
       drift: { value: 0 },
+      cover: { value: 0 },
       sunDir: { value: sunDirection.clone().normalize() },
     },
     vertexShader: `
@@ -22,6 +23,7 @@ export function createSky(horizon: THREE.Color, sunDirection: THREE.Vector3): TH
       uniform vec3 horizon;
       uniform vec3 zenith;
       uniform float drift;
+      uniform float cover;
       uniform vec3 sunDir;
       varying vec3 vDir;
       float hash(vec2 p) {
@@ -38,13 +40,13 @@ export function createSky(horizon: THREE.Color, sunDirection: THREE.Vector3): TH
       // Una celda es nube o no lo es: de ahí los bloques.
       float cloud(vec2 p) {
         vec2 cell = floor(p) + 0.5;
-        return step(0.63, noise(cell * vec2(0.11, 0.19)) * 0.7 + noise(cell * 0.43 + 9.0) * 0.3);
+        return step(mix(0.63, 0.3, cover), noise(cell * vec2(0.11, 0.19)) * 0.7 + noise(cell * 0.43 + 9.0) * 0.3);
       }
       void main() {
         vec3 d = normalize(vDir);
         vec3 color = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.6));
         float s = max(dot(d, sunDir), 0.0);
-        color += vec3(1.0, 0.85, 0.6) * (pow(s, 900.0) * 3.0 + pow(s, 12.0) * 0.25);
+        color += vec3(1.0, 0.85, 0.6) * (pow(s, 900.0) * 3.0 + pow(s, 12.0) * 0.25) * (1.0 - cover);
         if (d.y > 0.03) {
           // Capa con grosor: la base se ve rosada y los cantos, claros.
           vec3 lit = mix(vec3(1.0, 0.93, 0.92), horizon, 0.25) * (0.35 + 0.65 * smoothstep(0.02, 0.45, dot(horizon, vec3(0.34))));

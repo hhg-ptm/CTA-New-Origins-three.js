@@ -25,6 +25,11 @@ import { Viewmodel } from './render/viewmodel';
 import { HIT_AT, SHELL_S } from './game/hold';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
+import { rummage, Rummaged, SEARCH_S, STASHES, STASH_REACH, type Stash } from './game/loot';
+import { wetness } from './render/wetness';
+import { DriftingLeaves, Rain } from './render/rain';
+import { Headlights, shineOn } from './render/headlights';
+import { Weather, type Sky } from './game/weather';
 import { installMist, mistUniforms } from './render/mist';
 import { restful, settled } from './render/idle';
 import { Pace } from './render/pace';
@@ -64,7 +69,7 @@ import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
 import type { Aboard } from './game/buses';
-import { BLAST_M, blastHarm, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
+import { BLAST_M, blastHarm, footCollisionWorld, road, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
   Arsenal,
@@ -292,30 +297,47 @@ scene.add(roomLight);
 let indoorBlend = 0;
 
 const AIR = new THREE.Color(0xc8d2ec);
+/** Cielo cubierto: gris de día, y de noche algo más claro que el raso por la luz de la ciudad. */
+const OVERCAST = new THREE.Color();
+const weather = new Weather();
+const rain = new Rain();
+scene.add(rain.root);
+const beams = new Headlights();
+scene.add(beams.mesh);
 const GLOW = new THREE.Color();
 const GLOW_OUT = { r: 0, g: 0, b: 0 };
 const WARM_SUN = new THREE.Color(0xffe0b8);
 function applyDaylight(): void {
   sky.visible = is3d();
   sun.color.copy(cycle.sunColor).lerp(WARM_SUN, 0.5 * (1 - cycle.night));
-  sun.intensity = cycle.sunPower;
+  const { cloud } = weather;
+  sun.intensity = cycle.sunPower * (1 - cloud * 0.86);
   hemi.color.copy(cycle.hemiColor);
   hemi.groundColor.set(0x4a3b42);
-  hemi.intensity = cycle.hemiPower * 1.3;
+  // Cubierto no hay casi sombras: lo que quita el sol lo reparte el cielo.
+  hemi.intensity = cycle.hemiPower * (1.3 + cloud * 0.75 * (1 - cycle.night));
+  hemi.color.lerp(OVERCAST.setRGB(0.72, 0.76, 0.84), cloud * 0.7 * (1 - cycle.night));
   // De día el aire tira a azul pálido; al amanecer y al atardecer conserva el tono del cielo.
   const noon = Math.max(0, 1 - Math.abs(cycle.hour - 13) / 6.5);
   SKY.copy(cycle.sky).lerp(AIR, 0.75 * noon);
+  const pale = 0.42 * (1 - cycle.night) + 0.03;
+  SKY.lerp(OVERCAST.setRGB(pale * 0.95, pale, pale * 1.08), cloud * 0.85);
   const dawn = Math.max(0, 1 - Math.abs(cycle.hour - 7.5) / 3.5);
-  mistUniforms.uMistAir.value.x = 0.01 + dawn * 0.008 + cycle.night * 0.002;
-  mistUniforms.uMistAir.value.y = 0.12 + dawn * 0.2 + cycle.night * 0.06;
+  mistUniforms.uMistAir.value.x = 0.01 + dawn * 0.008 + cycle.night * 0.002 + weather.rain * 0.007;
+  mistUniforms.uMistAir.value.y = 0.12 + dawn * 0.2 + cycle.night * 0.06 + weather.wet * 0.05;
   mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
-  GLOW.copy(cycle.sunColor).lerp(SKY, 0.35 + cycle.night * 0.6).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
+  GLOW.copy(cycle.sunColor).lerp(SKY, Math.min(1, 0.35 + cycle.night * 0.6 + cloud * 0.65)).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
   haloMaterial.opacity = cycle.night * 0.5;
   haloRoot.visible = haloMaterial.opacity > 0.02;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   uniforms.drift!.value = wind.value;
-  (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith);
+  uniforms.cover!.value = cloud;
+  wetness.uWet.value = weather.wet;
+  wetness.uRain.value = weather.rain;
+  road.wet = weather.wet;
+  wetness.uPondSky.value.copy(SKY).lerp(cycle.zenith, 0.3 * (1 - cloud));
+  (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith).lerp(SKY, cloud * 0.8);
   (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.sunOffset).normalize();
   renderer.toneMappingExposure = 1.2;
   scene.environment = skyReflection;
@@ -332,6 +354,9 @@ let shadowClock = 0;
 /** Avanza la hora e ilumina los interiores, que si no quedan a oscuras. */
 function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
   cycle.update(dt);
+  weather.update(dt);
+  wetness.uRainClock.value = (wetness.uRainClock.value + dt) % 600;
+  crowd.raining = weather.pouring;
   applyDaylight();
   indoorBlend += ((indoors ? 1 : 0) - indoorBlend) * (1 - Math.exp(-6 * dt));
   ambient.intensity = 0.25 + cycle.night * 0.15 + indoorBlend * 0.75;
@@ -352,6 +377,11 @@ scene.add(world.root, horizon);
 settled(world.root);
 shade.fixed.push(world.root, horizon);
 
+/** Cuadros de 8 m con algún árbol: de ahí salen las hojas sueltas. */
+const cellOf = (x: number, z: number): string => `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+const leafy = new Set(world.zone.trees.map((t) => cellOf(t.x, t.z)));
+const leaves = new DriftingLeaves((x, z) => world.groundAt(x, z), (x, z) => leafy.has(cellOf(x, z)));
+scene.add(leaves.mesh);
 const player = new Player(mats);
 player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
 scene.add(player.root);
@@ -2025,6 +2055,11 @@ const menu = new PauseMenu(bindings, {
     buttons: [
       { label: 'Traer mi coche', note: 'Aparece a tu lado.', run() { if (bringCar()) menu.close(); } },
       { label: 'Un millón de euros', note: 'Para comprar lo que quieras.', run() { wallet.earn(1_000_000); refreshHudNow(); } },
+      ...([['Que llueva', 'rain'], ['Que se nuble', 'cloudy'], ['Que haga bueno', 'clear']] as const).map(([label, sky]) => ({ label, note: 'Se queda así hasta que cambie el cielo por su cuenta.', run() {
+        weather.hold(sky, true);
+        weather.hold(null);
+        shade.refresh();
+      } })),
       ...([['Mediodía', 13], ['Atardecer', 20], ['Noche', 23.5]] as const).map(([label, hour]) => ({ label, note: `Pone el reloj a las ${hour === 23.5 ? '23:30' : `${hour}:00`}.`, run() {
         cycle.hour = hour;
         cycle.update(0);
@@ -2591,6 +2626,7 @@ function interact(): void {
     strikePick();
     return;
   }
+  if (searching) return;
   const px = player.position.x;
   const pz = player.position.z;
   // Quien ya tiene las manos en alto va antes que el coche o el mostrador.
@@ -2601,6 +2637,11 @@ function interact(): void {
   const house = world.lockedAt(px, pz, player.floor);
   if (house) {
     startPicking(house);
+    return;
+  }
+  const stash = stashNear();
+  if (stash) {
+    startSearch(stash);
     return;
   }
   const garage = garageAt(px, pz);
@@ -2640,6 +2681,59 @@ ui.append(lockUi.root);
 let picking: { house: Building; lock: LockPick; age: number; seen: boolean } | null = null;
 /** Con la ganzúa rota hay que preparar otra. */
 let pickReady = 0;
+/** Mueble que se está registrando, y los que ya se vaciaron. */
+let searching: { house: Building; stash: Stash; left: number } | null = null;
+const rummaged = new Rummaged();
+const played = (): number => performance.now() / 1000;
+
+/** Mueble al alcance en la casa en la que está. */
+function stashNear(): { house: Building; stash: Stash } | null {
+  const { x, z } = player.position;
+  const house = player.floor === 0 && !vehicle.occupied ? world.buildingAt(x, z) : null;
+  if (!house) return null;
+  const near = house.stashes
+    .filter((s) => !rummaged.has(house.def.id, s.kind, played()) && Math.hypot(s.x - x, s.z - z) < STASH_REACH)
+    .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+    // Un tabique por medio no deja: la cocina no se registra desde el dormitorio.
+    .find((s) => house.sameRoom({ x, z }, s));
+  return near ? { house, stash: near } : null;
+}
+
+function startSearch(at: { house: Building; stash: Stash }): void {
+  arsenal.holster();
+  syncEquippedWeapon();
+  const { x, z } = player.position;
+  searching = { ...at, left: SEARCH_S };
+  player.workAt = { dx: at.stash.x - x, dz: at.stash.z - z };
+  sound.play('empty', null, { gain: 0.3, rate: 0.6 });
+}
+
+function stopSearch(): void {
+  searching = null;
+  player.workAt = null;
+}
+
+function updateSearch(dt: number): void {
+  if (!searching) return;
+  const { x, z } = player.position;
+  const away = ['forward', 'back', 'left', 'right', 'jump'].some((action) => pressed(action as Action));
+  if (away || downFor >= 0 || vehicle.occupied || sinceHurt < 0.2 || arsenal.equippedId || !world.buildingAt(x, z)) {
+    stopSearch();
+    return;
+  }
+  searching.left -= dt;
+  if (searching.left > 0) return;
+  const { house, stash } = searching;
+  rummaged.mark(house.def.id, stash.kind, played());
+  const { cash, text } = rummage(stash.kind);
+  stopSearch();
+  notify(text, 3000);
+  if (cash <= 0) return;
+  wallet.earn(cash);
+  commit('burglary', x, z, 6);
+  refreshHudNow();
+}
+
 /** Casa ajena en la que está. */
 let intruding: Building | null = null;
 
@@ -2692,6 +2786,7 @@ function updateBreakIn(dt: number): void {
   // Los de dentro se dan cuenta de que hay un extraño.
   if (home && home !== intruding) commit('trespass', x, z, 9);
   intruding = home;
+  updateSearch(dt);
   if (!picking) return;
   const { house, lock } = picking;
   const away = ['forward', 'back', 'left', 'right', 'jump'].some((action) => pressed(action as Action));
@@ -2720,6 +2815,7 @@ function updateBreakIn(dt: number): void {
 function tryAttack(held = false): void {
   if (vehicle.occupied || ride || myBus || player.fallen || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
+  if (searching) stopSearch();
   const aim = aimDirection();
   player.setAim(aim.dx, aim.dz, mouse.right);
   const px = player.position.x;
@@ -3863,6 +3959,16 @@ function step(dt: number, now: number): void {
     cobbles: world.surfaceAt(vehicle.x, vehicle.z) === 'setts' || world.stepsAt(vehicle.x, vehicle.z),
   }, dt);
   updateDayNight(dt, inside, player.position);
+  // Con poca luz o lloviendo, quien conduce lleva las luces puestas.
+  const dusk = Math.max(cycle.night > 0.25 ? Math.min(1, cycle.night * 1.3) : 0, weather.rain * 0.22);
+  const lit = fleet.filter((car) => {
+    car.shine(dt, dusk > 0.05 && (car.occupied || car.kind === 'bus' || traffic.driverOf(car) !== null));
+    return car.lit;
+  });
+  shineOn(lit, cameraTarget, dusk);
+  beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined })), dusk);
+  rain.update(dt, cameraTarget, inside ? 0 : weather.rain, SKY);
+  if (!is3d() || view.mode === 'third') leaves.update(dt, wind.value, player.position, weather.wet);
   wind.value += dt;
   if (is3d()) {
     world.showSolid();
@@ -3942,6 +4048,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
     return [key('use', `${alighting ? 'Parada solicitada' : 'Pedir parada'}${next ? `: ${next.name}` : ' al final de la línea'}`)];
   }
   if (picking) return [key('use', 'Fijar el perno', true)];
+  if (searching) return [];
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const list: Prompt[] = [];
   const bus = busAtHand(px, pz);
@@ -3950,6 +4057,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
   else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
+  else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (car) {
@@ -4040,6 +4148,7 @@ interface CtaApi {
   profile(frames?: number): Promise<Profile>;
   readonly scene: THREE.Scene;
   readonly map: MapScreen;
+  readonly wetness: typeof wetness;
   readonly phone: Phone;
   readonly apps: PhoneApps;
   readonly guide: Guide;
@@ -4063,6 +4172,8 @@ interface CtaApi {
   park(x: number, z: number, headingDeg: number): void;
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
   harm(amount: number): void;
+  /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
+  sky(kind: Sky | null): void;
   /** Deja ahí, como propio, uno de los que hay en venta. */
   give(id: string, x: number, z: number, headingDeg: number): void;
   /** Volumen de salida y cuántas veces ha sonado cada cosa. */
@@ -4145,6 +4256,7 @@ interface CtaApi {
 
 const api: CtaApi = {
   map: mapScreen,
+  wetness,
   phone,
   apps,
   guide,
@@ -4236,6 +4348,7 @@ const api: CtaApi = {
     vehicle.settle(world);
   },
   harm(amount) { vehicle.hurt(amount); },
+  sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {
     const sale = CARS_ON_SALE.find((s) => s.id === id);
     if (sale) deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });

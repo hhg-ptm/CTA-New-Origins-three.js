@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mist } from './mist';
 import { Paintwork } from './paintwork';
+import { wetness } from './wetness';
 import { spillMaterial, windowMaterial } from './windows';
 import { createSurfaces, leafTexture, type LeafKind, type PaintedKind, type PaintedSurface } from './textures';
 
@@ -27,7 +28,11 @@ export type Surface =
   | 'darkRoof'
   | 'door'
   | 'metal'
-  | 'dark';
+  | 'dark'
+  | 'mend'
+  | 'oldMend'
+  | 'sealant'
+  | 'tactile';
 
 const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: number; metalness?: number; relief?: number }> = {
   plaster: { paint: 'lime', color: 0xe6dcc6, roughness: 0.95 },
@@ -39,7 +44,7 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
   clayTile: { paint: 'clayTile', color: 0xffffff, roughness: 0.66, relief: 0.6 },
   concrete: { paint: 'granite', color: 0xe8e2d6, roughness: 0.92 },
   roofing: { paint: 'granite', color: 0xc3c6c9, roughness: 0.95, relief: 0.5 },
-  kerb: { paint: 'granite', color: 0xcdd5df, roughness: 0.9 },
+  kerb: { paint: 'kerbstone', color: 0xcdd5df, roughness: 0.9 },
   ceiling: { paint: 'grain', color: 0xe4dccb, roughness: 0.95 },
   roofTile: { paint: 'roof', color: 0x855039, roughness: 0.9 },
   oldRoof: { paint: 'teja', color: 0xfbe6d2, roughness: 0.92 },
@@ -48,6 +53,10 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
   door: { paint: 'timber', color: 0x7a4a2a, roughness: 0.6, relief: 0.7 },
   metal: { paint: 'grain', color: 0x6d7175, roughness: 0.42, metalness: 0.75, relief: 0.2 },
   dark: { paint: 'grain', color: 0x24262a, roughness: 0.9 },
+  mend: { paint: 'tar', color: 0x969597, roughness: 0.93 },
+  oldMend: { paint: 'tar', color: 0xbab7b3, roughness: 0.95 },
+  sealant: { paint: 'tar', color: 0x5c5c5e, roughness: 0.6 },
+  tactile: { paint: 'buttons', color: 0xc4a294, roughness: 0.9 },
 };
 
 /** Tonos de fachada que son de ladrillo visto y no de enfoscado. */
@@ -151,6 +160,11 @@ export class Materials {
       this.make('grain', color, roughness, metalness, 0.4));
   }
 
+  /** Pintura de la calzada, gastada. */
+  marking(color: number): THREE.MeshStandardMaterial {
+    return this.cached(`marking:${color}`, () => this.make('marking', color, 0.78));
+  }
+
   timber(color: number, roughness = 0.62): THREE.MeshStandardMaterial {
     return this.cached(`timber:${color}:${roughness}`, () => this.make('timber', color, roughness, 0, 0.6));
   }
@@ -233,6 +247,7 @@ export class Materials {
     material.customProgramCacheKey = () => 'terrain';
     material.onBeforeCompile = (shader) => {
       mist(shader);
+      Object.assign(shader.uniforms, wetness);
       shader.uniforms.uMask = { value: mask };
       shader.uniforms.uChunk = { value: new THREE.Vector3(origin.x, origin.y, size) };
       shader.uniforms.uMaps = { value: layers.map((l) => l!.map) };
@@ -254,7 +269,38 @@ uniform float uLawn;
 uniform sampler2D uMaps[4];
 uniform sampler2D uNormals[4];
 uniform float uTiles[4];
-vec4 groundWeights;`)
+vec4 groundWeights;
+uniform float uWet;
+uniform float uRain;
+uniform float uRainClock;
+uniform vec3 uPondSky;
+float pond = 0.0;
+float soaked = 0.0;
+float die2(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float lattice(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(die2(i), die2(i + vec2(1, 0)), f.x), mix(die2(i + vec2(0, 1)), die2(i + vec2(1, 1)), f.x), f.y);
+}
+/** Ondas de las gotas: anillos que se abren en cada casilla, cada uno a su tiempo. */
+vec2 drops(vec2 p, float t) {
+  vec2 sum = vec2(0.0);
+  for (int k = 0; k < 2; k++) {
+    vec2 q = p * (k == 0 ? 3.1 : 4.3) + float(k) * 17.0;
+    vec2 cell = floor(q);
+    float when = t * 1.6 + die2(cell) * 9.0;
+    vec2 off = fract(q) - 0.5 - (vec2(die2(cell + floor(when)), die2(cell + floor(when) + 5.0)) - 0.5) * 0.5;
+    float r = length(off);
+    float age = fract(when);
+    sum += off / max(r, 0.01) * sin((r - age * 0.45) * 60.0) * smoothstep(0.09, 0.0, abs(r - age * 0.45)) * (1.0 - age);
+  }
+  return sum;
+}`)
         .replace('#include <map_fragment>', `
 vec4 mask = texture2D(uMask, (vGround.xz - uChunk.xy) / uChunk.z);
 float kerb = smoothstep(0.35, 0.65, mask.a);
@@ -297,6 +343,17 @@ if (tar > 0.01) {
   float speck = texture2D(uKerb, vGround.xz * 0.71).g;
   float worn = texture2D(uKerb, vGround.zx * 0.037).g;
   vec3 deck = vec3(0.2, 0.2, 0.199) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45);
+  if (mask3 < 0.99) {
+    // Rodadas claras, manchas de aceite y grietas a trechos.
+    vec2 g = vGround.xz;
+    float sharp = clamp(1.0 - max(fwidth(g.x), fwidth(g.y)) * 14.0, 0.0, 1.0);
+    float bed = lattice(g * 0.16) * 0.6 + lattice(g * 0.43 + 7.3) * 0.4;
+    deck *= 0.84 + bed * 0.34;
+    deck *= 1.0 - 0.3 * smoothstep(0.7, 0.86, lattice(g * 0.62 + 31.0)) * smoothstep(0.35, 0.8, lattice(g * 2.7));
+    float path = lattice(g * 0.34 + 3.0) + lattice(g * 1.3 + 11.0) * 0.45 + lattice(g * 5.1) * 0.1;
+    float split = (1.0 - smoothstep(0.004, 0.013 + 0.02 * (1.0 - sharp), abs(path - 0.78))) * smoothstep(0.52, 0.66, lattice(g * 0.075 + 19.0));
+    deck *= 1.0 - split * 0.5 * sharp;
+  }
   if (mask3 > 0.01) {
     // Adoquín gris de hormigón, a rompejunta.
     vec2 lay = vGround.xz / vec2(0.2, 0.1);
@@ -326,13 +383,47 @@ float grit = dot(texture2D(uMaps[3], vGround.xz * 0.9).rgb, vec3(0.33)) + textur
 ground = mix(ground, vec3(0.56, 0.45, 0.3) * (0.72 + grit * 0.4), sand);
 // Manchas grandes: evitan que se note la repetición.
 float macro = texture2D(uKerb, vGround.xz * 0.043).g * 0.6 + texture2D(uMaps[3], vGround.zx * 0.021).g * 0.6;
-diffuseColor.rgb *= ground * (0.72 + macro * 0.5);`)
+ground *= 0.72 + macro * 0.5;
+float firm = clamp(groundWeights.x + groundWeights.y + groundWeights.z, 0.0, 1.0) * (1.0 - tar);
+if (firm > 0.5) {
+  // Chicles pisados y goterones, de cerca.
+  vec2 spot = vGround.xz * 2.6;
+  vec2 cell = floor(spot);
+  float luck = die2(cell);
+  float near = clamp(1.0 - max(fwidth(spot.x), fwidth(spot.y)) * 7.0, 0.0, 1.0);
+  float blot = 1.0 - smoothstep(0.035, 0.06, length(fract(spot) - 0.2 - 0.6 * vec2(die2(cell + 3.0), die2(cell + 8.0))));
+  ground *= 1.0 - blot * step(0.72, luck) * 0.42 * near * firm;
+}
+if (uWet > 0.001) {
+  float hold = max(tar, firm);
+  soaked = uWet * mix(0.55, 1.0, hold);
+  float dip = lattice(vGround.xz * 0.27 + 5.0) * 0.62 + lattice(vGround.xz * 0.9) * 0.28 + lattice(vGround.xz * 3.3) * 0.1;
+  float brim = mix(0.95 - uWet * 0.28, 0.95 - uWet * 0.33, tar);
+  pond = smoothstep(brim, brim + 0.05, dip) * smoothstep(0.975, 0.995, normalize(vUpward).y) * hold * (1.0 - kerb);
+  ground *= 1.0 - soaked * 0.38;
+  ground = mix(ground, ground * 0.5, pond);
+}
+diffuseColor.rgb *= ground;`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(roughness, 0.42, soaked * 0.85), 0.045, pond);')
+        .replace('#include <emissivemap_fragment>', `
+if (soaked > 0.0) {
+  // El cielo en los charcos, partido por nubes y por las ondas de las gotas.
+  vec3 gaze = normalize(vGround - cameraPosition);
+  float skim = pow(1.0 - clamp(-gaze.y, 0.0, 1.0), 2.0);
+  vec3 back = (vec4(reflect(gaze, normalize((vec4(normal, 0.0) * viewMatrix).xyz)), 0.0)).xyz;
+  float haze = 0.72 + 0.4 * lattice(back.xz / max(back.y, 0.2) * 3.1 + vGround.xz * 0.11 + 40.0);
+  totalEmissiveRadiance += uPondSky * haze * (pond * (0.17 + 0.6 * skim) + (soaked - pond * soaked) * 0.035);
+}`)
         .replace('#include <normal_fragment_maps>', `
 vec3 bumps = (texture2D(uNormals[0], vGround.xz / uTiles[0]).xyz * groundWeights.x
   + texture2D(uNormals[1], vGround.xz / uTiles[1]).xyz * groundWeights.y
   + texture2D(uNormals[2], vGround.xz / uTiles[2]).xyz * groundWeights.z
   + texture2D(uNormals[3], vGround.xz / uTiles[3]).xyz * groundWeights.w) * 2.0 - 1.0;
-normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7) * (1.0 - 0.75 * max(tar, wavy))), 0.0)).xyz);`);
+normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7) * (1.0 - 0.75 * max(tar, wavy)) * (1.0 - pond)), 0.0)).xyz);
+if (pond > 0.01 && uRain > 0.01) {
+  vec2 ring = drops(vGround.xz, uRainClock) * uRain * pond * 0.16;
+  normal = normalize(normal + (viewMatrix * vec4(ring.x, 0.0, ring.y, 0.0)).xyz);
+}`);
     };
     return material;
   }
@@ -408,21 +499,33 @@ function swaying(material: THREE.MeshStandardMaterial, amount: number): void {
     mist(shader);
     shader.uniforms.uWind = wind;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <common>', '#include <common>\nuniform float uWind;\nvarying vec3 vOwn;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec3 rootAt = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 #ifdef USE_INSTANCING
 rootAt = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 #endif
+// Cada planta tira un poco a su tono: unas más amarillas, otras más oscuras, y las copas grandes con manchas.
+vec2 dice = fract(sin(vec2(dot(rootAt.xz, vec2(12.9898, 78.233)), dot(rootAt.xz, vec2(39.346, 11.135)))) * 43758.5453);
+// Lo fundido con su trozo no tiene sitio propio: cambia despacio de una mata a la siguiente.
+if (dot(rootAt.xz, rootAt.xz) < 0.01) dice = 0.5 + 0.5 * sin(vec2(transformed.x * 0.8 + transformed.z * 0.3, transformed.z * 0.7 - transformed.x * 0.4));
+float patchy = sin(transformed.x * 1.3 + dice.x * 40.0) * sin(transformed.z * 1.1 + transformed.y * 0.9 + dice.y * 40.0);
+vOwn = mix(vec3(0.86, 0.93, 0.9), vec3(1.16, 1.07, 0.84), dice.x) * (0.9 + 0.2 * dice.y) * (1.0 + 0.07 * patchy);
 float gust = sin(uWind * 1.3 + rootAt.x * 0.35 + rootAt.z * 0.22) * 0.6 + sin(uWind * 2.9 + position.x * 2.3 + position.z * 1.7 + rootAt.x) * 0.4;
 float lever = clamp(uv.y, 0.0, 1.0);
 transformed.x += gust * lever * ${amount.toFixed(3)};
 transformed.z += gust * lever * ${(amount * 0.6).toFixed(3)};`);
     // La normal sale de la copa, no de la cara de la hoja: así medio árbol no queda negro.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
-    );
+    Object.assign(shader.uniforms, { uWet: wetness.uWet });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uWet;\nvarying vec3 vOwn;')
+      // Mojada, la hoja oscurece y brilla un poco.
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vOwn * (1.0 - 0.2 * uWet);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= 1.0 - 0.4 * uWet;')
+      .replace(
+        '#include <normal_fragment_begin>',
+        'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
+      );
   };
 }
 

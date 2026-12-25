@@ -198,7 +198,7 @@ export class NpcView {
     visual.body = body;
     visual.root.add(body);
     if (agent.role === 'police') this.arm(visual, body);
-    else visual.carried = new Carried(body, this.mats, roleOf(agent.who ?? agent.id)?.slogan).measure();
+    else visual.carried = new Carried(body, this.mats, roleOf(agent.who ?? agent.id)?.slogan, agent.who ?? agent.id).measure();
   }
 
   /** Mezcla el gesto con la postura de andar o estar quieto y gira la cabeza. */
@@ -218,6 +218,7 @@ export class NpcView {
       for (const prop of GESTURE_PROPS) visual.carried.show(prop, held === prop || (kept === prop && (agent.alive || prop !== 'sign')));
       visual.carried.show('cane', visual.base.name === 'cane' && visual.base.weight > 0.5 && !held);
       visual.carried.show('umbrella', visual.base.name === 'umbrella' && visual.base.weight > 0.5 && !held);
+      visual.carried.show('brolly', visual.base.name === 'brolly' && visual.base.weight > 0.5 && !held && visual.fall === 0);
       visual.carried.show('bag', agent.bag === true && visual.fall === 0 && !agent.base && !(name && BOTH_HANDS.has(name)));
     }
     if (visual.carried) {

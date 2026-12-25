@@ -15,7 +15,7 @@ import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
 import { poolLevels } from '../leisure';
 import { inReach } from '../reach';
-import { DOOR_WIDTH, doorOf } from '../shops';
+import { DOOR_WIDTH, doorOf, isShop } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
 import { World } from '../world';
 import { isRoad } from '../zone';
@@ -36,7 +36,8 @@ describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
     expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 15, 20, 11, 10]);
-    for (const def of CACERES.buildings) {
+    // Las viviendas, en `caceres-viviendas.test.ts`.
+    for (const def of CACERES.buildings.filter((b) => isShop(b.kind))) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
       const shop = world.buildings.find((b) => b.def.id === def.id)!;
@@ -152,6 +153,32 @@ describe('Cáceres', () => {
     // Alguno cae donde el mapa no da el ancho de la calle: que sea la excepción.
     expect(off).toBeLessThan(zebras.length * 0.03);
   }, 20000);
+
+  it('ningún paso queda al sesgo en la boca de un cruce, partido en dos ni pegado a otro', () => {
+    const zebras = CACERES.zebras ?? [];
+    const road = (x: number, z: number): boolean => isRoad(surfaceAt(CACERES, x, z));
+    let [skewed, halved] = [0, 0];
+    const close: string[] = [];
+    zebras.forEach((z, i) => {
+      const [s, c] = [Math.sin(z.angle), Math.cos(z.angle)];
+      const kerb = (side: number, ahead: number): number => {
+        let d = 0;
+        while (d < 14 && road(z.x - c * side * d + s * ahead, z.z + s * side * d + c * ahead)) d += 0.2;
+        return d;
+      };
+      const lean = [-1, 1].map((side) => [-1.9, 0, 1.9].map((ahead) => kerb(side, ahead))).map((k) => Math.max(...k) - Math.min(...k));
+      if (Math.max(...lean) > 1.2) skewed += 1;
+      if (kerb(-1, 0) > z.left + 2 || kerb(1, 0) > z.right + 2) halved += 1;
+      for (const o of zebras.slice(i + 1)) {
+        const [ahead, right] = [(o.x - z.x) * s + (o.z - z.z) * c, (z.x - o.x) * c + (o.z - z.z) * s];
+        if (Math.abs(ahead) < 6.4 && Math.abs(right) < 4 && Math.abs(Math.cos(o.angle - z.angle)) > 0.8) close.push(`${z.x}, ${z.z}`);
+      }
+    });
+    expect(close).toEqual([]);
+    // Antes eran 220 y 141: los que quedan van a una isleta redonda o a una esquina sin sitio.
+    expect(skewed).toBeLessThan(zebras.length * 0.02);
+    expect(halved).toBeLessThan(zebras.length * 0.015);
+  }, 40000);
 
   it('las rayas de los pasos salen rectas, a escuadra con los bordillos', () => {
     const crooked = (CACERES.zebras ?? []).filter((z) => {

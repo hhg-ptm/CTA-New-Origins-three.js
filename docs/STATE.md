@@ -12,7 +12,7 @@ ortográfica) ya no existe.
    Después pidió las armas y corregir la conducción: **hecho.**
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
-3. Resto del prototipo con ese estilo: clima, muebles, viento.
+3. Resto del prototipo con ese estilo: clima, muebles, viento. **Hecho, pendiente de su visto bueno.**
 4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
@@ -190,6 +190,32 @@ ortográfica) ya no existe.
   está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
 
+### Calles gastadas
+
+- `src/world/streetwear.ts` reparte por trozo tapas de registro, sumideros junto al bordillo, zanjas y baches remendados, tapas de
+  acera y las franjas de botones de los pasos. El sitio de cada pieza es inventado (ningún dato abierto lo dice) y siempre el mismo.
+- El asfalto lleva manchas, grietas y aceite, y la acera, chicles, en el shader del terreno (`src/render/materials.ts`). La pintura
+  vial está desgastada y el bordillo tiene juntas.
+- La línea de detención se retira si cae sobre un paso (`clearOf` en `src/world/marking.ts`).
+
+### Tiempo
+
+- `src/game/weather.ts`: raso, nublado o lluvia, con cambios graduales y un suelo que tarda en secarse. `__cta.sky('rain')` lo fija y
+  `__cta.sky(null)` lo suelta; en el modo creativo hay botones.
+- `src/render/wetness.ts` guarda los valores que comparten los materiales: suelo mojado, charcos con el cielo, ondas de las gotas y
+  tejas y muros oscurecidos. La lluvia (`src/render/rain.ts`) y las hojas sueltas son dos llamadas de dibujo.
+- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa.
+- `src/render/headlights.ts`: haz de los faros, una sola llamada para todos los coches y ninguna luz real. `shineOn` pasa los
+  seis coches más cercanos al material de todo lo que está de pie: personas, coches y paredes se iluminan delante del morro. Faros y pilotos se
+  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan.
+- En mojado (`road.wet`, en `vehicle.ts`) todos los vehículos pierden un 30 % de agarre y de freno, y un 12 % de tracción; el tráfico
+  baja un 15 % la velocidad.
+
+### Lo que cuelga de las fachadas
+
+- `src/world/facadeWear.ts`: cables grapados a la altura del primer forjado, cajas de la luz y del gas, número y buzón junto al portal,
+  canalones y placas de vado. En las azoteas, placas solares, depósitos y parabólicas (`src/world/rooftop.ts`).
+
 ### Aceras y tejados
 
 - La calzada se funde en una sola pieza en `tools/build_ciudad.mjs`: esquinas redondeadas y cortada en cuadros de 32 m. Cada triángulo entre
@@ -277,6 +303,8 @@ ortográfica) ya no existe.
   pino, cedro, sófora, ciruelo rojo y aligustre. Arbustos, setos, parterres, trepadoras, macetas y hojarasca en `garden.ts`.
 - `tools/jardines.mjs`, al final de `build_ciudad.mjs`, reparte especies, setos y farolas según el sitio, mirando fotos libres de la ciudad
   (avenida de España, Ruta de la Plata, Parque del Príncipe, casco antiguo). La especie de cada árbol y los setos que OSM no trae son inventados.
+- Cada árbol y mata tira a un tono propio y ningún árbol tiene las proporciones del de al lado. En los de acera hay hojas caídas de su
+  especie, naranjas bajo los naranjos y hierbajos en uno de cada dos alcorques, siempre en el mismo sitio. Mojadas, las hojas oscurecen.
 - Seis farolas (`lamps.ts`): farol, doble (Cánovas), de pared (casco antiguo), globo (parques), moderna (barrios) y de avenida.
 - Dieciocho coches de calle (`tools/create_car.py`) y ocho motos (`tools/create_bike.py`) hechos con Blender, cada uno con sus medidas, su
   aguante y su velocidad (`src/game/carModels.ts`). Los hay de diario, de lujo y clásicos; recuerdan a coches reales solo por la silueta,
@@ -405,6 +433,12 @@ ortográfica) ya no existe.
   prueba comprueba que todo cabe y que se llega al mostrador, a la escalera y al fondo.
 
 ### Interiores
+
+- Viviendas: 61 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
+  Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
+  En armario, mesilla, escritorio y cocina se puede registrar con `F` (`src/game/loot.ts`): 2,6 s quieto, a veces no hay nada, y cada
+  mueble se rellena al cabo de un día de juego. Llevarse dinero es un delito si alguien lo ve.
+  Por dentro son inventados. Antes solo había casas en la zona de pruebas, así que en Cáceres la ganzúa no servía de nada.
 
 - El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
   borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
@@ -563,8 +597,10 @@ ortográfica) ya no existe.
   hora quedan a oscuras y vacíos. Los otros 36 siguen con la luna opaca: detrás no hay sitio o la calle tiene demasiada cuesta.
 - No se entra en ellos: solo en los comercios de siempre. En el mapa se buscan por nombre.
 - Solo están los negocios que constan en OpenStreetMap; el resto de bajos lleva nombres inventados de una lista (`src/world/trades.ts`), que no corresponden a ningún comercio real. Faltan dos quioscos.
-- Los pasos de peatones que caían en la boca de un cruce se corren por su calle hasta quedar a escuadra (37); uno, sin
-  sitio, se quitó.
+- Pasos de peatones: `tools/pasos.mjs` los repasa al final, con la calzada ya terminada. Une las dos mitades de una avenida sin isleta,
+  gira o corre por su calle los que caían en la boca de un cruce, quita los que se pisan y pone un trozo de acera donde acababan en la
+  hierba. Se corren unos metros respecto a OpenStreetMap: la mayoría menos de 4 y alguno hasta 10. Quedan 2635. El cebreado, las líneas y los remiendos de
+  asfalto se cortan al llegar a un paso, y la franja de botones sigue el bordillo.
 
 ### Ventanas y vida en los edificios
 
@@ -646,7 +682,14 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-357 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Calles, tiempo y viviendas, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana en los cuatro sitios. GPU antes y después: Salamanca
+3,58 y 3,63; Plaza Mayor 2,24 y 2,25; San Vicente de Paúl de noche 3,61 y 4,11; San Felipe de noche 3,02 y entre 2,4 y 5,5 según la
+pasada. Lloviendo, 3,71 en Salamanca y 3,90 en San Vicente. La lógica sube a 8 ms mientras carga un sitio nuevo y baja a 3–4 después.
+
+**Faros, vegetación y robos, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana. GPU: Salamanca 3,66; Plaza Mayor 2,35; San Vicente de
+noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GPU da a ratos 7–16 ms sin que cambie nada; no se cuentan.
+
+512 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -657,19 +700,22 @@ En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fu
 - Faltan animaciones de salto y de arranque o frenada a pie.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- En Cánovas no se entra en los portales, y los bajos sin nombre son decorado.
+- No se entra en los portales de los bloques; sí en los pisos bajos repartidos por la ciudad, y los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
 - Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
-- Los coches no llevan los faros encendidos de noche.
+- La luz de los faros no se corta con lo que hay en medio: alumbra también a quien está detrás de otro coche. En una cuesta fuerte, el
+  haz del suelo puede clavarse en él.
+- La lluvia no vacía las terrazas.
+- Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- Aún no hay nada que robar dentro de las casas, salvo el arma de la casa baja.
+- En las casas solo se roba dinero, y nunca hay nadie dentro.
 - `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
 - `Espacio` salta, pero todavía no sirve para vallar.
 - Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

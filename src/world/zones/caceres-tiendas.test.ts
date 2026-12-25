@@ -10,7 +10,7 @@ import { PLAYER } from '../../config';
 import { Materials } from '../../render/materials';
 import { Building } from '../building';
 import { spotsOf } from '../shopPlan';
-import { DOOR_WIDTH, doorOf, planOf } from '../shops';
+import { DOOR_WIDTH, doorOf, isShop, planOf } from '../shops';
 import { World } from '../world';
 import { isRoad } from '../zone';
 import { surfaceAt } from '../chunks';
@@ -18,17 +18,18 @@ import { CACERES } from './caceres';
 import { TIENDAS } from './caceres-tiendas';
 
 const mats = new Materials();
+const shops = CACERES.buildings.filter((b) => isShop(b.kind));
 
 /** Metros del coche en el elevador a la fachada, cambiados de signo. */
 const hallDepth = (hall: { x: number; z: number }, bay: { x: number; z: number; heading: number }): number => -((hall.x - bay.x) * Math.sin(bay.heading) + (hall.z - bay.z) * Math.cos(bay.heading) - 0.1);
 
 describe('comercios de Cáceres', () => {
   it('todos los del catálogo están en el mapa, con los metros que dice', () => {
-    expect(CACERES.buildings.map((b) => b.name).sort()).toEqual(TIENDAS.map((t) => t.name).sort());
-    for (const b of CACERES.buildings) expect([b.w, b.d], b.name).toEqual([b.fit && TIENDAS.find((t) => t.name === b.name)!.w, TIENDAS.find((t) => t.name === b.name)!.d]);
+    expect(shops.map((b) => b.name).sort()).toEqual(TIENDAS.map((t) => t.name).sort());
+    for (const b of shops) expect([b.w, b.d], b.name).toEqual([b.fit && TIENDAS.find((t) => t.name === b.name)!.w, TIENDAS.find((t) => t.name === b.name)!.d]);
   });
 
-  it.each(CACERES.buildings.map((b) => [b.name!, b] as const))('en %s cabe todo y se llega al mostrador', (_, real) => {
+  it.each(shops.map((b) => [b.name!, b] as const))('en %s cabe todo y se llega al mostrador', (_, real) => {
     const def = { ...real, x0: 0, z0: 0, angle: 0, y: 0 };
     const shop = new Building(mats, def);
     expect(shop.missed.flat()).toEqual([]);

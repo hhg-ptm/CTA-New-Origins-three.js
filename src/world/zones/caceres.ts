@@ -51,6 +51,8 @@ interface Source {
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
   blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; top?: number; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; fronts?: number[]; paint?: number; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
+  /** Pisos bajos en los que se puede entrar. */
+  homes?: { id: number; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
@@ -129,12 +131,17 @@ const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, no
   id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
-const buildings: BuildingDef[] = data.shops.map((s) => ({
+/** El bloque en el que está un piso bajo, para pintarlo del mismo color. */
+const hosts = blocks.filter((b) => b.flats?.notch && !b.flats.notch.arcade);
+const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef | undefined => hosts.find((b) => pointInPolygon(h.x0 + h.w / 2, h.z0 + h.d / 2, b.poly));
+const homes: BuildingDef[] = (data.homes ?? []).map((h) => ({ ...h, kind: 'house', floors: 1, doorSide: 'zmax', tint: hostOf(h)?.tint ?? 0xe6d8bd, under: true }));
+const shops: BuildingDef[] = data.shops.map((s) => ({
   ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,
 }));
 
 const TRADES: Partial<Record<string, Trade>> = { clothes: 'tailor', barber: 'barber' };
-const clerks: NpcSpawn[] = buildings.map((b) => {
+const buildings = [...shops, ...homes];
+const clerks: NpcSpawn[] = shops.map((b) => {
   const at = planOf(b).clerk;
   const trade = TRADES[b.kind ?? ''];
   return { id: b.id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), uniform: b.fit!.tone, waypoints: [localToWorld(b, b.x0 + at.x, b.z0 + at.z)] };
