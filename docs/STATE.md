@@ -37,7 +37,7 @@ ortográfica) ya no existe.
    12. La Montaña (carretera, santuario, mirador, Sagrado Corazón y casa de ejercicios) y las cocheras de los autobuses: **hecho, pendiente
       de su visto bueno.**
    13. Más tarde, el polígono Ganadero y el recinto ferial.
-6. Misión corta.
+6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -412,6 +412,16 @@ ortográfica) ya no existe.
   opciones y ayuda. `F3` enseña el rendimiento.
 - El bar y el ultramarinos venden comida que cura; en el bar se puede invitar a una ronda.
 
+### El primer encargo
+
+- `src/game/story.ts`, sin pantalla ni Three.js: qué toca, qué se dice y cuándo se acaba. `main.ts` pone el coche, el mapa, el móvil y el dinero.
+- Casimiro escribe al minuto de empezar y espera en la plaza de la Concepción. Hay que llevarse un clásico verde menta de la avenida de San
+  Blas y perder a la policía. La dueña, Rosario, llama por el camino. **Dos finales:** Talleres Rosillo (900 € y hasta 600 más según llegue el
+  coche) o la ermita de San Marquino (400 € y la vida al máximo). Casimiro paga después lo robado mejor (70 %) o peor (45 %).
+- Si el coche revienta, o detienen o tumban al jugador, se pierde; se vuelve a pedir llamando a Casimiro. El final se guarda en
+  `cta-historia`; una misión a medias no se guarda. En la zona inventada no hay encargo.
+- Casimiro y Rosario son rincones con `cue`: sin horario, solo vienen cuando la misión los llama.
+
 ### Caídas y puntería
 
 - Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
@@ -731,7 +741,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 **Cuerpos sueltos, 25-dic**, a 1920 × 1080 en la Plaza Mayor: con 12 cayendo a la vez, 16,7 ms de mediana y 3,1 ms de lógica, como sin ninguno.
 
-561 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+567 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos

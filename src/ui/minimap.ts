@@ -13,6 +13,8 @@ export interface MapNow {
   /** En m/s: en marcha se ve más lejos. */
   speed: number;
   cars: readonly Vec2[];
+  /** Lo que marca el encargo en marcha. */
+  jobs: readonly (Vec2 & { name: string })[];
   /** Agentes y coches patrulla; con rumbo, se ve hacia dónde miran. */
   police: readonly (Vec2 & { heading?: number | undefined })[];
   /** Zona en la que lo buscan. */
@@ -103,6 +105,7 @@ export class Minimap {
         ctx.stroke();
       }
     }
+    for (const j of now.jobs) drawMark(ctx, 'job', ...this.edge(...toScreen(view, j.x, j.z), 12), 21);
     const [nx, ny] = this.edge(ANCHOR.x + Math.sin(angle) * 900, ANCHOR.y - Math.cos(angle) * 900, 12);
     ctx.font = `700 14px ${INK.font}`;
     ctx.textAlign = 'center';

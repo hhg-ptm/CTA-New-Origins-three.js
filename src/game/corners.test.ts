@@ -67,6 +67,19 @@ function town(hour = 12, defs: readonly CornerDef[] = [trio]) {
 }
 
 describe('gente de los rincones', () => {
+  it('quien no tiene horario solo viene si lo llaman, y no cuenta como hallazgo', () => {
+    const { cast, run, purse, crowd } = town(12, [{ ...trio, cue: true, hours: [], incidents: [], chats: [] }]);
+    run(4);
+    expect(cast()).toHaveLength(0);
+    crowd.corners.cued = new Set(['trio']);
+    run(12);
+    expect(cast()).toHaveLength(3);
+    expect(purse.found).toHaveLength(0);
+    crowd.corners.cued = new Set();
+    run(30);
+    expect(crowd.corners.sites[0]!.here).toBe(false);
+  });
+
   it('están a sus horas, cada uno en su sitio y una sola vez', () => {
     const { cast, run, purse, crowd, p } = town(12);
     run(3);

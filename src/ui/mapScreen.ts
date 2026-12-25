@@ -376,7 +376,7 @@ export class MapScreen {
 
   /** Lista de sitios, o lo que se haya buscado. */
   private fill(): void {
-    const { me, cars } = this.hooks.now();
+    const { me, cars, jobs } = this.hooks.now();
     const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
     const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
       ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', p.away ? {} : { className: 'now' }, p.away ? `A veces, ${p.when}` : 'Ahora mismo') : null), h('small', {}, distanceLabel(far(p)))))));
@@ -387,7 +387,7 @@ export class MapScreen {
       return;
     }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    this.list.replaceChildren(...[list('Garaje', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
+    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Garaje', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo
@@ -503,6 +503,7 @@ export class MapScreen {
       drawMark(ctx, p.kind, x, y - (1 - Math.min(1, t)) * 26, (SHOPS.has(p.kind) ? 23 : 19) * Math.max(0.01, t) * (p === this.over ? 1.25 : 1), p === this.over);
     }
     for (const c of now.cars) drawMark(ctx, 'car', ...toScreen(view, c.x, c.z), 24);
+    for (const j of now.jobs) drawMark(ctx, 'job', ...toScreen(view, j.x, j.z), 28);
     if (this.target) {
       const [x, y] = toScreen(view, this.target.x, this.target.z);
       drawPin(ctx, x, y - (1 - spring(this.dropped)) * 60, 32);

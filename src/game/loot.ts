@@ -82,6 +82,8 @@ export const FENCE_CUT = 0.6;
 /** Objetos robados que lleva encima hasta que los venda. */
 export class Swag {
   items: Valuable[] = [];
+  /** Parte del valor que le pagan; cambia según se lleve con quien compra. */
+  cut = FENCE_CUT;
 
   add(item: Valuable): void {
     this.items = [...this.items, item];
@@ -89,7 +91,7 @@ export class Swag {
 
   /** Lo que dan por todo. */
   get offer(): number {
-    return this.items.reduce((n, i) => n + Math.round((i.value * FENCE_CUT) / 5) * 5, 0);
+    return this.items.reduce((n, i) => n + Math.round((i.value * this.cut) / 5) * 5, 0);
   }
 
   /** Se queda sin nada; devuelve lo que llevaba. */

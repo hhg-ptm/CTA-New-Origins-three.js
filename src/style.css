@@ -116,6 +116,18 @@ kbd {
 .hud-task .hud-life { width: 220px; margin: 0 auto; }
 .hud-task i { background: var(--lamp); }
 .hud-task.late i { background: var(--tile); }
+/* En pantallas estrechas no cabe entre los avisos y el reloj. */
+@media (max-width: 1280px) {
+  .hud-task { width: 320px; margin-left: -160px; }
+  .hud-notes { top: 92px; }
+}
+.hud-banner { position: absolute; left: 50%; top: 24%; display: grid; gap: 6px; width: min(640px, 90vw); padding: 20px 28px 22px; transform: translateX(-50%); text-align: center; background: rgba(27, 26, 29, 0.84); border-top: 4px solid var(--lamp); border-radius: 0 0 8px 8px; transition: opacity 0.6s; animation: unveil 0.45s cubic-bezier(0.2, 1.2, 0.4, 1); }
+.hud-banner b { font: 700 44px/1 var(--display); color: var(--lamp); }
+.hud-banner span { font-size: 19px; }
+.hud-banner.bad { border-color: var(--tile); }
+.hud-banner.bad b { color: #ef8f78; }
+.hud-banner.gone { opacity: 0; }
+@keyframes unveil { from { opacity: 0; transform: translateX(-50%) scaleY(0.6); } }
 
 .talk { position: absolute; left: 50%; bottom: 74px; width: min(600px, 92vw); padding: 16px 20px 14px; transform: translateX(-50%); pointer-events: auto; background: rgba(27, 26, 29, 0.9); border-radius: 8px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); }
 .talk header { display: flex; align-items: baseline; gap: 10px; padding-right: 84px; font-family: var(--display); }
