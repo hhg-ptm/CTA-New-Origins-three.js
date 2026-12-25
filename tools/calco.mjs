@@ -185,7 +185,7 @@ export const NUDGES = [
 
 /** Pistas que el mapa abierto da mal (`was`: dónde las pone) o que no trae. Giro como en `CourtDef`. */
 export const COURTS = [
-  { was: [-85.83, -744.26], x: -86.88, z: -744.58, w: 40.3, d: 18.3, angle: 1.2793 },
+  { was: [-85.83, -744.26], x: -86.88, z: -744.58, w: 40.3, d: 18.3, angle: 1.2793, tint: 'gris' },
   { was: [-193.39, -1055.97], x: -194.2, z: -1055.6, w: 34.1, d: 18.4, angle: -1.1345 },
   // El campo de tierra junto a la glorieta, que en el mapa abarca también la explanada y parte de la calle.
   { was: [-659.91, -584.41], kind: 'futbol', x: -653.8, z: -578.8, w: 41.7, d: 33.4, angle: 2.339 },

@@ -25,6 +25,16 @@ export interface StepsDef {
   count: number;
 }
 
+/** Explanada girada con el suelo a su propia cota. */
+export interface Plot {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  angle: number;
+  y: number;
+}
+
 export function gridFromFunction(
   x0: number,
   z0: number,
@@ -51,13 +61,38 @@ export class Terrain {
   readonly grid: TerrainGrid;
   readonly steps: readonly StepsDef[];
 
-  constructor(grid: TerrainGrid, steps: readonly StepsDef[] = []) {
+  /** Explanadas con su propia cota, por los cuadros que tocan. */
+  private readonly plots = new Map<number, Plot[]>();
+
+  constructor(grid: TerrainGrid, steps: readonly StepsDef[] = [], plots: readonly Plot[] = []) {
     this.grid = grid;
     this.steps = steps;
+    for (const p of plots) {
+      const r = Math.hypot(p.w, p.d) / 2;
+      for (let i = Math.floor((p.x - r) / PATCH); i <= Math.floor((p.x + r) / PATCH); i += 1) for (let j = Math.floor((p.z - r) / PATCH); j <= Math.floor((p.z + r) / PATCH); j += 1) {
+        const key = i * 65536 + j;
+        this.plots.set(key, [...(this.plots.get(key) ?? []), p]);
+      }
+    }
   }
 
-  /** Altura sin escalinatas: la usa la malla visible del terreno. */
+  /** Cota de la explanada que hay en un punto, o `null`. */
+  private plotAt(x: number, z: number): number | null {
+    if (this.plots.size === 0) return null;
+    for (const p of this.plots.get(Math.floor(x / PATCH) * 65536 + Math.floor(z / PATCH)) ?? []) {
+      const q = rotate(x - p.x, z - p.z, -p.angle);
+      if (Math.abs(q.x) <= p.w / 2 && Math.abs(q.z) <= p.d / 2) return p.y;
+    }
+    return null;
+  }
+
+  /** Altura sin escalinatas. */
   baseHeightAt(x: number, z: number): number {
+    return this.plotAt(x, z) ?? this.gridHeightAt(x, z);
+  }
+
+  /** Altura de la malla a secas: la usa la malla visible del terreno. */
+  gridHeightAt(x: number, z: number): number {
     const { x0, z0, cell, nx, nz, heights } = this.grid;
     const u = Math.max(0, Math.min(nx - 1.0001, (x - x0) / cell));
     const v = Math.max(0, Math.min(nz - 1.0001, (z - z0) / cell));
@@ -76,6 +111,8 @@ export class Terrain {
    * se separa varios centímetros de la suavizada: la pintura de la calle se apoya en esta.
    */
   drawnHeightAt(x: number, z: number): number {
+    const plot = this.plotAt(x, z);
+    if (plot !== null) return plot;
     const { x0, z0, cell, nx, nz, heights } = this.grid;
     const u = Math.max(0, Math.min(nx - 1.0001, (x - x0) / cell));
     const v = Math.max(0, Math.min(nz - 1.0001, (z - z0) / cell));

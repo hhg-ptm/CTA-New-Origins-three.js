@@ -19,6 +19,7 @@ import * as HONDO from './hondo.mjs';
 import * as ALTO from './alto.mjs';
 import * as PONIENTE from './poniente.mjs';
 import * as BRAZOS from './brazos.mjs';
+import * as REPASO from './repaso.mjs';
 import { garden } from './jardines.mjs';
 import { LOCALES } from './locales.mjs';
 import { inflateSync } from 'node:zlib';
@@ -141,7 +142,11 @@ function toSegment(p, a, b) {
   const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
   return { t, x: a.x + dx * t, z: a.z + dz * t, d: Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t) };
 }
-const toOutline = (p, poly) => Math.min(...poly.map((a, i) => toSegment(p, a, poly[(i + 1) % poly.length]).d));
+function toOutline(p, poly) {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i += 1) best = Math.min(best, toSegment(p, poly[i], poly[i + 1 === poly.length ? 0 : i + 1]).d);
+  return best;
+}
 /** Douglas-Peucker sobre una línea abierta. */
 function simplify(line, tolerance) {
   if (line.length < 3) return line;
@@ -386,8 +391,21 @@ const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, 
 const pools = flatOnes.filter(({ w }) => w.tags.leisure === 'swimming_pool' || ((w.tags.natural === 'water' || w.tags.amenity === 'fountain') && (w.line[0].x < -224 || fresh(w.line[0]))))
   .map(({ w, poly }) => ({ kind: w.tags.leisure ? 'piscina' : Math.abs(signedArea(poly)) > 330 ? 'estanque' : 'fuente', poly: simplifyRing(poly, 0.12) }))
   .filter((p) => Math.abs(signedArea(p.poly)) > 9);
-{
-  const spread = [...courts, ...pools].map((o) => ({ poly: o.poly, box: box(o.poly), level: [...o.poly, middleOf(o.poly)].reduce((s, p) => s + heightAt(p), 0) / (o.poly.length + 1) }));
+for (const { was, ...own } of [...CALCO.COURTS, ...PONIENTE.COURTS, ...BRAZOS.COURTS]) {
+  const [u, v] = [{ x: Math.cos(own.angle), z: -Math.sin(own.angle) }, { x: Math.sin(own.angle), z: Math.cos(own.angle) }];
+  const poly = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, k]) => ({ x: own.x + (u.x * i * own.w + v.x * k * own.d) / 2, z: own.z + (u.z * i * own.w + v.z * k * own.d) / 2 }));
+  const old = was && courts.find((c) => dist(c, { x: was[0], z: was[1] }) < 1);
+  if (was && !old) console.log('pista a corregir que ya no está:', was.join(', '));
+  if (old) Object.assign(old, own, { poly });
+  else courts.push({ kind: 'patio', ...own, poly });
+}
+/** El relieve antes de allanar pistas: por él van las calles, y entre la calle y la pista queda el muro. */
+const natural = heights;
+/** Pistas hundidas: junto a una calle a otra cota no cabe allanar el terreno, así que llevan su propio suelo y un muro. */
+const sunk = new Set();
+const flatten = () => {
+  heights = Float64Array.from(natural);
+  const spread = [...courts.filter((c) => !sunk.has(c)), ...pools].map((o) => ({ poly: o.poly, box: box(o.poly), level: [...o.poly, middleOf(o.poly)].reduce((s, p) => s + heightAt(p), 0) / (o.poly.length + 1) }));
   // Las que se tocan forman una sola explanada, a la misma cota.
   for (let turn = 0; turn < 4; turn += 1) for (const a of spread) for (const b of spread) {
     if (a === b || a.level === b.level || Math.abs(a.level - b.level) > 1.6 || !a.poly.some((p) => within(p, b.box, 8) && toOutline(p, b.poly) < 8)) continue;
@@ -406,22 +424,82 @@ const pools = flatOnes.filter(({ w }) => w.tags.leisure === 'swimming_pool' || (
     }
     return h;
   });
-for (const { was, ...own } of [...CALCO.COURTS, ...PONIENTE.COURTS, ...BRAZOS.COURTS]) {
-  const [u, v] = [{ x: Math.cos(own.angle), z: -Math.sin(own.angle) }, { x: Math.sin(own.angle), z: Math.cos(own.angle) }];
-  const poly = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, k]) => ({ x: own.x + (u.x * i * own.w + v.x * k * own.d) / 2, z: own.z + (u.z * i * own.w + v.z * k * own.d) / 2 }));
-  const old = was && courts.find((c) => dist(c, { x: was[0], z: was[1] }) < 1);
-  if (was && !old) console.log('pista a corregir que ya no está:', was.join(', '));
-  if (old) Object.assign(old, own, { poly });
-  else courts.push({ kind: 'patio', ...own, poly });
-}
+};
+/** La calle, llana de lado a lado: el terreno se nivela a la cota de su eje, y la ladera sigue detrás de las aceras. */
+const bench = () => {
+  const { full, fade } = REPASO.BENCH;
+  const flattened = heights;
+  heights = natural;
+  const kerb = new Float64Array(heights.length).fill(99);
+  const [top, sum, level] = [new Float64Array(heights.length), new Float64Array(heights.length), new Float64Array(heights.length)];
+  for (const w of ways) {
+    if (!/^(trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$/.test(w.tags.highway ?? '') || w.tags.tunnel || w.tags.bridge) continue;
+    const lanes = Number(w.tags.lanes) || (/residential|living/.test(w.tags.highway) ? 1 : 2);
+    const flat = (lanes === 1 ? 2.6 : lanes * 1.65 + 0.2) + full;
+    for (let k = 1; k < w.line.length; k += 1) {
+      const [a, b] = [w.line[k - 1], w.line[k]];
+      const [x0, x1, z0, z1] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z)].map((v, i) => (v - (i < 2 ? TERRAIN.x0 : TERRAIN.z0) + (i % 2 ? 1 : -1) * (flat + fade)) / TERRAIN.cell);
+      for (let j = Math.max(0, Math.ceil(z0)); j <= Math.min(nz - 1, z1); j += 1) for (let i = Math.max(0, Math.ceil(x0)); i <= Math.min(nx - 1, x1); i += 1) {
+        const p = { x: TERRAIN.x0 + i * TERRAIN.cell, z: TERRAIN.z0 + j * TERRAIN.cell };
+        const s = toSegment(p, a, b);
+        const t = Math.min(1, 1 - (s.d - flat) / fade);
+        if (t <= 0) continue;
+        const u = Math.max(0, Math.min(1, s.t));
+        const weight = (t * t * (3 - 2 * t)) / (1 + s.d);
+        const n = j * nx + i;
+        sum[n] += weight;
+        level[n] += weight * heightAt({ x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u });
+        kerb[n] = Math.min(kerb[n], s.d - flat + full);
+        top[n] = Math.max(top[n], t * t * (3 - 2 * t));
+      }
+    }
+  }
+  const sports = gridOf([...courts, ...pools], (o) => o.poly, 2);
+  heights = flattened.map((h, n) => {
+    if (!top[n]) return h;
+    const p = { x: TERRAIN.x0 + (n % nx) * TERRAIN.cell, z: TERRAIN.z0 + Math.floor(n / nx) * TERRAIN.cell };
+    if (dist(p, BULLRING) < BULLRING.r + 4 || (kerb[n] > 3 && sports(p).some((o) => inside(p, o.poly)))) return h;
+    return h + (level[n] / sum[n] - h) * top[n];
+  });
+};
+/** Puntos de una pista cada par de metros, corridos `out` metros hacia fuera del borde: solo los del contorno. */
+const rimOf = ({ x, z, w, d, angle }, out) => {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const at = (u, v) => ({ x: x + c * u + s * v, z: z - s * u + c * v });
+  const side = (len, f) => { const n = Math.max(1, Math.round(len / 2)); return Array.from({ length: n }, (_, k) => [f(-len / 2 + (len * k) / n), f(-len / 2 + (len * (k + 1)) / n)]); };
+  const [a, b] = [w / 2 + out, d / 2 + out];
+  return [...side(w, (u) => at(u, -b)), ...side(w, (u) => at(u, b)), ...side(d, (v) => at(-a, v)), ...side(d, (v) => at(a, v))];
+};
+{
+  flatten();
+  bench();
+  const spoilt = courts.filter((c) => {
+    if (c.kind === 'atletismo') return false;
+    const y = heightAt(c);
+    return rimOf(c, -0.2).some(([p]) => Math.abs(heightAt(p) - y) > 0.12);
+  });
+  for (const c of spoilt) sunk.add(c);
+  // Dos pistas pegadas van juntas: si una se hunde, la otra también.
+  for (let turn = 0; turn < 3; turn += 1) for (const c of courts) if (c.kind !== 'atletismo' && !sunk.has(c) && [...sunk].some((o) => rimOf(o, 0).some(([p]) => inside(p, c.poly) || toOutline(p, c.poly) < 5))) sunk.add(c);
+  if (sunk.size) { flatten(); bench(); }
 }
 {
   // Al alisar el relieve, los terraplenes de los puentes se funden con la calle de abajo: se rehacen los dos.
   const near = (p, line) => line.slice(1).reduce((best, b, i) => { const s = toSegment(p, line[i], b); return s.d < best.d ? { d: s.d, at: (i + Math.max(0, Math.min(1, s.t))) / (line.length - 1) } : best; }, { d: Infinity, at: 0 });
+  // Pasada una punta que da a la calle, la rasante se funde con el terreno al 12 %, sin escalón. La que da al puente se corta.
+  const joints = BRIDGES.flatMap((b) => (b.axis ? [b.axis[0], b.axis.at(-1)] : b.kind === 'rail' ? [b.line[0], b.line.at(-1)].map(([x, z]) => ({ x, z })) : []));
+  const loose = (e) => !joints.some((j) => dist(j, e) < 6);
   const mould = ({ line, half }, y0, y1, slope) => {
-    shape(box(line), half + 24, (p, h) => {
+    const ends = [[line[0], line[1]], [line.at(-1), line.at(-2)]].filter(([e]) => loose(e)).map(([e, q]) => { const len = dist(e, q); return { e, ux: (e.x - q.x) / len, uz: (e.z - q.z) / len }; });
+    shape(box(line), half + 34, (p, h) => {
       const { d, at } = near(p, line);
-      const [y, fall] = [y0 + (y1 - y0) * at, Math.max(0, d - half) * slope];
+      if (d > half + 34) return h;
+      let fall = Math.max(0, d - half) * slope;
+      for (const { e, ux, uz } of ends) {
+        const over = (p.x - e.x) * ux + (p.z - e.z) * uz;
+        if (over > 0 && Math.abs(dist(p, e) - d) < 0.01) fall = Math.max(0, Math.abs((p.x - e.x) * uz - (p.z - e.z) * ux) - half) * slope + over * 0.12;
+      }
+      const y = y0 + (y1 - y0) * at;
       return Math.max(y - fall, Math.min(y + fall, h));
     });
   };
@@ -438,10 +516,15 @@ for (const { was, ...own } of [...CALCO.COURTS, ...PONIENTE.COURTS, ...BRAZOS.CO
   for (const { line, half, slope } of ESTE.CUTS) {
     const pts = line.map(([x, z, y]) => ({ x, z, y }));
     const b = box(pts);
-    shape(b, half + 24, (p, h) => {
+    const ends = [[pts[0], pts[1]], [pts.at(-1), pts.at(-2)]].map(([e, q]) => { const len = dist(e, q); return { e, ux: (e.x - q.x) / len, uz: (e.z - q.z) / len }; });
+    shape(b, half + 34, (p, h) => {
       const near = pts.slice(1).reduce((best, q, i) => { const s = toSegment(p, pts[i], q); return s.d < best.d ? { d: s.d, y: pts[i].y + (q.y - pts[i].y) * s.t } : best; }, { d: Infinity, y: 0 });
-      const spare = Math.max(0, near.d - half) * slope;
-      return near.d > half + 24 ? h : Math.max(near.y - spare, Math.min(near.y + spare, h));
+      let spare = Math.max(0, near.d - half) * slope;
+      for (const { e, ux, uz } of ends) {
+        const over = (p.x - e.x) * ux + (p.z - e.z) * uz;
+        if (over > 0 && Math.abs(dist(p, e) - near.d) < 0.01) spare = Math.max(0, Math.abs((p.x - e.x) * uz - (p.z - e.z) * ux) - half) * slope + over * 0.12;
+      }
+      return near.d > half + 34 ? h : Math.max(near.y - spare, Math.min(near.y + spare, h));
     });
   }
 }
@@ -1097,7 +1180,7 @@ for (const [parcel, parts] of parcels) {
   }
 }
 console.log('manzanas abiertas por el patio:', opened.count ?? 0);
-for (const [id, floors] of SUR.MISSING) {
+for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING]) {
   const w = ways.find((o) => o.id === id);
   if (!w) { console.log('edificio que ya no está en el mapa:', id); continue; }
   const ring = simplifyRing(w.line.slice(0, -1), 0.4);
@@ -1122,7 +1205,26 @@ for (const [id, floors] of SUR.MISSING) {
 // Lo que cubre una marquesina no es un edificio: se levanta aparte, y la tienda de al lado va en `SEEN`.
 blocks = blocks.filter((b) => ![...SUR.CANOPIES, ...LATE.CANOPIES].some((c) => inside({ x: c.poly.reduce((n, p) => n + p.x, 0) / c.poly.length, z: c.poly.reduce((n, p) => n + p.z, 0) / c.poly.length }, b.poly)));
 blocks = blocks.filter((b) => !LATE.NOT_BUILT.some((p) => inside(p, b.poly)));
-for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() });
+for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() });
+{
+  // Una pista a ras de suelo que el Catastro da por construida no es una casa; y la que está en una azotea o la piscina cubierta no se dibujan en el suelo.
+  const share = (a, b) => { const o = box(a); let [all, hit] = [0, 0]; for (let x = o.x0 + 0.5; x < o.x1; x += 1) for (let z = o.z0 + 0.5; z < o.z1; z += 1) if (inside({ x, z }, a)) { all += 1; if (inside({ x, z }, b)) hit += 1; } return hit / (all || 1); };
+  const near = gridOf(blocks, (b) => b.poly, 1);
+  const gone = new Set();
+  for (const list of [courts, pools]) for (let i = list.length - 1; i >= 0; i -= 1) {
+    const { poly } = list[i];
+    const under = new Set([...poly, middleOf(poly)].flatMap((p) => near(p)));
+    for (const b of under) {
+      if (gone.has(b) || share(poly, b.poly) < 0.4) continue;
+      if (list === courts && b.floors === 1 && share(b.poly, poly) > 0.7) { gone.add(b); continue; }
+      console.log('bajo techo:', list[i].kind, pack(middleOf(poly)));
+      list.splice(i, 1);
+      break;
+    }
+  }
+  console.log('pistas que constaban como casa:', gone.size);
+  blocks = blocks.filter((b) => !gone.has(b));
+}
 // Lo bajo que queda dentro de un bloque alto no se ve.
 for (const b of blocks) b.box = box(b.poly);
 const over = gridOf(blocks, (b) => b.poly, 0.5);
@@ -1636,7 +1738,7 @@ SHOPS.forEach((shop, n) => {
         const corners = [at(s - 0.6, 0.05), at(s + shop.w + 0.6, 0.05), at(s + shop.w + 0.6, shop.d + 0.7), at(s - 0.6, shop.d + 0.7), at(s + shop.w / 2, shop.d + 0.7), at(s - 0.6, shop.d / 2), at(s + shop.w + 0.6, shop.d / 2)];
         if (!corners.every((c) => inside(c, b.poly))) continue;
         const front = at(s + shop.w / 2, -2);
-        if (!open(front) || onRoad(front) || !open(at(s + shop.w / 2, -3.4))) continue;
+        if (!open(front) || onRoad(front) || !open(at(s + shop.w / 2, -3.4)) || [0.5, shop.w / 2, shop.w - 0.5].some((o) => !open(at(s + o, -0.7)) || !open(at(s + o, -1.3)))) continue;
         const slope = Math.abs(heightAt(at(s, -0.5)) - heightAt(at(s + shop.w, -0.5)));
         const score = dist(front, shop.near) + slope * 60;
         if (!best || score < best.score) best = { score, b, i, s, at, ux, uz, len };
@@ -2275,6 +2377,27 @@ const onStairs = (p, margin = 0) => steps.some((s) => {
   return Math.abs(dx * Math.sin(s.angle) + dz * Math.cos(s.angle)) < s.length / 2 + margin && Math.abs(dx * Math.cos(s.angle) - dz * Math.sin(s.angle)) < s.width / 2 + margin;
 });
 const walls = [];
+{
+  // Cada grupo de pistas hundidas, a la cota que más se repite en su borde: por ahí se entra andando. Donde la calle queda más alta o más baja, muro.
+  const left = new Set([...sunk].filter((c) => courts.includes(c)));
+  while (left.size) {
+    const group = [[...left][0]];
+    left.delete(group[0]);
+    for (const c of group) for (const o of left) if (rimOf(c, 0).some(([p]) => inside(p, o.poly) || toOutline(p, o.poly) < 5)) { group.push(o); left.delete(o); }
+    const rim = group.flatMap((c) => rimOf(c, 0.5)).filter(([p]) => !group.some((o) => inside(p, o.poly))).map(([p]) => heightAt(p));
+    const fits = (y) => rim.filter((h) => Math.abs(h - y) < 0.3).length;
+    const y = rim.reduce((best, h) => (fits(h) > fits(best) || (fits(h) === fits(best) && h < best) ? h : best));
+    for (const c of group) c.y = round(y);
+    console.log('pista hundida:', group.map((c) => `${c.kind} ${round(c.x)} ${round(c.z)}`).join(' + '), 'a', round(y), 'borde de', round(Math.min(...rim)), 'a', round(Math.max(...rim)));
+  }
+  for (const c of sunk) if (c.y !== undefined) for (const [p, q] of rimOf(c, 0.18)) {
+    const mid = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
+    if ([...sunk].some((o) => o !== c && inside(mid, o.poly)) || onRoad(mid, 0.3) || builtAt(mid) || onStairs(mid, 0.3)) continue;
+    const [hp, hq] = [heightAt(p), heightAt(q)];
+    if (Math.max(Math.abs(hp - c.y), Math.abs(hq - c.y)) < 0.35) continue;
+    walls.push({ a: pack(p), b: pack(q), thick: 0.3, y0: round(Math.min(hp, hq, c.y) - 0.8), topA: round(Math.max(hp, c.y) + 0.85), topB: round(Math.max(hq, c.y) + 0.85) });
+  }
+}
 for (const w of ways.filter((o) => /^(wall|retaining_wall)$/.test(o.tags.barrier ?? ''))) {
   for (let i = 1; i < w.line.length; i += 1) {
     const [a, b] = [w.line[i - 1], w.line[i]];
@@ -2798,7 +2921,18 @@ function soften(field, w, h, r, times = 3) {
     }
     [from, to] = [to, from];
   };
-  for (let t = 0; t < times; t += 1) { pass(w, h, 1, w); pass(h, w, w, 1); }
+  // De arriba abajo se lleva la suma de todas las columnas a la vez: saltar de fila en fila por cada una tardaba el triple.
+  const sums = new Float64Array(w);
+  const down = () => {
+    sums.fill(0);
+    for (let k = -r; k <= r; k += 1) { const o = Math.max(0, Math.min(h - 1, k)) * w; for (let l = 0; l < w; l += 1) sums[l] += from[o + l]; }
+    for (let k = 0; k < h; k += 1) {
+      const [o, add, drop] = [k * w, Math.min(h - 1, k + r + 1) * w, Math.max(0, k - r) * w];
+      for (let l = 0; l < w; l += 1) { to[o + l] = sums[l] / (2 * r + 1); sums[l] += from[add + l] - from[drop + l]; }
+    }
+    [from, to] = [to, from];
+  };
+  for (let t = 0; t < times; t += 1) { pass(w, h, 1, w); down(); }
   return from;
 }
 /** Contornos a la altura 0,5 (cuadrados de marcha), cerrados y con lo alto a un lado. */
@@ -2817,6 +2951,11 @@ function contours(field, w, h, x, z) {
     return k;
   };
   for (let j = -1; j < h; j += 1) for (let i = -1; i < w; i += 1) {
+    if (i >= 0 && j >= 0 && i + 1 < w && j + 1 < h) {
+      const o = j * w + i;
+      const up = field[o] > 0.5;
+      if (up === field[o + 1] > 0.5 && up === field[o + w] > 0.5 && up === field[o + w + 1] > 0.5) continue;
+    }
     const [a, b, c, d] = [at(i, j) > 0.5, at(i + 1, j) > 0.5, at(i + 1, j + 1) > 0.5, at(i, j + 1) > 0.5];
     const code = a * 1 + b * 2 + c * 4 + d * 8;
     if (code === 0 || code === 15) continue;
@@ -3172,11 +3311,15 @@ function readPng(buf) {
 // En los bajos, lo que diga el Catastro: ni una nave ni una casa de una familia tienen escaparates.
 {
   const tally = { civic: 0, shed: 0, home: 0 };
+  // Lo añadido en el repaso no tiene ficha: el uso sale de cómo lo etiqueta el mapa abierto y, si no lo dice, es una vivienda.
+  const extra = new Map(REPASO.MISSING.map(([id]) => [id, true]));
+  const added = new Map(ways.filter((w) => extra.has(w.id)).map((w) => { const t = w.tags.building; return [`osm${w.id}`, { use: /industrial|warehouse/.test(t) ? 'industrial' : /school|public/.test(t) ? 'publicServices' : t === 'commercial' ? 'retail' : 'residential', homes: 1 }]; }));
   ready.forEach((b, i) => {
     if (b.style || b.civic || b.notch) return;
-    const { use = '', homes = 1 } = uses.get(blocks[i].parcel) ?? {};
+    const { parcel } = blocks[i];
+    const { use = '', homes = 1 } = uses.get(parcel) ?? added.get(parcel) ?? {};
     // El edificio de la mina es un museo.
-    const kind = BRAZOS.CIVIC.some(([x, z]) => inside({ x, z }, b.poly)) || /publicServices/.test(use) && b.floors < 7 && !b.locals ? 'civic' : /industrial|agriculture/.test(use) || blocks[i].parcel === 'foto' ? 'shed' : /residential/.test(use) && homes > 0 && homes <= 2 && b.floors <= 3 ? 'home' : null;
+    const kind = [...BRAZOS.CIVIC, ...REPASO.CIVIC].some(([x, z]) => inside({ x, z }, b.poly)) || /publicServices/.test(use) && b.floors < 7 && !b.locals ? 'civic' : /industrial|agriculture/.test(use) || (parcel === 'foto' && b.floors < 3) ? 'shed' : /residential/.test(use) && homes > 0 && homes <= 2 && b.floors <= 3 ? 'home' : null;
     if (!kind) return;
     tally[kind] += 1;
     if (kind === 'civic') b.civic = true;
@@ -3267,7 +3410,16 @@ const data = {
   tracks: tracks.map((t) => ({ wired: t.wired, line: t.line.flatMap((p) => [round(p.x), round(p.z)]) })), platforms: platforms.map((poly) => poly.map(pack)),
   canopies: [...SUR.CANOPIES, ...LATE.CANOPIES].map((c) => ({ ...c, poly: c.poly.map(pack) })), train: SUR.TRAIN,
 };
-writeFileSync(OUT, JSON.stringify(data));
+/** Guarda y, si otro programa (el servidor de desarrollo, el antivirus) lo tiene abierto en ese momento, lo reintenta. */
+function save(file, text) {
+  for (let turn = 0; ; turn += 1) {
+    try { writeFileSync(file, text); return; } catch (error) {
+      if (turn > 20) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    }
+  }
+}
+save(OUT, JSON.stringify(data));
 console.log(`${blocks.length} edificios, ${shops.length} comercios, ${surfaces.length} pavimentos, red ${roadNet.nodes.length}/${roadNet.links.length}, ${signals.length} semáforos, ${buses.lines.length} líneas y ${buses.stops.length} paradas, ${bays.length} plazas, ${zebras.length} pasos, ${marks.length} trazos, ${steps.length} escaleras, ${walls.length} pretiles, ${blocks.filter((b) => b.style).length} casas antiguas, ${blocks.filter((b) => b.notch?.arcade).length} soportales, ${trees.length} árboles, ${benches.length} bancos, ${lamps.length} farolas; ${Math.round(JSON.stringify(data).length / 1024)} kB; cotas ${heights.reduce((a, b) => Math.min(a, b)).toFixed(1)}…${heights.reduce((a, b) => Math.max(a, b)).toFixed(1)}`);
 
 // ---------------------------------------------------------- mapa del juego
@@ -3362,7 +3514,7 @@ const mapData = {
   streets: [...streets.values()], squares: squares.filter((p, i) => squares.findIndex((q) => q.name === p.name) === i), sights,
   foot: { nodes: footNodes.flat(), links: footLinks.filter(([a]) => mainland.has(a)).flatMap(([a, b]) => [refOf.get(a), refOf.get(b)]) },
 };
-writeFileSync(OUT_MAP, JSON.stringify(mapData));
+save(OUT_MAP, JSON.stringify(mapData));
 console.log(`mapa: ${mapData.streets.length} calles, ${mapData.squares.length} plazas, ${sights.length} sitios, a pie ${footNodes.length}/${mapData.foot.links.length / 2}`);
 
 const svgAt = process.argv.indexOf('--svg');

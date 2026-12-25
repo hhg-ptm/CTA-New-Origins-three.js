@@ -148,11 +148,13 @@ export interface DealerDef {
 export interface CourtDef extends Vec2 {
   kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines' | 'atletismo';
   /** Color del suelo, si en la foto aérea se distingue. */
-  tint?: 'rojo' | 'azul' | 'verde';
+  tint?: 'gris' | 'rojo' | 'azul' | 'verde';
   w: number;
   d: number;
   angle: number;
   grass?: boolean;
+  /** Cota de su suelo, si no es la del terreno: pistas metidas entre calles a otra altura. */
+  y?: number;
 }
 
 /** Tramo de tablero: su recinto y las cotas de los dos extremos del eje. */

@@ -30,14 +30,14 @@ export const SAND = [[[877, 938], [903, 925], [931, 912], [929, 970], [888, 972]
 
 /**
  * Desmontes: la Ronda Sureste corta el cerro del Amparo y el modelo del terreno del IGN es anterior a la obra. Línea con
- * alturas, medio ancho llano y pendiente del talud. La cota de la zanja es estimada: la que deja paso bajo la pasarela.
+ * alturas, medio ancho llano y pendiente del talud. En las puntas, las cotas del IGN; la zanja del medio es estimada: la
+ * que deja paso bajo la pasarela, que va de ladera a ladera a ras del terreno.
  */
 export const CUTS = [
-  { line: [[1144, -103, 24.4], [1131, -60, 25.4], [1126, -22, 26], [1126, 20, 25.2], [1136, 55, 23.6], [1155, 92, 22]], half: 15, slope: 0.8 },
-  { line: [[1192, -151, 23.4], [1194, -151, 23.4]], half: 36, slope: 0.4 },
+  { line: [[1163, -128, 7.4], [1144, -103, 8.2], [1131, -60, 9], [1126, -22, 9.2], [1126, 20, 8], [1136, 55, 6.4], [1155, 92, 5], [1183, 114, 5]], half: 15, slope: 0.8 },
 ];
 /** Pasarela sobre la Ronda Sureste: va de ladera a ladera. */
-export const BRIDGES = [{ name: 'sureste', kind: 'foot', wide: 1.3, line: [[1165, -21, 34.7], [1097, -25, 30.9]] }];
+export const BRIDGES = [{ name: 'sureste', kind: 'foot', wide: 1.3, line: [[1165, -21, 17.1], [1097, -25, 13.2]] }];
 
 /** Arroyos: vías del mapa abierto y ancho del agua. La Ribera del Marco va del Marco, al sur, a Vadillo, al norte. */
 export const STREAM = { name: /R[ií]vera del Marco|Ribera del Marco/, wide: 1.5 };

@@ -13,6 +13,7 @@ import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
 import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
+import { inReach } from '../reach';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
 import { World } from '../world';
@@ -66,6 +67,41 @@ describe('Cáceres', () => {
     }
     expect(wrong).toEqual([]);
   }, 60000);
+
+  it('ninguna calle da un escalón ni se inclina de lado', () => {
+    const ground = (x: number, z: number): number => world.terrain.baseHeightAt(x, z);
+    const near = (x: number, z: number): boolean => CACERES.decks!.some((d) => d.slabs.some((s) => s.poly.some((p) => Math.hypot(p.x - x, p.z - z) < 40)));
+    const wrong: string[] = [];
+    for (const [i] of CACERES.roads!.links.entries()) {
+      const [a, b] = laneEnds(CACERES.roads!, i);
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      if (length < 1) continue;
+      const [ux, uz] = [(b.x - a.x) / length, (b.z - a.z) / length];
+      for (let s = 0; s + 3 <= length; s += 3) {
+        const [x, z] = [a.x + ux * s, a.z + uz * s];
+        if (!inReach(CACERES, x, z) || near(x, z)) continue;
+        const along = Math.abs(ground(x + ux * 3, z + uz * 3) - ground(x, z)) / 3;
+        const across = Math.abs(ground(x - uz * 1.5, z + ux * 1.5) - ground(x + uz * 1.5, z - ux * 1.5)) / 3;
+        if (along > 0.45 || across > 0.45) wrong.push(`${x.toFixed(0)}, ${z.toFixed(0)}: ${along.toFixed(2)} de cuesta, ${across.toFixed(2)} de lado`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 20000);
+
+  it('las pistas están llanas y el terreno no asoma por ellas', () => {
+    const wrong: string[] = [];
+    const flat = (name: string, points: { x: number; z: number }[], x: number, z: number): void => {
+      const y = world.terrain.drawnHeightAt(x, z);
+      const off = Math.max(...points.map((p) => Math.abs(world.terrain.drawnHeightAt(p.x, p.z) - y)));
+      if (off > 0.16) wrong.push(`${name} en ${x.toFixed(0)}, ${z.toFixed(0)}: ${off.toFixed(2)} m`);
+    };
+    for (const c of CACERES.courts!) {
+      if (c.kind === 'atletismo') continue;
+      const [cos, sin] = [Math.cos(c.angle), Math.sin(c.angle)];
+      flat(c.kind, Array.from({ length: 121 }, (_, k) => { const [u, v] = [((k % 11) / 10 - 0.5) * (c.w - 0.5), (Math.floor(k / 11) / 10 - 0.5) * (c.d - 0.5)]; return { x: c.x + cos * u + sin * v, z: c.z - sin * u + cos * v }; }), c.x, c.z);
+    }
+    expect(wrong).toEqual([]);
+  });
 
   it('nadie circula ni aparca sobre una isleta', () => {
     const lanes = CACERES.roads!.links.map((_, i) => laneEnds(CACERES.roads!, i));

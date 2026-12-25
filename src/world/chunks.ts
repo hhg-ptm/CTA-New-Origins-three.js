@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
+import { pointInPolygon, rectPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic } from '../render/merge';
@@ -18,7 +18,7 @@ import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
 import { buried, Deck, trackBed } from './decks';
 import { addRailway, addTrain, Canopy } from './railway';
-import { addCourt, addPool, addStream, courtSolids, poolSolids } from './leisure';
+import { addCourt, addPool, addStream, courtSolids, poolLevels, poolSolids } from './leisure';
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
@@ -210,8 +210,9 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const p of zone.pools ?? []) {
     const at = middle(p.poly);
     if (!mine(at)) continue;
-    addPool(statics, mats, p, terrain.heightAt(at.x, at.z));
-    solids.push(...poolSolids(p, terrain.heightAt(at.x, at.z)));
+    const { y, foot } = poolLevels(p, (x, z) => terrain.drawnHeightAt(x, z));
+    addPool(statics, mats, p, y, foot);
+    solids.push(...poolSolids(p, y));
   }
   for (const s of zone.streams ?? []) addStream(statics, s, mine);
   if (zone.railway) {
@@ -547,25 +548,28 @@ function* terrainMesh(
   const normals: number[] = [];
   const index: number[] = [];
   const normal = new THREE.Vector3();
-  const vertex = (x: number, z: number, y = terrain.baseHeightAt(x, z)): void => {
+  const vertex = (x: number, z: number, y = terrain.gridHeightAt(x, z)): void => {
       positions.push(x, y, z);
       // Normal analítica: así no hay costuras de luz entre chunks.
       normal.set(
-        terrain.baseHeightAt(x - cell, z) - terrain.baseHeightAt(x + cell, z),
+        terrain.gridHeightAt(x - cell, z) - terrain.gridHeightAt(x + cell, z),
         cell * 2,
-        terrain.baseHeightAt(x, z - cell) - terrain.baseHeightAt(x, z + cell),
+        terrain.gridHeightAt(x, z - cell) - terrain.gridHeightAt(x, z + cell),
       ).normalize();
       normals.push(normal.x, normal.y, normal.z);
   };
   for (let j = 0; j <= nz; j += 1) for (let i = 0; i <= nx; i += 1) vertex(x0 + i * cell, z0 + j * cell);
   // Bajo los comercios de los bloques no hay acera: en una calle en cuesta asomaría por su suelo.
   const pits = zone.buildings.filter((b) => b.under).map((b) => [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
+  // Ni bajo las pistas con su propia cota.
+  pits.push(...(zone.courts ?? []).filter((c) => c.y !== undefined).map((c) => rectPolygon(c.x, c.z, c.w, c.d, c.angle)));
+  const boxed = pits.map((pit) => ({ pit, x0: Math.min(...pit.map((p) => p.x)), x1: Math.max(...pit.map((p) => p.x)), z0: Math.min(...pit.map((p) => p.z)), z1: Math.max(...pit.map((p) => p.z)) }));
   for (let j = 0; j < nz; j += 1) {
     for (let i = 0; i < nx; i += 1) {
       const a = j * (nx + 1) + i;
       const b = a + nx + 1;
       const [cx, cz] = [x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell];
-      const near = pits.filter((pit) => pit.some((p) => Math.hypot(p.x - cx, p.z - cz) < cell + 12));
+      const near = boxed.filter((o) => cx > o.x0 - cell && cx < o.x1 + cell && cz > o.z0 - cell && cz < o.z1 + cell).map((o) => o.pit);
       if (near.length === 0) {
         index.push(a, b, a + 1, a + 1, b, b + 1);
         continue;

@@ -119,7 +119,7 @@ export class World implements CollisionWorld {
     this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
-    this.terrain = new Terrain(zone.terrain, zone.steps);
+    this.terrain = new Terrain(zone.terrain, zone.steps, (zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])));
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
     prepareSigns(zone);

@@ -1,4 +1,4 @@
-# Estado — 2026-12-24
+# Estado — 2026-12-25
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -60,7 +60,7 @@ ortográfica) ya no existe.
 - De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
   y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso; al norte, hasta Montesol, y a
   poniente de la Ronda, hasta El Junquillo. Desde ahí salen tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías.
-  En total, 14 338 edificios y 14 013 tramos de carril.
+  En total, 14 445 edificios y 14 013 tramos de carril.
 - Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
   desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
   anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
@@ -85,6 +85,12 @@ ortográfica) ya no existe.
   La carretera de Badajoz consta cortada por obras y aquí se dibuja abierta, como en la foto. El carril bici que salva la Ronda Sur va a ras.
 - Brazos a 1920 × 1080 (24 de diciembre): 16,6 ms de mediana (60 FPS) y p98 por debajo de 31 en seis sitios; sin toques entre coches en
   esos seis. Capturas en `docs/evidence/brazos/`.
+- Repaso de todo el mapa (25 de diciembre), por cuadros y contra el mapa abierto, la foto aérea y las cotas del IGN. Sentidos, rotondas y pasos
+  cuadraban. Corregido, en `tools/repaso.mjs`: 122 edificios que se ven en la foto y el Catastro no trae; las calles, que en las laderas se
+  inclinaban de lado, van ya llanas y el talud queda detrás de la acera; la Ronda Sureste, que iba 17 m por encima del terreno, a su cota; la
+  carretera de Badajoz, sobre las vías por un puente, y los arranques de cinco puentes, sin escalón; y 58 pistas de deporte por las que asomaba el terreno, ya llanas, a su cota y con muro
+  de contención (`y` en `CourtDef`). **Aproximado:** la zanja de la Ronda Sureste, estimada entre las cotas de sus puntas. A 1920 × 1080: 16,7 ms de mediana
+  (60 FPS) y p99 de 17 en cinco sitios; sin toques entre coches en ocho zonas. Capturas en `docs/evidence/repaso/`.
 - La carga depende mucho menos del tamaño del mapa: los edificios enormes se levantan al acercarse (`World.raise`), el fondo lejano hasta 1400 m,
   y los pavimentos, los edificios, los semáforos y las plazas de aparcamiento se buscan por cuadros. De abrir la página a poder jugar,
   con la versión compilada en local: de 30 s a 9 s.

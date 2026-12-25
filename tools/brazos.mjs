@@ -88,19 +88,25 @@ export const BRIDGES = [
     // La avenida de la Constitución sobre las vías.
     name: 'constitucion', kind: 'road', y: [6.6, 6.4], axis: at([[-571.5, 1750], [-601.5, 1773]]), wide: 5, lanes: [[0, 7]], over: [33439468],
     level: 0, below: { line: at([[-602, 1700], [-590, 1746], [-583, 1771], [-575, 1812]]), half: 9.5, y: [0, -0.8], slope: 2 },
-    ramps: [{ line: at([[-540, 1722], [-571.5, 1750]]), y: [5.2, 6.6], half: 6.5 }, { line: at([[-601.5, 1773], [-640, 1800]]), y: [6.4, 5.8], half: 6.5 }],
+    ramps: [{ line: at([[-515.8, 1678.8], [-537.5, 1714.7], [-571.5, 1750]]), y: [2.5, 6.6], half: 6.5 }, { line: at([[-601.5, 1773], [-631.4, 1794.1], [-658.5, 1819.6], [-679.8, 1846.3]]), y: [6.4, 4.2], half: 6.5 }],
   },
   {
     // El tren sobre la misma avenida, a la entrada de Aldea Moret.
     name: 'tren-aldea', kind: 'rail', wide: 2.6, line: [[-1106, 2497, -2.4], [-1080.5, 2522.5, -2.4]], piers: [],
-    level: -8.9, below: { line: at([[-1068, 2484], [-1093, 2510], [-1128, 2546]]), half: 9.5, y: [-7.6, -9.4], slope: 1.6 },
+    level: -8.9, below: { line: at([[-1040, 2470], [-1059, 2484], [-1077.5, 2487], [-1100, 2515], [-1128, 2546]]), half: 9.5, y: [-5.4, -9.4], slope: 1.6 },
     ramps: [{ line: at([[-1130, 2470], [-1106, 2497]]), y: [-2.3, -2.4], half: 3.5 }, { line: at([[-1080.5, 2522.5], [-1050, 2552]]), y: [-2.4, -2.2], half: 3.5 }],
   },
   {
     // Y sobre el camino que sale del polígono de Las Capellanías.
     name: 'tren-capellanias', kind: 'rail', wide: 2.6, line: [[-3948.5, -1350, -41.6], [-3939.5, -1331, -41.3]], piers: [],
-    level: -46, below: { line: at([[-3936, -1345], [-3949, -1332]]), half: 3.4, y: [-46, -45.9], slope: 1.6 },
+    level: -46, below: { line: at([[-3925, -1355], [-3936, -1345], [-3949.3, -1332.5], [-3968.5, -1323.4]]), half: 3.4, y: [-46, -46], slope: 1.6 },
     ramps: [{ line: at([[-3965, -1390], [-3948.5, -1350]]), y: [-43, -41.6], half: 3 }, { line: at([[-3939.5, -1331], [-3915, -1290]]), y: [-41.3, -40.5], half: 3 }],
+  },
+  {
+    // La carretera de Badajoz, ya en la orilla del mapa, sobre el corredor de las vías.
+    name: 'badajoz', kind: 'road', y: [4.4, 5], axis: at([[-1036, 3060.3], [-1000, 3054.6]]), wide: 5, lanes: [[0, 7]], over: [24323810],
+    level: -0.8, below: { line: at([[-1009, 3020], [-1018, 3057], [-1024, 3092]]), half: 10, y: [-0.8, -0.6], slope: 1.6 },
+    ramps: [{ line: at([[-1100, 3069], [-1072, 3063.6], [-1036, 3060.3]]), y: [2, 4.4], half: 6.5 }, { line: at([[-1000, 3054.6], [-953.5, 3043.7]]), y: [5, 6.2], half: 6.5 }],
   },
   // Pasarela de la N-521, con sus dos rampas.
   { name: 'pasarela-521', kind: 'foot', wide: 1.4, line: [[-3072, -1709, -18.9], [-3061, -1676, -17.3], [-3105, -1658, -17.2], [-3121, -1705, -20.4], [-3124.2, -1703.6, -20.4], [-3109, -1660.6, -23.4]] },
