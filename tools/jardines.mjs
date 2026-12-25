@@ -51,13 +51,16 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
   };
   /** Una calle, una especie: así se plantan. */
   const alongStreet = (name) => {
-    if (/Ruta de la Plata/.test(name)) return ['plane', 'fanpalm'];
+    if (/Ruta de la Plata/.test(name)) return ['plane', 'sophora'];
     // Las del campus van entre dos filas de plátanos.
     if (/de las (Letras|Ciencias)|de la Universidad/.test(name)) return ['plane', 'plane'];
     if (/Avenida|Ronda|Paseo/.test(name)) return [['plane', 'plane'], ['plane', 'sophora'], ['sophora', 'plum']][hashOf(name) % 3];
     return [['orange', 'orange'], ['privet', 'privet'], ['plum', 'privet'], ['sophora', 'sophora'], ['orange', 'orange']][hashOf(name) % 5];
   };
   const old = (p) => near(p).some((b) => b.style && within(p, b.box ?? box(b.poly), 12));
+
+  /** Altura de cada especie a tamaño 1. */
+  const TALL = { plane: 8, sophora: 6.1, orange: 3.5, privet: 4.1, plum: 4.1, cypress: 9.2, cedar: 9.9, pine: 7.2, olive: 3.6, holm: 5, palm: 9, fanpalm: 4 };
 
   for (const t of trees) {
     const g = green(t);
@@ -67,6 +70,8 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
     if (t.size !== 1 || t.kind !== 'palm') {
       // Las avenidas del campus llevan plátanos altos, también en la mediana.
       if (street.w && street.d < 9 && /Avenida de las (Letras|Ciencias)/.test(street.w.tags.name ?? '')) t.kind = 'plane';
+      // La mediana de Virgen de Guadalupe es de cedros y palmeras, sobre arbustos.
+      else if (g?.id >= 950000 && /Virgen de Guadalupe/.test(street.w?.tags.name ?? '')) t.kind = choose([['cedar', 60], ['fanpalm', 15], ['palm', 10], ['cypress', 15]]);
       // Entre los pabellones de la Politécnica, palmeras y arbustos altos.
       else if (t.x > 2905 && t.x < 3075 && t.z > -1108 && t.z < -985) t.kind = choose([['palm', 34], ['fanpalm', 36], ['privet', 30]]);
       else if (river(t)) t.kind = choose(PLANTING.ribera);
@@ -80,13 +85,17 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
       else if (old(t)) t.kind = 'orange';
       else if (street.w) t.kind = alongStreet(street.w.tags.name ?? 'calle')[Math.floor(rnd() * 2)];
       else t.kind = choose([['plane', 40], ['sophora', 30], ['privet', 30]]);
+      // La altura medida manda: ni naranjos de nueve metros ni plátanos de tres.
+      if (t.tall > 6 && TALL[t.kind] < 5) t.kind = hashOf(street.w?.tags.name ?? 'calle') % 3 ? 'plane' : 'sophora';
+      else if (t.tall < 4 && TALL[t.kind] > 6) t.kind = ['orange', 'privet', 'plum'][hashOf(street.w?.tags.name ?? 'calle') % 3];
     }
     // Lo que deje la fachada: un plátano pegado a una casa acabaría dentro del salón.
     delete t.mini;
     const room = wallAt(t) + 0.5;
     if (SPREAD[t.kind] * 0.62 > room) t.kind = room < 1.7 || rnd() < 0.5 ? 'orange' : 'privet';
     const best = (t.kind === 'plane' && inside(t, paseo) ? 1.2 : 0.88) + rnd() * 0.28;
-    t.size = round(Math.max(0.6, Math.min(best, room / SPREAD[t.kind])));
+    t.size = round(Math.max(0.6, Math.min(t.tall ? Math.min(1.7, Math.max(0.65, t.tall / TALL[t.kind])) : best, room / SPREAD[t.kind])));
+    delete t.tall;
   }
 
   // ------------------------------------------------------------------ arbustos
@@ -221,7 +230,9 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
     else if (street.w && street.d < 13 && (busy.test(street.w.tags.highway) || /Avenida|Ronda/.test(street.w.tags.name ?? ''))) Object.assign(l, { kind: 'avenida', angle: toward });
     else if (street.w) {
       const pick = hashOf(street.w.tags.name ?? 'calle') % 10;
-      if (pick < 5) Object.assign(l, { kind: 'moderna', angle: toward });
+      // El farol de fundición es del centro: en los barrios hay báculos y columnas de acero.
+      if (Math.hypot(l.x - 330, l.z + 260) > 680) Object.assign(l, { kind: pick < 4 ? 'moderna' : 'avenida', angle: toward });
+      else if (pick < 5) Object.assign(l, { kind: 'moderna', angle: toward });
       else if (pick < 7) l.kind = 'globo';
     } else l.kind = 'globo';
   }

@@ -5,6 +5,7 @@ vi.mock('../render/textures', async () => {
   return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
+import { pathFor } from '../core/roads';
 import { Signals } from '../core/signals';
 import { Materials } from '../render/materials';
 import { surfaceAt } from '../world/chunks';
@@ -173,4 +174,31 @@ describe('líneas de autobús', () => {
     expect(bus.riders).toHaveLength(0);
     expect(buses.news(stop).next).toBeNull();
   }, 30000);
+
+  it('acabado el servicio pone «FS» y se va solo a las cocheras, sin dar saltos', () => {
+    const { buses, bus, t, signals } = line('L4', 0);
+    const last = CACERES.roads.links[CACERES.buses!.depot!]!;
+    const yard = CACERES.roads.nodes[last.to]!;
+    const show = vi.spyOn(bus.parts, 'show');
+    let jump = 0;
+    let near = Infinity;
+    for (let time = 0; time < 2400 && t.out && bus.stage !== 'end'; time += DT) {
+      Object.assign(player, { x: bus.x, z: bus.z + 30 });
+      signals.advance(DT);
+      const at = { x: bus.x, z: bus.z };
+      buses.update(DT, 23.1, [], player);
+      jump = Math.max(jump, Math.hypot(bus.x - at.x, bus.z - at.z));
+      near = Math.min(near, Math.hypot(bus.x - yard.x, bus.z - yard.z));
+    }
+    expect(show).toHaveBeenCalledWith('FS', 'FUERA DE SERVICIO', expect.any(Number));
+    expect(bus.riders).toHaveLength(0);
+    expect(bus.stage).toBe('end');
+    expect(near).toBeLessThan(4);
+    expect(jump).toBeLessThan(0.6);
+  }, 60000);
+
+  it('desde cualquier línea hay camino a las cocheras', () => {
+    const { roads, buses: net } = CACERES;
+    for (const { ref, paths } of net!.lines) for (const path of paths) expect(pathFor(roads, path.links[0]!, net!.depot!), ref).not.toBeNull();
+  }, 60000);
 });

@@ -51,7 +51,7 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
 };
 
 /** Tonos de fachada que son de ladrillo visto y no de enfoscado. */
-const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e, 0xb79b76, 0xa36c50]);
+const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e, 0xb79b76, 0xa36c50, 0xb4623f, 0x8e5a45]);
 
 /**
  * Cubiertas planas, por el color que tienen en la ortofoto: chapa y lámina claras, gravas, telas asfálticas,
@@ -295,7 +295,7 @@ if (wild > 0.01) {
 if (tar > 0.01) {
   float speck = texture2D(uKerb, vGround.xz * 0.71).g;
   float worn = texture2D(uKerb, vGround.zx * 0.037).g;
-  ground = mix(ground, vec3(0.105, 0.105, 0.112) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45), tar);
+  ground = mix(ground, vec3(0.166, 0.167, 0.168) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45), tar);
 }
 if (wavy > 0.01) {
   // Bandas onduladas cruzadas al paseo, que corre de NNE a SSO.

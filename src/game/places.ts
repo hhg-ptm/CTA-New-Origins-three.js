@@ -39,6 +39,8 @@ export interface Places {
   /** Puntos de acera y plaza por los que se pasea. */
   strolls: readonly Vec2[];
   landmarks: readonly Landmark[];
+  /** Punto alrededor del que se ha buscado. */
+  center?: Vec2;
   /** Barrio a pie de un punto: dentro de uno mismo no hace falta pisar la calzada. */
   ward?(p: Vec2): number;
   /** ¿Es calzada? Se cruza, pero nadie se para en ella. */
@@ -166,13 +168,13 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     }
     yield;
   }
-  if (!grid.toll) return { spots, strolls, landmarks, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  if (!grid.toll) return { spots, strolls, landmarks, center: { ...center }, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
   const ward = yield* grid.wards(center, SURVEY_M);
   // A las isletas entre carriles no se va a pasear.
   const size = new Map<number, number>();
   const wards = strolls.map((p) => ward(p));
   for (const w of wards) size.set(w, (size.get(w) ?? 0) + 1);
-  return { spots, strolls: strolls.filter((_, i) => wards[i] !== 0 && size.get(wards[i]!)! > 25), landmarks, ward, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  return { spots, strolls: strolls.filter((_, i) => wards[i] !== 0 && size.get(wards[i]!)! > 25), landmarks, center: { ...center }, ward, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
 }
 
 /** Lo mismo, de una vez (al cargar y en las pruebas). */

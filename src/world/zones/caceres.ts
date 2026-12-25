@@ -1,3 +1,5 @@
+import type { FenceDef } from '../fences';
+import type { FixtureDef } from '../fixtures';
 import { planOf } from '../shops';
 import { FACULTY } from '../faculties';
 import { beforeDoor, facultyOf, TOTEMS } from './caceres-campus';
@@ -5,7 +7,7 @@ import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
-import { flatTint } from '../flats';
+import { FACADES, flatTint } from '../flats';
 import { oldTint } from '../oldtown';
 import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
@@ -30,7 +32,8 @@ import { inReach } from '../reach';
  * norte alto, de Aguas Vivas y el cementerio a Montesol; y el oeste de la Ronda, de
  * Cabezarrubia y La Sierrilla a Los Castellanos, El Vivero y El Junquillo; y tres brazos
  * que salen de la ciudad: Las Capellanías; Gredos, Mejostilla, Cáceres el Viejo y Vegas
- * del Mocho; y Aldea Moret con Casa Plata. Entre brazo y brazo es campo, sin detalle.
+ * del Mocho; y Aldea Moret con Casa Plata; y la Montaña, con su carretera, el santuario
+ * y el mirador. Entre brazo y brazo es campo, sin detalle.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -46,11 +49,13 @@ interface Source {
   stripes: [number, number, number, number][];
   courts: NonNullable<ZoneDef['courts']>;
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
-  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; top?: number; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
+  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; top?: number; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; fronts?: number[]; paint?: number; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
+  fences?: FenceDef[];
+  fixtures?: FixtureDef[];
   roads: RoadNet;
   parking: ZoneDef['parking'];
   zebras: ZebraDef[];
@@ -120,8 +125,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
-  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
+  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -154,6 +159,12 @@ const monuments: MonumentDef[] = [
   { kind: 'cristo', x: 755.7, z: -374.3, r: 4.5, angle: 0.445 },
   { kind: 'alcantara', x: 647, z: -475.6, r: 0.8, angle: 0.4 },
   { kind: 'sanjorge', x: 655, z: -396, r: 1.6, angle: 1.1 },
+  // La Montaña: el Sagrado Corazón mira a la ciudad, y las letras azules van delante de la portada.
+  { kind: 'busto', x: 2206.5, z: 705.8, r: 0.9, angle: -1.9 },
+  { kind: 'sagrado', x: 2300.7, z: 800.3, r: 2.6, angle: -1.88 },
+  { kind: 'humilladero', x: 2274.6, z: 771.6, r: 3.4, angle: 0.04 },
+  { kind: 'portada', x: 2274.85, z: 806.6, r: 1, angle: -2.689 },
+  { kind: 'azules', x: 2273.1, z: 801.6, r: 3.6, angle: -2.689 },
 ];
 
 /** Punto del paseo: `along` metros hacia la Cruz desde el templete y `side` hacia el oeste. */
@@ -171,6 +182,8 @@ const gatherings: GatheringDef[] = [
   { kind: 'visita', x: 573, z: -534, angle: 2 }, { kind: 'musico', x: 556, z: -512, angle: 2.4 },
   { kind: 'terraza', x: 419, z: -394, angle: 0.4 }, { kind: 'terraza', x: 430.5, z: -391.5, angle: 1.2 },
   { kind: 'partida', x: 418, z: -590, angle: 0.5 },
+  // La Montaña: los que vienen a ver el santuario y el que toca al caer la tarde.
+  { kind: 'visita', x: 2281.5, z: 786, angle: 0.5 }, { kind: 'musico', x: 2289.5, z: 779, angle: -1.9 },
   // Intramuros: visitas guiadas ante la concatedral y las Veletas, y música en San Jorge.
   { kind: 'visita', x: 633, z: -484, angle: 1.2 }, { kind: 'visita', x: 644, z: -297, angle: 0.4 }, { kind: 'musico', x: 666, z: -411, angle: -1 },
   // Norte: la gente que mira la plaza de toros, y las tertulias de las plazas de barrio.
@@ -209,8 +222,16 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
   ['Plaza de Toros', data.bullring],
   ['Cueva de Maltravieso', { x: 676, z: 1376 }],
+  ['Santuario de la Montaña', { x: 2286, z: 822 }], ['Sagrado Corazón', { x: 2300.7, z: 800.3 }], ['Mirador de la Montaña', { x: 2262.5, z: 781 }],
+  ['Cocheras de autobuses', { x: -224, z: 1096 }],
   ['Minas de Aldea Moret', { x: -1291.5, z: 2350 }],
 ];
+
+/** Autobuses que duermen en las cocheras, donde se ven en la foto aérea: junto a la tapia de poniente, al fondo y en el taller. */
+const COACHES: NonNullable<ZoneDef['coaches']> = ([
+  [-256.5, 1092.2, 0.7], [-257.6, 1096.6, 0.7], [-258.1, 1101, 0.7], [-254, 1137.4, 3.04], [-250.4, 1137.1, 3.04], [-246.8, 1136.8, 3.04], [-243.2, 1136.2, 3.04],
+  [-200.4, 1123.4, -2.9], [-196.8, 1122.8, -2.9], [-193.2, 1122.2, -2.9], [-189.6, 1121.6, -2.9], [-219.2, 1113.6, -2.98],
+] as const).map(([x, z, heading]) => ({ x, z, heading }));
 
 const corners = cornersOf(walk);
 
@@ -289,6 +310,8 @@ export const CACERES: ZoneDef = {
   arcades: [],
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
   walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
+  fences: data.fences ?? [],
+  fixtures: data.fixtures ?? [],
   lamps: data.lamps.filter((l) => !onMarch(l)),
   benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
   trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t)),
@@ -325,6 +348,7 @@ export const CACERES: ZoneDef = {
     { id: 86, role: 'police', speed: 1.7, waypoints: [{ x: 1286.5, z: -1435 }, { x: 1291, z: -1434 }] },
     ...clerks, ...premises.clerks,
   ],
+  coaches: COACHES,
   population: 44,
   views: monuments.filter((m) => m.kind !== 'jinete' && m.kind !== 'luminosa').map((m) => {
     // Se miran desde el paseo, a un par de pasos.

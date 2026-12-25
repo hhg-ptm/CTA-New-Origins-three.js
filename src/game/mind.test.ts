@@ -71,6 +71,29 @@ function street(seed = 5) {
 }
 
 describe('Gente de la calle', () => {
+  it('al llegar de lejos no sale todo el mundo por la misma esquina', () => {
+    const npcs = new NpcManager();
+    const crowd = new Crowd(npcs, grid, { sees: () => false, punch() {}, calling() {}, reported() {} }, 3);
+    const at = { ...world.zone.spawn };
+    const p: Presence = { ...at, floor: 0, speed: 0, weapon: 'none', aiming: false, dirX: 0, dirZ: 1, inCar: false, alive: true, hour: 12 };
+    // Aún se estudia el sitio: lo que se conoce queda a cincuenta metros y solo toca lo que se ve por un borde.
+    crowd.setPlaces({ ...places, center: { x: at.x + 50, z: at.z } });
+    for (let n = 0; n < 6; n += 1) crowd.populate(80, p, 1);
+    expect(npcs.agents.length).toBe(0);
+    crowd.setPlaces({ ...places, center: at });
+    crowd.populate(80, p, 1);
+    const out = npcs.agents.filter((a) => a.active && !a.away && !serviceOf(a.who ?? 0) && !crowd.mind(a).party && !crowd.mind(a).friend);
+    expect(out.length).toBeGreaterThan(20);
+    const packed = out.filter((a) => out.filter((o) => o !== a && Math.hypot(o.x - a.x, o.z - a.z) < 2.5).length > 2);
+    expect(packed.length).toBe(0);
+    // En un camino con cuatro losas no caben ochenta.
+    const few = new NpcManager();
+    const road = new Crowd(few, grid, { sees: () => false, punch() {}, calling() {}, reported() {} }, 3);
+    road.setPlaces({ spots: [], landmarks: [], strolls: places.strolls.slice(0, 40), center: at });
+    road.populate(80, p, 1);
+    expect(few.agents.filter((a) => a.resident).length).toBeLessThanOrEqual(12);
+  });
+
   it('cada uno va a lo suyo: pasea, se sienta, mira el móvil y charla', () => {
     const { run, folk, crowd, world } = street();
     const acts = new Set<string>();

@@ -25,6 +25,9 @@ interface PropDef {
 }
 
 const PHONE = new THREE.BoxGeometry(0.082, 0.17, 0.014);
+/** Metros entre las dos manos con las hojas a su tamaño. */
+const SHEET_GRIP = 0.45;
+const [HAND_A, HAND_B, ACROSS, SIDE] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const PAGE = new THREE.BoxGeometry(0.25, 0.33, 0.004);
 const CUP = new THREE.CylinderGeometry(0.036, 0.028, 0.1, 10);
 const STICK = new THREE.CylinderGeometry(0.013, 0.013, 1.25, 6);
@@ -113,7 +116,7 @@ const PROPS: Record<PropName, PropDef> = {
       return group;
     },
   },
-  sack: { bone: 'TorsoPivot', at: [0.2, 1.6, 0.02], turn: [0.1, 0.15, 0], build: sackOf },
+  sack: { bone: 'TorsoPivot', at: [0.28, 1.58, 0.04], turn: [0.1, 0.05, 0], build: sackOf },
   phone: { bone: 'ElbowRight', at: [0.222, 0.725, -0.045], build: (mats) => mesh(PHONE, mats.solid(0x16181c, 0.35)) },
   cup: { bone: 'ElbowRight', at: [0.222, 0.75, -0.06], turn: [-1.4, 0, 0], build: (mats) => mesh(CUP, mats.solid(0xe9e2d2, 0.7)) },
   paper: {
@@ -213,6 +216,12 @@ export class Carried {
     prop.visible = visible;
   }
 
+  /** ¿Lleva algo a la vista? */
+  get busy(): boolean {
+    for (const prop of this.made.values()) if (prop.visible) return true;
+    return false;
+  }
+
   /** Cuelga el objeto del hueso como si la persona estuviera en reposo. */
   private create(name: PropName): THREE.Object3D | null {
     const def = PROPS[name];
@@ -225,6 +234,23 @@ export class Carried {
     place.decompose(prop.position, prop.quaternion, prop.scale);
     bone.add(prop);
     return prop;
+  }
+
+  /** Lleva el periódico o el plano a donde están las manos, para que lo cojan por los bordes sea cual sea la talla. */
+  grip(left: THREE.Vector3, right: THREE.Vector3): void {
+    const prop = this.made.get('paper');
+    if (!prop?.visible || !prop.parent) return;
+    const [a, b] = [prop.parent.worldToLocal(HAND_A.copy(left)), prop.parent.worldToLocal(HAND_B.copy(right))];
+    const rest = (prop.userData.rest ??= prop.quaternion.clone()) as THREE.Quaternion;
+    const span = ACROSS.subVectors(b, a);
+    const wide = span.length();
+    if (wide < 0.05) return;
+    span.divideScalar(wide);
+    const side = SIDE.set(1, 0, 0).applyQuaternion(rest);
+    prop.quaternion.setFromUnitVectors(side, span).multiply(rest);
+    prop.scale.x = wide / SHEET_GRIP;
+    // Se coge por el tercio de abajo.
+    prop.position.addVectors(a, b).multiplyScalar(0.5).add(SIDE.set(0, 0.075, -0.012).applyQuaternion(prop.quaternion));
   }
 
   /** De coordenadas del modelo a las de cada hueso, en reposo. */

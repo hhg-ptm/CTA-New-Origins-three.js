@@ -41,6 +41,8 @@ export interface TrafficHooks {
   alight?(driver: NpcAgent, car: Vehicle, upset: boolean): void;
   /** Vecino que se queda con un coche sin dueño. */
   claim?(car: Vehicle): NpcAgent | null;
+  /** ¿Está ocupada esa plaza por un coche de adorno? */
+  taken?(at: Vec2): boolean;
   /** Deja un coche como de fábrica. */
   renew(car: Vehicle, at: { x: number; z: number; heading: number }): void;
 }
@@ -462,7 +464,7 @@ export class Traffic {
 
   private vacant(index: number, self: TrafficCar): boolean {
     const bay = this.bays[index]!;
-    if (this.cars.some((o) => o !== self && o.out && o.bay === index)) return false;
+    if (this.hooks.taken?.(bay) || this.cars.some((o) => o !== self && o.out && o.bay === index)) return false;
     const sin = Math.sin(bay.heading);
     const cos = Math.cos(bay.heading);
     // Quien espera en el carril de al lado no la ocupa.

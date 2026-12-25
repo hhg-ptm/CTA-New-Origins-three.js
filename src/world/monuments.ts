@@ -351,10 +351,10 @@ const GLYPHS: Record<string, { out: Outline; eye?: Outline }> = {
 const CUBE = 1.12;
 const PITCH = 1.6;
 /** Las letras de la plaza: cubos amarillos tallados por las dos caras, que se leen desde ambos lados. */
-function letras(s: Sculpture, mats: Materials): void {
+function letras(s: Sculpture, mats: Materials, face = 0xf0ac12, dark = 0x5e3f06): void {
   const word = 'CACERES';
-  const yellow = mats.solid(0xf0ac12, 0.55);
-  const shade = mats.solid(0x5e3f06, 0.85);
+  const yellow = mats.solid(face, 0.55);
+  const shade = mats.solid(dark, 0.85);
   const foot = mats.solid(0x26282c, 0.9);
   const depth = CUBE * 0.12;
   const trim = 0.02;
@@ -501,8 +501,154 @@ function sanjorge(s: Sculpture, mats: Materials): void {
   s.limb(bronze, [0.05, 1.3, 1], [0.05, 1.55, 1.35], 0.11, 0.07);
 }
 
+/** Las letras azules de la Montaña son las de la plaza en pequeño. */
+const SMALL = 0.68;
+function azules(s: Sculpture, mats: Materials): void {
+  letras(s, mats, 0x35c4d6, 0x0f5a68);
+  s.group.scale.setScalar(SMALL);
+}
+
+const LIME = 0xf4f2ec;
+
+/** Sagrado Corazón de la Montaña: figura de granito con los brazos abiertos sobre un pilar de mampostería. */
+function sagrado(s: Sculpture, mats: Materials): void {
+  const rubble = mats.surface('rubble');
+  const stone = mats.solid(0xb9b3a4, 0.95);
+  s.box(rubble, 3.3, 3.6, 3.3, 0, -1.2, 0);
+  s.box(rubble, 2.6, 4.5, 2.6, 0, 2.4, 0);
+  s.box(rubble, 2.95, 0.95, 2.95, 0, 6.9, 0);
+  s.box(rubble, 2.4, 0.35, 2.4, 0, 7.85, 0);
+  s.box(mats.solid(0xf0eee6, 0.7), 1.7, 0.9, 0.06, 0, 3.1, 1.32);
+  for (let i = 0; i < 5; i += 1) s.box(mats.solid(0x55524a, 0.9), 1.4 - (i % 2) * 0.3, 0.05, 0.02, 0, 3.24 + i * 0.14, 1.36);
+  s.box(stone, 1.35, 0.3, 1.35, 0, 8.2, 0);
+  s.add(new THREE.SphereGeometry(0.62, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), stone, 0, 8.5, 0).scale.y = 0.5;
+  const y = 8.68;
+  // Túnica con sus pliegues, manto, brazos y cabeza.
+  s.lathe(stone, [[0.52, 0], [0.5, 0.35], [0.43, 1.3], [0.4, 2.1], [0.47, 2.75], [0.5, 3], [0.34, 3.2], [0.13, 3.32], [0.12, 3.5]], 0, y, 0, 22).scale.z = 0.78;
+  for (let i = 0; i < 9; i += 1) {
+    const a = (i / 8 - 0.5) * 2.3;
+    s.limb(stone, [Math.sin(a) * 0.5, y + 0.04, Math.cos(a) * 0.4], [Math.sin(a) * 0.38, y + 2.3, Math.cos(a) * 0.31], 0.055, 0.035);
+  }
+  for (const side of [-1, 1]) {
+    s.limb(stone, [side * 0.42, y + 2.98, 0], [side * 0.86, y + 3.1, 0.16], 0.19, 0.17);
+    s.limb(stone, [side * 0.86, y + 3.1, 0.16], [side * 1.18, y + 3.72, 0.3], 0.17, 0.12);
+    s.limb(stone, [side * 1.18, y + 3.72, 0.3], [side * 1.24, y + 4.02, 0.34], 0.075, 0.06);
+    // El manto cuelga del antebrazo.
+    const fall = s.add(new THREE.BoxGeometry(0.42, 1.9, 0.12), stone, side * 0.66, y + 2.05, -0.02, [0, side * 0.35, side * 0.1]);
+    fall.scale.x = 0.9;
+    for (let i = 0; i < 3; i += 1) s.limb(stone, [side * (0.52 + i * 0.13), y + 1.15 + i * 0.12, 0.06], [side * (0.55 + i * 0.13), y + 2.95, 0.08], 0.05, 0.05);
+  }
+  s.add(new THREE.SphereGeometry(0.21, 18, 14), stone, 0, y + 3.72, 0.03).scale.set(0.86, 1.18, 0.95);
+  s.add(new THREE.SphereGeometry(0.24, 16, 12), stone, 0, y + 3.7, -0.06).scale.set(0.95, 1.2, 0.9);
+  s.add(new THREE.ConeGeometry(0.11, 0.26, 10), stone, 0, y + 3.5, 0.15, [Math.PI, 0, 0]);
+  s.add(new THREE.SphereGeometry(0.085, 10, 8), stone, 0, y + 2.75, 0.36);
+}
+
+/** Templete de la explanada: cuatro pilares encalados, media naranja con linterna y reja. */
+function humilladero(s: Sculpture, mats: Materials): void {
+  const lime = mats.plasterTinted(LIME);
+  const iron = mats.solid(0x1d2022, 0.5, 0.5);
+  const half = 2.35;
+  s.box(mats.surface('granite'), 5.5, 0.14, 5.5, 0, 0, 0);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    s.box(lime, 0.95, 3.7, 0.95, x * (half - 0.475), 0.1, z * (half - 0.475));
+    s.box(lime, 1.12, 0.16, 1.12, x * (half - 0.475), 3.36, z * (half - 0.475));
+    // Pináculos.
+    s.box(lime, 0.62, 0.75, 0.62, x * (half - 0.4), 4.62, z * (half - 0.4));
+    s.box(lime, 0.8, 0.14, 0.8, x * (half - 0.4), 5.3, z * (half - 0.4));
+    s.add(new THREE.ConeGeometry(0.48, 0.5, 4).rotateY(Math.PI / 4), lime, x * (half - 0.4), 5.69, z * (half - 0.4));
+  }
+  // Cada lado con su arco; los tres de detrás, cegados.
+  const face = new THREE.Shape();
+  face.moveTo(-1.45, 0.1);
+  face.lineTo(-1.45, 4.3);
+  face.lineTo(1.45, 4.3);
+  face.lineTo(1.45, 0.1);
+  face.lineTo(1.2, 0.1);
+  face.lineTo(1.2, 2.45);
+  face.absarc(0, 2.45, 1.2, 0, Math.PI, false);
+  face.lineTo(-1.2, 0.1);
+  for (let k = 0; k < 4; k += 1) {
+    const turn = (k * Math.PI) / 2;
+    const at = (d: number): [number, number] => [Math.sin(turn) * d, Math.cos(turn) * d];
+    const [x, z] = at(half - 0.55);
+    s.add(new THREE.ExtrudeGeometry(face, { depth: 0.35, bevelEnabled: false, curveSegments: 16 }), lime, x, 0, z, [0, turn, 0]);
+    if (k) { const [u, v] = at(half - 0.7); s.box(lime, 2.6, 3.8, 0.2, u, 0.1, v, turn); }
+  }
+  s.box(lime, half * 2 + 0.1, 0.3, half * 2 + 0.1, 0, 4.1, 0);
+  s.box(lime, half * 2 + 0.36, 0.2, half * 2 + 0.36, 0, 4.4, 0);
+  s.add(new THREE.SphereGeometry(1.75, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2), lime, 0, 4.6, 0);
+  s.lathe(lime, [[0.72, 0], [0.62, 0.12], [0.56, 0.2], [0.56, 1.25], [0.72, 1.32], [0.72, 1.42], [0.54, 1.5], [0.48, 1.72], [0.28, 1.92], [0, 2]], 0, 6.2, 0, 20);
+  for (let k = 0; k < 4; k += 1) s.box(mats.solid(0x2f4a68, 0.3), 0.2, 0.7, 0.03, Math.sin((k * Math.PI) / 2) * 0.56, 6.6, Math.cos((k * Math.PI) / 2) * 0.56, (k * Math.PI) / 2);
+  s.box(iron, 0.05, 0.95, 0.05, 0, 8.18, 0);
+  s.box(iron, 0.6, 0.05, 0.05, 0, 8.68, 0);
+  // Reja, y dentro el azulejo de la Virgen y la luz.
+  const front = half - 0.3;
+  for (let x = -1.1; x <= 1.11; x += 0.157) s.box(iron, 0.022, 2.3, 0.022, x, 0.16, front);
+  for (const h of [0.2, 1.2, 2.42]) s.box(iron, 2.4, 0.05, 0.03, 0, h, front);
+  for (const x of [-0.62, 0.62]) for (const h of [0.7, 1.75]) s.add(new THREE.TorusGeometry(0.1, 0.014, 5, 12), iron, x, h, front);
+  for (const side of [-1, 1]) for (const r of [0.22, 0.4]) s.add(new THREE.TorusGeometry(r, 0.018, 5, 16, Math.PI), iron, side * 0.46, 2.45, front);
+  s.box(mats.solid(0x4a7fae, 0.35), 1, 1.3, 0.05, 0, 1.55, -half + 0.85);
+  s.box(mats.solid(0xe9dfc2, 0.4), 0.42, 0.85, 0.06, 0, 1.75, -half + 0.86);
+}
+
+/** Portada del santuario: arco con reja entre pináculos, contrafuerte, ventanas y faroles, sobre el muro del cuerpo alto. */
+function portada(s: Sculpture, mats: Materials): void {
+  const lime = mats.plasterTinted(LIME);
+  const dark = mats.solid(0x23201d, 0.7);
+  const iron = mats.solid(0x1a1c1e, 0.5, 0.5);
+  const wood = mats.timber(0x5a3a26);
+  const grey = mats.solid(0x9a968c, 0.95);
+  const door = -1.6;
+  // Hueco, puerta y arco de medio punto.
+  const leaf = new THREE.Shape();
+  leaf.moveTo(-0.95, 0);
+  leaf.lineTo(-0.95, 2.1);
+  leaf.absarc(0, 2.1, 0.95, Math.PI, 0, true);
+  leaf.lineTo(0.95, 0);
+  s.add(new THREE.ShapeGeometry(leaf, 14), wood, door, 0, 0.04);
+  for (let i = -3; i <= 3; i += 1) s.box(iron, 0.02, 2.85 - Math.abs(i) * 0.08, 0.02, door + i * 0.26, 0, 0.3);
+  for (const h of [0.5, 1.4, 2.1]) s.box(iron, 1.9, 0.04, 0.03, door, h, 0.3);
+  const arch = new THREE.Shape();
+  arch.absarc(0, 2.1, 1.3, 0, Math.PI, false);
+  arch.absarc(0, 2.1, 0.95, Math.PI, 0, true);
+  arch.closePath();
+  s.add(new THREE.ExtrudeGeometry(arch, { depth: 0.42, bevelEnabled: false, curveSegments: 14 }), lime, door, 0, 0);
+  for (const side of [-1, 1]) {
+    s.box(lime, 0.5, 2.1, 0.45, door + side * 1.2, 0, 0.22);
+    s.box(grey, 0.72, 0.13, 0.6, door + side * 1.24, 2.05, 0.28);
+    s.box(lime, 0.44, 0.55, 0.42, door + side * 1.42, 2.18, 0.24);
+    s.add(new THREE.ConeGeometry(0.32, 0.85, 4).rotateY(Math.PI / 4), lime, door + side * 1.42, 3.15, 0.24);
+    s.add(new THREE.BoxGeometry(1.15, 0.2, 0.45), lime, door + side * 0.52, 3.78, 0.22, [0, 0, side * -0.62]);
+  }
+  s.box(lime, 0.3, 0.35, 0.42, door, 3.95, 0.22);
+  s.box(mats.solid(0xb7a88c, 0.8), 0.6, 0.4, 0.05, door - 2.35, 2.9, 0.04);
+  // Contrafuerte, con la cara de arriba en talud.
+  s.box(lime, 1.75, 2.2, 1.25, 2.05, -0.4, 0.6);
+  s.box(lime, 1.55, 3.6, 1.05, 2.05, 1.6, 0.5);
+  s.add(new THREE.BoxGeometry(1.62, 0.12, 1.3), grey, 2.05, 5.36, 0.52, [0.42, 0, 0]);
+  const pane = (x: number, y: number, w: number, h: number, kind: 'plain' | 'bars' | 'balcony'): void => {
+    s.box(dark, w, h, 0.06, x, y, 0.01);
+    for (const side of [-1, 1]) s.box(mats.solid(0x4a3626, 0.7), 0.06, h, 0.09, x + (side * (w - 0.06)) / 2, y, 0.03);
+    s.box(mats.solid(0x4a3626, 0.7), 0.05, h, 0.09, x, y, 0.03);
+    if (kind === 'bars') for (let i = 0; i <= 6; i += 1) s.box(iron, 0.02, h + 0.3, 0.02, x - w / 2 - 0.08 + ((w + 0.16) * i) / 6, y - 0.15, 0.16);
+    if (kind !== 'balcony') return;
+    for (let i = 0; i <= 8; i += 1) s.box(iron, 0.02, 0.95, 0.02, x - w / 2 - 0.12 + ((w + 0.24) * i) / 8, y - 0.02, 0.2);
+    for (const up of [0, 0.93]) s.box(iron, w + 0.28, 0.035, 0.035, x, y - 0.02 + up, 0.2);
+  };
+  pane(door + 0.1, 4.55, 0.95, 1.15, 'bars');
+  pane(door + 0.15, 6.7, 0.95, 1.6, 'balcony');
+  pane(3.1, 6.7, 0.9, 1.5, 'balcony');
+  for (const x of [-4.2, -1.3, 3.5]) pane(x, 9.05, 0.68, 0.85, 'plain');
+  for (const x of [-6.1, 6.15]) {
+    s.limb(iron, [x, 3.95, 0], [x, 4.05, 0.42], 0.02, 0.02);
+    s.box(mats.solid(0xf6dfa0, 0.4), 0.24, 0.36, 0.24, x, 3.5, 0.42);
+    s.box(iron, 0.3, 0.06, 0.3, x, 3.86, 0.42);
+  }
+}
+
 const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number) => void> = {
-  cruz, estatua, busto, jinete, luminosa, templete, floristeria, arco, letras, genio, leoncia, nazareno, pilar, cristo, alcantara, sanjorge,
+  cruz, estatua, busto, jinete, luminosa, templete, floristeria, arco, letras, genio, leoncia, nazareno, pilar, cristo, alcantara, sanjorge, sagrado, humilladero, portada, azules,
   cisnes: (s, mats, r) => tazas(s, mats, r, true),
   tritones: (s, mats, r) => tazas(s, mats, r, false),
 };
@@ -528,6 +674,13 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
     case 'alcantara': return [{ poly: rectPolygon(def.x, def.z, 1.2, 1.2, def.angle), top: y + 3 }];
     case 'sanjorge': return [{ poly: rectPolygon(def.x, def.z, 1.1, 3, def.angle), top: y + 3 }];
     case 'letras': return [{ poly: rectPolygon(def.x, def.z, PITCH * 6 + CUBE, CUBE, def.angle), top: y + CUBE + 0.08 }];
+    case 'azules': return [{ poly: rectPolygon(def.x, def.z, (PITCH * 6 + CUBE) * SMALL, CUBE * SMALL, def.angle), top: y + (CUBE + 0.08) * SMALL }];
+    case 'sagrado': return [{ poly: rectPolygon(def.x, def.z, 3.3, 3.3, def.angle), top: y + 12.5 }];
+    case 'humilladero': return [{ poly: rectPolygon(def.x, def.z, 4.7, 4.7, def.angle), top: y + 6 }];
+    case 'portada': {
+      const [c, n] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
+      return [{ poly: rectPolygon(def.x + c * 2.05 + n * 0.6, def.z - n * 2.05 + c * 0.6, 1.75, 1.25, def.angle), top: y + 5.3 }];
+    }
     case 'pilar': return [{ poly: rectPolygon(def.x, def.z, 2.9, 1.9, def.angle), top: y + 2.1 }];
     case 'genio': return [{ poly: rectPolygon(def.x, def.z, 1.5, 1.5, def.angle), top: y + 3 }];
     case 'leoncia': return [{ poly: rectPolygon(def.x, def.z, 1, 1, def.angle), top: y + 1.8 }];

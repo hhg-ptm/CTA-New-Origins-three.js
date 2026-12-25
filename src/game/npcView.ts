@@ -63,6 +63,7 @@ const TURN = new THREE.Quaternion();
 const GOAL = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 const FRONT = new THREE.Vector3();
+const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
@@ -115,6 +116,10 @@ interface NpcVisual {
   /** Palmas, en ejes de cada antebrazo. */
   palms?: { bone: THREE.Object3D; at: THREE.Vector3 }[];
   carried?: Carried;
+  /** Cuerpo fundido, con la mano abierta y, la primera vez que coge algo, cerrada. */
+  figure?: THREE.SkinnedMesh;
+  open?: THREE.BufferGeometry;
+  closed?: THREE.BufferGeometry;
   pack?: Rucksack | undefined;
   footing?: Footing;
   seated?: boolean;
@@ -174,6 +179,7 @@ export class NpcView {
     // La mochila también: se la quitan para sentarse.
     const figure = fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
     visual.lit = (figure?.material as THREE.Material | undefined)?.userData.lit as { value: number } | undefined;
+    if (figure instanceof THREE.SkinnedMesh) Object.assign(visual, { figure, open: figure.geometry });
     visual.pack = Rucksack.of(body, this.root);
     if (agent.unload || agent.aboard?.sit) visual.pack?.settle(agent.aboard ? 'lap' : 'floor');
     body.traverse((node) => {
@@ -214,6 +220,10 @@ export class NpcView {
       visual.carried.show('umbrella', visual.base.name === 'umbrella' && visual.base.weight > 0.5 && !held);
       visual.carried.show('bag', agent.bag === true && visual.fall === 0 && !agent.base && !(name && BOTH_HANDS.has(name)));
     }
+    if (visual.carried) {
+      if (visual.gesture.name === 'read' && this.palmPoint(agent.id, 0, LEFT) && this.palmPoint(agent.id, 1, RIGHT)) visual.carried.grip(LEFT, RIGHT);
+      this.clench(visual);
+    }
     let turn = 0;
     if (agent.look) {
       turn = Math.atan2(agent.look.x - agent.x, agent.look.z - agent.z) - visual.root.rotation.y;
@@ -222,6 +232,19 @@ export class NpcView {
     visual.headTurn = approach(visual.headTurn, turn, 7, dt);
     const head = visual.bones.get('HeadPivot');
     if (head && Math.abs(visual.headTurn) > 0.01) head.node.quaternion.premultiply(TURN.setFromAxisAngle(UP, visual.headTurn));
+  }
+
+  /** Con algo en la mano, los dedos se cierran sobre ello. */
+  private clench(visual: NpcVisual): void {
+    const figure = visual.figure;
+    if (!figure) return;
+    const holds = visual.carried?.busy === true;
+    if (holds && !visual.closed) {
+      visual.closed = curlHands(visual.open!, figure.skeleton.bones.map((bone) => bone.name), ['Left', 'Right']);
+      // Solo cambia la forma: lo demás se comparte.
+      for (const [name, attribute] of Object.entries(visual.open!.attributes)) if (name !== 'position' && name !== 'normal') visual.closed.setAttribute(name, attribute);
+    }
+    figure.geometry = holds ? visual.closed! : visual.open!;
   }
 
   /** Quitarse la mochila antes de sentarse y ponérsela al levantarse. */
@@ -526,11 +549,14 @@ export class NpcView {
   private drop(visual: NpcVisual): void {
     this.root.remove(visual.root);
     visual.pack?.dispose();
+    visual.closed?.dispose();
     discard(visual.root);
   }
 
   /** Milisegundos por fotograma para crear figuras nuevas. */
   patience = Infinity;
+  /** Cuántos esperan todavía a tener cuerpo. */
+  queued = 0;
 
   /** Figuras sacadas de la escena por no verse. */
   hidden = 0;
@@ -549,6 +575,7 @@ export class NpcView {
     }
     const since = performance.now();
     let made = 0;
+    this.queued = 0;
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       // Otra persona en su lugar: cambia de aspecto.
@@ -559,7 +586,10 @@ export class NpcView {
       }
       if (!visual) {
         // Vestir a alguien cuesta: si llegan varios a la vez, unos fotogramas de cola.
-        if (made > 0 && performance.now() - since > this.patience) continue;
+        if (made > 0 && performance.now() - since > this.patience) {
+          this.queued += 1;
+          continue;
+        }
         made += 1;
         visual = this.createVisual(agent);
         this.dress(visual, agent);

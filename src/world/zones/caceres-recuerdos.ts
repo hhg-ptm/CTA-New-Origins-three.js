@@ -326,6 +326,24 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[0, '¡Fuera! ¡Fuera del campo! ¡Y de la grada!'], [1, 'Ese trae mala suerte. Más.']],
     gift: [1, 'Te tocó la rifa. El jamón no llegó, pero esto sí.', 13],
   },
+  cumbre: {
+    events: { sombrero: { good: [2, '¡El del sombrero! Ahora lo llevo atado. Parezco una maceta.'], lost: [2, 'Me escribieron de Elvas. Lo lleva un alcalde.'], meh: [0, 'El sombrero apareció en Badajoz. Tenías razón.'], bad: [2, 'Ese dijo que era feo. Y era feo. Pero no se dice.'], missed: [1, 'El sombrero bajó más deprisa que nosotros.'] } },
+    friend: [[0, 'Ven, que te guardo sitio en la tapia.'], [2, '¡El amigo de Santiago! ¿Falta mucho?']],
+    foe: [[0, 'Ponte allí, que tapas la vista.'], [1, 'Ese sube en coche. Se le nota.']],
+    gift: [0, 'He vendido unas roscas en la bajada. Esto es tuyo.', 14],
+  },
+  puerto: {
+    events: { cadena: { good: [1, '¡Mi mecánico! La cadena sigue entera. Yo, a ratos.'], lost: [1, 'Bajé andando. Hice mejor tiempo que en bici.'], meh: [2, 'Bajó sin cadena. Fue su mejor bajada.'], bad: [1, 'El de «véndela». Me dan sesenta euros. Lo estoy pensando.'], missed: [0, 'Al final la atamos con un cordón. Siempre funciona.'] } },
+    friend: [[0, '¡Agárrate a mi rueda!'], [2, 'Otro que no jadea. Me caes bien.']],
+    foe: [[1, 'Ese se ríe de la gente en maillot.'], [2, 'A ti te cronometro la salida.']],
+    gift: [0, 'Gané la prima de montaña. Tu parte, por el ánimo.', 15],
+  },
+  relevo: {
+    events: { perdido: { good: [2, '¡El de la maleta! Era un acordeón. Nos tocó una pieza.'], lost: [2, 'El señor sigue con el loro. Dice que le contesta.'], meh: [0, 'El loro ya tiene dueño y nombre. Se llama como tú.'], bad: [2, 'Mira, el que nunca pierde nada.'], missed: [1, 'La maleta estaba debajo del abrigo. No preguntes.'] } },
+    friend: [[0, '¡Pasa, que hay café!'], [1, 'Si te quedas tirado, silba. Tengo la grúa.']],
+    foe: [[0, 'Aquí no para ninguna línea, amigo.'], [2, 'Ese, que no pise lo fregado.']],
+    gift: [2, 'Rifamos lo que nadie reclamó. Te ha tocado esto.', 15],
+  },
   examen: {
     events: { apuntes: { good: [2, '¡Aprobé! Con los apuntes un poco mordidos, pero aprobé.'], lost: [0, 'El tema cuatro cayó. En el examen y en Trujillo.'], meh: [1, 'Estudié las seis hojas. Me preguntaron la lista de la compra.'], bad: [2, 'Ese es el de la nube. Que le llueva.'], missed: [0, 'Secamos los apuntes con el secador. Huelen a champú.'] } },
     friend: [[0, '¡Ven! Te guardamos sombra y un subrayador.'], [1, '¡El que nos salvó! Este año acabo. O el otro.']],

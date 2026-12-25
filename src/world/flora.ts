@@ -147,10 +147,21 @@ function flakes(trunk: THREE.BufferGeometry, share: number, rnd: Rnd): THREE.Buf
   const normal: number[] = [];
   for (let quad = 0; quad < index.count; quad += 6) {
     if (rnd() > share) continue;
-    for (let k = quad; k < quad + 6; k += 1) {
-      const i = index.getX(k);
-      position.push(p.getX(i) + n.getX(i) * 0.008, p.getY(i) + n.getY(i) * 0.008, p.getZ(i) + n.getZ(i) * 0.008);
-      normal.push(n.getX(i), n.getY(i), n.getZ(i));
+    // Una mancha de borde irregular que se sale un poco de su cuadro: en cuadros enteros parecía un tablero.
+    const own = [...new Set([0, 1, 2, 3, 4, 5].map((k) => index.getX(quad + k)))];
+    const mean = (of: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.Vector3 => own.reduce((s, i) => s.add(V(of.getX(i), of.getY(i), of.getZ(i))), V(0, 0, 0)).divideScalar(own.length);
+    const [middle, out] = [mean(p), mean(n).normalize()];
+    const side = V(0, 1, 0).cross(out).normalize();
+    const up = out.clone().cross(side);
+    const [wide, tall] = [0.05 + rnd() * 0.03, 0.07 + rnd() * 0.09];
+    const spin = rnd() * 6;
+    const rim = Array.from({ length: 7 }, (_, i) => {
+      const [a, k] = [(i / 7) * Math.PI * 2, 0.7 + 0.3 * Math.sin(spin + i * 2.3)];
+      return middle.clone().addScaledVector(side, Math.cos(a) * wide * k).addScaledVector(up, Math.sin(a) * tall * k).addScaledVector(out, 0.006);
+    });
+    for (let i = 1; i < 6; i += 1) for (const v of [rim[0]!, rim[i]!, rim[i + 1]!]) {
+      position.push(v.x, v.y, v.z);
+      normal.push(out.x, out.y, out.z);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -216,7 +227,7 @@ const GROW: Record<TreeKind, (mats: Materials, rnd: Rnd) => Draft> = {
     const trunk = limb([V(0, -0.2, 0), V((rnd() - 0.5) * 0.24, 1.3, (rnd() - 0.5) * 0.2), fork], 0.34, 0.24, { rows: 13, sides: 11 });
     const bark = mats.timber(0x968a70, 0.95);
     const draft: Draft = {
-      wood: [[trunk, bark], [flakes(trunk, 0.3, rnd), mats.solid(0xcfc6a6, 0.95)], [flakes(trunk, 0.14, rnd), mats.solid(0x6e6c4f, 0.95)]],
+      wood: [[trunk, bark], [flakes(trunk, 0.36, rnd), mats.solid(0x9c9276, 0.95)], [flakes(trunk, 0.2, rnd), mats.solid(0x6f6751, 0.95)]],
       leaves: new Leaves(), leaf: 'leaf', girth: 0.34,
     };
     const outer = ring(6, 2.15, 5.1, V(1.45, 1.15, 1.45), rnd);

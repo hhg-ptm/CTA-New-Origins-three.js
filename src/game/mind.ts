@@ -46,6 +46,8 @@ export interface Presence {
   hour: number;
   /** Nivel de búsqueda, que la gente comenta. */
   wanted?: number;
+  /** ¿Se ve ese punto en pantalla? Ahí no aparece nadie de la nada. */
+  sees?(at: Vec2): boolean;
   /** Coches en marcha: la gente espera a que pasen. */
   cars?: readonly { x: number; z: number; heading: number; speed: number }[];
 }
@@ -307,6 +309,13 @@ const KEEP_M = 62;
 const VANISH_M = 78;
 /** Un salto así entre dos recuentos es un traslado, no un paseo. */
 const JUMP_M = 60;
+/** Más lejos que esto del centro de lo estudiado, los sitios conocidos solo cubren una esquina de lo que se ve. */
+const STALE_M = 34;
+/** Puntos de acera que tocan a cada vecino: en una carretera de las afueras hay menos gente que en una plaza. */
+const ROOM_EACH = 5;
+/** Lo que saca gente a la calle, y los que hay aunque no haya nada de eso. */
+const LURES: ReadonlySet<SpotKind> = new Set(['home', 'shop', 'window', 'work', 'bench', 'stop']);
+const QUIET = 5;
 const POPULATE_S = 0.5;
 
 /**
@@ -475,7 +484,11 @@ export class Crowd {
     this.clearFar(p);
     // La gente de los rincones ocupa el sitio de otros vecinos: el gasto es el mismo.
     count = Math.max(24, count - this.corners.crew);
-    if (this.places.strolls.length === 0) return;
+    // Mientras se estudia el sitio nuevo no viene nadie: saldrían todos por la única esquina conocida.
+    if (this.places.strolls.length === 0 || (this.places.center && gap(this.places.center, p) > STALE_M)) return;
+    // Y junto a un descampado, con cuatro portales, no hay gente como en el centro.
+    const lures = this.places.spots.reduce((n, s) => n + (LURES.has(s.kind) ? 1 : 0), 0);
+    count = Math.min(count, Math.ceil(this.places.strolls.length / ROOM_EACH), Math.ceil(QUIET + lures * 1.2));
     this.staff(p);
     const residents = this.npcs.agents.filter((a) => a.resident && !serviceOf(a.who ?? 0));
     const first = residents.length === 0 && this.arriving;
@@ -773,19 +786,39 @@ export class Crowd {
     return m?.met ? m.person.name : null;
   }
 
+  /** ¿Está ya la calle con su gente, tras llegar de golpe a otro barrio? */
+  get gathered(): boolean {
+    return !this.arriving || this.places.strolls.length === 0;
+  }
+
   /** Dónde aparece alguien sin que se note: una casa o una calle fuera de la vista. */
   private entry(p: Presence, anywhere: boolean, opening = false): Vec2 | null {
     const { spots, strolls } = this.places;
     if (anywhere) {
       const around = opening ? strolls : strolls.filter((s) => gap(s, p) < KEEP_M);
-      const at = around[Math.floor(this.rnd() * around.length)];
-      return at ? { x: at.x, z: at.z } : null;
+      return this.roomiest(around);
     }
     const homes = spots.filter((s) => s.kind === 'home' && gap(s, p) > (s.portal ? 16 : 9) && gap(s, p) < KEEP_M);
-    const far = strolls.filter((s) => gap(s, p) > 30 && gap(s, p) < KEEP_M * 0.9);
+    const far = strolls.filter((s) => gap(s, p) > 30 && gap(s, p) < KEEP_M * 0.9 && !p.sees?.(s));
     const from = far.length > 0 && (homes.length === 0 || this.rnd() < 0.5) ? far : homes;
-    const at = from[Math.floor(this.rnd() * from.length)];
-    return at ? { x: at.x, z: at.z } : null;
+    return this.roomiest(from);
+  }
+
+  /** De unos cuantos sitios al azar, el que tiene a la gente más lejos. */
+  private roomiest(list: readonly Vec2[]): Vec2 | null {
+    let best: Vec2 | null = null;
+    let most = -1;
+    for (let n = 0; n < 6 && list.length > 0; n += 1) {
+      const at = list[Math.floor(this.rnd() * list.length)]!;
+      let clear = 12;
+      for (const a of this.npcs.agents) if (a.active && !a.away && !a.seat) clear = Math.min(clear, gap(a, at));
+      // Mejor donde hay casas, tiendas o bancos que en la acera de un solar.
+      if (this.places.spots.some((s) => LURES.has(s.kind) && gap(s, at) < 14)) clear += 5;
+      if (clear <= most) continue;
+      best = at;
+      most = clear;
+    }
+    return best && { x: best.x, z: best.z };
   }
 
   /** Alguien que estaba en casa sale a la calle, por donde no se le vea aparecer. */

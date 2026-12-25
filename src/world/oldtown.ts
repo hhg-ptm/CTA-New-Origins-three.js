@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
 import { pointInPolygon, rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
-import { edgeFrame } from './flats';
+import { edgeFrame, sells } from './flats';
 import { climber, ivySheet } from './garden';
 import { Quads } from './quads';
 import { arcadeBoard, dressLocal, hang, insideOf, lookFor, overLocal, shine, spansOf } from './locals';
@@ -21,7 +21,7 @@ import type { BlockDef, Crown, FlatsDef, LocalDef, OldStyle } from './zone';
 const STOREYS: Partial<Record<OldStyle, readonly [number, number]>> = { old: [3.4, 3.1], white: [3, 2.7], manor: [4.4, 3.9], palace: [4.2, 3.8], townhall: [5.6, 4.6], theatre: [6, 5] };
 /** Techo de la planta baja, hasta donde pueden subir los locales. */
 export const groundCeiling = (flats: FlatsDef, style: OldStyle): number => flats.base + (flats.notch?.arcade ? 3.2 : STOREYS[style]?.[0] ?? 0);
-const LIMES = [0xf1ece0, 0xefe6d2, 0xf4f1ea, 0xe8d6ae, 0xdcc08a, 0xe3c9a0, 0xd9b48a, 0xe9dcc4, 0xf0e2c0, 0xd6a77e];
+const LIMES = [0xf6f3ea, 0xf4efe2, 0xf1ece0, 0xf6f3ea, 0xefe6d2, 0xf4f1ea, 0xead9b4, 0xf3ead6, 0xe6c9a4, 0xf6f3ea];
 const DOORS = [0x5a3a24, 0x4a2f1e, 0x6b4a2c, 0x38473a, 0x3b2a20];
 const SHUTTERS = [0x5b4030, 0x3f5a48, 0xe9e6dc, 0x6d4a30, 0x40352c];
 
@@ -34,7 +34,7 @@ export function oldWall(mats: Materials, def: BlockDef, style: OldStyle): THREE.
   if (crown === 'porch') return mats.surface('rubble');
   if (style === 'tower' || style === 'rampart') return mats.surface('rubble');
   if (style === 'belfry') return crown === 'spire' ? mats.plasterTinted(0xf4f1ea) : crown === 'dome' ? mats.surface('rubble') : mats.surface('ashlar');
-  if (style === 'manor') return mats.surface(def.id % 4 ? 'rubble' : 'ashlar');
+  if (style === 'manor' && !def.flats?.limed) return mats.surface(def.id % 4 ? 'rubble' : 'ashlar');
   if (style === 'church') return mats.surface('ashlar');
   if (style === 'palace') return mats.surface(def.id % 3 ? 'ashlar' : 'rubble');
   return mats.plasterTinted(def.tint);
@@ -281,6 +281,45 @@ export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: reado
   parent.add(sheet(wall, gable, marks));
 }
 
+const PEAK = 0.36;
+/** Tejado a cuatro aguas sobre un rectángulo, o en punta sobre cualquier otra planta; `light`, el lucernario de la cumbre. */
+export function hippedRoof(parent: THREE.Object3D, mats: Materials, eaves: readonly Vec2[], y: number, age: 1 | 2 | 3, metal: boolean, light?: Vec2 & { r?: number }): void {
+  const n = eaves.length;
+  const c = { x: eaves.reduce((s, p) => s + p.x, 0) / n, z: eaves.reduce((s, p) => s + p.z, 0) / n };
+  const len = (i: number): number => Math.hypot(eaves[(i + 1) % n]!.x - eaves[i]!.x, eaves[(i + 1) % n]!.z - eaves[i]!.z);
+  // La cumbrera va a lo largo y se queda a medio ancho de cada testero.
+  const long = n === 4 && len(0) < len(1) ? 1 : 0;
+  const [wide, deep] = n === 4 ? [len(long), len(1 - long)] : [0, 0];
+  const [a, b] = [eaves[long]!, eaves[(long + 1) % n]!];
+  const keep = n === 4 ? (wide - deep) / 2 / wide : 0;
+  const ends = [-1, 1].map((s) => ({ x: c.x + (b.x - a.x) * keep * s, z: c.z + (b.z - a.z) * keep * s })) as [Vec2, Vec2];
+  const reach = n === 4 ? deep / 2 : Math.max(...eaves.map((p) => Math.hypot(p.x - c.x, p.z - c.z)));
+  const peak = y + 0.06 + reach * PEAK;
+  const position: number[] = [];
+  const uv: number[] = [];
+  eaves.forEach((p, i) => {
+    const q = eaves[(i + 1) % n]!;
+    const l = len(i);
+    const u = { x: (q.x - p.x) / l, z: (q.z - p.z) / l };
+    const near = (v: Vec2): Vec2 => (Math.hypot(ends[0].x - v.x, ends[0].z - v.z) < Math.hypot(ends[1].x - v.x, ends[1].z - v.z) ? ends[0] : ends[1]);
+    const face = [{ ...p, y: y + 0.06 }, { ...q, y: y + 0.06 }, { ...near(q), y: peak }, { ...near(p), y: peak }];
+    // El contorno corre de derecha a izquierda visto desde fuera, así que hacia el cielo se recorre al revés.
+    const up = Math.sign((q.z - p.z) * (c.x - p.x) - (q.x - p.x) * (c.z - p.z)) > 0;
+    for (const k of up ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
+      const v = face[k]!;
+      position.push(v.x, v.y, v.z);
+      uv.push((v.x - p.x) * u.x + (v.z - p.z) * u.z, (Math.abs((v.x - p.x) * u.z - (v.z - p.z) * u.x) || 0) * Math.hypot(1, PEAK));
+    }
+  });
+  parent.add(sheet(metal ? mats.solid(0x7a332b, 0.6, 0.2) : mats.surface(ROOFS[age - 1]!), position, uv));
+  if (!light) return;
+  const r = light.r ?? 3;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(r * 2, r * 0.75, r * 1.2), mats.solid(0xe9e8e2, 0.5));
+  box.position.set(light.x, peak - r * 0.2, light.z);
+  box.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+  parent.add(box);
+}
+
 // ------------------------------------------------------------------- fachadas
 
 interface Skin {
@@ -510,7 +549,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     quads.frame(inner.origin, inner.along, inner.out);
     for (let k = 0; k < n; k += 1) {
       const c = ((k + 0.5) * inner.len) / n;
-      const shop = rnd() < 0.6 && style !== 'townhall';
+      const shop = rnd() < (flats.fronts ? 1 : 0.6) && style !== 'townhall' && sells(flats, edge, c);
       const floor = under(c - 1.05, c + 1.05).high;
       if (base + 2.5 - floor < 1.8 || mine.some((l) => c + 1.2 > l.a && c - 1.2 < l.b)) continue;
       const seed = skin.life();
@@ -773,7 +812,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         const under = foot(c - room, c + room);
         const sill = under.high;
         const free = ceiling - sill;
-        if (k === portal || (flats.trade && rnd() < 0.15 && free > 2.6)) {
+        if (k === portal || (flats.trade && rnd() < 0.15 && free > 2.6 && !(flats.fronts && sells(flats, i, c)))) {
           if (k === portal) notePortal(def.id, i, frame, c);
           const half = style === 'palace' ? 0.95 : 0.62;
           const tall = Math.min(tallest, Math.max(1.95, free - 0.4));
@@ -783,7 +822,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           quads.box(skin.iron, c - 0.012, c + 0.012, sill + 0.1, sill + tall - 0.05, 0.04);
           continue;
         }
-        if (flats.trade && rnd() < 0.8 && free > 2.6) {
+        if (flats.trade && rnd() < (flats.fronts ? 1 : 0.8) && free > 2.6 && sells(flats, i, c)) {
           const lift = Math.min(0, free - 3.15);
           const top = sill + lift;
           // Comercio de toda la vida: escaparate de madera y rótulo.

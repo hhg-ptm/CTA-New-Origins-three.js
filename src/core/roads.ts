@@ -144,6 +144,51 @@ function hairpin({ nodes }: RoadNet, a: RoadNet['links'][number], b: RoadNet['li
   return ux * vx + uz * vz < -0.72 * Math.hypot(ux, uz) * Math.hypot(vx, vz);
 }
 
+/**
+ * Tramos que siguen a `from` para llegar a `to`, por donde cabe un autobús: sin horquillas y mejor por avenidas que por
+ * callejas. `null` si no se llega.
+ */
+export function pathFor(net: RoadNet, from: number, to: number): number[] | null {
+  const { out, length } = lanesOf(net);
+  const cost = new Map<number, number>([[from, 0]]);
+  const before = new Map<number, number>();
+  const heap: [number, number][] = [[0, from]];
+  const swap = (i: number, j: number): void => { [heap[i], heap[j]] = [heap[j]!, heap[i]!]; };
+  while (heap.length > 0) {
+    swap(0, heap.length - 1);
+    const [paid, link] = heap.pop()!;
+    for (let i = 0; ;) {
+      const least = [2 * i + 1, 2 * i + 2].reduce((m, c) => (c < heap.length && heap[c]![0] < heap[m]![0] ? c : m), i);
+      if (least === i) break;
+      swap(i, least);
+      i = least;
+    }
+    if (link === to) {
+      const path: number[] = [];
+      for (let at = to; at !== from; at = before.get(at)!) path.unshift(at);
+      return path;
+    }
+    if (paid > cost.get(link)!) continue;
+    const here = net.links[link]!;
+    for (const next of out[here.to]!) {
+      const l = net.links[next]!;
+      if (hairpin(net, here, l)) continue;
+      const sum = paid + length[next]! * ((l.speed ?? 5) <= 5 ? 2.5 : 1);
+      if (sum >= (cost.get(next) ?? Infinity)) continue;
+      cost.set(next, sum);
+      before.set(next, link);
+      heap.push([sum, next]);
+      for (let i = heap.length - 1; i > 0;) {
+        const up = (i - 1) >> 1;
+        if (heap[up]![0] <= heap[i]![0]) break;
+        swap(i, up);
+        i = up;
+      }
+    }
+  }
+  return null;
+}
+
 /** Recorrido de un coche: el tramo en el que está y los que vienen después. */
 export class Route {
   /** Tramos por delante; el primero es el actual. */
@@ -159,7 +204,7 @@ export class Route {
 
   private readonly lanes: Lanes;
   private readonly long: Float64Array;
-  private readonly plan: number[] | null;
+  private plan: number[] | null;
 
   /** `plan` son los tramos que siguen, por orden: el recorrido de una línea. Sin él, decide en cada cruce. */
   constructor(private readonly net: RoadNet, link: number, private readonly pick: () => number, plan?: readonly number[]) {
@@ -241,6 +286,18 @@ export class Route {
     if (!to) return;
     this.links.length = Math.min(this.links.length, this.length() - this.along < 9 ? 2 : 1);
     this.extend();
+  }
+
+  /** Deja lo que hacía y va a acabar al final de un tramo; el cruce que ya tiene encima no cambia. Devuelve los metros que le quedan, o `null` si no hay por dónde. */
+  divert(to: number): number | null {
+    const keep = this.links.slice(0, this.length() - this.along < 9 ? 2 : 1);
+    const path = pathFor(this.net, keep[keep.length - 1]!, to);
+    if (!path) return null;
+    this.links.length = keep.length;
+    this.plan = path;
+    const left = [...keep, ...path].reduce((n, l) => n + this.length(l), -this.along);
+    this.extend();
+    return left;
   }
 
   /** Tramos que tiene por delante y metros hasta donde empieza cada uno (negativos en el actual). */
