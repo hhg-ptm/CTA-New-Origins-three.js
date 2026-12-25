@@ -130,6 +130,16 @@ export const MUROS = [
 export const BOLARDOS = [
   { way: 44071109, side: 1, off: 0.35, from: [398, -1285.5], to: [410, -1277], every: 1.7, most: 10 },
 ];
+/**
+ * Suelos de goma de la explanada de Amapola, medidos en la foto aérea: centro, hacia dónde va el largo, ancho y largo en metros,
+ * color (0 ciruela, 1 azul) y el juego de encima. Qué juego es cada uno no se distingue desde el aire.
+ */
+export const GOMAS = [
+  { x: -1905.9, z: 652.9, to: [-53, 78], wide: 3.4, deep: 9.3, tint: 0, toy: 'swings', across: true },
+  { x: -1897, z: 653.5, to: [-48, 60], wide: 6.2, deep: 6.4, tint: 1, toy: 'playset' },
+  { x: -1879.5, z: 654.7, to: [-37, 48], wide: 3.7, deep: 5.6, tint: 1, toy: 'rocker' },
+  { x: -1868.4, z: 653.3, to: [-46, 64], wide: 4, deep: 7.7, tint: 0, toy: 'seesaw' },
+];
 /** Paneles de curva colgados de la valla de la Ronda de Fuente Rocha, mirando a la calzada. */
 export const PANELES = [
   { way: 524406167, side: -1, off: 0.05, at: [[883, -429], [881.9, -420.5], [883.5, -411]] },

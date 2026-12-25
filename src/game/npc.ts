@@ -182,7 +182,8 @@ export class NpcManager {
       if (!agent) agent = this.spawn(spawn.id, spawn.waypoints, spawn.floor ?? 0, spawn.speed, spawn.role);
       if (spawn.trade) agent.trade = spawn.trade;
       if (spawn.uniform !== undefined) agent.uniform = spawn.uniform;
-      agent.floor = spawn.floor ?? 0;
+      // La policía sube y baja escaleras: su planta es cosa suya.
+      if (agent.role !== 'police') agent.floor = spawn.floor ?? 0;
       agent.active = agent.away !== true;
     }
   }
@@ -212,6 +213,7 @@ export class NpcManager {
     a.goal = undefined;
     a.accident = false;
     a.away = false;
+    if (a.role === 'police') a.floor = 0;
   }
 
   /** Repone a todos los caídos (tras una detención o el hospital). */

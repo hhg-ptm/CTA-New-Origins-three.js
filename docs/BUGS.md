@@ -57,6 +57,8 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Coches de exposición de piedra | Los disparos no los dañaban. Ahora sí, es delito y se reparan al abrir la tienda | jugando |
 | Memoria del taller y de las ventas | Cada alerón o neón probado y cada coche vendido dejaban restos | jugando |
 | Volver a robar el mismo coche | Bajarse y subirse contaba como otro robo | código |
+| La policía no subía a las plantas altas | Arriba no te detenían. Ahora suben por la escalera | prueba y jugando |
+| Agentes subiendo y bajando sin parar | El repaso de la población los devolvía a la calle en cada fotograma | jugando |
 
 ### Leves
 
@@ -73,7 +75,6 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 
 | Fallo o límite | Importancia |
 |---|---|
-| La policía no sube a las plantas altas: arriba no te detienen | Media |
 | No se guarda la partida | Media |
 | El menú no se maneja con el teclado, solo con el ratón | Baja |
 | Con una tienda o el menú abiertos no funcionan F5 ni F12 | Baja |

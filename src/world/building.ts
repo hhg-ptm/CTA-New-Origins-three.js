@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LANDING_M, type Flight } from '../game/upstairs';
 import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from '../config';
 import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic } from '../render/merge';
@@ -392,6 +393,18 @@ export class Building {
       if (best === null || Math.abs(height - y) < Math.abs(best - y)) best = height;
     }
     return best;
+  }
+
+  /** Tramos de escalera en el mundo: el pie y la cabeza de cada uno, a un paso de los peldaños. */
+  flights(): Flight[] {
+    return this.stairs.map((s) => {
+      const [mx, mz] = [(s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2];
+      const [low, high] = s.climb === 'east' ? [{ x: s.x0 - LANDING_M, z: mz }, { x: s.x1 + LANDING_M, z: mz }]
+        : s.climb === 'west' ? [{ x: s.x1 + LANDING_M, z: mz }, { x: s.x0 - LANDING_M, z: mz }]
+          : [{ x: mx, z: s.z1 + LANDING_M }, { x: mx, z: s.z0 - LANDING_M }];
+      const y = this.baseY + s.level * FLOOR_M;
+      return { foot: { ...localToWorld(this.def, low.x, low.z), y }, head: { ...localToWorld(this.def, high.x, high.z), y: y + FLOOR_M } };
+    });
   }
 
   /** ¿Hay una escalera a menos de `margin` metros? */

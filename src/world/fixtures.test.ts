@@ -18,6 +18,10 @@ describe('mobiliario de acera', () => {
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(4.4, 5);
     expect(put('bump')).toHaveLength(0);
     expect(put('chevron')).toHaveLength(0);
+    expect(put('rubber')).toHaveLength(0);
+    // Los columpios se cruzan por el medio; al tobogán no se sube andando.
+    expect(put('swings')).toHaveLength(2);
+    expect(put('playset')).toHaveLength(2);
     expect(put('bollard')[0]!.top).toBeCloseTo(3.92, 5);
   });
 });

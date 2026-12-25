@@ -48,6 +48,7 @@ import { from } from './core/level';
 import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
 import { Manhunt, type Guise } from './game/manhunt';
 import { NpcManager, type NpcAgent } from './game/npc';
+import { Upstairs, type Storeys } from './game/upstairs';
 import { PoliceForce, type Suspect } from './game/police';
 import { Bubbles, type Speaker } from './game/bubbles';
 import { Crowd, type Presence } from './game/mind';
@@ -99,7 +100,7 @@ import {
 } from './game/weapons';
 import { Reticle } from './ui/reticle';
 import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
-import type { Building } from './world/building';
+import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
 import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind, isPolice } from './game/carModels';
@@ -701,6 +702,11 @@ function inShot({ x, y, z }: { x: number; y: number; z: number }): boolean {
   return shotAt.z < 1.02 && Math.abs(shotAt.x) < 1.35 && Math.abs(shotAt.y) < 1.45;
 }
 const shotAt = new THREE.Vector3();
+/** Desde dentro no se dibujan las plantas de arriba: quien anda por ellas parecería flotar. */
+function upAbove({ x, z, floor }: { x: number; z: number; floor: number }): boolean {
+  const house = floor > player.floor ? world.buildingAt(player.position.x, player.position.z) : null;
+  return house !== null && house === world.buildingAt(x, z);
+}
 
 // ------------------------------------------------------------ sistemas juego
 
@@ -1567,7 +1573,27 @@ const blackout = element('blackout');
 
 const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: false, alive: true };
 
+/** Edificios con escalera, tal como los ve la policía. */
+const storeys = new WeakMap<Building, Storeys>();
+function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
+  const house = world.buildingAt(x, z);
+  if (!house || house.def.floors < 2) return null;
+  let known = storeys.get(house);
+  if (!known) {
+    const { def } = house;
+    const corners = [[def.x0, def.z0], [def.x0 + def.w, def.z0], [def.x0, def.z0 + def.d], [def.x0 + def.w, def.z0 + def.d]].map(([u, v]) => localToWorld(def, u!, v!));
+    const [xs, zs] = [corners.map((p) => p.x), corners.map((p) => p.z)];
+    storeys.set(house, known = {
+      id: def.id, flights: house.flights(),
+      bounds: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) },
+      collide: (px, pz, r, floor) => !house.contains(px, pz) || house.collide(px, pz, r, floor),
+    });
+  }
+  return known;
+}
+
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
+  upstairs: new Upstairs(paths, storeysAt),
   // Desde dentro del coche, el propio coche no tapa.
   sees: (from, to) => clearView(from, to.x, to.z),
   open(a, b) {
@@ -2541,7 +2567,7 @@ function skipHours(): void {
 
 /** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
 function steal(): void {
-  if (creative.flying || dialogOpen() || downFor >= 0 || vehicle.occupied || ride || myBus || player.fallen) return;
+  if (creative.flying || dialogOpen() || downFor >= 0 || vehicle.occupied || ride || myBus || player.tied) return;
   const { x, z } = player.position;
   if (crowd.nab(presence)) {
     player.attack(0.4);
@@ -2620,7 +2646,7 @@ function rob(): void {
 }
 
 function interact(): void {
-  if (creative.flying || dialogOpen() || downFor >= 0 || ride || player.fallen || crowd.corners.card) return;
+  if (creative.flying || dialogOpen() || downFor >= 0 || ride || player.tied || crowd.corners.card) return;
   if (vehicle.occupied) {
     toggleVehicle();
     return;
@@ -2855,7 +2881,7 @@ function updateBreakIn(dt: number): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || ride || myBus || player.fallen || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || myBus || player.tied || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
   if (searching) stopSearch();
   const aim = aimDirection();
@@ -3495,7 +3521,7 @@ const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
   fly: takeOff,
-  jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !myBus && !player.fallen && downFor < 0) player.jump(); },
+  jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !myBus && !player.tied && downFor < 0) player.jump(strollWorld); },
   use: interact,
   rob: steal,
   greet() {
@@ -3696,7 +3722,7 @@ function updateJourney(dt: number): void {
 }
 
 function takeOff(): void {
-  if (!creative.on || vehicle.occupied || ride || myBus || player.fallen || downFor >= 0) return;
+  if (!creative.on || vehicle.occupied || ride || myBus || player.tied || downFor >= 0) return;
   if (creative.flying) land();
   else {
     stopPicking();
@@ -3823,7 +3849,7 @@ function step(dt: number, now: number): void {
   updatePhone(dt, able);
   updateCustody(dt);
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
-  const aiming = onFoot && able && !ride && !player.fallen && mouse.right && !dialogOpen();
+  const aiming = onFoot && able && !ride && !player.tied && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   steady = steadied(steady, dt, aiming, suspect.speed);
@@ -3943,7 +3969,7 @@ function step(dt: number, now: number): void {
   updateBreakIn(dt);
   gatherView.update([...crowd.parties, { balls: crowd.scenes.fruit }]);
   npcs.update(dt, crowdWorld, px, pz, moving);
-  if (onFoot && able && !ride && !player.fallen) {
+  if (onFoot && able && !ride && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
     player.position.x = body.x;
@@ -3980,7 +4006,7 @@ function step(dt: number, now: number): void {
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
   shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, spare(2), npcs.agents);
   if (paths.lazy) npcView.patience = arrivalFor >= 0 ? 14 : spare(3, 0);
-  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot, upAbove);
   dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
   bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
@@ -4087,7 +4113,7 @@ const dogNameOf = (a: NpcAgent): string => lifeOf(a.who ?? a.id).dog ?? 'su perr
 /** Qué se puede hacer aquí y con qué tecla. */
 function promptsAt(px: number, pz: number): Prompt[] {
   const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
-  if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.fallen || crowd.corners.card) return [];
+  if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.tied || crowd.corners.card) return [];
   if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];

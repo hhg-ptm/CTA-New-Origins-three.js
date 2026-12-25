@@ -563,8 +563,11 @@ export class NpcView {
   hidden = 0;
   private readonly alive = new Set<number>();
 
-  /** `seen`: ¿puede verse, él o su sombra, a quien está ahí? A los demás no se les mueve ni un hueso. */
-  sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion, seen?: (agent: NpcAgent) => boolean): void {
+  /**
+   * `seen`: ¿puede verse, él o su sombra, a quien está ahí? A los demás no se les mueve ni un hueso.
+   * `above`: ¿está en una planta que se ha quitado de la vista?
+   */
+  sync(agents: readonly NpcAgent[], dt: number, view?: THREE.Quaternion, seen?: (agent: NpcAgent) => boolean, above?: (agent: NpcAgent) => boolean): void {
     this.hidden = 0;
     this.alive.clear();
     for (const { id } of agents) this.alive.add(id);
@@ -598,7 +601,7 @@ export class NpcView {
         this.root.add(visual.root);
       }
 
-      const shown = agent.active && (!seen || agent.gun !== undefined || seen(agent));
+      const shown = agent.active && (!seen || agent.gun !== undefined || seen(agent)) && !(agent.floor > 0 && above?.(agent));
       if (shown !== (visual.root.parent !== null)) {
         if (shown) this.root.add(visual.root);
         else visual.root.removeFromParent();

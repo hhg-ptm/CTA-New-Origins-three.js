@@ -248,7 +248,7 @@ const corners = cornersOf(walk);
 const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
 const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
 
-/** Por donde pasa una marcha no hay farola, banco ni tronco en medio. */
+/** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
 const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
 
@@ -320,7 +320,7 @@ export const CACERES: ZoneDef = {
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
   walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
   fences: data.fences ?? [],
-  fixtures: data.fixtures ?? [],
+  fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l)),
   benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
   trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t)),

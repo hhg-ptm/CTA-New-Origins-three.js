@@ -5,7 +5,7 @@ import { mist } from '../render/mist';
 import type { Solid } from './structures';
 
 /** En el orden de `tools/mobiliario.mjs`. */
-export const FIXTURES = ['containers', 'postbox', 'fountain', 'bump', 'crossing', 'bollard', 'chevron'] as const;
+export const FIXTURES = ['containers', 'postbox', 'fountain', 'bump', 'crossing', 'bollard', 'chevron', 'playset', 'swings', 'seesaw', 'rocker', 'rubber'] as const;
 /** `[clase, x, z, rumbo en milésimas, ancho en centímetros]`. */
 export type FixtureDef = readonly number[];
 
@@ -51,6 +51,14 @@ function crossingFace(): THREE.MeshStandardMaterial {
   return sign;
 }
 
+/** Lo que se hunden las patas: en cuesta, si no, alguna quedaría en el aire. */
+const FOOTING_M = 0.4;
+/** Suelos de goma: ciruela y azul. En la cifra de las unidades del ancho va cuál. */
+const RUBBER = [0x6b4048, 0x3f5866, 0x9a4a3a] as const;
+const PLAY = [0xc24a35, 0xdca437, 0x3a74a6, 0x55904c] as const;
+/** Alto de la plataforma del tobogán. */
+const DECK_M = 1.15;
+
 let arrows: THREE.MeshStandardMaterial | null = null;
 /** Cara del panel de curva: galones blancos sobre azul oscuro. */
 function chevronFace(): THREE.MeshStandardMaterial {
@@ -81,7 +89,7 @@ function chevronFace(): THREE.MeshStandardMaterial {
 export function addFixtures(parent: THREE.Object3D, mats: Materials, front: THREE.Object3D, defs: readonly FixtureDef[], ground: (x: number, z: number) => number): Solid[] {
   const solids: Solid[] = [];
   const faces: THREE.Mesh[] = [];
-  for (const [code, x = 0, z = 0, turn = 0, wide = 0] of defs) {
+  for (const [code, x = 0, z = 0, turn = 0, wide = 0, deep = 0] of defs) {
     const kind = FIXTURES[code!];
     const angle = turn / 1000;
     const y = ground(x, z);
@@ -148,6 +156,78 @@ export function addFixtures(parent: THREE.Object3D, mats: Materials, front: THRE
       face.position.set(x + Math.sin(angle) * 0.016, y + 0.72, z + Math.cos(angle) * 0.016);
       face.rotation.y = angle;
       faces.push(face);
+    } else if (kind === 'playset') {
+      // Torre con tejadillo, escalera por detrás y tobogán por delante (+Z).
+      const pick = Math.abs(Math.round(x * 3 + z)) % 4;
+      const [main, second] = [mats.solid(PLAY[pick]!, 0.55), mats.solid(PLAY[(pick + 1) % 4]!, 0.55)];
+      const post = mats.solid(0x7d5a3c, 0.8);
+      const steel = mats.solid(0xb4babd, 0.35, 0.6);
+      const tower = -0.75;
+      for (const [u, v] of [[-0.52, -0.52], [0.52, -0.52], [-0.52, 0.52], [0.52, 0.52]] as const) put(new THREE.BoxGeometry(0.1, 2.35 + FOOTING_M, 0.1), post, u, 1.175 - FOOTING_M / 2, tower + v);
+      put(new THREE.BoxGeometry(1.12, 0.07, 1.12), post, 0, DECK_M, tower);
+      for (const s of [-1, 1]) {
+        put(new THREE.BoxGeometry(0.04, 0.55, 0.94), second, s * 0.52, DECK_M + 0.35, tower);
+        const roof = put(new THREE.BoxGeometry(0.86, 0.04, 1.35), main, s * 0.36, 2.52, tower);
+        roof.rotation.z = -s * 0.62;
+      }
+      for (let i = 0; i < 4; i += 1) put(new THREE.CylinderGeometry(0.022, 0.022, 0.62, 7).rotateZ(Math.PI / 2), steel, 0, 0.26 + i * 0.27, tower - 0.86 + i * 0.09);
+      for (const s of [-1, 1]) put(new THREE.CylinderGeometry(0.024, 0.024, 1.55, 7).rotateX(0.32), steel, s * 0.33, 0.78, tower - 0.7);
+      const run = 1.9;
+      const tilt = Math.atan2(DECK_M - 0.28, run);
+      const long = Math.hypot(DECK_M - 0.28, run);
+      put(new THREE.BoxGeometry(0.5, 0.035, long).rotateX(tilt), steel, 0, (DECK_M + 0.28) / 2 + 0.02, tower + 0.56 + run / 2);
+      for (const s of [-1, 1]) put(new THREE.BoxGeometry(0.04, 0.17, long).rotateX(tilt), main, s * 0.26, (DECK_M + 0.28) / 2 + 0.09, tower + 0.56 + run / 2);
+      put(new THREE.BoxGeometry(0.5, 0.035, 0.35), steel, 0, 0.29, tower + 0.56 + run + 0.16);
+      put(new THREE.BoxGeometry(0.06, 0.28 + FOOTING_M, 0.06), post, 0, 0.14 - FOOTING_M / 2, tower + 0.56 + run + 0.12);
+      const along = (off: number): [number, number] => [x + Math.sin(angle) * off, z + Math.cos(angle) * off];
+      solids.push({ poly: rectPolygon(...along(tower - 0.12), 1.15, 1.4, angle), top: y + 2.4 }, { poly: rectPolygon(...along(tower + 0.56 + run / 2), 0.56, run + 0.4, angle), top: y + 1 });
+    } else if (kind === 'swings') {
+      const steel = mats.solid(PLAY[(Math.abs(Math.round(x + z * 3)) + 2) % 4]!, 0.5, 0.2);
+      const chain = mats.solid(0x7f8588, 0.5, 0.6);
+      put(new THREE.CylinderGeometry(0.045, 0.045, 3.1, 9).rotateZ(Math.PI / 2), steel, 0, 2.15, 0);
+      for (const s of [-1, 1]) for (const v of [-1, 1]) put(new THREE.CylinderGeometry(0.04, 0.045, 2.25 + FOOTING_M, 8).rotateX(-v * 0.3), steel, s * 1.5, 1.075 - FOOTING_M * 0.478, v * (0.33 + FOOTING_M * 0.148));
+      for (const s of [-1, 1]) {
+        put(new THREE.BoxGeometry(0.46, 0.035, 0.19), mats.solid(0x222427, 0.85), s * 0.72, 0.48, 0);
+        for (const k of [-1, 1]) put(new THREE.BoxGeometry(0.016, 1.66, 0.016), chain, s * 0.72 + k * 0.21, 1.31, 0);
+      }
+      for (const s of [-1, 1]) solids.push({ poly: rectPolygon(x + Math.cos(angle) * s * 1.5, z - Math.sin(angle) * s * 1.5, 0.12, 0.8, angle), top: y + 2.2 });
+    } else if (kind === 'seesaw') {
+      const beam = mats.solid(PLAY[Math.abs(Math.round(x * 2 + z)) % 4]!, 0.5);
+      const dark = mats.solid(0x2b2d30, 0.8);
+      const lean = 0.17;
+      put(new THREE.CylinderGeometry(0.1, 0.16, 0.5, 9), dark, 0, 0.25, 0);
+      put(new THREE.BoxGeometry(0.12, 0.09, 2.5).rotateX(lean), beam, 0, 0.55, 0);
+      for (const s of [-1, 1]) {
+        const h = 0.55 - s * Math.sin(lean) * 1.08;
+        put(new THREE.BoxGeometry(0.28, 0.045, 0.32).rotateX(lean), dark, 0, h + 0.07, s * 1.08);
+        put(new THREE.CylinderGeometry(0.016, 0.016, 0.34, 6).rotateZ(Math.PI / 2), beam, 0, h + 0.31, s * 0.8);
+        put(new THREE.CylinderGeometry(0.018, 0.018, 0.3, 6), beam, 0, h + 0.16, s * 0.8);
+      }
+      solids.push({ poly: rectPolygon(x, z, 0.35, 2.5, angle), top: y + 0.75 });
+    } else if (kind === 'rocker') {
+      const [body, trim] = [0, 1].map((n) => mats.solid(PLAY[(Math.abs(Math.round(x * 5 + z)) + n * 2) % 4]!, 0.55));
+      const coil = mats.solid(0x3a3d40, 0.5, 0.5);
+      for (let i = 0; i < 5; i += 1) put(new THREE.TorusGeometry(0.1, 0.017, 5, 12).rotateX(Math.PI / 2), coil, 0, 0.05 + i * 0.065, 0);
+      // Un animalito de tablero recortado.
+      for (const s of [-1, 1]) {
+        put(new THREE.BoxGeometry(0.03, 0.3, 0.62), body!, s * 0.12, 0.53, 0);
+        put(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 12).rotateZ(Math.PI / 2), body!, s * 0.12, 0.78, 0.27);
+      }
+      put(new THREE.BoxGeometry(0.24, 0.05, 0.3), trim!, 0, 0.6, -0.08);
+      put(new THREE.CylinderGeometry(0.016, 0.016, 0.46, 7).rotateZ(Math.PI / 2), trim!, 0, 0.76, 0.2);
+      solids.push({ poly: rectPolygon(x, z, 0.36, 0.7, angle), top: y + 0.85 });
+    } else if (kind === 'rubber') {
+      const [across, along] = [wide / 100, deep / 100];
+      const mat = new THREE.BoxGeometry(across, 0.08, along, Math.ceil(across * 2), 1, Math.ceil(along * 2));
+      // Se amolda a la cuesta: plano, el terreno lo taparía a trozos.
+      const at = mat.getAttribute('position');
+      const [s, c] = [Math.sin(angle), Math.cos(angle)];
+      for (let i = 0; i < at.count; i += 1) {
+        const [u, v] = [at.getX(i), at.getZ(i)];
+        at.setY(i, at.getY(i) + ground(x + u * c + v * s, z - u * s + v * c) - y);
+      }
+      mat.computeVertexNormals();
+      put(mat, mats.solid(RUBBER[wide % 10]!, 0.95), 0, 0.01, 0).castShadow = false;
     } else if (kind === 'bump') {
       // Banda de goma: tacos negros y blancos, de bordillo a bordillo.
       const span = Math.max(3, wide / 100 - 0.6);
