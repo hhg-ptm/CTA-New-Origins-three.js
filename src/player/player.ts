@@ -335,6 +335,10 @@ export class Player {
   /** Lo hace agachado, a ras de suelo. */
   stooped = false;
   private stoop = 0;
+  /** Paso de baile en curso; andar lo corta. */
+  dancing: 'dance' | 'groove' | 'jump' | null = null;
+  private rhythm = 0;
+  private step: 'dance' | 'groove' | 'jump' = 'dance';
 
   private load: Carried | null = null;
   private hauling = false;
@@ -856,6 +860,19 @@ export class Player {
     }
   }
 
+  /** El cuerpo entero al compás, entrando y saliendo sin saltos. */
+  private poseDance(): void {
+    const { bones, drop } = gesturePose(this.step, this.time);
+    if (this.model) this.model.position.y -= drop * this.rhythm;
+    for (const [bone, turn] of Object.entries(bones)) {
+      const node = this.rig[bone as keyof typeof this.rig];
+      if (!node || !turn) continue;
+      const from = node.quaternion.clone();
+      this.poseRig(bone as keyof typeof this.rig, ...turn);
+      node.quaternion.slerpQuaternions(from, node.quaternion.clone(), this.rhythm);
+    }
+  }
+
   private poseWork(): void {
     const fiddle = Math.sin(this.time * 9) * 0.05 + Math.sin(this.time * 23) * 0.025;
     this.poseRig('TorsoPivot', -0.42);
@@ -1034,6 +1051,10 @@ export class Player {
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
     if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
+    if (moving || this.hasWeapon) this.dancing = null;
+    if (this.dancing) this.step = this.dancing;
+    this.rhythm = approach(this.rhythm, this.dancing ? 1 : 0, 6, frameDt);
+    if (this.rhythm > 0.02) this.poseDance();
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();
     else if (this.hauling) for (const [bone, turn] of Object.entries(gesturePose('haul', this.time).bones)) if (turn) this.poseRig(bone as keyof typeof this.rig, ...turn);

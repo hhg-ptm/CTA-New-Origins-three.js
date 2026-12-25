@@ -71,7 +71,7 @@ export interface CrowdHooks {
   /** La llamada acaba: la policía ya sabe lo ocurrido. */
   reported(incidents: readonly Incident[], from: NpcAgent): void;
   /** ¿Están en el mismo local? El mostrador no impide verse. */
-  indoors?(from: NpcAgent, x: number, z: number): boolean;
+  indoors?(from: Vec2, x: number, z: number): boolean;
   /** Un ladrón mete la mano en el bolsillo del jugador: devuelve lo que se lleva. */
   purse?(): number;
   /** Tirón consumado; `victim` es `null` si le ha tocado al jugador. */
@@ -435,6 +435,7 @@ export class Crowd {
 
   private readonly cornerHooks: CornerHooks = {
     mindOf: (who) => this.roles.get(who) ?? null,
+    roofed: (at, p = at) => this.hooks.indoors?.(at, p.x, p.z) === true,
     enrol: (who, at, p, afoot) => this.enrol(who, at, p, afoot),
     walk: (m, to, speed, step, near) => this.walk(m, to, speed, step, near),
     leave: (m) => {

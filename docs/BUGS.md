@@ -80,6 +80,8 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - Los bocadillos de quien se iba quedaban en la página (*código*).
 - `P` devolvía al inicio estando caído (*código*).
 
+- Desde la calle se podía intervenir en lo que pasaba dentro de un local, a través del muro (*juego*).
+
 ## Abiertos
 
 | Fallo o límite | Importancia |

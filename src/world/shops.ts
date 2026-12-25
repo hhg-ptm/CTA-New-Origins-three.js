@@ -93,8 +93,9 @@ export const lookOf = (def: Premises): ShopLook | null => (isShop(def.kind) ? de
 /** Borde oeste de la puerta de calle. */
 export const doorOf = (def: Premises): number => (isShop(def.kind) ? def.fit?.door ?? SHOP_PLAN[def.kind].door : 1);
 
-/** Lunas del escaparate: a cada lado de la puerta, donde quepan. */
+/** Lunas del escaparate: a cada lado de la puerta, donde quepan. Una discoteca no tiene. */
 export function shopWindows(def: Premises): { a: number; b: number }[] {
+  if (def.fit?.club) return [];
   const door = doorOf(def);
   return [{ a: 0.5, b: door - 0.55 }, { a: door + DOOR_WIDTH + 0.55, b: def.w - 0.5 }].filter(({ a, b }) => b - a > 0.8);
 }

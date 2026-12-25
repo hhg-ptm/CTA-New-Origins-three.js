@@ -67,7 +67,7 @@ const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'flourish', 'drum', 'statue', 'stall']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall']);
 
 /** Gestos con la vista en las manos. */
 const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);

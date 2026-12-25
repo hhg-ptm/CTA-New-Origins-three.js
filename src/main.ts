@@ -18,6 +18,7 @@ import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
 import { lightSigns } from './render/signs';
+import { ClubShow, onDanceFloor } from './render/clubShow';
 import { shineIndoors } from './render/windows';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
@@ -113,6 +114,7 @@ import { TalkCard } from './ui/talkCard';
 import { BREEDS, breedOf, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
+import { clockText, clubOpen } from './game/hours';
 import { Bindings, type Action } from './ui/bindings';
 import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
@@ -294,8 +296,11 @@ function moveLamps(x: number, z: number): void {
   for (const o of near) if (!lampLights.some((light) => light.position.equals(o.userData.bulb as THREE.Vector3))) spare.pop()?.position.copy(o.userData.bulb as THREE.Vector3);
 }
 /** Luz de interior: sigue al jugador dentro de un edificio. */
-const roomLight = new THREE.PointLight(0xffe3bd, 0, 11, 1);
+const ROOM_TONE = new THREE.Color(0xffe3bd);
+const roomLight = new THREE.PointLight(ROOM_TONE, 0, 11, 1);
 scene.add(roomLight);
+const clubShow = new ClubShow(world.zone.buildings, (x, z) => world.groundAt(x, z));
+scene.add(clubShow.root);
 let indoorBlend = 0;
 
 const AIR = new THREE.Color(0xc8d2ec);
@@ -371,6 +376,11 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
   ambient.intensity = 0.25 + cycle.night * 0.15 + indoorBlend * 0.75;
   roomLight.position.set(at.x, at.y + 2.15, at.z);
   roomLight.intensity = indoorBlend * (5 + cycle.night * 4);
+  // En una discoteca abierta mandan sus focos.
+  const here = indoors ? world.buildingAt(at.x, at.z)?.def ?? null : null;
+  clubShow.update(dt, at, here, (def) => clubOpen(def.fit?.club, cycle.hour), (def) => world.buildings.some((b) => b.def === def && !b.ghosted));
+  roomLight.color.lerp(clubShow.mood ?? ROOM_TONE, 1 - Math.exp(-5 * dt));
+  if (clubShow.mood) ambient.intensity = 0.4 + indoorBlend * 0.25;
   shadowClock += dt;
   if (shadowClock > 0.5) {
     shadowClock = 0;
@@ -1335,6 +1345,12 @@ function clearView(viewer: NpcAgent, x: number, z: number): boolean {
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
   return firstWallDistance(viewer.seat ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
+}
+
+/** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
+function clubAt(x: number, z: number): Building | null {
+  const b = world.buildingAt(x, z);
+  return b?.def.fit?.club ? b : null;
 }
 
 /** Lo que lleva encima el jugador y no es suyo: a quién se le ha quitado. */
@@ -2518,6 +2534,20 @@ function deliver(sale: CarOnSale, bay: Bay): void {
   shade.refresh();
 }
 
+/** En la pista de una discoteca abierta y con las manos libres. */
+function canDance(): boolean {
+  if (vehicle.occupied || player.floor !== 0 || arsenal.equippedId || dialogOpen()) return false;
+  const def = world.buildingAt(player.position.x, player.position.z)?.def;
+  return def?.fit?.club !== undefined && clubOpen(def.fit.club, cycle.hour) && onDanceFloor(def, player.position.x, player.position.z);
+}
+
+const STEPS = ['dance', 'groove', 'jump'] as const;
+/** Se pone a bailar o cambia de paso; andar lo deja. */
+function dance(): void {
+  player.dancing = STEPS[(player.dancing ? STEPS.indexOf(player.dancing) + 1 : 0) % STEPS.length]!;
+  crowd.corners.applaud(presence);
+}
+
 function openShop(shop: Building): void {
   const kind = shop.def.kind;
   if (!isShop(kind)) return;
@@ -2533,7 +2563,7 @@ function openShop(shop: Building): void {
     money: () => wallet.balance,
     tabs: kind === 'gunshop' ? [
       { title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
-    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[kind as 'store' | 'bar'].map(goodOffer) }],
+    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[shop.def.fit?.club ? 'club' : (kind as 'store' | 'bar')].map(goodOffer) }],
   });
 }
 
@@ -2672,6 +2702,10 @@ function interact(): void {
     return;
   }
   const house = world.lockedAt(px, pz, player.floor);
+  if (house?.def.fit?.club) {
+    notify(`Cerrado. Abre a las ${clockText(house.def.fit.club.hours[0])}.`);
+    return;
+  }
   if (house) {
     startPicking(house);
     return;
@@ -3559,7 +3593,8 @@ const PRESS: Partial<Record<Action, () => void>> = {
   },
   provoke() {
     if (downFor >= 0) return;
-    if (!vehicle.occupied) crowd.provoked(presence);
+    if (canDance()) dance();
+    else if (!vehicle.occupied) crowd.provoked(presence);
     else if (isPolice(vehicle.kind)) vehicle.beacons = !vehicle.beacons;
     else if (vehicle instanceof Bus && Math.abs(vehicle.speed) < 0.5) buses.toggleDoors(vehicle);
   },
@@ -3999,7 +4034,7 @@ function step(dt: number, now: number): void {
   updateHalls(dt);
   world.updateDoors(dt, vehicle.occupied || myBus ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
-  });
+  }, cycle.hour);
   settleFallen();
   if (watch.arrest) arrestPlayer();
   else if (watch.fine) ticketPlayer();
@@ -4025,10 +4060,14 @@ function step(dt: number, now: number): void {
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
   shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, spare(2), npcs.agents);
   if (paths.lazy) npcView.patience = arrivalFor >= 0 ? 14 : spare(3, 0);
-  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot, upAbove);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, (a) => inShot(a) && !clubAt(a.x, a.z)?.ghosted, upAbove);
   dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
-  bubbles.sync([...everyone, me], px, pz, player.floor, (id) => {
+  // Lo que se dice en una discoteca no se oye desde la calle, ni al revés.
+  if (player.dancing && !canDance()) player.dancing = null;
+  const clubHere = clubAt(px, pz);
+  const heard = everyone.filter((a) => !a.say || !a.active || clubAt(a.x, a.z) === clubHere);
+  bubbles.sync([...heard, me], px, pz, player.floor, (id) => {
     if (id < 0) headAt.copy(player.position).setY(player.position.y + 2);
     else if (!npcView.headPoint(id, headAt)) return null;
     headAt.project(activeCamera());
@@ -4148,12 +4187,16 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (searching) return [];
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const list: Prompt[] = [];
+  if (canDance()) list.push(key('provoke', player.dancing ? 'Cambiar de paso' : 'Bailar'));
   const bus = busAtHand(px, pz);
   const car = carAtHand(px, pz);
   const shop = world.shopAt(px, pz, player.floor);
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
-  else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
+  else if (world.lockedAt(px, pz, player.floor)) {
+    const { club } = world.lockedAt(px, pz, player.floor)!.def.fit ?? {};
+    list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
+  }
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
@@ -4163,7 +4206,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
   else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
-  else if (crowd.corners.prompt(presence)) return [key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
+  else if (crowd.corners.prompt(presence)) return [...list, key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
   else if (player.floor === 0 && dogs.within(px, pz, 1.7)) list.push(key('use', `Acariciar a ${dogNameOf(dogs.within(px, pz, 1.7)!)}`));
   const clerk = crowd.clerkAt(presence);
   if (clerk && crowd.tillLeft(clerk) < 1) list.push(key('rob', 'Atracar la caja', true));

@@ -6,6 +6,7 @@ import { FACULTY } from '../faculties';
 import { beforeDoor, facultyOf, TOTEMS } from './caceres-campus';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
+import { clubCorners } from './caceres-discotecas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
 import { FACADES, flatTint } from '../flats';
@@ -248,7 +249,7 @@ const COACHES: NonNullable<ZoneDef['coaches']> = ([
   [-200.4, 1123.4, -2.9], [-196.8, 1122.8, -2.9], [-193.2, 1122.2, -2.9], [-189.6, 1121.6, -2.9], [-219.2, 1113.6, -2.98],
 ] as const).map(([x, z, heading]) => ({ x, z, heading }));
 
-const corners = cornersOf(walk);
+const corners = [...cornersOf(walk), ...clubCorners(shops)];
 
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
 const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];

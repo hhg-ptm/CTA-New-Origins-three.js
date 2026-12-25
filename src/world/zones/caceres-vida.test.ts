@@ -58,7 +58,7 @@ describe('la vida de Cáceres', () => {
       }
       const site = new Site(def, 0, () => 0.5);
       def.cast.forEach((c, i) => { const s = site.slot(i); const at = s.front ?? s; check(`${def.id}: ${c.name}`, at.x, at.z); });
-      const heights = def.cast.map((_, i) => { const s = site.slot(i); return world.terrain.heightAt(s.x, s.z); });
+      const heights = def.cast.map((_, i) => { const s = site.slot(i); return world.groundAt(s.x, s.z); });
       if (Math.max(...heights) - Math.min(...heights) > 1) wrong.push(`${def.id}: demasiada cuesta`);
       for (const g of CACERES.gatherings) if (Math.hypot(g.x - def.x, g.z - def.z) < 4) wrong.push(`${def.id} encima de ${g.kind}`);
       // Los encargos llevan a sitios a los que se llega.
