@@ -27,11 +27,15 @@ const HELP = [
   ['Mapa', 'Ábrelo y haz clic en cualquier sitio, o elígelo en la lista, para marcar el destino. Escoge entre las rutas en coche y a pie: la verás en el minimapa y se rehace sola si te desvías.'],
   ['Móvil', 'Muévete con las flechas, Intro para entrar y Retroceso para volver, o usa el ratón. Puedes pedir un taxi, comprar coches y que te los dejen cerca, vestirte, comer, hacer fotos y llamar a quien se te haya presentado. Mientras lo miras no corres ni disparas.'],
   ['Tiendas', 'Entra y usa el mostrador. En la armería hay armas con licencia; en el ultramarinos y el bar, algo para recuperarte.'],
+  ['Puntería', 'Con un arma de fuego, la bala va a la parte del cuerpo que señalas. En la cabeza hace mucho más daño, pero es más difícil; en las piernas, tira al suelo y deja cojo.'],
   ['Robar', 'Por la espalda y sin arma, un bolsillo casi nunca se entera. Con un arma en la mano puedes atracar a alguien o vaciar la caja de un comercio, pero saltará la alarma.'],
   ['Ladrones', 'A veces dan un tirón a un vecino, o a ti. Si alcanzas al ladrón suelta el botín: devuélvelo saludando a su dueño y te lo agradecerá, o quédatelo.'],
   ['Policía', 'Un testigo tarda en llamar. Con una estrella te paran y te multan: quédate quieto. Con más, vienen a detenerte: puedes levantar las manos. Si los pierdes de vista, sal del círculo del minimapa o cámbiate de ropa o de coche sin que te vean. Tras algo grave queda una orden de busca unos minutos.'],
   ['Coches', 'Los aparcados tienen dueño. Si ve que se lo rozas, se lo tiroteas o te lo llevas, no se quedará quieto.'],
 ] as const;
+
+/** Flechas: columna y fila. */
+const STEPS: Record<string, readonly [number, number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
 
 /** Menú de pausa: controles que se pueden cambiar, opciones y ayuda. */
 export class PauseMenu {
@@ -75,6 +79,25 @@ export class PauseMenu {
       this.waiting = null;
       this.render();
     } else if (code === 'Escape') this.close();
+    else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') this.focused()?.click();
+    else if (code in STEPS) this.move(STEPS[code]!);
+  }
+
+  private focused(): HTMLElement | null {
+    const at = document.activeElement;
+    return at instanceof HTMLElement && this.root.contains(at) ? at : null;
+  }
+
+  /** Flechas: arriba y abajo recorren la columna; los lados pasan de la lista de páginas a su contenido. */
+  private move([dx, dy]: readonly [number, number]): void {
+    const at = this.focused();
+    const inPane = at !== null && this.pane.contains(at);
+    const list = (inPane ? dx >= 0 : dx > 0) ? this.pane : this.nav;
+    const stops = [...list.querySelectorAll<HTMLElement>('button, input')];
+    const i = at ? stops.indexOf(at) : -1;
+    const next = i < 0 ? stops.find((b) => b.classList.contains('on') && list === this.nav) ?? stops[0] : stops[Math.max(0, Math.min(stops.length - 1, i + dy))];
+    next?.focus();
+    next?.scrollIntoView({ block: 'nearest' });
   }
 
   private render(): void {
@@ -85,12 +108,17 @@ export class PauseMenu {
       this.message = '';
       this.render();
     };
+    const spots = (): HTMLElement[] => [...this.root.querySelectorAll<HTMLElement>('button, input')];
+    const held = this.focused();
+    const spot = held ? spots().indexOf(held) : -1;
     this.nav.replaceChildren(link('Continuar', false, () => this.close()), link('Controles', this.page === 'controles', go('controles')),
       link('Opciones', this.page === 'opciones', go('opciones')), link('Cómo se juega', this.page === 'ayuda', go('ayuda')),
       link('Modo creativo', this.page === 'creativo', go('creativo')));
+    // Al redibujar, el foco sigue en el mismo sitio de la lista.
     const scroll = this.pane.scrollTop;
     this.pane.replaceChildren(...(this.page === 'controles' ? this.controls() : this.page === 'opciones' ? this.options() : this.page === 'creativo' ? this.creative() : this.help()));
     this.pane.scrollTop = scroll;
+    if (spot >= 0) spots()[spot]?.focus({ preventScroll: true });
   }
 
   private controls(): HTMLElement[] {

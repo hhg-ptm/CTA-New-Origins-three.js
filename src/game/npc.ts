@@ -2,6 +2,7 @@ import { FLOOR_M } from '../config';
 import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import { apart, from } from '../core/level';
+import type { BodyPart } from '../core/ragdoll';
 import type { Trade } from '../world/zone';
 import type { Vehicle } from './vehicle';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
@@ -31,7 +32,7 @@ export interface NpcAgent {
   waypoints: Waypoint[];
   waypointIndex: number;
   /** Último impacto recibido: dirección del golpe, fuerza y número de orden. */
-  hit?: { dx: number; dz: number; force: number; count: number };
+  hit?: { dx: number; dz: number; force: number; count: number; part?: BodyPart };
   /** Segundos que le quedan en el suelo tras un golpe. */
   down: number;
   /** Vuelo tras un atropello: velocidad y altura sobre el suelo. */
@@ -109,6 +110,8 @@ export interface NpcAgent {
   temporary?: boolean;
   /** Luz del local en el que está, si se le ve tras un escaparate. */
   lit?: number;
+  /** Segundos que le quedan cojeando, por un tiro en la pierna. */
+  lame?: number;
   /** Segundos desde que cayó. */
   dead: number;
 }
@@ -128,6 +131,8 @@ export interface Traffic {
 
 /** Lo que dura el susto y el tiempo en volver a poblar tras una muerte. */
 const PANIC_S = 9;
+const LAME_S = 45;
+const LAME_PACE = 0.42;
 const REPLACE_S = 45;
 const FLEE_SPEED = 3.8;
 const DODGE_SPEED = 2.7;
@@ -210,6 +215,7 @@ export class NpcManager {
     a.waypointIndex = a.waypoints.length > 1 ? 1 : 0;
     a.hit = undefined;
     a.gun = undefined;
+    a.lame = 0;
     a.fling = undefined;
     a.pin = undefined;
     a.goal = undefined;
@@ -262,14 +268,19 @@ export class NpcManager {
   }
 
   /** Aplica daño a un NPC concreto; devuelve true si el golpe lo ha alcanzado. */
-  damageAgent(agent: NpcAgent, damage: number, dx = 0, dz = 0): boolean {
+  damageAgent(agent: NpcAgent, damage: number, dx = 0, dz = 0, part?: BodyPart): boolean {
     if (!agent.active || !agent.alive || damage <= 0) return false;
     agent.health = Math.max(0, agent.health - damage);
-    agent.hit = { dx, dz, force: Math.min(1, damage / 45), count: (agent.hit?.count ?? 0) + 1 };
+    agent.hit = { dx, dz, force: Math.min(1, damage / 45), count: (agent.hit?.count ?? 0) + 1, ...(part ? { part } : {}) };
     if (agent.health === 0) agent.alive = false;
     else {
       agent.behavior = 'flee';
       agent.panic = PANIC_S;
+      if (part === 'legs') {
+        // Se va al suelo y luego se aleja como puede.
+        agent.down = Math.max(agent.down, 3.6);
+        agent.lame = LAME_S;
+      }
     }
     return true;
   }
@@ -305,6 +316,7 @@ export class NpcManager {
       if (a.dead > REPLACE_S && far && hidden && !a.temporary) this.replace(a);
       return;
     }
+    if (a.lame) a.lame = Math.max(0, a.lame - dt);
     if (a.fling) return;
     if (a.down > 0) {
       a.down = Math.max(0, a.down - dt);
@@ -464,7 +476,7 @@ export class NpcManager {
     const dx = x - a.x;
     const dz = z - a.z;
     const dist = Math.hypot(dx, dz);
-    const step = Math.min(dist, length);
+    const step = Math.min(dist, a.lame ? length * LAME_PACE : length);
     if (step < 1e-6) return;
     let angle = Math.atan2(dx, dz);
     if (a.led && dist > 1.4) angle += this.giveWay(a, angle);

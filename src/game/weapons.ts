@@ -1,3 +1,4 @@
+import type { BodyPart } from '../core/ragdoll';
 import type { CollisionWorld } from '../player/player';
 import { Market, Wallet } from './economy';
 import type { Inventory, ItemDef } from './inventory';
@@ -431,6 +432,8 @@ export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistr
 // -------------------------------------------------------------------- combate
 
 export interface ShotOptions {
+  /** A quién se señala y en qué parte; a los demás se les da en el pecho. */
+  aimed?: { agent: NpcAgent; part: BodyPart } | undefined;
   ox: number;
   oz: number;
   dirX: number;
@@ -450,6 +453,7 @@ export interface ShotOptions {
 }
 
 export interface ShotPellet {
+  part: BodyPart;
   angle: number;
   dx: number;
   dz: number;
@@ -462,7 +466,19 @@ export interface ShotPellet {
   distance: number;
 }
 
+/** Daño según dónde acierta la bala. */
+export const PART_HARM: Record<BodyPart, number> = { head: 2.6, torso: 1, legs: 0.55 };
+/** Radio de la cabeza: lo que se desvíe más da en el hombro. */
+export const HEAD_R = 0.16;
+/** Cota a la que se apunta en cada parte de alguien de pie. */
+export const PART_Y: Record<BodyPart, number> = { head: 1.6, torso: 1.15, legs: 0.5 };
+
+/** Parte del cuerpo a esa altura, de 0 (los pies) a 1 (la coronilla). */
+export const partAt = (share: number): BodyPart => (share > 0.82 ? 'head' : share < 0.46 ? 'legs' : 'torso');
+
 export interface ShotOutcome {
+  /** Dónde ha dado a cada uno; la cabeza cuenta aunque otro perdigón dé más abajo. */
+  partByAgent: Map<NpcAgent, BodyPart>;
   pellets: ShotPellet[];
   damageByAgent: Map<NpcAgent, number>;
   hitCount: number;
@@ -534,6 +550,7 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
   const targetRadius = options.targetRadius ?? 0.3;
   const pellets: ShotPellet[] = [];
   const damageByAgent = new Map<NpcAgent, number>();
+  const partByAgent = new Map<NpcAgent, BodyPart>();
   let hitCount = 0;
 
   for (let i = 0; i < options.pellets; i += 1) {
@@ -556,6 +573,12 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
       }
     }
     const hitWall = hitAgent === null && bestT < options.range;
+    let part: BodyPart = 'torso';
+    if (hitAgent && options.aimed?.agent === hitAgent) {
+      // Un tiro desviado a la altura de la cabeza da en el hombro.
+      const off = Math.abs((hitAgent.x - options.ox) * dz - (hitAgent.z - options.oz) * dx);
+      part = options.aimed.part === 'head' && off > HEAD_R ? 'torso' : options.aimed.part;
+    }
     pellets.push({
       angle,
       dx,
@@ -564,16 +587,18 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
       endZ: options.oz + dz * bestT,
       endY: options.height?.(bestT),
       hitAgent,
+      part,
       hitWall,
       distance: bestT,
     });
     if (hitAgent) {
       hitCount += 1;
-      damageByAgent.set(hitAgent, (damageByAgent.get(hitAgent) ?? 0) + options.damage);
+      damageByAgent.set(hitAgent, (damageByAgent.get(hitAgent) ?? 0) + options.damage * PART_HARM[part]);
+      if (part === 'head' || !partByAgent.has(hitAgent)) partByAgent.set(hitAgent, part);
     }
   }
 
-  return { pellets, damageByAgent, hitCount };
+  return { pellets, damageByAgent, partByAgent, hitCount };
 }
 
 /** Objetivo cuerpo a cuerpo más cercano dentro del cono de golpe. */

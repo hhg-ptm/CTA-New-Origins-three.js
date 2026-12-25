@@ -221,6 +221,35 @@ describe('resolución de disparos y golpes', () => {
     expect(blocked.pellets[0]?.distance).toBeCloseTo(4, 2);
   });
 
+  it('el daño depende de la parte señalada, y un tiro desviado a la cabeza da en el hombro', () => {
+    const npcs = new NpcManager();
+    const who = npcs.spawn(1, [{ x: 5, z: 0 }]);
+    const shoot = (part: 'head' | 'torso' | 'legs', rng = 0.5): ReturnType<typeof resolveShot> => resolveShot({
+      ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0.05, pellets: 1, range: 18, damage: 20,
+      floor: 0, world: { collide: () => false }, agents: npcs.agents, rng: () => rng, aimed: { agent: who, part },
+    });
+    expect(shoot('head').damageByAgent.get(who)).toBeCloseTo(52);
+    expect(shoot('legs').damageByAgent.get(who)).toBeCloseTo(11);
+    expect(shoot('head', 0).partByAgent.get(who)).toBe('torso');
+    expect(shoot('head', 0).damageByAgent.get(who)).toBe(20);
+  });
+
+  it('un tiro en la pierna tira al suelo y deja cojo', () => {
+    const world = { collide: () => false, stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 0, groundAt: () => 0 };
+    const walked = (part?: 'legs'): number => {
+      const npcs = new NpcManager();
+      const a = npcs.spawn(1, [{ x: 0, z: 0 }]);
+      npcs.damageAgent(a, 10, 1, 0, part);
+      if (part) expect(a.down).toBeGreaterThan(2);
+      for (let i = 0; i < 80; i += 1) npcs.update(0.05, world);
+      const from = a.x;
+      a.goal = { x: 100, z: 0, speed: 2 };
+      for (let i = 0; i < 40; i += 1) npcs.update(0.05, world);
+      return a.x - from;
+    };
+    expect(walked('legs')).toBeLessThan(walked() * 0.5);
+  });
+
   it('la escopeta reparte perdigones y acumula el daño por NPC', () => {
     const npcs = new NpcManager();
     const close = npcs.spawn(1, [{ x: 1.2, z: 0 }]);

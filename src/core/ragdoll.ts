@@ -1,0 +1,315 @@
+import * as THREE from 'three';
+
+/** Hueso del esqueleto de `person.glb` con su giro de reposo. */
+export interface RigBone {
+  node: THREE.Object3D;
+  rest: THREE.Quaternion;
+}
+export type Rig = ReadonlyMap<string, RigBone>;
+
+/** Parte del cuerpo que recibe un golpe. */
+export type BodyPart = 'head' | 'torso' | 'legs';
+
+/** Suelo y paredes con los que tropieza. */
+export interface Footing3 {
+  ground(x: number, z: number): number;
+  blocked?(x: number, z: number, y: number): boolean;
+}
+
+const [HIP_L, HIP_R, KNEE_L, KNEE_R, FOOT_L, FOOT_R, ARM_L, ARM_R, ELBOW_L, ELBOW_R, HAND_L, HAND_R, HEAD] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+/** Hueso del que sale cada punto y a qué distancia de él, a lo largo. */
+const POINTS: readonly (readonly [bone: string, along: number])[] = [
+  ['LegLeft', 0], ['LegRight', 0], ['KneeLeft', 0], ['KneeRight', 0], ['FootLeft', 0], ['FootRight', 0],
+  ['ArmLeft', 0], ['ArmRight', 0], ['ElbowLeft', 0], ['ElbowRight', 0], ['ElbowLeft', 0.25], ['ElbowRight', 0.25], ['HeadPivot', 0.15],
+];
+/** Grosor del cuerpo en cada punto: a esa altura descansa sobre el suelo. */
+const THICK = [0.11, 0.11, 0.065, 0.065, 0.06, 0.06, 0.1, 0.1, 0.05, 0.05, 0.045, 0.045, 0.12] as const;
+/** Los que se miran contra las paredes. */
+const TOUCHY = [HEAD, HAND_L, HAND_R, FOOT_L, FOOT_R, ARM_L, ARM_R] as const;
+/** Miembros: hueso, punto del que sale y punto al que apunta. */
+const LIMBS: readonly (readonly [bone: string, from: number, to: number])[] = [
+  ['LegLeft', HIP_L, KNEE_L], ['LegRight', HIP_R, KNEE_R], ['KneeLeft', KNEE_L, FOOT_L], ['KneeRight', KNEE_R, FOOT_R],
+  ['ArmLeft', ARM_L, ELBOW_L], ['ArmRight', ARM_R, ELBOW_R], ['ElbowLeft', ELBOW_L, HAND_L], ['ElbowRight', ELBOW_R, HAND_R],
+];
+
+/** Altura de la cadera en reposo y del cuello sobre los hombros. */
+const HIP_Y = 0.87;
+const NECK_Y = 0.085;
+/** Hombros a caderas, en vertical, en reposo. */
+const TRUNK_Y = 0.465;
+const STEP = 1 / 90;
+const ROUNDS = 6;
+/** Lo que se deja separar la cadera de donde el juego cree que está la persona. */
+const SLACK = 0.25;
+
+const [A, B, C, D, X, Y, Z] = Array.from({ length: 7 }, () => new THREE.Vector3()) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+const M = new THREE.Matrix4();
+const [Q, P, W] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
+const SLUMP = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.5, 0, 0));
+
+type Link = readonly [a: number, b: number, length: number, kind: 'fixed' | 'atLeast'];
+
+/**
+ * Cuerpo que cae por su peso: trece puntos unidos por distancias (Verlet) de los
+ * que salen los giros de los huesos. Rodillas y codos solo doblan hacia su lado.
+ */
+export class Ragdoll {
+  readonly points: THREE.Vector3[];
+  private readonly before: THREE.Vector3[];
+  private readonly links: Link[] = [];
+  private readonly floor = new Float64Array(POINTS.length);
+  /** Giro de cada miembro en el mundo: sigue al punto sin torcerse de golpe. */
+  private readonly turns = new Map<string, THREE.Quaternion>();
+  private readonly scale: number;
+  private age = 0;
+  private left = 0;
+  private still = 0;
+  private asleep = false;
+
+  /** Empieza en la postura que tenga el cuerpo, con la velocidad dada. */
+  constructor(private readonly body: THREE.Object3D, private readonly rig: Rig, velocity: THREE.Vector3) {
+    body.updateWorldMatrix(true, true);
+    this.scale = body.getWorldScale(A).y;
+    this.points = POINTS.map(([bone, along]) => {
+      const node = rig.get(bone)!.node;
+      return node.localToWorld(new THREE.Vector3(0, along, 0));
+    });
+    this.before = this.points.map((p) => p.clone().addScaledVector(velocity, -STEP));
+    for (const [bone] of [...LIMBS, ['HeadPivot'] as const]) this.turns.set(bone, rig.get(bone)!.node.getWorldQuaternion(new THREE.Quaternion()));
+
+    const s = this.scale;
+    const w = body.getWorldScale(A).x;
+    const [hip, shoulder] = [0.19 * w, 0.344 * w];
+    const side = Math.hypot((shoulder - hip) / 2, TRUNK_Y * s);
+    const across = Math.hypot((shoulder + hip) / 2, TRUNK_Y * s);
+    const link = (a: number, b: number, length: number, kind: Link[3] = 'fixed'): void => void this.links.push([a, b, length, kind]);
+    link(HIP_L, HIP_R, hip);
+    link(ARM_L, ARM_R, shoulder);
+    link(HIP_L, ARM_L, side);
+    link(HIP_R, ARM_R, side);
+    link(HIP_L, ARM_R, across);
+    link(HIP_R, ARM_L, across);
+    const nape = Math.hypot(shoulder / 2, (NECK_Y + 0.15) * s);
+    link(HEAD, ARM_L, nape);
+    link(HEAD, ARM_R, nape);
+    // La cabeza cabecea, pero no se hunde en el pecho.
+    for (const h of [HIP_L, HIP_R]) link(HEAD, h, (TRUNK_Y + 0.17) * s, 'atLeast');
+    for (const [, from, to] of LIMBS) link(from, to, this.points[from]!.distanceTo(this.points[to]!));
+    for (const [root, tip] of [[HIP_L, FOOT_L], [HIP_R, FOOT_R]] as const) link(root, tip, 0.54 * s, 'atLeast');
+    for (const [root, tip] of [[ARM_L, HAND_L], [ARM_R, HAND_R]] as const) link(root, tip, 0.2 * s, 'atLeast');
+    link(KNEE_L, KNEE_R, 0.15 * w, 'atLeast');
+    link(FOOT_L, FOOT_R, 0.13 * w, 'atLeast');
+    // Muslos y brazos no se meten en el tronco.
+    for (const k of [KNEE_L, KNEE_R]) for (const a of [ARM_L, ARM_R]) link(k, a, 0.4 * s, 'atLeast');
+    for (const e of [ELBOW_L, ELBOW_R, HAND_L, HAND_R]) for (const h of [HIP_L, HIP_R]) link(e, h, 0.15 * s, 'atLeast');
+  }
+
+  get resting(): boolean {
+    return this.asleep;
+  }
+
+  /** Golpe en una parte del cuerpo, en metros por segundo. */
+  push(part: BodyPart, x: number, y: number, z: number): void {
+    const hit = part === 'head' ? [HEAD] : part === 'torso' ? [ARM_L, ARM_R] : [KNEE_L, KNEE_R, FOOT_L, FOOT_R];
+    for (const i of hit) this.before[i]!.addScaledVector(A.set(x, y, z), -STEP);
+    this.asleep = false;
+    this.still = 0;
+  }
+
+  /** Avanza; `x`, `z` es donde el juego tiene a la persona, y `held` si aún la lleva el golpe. */
+  update(dt: number, x: number, z: number, held: boolean, world: Footing3): void {
+    if (this.asleep && !held) return;
+    this.age += dt;
+    this.left = Math.min(this.left + dt, STEP * 6);
+    const { points, before, floor } = this;
+    // El suelo se consulta una vez por fotograma: en un paso no se mueve casi nada.
+    points.forEach((p, i) => { floor[i] = world.ground(p.x, p.z) + THICK[i]! * this.scale; });
+    let fastest = 0;
+    while (this.left >= STEP) {
+      this.left -= STEP;
+      for (let i = 0; i < points.length; i += 1) {
+        const p = points[i]!;
+        const b = before[i]!;
+        const low = p.y <= floor[i]! + 0.012;
+        A.subVectors(p, b).multiplyScalar(0.995);
+        // Rozando el suelo se frena enseguida.
+        if (low) A.multiplyScalar(held ? 0.97 : 0.86);
+        fastest = Math.max(fastest, A.length() / STEP);
+        b.copy(p);
+        p.add(A);
+        p.y -= 9.8 * STEP * STEP;
+      }
+      this.follow(x, z, held);
+      for (let k = 0; k < ROUNDS; k += 1) {
+        for (const l of this.links) this.solve(l);
+        this.hinges();
+        for (let i = 0; i < points.length; i += 1) if (points[i]!.y < floor[i]!) points[i]!.y = floor[i]!;
+      }
+    }
+    if (world.blocked) {
+      for (const i of TOUCHY) {
+        const p = points[i]!;
+        const hip = points[HIP_L]!;
+        if (!world.blocked(p.x, p.z, p.y)) continue;
+        // Contra una pared el miembro se queda del lado del cuerpo.
+        p.x += (hip.x - p.x) * 0.25;
+        p.z += (hip.z - p.z) * 0.25;
+        before[i]!.set(p.x, before[i]!.y, p.z);
+      }
+    }
+    this.still = !held && fastest < 0.22 ? this.still + dt : 0;
+    if (this.still > 0.35 || (!held && this.age > 7)) this.asleep = true;
+    this.pose(dt);
+  }
+
+  /** Cómo ha quedado: hacia dónde cae la cabeza y si está boca abajo. */
+  lying(): { x: number; z: number; prone: boolean } {
+    this.trunk(HIP_L, HIP_R);
+    return { x: Y.x, z: Y.z, prone: Z.y > 0 };
+  }
+
+  /** Arrastra el cuerpo entero hacia donde lo lleva el juego, sin darle velocidad. */
+  private follow(x: number, z: number, held: boolean): void {
+    const [l, r] = [this.points[HIP_L]!, this.points[HIP_R]!];
+    let dx = x - (l.x + r.x) / 2;
+    let dz = z - (l.z + r.z) / 2;
+    const far = Math.hypot(dx, dz);
+    const slack = held ? 0.02 : SLACK;
+    if (far <= slack) return;
+    const pull = ((far - slack) / far) * 0.2;
+    dx *= pull;
+    dz *= pull;
+    for (const list of [this.points, this.before]) for (const p of list) {
+      p.x += dx;
+      p.z += dz;
+    }
+  }
+
+  private solve([a, b, length, kind]: Link): void {
+    const [p, q] = [this.points[a]!, this.points[b]!];
+    A.subVectors(q, p);
+    const d = A.length() || 1e-6;
+    if (kind === 'atLeast' && d >= length) return;
+    A.multiplyScalar(((d - length) / d) * 0.5);
+    p.add(A);
+    q.sub(A);
+  }
+
+  /** Ejes del tronco en X (derecha), Y (arriba) y Z (espalda), con el ancho de dos puntos. */
+  private trunk(left: number, right: number): void {
+    const p = this.points;
+    Y.addVectors(p[ARM_L]!, p[ARM_R]!).sub(p[HIP_L]!).sub(p[HIP_R]!).normalize();
+    X.subVectors(p[right]!, p[left]!);
+    X.addScaledVector(Y, -X.dot(Y)).normalize();
+    Z.crossVectors(X, Y);
+  }
+
+  /** Rodillas hacia delante, codos hacia atrás y muslos que no se van a la espalda. */
+  private hinges(): void {
+    this.trunk(HIP_L, HIP_R);
+    const front = C.copy(Z).negate();
+    this.hinge(HIP_L, KNEE_L, FOOT_L, front, 1);
+    this.hinge(HIP_R, KNEE_R, FOOT_R, front, 1);
+    this.hinge(ARM_L, ELBOW_L, HAND_L, front, -0.35);
+    this.hinge(ARM_R, ELBOW_R, HAND_R, front, -0.35);
+    for (const [h, k] of [[HIP_L, KNEE_L], [HIP_R, KNEE_R]] as const) {
+      const behind = A.subVectors(this.points[k]!, this.points[h]!).dot(front) + 0.13 * this.scale;
+      if (behind < 0) {
+        this.points[k]!.addScaledVector(front, -behind * 0.5);
+        this.points[h]!.addScaledVector(front, behind * 0.5);
+      }
+    }
+  }
+
+  private hinge(root: number, joint: number, tip: number, front: THREE.Vector3, way: number): void {
+    const [a, j, b] = [this.points[root]!, this.points[joint]!, this.points[tip]!];
+    B.subVectors(b, a);
+    const long = B.lengthSq();
+    if (long < 1e-6) return;
+    // Lado hacia el que debe quedar la articulación, a escuadra con el miembro.
+    D.copy(front).addScaledVector(B, -front.dot(B) / long);
+    if (D.lengthSq() < 0.05) return;
+    D.normalize().multiplyScalar(Math.sign(way));
+    const off = A.subVectors(j, a).dot(D);
+    if (off >= 0) return;
+    const fix = -off * Math.abs(way);
+    j.addScaledVector(D, fix * 0.5);
+    a.addScaledVector(D, -fix * 0.25);
+    b.addScaledVector(D, -fix * 0.25);
+  }
+
+  /** Pasa los puntos a giros de huesos. */
+  private pose(dt: number): void {
+    const { body, rig, points: p } = this;
+    // Los primeros instantes se funden con la postura que traía.
+    const ease = Math.min(1, 0.25 + this.age / 0.12);
+    const root = body.parent!;
+    root.updateWorldMatrix(true, false);
+    root.getWorldQuaternion(P).invert();
+    this.trunk(HIP_L, HIP_R);
+    W.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+    body.quaternion.slerp(Q.copy(P).multiply(W), ease);
+    // La cadera va donde sus dos puntos.
+    A.addVectors(p[HIP_L]!, p[HIP_R]!).multiplyScalar(0.5).addScaledVector(Y, -HIP_Y * this.scale);
+    body.position.lerp(root.worldToLocal(A), ease);
+
+    const hips = rig.get('Hips')!;
+    hips.node.quaternion.slerp(hips.rest, ease);
+    this.trunk(ARM_L, ARM_R);
+    const chest = rig.get('TorsoPivot')!.node;
+    Q.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+    chest.quaternion.slerp(W.invert().multiply(Q), ease);
+    body.updateWorldMatrix(false, true);
+
+    for (const [bone, from, to] of LIMBS) this.aim(bone, A.subVectors(p[to]!, p[from]!));
+    // La cabeza mira con el pecho, no por su cuenta.
+    chest.getWorldQuaternion(Q);
+    this.turns.get('HeadPivot')!.slerp(Q, 1 - Math.exp(-6 * dt));
+    B.addVectors(p[ARM_L]!, p[ARM_R]!).multiplyScalar(0.5).addScaledVector(Y, NECK_Y * this.scale);
+    this.aim('HeadPivot', A.subVectors(p[HEAD]!, B));
+    for (const foot of ['FootLeft', 'FootRight']) {
+      const { node, rest } = rig.get(foot)!;
+      node.quaternion.slerp(Q.copy(rest).multiply(SLUMP), 1 - Math.exp(-5 * dt));
+    }
+  }
+
+  /** Orienta un hueso a lo largo de `to`, girando lo justo desde donde estaba. */
+  private aim(bone: string, to: THREE.Vector3): void {
+    const turn = this.turns.get(bone)!;
+    const node = this.rig.get(bone)!.node;
+    B.set(0, 1, 0).applyQuaternion(turn);
+    turn.premultiply(Q.setFromUnitVectors(B, to.normalize())).normalize();
+    node.parent!.getWorldQuaternion(P).invert();
+    node.quaternion.copy(P).multiply(turn);
+    node.updateWorldMatrix(false, false);
+  }
+}
+
+/** Postura congelada de la que se parte al levantarse. */
+export class Lying {
+  private readonly turns: [THREE.Object3D, THREE.Quaternion][];
+  private readonly at: THREE.Vector3;
+
+  constructor(private readonly body: THREE.Object3D, rig: Rig) {
+    this.turns = [body, ...[...rig.values()].map((b) => b.node)].map((node) => [node, node.quaternion.clone()]);
+    this.at = body.position.clone();
+  }
+
+  /** Mezcla la postura ya puesta con la del suelo; `weight` 1 es tal como quedó. */
+  blend(weight: number): void {
+    if (weight <= 0) return;
+    for (const [node, from] of this.turns) node.quaternion.slerp(from, weight);
+    this.body.position.lerp(this.at, weight);
+  }
+
+  /** El grupo gira para encarar la nueva dirección: el cuerpo se queda donde estaba. */
+  turned(by: number): this {
+    const spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -by);
+    this.turns[0]![1].premultiply(spin);
+    this.at.applyQuaternion(spin);
+    return this;
+  }
+}
+
+/** Metros que hay que echar atrás el cuerpo al tumbarse para que la cadera quede donde está la persona. */
+export const hipShift = (lean: number): number => Math.sin(lean) * HIP_Y;

@@ -412,6 +412,14 @@ ortográfica) ya no existe.
   opciones y ayuda. `F3` enseña el rendimiento.
 - El bar y el ultramarinos venden comida que cura; en el bar se puede invitar a una ronda.
 
+### Caídas y puntería
+
+- Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
+  `src/core/ragdoll.ts`, sin librería de física. Rodillas y codos solo doblan hacia su lado, y se levanta desde como haya quedado, boca arriba o
+  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
+- Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (daño × 2,6, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
+  45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
+
 ### Tiendas, taller y concesionario
 
 - Cáceres tiene 65 locales en los que se entra, de hasta unos 140 m², cada uno con su medida, distribución, fachada, colores y saludo
@@ -721,7 +729,9 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 **Discotecas, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en las tres. GPU: Niza 3,05; Penumbra 2,48; La Luciérnaga 8,93 en una sola pasada.
 
-554 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Cuerpos sueltos, 25-dic**, a 1920 × 1080 en la Plaza Mayor: con 12 cayendo a la vez, 16,7 ms de mediana y 3,1 ms de lógica, como sin ninguno.
+
+561 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -741,8 +751,8 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
 - Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- Los atropellados giran como un bloque; no hay física de cuerpo articulado.
-- Se dispara a la altura del pecho de quien está bajo el cursor. No se puede elegir apuntar a la cabeza o a las piernas.
+- Los cuerpos que caen no chocan entre sí ni con los coches, y el tronco no se dobla por la cintura.
+- La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
 - Solo hay una persona por casa. Quien duerme lo hace encima de la colcha y con la ropa puesta.
