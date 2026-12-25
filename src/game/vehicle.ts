@@ -3,6 +3,8 @@ import { CarDoors } from '../render/carDoor';
 import { LiteCar } from '../render/liteCar';
 import { applyVinyl, noLivery, withLivery, type Livery } from '../render/livery';
 import { mist } from '../render/mist';
+import { apart, from, STOREY_M } from '../core/level';
+import { boardPose, type Pose } from '../core/ride';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
 import { bulkOf, CAR_MODELS, type CarBulk, type CarKind, type CarModel } from './carModels';
@@ -38,12 +40,44 @@ export function steerLimit(speed: number, grip = 1, base = WHEELBASE): number {
 }
 
 /** Cajas de la carrocería y de la cabina, para saber a qué parte se apunta. */
-const hullOf = ({ lift, cabin }: CarModel, { nose, half }: CarBulk): readonly THREE.Box3[] => (nose > 4 ? [
-  new THREE.Box3(new THREE.Vector3(-half, 0.25, -nose), new THREE.Vector3(half, cabin.top, nose)),
+const hullOf = ({ lift, cabin, bike }: CarModel, { nose, half }: CarBulk): readonly THREE.Box3[] => (nose > 4 || bike ? [
+  new THREE.Box3(new THREE.Vector3(-half, bike ? 0.05 : 0.25, -nose), new THREE.Vector3(half, cabin.top, nose)),
 ] : [
   new THREE.Box3(new THREE.Vector3(-0.84, 0.08, -2), new THREE.Vector3(0.84, 0.92 + lift, 2)),
   new THREE.Box3(new THREE.Vector3(-cabin.half, 0.92 + lift, cabin.back), new THREE.Vector3(cabin.half, cabin.top, cabin.front)),
 ]);
+
+const signs = new Map<string, THREE.Texture>();
+/** Cartel del techo, con luz propia para que se lea de noche. */
+function roofSign(text: string, top: number): THREE.Object3D {
+  let map = signs.get(text);
+  if (!map) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 40;
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = '#f4f0dc';
+    g.fillRect(0, 0, 128, 40);
+    g.fillStyle = '#2c9a4a';
+    g.fillRect(104, 6, 18, 28);
+    g.fillStyle = '#17181a';
+    g.font = '700 32px system-ui, sans-serif';
+    g.textBaseline = 'middle';
+    g.fillText(text, 10, 22, 88);
+    map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    signs.set(text, map);
+  }
+  const face = new THREE.MeshStandardMaterial({ map, roughness: 0.4, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.35 });
+  const edge = new THREE.MeshStandardMaterial({ color: 0xe8e4d0, roughness: 0.5 });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.13, 0.12), [edge, edge, edge, edge, face, face]);
+  box.position.set(0, top + 0.075, -0.25);
+  box.castShadow = true;
+  // Ni se abolla ni se recorta con las puertas.
+  box.userData.lite = true;
+  box.raycast = () => {};
+  return box;
+}
 
 let glowMap: THREE.Texture | null = null;
 /** Mancha de luz que se difumina hacia los bordes. */
@@ -69,7 +103,7 @@ export const FUSE_S = 6;
 export const BLAST_M = 6;
 /** Por delante de aquí está el motor. */
 const ENGINE_Z = 0.85;
-const TYRES = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR'] as const;
+const TYRES = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR', 'WheelF', 'WheelR'] as const;
 /** Metros que baja la llanta con la rueda pinchada. */
 const FLAT_M = 0.055;
 
@@ -123,7 +157,7 @@ export class Vehicle {
   private flicker = 0;
   private readonly beaconMats: (THREE.MeshStandardMaterial | undefined)[] = [];
   private indicator: THREE.MeshStandardMaterial | null = null;
-  private steering: THREE.Object3D | null = null;
+  protected steering: THREE.Object3D | null = null;
   private lite: LiteCar | null = null;
   private doors: CarDoors | null = null;
   /** Alguien se está subiendo: que nadie más lo coja. */
@@ -136,7 +170,7 @@ export class Vehicle {
   private under: THREE.Mesh | null = null;
   /** Preparación del taller; sin ella va de serie. */
   tuning: Tuning | null = null;
-  private readonly wheels: THREE.Object3D[] = [];
+  protected readonly wheels: THREE.Object3D[] = [];
 
   constructor(at = { x: 12.425, z: -0.5, heading: 0 }, readonly kind: CarKind = 'compact-car') {
     this.model = CAR_MODELS[kind];
@@ -182,7 +216,7 @@ export class Vehicle {
       node.material = material;
       const glass = original.name === 'Glass';
       // Para la sombra bastan la chapa, los bajos y los neumáticos: el resto cae dentro de su silueta.
-      node.castShadow = original.name === 'Paint' || original.name === 'Tyre' || (original.name === 'Gap' && !/^Wheel/.test(node.parent?.name ?? ''));
+      node.castShadow = original.name === 'Paint' || original.name === 'Tyre' || original.name === 'Engine' || original.name === 'Contrast' || original.name === 'Leather' || (original.name === 'Gap' && !/^Wheel/.test(node.parent?.name ?? ''));
       node.receiveShadow = !glass;
     });
     for (const name of TYRES) {
@@ -198,9 +232,12 @@ export class Vehicle {
     }
     model.add(this.body);
     this.lite = new LiteCar(this.body, this.wheels, new THREE.Color(paint), own.get('Glass') ?? null, livery);
-    this.doors = new CarDoors(this.body, this.model);
-    for (const material of own.values()) this.doors.cut(material);
-    this.lite.cut(this.doors);
+    if (!this.model.bike) {
+      this.doors = new CarDoors(this.body, this.model);
+      for (const material of own.values()) this.doors.cut(material);
+      this.lite.cut(this.doors);
+    }
+    if (this.model.sign) this.body.add(roofSign(this.model.sign, this.model.cabin.top));
     this.root.add(model);
     if (this.tuning) this.tune(this.tuning);
   }
@@ -271,11 +308,10 @@ export class Vehicle {
   private fitWing(level: number, paint: THREE.Material): void {
     this.drop(this.wing);
     this.wing = null;
-    if (level === 0) return;
-    const { cabin, lift } = this.model;
+    if (level === 0 || this.model.bike) return;
+    const { cabin, wing: spot } = this.model;
     const wing = new THREE.Group();
-    const boot = this.kind === 'sedan';
-    wing.position.set(0, boot ? 0.98 + lift : cabin.top - 0.02, boot ? -1.86 : cabin.back + (this.kind === 'compact-car' ? 0.36 : 0.12));
+    wing.position.set(0, spot?.[0] ?? cabin.top - 0.02, spot?.[1] ?? cabin.back + 0.12);
     const black = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.45 });
     const big = level > 1;
     const add = (w: number, h: number, d: number, x: number, y: number, z: number, tilt = 0): void => {
@@ -304,7 +340,7 @@ export class Vehicle {
     this.drop(this.under);
     this.under = null;
     if (color === null) return;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 6), new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(this.bulk.half * 3.7, this.bulk.nose * 2.93), new THREE.MeshBasicMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.y = 0.03;
     mesh.renderOrder = 1;
@@ -384,6 +420,11 @@ export class Vehicle {
     return 0;
   }
 
+  /** Postura al subir (`p` de 0 a 1) y, ya dentro, al conducir. */
+  ridePose(p: number, steer = 0, hauled = 0): Pose {
+    return boardPose(p, steer, hauled);
+  }
+
   /** Más allá de esto, a su centro, no toca a nadie. */
   get reach(): number {
     return this.bulk.nose + 0.55;
@@ -391,6 +432,7 @@ export class Vehicle {
 
   /** True si un círculo (x, z, radius) toca la carrocería en su pose actual. */
   collides(x: number, z: number, radius: number): boolean {
+    if (apart(this.y)) return false;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     for (const offset of this.bulk.spine) {
@@ -403,6 +445,7 @@ export class Vehicle {
 
   /** Metros que un círculo se mete en la carrocería; negativo, los que le faltan. */
   depth(x: number, z: number, radius: number): number {
+    if (apart(this.y)) return -Infinity;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     let most = -Infinity;
@@ -465,8 +508,9 @@ export class Vehicle {
     const sin = Math.sin(heading);
     const cos = Math.cos(heading);
     const ground = world.groundAt(this.x, this.z);
-    const nose = this.kind === 'bus' ? this.bulk.nose + 0.1 : 2.15;
-    const hits = [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].filter((side) => {
+    const nose = this.bulk.nose + 0.1;
+    const wide = Math.min(0.75, this.bulk.half * 0.8);
+    const hits = [-1, -0.67, -0.33, 0, 0.33, 0.67, 1].map((k) => k * wide).filter((side) => {
       const x = this.x + sin * way * nose + cos * side;
       const z = this.z + cos * way * nose - sin * side;
       return world.collide(x, z, 0.12, 0) || Math.abs(world.groundAt(x, z) - ground) > MAX_STEP;
@@ -484,6 +528,10 @@ export class Vehicle {
 
   /** Sitio libre para bajarse: la puerta del conductor (o la del copiloto), la otra, detrás o delante. */
   doorway(world: CollisionWorld, right = false): { x: number; z: number } | null {
+    return from(this.y, () => this.wayOut(world, right));
+  }
+
+  private wayOut(world: CollisionWorld, right: boolean): { x: number; z: number } | null {
     const sideX = Math.cos(this.heading) * (right ? -1.7 : 1.7);
     const sideZ = -Math.sin(this.heading) * (right ? -1.7 : 1.7);
     const candidates = [
@@ -495,12 +543,16 @@ export class Vehicle {
     return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }
 
-  update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(
+  update<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(
     dt: number,
     input: VehicleInput,
     world: CollisionWorld,
     pedestrians: readonly T[] = [],
   ): Struck<T>[] {
+    return from(this.y, () => this.advance(dt, input, world, pedestrians));
+  }
+
+  private advance<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[]): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     const before = this.speed;
     this.crash = 0;
@@ -565,14 +617,14 @@ export class Vehicle {
   }
 
   /** A quién se lleva por delante en su sitio y velocidad actuales. */
-  strike<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(pedestrians: readonly T[]): Struck<T>[] {
+  strike<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(pedestrians: readonly T[]): Struck<T>[] {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const { nose, half } = this.bulk;
     const struck: Struck<T>[] = [];
     for (const who of pedestrians) {
       // A los que ya están en el suelo no se les vuelve a dar.
-      if (!who.active || who.alive === false || (who.down ?? 0) > 0) continue;
+      if (!who.active || who.alive === false || (who.down ?? 0) > 0 || (who.y !== undefined && Math.abs(who.y - this.y) > STOREY_M)) continue;
       const dx = who.x - this.x;
       const dz = who.z - this.z;
       const side = cos * dx - sin * dz;
@@ -592,10 +644,10 @@ export class Vehicle {
   }
 
   /** Ruedas que ruedan y giran, y carrocería que cabecea y se inclina. */
-  private moveParts(dt: number, accel: number, lateral: number, steps: boolean): void {
+  protected moveParts(dt: number, accel: number, lateral: number, steps: boolean): void {
     this.wheels.forEach((wheel, i) => {
       wheel.rotation.x += (this.speed * dt) / this.model.wheel;
-      if (i < 2) wheel.rotation.y = this.steerAngle;
+      if (i < this.wheels.length / 2) wheel.rotation.y = this.steerAngle;
     });
     if (this.steering) this.steering.rotation.y = -this.steerAngle * 5;
     if (this.indicator && !this.wrecked) {
@@ -641,7 +693,7 @@ export class Vehicle {
     this.sag.roll += ((fr + rr - fl - rl) / 2 / 1.47 - this.sag.roll) * t;
     this.sag.drop += ((fl + fr + rl + rr) / 4 - this.sag.drop) * t;
     this.wheels.forEach((wheel, i) => {
-      wheel.position.y += ((wheel.userData.height as number) - down[i]! - wheel.position.y) * t;
+      wheel.position.y += ((wheel.userData.height as number) - down[this.wheels.length === 2 ? i * 2 : i]! - wheel.position.y) * t;
     });
   }
 
@@ -662,28 +714,34 @@ export class Vehicle {
   tyreOf(object: THREE.Object3D | null): number {
     for (let node = object; node; node = node.parent) {
       const i = this.wheels.indexOf(node);
-      if (i >= 0) return i;
+      // En una moto, la delantera cuenta como la 0 y la trasera como la 2.
+      if (i >= 0) return this.wheels.length === 2 ? i * 2 : i;
     }
     return -1;
   }
 
   /** Apoya el coche en el terreno; sin `dt` lo hace de golpe. */
   settle(world: Pick<CollisionWorld, 'groundAt'>, dt = 1): void {
+    from(this.y, () => this.bear(world, dt));
+  }
+
+  private bear(world: Pick<CollisionWorld, 'groundAt'>, dt: number): void {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const axle = this.bulk.base / 2;
     const front = world.groundAt(this.x + sin * axle, this.z + cos * axle);
     const back = world.groundAt(this.x - sin * axle, this.z - cos * axle);
-    const right = world.groundAt(this.x + cos * 0.85, this.z - sin * 0.85);
-    const left = world.groundAt(this.x - cos * 0.85, this.z + sin * 0.85);
+    const side = Math.min(0.85, this.bulk.half);
+    const right = world.groundAt(this.x + cos * side, this.z - sin * side);
+    const left = world.groundAt(this.x - cos * side, this.z + sin * side);
     const t = 1 - Math.exp(-16 * dt);
     this.y += ((front + back + left + right) / 4 - this.y) * t;
     this.pitch += (Math.atan2(front - back, this.bulk.base) - this.pitch) * t;
-    this.roll += (Math.atan2(right - left, 1.7) - this.roll) * t;
+    this.roll += (Math.atan2(right - left, side * 2) - this.roll) * t;
     this.syncTransform();
   }
 
-  private syncTransform(): void {
+  protected syncTransform(): void {
     this.root.position.set(this.x, this.y, this.z);
     this.root.rotation.set(-this.pitch, this.heading, this.roll);
   }

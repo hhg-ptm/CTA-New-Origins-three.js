@@ -7,6 +7,7 @@ vi.mock('../render/textures', async () => {
 
 import { Materials } from '../render/materials';
 import { CHUNK_M, chunkCoordsAt } from './chunks';
+import { Terrain } from './terrain';
 import { World } from './world';
 import { PROTOTIPO } from './zones/prototipo';
 import { DOOR_WIDTH, doorOf, SHOP_PLAN } from './shops';
@@ -34,6 +35,15 @@ describe('Zona y chunks', () => {
     expect(world.groundAt(0, 6)).toBeCloseTo(1.5, 3);
     expect(world.groundAt(19.6, 2.5)).toBeCloseTo(1.5, 1);
     expect(world.gunShop!.baseY).toBeCloseTo(3.06, 3);
+  });
+
+  it('la pintura de la calle no queda bajo el asfalto en una cuesta torcida', () => {
+    // Media celda sube y media no: la altura suavizada va por debajo de los triángulos que se dibujan.
+    const twisted = new Terrain({ x0: 0, z0: 0, cell: 4, nx: 2, nz: 2, heights: new Float32Array([0, 1, 1, 0]) });
+    expect(twisted.baseHeightAt(2, 2)).toBeCloseTo(0.5);
+    expect(twisted.drawnHeightAt(2, 2)).toBeCloseTo(1);
+    expect(twisted.drawnHeightAt(1, 1)).toBeCloseTo(0.5);
+    expect(twisted.drawnHeightAt(3, 3)).toBeCloseTo(0.5);
   });
 
   it('las puertas quedan a ras de la calle', () => {

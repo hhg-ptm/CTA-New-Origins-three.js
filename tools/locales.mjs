@@ -259,6 +259,318 @@ n13667640597 furniture Muebles Reina
 n13689516562 optician Óptica Más Vista
 w26975034 hotel Hotel Extremeño
 w34916542 clinic Centro de Salud
+n4498180241 dentist Clínica Dental Molar
+n380545474 restaurant Pasta e Basta
+n455231003 pub La Cochera
+n14163007064 super Súper Tambor
+n4498180243 dentist Dental Hurtado
+n4040074770 bank Iberduero Caja
+n12132114629 dentist Clínica Dental Marfil
+n7147113965 bank Multicaja
+n4317443617 pub Tapas El Loto
+n4040016876 pharmacy Farmacia
+n6145748674 restaurant Taquería Los Compadres
+n9837247474 super Provisiones El Rodeo
+n14163007065 super Súper Tambor
+n1654497498 pharmacy Farmacia
+n4498180239 super Súper Tambor
+n9837247475 super Provisiones Perú
+n4830351323 hotel Hostal Tritón
+n4830382121 tavern Bodega Tritón
+n13136184930 lottery Salones La Fortuna
+n6145748675 restaurant Restaurante Levante
+n450674139 restaurant Un Cachito Más
+n6145748676 bike La Bici Verde
+n4040002971 pharmacy Farmacia
+n3413078223 tavern El Bocado de Ulises
+n1651772089 clinic Fisioterapia Ágil
+n702743047 bakery Panadería La Miga
+n6291465034 clinic Clínica Oftalmológica
+n6309056394 cafe Churrería Don Germán
+n5679977561 clinic Espiga Salud
+n726730897 pharmacy Farmacia
+n13185895279 cafe Kiosco del Lago
+n3232939314 office Colegio de Ingenieros
+n7147113964 bank Banco BiBa
+w383029268 hardware Lerén y Marlín
+n8498131916 cafe Cafetería La Meta
+n13185902588 pharmacy Farmacia
+n2340755850 cafe Café Bar Los Primos
+n6145748672 store Antojos
+n1871200303 bike Ciclos El Radio
+n6145748671 bank CajaBanca
+n6145748665 restaurant Pizza sobre Ruedas
+n3042763945 tavern El Ventanal
+n4373533989 pharmacy Farmacia
+n447854965 cafe Café El Gramático
+n420137317 restaurant El Zepelín
+n6099351926 bakery Despacho de Pan
+n6145748670 cafe Churrería La Espiral
+n673776310 car_rental Alquila y Rueda
+n702742959 cafe Café La Biela
+n757083251 tavern Café Bar Colorín
+n6099238299 pharmacy Farmacia
+n6085176785 restaurant Bar Los Parterres
+n7147113953 bank Multicaja
+n6099238300 super Súper Marucha
+n6099238301 cafe Bar El Mollete
+n6099238302 tavern Bar Don Luis
+n6099238303 optician Óptica Vista y Oído
+n6099351927 tavern Bar Hugolino
+n13722828295 restaurant Miso y Compañía
+n344499812 car_rental Trigales Alquiler
+n724058817 pharmacy Farmacia
+n726730853 tavern Cervecería Dionisos
+n726730861 super Ultramarinos Évora
+n726730870 restaurant Antojo Caribeño
+n726730887 pharmacy Farmacia
+n726730919 cafe Churrería La Porra
+n729600018 tavern Bar Otra Ronda
+n738092732 pharmacy Farmacia
+n745956277 hardware Ferretería El Tornillo
+n2684550526 tavern Café Bar Área
+n2694595493 bank Multicaja
+n2694595501 hairdresser Peluquería Mechas
+n4053628790 bank Caja Aldeana
+n4235492054 optician Vista y Oído Finos
+n4845640687 pizza Fichas Pizza
+n6085173415 hairdresser Kiki Peluqueros
+n6085173417 restaurant Santa Mónica
+n6097066764 restaurant La Casa Grande
+n6111177415 restaurant Otro Cachino
+n6111177416 restaurant Casa Joaquín
+n6111177417 super Súper Tambor
+n6111177419 deli El Pollo Dorado
+n6111177420 office Academia El Pupitre
+n6133669165 super Súper Tambor
+n6433972823 clinic Masajes Buenas Manos
+n7147113952 bank Banca Poyete
+n11738359470 store Bazar Tito
+n11738359471 computer Electrochispa
+n12156222926 restaurant Restaurante La Caverna
+w1240152383 supermarket Aldón
+n340365744 pharmacy Farmacia
+n369690677 bank Caja Aldeana
+n443650696 bank Unicuenta
+n443653456 restaurant Bar-Restaurante El Alcotán
+n448017516 tavern La Osadía
+n451024384 restaurant Gastrobar Sardina
+n653314697 pharmacy Farmacia
+n719154504 store Dulce y Algo Más
+n721915066 greengrocer Frutería El Cesto
+n1214156593 deli El Pollo Feliciano
+n1656039977 pharmacy Farmacia
+n2089879738 hairdresser Peluquería Tijera Fina
+n2395078943 clinic Veterinaria El Bigote
+n3909531392 lottery Lotería La Perra Gorda
+n3910397013 hairdresser Peluquería El Flequillo
+n3910397858 store Abierto a Deshoras
+n3910427760 office Autoescuela San Volante
+n3910427761 office Academia Diez y Medio
+n3995377448 travel Viajes Maleta Chica
+n4147068402 clinic Veterinaria Pata Blanca
+n4233775228 clinic Psicología El Diván
+n4233909296 computer PC Resucita
+n4233909297 hardware Ferretería La Alcayata
+n4233909298 cafe Churrería El Lazo
+n4233909299 store Multitienda Doña Chelo
+n4233909300 perfume Estética Nube
+n4233909301 hairdresser Peluquería Rulos
+n4233909302 tavern Bar La Sobremesa
+n4233909304 dentist Clínica Dental Muela Sana
+n4233909305 butcher Carnicería El Solomillo
+n4233909306 stationery Papelería Cartabón
+n4233909307 cafe Café Bar Castaño
+n4233909308 jewelry Joyería Rubí
+n4233909309 stationery Papelería Tinta y Goma
+n4233909310 clothes Mercería Ganchillo
+n4233909311 stationery Copias Creativas
+n4233909312 tavern El Mesón de Don Diego
+n4258860220 super Súper Dehesa
+n5027197957 pizza TeleMasa
+n7115341086 tavern La Cantina de Xavi
+n7115360786 hardware Bricolaje La Broca
+n7115360787 fish La Pescadería del Barrio
+n7115360886 hairdresser Peluquería Bajamar
+n7115360887 greengrocer La Huerta de Martita
+n9221131807 deli Asador O Galo
+n11215725138 bike Taller de Bicis La Cadena
+n13008762144 clinic Fisioterapia Contractura Cero
+n13008762145 store Multitienda El Ratón
+n13014865520 dentist Clínica Dental El Colmillo
+w30254231 supermarket Mercadeña
+w153048734 supermarket Súper Díaz
+w260308368 furniture Muebles Zeta
+w260308369 shoes Esprínter Deportes
+w381270787 computer Electrocaja
+w381270788 store Tienda Animalia
+w381270789 supermarket Aldón
+w381270791 burger BurriKing
+w381547851 burger MacDonato's
+w439152020 butcher Carnes El Campesino
+w814907837 store D'Hogar
+n323304104 burger MacDonato's
+n343715488 restaurant Pinchos Lizarraga
+n343715491 sandwich Panes y Compañía
+n380545473 bank Banco Santanar
+n463543761 bank Unicuenta
+n603087025 restaurant Palacio de Bambú
+n2323994986 restaurant Palacio de Bambú
+n654432961 computer PC Uno Más
+n675984982 tavern Casa Ferrero
+n675984997 bank Unicuenta
+n676867823 bank CajaBanca
+n676867824 tavern Mesón Don Lanzarote
+n676867839 bank CajaBanca
+n687495165 books Librería Marejada
+n687495174 pharmacy Farmacia
+n710822817 clinic Veterinaria San Tobías
+n710822854 pub El Rincón Azul
+n713695461 restaurant La Casa Grande
+n713695702 supermarket Supercorte
+n733674337 bank Unicuenta
+n738092736 pharmacy Farmacia
+n738834075 pharmacy Farmacia
+n745956275 hardware Ferretería Autotuerca
+n1237103563 pharmacy Farmacia
+n1494411822 supermarket Mercadeña
+n1543149501 tavern Bar La Charca
+n1543149515 tavern Bar Amapola
+n1543149520 cafe Café Bar Síbaris Chico
+n1651772084 clinic Centro Médico El Salto
+n2322792885 bike Bicicletas Pinchazo
+n4305062866 tavern Mesón El Acebuche
+n6085318441 store Lavandería Burbuja
+n10114872044 cafe Tapería La Libélula Azul
+n10552592122 phone Mandarina Móvil
+n10552592123 computer Electrochispa
+n10552592124 optician Óptica Alán
+n10552592125 clothes La Casa del Bolso
+n10552592126 store Chuches Belmonte
+n10552592130 cafe Café Dorita
+n10552592131 restaurant Sushi Oriente
+n10552592136 phone Yogui Móvil
+n10552592137 phone Vocafón
+n10552592138 store Mascotilandia
+n10552592139 furniture Colchones Flexo
+n11393702418 shoes Zapatos Crac
+n12160461792 restaurant La Tapa Rara
+n12380379188 office Asesoría Punto y Aparte
+n13596394864 car Talleres Mías
+w29390738 supermarket Carrefú
+w32388238 hotel Hotel V Aniversario
+w590548512 tavern Bar de la Asociación El Arco
+w791317247 supermarket Súper Eco
+w1270214837 shoes Decatrón
+n712712642 sandwich Donde Antonino
+n368309520 restaurant Restaurante El Mirlo
+n10536915819 pharmacy Bidabotica
+w1207269780 car ITV La Pegatina
+n712712582 car Autos Capilla
+n712712590 bike MotoDriva
+n712712599 car Volbo Mavisa
+n712712602 car Carcoche
+n712712608 car NeoMotor
+n712712623 car NeoMotor Ocasión
+n11186558540 car Fordi Mavén
+w1207269779 car Recambios El Tornillo
+n598260841 car Neumáticos Draiver
+n712712559 car Autos Susana
+n712712600 car Autos Las Capas
+n712712641 car Taller Diésel Barrizo
+n14342225573 car Lunas Glasé
+n712712634 furniture Don Mueblón
+n712712644 furniture Muebles Truco
+n713695369 tavern Bar La Mejosta
+n713695483 tavern Bar El Mirlo Blanco
+w1101565379 car Lavadero PetroOro
+n9826077520 burger Hamburguesería El Gredal
+w381574463 store PetroOro
+n4236073889 pharmacy Farmacia
+n9826077518 tavern Bar El Taponazo
+n9826077519 restaurant Restaurante Los Vílchez
+n13711480718 office Inmobiliaria Rubiales
+n4604445218 car Automoción Valondo
+n1676267183 store Multitienda El Dragón
+n1874586715 store Multitienda Las Adelfillas
+n9826077521 store Multitienda Los Gredos
+n2252022110 store Mascotas Guau Guau
+n2609199912 store Pelo a Pelo Mascotas
+n3178925735 restaurant Los Siete Quejigos
+n9221131808 cafe Churrería Los Siete Quejigos
+w381580252 restaurant Restaurante Alegatos
+n1673133318 store Multitienda La Última
+w381580251 store Repsal
+w30254014 clothes Oportunidades El Corte Extremeño
+n472148823 bank Unicuenta
+n757277980 cafe Café Bar Romerito
+n772848497 tavern Mesón La Dehesilla
+n287011351 store Pasarín
+n287011365 store Conchita Gas
+n1497896676 pharmacy Farmacia
+w1329951547 pharmacy Farmacia
+n757278003 cafe El Penúltimo Café
+n6124805011 hardware Hierros Noches
+w296422482 clinic Centro de Salud Aldea Moret
+w1133251313 store Banco de Alimentos
+n6124805006 computer Electrocaja
+n6124805008 furniture IDEHA
+n702747226 car Extracar
+n1789782393 car Nisán
+n1789782397 car Renó
+n1789782402 car Tracsa
+w1330254413 car Jonda Rajas Motor
+n3001093151 car Ópel Ocasión
+n14342225572 car Lunas Glasé
+n4296814883 clothes Utopista Skate
+n6124805007 store BigCasa
+n3002750780 greengrocer Frutas del Barrio
+n3004629493 greengrocer Frutería Paquita
+n2694627345 hairdresser Negro y Blanco
+n1497896632 supermarket El Arbusto
+w1063648634 supermarket Eurospán
+w1072104008 supermarket Cash El Granel
+w1101565354 supermarket Mercadeña
+w650043563 supermarket Unido Cash
+n702742927 hotel Hotel Pasarín
+n1235187554 restaurant El Buen Cuchareo
+w389010854 restaurant Mesón La Laboral
+w317565893 hotel Hotel Ágora
+n9583705346 office Hogarería
+n9583705345 office Beta Solutions
+n9583705350 office Andarín
+n9583705351 office Acentuar
+n9583705348 office Ilusión Textil
+n9583705347 office Mundolínea
+n9583705344 office Próxima Vista
+n4238980508 office Construcciones Hermanos Pobre
+n4238980498 office Obras Hermanos Pobre
+n4238980510 hardware Solares Solanilla
+n4238980502 store Congelados Farmafrío
+n4238980490 office Cablegráfico
+n4238980513 store Tinajas El Moreno
+n4238980512 office Subastón
+n4238980492 store Cadenita Segunda Mano
+n4799777121 store Recambios Ciudad Chica
+n4238980506 store Pádel Bajo Techo
+n4238905802 hardware Aire Comprimido Soplaúnte
+n4238980503 butcher Carnicería La Encina Parda
+n4238980497 office Grúas El Borrico
+n4238980500 office Obras Dosmiluna
+n4238980509 computer Redes y Enredos
+n4238980495 office Turno Exprés
+n4238980511 office S.A.T. Mogollinos
+n4238980504 hardware Instalaciones Merche
+n4238980496 office Construcciones Gracieta
+n4238980507 office Pedro Valiente
+n4238905794 office Reformas B&B
+n4238980494 office Construcciones Lagón
+n4238980499 hardware Ventanas La Romana
+n4238980493 store Catering El Pajarillo
+n4238980489 stationery Artes Gráficas Batanas
+n4238980515 office Volumetría Proyectos
+n4238980501 office Transportes Buzmán
+n4238980505 store Mayorista Nusano
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

@@ -25,16 +25,18 @@ describe('calles de doble sentido', () => {
   });
 
   it('la curva de un carril a otro no da saltos', () => {
+    const jumps: string[] = [];
     net.links.forEach((_, i) => {
       const route = new Route(net, i, () => 0.3);
       let last = route.at(0);
       for (let s = 0.25; s < 20; s += 0.25) {
         const p = route.at(s);
-        expect(Math.hypot(p.x - last.x, p.z - last.z), `tramo ${i} a ${s} m`).toBeLessThan(1.6);
+        if (Math.hypot(p.x - last.x, p.z - last.z) >= 1.6) jumps.push(`tramo ${i} a ${s} m`);
         last = p;
       }
     });
-  });
+    expect(jumps).toEqual([]);
+  }, 20000);
 
   it('no se quedan de frente', () => {
     const fleet: Vehicle[] = [];

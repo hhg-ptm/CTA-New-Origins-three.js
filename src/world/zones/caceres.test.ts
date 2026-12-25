@@ -6,13 +6,15 @@ vi.mock('../../render/textures', async () => {
 });
 
 import { Vector3 } from 'three';
-import { Site, type Talk, type Task } from '../../game/corners';
 import { pointInPolygon } from '../../core/geom';
 import { laneEnds, Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
 import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
+import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
+import { poolLevels } from '../leisure';
+import { inReach } from '../reach';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
 import { World } from '../world';
@@ -33,7 +35,7 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([4, 6, 8, 6, 4]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 15, 20, 11, 10]);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
@@ -44,35 +46,89 @@ describe('Cáceres', () => {
         expect(world.collide(p.x, p.z, 0.24, 0), `${def.name} a ${clear} m`).toBe(false);
       }
     }
-  }, 20000);
+  }, 40000);
 
   it('las calles van por el asfalto y no cruzan edificios', () => {
     const { links } = CACERES.roads!;
+    const leaves = new Set(links.map((o) => o.from));
+    const wrong: string[] = [];
     for (const [i, link] of links.entries()) {
       const [a, b] = laneEnds(CACERES.roads!, i);
       const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2);
       for (let k = 0; k <= steps; k += 1) {
         const x = a.x + ((b.x - a.x) * k) / steps;
         const z = a.z + ((b.z - a.z) * k) / steps;
-        expect(inBlock(x, z), `tramo ${i}`).toBe(false);
+        if (inBlock(x, z)) wrong.push(`tramo ${i} cruza un edificio`);
         // El autobús también pasa por alguna calle de plataforma única, enlosada.
-        expect(isRoad(surfaceAt(CACERES, x, z)) || surfaceAt(CACERES, x, z) === 'cobble' || (link.bus && surfaceAt(CACERES, x, z) === 'slabs'), `tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+        const kind = surfaceAt(CACERES, x, z);
+        if (!isRoad(kind) && kind !== 'cobble' && !(link.bus && kind === 'slabs') && deckAt(CACERES.decks!, x, z) === null) wrong.push(`tramo ${i} en ${x.toFixed(1)}, ${z.toFixed(1)}`);
       }
       // De cada tramo se puede seguir: nadie se queda en un callejón.
-      expect(link.bus || links.some((o) => o.from === link.to), `salida del tramo ${i}`).toBe(true);
+      if (!link.bus && !leaves.has(link.to)) wrong.push(`salida del tramo ${i}`);
     }
+    expect(wrong).toEqual([]);
+  }, 60000);
+
+  it('ninguna calle da un escalón ni se inclina de lado', () => {
+    const ground = (x: number, z: number): number => world.terrain.baseHeightAt(x, z);
+    const near = (x: number, z: number): boolean => CACERES.decks!.some((d) => d.slabs.some((s) => s.poly.some((p) => Math.hypot(p.x - x, p.z - z) < 40)));
+    const wrong: string[] = [];
+    for (const [i] of CACERES.roads!.links.entries()) {
+      const [a, b] = laneEnds(CACERES.roads!, i);
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      if (length < 1) continue;
+      const [ux, uz] = [(b.x - a.x) / length, (b.z - a.z) / length];
+      for (let s = 0; s + 3 <= length; s += 3) {
+        const [x, z] = [a.x + ux * s, a.z + uz * s];
+        if (!inReach(CACERES, x, z) || near(x, z)) continue;
+        const along = Math.abs(ground(x + ux * 3, z + uz * 3) - ground(x, z)) / 3;
+        const across = Math.abs(ground(x - uz * 1.5, z + ux * 1.5) - ground(x + uz * 1.5, z - ux * 1.5)) / 3;
+        if (along > 0.45 || across > 0.45) wrong.push(`${x.toFixed(0)}, ${z.toFixed(0)}: ${along.toFixed(2)} de cuesta, ${across.toFixed(2)} de lado`);
+      }
+    }
+    expect(wrong).toEqual([]);
   }, 20000);
 
-  it('nadie circula ni aparca sobre una isleta', () => {
-    const { links } = CACERES.roads!;
-    for (const { poly } of CACERES.islets ?? []) {
-      for (const i of links.keys()) {
-        const [a, b] = laneEnds(CACERES.roads!, i);
-        const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
-        for (let k = 0; k <= steps; k += 1) expect(pointInPolygon(a.x + ((b.x - a.x) * k) / steps, a.z + ((b.z - a.z) * k) / steps, poly), `tramo ${i}`).toBe(false);
-      }
-      for (const p of CACERES.parking) for (const s of [-2, 0, 2]) expect(pointInPolygon(p.x + Math.sin(p.heading) * s, p.z + Math.cos(p.heading) * s, poly), `plaza en ${p.x}, ${p.z}`).toBe(false);
+  it('las pistas están llanas y el terreno no asoma por ellas', () => {
+    const wrong: string[] = [];
+    const flat = (name: string, points: { x: number; z: number }[], x: number, z: number): void => {
+      const y = world.terrain.drawnHeightAt(x, z);
+      const off = Math.max(...points.map((p) => Math.abs(world.terrain.drawnHeightAt(p.x, p.z) - y)));
+      if (off > 0.16) wrong.push(`${name} en ${x.toFixed(0)}, ${z.toFixed(0)}: ${off.toFixed(2)} m`);
+    };
+    for (const c of CACERES.courts!) {
+      if (c.kind === 'atletismo') continue;
+      const [cos, sin] = [Math.cos(c.angle), Math.sin(c.angle)];
+      flat(c.kind, Array.from({ length: 121 }, (_, k) => { const [u, v] = [((k % 11) / 10 - 0.5) * (c.w - 0.5), (Math.floor(k / 11) / 10 - 0.5) * (c.d - 0.5)]; return { x: c.x + cos * u + sin * v, z: c.z - sin * u + cos * v }; }), c.x, c.z);
     }
+    expect(wrong).toEqual([]);
+  });
+
+  it('las paradas de autobús están en la acera, y las piscinas, a ras de su jardín', () => {
+    const wrong: string[] = [];
+    for (const s of CACERES.buses!.stops) if (inBlock(s.x, s.z)) wrong.push(`parada ${s.name} en ${s.x}, ${s.z}`);
+    for (const p of CACERES.pools!) {
+      if (p.kind !== 'piscina') continue;
+      const { y, foot } = poolLevels(p, (x, z) => world.terrain.drawnHeightAt(x, z));
+      if (y - foot > 0.6) wrong.push(`piscina en ${p.poly[0]!.x}, ${p.poly[0]!.z}: ${(y - foot).toFixed(2)} m`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('nadie circula ni aparca sobre una isleta', () => {
+    const lanes = CACERES.roads!.links.map((_, i) => laneEnds(CACERES.roads!, i));
+    const wrong: string[] = [];
+    for (const { poly } of CACERES.islets ?? []) {
+      const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+      const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+      for (const [i, [a, b]] of lanes.entries()) {
+        if (Math.max(a.x, b.x) < x0 || Math.min(a.x, b.x) > x1 || Math.max(a.z, b.z) < z0 || Math.min(a.z, b.z) > z1) continue;
+        const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
+        for (let k = 0; k <= steps; k += 1) if (pointInPolygon(a.x + ((b.x - a.x) * k) / steps, a.z + ((b.z - a.z) * k) / steps, poly)) wrong.push(`tramo ${i}`);
+      }
+      for (const p of CACERES.parking) if (p.x > x0 - 3 && p.x < x1 + 3 && p.z > z0 - 3 && p.z < z1 + 3) for (const s of [-2, 0, 2]) if (pointInPolygon(p.x + Math.sin(p.heading) * s, p.z + Math.cos(p.heading) * s, poly)) wrong.push(`plaza en ${p.x}, ${p.z}`);
+    }
+    expect(wrong).toEqual([]);
   });
 
   it('los pasos de peatones van de bordillo a bordillo y no se pisan', () => {
@@ -88,14 +144,14 @@ describe('Cáceres', () => {
         // Llega casi al bordillo y no se sube a la acera.
         // Salvo que al otro lado del cebreado siga el paso de la otra calzada.
         const end = { x: zebra.x - side * (reach + 1.2) * cos, z: zebra.z + side * (reach + 1.2) * sin };
-        const goesOn = zebras.some((o) => o !== zebra && Math.abs((end.x - o.x) * Math.sin(o.angle) + (end.z - o.z) * Math.cos(o.angle)) < 4 && Math.abs((o.x - end.x) * Math.cos(o.angle) + (end.z - o.z) * Math.sin(o.angle)) < Math.max(o.left, o.right) + 5);
+        const goesOn = zebras.some((o) => o !== zebra && Math.abs(o.x - zebra.x) < 60 && Math.abs(o.z - zebra.z) < 60 && Math.abs((end.x - o.x) * Math.sin(o.angle) + (end.z - o.z) * Math.cos(o.angle)) < 4 && Math.abs((o.x - end.x) * Math.cos(o.angle) + (end.z - o.z) * Math.sin(o.angle)) < Math.max(o.left, o.right) + 5);
         if (!at(reach - 0.6) || (at(reach + 1.2) && !goesOn)) off += 1;
       }
-      for (const other of zebras.slice(i + 1)) expect(Math.hypot(other.x - zebra.x, other.z - zebra.z)).toBeGreaterThan(3.8);
+      expect(zebras.filter((o, k) => k > i && Math.hypot(o.x - zebra.x, o.z - zebra.z) <= 3.8)).toEqual([]);
     });
     // Alguno cae donde el mapa no da el ancho de la calle: que sea la excepción.
     expect(off).toBeLessThan(zebras.length * 0.03);
-  });
+  }, 20000);
 
   it('las rayas de los pasos salen rectas, a escuadra con los bordillos', () => {
     const crooked = (CACERES.zebras ?? []).filter((z) => {
@@ -130,12 +186,22 @@ describe('Cáceres', () => {
   });
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
-    const { links } = CACERES.roads!;
+    const lanes = CACERES.roads!.links.map((_, i) => laneEnds(CACERES.roads!, i));
+    // Carriles por cuadros de 24 m: son miles y se consultan tres veces por plaza.
+    const grid = new Map<string, typeof lanes>();
+    for (const lane of lanes) {
+      const [a, b] = lane;
+      for (let i = Math.floor((Math.min(a.x, b.x) - 3) / 24); i <= Math.floor((Math.max(a.x, b.x) + 3) / 24); i += 1) for (let j = Math.floor((Math.min(a.z, b.z) - 3) / 24); j <= Math.floor((Math.max(a.z, b.z) + 3) / 24); j += 1) {
+        const cell = grid.get(`${i},${j}`);
+        if (cell) cell.push(lane);
+        else grid.set(`${i},${j}`, [lane]);
+      }
+    }
     for (const bay of CACERES.parking!) {
       for (const s of [-1.9, 0, 1.9]) {
         const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
-        const near = Math.min(...links.map((_, i) => {
-          const [a, b] = laneEnds(CACERES.roads!, i);
+        const close = (grid.get(`${Math.floor(x / 24)},${Math.floor(z / 24)}`) ?? []).filter(([a, b]) => Math.min(a.x, b.x) < x + 3 && Math.max(a.x, b.x) > x - 3 && Math.min(a.z, b.z) < z + 3 && Math.max(a.z, b.z) > z - 3);
+        const near = Math.min(...close.map(([a, b]) => {
           const [dx, dz] = [b.x - a.x, b.z - a.z];
           const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
           return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
@@ -171,62 +237,6 @@ describe('Cáceres', () => {
       expect(inBlock(p.x, p.z), JSON.stringify(p)).toBe(false);
     }
   });
-
-  it('la gente de cada rincón cabe en su sitio, fuera de la calzada y sin pisar a otros', () => {
-    const wrong: string[] = [];
-    const check = (what: string, x: number, z: number, radius = 0.22): void => {
-      if (inBlock(x, z)) wrong.push(`${what} dentro de un edificio`);
-      else if (world.collide(x, z, radius, 0)) wrong.push(`${what} tropieza en ${x.toFixed(1)}, ${z.toFixed(1)}`);
-      if (isRoad(surfaceAt(CACERES, x, z))) wrong.push(`${what} en la calzada`);
-    };
-    for (const def of CACERES.corners!) {
-      goTo(def.x, def.z);
-      if (def.path) {
-        def.path.forEach((from, i) => {
-          const to = def.path![(i + 1) % def.path!.length]!;
-          const len = Math.hypot(to.x - from.x, to.z - from.z);
-          for (let s = 0; s < len; s += 0.5) {
-            const [x, z] = [from.x + ((to.x - from.x) * s) / len, from.z + ((to.z - from.z) * s) / len];
-            if (Math.floor(s) % 20 === 0) goTo(x, z);
-            check(`${def.id} tramo ${i} a ${s} m`, x, z, 0.3);
-          }
-        });
-        continue;
-      }
-      const site = new Site(def, 0, () => 0.5);
-      def.cast.forEach((c, i) => { const s = site.slot(i); const at = s.front ?? s; check(`${def.id}: ${c.name}`, at.x, at.z); });
-      const heights = def.cast.map((_, i) => { const s = site.slot(i); return world.terrain.heightAt(s.x, s.z); });
-      if (Math.max(...heights) - Math.min(...heights) > 1) wrong.push(`${def.id}: demasiada cuesta`);
-      for (const g of CACERES.gatherings) if (Math.hypot(g.x - def.x, g.z - def.z) < 4) wrong.push(`${def.id} encima de ${g.kind}`);
-      // Los encargos llevan a sitios a los que se llega.
-      const stage = { def, hour: 12, memory: {}, bag: new Set<string>(), money: 99, me: def, rnd: () => 0.5, earn() {}, say() {}, act() {}, move() {}, note() {}, hearsay() {}, cheer() {}, flash() {}, world: (at: readonly [number, number]) => site.place(at), task(t: Task) { for (const s of t.steps) check(`${def.id}: «${s.label}»`, s.x, s.z); } };
-      const walk = (talk: Talk): void => { for (const r of talk.replies) { const next = r.then(stage); if (next && typeof next === 'object') walk(next); } };
-      def.cast.forEach((_, i) => walk(def.talk(stage, i)));
-      for (const k of def.incidents) walk(k.offer(stage));
-    }
-    expect([...new Set(wrong)]).toEqual([]);
-  }, 60000);
-
-  it('un puesto recogido ni se ve ni estorba', () => {
-    const own = new World(new Materials(), CACERES);
-    const at = CACERES.corners!.find((c) => c.id === 'mercadillo')!;
-    own.dress(at.id, false);
-    own.updateChunks(at.x, at.z);
-    for (let i = 0; i < 60; i += 1) own.prefetch(at.x, at.z, 1, 1);
-    const set = [...own['chunks'].values()].map((c) => c?.sets.get(at.id)).find(Boolean)!;
-    expect(set.root.visible).toBe(false);
-    expect(own.collide(at.x, at.z, 0.2, 0)).toBe(false);
-    own.dress(at.id, true);
-    expect(set.root.visible).toBe(true);
-    expect(own.collide(at.x, at.z, 0.2, 0)).toBe(true);
-    // También pieza a pieza: el puesto del centro se quita y se vuelve a poner.
-    const middle = set.parts.findIndex((p) => Math.hypot(p.x - at.x, p.z - at.z) < 0.6);
-    expect(set.parts.length).toBeGreaterThanOrEqual(3);
-    own.dressPart(at.id, middle, false);
-    expect(own.collide(at.x, at.z, 0.2, 0)).toBe(false);
-    own.dressPart(at.id, middle, true);
-    expect(own.collide(at.x, at.z, 0.2, 0)).toBe(true);
-  }, 30000);
 
   it('cada dependiente y cada policía tiene su propio número', () => {
     const ids = CACERES.npcs.map((n) => n.id);

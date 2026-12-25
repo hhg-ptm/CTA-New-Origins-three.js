@@ -1,10 +1,11 @@
 import { Scenes } from './scenes';
+import { spotIn, type Bounded } from '../world/reach';
 import type { SavedCorners } from './cornerMemory';
 import { Corners, type CornerDef, type CornerHooks } from './corners';
 import { roleOf } from './roles';
 import type { Vec2 } from '../core/geom';
 import { Walker, type PathGrid } from '../core/path';
-import { QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
+import { BIKE_LINES, QUARRELS, RUMOURS, LINES, TALKS, TALKS_AFTER, type LineKind } from './lines';
 import { moodOf } from './moods';
 import { stopAnswer, stopLine, stopTalk, type StopNews } from './stopTalk';
 import { FIRST_BUS, inService, LAST_BUS } from './timetable';
@@ -173,6 +174,13 @@ interface Till {
   barred: number;
 }
 
+/** Alguien que ya se ha presentado al jugador, y dónde está si anda por la calle. */
+export interface Acquaintance {
+  who: number;
+  grudge: number;
+  agent: NpcAgent | null;
+}
+
 export interface Mind {
   /** Ánimo que le pone un suceso mientras participa en él. */
   feels?: Mood | undefined;
@@ -200,6 +208,8 @@ export interface Mind {
   /** Entregas de su historia que ha contado, y si el jugador le hizo daño alguna vez. */
   told: number;
   wronged: boolean;
+  /** Lo que le han quitado era una moto. */
+  biker?: boolean;
   /** Recado que está haciendo dentro de un local que no se ve por dentro. */
   errands: LocalDef | null;
   /** Lo que le falta, lo que se ha propuesto y lo último que se propuso. */
@@ -340,7 +350,7 @@ export class Crowd {
   /** Frases recientes: no se repiten seguidas. */
   private readonly spoken: string[] = [];
   /** Extensión de la ciudad, para que cada uno pare por su barrio. */
-  town: { x0: number; z0: number; x1: number; z1: number } | null = null;
+  town: Bounded | null = null;
   /** Sucesos propios de cada hora. */
   readonly scenes: Scenes;
   /** Rincones con gente propia; vacío si la zona no tiene. */
@@ -647,8 +657,7 @@ export class Crowd {
       let score = isOut(who, p?.hour ?? this.hour) ? 0 : 3;
       if (p && this.town) {
         const [u, v] = hauntOf(who);
-        const { x0, z0, x1, z1 } = this.town;
-        score += Math.min(6, gap({ x: x0 + u * (x1 - x0), z: z0 + v * (z1 - z0) }, p) / 45);
+        score += Math.min(6, gap(spotIn(this.town, u, v), p) / 45);
       }
       let known = 0;
       for (const { person: o, self } of around) {
@@ -723,6 +732,29 @@ export class Crowd {
       case 'follow': return mate?.met ? `de paseo con ${mate.person.name}` : 'de paseo, en compañía';
       default: return a.dog !== undefined && m.life.dog ? `paseando a ${m.life.dog}` : a.bag ? 'con la compra' : m.traits.jogger ? 'corriendo' : 'dando un paseo';
     }
+  }
+
+  /** Gente que se ha presentado al jugador: la que anda por la calle y la que se recuerda. */
+  acquaintances(): Acquaintance[] {
+    const out = new Map<number, Acquaintance>();
+    for (const [who, { met, grudge }] of this.memories) if (met) out.set(who, { who, grudge, agent: null });
+    for (const [agent, m] of this.minds) {
+      const who = agent.who ?? agent.id;
+      if (!m.met || m.person.service === 'propio') continue;
+      if (agent.alive) out.set(who, { who, grudge: m.grudge, agent });
+      else out.delete(who);
+    }
+    return [...out.values()];
+  }
+
+  /** Un detalle con alguien, aunque no esté delante. */
+  favour(who: number): void {
+    const m = [...this.minds.values()].find((o) => (o.self.who ?? o.self.id) === who);
+    const kept = m ?? this.memories.get(who);
+    if (!kept) return;
+    kept.rapport += 2;
+    kept.grudge = 0;
+    kept.wronged = false;
   }
 
   /** Nombre de alguien que ya se ha presentado. */
@@ -868,8 +900,9 @@ export class Crowd {
   }
 
   /** Le han quitado el coche o lo ha dejado huyendo. */
-  ousted(a: NpcAgent, x: number, z: number, robbed: boolean): void {
+  ousted(a: NpcAgent, x: number, z: number, robbed: boolean, car?: Vehicle): void {
     const m = this.mind(a);
+    m.biker = car?.model.bike !== undefined;
     m.errand = false;
     if (a.car && !this.garage?.owned(a.car)) a.car = undefined;
     this.threat(m, x, z);
@@ -3153,7 +3186,7 @@ export class Crowd {
   private say(m: Mind, kind: LineKind, chance = 1): void {
     const urgent = URGENT.has(kind);
     if ((m.hush > 0 && !urgent) || this.rnd() > chance) return;
-    m.self.say = { text: this.fresh(LINES[kind]), left: 2.4, loud: urgent };
+    m.self.say = { text: this.fresh(((m.biker || (m.self.seat ?? m.self.car)?.model.bike) && BIKE_LINES[kind]) || LINES[kind]), left: 2.4, loud: urgent };
     m.hush = 3.2 + this.rnd() * 2;
   }
 

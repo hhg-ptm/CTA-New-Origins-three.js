@@ -288,6 +288,77 @@ export function policeLivery(unit: number): Livery {
   return { map: { value: map }, amount: { value: 1 } };
 }
 
+/** Azul marino de los coches de la Nacional. */
+export const NATIONAL_BLUE = 0x16244a;
+const WHITE = '#eef0f2';
+const FLAG_RED = '#b3202a';
+const FLAG_YELLOW = '#f0b81e';
+
+/** Bandera a lo largo de una franja fina. */
+function flag(p: Panel, x0: number, x1: number, y: number, tall: number): void {
+  p.poly(FLAG_RED, [x0, y], [x1, y], [x1, y + tall], [x0, y + tall]);
+  p.poly(FLAG_YELLOW, [x0, y + tall / 4], [x1, y + tall / 4], [x1, y + (tall * 3) / 4], [x0, y + (tall * 3) / 4]);
+}
+
+/** Emblema propio del cuerpo: estrella plateada con un disco azul. */
+function star(p: Panel, x: number, y: number, size: number): void {
+  const { g } = p;
+  g.save();
+  g.translate(x, y);
+  g.scale(size, size);
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 2;
+    const r = i % 2 ? 0.42 : 0.56;
+    p.poly(i % 2 ? '#b3bac3' : '#e4e8ec', [0, 0], [Math.cos(a - 0.36) * 0.26, Math.sin(a - 0.36) * 0.26], [Math.cos(a) * r, Math.sin(a) * r], [Math.cos(a + 0.36) * 0.26, Math.sin(a + 0.36) * 0.26]);
+  }
+  for (const [r, color] of [[0.24, '#e2b13c'], [0.21, '#1d3270'], [0.09, '#e2b13c']] as const) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(0, 0, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+}
+
+/**
+ * Coche de la Nacional: azul marino con la leyenda en blanco, la franja de la
+ * bandera y el 091. Es una versión libre, no copia la rotulación oficial.
+ */
+export function nationalLivery(unit: number): Livery {
+  const map = sheet(`national-${unit}`, (s) => {
+    s.side((p, u) => {
+      const y = (height: number): number => height - FLOOR;
+      const [a, b] = [u(-0.86), u(0.86)].sort((m, n) => m - n) as [number, number];
+      // Franja reflectante baja, a tramos.
+      for (let x = a; x < b - 0.05; x += 0.2) p.poly(WHITE, [x, y(0.36)], [x + 0.13, y(0.36)], [x + 0.17, y(0.44)], [x + 0.04, y(0.44)]);
+      flag(p, a, b, y(0.5), 0.045);
+      p.text('POLICÍA', u(0.02), y(0.67), 0.17, WHITE, 'center', 1.18);
+      star(p, u(-0.98), y(0.8), 0.24);
+      p.text('091', u(-1.5), y(0.76), 0.1, WHITE, 'center', 0.26);
+    });
+    s.roof((p) => {
+      const { g } = p;
+      g.save();
+      g.translate(HALF_LONG - 1.2, 1);
+      g.rotate(-Math.PI / 2);
+      p.text(`Z-${unit}`, 0, 0, 0.36, WHITE, 'center', 0.72);
+      g.restore();
+      g.save();
+      g.translate(HALF_LONG + 1.4, 1);
+      g.rotate(-Math.PI / 2);
+      p.text('POLICÍA', 0, 0, 0.15, WHITE, 'center', 0.9);
+      g.restore();
+    });
+    s.front((p) => p.text('POLICÍA', 1, 0.72 - FLOOR, 0.07, WHITE, 'center', 0.4));
+    s.rear((p) => {
+      flag(p, 0.2, 1.8, 0.46 - FLOOR, 0.045);
+      p.text('POLICÍA', 0.62, 0.64 - FLOOR, 0.085, WHITE, 'center', 0.46);
+      p.text('091', 1.46, 0.64 - FLOOR, 0.085, WHITE, 'center', 0.24);
+    });
+  });
+  return { map: { value: map }, amount: { value: 1 } };
+}
+
 /** Lengua de fuego de `from` a `tip`, con la base entre `y0` e `y1`. */
 function flame(p: Panel, u: (at: number) => number, from: number, tip: number, y0: number, y1: number, lift: number, color: string): void {
   const { g } = p;

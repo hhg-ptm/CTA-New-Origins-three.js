@@ -10,9 +10,11 @@ import type { Places } from './places';
  * quien prueba cerraduras o se ha quedado sin llaves; de día, lotería, turistas
  * perdidos, repartidores, la compra por los suelos, un perro que se suelta, un
  * mareo; y a casi cualquier hora, dos que se reencuentran o una pedida de mano.
+ * Y lo menos ejemplar: quien pinta un muro, llama a los timbres y corre, cierra un
+ * trapicheo, liga con poca fortuna o corta a voces. Solo con mayores de edad.
  * Un suceso nuevo es una entrada en `SCENES` y su función.
  */
-export type SceneKind = 'borracho' | 'pelea' | 'merodeador' | 'loteria' | 'turista' | 'reparto' | 'compra' | 'perro' | 'mareo' | 'reencuentro' | 'pedida' | 'llaves';
+export type SceneKind = 'borracho' | 'pelea' | 'merodeador' | 'loteria' | 'turista' | 'reparto' | 'compra' | 'perro' | 'mareo' | 'reencuentro' | 'pedida' | 'llaves' | 'grafiti' | 'timbres' | 'trapicheo' | 'ligue' | 'ruptura';
 
 interface SceneDef {
   /** De qué hora a qué hora; si la segunda es menor, pasa por medianoche. */
@@ -27,6 +29,8 @@ interface SceneDef {
   seconds: number;
 }
 
+const adult = (m: Mind): boolean => m.life.age >= 20;
+
 export const SCENES: Record<SceneKind, SceneDef> = {
   borracho: { hours: [22, 5.5], weight: 1.3, cast: 1, seconds: 110 },
   pelea: { hours: [21.5, 5], weight: 1, cast: 2, suits: (m) => !m.traits.elder, seconds: 60 },
@@ -40,11 +44,17 @@ export const SCENES: Record<SceneKind, SceneDef> = {
   reencuentro: { hours: [9, 24], weight: 1.2, cast: 2, bonds: ['amigos', 'familia'], seconds: 50 },
   pedida: { hours: [18, 24], weight: 0.5, cast: 2, suits: (m) => !m.traits.elder && m.life.age > 22 && m.person.job !== 'turista', bonds: ['pareja'], seconds: 60 },
   llaves: { hours: [22, 4], weight: 0.9, cast: 1, seconds: 70 },
+  grafiti: { hours: [23, 5], weight: 0.9, cast: 1, suits: (m) => adult(m) && !m.traits.elder, seconds: 75 },
+  timbres: { hours: [21, 2], weight: 0.7, cast: 1, suits: (m) => adult(m) && !m.traits.elder, seconds: 60 },
+  trapicheo: { hours: [19, 4], weight: 0.9, cast: 2, suits: (m) => adult(m) && !m.traits.elder, seconds: 60 },
+  ligue: { hours: [20, 3.5], weight: 1, cast: 2, suits: (m) => adult(m) && m.self.dog === undefined, seconds: 60 },
+  ruptura: { hours: [12, 25], weight: 0.8, cast: 2, suits: adult, bonds: ['pareja'], seconds: 60 },
 };
 
 /** ¿Puede pasar a esa hora? */
 export function sceneOpen(kind: SceneKind, hour: number): boolean {
-  const [from, to] = SCENES[kind].hours;
+  const [from, end] = SCENES[kind].hours;
+  const to = end > 24 ? end - 24 : end;
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 
@@ -121,6 +131,15 @@ export const SCENE_LINES = {
   tends: ['¡Que se ha caído! ¡Ayuda!', '¡Un poco de agua, por favor!', '¡Dejadle aire!', 'Tranquilidad, que ya se le pasa.'],
   better: ['Ya… ya estoy mejor. Es que no he desayunado.', 'Qué susto. Gracias, de verdad.'],
   shutOut: ['¡Baja las llaves!', '¡Que soy yo! ¡Ábreme!', '¡Me las he dejado dentro!', '¡Un minuto llevo, ya son veinte!'],
+  spray: ['Un minuto y firmo…', 'Que no mire nadie…', 'Este muro lo estaba pidiendo.'],
+  prank: ['Jijiji…', 'A los tres pisos a la vez…', 'Venga, y a correr.'],
+  woken: ['¡Gamberro! ¡Que son las tantas!', '¡Como baje te enteras!', '¡Otra vez! ¡Todas las noches!'],
+  deal: ['¿Tú eres el del… asunto?', 'Baja la voz. ¿Lo has traído?', 'Lo hablado. Ni un euro más.', 'Esto es orégano, ¿no?', 'Es lo que hay. Y no me conoces.'],
+  flirt: ['Perdona, ¿tienes fuego? No fumo, era por hablar.', '¿Estudias o trabajas? Vale, esa es mala.', 'Se me ha perdido el número. ¿Me das el tuyo?', 'Oye, te juro que esto me ha salido mejor en el espejo.'],
+  charmed: ['Qué malo ha sido eso. Anda, dime otra.', 'Vale. Una copa. Una.', 'Mira, por la cara que tienes te dejo invitarme.'],
+  rejected: ['No, gracias. Y no es no.', 'Tengo prisa, pareja y gato.', 'Uy, no. Pero ánimo, ¿eh?'],
+  crushed: ['Vale, vale. Buenas noches.', 'Pues nada. Otra vez a dormir solo.', 'Respeto absoluto. Me voy a llorar.'],
+  split: ['¿Quién es «Vane Gimnasio»?', 'Una compañera… del gimnasio.', '¡Tú no vas al gimnasio!', 'Me iba a apuntar…', '¡Con corazoncitos te apuntas!', 'Déjame que te lo explique…'],
   cheers: ['¡Vivan los novios!', '¡Que se besen!', '¡Bravo!', 'Ay, que me emociono…'],
 } as const;
 
@@ -205,7 +224,7 @@ export class Scenes {
 
   /** Puerta de una casa, para llamar o forzarla; `undefined` si no hay adónde ir. */
   private goalOf(kind: SceneKind, m: Mind, p: Presence): Vec2 | null | undefined {
-    if (kind !== 'merodeador' && kind !== 'reparto' && kind !== 'llaves') return null;
+    if (kind !== 'merodeador' && kind !== 'reparto' && kind !== 'llaves' && kind !== 'grafiti' && kind !== 'timbres') return null;
     const { spots } = this.stage.places();
     const near = spots.filter((s) => s.portal && gap(s, m.self) < 45 && (kind !== 'merodeador' || gap(s, p) > 9)).sort((a, b) => gap(a, p) - gap(b, p))[0];
     if (near) return { x: near.x + Math.sin(near.face) * 0.2, z: near.z + Math.cos(near.face) * 0.2 };
@@ -252,12 +271,14 @@ export class Scenes {
     if (s.kind === 'pelea') this.brawl(s, dt, p);
     if (s.kind === 'mareo') this.faint(s);
     if (s.kind === 'pedida' && s.step === 'yes') this.gather(s, s.cast[0]!, dt);
-    if (s.kind === 'merodeador') {
+    if (s.kind === 'trapicheo') this.busted(s, p);
+    if (s.kind === 'ruptura' && s.step === 'words') this.gather(s, s.cast[0]!, dt);
+    if (s.kind === 'merodeador' || s.kind === 'grafiti') {
       const [m] = s.cast as [Mind];
       const cop = this.stage.police(m.self, 11);
       const caught = p.alive && !p.inCar && p.floor === 0 && m.sees && gap(p, m.self) < 5.5 && s.step === 'work';
       if (cop || caught) {
-        this.stage.tell(m, cop ? '¡La poli!' : '¡Yo no estaba haciendo nada!', true);
+        this.stage.tell(m, cop ? '¡La poli!' : s.kind === 'grafiti' ? '¡Me lo he encontrado así!' : '¡Yo no estaba haciendo nada!', true);
         this.stage.scare(m, cop ?? p);
         this.finish();
       }
@@ -281,6 +302,11 @@ export class Scenes {
     else if (s.kind === 'reencuentro') this.reunion(s, m, dt);
     else if (s.kind === 'pedida') this.propose(s, m, dt);
     else if (s.kind === 'llaves') this.callUp(s, m, dt);
+    else if (s.kind === 'grafiti') this.paint(s, m, dt);
+    else if (s.kind === 'timbres') this.ringRun(s, m, dt);
+    else if (s.kind === 'trapicheo') this.deal(s, m, dt);
+    else if (s.kind === 'ligue') this.flirt(s, m, dt);
+    else if (s.kind === 'ruptura') this.breakUp(s, m, dt);
     else if (s.kind === 'pelea') this.brawler(s, m, dt);
     else if (s.kind === 'borracho') this.drunk(s, m, p, dt);
     else if (s.kind === 'merodeador') this.prowl(s, m, dt);
@@ -356,6 +382,190 @@ export class Scenes {
     // Lo ha conseguido.
     this.stage.goIndoors(m, 70);
     this.finish();
+  }
+
+  /** Pinta la pared con un ojo puesto en la calle, se aleja a mirarlo y se va. */
+  private paint(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      if (m.walker.lost) this.finish();
+      else if (this.stage.walk(m, s.target!, 1.5, dt)) {
+        this.go(s, 'work', 9);
+        this.stage.tell(m, this.any(SCENE_LINES.spray));
+      }
+      return;
+    }
+    a.face = this.doorFace(s.target!, a);
+    if (s.step === 'work') {
+      const peek = s.since % 5 > 4;
+      a.gesture = peek ? 'watch' : 'wipe';
+      m.feels = 'focus';
+      if (s.since < 22) return;
+      this.stage.tell(m, 'Precioso. Y no lo he hecho yo.');
+      this.go(s, 'admire', 3);
+      return;
+    }
+    a.gesture = 'hips';
+    if (s.next > 0) return;
+    this.stage.hearsay('Ha amanecido otra fachada pintada. Dicen que el dibujo es bueno, que es lo peor.');
+    this.stage.scare(m, a);
+    this.finish();
+  }
+
+  /** Llama a todos los timbres y echa a correr. */
+  private ringRun(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      if (m.walker.lost) this.finish();
+      else if (this.stage.walk(m, s.target!, 1.6, dt)) {
+        this.go(s, 'ring', 3.4);
+        this.stage.tell(m, this.any(SCENE_LINES.prank));
+      }
+      return;
+    }
+    a.face = this.doorFace(s.target!, a);
+    a.gesture = 'knock';
+    m.feels = 'amused';
+    if (s.next > 0) return;
+    const other = this.stage.near(a.x, a.z, 14).find((o) => o !== m && this.spare(o));
+    if (other) this.stage.tell(other, this.any(SCENE_LINES.woken), true);
+    this.stage.scare(m, s.target!);
+    this.finish();
+  }
+
+  /** Hacia dónde queda la puerta más cercana. */
+  private doorFace(at: Vec2, from: Vec2): number {
+    const home = this.stage.places().spots.filter((o) => o.kind === 'home').sort((x, y) => gap(x, at) - gap(y, at))[0]!;
+    return home.portal ? home.face : turnTo(from, home);
+  }
+
+  /** Un trato rápido: cuatro palabras, algo que cambia de mano y cada uno por su lado. */
+  private deal(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const [one, two] = s.cast as [Mind, Mind];
+    const other = m === one ? two : one;
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      if (m.walker.lost || s.since > 25) this.finish();
+      else if (this.stage.walk(m, other.self, 1.2, dt, 0.95)) this.go(s, 'talk', 0.3);
+      return;
+    }
+    a.face = turnTo(a, other.self);
+    // Uno mira al otro y el otro, a la calle.
+    const wary = Math.floor(s.age / 1.8) % 2 === (m === one ? 0 : 1);
+    a.look = wary ? { x: a.x + Math.cos(a.face) * 4, z: a.z - Math.sin(a.face) * 4 } : { x: other.self.x, z: other.self.z };
+    if (s.step === 'talk') {
+      a.gesture = wary ? 'pockets' : 'huddle';
+      if (m !== one || s.next > 0) return;
+      const line = SCENE_LINES.deal[s.count];
+      s.next = 2.5;
+      if (line !== undefined) this.stage.tell(s.count % 2 ? two : one, line);
+      else this.go(s, 'swap', 1.6);
+      s.count += 1;
+      return;
+    }
+    a.gesture = 'reach';
+    if (m !== one || s.next > 0) return;
+    this.part(one, two);
+  }
+
+  /** Cada uno por su lado. */
+  private part(...cast: Mind[]): void {
+    this.finish();
+    for (const m of cast) {
+      this.stage.start(m, 'stroll', 40);
+      m.target = this.stage.around(m, 16);
+    }
+  }
+
+  /** Si aparece la policía, o alguien se queda mirando, se deshace el trato. */
+  private busted(s: Scene, p: Presence): void {
+    const [one, two] = s.cast as [Mind, Mind];
+    if (s.step === 'go') return;
+    const cop = this.stage.police(one.self, 12);
+    if (cop) {
+      this.stage.tell(one, '¡Agua, agua!', true);
+      this.stage.scare(one, cop);
+      this.stage.scare(two, cop);
+      this.finish();
+    } else if (p.alive && !p.inCar && p.floor === 0 && gap(p, one.self) < 2.6) {
+      this.stage.tell(one, '¿Y tú qué miras? Aquí no pasa nada.');
+      this.stage.tell(two, 'Ya hablamos… de lo del fútbol.');
+      this.part(one, two);
+    }
+  }
+
+  /** Prueba suerte con quien pasa: a veces sale bien y a veces, con un no, se despide. */
+  private flirt(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const [one, two] = s.cast as [Mind, Mind];
+    const other = m === one ? two : one;
+    a.look = { x: other.self.x, z: other.self.z };
+    if (s.step === 'go') {
+      a.gesture = undefined;
+      if (m !== one) a.face = turnTo(a, other.self);
+      else if (m.walker.lost || s.since > 25) this.finish();
+      else if (this.stage.walk(m, other.self, 1.3, dt, 1.25)) {
+        this.stage.tell(one, this.any(SCENE_LINES.flirt));
+        this.go(s, 'talk', 3.4);
+      }
+      return;
+    }
+    a.face = turnTo(a, other.self);
+    const well = s.count > 0;
+    a.gesture = s.step === 'talk' ? (m === one ? 'scratch' : 'hips') : m === one ? (well ? 'talk' : 'behind') : well ? 'talk' : 'handsup';
+    if (m !== one || s.next > 0) return;
+    if (s.step === 'talk') {
+      // Con pareja en casa no hay nada que hacer.
+      s.count = this.rnd() < 0.45 && !this.taken(one) && !this.taken(two) ? 1 : 0;
+      this.stage.tell(two, this.any(s.count ? SCENE_LINES.charmed : SCENE_LINES.rejected));
+      this.stage.cheer(one, s.count ? 0.8 : -0.3);
+      this.go(s, 'answer', 3.2);
+    } else if (well) this.together(one, two);
+    else {
+      this.stage.tell(one, this.any(SCENE_LINES.crushed));
+      this.part(one, two);
+    }
+  }
+
+  private taken(m: Mind): boolean {
+    return [...this.stage.minds.values()].some((o) => o !== m && this.stage.bond(m, o) === 'pareja');
+  }
+
+  /** Un mensaje que no debía leerse, y la conversación entera a voces. */
+  private breakUp(s: Scene, m: Mind, dt: number): void {
+    const a = m.self;
+    const [one, two] = s.cast as [Mind, Mind];
+    const other = m === one ? two : one;
+    a.look = { x: other.self.x, z: other.self.z };
+    if (s.step === 'go') {
+      a.gesture = m === one ? 'phone' : undefined;
+      if (m.walker.lost || s.since > 25) this.finish();
+      else if (this.stage.walk(m, other.self, 1.5, dt, 1.15)) this.go(s, 'words', 0.2);
+      return;
+    }
+    a.face = turnTo(a, other.self);
+    m.feels = m === one ? 'angry' : 'worried';
+    if (s.step === 'words') {
+      a.gesture = m === one ? (Math.floor(s.age / 2) % 2 ? 'point' : 'hips') : s.count % 2 ? 'listen' : 'handsup';
+      if (m !== one || s.next > 0) return;
+      const line = SCENE_LINES.split[s.count];
+      s.next = 2.7;
+      if (line !== undefined) this.stage.tell(s.count % 2 ? two : one, line, s.count % 2 === 0);
+      else {
+        this.stage.tell(one, '¡Las llaves, en el buzón!', true);
+        this.stage.cheer(one, -0.8);
+        this.stage.cheer(two, -0.8);
+        this.stage.hearsay(`${one.person.name} y ${two.person.name} lo han dejado. Y se ha enterado media calle.`);
+        this.go(s, 'over', 2.6);
+      }
+      s.count += 1;
+      return;
+    }
+    a.gesture = m === one ? 'fist' : 'mourn';
+    if (m === one && s.next <= 0) this.part(one, two);
   }
 
   /** Dirige la pelea: palabras, golpes, mirones y final. */

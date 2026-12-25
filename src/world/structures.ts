@@ -3,11 +3,12 @@ import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from
 import { mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
-import { dressFlats, edgeFrame, flatsPlan, GROUND_M } from './flats';
+import { dressFlats, edgeFrame, flatsPlan, GROUND_M, STOREY_M } from './flats';
 import { footing, type Ground } from './slope';
 import { measure } from './locals';
 import { carve, JAMB_M, roomDepth, SHALLOWEST, type LocalRoom } from './localRooms';
 import { arcadeTop, dressOld, groundCeiling, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
+import { dressFaculty, flatTop } from './faculties';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
@@ -22,6 +23,8 @@ export interface Solid {
   of?: string;
   /** Pieza del decorado de la que forma parte. */
   part?: number;
+  /** De un puente: a quién estorba, al que va por encima o al que va por debajo de esa cota. */
+  deck?: { over: boolean; y: number; kind: 'road' | 'foot' | 'rail' };
 }
 
 /** Columnas de huecos de una fachada maciza; van repartidas por igual. */
@@ -150,12 +153,13 @@ export class Block {
       for (const { room } of bays) this.rooms.push({ ...room, holder: this.body });
       const open: ReadonlySet<LocalDef> = new Set(bays.map(({ room }) => room.local));
       if (style) this.solids.push(...dressOld(this.body, mats, def, flats, style, ground, open));
+      else if (flats.faculty) this.solids.push(...dressFaculty(this.body, mats, def, flats, flats.faculty, ground, open, { ground: GROUND_M, storey: STOREY_M, frame: edgeFrame }));
       else dressFlats(this.body, mats, def, flats, ground, open);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
       if (pitched(flats)) {
         this.roof = roofOver(def.poly, def.y1);
         pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly), def.y1, wall, def.id, flats.clay, true);
-      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('roofing')));
+      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flatTop(mats, def.id, flats)));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);

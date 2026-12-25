@@ -57,6 +57,19 @@ function field(seed: number, periodX: number, octaves: number, periodY = periodX
     const py = periodY << o;
     if (px > SIZE / 2 || py > SIZE / 2) break;
     const lattice = Float32Array.from({ length: px * py }, () => rnd());
+    // Las columnas son las mismas en cada fila: se calculan una vez, y cada fila se mezcla antes en vertical.
+    const left = new Uint16Array(SIZE);
+    const right = new Uint16Array(SIZE);
+    const blend = new Float64Array(SIZE);
+    for (let x = 0; x < SIZE; x += 1) {
+      const fx = (x / SIZE) * px;
+      const x0 = Math.floor(fx);
+      const tx = fx - x0;
+      left[x] = x0 % px;
+      right[x] = (x0 + 1) % px;
+      blend[x] = tx * tx * (3 - 2 * tx);
+    }
+    const row = new Float64Array(px);
     for (let y = 0; y < SIZE; y += 1) {
       const fy = (y / SIZE) * py;
       const y0 = Math.floor(fy);
@@ -64,16 +77,11 @@ function field(seed: number, periodX: number, octaves: number, periodY = periodX
       const sy = ty * ty * (3 - 2 * ty);
       const r0 = (y0 % py) * px;
       const r1 = ((y0 + 1) % py) * px;
+      for (let k = 0; k < px; k += 1) row[k] = lattice[r0 + k]! + (lattice[r1 + k]! - lattice[r0 + k]!) * sy;
+      const start = y * SIZE;
       for (let x = 0; x < SIZE; x += 1) {
-        const fx = (x / SIZE) * px;
-        const x0 = Math.floor(fx);
-        const tx = fx - x0;
-        const sx = tx * tx * (3 - 2 * tx);
-        const xa = x0 % px;
-        const xb = (x0 + 1) % px;
-        const top = lattice[r0 + xa]! + (lattice[r0 + xb]! - lattice[r0 + xa]!) * sx;
-        const bottom = lattice[r1 + xa]! + (lattice[r1 + xb]! - lattice[r1 + xa]!) * sx;
-        out[y * SIZE + x]! += (top + (bottom - top) * sy) * amp;
+        const from = row[left[x]!]!;
+        out[start + x]! += (from + (row[right[x]!]! - from) * blend[x]!) * amp;
       }
     }
     total += amp;

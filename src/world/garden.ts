@@ -8,7 +8,7 @@ import type { Solid } from './structures';
 import type { HedgeDef, ShrubDef, ShrubKind, WallDef } from './zone';
 
 /** Orden de los arbustos en los datos de la zona. */
-export const SHRUBS: readonly ShrubKind[] = ['ball', 'bush', 'oleander', 'lavender', 'roses', 'flowers', 'broom'];
+export const SHRUBS: readonly ShrubKind[] = ['ball', 'bush', 'oleander', 'lavender', 'roses', 'flowers', 'broom', 'rock'];
 
 type Tints = readonly [number, number];
 type Ground = (x: number, z: number) => number;
@@ -63,6 +63,20 @@ export class Garden {
     const dark = this.mats.solid(0x4c6630, 1);
     const at = (dx: number, dy: number, dz: number): THREE.Vector3 => V(x + dx * size, y + dy * size, z + dz * size);
     const r = (a: number, b = a): THREE.Vector3 => V(a * size, b * size, a * size);
+    if (kind === 'rock') {
+      // Granito a medio enterrar: un canto achatado, cada uno con su forma.
+      const stone = new THREE.IcosahedronGeometry(0.62 * size, 1);
+      const [sx, sy, sz] = [0.9 + rnd() * 0.7, 0.45 + rnd() * 0.4, 0.8 + rnd() * 0.5];
+      const p = stone.getAttribute('position');
+      for (let i = 0; i < p.count; i += 1) {
+        const k = 1 + Math.sin(p.getX(i) * 5.1 / size + z) * Math.cos(p.getZ(i) * 4.3 / size + x) * 0.13;
+        p.setXYZ(i, p.getX(i) * sx * k, p.getY(i) * sy * k, p.getZ(i) * sz * k);
+      }
+      stone.computeVertexNormals();
+      this.solid(stone, this.mats.solid([0x8d8a80, 0x9b968a, 0x7e7d76][Math.floor(rnd() * 3)]!, 1), x, y + 0.08 * size, z, rnd() * 6);
+      this.solids.push({ poly: segmentPolygon({ x: x - 0.45 * size, z }, { x: x + 0.45 * size, z }, 0.9 * size), top: y + 0.5 * size * sy + 0.08 * size });
+      return;
+    }
     if (kind === 'ball') {
       this.solid(new THREE.IcosahedronGeometry(0.44 * size, 1), dark, x, y + 0.42 * size, z);
       cloud(this.green, [{ at: at(0, 0.44, 0), r: r(0.5, 0.48) }], { cards: 34, size: 0.42 * size, tints: CLIPPED, skin: true, shade: 0.55 }, rnd);

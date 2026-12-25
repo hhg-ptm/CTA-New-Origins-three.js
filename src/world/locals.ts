@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { localBoard, paintBoard } from '../render/localSigns';
+import { localBoard, paintBoard, type BoardLook } from '../render/localSigns';
 import type { Materials } from '../render/materials';
 import type { WindowKind } from '../render/windows';
 import type { Vec2 } from '../core/geom';
@@ -16,6 +16,9 @@ export interface LocalLook {
   awning?: number;
   /** Oscuro por fuera, como los bares de copas. */
   dim?: boolean;
+  /** Con un filo del color de las letras arriba y abajo. */
+  rim?: boolean;
+  kind?: string;
 }
 
 const LOOKS: Record<string, LocalLook> = {
@@ -31,7 +34,7 @@ const LOOKS: Record<string, LocalLook> = {
   bank: { board: 0x1f3f6b, ink: '#ffffff', font: 'narrow' },
   pharmacy: { board: 0xf2f2ec, ink: '#1f8a4a', font: 'narrow' },
   super: { board: 0xb8322a, ink: '#ffffff', font: 'heavy' },
-  store: { board: 0xd98a1f, ink: '#26201a', font: 'heavy' },
+  store: { board: 0x4f5b52, ink: '#f4efe2', font: 'narrow' },
   bakery: { board: 0x7a4a26, ink: '#ffeccb', font: 'serif', awning: 0xd9b98a },
   pastry: { board: 0x9a4a62, ink: '#fff0e6', font: 'hand', awning: 0xe8c4cc },
   books: { board: 0x24443c, ink: '#f0e6cf', font: 'serif' },
@@ -69,10 +72,39 @@ const PLAIN: LocalLook = { board: 0x2f5a46, ink: '#fff4e0', font: 'narrow' };
 
 export const lookOf = (kind: string): LocalLook => LOOKS[kind] ?? PLAIN;
 
+/** Los que en todas partes llevan los mismos colores: se conocen de lejos. */
+const UNIFORM: ReadonlySet<string> = new Set(['pharmacy', 'tobacco', 'post', 'burger', 'bank', 'lottery']);
+const WARM: ReadonlySet<string> = new Set(['restaurant', 'tavern', 'cafe', 'bakery', 'deli', 'wine', 'pastry', 'florist', 'hotel']);
+const shift = new THREE.Color();
+const looks = new Map<string, LocalLook>();
+
+/**
+ * Aspecto de un local concreto. En una calle de verdad no hay dos rótulos iguales: unos llevan la chapa del color del
+ * gremio, otros la llevan clara con la letra de color, gris antracita o de madera. Siempre el mismo para el mismo nombre.
+ */
+export function lookFor(kind: string, name: string): LocalLook {
+  const key = `${kind}|${name}`;
+  const known = looks.get(key);
+  if (known) return known;
+  const base = lookOf(kind);
+  const pick = [...name].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 11);
+  const way = pick % 10;
+  let look: LocalLook = { ...base, kind };
+  if (!UNIFORM.has(kind) && !base.dim) {
+    const pale = shift.set(base.board).getHSL({ h: 0, s: 0, l: 0 }).l > 0.6;
+    if (way < 4) look = { ...look, board: shift.set(base.board).offsetHSL((((pick >> 5) % 9) - 4) * 0.012, 0, (((pick >> 9) % 7) - 3) * 0.012).getHex(), rim: way === 1 };
+    else if (way < 7 && !pale) look = { ...look, board: way === 4 ? 0xf0ece1 : way === 5 ? 0xe3ddcf : 0xf6f5f1, ink: `#${shift.set(base.board).getHexString()}`, rim: way === 5 };
+    else if (way === 7) look = { ...look, board: 0x2b2e31, ink: '#f1eee6' };
+    else if (way === 8) look = WARM.has(kind) ? { ...look, board: 0x6a4a31, ink: '#f7ead0' } : { ...look, board: 0x3a4045, ink: '#ffffff', rim: true };
+  }
+  looks.set(key, look);
+  return look;
+}
+
 /** Pinta todos los rótulos al cargar, para no dar un tirón al llegar a cada calle. */
 export function prepareBoards(locals: readonly LocalDef[]): void {
   if (typeof document === 'undefined') return;
-  for (const { kind, name } of [...locals, ...TRADES]) paintBoard(name, lookOf(kind));
+  for (const { kind, name } of [...locals, ...TRADES]) paintBoard(name, lookFor(kind, name));
 }
 
 /** Locales de un lado de la manzana, como tramos ocupados de su fachada. */
@@ -83,7 +115,7 @@ export const overLocal = (locals: readonly LocalDef[] | undefined, edge: number,
 
 /** En un soportal el rótulo se repite sobre los arcos: el del fondo no se ve desde la calle. */
 export function arcadeBoard(body: THREE.Object3D, quads: Quads, mats: Materials, side: Side, top: number, { a, b, kind, name }: LocalDef): void {
-  const look = lookOf(kind);
+  const look = lookFor(kind, name);
   const c = (a + b) / 2;
   const half = Math.min(1.8, (b - a) / 2);
   quads.frame(side.origin, side.along, side.out);
@@ -97,7 +129,7 @@ export function shine(quads: Quads, mats: Materials, { origin, along, out }: Sid
 }
 
 /** Cuelga un rótulo con su nombre; `x` e `y`, su centro. */
-export function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: LocalLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
+export function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: BoardLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
   const sign = localBoard(name, look, w, h, full);
   if (!sign) return;
   sign.position.set(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);
@@ -121,7 +153,7 @@ export function measure(foot: Footing, ceiling: number, local: LocalDef): { door
 /** Fachada de un local: escaparate, puerta, rótulo con su nombre y, según el negocio, toldo o banderola. */
 export function dressLocal(body: THREE.Object3D, quads: Quads, mats: Materials, side: Side, foot: Footing, ground: Ground, ceiling: number, local: LocalDef, open = false): void {
   const { a, b, kind, name } = local;
-  const look = lookOf(kind);
+  const look = lookFor(kind, name);
   const wide = b - a;
   const { doorAt, low, entry, top, tall } = measure(foot, ceiling, local);
   const sill = entry.high;

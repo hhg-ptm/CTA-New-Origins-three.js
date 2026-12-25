@@ -51,7 +51,16 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
 };
 
 /** Tonos de fachada que son de ladrillo visto y no de enfoscado. */
-const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e]);
+const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e, 0xb79b76, 0xa36c50]);
+
+/**
+ * Cubiertas planas, por el color que tienen en la ortofoto: chapa y lámina claras, gravas, telas asfálticas,
+ * rasillas y, al final, las chapas verde y azul. El orden es el de `tools/build_ciudad.mjs`.
+ */
+export const FLAT_ROOFS: readonly { color: number; tile?: boolean }[] = [
+  { color: 0xf4f3ee }, { color: 0xd3d1ca }, { color: 0xb3afa8 }, { color: 0x858281 }, { color: 0x63626a }, { color: 0xc9b6a4 }, { color: 0xa89787 },
+  { color: 0xe0a08c, tile: true }, { color: 0xe3bca4, tile: true }, { color: 0xb08c80, tile: true }, { color: 0x83a07f }, { color: 0x7f9fbd },
+];
 
 /** Segundos de viento, compartidos por toda la vegetación. */
 export const wind = { value: 0 };
@@ -157,6 +166,12 @@ export class Materials {
       if (s.paint === 'teja') return this.damp(material, 'teja', 0.87);
       return kind === 'rubble' || kind === 'ashlar' ? this.damp(material, kind, 0.52) : material;
     });
+  }
+
+  /** Azotea o cubierta plana del color que tiene en la ortofoto. */
+  flatRoof(top: number): THREE.MeshStandardMaterial {
+    const { color, tile } = FLAT_ROOFS[top] ?? FLAT_ROOFS[2]!;
+    return this.cached(`flat:${top}`, () => (tile ? this.make('clayTile', color, 0.72, 0, 0.6) : this.make('granite', color, 0.95, 0, 0.5)));
   }
 
   /** Tejas instanciadas: el color lo pone cada una. */

@@ -1,6 +1,7 @@
 import { FLOOR_M } from '../config';
 import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
+import { apart, from } from '../core/level';
 import type { Trade } from '../world/zone';
 import type { Vehicle } from './vehicle';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
@@ -100,6 +101,8 @@ export interface NpcAgent {
   unload?: boolean | undefined;
   /** Lleva una bolsa de la compra. */
   bag?: boolean;
+  /** Agente de la Policía Nacional; si no, es municipal. */
+  national?: boolean;
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
   /** Luz del local en el que está, si se le ve tras un escaparate. */
@@ -284,71 +287,72 @@ export class NpcManager {
 
   update(dt: number, world: CollisionWorld, threatX?: number, threatZ?: number, traffic: readonly Traffic[] = []): void {
     if (dt <= 0) return;
-    for (const a of this.agents) {
-      if (!a.active) continue;
-      this.fly(a, dt, world);
-      a.y = a.pin?.y ?? world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? 0);
-      if (!a.alive) {
-        a.dead += dt;
-        const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;
-        const start = a.waypoints[0];
-        const hidden = !start || threatX === undefined || threatZ === undefined || Math.hypot(start.x - threatX, start.z - threatZ) > 14;
-        if (a.dead > REPLACE_S && far && hidden && !a.temporary) this.replace(a);
-        continue;
-      }
-      if (a.fling) continue;
-      if (a.down > 0) {
-        a.down = Math.max(0, a.down - dt);
-        continue;
-      }
-      if (a.leaving) {
-        a.goal = undefined;
-        a.nudge = undefined;
-        a.leaving = Math.max(0, a.leaving - dt);
-        if (a.leaving === 0 && a.hauled) {
-          a.hit = { ...a.hauled, force: 0.3, count: (a.hit?.count ?? 0) + 1 };
-          a.hauled = undefined;
-          a.down = 2.4;
-        }
-        continue;
-      }
-      if (a.nudge) {
-        this.moveAgent(a, a.nudge.x, a.nudge.z, world);
-        a.nudge = undefined;
-      }
-      if (a.pin) {
-        a.x = a.pin.x;
-        a.z = a.pin.z;
-        continue;
-      }
-      if (a.role !== 'clerk' && traffic.some((car) => this.dodge(a, car, dt, world))) continue;
-      if (a.role !== 'clerk') this.keepApart(a, dt, world);
-      if (a.led && !a.goal) continue;
-      if (a.goal) {
-        this.head(a, a.goal.x, a.goal.z, a.goal.speed * dt, world);
-        continue;
-      }
-      if (a.behavior === 'chase') continue;
+    for (const a of this.agents) if (a.active) from(a.y, () => this.live(a, dt, world, threatX, threatZ, traffic));
+  }
 
-      if (a.behavior === 'flee' && threatX !== undefined && threatZ !== undefined) {
-        a.panic -= dt;
-        if (a.panic <= 0) a.behavior = 'patrol';
-        const dx = a.x - threatX;
-        const dz = a.z - threatZ;
-        const len = Math.hypot(dx, dz) || 1;
-        // Lejos del peligro deja de correr; el armero no abandona el mostrador.
-        if (a.speed > 0 && len < 26) this.head(a, a.x + (dx / len) * 4, a.z + (dz / len) * 4, FLEE_SPEED * dt, world);
-        continue;
-      }
-
-      if (a.waypoints.length === 0) continue;
-      const target = a.waypoints[a.waypointIndex]!;
-      if (Math.hypot(target.x - a.x, target.z - a.z) < 0.15) {
-        a.waypointIndex = (a.waypointIndex + 1) % a.waypoints.length;
-        continue;
-      }
-      this.head(a, target.x, target.z, a.speed * dt, world);
+  private live(a: NpcAgent, dt: number, world: CollisionWorld, threatX: number | undefined, threatZ: number | undefined, traffic: readonly Traffic[]): void {
+    this.fly(a, dt, world);
+    a.y = a.pin?.y ?? world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? 0);
+    if (!a.alive) {
+      a.dead += dt;
+      const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;
+      const start = a.waypoints[0];
+      const hidden = !start || threatX === undefined || threatZ === undefined || Math.hypot(start.x - threatX, start.z - threatZ) > 14;
+      if (a.dead > REPLACE_S && far && hidden && !a.temporary) this.replace(a);
+      return;
     }
+    if (a.fling) return;
+    if (a.down > 0) {
+      a.down = Math.max(0, a.down - dt);
+      return;
+    }
+    if (a.leaving) {
+      a.goal = undefined;
+      a.nudge = undefined;
+      a.leaving = Math.max(0, a.leaving - dt);
+      if (a.leaving === 0 && a.hauled) {
+        a.hit = { ...a.hauled, force: 0.3, count: (a.hit?.count ?? 0) + 1 };
+        a.hauled = undefined;
+        a.down = 2.4;
+      }
+      return;
+    }
+    if (a.nudge) {
+      this.moveAgent(a, a.nudge.x, a.nudge.z, world);
+      a.nudge = undefined;
+    }
+    if (a.pin) {
+      a.x = a.pin.x;
+      a.z = a.pin.z;
+      return;
+    }
+    if (a.role !== 'clerk' && traffic.some((car) => this.dodge(a, car, dt, world))) return;
+    if (a.role !== 'clerk') this.keepApart(a, dt, world);
+    if (a.led && !a.goal) return;
+    if (a.goal) {
+      this.head(a, a.goal.x, a.goal.z, a.goal.speed * dt, world);
+      return;
+    }
+    if (a.behavior === 'chase') return;
+
+    if (a.behavior === 'flee' && threatX !== undefined && threatZ !== undefined) {
+      a.panic -= dt;
+      if (a.panic <= 0) a.behavior = 'patrol';
+      const dx = a.x - threatX;
+      const dz = a.z - threatZ;
+      const len = Math.hypot(dx, dz) || 1;
+      // Lejos del peligro deja de correr; el armero no abandona el mostrador.
+      if (a.speed > 0 && len < 26) this.head(a, a.x + (dx / len) * 4, a.z + (dz / len) * 4, FLEE_SPEED * dt, world);
+      return;
+    }
+
+    if (a.waypoints.length === 0) return;
+    const target = a.waypoints[a.waypointIndex]!;
+    if (Math.hypot(target.x - a.x, target.z - a.z) < 0.15) {
+      a.waypointIndex = (a.waypointIndex + 1) % a.waypoints.length;
+      return;
+    }
+    this.head(a, target.x, target.z, a.speed * dt, world);
   }
 
   /** Arco tras un atropello, con roce al tocar el suelo. */
@@ -400,6 +404,7 @@ export class NpcManager {
       if (o === a || !o.active || !o.alive || o.floor !== a.floor || o.down > 0) continue;
       const dx = a.x - o.x;
       const dz = a.z - o.z;
+      if (apart(o.y)) continue;
       if (dx > 0.6 || dx < -0.6 || dz > 0.6 || dz < -0.6) continue;
       const dist = Math.hypot(dx, dz);
       if (dist > 0.6 || dist < 1e-4) continue;

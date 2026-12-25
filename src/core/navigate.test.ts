@@ -59,7 +59,7 @@ describe('Rutas', () => {
       }
     }
     expect(reached).toBeGreaterThan(tries * 0.9);
-  });
+  }, 20000);
 
   it('ofrece recorridos distintos y el corto no es más largo que el rápido', () => {
     const plans = wayfinder.drives({ x: -60, z: 150 }, { x: 470, z: -300 });

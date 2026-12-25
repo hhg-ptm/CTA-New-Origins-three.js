@@ -4,6 +4,9 @@ import { bakeMetricUv, type Materials } from '../render/materials';
 import type { LeafKind } from '../render/textures';
 import type { TreeKind } from './zone';
 
+/** Orden en que el mapa guarda la especie de cada árbol. */
+export const TREE_KINDS: readonly TreeKind[] = ['orange', 'cypress', 'plane', 'palm', 'olive', 'sophora', 'privet', 'plum', 'cedar', 'pine', 'holm', 'fanpalm'];
+
 /**
  * Las especies que se ven en las calles y jardines de Cáceres. De cada una hay unos
  * cuantos ejemplares distintos, que se comparten girados y a otra escala: así plantar

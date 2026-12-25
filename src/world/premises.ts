@@ -93,15 +93,17 @@ export function addDealer(parent: THREE.Object3D, mats: Materials, def: DealerDe
     const stand = new THREE.Group();
     lay(stand, spot, ground);
     parent.add(stand);
-    box(stand, pale, 2.3, 0.012, 4.7, 0, 0.007, 0);
+    const [w, d] = spot.small ? [1.2, 2.5] : [2.3, 4.7];
+    box(stand, pale, w, 0.012, d, 0, 0.007, 0);
     for (const s of [-1, 1]) {
-      box(stand, trim, 0.07, 0.016, 4.7, s * 1.12, 0.009, 0);
-      box(stand, trim, 2.3, 0.016, 0.07, 0, 0.009, s * 2.32);
+      box(stand, trim, 0.07, 0.016, d, s * (w / 2 - 0.03), 0.009, 0);
+      box(stand, trim, w, 0.016, 0.07, 0, 0.009, s * (d / 2 - 0.03));
     }
     // Atril con el precio.
     const iron = mats.solid(0x2a2d2c, 0.5, 0.55);
-    box(stand, iron, 0.04, 0.9, 0.04, 1.45, 0.45, 1.9);
-    box(stand, pale, 0.34, 0.24, 0.03, 1.45, 0.98, 1.92).rotation.x = -0.5;
+    const [px, pz] = [w / 2 + (spot.small ? 0.1 : 0.3), d / 2 - 0.45];
+    box(stand, iron, 0.04, 0.9, 0.04, px, 0.45, pz);
+    box(stand, pale, 0.34, 0.24, 0.03, px, 0.98, pz + 0.02).rotation.x = -0.5;
   }
   const pole = mats.solid(0xcfd2d2, 0.35, 0.7);
   const y = ground(def.desk.x, def.desk.z);
@@ -145,7 +147,7 @@ export function addDealer(parent: THREE.Object3D, mats: Materials, def: DealerDe
 export function dealerSolids(def: DealerDef, ground: Ground): Solid[] {
   const y = ground(def.desk.x, def.desk.z);
   return [
-    ...def.spots.map((s) => ({ poly: rectPolygon(s.x, s.z, 1.85, 4.1, s.heading), top: ground(s.x, s.z) + 1.4 })),
+    ...def.spots.map((s) => ({ poly: rectPolygon(s.x, s.z, s.small ? 0.8 : 1.85, s.small ? 2.1 : 4.1, s.heading), top: ground(s.x, s.z) + (s.small ? 1.1 : 1.4) })),
     { poly: rectPolygon(def.desk.x, def.desk.z, 1.3, 0.6, def.desk.angle), top: y + 0.8 },
     ...def.flags.flatMap(({ a, b }) => [a, b]).map((p) => ({ poly: rectPolygon(p.x, p.z, 0.16, 0.16), top: y + 4.2 })),
   ];

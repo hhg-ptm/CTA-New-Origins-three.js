@@ -1,4 +1,5 @@
 import type { CornerDef } from '../game/corners';
+import type { Rect } from './reach';
 import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
@@ -12,7 +13,9 @@ import type { StepsDef, TerrainGrid } from './terrain';
 export interface ZoneDef {
   id: string;
   /** Límite por el que se puede mover el jugador. */
-  bounds: { x0: number; z0: number; x1: number; z1: number };
+  bounds: Rect;
+  /** Si la zona no es un rectángulo, los que la forman, montados unos sobre otros. */
+  reach?: readonly Rect[];
   spawn: Vec2;
   car: Vec2 & { heading: number };
   /** Calles por las que circulan coches, y cuántos hay de día. */
@@ -68,8 +71,15 @@ export interface ZoneDef {
   stripes?: readonly (readonly [number, number, number, number])[];
   courts?: readonly CourtDef[];
   pools?: readonly PoolDef[];
+  streams?: readonly StreamDef[];
+  decks?: readonly DeckDef[];
+  railway?: RailwayDef;
+  canopies?: readonly CanopyDef[];
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
+  /** Placas con el nombre de las calles, y tótems del campus. */
+  plates?: readonly PlateDef[];
+  totems?: readonly TotemDef[];
   monuments?: readonly MonumentDef[];
   bullring?: BullringDef;
   /** Lo que solo sirve para el mapa del jugador. */
@@ -96,7 +106,7 @@ export interface GarageDef {
 /** Nave con interior. `x`, `z` es el centro de la fachada, `y`, su suelo y `angle`, hacia dónde mira. */
 export interface HallDef extends Vec2 {
   id: number;
-  kind: 'garage' | 'showroom';
+  kind: 'garage' | 'showroom' | 'station' | 'congress';
   name: string;
   angle: number;
   y: number;
@@ -123,7 +133,8 @@ export interface HallDef extends Vec2 {
 
 /** Concesionario: coches expuestos, mesa del vendedor y plazas donde entrega los comprados. */
 export interface DealerDef {
-  spots: readonly Bay[];
+  /** Plazas de exposición; las `small`, de moto. */
+  spots: readonly (Bay & { small?: boolean })[];
   desk: Vec2 & { angle?: number };
   clerk: number;
   deliveries: readonly Bay[];
@@ -131,21 +142,70 @@ export interface DealerDef {
   flags: readonly { a: Vec2; b: Vec2 }[];
   /** Qué vende: un coche en cada plaza. Si falta, de todo. */
   stock?: readonly string[];
+  /** Lo que vende sin tenerlo expuesto. */
+  order?: readonly string[];
   style?: { name: string; greet: string; pale: number; trim: number };
 }
 
 /** Pista de deporte: `w` es el largo, a lo largo de su +X; `angle`, el giro. */
 export interface CourtDef extends Vec2 {
-  kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines';
+  kind: 'futbol' | 'patio' | 'tenis' | 'baloncesto' | 'patines' | 'atletismo';
   /** Color del suelo, si en la foto aérea se distingue. */
-  tint?: 'rojo' | 'azul' | 'verde';
+  tint?: 'gris' | 'rojo' | 'azul' | 'verde';
   w: number;
   d: number;
   angle: number;
   grass?: boolean;
+  /** Pista de atletismo de asfalto, con seis calles y el campo de tierra. */
+  dark?: boolean;
+  /** Cota de su suelo, si no es la del terreno: pistas metidas entre calles a otra altura. */
+  y?: number;
+}
+
+/** Tramo de tablero: su recinto y las cotas de los dos extremos del eje. */
+export interface DeckSlab {
+  poly: readonly Vec2[];
+  a: Vec2 & { y: number };
+  b: Vec2 & { y: number };
+}
+
+/** Puente de coches, pasarela o puente del tren: se pasa por encima y por debajo. */
+export interface DeckDef {
+  name: string;
+  kind: 'road' | 'foot' | 'rail';
+  slabs: readonly DeckSlab[];
+  rails: readonly (readonly [Vec2, Vec2])[];
+  /** Donde por debajo no cabe una persona: x, z, ancho y fondo. */
+  low: readonly (readonly [number, number, number, number])[];
+  /** Calzadas: a cuántos metros del eje va su centro, a la derecha, y su ancho. */
+  lanes?: readonly (readonly [number, number])[];
+  piers?: readonly Vec2[];
+}
+
+/** Vías con sus andenes. Las líneas van en listas planas x, z. */
+export interface RailwayDef {
+  tracks: readonly { wired: boolean; line: readonly number[] }[];
+  platforms: readonly (readonly Vec2[])[];
+  /** Tren parado, de punta a punta. */
+  train?: { from: readonly [number, number]; to: readonly [number, number] };
+  /** Vía por la que llega y se va el regional: de fuera del mapa a la punta del andén. */
+  service?: readonly number[];
+}
+
+/** Marquesina sobre postes: la de un andén, la de una gasolinera o la que da sombra a un aparcamiento. */
+export interface CanopyDef {
+  kind: 'andén' | 'gasolinera' | 'aparcamiento';
+  high: number;
+  poly: readonly Vec2[];
 }
 
 /** Lámina de agua: piscina, fuente con surtidores o estanque. */
+/** Arroyo: ancho del agua y, de tres en tres, x, z y cota. El cauce ya viene hundido en el terreno. */
+export interface StreamDef {
+  wide: number;
+  line: readonly number[];
+}
+
 export interface PoolDef {
   kind: 'piscina' | 'fuente' | 'estanque';
   poly: readonly Vec2[];
@@ -190,7 +250,7 @@ export interface LampDef extends Vec2 {
 export type TreeKind = 'orange' | 'cypress' | 'plane' | 'palm' | 'olive' | 'sophora' | 'privet' | 'plum' | 'cedar' | 'pine' | 'holm' | 'fanpalm';
 
 /** Arbustos y flores: bola recortada, mata, adelfa, lavanda, rosal, flores de temporada y retama. */
-export type ShrubKind = 'ball' | 'bush' | 'oleander' | 'lavender' | 'roses' | 'flowers' | 'broom';
+export type ShrubKind = 'ball' | 'bush' | 'oleander' | 'lavender' | 'roses' | 'flowers' | 'broom' | 'rock';
 
 export interface ShrubDef extends Vec2 {
   kind: ShrubKind;
@@ -235,7 +295,34 @@ export interface LocalDef {
   name: string;
 }
 
+/** Edificio universitario con fachada propia. */
+/** Poste con placas de calle: sitio y, a pares, el nombre de cada calle y su rumbo. */
+export type PlateDef = readonly [x: number, z: number, one: string, turnOne: number, two: string, turnTwo: number];
+
+/** Tótem con el número y el nombre de un edificio del campus. */
+export interface TotemDef extends Vec2 {
+  angle: number;
+  number: string;
+  name: string;
+}
+
+export interface FacultyDef {
+  look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos'
+    | 'congresos' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon';
+  /** Rótulo de letras sobre el muro, junto a `sign`; `wide`, su largo. */
+  name?: string;
+  /** Segunda línea del rótulo, más pequeña. */
+  under?: string;
+  sign?: Vec2;
+  wide?: number;
+  /** Entrada principal: va en el lado más cercano. */
+  gate?: Vec2;
+  /** Cúpula del observatorio o lucernario de la azotea. */
+  tops?: readonly (Vec2 & { kind: 'dome' | 'skylight'; r?: number })[];
+}
+
 export interface FlatsDef {
+  faculty?: FacultyDef;
   floors: number;
   /** Cota de la acera ante el portal. */
   base: number;
@@ -243,6 +330,8 @@ export interface FlatsDef {
   seen: readonly number[];
   /** Edificio público: bandas de oficinas en vez de terrazas. */
   civic?: boolean;
+  /** Bajos sin negocio: los de una vivienda unifamiliar o los de una nave. */
+  plain?: 'home' | 'shed';
   /** Casco viejo: su propia fachada y tejado de teja, o almenas. */
   style?: OldStyle;
   crown?: Crown;
@@ -250,6 +339,8 @@ export interface FlatsDef {
   feet?: readonly number[];
   /** Tejado de teja, visto en la ortofoto: 1, vieja; 2, corriente; 3, nueva. Sin él, azotea. */
   clay?: 1 | 2 | 3;
+  /** Color de la azotea en la ortofoto, según `FLAT_ROOFS`. */
+  top?: number;
   /** En calle comercial: bajos con escaparate. */
   trade?: boolean;
   /** Negocios con rótulo propio, en su sitio real. */

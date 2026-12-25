@@ -1,4 +1,4 @@
-import { laneEnds, type RoadNet } from './roads';
+import { laneEnds, linksNear, type RoadNet } from './roads';
 import type { Vec2 } from './geom';
 
 /** Paso de peatones visto por el semáforo: centro, sentido de los coches y media anchura a cada lado. */
@@ -72,8 +72,15 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
   const lanes = net.links.map((_, i) => laneEnds(net, i));
   const lengths = lanes.map(([a, b]) => Math.hypot(b.x - a.x, b.z - a.z));
   const angleOf = (i: number): number => Math.atan2(node(net.links[i]!.to).x - node(net.links[i]!.from).x, node(net.links[i]!.to).z - node(net.links[i]!.from).z);
+  // Por nudos: son miles de tramos y se pregunta por cada paso y cada semáforo.
+  const [outOf, into] = [new Map<number, number[]>(), new Map<number, number[]>()];
+  const keep = (map: Map<number, number[]>, key: number, i: number): void => { const list = map.get(key); if (list) list.push(i); else map.set(key, [i]); };
+  net.links.forEach((l, i) => {
+    keep(outOf, l.from, i);
+    keep(into, l.to, i);
+  });
   /** Tramos que pasan por un punto y a qué altura. */
-  const over = (p: Vec2, room: number): { link: number; along: number }[] => net.links.flatMap((_, link) => {
+  const over = (p: Vec2, room: number): { link: number; along: number }[] => linksNear(net, p, room).flatMap((link) => {
     const [[a, b], length] = [lanes[link]!, lengths[link]!];
     if (p.x < Math.min(a.x, b.x) - room || p.x > Math.max(a.x, b.x) + room || p.z < Math.min(a.z, b.z) - room || p.z > Math.max(a.z, b.z) + room) return [];
     const along = Math.max(0, Math.min(length, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / length));
@@ -88,10 +95,11 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
       const span = back ? start : lengths[l]! - start;
       out.push(back ? { link: l, from: Math.max(0, start - left), to: start } : { link: l, from: start, to: start + Math.min(left, span) });
       if (left <= span || trail.length > 6) return;
-      net.links.forEach((o, i) => {
-        if (trail.includes(i) || (back ? o.to !== net.links[l]!.from || o.from === net.links[l]!.to : o.from !== net.links[l]!.to || o.to === net.links[l]!.from)) return;
+      for (const i of (back ? into.get(net.links[l]!.from) : outOf.get(net.links[l]!.to)) ?? []) {
+        const o = net.links[i]!;
+        if (trail.includes(i) || (back ? o.to !== net.links[l]!.from || o.from === net.links[l]!.to : o.from !== net.links[l]!.to || o.to === net.links[l]!.from)) continue;
         visit(i, back ? lengths[i]! : 0, left - span, [...trail, i]);
-      });
+      }
     };
     visit(link, along, reach, [link]);
     return out;
@@ -103,13 +111,16 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
     const right = (a.z + Math.cos(angle) * along - zebra.z) * Math.sin(zebra.angle) - (a.x + Math.sin(angle) * along - zebra.x) * Math.cos(zebra.angle);
     return Math.abs(Math.cos(angle - zebra.angle)) > 0.8 && right > -zebra.left && right < zebra.right;
   })]));
+  /** Alturas de los pasos de cada tramo. */
+  const barred = new Map<number, number[]>();
+  for (const hits of crossed.values()) for (const { link, along } of hits) keep(barred, link, along);
   const across = (zebra: Crossing): { link: number; along: number }[] => crossed.get(zebra)!;
 
   // Líneas de detención: donde está el semáforo, o antes del paso que tenga justo delante.
   const lines: { link: number; along: number }[] = [];
   const add = (link: number, along: number): void => {
     let at = along;
-    for (const zebra of zebras) for (const hit of across(zebra)) if (hit.link === link && at > hit.along - LINE_M && at < hit.along + 8) at = hit.along - LINE_M;
+    for (const stripe of barred.get(link) ?? []) if (at > stripe - LINE_M && at < stripe + 8) at = stripe - LINE_M;
     at = Math.max(0.5, Math.min(lengths[link]! - 0.2, at));
     // Dos seguidos en la misma calle son el mismo.
     const twin = lines.find((o) => o.link === link && Math.abs(o.along - at) < 14);
@@ -132,6 +143,11 @@ export function planSignals(net: RoadNet, lights: readonly Vec2[], zebras: reado
   const group = lines.map((_, i) => i);
   const root = (i: number): number => (group[i] === i ? i : root(group[i]!));
   lines.forEach((_, a) => lines.forEach((__, b) => { if (a < b && meets(a, b)) group[root(b)] = root(a); }));
+  // Los que se paran ante el mismo paso van juntos, aunque sus calles no se toquen: el peatón los cruza a la vez.
+  for (const zebra of lit) {
+    const facing = lines.flatMap((l, i) => (follow(l.link, l.along, LINE_M + 2.4).some((h) => across(zebra).some((o) => o.link === h.link && o.along >= h.from && o.along <= h.to)) ? [i] : []));
+    for (const i of facing.slice(1)) group[root(i)] = root(facing[0]!);
+  }
   /** Se estorban si llegan al mismo tramo por sitios distintos; si uno está de camino del otro, no. */
   const clash = (a: number, b: number): boolean => meets(a, b)
     && !paths[a]!.some((h) => h.link === lines[b]!.link && h.from <= lines[b]!.along && h.to >= lines[b]!.along)

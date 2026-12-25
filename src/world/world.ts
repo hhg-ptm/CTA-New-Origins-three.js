@@ -1,10 +1,15 @@
 import * as THREE from 'three';
+import { inReach } from './reach';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
-import { circleHitsPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
+import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
+import { under } from '../core/level';
 import type { CollisionWorld } from '../player/player';
+import { onTracks } from './railway';
+import { deckAt, deckBlocks, deckSurface } from './decks';
 import type { Materials } from '../render/materials';
 import { prepareBoards } from './locals';
+import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { doorId, Hall, inHall } from './halls';
@@ -14,7 +19,7 @@ import { Backdrop } from './backdrop';
 import type { SetPiece } from './setPieces';
 import { Block, type Solid } from './structures';
 import { Terrain } from './terrain';
-import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
+import type { BlockDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
 /** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
 const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
@@ -38,6 +43,10 @@ const RELOCK_M = 40;
 const SHADE_M = 110;
 /** Hasta dónde se distinguen los edificios del fondo entre la niebla. */
 const HORIZON_M = 150;
+/** Lo que se va montando de fondo sin prisa. Más allá no se alcanza a ver nada ni volando. */
+const FAR_M = 1400;
+/** Un edificio grande está hecho antes de llegar a esta distancia. */
+const HUGE_NEAR_M = 110;
 
 /** Caja de cada obstáculo de un trozo (x0, x1, z0, z1) y, al final, la de todos juntos. */
 const solidBoxes = new WeakMap<readonly Solid[], Float32Array>();
@@ -85,8 +94,12 @@ export class World implements CollisionWorld {
   private activeCenterKey = '';
   /** Los que entraron en el último cambio. */
   activated: readonly string[] = [];
-  /** Edificios demasiado grandes para repartirlos: siempre cargados. */
+  /** Edificios demasiado grandes para repartirlos: se levantan al acercarse y ya no se quitan. */
   private readonly huge: WorldChunk | null;
+  /** Los que faltan por levantar. */
+  private readonly plans: { def: BlockDef; x: number; z: number; r: number }[] = [];
+  /** El que está a medias. */
+  private rising: Block | null = null;
   private readonly backdrop: Backdrop | null;
   /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
   private readonly late = new Set<string>();
@@ -101,14 +114,18 @@ export class World implements CollisionWorld {
   private readonly lens = new THREE.Matrix4();
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
 
+  private readonly tracks: ((x: number, z: number) => boolean) | null;
+
   constructor(mats: Materials, zone: ZoneDef) {
+    this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
-    this.terrain = new Terrain(zone.terrain, zone.steps);
+    this.terrain = new Terrain(zone.terrain, zone.steps, (zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])));
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
     prepareSigns(zone);
     prepareBoards(zone.blocks.flatMap((b) => b.flats?.locals ?? []));
+    preparePlates(zone.plates ?? []);
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
     if (this.backdrop) this.root.add(this.backdrop.root);
@@ -118,16 +135,44 @@ export class World implements CollisionWorld {
   // ------------------------------------------------------------------ chunks
 
   private buildHuge(): WorldChunk | null {
-    const occluders = this.zone.blocks.filter((d) => isHuge(d.poly)).map((d) => new Block(this.mats, d, (x, z) => this.terrain.heightAt(x, z)));
-    if (occluders.length === 0) return null;
-    this.hugeOnes = occluders.map((o) => ({ root: o.root, sphere: o.bounds() }));
+    for (const def of this.zone.blocks) {
+      if (!isHuge(def.poly)) continue;
+      const [xs, zs] = [def.poly.map((p) => p.x), def.poly.map((p) => p.z)];
+      const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+      this.plans.push({ def, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 });
+    }
+    if (this.plans.length === 0) return null;
     const root = new THREE.Group();
     root.name = 'chunk-huge';
-    for (const o of occluders) root.add(o.root);
-    root.updateMatrixWorld(true);
-    root.traverse((node) => { node.matrixAutoUpdate = false; });
     this.root.add(root);
-    return { key: 'huge', root, buildings: [], occluders, solids: occluders.flatMap((o) => o.solids), npcs: [], pickups: [], sets: new Map() };
+    return { key: 'huge', root, buildings: [], occluders: [], solids: [], npcs: [], pickups: [], sets: new Map() };
+  }
+
+  /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
+  private raise(x: number, z: number, reach: number): boolean {
+    if (this.rising) {
+      const block = this.rising;
+      this.rising = null;
+      block.finish();
+      this.hugeOnes.push({ root: block.root, sphere: block.bounds() });
+      block.root.updateMatrixWorld(true);
+      block.root.traverse((node) => { node.matrixAutoUpdate = false; });
+      this.huge!.root.add(block.root);
+      this.huge!.occluders.push(block);
+      this.huge!.solids.push(...block.solids);
+      this.near.clear();
+      return true;
+    }
+    let best = -1;
+    let near = reach;
+    this.plans.forEach((p, i) => {
+      const d = Math.hypot(p.x - x, p.z - z) - p.r;
+      if (d < near) [best, near] = [i, d];
+    });
+    if (best < 0) return false;
+    const { def } = this.plans.splice(best, 1)[0]!;
+    this.rising = new Block(this.mats, def, (px, pz) => this.terrain.heightAt(px, pz), true);
+    return true;
   }
 
   private keep(key: string, chunk: WorldChunk | null): void {
@@ -205,6 +250,7 @@ export class World implements CollisionWorld {
     this.warmUp();
     while (performance.now() < until) {
       if (!this.making) {
+        if (this.raise(x, z, HUGE_NEAR_M * 2)) continue;
         const { cx, cz } = chunkCoordsAt(x, z);
         let best: { cx: number; cz: number; d: number } | null = null;
         for (let dz = -ring; dz <= ring; dz += 1) {
@@ -215,7 +261,8 @@ export class World implements CollisionWorld {
           }
         }
         if (!best) {
-          this.backdrop?.work(x, z, Infinity, until);
+          while (performance.now() < until && this.raise(x, z, FAR_M));
+          this.backdrop?.work(x, z, FAR_M, until);
           return true;
         }
         this.making = { key: chunkKey(best.cx, best.cz), work: chunkSteps(best.cx, best.cz, this.zone, this.terrain, this.mats) };
@@ -233,7 +280,9 @@ export class World implements CollisionWorld {
 
   /** Monta la ciudad que se ve al fondo desde ahí, sin pasar de `budget` ms. True si ya está. */
   outskirts(x: number, z: number, budget: number): boolean {
-    return this.backdrop?.work(x, z, HORIZON_M, performance.now() + budget) ?? true;
+    const until = performance.now() + budget;
+    while (this.raise(x, z, HORIZON_M)) if (performance.now() >= until) return false;
+    return this.backdrop?.work(x, z, HORIZON_M, until) ?? true;
   }
 
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
@@ -268,6 +317,7 @@ export class World implements CollisionWorld {
       if (chunk.root.visible) for (const child of chunk.root.children) child.visible = true;
     }
     this.activated = this.active.filter((c) => !before.has(c)).map((c) => c.key);
+    while (this.raise(x, z, HUGE_NEAR_M));
     if (this.huge) this.active.push(this.huge);
     this.backdrop?.hide(this.active.map((c) => c.key));
     this.buildings = this.active.flatMap((c) => c.buildings);
@@ -386,21 +436,39 @@ export class World implements CollisionWorld {
 
   /** Cota del suelo de planta baja: solería del edificio o terreno. */
   groundAt(x: number, z: number): number {
-    return this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
+    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
+  }
+
+  /** Cota del puente que se pisa en ese punto, o `null`. Depende de la altura desde la que se pregunta. */
+  deckAt(x: number, z: number): number | null {
+    return this.zone.decks ? deckAt(this.zone.decks, x, z) : null;
+  }
+
+  /** ¿Hay un puente en ese punto, por arriba o por abajo? */
+  bridged(x: number, z: number): boolean {
+    return this.zone.decks?.some((d) => d.slabs.some((s) => pointInPolygon(x, z, s.poly))) ?? false;
   }
 
   collide(x: number, z: number, radius: number, floor: number): boolean {
-    const { x0, x1, z0, z1 } = this.zone.bounds;
-    return x - radius < x0 || x + radius > x1 || z - radius < z0 || z + radius > z1 || this.touches(x, z, radius, floor);
+    return !inReach(this.zone, x, z, radius) || this.touches(x, z, radius, floor);
   }
+
+  /** Obstáculos que cambian de sitio: los coches del tren. */
+  rolling: readonly Solid[] = [];
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number): boolean {
     const { buildings, solids } = this.around(x, z, radius);
     for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
     if (floor > 0) return false;
-    for (const s of solids) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of solids) if (deckBlocks(s) && !under(s.top) && circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
     return false;
+  }
+
+  /** Plantas de los obstáculos que toca un círculo. */
+  solidsAt(x: number, z: number, radius: number): (readonly Vec2[])[] {
+    return this.solidsNear(x, z, radius).filter(deckBlocks).map((s) => s.poly);
   }
 
   /** Candidatos a chocar con un círculo: los de su celda, o todos si es muy grande. */
@@ -503,12 +571,14 @@ export class World implements CollisionWorld {
 
   /** Pavimento de la calle en ese punto. */
   surfaceAt(x: number, z: number): SurfaceKind {
+    if (this.tracks?.(x, z)) return 'asphalt';
+    if (this.deckAt(x, z) !== null) return deckSurface(this.zone.decks!, x, z);
     return this.terrain.stepsAt(x, z) ? 'slabs' : surfaceAt(this.zone, x, z);
   }
 
   /** Altura real que se pisa, peldaño a peldaño. */
   treadAt(x: number, z: number, y: number): number {
-    return this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
+    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
   }
 
   /** True si el terreno o un muro de contención tapan `target` desde `camera`. */

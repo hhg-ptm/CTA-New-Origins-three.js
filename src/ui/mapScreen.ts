@@ -1,6 +1,6 @@
 import { distanceLabel, timeLabel, type RouteKind, type RoutePlan } from '../core/navigate';
 import type { Vec2 } from '../core/geom';
-import { drawArrow, drawMark, drawPin, drawRoute, toScreen, toWorld, type CityMap, type MapView, type Place } from './cityMap';
+import { drawArrow, drawHunt, drawMark, drawPin, drawRoute, toScreen, toWorld, type CityMap, type MapView, type Place } from './cityMap';
 import { h, keycap } from './dom';
 import { INK } from './mapInk';
 import type { MapNow } from './minimap';
@@ -121,6 +121,11 @@ export class MapScreen {
 
   get open(): boolean {
     return !this.root.hidden;
+  }
+
+  /** Nombre del destino marcado. */
+  get goal(): string | null {
+    return this.target && this.hooks.now().target ? this.target.name : null;
   }
 
   /** Para el juego desde que se pide hasta que empieza a cerrarse. */
@@ -338,8 +343,7 @@ export class MapScreen {
     }
     const place = this.placeAt(px, py);
     const at = place ?? toWorld(view, px, py);
-    const { x0, x1, z0, z1 } = this.city.bounds;
-    if (at.x < x0 || at.x > x1 || at.z < z0 || at.z > z1) return;
+    if (!this.city.has(at)) return;
     this.aim(at, place?.name);
   }
 
@@ -479,6 +483,9 @@ export class MapScreen {
     const marks = this.city.places.filter((p) => this.shown(p, rest.scale)).map((p, i) => ({ p, at: toScreen(view, p.x, p.z), late: (i % 14) * 0.012 }));
     for (const { at: [x, y] } of marks) taken.push(new DOMRectReadOnly(x - 11, y - 11, 22, 22));
     this.city.names(ctx, view, width, height, ink, taken);
+
+    const { hunt } = this.hooks.now();
+    if (hunt) drawHunt(ctx, view, hunt);
 
     // Las rutas que no se han elegido quedan debajo, apagadas.
     const top = this.hovered >= 0 ? this.hovered : this.chosen;

@@ -14,7 +14,7 @@ export async function roces(spots, rounds = 200) {
         const p = before[i];
         if (!c.out || !p.out || c.stage === 'parked' || c.health >= p.health || Math.hypot(c.x - p.x, c.z - p.z) > 5) return;
         const near = now.filter((o, j) => j !== i && o.out).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z))[0];
-        hits.push(`${c.kind} ${c.stage} en ${c.x}, ${c.z} con ${near?.kind} ${near?.stage} en ${near?.x}, ${near?.z}`);
+        hits.push(`${c.kind} ${c.stage} en ${c.x}, ${c.z} con ${near && Math.hypot(near.x - c.x, near.z - c.z) < 7 ? `${near.kind} ${near.stage} en ${near.x}, ${near.z}` : `algo fijo: ${JSON.stringify(C.probe(c.x, c.z, 2.6).solids)}`}; venía de ${p.x}, ${p.z}`);
       });
       before = now;
     }

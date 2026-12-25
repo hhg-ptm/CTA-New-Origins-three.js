@@ -1,3 +1,4 @@
+import { from } from '../core/level';
 import type { Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { laneEnds, Route, type RoadNet } from '../core/roads';
@@ -667,7 +668,7 @@ export class Buses {
         if (bus.stage === 'run' && bus.riders.length === 0) bus.halts.length = bus.next;
       }
       if (mine && bus.stage === 'run' && bus.halts.at(-1)?.stop !== LAST) this.shorten(bus);
-      this.drive(entry, dt, people, player);
+      from(bus.y, () => this.drive(entry, dt, people, player));
       this.moveRiders(bus, dt, far < 55);
       const { driver } = entry.t;
       if (driver) {

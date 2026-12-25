@@ -1,4 +1,6 @@
 import { planOf } from '../shops';
+import { FACULTY } from '../faculties';
+import { beforeDoor, facultyOf, TOTEMS } from './caceres-campus';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { cornersOf } from './caceres-rincones';
@@ -6,34 +8,45 @@ import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
 import { SHRUBS } from '../garden';
-import type { TerrainGrid } from '../terrain';
-import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
-import type { Vec2 } from '../../core/geom';
+import { TREE_KINDS } from '../flora';
+import { Terrain, type TerrainGrid } from '../terrain';
+import { buried } from '../decks';
+import type { BlockDef, FacultyDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
 import chart from './caceres-mapa.json';
+import { inReach } from '../reach';
 
 /**
  * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
  * Cánovas, y el centro histórico de extramuros, de San Antón y San Juan a la Plaza
  * Mayor y la muralla de poniente; intramuros; y el norte, de Las Delicias y la plaza
  * de toros a Margallo y San Blas; y el oeste, de La Madrila y Virgen de Guadalupe al
- * parque del Príncipe y la Ronda Norte.
+ * parque del Príncipe y la Ronda Norte; y el sur, de Antonio Hurtado y el Rodeo a la
+ * estación y la avenida de la Hispanidad; y el este, de San Marquino y Fuente Concejo
+ * a la Huerta del Conde y el Espíritu Santo, con la Ribera del Marco de sur a norte;
+ * y el sur profundo, de la estación de autobuses y Nuevo Cáceres a Maltravieso; y el
+ * norte alto, de Aguas Vivas y el cementerio a Montesol; y el oeste de la Ronda, de
+ * Cabezarrubia y La Sierrilla a Los Castellanos, El Vivero y El Junquillo; y tres brazos
+ * que salen de la ciudad: Las Capellanías; Gredos, Mejostilla, Cáceres el Viejo y Vegas
+ * del Mocho; y Aldea Moret con Casa Plata. Entre brazo y brazo es campo, sin detalle.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
  * se colocan las cosas del juego. x va hacia el este y z hacia el sur.
  */
 interface Source {
-  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; relief: number[] };
+  terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; relief: string };
   bounds: ZoneDef['bounds'];
+  reach: NonNullable<ZoneDef['reach']>;
   surfaces: { kind: SurfaceDef['kind']; poly: number[] }[];
   islets: { poly: number[]; paved?: boolean; bars?: boolean }[];
   hatches: number[][];
   stripes: [number, number, number, number][];
   courts: NonNullable<ZoneDef['courts']>;
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
-  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
+  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; top?: number; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
@@ -44,7 +57,8 @@ interface Source {
   signals: Vec2[];
   buses: BusNetwork;
   marks: [number, number, number][];
-  trees: TreeDef[];
+  plates: [number, number, string, number, string, number][];
+  trees: [kind: number, x: number, z: number, size: number][];
   benches: ZoneDef['benches'];
   /** Clase, según el orden de `SHRUBS`, x, z y tamaño. */
   shrubs: [number, number, number, number][];
@@ -53,20 +67,39 @@ interface Source {
   lamps: LampDef[];
   landmarks: Record<MonumentKind, Vec2 & { r?: number }>;
   bullring: NonNullable<ZoneDef['bullring']>;
+  streams: NonNullable<ZoneDef['streams']>;
+  decks: NonNullable<ZoneDef['decks']>;
+  tracks: NonNullable<ZoneDef['railway']>['tracks'];
+  platforms: Vec2[][];
+  train: NonNullable<NonNullable<ZoneDef['railway']>['train']>;
+  canopies: NonNullable<ZoneDef['canopies']>;
 }
 const data = source as unknown as Source;
 
-/** Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros. */
-function heightsOf({ nx, relief }: Source['terrain']): Float32Array {
-  const cm = new Int32Array(relief.length);
-  relief.forEach((d, k) => {
-    const [i, j] = [k % nx, Math.floor(k / nx)];
-    cm[k] = d + (i && j ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : j ? cm[k - nx]! : 0);
-  });
+/**
+ * Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros y en una letra (la «P» es
+ * cero); las que no caben en una letra, entre `~` y `;`.
+ */
+function heightsOf({ nx, nz, relief }: Source['terrain']): Float32Array {
+  const cm = new Int32Array(nx * nz);
+  let at = 0;
+  for (let k = 0; k < cm.length; k += 1) {
+    let d = relief.charCodeAt(at) - 80;
+    at += 1;
+    if (d === 46) {
+      const end = relief.indexOf(';', at);
+      d = Number(relief.slice(at, end));
+      at = end + 1;
+    }
+    const i = k % nx;
+    cm[k] = d + (i && k >= nx ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : k ? cm[k - nx]! : 0);
+  }
   return Float32Array.from(cm, (h) => h / 100);
 }
 const { relief: _relief, ...grid } = data.terrain;
 const terrain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
+const relief = new Terrain(terrain);
+const underDeck = (x: number, z: number): boolean => buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
 
 /** Recinto escrito a saltos de un vértice al siguiente, en centímetros. */
 function walked(hops: readonly number[]): Vec2[] {
@@ -87,8 +120,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, style, trade, feet, crown, locals, clay }) => ({
-  id, poly, y0, y1, tint: civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
+  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -148,6 +181,26 @@ const gatherings: GatheringDef[] = [
   // Oeste: la terraza del parque, La Madrila y las plazas de Virgen de Guadalupe.
   { kind: 'terraza', x: -383, z: -452, angle: 0.4 }, { kind: 'terraza', x: -387, z: -445, angle: 1.1 }, { kind: 'musico', x: -262, z: -263, angle: 0.9 },
   { kind: 'partida', x: -620, z: 199, angle: 0.5 }, { kind: 'terraza', x: -438, z: 204, angle: 0.7 }, { kind: 'musico', x: -470, z: 33, angle: -0.6 },
+  // Sur: los paseos de Antonio Hurtado y Alemania, el Rodeo, la estación y la ciudad deportiva.
+  { kind: 'partida', x: -447, z: 741, angle: 0.4 }, { kind: 'terraza', x: -334, z: 597, angle: 0.8 }, { kind: 'musico', x: -622, z: 976, angle: 0.3 },
+  { kind: 'petanca', x: -3, z: 1012, angle: 0 }, { kind: 'clase', x: 528, z: 716, angle: 1 }, { kind: 'terraza', x: 635, z: 607, angle: 0.5 }, { kind: 'visita', x: -190, z: 954, angle: 0.6 },
+  // Este: la plaza de arena del Espíritu Santo, el mirador, la Huerta del Conde y el complejo San Francisco.
+  { kind: 'petanca', x: 905, z: 949, angle: 0.2 }, { kind: 'partida', x: 921, z: 912, angle: 0.7 }, { kind: 'terraza', x: 958, z: 640, angle: 0.4 },
+  { kind: 'visita', x: 1018, z: -262, angle: 0.6 }, { kind: 'visita', x: 833, z: 301, angle: 1.2 },
+  // Sur profundo: el paseo y los bulevares de Nuevo Cáceres, Las Trescientas y los parques de Maltravieso.
+  { kind: 'petanca', x: -9.5, z: 1310.5, angle: 0.3 }, { kind: 'terraza', x: -238.5, z: 1389, angle: 0.4 }, { kind: 'terraza', x: -99, z: 1439.5, angle: 1.1 },
+  { kind: 'partida', x: 241.5, z: 1302.5, angle: 0.7 }, { kind: 'clase', x: 440, z: 1318, angle: 0.5 }, { kind: 'musico', x: 717, z: 1605, angle: 0.2 },
+  // Norte alto: las plazas de Montesol y Aguas Vivas.
+  { kind: 'terraza', x: 560, z: -1933.5, angle: 0.5 }, { kind: 'partida', x: 7.5, z: -1866.5, angle: 0.8 },
+  // Oeste de la Ronda: el bulevar de Las Madres, Los Castellanos, el parque del Doctor Gil Llanos, Los Arenales y El Junquillo.
+  { kind: 'terraza', x: -1090, z: -288.5, angle: 0.4 }, { kind: 'musico', x: -1200, z: -330, angle: 0.9 }, { kind: 'partida', x: -1360.5, z: -63, angle: 0.5 }, { kind: 'terraza', x: -1026.5, z: 197, angle: 1.1 },
+  { kind: 'petanca', x: -1470, z: 120, angle: 0.3 }, { kind: 'clase', x: -1720, z: -60, angle: 0.4 }, { kind: 'petanca', x: -2010, z: 20, angle: 0.8 }, { kind: 'partida', x: -2033, z: 632, angle: 0.5 },
+  // Aldea Moret y Casa Plata.
+  { kind: 'partida', x: -900.5, z: 2099.5, angle: 0.6 }, { kind: 'terraza', x: -960, z: 2330, angle: 0.3 }, { kind: 'musico', x: -940.5, z: 2333, angle: 1.4 }, { kind: 'clase', x: 480, z: 2124.5, angle: 0.4 },
+  // Gredos, Mejostilla, Cáceres el Viejo y Vegas del Mocho.
+  { kind: 'terraza', x: 637, z: -2700, angle: 0.5 }, { kind: 'petanca', x: 1696, z: -2812, angle: 0.2 }, { kind: 'terraza', x: 1554.5, z: -2203, angle: 0.9 }, { kind: 'partida', x: 1298.5, z: -1433.5, angle: 0.7 },
+  // El campus, la Universidad Laboral y el parque del polígono Mejostilla.
+  { kind: 'clase', x: 3078, z: -1330, angle: 0.4 }, { kind: 'musico', x: 3302, z: -1134, angle: 0.8 }, { kind: 'terraza', x: 3300, z: -1120, angle: 0.3 }, { kind: 'partida', x: 2150, z: -1110, angle: 0.5 }, { kind: 'petanca', x: 845, z: -3413, angle: 0.2 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
@@ -155,20 +208,60 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria],
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
   ['Plaza de Toros', data.bullring],
+  ['Cueva de Maltravieso', { x: 676, z: 1376 }],
+  ['Minas de Aldea Moret', { x: -1291.5, z: 2350 }],
 ];
 
 const corners = cornersOf(walk);
 
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
-const inTheWay = (p: Vec2, room: number): boolean => [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
+const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+
+/** Por donde pasa una marcha no hay farola, banco ni tronco en medio. */
+const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
+const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
+
+/** Punta del andén principal: hasta ahí llega el regional, que entra por el norte. */
+const PLATFORM_END = { x: -650.35, z: 1038.35 };
+const LONGEST_RUN = 2800;
+/** De las vías que entran por el norte, la que pasa por la punta del andén, cortada ahí. */
+function platformTrack(tracks: readonly (readonly number[])[]): number[] {
+  const cut = tracks.filter((line) => line[1]! < 800).flatMap((line) => {
+    for (let i = 2; i < line.length; i += 2) {
+      const [ax, az, bx, bz] = [line[i - 2]!, line[i - 1]!, line[i]!, line[i + 1]!];
+      if (bz >= PLATFORM_END.z - 0.01) {
+        const x = ax + ((bx - ax) * (PLATFORM_END.z - az)) / (bz - az);
+        return [{ off: Math.abs(x - PLATFORM_END.x), line: [...line.slice(0, i), x, PLATFORM_END.z] }];
+      }
+    }
+    return [];
+  });
+  let { line } = cut.sort((a, b) => a.off - b.off)[0]!;
+  // Los puentes parten la vía en tramos: se siguen hacia atrás hasta la orilla del mapa.
+  for (let back: readonly number[] | undefined; (back = tracks.find((t) => Math.hypot(t.at(-2)! - line[0]!, t.at(-1)! - line[1]!) < 0.2)); ) line = [...back.slice(0, -2), ...line];
+  // Basta con que salga de donde no se le ve venir: con la vía entera tardaría minutos en llegar.
+  let run = 0;
+  for (let i = line.length - 2; i >= 2; i -= 2) {
+    const [ax, az, bx, bz] = [line[i - 2]!, line[i - 1]!, line[i]!, line[i + 1]!];
+    const step = Math.hypot(bx - ax, bz - az);
+    run += step;
+    if (run > LONGEST_RUN) {
+      const t = (run - LONGEST_RUN) / step;
+      return [ax + (bx - ax) * t, az + (bz - az) * t, ...line.slice(i)];
+    }
+  }
+  return line;
+}
 
 export const CACERES: ZoneDef = {
   id: 'caceres',
   urban: true,
   bounds: data.bounds,
+  reach: data.reach,
   spawn,
   car: { ...data.parking.reduce((a, b) => (Math.hypot(b.x - spawn.x, b.z - spawn.z) < Math.hypot(a.x - spawn.x, a.z - spawn.z) ? b : a)) },
   roads: data.roads,
@@ -183,14 +276,23 @@ export const CACERES: ZoneDef = {
   stripes: data.stripes,
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
+  streams: data.streams ?? [],
+  decks: data.decks,
+  railway: {
+    tracks: data.tracks, platforms: data.platforms, train: data.train,
+    // La vía que pasa pegada al andén principal.
+    service: platformTrack(data.tracks.map((t) => t.line)),
+  },
+  canopies: data.canopies,
   buildings,
   blocks,
   arcades: [],
-  walls: data.walls,
-  lamps: data.lamps,
-  benches: data.benches.map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees,
-  shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
+  // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
+  walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
+  lamps: data.lamps.filter((l) => !onMarch(l)),
+  benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t)),
+  shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },
@@ -202,6 +304,25 @@ export const CACERES: ZoneDef = {
     { id: 4, role: 'police', speed: 1.7, waypoints: [{ x: 665, z: -1080 }, { x: 665, z: -1089 }] },
     { id: 6, role: 'police', speed: 1.7, waypoints: [{ x: -247, z: -212 }, { x: -233, z: -222 }] },
     { id: 8, role: 'police', speed: 1.7, waypoints: [{ x: -420, z: 213 }, { x: -408, z: 221 }] },
+    { id: 91, role: 'police', speed: 1.7, waypoints: [{ x: -616, z: 968 }, { x: -634, z: 984 }] },
+    { id: 92, role: 'police', speed: 1.7, waypoints: [{ x: 808, z: 482 }, { x: 803, z: 484 }] },
+    { id: 93, role: 'police', speed: 1.7, waypoints: [{ x: -203, z: 954 }, { x: -199, z: 957 }] },
+    { id: 94, role: 'police', speed: 1.7, waypoints: [{ x: 945.5, z: 757 }, { x: 945.5, z: 763 }] },
+    { id: 95, role: 'police', speed: 1.7, waypoints: [{ x: 962, z: -437 }, { x: 966, z: -446 }] },
+    // En la puerta de la comisaría y en el paseo de Maltravieso.
+    { id: 96, role: 'police', speed: 1.7, waypoints: [{ x: 88, z: 1625.5 }, { x: 86.5, z: 1619.5 }] },
+    { id: 97, role: 'police', speed: 1.7, waypoints: [{ x: 702, z: 1603.5 }, { x: 707, z: 1602.5 }] },
+    // Montesol, el bulevar de Las Madres, la Ruta de la Plata y El Junquillo.
+    { id: 98, role: 'police', speed: 1.7, waypoints: [{ x: 560, z: -1978.5 }, { x: 565, z: -1978.5 }] },
+    { id: 99, role: 'police', speed: 1.7, waypoints: [{ x: -1174.5, z: -316.5 }, { x: -1179, z: -318.5 }] },
+    { id: 90, role: 'police', speed: 1.7, waypoints: [{ x: -1008.5, z: 167 }, { x: -1010, z: 170 }] },
+    { id: 89, role: 'police', speed: 1.7, waypoints: [{ x: -2036, z: 669 }, { x: -2034, z: 665 }] },
+    // Las Capellanías, Aldea Moret, Casa Plata, Gredos y Vegas del Mocho.
+    { id: 82, role: 'police', speed: 1.7, waypoints: [{ x: -3421.5, z: -1700 }, { x: -3417, z: -1704 }] },
+    { id: 83, role: 'police', speed: 1.7, waypoints: [{ x: -903.5, z: 2120.5 }, { x: -903.5, z: 2126 }] },
+    { id: 84, role: 'police', speed: 1.7, waypoints: [{ x: 525, z: 2075 }, { x: 527, z: 2070 }] },
+    { id: 85, role: 'police', speed: 1.7, waypoints: [{ x: 583, z: -2703 }, { x: 583, z: -2698 }] },
+    { id: 86, role: 'police', speed: 1.7, waypoints: [{ x: 1286.5, z: -1435 }, { x: 1291, z: -1434 }] },
     ...clerks, ...premises.clerks,
   ],
   population: 44,
@@ -211,13 +332,15 @@ export const CACERES: ZoneDef = {
     return { ...from, angle: Math.atan2(m.x - from.x, m.z - from.z) };
   }),
   gatherings,
-  policeEntries: data.roads.nodes.filter((p) => p.x > data.bounds.x0 + 3 && p.x < data.bounds.x1 - 3 && p.z > data.bounds.z0 + 3 && p.z < data.bounds.z1 - 3),
+  policeEntries: data.roads.nodes.filter((p) => inReach(data, p.x, p.z, 3)),
   works: [near(walk(-30, 4.2), DOWN)],
   corners,
   signals: data.signals,
   buses: data.buses,
   zebras: data.zebras,
   marks: data.marks,
+  plates: data.plates,
+  totems: TOTEMS,
   monuments,
   bullring: data.bullring,
   chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },

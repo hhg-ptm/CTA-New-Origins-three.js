@@ -58,6 +58,41 @@ describe('policía', () => {
     expect(s.log.arrest).toBe(true);
   });
 
+  it('por algo leve se acerca a hablar y pone una multa', () => {
+    const s = scene({ x: 2 });
+    let fine = false;
+    for (let i = 0; i < 20 * 60 && !fine; i += 1) {
+      const step = s.force.update(DT, 1, s.target);
+      expect(step.arrest).toBe(false);
+      fine = step.fine;
+      s.npcs.update(DT, world, s.target.x, s.target.z);
+    }
+    expect(fine).toBe(true);
+    expect(s.cop.gun?.aiming ?? false).toBe(false);
+    expect(s.log.shots).toBe(0);
+  });
+
+  it('a quien levanta las manos lo detiene sin disparar aunque sea grave', () => {
+    const s = scene({ yields: true });
+    s.run(15, 4);
+    expect(s.log.arrest).toBe(true);
+    expect(s.log.shots).toBe(0);
+  });
+
+  it('si lo pierde de vista lo busca, y al volver a verlo lo sabe', () => {
+    const s = scene({ armed: true });
+    let visible = true;
+    Object.assign(s.force, { hooks: { sees: () => visible, shoot: () => {}, warn: () => {} } });
+    s.run(1, 2);
+    expect(s.force.unseen).toBe(0);
+    visible = false;
+    s.run(12, 2);
+    expect(s.force.unseen).toBeGreaterThan(8);
+    visible = true;
+    s.run(6, 2);
+    expect(s.force.unseen).toBeLessThan(6);
+  });
+
   it('con más nivel llegan refuerzos y luego se retiran', () => {
     const s = scene({ armed: true });
     s.run(24, 5);

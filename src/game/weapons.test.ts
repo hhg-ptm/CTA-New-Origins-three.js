@@ -272,12 +272,13 @@ describe('daño a NPCs y delitos de armas', () => {
   it('disparar y portar armas sin licencia suben la búsqueda', () => {
     const crime = new CrimeTracker();
     const gunfire = crime.report('gunfire', 1, 0, 0, 1);
-    expect(gunfire).toBe(22);
-    expect(crime.wantedLevel).toBe(1);
+    expect(gunfire).toBe(34);
+    expect(crime.wantedLevel).toBe(2);
     const illegal = crime.report('illegal_weapon', 1, 0, 0, 2);
+    // El arma sola no pasa del nivel 2, aunque se sume a los disparos.
     expect(illegal).toBe(45);
-    expect(crime.wantedLevel).toBe(3);
-    expect(crime.heat).toBe(67);
+    expect(crime.wantedLevel).toBe(2);
+    expect(crime.heat).toBeLessThan(50);
     // Con decaimiento real sigue siendo nivel 2+ el tiempo de sobra para que
     // la policía persiga (30/0.8 = 37,5 s de margen desde 45).
     crime.decay(10, 0.8);

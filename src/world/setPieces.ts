@@ -243,13 +243,38 @@ function fiesta(k: Kit): void {
   for (let i = 0; i < 7; i += 1) k.rod(k.spot(2.7 + ((i * 37) % 11) * 0.12, 2.2 + ((i * 17) % 7) * 0.1), mats.solid([0xc8402f, 0xf0f0ea, 0xe7aa45][i % 3]!, 0.5), 0.03, 0.1, 0, 0.05, 0, 0.038);
 }
 
-function reparto(k: Kit): void {
+/** El sofá que no cabe por la puerta y las cajas que ya han bajado del camión. */
+function mudanza(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, 0.5);
+  const cloth = mats.solid(0x5f7f86, 0.95);
+  k.box(g, cloth, 2, 0.26, 0.82, 0, 0.25, 0);
+  k.box(g, cloth, 2, 0.5, 0.2, 0, 0.6, 0.31);
+  for (const x of [-0.92, 0.92]) k.box(g, cloth, 0.18, 0.34, 0.82, x, 0.5, 0);
+  for (const x of [-0.42, 0.42]) k.box(g, mats.solid(0x7c9aa0, 0.95), 0.78, 0.14, 0.56, x, 0.44, -0.08);
+  k.solid(0, 0.5, 2.02, 0.84, 0.85);
+  const card = mats.solid(0xb58a57, 0.95);
+  for (const [x, z, n] of [[2.7, -0.9, 3], [-2.7, -1, 2], [3.3, 0.6, 1]] as const) {
+    const pile = k.spot(x, z, x);
+    for (let i = 0; i < n; i += 1) k.box(pile, card, 0.52, 0.36, 0.42, (i % 2) * 0.05, 0.18 + i * 0.36, 0);
+    k.solid(x, z, 0.6, 0.5, 0.36 * n, x);
+  }
+}
+
+const reparto = (k: Kit): void => table(k, 'COMIDA PARA TODOS', '#2f8a6a');
+
+/** Mesa de la asociación de salud sexual: el mismo tablero, sin sacos de pan. */
+const salud = (k: Kit): void => table(k, 'AMOR CON CABEZA', '#c2476f', false);
+
+function table(k: Kit, text: string, back: string, food = true): void {
   const { mats } = k;
   const g = k.spot(0, 0);
   k.box(g, mats.solid(0xe9e6dc, 0.6), 2.6, 0.05, 0.8, 0, 0.76, 0);
   for (const x of [-1.15, 1.15]) for (const z of [-0.3, 0.3]) k.rod(g, mats.solid(0x8a8f94, 0.4, 0.6), 0.02, 0.76, x, 0.38, z);
-  k.board(g, 'COMIDA PARA TODOS', 2.6, 0.6, 0, 0.45, 0.41, '#2f8a6a', '#ffffff');
-  for (let i = 0; i < 8; i += 1) k.box(g, mats.solid([0xc8402f, 0xe7c25a, 0x5b7a4e, 0xe9e2d2][i % 4]!, 0.6), 0.12, 0.16 + (i % 3) * 0.05, 0.09, -1.1 + i * 0.3, 0.87 + (i % 3) * 0.025, (i % 2) * 0.24 - 0.1);
+  k.board(g, text, 2.6, 0.6, 0, 0.45, 0.41, back, '#ffffff');
+  if (!food) for (let i = 0; i < 24; i += 1) k.box(g, mats.solid([0xd9486e, 0x3f8fc4, 0xf0c33c, 0x57a86a][(i * 7) % 4]!, 0.35), 0.07, 0.008, 0.07, -1.15 + (i % 12) * 0.12, 0.79, Math.floor(i / 12) * 0.13 + ((i * 5) % 3) * 0.02).rotation.y = i * 0.9;
+  if (!food) for (let i = 0; i < 3; i += 1) k.box(g, mats.solid([0xf3efe2, 0xe7a5ba, 0xa9d3d8][i]!, 0.8), 0.15, 0.04 + i * 0.015, 0.21, 0.55 + i * 0.24, 0.81, 0.05);
+  for (let i = 0; food && i < 8; i += 1) k.box(g, mats.solid([0xc8402f, 0xe7c25a, 0x5b7a4e, 0xe9e2d2][i % 4]!, 0.6), 0.12, 0.16 + (i % 3) * 0.05, 0.09, -1.1 + i * 0.3, 0.87 + (i % 3) * 0.025, (i % 2) * 0.24 - 0.1);
   k.solid(0, 0, 2.6, 0.8, 0.8);
   const card = mats.solid(0xb58a57, 0.95);
   for (const [x, z, n] of [[2.3, -0.9, 3], [3.6, 0.7, 5], [3, -0.8, 2]] as const) {
@@ -257,7 +282,140 @@ function reparto(k: Kit): void {
     for (let i = 0; i < n; i += 1) k.box(pile, card, 0.5, 0.34, 0.4, (i % 2) * 0.05, 0.17 + i * 0.35 * (n > 3 ? 0.6 : 1), 0);
     k.solid(x, z, 0.6, 0.5, 1, x);
   }
-  k.sacks(k.pallet(-3.2, 1.3, 0.1), 0xc9b48c, 6);
+  if (food) k.sacks(k.pallet(-3.2, 1.3, 0.1), 0xc9b48c, 6);
+}
+
+/** Valla de obra con el mural a medio pintar: la torre, la cigüeña y el sol de la tarde. */
+function mural(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, -2.5);
+  k.box(g, mats.timber(0x9b8a6c, 0.9), 5.6, 2.3, 0.06, 0, 1.25, 0);
+  for (const x of [-2.5, 0, 2.5]) {
+    k.box(g, mats.timber(0x7a6547, 0.9), 0.09, 2.3, 0.09, x, 1.15, -0.08);
+    k.box(g, mats.solid(0x9a9a94, 0.95), 0.5, 0.18, 0.5, x, 0.09, -0.1);
+  }
+  k.solid(0, -2.55, 5.6, 0.3, 2.4);
+  const map = muralTexture();
+  if (map) k.add(g, new THREE.PlaneGeometry(5.4, 2.1), new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.12, roughness: 0.8 }), 0, 1.27, 0.035);
+  // Botes por el suelo.
+  const tones = [0xc8402f, 0x2f6fae, 0xf0b13c, 0x3f8a5a, 0xe9e6dc, 0x7a3f8c];
+  for (let i = 0; i < 9; i += 1) {
+    const can = k.spot(-1.9 + i * 0.47, -1.95 + ((i * 7) % 5) * 0.07);
+    k.rod(can, mats.solid(tones[i % 6]!, 0.35, 0.3), 0.034, 0.17, 0, 0.085, 0);
+    k.rod(can, mats.solid(0xdadada, 0.4, 0.4), 0.018, 0.035, 0, 0.19, 0);
+  }
+}
+
+let muralMap: THREE.Texture | null = null;
+
+function muralTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  if (muralMap) return muralMap;
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [1024, 400];
+  const pen = canvas.getContext('2d')!;
+  const fill = (color: string, points: readonly (readonly [number, number])[]): void => {
+    pen.fillStyle = color;
+    pen.beginPath();
+    points.forEach(([x, y], i) => (i ? pen.lineTo(x, y) : pen.moveTo(x, y)));
+    pen.fill();
+  };
+  ['#33265e', '#6b2f74', '#b5406d', '#e8674f', '#f6a04a', '#f9cf6a'].forEach((c, i) => fill(c, [[0, i * 56], [1024, i * 56 - 24], [1024, 400], [0, 400]]));
+  pen.fillStyle = '#fff0b8';
+  pen.beginPath();
+  pen.arc(640, 250, 74, 0, Math.PI * 2);
+  pen.fill();
+  // Tejados y torres, en sombra.
+  const roofs: [number, number][] = [[0, 400], [0, 318]];
+  for (let x = 0; x < 1024; x += 64) roofs.push([x + 8, 300 - ((x * 7) % 5) * 11], [x + 34, 282 - ((x * 7) % 5) * 11], [x + 60, 306 - ((x * 3) % 4) * 9]);
+  fill('#241b45', [...roofs, [1024, 330], [1024, 400]]);
+  for (const [x, w, h] of [[190, 74, 230], [420, 56, 180], [830, 88, 250]] as const) {
+    fill('#1a1433', [[x, 400], [x, 400 - h], [x + w, 400 - h], [x + w, 400]]);
+    for (let i = 0; i < 4; i += 1) fill('#1a1433', [[x + (i * w) / 3.6, 400 - h + 2], [x + (i * w) / 3.6, 380 - h], [x + (i * w) / 3.6 + w / 7, 380 - h], [x + (i * w) / 3.6 + w / 7, 400 - h + 2]]);
+    fill('#f9cf6a', [[x + w * 0.4, 440 - h], [x + w * 0.6, 440 - h], [x + w * 0.6, 470 - h], [x + w * 0.4, 470 - h]]);
+  }
+  // La cigüeña.
+  fill('#f4f1ea', [[470, 120], [560, 92], [650, 40], [610, 104], [690, 118], [610, 134], [560, 138]]);
+  fill('#1a1433', [[650, 40], [610, 104], [600, 80]]);
+  fill('#e8522f', [[690, 118], [752, 130], [690, 125]]);
+  // Lo que falta por pintar sigue siendo tablón.
+  fill('#9b8a6c', [[930, 0], [1024, 0], [1024, 400], [968, 400], [944, 300], [978, 210], [930, 110]]);
+  pen.font = 'italic 900 92px "Arial Black", Impact, sans-serif';
+  pen.lineWidth = 16;
+  pen.strokeStyle = '#ffffff';
+  pen.fillStyle = '#19a3a8';
+  pen.strokeText('CC NORTE', 36, 376);
+  pen.fillText('CC NORTE', 36, 376);
+  muralMap = new THREE.CanvasTexture(canvas);
+  muralMap.colorSpace = THREE.SRGBColorSpace;
+  muralMap.anisotropy = 4;
+  return muralMap;
+}
+
+/** Caja de cartón, tres vasos y una bolita que casi nunca está. */
+function vasitos(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, -0.4);
+  k.box(g, mats.solid(0xb58a57, 0.95), 0.72, 0.72, 0.46, 0, 0.36, 0);
+  k.box(g, mats.cloth(0x2f6a4a), 0.86, 0.02, 0.58, 0, 0.73, 0);
+  for (const x of [-0.24, 0, 0.24]) k.rod(g, mats.solid(0xc8402f, 0.4), 0.055, 0.11, x, 0.795, 0.04, 0.04);
+  k.add(g, new THREE.SphereGeometry(0.02, 10, 8), mats.solid(0xf4e23c, 0.5), 0.11, 0.76, 0.16);
+  k.solid(0, -0.4, 0.72, 0.46, 0.8);
+}
+
+/** Botellón: nevera, hielo, bolsas, botellas en corro y un farol. */
+function botellon(k: Kit): void {
+  const { mats } = k;
+  const lamp = k.spot(0, 0.15);
+  k.rod(lamp, mats.solid(0x2a2c30, 0.5), 0.07, 0.05, 0, 0.025, 0);
+  k.rod(lamp, new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffb84f, emissiveIntensity: 2.2 }), 0.055, 0.15, 0, 0.125, 0);
+  k.rod(lamp, mats.solid(0x2a2c30, 0.5), 0.07, 0.03, 0, 0.215, 0);
+  // El resplandor en el suelo, en aros cada vez más tenues.
+  const shine = new THREE.MeshBasicMaterial({ color: 0xffb84f, transparent: true, opacity: 0.035, depthWrite: false });
+  for (let i = 0; i < 6; i += 1) {
+    const glow = k.add(lamp, new THREE.CircleGeometry(0.5 + i * 0.38, 28).rotateX(-Math.PI / 2), shine, 0, 0.03 + i * 0.002, 0);
+    [glow.castShadow, glow.receiveShadow] = [false, false];
+  }
+  const glass = [0x2f5a34, 0x6b3a1c, 0xb9c9c4, 0x2f5a34, 0xc9862e];
+  for (let i = 0; i < 9; i += 1) {
+    const a = i * 0.7;
+    const r = 0.42 + ((i * 5) % 4) * 0.09;
+    const b = k.spot(Math.cos(a) * r, 0.15 + Math.sin(a) * r);
+    if (i % 2) k.rod(b, mats.solid(0xf0f0ea, 0.5), 0.032, 0.11, 0, 0.055, 0, 0.042);
+    else {
+      k.rod(b, mats.solid(glass[i % 5]!, 0.15), 0.04, 0.2, 0, 0.1, 0);
+      k.rod(b, mats.solid(glass[i % 5]!, 0.15), 0.016, 0.1, 0, 0.25, 0);
+    }
+  }
+  const box = k.spot(-2.7, -1.6, 0.4);
+  k.box(box, mats.solid(0xc4452f, 0.5), 0.66, 0.36, 0.4, 0, 0.18, 0);
+  k.box(box, mats.solid(0xf0f0ea, 0.5), 0.68, 0.06, 0.42, 0, 0.39, 0);
+  k.solid(-2.7, -1.6, 0.66, 0.4, 0.45, 0.4);
+  const ice = k.spot(-2.1, -2.1);
+  k.add(ice, new THREE.SphereGeometry(0.24, 12, 8).scale(1, 0.55, 0.8), mats.solid(0xd6e8ee, 0.25), 0, 0.12, 0);
+  // Altavoz y las mantas de quien vino preparada.
+  const sound = k.spot(2.9, -2.3, -0.4);
+  k.box(sound, mats.solid(0x1a1b20, 0.6), 0.34, 0.6, 0.3, 0, 0.3, 0);
+  for (const y of [0.2, 0.43]) k.add(sound, new THREE.CylinderGeometry(0.1, 0.08, 0.02, 18).rotateX(Math.PI / 2), mats.solid(0x55595f, 0.4, 0.4), 0, y, 0.155);
+  k.solid(2.9, -2.3, 0.34, 0.3, 0.6, -0.4);
+  const pile = k.spot(3.9, -2);
+  [0x7a2a4a, 0x3a6a7a].forEach((c, i) => k.box(pile, mats.cloth(c), 0.5, 0.09, 0.38, 0, 0.045 + i * 0.09, 0));
+  for (const [x, z] of [[3.4, 1.9], [-3.3, 1.9]] as const) k.add(k.spot(x, z), new THREE.SphereGeometry(0.26, 12, 10).scale(1, 0.85, 1), mats.solid(0x23262b, 0.35), 0, 0.2, 0);
+}
+
+/** Pilón de granito, con su caño y el cubo de las novatadas. */
+function pilon(k: Kit): void {
+  const { mats } = k;
+  const g = k.spot(0, -3.1);
+  const stone = mats.surface('granite');
+  for (const z of [-0.5, 0.5]) k.box(g, stone, 2.6, 0.62, 0.16, 0, 0.31, z);
+  for (const x of [-1.22, 1.22]) k.box(g, stone, 0.16, 0.62, 0.9, x, 0.31, 0);
+  k.box(g, mats.solid(0x3f7d86, 0.08, 0.1), 2.3, 0.02, 0.86, 0, 0.5, 0);
+  k.box(g, stone, 0.5, 1.35, 0.3, 0, 0.67, -0.72);
+  k.add(g, new THREE.CylinderGeometry(0.025, 0.025, 0.3, 10).rotateX(Math.PI / 2), mats.solid(0x8d6f42, 0.35, 0.7), 0, 0.98, -0.44);
+  k.solid(0, -3.2, 2.6, 1.4, 1.2);
+  const pail = k.spot(1.7, -2.2);
+  k.rod(pail, mats.solid(0x2f7fae, 0.5), 0.13, 0.3, 0, 0.15, 0, 0.17);
 }
 
 function tertulia(k: Kit): void {
@@ -404,7 +562,7 @@ function pedestal(k: Kit): void {
   }
 }
 
-const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, tertulia, apuntes, mochilas, pedestal, esterillas, picnic, telescopio, paella };
+const SETS: Partial<Record<NonNullable<CornerDef['set']>, (k: Kit) => void>> = { obra, rodaje, mercado, fiesta, reparto, mudanza, tertulia, apuntes, mochilas, pedestal, esterillas, picnic, telescopio, paella, salud, mural, vasitos, botellon, pilon };
 
 /** Decorado montado: se puede recoger entero o pieza a pieza. */
 export class SetPiece {

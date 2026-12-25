@@ -135,7 +135,7 @@ export class CarWear {
       }
     });
     body.traverse((node) => {
-      if (!(node instanceof THREE.Mesh) || node.name === 'Steering' || node.userData.lite) return;
+      if (!(node instanceof THREE.Mesh) || node.name === 'Steering' || node.parent?.name === 'Steering' || node.userData.lite) return;
       // La geometría es del modelo compartido: cada coche abolla la suya.
       node.geometry = node.geometry.clone();
       this.sheets.push({ mesh: node, rest: Float32Array.from(node.geometry.attributes.position!.array) });

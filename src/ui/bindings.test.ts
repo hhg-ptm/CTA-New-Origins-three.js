@@ -41,6 +41,14 @@ describe('Teclas', () => {
     expect(keys.actionOf('KeyN')).toBe('sound');
   });
 
+  it('el móvil no le quita la tecla a quien ya la usaba', () => {
+    const keys = new Bindings(memory({ 'cta-teclas': '{"use":"KeyQ"}' }));
+    expect(keys.code('use')).toBe('KeyQ');
+    expect(keys.code('phone')).toBe('KeyE');
+    // Rendirse, que llegó después, coge otra libre.
+    expect(keys.code('yield')).toBe('KeyJ');
+  });
+
   it('una tecla elegida manda sobre las flechas', () => {
     const keys = new Bindings();
     keys.set('use', 'ArrowUp');

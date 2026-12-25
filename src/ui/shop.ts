@@ -71,6 +71,11 @@ export class ShopUi {
       h('footer', {}, keycap('←'), keycap('→'), keycap('↑'), keycap('↓'), ' elegir', keycap('Intro'), ' aceptar', this.more, this.turn));
   }
 
+  /** Nombre de la tienda abierta, o nada. */
+  get name(): string {
+    return this.spec?.name ?? '';
+  }
+
   get open(): boolean {
     return this.spec !== null;
   }

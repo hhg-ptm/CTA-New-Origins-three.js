@@ -1,4 +1,4 @@
-# Estado — 2026-12-24
+# Estado — 2026-12-25
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -23,7 +23,18 @@ ortográfica) ya no existe.
       bueno.**
    4. Oeste (La Madrila, Virgen de Guadalupe, Argentina, El Perú, parque del Príncipe y campo hasta la Ronda Norte): **hecho, pendiente de su
       visto bueno.**
-   5. Los demás barrios (sur, San Francisco, Ribera del Marco) y, más tarde, las cocheras de Vectalia.
+   5. Sur (Antonio Hurtado, Alemania, El Rodeo, Ciudad Deportiva, hospital San Pedro, estación, Palacio de Congresos y avenida de la
+      Hispanidad): **hecho, pendiente de su visto bueno.**
+   6. Este (San Marquino, Tenerías, Vadillo, Fuente Concejo, San Francisco, Huerta del Conde, Espíritu Santo, Ribera del Marco y Ronda
+      Sureste): **hecho, pendiente de su visto bueno.**
+   7. Sur profundo (estación de autobuses, Nuevo Cáceres, Las Trescientas, Llopis Ivorra, Maltravieso y Vistahermosa): **hecho, pendiente
+      de su visto bueno.**
+   8. Norte alto (Aguas Vivas, cementerio, Montesol y parque comercial de la Ronda Norte): **hecho, pendiente de su visto bueno.**
+   9. Poniente (Cabezarrubia, La Sierrilla, Los Castellanos, El Vivero, Macondo, Los Arenales y El Junquillo): **hecho, pendiente de su
+      visto bueno.**
+   10. Tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías: **hecho, pendiente de su visto bueno.**
+   11. Campus de la Universidad y polígono Mejostilla, con el viaducto de la Ronda Sur: **hecho, pendiente de su visto bueno.**
+   12. Más tarde, las cocheras de Vectalia, el polígono Ganadero, el recinto ferial y el mirador de la Montaña.
 6. Misión corta.
 
 ## Qué hay
@@ -47,8 +58,69 @@ ortográfica) ya no existe.
 
 ### Ciudad
 
-- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, y el oeste hasta la avenida de París, sin cortes:
-  unos 1550 × 1450 m, 4893 edificios y 1781 tramos de calle.
+- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
+  y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso; al norte, hasta Montesol, y a
+  poniente de la Ronda, hasta El Junquillo. Desde ahí salen tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías.
+  A levante llega al campus, y al norte, al polígono Mejostilla. Las facultades llevan su fachada, su entrada y su rótulo
+  (`src/world/faculties.ts` y `zones/caceres-campus.ts`), vistos en fotografías; de la Biblioteca, Usos Múltiples y los
+  Institutos de Investigación **no se encontró foto de la fachada**: planta y cubierta salen de la ortofoto y el resto es aproximado.
+  En total, 14 445 edificios y 14 013 tramos de carril.
+- **Repaso de fidelidad de toda la ciudad (25 de diciembre).** El constructor mira dos veces la foto aérea del PNOA: 250 000 m² de jardín y
+  279 000 m² de tierra que estaban en losa ya son lo que son, y las cubiertas planas llevan su color real. La plaza Erasmus, entre Letras y la
+  Biblioteca, está solada y con sus dos filas de cipreses. En los cruces hay 1437 postes con las placas de sus calles
+  (`src/world/plates.ts`), y en el campus, tótems verdes. Los rótulos de tienda varían de color, dibujo y texto según el negocio.
+  `tools/publicos.mjs` da fachada, entrada y nombre a 89 edificios públicos (252 cuerpos) y se pasa **después** de `build_ciudad.mjs`.
+  **Aproximado:** solo hay foto libre del Auditorio, Servicios Múltiples, Hacienda, García de Paredes, Norba Caesarina, Gran Teatro y Bomberos;
+  los demás llevan la fachada típica de su clase. Los números de los tótems y el sitio exacto de placas y rótulos son inventados.
+  A 1920 × 1080: 16,6 ms de mediana (60 FPS) en ocho sitios; p99 entre 21 y 43 ms, recién llegado al sitio. Capturas en `docs/evidence/fidelidad/`.
+- Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
+  desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
+  anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
+- Este a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 23,5 en seis sitios. **Pendiente:** en ocho zonas de
+  tráfico salieron dos toques leves, sin atasco: en la curva de la calle Concordia (956, −480) y en la cola del borde del mapa, fuera de
+  lo pisable (1237, −173). En otra pasada, uno en el cruce del Espíritu Santo (957, 1057). Capturas en `docs/evidence/este/`.
+- Sur profundo en `tools/hondo.mjs`. Calles, huellas y parques comparados con la foto aérea del PNOA en toda la zona nueva. Las manzanas con
+  patio lo tienen abierto en todo el mapa (45 lo tenían macizo), y los bajos siguen el uso del Catastro: ni las naves ni las casas de una o
+  dos viviendas llevan ya escaparates inventados (2127), solo los negocios que da OSM. **Aproximado:** la altura de las marquesinas y de unos
+  pocos cuerpos bajos que se ven en la foto y no están en el Catastro. La estación de autobuses se entra; su interior es inventado.
+- Sur profundo a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,5 en cinco sitios. En seis zonas de
+  tráfico salió un toque leve, sin atasco, en (−37, 1309). Capturas en `docs/evidence/hondo/`.
+- Norte alto en `tools/alto.mjs` y poniente en `tools/poniente.mjs`: barrios, campo, marquesinas, puentes y pistas que no trae el mapa
+  abierto, comparados con la foto aérea del PNOA. La vía cruza dos avenidas sobre tableros propios (`kind: 'rail'` en `src/world/decks.ts`).
+  Las calles de coexistencia de poniente se tratan como residenciales: en la foto tienen calzada y aceras. **Aproximado:** en la dehesa
+  hay menos encinas que en la foto, y los fustes y cantos de los puentes están estimados sobre el modelo de superficies del IGN.
+  A 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) en ocho sitios; p99 entre 25 y 37 ms, medido segundo y medio después de
+  aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
+- Los tres brazos, en `tools/brazos.mjs`: calles, medianas, jardines, árboles y aparcamientos comparados con la foto aérea del PNOA, y puentes
+  de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
+  (`src/world/reach.ts`) dice hasta dónde se puede ir. **Fuera todavía:** el polígono Ganadero, casi todo el recinto ferial y la Montaña.
+  La carretera de Badajoz consta cortada por obras y aquí se dibuja abierta, como en la foto. El carril bici que salva la Ronda Sur va a ras.
+- Brazos a 1920 × 1080 (24 de diciembre): 16,6 ms de mediana (60 FPS) y p98 por debajo de 31 en seis sitios; sin toques entre coches en
+  esos seis. Capturas en `docs/evidence/brazos/`.
+- Repaso de todo el mapa (25 de diciembre), por cuadros y contra el mapa abierto, la foto aérea y las cotas del IGN. Sentidos, rotondas y pasos
+  cuadraban. Corregido, en `tools/repaso.mjs`: 122 edificios que se ven en la foto y el Catastro no trae; las calles, que en las laderas se
+  inclinaban de lado, van ya llanas y el talud queda detrás de la acera; la Ronda Sureste, que iba 17 m por encima del terreno, a su cota; la
+  carretera de Badajoz, sobre las vías por un puente, y los arranques de cinco puentes, sin escalón; y 58 pistas de deporte por las que asomaba el terreno, ya llanas, a su cota y con muro
+  de contención (`y` en `CourtDef`). **Aproximado:** la zanja de la Ronda Sureste, estimada entre las cotas de sus puntas. A 1920 × 1080: 16,7 ms de mediana
+  (60 FPS) y p99 de 17 en cinco sitios; sin toques entre coches en ocho zonas. Capturas en `docs/evidence/repaso/`.
+- Medianas estrechas (25 de diciembre): 11,7 km en `MEDIANS` de `tools/repaso.mjs`, clasificadas a ojo sobre la foto aérea: con seto, enlosadas
+  o de doble raya, cortadas en pasos y cruces. **Aproximado:** el ancho es el mismo para cada clase, y las cebreadas van con doble raya. Las
+  piscinas mandan sobre el talud de la calle y quedan a ras; las paradas se corren hasta donde la acera está libre. A 1920 × 1080: 16,7 ms de
+  mediana (60 FPS) en cuatro sitios, con p99 de 24 a 29 recién llegado. Sin toques entre coches con el jugador en la acera; si se planta en
+  medio de la avenida de la Constitución, a veces se alcanzan dos.
+- La carga depende mucho menos del tamaño del mapa: los edificios enormes se levantan al acercarse (`World.raise`), el fondo lejano hasta 1400 m,
+  y los pavimentos, los edificios, los semáforos y las plazas de aparcamiento se buscan por cuadros. De abrir la página a poder jugar,
+  con la versión compilada en local: de 30 s a 9 s.
+- La pintura de la calle se apoya en el suelo tal como se dibuja (`drawnHeightAt`): antes el asfalto tapaba trozos de paso en cuestas torcidas.
+- Regenerar el mapa entero tarda unos 5 minutos y necesita `node --max-old-space-size=12000 tools/build_ciudad.mjs`.
+- Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
+  descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
+  `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.
+  Las alturas de tableros, marquesinas y bloques están contrastadas con el modelo de superficies del IGN (láser desde avión, malla de 2,5 y
+  5 m, CC BY 4.0). La estación y el Palacio de Congresos tienen interior (`src/world/hallRooms.ts`).
+  74 bloques cambian de altura porque el Catastro se iba más de planta y media de lo medido. El vuelo es el de la primera cobertura: lo
+  construido después sigue con las plantas del Catastro. Los tejados viejos no se suben, porque la cumbrera mide de más.
+- Sur a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,2 en estación, los dos puentes, Alemania y Palacio.
 - Pistas de deporte, piscinas, fuentes y estanques en `src/world/leisure.ts`, donde los da OSM y con el terreno llano debajo. En el oeste los
   árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
   tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.
@@ -65,7 +137,7 @@ ortográfica) ya no existe.
 - Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
 - Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
   coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
-- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 45 s, con las fuentes ya descargadas).
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 5 min, con las fuentes ya descargadas).
 - Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
   umbral de cada puerta sigue la cuesta de su calle.
 - **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
@@ -74,7 +146,6 @@ ortográfica) ya no existe.
   Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
   está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
-- Pendiente: la Ribera del Marco y Fuente Concejo.
 
 ### Aceras y tejados
 
@@ -163,8 +234,11 @@ ortográfica) ya no existe.
 - `tools/jardines.mjs`, al final de `build_ciudad.mjs`, reparte especies, setos y farolas según el sitio, mirando fotos libres de la ciudad
   (avenida de España, Ruta de la Plata, Parque del Príncipe, casco antiguo). La especie de cada árbol y los setos que OSM no trae son inventados.
 - Seis farolas (`lamps.ts`): farol, doble (Cánovas), de pared (casco antiguo), globo (parques), moderna (barrios) y de avenida.
-- Cuatro coches generados con Blender (`tools/create_car.py`): utilitario, berlina, furgoneta y
-  todoterreno, cada uno con su aguante y su velocidad (`src/game/carModels.ts`).
+- Dieciocho coches de calle (`tools/create_car.py`) y ocho motos (`tools/create_bike.py`) hechos con Blender, cada uno con sus medidas, su
+  aguante y su velocidad (`src/game/carModels.ts`). Los hay de diario, de lujo y clásicos; recuerdan a coches reales solo por la silueta,
+  sin marcas ni escudos. El taxi es la berlina en blanco con su letrero.
+- Motos (`src/game/bike.ts`): se tumban en las curvas, paradas se apoya el pie, y con un golpe fuerte (4,2 m/s) el conductor sale despedido.
+  Al volver a subir se levanta del suelo. Todos llevan casco. Las posturas las calcula `tools/motos.js`.
 - Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 500
   triángulos con todo el vestuario, y pliegues, costuras y cara pintados en una
   textura de 1024, sin relieve. Hay torso masculino y femenino. La ropa va en gris y
@@ -215,6 +289,7 @@ ortográfica) ya no existe.
   red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
+- Qué modelos circulan cambia en cada partida. Nadie entra en un callejón sin salida si no va a aparcar allí (`blindAlley`).
 - Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
   tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Si varios se esperan unos a otros, pasa quien solo
   cedía el paso o recula el que tiene más sitio detrás (`untie`, `backOut`). Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
@@ -273,9 +348,10 @@ ortográfica) ya no existe.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
 - Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
   reparación. Solo admite coches propios.
-- Concesionario: siete versiones de los cuatro modelos. Caben cuatro además del primero, y se revenden por
+- Concesionario: 30 vehículos entre los dos. Silva expone la gama alta y Motor Andalucía, los clásicos y las motos; lo que no está expuesto
+  se ve al elegirlo. El tráfico no aparca en las plazas de entrega. Caben seis además del primero, y se revenden por
   la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
-- **Dinero de pruebas:** se empieza con 1 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
+- **Dinero de pruebas:** se empieza con 2 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
   normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
 
 - Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
@@ -306,7 +382,7 @@ ortográfica) ya no existe.
   La Madrila (plaza de Bruselas), yoga, pedida de mano y observadores de aves (parque del Príncipe) y arroz vecinal (Unión Europea). Salen en el mapa, en *Gente y sucesos*, con sus horas.
 - Se habla con `F` y se contesta con `1`–`4` o el ratón. Hay encargos con marca en el suelo, preguntas sobre Cáceres, regalos que se
   llevan de un rincón a otro (manta, queso) y 30 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
-- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` y `caceres-rincones-oeste.ts`; decorado en `src/world/setPieces.ts`; tarjeta en
+- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` `caceres-rincones-oeste.ts`, `-sur.ts`, `-este.ts`, `-campus.ts` y `-golfos.ts` (lo gamberro: botellón, grafiti, trileros, salud sexual…; todos adultos y nada explícito); decorado en `src/world/setPieces.ts`; tarjeta en
   `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
 - No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
   y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
@@ -331,10 +407,14 @@ ortográfica) ya no existe.
 
 ### Coches patrulla
 
-- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso con luces y sirena, se baja y vuelve
-  a subir. Hasta tres unidades con cinco estrellas. Se pueden robar.
-- La decoración (`src/render/livery.ts`) sigue el anexo VIII de la norma extremeña de policías locales. El
-  modelo de coche es propio y sin marca; no copia un vehículo concreto de Cáceres.
+- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Tres coches
+  de la Local y, con cinco estrellas, dos de la Nacional. Con una estrella van con destellos y sin sirena. Se roban.
+- Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
+  Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
+  atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
+- Modelos `patrol` y `zeta` en `tools/create_car.py`: puente de luces, destellos, foco, mampara, portátil y antenas.
+- La decoración (`src/render/livery.ts`) de la Local sigue el anexo VIII de la norma extremeña. La de la Nacional es
+  una versión libre en azul marino. Los modelos son propios y sin marca: no copian un vehículo concreto de Cáceres.
 
 ### Expresiones
 
@@ -348,12 +428,15 @@ ortográfica) ya no existe.
 
 ### Policía, heridas y atropellos
 
-- Policía (`src/game/police.ts`): con dos estrellas viene a detener. Desde tres, si
-  el jugador lleva un arma en la mano o huye en coche, da el alto y a los 1,6 s
-  dispara. Guardar el arma (`0`) permite que lo detengan sin tiros.
-- Llegan refuerzos por las bocacalles, hasta cuatro agentes con cinco estrellas, y se
-  retiran al acabar. Buscan camino con A* (`src/core/path.ts`), van al último sitio
-  donde lo vieron y la búsqueda solo baja si no lo ven.
+- Delitos (`src/game/crime.ts`): cada uno tiene su tope de estrellas y su multa. Conducir a más de 58 km/h o saltarse
+  un semáforo cuenta si lo ve un agente.
+- Policía (`src/game/police.ts`): con una estrella se acerca, habla y multa; irse es desobediencia. Con dos viene a
+  detener. Desde tres dispara, tras dar el alto, a quien lleva un arma en la mano o huye en coche. Corren, placan, se
+  cubren, cortan el paso, se turnan al disparar y se retiran heridos. A quien levanta las manos (`E`) no le disparan.
+- Búsqueda (`src/game/manhunt.ts`): zona que crece, visible en el mapa con lo que ve cada agente. Buscan la ropa o el
+  coche que vio el testigo; cambiarlos sin ser visto ayuda. Escapar de tres o más deja cuatro minutos de orden de busca.
+- Detenido: sale cuatro horas después en la C/ Diego María Crehuet, donde está la comisaría, con la multa
+  desglosada en el móvil y sin las armas ilegales. El edificio exacto no está modelado.
 - El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
   en el punto de inicio y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
 - Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
@@ -450,6 +533,18 @@ ortográfica) ya no existe.
 - Cada puerta, escaparate y ventana mira la cota de su trozo de acera (`src/world/slope.ts`), y el zócalo sigue la cuesta. Donde no hay
   altura no se pone puerta; calle abajo aparece un entresuelo. La ermita de la Paz sigue la foto de Wikimedia Commons: tres arcos
   a nivel sobre gradas y el costado de la escalinata liso.
+
+### Móvil
+
+- `Q` lo saca (`src/ui/phone.ts`: marco, pila de pantallas y teclas; `phoneApps.ts`: aplicaciones; `phoneSites.ts`: webs; `src/game/phone.ts`:
+  mensajes, extracto, tarifas y encargos, con pruebas). El juego no se para: se anda, pero no se corre ni se dispara. Flechas, `Intro` y
+  `Retroceso`, o el ratón.
+- **Llamadas**: taxi (funde a negro y aparece en el destino; no hay un taxi que venga conduciendo), mecánico que acerca los vehículos propios, abogada que quita la
+  búsqueda si ningún agente te ve, 112, buses, comida y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
+  cercana o, en zona peatonal, a un lado; tope de `GARAGE_MAX` contando los del concesionario.
+- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, ropa,
+  comida, armería, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
+- Capturas: `docs/evidence/movil/`.
 
 ### Mapa y rutas
 

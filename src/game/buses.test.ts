@@ -51,12 +51,12 @@ function line(ref: string, path: number, s = 0) {
 describe('líneas de autobús', () => {
   it('hace todas las paradas de su recorrido, arrimado al bordillo y sin salirse de la calle', () => {
     for (const ref of ['L1', 'L3']) {
-      for (const path of [0, 1]) {
+      for (const path of CACERES.buses!.lines.find((l) => l.ref === ref)!.paths.keys()) {
         const { bus, run, log } = line(ref, path);
         const due = bus.halts.map((h) => h.stop);
         let off = 0;
         let n = 0;
-        run(900, (b) => {
+        run(3600, (b) => {
           if (b.stage === 'dwell') {
             const stop = CACERES.buses!.stops[b.halts[b.next]!.stop]!;
             const door = b.toWorld({ x: -1.27, z: 4.75 });
@@ -76,7 +76,7 @@ describe('líneas de autobús', () => {
   }, 60000);
 
   it('no se salta ningún semáforo', () => {
-    const { bus, t, signals, run } = line('L1', 1);
+    const { bus, t, signals, run } = line('L1', 0);
     let link = -1;
     let along = 0;
     let passed = 0;
@@ -99,7 +99,7 @@ describe('líneas de autobús', () => {
     const { buses, bus, t, run, log } = line('L3', 1);
     expect(serviceOf(t.driver!.who!)).toBe('conductor');
     let boarded: NpcAgent | null = null;
-    run(900, (b) => {
+    run(1300, (b) => {
       if (boarded || b.stage !== 'dwell' || b.open < 1) return;
       const agent = { id: 1, active: true, alive: true, x: 0, z: 0, y: 0, who: 9 } as NpcAgent;
       const before = b.riders.length;

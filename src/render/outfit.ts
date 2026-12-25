@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Countenance } from '../core/expression';
 import { mist } from './mist';
-import { makeSkirt, markBare, shapeBody, shapeHair, shapeHead, trimBeard, wear, type BeardStyle, type Build, type Face, type HairStyle } from './physique';
+import { makeSkirt, markBare, shapeBody, shapeHair, tuckHair, shapeHead, trimBeard, wear, type BeardStyle, type Build, type Face, type HairStyle } from './physique';
 
 /** Estampado de la camisa, calculado sobre la pose de reposo para que siga a la tela. */
 export interface Pattern {
@@ -32,6 +32,8 @@ export interface Outfit {
   apron?: number;
   hat?: number;
   beanie?: number;
+  /** Suele ir en moto: el pelo, aplastado, para que quepa en el casco. */
+  helmeted?: boolean;
   cap?: number | undefined;
   gloves?: boolean;
   beard?: boolean;
@@ -316,7 +318,7 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
   const shirt = look.jacket === undefined ? look.shirt : undefined;
   const style = look.hairStyle ?? 'short';
   const flowing = style === 'long' || style === 'bob';
-  const covered = look.hat ?? look.beanie ?? look.cap;
+  const covered = look.hat ?? look.beanie ?? look.cap ?? (look.helmeted ? 0 : undefined);
   const wardrobe: Record<string, number | undefined> = {
     Shirt: look.female ? undefined : shirt,
     ShirtF: look.female ? shirt : undefined,
@@ -350,6 +352,7 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
       if (node.name === 'Hair' || node.name === 'LongHair') shapeHair(node, covered === undefined || style === 'cropped' || flowing ? style : 'short', covered !== undefined && flowing);
       if (node.name === 'Beard' && look.beardStyle) trimBeard(node, look.beardStyle);
       shapeHead(node, face);
+      if (look.helmeted && (node.name === 'Hair' || node.name === 'LongHair')) tuckHair(node);
     }
     if (look.build && skinned && GARMENTS.has(node.name)) shapeBody(skinned, look.build);
     const bare = skinned && look.shortSleeves && node.name.startsWith('Shirt') ? 'sleeves' : skinned && look.shorts && node.name === 'Pants' ? 'legs' : undefined;

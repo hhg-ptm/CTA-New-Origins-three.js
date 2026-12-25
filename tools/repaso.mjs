@@ -1,0 +1,82 @@
+/**
+ * Repaso de todo el mapa: edificios que se ven en la foto aérea y están en OpenStreetMap, pero no en el Catastro.
+ * Identificador del contorno y plantas, sacadas del modelo de superficies del IGN; los más nuevos que ese vuelo, a ojo.
+ */
+export const MISSING = [
+  [1545368893, 2], [1330254410, 1], [1334572011, 1], [260308368, 2], [1334571939, 1], [1330725755, 1],
+  [1330254419, 2], [1330725856, 1], [590731644, 1], [1330511096, 1], [466170582, 1], [1348551234, 1], [770430797, 3],
+  [1348551233, 1], [1332055704, 1], [1342769510, 1], [1328909711, 1], [466170882, 2], [1348551236, 1], [1131775134, 1], [1346238544, 1],
+  [466170869, 2], [466170843, 2], [466170860, 2], [381356522, 1], [541039465, 2], [1329183650, 2], [1329711909, 1], [35966550, 1],
+  [1329951489, 2], [1329200423, 1], [430011880, 1], [590773639, 1], [1346970193, 1], [1334571865, 1], [1330709393, 1], [1334571963, 1],
+  [1329183649, 2], [1332137421, 1], [1167792010, 1], [1330511197, 6], [1342769509, 1], [1342769504, 1], [1342769503, 1], [429916010, 1],
+  [1332055700, 3], [1329711904, 3], [1342769512, 1], [1427744841, 1], [1330254469, 2], [1342769548, 1], [1330514503, 3], [1329711889, 4],
+  [106614622, 1], [1346175741, 1], [1330725796, 1], [1346175737, 1], [1329200426, 1], [1330709353, 1], [672019489, 1], [1330254328, 2],
+  [1342769511, 1], [1330709407, 2], [1329711949, 1], [1101523702, 2], [1329711888, 2], [430011881, 1], [1332504006, 5], [430011882, 1],
+  [1332060878, 1], [1342769626, 1], [1342769505, 1], [1330709364, 1], [1330254409, 1], [1454662685, 1], [1346160311, 1], [1342769693, 2],
+  [1329183632, 1], [1427744843, 1], [1329200474, 2], [1427744842, 1], [1330511228, 1], [1427744840, 1], [1342769506, 1], [1209545408, 1],
+  [1330514535, 1], [1346160317, 1], [1345993069, 1], [1329200476, 1], [1330514516, 2], [1334572012, 1], [590788735, 1], [731907417, 3],
+  [1346970222, 1], [732194957, 2], [1329200424, 1], [1342769719, 1], [1329711906, 3], [1334572040, 1], [1354448086, 1], [1342769590, 2],
+  [1529918020, 2], [1342769508, 1], [590788734, 1], [1342769718, 1], [1342769717, 1], [1528605423, 2], [1112137991, 3], [1372459615, 1],
+  [1330475381, 1], [1342769507, 1], [732077672, 4], [1346238604, 1], [1332060873, 2], [1346175734, 1], [759858718, 2], [1346175736, 1],
+  [1342769658, 1], [1436994347, 1],
+];
+
+const at = (list) => list.map(([x, z]) => ({ x, z }));
+/** Los que en OpenStreetMap son la parcela entera o van enganchados por una esquina: su tejado, sobre la foto. */
+export const SEEN = [
+  { floors: 5, poly: at([[573.8, -973.6], [577.9, -960.3], [597.5, -967.9], [590.8, -986.2], [572, -979.2]]) },
+  { floors: 5, poly: at([[573.4, -974], [571.6, -979.4], [567.5, -992.7], [549.7, -986.2], [555.3, -966.9]]) },
+  { floors: 2, poly: at([[-709, -424], [-664.7, -408.3], [-671.3, -391.3], [-714.7, -408]]) },
+];
+
+/** Públicos, aunque el mapa abierto no lo diga: el centro de interpretación de Maltravieso. */
+export const CIVIC = [[705, 1409]];
+
+/** Una calle no se inclina de lado aunque cruce una ladera: es llana hasta `full` metros del bordillo y a `fade` más ya manda el monte. */
+export const BENCH = { full: 3, fade: 8 };
+
+/**
+ * Medianas estrechas de las calles de dos calzadas, clasificadas sobre la foto aérea: la vía del mapa abierto a cuya
+ * izquierda están. `hedge` va con tierra y plantas, `paved` es un bordillo enlosado y `lines`, dos rayas pintadas.
+ */
+export const MEDIANS = {
+  hedge: { half: 0.8, ways: [31061541, 34068280, 34068284, 23029220, 140955932, 34171518, 136604064, 54371881, 166467722, 175769810, 36250663, 36994674, 36994677, 42033784, 166465015, 1374269461, 175769812, 27959023, 176641096, 23029614, 23029617] },
+  wide: { half: 2.3, ways: [32212948] },
+  paved: { half: 0.6, ways: [28112344, 30026576, 232563880, 38086134, 29438087, 30762440, 29438074, 29438088, 317958102, 13798467, 30335215, 33943514, 862822163] },
+  // La calle Libra la lleva más ancha, a ras y con las puntas redondas.
+  broad: { half: 0.9, ways: [30805610, 30916009, 30916010] },
+  lines: { half: 0.45, ways: [61986239, 61986259, 310467788, 23141943, 23141944, 23141945, 388089399, 23210522, 31785949, 419912214, 1337066043, 23140568, 29722838, 29722839, 24311283, 31528892, 154294767, 23210526, 25573198, 23141938, 25573200, 75682241, 312187857, 312187858, 463697340, 41763146, 26195926, 377841995, 29723879, 37144644, 30026163, 251729973, 59561356, 34107698, 276147122, 891429384, 29324434] },
+};
+
+/** Plazas y patios de solado rojizo o arenoso que por su color en la foto pasaban por tierra. */
+export const LOSA = [
+  // Entre la Facultad de Filosofía y Letras y la Biblioteca Central del campus.
+  [[3402, -1182.5], [3490, -1160.5], [3488, -1149], [3442, -1161.5], [3437.5, -1140.5], [3423, -1144], [3410, -1078], [3379, -1085]],
+].map((list) => list.map(([x, z]) => ({ x, z })));
+
+/** Arena o grava: la franja de cipreses de la plaza Erasmus, donde el mapa pone un estanque, y un patio de juegos. */
+export const ARENA = [
+  [[3415.8, -1143.3], [3427.5, -1141.3], [3413.7, -1080], [3401.7, -1083.3]],
+].map((list) => list.map(([x, z]) => ({ x, z })));
+export const CIPRESES = [
+  ...Array.from({ length: 10 }, (_, i) => [3418 - i * 1.63, -1140.8 + i * 6.4]),
+  ...Array.from({ length: 6 }, (_, i) => [3425.4 - i * 2.2, -1137 + i * 9.6]),
+];
+
+/** Las rayas de dos tandas de plazas que hacen esquina se pisan: se queda la primera. Las largas no son de aparcar. */
+export function uncrossed(stripes) {
+  const grid = new Map();
+  const side = (a, b, c, d, x, z) => Math.sign((c - a) * (z - b) - (d - b) * (x - a));
+  return stripes.filter((s) => {
+    const [a, b, c, d] = s;
+    if (Math.hypot(c - a, d - b) > 7) return true;
+    const [i, j] = [Math.floor((a + c) / 16), Math.floor((b + d) / 16)];
+    for (let u = -1; u <= 1; u += 1) for (let v = -1; v <= 1; v += 1) for (const [e, f, g, h] of grid.get(`${i + u},${j + v}`) ?? []) {
+      const turn = Math.abs(Math.sin(Math.atan2(c - a, d - b) - Math.atan2(g - e, h - f)));
+      if (turn > 0.2 && side(a, b, c, d, e, f) * side(a, b, c, d, g, h) < 0 && side(e, f, g, h, a, b) * side(e, f, g, h, c, d) < 0) return false;
+    }
+    const key = `${i},${j}`;
+    (grid.get(key) ?? grid.set(key, []).get(key)).push(s);
+    return true;
+  });
+}

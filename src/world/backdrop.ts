@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type { Vec2 } from '../core/geom';
+import { rotate, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { mist } from '../render/mist';
 import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle } from './chunks';
+import { flatTop } from './faculties';
 import { edgeFrame, flatTint } from './flats';
 import { oldWall, pitched, pitchedRoof } from './oldtown';
 import { hallPolygon } from './halls';
@@ -106,7 +107,7 @@ export class Backdrop {
     const quads = new Quads();
     for (const def of plot.blocks) {
       const style = def.flats?.style;
-      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.flats ? flatTint(def.id) : def.tint);
+      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.flats && !def.flats.faculty ? flatTint(def.id) : def.tint);
       def.poly.forEach((_, i) => {
         const { origin, along, out, len } = edgeFrame(def.poly, i);
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
@@ -142,8 +143,8 @@ export class Backdrop {
     quads.build(group, false);
     yield;
     for (const def of plot.blocks) {
-      if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(flatTint(def.id)), def.id, def.flats.clay);
-      else lid(def.poly, def.y1, def.id % 3 ? mats.surface('clayTile') : mats.surface('roofing'));
+      if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(def.flats.faculty ? def.tint : flatTint(def.id)), def.id, def.flats.clay);
+      else lid(def.poly, def.y1, flatTop(mats, def.id, def.flats));
     }
     yield;
     bakeMetricUv(group);
@@ -202,16 +203,34 @@ function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THRE
   const tones = KINDS.map((kind) => new THREE.Color(TONES[kind]));
   const rnd = mulberry32(5);
   const up = new THREE.Vector3();
+  const heights = new Float32Array(wide * (rows + 1));
+  for (let j = 0; j <= rows; j += 1) for (let i = 0; i <= cols; i += 1) heights[j * wide + i] = terrain.baseHeightAt(x0 + i * CELL, z0 + j * CELL);
+  const heightOf = (i: number, j: number): number => heights[Math.min(rows, Math.max(0, j)) * wide + Math.min(cols, Math.max(0, i))]!;
+  // Los comercios no tienen acera debajo: que tampoco asome esto por su suelo.
+  const floors = new Map<number, number>();
+  for (const b of shops) {
+    const [x, z, reach] = [b.x0 + b.w / 2, b.z0 + b.d / 2, CELL * 1.5 + Math.hypot(b.w, b.d) / 2];
+    for (let j = Math.max(0, Math.ceil((z - reach - z0) / CELL)); j <= Math.min(rows, (z + reach - z0) / CELL); j += 1) for (let i = Math.max(0, Math.ceil((x - reach - x0) / CELL)); i <= Math.min(cols, (x + reach - x0) / CELL); i += 1) {
+      if (Math.hypot(x - x0 - i * CELL, z - z0 - j * CELL) < reach) floors.set(j * wide + i, Math.min(floors.get(j * wide + i) ?? Infinity, (b.y ?? 0) - 0.3));
+    }
+  }
+  // Ni por el de las pistas hundidas.
+  for (const c of zone.courts ?? []) {
+    if (c.y === undefined) continue;
+    const reach = Math.hypot(c.w, c.d) / 2 + CELL * 1.5;
+    for (let j = Math.max(0, Math.ceil((c.z - reach - z0) / CELL)); j <= Math.min(rows, (c.z + reach - z0) / CELL); j += 1) for (let i = Math.max(0, Math.ceil((c.x - reach - x0) / CELL)); i <= Math.min(cols, (c.x + reach - x0) / CELL); i += 1) {
+      const p = rotate(x0 + i * CELL - c.x, z0 + j * CELL - c.z, -c.angle);
+      if (Math.hypot(Math.max(0, Math.abs(p.x) - c.w / 2), Math.max(0, Math.abs(p.z) - c.d / 2)) < CELL * 1.5) floors.set(j * wide + i, Math.min(floors.get(j * wide + i) ?? Infinity, c.y - 0.3));
+    }
+  }
   for (let j = 0; j <= rows; j += 1) {
     for (let i = 0; i <= cols; i += 1) {
       const k = j * wide + i;
       const [x, z] = [x0 + i * CELL, z0 + j * CELL];
       const tone = tones[kinds[k]!]!;
       const light = 0.92 + rnd() * 0.16;
-      // Los comercios no tienen acera debajo: que tampoco asome esto por su suelo.
-      const floor = Math.min(...shops.filter((b) => Math.hypot(b.x0 + b.w / 2 - x, b.z0 + b.d / 2 - z) < CELL * 1.5 + Math.hypot(b.w, b.d) / 2).map((b) => (b.y ?? 0) - 0.3));
-      position.set([x, Math.min(floor, terrain.baseHeightAt(x, z) - 0.35), z], k * 3);
-      up.set(terrain.baseHeightAt(x - CELL, z) - terrain.baseHeightAt(x + CELL, z), CELL * 2, terrain.baseHeightAt(x, z - CELL) - terrain.baseHeightAt(x, z + CELL)).normalize();
+      position.set([x, Math.min(floors.get(k) ?? Infinity, heights[k]! - 0.35), z], k * 3);
+      up.set(heightOf(i - 1, j) - heightOf(i + 1, j), CELL * 2, heightOf(i, j - 1) - heightOf(i, j + 1)).normalize();
       normal.set([up.x, up.y, up.z], k * 3);
       color.set([tone.r * light, tone.g * light, tone.b * light], k * 3);
     }

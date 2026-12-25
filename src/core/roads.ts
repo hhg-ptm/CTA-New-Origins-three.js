@@ -15,6 +15,8 @@ interface Lanes {
   into: readonly (readonly number[])[];
   /** El mismo tramo en sentido contrario, o −1. */
   back: Int32Array;
+  /** Tramos que no llevan a ninguna parte: al final solo queda dar la vuelta. */
+  blind: Uint8Array;
 }
 const known = new WeakMap<RoadNet, Lanes>();
 
@@ -35,7 +37,17 @@ function lanesOf(net: RoadNet): Lanes {
       into[l.to]!.push(i);
     });
     const back = Int32Array.from(net.links, (l) => out[l.to]!.find((i) => net.links[i]!.to === l.from) ?? -1);
-    lanes = { ends, out, into, back, length: Float64Array.from(ends, ([a, b]) => Math.hypot(b.x - a.x, b.z - a.z)) };
+    // De los callejones hacia fuera: el que solo sale a otro sin salida, tampoco la tiene.
+    const blind = new Uint8Array(net.links.length);
+    for (let more = true; more;) {
+      more = false;
+      net.links.forEach((l, i) => {
+        if (blind[i] || out[l.to]!.some((k) => k !== back[i] && !blind[k])) return;
+        blind[i] = 1;
+        more = true;
+      });
+    }
+    lanes = { ends, out, into, back, blind, length: Float64Array.from(ends, ([a, b]) => Math.hypot(b.x - a.x, b.z - a.z)) };
     known.set(net, lanes);
   }
   return lanes;
@@ -44,8 +56,38 @@ function lanesOf(net: RoadNet): Lanes {
 /** Principio y final de un tramo por el carril que le toca. */
 export const laneEnds = (net: RoadNet, link: number): readonly [Vec2, Vec2] => lanesOf(net).ends[link]!;
 
+/** Lado de los cuadros en que se reparten los tramos para buscarlos por sitio. */
+const CELL_M = 48;
+const cellsOf = new WeakMap<RoadNet, Map<string, number[]>>();
+
+/** Tramos cuyo recuadro pasa cerca de un punto, en orden; quien llama mide la distancia de verdad. Son miles: no se pueden mirar todos cada vez. */
+export function linksNear(net: RoadNet, p: Vec2, room: number): number[] {
+  let cells = cellsOf.get(net);
+  if (!cells) {
+    cells = new Map();
+    for (const [i, [a, b]] of lanesOf(net).ends.entries()) {
+      for (let u = Math.floor(Math.min(a.x, b.x) / CELL_M); u <= Math.floor(Math.max(a.x, b.x) / CELL_M); u += 1) {
+        for (let v = Math.floor(Math.min(a.z, b.z) / CELL_M); v <= Math.floor(Math.max(a.z, b.z) / CELL_M); v += 1) {
+          const list = cells.get(`${u},${v}`);
+          if (list) list.push(i);
+          else cells.set(`${u},${v}`, [i]);
+        }
+      }
+    }
+    cellsOf.set(net, cells);
+  }
+  const found = new Set<number>();
+  for (let u = Math.floor((p.x - room) / CELL_M); u <= Math.floor((p.x + room) / CELL_M); u += 1) {
+    for (let v = Math.floor((p.z - room) / CELL_M); v <= Math.floor((p.z + room) / CELL_M); v += 1) for (const i of cells.get(`${u},${v}`) ?? []) found.add(i);
+  }
+  return [...found].sort((m, n) => m - n);
+}
+
 /** Tramo de la misma calle en sentido contrario, o −1. */
 export const reverseOf = (net: RoadNet, link: number): number => lanesOf(net).back[link]!;
+
+/** ¿Es una calle pequeña que se acaba, sin más salida que volver por donde se vino? Las avenidas que salen del mapa no cuentan. */
+export const blindAlley = (net: RoadNet, link: number): boolean => lanesOf(net).blind[link] === 1 && (net.links[link]!.speed ?? 5) <= 5;
 
 /** Separación al eje con la que ya se cruzan dos coches. */
 const PASSING_M = 1;
@@ -93,6 +135,13 @@ function corner([a, b]: readonly [Vec2, Vec2], [c, d]: readonly [Vec2, Vec2], re
   const s = ((c.x - b.x) * uz - (c.z - b.z) * ux) / cross;
   // Solo si cae entre el final de uno y el principio del otro, o cerca.
   return t > -reach && t < 8 && s < reach && s > -8 ? { x: b.x + ux * t, z: b.z + uz * t } : middle;
+}
+
+/** ¿Se vuelve casi por donde se venía? */
+function hairpin({ nodes }: RoadNet, a: RoadNet['links'][number], b: RoadNet['links'][number]): boolean {
+  const [p, q, r] = [nodes[a.from]!, nodes[a.to]!, nodes[b.to]!];
+  const [ux, uz, vx, vz] = [q.x - p.x, q.z - p.z, r.x - q.x, r.z - q.z];
+  return ux * vx + uz * vz < -0.72 * Math.hypot(ux, uz) * Math.hypot(vx, vz);
 }
 
 /** Recorrido de un coche: el tramo en el que está y los que vienen después. */
@@ -158,7 +207,11 @@ export class Route {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
       const exits = this.lanes.out[last.to]!.filter((i) => !this.net.links[i]!.bus);
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
-      const from = onward.length > 0 ? onward : exits;
+      // Ni toma una horquilla, que no cabe en la calzada.
+      const gentle = onward.filter((i) => !hairpin(this.net, last, this.net.links[i]!));
+      // Sin nada que hacer allí, nadie se mete en un callejón.
+      const through = (gentle.length > 0 ? gentle : onward).filter((i) => !blindAlley(this.net, i));
+      const from = through.length > 0 ? through : onward.length > 0 ? onward : exits;
       if (from.length === 0) return;
       this.links.push(this.target ? this.shortest(exits, this.target) : from[Math.floor(this.pick() * from.length)]!);
     }

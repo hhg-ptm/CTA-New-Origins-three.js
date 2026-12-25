@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pointInPolygon, segmentPolygon, type Vec2 } from '../core/geom';
+import { pointInPolygon, rectPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic } from '../render/merge';
@@ -10,29 +10,34 @@ import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
 import { addSetPiece, partsOf, SetPiece } from './setPieces';
 import { addWorks, worksSolids } from './streetworks';
 import { addLamp } from './lamps';
+import { addPlatePost, addTotem, plateSolids, totemSolids } from './plates';
 import { Garden } from './garden';
 import { portalsOf } from './portals';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
 import { Hall } from './halls';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
-import { addCourt, addPool, courtSolids, poolSolids } from './leisure';
+import { buried, Deck, trackBed } from './decks';
+import { addRailway, addTrain, Canopy } from './railway';
+import { addCourt, addPool, addStream, courtSolids, poolLevels, poolSolids } from './leisure';
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
-import { isRoad, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
+import { isRoad, type BlockDef, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
 import { dataTexture } from '../render/textures';
 
 /** Lado del chunk en metros. La rejilla es fija y vale para cualquier zona. */
 export const CHUNK_M = 32;
 
+/** Lo que puede tapar al jugador: manzanas, soportales, árboles, puentes y marquesinas. */
+export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy;
+
 export interface WorldChunk {
   key: string;
   root: THREE.Group;
   buildings: Building[];
-  /** Volúmenes que pueden tapar al jugador (manzanas, soportales y árboles). */
-  occluders: (Block | Arcade | Tree | RingArc | Hall)[];
+  occluders: Occluder[];
   solids: Solid[];
   npcs: NpcSpawn[];
   pickups: PickupSpawn[];
@@ -55,6 +60,25 @@ export function isHuge(poly: readonly Vec2[]): boolean {
   const xs = poly.map((p) => p.x);
   const zs = poly.map((p) => p.z);
   return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) > HUGE_M;
+}
+
+interface Lot { def: BlockDef; key: string; huge: boolean; x0: number; x1: number; z0: number; z1: number }
+const lotIndex = new WeakMap<ZoneDef, Lot[]>();
+
+/** Los edificios con su recuadro y su chunk ya calculados: son miles y se repasan en cada trozo. */
+function lotsOf(zone: ZoneDef): Lot[] {
+  let lots = lotIndex.get(zone);
+  if (!lots) {
+    lots = zone.blocks.map((def) => {
+      let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const p of def.poly) [x0, x1, z0, z1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(z0, p.z), Math.max(z1, p.z)];
+      const m = middle(def.poly);
+      const { cx, cz } = chunkCoordsAt(m.x, m.z);
+      return { def, key: chunkKey(cx, cz), huge: isHuge(def.poly), x0, x1, z0, z1 };
+    });
+    lotIndex.set(zone, lots);
+  }
+  return lots;
 }
 
 /** Punto que decide en qué chunk cae una manzana. */
@@ -99,9 +123,8 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield* building.stock();
     yield;
   }
-  const occluders: (Block | Arcade | Tree | RingArc | Hall)[] = [];
-  for (const d of zone.blocks) {
-    if (isHuge(d.poly) || !mine(middle(d.poly))) continue;
+  const occluders: Occluder[] = [];
+  for (const { def: d } of lotsOf(zone).filter((l) => !l.huge && l.key === key)) {
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
     yield;
     block.finish();
@@ -119,6 +142,8 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   for (const d of zone.arcades.filter(mine)) occluders.push(new Arcade(mats, d));
+  for (const [i, d] of (zone.decks ?? []).entries()) if (mine(middle(d.slabs.flatMap((s) => s.poly)))) occluders.push(new Deck(mats, d, 880000 + i, (x, z) => terrain.heightAt(x, z)));
+  for (const [i, d] of (zone.canopies ?? []).entries()) if (mine(middle(d.poly))) occluders.push(new Canopy(mats, d, 881000 + i, (x, z) => terrain.heightAt(x, z)));
   const statics = new THREE.Group();
   const trees = zone.trees.filter(mine);
   for (const d of trees) {
@@ -140,6 +165,17 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const lamp of lamps) addLamp(statics, mats, lamp, terrain.heightAt(lamp.x, lamp.z));
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
+  for (const p of zone.plates ?? []) {
+    if (!mine({ x: p[0], z: p[1] })) continue;
+    const y = terrain.heightAt(p[0], p[1]);
+    addPlatePost(statics, mats, p, y);
+    solids.push(plateSolids(p, y));
+  }
+  for (const t of (zone.totems ?? []).filter(mine)) {
+    const y = terrain.heightAt(t.x, t.z);
+    addTotem(statics, mats, t, y);
+    solids.push(totemSolids(t, y));
+  }
   for (const g of zone.gatherings.filter(mine)) {
     const y = terrain.heightAt(g.x, g.z);
     addGathering(statics, mats, g, y);
@@ -186,10 +222,17 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const p of zone.pools ?? []) {
     const at = middle(p.poly);
     if (!mine(at)) continue;
-    addPool(statics, mats, p, terrain.heightAt(at.x, at.z));
-    solids.push(...poolSolids(p, terrain.heightAt(at.x, at.z)));
+    const { y, foot } = poolLevels(p, (x, z) => terrain.drawnHeightAt(x, z));
+    addPool(statics, mats, p, y, foot);
+    solids.push(...poolSolids(p, y));
   }
-  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.baseHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
+  for (const s of zone.streams ?? []) addStream(statics, s, mine);
+  if (zone.railway) {
+    solids.push(...addRailway(statics, mats, zone.railway, mine, trackBed(zone.decks ?? [], (x, z) => terrain.baseHeightAt(x, z))));
+    const { train } = zone.railway;
+    if (train && mine({ x: (train.from[0] + train.to[0]) / 2, z: (train.from[1] + train.to[1]) / 2 })) solids.push(...addTrain(statics, mats, train, (x, z) => terrain.baseHeightAt(x, z)));
+  }
+  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.drawnHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
   yield;
   yield* kerbs(statics, x0, z0, x1, z1, zone, terrain, mats, mine);
   const height = (x: number, z: number): number => terrain.heightAt(x, z);
@@ -232,24 +275,59 @@ export function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
 }
 
 /** Pavimentos que tocan cada cuadro de la zona: con cientos de calles no se pueden mirar todas en cada consulta. */
-const surfaceIndex = new WeakMap<ZoneDef, Map<string, readonly SurfaceDef[]>>();
+const surfaceIndex = new WeakMap<ZoneDef, { cells: Map<string, SurfaceDef[]>; ready: Map<string, readonly SurfaceDef[]> }>();
+/** Lo que se mira más allá del borde de un cuadro al pintar su suelo. */
+const SPILL_M = 8;
+/** Un barrio entero tiene miles de lados: de estos en adelante, cada cuadro se queda con su recorte. */
+const MANY_SIDES = 24;
+const NOTHING: readonly SurfaceDef[] = [];
 
 function surfacesNear(zone: ZoneDef, x: number, z: number): readonly SurfaceDef[] {
   let index = surfaceIndex.get(zone);
-  if (!index) surfaceIndex.set(zone, index = new Map());
+  if (!index) {
+    index = { cells: new Map(), ready: new Map() };
+    surfaceIndex.set(zone, index);
+    for (const surface of zone.surfaces) {
+      let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const p of surface.poly) [x0, x1, z0, z1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(z0, p.z), Math.max(z1, p.z)];
+      for (let cx = Math.floor(x0 / CHUNK_M); cx * CHUNK_M < x1; cx += 1) for (let cz = Math.floor(z0 / CHUNK_M); cz * CHUNK_M < z1; cz += 1) {
+        const key = chunkKey(cx, cz);
+        const cell = index.cells.get(key);
+        if (cell) cell.push(surface);
+        else index.cells.set(key, [surface]);
+      }
+    }
+  }
   const { cx, cz } = chunkCoordsAt(x, z);
   const key = chunkKey(cx, cz);
-  let list = index.get(key);
+  let list = index.ready.get(key);
   if (!list) {
     const [ox, oz] = [cx * CHUNK_M, cz * CHUNK_M];
-    list = zone.surfaces.filter(({ poly }) => {
-      const xs = poly.map((p) => p.x);
-      const zs = poly.map((p) => p.z);
-      return Math.min(...xs) < ox + CHUNK_M && Math.max(...xs) > ox && Math.min(...zs) < oz + CHUNK_M && Math.max(...zs) > oz;
+    // Los bordillos necesitan la calzada entera; de lo demás solo importa qué hay dentro.
+    list = (index.cells.get(key) ?? NOTHING).flatMap((s) => {
+      if (s.kind === 'asphalt' || s.poly.length < MANY_SIDES) return [s];
+      const poly = clipTo(s.poly, ox - SPILL_M, oz - SPILL_M, ox + CHUNK_M + SPILL_M, oz + CHUNK_M + SPILL_M);
+      return poly.length < 3 ? [] : [{ ...s, poly }];
     });
-    index.set(key, list);
+    index.ready.set(key, list);
   }
   return list;
+}
+
+/** Recorte de un polígono a un rectángulo. Dentro de él, lo de dentro y lo de fuera no cambian. */
+export function clipTo(poly: readonly Vec2[], x0: number, z0: number, x1: number, z1: number): Vec2[] {
+  let out = [...poly];
+  for (const [axis, edge, sign] of [['x', x0, 1], ['x', x1, -1], ['z', z0, 1], ['z', z1, -1]] as const) {
+    const kept: Vec2[] = [];
+    out.forEach((b, i) => {
+      const a = out[(i + out.length - 1) % out.length]!;
+      const [da, db] = [(a[axis] - edge) * sign, (b[axis] - edge) * sign];
+      if (da >= 0 !== db >= 0) { const t = da / (da - db); kept.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }); }
+      if (db >= 0) kept.push(b);
+    });
+    out = kept;
+  }
+  return out;
 }
 
 function kindAt(surfaces: readonly SurfaceDef[], x: number, z: number): SurfaceKind {
@@ -264,7 +342,7 @@ function* kerbs(parent: THREE.Object3D, x0: number, z0: number, x1: number, z1: 
   const height = (x: number, z: number): number => terrain.baseHeightAt(x, z);
   for (const { kind, poly } of surfacesNear(zone, (x0 + x1) / 2, (z0 + z1) / 2)) {
     if (kind !== 'asphalt') continue;
-    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, (x, z) => !isRoad(surfaceAt(zone, x, z)));
+    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, (x, z) => !isRoad(surfaceAt(zone, x, z)) && !buried(zone.decks ?? [], height, x, z));
     yield;
   }
   for (const { poly, bars } of zone.islets ?? []) if (mine(middle(poly))) addKerbs(parent, mats, kerbLines([...poly, poly[0]!], null, true), [], height, () => true, bars);
@@ -298,9 +376,10 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
         Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs)));
     }
     yield;
-    for (const d of zone.blocks) {
+    const { cx, cz } = chunkCoordsAt((x0 + x1) / 2, (z0 + z1) / 2);
+    for (const { def: d } of lotsOf(zone).filter((l) => l.key === chunkKey(cx, cz))) {
       const style = d.flats?.style;
-      if (!style || !mine(middle(d.poly))) continue;
+      if (!style) continue;
       if (style !== 'rampart' && style !== 'tower' && d.id % 5 < 2) for (const portal of portalsOf(d.id)) if (!isRoad(surfaceAt(zone, portal.x, portal.z))) garden.doorPots(portal, d.id);
       d.poly.forEach((a, i) => {
         const b = d.poly[(i + 1) % d.poly.length]!;
@@ -336,7 +415,7 @@ function toEdge(p: Vec2, poly: readonly Vec2[]): number {
 }
 
 function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials): void {
-  const blocks = zone.blocks.filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
+  const blocks = lotsOf(zone).filter((l) => l.x1 > x0 - 60 && l.x0 < x1 + 60 && l.z1 > z0 - 60 && l.z0 < z1 + 60).map((l) => l.def).filter(({ poly }) => poly.some((p) => p.x > x0 - 60 && p.x < x1 + 60 && p.z > z0 - 60 && p.z < z1 + 60));
   // Solo lo que cae cerca: se pregunta por cada mata.
   const near = (x: number, z: number, reach: number): boolean => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
   const steps = zone.steps.filter((s) => near(s.x, s.z, Math.hypot(s.width, s.length)));
@@ -363,7 +442,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   }
   // Césped corto en los jardines, y pasto alto y seco en el campo.
   scatterGrass(root, mats, area, 4, seed, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z) || monuments.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.92), 0xaef076, 0.3, 0.62);
-  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
+  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) || buried(zone.decks ?? [], heightAt, x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
 }
 
 const MASK = 256;
@@ -481,25 +560,28 @@ function* terrainMesh(
   const normals: number[] = [];
   const index: number[] = [];
   const normal = new THREE.Vector3();
-  const vertex = (x: number, z: number, y = terrain.baseHeightAt(x, z)): void => {
+  const vertex = (x: number, z: number, y = terrain.gridHeightAt(x, z)): void => {
       positions.push(x, y, z);
       // Normal analítica: así no hay costuras de luz entre chunks.
       normal.set(
-        terrain.baseHeightAt(x - cell, z) - terrain.baseHeightAt(x + cell, z),
+        terrain.gridHeightAt(x - cell, z) - terrain.gridHeightAt(x + cell, z),
         cell * 2,
-        terrain.baseHeightAt(x, z - cell) - terrain.baseHeightAt(x, z + cell),
+        terrain.gridHeightAt(x, z - cell) - terrain.gridHeightAt(x, z + cell),
       ).normalize();
       normals.push(normal.x, normal.y, normal.z);
   };
   for (let j = 0; j <= nz; j += 1) for (let i = 0; i <= nx; i += 1) vertex(x0 + i * cell, z0 + j * cell);
   // Bajo los comercios de los bloques no hay acera: en una calle en cuesta asomaría por su suelo.
   const pits = zone.buildings.filter((b) => b.under).map((b) => [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
+  // Ni bajo las pistas con su propia cota.
+  pits.push(...(zone.courts ?? []).filter((c) => c.y !== undefined).map((c) => rectPolygon(c.x, c.z, c.w, c.d, c.angle)));
+  const boxed = pits.map((pit) => ({ pit, x0: Math.min(...pit.map((p) => p.x)), x1: Math.max(...pit.map((p) => p.x)), z0: Math.min(...pit.map((p) => p.z)), z1: Math.max(...pit.map((p) => p.z)) }));
   for (let j = 0; j < nz; j += 1) {
     for (let i = 0; i < nx; i += 1) {
       const a = j * (nx + 1) + i;
       const b = a + nx + 1;
       const [cx, cz] = [x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell];
-      const near = pits.filter((pit) => pit.some((p) => Math.hypot(p.x - cx, p.z - cz) < cell + 12));
+      const near = boxed.filter((o) => cx > o.x0 - cell && cx < o.x1 + cell && cz > o.z0 - cell && cz < o.z1 + cell).map((o) => o.pit);
       if (near.length === 0) {
         index.push(a, b, a + 1, a + 1, b, b + 1);
         continue;

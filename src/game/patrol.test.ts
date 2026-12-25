@@ -7,6 +7,8 @@ vi.mock('../render/textures', async () => {
 
 import { PathGrid } from '../core/path';
 import { nearestOnRoad, Route } from '../core/roads';
+import { Scene } from 'three';
+import { SpikeStrips } from '../render/spikes';
 import { Materials } from '../render/materials';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
@@ -14,7 +16,7 @@ import { NpcManager } from './npc';
 import { Patrols } from './patrol';
 import { PoliceForce, type Suspect } from './police';
 import { Traffic } from './traffic';
-import { footCollisionWorld, type Vehicle } from './vehicle';
+import { footCollisionWorld, Vehicle } from './vehicle';
 
 const DT = 1 / 30;
 const world = new World(new Materials(), PROTOTIPO);
@@ -119,5 +121,29 @@ describe('coches patrulla', () => {
     s.suspect.inCar = false;
     s.run(30, 0);
     expect(s.out()).toBe(1);
+    expect(s.patrols.strips).toEqual([]);
+  });
+
+  it('el corte cruza el coche en la calle, y los pinchos revientan las ruedas que los pisan', () => {
+    const s = town({ x: 0, z: 0 });
+    const { t: unit } = s.patrols.units[0]!;
+    const { links } = PROTOTIPO.roads;
+    const at = links.reduce<ReturnType<typeof s.traffic.barricade>>((got, _, link) => got ?? s.traffic.barricade(unit, link, 14), null)!;
+    expect(unit.out).toBe(true);
+    // Atravesado: el morro mira a la acera.
+    expect(Math.abs(Math.cos(unit.car.heading - at.heading))).toBeLessThan(0.05);
+
+    const spikes = new SpikeStrips(new Scene(), () => 0);
+    const strip = { x: 0, z: 10, heading: 0, half: 3 };
+    const car = new Vehicle({ x: 1, z: 0, heading: 0 }, 'sedan');
+    const burst: number[] = [];
+    for (let z = 0; z < 20; z += 0.15) {
+      car.z = z;
+      spikes.update([strip], car, (wheel) => { burst.push(wheel); car.shot('tyre', 0, 0, wheel); });
+    }
+    expect(burst).toEqual([0, 1, 2, 3]);
+    // Por fuera de la tira no pasa nada.
+    const other = new Vehicle({ x: 6, z: 10, heading: 0 }, 'sedan');
+    spikes.update([strip], other, () => { throw new Error('no debía pincharse'); });
   });
 });

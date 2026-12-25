@@ -46,7 +46,7 @@ export interface Upgrade {
 }
 
 const paint = (name: string, color: number, price = 180): Upgrade => ({ id: `pintura-${color.toString(16)}`, name, price, text: 'Carrocería entera, con dos manos y secado.', icon: 'paint', color, set: { paint: color } });
-const rim = (name: string, color: number | null, price: number): Upgrade => ({ id: `llanta-${name}`, name, price, text: 'Juego de cuatro.', icon: 'rim', color: color ?? 0xb4b8ba, set: { rim: color } });
+const rim = (name: string, color: number | null, price: number): Upgrade => ({ id: `llanta-${name}`, name, price, text: 'El juego completo.', icon: 'rim', color: color ?? 0xb4b8ba, set: { rim: color } });
 const glow = (name: string, color: number | null, price: number): Upgrade => ({ id: `neon-${name}`, name, price, text: 'Luce de noche sobre el adoquín.', icon: 'glow', color: color ?? 0x55585c, set: { glow: color } });
 
 /** Secciones del taller, en el orden en que se enseñan. */
@@ -126,7 +126,33 @@ export const CARS_ON_SALE: readonly CarOnSale[] = [
   { id: 'utilitario-copa', name: 'Utilitario Copa', kind: 'compact-car', price: 17900, text: 'Turbo, dorsal y alerón de fábrica.', tuning: { ...stock(0xb01c18), finish: 'brillo', vinyl: 'rally', rim: 0xf4f2ea, spoiler: 2, engine: 2, brakes: 1, tyres: 1 } },
   { id: 'berlina-gt', name: 'Berlina GT', kind: 'sedan', price: 38500, text: 'Motor de competición en traje de noche.', tuning: { ...stock(0x141518), finish: 'brillo', rim: 0xd8a02c, tint: 2, spoiler: 1, engine: 3, brakes: 2, tyres: 1 } },
   { id: 'todoterreno-blindado', name: 'Todoterreno blindado', kind: 'offroad', price: 52000, text: 'Para quien tiene muchos amigos y pocos de fiar.', tuning: { ...stock(0x26282b), finish: 'mate', rim: 0x18191b, tint: 3, engine: 1, brakes: 1, tyres: 2, armour: 3 } },
+  { id: 'familiar', name: 'Familiar', kind: 'estate', price: 16800, text: 'Caben los niños, el perro y la nevera.', tuning: { ...stock(0x5d6d78), finish: 'metalizado' } },
+  { id: 'todocamino', name: 'Todocamino', kind: 'suv', price: 26500, text: 'Alto de suspensión y fino de modales.', tuning: { ...stock(0x7a2f28), finish: 'metalizado' } },
+  { id: 'camioneta', name: 'Camioneta', kind: 'pickup', price: 23900, text: 'Caja abierta para lo que haga falta.', tuning: stock(0xb8a27a) },
+  { id: 'urbano', name: 'Urbano', kind: 'micro', price: 5400, text: 'El más barato, y aparca en un pañuelo.', tuning: stock(0x7fb0a8) },
+  { id: 'clasico', name: 'Clásico del 68', kind: 'classic', price: 12900, text: 'Restaurado tornillo a tornillo. No corre, pasea.', tuning: { ...stock(0xd9cfa8), finish: 'brillo' } },
+  { id: 'deportivo', name: 'Deportivo', kind: 'coupe', price: 44000, text: 'Dos plazas y ninguna excusa.', tuning: { ...stock(0xb01c18), finish: 'metalizado', rim: 0x18191b } },
+  { id: 'deportivo-gt', name: 'Deportivo GT', kind: 'coupe', price: 79000, text: 'Lo más rápido sobre cuatro ruedas.', tuning: { ...stock(0xd9a520), finish: 'brillo', vinyl: 'rayas-negras', rim: 0x18191b, tint: 2, spoiler: 2, engine: 3, brakes: 2, tyres: 1 } },
+  { id: 'lujo', name: 'Berlina Imperial', kind: 'limousine', price: 148000, text: 'Parrilla de columnas, cuero y silencio. Falta el chófer.', tuning: { ...stock(0x16181d), finish: 'brillo' } },
+  { id: 'todoterreno-lujo', name: 'Todoterreno Imperial', kind: 'grandtour', price: 126000, text: 'Dos toneladas y media de buenos modales.', tuning: { ...stock(0x5a2a30), finish: 'metalizado', tint: 1 } },
+  { id: 'superdeportivo', name: 'Superdeportivo', kind: 'hypercar', price: 310000, text: 'Motor detrás del asiento y alerón de verdad.', tuning: { ...stock(0xd9a520), finish: 'brillo', rim: 0x18191b, brakes: 1, tyres: 1 } },
+  { id: 'turbo', name: 'Turbo de motor trasero', kind: 'turbo', price: 98000, text: 'Faros redondos y la misma silueta desde hace sesenta años.', tuning: { ...stock(0xb4b8ba), finish: 'metalizado' } },
+  { id: 'americano', name: 'Cupé americano', kind: 'muscle', price: 46000, text: 'Todo capó. Bebe más que anda, y anda mucho.', tuning: { ...stock(0x1f4fb0), finish: 'brillo', vinyl: 'rayas' } },
+  { id: 'burbuja', name: 'Burbuja', kind: 'bubble', price: 11500, text: 'Redondo por todos lados y con el motor atrás.', tuning: { ...stock(0x7fb0a8), finish: 'brillo' } },
+  { id: 'popular', name: 'Popular del 57', kind: 'sixties', price: 8800, text: 'El que llevó a media España a la playa.', tuning: { ...stock(0xe4dcc0), finish: 'brillo' } },
+  { id: 'ingles', name: 'Utilitario inglés', kind: 'british', price: 19500, text: 'Ruedas en las esquinas y techo blanco.', tuning: { ...stock(0xb01c18), finish: 'brillo' } },
+  { id: 'escuter-clasica', name: 'Escúter clásica', kind: 'retro', price: 4600, text: 'Chapa, cromo y sillín de cuero.', tuning: { ...stock(0x9fc4b4), finish: 'brillo' } },
+  { id: 'cafe', name: 'Café 750', kind: 'cafe', price: 11200, text: 'Semimanillares y colín, como en los sesenta.', tuning: { ...stock(0x1d3a2c), finish: 'brillo' } },
+  { id: 'gran-turismo', name: 'Gran Turismo 1800', kind: 'tourer', price: 34500, text: 'Un salón con dos ruedas: maletas, pantalla y respaldo.', tuning: { ...stock(0x4a1c20), finish: 'metalizado' } },
+  { id: 'scooter', name: 'Scooter', kind: 'scooter', price: 2400, text: 'Con baúl. Para ir al trabajo y volver.', tuning: stock(0x7fb0a8) },
+  { id: 'naked', name: 'Naked 600', kind: 'naked', price: 7200, text: 'Sin carenado y sin tonterías.', tuning: { ...stock(0x1f4fb0), finish: 'metalizado' } },
+  { id: 'deportiva', name: 'Deportiva 1000', kind: 'racer', price: 15800, text: 'La más rápida de la tienda. Agárrate.', tuning: { ...stock(0xb01c18), finish: 'brillo', rim: 0xd8a02c } },
+  { id: 'trail', name: 'Trail', kind: 'trail', price: 9900, text: 'Alta, con maletas y ruedas para el campo.', tuning: stock(0xc9b48a) },
+  { id: 'custom', name: 'Custom', kind: 'cruiser', price: 12400, text: 'Baja, larga y con mucho cromo.', tuning: { ...stock(0x141518), finish: 'brillo' } },
 ];
+
+/** ¿Se le puede poner a una moto? Ni lunas, ni alerón, ni vinilos, ni blindaje. */
+export const fitsBike = ({ set }: Upgrade): boolean => !('tint' in set || 'spoiler' in set || 'vinyl' in set || 'armour' in set);
 
 /** Lo que dan por un coche usado: la mitad, y algo por lo que se le ha puesto. */
 export function resale(price: number, tuning: Tuning, health: number): number {
