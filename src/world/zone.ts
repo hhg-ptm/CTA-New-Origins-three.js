@@ -230,10 +230,10 @@ export interface SurfaceDef {
  * del paseo de Cánovas, y `cobble`, el empedrado de las calles por las que solo se anda.
  */
 /** `soil` es césped de jardín en ciudad; `field`, campo: hierba seca y tierra. */
-export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'field' | 'sand' | 'asphalt' | 'mosaic' | 'cobble';
+export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'field' | 'sand' | 'asphalt' | 'mosaic' | 'cobble' | 'pavers';
 
 /** Por donde van los coches. */
-export const isRoad = (kind: SurfaceKind): boolean => kind === 'setts' || kind === 'asphalt';
+export const isRoad = (kind: SurfaceKind): boolean => kind === 'setts' || kind === 'asphalt' || kind === 'pavers';
 
 /** Lo que reúne a varias personas en un sitio. */
 export type GatheringKind = 'terraza' | 'partida' | 'musico' | 'clase' | 'petanca' | 'pachanga' | 'visita';

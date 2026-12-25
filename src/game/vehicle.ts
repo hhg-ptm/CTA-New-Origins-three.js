@@ -99,8 +99,10 @@ function glowTexture(): THREE.Texture {
 export type CarPart = 'body' | 'glass' | 'lamp' | 'tyre';
 /** Segundos que arde antes de estallar. */
 export const FUSE_S = 6;
+/** Daño de la explosión a `far` metros: de cerca mata y en el borde solo tira al suelo. */
+export const blastHarm = (far: number): number => Math.max(0, 190 * (1 - far / BLAST_M));
 /** Radio de la explosión. */
-export const BLAST_M = 6;
+export const BLAST_M = 8;
 /** Por delante de aquí está el motor. */
 const ENGINE_Z = 0.85;
 const TYRES = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR', 'WheelF', 'WheelR'] as const;
@@ -554,6 +556,11 @@ export class Vehicle {
 
   private advance<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[]): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
+    // Unos restos calcinados ni arrancan ni ruedan.
+    if (this.wrecked) {
+      input = { throttle: 0, steer: 0, boost: false, brake: true };
+      this.speed = 0;
+    }
     const before = this.speed;
     this.crash = 0;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;

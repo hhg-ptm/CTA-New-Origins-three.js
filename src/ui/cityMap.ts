@@ -47,7 +47,7 @@ export function toWorld(v: MapView, px: number, py: number): Vec2 {
 }
 
 const SURFACE_INK: Record<SurfaceKind, string> = {
-  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.park, field: INK.park, asphalt: INK.road, setts: INK.road,
+  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.park, field: INK.park, asphalt: INK.road, setts: INK.road, pavers: INK.road,
 };
 
 const SHOP_MARK: Record<string, MarkKind> = { gunshop: 'gunshop', clothes: 'clothes', barber: 'barber', store: 'store', bar: 'bar' };
