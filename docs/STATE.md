@@ -73,6 +73,12 @@ ortográfica) ya no existe.
   **Aproximado:** solo hay foto libre del Auditorio, Servicios Múltiples, Hacienda, García de Paredes, Norba Caesarina, Gran Teatro y Bomberos;
   los demás llevan la fachada típica de su clase. Los números de los tótems y el sitio exacto de placas y rótulos son inventados.
   A 1920 × 1080: 16,6 ms de mediana (60 FPS) en ocho sitios; p99 entre 21 y 43 ms, recién llegado al sitio. Capturas en `docs/evidence/fidelidad/`.
+- **Miedo, balas y mapa (25 de diciembre).** El miedo al jugador no caduca mientras lo tengan a la vista a menos de 22 m, y se huye hasta sacarle
+  17 m; al volver a verlo, corren (`DREAD_S` en `src/game/mind.ts`), y a quien se le hizo daño se aparta siempre salvo que se le compense.
+  Balas y miradas tienen altura (`shotLine` en `src/game/weapons.ts`): pasan por encima de muretes, piscinas, bancos y muebles bajos. Los coches
+  siguen parando la bala a cualquier altura.
+  El plano se dibuja por teselas y niveles en otro hilo (`src/ui/mapTiles.ts`, `mapPainter.ts`, `mapWorker.ts`): abrir el mapa costaba 3,9 s la
+  primera vez y ahora ningún fotograma pasa de 18 ms a 1920 × 1080.
 - Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
   desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
   anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.

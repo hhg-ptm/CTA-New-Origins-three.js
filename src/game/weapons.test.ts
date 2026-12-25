@@ -16,7 +16,10 @@ import {
   buyShopWeapon,
   confiscateIllegalWeapons,
   findMeleeTarget,
+  CHEST_M,
   firstWallDistance,
+  GUN_M,
+  shotLine,
   rayCircleT,
   resolveShot,
   sellRegisteredWeapon,
@@ -170,6 +173,15 @@ describe('resolución de disparos y golpes', () => {
     expect(rayCircleT(0, 0, 1, 0, 5, 0, 0.3)).toBeCloseTo(4.7, 5);
     expect(rayCircleT(0, 0, 1, 0, 5, 0.5, 0.3)).toBeNull();
     expect(rayCircleT(0, 0, 1, 0, -5, 0, 0.3)).toBeNull();
+  });
+
+  it('la bala pasa por encima de lo que no llega a su altura', () => {
+    // Murete de 0,85 a tres metros y muro de 2,5 a seis.
+    const low = { collide: (x: number, _z: number, _r: number, _f: number, y = 0) => (x > 3 && x < 3.3 && y < 0.85) || (x > 6 && x < 6.3 && y < 2.5) };
+    expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3, 1);
+    expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, CHEST_M, 5))).toBeCloseTo(6, 1);
+    // De arriba abajo, el murete sí corta la línea.
+    expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, 0.2, 4))).toBeCloseTo(3, 1);
   });
 
   it('firstWallDistance se detiene en el primer muro del mundo', () => {

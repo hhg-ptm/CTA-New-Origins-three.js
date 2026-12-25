@@ -19,12 +19,23 @@ import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LampDef, LocalDef, Wa
 export interface Solid {
   poly: readonly Vec2[];
   top: number;
+  /** Muro que baja de un extremo a otro: sus dos puntas y la cota de cada una. */
+  slope?: { a: Vec2; b: Vec2; topA: number; topB: number };
   /** Rincón al que pertenece, si se recoge fuera de su horario. */
   of?: string;
   /** Pieza del decorado de la que forma parte. */
   part?: number;
   /** De un puente: a quién estorba, al que va por encima o al que va por debajo de esa cota. */
   deck?: { over: boolean; y: number; kind: 'road' | 'foot' | 'rail' };
+}
+
+/** Hasta qué cota llega un obstáculo en ese punto. */
+export function topAt({ top, slope }: Solid, x: number, z: number): number {
+  if (!slope) return top;
+  const { a, b, topA, topB } = slope;
+  const [ux, uz] = [b.x - a.x, b.z - a.z];
+  const t = ((x - a.x) * ux + (z - a.z) * uz) / (ux * ux + uz * uz || 1);
+  return topA + (topB - topA) * Math.max(0, Math.min(1, t));
 }
 
 /** Columnas de huecos de una fachada maciza; van repartidas por igual. */

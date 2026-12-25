@@ -203,6 +203,41 @@ describe('Gente de la calle', () => {
     expect(m.act).toBe('flee');
   });
 
+  it('si lo persiguen no deja de huir, y al volver a verlo sale corriendo', () => {
+    const { run, folk, crowd, npcs, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 3, -6, { brave: 0.1, temper: 0.1 });
+    Object.assign(p, { x: 3, z: -5, speed: 4 });
+    npcs.damageAgent(a, 15, 0, -1);
+    // El jugador va detrás más de un minuto, sin pegarse del todo.
+    let calm = 0;
+    let time = 0;
+    run(70, () => {
+      if (!a.active || a.away) return;
+      time += DT;
+      const d = Math.hypot(a.x - p.x, a.z - p.z);
+      if (d > 4) Object.assign(p, { x: p.x + ((a.x - p.x) / d) * 4.6 * DT, z: p.z + ((a.z - p.z) / d) * 4.6 * DT });
+      if (m.act !== 'flee' && m.act !== 'cower') calm += DT;
+    });
+    expect(time).toBeGreaterThan(5);
+    expect(calm).toBeLessThan(1);
+    // Lo pierde de vista un minuto y luego se lo encuentra de frente.
+    Object.assign(p, { x: 400, z: 400 });
+    run(60);
+    Object.assign(a, { active: true, away: false });
+    put(a, 3, -9, { brave: 0.1, temper: 0.1 });
+    Object.assign(p, { x: 3, z: -4 });
+    run(0.6);
+    expect(m.act).toBe('flee');
+    // Si le hizo daño, ni con el tiempo se fía.
+    m.fear = 0;
+    put(a, 3, -9, { brave: 0.1, temper: 0.1 });
+    run(0.6);
+    expect(m.act).toBe('avoid');
+    expect(crowd.mind(a).wronged).toBe(true);
+  });
+
   it('el valiente devuelve los golpes y el miedoso huye', () => {
     const { run, folk, npcs, put, only, p, log } = street();
     const [a, b] = folk as [NpcAgent, NpcAgent];

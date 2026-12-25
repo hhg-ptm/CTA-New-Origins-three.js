@@ -76,6 +76,8 @@ export interface AbRect {
   x1: number;
   z0: number;
   z1: number;
+  /** Altura de un mueble sobre su suelo; sin ella llega al techo. */
+  top?: number;
 }
 
 interface Opening {
@@ -408,10 +410,12 @@ export class Building {
     return this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
   }
 
-  collide(wx: number, wz: number, radius: number, floor: number): boolean {
+  collide(wx: number, wz: number, radius: number, floor: number, y?: number): boolean {
     const { x, z } = worldToLocal(this.def, wx, wz);
     const list = this.colliders[Math.min(floor, this.colliders.length - 1)] ?? [];
+    const height = y === undefined ? 0 : y - this.baseY - floor * FLOOR_M;
     for (const r of list) {
+      if (r.top !== undefined && height > r.top) continue;
       const cx = THREE.MathUtils.clamp(x, r.x0, r.x1);
       const cz = THREE.MathUtils.clamp(z, r.z0, r.z1);
       if ((x - cx) ** 2 + (z - cz) ** 2 < radius * radius) return true;
@@ -654,9 +658,12 @@ export class Building {
   /** Amuebla una planta y devuelve lo que va colgado. Sin `group`, solo calcula lo que estorba. */
   private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
     const hung: THREE.Object3D[] = [];
-    this.furnitureColliders[floor] = furnishFloor(group, this.mats, {
+    const pieces = furnishFloor(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
     });
+    // Al montarlo se sabe lo que levanta cada mueble.
+    if (group) this.furnitureColliders[floor]?.forEach((rect, i) => { rect.top = pieces[i]?.top; });
+    else this.furnitureColliders[floor] = pieces;
     return hung;
   }
 

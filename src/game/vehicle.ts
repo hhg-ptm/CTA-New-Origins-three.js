@@ -755,8 +755,8 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
   const single = cars instanceof Vehicle ? [cars] : null;
   const all = single ? () => single : (cars as () => readonly Vehicle[]);
   return {
-    collide: (x, z, radius, floor) =>
-      world.collide(x, z, radius, floor) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius))),
+    collide: (x, z, radius, floor, y) =>
+      world.collide(x, z, radius, floor, y) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius))),
     stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
     contains: (x, z) => world.contains(x, z),
     maxFloorAt: (x, z) => world.maxFloorAt(x, z),

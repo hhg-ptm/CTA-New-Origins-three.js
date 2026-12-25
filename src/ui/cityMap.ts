@@ -1,11 +1,13 @@
 import { hallPolygon } from '../world/halls';
 import { arcPlan, RING_ARCS } from '../world/bullring';
+import { LAYER } from './mapPainter';
+import { MapTiles } from './mapTiles';
 import { GLYPHS, INK, WIDTH_OF_ARROW, type MarkKind } from './mapInk';
 import { rectPolygon, type Vec2 } from '../core/geom';
 import { localToWorld } from '../world/building';
 import { edgeFrame } from '../world/flats';
 import { isShop } from '../world/shops';
-import { inReach, type Rect } from '../world/reach';
+import { inReach } from '../world/reach';
 import type { SurfaceKind, ZoneDef } from '../world/zone';
 
 /** Encuadre: el punto del mundo `x, z` cae en el píxel `px, py` con `scale` píxeles por metro y girado `angle`. */
@@ -52,36 +54,8 @@ const SHOP_MARK: Record<string, MarkKind> = { gunshop: 'gunshop', clothes: 'clot
 
 const LOCAL_MARK: Record<string, MarkKind> = Object.fromEntries([...['burger', 'pizza', 'kebab', 'sandwich', 'restaurant', 'tavern', 'pub', 'cafe', 'icecream', 'wine'].map((k) => [k, 'bar']), ['clothes', 'clothes'], ['shoes', 'clothes'], ['hairdresser', 'barber']]);
 
-/** Para el minimapa se dibuja por hojas a esta escala, según se van viendo. */
-const SHEET_SCALE = 2;
-const SHEET_M = 512;
-/** Lo que se monta una hoja sobre la siguiente, para que no se vea la junta. */
-const LAP = 2;
-const MAX_SHEETS = 24;
-
-/** Una pieza del plano y el recuadro que ocupa. */
-interface Piece extends Rect {
-  poly: readonly Vec2[];
-}
-
-interface Drawing {
-  layers: { ink: string; path: Path2D }[];
-  blocks: Path2D;
-  oldBlocks: Path2D;
-  walls: Path2D;
-  main: Path2D;
-}
-
-const pieceOf = (poly: readonly Vec2[]): Piece => {
-  const piece = { poly, x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
-  for (const { x, z } of poly) {
-    piece.x0 = Math.min(piece.x0, x);
-    piece.x1 = Math.max(piece.x1, x);
-    piece.z0 = Math.min(piece.z0, z);
-    piece.z1 = Math.max(piece.z1, z);
-  }
-  return piece;
-};
+/** Cuerpo de los rótulos guardados. */
+const SPRITE_PX = 14;
 
 interface Label {
   name: string;
@@ -98,17 +72,12 @@ export class CityMap {
   /** Negocios con rótulo; salen al buscar y en la lista, sin llenar el plano de marcas. */
   readonly locals: readonly Place[];
   readonly bounds: ZoneDef['bounds'];
-  private readonly floor: (Piece & { ink: string })[] = [];
-  private readonly blocks: Piece[] = [];
-  private readonly oldBlocks: Piece[] = [];
-  private readonly walls: Piece[] = [];
-  private readonly main: Piece[] = [];
   private readonly labels: Label[];
   private readonly squares: readonly (Vec2 & { name: string; r: number })[];
-  private readonly sheets = new Map<string, HTMLCanvasElement>();
-  /** El plano entero: solo hace falta con el mapa grande abierto. */
-  private whole: Drawing | null = null;
+  private readonly tiles: MapTiles;
   private readonly widths = new Map<string, number>();
+  /** Rótulos ya dibujados, para moverlos sin volver a trazar las letras. */
+  private readonly sprites = new Map<string, HTMLCanvasElement>();
 
   /** Mapa real, con sus fuentes por citar; no la zona inventada. */
   readonly real: boolean;
@@ -121,22 +90,36 @@ export class CityMap {
       return { name: l.name, kind: LOCAL_MARK[l.kind] ?? 'store', x: origin.x + along.x * s + out.x * 1.6, z: origin.z + along.z * s + out.z * 1.6 };
     }));
     this.real = zone.chart !== undefined;
+    const points: number[] = [];
+    const starts: number[] = [0];
+    const layers: number[] = [];
+    const inkOf: number[] = [];
+    const inks = [...new Set([...Object.values(SURFACE_INK), INK.walk, INK.water])];
+    const add = (layer: keyof typeof LAYER, poly: readonly Vec2[], ink: string = inks[0]!): void => {
+      for (const p of poly) points.push(p.x, p.z);
+      starts.push(points.length / 2);
+      layers.push(LAYER[layer]);
+      inkOf.push(inks.indexOf(ink));
+    };
     for (const { kind, poly } of zone.surfaces) {
       // Todos con el mismo sentido: si no, dos pavimentos solapados se restan.
       const area = poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0);
-      this.floor.push({ ...pieceOf(area < 0 ? [...poly].reverse() : poly), ink: SURFACE_INK[kind] });
+      add('floor', area < 0 ? [...poly].reverse() : poly, SURFACE_INK[kind]);
     }
     // Los tableros de los puentes no son suelo, pero la calle sigue por ellos.
-    for (const d of zone.decks ?? []) if (d.kind === 'road') for (const { poly } of d.slabs) this.floor.push({ ...pieceOf(poly), ink: SURFACE_INK.asphalt });
-    const trace = (list: Piece[], poly: readonly Vec2[]): void => { list.push(pieceOf(poly)); };
-    for (const c of zone.courts ?? []) this.floor.push({ ...pieceOf(rectPolygon(c.x, c.z, c.w, c.d, c.angle)), ink: INK.walk });
-    for (const p of zone.pools ?? []) this.floor.push({ ...pieceOf(p.poly), ink: INK.water });
-    if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) trace(this.oldBlocks, arcPlan(zone.bullring, i));
-    for (const b of zone.blocks) trace(b.flats?.style ? this.oldBlocks : this.blocks, b.poly);
-    for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) trace(this.blocks, [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
-    for (const h of zone.halls ?? []) trace(this.blocks, hallPolygon(h));
-    for (const w of zone.walls) trace(this.walls, [w.a, w.b]);
-    for (const s of zone.chart?.streets ?? []) if (s.main) for (const line of s.lines) trace(this.main, line.flatMap((x, i) => (i % 2 ? [] : [{ x, z: line[i + 1]! }])));
+    for (const d of zone.decks ?? []) if (d.kind === 'road') for (const { poly } of d.slabs) add('floor', poly, SURFACE_INK.asphalt);
+    for (const c of zone.courts ?? []) add('floor', rectPolygon(c.x, c.z, c.w, c.d, c.angle), INK.walk);
+    for (const p of zone.pools ?? []) add('floor', p.poly, INK.water);
+    if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) add('old', arcPlan(zone.bullring, i));
+    for (const b of zone.blocks) add(b.flats?.style ? 'old' : 'block', b.poly);
+    for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) add('block', [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
+    for (const h of zone.halls ?? []) add('block', hallPolygon(h));
+    for (const w of zone.walls) add('wall', [w.a, w.b]);
+    for (const s of zone.chart?.streets ?? []) if (s.main) for (const line of s.lines) add('main', line.flatMap((x, i) => (i % 2 ? [] : [{ x, z: line[i + 1]! }])));
+    this.tiles = new MapTiles({
+      points: new Float32Array(points), starts: new Uint32Array(starts), layer: new Uint8Array(layers), ink: new Uint8Array(inkOf), inks,
+      reach: (zone.reach ?? [zone.bounds]).map((r) => ({ x0: r.x0 - 24, z0: r.z0 - 24, x1: r.x1 + 24, z1: r.z1 + 24 })),
+    });
     this.labels = (zone.chart?.streets ?? []).map((s) => ({ name: short(s.name), main: s.main, spots: s.lines.flatMap(straights) }));
     this.squares = (zone.chart?.squares ?? []).map((s) => ({ ...s, name: s.name.replace(/^Calle /, 'C. ') }));
     this.places = [
@@ -198,17 +181,12 @@ export class CityMap {
     return best;
   }
 
-  /** La ciudad sin rótulos. */
-  paint(ctx: Ctx, view: MapView, width: number, height: number, ratio: number): void {
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.fillStyle = INK.outside;
-    ctx.fillRect(0, 0, width, height);
-    this.enter(ctx, view);
-    this.drawCity(ctx, view.scale, this.whole ??= this.drawing());
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  /** Cambia cuando hay teselas nuevas que enseñar. */
+  get version(): number {
+    return this.tiles.version;
   }
 
-  /** Lo mismo a partir del dibujo ya hecho: barato para cada fotograma. */
+  /** La ciudad sin rótulos, a partir de las teselas ya hechas: barato para cada fotograma. */
   stamp(ctx: Ctx, view: MapView, width: number, height: number, ratio: number, sky = false): void {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     // En pleno vuelo, fuera de la ciudad se ve el cielo.
@@ -217,69 +195,16 @@ export class CityMap {
       ctx.fillStyle = INK.outside;
       ctx.fillRect(0, 0, width, height);
     }
+    const corners = [[0, 0], [width, 0], [width, height], [0, height]].map(([x, y]) => toWorld(view, x!, y!));
+    const [xs, zs] = [corners.map((p) => p.x), corners.map((p) => p.z)];
     this.enter(ctx, view);
-    const far = Math.hypot(Math.max(view.px, width - view.px), Math.max(view.py, height - view.py)) / view.scale;
-    for (let j = Math.floor((view.z - far) / SHEET_M); j <= Math.floor((view.z + far) / SHEET_M); j += 1) {
-      for (let i = Math.floor((view.x - far) / SHEET_M); i <= Math.floor((view.x + far) / SHEET_M); i += 1) {
-        const sheet = this.sheetAt(i, j);
-        if (sheet) ctx.drawImage(sheet, i * SHEET_M - LAP, j * SHEET_M - LAP, SHEET_M + LAP * 2, SHEET_M + LAP * 2);
-      }
-    }
+    this.tiles.draw(ctx, { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }, view.scale * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  }
-
-  private sheetAt(i: number, j: number): HTMLCanvasElement | null {
-    const [x, z] = [i * SHEET_M - LAP, j * SHEET_M - LAP];
-    const size = SHEET_M + LAP * 2;
-    const region = { x0: x, z0: z, x1: x + size, z1: z + size };
-    if (!this.rects().some((r) => r.x0 < region.x1 && r.x1 > region.x0 && r.z0 < region.z1 && r.z1 > region.z0)) return null;
-    const key = `${i},${j}`;
-    const known = this.sheets.get(key);
-    if (known) {
-      // La recién usada, al final: se tira la que lleve más tiempo sin verse.
-      this.sheets.delete(key);
-      this.sheets.set(key, known);
-      return known;
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size * SHEET_SCALE;
-    const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(SHEET_SCALE, 0, 0, SHEET_SCALE, -x * SHEET_SCALE, -z * SHEET_SCALE);
-    this.drawCity(ctx, SHEET_SCALE, this.drawing(region));
-    this.sheets.set(key, canvas);
-    if (this.sheets.size > MAX_SHEETS) this.sheets.delete(this.sheets.keys().next().value!);
-    return canvas;
   }
 
   /** ¿Es sitio de la zona, y no el hueco entre dos de sus partes? */
   has(p: Vec2): boolean {
     return inReach(this.zone, p.x, p.z);
-  }
-
-  private rects(): readonly Rect[] {
-    return (this.zone.reach ?? [this.bounds]).map((r) => ({ x0: r.x0 - 24, z0: r.z0 - 24, x1: r.x1 + 24, z1: r.z1 + 24 }));
-  }
-
-  /** Los trazos de un recuadro, o los de toda la ciudad. */
-  private drawing(region?: Rect): Drawing {
-    const out: Drawing = { layers: [], blocks: new Path2D(), oldBlocks: new Path2D(), walls: new Path2D(), main: new Path2D() };
-    const seen = (p: Piece): boolean => !region || (p.x0 < region.x1 + 4 && p.x1 > region.x0 - 4 && p.z0 < region.z1 + 4 && p.z1 > region.z0 - 4);
-    const trace = (path: Path2D, { poly }: Piece, shut = true): void => {
-      for (let i = 0; i < poly.length; i += 1) path[i ? 'lineTo' : 'moveTo'](poly[i]!.x, poly[i]!.z);
-      if (shut) path.closePath();
-    };
-    // Gana el último pavimento: se agrupan solo los seguidos del mismo color.
-    for (const piece of this.floor) {
-      if (!seen(piece)) continue;
-      let layer = out.layers[out.layers.length - 1];
-      if (layer?.ink !== piece.ink) out.layers.push(layer = { ink: piece.ink, path: new Path2D() });
-      trace(layer.path, piece);
-    }
-    for (const p of this.blocks) if (seen(p)) trace(out.blocks, p);
-    for (const p of this.oldBlocks) if (seen(p)) trace(out.oldBlocks, p);
-    for (const p of this.walls) if (seen(p)) trace(out.walls, p, false);
-    for (const p of this.main) if (seen(p)) trace(out.main, p, false);
-    return out;
   }
 
   private enter(ctx: Ctx, v: MapView): void {
@@ -289,43 +214,8 @@ export class CityMap {
     ctx.translate(-v.x, -v.z);
   }
 
-  private drawCity(ctx: Ctx, scale: number, drawing: Drawing): void {
-    ctx.save();
-    ctx.beginPath();
-    for (const r of this.rects()) ctx.rect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0);
-    ctx.clip();
-    for (const { ink, path } of drawing.layers) {
-      ctx.fillStyle = ink;
-      ctx.fill(path);
-    }
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = INK.main;
-    ctx.lineWidth = Math.max(5, 3 / scale);
-    ctx.stroke(drawing.main);
-    // Una sombra corta despega los edificios del suelo.
-    ctx.save();
-    ctx.translate(1.3, 1.6);
-    ctx.fillStyle = INK.shadow;
-    ctx.fill(drawing.blocks);
-    ctx.fill(drawing.oldBlocks);
-    ctx.restore();
-    ctx.lineWidth = Math.max(0.35, 0.6 / scale);
-    ctx.strokeStyle = INK.edge;
-    ctx.fillStyle = INK.block;
-    ctx.fill(drawing.blocks);
-    ctx.stroke(drawing.blocks);
-    ctx.fillStyle = INK.old;
-    ctx.fill(drawing.oldBlocks);
-    ctx.stroke(drawing.oldBlocks);
-    ctx.strokeStyle = INK.wall;
-    ctx.lineWidth = Math.max(0.6, 0.8 / scale);
-    ctx.stroke(drawing.walls);
-    ctx.restore();
-  }
-
-  /** Nombres de calles y plazas donde caben, sin pisarse. */
-  names(ctx: Ctx, view: MapView, width: number, height: number, alpha: number, taken: DOMRectReadOnly[]): void {
+  /** Nombres de calles y plazas donde caben, sin pisarse. Con `moving` van de copia: trazar letras giradas en cada fotograma se nota. */
+  names(ctx: Ctx, view: MapView, width: number, height: number, alpha: number, taken: DOMRectReadOnly[], moving = false): void {
     if (alpha <= 0) return;
     const size = Math.min(15, 10.5 + view.scale * 0.9);
     ctx.globalAlpha = alpha;
@@ -338,10 +228,23 @@ export class CityMap {
       taken.push(box);
       return true;
     };
-    const write = (text: string, x: number, y: number, angle: number, ink: string): void => {
+    let fresh = 5;
+    const write = (text: string, x: number, y: number, angle: number, ink: string, body: number, weight: number): void => {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
+      if (moving) {
+        // Pocos nuevos por fotograma: van apareciendo.
+        const known = this.sprites.get(text) ?? (fresh > 0 ? this.sprite(text, ink, weight) : null);
+        if (!this.sprites.has(text)) fresh -= 1;
+        if (known) {
+          this.sprites.set(text, known);
+          const k = body / SPRITE_PX / 2;
+          ctx.drawImage(known, (-known.width * k) / 2, (-known.height * k) / 2, known.width * k, known.height * k);
+        }
+        ctx.restore();
+        return;
+      }
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = INK.halo;
       ctx.strokeText(text, 0, 0);
@@ -353,7 +256,7 @@ export class CityMap {
     for (const s of this.squares) {
       const [x, y] = toScreen(view, s.x, s.z);
       if (s.r * view.scale < 17 || x < -80 || y < -20 || x > width + 80 || y > height + 20) continue;
-      if (free(x, y, this.measure(ctx, s.name, size + 1.5) + 8, size + 8)) write(s.name, x, y, 0, INK.square);
+      if (free(x, y, this.measure(ctx, s.name, size + 1.5) + 8, size + 8)) write(s.name, x, y, 0, INK.square, size + 1.5, 600);
     }
     for (const main of [true, false]) {
       ctx.font = `${main ? 600 : 400} ${size}px ${INK.font}`;
@@ -369,12 +272,28 @@ export class CityMap {
           angle -= Math.PI * Math.round(angle / Math.PI);
           const [c, n] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
           if (!free(x, y, long * c + size * n, long * n + size * c)) continue;
-          write(label.name, x, y, angle, main ? INK.name : INK.lane);
+          write(label.name, x, y, angle, main ? INK.name : INK.lane, size, main ? 600 : 400);
           placed.push([x, y]);
         }
       }
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Un rótulo suelto, al doble de tamaño para que gire sin dientes. */
+  private sprite(text: string, ink: string, weight: number): HTMLCanvasElement {
+    if (this.sprites.size > 500) this.sprites.clear();
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d')!;
+    const font = `${weight} ${SPRITE_PX}px ${INK.font}`;
+    ctx.font = font;
+    canvas.width = Math.ceil(ctx.measureText(text).width + 10) * 2;
+    canvas.height = (SPRITE_PX + 10) * 2;
+    ctx.setTransform(2, 0, 0, 2, canvas.width / 2, canvas.height / 2);
+    Object.assign(ctx, { font, textAlign: 'center', textBaseline: 'middle', lineJoin: 'round', lineWidth: 3.5, strokeStyle: INK.halo, fillStyle: ink });
+    ctx.strokeText(text, 0, 0);
+    ctx.fillText(text, 0, 0);
+    return canvas;
   }
 
   private measure(ctx: Ctx, text: string, size: number): number {

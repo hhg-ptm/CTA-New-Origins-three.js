@@ -441,6 +441,8 @@ export interface ShotOptions {
   damage: number;
   floor: number;
   world: Pick<CollisionWorld, 'collide'>;
+  /** Cota de la bala a cada distancia; sin ella choca con cualquier obstáculo, por bajo que sea. */
+  height?: (distance: number) => number;
   agents: readonly NpcAgent[];
   rng?: () => number;
   /** Radio del cuerpo de los NPC para el impacto. */
@@ -453,6 +455,8 @@ export interface ShotPellet {
   dz: number;
   endX: number;
   endZ: number;
+  /** Cota a la que acaba, si se conoce. */
+  endY?: number;
   hitAgent: NpcAgent | null;
   hitWall: boolean;
   distance: number;
@@ -464,7 +468,14 @@ export interface ShotOutcome {
   hitCount: number;
 }
 
-/** Distancia al primer obstáculo del mundo sobre el rayo horizontal. */
+/** Boca de un arma encarada y pecho al que se apunta, en metros sobre el suelo. */
+export const GUN_M = 1.35;
+export const CHEST_M = 1.15;
+
+/** Línea recta de la cota `from` a la cota `to`, a `reach` metros; más allá sigue igual. */
+export const shotLine = (from: number, to: number, reach: number) => (distance: number): number => from + ((to - from) * distance) / Math.max(2, reach);
+
+/** Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. */
 export function firstWallDistance(
   world: Pick<CollisionWorld, 'collide'>,
   ox: number,
@@ -473,16 +484,17 @@ export function firstWallDistance(
   dz: number,
   maxRange: number,
   floor: number,
+  height?: (distance: number) => number,
 ): number {
   const step = 0.15;
   for (let d = step; d < maxRange; d += step) {
-    if (!world.collide(ox + dx * d, oz + dz * d, 0.05, floor)) continue;
+    if (!world.collide(ox + dx * d, oz + dz * d, 0.05, floor, height?.(d))) continue;
     // Afina el punto de impacto entre los dos últimos pasos.
     let free = d - step;
     let hit = d;
     for (let i = 0; i < 5; i += 1) {
       const middle = (free + hit) / 2;
-      if (world.collide(ox + dx * middle, oz + dz * middle, 0.05, floor)) hit = middle;
+      if (world.collide(ox + dx * middle, oz + dz * middle, 0.05, floor, height?.(middle))) hit = middle;
       else free = middle;
     }
     return hit;
@@ -530,13 +542,15 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
     const sin = Math.sin(angle);
     const dx = dirX * cos - dirZ * sin;
     const dz = dirX * sin + dirZ * cos;
-    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor);
+    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor, options.height);
     let hitAgent: NpcAgent | null = null;
     let bestT = wallDist;
     for (const agent of options.agents) {
       if (!agent.active || !agent.alive || agent.floor !== options.floor) continue;
       const t = rayCircleT(options.ox, options.oz, dx, dz, agent.x, agent.z, targetRadius);
-      if (t !== null && t < bestT) {
+      // A quien queda muy por encima o muy por debajo de la línea no le da.
+      const over = options.height && t !== null ? options.height(t) - agent.y : 1;
+      if (t !== null && t < bestT && over > -0.8 && over < 2.6) {
         bestT = t;
         hitAgent = agent;
       }
@@ -548,6 +562,7 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
       dz,
       endX: options.ox + dx * bestT,
       endZ: options.oz + dz * bestT,
+      endY: options.height?.(bestT),
       hitAgent,
       hitWall,
       distance: bestT,

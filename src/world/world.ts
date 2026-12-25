@@ -17,7 +17,7 @@ import { isShop, planOf, SHOP_REACH } from './shops';
 import { prepareSigns } from './shopFront';
 import { Backdrop } from './backdrop';
 import type { SetPiece } from './setPieces';
-import { Block, type Solid } from './structures';
+import { Block, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
 import type { BlockDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
@@ -449,19 +449,19 @@ export class World implements CollisionWorld {
     return this.zone.decks?.some((d) => d.slabs.some((s) => pointInPolygon(x, z, s.poly))) ?? false;
   }
 
-  collide(x: number, z: number, radius: number, floor: number): boolean {
-    return !inReach(this.zone, x, z, radius) || this.touches(x, z, radius, floor);
+  collide(x: number, z: number, radius: number, floor: number, y?: number): boolean {
+    return !inReach(this.zone, x, z, radius) || this.touches(x, z, radius, floor, y);
   }
 
   /** Obstáculos que cambian de sitio: los coches del tren. */
   rolling: readonly Solid[] = [];
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
-  touches(x: number, z: number, radius: number, floor: number): boolean {
+  touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
     const { buildings, solids } = this.around(x, z, radius);
-    for (const b of buildings) if (b.collide(x, z, radius, floor)) return true;
+    for (const b of buildings) if (b.collide(x, z, radius, floor, y)) return true;
     if (floor > 0) return false;
-    for (const s of solids) if (deckBlocks(s) && !under(s.top) && circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of solids) if (deckBlocks(s) && !under(s.top) && (y === undefined || topAt(s, x, z) > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
     return false;
   }
