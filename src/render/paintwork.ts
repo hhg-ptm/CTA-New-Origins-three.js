@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mist } from './mist';
+import { wetness } from './wetness';
 import type { PaintedKind, PaintedSurface } from './textures';
 
 /**
@@ -12,6 +13,8 @@ import type { PaintedKind, PaintedSurface } from './textures';
 const WEATHERED: Partial<Record<PaintedKind, number>> = { lime: 0.87, brick: 0.87, rubble: 0.52, ashlar: 0.52, teja: 0.87 };
 /** El suelo tiene su propio material. */
 const GROUND: ReadonlySet<PaintedKind> = new Set(['slabs', 'paving', 'setts', 'soil']);
+/** Lo que solo está a la intemperie y se moja con la lluvia, y cuánto. */
+const SOAKS: Partial<Record<PaintedKind, number>> = { tar: 1, marking: 0.55, buttons: 0.9, kerbstone: 0.9, teja: 0.7 };
 /** Marca de muro con humedad, sumada al número de capa. */
 const DAMP = 128;
 
@@ -43,18 +46,22 @@ export class Paintwork {
     const bumps = stack(sheets.map((sheet) => sheet.normalMap));
     const scales = sheets.map((sheet) => 1 / sheet.tile);
     const means = this.layers.map((kind) => WEATHERED[kind] ?? 1);
+    const soaks = this.layers.map((kind) => SOAKS[kind] ?? 0);
     const paint = (glow: THREE.IUniform<number>): THREE.MeshStandardMaterial => {
       const material = new THREE.MeshStandardMaterial({ name: '', vertexColors: true });
       material.customProgramCacheKey = () => 'paintwork';
       material.onBeforeCompile = (shader) => {
       mist(shader);
-      Object.assign(shader.uniforms, { uPaints: { value: paints }, uBumps: { value: bumps }, uScales: { value: scales }, uMeans: { value: means }, uGlow: glow });
+      Object.assign(shader.uniforms, { uPaints: { value: paints }, uBumps: { value: bumps }, uScales: { value: scales }, uMeans: { value: means }, uSoaks: { value: soaks }, uGlow: glow }, wetness);
       const count = this.layers.length;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec4 coat;
 uniform float uScales[${count}];
 uniform float uMeans[${count}];
+uniform float uSoaks[${count}];
+uniform float uWet;
+varying float vSoak;
 varying vec2 vMetres;
 varying vec2 vPaintUv;
 varying vec3 vFinish;
@@ -65,11 +72,13 @@ float damped = step(${DAMP - 0.5}, code);
 int layer = int(code - damped * ${DAMP}.0);
 vMetres = uv;
 vPaintUv = uv * uScales[layer];
+vSoak = uSoaks[layer] * uWet;
 vFinish = coat.yzw;
 vLayer = vec2(float(layer), damped * uMeans[layer]);`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
 uniform float uGlow;
+varying float vSoak;
 uniform highp sampler2DArray uPaints;
 uniform highp sampler2DArray uBumps;
 varying vec2 vMetres;
@@ -92,6 +101,7 @@ mat3 paintFrame(vec3 eye, vec3 N, vec2 at) {
         .replace('#include <map_fragment>', `
 float sheet = floor(vLayer.x + 0.5);
 diffuseColor.rgb *= texture(uPaints, vec3(vPaintUv, sheet)).rgb;
+diffuseColor.rgb *= 1.0 - 0.4 * vSoak;
 vec2 alongX = dFdx(vMetres);
 vec2 alongY = dFdy(vMetres);
 if (vLayer.y > 0.1) {
@@ -105,7 +115,7 @@ if (vLayer.y > 0.1) {
   float damp = smoothstep(1.1, 0.0, vMetres.y + large * 3.0);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.67, 0.56), damp * 0.55);
 }`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vFinish.x, min(vFinish.x, 0.3), vSoak);')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;')
         .replace('#include <normal_fragment_maps>', `
 vec3 bump = texture(uBumps, vec3(vPaintUv, sheet)).xyz * 2.0 - 1.0;

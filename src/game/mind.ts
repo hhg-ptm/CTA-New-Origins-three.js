@@ -376,6 +376,9 @@ export class Crowd {
   /** Lo que dice el jugador, para su bocadillo. */
   playerSay: { text: string; left: number; loud: boolean } | undefined;
 
+  /** Llueve lo bastante para notarlo. */
+  raining = false;
+
   constructor(
     private readonly npcs: NpcManager,
     private readonly grid: PathGrid,
@@ -1859,7 +1862,7 @@ export class Crowd {
       m.walker.hold();
       m.left += dt;
     }
-    a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? (m.party?.def.kind === 'visita' && m.party.members[0] === m ? 'umbrella' : m.person.carriage) : undefined;
+    a.carriage = ROUTINE.has(m.act) && m.talk?.quarrel !== true ? (m.party?.def.kind === 'visita' && m.party.members[0] === m ? 'umbrella' : this.brolly(m) ? 'brolly' : m.person.carriage) : undefined;
     a.behavior = SERIOUS.has(m.act) && m.act !== 'fight' ? 'flee' : 'patrol';
   }
 
@@ -3046,9 +3049,15 @@ export class Crowd {
     this.tell(m, this.fresh(NOTICED.forgot));
   }
 
-  /** Paso que lleva: el suyo, más vivo si tiene prisa. */
+  /** Con lluvia, tres de cada cuatro llevan paraguas; quien va con las manos ocupadas o de uniforme, no. */
+  private brolly(m: Mind): boolean {
+    const a = m.self;
+    return this.raining && !m.person.service && !a.seat && a.floor === 0 && (m.indoors ?? 0) <= 0 && m.act !== 'corner' && m.act !== 'board' && m.person.carriage !== 'sign' && (a.who ?? a.id) % 4 !== 1;
+  }
+
+  /** Paso que lleva: el suyo, más vivo si tiene prisa o le está cayendo encima. */
   private stride(m: Mind): number {
-    return Math.min(2.35, m.traits.pace * (m.plan?.def.haste ?? 1) * (m.quick > 0 ? 1.3 : 1));
+    return Math.min(2.35, m.traits.pace * (m.plan?.def.haste ?? 1) * (m.quick > 0 ? 1.3 : 1) * (this.raining ? (this.brolly(m) ? 1.1 : 1.35) : 1));
   }
 
   /** Se da cuenta de lo que el jugador hace con él: seguirle, plantársele delante o no dejarle pasar. */

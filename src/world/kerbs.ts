@@ -70,7 +70,7 @@ export function raised(p: Vec2, zebras: readonly ZebraDef[]): number {
 /** Piezas de bordillo a lo largo de unas líneas. `onto` dice si al otro lado hay acera de verdad. */
 export function addKerbs(parent: THREE.Object3D, mats: Materials, lines: readonly Line[], zebras: readonly ZebraDef[], heightAt: (x: number, z: number) => number, onto: (x: number, z: number) => boolean, bars = false): void {
   const skins = bars ? [mats.solid(0xb5392c, 0.7), mats.solid(0xe9e5da, 0.7)] : [mats.surface('kerb')];
-  const sheets = skins.map(() => ({ position: [] as number[], normal: [] as number[], index: [] as number[] }));
+  const sheets = skins.map(() => ({ position: [] as number[], normal: [] as number[], uv: [] as number[], index: [] as number[] }));
   const stop = (p: Line[number]): { p: Line[number]; y: number; h: number } => ({ p, y: heightAt(p.x, p.z), h: RISE * (0.12 + 0.88 * raised(p, zebras)) });
   for (const line of lines) {
     let gone = 0;
@@ -88,14 +88,17 @@ export function addKerbs(parent: THREE.Object3D, mats: Materials, lines: readonl
         const [m, q] = [stop(mix(k / n)), stop(mix((k + 1) / n))];
         gone += len / n;
         if (!onto((m.p.x + q.p.x) / 2 + m.p.nx * 0.3, (m.p.z + q.p.z) / 2 + m.p.nz * 0.3)) continue;
-        const { position, normal, index } = sheets[bars ? Math.floor(gone / BAR) % 2 : 0]!;
+        const { position, normal, uv, index } = sheets[bars ? Math.floor(gone / BAR) % 2 : 0]!;
         // Según hacia dónde corra la línea, la acera cae a un lado o al otro.
         const flip = (q.p.x - m.p.x) * m.p.nz - (q.p.z - m.p.z) * m.p.nx > 0;
         const section: readonly (readonly [number, (s: typeof m) => number])[] = [[0, () => -0.05], [0, (s) => s.h], [WIDE, (s) => s.h + 0.004], [WIDE + SKIRT, () => 0.002]];
         const tilt: readonly (readonly [number, number])[] = [[-1, 0.15], [0, 1], [0.35, 0.94]];
+        // A lo largo, en metros: las juntas caen cada uno.
+        const run = [gone - len / n, gone];
         for (let f = 0; f < 3; f += 1) {
           const first = position.length / 3;
-          for (const s of [m, q]) for (const [out, up] of [section[f]!, section[f + 1]!]) {
+          for (const s of [m, q]) for (const [e, [out, up]] of [section[f]!, section[f + 1]!].entries()) {
+            uv.push(run[s === m ? 0 : 1]!, f * 0.2 + e * 0.2);
             position.push(s.p.x + s.p.nx * out, s.y + up(s), s.p.z + s.p.nz * out);
             normal.push(s.p.nx * tilt[f]![0], tilt[f]![1], s.p.nz * tilt[f]![0]);
           }
@@ -105,13 +108,14 @@ export function addKerbs(parent: THREE.Object3D, mats: Materials, lines: readonl
       }
     }
   }
-  sheets.forEach(({ position, normal, index }, i) => {
+  sheets.forEach(({ position, normal, uv, index }, i) => {
     if (index.length === 0) return;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geometry.setIndex(index);
+    geometry.userData.metric = true;
     const mesh = new THREE.Mesh(geometry, skins[i]!);
     mesh.receiveShadow = true;
     parent.add(mesh);

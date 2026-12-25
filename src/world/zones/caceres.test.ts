@@ -15,7 +15,7 @@ import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
 import { poolLevels } from '../leisure';
 import { inReach } from '../reach';
-import { DOOR_WIDTH, doorOf } from '../shops';
+import { DOOR_WIDTH, doorOf, isShop } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
 import { World } from '../world';
 import { isRoad } from '../zone';
@@ -36,7 +36,8 @@ describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
     expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 15, 20, 11, 10]);
-    for (const def of CACERES.buildings) {
+    // Las viviendas, en `caceres-viviendas.test.ts`.
+    for (const def of CACERES.buildings.filter((b) => isShop(b.kind))) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
       const shop = world.buildings.find((b) => b.def.id === def.id)!;

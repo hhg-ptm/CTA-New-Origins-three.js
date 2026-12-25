@@ -4,12 +4,12 @@ import type { Materials } from '../render/materials';
 import { boardTexture } from '../render/board';
 import { guitarBody, guitarStrap } from '../render/sewn';
 
-export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'cloth' | 'sign' | 'megaphone' | 'camera' | 'mic' | 'sack';
+export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'brolly' | 'cloth' | 'sign' | 'megaphone' | 'camera' | 'mic' | 'sack';
 
 /** Objeto que pide cada gesto. */
 export const GESTURE_PROP: Partial<Record<Gesture, PropName>> = {
   phone: 'phone', call: 'phone', film: 'phone', read: 'paper', drink: 'cup', sweep: 'broom', cane: 'cane',
-  guitar: 'guitar', umbrella: 'umbrella', wipe: 'cloth',
+  guitar: 'guitar', umbrella: 'umbrella', brolly: 'brolly', wipe: 'cloth',
   sign: 'sign', megaphone: 'megaphone', camera: 'camera', mic: 'mic', haul: 'sack',
 };
 /** Objetos que aparecen y desaparecen con el gesto. */
@@ -21,7 +21,7 @@ interface PropDef {
   at: readonly [number, number, number];
   turn?: readonly [number, number, number];
   /** `text` es lo que lleva escrito, si lleva algo. */
-  build(mats: Materials, text?: string): THREE.Object3D;
+  build(mats: Materials, text?: string, whose?: number): THREE.Object3D;
 }
 
 const PHONE = new THREE.BoxGeometry(0.082, 0.17, 0.014);
@@ -57,6 +57,16 @@ const BRIDGE = new THREE.BoxGeometry(0.022, 0.1, 0.01);
 const STRINGS = new THREE.BoxGeometry(0.62, 0.0016, 0.0016);
 const STRAP = guitarStrap();
 const CANOPY = new THREE.ConeGeometry(0.09, 0.62, 9);
+/** Paraguas abierto: ocho gajos con la punta de cada varilla caída. */
+const DOME = new THREE.ConeGeometry(0.56, 0.24, 8, 2, true);
+(() => {
+  const p = DOME.getAttribute('position');
+  for (let i = 0; i < p.count; i += 1) if (Math.abs(p.getY(i)) < 0.01) p.setXYZ(i, p.getX(i) * 1.28, 0.035, p.getZ(i) * 1.28);
+  DOME.computeVertexNormals();
+})();
+const SHAFT = new THREE.CylinderGeometry(0.009, 0.009, 0.86, 6);
+const cloths = new Map<number, THREE.Material>();
+const BROLLIES = [0x20252c, 0x20252c, 0x2b3a5c, 0x7c2430, 0x2f5a46, 0x8a6a34, 0x54406e, 0xb8b2a4];
 const RAG = new THREE.BoxGeometry(0.15, 0.03, 0.12);
 
 const POLE = new THREE.CylinderGeometry(0.014, 0.014, 1.5, 6);
@@ -140,6 +150,22 @@ const PROPS: Record<PropName, PropDef> = {
     },
   },
   cloth: { bone: 'ElbowRight', at: [0.222, 0.71, -0.03], build: (mats) => mesh(RAG, mats.cloth(0xd9a441)) },
+  brolly: {
+    // Abierto sobre la cabeza, un poco echado hacia atrás.
+    bone: 'ElbowRight', at: [0.222, 0.71, -0.03], turn: [-2.02, 0, 0.2],
+    build(mats, _text, whose = 0) {
+      const group = new THREE.Group();
+      const color = BROLLIES[whose % BROLLIES.length]!;
+      let cloth = cloths.get(color);
+      if (!cloth) {
+        cloth = mats.cloth(color).clone();
+        cloth.side = THREE.DoubleSide;
+        cloths.set(color, cloth);
+      }
+      group.add(mesh(SHAFT, mats.solid(0x2a2d2c, 0.5), 0, 0.37, 0), mesh(DOME, cloth, 0, 0.74, 0));
+      return group;
+    },
+  },
   umbrella: {
     // Cerrado y en alto, para que el grupo no se pierda.
     bone: 'ElbowRight', at: [0.222, 0.7, -0.03], turn: [-Math.PI / 2, 0, 0],
@@ -202,7 +228,7 @@ const PROPS: Record<PropName, PropDef> = {
 export class Carried {
   private readonly made = new Map<PropName, THREE.Object3D>();
 
-  constructor(private readonly body: THREE.Object3D, private readonly mats: Materials, private readonly text?: string) {}
+  constructor(private readonly body: THREE.Object3D, private readonly mats: Materials, private readonly text?: string, private readonly whose = 0) {}
 
   show(name: PropName, visible: boolean): void {
     let prop = this.made.get(name);
@@ -228,7 +254,7 @@ export class Carried {
     const bone = this.body.getObjectByName(def.bone);
     const anchor = this.anchors.get(def.bone);
     if (!bone || !anchor) return null;
-    const prop = def.build(this.mats, this.text);
+    const prop = def.build(this.mats, this.text, this.whose);
     const place = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...(def.turn ?? [0, 0, 0]))).setPosition(...def.at);
     place.premultiply(anchor);
     place.decompose(prop.position, prop.quaternion, prop.scale);

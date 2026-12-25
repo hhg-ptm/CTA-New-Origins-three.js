@@ -5,7 +5,8 @@ import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
 import { dressLocal, hang, insideOf, lookFor, overLocal, shine, spansOf } from './locals';
-import { airUnit, dressRoof, laundry } from './rooftop';
+import { cables, doorside, garagePlate, gutter } from './facadeWear';
+import { airUnit, dish, dressRoof, laundry } from './rooftop';
 import { tradeAt } from './trades';
 import type { WindowKind } from '../render/windows';
 import { notePortal } from './portals';
@@ -69,6 +70,9 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
   const deep = 0.75 + rnd() * 0.35;
   const cladding = rnd() < 0.5 ? stone : mats.solid(pick([0x9b9186, 0x6d6760, 0xb7a98f]), 0.6);
 
+  // Lo que se cuelga con los años tiene su azar aparte: no mueve nada de lo que ya había.
+  const wear = mulberry32(def.id * 613 + 29);
+  const wired = !flats.civic && flats.plain !== 'shed' && wear() < 0.62;
   const skirting = [0x9a9fa3, 0xa85f42, 0xb08a5e, 0x8f9498, 0x7d6a5c, 0xc8c0b0][def.id % 6]!;
 
   const blooms = mats.foliage('flower');
@@ -101,6 +105,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
       for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ground, ceiling, local, open.has(local));
       quads.frame(origin, along, out);
       quads.box(trim, -0.05, len + 0.05, flats.base + GROUND_M - 0.2, flats.base + GROUND_M, 0.14);
+      if (wired) cables(quads, mats, len, flats.base + GROUND_M + 0.06, wear, foot, taken);
       if (flats.civic) {
         // Vestíbulo acristalado entre pilares, sin comercios.
         for (let k = 0; k < bays; k += 1) {
@@ -127,6 +132,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           quads.box(stone, c - 0.95, c + 0.95, step.low - 0.4, floor + top + 0.25, 0.07);
           quads.box(dark, c - 0.72, c + 0.72, floor + 0.03, floor + top, 0.09);
           glaze(c - 0.64, c + 0.64, floor + 0.1, floor + top - 0.08, 0.095, 'hall');
+          doorside(quads, mats, c, 1.0, floor, foot, len, wear, taken);
           // Portero automático.
           quads.box(mats.solid(0xb8babb, 0.35, 0.6), c + 0.78, c + 0.9, floor + 1.25, floor + 1.6, 0.09);
           for (const x of [-0.7, -0.35, 0, 0.35, 0.7]) quads.box(iron, c + x - 0.02, c + x + 0.02, floor + 0.05, floor + top - 0.02, 0.13);
@@ -166,6 +172,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
             // Portón de la nave.
             const top = floor + Math.min(3.1, room - 0.35);
             for (let y = floor + 0.05; y < top; y += 0.26) quads.box(shutter, c - half, c + half, y, Math.min(top, y + 0.22), 0.07);
+            if (step - half * 2 > 0.36) garagePlate(quads, mats, c + half + 0.2, floor + 1.5);
             continue;
           }
           // La casa, ventana con reja; la nave, ventanal alto y corrido.
@@ -253,11 +260,13 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         if (mine < 0.3) flowers(a + 0.1, b - 0.1, y + 0.62, deep - 0.3);
         else if (mine < 0.48) laundry(quads, mats, life, a + 0.12, b - 0.12, y + 1.5, deep - 0.16);
         else if (mine < 0.6) airUnit(quads, mats, a + 0.5, y + 0.06, 0.02);
+        else if (mine < 0.7) dish(quads, mats, b - 0.3, y + 1.25, deep - 0.1);
       }
     }
     // Remate: cornisa y peto de la azotea.
     quads.box(trim, -0.08, len + 0.08, def.y1 - 0.12, def.y1 + 0.1, 0.22);
     if (!flats.clay) quads.box(wall, 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
+    if (flats.clay && !flats.civic) gutter(quads, mats, len, def.y1 + 0.02, 0.24);
     // Bajante.
     if (len > 6 && !flats.civic) quads.box(mats.solid(0x8a877f, 0.55, 0.35), len - 0.24, len - 0.14, from === 0 ? foot(len - 0.3, len).high + 0.2 : floorY(from), def.y1 - 0.12, 0.12);
   });

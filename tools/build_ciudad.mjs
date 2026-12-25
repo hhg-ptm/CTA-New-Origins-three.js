@@ -1883,6 +1883,58 @@ SHOPS.forEach((shop, n) => {
   b.shopY = heightAt(door) + 0.06;
 });
 
+// ------------------------------------------------------------------ viviendas en bajos
+
+/**
+ * Pisos bajos en los que se puede entrar. Solo donde el Catastro da vivienda en la planta baja y ningún comercio, y
+ * bien separados: uno por barrio, más o menos. Por dentro son inventados; no retratan la casa de nadie.
+ */
+const homes = [];
+await (async () => {
+  const file = join(CACHE, 'bajos.json');
+  if (!existsSync(file)) return;
+  const units = JSON.parse(readFileSync(file, 'utf8'));
+  const lived = (b) => {
+    const ground = (units[b.parcel] ?? []).filter(([floor]) => /^(00|BJ|0)$/.test(floor));
+    return ground.some(([, use, size]) => use === 'Residencial' && size >= 55) && ground.every(([, use]) => !/comerci|oficina|ocio|hostel|hotel|sanidad|espect/i.test(use));
+  };
+  const SIZES = [[8, 9], [7.4, 8.4], [8.6, 8.6]];
+  for (const b of blocks) {
+    if (b.notch || b.civic || b.floors < 2 || (b.style && b.style !== 'old') || !lived(b)) continue;
+    const c = centroid(b.poly);
+    if (homes.some((h) => dist(h, c) < 260) || shops.some((s) => dist({ x: s.x0, z: s.z0 }, c) < 40)) continue;
+    const [w, d] = SIZES[homes.length % SIZES.length];
+    let best = null;
+    b.poly.forEach((p, i) => {
+      if (b.seen[i] !== 0) return;
+      const q = b.poly[(i + 1) % b.poly.length];
+      const len = dist(p, q);
+      if (len < w + 4) return;
+      const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
+      const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
+      for (let s = 0.9; s + w + 0.9 <= len; s += 0.5) {
+        if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
+        // Se puede llegar a la puerta y asomarse a la ventana.
+        if ([0.5, w / 2, w - 0.5].some((o) => [-0.7, -1.3, -2].some((t) => !open(at(s + o, t)))) || onRoad(at(s + w / 2, -1.2))) continue;
+        const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => heightAt(at(s + w * k, -0.5)));
+        const slope = Math.max(...feet) - Math.min(...feet);
+        // Hacia una punta de la fachada, para dejarle sitio al portal.
+        const score = slope * 10 + Math.min(s, len - s - w) * 0.1;
+        if (slope < 0.3 && (!best || score < best.score)) best = { score, i, s, at, ux, uz };
+      }
+    });
+    if (!best) continue;
+    const { i, s, at, ux, uz } = best;
+    const cut = [at(s - 0.3, 0), at(s - 0.3, d + 0.35), at(s + w + 0.3, d + 0.35), at(s + w + 0.3, 0)];
+    b.notch = { edge: i, from: round(s - 0.3), to: round(s + w + 0.3), poly: [...b.poly.slice(0, i + 1), ...cut, ...b.poly.slice(i + 1)].map(pack) };
+    const middle = at(s + w / 2, FACE + d / 2);
+    const y = heightAt(at(s + w / 2, -0.8)) + 0.06;
+    homes.push({ x: c.x, z: c.z, def: { id: 300 + homes.length, x0: round(middle.x - w / 2), z0: round(middle.z - d / 2), w, d, angle: Math.round(Math.atan2(uz, -ux) * 1e4) / 1e4, y: round(y) } });
+    b.shopY = y;
+  }
+  console.log('viviendas en bajos:', homes.length);
+})();
+
 // ---------------------------------------------------------- red de circulación
 
 /** Los coches pueden seguir un poco más allá de donde llega el jugador. */
@@ -4202,7 +4254,7 @@ const data = {
   terrain: { x0: TERRAIN.x0, z0: TERRAIN.z0, x1: TERRAIN.x1, z1: TERRAIN.z1, cell: TERRAIN.cell, nx, nz, relief },
   bounds: spanOf(REACH), reach: REACH,
   surfaces: surfaces.map((s) => ({ kind: s.kind === 'setts' && REPASO.ALBERO.some((poly) => inside(centroid(s.poly), poly)) ? 'pavers' : s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...MONTE.STRIPES, ...COCHERAS.STRIPES, ...medianMarks, ...REPASO.uncrossed(stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); })))].map((s) => s.map((v) => round(v))),
-  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, fences, fixtures, roads: { nodes: roadNet.nodes, links: roadNet.links }, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees: trees.map((o) => [TREE_KINDS.indexOf(o.kind), o.x, o.z, o.size]), shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
+  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, homes: homes.map((h) => h.def), halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, fences, fixtures, roads: { nodes: roadNet.nodes, links: roadNet.links }, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees: trees.map((o) => [TREE_KINDS.indexOf(o.kind), o.x, o.z, o.size]), shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
   streams: streams.map((s) => ({ wide: s.wide, line: s.line.flatMap((p) => [p.x, p.z, p.y]) })),
   decks: decks.map(({ span, ...d }) => ({ ...d, ...(span ? { piers: span.flatMap(([a, b]) => { const n = Math.max(1, Math.round(dist(a, b) / 7)); return Array.from({ length: n }, (_, k) => ({ x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n })); }).filter((p) => !onTarNow(p) && ![0, 1, 2, 3, 4, 5].some((k) => onTarNow({ x: p.x + Math.cos(k) * 0.7, z: p.z + Math.sin(k) * 0.7 })) && d.slabs.some((s) => inside(p, s.poly) && deckY(s, p) - heightAt(p) > 1.6)).map(pack) } : {}), slabs: d.slabs.map((s) => ({ ...s, poly: s.poly.map(pack) })), rails: d.rails.map((s) => s.map(pack)) })),
   tracks: tracks.map((t) => ({ wired: t.wired, line: t.line.flatMap((p) => [round(p.x), round(p.z)]) })), platforms: platforms.map((poly) => poly.map(pack)),

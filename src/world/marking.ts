@@ -33,7 +33,7 @@ export function addMarkings(
   stripes: readonly (readonly [number, number, number, number])[] = [],
 ): void {
   if (stripes.length + hatches.length + zebras.length + marks.length + stops.length + halts.length === 0) return;
-  const paint = mats.solid(0xe9e6de, 0.75);
+  const paint = mats.marking(0xf1eee6);
   const quads = new Quads();
   const y = (x: number, z: number): number => heightAt(x, z) + LIFT;
   /** `x` hacia la derecha de la marcha y `z` hacia atrás. */
@@ -57,11 +57,11 @@ export function addMarkings(
   }
   // Línea de detención, por trozos para seguir el bombeo de la calle.
   for (const stop of stops) {
-    aim(stop, stop.angle);
+    aim(clearOf(stop, zebras), stop.angle);
     for (let x = -stop.left; x < stop.right; x += 1.2) quads.floor(paint, x, Math.min(stop.right, x + 1.2), -0.2, 0.2, y);
   }
   // Parada: recuadro amarillo pegado al bordillo, con su letrero para quien llega.
-  const yellow = mats.solid(0xd9a92c, 0.75);
+  const yellow = mats.marking(0xe2b02e);
   for (const halt of halts) {
     const frame = aim(halt, halt.angle);
     const [s, c] = [Math.sin(halt.angle), Math.cos(halt.angle)];
@@ -89,6 +89,20 @@ export function addMarkings(
   }
   for (const [x, z, angle] of marks) aim({ x, z }, angle).floor(paint, -0.06, 0.06, -1, 1, y);
   quads.build(parent, false);
+}
+
+/** La línea de detención va antes del paso, nunca encima: si cae dentro, se retira hasta dejarle 70 cm. */
+export function clearOf<T extends Vec2 & { angle: number }>(stop: T, zebras: readonly ZebraDef[]): Vec2 {
+  const [s, c] = [Math.sin(stop.angle), Math.cos(stop.angle)];
+  let back = 0;
+  for (const z of zebras) {
+    if (Math.abs(Math.cos(z.angle - stop.angle)) < 0.7) continue;
+    // Metros del paso por delante de la línea, y a un lado.
+    const ahead = (z.x - stop.x) * s + (z.z - stop.z) * c;
+    const aside = (z.x - stop.x) * c - (z.z - stop.z) * s;
+    if (Math.abs(ahead) < 2.9 && Math.abs(aside) < Math.max(z.left, z.right) + 1) back = Math.max(back, 2.9 - ahead);
+  }
+  return { x: stop.x - s * back, z: stop.z - c * back };
 }
 
 /** Cebreado: el triángulo entre carriles en el que no se puede entrar, a franjas y con su borde. */

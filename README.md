@@ -2,8 +2,8 @@
 
 Juego de acción en mundo abierto con vista isométrica, ambientado en Cáceres.
 Three.js + TypeScript + Vite. Arte y código originales; nada de assets de
-terceros. Ahora mismo es un prototipo sobre una zona inventada: el mapa real
-llega después. Estado y plan en [docs/STATE.md](docs/STATE.md).
+terceros. El mapa es la ciudad real, hecha con datos abiertos de OpenStreetMap
+(ODbL), el IGN y el Catastro; comercios, interiores y fachadas son inventados. Estado y plan en [docs/STATE.md](docs/STATE.md).
 
 ## Arrancar
 

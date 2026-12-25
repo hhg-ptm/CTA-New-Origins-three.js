@@ -19,6 +19,7 @@ import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering
 import { Hall } from './halls';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
+import { addStreetWear } from './streetwear';
 import { buried, Deck, trackBed } from './decks';
 import { addRailway, addTrain, Canopy } from './railway';
 import { addCourt, addPool, addStream, courtSolids, poolLevels, poolSolids } from './leisure';
@@ -253,6 +254,15 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   }
   addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.drawnHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
   yield;
+  if (zone.urban) {
+    const base = (x: number, z: number): number => terrain.drawnHeightAt(x, z);
+    addStreetWear({
+      parent: statics, mats, zone, box: { x0, z0, x1, z1 }, heightAt: base,
+      onRoad: (x, z) => surfaceAt(zone, x, z) === 'asphalt' && !buried(zone.decks ?? [], base, x, z),
+      onPavement: (x, z) => { const kind = surfaceAt(zone, x, z); return kind === 'paving' || kind === 'slabs' || kind === 'mosaic'; },
+    });
+    yield;
+  }
   yield* kerbs(statics, x0, z0, x1, z1, zone, terrain, mats, mine);
   const height = (x: number, z: number): number => terrain.heightAt(x, z);
   for (const g of zone.garages.filter((d) => mine(d.bay))) {

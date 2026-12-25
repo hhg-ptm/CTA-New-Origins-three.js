@@ -1,3 +1,4 @@
+import { cables, doorside, gutter } from './facadeWear';
 import { notePortal } from './portals';
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
@@ -522,6 +523,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
   const dark = mats.solid(0x17191b, 0.7);
   /** Casa corriente, de color o encalada. */
   const plain = style === 'old' || style === 'white';
+  const wear = mulberry32(def.id * 613 + 29);
+  const wired = plain && wear() < 0.6;
   const { base } = flats;
   const pillars: { poly: Vec2[]; top: number }[] = [];
   const seenSides = def.poly.map((_, i) => ({ i, len: edgeFrame(def.poly, i).len })).filter(({ i }) => (flats.seen[i] ?? -1) >= 0).sort((a, b) => b.len - a.len);
@@ -817,6 +820,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         if (k === portal || (flats.trade && rnd() < 0.15 && free > 2.6 && !(flats.fronts && sells(flats, i, c)))) {
           if (k === portal) notePortal(def.id, i, frame, c);
           const half = style === 'palace' ? 0.95 : 0.62;
+          if (plain) doorside(quads, mats, c, half + 0.12, sill, foot, len, wear, taken);
           const tall = Math.min(tallest, Math.max(1.95, free - 0.4));
           doors.push([c - Math.min(half, room), c + Math.min(half, room)]);
           opening(quads, skin, c, Math.min(half, room), sill, sill + tall, style === 'palace' ? 0.55 : 0.2, skin.door);
@@ -935,6 +939,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     // Cornisa, canalón y bajante.
     quads.box(plain ? painted : granite, -0.05, len + 0.05, topline - 0.24, topline - 0.02, plain ? 0.2 : 0.42);
+    if (plain) gutter(quads, mats, len, topline - 0.02, 0.2);
+    if (wired && from === 0 && !gap && locals.length === 0 && def.y1 - base > ground + 2) cables(quads, mats, len, Math.min(base + ground + 0.12, topline - 0.5), wear, foot, taken);
     if (len > 5 && plain) {
       const zinc = mats.solid(0x7d7a72, 0.5, 0.4);
       quads.box(zinc, len - 0.2, len - 0.1, gap ? base + 3.3 : foot(len - 0.3, len).high + 0.2, topline - 0.2, 0.13);

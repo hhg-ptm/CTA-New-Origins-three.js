@@ -159,6 +159,12 @@ export class Vehicle {
   private flicker = 0;
   private readonly beaconMats: (THREE.MeshStandardMaterial | undefined)[] = [];
   private indicator: THREE.MeshStandardMaterial | null = null;
+  private headlamp: THREE.MeshStandardMaterial | null = null;
+  private taillamp: THREE.MeshStandardMaterial | null = null;
+  /** Faros puestos. */
+  lit = false;
+  private slowing = 0;
+  private lastSpeed = 0;
   protected steering: THREE.Object3D | null = null;
   private lite: LiteCar | null = null;
   private doors: CarDoors | null = null;
@@ -211,6 +217,8 @@ export class Vehicle {
         if (original.name === 'BeaconR') this.beaconMats[1] = material;
         material.envMapIntensity = original.name === 'Glass' ? 0.8 : original.name === 'Interior' || original.name === 'Seat' ? 0.9 : 1.5;
         if (original.name === 'Indicator') this.indicator = material;
+        if (original.name === 'Headlight') this.headlamp = material;
+        if (original.name === 'TailLight') this.taillamp = material;
         // Por una luna solo se ve una cara: dibujarla dos veces no aporta nada.
         if (original.name === 'Glass') material.forceSinglePass = true;
         own.set(original.name, material);
@@ -242,6 +250,19 @@ export class Vehicle {
     if (this.model.sign) this.body.add(roofSign(this.model.sign, this.model.cabin.top));
     this.root.add(model);
     if (this.tuning) this.tune(this.tuning);
+  }
+
+  /** Enciende o apaga los faros. Al frenar, los pilotos se avivan aunque sea de día. */
+  shine(dt: number, on: boolean): void {
+    this.lit = on && !this.wrecked;
+    const drop = dt > 0 ? (Math.abs(this.lastSpeed) - Math.abs(this.speed)) / dt : 0;
+    this.lastSpeed = this.speed;
+    this.slowing = drop > 1.6 ? 0.35 : Math.max(0, this.slowing - dt);
+    const head = this.lit ? 2.6 : 0;
+    const tail = this.wrecked ? 0 : this.slowing > 0 ? 2.6 : this.lit ? 0.75 : 0;
+    this.lite?.lights(head, tail);
+    this.headlamp?.emissive.setRGB(head, head * 0.86, head * 0.62);
+    this.taillamp?.emissive.setRGB(tail, tail * 0.03, tail * 0.015);
   }
 
   /** Abre una puerta delantera durante esos segundos. */

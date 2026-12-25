@@ -1,0 +1,61 @@
+import * as THREE from 'three';
+
+const MOST = 40;
+/** Largo y ancho de la mancha de luz que echan los faros. */
+const LONG = 11;
+const WIDE = 6.4;
+
+/** Un coche con las luces puestas. */
+export interface Lit {
+  readonly root: THREE.Object3D;
+  /** Morro, en metros por delante del centro. */
+  readonly nose: number;
+  readonly single?: boolean;
+}
+
+/** Luz de los faros en la calzada: una lámina por coche, todas en una sola llamada de dibujo y sin ninguna luz de verdad. */
+export class Headlights {
+  readonly mesh: THREE.InstancedMesh;
+  private readonly local = new THREE.Matrix4();
+  private readonly world = new THREE.Matrix4();
+  private readonly tint = new THREE.Color();
+
+  constructor() {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i += 1) {
+      const [u, v] = [((i % size) + 0.5) / size, (Math.floor(i / size) + 0.5) / size];
+      const x = (u - 0.5) * WIDE;
+      // Dos conos que se abren y se juntan.
+      const cone = [-0.55, 0.55].reduce((n, at) => n + Math.exp(-(((x - at * (1 - v * 0.4)) / (0.2 + v * 1.25)) ** 2)), 0);
+      const edge = Math.min(1, Math.min(u, 1 - u) * 6);
+      const k = 150 * Math.min(1, cone * 0.72) * edge * Math.min(1, v * 9) * (1 - v) ** 1.35;
+      data.set([k, k, k, 255], i * 4);
+    }
+    const map = new THREE.DataTexture(data, size, size);
+    map.magFilter = map.minFilter = THREE.LinearFilter;
+    map.needsUpdate = true;
+    const plane = new THREE.PlaneGeometry(WIDE, LONG).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0, LONG / 2);
+    const material = new THREE.MeshBasicMaterial({ color: 0xffe2b0, map, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    this.mesh = new THREE.InstancedMesh(plane, material, MOST);
+    this.mesh.setColorAt(0, this.tint.set(0xffffff));
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+  }
+
+  /** `power` de 0 a 1: de noche alumbran, con lluvia de día apenas. */
+  update(cars: readonly Lit[], power: number): void {
+    const n = power > 0.02 ? Math.min(MOST, cars.length) : 0;
+    for (let i = 0; i < n; i += 1) {
+      const { root, nose, single } = cars[i]!;
+      this.local.makeScale(single ? 0.6 : 1, 1, single ? 0.85 : 1).setPosition(0, 0.07, nose - 0.15);
+      this.mesh.setMatrixAt(i, this.world.multiplyMatrices(root.matrixWorld, this.local));
+      this.mesh.setColorAt(i, this.tint.setScalar(power));
+    }
+    this.mesh.count = n;
+    this.mesh.visible = n > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+}

@@ -7,6 +7,15 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Repaso del 25 de diciembre: calles, tiempo y viviendas
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| Ninguna casa abierta en Cáceres | Forzar cerraduras y robar en casas solo servía en la zona de pruebas: el mapa real no tenía ninguna | prueba y jugando |
+| Coches sin luces de noche | Faros y pilotos apagados siempre | jugando |
+| Línea de detención sobre el paso de cebra | En cruces apretados se pintaba encima de las bandas | prueba |
+| README desfasado | Hablaba de una zona inventada | código |
+
 ## Corregidos
 
 ### Graves

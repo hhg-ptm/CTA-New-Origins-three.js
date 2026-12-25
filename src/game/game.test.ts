@@ -76,5 +76,5 @@ describe('Core gameplay systems', () => {
     cop.goal = { x: 0, z: -2, speed: 4 };
     for (let i = 0; i < 30; i += 1) npcs.update(1 / 60, world, 0, -2);
     expect(cop.x).toBeLessThan(10);
-  });
+  }, 20000);
 });

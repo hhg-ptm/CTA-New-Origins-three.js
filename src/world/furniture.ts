@@ -5,6 +5,7 @@ import { roundedBox } from '../render/roundedBox';
 import type { Materials } from '../render/materials';
 import type { AbRect, BuildingDef } from './building';
 import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, cushion, lathe } from './kit';
+import { bathFloor, buildBathtub, buildChildBed, buildTelevision, buildToilet, buildToys, buildWashbasin, buildWasher, KITCHENS } from './homeRooms';
 import { furnishShop, type Commit } from './shopfit';
 import { isShop } from './shops';
 
@@ -32,29 +33,10 @@ interface PlacedItem {
   solid: boolean;
 }
 
-/**
- * Amuebla una planta respetando escaleras, huecos de forjado y puertas.
- * Devuelve los colliders sólidos añadidos para integrarlos en la colisión
- * de la planta. Sin `group` solo los calcula, sin construir ni una malla.
- */
-export function furnishFloor(
-  group: THREE.Group | null,
-  mats: Materials,
-  ctx: FurnishContext,
-): AbRect[] {
-  const { def, floor, baseY, clear: keepClear } = ctx;
-  const rnd = mulberry32(def.id * 977 + floor * 131 + 17);
-  const westRoom = ctx.rooms[0]!;
-  const eastRoom = ctx.rooms[1] ?? westRoom;
-  const { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 } = westRoom;
-  const { x0: eastMinX, x1: X1 } = eastRoom;
-
+/** Colocación de muebles: cada uno se pone si cabe sin invadir pasos, tabiques ni otros muebles. */
+function placing(group: THREE.Group | null, ctx: FurnishContext): { placed: PlacedItem[]; commit: Commit; hang: Commit } {
+  const { baseY, clear: keepClear } = ctx;
   const placed: PlacedItem[] = [];
-  const woodColor = pick(rnd, WOOD_COLORS);
-  const sofaColor = pick(rnd, SOFA_COLORS);
-  const bedColor = pick(rnd, BED_COLORS);
-  const rugColor = pick(rnd, RUG_COLORS);
-
   const canPlace = (rect: AbRect, bounds: AbRect, margin = 0.02): boolean => {
     if (
       rect.x0 < bounds.x0 + margin ||
@@ -96,6 +78,27 @@ export function furnishFloor(
     build(root);
     ctx.hang?.(root);
   }, bounds);
+  return { placed, commit, hang };
+}
+
+/**
+ * Amuebla una planta respetando escaleras, huecos de forjado y puertas.
+ * Devuelve los colliders sólidos añadidos para integrarlos en la colisión
+ * de la planta. Sin `group` solo los calcula, sin construir ni una malla.
+ */
+export function furnishFloor(group: THREE.Group | null, mats: Materials, ctx: FurnishContext): AbRect[] {
+  const { def, floor, baseY } = ctx;
+  const rnd = mulberry32(def.id * 977 + floor * 131 + 17);
+  const westRoom = ctx.rooms[0]!;
+  const eastRoom = ctx.rooms[1] ?? westRoom;
+  const { x0: X0, x1: westMaxX, z0: Z0, z1: Z1 } = westRoom;
+  const { x0: eastMinX, x1: X1 } = eastRoom;
+
+  const { placed, commit, hang } = placing(group, ctx);
+  const woodColor = pick(rnd, WOOD_COLORS);
+  const sofaColor = pick(rnd, SOFA_COLORS);
+  const bedColor = pick(rnd, BED_COLORS);
+  const rugColor = pick(rnd, RUG_COLORS);
 
   if (isShop(def.kind)) {
     furnishShop(floor, def.kind, mats, { def, room: westRoom, commit, hang, missed: ctx.missed });
@@ -109,9 +112,9 @@ export function furnishFloor(
     commit(sofaX + 1.12, sofaZ, 0.6, 1.1, true, (g) => buildCoffeeTable(g, mats, woodColor), westRoom);
     hang(X0 + 0.05, sofaZ + 0.95, 0.05, 1.1, false, (g) => buildPictures(g, mats, 1), westRoom);
     commit(X0 + 0.28, sofaZ + 1.32, 0.36, 0.36, true, (g) => buildFloorLamp(g, mats), westRoom);
-    commit(westMaxX - 0.21, Z1 - 0.62, 0.36, 1.05, true, (g) => {
+    commit(westMaxX - 0.24, Z1 - 0.72, 0.42, 1.24, true, (g) => {
       g.rotation.y = Math.PI;
-      buildBookshelf(g, mats, woodColor);
+      buildTelevision(g, mats, woodColor);
     }, westRoom);
     commit(westMaxX - 0.3, Z0 + 1.75, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
 
@@ -119,7 +122,7 @@ export function furnishFloor(
     const eastCenterX = (eastMinX + X1) / 2;
     commit(X1 - 0.34, Z0 + 0.35, 0.64, 0.64, true, (g) => buildFridge(g, mats), eastRoom);
     const counterW = Math.max(1.0, X1 - eastMinX - 0.82);
-    commit(eastMinX + counterW / 2 + 0.04, Z0 + 0.32, counterW, 0.58, true, (g) => buildKitchenCounter(g, mats, counterW, woodColor), eastRoom);
+    commit(eastMinX + counterW / 2 + 0.04, Z0 + 0.32, counterW, 0.58, true, (g) => buildKitchenCounter(g, mats, counterW, woodColor, KITCHENS[def.id % KITCHENS.length]!), eastRoom);
     commit(eastCenterX + 0.1, Z1 - 0.98, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, woodColor), eastRoom);
     hang(X1 - 0.05, Z1 - 0.98, 0.05, 1, false, (g) => {
       g.rotation.y = Math.PI;
@@ -127,15 +130,36 @@ export function furnishFloor(
     }, eastRoom);
   } else {
     // ------------------------------------------------------ Plantas altas
-    // Estudio en la zona oeste; las balconeras quedan libres.
-    commit(X0 + 0.4, Z1 - 0.68, 0.68, 1.25, true, (g) => buildDesk(g, mats, woodColor, sofaColor), westRoom);
-    commit(westMaxX - 0.42, Z1 - 0.5, 0.75, 0.75, true, (g) => buildArmchair(g, mats, sofaColor, woodColor), westRoom);
-    commit(westMaxX - 0.21, Z1 - 1.9, 0.36, 1.05, true, (g) => {
-      g.rotation.y = Math.PI;
-      buildBookshelf(g, mats, woodColor);
-    }, westRoom);
-    commit((X0 + westMaxX) / 2, Z1 - 1.75, 1.7, 1.5, false, (g) => buildRug(g, mats, 1.7, 1.5, rugColor), westRoom);
-    commit(X0 + 0.28, Z1 - 1.72, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
+    // El primer piso tiene el baño; los demás, un estudio o un cuarto de niños.
+    const accent = pick(mulberry32(def.id * 53 + floor), [0x5f8f96, 0xb8694f, 0x7a8f5a, 0x5a6f9a]);
+    if (floor === 1) {
+      if (group) bathFloor(group, mats, westRoom, baseY, accent);
+      commit(X0 + 0.4, Z1 - 0.88, 0.74, 1.64, true, (g) => buildBathtub(g, mats, accent), westRoom);
+      const facingWest = (build: (g: THREE.Group) => void) => (g: THREE.Group): void => {
+        g.rotation.y = Math.PI;
+        build(g);
+      };
+      commit(westMaxX - 0.37, Z1 - 0.42, 0.68, 0.46, true, facingWest((g) => buildToilet(g, mats)), westRoom);
+      commit(westMaxX - 0.28, Z1 - 1.3, 0.5, 0.62, true, facingWest((g) => buildWashbasin(g, mats, accent)), westRoom);
+      commit(X0 + 0.32, Z1 - 2.12, 0.58, 0.6, true, (g) => buildWasher(g, mats, accent), westRoom);
+    } else if ((def.id + floor) % 2) {
+      commit(X0 + 0.5, Z1 - 0.98, 0.92, 1.84, true, (g) => buildChildBed(g, mats, woodColor, accent), westRoom);
+      commit(westMaxX - 0.21, Z1 - 0.64, 0.36, 1.04, true, (g) => {
+        g.rotation.y = Math.PI;
+        buildToys(g, mats);
+      }, westRoom);
+      commit((X0 + westMaxX) / 2 + 0.1, Z1 - 1.4, 1.2, 1.2, false, (g) => buildRug(g, mats, 1.2, 1.2, accent), westRoom);
+    } else {
+      // Estudio en la zona oeste; las balconeras quedan libres.
+      commit(X0 + 0.4, Z1 - 0.68, 0.68, 1.25, true, (g) => buildDesk(g, mats, woodColor, sofaColor), westRoom);
+      commit(westMaxX - 0.42, Z1 - 0.5, 0.75, 0.75, true, (g) => buildArmchair(g, mats, sofaColor, woodColor), westRoom);
+      commit(westMaxX - 0.21, Z1 - 1.9, 0.36, 1.05, true, (g) => {
+        g.rotation.y = Math.PI;
+        buildBookshelf(g, mats, woodColor);
+      }, westRoom);
+      commit((X0 + westMaxX) / 2, Z1 - 1.75, 1.7, 1.5, false, (g) => buildRug(g, mats, 1.7, 1.5, rugColor), westRoom);
+      commit(X0 + 0.28, Z1 - 1.72, 0.42, 0.42, true, (g) => buildPlant(g, mats), westRoom);
+    }
 
     // Dormitorio en la zona este, con la cabecera contra el tabique del pasillo.
     commit(X1 - 0.68, Z0 + 1.02, 1.25, 1.88, true, (g) => buildBed(g, mats, woodColor, bedColor), eastRoom);
@@ -146,6 +170,51 @@ export function furnishFloor(
 
   // Asegurar que la altura máxima de muebles no supere una planta.
   void FLOOR_M;
+  return placed.filter((p) => p.solid).map((p) => p.rect);
+}
+
+/** Vivienda de una planta: salón, cocina, baño y dormitorio, en ese orden en `rooms`. */
+export function furnishFlat(group: THREE.Group | null, mats: Materials, ctx: FurnishContext): AbRect[] {
+  const { def, baseY } = ctx;
+  const [salon, kitchen, bath, bedroom] = ctx.rooms as [AbRect, AbRect, AbRect, AbRect];
+  const rnd = mulberry32(def.id * 977 + 17);
+  const { placed, commit, hang } = placing(group, ctx);
+  const [wood, sofa, bed, rug] = [pick(rnd, WOOD_COLORS), pick(rnd, SOFA_COLORS), pick(rnd, BED_COLORS), pick(rnd, RUG_COLORS)];
+  const accent = pick(rnd, [0x5f8f96, 0xb8694f, 0x7a8f5a, 0x5a6f9a]);
+  const facingWest = (build: (g: THREE.Group) => void) => (g: THREE.Group): void => {
+    g.rotation.y = Math.PI;
+    build(g);
+  };
+  const must = (name: string, done: boolean): void => { if (!done) ctx.missed.push(name); };
+
+  // Salón: el sofá mira a la tele, con la mesa en medio.
+  const couch = salon.z0 + 1.66;
+  commit(salon.x0 + 1.5, couch, 1.9, 2.1, false, (g) => buildRug(g, mats, 1.9, 2.1, rug), salon);
+  must('sofá', commit(salon.x0 + 0.52, couch, 0.92, 2, true, (g) => buildSofa(g, mats, sofa, wood), salon));
+  must('mesa baja', commit(salon.x0 + 1.64, couch, 0.6, 1.1, true, (g) => buildCoffeeTable(g, mats, wood), salon));
+  must('tele', commit(salon.x1 - 0.24, salon.z0 + 1.3, 0.42, 1.24, true, facingWest((g) => buildTelevision(g, mats, wood)), salon));
+  hang(salon.x0 + 0.05, couch, 0.05, 1.1, false, (g) => buildPictures(g, mats, def.id), salon);
+  commit(salon.x0 + 0.28, couch + 1.28, 0.36, 0.36, true, (g) => buildFloorLamp(g, mats), salon);
+  commit(salon.x0 + 2.75, salon.z1 - 0.28, 0.42, 0.42, true, (g) => buildPlant(g, mats), salon);
+
+  // Cocina, con la mesa bajo la ventana.
+  const long = kitchen.x1 - kitchen.x0 - 0.82;
+  must('nevera', commit(kitchen.x1 - 0.34, kitchen.z0 + 0.35, 0.64, 0.64, true, (g) => buildFridge(g, mats), kitchen));
+  must('cocina', commit(kitchen.x0 + long / 2 + 0.04, kitchen.z0 + 0.32, long, 0.58, true, (g) => buildKitchenCounter(g, mats, long, wood, KITCHENS[def.id % KITCHENS.length]!), kitchen));
+  must('mesa', commit(kitchen.x1 - 0.8, kitchen.z1 - 0.8, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, wood), kitchen));
+
+  if (group) bathFloor(group, mats, bath, baseY, accent);
+  must('bañera', commit(bath.x0 + 0.4, bath.z0 + 0.88, 0.74, 1.64, true, (g) => buildBathtub(g, mats, accent), bath));
+  must('váter', commit(bath.x1 - 0.37, bath.z0 + 0.42, 0.68, 0.46, true, facingWest((g) => buildToilet(g, mats)), bath));
+  must('lavabo', commit(bath.x1 - 0.28, bath.z0 + 1.3, 0.5, 0.62, true, facingWest((g) => buildWashbasin(g, mats, accent)), bath));
+  commit(bath.x0 + 0.32, bath.z0 + 2.14, 0.58, 0.6, true, (g) => buildWasher(g, mats, accent), bath);
+
+  const pillow = (bedroom.x0 + bedroom.x1) / 2 + 0.1;
+  commit(pillow, bedroom.z0 + 1.6, 2.3, 1.9, false, (g) => buildRug(g, mats, 2.3, 1.9, rug), bedroom);
+  must('cama', commit(pillow, bedroom.z0 + 1.02, 1.25, 1.88, true, (g) => buildBed(g, mats, wood, bed), bedroom));
+  for (const side of [-1, 1]) commit(pillow + side * 0.94, bedroom.z0 + 0.3, 0.48, 0.48, true, (g) => buildNightstand(g, mats, wood), bedroom);
+  must('armario', commit(bedroom.x1 - 0.3, bedroom.z1 - 0.9, 0.52, 1.1, true, (g) => buildWardrobe(g, mats, wood), bedroom));
+  commit(bedroom.x0 + 0.4, bedroom.z0 + 1.5, 0.68, 1.25, true, (g) => buildDesk(g, mats, wood, sofa), bedroom);
   return placed.filter((p) => p.solid).map((p) => p.rect);
 }
 
@@ -214,8 +283,9 @@ function buildFloorLamp(g: THREE.Group, mats: Materials): void {
   lathe(g, mats.curtain, [[0.2, 1.3], [0.12, 1.58]], 0, 0, 0);
 }
 
-function buildKitchenCounter(g: THREE.Group, mats: Materials, w: number, woodColor: number): void {
-  const front = mats.timber(0x8fa08a, 0.6);
+function buildKitchenCounter(g: THREE.Group, mats: Materials, w: number, woodColor: number, look: (typeof KITCHENS)[number]): void {
+  const front = mats.timber(look.front, 0.6);
+  const inset = mats.timber(look.panel, 0.6);
   const top = mats.surface('granite');
   const metal = mats.solid(0xb4b8ba, 0.28, 0.85);
   const dark = mats.solid(0x1d1f22, 0.35, 0.2);
@@ -226,7 +296,7 @@ function buildKitchenCounter(g: THREE.Group, mats: Materials, w: number, woodCol
   for (let i = 0; i < doors; i += 1) {
     const x = -w / 2 + ((i + 0.5) * w) / doors;
     box(g, w / doors - 0.03, 0.54, 0.03, x, 0.38, 0.265, front);
-    box(g, w / doors - 0.12, 0.42, 0.036, x, 0.38, 0.265, mats.timber(0x7d8f79, 0.6));
+    box(g, w / doors - 0.12, 0.42, 0.036, x, 0.38, 0.265, inset);
     box(g, w / doors - 0.03, 0.14, 0.03, x, 0.75, 0.265, front);
     box(g, 0.1, 0.015, 0.02, x, 0.75, 0.29, metal);
     box(g, 0.015, 0.1, 0.02, x + w / doors / 2 - 0.06, 0.56, 0.29, metal);
@@ -235,7 +305,7 @@ function buildKitchenCounter(g: THREE.Group, mats: Materials, w: number, woodCol
   // Salpicadero de azulejo, fregadero, grifo y placa.
   for (let i = 0; i < Math.floor(w / 0.12); i += 1) {
     for (let j = 0; j < 4; j += 1) {
-      box(g, 0.114, 0.114, 0.012, -w / 2 + 0.06 + i * 0.12, 0.955 + j * 0.12, -0.27, mats.solid((i + j) % 2 ? 0xe9e6da : 0x7fa3a8, 0.22));
+      box(g, 0.114, 0.114, 0.012, -w / 2 + 0.06 + i * 0.12, 0.955 + j * 0.12, -0.27, mats.solid((i + j) % 2 ? 0xe9e6da : look.tile, 0.22));
     }
   }
   box(g, 0.42, 0.02, 0.36, -w * 0.24, 0.893, 0.02, metal);
@@ -247,7 +317,7 @@ function buildKitchenCounter(g: THREE.Group, mats: Materials, w: number, woodCol
   lathe(g, mats.solid(0xb5402f, 0.35), [[0, 0], [0.1, 0], [0.11, 0.13], [0.1, 0.14], [0, 0.155]], w * 0.24 - 0.12, 0.916, -0.09);
   // Muebles altos.
   box(g, w, 0.56, 0.3, 0, 1.78, -0.13, front);
-  for (let i = 0; i < doors; i += 1) box(g, w / doors - 0.03, 0.5, 0.025, -w / 2 + ((i + 0.5) * w) / doors, 1.78, 0.03, mats.timber(0x7d8f79, 0.6));
+  for (let i = 0; i < doors; i += 1) box(g, w / doors - 0.03, 0.5, 0.025, -w / 2 + ((i + 0.5) * w) / doors, 1.78, 0.03, inset);
   box(g, 0.24, 0.02, 0.16, 0, 0.9, 0.12, wood);
 }
 

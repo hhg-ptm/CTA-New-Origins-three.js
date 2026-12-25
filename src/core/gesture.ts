@@ -4,7 +4,7 @@ import type { BoneName } from './gait';
 export type Gesture =
   | 'sign' | 'banner' | 'megaphone' | 'camera' | 'mic' | 'dance' | 'drum' | 'haul' | 'statue' | 'stall' | 'flourish'
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
-  | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'pick' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella'
+  | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'pick' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella' | 'brolly'
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips' | 'huddle' | 'hug';
 
@@ -343,6 +343,8 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
     }
     case 'umbrella':
       return { drop: 0, bones: { ArmRight: [0.95 + 0.03 * slow, 0, -0.05], ElbowRight: [0.85, 0, 0] } };
+    case 'brolly':
+      return { drop: 0, bones: { ArmRight: [0.52 + 0.02 * slow, 0, -0.02], ElbowRight: [1.68, 0, 0], HeadPivot: [-0.05, 0, 0] } };
     case 'guard': {
       const jab = Math.sin(Math.min(1, strike) * Math.PI);
       return {

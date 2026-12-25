@@ -12,7 +12,7 @@ ortográfica) ya no existe.
    Después pidió las armas y corregir la conducción: **hecho.**
    Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
    lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
-3. Resto del prototipo con ese estilo: clima, muebles, viento.
+3. Resto del prototipo con ese estilo: clima, muebles, viento. **Hecho, pendiente de su visto bueno.**
 4. Funciones: vallar. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
@@ -189,6 +189,29 @@ ortográfica) ya no existe.
   Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
   está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
+
+### Calles gastadas
+
+- `src/world/streetwear.ts` reparte por trozo tapas de registro, sumideros junto al bordillo, zanjas y baches remendados, tapas de
+  acera y las franjas de botones de los pasos. El sitio de cada pieza es inventado (ningún dato abierto lo dice) y siempre el mismo.
+- El asfalto lleva manchas, grietas y aceite, y la acera, chicles, en el shader del terreno (`src/render/materials.ts`). La pintura
+  vial está desgastada y el bordillo tiene juntas.
+- La línea de detención se retira si cae sobre un paso (`clearOf` en `src/world/marking.ts`).
+
+### Tiempo
+
+- `src/game/weather.ts`: raso, nublado o lluvia, con cambios graduales y un suelo que tarda en secarse. `__cta.sky('rain')` lo fija y
+  `__cta.sky(null)` lo suelta; en el modo creativo hay botones.
+- `src/render/wetness.ts` guarda los valores que comparten los materiales: suelo mojado, charcos con el cielo, ondas de las gotas y
+  tejas y muros oscurecidos. La lluvia (`src/render/rain.ts`) y las hojas sueltas son dos llamadas de dibujo.
+- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa.
+- `src/render/headlights.ts`: haz de los faros, una sola llamada para todos los coches y ninguna luz real. Faros y pilotos se
+  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan.
+
+### Lo que cuelga de las fachadas
+
+- `src/world/facadeWear.ts`: cables grapados a la altura del primer forjado, cajas de la luz y del gas, número y buzón junto al portal,
+  canalones y placas de vado. En las azoteas, placas solares, depósitos y parabólicas (`src/world/rooftop.ts`).
 
 ### Aceras y tejados
 
@@ -405,6 +428,10 @@ ortográfica) ya no existe.
   prueba comprueba que todo cabe y que se llega al mostrador, a la escalera y al fondo.
 
 ### Interiores
+
+- Viviendas: 61 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
+  Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
+  Por dentro son inventados. Antes solo había casas en la zona de pruebas, así que en Cáceres la ganzúa no servía de nada.
 
 - El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
   borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
@@ -646,7 +673,11 @@ frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y
 En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
 **Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
 
-357 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+**Calles, tiempo y viviendas, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana en los cuatro sitios. GPU antes y después: Salamanca
+3,58 y 3,63; Plaza Mayor 2,24 y 2,25; San Vicente de Paúl de noche 3,61 y 4,11; San Felipe de noche 3,02 y entre 2,4 y 5,5 según la
+pasada. Lloviendo, 3,71 en Salamanca y 3,90 en San Vicente. La lógica sube a 8 ms mientras carga un sitio nuevo y baja a 3–4 después.
+
+506 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -657,12 +688,13 @@ En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fu
 - Faltan animaciones de salto y de arranque o frenada a pie.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- En Cánovas no se entra en los portales, y los bajos sin nombre son decorado.
+- No se entra en los portales de los bloques; sí en los pisos bajos repartidos por la ciudad, y los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
 - Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
-- Los coches no llevan los faros encendidos de noche.
+- Los faros pintan un haz sobre el suelo, pero no alumbran personas ni paredes; en una cuesta fuerte el haz puede clavarse en el suelo.
+- La lluvia no corta el agarre de los coches ni vacía las terrazas.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía no sube a las plantas altas.
 - Los atropellados giran como un bloque; no hay física de cuerpo articulado.
