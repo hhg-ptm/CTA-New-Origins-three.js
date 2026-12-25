@@ -6,6 +6,7 @@ vi.mock('../../render/textures', async () => {
 });
 
 import { PLAYER } from '../../config';
+import { STASH_REACH } from '../../game/loot';
 import { Materials } from '../../render/materials';
 import { Building, localToWorld } from '../building';
 import { DOOR_WIDTH, doorOf, isShop } from '../shops';
@@ -41,6 +42,7 @@ describe('viviendas de Cáceres', () => {
     home.load();
     expect(home.locked).toBe(true);
     expect(home.missed.flat()).toEqual([]);
+    expect(home.stashes.map((s) => s.kind).sort()).toEqual(['desk', 'kitchen', 'nightstand', 'wardrobe']);
     const step = 0.1;
     const seen = new Set<string>();
     const queue: [number, number][] = [[Math.round((doorOf(def) + DOOR_WIDTH / 2) / step), Math.round((def.d - 0.6) / step)]];
@@ -50,6 +52,9 @@ describe('viviendas de Cáceres', () => {
       seen.add(`${i},${j}`);
       queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
     }
+    // A cada mueble se llega de pie desde su propia habitación.
+    const spots = [...seen].map((key) => key.split(',').map((v) => Number(v) * step) as [number, number]).map(([x, z]) => ({ x, z }));
+    for (const s of home.stashes) expect(spots.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < STASH_REACH - 0.1 && home.sameRoom(p, s)), s.kind).toBe(true);
     const cross = def.d * 0.48;
     const walked = { salón: 0, cocina: 0, baño: 0, dormitorio: 0 };
     for (const key of seen) {

@@ -5,6 +5,9 @@ import * as THREE from 'three';
  * que derivan con el viento y un halo cálido hacia el sol. Sustituye al bloque
  * de niebla de Three.js, así que vale para todos los materiales con `fog`.
  */
+/** Coches cuyos faros alumbran a la vez lo que tienen delante. */
+export const BEAMS = 6;
+
 export const mistUniforms = {
   /** Punto que siempre se ve limpio y distancia de la cámara a ese punto. */
   uMistFocus: { value: new THREE.Vector4(0, 0, 0, 20) },
@@ -13,6 +16,10 @@ export const mistUniforms = {
   uMistSunDir: { value: new THREE.Vector3(0, 1, 0) },
   /** En el espacio de color de salida, como `fogColor`. */
   uMistSunColor: { value: new THREE.Vector3(1, 0.9, 0.75) },
+  /** Faros cercanos: sitio y fuerza, y hacia dónde alumbran. */
+  uBeams: { value: 0 },
+  uBeamAt: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4()) },
+  uBeamWay: { value: Array.from({ length: BEAMS }, () => new THREE.Vector2(0, 1)) },
 };
 
 /** Conecta los uniforms compartidos; los `onBeforeCompile` propios deben llamarla. */
@@ -40,6 +47,26 @@ uniform vec4 uMistFocus;
 uniform vec3 uMistAir;
 uniform vec3 uMistSunDir;
 uniform vec3 uMistSunColor;
+uniform int uBeams;
+uniform vec4 uBeamAt[${BEAMS}];
+uniform vec2 uBeamWay[${BEAMS}];
+#ifdef STANDARD
+/** Luz de los faros sobre lo que está de pie: el suelo le da de refilón, y ese lo pinta el haz. */
+vec3 beamsOn(vec3 facing) {
+  float sum = 0.0;
+  for (int i = 0; i < ${BEAMS}; i ++) {
+    if (i >= uBeams) break;
+    vec3 gap = vMistWorld - uBeamAt[i].xyz;
+    float along = dot(gap.xz, uBeamWay[i]);
+    if (along < 0.15 || along > 17.0) continue;
+    float aside = dot(gap.xz, vec2(-uBeamWay[i].y, uBeamWay[i].x)) / (0.75 + along * 0.3);
+    float lift = gap.y / (0.5 + along * 0.15);
+    float cone = exp(-aside * aside - lift * lift) * (1.0 - along / 17.0) * uBeamAt[i].w;
+    sum += cone * max(0.0, dot(facing, -normalize((viewMatrix * vec4(gap, 0.0)).xyz)));
+  }
+  return vec3(1.0, 0.87, 0.64) * sum;
+}
+#endif
 float mistHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -51,6 +78,10 @@ float mistNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mistHash(i), mistHash(i + vec2(1, 0)), f.x), mix(mistHash(i + vec2(0, 1)), mistHash(i + vec2(1, 1)), f.x), f.y);
 }
+#endif`;
+  THREE.ShaderChunk.lights_fragment_end += `
+#if defined( USE_FOG ) && defined( STANDARD )
+if (uBeams > 0) reflectedLight.directDiffuse += diffuseColor.rgb * beamsOn(normal);
 #endif`;
   THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 vec3 mistRay = vMistWorld - cameraPosition;

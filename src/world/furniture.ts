@@ -5,7 +5,8 @@ import { roundedBox } from '../render/roundedBox';
 import type { Materials } from '../render/materials';
 import type { AbRect, BuildingDef } from './building';
 import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, cushion, lathe } from './kit';
-import { bathFloor, buildBathtub, buildChildBed, buildTelevision, buildToilet, buildToys, buildWashbasin, buildWasher, KITCHENS } from './homeRooms';
+import type { StashKind } from '../game/loot';
+import { bathFloor, buildBathtub, buildChildBed, buildMirror, buildTelevision, buildToilet, buildToys, buildWashbasin, buildWasher, KITCHENS } from './homeRooms';
 import { furnishShop, type Commit } from './shopfit';
 import { isShop } from './shops';
 
@@ -24,6 +25,8 @@ export interface FurnishContext {
   clear: readonly AbRect[];
   /** Aquí se apunta lo que no ha cabido en un local. */
   missed: string[];
+  /** Mueble que se puede registrar, con su centro. */
+  stash?(kind: StashKind, x: number, z: number): void;
   /** Cuelga algo del muro que tiene detrás, para que se quite con él. */
   hang?(item: THREE.Object3D): void;
 }
@@ -140,6 +143,7 @@ export function furnishFloor(group: THREE.Group | null, mats: Materials, ctx: Fu
         build(g);
       };
       commit(westMaxX - 0.37, Z1 - 0.42, 0.68, 0.46, true, facingWest((g) => buildToilet(g, mats)), westRoom);
+      hang(westMaxX - 0.05, Z1 - 1.3, 0.05, 0.6, false, facingWest((g) => buildMirror(g, mats)), westRoom);
       commit(westMaxX - 0.28, Z1 - 1.3, 0.5, 0.62, true, facingWest((g) => buildWashbasin(g, mats, accent)), westRoom);
       commit(X0 + 0.32, Z1 - 2.12, 0.58, 0.6, true, (g) => buildWasher(g, mats, accent), westRoom);
     } else if ((def.id + floor) % 2) {
@@ -200,21 +204,27 @@ export function furnishFlat(group: THREE.Group | null, mats: Materials, ctx: Fur
   // Cocina, con la mesa bajo la ventana.
   const long = kitchen.x1 - kitchen.x0 - 0.82;
   must('nevera', commit(kitchen.x1 - 0.34, kitchen.z0 + 0.35, 0.64, 0.64, true, (g) => buildFridge(g, mats), kitchen));
+  ctx.stash?.('kitchen', kitchen.x0 + long / 2, kitchen.z0 + 0.32);
   must('cocina', commit(kitchen.x0 + long / 2 + 0.04, kitchen.z0 + 0.32, long, 0.58, true, (g) => buildKitchenCounter(g, mats, long, wood, KITCHENS[def.id % KITCHENS.length]!), kitchen));
   must('mesa', commit(kitchen.x1 - 0.8, kitchen.z1 - 0.8, 1.5, 0.9, true, (g) => buildDiningSet(g, mats, wood), kitchen));
 
   if (group) bathFloor(group, mats, bath, baseY, accent);
   must('bañera', commit(bath.x0 + 0.4, bath.z0 + 0.88, 0.74, 1.64, true, (g) => buildBathtub(g, mats, accent), bath));
   must('váter', commit(bath.x1 - 0.37, bath.z0 + 0.42, 0.68, 0.46, true, facingWest((g) => buildToilet(g, mats)), bath));
+  hang(bath.x1 - 0.05, bath.z0 + 1.3, 0.05, 0.6, false, facingWest((g) => buildMirror(g, mats)), bath);
   must('lavabo', commit(bath.x1 - 0.28, bath.z0 + 1.3, 0.5, 0.62, true, facingWest((g) => buildWashbasin(g, mats, accent)), bath));
   commit(bath.x0 + 0.32, bath.z0 + 2.14, 0.58, 0.6, true, (g) => buildWasher(g, mats, accent), bath);
 
   const pillow = (bedroom.x0 + bedroom.x1) / 2 + 0.1;
   commit(pillow, bedroom.z0 + 1.6, 2.3, 1.9, false, (g) => buildRug(g, mats, 2.3, 1.9, rug), bedroom);
   must('cama', commit(pillow, bedroom.z0 + 1.02, 1.25, 1.88, true, (g) => buildBed(g, mats, wood, bed), bedroom));
-  for (const side of [-1, 1]) commit(pillow + side * 0.94, bedroom.z0 + 0.3, 0.48, 0.48, true, (g) => buildNightstand(g, mats, wood), bedroom);
+  for (const side of [-1, 1]) {
+    const placed = commit(pillow + side * 0.98, bedroom.z0 + 0.3, 0.48, 0.48, true, (g) => buildNightstand(g, mats, wood), bedroom);
+    if (placed && side === 1) ctx.stash?.('nightstand', pillow + 0.98, bedroom.z0 + 0.3);
+  }
+  ctx.stash?.('wardrobe', bedroom.x1 - 0.3, bedroom.z1 - 0.9);
   must('armario', commit(bedroom.x1 - 0.3, bedroom.z1 - 0.9, 0.52, 1.1, true, (g) => buildWardrobe(g, mats, wood), bedroom));
-  commit(bedroom.x0 + 0.4, bedroom.z0 + 1.5, 0.68, 1.25, true, (g) => buildDesk(g, mats, wood, sofa), bedroom);
+  if (commit(bedroom.x0 + 0.4, bedroom.z0 + 1.5, 0.68, 1.25, true, (g) => buildDesk(g, mats, wood, sofa), bedroom)) ctx.stash?.('desk', bedroom.x0 + 0.4, bedroom.z0 + 1.5);
   return placed.filter((p) => p.solid).map((p) => p.rect);
 }
 

@@ -29,6 +29,9 @@ export const WHEELBASE = 2.5;
 const MAX_STEER = 0.74;
 /** Agarre: aceleración lateral que admiten los neumáticos (m/s²). */
 const GRIP = 9;
+/** Firme mojado, de 0 a 1, igual para todos: se agarra menos en curva y se tarda más en parar. */
+export const road = { wet: 0 };
+const wetGrip = (): number => 1 - 0.3 * road.wet;
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 /** Acerca `value` a `target` como mucho `step`. */
@@ -371,8 +374,9 @@ export class Vehicle {
     this.under = mesh;
   }
 
-  private get grip(): number {
-    return GRIPS[this.tuning?.tyres ?? 0]!;
+  /** Agarre de las ruedas que lleva, con el suelo como esté. */
+  get grip(): number {
+    return GRIPS[this.tuning?.tyres ?? 0]! * wetGrip();
   }
 
   /** Piezas sueltas, para poder romperlas, o fundidas mientras está entero. */
@@ -598,7 +602,7 @@ export class Vehicle {
     const targetSpeed = input.brake ? 0 : input.throttle * maxSpeed * (1 - climb);
     // Frenar (o cambiar de sentido) agarra más que acelerar; soltar solo retiene.
     const braking = input.brake || (input.throttle !== 0 && this.speed * input.throttle < -0.05);
-    const push = braking ? 9 * BRAKES[this.tuning?.brakes ?? 0]! : input.throttle === 0 ? 1.8 : 4.6 * this.model.pull * engine.pull;
+    const push = braking ? 9 * BRAKES[this.tuning?.brakes ?? 0]! * wetGrip() : input.throttle === 0 ? 1.8 : 4.6 * this.model.pull * engine.pull * (1 - 0.12 * road.wet);
     const eased = Math.min(push, Math.abs(targetSpeed - this.speed) * 3.5 + 0.4);
     this.speed = toward(this.speed, targetSpeed, eased * stepDt);
     // En punto muerto la gravedad manda mientras rueda; parado, queda retenido.

@@ -3,6 +3,7 @@ import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from 
 import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
+import type { Stash } from '../game/loot';
 import { furnishFlat, furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
 import type { ShopFit } from './shopPlan';
@@ -195,6 +196,8 @@ export class Building {
   private readonly furnitureColliders: AbRect[][] = [];
   /** Muebles que no han cabido en cada planta. */
   readonly missed: string[][] = [];
+  /** Muebles que se pueden registrar, en coordenadas del mundo. */
+  stashes: Stash[] = [];
   private readonly mats: Materials;
   private readonly ray = new THREE.Ray();
   private readonly scratch = new THREE.Vector3();
@@ -694,13 +697,22 @@ export class Building {
   /** Amuebla una planta y devuelve lo que va colgado. Sin `group`, solo calcula lo que estorba. */
   private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
     const hung: THREE.Object3D[] = [];
+    if (floor === 0) this.stashes = [];
     const pieces = (this.flat ? furnishFlat : furnishFloor)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
+      stash: (kind, x, z) => { this.stashes.push({ kind, ...localToWorld(this.def, x, z) }); },
     });
     // Al montarlo se sabe lo que levanta cada mueble.
     if (group) this.furnitureColliders[floor]?.forEach((rect, i) => { rect.top = pieces[i]?.top; });
     else this.furnitureColliders[floor] = pieces;
     return hung;
+  }
+
+  /** ¿Están en la misma habitación? */
+  sameRoom(a: Vec2, b: Vec2, floor = 0): boolean {
+    const [p, q] = [worldToLocal(this.def, a.x, a.z), worldToLocal(this.def, b.x, b.z)];
+    const holds = (r: AbRect, at: Vec2): boolean => at.x > r.x0 - 0.2 && at.x < r.x1 + 0.2 && at.z > r.z0 - 0.2 && at.z < r.z1 + 0.2;
+    return this.layout(floor).rooms.some((room) => holds(room, p) && holds(room, q));
   }
 
   /** Cuelga un cuadro del paño que tiene detrás. */

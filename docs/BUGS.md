@@ -16,6 +16,10 @@ corregido, sin reproducirlo.
 | Línea de detención sobre el paso de cebra | En cruces apretados se pintaba encima de las bandas | prueba |
 | README desfasado | Hablaba de una zona inventada | código |
 
+**Después, el mismo día:** los faros alumbran a personas y paredes, el agarre baja en mojado y las casas tienen algo que robar. Probado
+jugando: forzar la cerradura (tres pernos), aviso del testigo y los cuatro muebles. El espejo del baño, que quedaba en el aire al
+cortarse el tabique, ahora se quita con él.
+
 ## Corregidos
 
 ### Graves

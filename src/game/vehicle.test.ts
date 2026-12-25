@@ -10,7 +10,7 @@ import type { CollisionWorld } from '../player/player';
 import { Materials } from '../render/materials';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
-import { footCollisionWorld, NUDGE, Vehicle } from './vehicle';
+import { footCollisionWorld, NUDGE, road, Vehicle } from './vehicle';
 
 /** Mundo mínimo con un muro infinito en z = wallZ (ocupa z < wallZ). */
 function wallAt(wallZ: number): CollisionWorld {
@@ -26,6 +26,31 @@ function wallAt(wallZ: number): CollisionWorld {
 const DRIVE = { boost: false, brake: false };
 
 describe('Vehicle', () => {
+  it('en mojado tarda más en parar y se abre en las curvas', () => {
+    const free: CollisionWorld = { ...wallAt(-1e6), collide: () => false };
+    const drive = (wet: number): { stop: number; turned: number } => {
+      road.wet = wet;
+      const car = new Vehicle();
+      car.speed = 10;
+      const z = car.z;
+      for (let i = 0; i < 200 && car.speed > 0; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 0, steer: 0, brake: true }, free);
+      const stop = car.z - z;
+      const bend = new Vehicle();
+      const from = bend.heading;
+      bend.speed = 10;
+      for (let i = 0; i < 60; i += 1) {
+        bend.speed = 10;
+        bend.update(1 / 60, { throttle: 1, steer: 1, boost: true, brake: false }, free);
+      }
+      road.wet = 0;
+      return { stop, turned: Math.abs(bend.heading - from) };
+    };
+    const [dry, wet] = [drive(0), drive(1)];
+    expect(wet.stop / dry.stop).toBeGreaterThan(1.25);
+    expect(wet.stop / dry.stop).toBeLessThan(1.6);
+    expect(wet.turned / dry.turned).toBeLessThan(0.82);
+  });
+
   it('bloquea al jugador a pie contra la carrocería esté donde esté aparcado', () => {
     const vehicle = new Vehicle();
     const free: CollisionWorld = { ...wallAt(-100), collide: () => false };

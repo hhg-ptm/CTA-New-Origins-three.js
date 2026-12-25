@@ -28,7 +28,7 @@ import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
 import { addCoach, coachSolid } from './depot';
 import { isRoad, type BlockDef, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
-import { scatterGrass, Tree } from './vegetation';
+import { scatterGrass, Tree, weeds } from './vegetation';
 import { dataTexture } from '../render/textures';
 
 /** Lado del chunk en metros. La rejilla es fija y vale para cualquier zona. */
@@ -151,10 +151,12 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   const statics = new THREE.Group();
   const trees = zone.trees.filter(mine);
   for (const d of trees) {
-    occluders.push(new Tree(mats, d, terrain.heightAt(d.x, d.z), statics, !isEarth(surfaceAt(zone, d.x, d.z))));
+    occluders.push(new Tree(mats, d, terrain.heightAt(d.x, d.z), statics, !isEarth(surfaceAt(zone, d.x, d.z)), (x, z) => terrain.drawnHeightAt(x, z)));
     yield;
   }
   for (const item of [...buildings, ...occluders]) root.add(item.root);
+
+  if (zone.urban) weeds(root, mats, trees.filter((d) => !isEarth(surfaceAt(zone, d.x, d.z))), (x, z) => terrain.heightAt(x, z) + 0.05);
 
   const solids: Solid[] = [];
   const sets = new Map<string, SetPiece>();

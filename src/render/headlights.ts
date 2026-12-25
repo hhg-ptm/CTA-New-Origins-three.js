@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BEAMS, mistUniforms } from './mist';
 
 const MOST = 40;
 /** Largo y ancho de la mancha de luz que echan los faros. */
@@ -11,6 +12,19 @@ export interface Lit {
   /** Morro, en metros por delante del centro. */
   readonly nose: number;
   readonly single?: boolean;
+}
+
+const spot = new THREE.Vector3();
+
+/** Elige los coches más cercanos a la vista: sus faros alumbran a la gente, los coches y las paredes de delante. */
+export function shineOn(cars: readonly { root: THREE.Object3D; x: number; z: number; heading: number; bulk: { nose: number } }[], eye: { x: number; z: number }, power: number): void {
+  const near = power > 0.02 ? cars.map((car) => ({ car, far: Math.hypot(car.x - eye.x, car.z - eye.z) })).filter((c) => c.far < 45).sort((a, b) => a.far - b.far).slice(0, BEAMS) : [];
+  mistUniforms.uBeams.value = near.length;
+  near.forEach(({ car }, i) => {
+    spot.set(0, 0.68, car.bulk.nose - 0.1).applyMatrix4(car.root.matrixWorld);
+    mistUniforms.uBeamAt.value[i]!.set(spot.x, spot.y, spot.z, power * 1.5);
+    mistUniforms.uBeamWay.value[i]!.set(Math.sin(car.heading), Math.cos(car.heading));
+  });
 }
 
 /** Luz de los faros en la calzada: una lámina por coche, todas en una sola llamada de dibujo y sin ninguna luz de verdad. */

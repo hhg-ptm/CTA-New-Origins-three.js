@@ -499,21 +499,33 @@ function swaying(material: THREE.MeshStandardMaterial, amount: number): void {
     mist(shader);
     shader.uniforms.uWind = wind;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWind;')
+      .replace('#include <common>', '#include <common>\nuniform float uWind;\nvarying vec3 vOwn;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec3 rootAt = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 #ifdef USE_INSTANCING
 rootAt = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 #endif
+// Cada planta tira un poco a su tono: unas más amarillas, otras más oscuras, y las copas grandes con manchas.
+vec2 dice = fract(sin(vec2(dot(rootAt.xz, vec2(12.9898, 78.233)), dot(rootAt.xz, vec2(39.346, 11.135)))) * 43758.5453);
+// Lo fundido con su trozo no tiene sitio propio: cambia despacio de una mata a la siguiente.
+if (dot(rootAt.xz, rootAt.xz) < 0.01) dice = 0.5 + 0.5 * sin(vec2(transformed.x * 0.8 + transformed.z * 0.3, transformed.z * 0.7 - transformed.x * 0.4));
+float patchy = sin(transformed.x * 1.3 + dice.x * 40.0) * sin(transformed.z * 1.1 + transformed.y * 0.9 + dice.y * 40.0);
+vOwn = mix(vec3(0.86, 0.93, 0.9), vec3(1.16, 1.07, 0.84), dice.x) * (0.9 + 0.2 * dice.y) * (1.0 + 0.07 * patchy);
 float gust = sin(uWind * 1.3 + rootAt.x * 0.35 + rootAt.z * 0.22) * 0.6 + sin(uWind * 2.9 + position.x * 2.3 + position.z * 1.7 + rootAt.x) * 0.4;
 float lever = clamp(uv.y, 0.0, 1.0);
 transformed.x += gust * lever * ${amount.toFixed(3)};
 transformed.z += gust * lever * ${(amount * 0.6).toFixed(3)};`);
     // La normal sale de la copa, no de la cara de la hoja: así medio árbol no queda negro.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
-    );
+    Object.assign(shader.uniforms, { uWet: wetness.uWet });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uWet;\nvarying vec3 vOwn;')
+      // Mojada, la hoja oscurece y brilla un poco.
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vOwn * (1.0 - 0.2 * uWet);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= 1.0 - 0.4 * uWet;')
+      .replace(
+        '#include <normal_fragment_begin>',
+        'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
+      );
   };
 }
 

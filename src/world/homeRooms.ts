@@ -70,7 +70,14 @@ export function buildToilet(g: THREE.Group, mats: Materials): void {
   lathe(g, mats.solid(0xffffff, 0.9), [[0, 0], [0.055, 0], [0.055, 0.1], [0, 0.1]], -0.24, 0.81, 0.12);
 }
 
-/** Lavabo con pie, espejo, repisa y toalla. */
+/** Espejo y repisa del lavabo: cuelgan del tabique y se quitan con él. */
+export function buildMirror(g: THREE.Group, mats: Materials): void {
+  box(g, 0.02, 0.76, 0.56, 0, 1.5, 0, mats.solid(0xa9c0c6, 0.06, 0.55));
+  box(g, 0.1, 0.02, 0.5, 0.04, 1.08, 0, mats.solid(0xdfe6e6, 0.15));
+  for (const [z, color] of [[-0.16, 0xd86f5a], [0.04, 0x6fa7b5], [0.17, 0xe5d9a4]] as const) box(g, 0.05, 0.12, 0.05, 0.04, 1.15, z, mats.solid(color, 0.4));
+}
+
+/** Lavabo con pie y toalla. */
 export function buildWashbasin(g: THREE.Group, mats: Materials, accent: number): void {
   const china = mats.solid(0xf5f3ec, 0.16);
   const metal = mats.solid(0xb9bdbf, 0.22, 0.85);
@@ -79,9 +86,6 @@ export function buildWashbasin(g: THREE.Group, mats: Materials, accent: number):
   box(g, 0.28, 0.01, 0.4, 0.03, 0.848, 0, mats.solid(0xcfd3d0, 0.2));
   box(g, 0.1, 0.03, 0.03, -0.12, 0.95, 0, metal);
   box(g, 0.03, 0.11, 0.03, -0.17, 0.9, 0, metal);
-  box(g, 0.02, 0.76, 0.56, -0.23, 1.5, 0, mats.solid(0xa9c0c6, 0.06, 0.55));
-  box(g, 0.1, 0.02, 0.5, -0.19, 1.08, 0, mats.solid(0xdfe6e6, 0.15));
-  for (const [z, color] of [[-0.16, 0xd86f5a], [0.04, 0x6fa7b5], [0.17, 0xe5d9a4]] as const) box(g, 0.05, 0.12, 0.05, -0.19, 1.15, z, mats.solid(color, 0.4));
   box(g, 0.03, 0.42, 0.24, 0.2, 0.62, 0.0, mats.cloth(accent));
 }
 

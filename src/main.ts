@@ -25,9 +25,10 @@ import { Viewmodel } from './render/viewmodel';
 import { HIT_AT, SHELL_S } from './game/hold';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
+import { rummage, Rummaged, SEARCH_S, STASHES, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
 import { DriftingLeaves, Rain } from './render/rain';
-import { Headlights } from './render/headlights';
+import { Headlights, shineOn } from './render/headlights';
 import { Weather, type Sky } from './game/weather';
 import { installMist, mistUniforms } from './render/mist';
 import { restful, settled } from './render/idle';
@@ -68,7 +69,7 @@ import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
 import type { Aboard } from './game/buses';
-import { BLAST_M, blastHarm, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
+import { BLAST_M, blastHarm, footCollisionWorld, road, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
   Arsenal,
@@ -334,6 +335,7 @@ function applyDaylight(): void {
   uniforms.cover!.value = cloud;
   wetness.uWet.value = weather.wet;
   wetness.uRain.value = weather.rain;
+  road.wet = weather.wet;
   wetness.uPondSky.value.copy(SKY).lerp(cycle.zenith, 0.3 * (1 - cloud));
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith).lerp(SKY, cloud * 0.8);
   (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.sunOffset).normalize();
@@ -2624,6 +2626,7 @@ function interact(): void {
     strikePick();
     return;
   }
+  if (searching) return;
   const px = player.position.x;
   const pz = player.position.z;
   // Quien ya tiene las manos en alto va antes que el coche o el mostrador.
@@ -2634,6 +2637,11 @@ function interact(): void {
   const house = world.lockedAt(px, pz, player.floor);
   if (house) {
     startPicking(house);
+    return;
+  }
+  const stash = stashNear();
+  if (stash) {
+    startSearch(stash);
     return;
   }
   const garage = garageAt(px, pz);
@@ -2673,6 +2681,59 @@ ui.append(lockUi.root);
 let picking: { house: Building; lock: LockPick; age: number; seen: boolean } | null = null;
 /** Con la ganzúa rota hay que preparar otra. */
 let pickReady = 0;
+/** Mueble que se está registrando, y los que ya se vaciaron. */
+let searching: { house: Building; stash: Stash; left: number } | null = null;
+const rummaged = new Rummaged();
+const played = (): number => performance.now() / 1000;
+
+/** Mueble al alcance en la casa en la que está. */
+function stashNear(): { house: Building; stash: Stash } | null {
+  const { x, z } = player.position;
+  const house = player.floor === 0 && !vehicle.occupied ? world.buildingAt(x, z) : null;
+  if (!house) return null;
+  const near = house.stashes
+    .filter((s) => !rummaged.has(house.def.id, s.kind, played()) && Math.hypot(s.x - x, s.z - z) < STASH_REACH)
+    .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+    // Un tabique por medio no deja: la cocina no se registra desde el dormitorio.
+    .find((s) => house.sameRoom({ x, z }, s));
+  return near ? { house, stash: near } : null;
+}
+
+function startSearch(at: { house: Building; stash: Stash }): void {
+  arsenal.holster();
+  syncEquippedWeapon();
+  const { x, z } = player.position;
+  searching = { ...at, left: SEARCH_S };
+  player.workAt = { dx: at.stash.x - x, dz: at.stash.z - z };
+  sound.play('empty', null, { gain: 0.3, rate: 0.6 });
+}
+
+function stopSearch(): void {
+  searching = null;
+  player.workAt = null;
+}
+
+function updateSearch(dt: number): void {
+  if (!searching) return;
+  const { x, z } = player.position;
+  const away = ['forward', 'back', 'left', 'right', 'jump'].some((action) => pressed(action as Action));
+  if (away || downFor >= 0 || vehicle.occupied || sinceHurt < 0.2 || arsenal.equippedId || !world.buildingAt(x, z)) {
+    stopSearch();
+    return;
+  }
+  searching.left -= dt;
+  if (searching.left > 0) return;
+  const { house, stash } = searching;
+  rummaged.mark(house.def.id, stash.kind, played());
+  const { cash, text } = rummage(stash.kind);
+  stopSearch();
+  notify(text, 3000);
+  if (cash <= 0) return;
+  wallet.earn(cash);
+  commit('burglary', x, z, 6);
+  refreshHudNow();
+}
+
 /** Casa ajena en la que está. */
 let intruding: Building | null = null;
 
@@ -2725,6 +2786,7 @@ function updateBreakIn(dt: number): void {
   // Los de dentro se dan cuenta de que hay un extraño.
   if (home && home !== intruding) commit('trespass', x, z, 9);
   intruding = home;
+  updateSearch(dt);
   if (!picking) return;
   const { house, lock } = picking;
   const away = ['forward', 'back', 'left', 'right', 'jump'].some((action) => pressed(action as Action));
@@ -2753,6 +2815,7 @@ function updateBreakIn(dt: number): void {
 function tryAttack(held = false): void {
   if (vehicle.occupied || ride || myBus || player.fallen || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
+  if (searching) stopSearch();
   const aim = aimDirection();
   player.setAim(aim.dx, aim.dz, mouse.right);
   const px = player.position.x;
@@ -3902,6 +3965,7 @@ function step(dt: number, now: number): void {
     car.shine(dt, dusk > 0.05 && (car.occupied || car.kind === 'bus' || traffic.driverOf(car) !== null));
     return car.lit;
   });
+  shineOn(lit, cameraTarget, dusk);
   beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined })), dusk);
   rain.update(dt, cameraTarget, inside ? 0 : weather.rain, SKY);
   if (!is3d() || view.mode === 'third') leaves.update(dt, wind.value, player.position, weather.wet);
@@ -3984,6 +4048,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
     return [key('use', `${alighting ? 'Parada solicitada' : 'Pedir parada'}${next ? `: ${next.name}` : ' al final de la línea'}`)];
   }
   if (picking) return [key('use', 'Fijar el perno', true)];
+  if (searching) return [];
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const list: Prompt[] = [];
   const bus = busAtHand(px, pz);
@@ -3992,6 +4057,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
   else if (world.lockedAt(px, pz, player.floor)) list.push(key('use', 'Forzar la cerradura', true));
+  else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (car) {
