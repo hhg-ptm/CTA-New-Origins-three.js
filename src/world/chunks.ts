@@ -157,7 +157,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const wall of zone.walls) {
     if (!mine(wall.a)) continue;
     addWall(statics, mats, wall);
-    solids.push({ poly: segmentPolygon(wall.a, wall.b, wall.thick), top: Math.max(wall.topA, wall.topB) });
+    solids.push({ poly: segmentPolygon(wall.a, wall.b, wall.thick), top: Math.max(wall.topA, wall.topB), slope: wall });
   }
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
   const lamps = zone.lamps.filter(mine);

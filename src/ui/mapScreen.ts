@@ -68,8 +68,10 @@ export class MapScreen {
   private drag: { x: number; y: number; moved: number } | null = null;
   private over: Place | null = null;
   private dirty = true;
-  /** En movimiento se usa el dibujo hecho; al parar, el fino. */
+  /** En movimiento los rótulos van de copia; al parar se dibujan finos. */
   private moving = false;
+  /** Teselas del plano con las que se dibujó. */
+  private version = 0;
 
   constructor(private readonly city: CityMap, private readonly hooks: MapHooks) {
     const { canvas } = this;
@@ -437,12 +439,13 @@ export class MapScreen {
       this.dropped = calm ? 1 : Math.min(1, this.dropped + dt / 0.35);
       this.dirty = true;
     }
-    const moving = drift > 0.2 || this.drag !== null && this.drag.moved >= 5;
+    const moving = drift > 0.2 || this.progress < 1 || (this.drag !== null && this.drag.moved >= 5);
     if (this.moving && !moving) this.dirty = true;
     this.moving = moving;
     // Quieto no se vuelve a dibujar.
-    if (!this.dirty && before === this.progress) return;
+    if (!this.dirty && before === this.progress && this.version === this.city.version) return;
     this.dirty = false;
+    this.version = this.city.version;
     this.draw();
   }
 
@@ -475,14 +478,13 @@ export class MapScreen {
       this.root.style.clipPath = '';
       this.canvas.style.transform = '';
       this.root.style.setProperty('--lift', '0');
-      if (this.moving) this.city.stamp(ctx, view, width, height, ratio);
-      else this.city.paint(ctx, view, width, height, ratio);
+      this.city.stamp(ctx, view, width, height, ratio);
     }
     const ink = clamp((progress - 0.72) / 0.28, 0, 1);
     const taken: DOMRectReadOnly[] = [];
     const marks = this.city.places.filter((p) => this.shown(p, rest.scale)).map((p, i) => ({ p, at: toScreen(view, p.x, p.z), late: (i % 14) * 0.012 }));
     for (const { at: [x, y] } of marks) taken.push(new DOMRectReadOnly(x - 11, y - 11, 22, 22));
-    this.city.names(ctx, view, width, height, ink, taken);
+    this.city.names(ctx, view, width, height, ink, taken, this.moving);
 
     const { hunt } = this.hooks.now();
     if (hunt) drawHunt(ctx, view, hunt);

@@ -255,6 +255,9 @@ export interface Memory {
   told: number;
   /** Le hizo daño o le robó. */
   wronged: boolean;
+  /** Miedo que le tenía al perderlo de vista, en segundos, y cuándo fue. */
+  fear: number;
+  at: number;
 }
 
 /** Quién es, para quien ya se ha presentado; cada vez se sabe un poco más. */

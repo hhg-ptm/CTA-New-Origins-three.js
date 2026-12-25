@@ -78,7 +78,10 @@ import {
   buyShopWeapon,
   confiscateIllegalWeapons,
   findMeleeTarget,
+  CHEST_M,
   firstWallDistance,
+  GUN_M,
+  shotLine,
   rayCircleT,
   resolveShot,
   sellRegisteredWeapon,
@@ -589,7 +592,7 @@ scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map(
 
 /** El mismo mundo, con las puertas de calle que diga `shut` como obstáculo. */
 function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): CollisionWorld {
-  return { ...base, collide: (x, z, r, floor) => base.collide(x, z, r, floor) || shut(x, z, r, floor) };
+  return { ...base, collide: (x, z, r, floor, y) => base.collide(x, z, r, floor, y) || shut(x, z, r, floor) };
 }
 
 /** Parado estorba a la gente aunque lleve conductor; en marcha, se apartan. */
@@ -811,6 +814,18 @@ function aimDirection(): { dx: number; dz: number } {
   return { dx: player.facingX, dz: player.facingZ };
 }
 
+/** Cota del pecho de quien estuviera en ese punto, visto desde alguien a la cota `y`. */
+const chestAt = (x: number, z: number, floor: number, y: number): number => (floor > 0 ? y : from(y, () => world.groundAt(x, z))) + CHEST_M;
+
+/** Por dónde va la bala: de la boca del arma al pecho de quien esté bajo la mira, o a la chapa señalada. */
+function bulletLine(aim: { dx: number; dz: number }, range: number): (distance: number) => number {
+  const { position: at, floor } = player;
+  const cursor = Math.hypot(aim.dx, aim.dz) || 1;
+  const reach = Math.min(cursor, range);
+  const to = aimedCar ? aimedCar.y : chestAt(at.x + (aim.dx / cursor) * reach, at.z + (aim.dz / cursor) * reach, floor, at.y);
+  return shotLine(at.y + GUN_M, to, reach);
+}
+
 /** Pulso del jugador: la dispersión de la mira es la misma que la del disparo. */
 let steady = 0;
 const sightAt = new THREE.Vector3();
@@ -828,7 +843,7 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
   const cursor = Math.hypot(aim.dx, aim.dz);
   const { position: at, floor } = player;
   // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
-  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, agents: npcs.agents }).pellets[0]!;
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents }).pellets[0]!;
   const spread = gun ? spreadNow(gun, steady) : 0;
   const distance = Math.min(is3d() ? reach : cursor, reach * 1.6);
   // Radio en pantalla de la dispersión a esa distancia.
@@ -1068,7 +1083,8 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
     if (heard <= 3) sound.play(name, shotEnd, { gain: 0.5, delay: 0.02 * heard, reach: 7 });
   };
   for (const pellet of outcome.pellets) {
-    shotEnd.set(pellet.endX, floorUnder(pellet.endX, pellet.endZ, player.position.y + 1) + 1.2, pellet.endZ);
+    const ground = floorUnder(pellet.endX, pellet.endZ, player.position.y + 1);
+    shotEnd.set(pellet.endX, pellet.endY === undefined || pellet.hitAgent ? ground + 1.2 : Math.max(ground + 0.05, pellet.endY), pellet.endZ);
     if (pellet.hitAgent) {
       fx.tracer(muzzleAt, shotEnd);
       fx.blood(shotEnd, pellet.dx, pellet.dz, 0.5);
@@ -1205,13 +1221,13 @@ function takePickup(spawn: PickupSpawn): void {
 
 // ------------------------------------------------------------ testigos y delito
 
-/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa. */
-function clearView(from: NpcAgent, x: number, z: number): boolean {
-  const dx = x - from.x;
-  const dz = z - from.z;
+/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa; un murete, no. */
+function clearView(viewer: NpcAgent, x: number, z: number): boolean {
+  const dx = x - viewer.x;
+  const dz = z - viewer.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
-  return firstWallDistance(from.seat ? world : footWorld, from.x, from.z, dx / dist, dz / dist, dist, from.floor) >= dist - 0.35;
+  return firstWallDistance(viewer.seat ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
 }
 
 /** Lo que lleva encima el jugador y no es suyo: a quién se le ha quitado. */
@@ -1445,10 +1461,11 @@ const suspect: Suspect = { x: 0, z: 0, floor: 0, speed: 0, armed: false, inCar: 
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   // Desde dentro del coche, el propio coche no tapa.
   sees: (from, to) => clearView(from, to.x, to.z),
-  open(from, to) {
-    const [dx, dz] = [to.x - from.x, to.z - from.z];
+  open(a, b) {
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
     const dist = Math.hypot(dx, dz);
-    return dist < 0.4 || firstWallDistance(footWorld, from.x, from.z, dx / dist, dz / dist, dist, 0) >= dist - 0.35;
+    const { y } = player.position;
+    return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y), dist)) >= dist - 0.35;
   },
   tackle,
   resist(officer) {
@@ -1525,7 +1542,8 @@ function policeShot(officer: NpcAgent): boolean {
   const rx = Math.sin(angle);
   const rz = Math.cos(angle);
   const range = 20;
-  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor);
+  const height = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : CHEST_M), dist);
+  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height);
   const body = rayCircleT(officer.x, officer.z, rx, rz, player.position.x, player.position.z, vehicle.occupied ? 1 : 0.27);
   const hit = body !== null && body < wall;
   const reach = hit ? body : wall;
@@ -1536,7 +1554,7 @@ function policeShot(officer: NpcAgent): boolean {
   if (npcView.gunPoint(officer.id, 'eject', shotEnd)) fx.casing(shotEnd, rx, rz, false);
   if (!hit) {
     showShot({
-      pellets: [{ angle: 0, dx: rx, dz: rz, endX: officer.x + rx * reach, endZ: officer.z + rz * reach, hitAgent: null, hitWall: wall < range, distance: reach }],
+      pellets: [{ angle: 0, dx: rx, dz: rz, endX: officer.x + rx * reach, endZ: officer.z + rz * reach, endY: height(reach), hitAgent: null, hitWall: wall < range, distance: reach }],
       damageByAgent: new Map(), hitCount: 0,
     });
     return true;
@@ -1877,7 +1895,7 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
       count += 1;
       continue;
     }
-    if (firstWallDistance(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor) >= dist - 0.3) count += 1;
+    if (firstWallDistance(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M, dist)) >= dist - 0.3) count += 1;
   }
   return count;
 }
@@ -2689,6 +2707,7 @@ function tryAttack(held = false): void {
     damage: weapon.damage,
     floor,
     world: footWorld,
+    height: bulletLine(aim, weapon.range),
     agents: npcs.agents,
   });
   const dirX = aim.dx / length;
@@ -2710,7 +2729,7 @@ function tryAttack(held = false): void {
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   commit('gunfire', px, pz, 22, true);
   if (hits > 0) reportAssault(victim, px, pz);
-  crowd.gunshot(px, pz);
+  crowd.gunshot(px, pz, true);
   traffic.alarm(px, pz);
   refreshHudNow();
 }

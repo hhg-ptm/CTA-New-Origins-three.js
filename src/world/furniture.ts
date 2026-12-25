@@ -87,6 +87,7 @@ export function furnishFloor(
         node.receiveShadow = true;
       }
     });
+    if (solid) rect.top = new THREE.Box3().setFromObject(itemGroup).max.y - baseY;
     group.add(itemGroup);
     return true;
   };

@@ -286,6 +286,12 @@ const TILL_S = 4;
 const TILL_REACH = 3.4;
 const TILL_CASH = [150, 210, 330] as const;
 const FLEE_SPEED = 4.3;
+/** Mientras el jugador esté a la vista y a menos de esto, el miedo que se le tiene no se pasa. */
+const DREAD_M = 22;
+/** Con más miedo que este, al volver a verlo se echa a correr; con menos, se aparta. */
+const DREAD_S = 45;
+/** Lo que corre antes de sentirse a salvo de quien le asustó. */
+const SAFE_M = 17;
 const HEAR_SHOT = 26;
 const CALL_S = 4.5;
 const TALK_LINE_S = 2.6;
@@ -673,6 +679,9 @@ export class Crowd {
     return best || this.stranger();
   }
 
+  /** Segundos de partida, para saber cuánto hace de cada recuerdo. */
+  private clock = 0;
+
   /** Se va de la calle: guarda lo que ha vivido con el jugador por si vuelve. */
   private remember(m: Mind): void {
     const { who } = m.self;
@@ -680,12 +689,12 @@ export class Crowd {
     if (m.health <= 0 || !m.self.alive) {
       this.gone.add(who);
       this.memories.delete(who);
-    } else if (m.rapport > 0 || m.grudge > 0.3 || m.wronged || m.met) this.memories.set(who, { rapport: m.rapport, met: m.met, grudge: m.grudge, told: m.told, wronged: m.wronged });
+    } else if (m.rapport > 0 || m.grudge > 0.3 || m.wronged || m.met || m.fear > 0) this.memories.set(who, { rapport: m.rapport, met: m.met, grudge: m.grudge, told: m.told, wronged: m.wronged, fear: m.fear, at: this.clock });
   }
 
   private memoryOf(who: number): Pick<Mind, 'rapport' | 'met' | 'grudge' | 'told' | 'wronged' | 'fear'> {
     const old = this.memories.get(who);
-    return { rapport: old?.rapport ?? 0, met: old?.met ?? false, grudge: old?.grudge ?? 0, told: old?.told ?? 0, wronged: old?.wronged ?? false, fear: old?.wronged ? 25 : 0 };
+    return { rapport: old?.rapport ?? 0, met: old?.met ?? false, grudge: old?.grudge ?? 0, told: old?.told ?? 0, wronged: old?.wronged ?? false, fear: old ? Math.max(old.wronged ? DREAD_S : 0, old.fear - (this.clock - old.at)) : 0 };
   }
 
   /** Lo que une a dos de la calle. */
@@ -755,6 +764,7 @@ export class Crowd {
     kept.rapport += 2;
     kept.grudge = 0;
     kept.wronged = false;
+    kept.fear = 0;
   }
 
   /** Nombre de alguien que ya se ha presentado. */
@@ -868,13 +878,14 @@ export class Crowd {
     return seen.length;
   }
 
-  /** Un disparo se oye aunque no se vea. */
-  gunshot(x: number, z: number): void {
+  /** Un disparo se oye aunque no se vea. Si es `mine`, del jugador, quien lo ve disparar se queda con su cara. */
+  gunshot(x: number, z: number, mine = false): void {
     this.calm = 0;
     this.hearsay('Ha habido tiros aquí al lado.');
     for (const m of this.near(x, z, HEAR_SHOT)) {
       const dist = gap(m.self, { x, z });
       this.threat(m, x, z);
+      if (mine && (dist < 8 || this.hooks.sees(m.self, x, z))) m.fear = Math.max(m.fear, 150);
       if (m.act === 'cower' || m.act === 'fight') continue;
       const steady = m.act === 'flee';
       if (dist < 9 && m.traits.brave < 0.4 && !steady && this.rnd() < 0.7) this.start(m, 'cower', 4 + this.rnd() * 4);
@@ -1673,6 +1684,7 @@ export class Crowd {
     if (dt <= 0) return;
     this.hour = p.hour;
     this.calm += dt;
+    this.clock += dt;
     this.searches = 1;
     if (this.playerSay && (this.playerSay.left -= dt) <= 0) this.playerSay = undefined;
     this.talks = this.talks.filter((t) => this.keepTalking(t, dt));
@@ -1766,7 +1778,6 @@ export class Crowd {
     m.chatRest -= dt;
     if (a.car) m.carIdle += dt;
     m.humor += (NATURES[m.life.nature].humor - m.humor) * Math.min(1, dt / 90);
-    m.fear = Math.max(0, m.fear - dt);
     m.grudge = Math.max(0, m.grudge - dt * 0.012);
     m.sense -= dt;
     if (a.say && (a.say.left -= dt) <= 0) a.say = undefined;
@@ -1784,6 +1795,8 @@ export class Crowd {
       m.sees = dist < 26 && this.hooks.sees(a, p.x, p.z);
       this.notice(m, p, dist);
     }
+    // El miedo solo afloja cuando lo pierde de vista.
+    if (!m.sees || dist > DREAD_M) m.fear = Math.max(0, m.fear - dt);
     this.feel(m, p, dist);
     // Con el coche mucho rato parado, deja la charla o el banco y se va a por él.
     if (a.car && m.carIdle > CAR_PATIENCE && ROUTINE.has(m.act) && m.act !== 'scene' && m.act !== 'board' && m.act !== 'care' && this.garage?.usable(a.car) && gap(a.car, a) < 60) this.start(m, 'board', 60);
@@ -1928,6 +1941,14 @@ export class Crowd {
       this.start(m, 'pursue', 7);
       return;
     }
+    if (m.fear > DREAD_S && dist < 14 && m.act !== 'confront' && m.act !== 'help' && (dist < 7 || (m.act !== 'film' && m.act !== 'watch'))) {
+      // Sabe de lo que es capaz: no espera a ver qué quiere.
+      this.threat(m, p.x, p.z);
+      if (p.weapon === 'gun' && !p.inCar && dist < 10) this.witness('brandish', p.x, p.z, 10);
+      this.say(m, 'recognise');
+      this.start(m, 'flee', 7);
+      return;
+    }
     if (p.weapon !== 'none' && dist < (p.weapon === 'gun' ? 10 : 5) && !p.inCar) {
       if (m.act === 'confront' || m.act === 'avoid' || m.act === 'film') return;
       this.threat(m, p.x, p.z);
@@ -1943,7 +1964,7 @@ export class Crowd {
       if (p.weapon === 'gun') this.witness('brandish', p.x, p.z, 10);
       return;
     }
-    if (m.fear > 0 && dist < 9 && m.act !== 'avoid') {
+    if ((m.fear > 0 || (m.wronged && ROUTINE.has(m.act) && dist < 6)) && dist < 9 && m.act !== 'avoid' && m.act !== 'confront') {
       this.threat(m, p.x, p.z);
       this.say(m, 'recognise');
       this.start(m, 'avoid', 6);
@@ -2169,10 +2190,16 @@ export class Crowd {
         if (m.left <= 0) this.start(m, 'flee', 8);
         return;
       case 'flee':
-        // Si lo persiguen, cambia de rumbo.
-        if (m.sees && dist < 6 && (here.x !== p.x || here.z !== p.z)) {
+        // Si lo persiguen, cambia de rumbo y no para hasta dejarlo atrás.
+        if ((m.sees || dist < 5) && dist < (m.fear > 0 ? SAFE_M : 6)) {
           this.threat(m, p.x, p.z);
           if (m.target && gap(p, m.target) < gap(a, m.target)) m.target = null;
+          if (m.fear > 0) m.left = Math.max(m.left, 2.5);
+          // Acorralado: ni un paso más.
+          if (m.fear > 0 && m.age > 2 && m.pace < 0.4 && dist < 2.2) {
+            this.start(m, 'cower', 3);
+            return;
+          }
         }
         if (!m.target || m.walker.lost) m.target = this.refuge(m);
         if (this.walk(m, m.target, FLEE_SPEED * (0.9 + m.traits.brave * 0.15), dt)) {
@@ -2183,6 +2210,7 @@ export class Crowd {
             return;
           }
           m.left = Math.min(m.left, 0.3);
+          m.target = null;
         }
         if (m.age % 4 < 0.9) a.look = here;
         if (m.mustCall && m.age > 2.5 && gap(a, here) > 12) this.start(m, 'call', CALL_S);
@@ -2599,7 +2627,7 @@ export class Crowd {
     a.gesture = 'call';
     a.look = m.sees ? { x: p.x, z: p.z } : undefined;
     // Si el jugador se le echa encima, cuelga y corre.
-    if (m.sees && dist < 5) {
+    if (m.sees && dist < (m.fear > 0 ? 9 : 5)) {
       this.threat(m, p.x, p.z);
       this.start(m, 'flee', 7);
       return;

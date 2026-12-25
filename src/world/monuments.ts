@@ -542,7 +542,7 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
       const [c, n] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
       return [{ poly: ring(def, base, 8), top: y + 1.6 }, { poly: rectPolygon(def.x + n * (base + 0.9), def.z + c * (base + 0.9), 2.5, 2.6, def.angle), top: y + 1.5 }];
     }
-    case 'luminosa': return [{ poly: ring(def, def.r), top: y + 1.7 }];
+    case 'luminosa': return [{ poly: ring(def, def.r), top: y + 0.4 }, { poly: ring(def, def.r * 0.52 + 0.1), top: y + 1.75 }];
     default: return [{ poly: ring(def, def.r * 0.76 + 0.16), top: y + 0.8 }];
   }
 }
