@@ -178,6 +178,11 @@ describe('Vehicle', () => {
     for (let i = 0; i < 600; i += 1) if (engine.burn(1 / 60)) blasts += 1;
     expect(blasts).toBe(1);
     expect(engine.wrecked).toBe(true);
+    // Los restos no se mueven ni pisando a fondo.
+    const rest = { x: engine.x, z: engine.z };
+    engine.speed = 6;
+    for (let i = 0; i < 60; i += 1) engine.update(1 / 60, { throttle: 1, steer: 0.5, boost: true, brake: false }, flat);
+    expect({ x: engine.x, z: engine.z }).toEqual(rest);
     engine.renew({ x: 1, z: 2, heading: 0 });
     expect(engine.health).toBe(100);
     expect(engine.enter(1, 2)).toBe(true);

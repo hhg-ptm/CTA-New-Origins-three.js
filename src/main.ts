@@ -64,7 +64,7 @@ import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
 import type { Aboard } from './game/buses';
-import { BLAST_M, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
+import { BLAST_M, blastHarm, footCollisionWorld, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
   Arsenal,
@@ -376,6 +376,8 @@ interface Care {
   shot: boolean;
   /** Ya lo ha robado: volver a subirse no es otro delito. */
   stolen: boolean;
+  /** Ya se ha avisado al que conduce de que arde. */
+  warned?: boolean;
 }
 const cares = new Map<Vehicle, Care>();
 function careOf(car: Vehicle): Care {
@@ -991,6 +993,11 @@ function updateCarState(car: Vehicle, dt: number): void {
     if (own && care.wreck > 40 && Math.hypot(player.position.x - car.x, player.position.z - car.z) > 26) newCar(own);
     return;
   }
+  if (car.fuse < 0) care.warned = false;
+  else if (!care.warned && car === vehicle && car.occupied) {
+    care.warned = true;
+    notify('¡El coche arde! Sal antes de que explote.', 3500);
+  }
   if (car.fuse >= 0) {
     if (care.smoke <= 0) {
       care.smoke = 0.045;
@@ -1023,19 +1030,32 @@ function explodeCar(car: Vehicle): void {
     const far = Math.hypot(a.x - car.x, a.z - car.z);
     if (!a.active || !a.alive || a.floor !== 0 || far > BLAST_M) continue;
     const push = 9 * (1 - far / BLAST_M) + 2;
-    npcs.runOver(a, 130 * (1 - far / BLAST_M), ((a.x - car.x) / (far || 1)) * push, ((a.z - car.z) / (far || 1)) * push);
+    npcs.runOver(a, blastHarm(far), ((a.x - car.x) / (far || 1)) * push, ((a.z - car.z) / (far || 1)) * push);
   }
   const dx = player.position.x - car.x;
   const dz = player.position.z - car.z;
   const far = Math.hypot(dx, dz);
-  if (inside) hurtPlayer(MAX_HEALTH, 0, 1);
-  else if (far < BLAST_M && player.floor === 0) hurtPlayer(120 * (1 - far / BLAST_M), dx / (far || 1), dz / (far || 1));
+  if (inside) {
+    // Sale despedido por la puerta aunque sea invencible: en los restos no se queda nadie.
+    car.occupied = false;
+    const at = car.doorway(footWorld) ?? car;
+    const [ox, oz] = [at.x - car.x, at.z - car.z];
+    const away = Math.hypot(ox, oz) || 1;
+    player.reset(at.x, at.z, world.groundAt(at.x, at.z));
+    hurtPlayer(MAX_HEALTH, ox / away, oz / away);
+    player.knock(ox / away, oz / away, 8);
+    sound.play('fall', null, { gain: 0.7, delay: 0.42 });
+  } else if (far < BLAST_M && player.floor === 0 && !myBus && !creative.flying) {
+    cancelRide();
+    hurtPlayer(blastHarm(far), dx / (far || 1), dz / (far || 1));
+    if (!vehicle.occupied) player.knock(dx / (far || 1), dz / (far || 1), 3 + 6 * (1 - far / BLAST_M));
+  } else if (myBus && far < BLAST_M) hurtPlayer(blastHarm(far), 0, 1);
   crowd.gunshot(car.x, car.z);
   crowd.carHarmed(car, 'burnt', presence);
   traffic.alarm(car.x, car.z);
   for (const other of fleet) {
     const gap = Math.hypot(other.x - car.x, other.z - car.z);
-    if (other !== car && gap < BLAST_M) other.hurt(70 * (1 - gap / BLAST_M) + 15);
+    if (other !== car && gap < BLAST_M) other.hurt(130 * (1 - gap / BLAST_M) + 15);
   }
   if (care.shot) commit(crew.length === 0 ? 'vandalism' : isPolice(car.kind) ? 'police_assault' : 'assault', car.x, car.z, 26, true);
   care.shot = false;
@@ -4041,6 +4061,8 @@ interface CtaApi {
   traffic(on: boolean): void;
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
+  /** Le quita salud al coche del jugador: con 999 empieza a arder. */
+  harm(amount: number): void;
   /** Deja ahí, como propio, uno de los que hay en venta. */
   give(id: string, x: number, z: number, headingDeg: number): void;
   /** Volumen de salida y cuántas veces ha sonado cada cosa. */
@@ -4213,6 +4235,7 @@ const api: CtaApi = {
     vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
     vehicle.settle(world);
   },
+  harm(amount) { vehicle.hurt(amount); },
   give(id, x, z, headingDeg) {
     const sale = CARS_ON_SALE.find((s) => s.id === id);
     if (sale) deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
