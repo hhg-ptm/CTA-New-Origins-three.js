@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightLettering } from './lettering';
 import { lightBoards } from './localSigns';
 
 /**
@@ -369,4 +370,5 @@ export function signPanel(kind: SignKind, spot: ArtSpot, w: number, h: number): 
 export function lightSigns(night: number): void {
   for (const material of sheets.values()) material.emissiveIntensity = night * 0.6;
   lightBoards(night);
+  lightLettering(night);
 }

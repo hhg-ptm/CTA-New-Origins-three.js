@@ -77,6 +77,9 @@ export interface ZoneDef {
   canopies?: readonly CanopyDef[];
   /** Trazos de separación de carriles: x, z y rumbo. */
   marks?: readonly (readonly [number, number, number])[];
+  /** Placas con el nombre de las calles, y tótems del campus. */
+  plates?: readonly PlateDef[];
+  totems?: readonly TotemDef[];
   monuments?: readonly MonumentDef[];
   bullring?: BullringDef;
   /** Lo que solo sirve para el mapa del jugador. */
@@ -293,10 +296,23 @@ export interface LocalDef {
 }
 
 /** Edificio universitario con fachada propia. */
+/** Poste con placas de calle: sitio y, a pares, el nombre de cada calle y su rumbo. */
+export type PlateDef = readonly [x: number, z: number, one: string, turnOne: number, two: string, turnTwo: number];
+
+/** Tótem con el número y el nombre de un edificio del campus. */
+export interface TotemDef extends Vec2 {
+  angle: number;
+  number: string;
+  name: string;
+}
+
 export interface FacultyDef {
-  look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos';
+  look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos'
+    | 'congresos' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon';
   /** Rótulo de letras sobre el muro, junto a `sign`; `wide`, su largo. */
   name?: string;
+  /** Segunda línea del rótulo, más pequeña. */
+  under?: string;
   sign?: Vec2;
   wide?: number;
   /** Entrada principal: va en el lado más cercano. */
@@ -323,6 +339,8 @@ export interface FlatsDef {
   feet?: readonly number[];
   /** Tejado de teja, visto en la ortofoto: 1, vieja; 2, corriente; 3, nueva. Sin él, azotea. */
   clay?: 1 | 2 | 3;
+  /** Color de la azotea en la ortofoto, según `FLAT_ROOFS`. */
+  top?: number;
   /** En calle comercial: bajos con escaparate. */
   trade?: boolean;
   /** Negocios con rótulo propio, en su sitio real. */

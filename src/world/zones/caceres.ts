@@ -1,6 +1,6 @@
 import { planOf } from '../shops';
 import { FACULTY } from '../faculties';
-import { facultyOf } from './caceres-campus';
+import { beforeDoor, facultyOf, TOTEMS } from './caceres-campus';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { cornersOf } from './caceres-rincones';
@@ -46,7 +46,7 @@ interface Source {
   stripes: [number, number, number, number][];
   courts: NonNullable<ZoneDef['courts']>;
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
-  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
+  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; top?: number; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
@@ -57,6 +57,7 @@ interface Source {
   signals: Vec2[];
   buses: BusNetwork;
   marks: [number, number, number][];
+  plates: [number, number, string, number, string, number][];
   trees: [kind: number, x: number, z: number, size: number][];
   benches: ZoneDef['benches'];
   /** Clase, según el orden de `SHRUBS`, x, z y tamaño. */
@@ -119,8 +120,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay, faculty = facultyOf(poly) }) => ({
-  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
+  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -290,7 +291,7 @@ export const CACERES: ZoneDef = {
   walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
   lamps: data.lamps.filter((l) => !onMarch(l)),
   benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t)),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t)),
   shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
@@ -338,6 +339,8 @@ export const CACERES: ZoneDef = {
   buses: data.buses,
   zebras: data.zebras,
   marks: data.marks,
+  plates: data.plates,
+  totems: TOTEMS,
   monuments,
   bullring: data.bullring,
   chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },

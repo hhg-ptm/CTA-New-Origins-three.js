@@ -10,6 +10,7 @@ import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
 import { addSetPiece, partsOf, SetPiece } from './setPieces';
 import { addWorks, worksSolids } from './streetworks';
 import { addLamp } from './lamps';
+import { addPlatePost, addTotem, plateSolids, totemSolids } from './plates';
 import { Garden } from './garden';
 import { portalsOf } from './portals';
 import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
@@ -164,6 +165,17 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const lamp of lamps) addLamp(statics, mats, lamp, terrain.heightAt(lamp.x, lamp.z));
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
+  for (const p of zone.plates ?? []) {
+    if (!mine({ x: p[0], z: p[1] })) continue;
+    const y = terrain.heightAt(p[0], p[1]);
+    addPlatePost(statics, mats, p, y);
+    solids.push(plateSolids(p, y));
+  }
+  for (const t of (zone.totems ?? []).filter(mine)) {
+    const y = terrain.heightAt(t.x, t.z);
+    addTotem(statics, mats, t, y);
+    solids.push(totemSolids(t, y));
+  }
   for (const g of zone.gatherings.filter(mine)) {
     const y = terrain.heightAt(g.x, g.z);
     addGathering(statics, mats, g, y);

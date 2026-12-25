@@ -6,7 +6,7 @@ import type { Materials } from '../render/materials';
 import { edgeFrame } from './flats';
 import { climber, ivySheet } from './garden';
 import { Quads } from './quads';
-import { arcadeBoard, dressLocal, hang, insideOf, lookOf, overLocal, shine, spansOf } from './locals';
+import { arcadeBoard, dressLocal, hang, insideOf, lookFor, overLocal, shine, spansOf } from './locals';
 import { tradeAt } from './trades';
 import type { WindowKind } from '../render/windows';
 import { above, doorway, footing, plinth, type Footing, type Ground } from './slope';
@@ -517,8 +517,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       opening(quads, skin, c, shop ? 1.05 : 0.75, floor + (shop ? 0.4 : 0.03), base + 2.5, 0.16, shop ? insideOf(tradeAt(def.id, edge, k).kind) : skin.door, seed);
       if (shop) {
         const { kind, name } = tradeAt(def.id, edge, k);
-        quads.box(mats.solid(lookOf(kind).board, 0.6), c - 1.2, c + 1.2, base + 2.62, base + 3.05, 0.1);
-        hang(body, inner, name, lookOf(kind), c, base + 2.835, 2.4, 0.4, 0.105);
+        quads.box(mats.solid(lookFor(kind, name).board, 0.6), c - 1.2, c + 1.2, base + 2.62, base + 3.05, 0.1);
+        hang(body, inner, name, lookFor(kind, name), c, base + 2.835, 2.4, 0.4, 0.105);
         shine(quads, mats, inner, street, c - 1.05, c + 1.05, insideOf(kind), seed);
         quads.box(skin.frame, c - 0.03, c + 0.03, floor + 0.4, base + 2.5, 0.06);
       }
@@ -788,14 +788,14 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           const top = sill + lift;
           // Comercio de toda la vida: escaparate de madera y rótulo.
           const trade = tradeAt(def.id, i, k);
-          const board = mats.solid(lookOf(trade.kind).board, 0.6);
+          const board = mats.solid(lookFor(trade.kind, trade.name).board, 0.6);
           rnd();
           const seed = skin.life();
           opening(quads, skin, c, room, sill + 0.42, top + 2.45, 0.12, insideOf(trade.kind), seed);
           quads.box(skin.frame, c - 0.04, c + 0.04, sill + 0.42, top + 2.45, 0.07);
           quads.box(board, c - room - 0.12, c + room + 0.12, top + 2.55, base + 3.02, 0.14);
           rnd();
-          hang(body, frame, trade.name, lookOf(trade.kind), c, (top + 2.55 + base + 3.02) / 2, room * 2 + 0.2, Math.min(0.42, Math.max(0.2, base + 0.47 - top)), 0.145);
+          hang(body, frame, trade.name, lookFor(trade.kind, trade.name), c, (top + 2.55 + base + 3.02) / 2, room * 2 + 0.2, Math.min(0.42, Math.max(0.2, base + 0.47 - top)), 0.145);
           shine(quads, mats, frame, street, c - room, c + room, insideOf(trade.kind), seed);
           if (rnd() < 0.25) quads.box(mats.cloth(pick([0x2f6f5c, 0x7b2d2a, 0xd3c08a])), c - room, c + room, top + 2.4, top + 2.55, 0.9);
           continue;

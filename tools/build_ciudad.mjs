@@ -396,7 +396,7 @@ const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, 
   courts.push({ ...track, poly });
   }
 }
-const pools = flatOnes.filter(({ w }) => w.tags.leisure === 'swimming_pool' || ((w.tags.natural === 'water' || w.tags.amenity === 'fountain') && (w.line[0].x < -224 || fresh(w.line[0]))))
+const pools = flatOnes.filter(({ w }) => !REPASO.ARENA.some((poly) => inside(middleOf(w.line), poly))).filter(({ w }) => w.tags.leisure === 'swimming_pool' || ((w.tags.natural === 'water' || w.tags.amenity === 'fountain') && (w.line[0].x < -224 || fresh(w.line[0]))))
   .map(({ w, poly }) => ({ kind: w.tags.leisure ? 'piscina' : Math.abs(signedArea(poly)) > 330 ? 'estanque' : 'fuente', poly: simplifyRing(poly, 0.12) }))
   .filter((p) => Math.abs(signedArea(p.poly)) > 9);
 for (const { was, ...own } of [...CALCO.COURTS, ...PONIENTE.COURTS, ...BRAZOS.COURTS]) {
@@ -2497,6 +2497,91 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
   console.log('jardines vistos en la foto:', count, Math.round(m2), 'm2; parques que eran losa:', lots.length);
 }
 {
+  // Segunda mirada, por toda la ciudad: jardines algo secos, olivares y solares que se quedaban en losa. Lo pavimentado
+  // es liso; la tierra es parda y rugosa; y el verde apagado se ve comparando con lo que lo rodea, no a solas.
+  const { w, h } = LAWN;
+  const NOTHING = 0, FLOOR = 1, HOUSE = 2;
+  const what = new Uint8Array(w * h);
+  const stamp = (poly, value) => {
+    const b = box(poly);
+    for (let j = Math.max(0, Math.ceil(b.z0 - TERRAIN.z0 - 0.5)); j < Math.min(h, b.z1 - TERRAIN.z0 + 0.5); j += 1) {
+      const z = TERRAIN.z0 + j + 0.5;
+      const cuts = [];
+      poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length]; if (p.z > z !== q.z > z) cuts.push(p.x + ((z - p.z) * (q.x - p.x)) / (q.z - p.z)); });
+      cuts.sort((m, n) => m - n);
+      for (let k = 0; k + 1 < cuts.length; k += 2) for (let i = Math.max(0, Math.ceil(cuts[k] - TERRAIN.x0 - 0.5)); i < Math.min(w, cuts[k + 1] - TERRAIN.x0 - 0.5); i += 1) what[j * w + i] = value;
+    }
+  };
+  for (const s of surfaces) stamp(s.poly, s.kind === 'paving' || s.kind === 'slabs' ? FLOOR : NOTHING);
+  for (const poly of [...esplanades, ...REPASO.LOSA, ...REPASO.ARENA]) stamp(poly, NOTHING);
+  // Los nichos del cementerio llevan tejadillo pardo y no constan como edificio.
+  for (const poly of ways.filter((o) => closed(o) && o.tags.landuse === 'cemetery')) stamp(poly.line.slice(0, -1), NOTHING);
+  for (const b of blocks) stamp(b.poly, HOUSE);
+  // Solo cerca de donde hay suelo que mirar se lee la foto.
+  const [light, warm, leafy] = [new Uint16Array(w * h), new Int16Array(w * h), new Int16Array(w * h)];
+  for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) {
+    const c = j * w + i;
+    if (what[c] === HOUSE || (what[c] !== FLOOR && ![-2, 2, -2 * w, 2 * w].some((o) => what[c + o] === FLOOR)) || !within({ x: TERRAIN.x0 + i, z: TERRAIN.z0 + j }, TERRAIN)) continue;
+    let [red, green, blue] = [0, 0, 0];
+    for (const v of [0.25, 0.75]) for (const u of [0.25, 0.75]) { const p = photo({ x: TERRAIN.x0 + i + u, z: TERRAIN.z0 + j + v }); red += p[0]; green += p[1]; blue += p[2]; }
+    light[c] = (red + green + blue) / 4;
+    warm[c] = (red - blue) / 4;
+    leafy[c] = green - (red + blue) / 2;
+  }
+  const trailsNear = gridOf(trails, (s) => [s[0], s[1]], 4);
+  const seen = new Uint8Array(w * h);
+  for (let j = 3; j < h - 3; j += 1) for (let i = 3; i < w - 3; i += 1) {
+    const c = j * w + i;
+    if (what[c] !== FLOOR || !light[c]) continue;
+    let [n, sum, squares, hot, leaf] = [0, 0, 0, 0, 0];
+    for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) { const d = c + v * w + u; if (!light[d]) continue; n += 1; sum += light[d]; squares += light[d] ** 2; hot += warm[d]; leaf += leafy[d]; }
+    if (n < 9) continue;
+    const mean = sum / n;
+    const rough = Math.sqrt(Math.max(0, squares / n - mean * mean));
+    const kind = leaf / n > 4 ? 1 : hot / n > mean * 0.055 && hot / n < mean * 0.15 && mean > 230 && mean < 620 && rough > 11 ? 2 : 0;
+    if (!kind) continue;
+    const p = { x: TERRAIN.x0 + i + 0.5, z: TERRAIN.z0 + j + 0.5 };
+    if (onRoad(p, 2.2) || onLeisure(p, 1.2) || onStairs(p, 1) || onCrossing(p) || (kind === 1 ? wallNear(p, 1.2) : wallNear(p, 0.8)) || trailsNear(p).some(([a, b, half]) => toSegment(p, a, b).d < half)) continue;
+    seen[c] = kind;
+  }
+  // Fuera lo estrecho: una copa o una jardinera sobre la acera no hacen un jardín.
+  const DISC = [];
+  for (let v = -2; v <= 2; v += 1) for (let u = -2; u <= 2; u += 1) if (u * u + v * v <= 5) DISC.push(v * w + u);
+  const wideOpen = new Uint8Array(w * h);
+  for (let c = 3 * w; c < w * h - 3 * w; c += 1) if (seen[c] && DISC.every((o) => seen[c + o])) for (const o of DISC) wideOpen[c + o] = 1;
+  let count = 0;
+  const m2 = { soil: 0, field: 0 };
+  for (const [value, ground] of [[2, 'field'], [1, 'soil']]) {
+    const field = new Float32Array(w * h);
+    for (let c = 4 * w; c < w * h - 4 * w; c += 1) {
+      if (!wideOpen[c]) continue;
+      // Manda lo que más hay alrededor; la tierra pasa además por debajo del verde.
+      let [green, brown] = [0, 0];
+      for (let v = -3; v <= 3; v += 1) for (let u = -3; u <= 3; u += 1) { const k = seen[c + v * w + u]; if (k === 1) green += 1; else if (k === 2) brown += 1; }
+      field[c] = value === 1 ? (green >= brown ? 1 : 0) : brown > 0 ? 1 : 0;
+    }
+    const rings = contours(soften(field, w, h, 1, 2), w, h, (i) => TERRAIN.x0 + i + 0.5, (j) => TERRAIN.z0 + j + 0.5).map((ring) => ({ ring, area: signedArea(ring) }));
+    const sign = Math.sign(rings.reduce((m, o) => (Math.abs(o.area) > Math.abs(m.area) ? o : m)).area);
+    const holes = rings.filter((o) => Math.sign(o.area) !== sign && Math.abs(o.area) > 8);
+    const holesNear = gridOf(holes, (o) => [o.ring[0]], 0, 64);
+    for (const { ring, area } of rings.filter((o) => Math.sign(o.area) === sign && Math.abs(o.area) > (value === 1 ? 45 : 90))) {
+      const poly = simplifyRing(ring, 0.25);
+      if (poly.length < 4) continue;
+      const b = box(ring);
+      const all = [...poly];
+      const own = new Set();
+      for (let z = b.z0; z <= b.z1 + 64; z += 64) for (let x = b.x0; x <= b.x1 + 64; x += 64) for (const o of holesNear({ x, z })) own.add(o);
+      for (const hole of [...own].filter((o) => inside(o.ring[0], ring))) { const inner = simplifyRing(hole.ring, 0.25); if (inner.length > 3) all.push(...(all.length === poly.length ? [poly[0]] : []), ...inner, inner[0], poly[0]); }
+      if (value === 1) greens.push({ id: 920000 + count, poly: all, seen: true });
+      paint(ground, all);
+      m2[ground] += Math.abs(area);
+      count += 1;
+    }
+  }
+  greensNear = gridOf(greens, (g) => g.poly);
+  console.log('segunda mirada:', count, 'recintos;', Math.round(m2.soil), 'm2 de jardín y', Math.round(m2.field), 'm2 de tierra');
+}
+{
   // Medianas de las calles de dos calzadas: en la foto son seto, tierra o acera. La acera ya está puesta.
   const segs = roads.filter((w) => w.tags.oneway === 'yes' && !DECKED.has(w.id)).flatMap((w) => w.line.slice(1).map((b, i) => ({ w, a: w.line[i], b })));
   const segsNear = gridOf(segs, (s) => [s.a, s.b], 6);
@@ -2909,6 +2994,9 @@ function fillPoly(poly, put, any = false) {
   }
 }
 for (const poly of CALCO.PAVEMENTS) paint('paving', poly);
+// Plazas de solado rojizo o arenoso, que por el color pasaban por tierra.
+for (const poly of REPASO.LOSA) paint('slabs', poly);
+for (const poly of REPASO.ARENA) paint('sand', poly);
 const GROUNDS = [...new Set(surfaces.map((s) => s.kind))];
 lap('muebles y árboles');
 const floorAt = new Uint8Array(wide * deep);
@@ -3366,6 +3454,8 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
   const before = [lamps.length, trees.length, benches.length];
   for (const list of [lamps, trees, benches]) for (let i = list.length - 1; i >= 0; i -= 1) if (list === trees && inside(list[i], HONDO.SLAB) || onTarNow(list[i]) && !(list === trees && inIslet(list[i]))) list.splice(i, 1);
   for (const [x, z] of CALCO.TREES) trees.push({ id: 100000 + trees.length + 5000, kind: 'plane', ...pack({ x, z }), size: 1 });
+  for (const t of trees) if (REPASO.ARENA.some((poly) => inside(t, poly))) t.kind = 'cypress';
+  for (const [x, z] of REPASO.CIPRESES) if (trees.every((t) => dist(t, { x, z }) > 1.5)) trees.push({ id: 100000 + trees.length + 5000, kind: 'cypress', ...pack({ x, z }), size: 0.8 });
   for (const d of DRAWN) for (const p of fromOrtho(50, -150, d.palms)) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack(p), size: 1 });
   console.log('en la calzada:', before[0] - lamps.length, 'farolas,', before[1] - trees.length + 4, 'árboles,', before[2] - benches.length, 'bancos');
 }
@@ -3404,9 +3494,15 @@ function readPng(buf) {
   // La ortofoto del PNOA dice qué edificios llevan teja y cuáles azotea: el naranja de la teja no lo tiene ninguna otra cubierta.
   const cells = SIDE / PX;
   let tiled = 0;
+  /** Cubiertas planas por su color en la foto, en el orden de `FLAT_ROOFS` de `src/render/materials.ts`. */
+  const FLAT = [[216, 216, 216], [188, 188, 185], [158, 151, 149], [114, 106, 107], [93, 90, 95], [173, 160, 153], [152, 140, 137], [165, 129, 126], [169, 147, 140], [132, 116, 116], [120, 138, 118], [118, 136, 158]];
+  const used = FLAT.map(() => 0);
   for (const b of ready) {
     const { x0, x1, z0, z1 } = box(b.poly);
     let [seen, clay, worn] = [0, 0, 0];
+    const reds = [];
+    const greensOf = [];
+    const blues = [];
     for (let x = x0 + PX / 2; x < x1; x += PX) for (let z = z0 + PX / 2; z < z1; z += PX) {
       if (!inside({ x, z }, b.poly)) continue;
       const [u, v] = [Math.floor((x - SHEET_X - firstX * SIDE) / PX), Math.floor((z - SHEET_Z - first * SIDE) / PX)];
@@ -3415,6 +3511,9 @@ function readPng(buf) {
       const [red, green, blue] = sheet(u % cells, v % cells);
       if (red + green + blue < 200) continue;
       seen += 1;
+      reds.push(red);
+      greensOf.push(green);
+      blues.push(blue);
       if (red - blue > red * 0.3 && red > green * 1.18) clay += 1;
       // Teja con años: parda y apagada. La grava es más clara, y la baldosa y la tela asfáltica no tiran a pardo.
       else if (red + green + blue < 470 && red > green * 1.07 && green > blue * 1.03 && red - blue > red * 0.15) worn += 1;
@@ -3424,8 +3523,14 @@ function readPng(buf) {
     const old = seen ? (clay + worn) / seen : 0;
     if (b.style || (share > 0.2 && b.floors < 9) || (old > 0.5 && b.floors < 6)) b.clay = share < 0.12 ? 1 : share < 0.5 ? 2 : 3;
     if (!b.style && b.clay) tiled += 1;
+    if (!b.style && !b.clay && seen > 8) {
+      const own = [reds, greensOf, blues].map((list) => list.sort((p, q) => p - q)[list.length >> 1]);
+      const off = (c) => c.reduce((n, v, k) => n + (v - own[k]) ** 2, 0);
+      b.top = FLAT.reduce((best, c, k) => (off(c) < off(FLAT[best]) ? k : best), 0);
+      used[b.top] += 1;
+    }
   }
-  console.log('bloques modernos con tejado de teja:', tiled);
+  console.log('bloques modernos con tejado de teja:', tiled, '; cubiertas planas por color:', used.join(' '));
 }
 
 /** Recinto en centímetros y a saltos de un vértice al siguiente: comprimido ocupa la mitad. */
@@ -3529,10 +3634,58 @@ const shrubs = planted.filter(([, x, z]) => !inside({ x, z }, HONDO.SLAB) && !on
   for (let i = marks.length - 1; i >= 0; i -= 1) if (spare[i]) marks.splice(i, 1);
   console.log('trazos fuera por cruzarse o pisar un cebreado:', spare.filter(Boolean).length);
 }
+/** Placas con el nombre de las calles: un poste en la acera de cada cruce, con las dos que se juntan. */
+const plates = [];
+{
+  const corners = new Map();
+  const NAMED = /^(primary|secondary|tertiary|residential|unclassified|living_street|trunk)$/;
+  for (const w of ways) if (w.tags.name && NAMED.test(w.tags.highway ?? '') && !DECKED.has(w.id)) w.refs.forEach((ref, i) => {
+    const p = w.line[i];
+    if (!within(p, TERRAIN, -10)) return;
+    const [a, b] = [w.line[Math.max(0, i - 1)], w.line[Math.min(w.line.length - 1, i + 1)]];
+    const at = corners.get(ref) ?? corners.set(ref, { p, names: new Map() }).get(ref);
+    if (!at.names.has(w.tags.name)) at.names.set(w.tags.name, Math.atan2(b.x - a.x, b.z - a.z));
+  });
+  // En las rotondas las calles no se tocan: cada entrada con nombre se junta con la siguiente del anillo.
+  const rings = ways.filter((w) => /roundabout|circular/.test(w.tags.junction ?? '') && w.tags.highway);
+  for (const ring of rings) {
+    const on = new Map(ring.refs.map((ref, i) => [ref, i]));
+    const mouths = [];
+    for (const w of ways) if (w !== ring && w.tags.name && NAMED.test(w.tags.highway ?? '') && !w.tags.junction && !DECKED.has(w.id)) for (const end of [0, w.refs.length - 1]) {
+      const at = on.get(w.refs[end]);
+      if (at === undefined) continue;
+      const out = w.line[end === 0 ? 1 : w.line.length - 2];
+      const p = w.line[end];
+      mouths.push({ at, p: { x: p.x + ((out.x - p.x) * 6) / dist(out, p), z: p.z + ((out.z - p.z) * 6) / dist(out, p) }, name: w.tags.name, turn: Math.atan2(out.x - p.x, out.z - p.z) });
+    }
+    mouths.sort((a, b) => a.at - b.at);
+    mouths.forEach((m, i) => {
+      const other = [...mouths.slice(i + 1), ...mouths.slice(0, i)].find((o) => o.name !== m.name);
+      if (other) corners.set(`${ring.id}:${i}`, { p: m.p, names: new Map([[m.name, m.turn], [other.name, other.turn]]) });
+    });
+  }
+  const near = bagOf(plates, (o) => ({ x: o[0], z: o[1] }), 16);
+  for (const { p, names } of corners.values()) {
+    if (names.size < 2 || inside(p, INTRAMUROS)) continue;
+    const [[one, turnOne], [two, turnTwo]] = [...names];
+    let best = null;
+    for (let r = 4; r < 17 && !best; r += 1) for (let k = 0; k < 16 && !best; k += 1) {
+      const t = (k * Math.PI) / 8 + 0.2;
+      const q = { x: p.x + Math.cos(t) * r, z: p.z + Math.sin(t) * r };
+      const tarAt = (d) => [0, 1, 2, 3, 4, 5, 6, 7].some((n) => onTarNow({ x: q.x + Math.cos((n * Math.PI) / 4) * d, z: q.z + Math.sin((n * Math.PI) / 4) * d }));
+      if (onTarNow(q) || tarAt(0.45) || !tarAt(1.3) || inIslet(q) || builtAt(q) || wallNear(q, 1.1) || onCrossing(q) || onStairs(q, 1) || onLeisure(q, 0.8) || lampNear(q, 1.4) || treeNear(q, 1.6) || benchNear(q, 1.8) || keptNear(q).some((o) => dist(o, q) < o.r + 0.5) || !within(q, TERRAIN, -6)) continue;
+      best = q;
+    }
+    if (!best || near(best, 26)) continue;
+    plates.push([round(best.x), round(best.z), one, round(turnOne), two, round(turnTwo)]);
+  }
+  console.log('placas de calle:', plates.length);
+}
 const data = {
+  plates,
   terrain: { x0: TERRAIN.x0, z0: TERRAIN.z0, x1: TERRAIN.x1, z1: TERRAIN.z1, cell: TERRAIN.cell, nx, nz, relief },
   bounds: spanOf(REACH), reach: REACH,
-  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...medianMarks, ...stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); }))].map((s) => s.map((v) => round(v))),
+  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...medianMarks, ...REPASO.uncrossed(stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); })))].map((s) => s.map((v) => round(v))),
   blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees: trees.map((o) => [TREE_KINDS.indexOf(o.kind), o.x, o.z, o.size]), shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
   streams: streams.map((s) => ({ wide: s.wide, line: s.line.flatMap((p) => [p.x, p.z, p.y]) })),
   decks: decks.map(({ span, ...d }) => ({ ...d, ...(span ? { piers: span.flatMap(([a, b]) => { const n = Math.max(1, Math.round(dist(a, b) / 7)); return Array.from({ length: n }, (_, k) => ({ x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n })); }).filter((p) => !onTarNow(p) && ![0, 1, 2, 3, 4, 5].some((k) => onTarNow({ x: p.x + Math.cos(k) * 0.7, z: p.z + Math.sin(k) * 0.7 })) && d.slabs.some((s) => inside(p, s.poly) && deckY(s, p) - heightAt(p) > 1.6)).map(pack) } : {}), slabs: d.slabs.map((s) => ({ ...s, poly: s.poly.map(pack) })), rails: d.rails.map((s) => s.map(pack)) })),

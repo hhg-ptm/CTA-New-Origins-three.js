@@ -65,6 +65,14 @@ ortográfica) ya no existe.
   (`src/world/faculties.ts` y `zones/caceres-campus.ts`), vistos en fotografías; de la Biblioteca, Usos Múltiples y los
   Institutos de Investigación **no se encontró foto de la fachada**: planta y cubierta salen de la ortofoto y el resto es aproximado.
   En total, 14 445 edificios y 14 013 tramos de carril.
+- **Repaso de fidelidad de toda la ciudad (25 de diciembre).** El constructor mira dos veces la foto aérea del PNOA: 250 000 m² de jardín y
+  279 000 m² de tierra que estaban en losa ya son lo que son, y las cubiertas planas llevan su color real. La plaza Erasmus, entre Letras y la
+  Biblioteca, está solada y con sus dos filas de cipreses. En los cruces hay 1437 postes con las placas de sus calles
+  (`src/world/plates.ts`), y en el campus, tótems verdes. Los rótulos de tienda varían de color, dibujo y texto según el negocio.
+  `tools/publicos.mjs` da fachada, entrada y nombre a 89 edificios públicos (252 cuerpos) y se pasa **después** de `build_ciudad.mjs`.
+  **Aproximado:** solo hay foto libre del Auditorio, Servicios Múltiples, Hacienda, García de Paredes, Norba Caesarina, Gran Teatro y Bomberos;
+  los demás llevan la fachada típica de su clase. Los números de los tótems y el sitio exacto de placas y rótulos son inventados.
+  A 1920 × 1080: 16,6 ms de mediana (60 FPS) en ocho sitios; p99 entre 21 y 43 ms, recién llegado al sitio. Capturas en `docs/evidence/fidelidad/`.
 - Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
   desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
   anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.

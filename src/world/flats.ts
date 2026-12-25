@@ -4,7 +4,7 @@ import { pointInPolygon, type Vec2 } from '../core/geom';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
 import { Quads } from './quads';
-import { dressLocal, hang, insideOf, lookOf, overLocal, shine, spansOf } from './locals';
+import { dressLocal, hang, insideOf, lookFor, overLocal, shine, spansOf } from './locals';
 import { airUnit, dressRoof, laundry } from './rooftop';
 import { tradeAt } from './trades';
 import type { WindowKind } from '../render/windows';
@@ -160,7 +160,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           continue;
         }
         const trade = tradeAt(def.id, i, k);
-        const look = lookOf(trade.kind);
+        const look = lookFor(trade.kind, trade.name);
         const inside = insideOf(trade.kind);
         const seed = life();
         const fascia = mats.solid(look.board, 0.6);

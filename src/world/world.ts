@@ -9,6 +9,7 @@ import { onTracks } from './railway';
 import { deckAt, deckBlocks, deckSurface } from './decks';
 import type { Materials } from '../render/materials';
 import { prepareBoards } from './locals';
+import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { doorId, Hall, inHall } from './halls';
@@ -124,6 +125,7 @@ export class World implements CollisionWorld {
     this.root.name = 'world';
     prepareSigns(zone);
     prepareBoards(zone.blocks.flatMap((b) => b.flats?.locals ?? []));
+    preparePlates(zone.plates ?? []);
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
     if (this.backdrop) this.root.add(this.backdrop.root);

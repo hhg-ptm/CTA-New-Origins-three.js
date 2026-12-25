@@ -8,7 +8,7 @@ import { footing, type Ground } from './slope';
 import { measure } from './locals';
 import { carve, JAMB_M, roomDepth, SHALLOWEST, type LocalRoom } from './localRooms';
 import { arcadeTop, dressOld, groundCeiling, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
-import { dressFaculty, facultyRoof } from './faculties';
+import { dressFaculty, flatTop } from './faculties';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
 import type { StepsDef, Terrain } from './terrain';
@@ -159,7 +159,7 @@ export class Block {
       if (pitched(flats)) {
         this.roof = roofOver(def.poly, def.y1);
         pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly), def.y1, wall, def.id, flats.clay, true);
-      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flats.faculty ? facultyRoof(mats, flats.faculty.look) : style ? mats.surface('granite') : def.id % 3 ? mats.surface('clayTile') : mats.surface('roofing')));
+      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flatTop(mats, def.id, flats)));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);

@@ -52,6 +52,8 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
   /** Una calle, una especie: así se plantan. */
   const alongStreet = (name) => {
     if (/Ruta de la Plata/.test(name)) return ['plane', 'fanpalm'];
+    // Las del campus van entre dos filas de plátanos.
+    if (/de las (Letras|Ciencias)|de la Universidad/.test(name)) return ['plane', 'plane'];
     if (/Avenida|Ronda|Paseo/.test(name)) return [['plane', 'plane'], ['plane', 'sophora'], ['sophora', 'plum']][hashOf(name) % 3];
     return [['orange', 'orange'], ['privet', 'privet'], ['plum', 'privet'], ['sophora', 'sophora'], ['orange', 'orange']][hashOf(name) % 5];
   };
@@ -63,13 +65,16 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
     const field = rural(t) || inside(t, country);
     const street = closest(t, streets(t));
     if (t.size !== 1 || t.kind !== 'palm') {
-      if (river(t)) t.kind = choose(PLANTING.ribera);
+      // Las avenidas del campus llevan plátanos altos, también en la mediana.
+      if (street.w && street.d < 9 && /Avenida de las (Letras|Ciencias)/.test(street.w.tags.name ?? '')) t.kind = 'plane';
+      // Entre los pabellones de la Politécnica, palmeras y arbustos altos.
+      else if (t.x > 2905 && t.x < 3075 && t.z > -1108 && t.z < -985) t.kind = choose([['palm', 34], ['fanpalm', 36], ['privet', 30]]);
+      else if (river(t)) t.kind = choose(PLANTING.ribera);
       else if (wood) t.kind = choose(PLANTING.parque);
       else if (field) t.kind = choose(PLANTING.ladera);
       else if (g) t.kind = t.kind === 'cypress' && g.theme !== 'paseo' ? (rnd() < 0.7 ? 'cypress' : 'cedar') : choose(PLANTING[g.theme]);
       else if (t.kind === 'cypress') t.kind = rnd() < 0.75 ? 'cypress' : 'cedar';
       else if (inside(t, paseo)) t.kind = choose([['plane', 70], ['sophora', 30]]);
-      // Una copa que en la foto mide más de cinco metros no es un naranjo.
       else if (t.mini) t.kind = choose([['orange', 34], ['privet', 36], ['plum', 30]]);
       else if (leafyAround(t)) t.kind = choose(PLANTING.barrio);
       else if (old(t)) t.kind = 'orange';

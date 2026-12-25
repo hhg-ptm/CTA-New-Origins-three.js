@@ -1,5 +1,6 @@
 import type { Vec2 } from '../../core/geom';
-import type { FacultyDef } from '../zone';
+import type { FacultyDef, TotemDef } from '../zone';
+import publicos from './caceres-publicos.json';
 
 type Row = readonly [x0: number, z0: number, x1: number, z1: number, def: FacultyDef];
 
@@ -14,7 +15,7 @@ const FACULTADES: readonly Row[] = [
   [3068, -982, 3092, -958, { look: 'investigacion', gate: { x: 3085, z: -978 } }],
   [3092, -1000, 3112, -975, { look: 'anexo' }],
   [3078, -1100, 3140, -1005, { look: 'teleco', name: 'TELECOMUNICACIONES', sign: { x: 3122, z: -1070 }, wide: 12, gate: { x: 3085, z: -1060 } }],
-  [2990, -1110, 3030, -1045, { look: 'politecnica', name: 'ESCUELA POLITÉCNICA', sign: { x: 3006, z: -1094 }, wide: 17, gate: { x: 3006, z: -1094 } }],
+  [2990, -1110, 3030, -1045, { look: 'politecnica', name: 'ESCUELA POLITÉCNICA', under: 'SCHOOL OF TECHNOLOGY', sign: { x: 3006, z: -1094 }, wide: 13, gate: { x: 3006, z: -1094 } }],
   [2900, -1110, 3078, -975, {
     look: 'politecnica', gate: { x: 2993, z: -1008 },
     tops: [{ kind: 'skylight', x: 2954, z: -1008.5 }, { kind: 'skylight', x: 2992, z: -997 }, { kind: 'skylight', x: 3039.5, z: -985 }],
@@ -29,17 +30,48 @@ const FACULTADES: readonly Row[] = [
   [2970, -1275, 3035, -1185, { look: 'deporte', name: 'PABELLÓN UNIVERSITARIO', sign: { x: 2985, z: -1190 }, wide: 16, gate: { x: 2967, z: -1230 } }],
 ];
 
+interface PublicRow { look: string; name?: string; under?: string; sign?: number[]; wide?: number; bodies: number[] }
+
+/** Edificios públicos de la ciudad, de `tools/publicos.mjs`, por el centro de cada uno de sus cuerpos. */
+const PUBLICOS = new Map((publicos as PublicRow[]).flatMap((row) => row.bodies.flatMap((x, i) => (i % 2 === 0 ? [[`${Math.round(x)},${Math.round(row.bodies[i + 1]!)}`, row] as const] : []))));
+
+function publicOf(poly: readonly Vec2[], c: Vec2): FacultyDef | undefined {
+  // El redondeo de un centro puede caer a un lado u otro.
+  const row = [0, -0.1, 0.1].flatMap((dx) => [0, -0.1, 0.1].map((dz) => PUBLICOS.get(`${Math.round(c.x + dx)},${Math.round(c.z + dz)}`))).find((o) => o !== undefined);
+  if (!row) return undefined;
+  const look = row.look as FacultyDef['look'];
+  const [x, z] = row.sign ?? [];
+  if (!row.name || x === undefined || z === undefined) return { look };
+  const mine = poly.some((a, i) => { const b = poly[(i + 1) % poly.length]!; return Math.hypot((a.x + b.x) / 2 - x, (a.z + b.z) / 2 - z) < 0.3; });
+  return mine ? { look, name: row.name, ...(row.under ? { under: row.under } : {}), sign: { x, z }, ...(row.wide ? { wide: row.wide } : {}), gate: { x, z } } : { look };
+}
+
 /** La facultad de un cuerpo de edificio; el rótulo, la entrada y los remates solo van en el cuerpo más cercano. */
 export function facultyOf(poly: readonly Vec2[]): FacultyDef | undefined {
   const c = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
   const row = FACULTADES.find(([x0, z0, x1, z1]) => c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1);
-  if (!row) return undefined;
-  const { look, name, sign, wide, gate, tops } = row[4];
+  if (!row) return publicOf(poly, c);
+  const { look, name, under, sign, wide, gate, tops } = row[4];
   const near = (p: Vec2): boolean => poly.some((a, i) => {
     const b = poly[(i + 1) % poly.length]!;
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
     return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t) < 7;
   });
-  return { look, ...(name && sign && near(sign) ? { name, sign, ...(wide ? { wide } : {}) } : {}), ...(gate && near(gate) ? { gate } : {}), ...(tops ? { tops } : {}) };
+  return { look, ...(name && sign && near(sign) ? { name, sign, ...(under ? { under } : {}), ...(wide ? { wide } : {}) } : {}), ...(gate && near(gate) ? { gate } : {}), ...(tops ? { tops } : {}) };
 }
+
+/** Puertas principales: delante no se deja ningún árbol. */
+const DOORS: readonly Vec2[] = [...FACULTADES.flatMap(([, , , , { gate }]) => (gate ? [gate] : [])), ...(publicos as PublicRow[]).flatMap(({ sign }) => (sign ? [{ x: sign[0]!, z: sign[1]! }] : []))];
+export const beforeDoor = (p: Vec2): boolean => DOORS.some((d) => Math.abs(d.x - p.x) < 5.5 && Math.hypot(d.x - p.x, d.z - p.z) < 5.5);
+
+/** Tótems verdes de los aparcamientos, con el número y el nombre de cada edificio. */
+export const TOTEMS: readonly TotemDef[] = [
+  { x: 2997, z: -1097, angle: -1.89, number: '1', name: 'Escuela Politécnica' },
+  { x: 3304, z: -1132, angle: 1.27, number: '4', name: 'Facultad de Formación del Profesorado' },
+  { x: 3361, z: -1105, angle: -0.98, number: '5', name: 'Facultad de Filosofía y Letras' },
+  { x: 3381, z: -958, angle: -1.57, number: '7', name: 'Facultad de Derecho' },
+  { x: 2711, z: -1149, angle: -2.06, number: '8', name: 'Facultad de Veterinaria' },
+  { x: 2635, z: -999, angle: 1.04, number: '9', name: 'Facultad de Enfermería' },
+  { x: 2919, z: -1405, angle: -1.52, number: '10', name: 'Ciencias del Deporte' },
+];
