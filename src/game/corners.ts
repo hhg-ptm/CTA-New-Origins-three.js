@@ -101,6 +101,8 @@ export interface CornerDef extends Vec2 {
   hint: string;
   angle: number;
   hours: readonly (readonly [number, number])[];
+  /** No tiene horario: solo viene cuando la misión lo llama, y no cuenta como hallazgo. */
+  cue?: boolean;
   /** Probabilidad de que vengan en cada franja; con 1, vienen siempre y a su hora. */
   chance?: number;
   /** Lo que recuerdan del jugador. */
@@ -320,6 +322,8 @@ export interface Card {
   text: string;
   /** Qué le parece el jugador. */
   bond: 'amigo' | 'conocido' | 'enemigo' | null;
+  /** Lo que pone en la tecla de dejarlo, si no es irse. */
+  leave?: string;
   replies: readonly { say: string; cost: number; ok: boolean }[];
 }
 
@@ -338,6 +342,8 @@ export class Corners {
   private now = 0;
   private lastHour = -1;
   desk: CornerDesk | null = null;
+  /** A quién ha llamado la misión. */
+  cued: ReadonlySet<string> = new Set();
   private readonly bag = new Set<string>();
   /** Segundos desde que el jugador apareció aquí de golpe: la gente ya está en su sitio. */
   private since = 0;
@@ -365,6 +371,10 @@ export class Corners {
   /** Lo que recuerda cada rincón, para la próxima partida. */
   save(): SavedCorners {
     return { day: this.day, bag: [...this.bag], corners: Object.fromEntries(this.sites.filter((s) => s.past.deeds.length > 0 || Object.keys(s.past.flags).length > 0).map((s) => [s.def.id, s.past.save()])) };
+  }
+
+  private expected(site: Site): boolean {
+    return site.def.cue ? this.cued.has(site.def.id) : site.due(this.now);
   }
 
   /** Hace venir ahora a la gente de un rincón. */
@@ -492,9 +502,9 @@ export class Corners {
       this.grievances(site, p);
       this.muster(site, far, p);
       if (far > 40) continue;
-      if (!site.known && far < 17 && p.floor === 0 && site.def.cast.some((_, i) => this.free(this.who(site, i)))) {
+      if (!site.known && !site.def.cue && far < 17 && p.floor === 0 && site.def.cast.some((_, i) => this.free(this.who(site, i)))) {
         site.known = true;
-        this.desk?.found(site.def, this.sites.filter((s) => s.known).length, this.sites.length);
+        this.desk?.found(site.def, this.sites.filter((s) => s.known).length, this.sites.filter((s) => !s.def.cue).length);
       }
       for (const [seat, order] of site.orders) if (order.until <= site.clock) {
         site.orders.delete(seat);
@@ -518,7 +528,7 @@ export class Corners {
     if (site.dressed === null) show(def.set === 'obra');
     const engaged = this.open?.site === site || this.task?.site === site || site.incident !== null;
     // Con el jugador de charla no recogen: se quedan un rato más.
-    const due = site.due(this.now) || (site.here && (engaged || (site.phase === 'on' && site.quiet < 20 && !unseen)));
+    const due = this.expected(site) || (site.here && (engaged || (site.phase === 'on' && site.quiet < 20 && !unseen)));
     const crewed = (): boolean => def.cast.some((_, i) => this.free(this.who(site, i)));
     const work = (phase: 'setting' | 'packing'): boolean => {
       const parts = set && !unseen ? this.desk?.parts?.(def) : null;
@@ -608,6 +618,8 @@ export class Corners {
 
   /** Lo que el jugador les ha hecho por las malas también se recuerda. */
   private grievances(site: Site, p: Presence): void {
+    // Los de la misión vuelven siempre: sin ellos no se podría acabar.
+    if (site.def.cue) return;
     for (let i = 0; i < site.def.cast.length; i += 1) {
       const m = this.hooks.mindOf(roleId(site.index, i));
       if (!m) continue;
@@ -653,7 +665,7 @@ export class Corners {
 
   /** Llegan los que faltan, si es su hora. */
   private muster(site: Site, far: number, p: Presence): void {
-    if (far > SPAWN_M || !site.due(this.now) || (site.phase !== 'on' && site.phase !== 'setting')) return;
+    if (far > SPAWN_M || !this.expected(site) || (site.phase !== 'on' && site.phase !== 'setting')) return;
     for (let i = 0; i < site.def.cast.length; i += 1) {
       const who = roleId(site.index, i);
       if (this.hooks.mindOf(who)) continue;

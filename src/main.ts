@@ -69,6 +69,7 @@ import { Bus, Buses } from './game/buses';
 import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
 import { wait } from './game/stopTalk';
+import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP, type Ending } from './game/story';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
@@ -613,6 +614,8 @@ function updateBusRide(dt: number): void {
 let trafficOn = true;
 /** Más allá no se ve ni volando alto. */
 const OWN_CAR_M = 135;
+/** El coche del encargo; con `done`, cerrado y a la espera de que nadie lo vea para quitarlo. */
+let job: { car: Vehicle; bay: number | null; done: boolean } | null = null;
 /** Todos los coches que hay en la calle. */
 let fleet: readonly Vehicle[] = [homeCar];
 /** Las plazas del jugador y las de los concesionarios se quedan libres. */
@@ -620,13 +623,13 @@ const parked = new ParkedCars(world.zone.parking.filter((b) => ![world.zone.car,
 world.parked = (x, z, radius) => parked.touches(x, z, radius);
 scene.add(parked.root);
 function countFleet(): void {
-  fleet = [...ownCars.map((o) => o.car), ...traffic.cars.filter((t) => t.out).map((t) => t.car), ...strangers.map((s) => s.car)];
+  fleet = [...ownCars.map((o) => o.car), ...traffic.cars.filter((t) => t.out).map((t) => t.car), ...strangers.map((s) => s.car), ...(job ? [job.car] : [])];
 }
 
 /** Coches aparcados que se tienen al lado: han dejado de ser de adorno. */
 interface Stranger { car: Vehicle; at: ParkedCar }
 let strangers: readonly Stranger[] = [];
-const isStranger = (car: Vehicle): boolean => strangers.some((s) => s.car === car);
+const isStranger = (car: Vehicle): boolean => job?.car === car || strangers.some((s) => s.car === car);
 
 /** Cambia por uno de verdad el aparcado que queda a mano, y al revés cuando se deja atrás intacto. */
 function updateParked(px: number, pz: number): void {
@@ -1473,7 +1476,81 @@ function cornerMemories(): SavedCorners | null {
     return null;
   }
 }
-crowd.setCorners(world.zone.corners ?? [], foundCorners(), cornerMemories(), Math.floor(Math.random() * 1e9));
+/** La misión. En la zona inventada no hay. */
+const story = new Story({
+  text: (from, text) => apps.receive(from, text),
+  ring: () => sound.play('ring', null, { gain: 0.45 }),
+  guide: (at, name) => mapScreen.aim(at, name),
+  unguide() {
+    mapScreen.forget();
+    guide.clear();
+  },
+  park: parkJob,
+  release() { if (job) job.done = true; },
+  alarm() {
+    const { x, z } = player.position;
+    if (creative.calm && creative.on) return;
+    deed = guise();
+    crime.report('theft', 2, x, z, performance.now() / 1000);
+    raise(player.position);
+  },
+  pay(cash, concept) {
+    wallet.concept = concept;
+    wallet.earn(cash);
+    wallet.concept = '';
+    refreshHudNow();
+  },
+  heal: () => { health = MAX_HEALTH; },
+  banner: (title, text, good) => hud.banner(title, text, good),
+  note: (text) => notify(text, 4600),
+  cast: (ids) => { crowd.corners.cued = new Set(ids); },
+  save(ending) {
+    localStorage.setItem('cta-historia', ending);
+    swag.cut = story.cut;
+  },
+}, storedEnding());
+function storedEnding(): Ending | null {
+  const saved = localStorage.getItem('cta-historia');
+  return saved === 'casimiro' || saved === 'rosario' ? saved : null;
+}
+function parkJob(): void {
+  clearJob();
+  const bay = CAR_BAYS.find((b) => !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4)) ?? CAR_BAYS[0]!;
+  const dummy = parked.wanted(bay.x, bay.z);
+  const taken = dummy && Math.hypot(dummy.x - bay.x, dummy.z - bay.z) < 2.5 ? dummy.index : null;
+  if (taken !== null) parked.yield(taken, true);
+  const car = createVehicle(bay, 'classic');
+  const model = carModels.get('classic');
+  if (model) car.attachModel(model, CAR_PAINT);
+  car.settle(world);
+  scene.add(car.root);
+  job = { car, bay: taken, done: false };
+  countFleet();
+  shade.refresh();
+}
+
+function clearJob(): void {
+  if (!job) return;
+  if (vehicle === job.car) vehicle = homeCar;
+  if (job.bay !== null) parked.yield(job.bay, false);
+  cares.delete(job.car);
+  job.car.dispose();
+  job = null;
+  countFleet();
+}
+
+function updateStory(dt: number): void {
+  if (inTestZone) return;
+  const { x, z } = player.position;
+  if (job?.done && !job.car.occupied && !job.car.boarding && ride?.car !== job.car && Math.hypot(job.car.x - x, job.car.z - z) > 70) clearJob();
+  const car = job && !job.done ? job.car : null;
+  if (job) job.car.root.visible = job.car.occupied || Math.hypot(job.car.x - x, job.car.z - z) < OWN_CAR_M;
+  story.update(dt, {
+    me: { x, z }, alive: downFor < 0 && !custody, wanted: crime.wantedLevel, driving: car?.occupied === true,
+    car: car && { x: car.x, z: car.z, speed: car.speed, health: car.health, wrecked: car.wrecked },
+  });
+}
+crowd.setCorners([...(world.zone.corners ?? []), ...(inTestZone ? [] : story.people)], foundCorners(), cornerMemories(), Math.floor(Math.random() * 1e9));
 const cornerView = new CornerView((id, hand, out) => npcView.palmPoint(id, hand, out), (x, z) => world.groundAt(x, z));
 scene.add(cornerView.root);
 crowd.garage = traffic;
@@ -1516,7 +1593,16 @@ function updatePlaces(px: number, pz: number): void {
 }
 
 const photo = h('div.photo-flash');
-const talkCard = new TalkCard({ answer: (n) => crowd.corners.answer(n), close: () => crowd.corners.close() });
+const talkCard = new TalkCard({ answer: answerCard, close: closeCard });
+/** Una llamada de la misión va antes que la charla de la calle. */
+function answerCard(n: number): void {
+  if (story.card) story.answer(n);
+  else crowd.corners.answer(n);
+}
+function closeCard(): void {
+  if (story.card) story.hangUp();
+  else crowd.corners.close();
+}
 ui.append(photo, talkCard.root);
 crowd.corners.desk = {
   money: () => wallet.balance,
@@ -1547,11 +1633,12 @@ crowd.corners.desk = {
 /** Conversación, encargo y decorado vivo de los rincones. */
 function updateCorners(dt: number): void {
   const { corners } = crowd;
-  talkCard.update(corners.card);
+  updateStory(dt);
+  talkCard.update(story.card ?? corners.card);
   const { speaker } = corners;
   player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
   const { goal, task } = corners;
-  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : null, goal && task ? goal.left / task.def.seconds : 0);
+  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : story.label, goal && task ? goal.left / task.def.seconds : -1);
   for (const site of corners.sites) cityMap.move(site.def.name, site.def.path ? site.anchor() : null, site.here);
   player.haul = corners.loaded;
   cornerView.update(corners, dt);
@@ -1606,7 +1693,7 @@ function guise(): Guise {
   const driving = vehicle.occupied ? vehicle : null;
   return {
     clothes: outfitKey(outfit), clothesText: describeOutfit(outfit),
-    ride: driving ? `${fleet.indexOf(driving)}-${driving.kind}-${driving.tuning?.paint ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
+    ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
   };
 }
 
@@ -1846,6 +1933,7 @@ function updateHealth(dt: number): void {
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
 function freshStart(): void {
+  story.fail(custody ? 'arrest' : 'down');
   // Pueden detenerlo con una tienda abierta.
   closeDialog();
   stopPicking();
@@ -2174,6 +2262,7 @@ function mapNow(): MapNow {
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
     cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
+    jobs: story.spots,
     police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver !== null).map(({ t }) => t.car)] : [],
     hunt: crime.wantedLevel > 0 && !spotted ? hunt.zone : null,
     target: guide.target, route: guide.ahead, metres: guide.metres,
@@ -2448,6 +2537,14 @@ function updateHalls(dt: number): void {
 }
 
 function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
+  if (job && car === job.car) {
+    // Solo lo esperan en Rosillo; en los demás, sin papeles no se toca.
+    if (Math.hypot(car.x - WORKSHOP.x, car.z - WORKSHOP.z) < 16) {
+      notify(story.workshop(), 4200);
+      if (job.done && car.occupied) toggleVehicle();
+      return;
+    }
+  }
   if (!attended(clerk)) return;
   if (!car) {
     notify('«Mételo en el elevador y lo miramos.»', 3600);
@@ -2737,6 +2834,8 @@ function interact(): void {
   if (searching) return;
   const px = player.position.x;
   const pz = player.position.z;
+  // Con el coche ya en la puerta, lo que toca es hablar con ella.
+  if (story.step === 'hand' && crowd.corners.engage(presence)) return;
   // Quien ya tiene las manos en alto va antes que el coche o el mostrador.
   if (crowd.mark(presence, true)) {
     rob();
@@ -2797,6 +2896,7 @@ let pickReady = 0;
 let searching: { house: Building; stash: Stash; left: number } | null = null;
 const rummaged = new Rummaged();
 const swag = new Swag();
+swag.cut = story.cut;
 const played = (): number => performance.now() / 1000;
 
 /** Mueble al alcance en la casa en la que está. */
@@ -3103,6 +3203,8 @@ function carAtHand(px: number, pz: number): Vehicle | null {
   for (const car of fleet) {
     const dist = car.entryGap(px, pz);
     const driven = traffic.driverOf(car) !== null;
+    // Ya entregado: está cerrado.
+    if (job?.done && car === job.car) continue;
     if (dist >= closest || !car.canEnter(px, pz) || player.floor !== 0 || (driven && Math.abs(car.speed) > 2.5)) continue;
     best = car;
     closest = dist;
@@ -3522,6 +3624,8 @@ const apps = new PhoneApps({
     force.standDown();
     return '«Arreglado. No has estado allí y nadie te ha visto. Pórtate bien.»';
   },
+  job: () => !inTestZone && story.open && crime.wantedLevel === 0,
+  takeJob: () => story.summon(),
   swag: () => ({ names: swag.items.map((i) => i.name.toLowerCase()), offer: swag.offer }),
   sellSwag() {
     const price = swag.offer;
@@ -3681,8 +3785,8 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
   } else if (action !== 'phone' && phone.key(event.code)) event.preventDefault();
-  else if (crowd.corners.card && event.code === 'Escape') crowd.corners.close();
-  else if (crowd.corners.card && /^(Digit|Numpad)[1-9]$/.test(event.code)) crowd.corners.answer(Number(event.code.slice(-1)) - 1);
+  else if ((story.card ?? crowd.corners.card) && event.code === 'Escape') closeCard();
+  else if ((story.card ?? crowd.corners.card) && /^(Digit|Numpad)[1-9]$/.test(event.code)) answerCard(Number(event.code.slice(-1)) - 1);
   else if (event.code === 'Escape' && picking) stopPicking();
   else if (event.code === 'Escape') {
     releaseInput();
@@ -4353,6 +4457,9 @@ interface CtaApi {
   traffic(on: boolean): void;
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
+  /** Lleva a otro sitio el coche en el que va el jugador, con él dentro. */
+  ferry(x: number, z: number, headingDeg: number): void;
+  readonly story: Story;
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
@@ -4530,6 +4637,12 @@ const api: CtaApi = {
     vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
     vehicle.settle(world);
   },
+  ferry(x, z, headingDeg) {
+    if (!vehicle.occupied) return;
+    Object.assign(vehicle, { x, z, heading: THREE.MathUtils.degToRad(headingDeg), speed: 0 });
+    vehicle.settle(world);
+  },
+  story,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {

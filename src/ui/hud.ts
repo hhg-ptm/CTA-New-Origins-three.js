@@ -73,13 +73,22 @@ export class Hud {
       h('div.hud-low', {}, corner, this.life, this.car), this.prompts);
   }
 
-  /** Encargo en marcha y el tiempo que queda, de 1 a 0. */
+  /** Cartel grande al acabar un encargo. */
+  banner(title: string, text: string, good: boolean): void {
+    const card = h(good ? 'div.hud-banner' : 'div.hud-banner.bad', { role: 'status' }, h('b', {}, title), h('span', {}, text));
+    this.root.append(card);
+    window.setTimeout(() => card.classList.add('gone'), 5200);
+    window.setTimeout(() => card.remove(), 5900);
+  }
+
+  /** Encargo en marcha y el tiempo que queda, de 1 a 0; negativo si no hay prisa. */
   task(text: string | null, left = 0): void {
     this.chore.hidden = text === null;
     if (text === null) return;
     put(this.choreText, text);
+    this.choreBar.parentElement!.hidden = left < 0;
     this.choreBar.style.width = `${Math.round(left * 100)}%`;
-    this.chore.classList.toggle('late', left < 0.25);
+    this.chore.classList.toggle('late', left >= 0 && left < 0.25);
   }
 
   update(s: HudState): void {

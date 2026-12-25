@@ -55,6 +55,9 @@ export interface PhoneHost {
   lawyer(): string;
   doctor(): string;
   /** Objetos que se pueden vender y lo que dan por todos. */
+  /** ¿Tiene Casimiro algún encargo? Al pedírselo, contesta y lo marca en el mapa. */
+  job(): boolean;
+  takeJob(): string;
   swag(): { names: readonly string[]; offer: number };
   sellSwag(): string;
   surrender(): void;
@@ -241,8 +244,9 @@ export class PhoneApps {
       case 'time': return this.say(`«Son las ${host.clock()}. Al oír la señal seguirán siendo casi las mismas.»`);
       case 'fence': {
         const { names, offer } = host.swag();
-        if (names.length === 0) return this.say('«¿Tienes algo para mí? Pues cuando lo tengas, me llamas.»');
-        return this.say(`«A ver… ${names.join(', ')}. Te doy ${euros(offer)} por todo y no quiero saber más.»`, [{ say: `Vender por ${euros(offer)}`, act: () => this.say(host.sellSwag()) }]);
+        const job = host.job() ? [{ say: '¿Tienes trabajo?', act: () => this.say(host.takeJob()) }] : [];
+        if (names.length === 0) return this.say('«¿Tienes algo para mí? Pues cuando lo tengas, me llamas.»', job);
+        return this.say(`«A ver… ${names.join(', ')}. Te doy ${euros(offer)} por todo y no quiero saber más.»`, [{ say: `Vender por ${euros(offer)}`, act: () => this.say(host.sellSwag()) }, ...job]);
       }
       case 'food': return this.say('«Ñam, ¿qué te apetece?»', [{ say: 'Ver la carta', act: () => this.phone.swap(this.shop('Ñam', '#c06a2b', host.shops.food, 'Comida a domicilio')) }]);
       case 'bus': {

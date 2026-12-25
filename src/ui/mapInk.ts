@@ -2,7 +2,7 @@ export { INK } from './mapColours';
 
 export const WIDTH_OF_ARROW = 20;
 
-export type MarkKind = 'gunshop' | 'clothes' | 'barber' | 'store' | 'bar' | 'garage' | 'church' | 'museum' | 'palace' | 'sight' | 'people' | 'car';
+export type MarkKind = 'gunshop' | 'clothes' | 'barber' | 'store' | 'bar' | 'garage' | 'church' | 'museum' | 'palace' | 'sight' | 'people' | 'car' | 'job';
 
 const SHOP = { ink: '#1b1a1d', back: '#f3ecdd' };
 const SIGHT = { ink: '#f0e2c6', back: '#7a4a38' };
@@ -21,5 +21,6 @@ export const GLYPHS: Record<MarkKind, { ink: string; back: string; path: Path2D 
   palace: { ...SIGHT, path: draw('M4 2h4v3h2V2h4v3h2V2h4v8h-2v12h-4v-6h-4v6H6V10H4z') },
   sight: { ...SIGHT, path: draw('M12 2l3 7 7 .700-5.300 4.800L18.300 22 12 18l-6.300 4 1.600-7.500L2 9.700 9 9z') },
   people: { ink: '#1d2a1c', back: '#a9d48a', path: draw('M3 4h18v12h-9l-5 5v-5H3zM7 8v1.800h10V8zM7 11.500v1.800h7v-1.800z') },
+  job: { ink: '#1b1a1d', back: '#f2ab3c', path: draw('M8 3h8v4h6v13H2V7h6zM10 5v2h4V5zM2 12h8v2h4v-2h8v1.500h-6.500V15.500h-7V13.500H2z') },
   car: { ink: '#0f2233', back: '#8cc3ea', path: draw('M6.500 5h11l2.500 6 1.500 1.500V20H18v-2.500H6V20H2.500v-7.500L4 11zM8 7.500 6.800 11h10.400L16 7.500z') },
 };

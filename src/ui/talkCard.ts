@@ -33,7 +33,7 @@ export class TalkCard {
         onmousedown: (event) => event.preventDefault(),
         onclick: () => this.hooks.answer(i),
       }, keycap(String(i + 1)), h('span', {}, r.say), r.cost > 0 ? h('small', {}, `${r.cost} €`) : null))),
-      h('button.talk-close', { type: 'button', tabIndex: -1, onmousedown: (event) => event.preventDefault(), onclick: () => this.hooks.close() }, keycap('Esc'), h('span', {}, 'Irse')),
+      h('button.talk-close', { type: 'button', tabIndex: -1, onmousedown: (event) => event.preventDefault(), onclick: () => this.hooks.close() }, keycap('Esc'), h('span', {}, card.leave ?? 'Irse')),
     );
     if (!old || old.text !== card.text) {
       this.root.classList.remove('fresh');

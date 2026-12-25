@@ -85,6 +85,7 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - Con una tienda o el menú abiertos vuelven a funcionar F5, F12 y los atajos con Ctrl (*juego*).
 - `F` junto a alguien con un arma en la mano ya no atraca: solo `X` (*código*).
 - El arma ilegal que confisca la policía vuelve a su escondite (*código*).
+- La policía dejaba de reconocer un coche robado a los pocos segundos: lo apuntaba por su puesto en una lista que cambia con el tráfico (*juego*).
 
 ## Abiertos
 
