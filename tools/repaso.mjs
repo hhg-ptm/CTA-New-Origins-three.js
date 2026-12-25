@@ -99,3 +99,35 @@ export function uncrossed(stripes) {
     return true;
   });
 }
+
+/** Un carril y coches en batería a los dos lados, aunque el mapa abierto les dé dos: las dos calzadas de Atahualpa. */
+export const UN_CARRIL = [154294771, 666930414];
+/** Avenidas de las afueras sin acera: arcén y campo. */
+export const SIN_ACERA = [23112477, 23112481, 54179926, 68339371, 450432312, 450432313, 307633762, 421812807];
+/** Medianas anchas plantadas enteras de adelfas, aunque en la foto las tapen las sombras. */
+export const ADELFAS = [23112477, 23112481, 36994669, 22966390];
+/** Medianas con quitamiedos: la N-521 a la salida de la ciudad. */
+export const QUITAMIEDOS = [54179926, 68339371, 450432312, 450432313, 307633762, 421812807];
+/** Lo que corre pegado al bordillo: `side` 1 es a la derecha de la vía y -1 a la izquierda; `off`, los metros desde el borde. */
+export const BORDES = [
+  { kind: 'guard', way: 23112477, side: 1, off: 0.8, from: [-1320, 230], to: [-960, 398] },
+  { kind: 'striped', way: 36994669, side: 1, off: 0.2, from: [-1785, 332], to: [-1640, 271] },
+  { kind: 'barrier', way: 524406167, side: -1, off: 0.35, from: [900, -376], to: [890, -432] },
+  { kind: 'wall', high: 0.8, way: 524406167, side: -1, off: 1.9, from: [900, -376], to: [890, -432] },
+  // Entre San Roque y Caleros, que baja a su lado; la escalera lo corta.
+  { kind: 'wall', high: 0.7, way: 34066807, side: 1, off: 1.7, from: [793, -290], to: [781, -274] },
+];
+/** Muros vistos a pie de calle. Sin `high`, de contención: suben hasta la ladera que sujetan. */
+export const MUROS = [
+  // San Roque, al pie de la muralla.
+  { line: [[775.4, -309], [776.6, -300], [777.2, -292]] },
+  // En medio queda la subida al paseo.
+  { line: [[776.3, -287], [774.5, -281], [771.6, -270], [768.8, -260], [765, -250], [763, -238], [762.5, -230]] },
+  // El mirador de Concepción Arenal: murete de piedra con barandilla.
+  { high: 0.5, rail: true, line: [[401.5, -1285.2], [407.8, -1281], [413.4, -1274], [416.2, -1264.2], [417, -1257], [420, -1247]] },
+];
+/** Tapia de ladrillo con reja. */
+export const LADRILLO = [[[331.8, -707.5], [335.2, -701], [342, -687.5]]];
+
+/** La avenida de San Blas, reformada: solado ocre de fachada a fachada y, por el centro, una calzada de adoquín gris a ras. */
+export const ALBERO = [[[704, -1021], [727, -1021], [727, -917], [705, -920]]].map((list) => list.map(([x, z]) => ({ x, z })));

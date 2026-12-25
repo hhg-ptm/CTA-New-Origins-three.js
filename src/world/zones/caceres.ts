@@ -190,6 +190,8 @@ const gatherings: GatheringDef[] = [
   { kind: 'visita', x: 133, z: -1126, angle: 1.25 }, { kind: 'terraza', x: 25, z: -1139, angle: 0.4 }, { kind: 'partida', x: 28, z: -1172, angle: 1 },
   { kind: 'partida', x: 463, z: -1001, angle: 0.8 }, { kind: 'terraza', x: 448, z: -1061, angle: 0.6 },
   { kind: 'terraza', x: 633, z: -819, angle: 0.5 }, { kind: 'terraza', x: 639, z: -825, angle: 1.3 },
+  // San Blas: las mesas de los bares, a un lado y otro de la calzada.
+  { kind: 'terraza', x: 708, z: -999, angle: 0.3 }, { kind: 'terraza', x: 708.5, z: -970, angle: 1 }, { kind: 'terraza', x: 708, z: -963.5, angle: 0.5 }, { kind: 'terraza', x: 721, z: -1009, angle: 0.8 },
   { kind: 'partida', x: 671, z: -1068, angle: 0.8 }, { kind: 'musico', x: 677, z: -1087, angle: 0.4 },
   // Oeste: la terraza del parque, La Madrila y las plazas de Virgen de Guadalupe.
   { kind: 'terraza', x: -383, z: -452, angle: 0.4 }, { kind: 'terraza', x: -387, z: -445, angle: 1.1 }, { kind: 'musico', x: -262, z: -263, angle: 0.9 },

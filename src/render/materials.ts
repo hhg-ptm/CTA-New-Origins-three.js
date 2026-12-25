@@ -260,6 +260,7 @@ vec4 mask = texture2D(uMask, (vGround.xz - uChunk.xy) / uChunk.z);
 float kerb = smoothstep(0.35, 0.65, mask.a);
 // Dos canales a la vez son otros pavimentos: rojo y azul, asfalto; rojo y verde, la solería del paseo.
 float tar = smoothstep(0.3, 0.7, min(mask.r, mask.b));
+float mask3 = smoothstep(0.55, 0.9, min(min(mask.r, mask.g), mask.b));
 // Umbral alto: en la junta entre losas y acera ambos canales pasan por la mitad.
 float wavy = smoothstep(0.55, 0.9, min(mask.r, mask.g)) * (1.0 - tar);
 // Verde y azul, campo: pasto seco con rodales verdes.
@@ -295,7 +296,18 @@ if (wild > 0.01) {
 if (tar > 0.01) {
   float speck = texture2D(uKerb, vGround.xz * 0.71).g;
   float worn = texture2D(uKerb, vGround.zx * 0.037).g;
-  ground = mix(ground, vec3(0.2, 0.2, 0.199) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45), tar);
+  vec3 deck = vec3(0.2, 0.2, 0.199) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45);
+  if (mask3 > 0.01) {
+    // Adoquín gris de hormigón, a rompejunta.
+    vec2 lay = vGround.xz / vec2(0.2, 0.1);
+    lay.x += step(1.0, mod(lay.y, 2.0)) * 0.5;
+    vec2 gap = abs(fract(lay) - 0.5);
+    vec2 blur = fwidth(vGround.xz / vec2(0.2, 0.1));
+    float seam = smoothstep(0.42, 0.5, max(gap.x + 0.03, gap.y)) * clamp(1.0 - max(blur.x, blur.y), 0.0, 1.0);
+    vec3 block = vec3(0.3, 0.305, 0.31) * (0.8 + texture2D(uKerb, floor(lay) * 0.173).g * 0.4) * (0.9 + worn * 0.2);
+    deck = mix(deck, block * (1.0 - seam * 0.4), mask3);
+  }
+  ground = mix(ground, deck, tar);
 }
 if (wavy > 0.01) {
   // Bandas onduladas cruzadas al paseo, que corre de NNE a SSO.

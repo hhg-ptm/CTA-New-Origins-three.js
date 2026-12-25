@@ -14,7 +14,7 @@ import { Quads } from './quads';
 import type { Terrain } from './terrain';
 import type { BlockDef, HallDef, SurfaceKind, ZoneDef } from './zone';
 
-const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, soil: 0x65793f, field: 0x8b8551, sand: 0xb89a6a };
+const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, pavers: 0x86878a, soil: 0x65793f, field: 0x8b8551, sand: 0xb89a6a };
 const CELL = 4;
 /** Lado de cada losa de suelo, en celdas. */
 const TILE = 32;

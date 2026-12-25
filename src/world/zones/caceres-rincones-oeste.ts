@@ -4,7 +4,7 @@ import { any, bye, FACING, no, quiz } from './rincon';
 /** Rincones del oeste: la noche de La Madrila, el parque del Príncipe y Virgen de Guadalupe. */
 export const WEST: readonly CornerDef[] = [
   {
-    id: 'madrila', name: 'La cola de La Madrila', hint: 'De noche, en la plaza de Bruselas, no se ponen de acuerdo en adónde ir.', x: -237, z: -229, angle: FACING, hours: [[22, 28]], chance: 0.6,
+    id: 'madrila', name: 'La cola de La Madrila', hint: 'De noche, en la plaza de Bruselas, no se ponen de acuerdo en adónde ir.', x: -237, z: -227.6, angle: FACING, hours: [[22, 28]], chance: 0.6,
     cast: [
       { name: 'Triana', title: 'la que cumple veinte', female: true, look: { hair: 0x241a15, hairStyle: 'long', shirt: 0xc8a13a, skirt: 0x2a2628 }, at: [0, -0.7], turn: 0, does: ['talk', 'dance', 'film'], lines: ['¡Que cumplo veinte y estoy en una acera!', 'Hoy no se recoge nadie antes que yo.'] },
       { name: 'Saúl', title: 'el que reservó para otro día', look: { hairStyle: 'curly', hair: 0x4a3626, jacket: 0x34495c, glasses: 'clear' }, at: [1.4, 0.1], turn: -0.9, does: ['phone', 'scratch', 'call'], lines: ['Juro que ponía sábado.', 'Si volvemos a las doce, igual nos dejan.'] },

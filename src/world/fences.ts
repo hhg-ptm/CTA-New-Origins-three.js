@@ -4,7 +4,7 @@ import type { Materials } from '../render/materials';
 import type { Solid } from './structures';
 
 /** Clases de cerramiento, en el orden de `tools/lindes.mjs`. */
-export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier'] as const;
+export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick'] as const;
 /** `[clase, x, z, dx, dz]` en centímetros; el patio queda a la izquierda de quien va de una punta a otra. */
 export type FenceDef = readonly number[];
 
@@ -147,6 +147,26 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
         tube.slab({ x: a.x - ux * 0.03, z: a.z - uz * 0.03 }, { x: a.x + ux * 0.03, z: a.z + uz * 0.03 }, 0.06, ya, ya, ya + 1, ya + 1);
         for (const h of [0.45, 0.93]) tube.slab(a, b, 0.05, ya + h, yb + h, ya + h + 0.05, yb + h + 0.05);
         block(a, b, 0.08, ya + 0.98, yb + 0.98);
+      } else if (kind === 'guard') {
+        // Quitamiedos: postes y una banda de acero con su acanaladura.
+        const steel = of(0x9ba2a6);
+        steel.slab({ x: a.x - ux * 0.06, z: a.z - uz * 0.06 }, { x: a.x + ux * 0.06, z: a.z + uz * 0.06 }, 0.1, ya - 0.2, ya - 0.2, ya + 0.7, ya + 0.7);
+        for (const h of [0.43, 0.61]) steel.slab(a, b, 0.17, ya + h, yb + h, ya + h + 0.14, yb + h + 0.14);
+        of(0x70777b).slab(a, b, 0.09, ya + 0.56, yb + 0.56, ya + 0.62, yb + 0.62);
+        block(a, b, 0.2, ya + 0.75, yb + 0.75);
+      } else if (kind === 'striped') {
+        // Bordillo pintado a trozos rojos y blancos. Se puede pasar por encima.
+        const at = (t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+        [0xb23a31, 0xe4e1d8].forEach((color, k) => {
+          const [s, t] = [k / 2, (k + 1) / 2];
+          const [ys, yt] = [ya + (yb - ya) * s, ya + (yb - ya) * t];
+          of(color).slab(at(s), at(t), 0.22, ys - 0.1, yt - 0.1, ys + 0.16, yt + 0.16);
+        });
+      } else if (kind === 'brick') {
+        of(0x9c6a4c).slab(a, b, 0.26, ya - 0.5, yb - 0.5, ya + 1.5, yb + 1.5);
+        of(0x86583f).slab(a, b, 0.32, ya + 1.5, yb + 1.5, ya + 1.57, yb + 1.57);
+        bars(a, b, ya + 1.57, yb + 1.57, 0.6);
+        block(a, b, 0.26, ya + 2.1, yb + 2.1);
       } else {
         // Zócalo de hormigón, postes y alambres: la malla de las naves.
         of(0xa8a49b).slab(a, b, 0.2, ya - 0.5, yb - 0.5, ya + 0.5, yb + 0.5);

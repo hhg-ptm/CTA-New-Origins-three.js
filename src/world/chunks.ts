@@ -477,10 +477,10 @@ const MASK = 256;
 /** Muestras por lado en cada texel del borde de un pavimento, y texels de margen que miran al chunk vecino. */
 const FINE = 3;
 const MARGIN = 2;
-const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble', 'field'];
-/** Canales de cada pavimento: R losas, G acera, B adoquín; R y B juntos, asfalto; R y G, el mosaico del paseo; G y B, el campo. */
+const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble', 'field', 'pavers'];
+/** Canales de cada pavimento: R losas, G acera, B adoquín; R y B juntos, asfalto; R y G, el mosaico del paseo; G y B, el campo; los tres, adoquín gris a ras. */
 const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
-  soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1], field: [0, 1, 1],
+  soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1], field: [0, 1, 1], pavers: [1, 1, 1],
 };
 
 /** Reparto de pavimentos del chunk. En A va el bordillo, o albero si no hay pavimento. Los bordes salen suavizados. */
@@ -506,7 +506,7 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
     for (let i = 0; i < wide; i += 1) coarse[j * wide + i] = sample(i * FINE + 1, j * FINE + 1);
     if (j % 12 === 0) yield;
   }
-  const kerbed = KINDS.map((kind) => isRoad(kind) || (zone.urban === true && kind === 'soil'));
+  const kerbed = KINDS.map((kind) => (isRoad(kind) && kind !== 'pavers') || (zone.urban === true && kind === 'soil'));
   const paved = KINDS.map((kind) => kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble');
   const data = new Uint8Array(MASK * MASK * 4);
   const reach = MARGIN * FINE;

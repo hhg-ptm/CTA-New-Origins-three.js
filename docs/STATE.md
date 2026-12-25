@@ -122,9 +122,13 @@ ortográfica) ya no existe.
     pintados en las casas viejas y un asfalto más claro. Calle a calle: 65 indicaciones de color más, palmeras en las medianas de Miliarios,
     Constitución y Antonio Silva, coches en batería en la Ronda de la Pizarra y Narciso Puig, y caminos de tierra en Mar Báltico y Olivar de
     Fuente Bárbara. A 1920 × 1080: 60 FPS de mediana en seis sitios y p99 de 22 a 34 ms.
-  - **Sin hacer:** aparcamiento en batería de Atahualpa, casa de ladrillo de Zurbarán, muro de piedra de San Roque, quitamiedos de la Ruta de
-    la Plata junto al centro comercial, aparcamiento de la calle Clavel, terrazas y desniveles de San Blas, bordillo rojo y blanco de Las Arenas, barandillas de Fuente Rocha y Concepción Arenal, y
-    la valla de la mediana en parte de la avenida de Alemania.
+  - Pendientes de esa ronda, ya hechos: batería a los dos lados de las dos calzadas de Atahualpa y junto a Clavel (Amapola); tapia de ladrillo en
+    Zurbarán; muro de contención de San Roque; adelfas y quitamiedos en la avenida del Ferrocarril, junto al centro comercial; bordillo rojo y
+    blanco en Las Arenas y quitamiedos en la N-521, sin acera; San Blas con solado ocre, calzada de adoquín gris a ras (`pavers`) y terrazas;
+    pretil y barandilla en Fuente Rocha y Concepción Arenal; valla en toda la mediana de Alemania. Se declaran en `tools/repaso.mjs`
+    (`BORDES`, `MUROS`, `LADRILLO`, `ALBERO`, `ADELFAS`, `QUITAMIEDOS`, `SIN_ACERA`, `UN_CARRIL`). A 1920 × 1080: 60 FPS de mediana en
+    seis sitios y p99 de 24 a 32 ms.
+  - **Sin hacer:** pérgolas de la explanada de Amapola, bolardos de Concepción Arenal y paneles de curva de Fuente Rocha.
   - Comprobado: 86 edificios, con los 40 mayores, paran al jugador. A 1920 × 1080, con el servidor de desarrollo: 60 FPS de mediana en siete
     sitios y p99 de 22 a 31 ms. Capturas en `docs/evidence/pie-de-calle/`.
 - Las pruebas leen `caceres.json` del disco (`readMap` en `vite.config.ts`): pasado por el empaquetador, Vitest no puede con su tamaño.
