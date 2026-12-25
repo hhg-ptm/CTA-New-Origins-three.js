@@ -117,7 +117,13 @@ ortográfica) ya no existe.
     (`src/game/parkedCars.ts`). Las calles se centran entre fachadas en cuatro pasadas para que quepan.
   - Las medianas anchas de toda la ciudad van con jardín o tierra según la foto aérea.
   - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
-  - **Sin hacer:** terrazas y desniveles de San Blas, bordillo rojo y blanco de Las Arenas, barandillas de Fuente Rocha y Concepción Arenal, y
+  - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
+    toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos
+    pintados en las casas viejas y un asfalto más claro. Calle a calle: 65 indicaciones de color más, palmeras en las medianas de Miliarios,
+    Constitución y Antonio Silva, coches en batería en la Ronda de la Pizarra y Narciso Puig, y caminos de tierra en Mar Báltico y Olivar de
+    Fuente Bárbara. A 1920 × 1080: 60 FPS de mediana en seis sitios y p99 de 22 a 34 ms.
+  - **Sin hacer:** aparcamiento en batería de Atahualpa, casa de ladrillo de Zurbarán, muro de piedra de San Roque, quitamiedos de la Ruta de
+    la Plata junto al centro comercial, aparcamiento de la calle Clavel, terrazas y desniveles de San Blas, bordillo rojo y blanco de Las Arenas, barandillas de Fuente Rocha y Concepción Arenal, y
     la valla de la mediana en parte de la avenida de Alemania.
   - Comprobado: 86 edificios, con los 40 mayores, paran al jugador. A 1920 × 1080, con el servidor de desarrollo: 60 FPS de mediana en siete
     sitios y p99 de 22 a 31 ms. Capturas en `docs/evidence/pie-de-calle/`.

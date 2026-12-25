@@ -22,7 +22,7 @@ export const flatBays = (length: number): number => Math.max(0, Math.floor((leng
 /** Colores vistos en los bloques de la avenida: ladrillo, crudo, blanco, ocre y gris. */
 const WALLS = [0x9a6450, 0xe9dfcb, 0xf0ebe0, 0xcfae88, 0xa87560, 0xdccfb4, 0xc9b9a0, 0xe0cba8, 0xd8d4cb, 0xb08a6e];
 /** Colores de fachada medidos en las fotos del Catastro, en el orden de `tools/color_fachada.mjs`: cal, crema, arena, amarillo, ocre, salmón, ladrillo, ladrillo pardo, gris y tostado. */
-export const FACADES = [0xf1ede4, 0xe9dfc8, 0xd9c6a0, 0xe6cd86, 0xd0a262, 0xd9a583, 0xb4623f, 0x8e5a45, 0xb9b5ac, 0xc4a784] as const;
+export const FACADES = [0xf1ede4, 0xe9dfc8, 0xd9c6a0, 0xe7d397, 0xd3b17b, 0xdbae91, 0xb26d4c, 0x8c6350, 0xb9b5ac, 0xc4a784] as const;
 const TRIMS = [0xe8e2d4, 0xd8cfbe, 0xc8bfae, 0xf0ece2];
 const AWNINGS = [0x2f6f5c, 0x2f6f5c, 0xb0532f, 0x3d5f86, 0xd3c08a];
 

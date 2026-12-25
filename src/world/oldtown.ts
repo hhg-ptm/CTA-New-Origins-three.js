@@ -22,6 +22,8 @@ const STOREYS: Partial<Record<OldStyle, readonly [number, number]>> = { old: [3.
 /** Techo de la planta baja, hasta donde pueden subir los locales. */
 export const groundCeiling = (flats: FlatsDef, style: OldStyle): number => flats.base + (flats.notch?.arcade ? 3.2 : STOREYS[style]?.[0] ?? 0);
 const LIMES = [0xf6f3ea, 0xf4efe2, 0xf1ece0, 0xf6f3ea, 0xefe6d2, 0xf4f1ea, 0xead9b4, 0xf3ead6, 0xe6c9a4, 0xf6f3ea];
+/** Zócalos pintados: arena, almagra, gris y tostado. */
+const DADOS = [0xc9b48c, 0xc99a7c, 0xa9a69e, 0xb99f78, 0xd2bf9c];
 const DOORS = [0x5a3a24, 0x4a2f1e, 0x6b4a2c, 0x38473a, 0x3b2a20];
 const SHUTTERS = [0x5b4030, 0x3f5a48, 0xe9e6dc, 0x6d4a30, 0x40352c];
 
@@ -923,7 +925,9 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
         }
       }
     }
-    if (from === 0 && !gap) plinth(quads, granite, 0, len, foot, style === 'palace' ? 0.9 : 0.55, 0.05, doors);
+    // Media casa encalada lleva un zócalo pintado hasta la cintura; las demás, el de granito.
+    const dado = style === 'old' && !flats.limed && (def.id * 29) % 11 < 6 ? DADOS[(def.id * 7) % DADOS.length]! : null;
+    if (from === 0 && !gap) plinth(quads, dado === null ? granite : mats.plasterTinted(dado), 0, len, foot, dado !== null ? 0.95 + ((def.id * 3) % 5) * 0.1 : style === 'palace' ? 0.9 : 0.55, dado === null ? 0.05 : 0.025, doors);
     // Alguna casa tiene una buganvilla o una hiedra que trepa por la esquina y se abre bajo el alero del primer piso.
     if (i === main && !gap && locals.length === 0 && !hall && len > 4.5 && (def.id * 13) % 17 < 2) {
       const left = (def.id >> 2) % 2 === 0;

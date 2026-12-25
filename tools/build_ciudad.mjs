@@ -339,6 +339,8 @@ const ways = osm.filter((e) => e.type === 'way' && e.tags && e.geometry).map((e)
 // Las calles de las urbanizaciones del oeste son de coexistencia, pero tienen calzada y aceras.
 (() => { for (const w of ways) if (w.tags.highway === 'living_street' && (w.line[0].x < FAR_WEST || isNew(w.line[0]))) w.tags = { ...w.tags, highway: 'residential' }; })();
 
+// Caminos de tierra entre tapias que el mapa abierto da por calles.
+(() => { for (const w of ways) if ([54597432, 183016298].includes(w.id)) w.tags = { ...w.tags, highway: 'track', surface: 'compacted' }; })();
 (() => { for (const [i, line] of COCHERAS.WALLS.entries()) ways.push({ id: -(i + 1), tags: { barrier: 'wall' }, refs: [], line }); })();
 
 // Las plazas con jardín en medio vienen como relación: su borde vale como el de cualquier otra.
@@ -2718,6 +2720,8 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
 })();
 /** Bordes de mediana ancha que llevan valla de tubo. */
 const wideRails = [];
+/** Palmeras de las medianas que las llevan en fila. */
+const medianPalms = [];
 (() => {
   // Medianas de las calles de dos calzadas: en la foto son seto, tierra o acera. La acera ya está puesta.
   const segs = roads.filter((w) => w.tags.oneway === 'yes' && !DECKED.has(w.id)).flatMap((w) => w.line.slice(1).map((b, i) => ({ w, a: w.line[i], b })));
@@ -2733,6 +2737,8 @@ const wideRails = [];
         const poly = [...run.near, ...run.far.reverse()];
         paint(run.kind === 'hedge' ? 'soil' : 'field', poly);
         if (run.kind === 'hedge') greens.push({ id: 950000 + count, poly, seen: true });
+        const half = poly.length / 2;
+        if (/Miliarios|Avenida de la Constitución/.test(w.tags.name ?? '')) for (let k = 2; k < half; k += 4) medianPalms.push({ x: (poly[k].x + poly[poly.length - 1 - k].x) / 2, z: (poly[k].z + poly[poly.length - 1 - k].z) / 2 });
         m2 += Math.abs(signedArea(poly));
         count += 1;
       }
@@ -2763,8 +2769,8 @@ const wideRails = [];
             // Bajo las copas no se ve el suelo: cuenta como tierra.
             if (red - blue > red * 0.14 || (red + leaf + blue < 290 && blue < leaf + 4)) brown += 1;
           }
-          // En Virgen de Guadalupe está plantada entera, aunque las sombras lo tapen.
-          if (!shut && n) kind = green / n > 0.4 || /Virgen de Guadalupe/.test(w.tags.name ?? '') ? 'hedge' : (green + brown) / n > 0.45 ? 'earth' : null;
+          // En estas avenidas está plantada entera, aunque las sombras lo tapen.
+          if (!shut && n) kind = green / n > 0.4 || /Virgen de Guadalupe|Miliarios|Avenida de la Constitución/.test(w.tags.name ?? '') ? 'hedge' : (green + brown) / n > 0.45 ? 'earth' : null;
         }
         if (twin && REPASO.VALLADAS.includes(w.id)) (rail ??= []).push(at(from + 0.35));
         else if (rail) { wideRails.push(rail); rail = null; }
@@ -2800,6 +2806,48 @@ const wideRails = [];
   }
 } })();
 
+// En el casco viejo el empedrado va por el centro, entre dos cintas de losa pegadas a las casas.
+/** Van encima de todo: los adoquines de las calles con tráfico se dibujan los últimos. */
+let bands = [];
+(() => {
+  const before = surfaces.length;
+  let metres = 0;
+  const walls = gridOf(blocks.flatMap((b) => b.poly.map((p, i) => [p, b.poly[(i + 1) % b.poly.length]])), (s) => s, 6);
+  const reach = (p, dx, dz) => walls(p).reduce((best, [a, b]) => {
+    const [ex, ez] = [b.x - a.x, b.z - a.z];
+    const det = ex * dz - ez * dx;
+    if (Math.abs(det) < 1e-6) return best;
+    const t = (ex * (a.z - p.z) - ez * (a.x - p.x)) / det;
+    const u = (dx * (a.z - p.z) - dz * (a.x - p.x)) / det;
+    return t > 0 && t < best && u >= 0 && u <= 1 ? t : best;
+  }, 99);
+  for (const w of [...walks.filter((o) => !closed(o) && floorOf(o) === 'cobble' && o.tags.highway !== 'steps'), ...[...sett].filter((o) => o.lanes < 2)]) {
+    for (let i = 1; i < w.line.length; i += 1) {
+      const [a, b] = [w.line[i - 1], w.line[i]];
+      const len = dist(a, b);
+      if (len < 1) continue;
+      const n = { x: -(b.z - a.z) / len, z: (b.x - a.x) / len };
+      const steps = Math.max(1, Math.round(len / 1.5));
+      const at = (k) => ({ x: a.x + ((b.x - a.x) * k) / steps, z: a.z + ((b.z - a.z) * k) / steps });
+      for (const s of [-1, 1]) {
+        const on = (o, by) => ({ x: o.x + n.x * s * by, z: o.z + n.z * s * by });
+        let run = [];
+        const flush = () => { if (run.length > 1) { paint('slabs', [...run.map((o) => on(o.p, o.d + 0.05)), ...run.map((o) => on(o.p, o.d - o.strip)).reverse()]); metres += (run.length - 1) * (len / steps); } run = []; };
+        for (let k = 0; k <= steps; k += 1) {
+          const p = at(k);
+          const d = reach(p, n.x * s, n.z * s);
+          const wide = d + reach(p, -n.x * s, -n.z * s);
+          if (d > 5 || wide < 2.6 || wide > 9) { flush(); continue; }
+          if (run.length && Math.abs(run.at(-1).d - d) > 1.2) flush();
+          run.push({ p, d, strip: Math.max(0.5, Math.min(1, wide * 0.2)) });
+        }
+        flush();
+      }
+    }
+  }
+  bands = surfaces.splice(before);
+  console.log('cintas de losa junto al empedrado:', Math.round(metres), 'm');
+})();
 // Arbolado de los parques: OSM no lo trae uno a uno.
 const rnd = random(77);
 /** En el orden de `TREE_KINDS` de `src/world/flora.ts`. */
@@ -2818,6 +2866,7 @@ const mapped = [...nodes.filter((n) => n.tags.natural === 'tree').map((n) => ({ 
     const n = Math.max(1, Math.round(dist(a, b) / 8));
     return Array.from({ length: n }, (_, k) => ({ p: { x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n }, kind: 'street' }));
   }))];
+(() => { for (const p of medianPalms) if (plantable(p) && clear(p, 5)) plant(p, 'plane', 1); })();
 (() => { for (const { p, kind } of mapped) {
   if (!plantable(p) || !clear(p, 4)) continue;
   // En acera estrecha, copas pequeñas.
@@ -3597,7 +3646,7 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
     }
   }
   }
-  surfaces.push(...over);
+  surfaces.push(...over, ...bands);
   for (const s of islets) surfaces.push({ kind: s.paved ? 'paving' : 'soil', poly: s.poly.map(pack) });
   // Los pasos, hasta el bordillo de ahora.
   let [longer, shorter] = [0, 0];
@@ -3931,7 +3980,7 @@ function paintWalls() {
   // Lo corriente: los pisos desde los setenta son de ladrillo, y los de antes y las casas, enfoscados en claro.
   const { WHITE, CREAM, SAND, YELLOW, OCHRE, SALMON, BRICK, BROWN, TAN } = COLORES;
   const USUAL = {
-    old: [WHITE, WHITE, WHITE, WHITE, CREAM, CREAM, SAND, YELLOW, OCHRE],
+    old: [WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, CREAM, CREAM, YELLOW, SALMON],
     house: [WHITE, WHITE, WHITE, CREAM, CREAM, CREAM, SAND, SALMON, BRICK, OCHRE],
     early: [CREAM, CREAM, SAND, SAND, WHITE, WHITE, SALMON, TAN, BRICK, YELLOW],
     late: [BRICK, BRICK, BRICK, BROWN, BROWN, SALMON, SALMON, TAN, CREAM, OCHRE],

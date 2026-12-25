@@ -54,9 +54,21 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
     if (/Ruta de la Plata/.test(name)) return ['plane', 'sophora'];
     // Las del campus van entre dos filas de plátanos.
     if (/de las (Letras|Ciencias)|de la Universidad/.test(name)) return ['plane', 'plane'];
-    if (/Avenida|Ronda|Paseo/.test(name)) return [['plane', 'plane'], ['plane', 'sophora'], ['sophora', 'plum']][hashOf(name) % 3];
-    return [['orange', 'orange'], ['privet', 'privet'], ['plum', 'privet'], ['sophora', 'sophora'], ['orange', 'orange']][hashOf(name) % 5];
+    if (/Avenida|Ronda|Paseo/.test(name)) return [['plane', 'plane'], ['plane', 'sophora'], ['sophora', 'sophora']][hashOf(name) % 3];
+    return [['orange', 'orange'], ['privet', 'privet'], ['sophora', 'sophora'], ['plane', 'plane'], ['sophora', 'sophora'], ['orange', 'privet'], ['plum', 'privet']][hashOf(name) % 7];
   };
+  /** Entre las dos calzadas de una avenida. */
+  const median = (p) => {
+    const sides = streets(p).filter((s) => s.w.tags.oneway === 'yes').map((s) => ({ s, at: toSegment(p, s.a, s.b) })).filter((o) => o.at.d < 10).map(({ s }) => {
+      const len = dist(s.a, s.b) || 1;
+      const [ux, uz] = [(s.b.x - s.a.x) / len, (s.b.z - s.a.z) / len];
+      return { name: s.w.tags.name, ux, uz, off: (p.x - s.a.x) * uz - (p.z - s.a.z) * ux };
+    });
+    // Se circula por la derecha: la mediana queda a la izquierda de las dos.
+    return sides.some((m) => m.off > 0 && sides.some((n) => n.off > 0 && n.name === m.name && m.ux * n.ux + m.uz * n.uz < -0.8));
+  };
+  /** Calle con acera, aunque a un lado tenga campo: lleva árboles de calle, no los del monte. */
+  const kerbside = ({ w, d }) => w && /^(residential|living_street|tertiary|secondary|primary|unclassified)$/.test(w.tags.highway) && w.tags.name && !/Montaña|Camino|Carretera|Cordel|Ronda (Norte|Sur|Este)|Sierrilla|Olivar|Arroyo/.test(w.tags.name) && d < Math.max(w.left, w.right) + 3.6;
   const old = (p) => near(p).some((b) => b.style && within(p, b.box ?? box(b.poly), 12));
 
   /** Altura de cada especie a tamaño 1. */
@@ -74,13 +86,18 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
       else if (g?.id >= 950000 && /Virgen de Guadalupe/.test(street.w?.tags.name ?? '')) t.kind = choose([['cedar', 60], ['fanpalm', 15], ['palm', 10], ['cypress', 15]]);
       // Entre los pabellones de la Politécnica, palmeras y arbustos altos.
       else if (t.x > 2905 && t.x < 3075 && t.z > -1108 && t.z < -985) t.kind = choose([['palm', 34], ['fanpalm', 36], ['privet', 30]]);
+      // En los paseos arbolados que bordean estas calles, plátanos altos.
+      else if (/Islas Cíes|Osa Mayor|Avenida de Dulcinea|Floriano Cumbreño/.test(street.w?.tags.name ?? '') && street.d < 14) t.kind = 'plane';
+      // Medianas de palmeras.
+      else if (/Miliarios|Avenida de la Constitución/.test(street.w?.tags.name ?? '') && median(t)) t.kind = choose([['fanpalm', 65], ['palm', 35]]);
+      else if (kerbside(street) && !inside(t, paseo)) t.kind = t.mini ? choose([['orange', 44], ['privet', 46], ['plum', 10]]) : alongStreet(street.w.tags.name)[Math.floor(rnd() * 2)];
       else if (river(t)) t.kind = choose(PLANTING.ribera);
       else if (wood) t.kind = choose(PLANTING.parque);
       else if (field) t.kind = choose(PLANTING.ladera);
       else if (g) t.kind = t.kind === 'cypress' && g.theme !== 'paseo' ? (rnd() < 0.7 ? 'cypress' : 'cedar') : choose(PLANTING[g.theme]);
       else if (t.kind === 'cypress') t.kind = rnd() < 0.75 ? 'cypress' : 'cedar';
       else if (inside(t, paseo)) t.kind = choose([['plane', 70], ['sophora', 30]]);
-      else if (t.mini) t.kind = choose([['orange', 34], ['privet', 36], ['plum', 30]]);
+      else if (t.mini) t.kind = choose([['orange', 42], ['privet', 44], ['plum', 14]]);
       else if (leafyAround(t)) t.kind = choose(PLANTING.barrio);
       else if (old(t)) t.kind = 'orange';
       else if (street.w) t.kind = alongStreet(street.w.tags.name ?? 'calle')[Math.floor(rnd() * 2)];
