@@ -16,6 +16,7 @@ const LINE_MOOD: Partial<Record<LineKind, Mood>> = {
   parked: 'amused', carCare: 'happy', carDamaged: 'sad', myCarHit: 'angry', myCarShot: 'afraid', myCarGone: 'sad',
   cheers: 'happy', thanks: 'happy', jog: 'effort', winded: 'effort',
   thief: 'angry', pursue: 'angry', gotcha: 'angry', caught: 'afraid', pickpocket: 'angry',
+  rain: 'annoyed', burglar: 'afraid', getOut: 'angry',
   tillOpen: 'afraid', tillDone: 'afraid', tillEmpty: 'afraid', barred: 'angry', shop: 'amused', selling: 'amused',
   playerGreet: 'amused', playerAsk: 'surprised', playerProvoke: 'angry', playerTill: 'angry', playerNab: 'angry', playerRob: 'angry',
 };

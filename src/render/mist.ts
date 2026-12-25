@@ -19,6 +19,8 @@ export const mistUniforms = {
   /** Faros cercanos: sitio y fuerza, y hacia dónde alumbran. */
   uBeams: { value: 0 },
   uBeamAt: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4()) },
+  /** Hasta dónde llega cada haz y medio ancho de lo que lo corta. */
+  uBeamCut: { value: Array.from({ length: BEAMS }, () => new THREE.Vector2(99, 0)) },
   uBeamWay: { value: Array.from({ length: BEAMS }, () => new THREE.Vector2(0, 1)) },
 };
 
@@ -50,6 +52,7 @@ uniform vec3 uMistSunColor;
 uniform int uBeams;
 uniform vec4 uBeamAt[${BEAMS}];
 uniform vec2 uBeamWay[${BEAMS}];
+uniform vec2 uBeamCut[${BEAMS}];
 #ifdef STANDARD
 /** Luz de los faros sobre lo que está de pie: el suelo le da de refilón, y ese lo pinta el haz. */
 vec3 beamsOn(vec3 facing) {
@@ -59,9 +62,13 @@ vec3 beamsOn(vec3 facing) {
     vec3 gap = vMistWorld - uBeamAt[i].xyz;
     float along = dot(gap.xz, uBeamWay[i]);
     if (along < 0.15 || along > 17.0) continue;
-    float aside = dot(gap.xz, vec2(-uBeamWay[i].y, uBeamWay[i].x)) / (0.75 + along * 0.3);
+    float side = dot(gap.xz, vec2(-uBeamWay[i].y, uBeamWay[i].x));
+    float aside = side / (0.75 + along * 0.3);
     float lift = gap.y / (0.5 + along * 0.15);
     float cone = exp(-aside * aside - lift * lift) * (1.0 - along / 17.0) * uBeamAt[i].w;
+    // Sombra de lo que tiene delante: se abre con la distancia.
+    float shade = uBeamCut[i].y * max(1.0, along / uBeamCut[i].x);
+    cone *= 1.0 - smoothstep(0.5, 1.1, along - uBeamCut[i].x) * (1.0 - smoothstep(shade * 0.85, shade * 1.25, abs(side)));
     sum += cone * max(0.0, dot(facing, -normalize((viewMatrix * vec4(gap, 0.0)).xyz)));
   }
   return vec3(1.0, 0.87, 0.64) * sum;

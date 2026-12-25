@@ -708,6 +708,20 @@ export class Building {
     return hung;
   }
 
+  /** Sitios de la vivienda en los que se está: el sofá, de cara a la tele, y la cocina. Con el hueco para ponerse de pie. */
+  get perches(): Record<'sofa' | 'kitchen', { at: Vec2; front: Vec2; face: number }> {
+    const [salon, kitchen] = this.layout(0).rooms as [AbRect, AbRect];
+    const put = (x: number, z: number): Vec2 => localToWorld(this.def, x, z);
+    const face = (from: Vec2, to: Vec2): number => Math.atan2(to.x - from.x, to.z - from.z);
+    const couch = salon.z0 + 1.66;
+    const seat = put(salon.x0 + 0.66, couch + 0.41);
+    const stove = put(kitchen.x0 + 0.75, kitchen.z0 + 0.98);
+    return {
+      sofa: { at: seat, front: put(salon.x0 + 1.32, couch + 0.98), face: face(seat, put(salon.x1, couch + 0.41)) },
+      kitchen: { at: stove, front: stove, face: face(stove, put(kitchen.x0 + 0.75, kitchen.z0)) },
+    };
+  }
+
   /** ¿Están en la misma habitación? */
   sameRoom(a: Vec2, b: Vec2, floor = 0): boolean {
     const [p, q] = [worldToLocal(this.def, a.x, a.z), worldToLocal(this.def, b.x, b.z)];

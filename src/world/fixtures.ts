@@ -5,7 +5,7 @@ import { mist } from '../render/mist';
 import type { Solid } from './structures';
 
 /** En el orden de `tools/mobiliario.mjs`. */
-export const FIXTURES = ['containers', 'postbox', 'fountain', 'bump', 'crossing'] as const;
+export const FIXTURES = ['containers', 'postbox', 'fountain', 'bump', 'crossing', 'bollard', 'chevron'] as const;
 /** `[clase, x, z, rumbo en milésimas, ancho en centímetros]`. */
 export type FixtureDef = readonly number[];
 
@@ -49,6 +49,32 @@ function crossingFace(): THREE.MeshStandardMaterial {
   sign.map.anisotropy = 4;
   sign.onBeforeCompile = (shader) => { mist(shader); };
   return sign;
+}
+
+let arrows: THREE.MeshStandardMaterial | null = null;
+/** Cara del panel de curva: galones blancos sobre azul oscuro. */
+function chevronFace(): THREE.MeshStandardMaterial {
+  if (arrows) return arrows;
+  arrows = new THREE.MeshStandardMaterial({ name: 'ChevronPanel', color: 0xffffff, roughness: 0.5 });
+  if (typeof document === 'undefined') return arrows;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#1b2740';
+  g.fillRect(0, 0, 256, 72);
+  g.fillStyle = '#e9ebea';
+  for (let i = 0; i < 4; i += 1) {
+    const x = 6 + i * 64;
+    g.beginPath();
+    for (const [u, v] of [[0, 4], [24, 4], [52, 36], [24, 68], [0, 68], [28, 36]] as const) g.lineTo(x + u, v);
+    g.fill();
+  }
+  arrows.map = new THREE.CanvasTexture(canvas);
+  arrows.map.colorSpace = THREE.SRGBColorSpace;
+  arrows.map.anisotropy = 4;
+  arrows.onBeforeCompile = (shader) => { mist(shader); };
+  return arrows;
 }
 
 /** Contenedores, buzones, fuentes de beber y badenes de un trozo. A `front` va lo que lleva dibujo propio, que no se funde. */
@@ -108,6 +134,20 @@ export function addFixtures(parent: THREE.Object3D, mats: Materials, front: THRE
       face.rotation.y = angle;
       faces.push(face);
       solids.push({ poly: rectPolygon(x, z, 0.08, 0.08, angle), top: y + 2.7 });
+    } else if (kind === 'bollard') {
+      const iron = mats.solid(0x4a4f52, 0.6, 0.35);
+      put(new THREE.CylinderGeometry(0.05, 0.055, 0.9, 10), iron, 0, 0.45, 0);
+      put(new THREE.SphereGeometry(0.055, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), iron, 0, 0.9, 0);
+      put(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), iron, 0, 0.02, 0);
+      solids.push({ poly: rectPolygon(x, z, 0.12, 0.12, 0), top: y + 0.92 });
+    } else if (kind === 'chevron') {
+      const across = wide / 100;
+      put(new THREE.BoxGeometry(across, 0.45, 0.025), mats.solid(0x8d9396, 0.5, 0.4), 0, 0.72, 0);
+      for (const s of [-1, 1]) put(new THREE.BoxGeometry(0.04, 0.95, 0.03), mats.solid(0x4d5a48, 0.6, 0.3), s * across * 0.32, 0.475, -0.03);
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(across - 0.02, 0.43), chevronFace());
+      face.position.set(x + Math.sin(angle) * 0.016, y + 0.72, z + Math.cos(angle) * 0.016);
+      face.rotation.y = angle;
+      faces.push(face);
     } else if (kind === 'bump') {
       // Banda de goma: tacos negros y blancos, de bordillo a bordillo.
       const span = Math.max(3, wide / 100 - 0.6);

@@ -25,10 +25,10 @@ import { Viewmodel } from './render/viewmodel';
 import { HIT_AT, SHELL_S } from './game/hold';
 import { Viewpoint } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
-import { rummage, Rummaged, SEARCH_S, STASHES, STASH_REACH, type Stash } from './game/loot';
+import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
 import { DriftingLeaves, Rain } from './render/rain';
-import { Headlights, shineOn } from './render/headlights';
+import { BeamStops, Headlights, shineOn } from './render/headlights';
 import { Weather, type Sky } from './game/weather';
 import { installMist, mistUniforms } from './render/mist';
 import { restful, settled } from './render/idle';
@@ -303,6 +303,13 @@ const weather = new Weather();
 const rain = new Rain();
 scene.add(rain.root);
 const beams = new Headlights();
+const stops = new BeamStops<Vehicle>();
+/** Lo que corta la luz de unos faros a esa altura: otro coche o una pared. */
+function lightStop(car: Vehicle, x: number, z: number, y: number): 'car' | 'wall' | null {
+  if (fleet.some((o) => o !== car && Math.abs(o.x - x) + Math.abs(o.z - z) < 9 && o.collides(x, z, 0.05))) return 'car';
+  if (world.parked?.(x, z, 0.05)) return 'car';
+  return world.touches(x, z, 0.05, 0, y) ? 'wall' : null;
+}
 scene.add(beams.mesh);
 const GLOW = new THREE.Color();
 const GLOW_OUT = { r: 0, g: 0, b: 0 };
@@ -1839,7 +1846,7 @@ function updateCustody(dt: number): void {
   cycle.hour = (cycle.hour + CUSTODY_H) % 24;
   cycle.update(0);
   shade.refresh();
-  const taken = confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()).join(' y ');
+  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length > 0 ? ['lo robado'] : [])].join(' y ');
   notify(`En la calle otra vez, ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
   if (lines) apps.receive('Comisaría', `${lines}. Total cobrado: ${euros.toLocaleString('es-ES')} €.`);
   Object.assign(custody, { stage: 'in', t: 0 });
@@ -2326,7 +2333,7 @@ function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: V
     const inBay = (car: Vehicle): boolean => (hall ? inHall(hall, car.x, car.z) && toHall(hall, car.x, car.z).z < -3.2 : Math.hypot(car.x - bay.x, car.z - bay.z) < BAY_REACH);
     if (vehicle.occupied) {
       if (vehicle.kind !== 'bus' && inBay(vehicle) && Math.abs(vehicle.speed) < 0.35) return { clerk: mechanic, car: vehicle, style };
-    } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2) return { clerk: mechanic, car: fleet.find((car) => car.kind !== 'bus' && inBay(car) && !traffic.driverOf(car)) ?? null, style };
+    } else if (mechanic && player.floor === 0 && Math.hypot(mechanic.x - px, mechanic.z - pz) < 2.2 && world.buildingAt(px, pz) === world.buildingAt(mechanic.x, mechanic.z)) return { clerk: mechanic, car: fleet.find((car) => car.kind !== 'bus' && inBay(car) && !traffic.driverOf(car)) ?? null, style };
   }
   return null;
 }
@@ -2684,6 +2691,7 @@ let pickReady = 0;
 /** Mueble que se está registrando, y los que ya se vaciaron. */
 let searching: { house: Building; stash: Stash; left: number } | null = null;
 const rummaged = new Rummaged();
+const swag = new Swag();
 const played = (): number => performance.now() / 1000;
 
 /** Mueble al alcance en la casa en la que está. */
@@ -2725,13 +2733,39 @@ function updateSearch(dt: number): void {
   if (searching.left > 0) return;
   const { house, stash } = searching;
   rummaged.mark(house.def.id, stash.kind, played());
-  const { cash, text } = rummage(stash.kind);
+  const { cash, text, item } = rummage(stash.kind);
   stopSearch();
   notify(text, 3000);
-  if (cash <= 0) return;
+  // Revolver cajones hace ruido.
+  if (dweller?.active && Math.random() < 0.45) crowd.startle(dweller, presence);
+  if (cash <= 0 && !item) return;
+  if (item) swag.add(item);
   wallet.earn(cash);
   commit('burglary', x, z, 6);
   refreshHudNow();
+}
+
+/** Quien está en la casa que se ha abierto, y las casas en las que ya se ha mirado hoy. */
+let dweller: NpcAgent | null = null;
+const visited = new Map<Building, number>();
+const homeNow = (house: Building): boolean => {
+  const at = visited.get(house);
+  return (at === undefined || played() - at > REFILL_S) && someoneHome(house.def.id, Math.floor(played() / REFILL_S), cycle.hour);
+};
+const abed = (): boolean => cycle.hour < 7;
+
+/** Al abrirse una casa con gente, el vecino está a lo suyo: en el sofá o, a la hora de comer, en la cocina. */
+function occupy(house: Building): void {
+  const someone = homeNow(house);
+  if (visited.has(house) && played() - visited.get(house)! <= REFILL_S) return;
+  visited.set(house, played());
+  if (!someone) return;
+  const h = cycle.hour;
+  const cooking = (h >= 7.5 && h < 9.5) || (h >= 13.5 && h < 15) || (h >= 20.5 && h < 22);
+  const perch = house.perches[cooking ? 'kitchen' : 'sofa'];
+  // El asiento del sofá queda algo más alto que un banco.
+  const at = cooking ? perch.at : { ...perch.at, y: house.baseY + 0.07 };
+  dweller = crowd.lodge(presence, { ...perch, at, seated: !cooking, asleep: abed() });
 }
 
 /** Casa ajena en la que está. */
@@ -2746,6 +2780,7 @@ function startPicking(house: Building): void {
   syncEquippedWeapon();
   picking = { house, lock: new LockPick(houseLock(house.def.floors)), age: 0, seen: false };
   sound.play('empty', null, { gain: 0.35, rate: 0.8 });
+  notify(!homeNow(house) ? 'No se oye a nadie dentro.' : abed() ? 'Se oyen ronquidos: hay alguien durmiendo.' : 'Se oye la tele: hay alguien en casa.', 2600);
 }
 
 function stopPicking(): void {
@@ -2764,6 +2799,7 @@ function strikePick(): void {
   else if (result === 'open') {
     sound.play('magIn', null, { gain: 0.6 });
     house.locked = false;
+    occupy(house);
     stopPicking();
     notify('Cerradura forzada.', 1800);
   } else {
@@ -2784,8 +2820,14 @@ function updateBreakIn(dt: number): void {
   const inside = vehicle.occupied ? null : world.buildingAt(x, z);
   const home = inside && !isShop(inside.def.kind) ? inside : null;
   // Los de dentro se dan cuenta de que hay un extraño.
+  if (home) occupy(home);
   if (home && home !== intruding) commit('trespass', x, z, 9);
   intruding = home;
+  // Quien lo descubre en su salón se queda con su cara y su ropa.
+  if (dweller && (!dweller.active || crowd.mind(dweller).act !== 'lodge')) {
+    if (dweller.active && home) deed = guise();
+    dweller = null;
+  }
   updateSearch(dt);
   if (!picking) return;
   const { house, lock } = picking;
@@ -3358,6 +3400,15 @@ const apps = new PhoneApps({
     hunt.clear();
     force.standDown();
     return '«Arreglado. No has estado allí y nadie te ha visto. Pórtate bien.»';
+  },
+  swag: () => ({ names: swag.items.map((i) => i.name.toLowerCase()), offer: swag.offer }),
+  sellSwag() {
+    const price = swag.offer;
+    if (swag.empty().length === 0) return '«¿Y qué me ibas a vender?»';
+    wallet.concept = 'Casimiro';
+    wallet.earn(price);
+    refreshHudNow();
+    return '«Hecho. Mando al chico a recogerlo. Tú y yo no nos conocemos.»';
   },
   doctor() {
     if (health >= MAX_HEALTH) return '«Por lo que me cuenta está usted como una rosa. Deje la línea libre.»';
@@ -3965,8 +4016,9 @@ function step(dt: number, now: number): void {
     car.shine(dt, dusk > 0.05 && (car.occupied || car.kind === 'bus' || traffic.driverOf(car) !== null));
     return car.lit;
   });
-  shineOn(lit, cameraTarget, dusk);
-  beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined })), dusk);
+  if (dusk > 0.02) stops.update(lit, dt, lightStop);
+  shineOn(lit, cameraTarget, dusk, stops);
+  beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined, stop: stops.of(car).at })), dusk);
   rain.update(dt, cameraTarget, inside ? 0 : weather.rain, SKY);
   if (!is3d() || view.mode === 'third') leaves.update(dt, wind.value, player.position, weather.wet);
   wind.value += dt;

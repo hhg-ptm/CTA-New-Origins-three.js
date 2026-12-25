@@ -70,6 +70,10 @@ export const LINES = {
   tillDone: ['¡No queda más!', '¡Váyase, por favor!'],
   tillEmpty: ['¡Si ya me lo han llevado todo!'],
   barred: ['¡Fuera de aquí! Ya está avisada la policía.', 'A usted no le vendo nada.'],
+  rain: ['¡Que llueve, vámonos!', 'Ya está el agua. Adentro.', '¡Recoge, recoge, que nos calamos!', 'Pues nada, se acabó lo bueno.'],
+  // En su casa.
+  burglar: ['¡Socorro, un ladrón!', '¡Hay alguien en casa!', '¡Policía! ¡Que me roban!', '¿Quién es usted? ¡Ay, Dios!'],
+  getOut: ['¡Fuera de mi casa!', '¡Tú! ¿Qué haces aquí dentro?', '¡A la calle ahora mismo!'],
   // Lo que dice el jugador.
   playerGreet: ['Buenas.', '¿Qué tal?', 'Hola.'],
   playerAsk: ['Perdone, una pregunta.', 'Oiga, ¿me ayuda?'],

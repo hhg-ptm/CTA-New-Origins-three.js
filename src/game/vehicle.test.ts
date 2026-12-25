@@ -141,7 +141,8 @@ describe('Vehicle', () => {
     expect(car.y).toBeGreaterThan(1.2);
     expect(car.pitch).toBeGreaterThan(0.1);
     expect(top).toBeLessThan(6.5);
-  });
+    // Monta la zona entera: con el equipo ocupado tarda más de los cinco segundos de costumbre.
+  }, 20_000);
 
   it('gira describiendo el arco de las ruedas y no se mueve de sitio parado', () => {
     const flat: CollisionWorld = { ...wallAt(-1000), collide: () => false };

@@ -128,7 +128,9 @@ ortográfica) ya no existe.
     pretil y barandilla en Fuente Rocha y Concepción Arenal; valla en toda la mediana de Alemania. Se declaran en `tools/repaso.mjs`
     (`BORDES`, `MUROS`, `LADRILLO`, `ALBERO`, `ADELFAS`, `QUITAMIEDOS`, `SIN_ACERA`, `UN_CARRIL`). A 1920 × 1080: 60 FPS de mediana en
     seis sitios y p99 de 24 a 32 ms.
-  - **Sin hacer:** pérgolas de la explanada de Amapola, bolardos de Concepción Arenal y paneles de curva de Fuente Rocha.
+  - Bolardos del mirador de Concepción Arenal y paneles de curva de Fuente Rocha (`BOLARDOS` y `PANELES` en `tools/repaso.mjs`): vistos desde
+    la calle, con la posición sacada a ojo de esa vista. Las pérgolas apuntadas en Amapola no están: ni la foto aérea ni las vistas de Amapola
+    y Dalia las enseñan. Lo que hay entre los bloques son cuatro suelos de goma con juegos, que faltan en el mapa.
   - Comprobado: 86 edificios, con los 40 mayores, paran al jugador. A 1920 × 1080, con el servidor de desarrollo: 60 FPS de mediana en siete
     sitios y p99 de 22 a 31 ms. Capturas en `docs/evidence/pie-de-calle/`.
 - Las pruebas leen `caceres.json` del disco (`readMap` en `vite.config.ts`): pasado por el empaquetador, Vitest no puede con su tamaño.
@@ -204,12 +206,14 @@ ortográfica) ya no existe.
   `__cta.sky(null)` lo suelta; en el modo creativo hay botones.
 - `src/render/wetness.ts` guarda los valores que comparten los materiales: suelo mojado, charcos con el cielo, ondas de las gotas y
   tejas y muros oscurecidos. La lluvia (`src/render/rain.ts`) y las hojas sueltas son dos llamadas de dibujo.
-- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa.
+- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa. Las terrazas, los corros y los
+  bancos se vacían en unos segundos y nadie vuelve hasta que escampa; solo siguen las visitas guiadas.
 - `src/render/headlights.ts`: haz de los faros, una sola llamada para todos los coches y ninguna luz real. `shineOn` pasa los
   seis coches más cercanos al material de todo lo que está de pie: personas, coches y paredes se iluminan delante del morro. Faros y pilotos se
-  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan.
+  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan. La luz se corta en el coche o la pared que tenga
+  delante (`BeamStops`), con su sombra detrás; un poste no la corta.
 - En mojado (`road.wet`, en `vehicle.ts`) todos los vehículos pierden un 30 % de agarre y de freno, y un 12 % de tracción; el tráfico
-  baja un 15 % la velocidad.
+  baja un 15 % la velocidad. Medido en el juego a 25 km/h: 2,7 m de frenada en seco y 3,8 m en mojado.
 
 ### Lo que cuelga de las fachadas
 
@@ -437,7 +441,13 @@ ortográfica) ya no existe.
 - Viviendas: 61 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
   Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
   En armario, mesilla, escritorio y cocina se puede registrar con `F` (`src/game/loot.ts`): 2,6 s quieto, a veces no hay nada, y cada
-  mueble se rellena al cabo de un día de juego. Llevarse dinero es un delito si alguien lo ve.
+  mueble se rellena al cabo de un día de juego. Llevarse algo es un delito si alguien lo ve.
+  Cuatro de cada diez hallazgos son objetos (reloj, joyero, cubertería…): los compra Casimiro, en la agenda del móvil, por el 60 % de su
+  valor. Si te detienen, te los quitan.
+- A veces hay alguien en casa (`someoneHome`): casi siempre de noche, menos por la mañana. Al ponerse con la cerradura se oye si hay
+  gente. El vecino está en el sofá o en la cocina (acto `lodge` en `mind.ts`); si ve al intruso, el de carácter lo echa y puede llegar a las
+  manos, y el resto huye y llama a la policía. De madrugada duerme sentado en el sofá: solo lo despiertan las carreras, acercarse
+  demasiado o el ruido de revolver cajones.
   Por dentro son inventados. Antes solo había casas en la zona de pruebas, así que en Cáceres la ganzúa no servía de nada.
 
 - El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
@@ -689,7 +699,7 @@ pasada. Lloviendo, 3,71 en Salamanca y 3,90 en San Vicente. La lógica sube a 8 
 **Faros, vegetación y robos, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana. GPU: Salamanca 3,66; Plaza Mayor 2,35; San Vicente de
 noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GPU da a ratos 7–16 ms sin que cambie nada; no se cuentan.
 
-512 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+519 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Problemas conocidos
@@ -705,9 +715,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Faltan sonidos de ambiente, voces y música.
 - Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
 - Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
-- La luz de los faros no se corta con lo que hay en medio: alumbra también a quien está detrás de otro coche. En una cuesta fuerte, el
-  haz del suelo puede clavarse en él.
-- La lluvia no vacía las terrazas.
+- En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
 - Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - La policía no sube a las plantas altas.
@@ -715,7 +723,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Los disparos van en horizontal: no apuntan hacia arriba ni hacia abajo.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- En las casas solo se roba dinero, y nunca hay nadie dentro.
+- El vecino que duerme lo hace sentado: no hay postura tumbada. Solo hay una persona por casa y ninguna en las plantas altas.
 - `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
 - `Espacio` salta, pero todavía no sirve para vallar.
 - Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

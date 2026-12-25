@@ -94,9 +94,20 @@ export interface Garage {
   board(driver: NpcAgent, car: Vehicle): boolean;
 }
 
+/** Lo que hace alguien en su casa: sentado en el sofá o de pie en la cocina. */
+export interface Lodging {
+  at: Vec2 & { y?: number };
+  /** Hueco libre en el que se pone de pie. */
+  front: Vec2;
+  face: number;
+  seated: boolean;
+  /** Dormido solo se entera si se le acercan mucho o hay ruido. */
+  asleep: boolean;
+}
+
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
-  | 'corner' | 'seek' | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
+  | 'lodge' | 'corner' | 'seek' | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
   | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold';
 
 /** Actos que un susto menor no interrumpe. */
@@ -242,6 +253,8 @@ export interface Mind {
   threatZ: number;
   /** Tiene algo que contar a la policía. */
   mustCall: boolean;
+  /** Dónde está dentro de su casa, si no ha salido. */
+  lodging: Lodging | null;
   /** Ve al jugador; se comprueba unas pocas veces por segundo. */
   sees: boolean;
   sense: number;
@@ -339,7 +352,8 @@ export class Crowd {
   /** Los sitios, por clase: se consultan en cada decisión. */
   private readonly byKind = new Map<SpotKind, Spot[]>();
   private talks: Talk[] = [];
-  private nextId = 100;
+  /** Muy por encima de los números de los dependientes y de los agentes: con el mismo, a un vecino lo tomaban por el mecánico. */
+  private nextId = 1_000_000;
   private census = 0;
   /** Sitios a los que no se ha sabido llegar, y quiénes: ellos no insisten, y si son dos, nadie. */
   private readonly shut = new Map<string, Set<number>>();
@@ -636,7 +650,7 @@ export class Crowd {
   /** Al empezar el día ya hay corros en marcha. */
   private seedParties(hour: number): void {
     const free = [...this.minds.values()].filter((m) => m.self.resident && !m.person.service && !m.friend && !m.traits.jogger);
-    const open = this.parties.filter((q) => q.open(hour)).map((q) => ({ q, r: this.rnd() })).sort((a, b) => a.r - b.r).map(({ q }) => q);
+    const open = this.parties.filter((q) => q.open(hour, this.raining)).map((q) => ({ q, r: this.rnd() })).sort((a, b) => a.r - b.r).map(({ q }) => q);
     for (const party of open) {
       const want = party.plan.least;
       if (free.length < want + 8) break;
@@ -751,6 +765,8 @@ export class Crowd {
         return spot ? ({ bench: 'descansando', view: 'mirando las vistas', lean: 'pasando el rato', sweep: 'barriendo la puerta', counter: 'de compras', home: 'de vuelta a casa', stop: 'esperando el autobús' } as Partial<Record<SpotKind, string>>)[spot.kind] ?? null : null;
       }
       case 'gather': return 'con la gente';
+      case 'lodge': return 'en su casa';
+      case 'confront': case 'fight': return 'con cara de pocos amigos';
       case 'phone': return 'al teléfono';
       case 'board': case 'care': return 'con su coche';
       case 'flee': case 'cower': return 'con el susto en el cuerpo';
@@ -861,7 +877,7 @@ export class Crowd {
         party: null, errand: false, carIdle: this.rnd() * 70, carHealth: 100, jailed: false, quarry: 'thief',
         person: personOf(a.who ?? a.id), traits: traitsOf(a.who ?? a.id), life: lifeOf(a.who ?? a.id), humor: NATURES[lifeOf(a.who ?? a.id).nature].humor, errands: null, act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, ...this.memoryOf(a.who ?? a.id),
         needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, tailed: 0, stared: 0, blocked: 0, ignore: 0, quick: 0,
-        threatX: 0, threatZ: 0, mustCall: false, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
+        threatX: 0, threatZ: 0, mustCall: false, lodging: null, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
         knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
       };
       this.minds.set(a, m);
@@ -894,7 +910,7 @@ export class Crowd {
 
   /** Apunta un delito del que hay testigos; devuelve cuántos. */
   witness(kind: CrimeKind, x: number, z: number, radius: number, heard = false): number {
-    const seen = this.near(x, z, radius).filter((m) => heard || this.hooks.sees(m.self, x, z));
+    const seen = this.near(x, z, radius).filter((m) => (heard || this.hooks.sees(m.self, x, z)) && !(m.lodging?.asleep && kind === 'trespass'));
     if (seen.length === 0) return 0;
     const same = this.incidents.find((i) => i.kind === kind);
     if (same) {
@@ -912,6 +928,58 @@ export class Crowd {
       seen.sort((a, b) => rank(b) - rank(a))[0]!.mustCall = true;
     }
     return seen.length;
+  }
+
+  // ------------------------------------------------------------ en su casa
+
+  /** Pone a un vecino dentro de su casa, a lo suyo hasta que alguien se cuele. */
+  lodge(p: Presence, lodging: Lodging): NpcAgent {
+    const a = this.npcs.spawn(this.nextId, [{ x: lodging.front.x, z: lodging.front.z }], 0, 1.4, 'civilian');
+    this.nextId += 1;
+    a.resident = true;
+    a.who = this.newcomer(p);
+    const m = this.mind(a);
+    this.start(m, 'lodge', 1e9);
+    m.lodging = lodging;
+    return a;
+  }
+
+  private within(m: Mind, p: Presence): boolean {
+    return p.floor === m.self.floor && !p.inCar && (this.hooks.indoors?.(m.self, p.x, p.z) ?? false);
+  }
+
+  private dwell(m: Mind): void {
+    const a = m.self;
+    const { lodging } = m;
+    if (!lodging) {
+      this.start(m, 'idle', 1);
+      return;
+    }
+    a.face = lodging.face;
+    if (lodging.seated) {
+      a.pin = lodging.at;
+      a.base = 'sit';
+    }
+    if (lodging.asleep || m.fidget > m.age) return;
+    m.fidget = m.age + 5 + this.rnd() * 6;
+    const doing = lodging.seated ? ([undefined, 'phone', 'drink'] as const) : (['reach', 'wipe', 'reach'] as const);
+    a.gesture = doing[Math.floor(this.rnd() * doing.length)];
+  }
+
+  /** Descubre al intruso: el que tiene cuajo lo echa; el resto sale corriendo y llama. */
+  startle(a: NpcAgent, p: Presence): void {
+    const m = this.mind(a);
+    if (m.act !== 'lodge') return;
+    this.witness('trespass', a.x, a.z, 0.5, true);
+    this.threat(m, p.x, p.z);
+    Object.assign(m, { fear: 150, mustCall: true, hush: 0, grudge: 1.6 });
+    if (m.traits.brave + m.traits.temper > 1.1 && !m.traits.elder && p.weapon === 'none') {
+      this.start(m, 'confront', 7);
+      this.say(m, 'getOut');
+    } else {
+      this.start(m, 'flee', 10);
+      this.say(m, 'burglar');
+    }
   }
 
   /** Un disparo se oye aunque no se vea. Si es `mine`, del jugador, quien lo ve disparar se queda con su cara. */
@@ -1544,6 +1612,11 @@ export class Crowd {
 
   /** Se vuelve hacia el jugador para contestar; false si no quiere tratos. */
   private attendTo(m: Mind, p: Presence): boolean {
+    if (m.act === 'lodge') {
+      // Nadie contesta con buenas maneras a un desconocido en su salón.
+      this.startle(m.self, p);
+      return false;
+    }
     m.hush = 0;
     m.glance = 2.8;
     m.self.look = { x: p.x, z: p.z };
@@ -1945,6 +2018,12 @@ export class Crowd {
         return;
       }
     }
+    if (m.act === 'lodge') {
+      // A quien duerme lo despiertan las carreras o que se le echen encima.
+      const range = !m.lodging?.asleep ? 9 : p.speed > 2.5 ? 5 : 0.9;
+      if (m.sees && dist < range && this.within(m, p)) this.startle(m.self, p);
+      return;
+    }
     if (SERIOUS.has(m.act)) return;
 
     if (this.anyDown || m.knownDown.size > 0) for (const other of this.npcs.agents) {
@@ -2069,7 +2148,10 @@ export class Crowd {
         this.scenes.perform(m, p, dt);
         return;
       case 'gather':
-        this.takePart(m, p, dt);
+        this.takePart(m, p, dist, dt);
+        return;
+      case 'lodge':
+        this.dwell(m);
         return;
       case 'corner':
         this.corners.perform(m, p, dt);
@@ -2356,6 +2438,7 @@ export class Crowd {
       if (spot.kind === 'counter') this.say(m, 'shopping');
       else if (dist < 14 && !(spot.stop !== undefined && this.grumble(m, spot.stop, 0.7))) this.mutter(m, 0.22);
     }
+    if (this.raining && spot.kind === 'bench') this.takeCover(m, dist);
     // Ya no pasan más: se dan cuenta y se van.
     if (spot.stop !== undefined && !inService(this.hour) && m.left > 4) {
       m.left = 1.5 + this.rnd() * 2.5;
@@ -2460,7 +2543,7 @@ export class Crowd {
   }
 
   /** Va a su puesto y se queda; los gestos los marca el grupo. */
-  private takePart(m: Mind, p: Presence, dt: number): void {
+  private takePart(m: Mind, p: Presence, dist: number, dt: number): void {
     const a = m.self;
     const party = m.party;
     const slot = party?.slots[party.members.indexOf(m)];
@@ -2471,6 +2554,10 @@ export class Crowd {
     const { seated } = party.plan;
     const front = slot.front ?? slot;
     if (!m.landed) {
+      if (this.raining && !party.open(p.hour, true)) {
+        this.start(m, 'idle', 0.5);
+        return;
+      }
       a.pin = undefined;
       a.base = undefined;
       m.fidget += dt;
@@ -2485,7 +2572,8 @@ export class Crowd {
       return;
     }
     a.face = slot.face;
-    if (!party.open(p.hour) || party.lonely > 40) m.left = Math.min(m.left, 0.6);
+    if (this.raining && !party.open(p.hour, true)) this.takeCover(m, dist);
+    else if (!party.open(p.hour) || party.lonely > 40) m.left = Math.min(m.left, 0.6);
     if (seated) {
       const load = m.pack ? PACK_S : 0;
       a.unload = load > 0 && m.left > 0.6;
@@ -2501,6 +2589,14 @@ export class Crowd {
     this.start(m, 'idle', 0.8, this.rnd() < 0.4 ? 'wave' : undefined);
   }
 
+  /** Le está lloviendo encima: recoge y se levanta, no todos a la vez. */
+  private takeCover(m: Mind, dist: number): void {
+    const wait = 0.8 + (a0(m) % 7) * 0.7;
+    if (m.left <= wait) return;
+    m.left = wait;
+    if (dist < 20 && !m.talk) this.say(m, 'rain', 0.5);
+  }
+
   /** Grupo que más apetece ahora: se completan los empezados antes de abrir otro. */
   private invitation(m: Mind, p: Presence): { party: Party; weight: number } | null {
     const { elder, jogger } = m.traits;
@@ -2509,7 +2605,7 @@ export class Crowd {
     let bestScore = 0.12;
     const started = this.parties.filter((q) => q.size > 0 && q.size < q.plan.least).length;
     for (const party of this.parties) {
-      if (!party.open(p.hour) || party.vacancy() < 0 || gap(party.def, m.self) > 60) continue;
+      if (!party.open(p.hour, this.raining) || party.vacancy() < 0 || gap(party.def, m.self) > 60) continue;
       if (party.size === 0 && started > 1) continue;
       // Con el grupo formado, cada hueco que queda atrae menos.
       const fresh = Math.max(0.1, 1 - party.age / 110);
@@ -2770,7 +2866,7 @@ export class Crowd {
     // Casi siempre se queda en su lado de la calle, o en el que tenga paso.
     const { ward } = this.places;
     const home = ward && this.rnd() < 0.92 ? ward(m.self) : 0;
-    const free = (kind: SpotKind): Spot[] => (this.byKind.get(kind) ?? []).filter((s) => gap(s, m.self) < 45 && !taken.has(s.id) && (!home || ward!(s.front ?? s) === home));
+    const free = (kind: SpotKind): Spot[] => (this.raining && kind === 'bench' ? [] : this.byKind.get(kind) ?? []).filter((s) => gap(s, m.self) < 45 && !taken.has(s.id) && (!home || ward!(s.front ?? s) === home));
     if (sleeping(p.hour) && !traits.owl) {
       // Varios pueden vivir en la misma casa.
       const homes = this.places.spots.filter((s) => s.kind === 'home' && !barred.has(s.id)).sort((a, b) => gap(a, m.self) - gap(b, m.self));
@@ -3209,6 +3305,10 @@ export class Crowd {
   }
 
   private release(m: Mind): void {
+    if (m.lodging) {
+      Object.assign(m.self, { x: m.lodging.front.x, z: m.lodging.front.z });
+      m.lodging = null;
+    }
     if (m.partner) {
       const other = m.partner;
       m.partner = null;

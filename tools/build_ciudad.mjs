@@ -4250,6 +4250,26 @@ const plates = [];
   console.log('placas de calle:', plates.length);
 })();
 const fixtures = furnish({ nodes, roads, bays, within, bounds: TERRAIN, dist, gridOf, toSegment, onRoad, builtAt, wallNear, onCrossing, inBarrio, rural, zebras });
+/** Lo que solo se ve desde la calle: bolardos (5) y paneles de curva (6), en el orden de `FIXTURES`. */
+for (const { every, most, ...o } of REPASO.BOLARDOS) {
+  const line = edgeOf(o);
+  let [left, put] = [0, 0];
+  for (let i = 1; i < line.length && put < most; i += 1) {
+    const [a, b] = [line[i - 1], line[i]];
+    const len = dist(a, b);
+    for (; left < len && put < most; left += every, put += 1) fixtures.push([5, round(a.x + ((b.x - a.x) * left) / len), round(a.z + ((b.z - a.z) * left) / len), 0, 0]);
+    left -= len;
+  }
+}
+for (const { at, ...o } of REPASO.PANELES) for (const [x, z] of at) {
+  const line = edgeOf({ ...o, from: [x, z - 4], to: [x, z + 4] });
+  const [a, b] = [line[0], line.at(-1)];
+  const mid = line.reduce((m, p) => (dist(p, { x, z }) < dist(m, { x, z }) ? p : m));
+  // Mira a la calzada: la normal del borde hacia el eje de la vía.
+  const len = dist(a, b);
+  const [nx, nz] = [((b.z - a.z) / len) * o.side, (-(b.x - a.x) / len) * o.side];
+  fixtures.push([6, round(mid.x), round(mid.z), Math.round(Math.atan2(nx, nz) * 1000), 160]);
+}
 const data = {
   plates,
   terrain: { x0: TERRAIN.x0, z0: TERRAIN.z0, x1: TERRAIN.x1, z1: TERRAIN.z1, cell: TERRAIN.cell, nx, nz, relief },

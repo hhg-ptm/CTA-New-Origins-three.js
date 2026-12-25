@@ -22,6 +22,10 @@ corregido, sin reproducirlo.
 jugando: forzar la cerradura (tres pernos), aviso del testigo y los cuatro muebles. El espejo del baño, que quedaba en el aire al
 cortarse el tabique, ahora se quita con él.
 
+**Último repaso:** a un vecino se lo podía tomar por un mecánico o un vendedor (compartían número) y salía «Hablar con el mecánico» dentro
+de una casa; corregido, y además un tabique por medio ya no deja hablar con el del taller. Las terrazas se vacían cuando llueve, los
+faros se cortan en lo que tienen delante y en las casas puede haber alguien. Todo probado jugando.
+
 ## Corregidos
 
 ### Graves

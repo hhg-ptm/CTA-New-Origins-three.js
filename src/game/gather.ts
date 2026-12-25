@@ -88,8 +88,9 @@ export class Party {
     return this.members.filter((m): m is Guest => m !== null && m.landed);
   }
 
-  open(hour: number): boolean {
-    return hour >= this.plan.hours[0] && hour < this.plan.hours[1];
+  /** Con lluvia no queda nadie al raso; las visitas siguen, con su paraguas. */
+  open(hour: number, raining = false): boolean {
+    return !(raining && this.def.kind !== 'visita') && hour >= this.plan.hours[0] && hour < this.plan.hours[1];
   }
 
   /** Primer puesto libre; el 0 es quien dirige y va antes que nadie. */

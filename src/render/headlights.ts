@@ -12,17 +12,73 @@ export interface Lit {
   /** Morro, en metros por delante del centro. */
   readonly nose: number;
   readonly single?: boolean;
+  /** Metros que recorre la luz hasta dar con algo. */
+  readonly stop?: number;
+}
+
+/** Hasta dónde llega un haz: metros desde el morro y medio ancho de lo que lo corta. */
+export interface Stop {
+  at: number;
+  half: number;
+}
+
+const REACH = 17;
+const STEP = 0.5;
+const FREE: Stop = { at: 99, half: 0 };
+
+interface Beamer {
+  x: number;
+  z: number;
+  y: number;
+  heading: number;
+  bulk: { nose: number };
+}
+
+/** Con qué topan los faros de cada coche. Se mira unas pocas veces por segundo, no en cada fotograma. */
+export class BeamStops<T extends Beamer> {
+  private readonly seen = new WeakMap<T, Stop & { left: number }>();
+
+  of(car: T): Stop {
+    return this.seen.get(car) ?? FREE;
+  }
+
+  update(cars: readonly T[], dt: number, hits: (car: T, x: number, z: number, y: number) => 'car' | 'wall' | null): void {
+    // El primero de cada tanda se mira siempre; los demás, repartidos.
+    let budget = 4;
+    for (const car of cars) {
+      const s = this.seen.get(car);
+      if (s && (s.left -= dt) > 0) continue;
+      if (budget <= 0) break;
+      budget -= 1;
+      this.seen.set(car, { ...beamStop(car, (x, z, y) => hits(car, x, z, y)), left: 0.15 });
+    }
+  }
+}
+
+/** Primer estorbo de verdad delante de unos faros. Un poste estrecho no cuenta. */
+export function beamStop(car: Beamer, hits: (x: number, z: number, y: number) => 'car' | 'wall' | null): Stop {
+  const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+  const probe = (along: number, side: number): 'car' | 'wall' | null => hits(car.x + sin * (car.bulk.nose + along) + cos * side, car.z + cos * (car.bulk.nose + along) - sin * side, car.y + 0.7);
+  for (let along = STEP; along <= REACH; along += STEP) {
+    const middle = probe(along, 0);
+    if (!middle) continue;
+    if (middle === 'car') return { at: along, half: 0.95 };
+    if (probe(along, 0.6) || probe(along, -0.6) || probe(along + STEP, 0.6) || probe(along + STEP, -0.6)) return { at: along, half: 6 };
+  }
+  return FREE;
 }
 
 const spot = new THREE.Vector3();
 
 /** Elige los coches más cercanos a la vista: sus faros alumbran a la gente, los coches y las paredes de delante. */
-export function shineOn(cars: readonly { root: THREE.Object3D; x: number; z: number; heading: number; bulk: { nose: number } }[], eye: { x: number; z: number }, power: number): void {
+export function shineOn<T extends Beamer & { root: THREE.Object3D }>(cars: readonly T[], eye: { x: number; z: number }, power: number, stops: BeamStops<T>): void {
   const near = power > 0.02 ? cars.map((car) => ({ car, far: Math.hypot(car.x - eye.x, car.z - eye.z) })).filter((c) => c.far < 45).sort((a, b) => a.far - b.far).slice(0, BEAMS) : [];
   mistUniforms.uBeams.value = near.length;
   near.forEach(({ car }, i) => {
     spot.set(0, 0.68, car.bulk.nose - 0.1).applyMatrix4(car.root.matrixWorld);
     mistUniforms.uBeamAt.value[i]!.set(spot.x, spot.y, spot.z, power * 1.5);
+    const { at, half } = stops.of(car);
+    mistUniforms.uBeamCut.value[i]!.set(at, half);
     mistUniforms.uBeamWay.value[i]!.set(Math.sin(car.heading), Math.cos(car.heading));
   });
 }
@@ -62,8 +118,9 @@ export class Headlights {
   update(cars: readonly Lit[], power: number): void {
     const n = power > 0.02 ? Math.min(MOST, cars.length) : 0;
     for (let i = 0; i < n; i += 1) {
-      const { root, nose, single } = cars[i]!;
-      this.local.makeScale(single ? 0.6 : 1, 1, single ? 0.85 : 1).setPosition(0, 0.07, nose - 0.15);
+      const { root, nose, single, stop = LONG } = cars[i]!;
+      const reach = Math.min(1, (stop + 0.4) / LONG);
+      this.local.makeScale(single ? 0.6 : 1, 1, (single ? 0.85 : 1) * reach).setPosition(0, 0.07, nose - 0.15);
       this.mesh.setMatrixAt(i, this.world.multiplyMatrices(root.matrixWorld, this.local));
       this.mesh.setColorAt(i, this.tint.setScalar(power));
     }

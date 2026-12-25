@@ -17,6 +17,8 @@ describe('mobiliario de acera', () => {
     const zs = bins!.poly.map((p) => p.z);
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(4.4, 5);
     expect(put('bump')).toHaveLength(0);
+    expect(put('chevron')).toHaveLength(0);
+    expect(put('bollard')[0]!.top).toBeCloseTo(3.92, 5);
   });
 });
 
