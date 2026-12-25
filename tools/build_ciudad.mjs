@@ -405,7 +405,7 @@ const natural = heights;
 const sunk = new Set();
 const flatten = () => {
   heights = Float64Array.from(natural);
-  const spread = [...courts.filter((c) => !sunk.has(c)), ...pools].map((o) => ({ poly: o.poly, box: box(o.poly), level: [...o.poly, middleOf(o.poly)].reduce((s, p) => s + heightAt(p), 0) / (o.poly.length + 1) }));
+  const spread = [...courts.filter((c) => !sunk.has(c)), ...pools].map((o) => ({ poly: o.poly, box: box(o.poly), pool: pools.includes(o), level: [...o.poly, middleOf(o.poly)].reduce((s, p) => s + heightAt(p), 0) / (o.poly.length + 1) }));
   // Las que se tocan forman una sola explanada, a la misma cota.
   for (let turn = 0; turn < 4; turn += 1) for (const a of spread) for (const b of spread) {
     if (a === b || a.level === b.level || Math.abs(a.level - b.level) > 1.6 || !a.poly.some((p) => within(p, b.box, 8) && toOutline(p, b.poly) < 8)) continue;
@@ -414,7 +414,12 @@ const flatten = () => {
   const around = gridOf(spread, (o) => o.poly, 15);
   shape(TERRAIN, 0, (p, h) => {
     const spread = around(p);
-    const own = spread.find((o) => within(p, o.box, 5) && (inside(p, o.poly) || toOutline(p, o.poly) < 5));
+    // Entre dos a distinta cota manda la más cercana. Al contorno de una piscina llega la celda entera del terreno.
+    const own = spread.reduce((best, o) => {
+      if (!within(p, o.box, 5.7)) return best;
+      const d = inside(p, o.poly) ? 0 : toOutline(p, o.poly);
+      return d < (o.pool ? 5.7 : 5) && (!best || d < best.d) ? { d, level: o.level } : best;
+    }, null);
     if (own) return own.level;
     for (const o of spread) {
       if (!within(p, o.box, 14)) continue;
@@ -455,10 +460,12 @@ const bench = () => {
     }
   }
   const sports = gridOf([...courts, ...pools], (o) => o.poly, 2);
+  // La piscina manda sobre el talud de la calle: a su alrededor el jardín queda llano, a su cota.
+  const yards = gridOf(pools, (o) => o.poly, 7);
   heights = flattened.map((h, n) => {
     if (!top[n]) return h;
     const p = { x: TERRAIN.x0 + (n % nx) * TERRAIN.cell, z: TERRAIN.z0 + Math.floor(n / nx) * TERRAIN.cell };
-    if (dist(p, BULLRING) < BULLRING.r + 4 || (kerb[n] > 3 && sports(p).some((o) => inside(p, o.poly)))) return h;
+    if (dist(p, BULLRING) < BULLRING.r + 4 || (kerb[n] > 0.5 && yards(p).some((o) => inside(p, o.poly) || toOutline(p, o.poly) < 5.7)) || (kerb[n] > 3 && sports(p).some((o) => inside(p, o.poly)))) return h;
     return h + (level[n] / sum[n] - h) * top[n];
   });
 };
@@ -2051,29 +2058,42 @@ for (const line of lines) line.paths = line.runs.map((run) => run.slice(1).map((
 /** Paradas: el poste va en la acera, a la derecha del carril por el que llega el autobús. */
 const here = new Set(nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN)).map((n) => n.id));
 const halts = nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN)).flatMap((n) => {
-  let best = null;
+  const near = [];
   for (const link of new Set(lines.flatMap((l) => l.paths.flat()))) {
     const [a, b] = laneOf(net[link]);
     const s = toSegment(n, a, b);
     const len = dist(a, b);
     const right = (-(b.z - a.z) * (n.x - s.x) + (b.x - a.x) * (n.z - s.z)) / len;
     const score = s.d + (right > 0 ? 0 : 20);
-    if (score < 22 && (!best || score < best.score)) best = { score, link, s, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, along: s.t * len, len };
+    if (score < 22) near.push({ score, link, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, along: Math.min(s.t * len, len - 3), len });
   }
-  if (!best) return [];
+  if (!near.length) return [];
+  near.sort((p, q) => p.score - q.score);
+  // Donde una casa se come la acera, el poste se corre hasta el primer sitio libre, aunque sea en el tramo siguiente.
+  const shiftOf = ({ link, ux, uz, along, len }) => {
+    const [a] = laneOf(net[link]);
+    const at = (off, s) => ({ x: a.x + ux * s - uz * off, z: a.z + uz * s + ux * off });
+    const clear = (s) => { let k = 1; while (k < 9 && onRoad(at(k, s))) k += 0.1; return k < 9 && [-0.3, 0, 0.3].every((u) => [0.3, 0.5, 0.8].every((d) => !builtAt(at(k + d, s + u)))); };
+    return [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 8, -8, 10, -10, 12, -12, 15, -15, 18, -18].find((s) => (!s || (along + s > 3 && along + s < len - 3)) && clear(along + s));
+  };
+  const best = near.find((o) => o.score < Math.min(20, near[0].score + 15) && shiftOf(o) !== undefined) ?? near[0];
   const { link, ux, uz, len } = best;
-  const along = Math.min(best.along, len - 3);
+  // Sin sitio en toda la fachada, a media acera de las de palmo y medio que luego se dejan ante las casas.
+  const tight = shiftOf(best) === undefined;
+  const shift = shiftOf(best) ?? 0;
+  const along = best.along + shift;
   const [a] = laneOf(net[link]);
   const at = (off, s = along) => ({ x: a.x + ux * s - uz * off, z: a.z + uz * s + ux * off });
+  if (shift !== 0 || tight || best !== near[0]) console.log('parada corrida:', n.tags.name, shift, best === near[0] ? '' : 'a otro tramo');
   let kerb = 1;
-  while (kerb < 9 && onRoad(at(kerb))) kerb += 0.1;
+  while (kerb < 9 && onRoad(at(kerb)) && !(tight && builtAt(at(kerb + 0.6)))) kerb += 0.1;
   const names = lines.filter((l) => l.paths.flat().includes(link) && (l.halts.includes(n.id) || !l.halts.some((id) => here.has(id))));
   if (names.length === 0 || kerb >= 9) return [];
   const room = [0.4, 1.4, 2.6].every((d) => [-2, 0, 2].every((s) => {
     const p = at(kerb + d, along - 2.6 + s);
     return !onRoad(p) && !builtAt(p) && !onGreen(p);
   }));
-  return [{ id: n.id, name: (n.tags.name ?? 'Avenida de España').replace('(parada taxis)', '').trim(), ...pack(at(kerb + 0.5)), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, link, along: round(along), kerb: round(kerb), shelter: room && n.tags.shelter !== 'no', lines: names.map((l) => l.ref) }];
+  return [{ id: n.id, name: (n.tags.name ?? 'Avenida de España').replace('(parada taxis)', '').trim(), ...pack(at(kerb + (tight ? 0.3 : 0.5))), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, link, along: round(along), kerb: round(kerb), shelter: room && n.tags.shelter !== 'no', lines: names.map((l) => l.ref) }];
 });
 
 // ------------------------------------------------------ marcas y aparcamiento
@@ -2543,6 +2563,8 @@ for (const w of walks.filter((o) => !closed(o) && /^(steps|footway|path|pedestri
 
 // Arbolado de los parques: OSM no lo trae uno a uno.
 const rnd = random(77);
+/** En el orden de `TREE_KINDS` de `src/world/flora.ts`. */
+const TREE_KINDS = ['orange', 'cypress', 'plane', 'palm', 'olive', 'sophora', 'privet', 'plum', 'cedar', 'pine', 'holm', 'fanpalm'];
 const trees = [];
 const treeNear = bagOf(trees);
 const keptNear = gridOf(reserved, (o) => [o], Math.max(...reserved.map((o) => o.r)) + 1);
@@ -2993,6 +3015,87 @@ const DRAWN = [
   { bars: true, poly: fromOrtho(50, -150, [[372, 426], [382, 421], [398, 428], [408, 437], [407, 449], [396, 462], [384, 478], [372, 500], [356, 521], [342, 526], [334, 518], [340, 500], [352, 480], [363, 455]]), palms: [[352, 500], [382, 462]] },
 ];
 const islets = [];
+/** Rayas de las medianas pintadas. */
+const medianMarks = [];
+/** Ejes de las medianas plantadas. */
+const medianRows = [];
+/** Y los de las enlosadas o pintadas. */
+const medianBare = [];
+/** Medianas estrechas de `REPASO.MEDIANS`, a media distancia de las dos calzadas y con sitio para el carril de cada lado. */
+function medians() {
+  const STEP = 2;
+  const PIECE = 24;
+  const out = [];
+  const lanes = roadNet.links.filter((l) => !l.bus).map((l) => {
+    const [a, b] = [roadNet.nodes[l.from], roadNet.nodes[l.to]];
+    const len = dist(a, b) || 1;
+    const [ox, oz] = [(-(b.z - a.z) / len) * (l.side ?? 0), ((b.x - a.x) / len) * (l.side ?? 0)];
+    return { a: { x: a.x + ox, z: a.z + oz }, b: { x: b.x + ox, z: b.z + oz } };
+  });
+  const lanesNear = gridOf(lanes, (s) => [s.a, s.b], 5);
+  const segsNear = gridOf(roads.filter((w) => !w.both && !w.tags.junction).flatMap((w) => w.line.slice(1).map((b, i) => ({ w, a: w.line[i], b }))), (s) => [s.a, s.b], 15);
+  const done = new Set();
+  const cell = (p, i = 0, j = 0) => `${Math.floor(p.x / 3) + i},${Math.floor(p.z / 3) + j}`;
+  const length = {};
+  for (const [kind, { half, ways: ids }] of Object.entries(REPASO.MEDIANS)) for (const w of roads.filter((o) => ids.includes(o.id))) {
+    let run = [];
+    const mine = [];
+    const flush = () => {
+      if (run.length > 3) {
+        length[kind] = (length[kind] ?? 0) + (run.length - 1) * STEP;
+        const side = (p, s) => ({ x: p.x + p.nx * p.half * s, z: p.z + p.nz * p.half * s });
+        if (kind !== 'hedge' && kind !== 'wide') medianBare.push({ row: run });
+        if (kind === 'lines') {
+          for (const s of [-1, 1]) for (let i = 0; i + 1 < run.length; i += 1) { const [p, q] = [side(run[i], s), side(run[i + 1], s)]; medianMarks.push([p.x, p.z, q.x, q.z].map((v) => round(v))); }
+        } else for (let i = 0; i + 2 < run.length; i += PIECE) {
+          // A trozos, con el hueco del desagüe entre uno y otro; las puntas, romas.
+          const part = run.slice(i, run.length - i - PIECE < 4 ? run.length : i + PIECE);
+          const [first, last] = [part[0], part.at(-1)];
+          const nose = (p, by) => ({ x: p.x + p.nz * by, z: p.z - p.nx * by });
+          const poly = [nose(first, 0.3), ...part.map((p, k) => side(p, k && k < part.length - 1 ? 1 : 0.6)), nose(last, -0.3), ...part.map((p, k) => side(p, k && k < part.length - 1 ? -1 : -0.6)).reverse()];
+          if (kind === 'hedge' || kind === 'wide') medianRows.push({ kind, row: part.slice(1, -1) });
+          out.push({ poly, ...(kind === 'paved' || kind === 'broad' ? { paved: true } : {}) });
+          if (part.length + i >= run.length) break;
+        }
+      }
+      run = [];
+    };
+    for (let i = 1; i < w.line.length; i += 1) {
+      const [a, b] = [w.line[i - 1], w.line[i]];
+      const len = dist(a, b);
+      if (len < 0.5) continue;
+      const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
+      for (let s = 0; s < len; s += STEP) {
+        const p = { x: a.x + ux * s, z: a.z + uz * s };
+        let best = null;
+        for (const o of segsNear(p)) {
+          const far = dist(o.a, o.b);
+          if (o.w === w || far < 1 || ((o.b.x - o.a.x) * ux + (o.b.z - o.a.z) * uz) / far > -0.94) continue;
+          const t = toSegment(p, o.a, o.b);
+          if (t.d < 15 && (t.x - p.x) * uz - (t.z - p.z) * ux > 0 && (!best || t.d < best.d)) best = t;
+        }
+        const mid = best && { x: (p.x + best.x) / 2, z: (p.z + best.z) / 2, nx: (best.x - p.x) / best.d, nz: (best.z - p.z) / best.d };
+        if (!mid || run.length && dist(mid, run.at(-1)) > STEP * 2.2) flush();
+        if (!mid) continue;
+        const twice = [-1, 0, 1].some((x) => [-1, 0, 1].some((z) => done.has(cell(mid, x, z))));
+        // Un coche mide 1,8 m de ancho: el bordillo queda a 1,2 del centro del carril.
+        const room = lanesNear(mid).reduce((m, o) => Math.min(m, toSegment(mid, o.a, o.b).d), 99) - 1.2;
+        const cellAt = (d) => Math.floor((mid.z + mid.nz * d - TERRAIN.z0) / TAR) * wide + Math.floor((mid.x + mid.nx * d - TERRAIN.x0) / TAR);
+        // Entre las dos calzadas puede quedar ya una rendija sin asfaltar, que al redondear bordes se cierra; si es más ancha, es otra mediana.
+        let bare = 0;
+        for (let d = -6; d <= 6; d += 0.25) if (!tar[cellAt(d)]) bare += 0.25;
+        if (twice || room < 0.3 || (!tar[cellAt(0)] && bare > 3.2) || onCrossing(mid) || islets.some((o) => dist(o.poly[0], mid) < 60 && (inside(mid, o.poly) || toOutline(mid, o.poly) < 1)) || hatches.some((o) => dist(o.poly[0], mid) < 60 && (inside(mid, o.poly) || toOutline(mid, o.poly) < 1))) { flush(); continue; }
+        if (!tar[cellAt(0)]) for (let d = -1.7; d <= 1.7; d += 0.1) for (const t of [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1]) tar[Math.floor((mid.z + mid.nz * d + uz * t - TERRAIN.z0) / TAR) * wide + Math.floor((mid.x + mid.nx * d + ux * t - TERRAIN.x0) / TAR)] = 1;
+        run.push({ ...mid, half: Math.min(half, room) });
+        mine.push(mid);
+      }
+    }
+    flush();
+    for (const p of mine) done.add(cell(p));
+  }
+  console.log('medianas estrechas:', out.length, 'trozos;', JSON.stringify(length), 'm');
+  return out;
+}
 const hatches = [...CALCO.HATCHES, ...SUR.HATCHES].map((poly) => ({ poly }));
 {
   const seen = new Uint8Array(tar.length);
@@ -3046,6 +3149,7 @@ const hatches = [...CALCO.HATCHES, ...SUR.HATCHES].map((poly) => ({ poly }));
   for (const k of kept) if (CALCO.GARDENS.some(([x, z]) => dist(k.mid, { x, z }) < 4)) islets.push({ poly: ringOf(k.cells, 4) });
   islets.push(...CALCO.ISLETS);
   for (const d of DRAWN) islets.push({ poly: d.poly, bars: true });
+  islets.push(...medians());
   for (const k of kept) if (k.area > 12 && !islets.some((s) => inside(k.mid, s.poly)) && !hatches.some((h) => dist(middleOf(h.poly), k.mid) < 14)) console.log('hueco entre calles sin calcar:', Math.round(k.mid.x), Math.round(k.mid.z), Math.round(k.area) + ' m2');
 }
 // Por donde va un carril tiene que caber un coche, por estrecho que sea el callejón.
@@ -3170,6 +3274,9 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
   // Se aparca pegado a la acera: donde no hay bordillo al lado, es un cruce o el medio de la calle.
   {
     let [lost, moved] = [0, 0];
+    // A la izquierda, contra la mediana, no se aparca.
+    const rows = gridOf(medianRows.concat(medianBare).flatMap(({ row }) => row), (p) => [p], 5);
+    for (let i = bays.length - 1; i >= 0; i -= 1) if (bays[i].out < 0 && rows(bays[i]).some((p) => dist(p, bays[i]) < 5)) bays.splice(i, 1);
     for (let i = bays.length - 1; i >= 0; i -= 1) if (CALCO.NO_PARKING.some(([x, z, r]) => dist(bays[i], { x, z }) < r)) bays.splice(i, 1);
     for (let i = bays.length - 1; i >= 0; i -= 1) if (underDeck(bays[i])) bays.splice(i, 1);
     // Ni farolas ni árboles donde el tablero les pasa por encima.
@@ -3366,6 +3473,14 @@ const { shrubs: planted, hedges } = garden({
   river: bankAt, trees, lamps, benches, blocks: ready, roads, walks, greens, woods, slope: SLOPE, far: LATE.CAMPO, country: COUNTRY, ways, islets, onCrossing, onStairs, onLeisure, leafyAround: (p) => [0, 1, 2, 3, 4, 5, 6, 7].every((k) => isVerdant({ x: p.x + Math.cos((k * Math.PI) / 4) * 2.5, z: p.z + Math.sin((k * Math.PI) / 4) * 2.5 })), paseo: paseo.line, bounds: BOUNDS,
   onRoad: (p, margin = 0) => onTarNow(p) || (margin > 0 && [0, 1, 2, 3].some((k) => onTarNow({ x: p.x + Math.sin((k * Math.PI) / 2) * margin, z: p.z + Math.cos((k * Math.PI) / 2) * margin }))),
 });
+// El seto de las medianas y, donde la foto enseña copa, un árbol pequeño.
+for (const { kind, row } of medianRows) {
+  if (row.length > 2) hedges.push([kind === 'wide' ? 0.7 : 0.6, ...row.filter((_, i) => i % 4 === 0 || i === row.length - 1).flatMap((p) => [round(p.x), round(p.z)])]);
+  for (let i = 2; i < row.length - 1; i += kind === 'wide' ? 3 : 5) {
+    const p = row[i];
+    if ([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].filter(([x, z]) => isVerdant({ x: p.x + x, z: p.z + z })).length >= 4 && trees.every((t) => dist(t, p) > 3)) trees.push({ id: 100000 + trees.length + 5000, kind: i % 2 ? 'plum' : 'orange', ...pack(p), size: 0.7 });
+  }
+}
 // Entre los raíles y en el balasto no crece nada.
 const railsNear = gridOf(tracks.flatMap((t) => t.line.slice(1).map((b, i) => [t.line[i], b])), (s) => s, 3);
 const onRails = (p) => railsNear(p).some(([a, b]) => toSegment(p, a, b).d < 2.6);
@@ -3403,8 +3518,8 @@ const shrubs = planted.filter(([, x, z]) => !inside({ x, z }, HONDO.SLAB) && !on
 const data = {
   terrain: { x0: TERRAIN.x0, z0: TERRAIN.z0, x1: TERRAIN.x1, z1: TERRAIN.z1, cell: TERRAIN.cell, nx, nz, relief },
   bounds: spanOf(REACH), reach: REACH,
-  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); }))].map((s) => s.map((v) => round(v))),
-  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees, shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
+  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...medianMarks, ...stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); }))].map((s) => s.map((v) => round(v))),
+  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees: trees.map((o) => [TREE_KINDS.indexOf(o.kind), o.x, o.z, o.size]), shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
   streams: streams.map((s) => ({ wide: s.wide, line: s.line.flatMap((p) => [p.x, p.z, p.y]) })),
   decks: decks.map(({ span, ...d }) => ({ ...d, ...(span ? { piers: span.flatMap(([a, b]) => { const n = Math.max(1, Math.round(dist(a, b) / 7)); return Array.from({ length: n }, (_, k) => ({ x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n })); }).filter((p) => !onTarNow(p) && ![0, 1, 2, 3, 4, 5].some((k) => onTarNow({ x: p.x + Math.cos(k) * 0.7, z: p.z + Math.sin(k) * 0.7 })) && d.slabs.some((s) => inside(p, s.poly) && deckY(s, p) - heightAt(p) > 1.6)).map(pack) } : {}), slabs: d.slabs.map((s) => ({ ...s, poly: s.poly.map(pack) })), rails: d.rails.map((s) => s.map(pack)) })),
   tracks: tracks.map((t) => ({ wired: t.wired, line: t.line.flatMap((p) => [round(p.x), round(p.z)]) })), platforms: platforms.map((poly) => poly.map(pack)),

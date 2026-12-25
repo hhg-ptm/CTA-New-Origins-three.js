@@ -34,3 +34,16 @@ export const CIVIC = [[705, 1409]];
 
 /** Una calle no se inclina de lado aunque cruce una ladera: es llana hasta `full` metros del bordillo y a `fade` más ya manda el monte. */
 export const BENCH = { full: 3, fade: 8 };
+
+/**
+ * Medianas estrechas de las calles de dos calzadas, clasificadas sobre la foto aérea: la vía del mapa abierto a cuya
+ * izquierda están. `hedge` va con tierra y plantas, `paved` es un bordillo enlosado y `lines`, dos rayas pintadas.
+ */
+export const MEDIANS = {
+  hedge: { half: 0.8, ways: [31061541, 34068280, 34068284, 23029220, 140955932, 34171518, 136604064, 54371881, 166467722, 175769810, 36250663, 36994674, 36994677, 42033784, 166465015, 1374269461, 175769812, 27959023, 176641096, 23029614, 23029617] },
+  wide: { half: 2.3, ways: [32212948] },
+  paved: { half: 0.6, ways: [28112344, 30026576, 232563880, 38086134, 29438087, 30762440, 29438074, 29438088, 317958102, 13798467, 30335215, 33943514, 862822163] },
+  // La calle Libra la lleva más ancha, a ras y con las puntas redondas.
+  broad: { half: 0.9, ways: [30805610, 30916009, 30916010] },
+  lines: { half: 0.45, ways: [61986239, 61986259, 310467788, 23141943, 23141944, 23141945, 388089399, 23210522, 31785949, 419912214, 1337066043, 23140568, 29722838, 29722839, 24311283, 31528892, 154294767, 23210526, 25573198, 23141938, 25573200, 75682241, 312187857, 312187858, 463697340, 41763146, 26195926, 377841995, 29723879, 37144644, 30026163, 251729973, 59561356, 34107698, 276147122, 891429384, 29324434] },
+};

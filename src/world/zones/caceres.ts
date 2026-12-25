@@ -6,6 +6,7 @@ import { localToWorld, type BuildingDef } from '../building';
 import { flatTint } from '../flats';
 import { oldTint } from '../oldtown';
 import { SHRUBS } from '../garden';
+import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
 import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
@@ -54,7 +55,7 @@ interface Source {
   signals: Vec2[];
   buses: BusNetwork;
   marks: [number, number, number][];
-  trees: TreeDef[];
+  trees: [kind: number, x: number, z: number, size: number][];
   benches: ZoneDef['benches'];
   /** Clase, según el orden de `SHRUBS`, x, z y tamaño. */
   shrubs: [number, number, number, number][];
@@ -285,7 +286,7 @@ export const CACERES: ZoneDef = {
   walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
   lamps: data.lamps.filter((l) => !onMarch(l)),
   benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.filter((t) => !onMarch(t)),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t)),
   shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [

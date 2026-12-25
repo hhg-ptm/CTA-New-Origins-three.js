@@ -13,6 +13,7 @@ import { localToWorld } from '../building';
 import { surfaceAt } from '../chunks';
 import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
+import { poolLevels } from '../leisure';
 import { inReach } from '../reach';
 import { DOOR_WIDTH, doorOf } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
@@ -99,6 +100,17 @@ describe('Cáceres', () => {
       if (c.kind === 'atletismo') continue;
       const [cos, sin] = [Math.cos(c.angle), Math.sin(c.angle)];
       flat(c.kind, Array.from({ length: 121 }, (_, k) => { const [u, v] = [((k % 11) / 10 - 0.5) * (c.w - 0.5), (Math.floor(k / 11) / 10 - 0.5) * (c.d - 0.5)]; return { x: c.x + cos * u + sin * v, z: c.z - sin * u + cos * v }; }), c.x, c.z);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('las paradas de autobús están en la acera, y las piscinas, a ras de su jardín', () => {
+    const wrong: string[] = [];
+    for (const s of CACERES.buses!.stops) if (inBlock(s.x, s.z)) wrong.push(`parada ${s.name} en ${s.x}, ${s.z}`);
+    for (const p of CACERES.pools!) {
+      if (p.kind !== 'piscina') continue;
+      const { y, foot } = poolLevels(p, (x, z) => world.terrain.drawnHeightAt(x, z));
+      if (y - foot > 0.6) wrong.push(`piscina en ${p.poly[0]!.x}, ${p.poly[0]!.z}: ${(y - foot).toFixed(2)} m`);
     }
     expect(wrong).toEqual([]);
   });

@@ -91,6 +91,11 @@ ortográfica) ya no existe.
   carretera de Badajoz, sobre las vías por un puente, y los arranques de cinco puentes, sin escalón; y 58 pistas de deporte por las que asomaba el terreno, ya llanas, a su cota y con muro
   de contención (`y` en `CourtDef`). **Aproximado:** la zanja de la Ronda Sureste, estimada entre las cotas de sus puntas. A 1920 × 1080: 16,7 ms de mediana
   (60 FPS) y p99 de 17 en cinco sitios; sin toques entre coches en ocho zonas. Capturas en `docs/evidence/repaso/`.
+- Medianas estrechas (25 de diciembre): 11,7 km en `MEDIANS` de `tools/repaso.mjs`, clasificadas a ojo sobre la foto aérea: con seto, enlosadas
+  o de doble raya, cortadas en pasos y cruces. **Aproximado:** el ancho es el mismo para cada clase, y las cebreadas van con doble raya. Las
+  piscinas mandan sobre el talud de la calle y quedan a ras; las paradas se corren hasta donde la acera está libre. A 1920 × 1080: 16,7 ms de
+  mediana (60 FPS) en cuatro sitios, con p99 de 24 a 29 recién llegado. Sin toques entre coches con el jugador en la acera; si se planta en
+  medio de la avenida de la Constitución, a veces se alcanzan dos.
 - La carga depende mucho menos del tamaño del mapa: los edificios enormes se levantan al acercarse (`World.raise`), el fondo lejano hasta 1400 m,
   y los pavimentos, los edificios, los semáforos y las plazas de aparcamiento se buscan por cuadros. De abrir la página a poder jugar,
   con la versión compilada en local: de 30 s a 9 s.
