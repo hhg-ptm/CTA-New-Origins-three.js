@@ -6,6 +6,7 @@ import { DEEP } from './caceres-rincones-hondo';
 import { HIGH } from './caceres-rincones-alto';
 import { ARMS } from './caceres-rincones-brazos';
 import { CAMPUS } from './caceres-rincones-campus';
+import { MONTE } from './caceres-rincones-monte';
 import { GOLFOS } from './caceres-rincones-golfos';
 import { FARWEST } from './caceres-rincones-poniente';
 import { EAST } from './caceres-rincones-este';
@@ -645,7 +646,7 @@ const others: readonly CornerDef[] = [
 ];
 
 /** Todos los rincones; `walk` da los puntos del paseo de Cánovas. */
-export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST, ...SOUTH, ...EAST, ...DEEP, ...HIGH, ...ARMS, ...CAMPUS, ...GOLFOS, ...FARWEST].map((def) => {
+export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST, ...SOUTH, ...EAST, ...DEEP, ...HIGH, ...ARMS, ...CAMPUS, ...MONTE, ...GOLFOS, ...FARWEST].map((def) => {
   const recall = RECALLS[def.id];
   return recall ? { ...def, recall } : def;
 });

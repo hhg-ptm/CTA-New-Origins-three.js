@@ -232,8 +232,9 @@ describe('Cáceres', () => {
     expect(world.collide(CACERES.spawn.x, CACERES.spawn.z, 0.27, 0)).toBe(false);
   });
 
+  // La portada del santuario va pegada a su fachada.
   it('monumentos, corrillos y rondas quedan en la calle', () => {
-    for (const p of [...CACERES.monuments!, ...CACERES.gatherings, ...CACERES.npcs.filter((n) => n.role === 'police').flatMap((n) => n.waypoints)]) {
+    for (const p of [...CACERES.monuments!.filter((m) => m.kind !== 'portada'), ...CACERES.gatherings, ...CACERES.npcs.filter((n) => n.role === 'police').flatMap((n) => n.waypoints)]) {
       expect(inBlock(p.x, p.z), JSON.stringify(p)).toBe(false);
     }
   });

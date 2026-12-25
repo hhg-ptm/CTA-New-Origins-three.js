@@ -1,3 +1,5 @@
+import { addFences, FENCES, RAILED_M } from './fences';
+import { addBin, addFixtures } from './fixtures';
 import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
@@ -23,6 +25,7 @@ import { addCourt, addPool, addStream, courtSolids, poolLevels, poolSolids } fro
 import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
+import { addCoach, coachSolid } from './depot';
 import { isRoad, type BlockDef, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
 import { scatterGrass, Tree } from './vegetation';
 import { dataTexture } from '../render/textures';
@@ -159,10 +162,20 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     addWall(statics, mats, wall);
     solids.push({ poly: segmentPolygon(wall.a, wall.b, wall.thick), top: Math.max(wall.topA, wall.topB), slope: wall });
   }
+  yield;
+  solids.push(...addFences(statics, mats, (zone.fences ?? []).filter(([, x, z]) => mine({ x: x! / 100, z: z! / 100 })), (x, z) => terrain.drawnHeightAt(x, z)));
+  yield;
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
   const lamps = zone.lamps.filter(mine);
   const benches = zone.benches.filter(mine);
-  for (const lamp of lamps) addLamp(statics, mats, lamp, terrain.heightAt(lamp.x, lamp.z));
+  for (const lamp of lamps) {
+    const y = terrain.heightAt(lamp.x, lamp.z);
+    addLamp(statics, mats, lamp, y);
+    // Una papelera cada pocas farolas.
+    const spin = Math.abs(Math.round(lamp.x * 7 + lamp.z * 13));
+    if (spin % 4 === 0 && lamp.kind !== 'mural') addBin(statics, mats, lamp.x, lamp.z, y, spin);
+  }
+  solids.push(...addFixtures(statics, mats, root, (zone.fixtures ?? []).filter(([, x, z]) => mine({ x: x!, z: z! })), (x, z) => terrain.drawnHeightAt(x, z)));
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
   for (const p of zone.plates ?? []) {
@@ -213,6 +226,12 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const m of (zone.monuments ?? []).filter(mine)) {
     yield;
     solids.push(...addMonument(root, mats, m, terrain.heightAt(m.x, m.z), (x, z) => terrain.baseHeightAt(x, z)));
+  }
+  for (const c of (zone.coaches ?? []).filter(mine)) {
+    yield;
+    const y = terrain.heightAt(c.x, c.z);
+    addCoach(root, mats, c, y);
+    solids.push(coachSolid(c, y));
   }
   for (const c of (zone.courts ?? []).filter(mine)) {
     addCourt(statics, mats, c, (x, z) => terrain.baseHeightAt(x, z));
@@ -368,6 +387,15 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
   }
   if (zone.urban) {
     for (const wall of zone.walls) if (mine(wall.a)) garden.overWall(wall);
+    // Setos, hiedras y buganvillas que asoman por las verjas de las casas.
+    for (const [code, x, z, dx, dz] of zone.fences ?? []) {
+      const a = { x: x! / 100, z: z! / 100 };
+      if (FENCES[code!] !== 'railed' || !mine(a)) continue;
+      const b = { x: a.x + dx! / 100, z: a.z + dz! / 100 };
+      const top = (p: Vec2): number => terrain.heightAt(p.x, p.z) + RAILED_M;
+      garden.overWall({ a, b, thick: 0.3, y0: 0, topA: top(a), topB: top(b) });
+    }
+    yield;
     for (const { poly, paved, bars } of zone.islets ?? []) {
       if (paved || !bars) continue;
       const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];

@@ -51,9 +51,10 @@ const HUGE_NEAR_M = 110;
 /** Caja de cada obstáculo de un trozo (x0, x1, z0, z1) y, al final, la de todos juntos. */
 const solidBoxes = new WeakMap<readonly Solid[], Float32Array>();
 
-function boxesOf(solids: readonly Solid[]): Float32Array {
+export function boxesOf(solids: readonly Solid[]): Float32Array {
   let boxes = solidBoxes.get(solids);
-  if (boxes) return boxes;
+  // La lista de los edificios grandes crece según se levantan.
+  if (boxes?.length === (solids.length + 1) * 4) return boxes;
   boxes = new Float32Array((solids.length + 1) * 4);
   const all = [Infinity, -Infinity, Infinity, -Infinity];
   solids.forEach(({ poly }, i) => {
@@ -94,12 +95,14 @@ export class World implements CollisionWorld {
   private activeCenterKey = '';
   /** Los que entraron en el último cambio. */
   activated: readonly string[] = [];
+  /** Lo que ha cambiado de sitio o acaba de montarse, para que los caminos lo miren otra vez: x0, z0, x1, z1. Quien lo lee lo vacía. */
+  readonly fresh: [number, number, number, number][] = [];
   /** Edificios demasiado grandes para repartirlos: se levantan al acercarse y ya no se quitan. */
   private readonly huge: WorldChunk | null;
   /** Los que faltan por levantar. */
   private readonly plans: { def: BlockDef; x: number; z: number; r: number }[] = [];
   /** El que está a medias. */
-  private rising: Block | null = null;
+  private rising: { def: BlockDef; block: Block } | null = null;
   private readonly backdrop: Backdrop | null;
   /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
   private readonly late = new Set<string>();
@@ -151,7 +154,7 @@ export class World implements CollisionWorld {
   /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
   private raise(x: number, z: number, reach: number): boolean {
     if (this.rising) {
-      const block = this.rising;
+      const { block, def } = this.rising;
       this.rising = null;
       block.finish();
       this.hugeOnes.push({ root: block.root, sphere: block.bounds() });
@@ -160,6 +163,8 @@ export class World implements CollisionWorld {
       this.huge!.root.add(block.root);
       this.huge!.occluders.push(block);
       this.huge!.solids.push(...block.solids);
+      const [xs, zs] = [def.poly.map((p) => p.x), def.poly.map((p) => p.z)];
+      this.fresh.push([Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1]);
       this.near.clear();
       return true;
     }
@@ -171,7 +176,7 @@ export class World implements CollisionWorld {
     });
     if (best < 0) return false;
     const { def } = this.plans.splice(best, 1)[0]!;
-    this.rising = new Block(this.mats, def, (px, pz) => this.terrain.heightAt(px, pz), true);
+    this.rising = { def, block: new Block(this.mats, def, (px, pz) => this.terrain.heightAt(px, pz), true) };
     return true;
   }
 
@@ -317,6 +322,12 @@ export class World implements CollisionWorld {
       if (chunk.root.visible) for (const child of chunk.root.children) child.visible = true;
     }
     this.activated = this.active.filter((c) => !before.has(c)).map((c) => c.key);
+    for (const key of this.activated) {
+      if (key === 'huge') continue;
+      const [i, j] = key.split(',').map(Number) as [number, number];
+      // Con margen: un edificio asoma en los trozos vecinos.
+      this.fresh.push([(i - 1) * CHUNK_M, (j - 1) * CHUNK_M, (i + 2) * CHUNK_M, (j + 2) * CHUNK_M]);
+    }
     while (this.raise(x, z, HUGE_NEAR_M));
     if (this.huge) this.active.push(this.huge);
     this.backdrop?.hide(this.active.map((c) => c.key));
@@ -326,6 +337,11 @@ export class World implements CollisionWorld {
     this.near.clear();
     this.forget(x, z);
     return true;
+  }
+
+  /** ¿Está montado todo lo que hay alrededor? Hasta entonces faltan muros con los que chocar. */
+  get settled(): boolean {
+    return this.late.size === 0;
   }
 
   /** Locales con interior a la vista en los trozos activos. */
@@ -455,6 +471,8 @@ export class World implements CollisionWorld {
 
   /** Obstáculos que cambian de sitio: los coches del tren. */
   rolling: readonly Solid[] = [];
+  /** Coches aparcados de adorno: tampoco son de ningún trozo. */
+  parked: ((x: number, z: number, radius: number) => boolean) | null = null;
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
@@ -463,7 +481,7 @@ export class World implements CollisionWorld {
     if (floor > 0) return false;
     for (const s of solids) if (deckBlocks(s) && !under(s.top) && (y === undefined || topAt(s, x, z) > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
-    return false;
+    return this.parked !== null && (y === undefined || y < this.terrain.heightAt(x, z) + 1.45) && this.parked(x, z, radius);
   }
 
   /** Plantas de los obstáculos que toca un círculo. */

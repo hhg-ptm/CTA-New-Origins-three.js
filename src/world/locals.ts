@@ -48,6 +48,7 @@ const LOOKS: Record<string, LocalLook> = {
   greengrocer: { board: 0x3f7a34, ink: '#fff6d8', font: 'heavy', awning: 0x5a8a4a },
   hardware: { board: 0x27456b, ink: '#ffd25a', font: 'heavy' },
   bike: { board: 0x2c5a4a, ink: '#f2f2e6', font: 'narrow' },
+  laundry: { board: 0xeef2f4, ink: '#2a5a9a', font: 'narrow' },
   dentist: { board: 0xe6eef0, ink: '#1f6f8a', font: 'narrow' },
   clinic: { board: 0xeef0ea, ink: '#2a6a52', font: 'narrow' },
   tobacco: { board: 0x6b2f1c, ink: '#f2c64a', font: 'heavy' },
@@ -63,7 +64,7 @@ const LOOKS: Record<string, LocalLook> = {
 /** Negocios que por dentro son un bar, y los que son una oficina. */
 const DRINKS: ReadonlySet<string> = new Set(['pub', 'tavern', 'restaurant', 'cafe', 'kebab', 'pizza', 'burger', 'sandwich', 'wine']);
 const DESKS: ReadonlySet<string> = new Set(['bank', 'office', 'dentist', 'clinic', 'post']);
-const WEAR: ReadonlySet<string> = new Set(['clothes', 'shoes']);
+const WEAR: ReadonlySet<string> = new Set(['clothes', 'shoes', 'laundry']);
 const FOOD: ReadonlySet<string> = new Set(['greengrocer', 'florist', 'fish', 'butcher', 'bakery', 'pastry', 'super']);
 export const insideOf = (kind: string): WindowKind => (DRINKS.has(kind) ? 'pub' : DESKS.has(kind) ? 'office' : WEAR.has(kind) ? 'clothes' : FOOD.has(kind) ? 'market' : 'shop');
 type Side = { origin: Vec2; along: Vec2; out: Vec2 };

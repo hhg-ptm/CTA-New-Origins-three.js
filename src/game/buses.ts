@@ -113,6 +113,8 @@ export class Bus extends Vehicle {
   stay = 0;
   /** Ha acabado el servicio: en la próxima parada bajan todos y se va vacío. */
   off = false;
+  /** Va de vacío a las cocheras. */
+  home = false;
   rear: Vec2 = { x: 0, z: 0 };
   readonly riders: Rider[] = [];
   /** Metros que se aparta del carril para no rozar con lo aparcado, y a los que va. */
@@ -251,6 +253,10 @@ export function busesAt(hour: number): number {
   return hour < FIRST_BUS + 1 || hour >= LAST_BUS - 1 ? 1 : 2;
 }
 
+/** Fondo del número cuando no hace ninguna línea, y metros a los que deja de seguírsele camino de las cocheras. */
+const OUT_OF_SERVICE = 0x5b6066;
+const HOME_M = 90;
+
 const STREET_X = -HALF - 0.45;
 
 /**
@@ -353,7 +359,7 @@ export class Buses {
       }
       base += lengths[i]!;
     });
-    Object.assign(bus, { next: 0, open: 0, stage: 'run', dwell: 0, coming: 0, jam: 0, dodge: 0, berth: 0, look: 0, stay: 0, off: false, speed: 5, free: false, gate: 0, ajar: false, held: 0, alone: 0, health: 100, occupied: false, boarding: false });
+    Object.assign(bus, { next: 0, open: 0, stage: 'run', dwell: 0, coming: 0, jam: 0, dodge: 0, berth: 0, look: 0, stay: 0, off: false, home: false, speed: 5, free: false, gate: 0, ajar: false, held: 0, alone: 0, health: 100, occupied: false, boarding: false });
     bus.riders.length = 0;
     const driver = this.person(workerId('conductor', (this.ids += 1)));
     driver.seat = bus;
@@ -433,6 +439,14 @@ export class Buses {
       const p = bus.toWorld({ x: 0, z });
       return this.hooks.hidden(p.x, p.z);
     });
+  }
+
+  /** Acabado el servicio y sin nadie dentro, pone «FS» y se va a las cocheras. */
+  private goHome(bus: Bus): void {
+    bus.home = true;
+    bus.parts.show('FS', 'FUERA DE SERVICIO', OUT_OF_SERVICE);
+    const left = this.network.depot === undefined ? null : bus.route.divert(this.network.depot);
+    if (left !== null) Object.assign(bus, { halts: [], next: 0, total: bus.s + left });
   }
 
   private retire({ bus, t }: { bus: Bus; t: TrafficCar }): void {
@@ -657,7 +671,7 @@ export class Buses {
       }
       bus.held = Math.max(0, bus.held - dt);
       if (bus.stage === 'run' && (bus.open > 0 || bus.gate > 0)) bus.swing(dt);
-      const over = (bus.stage === 'end' && bus.dwell <= 0) || (bus.off && bus.riders.length === 0 && bus.stage === 'run');
+      const over = (bus.stage === 'end' && bus.dwell <= 0) || (bus.off && bus.riders.length === 0 && bus.stage === 'run' && far > HOME_M);
       if (!mine && (far > KEEP_M || over || bus.jam > 45) && (far > KEEP_M || this.unseen(bus))) {
         this.retire(entry);
         continue;
@@ -667,6 +681,7 @@ export class Buses {
         // Vacío no tiene a quién dejar: se retira sin parar más.
         if (bus.stage === 'run' && bus.riders.length === 0) bus.halts.length = bus.next;
       }
+      if (bus.off && !bus.home && !mine && bus.riders.length === 0 && bus.stage === 'run' && Math.abs(bus.shiftAt(bus.s)) < 0.03) this.goHome(bus);
       if (mine && bus.stage === 'run' && bus.halts.at(-1)?.stop !== LAST) this.shorten(bus);
       from(bus.y, () => this.drive(entry, dt, people, player));
       this.moveRiders(bus, dt, far < 55);

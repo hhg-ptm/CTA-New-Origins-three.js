@@ -21,6 +21,8 @@ export const flatBays = (length: number): number => Math.max(0, Math.floor((leng
 
 /** Colores vistos en los bloques de la avenida: ladrillo, crudo, blanco, ocre y gris. */
 const WALLS = [0x9a6450, 0xe9dfcb, 0xf0ebe0, 0xcfae88, 0xa87560, 0xdccfb4, 0xc9b9a0, 0xe0cba8, 0xd8d4cb, 0xb08a6e];
+/** Colores de fachada medidos en las fotos del Catastro, en el orden de `tools/color_fachada.mjs`: cal, crema, arena, amarillo, ocre, salmón, ladrillo, ladrillo pardo, gris y tostado. */
+export const FACADES = [0xf1ede4, 0xe9dfc8, 0xd9c6a0, 0xe7d397, 0xd3b17b, 0xdbae91, 0xb26d4c, 0x8c6350, 0xb9b5ac, 0xc4a784] as const;
 const TRIMS = [0xe8e2d4, 0xd8cfbe, 0xc8bfae, 0xf0ece2];
 const AWNINGS = [0x2f6f5c, 0x2f6f5c, 0xb0532f, 0x3d5f86, 0xd3c08a];
 
@@ -33,6 +35,13 @@ export function edgeFrame(poly: readonly Vec2[], i: number): { origin: Vec2; alo
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   const along = { x: (a.x - b.x) / len, z: (a.z - b.z) / len };
   return { origin: b, along, out: { x: -along.z, z: along.x }, len };
+}
+
+/** ¿Hay comercio en ese punto de la planta baja? */
+export function sells({ fronts }: Pick<FlatsDef, 'fronts'>, edge: number, at: number): boolean {
+  if (!fronts) return true;
+  for (let n = 0; n + 2 < fronts.length; n += 3) if (fronts[n] === edge && at >= fronts[n + 1]! && at <= fronts[n + 2]!) return true;
+  return false;
 }
 
 /** Fachadas de un bloque de pisos: bajos comerciales, ventanas con persiana, terrazas y toldos. */
@@ -53,9 +62,14 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
   const dark = mats.solid(0x1e2226, 0.35, 0.2);
   const parapet = rnd() < 0.45 ? wall : null;
   // Cada bloque tiene su ritmo: una de cada dos o tres calles de huecos lleva terraza.
-  const every = flats.civic ? 0 : 2 + Math.floor(rnd() * 2);
+  const low = !flats.civic && flats.plain === 'home' && flats.floors < 3;
+  const pace = flats.civic ? 0 : 2 + Math.floor(rnd() * 2);
+  // Una casa baja casi nunca tiene terraza a la calle.
+  const every = low && def.id % 4 ? 0 : pace;
   const deep = 0.75 + rnd() * 0.35;
   const cladding = rnd() < 0.5 ? stone : mats.solid(pick([0x9b9186, 0x6d6760, 0xb7a98f]), 0.6);
+
+  const skirting = [0x9a9fa3, 0xa85f42, 0xb08a5e, 0x8f9498, 0x7d6a5c, 0xc8c0b0][def.id % 6]!;
 
   const blooms = mats.foliage('flower');
   /** Jardinera con flor. */
@@ -80,7 +94,9 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
       const gap = flats.notch?.edge === i ? [len - flats.notch.to, len - flats.notch.from] as const : null;
       const taken = [...(gap ? [gap] : []), ...spansOf(flats.locals, i)];
       const clear = (x0: number, x1: number): boolean => taken.every(([p, q]) => x1 <= p + 0.01 || x0 >= q - 0.01);
-      plinth(quads, cladding, 0, len, foot, 0.45, 0.05, taken);
+      // Las casas bajas llevan un zócalo hasta media pierna, de gres, de ladrillo o pintado de gris.
+      if (low) plinth(quads, mats.solid(skirting, 0.8), 0, len, foot, 0.95, 0.04, taken);
+      else plinth(quads, cladding, 0, len, foot, 0.45, 0.05, taken);
       const ceiling = flats.base + GROUND_M;
       for (const local of flats.locals ?? []) if (local.edge === i) dressLocal(body, quads, mats, side, foot, ground, ceiling, local, open.has(local));
       quads.frame(origin, along, out);
@@ -118,6 +134,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           continue;
         }
         const style = rnd();
+        const plain = sells(flats, i, c) ? (flats.fronts ? undefined : flats.plain) : flats.plain ?? 'home';
         const floor = foot(c - half, c + half).high;
         const room = ceiling - floor;
         // Calle abajo la planta baja es más alta: encima del local va un entresuelo.
@@ -130,7 +147,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         if (room < 2.75) {
           // Calle arriba solo cabe un ventanal bajo, o nada.
           if (room > 1.6) {
-            glaze(c - half * 0.7, c + half * 0.7, floor + 0.55, ceiling - 0.45, 0.06, 'shop');
+            glaze(c - half * 0.7, c + half * 0.7, floor + 0.55, ceiling - 0.45, 0.06, plain ? 'home' : 'shop');
             quads.box(frame, c - half * 0.7, c + half * 0.7, floor + 0.47, floor + 0.55, 0.1);
             quads.box(frame, c - 0.03, c + 0.03, floor + 0.55, ceiling - 0.45, 0.1);
           }
@@ -143,20 +160,20 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
           for (let y = floor + 0.1; y < floor + 2.7 - squeeze; y += 0.26) quads.box(shutter, c - half, c + half, y, y + 0.22, 0.07);
           continue;
         }
-        if (flats.plain) {
+        if (plain) {
           const seed = life();
-          if (flats.plain === 'shed' && style < 0.45) {
+          if (plain === 'shed' && style < 0.45) {
             // Portón de la nave.
             const top = floor + Math.min(3.1, room - 0.35);
             for (let y = floor + 0.05; y < top; y += 0.26) quads.box(shutter, c - half, c + half, y, Math.min(top, y + 0.22), 0.07);
             continue;
           }
           // La casa, ventana con reja; la nave, ventanal alto y corrido.
-          const [w, y0, y1] = flats.plain === 'home' ? [Math.min(half, 0.65), floor + 1, floor + Math.min(2.3, room - 0.4)] : [half * 0.85, floor + Math.min(1.7, room - 1.3), floor + Math.min(2.7, room - 0.4)];
-          glaze(c - w, c + w, y0, y1, 0.03, flats.plain === 'home' ? 'home' : 'office', seed);
+          const [w, y0, y1] = plain === 'home' ? [Math.min(half, 0.65), floor + 1, floor + Math.min(2.3, room - 0.4)] : [half * 0.85, floor + Math.min(1.7, room - 1.3), floor + Math.min(2.7, room - 0.4)];
+          glaze(c - w, c + w, y0, y1, 0.03, plain === 'home' ? 'home' : 'office', seed);
           quads.box(trim, c - w - 0.1, c + w + 0.1, y0 - 0.09, y0, 0.14);
           quads.box(frame, c - 0.03, c + 0.03, y0, y1, 0.06);
-          if (flats.plain === 'home') for (let x = -w; x <= w + 0.01; x += w / 3) quads.box(iron, c + x - 0.012, c + x + 0.012, y0, y1, 0.13, 0.1);
+          if (plain === 'home') for (let x = -w; x <= w + 0.01; x += w / 3) quads.box(iron, c + x - 0.012, c + x + 0.012, y0, y1, 0.13, 0.1);
           continue;
         }
         const trade = tradeAt(def.id, i, k);

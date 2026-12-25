@@ -7,7 +7,7 @@ import { dressFlats, edgeFrame, flatsPlan, GROUND_M, STOREY_M } from './flats';
 import { footing, type Ground } from './slope';
 import { measure } from './locals';
 import { carve, JAMB_M, roomDepth, SHALLOWEST, type LocalRoom } from './localRooms';
-import { arcadeTop, dressOld, groundCeiling, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
+import { arcadeTop, dressOld, groundCeiling, hippedRoof, oldWall, pitched, pitchedRoof, roofOver } from './oldtown';
 import { dressFaculty, flatTop } from './faculties';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
@@ -167,7 +167,9 @@ export class Block {
       else if (flats.faculty) this.solids.push(...dressFaculty(this.body, mats, def, flats, flats.faculty, ground, open, { ground: GROUND_M, storey: STOREY_M, frame: edgeFrame }));
       else dressFlats(this.body, mats, def, flats, ground, open);
       // Azotea de baldosa roja o de grava, como se ven desde el aire.
-      if (pitched(flats)) {
+      const hip = flats.faculty?.hip;
+      if (hip) hippedRoof(this.body, mats, offsetPolygon(def.poly, 0.35), def.y1, flats.clay ?? 1, hip === 'metal', flats.faculty!.tops?.[0]);
+      else if (pitched(flats)) {
         this.roof = roofOver(def.poly, def.y1);
         pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly), def.y1, wall, def.id, flats.clay, true);
       } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flatTop(mats, def.id, flats)));

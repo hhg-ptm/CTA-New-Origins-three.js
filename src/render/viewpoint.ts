@@ -28,6 +28,8 @@ export class Viewpoint {
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
   readonly forward = new THREE.Vector3();
   readonly right = new THREE.Vector3();
+  /** Cámara clavada a la altura de los ojos, para comparar una calle con la de verdad. */
+  pinned: THREE.Vector3 | null = null;
   private lastLook = 0;
 
   cycle(): ViewMode {
@@ -64,6 +66,13 @@ export class Viewpoint {
     const first = this.mode === 'first' && !driving;
     const cos = Math.cos(this.pitch);
     const dir = new THREE.Vector3(this.forward.x * cos, Math.sin(this.pitch), this.forward.z * cos);
+    if (this.pinned) {
+      this.camera.fov = 75;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(this.pinned);
+      this.camera.lookAt(this.pinned.clone().add(dir));
+      return;
+    }
     const eye = target.position.clone();
     eye.y += first ? 1.62 : driving ? 1.9 : 1.55;
 

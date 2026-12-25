@@ -1,3 +1,5 @@
+import type { FenceDef } from './fences';
+import type { FixtureDef } from './fixtures';
 import type { CornerDef } from '../game/corners';
 import type { Rect } from './reach';
 import type { BullringDef } from './bullring';
@@ -33,6 +35,10 @@ export interface ZoneDef {
   blocks: readonly BlockDef[];
   arcades: readonly ArcadeDef[];
   walls: readonly WallDef[];
+  /** Contenedores, buzones, fuentes y badenes. */
+  fixtures?: readonly FixtureDef[];
+  /** Tapias, verjas y cancelas de los patios. */
+  fences?: readonly FenceDef[];
   lamps: readonly LampDef[];
   /** `iron`: banco de fundición oscura, como los del paseo de Cánovas. */
   benches: readonly (Vec2 & { angle: number; iron?: boolean })[];
@@ -81,6 +87,8 @@ export interface ZoneDef {
   plates?: readonly PlateDef[];
   totems?: readonly TotemDef[];
   monuments?: readonly MonumentDef[];
+  /** Autobuses aparcados en las cocheras. */
+  coaches?: readonly Bay[];
   bullring?: BullringDef;
   /** Lo que solo sirve para el mapa del jugador. */
   chart?: ChartDef;
@@ -194,7 +202,7 @@ export interface RailwayDef {
 
 /** Marquesina sobre postes: la de un andén, la de una gasolinera o la que da sombra a un aparcamiento. */
 export interface CanopyDef {
-  kind: 'andén' | 'gasolinera' | 'aparcamiento';
+  kind: 'andén' | 'gasolinera' | 'aparcamiento' | 'galeria';
   high: number;
   poly: readonly Vec2[];
 }
@@ -308,7 +316,7 @@ export interface TotemDef extends Vec2 {
 
 export interface FacultyDef {
   look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos'
-    | 'congresos' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon';
+    | 'congresos' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon' | 'encalado' | 'santuario' | 'mamposteria';
   /** Rótulo de letras sobre el muro, junto a `sign`; `wide`, su largo. */
   name?: string;
   /** Segunda línea del rótulo, más pequeña. */
@@ -317,6 +325,8 @@ export interface FacultyDef {
   wide?: number;
   /** Entrada principal: va en el lado más cercano. */
   gate?: Vec2;
+  /** Tejado a cuatro aguas, o en punta si la planta no es un rectángulo. */
+  hip?: 'clay' | 'metal';
   /** Cúpula del observatorio o lucernario de la azotea. */
   tops?: readonly (Vec2 & { kind: 'dome' | 'skylight'; r?: number })[];
 }
@@ -334,6 +344,8 @@ export interface FlatsDef {
   plain?: 'home' | 'shed';
   /** Casco viejo: su propia fachada y tejado de teja, o almenas. */
   style?: OldStyle;
+  /** Caserón enfoscado, no de piedra vista. */
+  limed?: boolean;
   crown?: Crown;
   /** Cota de la calle ante cada lado, para que las puertas lleguen al suelo aunque haya cuesta. */
   feet?: readonly number[];
@@ -343,6 +355,8 @@ export interface FlatsDef {
   top?: number;
   /** En calle comercial: bajos con escaparate. */
   trade?: boolean;
+  /** Tramos con comercio según el Catastro: lado, principio y fin de cada uno, medidos como en `edgeFrame`. Sin la lista, comercio en todos los bajos. */
+  fronts?: readonly number[];
   /** Negocios con rótulo propio, en su sitio real. */
   locals?: readonly LocalDef[];
   /** Hueco en los bajos para un comercio en el que se entra; `poly` es la planta baja ya recortada. */
@@ -389,9 +403,11 @@ export interface BusLineDef {
 export interface BusNetwork {
   stops: readonly BusStopDef[];
   lines: readonly BusLineDef[];
+  /** Último tramo de la entrada a las cocheras: adonde van los que acaban el servicio. */
+  depot?: number;
 }
 
-export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge';
+export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {

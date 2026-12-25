@@ -7,8 +7,8 @@ import { mist } from '../render/mist';
 import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle } from './chunks';
 import { flatTop } from './faculties';
-import { edgeFrame, flatTint } from './flats';
-import { oldWall, pitched, pitchedRoof } from './oldtown';
+import { edgeFrame } from './flats';
+import { hippedRoof, oldWall, pitched, pitchedRoof } from './oldtown';
 import { hallPolygon } from './halls';
 import { Quads } from './quads';
 import type { Terrain } from './terrain';
@@ -107,7 +107,7 @@ export class Backdrop {
     const quads = new Quads();
     for (const def of plot.blocks) {
       const style = def.flats?.style;
-      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.flats && !def.flats.faculty ? flatTint(def.id) : def.tint);
+      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.tint);
       def.poly.forEach((_, i) => {
         const { origin, along, out, len } = edgeFrame(def.poly, i);
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
@@ -143,7 +143,8 @@ export class Backdrop {
     quads.build(group, false);
     yield;
     for (const def of plot.blocks) {
-      if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(def.flats.faculty ? def.tint : flatTint(def.id)), def.id, def.flats.clay);
+      if (def.flats?.faculty?.hip) hippedRoof(group, mats, def.poly, def.y1, def.flats.clay ?? 1, def.flats.faculty.hip === 'metal');
+      else if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(def.tint), def.id, def.flats.clay);
       else lid(def.poly, def.y1, flatTop(mats, def.id, def.flats));
     }
     yield;

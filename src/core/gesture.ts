@@ -39,19 +39,19 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
     case 'sign': {
       // Las dos manos en el palo, que sube y baja con el paso.
       const lift = 0.05 * Math.sin(t * 3.1);
-      return { drop: 0, bones: { ArmRight: [0.75 + lift, -0.42, 0.02], ElbowRight: [1.62, 0, 0], ArmLeft: [0.42 + lift, 0.5, 0.05], ElbowLeft: [1.35, 0, 0], HeadPivot: [0.05, 0.1 * slow, 0] } };
+      return { drop: 0, bones: { ArmRight: [0.38 + lift * 0.4, -0.71, -0.05], ElbowRight: [1.42, 0, 0], ArmLeft: [0.1 + lift * 0.4, 0.11, -0.49], ElbowLeft: [0.82, 0, 0], HeadPivot: [0.05, 0.1 * slow, 0] } };
     }
     case 'banner':
       return { drop: 0, bones: { ArmLeft: [0.5, 0, 0.12], ArmRight: [0.5, 0, -0.12], ElbowLeft: [1.5, 0, 0], ElbowRight: [1.5, 0, 0], HeadPivot: [0.04, 0.08 * slow, 0] } };
     case 'megaphone':
-      return { drop: 0, bones: { ArmRight: [1.3 + 0.03 * slow, -0.2, 0.02], ElbowRight: [1.72, 0, 0], ArmLeft: [0.5 + 0.3 * Math.sin(t * 5), 0, -0.2], ElbowLeft: [1.1, 0, 0], HeadPivot: [0.06, 0, 0] } };
+      return { drop: 0, bones: { ArmRight: [0.93 + 0.01 * slow, -0.2, 0.08], ElbowRight: [2.07, 0, 0], ArmLeft: [0.5 + 0.3 * Math.sin(t * 5), 0, -0.2], ElbowLeft: [1.1, 0, 0], HeadPivot: [0.06, 0, 0] } };
     case 'camera':
-      return { drop: 0, bones: { ArmRight: [1.32, -0.1, -0.12], ElbowRight: [2.05, 0, 0], ArmLeft: [1.15, 0.5, 0.02], ElbowLeft: [1.35, 0, 0], HeadPivot: [0, -0.06, -0.06], TorsoPivot: [0, 0.03 * slow, 0] } };
+      return { drop: 0, bones: { ArmRight: [0.71, 0.24, 0.05], ElbowRight: [2.35, 0, 0], ArmLeft: [1.57, 0.08, -0.56], ElbowLeft: [1.05, 0, 0], HeadPivot: [0, -0.06, -0.06], TorsoPivot: [0, 0.03 * slow, 0] } };
     case 'mic':
       return { drop: 0, bones: { ArmRight: [0.82 + 0.03 * slow, -0.2, 0], ElbowRight: [1.72, 0, 0], ArmLeft: [0.2, 0, 0.02], ElbowLeft: [0.9 + 0.2 * Math.sin(t * 2.7), 0, 0] } };
     case 'haul':
       // Saco al hombro, sujeto con una mano; la otra, a la cadera.
-      return { drop: 0, bones: { ArmRight: [2.2, -0.35, -0.3], ElbowRight: [1.75, 0, 0], ArmLeft: [-0.5, 0.35, 0.55], ElbowLeft: [1.35, 0, 0], TorsoPivot: [-0.12, 0, 0.05], HeadPivot: [0.08, 0, 0.16] } };
+      return { drop: 0, bones: { ArmRight: [0.49, 0.56, -0.56], ElbowRight: [2.16, 0, 0], ArmLeft: [-0.5, 0.35, 0.55], ElbowLeft: [1.35, 0, 0], TorsoPivot: [-0.12, 0, 0.05], HeadPivot: [0.08, 0, 0.16] } };
     case 'dance': {
       // Al compás: caderas, hombros y brazos en alto por turnos.
       const w = Math.sin(t * 6.2);
@@ -116,7 +116,7 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
     case 'film':
       return {
         drop: 0,
-        bones: { ArmRight: [1.2 + 0.02 * slow, -0.3, 0.05], ElbowRight: [0.95, 0, 0], ArmLeft: [1.12 + 0.02 * slow, 0.42, -0.05], ElbowLeft: [1.0, 0, 0], HeadPivot: [0.02, 0, 0] },
+        bones: { ArmRight: [1.2 + 0.02 * slow, -0.3, 0.05], ElbowRight: [0.95, 0, 0], ArmLeft: [1.16 + 0.02 * slow, -0.1, -0.45], ElbowLeft: [0.73, 0, 0], HeadPivot: [0.02, 0, 0] },
       };
     case 'sit':
       return {
@@ -159,7 +159,7 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
         drop: 0.02,
         bones: {
           TorsoPivot: [-0.16, 0.34 * swing, 0], HeadPivot: [-0.3, -0.2 * swing, 0],
-          ArmRight: [0.52, -0.77, -0.07], ElbowRight: [1.5, 0, 0], ArmLeft: [0.49, 0.2, -0.34], ElbowLeft: [0.3, 0, 0],
+          ArmRight: [0.12, -1.04, -0.49], ElbowRight: [1.65, 0, 0], ArmLeft: [0.5, 0.12, -0.38], ElbowLeft: [0.15, 0, 0],
         },
       };
     }

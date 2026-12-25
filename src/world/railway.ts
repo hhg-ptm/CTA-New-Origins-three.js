@@ -106,8 +106,9 @@ export class Canopy {
     const y = Math.max(...poly.map((p) => ground(p.x, p.z)));
     this.top = y + high + 0.5;
     const station = kind !== 'gasolinera';
-    const shade = kind === 'aparcamiento';
-    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(station && !shade ? 0x46525f : 0xe8e4da, 0.7, 0.1));
+    const covered = kind === 'galeria';
+    const shade = kind === 'aparcamiento' || covered;
+    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(covered ? 0x7d4038 : station && !shade ? 0x46525f : 0xe8e4da, covered ? 0.9 : 0.7, covered ? 0 : 0.1));
     roof.castShadow = true;
     roof.receiveShadow = true;
     this.upper.add(roof);
@@ -123,8 +124,21 @@ export class Canopy {
     low.frame(m, { x: ux, z: uz }, { x: -uz, z: ux });
     const wide = Math.hypot(b.x - a.x, b.z - a.z);
     const steel = mats.solid(station ? 0x5d6a72 : 0xcfd2d2, 0.5, 0.4);
-    const count = station ? Math.round(len / 9) : 2;
-    const foot = (s: number, r: number): void => { this.solids.push({ poly: segmentPolygon({ x: m.x + ux * (s - r), z: m.z + uz * (s - r) }, { x: m.x + ux * (s + r), z: m.z + uz * (s + r) }, r * 2), top: this.top }); };
+    const count = covered ? 0 : station ? Math.round(len / 9) : 2;
+    const foot = (s: number, r: number, t = 0): void => {
+      const at = (k: number): Vec2 => ({ x: m.x + ux * k - uz * t, z: m.z + uz * k + ux * t });
+      this.solids.push({ poly: segmentPolygon(at(s - r), at(s + r), r * 2), top: this.top });
+    };
+    if (covered) {
+      // Galería: pies derechos encalados a los dos lados, y el paso libre por el medio.
+      const n = Math.max(1, Math.round(len / 4.2));
+      for (let k = 0; k <= n; k += 1) for (const t of [-1, 1]) {
+        const s = 0.25 + ((len - 0.5) * k) / n;
+        const off = t * (wide / 2 - 0.22);
+        block(low, mats.solid(0xece8de, 0.9), s - 0.11, s + 0.11, y - 0.6, y + high, off + 0.11, off - 0.11);
+        foot(s, 0.11, off);
+      }
+    }
     for (let k = 0; k < count; k += 1) {
       const s = (len * (k + 0.5)) / count;
       const r = station ? 0.14 : 0.22;

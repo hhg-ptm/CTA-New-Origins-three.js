@@ -25,13 +25,22 @@ for (const b of CACERES.blocks) {
 }
 const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) ?? []).some((b) => pointInPolygon(x, z, b.flats?.notch?.poly ?? b.poly));
 
+/** Una explanada de aparcar es asfalto, pero no calzada: por ahí no pasa ningún carril. */
+const { nodes, links } = CACERES.roads!;
+const onLane = (x: number, z: number): boolean => links.some(({ from, to }) => {
+  const [a, b] = [nodes[from]!, nodes[to]!];
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(a.x + dx * t - x, a.z + dz * t - z) < 4.5;
+});
+
 describe('la vida de Cáceres', () => {
   it('la gente de cada rincón cabe en su sitio, fuera de la calzada y sin pisar a otros', () => {
     const wrong: string[] = [];
     const check = (what: string, x: number, z: number, radius = 0.22): void => {
       if (inBlock(x, z)) wrong.push(`${what} dentro de un edificio`);
       else if (world.collide(x, z, radius, 0)) wrong.push(`${what} tropieza en ${x.toFixed(1)}, ${z.toFixed(1)}`);
-      if (isRoad(surfaceAt(CACERES, x, z))) wrong.push(`${what} en la calzada`);
+      if (isRoad(surfaceAt(CACERES, x, z)) && onLane(x, z)) wrong.push(`${what} en la calzada`);
     };
     for (const def of CACERES.corners!) {
       goTo(def.x, def.z);

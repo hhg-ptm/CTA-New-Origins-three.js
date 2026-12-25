@@ -37,14 +37,14 @@ const gem: Draw = (c) => solid(c, [[-9, -12], [9, -12], [16, -3], [0, 15], [-16,
 
 export const GLYPHS: Record<string, Draw> = {
   restaurant: cutlery, deli: cutlery, sandwich: cutlery, kebab: cutlery, pizza: cutlery, burger: cutlery, tavern: mug, pub: glass, wine: glass, cafe: cup, tea: cup,
-  pharmacy: cross, clinic: cross, hairdresser: scissors, clothes: shirt, shoes: shoe, books: book, stationery: book, optician: glasses, bakery: loaf, pastry: loaf,
+  pharmacy: cross, clinic: cross, hairdresser: scissors, clothes: shirt, laundry: shirt, shoes: shoe, books: book, stationery: book, optician: glasses, bakery: loaf, pastry: loaf,
   fish, hotel: bed, florist: leaf, greengrocer: leaf, bank: pillars, hardware: wrench, car: wheels, car_rental: wheels, bike: wheels, phone, computer: phone, dentist: tooth,
   super: basket, supermarket: basket, store: basket, icecream: cone, jewelry: gem,
 };
 
 /** Lo que pone debajo del nombre, si el nombre no lo dice ya. */
 export const CAPTIONS: Record<string, string> = {
-  restaurant: 'RESTAURANTE', tavern: 'BAR · TAPAS', pub: 'COPAS', cafe: 'CAFETERÍA', wine: 'VINOS', bakery: 'PANADERÍA', pastry: 'PASTELERÍA', hotel: 'HOTEL', clothes: 'MODA', shoes: 'CALZADOS', hairdresser: 'PELUQUERÍA',
+  restaurant: 'RESTAURANTE', tavern: 'BAR · TAPAS', pub: 'COPAS', cafe: 'CAFETERÍA', wine: 'VINOS', bakery: 'PANADERÍA', pastry: 'PASTELERÍA', hotel: 'HOTEL', clothes: 'MODA', laundry: 'LIMPIEZA EN SECO', shoes: 'CALZADOS', hairdresser: 'PELUQUERÍA',
   optician: 'ÓPTICA', jewelry: 'JOYERÍA', florist: 'FLORISTERÍA', greengrocer: 'FRUTERÍA', hardware: 'FERRETERÍA', butcher: 'CARNICERÍA', fish: 'PESCADERÍA', deli: 'PRODUCTOS DE LA TIERRA', books: 'LIBRERÍA', stationery: 'PAPELERÍA',
   dentist: 'CLÍNICA DENTAL', computer: 'INFORMÁTICA', furniture: 'MUEBLES', icecream: 'HELADERÍA', car: 'AUTOMÓVILES', bike: 'CICLOS',
 };

@@ -77,6 +77,10 @@ export const FACULTY: Record<FacultyDef['look'], FacultyLook> = {
   justicia: { wall: 0xdcd6c8, low: 'glass', high: 'piers', frame: 0x3e454b, panel: { w: 1.8, h: 0.9 }, letters: '#4a4c4f', porch: { color: 0xc8c2b4 } },
   oficial: { wall: 0xdfd6c4, low: 'glass', high: 'ribbon', frame: 0x4c545a, panel: { w: 3, h: 1.5 }, letters: '#44484c', porch: { color: 0xcac2b2 } },
   residencia: { wall: 0xe2c9a6, low: 'trio', high: 'trio', frame: 0xe6e2d8, blinds: 0xe9e3d4, letters: '#5a463a', porch: { color: 0xcdb088 } },
+  // La Montaña: el cuerpo de la portada lleva las ventanas puestas a mano.
+  santuario: { wall: 0xf4f2ec, low: 'closed', high: 'closed', frame: 0x4a3626, letters: '#4a3626', porch: { color: 0xf4f2ec } },
+  encalado: { wall: 0xf4f2ec, low: 'small', high: 'small', frame: 0x4a3626, letters: '#4a3626', porch: { color: 0xf4f2ec } },
+  mamposteria: { wall: 0xa58a6c, low: 'small', high: 'small', frame: 0x2b2522, panel: { w: 0.9, h: 0.45 }, letters: '#4a3626', porch: { color: 0xb59c7a } },
   pabellon: { wall: 0xc9cdcf, low: 'closed', high: 'blind', frame: 0x4d565c, panel: 'ribbed', letters: '#2f5f8a', porch: { color: 0x8f9699 } },
 };
 
@@ -374,7 +378,7 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
   });
 
   if (!flats.clay) roofOf(quads, mats, def, look, m);
-  for (const { kind, x, z, r = 2 } of faculty.tops ?? []) {
+  for (const { kind, x, z, r = 2 } of faculty.hip ? [] : faculty.tops ?? []) {
     if (!pointInPolygon(x, z, def.poly)) continue;
     const at = def.y1 + 0.04;
     const pale = mats.solid(0xf1f2f0, 0.45, 0.1);

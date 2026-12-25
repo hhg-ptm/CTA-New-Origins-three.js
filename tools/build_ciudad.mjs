@@ -20,8 +20,15 @@ import * as ALTO from './alto.mjs';
 import * as PONIENTE from './poniente.mjs';
 import * as BRAZOS from './brazos.mjs';
 import * as CAMPUS from './campus.mjs';
+import * as COCHERAS from './cocheras.mjs';
+import * as LABORAL from './laboral.mjs';
+import * as MONTE from './monte.mjs';
 import * as REPASO from './repaso.mjs';
 import { garden } from './jardines.mjs';
+import { wallColor } from './color_fachada.mjs';
+import * as COLORES from './colores.mjs';
+import { boundaries, fenceOff } from './lindes.mjs';
+import { furnish } from './mobiliario.mjs';
 import { LOCALES } from './locales.mjs';
 import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -55,6 +62,10 @@ const REACH = [
   { x0: 440, z0: -4200, x1: 1080, z1: -3180 }, { x0: 1040, z0: -3790, x1: 1340, z1: -3180 },
   // El campus, y al sur de la avenida, la Residencial Universidad y la Ronda hasta San Marquino.
   { x0: 1190, z0: -1560, x1: 3690, z1: -540 }, { x0: 1190, z0: -600, x1: 2540, z1: -60 },
+  // Vistahermosa, entre la Ronda Sureste y Maltravieso.
+  { x0: 1190, z0: 880, x1: 1660, z1: 2060 },
+  // La Ronda Sureste hasta la glorieta de la Ribera, la carretera de la Montaña y el santuario.
+  { x0: 1190, z0: -90, x1: 1480, z1: 900 }, { x0: 1300, z0: -90, x1: 1800, z1: 440 }, { x0: 1700, z0: 240, x1: 2130, z1: 800 }, { x0: 2030, z0: 560, x1: 2430, z1: 1090 },
 ];
 const spanOf = (rects) => ({ x0: Math.min(...rects.map((r) => r.x0)), z0: Math.min(...rects.map((r) => r.z0)), x1: Math.max(...rects.map((r) => r.x1)), z1: Math.max(...rects.map((r) => r.z1)) });
 const BOUNDS = { ...spanOf(REACH), rects: REACH };
@@ -66,7 +77,9 @@ const BBOX = { s: 39.4668, w: -6.3876, n: 39.4824, e: -6.3664 };
 /** Los datos se piden por franjas, según ha ido creciendo el mapa. El Catastro no sirve áreas grandes de una vez: cada franja va por cuadros. */
 const STRIPS = [{ name: 'norte', w: -6.3814, e: BBOX.e, x: 3, z: 4 }, { name: 'oeste', w: BBOX.w, e: -6.3814, x: 2, z: 4 }, { name: 'sur', s: 39.4598, n: BBOX.s, w: -6.3884, e: -6.3656, x: 3, z: 2 }, { name: 'este', s: 39.4598, n: BBOX.n, w: -6.3680, e: -6.3600, x: 2, z: 6 }, { name: 'hondo', s: 39.4540, n: 39.4598, w: -6.3884, e: -6.3600, x: 4, z: 2 }, { name: 'alto', s: 39.4818, n: 39.4920, w: -6.3868, e: -6.3616, x: 4, z: 3 }, { name: 'poniente', s: 39.4540, n: 39.4926, w: -6.4096, e: -6.3866, x: 4, z: 8 },
   { name: 'capellanias', s: 39.4801, n: 39.4936, w: -6.4263, e: -6.4071, x: 3, z: 3 }, { name: 'enlace', s: 39.4775, n: 39.4810, w: -6.4126, e: -6.4078, x: 2, z: 1 }, { name: 'mejostilla', s: 39.4901, n: 39.5000, w: -6.3747, e: -6.3482, x: 4, z: 2 }, { name: 'viejo', s: 39.4986, n: 39.5051, w: -6.3637, e: -6.3507, x: 2, z: 2 },
-  { name: 'mocho', s: 39.4806, n: 39.4914, w: -6.3636, e: -6.3485, x: 3, z: 3 }, { name: 'aldea', s: 39.4417, n: 39.4557, w: -6.3972, e: -6.3623, x: 5, z: 3 }, { name: 'poligono', s: 39.4985, n: 39.5088, w: -6.3734, e: -6.3619, x: 2, z: 3 }, { name: 'campus', s: 39.4700, n: 39.4850, w: -6.3648, e: -6.3338, x: 5, z: 4 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
+  { name: 'mocho', s: 39.4806, n: 39.4914, w: -6.3636, e: -6.3485, x: 3, z: 3 }, { name: 'aldea', s: 39.4417, n: 39.4557, w: -6.3972, e: -6.3623, x: 5, z: 3 }, { name: 'poligono', s: 39.4985, n: 39.5088, w: -6.3734, e: -6.3619, x: 2, z: 3 }, { name: 'campus', s: 39.4700, n: 39.4850, w: -6.3648, e: -6.3338, x: 5, z: 4 }, { name: 'monte', s: 39.4604, n: 39.4716, w: -6.3646, e: -6.3492, x: 3, z: 3 },
+  // Sus edificios, sacados del fichero del municipio con `franja.mjs`.
+  { name: 'vista', s: 39.4500, n: 39.4604, w: -6.3632, e: -6.3580, x: 1, z: 1 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
 /** De aquí para abajo, el sur: lo último que se añadió. */
 const SOUTH = 300;
 /** Y de aquí para la derecha, el este. */
@@ -256,23 +269,25 @@ function geographic(p) {
   const det = a * d - b * c;
   return { lon: ORIGIN.lon + ((p.x * d + p.z * b) / det) * 0.001, lat: ORIGIN.lat + ((-p.z * a - p.x * c) / det) * 0.001 };
 }
-/** Altura de los edificios sobre el suelo, medida con láser desde avión (IGN, MDSn de edificación, 2,5 m, CC BY 4.0). */
-const builtHeight = await (async () => {
+/** Altura sobre el suelo medida con láser desde avión (IGN, MDSn de 2,5 m, CC BY 4.0): de los edificios o de la vegetación. */
+const aloft = async (name, coverage) => {
   // Este modelo solo se sirve en el huso 30.
   const zone30 = (p) => { const g = geographic(p); return utm(g.lat, g.lon, -3); };
   const c = [[TERRAIN.x0, TERRAIN.z0], [TERRAIN.x1, TERRAIN.z0], [TERRAIN.x0, TERRAIN.z1], [TERRAIN.x1, TERRAIN.z1]].map(([x, z]) => zone30({ x, z }));
   const span = (k, pad) => `${Math.round(Math.min(...c.map((p) => p[k])) - pad)},${Math.round(Math.max(...c.map((p) => p[k])) + pad)}`;
-  const file = await cached(`ciudad-mdsn-${TERRAIN.x0}-${TERRAIN.x1}-${TERRAIN.z0}-${TERRAIN.z1}.asc`, `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=mdsn_e025&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
+  const file = await cached(`ciudad-${name}-${TERRAIN.x0}-${TERRAIN.x1}-${TERRAIN.z0}-${TERRAIN.z1}.asc`, `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=${coverage}&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
   const head = (key) => Number(file.match(new RegExp(`${key}\\s+([-\\d.]+)`))[1]);
   const [cols, rows, x0, y0, dx, dy] = ['ncols', 'nrows', 'xllcorner', 'yllcorner', 'dx', 'dy'].map(head);
   const samples = file.split('\n').filter((l) => /^\s*-?\d/.test(l)).join(' ').trim().split(/\s+/).map(Number);
-  if (samples.length !== cols * rows) throw new Error('ciudad-mdsn.asc: tamaño inesperado');
+  if (samples.length !== cols * rows) throw new Error(`${name}: tamaño inesperado`);
   return (p) => {
     const u = zone30(p);
     const [i, j] = [Math.floor((u.e - x0) / dx), rows - 1 - Math.floor((u.n - y0) / dy)];
     return i < 0 || j < 0 || i >= cols || j >= rows ? 0 : samples[j * cols + i];
   };
-})();
+};
+const builtHeight = await aloft('mdsn', 'mdsn_e025');
+const leafHeight = await aloft('mdsnv', 'mdsn_v025');
 function rawHeight(p) {
   const g = geographic(p);
   const raster = isNew(p) ? whole : g.lon < -6.3872 ? left : g.lat > BBOX.n ? top : g.lat < STRIPS[4].n ? bottom : g.lon > BBOX.e ? right : g.lat > BBOX.s ? upper : lower;
@@ -289,14 +304,14 @@ const nz = (TERRAIN.z1 - TERRAIN.z0) / TERRAIN.cell + 1;
 const BASE = Math.round(rawHeight({ x: 0, z: 0 }));
 // El MDT viene en metros enteros: se alisa para que las calles no hagan escalones.
 let heights = Float64Array.from({ length: nx * nz }, (_, k) => rawHeight({ x: TERRAIN.x0 + (k % nx) * TERRAIN.cell, z: TERRAIN.z0 + Math.floor(k / nx) * TERRAIN.cell }) - BASE);
-for (let pass = 0; pass < 10; pass += 1) {
+(() => { for (let pass = 0; pass < 10; pass += 1) {
   const at = (i, j) => heights[Math.max(0, Math.min(nz - 1, j)) * nx + Math.max(0, Math.min(nx - 1, i))];
   heights = heights.map((_, k) => {
     const i = k % nx;
     const j = Math.floor(k / nx);
     return (4 * at(i, j) + 2 * (at(i - 1, j) + at(i + 1, j) + at(i, j - 1) + at(i, j + 1)) + at(i - 1, j - 1) + at(i + 1, j - 1) + at(i - 1, j + 1) + at(i + 1, j + 1)) / 16;
   });
-}
+} })();
 /** Cambia la cota de los nudos de un recuadro. */
 const shape = (b, margin, fn) => {
   const [i0, i1] = [Math.max(0, Math.ceil((b.x0 - margin - TERRAIN.x0) / TERRAIN.cell)), Math.min(nx - 1, Math.floor((b.x1 + margin - TERRAIN.x0) / TERRAIN.cell))];
@@ -320,17 +335,21 @@ const osm = [...new Map((await Promise.all(STRIPS.map(async ({ name, s, n, w, e 
 const nodes = osm.filter((e) => e.type === 'node' && e.tags).map((e) => ({ id: e.id, tags: e.tags, ...ground(e.lat, e.lon) }));
 const ways = osm.filter((e) => e.type === 'way' && e.tags && e.geometry).map((e) => ({ id: e.id, tags: e.tags, refs: e.nodes, line: e.geometry.map((g) => ground(g.lat, g.lon)) }));
 // La carretera de Badajoz consta cortada por obras; se dibuja abierta, como en la foto y como la recorre el autobús.
-for (const w of ways) if (w.tags.highway === 'construction' && w.tags.ref === 'N-523') w.tags = { ...w.tags, highway: 'primary' };
+(() => { for (const w of ways) if (w.tags.highway === 'construction' && w.tags.ref === 'N-523') w.tags = { ...w.tags, highway: 'primary' }; })();
 // Las calles de las urbanizaciones del oeste son de coexistencia, pero tienen calzada y aceras.
-for (const w of ways) if (w.tags.highway === 'living_street' && (w.line[0].x < FAR_WEST || isNew(w.line[0]))) w.tags = { ...w.tags, highway: 'residential' };
+(() => { for (const w of ways) if (w.tags.highway === 'living_street' && (w.line[0].x < FAR_WEST || isNew(w.line[0]))) w.tags = { ...w.tags, highway: 'residential' }; })();
+
+// Caminos de tierra entre tapias que el mapa abierto da por calles.
+(() => { for (const w of ways) if ([54597432, 183016298].includes(w.id)) w.tags = { ...w.tags, highway: 'track', surface: 'compacted' }; })();
+(() => { for (const [i, line] of COCHERAS.WALLS.entries()) ways.push({ id: -(i + 1), tags: { barrier: 'wall' }, refs: [], line }); })();
 
 // Las plazas con jardín en medio vienen como relación: su borde vale como el de cualquier otra.
-for (const rel of osm.filter((e) => e.type === 'relation' && e.tags && (e.tags.leisure === 'park' || e.tags.leisure === 'garden' || e.tags.landuse === 'grass'))) {
+(() => { for (const rel of osm.filter((e) => e.type === 'relation' && e.tags && (e.tags.leisure === 'park' || e.tags.leisure === 'garden' || e.tags.landuse === 'grass'))) {
   for (const m of rel.members.filter((o) => o.role === 'outer' && o.geometry)) {
     const line = m.geometry.map((g) => ground(g.lat, g.lon));
     if (line.length > 3 && dist(line[0], line.at(-1)) < 0.1 && line.some((p) => p.z < -664 || p.x < -224 || fresh(p))) ways.push({ id: -rel.id, tags: rel.tags, refs: [], line });
   }
-}
+} })();
 
 /** Plaza de toros: centro, radio de la fachada y rumbo de la puerta abierta. */
 const BULLRING = (() => {
@@ -339,7 +358,7 @@ const BULLRING = (() => {
   const c = { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 };
   return { ...c, r: line.reduce((sum, p) => sum + dist(p, c), 0) / line.length, gate: 1.9 };
 })();
-{
+(() => {
   // El ruedo es llano: el terreno se allana debajo y se funde con las calles de alrededor.
   const level = [0, 1, 2, 3, 4, 5, 6, 7].reduce((sum, k) => sum + heightAt({ x: BULLRING.x + Math.cos((k * Math.PI) / 4) * BULLRING.r, z: BULLRING.z + Math.sin((k * Math.PI) / 4) * BULLRING.r }), 0) / 8;
   shape({ x0: BULLRING.x, x1: BULLRING.x, z0: BULLRING.z, z1: BULLRING.z }, BULLRING.r + 20, (p, h) => {
@@ -348,7 +367,7 @@ const BULLRING = (() => {
     return level + (h - level) * t * t * (3 - 2 * t);
   });
   console.log('plaza de toros', pack(BULLRING), 'radio', round(BULLRING.r), 'cota', round(level));
-}
+})();
 
 const BRIDGES = [...SUR.BRIDGES, ...ESTE.BRIDGES, ...ALTO.BRIDGES, ...PONIENTE.BRIDGES, ...BRAZOS.BRIDGES];
 
@@ -383,7 +402,7 @@ const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, 
   const kind = /skate/.test(sport) ? 'patines' : /tennis|padel/.test(sport) ? 'tenis' : /basketball/.test(sport) ? 'baloncesto' : /soccer|futsal/.test(sport) && c.w > 44 ? 'futbol' : 'patio';
   return { kind, poly, ...pack(c), w: round(c.w), d: round(c.d), angle: round(c.angle, 10000), ...(/grass/.test(w.tags.surface ?? '') ? { grass: true } : {}) };
 }).filter((c) => c.w > 9 && c.d > 6 && c.w * c.d * 0.8 < Math.abs(signedArea(c.poly)));
-{
+(() => {
   // Las pistas de atletismo, cada una un óvalo con el campo dentro.
   for (const track of TRACKS) {
   const { w, d, angle, x, z } = track;
@@ -395,18 +414,18 @@ const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, 
   for (let i = courts.length - 1; i >= 0; i -= 1) if (inside(courts[i], poly)) courts.splice(i, 1);
   courts.push({ ...track, poly });
   }
-}
+})();
 const pools = flatOnes.filter(({ w }) => !REPASO.ARENA.some((poly) => inside(middleOf(w.line), poly))).filter(({ w }) => w.tags.leisure === 'swimming_pool' || ((w.tags.natural === 'water' || w.tags.amenity === 'fountain') && (w.line[0].x < -224 || fresh(w.line[0]))))
   .map(({ w, poly }) => ({ kind: w.tags.leisure ? 'piscina' : Math.abs(signedArea(poly)) > 330 ? 'estanque' : 'fuente', poly: simplifyRing(poly, 0.12) }))
   .filter((p) => Math.abs(signedArea(p.poly)) > 9);
-for (const { was, ...own } of [...CALCO.COURTS, ...PONIENTE.COURTS, ...BRAZOS.COURTS]) {
+(() => { for (const { was, ...own } of [...CALCO.COURTS, ...PONIENTE.COURTS, ...BRAZOS.COURTS]) {
   const [u, v] = [{ x: Math.cos(own.angle), z: -Math.sin(own.angle) }, { x: Math.sin(own.angle), z: Math.cos(own.angle) }];
   const poly = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, k]) => ({ x: own.x + (u.x * i * own.w + v.x * k * own.d) / 2, z: own.z + (u.z * i * own.w + v.z * k * own.d) / 2 }));
   const old = was && courts.find((c) => dist(c, { x: was[0], z: was[1] }) < 1);
   if (was && !old) console.log('pista a corregir que ya no está:', was.join(', '));
   if (old) Object.assign(old, own, { poly });
   else courts.push({ kind: 'patio', ...own, poly });
-}
+} })();
 /** El relieve antes de allanar pistas: por él van las calles, y entre la calle y la pista queda el muro. */
 const natural = heights;
 /** Pistas hundidas: junto a una calle a otra cota no cabe allanar el terreno, así que llevan su propio suelo y un muro. */
@@ -485,7 +504,7 @@ const rimOf = ({ x, z, w, d, angle }, out) => {
   const [a, b] = [w / 2 + out, d / 2 + out];
   return [...side(w, (u) => at(u, -b)), ...side(w, (u) => at(u, b)), ...side(d, (v) => at(-a, v)), ...side(d, (v) => at(a, v))];
 };
-{
+(() => {
   flatten();
   bench();
   const spoilt = courts.filter((c) => {
@@ -497,8 +516,8 @@ const rimOf = ({ x, z, w, d, angle }, out) => {
   // Dos pistas pegadas van juntas: si una se hunde, la otra también.
   for (let turn = 0; turn < 3; turn += 1) for (const c of courts) if (c.kind !== 'atletismo' && !sunk.has(c) && [...sunk].some((o) => rimOf(o, 0).some(([p]) => inside(p, c.poly) || toOutline(p, c.poly) < 5))) sunk.add(c);
   if (sunk.size) { flatten(); bench(); }
-}
-{
+})();
+(() => {
   // Al alisar el relieve, los terraplenes de los puentes se funden con la calle de abajo: se rehacen los dos.
   const near = (p, line) => line.slice(1).reduce((best, b, i) => { const s = toSegment(p, line[i], b); return s.d < best.d ? { d: s.d, at: (i + Math.max(0, Math.min(1, s.t))) / (line.length - 1) } : best; }, { d: Infinity, at: 0 });
   // Pasada una punta que da a la calle, la rasante se funde con el terreno al 12 %, sin escalón. La que da al puente se corta.
@@ -525,9 +544,9 @@ const rimOf = ({ x, z, w, d, angle }, out) => {
     mould(b.below, ...(b.below.y ?? [b.level, b.level]), b.below.slope ?? 0.8);
     if (b.path) mould(b.path, ...b.path.y, 0.8);
   }
-}
+})();
   // Desmontes de la Ronda Sureste.
-{
+(() => {
   for (const { line, half, slope } of ESTE.CUTS) {
     const pts = line.map(([x, z, y]) => ({ x, z, y }));
     const b = box(pts);
@@ -542,10 +561,10 @@ const rimOf = ({ x, z, w, d, angle }, out) => {
       return near.d > half + 34 ? h : Math.max(near.y - spare, Math.min(near.y + spare, h));
     });
   }
-}
+})();
 /** El agua: puntos con cota, siempre hacia abajo, a los dos lados de cada calle que la cruza. */
 const streams = [];
-{
+(() => {
   const crossing = ways.filter((w) => w.tags.highway && !/^(footway|path|steps|cycleway|track)$/.test(w.tags.highway) && !BRAZOS.BRIDGES.some((b) => b.over?.includes(w.id)) && w.line.some((p) => p.x > 800 || p.z < HIGH_NORTH || p.x < FAR_WEST || isNew(p))).map((w) => ({ line: w.line, box: box(w.line) }));
   const roadGap = (p) => crossing.reduce((best, w) => (within(p, w.box, 12) ? w.line.slice(1).reduce((d, q, i) => Math.min(d, toSegment(p, w.line[i], q).d), best) : best), 99);
   for (const w of ways.filter((o) => o.tags.waterway && (ESTE.STREAM.name.test(o.tags.name ?? '') || ALTO.STREAM.test(o.tags.name ?? '') || BRAZOS.STREAM.test(o.tags.name ?? '')) && o.tags.tunnel !== 'culvert')) {
@@ -570,9 +589,9 @@ const streams = [];
     return h;
   });
   console.log('arroyo:', streams.length, 'tramos;', streams.flatMap((s) => s.line).length, 'puntos');
-}
+})();
 /** Puentecillos de las sendas: de orilla a orilla, a la altura de sus dos puntas. */
-for (const w of ways.filter((o) => o.tags.bridge === 'yes' && /^(footway|path)$/.test(o.tags.highway ?? '') && o.id !== 1195276451 && ![...BRAZOS.NOT_PATH, ...BRAZOS.NOT_BRIDGE].includes(o.id) && o.line.every((p) => (p.x > 850 || isNew(p)) && within(p, TERRAIN, -8)))) {
+(() => { for (const w of ways.filter((o) => o.tags.bridge === 'yes' && /^(footway|path)$/.test(o.tags.highway ?? '') && o.id !== 1195276451 && ![...BRAZOS.NOT_PATH, ...BRAZOS.NOT_BRIDGE].includes(o.id) && o.line.every((p) => (p.x > 850 || isNew(p)) && within(p, TERRAIN, -8)))) {
   const [a, b] = [w.line[0], w.line.at(-1)];
   const len = dist(a, b);
   const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
@@ -584,7 +603,7 @@ for (const w of ways.filter((o) => o.tags.bridge === 'yes' && /^(footway|path)$/
   for (let k = 0; k < 6 && steep(from, -1); k += 1) from = { x: from.x - ux, z: from.z - uz };
   for (let k = 0; k < 6 && steep(to, 1); k += 1) to = { x: to.x + ux, z: to.z + uz };
   BRIDGES.push({ name: `senda-${w.id}`, kind: 'foot', wide: 1.1, line: [from, to].map((p) => [round(p.x), round(p.z), round(heightAt(p) + 0.06)]) });
-}
+} })();
 const leisureNear = gridOf([...courts, ...pools], (o) => o.poly, 3);
 const streamNear = gridOf(streams.flatMap((s) => s.line.slice(1).map((b, i) => [s.line[i], b])), (s) => s, 6);
 const onLeisure = (p, margin = 0) => streamNear(p).some(([a, b]) => toSegment(p, a, b).d < 1.6 + margin) || leisureNear(p).some((o) => inside(p, o.poly) || toOutline(p, o.poly) < margin);
@@ -604,13 +623,13 @@ const roads = ways.filter((w) => DRIVABLE.has(w.tags.highway) && !closedOff(w) &
   return { ...w, lanes, parking, both, left: half, right: half + (parking ? 2.1 : 0) };
 });
 
-for (const [x, z, tx, tz] of CALCO.NUDGES) {
+(() => { for (const [x, z, tx, tz] of CALCO.NUDGES) {
   const hits = roads.flatMap((w) => w.line).filter((p) => dist(p, { x, z }) < 1.2);
   if (!hits.length) console.log(`nudo a mover que ya no está: ${x}, ${z}`);
   for (const p of new Set(hits)) Object.assign(p, { x: tx, z: tz });
-}
+} })();
 
-{
+(() => {
   // En las calles de dos calzadas pegadas la mediana manda: el lado de dentro se estrecha lo justo para que quepa, y ahí no se aparca.
   const single = roads.filter((w) => !w.both && !w.tags.junction && w.line.some(isNew));
   const near = gridOf(single.flatMap((w) => w.line.slice(1).map((b, i) => ({ w, a: w.line[i], b }))), (s) => [s.a, s.b], 14);
@@ -644,7 +663,7 @@ for (const [x, z, tx, tz] of CALCO.NUDGES) {
     count += 1;
   }
   console.log('calzadas con mediana:', count);
-}
+})();
 
 /** Franja a los dos lados de una línea; `left` y `right` según el sentido. */
 function ribbon(line, left, right) {
@@ -718,7 +737,7 @@ const decks = BRIDGES.map((b) => {
   return { name: b.name, kind: b.kind, slabs, rails, ...(b.piers && { piers: b.piers }) };
 });
 const deckY = (s, p) => { const len2 = (s.b.x - s.a.x) ** 2 + (s.b.z - s.a.z) ** 2; const t = Math.max(0, Math.min(1, ((p.x - s.a.x) * (s.b.x - s.a.x) + (p.z - s.a.z) * (s.b.z - s.a.z)) / len2)); return s.a.y + (s.b.y - s.a.y) * t; };
-for (const d of decks) {
+(() => { for (const d of decks) {
   // Por debajo, donde no cabe una persona de pie, no se pasa.
   const low = [];
   for (const s of d.slabs) {
@@ -729,8 +748,8 @@ for (const d of decks) {
     for (const z of new Set(cells.map((c) => c[1]))) { let run = null; for (const [x] of cells.filter((c) => c[1] === z)) { if (run && x - run[1] < 0.9) run[1] = x; else low.push(run = [x, x, z]); } }
   }
   d.low = low.map(([x0, x1, z]) => [round(x0), round(z), round(x1 + 0.8 - x0), 0.8]);
-}
-for (const d of decks.filter((o) => o.kind === 'foot')) d.span = d.slabs.map((s) => [s.a, s.b]);
+} })();
+(() => { for (const d of decks.filter((o) => o.kind === 'foot')) d.span = d.slabs.map((s) => [s.a, s.b]); })();
 const roadDecks = decks.filter((d) => d.kind === 'road');
 /** ¿Pasa por encima un puente de coches? */
 const underDeck = (p) => roadDecks.some((d) => d.slabs.some((s) => inside(p, s.poly)));
@@ -768,7 +787,8 @@ const photo = (p) => {
 const LAWN = { w: Math.floor(TERRAIN.x1 - TERRAIN.x0), h: Math.floor(TERRAIN.z1 - TERRAIN.z0) };
 const [verdant, dusky] = (() => {
   // Mirar la foto entera lleva medio minuto: el resultado se guarda con las hojas.
-  const kept = join(CACHE, `verde-${TERRAIN.x0}-${TERRAIN.z0}-${LAWN.w}x${LAWN.h}.bin`);
+  const covered = TERRAIN.rects.flatMap((o) => [o.x0, o.z0, o.x1, o.z1]).reduce((n, v) => (n * 31 + Math.round(v) + 65536) % 1e9, 7);
+  const kept = join(CACHE, `verde-${TERRAIN.x0}-${TERRAIN.z0}-${LAWN.w}x${LAWN.h}-${covered}.bin`);
   if (existsSync(kept)) { const all = readFileSync(kept); return [all.subarray(0, all.length / 2), all.subarray(all.length / 2)]; }
   const raw = new Uint8Array(LAWN.w * LAWN.h);
   const dim = new Uint8Array(raw.length);
@@ -825,20 +845,33 @@ async function barriosByPhoto() {
   const close = spread(built, 7);
   const around = spread(built, 46);
   const grey = new Uint8Array(w * h);
+  const brown = new Uint8Array(w * h);
   for (let c = 0; c < grey.length; c += 1) {
-    if (!around[c] || close[c]) continue;
+    if (!around[c] || built[c]) continue;
     const p = { x: TERRAIN.x0 + ((c % w) + 0.5) * CELL, z: TERRAIN.z0 + (Math.floor(c / w) + 0.5) * CELL };
     if (!isNew(p) || !within(p, TERRAIN)) continue;
     let [red, green, blue] = [0, 0, 0];
     for (const u of [-0.75, -0.25, 0.25, 0.75]) for (const v of [-0.75, -0.25, 0.25, 0.75]) { const q = photo({ x: p.x + u, z: p.z + v }); red += q[0]; green += q[1]; blue += q[2]; }
     // Hormigón, asfalto y grava son grises; la tierra y el pasto tiran a pardo, y lo verde ya va aparte.
     if (red - blue < red * 0.13 && green < red * 1.02 + 60) grey[c] = 1;
+    if (red - blue > red * 0.15 && red + green + blue > 200 * 16) brown[c] = 1;
   }
   const town = new Uint8Array(w * h);
   for (let c = 0; c < town.length; c += 1) town[c] = close[c] || grey[c];
   // Se cierran los huecos de hasta doce metros y se quitan las motas.
   const shut = spread(spread(town, 6), 6, 0).map((v) => 1 - v);
   const whole = spread(spread(shut, 4, 0).map((v) => 1 - v), 4);
+  // Junto a colegios, facultades y bloques sueltos hay eras de tierra: si la foto las ve claras, mandan sobre el cierre.
+  const bare = spread(built, 2.5);
+  const earth = new Uint8Array(w * h);
+  for (let j = 1; j < h - 1; j += 1) for (let i = 1; i < w - 1; i += 1) {
+    if (!whole[j * w + i] || bare[j * w + i]) continue;
+    let n = 0;
+    for (const v of [-1, 0, 1]) for (const u of [-1, 0, 1]) n += brown[(j + v) * w + i + u];
+    if (n > 5) earth[j * w + i] = 1;
+  }
+  const plots = spread(spread(earth, 3, 0).map((v) => 1 - v), 3);
+  for (let c = 0; c < whole.length; c += 1) if (plots[c] && !bare[c]) whole[c] = 0;
   const rings = contours(Float32Array.from(whole), w, h, (i) => TERRAIN.x0 + (i + 0.5) * CELL, (j) => TERRAIN.z0 + (j + 0.5) * CELL).map((ring) => ({ ring, area: signedArea(ring) }));
   const sign = Math.sign(rings.reduce((m, o) => (Math.abs(o.area) > Math.abs(m.area) ? o : m)).area);
   const holes = rings.filter((o) => Math.sign(o.area) !== sign && Math.abs(o.area) > 260);
@@ -868,17 +901,23 @@ const rural = (p) => isNew(p) || inside(p, SLOPE) || LATE.CAMPO.some((poly) => i
 lap('barrios');
 paint('field', SLOPE);
 paint('field', COUNTRY);
-for (const poly of LATE.CAMPO) paint('field', poly);
-for (const poly of BARRIOS) paint('paving', poly);
-for (const poly of [...PONIENTE.SOLARES, ...BRAZOS.SOLARES]) paint('field', poly);
+(() => { for (const poly of LATE.CAMPO) paint('field', poly); })();
+(() => { for (const poly of BARRIOS) paint('paving', poly); })();
+(() => { for (const poly of [...PONIENTE.SOLARES, ...BRAZOS.SOLARES]) paint('field', poly); })();
 // Toda calle de barrio tiene acera, también las que bordean el campo.
-for (const w of roads) if (!ESTE.RURAL.test(w.tags.name ?? '') && !DECKED.has(w.id) && w.line.some((p) => rural(p) || p.x > 700 && p.z > -80 && p.z < 420)) paint('paving', ribbon(w.line, w.left + 4.2, w.right + 4.2));
+(() => { for (const w of roads) if (!ESTE.RURAL.test(w.tags.name ?? '') && !DECKED.has(w.id) && w.line.some((p) => rural(p) || p.x > 700 && p.z > -80 && p.z < 420)) paint('paving', ribbon(w.line, w.left + 4.2, w.right + 4.2)); })();
+(() => { for (const w of roads) if (MONTE.PAVED.includes(w.id)) paint('paving', ribbon(w.line, 0, w.right + 2.2)); })();
 paint('field', SUR.YARD);
+paint('soil', LABORAL.GARDEN);
+(() => { for (const line of LABORAL.PATHS) paint('paving', ribbon(line, 1, 1)); })();
+(() => { for (const poly of [LABORAL.PLAYGROUND, LABORAL.COURT]) paint('slabs', poly); })();
 const closed = (w) => dist(w.line[0], w.line.at(-1)) < 0.1;
-for (const w of ways.filter((o) => closed(o) && (/^(heath|scrub|grassland)$/.test(o.tags.natural ?? '') || /^(brownfield|orchard|construction|forest|meadow)$/.test(o.tags.landuse ?? '')))) paint('field', w.line.slice(0, -1));
+/** Calle de barrio de un solo carril, donde se aparca en línea si cabe. */
+const oneLane = (w) => w.lanes === 1 && !w.both && (w.tags.highway === 'residential' || (/^(secondary|tertiary|unclassified)$/.test(w.tags.highway) && !w.twin && !/Avenida|Ronda/.test(w.tags.name ?? '')));
+(() => { for (const w of ways.filter((o) => closed(o) && (/^(heath|scrub|grassland)$/.test(o.tags.natural ?? '') || /^(brownfield|orchard|construction|forest|meadow)$/.test(o.tags.landuse ?? '')))) paint('field', w.line.slice(0, -1)); })();
 /** Parques de verdad, con tierra y arbolado: se pintan antes que sus caminos. */
 const woods = ways.filter((w) => w.tags.leisure === 'park' && closed(w) && (SUR.WOODS.includes(w.id) || ESTE.WOODS.includes(w.id) || LATE.WOODS.includes(w.id) || /Parque (del Príncipe|Valhondo|El Refugio|Infantil San Blas)/.test(`${w.tags.name ?? ''} ${w.tags.designation ?? ''}`))).map((w) => ({ id: w.id, poly: w.line.slice(0, -1) }));
-for (const w of woods) paint('field', w.poly);
+(() => { for (const w of woods) paint('field', w.poly); })();
 const PASEO = 30824096;
 const parks = ways.filter((w) => w.tags.leisure === 'park' && closed(w) && !woods.some((o) => o.id === w.id));
 /** En los brazos hay parques que son un prado seco con sendas: se ve en la foto, porque tira a pardo. */
@@ -889,27 +928,27 @@ const meadows = new Set(parks.filter((w) => {
   for (let z = b.z0 + 1; z < b.z1; z += 2) for (let x = b.x0 + 1; x < b.x1; x += 2) if (inside({ x, z }, w.line)) { const c = photo({ x, z }); all += 1; if (c[0] - c[2] < c[0] * 0.13 && !isVerdant({ x, z })) grey += 1; }
   return grey < all * 0.6;
 }));
-for (const w of meadows) paint('field', w.line.slice(0, -1));
+(() => { for (const w of meadows) paint('field', w.line.slice(0, -1)); })();
 /** Vías del tren y andenes. */
 const tracks = ways.filter((w) => w.tags.railway === 'rail' && w.tags.tunnel !== 'yes').flatMap((w) => clipped(w.line).map((line) => ({ wired: w.tags.electrified === 'contact_line', over: Boolean(w.tags.bridge), line: simplify(line, 0.12) })));
 const platforms = ways.filter((w) => w.tags.railway === 'platform' && closed(w)).map((w) => simplifyRing(w.line.slice(0, -1), 0.1));
-for (const t of tracks.filter((o) => !o.over)) t.line.slice(1).forEach((p, i) => paint('sand', ribbon([t.line[i], p], 2.3, 2.3)));
-for (const poly of platforms) paint('slabs', poly);
+(() => { for (const t of tracks.filter((o) => !o.over)) t.line.slice(1).forEach((p, i) => paint('sand', ribbon([t.line[i], p], 2.3, 2.3))); })();
+(() => { for (const poly of platforms) paint('slabs', poly); })();
 // Por donde solo se anda: losa o empedrado, de fachada a fachada.
 const walks = ways.filter((o) => ['pedestrian', 'living_street', 'steps', 'footway', 'path', 'track', 'cycleway'].includes(o.tags.highway) || (DRIVABLE.has(o.tags.highway) && closedOff(o))).filter((o) => (o.tags.footway !== 'sidewalk' || woods.some((w) => LATE.WOODS.includes(w.id) && o.line.every((p) => inside(p, w.poly)))) && o.tags.footway !== 'crossing');
 const woodsNear = gridOf(woods, (w) => w.poly, 0, 64);
 const wild = (p) => woodsNear(p).some((w) => inside(p, w.poly)) || inside(p, COUNTRY) || rural(p) && !inBarrio(p);
 const floorOf = (w) => (SETT.test(w.tags.surface ?? '') ? 'cobble' : w.tags.highway === 'track' && /asphalt|concrete|paved/.test(w.tags.surface ?? '') ? 'paving' : w.tags.highway === 'track' || DRIVABLE.has(w.tags.highway) && DIRT.test(w.tags.surface ?? '') || (/^(footway|path)$/.test(w.tags.highway) && !/asphalt|concrete|paving/.test(w.tags.surface ?? '') && wild(w.line[w.line.length >> 1])) ? 'sand' : w.tags.highway === 'cycleway' ? 'paving' : 'slabs');
-for (const area of [true, false]) {
+(() => { for (const area of [true, false]) {
   for (const w of walks.filter((o) => (closed(o) && o.tags.area !== 'no' && (o.tags.area === 'yes' || o.tags.highway === 'pedestrian')) === area)) {
     const half = /^(footway|path|cycleway)$/.test(w.tags.highway) ? 1.3 : w.tags.highway === 'track' || DIRT.test(w.tags.surface ?? '') ? 1.7 : w.tags.highway === 'steps' ? 2 : 3.4;
     paint(floorOf(w), area ? w.line.slice(0, -1) : ribbon(w.line, half, half));
   }
-}
-for (const w of parks) if (!meadows.has(w)) paint(w.id === PASEO || w.id === 30824095 ? 'mosaic' : 'slabs', w.line.slice(0, -1));
-for (const w of ways.filter((o) => o.tags.leisure === 'playground' && closed(o))) paint('sand', w.line.slice(0, -1));
-for (const poly of ESTE.SAND) paint('sand', poly);
-for (const poly of [HONDO.SLAB, HONDO.PLAZA]) paint('slabs', poly);
+} })();
+(() => { for (const w of parks) if (!meadows.has(w)) paint(w.id === PASEO || w.id === 30824095 ? 'mosaic' : 'slabs', w.line.slice(0, -1)); })();
+(() => { for (const w of ways.filter((o) => o.tags.leisure === 'playground' && closed(o))) paint('sand', w.line.slice(0, -1)); })();
+(() => { for (const poly of ESTE.SAND) paint('sand', poly); })();
+(() => { for (const poly of [HONDO.SLAB, HONDO.PLAZA]) paint('slabs', poly); })();
 {
   // La línea del mapa abierto no siempre va por el medio: entre dos fachadas se corre hasta que quepa acera a los dos lados.
   const walls = [];
@@ -930,6 +969,8 @@ for (const poly of [HONDO.SLAB, HONDO.PLAZA]) paint('slabs', poly);
     return t > -1.5 && t < best && u >= 0 && u <= 1 ? t : best;
   }, 99);
   const key = (p) => `${Math.round(p.x * 20)},${Math.round(p.z * 20)}`;
+  // En varias pasadas: en un cruce tira cada calle hacia su sitio, y una sola lo deja a medias.
+  for (let pass = 1; pass <= 4; pass += 1) {
   const pulls = new Map();
   for (const w of roads) {
     if (w.tags.junction || w.lanes > 2) continue;
@@ -939,19 +980,25 @@ for (const poly of [HONDO.SLAB, HONDO.PLAZA]) paint('slabs', poly);
       if (len < 3 || !within(a, TERRAIN)) continue;
       const n = { x: -(b.z - a.z) / len, z: (b.x - a.x) / len };
       const wants = [];
+      // Si solo cabe una fila de coches, va del lado que ya es más ancho.
+      let lean = 0;
+      for (let k = 1; k < 10; k += 1) { const p = { x: a.x + ((b.x - a.x) * k) / 10, z: a.z + ((b.z - a.z) * k) / 10 }; const [right, left] = [reach(p, n.x, n.z), reach(p, -n.x, -n.z)]; if (left < 11.5 && right < 11.5) lean += left - right; }
       for (let k = 1; k < 10; k += 1) {
         const p = { x: a.x + ((b.x - a.x) * k) / 10, z: a.z + ((b.z - a.z) * k) / 10 };
         const [right, left] = [reach(p, n.x, n.z), reach(p, -n.x, -n.z)];
         const wide = left + right;
-        if (left > 9 || right > 9 || wide < 3.4 || wide > 14) continue;
-        const least = Math.min(1.3, (wide - w.left - w.right) / 2);
+        if (left > 11.5 || right > 11.5 || wide < 3.4 || wide > 14) continue;
+        // Donde se aparca a los dos lados, además, la mitad de la calle tiene que dar para una fila de coches.
+        const row = oneLane(w) ? 4.8 - Math.min(w.left, w.right) : 0;
+        const least = Math.min(Math.max(1.3, row), (wide - w.left - w.right) / 2);
         const [spareL, spareR] = [left - w.left, right - w.right];
-        wants.push(spareL < least ? least - spareL : spareR < least ? spareR - least : 0);
+        if (row && wide >= 8.1 && wide < 9.6) { wants.push({ k, want: lean >= 0 ? (left < 4.8 ? 4.8 - left : right < 3.1 ? right - 3.1 : 0) : right < 4.8 ? right - 4.8 : left < 3.1 ? 3.1 - left : 0 }); continue; }
+        wants.push({ k, want: spareL < least ? least - spareL : spareR < least ? spareR - least : 0 });
       }
       if (wants.length < 3) continue;
-      wants.sort((p, q) => p - q);
-      const shift = Math.max(-2.2, Math.min(2.2, wants[wants.length >> 1]));
-      for (const p of [a, b]) pulls.set(key(p), [...(pulls.get(key(p)) ?? []), { n, shift, len }]);
+      // Cada extremo mira su mitad: hay ejes que entran centrados y salen pegados a una fachada.
+      const middle = (list) => { const s = list.map((o) => o.want).sort((p, q) => p - q); return Math.max(-3.4, Math.min(3.4, s[s.length >> 1])); };
+      for (const [p, half] of [[a, wants.filter((o) => o.k <= 5)], [b, wants.filter((o) => o.k >= 5)]]) { const shift = middle(half.length > 1 ? half : wants); pulls.set(key(p), [...(pulls.get(key(p)) ?? []), { n, shift, len }]); }
     }
   }
   let moved = 0;
@@ -964,31 +1011,32 @@ for (const poly of [HONDO.SLAB, HONDO.PLAZA]) paint('slabs', poly);
     const d = { x: (x * zz - z * xz) / det, z: (z * xx - x * xz) / det };
     const far = Math.hypot(d.x, d.z);
     if (far < 0.1) continue;
-    const s = Math.min(1, 2.4 / far);
+    const s = Math.min(1, 3.4 / far);
     move.set(k, { x: d.x * s, z: d.z * s });
     moved += 1;
   }
   const crossing = nodes.filter((n) => n.tags?.highway === 'crossing');
   for (const p of new Set([...roads.flatMap((w) => w.line), ...crossing])) { const d = move.get(key(p)); if (d) Object.assign(p, { x: p.x + d.x, z: p.z + d.z }); }
-  console.log('nudos centrados entre fachadas:', moved);
+  console.log('nudos centrados entre fachadas:', moved, 'pasada', pass);
+  }
 }
 for (const w of roads) if (process.env.CERCA) { const [x, z] = process.env.CERCA.split(',').map(Number); if (w.line.some((p, i) => i && toSegment({ x, z }, w.line[i - 1], p).d < 8)) console.log('CERCA', w.id, JSON.stringify(w.tags)); }
 const asphalt = [];
 const sett = new Set();
-for (const w of ways.filter((o) => o.tags.highway === 'service' && !/parking_aisle/.test(o.tags.service ?? '') && o.tags.tunnel !== 'yes' && !/Parking/.test(o.tags.name ?? ''))) asphalt.push(ribbon(simplify(w.line, 0.3), 1.8, 1.8));
-for (const w of ways.filter((o) => CALCO.AISLES.includes(o.id))) asphalt.push(ribbon(simplify(w.line, 0.3), 4.3, 4.3));
+(() => { for (const w of ways.filter((o) => o.tags.highway === 'service' && !/parking_aisle/.test(o.tags.service ?? '') && o.tags.tunnel !== 'yes' && !/Parking/.test(o.tags.name ?? ''))) asphalt.push(ribbon(simplify(w.line, 0.3), 1.8, 1.8)); })();
+(() => { for (const w of ways.filter((o) => CALCO.AISLES.includes(o.id))) asphalt.push(ribbon(simplify(w.line, 0.3), 4.3, 4.3)); })();
 asphalt.push(...CALCO.ASPHALT, ...SUR.ASPHALT, ...LATE.ASPHALT);
 /** Aparcamientos del sur con su recinto, y los pasillos por los que se reparten las plazas. */
 const lots = ways.filter((w) => w.tags.amenity === 'parking' && !LATE.NO_LOT.includes(w.id) && closed(w) && !/street_side|underground|multi-storey|rooftop/.test(w.tags.parking ?? '') && fresh(w.line[0]) && w.line.some((p) => within(p, TERRAIN))).map((w) => w.line.slice(0, -1));
 const aisles = ways.filter((w) => /parking_aisle/.test(w.tags.service ?? '') && w.tags.tunnel !== 'yes' && w.line.some((p) => fresh(p) && within(p, TERRAIN)));
-for (const poly of lots) asphalt.push(poly);
-for (const w of aisles) asphalt.push(ribbon(simplify(w.line, 0.3), 3, 3));
-for (const w of roads) {
+(() => { for (const poly of lots) asphalt.push(poly); })();
+(() => { for (const w of aisles) asphalt.push(ribbon(simplify(w.line, 0.3), 3, 3)); })();
+(() => { for (const w of roads) {
   asphalt.push(ribbon(w.line, w.left, w.right));
   // Las esquinas se redondean donde acaba cada tramo.
   for (const p of [w.line[0], w.line.at(-1)]) asphalt.push(disc(p, w.left));
-}
-{
+} })();
+(() => {
   // Donde se juntan varias calles quedan triángulos de acera de un palmo: no son isletas, son huecos entre tiras.
   const CELL = 0.5;
   const LEAST_M2 = 12;
@@ -1031,27 +1079,27 @@ for (const w of roads) {
     filled += 1;
   }
   console.log('huecos de acera entre calles rellenos:', filled);
-}
+})();
 // Tramo sin firme anotado en una plaza empedrada: como el resto de la plaza.
-for (const w of roads.filter((o) => SETT.test(o.tags.surface ?? '') || (!o.tags.surface && o.tags.name && roads.some((q) => q.tags.name === o.tags.name && SETT.test(q.tags.surface ?? ''))))) sett.add(w);
-{
+(() => { for (const w of roads.filter((o) => REPASO.ADOQUINADAS.includes(o.id) || SETT.test(o.tags.surface ?? '') || (!o.tags.surface && o.tags.name && roads.some((q) => q.tags.name === o.tags.name && SETT.test(q.tags.surface ?? ''))))) sett.add(w); })();
+(() => {
   // Lo que solo toca calles adoquinadas (la vía de servicio de una plaza, el hueco entre dos calles) va de adoquín.
   const lines = (list) => gridOf(list.map((w) => ribbon(w.line, w.left, w.right)), (poly) => poly, 1);
   const [paved, plain] = [lines([...sett]), lines(roads.filter((w) => !sett.has(w)))];
   const touches = (poly, by) => poly.some((p) => by(p).some((o) => inside(p, o) || toOutline(p, o) < 0.6));
   for (const poly of asphalt) paint(touches(poly, paved) && !touches(poly, plain) ? 'setts' : 'asphalt', poly);
-}
-for (const w of sett) paint('setts', ribbon(w.line, w.left, w.right));
-for (const p of pools) paint('slabs', p.kind === 'estanque' ? p.poly : grown(p.poly, p.kind === 'piscina' ? 1.6 : 0.9));
-for (const c of courts) paint(c.grass ? 'soil' : 'paving', c.poly);
-for (const poly of SUR.DRY) paint('field', poly);
-for (const poly of [...SUR.DIRT, ...LATE.DIRT]) paint('sand', poly);
+})();
+(() => { for (const w of sett) paint('setts', ribbon(w.line, w.left, w.right)); })();
+(() => { for (const p of pools) paint('slabs', p.kind === 'estanque' ? p.poly : grown(p.poly, p.kind === 'piscina' ? 1.6 : 0.9)); })();
+(() => { for (const c of courts) paint(c.grass ? 'soil' : 'paving', c.poly); })();
+(() => { for (const poly of SUR.DRY) paint('field', poly); })();
+(() => { for (const poly of [...SUR.DIRT, ...LATE.DIRT]) paint('sand', poly); })();
 for (const { x, z, w, d, angle } of TRACKS) { const [a, b] = [(w - d) / 2, d / 2 - 9.8]; paint('soil', [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => ({ x: x + Math.cos(angle) * u + Math.sin(angle) * v, z: z - Math.sin(angle) * u + Math.cos(angle) * v }))); }
 paint('slabs', disc(BULLRING, BULLRING.r + 1.6, 40));
 paint('sand', disc(BULLRING, BULLRING.r * 0.7, 40));
 // Isletas y rotondas, por encima de la calzada.
 const greens = ways.filter((w) => closed(w) && (w.tags.landuse === 'grass' || w.tags.landuse === 'village_green' && !w.tags.name || w.tags.leisure === 'garden')).map((w) => ({ id: w.id, poly: simplifyRing(w.line.slice(0, -1), 0.15) }));
-for (const g of greens) paint('soil', g.poly);
+(() => { for (const g of greens) paint('soil', g.poly); })();
 
 let asphaltNear = gridOf(asphalt, (poly) => poly, 2);
 const onRoad = (p, margin = 0) => asphaltNear(p).some((poly) => inside(p, poly) || (margin > 0 && toOutline(p, poly) < margin));
@@ -1180,9 +1228,18 @@ function opened(ring, yards) {
 
 const TALL = 3;
 let blocks = [];
-for (const [parcel, parts] of parcels) {
-  for (const tall of [true, false]) {
-    const group = parts.filter((p) => p.floors >= TALL === tall);
+(() => { for (const [parcel, parts] of parcels) {
+  // Los cuerpos bajos van juntos; de los altos, cada altura por su lado: una torre sobre un cuerpo de tres plantas son dos volúmenes.
+  const tiers = [parts.filter((p) => p.floors < TALL)];
+  for (const p of parts.filter((q) => q.floors >= TALL).sort((m, n) => m.floors - n.floors)) {
+    const last = tiers.length > 1 ? tiers.at(-1) : null;
+    if (last && p.floors - last[0].floors < 2) last.push(p);
+    else tiers.push([p]);
+  }
+  // Un casetón o un ático pequeño no hace volumen aparte.
+  const reach = (list) => list.reduce((s, p) => s + Math.abs(signedArea(p.rings[0])), 0);
+  for (let i = tiers.length - 1; i > 1; i -= 1) if (reach(tiers[i]) < 60 || reach(tiers[i - 1]) < 60) tiers[i - 1].push(...tiers.splice(i, 1)[0]);
+  for (const group of tiers) {
     if (group.length === 0) continue;
     for (const ring of union(group.map((p) => p.rings[0]), group.flatMap((p) => p.rings.slice(1).filter((o) => Math.abs(signedArea(o)) > 90)))) {
       if (signedArea(ring) < 14) continue;
@@ -1198,15 +1255,15 @@ for (const [parcel, parts] of parcels) {
       blocks.push({ parcel, floors, poly });
     }
   }
-}
+} })();
 console.log('manzanas abiertas por el patio:', opened.count ?? 0);
-for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING]) {
+(() => { for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING]) {
   const w = ways.find((o) => o.id === id);
   if (!w) { console.log('edificio que ya no está en el mapa:', id); continue; }
   const ring = simplifyRing(w.line.slice(0, -1), 0.4);
   if (ring.every((p) => within(p, TERRAIN, -4))) blocks.push({ parcel: `osm${id}`, floors, poly: signedArea(ring) > 0 ? ring : ring.reverse() });
-}
-{
+} })();
+(() => {
   // En el norte, lo que el Catastro no trae y el mapa abierto sí: las calles de nichos del cementerio, alguna nave y una ruina.
   const built = gridOf(blocks, (b) => b.poly, 0);
   let extra = 0;
@@ -1221,12 +1278,12 @@ for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING]) {
     extra += 1;
   }
   console.log('edificios del mapa abierto que no trae el Catastro:', extra);
-}
+})();
 // Lo que cubre una marquesina no es un edificio: se levanta aparte, y la tienda de al lado va en `SEEN`.
 blocks = blocks.filter((b) => ![...SUR.CANOPIES, ...LATE.CANOPIES].some((c) => inside({ x: c.poly.reduce((n, p) => n + p.x, 0) / c.poly.length, z: c.poly.reduce((n, p) => n + p.z, 0) / c.poly.length }, b.poly)));
-blocks = blocks.filter((b) => !LATE.NOT_BUILT.some((p) => inside(p, b.poly)) && !CAMPUS.CLEARED.some((c) => b.floors <= c.floors && inside(middleOf(b.poly), c.poly)));
-for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() });
-{
+blocks = blocks.filter((b) => !inside(middleOf(b.poly), LABORAL.AREA) && !LATE.NOT_BUILT.some((p) => inside(p, b.poly)) && !CAMPUS.CLEARED.some((c) => b.floors <= c.floors && inside(middleOf(b.poly), c.poly)));
+(() => { for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() }); })();
+(() => {
   // Una pista a ras de suelo que el Catastro da por construida no es una casa; y la que está en una azotea o la piscina cubierta no se dibujan en el suelo.
   const share = (a, b) => { const o = box(a); let [all, hit] = [0, 0]; for (let x = o.x0 + 0.5; x < o.x1; x += 1) for (let z = o.z0 + 0.5; z < o.z1; z += 1) if (inside({ x, z }, a)) { all += 1; if (inside({ x, z }, b)) hit += 1; } return hit / (all || 1); };
   const near = gridOf(blocks, (b) => b.poly, 1);
@@ -1244,9 +1301,9 @@ for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN]) bloc
   }
   console.log('pistas que constaban como casa:', gone.size);
   blocks = blocks.filter((b) => !gone.has(b));
-}
+})();
 // Lo bajo que queda dentro de un bloque alto no se ve.
-for (const b of blocks) b.box = box(b.poly);
+(() => { for (const b of blocks) b.box = box(b.poly); })();
 const over = gridOf(blocks, (b) => b.poly, 0.5);
 blocks = blocks.filter((b) => !over(b.poly[0]).some((o) => o !== b && o.floors > b.floors && b.poly.every((p) => inside(p, o.poly) || toOutline(p, o.poly) < 0.4)));
 // Ni quioscos ni templetes: esos van modelados a mano.
@@ -1301,13 +1358,13 @@ const special = [
   { style: 'tower', crown: 'adobe', floors: 1, high: 11, poly: disc(node(777395949), 4.2, 8) },
   { style: 'tower', floors: 1, high: 15, poly: square(node(2408674671), 7, RAMPART) },
 ];
-for (const w of ways.filter((o) => o.tags.amenity === 'place_of_worship' && o.tags.building && o.id !== 568471701 && closed(o))) {
+(() => { for (const w of ways.filter((o) => o.tags.amenity === 'place_of_worship' && o.tags.building && o.id !== 568471701 && closed(o))) {
   if (!w.line.every((p) => within(p, TERRAIN, -4))) continue;
   const poly = outline(w.id);
   const small = /Ermita/.test(w.tags.name ?? '');
   const bells = [385037720, 385037721, 759878874].includes(w.id);
   special.push({ style: small ? 'chapel' : 'church', floors: 1, high: small ? 7 : w.id === 385037720 ? 9.5 : 13.5, poly, ...(bells ? { crown: 'gable' } : {}) });
-}
+} })();
 const centroid = (poly) => ({ x: poly.reduce((s, q) => s + q.x, 0) / poly.length, z: poly.reduce((s, q) => s + q.z, 0) / poly.length });
 /** Parte de `poly` que pisa `other`, por muestreo. */
 const overlap = (poly, other) => {
@@ -1320,7 +1377,7 @@ const overlap = (poly, other) => {
 blocks = blocks.filter((b) => !special.some((s) => { const c = centroid(s.poly); return dist(c, centroid(b.poly)) < 60 && overlap(b.poly, s.poly) > 0.45; }));
 blocks.push(...special.map((s, i) => ({ parcel: `pieza-${i}`, ...s })));
 // Lienzos de la muralla, con el hueco del Arco de la Estrella; las casas adosadas la tapan.
-{
+(() => {
   const rampart = ways.find((w) => w.id === 62237628).line;
   const nearest = (lat, lon) => rampart.reduce((a, b) => (dist(b, ground(lat, lon)) < dist(a, ground(lat, lon)) ? b : a));
   const door = rampart.indexOf(nearest(39.474918, -6.370955));
@@ -1349,8 +1406,8 @@ blocks.push(...special.map((s, i) => ({ parcel: `pieza-${i}`, ...s })));
       }
     }
   }
-}
-{
+})();
+(() => {
   // Lienzos de levante, de tapial y mampostería, con hueco donde los cruza una calle.
   const near = gridOf(blocks, (b) => b.poly);
   const ways2 = ways.filter((w) => w.tags.highway && w.tags.footway !== 'sidewalk');
@@ -1374,14 +1431,14 @@ blocks.push(...special.map((s, i) => ({ parcel: `pieza-${i}`, ...s })));
       }
     }
   }
-}
+})();
 /** Recinto amurallado y, dentro, la judería vieja: casas bajas y encaladas. */
 const INTRAMUROS = [[531, -435], [550, -487], [567, -489], [591, -526], [609, -560], [646, -563], [664, -590], [700, -563], [748, -529], [779, -499], [790, -486], [756, -378], [752, -321], [746, -250], [705, -225], [690, -205], [645, -172], [622, -180], [560, -205], [541, -240], [545, -300], [541, -380]].map(([x, z]) => ({ x, z }));
 const JEWRY = [[692, -372], [757, -385], [756, -250], [705, -225], [668, -215], [668, -262], [690, -282], [688, -330]].map(([x, z]) => ({ x, z }));
 // Intramuros se comparte la calle: se pasea por el empedrado y los pocos coches van detrás.
-for (const s of surfaces) if (s.kind === 'setts' && inside(centroid(s.poly), INTRAMUROS)) s.kind = 'cobble';
+(() => { for (const s of surfaces) if (s.kind === 'setts' && inside(centroid(s.poly), INTRAMUROS)) s.kind = 'cobble'; })();
 const palaces = [...nodes.filter((n) => /^(monument|castle|manor|building)$/.test(n.tags.historic ?? '')), ...ways.filter((w) => /^(monument|castle|manor|building)$/.test(w.tags.historic ?? '') && closed(w)).map((w) => centroid(w.line))];
-for (const b of blocks) {
+(() => { for (const b of blocks) {
   if (b.style) continue;
   const c = centroid(b.poly);
   if (b.floors <= 5 && inside(c, INTRAMUROS)) {
@@ -1392,37 +1449,53 @@ for (const b of blocks) {
   const year = years.get(b.parcel) ?? 1970;
   if (b.floors <= 4 && palaces.some((p) => within(p, box(b.poly), 1) && (inside(p, b.poly) || toOutline(p, b.poly) < 1))) b.style = 'palace';
   else if (b.floors <= 4 && year < 1952) b.style = 'old';
-}
+} })();
 // Casas señaladas: crestería de los Golfines y las Veletas, y torres de casa fuerte.
-for (const [x, z, set] of [[647, -768, { style: 'manor' }], [650, -425, { style: 'manor', crown: 'crest' }], [637, -431, { style: 'tower', high: 17 }], [652, -285, { style: 'manor', crown: 'crest' }], [579, -342, { style: 'tower', crown: 'ivy', high: 15 }]]) {
+(() => { for (const [x, z, set] of [[647, -768, { style: 'manor' }], [650, -425, { style: 'manor', crown: 'crest' }], [637, -431, { style: 'tower', high: 17 }], [652, -285, { style: 'manor', crown: 'crest' }], [579, -342, { style: 'tower', crown: 'ivy', high: 15 }]]) {
   const b = blocks.find((o) => inside({ x, z }, o.poly));
   if (b) Object.assign(b, set);
   else console.log('sin casa en', x, z);
-}
-{
+} })();
+(() => {
   // Alturas medidas: el modelo de superficies del IGN trae cada 2,5 m lo que levanta un edificio. Donde las plantas
   // del Catastro se van de lo medido en más de planta y media, manda lo medido. Lo que en el vuelo no estaba se deja.
   const RISE = { old: [3.4, 3.1], palace: [4.2, 3.8], manor: [4.4, 3.9], white: [3, 2.7] };
-  let [taller, lower] = [0, 0];
+  /** Una nave o un supermercado que no salen en el vuelo: lo que miden las demás de la ciudad. */
+  const HALL = 7;
+  let [taller, lower, guessed, houses] = [0, 0, 0, 0];
   for (const b of blocks) {
     if (b.high || b.crown || (b.style && !RISE[b.style])) continue;
     const e = box(b.poly);
     const seen = [];
-    for (let x = e.x0 + 1; x < e.x1; x += 2) for (let z = e.z0 + 1; z < e.z1; z += 2) if (inside({ x, z }, b.poly) && toOutline({ x, z }, b.poly) > 1.6) seen.push(builtHeight({ x, z }));
-    if (seen.length < 8 || seen.filter((v) => !(v > 1.5)).length > seen.length * 0.2) continue;
+    // En las casas unifamiliares el Catastro cuenta como plantas el semisótano y la buhardilla: se miden más de cerca.
+    const house = !b.style && b.floors >= 2 && b.floors <= 4 && signedArea(b.poly) < 220;
+    const [every, rim] = house ? [1, 1.2] : [2, 1.6];
+    for (let x = e.x0 + 1; x < e.x1; x += every) for (let z = e.z0 + 1; z < e.z1; z += every) if (inside({ x, z }, b.poly) && toOutline({ x, z }, b.poly) > rim) seen.push(builtHeight({ x, z }));
+    if (seen.length < 8 || seen.filter((v) => !(v > 1.5)).length > seen.length * 0.2) {
+      if (!b.style && b.floors === 1 && signedArea(b.poly) > 600) { b.high = HALL; guessed += 1; }
+      continue;
+    }
     seen.sort((p, q) => p - q);
     const [mid, top] = [seen[seen.length >> 1], seen[Math.floor(seen.length * 0.8)]];
     const [ground, step] = RISE[b.style] ?? [3.7, 3.05];
     const now = ground + (b.floors - 1) * step;
-    if (now > mid - 4.5 && now < top + 4.5) continue;
+    if (house) {
+      const fits = Math.max(1, Math.round((top - 1.2 - ground) / step) + 1);
+      if (fits < b.floors) { b.floors = fits; houses += 1; }
+      continue;
+    }
+    // En una nave, el error de una planta ya es el doble de su altura.
+    const slack = b.floors < TALL && !b.style ? 1.4 : 3;
+    if (now > mid - slack && now < top + slack) continue;
     // Mitad alta y mitad baja: no es una sola altura, así que no se toca.
     if (top - seen[Math.floor(seen.length * 0.2)] > 7) continue;
     const floors = Math.max(1, Math.round((mid + 0.6 - ground) / step) + 1);
-    if (floors === b.floors) continue;
-    if (floors > b.floors) {
+    if (floors === b.floors && !(b.floors < TALL && !b.style)) continue;
+    if (floors > b.floors || floors === b.floors) {
       // Un patio entre pisos o la cumbrera de un tejado viejo miden de más: solo suben los bloques grandes y sin estilo.
-      if (b.style || signedArea(b.poly) < 200) continue;
-      taller += 1;
+      if (signedArea(b.poly) < 200) continue;
+      if (floors > b.floors) taller += 1;
+      if (b.style) { b.floors = Math.min(floors, b.floors + 2); continue; }
       // Una nave de una planta no gana pisos con ventanas: gana techo.
       if (b.floors < TALL) b.high = round(mid);
       else b.floors = floors;
@@ -1431,14 +1504,14 @@ for (const [x, z, set] of [[647, -768, { style: 'manor' }], [650, -425, { style:
     lower += 1;
     b.floors = floors;
   }
-  console.log('edificios con la altura medida por el IGN: suben', taller, 'y bajan', lower);
-}
+  console.log('edificios con la altura medida por el IGN: suben', taller, 'y bajan', lower, '; naves sin medir', guessed, '; casas con una planta de más', houses);
+})();
 // Lo que pisa la calzada son vuelos o pasos subterráneos.
 blocks = blocks.filter((b) => {
   const c = { x: b.poly.reduce((s, q) => s + q.x, 0) / b.poly.length, z: b.poly.reduce((s, q) => s + q.z, 0) / b.poly.length };
   return b.style === 'tower' || b.style === 'belfry' || !(onRoad(c) && signedArea(b.poly) < 120);
 });
-{
+(() => {
   // Piezas que se pisan en planta: el catastro y lo colocado a mano no casan al centímetro. La que manda se
   // queda entera y a la otra se le quita una franja, por la línea de alguno de los lados de la primera.
   const BARE = new Set(['tower', 'rampart', 'belfry']);
@@ -1498,7 +1571,7 @@ blocks = blocks.filter((b) => {
   blocks = blocks.filter((b) => !dropped.has(b));
   console.log(`solapes: ${cut} recortados, ${gone} fuera, ${left} sin arreglo`);
   if (process.env.VER) process.exit();
-}
+})();
 /** Naves sin viviendas que se vacían para un concesionario o un taller: `x`, `z`, el centro de su fachada; `angle`, hacia dónde mira. */
 const halls = HALL_SITES.map((site) => {
   let best = null;
@@ -1544,7 +1617,7 @@ const halls = HALL_SITES.map((site) => {
 });
 // Mientras se reparte todo lo demás, la plaza de toros cuenta como un edificio.
 blocks.push({ parcel: 'toros', style: 'bullring', floors: 3, poly: disc(BULLRING, BULLRING.r, 40) });
-for (const b of blocks) b.box = box(b.poly);
+(() => { for (const b of blocks) b.box = box(b.poly); })();
 const blocksNear = gridOf(blocks, (b) => b.poly, 5);
 const builtAt = (p, except) => blocksNear(p).reduce((most, b) => (b !== except && within(p, b.box) && inside(p, b.poly) ? Math.max(most, b.floors) : most), 0);
 
@@ -1576,7 +1649,7 @@ const open = (() => {
 })();
 
 /** Primera planta visible de cada lado; −1 si es medianera o da a un patio. */
-for (const b of blocks) {
+(() => { for (const b of blocks) {
   b.seen = b.poly.map((p, i) => {
     const q = b.poly[(i + 1) % b.poly.length];
     const len = dist(p, q);
@@ -1594,7 +1667,7 @@ for (const b of blocks) {
     if (lowest === 99) return -1;
     return street || lowest > 0 ? lowest : -1;
   });
-}
+} })();
 
 /** Color de una pista, a grandes rasgos: roja, azul o verde. */
 const floorTint = (c) => {
@@ -1605,10 +1678,15 @@ const floorTint = (c) => {
 };
 
 // Aparcamiento en línea en las calles donde cabe sin comerse la acera.
-for (const w of roads) {
+let slim = 0;
+(() => { for (const w of roads) {
   if (w.parking || w.lanes > 2 || sett.has(w) || w.tags.junction) continue;
   // En las avenidas del sur no se aparca en la calzada.
-  if (fresh(w.line[w.line.length >> 1]) && /^(trunk|primary|secondary)/.test(w.tags.highway) && !/Dionisio Acedo/.test(w.tags.name ?? '')) continue;
+  if (fresh(w.line[w.line.length >> 1]) && /^(trunk|primary|secondary)/.test(w.tags.highway) && !/Dionisio Acedo/.test(w.tags.name ?? '') && !REPASO.CON_FILA.includes(w.id) && !REPASO.FILA_DOBLE.includes(w.id)) continue;
+  // Lo corriente en el barrio: un sentido, un carril y coches a los dos lados, que juntos piden 7,7 m entre bordillos.
+  const rows = REPASO.FILA_DOBLE.includes(w.id);
+  const single = rows || oneLane(w);
+  const need = single ? [3.1, 3.9, 4.3] : null;
   let room = 0;
   let spare = 0;
   let all = 0;
@@ -1618,27 +1696,35 @@ for (const w of roads) {
     for (let s = 1; s < len; s += 3) {
       const at = (off) => ({ x: a.x + ((b.x - a.x) * s) / len - ((b.z - a.z) / len) * off, z: a.z + ((b.z - a.z) * s) / len + ((b.x - a.x) / len) * off });
       all += 1;
-      if ([w.right + 0.5, w.right + 2, w.right + 3.4].every((d) => !builtAt(at(d)) && !onGreen(at(d)))) room += 1;
-      if ([w.left + 0.5, w.left + 2, w.left + 3.8].every((d) => !builtAt(at(-d)) && !onGreen(at(-d)))) spare += 1;
+      if ((need ?? [w.right + 0.5, w.right + 2, w.right + 3.4]).every((d) => !builtAt(at(d)) && !onGreen(at(d)))) room += 1;
+      if ((need ?? [w.left + 0.5, w.left + 2, w.left + 3.8]).every((d) => !builtAt(at(-d)) && !onGreen(at(-d)))) spare += 1;
     }
   }
+  if (rows) console.log('fila doble', w.id, w.tags.name, 'derecha', round(room / all), 'izquierda', round(spare / all), 'carriles', w.lanes, w.twin ?? '');
   // En las calles de un carril, y en las de doble sentido, se aparca también al otro lado.
-  if (!w.twin && all > 5 && spare / all > 0.92 && (w.lanes === 1 || w.both)) w.across = 2.1;
-  if (all > 5 && room / all > 0.92) {
+  if (single && (!w.twin || rows) && all > 2) {
+    // Cada plaza se comprueba luego por su cuenta: basta con que quepan en la mayor parte de la calle.
+    if (spare / all > 0.7) w.across = 3.85 - w.left;
+    if (room / all > 0.7) { w.parking = true; w.right = 3.85; }
+    if (w.across || w.parking) { w.slim = true; slim += 1; }
+  } else if (!w.twin && all > 5 && spare / all > 0.8 && (w.lanes === 1 || w.both)) w.across = 2.1;
+  if (!w.slim && all > 5 && room / all > 0.8) {
     w.parking = true;
     w.right += 2.1;
   }
   if (!w.across && !w.parking) continue;
-  const strip = ribbon(w.line, w.left + (w.across ?? 0), w.right);
+  // Con dos filas espalda con espalda en medio, no queda acera entre las dos calzadas.
+  const strip = ribbon(w.line, rows ? Math.max(5.4, w.left + (w.across ?? 0)) : w.left + (w.across ?? 0), w.right);
   asphalt.push(strip);
   paint('asphalt', strip);
-}
+} })();
+console.log('calles de un sentido con coches en línea:', slim);
 asphaltNear = gridOf(asphalt, (poly) => poly, 2);
 
 /** Plazas en batería: las calcadas de la foto y las de los aparcamientos, a los dos lados de cada pasillo. */
 const stalls = [];
 const stallMarks = [];
-{
+(() => {
   const [DEEP, WIDE] = [4.9, 2.5];
   const kerb = roads.concat(aisles.map((w) => ({ line: w.line, left: 2.9, right: 2.9 })));
   const lines = gridOf(kerb.flatMap((w) => w.line.slice(1).map((b, i) => ({ a: w.line[i], b, half: Math.min(w.left, w.right) }))), (s) => [s.a, s.b], 5);
@@ -1680,6 +1766,18 @@ const stallMarks = [];
     asphalt.push(gap);
     paint('asphalt', gap);
   }
+  // Filas de la calle vistas en la foto del IGN: rayas cada dos metros y medio junto al bordillo, repasadas una a una.
+  for (const [ax, az, bx, bz, into] of JSON.parse(readFileSync(new URL('./baterias.json', import.meta.url), 'utf8'))) {
+    const [a, b] = [{ x: ax, z: az }, { x: bx, z: bz }];
+    const clear = (feel) => feel.every((p) => lines(p).every((s) => toSegment(p, s.a, s.b).d > s.half - 0.15));
+    const before = stalls.length;
+    lay(a, b, into, (c, feel) => clear(feel));
+    if (stalls.length === before) continue;
+    const out = (d) => [a, b].map((p) => ({ x: p.x - Math.sin(into) * d, z: p.z - Math.cos(into) * d }));
+    const gap = [...out(2.2), ...out(4.2).reverse()];
+    asphalt.push(gap);
+    paint('asphalt', gap);
+  }
   for (const w of aisles) {
     for (let i = 1; i < w.line.length; i += 1) {
       const [a, b] = [w.line[i - 1], w.line[i]];
@@ -1696,12 +1794,12 @@ const stallMarks = [];
     }
   }
   console.log('plazas en batería:', stalls.length);
-}
+})();
 asphaltNear = gridOf(asphalt, (poly) => poly, 2);
 
 // Soportales: la planta baja se retranquea y deja paso bajo los pisos.
 const plaza = ways.find((w) => w.id === 62237623).line.slice(0, -1);
-for (const b of blocks) {
+(() => { for (const b of blocks) {
   const hall = b.style === 'townhall';
   if (!hall && (b.style === 'theatre' || b.style === 'tower' || b.style === 'rampart' || b.style === 'belfry' || b.floors < 2)) continue;
   let best = null;
@@ -1727,14 +1825,22 @@ for (const b of blocks) {
   if (![back(best.p), back(best.q)].every((v) => inside(v, b.poly) || toOutline(v, b.poly) < 1.5)) continue;
   if (!b.style) b.style = 'old';
   b.level = Math.max(heightAt(best.p), heightAt(best.q), heightAt({ x: (best.p.x + best.q.x) / 2, z: (best.p.z + best.q.z) / 2 })) + 0.05;
-  b.notch = { edge: best.i, from: 0, to: round(best.len), arcade: depth, poly: b.poly.map((v, i) => pack(i === best.i || i === (best.i + 1) % b.poly.length ? back(v) : v)) };
-}
+  // El fondo se corre por los muros de los lados, aunque no hagan escuadra: si se apartara de ellos, quedaría una cuña abierta por la que se cruza la casa.
+  const along = (v, w) => {
+    const len = dist(v, w);
+    const lean = -((w.x - v.x) * best.out.x + (w.z - v.z) * best.out.z) / len;
+    const far = depth / Math.max(lean, 0.01);
+    return lean > 0.35 && far < len - 0.1 ? { x: v.x + ((w.x - v.x) * far) / len, z: v.z + ((w.z - v.z) * far) / len } : back(v);
+  };
+  const n = b.poly.length;
+  b.notch = { edge: best.i, from: 0, to: round(best.len), arcade: depth, poly: b.poly.map((v, i) => pack(i === best.i ? along(v, b.poly[(i + n - 1) % n]) : i === (best.i + 1) % n ? along(v, b.poly[(i + 1) % n]) : v)) };
+} })();
 
 // Calles de tiendas.
-{
+(() => {
   const busy = ways.filter((o) => o.tags.highway && /Pintores|San Antón|Moret|Paneras|San Pedro|Gran Vía|Plaza Mayor|Plaza de San Juan|Roso de Luna|Ezponda|Parras|Gabriel y Galán|Donoso|Margallo|Barrio Nuevo|Avenida de San Blas/.test(o.tags.name ?? ''));
   for (const b of blocks) if (b.style === 'old' && busy.some((w) => w.line.some((_, i) => i > 0 && dist(centroid(b.poly), w.line[i]) < 90 && b.poly.some((p) => toSegment(p, w.line[i - 1], w.line[i]).d < 8)))) b.trade = true;
-}
+})();
 
 // ------------------------------------------------------------------ comercios
 
@@ -1809,7 +1915,7 @@ const laneOf = (l) => {
   const [ox, oz] = [(-(b.z - a.z) / len) * (l.side ?? 0), ((b.x - a.x) / len) * (l.side ?? 0)];
   return [{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }];
 };
-for (const w of roads.filter((o) => ![...ESTE.NO_TRAFFIC, ...LATE.NO_TRAFFIC].includes(o.id))) {
+(() => { for (const w of roads.filter((o) => ![...ESTE.NO_TRAFFIC, ...LATE.NO_TRAFFIC].includes(o.id))) {
   // Con dos carriles en el mismo sentido se circula por el derecho; en doble sentido, cada cual por el suyo.
   const shift = w.lanes === 2 && !w.both ? 1.65 : 0;
   const wanted = !w.both ? 0 : w.lanes >= 2 || /Fuente Fría/.test(w.tags.name ?? '') ? 1.65 : 1.3;
@@ -1821,12 +1927,12 @@ for (const w of roads.filter((o) => ![...ESTE.NO_TRAFFIC, ...LATE.NO_TRAFFIC].in
     if (i > 0 && tight(w.line[i - 1], w.line[i])) return;
     if (i === 0) return;
     const side = w.both ? laneSide(w.line[i - 1], w.line[i], wanted) : 0;
-    links.push({ from: w.refs[i - 1], to: ref, speed: w.tags.highway === 'residential' ? 5 : 7.5, parking: w.parking, across: Boolean(w.across) && !w.both, side });
+    links.push({ from: w.refs[i - 1], to: ref, speed: w.tags.highway === 'residential' ? 5 : 7.5, parking: w.parking, across: Boolean(w.across) && !w.both, side, ...(w.slim ? { slim: true } : {}) });
     if (w.both) links.push({ from: ref, to: w.refs[i - 1], speed: w.tags.highway === 'residential' ? 5 : 7.5, parking: Boolean(w.across), side });
   });
-}
-for (const s of spots.values()) Object.assign(s, { x: s.x / s.n, z: s.z / s.n });
-{
+} })();
+(() => { for (const s of spots.values()) Object.assign(s, { x: s.x / s.n, z: s.z / s.n }); })();
+(() => {
   // Las calles que se salen se cortan en el borde mismo del mapa.
   const beyond = (ref) => !within(spots.get(ref), RUN);
   for (const l of [...links]) {
@@ -1840,9 +1946,9 @@ for (const s of spots.values()) Object.assign(s, { x: s.x / s.n, z: s.z / s.n })
     links.push(l.from === inner ? { ...l, to: id } : { ...l, from: id }, l.from === inner ? { ...l, from: id } : { ...l, to: id });
     l.gone = true;
   }
-}
+})();
 let net = links.filter((l) => !l.gone && within(spots.get(l.from), RUN) && within(spots.get(l.to), RUN));
-{
+(() => {
   // Donde el mapa corta una avenida, quien sale por un lado vuelve por el otro: media vuelta ya fuera del
   // alcance del jugador. Sin ella los barrios del borde se quedarían sin tráfico.
   const outside = (ref) => !within(spots.get(ref), RUN);
@@ -1859,7 +1965,7 @@ let net = links.filter((l) => !l.gone && within(spots.get(l.from), RUN) && withi
     paint('asphalt', strip);
     console.log('media vuelta en', pack(spots.get(a)), round(dist(spots.get(a), spots.get(b))), 'm');
   }
-}
+})();
 
 /**
  * Líneas de autobús: las relaciones `route=bus` de OSM, trozo a trozo mientras no
@@ -1910,7 +2016,7 @@ const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route
   const reach = (list) => list.slice(1).reduce((sum, ref, i) => sum + dist(spots.get(list[i]), spots.get(ref)), 0);
   return { ref: rel.tags.ref, name: rel.tags.name.replace(/^L\w+\s*\((.*)\)$/, '$1'), color: rel.tags.colour, halts: rel.members.filter((m) => m.type === 'node').map((m) => m.ref), runs: runs.filter((list) => reach(list) > 60) };
 }).filter((l) => l.runs.length > 0);
-{
+(() => {
   // Solo lo que se puede recorrer sin acabar en un callejón: la mayor parte fuertemente conexa.
   const by = (key) => { const m = new Map(); for (const l of net) { const list = m.get(l[key]); if (list) list.push(l); else m.set(l[key], [l]); } return m; };
   const doors = { from: by('from'), to: by('to') };
@@ -1964,18 +2070,18 @@ const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route
     queue = [...again];
   }
   net = net.filter((l) => !cut.has(l));
-}
+})();
 // Lo que recorre el autobús y no los coches: tramos que solo usa él.
 const linked = new Set(net.map((l) => `${l.from}>${l.to}`));
-for (const run of lines.flatMap((l) => l.runs)) {
+(() => { for (const run of lines.flatMap((l) => l.runs)) {
   run.slice(1).forEach((to, i) => {
     const key = `${run[i]}>${to}`;
     if (!linked.has(key)) linked.add(key) && net.push({ from: run[i], to, speed: 6, bus: true });
   });
-}
+} })();
 // Las calles del autobús que se recorren en los dos sentidos también van por la derecha.
-for (const l of net) if (!l.side && linked.has(`${l.to}>${l.from}`)) l.side = laneSide(spots.get(l.from), spots.get(l.to), 1.65);
-{
+(() => { for (const l of net) if (!l.side && linked.has(`${l.to}>${l.from}`)) l.side = laneSide(spots.get(l.from), spots.get(l.to), 1.65); })();
+(() => {
   // Los puntos intermedios de una calle se quitan mientras la curva lo permita.
   const doors = { from: new Map(), to: new Map() };
   const hang = (l) => { for (const key of ['from', 'to']) { const list = doors[key].get(l[key]); if (list) list.push(l); else doors[key].set(l[key], [l]); } };
@@ -1994,7 +2100,7 @@ for (const l of net) if (!l.side && linked.has(`${l.to}>${l.from}`)) l.side = la
       // Al enderezar no se arrima a una esquina que la calle rodeaba.
       if (tight(a, b) && !tight(a, spots.get(id)) && !tight(spots.get(id), b)) continue;
       const [one, two] = [into[0], out[0]];
-      const joined = { from: into[0].from, to: out[0].to, speed: into[0].speed, parking: into[0].parking && out[0].parking, across: into[0].across && out[0].across, via: through, refs: [...(into[0].refs ?? []), id, ...(out[0].refs ?? [])], ...(into[0].bus ? { bus: true } : {}) };
+      const joined = { from: into[0].from, to: out[0].to, speed: into[0].speed, parking: into[0].parking && out[0].parking, across: into[0].across && out[0].across, ...(into[0].slim ? { slim: true } : {}), via: through, refs: [...(into[0].refs ?? []), id, ...(out[0].refs ?? [])], ...(into[0].bus ? { bus: true } : {}) };
       drop(one);
       drop(two);
       net.push(joined);
@@ -2002,14 +2108,26 @@ for (const l of net) if (!l.side && linked.has(`${l.to}>${l.from}`)) l.side = la
       changed = true;
     }
   }
-}
+})();
 net = net.filter((l) => !l.gone);
 const ids = [...new Set(net.flatMap((l) => [l.from, l.to]))];
 const rank = new Map(ids.map((id, i) => [id, i]));
 const roadNet = { nodes: ids.map((id) => pack(spots.get(id))), links: net.map((l) => ({ from: rank.get(l.from), to: rank.get(l.to), speed: l.speed, ...(l.side ? { side: l.side } : {}), ...(l.bus ? { bus: true } : {}) })) };
+(() => {
+  // La entrada a las cocheras: solo la toman los autobuses que han acabado.
+  const from = roadNet.nodes.reduce((best, p, i) => (dist(p, COCHERAS.TURN) < dist(roadNet.nodes[best], COCHERAS.TURN) ? i : best), 0);
+  if (dist(roadNet.nodes[from], COCHERAS.TURN) > 3) console.log('cocheras: el cruce de entrada se ha movido');
+  let last = from;
+  for (const p of COCHERAS.WAY_IN) {
+    roadNet.nodes.push(pack(p));
+    roadNet.links.push({ from: last, to: roadNet.nodes.length - 1, speed: 3.5, bus: true });
+    last = roadNet.nodes.length - 1;
+  }
+  roadNet.depot = roadNet.links.length - 1;
+})();
 
 // En calle estrecha el ancho supuesto se mete bajo las fachadas: ante cada casa que pisa la calzada se deja un palmo de acera.
-{
+(() => {
   const APRON = 0.6;
   const LANE = 1.35;
   const grow = (poly, by) => {
@@ -2051,23 +2169,23 @@ const roadNet = { nodes: ids.map((id) => pack(spots.get(id))), links: net.map((l
     lay();
   }
   console.log('casas con acera ganada a la calzada:', fronts.length);
-}
+})();
 
 // La punta de una mediana llega a tocar el carril: por donde pasan coches manda la calzada.
-for (const l of net) {
+(() => { for (const l of net) {
   const [a, b] = laneOf(l);
   const n = Math.ceil(dist(a, b)) || 1;
   for (let k = 0; k <= n; k += 1) {
     const p = { x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n };
     if (onGreen(p)) paint('asphalt', disc(p, 1.7, 8));
   }
-}
+} })();
 
 // ------------------------------------------------------------------ autobuses
 
 const edge = new Map();
 net.forEach((l, i) => [l.from, ...(l.refs ?? []), l.to].reduce((a, b) => (edge.set(`${a}>${b}`, i), b)));
-for (const line of lines) line.paths = line.runs.map((run) => run.slice(1).map((to, i) => edge.get(`${run[i]}>${to}`)).filter((l, i, list) => l !== list[i - 1]));
+(() => { for (const line of lines) line.paths = line.runs.map((run) => run.slice(1).map((to, i) => edge.get(`${run[i]}>${to}`)).filter((l, i, list) => l !== list[i - 1])); })();
 /** Paradas: el poste va en la acera, a la derecha del carril por el que llega el autobús. */
 const here = new Set(nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN)).map((n) => n.id));
 const halts = nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN)).flatMap((n) => {
@@ -2114,7 +2232,7 @@ const halts = nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN
 const marks = [];
 const crossings = nodes.filter((n) => n.tags.highway === 'crossing' && within(n, TERRAIN));
 const zebras = [];
-for (const c of crossings) {
+(() => { for (const c of crossings) {
   for (const w of roads) {
     const k = w.line.findIndex((p) => dist(p, c) < 0.2);
     if (k < 0) continue;
@@ -2124,7 +2242,7 @@ for (const c of crossings) {
     zebras.push({ ...pack(c), angle: Math.round(Math.atan2(b.x - a.x, b.z - a.z) * 1e4) / 1e4, left: round(w.left + (w.across ?? 0) - 0.3), right: round(w.right - 0.3), ...(c.tags.crossing === 'traffic_signals' || c.tags['crossing:signals'] === 'yes' ? { lit: true } : {}), len });
     break;
   }
-}
+} })();
 /** Punto de un paso: `right` metros a la derecha de la marcha y `ahead` hacia delante. */
 const onZebra = (z, right, ahead = 0) => ({ x: z.x - Math.cos(z.angle) * right + Math.sin(z.angle) * ahead, z: z.z + Math.sin(z.angle) * right + Math.cos(z.angle) * ahead });
 /** Lo que de verdad se ve en el suelo, con las aceras ganadas ante las casas. */
@@ -2138,14 +2256,14 @@ const toKerb = (z, side, ahead = 0) => {
   return d;
 };
 /** ¿Llega de bordillo a bordillo en todo su ancho? */
-for (let i = zebras.length - 1; i >= 0; i -= 1) if (SUR.NO_ZEBRA.some(([x, z]) => dist(zebras[i], { x, z }) < 1.5)) zebras.splice(i, 1);
-for (const own of [...CALCO.ZEBRAS, ...SUR.ZEBRAS]) {
+(() => { for (let i = zebras.length - 1; i >= 0; i -= 1) if (SUR.NO_ZEBRA.some(([x, z]) => dist(zebras[i], { x, z }) < 1.5)) zebras.splice(i, 1); })();
+(() => { for (const own of [...CALCO.ZEBRAS, ...SUR.ZEBRAS]) {
   for (let i = zebras.length - 1; i >= 0; i -= 1) if (!zebras[i].traced && dist(zebras[i], own) < 10) zebras.splice(i, 1);
   const { exact, ...z } = own;
   zebras.push({ ...z, len: 10, traced: true });
-}
+} })();
 // Los del sur van medidos a ojo en la foto: se cuadran con los bordillos de aquí, sin apartarse más de un par de metros.
-for (const own of SUR.ZEBRAS) {
+(() => { for (const own of SUR.ZEBRAS) {
   if (own.exact) continue;
   const z = zebras.find((o) => o.traced && o.x === own.x && o.z === own.z);
   let best = null;
@@ -2162,12 +2280,12 @@ for (const own of SUR.ZEBRAS) {
   if (!best || best.score > 2.6) console.log(`paso del sur sin cuadrar: ${own.x}, ${own.z} (${best ? best.score.toFixed(1) : 'fuera de la calzada'})`);
   if (best) Object.assign(z, pack(best.p), { angle: Math.round(best.p.angle * 1e4) / 1e4, left: round(best.left), right: round(best.right) });
   else zebras.splice(zebras.indexOf(z), 1);
-}
+} })();
 const fits = (z) => z.traced || [-1, 1].every((side) => [-1.8, 0, 1.8].every((ahead) => toKerb(z, side, ahead) < (side < 0 ? z.left : z.right) + 1.1));
 /** Lado del paso `a` que queda de espaldas a `b`. */
 const away = (a, b) => ((b.x - a.x) * -Math.cos(a.angle) + (b.z - a.z) * Math.sin(a.angle) > 0 ? -1 : 1);
 // Donde la calle se abre en dos, el mapa trae un paso por calzada: es uno solo, de acera a acera.
-for (let i = 0; i < zebras.length; i += 1) {
+(() => { for (let i = 0; i < zebras.length; i += 1) {
   const j = zebras.findIndex((o, k) => {
     const z = zebras[i];
     if (k <= i || dist(o, z) > 9 || fits(z) || fits(o) || Math.abs(Math.cos(o.angle - z.angle)) < 0.88) return false;
@@ -2184,22 +2302,22 @@ for (let i = 0; i < zebras.length; i += 1) {
   const half = round(dist(a, b) / 2 - 0.3);
   zebras.splice(j, 1);
   zebras[i] = { ...pack({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }), angle: Math.round(angle * 1e4) / 1e4, left: half, right: half, ...(z.lit || o.lit ? { lit: true } : {}), len: z.len };
-}
+} })();
 // Dos nodos del mismo paso, a tres metros: basta con uno.
-for (let i = zebras.length - 1; i > 0; i -= 1) if (zebras.slice(0, i).some((o) => dist(o, zebras[i]) < 4)) zebras.splice(i, 1);
-for (const z of zebras) {
+(() => { for (let i = zebras.length - 1; i > 0; i -= 1) if (zebras.slice(0, i).some((o) => dist(o, zebras[i]) < 4)) zebras.splice(i, 1); })();
+(() => { for (const z of zebras) {
   if (fits(z)) continue;
   // En la boca de una bocacalle: se mete en ella hasta que haya acera a los dos lados.
   const moved = Array.from({ length: 48 }, (_, i) => ({ ...z, ...onZebra(z, 0, (i % 2 ? 1 : -1) * Math.ceil((i + 1) / 2) * 0.5) })).find((at) => onRoad(at) && fits(at));
   if (moved) Object.assign(z, pack(moved));
-}
-for (const z of zebras) {
+} })();
+(() => { for (const z of zebras) {
   if (fits(z)) continue;
   // Calzada partida con un solo carril en el mapa: el paso llega hasta la otra acera.
   const [left, right] = [toKerb(z, -1), toKerb(z, 1)];
   if (left < 13 && right < 13) Object.assign(z, { left: round(left - 0.3), right: round(right - 0.3) });
-}
-{
+} })();
+(() => {
   // Los que caen en la boca de un cruce quedan sesgados: se corren por su calle hasta donde los dos bordillos
   // van rectos, y se ponen a escuadra con ella.
   const EDGE = [-2, -1, 0, 1, 2];
@@ -2241,7 +2359,7 @@ for (const z of zebras) {
     if (reach > 1) z[key] = round(Math.min(z[key], reach - 0.3));
   }
   console.log(`pasos: ${moved} a escuadra, ${removed} fuera`);
-}
+})();
 /** ¿Cae en un paso o en la acera por la que se entra en él? */
 const zebraNear = bagOf(zebras, (z) => z, 24);
 const onCrossing = (p) => zebraNear(p, 24, (z) => {
@@ -2255,7 +2373,7 @@ const onCrossing = (p) => zebraNear(p, 24, (z) => {
 const zebraFree = (p, room) => !onCrossing(p) && !zebraNear(p, room);
 lap('red y pasos');
 const roadsNear = gridOf(roads.flatMap((w) => w.line.slice(1).map((q, k) => ({ w, a: w.line[k], q }))), (s) => [s.a, s.q], 9);
-for (const w of roads) {
+(() => { for (const w of roads) {
   if (w.lanes < 2 || /roundabout|circular/.test(w.tags.junction ?? '')) continue;
   for (let i = 1; i < w.line.length; i += 1) {
     const a = w.line[i - 1];
@@ -2273,7 +2391,7 @@ for (const w of roads) {
       }
     }
   }
-}
+} })();
 const wallNear = (p, room) => blocksNear(p).some((b) => within(p, b.box, room) && toOutline(p, b.poly) < room);
 /** Esquinas donde algún coche gira de verdad: quien dobla se abre, y ahí no cabe uno aparcado. */
 const corners = (() => {
@@ -2290,14 +2408,21 @@ const corners = (() => {
 })();
 const bays = [];
 const bayNear = bagOf(bays);
+/** Viviendas por edificio, a ciento diez metros cada una. */
+const homesNear = gridOf(blocks.map((b) => ({ at: centroid(b.poly), dwell: (Math.abs(signedArea(b.poly)) * b.floors) / 110 })), (o) => [o.at], 45);
+let spared = 0;
+// En los polígonos no vive nadie, pero las aceras están llenas de furgonetas y de coches de quien trabaja allí.
+const workshops = ways.filter((w) => /industrial|commercial|retail/.test(w.tags.landuse ?? '') && w.line.length > 3).map((w) => w.line);
+console.log('polígonos con coches a la puerta:', workshops.length);
+const rowNear = gridOf(stalls, (s) => [s], 5);
 const netNear = gridOf(net.map((l) => ({ l, lane: laneOf(l) })), (o) => o.lane, 5);
-for (const l of net) {
+(() => { for (const l of net) {
   if (!l.parking && !l.across) continue;
   const [a, b] = laneOf(l);
   const len = dist(a, b);
   const ux = (b.x - a.x) / len;
   const uz = (b.z - a.z) / len;
-  for (const aside of [...(l.parking ? [2.45] : []), ...(l.across ? [-2.8] : [])]) for (let s = 3.4, last = -9; s + 3.4 < len; s += 0.8) {
+  for (const aside of [...(l.parking ? [l.slim ? 2.85 : 2.45] : []), ...(l.across ? [l.slim ? -2.85 : -2.8] : [])]) for (let s = 3.4, last = -9; s + 3.4 < len; s += 0.8) {
     if (s - last < 6.4) continue;
     const p = { x: a.x + ux * s - uz * aside, z: a.z + uz * s + ux * aside };
     const ends = [-2.2, 0, 2.2].flatMap((t) => [-0.8, 0.8].map((v) => ({ x: p.x + ux * t - uz * v, z: p.z + uz * t + ux * v })));
@@ -2307,6 +2432,8 @@ for (const l of net) {
       const ahead = (p.x - h.x) * Math.sin(h.angle) + (p.z - h.z) * Math.cos(h.angle);
       return ahead > -25 && ahead < 16 && Math.abs((p.x - h.x) * Math.cos(h.angle) - (p.z - h.z) * Math.sin(h.angle)) < 5;
     })) continue;
+    // Donde se aparca en batería no hay además fila en línea.
+    if (rowNear(p).some((s) => dist(s, p) < 4.6)) continue;
     // En la carretera, ya fuera del barrio, no aparca nadie.
     if (rural(p) && !inBarrio(p)) continue;
     // Ni delante de un vado.
@@ -2317,10 +2444,19 @@ for (const l of net) {
     // Al doblar la calle, la plaza de un tramo no pisa la del siguiente.
     if (bayNear(p, 5.6, (o) => (dist(o, p) < 2.4 || Math.abs((o.x - p.x) * uz - (o.z - p.z) * ux) < 2))) continue;
     last = s;
+    // En calles de chalés hay más sitio que coches, y donde no vive nadie casi no aparca ninguno.
+    const dwell = homesNear(p).filter((o) => dist(o.at, p) < 45).reduce((n, o) => n + o.dwell, 0);
+    if (((Math.abs(Math.round(p.x * 7.3) * 31 + Math.round(p.z * 5.1) * 17) % 97) + 0.5) / 97 > Math.max(workshops.some((poly) => inside(p, poly)) ? 0.62 : 0.1, dwell / 42)) { spared += 1; continue; }
+    // La raya discontinua que separa las plazas del carril.
+    if (l.slim) {
+      const [side, on] = [Math.sign(aside) * 1.75, s + 1.6];
+      marks.push([round(a.x + ux * on - uz * side), round(a.z + uz * on + ux * side), Math.round(Math.atan2(ux, uz) * 1e3) / 1e3]);
+    }
     bays.push({ ...pack(p), heading: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, out: Math.sign(aside) });
   }
-}
+} })();
 
+console.log("plazas en línea:", bays.length, "; vacías por haber pocas casas:", spared);
 // ------------------------------------------------------- arbolado y mobiliario
 
 const LANDMARKS = {
@@ -2340,7 +2476,7 @@ LANDMARKS.tritones = centre(775818076);
 LANDMARKS.templete = centre(590570800);
 LANDMARKS.floristeria = centre(775713222);
 /** Lo que se coloca a mano en `caceres.ts`: ni bancos, ni farolas, ni árboles encima. */
-const PLACED = [[590.8, -526.4, 5], [516.7, -517.5, 5.5], [557.2, -480.2, 1.8], [355.5, -368, 1.8], [351.5, -356.5, 1.8], [548.4, -467.8, 2.4],
+const PLACED = [...MONTE.PLACED, [990, 941, 4], [1898, -2797, 5], [590.8, -526.4, 5], [516.7, -517.5, 5.5], [557.2, -480.2, 1.8], [355.5, -368, 1.8], [351.5, -356.5, 1.8], [548.4, -467.8, 2.4],
   ...[[528, -534], [531.5, -537.5], [538, -545], [541.5, -548.5], [548.5, -556.5], [552, -560], [560, -569], [563.5, -572.5], [570, -580], [573.5, -583.5], [419, -394], [430.5, -391.5], [418, -590]].map(([x, z]) => [x, z, 2.2]),
   [-396, -463.5, 3.5],
   [755.7, -374.3, 5], [647, -475.6, 1.6], [655, -396, 2], [633, -484, 3], [644, -297, 3]];
@@ -2349,6 +2485,7 @@ const reserved = [...halls.flatMap((h) => h.clear), ...PLACED.map(([x, z, r]) =>
 const signals = nodes.filter((n) => n.tags.highway === 'traffic_signals' && spots.has(n.id) && within(spots.get(n.id), TERRAIN)).map((n) => pack(spots.get(n.id)));
 const stopIds = new Map(halts.map((h, i) => [h.id, i]));
 const buses = {
+  depot: roadNet.depot,
   stops: halts.map(({ id, ...h }) => h),
   lines: lines.map((l) => ({
     ref: l.ref, name: l.name, color: parseInt(l.color.slice(1), 16),
@@ -2363,7 +2500,7 @@ const esplanades = ways.filter((o) => closed(o) && o.tags.area !== 'no' && (o.ta
 const squareAt = (p) => esplanades.some((poly) => inside(p, poly));
 
 const steps = [];
-for (const w of ways.filter((o) => o.tags.highway === 'steps' && o.tags.tunnel !== 'yes')) {
+(() => { for (const w of ways.filter((o) => o.tags.highway === 'steps' && o.tags.tunnel !== 'yes')) {
   const line = simplify(w.line, 0.8);
   for (let i = 1; i < line.length; i += 1) {
     let [a, b] = [line[i - 1], line[i]];
@@ -2396,21 +2533,21 @@ for (const w of ways.filter((o) => o.tags.highway === 'steps' && o.tags.tunnel !
     if (bump > 0.35) continue;
     steps.push({ x: round(mid.x), z: round(mid.z), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, width: round(wild(mid) && mid.x > 700 ? Math.min(2.6, reach * 2) : reach * 2), length: round(len), yTop: round(ya + bump + 0.03), yBottom: round(yb + bump + 0.03), count: Math.max(2, Math.min(Math.round((ya - yb) / 0.15), Math.floor(len / 0.28))) });
   }
-}
+} })();
 // Gradas de la ermita de la Paz: el pórtico queda cuatro peldaños por encima de la plaza.
-for (const b of blocks.filter((o) => o.crown === 'porch')) {
+(() => { for (const b of blocks.filter((o) => o.crown === 'porch')) {
   const front = b.poly.map((p, k) => ({ p, q: b.poly[(k + 1) % b.poly.length] })).map(({ p, q }) => ({ p, q, mid: { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 } })).sort((m, n) => heightAt(m.mid) - heightAt(n.mid))[0];
   const len = dist(front.p, front.q);
   const [ox, oz] = [(front.q.z - front.p.z) / len, -(front.q.x - front.p.x) / len];
   const floor = heightAt(front.mid);
   steps.push({ x: round(front.mid.x + ox * 0.8), z: round(front.mid.z + oz * 0.8), angle: Math.round(Math.atan2(ox, oz) * 1e4) / 1e4, width: round(len), length: 1.6, yTop: round(floor + 0.6), yBottom: round(floor), count: 4 });
-}
+} })();
 const onStairs = (p, margin = 0) => steps.some((s) => {
   const [dx, dz] = [p.x - s.x, p.z - s.z];
   return Math.abs(dx * Math.sin(s.angle) + dz * Math.cos(s.angle)) < s.length / 2 + margin && Math.abs(dx * Math.cos(s.angle) - dz * Math.sin(s.angle)) < s.width / 2 + margin;
 });
 const walls = [];
-{
+(() => {
   // Cada grupo de pistas hundidas, a la cota que más se repite en su borde: por ahí se entra andando. Donde la calle queda más alta o más baja, muro.
   const left = new Set([...sunk].filter((c) => courts.includes(c)));
   while (left.size) {
@@ -2430,8 +2567,8 @@ const walls = [];
     if (Math.max(Math.abs(hp - c.y), Math.abs(hq - c.y)) < 0.35) continue;
     walls.push({ a: pack(p), b: pack(q), thick: 0.3, y0: round(Math.min(hp, hq, c.y) - 0.8), topA: round(Math.max(hp, c.y) + 0.85), topB: round(Math.max(hq, c.y) + 0.85) });
   }
-}
-for (const w of ways.filter((o) => /^(wall|retaining_wall)$/.test(o.tags.barrier ?? ''))) {
+})();
+(() => { for (const w of ways.filter((o) => /^(wall|retaining_wall)$/.test(o.tags.barrier ?? ''))) {
   for (let i = 1; i < w.line.length; i += 1) {
     const [a, b] = [w.line[i - 1], w.line[i]];
     const len = dist(a, b);
@@ -2443,12 +2580,12 @@ for (const w of ways.filter((o) => /^(wall|retaining_wall)$/.test(o.tags.barrier
       walls.push({ a: pack(p), b: pack(q), thick: 0.35, y0: round(Math.min(heightAt(p), heightAt(q)) - 0.8), topA: round(heightAt(p) + 0.85), topB: round(heightAt(q) + 0.85) });
     }
   }
-}
+} })();
 
 
 /** Trozos de camino que se dejan sin ajardinar: `[a, b, medio ancho]`. */
 const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b, w.tags.highway === 'steps' ? 2.4 : /^(footway|path|cycleway)$/.test(w.tags.highway) ? 1.8 : 3.6]));
-{
+(() => {
   // Jardines que OSM no dibuja, o que dibuja como «parque» a secas: donde la foto enseña verde, tierra con césped y no losa.
   const keptHere = gridOf(reserved, (o) => [o], Math.max(...reserved.map((o) => o.r)) + 1);
   const trailsNear = gridOf(trails, (s) => [s[0], s[1]], 4);
@@ -2495,8 +2632,8 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
   }
   greensNear = gridOf(greens, (g) => g.poly);
   console.log('jardines vistos en la foto:', count, Math.round(m2), 'm2; parques que eran losa:', lots.length);
-}
-{
+})();
+(() => {
   // Segunda mirada, por toda la ciudad: jardines algo secos, olivares y solares que se quedaban en losa. Lo pavimentado
   // es liso; la tierra es parda y rugosa; y el verde apagado se ve comparando con lo que lo rodea, no a solas.
   const { w, h } = LAWN;
@@ -2513,7 +2650,7 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
     }
   };
   for (const s of surfaces) stamp(s.poly, s.kind === 'paving' || s.kind === 'slabs' ? FLOOR : NOTHING);
-  for (const poly of [...esplanades, ...REPASO.LOSA, ...REPASO.ARENA]) stamp(poly, NOTHING);
+  for (const poly of [...esplanades, ...REPASO.LOSA, ...REPASO.ARENA, ...REPASO.GRAVA]) stamp(poly, NOTHING);
   // Los nichos del cementerio llevan tejadillo pardo y no constan como edificio.
   for (const poly of ways.filter((o) => closed(o) && o.tags.landuse === 'cemetery')) stamp(poly.line.slice(0, -1), NOTHING);
   for (const b of blocks) stamp(b.poly, HOUSE);
@@ -2580,8 +2717,12 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
   }
   greensNear = gridOf(greens, (g) => g.poly);
   console.log('segunda mirada:', count, 'recintos;', Math.round(m2.soil), 'm2 de jardín y', Math.round(m2.field), 'm2 de tierra');
-}
-{
+})();
+/** Bordes de mediana ancha que llevan valla de tubo. */
+const wideRails = [];
+/** Palmeras de las medianas que las llevan en fila. */
+const medianPalms = [];
+(() => {
   // Medianas de las calles de dos calzadas: en la foto son seto, tierra o acera. La acera ya está puesta.
   const segs = roads.filter((w) => w.tags.oneway === 'yes' && !DECKED.has(w.id)).flatMap((w) => w.line.slice(1).map((b, i) => ({ w, a: w.line[i], b })));
   const segsNear = gridOf(segs, (s) => [s.a, s.b], 6);
@@ -2589,13 +2730,15 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
   const STEP = 2;
   let [m2, count] = [0, 0];
   for (const w of roads) {
-    if (w.tags.oneway !== 'yes' || DECKED.has(w.id) || w.tags.junction || !w.line.some(isNew)) continue;
-    let run = null;
+    if (w.tags.oneway !== 'yes' || DECKED.has(w.id) || w.tags.junction) continue;
+    let [run, rail] = [null, null];
     const flush = () => {
       if (run && run.near.length > 2) {
         const poly = [...run.near, ...run.far.reverse()];
         paint(run.kind === 'hedge' ? 'soil' : 'field', poly);
         if (run.kind === 'hedge') greens.push({ id: 950000 + count, poly, seen: true });
+        const half = poly.length / 2;
+        if (/Miliarios|Avenida de la Constitución/.test(w.tags.name ?? '')) for (let k = 2; k < half; k += 4) medianPalms.push({ x: (poly[k].x + poly[poly.length - 1 - k].x) / 2, z: (poly[k].z + poly[poly.length - 1 - k].z) / 2 });
         m2 += Math.abs(signedArea(poly));
         count += 1;
       }
@@ -2613,7 +2756,7 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
         let to = from;
         while (to < 32 && !onRoad(at(to), 0)) to += 0.25;
         const [p, q] = [at(from + 0.5), at(to - 0.5)];
-        const twin = to < 32 && to - from > 2.4 && isNew(p) && segsNear(at(to + 1)).some((o) => o.w !== w && (o.w.tags.name ?? o.w.tags.ref) === (w.tags.name ?? w.tags.ref) && toSegment(at(to + 1), o.a, o.b).d < 7 && ((o.b.x - o.a.x) * ux + (o.b.z - o.a.z) * uz) / dist(o.a, o.b) < -0.9);
+        const twin = to < 32 && to - from > 2.4 && within(p, TERRAIN) && segsNear(at(to + 1)).some((o) => o.w !== w && (o.w.tags.name ?? o.w.tags.ref) === (w.tags.name ?? w.tags.ref) && toSegment(at(to + 1), o.a, o.b).d < 7 && ((o.b.x - o.a.x) * ux + (o.b.z - o.a.z) * uz) / dist(o.a, o.b) < -0.9);
         let kind = null;
         if (twin) {
           let [n, green, brown, shut] = [0, 0, 0, false];
@@ -2626,8 +2769,11 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
             // Bajo las copas no se ve el suelo: cuenta como tierra.
             if (red - blue > red * 0.14 || (red + leaf + blue < 290 && blue < leaf + 4)) brown += 1;
           }
-          if (!shut && n) kind = green / n > 0.4 ? 'hedge' : (green + brown) / n > 0.45 ? 'earth' : null;
+          // En estas avenidas está plantada entera, aunque las sombras lo tapen.
+          if (!shut && n) kind = green / n > 0.4 || /Virgen de Guadalupe|Miliarios|Avenida de la Constitución/.test(w.tags.name ?? '') ? 'hedge' : (green + brown) / n > 0.45 ? 'earth' : null;
         }
+        if (twin && REPASO.VALLADAS.includes(w.id)) (rail ??= []).push(at(from + 0.35));
+        else if (rail) { wideRails.push(rail); rail = null; }
         if (run && kind !== run.kind) flush();
         if (!kind) continue;
         run ??= { kind, near: [], far: [] };
@@ -2635,13 +2781,14 @@ const trails = walks.filter((w) => !closed(w)).flatMap((w) => w.line.slice(1).ma
         run.far.push(q);
       }
     }
+    if (rail) wideRails.push(rail);
     flush();
   }
   greensNear = gridOf(greens, (g) => g.poly);
-  console.log('medianas de los brazos:', count, Math.round(m2), 'm2');
-}
+  console.log('medianas anchas:', count, Math.round(m2), 'm2');
+})();
 // Los caminos que cruzan un jardín van por encima de él: sin esto una escalera acababa en mitad del césped.
-for (const w of walks.filter((o) => !closed(o) && /^(steps|footway|path|pedestrian)$/.test(o.tags.highway) && !wild(o.line[o.line.length >> 1]))) {
+(() => { for (const w of walks.filter((o) => !closed(o) && /^(steps|footway|path|pedestrian)$/.test(o.tags.highway) && !wild(o.line[o.line.length >> 1]))) {
   const half = w.tags.highway === 'steps' ? (Number.parseFloat(w.tags.width) || 3) / 2 + 0.2 : w.tags.highway === 'pedestrian' ? 2 : 1.2;
   for (let i = 1; i < w.line.length; i += 1) {
     const [a, b] = [w.line[i - 1], w.line[i]];
@@ -2657,8 +2804,50 @@ for (const w of walks.filter((o) => !closed(o) && /^(steps|footway|path|pedestri
     }
     if (!onRoad(b, half)) paint(floorOf(w), disc(b, half, 10));
   }
-}
+} })();
 
+// En el casco viejo el empedrado va por el centro, entre dos cintas de losa pegadas a las casas.
+/** Van encima de todo: los adoquines de las calles con tráfico se dibujan los últimos. */
+let bands = [];
+(() => {
+  const before = surfaces.length;
+  let metres = 0;
+  const walls = gridOf(blocks.flatMap((b) => b.poly.map((p, i) => [p, b.poly[(i + 1) % b.poly.length]])), (s) => s, 6);
+  const reach = (p, dx, dz) => walls(p).reduce((best, [a, b]) => {
+    const [ex, ez] = [b.x - a.x, b.z - a.z];
+    const det = ex * dz - ez * dx;
+    if (Math.abs(det) < 1e-6) return best;
+    const t = (ex * (a.z - p.z) - ez * (a.x - p.x)) / det;
+    const u = (dx * (a.z - p.z) - dz * (a.x - p.x)) / det;
+    return t > 0 && t < best && u >= 0 && u <= 1 ? t : best;
+  }, 99);
+  for (const w of [...walks.filter((o) => !closed(o) && floorOf(o) === 'cobble' && o.tags.highway !== 'steps'), ...[...sett].filter((o) => o.lanes < 2)]) {
+    for (let i = 1; i < w.line.length; i += 1) {
+      const [a, b] = [w.line[i - 1], w.line[i]];
+      const len = dist(a, b);
+      if (len < 1) continue;
+      const n = { x: -(b.z - a.z) / len, z: (b.x - a.x) / len };
+      const steps = Math.max(1, Math.round(len / 1.5));
+      const at = (k) => ({ x: a.x + ((b.x - a.x) * k) / steps, z: a.z + ((b.z - a.z) * k) / steps });
+      for (const s of [-1, 1]) {
+        const on = (o, by) => ({ x: o.x + n.x * s * by, z: o.z + n.z * s * by });
+        let run = [];
+        const flush = () => { if (run.length > 1) { paint('slabs', [...run.map((o) => on(o.p, o.d + 0.05)), ...run.map((o) => on(o.p, o.d - o.strip)).reverse()]); metres += (run.length - 1) * (len / steps); } run = []; };
+        for (let k = 0; k <= steps; k += 1) {
+          const p = at(k);
+          const d = reach(p, n.x * s, n.z * s);
+          const wide = d + reach(p, -n.x * s, -n.z * s);
+          if (d > 5 || wide < 2.6 || wide > 9) { flush(); continue; }
+          if (run.length && Math.abs(run.at(-1).d - d) > 1.2) flush();
+          run.push({ p, d, strip: Math.max(0.5, Math.min(1, wide * 0.2)) });
+        }
+        flush();
+      }
+    }
+  }
+  bands = surfaces.splice(before);
+  console.log('cintas de losa junto al empedrado:', Math.round(metres), 'm');
+})();
 // Arbolado de los parques: OSM no lo trae uno a uno.
 const rnd = random(77);
 /** En el orden de `TREE_KINDS` de `src/world/flora.ts`. */
@@ -2677,15 +2866,16 @@ const mapped = [...nodes.filter((n) => n.tags.natural === 'tree').map((n) => ({ 
     const n = Math.max(1, Math.round(dist(a, b) / 8));
     return Array.from({ length: n }, (_, k) => ({ p: { x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n }, kind: 'street' }));
   }))];
-for (const { p, kind } of mapped) {
+(() => { for (const p of medianPalms) if (plantable(p) && clear(p, 5)) plant(p, 'plane', 1); })();
+(() => { for (const { p, kind } of mapped) {
   if (!plantable(p) || !clear(p, 4)) continue;
   // En acera estrecha, copas pequeñas.
   const tight = wallNear(p, 4);
   if (wallNear(p, 1.6)) continue;
   plant(p, kind === 'cypress' ? 'cypress' : tight || (kind === 'street' && !inPark(p)) ? 'orange' : 'plane', kind === 'cypress' ? 0.9 + rnd() * 0.3 : tight ? 0.95 + rnd() * 0.15 : 1.5 + rnd() * 0.4);
-}
+} })();
 // OSM no tiene los árboles del paseo uno a uno; la foto aérea del IGN lo muestra cubierto.
-for (const g of greens) {
+(() => { for (const g of greens) {
   const b = box(g.poly);
   if (b.x1 < -224 || b.z0 > SOUTH || g.seen) continue;
   for (let i = 0; i < Math.abs(signedArea(g.poly)) / 5; i += 1) {
@@ -2698,9 +2888,9 @@ for (const g of greens) {
     const pick = rnd();
     plant(p, pick < 0.24 ? 'palm' : pick < 0.32 ? 'cypress' : 'plane', pick < 0.24 ? 0.9 + rnd() * 0.35 : pick < 0.32 ? 0.8 + rnd() * 0.3 : 1.55 + rnd() * 0.5);
   }
-}
+} })();
 
-for (const w of woods.filter((o) => box(o.poly).z0 < SOUTH && !ESTE.WOODS.includes(o.id) && !ALTO.WOODS.includes(o.id) && !PONIENTE.WOODS.includes(o.id) && !isNew(o.poly[0]))) {
+(() => { for (const w of woods.filter((o) => box(o.poly).z0 < SOUTH && !ESTE.WOODS.includes(o.id) && !ALTO.WOODS.includes(o.id) && !PONIENTE.WOODS.includes(o.id) && !isNew(o.poly[0]))) {
   const b = box(w.poly);
   const [x0, x1, z0, z1] = [Math.max(b.x0, -224), Math.min(b.x1, TERRAIN.x1), Math.max(b.z0, TERRAIN.z0), Math.min(b.z1, TERRAIN.z1)];
   const paths = walks.filter((o) => o.line.some((p) => within(p, { x0, x1, z0, z1 }, 30)));
@@ -2710,17 +2900,17 @@ for (const w of woods.filter((o) => box(o.poly).z0 < SOUTH && !ESTE.WOODS.includ
     const pick = rnd();
     plant(p, pick < 0.2 ? 'cypress' : pick < 0.3 ? 'olive' : 'plane', pick < 0.3 ? 0.9 + rnd() * 0.4 : 1.4 + rnd() * 0.5);
   }
-}
+} })();
 
 // Olivos y algún ciprés en la ladera de la Ribera, claros y sin orden.
-for (let i = 0; i < 2600; i += 1) {
+(() => { for (let i = 0; i < 2600; i += 1) {
   const p = { x: 700 + rnd() * 208, z: -650 + rnd() * 960 };
   if (!inside(p, SLOPE) || !plantable(p) || wallNear(p, 2.4) || onRoad(p, 2) || !clear(p, 9) || walks.some((w) => dist(w.line[0], p) < 260 && w.line.some((q, k) => k > 0 && toSegment(p, w.line[k - 1], q).d < 3))) continue;
   plant(p, rnd() < 0.86 ? 'olive' : 'cypress', 0.95 + rnd() * 0.4);
-}
+} })();
 
 // Cada árbol donde lo enseña la foto: la chopera del parque, los jardines y las aceras.
-{
+(() => {
   const paths = gridOf(walks.flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 3);
   const put = [];
   const cells = new Map();
@@ -2736,8 +2926,8 @@ for (let i = 0; i < 2600; i += 1) {
   }
   for (const p of put) plant(p, 'plane', 1.4 + rnd() * 0.5);
   console.log('árboles vistos en la foto:', put.length);
-}
-{
+})();
+(() => {
   // En los brazos, además, los sueltos: alcorques, medianas y olivares, que son motas más oscuras que lo que las rodea.
   const { w, h } = LAWN;
   const [light, tint] = [new Float32Array(w * h), new Uint8Array(w * h)];
@@ -2779,7 +2969,53 @@ for (let i = 0; i < 2600; i += 1) {
     count += 1;
   }
   console.log('árboles sueltos de los brazos:', count);
-}
+})();
+(() => {
+  // Los de acera y de patio, que en la foto se pierden entre sombras: cada copa que levantó el láser, con su altura.
+  const STEP = 2.5;
+  const tops = [];
+  for (let z = TERRAIN.z0 + 6; z < TERRAIN.z1 - 6; z += STEP) for (let x = TERRAIN.x0 + 6; x < TERRAIN.x1 - 6; x += STEP) {
+    const p = { x, z };
+    const tall = leafHeight(p);
+    if (!(tall > 2.3 && tall < 32) || !within(p, TERRAIN) || wild(p)) continue;
+    let top = true;
+    for (let i = -1; i <= 1 && top; i += 1) for (let j = -1; j <= 1; j += 1) if ((i || j) && leafHeight({ x: x + i * STEP, z: z + j * STEP }) > tall) { top = false; break; }
+    if (top) tops.push({ p, tall });
+  }
+  tops.sort((a, b) => b.tall - a.tall);
+  const byPlace = gridOf(trees, (t) => [t], 6);
+  let [put, sized, bare] = [0, 0, 0];
+  const named = gridOf(walks.filter((w) => w.tags?.name && w.tags.highway !== 'footway').flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 3);
+  // Entre dos fachadas próximas, el láser toma por hojas balcones, toldos y cornisas: ahí la foto tiene que dar verde.
+  const reach = (p, a) => { for (let d = 0.5; d < 7; d += 0.5) if (builtAt({ x: p.x + Math.cos(a) * d, z: p.z + Math.sin(a) * d })) return d; return 99; };
+  const boxed = (p) => [0, 1, 2, 3, 4, 5].some((k) => reach(p, (k * Math.PI) / 6) + reach(p, (k * Math.PI) / 6 + Math.PI) < 11);
+  const leafy = (p) => {
+    let n = 0;
+    for (let u = -2; u <= 2; u += 0.5) for (let v = -2; v <= 2; v += 0.5) { const [red, green, blue] = photo({ x: p.x + u, z: p.z + v }); if (green > blue + 3 && green > red + 1) n += 1; }
+    return n > 12;
+  };
+  for (const { p, tall } of tops) {
+    const known = byPlace(p).filter((t) => dist(t, p) < 4.5).sort((a, b) => dist(a, p) - dist(b, p))[0];
+    if (known) { if (!known.tall) { known.tall = round(tall); sized += 1; } continue; }
+    // El tronco no siempre cae bajo lo más alto de la copa: se arrima al sitio plantable más próximo.
+    let at = null;
+    for (const r of [0, 1, 2, 3]) {
+      for (let k = 0; k < (r ? 12 : 1) && !at; k += 1) {
+        const q = { x: p.x + Math.cos((k * Math.PI) / 6) * r, z: p.z + Math.sin((k * Math.PI) / 6) * r };
+        if (plantable(q) && !wallNear(q, 1.6) && clear(q, tall > 5 ? 4.2 : 3)) at = q;
+      }
+      if (at) break;
+    }
+    if (!at) continue;
+    // Ni en mitad de una calle de peatones: es la copa de un jardín, que asoma por encima de la tapia.
+    const midway = named(at).some(([a, b]) => toSegment(at, a, b).d < 1.9);
+    if (midway || (boxed(at) && !leafy(p) && !leafy(at))) { bare += 1; continue; }
+    plant(at, 'plane', 1);
+    trees.at(-1).tall = round(tall);
+    put += 1;
+  }
+  console.log('copas del láser:', tops.length, 'árboles nuevos', put, 'con su altura', sized, '; que no lo eran', bare);
+})();
 
 const benches = [];
 const lamps = [];
@@ -2793,7 +3029,7 @@ const roomy = (p, half, passage) => {
   return !ring.slice(0, 6).some((t) => wall(t) && wall(t + Math.PI));
 };
 const free = (p, room) => !onLeisure(p, 0.8) && !benchNear(p, room) && !lampNear(p, room) && !treeNear(p, 1.1) && keptNear(p).every((r) => dist(r, p) > r.r);
-for (const g of greens.filter((o) => !o.seen && o.poly.some((p) => inPark(p)))) {
+(() => { for (const g of greens.filter((o) => !o.seen && o.poly.some((p) => inPark(p)))) {
   const ring = signedArea(g.poly) > 0 ? g.poly : [...g.poly].reverse();
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length];
@@ -2811,9 +3047,9 @@ for (const g of greens.filter((o) => !o.seen && o.poly.some((p) => inPark(p)))) 
       if (inPark(post) && !onGreen(post) && !lampNear(post, 17) && !benchNear(post, 1.6) && free(post, 0)) lamps.push(pack(post));
     }
   });
-}
+} })();
 // Plazas: bancos y farolas a lo largo del borde, y farolas sueltas en las calles de andar.
-for (const w of ways.filter((o) => closed(o) && within(o.line[0], TERRAIN) && o.id !== PASEO && (o.tags.leisure === 'park' || (o.tags.highway === 'pedestrian' && o.tags.area !== 'no') || o.tags.place === 'square'))) {
+(() => { for (const w of ways.filter((o) => closed(o) && within(o.line[0], TERRAIN) && o.id !== PASEO && (o.tags.leisure === 'park' || (o.tags.highway === 'pedestrian' && o.tags.area !== 'no') || o.tags.place === 'square'))) {
   const ring = signedArea(w.line.slice(0, -1)) > 0 ? w.line.slice(0, -1) : w.line.slice(0, -1).reverse();
   if (signedArea(ring) < 180) continue;
   const grand = w.id === 62237623;
@@ -2831,8 +3067,8 @@ for (const w of ways.filter((o) => closed(o) && within(o.line[0], TERRAIN) && o.
       if (ok(seat) && roomy(seat, 1.3, 3) && free(seat, 9)) benches.push({ ...pack(seat), angle: Math.round(Math.atan2(-uz, ux) * 1e4) / 1e4 });
     }
   });
-}
-for (const w of walks.filter((o) => !closed(o) && !/^(steps|footway|track|path)$/.test(o.tags.highway) && !(o.tags.highway === 'cycleway' && inside(o.line[0], COUNTRY)))) {
+} })();
+(() => { for (const w of walks.filter((o) => !closed(o) && !/^(steps|footway|track|path)$/.test(o.tags.highway) && !(o.tags.highway === 'cycleway' && inside(o.line[0], COUNTRY)))) {
   for (let i = 1; i < w.line.length; i += 1) {
     const [a, b] = [w.line[i - 1], w.line[i]];
     const len = dist(a, b);
@@ -2844,9 +3080,9 @@ for (const w of walks.filter((o) => !closed(o) && !/^(steps|footway|track|path)$
       }
     }
   }
-}
+} })();
 // Aceras: una farola cada veintitantos metros, junto al bordillo.
-for (const w of roads) {
+(() => { for (const w of roads) {
   for (let i = 1; i < w.line.length; i += 1) {
     const a = w.line[i - 1];
     const b = w.line[i];
@@ -2861,11 +3097,11 @@ for (const w of roads) {
       }
     }
   }
-}
+} })();
 
 // ------------------------------------------------------------------- salida
 
-{
+(() => {
   // Una farola en la trazada de un carril la acaba tocando alguien.
   const lanes = roadNet.links.map((l) => {
     const [a, b] = [roadNet.nodes[l.from], roadNet.nodes[l.to]];
@@ -2877,7 +3113,7 @@ for (const w of roads) {
   const before = lamps.length;
   for (let i = before - 1; i >= 0; i -= 1) if (laneAt(lamps[i]).some(([a, b]) => toSegment(lamps[i], a, b).d < 1.45) || SUR.NO_LAMP.some(([x, z]) => dist(lamps[i], { x, z }) < 2)) lamps.splice(i, 1);
   console.log('farolas quitadas de la trazada:', before - lamps.length);
-}
+})();
 
 // Restos de lienzo de un par de metros: parecen postes sueltos.
 blocks = blocks.filter((b) => b.style !== 'bullring' && b.style !== 'hall' && (b.style !== 'rampart' || Math.abs(signedArea(b.poly)) >= 6));
@@ -2911,24 +3147,38 @@ const publicOnes = ways.filter((w) => closed(w) && (/^(school|college|kindergart
 const batch = (b) => (isNew(middleOf(b.poly)) ? 6 : box(b.poly).x0 < FAR_WEST ? 5 : box(b.poly).z1 < HIGH_NORTH ? 4 : box(b.poly).z0 > DEEP_SOUTH ? 3 : box(b.poly).x0 > EAST ? 2 : box(b.poly).z0 > SOUTH ? 1 : 0);
 blocks = [0, 1, 2, 3, 4, 5, 6].flatMap((n) => blocks.filter((b) => batch(b) === n));
 const ready = blocks.map(tidy);
+const CLOSED = new Set(['tower', 'rampart', 'belfry', 'church', 'chapel', 'theatre']);
+/** Comercio a pie de calle de cada finca, en metros cuadrados por local; lo descarga `tools/bajos.mjs`. Sin entrada, no se sabe. */
+async function commerce() {
+  const file = join(CACHE, 'bajos.json');
+  if (!existsSync(file)) throw new Error('falta tools/cache/bajos.json: node tools/bajos.mjs');
+  return Object.fromEntries(Object.entries(JSON.parse(readFileSync(file, 'utf8'))).filter(([, list]) => list).map(([id, list]) => [id, list
+    .filter(([floor, use]) => floor !== '-1' && /comerci|oficina|ocio|hostel|hotel|sanidad|espect/i.test(use)).map(([, , size]) => size)]));
+}
 {
   // Locales: del sitio que da el mapa a la fachada de calle más cercana, sin pisarse.
   const WIDE = { burger: 9, super: 9, cinema: 10, bank: 7.5, hotel: 7, restaurant: 6.5, clothes: 6.5, post: 7.5 };
-  const CLOSED = new Set(['tower', 'rampart', 'belfry', 'church', 'chapel', 'theatre']);
   const GROUND = { old: 3.4, palace: 4.2, manor: 4.4, white: 3, townhall: 5.2 };
   const lost = [];
   let count = 0;
   let far = 0;
   const boxes = new Map(ready.map((b) => [b, box(b.poly)]));
   const around = gridOf(ready, (b) => b.poly, 1);
+  /** Edificios públicos: dentro no hay más comercio que una cafetería, aunque el mapa ponga ahí la oficina de una empresa. */
+  const sold = await commerce();
+  const parcelOf = new Map(ready.map((b, i) => [b, blocks[i].parcel]));
+  const outlineOf = (rel) => { const line = osm.find((o) => o.type === 'relation' && o.id === rel)?.members?.find((m) => m.role === 'outer' && m.geometry)?.geometry; return line && { line: line.map((g) => ground(g.lat, g.lon)) }; };
+  /** El Catastro conoce la finca y no tiene ningún comercio a pie de calle. */
+  const dry = (b) => sold[parcelOf.get(b)]?.length === 0;
+  const official = new Set(ready.filter((b, i) => !b.style && b.floors < 7 && /publicServices/.test(uses.get(blocks[i].parcel)?.use ?? '')));
   for (const [id, { kind, name }] of LOCALES) {
-    const e = id[0] === 'n' ? nodes.find((n) => n.id === Number(id.slice(1))) : ways.find((w) => w.id === Number(id.slice(1)));
+    const e = id[0] === 'r' ? outlineOf(Number(id.slice(1))) : id[0] === 'n' ? nodes.find((n) => n.id === Number(id.slice(1))) : ways.find((w) => w.id === Number(id.slice(1)));
     if (!e) { lost.push(`${name}: no está`); continue; }
     const p = id[0] === 'n' ? e : centroid(e.line);
     if (!within(p, TERRAIN)) continue;
     let best = null;
     for (const b of ready) {
-      if (CLOSED.has(b.style) || (b.civic && !/^(post|clinic)$/.test(kind)) || !within(p, boxes.get(b), 24)) continue;
+      if (CLOSED.has(b.style) || ((b.civic || official.has(b)) && !/^(post|clinic|cafe|restaurant)$/.test(kind)) || !within(p, boxes.get(b), 24)) continue;
       const inner = inside(p, b.poly);
       b.poly.forEach((v, i) => {
         if (b.seen[i] !== 0) return;
@@ -2948,11 +3198,13 @@ const ready = blocks.map(tidy);
           const d = dist(p, { x: o.x + ux * c, z: o.z + uz * c });
           if (!within({ x: o.x + ux * c, z: o.z + uz * c }, TERRAIN, -8) || d > 26 || (best && d + (inner ? 0 : 5) >= best.score)) continue;
           // Con otra casa delante no se vería.
-          if ([0.25, 1, 2.6].some((d) => [0.1, 0.5, 0.9].some((t) => { const e = { x: o.x + ux * (a + wide * t) - uz * d, z: o.z + uz * (a + wide * t) + ux * d }; return around(e).some((k) => k !== b && within(e, boxes.get(k)) && inside(e, k.notch?.arcade ? k.notch.poly : k.poly)); }))) continue;
+          if ([0.25, 1, 2.6].some((d) => [0.1, 0.5, 0.9].some((t) => { const e = { x: o.x + ux * (a + wide * t) - uz * d, z: o.z + uz * (a + wide * t) + ux * d }; return around(e).some((k) => (k !== b || d > 0.9) && within(e, boxes.get(k)) && inside(e, k.notch?.arcade ? k.notch.poly : k.poly)); }))) continue;
           const feet = [0, 0.25, 0.5, 0.75, 1].map((t) => heightAt({ x: o.x + ux * (a + wide * t) - uz * 0.4, z: o.z + uz * (a + wide * t) + ux * 0.4 }));
           const room = b.base + (arcade ? 3.2 : GROUND[b.style] ?? 3.7) - Math.max(...feet);
           if (room < 2.6) continue;
-          const score = d + (inner ? 0 : 5) + Math.max(0, 3.1 - room) * 8 + (Math.max(...feet) - Math.min(...feet)) * 4;
+          // El punto del mapa no es exacto: en la duda, la finca que tiene comercio, y a una que no lo tiene no se le cuelga el de la acera de enfrente.
+          if (dry(b) && !inner && d > 9) continue;
+          const score = d + (inner ? 0 : 5) + (dry(b) ? 9 : 0) + Math.max(0, 3.1 - room) * 8 + (Math.max(...feet) - Math.min(...feet)) * 4;
           if (!best || score < best.score) best = { score, b, edge: i, a, wide, d };
         }
       });
@@ -2993,17 +3245,60 @@ function fillPoly(poly, put, any = false) {
     }
   }
 }
-for (const poly of CALCO.PAVEMENTS) paint('paving', poly);
+(() => { for (const poly of CALCO.PAVEMENTS) paint('paving', poly); })();
 // Plazas de solado rojizo o arenoso, que por el color pasaban por tierra.
-for (const poly of REPASO.LOSA) paint('slabs', poly);
-for (const poly of REPASO.ARENA) paint('sand', poly);
+(() => { for (const poly of REPASO.LOSA) paint('slabs', poly); })();
+(() => { for (const poly of [...REPASO.ARENA, ...REPASO.GRAVA]) paint('sand', poly); })();
 const GROUNDS = [...new Set(surfaces.map((s) => s.kind))];
 lap('muebles y árboles');
 const floorAt = new Uint8Array(wide * deep);
 for (const s of surfaces) { const k = GROUNDS.indexOf(s.kind); fillPoly(s.poly, (c) => { floorAt[c] = k; }, s.kind === 'asphalt'); }
 const [ASPHALT, SETTS, PAVED] = ['asphalt', 'setts', 'paving'].map((k) => GROUNDS.indexOf(k));
+(() => {
+  // Entre la acera y el bordillo quedaban lenguas de tierra de un palmo: ahí la acera llega hasta la calzada.
+  const FIELD = GROUNDS.indexOf('field');
+  const SLIM = Math.round(3.4 / TAR);
+  const slim = new Set();
+  for (const [step, lines, long] of [[1, deep, wide], [wide, wide, deep]]) for (let l = 0; l < lines; l += 1) {
+    const from = step === 1 ? l * wide : l;
+    let since = -1;
+    let left = 0;
+    for (let k = 1; k < long; k += 1) {
+      const [was, now] = [floorAt[from + (k - 1) * step], floorAt[from + k * step]];
+      if (was !== FIELD && now === FIELD) { since = k; left = was; }
+      if (was === FIELD && now !== FIELD && since > 0) {
+        if (k - since <= SLIM && ((left === PAVED && now === ASPHALT) || (left === ASPHALT && now === PAVED))) for (let n = since; n < k; n += 1) slim.add(from + n * step);
+        since = -1;
+      }
+    }
+  }
+  let count = 0;
+  const first = surfaces.findIndex((s) => s.kind === 'asphalt');
+  const patches = [];
+  for (const start of [...slim]) {
+    if (!slim.delete(start)) continue;
+    const cells = [start];
+    for (let k = 0; k < cells.length; k += 1) for (const n of [cells[k] - 1, cells[k] + 1, cells[k] - wide, cells[k] + wide]) if (slim.delete(n)) cells.push(n);
+    if (cells.length * TAR * TAR < 0.6) continue;
+    const [i0, i1, j0, j1] = cells.reduce(([a, b, c, d], n) => [Math.min(a, n % wide), Math.max(b, n % wide), Math.min(c, Math.floor(n / wide)), Math.max(d, Math.floor(n / wide))], [1e9, 0, 1e9, 0]);
+    // Un poco más anchas que el hueco, para que no quede una raya: encima va el asfalto.
+    const [w, h] = [i1 - i0 + 7, j1 - j0 + 7];
+    const mask = new Float32Array(w * h);
+    for (const n of cells) for (const v of [-1, 0, 1]) for (const u of [-1, 0, 1]) mask[(Math.floor(n / wide) - j0 + 3 + v) * w + (n % wide) - i0 + 3 + u] = 1;
+    for (const ring of contours(mask, w, h, (i) => tarX(i + i0 - 3), (j) => tarZ(j + j0 - 3))) {
+      if (ring.length < 4) continue;
+      const far = ring.reduce((m, p, i) => (dist(p, ring[0]) > dist(ring[m], ring[0]) ? i : m), 0);
+      const poly = [...simplify(ring.slice(0, far + 1), 0.2).slice(0, -1), ...simplify([...ring.slice(far), ring[0]], 0.2).slice(0, -1)];
+      if (poly.length > 2 && Math.abs(signedArea(poly)) > 0.5) patches.push({ kind: 'paving', poly: poly.map(pack) });
+    }
+    for (const n of cells) floorAt[n] = PAVED;
+    count += 1;
+  }
+  surfaces.splice(first, 0, ...patches);
+  console.log('lenguas de tierra entre acera y calzada:', count);
+})();
 const tar = new Uint8Array(wide * deep);
-for (let c = 0; c < tar.length; c += 1) tar[c] = floorAt[c] === ASPHALT || floorAt[c] === SETTS ? 1 : 0;
+(() => { for (let c = 0; c < tar.length; c += 1) tar[c] = floorAt[c] === ASPHALT || floorAt[c] === SETTS ? 1 : 0; })();
 
 /** Las dos bocas de un puente: los lados por los que se entra y se sale. */
 const mouths = ({ slabs }) => [[slabs[0].a, slabs[0].poly], [slabs.at(-1).b, slabs.at(-1).poly]].flatMap(([e, poly]) => poly.map((p, i) => [p, poly[(i + 1) % poly.length]]).filter(([p, q]) => dist(e, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }) < 7));
@@ -3123,6 +3418,8 @@ const medianMarks = [];
 const medianRows = [];
 /** Y los de las enlosadas o pintadas. */
 const medianBare = [];
+/** Las que llevan valla. */
+const medianRails = [];
 /** Medianas estrechas de `REPASO.MEDIANS`, a media distancia de las dos calzadas y con sitio para el carril de cada lado. */
 function medians() {
   const STEP = 2;
@@ -3147,6 +3444,7 @@ function medians() {
         length[kind] = (length[kind] ?? 0) + (run.length - 1) * STEP;
         const side = (p, s) => ({ x: p.x + p.nx * p.half * s, z: p.z + p.nz * p.half * s });
         if (kind !== 'hedge' && kind !== 'wide') medianBare.push({ row: run });
+        if (REPASO.VALLADAS.includes(w.id)) medianRails.push(run);
         if (kind === 'lines') {
           for (const s of [-1, 1]) for (let i = 0; i + 1 < run.length; i += 1) { const [p, q] = [side(run[i], s), side(run[i + 1], s)]; medianMarks.push([p.x, p.z, q.x, q.z].map((v) => round(v))); }
         } else for (let i = 0; i + 2 < run.length; i += PIECE) {
@@ -3199,7 +3497,7 @@ function medians() {
   return out;
 }
 const hatches = [...CALCO.HATCHES, ...SUR.HATCHES].map((poly) => ({ poly }));
-{
+(() => {
   const seen = new Uint8Array(tar.length);
   const kept = [];
   for (let start = 0; start < tar.length; start += 1) {
@@ -3253,15 +3551,15 @@ const hatches = [...CALCO.HATCHES, ...SUR.HATCHES].map((poly) => ({ poly }));
   for (const d of DRAWN) islets.push({ poly: d.poly, bars: true });
   islets.push(...medians());
   for (const k of kept) if (k.area > 12 && !islets.some((s) => inside(k.mid, s.poly)) && !hatches.some((h) => dist(middleOf(h.poly), k.mid) < 14)) console.log('hueco entre calles sin calcar:', Math.round(k.mid.x), Math.round(k.mid.z), Math.round(k.area) + ' m2');
-}
+})();
 // Por donde va un carril tiene que caber un coche, por estrecho que sea el callejón.
-for (const { from, to } of roadNet.links) {
+(() => { for (const { from, to } of roadNet.links) {
   const [a, b] = [roadNet.nodes[from], roadNet.nodes[to]];
   const len = dist(a, b) || 1;
   const [ox, oz] = [((b.z - a.z) / len) * 1.5, ((a.x - b.x) / len) * 1.5];
   fillPoly([{ x: a.x + ox, z: a.z + oz }, { x: b.x + ox, z: b.z + oz }, { x: b.x - ox, z: b.z - oz }, { x: a.x - ox, z: a.z - oz }], (c) => { if (floorAt[c] === PAVED || /^(soil|field)$/.test(GROUNDS[floorAt[c]])) tar[c] = 1; });
-}
-{
+} })();
+(() => {
   clearDecks();
   // Retales de asfalto que no llevan a ningún sitio: un trozo de vía de servicio cortado por la plaza.
   const seen = new Uint8Array(tar.length);
@@ -3283,14 +3581,14 @@ for (const { from, to } of roadNet.links) {
     gone.push([Math.round(tarX(start % wide)), Math.round(tarZ(Math.floor(start / wide))), Math.round(cells.length * TAR * TAR)].join(' '));
   }
   console.log('retales de asfalto quitados:', gone.join(' | '));
-}
+})();
 // Una calle estrecha se quedaría sin sitio con tanto redondeo: ahí manda uno más suave.
 // Se hace por hojas de medio kilómetro, con su margen: el plano entero de una vez no cabe en memoria.
 const LEAF = 2048;
 const RIM = 24;
 const smooth = new Uint8Array(wide * deep);
 const leaves = [];
-for (let j0 = 0; j0 < deep; j0 += LEAF) for (let i0 = 0; i0 < wide; i0 += LEAF) {
+(() => { for (let j0 = 0; j0 < deep; j0 += LEAF) for (let i0 = 0; i0 < wide; i0 += LEAF) {
   const own = { x0: tarX(i0) - TAR / 2, z0: tarZ(j0) - TAR / 2, x1: tarX(i0 + LEAF) - TAR / 2, z1: tarZ(j0 + LEAF) - TAR / 2 };
   if (!TERRAIN.rects.some((o) => o.x0 < own.x1 && o.x1 > own.x0 && o.z0 < own.z1 && o.z1 > own.z0)) continue;
   const [i1, j1] = [Math.max(0, i0 - RIM), Math.max(0, j0 - RIM)];
@@ -3304,12 +3602,12 @@ for (let j0 = 0; j0 < deep; j0 += LEAF) for (let i0 = 0; i0 < wide; i0 += LEAF) 
   for (let c = 0; c < soft.length; c += 1) soft[c] = Math.max(soft[c], narrow[c]);
   for (let j = j0 - j1; j < Math.min(h, j0 - j1 + LEAF); j += 1) for (let i = i0 - i1; i < Math.min(w, i0 - i1 + LEAF); i += 1) if (soft[j * w + i] > 0.5) smooth[(j + j1) * wide + i + i1] = 1;
   leaves.push({ ...own, rings: contours(soft, w, h, (i) => tarX(i + i1), (j) => tarZ(j + j1)) });
-}
+} })();
 lap('calzada suavizada');
 const onTarNow = (p) => { const i = Math.floor((p.x - TERRAIN.x0) / TAR); const j = Math.floor((p.z - TERRAIN.z0) / TAR); return i >= 0 && j >= 0 && i < wide && j < deep && smooth[j * wide + i] === 1; };
 const isletNear = gridOf(islets, (s) => s.poly);
 const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
-{
+(() => {
   const slim = (ring) => {
     // Partido por su punto más lejano al primero: con miles de vértices no se pueden mirar todas las parejas.
     const far = ring.reduce((best, p, i) => (dist(p, ring[0]) > dist(ring[best], ring[0]) ? i : best), 0);
@@ -3348,7 +3646,7 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
     }
   }
   }
-  surfaces.push(...over);
+  surfaces.push(...over, ...bands);
   for (const s of islets) surfaces.push({ kind: s.paved ? 'paving' : 'soil', poly: s.poly.map(pack) });
   // Los pasos, hasta el bordillo de ahora.
   let [longer, shorter] = [0, 0];
@@ -3375,10 +3673,13 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
   for (let i = bays.length - 1; i >= 0; i -= 1) if (bodyOf(bays[i]).some((p) => inIslet(p) || onCrossing(p) || hatches.some((h) => inside(p, h.poly)))) bays.splice(i, 1);
   // Se aparca pegado a la acera: donde no hay bordillo al lado, es un cruce o el medio de la calle.
   {
-    let [lost, moved] = [0, 0];
+    let [lost, moved, kept] = [0, 0, 0];
+    // Las filas del medio de la calle no tienen bordillo, sino otra fila detrás.
+    const twice = gridOf(roads.filter((w) => REPASO.FILA_DOBLE.includes(w.id)).flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 5);
+    const central = (b) => b.out < 0 && twice(b).some(([p, q]) => toSegment(b, p, q).d < 4);
     // A la izquierda, contra la mediana, no se aparca.
     const rows = gridOf(medianRows.concat(medianBare).flatMap(({ row }) => row), (p) => [p], 5);
-    for (let i = bays.length - 1; i >= 0; i -= 1) if (bays[i].out < 0 && rows(bays[i]).some((p) => dist(p, bays[i]) < 5)) bays.splice(i, 1);
+    for (let i = bays.length - 1; i >= 0; i -= 1) if (bays[i].out < 0 && !central(bays[i]) && rows(bays[i]).some((p) => dist(p, bays[i]) < 5)) bays.splice(i, 1);
     for (let i = bays.length - 1; i >= 0; i -= 1) if (CALCO.NO_PARKING.some(([x, z, r]) => dist(bays[i], { x, z }) < r)) bays.splice(i, 1);
     for (let i = bays.length - 1; i >= 0; i -= 1) if (underDeck(bays[i])) bays.splice(i, 1);
     // Ni farolas ni árboles donde el tablero les pasa por encima.
@@ -3386,6 +3687,7 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
     bays.push(...CALCO.BAYS.map((b) => ({ ...b, out: 1 })));
     for (let i = bays.length - 1; i >= 0; i -= 1) {
       const b = bays[i];
+      if (central(b)) { delete b.out; kept += 1; continue; }
       const right = { x: -Math.cos(b.heading) * b.out, z: Math.sin(b.heading) * b.out };
       const gaps = [-2.1, -1, 0, 1, 2.1].map((ahead) => { let d = 0; while (d < 5 && onTarNow({ x: b.x + Math.sin(b.heading) * ahead + right.x * d, z: b.z + Math.cos(b.heading) * ahead + right.z * d }) && !inIslet({ x: b.x + Math.sin(b.heading) * ahead + right.x * d, z: b.z + Math.cos(b.heading) * ahead + right.z * d })) d += 0.05; return d; });
       const push = Math.min(...gaps) - 1.02;
@@ -3396,7 +3698,7 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
       Object.assign(b, spot);
       delete b.out;
     }
-    console.log(`plazas: ${bays.length}, ${moved} arrimadas al bordillo, ${lost} fuera por no tener acera al lado`);
+    console.log(`plazas: ${bays.length}, ${moved} arrimadas al bordillo, ${lost} fuera por no tener acera al lado, ${kept} en medio de la calle`);
   }
   // Las de batería no tienen el bordillo al lado, sino delante.
   // Donde la fila de coches queda pegada al carril del mapa, el carril se aparta: la calzada libre va por en medio.
@@ -3455,10 +3757,12 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
   for (const list of [lamps, trees, benches]) for (let i = list.length - 1; i >= 0; i -= 1) if (list === trees && inside(list[i], HONDO.SLAB) || onTarNow(list[i]) && !(list === trees && inIslet(list[i]))) list.splice(i, 1);
   for (const [x, z] of CALCO.TREES) trees.push({ id: 100000 + trees.length + 5000, kind: 'plane', ...pack({ x, z }), size: 1 });
   for (const t of trees) if (REPASO.ARENA.some((poly) => inside(t, poly))) t.kind = 'cypress';
+  for (let i = trees.length - 1; i >= 0; i -= 1) if (inside(trees[i], REPASO.GRAVA[0])) trees.splice(i, 1); else if (inside(trees[i], REPASO.GRAVA[1])) trees[i].kind = 'plum';
+  for (const [x, z] of REPASO.PALMERAS) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack({ x, z }), size: 1 });
   for (const [x, z] of REPASO.CIPRESES) if (trees.every((t) => dist(t, { x, z }) > 1.5)) trees.push({ id: 100000 + trees.length + 5000, kind: 'cypress', ...pack({ x, z }), size: 0.8 });
   for (const d of DRAWN) for (const p of fromOrtho(50, -150, d.palms)) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack(p), size: 1 });
   console.log('en la calzada:', before[0] - lamps.length, 'farolas,', before[1] - trees.length + 4, 'árboles,', before[2] - benches.length, 'bancos');
-}
+})();
 // ------------------------------------------------------------------- cubiertas
 
 /** Lee un PNG de 8 bits sin más dependencias; devuelve el color de cada píxel. */
@@ -3490,7 +3794,7 @@ function readPng(buf) {
   }
   return (x, y) => { const i = y * row + x * deep; const [from, k] = palette ? [palette, out[i] * 3] : [out, i]; return [from[k], from[k + 1], from[k + 2]]; };
 }
-{
+(() => {
   // La ortofoto del PNOA dice qué edificios llevan teja y cuáles azotea: el naranja de la teja no lo tiene ninguna otra cubierta.
   const cells = SIDE / PX;
   let tiled = 0;
@@ -3531,12 +3835,13 @@ function readPng(buf) {
     }
   }
   console.log('bloques modernos con tejado de teja:', tiled, '; cubiertas planas por color:', used.join(' '));
-}
+})();
 
 /** Recinto en centímetros y a saltos de un vértice al siguiente: comprimido ocupa la mitad. */
 // En los bajos, lo que diga el Catastro: ni una nave ni una casa de una familia tienen escaparates.
 {
   const tally = { civic: 0, shed: 0, home: 0 };
+
   // Lo añadido en el repaso no tiene ficha: el uso sale de cómo lo etiqueta el mapa abierto y, si no lo dice, es una vivienda.
   const extra = new Map(REPASO.MISSING.map(([id]) => [id, true]));
   const added = new Map(ways.filter((w) => extra.has(w.id)).map((w) => { const t = w.tags.building; return [`osm${w.id}`, { use: /industrial|warehouse/.test(t) ? 'industrial' : /school|public/.test(t) ? 'publicServices' : t === 'commercial' ? 'retail' : 'residential', homes: 1 }]; }));
@@ -3545,16 +3850,166 @@ function readPng(buf) {
     const { parcel } = blocks[i];
     const { use = '', homes = 1 } = uses.get(parcel) ?? added.get(parcel) ?? {};
     // El edificio de la mina es un museo.
-    const kind = [...BRAZOS.CIVIC, ...REPASO.CIVIC].some(([x, z]) => inside({ x, z }, b.poly)) || /publicServices/.test(use) && b.floors < 7 && !b.locals ? 'civic' : /industrial|agriculture/.test(use) || (parcel === 'foto' && b.floors < 3) ? 'shed' : /residential/.test(use) && homes > 0 && homes <= 2 && b.floors <= 3 ? 'home' : null;
-    if (!kind) return;
+    const kind = [...BRAZOS.CIVIC, ...REPASO.CIVIC].some(([x, z]) => inside({ x, z }, b.poly)) || /publicServices/.test(use) && b.floors < 7 ? 'civic' : /industrial|agriculture/.test(use) || (parcel === 'foto' && b.floors < 3) ? 'shed' : /residential/.test(use) && homes > 0 && homes <= 2 && b.floors <= 3 ? 'home'
+      // En los demás, donde no hay escaparate hay ventanas: grandes en un comercio o una oficina, con reja en una casa.
+      : /retail/.test(use) ? 'shed' : 'home';
     tally[kind] += 1;
     if (kind === 'civic') b.civic = true;
     else b.plain = kind;
   });
   console.log('bajos sin comercio:', JSON.stringify(tally));
+  await fronts();
+  paintWalls();
 }
+/** Tapias, cancelas y mallas: los patios de las casas bajas, los colegios y las naves. */
+const fences = await (async () => {
+  const file = join(CACHE, 'lindes.gml');
+  if (!existsSync(file)) throw new Error('falta tools/cache/lindes.gml: parcelas de Cáceres (10900) del Catastro');
+  const mine = new Map();
+  ready.forEach((b, i) => (mine.get(blocks[i].parcel) ?? mine.set(blocks[i].parcel, []).get(blocks[i].parcel)).push(b));
+  const lots = await boundaries(file, flat, (p) => within(p, TERRAIN, -4));
+  const paths = gridOf(walks.flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 2);
+  const streets = gridOf(roads.flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 30);
+  const schools = [...ways, ...nodes].filter((w) => /^(school|kindergarten|college)$/.test(w.tags.amenity ?? '')).map((w) => (w.line ? centroid(w.line) : w));
+  return fenceOff(lots, {
+    gridOf, inside, dist,
+    kindOf: (id, ring) => {
+      const list = mine.get(id);
+      if (!list || list.some((b) => b.style)) return null;
+      const area = Math.abs(signedArea(ring));
+      const { use = '' } = uses.get(id) ?? {};
+      if (/residential/.test(use)) return area > 70 && area < 6000 && list.every((b) => b.floors <= 3) ? 'home' : null;
+      if (/industrial/.test(use)) return area > 500 && area < 40000 ? 'works' : null;
+      return /publicServices/.test(use) && area > 900 && area < 40000 && schools.some((s) => inside(s, ring)) ? 'school' : null;
+    },
+    built: (p) => builtAt(p) > 0,
+    // Tampoco se cierra la salida de coches de un taller o de un concesionario.
+    barred: (p) => !within(p, TERRAIN, -3) || halls.some((h) => dist(h, p) < 45 && inside(p, h.apron)) || onRoad(p, 0.15) || onStairs(p, 0.5) || onLeisure(p) || onCrossing(p) || paths(p).some(([a, b]) => toSegment(p, a, b).d < 1.1),
+    along: (p) => streets(p).reduce((m, [a, b]) => Math.min(m, toSegment(p, a, b).d), 40),
+  });
+})();
+(() => { for (const run of [...medianRails, ...wideRails]) {
+  const cm = (v) => Math.round(v * 100);
+  for (let i = 2; i < run.length; i += 2) {
+    const [a, b] = [run[i - 2], run[i]];
+    if (dist(a, b) > 5 || [a, b].some((p) => onCrossing(p) || roads.some((w) => w.tags.junction && w.line.some((q) => dist(p, q) < 8)))) continue;
+    fences.push([5, cm(a.x), cm(a.z), cm(b.x - a.x), cm(b.z - a.z)]);
+  }
+} })();
+/**
+ * Escaparates: los metros de local que el Catastro da a cada finca, repartidos por sus fachadas a la calle más
+ * cercana. Los que ya tienen rótulo propio descuentan. Donde el Catastro no da comercio no hay escaparate.
+ */
+async function fronts() {
+  const sold = await commerce();
+  const streets = gridOf(ways.filter((w) => /^(primary|secondary|tertiary|residential|living_street|pedestrian|unclassified|footway|trunk)$/.test(w.tags.highway ?? '') && w.tags.tunnel !== 'yes').flatMap((w) => w.line.slice(1).map((b, i) => ({ a: w.line[i], b, w }))), (s) => [s.a, s.b], 22);
+  const byParcel = new Map();
+  ready.forEach((b, i) => { const { parcel } = blocks[i]; if (sold[parcel]?.length) (byParcel.get(parcel) ?? byParcel.set(parcel, []).get(parcel)).push(b); });
+  let [homes, metres] = [0, 0];
+  for (const [parcel, list] of byParcel) {
+    // Un local corriente tiene de fachada la mitad que de fondo.
+    let left = sold[parcel].reduce((n, m2) => n + Math.max(3.6, Math.min(24, Math.sqrt(m2 / 2))), 0);
+    const sides = [];
+    for (const b of list) {
+      if (b.civic || CLOSED.has(b.style)) continue;
+      for (const l of b.locals ?? []) left -= l.b - l.a;
+      b.poly.forEach((v, i) => {
+        if (b.seen[i] !== 0) return;
+        const arcade = b.notch?.arcade && b.notch.edge === i;
+        const ring = arcade ? b.notch.poly : b.poly;
+        const [q, o] = [ring[i], ring[(i + 1) % ring.length]];
+        const len = dist(q, o);
+        if (len < 3.4) return;
+        const [ux, uz] = [(q.x - o.x) / len, (q.z - o.z) / len];
+        const front = { x: (q.x + o.x) / 2 - uz * 2, z: (q.z + o.z) / 2 + ux * 2 };
+        // A un patio de manzana no se abren tiendas.
+        const near = streets(front).reduce((m, s) => { const d = toSegment(front, s.a, s.b).d + (/^(footway|living_street)$/.test(s.w.tags.highway) ? 5 : 0); return Math.min(m, d); }, 99);
+        if (near < 20) sides.push({ b, i, len, near: near - (arcade ? 12 : 0) - Math.min(8, len / 5) });
+      });
+    }
+    sides.sort((m, n) => m.near - n.near);
+    for (const { b, i, len } of sides) {
+      if (left < 2.4) break;
+      const taken = [...(b.locals ?? []).filter((l) => l.edge === i).map((l) => [l.a, l.b]), ...(b.notch && b.notch.edge === i && !b.notch.arcade ? [[len - b.notch.to, len - b.notch.from]] : [])].sort((m, n) => m[0] - n[0]);
+      let from = 0;
+      for (const [p, q] of [...taken, [len, len]]) {
+        const room = Math.min(p - from, left);
+        if (room > 2.4) { (b.fronts ??= []).push(i, round(from), round(from + room)); left -= room; metres += room; }
+        from = Math.max(from, q);
+      }
+      if (b.fronts && b.style === 'old') b.trade = true;
+    }
+    homes += 1;
+  }
+  // En el casco viejo la calle de tiendas lo es por sus comercios, no por el nombre.
+  for (const b of ready) if (b.trade && !b.fronts) delete b.trade;
+  console.log('fincas con comercio según el Catastro:', homes, Math.round(metres), 'm de escaparate');
+}
+/** Color de cada fachada, medido en la foto que el Catastro tiene de la finca; lo descarga `tools/fachadas.mjs`. */
+function paintWalls() {
+  const [file, bin] = [join(CACHE, 'fachadas.json'), join(CACHE, 'fachadas.bin')];
+  if (!existsSync(file)) throw new Error('falta tools/cache/fachadas.json: node tools/fachadas.mjs');
+  const index = JSON.parse(readFileSync(file, 'utf8'));
+  const shots = readFileSync(bin);
+  const SHOT = 96 * 72 * 3;
+  const known = new Map();
+  const tally = new Array(10).fill(0);
+  let none = 0;
+  ready.forEach((b, i) => {
+    const { parcel } = blocks[i];
+    if (!known.has(parcel)) known.set(parcel, index[parcel] >= 0 ? wallColor(shots.subarray(index[parcel] * SHOT, (index[parcel] + 1) * SHOT)) : null);
+    const seen = known.get(parcel);
+    if (!seen) { none += 1; return; }
+    // Una casa vieja va enfoscada: el rojo de su foto es almagra, no ladrillo.
+    b.paint = b.style && (seen.index === COLORES.BRICK || seen.index === COLORES.BROWN) ? COLORES.SALMON : seen.index;
+    tally[seen.index] += 1;
+  });
+  // Lo visto a pie de calle.
+  const near = gridOf(ready.map((b, i) => ({ b, parcel: blocks[i].parcel })), (o) => o.b.poly, 4);
+  const mine = new Map();
+  for (const [x, z, course, side, ahead, color] of COLORES.SEEN) {
+    const [sin, cos] = [Math.sin((course * Math.PI) / 180), Math.cos((course * Math.PI) / 180)];
+    for (let d = 3; d < 40; d += 0.5) {
+      const p = { x: x + sin * ahead + cos * side * d, z: z - cos * ahead + sin * side * d };
+      const hit = near(p).find((o) => inside(p, o.b.poly));
+      if (hit) { mine.set(hit.parcel, color); break; }
+    }
+  }
+  ready.forEach((b, i) => { const color = mine.get(blocks[i].parcel); if (color !== undefined && !b.civic) b.paint = color; });
+  console.log('fachadas vistas a pie de calle:', mine.size, 'de', COLORES.SEEN.length);
+  // Lo corriente: los pisos desde los setenta son de ladrillo, y los de antes y las casas, enfoscados en claro.
+  const { WHITE, CREAM, SAND, YELLOW, OCHRE, SALMON, BRICK, BROWN, TAN } = COLORES;
+  const USUAL = {
+    old: [WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, WHITE, CREAM, CREAM, YELLOW, SALMON],
+    house: [WHITE, WHITE, WHITE, CREAM, CREAM, CREAM, SAND, SALMON, BRICK, OCHRE],
+    early: [CREAM, CREAM, SAND, SAND, WHITE, WHITE, SALMON, TAN, BRICK, YELLOW],
+    late: [BRICK, BRICK, BRICK, BROWN, BROWN, SALMON, SALMON, TAN, CREAM, OCHRE],
+  };
+  const usual = (b, parcel) => USUAL[b.style ? 'old' : b.floors <= 2 ? 'house' : (years.get(parcel) ?? 1980) < 1972 ? 'early' : 'late'];
+  // Sin foto, el color de alguna de las casas de al lado que se le parezca en altura; y si no hay ninguna, uno de los corrientes en su clase.
+  const seen = ready.filter((b) => b.paint !== undefined).map((b) => ({ b, at: centroid(b.poly) }));
+  const seenNear = gridOf(seen, (s) => [s.at], 90);
+  const tierOf = (b) => (b.style ? 0 : b.floors <= 2 ? 1 : b.floors <= 4 ? 2 : 3);
+  const picked = new Map();
+  let [lent, drawn] = [0, 0];
+  ready.forEach((b, i) => {
+    const { parcel } = blocks[i];
+    if (b.paint !== undefined || b.civic || (b.style && b.style !== 'old')) return;
+    if (!picked.has(parcel)) {
+      const at = centroid(b.poly);
+      const roll = Math.abs(Math.imul(Math.round(at.x * 13), 73856093) ^ Math.imul(Math.round(at.z * 17), 19349663));
+      const near = seenNear(at).filter((s) => dist(s.at, at) < 90 && tierOf(s.b) === tierOf(b) && s.b.paint !== COLORES.GREY).sort((m, n) => dist(m.at, at) - dist(n.at, at)).slice(0, 4);
+      const pool = near.length ? near.map((s) => s.b.paint) : usual(b, parcel);
+      if (near.length) lent += 1; else drawn += 1;
+      picked.set(parcel, pool[roll % pool.length]);
+    }
+    b.paint = picked.get(parcel);
+  });
+  console.log('fachadas con su color:', tally.join(' '), '; sin foto que sirva:', none, '; de los vecinos', lent, 'y al azar', drawn);
+}
+
 const hops = (poly) => { let [x, z] = [0, 0]; return poly.flatMap((p) => { const [a, b] = [Math.round(p.x * 100), Math.round(p.z * 100)]; const step = [a - x, b - z]; [x, z] = [a, b]; return step; }); };
-{
+(() => {
   // Lejos de donde se anda basta el perfil: un nudo cada 64 m y lo demás, en línea recta.
   const FAR = 16;
   const coarse = Float64Array.from(heights);
@@ -3568,7 +4023,7 @@ const hops = (poly) => { let [x, z] = [0, 0]; return poly.flatMap((p) => { const
     const t = Math.min(1, (d - 24) / 60);
     heights[j * nx + i] = heights[j * nx + i] * (1 - t) + flat * t;
   }
-}
+})();
 /**
  * Cada cota, como diferencia en centímetros con lo que harían pensar sus vecinas y en una letra: son
  * casi tres millones y como números serían diez megas. Lo que no cabe en una letra va detrás de `~`.
@@ -3593,18 +4048,18 @@ const { shrubs: planted, hedges } = garden({
   onRoad: (p, margin = 0) => onTarNow(p) || (margin > 0 && [0, 1, 2, 3].some((k) => onTarNow({ x: p.x + Math.sin((k * Math.PI) / 2) * margin, z: p.z + Math.cos((k * Math.PI) / 2) * margin }))),
 });
 // El seto de las medianas y, donde la foto enseña copa, un árbol pequeño.
-for (const { kind, row } of medianRows) {
+(() => { for (const { kind, row } of medianRows) {
   if (row.length > 2) hedges.push([kind === 'wide' ? 0.7 : 0.6, ...row.filter((_, i) => i % 4 === 0 || i === row.length - 1).flatMap((p) => [round(p.x), round(p.z)])]);
   for (let i = 2; i < row.length - 1; i += kind === 'wide' ? 3 : 5) {
     const p = row[i];
     if ([[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].filter(([x, z]) => isVerdant({ x: p.x + x, z: p.z + z })).length >= 4 && trees.every((t) => dist(t, p) > 3)) trees.push({ id: 100000 + trees.length + 5000, kind: i % 2 ? 'plum' : 'orange', ...pack(p), size: 0.7 });
   }
-}
+} })();
 // Entre los raíles y en el balasto no crece nada.
 const railsNear = gridOf(tracks.flatMap((t) => t.line.slice(1).map((b, i) => [t.line[i], b])), (s) => s, 3);
 const onRails = (p) => railsNear(p).some(([a, b]) => toSegment(p, a, b).d < 2.6);
 const shrubs = planted.filter(([, x, z]) => !inside({ x, z }, HONDO.SLAB) && !onRails({ x, z }));
-{
+(() => {
   // Berrocales: los canchos de la ladera, donde el mapa abierto marca roca viva.
   const ROCK = 7;
   const chance = random(313);
@@ -3619,9 +4074,10 @@ const shrubs = planted.filter(([, x, z]) => !inside({ x, z }, HONDO.SLAB) && !on
       n += 1;
     }
   }
+  for (const [x, z, size] of MONTE.ROCKS) shrubs.push([ROCK, x, z, size]);
   console.log('peñas en los berrocales:', n);
-}
-{
+})();
+(() => {
   // Trazos cruzados donde se juntan dos carriles, o encima de un cebreado o de una isleta: fuera.
   const at = marks.map(([x, z, angle]) => ({ x, z, angle }));
   const crossed = bagOf(at);
@@ -3633,10 +4089,10 @@ const shrubs = planted.filter(([, x, z]) => !inside({ x, z }, HONDO.SLAB) && !on
   });
   for (let i = marks.length - 1; i >= 0; i -= 1) if (spare[i]) marks.splice(i, 1);
   console.log('trazos fuera por cruzarse o pisar un cebreado:', spare.filter(Boolean).length);
-}
+})();
 /** Placas con el nombre de las calles: un poste en la acera de cada cruce, con las dos que se juntan. */
 const plates = [];
-{
+(() => {
   const corners = new Map();
   const NAMED = /^(primary|secondary|tertiary|residential|unclassified|living_street|trunk)$/;
   for (const w of ways) if (w.tags.name && NAMED.test(w.tags.highway ?? '') && !DECKED.has(w.id)) w.refs.forEach((ref, i) => {
@@ -3680,13 +4136,14 @@ const plates = [];
     plates.push([round(best.x), round(best.z), one, round(turnOne), two, round(turnTwo)]);
   }
   console.log('placas de calle:', plates.length);
-}
+})();
+const fixtures = furnish({ nodes, roads, bays, within, bounds: TERRAIN, dist, gridOf, toSegment, onRoad, builtAt, wallNear, onCrossing, inBarrio, rural, zebras });
 const data = {
   plates,
   terrain: { x0: TERRAIN.x0, z0: TERRAIN.z0, x1: TERRAIN.x1, z1: TERRAIN.z1, cell: TERRAIN.cell, nx, nz, relief },
   bounds: spanOf(REACH), reach: REACH,
-  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...medianMarks, ...REPASO.uncrossed(stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); })))].map((s) => s.map((v) => round(v))),
-  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, roads: roadNet, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees: trees.map((o) => [TREE_KINDS.indexOf(o.kind), o.x, o.z, o.size]), shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
+  surfaces: surfaces.map((s) => ({ kind: s.kind, poly: hops(s.poly) })), islets: islets.map((s) => ({ ...s, poly: hops(s.poly) })), hatches: hatches.map((s) => hops(s.poly)), stripes: [...CALCO.STRIPES, ...MONTE.STRIPES, ...COCHERAS.STRIPES, ...medianMarks, ...REPASO.uncrossed(stallMarks.filter(([x, z, u, v]) => [0.2, 0.5, 0.8].every((t) => { const p = { x: x + (u - x) * t, z: z + (v - z) * t }; return onTarNow(p) && !inIslet(p); })))].map((s) => s.map((v) => round(v))),
+  blocks: ready.map((b) => ({ ...b, poly: hops(b.poly) })), shops, halls: halls.map(({ x, z, angle, y }) => ({ x, z, angle, y })), steps, walls, fences, fixtures, roads: { nodes: roadNet.nodes, links: roadNet.links }, parking: bays, zebras: zebras.map(({ len, traced, ...z }) => z), marks, trees: trees.map((o) => [TREE_KINDS.indexOf(o.kind), o.x, o.z, o.size]), shrubs, hedges, benches, lamps, landmarks: LANDMARKS, courts: courts.map(({ poly, ...c }) => ({ ...c, ...floorTint(c) })), pools: pools.map((p) => ({ kind: p.kind, poly: hops(p.poly) })), bullring: { ...pack(BULLRING), r: round(BULLRING.r), gate: BULLRING.gate }, signals, buses,
   streams: streams.map((s) => ({ wide: s.wide, line: s.line.flatMap((p) => [p.x, p.z, p.y]) })),
   decks: decks.map(({ span, ...d }) => ({ ...d, ...(span ? { piers: span.flatMap(([a, b]) => { const n = Math.max(1, Math.round(dist(a, b) / 7)); return Array.from({ length: n }, (_, k) => ({ x: a.x + ((b.x - a.x) * (k + 0.5)) / n, z: a.z + ((b.z - a.z) * (k + 0.5)) / n })); }).filter((p) => !onTarNow(p) && ![0, 1, 2, 3, 4, 5].some((k) => onTarNow({ x: p.x + Math.cos(k) * 0.7, z: p.z + Math.sin(k) * 0.7 })) && d.slabs.some((s) => inside(p, s.poly) && deckY(s, p) - heightAt(p) > 1.6)).map(pack) } : {}), slabs: d.slabs.map((s) => ({ ...s, poly: s.poly.map(pack) })), rails: d.rails.map((s) => s.map(pack)) })),
   tracks: tracks.map((t) => ({ wired: t.wired, line: t.line.flatMap((p) => [round(p.x), round(p.z)]) })), platforms: platforms.map((poly) => poly.map(pack)),
@@ -3723,7 +4180,7 @@ const strolls = ways.filter((w) => PUBLIC.has(w.tags.highway) && w.tags.tunnel !
 
 const streets = new Map();
 const squares = [];
-for (const w of ways.filter((o) => o.tags.name && (strolls.includes(o) || o.tags.place === 'square'))) {
+(() => { for (const w of ways.filter((o) => o.tags.name && (strolls.includes(o) || o.tags.place === 'square'))) {
   if (closed(w) && (w.tags.place === 'square' || w.tags.area === 'yes' || w.tags.highway === 'pedestrian')) {
     const c = centroid(w.line);
     if (within(c, TERRAIN)) squares.push({ name: w.tags.name, ...pack(c), r: round(Math.sqrt(Math.abs(signedArea(w.line)) / Math.PI), 10) });
@@ -3735,7 +4192,7 @@ for (const w of ways.filter((o) => o.tags.name && (strolls.includes(o) || o.tags
     street.main ||= /^(primary|secondary|tertiary)$/.test(w.tags.highway);
     street.lines.push(simplify(line, 0.8).flatMap(tenth));
   }
-}
+} })();
 
 /** Red a pie: cruces de caminos y tramos entre ellos, sin las islas sueltas. */
 const spotsOf = new Map();
@@ -3765,26 +4222,26 @@ for (const w of strolls) {
   flush();
 }
 // Una plaza se cruza por el medio, no bordeándola: se unen sus entradas que se ven entre sí.
-for (const w of strolls.filter((o) => closed(o) && (o.tags.area === 'yes' || o.tags.highway === 'pedestrian'))) {
+(() => { for (const w of strolls.filter((o) => closed(o) && (o.tags.area === 'yes' || o.tags.highway === 'pedestrian'))) {
   const gates = [...new Set(w.refs)].filter((ref) => spotsOf.has(ref) && touching.get(ref) > 2);
   gates.forEach((a, i) => gates.slice(i + 1).forEach((b) => {
     const [p, q] = [spotsOf.get(a), spotsOf.get(b)];
     const clear = [0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 0.94].every((t) => { const m = { x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t }; return inside(m, w.line) && !blocksNear(m).some((k) => inside(m, k.poly)); });
     if (clear) footLinks.push([a, b]);
   }));
-}
+} })();
 const neighbours = new Map();
-for (const [a, b] of footLinks) for (const [p, q] of [[a, b], [b, a]]) neighbours.set(p, [...(neighbours.get(p) ?? []), q]);
+(() => { for (const [a, b] of footLinks) for (const [p, q] of [[a, b], [b, a]]) neighbours.set(p, [...(neighbours.get(p) ?? []), q]); })();
 let mainland = new Set();
 const visited = new Set();
-for (const start of neighbours.keys()) {
+(() => { for (const start of neighbours.keys()) {
   if (visited.has(start)) continue;
   const island = new Set([start]);
   const queue = [start];
   while (queue.length) for (const n of neighbours.get(queue.pop())) if (!island.has(n)) { island.add(n); queue.push(n); }
   for (const n of island) visited.add(n);
   if (island.size > mainland.size) mainland = island;
-}
+} })();
 const footNodes = [];
 for (const ref of mainland) { refOf.set(ref, footNodes.length); footNodes.push(tenth(spotsOf.get(ref))); }
 

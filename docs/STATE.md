@@ -34,7 +34,9 @@ ortográfica) ya no existe.
       visto bueno.**
    10. Tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías: **hecho, pendiente de su visto bueno.**
    11. Campus de la Universidad y polígono Mejostilla, con el viaducto de la Ronda Sur: **hecho, pendiente de su visto bueno.**
-   12. Más tarde, las cocheras de Vectalia, el polígono Ganadero, el recinto ferial y el mirador de la Montaña.
+   12. La Montaña (carretera, santuario, mirador, Sagrado Corazón y casa de ejercicios) y las cocheras de los autobuses: **hecho, pendiente
+      de su visto bueno.**
+   13. Más tarde, el polígono Ganadero y el recinto ferial.
 6. Misión corta.
 
 ## Qué hay
@@ -99,8 +101,39 @@ ortográfica) ya no existe.
   aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
 - Los tres brazos, en `tools/brazos.mjs`: calles, medianas, jardines, árboles y aparcamientos comparados con la foto aérea del PNOA, y puentes
   de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
-  (`src/world/reach.ts`) dice hasta dónde se puede ir. **Fuera todavía:** el polígono Ganadero, casi todo el recinto ferial y la Montaña.
-  La carretera de Badajoz consta cortada por obras y aquí se dibuja abierta, como en la foto. El carril bici que salva la Ronda Sur va a ras.
+  (`src/world/reach.ts`) dice hasta dónde se puede ir. **Fuera todavía:** el polígono Ganadero y casi todo el recinto ferial.
+- La Montaña, en `tools/monte.mjs`: huellas de OpenStreetMap, alturas del modelo de edificios del IGN y aparcamiento y canchos de la foto
+  aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. **Aproximado:** los tejados y la
+  parte de atrás del santuario, y la casa de ejercicios.
+- **Repaso a pie de calle (25 de diciembre).** Cada barrio se ha mirado con la cámara a la altura de una persona (`tools/gira.js` monta una
+  lámina de seis vistas) junto a la misma vista de la calle real, solo como referencia visual: ni geometría, ni texturas, ni capturas salen de
+  ahí. Es una muestra de calles por barrio, no todas las de la ciudad. Lo que cambió:
+  - Bajos: hay tienda solo donde el Catastro da comercio o el mapa abierto sitúa uno (`tools/bajos.mjs`, `fronts` en `FlatsDef`).
+  - Colores (`tools/color_fachada.mjs`, `tools/colores.mjs`): de la foto de fachada del Catastro en 3703 parcelas de unas 11 000, porque el
+    servicio limita las descargas; los demás, vistos desde la calle, tomados de los vecinos o los habituales de su época y clase.
+  - Alturas contrastadas con el láser del IGN. Patios y jardines con tapia, verja o malla (`tools/lindes.mjs`, `src/world/fences.ts`).
+  - Contenedores, buzones, fuentes, badenes y señales de paso (`tools/mobiliario.mjs`, `src/world/fixtures.ts`).
+  - Coches aparcados a los dos lados, en batería (`tools/baterias.json`) y en filas centrales, donde caben; dibujados por lotes
+    (`src/game/parkedCars.ts`). Las calles se centran entre fachadas en cuatro pasadas para que quepan.
+  - Las medianas anchas de toda la ciudad van con jardín o tierra según la foto aérea.
+  - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
+  - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
+    toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos
+    pintados en las casas viejas y un asfalto más claro. Calle a calle: 65 indicaciones de color más, palmeras en las medianas de Miliarios,
+    Constitución y Antonio Silva, coches en batería en la Ronda de la Pizarra y Narciso Puig, y caminos de tierra en Mar Báltico y Olivar de
+    Fuente Bárbara. A 1920 × 1080: 60 FPS de mediana en seis sitios y p99 de 22 a 34 ms.
+  - **Sin hacer:** aparcamiento en batería de Atahualpa, casa de ladrillo de Zurbarán, muro de piedra de San Roque, quitamiedos de la Ruta de
+    la Plata junto al centro comercial, aparcamiento de la calle Clavel, terrazas y desniveles de San Blas, bordillo rojo y blanco de Las Arenas, barandillas de Fuente Rocha y Concepción Arenal, y
+    la valla de la mediana en parte de la avenida de Alemania.
+  - Comprobado: 86 edificios, con los 40 mayores, paran al jugador. A 1920 × 1080, con el servidor de desarrollo: 60 FPS de mediana en siete
+    sitios y p99 de 22 a 31 ms. Capturas en `docs/evidence/pie-de-calle/`.
+- Las pruebas leen `caceres.json` del disco (`readMap` en `vite.config.ts`): pasado por el empaquetador, Vitest no puede con su tamaño.
+- La Universidad Laboral, en `tools/laboral.mjs`: cada casa de la residencia y cada pabellón por separado, con sus galerías cubiertas y su
+  jardín, según el Catastro y la foto aérea. **Sin comprobar:** el color y las ventanas de las fachadas, que desde el aire no se ven.
+- Los edificios que el Catastro da como servicio público no llevan tiendas, aunque el mapa abierto sitúe allí una empresa; tampoco los bloques
+  sin un comercio conocido a menos de 70 m. En los barrios nuevos, la tierra que se ve en la foto entre edificios ya no se pinta de losa,
+  y la acera llega hasta el bordillo.
+- La carretera de Badajoz consta cortada por obras y aquí se dibuja abierta, como en la foto. El carril bici que salva la Ronda Sur va a ras.
 - Brazos a 1920 × 1080 (24 de diciembre): 16,6 ms de mediana (60 FPS) y p98 por debajo de 31 en seis sitios; sin toques entre coches en
   esos seis. Capturas en `docs/evidence/brazos/`.
 - Repaso de todo el mapa (25 de diciembre), por cuadros y contra el mapa abierto, la foto aérea y las cotas del IGN. Sentidos, rotondas y pasos
@@ -219,8 +252,9 @@ ortográfica) ya no existe.
   policía y escapa por las puertas (`B` las abre y las cierra; rodando se cierran solas). Quien queda dentro sigue gritando.
 - En la parada se habla de lo que pasa de verdad (`src/game/stopTalk.ts`): cuánto falta para el próximo, el que se acaba
   de escapar y la hora del último. Con `H` se pregunta.
-- **Pendiente:** que a las 23:00 los autobuses se vayan a las cocheras de Vectalia con «FS» (fuera de servicio) en el rótulo,
-  en vez de la línea. Hace falta tener esa parte del mapa.
+- A las 23:00, en cuanto se quedan vacíos, ponen «FS» (fuera de servicio) y se van por el camino más corto a las cocheras de la avenida de
+  la Hispanidad (`tools/cocheras.mjs`, `pathFor` en `src/core/roads.ts`). La entrada es solo para ellos. Si el jugador los pierde de
+  vista, se retiran antes de llegar. Dentro hay autobuses aparcados (`src/world/depot.ts`), que no se conducen.
 - Los pasos de peatones van de bordillo a bordillo, sin repetirse ni pisar plazas; las paradas llevan su dársena amarilla.
 - Quien lleva mochila se la quita antes de sentarse, la deja junto a los pies y se la pone al levantarse
   (`src/core/packing.ts`, `src/game/rucksack.ts`). En el autobús la lleva en el regazo.
@@ -387,8 +421,8 @@ ortográfica) ya no existe.
   (Judería Vieja), periodistas (Audiencia), voluntarios (Conquistadores), la noche de
   La Madrila (plaza de Bruselas), yoga, pedida de mano y observadores de aves (parque del Príncipe) y arroz vecinal (Unión Europea). Salen en el mapa, en *Gente y sucesos*, con sus horas.
 - Se habla con `F` y se contesta con `1`–`4` o el ratón. Hay encargos con marca en el suelo, preguntas sobre Cáceres, regalos que se
-  llevan de un rincón a otro (manta, queso) y 30 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
-- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` `caceres-rincones-oeste.ts`, `-sur.ts`, `-este.ts`, `-campus.ts` y `-golfos.ts` (lo gamberro: botellón, grafiti, trileros, salud sexual…; todos adultos y nada explícito); decorado en `src/world/setPieces.ts`; tarjeta en
+  llevan de un rincón a otro (manta, queso) y 33 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
+- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` `caceres-rincones-oeste.ts`, `-sur.ts`, `-este.ts`, `-campus.ts`, `-monte.ts` y `-golfos.ts` (lo gamberro: botellón, grafiti, trileros, salud sexual…; todos adultos y nada explícito); decorado en `src/world/setPieces.ts`; tarjeta en
   `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
 - No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
   y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
@@ -479,7 +513,11 @@ ortográfica) ya no existe.
 - Al llegar alguien nuevo se evita repetir nombre y oficio con quien ya está en la calle.
 - **Preparado para una ciudad mayor:** `Crowd.populate` mantiene `population` vecinos alrededor
   del jugador y recicla a los que quedan a más de 62 m. Los sitios los busca `places.ts` en el
-  mapa (portales, fachadas, aceras, mostradores), 1 ms por fotograma. A mano solo van bancos y vistas.
+  mapa (portales, fachadas, aceras, mostradores), 1 ms por fotograma. A mano solo van bancos y vistas. Recién llegado de lejos nadie
+  aparece hasta que el sitio está estudiado (de medio segundo a dos segundos), cada uno sale donde más hueco hay y no caben más
+  de uno por cada cinco puntos de acera.
+- Los dedos se cierran sobre lo que se lleva y el papel se coge por los bordes, siguiendo a las dos manos (`Carried.grip`). Los ángulos
+  de brazos de cartel, escoba, cámara, megáfono, saco y móvil se calcularon para que la mano caiga en el objeto.
 - Una actividad nueva es una línea en `ACTIVITIES` (`src/game/mind.ts`), con su gesto y su objeto
   (`src/game/props.ts`).
 - Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la

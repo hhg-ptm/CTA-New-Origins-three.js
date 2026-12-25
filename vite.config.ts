@@ -26,9 +26,20 @@ function packModels(): Plugin {
   };
 }
 
+/** En las pruebas el mapa se lee del disco: son casi treinta megas y el conversor de Vitest no puede con ellos. */
+function readMap(): Plugin {
+  return {
+    name: 'read-map',
+    enforce: 'pre',
+    apply: (_, { mode }) => mode === 'test',
+    load: (id) => (/caceres\.json$/.test(id) ? { code: `import { readFileSync } from 'node:fs';\nexport default JSON.parse(readFileSync(${JSON.stringify(id)}, 'utf8'));`, moduleType: 'js' } : null),
+    transform: { order: 'pre', handler: (code, id) => (/caceres\.json$/.test(id) ? { code, map: null, moduleType: 'js' } : null) },
+  };
+}
+
 export default defineConfig({
   base: '/CTA-New-Origins-three.js/',
-  plugins: [packModels()],
+  plugins: [packModels(), readMap()],
   // Deja usar el perfilador del navegador desde `tools/gasto.js`.
   server: { headers: { 'Document-Policy': 'js-profiling' } },
   build: {

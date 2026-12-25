@@ -111,11 +111,11 @@ const MODELS: Record<NonNullable<LampDef['kind']>, (m: Maker, mats: Materials) =
   },
   /** Báculo alto de avenida, con el brazo sobre la calzada. */
   avenida(m, mats) {
-    const green = mats.solid(0x4d6156, 0.55, 0.4);
+    const steel = mats.solid(0x868d90, 0.55, 0.4);
     const head = mats.solid(0xb9bcbb, 0.45, 0.3);
     const { out, up } = HEADS.avenida;
-    m.post(green, [[0.16, 0], [0.16, 0.9], [0.1, 0.98], [0.055, up - 0.7]], 10);
-    m.pipe(green, [[0, up - 0.75, 0], [0, up - 0.2, 0.12], [0, up + 0.04, 0.6], [0, up + 0.08, out - 0.25]], 0.045);
+    m.post(steel, [[0.16, 0], [0.16, 0.9], [0.1, 0.98], [0.055, up - 0.7]], 10);
+    m.pipe(steel, [[0, up - 0.75, 0], [0, up - 0.2, 0.12], [0, up + 0.04, 0.6], [0, up + 0.08, out - 0.25]], 0.045);
     m.add(new THREE.SphereGeometry(0.2, 12, 8), head, [0, up + 0.05, out]).scale.set(0.85, 0.45, 1.9);
     m.add(new THREE.SphereGeometry(0.16, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lampGlow, [0, up + 0.01, out]).scale.set(0.85, 0.5, 1.7);
   },

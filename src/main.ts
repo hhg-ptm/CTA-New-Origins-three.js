@@ -12,7 +12,6 @@ import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
-import { CHUNK_M } from './world/chunks';
 import { trackBed } from './world/decks';
 import { CACERES } from './world/zones/caceres';
 import { PROTOTIPO } from './world/zones/prototipo';
@@ -32,6 +31,7 @@ import { Pace } from './render/pace';
 import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { World } from './world/world';
+import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
@@ -443,6 +443,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
     sound.play('doorShut', car, { gain: 0.45, delay: 0.7, reach: 14 });
   },
   claim: () => crowd.claimCar(),
+  taken: (at) => parked.holds(at),
   // Las plazas donde los concesionarios entregan lo vendido quedan libres.
 }, 9, { bays: world.zone.parking.filter((b) => !world.zone.dealers?.some((d) => d.deliveries.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 0.5))), owned: world.zone.owners }, Math.max(...UNITS_BY_LEVEL), Math.floor(Math.random() * STREET_KINDS.length));
 const patrols = new Patrols(traffic, world.zone.roads, {
@@ -557,8 +558,45 @@ let trafficOn = true;
 const OWN_CAR_M = 135;
 /** Todos los coches que hay en la calle. */
 let fleet: readonly Vehicle[] = [homeCar];
+/** Las plazas del jugador y las de los concesionarios se quedan libres. */
+const parked = new ParkedCars(world.zone.parking.filter((b) => ![world.zone.car, ...world.zone.dealers.flatMap((d) => d.deliveries)].some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 4)), (x, z) => world.groundAt(x, z));
+world.parked = (x, z, radius) => parked.touches(x, z, radius);
+scene.add(parked.root);
 function countFleet(): void {
-  fleet = [...ownCars.map((o) => o.car), ...traffic.cars.filter((t) => t.out).map((t) => t.car)];
+  fleet = [...ownCars.map((o) => o.car), ...traffic.cars.filter((t) => t.out).map((t) => t.car), ...strangers.map((s) => s.car)];
+}
+
+/** Coches aparcados que se tienen al lado: han dejado de ser de adorno. */
+interface Stranger { car: Vehicle; at: ParkedCar }
+let strangers: readonly Stranger[] = [];
+const isStranger = (car: Vehicle): boolean => strangers.some((s) => s.car === car);
+
+/** Cambia por uno de verdad el aparcado que queda a mano, y al revés cuando se deja atrás intacto. */
+function updateParked(px: number, pz: number): void {
+  for (const s of strangers) {
+    const { car, at } = s;
+    if (car.occupied || car.boarding || car === vehicle) continue;
+    const kept = Math.hypot(car.x - at.x, car.z - at.z) < 0.4 && car.health > 99 && !car.wrecked && !careOf(car).stolen && !careOf(car).shot;
+    if (Math.hypot(car.x - px, car.z - pz) < (kept ? NEAR_M + 7 : 115)) continue;
+    strangers = strangers.filter((o) => o !== s);
+    parked.yield(at.index, false);
+    cares.delete(car);
+    car.dispose();
+    countFleet();
+    break;
+  }
+  const next = creative.flying ? null : parked.wanted(px, pz);
+  const model = next && carModels.get(next.kind);
+  if (next && model && !fleet.some((c) => Math.hypot(c.x - next.x, c.z - next.z) < 3)) {
+    const car = createVehicle(next, next.kind);
+    car.attachModel(model, next.paint);
+    car.settle(world);
+    scene.add(car.root);
+    strangers = [...strangers, { car, at: next }];
+    parked.yield(next.index, true);
+    countFleet();
+  }
+  if (parked.update(px, pz, (c) => fleet.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 3))) shade.refresh();
 }
 
 /** Coches en exposición: uno de cada modelo, con la pinta del que se esté mirando. */
@@ -577,7 +615,10 @@ const carModels = new Map<CarKind, THREE.Object3D>();
 const fileOf = (kind: CarKind): string => CAR_MODELS[kind].file ?? kind;
 for (const file of new Set(CAR_KINDS.map(fileOf))) {
   loadModel(file).then((model) => {
-    for (const kind of CAR_KINDS) if (fileOf(kind) === file) carModels.set(kind, model);
+    for (const kind of CAR_KINDS) if (fileOf(kind) === file) {
+      carModels.set(kind, model);
+      parked.model(kind, model).catch((error: unknown) => console.error(`No se pudo aligerar el coche ${file}:`, error));
+    }
     for (const car of [homeCar, ...displays]) if (fileOf(car.kind) === file) car.attachModel(model, car.tuning!.paint);
     traffic.cars.forEach(({ car, unit }, i) => {
       if (car.kind === 'bus' || fileOf(car.kind) !== file) return;
@@ -1005,7 +1046,7 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
   // Si alguien ha dejado otro coche en su plaza, en la libre más próxima.
   const free = (at: { x: number; z: number }): boolean => !fleet.some((c) => c !== car && Math.hypot(c.x - at.x, c.z - at.z) < 4.6);
   const spare = [world.zone.car, ...world.zone.dealers.flatMap((d) => d.deliveries), ...world.zone.parking]
-    .filter(free).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z));
+    .filter((b) => free(b) && !parked.holds(b)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z));
   car.renew(free(home) ? home : spare[0] ?? home);
   car.settle(world);
   const care = careOf(car);
@@ -1326,20 +1367,31 @@ if (train) scene.add(train.root);
 const dogs = new Dogs((x, z) => world.groundAt(x, z), (x, z) => world.collide(x, z, 0.18, 0), (a, hand, out) => npcView.palmPoint(a.id, hand, out));
 scene.add(dogs.root);
 let survey: Generator<void, Places, void> | null = null;
+let hurry = false;
 
 function updatePlaces(px: number, pz: number): void {
-  if (!survey && Math.hypot(px - surveyed.x, pz - surveyed.z) > 26) {
+  const moved = Math.hypot(px - surveyed.x, pz - surveyed.z);
+  // Sin los muros puestos, cualquier sitio parece libre.
+  if (!world.settled) {
+    if (survey) surveyed.x = Infinity;
+    survey = null;
+    return;
+  }
+  // Si se ha ido lejos a media búsqueda, lo que se estaba mirando ya no sirve.
+  if (moved > (survey ? 45 : 26)) {
+    hurry = moved > 45;
     surveyed.x = px;
     surveyed.z = pz;
     survey = surveyPlaces(world.zone, world, paths, surveyed);
   }
-  // Como mucho un milisegundo por fotograma.
-  const until = performance.now() + 1;
+  // Como mucho un milisegundo por fotograma; recién llegado de lejos, algo más, que la calle está vacía.
+  const until = performance.now() + (arrivalFor >= 0 ? 12 : hurry ? 4 : 1);
   while (survey && performance.now() < until) {
     const step = survey.next();
     if (!step.done) continue;
     crowd.setPlaces(step.value);
     survey = null;
+    hurry = false;
   }
 }
 
@@ -1409,7 +1461,7 @@ const bubbles = new Bubbles(element('bubbles'));
 const headAt = new THREE.Vector3();
 
 const presence: Presence = {
-  x: 0, z: 0, floor: 0, speed: 0, weapon: 'none', aiming: false, dirX: 0, dirZ: 1, inCar: false, alive: true, hour: 12,
+  x: 0, z: 0, floor: 0, speed: 0, weapon: 'none', aiming: false, dirX: 0, dirZ: 1, inCar: false, alive: true, hour: 12, sees: (at) => inShot({ x: at.x, y: world.groundAt(at.x, at.z), z: at.z }),
 };
 
 /**
@@ -1648,7 +1700,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = Math.max(fade, cabDark, custodyDark).toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark).toFixed(2);
 }
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
@@ -1681,6 +1733,9 @@ function freshStart(): void {
 /** Camino de comisaría: se funde a negro, se monta el barrio y sale a la calle unas horas después. */
 let custody: { t: number; stage: 'out' | 'in'; to: Vec2 } | null = null;
 let custodyDark = 0;
+/** Fundido al aparecer en otro barrio: se abre cuando la calle ya tiene muros y gente. */
+let arrivalDark = 0;
+let arrivalFor = -1;
 const CUSTODY_H = 4;
 
 function arrestPlayer(): void {
@@ -2826,9 +2881,9 @@ function takeCar(car: Vehicle): void {
   car.occupied = true;
   const again = careOf(car).stolen && !stolen;
   if (official && !again) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
-  else if (!again && (stolen || traffic.owned(car))) commit('theft', car.x, car.z, 16);
+  else if (!again && (stolen || traffic.owned(car) || isStranger(car))) commit('theft', car.x, car.z, 16);
   car.occupied = false;
-  if (stolen || official || traffic.owned(car)) careOf(car).stolen = true;
+  if (stolen || official || traffic.owned(car) || isStranger(car)) careOf(car).stolen = true;
   if (!stolen) crowd.carHarmed(car, 'taken', presence);
 }
 
@@ -2981,7 +3036,7 @@ const streetOf = (at: { x: number; z: number }): string => cityMap.streetAt(at.x
 function dropBay(): Bay | null {
   const { x, z } = player.position;
   const away = (b: { x: number; z: number }): number => Math.hypot(b.x - x, b.z - z);
-  const near = world.zone.parking.filter((b) => away(b) > 9 && !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4.6)).sort((a, b) => away(a) - away(b));
+  const near = world.zone.parking.filter((b) => away(b) > 9 && !parked.holds(b) && !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4.6)).sort((a, b) => away(a) - away(b));
   if (near[0] && away(near[0]) < 160) return near.filter((b) => away(b) < 160).find((b) => unseen(b.x, b.z)) ?? near[0];
   // En las calles peatonales no hay plazas: se deja a un lado, en un sitio ancho por el que se pase andando.
   const clear = (x2: number, z2: number): boolean => !noRoom(x2, z2) && !strollWorld.collide(x2, z2, 2.4, 0) && !isRoad(world.surfaceAt(x2, z2)) && Math.abs(world.groundAt(x2, z2) - world.groundAt(x, z)) < 4
@@ -3456,12 +3511,20 @@ function appear(target: { x: number; z: number }): boolean {
 /** Destino al que se va a aparecer: antes se monta el barrio poco a poco, para no parar la imagen. */
 let journey: { x: number; z: number; name: string; left: number } | null = null;
 function updateJourney(dt: number): void {
+  if (arrivalFor >= 0) {
+    arrivalFor += dt;
+    const set = arrivalFor > 0.35 && world.settled && !survey && crowd.gathered && npcView.queued === 0;
+    if (set || arrivalFor > 5) arrivalFor = -1;
+  } else if (!journey) arrivalDark = Math.max(0, arrivalDark - dt / 0.45);
   if (!journey) return;
+  arrivalDark = Math.min(1, arrivalDark + dt / 0.3);
+  if (arrivalDark < 1) return;
   journey.left -= dt;
   if (!(world.prefetch(journey.x, journey.z, 13, 2) && world.outskirts(journey.x, journey.z, 6)) && journey.left > 0) return;
   const { name } = journey;
   const at = appear(journey);
   journey = null;
+  if (at) arrivalFor = 0;
   notify(at ? `${name}.` : 'Ahí no hay sitio donde ponerse de pie.', 2200);
 }
 
@@ -3657,6 +3720,7 @@ function step(dt: number, now: number): void {
   }
   updateBusRide(dt);
   countFleet();
+  updateParked(player.position.x, player.position.z);
   for (const car of fleet) updateCarState(car, dt);
   // El coche propio se queda donde se dejó, pero de lejos no se dibuja.
   for (const car of displays) car.root.visible = Math.hypot(car.x - player.position.x, car.z - player.position.z) < OWN_CAR_M;
@@ -3664,13 +3728,8 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
-  if (world.updateChunks(px, pz)) {
-    for (const key of world.activated) {
-      const [cx, cz] = key.split(',').map(Number) as [number, number];
-      // Con margen: un edificio asoma en los trozos vecinos.
-      paths.forget(cx * CHUNK_M - CHUNK_M, cz * CHUNK_M - CHUNK_M, (cx + 2) * CHUNK_M, (cz + 2) * CHUNK_M);
-    }
-  }
+  world.updateChunks(px, pz);
+  for (const at of world.fresh.splice(0)) paths.forget(...at);
   // Tumbado, se va montando el sitio donde se va a levantar.
   if (downFor >= 0) world.prefetch(SPAWN.x, SPAWN.z, 5);
   else if (!journey) world.prefetch(px, pz, spare(vehicle.occupied || myBus ? 5 : 3, 1));
@@ -3753,7 +3812,7 @@ function step(dt: number, now: number): void {
 
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people];
   shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, spare(2), npcs.agents);
-  if (paths.lazy) npcView.patience = spare(3, 0);
+  if (paths.lazy) npcView.patience = arrivalFor >= 0 ? 14 : spare(3, 0);
   npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, inShot);
   dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
@@ -3874,7 +3933,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (car) {
-    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isPolice(car.kind)));
+    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isStranger(car) || isPolice(car.kind)));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
@@ -3975,6 +4034,8 @@ interface CtaApi {
   look(yawDeg: number, pitchDeg: number, distance: number): void;
   /** Vistas a ras de suelo, aún sin tecla: solo para comprobar el cielo. */
   cycleView(): void;
+  /** Cámara clavada a la altura de una persona; `compass`, en grados desde el norte, como en los mapas. */
+  eye(x: number, z: number, compass: number, pitch?: number, height?: number): void;
   setHour(hour: number): void;
   /** Quita o devuelve el tráfico, para comparar el rendimiento. */
   traffic(on: boolean): void;
@@ -4123,6 +4184,15 @@ const api: CtaApi = {
     iso.look(yawDeg, pitchDeg, distance);
   },
   cycleView,
+  eye(x: number, z: number, compass: number, pitch = 4, height = 1.65): void {
+    // El jugador, a la espalda: si no, se vería el mundo desde dentro de su cabeza.
+    const back = THREE.MathUtils.degToRad(compass);
+    api.teleport(x - Math.sin(back) * 1.6, z + Math.cos(back) * 1.6);
+    view.pinned = new THREE.Vector3(x, world.groundAt(x, z) + height, z);
+    view.yaw = Math.PI - THREE.MathUtils.degToRad(compass);
+    view.pitch = THREE.MathUtils.degToRad(pitch);
+    if (!is3d()) cycleView();
+  },
   traffic(on: boolean): void {
     trafficOn = on;
     for (const t of traffic.cars) t.car.root.visible = on && t.out;

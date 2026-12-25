@@ -571,6 +571,35 @@ n4238980489 stationery Artes Gráficas Batanas
 n4238980515 office Volumetría Proyectos
 n4238980501 office Transportes Buzmán
 n4238980505 store Mayorista Nusano
+n4040018160 pharmacy Farmacia
+n4040027694 pharmacy Farmacia
+n4040044917 pharmacy Farmacia
+n5672596767 pharmacy Farmacia
+n729132056 pharmacy Farmacia
+n1214980545 pharmacy Farmacia
+n1292168310 pharmacy Farmacia
+n4040044916 pharmacy Farmacia
+n4498041400 pastry Obrador La Perrunilla
+w775713222 florist Flores Albahaca
+n9625710797 super Súper La Alacena
+n13363245501 cafe Café El Portalillo
+n13722870072 greengrocer Frutas Remedios
+n14163007066 super Súper Tambor
+n7147113982 bank Banco Santanar
+n4250032801 office Sede Vecinal
+n4238980514 office Montajes El Berrocal
+w1330254333 car Talleres Retama
+w1330254393 car Talleres Jaral
+w1330254407 car Talleres Cantueso
+n702743046 car Talleres Escoba
+n703722752 car Talleres Tomillar
+n2684535175 car Electromecánica Lima
+n10552592132 lottery Lotería del Estadio
+n10552824096 store Jardinería Copete
+r2066462 super Lindel
+r10991979 super Lindel
+r902251 super Súper Día y Medio
+r10991978 super Súper Día y Medio
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {
