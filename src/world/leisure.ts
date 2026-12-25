@@ -120,7 +120,7 @@ const LANES = 8;
 const LANE_M = 1.22;
 
 /** Pista de atletismo: dos rectas y dos curvas, con el campo de hierba en medio. */
-function addTrack(parent: THREE.Object3D, mats: Materials, { x, z, w, d, angle }: CourtDef, ground: (x: number, z: number) => number): void {
+function addTrack(parent: THREE.Object3D, mats: Materials, { x, z, w, d, angle, dark }: CourtDef, ground: (x: number, z: number) => number): void {
   const [c, s] = [Math.cos(angle), Math.sin(angle)];
   const straight = w / 2 - d / 2;
   /** Punto del óvalo que queda a `in` metros del borde de fuera, según el ángulo. */
@@ -152,13 +152,14 @@ function addTrack(parent: THREE.Object3D, mats: Materials, { x, z, w, d, angle }
     mesh.receiveShadow = true;
     parent.add(mesh);
   };
-  const wide = LANES * LANE_M;
-  strip(0, wide, 0.03, mats.solid(FLOOR.atletismo, 0.95));
+  const lanes = dark ? 6 : LANES;
+  const wide = lanes * LANE_M;
+  strip(0, wide, 0.03, mats.solid(dark ? 0x34363c : FLOOR.atletismo, 0.95));
   const paint = mats.solid(0xeceae2, 0.75);
-  for (let k = 0; k <= LANES; k += 1) strip(k * LANE_M - 0.03 + (k ? 0 : 0.05), k * LANE_M + 0.03 + (k ? 0 : 0.05), 0.045, paint);
+  for (let k = 0; k <= lanes; k += 1) strip(k * LANE_M - 0.03 + (k ? 0 : 0.05), k * LANE_M + 0.03 + (k ? 0 : 0.05), 0.045, paint);
   // Las dos medias lunas de dentro también son de tartán; el resto, campo de fútbol.
   const inner = d / 2 - wide;
-  for (const side of [-1, 1]) {
+  if (!dark) for (const side of [-1, 1]) {
     const shape = new THREE.Shape();
     shape.absarc(0, 0, inner, -Math.PI / 2, Math.PI / 2, false);
     const g = new THREE.ShapeGeometry(shape, 20).rotateX(-Math.PI / 2);
@@ -170,7 +171,7 @@ function addTrack(parent: THREE.Object3D, mats: Materials, { x, z, w, d, angle }
     mesh.receiveShadow = true;
     parent.add(mesh);
   }
-  addCourt(parent, mats, { kind: 'futbol', grass: true, x, z, w: straight * 2, d: inner * 2 - 3, angle }, ground);
+  addCourt(parent, mats, { kind: 'futbol', grass: !dark, x, z, w: straight * 2, d: inner * 2 - 3, angle }, ground);
 }
 
 const POSTS = (court: CourtDef): readonly (readonly [number, number])[] => {

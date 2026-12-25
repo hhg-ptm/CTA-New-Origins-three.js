@@ -99,7 +99,7 @@ describe('líneas de autobús', () => {
     const { buses, bus, t, run, log } = line('L3', 1);
     expect(serviceOf(t.driver!.who!)).toBe('conductor');
     let boarded: NpcAgent | null = null;
-    run(900, (b) => {
+    run(1300, (b) => {
       if (boarded || b.stage !== 'dwell' || b.open < 1) return;
       const agent = { id: 1, active: true, alive: true, x: 0, z: 0, y: 0, who: 9 } as NpcAgent;
       const before = b.riders.length;

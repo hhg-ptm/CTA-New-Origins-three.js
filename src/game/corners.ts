@@ -7,7 +7,7 @@ import type { Mind, Presence } from './mind';
 import { enlist, roleId, roleOf, seatOf } from './roles';
 
 /** Mobiliario de un rincón; lo monta `src/world/setPieces.ts`. */
-export type SetKind = 'obra' | 'mercado' | 'rodaje' | 'fiesta' | 'corro' | 'tertulia' | 'reparto' | 'mudanza' | 'pedestal' | 'mochilas' | 'apuntes' | 'esterillas' | 'picnic' | 'telescopio' | 'paella';
+export type SetKind = 'obra' | 'mercado' | 'rodaje' | 'fiesta' | 'corro' | 'tertulia' | 'reparto' | 'mudanza' | 'pedestal' | 'mochilas' | 'apuntes' | 'esterillas' | 'picnic' | 'telescopio' | 'paella' | 'salud' | 'mural' | 'vasitos' | 'botellon' | 'pilon';
 
 /** Alguien del reparto. Sitio y rumbo van en ejes del rincón. */
 export interface CastDef {

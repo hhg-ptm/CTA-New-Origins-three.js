@@ -35,7 +35,7 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 13, 18, 11, 10]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 15, 20, 11, 10]);
     for (const def of CACERES.buildings) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
@@ -187,10 +187,20 @@ describe('Cáceres', () => {
 
   it('ninguna plaza de aparcamiento invade un carril', () => {
     const lanes = CACERES.roads!.links.map((_, i) => laneEnds(CACERES.roads!, i));
+    // Carriles por cuadros de 24 m: son miles y se consultan tres veces por plaza.
+    const grid = new Map<string, typeof lanes>();
+    for (const lane of lanes) {
+      const [a, b] = lane;
+      for (let i = Math.floor((Math.min(a.x, b.x) - 3) / 24); i <= Math.floor((Math.max(a.x, b.x) + 3) / 24); i += 1) for (let j = Math.floor((Math.min(a.z, b.z) - 3) / 24); j <= Math.floor((Math.max(a.z, b.z) + 3) / 24); j += 1) {
+        const cell = grid.get(`${i},${j}`);
+        if (cell) cell.push(lane);
+        else grid.set(`${i},${j}`, [lane]);
+      }
+    }
     for (const bay of CACERES.parking!) {
       for (const s of [-1.9, 0, 1.9]) {
         const [x, z] = [bay.x + Math.sin(bay.heading) * s, bay.z + Math.cos(bay.heading) * s];
-        const close = lanes.filter(([a, b]) => Math.min(a.x, b.x) < x + 3 && Math.max(a.x, b.x) > x - 3 && Math.min(a.z, b.z) < z + 3 && Math.max(a.z, b.z) > z - 3);
+        const close = (grid.get(`${Math.floor(x / 24)},${Math.floor(z / 24)}`) ?? []).filter(([a, b]) => Math.min(a.x, b.x) < x + 3 && Math.max(a.x, b.x) > x - 3 && Math.min(a.z, b.z) < z + 3 && Math.max(a.z, b.z) > z - 3);
         const near = Math.min(...close.map(([a, b]) => {
           const [dx, dz] = [b.x - a.x, b.z - a.z];
           const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));

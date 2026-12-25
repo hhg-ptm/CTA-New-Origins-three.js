@@ -51,7 +51,7 @@ const SURFACES: Record<Surface, { paint: PaintedKind; color: number; roughness: 
 };
 
 /** Tonos de fachada que son de ladrillo visto y no de enfoscado. */
-const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e]);
+const BRICKS: ReadonlySet<number> = new Set([0x9a6450, 0xa87560, 0xb08a6e, 0xb79b76, 0xa36c50]);
 
 /** Segundos de viento, compartidos por toda la vegetación. */
 export const wind = { value: 0 };

@@ -153,6 +153,8 @@ export interface CourtDef extends Vec2 {
   d: number;
   angle: number;
   grass?: boolean;
+  /** Pista de atletismo de asfalto, con seis calles y el campo de tierra. */
+  dark?: boolean;
   /** Cota de su suelo, si no es la del terreno: pistas metidas entre calles a otra altura. */
   y?: number;
 }
@@ -290,7 +292,21 @@ export interface LocalDef {
   name: string;
 }
 
+/** Edificio universitario con fachada propia. */
+export interface FacultyDef {
+  look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos';
+  /** Rótulo de letras sobre el muro, junto a `sign`; `wide`, su largo. */
+  name?: string;
+  sign?: Vec2;
+  wide?: number;
+  /** Entrada principal: va en el lado más cercano. */
+  gate?: Vec2;
+  /** Cúpula del observatorio o lucernario de la azotea. */
+  tops?: readonly (Vec2 & { kind: 'dome' | 'skylight'; r?: number })[];
+}
+
 export interface FlatsDef {
+  faculty?: FacultyDef;
   floors: number;
   /** Cota de la acera ante el portal. */
   base: number;

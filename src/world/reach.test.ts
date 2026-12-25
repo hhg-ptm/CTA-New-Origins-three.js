@@ -15,7 +15,7 @@ describe('alcance de la zona', () => {
 
   it('no deja costura entre los brazos y la ciudad', () => {
     // Por donde se pasa de un rectángulo a otro, con el margen más ancho que se pide.
-    for (const [x, zs] of [[-2616, [-2200, -1500, -900]], [1228, [-2200, -1800, -1300]]] as const) for (const z of zs) for (let d = -30; d <= 30; d += 1) expect(inReach(CACERES, x + d, z, 6), `${x + d}, ${z}`).toBe(true);
-    for (const [z, xs] of [[-2296, [400, 1000]], [1716, [-1400, 0, 1200]], [-3224, [1300, 2000]], [-2300, [1400, 2300]], [-1060, [-2900, -2700]]] as const) for (const x of xs) for (let d = -30; d <= 30; d += 1) expect(inReach(CACERES, x, z + d, 6), `${x}, ${z + d}`).toBe(true);
+    for (const [x, zs] of [[-2616, [-2200, -1500, -900]], [1228, [-2200, -1800, -1300, -900, -300]], [1060, [-3700, -3400]], [1300, [-3700, -3400]]] as const) for (const z of zs) for (let d = -30; d <= 30; d += 1) expect(inReach(CACERES, x + d, z, 6), `${x + d}, ${z}`).toBe(true);
+    for (const [z, xs] of [[-2296, [400, 1000]], [1716, [-1400, 0, 1200]], [-3224, [1300, 2000]], [-2300, [1400, 2300]], [-1060, [-2900, -2700]], [-3202, [600, 1000, 1200]], [-570, [1300, 2400]], [-1400, [1300, 2300]]] as const) for (const x of xs) for (let d = -30; d <= 30; d += 1) expect(inReach(CACERES, x, z + d, 6), `${x}, ${z + d}`).toBe(true);
   });
 });

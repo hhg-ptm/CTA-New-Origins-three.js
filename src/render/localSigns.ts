@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { LocalLook } from '../world/locals';
 
+/** Lo que hace falta para pintar un rótulo; sin tablero, letras sueltas. */
+export type BoardLook = Omit<LocalLook, 'board'> & { board: number | null };
+
 /** Rótulos de los locales del mapa: cientos de nombres en unas pocas láminas compartidas. */
 const SIZE = 2048;
 const CELL = { w: 512, h: 64 } as const;
@@ -25,13 +28,13 @@ function sheetAt(i: number): (typeof sheets)[number] {
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
-    sheets.push({ pen: canvas.getContext('2d')!, map, material: new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.6 }) });
+    sheets.push({ pen: canvas.getContext('2d')!, map, material: new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.6, alphaTest: 0.4 }) });
   }
   return sheets[i]!;
 }
 
 /** Pinta un rótulo la primera vez que se pide; conviene pedirlos todos al cargar. */
-export function paintBoard(name: string, look: LocalLook): number {
+export function paintBoard(name: string, look: BoardLook): number {
   const key = `${look.board}|${look.font}|${name}`;
   const known = cells.get(key);
   if (known !== undefined) return known;
@@ -40,8 +43,11 @@ export function paintBoard(name: string, look: LocalLook): number {
   const { pen, map } = sheetAt(Math.floor(cell / PER_SHEET));
   const k = cell % PER_SHEET;
   const [x, y] = [(k % PER_ROW) * CELL.w, Math.floor(k / PER_ROW) * CELL.h];
-  pen.fillStyle = `#${look.board.toString(16).padStart(6, '0')}`;
-  pen.fillRect(x, y, CELL.w, CELL.h);
+  // Sin tablero van las letras sueltas, sobre el propio muro.
+  if (look.board !== null) {
+    pen.fillStyle = `#${look.board.toString(16).padStart(6, '0')}`;
+    pen.fillRect(x, y, CELL.w, CELL.h);
+  }
   pen.font = FONTS[look.font];
   pen.fillStyle = look.ink;
   pen.textAlign = 'center';
@@ -52,7 +58,7 @@ export function paintBoard(name: string, look: LocalLook): number {
 }
 
 /** Placa con el nombre, mirando a +Z; el fondo sigue por los lados hasta `full` metros. Sin DOM (pruebas en Node), `null`. */
-export function localBoard(name: string, look: LocalLook, w: number, h: number, full = w): THREE.Mesh | null {
+export function localBoard(name: string, look: BoardLook, w: number, h: number, full = w): THREE.Mesh | null {
   if (typeof document === 'undefined') return null;
   const cell = paintBoard(name, look);
   const k = cell % PER_SHEET;

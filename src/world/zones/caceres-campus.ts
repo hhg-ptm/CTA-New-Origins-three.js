@@ -1,0 +1,45 @@
+import type { Vec2 } from '../../core/geom';
+import type { FacultyDef } from '../zone';
+
+type Row = readonly [x0: number, z0: number, x1: number, z1: number, def: FacultyDef];
+
+/** Las facultades del campus, por el recinto en el que cae cada cuerpo del edificio; vale la primera que lo contenga. */
+const FACULTADES: readonly Row[] = [
+  [2560, -1060, 2650, -960, { look: 'enfermeria', name: 'FACULTAD DE ENFERMERÍA', sign: { x: 2645, z: -1024 }, wide: 14, gate: { x: 2623, z: -1006 } }],
+  [2628, -1262, 2690, -1222, { look: 'hospital', name: 'HOSPITAL CLÍNICO VETERINARIO', sign: { x: 2640, z: -1217 }, wide: 16, gate: { x: 2655, z: -1214 } }],
+  [2612, -1245, 2765, -1084, { look: 'veterinaria', name: 'FACULTAD DE VETERINARIA', sign: { x: 2733, z: -1143 }, wide: 15, gate: { x: 2726, z: -1141 } }],
+  [2735, -1035, 2835, -935, { look: 'tecnologico', name: 'PARQUE CIENTÍFICO Y TECNOLÓGICO', sign: { x: 2760, z: -1000 }, wide: 17, gate: { x: 2757, z: -995 } }],
+  [2790, -1130, 2850, -1060, { look: 'institutos', name: 'EDIFICIO DE USOS MÚLTIPLES', sign: { x: 2810, z: -1101 }, wide: 14, gate: { x: 2805, z: -1090 } }],
+  [2840, -1180, 2910, -1110, { look: 'institutos', name: 'INSTITUTOS DE INVESTIGACIÓN', sign: { x: 2882, z: -1170 }, wide: 16, gate: { x: 2872, z: -1172 } }],
+  [3068, -982, 3092, -958, { look: 'investigacion', gate: { x: 3085, z: -978 } }],
+  [3092, -1000, 3112, -975, { look: 'anexo' }],
+  [3078, -1100, 3140, -1005, { look: 'teleco', name: 'TELECOMUNICACIONES', sign: { x: 3122, z: -1070 }, wide: 12, gate: { x: 3085, z: -1060 } }],
+  [2990, -1110, 3030, -1045, { look: 'politecnica', name: 'ESCUELA POLITÉCNICA', sign: { x: 3006, z: -1094 }, wide: 17, gate: { x: 3006, z: -1094 } }],
+  [2900, -1110, 3078, -975, {
+    look: 'politecnica', gate: { x: 2993, z: -1008 },
+    tops: [{ kind: 'skylight', x: 2954, z: -1008.5 }, { kind: 'skylight', x: 2992, z: -997 }, { kind: 'skylight', x: 3039.5, z: -985 }],
+  }],
+  [3285, -1168, 3305, -1135, { look: 'profesorado', name: 'FORMACIÓN DEL PROFESORADO', sign: { x: 3291, z: -1136 }, wide: 13 }],
+  [3230, -1275, 3330, -1135, { look: 'profesorado', gate: { x: 3302, z: -1160 }, tops: [{ kind: 'dome', x: 3252.7, z: -1223.2, r: 2.3 }] }],
+  [3438, -1165, 3482, -1080, { look: 'biblioteca', name: 'BIBLIOTECA CENTRAL', sign: { x: 3433, z: -1128 }, wide: 12, gate: { x: 3441, z: -1155 } }],
+  [3415, -1095, 3438, -1075, { look: 'biblioteca' }],
+  [3350, -1225, 3482, -1135, { look: 'letras', name: 'FACULTAD DE FILOSOFÍA Y LETRAS', sign: { x: 3370, z: -1103 }, wide: 17, gate: { x: 3391, z: -1125 } }],
+  [3330, -1000, 3450, -810, { look: 'derecho', name: 'FACULTAD DE DERECHO', sign: { x: 3391, z: -958 }, wide: 13, gate: { x: 3391, z: -958 } }],
+  [2895, -1510, 3010, -1325, { look: 'deporte', name: 'CIENCIAS DEL DEPORTE', sign: { x: 2942, z: -1404 }, wide: 13, gate: { x: 2940, z: -1406 } }],
+  [2970, -1275, 3035, -1185, { look: 'deporte', name: 'PABELLÓN UNIVERSITARIO', sign: { x: 2985, z: -1190 }, wide: 16, gate: { x: 2967, z: -1230 } }],
+];
+
+/** La facultad de un cuerpo de edificio; el rótulo, la entrada y los remates solo van en el cuerpo más cercano. */
+export function facultyOf(poly: readonly Vec2[]): FacultyDef | undefined {
+  const c = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
+  const row = FACULTADES.find(([x0, z0, x1, z1]) => c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1);
+  if (!row) return undefined;
+  const { look, name, sign, wide, gate, tops } = row[4];
+  const near = (p: Vec2): boolean => poly.some((a, i) => {
+    const b = poly[(i + 1) % poly.length]!;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t) < 7;
+  });
+  return { look, ...(name && sign && near(sign) ? { name, sign, ...(wide ? { wide } : {}) } : {}), ...(gate && near(gate) ? { gate } : {}), ...(tops ? { tops } : {}) };
+}

@@ -24,6 +24,7 @@ const SCENE_MOOD: Record<keyof typeof SCENE_LINES, Mood | undefined> = {
   sing: 'drunk', tipsy: 'drunk', mate: 'drunk', tut: 'annoyed', insults: 'angry', onlookers: 'worried', pry: 'focus',
   lottery: 'happy', buys: 'amused', lost: 'worried', asks: 'worried', directs: 'amused', parcel: 'amused',
   spilt: 'surprised', picksUp: 'amused', grateful: 'happy', alone: 'annoyed', dizzy: 'pain', tends: 'worried', better: 'worried', shutOut: 'annoyed', cheers: 'happy',
+  spray: 'focus', prank: 'amused', woken: 'angry', deal: 'worried', flirt: 'amused', charmed: 'happy', rejected: 'annoyed', crushed: 'sad', split: 'angry',
 };
 
 const SPOKEN = new Map<string, Mood | undefined>([

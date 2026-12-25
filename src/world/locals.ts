@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { localBoard, paintBoard } from '../render/localSigns';
+import { localBoard, paintBoard, type BoardLook } from '../render/localSigns';
 import type { Materials } from '../render/materials';
 import type { WindowKind } from '../render/windows';
 import type { Vec2 } from '../core/geom';
@@ -97,7 +97,7 @@ export function shine(quads: Quads, mats: Materials, { origin, along, out }: Sid
 }
 
 /** Cuelga un rótulo con su nombre; `x` e `y`, su centro. */
-export function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: LocalLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
+export function hang(body: THREE.Object3D, { origin, along, out }: Side, name: string, look: BoardLook, x: number, y: number, w: number, h: number, z: number, full = w): void {
   const sign = localBoard(name, look, w, h, full);
   if (!sign) return;
   sign.position.set(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);

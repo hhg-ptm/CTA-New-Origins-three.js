@@ -1,4 +1,6 @@
 import { planOf } from '../shops';
+import { FACULTY } from '../faculties';
+import { facultyOf } from './caceres-campus';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { cornersOf } from './caceres-rincones';
@@ -9,7 +11,7 @@ import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
-import type { BlockDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
+import type { BlockDef, FacultyDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
@@ -44,7 +46,7 @@ interface Source {
   stripes: [number, number, number, number][];
   courts: NonNullable<ZoneDef['courts']>;
   pools: { kind: NonNullable<ZoneDef['pools']>[number]['kind']; poly: number[] }[];
-  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[] }[];
+  blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
@@ -117,8 +119,8 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay }) => ({
-  id, poly, y0, y1, tint: civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay ? { clay } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, feet, crown, locals, clay, faculty = facultyOf(poly) }) => ({
+  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(trade ? { trade } : {}), ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 const buildings: BuildingDef[] = data.shops.map((s) => ({
@@ -196,6 +198,8 @@ const gatherings: GatheringDef[] = [
   { kind: 'partida', x: -900.5, z: 2099.5, angle: 0.6 }, { kind: 'terraza', x: -960, z: 2330, angle: 0.3 }, { kind: 'musico', x: -940.5, z: 2333, angle: 1.4 }, { kind: 'clase', x: 480, z: 2124.5, angle: 0.4 },
   // Gredos, Mejostilla, Cáceres el Viejo y Vegas del Mocho.
   { kind: 'terraza', x: 637, z: -2700, angle: 0.5 }, { kind: 'petanca', x: 1696, z: -2812, angle: 0.2 }, { kind: 'terraza', x: 1554.5, z: -2203, angle: 0.9 }, { kind: 'partida', x: 1298.5, z: -1433.5, angle: 0.7 },
+  // El campus, la Universidad Laboral y el parque del polígono Mejostilla.
+  { kind: 'clase', x: 3078, z: -1330, angle: 0.4 }, { kind: 'musico', x: 3302, z: -1134, angle: 0.8 }, { kind: 'terraza', x: 3300, z: -1120, angle: 0.3 }, { kind: 'partida', x: 2150, z: -1110, angle: 0.5 }, { kind: 'petanca', x: 845, z: -3413, angle: 0.2 },
 ];
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */

@@ -3,16 +3,18 @@
  * Viejo, Vegas del Mocho y Las Candelas al nordeste; y Aldea Moret y Casa Plata al sur. Lo que se ve en la ortofoto
  * del PNOA (IGN, CC BY 4.0) y no viene en el mapa abierto.
  */
+import * as CAMPUS from './campus.mjs';
+
 const at = (list) => list.map(([x, z]) => ({ x, z }));
 /** Todo es campo menos los barrios, que aquí salen solos de las casas y de la foto. Con matas más claras que en la dehesa. */
 export const CAMPO = [
-  [[-4192, -3904], [-2656, -3904], [-2656, 3136], [-4192, 3136]], [[-2656, -3904], [2480, -3904], [2480, -2336], [-2656, -2336]],
-  [[1264, -2336], [2480, -2336], [2480, 3136], [1264, 3136]], [[-2656, 1756], [1264, 1756], [1264, 3136], [-2656, 3136]],
+  [[-4192, -4256], [-2656, -4256], [-2656, 3136], [-4192, 3136]], [[-2656, -4256], [3744, -4256], [3744, -2336], [-2656, -2336]],
+  [[1264, -2336], [3744, -2336], [3744, 3136], [1264, 3136]], [[-2656, 1756], [1264, 1756], [1264, 3136], [-2656, 3136]],
 ].map(at).map((poly) => Object.assign(poly, { sparse: true }));
 export const BARRIOS = [];
 export const SOLARES = [];
 export const WOODS = [];
-export const DIRT = [];
+export const DIRT = CAMPUS.DIRT;
 /** Suelo de los solares que el Catastro da por construidos y no lo están. */
 export const ASPHALT = [
   // Gasolinera de la avenida de Gredos.
@@ -21,17 +23,18 @@ export const ASPHALT = [
   [[1789.5, -2437.3], [1749.2, -2384.8], [1662.6, -2451.2], [1660.7, -2462.5], [1682.2, -2489.9], [1728, -2454], [1737.3, -2482.3], [1751.5, -2474.2], [1779.4, -2453.3], [1777.8, -2451.2], [1787.9, -2443.5], [1785.5, -2440.4]],
   // Aparcamiento de un supermercado, en Casa Plata.
   [[437.4, 2337.4], [476.3, 2418.5], [425.2, 2442.9], [386.5, 2361.7]],
-].map(at);
+].map(at).concat(CAMPUS.ASPHALT);
 /** Plazas en batería del aparcamiento de Casa Plata: seis filas a lo largo. */
 export const BATTERY = [[3.8, 1], [16.8, -1], [21.8, 1], [34.8, -1], [39.8, 1], [52.8, -1]].map(([d, side]) => ({
   from: [437.4 - 0.9 * d + 0.433 * 5, 2337.4 + 0.433 * d + 0.9 * 5], to: [437.4 - 0.9 * d + 0.433 * 84, 2337.4 + 0.433 * d + 0.9 * 84], side,
 }));
 export const NO_LOT = [];
-export const NOT_BUILT = at([[631, -2560], [1741, -2452], [431, 2390], [-672, 1813], [946, 2253]]);
+export const NOT_BUILT = at([[631, -2560], [1741, -2452], [431, 2390], [-672, 1813], [946, 2253]]).concat(CAMPUS.NOT_BUILT);
 /** El edificio de la pista de prácticas. */
-export const SEEN = [{ floors: 1, poly: at([[1747, -2446], [1761, -2460], [1779, -2441], [1764, -2427]]) }];
+export const SEEN = [{ floors: 1, poly: at([[1747, -2446], [1761, -2460], [1779, -2441], [1764, -2427]]) }, ...CAMPUS.SEEN];
 export const COURTS = [];
 export const CANOPIES = [
+  ...CAMPUS.CANOPIES,
   { kind: 'gasolinera', high: 4.8, poly: at([[626.8, -2564], [639.9, -2573], [647.3, -2563], [633.1, -2551.6]]) },
   { kind: 'aparcamiento', high: 3.2, poly: at([[636.5, -2612], [644.5, -2612], [644.5, -2587], [636.5, -2587]]) },
 ];
@@ -44,6 +47,7 @@ export const NOT_PATH = [257266368, 61986258, 864583221, 1380263231];
 export const NOT_BRIDGE = [310763166];
 /** Cotas de los tableros: modelo de superficie del IGN (MDS, 5 m). */
 export const BRIDGES = [
+  ...CAMPUS.BRIDGES,
   {
     // La Ronda Norte sobre la calle de Los Picapiedra, cada calzada por su tablero.
     name: 'ronda-norte', kind: 'road', y: [-75.6, -76.9], axis: at([[1544.5, -1774.2], [1587, -1752.5]]), wide: 5.3, lanes: [[0, 8]], over: [37803415],
@@ -115,4 +119,4 @@ export const BRIDGES = [
 ];
 
 /** Edificios públicos que el Catastro no da como tales. */
-export const CIVIC = [[-1331, 2324]];
+export const CIVIC = [[-1331, 2324], ...CAMPUS.CIVIC];

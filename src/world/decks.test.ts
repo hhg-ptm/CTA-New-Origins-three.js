@@ -24,7 +24,7 @@ describe('puentes', () => {
   // Con 0,45 m un coche choca; a la orilla del carril se admite algo menos.
   it('se entra y se sale rodando, sin escalón', () => {
     for (const d of decks.filter((o) => o.kind === 'road')) {
-      const { a, b } = d.slabs[0]!;
+      for (const { a, b } of d.slabs) {
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       const [ux, uz] = [(b.x - a.x) / len, (b.z - a.z) / len];
       for (const [t, w] of d.lanes!) for (const k of [-0.4, -0.2, 0, 0.2, 0.4]) {
@@ -37,6 +37,7 @@ describe('puentes', () => {
           before = y;
           if (Math.abs(k) < 0.3) expect(from(y, () => world.touches(x, z, 0.9, 0)), `${d.name}: obstáculo en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(false);
         }
+      }
       }
     }
   });
@@ -87,9 +88,8 @@ describe('puentes', () => {
 
   it('las barandillas van a los lados y no cortan el paso', () => {
     for (const d of decks.filter((o) => o.kind === 'road')) for (const [p, q] of d.rails) {
-      const [a, b] = [d.slabs[0]!.a, d.slabs[0]!.b];
-      const cos = ((q.x - p.x) * (b.x - a.x) + (q.z - p.z) * (b.z - a.z)) / (Math.hypot(q.x - p.x, q.z - p.z) * Math.hypot(b.x - a.x, b.z - a.z));
-      expect(Math.abs(cos), d.name).toBeGreaterThan(0.99);
+      const cos = Math.max(...d.slabs.map(({ a, b }) => Math.abs(((q.x - p.x) * (b.x - a.x) + (q.z - p.z) * (b.z - a.z)) / (Math.hypot(q.x - p.x, q.z - p.z) * Math.hypot(b.x - a.x, b.z - a.z)))));
+      expect(cos, d.name).toBeGreaterThan(0.99);
     }
   });
 

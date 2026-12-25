@@ -45,9 +45,9 @@ function town(hour: number, seed = 5, cops = false) {
 describe('sucesos de día y de noche', () => {
   it('cada uno tiene su horario, también pasada la medianoche', () => {
     const at = (hour: number): SceneKind[] => KINDS.filter((k) => sceneOpen(k, hour));
-    expect(at(12)).toEqual(['loteria', 'turista', 'reparto', 'compra', 'perro', 'mareo', 'reencuentro']);
-    expect(at(1)).toEqual(['borracho', 'pelea', 'merodeador', 'llaves']);
-    expect(at(23.8)).toEqual(['borracho', 'pelea', 'merodeador', 'reencuentro', 'pedida', 'llaves']);
+    expect(at(12)).toEqual(['loteria', 'turista', 'reparto', 'compra', 'perro', 'mareo', 'reencuentro', 'ruptura']);
+    expect(at(1)).toEqual(['borracho', 'pelea', 'merodeador', 'llaves', 'grafiti', 'timbres', 'trapicheo', 'ligue']);
+    expect(at(23.8)).toEqual(['borracho', 'pelea', 'merodeador', 'reencuentro', 'pedida', 'llaves', 'grafiti', 'timbres', 'trapicheo', 'ligue', 'ruptura']);
     expect(at(6.5)).toEqual([]);
   });
 
@@ -80,8 +80,8 @@ describe('sucesos de día y de noche', () => {
     expect(npcs.agents.some((a) => crowd.mind(a).act === 'scene')).toBe(false);
   });
 
-  it.each(['compra', 'mareo', 'reencuentro', 'pedida', 'llaves', 'perro'] as SceneKind[])('%s llega a su final y no deja nada por medio', (kind) => {
-    const { crowd, run, p, npcs } = town(kind === 'llaves' ? 23 : 19);
+  it.each(['compra', 'mareo', 'reencuentro', 'pedida', 'llaves', 'perro', 'grafiti', 'timbres', 'trapicheo', 'ligue', 'ruptura'] as SceneKind[])('%s llega a su final y no deja nada por medio', (kind) => {
+    const { crowd, run, p, npcs } = town(['llaves', 'grafiti', 'timbres'].includes(kind) ? 23 : 21);
     if (kind === 'perro') npcs.agents.find((a) => a.resident && !crowd.mind(a).person.service && !crowd.mind(a).traits.jogger)!.dog = 1;
     const chosen = kind === 'perro' ? [...crowd.minds.values()].filter((m) => m.self.dog !== undefined).slice(0, 1) : [];
     expect(crowd.scenes.begin(kind, p, chosen)).toBe(true);
@@ -95,11 +95,28 @@ describe('sucesos de día y de noche', () => {
       }
       return !s;
     });
-    const last = { compra: 'thanks', mareo: 'up', reencuentro: 'talk', pedida: 'yes', llaves: 'call', perro: 'pet' }[kind as string];
+    const last = { compra: 'thanks', mareo: 'up', reencuentro: 'talk', pedida: 'yes', llaves: 'call', perro: 'pet', grafiti: 'admire', timbres: 'ring', trapicheo: 'swap', ligue: 'answer', ruptura: 'over' }[kind as string];
     expect([...steps], kind).toContain(last);
     expect(age).toBeLessThan(SCENES[kind].seconds);
     expect(crowd.scenes.fruit).toHaveLength(0);
     expect(npcs.agents.some((a) => crowd.mind(a).act === 'scene')).toBe(false);
+  });
+
+  it('un trapicheo se deshace si llega la policía o si alguien se acerca a mirar', () => {
+    for (const by of ['police', 'player']) {
+      const { crowd, run, p, npcs, said } = town(22);
+      expect(crowd.scenes.begin('trapicheo', p)).toBe(true);
+      const cast = crowd.scenes.current!.cast;
+      run(40, () => crowd.scenes.current?.step === 'talk');
+      expect(cast.every((m) => m.life.age >= 20)).toBe(true);
+      const a = cast[0]!.self;
+      if (by === 'police') Object.assign(npcs.agents.find((o) => o.role === 'police')!, { active: true, x: a.x + 4, z: a.z });
+      else Object.assign(p, { inCar: false, x: a.x + 1.5, z: a.z });
+      run(1);
+      expect(crowd.scenes.current).toBeNull();
+      if (by === 'police') expect(cast[0]!.act).toBe('flee');
+      else expect(said.has('¿Y tú qué miras? Aquí no pasa nada.')).toBe(true);
+    }
   });
 
   it('la pelea se corta si llega la policía o si alguien se mete en medio', () => {

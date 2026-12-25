@@ -39,4 +39,6 @@ export const HALL_SITES: readonly HallSite[] = [
   { name: 'ESTACIÓN DE AUTOBUSES', near: { x: -349, z: 1133 }, w: 16, d: 9 },
   // Nave del polígono de Las Capellanías.
   { name: 'TALLERES EL TRAILER', near: { x: -3337.6, z: -1438 }, w: 14, d: 11.5 },
+  // Nave del polígono Mejostilla.
+  { name: 'MECÁNICA PTOLOMEO', near: { x: 954.1, z: -3706.6 }, w: 11.4, d: 12 },
 ];

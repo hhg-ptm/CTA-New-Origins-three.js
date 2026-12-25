@@ -19,6 +19,7 @@ import * as HONDO from './hondo.mjs';
 import * as ALTO from './alto.mjs';
 import * as PONIENTE from './poniente.mjs';
 import * as BRAZOS from './brazos.mjs';
+import * as CAMPUS from './campus.mjs';
 import * as REPASO from './repaso.mjs';
 import { garden } from './jardines.mjs';
 import { LOCALES } from './locales.mjs';
@@ -37,7 +38,7 @@ const OUT_MAP = join(HERE, '../src/world/zones/caceres-mapa.json');
 /** Centro del mapa (0, 0): paseo de Cánovas. */
 const ORIGIN = { lat: 39.47035, lon: -6.378 };
 /** Terreno que se dibuja y zona por la que se puede andar. */
-const TERRAIN = { x0: -4192, z0: -3904, x1: 2480, z1: 3136, cell: 4 };
+const TERRAIN = { x0: -4192, z0: -4256, x1: 3744, z1: 3136, cell: 4 };
 /**
  * Por donde se anda: la ciudad entera y tres brazos que salen de ella. Lo que queda entre brazo y
  * brazo es campo abierto: se ve a lo lejos, pero sin detalle.
@@ -50,6 +51,10 @@ const REACH = [
   { x0: 300, z0: -3224, x1: 2408, z1: -2280 }, { x0: 1180, z0: -3850, x1: 2200, z1: -3200 }, { x0: 1200, z0: -2300, x1: 2408, z1: -1260 },
   // Aldea Moret y Casa Plata.
   { x0: -1520, z0: 1700, x1: 1336, z1: 3096 },
+  // El polígono Mejostilla, al norte de Gredos.
+  { x0: 440, z0: -4200, x1: 1080, z1: -3180 }, { x0: 1040, z0: -3790, x1: 1340, z1: -3180 },
+  // El campus, y al sur de la avenida, la Residencial Universidad y la Ronda hasta San Marquino.
+  { x0: 1190, z0: -1560, x1: 3690, z1: -540 }, { x0: 1190, z0: -600, x1: 2540, z1: -60 },
 ];
 const spanOf = (rects) => ({ x0: Math.min(...rects.map((r) => r.x0)), z0: Math.min(...rects.map((r) => r.z0)), x1: Math.max(...rects.map((r) => r.x1)), z1: Math.max(...rects.map((r) => r.z1)) });
 const BOUNDS = { ...spanOf(REACH), rects: REACH };
@@ -61,7 +66,7 @@ const BBOX = { s: 39.4668, w: -6.3876, n: 39.4824, e: -6.3664 };
 /** Los datos se piden por franjas, según ha ido creciendo el mapa. El Catastro no sirve áreas grandes de una vez: cada franja va por cuadros. */
 const STRIPS = [{ name: 'norte', w: -6.3814, e: BBOX.e, x: 3, z: 4 }, { name: 'oeste', w: BBOX.w, e: -6.3814, x: 2, z: 4 }, { name: 'sur', s: 39.4598, n: BBOX.s, w: -6.3884, e: -6.3656, x: 3, z: 2 }, { name: 'este', s: 39.4598, n: BBOX.n, w: -6.3680, e: -6.3600, x: 2, z: 6 }, { name: 'hondo', s: 39.4540, n: 39.4598, w: -6.3884, e: -6.3600, x: 4, z: 2 }, { name: 'alto', s: 39.4818, n: 39.4920, w: -6.3868, e: -6.3616, x: 4, z: 3 }, { name: 'poniente', s: 39.4540, n: 39.4926, w: -6.4096, e: -6.3866, x: 4, z: 8 },
   { name: 'capellanias', s: 39.4801, n: 39.4936, w: -6.4263, e: -6.4071, x: 3, z: 3 }, { name: 'enlace', s: 39.4775, n: 39.4810, w: -6.4126, e: -6.4078, x: 2, z: 1 }, { name: 'mejostilla', s: 39.4901, n: 39.5000, w: -6.3747, e: -6.3482, x: 4, z: 2 }, { name: 'viejo', s: 39.4986, n: 39.5051, w: -6.3637, e: -6.3507, x: 2, z: 2 },
-  { name: 'mocho', s: 39.4806, n: 39.4914, w: -6.3636, e: -6.3485, x: 3, z: 3 }, { name: 'aldea', s: 39.4417, n: 39.4557, w: -6.3972, e: -6.3623, x: 5, z: 3 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
+  { name: 'mocho', s: 39.4806, n: 39.4914, w: -6.3636, e: -6.3485, x: 3, z: 3 }, { name: 'aldea', s: 39.4417, n: 39.4557, w: -6.3972, e: -6.3623, x: 5, z: 3 }, { name: 'poligono', s: 39.4985, n: 39.5088, w: -6.3734, e: -6.3619, x: 2, z: 3 }, { name: 'campus', s: 39.4700, n: 39.4850, w: -6.3648, e: -6.3338, x: 5, z: 4 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
 /** De aquí para abajo, el sur: lo último que se añadió. */
 const SOUTH = 300;
 /** Y de aquí para la derecha, el este. */
@@ -242,7 +247,7 @@ const rasterOf = async (name, { s, n, w, e }) => {
 };
 const [upper, lower, right, bottom, top, left] = await Promise.all([rasterOf('oeste-mdt.asc', BBOX), rasterOf('sur-mdt.asc', STRIPS[2]), rasterOf('este-mdt.asc', STRIPS[3]), rasterOf('hondo-mdt.asc', STRIPS[4]), rasterOf('alto-mdt.asc', STRIPS[5]), rasterOf('poniente-mdt.asc', STRIPS[6])]);
 /** El rectángulo entero, para los brazos y lo que se ve entre ellos. */
-const whole = await rasterOf('todo-mdt.asc', { s: 39.4413, n: 39.5068, w: -6.4279, e: -6.3477 });
+const whole = await rasterOf('entero-mdt.asc', { s: 39.4413, n: 39.5100, w: -6.4279, e: -6.3330 });
 const east = utm(ORIGIN.lat, ORIGIN.lon + 0.001);
 const north = utm(ORIGIN.lat + 0.001, ORIGIN.lon);
 /** Inversa local de la proyección, de sobra para esta distancia. */
@@ -370,6 +375,7 @@ function snug(poly) {
   });
   return best;
 }
+const TRACKS = [SUR.TRACK, CAMPUS.TRACK];
 const flatOnes = ways.filter((w) => w.line.length > 3 && dist(w.line[0], w.line.at(-1)) < 0.1 && w.line.every((p) => within(p, TERRAIN, -6))).map((w) => ({ w, poly: w.line.slice(0, -1) }));
 const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, poly }) => {
   const c = snug(poly);
@@ -378,15 +384,17 @@ const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, 
   return { kind, poly, ...pack(c), w: round(c.w), d: round(c.d), angle: round(c.angle, 10000), ...(/grass/.test(w.tags.surface ?? '') ? { grass: true } : {}) };
 }).filter((c) => c.w > 9 && c.d > 6 && c.w * c.d * 0.8 < Math.abs(signedArea(c.poly)));
 {
-  // La pista de atletismo, un óvalo con el campo de fútbol dentro.
-  const { w, d, angle, x, z } = SUR.TRACK;
+  // Las pistas de atletismo, cada una un óvalo con el campo dentro.
+  for (const track of TRACKS) {
+  const { w, d, angle, x, z } = track;
   const poly = Array.from({ length: 48 }, (_, k) => {
     const t = ((k + 0.5) / 48) * Math.PI * 2;
     const [u, v] = [(Math.cos(t) > 0 ? 1 : -1) * (w - d) / 2 + (Math.cos(t) * d) / 2, (Math.sin(t) * d) / 2];
     return { x: x + Math.cos(angle) * u + Math.sin(angle) * v, z: z - Math.sin(angle) * u + Math.cos(angle) * v };
   });
   for (let i = courts.length - 1; i >= 0; i -= 1) if (inside(courts[i], poly)) courts.splice(i, 1);
-  courts.push({ ...SUR.TRACK, poly });
+  courts.push({ ...track, poly });
+  }
 }
 const pools = flatOnes.filter(({ w }) => w.tags.leisure === 'swimming_pool' || ((w.tags.natural === 'water' || w.tags.amenity === 'fountain') && (w.line[0].x < -224 || fresh(w.line[0]))))
   .map(({ w, poly }) => ({ kind: w.tags.leisure ? 'piscina' : Math.abs(signedArea(poly)) > 330 ? 'estanque' : 'fuente', poly: simplifyRing(poly, 0.12) }))
@@ -556,7 +564,7 @@ const streams = [];
   }
   const bed = gridOf(streams.flatMap((s) => s.line.slice(1).map((b, i) => [s.line[i], b])), (s) => s, 14);
   // Junto a los puentes de los brazos la orilla es un muro, no un talud: el tablero apoya casi encima.
-  const steepAt = (p) => (BRAZOS.BRIDGES.some((o) => o.kind === 'road' && toSegment(p, ...o.axis).d < 14) ? 2.2 : 0.5);
+  const steepAt = (p) => (BRAZOS.BRIDGES.some((o) => o.kind === 'road' && !o.run && toSegment(p, ...o.axis).d < 14) ? 2.2 : 0.5);
   shape(TERRAIN, 0, (p, h) => {
     for (const [a, b] of bed(p)) { const s = toSegment(p, a, b); h = Math.min(h, a.y + (b.y - a.y) * s.t - 0.45 + Math.max(0, s.d - 3) * steepAt(p)); }
     return h;
@@ -673,6 +681,11 @@ const decks = BRIDGES.map((b) => {
     const [p, q] = [{ x: a.x - ux * half, z: a.z - uz * half }, { x: c.x + ux * half, z: c.z + uz * half }];
     return { poly: [[p, 1], [q, 1], [q, -1], [p, -1]].map(([o, s]) => ({ x: o.x + uz * half * s, z: o.z - ux * half * s })), a: { ...pack(a), y: ya }, b: { ...pack(c), y: yc } };
   };
+  if (b.run) {
+    // Viaducto de varios tramos: barandas por los dos costados y pilas en cada quiebro.
+    const slabs = b.run.map(({ poly, axis: [a, c], y }) => ({ poly, a: { ...pack(a), y: y[0] }, b: { ...pack(c), y: y[1] } }));
+    return { name: b.name, kind: 'road', lanes: b.lanes, slabs, rails: slabs.flatMap(({ poly }) => [[poly[0], poly[3]], [poly[1], poly[2]]]), piers: b.piers };
+  }
   if (b.kind === 'road') {
     const [a, c] = b.axis;
     const len = dist(a, c);
@@ -720,7 +733,7 @@ for (const d of decks) {
 for (const d of decks.filter((o) => o.kind === 'foot')) d.span = d.slabs.map((s) => [s.a, s.b]);
 const roadDecks = decks.filter((d) => d.kind === 'road');
 /** ¿Pasa por encima un puente de coches? */
-const underDeck = (p) => roadDecks.some((d) => inside(p, d.slabs[0].poly));
+const underDeck = (p) => roadDecks.some((d) => d.slabs.some((s) => inside(p, s.poly)));
 /** Calles que van por el tablero: abajo no dejan huella. */
 const DECKED = new Set(BRIDGES.flatMap((b) => b.over ?? []));
 
@@ -1033,7 +1046,7 @@ for (const p of pools) paint('slabs', p.kind === 'estanque' ? p.poly : grown(p.p
 for (const c of courts) paint(c.grass ? 'soil' : 'paving', c.poly);
 for (const poly of SUR.DRY) paint('field', poly);
 for (const poly of [...SUR.DIRT, ...LATE.DIRT]) paint('sand', poly);
-{ const { x, z, w, d, angle } = SUR.TRACK; const [a, b] = [(w - d) / 2, d / 2 - 9.8]; paint('soil', [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => ({ x: x + Math.cos(angle) * u + Math.sin(angle) * v, z: z - Math.sin(angle) * u + Math.cos(angle) * v }))); }
+for (const { x, z, w, d, angle } of TRACKS) { const [a, b] = [(w - d) / 2, d / 2 - 9.8]; paint('soil', [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => ({ x: x + Math.cos(angle) * u + Math.sin(angle) * v, z: z - Math.sin(angle) * u + Math.cos(angle) * v }))); }
 paint('slabs', disc(BULLRING, BULLRING.r + 1.6, 40));
 paint('sand', disc(BULLRING, BULLRING.r * 0.7, 40));
 // Isletas y rotondas, por encima de la calzada.
@@ -1211,7 +1224,7 @@ for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING]) {
 }
 // Lo que cubre una marquesina no es un edificio: se levanta aparte, y la tienda de al lado va en `SEEN`.
 blocks = blocks.filter((b) => ![...SUR.CANOPIES, ...LATE.CANOPIES].some((c) => inside({ x: c.poly.reduce((n, p) => n + p.x, 0) / c.poly.length, z: c.poly.reduce((n, p) => n + p.z, 0) / c.poly.length }, b.poly)));
-blocks = blocks.filter((b) => !LATE.NOT_BUILT.some((p) => inside(p, b.poly)));
+blocks = blocks.filter((b) => !LATE.NOT_BUILT.some((p) => inside(p, b.poly)) && !CAMPUS.CLEARED.some((c) => b.floors <= c.floors && inside(middleOf(b.poly), c.poly)));
 for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() });
 {
   // Una pista a ras de suelo que el Catastro da por construida no es una casa; y la que está en una azotea o la piscina cubierta no se dibujan en el suelo.
@@ -1731,7 +1744,7 @@ const shops = [];
 SHOPS.forEach((shop, n) => {
   let best = null;
   for (const b of blocks) {
-    if (b.floors < (shop.within < 100 ? 1 : isNew(shop.near) && shop.near.x < -2000 ? 1 : shop.near.x > 200 || isNew(shop.near) ? 2 : TALL) || b.notch || (b.style && b.style !== 'old') || dist(centroid(b.poly), shop.near) > (shop.within ?? 160)) continue;
+    if (b.floors < (shop.within < 100 ? 1 : isNew(shop.near) && (shop.near.x < -2000 || shop.near.z < -3400) ? 1 : shop.near.x > 200 || isNew(shop.near) ? 2 : TALL) || b.notch || (b.style && b.style !== 'old') || dist(centroid(b.poly), shop.near) > (shop.within ?? 160)) continue;
     b.poly.forEach((p, i) => {
       if (b.seen[i] !== 0) return;
       const q = b.poly[(i + 1) % b.poly.length];
@@ -2904,21 +2917,22 @@ const [ASPHALT, SETTS, PAVED] = ['asphalt', 'setts', 'paving'].map((k) => GROUND
 const tar = new Uint8Array(wide * deep);
 for (let c = 0; c < tar.length; c += 1) tar[c] = floorAt[c] === ASPHALT || floorAt[c] === SETTS ? 1 : 0;
 
+/** Las dos bocas de un puente: los lados por los que se entra y se sale. */
+const mouths = ({ slabs }) => [[slabs[0].a, slabs[0].poly], [slabs.at(-1).b, slabs.at(-1).poly]].flatMap(([e, poly]) => poly.map((p, i) => [p, poly[(i + 1) % poly.length]]).filter(([p, q]) => dist(e, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }) < 7));
 /** Bajo un puente la única calzada es la que pasa por debajo. */
 const clearDecks = () => {
   for (const d of roadDecks) {
     const own = new Set();
     // En los dos extremos la calzada entra un poco bajo el tablero: si no, al redondear las esquinas se estrecharía.
-    const { poly, a, b } = d.slabs[0];
-    const ends = poly.map((p, i) => [p, poly[(i + 1) % poly.length]]).filter(([p, q]) => [a, b].some((e) => dist(e, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }) < 7));
-    fillPoly(poly, (c) => {
+    const ends = mouths(d);
+    for (const { poly } of d.slabs) fillPoly(poly, (c) => {
       const at = { x: TERRAIN.x0 + ((c % wide) + 0.5) * TAR, z: tarZ(Math.floor(c / wide)) };
       if (tar[c] && ends.some(([p, q]) => toSegment(at, p, q).d < 4)) return;
       own.add(c); tar[c] = 0; if (floorAt[c] === ASPHALT) floorAt[c] = PAVED; });
-    for (const w of roads) if (!DECKED.has(w.id) && w.line.some((p) => d.slabs[0].poly.some((q) => dist(p, q) < 90))) fillPoly(ribbon(w.line, w.left, w.right), (c) => { if (own.has(c)) { tar[c] = 1; floorAt[c] = ASPHALT; } }, true);
+    for (const w of roads) if (!DECKED.has(w.id) && w.line.some((p) => d.slabs.some((s) => s.poly.some((q) => dist(p, q) < 90)))) fillPoly(ribbon(w.line, w.left, w.right), (c) => { if (own.has(c)) { tar[c] = 1; floorAt[c] = ASPHALT; } }, true);
   }
   // La calle del tablero empieza antes que él: hasta la junta hay calzada en el suelo.
-  const over = roadDecks.map(({ slabs: [{ poly, a, b }] }) => ({ poly, ends: poly.map((p, i) => [p, poly[(i + 1) % poly.length]]).filter(([p, q]) => [a, b].some((e) => dist(e, { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 }) < 7)) }));
+  const over = roadDecks.flatMap((d) => d.slabs.map(({ poly }) => ({ poly, ends: mouths(d) })));
   const decked = new Set(BRAZOS.BRIDGES.flatMap((b) => b.over ?? []));
   for (const w of roads) if (decked.has(w.id)) fillPoly(ribbon(w.line, w.left, w.right), (c) => {
     const at = { x: TERRAIN.x0 + ((c % wide) + 0.5) * TAR, z: tarZ(Math.floor(c / wide)) };
@@ -3280,7 +3294,7 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
     for (let i = bays.length - 1; i >= 0; i -= 1) if (CALCO.NO_PARKING.some(([x, z, r]) => dist(bays[i], { x, z }) < r)) bays.splice(i, 1);
     for (let i = bays.length - 1; i >= 0; i -= 1) if (underDeck(bays[i])) bays.splice(i, 1);
     // Ni farolas ni árboles donde el tablero les pasa por encima.
-    for (const list of [lamps, benches, trees]) for (let i = list.length - 1; i >= 0; i -= 1) if (roadDecks.some((d) => inside(Array.isArray(list[i]) ? { x: list[i][1], z: list[i][2] } : list[i], d.slabs[0].poly) || toOutline(Array.isArray(list[i]) ? { x: list[i][1], z: list[i][2] } : list[i], d.slabs[0].poly) < 0.8)) list.splice(i, 1);
+    for (const list of [lamps, benches, trees]) for (let i = list.length - 1; i >= 0; i -= 1) if (roadDecks.some((d) => d.slabs.some((s) => { const o = Array.isArray(list[i]) ? { x: list[i][1], z: list[i][2] } : list[i]; return inside(o, s.poly) || toOutline(o, s.poly) < 0.8; }))) list.splice(i, 1);
     bays.push(...CALCO.BAYS.map((b) => ({ ...b, out: 1 })));
     for (let i = bays.length - 1; i >= 0; i -= 1) {
       const b = bays[i];

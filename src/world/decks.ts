@@ -77,6 +77,8 @@ export class Deck {
     const concrete = mats.surface('concrete');
     const steel = mats.solid(kind !== 'foot' ? 0x8d9296 : 0xaeb6bb, 0.5, 0.4);
     const pavement = mats.solid(0xb7aea2, 0.92);
+    /** Las pilas de un viaducto son de hormigón y gruesas; las de una pasarela, un tubo. */
+    const radius = kind === 'road' ? 0.6 : 0.2;
     const piers = new THREE.Group();
     const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, mat: THREE.Material): void => {
       const mesh = new THREE.Mesh(geometry, mat);
@@ -120,15 +122,14 @@ export class Deck {
           q.y = slabY(s, q.x, q.z) - thick - 0.2;
           bar(this.upper, concrete, p, q, 0.7, 0.5);
         }
-      } else {
-        for (const at of def.piers ?? []) {
-          if (!pointInPolygon(at.x, at.z, s.poly)) continue;
-          const [y, foot] = [slabY(s, at.x, at.z) - thick, ground(at.x, at.z)];
-          const g = new THREE.CylinderGeometry(0.2, 0.24, y - foot + 0.4, 12);
-          g.translate(at.x, (y + foot - 0.4) / 2, at.z);
-          add(piers, g, steel);
-          this.solids.push({ poly: segmentPolygon({ x: at.x - 0.2, z: at.z }, { x: at.x + 0.2, z: at.z }, 0.4), top: y, deck: { over: false, y: y + thick, kind } });
-        }
+      }
+      for (const at of def.piers ?? []) {
+        if (!pointInPolygon(at.x, at.z, s.poly)) continue;
+        const [y, foot] = [slabY(s, at.x, at.z) - thick, ground(at.x, at.z)];
+        const g = new THREE.CylinderGeometry(radius, radius * 1.2, y - foot + 0.4, 12);
+        g.translate(at.x, (y + foot - 0.4) / 2, at.z);
+        add(piers, g, kind === 'road' ? concrete : steel);
+        this.solids.push({ poly: segmentPolygon({ x: at.x - radius, z: at.z }, { x: at.x + radius, z: at.z }, radius * 2), top: y, deck: { over: false, y: y + thick, kind } });
       }
     }
     const heightAt = (p: Vec2): number => {

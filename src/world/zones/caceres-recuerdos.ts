@@ -326,4 +326,67 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[0, '¡Fuera! ¡Fuera del campo! ¡Y de la grada!'], [1, 'Ese trae mala suerte. Más.']],
     gift: [1, 'Te tocó la rifa. El jamón no llegó, pero esto sí.', 13],
   },
+  examen: {
+    events: { apuntes: { good: [2, '¡Aprobé! Con los apuntes un poco mordidos, pero aprobé.'], lost: [0, 'El tema cuatro cayó. En el examen y en Trujillo.'], meh: [1, 'Estudié las seis hojas. Me preguntaron la lista de la compra.'], bad: [2, 'Ese es el de la nube. Que le llueva.'], missed: [0, 'Secamos los apuntes con el secador. Huelen a champú.'] } },
+    friend: [[0, '¡Ven! Te guardamos sombra y un subrayador.'], [1, '¡El que nos salvó! Este año acabo. O el otro.']],
+    foe: [[2, 'Chsss. Biblioteca. Al aire libre, pero biblioteca.'], [0, 'A ese no le dejéis los apuntes.']],
+    gift: [2, 'Vendimos los apuntes encuadernados. Tu parte.', 14],
+  },
+  botellon: {
+    events: {
+      desmayo: { good: [2, 'Usted me puso de lado. Me lo contaron. Yo no me acuerdo ni de la semana.'], lost: [3, 'Llegó usted tarde con la manta, pero llegó. Eso cuenta.'], meh: [0, 'Toda la noche cuidándolo. Ronca en latín.'], bad: [3, 'El de «que duerma». Ya le explicaré yo lo que es dormir.'], missed: [3, 'La otra noche hizo falta gente serena. No había nadie.'] },
+      patrulla: { good: [1, '¡El de las bolsas! Nos felicitaron por la limpieza. ¡Nos felicitaron!'], lost: [1, 'La multa la pagamos a medias entre catorce. Sigue saliendo cara.'], meh: [1, 'Dijimos la verdad y funcionó. No lo cuentes, que se corre la voz.'], bad: [0, 'Mira, el que llama a la policía. ¿Hoy de qué nos acusas?'], missed: [0, 'Ahora bebemos en casa. Con mi abuela. Gana ella.'] },
+    },
+    friend: [[1, '¡Ha venido! ¡Ponedle la suya!'], [3, 'Menos mal: otro sereno. Ya somos dos.']],
+    foe: [[0, 'Ese, que se traiga su hielo.'], [1, 'La música la elijo yo, y a ti te toca jota.']],
+    gift: [1, 'Sobró del bote. Te lo has ganado por apagafuegos.', 15],
+  },
+  botanica: {
+    events: { infiltrado: { good: [0, 'Me he matriculado otra vez. En Agrónomos. Con tierra legal.'], lost: [0, 'Las macetas están en comisaría. Dicen que florecen.'], meh: [2, 'Me dijo usted que yo «era así». Lo tengo en la cartera.'], bad: [1, 'Shhh, que ese apunta matrículas de plantas.'], missed: [2, 'Un kilo de orégano. En comisaría cenamos pizza un mes.'] } },
+    friend: [[0, 'Vecino, el césped te estaba echando de menos.'], [1, '¡Mira! La nube esa eres tú.']],
+    foe: [[0, 'Paz, pero de lejos.'], [1, 'Me está dando mal rollo la nube esa que viene andando.']],
+    gift: [0, 'De la venta del orégano. Del de verdad. Legalísimo.', 14],
+  },
+  mural: {
+    events: { vigilante: { good: [0, 'La nave ya sale en las guías. Tú hiciste el naranja.'], lost: [0, 'El medio mural lo han llamado «deconstruido». Me han puesto una placa.'], meh: [1, 'El vigilante pregunta por ti. Quiere acabar de contarte lo de su yerno.'], bad: [0, 'Quince euros. Espero que los gastaras en pintura.'], missed: [2, 'La multa la tengo en el salón, al lado de la comunión del niño.'] } },
+    friend: [[2, '¡Hijo, coge un bote, que falta un geranio!'], [1, 'Te he reconocido de lejos. A la tercera, pero de lejos.']],
+    foe: [[1, 'Chivato a la vista. Este sí que lo he visto.'], [0, 'Guardad los botes, que viene la prensa.']],
+    gift: [0, 'Me han pagado un mural. Pagado. Esto es tu parte.', 16],
+  },
+  salud: {
+    events: { cajas: { good: [0, 'El rector nos ha renovado el convenio. Y se llevó un puñado.'], lost: [1, 'Lo del rector salió en el boletín. Mi disfraz, también.'], meh: [0, 'Tu idea del reparto con viento ya la aplican en Badajoz.'], bad: [2, 'El caballero de la vergüenza. ¿Quiere un folleto? Es gratis.'], missed: [1, 'El busto lo lleva con orgullo. Nadie se atreve a quitárselo.'] } },
+    friend: [[0, '¡Nuestro voluntario favorito! Quique, déjale el disfraz.'], [2, 'Joven, mi novia le manda saludos.']],
+    foe: [[1, 'Tranquilo, que no muerde nadie. Bueno, tú.'], [0, 'Hoy traemos folletos con dibujos, para que se entiendan.']],
+    gift: [0, 'Nos han dado un premio por la campaña. Un pellizco es tuyo.', 14],
+  },
+  despedida: {
+    events: { agente: { good: [0, '¡Me casé! ¡Con pantalones! Sales en el vídeo de la boda.'], lost: [0, 'Me casé con el atestado en el bolsillo. Lo leyó el padrino.'], meh: [2, 'El cabo me ha contratado para su aniversario.'], bad: [0, 'Tú no me ayudaste, y una gallina no olvida.'], missed: [1, 'El novio llegó a la boda con dos plumas. Ella dijo que sí igual.'] } },
+    friend: [[1, '¡Que venga, que venga! ¡A este le toca cantar!'], [2, 'Para usted, sesión con gorra. Cortesía de la casa.']],
+    foe: [[1, 'Este no baila ni paga. Siguiente.'], [0, 'Hoy no, que hoy soy yo el que elige.']],
+    gift: [1, 'Sobró del bote de la despedida. El novio dice que para ti.', 15],
+  },
+  cristales: {
+    events: { puerta: { good: [0, 'Me han ascendido. Nadie ha dicho por qué. Yo tampoco.'], lost: [0, 'Mi jefe y yo ya no usamos ascensor. Ni él ni yo.'], meh: [1, 'Vamos las dos a pilates. Es durísimo. Pobre Julián.'], bad: [2, 'Usted, el de los chantajes: aquí se aparca y se calla.'], missed: [0, 'Presenté la dimisión. No me la aceptan: sé demasiado.'] } },
+    friend: [[1, '¡Trae silla, que hoy hay pipas de las buenas!'], [2, 'Buenas noches. Usted es de los que saben silbar.']],
+    foe: [[0, 'No te asomes, que tú lo cuentas todo.'], [2, 'Circule, haga el favor.']],
+    gift: [1, 'Apostamos a que volvías. Gano yo y repartimos.', 12],
+  },
+  novatada: {
+    events: { fuente: { good: [1, '¡Hola! He sacado un notable. Y el cubo lo usamos para el hielo.'], lost: [1, 'Me resfrié, pero hubo expediente. Ya no canta nadie.'], meh: [0, 'Me tiraron a mí. Estaba helada. Lo estoy pensando mucho.'], bad: [2, 'Su nombre me falta. El de los demás ya lo tiene el decano.'], missed: [2, 'Expulsados un mes. El cubo sigue en el juzgado.'] } },
+    friend: [[1, '¡Es él! ¡El que os conté! ¡El del «se acabó»!'], [2, 'Buenas tardes, señor testigo.']],
+    foe: [[2, 'Le recuerdo que está usted siendo grabado.'], [0, 'Tú sí que eras de los míos. Y no es un cumplido.']],
+    gift: [1, 'Mi madre insiste en que se lo dé. Y en que coma.', 12],
+  },
+  trileros: {
+    events: { agua: { good: [2, 'Le compré el regalo a mi mujer. Y le conté lo suyo. Le ha hecho unas roscas.'], lost: [2, 'El taxista me conoce. Dice que iban discutiendo por la propina.'], meh: [2, 'No he vuelto a jugar. Vengo a mirar, que mirar es gratis.'], bad: [2, 'Usted tenía razón. Mi mujer también. La sartén, también.'], missed: [2, 'El vaso lo uso de lapicero. Me ha salido caro el lapicero.'] } },
+    friend: [[2, '¡Mi salvador! No se acerque a la caja, ¿eh?'], [1, 'A este no lo engañas, Manolete. Ni lo intentes.']],
+    foe: [[0, 'El de la manga, no. Hoy voy en manga corta.'], [1, 'Agua. Agua templada.']],
+    gift: [2, 'Le debía una. Mi mujer dice que le debo dos.', 13],
+  },
+  practicas: {
+    events: { conos: { good: [0, 'El examinador preguntó quién había puesto los conos. Quería contratarte.'], lost: [0, 'Coló lo del ejercicio de emergencia. A medias.'], meh: [1, 'Un cono ya tiene el teórico.'], bad: [2, 'Mira, el que decía que yo no. ¡Cuatro fallos! ¡Se permiten cuatro!'], missed: [2, '¡Aprobada! Ahora, a por el de camión.'] } },
+    friend: [[2, '¡Sube, que te llevo! Bueno, cuando encuentre primera.'], [1, '¡Compadre! Hoy me tocan glorietas.']],
+    foe: [[0, 'Por la acera, y sin distraer a los alumnos.'], [2, 'Ese, que se aparte cuando salga yo.']],
+    gift: [0, 'Me sobró de una matrícula. Mejor contigo que en multas.', 13],
+  },
 };

@@ -533,6 +533,44 @@ w1072104008 supermarket Cash El Granel
 w1101565354 supermarket Mercadeña
 w650043563 supermarket Unido Cash
 n702742927 hotel Hotel Pasarín
+n1235187554 restaurant El Buen Cuchareo
+w389010854 restaurant Mesón La Laboral
+w317565893 hotel Hotel Ágora
+n9583705346 office Hogarería
+n9583705345 office Beta Solutions
+n9583705350 office Andarín
+n9583705351 office Acentuar
+n9583705348 office Ilusión Textil
+n9583705347 office Mundolínea
+n9583705344 office Próxima Vista
+n4238980508 office Construcciones Hermanos Pobre
+n4238980498 office Obras Hermanos Pobre
+n4238980510 hardware Solares Solanilla
+n4238980502 store Congelados Farmafrío
+n4238980490 office Cablegráfico
+n4238980513 store Tinajas El Moreno
+n4238980512 office Subastón
+n4238980492 store Cadenita Segunda Mano
+n4799777121 store Recambios Ciudad Chica
+n4238980506 store Pádel Bajo Techo
+n4238905802 hardware Aire Comprimido Soplaúnte
+n4238980503 butcher Carnicería La Encina Parda
+n4238980497 office Grúas El Borrico
+n4238980500 office Obras Dosmiluna
+n4238980509 computer Redes y Enredos
+n4238980495 office Turno Exprés
+n4238980511 office S.A.T. Mogollinos
+n4238980504 hardware Instalaciones Merche
+n4238980496 office Construcciones Gracieta
+n4238980507 office Pedro Valiente
+n4238905794 office Reformas B&B
+n4238980494 office Construcciones Lagón
+n4238980499 hardware Ventanas La Romana
+n4238980493 store Catering El Pajarillo
+n4238980489 stationery Artes Gráficas Batanas
+n4238980515 office Volumetría Proyectos
+n4238980501 office Transportes Buzmán
+n4238980505 store Mayorista Nusano
 `;
 
 export const LOCALES = new Map(LIST.trim().split('\n').map((row) => {

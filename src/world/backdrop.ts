@@ -6,6 +6,7 @@ import { mergeStatic } from '../render/merge';
 import { mist } from '../render/mist';
 import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle } from './chunks';
+import { facultyRoof } from './faculties';
 import { edgeFrame, flatTint } from './flats';
 import { oldWall, pitched, pitchedRoof } from './oldtown';
 import { hallPolygon } from './halls';
@@ -106,7 +107,7 @@ export class Backdrop {
     const quads = new Quads();
     for (const def of plot.blocks) {
       const style = def.flats?.style;
-      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.flats ? flatTint(def.id) : def.tint);
+      const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.flats && !def.flats.faculty ? flatTint(def.id) : def.tint);
       def.poly.forEach((_, i) => {
         const { origin, along, out, len } = edgeFrame(def.poly, i);
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
@@ -143,7 +144,7 @@ export class Backdrop {
     yield;
     for (const def of plot.blocks) {
       if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(flatTint(def.id)), def.id, def.flats.clay);
-      else lid(def.poly, def.y1, def.id % 3 ? mats.surface('clayTile') : mats.surface('roofing'));
+      else lid(def.poly, def.y1, def.flats?.faculty ? facultyRoof(mats, def.flats.faculty.look) : def.id % 3 ? mats.surface('clayTile') : mats.surface('roofing'));
     }
     yield;
     bakeMetricUv(group);
