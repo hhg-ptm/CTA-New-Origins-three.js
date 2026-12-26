@@ -160,6 +160,8 @@ interface Approach { link: number; next: number | undefined; left: number }
 /** Lo que espera a que alguien se aparte antes de rodearlo, y lo que tarda en darse por bloqueado. */
 const PATIENCE_S = 12;
 const JAM_S = 25;
+/** Lo que aguanta detrás de un coche averiado o sin conductor antes de maniobrar. */
+const STALLED_S = 6;
 /** Lo que tardan dos que se cierran el paso en deshacer el nudo, y lo que espera quien se aparta. */
 const KNOT_S = 2.2;
 const CEDE_S = 7;
@@ -320,6 +322,12 @@ export class Traffic {
   }
 
   /** Quien conduce un coche, si no es el jugador. */
+  /** Quienes van sentados delante. */
+  seated(car: Vehicle): NpcAgent[] {
+    const t = this.of(car);
+    return [t?.driver, t?.mate].filter((a): a is NpcAgent => !!a);
+  }
+
   driverOf(car: Vehicle): NpcAgent | null {
     return this.of(car)?.driver ?? null;
   }
@@ -695,7 +703,7 @@ export class Traffic {
   /** Un disparo, una explosión o un golpe asusta a quien conduce cerca. */
   alarm(x: number, z: number, reach = 22): void {
     for (const t of this.cars) {
-      if (!t.driver || t.unit || t.bus || Math.hypot(t.car.x - x, t.car.z - z) > reach) continue;
+      if (!t.driver?.alive || t.unit || t.bus || Math.hypot(t.car.x - x, t.car.z - z) > reach) continue;
       if (t.panic <= 0) this.say(t, 'panic');
       t.panic = 9 + t.nerve * 5;
     }
@@ -704,7 +712,7 @@ export class Traffic {
   /** Topetazo sin tiros: protesta. */
   bumped(car: Vehicle, force: number): void {
     const t = this.of(car);
-    if (!t?.driver || t.unit) return;
+    if (!t?.driver?.alive || t.unit) return;
     if (t.bus) this.say(t, 'car');
     else if (force > 0.5) this.alarm(car.x, car.z, 1);
     else {
@@ -746,6 +754,14 @@ export class Traffic {
       else this.roll(t, dt, { throttle: 0, steer: 0, boost: false, brake: true }, targets);
       return;
     }
+    if (!t.driver.alive) {
+      // Muerto al volante: el coche se para donde está y los demás lo rodean.
+      t.hold = 2;
+      if (Math.abs(t.car.speed) < 0.05) t.car.rest(dt);
+      else this.roll(t, dt, { throttle: 0, steer: 0, boost: false, brake: true }, targets);
+      for (const a of [t.driver, t.mate]) if (a) Object.assign(a, { x: t.car.x, z: t.car.z, y: t.car.y, say: undefined });
+      return;
+    }
     if (!t.unit) this.threatened(t, player, dt);
     if (!t.driver) return;
     const { driver, car } = t;
@@ -783,6 +799,10 @@ export class Traffic {
     };
     const him = player.onFoot && close(player);
     // Cada cual tiene su aguante; con la policía delante, todos esperan.
+    // Detrás de un coche que no va a moverse: se echa atrás para tener ángulo y lo rodea.
+    const by = t.waits ? this.of(t.waits.car) : null;
+    const dead = by !== null && by !== undefined && (!by.driver || !by.driver.alive || by.hold > 0 || by.car.wrecked);
+    if (dead && !t.bus && t.jam > STALLED_S && t.round <= 0 && t.back <= 0 && this.roomBehind(t) >= BACK_LEAST) Object.assign(t, { back: 1.8, look: 0, round: 6 });
     const planted = t.jam > PATIENCE_S - 5 * t.nerve && (him || people.some((a) => a.active && a.floor === 0 && close(a)));
     if (!planted) return;
     if (t.round <= 0) {
@@ -897,8 +917,41 @@ export class Traffic {
     return BACK_MOST;
   }
 
+  /** Coche que tocaría en lo que tarda en parar, si los dos siguen como van. El de detrás es quien frena. */
+  brushes(t: TrafficCar): TrafficCar | null {
+    const { car } = t;
+    const v = Math.max(0.7, car.speed);
+    const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+    const far = car.reach + 2 + v * 1.2;
+    const until = 0.3 + v / (2 * COMFORT_BRAKE);
+    // El mismo radio de giro que lleva ahora.
+    const bend = (Math.tan(car.steerAngle) * v) / car.bulk.base;
+    for (const o of this.cars) {
+      const c = o.car;
+      if (o === t || !o.out || apart(c.y) || (c.x - car.x) * sin + (c.z - car.z) * cos < 0 || Math.hypot(c.x - car.x, c.z - car.z) > far + c.reach) continue;
+      const now = car.overlap(c);
+      const turn = (Math.tan(c.steerAngle) * c.speed) / c.bulk.base;
+      for (let s = 0.2; s <= until + 0.2; s += 0.2) {
+        const mine = { x: car.x + Math.sin(car.heading + (bend * s) / 2) * v * s, z: car.z + Math.cos(car.heading + (bend * s) / 2) * v * s, heading: car.heading + bend * s };
+        const his = { x: c.x + Math.sin(c.heading + (turn * s) / 2) * c.speed * s, z: c.z + Math.cos(c.heading + (turn * s) / 2) * c.speed * s, heading: c.heading + turn * s };
+        const touch = Math.max(...car.bulk.spine.flatMap((a) => c.bulk.spine.map((b) => car.bulk.half + c.bulk.half
+          - Math.hypot(mine.x + Math.sin(mine.heading) * a - his.x - Math.sin(his.heading) * b, mine.z + Math.cos(mine.heading) * a - his.z - Math.cos(his.heading) * b))));
+        if (touch > Math.max(-0.08, now + 0.01)) return o;
+      }
+    }
+    return null;
+  }
+
   private roll(t: TrafficCar, dt: number, input: VehicleInput, targets: readonly (NpcAgent | PlayerBody)[]): void {
     this.unstick(t, dt);
+    // Quien persigue, huye o embiste no se anda con cuidado.
+    if (t.driver && input.throttle > 0 && !t.prey && t.ram <= 0 && t.panic <= 0) {
+      const near = this.brushes(t);
+      if (near) {
+        t.waits ??= near;
+        input = { throttle: 0, steer: input.steer, boost: false, brake: true };
+      }
+    }
     const hits = t.car.update(dt, input, this.around(t.car), targets);
     if (hits.length > 0) this.hooks.struck(hits, t.car);
     if (t.car.crash > 1.5) this.hooks.crashed(t.car);

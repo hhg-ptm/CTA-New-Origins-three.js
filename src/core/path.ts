@@ -22,6 +22,8 @@ const CELL = 0.5;
 const RADIUS = 0.27;
 const MAX_CLIMB = 0.42;
 const MAX_VISITS = 12000;
+/** Para dar con el paso de peatones: con menos se rinde y cruza por donde está. */
+const CIVIC_VISITS = 40000;
 /** Para quien no se rinde, como la policía: rodeos de varias manzanas. */
 const FAR_VISITS = 60000;
 /** Un camino así de largo cuesta de buscar: se repite con más calma. */
@@ -470,7 +472,7 @@ export class PathGrid {
       return back && [...back.reverse().slice(1), { x: this.x(goal), z: this.z(goal) }];
     }
     // Si el rodeo es demasiado largo, cruza por donde está.
-    return (civic && this.toll ? yield* this.search(start, goal, true, notes, MAX_VISITS) : null) ?? (yield* this.search(start, goal, false, notes, MAX_VISITS));
+    return (civic && this.toll ? yield* this.search(start, goal, true, notes, CIVIC_VISITS) : null) ?? (yield* this.search(start, goal, false, notes, MAX_VISITS));
   }
 
   private *search(start: number, goal: number, civic: boolean, notes: Notes, most: number): Generator<void, Vec2[] | null, void> {
@@ -672,7 +674,7 @@ export class Walker {
           this.path = found ?? [];
         }
       } else return this.path[0] ?? null;
-      this.wait = this.far && this.path.length > LONG_STEPS ? every * 5 : every;
+      this.wait = this.path.length > LONG_STEPS ? every * 5 : every;
       this.goalX = to.x;
       this.goalZ = to.z;
     }

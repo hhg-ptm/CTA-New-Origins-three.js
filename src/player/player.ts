@@ -34,6 +34,8 @@ export interface MoveBasis {
 export interface CollisionWorld {
   /** Con `y`, solo cuenta lo que llega a esa cota: una bala pasa por encima de un muro bajo. */
   collide(x: number, z: number, radius: number, floor: number, y?: number): boolean;
+  /** Hay un cristal que una bala atraviesa. */
+  paneAt?(x: number, z: number, floor: number, y: number): boolean;
   stairHeightAt(x: number, z: number, y: number): number | null;
   contains(x: number, z: number): boolean;
   maxFloorAt(x: number, z: number): number;

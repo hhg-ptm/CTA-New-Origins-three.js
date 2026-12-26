@@ -14,6 +14,63 @@ export type BodyPart = 'head' | 'torso' | 'legs';
 export interface Footing3 {
   ground(x: number, z: number): number;
   blocked?(x: number, z: number, y: number): boolean;
+  /** Saca un punto de grosor `thick` de un coche o de otro cuerpo; true si lo ha movido. */
+  shove?(p: THREE.Vector3, thick: number): boolean;
+}
+
+/** Bulto de un coche: su centro, hacia dónde mira y las medidas de la carrocería y de la cabina. */
+export interface Hulk {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  nose: number;
+  half: number;
+  /** Alto del capó y de la cabina, y dónde empieza y acaba esta. */
+  hood: number;
+  roof: number;
+  back: number;
+  front: number;
+}
+
+/** Más dentro que esto no se saca de lado: le ha pasado por encima. */
+const DEEP = 0.75;
+
+/** Saca un punto de un coche por la cara más cercana: por el costado o por arriba. */
+export function clearHulk(p: THREE.Vector3, thick: number, c: Hulk): boolean {
+  const [sin, cos] = [Math.sin(c.heading), Math.cos(c.heading)];
+  const [dx, dz] = [p.x - c.x, p.z - c.z];
+  const ahead = dx * sin + dz * cos;
+  const aside = dx * cos - dz * sin;
+  const long = c.nose + thick - Math.abs(ahead);
+  const wide = c.half + thick - Math.abs(aside);
+  if (long <= 0 || wide <= 0) return false;
+  const top = c.y + (ahead > c.back && ahead < c.front ? c.roof : c.hood) + thick - p.y;
+  if (top <= 0) return false;
+  const least = Math.min(long, wide, top);
+  if (least > DEEP) return false;
+  if (least === top) p.y += top;
+  else {
+    const [a, b] = least === long ? [Math.sign(ahead) * long, 0] : [0, Math.sign(aside) * wide];
+    p.x += sin * a + cos * b;
+    p.z += cos * a - sin * b;
+  }
+  return true;
+}
+
+/** Dos cuerpos no ocupan el mismo sitio: aparta el punto de los del otro. */
+export function clearBody(p: THREE.Vector3, thick: number, other: readonly THREE.Vector3[]): boolean {
+  let moved = false;
+  other.forEach((q, i) => {
+    const room = thick + THICK[i]! * 1.25;
+    const [dx, dy, dz] = [p.x - q.x, p.y - q.y, p.z - q.z];
+    const d = Math.hypot(dx, dy, dz);
+    if (d >= room || d < 1e-4) return;
+    const k = ((room - d) / d) * 0.5;
+    p.set(p.x + dx * k, p.y + dy * k, p.z + dz * k);
+    moved = true;
+  });
+  return moved;
 }
 
 const [HIP_L, HIP_R, KNEE_L, KNEE_R, FOOT_L, FOOT_R, ARM_L, ARM_R, ELBOW_L, ELBOW_R, HAND_L, HAND_R, HEAD] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
@@ -144,6 +201,14 @@ export class Ragdoll {
         for (const l of this.links) this.solve(l);
         this.hinges();
         for (let i = 0; i < points.length; i += 1) if (points[i]!.y < floor[i]!) points[i]!.y = floor[i]!;
+      }
+      if (world.shove) for (let i = 0; i < points.length; i += 1) {
+        const p = points[i]!;
+        A.copy(p);
+        if (!world.shove(p, THICK[i]! * this.scale)) continue;
+        // Apoyado o apartado, no sale despedido: casi todo el empujón se queda en el sitio.
+        before[i]!.addScaledVector(A.subVectors(p, A), 0.9);
+        before[i]!.lerp(p, 0.12);
       }
     }
     if (world.blocked) {

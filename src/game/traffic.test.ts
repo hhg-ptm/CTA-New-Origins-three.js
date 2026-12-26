@@ -200,6 +200,22 @@ describe('Tráfico', () => {
     expect(log.crashes).toBe(0);
   });
 
+  it('con el conductor muerto el coche se detiene, y los demás lo rodean', () => {
+    const { traffic, run } = town(3);
+    run(6);
+    const hit = traffic.cars.find((t) => t.driver)!;
+    hit.driver!.alive = false;
+    run(4);
+    expect(hit.car.speed).toBe(0);
+    expect(hit.driver!.seat).toBe(hit.car);
+    traffic.alarm(hit.car.x, hit.car.z);
+    expect(hit.driver!.say).toBeUndefined();
+    const { x, z } = hit.car;
+    run(60);
+    expect(Math.hypot(hit.car.x - x, hit.car.z - z)).toBeLessThan(0.3);
+    for (const t of traffic.cars) if (t !== hit && t.driver) expect(t.jam).toBeLessThan(25);
+  });
+
   it('convive con los vecinos sin arrollarlos ni atascarse', () => {
     const { traffic, npcs, run, log, fleet } = town();
     const grid = new PathGrid(world, world.zone.bounds);

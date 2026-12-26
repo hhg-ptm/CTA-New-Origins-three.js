@@ -5,7 +5,7 @@ import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import type { Stash } from '../game/loot';
-import { furnishFlat, furnishFloor } from './furniture';
+import { furnishFlat, furnishLobby, furnishFloor } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
 import type { ShopFit } from './shopPlan';
 import { dressFront, frontSolids, wallCladding } from './shopFront';
@@ -51,6 +51,8 @@ export interface BuildingDef {
   fit?: ShopFit;
   /** Local en los bajos de un bloque: sin tejado propio. */
   under?: boolean;
+  /** Portal de un bloque: abajo, vestíbulo con buzones y ascensor; arriba, un piso. */
+  portal?: boolean;
   /** Nombre visible del local (p. ej. «Armería»). */
   name?: string;
 }
@@ -430,6 +432,21 @@ export class Building {
     return this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
   }
 
+  /** ¿Hay una luna de ventana o escaparate en ese punto, a esa cota? Las balas la atraviesan. */
+  paneAt(wx: number, wz: number, floor: number, y: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    const { X0, X1, Z0, Z1 } = this;
+    if (x < X0 - 0.4 || x > X1 + 0.4 || z < Z0 - 0.4 || z > Z1 + 0.4) return false;
+    const height = y - this.baseY - floor * FLOOR_M;
+    this.panes[floor] ??= this.runsFor(floor).filter((run) => !run.inner).flatMap((run) => run.openings.filter((o) => o.kind === 'window').map((o) => ({ ...o, axis: run.axis, fixed: run.fixed })));
+    return this.panes[floor]!.some((o) => {
+      const [along, across] = o.axis === 'x' ? [x, z] : [z, x];
+      return along > o.a + 0.03 && along < o.b - 0.03 && Math.abs(across - o.fixed) < FACE + 0.12 && height > o.y0 && height < o.y1;
+    });
+  }
+
+  private readonly panes: (Opening & { axis: 'x' | 'z'; fixed: number })[][] = [];
+
   collide(wx: number, wz: number, radius: number, floor: number, y?: number): boolean {
     const { x, z } = worldToLocal(this.def, wx, wz);
     const list = this.colliders[Math.min(floor, this.colliders.length - 1)] ?? [];
@@ -646,6 +663,7 @@ export class Building {
     const inner = { inner: true };
     const door = (a: number): Opening => ({ a, b: a + 1.1, y0: 0, y1: DOOR_TOP, kind: 'door' });
     const split = this.splitAt(floor);
+    if (this.def.portal && floor === 0) return [];
     if (this.flat && floor === 0) {
       const { cross, front, back } = this.flatWalls;
       const tall = this.def.floors > 1;
@@ -681,7 +699,8 @@ export class Building {
     const whole = { x0: this.X0 + pad, x1: this.X1 - pad, z0: this.Z0 + pad, z1: this.Z1 - pad };
     const split = this.splitAt(floor);
     let rooms: AbRect[];
-    if (this.flat && floor === 0) {
+    if (this.def.portal && floor === 0) rooms = [whole];
+    else if (this.flat && floor === 0) {
       const { cross, front, back } = this.flatWalls;
       const [west, east] = [{ ...whole, z1: cross - pad, x1: back - pad }, { ...whole, z1: cross - pad, x0: back + pad }];
       // El baño va delante: al este si la escalera ocupa el oeste.
@@ -722,7 +741,7 @@ export class Building {
   private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
     const hung: THREE.Object3D[] = [];
     if (floor === 0) this.stashes = [];
-    const pieces = (this.flat && floor === 0 ? furnishFlat : furnishFloor)(group, this.mats, {
+    const pieces = (floor > 0 || !this.flat ? furnishFloor : this.def.portal ? furnishLobby : furnishFlat)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
       stash: (kind, x, z) => { this.stashes.push({ kind, floor, ...localToWorld(this.def, x, z) }); },
     });

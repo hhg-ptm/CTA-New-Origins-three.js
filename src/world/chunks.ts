@@ -15,7 +15,7 @@ import { addLamp } from './lamps';
 import { addPlatePost, addTotem, plateSolids, totemSolids } from './plates';
 import { Garden } from './garden';
 import { portalsOf } from './portals';
-import { addSteps, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
+import { addSteps, addTerrace, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
 import { Hall } from './halls';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
@@ -169,6 +169,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   solids.push(...addFences(statics, mats, (zone.fences ?? []).filter(([, x, z]) => mine({ x: x! / 100, z: z! / 100 })), (x, z) => terrain.drawnHeightAt(x, z)));
   yield;
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
+  for (const plot of zone.terraces ?? []) if (mine(plot)) addTerrace(statics, mats, plot);
   const lamps = zone.lamps.filter(mine);
   const benches = zone.benches.filter(mine);
   for (const lamp of lamps) {
@@ -398,7 +399,7 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
     yield;
   }
   if (zone.urban) {
-    for (const wall of zone.walls) if (mine(wall.a)) garden.overWall(wall);
+    for (const wall of zone.walls) if (!wall.bare && mine(wall.a)) garden.overWall(wall);
     // Setos, hiedras y buganvillas que asoman por las verjas de las casas.
     for (const [code, x, z, dx, dz] of zone.fences ?? []) {
       const a = { x: x! / 100, z: z! / 100 };

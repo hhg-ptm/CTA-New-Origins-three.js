@@ -35,6 +35,20 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Los caminos a pie se calculaban varias veces | Por redondeo, cada celda ya mirada parecía mejorar y se repetía. Ahora se miran un 25 % menos y se encuentran más caminos; afecta a todo el que anda | medido |
 | Cuatro casas con la puerta a un patio cerrado | No se podía llegar a ellas desde la calle | prueba |
 
+## Repaso del 26 de diciembre: fallos y límites
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| Los disparos no cruzaban los cristales | Ventanas, escaparates y lunas paraban la bala; en los autobuses las lunas contaban como chapa y ni se podía apuntar al conductor | prueba y jugando |
+| San Francisco Javier no se reconocía | Llevaba la fachada corriente de las iglesias, sin portada ni escalera, y San Jorge estaba suelto en la plaza | prueba y jugando |
+| Tejados abiertos por los hastiales | El canto y la cara de abajo del alero iban rectos de esquina a esquina, sin subir a la cumbrera, en todos los tejados a dos aguas | jugando |
+| Ventanas enterradas en el tejado de al lado | En casas viejas arrimadas a otra más baja | prueba |
+| Peatones que cruzaban por cualquier sitio | La búsqueda se rendía antes de dar con el paso. Fuera del paso, en rutas calculadas: del 10,5, 30, 11,3, 13,8 y 3,7 % al 7,7, 7,4, 6,3, 1,6 y 0,4 % | medido |
+| Coche parado tras otro que no se mueve | A los 6 s da marcha atrás y lo rodea | prueba |
+| Roces leves entre coches | Cada uno miraba solo su carril. Ahora frena si, siguiendo los dos igual, llegaría a tocar a otro | medido: ninguno en tres sitios |
+| Cuerpos que se atravesaban | No chocaban entre sí ni con los coches | prueba |
+| Bandas cortas en pasos oblicuos | Quedaba un hueco triangular hasta el bordillo | prueba |
+
 ## Corregidos
 
 ### Graves
@@ -92,7 +106,7 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Fallo o límite | Importancia |
 |---|---|
 | No se guarda la partida | Media |
-| Un coche bloqueado **a la vista** del jugador puede tardar en salir: no se retira para que no desaparezca delante | Baja |
+| Algunos peatones cruzan por fuera del paso (del 0 al 9 % según el sitio) | Baja |
 
 Los demás límites conocidos están en [STATE.md](STATE.md#problemas-conocidos).
 

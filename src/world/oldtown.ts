@@ -196,20 +196,30 @@ function reliefRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2
   const edgeUv: number[] = [];
   const under: number[] = [];
   const underUv: number[] = [];
-  eaves.forEach((m, i) => {
+  /** Un lado del contorno, partido donde cruza la cumbrera: el canto sube con el hastial. */
+  const slopes = (a: Vec2, b: Vec2): readonly (readonly [Vec2, Vec2])[] => {
+    const [p, q] = [across(roof, a), across(roof, b)];
+    if (p * q >= 0) return [[a, b]];
+    const top = { x: a.x + ((b.x - a.x) * p) / (p - q), z: a.z + ((b.z - a.z) * p) / (p - q) };
+    return [[a, top], [top, b]];
+  };
+  eaves.forEach((from, i) => {
     const j = (i + 1) % eaves.length;
-    const n = eaves[j]!;
-    const [hm, hn] = [height(m), height(n)];
-    const len = Math.hypot(n.x - m.x, n.z - m.z);
-    for (const [v, h, s] of [[n, hn - 0.05, len], [m, hm - 0.05, 0], [m, hm + 0.06, 0], [n, hn - 0.05, len], [m, hm + 0.06, 0], [n, hn + 0.06, len]] as const) {
-      edge.push(v.x, h, v.z);
-      edgeUv.push(s, 0.02);
-    }
-    if (eaves.length !== poly.length) return;
-    const [wm, wn] = [poly[i]!, poly[j]!];
-    for (const v of [m, n, wn, m, wn, wm]) {
-      under.push(v.x, height(v) - 0.05, v.z);
-      underUv.push(v.x, v.z);
+    const outer = slopes(from, eaves[j]!);
+    const inner = eaves.length === poly.length ? slopes(poly[i]!, poly[j]!) : [];
+    for (const [k, [m, n]] of outer.entries()) {
+      const [hm, hn] = [height(m), height(n)];
+      const len = Math.hypot(n.x - m.x, n.z - m.z);
+      for (const [v, h, s] of [[n, hn - 0.05, len], [m, hm - 0.05, 0], [m, hm + 0.06, 0], [n, hn - 0.05, len], [m, hm + 0.06, 0], [n, hn + 0.06, len]] as const) {
+        edge.push(v.x, h, v.z);
+        edgeUv.push(s, 0.02);
+      }
+      if (inner.length !== outer.length) continue;
+      const [wm, wn] = inner[k]!;
+      for (const v of [m, n, wn, m, wn, wm]) {
+        under.push(v.x, height(v) - 0.05, v.z);
+        underUv.push(v.x, v.z);
+      }
     }
   });
   parent.add(sheet(clay, edge, edgeUv));
@@ -429,6 +439,9 @@ function arms(body: THREE.Object3D, frame: ReturnType<typeof edgeFrame>, stone: 
   q.build(body);
 }
 
+/** Rumbo de la fachada de San Francisco Javier: las cruces de sus torres miran a la plaza. */
+const OUT_OF_COMPANY = 2.656;
+
 /** Lo que remata un campanario: pináculos, chapitel o cúpula. */
 function crownTower(body: THREE.Object3D, mats: Materials, def: BlockDef, crown: Crown | undefined): void {
   const c = { x: def.poly.reduce((s, p) => s + p.x, 0) / def.poly.length, z: def.poly.reduce((s, p) => s + p.z, 0) / def.poly.length };
@@ -443,20 +456,22 @@ function crownTower(body: THREE.Object3D, mats: Materials, def: BlockDef, crown:
   };
   const lathe = (profile: readonly (readonly [number, number])[], material: THREE.Material, x: number, y: number, z: number, sides = 12): void => put(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), sides), material, x, y, z);
   if (crown === 'spire') {
-    const cone = new THREE.ConeGeometry(reach + 0.25, 4.4, 4).toNonIndexed();
+    // Pirámide baja, de losa verdosa, con su cruz de hierro.
+    const cone = new THREE.ConeGeometry(reach + 0.3, 4.2, 4).toNonIndexed();
     cone.computeVertexNormals();
     cone.setIndex(Array.from({ length: cone.getAttribute('position').count }, (_, i) => i));
-    put(cone, mats.surface('oldRoof'), c.x, def.y1 + 2.2, c.z, turn);
-    lathe([[0.12, 0], [0.2, 0.3], [0.05, 0.6], [0, 1.3]], stone, c.x, def.y1 + 4.2, c.z);
+    put(cone, mats.solid(0x6d6f58, 0.95), c.x, def.y1 + 2.1, c.z, turn);
+    const iron = mats.solid(0x23262a, 0.5, 0.5);
+    put(new THREE.BoxGeometry(0.06, 1.5, 0.06), iron, c.x, def.y1 + 4.8, c.z, turn);
+    put(new THREE.BoxGeometry(0.75, 0.06, 0.06), iron, c.x, def.y1 + 5.15, c.z, OUT_OF_COMPANY);
   } else if (crown === 'dome') {
     const r = reach * 0.66;
     lathe([[r + 0.15, 0], [r + 0.15, 0.6], [r, 0.7], ...Array.from({ length: 8 }, (_, i) => [r * Math.cos(((i + 1) / 9) * Math.PI / 2), 0.7 + r * Math.sin(((i + 1) / 9) * Math.PI / 2)] as [number, number]), [0.45, 0.7 + r], [0.45, 1.7 + r], [0.6, 1.8 + r], [0, 2.6 + r]], mats.solid(0xa9764f, 0.9), c.x, def.y1, c.z, 20);
   }
-  for (const p of crown === 'spire' || crown === 'finials' ? def.poly : []) {
+  for (const p of crown === 'finials' ? def.poly : []) {
     // Pináculo torneado en cada esquina.
     const [x, z] = [p.x + (c.x - p.x) * 0.1, p.z + (c.z - p.z) * 0.1];
-    const k = crown === 'spire' ? 0.6 : 1;
-    lathe([[0.42 * k, 0], [0.42 * k, 0.8 * k], [0.2 * k, 1 * k], [0.16 * k, 2 * k], [0.55 * k, 2.35 * k], [0.55 * k, 2.55 * k], [0.12 * k, 2.8 * k], [0, 3.3 * k]], stone, x, def.y1, z);
+    lathe([[0.42, 0], [0.42, 0.8], [0.2, 1], [0.16, 2], [0.55, 2.35], [0.55, 2.55], [0.12, 2.8], [0, 3.3]], stone, x, def.y1, z);
   }
 }
 
@@ -529,6 +544,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
   const pillars: { poly: Vec2[]; top: number }[] = [];
   const seenSides = def.poly.map((_, i) => ({ i, len: edgeFrame(def.poly, i).len })).filter(({ i }) => (flats.seen[i] ?? -1) >= 0).sort((a, b) => b.len - a.len);
   const main = seenSides.find(({ i }) => flats.seen[i] === 0)?.i ?? -1;
+  const lean = (flats.beside ?? []).map((b) => ({ poly: b.poly, at: roofOver(b.poly, b.y1).at }));
   const [ground, storey] = STOREYS[style] ?? [0, 0];
 
   const arcade = flats.notch?.arcade ?? 0;
@@ -579,14 +595,14 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const { origin, along, out, len } = frame;
     quads.frame(origin, along, out);
     /** Calle ante cada tramo de este lado: cada puerta arranca de la suya. */
-    const foot = footing(street, frame);
+    const foot = footing(from > 0 && lean.length > 0 ? (x, z) => Math.max(street(x, z), ...lean.map((r) => (pointInPolygon(x, z, r.poly) ? r.at({ x, z }) : -Infinity))) : street, frame);
     // En un soportal el local está al fondo, no en los arcos.
     const locals = arcade > 0 && flats.notch!.edge === i ? [] : (flats.locals ?? []).filter((l) => l.edge === i);
     const taken = spansOf(locals, i);
     const middle = foot(len / 2 - Math.min(1.2, len / 2), len / 2 + Math.min(1.2, len / 2));
     if (bare) {
       if (style === 'belfry') {
-        const trim = crown === 'dome' ? granite : stone;
+        const trim = crown === 'spire' ? mats.solid(0x9a8768, 0.95) : crown === 'dome' ? granite : stone;
         const bell = def.y1 - Math.min(5.2, len * 0.72);
         for (let y = def.y0; y < def.y1 - 0.3; y += 0.62) {
           const w = Math.round(y / 0.62) % 2 ? 0.8 : 0.55;
@@ -602,6 +618,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
           if (crown !== 'dome') quads.box(mats.solid(0x6a5a36, 0.45, 0.6), len * t - len * 0.075, len * t + len * 0.075, bell + 0.75, bell + 0.75 + len * 0.17, 0.08);
         }
         if (crown === 'dome') for (const f of [0.35, 0.58]) opening(quads, { ...skin, jamb: granite }, len / 2, 0.6, base + (def.y1 - base) * f, base + (def.y1 - base) * f + 1.9, 0.25, skin.glass);
+        else if (crown === 'spire') for (const f of [0.46, 0.6, 0.72]) opening(quads, { ...skin, jamb: granite }, len * 0.8, 0.2, base + (def.y1 - base) * f, base + (def.y1 - base) * f + 0.45, 0.16, dark);
         else opening(quads, { ...skin, jamb: granite }, len / 2, 0.2, base + (def.y1 - base) * 0.45, base + (def.y1 - base) * 0.45 + 1.3, 0.2, dark);
         return;
       }
@@ -666,6 +683,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
       theatre(body, quads, mats, skin, frame, { base, foot, top: def.y1, front: len > 5 && len < 9, open: from === 0 });
       return;
     }
+    // La portada de San Francisco Javier la pone `compania`, en monuments.ts.
+    if (crown === 'jesuit' && len > 18 && len < 21 && Math.abs(out.x - 0.467) < 0.1 && out.z < 0) return;
     if (style === 'church' || style === 'chapel') {
       const tall = def.y1 - base;
       plinth(quads, granite, 0, len, foot, 0.7, 0.08, i === main ? [[len / 2 - 1.65, len / 2 + 1.65]] : []);

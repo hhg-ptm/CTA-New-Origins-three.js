@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 
 vi.mock('../render/textures', async () => {
   const three = await import('three');
@@ -7,6 +8,7 @@ vi.mock('../render/textures', async () => {
 
 import { pathFor } from '../core/roads';
 import { Signals } from '../core/signals';
+import { createBus } from '../render/busModel';
 import { Materials } from '../render/materials';
 import { surfaceAt } from '../world/chunks';
 import { signalsOf } from '../world/signalPosts';
@@ -48,6 +50,15 @@ function line(ref: string, path: number, s = 0) {
   };
   return { buses, bus, t, signals, traffic, run, log };
 }
+
+describe('lunas del autobús', () => {
+  it('llevan el nombre por el que una bala las atraviesa', () => {
+    const { body } = createBus(new Materials());
+    let panes = 0;
+    body.traverse((node) => { if (node instanceof THREE.Mesh && (node.material as THREE.Material).name === 'Glass') panes += 1; });
+    expect(panes).toBeGreaterThan(0);
+  });
+});
 
 describe('líneas de autobús', () => {
   it('hace todas las paradas de su recorrido, arrimado al bordillo y sin salirse de la calle', () => {

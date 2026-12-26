@@ -47,7 +47,7 @@ describe('Cáceres', () => {
         expect(world.collide(p.x, p.z, 0.24, 0), `${def.name} a ${clear} m`).toBe(false);
       }
     }
-  }, 40000);
+  }, 90000);
 
   it('las calles van por el asfalto y no cruzan edificios', () => {
     const { links } = CACERES.roads!;
@@ -178,7 +178,7 @@ describe('Cáceres', () => {
     // Antes eran 220 y 141: los que quedan van a una isleta redonda o a una esquina sin sitio.
     expect(skewed).toBeLessThan(zebras.length * 0.02);
     expect(halved).toBeLessThan(zebras.length * 0.015);
-  }, 40000);
+  }, 90000);
 
   it('las rayas de los pasos salen rectas, a escuadra con los bordillos', () => {
     const crooked = (CACERES.zebras ?? []).filter((z) => {

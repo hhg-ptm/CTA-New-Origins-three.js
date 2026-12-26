@@ -124,7 +124,7 @@ export class World implements CollisionWorld {
     this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
-    this.terrain = new Terrain(zone.terrain, zone.steps, (zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])));
+    this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }]))]);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
     prepareSigns(zone);
@@ -486,6 +486,11 @@ export class World implements CollisionWorld {
     for (const s of solids) if (deckBlocks(s) && !under(s.top) && (y === undefined || topAt(s, x, z) > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
     return this.parked !== null && (y === undefined || y < this.terrain.heightAt(x, z) + 1.45) && this.parked(x, z, radius);
+  }
+
+  /** Luna de un edificio en ese punto: para una bala no es pared. */
+  paneAt(x: number, z: number, floor: number, y: number): boolean {
+    return this.around(x, z, 0.05).buildings.some((b) => b.paneAt(x, z, floor, y));
   }
 
   /** Plantas de los obstáculos que toca un círculo. */

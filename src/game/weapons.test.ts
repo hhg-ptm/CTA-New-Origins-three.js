@@ -191,6 +191,15 @@ describe('resolución de disparos y golpes', () => {
     expect(firstWallDistance({ collide: () => false }, 0, 0, 1, 0, 10, 0)).toBe(10);
   });
 
+  it('una bala atraviesa el cristal; la vista de quien mira, no', () => {
+    const shop = { collide: (x: number) => x >= 3 && x < 3.3, paneAt: (x: number, _z: number, _floor: number, y: number) => x > 2.8 && x < 3.4 && y > 0.5 && y < 2 };
+    const straight = shotLine(GUN_M, CHEST_M, 5);
+    expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, straight, true)).toBe(10);
+    expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, straight)).toBeCloseTo(3, 1);
+    // Por debajo de la luna hay pared.
+    expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, 0.1, 3.2), true)).toBeCloseTo(3, 1);
+  });
+
   it('un disparo acierta al primer NPC de su planta y los muros lo bloquean', () => {
     const npcs = new NpcManager();
     const front = npcs.spawn(1, [{ x: 2, z: 0 }]);

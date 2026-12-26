@@ -1,4 +1,4 @@
-# Estado — 2026-12-25
+# Estado — 2026-12-26
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -194,7 +194,12 @@ ortográfica) ya no existe.
   corrientes, colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
 - Hechos con fotos delante, simplificados: Ayuntamiento, Bujaco, ermita de la Paz, letras de la Plaza Mayor, Gran Teatro, Arco de la Estrella,
   Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
-  está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
+  va en su hornacina del muro. Genio, Leoncia y Nazareno siguen sin contrastar.
+- San Francisco Javier (`src/world/zones/caceres-compania.ts` y `compania` en `monuments.ts`), con fotos libres delante: torres encaladas con
+  esquinas de sillar, portada de dos cuerpos, frontón con cruz, terraza y escalera doble por la que se sube. La planta es la de OpenStreetMap.
+  **Aproximado:** el relieve alisa el desnivel y cada tramo tiene menos peldaños que los 24 reales; la portada va sin su talla fina.
+- En los tejados a dos aguas el alero sube con el hastial, y en las casas viejas no se abren ventanas por debajo del tejado del vecino.
+- Dos quioscos, en el parque Gloria Fuertes y en la avenida de España. **Inventado:** su aspecto.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
 
 ### Calles gastadas
@@ -429,6 +434,9 @@ ortográfica) ya no existe.
   boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
 - Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (daño × 2,6, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
   45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
+- Los cuerpos que caen chocan entre sí y con los coches.
+- Las balas atraviesan ventanas, escaparates y lunas de coches y autobuses, y dan a quien va sentado. Con el conductor muerto el vehículo frena y
+  los demás lo rodean; en un autobús, los pasajeros huyen. A través de un cristal se dispara, pero no se pasa.
 
 ### Tiendas, taller y concesionario
 
@@ -523,7 +531,9 @@ ortográfica) ya no existe.
   plantas). Al tercer fallo se parte la ganzúa y hay que esperar 3 s. Moverse, `Esc` o recibir daño lo cancela.
 - Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
 - Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
-  40 m la casa vuelve a quedar cerrada. Las balas no atraviesan una puerta cerrada.
+  40 m la casa vuelve a quedar cerrada.
+- También se entra en 97 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+  **Inventado:** el interior. El ascensor es decorado y no se sube más arriba. Las balas no atraviesan una puerta cerrada.
 
 ### Coches patrulla
 
@@ -753,15 +763,16 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- No se entra en los portales de los bloques; sí en los pisos bajos repartidos por la ciudad, y los bajos sin nombre son decorado.
+- Solo se entra en una parte de los portales, y en ellos hasta el primer piso. Los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
-- Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
-- Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
+- Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca: el 0, el 7 y el 9 % de los que andan en los
+  tres sitios medidos con `tools/calle.js`, donde no hubo roces entre coches ni atascos.
 - En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
-- Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
+- Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos. Las bandas llegan ya
+  hasta los dos bordillos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- Los cuerpos que caen no chocan entre sí ni con los coches, y el tronco no se dobla por la cintura.
+- El tronco de los cuerpos que caen no se dobla por la cintura.
 - La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.

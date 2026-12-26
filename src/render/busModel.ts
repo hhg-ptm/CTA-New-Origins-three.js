@@ -56,6 +56,8 @@ export function createBus(mats: Materials): BusParts {
   const cloth = mats.solid(0x2f5f7d, 0.9);
   const rail = mats.solid(0xe0b321, 0.4, 0.2);
   const glass = new THREE.MeshStandardMaterial({ color: 0x9fb6bd, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.26, depthWrite: false });
+  // Por el nombre sabe el juego que una bala lo atraviesa.
+  glass.name = 'Glass';
   const add = (parent: THREE.Object3D, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, shade = true): THREE.Mesh => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);

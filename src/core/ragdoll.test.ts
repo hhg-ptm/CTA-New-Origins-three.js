@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Lying, Ragdoll, type RigBone } from './ragdoll';
+import { clearBody, clearHulk, Lying, Ragdoll, type Hulk, type RigBone } from './ragdoll';
 
 /** Esqueleto como el de `person.glb`, de pie en el origen. */
 function person(): { root: THREE.Group; body: THREE.Group; rig: Map<string, RigBone> } {
@@ -77,6 +77,33 @@ describe('Cuerpo suelto', () => {
     rag.push('head', 3, 0, 0);
     run(rag, 7.2, slope);
     for (const p of rag.points) expect(p.y - slope(p.x)).toBeGreaterThan(0.03);
+  });
+
+  it('al caer contra un coche no lo atraviesa', () => {
+    const { body, rig } = person();
+    const rag = new Ragdoll(body, rig, new THREE.Vector3(0, 0, 3));
+    // Atravesado delante, a un palmo.
+    const car: Hulk = { x: 0, y: 0, z: 1.3, heading: Math.PI / 2, nose: 2.2, half: 0.85, hood: 0.92, roof: 1.4, back: -1.5, front: 0.6 };
+    let deepest = 0;
+    for (let t = 0; t < 5; t += 1 / 60) {
+      rag.update(1 / 60, 0, 0, false, { ground: () => 0, shove: (p, thick) => clearHulk(p, thick, car) });
+      for (const p of rag.points) if (Math.abs(p.x) < 2.1 && p.y < 0.85) deepest = Math.max(deepest, p.z - 0.45);
+    }
+    expect(deepest).toBeLessThan(0.1);
+    expect(rag.points.every((p) => Number.isFinite(p.x + p.y + p.z) && Math.hypot(p.x, p.z) < 5 && p.y < 2)).toBe(true);
+  });
+
+  it('dos cuerpos no quedan uno dentro del otro', () => {
+    const [one, two] = [person(), person()];
+    const below = new Ragdoll(one.body, one.rig, new THREE.Vector3());
+    below.push('head', 3, 0, 0);
+    run(below, 4);
+    const above = new Ragdoll(two.body, two.rig, new THREE.Vector3());
+    above.push('head', 3, 0, 0);
+    for (let t = 0; t < 5; t += 1 / 60) above.update(1 / 60, 0, 0, false, { ground: () => 0, shove: (p, thick) => clearBody(p, thick, below.points) });
+    const near = Math.min(...above.points.flatMap((p) => below.points.map((q) => p.distanceTo(q))));
+    expect(near).toBeGreaterThan(0.08);
+    expect(above.points.every((p) => p.y < 1.2 && Math.hypot(p.x, p.z) < 4)).toBe(true);
   });
 
   it('al girar el grupo para levantarse el cuerpo no se mueve del sitio', () => {

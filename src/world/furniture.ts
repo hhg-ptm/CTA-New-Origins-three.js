@@ -178,6 +178,45 @@ export function furnishFloor(group: THREE.Group | null, mats: Materials, ctx: Fu
 }
 
 /** Vivienda de una planta: salón, cocina, baño y dormitorio, en ese orden en `rooms`. */
+/** Vestíbulo de un bloque: buzones, ascensor, una planta y el cuadro de avisos. */
+export function furnishLobby(group: THREE.Group | null, mats: Materials, ctx: FurnishContext): AbRect[] {
+  const room = ctx.rooms[0]!;
+  const { placed, commit, hang } = placing(group, ctx);
+  const must = (name: string, done: boolean): void => { if (!done) ctx.missed.push(name); };
+  const rnd = mulberry32(ctx.def.id * 977 + 17);
+  const metal = mats.solid(pick(rnd, [0xb9bdbf, 0xa58a56, 0x6f7a80]), 0.35, 0.7);
+  const dark = mats.solid(0x23282b, 0.4, 0.3);
+  const stone = mats.solid(pick(rnd, [0xcdbfa6, 0xb8b3aa, 0xa9866a]), 0.35);
+  const mid = (room.z0 + room.z1) / 2;
+  must('buzones', commit(room.x0 + 0.16, mid + 0.7, 0.26, 1.8, true, (g) => {
+    box(g, 0.24, 1.06, 1.76, 0, 1.17, 0, dark);
+    for (let i = 0; i < 5; i += 1) for (let j = 0; j < 4; j += 1) {
+      const [y, z] = [0.78 + j * 0.26, -0.7 + i * 0.35];
+      box(g, 0.02, 0.23, 0.31, 0.125, y, z, metal);
+      box(g, 0.012, 0.022, 0.2, 0.138, y + 0.06, z, dark);
+      box(g, 0.012, 0.03, 0.09, 0.138, y - 0.04, z, mats.solid(0xf2efe6, 0.8));
+    }
+    // Zócalo de piedra hasta el suelo.
+    box(g, 0.2, 0.62, 1.76, -0.02, 0.31, 0, stone);
+  }, room));
+  must('ascensor', commit(room.x1 - 0.14, mid + 0.5, 0.24, 1.5, true, (g) => {
+    box(g, 0.2, 2.25, 1.46, 0.02, 1.125, 0, stone);
+    for (const z of [-0.23, 0.23]) box(g, 0.05, 2, 0.44, -0.09, 1.02, z, metal);
+    box(g, 0.055, 2, 0.012, -0.095, 1.02, 0, dark);
+    box(g, 0.04, 0.12, 0.3, -0.09, 2.14, 0, mats.solid(0x1a1412, 0.4));
+    box(g, 0.012, 0.07, 0.05, -0.113, 2.14, 0, mats.solid(0xe0452f, 0.5));
+    box(g, 0.03, 0.2, 0.1, -0.09, 1.15, 0.6, metal);
+    box(g, 0.012, 0.035, 0.035, -0.11, 1.17, 0.6, mats.solid(0xf0d27a, 0.4));
+  }, room));
+  commit(room.x1 - 0.32, room.z1 - 0.36, 0.42, 0.42, true, (g) => buildPlant(g, mats), room);
+  hang(room.x0 + 0.05, mid - 0.75, 0.05, 0.8, false, (g) => {
+    box(g, 0.03, 0.62, 0.8, 0, 1.5, 0, mats.timber(0x6e4b30));
+    box(g, 0.012, 0.54, 0.72, 0.018, 1.5, 0, mats.solid(0xb08a5c, 0.95));
+    for (const [y, z, h, color] of [[1.56, -0.2, 0.28, 0xf4f1e8], [1.47, 0.06, 0.2, 0xf1e6a8], [1.58, 0.25, 0.18, 0xdfe8ee]] as const) box(g, 0.006, h, 0.18, 0.027, y, z, mats.solid(color, 0.9));
+  }, room);
+  return placed.filter((item) => item.solid).map((item) => item.rect);
+}
+
 export function furnishFlat(group: THREE.Group | null, mats: Materials, ctx: FurnishContext): AbRect[] {
   const { def, baseY } = ctx;
   const [salon, kitchen, bath, bedroom] = ctx.rooms as [AbRect, AbRect, AbRect, AbRect];

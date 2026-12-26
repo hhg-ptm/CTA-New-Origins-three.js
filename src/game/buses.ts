@@ -139,6 +139,8 @@ export class Bus extends Vehicle {
 
   /** Robado: ya no hace su línea. */
   free = false;
+  /** Le han disparado a alguien de dentro: en cuanto pare, todos fuera. */
+  shaken = false;
   /** Segundos que le tienen que quedar las puertas abiertas, y si las ha dejado abiertas quien conduce. */
   gate = 0;
   ajar = false;
@@ -359,7 +361,7 @@ export class Buses {
       }
       base += lengths[i]!;
     });
-    Object.assign(bus, { next: 0, open: 0, stage: 'run', dwell: 0, coming: 0, jam: 0, dodge: 0, berth: 0, look: 0, stay: 0, off: false, home: false, speed: 5, free: false, gate: 0, ajar: false, held: 0, alone: 0, health: 100, occupied: false, boarding: false });
+    Object.assign(bus, { next: 0, open: 0, stage: 'run', dwell: 0, coming: 0, jam: 0, dodge: 0, berth: 0, look: 0, stay: 0, off: false, home: false, speed: 5, free: false, shaken: false, gate: 0, ajar: false, held: 0, alone: 0, health: 100, occupied: false, boarding: false });
     bus.riders.length = 0;
     const driver = this.person(workerId('conductor', (this.ids += 1)));
     driver.seat = bus;
@@ -517,6 +519,11 @@ export class Buses {
     }
   }
 
+  /** Han disparado a alguien de dentro: se detiene, y al parar abre y salen todos huyendo. */
+  shotAt(bus: Bus): void {
+    if (!bus.free) bus.shaken = true;
+  }
+
   /** Abre o cierra las puertas del autobús robado. */
   toggleDoors(bus: Bus): boolean {
     bus.ajar = !bus.ajar;
@@ -535,7 +542,7 @@ export class Buses {
     bus.alone = bus.occupied || bus.boarding ? 0 : bus.alone + dt;
     bus.parts.roof.visible = !bus.occupied;
     bus.swing(dt);
-    const trapped = bus.riders.filter((r) => r.agent);
+    const trapped = bus.riders.filter((r) => r.agent?.alive);
     if (trapped.length === 0) return;
     const out = bus.open >= 1 && still;
     for (const rider of trapped) {
@@ -579,6 +586,7 @@ export class Buses {
 
   private stand(bus: Bus, rider: Rider): void {
     const { at } = rider;
+    if (rider.agent && !rider.agent.alive) return;
     at.sit = false;
     rider.leaving = true;
     rider.path = [{ x: 0, z: at.z }, { x: 0, z: BUS_DOORS.middle }, { x: -0.75, z: BUS_DOORS.middle }, { x: STREET_X - 0.1, z: BUS_DOORS.middle }];
@@ -588,11 +596,12 @@ export class Buses {
   private moveRiders(bus: Bus, dt: number, near: boolean): void {
     for (const rider of [...bus.riders]) {
       const { at, path, agent } = rider;
-      const goal = path[0];
+      const dead = agent !== null && !agent.alive;
+      const goal = dead ? undefined : path[0];
       at.pace = 0;
       if (goal) {
         // De uno en uno por la puerta: el que va detrás espera.
-        const queued = bus.riders.some((o) => o !== rider && o.path.length > 0 && o.leaving === rider.leaving && o.path.length <= path.length && Math.hypot(o.at.x - at.x, o.at.z - at.z) < 0.5 && bus.riders.indexOf(o) < bus.riders.indexOf(rider));
+        const queued = bus.riders.some((o) => o !== rider && o.agent?.alive !== false && o.path.length > 0 && o.leaving === rider.leaving && o.path.length <= path.length && Math.hypot(o.at.x - at.x, o.at.z - at.z) < 0.5 && bus.riders.indexOf(o) < bus.riders.indexOf(rider));
         const far = Math.hypot(goal.x - at.x, goal.z - at.z);
         // Robado, si se cierran las puertas se queda dentro.
         const shut = bus.free && goal.x < -0.8 && at.x > -0.8 && (bus.open < 1 || Math.abs(bus.speed) > 0.4);
@@ -666,6 +675,7 @@ export class Buses {
         else {
           this.hijacked(bus, dt, player);
           this.moveRiders(bus, dt, far < 55);
+          if (entry.t.driver) Object.assign(entry.t.driver, { x: bus.x, z: bus.z, y: bus.y, active: far < 55, say: undefined });
         }
         continue;
       }
@@ -686,6 +696,11 @@ export class Buses {
       from(bus.y, () => this.drive(entry, dt, people, player));
       this.moveRiders(bus, dt, far < 55);
       const { driver } = entry.t;
+      if (bus.shaken && bus.speed === 0) {
+        if (driver?.alive) this.traffic.evict(bus);
+        this.seize(bus);
+        continue;
+      }
       if (driver) {
         Object.assign(driver, { x: bus.x, z: bus.z, y: bus.y, active: far < 55 });
         if (driver.say && (driver.say.left -= dt) <= 0) driver.say = undefined;
@@ -703,7 +718,7 @@ export class Buses {
       t.side = bus.shiftAt(bus.s) + bus.dodge;
       const limits = this.traffic.pace(t, people, player, { cruise: Math.min(9, bus.route.speed) * 0.92, corner: 2.7, margin: 1.4 });
       target = Math.min(limits.target, Math.sqrt(2 * 1.5 * Math.max(0, left)) + 0.12);
-      if (this.brushing(bus) || bus.held > 0 || bus.open > 0) target = 0;
+      if (this.brushing(bus) || bus.held > 0 || bus.open > 0 || bus.shaken) target = 0;
       if (target < 0.3 && left > 0.5) {
         bus.jam = t.red ? 0 : bus.jam + dt;
         // Si no puede salir, deja que lo rodeen: a veces se esperan el uno al otro.

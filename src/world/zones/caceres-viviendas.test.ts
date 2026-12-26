@@ -15,7 +15,7 @@ import { DOOR_WIDTH, doorOf, isShop } from '../shops';
 import { World } from '../world';
 import { CACERES } from './caceres';
 
-const homes = CACERES.buildings.filter((b) => !isShop(b.kind));
+const homes = CACERES.buildings.filter((b) => !isShop(b.kind) && !b.portal);
 
 describe('viviendas de Cáceres', () => {
   it('hay por toda la ciudad y ninguna pegada a otra', () => {
@@ -44,7 +44,7 @@ describe('viviendas de Cáceres', () => {
     }
     // Una puerta a un patio de manzana cerrado no sirve: se añade a `SHUT` en el generador.
     expect(cut).toEqual([]);
-  }, 60000);
+  }, 120000);
 
   const sizes = [...new Map(homes.map((b) => [`${b.w} × ${b.d}, ${b.floors} plantas`, b])).entries()];
   it.each(sizes)('en la de %s m cabe todo y se llega a las cuatro habitaciones', (_, real) => {

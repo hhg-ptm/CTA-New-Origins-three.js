@@ -89,7 +89,7 @@ import {
   confiscateIllegalWeapons,
   findMeleeTarget,
   CHEST_M,
-  HEAD_R,
+  HEAD_R, PART_HARM,
   PART_Y,
   partAt,
   firstWallDistance,
@@ -476,6 +476,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
       return;
     }
     npcs.adopt(driver);
+    if (!driver.alive) return;
     crowd.ousted(driver, player.position.x, player.position.z, car === vehicle || car === ride?.car, car);
     sound.play('doorOpen', car, { gain: 0.5 });
   },
@@ -752,6 +753,7 @@ if (zebras?.length) {
   });
 }
 const npcView = new NpcView(mats, world);
+npcView.cars = () => fleet;
 const shopLife = new ShopLife(mats);
 scene.add(npcView.root);
 /** Alijos ya cogidos, con el arma que tenían. */
@@ -915,6 +917,39 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
   }
   return best;
 }
+/** Todos los que van dentro de un vehículo. */
+const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
+const seatHead = new THREE.Vector3();
+const seatChest = new THREE.Vector3();
+/** Cabeza y pecho de quien va sentado, donde se le ve. */
+function seatedAt(a: NpcAgent): boolean {
+  if (!npcView.headOf(a.id, seatHead)) return false;
+  seatChest.copy(seatHead).setY(seatHead.y - 0.42);
+  return true;
+}
+
+/** A quién de los de dentro toca un rayo, y a qué distancia. */
+function insiderOn(car: Vehicle, ray: THREE.Ray, slack = 1): { agent: NpcAgent; part: BodyPart; away: number } | null {
+  let best: { agent: NpcAgent; part: BodyPart; away: number } | null = null;
+  for (const agent of insiders(car)) {
+    if (!seatedAt(agent)) continue;
+    const head = ray.distanceSqToPoint(seatHead) < (0.17 * slack) ** 2;
+    if (!head && ray.distanceSqToSegment(seatChest, seatHead, onRay, onBody) > (0.24 * slack) ** 2) continue;
+    const away = seatHead.distanceTo(ray.origin);
+    if (!best || away < best.away) best = { agent, part: head ? 'head' : 'torso', away };
+  }
+  return best;
+}
+
+/** Quien va en ese coche bajo el cursor, si se le ve por un cristal. */
+let aimedSeat: ReturnType<typeof insiderOn> = null;
+function seatUnder(car: Vehicle): typeof aimedSeat {
+  const seen = insiderOn(car, raycaster.ray, 1.15);
+  if (!seen) return null;
+  const hidden = raycaster.intersectObjects(bulletTargets(car.root, []), false).some((h) => h.distance < seen.away - 0.2 && !isGlass(h.object as THREE.Mesh));
+  return hidden ? null : seen;
+}
+
 const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, left: false, right: false, middle: false };
 
 const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin);
@@ -922,6 +957,7 @@ const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin)
 /** Dirección (XZ) desde el jugador hasta el punto del plano de puntería bajo el cursor. */
 function aimDirection(): { dx: number; dz: number } {
   aimedBody = null;
+  aimedSeat = null;
   if (is3d()) {
     // La mira está en el centro: se apunta a un punto lejano bajo ella, desde el personaje.
     const reach = view.distance + 12;
@@ -936,14 +972,20 @@ function aimDirection(): { dx: number; dz: number } {
   // Sobre el coche se apunta a la chapa, la luna o la rueda que hay bajo el cursor.
   aimedCar = null;
   if (arsenal.equippedId !== null && !vehicle.occupied) {
+    let over: Vehicle | null = null;
     for (const car of fleet) {
       const at = car.pick(raycaster.ray);
-      if (at && (!aimedCar || at.distanceTo(raycaster.ray.origin) < aimedCar.distanceTo(raycaster.ray.origin))) aimedCar = at;
+      if (!at || (aimedCar && at.distanceTo(raycaster.ray.origin) >= aimedCar.distanceTo(raycaster.ray.origin))) continue;
+      aimedCar = at;
+      over = car;
     }
+    // A quien se ve por un cristal se le apunta a él, no a la luna.
+    aimedSeat = over && seatUnder(over);
+    if (aimedSeat && seatedAt(aimedSeat.agent)) aimedCar!.copy(seatHead).setY(seatHead.y - (aimedSeat.part === 'head' ? 0 : 0.2));
   }
   aimedBody = arsenal.equippedId !== null && !vehicle.occupied ? bodyUnder(raycaster.ray) : null;
   if (aimedBody && aimedCar && onCar(aimedCar) < onCar(aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z))) aimedBody = null;
-  if (aimedBody) aimedCar = null;
+  if (aimedBody) aimedCar = aimedSeat = null;
   const hit = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
   if (hit) {
     const dx = hit.x - player.position.x;
@@ -994,8 +1036,8 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
     x: is3d() ? window.innerWidth / 2 : mouse.x,
     y: is3d() ? window.innerHeight / 2 : mouse.y,
     radius,
-    chance: line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
-    part: gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
+    chance: aimedSeat && gun && cursor <= reach ? hitChance(spread, cursor, aimedSeat.part === 'head' ? HEAD_R : undefined) : line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
+    part: gun && aimedSeat?.part === 'head' ? 'Cabeza' : gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
     blocked: gun !== null && line.hitWall && !aimedCar && !is3d() && line.distance < cursor - 0.4,
     far: !is3d() && cursor > reach + 0.4,
     reload: reloading,
@@ -1022,6 +1064,9 @@ const hitNormal = new THREE.Vector3();
 const bulletRay = new THREE.Raycaster();
 const PLAIN = new THREE.Color(0xb8ab94);
 
+/** Luna de un vehículo: en los coches lo dice la pieza y en los autobuses, el material. */
+const isGlass = (mesh: THREE.Mesh): boolean => mesh.name.startsWith('Glass') || (mesh.material as THREE.Material).name === 'Glass';
+
 /** Mallas a la vista que pueden recibir una bala; las hojas no la paran. */
 function bulletTargets(node: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
   if (!node.visible) return out;
@@ -1041,20 +1086,25 @@ function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
 }
 
 /** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
-function shootCar(car: Vehicle, damage: number): boolean {
+/** Alcanzados dentro de un coche por el último disparo. */
+const struckInside = new Map<NpcAgent, Vehicle>();
+function shootCar(car: Vehicle, damage: number, mine = false): boolean {
   const wear = wearOf(car);
   bulletRay.set(muzzleAt, shotDir);
   bulletRay.near = 0;
   bulletRay.far = 45;
   let touched = false;
+  let stopped = false;
+  const inside = mine ? insiderOn(car, bulletRay.ray) : null;
   for (const hit of bulletRay.intersectObjects(bulletTargets(car.root, []), false)) {
     if (!hit.face) continue;
+    if (inside && hit.distance > inside.away) break;
     const mesh = hit.object as THREE.Mesh;
     hitNormal.copy(hit.face.normal).transformDirection(mesh.matrixWorld);
     if (hitNormal.dot(shotDir) > 0) hitNormal.negate();
     if (!touched) shotEnd.copy(hit.point);
     touched = true;
-    const glass = mesh.name.startsWith('Glass');
+    const glass = isGlass(mesh);
     const lamp = mesh.name.startsWith('Lamp');
     const tyre = car.tyreOf(mesh);
     const local = car.root.worldToLocal(hit.point.clone());
@@ -1067,7 +1117,15 @@ function shootCar(car: Vehicle, damage: number): boolean {
     car.shot(tyre >= 0 ? 'tyre' : glass ? 'glass' : lamp ? 'lamp' : 'body', local.z, damage, tyre);
     if (glass) continue;
     if (tyre < 0 && !lamp) wear?.hole(hit.point, hitNormal);
+    stopped = true;
     break;
+  }
+  if (inside && !stopped && npcs.damageAgent(inside.agent, damage * PART_HARM[inside.part], shotDir.x, shotDir.z, inside.part)) {
+    shotEnd.copy(shotDir).multiplyScalar(inside.away).add(muzzleAt);
+    fx.blood(shotEnd, shotDir.x, shotDir.z, 0.5);
+    sound.play('hitBody', shotEnd, { gain: 0.5, reach: 7 });
+    struckInside.set(inside.agent, car);
+    touched = true;
   }
   return touched;
 }
@@ -1231,6 +1289,27 @@ function spill(bike: Bike, dx: number, dz: number, speed: number): void {
 /** Segundos hasta que volver a tirotear un coche patrulla cuenta como otro delito. */
 let sinceCopCar = 0;
 
+const UPWARD = new THREE.Vector3(0, 1, 0);
+
+/** Cristales de ventanas y escaparates que atraviesa la bala: saltan esquirlas. */
+function crossPanes(pellet: ShotOutcome['pellets'][number] | undefined): void {
+  if (!pellet || pellet.endY === undefined) return;
+  const [x, z] = [pellet.endX - pellet.dx * pellet.distance, pellet.endZ - pellet.dz * pellet.distance];
+  let within = false;
+  for (let d = 0.2; d < pellet.distance; d += 0.12) {
+    const y = muzzleAt.y + ((pellet.endY - muzzleAt.y) * d) / pellet.distance;
+    const now = world.paneAt(x + pellet.dx * d, z + pellet.dz * d, player.floor, y);
+    if (now && !within) {
+      const at = new THREE.Vector3(x + pellet.dx * d, y, z + pellet.dz * d);
+      const back = new THREE.Vector3(-pellet.dx, 0, -pellet.dz);
+      fx.impact(at, back, 'glass', PLAIN, null);
+      fx.shatter(at, back, 14);
+      sound.play('hitGlass', at, { gain: 0.7 });
+    }
+    within = now;
+  }
+}
+
 /** Balas, impactos y sangre de un disparo ya resuelto. */
 function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null = null): void {
   const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, []) : [];
@@ -1240,6 +1319,7 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
     heard += 1;
     if (heard <= 3) sound.play(name, shotEnd, { gain: 0.5, delay: 0.02 * heard, reach: 7 });
   };
+  crossPanes(outcome.pellets[0]);
   for (const pellet of outcome.pellets) {
     const ground = floorUnder(pellet.endX, pellet.endZ, player.position.y + 1);
     shotEnd.set(pellet.endX, pellet.endY === undefined || pellet.hitAgent ? (pellet.endY !== undefined && pellet.part !== 'torso' ? pellet.endY : ground + 1.2) : Math.max(ground + 0.05, pellet.endY), pellet.endZ);
@@ -1254,7 +1334,9 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       // Hacia la altura a la que se apuntaba, con la dispersión del disparo.
       const reach = carAt ? Math.hypot(carAt.x - muzzleAt.x, carAt.z - muzzleAt.z) : pellet.distance;
       shotDir.set(pellet.dx * reach, (carAt?.y ?? shotEnd.y - 0.35) - muzzleAt.y, pellet.dz * reach).normalize();
-      if (shootCar(struckCar, damage)) {
+      // De la boca del arma, que no está en el centro del cuerpo, al punto señalado.
+      if (carAt) shotDir.subVectors(carAt, muzzleAt).normalize().applyAxisAngle(UPWARD, -pellet.angle);
+      if (shootCar(struckCar, damage, damage > 0)) {
         // Solo los disparos del jugador hacen daño aquí.
         if (damage > 0) careOf(struckCar).shot = true;
         if (damage > 0 && displays.includes(struckCar)) commit('vandalism', struckCar.x, struckCar.z, 16, true);
@@ -1823,7 +1905,7 @@ function policeShot(officer: NpcAgent): boolean {
   const rz = Math.cos(angle);
   const range = 20;
   const height = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : CHEST_M), dist);
-  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height);
+  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height, true);
   const body = rayCircleT(officer.x, officer.z, rx, rz, player.position.x, player.position.z, vehicle.occupied ? 1 : 0.27);
   const hit = body !== null && body < wall;
   const reach = hit ? body : wall;
@@ -2956,6 +3038,8 @@ let woken: NpcAgent | null = null;
 let dweller: NpcAgent | null = null;
 const visited = new Map<Building, number>();
 const homeNow = (house: Building): boolean => {
+  // En el piso de encima del portal solo se nota gente cuando duerme.
+  if (house.def.portal && !abed()) return false;
   const at = visited.get(house);
   return (at === undefined || played() - at > REFILL_S) && someoneHome(house.def.id, Math.floor(played() / REFILL_S), cycle.hour);
 };
@@ -3160,6 +3244,13 @@ function tryAttack(held = false): void {
     hits += 1;
     if (!victim || agent.role === 'police') victim = agent;
   }
+  for (const [agent, car] of struckInside) {
+    hits += 1;
+    if (!victim || agent.role === 'police') victim = agent;
+    if (car instanceof Bus) buses.shotAt(car);
+    else if (car instanceof Bike) spill(car, dirX, dirZ, 3);
+  }
+  struckInside.clear();
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   commit('gunfire', px, pz, 22, true);
   if (hits > 0) reportAssault(victim, px, pz);
@@ -4457,6 +4548,8 @@ interface CtaApi {
   traffic(on: boolean): void;
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
+  /** ¿Es calzada fuera de un paso? Para contar a quien cruza por donde no toca. */
+  jaywalk(x: number, z: number): boolean;
   /** Lleva a otro sitio el coche en el que va el jugador, con él dentro. */
   ferry(x: number, z: number, headingDeg: number): void;
   readonly story: Story;
@@ -4637,6 +4730,7 @@ const api: CtaApi = {
     vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
     vehicle.settle(world);
   },
+  jaywalk: (x, z) => paths.toll?.(x, z) ?? false,
   ferry(x, z, headingDeg) {
     if (!vehicle.occupied) return;
     Object.assign(vehicle, { x, z, heading: THREE.MathUtils.degToRad(headingDeg), speed: 0 });

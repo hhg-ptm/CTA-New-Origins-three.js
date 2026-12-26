@@ -205,7 +205,7 @@ function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THRE
   const rnd = mulberry32(5);
   const up = new THREE.Vector3();
   const heights = new Float32Array(wide * (rows + 1));
-  for (let j = 0; j <= rows; j += 1) for (let i = 0; i <= cols; i += 1) heights[j * wide + i] = terrain.baseHeightAt(x0 + i * CELL, z0 + j * CELL);
+  for (let j = 0; j <= rows; j += 1) for (let i = 0; i <= cols; i += 1) heights[j * wide + i] = Math.min(terrain.baseHeightAt(x0 + i * CELL, z0 + j * CELL), terrain.gridHeightAt(x0 + i * CELL, z0 + j * CELL));
   const heightOf = (i: number, j: number): number => heights[Math.min(rows, Math.max(0, j)) * wide + Math.min(cols, Math.max(0, i))]!;
   // Los comercios no tienen acera debajo: que tampoco asome esto por su suelo.
   const floors = new Map<number, number>();
