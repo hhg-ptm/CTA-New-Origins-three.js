@@ -437,7 +437,7 @@ ortográfica) ya no existe.
 - Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
   un coche.
 - Ante un coche que ya no puede parar, la gente corre hacia el lado libre o, si no le da tiempo, da un brinco (`evade` en `src/game/npc.ts`);
-  alguno acaba rodando por el suelo. A paso de persona, el coche les hace dar unos pasos.
+  alguno acaba rodando por el suelo. Quien está sentado no se aparta, y si el coche choca con su banco sale despedido. A paso de persona, el coche les hace dar unos pasos.
 - Las balas atraviesan ventanas, escaparates y lunas de coches y autobuses, y dan a quien va sentado. Con el conductor muerto el vehículo frena y
   los demás lo rodean; en un autobús, los pasajeros huyen. A través de un cristal se dispara, pero no se pasa.
 

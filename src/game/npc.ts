@@ -250,6 +250,10 @@ export class NpcManager {
     const speed = Math.hypot(vx, vz) || 1;
     a.leaving = a.hauled = a.evade = undefined;
     if (!this.damageAgent(a, damage, vx / speed, vz / speed)) return;
+    // A quien estaba sentado lo arranca del asiento.
+    a.pin = undefined;
+    a.base = undefined;
+    a.sleeps = false;
     a.fling = { vx, vz, vy: Math.min(4.2, 0.9 + speed * 0.32), lift: 0.05 };
     a.down = 2.2 + damage / 40;
   }

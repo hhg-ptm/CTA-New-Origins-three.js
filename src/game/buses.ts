@@ -184,7 +184,7 @@ export class Bus extends Vehicle {
   }
 
   /** Lo conduce el jugador. */
-  override update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[] = []): Struck<T>[] {
+  override update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number; pin?: { y?: number } | undefined }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[] = []): Struck<T>[] {
     const before = this.speed;
     const struck = super.update(dt, input, world, pedestrians);
     this.spin += (this.speed * dt) / 0.48;

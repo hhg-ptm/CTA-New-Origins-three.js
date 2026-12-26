@@ -570,7 +570,7 @@ export class Vehicle {
     return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }
 
-  update<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(
+  update<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number; pin?: { y?: number } | undefined }>(
     dt: number,
     input: VehicleInput,
     world: CollisionWorld,
@@ -579,7 +579,7 @@ export class Vehicle {
     return from(this.y, () => this.advance(dt, input, world, pedestrians));
   }
 
-  private advance<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[]): Struck<T>[] {
+  private advance<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number; pin?: { y?: number } | undefined }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[]): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     // Unos restos calcinados ni arrancan ni ruedan.
     if (this.wrecked) {
@@ -637,7 +637,8 @@ export class Vehicle {
       this.contact(world, heading);
       this.speed = 0;
     }
-    const struck = this.strike(pedestrians);
+    // Al chocar se queda parado en ese mismo instante: el golpe es el que traía.
+    const struck = this.strike(pedestrians, this.crash > 0 ? Math.sign(before) * this.crash : this.speed, this.crash > 0);
     this.throttle = Math.abs(input.throttle);
     // Chirrían al frenar fuerte o al apurar la curva.
     const lock = braking && Math.abs(before) > 2.5 ? Math.min(1, Math.abs(before) / 7) : 0;
@@ -648,8 +649,11 @@ export class Vehicle {
     return struck;
   }
 
-  /** A quién se lleva por delante en su sitio y velocidad actuales. */
-  strike<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number }>(pedestrians: readonly T[]): Struck<T>[] {
+  /**
+   * A quién se lleva por delante en su sitio y a la velocidad que lleva. Si acaba de topar con algo (`bumped`), también a quien
+   * está sentado en ello: el banco para el coche, pero no el golpe.
+   */
+  strike<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number; pin?: { y?: number } | undefined }>(pedestrians: readonly T[], speed = this.speed, bumped = false): Struck<T>[] {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const { nose, half } = this.bulk;
@@ -661,13 +665,15 @@ export class Vehicle {
       const dz = who.z - this.z;
       const side = cos * dx - sin * dz;
       const along = sin * dx + cos * dz;
-      if (Math.abs(side) > half + 0.22 || Math.abs(along) > nose + 0.22) continue;
+      // Los que están dentro de un local tienen su propia cota: a esos los guarda la fachada.
+      const perched = bumped && who.pin !== undefined && who.pin.y === undefined;
+      if (Math.abs(side) > half + (perched ? 0.4 : 0.22) || Math.abs(along) > nose + (perched ? 0.8 : 0.22)) continue;
       // Atropella con el morro (o la trasera, marcha atrás); el costado solo empuja hacia fuera.
-      const flank = along * Math.sign(this.speed) < nose - 0.75;
-      const impact = flank ? Math.min(NUDGE, Math.abs(this.speed)) : Math.abs(this.speed);
+      const flank = along * Math.sign(speed) < nose - 0.75;
+      const impact = flank ? Math.min(NUDGE, Math.abs(speed)) : Math.abs(speed);
       // El golpe sale hacia delante y algo hacia el lado por el que lo pilla.
       const push = side >= 0 ? 1 : -1;
-      const forward = flank ? 0 : this.speed * 0.85;
+      const forward = flank ? 0 : speed * 0.85;
       const aside = push * (0.5 + impact * 0.16);
       struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
       if (impact > NUDGE) this.speed *= 0.86;

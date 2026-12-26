@@ -49,6 +49,7 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Cuerpos que se atravesaban | No chocaban entre sí ni con los coches | prueba |
 | Peatones que se deslizaban ante un coche | Se movían de lado a velocidad fija, sin arrancar ni animación, y el roce lento los empujaba a tirones. Ahora corren, saltan o dan unos pasos | prueba y jugando |
 | Atropellados dentro de una pared | Quien tocaba un coche quedaba libre de todo choque, también con las paredes, y el cuerpo suelto solo miraba siete de sus trece puntos | prueba y jugando |
+| A la gente sentada no se la atropellaba | El banco paraba el coche y el golpe se calculaba después, ya a cero. Ahora cuenta la velocidad que traía y alcanza a quien está sentado en lo que se ha golpeado | prueba y jugando |
 | Peatones que seguían andando por la calzada | Una vez en ella, cualquier atajo recto les valía. Ahora salen, y quien pasea descarta los sitios sin paso | prueba y medido |
 | Pasos «torcidos» que quedaban (32) | Revisados los seis más señalados: van a escuadra con la calle. La medida contaba la isleta redonda como desvío | jugando |
 | Bandas cortas en pasos oblicuos | Quedaba un hueco triangular hasta el bordillo | prueba |
