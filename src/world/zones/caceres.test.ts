@@ -11,7 +11,7 @@ import { pointInPolygon } from '../../core/geom';
 import { laneEnds, Route } from '../../core/roads';
 import { Materials } from '../../render/materials';
 import { localToWorld } from '../building';
-import { surfaceAt } from '../chunks';
+import { isHuge, middle, surfaceAt } from '../chunks';
 import { deckAt } from '../decks';
 import { edgeFrame } from '../flats';
 import { poolLevels } from '../leisure';
@@ -279,8 +279,26 @@ describe('Cáceres', () => {
     for (let i = 0; i < 26; i += 1) own.updateChunks(place.x - i * 24, place.z + i * 12);
     expect(own.root.children.length).toBeLessThan(150);
     // Al volver se rehace lo que se soltó.
+    while (!own.prefetch(place.x, place.z, 50, 2));
     own.updateChunks(place.x, place.z);
     expect(own.activeChunkCount()).toBeGreaterThan(20);
+  }, 20000);
+
+  it('los edificios grandes se sueltan al alejarse y al volver se choca con ellos', () => {
+    const own = new World(new Materials(), CACERES);
+    const big = CACERES.blocks.find((b) => isHuge(b.poly) && Math.hypot(middle(b.poly).x + 60, middle(b.poly).z - 75) < 300)!;
+    const [edge, next] = [big.poly[0]!, big.poly[1]!];
+    const wall = { x: (edge.x + next.x) / 2, z: (edge.z + next.z) / 2 };
+    const hits = (): boolean => own.touches(wall.x, wall.z, 0.3, 0, big.y1 - 1);
+    own.updateChunks(wall.x, wall.z);
+    expect(hits()).toBe(true);
+    const held = own.root.getObjectByName(`block-${big.id}`);
+    expect(held).toBeDefined();
+    own.updateChunks(wall.x + 900, wall.z);
+    expect(own.root.getObjectByName(`block-${big.id}`)).toBeUndefined();
+    expect(hits()).toBe(false);
+    own.updateChunks(wall.x, wall.z);
+    expect(hits()).toBe(true);
   }, 20000);
 
   it('prepara lo que viene y lo activa al terminarlo', () => {

@@ -323,57 +323,76 @@ const guide = new Guide(wayfinder);
 /** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
 const haloRoot = new THREE.Group();
-const halos = world.zone.lamps.map((at) => {
-  const halo = new THREE.Sprite(haloMaterial);
-  const head = lampHead(at);
-  halo.position.set(at.x + head.x, world.terrain.heightAt(at.x, at.z) + head.y - 0.1, at.z + head.z);
-  // El foco de un báculo queda tan alto que apenas llegaría al suelo: su luz sale de más abajo.
-  halo.userData.bulb = halo.position.clone().setY(halo.position.y - Math.max(0, head.y - 4.2));
-  halo.scale.setScalar(4.2);
-  haloRoot.add(halo);
-  return halo;
-});
 scene.add(haloRoot);
-settled(haloRoot);
-/** Focos que alumbran: los de las farolas y los de techo de las naves. */
-const bulbs: THREE.Object3D[] = [...halos, ...(world.zone.halls ?? []).flatMap((hall) => (hall.w > 14 ? [-hall.w / 4, hall.w / 4] : [0]).map((u) => {
+/** Foco que alumbra: el de una farola, uno de techo de las naves o uno del centro comercial. */
+interface Bulb {
+  x: number;
+  y: number;
+  z: number;
+  /** Altura del resplandor, si es de farola. En ellas `y` es `NaN` hasta que se pasa cerca. */
+  halo?: number;
+}
+const lampBulbs: Bulb[] = world.zone.lamps.map((at) => {
+  const head = lampHead(at);
+  return { x: at.x + head.x, y: NaN, z: at.z + head.z };
+});
+const bulbs: Bulb[] = [...lampBulbs, ...(world.zone.halls ?? []).flatMap((hall) => (hall.w > 14 ? [-hall.w / 4, hall.w / 4] : [0]).map((u) => {
   const p = rotate(u, -hall.d / 2, hall.angle);
-  const bulb = new THREE.Object3D();
-  bulb.position.set(hall.x + p.x, hall.y + 3.4, hall.z + p.z);
-  bulb.userData.bulb = bulb.position;
-  return bulb;
+  return { x: hall.x + p.x, y: hall.y + 3.4, z: hall.z + p.z };
 })), ...mallBulbs()];
+/** Mide la altura de una farola la primera vez que hace falta. */
+function hang(bulb: Bulb, i: number): void {
+  if (!Number.isNaN(bulb.y)) return;
+  const at = world.zone.lamps[i]!;
+  const head = lampHead(at);
+  bulb.halo = world.terrain.heightAt(at.x, at.z) + head.y - 0.1;
+  // El foco de un báculo queda tan alto que apenas llegaría al suelo: su luz sale de más abajo.
+  bulb.y = bulb.halo - Math.max(0, head.y - 4.2);
+}
 /** Luces de techo de las galerías del centro comercial. */
-function mallBulbs(): THREE.Object3D[] {
+function mallBulbs(): Bulb[] {
   const { mall } = world.zone;
   if (!mall) return [];
   const spots = [27, 56].flatMap((v) => Array.from({ length: 11 }, (_, i) => [52 + i * 13, v] as const)).concat([[52, 41], [109, 41], [193, 3], [204, 3], [202, 20], [202, 34], [202, 48], [202, 62]]);
   return spots.map(([u, v]) => {
     const p = mallPoint(mall, u, v);
-    const bulb = new THREE.Object3D();
-    bulb.position.set(p.x, mall.floor + 4, p.z);
-    bulb.userData.bulb = bulb.position;
-    return bulb;
+    return { x: p.x, y: mall.floor + 4, z: p.z };
   });
 }
 /** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
 const LIT_LAMPS = 19;
-const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
+const lampLights = lampBulbs.slice(0, LIT_LAMPS).map((bulb, i) => {
+  hang(bulb, i);
   const light = new THREE.PointLight(0xffb45a, 0, world.zone.urban ? 23 : 14, 1.3);
-  light.position.copy(halo.userData.bulb as THREE.Vector3);
+  light.position.copy(bulb);
   scene.add(light);
   return light;
 });
 const litAt = new THREE.Vector2(Infinity, 0);
 function moveLamps(x: number, z: number): void {
-  if (halos.length <= LIT_LAMPS || Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
+  if (Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
   litAt.set(x, z);
-  for (const halo of halos) halo.visible = Math.hypot(halo.position.x - x, halo.position.z - z) < 90;
-  const far = (o: THREE.Object3D): number => Math.hypot(o.position.x - x, o.position.z - z);
+  // Hay miles de farolas y se ven unas decenas: los resplandores pasan de unas a otras.
+  let shown = 0;
+  lampBulbs.forEach((bulb, i) => {
+    if (Math.hypot(bulb.x - x, bulb.z - z) >= 90) return;
+    hang(bulb, i);
+    let halo = haloRoot.children[shown];
+    if (!halo) {
+      halo = new THREE.Sprite(haloMaterial);
+      halo.scale.setScalar(4.2);
+      haloRoot.add(halo);
+    }
+    halo.visible = true;
+    halo.position.set(bulb.x, bulb.halo!, bulb.z);
+    shown += 1;
+  });
+  for (const halo of haloRoot.children.slice(shown)) halo.visible = false;
+  const far = (o: Bulb): number => Math.hypot(o.x - x, o.z - z);
   const near = bulbs.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
   // Las que siguen encendidas no cambian de luz.
-  const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o.userData.bulb as THREE.Vector3)));
-  for (const o of near) if (!lampLights.some((light) => light.position.equals(o.userData.bulb as THREE.Vector3))) spare.pop()?.position.copy(o.userData.bulb as THREE.Vector3);
+  const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o)));
+  for (const o of near) if (!lampLights.some((light) => light.position.equals(o))) spare.pop()?.position.copy(o);
 }
 /** Luz de interior: sigue al jugador dentro de un edificio. */
 const ROOM_TONE = new THREE.Color(0xffe3bd);

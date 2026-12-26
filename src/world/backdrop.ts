@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mallAxes, mallQuad, within } from './mallPlan';
 import { rotate, type Vec2 } from '../core/geom';
 import { bakeMetricUv, type Materials } from '../render/materials';
-import { mergeStatic } from '../render/merge';
+import { mergeStatic, release } from '../render/merge';
 import { mist } from '../render/mist';
 import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle } from './chunks';
@@ -19,6 +19,9 @@ const CELL = 4;
 /** Lado de cada losa de suelo, en celdas. */
 const TILE = 32;
 const KINDS = Object.keys(TONES) as SurfaceKind[];
+
+/** Los edificios grandes van cada uno por su cuenta. */
+export const hugeKey = (def: BlockDef): string => `huge-${def.id}`;
 
 /** Lo que hay en un trozo lejano, montado o por montar. */
 interface Plot {
@@ -38,6 +41,8 @@ export class Backdrop {
   readonly root = new THREE.Group();
   private readonly plots = new Map<string, Plot>();
   private covered: ReadonlySet<string> = new Set();
+  /** Edificios grandes que ya están levantados. */
+  readonly raised = new Set<string>();
   /** Trozo a medio montar. */
   private making: Generator<void, void, void> | null = null;
   private left = 0;
@@ -49,17 +54,18 @@ export class Backdrop {
     material.onBeforeCompile = mist;
     this.ground = new Ground(zone, terrain, material);
     this.root.add(this.ground.root);
-    const plotAt = (p: Vec2): Plot => {
-      const { cx, cz } = chunkCoordsAt(p.x, p.z);
-      const key = chunkKey(cx, cz);
+    const named = (key: string): Plot => {
       let plot = this.plots.get(key);
       if (!plot) this.plots.set(key, plot = { blocks: [], arcs: [], halls: [], box: new THREE.Box3(), sphere: new THREE.Sphere(), group: null });
       return plot;
     };
+    const plotAt = (p: Vec2): Plot => {
+      const { cx, cz } = chunkCoordsAt(p.x, p.z);
+      return named(chunkKey(cx, cz));
+    };
     const point = new THREE.Vector3();
     for (const def of zone.blocks) {
-      if (isHuge(def.poly)) continue;
-      const plot = plotAt(middle(def.poly));
+      const plot = isHuge(def.poly) ? named(hugeKey(def)) : plotAt(middle(def.poly));
       plot.blocks.push(def);
       // Con sitio de sobra para la cubierta y el alero.
       for (const p of def.poly) for (const y of [def.y0, def.y1 + 4]) plot.box.expandByPoint(point.set(p.x, y, p.z));
@@ -100,6 +106,20 @@ export class Backdrop {
       if (performance.now() >= until) return false;
     }
     return true;
+  }
+
+  /** Suelta lo que queda más lejos de `reach` metros: recorrer la ciudad no debe llenar la memoria. */
+  forget(x: number, z: number, reach: number): void {
+    this.ground.forget(x, z, reach);
+    for (const plot of this.plots.values()) {
+      const { group, sphere } = plot;
+      // El que está a medio montar aún no cuelga de la escena.
+      if (!group?.parent || Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius <= reach) continue;
+      group.removeFromParent();
+      release(group);
+      plot.group = null;
+      this.left += 1;
+    }
   }
 
   private *build(plot: Plot): Generator<void, void, void> {
@@ -152,21 +172,28 @@ export class Backdrop {
     }
     yield;
     bakeMetricUv(group);
+    // Tan lejos no se distinguen las sombras: iguales en todas las piezas, se funden en una sola malla más la de las ventanas.
+    group.traverse((node) => { [node.castShadow, node.receiveShadow] = [false, false]; });
     mergeStatic(group, mats.paintwork);
     group.updateMatrixWorld(true);
     group.traverse((node) => { node.matrixAutoUpdate = false; });
     this.root.add(group);
   }
 
+  /** ¿Falta por ver con detalle lo que hay en ese trozo? */
+  private bare(key: string): boolean {
+    return !this.covered.has(key) && !this.raised.has(key);
+  }
+
   /** Oculta lo que ya se ve con detalle. */
   hide(keys: readonly string[]): void {
     this.covered = new Set(keys);
-    for (const [key, { group }] of this.plots) if (group) group.visible = !this.covered.has(key);
+    for (const [key, { group }] of this.plots) if (group) group.visible = this.bare(key);
   }
 
   /** Deja solo los trozos que entran en cámara: son miles de piezas y casi nunca se ve más que un puñado. */
   cull(frustum: THREE.Frustum): void {
-    for (const [key, { group, sphere }] of this.plots) if (group) group.visible = !this.covered.has(key) && frustum.intersectsSphere(sphere);
+    for (const [key, { group, sphere }] of this.plots) if (group) group.visible = this.bare(key) && frustum.intersectsSphere(sphere);
   }
 }
 
@@ -199,7 +226,7 @@ export function kindsOf(zone: ZoneDef, x0: number, z0: number, cols: number, row
  */
 class Ground {
   readonly root = new THREE.Group();
-  private readonly tiles = new Set<number>();
+  private readonly tiles = new Map<number, THREE.Mesh>();
   private readonly cols: number;
   private readonly rows: number;
   private readonly kinds: Uint8Array;
@@ -230,12 +257,26 @@ class Ground {
     }
     missing.sort((a, b) => a.d - b.d);
     for (const { i, j } of missing) {
-      this.tiles.add(j * 4096 + i);
-      this.root.add(this.tile(i * TILE, j * TILE));
+      const tile = this.tile(i * TILE, j * TILE);
+      this.tiles.set(j * 4096 + i, tile);
+      this.root.add(tile);
       if (performance.now() >= until) return false;
     }
     this.settled = here;
     return true;
+  }
+
+  forget(x: number, z: number, reach: number): void {
+    const { x0, z0 } = this.terrain.grid;
+    const side = TILE * CELL;
+    for (const [key, tile] of this.tiles) {
+      const [i, j] = [key % 4096, Math.floor(key / 4096)];
+      if (Math.hypot(x0 + (i + 0.5) * side - x, z0 + (j + 0.5) * side - z) <= reach + side * 1.5) continue;
+      tile.removeFromParent();
+      tile.geometry.dispose();
+      this.tiles.delete(key);
+      this.settled = '';
+    }
   }
 
   private heightOf(i: number, j: number): number {

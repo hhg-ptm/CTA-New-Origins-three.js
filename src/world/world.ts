@@ -18,11 +18,12 @@ import { mallPlots, mallRing } from './mallPlan';
 import { isShop, planOf, SHOP_REACH } from './shops';
 import { clubOpen } from '../game/hours';
 import { prepareSigns } from './shopFront';
-import { Backdrop } from './backdrop';
+import { Backdrop, hugeKey } from './backdrop';
 import type { SetPiece } from './setPieces';
+import { release } from '../render/merge';
 import { Block, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
-import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
+import type { BlockDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
 /** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
 const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
@@ -30,7 +31,7 @@ const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
 /** Chunks activos alrededor del jugador en cada dirección. */
 const ACTIVE_RADIUS = 2;
 /** Trozos que se guardan hechos; los más lejanos se sueltan. */
-const KEPT_CHUNKS = 120;
+const KEPT_CHUNKS = 80;
 /** Vértices que se suben a la gráfica por fotograma, como mucho y a pieza entera. */
 const WARM_VERTICES = 30000;
 /** Celda del índice de choques y mayor radio que se consulta con él. */
@@ -48,8 +49,13 @@ const SHADE_M = 110;
 const HORIZON_M = 150;
 /** Lo que se va montando de fondo sin prisa: algo más de lo que alcanza la cámara que ve más lejos. */
 const FAR_M = 480;
+/** El fondo que queda más lejos se suelta. */
+const KEPT_M = 700;
 /** Un edificio grande está hecho antes de llegar a esta distancia. */
 const HUGE_NEAR_M = 110;
+/** Desde dónde se van levantando con tiempo, y a partir de dónde se sueltan: más lejos basta con su volumen liso. */
+const HUGE_AHEAD_M = 150;
+const HUGE_GONE_M = 240;
 
 /** Caja de cada obstáculo de un trozo (x0, x1, z0, z1) y, al final, la de todos juntos. */
 const solidBoxes = new WeakMap<readonly Solid[], Float32Array>();
@@ -103,9 +109,9 @@ export class World implements CollisionWorld {
   /** Edificios demasiado grandes para repartirlos: se levantan al acercarse y ya no se quitan. */
   private readonly huge: WorldChunk | null;
   /** Los que faltan por levantar. */
-  private readonly plans: { poly: readonly Vec2[]; make: () => Block | Mall; x: number; z: number; r: number }[] = [];
+  private readonly plans: { poly: readonly Vec2[]; make: () => Block | Mall; x: number; z: number; r: number; def: BlockDef | null }[] = [];
   /** El que está a medias. */
-  private rising: { poly: readonly Vec2[]; block: Block | Mall } | null = null;
+  private rising: { plan: World['plans'][number]; block: Block | Mall } | null = null;
   private readonly backdrop: Backdrop | null;
   /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
   private readonly late = new Set<string>();
@@ -115,7 +121,7 @@ export class World implements CollisionWorld {
   private readonly warming: { chunk: WorldChunk; next: number }[] = [];
   /** Lo que se está subiendo en este fotograma. */
   private warm: THREE.Object3D[] = [];
-  private hugeOnes: { root: THREE.Object3D; sphere: THREE.Sphere }[] = [];
+  private hugeOnes: { block: Block | Mall; plan: World['plans'][number]; root: THREE.Object3D; sphere: THREE.Sphere }[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly lens = new THREE.Matrix4();
   private readonly wallPrisms: { poly: Vec2[]; top: number }[];
@@ -143,12 +149,12 @@ export class World implements CollisionWorld {
   private buildHuge(): WorldChunk | null {
     const { mall } = this.zone;
     const height = (x: number, z: number): number => this.terrain.heightAt(x, z);
-    const big = this.zone.blocks.filter((def) => isHuge(def.poly)).map((def) => ({ poly: def.poly, make: (): Block | Mall => new Block(this.mats, def, height, true) }));
-    if (mall) big.push({ poly: mallRing(mall), make: () => (this.mall = new Mall(this.mats, mall, height)) });
-    for (const { poly, make } of big) {
+    const big = this.zone.blocks.filter((def) => isHuge(def.poly)).map((def) => ({ poly: def.poly, def: def as BlockDef | null, make: (): Block | Mall => new Block(this.mats, def, height, true) }));
+    if (mall) big.push({ poly: mallRing(mall), def: null, make: () => (this.mall = new Mall(this.mats, mall, height)) });
+    for (const { poly, make, def } of big) {
       const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
       const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-      this.plans.push({ poly, make, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 });
+      this.plans.push({ poly, make, def, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 });
     }
     if (this.plans.length === 0) return null;
     const root = new THREE.Group();
@@ -160,15 +166,17 @@ export class World implements CollisionWorld {
   /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
   private raise(x: number, z: number, reach: number): boolean {
     if (this.rising) {
-      const { block, poly } = this.rising;
+      const { block, plan } = this.rising;
+      const { poly } = plan;
       this.rising = null;
       block.finish();
-      this.hugeOnes.push({ root: block.root, sphere: block.bounds() });
+      this.hugeOnes.push({ block, plan, root: block.root, sphere: block.bounds() });
       block.root.updateMatrixWorld(true);
       block.root.traverse((node) => { node.matrixAutoUpdate = false; });
       this.huge!.root.add(block.root);
       this.huge!.occluders.push(block);
       this.huge!.solids.push(...block.solids);
+      if (plan.def) this.backdrop?.raised.add(hugeKey(plan.def));
       const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
       this.fresh.push([Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1]);
       this.near.clear();
@@ -181,9 +189,28 @@ export class World implements CollisionWorld {
       if (d < near) [best, near] = [i, d];
     });
     if (best < 0) return false;
-    const { poly, make } = this.plans.splice(best, 1)[0]!;
-    this.rising = { poly, block: make() };
+    const plan = this.plans.splice(best, 1)[0]!;
+    this.rising = { plan, block: plan.make() };
     return true;
+  }
+
+  /** Suelta los edificios grandes que quedan lejos y vuelve a apuntarlos: del fondo sale su volumen liso. */
+  private lower(x: number, z: number): void {
+    if (!this.backdrop) return;
+    this.backdrop.forget(x, z, KEPT_M);
+    const gone = this.hugeOnes.filter(({ plan }) => plan.def && Math.hypot(plan.x - x, plan.z - z) - plan.r > HUGE_GONE_M);
+    if (gone.length === 0) return;
+    this.hugeOnes = this.hugeOnes.filter((one) => !gone.includes(one));
+    for (const { block, plan, root } of gone) {
+      this.plans.push(plan);
+      this.backdrop.raised.delete(hugeKey(plan.def!));
+      this.huge!.root.remove(root);
+      this.huge!.occluders.splice(this.huge!.occluders.indexOf(block), 1);
+      release(root);
+    }
+    // Lista nueva: las cajas de los choques se guardan por lista.
+    this.huge!.solids = this.hugeOnes.flatMap(({ block }) => block.solids);
+    this.near.clear();
   }
 
   private keep(key: string, chunk: WorldChunk | null): void {
@@ -243,12 +270,7 @@ export class World implements CollisionWorld {
       const queued = this.warming.findIndex((job) => job.chunk === chunk);
       if (queued >= 0) this.warming.splice(queued, 1);
       this.root.remove(chunk.root);
-      chunk.root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
-        // Las copas las comparten todos los árboles de la misma especie.
-        if (!o.geometry.userData.shared) (o.geometry as THREE.BufferGeometry).dispose();
-        if (o instanceof THREE.InstancedMesh) o.dispose();
-      });
+      release(chunk.root);
       // El suelo es lo único con material propio: la máscara de pavimentos.
       const ground = chunk.root.getObjectByName('terrain');
       if (ground instanceof THREE.Mesh) this.mats.dropTerrain(ground.material as THREE.MeshStandardMaterial);
@@ -261,7 +283,7 @@ export class World implements CollisionWorld {
     this.warmUp();
     while (performance.now() < until) {
       if (!this.making) {
-        if (this.raise(x, z, HUGE_NEAR_M * 2)) continue;
+        if (this.raise(x, z, HUGE_AHEAD_M)) continue;
         const { cx, cz } = chunkCoordsAt(x, z);
         let best: { cx: number; cz: number; d: number } | null = null;
         for (let dz = -ring; dz <= ring; dz += 1) {
@@ -272,7 +294,7 @@ export class World implements CollisionWorld {
           }
         }
         if (!best) {
-          while (performance.now() < until && this.raise(x, z, FAR_M));
+          while (performance.now() < until && this.raise(x, z, this.backdrop ? HUGE_AHEAD_M : FAR_M));
           this.backdrop?.work(x, z, FAR_M, until);
           return true;
         }
@@ -292,7 +314,7 @@ export class World implements CollisionWorld {
   /** Monta la ciudad que se ve al fondo desde ahí, sin pasar de `budget` ms. True si ya está. */
   outskirts(x: number, z: number, budget: number): boolean {
     const until = performance.now() + budget;
-    while (this.raise(x, z, HORIZON_M)) if (performance.now() >= until) return false;
+    while (this.raise(x, z, HUGE_AHEAD_M)) if (performance.now() >= until) return false;
     return this.backdrop?.work(x, z, HORIZON_M, until) ?? true;
   }
 
@@ -350,6 +372,7 @@ export class World implements CollisionWorld {
     this.weaponPickups = this.active.flatMap((c) => c.pickups);
     this.near.clear();
     this.forget(x, z);
+    this.lower(x, z);
     return true;
   }
 

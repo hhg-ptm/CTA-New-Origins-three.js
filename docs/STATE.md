@@ -68,6 +68,10 @@ ortográfica) ya no existe.
   Se espera solo a los coches que se ven al empezar; los demás y las miniaturas de las tiendas llegan jugando (`catchUp` en `src/main.ts`).
   Las texturas se pintan en otro hilo desde el primer momento (`src/render/paintAhead.ts`). El suelo lejano se hace por losas al acercarse, y
   la ciudad de fondo se monta hasta 480 m, no hasta 1400. En Cánovas a 1080p el cálculo de un fotograma pasa de 9,8 a 6 ms, y los picos de 19 a 10.
+- **Memoria (26 de diciembre).** En Cánovas baja de unos 1450 a unos 850 MB. Los edificios grandes se levantan a 150 m y se sueltan a 240
+  (`lower` en `src/world/world.ts`); más lejos se ve su volumen liso, que ahora también sale del fondo. El fondo se suelta a 700 m. Las normales
+  y los colores de lo fundido van en enteros (`src/render/merge.ts`). Los resplandores de las farolas se reutilizan: había 15.178 objetos.
+  Al recorrer la ciudad el navegador puede tardar en recoger lo soltado y pasar de 1,2 GB un rato.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 - **Personas e imagen (26 de diciembre).** `tools/create_character.py` rehace `person.glb`: manos con cinco dedos, ropa suelta con pliegues y
   puños, brazos y piernas de piel bajo la manga corta y el pantalón corto, capuchas y nueve peinados modelados por mechones. Bajo un gorro, el
