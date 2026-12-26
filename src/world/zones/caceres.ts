@@ -15,6 +15,9 @@ import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
+import { inMall } from '../mall';
+import { mallAxes, mallPoint } from '../mallPlan';
+import { RUTA, RUTA_BUILDINGS, RUTA_DECK, RUTA_VISITORS } from './caceres-ruta';
 import type { BlockDef, FacultyDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
@@ -122,6 +125,8 @@ function walked(hops: readonly number[]): Vec2[] {
   }
   return out;
 }
+/** El centro comercial se levanta aparte, con su interior: sobra la nave que trae el Catastro. */
+const isMall = (poly: readonly Vec2[]): boolean => poly.length > 30 && inMall(RUTA, poly.reduce((s, p) => s + p.x, 0) / poly.length, poly.reduce((s, p) => s + p.z, 0) / poly.length);
 const plots = data.blocks.map((b) => ({ ...b, poly: walked(b.poly) }));
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
@@ -138,10 +143,12 @@ for (const b of plots) if (b.id === CHURCH) {
   const keep = <T>(list: readonly T[]): T[] => list.filter((_, i) => i <= front || i >= back);
   Object.assign(b, { poly: keep(b.poly), seen: keep(b.seen), ...(b.feet ? { feet: keep(b.feet) } : {}), crown: 'jesuit', y1: b.y1 - 6 });
 }
+/** La ermita de los Santos Mártires, en el Paseo Alto: el hastial da a la explanada de las letras. */
+for (const b of plots) if (b.style === 'chapel' && b.poly.some((p) => Math.hypot(p.x - 51.16, p.z + 1398.38) < 0.5)) Object.assign(b, { crown: 'martyrs', y1: b.y1 - 1.8 });
 const compania = companyStairs(relief, data.steps);
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
-  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
+const blocks: BlockDef[] = plots.filter(({ poly }) => !isMall(poly)).map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
+  id, poly, y0, y1, tint: crown === 'martyrs' ? 0xf6f3ea : faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 // Los tejados más bajos en los que se apoya cada casa vieja: sus ventanas empiezan por encima.
@@ -184,7 +191,7 @@ const shops: BuildingDef[] = data.shops.map((s) => ({
 
 const TRADES: Partial<Record<string, Trade>> = { clothes: 'tailor', barber: 'barber' };
 const buildings = [...shops, ...homes];
-const clerks: NpcSpawn[] = shops.map((b) => {
+const clerks: NpcSpawn[] = [...shops, ...RUTA_BUILDINGS].map((b) => {
   const at = planOf(b).clerk;
   const trade = TRADES[b.kind ?? ''];
   return { id: b.id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), uniform: b.fit!.tone, waypoints: [localToWorld(b, b.x0 + at.x, b.z0 + at.z)] };
@@ -195,8 +202,45 @@ const premises = premisesOf(data.halls, data.parking);
 /** Rumbo de la avenida, bajando hacia la Cruz. */
 const DOWN = Math.atan2(-0.469, 0.883);
 const at = data.landmarks;
+
+/** Estatuas de los barrios, con el nombre que llevan en el mapa. Lo que hubiera plantado en su sitio se quita. */
+const STATUES_AROUND: readonly (MonumentDef & { name?: string; clear?: number })[] = [
+  { kind: 'alfonso', x: -679.4, z: 340, r: 10.6, angle: 2.03, name: 'Monumento a Alfonso IX' },
+  { kind: 'indio', x: 61.2, z: 1047, r: 2.9, clear: 5, angle: Math.PI, name: 'Nezahualcóyotl' },
+  { kind: 'minero', x: -745, z: 1994.1, r: 1.3, angle: -0.56, name: 'Monumento al Minero' },
+  { kind: 'enfermera', x: -88.7, z: 449.6, r: 1.3, angle: 3.01, name: 'Monumento a la Enfermera' },
+  { kind: 'redoble', x: 421.7, z: -585.5, r: 1.5, angle: 0.75, name: 'El Redoble' },
+  { kind: 'brocense', x: 904.7, z: 357.7, r: 1.6, angle: -0.6, name: 'El Brocense' },
+  { kind: 'danza', x: -214.6, z: 1024, r: 3.4, angle: 0, name: 'La Danza' },
+  { kind: 'manos', x: 815, z: 1421, r: 12.5, name: 'Manos de Maltravieso' },
+  { kind: 'santaclara', x: 548.8, z: -178.4, r: 3.6, angle: -0.37, name: 'Cruz de Santa Clara' },
+  { kind: 'crucero', x: 912.5, z: 1038.5, r: 2.3, angle: -0.39, name: 'Crucero del Espíritu Santo' },
+  { kind: 'crucero', x: 692.3, z: -1048.5, r: 2.3, angle: 0.15 },
+  { kind: 'genio', x: 1572.4, z: -2244.2, r: 1.1, angle: 0.71, name: 'Diosa Ceres' },
+  { kind: 'embarazada', x: 1286.8, z: 1722, r: 1, angle: -1.01, name: 'Mujer embarazada' },
+  { kind: 'busto', x: 378.3, z: 912.3, r: 0.9, angle: 2.2 },
+  { kind: 'bustoreja', x: -98.9, z: 1076.6, r: 2, angle: -1.35 },
+  { kind: 'memorial', x: 578.8, z: -1339.7, r: 5, angle: -0.3, name: 'Memorial del cementerio' },
+  { kind: 'barba', x: -1434.8, z: -846.4, r: 2.6, clear: 4, angle: 0.12, name: 'Fuente Barba' },
+  { kind: 'martires', x: 55.66, z: -1405.42, r: 1.2, angle: 1.02 },
+  { kind: 'verdes', x: 92.5, z: -1381.3, r: 5.2, clear: 6.5, angle: 0.29, name: 'Letras del Paseo Alto' },
+  // De aquí abajo se sabe la calle o el parque, pero no el punto exacto.
+  { kind: 'lavandera', x: -61.3, z: -1082.8, r: 0.9, angle: 2.96, name: 'La Lavandera' },
+  { kind: 'azafata', x: -783, z: 206, r: 0.9, angle: 2.81, name: 'La Azafata' },
+  { kind: 'ninfas', x: 494, z: 507, r: 2.9, angle: 0.63, name: 'Las Ninfas' },
+  { kind: 'pensador', x: -81.5, z: 54, r: 0.8, angle: 0.39, name: 'El Pensador' },
+  { kind: 'titeres', x: -30, z: 20, r: 1.4, angle: 2.52, name: 'Los Títeres' },
+  { kind: 'bustoreja', x: 602.7, z: 1153.5, r: 2, angle: -2.54 },
+  { kind: 'emblema', x: 2030.5, z: -999, r: 2.6, angle: -1.12, name: 'Emblema del Patrimonio' },
+  { kind: 'rulos', x: -430, z: -330, r: 0.8, angle: 1.6 }, { kind: 'torsoverde', x: -440, z: -338, r: 0.8, angle: 1.51 }, { kind: 'arbolciguenas', x: -417.3, z: -317.3, r: 2.2, angle: 1.62 },
+];
+/** Copas que taparían la figura a la altura de la cabeza. */
+const IN_SIGHT: readonly Vec2[] = [at.estatua, at.busto, { x: 647, z: -475.6 }];
+const underStatue = (p: Vec2, room = 0.5): boolean => STATUES_AROUND.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.clear ?? o.r) + room);
+
 const monuments: MonumentDef[] = [
-  { kind: 'cruz', ...at.cruz, r: 5, angle: DOWN }, { kind: 'estatua', ...at.estatua, r: 2.9, angle: DOWN }, { kind: 'busto', ...at.busto, r: 0.9, angle: DOWN + Math.PI },
+  ...STATUES_AROUND,
+  { kind: 'cruz', ...at.cruz, r: 5, angle: DOWN }, { kind: 'estatua', ...at.estatua, r: 2.9, angle: DOWN }, { kind: 'chaves', ...at.busto, r: 2.4, angle: DOWN + Math.PI },
   { kind: 'jinete', ...at.jinete, r: 2.4, angle: DOWN }, { kind: 'luminosa', ...at.luminosa, r: at.luminosa.r! }, { kind: 'cisnes', ...at.cisnes, r: at.cisnes.r! },
   { kind: 'tritones', ...at.tritones, r: at.tritones.r! }, { kind: 'templete', ...at.templete, r: at.templete.r!, angle: DOWN }, { kind: 'quiosco', ...at.quiosco, r: 1.8, angle: DOWN + Math.PI / 2 }, { kind: 'quiosco', ...at.prensa, r: 1.8, angle: DOWN + Math.PI / 2 }, { kind: 'floristeria', ...at.floristeria, r: 2.6, angle: DOWN },
   // El arco va oblicuo a la muralla; se mira desde la escalinata, que sube del noroeste.
@@ -273,10 +317,12 @@ const gatherings: GatheringDef[] = [
 const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria], ['Quiosco El Triciclo', at.quiosco], ['Prensa y Revistas', at.prensa],
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
+  ...STATUES_AROUND.flatMap(({ name, x, z }) => (name ? [[name, { x, z }] as const] : [])),
   ['Plaza de Toros', data.bullring],
   ['Cueva de Maltravieso', { x: 676, z: 1376 }],
   ['Santuario de la Montaña', { x: 2286, z: 822 }], ['Sagrado Corazón', { x: 2300.7, z: 800.3 }], ['Mirador de la Montaña', { x: 2262.5, z: 781 }],
   ['Cocheras de autobuses', { x: -224, z: 1096 }],
+  ['Centro comercial Ruta de la Plata', { x: -921, z: 258 }],
   ['Minas de Aldea Moret', { x: -1291.5, z: 2350 }],
 ];
 
@@ -295,6 +341,17 @@ const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypo
 /** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
 const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
+
+/** El ramal que sube al aparcamiento del centro comercial viene con un solo carril: se ensancha hasta lo que mide la boca y llega a ella. */
+const mouth = (p: Vec2): Vec2 => {
+  if (Math.abs(p.x - RUTA.x) > 40 || Math.abs(p.z - RUTA.z) > 40) return p;
+  const { x: u, z: v } = mallAxes(RUTA, p.x, p.z);
+  if (u < 10 || u > 18.8 || v < -5.95 || v > -0.4) return p;
+  return mallPoint(RUTA, u < 16 ? u - 5 : u, v > -2.2 ? v + 0.9 : v);
+};
+
+/** Delante de la boca del aparcamiento y del pórtico del centro comercial no hay árboles. */
+const beforeMall = (p: Vec2): boolean => { const { x: u, z: v } = mallAxes(RUTA, p.x, p.z); return v > -6.4 && v < 1 && ((u > 8 && u < 19) || (u > 193 && u < 211)); };
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
@@ -345,30 +402,31 @@ export const CACERES: ZoneDef = {
   terrain,
   steps: compania.steps,
   terraces: compania.terraces,
-  surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
+  surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: kind === 'asphalt' ? walked(poly).map(mouth) : walked(poly) })),
   islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
   hatches: data.hatches.map(walked),
   stripes: data.stripes,
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   streams: data.streams ?? [],
-  decks: data.decks,
+  decks: [...data.decks, RUTA_DECK],
   railway: {
     tracks: data.tracks, platforms: data.platforms, train: data.train,
     // La vía que pasa pegada al andén principal.
     service: platformTrack(data.tracks.map((t) => t.line)),
   },
   canopies: data.canopies,
-  buildings,
+  buildings: [...buildings, ...RUTA_BUILDINGS],
+  mall: RUTA,
   blocks,
   arcades: [],
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
   walls: [...data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))), ...compania.walls],
   fences: data.fences ?? [],
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
-  lamps: data.lamps.filter((l) => !onMarch(l)),
-  benches: data.benches.filter((b) => !onMarch(b)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t)),
+  lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
+  benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
   shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
@@ -400,7 +458,7 @@ export const CACERES: ZoneDef = {
     { id: 84, role: 'police', speed: 1.7, waypoints: [{ x: 525, z: 2075 }, { x: 527, z: 2070 }] },
     { id: 85, role: 'police', speed: 1.7, waypoints: [{ x: 583, z: -2703 }, { x: 583, z: -2698 }] },
     { id: 86, role: 'police', speed: 1.7, waypoints: [{ x: 1286.5, z: -1435 }, { x: 1291, z: -1434 }] },
-    ...clerks, ...premises.clerks,
+    ...clerks, ...premises.clerks, ...RUTA_VISITORS,
   ],
   coaches: COACHES,
   population: 44,

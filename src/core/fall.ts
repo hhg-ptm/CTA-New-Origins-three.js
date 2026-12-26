@@ -32,7 +32,7 @@ export function fallPose(t: number, back: number, side: number): FallPose {
   return { bones, lean: drop * 1.5 * back, y: 0.11 * drop - 0.12 * buckle * (1 - drop) };
 }
 
-/** Dormido boca arriba: solo el pecho sube y baja. */
+/** Dormido boca arriba, con los brazos bajo la colcha: solo el pecho sube y baja. */
 export function sleepPose(time: number): FallPose {
   const breath = Math.sin(time * 1.5) * 0.02;
   const bones: FallPose['bones'] = { TorsoPivot: [breath, 0, 0], HeadPivot: [0.1, 0.3, 0] };
@@ -40,8 +40,8 @@ export function sleepPose(time: number): FallPose {
     bones[`Leg${name}`] = [0.03, 0, s * 0.06];
     bones[`Knee${name}`] = [-0.06, 0, 0];
     bones[`Foot${name}`] = [-0.45, 0, s * 0.1];
-    bones[`Arm${name}`] = [0.12, s * 0.5, s * -0.12];
-    bones[`Elbow${name}`] = [1.45, 0, 0];
+    bones[`Arm${name}`] = [0, 0, s * 0.05];
+    bones[`Elbow${name}`] = [0.12, 0, 0];
   }
   return { bones, lean: 1.55, y: 0 };
 }

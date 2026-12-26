@@ -36,7 +36,7 @@ ortográfica) ya no existe.
    11. Campus de la Universidad y polígono Mejostilla, con el viaducto de la Ronda Sur: **hecho, pendiente de su visto bueno.**
    12. La Montaña (carretera, santuario, mirador, Sagrado Corazón y casa de ejercicios) y las cocheras de los autobuses: **hecho, pendiente
       de su visto bueno.**
-   13. Más tarde, el polígono Ganadero y el recinto ferial.
+   13. Recinto ferial, con el hípico y la ITV, y polígono Ganadero: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
@@ -58,6 +58,16 @@ ortográfica) ya no existe.
   Cáceres detrás, con las huellas de OpenStreetMap y el relieve del IGN (las alturas de los edificios son estimadas). Para
   rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
+- **Personas e imagen (26 de diciembre).** `tools/create_character.py` rehace `person.glb`: manos con cinco dedos, ropa suelta con pliegues y
+  puños, brazos y piernas de piel bajo la manga corta y el pantalón corto, capuchas y nueve peinados modelados por mechones. Bajo un gorro, el
+  pelo corto pasa a rapado. Qué malla lleva cada uno se decide en `dressFigure` (`src/render/outfit.ts`).
+  Parados descansan en una pierna y al rato en la otra, y se estiran, se peinan, bostezan, se frotan la nuca, se tiran de la ropa, se colocan
+  el puño o piensan (`src/core/gesture.ts`). El jugador lo hace a los 5 s de estar quieto y con las manos libres.
+  La escena se dibuja con una vez y media los píxeles de la pantalla y `src/render/finish.ts` la reduce, la enfoca, oscurece los rincones y da
+  resplandor a las luces; si la gráfica no llega, `Pace` baja la resolución por pasos. En el menú: *Máxima nitidez* y *Efectos de luz*. Además,
+  sombras de nubes que cruzan la calle, luna más clara y farolas que llegan más lejos.
+  A 1920 × 1080 en la Plaza Mayor: 60 FPS de mediana de día y de noche; dibujar un fotograma cuesta unos 6 ms, frente a 3,5 sin los píxeles de más.
+  Al cambiar catorce veces de sitio ningún fotograma pasó de 50 ms. **Sin comprobar:** gráficas modestas. Capturas en `docs/evidence/personas/` y `docs/evidence/ambiente/`.
 
 ### Ciudad
 
@@ -102,10 +112,16 @@ ortográfica) ya no existe.
   aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
 - Los tres brazos, en `tools/brazos.mjs`: calles, medianas, jardines, árboles y aparcamientos comparados con la foto aérea del PNOA, y puentes
   de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
-  (`src/world/reach.ts`) dice hasta dónde se puede ir. **Fuera todavía:** el polígono Ganadero y casi todo el recinto ferial.
+  (`src/world/reach.ts`) dice hasta dónde se puede ir.
 - La Montaña, en `tools/monte.mjs`: huellas de OpenStreetMap, alturas del modelo de edificios del IGN y aparcamiento y canchos de la foto
   aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. **Aproximado:** los tejados y la
   parte de atrás del santuario, y la casa de ejercicios.
+- El ferial y el Ganadero, en `tools/ferial.mjs`: explanadas, pistas del hípico y linderos de las fincas, calcados de la foto aérea del PNOA con
+  unos dos metros de error (el Catastro no divide las fincas del Ganadero). Las naves de la ITV salen de
+  OpenStreetMap, porque el Catastro no las trae. Calles sin acera, tapias de bloque, postes de la luz y caballos.
+  **Inventado:** dónde está cada portón y cuál está abierto, el color de las casetas, los postes y los caballos. Las casetas y la noria de mayo
+  no están: el recinto se ve como el resto del año. A 1920 × 1080,
+  60 FPS en tres sitios, con p99 de 17 ms. Capturas en `docs/evidence/ferial-y-ganadero/`.
 - **Repaso a pie de calle (25 de diciembre).** Cada barrio se ha mirado con la cámara a la altura de una persona (`tools/gira.js` monta una
   lámina de seis vistas) junto a la misma vista de la calle real, solo como referencia visual: ni geometría, ni texturas, ni capturas salen de
   ahí. Es una muestra de calles por barrio, no todas las de la ciudad. Lo que cambió:
@@ -117,6 +133,15 @@ ortográfica) ya no existe.
   - Coches aparcados a los dos lados, en batería (`tools/baterias.json`) y en filas centrales, donde caben; dibujados por lotes
     (`src/game/parkedCars.ts`). Las calles se centran entre fachadas en cuatro pasadas para que quepan.
   - Las medianas anchas de toda la ciudad van con jardín o tierra según la foto aérea.
+  - Vallas que faltaban (`tools/cercas.mjs`): las que trae OpenStreetMap, jaulas de pistas, piscinas de comunidad, parques de perros,
+    subestaciones y fincas de bloques, colegios, naves y campo. Lo que está cerrado se decidió mirando 685 fotos de fachada y unos 45
+    puntos a pie de calle. **Sin comprobar:** la vía del tren (27 km), los solares vacíos y la mitad de los parques infantiles, que
+    siguen como estaban. A una reja o malla se le ve y se le dispara a través. Láminas en `docs/evidence/vallas/`.
+  - Centro comercial Ruta de la Plata (`src/world/mall.ts`, `src/world/mallPlan.ts` y `src/world/zones/caceres-ruta.ts`): contorno del
+    Catastro, fachadas miradas a pie de calle y cubierta según la foto aérea. Dentro, dos galerías, dos plazas, rampa mecánica y
+    aparcamiento abajo, con entrada para coches. Hay 378 plazas y 58 locales con nombres inventados y gente; en cinco se entra y se compra.
+    **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro; los fondos, los
+    rótulos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
   - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
   - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
     toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos
@@ -274,8 +299,18 @@ ortográfica) ya no existe.
 - **Real:** trazado y sentidos de las calles, jardines, huellas, número de plantas, relieve y sitio de los monumentos.
   **Inventado:** fachadas, colores, comercios (cinco en los que se entra) y rótulos. Los bancos, las farolas, los
   aparcamientos y buena parte de los árboles del paseo los reparte el script: OSM no los tiene uno a uno.
-- Modelados a mano con fotos de dominio público (`src/world/monuments.ts`): cruz, templete, tres fuentes, tres estatuas y
+- Modelados a mano con fotos de dominio público (`src/world/monuments.ts`): templete, tres fuentes y
   quiosco de flores. Son versiones simplificadas.
+- **Estatuas** (`src/world/statues.ts`, con el taller de piezas en `src/world/sculpture.ts`; prueba de vértices, altura y coste en
+  `statues.test.ts`): 31 modelos con la postura, la ropa y el pedestal de cada una. Se colocan en `STATUES_AROUND` (`caceres.ts`), que quita
+  árboles, farolas y bancos de su sitio y las rotula en el mapa. **Sitio comprobado** (OSM, foto aérea o a pie de calle): Alfonso IX,
+  Nezahualcóyotl, el Minero, la Enfermera, el Redoble, el Brocense, la Danza, las manos de Maltravieso, las cruces de Santa Clara, San Blas y
+  Espíritu Santo, la diosa Ceres, la mujer embarazada y dos bustos sin identificar. **Se sabe la calle o el parque, no el punto:** la
+  Lavandera, la Azafata, las Ninfas, el Pensador, los títeres de Cánovas, el busto de la calle Colombia, el emblema de la rotonda de la
+  Laboral y las tres piezas del Parque del Príncipe (allí hay más de veinte). Hacia dónde mira cada una es, en general, supuesto. La mujer
+  embarazada y los bustos sin identificar no se han podido ver en foto de cerca. A mano, en `monuments.ts`: el memorial del cementerio, la
+  Fuente Barba, las letras verdes del Paseo Alto y la fachada de la ermita de los Mártires. **Faltan,** por no haber foto con la que
+  hacerlas: la Virgen del cementerio y la fuente del Paseo Alto. Capturas: `docs/evidence/monumentos/`.
 - Bloques de pisos en `src/world/flats.ts`. El que tapa al jugador se corta y deja el arranque de los muros.
 - Los trozos de 32 m se preparan poco a poco antes de llegar (`World.prefetch`); más allá se ven volúmenes lisos
   (`src/world/backdrop.ts`). Solo alumbran las 19 farolas más cercanas.
@@ -506,7 +541,7 @@ ortográfica) ya no existe.
 
 ### Rincones: gente que solo está en su sitio
 
-- Diecinueve, con 79 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
+- Al principio diecinueve, con 79 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
   turistas (Santa María), los Salazar y su flamenco (Caldereros), mercadillo con regateo (Antonio Canales), obra con jubilados (San Blas),
   rodaje (San Jorge), peregrinos (Santiago), tuna y estatua viviente (Plaza Mayor), quedada nocturna (Albatros), vecinas al fresco
   (Judería Vieja), periodistas (Audiencia), voluntarios (Conquistadores), la noche de
@@ -695,7 +730,10 @@ ortográfica) ya no existe.
 - **Webs con las que se juega** (`src/game/web.ts`, textos y cuentas con pruebas; `src/ui/phoneWeb.ts` y `.css`, pantallas): viajes (se paga, funde a
   negro y se vuelve al mismo sitio a las 11:00, con la vida llena), citas (perfiles adultos, conversación y desenlace por mensaje; la persona no aparece en
   la calle), Picardías +18 (titulares subidos de tono que acaban en nada: sin contenido sexual), chistes y monólogos, vídeos, horóscopo, test y foro.
-- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/`.
+- **Portadas**: las 15 webs abren por una portada con marca, menú, ilustración, contenido destacado, anuncio que rueda y lleva a otra web, y
+  opiniones (`src/game/covers.ts`, textos; `src/ui/webArt.ts`, dibujos en SVG; `Web.cover` en `phoneWeb.ts`). El navegador abre con titular
+  del día, tiempo, todas las webs y lo más buscado.
+- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/` y `docs/evidence/portadas/`.
 
 ### Mapa y rutas
 
@@ -765,27 +803,35 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 567 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
+## Límites cerrados el 26 de diciembre
+
+- Trepar (`climbAt` y `climbPose` en `src/core/leap.ts`): con la misma tecla que el salto, tapias y verjas de 1,25 a 2,35 m.
+  Pegado a una tapia cuenta hacia dónde se empuja, no hacia dónde se resbala.
+- Silueta del jugador detrás de lo que lo tapa (`shade` en `src/player/player.ts`): comparte los huesos de la figura y se pinta
+  después de la ciudad y antes que las personas (`renderOrder` 1 y 2). No sale en coche, en autobús ni en las vistas a ras de suelo.
+- La mancha de los faros se dobla por cuartos para seguir la calzada (`riseAhead` en `src/render/headlights.ts`).
+- Una farola o un tronco no tapan a un testigo ni a la policía (`clearLine` en `src/main.ts`). El agente que no tiene tiro limpio se
+  echa a un lado en vez de disparar al poste.
+- Los disparos de la policía van al pecho, a la pierna (uno de cada cinco: cojea 4 s) o, a menos de 9 m, a la cabeza (uno de cada veinte).
+- Quien duerme está tapado con una colcha. **Sin comprobar** dentro de una casa: se ha visto con un vecino tumbado en la calle.
+- A 1920 × 1080: 60 FPS en tres sitios, de día y de noche, con p99 por debajo de 19 ms. Capturas en `docs/evidence/limites/`.
+
 ## Problemas conocidos
 
 - En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más
   alto que el de la sala y el corte no baja de ahí. Con la cámara de siempre se ve entera.
-- Pegado por detrás a un muro de contención, con la cámara al otro lado, solo se
-  ve la cabeza del jugador aunque la cámara se eleve.
-- Las farolas y los cipreses pueden tapar en parte al jugador.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
 - Solo se entra en una parte de los portales, y en ellos hasta el primer piso. Los bajos sin nombre son decorado.
-- Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - Quien pasea descarta los sitios a los que solo se llega cruzando por mitad de la calle; tras cinco seguidos, cruza. Fuera del paso va del 0 al
   6 % de los que andan, en cuatro sitios medidos.
-- En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
+- Las personas no cortan la luz de los faros.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - El tronco de los cuerpos que caen no se dobla por la cintura.
-- La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- Solo hay una persona por casa. Quien duerme lo hace encima de la colcha y con la ropa puesta.
+- Solo hay una persona por casa. Quien duerme no se cambia de ropa.
 - `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
-- Se saltan obstáculos de hasta 1,25 m; las verjas y tapias más altas, no.
+- Se salta hasta 1,25 m y se trepa hasta 2,35 m; lo más alto, no. Solo trepa el jugador: ni la policía ni los vecinos.
 - Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

@@ -110,14 +110,13 @@ export class Materials {
     this.curtain.emissive.set(0xffa64d);
     this.curtain.emissiveIntensity = 0;
     this.paintwork.exclude(this.curtain);
-    this.silhouette = new THREE.MeshBasicMaterial({
-      color: 0xd9a441,
-      transparent: true,
-      opacity: 0.5,
-      depthTest: false,
-      depthWrite: false,
-      fog: false,
-    });
+    // Se pinta solo donde algo tapa a la persona. Va después de la ciudad y antes que ella (renderOrder):
+    // así ni su cuerpo ni quien pasa por delante cuentan como estorbo. A cuadros, para que se
+    // adivine lo que hay delante.
+    this.silhouette = new THREE.MeshBasicMaterial({ color: 0xe3b765, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false, toneMapped: false });
+    this.silhouette.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'void main() {\nif (mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) > 0.5) discard;');
+    };
     this.outline = new THREE.LineBasicMaterial({
       color: 0x22262b,
       transparent: true,

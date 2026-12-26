@@ -12,7 +12,8 @@ import { onTracks } from './railway';
 import { World } from './world';
 import { CACERES } from './zones/caceres';
 
-const decks = CACERES.decks!;
+/** El centro comercial solo dice por dónde se pisa: lo suyo se comprueba en `mall.test.ts`. */
+const decks = CACERES.decks!.filter((d) => !d.hollow);
 const world = new World(new Materials(), CACERES);
 /** Mitad del tramo que más alto va sobre la calle: los demás pueden ser rampa. */
 const middle = (d: (typeof decks)[number]): { x: number; z: number; y: number } => d.slabs.map((s) => {

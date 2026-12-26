@@ -5,7 +5,7 @@ import { mist } from '../render/mist';
 import type { Solid } from './structures';
 
 /** En el orden de `tools/mobiliario.mjs`. */
-export const FIXTURES = ['containers', 'postbox', 'fountain', 'bump', 'crossing', 'bollard', 'chevron', 'playset', 'swings', 'seesaw', 'rocker', 'rubber'] as const;
+export const FIXTURES = ['containers', 'postbox', 'fountain', 'bump', 'crossing', 'bollard', 'chevron', 'playset', 'swings', 'seesaw', 'rocker', 'rubber', 'pole', 'horse'] as const;
 /** `[clase, x, z, rumbo en milésimas, ancho en centímetros]`. */
 export type FixtureDef = readonly number[];
 
@@ -58,6 +58,44 @@ const RUBBER = [0x6b4048, 0x3f5866, 0x9a4a3a] as const;
 const PLAY = [0xc24a35, 0xdca437, 0x3a74a6, 0x55904c] as const;
 /** Alto de la plataforma del tobogán. */
 const DECK_M = 1.15;
+
+const POLE_M = 7.6;
+/** Capas: castaño, alazán, tordo y negro; y sus crines. */
+const COATS = [[0x5a3a26, 0x1d1613], [0x8a5230, 0x7a4526], [0xb9b3a8, 0x7f7a72], [0x2b2523, 0x161312]] as const;
+
+/** Caballo que pasta: cuerpo, cuello bajo, cabeza al suelo, patas con su corvejón, crin y cola. */
+function grazing(put: (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => THREE.Mesh, mats: Materials, seed: number): void {
+  const [coat, mane] = COATS[seed % COATS.length]!;
+  const [skin, hair, hoof] = [mats.solid(coat, 0.8), mats.solid(mane, 0.95), mats.solid(0x2a2623, 0.8)];
+  const bone = (m: THREE.Material, a: readonly number[], b: readonly number[], r0: number, r1: number): void => {
+    const [p, q] = [new THREE.Vector3(...(a as [number, number, number])), new THREE.Vector3(...(b as [number, number, number]))];
+    const dir = q.clone().sub(p);
+    const g = new THREE.CylinderGeometry(r1, r0, dir.length(), 10).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+    put(g, m, (p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+    put(new THREE.SphereGeometry(r1, 10, 7), m, q.x, q.y, q.z);
+  };
+  const lump = (m: THREE.Material, x: number, y: number, z: number, rx: number, ry: number, rz: number): void => { put(new THREE.SphereGeometry(1, 16, 11).scale(rx, ry, rz), m, x, y, z); };
+  lump(skin, 0, 1.12, 0, 0.29, 0.32, 0.66);
+  lump(skin, 0, 1.2, -0.5, 0.28, 0.31, 0.34);
+  lump(skin, 0, 1.13, 0.5, 0.25, 0.32, 0.3);
+  // Cuello, cabeza y orejas.
+  bone(skin, [0, 1.24, 0.62], [0, 0.86, 1.18], 0.19, 0.12);
+  bone(skin, [0, 0.8, 1.22], [0, 0.34, 1.34], 0.115, 0.07);
+  lump(skin, 0, 0.74, 1.25, 0.11, 0.15, 0.13);
+  for (const s of [-1, 1]) put(new THREE.ConeGeometry(0.035, 0.14, 6).rotateX(-0.9), skin, s * 0.07, 0.95, 1.2);
+  for (let i = 0; i < 7; i += 1) lump(hair, 0, 1.42 - i * 0.075, 0.62 + i * 0.085, 0.035, 0.1, 0.07);
+  // Patas: las de delante, rectas; las de atrás, con el corvejón hacia atrás.
+  for (const s of [-1, 1]) {
+    const step = s * ((seed % 3) - 1) * 0.08;
+    bone(skin, [s * 0.15, 1.0, 0.5], [s * 0.15, 0.55, 0.52 + step], 0.11, 0.06);
+    bone(skin, [s * 0.15, 0.55, 0.52 + step], [s * 0.15, 0.1, 0.5 + step], 0.052, 0.042);
+    bone(skin, [s * 0.16, 1.05, -0.55], [s * 0.16, 0.6, -0.72 - step], 0.15, 0.07);
+    bone(skin, [s * 0.16, 0.6, -0.72 - step], [s * 0.16, 0.1, -0.62 - step], 0.055, 0.042);
+    put(new THREE.CylinderGeometry(0.052, 0.065, 0.1, 9), hoof, s * 0.15, 0.05, 0.52 + step);
+    put(new THREE.CylinderGeometry(0.052, 0.065, 0.1, 9), hoof, s * 0.16, 0.05, -0.6 - step);
+  }
+  bone(hair, [0, 1.36, -0.8], [0, 0.62, -0.95], 0.05, 0.075);
+}
 
 let arrows: THREE.MeshStandardMaterial | null = null;
 /** Cara del panel de curva: galones blancos sobre azul oscuro. */
@@ -228,6 +266,25 @@ export function addFixtures(parent: THREE.Object3D, mats: Materials, front: THRE
       }
       mat.computeVertexNormals();
       put(mat, mats.solid(RUBBER[wide % 10]!, 0.95), 0, 0.01, 0).castShadow = false;
+    } else if (kind === 'pole') {
+      // Poste de la luz, con el tendido hasta el siguiente: `wide` son los centímetros que hay hasta él y 0, que es el último.
+      const wood = mats.solid(0x6f6252, 0.95);
+      const black = mats.solid(0x26282a, 0.8);
+      put(new THREE.CylinderGeometry(0.09, 0.14, POLE_M + FOOTING_M, 8), wood, 0, (POLE_M - FOOTING_M) / 2, 0);
+      put(new THREE.BoxGeometry(1.1, 0.09, 0.09), wood, 0, POLE_M - 0.35, 0);
+      for (const s of [-0.48, 0, 0.48]) put(new THREE.CylinderGeometry(0.03, 0.045, 0.14, 7), mats.solid(0xd9d5c8, 0.4), s, POLE_M - 0.23, 0);
+      if (wide > 0) {
+        const span = wide / 100;
+        const rise = ground(x + Math.sin(angle) * span, z + Math.cos(angle) * span) - y;
+        for (const s of [-0.48, 0, 0.48]) {
+          const line = new THREE.QuadraticBezierCurve3(new THREE.Vector3(s, 0, 0), new THREE.Vector3(s, rise / 2 - span * 0.035, span / 2), new THREE.Vector3(s, rise, span));
+          put(new THREE.TubeGeometry(line, 7, 0.014, 3), black, 0, POLE_M - 0.16, 0).castShadow = false;
+        }
+      }
+      solids.push({ poly: rectPolygon(x, z, 0.26, 0.26, angle), top: y + POLE_M });
+    } else if (kind === 'horse') {
+      grazing(put, mats, Math.abs(Math.round(x * 3 + z)));
+      solids.push({ poly: rectPolygon(x, z, 0.6, 1.9, angle), top: y + 1.6 });
     } else if (kind === 'bump') {
       // Banda de goma: tacos negros y blancos, de bordillo a bordillo.
       const span = Math.max(3, wide / 100 - 0.6);

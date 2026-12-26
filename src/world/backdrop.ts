@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mallAxes, mallQuad, within } from './mallPlan';
 import { rotate, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { bakeMetricUv, type Materials } from '../render/materials';
@@ -144,7 +145,7 @@ export class Backdrop {
     yield;
     for (const def of plot.blocks) {
       if (def.flats?.faculty?.hip) hippedRoof(group, mats, def.poly, def.y1, def.flats.clay ?? 1, def.flats.faculty.hip === 'metal');
-      else if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(def.tint), def.id, def.flats.clay);
+      else if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(def.tint), def.id, def.flats.clay, false, def.flats.crown === 'martyrs');
       else lid(def.poly, def.y1, flatTop(mats, def.id, def.flats));
     }
     yield;
@@ -213,6 +214,16 @@ function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THRE
     const [x, z, reach] = [b.x0 + b.w / 2, b.z0 + b.d / 2, CELL * 1.5 + Math.hypot(b.w, b.d) / 2];
     for (let j = Math.max(0, Math.ceil((z - reach - z0) / CELL)); j <= Math.min(rows, (z + reach - z0) / CELL); j += 1) for (let i = Math.max(0, Math.ceil((x - reach - x0) / CELL)); i <= Math.min(cols, (x + reach - x0) / CELL); i += 1) {
       if (Math.hypot(x - x0 - i * CELL, z - z0 - j * CELL) < reach) floors.set(j * wide + i, Math.min(floors.get(j * wide + i) ?? Infinity, (b.y ?? 0) - 0.3));
+    }
+  }
+  // Ni por el aparcamiento del centro comercial.
+  for (const pit of zone.mall?.pits ?? []) {
+    const mall = zone.mall!;
+    const quad = mallQuad(mall, pit);
+    const [xs, zs, reach] = [quad.map((p) => p.x), quad.map((p) => p.z), CELL * 1.5];
+    for (let j = Math.max(0, Math.ceil((Math.min(...zs) - reach - z0) / CELL)); j <= Math.min(rows, (Math.max(...zs) + reach - z0) / CELL); j += 1) for (let i = Math.max(0, Math.ceil((Math.min(...xs) - reach - x0) / CELL)); i <= Math.min(cols, (Math.max(...xs) + reach - x0) / CELL); i += 1) {
+      const p = mallAxes(mall, x0 + i * CELL, z0 + j * CELL);
+      if (within(pit, p.x, p.z, reach)) floors.set(j * wide + i, Math.min(floors.get(j * wide + i) ?? Infinity, mall.cellar - 0.4));
     }
   }
   // Ni por el de las pistas hundidas.

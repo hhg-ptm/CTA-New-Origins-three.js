@@ -1,4 +1,5 @@
 import type { FenceDef } from './fences';
+import type { StatueKind } from './statues';
 import type { FixtureDef } from './fixtures';
 import type { CornerDef } from '../game/corners';
 import type { Rect } from './reach';
@@ -6,6 +7,7 @@ import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
+import type { MallDef } from './mallPlan';
 import type { Plot, StepsDef, TerrainGrid } from './terrain';
 
 /**
@@ -66,6 +68,8 @@ export interface ZoneDef {
   pickups: readonly PickupSpawn[];
   /** Naves de los talleres y concesionarios. */
   halls?: readonly HallDef[];
+  /** Centro comercial en el que se entra, con su aparcamiento debajo. */
+  mall?: MallDef;
   garages: readonly GarageDef[];
   dealers: readonly DealerDef[];
   /** En ciudad: césped cuidado, casas hasta el horizonte y no campo. */
@@ -190,6 +194,8 @@ export interface DeckDef {
   /** Calzadas: a cuántos metros del eje va su centro, a la derecha, y su ancho. */
   lanes?: readonly (readonly [number, number])[];
   piers?: readonly Vec2[];
+  /** Solo dice por dónde se pisa: lo dibuja otro. */
+  hollow?: boolean;
 }
 
 /** Vías con sus andenes. Las líneas van en listas planas x, z. */
@@ -368,7 +374,7 @@ export interface FlatsDef {
 }
 
 /** Remate: pináculos, chapitel, cúpula, espadaña, crestería, hiedra, torre redonda o tapial. */
-export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch' | 'jesuit';
+export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch' | 'jesuit' | 'martyrs';
 
 /** Casa de vecinos, palacio, casa solar de mampostería, casa encalada, campanario, iglesia, ermita, torre, lienzo de muralla y ayuntamiento. */
 export type OldStyle = 'old' | 'palace' | 'manor' | 'white' | 'belfry' | 'church' | 'chapel' | 'tower' | 'rampart' | 'townhall' | 'theatre';
@@ -411,7 +417,7 @@ export interface BusNetwork {
   depot?: number;
 }
 
-export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
+export type MonumentKind = StatueKind | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'pilar' | 'cristo' | 'sagrado' | 'humilladero' | 'portada' | 'azules' | 'verdes' | 'memorial' | 'barba' | 'martires';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {

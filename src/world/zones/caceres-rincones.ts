@@ -6,6 +6,7 @@ import { DEEP } from './caceres-rincones-hondo';
 import { HIGH } from './caceres-rincones-alto';
 import { ARMS } from './caceres-rincones-brazos';
 import { CAMPUS } from './caceres-rincones-campus';
+import { FERIAL } from './caceres-rincones-ferial';
 import { MONTE } from './caceres-rincones-monte';
 import { GOLFOS } from './caceres-rincones-golfos';
 import { FARWEST } from './caceres-rincones-poniente';
@@ -53,7 +54,7 @@ const march = (walk: (along: number, side: number) => Vec2): CornerDef => {
   return {
     id: 'manifestacion', name: 'La manifestación', hint: 'Marcha por Cánovas a mediodía y por la tarde.', ...at, angle: 0,
     hours: [[10.5, 14.5], [17.5, 21]], chance: 0.35,
-    path: [walk(-55, 8.6), walk(135, 8.6), walk(135, -8.3), walk(-55, -8.3)],
+    path: [walk(-55, 8.6), walk(135, 8.6), walk(135, -10.3), walk(-55, -10.3)],
     banner: { left: 0, right: 1, text: cause.banner },
     cast: [
       { name: 'Milagros', title: 'portavoz de la marcha', female: true, look: { hairStyle: 'curly', shirt: 0x8c3f45, scarf: 0x5b7a4e }, at: [-1.15, 0], turn: 0, does: [undefined], carriage: 'banner', busy: true, lines: ['¡No aflojéis, que nos ve todo Cánovas!', 'Juntos, que parecemos más.'] },
@@ -646,7 +647,7 @@ const others: readonly CornerDef[] = [
 ];
 
 /** Todos los rincones; `walk` da los puntos del paseo de Cánovas. */
-export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST, ...SOUTH, ...EAST, ...DEEP, ...HIGH, ...ARMS, ...CAMPUS, ...MONTE, ...GOLFOS, ...FARWEST].map((def) => {
+export const cornersOf = (walk: (along: number, side: number) => Vec2): readonly CornerDef[] => [march(walk), ...others, ...WEST, ...SOUTH, ...EAST, ...DEEP, ...HIGH, ...ARMS, ...CAMPUS, ...MONTE, ...FERIAL, ...GOLFOS, ...FARWEST].map((def) => {
   const recall = RECALLS[def.id];
   return recall ? { ...def, recall } : def;
 });

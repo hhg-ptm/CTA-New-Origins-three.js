@@ -137,7 +137,7 @@ export const JOBS: Record<Job, JobDef> = {
 const MEN = ['Andrés', 'Julián', 'Ramón', 'Tomás', 'Álvaro', 'Isidro', 'Mateo', 'Damián', 'Hugo', 'Fermín', 'Rubén', 'Elías', 'Paco', 'Gonzalo', 'Nico', 'Saúl', 'Benito', 'Jaime', 'Amadou', 'Mihai', 'Lucas', 'Vicente', 'Chema', 'Iván'] as const;
 const WOMEN = ['Carmen', 'Lucía', 'Guadalupe', 'Rosario', 'Inés', 'Marta', 'Pilar', 'Noelia', 'Sofía', 'Amparo', 'Elena', 'Teresa', 'Alba', 'Manuela', 'Irene', 'Yolanda', 'Fátima', 'Daniela', 'Consuelo', 'Vera', 'Jimena', 'Nuria', 'Charo', 'Olga'] as const;
 /** Manías de quien espera sin hacer nada. */
-const HABITS: readonly Gesture[] = ['scratch', 'watch', 'hips', 'listen', 'stretch', 'phone'];
+const HABITS: readonly Gesture[] = ['scratch', 'watch', 'hips', 'listen', 'stretch', 'phone', 'comb', 'neck', 'yawn', 'chin', 'tug', 'cuff'];
 const CARRIAGES: readonly (Gesture | undefined)[] = ['pockets', undefined, undefined, 'pockets', undefined, 'behind'];
 
 export interface Person extends Traits {

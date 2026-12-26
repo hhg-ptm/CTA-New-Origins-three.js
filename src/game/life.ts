@@ -33,21 +33,21 @@ interface NatureDef {
 
 export const NATURES: Record<Nature, NatureDef> = {
   alegre: {
-    title: ['alegre', 'alegre'], humor: 0.6, mood: 'amused', habits: ['stretch', 'watch'], likes: { talk: 1.4, party: 1.4, bench: 0.8 }, pace: 1.04,
+    title: ['alegre', 'alegre'], humor: 0.6, mood: 'amused', habits: ['stretch', 'comb', 'watch'], likes: { talk: 1.4, party: 1.4, bench: 0.8 }, pace: 1.04,
     meets: ['¡Un placer, de verdad!', '¡Ya era hora de ponernos nombre!'],
     reacts: ['¡Eso hay que celebrarlo!', '¡Qué bueno!', 'Verás como sale bien.', '¡Así me gusta!'],
     bye: ['¡Venga, un abrazo!', '¡A pasarlo bien!'],
     mutters: ['♪ La, la, laaa… ♪', 'Hoy va a ser un buen día.', 'Qué gusto de calle, oye.', 'Con este cielo, ¿quién se queda en casa?'],
   },
   grunon: {
-    title: ['gruñón', 'gruñona'], humor: -0.45, mood: 'annoyed', habits: ['hips', 'watch'], likes: { talk: 0.6, bench: 1.2, party: 0.7, phone: 0.6 }, pace: 1,
+    title: ['gruñón', 'gruñona'], humor: -0.45, mood: 'annoyed', habits: ['hips', 'neck', 'watch'], likes: { talk: 0.6, bench: 1.2, party: 0.7, phone: 0.6 }, pace: 1,
     meets: ['Ya que insiste.', 'Y no me haga repetirlo.'],
     reacts: ['Eso te pasa por hacer caso.', 'Ya te lo dije yo.', 'Pues vaya.', 'Todo va a peor, hazme caso.'],
     bye: ['Hala, a otra cosa.', 'Bueno, que se me enfría la comida.'],
     mutters: ['Otra baldosa suelta. Y nadie la arregla.', 'Cada día hay más ruido.', 'En mis tiempos esto no pasaba.', 'Ni un banco a la sombra, oye.'],
   },
   timido: {
-    title: ['de pocas palabras', 'de pocas palabras'], humor: 0, habits: ['scratch', 'phone'], likes: { talk: 0.4, party: 0.5, phone: 1.5, view: 1.4, lean: 1.3 }, pace: 1,
+    title: ['de pocas palabras', 'de pocas palabras'], humor: 0, habits: ['scratch', 'chin', 'phone'], likes: { talk: 0.4, party: 0.5, phone: 1.5, view: 1.4, lean: 1.3 }, pace: 1,
     meets: ['Eh… hola.', 'Perdone, hablo poco.'],
     reacts: ['Ah… vaya.', 'Claro, claro.', 'Pues… me alegro.', 'No sé qué decirte.'],
     bye: ['Bueno… adiós.', 'Yo… me voy ya.'],
@@ -61,14 +61,14 @@ export const NATURES: Record<Nature, NatureDef> = {
     mutters: ['¿Y ese? ¿De quién será?', 'Uy, la persiana del segundo otra vez bajada.', 'Ahí pasa algo, te lo digo yo.', 'Esos dos no venían juntos ayer.'],
   },
   sonador: {
-    title: ['en las nubes', 'en las nubes'], humor: 0.3, habits: ['listen', 'watch'], likes: { view: 2.4, stroll: 1.3, bench: 1.2, counter: 0.6 }, pace: 0.9,
+    title: ['en las nubes', 'en las nubes'], humor: 0.3, habits: ['listen', 'chin', 'yawn'], likes: { view: 2.4, stroll: 1.3, bench: 1.2, counter: 0.6 }, pace: 0.9,
     meets: ['¿Eh? Ah, sí, perdone.', 'Estaba pensando en otra cosa.'],
     reacts: ['Es como de novela.', 'Yo lo pintaría en azul.', 'Qué bonito, si lo piensas.', '¿Te imaginas?'],
     bye: ['Me voy, que se me va la luz.', 'Nos vemos… ¿hoy qué día es?'],
     mutters: ['Esa nube parece una cigüeña.', '¿Quién viviría aquí hace mil años?', 'Un día me voy en tren sin mirar adónde.', '¿A qué venía yo por aquí?'],
   },
   nervioso: {
-    title: ['un manojo de nervios', 'un manojo de nervios'], humor: -0.1, mood: 'worried', habits: ['phone', 'scratch'], likes: { stroll: 1.4, bench: 0.6, phone: 1.6, lean: 0.7 }, pace: 1.14,
+    title: ['un manojo de nervios', 'un manojo de nervios'], humor: -0.1, mood: 'worried', habits: ['phone', 'cuff', 'scratch'], likes: { stroll: 1.4, bench: 0.6, phone: 1.6, lean: 0.7 }, pace: 1.14,
     meets: ['Hola, sí, dígame, ¿pasa algo?', 'Rápido, que voy tarde.'],
     reacts: ['¿Y no será grave?', '¡Ay, no me asustes!', 'Yo no habría dormido.', '¿Lo has mirado bien? ¿Seguro?'],
     bye: ['¡Que no llego, que no llego!', 'Me voy, que he dejado algo al fuego.'],
@@ -82,14 +82,14 @@ export const NATURES: Record<Nature, NatureDef> = {
     mutters: ['Le llevo unas naranjas a la del bajo, que está sola.', 'A ver si hoy come caliente ese hombre.', 'Mañana ayudo con la mudanza.', 'Hoy por ti, mañana por mí.'],
   },
   presumido: {
-    title: ['de los que van de punta en blanco', 'de las que van de punta en blanco'], humor: 0.35, habits: ['hips', 'phone'], likes: { window: 2.4, party: 1.2, phone: 1.4, sweep: 0.2 }, pace: 1.02,
+    title: ['de los que van de punta en blanco', 'de las que van de punta en blanco'], humor: 0.35, habits: ['comb', 'cuff', 'tug', 'phone'], likes: { window: 2.4, party: 1.2, phone: 1.4, sweep: 0.2 }, pace: 1.02,
     meets: ['Seguro que ya ha oído hablar de mí.', 'Un placer. Para usted, digo.'],
     reacts: ['A mí eso me salió a la primera.', 'Yo conozco al dueño, si quieres.', 'Bueno, no todos podemos.', 'Pues a mí me dieron un premio.'],
     bye: ['Te dejo, que me esperan.', 'Me voy, tengo una agenda…'],
     mutters: ['Este escaparate me hace buena figura.', 'Zapatos nuevos. Y se nota.', 'Hoy me han mirado tres. Cuatro.', 'Ese corte de pelo no se lo pone cualquiera.'],
   },
   tranquilo: {
-    title: ['muy tranquilo', 'muy tranquila'], humor: 0.2, habits: ['stretch', 'listen'], likes: { bench: 1.7, lean: 1.4, view: 1.3, stroll: 0.8 }, pace: 0.86,
+    title: ['muy tranquilo', 'muy tranquila'], humor: 0.2, habits: ['stretch', 'yawn', 'listen'], likes: { bench: 1.7, lean: 1.4, view: 1.3, stroll: 0.8 }, pace: 0.86,
     meets: ['Sin prisa, que hay tiempo.', 'Mucho gusto, hombre.'],
     reacts: ['Pues tampoco es para tanto.', 'Ya se arreglará.', 'Poco a poco.', 'Eso, con una siesta, se pasa.'],
     bye: ['Hale, con calma.', 'Ya nos veremos por ahí.'],

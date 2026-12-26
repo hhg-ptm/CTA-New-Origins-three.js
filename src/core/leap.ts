@@ -2,8 +2,9 @@ import type { BoneName } from './gait';
 
 type Bones = Partial<Record<BoneName, readonly [number, number, number]>>;
 
-/** Lo más alto que se salva de un salto, y lo más que se baja al otro lado. */
+/** Lo más alto que se salva de un salto, lo más alto a lo que se trepa y lo más que se baja al otro lado. */
 export const VAULT_TOP = 1.25;
+export const CLIMB_TOP = 2.35;
 const VAULT_DROP = 1.9;
 const VAULT_RISE = 0.9;
 const RADIUS = 0.24;
@@ -24,8 +25,8 @@ export interface Vault {
 }
 
 /**
- * Valla, murete o banco que hay delante, si se puede saltar: bajo, estrecho y con sitio
- * para caer al otro lado. `dx`, `dz` es la dirección, de longitud 1.
+ * Valla, murete o banco que hay delante, si se puede pasar: estrecho y con sitio para caer
+ * al otro lado. Lo bajo se salta; lo más alto que VAULT_TOP se trepa. `dx`, `dz` es la dirección, de longitud 1.
  */
 export function vaultAhead(world: VaultWorld, x: number, z: number, dx: number, dz: number): Vault | null {
   if (world.contains(x, z)) return null;
@@ -42,14 +43,36 @@ export function vaultAhead(world: VaultWorld, x: number, z: number, dx: number, 
       for (let d = 0; d <= far; d += 0.1) if (world.collide(x + dx * d, z + dz * d, 0.16, 0, y + h)) return false;
       return true;
     };
-    for (let top = 0.35; top <= VAULT_TOP; top += 0.1) if (clears(top)) return { from: { x, y, z }, to: { ...to, y: land }, top, time: 0.52 + top * 0.22 + Math.max(0, y - land) * 0.12 };
+    for (let top = 0.35; top <= CLIMB_TOP; top += 0.1) {
+      if (!clears(top)) continue;
+      const time = top > VAULT_TOP ? 1.0 + top * 0.3 : 0.52 + top * 0.22;
+      return { from: { x, y, z }, to: { ...to, y: land }, top, time: time + Math.max(0, y - land) * 0.12 };
+    }
     return null;
   }
   return null;
 }
 
+const ease = (a: number, b: number, t: number): number => {
+  const k = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return k * k * (3 - 2 * k);
+};
+
+/** Trepando: se cuelga de lo alto, se aúpa, pasa las piernas y se deja caer. */
+function climbAt({ from, to, top }: Vault, t: number): { x: number; y: number; z: number } {
+  const hang = Math.max(0.15, top - 1.95);
+  const over = top - 0.42;
+  const up = hang * ease(0, 0.18, t) + (over - hang) * ease(0.26, 0.6, t);
+  const fall = Math.max(0, (t - 0.74) / 0.26);
+  // Hasta tener la cadera arriba no avanza: así no atraviesa la tapia.
+  const go = 0.12 * ease(0, 0.2, t) + 0.38 * ease(0.46, 0.66, t) + 0.5 * ease(0.64, 0.86, t);
+  return { x: from.x + (to.x - from.x) * go, z: from.z + (to.z - from.z) * go, y: from.y + up + (to.y - from.y - over) * fall * fall };
+}
+
 /** Sitio de los pies en el instante `t` (0..1) del salto. */
-export function vaultAt({ from, to, top }: Vault, t: number): { x: number; y: number; z: number } {
+export function vaultAt(vault: Vault, t: number): { x: number; y: number; z: number } {
+  const { from, to, top } = vault;
+  if (top > VAULT_TOP) return climbAt(vault, t);
   const lift = Math.max(0.22, top - 0.34);
   // Sube deprisa apoyado en la mano y cae al final.
   const drop = t * t * (3 - 2 * t);
@@ -57,6 +80,29 @@ export function vaultAt({ from, to, top }: Vault, t: number): { x: number; y: nu
     x: from.x + (to.x - from.x) * t,
     z: from.z + (to.z - from.z) * t,
     y: from.y + (to.y - from.y) * drop + lift * Math.sin(Math.PI * t) ** 0.8,
+  };
+}
+
+/** Brazos arriba para agarrarse, que empujan hacia abajo al auparse, y una pierna tras otra por encima. */
+export function climbPose(t: number): { bones: Bones; roll: number } {
+  const grab = ease(0, 0.14, t) * (1 - ease(0.7, 0.86, t));
+  const press = ease(0.28, 0.58, t);
+  const swing = ease(0.42, 0.62, t) * (1 - ease(0.74, 0.92, t));
+  const scrub = Math.sin(Math.PI * Math.max(0, Math.min(1, (t - 0.12) / 0.4)));
+  const drop = ease(0.78, 0.9, t) * (1 - ease(0.94, 1, t));
+  const arm = (3.0 - 2.7 * press ** 0.7) * grab;
+  const elbow = (0.25 + 0.75 * Math.sin(Math.PI * press ** 0.6)) * grab;
+  return {
+    roll: 0.3 * swing,
+    bones: {
+      Hips: [0, 0, 0],
+      TorsoPivot: [-0.1 * grab - 0.75 * swing, 0, -0.12 * swing],
+      HeadPivot: [0.35 * grab * (1 - press) + 0.4 * swing, 0, 0],
+      ArmLeft: [arm + 0.4 * drop, 0, 0.1 * grab + 0.45 * drop], ElbowLeft: [elbow, 0, 0],
+      ArmRight: [arm + 0.4 * drop, 0, -0.1 * grab - 0.45 * drop], ElbowRight: [elbow, 0, 0],
+      LegLeft: [0.95 * scrub + 1.2 * swing, 0, 0.12 * swing], KneeLeft: [-1.45 * scrub - 1.1 * swing - 0.35 * drop, 0, 0], FootLeft: [-0.3 * scrub, 0, 0],
+      LegRight: [0.25 * scrub + 0.7 * swing + 0.25 * drop, 0, 0.5 * swing], KneeRight: [-0.6 * scrub - 0.9 * swing - 0.5 * drop, 0, 0], FootRight: [-0.35 * scrub, 0, 0],
+    },
   };
 }
 

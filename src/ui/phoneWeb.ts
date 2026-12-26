@@ -2,9 +2,12 @@ import {
   clicks, DATE_COST, FEES, FLIRT, FLIRT_COST, horoscope, JOKES, matches, MONOLOGUES, QUIZ, quote, RETORTS, SEATS, SIGNS, SINGLES, SPAM, TEASES, THREADS, TRIPS, verdict, VIDEOS,
   type Scenery, type Single, type Trip,
 } from '../game/web';
+import { adFor, COVERS } from '../game/covers';
+import { forecast, type Story } from '../game/phone';
 import { h } from './dom';
 import type { Body, Page, Phone } from './phone';
-import type { Site } from './phoneSites';
+import { SITES, siteText, type Site } from './phoneSites';
+import { EMBLEM, HERO } from './webArt';
 
 /** Lo que las webs piden al juego. */
 export interface WebHost {
@@ -15,6 +18,8 @@ export interface WebHost {
   /** Manda un mensaje al móvil al cabo de unos segundos. */
   message(seconds: number, from: string, text: string): void;
   sound(name: 'ping' | 'tap'): void;
+  hour(): number;
+  news(): Story[];
 }
 
 const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
@@ -35,6 +40,15 @@ const SCENES: Record<Scenery, string> = {
 };
 const scene = (kind: Scenery): HTMLElement => svg('web-scene', '0 0 160 90', SCENES[kind]);
 
+/** Emblema de una web, en blanco sobre su color. */
+export const emblem = (s: Site, cls = 'web-emblem'): HTMLElement => {
+  const node = svg(cls, '0 0 48 48', EMBLEM[s.id]!);
+  node.style.background = s.color;
+  return node;
+};
+export const hero = (id: string): HTMLElement => svg('web-scene', '0 0 320 180', HERO[id]!);
+const slug = (text: string): string => `/${text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '-')}`;
+
 const SKIN = ['#f0c9a4', '#d9a27a', '#b87b55', '#f5d6b8'];
 const HAIR = ['#2d211c', '#6b4226', '#a56a34', '#8d8a86', '#c9a25a'];
 const CLOTH = ['#7a3b4a', '#2f5d6e', '#5b6e3a', '#8a5a2a', '#4a4a72'];
@@ -53,26 +67,107 @@ export class Web {
   private readonly day = Math.floor(Math.random() * 365);
   private adult = false;
   private popped = false;
+  /** Visitas a portadas: hace rodar los anuncios. */
+  private visits = Math.floor(Math.random() * 8);
 
   constructor(private readonly host: WebHost, private readonly phone: () => Phone) {}
 
-  /** Página de una web, o `null` si no es de las de aquí. */
-  open(s: Site): Page | null {
+  /** Portada de una web. `inner` es la página de dentro de las que se montan fuera de aquí. */
+  open(s: Site, inner?: () => Page): Page {
+    const enter = inner ?? this.inside(s);
+    return this.cover(s, enter);
+  }
+
+  private inside(s: Site): () => Page {
     switch (s.id) {
-      case 'travel': return this.travel(s);
-      case 'dates': return this.dates(s);
-      case 'cheeky': return this.cheeky(s);
-      case 'jokes': return this.jokes(s);
-      case 'stars': return this.stars(s);
-      case 'quiz': return this.quiz(s);
-      case 'forum': return this.forum(s);
-      case 'videos': return this.videos(s);
-      default: return null;
+      case 'travel': return () => this.travel(s);
+      case 'dates': return () => this.dates(s);
+      case 'cheeky': return () => this.cheeky(s);
+      case 'jokes': return () => this.jokes(s);
+      case 'stars': return () => this.stars(s);
+      case 'quiz': return () => this.quiz(s);
+      case 'forum': return () => this.forum(s);
+      case 'videos': return () => this.videos(s);
+      default: return () => this.text(s, slug(COVERS[s.id]!.main), siteText(s.id, { hour: this.host.hour(), news: this.host.news() }));
     }
   }
 
-  private frame(s: Site, body: () => Body, more: Partial<Page> = {}, path = ''): Page {
-    return { title: s.name, tone: s.color, ...more, body: () => [h('div', { className: `web web-${s.id}` }, h('div.ph-url', {}, `${s.url}${path}`), ...body())] };
+  /** Página de solo texto: `# ` es un titular. */
+  text(s: Site, path: string, lines: readonly string[]): Page {
+    return this.frame(s, () => lines.map((t) => (t.startsWith('# ') ? h('h2', {}, t.slice(2)) : para(t))), {}, path);
+  }
+
+  frame(s: Site, body: () => Body, more: Partial<Page> = {}, path = slug(COVERS[s.id]!.main)): Page {
+    const [one, two] = COVERS[s.id]!.brand;
+    return { title: s.name, tone: s.color, ...more, body: () => [h('div', { className: `web web-${s.id}` }, h('div.ph-url', {}, `${s.url}${path}`), h('div.cv-mini', {}, emblem(s), h('b', {}, one, h('i', {}, two))), ...body())] };
+  }
+
+  // --------------------------------------------------------------- portadas
+
+  private cover(s: Site, enter: () => Page): Page {
+    const c = COVERS[s.id]!;
+    const visit = this.visits;
+    this.visits += 1;
+    const go = (): void => this.from(s, enter());
+    const ad = adFor(s.id, visit);
+    const to = SITES.find((o) => o.id === ad.to)!;
+    const [one, two] = c.brand;
+    return {
+      title: s.name, tone: s.color,
+      body: () => [h('div', { className: `web web-${s.id} cv` },
+        h('div.ph-url', {}, s.url),
+        h('header.cv-top', {}, emblem(s), h('div', {}, h('b.cv-brand', {}, one, h('i', {}, two)), h('small', {}, c.claim))),
+        h('nav.cv-nav', {}, btn('cv-tab.now', go, c.main), ...c.tabs.map((t) => btn('cv-tab', () => this.from(s, this.text(s, slug(t.name), [`# ${t.title}`, ...t.lines])), t.name))),
+        c.headline ? h('div.cv-hero', {}, hero(s.id), h('div', {}, h('b', {}, c.headline), h('small', {}, c.lead), btn('cv-cta', go, c.cta))) : null,
+        ...this.featured(s, go),
+        btn('cv-ad', () => { this.host.sound('tap'); this.phone().go(this.open(to)); }, h('u', {}, 'Publicidad'), emblem(to), h('span', { style: `--hue:${ad.hue}` }, h('b', {}, ad.big), h('small', {}, ad.small))),
+        h('div.cv-boasts', {}, ...c.boasts.map(([n, what]) => h('div', {}, h('b', {}, n), h('small', {}, what)))),
+        h('h2', {}, 'Lo que dicen'),
+        ...c.reviews.map((r) => h('div.cv-review', {}, h('em', {}, '★'.repeat(r.stars) + '☆'.repeat(5 - r.stars)), para(`«${r.text}»`), h('small', {}, `— ${r.who}`))),
+        h('footer.cv-foot', {}, c.small, h('span', {}, `Visitas: ${String(48213 + SITES.indexOf(s) * 7919 + visit).padStart(7, '0')}`)),
+      )],
+    };
+  }
+
+  /** Lo que cada web saca en su portada. */
+  private featured(s: Site, go: () => void): Body {
+    const { host } = this;
+    switch (s.id) {
+      case 'travel': return [h('h2', {}, 'Ofertas que caducan mientras lees'), h('div.cv-shelf', {}, ...TRIPS.slice(0, 4).map((t) => btn('cv-offer', () => this.from(s, this.trip(s, t)), scene(t.scenery), h('b', {}, t.name), h('small', {}, h('s', {}, euros(Math.round(t.fare * 2.7))), ` ${euros(t.fare)}`))))];
+      case 'dates': return [h('h2', {}, 'Cerca de ti, y sin planes'), h('div.cv-faces', {}, ...SINGLES.slice(0, 6).map((o, i) => btn('web-mini', go, portrait(i, o.age), `${o.name}, ${o.age}`)))];
+      case 'cheeky': return [h('h2', {}, 'Lo más visto con la luz apagada'), ...TEASES.slice(0, 3).map((t, i) => btn('web-tease', go, h('i', { style: `--hue:${(i * 47 + 320) % 360}` }, '+18'), h('b', {}, t.bait)))];
+      case 'jokes': return [h('h2', {}, 'El chiste del día'), btn('web-joke', go, h('b', {}, JOKES[this.day % JOKES.length]!.ask), h('small', {}, 'Entra para saber cómo acaba')), h('h2', {}, 'En cartel'), h('div.cv-shelf', {}, ...MONOLOGUES.slice(0, 2).map((m) => btn('cv-offer.poster', () => this.from(s, this.show(s, m.title, m.by, m.lines, 'city', '/monologos')), h('b', {}, m.title), h('small', {}, m.by))))];
+      case 'videos': return [h('h2', {}, 'Para ti'), h('div.cv-shelf', {}, ...VIDEOS.slice(0, 4).map((v, i) => btn('cv-offer', () => this.from(s, this.show(s, v.title, `${v.by} · ${v.views} visitas`, v.lines, v.scenery, `/ver/${i + 1}`)), scene(v.scenery), h('b', {}, v.title), h('small', {}, `${v.views} visitas`))))];
+      case 'news': return this.frontPage(s, go);
+      case 'used': return [h('h2', {}, 'Compramos de todo'), h('div.cv-grid', {}, ...['Utilitarios', 'Deportivos', 'Furgonetas', 'Motos'].map((t, i) => btn('cv-tile', go, h('b', {}, t), h('small', {}, ['Con o sin puertas', 'Cuanto antes, mejor', 'Con o sin mudanza dentro', 'Casco no incluido'][i]!))))];
+      case 'council': return [h('h2', {}, '¿Qué necesita?'), h('div.cv-grid', {}, ...[['Licencias', 'Consulte las suyas'], ['Situación policial', 'Mejor saberlo'], ['Cita previa', 'Ja'], ['Padrón', 'Demuestre que existe']].map(([t, n]) => btn('cv-tile', go, h('b', {}, t!), h('small', {}, n!))))];
+      case 'history': return [h('h2', {}, 'Paradas del paseo'), h('div.cv-grid', {}, ...[['Norba Caesarina', 'Siglo I a. C.'], ['La muralla', 'Siglo XII'], ['Arco de la Estrella', 'Siglo XVIII'], ['Patrimonio', '1986']].map(([t, n]) => btn('cv-tile', go, h('b', {}, t!), h('small', {}, n!))))];
+      case 'recipes': return [h('h2', {}, 'En el fuego ahora mismo'), h('div.cv-grid', {}, ...[['Migas', 'Media hora removiendo'], ['Patatas revolconas', 'Con sus torreznos']].map(([t, n]) => btn('cv-tile', go, h('b', {}, t!), h('small', {}, n!)))), h('div.cv-note', {}, 'Truco de hoy: si se pega, di que es el tostado.')];
+      case 'weather': {
+        const hour = host.hour();
+        const now = forecast(hour);
+        return [h('div.cv-hero.cv-now', {}, hero('weather'), h('div', {}, h('b', {}, `${now.degrees}°`), h('small', {}, now.text), btn('cv-cta', go, COVERS.weather!.cta))),
+          h('div.cv-hours', {}, ...[2, 4, 6, 8, 10].map((n) => { const at = Math.floor(hour + n) % 24; return h('div', {}, h('small', {}, `${at}:00`), h('b', {}, `${forecast(at).degrees}°`)); }))];
+      }
+      case 'storks': return [h('h2', {}, 'Chat del directo'), ...['¿Eso es un ala o una bolsa?', 'Llevo aquí desde el desayuno.', 'Shhh.'].map((t, i) => h('div.web-post', {}, h('b', {}, ['nuevo_en_el_nido', 'paciencia_infinita', 'tejados_y_mas'][i]!), para(t)))];
+      case 'stars': return [h('h2', {}, 'Elige tu signo'), h('div.web-signs', {}, ...SIGNS.map((n, i) => btn('web-chip', () => this.from(s, this.stars(s, i)), n)))];
+      case 'quiz': return [h('h2', {}, 'La pregunta de hoy'), btn('web-joke', go, h('b', {}, QUIZ[this.day % QUIZ.length]!.ask), h('small', {}, 'Contesta en el concurso'))];
+      case 'forum': return [h('h2', {}, 'Ardiendo ahora'), ...THREADS.slice(0, 3).map((t, i) => btn('web-pick', () => this.from(s, this.thread(s, i)), h('b', {}, t.title), h('small', {}, `${t.posts.length} respuestas · ${t.posts[0]![0]}`)))];
+      default: return [];
+    }
+  }
+
+  /** Primera página del periódico, con lo que ha pasado en la partida. */
+  private frontPage(s: Site, go: () => void): Body {
+    const lines = siteText('news', { hour: this.host.hour(), news: this.host.news() });
+    const stories = lines.flatMap((t, i) => (t.startsWith('# ') ? [[t.slice(2), lines[i + 1] ?? ''] as const] : []));
+    const [first, ...rest] = stories;
+    return [
+      h('div.cv-date', {}, h('span', {}, 'Edición de la tarde, por la mañana'), h('span', {}, '1,20 €')),
+      btn('cv-lead', go, h('b', {}, first![0]), hero('news'), h('small', {}, 'Imagen de archivo. El archivo es de ayer.'), para(first![1])),
+      h('div.cv-columns', {}, ...rest.slice(0, 4).map(([t, text]) => h('div', {}, h('b', {}, t), para(text)))),
+      btn('web-go', () => this.from(s, this.inside(s)()), COVERS.news!.cta),
+    ];
   }
 
   private again(): void {
@@ -252,8 +347,8 @@ export class Web {
 
   // ------------------------------------------------- horóscopo, test y foro
 
-  private stars(s: Site): Page {
-    let sign = -1;
+  private stars(s: Site, picked = -1): Page {
+    let sign = picked;
     return this.frame(s, () => {
       const said = sign < 0 ? null : horoscope(sign, this.day);
       return [

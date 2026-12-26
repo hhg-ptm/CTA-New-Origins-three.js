@@ -6,6 +6,7 @@ export type Gesture =
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
   | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'pick' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella' | 'brolly'
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
+  | 'comb' | 'yawn' | 'neck' | 'chin' | 'cuff' | 'tug'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'hips' | 'huddle' | 'hug';
 
 /** De la cara del muro al eje del cuerpo de quien se apoya en él. */
@@ -16,6 +17,18 @@ export interface GesturePose {
   /** Cuánto baja la cadera en posturas que doblan las piernas. */
   drop: number;
 }
+
+/** Recorre una lista de posturas del brazo; `u` va de 0 a 1. */
+function along(steps: readonly (readonly [number, number, number, number])[], u: number): [number, number, number, number] {
+  const at = Math.min(0.9999, Math.max(0, u)) * (steps.length - 1);
+  const i = Math.floor(at);
+  const k = at - i;
+  const f = k * k * (3 - 2 * k);
+  const [a, b] = [steps[i]!, steps[i + 1]!];
+  return [0, 1, 2, 3].map((n) => a[n]! + (b[n]! - a[n]!) * f) as [number, number, number, number];
+}
+/** De 0 a 1 y vuelta, con parada en los extremos. */
+const dwell = (x: number, hold = 1.8): number => 0.5 + 0.5 * Math.min(1, Math.max(-1, Math.sin(x) * hold));
 
 const LEGS = (hip: number, knee: number, foot: number, open = 0): GesturePose['bones'] => ({
   LegLeft: [hip, 0, -open], LegRight: [hip, 0, open], KneeLeft: [knee, 0, 0], KneeRight: [knee, 0, 0], FootLeft: [foot, 0, 0], FootRight: [foot, 0, 0],
@@ -188,13 +201,53 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
         },
       };
     }
-    case 'stretch':
+    case 'stretch': {
+      // Manos juntas delante, arriba del todo con la espalda arqueada, y a un lado y a otro.
+      const up = dwell(t * 1.15 + 0.6, 2.4);
+      const side = 0.2 * Math.sin(t * 0.9) * up;
+      const [x, y, z, elbow] = along([[1.5, -0.72, 0.1, 0.72], [2.2, -0.78, -0.1, 0.62], [2.91, -0.74, -0.24, 0.14]], up);
       return {
-        drop: 0,
+        drop: -0.012 * up,
         bones: {
-          ArmLeft: [2.21, -1.24, -0.66], ArmRight: [2.21, 1.24, 0.66], ElbowLeft: [0.46, 0, 0], ElbowRight: [0.46, 0, 0], TorsoPivot: [0.04, 0, 0.26 * Math.sin(t * 1.1)],
+          ArmLeft: [x, -y, -z], ArmRight: [x, y, z], ElbowLeft: [elbow, 0, 0], ElbowRight: [elbow, 0, 0],
+          TorsoPivot: [-0.06 + 0.17 * up, 0, side], HeadPivot: [-0.08 + 0.26 * up, 0, side * 0.5], FootLeft: [-0.05 * up, 0, 0], FootRight: [-0.05 * up, 0, 0],
         },
       };
+    }
+    case 'comb': {
+      // Pasa los dedos de la frente a la nuca y vuelve por el aire.
+      const c = (t * 0.62) % 1;
+      const back = c > 0.62;
+      const u = back ? 1 - (c - 0.62) / 0.38 : c / 0.62;
+      const [x, y, z, elbow] = along([[1.93, -0.56, -0.65, 1.31], [2.25, -0.63, -0.8, 1.06], [2.39, -0.49, -0.93, 1.44]], u);
+      const air = back ? Math.sin(((c - 0.62) / 0.38) * Math.PI) : 0;
+      return { drop: 0, bones: { ArmRight: [x, y, z - 0.12 * air], ElbowRight: [elbow - 0.32 * air, 0, 0], HeadPivot: [-0.12 + 0.16 * u, -0.05, -0.07], TorsoPivot: [0.02, 0, -0.03] } };
+    }
+    case 'yawn': {
+      // El puño delante de la boca, la cabeza atrás y el pecho que se llena.
+      const u = dwell(t * 1.2 + 0.4, 2);
+      return { drop: 0, bones: { ArmRight: [1.2 + 0.15 * u, -0.4, 0.12], ElbowRight: [1.93, 0, 0], ArmLeft: [-0.12 * u, 0, -0.16 * u], ElbowLeft: [0.3 + 0.2 * u, 0, 0], HeadPivot: [0.2 * u, 0, 0.05], TorsoPivot: [0.08 * u, 0, 0] } };
+    }
+    case 'neck': {
+      // Se frota la nuca y gira el cuello, agarrotado.
+      const rub = 0.5 + 0.5 * Math.sin(t * 5.2);
+      const [x, y, z, elbow] = along([[2.31, -0.34, -0.82, 2.17], [2.2, -0.15, -0.88, 2.39]], rub);
+      return { drop: 0, bones: { ArmRight: [x, y, z], ElbowRight: [elbow, 0, 0], HeadPivot: [-0.16 + 0.07 * Math.cos(t * 1.4), 0.16 * Math.sin(t * 1.4), 0.12 * Math.sin(t * 1.4 + 0.8)], TorsoPivot: [-0.02, 0, 0] } };
+    }
+    case 'chin':
+      // Mano en la barbilla y el otro brazo de apoyo: pensando.
+      return { drop: 0, bones: { ArmRight: [1.15, -0.46, 0.43], ElbowRight: [2.11 + 0.05 * Math.sin(t * 2.6), 0, 0], ArmLeft: [0.09, 1.14, 0.09], ElbowLeft: [1.67, 0, 0], HeadPivot: [-0.05, 0.1 * slow, 0.06] } };
+    case 'cuff': {
+      // Se coloca el puño de la otra manga a tironcitos.
+      const pull = Math.max(0, Math.sin(t * 4.4));
+      return { drop: 0, bones: { ArmLeft: [0.03, 0.78, 0.19], ElbowLeft: [1.54, 0, 0], ArmRight: [0.28, -1.05 + 0.07 * pull, -0.04], ElbowRight: [1.56, 0, 0], HeadPivot: [-0.34, 0.08, 0] } };
+    }
+    case 'tug': {
+      // Se estira la ropa hacia abajo con las dos manos.
+      const pull = Math.max(0, Math.sin(t * 2.9));
+      const [x, y, z, elbow] = along([[-0.57, -0.78, -0.66, 1.53], [-0.44, -0.87, -0.55, 1.24]], pull);
+      return { drop: 0, bones: { ArmRight: [x, y, z], ElbowRight: [elbow, 0, 0], ArmLeft: [x, -y, -z], ElbowLeft: [elbow, 0, 0], HeadPivot: [-0.3, 0, 0], TorsoPivot: [-0.03 + 0.04 * pull, 0, 0] } };
+    }
     case 'talk': {
       const a = Math.sin(t * 3.1);
       const b = Math.sin(t * 2.3 + 1.2);

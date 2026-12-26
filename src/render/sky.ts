@@ -49,7 +49,9 @@ export function createSky(horizon: THREE.Color, sunDirection: THREE.Vector3): TH
         color += vec3(1.0, 0.85, 0.6) * (pow(s, 900.0) * 3.0 + pow(s, 12.0) * 0.25) * (1.0 - cover);
         if (d.y > 0.03) {
           // Capa con grosor: la base se ve rosada y los cantos, claros.
-          vec3 lit = mix(vec3(1.0, 0.93, 0.92), horizon, 0.25) * (0.35 + 0.65 * smoothstep(0.02, 0.45, dot(horizon, vec3(0.34))));
+          vec3 lit = mix(vec3(1.0, 0.93, 0.92), horizon, 0.25) * (0.06 + 0.94 * smoothstep(0.02, 0.45, dot(horizon, vec3(0.34))));
+          // De noche solo se adivinan, con el color del cielo.
+          lit = mix(horizon * 1.5 + 0.012, lit, smoothstep(0.02, 0.20, dot(horizon, vec3(0.34))));
           float hit = 0.0;
           float depth = 0.0;
           for (int i = 0; i < 20; i++) {

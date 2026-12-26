@@ -15,7 +15,11 @@ import { World } from '../world';
 import { isRoad } from '../zone';
 import { surfaceAt } from '../chunks';
 import { CACERES } from './caceres';
-import { TIENDAS } from './caceres-tiendas';
+import { RUTA_BUILDINGS, RUTA_SHOPS } from './caceres-ruta';
+import { TIENDAS as STREET } from './caceres-tiendas';
+
+/** Las de la calle y las del centro comercial. */
+const TIENDAS = [...STREET, ...RUTA_SHOPS.map((s) => ({ ...s, ...(({ w, d }) => ({ w, d }))(RUTA_BUILDINGS.find((b) => b.name === s.name)!) }))];
 
 const mats = new Materials();
 const shops = CACERES.buildings.filter((b) => isShop(b.kind));

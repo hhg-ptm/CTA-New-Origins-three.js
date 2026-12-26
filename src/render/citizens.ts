@@ -32,7 +32,7 @@ const BAGS = [0x9a3b30, 0x2f5a7a, 0x4a5a3a, 0xc08a2e, 0x35353a] as const;
 
 /** Ropa de trabajo: solo la lleva quien está de servicio. */
 function uniform(look: Look, service: Service, pick: <T>(list: readonly T[]) => T, chance: (p: number) => boolean): void {
-  const tidy = look.hairStyle === 'short' || look.hairStyle === 'cropped' || look.hairStyle === 'bald' || look.hairStyle === 'ponytail';
+  const tidy = look.hairStyle === 'short' || look.hairStyle === 'cropped' || look.hairStyle === 'bald' || look.hairStyle === 'quiff' || look.hairStyle === 'ponytail';
   switch (service) {
     case 'cartero':
       Object.assign(look, { shirt: 0xd9b23a, vest: 0x2c3f66, pants: 0x2c3650, cap: tidy && chance(0.6) ? 0x2c3f66 : undefined, satchel: 0xc79a2e });
@@ -93,7 +93,7 @@ export function citizenLook(who: number): Look {
   if (female) {
     look.hairStyle = elder ? pick(['curly', 'bun', 'bob', 'short'] as const) : jogger ? 'ponytail' : pick(['long', 'long', 'bob', 'bun', 'ponytail', 'curly', 'short'] as const);
   } else {
-    look.hairStyle = elder ? pick(['bald', 'cropped', 'short', 'bald'] as const) : pick(['short', 'short', 'cropped', 'curly', 'bald', 'cropped', 'long'] as const);
+    look.hairStyle = elder ? pick(['bald', 'cropped', 'short', 'bald'] as const) : pick(['short', 'short', 'quiff', 'curly', 'bald', 'cropped', 'quiff', 'long'] as const);
     if (chance(0.42)) look.beardStyle = pick(['full', 'moustache', 'full', 'goatee'] as const);
   }
   if (chance(elder ? 0.6 : 0.2)) look.glasses = 'clear';
@@ -113,6 +113,7 @@ export function citizenLook(who: number): Look {
   const dress = (): void => {
     if (chance(0.34)) {
       look.jacket = top;
+      look.hood = !elder && chance(0.55);
       return;
     }
     look.shirt = top;
@@ -170,7 +171,7 @@ export function citizenLook(who: number): Look {
     case 'artista':
       dress();
       look.scarf = pick([0x9a3b30, 0x2f6b66, 0xc9a13f]);
-      if (look.hairStyle === 'short' || look.hairStyle === 'cropped' || look.hairStyle === 'bald') look.beanie = 0x35353a;
+      if (look.hairStyle === 'short' || look.hairStyle === 'cropped' || look.hairStyle === 'bald' || look.hairStyle === 'quiff') look.beanie = 0x35353a;
       break;
     case 'jubilado':
       if (chance(0.6)) Object.assign(look, { shirt: pick(TOPS), vest: pick([0x575048, 0x6e4038, 0x44545e]) });

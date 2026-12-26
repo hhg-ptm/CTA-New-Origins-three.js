@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
-import { gesturePose } from '../core/gesture';
+import { gesturePose, type Gesture } from '../core/gesture';
 import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
-import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, type Vault } from '../core/leap';
+import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, climbPose, VAULT_TOP, type Vault } from '../core/leap';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
 import type { Vehicle } from '../game/vehicle';
@@ -60,6 +60,9 @@ export const MAX_STEP = 0.45;
  */
 const SPIN = new THREE.Quaternion();
 const UPWARD = new THREE.Vector3(0, 1, 0);
+/** Segundos quieto antes del primer gesto, y los que puede hacer. */
+const FIRST_FIDGET_S = 5;
+const FIDGETS: readonly Gesture[] = ['stretch', 'comb', 'yawn', 'neck', 'tug', 'cuff', 'chin', 'watch', 'hips'];
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 /** Lo que hace falta de un coche o una moto para ir en él. */
@@ -79,7 +82,6 @@ export class Player {
   /** Va por el aire en modo creativo: no da pasos y se inclina al avanzar. */
   aloft = false;
   private tilt = 0;
-  readonly silhouette: THREE.Object3D;
   floor = 0;
 
   private readonly torso = new THREE.Group();
@@ -124,7 +126,9 @@ export class Player {
   private readonly weaponHolder = new THREE.Group();
   private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
   private readonly ejectOffset = new THREE.Vector3();
-  private importedSilhouette: THREE.Object3D | null = null;
+  private ghosts: THREE.Mesh[] = [];
+  /** Hacia dónde empuja quien juega, aunque algo no le deje avanzar. */
+  private push: readonly [number, number] | null = null;
   private source: THREE.Group | null = null;
   private mats: Materials | null = null;
   private outfit: Outfit = PLAYER_OUTFIT;
@@ -137,7 +141,7 @@ export class Player {
     | 'FootLeft' | 'FootRight' | 'Hips', THREE.Object3D
   >> = {};
 
-  constructor(mats: Materials) {
+  constructor() {
     this.root.name = 'player';
 
     const jacket = new THREE.MeshStandardMaterial({ color: 0x2f4457, roughness: 0.85 });
@@ -229,22 +233,6 @@ export class Player {
     hairCap.castShadow = true;
     this.head.add(hairCap);
     this.root.add(this.head);
-
-    // Silueta para cuando la casa tapa al personaje desde fuera: copia del
-    // cuerpo con material plano, siempre por encima de la escena.
-    const ghost = new THREE.Group();
-    for (const child of this.root.children) ghost.add(child.clone(true));
-    ghost.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.material = mats.silhouette;
-        node.castShadow = false;
-        node.receiveShadow = false;
-        node.renderOrder = 999;
-      }
-    });
-    ghost.visible = false;
-    this.silhouette = ghost;
-    this.root.add(ghost);
   }
 
   reset(x: number, z: number, y = 0): void {
@@ -268,9 +256,32 @@ export class Player {
     this.weaponHolder.visible = this.hasWeapon;
   }
 
+  /** Se le ve en silueta tras lo que lo tapa. */
   setSilhouette(visible: boolean): void {
-    this.silhouette.visible = visible;
-    if (this.importedSilhouette) this.importedSilhouette.visible = visible;
+    for (const ghost of this.ghosts) ghost.visible = visible;
+  }
+
+  /** Copia lisa de cada pieza, movida por los mismos huesos y colgada de ella: si se oculta, se oculta. */
+  private shade(mats: Materials): void {
+    const pieces: THREE.Mesh[] = [];
+    this.model!.traverse((node) => { if (node instanceof THREE.Mesh) pieces.push(node); });
+    this.ghosts = pieces.map((piece) => {
+      let ghost: THREE.Mesh;
+      if (piece instanceof THREE.SkinnedMesh) {
+        const twin = new THREE.SkinnedMesh(piece.geometry, mats.silhouette);
+        twin.bind(piece.skeleton, piece.bindMatrix);
+        ghost = twin;
+      } else ghost = new THREE.Mesh(piece.geometry, mats.silhouette);
+      ghost.name = 'silhouette';
+      ghost.renderOrder = 1;
+      ghost.frustumCulled = false;
+      ghost.visible = false;
+      piece.renderOrder = 2;
+      // Al agacharse o trepar, la cabeza se sale de la esfera con la que se decide si está en pantalla.
+      piece.frustumCulled = false;
+      piece.add(ghost);
+      return ghost;
+    });
   }
 
   attachModel(model: THREE.Group, mats: Materials): void {
@@ -292,9 +303,7 @@ export class Player {
       // Las manos cerradas son copias de esta figura.
       this.hands.slice(1).forEach((geometry) => geometry.dispose());
     }
-    if (this.importedSilhouette) this.root.remove(this.importedSilhouette);
     const { mats } = this;
-    const seen = this.importedSilhouette?.visible ?? false;
     const model = cloneSkinned(this.source) as THREE.Group;
     model.name = 'person';
     dressFigure(model, outfit);
@@ -320,19 +329,7 @@ export class Player {
       this.handMesh = hand;
       this.hands = [hand.geometry, curlHands(hand.geometry, bones, ['Right']), curlHands(hand.geometry, bones, ['Left', 'Right'])];
     }
-    const silhouette = cloneSkinned(model);
-    silhouette.name = 'person-silhouette';
-    silhouette.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.material = mats.silhouette;
-        node.castShadow = false;
-        node.receiveShadow = false;
-        node.renderOrder = 999;
-      }
-    });
-    silhouette.visible = seen;
-    this.importedSilhouette = silhouette;
-    this.root.add(silhouette);
+    this.shade(mats);
   }
 
   /** Hacia dónde manipula algo con las manos, o `null`. */
@@ -343,7 +340,10 @@ export class Player {
   /** Paso de baile en curso; andar lo corta. */
   dancing: 'dance' | 'groove' | 'jump' | null = null;
   private rhythm = 0;
-  private step: 'dance' | 'groove' | 'jump' = 'dance';
+  private step: Gesture = 'dance';
+  /** Lo que hace por su cuenta al rato de estar quieto, y lo que falta para que empiece o acabe. */
+  private fidget: Gesture | null = null;
+  private fidgetIn = FIRST_FIDGET_S;
 
   private load: Carried | null = null;
   private hauling = false;
@@ -573,6 +573,7 @@ export class Player {
   setWeapon(model: THREE.Group | null, hold: WeaponHold | null = null): void {
     this.weaponHolder.clear();
     if (model && hold) {
+      model.traverse((node) => { node.renderOrder = 2; });
       this.weaponHolder.add(model);
       this.muzzleOffset.set(0, hold.muzzle[0], hold.muzzle[1]);
       this.ejectOffset.set(0.02, hold.eject[0], hold.eject[1]);
@@ -608,9 +609,11 @@ export class Player {
   jump(world?: CollisionWorld): boolean {
     if (this.jumpHeight > 0.001 || this.jumpV !== 0 || this.vaulting) return false;
     const pace = this.velocity.length();
-    const [dx, dz] = pace > 0.5 ? [this.velocity.x / pace, this.velocity.y / pace] : [-Math.sin(this.yaw), -Math.cos(this.yaw)];
-    const vault = world && this.floor === 0 ? from(this.position.y, () => vaultAhead(world, this.position.x, this.position.z, dx, dz)) : null;
-    if (vault) {
+    // Pegado a una tapia se resbala a lo largo de ella: cuenta antes hacia dónde se empuja que hacia dónde se va.
+    const ways = [...(this.push ? [this.push] : []), pace > 0.5 ? [this.velocity.x / pace, this.velocity.y / pace] as const : [-Math.sin(this.yaw), -Math.cos(this.yaw)] as const];
+    for (const [dx, dz] of world && this.floor === 0 ? ways : []) {
+      const vault = from(this.position.y, () => vaultAhead(world!, this.position.x, this.position.z, dx, dz));
+      if (!vault) continue;
       this.vaulting = { ...vault, t: 0, yaw: Math.atan2(-dx, -dz), pace };
       this.weaponHolder.visible = false;
       return true;
@@ -682,14 +685,14 @@ export class Player {
   private bagOn = true;
   private helmet: THREE.Object3D | null = null;
 
-  /** Casco: con él puesto, el sombrero o la gorra se guardan. */
+  /** Casco: con él puesto, el sombrero o la gorra se guardan, y el pelo que no cuelga va aplastado dentro. */
   helm(on: boolean): void {
     const head = this.rig.HeadPivot;
     if (!head || (on === (this.helmet?.visible ?? false) && this.helmet?.parent === head) || (!on && !this.helmet)) return;
     if (this.helmet?.parent !== head) this.helmet = helmetFor(head, 1);
     this.helmet!.visible = on;
     this.model?.traverse((node) => {
-      if (node.name !== 'Hat' && node.name !== 'Cap' && node.name !== 'Beanie') return;
+      if (!/^(Hat|Cap|Beanie|Hair|Quiff|Curls|Tied|Bun)$/.test(node.name)) return;
       if (on) {
         node.userData.worn = node.visible;
         node.visible = false;
@@ -780,7 +783,10 @@ export class Player {
   /** 0 abiertas, 1 puño derecho, 2 los dos. */
   private showHands(closed: 0 | 1 | 2): void {
     const shape = this.hands[closed];
-    if (this.handMesh && shape && this.handMesh.geometry !== shape) this.handMesh.geometry = shape;
+    if (this.handMesh && shape && this.handMesh.geometry !== shape) {
+      this.handMesh.geometry = shape;
+      for (const node of this.handMesh.children) if (node.name === 'silhouette') (node as THREE.Mesh).geometry = shape;
+    }
   }
 
   /** Un fotograma del salto de una valla. */
@@ -793,7 +799,7 @@ export class Player {
     this.lastYaw = this.yaw;
     this.root.position.set(at.x, at.y, at.z);
     this.root.rotation.set(0, this.yaw, 0);
-    const { bones, roll } = vaultPose(v.t);
+    const { bones, roll } = v.top > VAULT_TOP ? climbPose(v.t) : vaultPose(v.t);
     for (const name of Object.keys(this.rig) as (keyof typeof this.rig)[]) this.poseRig(name, ...(bones[name] ?? [0, 0, 0]));
     if (this.model) {
       this.model.position.set(0, 0, 0);
@@ -871,7 +877,7 @@ export class Player {
       if (Math.abs(stride) > 1.82) stride = angle(stride + Math.PI);
     }
     this.stride = approach(this.stride, stride, 12, dt);
-    const pose = bodyPose(this.phase, speed, run, move, this.time, this.stairFooting(world, dt));
+    const pose = bodyPose(this.phase, speed, run, move, this.time, this.stairFooting(world, dt), this.workAt || this.hasWeapon ? 0 : 1 - this.rhythm);
     // Se inclina hacia dentro de la curva, más cuanto más corre.
     const turn = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0;
     this.lastYaw = this.yaw;
@@ -910,6 +916,25 @@ export class Player {
       this.poseRig(bone as keyof typeof this.rig, turn[0] + stroke, turn[1], turn[2]);
       node.quaternion.slerpQuaternions(from, node.quaternion.clone(), this.stoop);
     }
+  }
+
+  /** Al rato de estar quieto se estira, se peina, bosteza… y sigue a lo suyo. */
+  private fiddle(free: boolean, dt: number): void {
+    if (!free) {
+      this.fidget = null;
+      this.fidgetIn = FIRST_FIDGET_S;
+      return;
+    }
+    this.fidgetIn -= dt;
+    if (this.fidgetIn > 0) return;
+    if (this.fidget) {
+      this.fidget = null;
+      this.fidgetIn = 5 + Math.random() * 7;
+      return;
+    }
+    const next = FIDGETS.filter((name) => name !== this.step);
+    this.fidget = next[Math.floor(Math.random() * next.length)]!;
+    this.fidgetIn = this.fidget === 'stretch' ? 6 : 3.2 + Math.random() * 1.6;
   }
 
   /** El cuerpo entero al compás, entrando y saliendo sin saltos. */
@@ -979,6 +1004,8 @@ export class Player {
       .addScaledVector(basis.forward, input.z)
       .addScaledVector(basis.right, input.x);
     if (dir.lengthSq() > 1) dir.normalize();
+    const want = dir.length();
+    this.push = want > 0.1 ? [dir.x / want, dir.z / want] : null;
     const targetX = dir.x * speed;
     const targetZ = dir.z * speed;
     const changeX = targetX - this.velocity.x;
@@ -1104,8 +1131,13 @@ export class Player {
     if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
     if (moving || this.hasWeapon) this.dancing = null;
-    if (this.dancing) this.step = this.dancing;
-    this.rhythm = approach(this.rhythm, this.dancing ? 1 : 0, 6, frameDt);
+    const free = !moving && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
+    this.fiddle(free, frameDt);
+    // Un gesto acaba antes de que empiece otro distinto.
+    const wanted = this.dancing ?? this.fidget;
+    const ready = wanted !== null && (wanted === this.step || this.rhythm < 0.05 || this.dancing !== null);
+    if (wanted && ready) this.step = wanted;
+    this.rhythm = approach(this.rhythm, ready ? 1 : 0, moving || this.hasWeapon ? 14 : this.dancing ? 6 : 4, frameDt);
     if (this.rhythm > 0.02) this.poseDance();
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();

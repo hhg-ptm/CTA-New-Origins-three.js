@@ -7,6 +7,23 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Centro comercial y vallas, 26 de diciembre
+
+| Fallo | Qué pasaba | Cómo se vio |
+|---|---|---|
+| Ruta de la Plata sin interior | Era una nave ciega con dos rótulos. Rehecho por fuera y por dentro | aviso del usuario, Catastro, foto aérea y a pie de calle |
+| Entrada del aparcamiento cortada | El ramal tenía un solo carril y acababa en un bordillo, a un lado de la boca | jugando |
+| Faltaban vallas | Pistas, piscinas, parques, bloques, naves y fincas estaban abiertos | aviso del usuario y fotos |
+
+## Monumentos y webs, 26 de diciembre
+
+| Fallo | Qué pasaba | Cómo se vio |
+|---|---|---|
+| Rotonda de Alfonso IX vacía | Solo había árboles: faltaban casi todas las estatuas de los barrios. Ahora hay 25 piezas más | aviso del usuario, OSM y fotos |
+| Monumentos irreconocibles | Hernán Cortés, Gabriel y Galán, Muñoz Chaves, los cofrades, San Jorge y otros eran bultos. Rehechos con fotos delante | jugando |
+| Copas que tapaban estatuas | Se quitan los árboles pegados a Gabriel y Galán, Muñoz Chaves y San Pedro de Alcántara | jugando |
+| Webs sin portada | Se entraba directo al contenido, y siete eran solo texto | aviso del usuario |
+
 ## Policía, 26 de diciembre
 
 | Fallo | Qué pasaba | Comprobado |
@@ -63,6 +80,9 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | A la gente sentada no se la atropellaba | El banco paraba el coche y el golpe se calculaba después, ya a cero. Ahora cuenta la velocidad que traía y alcanza a quien está sentado en lo que se ha golpeado | prueba y jugando |
 | Peatones que seguían andando por la calzada | Una vez en ella, cualquier atajo recto les valía. Ahora salen, y quien pasea descarta los sitios sin paso | prueba y medido |
 | Pasos «torcidos» que quedaban (32) | Revisados los seis más señalados: van a escuadra con la calle. La medida contaba la isleta redonda como desvío | jugando |
+| Coronilla y pelo que asomaban por el casco | El casco era justo para la cabeza media, y las hay más altas | jugando |
+| Ermita de los Mártires irreconocible | Llevaba la fachada corriente de las iglesias y el tejado a lo largo, no hacia la explanada | jugando |
+| Árbol en medio del mercadillo | Los rincones no apartaban los árboles que les cayeran dentro | prueba |
 | Bandas cortas en pasos oblicuos | Quedaba un hueco triangular hasta el bordillo | prueba |
 
 ## Corregidos
@@ -116,6 +136,8 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - `F` junto a alguien con un arma en la mano ya no atraca: solo `X` (*código*).
 - El arma ilegal que confisca la policía vuelve a su escondite (*código*).
 - La policía dejaba de reconocer un coche robado a los pocos segundos: lo apuntaba por su puesto en una lista que cambia con el tráfico (*juego*).
+- Las manos eran planas y sin dedos, la ropa iba pintada sobre el cuerpo y el pelo parecía un casco (*juego*).
+- En la vista a ras de suelo, las nubes de noche salían casi blancas (*juego*).
 
 ## Abiertos
 

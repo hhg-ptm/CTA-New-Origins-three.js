@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vaultAhead, vaultAt } from './leap';
+import { vaultAhead, vaultAt, VAULT_TOP } from './leap';
 
 /** Valla en z = 1, de `thick` de grueso y `top` de alto. */
 const fence = (top: number, thick = 0.1, ground = (_x: number, _z: number): number => 0) => ({
@@ -20,9 +20,21 @@ describe('saltar vallas', () => {
   });
 
   it('no salta un muro alto, uno muy ancho ni de espaldas a la valla', () => {
-    expect(vaultAhead(fence(2.2), 0, 0.5, 0, 1)).toBeNull();
+    expect(vaultAhead(fence(2.8), 0, 0.5, 0, 1)).toBeNull();
     expect(vaultAhead(fence(1, 4), 0, 0.5, 0, 1)).toBeNull();
     expect(vaultAhead(fence(1), 0, 0.5, 0, -1)).toBeNull();
+  });
+
+  it('trepa a una tapia de dos metros sin atravesarla', () => {
+    const v = vaultAhead(fence(2.05), 0, 0.5, 0, 1)!;
+    expect(v.top).toBeGreaterThan(VAULT_TOP);
+    expect(vaultAt(v, 0)).toEqual(v.from);
+    expect(vaultAt(v, 1).y).toBeCloseTo(0, 5);
+    expect(vaultAt(v, 1).z).toBeCloseTo(v.to.z, 5);
+    for (let t = 0; t <= 1; t += 0.02) {
+      const at = vaultAt(v, t);
+      if (at.z > 1 && at.z < 1.1) expect(at.y + 0.5).toBeGreaterThan(2);
+    }
   });
 
   it('no se tira por un desnivel grande, pero sí por uno pequeño', () => {

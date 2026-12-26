@@ -25,3 +25,23 @@ describe('apoyado en la pared', () => {
     }
   });
 });
+
+describe('gestos de estar parado', () => {
+  const IDLE = ['stretch', 'comb', 'yawn', 'neck', 'chin', 'cuff', 'tug'] as const;
+  it.each(IDLE)('%s se mueve sin saltos y sin torcer codos', (name) => {
+    let before = gesturePose(name, 0).bones;
+    for (let t = 1 / 60; t < 14; t += 1 / 60) {
+      const { bones } = gesturePose(name, t);
+      for (const [bone, turn] of Object.entries(bones)) {
+        const last = before[bone as keyof typeof before]!;
+        // A 60 imágenes por segundo, ni la mano más rápida gira más de seis grados de golpe.
+        turn.forEach((angle, i) => expect(Math.abs(angle - last[i]!)).toBeLessThan(0.11));
+      }
+      for (const elbow of [bones.ElbowLeft, bones.ElbowRight]) if (elbow) {
+        expect(elbow[0]).toBeGreaterThanOrEqual(0);
+        expect(elbow[0]).toBeLessThan(2.5);
+      }
+      before = bones;
+    }
+  });
+});
