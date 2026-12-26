@@ -95,6 +95,9 @@ export class Mall {
   private readonly cellar = new THREE.Group();
   /** Tapa de lo macizo del sótano: solo hace falta estando en él. */
   private readonly lid = new THREE.Group();
+  /** Lo alto de los pilares: desde arriba taparía los coches, y a ras de suelo falta. */
+  private readonly shafts = new THREE.Group();
+  private entire = false;
   private readonly cellarWalls: (Cut & { out: Vec2 })[] = [];
   private readonly goods = new THREE.Group();
   private readonly shops: Shop[] = [];
@@ -115,7 +118,7 @@ export class Mall {
     this.root.rotation.y = def.angle;
     this.root.add(this.roof, this.upper, this.cellar);
     this.upper.add(this.goods);
-    this.cellar.add(this.lid);
+    this.cellar.add(this.lid, this.shafts);
     this.solids = mallSolids(def);
     this.shell();
     this.cover();
@@ -130,9 +133,9 @@ export class Mall {
     this.rests();
     this.travelator();
     this.garage();
-    for (const g of [this.roof, this.gate.full, this.gate.stub, this.goods, this.lid, ...this.sides.flatMap((s) => [s.full, s.stub]), ...this.cellarWalls.flatMap((s) => [s.full, s.stub]), ...this.shops.flatMap((s) => [s.full, s.stub])]) this.fuse(g);
+    for (const g of [this.roof, this.gate.full, this.gate.stub, this.goods, this.lid, this.shafts, ...this.sides.flatMap((s) => [s.full, s.stub]), ...this.cellarWalls.flatMap((s) => [s.full, s.stub]), ...this.shops.flatMap((s) => [s.full, s.stub])]) this.fuse(g);
     this.fuse(this.upper, new Set<THREE.Object3D>([this.goods, ...this.shops.flatMap((s) => [s.full, s.stub])]));
-    this.fuse(this.cellar, new Set<THREE.Object3D>([this.lid, ...this.cellarWalls.flatMap((s) => [s.full, s.stub])]));
+    this.fuse(this.cellar, new Set<THREE.Object3D>([this.lid, this.shafts, ...this.cellarWalls.flatMap((s) => [s.full, s.stub])]));
     this.setHidden(false);
   }
 
@@ -1032,6 +1035,7 @@ export class Mall {
     for (const { u, v } of pillarsOf(def)) {
       this.slab(cellar, mats.surface('concrete'), [u - 0.28, v - 0.28, u + 0.28, v + 0.28], y, y + 1.35);
       this.slab(cellar, mats.solid(bands[Math.floor(u / 46) % 4]!, 0.6), [u - 0.29, v - 0.29, u + 0.29, v + 0.29], y + 0.75, y + 1.36);
+      this.slab(this.shafts, mats.surface('concrete'), [u - 0.28, v - 0.28, u + 0.28, v + 0.28], y + 1.36, def.floor - 0.2);
     }
     // Flechas de las calles.
     for (const [k, v] of LANES.entries()) for (let u = 4; u < 236; u += 26) {
@@ -1097,6 +1101,7 @@ export class Mall {
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    this.entire = false;
     const { def, view, middle, size } = this;
     if (Math.hypot(from.x - middle.x, from.z - middle.z) > size + INSIDE_M) {
       this.level = 'far';
@@ -1126,9 +1131,12 @@ export class Mall {
   }
 
   /** Todo puesto, sin cortes: para las vistas a ras de suelo. */
-  whole(): void {
-    this.level = 'out';
-    this.peeks = true;
+  whole({ x, y, z }: THREE.Vector3): void {
+    const p = mallAxes(this.def, x, z);
+    const below = this.below(x, y, z);
+    this.level = Math.hypot(x - this.middle.x, z - this.middle.z) > this.size + INSIDE_M ? 'far' : 'out';
+    this.peeks = below || within(this.def.travelator, p.x, p.z, PEEK_M) || within(this.def.ramp.box, p.x, p.z, PEEK_M);
+    this.entire = true;
     this.setHidden(false);
   }
 
@@ -1150,6 +1158,7 @@ export class Mall {
     this.people.visible = seen;
     this.cellar.visible = down || (level !== 'far' && this.peeks);
     this.lid.visible = down;
+    this.shafts.visible = this.entire;
     for (const s of this.shops) {
       const cut = hidden && s.until > now;
       s.full.visible = !cut;

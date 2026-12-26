@@ -299,7 +299,7 @@ describe('Cáceres', () => {
     goTo(x, z);
     world.updateCutaway(x, z, 0, new Vector3(505, -3, -542));
     expect(world.ghostIds.length).toBeGreaterThan(0);
-    world.showSolid();
+    world.showSolid(new Vector3(x, 0, z));
   });
 
   it('se cruza el Arco de la Estrella y se pasea bajo los soportales', () => {

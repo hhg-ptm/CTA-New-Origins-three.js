@@ -656,10 +656,15 @@ export class World implements CollisionWorld {
     }
   }
 
-  showSolid(): void {
-    this.mall?.whole();
+  showSolid(at: THREE.Vector3): void {
+    this.mall?.whole(at);
     this.ghostIds = [];
-    for (const b of this.buildings) b.showSolid();
+    const own = this.buildingAt(at.x, at.z);
+    for (const b of this.buildings) {
+      b.root.visible = true;
+      if (b === own) b.showInside();
+      else b.showSolid();
+    }
     for (const chunk of this.active) for (const o of chunk.occluders) o.setHidden(false);
   }
 

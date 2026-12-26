@@ -50,8 +50,12 @@ ortográfica) ya no existe.
   cualquier ángulo ([ADR-0004](ADR-0004-camara-terreno-y-zonas.md)).
 - Personaje, peatones y coche siguen el relieve.
 - Armas, armería, dinero (€) y policía se conservan. Sin supervivencia.
-- `O` (primera y tercera persona) está desactivada con `GROUND_VIEWS` en
-  `src/config.ts`; volverá con el detalle a ras de suelo.
+- Tres cámaras con `O` o desde el menú: desde arriba, tercera y primera persona (`src/render/viewpoint.ts`). Se recuerda la
+  elegida (`cta-camara`). A ras de suelo el ratón gira la vista, la mira va al centro y la bala sale hacia lo que señala, también
+  arriba y abajo. En primera persona se ve el cuerpo de verdad, sin la cabeza, y el arma sigue a la mirada (`src/game/hold.ts`).
+  En tercera, la cámara se acerca si topa con una pared; conduciendo se queda detrás. La gente y los coches aparecen tras una
+  casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
+- A ras de suelo se ve hasta 260 m, y la calima borra lo de lejos: desde la Montaña no se ve la ciudad.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es una escena hecha con los gráficos del juego: las letras del mirador de la Montaña y

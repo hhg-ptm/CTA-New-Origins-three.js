@@ -347,6 +347,7 @@ export class Building {
       for (const run of this.runsFor(floor)) this.addRun(entry, run, floor * FLOOR_M);
       this.buildSlab(entry, floor);
       this.buildStairs(entry, floor);
+      this.buildCeiling(entry, floor);
       const shop = this.look !== null && floor === 0;
       for (const item of shop ? this.wares.map((ware) => ware.clone()) : this.furnish(entry.furniture, floor)) this.hangOn(entry, item);
     }
@@ -582,6 +583,17 @@ export class Building {
       if (piece.cut) cuts += 1;
     }
     return cuts;
+  }
+
+  /** Con el jugador dentro y la cámara a ras de suelo: todas sus plantas, enteras. */
+  showInside(): void {
+    this.load();
+    this.showSolid();
+    this.closed.visible = false;
+    for (const entry of this.floors) {
+      entry.group.visible = true;
+      for (const piece of entry.pieces) piece.object.visible = true;
+    }
   }
 
   /** Edificio completo y opaco: lo usan las cámaras 3D, que no necesitan corte. */
@@ -1162,6 +1174,16 @@ export class Building {
       const cz = (r.z0 + r.z1) / 2;
       this.mesh(entry.group, 'concrete', w, SLAB_THICK, d, cx, y, cz, true);
       this.mesh(entry.group, 'wood', w, 0.04, d, cx, base + 0.02, cz, false);
+    }
+  }
+
+  /** Cielo raso: solo mira hacia abajo, así que desde arriba no tapa nada. */
+  private buildCeiling(entry: FloorGroup, floor: number): void {
+    const stair = floor + 1 < this.def.floors ? this.stairs[floor] : null;
+    for (const r of subtractRect(this.X0, this.X1, this.Z0, this.Z1, stair ?? null)) {
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(r.x1 - r.x0, r.z1 - r.z0).rotateX(Math.PI / 2), this.mats.surface('plasterInner'));
+      ceiling.position.set((r.x0 + r.x1) / 2, (floor + 1) * FLOOR_M - SLAB_THICK - 0.012, (r.z0 + r.z1) / 2);
+      entry.group.add(ceiling);
     }
   }
 

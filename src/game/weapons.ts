@@ -448,6 +448,8 @@ export interface ShotOptions {
   height?: (distance: number) => number;
   agents: readonly NpcAgent[];
   rng?: () => number;
+  /** La línea apunta de verdad arriba y abajo: solo da a quien cruza. */
+  exact?: boolean;
   /** Radio del cuerpo de los NPC para el impacto. */
   targetRadius?: number;
 }
@@ -572,7 +574,7 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
       const t = rayCircleT(options.ox, options.oz, dx, dz, agent.x, agent.z, targetRadius);
       // A quien queda muy por encima o muy por debajo de la línea no le da.
       const over = options.height && t !== null ? options.height(t) - agent.y : 1;
-      if (t !== null && t < bestT && over > -0.8 && over < 2.6) {
+      if (t !== null && t < bestT && over > (options.exact ? -0.15 : -0.8) && over < (options.exact ? 1.95 : 2.6)) {
         bestT = t;
         hitAgent = agent;
       }

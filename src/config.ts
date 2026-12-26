@@ -23,12 +23,6 @@ export const PLAYER = {
   accel: 18,
 } as const;
 
-/**
- * Vistas a ras de suelo (tecla `O`). Desactivadas hasta la fase posterior al
- * mapa, que añadirá el detalle de cerca que necesitan; el código se conserva.
- */
-export const GROUND_VIEWS: boolean = false;
-
 export const CAMERA = {
   /** Campo de visión estrecho: perspectiva suave, cercana a la isométrica. */
   fov: 32,

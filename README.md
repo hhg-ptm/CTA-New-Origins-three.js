@@ -39,6 +39,8 @@ se construye automáticamente desde `master` con GitHub Actions.
 | `Espacio` | saltar, también vallas y bancos / frenar |
 | Botón central (arrastrar) | girar e inclinar la cámara |
 | Rueda | zoom |
+| `O` | cambiar de cámara: desde arriba, tercera persona o primera persona |
+| Ratón, a ras de suelo | mirar (un clic lo captura y `Esc` lo suelta) |
 | `T` | adelantar 3 horas |
 | `R` | recargar |
 | `P` | volver al inicio |
