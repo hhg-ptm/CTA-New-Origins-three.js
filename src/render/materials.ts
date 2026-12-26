@@ -148,6 +148,11 @@ export class Materials {
     return this.cached(`lime:${color}`, () => this.damp(this.make('lime', color, 0.95), 'lime', 0.87));
   }
 
+  /** Fábrica de bloque de hormigón de cara partida. */
+  block(color: number): THREE.MeshStandardMaterial {
+    return this.cached(`block:${color}`, () => this.make('block', color, 0.95));
+  }
+
   /** Paramento interior pintado. */
   innerWall(color: number): THREE.MeshStandardMaterial {
     return this.cached(`inner:${color}`, () => this.make('grain', color, 0.94));

@@ -292,7 +292,7 @@ const bulbs: THREE.Object3D[] = [...halos, ...(world.zone.halls ?? []).flatMap((
 function mallBulbs(): THREE.Object3D[] {
   const { mall } = world.zone;
   if (!mall) return [];
-  const spots = [27, 56].flatMap((v) => Array.from({ length: 11 }, (_, i) => [52 + i * 13, v] as const)).concat([[52, 41], [109, 41], [202, 20], [202, 34], [202, 48], [202, 62]]);
+  const spots = [27, 56].flatMap((v) => Array.from({ length: 11 }, (_, i) => [52 + i * 13, v] as const)).concat([[52, 41], [109, 41], [193, 3], [204, 3], [202, 20], [202, 34], [202, 48], [202, 62]]);
   return spots.map(([u, v]) => {
     const p = mallPoint(mall, u, v);
     const bulb = new THREE.Object3D();

@@ -28,10 +28,12 @@ export interface MallDef extends Vec2 {
   id: number;
   name: string;
   angle: number;
-  /** Cotas del suelo de tiendas, del aparcamiento y del peto de la cubierta. */
+  /** Cotas del suelo de tiendas, del aparcamiento y del peto de la cubierta; `low` es el de la parte vieja y `front`, el de su fachada. */
   floor: number;
   cellar: number;
   top: number;
+  low: number;
+  front: number;
   /** Contorno, en sus ejes. */
   ring: readonly Vec2[];
   units: readonly MallUnit[];
@@ -45,13 +47,16 @@ export interface MallDef extends Vec2 {
   travelator: Rect;
   /** Rampa de coches: baja hacia dentro desde la calle, a esa cota. */
   ramp: { box: Rect; street: number };
-  /** Entrada principal, en la fachada; `deep`, hasta las puertas. */
-  porch: { u0: number; u1: number; deep: number };
+  /** Entrada principal, en la fachada; `deep`, hasta las puertas, que tienen su centro en `door`. En `terrace`, las mesas de la hamburguesería. */
+  porch: { u0: number; u1: number; deep: number; door: number; terrace: Rect };
+  /** Al oeste de aquí solo queda una franja baja; y el cuerpo de la boca del aparcamiento, también bajo. */
+  west: number;
+  gate: Rect;
   vaults: readonly MallVault[];
   /** Desde aquí hacia el oeste es la ampliación. */
   seam: number;
   /** Sitios de descanso: recuadro con bancos y jardineras. */
-  rests: readonly { box: Rect; what: 'benches' | 'kiosk' | 'play' }[];
+  rests: readonly { box: Rect; what: 'benches' | 'kiosk' | 'play' | 'terrace' }[];
 }
 
 /** De los ejes del centro al mundo. */
@@ -92,10 +97,10 @@ export function mallDeck(def: MallDef): DeckDef {
   return { name: def.name, kind: 'road', slabs, rails: [], low: [], hollow: true };
 }
 
-/** Tótem de la avenida, en el entrante del fondo. */
-export const TOTEM = { u: 128, v: 91.5, half: 1.7 };
+/** Portales de la entrada, de la calle hacia dentro: dónde van y a qué altura, sobre el suelo de las tiendas, queda su dintel. */
+export const PORTALS = [[-3, 7.5], [-0.6, 6.95], [1.9, 6.3], [4.6, 5.65], [7.6, 5]] as const;
 
-/** Rótulo, muros, macizos y barandillas. `floor` estorba en las tiendas; `cellar`, en el aparcamiento. */
+/** Muros, macizos y barandillas. `floor` estorba en las tiendas; `cellar`, en el aparcamiento. */
 export function mallSolids(def: MallDef): Solid[] {
   const upper = { over: true, y: def.floor, kind: 'road' } as const;
   const lower = { over: false, y: def.floor, kind: 'road' } as const;
@@ -118,15 +123,17 @@ export function mallSolids(def: MallDef): Solid[] {
     } else if (u1 - u0 < 0.3 || v1 - v0 < 0.3) add([u0 - T, v0 - T, u1 + T, v1 + T], def.top);
     else out.push({ poly: [mallPoint(def, a.x, a.z), mallPoint(def, b.x, b.z), mallPoint(def, b.x + 0.2, b.z + 0.2), mallPoint(def, a.x + 0.2, a.z + 0.2)], top: def.top });
   });
-  add([TOTEM.u - TOTEM.half - 0.25, TOTEM.v - 0.4, TOTEM.u + TOTEM.half, TOTEM.v + 0.4], def.floor + 6);
   for (const { box, own, face } of def.units) add(own === undefined ? box : behind(box, face, own), def.floor + UNIT_M, upper);
   // Costado de la entrada y vidrieras de las puertas; al otro lado da el escaparate de la hamburguesería.
-  const { u0, u1, deep } = def.porch;
+  const { u0, u1, deep, door, terrace } = def.porch;
   const half = DOORS_M / 2;
-  const mid = (u0 + u1) / 2;
+  // Patas de los dos portales que salen a la acera, y la jardinera de la terraza.
+  for (const [v] of PORTALS.slice(0, 2)) for (const u of [u0 - 0.35, u1 + 0.35]) add([u - 0.3, v - 0.32, u + 0.3, v + 0.32], def.floor + 6);
+  add([terrace[0], terrace[1] - 0.5, terrace[2], terrace[1]], def.floor + 1.1, upper);
+  add([terrace[0] - 0.3, terrace[1] - 0.5, terrace[0], terrace[3]], def.floor + 1.1, upper);
   add([u0 - 0.5, 0, u0, deep + 0.2], def.floor + UNIT_M, upper);
-  add([u0, deep - 0.1, mid - half, deep + 0.1], def.floor + UNIT_M, upper);
-  add([mid + half, deep - 0.1, u1, deep + 0.1], def.floor + UNIT_M, upper);
+  add([u0, deep - 0.1, door - half, deep + 0.1], def.floor + UNIT_M, upper);
+  add([door + half, deep - 0.1, u1, deep + 0.1], def.floor + UNIT_M, upper);
   // Rampa mecánica: barandas a su altura, maciza por debajo, y el borde del hueco arriba.
   const [t0, w0, t1, w1] = def.travelator;
   const n = 12;
@@ -146,19 +153,26 @@ export function mallSolids(def: MallDef): Solid[] {
 
 /** Alto de los locales y ancho del paso de las puertas de la calle. */
 export const UNIT_M = 4.2;
-export const DOORS_M = 5.6;
+export const DOORS_M = 8.4;
 
 /** Lo que queda detrás de los primeros `deep` metros de un local. */
 export function behind([u0, v0, u1, v1]: Rect, face: Facing, deep: number): Rect {
   return face === 's' ? [u0, v0, u1, v1 - deep] : face === 'n' ? [u0, v0 + deep, u1, v1] : face === 'e' ? [u0, v0, u1 - deep, v1] : [u0 + deep, v0, u1, v1];
 }
 
-export interface Piece { box: Rect; top: number; what: 'bench' | 'planter' | 'kiosk' | 'toy' }
+/** Mesas de una terraza de ese ancho y ese fondo, desde su esquina. */
+export function terraceTables(w: number, d: number): { x: number; z: number }[] {
+  const [n, m] = [Math.floor(w / 2.5), Math.floor(d / 2.4)];
+  return Array.from({ length: n * m }, (_, i) => ({ x: ((i % n) + 0.5) * (w / n), z: (Math.floor(i / n) + 0.5) * (d / m) }));
+}
+
+export interface Piece { box: Rect; top: number; what: 'bench' | 'planter' | 'kiosk' | 'toy' | 'table' }
 
 /** Lo que hay en un sitio de descanso. */
 export function restPieces({ box: [u0, v0, u1, v1], what }: MallDef['rests'][number]): Piece[] {
   const [u, v] = [(u0 + u1) / 2, (v0 + v1) / 2];
   if (what === 'kiosk') return [{ box: [u0, v0, u1, v1], top: 1.15, what: 'kiosk' }];
+  if (what === 'terrace') return terraceTables(u1 - u0, v1 - v0).map(({ x, z }) => ({ box: [u0 + x - 0.75, v0 + z - 0.36, u0 + x + 0.75, v0 + z + 0.36], top: 0.8, what: 'table' as const }));
   if (what === 'play') return [{ box: [u - 1, v - 0.7, u + 1, v + 0.7], top: 1.6, what: 'toy' }];
   // Jardinera en el centro y un banco a cada lado.
   const long = Math.min(1.1, (u1 - u0) / 2 - 0.1);
@@ -171,35 +185,37 @@ export function restPieces({ box: [u0, v0, u1, v1], what }: MallDef['rests'][num
 
 // ------------------------------------------------------------- aparcamiento
 
-/** Centro de cada fila de plazas, en metros desde el fondo de la calle norte, y hacia dónde queda el morro. */
-const ROWS = [[2.7, -1], [14, 1], [19, -1], [30, 1], [35, -1], [46, 1], [51, -1]] as const;
+/** Centro de cada fila de plazas, desde la fachada norte, y hacia dónde queda el morro: van de dos en dos, espalda con espalda, y entre pareja y pareja hay calle. */
+const ROWS = [[3, -1], [14.3, 1], [19.3, -1], [30.3, 1], [35.3, -1], [46.3, 1], [51.3, -1], [62.3, 1], [67.3, -1], [78.3, 1], [83.3, -1], [94.3, 1], [99.3, -1]] as const;
+/** Eje de cada calle. */
+export const LANES = [8.65, 24.8, 40.8, 56.8, 72.8, 88.8] as const;
 const PITCH = 2.6;
 
+/** ¿Cae todo dentro del aparcamiento? Sus recuadros van pegados, y una plaza puede quedar a caballo de dos. */
 const freeIn = (def: MallDef, box: Rect): boolean => {
   const [u0, v0, u1, v1] = box;
   const [t0, w0, t1, w1] = def.travelator;
-  // Delante de la rampa mecánica se deja un vestíbulo.
+  // Delante de la rampa mecánica se deja un vestíbulo, y el final de la de los coches queda libre.
   const lobby: Rect = [t0 - 9, w0 - 2, t1 + 0.5, w1 + 2];
+  const landing: Rect = [def.ramp.box[0] - 1, def.ramp.box[3], def.ramp.box[2] + 3, def.ramp.box[3] + 12];
   const hits = (r: Rect): boolean => u0 < r[2] && u1 > r[0] && v0 < r[3] && v1 > r[1];
-  return def.garage.some((r) => u0 >= r[0] && u1 <= r[2] && v0 >= r[1] && v1 <= r[3]) && !def.cores.some(hits) && !hits(lobby);
+  const open = (u: number, v: number): boolean => def.garage.some((r) => within(r, u, v, 0.01));
+  return [u0, (u0 + u1) / 2, u1].every((u) => [v0, (v0 + v1) / 2, v1].every((v) => open(u, v))) && !def.cores.some(hits) && !hits(lobby) && !hits(landing);
 };
 
 /** Pasos que cruzan las filas, para dar la vuelta. */
-const crossing = (def: MallDef, u: number): boolean => {
-  const [u0, , u1] = def.garage[0]!;
-  return u < u0 + 7 || u > u1 - 7 || Math.abs(u - (u0 + u1) / 2) < 3.4;
-};
+const crossing = (u: number): boolean => Math.abs(((u + 26) % 52) - 26) < 3.6 && u > 10;
 
 export interface Slot { u: number; v: number; nose: 1 | -1 }
 
+/** De punta a punta, en los ejes del centro. */
+const span = (def: MallDef): [number, number] => [Math.min(...def.garage.map((r) => r[0])), Math.max(...def.garage.map((r) => r[2]))];
+
 export function slotsOf(def: MallDef): Slot[] {
-  const [u0, v0, u1] = def.garage[0]!;
-  return ROWS.flatMap(([off, nose]) => {
+  const [from, to] = span(def);
+  return ROWS.flatMap(([v, nose]) => {
     const row: Slot[] = [];
-    for (let u = u0 + PITCH; u < u1 - PITCH / 2; u += PITCH) {
-      const v = v0 + off;
-      if (!crossing(def, u) && freeIn(def, [u - 1.25, v - 2.4, u + 1.25, v + 2.4])) row.push({ u, v, nose });
-    }
+    for (let u = from + PITCH / 2; u < to; u += PITCH) if (!crossing(u) && freeIn(def, [u - 1.25, v - 2.4, u + 1.25, v + 2.4])) row.push({ u, v, nose });
     return row;
   });
 }
@@ -208,10 +224,8 @@ export const mallBays = (def: MallDef): Bay[] => slotsOf(def).map(({ u, v, nose 
 
 /** Pilares entre las filas, cada tres plazas. */
 export function pillarsOf(def: MallDef): { u: number; v: number }[] {
-  const [u0, v0, u1] = def.garage[0]!;
+  const [from, to] = span(def);
   const out: { u: number; v: number }[] = [];
-  for (const off of [16.5, 32.5, 48.5]) for (let u = u0 + PITCH * 0.5; u < u1; u += PITCH * 3) {
-    if (!crossing(def, u) && freeIn(def, [u - 0.4, v0 + off - 0.4, u + 0.4, v0 + off + 0.4])) out.push({ u, v: v0 + off });
-  }
+  for (const v of [16.8, 32.8, 48.8, 64.8, 80.8, 96.8]) for (let u = from + PITCH * 3; u < to; u += PITCH * 3) if (!crossing(u) && freeIn(def, [u - 0.4, v - 0.1, u + 0.4, v + 0.1])) out.push({ u, v });
   return out;
 }

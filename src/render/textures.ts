@@ -17,6 +17,7 @@ export type PaintedKind =
   | 'ashlar'
   | 'rubble'
   | 'brick'
+  | 'block'
   | 'slabs'
   | 'paving'
   | 'setts'
@@ -246,6 +247,14 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: mix3([0.98, 1, 1], c, joint), h: joint * 0.6 + fine[i]! * 0.15 };
   });
 
+  // Bloque de hormigón de cara partida, de cuarenta por veinte: áspero, y la llaga hundida. El color lo pone cada fachada.
+  const block = paint(2.4, 3.2, (u, v, i) => {
+    const b = bond(u, v, 2.4, 12, 6, 37, 0);
+    const joint = step(0.004, 0.014, b.edge + (fine[i]! - 0.5) * 0.006);
+    const c = scale3([1, 1, 1], (0.94 + hash(b.id, 6) * 0.07) * (0.9 + mid[i]! * 0.2) + (speck[i]! - 0.5) * 0.08);
+    return { c: scale3(c, 0.74 + joint * 0.26), h: joint * 0.5 + mid[i]! * 0.35 + fine[i]! * 0.3 };
+  });
+
   const slabs = paint(4, 2.2, (u, v, i) => {
     const b = bond(u, v, 4, 8, 5, 21, (mid[i]! - 0.5) * 0.02);
     const joint = step(0.003, 0.016, b.edge + (fine[i]! - 0.5) * 0.01);
@@ -391,7 +400,7 @@ export function createSurfaces(): Record<PaintedKind, PaintedSurface> {
     return { c: mix3(hex(0x5f594e), c, joint), h: joint * 0.6 + fine[i]! * 0.3 };
   });
 
-  return { tar, marking, buttons, kerbstone, lime, granite, ashlar, rubble, brick, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
+  return { tar, marking, buttons, kerbstone, lime, granite, ashlar, rubble, brick, block, slabs, paving, setts, soil, planks, clayTile, roof, teja, grain, cloth, timber };
 }
 
 /** `leaf`, `fine`, `fan` y `bloom` van en claro: el color de cada especie lo pone la geometría. */

@@ -138,10 +138,12 @@ ortográfica) ya no existe.
     puntos a pie de calle. **Sin comprobar:** la vía del tren (27 km), los solares vacíos y la mitad de los parques infantiles, que
     siguen como estaban. A una reja o malla se le ve y se le dispara a través. Láminas en `docs/evidence/vallas/`.
   - Centro comercial Ruta de la Plata (`src/world/mall.ts`, `src/world/mallPlan.ts` y `src/world/zones/caceres-ruta.ts`): contorno del
-    Catastro, fachadas miradas a pie de calle y cubierta según la foto aérea. Dentro, dos galerías, dos plazas, rampa mecánica y
-    aparcamiento abajo, con entrada para coches. Hay 378 plazas y 58 locales con nombres inventados y gente; en cinco se entra y se compra.
-    **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro; los fondos, los
-    rótulos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
+    Catastro, cubierta según la foto aérea y las cuatro fachadas y las galerías rehechas mirando fotos a pie de calle: bloque partido,
+    pilares verdes, pórtico de cinco marcos, boca del aparcamiento en la esquina de poniente, torretas y escaleras rojas a la avenida.
+    Dentro, galerías con bóveda y lucernario, plaza con terraza y rampa mecánica. Abajo, aparcamiento bajo toda la planta, con 770
+    plazas (el de verdad ronda las mil) y entrada y salida para coches. Hay 58 locales con nombres inventados y gente; en cinco se
+    entra y se compra. **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro;
+    los fondos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
   - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
   - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
     toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos
