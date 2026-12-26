@@ -7,6 +7,15 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Monumentos y webs, 26 de diciembre
+
+| Fallo | Qué pasaba | Cómo se vio |
+|---|---|---|
+| Rotonda de Alfonso IX vacía | Solo había árboles: faltaban casi todas las estatuas de los barrios. Ahora hay 25 piezas más | aviso del usuario, OSM y fotos |
+| Monumentos irreconocibles | Hernán Cortés, Gabriel y Galán, Muñoz Chaves, los cofrades, San Jorge y otros eran bultos. Rehechos con fotos delante | jugando |
+| Copas que tapaban estatuas | Se quitan los árboles pegados a Gabriel y Galán, Muñoz Chaves y San Pedro de Alcántara | jugando |
+| Webs sin portada | Se entraba directo al contenido, y siete eran solo texto | aviso del usuario |
+
 ## Policía, 26 de diciembre
 
 | Fallo | Qué pasaba | Comprobado |

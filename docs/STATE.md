@@ -274,8 +274,17 @@ ortográfica) ya no existe.
 - **Real:** trazado y sentidos de las calles, jardines, huellas, número de plantas, relieve y sitio de los monumentos.
   **Inventado:** fachadas, colores, comercios (cinco en los que se entra) y rótulos. Los bancos, las farolas, los
   aparcamientos y buena parte de los árboles del paseo los reparte el script: OSM no los tiene uno a uno.
-- Modelados a mano con fotos de dominio público (`src/world/monuments.ts`): cruz, templete, tres fuentes, tres estatuas y
+- Modelados a mano con fotos de dominio público (`src/world/monuments.ts`): templete, tres fuentes y
   quiosco de flores. Son versiones simplificadas.
+- **Estatuas** (`src/world/statues.ts`, con el taller de piezas en `src/world/sculpture.ts`; prueba de vértices, altura y coste en
+  `statues.test.ts`): 31 modelos con la postura, la ropa y el pedestal de cada una. Se colocan en `STATUES_AROUND` (`caceres.ts`), que quita
+  árboles, farolas y bancos de su sitio y las rotula en el mapa. **Sitio comprobado** (OSM, foto aérea o a pie de calle): Alfonso IX,
+  Nezahualcóyotl, el Minero, la Enfermera, el Redoble, el Brocense, la Danza, las manos de Maltravieso, las cruces de Santa Clara, San Blas y
+  Espíritu Santo, la diosa Ceres, la mujer embarazada y dos bustos sin identificar. **Se sabe la calle o el parque, no el punto:** la
+  Lavandera, la Azafata, las Ninfas, el Pensador, los títeres de Cánovas, el busto de la calle Colombia, el emblema de la rotonda de la
+  Laboral y las tres piezas del Parque del Príncipe (allí hay más de veinte). Hacia dónde mira cada una es, en general, supuesto. La mujer
+  embarazada y los bustos sin identificar no se han podido ver en foto de cerca. **Faltan:** la Virgen y el memorial del cementerio, y las
+  fuentes del Paseo Alto y Fuente Bárbara. Capturas: `docs/evidence/monumentos/`.
 - Bloques de pisos en `src/world/flats.ts`. El que tapa al jugador se corta y deja el arranque de los muros.
 - Los trozos de 32 m se preparan poco a poco antes de llegar (`World.prefetch`); más allá se ven volúmenes lisos
   (`src/world/backdrop.ts`). Solo alumbran las 19 farolas más cercanas.
@@ -695,7 +704,10 @@ ortográfica) ya no existe.
 - **Webs con las que se juega** (`src/game/web.ts`, textos y cuentas con pruebas; `src/ui/phoneWeb.ts` y `.css`, pantallas): viajes (se paga, funde a
   negro y se vuelve al mismo sitio a las 11:00, con la vida llena), citas (perfiles adultos, conversación y desenlace por mensaje; la persona no aparece en
   la calle), Picardías +18 (titulares subidos de tono que acaban en nada: sin contenido sexual), chistes y monólogos, vídeos, horóscopo, test y foro.
-- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/`.
+- **Portadas**: las 15 webs abren por una portada con marca, menú, ilustración, contenido destacado, anuncio que rueda y lleva a otra web, y
+  opiniones (`src/game/covers.ts`, textos; `src/ui/webArt.ts`, dibujos en SVG; `Web.cover` en `phoneWeb.ts`). El navegador abre con titular
+  del día, tiempo, todas las webs y lo más buscado.
+- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/` y `docs/evidence/portadas/`.
 
 ### Mapa y rutas
 

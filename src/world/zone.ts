@@ -1,4 +1,5 @@
 import type { FenceDef } from './fences';
+import type { StatueKind } from './statues';
 import type { FixtureDef } from './fixtures';
 import type { CornerDef } from '../game/corners';
 import type { Rect } from './reach';
@@ -411,7 +412,7 @@ export interface BusNetwork {
   depot?: number;
 }
 
-export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
+export type MonumentKind = StatueKind | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'pilar' | 'cristo' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {

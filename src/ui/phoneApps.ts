@@ -1,11 +1,13 @@
 import type { Vec2 } from '../core/geom';
-import { CONTACTS, dial, FIX_FEE, lawyerFee, TOW_FEE, type Contact, type Inbox, type Ledger, type Story } from '../game/phone';
+import { CONTACTS, dial, FIX_FEE, forecast, lawyerFee, TOW_FEE, type Contact, type Inbox, type Ledger, type Story } from '../game/phone';
 import type { Place } from './cityMap';
 import { h, put } from './dom';
 import type { Body, Page, Phone } from './phone';
 import { appIcon, type AppIcon } from './phoneIcons';
-import { findSites, SITES, siteText, type Site } from './phoneSites';
-import { Web, type WebHost } from './phoneWeb';
+import { findSites, SITES, type Site } from './phoneSites';
+import { adFor, SEARCHES } from '../game/covers';
+import { OWL } from './webArt';
+import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 
 /** Vecino que se ha presentado, visto desde el móvil. */
@@ -130,6 +132,8 @@ export class PhoneApps {
   private call: { name: string; color: string; said: string; replies: { say: string; act: () => void }[]; live: boolean } | null = null;
   private liked = new Set<string>();
   private readonly web: Web;
+  /** Veces que se ha visto la portada del navegador: hace rodar el anuncio. */
+  private browsed = Math.floor(Math.random() * 8);
 
   constructor(private readonly host: PhoneHost, private readonly store: Pick<Storage, 'getItem' | 'setItem'>) {
     const saved = store.getItem('cta-fondo') as Wall | null;
@@ -137,6 +141,7 @@ export class PhoneApps {
     this.web = new Web({
       pay: (n, concept) => host.pay(n, concept), travel: (trip, nights, n) => host.travel(trip, nights, n),
       message: (seconds, from, text) => host.after(seconds, () => this.receive(from, text)), sound: (name) => host.sound(name),
+      hour: () => host.hour(), news: () => host.news(),
     }, () => this.phone);
     this.silent = store.getItem('cta-silencio') === '1';
   }
@@ -482,11 +487,18 @@ export class PhoneApps {
     let text = '';
     const input = h('input.ph-input', { type: 'text', placeholder: 'Viajes, citas, chistes…', ariaLabel: 'Dirección', tabIndex: -1 });
     const list = h('div');
-    const site = (s: Site): HTMLElement => row({ lead: h('i.ph-face', { style: `background:${s.color}` }, s.name.replace(/^(El|La|¿)\s*/, '')[0]!), title: s.name, sub: `${s.url} · ${s.about}` }, () => this.phone.go(this.site(s)));
+    const owl = h('i');
+    owl.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">${OWL}</svg>`;
+    const logo = h('div.ph-logo', {}, owl, 'búho');
+    const site = (s: Site): HTMLElement => row({ lead: emblem(s), title: s.name, sub: `${s.url} · ${s.about}` }, () => this.phone.go(this.site(s)));
     const fill = (): void => {
-      const sites = text ? findSites(text) : SITES;
-      const places = text ? this.host.find(text).slice(0, 6) : [];
-      list.replaceChildren(text ? '' : label('Para ti'), ...sites.map(site), ...places.map((p) => row({ lead: appIcon('map', '#c78a2c'), title: p.name, sub: 'Cómo llegar', end: metres(far(p, this.host.me())) }, () => { this.host.guide(p, p.name); this.phone.toast(`Ruta a ${p.name}.`); })),
+      if (!text) {
+        list.replaceChildren(...this.portal((word) => { input.value = text = word; fill(); }));
+        return;
+      }
+      const sites = findSites(text);
+      const places = this.host.find(text).slice(0, 6);
+      list.replaceChildren(...sites.map(site), ...places.map((p) => row({ lead: appIcon('map', '#c78a2c'), title: p.name, sub: 'Cómo llegar', end: metres(far(p, this.host.me())) }, () => { this.host.guide(p, p.name); this.phone.toast(`Ruta a ${p.name}.`); })),
         ...(sites.length + places.length === 0 ? [para(`Sin resultados para «${text}». Prueba con menos palabras.`)] : []));
     };
     input.addEventListener('input', () => { text = input.value; fill(); });
@@ -497,30 +509,41 @@ export class PhoneApps {
       if (only && only.url === text.trim().toLowerCase()) this.phone.go(this.site(only));
       else this.phone.render();
     });
-    return { title: 'Navegador', tone: '#7a5ba6', body: () => { fill(); return [h('div.ph-logo', {}, 'Búho'), input, list]; } };
+    return { title: 'Navegador', tone: '#7a5ba6', body: () => { fill(); return [logo, input, list]; } };
+  }
+
+  /** Portada del navegador: lo de hoy, todas las webs y un anuncio. */
+  private portal(search: (word: string) => void): HTMLElement[] {
+    const { host } = this;
+    const open = (id: string): void => { host.sound('tap'); this.phone.go(this.site(SITES.find((s) => s.id === id)!)); };
+    const now = forecast(host.hour());
+    const [story] = host.news();
+    this.browsed += 1;
+    const ad = adFor('', this.browsed);
+    return [
+      h('div.pt-chips', {}, ...SEARCHES.map((w) => h('button', { type: 'button', tabIndex: -1, onclick: () => search(w) }, w))),
+      h('div.pt-top', {},
+        h('button.pt-story', { type: 'button', tabIndex: -1, onclick: () => open('news') }, hero('news'), h('span', {}, h('small', {}, 'El Adarve Digital'), h('b', {}, story?.title ?? 'Las cigüeñas adelantan la mudanza'))),
+        h('button.pt-sky', { type: 'button', tabIndex: -1, onclick: () => open('weather') }, hero('weather'), h('span', {}, h('b', {}, `${now.degrees}°`), h('small', {}, 'Cáceres')))),
+      label('Todas las webs'),
+      h('div.pt-grid', {}, ...SITES.map((s) => h('button', { type: 'button', tabIndex: -1, onclick: () => open(s.id) }, emblem(s), h('small', {}, s.name)))),
+      h('button.cv-ad', { type: 'button', tabIndex: -1, onclick: () => open(ad.to) }, h('u', {}, 'Publicidad'), h('span', { style: `--hue:${ad.hue}` }, h('b', {}, ad.big), h('small', {}, ad.small))),
+    ];
   }
 
   private site(s: Site): Page {
     const { host } = this;
-    const web = this.web.open(s);
-    if (web) return web;
-    const top = h('div.ph-url', {}, s.url);
     if (s.id === 'used') {
       const shop = this.shop(s.name, s.color, host.shops.used, s.name);
-      return { ...shop, body: () => [top, para('Tasación al momento. Recogemos el vehículo donde lo hayas dejado.'), ...shop.body()] };
+      return this.web.open(s, () => ({ ...shop, body: () => [h('div.ph-url', {}, `${s.url}/vender`), para('Tasación al momento. Recogemos el vehículo donde lo hayas dejado.'), ...shop.body()] }));
     }
-    return {
-      title: s.name, tone: s.color,
-      body: () => {
-        if (s.id === 'council') {
-          const licences = host.licences();
-          return [top, h('h2.big', {}, 'Tus licencias de armas'), ...licences.map((l) => h('div.ph-line', {}, h('span', {}, l.name), h('em', {}, l.serial))), licences.length === 0 ? para('No consta ninguna a tu nombre.') : null,
-            h('h2.big', {}, 'Situación con la policía'), para(host.stars() > 0 ? 'Consta una orden de busca. Acuda a comisaría o llame al 112.' : 'Sin asuntos pendientes. Enhorabuena, es más raro de lo que parece.'),
-            h('h2.big', {}, 'Cita previa'), para('No quedan citas hasta el año que viene. Vuelva a intentarlo a las 9:00, como todo el mundo.')];
-        }
-        return [top, ...siteText(s.id, { hour: host.hour(), news: host.news() }).map((t) => (t.startsWith('# ') ? h('h2.big', {}, t.slice(2)) : para(t)))];
-      },
-    };
+    if (s.id !== 'council') return this.web.open(s);
+    return this.web.open(s, () => this.web.frame(s, () => {
+      const licences = host.licences();
+      return [h('h2', {}, 'Tus licencias de armas'), ...licences.map((l) => h('div.web-post', {}, h('b', {}, l.serial), para(l.name))), licences.length === 0 ? para('No consta ninguna a tu nombre.') : null,
+        h('h2', {}, 'Situación con la policía'), para(host.stars() > 0 ? 'Consta una orden de busca. Acuda a comisaría o llame al 112.' : 'Sin asuntos pendientes. Enhorabuena, es más raro de lo que parece.'),
+        h('h2', {}, 'Cita previa'), para('No quedan citas hasta el año que viene. Vuelva a intentarlo a las 9:00, como todo el mundo.')];
+    }));
   }
 
   // ------------------------------------------------------- cámara, fotos y red
