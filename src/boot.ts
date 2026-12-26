@@ -1,4 +1,6 @@
 import { loading } from './ui/loading';
+// Se pone a pintar las texturas ya, mientras llega lo demás.
+import './render/paintAhead';
 
 /** Deja que el navegador pinte lo que hay antes de seguir. En una pestaña de fondo no se pinta: se sigue igual. */
 const painted = (): Promise<void> => new Promise((resolve) => {

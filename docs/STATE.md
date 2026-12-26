@@ -61,6 +61,13 @@ ortográfica) ya no existe.
   La foto, `public/portada.webp`, es una escena hecha con los gráficos del juego: las letras del mirador de la Montaña y
   Cáceres detrás, con las huellas de OpenStreetMap y el relieve del IGN (las alturas de los edificios son estimadas). Para
   rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
+- **Descarga y arranque (26 de diciembre).** La versión publicada baja de 20,5 a 10,4 MB y, sin contar la red, tarda en arrancar 5 s en vez
+  de 10,4 (en una pestaña de fondo de este equipo). El mapa se empaqueta al compilar por columnas (`src/core/pack.ts`) y pesa 5,9 MB en vez
+  de 9,7; antes se allana el terreno al que no llega la vista (`src/world/zones/lean.ts`). Los modelos se guardan en enteros
+  (`src/core/packGlb.ts`): un coche son 0,1 MB en vez de 0,35. En desarrollo y en las pruebas se usan los archivos de siempre.
+  Se espera solo a los coches que se ven al empezar; los demás y las miniaturas de las tiendas llegan jugando (`catchUp` en `src/main.ts`).
+  Las texturas se pintan en otro hilo desde el primer momento (`src/render/paintAhead.ts`). El suelo lejano se hace por losas al acercarse, y
+  la ciudad de fondo se monta hasta 480 m, no hasta 1400. En Cánovas a 1080p el cálculo de un fotograma pasa de 9,8 a 6 ms, y los picos de 19 a 10.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 - **Personas e imagen (26 de diciembre).** `tools/create_character.py` rehace `person.glb`: manos con cinco dedos, ropa suelta con pliegues y
   puños, brazos y piernas de piel bajo la manga corta y el pantalón corto, capuchas y nueve peinados modelados por mechones. Bajo un gorro, el
@@ -275,7 +282,7 @@ ortográfica) ya no existe.
 - **Última medida (24 de diciembre), 1920 × 1080, 36 s a 16 m/s.** De día: 13,3 ms de mediana, 99 % por debajo de 19,6 y ningún fotograma de más de
   50 ms. De noche: 13,3 de mediana, 99 % por debajo de 19,4 y el peor de 32 ms (antes, 104 ms y tres de más de 50).
 - El fondo lejano y los edificios enormes solo se recorren si entran en cámara (`World.cull`), y el fondo se monta por trozos: de 2,9 s a 0,06 s.
-- La descarga baja de 7,4 a 3,6 MB: el mapa va comprimido a saltos, y los modelos se publican en `.bin` (gzip) y se abren en `src/render/model.ts`.
+- La descarga baja de 7,4 a 3,6 MB: el mapa va comprimido a saltos, y los modelos se publican en `.bin` (gzip) y se abren en `src/render/model.ts`. (Cifras de entonces; las de ahora, arriba.)
 - Medido a 1920 × 1080 en el equipo de desarrollo: 13,3 ms por fotograma (75 FPS). En cuatro recorridos que cruzan el mapa a 22 m/s, el
   99 % de los fotogramas baja de 20 ms; en la última pasada, de unos 100 s, hubo un solo tirón de más de 33 ms (61 ms).
 - En el norte, 25 s a 16 m/s: 13,2 ms de mediana, 99 % por debajo de 20 ms y cinco fotogramas de entre 24 y 33 ms (`tools/recorrido.js`).

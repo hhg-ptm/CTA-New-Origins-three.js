@@ -46,8 +46,8 @@ const RELOCK_M = 40;
 const SHADE_M = 110;
 /** Hasta dónde se distinguen los edificios del fondo entre la niebla. */
 const HORIZON_M = 150;
-/** Lo que se va montando de fondo sin prisa. Más allá no se alcanza a ver nada ni volando. */
-const FAR_M = 1400;
+/** Lo que se va montando de fondo sin prisa: algo más de lo que alcanza la cámara que ve más lejos. */
+const FAR_M = 480;
 /** Un edificio grande está hecho antes de llegar a esta distancia. */
 const HUGE_NEAR_M = 110;
 

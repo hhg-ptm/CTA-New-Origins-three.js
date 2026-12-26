@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, type Vec2 } from '../core/geom';
 import { planSignals, type CarLight, type LitCrossing, type SignalPlan, type Signals, type StopLine, type WalkLight } from '../core/signals';
 import type { Materials } from '../render/materials';
-import { surfaceAt } from './chunks';
+import { lotsOf, surfaceAt } from './chunks';
 import type { Solid } from './structures';
 import { isRoad, type ZoneDef } from './zone';
 
@@ -75,7 +75,7 @@ function layOut(zone: ZoneDef): SignalSet {
     return null;
   };
   const step = (p: Vec2, way: number, d: number): Vec2 => ({ x: p.x + Math.sin(way) * d, z: p.z + Math.cos(way) * d });
-  const free = (p: Vec2): boolean => !zone.blocks.some((b) => pointInPolygon(p.x, p.z, b.poly)) && !isRoad(surfaceAt(zone, p.x, p.z));
+  const free = (p: Vec2): boolean => !isRoad(surfaceAt(zone, p.x, p.z)) && !lotsOf(zone).some((l) => p.x >= l.x0 && p.x <= l.x1 && p.z >= l.z0 && p.z <= l.z1 && pointInPolygon(p.x, p.z, l.def.poly));
   /** Aprovecha el poste que ya haya al lado. */
   const post = (at: Vec2, road: number, head: Head): void => {
     const near = posts.find((o) => Math.hypot(o.x - at.x, o.z - at.z) < 1.6);

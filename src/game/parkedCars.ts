@@ -145,6 +145,11 @@ export class ParkedCars {
     }
   }
 
+  /** Modelos que hacen falta para dibujar los que se ven desde ahí. */
+  kinds(x: number, z: number): Set<CarKind> {
+    return new Set([...this.near(x, z, REACH)].map((car) => car.kind));
+  }
+
   /** ¿Hay uno de adorno en esa plaza? */
   holds(at: Vec2): boolean {
     for (const car of this.cells.get(this.key(at.x, at.z)) ?? []) if (!this.gone.has(car.index) && Math.abs(car.x - at.x) + Math.abs(car.z - at.z) < 0.5) return true;

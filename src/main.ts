@@ -145,6 +145,7 @@ import { Profiler, type Profile } from './render/profiler';
 import { ShopLife } from './game/shopLife';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type ShopTab, type Stat } from './ui/shop';
+import { painted } from './render/paintAhead';
 import { Thumbs } from './ui/thumbs';
 import { LockUi } from './ui/lockpick';
 import { WeaponWheel, type WheelItem } from './ui/wheel';
@@ -182,6 +183,8 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 // Se reinicia a mano en cada fotograma para contar también el pase de sombras.
 renderer.info.autoReset = false;
+// Preguntar si cada sombreador compiló obliga a esperarlo: solo interesa mientras se programa.
+renderer.debug.checkShaderErrors = import.meta.env.DEV;
 viewport.appendChild(renderer.domElement);
 /** La escena se dibuja aparte, con más píxeles, y aquí se reduce y se remata. */
 const finish = new Finish(renderer);
@@ -308,7 +311,7 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 /** `?zona=pruebas` abre la zona inventada, con taller y concesionario. */
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
-const world = new World(new Materials(), inTestZone ? PROTOTIPO : CACERES);
+const world = new World(new Materials(await painted), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
 const cityMap = new CityMap(world.zone);
 const minimap = new Minimap(cityMap);
@@ -777,8 +780,8 @@ const carModels = new Map<CarKind, THREE.Object3D>();
 
 /** Un taxi es una berlina: el mismo archivo sirve para los dos. */
 const fileOf = (kind: CarKind): string => CAR_MODELS[kind].file ?? kind;
-for (const file of new Set(CAR_KINDS.map(fileOf))) {
-  loadModel(file).then((model) => {
+function loadCar(file: string): Promise<void> {
+  return loadModel(file).then((model) => {
     for (const kind of CAR_KINDS) if (fileOf(kind) === file) {
       carModels.set(kind, model);
       parked.model(kind, model).catch((error: unknown) => console.error(`No se pudo aligerar el coche ${file}:`, error));
@@ -792,6 +795,12 @@ for (const file of new Set(CAR_KINDS.map(fileOf))) {
     shade.refresh();
   }).catch((error: unknown) => console.error(`No se pudo cargar el coche ${file}:`, error));
 }
+/** Los coches que se ven nada más empezar se esperan; los demás llegan con el juego ya en marcha. */
+const firstCars = new Set([
+  ...[homeCar, ...displays, ...traffic.cars.map((t) => t.car)].filter((car) => Math.hypot(car.x - SPAWN.x, car.z - SPAWN.z) < 130 && car.kind !== 'bus').map((car) => fileOf(car.kind)),
+  ...[...parked.kinds(SPAWN.x, SPAWN.z)].map(fileOf), fileOf(homeCar.kind),
+]);
+for (const file of firstCars) void loadCar(file);
 homeCar.settle(world);
 scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map((t) => restful(t.car.root)));
 
@@ -2615,9 +2624,20 @@ function warmUp(): void {
   spare.add(new THREE.Mesh(leaf, mats.faded(mats.foliage('broad'))), tuft);
   void renderer.compileAsync(spare, iso.camera, scene);
 }
-// Las miniaturas se retratan cuando el juego ya está en marcha.
-window.setTimeout(() => {
+/** Un rato en que el navegador no tiene nada que hacer. */
+const idle = (): Promise<void> => new Promise((resolve) => {
+  if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
+  else setTimeout(resolve, 60);
+});
+/** Lo que no hace falta para empezar: los demás coches y las miniaturas de las tiendas. De uno en uno, sin parar el juego. */
+async function catchUp(): Promise<void> {
   warmUp();
+  const onStreet = traffic.cars.map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
+  for (const file of new Set([...onStreet, ...CAR_KINDS].map(fileOf))) {
+    if (firstCars.has(file)) continue;
+    await loadCar(file);
+    await idle();
+  }
   // Los coches en venta se retratan con su pintura.
   const cars = CARS_ON_SALE.flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);
@@ -2630,8 +2650,8 @@ window.setTimeout(() => {
     });
     return model ? [[sale.id, model]] : [];
   });
-  thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars));
-}, 1500);
+  for (const _ of thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars))) await idle();
+}
 
 let attackDelay = 0;
 let illegalSeenTimer = 0;
@@ -5191,5 +5211,6 @@ async function start(): Promise<void> {
     notify('Haz clic para mirar con el ratón.', 4000);
   }
   firstSteps();
+  void catchUp();
 }
 export const started = start();

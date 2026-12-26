@@ -15,6 +15,8 @@ import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
+import { readRelief } from '../relief';
+import { around } from '../../core/around';
 import { inMall } from '../mall';
 import { mallAxes, mallPoint } from '../mallPlan';
 import { RUTA, RUTA_BUILDINGS, RUTA_DECK, RUTA_VISITORS } from './caceres-ruta';
@@ -93,26 +95,12 @@ const data = source as unknown as Source;
  * Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros y en una letra (la «P» es
  * cero); las que no caben en una letra, entre `~` y `;`.
  */
-function heightsOf({ nx, nz, relief }: Source['terrain']): Float32Array {
-  const cm = new Int32Array(nx * nz);
-  let at = 0;
-  for (let k = 0; k < cm.length; k += 1) {
-    let d = relief.charCodeAt(at) - 80;
-    at += 1;
-    if (d === 46) {
-      const end = relief.indexOf(';', at);
-      d = Number(relief.slice(at, end));
-      at = end + 1;
-    }
-    const i = k % nx;
-    cm[k] = d + (i && k >= nx ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : k ? cm[k - nx]! : 0);
-  }
-  return Float32Array.from(cm, (h) => h / 100);
-}
+const heightsOf = ({ nx, nz, relief }: Source['terrain']): Float32Array => Float32Array.from(readRelief(relief, nx, nz), (cm) => cm / 100);
 const { relief: _relief, ...grid } = data.terrain;
 const terrain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
 const relief = new Terrain(terrain);
-const underDeck = (x: number, z: number): boolean => buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
+const slabs = around(data.decks.flatMap((d) => d.slabs.map((s) => ({ ...s.a, r: 128 }))), 0);
+const underDeck = (x: number, z: number): boolean => slabs({ x, z }, 0) && buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
 
 /** Recinto escrito a saltos de un vértice al siguiente, en centímetros. */
 function walked(hops: readonly number[]): Vec2[] {
@@ -236,7 +224,8 @@ const STATUES_AROUND: readonly (MonumentDef & { name?: string; clear?: number })
 ];
 /** Copas que taparían la figura a la altura de la cabeza. */
 const IN_SIGHT: readonly Vec2[] = [at.estatua, at.busto, { x: 647, z: -475.6 }];
-const underStatue = (p: Vec2, room = 0.5): boolean => STATUES_AROUND.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.clear ?? o.r) + room);
+const nearStatue = around(STATUES_AROUND.map((o) => ({ x: o.x, z: o.z, r: o.clear ?? o.r })), 1);
+const underStatue = (p: Vec2, room = 0.5): boolean => nearStatue(p, room);
 
 const monuments: MonumentDef[] = [
   ...STATUES_AROUND,
@@ -336,11 +325,13 @@ const corners = [...cornersOf(walk), ...clubCorners(shops)];
 
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
 const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
-const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+const inTheWay = around(taken, 1);
 
 /** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
-const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
+const lanes = marches.map(([a, b]) => ({ poly: segmentPolygon(a, b, 2.4), x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, r: Math.hypot(b.x - a.x, b.z - a.z) / 2 + 2.4 }));
+const nearMarch = around(lanes, 0);
+const onMarch = (p: Vec2): boolean => nearMarch(p, 0) && lanes.some(({ poly }) => pointInPolygon(p.x, p.z, poly));
 
 /** El ramal que sube al aparcamiento del centro comercial viene con un solo carril y doce metros al este de donde está la boca: se lleva a ella y se ensancha hasta lo que mide. */
 const mouth = (p: Vec2): Vec2 => {
