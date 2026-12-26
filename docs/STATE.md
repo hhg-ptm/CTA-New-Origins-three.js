@@ -794,27 +794,35 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 567 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
+## Límites cerrados el 26 de diciembre
+
+- Trepar (`climbAt` y `climbPose` en `src/core/leap.ts`): con la misma tecla que el salto, tapias y verjas de 1,25 a 2,35 m.
+  Pegado a una tapia cuenta hacia dónde se empuja, no hacia dónde se resbala.
+- Silueta del jugador detrás de lo que lo tapa (`shade` en `src/player/player.ts`): comparte los huesos de la figura y se pinta
+  después de la ciudad y antes que las personas (`renderOrder` 1 y 2). No sale en coche, en autobús ni en las vistas a ras de suelo.
+- La mancha de los faros se dobla por cuartos para seguir la calzada (`riseAhead` en `src/render/headlights.ts`).
+- Una farola o un tronco no tapan a un testigo ni a la policía (`clearLine` en `src/main.ts`). El agente que no tiene tiro limpio se
+  echa a un lado en vez de disparar al poste.
+- Los disparos de la policía van al pecho, a la pierna (uno de cada cinco: cojea 4 s) o, a menos de 9 m, a la cabeza (uno de cada veinte).
+- Quien duerme está tapado con una colcha. **Sin comprobar** dentro de una casa: se ha visto con un vecino tumbado en la calle.
+- A 1920 × 1080: 60 FPS en tres sitios, de día y de noche, con p99 por debajo de 19 ms. Capturas en `docs/evidence/limites/`.
+
 ## Problemas conocidos
 
 - En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más
   alto que el de la sala y el corte no baja de ahí. Con la cámara de siempre se ve entera.
-- Pegado por detrás a un muro de contención, con la cámara al otro lado, solo se
-  ve la cabeza del jugador aunque la cámara se eleve.
-- Las farolas y los cipreses pueden tapar en parte al jugador.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
 - Solo se entra en una parte de los portales, y en ellos hasta el primer piso. Los bajos sin nombre son decorado.
-- Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
 - Quien pasea descarta los sitios a los que solo se llega cruzando por mitad de la calle; tras cinco seguidos, cruza. Fuera del paso va del 0 al
   6 % de los que andan, en cuatro sitios medidos.
-- En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
+- Las personas no cortan la luz de los faros.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - El tronco de los cuerpos que caen no se dobla por la cintura.
-- La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
-- Solo hay una persona por casa. Quien duerme lo hace encima de la colcha y con la ropa puesta.
+- Solo hay una persona por casa. Quien duerme no se cambia de ropa.
 - `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
-- Se saltan obstáculos de hasta 1,25 m; las verjas y tapias más altas, no.
+- Se salta hasta 1,25 m y se trepa hasta 2,35 m; lo más alto, no. Solo trepa el jugador: ni la policía ni los vecinos.
 - Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

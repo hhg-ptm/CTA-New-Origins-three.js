@@ -7,7 +7,7 @@ import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
-import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, type Vault } from '../core/leap';
+import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, climbPose, VAULT_TOP, type Vault } from '../core/leap';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import type { WeaponHold } from '../game/weaponView';
 import type { Vehicle } from '../game/vehicle';
@@ -82,7 +82,6 @@ export class Player {
   /** Va por el aire en modo creativo: no da pasos y se inclina al avanzar. */
   aloft = false;
   private tilt = 0;
-  readonly silhouette: THREE.Object3D;
   floor = 0;
 
   private readonly torso = new THREE.Group();
@@ -127,7 +126,9 @@ export class Player {
   private readonly weaponHolder = new THREE.Group();
   private readonly muzzleOffset = new THREE.Vector3(0, 0.25, 0.03);
   private readonly ejectOffset = new THREE.Vector3();
-  private importedSilhouette: THREE.Object3D | null = null;
+  private ghosts: THREE.Mesh[] = [];
+  /** Hacia dónde empuja quien juega, aunque algo no le deje avanzar. */
+  private push: readonly [number, number] | null = null;
   private source: THREE.Group | null = null;
   private mats: Materials | null = null;
   private outfit: Outfit = PLAYER_OUTFIT;
@@ -140,7 +141,7 @@ export class Player {
     | 'FootLeft' | 'FootRight' | 'Hips', THREE.Object3D
   >> = {};
 
-  constructor(mats: Materials) {
+  constructor() {
     this.root.name = 'player';
 
     const jacket = new THREE.MeshStandardMaterial({ color: 0x2f4457, roughness: 0.85 });
@@ -232,22 +233,6 @@ export class Player {
     hairCap.castShadow = true;
     this.head.add(hairCap);
     this.root.add(this.head);
-
-    // Silueta para cuando la casa tapa al personaje desde fuera: copia del
-    // cuerpo con material plano, siempre por encima de la escena.
-    const ghost = new THREE.Group();
-    for (const child of this.root.children) ghost.add(child.clone(true));
-    ghost.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.material = mats.silhouette;
-        node.castShadow = false;
-        node.receiveShadow = false;
-        node.renderOrder = 999;
-      }
-    });
-    ghost.visible = false;
-    this.silhouette = ghost;
-    this.root.add(ghost);
   }
 
   reset(x: number, z: number, y = 0): void {
@@ -271,9 +256,32 @@ export class Player {
     this.weaponHolder.visible = this.hasWeapon;
   }
 
+  /** Se le ve en silueta tras lo que lo tapa. */
   setSilhouette(visible: boolean): void {
-    this.silhouette.visible = visible;
-    if (this.importedSilhouette) this.importedSilhouette.visible = visible;
+    for (const ghost of this.ghosts) ghost.visible = visible;
+  }
+
+  /** Copia lisa de cada pieza, movida por los mismos huesos y colgada de ella: si se oculta, se oculta. */
+  private shade(mats: Materials): void {
+    const pieces: THREE.Mesh[] = [];
+    this.model!.traverse((node) => { if (node instanceof THREE.Mesh) pieces.push(node); });
+    this.ghosts = pieces.map((piece) => {
+      let ghost: THREE.Mesh;
+      if (piece instanceof THREE.SkinnedMesh) {
+        const twin = new THREE.SkinnedMesh(piece.geometry, mats.silhouette);
+        twin.bind(piece.skeleton, piece.bindMatrix);
+        ghost = twin;
+      } else ghost = new THREE.Mesh(piece.geometry, mats.silhouette);
+      ghost.name = 'silhouette';
+      ghost.renderOrder = 1;
+      ghost.frustumCulled = false;
+      ghost.visible = false;
+      piece.renderOrder = 2;
+      // Al agacharse o trepar, la cabeza se sale de la esfera con la que se decide si está en pantalla.
+      piece.frustumCulled = false;
+      piece.add(ghost);
+      return ghost;
+    });
   }
 
   attachModel(model: THREE.Group, mats: Materials): void {
@@ -295,9 +303,7 @@ export class Player {
       // Las manos cerradas son copias de esta figura.
       this.hands.slice(1).forEach((geometry) => geometry.dispose());
     }
-    if (this.importedSilhouette) this.root.remove(this.importedSilhouette);
     const { mats } = this;
-    const seen = this.importedSilhouette?.visible ?? false;
     const model = cloneSkinned(this.source) as THREE.Group;
     model.name = 'person';
     dressFigure(model, outfit);
@@ -323,19 +329,7 @@ export class Player {
       this.handMesh = hand;
       this.hands = [hand.geometry, curlHands(hand.geometry, bones, ['Right']), curlHands(hand.geometry, bones, ['Left', 'Right'])];
     }
-    const silhouette = cloneSkinned(model);
-    silhouette.name = 'person-silhouette';
-    silhouette.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.material = mats.silhouette;
-        node.castShadow = false;
-        node.receiveShadow = false;
-        node.renderOrder = 999;
-      }
-    });
-    silhouette.visible = seen;
-    this.importedSilhouette = silhouette;
-    this.root.add(silhouette);
+    this.shade(mats);
   }
 
   /** Hacia dónde manipula algo con las manos, o `null`. */
@@ -579,6 +573,7 @@ export class Player {
   setWeapon(model: THREE.Group | null, hold: WeaponHold | null = null): void {
     this.weaponHolder.clear();
     if (model && hold) {
+      model.traverse((node) => { node.renderOrder = 2; });
       this.weaponHolder.add(model);
       this.muzzleOffset.set(0, hold.muzzle[0], hold.muzzle[1]);
       this.ejectOffset.set(0.02, hold.eject[0], hold.eject[1]);
@@ -614,9 +609,11 @@ export class Player {
   jump(world?: CollisionWorld): boolean {
     if (this.jumpHeight > 0.001 || this.jumpV !== 0 || this.vaulting) return false;
     const pace = this.velocity.length();
-    const [dx, dz] = pace > 0.5 ? [this.velocity.x / pace, this.velocity.y / pace] : [-Math.sin(this.yaw), -Math.cos(this.yaw)];
-    const vault = world && this.floor === 0 ? from(this.position.y, () => vaultAhead(world, this.position.x, this.position.z, dx, dz)) : null;
-    if (vault) {
+    // Pegado a una tapia se resbala a lo largo de ella: cuenta antes hacia dónde se empuja que hacia dónde se va.
+    const ways = [...(this.push ? [this.push] : []), pace > 0.5 ? [this.velocity.x / pace, this.velocity.y / pace] as const : [-Math.sin(this.yaw), -Math.cos(this.yaw)] as const];
+    for (const [dx, dz] of world && this.floor === 0 ? ways : []) {
+      const vault = from(this.position.y, () => vaultAhead(world!, this.position.x, this.position.z, dx, dz));
+      if (!vault) continue;
       this.vaulting = { ...vault, t: 0, yaw: Math.atan2(-dx, -dz), pace };
       this.weaponHolder.visible = false;
       return true;
@@ -786,7 +783,10 @@ export class Player {
   /** 0 abiertas, 1 puño derecho, 2 los dos. */
   private showHands(closed: 0 | 1 | 2): void {
     const shape = this.hands[closed];
-    if (this.handMesh && shape && this.handMesh.geometry !== shape) this.handMesh.geometry = shape;
+    if (this.handMesh && shape && this.handMesh.geometry !== shape) {
+      this.handMesh.geometry = shape;
+      for (const node of this.handMesh.children) if (node.name === 'silhouette') (node as THREE.Mesh).geometry = shape;
+    }
   }
 
   /** Un fotograma del salto de una valla. */
@@ -799,7 +799,7 @@ export class Player {
     this.lastYaw = this.yaw;
     this.root.position.set(at.x, at.y, at.z);
     this.root.rotation.set(0, this.yaw, 0);
-    const { bones, roll } = vaultPose(v.t);
+    const { bones, roll } = v.top > VAULT_TOP ? climbPose(v.t) : vaultPose(v.t);
     for (const name of Object.keys(this.rig) as (keyof typeof this.rig)[]) this.poseRig(name, ...(bones[name] ?? [0, 0, 0]));
     if (this.model) {
       this.model.position.set(0, 0, 0);
@@ -1004,6 +1004,8 @@ export class Player {
       .addScaledVector(basis.forward, input.z)
       .addScaledVector(basis.right, input.x);
     if (dir.lengthSq() > 1) dir.normalize();
+    const want = dir.length();
+    this.push = want > 0.1 ? [dir.x / want, dir.z / want] : null;
     const targetX = dir.x * speed;
     const targetZ = dir.z * speed;
     const changeX = targetX - this.velocity.x;

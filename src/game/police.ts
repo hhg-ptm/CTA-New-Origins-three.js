@@ -63,6 +63,8 @@ interface Nook {
 interface Duty {
   aimed: number;
   wait: number;
+  /** Algo se cruza en su línea de tiro. */
+  barred: boolean;
   rounds: number;
   walker: Walker;
   cuff: number;
@@ -408,7 +410,7 @@ export class PoliceForce {
     let duty = this.duties.get(a.id);
     if (!duty) {
       duty = {
-        aimed: 0, wait: 0, rounds: MAGAZINE, walker: new Walker(), cuff: 0, heading: undefined, x: a.x, z: a.z, nook: null, rethink: 0, out: false, phase: 0,
+        aimed: 0, wait: 0, barred: false, rounds: MAGAZINE, walker: new Walker(), cuff: 0, heading: undefined, x: a.x, z: a.z, nook: null, rethink: 0, out: false, phase: 0,
         winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false,
       };
       this.duties.set(a.id, duty);
@@ -537,7 +539,7 @@ export class PoliceForce {
       if (dist > 9) this.walk(a, duty, suspect, 1.7, dt);
       if (this.ready(duty)) this.fire(a, duty);
       // Un compañero o un vecino en medio: se echa a un lado.
-      if (duty.wait > 0 && duty.wait < 0.3 && gun.shots === 0 && !a.goal && !indoors) this.sidestep(a, suspect);
+      if (duty.barred && !a.goal && !indoors) this.sidestep(a, suspect);
       return false;
     }
     duty.aimed = 0;
@@ -625,7 +627,8 @@ export class PoliceForce {
 
   private fire(a: NpcAgent, duty: Duty): boolean {
     const gun = a.gun!;
-    if (this.hooks.shoot(a) === false) {
+    duty.barred = this.hooks.shoot(a) === false;
+    if (duty.barred) {
       duty.wait = 0.25;
       return false;
     }

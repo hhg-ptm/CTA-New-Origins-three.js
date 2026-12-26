@@ -32,7 +32,7 @@ import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
 import { DriftingLeaves, Rain } from './render/rain';
-import { BeamStops, Headlights, shineOn } from './render/headlights';
+import { BeamStops, Headlights, riseAhead, shineOn } from './render/headlights';
 import { Weather, type Sky } from './game/weather';
 import { installMist, mistUniforms } from './render/mist';
 import { drawScale, Finish } from './render/finish';
@@ -414,7 +414,7 @@ const cellOf = (x: number, z: number): string => `${Math.floor(x / 8)},${Math.fl
 const leafy = new Set(world.zone.trees.map((t) => cellOf(t.x, t.z)));
 const leaves = new DriftingLeaves((x, z) => world.groundAt(x, z), (x, z) => leafy.has(cellOf(x, z)));
 scene.add(leaves.mesh);
-const player = new Player(mats);
+const player = new Player();
 player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
 scene.add(player.root);
 loadModel('person').then((figure) => {
@@ -1493,7 +1493,14 @@ function clearView(viewer: NpcAgent, x: number, z: number, past = false): boolea
   const dz = z - viewer.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
-  return firstWallDistance(viewer.seat || past ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
+  const [ux, uz] = [dx / dist, dz / dist];
+  const line = shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist);
+  return clearLine(viewer.seat || past ? world : footWorld, viewer.x, viewer.z, ux, uz, dist, viewer.floor, line, 0.35);
+}
+
+/** Una farola o un tronco no esconden a nadie: basta con que se le vea por uno de los dos lados. */
+function clearLine(where: Parameters<typeof firstWallDistance>[0], x: number, z: number, ux: number, uz: number, dist: number, floor: number, line: (d: number) => number, slack: number): boolean {
+  return [0, 0.3, -0.3].some((side) => firstWallDistance(where, x + uz * side, z - ux * side, ux, uz, dist, floor, line) >= dist - slack);
 }
 
 /** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
@@ -1940,13 +1947,18 @@ function policeShot(officer: NpcAgent): boolean {
     return t !== null && t < dist;
   });
   if (inWay) return false;
+  // Tiran al pecho; alguna bala se va a la pierna y, de cerca, alguna a la cabeza.
+  const luck = Math.random();
+  const mark: BodyPart = luck < 0.2 ? 'legs' : luck > 0.95 && dist < 9 ? 'head' : 'torso';
+  const flat = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : CHEST_M), dist);
+  if (firstWallDistance(vehicle.occupied ? world : footWorld, officer.x, officer.z, dx / dist, dz / dist, dist, officer.floor, flat, true) < dist - 0.35) return false;
   // Falla más de lejos, contra alguien que corre y contra el coche en marcha.
   const spread = 0.035 + suspect.speed * 0.014;
   const angle = Math.atan2(dx, dz) + (Math.random() + Math.random() - 1) * spread * 1.6;
   const rx = Math.sin(angle);
   const rz = Math.cos(angle);
   const range = 20;
-  const height = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : CHEST_M), dist);
+  const height = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : PART_Y[mark]), dist);
   const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height, true);
   const body = rayCircleT(officer.x, officer.z, rx, rz, player.position.x, player.position.z, vehicle.occupied ? 1 : 0.27);
   const hit = body !== null && body < wall;
@@ -1963,7 +1975,7 @@ function policeShot(officer: NpcAgent): boolean {
     });
     return true;
   }
-  shotEnd.set(officer.x + rx * reach, player.position.y + (vehicle.occupied ? 0.85 : 1.15), officer.z + rz * reach);
+  shotEnd.set(officer.x + rx * reach, player.position.y + (vehicle.occupied ? 0.85 : PART_Y[mark]), officer.z + rz * reach);
   if (vehicle.occupied) {
     // La chapa para dos de cada tres balas.
     shotDir.set(rx * reach, vehicle.y + 0.35 + Math.random() * 0.85 - muzzleAt.y, rz * reach).normalize();
@@ -1976,12 +1988,16 @@ function policeShot(officer: NpcAgent): boolean {
   fx.tracer(muzzleAt, shotEnd);
   fx.blood(shotEnd, rx, rz, 0.4);
   sound.play('hitBody', null, { gain: 0.8 });
-  hurtPlayer(POLICE_DAMAGE, rx, rz);
+  // A la cabeza duele más, pero no mata de un tiro; en la pierna, cojea un rato.
+  if (mark === 'legs') limp = 4;
+  hurtPlayer(POLICE_DAMAGE * (mark === 'head' ? 1.7 : PART_HARM[mark]), rx, rz);
   return true;
 }
 
 // ---------------------------------------------------------- vida del jugador
 
+/** Segundos que le quedan de cojear por un tiro en la pierna. */
+let limp = 0;
 const MAX_HEALTH = 100;
 const REGEN_AFTER_S = 7;
 const REGEN_PER_S = 5;
@@ -2336,7 +2352,7 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
       count += 1;
       continue;
     }
-    if (firstWallDistance(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M, dist)) >= dist - 0.3) count += 1;
+    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M, dist), 0.3)) count += 1;
   }
   return count;
 }
@@ -4205,12 +4221,13 @@ function step(dt: number, now: number): void {
   const aiming = onFoot && able && !ride && !player.tied && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
+  limp = able ? Math.max(0, limp - dt) : 0;
   steady = steadied(steady, dt, aiming, suspect.speed);
   const input = drive ?? (cabDark > 0 || custody || away ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
-    speedScale: aiming ? 0.62 : 1,
+    speedScale: (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1),
   });
   if (vehicle.occupied) {
     const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, boost: false, brake: true } : {
@@ -4401,8 +4418,9 @@ function step(dt: number, now: number): void {
     return car.lit;
   });
   if (dusk > 0.02) stops.update(lit, dt, lightStop);
-  shineOn(lit, cameraTarget, dusk, stops);
-  beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined, stop: stops.of(car).at })), dusk);
+  const rises = new Map(dusk > 0.02 ? lit.map((car) => [car, from(car.y, () => riseAhead(car, (x, z) => world.groundAt(x, z)))] as const) : []);
+  shineOn(lit, cameraTarget, dusk, stops, (car) => rises.get(car) ?? [0, 0, 0, 0]);
+  beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined, stop: stops.of(car).at, rise: rises.get(car) })), dusk);
   rain.update(dt, cameraTarget, inside ? 0 : weather.rain, SKY);
   if (!is3d() || view.mode === 'third') leaves.update(dt, wind.value, player.position, weather.wet);
   wind.value += dt;
@@ -4418,7 +4436,7 @@ function step(dt: number, now: number): void {
   player.root.visible = view.mode !== 'first';
   viewmodel.root.visible = view.mode === 'first' && !vehicle.occupied;
   viewmodel.update(player.attackProgress, mouse.right, player.stepPhase);
-  player.setSilhouette(false);
+  player.setSilhouette(!is3d() && !vehicle.occupied && !ride && !myBus);
 
   shake.multiplyScalar(Math.exp(-14 * dt));
   if (stageAt) cameraTarget.copy(stageAt);

@@ -18,7 +18,7 @@ const world = new World(mats, PROTOTIPO);
 const BASIS = { forward: new THREE.Vector3(0, 0, -1), right: new THREE.Vector3(1, 0, 0) };
 
 function at(x: number, z: number): Player {
-  const player = new Player(mats);
+  const player = new Player();
   player.reset(x, z, world.groundAt(x, z));
   return player;
 }

@@ -27,6 +27,26 @@ import type { NpcAgent } from './npc';
 import { traitsOf } from './persona';
 import { roleOf } from './roles';
 
+/** Colcha que tapa a quien duerme, de los hombros a los pies, y el embozo de la sábana. */
+const QUILT = quiltShape();
+const HEM = new THREE.CapsuleGeometry(0.045, 0.95, 3, 8).rotateZ(Math.PI / 2);
+const QUILTS = [0x7a3b3b, 0x3f5670, 0x6b7a4a, 0x8a6a3f, 0x5c4a6e, 0x46706c];
+function quiltShape(): THREE.BufferGeometry {
+  const shape = new THREE.PlaneGeometry(1.24, 1.36, 20, 14).rotateX(-Math.PI / 2);
+  const at = shape.getAttribute('position');
+  for (let i = 0; i < at.count; i += 1) {
+    const [x, z] = [at.getX(i), at.getZ(i)];
+    // El bulto del cuerpo, más alto en el pecho y en las puntas de los pies, y los bordes caídos.
+    const body = Math.exp(-((x / 0.4) ** 4));
+    const tall = 0.2 + 0.06 * Math.exp(-(((z + 0.45) / 0.35) ** 2)) + 0.13 * Math.exp(-(((z - 0.55) / 0.16) ** 2));
+    const fold = 0.008 * Math.sin(x * 21 + z * 9) + 0.006 * Math.sin(z * 26 - x * 7);
+    const edge = Math.max(0, (Math.abs(x) - 0.55) / 0.07);
+    at.setY(i, 0.07 + body * tall + fold - edge * 0.16);
+  }
+  shape.computeVertexNormals();
+  return shape;
+}
+
 const BAR_BACK = new THREE.BoxGeometry(0.48, 0.07, 0.045);
 const BAR_FILL = new THREE.BoxGeometry(0.44, 0.045, 0.05);
 
@@ -130,6 +150,7 @@ interface NpcVisual {
   /** Palmas, en ejes de cada antebrazo. */
   palms?: { bone: THREE.Object3D; at: THREE.Vector3 }[];
   carried?: Carried;
+  quilt?: THREE.Group;
   /** Cuerpo fundido, con la mano abierta y, la primera vez que coge algo, cerrada. */
   figure?: THREE.SkinnedMesh;
   open?: THREE.BufferGeometry;
@@ -500,11 +521,26 @@ export class NpcView {
     return rag;
   }
 
-  /** En la cama, boca arriba, con las manos en la barriga. */
+  /** La colcha, mientras duerme. */
+  private cover(visual: NpcVisual, id: number): void {
+    const group = new THREE.Group();
+    const cloth = new THREE.Mesh(QUILT, this.mats.cloth(QUILTS[id % QUILTS.length]!));
+    const hem = new THREE.Mesh(HEM, this.mats.cloth(0xeae3d2));
+    hem.scale.set(1, 1, 1.5);
+    hem.position.set(0, 0.27, -0.66);
+    cloth.castShadow = cloth.receiveShadow = hem.receiveShadow = true;
+    group.add(cloth, hem);
+    group.position.z = -0.56;
+    visual.quilt = group;
+    visual.root.add(group);
+  }
+
+  /** En la cama, boca arriba y tapado. */
   private sleep(visual: NpcVisual, agent: NpcAgent): void {
     visual.root.rotation.set(0, agent.face ?? 0, 0);
     const { lean, bones } = sleepPose(performance.now() / 1000 + agent.id);
     visual.move = 0;
+    if (!visual.quilt) this.cover(visual, agent.id);
     if (!visual.body) {
       visual.root.rotation.x = -lean;
       return;
@@ -838,6 +874,11 @@ export class NpcView {
       if (agent.sleeps) {
         this.sleep(visual, agent);
         continue;
+      }
+      if (visual.quilt) {
+        // Al despertarse, la colcha se queda en la cama de la casa.
+        visual.root.remove(visual.quilt);
+        delete visual.quilt;
       }
       const going = dist > 1e-4;
       if (going || agent.face !== undefined) {

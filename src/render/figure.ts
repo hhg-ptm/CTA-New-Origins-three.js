@@ -33,6 +33,8 @@ export function fuseFigure(body: THREE.Object3D, look: Outfit, keep: ReadonlySet
   const map = worn.map((mesh) => (mesh.material as THREE.MeshStandardMaterial).map).find((m) => m) ?? null;
 
   const figure = new THREE.SkinnedMesh(mergeGeometries(parts), figureMaterial(look, map, body));
+  // Después de la silueta del jugador: pasar por delante no la hace salir.
+  figure.renderOrder = 2;
   figure.name = 'Figure';
   figure.castShadow = true;
   figure.receiveShadow = true;
