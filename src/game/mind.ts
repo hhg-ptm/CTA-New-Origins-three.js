@@ -287,6 +287,8 @@ export interface Mind {
   glance: number;
   chatRest: number;
   walker: Walker;
+  /** Sitios seguidos a los que no ha ido por no cruzar por mitad de la calzada. */
+  balks: number;
   target: Vec2 | null;
   wasDown: boolean;
   /** Autobús que le espera con las puertas abiertas. */
@@ -304,6 +306,8 @@ const TILL_CASH = [150, 210, 330] as const;
 const FLEE_SPEED = 4.3;
 /** Mientras el jugador esté a la vista y a menos de esto, el miedo que se le tiene no se pasa. */
 const DREAD_M = 22;
+/** Destinos que descarta antes de cruzar por donde sea. */
+const MAX_BALKS = 5;
 /** Con más miedo que este, al volver a verlo se echa a correr; con menos, se aparta. */
 const DREAD_S = 45;
 /** Lo que corre antes de sentirse a salvo de quien le asustó. */
@@ -880,7 +884,7 @@ export class Crowd {
         person: personOf(a.who ?? a.id), traits: traitsOf(a.who ?? a.id), life: lifeOf(a.who ?? a.id), humor: NATURES[lifeOf(a.who ?? a.id).nature].humor, errands: null, act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, ...this.memoryOf(a.who ?? a.id),
         needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, tailed: 0, stared: 0, blocked: 0, ignore: 0, quick: 0,
         threatX: 0, threatZ: 0, mustCall: false, lodging: null, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
-        knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), target: null, wasDown: false, posing: undefined, coach: null,
+        knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), balks: 0, target: null, wasDown: false, posing: undefined, coach: null,
       };
       this.minds.set(a, m);
       a.led = true;
@@ -2676,6 +2680,8 @@ export class Crowd {
     if (lead.pace > 0.3) {
       // A su derecha; si no cabe, el paso se encarga de ir detrás.
       const side = { x: to.x - Math.cos(lead.heading) * 0.7, z: to.z + Math.sin(lead.heading) * 0.7 };
+      // Por el bordillo no va de la mano por la calzada: se pone detrás.
+      if (this.places.road?.(side.x, side.z) && !this.places.road(to.x, to.z)) Object.assign(side, { x: to.x - Math.sin(lead.heading) * 1.5, z: to.z - Math.cos(lead.heading) * 1.5 });
       const behind = (to.x - a.x) * Math.sin(lead.heading) + (to.z - a.z) * Math.cos(lead.heading);
       this.walk(m, dist < 5 ? { x: side.x + Math.sin(lead.heading) * 0.8, z: side.z + Math.cos(lead.heading) * 0.8 } : to, dist > 4 ? 2.4 : Math.max(0.5, lead.pace + behind * 0.9), dt, 0.1);
     } else if (dist > 1.3) this.walk(m, to, m.traits.pace, dt, 1.1);
@@ -3403,7 +3409,10 @@ export class Crowd {
 
   /** Camina hacia el punto; true si ya está a menos de `near` metros. */
   private walk(m: Mind, to: Vec2, speed: number, dt: number, near = 0.35): boolean {
-    if (gap(m.self, to) <= near) return true;
+    if (gap(m.self, to) <= near) {
+      m.balks = 0;
+      return true;
+    }
     // Primero se pone la mochila; con prisa la agarra y se va.
     if (m.packing > 0 && speed < 2.4) {
       m.self.goal = undefined;
@@ -3411,7 +3420,11 @@ export class Crowd {
     }
     m.packing = 0;
     m.walker.civic = speed < 2.4 && !SERIOUS.has(m.act);
+    // Paseando se va a otro lado; si en la zona no hay paso que valga, acaba cruzando.
+    m.walker.wary = m.balks < MAX_BALKS && (m.act === 'stroll' || m.act === 'stay');
+    m.walker.barred = false;
     const next = m.walker.next(this.grid, m.self, to, dt, 1.6, () => (this.searches -= 1) >= 0);
+    if (m.walker.barred) m.balks += 1;
     m.self.goal = next ? { x: next.x, z: next.z, speed } : undefined;
     return false;
   }

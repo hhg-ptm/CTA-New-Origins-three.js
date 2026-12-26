@@ -2179,7 +2179,7 @@ function runOver(hits: readonly Struck<NpcAgent>[]): void {
     if (impact <= NUDGE) {
       // A paso de persona solo lo aparta.
       const len = Math.hypot(vx, vz) || 1;
-      npcs.shove(who, (vx / len) * 0.06, (vz / len) * 0.06, world);
+      npcs.jostle(who, vx / len, vz / len, impact);
       continue;
     }
     const len = Math.hypot(vx, vz) || 1;
@@ -2228,7 +2228,7 @@ function struckByTraffic(hits: readonly Struck<NpcAgent | PlayerBody>[], car: Ve
     }
     const a = who as NpcAgent;
     if (impact <= NUDGE) {
-      npcs.shove(a, dx * 0.06, dz * 0.06, world);
+      npcs.jostle(a, dx, dz, impact);
       continue;
     }
     a.accident = true;

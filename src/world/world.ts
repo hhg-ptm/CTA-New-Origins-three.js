@@ -473,6 +473,10 @@ export class World implements CollisionWorld {
     return !inReach(this.zone, x, z, radius) || this.touches(x, z, radius, floor, y);
   }
 
+  walls(x: number, z: number, radius: number, floor: number): boolean {
+    return this.collide(x, z, radius, floor) || this.doorBlocks(x, z, radius, floor);
+  }
+
   /** Obstáculos que cambian de sitio: los coches del tren. */
   rolling: readonly Solid[] = [];
   /** Coches aparcados de adorno: tampoco son de ningún trozo. */

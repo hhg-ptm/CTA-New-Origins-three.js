@@ -51,6 +51,23 @@ describe('Cuerpo suelto', () => {
     }
   });
 
+  it('despedido contra una pared, no mete en ella ni un brazo', () => {
+    for (const v of [4, 9, 16]) for (const turn of [0, 1.2, 2.6]) {
+      const { root, body, rig } = person();
+      root.rotation.y = turn;
+      const rag = new Ragdoll(body, rig, new THREE.Vector3(v, 2, 0));
+      rag.push('legs', v * 0.3, 0.5, 0);
+      const wall = 0.75;
+      for (let t = 0; t < 4; t += 1 / 60) {
+        rag.update(1 / 60, Math.min(wall - 0.22, v * t), 0, t < 0.5, { ground: () => 0, blocked: (x, _z, _y, thick) => x + thick > wall && x - thick < wall + 0.2 });
+        for (const p of rag.points) expect(p.x, `${v} ${turn} ${t.toFixed(2)}`).toBeLessThan(wall);
+      }
+      expect(Math.min(...rag.points.map((p) => p.y))).toBeLessThan(0.2);
+      expect(rag.points[12]!.y).toBeLessThan(0.9);
+      expect(rag.points[0]!.distanceTo(rag.points[2]!)).toBeCloseTo(0.38, 1);
+    }
+  });
+
   it('un golpe en el pecho lo tumba en esa dirección', () => {
     const { body, rig } = person();
     const rag = new Ragdoll(body, rig, new THREE.Vector3());

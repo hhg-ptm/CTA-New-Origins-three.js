@@ -47,6 +47,10 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Coche parado tras otro que no se mueve | A los 6 s da marcha atrás y lo rodea | prueba |
 | Roces leves entre coches | Cada uno miraba solo su carril. Ahora frena si, siguiendo los dos igual, llegaría a tocar a otro | medido: ninguno en tres sitios |
 | Cuerpos que se atravesaban | No chocaban entre sí ni con los coches | prueba |
+| Peatones que se deslizaban ante un coche | Se movían de lado a velocidad fija, sin arrancar ni animación, y el roce lento los empujaba a tirones. Ahora corren, saltan o dan unos pasos | prueba y jugando |
+| Atropellados dentro de una pared | Quien tocaba un coche quedaba libre de todo choque, también con las paredes, y el cuerpo suelto solo miraba siete de sus trece puntos | prueba y jugando |
+| Peatones que seguían andando por la calzada | Una vez en ella, cualquier atajo recto les valía. Ahora salen, y quien pasea descarta los sitios sin paso | prueba y medido |
+| Pasos «torcidos» que quedaban (32) | Revisados los seis más señalados: van a escuadra con la calle. La medida contaba la isleta redonda como desvío | jugando |
 | Bandas cortas en pasos oblicuos | Quedaba un hueco triangular hasta el bordillo | prueba |
 
 ## Corregidos
@@ -106,7 +110,7 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Fallo o límite | Importancia |
 |---|---|
 | No se guarda la partida | Media |
-| Algunos peatones cruzan por fuera del paso (del 0 al 9 % según el sitio) | Baja |
+| Algunos peatones cruzan por fuera del paso (del 0 al 6 % según el sitio) | Baja |
 
 Los demás límites conocidos están en [STATE.md](STATE.md#problemas-conocidos).
 

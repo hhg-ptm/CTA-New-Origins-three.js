@@ -434,7 +434,10 @@ ortográfica) ya no existe.
   boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
 - Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (daño × 2,6, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
   45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
-- Los cuerpos que caen chocan entre sí y con los coches.
+- Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
+  un coche.
+- Ante un coche que ya no puede parar, la gente corre hacia el lado libre o, si no le da tiempo, da un brinco (`evade` en `src/game/npc.ts`);
+  alguno acaba rodando por el suelo. A paso de persona, el coche les hace dar unos pasos.
 - Las balas atraviesan ventanas, escaparates y lunas de coches y autobuses, y dan a quien va sentado. Con el conductor muerto el vehículo frena y
   los demás lo rodean; en un autobús, los pasajeros huyen. A través de un cristal se dispara, pero no se pasa.
 
@@ -766,11 +769,9 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Solo se entra en una parte de los portales, y en ellos hasta el primer piso. Los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
-- Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca: el 0, el 7 y el 9 % de los que andan en los
-  tres sitios medidos con `tools/calle.js`, donde no hubo roces entre coches ni atascos.
+- Quien pasea descarta los sitios a los que solo se llega cruzando por mitad de la calle; tras cinco seguidos, cruza. Fuera del paso va del 0 al
+  6 % de los que andan, en cuatro sitios medidos.
 - En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
-- Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos. Las bandas llegan ya
-  hasta los dos bordillos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
 - El tronco de los cuerpos que caen no se dobla por la cintura.
 - La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.

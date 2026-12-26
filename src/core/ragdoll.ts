@@ -13,7 +13,7 @@ export type BodyPart = 'head' | 'torso' | 'legs';
 /** Suelo y paredes con los que tropieza. */
 export interface Footing3 {
   ground(x: number, z: number): number;
-  blocked?(x: number, z: number, y: number): boolean;
+  blocked?(x: number, z: number, y: number, thick: number): boolean;
   /** Saca un punto de grosor `thick` de un coche o de otro cuerpo; true si lo ha movido. */
   shove?(p: THREE.Vector3, thick: number): boolean;
 }
@@ -81,8 +81,6 @@ const POINTS: readonly (readonly [bone: string, along: number])[] = [
 ];
 /** Grosor del cuerpo en cada punto: a esa altura descansa sobre el suelo. */
 const THICK = [0.11, 0.11, 0.065, 0.065, 0.06, 0.06, 0.1, 0.1, 0.05, 0.05, 0.045, 0.045, 0.12] as const;
-/** Los que se miran contra las paredes. */
-const TOUCHY = [HEAD, HAND_L, HAND_R, FOOT_L, FOOT_R, ARM_L, ARM_R] as const;
 /** Miembros: hueso, punto del que sale y punto al que apunta. */
 const LIMBS: readonly (readonly [bone: string, from: number, to: number])[] = [
   ['LegLeft', HIP_L, KNEE_L], ['LegRight', HIP_R, KNEE_R], ['KneeLeft', KNEE_L, FOOT_L], ['KneeRight', KNEE_R, FOOT_R],
@@ -113,6 +111,8 @@ type Link = readonly [a: number, b: number, length: number, kind: 'fixed' | 'atL
 export class Ragdoll {
   readonly points: THREE.Vector3[];
   private readonly before: THREE.Vector3[];
+  /** Último sitio de cada punto fuera de las paredes. */
+  private readonly clear: (THREE.Vector3 | null)[] = POINTS.map(() => null);
   private readonly links: Link[] = [];
   private readonly floor = new Float64Array(POINTS.length);
   /** Giro de cada miembro en el mundo: sigue al punto sin torcerse de golpe. */
@@ -210,18 +210,9 @@ export class Ragdoll {
         before[i]!.addScaledVector(A.subVectors(p, A), 0.9);
         before[i]!.lerp(p, 0.12);
       }
+      if (world.blocked) for (let i = 0; i < points.length; i += 1) this.wall(i, x, z, world.blocked);
     }
-    if (world.blocked) {
-      for (const i of TOUCHY) {
-        const p = points[i]!;
-        const hip = points[HIP_L]!;
-        if (!world.blocked(p.x, p.z, p.y)) continue;
-        // Contra una pared el miembro se queda del lado del cuerpo.
-        p.x += (hip.x - p.x) * 0.25;
-        p.z += (hip.z - p.z) * 0.25;
-        before[i]!.set(p.x, before[i]!.y, p.z);
-      }
-    }
+    if (!world.blocked) this.clear.fill(null);
     this.still = !held && fastest < 0.22 ? this.still + dt : 0;
     if (this.still > 0.35 || (!held && this.age > 7)) this.asleep = true;
     this.pose(dt);
@@ -231,6 +222,41 @@ export class Ragdoll {
   lying(): { x: number; z: number; prone: boolean } {
     this.trunk(HIP_L, HIP_R);
     return { x: Y.x, z: Y.z, prone: Z.y > 0 };
+  }
+
+  /** Ningún punto entra en una pared: resbala por ella o se queda donde estaba. `x`, `z` es donde está la persona, siempre fuera. */
+  private wall(i: number, x: number, z: number, blocked: NonNullable<Footing3['blocked']>): void {
+    const [p, b, thick] = [this.points[i]!, this.before[i]!, THICK[i]! * this.scale];
+    const last = this.clear[i];
+    if (!last) {
+      if (blocked(p.x, p.z, p.y, thick)) {
+        // Ya estaba dentro, con la mano en el muro: sale hacia el cuerpo.
+        const [mx, mz] = [(x - p.x) * 0.2, (z - p.z) * 0.2];
+        p.x += mx;
+        p.z += mz;
+        b.x += mx;
+        b.z += mz;
+      } else this.clear[i] = p.clone();
+      return;
+    }
+    const far = Math.hypot(p.x - last.x, p.z - last.z);
+    const parts = Math.max(1, Math.ceil(far / 0.09));
+    let hit = false;
+    for (let k = 1; k <= parts && !hit; k += 1) hit = blocked(last.x + ((p.x - last.x) * k) / parts, last.z + ((p.z - last.z) * k) / parts, p.y, thick);
+    if (hit) {
+      const free = (px: number, pz: number): boolean => !blocked(px, pz, p.y, thick);
+      if (far < 0.2 && free(p.x, last.z)) p.z = b.z = last.z;
+      else if (far < 0.2 && free(last.x, p.z)) p.x = b.x = last.x;
+      else if (free(last.x, last.z)) {
+        p.x = b.x = last.x;
+        p.z = b.z = last.z;
+      } else {
+        // Ha caído encima de un murete: ahí se apoya.
+        p.copy(last);
+        b.copy(last);
+      }
+    }
+    last.copy(p);
   }
 
   /** Arrastra el cuerpo entero hacia donde lo lleva el juego, sin darle velocidad. */
