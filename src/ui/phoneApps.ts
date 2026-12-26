@@ -5,6 +5,7 @@ import { h, put } from './dom';
 import type { Body, Page, Phone } from './phone';
 import { appIcon, type AppIcon } from './phoneIcons';
 import { findSites, SITES, siteText, type Site } from './phoneSites';
+import { Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 
 /** Vecino que se ha presentado, visto desde el móvil. */
@@ -39,9 +40,10 @@ export interface PhoneHost {
   gift(friend: Friend, euros: number): boolean;
   cars(): MyCar[];
   bring(index: number): string;
-  shops: Record<'cars' | 'arms' | 'clothes' | 'food' | 'used', readonly ShopTab[]>;
-  /** Deja la ropa como estaba. */
-  undress(): void;
+  /** Desde el móvil solo se compran y se venden vehículos: lo demás, en su tienda. */
+  shops: Record<'cars' | 'used', readonly ShopTab[]>;
+  pay: WebHost['pay'];
+  travel: WebHost['travel'];
   /** El dinero que se mueva hasta la próxima vez va con este concepto. */
   concept(text: string): void;
   find(text: string): Place[];
@@ -127,10 +129,15 @@ export class PhoneApps {
   private recent: { name: string; at: string }[] = [];
   private call: { name: string; color: string; said: string; replies: { say: string; act: () => void }[]; live: boolean } | null = null;
   private liked = new Set<string>();
+  private readonly web: Web;
 
   constructor(private readonly host: PhoneHost, private readonly store: Pick<Storage, 'getItem' | 'setItem'>) {
     const saved = store.getItem('cta-fondo') as Wall | null;
     this.wall = saved && saved in WALLS ? saved : 'Atardecer';
+    this.web = new Web({
+      pay: (n, concept) => host.pay(n, concept), travel: (trip, nights, n) => host.travel(trip, nights, n),
+      message: (seconds, from, text) => host.after(seconds, () => this.receive(from, text)), sound: (name) => host.sound(name),
+    }, () => this.phone);
     this.silent = store.getItem('cta-silencio') === '1';
   }
 
@@ -153,9 +160,6 @@ export class PhoneApps {
         app('map', 'Mapa', '#c78a2c', () => this.maps()),
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
-        app('clothes', 'Percha', '#9a4f7c', () => this.shop('Percha', '#9a4f7c', host.shops.clothes, 'Ropa', () => host.undress())),
-        app('food', 'Ñam', '#c06a2b', () => this.shop('Ñam', '#c06a2b', host.shops.food, 'Comida a domicilio')),
-        app('arms', 'Armería', '#5a5148', () => this.shop('Armería', '#5a5148', host.shops.arms, 'Armería')),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),
         app('settings', 'Ajustes', '#6d6a68', () => this.settings())), dock];
@@ -248,7 +252,6 @@ export class PhoneApps {
         if (names.length === 0) return this.say('«¿Tienes algo para mí? Pues cuando lo tengas, me llamas.»', job);
         return this.say(`«A ver… ${names.join(', ')}. Te doy ${euros(offer)} por todo y no quiero saber más.»`, [{ say: `Vender por ${euros(offer)}`, act: () => this.say(host.sellSwag()) }, ...job]);
       }
-      case 'food': return this.say('«Ñam, ¿qué te apetece?»', [{ say: 'Ver la carta', act: () => this.phone.swap(this.shop('Ñam', '#c06a2b', host.shops.food, 'Comida a domicilio')) }]);
       case 'bus': {
         const [stop] = host.stops();
         return this.say(stop ? `«La parada más cercana es ${stop.name}, a ${metres(stop.metres)}. ${stop.next}»` : '«Por ahí no pasa ninguna línea.»', stop ? [{ say: 'Llévame a la parada', act: () => { host.guide(stop.at, stop.name); this.say('«Marcada. No corra, que siempre pasa otro.»'); } }] : []);
@@ -340,7 +343,7 @@ export class PhoneApps {
   // ------------------------------------------------------------------ tiendas
 
   /** Escaparate en lista; cada artículo tiene su ficha. */
-  private shop(title: string, tone: string, tabs: readonly ShopTab[], concept: string, revert?: () => void): Page {
+  private shop(title: string, tone: string, tabs: readonly ShopTab[], concept: string): Page {
     let at = 0;
     return {
       title, tone,
@@ -348,20 +351,18 @@ export class PhoneApps {
         const offers = tabs[at]!.offers();
         return [
           tabs.length > 1 ? h('div.ph-tabs', {}, ...tabs.map((t, i) => btn(i === at ? 'ph-tab.now' : 'ph-tab', () => { at = i; this.phone.render(); }, t.title))) : null,
-          ...offers.map((o, i) => row({ lead: h('img.ph-thumb', { src: o.image, alt: '' }), title: o.name, sub: o.owned ?? o.tag ?? '', end: o.tag ? '' : euros(o.price) }, () => this.phone.go(this.item(title, tone, tabs[at]!, i, o, concept, revert)))),
+          ...offers.map((o, i) => row({ lead: h('img.ph-thumb', { src: o.image, alt: '' }), title: o.name, sub: o.owned ?? o.tag ?? '', end: o.tag ? '' : euros(o.price) }, () => this.phone.go(this.item(title, tone, tabs[at]!, i, o, concept)))),
           offers.length === 0 ? para(tabs[at]!.empty) : null,
         ];
       },
     };
   }
 
-  private item(shop: string, tone: string, tab: ShopTab, index: number, first: Offer, concept: string, revert?: () => void): Page {
+  private item(shop: string, tone: string, tab: ShopTab, index: number, first: Offer, concept: string): Page {
     let gone = false;
     const now = (): Offer => tab.offers().find((o) => o.id === first.id) ?? tab.offers()[index] ?? first;
     return {
       title: shop, tone, live: 1,
-      enter: () => first.preview?.(),
-      leave: () => revert?.(),
       body: () => {
         const o = gone ? first : now();
         return [
@@ -479,7 +480,7 @@ export class PhoneApps {
 
   private browser(): Page {
     let text = '';
-    const input = h('input.ph-input', { type: 'text', placeholder: 'Busca o escribe una dirección', ariaLabel: 'Dirección', tabIndex: -1 });
+    const input = h('input.ph-input', { type: 'text', placeholder: 'Viajes, citas, chistes…', ariaLabel: 'Dirección', tabIndex: -1 });
     const list = h('div');
     const site = (s: Site): HTMLElement => row({ lead: h('i.ph-face', { style: `background:${s.color}` }, s.name.replace(/^(El|La|¿)\s*/, '')[0]!), title: s.name, sub: `${s.url} · ${s.about}` }, () => this.phone.go(this.site(s)));
     const fill = (): void => {
@@ -501,6 +502,8 @@ export class PhoneApps {
 
   private site(s: Site): Page {
     const { host } = this;
+    const web = this.web.open(s);
+    if (web) return web;
     const top = h('div.ph-url', {}, s.url);
     if (s.id === 'used') {
       const shop = this.shop(s.name, s.color, host.shops.used, s.name);

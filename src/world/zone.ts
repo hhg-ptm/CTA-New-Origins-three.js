@@ -6,7 +6,7 @@ import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
-import type { StepsDef, TerrainGrid } from './terrain';
+import type { Plot, StepsDef, TerrainGrid } from './terrain';
 
 /**
  * Datos de una zona jugable, sin nada de Three.js. El prototipo y, más adelante,
@@ -29,6 +29,8 @@ export interface ZoneDef {
   owners: number;
   terrain: TerrainGrid;
   steps: readonly StepsDef[];
+  /** Terrazas de fábrica: suelo llano a su propia cota, con el lienzo hasta el terreno. */
+  terraces?: readonly Plot[];
   /** Pavimentos: gana el último que contenga el punto. */
   surfaces: readonly SurfaceDef[];
   buildings: readonly BuildingDef[];
@@ -349,6 +351,8 @@ export interface FlatsDef {
   crown?: Crown;
   /** Cota de la calle ante cada lado, para que las puertas lleguen al suelo aunque haya cuesta. */
   feet?: readonly number[];
+  /** Tejados arrimados y más bajos: huella y arranque. Por encima asoman las ventanas de los lados con `seen` mayor que cero. */
+  beside?: readonly { poly: readonly Vec2[]; y1: number }[];
   /** Tejado de teja, visto en la ortofoto: 1, vieja; 2, corriente; 3, nueva. Sin él, azotea. */
   clay?: 1 | 2 | 3;
   /** Color de la azotea en la ortofoto, según `FLAT_ROOFS`. */
@@ -360,11 +364,11 @@ export interface FlatsDef {
   /** Negocios con rótulo propio, en su sitio real. */
   locals?: readonly LocalDef[];
   /** Hueco en los bajos para un comercio en el que se entra; `poly` es la planta baja ya recortada. */
-  notch?: { edge: number; from: number; to: number; poly: readonly Vec2[]; /** Fondo de un soportal abierto a la calle, en vez de un comercio. */ arcade?: number };
+  notch?: { edge: number; from: number; to: number; poly: readonly Vec2[]; /** Fondo de un soportal abierto a la calle, en vez de un comercio. */ arcade?: number; /** Entrada de vecinos por la que se pasa. */ portal?: boolean };
 }
 
 /** Remate: pináculos, chapitel, cúpula, espadaña, crestería, hiedra, torre redonda o tapial. */
-export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch';
+export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch' | 'jesuit';
 
 /** Casa de vecinos, palacio, casa solar de mampostería, casa encalada, campanario, iglesia, ermita, torre, lienzo de muralla y ayuntamiento. */
 export type OldStyle = 'old' | 'palace' | 'manor' | 'white' | 'belfry' | 'church' | 'chapel' | 'tower' | 'rampart' | 'townhall' | 'theatre';
@@ -407,7 +411,7 @@ export interface BusNetwork {
   depot?: number;
 }
 
-export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
+export type MonumentKind = 'cruz' | 'estatua' | 'busto' | 'jinete' | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'genio' | 'leoncia' | 'nazareno' | 'pilar' | 'cristo' | 'alcantara' | 'sanjorge' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {
@@ -439,6 +443,8 @@ export interface WallDef {
   y0: number;
   topA: number;
   topB: number;
+  /** Piedra desnuda, sin enredadera. */
+  bare?: boolean;
 }
 
 export interface NpcSpawn {

@@ -265,6 +265,22 @@ describe('Vehicle', () => {
     expect(Math.abs(flank.vz)).toBeLessThan(0.01);
   });
 
+  it('el banco para el coche, pero no salva a quien está sentado en él', () => {
+    const bench: CollisionWorld = { collide: (x, z, r) => Math.abs(x) < 0.9 + r && Math.abs(z - 5) < 0.25 + r, groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0 };
+    const charge = (z: number, pin?: { y?: number }, speed = 7): number => {
+      const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+      car.speed = speed;
+      let most = 0;
+      for (let i = 0; i < 90; i += 1) for (const h of car.update(1 / 60, { throttle: 1, steer: 0, boost: false, brake: false }, bench, [{ x: 0.45, z, active: true, ...(pin ? { pin } : {}) }])) most = Math.max(most, h.impact);
+      expect(car.speed).toBeLessThan(1);
+      return most;
+    };
+    expect(charge(4.98, {})).toBeGreaterThan(5);
+    // De pie detrás, o al otro lado de un escaparate, no le llega.
+    expect(charge(5.6)).toBe(0);
+    expect(charge(4.98, { y: 0 })).toBe(0);
+  });
+
   it('en diagonal y con los costados tapados, se sale por delante o por detrás', () => {
     const car = new Vehicle({ x: 0, z: 0, heading: Math.PI / 4 });
     car.enter(0, 0);

@@ -491,9 +491,9 @@ export const CHEST_M = 1.15;
 /** Línea recta de la cota `from` a la cota `to`, a `reach` metros; más allá sigue igual. */
 export const shotLine = (from: number, to: number, reach: number) => (distance: number): number => from + ((to - from) * distance) / Math.max(2, reach);
 
-/** Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. */
+/** Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. Con `shot`, los cristales no la paran. */
 export function firstWallDistance(
-  world: Pick<CollisionWorld, 'collide'>,
+  world: Pick<CollisionWorld, 'collide' | 'paneAt'>,
   ox: number,
   oz: number,
   dx: number,
@@ -501,16 +501,21 @@ export function firstWallDistance(
   maxRange: number,
   floor: number,
   height?: (distance: number) => number,
+  shot = false,
 ): number {
+  const blocks = (d: number): boolean => {
+    const [x, z, y] = [ox + dx * d, oz + dz * d, height?.(d)];
+    return world.collide(x, z, 0.05, floor, y) && !(shot && y !== undefined && world.paneAt?.(x, z, floor, y));
+  };
   const step = 0.15;
   for (let d = step; d < maxRange; d += step) {
-    if (!world.collide(ox + dx * d, oz + dz * d, 0.05, floor, height?.(d))) continue;
+    if (!blocks(d)) continue;
     // Afina el punto de impacto entre los dos últimos pasos.
     let free = d - step;
     let hit = d;
     for (let i = 0; i < 5; i += 1) {
       const middle = (free + hit) / 2;
-      if (world.collide(ox + dx * middle, oz + dz * middle, 0.05, floor, height?.(middle))) hit = middle;
+      if (blocks(middle)) hit = middle;
       else free = middle;
     }
     return hit;
@@ -559,7 +564,7 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
     const sin = Math.sin(angle);
     const dx = dirX * cos - dirZ * sin;
     const dz = dirX * sin + dirZ * cos;
-    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor, options.height);
+    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor, options.height, true);
     let hitAgent: NpcAgent | null = null;
     let bestT = wallDist;
     for (const agent of options.agents) {

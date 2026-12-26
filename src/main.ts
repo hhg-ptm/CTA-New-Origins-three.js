@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { loadModel } from './render/model';
 import './style.css';
 import './ui/phone.css';
+import './ui/phoneWeb.css';
 import { Phone } from './ui/phone';
 import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
+import type { Trip } from './game/web';
 import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
@@ -45,7 +47,7 @@ import { Market, Wallet } from './game/economy';
 import { BOARD_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
-import { nearestOnRoad } from './core/roads';
+import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
 import { from } from './core/level';
 import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
 import { Manhunt, type Guise } from './game/manhunt';
@@ -59,7 +61,7 @@ import { findPlaces, surveyPlaces, type Places } from './game/places';
 import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
-import { Landing } from './game/landing';
+import { corners as hiddenCorners, kerbs, Landing } from './game/landing';
 import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { SpikeStrips } from './render/spikes';
 import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
@@ -89,7 +91,7 @@ import {
   confiscateIllegalWeapons,
   findMeleeTarget,
   CHEST_M,
-  HEAD_R,
+  HEAD_R, PART_HARM,
   PART_Y,
   partAt,
   firstWallDistance,
@@ -476,6 +478,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
       return;
     }
     npcs.adopt(driver);
+    if (!driver.alive) return;
     crowd.ousted(driver, player.position.x, player.position.z, car === vehicle || car === ride?.car, car);
     sound.play('doorOpen', car, { gain: 0.5 });
   },
@@ -515,10 +518,28 @@ const patrols = new Patrols(traffic, world.zone.roads, {
   },
   hidden: (x, z) => unseen(x, z),
   open: roomToDrive,
-  landing: (goal) => (landing ??= new Landing(paths, world.zone.roads)).to(force.besieging(suspect)?.door?.out ?? goal),
+  landing: (goal) => (landing ??= new Landing(paths, kerbs(world.zone.roads))).to(force.besieging(suspect)?.door?.out ?? goal),
+  roads: carsReach,
   blocked: () => notify('Han cortado la calle más adelante.', 3000),
   away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 130,
 });
+/** ¿Hay calzada cerca? En la Plaza Mayor y en la ciudad vieja no la hay. */
+function carsReach(at: Vec2): boolean {
+  return linksNear(world.zone.roads, at, 85).some((i) => {
+    if (world.zone.roads.links[i]!.bus) return false;
+    const [a, b] = laneEnds(world.zone.roads, i);
+    return Math.min(Math.hypot(a.x - at.x, a.z - at.z), Math.hypot(b.x - at.x, b.z - at.z)) < 85;
+  });
+}
+let footEntry: Landing | null = null;
+/** Por dónde llegan los agentes a pie: un sitio cercano que no se vea y con camino. */
+function footWay(at: Vec2): Vec2 | null {
+  footEntry ??= new Landing(paths, hiddenCorners((x, z) => unseen(x, z) && !world.contains(x, z) && !paths.blocked({ x, z })));
+  const spot = footEntry.to(at);
+  if (!spot) return null;
+  footEntry.forget();
+  return unseen(spot.x, spot.z) ? spot : null;
+}
 /** ¿Pasa un coche en línea recta de un punto a otro? Solo cuentan los muros. */
 function roomToDrive(a: Vec2, b: Vec2): boolean {
   const far = Math.hypot(b.x - a.x, b.z - a.z);
@@ -752,6 +773,7 @@ if (zebras?.length) {
   });
 }
 const npcView = new NpcView(mats, world);
+npcView.cars = () => fleet;
 const shopLife = new ShopLife(mats);
 scene.add(npcView.root);
 /** Alijos ya cogidos, con el arma que tenían. */
@@ -915,6 +937,39 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
   }
   return best;
 }
+/** Todos los que van dentro de un vehículo. */
+const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
+const seatHead = new THREE.Vector3();
+const seatChest = new THREE.Vector3();
+/** Cabeza y pecho de quien va sentado, donde se le ve. */
+function seatedAt(a: NpcAgent): boolean {
+  if (!npcView.headOf(a.id, seatHead)) return false;
+  seatChest.copy(seatHead).setY(seatHead.y - 0.42);
+  return true;
+}
+
+/** A quién de los de dentro toca un rayo, y a qué distancia. */
+function insiderOn(car: Vehicle, ray: THREE.Ray, slack = 1): { agent: NpcAgent; part: BodyPart; away: number } | null {
+  let best: { agent: NpcAgent; part: BodyPart; away: number } | null = null;
+  for (const agent of insiders(car)) {
+    if (!seatedAt(agent)) continue;
+    const head = ray.distanceSqToPoint(seatHead) < (0.17 * slack) ** 2;
+    if (!head && ray.distanceSqToSegment(seatChest, seatHead, onRay, onBody) > (0.24 * slack) ** 2) continue;
+    const away = seatHead.distanceTo(ray.origin);
+    if (!best || away < best.away) best = { agent, part: head ? 'head' : 'torso', away };
+  }
+  return best;
+}
+
+/** Quien va en ese coche bajo el cursor, si se le ve por un cristal. */
+let aimedSeat: ReturnType<typeof insiderOn> = null;
+function seatUnder(car: Vehicle): typeof aimedSeat {
+  const seen = insiderOn(car, raycaster.ray, 1.15);
+  if (!seen) return null;
+  const hidden = raycaster.intersectObjects(bulletTargets(car.root, []), false).some((h) => h.distance < seen.away - 0.2 && !isGlass(h.object as THREE.Mesh));
+  return hidden ? null : seen;
+}
+
 const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, left: false, right: false, middle: false };
 
 const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin);
@@ -922,6 +977,7 @@ const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin)
 /** Dirección (XZ) desde el jugador hasta el punto del plano de puntería bajo el cursor. */
 function aimDirection(): { dx: number; dz: number } {
   aimedBody = null;
+  aimedSeat = null;
   if (is3d()) {
     // La mira está en el centro: se apunta a un punto lejano bajo ella, desde el personaje.
     const reach = view.distance + 12;
@@ -936,14 +992,20 @@ function aimDirection(): { dx: number; dz: number } {
   // Sobre el coche se apunta a la chapa, la luna o la rueda que hay bajo el cursor.
   aimedCar = null;
   if (arsenal.equippedId !== null && !vehicle.occupied) {
+    let over: Vehicle | null = null;
     for (const car of fleet) {
       const at = car.pick(raycaster.ray);
-      if (at && (!aimedCar || at.distanceTo(raycaster.ray.origin) < aimedCar.distanceTo(raycaster.ray.origin))) aimedCar = at;
+      if (!at || (aimedCar && at.distanceTo(raycaster.ray.origin) >= aimedCar.distanceTo(raycaster.ray.origin))) continue;
+      aimedCar = at;
+      over = car;
     }
+    // A quien se ve por un cristal se le apunta a él, no a la luna.
+    aimedSeat = over && seatUnder(over);
+    if (aimedSeat && seatedAt(aimedSeat.agent)) aimedCar!.copy(seatHead).setY(seatHead.y - (aimedSeat.part === 'head' ? 0 : 0.2));
   }
   aimedBody = arsenal.equippedId !== null && !vehicle.occupied ? bodyUnder(raycaster.ray) : null;
   if (aimedBody && aimedCar && onCar(aimedCar) < onCar(aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z))) aimedBody = null;
-  if (aimedBody) aimedCar = null;
+  if (aimedBody) aimedCar = aimedSeat = null;
   const hit = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
   if (hit) {
     const dx = hit.x - player.position.x;
@@ -994,8 +1056,8 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
     x: is3d() ? window.innerWidth / 2 : mouse.x,
     y: is3d() ? window.innerHeight / 2 : mouse.y,
     radius,
-    chance: line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
-    part: gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
+    chance: aimedSeat && gun && cursor <= reach ? hitChance(spread, cursor, aimedSeat.part === 'head' ? HEAD_R : undefined) : line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
+    part: gun && aimedSeat?.part === 'head' ? 'Cabeza' : gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
     blocked: gun !== null && line.hitWall && !aimedCar && !is3d() && line.distance < cursor - 0.4,
     far: !is3d() && cursor > reach + 0.4,
     reload: reloading,
@@ -1022,6 +1084,9 @@ const hitNormal = new THREE.Vector3();
 const bulletRay = new THREE.Raycaster();
 const PLAIN = new THREE.Color(0xb8ab94);
 
+/** Luna de un vehículo: en los coches lo dice la pieza y en los autobuses, el material. */
+const isGlass = (mesh: THREE.Mesh): boolean => mesh.name.startsWith('Glass') || (mesh.material as THREE.Material).name === 'Glass';
+
 /** Mallas a la vista que pueden recibir una bala; las hojas no la paran. */
 function bulletTargets(node: THREE.Object3D, out: THREE.Mesh[]): THREE.Mesh[] {
   if (!node.visible) return out;
@@ -1041,20 +1106,25 @@ function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
 }
 
 /** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
-function shootCar(car: Vehicle, damage: number): boolean {
+/** Alcanzados dentro de un coche por el último disparo. */
+const struckInside = new Map<NpcAgent, Vehicle>();
+function shootCar(car: Vehicle, damage: number, mine = false): boolean {
   const wear = wearOf(car);
   bulletRay.set(muzzleAt, shotDir);
   bulletRay.near = 0;
   bulletRay.far = 45;
   let touched = false;
+  let stopped = false;
+  const inside = mine ? insiderOn(car, bulletRay.ray) : null;
   for (const hit of bulletRay.intersectObjects(bulletTargets(car.root, []), false)) {
     if (!hit.face) continue;
+    if (inside && hit.distance > inside.away) break;
     const mesh = hit.object as THREE.Mesh;
     hitNormal.copy(hit.face.normal).transformDirection(mesh.matrixWorld);
     if (hitNormal.dot(shotDir) > 0) hitNormal.negate();
     if (!touched) shotEnd.copy(hit.point);
     touched = true;
-    const glass = mesh.name.startsWith('Glass');
+    const glass = isGlass(mesh);
     const lamp = mesh.name.startsWith('Lamp');
     const tyre = car.tyreOf(mesh);
     const local = car.root.worldToLocal(hit.point.clone());
@@ -1067,7 +1137,15 @@ function shootCar(car: Vehicle, damage: number): boolean {
     car.shot(tyre >= 0 ? 'tyre' : glass ? 'glass' : lamp ? 'lamp' : 'body', local.z, damage, tyre);
     if (glass) continue;
     if (tyre < 0 && !lamp) wear?.hole(hit.point, hitNormal);
+    stopped = true;
     break;
+  }
+  if (inside && !stopped && npcs.damageAgent(inside.agent, damage * PART_HARM[inside.part], shotDir.x, shotDir.z, inside.part)) {
+    shotEnd.copy(shotDir).multiplyScalar(inside.away).add(muzzleAt);
+    fx.blood(shotEnd, shotDir.x, shotDir.z, 0.5);
+    sound.play('hitBody', shotEnd, { gain: 0.5, reach: 7 });
+    struckInside.set(inside.agent, car);
+    touched = true;
   }
   return touched;
 }
@@ -1231,6 +1309,27 @@ function spill(bike: Bike, dx: number, dz: number, speed: number): void {
 /** Segundos hasta que volver a tirotear un coche patrulla cuenta como otro delito. */
 let sinceCopCar = 0;
 
+const UPWARD = new THREE.Vector3(0, 1, 0);
+
+/** Cristales de ventanas y escaparates que atraviesa la bala: saltan esquirlas. */
+function crossPanes(pellet: ShotOutcome['pellets'][number] | undefined): void {
+  if (!pellet || pellet.endY === undefined) return;
+  const [x, z] = [pellet.endX - pellet.dx * pellet.distance, pellet.endZ - pellet.dz * pellet.distance];
+  let within = false;
+  for (let d = 0.2; d < pellet.distance; d += 0.12) {
+    const y = muzzleAt.y + ((pellet.endY - muzzleAt.y) * d) / pellet.distance;
+    const now = world.paneAt(x + pellet.dx * d, z + pellet.dz * d, player.floor, y);
+    if (now && !within) {
+      const at = new THREE.Vector3(x + pellet.dx * d, y, z + pellet.dz * d);
+      const back = new THREE.Vector3(-pellet.dx, 0, -pellet.dz);
+      fx.impact(at, back, 'glass', PLAIN, null);
+      fx.shatter(at, back, 14);
+      sound.play('hitGlass', at, { gain: 0.7 });
+    }
+    within = now;
+  }
+}
+
 /** Balas, impactos y sangre de un disparo ya resuelto. */
 function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null = null): void {
   const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, []) : [];
@@ -1240,6 +1339,7 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
     heard += 1;
     if (heard <= 3) sound.play(name, shotEnd, { gain: 0.5, delay: 0.02 * heard, reach: 7 });
   };
+  crossPanes(outcome.pellets[0]);
   for (const pellet of outcome.pellets) {
     const ground = floorUnder(pellet.endX, pellet.endZ, player.position.y + 1);
     shotEnd.set(pellet.endX, pellet.endY === undefined || pellet.hitAgent ? (pellet.endY !== undefined && pellet.part !== 'torso' ? pellet.endY : ground + 1.2) : Math.max(ground + 0.05, pellet.endY), pellet.endZ);
@@ -1254,7 +1354,9 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       // Hacia la altura a la que se apuntaba, con la dispersión del disparo.
       const reach = carAt ? Math.hypot(carAt.x - muzzleAt.x, carAt.z - muzzleAt.z) : pellet.distance;
       shotDir.set(pellet.dx * reach, (carAt?.y ?? shotEnd.y - 0.35) - muzzleAt.y, pellet.dz * reach).normalize();
-      if (shootCar(struckCar, damage)) {
+      // De la boca del arma, que no está en el centro del cuerpo, al punto señalado.
+      if (carAt) shotDir.subVectors(carAt, muzzleAt).normalize().applyAxisAngle(UPWARD, -pellet.angle);
+      if (shootCar(struckCar, damage, damage > 0)) {
         // Solo los disparos del jugador hacen daño aquí.
         if (damage > 0) careOf(struckCar).shot = true;
         if (damage > 0 && displays.includes(struckCar)) commit('vandalism', struckCar.x, struckCar.z, 16, true);
@@ -1379,13 +1481,13 @@ function takePickup(spawn: PickupSpawn): void {
 
 // ------------------------------------------------------------ testigos y delito
 
-/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa; un murete, no. */
-function clearView(viewer: NpcAgent, x: number, z: number): boolean {
+/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa, salvo con `past`; un murete, no. */
+function clearView(viewer: NpcAgent, x: number, z: number, past = false): boolean {
   const dx = x - viewer.x;
   const dz = z - viewer.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
-  return firstWallDistance(viewer.seat ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
+  return firstWallDistance(viewer.seat || past ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
 }
 
 /** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
@@ -1683,6 +1785,20 @@ function commit(kind: CrimeKind, x: number, z: number, radius: number, heard = f
     crime.report(kind, officers.length, x, z, performance.now() / 1000);
     raise(player.position);
   } else if (crowd.witness(kind, x, z, radius, heard) > 0) deed = guise();
+  // Un tiro se oye desde las casas aunque la calle esté vacía.
+  else if (kind === 'gunfire' && !overheard && crime.wantedLevel === 0 && carsReach({ x, z })) overheard = { x, z, left: 7 };
+}
+
+/** Disparos que solo han oído los vecinos desde casa, y lo que tardan en llamar. */
+let overheard: { x: number; z: number; left: number } | null = null;
+function updateOverheard(dt: number): void {
+  if (!overheard || (overheard.left -= dt) > 0) return;
+  const { x, z } = overheard;
+  overheard = null;
+  if (crime.wantedLevel > 0) return;
+  crime.report('gunfire', 1, x, z, performance.now() / 1000);
+  raise({ x, z });
+  notify('Un vecino ha oído los disparos y ha llamado a la policía.', 3600);
 }
 
 /** Cómo iba el jugador la última vez que alguien lo vio hacer algo. */
@@ -1739,8 +1855,8 @@ function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
 const upstairs = new Upstairs(paths, storeysAt);
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
-  // Desde dentro del coche, el propio coche no tapa.
-  sees: (from, to) => clearView(from, to.x, to.z),
+  // Desde dentro del coche, el propio coche no tapa; y un coche no se esconde detrás de otro.
+  sees: (from, to) => clearView(from, to.x, to.z, to.inCar),
   open(a, b) {
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const dist = Math.hypot(dx, dz);
@@ -1756,7 +1872,9 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   aboard: () => patrols.aboard,
   ride: (officer) => patrols.ride(officer),
   embark: (officer) => patrols.embark(officer),
-  motorised: () => patrols.units.length > 0 && trafficOn,
+  motorised: () => patrols.units.length > 0 && trafficOn && carsReach(suspect),
+  entry: footWay,
+  hidden: (x, z) => unseen(x, z),
   shoot: policeShot,
   quarry: () => crowd.fugitive,
   collar(officer) {
@@ -1823,7 +1941,7 @@ function policeShot(officer: NpcAgent): boolean {
   const rz = Math.cos(angle);
   const range = 20;
   const height = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : CHEST_M), dist);
-  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height);
+  const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height, true);
   const body = rayCircleT(officer.x, officer.z, rx, rz, player.position.x, player.position.z, vehicle.occupied ? 1 : 0.27);
   const hit = body !== null && body < wall;
   const reach = hit ? body : wall;
@@ -1928,7 +2046,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark).toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark).toFixed(2);
 }
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
@@ -1943,6 +2061,7 @@ function freshStart(): void {
   }
   crime.clear();
   hunt.clear();
+  overheard = null;
   handsUp = false;
   illegalSeenTimer = 0;
   health = MAX_HEALTH;
@@ -1994,6 +2113,35 @@ function kerbside(at: Vec2): Vec2 {
     if (nearestOnRoad(world.zone.roads, spot).off > 4 && !noRoom(spot.x, spot.z) && !world.contains(spot.x, spot.z)) return spot;
   }
   return at;
+}
+
+/** Viaje comprado en el móvil: se funde a negro y se vuelve al mismo sitio, días después. */
+let away: { t: number; back: string; name: string } | null = null;
+let awayDark = 0;
+function goAway(trip: Trip, nights: number, euros: number): string | null {
+  if (crime.wantedLevel > 0) return 'Con la policía detrás no te dejan subir.';
+  if (story.label) return 'Tienes un encargo a medias.';
+  if (vehicle.occupied || ride || myBus || cab || creative.flying || player.floor > 0 || world.contains(player.position.x, player.position.z)) return 'Sal a la calle, a pie, y te recogen.';
+  if (away || custody || downFor >= 0 || player.fallen) return 'Ahora mismo no.';
+  if (!pay(euros, `Viaje a ${trip.name}`)) return 'No te llega. Prueba de pie.';
+  phone.close();
+  away = { t: 0, back: trip.back, name: `${trip.name}, ${nights === 1 ? 'una noche' : `${nights} noches`}` };
+  return null;
+}
+function updateAway(dt: number): void {
+  if (!away) return;
+  const before = away.t;
+  away.t += dt;
+  awayDark = away.t < 2.4 ? Math.min(1, away.t / 0.8) : Math.max(0, 1 - (away.t - 2.4) / 0.9);
+  if (before < 1 && away.t >= 1) {
+    health = MAX_HEALTH;
+    hunt.clear();
+    cycle.hour = 11;
+    cycle.update(0);
+    shade.refresh();
+    notify(`${away.name}. ${away.back}`, 6500);
+  }
+  if (awayDark === 0 && away.t > 2.4) away = null;
 }
 
 function updateCustody(dt: number): void {
@@ -2097,7 +2245,7 @@ function runOver(hits: readonly Struck<NpcAgent>[]): void {
     if (impact <= NUDGE) {
       // A paso de persona solo lo aparta.
       const len = Math.hypot(vx, vz) || 1;
-      npcs.shove(who, (vx / len) * 0.06, (vz / len) * 0.06, world);
+      npcs.jostle(who, vx / len, vz / len, impact);
       continue;
     }
     const len = Math.hypot(vx, vz) || 1;
@@ -2146,7 +2294,7 @@ function struckByTraffic(hits: readonly Struck<NpcAgent | PlayerBody>[], car: Ve
     }
     const a = who as NpcAgent;
     if (impact <= NUDGE) {
-      npcs.shove(a, dx * 0.06, dz * 0.06, world);
+      npcs.jostle(a, dx, dz, impact);
       continue;
     }
     a.accident = true;
@@ -2956,6 +3104,8 @@ let woken: NpcAgent | null = null;
 let dweller: NpcAgent | null = null;
 const visited = new Map<Building, number>();
 const homeNow = (house: Building): boolean => {
+  // En el piso de encima del portal solo se nota gente cuando duerme.
+  if (house.def.portal && !abed()) return false;
   const at = visited.get(house);
   return (at === undefined || played() - at > REFILL_S) && someoneHome(house.def.id, Math.floor(played() / REFILL_S), cycle.hour);
 };
@@ -3160,6 +3310,13 @@ function tryAttack(held = false): void {
     hits += 1;
     if (!victim || agent.role === 'police') victim = agent;
   }
+  for (const [agent, car] of struckInside) {
+    hits += 1;
+    if (!victim || agent.role === 'police') victim = agent;
+    if (car instanceof Bus) buses.shotAt(car);
+    else if (car instanceof Bike) spill(car, dirX, dirZ, 3);
+  }
+  struckInside.clear();
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   commit('gunfire', px, pz, 22, true);
   if (hits > 0) reportAssault(victim, px, pz);
@@ -3537,24 +3694,6 @@ function updateCab(dt: number): void {
   }
 }
 
-/** Comida que llega al rato, estés donde estés. */
-function mealOffer(good: Good): Offer {
-  const { blocked: _blocked, ...offer } = goodOffer(good);
-  return {
-    ...offer, verb: 'Pedir', text: `${good.text} En la mano en un cuarto de minuto.`,
-    ...(wallet.canAfford(good.price) ? {} : { blocked: 'No te llega' }),
-    run() {
-      wallet.spend(good.price);
-      errands.after(14, () => {
-        if (downFor >= 0) return;
-        health = Math.min(MAX_HEALTH, health + good.heal);
-        apps.receive('Ñam a domicilio', `${good.name}: entregado. Que aproveche.`);
-      });
-      return 'Pedido hecho. Va para allá.';
-    },
-  };
-}
-
 const LUXURY = 44_000;
 const carShelf = (title: string, fits: (s: CarOnSale) => boolean): ShopTab => {
   const [tab] = dealerTabs({ sales: CARS_ON_SALE.filter(fits), own: () => ownCars, full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar, takeBack() {} }, wallet);
@@ -3602,12 +3741,9 @@ const apps = new PhoneApps({
   bring: bringOwn,
   shops: {
     cars: [carShelf('Coches', (s) => !isBike(s.kind) && s.price < LUXURY), carShelf('Lujo', (s) => !isBike(s.kind) && s.price >= LUXURY), carShelf('Motos', (s) => isBike(s.kind))],
-    arms: [{ title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }],
-    clothes: clothesTabs(closet, wallet),
-    food: [{ title: 'Carta', empty: '', offers: () => [...GOODS_ON_SALE.bar, ...GOODS_ON_SALE.store].filter((g) => !g.treat).map(mealOffer) }],
     used: [usedCars],
   },
-  undress: () => closet.show(closet.outfit),
+  pay, travel: goAway,
   concept: (text) => { wallet.concept = text; },
   find: (text) => cityMap.find(text), places: () => cityMap.places,
   target: () => mapScreen.goal,
@@ -3675,7 +3811,7 @@ const phone = new Phone(apps.home, {
 });
 apps.phone = phone;
 ui.insertBefore(phone.root, wheel.root);
-errands.after(7, () => apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, tiendas, mapa, banco y lo que haga falta.`));
+errands.after(7, () => apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, coches, mapa, banco e internet. Lo demás se compra en su tienda.`));
 
 let numbersIn = 0;
 function updatePhone(dt: number, able: boolean): void {
@@ -4049,12 +4185,13 @@ function step(dt: number, now: number): void {
   const able = downFor < 0;
   updatePhone(dt, able);
   updateCustody(dt);
+  updateAway(dt);
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
   const aiming = onFoot && able && !ride && !player.tied && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   steady = steadied(steady, dt, aiming, suspect.speed);
-  const input = drive ?? (cabDark > 0 || custody ? { x: 0, z: 0, run: false } : {
+  const input = drive ?? (cabDark > 0 || custody || away ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
@@ -4091,7 +4228,7 @@ function step(dt: number, now: number): void {
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
-  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen);
+  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);
   spikes.update(patrols.strips, vehicle.occupied ? vehicle : null, (wheel) => {
     vehicle.shot('tyre', 0, 0, wheel);
     sound.play('hitGlass', vehicle, { gain: 0.6 });
@@ -4139,7 +4276,7 @@ function step(dt: number, now: number): void {
   suspect.inCar = vehicle.occupied || myBus !== null;
   suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : myBus ? myBus.speed : player.pace;
   suspect.armed = onFoot && arsenal.equippedId !== null;
-  suspect.alive = able && !custody;
+  suspect.alive = able && !custody && !away;
   suspect.down = player.fallen;
   suspect.yields = handsUp;
   // De noche se ve menos, y a quien va cambiado hay que tenerlo delante.
@@ -4222,11 +4359,12 @@ function step(dt: number, now: number): void {
     return [(headAt.x * 0.5 + 0.5) * window.innerWidth, (0.5 - headAt.y * 0.5) * window.innerHeight];
   });
   // Mientras te ven no se olvidan de ti.
-  if (hunt.update(dt, crime.wantedLevel, watch.seen, player.position, guise())) {
+  if (hunt.update(dt, crime.wantedLevel, watch.seen, player.position, guise(), !force.arrived)) {
     crime.heat = 0;
     notify(hunt.warrant > 0 ? 'Los has perdido, pero queda una orden de busca: cámbiate de ropa.' : 'Los has perdido.', 3600);
   }
   checkWarrant(dt);
+  updateOverheard(dt);
 
   const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz);
   sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);
@@ -4457,6 +4595,8 @@ interface CtaApi {
   traffic(on: boolean): void;
   /** Coloca el coche parado; rumbo en grados. */
   park(x: number, z: number, headingDeg: number): void;
+  /** ¿Es calzada fuera de un paso? Para contar a quien cruza por donde no toca. */
+  jaywalk(x: number, z: number): boolean;
   /** Lleva a otro sitio el coche en el que va el jugador, con él dentro. */
   ferry(x: number, z: number, headingDeg: number): void;
   readonly story: Story;
@@ -4637,6 +4777,7 @@ const api: CtaApi = {
     vehicle.heading = THREE.MathUtils.degToRad(headingDeg);
     vehicle.settle(world);
   },
+  jaywalk: (x, z) => paths.toll?.(x, z) ?? false,
   ferry(x, z, headingDeg) {
     if (!vehicle.occupied) return;
     Object.assign(vehicle, { x, z, heading: THREE.MathUtils.degToRad(headingDeg), speed: 0 });

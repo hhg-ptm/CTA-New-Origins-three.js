@@ -10,6 +10,10 @@ describe('modo creativo', () => {
     expect(c.on).toBe(true);
   });
 
+  it('la policía sigue haciendo su trabajo mientras no se pida otra cosa', () => {
+    expect(new Creative().calm).toBe(false);
+  });
+
   it('se recuerda hasta que se sale', () => {
     const data = new Map<string, string>();
     const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };

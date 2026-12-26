@@ -22,6 +22,8 @@ const CELL = 0.5;
 const RADIUS = 0.27;
 const MAX_CLIMB = 0.42;
 const MAX_VISITS = 12000;
+/** Para dar con el paso de peatones: con menos se rinde y cruza por donde está. */
+const CIVIC_VISITS = 40000;
 /** Para quien no se rinde, como la policía: rodeos de varias manzanas. */
 const FAR_VISITS = 60000;
 /** Un camino así de largo cuesta de buscar: se repite con más calma. */
@@ -30,6 +32,8 @@ const LONG_STEPS = 40;
 const PULL = 1.3;
 /** Lo que cuesta cada metro de calzada frente a uno de acera. */
 const TOLL = 7;
+/** Celdas de calzada que se perdonan: el roce con un bordillo no es cruzar por medio. */
+const GRACE = 3;
 /** Celdas alrededor de la meta que se miran para saber si está encerrada. */
 const POCKET = 700;
 
@@ -386,17 +390,32 @@ export class PathGrid {
     return charge[i] === 2;
   }
 
-  /** ¿Se va en línea recta sin cruzar la calzada por donde no toca? Si ya está en ella, qué más da. */
+  /** ¿Se va en línea recta sin cruzar la calzada por donde no toca? Si ya está en ella, vale con que salga enseguida. */
   proper(a: Vec2, b: Vec2): boolean {
     if (!this.toll) return true;
     const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.5);
+    let leaving = true;
     for (let i = 0; i <= steps; i += 1) {
       const cx = Math.floor((a.x + ((b.x - a.x) * i) / Math.max(1, steps) - this.bounds.x0) / CELL);
       const cz = Math.floor((a.z + ((b.z - a.z) * i) / Math.max(1, steps) - this.bounds.z0) / CELL);
       if (cx < 0 || cz < 0 || cx >= this.cols || cz >= this.rows) continue;
-      if (this.tolled(cz * this.cols + cx)) return i === 0;
+      if (!this.tolled(cz * this.cols + cx)) leaving = false;
+      else if (!leaving || i > GRACE) return false;
     }
     return true;
+  }
+
+  /** Celdas de calzada fuera de un paso que pisa un camino, sin contar las de salida si ya estaba en ella. */
+  trespass(path: readonly Vec2[]): number {
+    if (!this.toll) return 0;
+    let count = 0;
+    let out = false;
+    path.forEach((p, i) => {
+      const cell = this.near(p);
+      if (cell < 0 || !this.tolled(cell)) out = true;
+      else if (out || i > GRACE * 3) count += 1;
+    });
+    return count;
   }
 
   /** ¿Hay aire entre dos personas, sin pilar ni muro que cruce sus manos? */
@@ -470,7 +489,7 @@ export class PathGrid {
       return back && [...back.reverse().slice(1), { x: this.x(goal), z: this.z(goal) }];
     }
     // Si el rodeo es demasiado largo, cruza por donde está.
-    return (civic && this.toll ? yield* this.search(start, goal, true, notes, MAX_VISITS) : null) ?? (yield* this.search(start, goal, false, notes, MAX_VISITS));
+    return (civic && this.toll ? yield* this.search(start, goal, true, notes, CIVIC_VISITS) : null) ?? (yield* this.search(start, goal, false, notes, MAX_VISITS));
   }
 
   private *search(start: number, goal: number, civic: boolean, notes: Notes, most: number): Generator<void, Vec2[] | null, void> {
@@ -575,6 +594,10 @@ export class Walker {
   lost = false;
   /** Sin prisa: cruza por los pasos de peatones. */
   civic = false;
+  /** Antes que cruzar por mitad de la calzada, renuncia a ir. */
+  wary = false;
+  /** Acaba de renunciar por eso. */
+  barred = false;
   /** Busca aunque el rodeo sea de varias manzanas. */
   far = false;
 
@@ -599,12 +622,19 @@ export class Walker {
     this.job = null;
   }
 
+  /** El camino, o ninguno si no le parece bien. */
+  private fit(grid: PathGrid, path: Vec2[] | null): Vec2[] {
+    if (!path) return [];
+    this.barred = this.civic && this.wary && grid.trespass(path) > GRACE;
+    return this.barred ? [] : path;
+  }
+
   /** Recoge el camino pedido, si ya está. Mientras se hacía ha seguido andando: se salta lo que queda atrás. */
-  private collect(from: Vec2): void {
+  private collect(grid: PathGrid, from: Vec2): void {
     const { job } = this;
     if (!job?.done) return;
     this.job = null;
-    const path = job.path ?? [];
+    const path = this.fit(grid, job.path);
     this.lost = path.length === 0;
     let nearest = 0;
     const off = (p: Vec2): number => Math.hypot(p.x - from.x, p.z - from.z);
@@ -633,7 +663,7 @@ export class Walker {
   /** Siguiente punto hacia el que caminar. `search` deja (o no) buscar camino ahora. */
   next(grid: PathGrid, from: Vec2, to: Vec2, dt: number, every = 0.8, search: () => boolean = () => true): Vec2 | null {
     this.wait -= dt;
-    this.collect(from);
+    this.collect(grid, from);
     if (this.job && Math.hypot(to.x - this.jobTo.x, to.z - this.jobTo.z) > 3) this.drop();
     // Esperar a que esté el camino no es engancharse.
     if (this.job && this.path.length === 0) this.hold();
@@ -667,12 +697,11 @@ export class Walker {
           // A otro sitio: el camino viejo ya no vale.
           if (!(moved <= 3)) this.path = [];
         } else {
-          const found = grid.find(from, to, this.civic, this.far);
-          this.lost = !found || found.length === 0;
-          this.path = found ?? [];
+          this.path = this.fit(grid, grid.find(from, to, this.civic, this.far));
+          this.lost = this.path.length === 0;
         }
       } else return this.path[0] ?? null;
-      this.wait = this.far && this.path.length > LONG_STEPS ? every * 5 : every;
+      this.wait = this.path.length > LONG_STEPS ? every * 5 : every;
       this.goalX = to.x;
       this.goalZ = to.z;
     }

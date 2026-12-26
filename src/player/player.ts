@@ -34,6 +34,10 @@ export interface MoveBasis {
 export interface CollisionWorld {
   /** Con `y`, solo cuenta lo que llega a esa cota: una bala pasa por encima de un muro bajo. */
   collide(x: number, z: number, radius: number, floor: number, y?: number): boolean;
+  /** Paredes y puertas cerradas, sin los coches: lo que no se atraviesa ni saliendo de un apuro. */
+  walls?(x: number, z: number, radius: number, floor: number): boolean;
+  /** Hay un cristal que una bala atraviesa. */
+  paneAt?(x: number, z: number, floor: number, y: number): boolean;
   stairHeightAt(x: number, z: number, y: number): number | null;
   contains(x: number, z: number): boolean;
   maxFloorAt(x: number, z: number): number;
@@ -459,10 +463,14 @@ export class Player {
       const s = f.slide;
       const px = this.position.x;
       const pz = this.position.z;
-      const nx = px + s.vx * dt;
-      const nz = pz + s.vz * dt;
-      if (!world.collide(nx, this.position.z, PLAYER.radius, this.floor)) this.position.x = nx;
-      if (!world.collide(this.position.x, nz, PLAYER.radius, this.floor)) this.position.z = nz;
+      // A trozos cortos, para no saltarse un muro delgado.
+      const parts = Math.max(1, Math.ceil((Math.hypot(s.vx, s.vz) * dt) / 0.12));
+      for (let i = 0; i < parts; i += 1) {
+        const nx = this.position.x + (s.vx * dt) / parts;
+        const nz = this.position.z + (s.vz * dt) / parts;
+        if (!world.collide(nx, this.position.z, PLAYER.radius, this.floor)) this.position.x = nx;
+        if (!world.collide(this.position.x, nz, PLAYER.radius, this.floor)) this.position.z = nz;
+      }
       const drag = Math.exp(-3 * dt);
       s.vx *= drag;
       s.vz *= drag;
@@ -491,7 +499,7 @@ export class Player {
         const held = f.slide !== undefined && Math.hypot(f.slide.vx, f.slide.vz) > 0.8;
         f.rag.update(dt, this.position.x, this.position.z, held, {
           ground: (x, z) => (this.floor > 0 ? this.position.y : world.groundAt(x, z)),
-          blocked: (x, z, y) => world.collide(x, z, 0.04, this.floor, y),
+          blocked: (x, z, y, thick) => world.collide(x, z, thick, this.floor, y),
         });
         this.jumpHeight = 0;
         this.showHands(0);

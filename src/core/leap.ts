@@ -105,3 +105,21 @@ export function surgeBones(surge: number): Bones {
   const b = -surge;
   return { TorsoPivot: [0.2 * b, 0, 0], HeadPivot: [-0.12 * b, 0, 0], LegLeft: [0.34 * b, 0, 0], KneeLeft: [-0.12 * b, 0, 0], FootLeft: [-0.16 * b, 0, 0], LegRight: [0.1 * b, 0, 0], KneeRight: [-0.4 * b, 0, 0], FootRight: [0.28 * b, 0, 0], ArmLeft: [0.2 * b, 0, 0.16 * b], ArmRight: [0.2 * b, 0, -0.16 * b] };
 }
+
+/** Lo que tarda en agacharse antes del brinco, lo que está en el aire y lo que tarda en frenar. */
+export const HOP = { crouch: 0.1, air: 0.42, land: 0.3, lift: 0.24, speed: 4.7 } as const;
+
+/** Brinco para quitarse de delante de un coche: agacharse, saltar y encajar la caída. `t` en segundos. */
+export function hopAt(t: number): { pace: number; lift: number; weight: number; bones: Bones; drop: number } {
+  const { crouch, air, land, lift } = HOP;
+  if (t < crouch) {
+    const k = t / crouch;
+    const { bones, drop } = landing(0.75);
+    return { pace: 0.35 * k, lift: 0, weight: k, bones, drop: drop * k };
+  }
+  const up = (t - crouch) / air;
+  if (up < 1) return { pace: 1, lift: 4 * lift * up * (1 - up), weight: 1, bones: airPose(4.4 * (1 - 2 * up)), drop: 0 };
+  const k = Math.min(1, (t - crouch - air) / land);
+  const { bones, drop } = landing(1 - k * 0.4);
+  return { pace: 0.55 * (1 - k), lift: 0, weight: 1 - k, bones, drop: drop * (1 - k) };
+}

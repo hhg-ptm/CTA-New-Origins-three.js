@@ -11,7 +11,8 @@ import { from } from '../core/level';
 import { Countenance, type Mood } from '../core/expression';
 import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
 import { fallPose, sleepPose } from '../core/fall';
-import { hipShift, Lying, Ragdoll } from '../core/ragdoll';
+import { hopAt } from '../core/leap';
+import { clearBody, clearHulk, hipShift, Lying, Ragdoll, type Hulk } from '../core/ragdoll';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
@@ -63,6 +64,7 @@ function attendant(id: number, tone: number, trade?: Trade): Look {
 const BONES = ['LegLeft', 'LegRight', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight', 'ArmLeft', 'ArmRight', 'ElbowLeft', 'ElbowRight', 'TorsoPivot', 'HeadPivot', 'Hips'] as const;
 const EULER = new THREE.Euler();
 const TURN = new THREE.Quaternion();
+const HOPPED = new THREE.Quaternion();
 const GOAL = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 const FRONT = new THREE.Vector3();
@@ -110,6 +112,8 @@ interface NpcVisual {
   fall: number;
   /** Cuerpo suelto mientras cae y, al levantarse, la postura de la que parte. */
   rag?: Ragdoll | undefined;
+  /** Golpe por el que ya se ha buscado sitio en el suelo. */
+  settled?: number | undefined;
   lying?: Lying | undefined;
   /** Postura de fondo y gesto encima, cada uno con su peso. */
   base: Layer;
@@ -397,9 +401,17 @@ export class NpcView {
     const { rag } = visual;
     if (rag && !rising) {
       if (!rag.resting) this.loose += 1;
+      const [hulks, others] = this.nearby(visual, agent);
       from(agent.y, () => rag.update(dt, agent.x, agent.z, agent.fling !== undefined, {
         ground: (x, z) => (this.ground?.groundAt(x, z) ?? 0) + agent.floor * FLOOR_M,
-        blocked: (x, z, y) => this.ground?.collide(x, z, 0.04, agent.floor, y) ?? false,
+        // Lejos de toda pared no hace falta mirarlas punto a punto.
+        ...(this.ground?.walls(agent.x, agent.z, 1.9, agent.floor) ? { blocked: (x: number, z: number, y: number, thick: number) => this.ground!.collide(x, z, thick, agent.floor, y) || this.ground!.doorBlocks(x, z, thick, agent.floor) } : {}),
+        ...(hulks.length + others.length > 0 ? { shove: (p: THREE.Vector3, thick: number) => {
+          let moved = false;
+          for (const hulk of hulks) moved = clearHulk(p, thick, hulk) || moved;
+          for (const other of others) moved = clearBody(p, thick, other) || moved;
+          return moved;
+        } } : {}),
       }));
       return;
     }
@@ -420,6 +432,7 @@ export class NpcView {
       const turn = Math.atan2(hit.dx * back, hit.dz * back) - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-9 * dt));
     }
+    if (!rising && visual.fall === 1) this.settle(visual, agent);
     const pose = fallPose(visual.fall, back, visual.pushX > 0 ? 1 : -1);
     if (!body) {
       root.rotation.x = pose.lean;
@@ -431,6 +444,33 @@ export class NpcView {
     for (const name of Object.keys(pose.bones) as BoneName[]) this.bone(visual, name, ...pose.bones[name]!);
     visual.lying?.blend(eased(THREE.MathUtils.clamp((visual.fall - 0.45) / 0.55, 0, 1)));
     if (visual.fall === 0) visual.lying = undefined;
+  }
+
+  /** Tumbado sin cuerpo suelto: se orienta para que ni la cabeza ni los pies queden dentro de una pared. */
+  private settle(visual: NpcVisual, agent: NpcAgent): void {
+    const { root } = visual;
+    const { ground } = this;
+    if (!ground) return;
+    const fits = (yaw: number): boolean => [-0.85, -0.45, 0.45, 0.85].every((d) => !ground.collide(agent.x + Math.sin(yaw) * d, agent.z + Math.cos(yaw) * d, 0.12, agent.floor));
+    if (visual.settled === agent.hit?.count) return;
+    visual.settled = agent.hit?.count;
+    const yaw = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.57].map((turn) => root.rotation.y + turn).find(fits);
+    if (yaw !== undefined) root.rotation.y = yaw;
+  }
+
+  /** Coches de la calle: los cuerpos que caen topan con ellos. */
+  cars: () => readonly Vehicle[] = () => [];
+
+  /** Coches parados y otros caídos con los que puede topar este cuerpo. */
+  private nearby(visual: NpcVisual, agent: NpcAgent): [Hulk[], THREE.Vector3[][]] {
+    if (agent.floor > 0) return [[], []];
+    const hulks = this.cars().filter((c) => Math.abs(c.speed) < 2 && Math.hypot(c.x - agent.x, c.z - agent.z) < c.bulk.nose + 1.8 && Math.abs(c.y - agent.y) < 1.5).map((c) => {
+      const { cabin, bike } = c.model;
+      return { x: c.x, y: c.y, z: c.z, heading: c.heading, nose: c.bulk.nose, half: c.bulk.half - 0.06, hood: bike ? 0.75 : Math.min(0.92, cabin.top), roof: bike ? 0.75 : cabin.top, back: cabin.back, front: cabin.front };
+    });
+    const others: THREE.Vector3[][] = [];
+    for (const other of this.visuals.values()) if (other !== visual && other.rag && Math.hypot(other.lastX - agent.x, other.lastZ - agent.z) < 2.4) others.push(other.rag.points);
+    return [hulks, others];
   }
 
   /** Cuerpos sueltos en este fotograma. */
@@ -494,6 +534,16 @@ export class NpcView {
     return true;
   }
 
+  /** Centro de la cabeza tal como se ve. */
+  headOf(id: number, out: THREE.Vector3): boolean {
+    const visual = this.visuals.get(id);
+    const head = visual?.bones.get('HeadPivot')?.node;
+    if (!head || !visual!.root.visible) return false;
+    head.updateWorldMatrix(true, false);
+    head.localToWorld(out.set(0, 0.12, 0));
+    return true;
+  }
+
   /** Al volante: mismas medidas que el jugador (`Player.sit`). */
   private drive(visual: NpcVisual, agent: NpcAgent, dt: number): void {
     const car = agent.seat!;
@@ -519,6 +569,10 @@ export class NpcView {
     for (const name of BONES) this.bone(visual, name, 0);
     this.bone(visual, 'TorsoPivot', 0.12);
     this.bone(visual, 'HeadPivot', -0.1, agent.mate ? 0 : car.steerAngle * 0.6);
+    if (!agent.alive) {
+      this.slump(visual);
+      return;
+    }
     for (const side of ['Left', 'Right'] as const) {
       const s = side === 'Left' ? 1 : -1;
       const turn = agent.mate ? 0 : s * car.steerAngle * 0.3;
@@ -527,6 +581,18 @@ export class NpcView {
       this.bone(visual, `Foot${side}`, -0.75);
       this.bone(visual, `Arm${side}`, 1.12 - turn, 0, s * -0.12);
       this.bone(visual, `Elbow${side}`, 0.63 + Math.abs(turn) * 0.3);
+    }
+  }
+
+  /** Muerto en su asiento: vencido hacia delante, con los brazos caídos. */
+  private slump(visual: NpcVisual): void {
+    this.bone(visual, 'TorsoPivot', 0.5, 0, 0.12);
+    this.bone(visual, 'HeadPivot', 0.6, 0.15, 0.1);
+    for (const side of ['Left', 'Right'] as const) {
+      this.bone(visual, `Leg${side}`, 1.72);
+      this.bone(visual, `Knee${side}`, -0.9);
+      this.bone(visual, `Arm${side}`, 0.35);
+      this.bone(visual, `Elbow${side}`, 0.2);
     }
   }
 
@@ -554,6 +620,15 @@ export class NpcView {
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);
       visual.body.position.set(0, -pose.drop * visual.body.scale.y, 0);
+    }
+    if (!agent.alive) {
+      if (at.sit) this.slump(visual);
+      else if (visual.body) {
+        // Le alcanzó de pie: queda tendido en el pasillo.
+        visual.body.rotation.set(-Math.PI / 2, Math.PI, 0, 'YXZ');
+        visual.body.position.set(0, 0.14, 0.85);
+      }
+      return;
     }
     agent.base = at.sit ? 'sit' : undefined;
     this.gestures(visual, agent, dt);
@@ -611,7 +686,7 @@ export class NpcView {
     if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
-  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'stepsAt' | 'groundAt' | 'collide'>) {
+  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'stepsAt' | 'groundAt' | 'collide' | 'walls' | 'doorBlocks'>) {
     this.mats = mats;
     this.root.name = 'npcs';
   }
@@ -760,9 +835,9 @@ export class NpcView {
       const going = dist > 1e-4;
       if (going || agent.face !== undefined) {
         const heading = (agent.face ?? Math.atan2(dx, dz)) - visual.root.rotation.y;
-        visual.root.rotation.y += Math.atan2(Math.sin(heading), Math.cos(heading)) * (1 - Math.exp(-(agent.led ? 6 : 9) * dt));
+        visual.root.rotation.y += Math.atan2(Math.sin(heading), Math.cos(heading)) * (1 - Math.exp(-(agent.evade ? 15 : agent.led ? 6 : 9) * dt));
       }
-      if (going) {
+      if (going && agent.evade?.how !== 'hop') {
         // Fase según la distancia recorrida, para que no patinen.
         visual.run = approach(visual.run, visual.speed > 2.6 ? 1 : 0, 6, dt);
         const steps = footfalls(visual.phase);
@@ -779,7 +854,18 @@ export class NpcView {
       this.gestures(visual, agent, dt);
       this.unpack(visual, agent, agent.unload ? 'floor' : null, dt);
       this.holdGun(visual, agent, dt);
+      if (agent.evade?.how === 'hop') this.hop(visual, agent.evade.t);
     }
+  }
+
+  /** El brinco con el que se quita de delante de un coche, por encima de cualquier otra postura. */
+  private hop(visual: NpcVisual, t: number): void {
+    const { weight, bones, drop } = hopAt(t);
+    for (const name of Object.keys(bones) as BoneName[]) {
+      const bone = visual.bones.get(name);
+      if (bone) bone.node.quaternion.slerp(HOPPED.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...bones[name]!))), weight);
+    }
+    if (visual.body) visual.body.position.y -= drop * visual.body.scale.y;
   }
 
   /** Fuera de cuadro: solo se lleva la cuenta, para que al volver no dé un salto. */

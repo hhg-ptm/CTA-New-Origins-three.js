@@ -20,6 +20,8 @@ const RADIUS_MOST = 170;
 const OUTSIDE = 2.6;
 /** Con otra ropa o en otro coche, también. */
 const UNKNOWN = 1.6;
+/** Mientras los que acuden no han llegado, el tiempo apenas corre: nadie abandona una búsqueda sin empezarla. */
+const COMING = 0.25;
 /** Lo que dura una orden de busca tras escapar de algo grave. */
 const WARRANT_S = 240;
 
@@ -61,7 +63,7 @@ export class Manhunt {
   }
 
   /** Avanza la búsqueda; `true` cuando desisten. */
-  update(dt: number, level: number, seen: boolean, at: Vec2, guise: Guise): boolean {
+  update(dt: number, level: number, seen: boolean, at: Vec2, guise: Guise, coming = false): boolean {
     this.warrant = Math.max(0, this.warrant - dt);
     this.seen = level > 0 && seen;
     if (level <= 0) {
@@ -79,7 +81,7 @@ export class Manhunt {
     const zone = this.zone!;
     zone.r = Math.min(RADIUS_MOST, Math.max(zone.r, RADIUS_M[level]!) + SPREAD * dt);
     const out = Math.hypot(at.x - zone.x, at.z - zone.z) > zone.r;
-    this.left -= (dt / SEARCH_S[level]!) * (out ? OUTSIDE : 1) * (this.recognised(guise) ? 1 : UNKNOWN);
+    this.left -= (dt / SEARCH_S[level]!) * (out ? OUTSIDE : coming ? COMING : 1) * (this.recognised(guise) ? 1 : UNKNOWN);
     if (this.left > 0) return false;
     if (level >= 3) this.warrant = WARRANT_S;
     this.zone = null;

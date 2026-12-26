@@ -1,4 +1,4 @@
-# Estado — 2026-12-25
+# Estado — 2026-12-26
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -194,7 +194,12 @@ ortográfica) ya no existe.
   corrientes, colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
 - Hechos con fotos delante, simplificados: Ayuntamiento, Bujaco, ermita de la Paz, letras de la Plaza Mayor, Gran Teatro, Arco de la Estrella,
   Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
-  está suelto en la plaza; en la realidad va en una hornacina. Genio, Leoncia y Nazareno siguen sin contrastar.
+  va en su hornacina del muro. Genio, Leoncia y Nazareno siguen sin contrastar.
+- San Francisco Javier (`src/world/zones/caceres-compania.ts` y `compania` en `monuments.ts`), con fotos libres delante: torres encaladas con
+  esquinas de sillar, portada de dos cuerpos, frontón con cruz, terraza y escalera doble por la que se sube. La planta es la de OpenStreetMap.
+  **Aproximado:** el relieve alisa el desnivel y cada tramo tiene menos peldaños que los 24 reales; la portada va sin su talla fina.
+- En los tejados a dos aguas el alero sube con el hastial, y en las casas viejas no se abren ventanas por debajo del tejado del vecino.
+- Dos quioscos, en el parque Gloria Fuertes y en la avenida de España. **Inventado:** su aspecto.
 - Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
 
 ### Calles gastadas
@@ -429,6 +434,12 @@ ortográfica) ya no existe.
   boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
 - Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (daño × 2,6, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
   45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
+- Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
+  un coche.
+- Ante un coche que ya no puede parar, la gente corre hacia el lado libre o, si no le da tiempo, da un brinco (`evade` en `src/game/npc.ts`);
+  alguno acaba rodando por el suelo. Quien está sentado no se aparta, y si el coche choca con su banco sale despedido. A paso de persona, el coche les hace dar unos pasos.
+- Las balas atraviesan ventanas, escaparates y lunas de coches y autobuses, y dan a quien va sentado. Con el conductor muerto el vehículo frena y
+  los demás lo rodean; en un autobús, los pasajeros huyen. A través de un cristal se dispara, pero no se pasa.
 
 ### Tiendas, taller y concesionario
 
@@ -523,7 +534,9 @@ ortográfica) ya no existe.
   plantas). Al tercer fallo se parte la ganzúa y hay que esperar 3 s. Moverse, `Esc` o recibir daño lo cancela.
 - Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
 - Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
-  40 m la casa vuelve a quedar cerrada. Las balas no atraviesan una puerta cerrada.
+  40 m la casa vuelve a quedar cerrada.
+- También se entra en 97 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+  **Inventado:** el interior. El ascensor es decorado y no se sube más arriba. Las balas no atraviesan una puerta cerrada.
 
 ### Coches patrulla
 
@@ -547,6 +560,11 @@ ortográfica) ya no existe.
 - `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
 
 ### Policía, heridas y atropellos
+
+- **Llegada (26-dic).** Los coches salen de la calle desde la que antes se llega (`costsTo`), van hasta donde los han llamado y solo peinan los alrededores cuando
+  alguno ha llegado (`PoliceForce.arrived`). Donde no hay calzada a 85 m (Plaza Mayor, ciudad vieja) los refuerzos llegan a pie por calles que no se ven.
+  Coches por estrellas: 1, 2, 3, 4 y 5. Si nadie ve un disparo, un vecino lo oye y llama. Tras una persecución, los de a pie vuelven a su ronda por el camino.
+- El modo creativo ya no trae «Sin policía» puesto: se activa en el menú y dura hasta recargar.
 
 - El coche para en la calzada más cercana **a pie** (`src/game/landing.ts`), no en la más cercana en línea recta, que puede ser la calle de
   atrás. Los agentes cruzan las puertas de las casas de frente, porque la cuadrícula de caminos es basta para un muro girado.
@@ -670,11 +688,14 @@ ortográfica) ya no existe.
   mensajes, extracto, tarifas y encargos, con pruebas). El juego no se para: se anda, pero no se corre ni se dispara. Flechas, `Intro` y
   `Retroceso`, o el ratón.
 - **Llamadas**: taxi (funde a negro y aparece en el destino; no hay un taxi que venga conduciendo), mecánico que acerca los vehículos propios, abogada que quita la
-  búsqueda si ningún agente te ve, 112, buses, comida y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
+  búsqueda si ningún agente te ve, 112, buses y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
   cercana o, en zona peatonal, a un lado; tope de `GARAGE_MAX` contando los del concesionario.
-- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, ropa,
-  comida, armería, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
-- Capturas: `docs/evidence/movil/`.
+- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
+- **Solo se compran coches y motos.** Ropa, comida y armas se compran en su tienda.
+- **Webs con las que se juega** (`src/game/web.ts`, textos y cuentas con pruebas; `src/ui/phoneWeb.ts` y `.css`, pantallas): viajes (se paga, funde a
+  negro y se vuelve al mismo sitio a las 11:00, con la vida llena), citas (perfiles adultos, conversación y desenlace por mensaje; la persona no aparece en
+  la calle), Picardías +18 (titulares subidos de tono que acaban en nada: sin contenido sexual), chistes y monólogos, vídeos, horóscopo, test y foro.
+- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/`.
 
 ### Mapa y rutas
 
@@ -753,15 +774,14 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Las farolas y los cipreses pueden tapar en parte al jugador.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
   de casa desaparecen si nadie los ve.
-- No se entra en los portales de los bloques; sí en los pisos bajos repartidos por la ciudad, y los bajos sin nombre son decorado.
+- Solo se entra en una parte de los portales, y en ellos hasta el primer piso. Los bajos sin nombre son decorado.
 - Una farola o un tronco puede tapar la vista de un testigo.
 - Faltan sonidos de ambiente, voces y música.
-- Hay roces leves entre coches en los cruces con mucho tráfico (13 en esos 17 minutos).
-- Algunos peatones siguen cruzando por fuera del paso, sobre todo junto a isletas sin paso cerca.
+- Quien pasea descarta los sitios a los que solo se llega cruzando por mitad de la calle; tras cinco seguidos, cruza. Fuera del paso va del 0 al
+  6 % de los que andan, en cuatro sitios medidos.
 - En una cuesta fuerte, el haz de los faros puede clavarse en el suelo. Las personas no cortan la luz.
-- Una treintena de pasos no queda del todo a escuadra: dan a una isleta redonda o a una esquina sin sitio para moverlos.
 - Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
-- Los cuerpos que caen no chocan entre sí ni con los coches, y el tronco no se dobla por la cintura.
+- El tronco de los cuerpos que caen no se dobla por la cintura.
 - La policía dispara siempre al pecho; solo el jugador elige a qué parte apunta.
 - Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
 - Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.

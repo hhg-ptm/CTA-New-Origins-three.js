@@ -123,7 +123,8 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         const c = (k + 0.5) * step;
         const half = span;
         if (!clear(c - half, c + half)) continue;
-        if (k === portal) {
+        // El portal de verdad ya está en este lado.
+        if (k === portal && !(gap && flats.notch!.portal)) {
           notePortal(def.id, i, side, c);
           const step = foot(c - 0.95, c + 0.95);
           const floor = step.high;

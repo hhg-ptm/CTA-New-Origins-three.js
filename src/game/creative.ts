@@ -9,8 +9,8 @@ export class Creative {
   private active: boolean;
   /** No le hacen daño. */
   tough = true;
-  /** La policía no lo busca. */
-  calm = true;
+  /** La policía no lo busca. Hay que pedirlo: si no, parecería que la policía no hace nada. */
+  calm = false;
   /** Cota a la que vuela; `null` con los pies en el suelo. */
   altitude: number | null = null;
 

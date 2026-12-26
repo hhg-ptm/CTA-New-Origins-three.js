@@ -11,7 +11,7 @@ import { arcadeTop, dressOld, groundCeiling, hippedRoof, oldWall, pitched, pitch
 import { dressFaculty, flatTop } from './faculties';
 import { hipRoof, leanRoof } from './roof';
 import { bladeSign, facadeSign } from './signage';
-import type { StepsDef, Terrain } from './terrain';
+import type { Plot, StepsDef, Terrain } from './terrain';
 import { lampSolids } from './lamps';
 import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LampDef, LocalDef, WallDef } from './zone';
 
@@ -171,7 +171,7 @@ export class Block {
       if (hip) hippedRoof(this.body, mats, offsetPolygon(def.poly, 0.35), def.y1, flats.clay ?? 1, hip === 'metal', flats.faculty!.tops?.[0]);
       else if (pitched(flats)) {
         this.roof = roofOver(def.poly, def.y1);
-        pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly), def.y1, wall, def.id, flats.clay, true);
+        pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly, flats.crown === 'jesuit' ? 0.02 : undefined), def.y1, wall, def.id, flats.clay, true);
       } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flatTop(mats, def.id, flats)));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
@@ -551,6 +551,16 @@ export function addWall(parent: THREE.Object3D, mats: Materials, def: WallDef): 
   strip(def.thick, def.y0, def.y0, def.topA, def.topB, mats.surface('rubble'));
   // Albardilla de remate.
   strip(def.thick + 0.12, def.topA, def.topB, def.topA + 0.1, def.topB + 0.1, mats.surface('granite'));
+}
+
+/** Terraza enlosada sobre un macizo de mampostería. */
+export function addTerrace(parent: THREE.Object3D, mats: Materials, { x, z, w, d, angle, y }: Plot): void {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.rotation.y = angle;
+  box(group, mats.surface('rubble'), w, 4.5, d, 0, y - 2.33, 0);
+  box(group, mats.surface('granite'), w, 0.08, d, 0, y - 0.04, 0);
+  parent.add(group);
 }
 
 export function addSteps(parent: THREE.Object3D, mats: Materials, def: StepsDef): void {

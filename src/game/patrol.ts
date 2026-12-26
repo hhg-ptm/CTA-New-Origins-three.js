@@ -6,7 +6,7 @@ import type { Traffic, TrafficCar } from './traffic';
 import type { Vehicle } from './vehicle';
 
 /** Coches patrulla en la calle según el nivel de búsqueda: en calma, uno de ronda. */
-export const UNITS_BY_LEVEL = [1, 1, 1, 2, 3, 5] as const;
+export const UNITS_BY_LEVEL = [1, 1, 2, 3, 4, 5] as const;
 /** A esta distancia del sospechoso paran y se bajan. */
 const REACH = 9;
 /** Lo que espera el coche al compañero que viene de camino. */
@@ -35,6 +35,8 @@ export interface PatrolHooks {
   open?(from: Vec2, to: Vec2): boolean;
   /** Punto de la calzada desde el que se llega andando a un sitio, si se sabe. */
   landing?(goal: Vec2): Vec2 | null;
+  /** ¿Se llega en coche hasta cerca? Donde no hay calzada van los de a pie. */
+  roads?(goal: Vec2): boolean;
   /** Han cortado una calle. */
   blocked?(car: Vehicle): void;
 }
@@ -48,6 +50,9 @@ interface Unit {
   spot: OnRoad | null;
   /** Pinchos del corte de calle que ha montado, si está en uno. */
   block: Strip | null;
+  /** Dónde estaba y cuánto lleva sin salir de ahí: en un atasco va y viene sin avanzar. */
+  mark: Vec2;
+  idle: number;
 }
 
 /**
@@ -66,7 +71,7 @@ export class Patrols {
   private nextBlock = 0;
 
   constructor(private readonly traffic: Traffic, private readonly net: RoadNet, private readonly hooks: PatrolHooks) {
-    this.units = traffic.cars.filter((t) => t.unit > 0).map((t) => ({ t, crew: [], waited: 0, look: 0, spot: null, block: null }));
+    this.units = traffic.cars.filter((t) => t.unit > 0).map((t) => ({ t, crew: [], waited: 0, look: 0, spot: null, block: null, mark: { x: 0, z: 0 }, idle: 0 }));
   }
 
   private unitOf(a: NpcAgent): Unit | undefined {
@@ -108,7 +113,7 @@ export class Patrols {
     unit.t.siren = false;
   }
 
-  update(dt: number, level: number, suspect: Suspect, lastSeen: Vec2 | null, unseen = 0): void {
+  update(dt: number, level: number, suspect: Suspect, lastSeen: Vec2 | null, unseen = 0, arrived = true): void {
     const alert = level >= 1 && suspect.alive;
     const goal = alert ? lastSeen ?? suspect : null;
     this.follow(suspect, dt);
@@ -120,23 +125,26 @@ export class Patrols {
       if (!last || Math.hypot(suspect.x - last.x, suspect.z - last.z) > TRAIL_M) this.trail.push({ x: suspect.x, z: suspect.z });
       if (this.trail.length > 60) this.trail.shift();
     }
+    const byRoad = !goal || (this.hooks.roads?.(goal) ?? true);
     let wanted: number = UNITS_BY_LEVEL[Math.min(level, UNITS_BY_LEVEL.length - 1)]!;
     this.nextBlock -= dt;
+    // Los que faltan son los que se piden menos los que ya hay, sean cuales sean.
+    let missing = wanted - this.units.filter((u) => u.t.out).length;
     for (const unit of this.units) {
       const { t } = unit;
       if (!t.out) {
         unit.block = null;
-        if (wanted > 0 && (unit.look -= dt) <= 0) {
+        if (missing > 0 && byRoad && (unit.look -= dt) <= 0) {
           unit.look = alert ? 0.5 : 3;
           // Con la persecución en marcha, el que falta le corta la calle más adelante.
           const cut = level >= 3 && this.chase > 6 && this.nextBlock <= 0 && this.cutRoad(unit, suspect);
-          if (cut || this.traffic.launch(t, false, fleeing ? { x: suspect.x + this.vel.x * 6, z: suspect.z + this.vel.z * 6, r: 75 } : goal ? { x: goal.x, z: goal.z, r: 85 } : undefined)) unit.crew = [t.driver!, t.mate!];
+          if (cut || this.traffic.launch(t, false, fleeing ? { x: suspect.x + this.vel.x * 6, z: suspect.z + this.vel.z * 6, r: 75 } : goal ? { ...(this.hooks.landing?.(goal) ?? goal), r: 100 } : undefined)) unit.crew = [t.driver!, t.mate!];
         }
-        if (t.out) wanted -= 1;
+        if (t.out) missing -= 1;
         continue;
       }
       wanted -= 1;
-      this.run(unit, dt, goal, suspect, wanted >= 0, { level, fleeing, unseen });
+      this.run(unit, dt, goal, suspect, wanted >= 0, { level, fleeing, unseen, arrived });
     }
     // En una huida larga, el que se ha quedado atrás deja el sitio a uno que corte la calle.
     if (level >= 3 && this.chase > 8 && this.nextBlock <= 0 && !this.units.some((u) => u.block)) {
@@ -256,9 +264,11 @@ export class Patrols {
     return this.units.flatMap((u) => (u.block && u.t.out ? [u.block] : []));
   }
 
-  private run(unit: Unit, dt: number, goal: Vec2 | null, suspect: Suspect, needed: boolean, now: { level: number; fleeing: boolean; unseen: number }): void {
+  private run(unit: Unit, dt: number, goal: Vec2 | null, suspect: Suspect, needed: boolean, now: { level: number; fleeing: boolean; unseen: number; arrived: boolean }): void {
     const { t } = unit;
     const { car } = t;
+    if (Math.hypot(car.x - unit.mark.x, car.z - unit.mark.z) > 4) Object.assign(unit, { mark: { x: car.x, z: car.z }, idle: 0 });
+    else unit.idle += dt;
     if (car.occupied) {
       unit.block = null;
       return;
@@ -303,33 +313,34 @@ export class Patrols {
     const direct = now.fleeing && now.unseen < 1 && far < (t.prey ? 26 : 19) && (this.hooks.open?.(car, suspect) ?? false);
     const crumb = !direct && now.fleeing && far < 170 ? this.crumb(car) : null;
     if (crumb) t.prey = { ...crumb, vx: 0, vz: 0, ram: false, haste: Math.min(15, Math.hypot(this.vel.x, this.vel.z) + 2 + far * 0.08) };
-    else if (direct) t.prey = { x: suspect.x, z: suspect.z, vx: this.vel.x, vz: this.vel.z, ram: now.level >= 3 };
+    else if (direct) t.prey = { x: suspect.x, z: suspect.z, vx: this.vel.x, vz: this.vel.z, ram: now.level >= 4 || this.chase > 14 };
     else if (t.prey) {
       this.traffic.regain(t);
       unit.look = 0;
     }
+    // Perdido, cada coche peina una calle distinta de los alrededores.
+    const roam = now.unseen > 6 && now.arrived;
+    const stop = roam || now.fleeing ? null : this.hooks.landing?.(goal) ?? null;
     // Se ha quedado demasiado lejos para servir de algo: da el aviso y sale otro más cerca.
-    if (!t.prey && far > (now.fleeing ? 95 : 110) && outside.length === 0 && this.hooks.hidden(car.x, car.z)) {
+    if (!t.prey && (stop ? Math.hypot(stop.x - car.x, stop.z - car.z) : far) > (now.fleeing ? 95 : 130) && outside.length === 0 && this.hooks.hidden(car.x, car.z)) {
       this.traffic.retire(t);
       unit.look = 0;
       return;
     }
-    // Perdido, cada coche peina una calle distinta de los alrededores.
-    const roam = now.unseen > 6;
-    const stop = roam || now.fleeing ? null : this.hooks.landing?.(goal) ?? null;
     unit.look -= dt;
     if (unit.look <= 0) {
       unit.look = roam ? 7 : 0.6;
       const angle = t.unit * 2.1 + now.unseen * 0.3;
       const wide = Math.min(70, 15 + now.unseen);
       unit.spot = nearestOnRoad(this.net, roam ? { x: goal.x + Math.sin(angle) * wide, z: goal.z + Math.cos(angle) * wide }
-        : now.fleeing ? { x: goal.x + this.vel.x * Math.min(2.5, far / 12), z: goal.z + this.vel.z * Math.min(2.5, far / 12) } : stop ?? goal);
+        : now.fleeing ? { x: goal.x + this.vel.x * Math.min(2.5, far / 12), z: goal.z + this.vel.z * Math.min(2.5, far / 12) } : stop ?? goal, false);
       t.route.head(unit.spot);
     }
     const spot = unit.spot ?? goal;
     // En marcha se le sigue; a pie o parado, se detiene junto a él. Una vez pisado el freno no lo suelta por pasarse unos metros.
     const there = (far < REACH && !stop) || Math.hypot(spot.x - car.x, spot.z - car.z) < (stop ? (t.halt ? 14 : 7) : 3.5);
-    const jammed = t.wait > 5 && far < 30;
+    // Atascado detrás de otro, siguen a pie.
+    const jammed = (t.wait > 5 && far < 30) || (unit.idle > 5 && far < 45);
     const crewed = outside.length === 0 || far < 30;
     t.halt = !now.fleeing && !(roam && far > 12) && crewed && (there || jammed);
     if (t.halt && Math.abs(car.speed) < 0.3) this.deploy(car);

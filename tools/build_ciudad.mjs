@@ -1887,7 +1887,7 @@ SHOPS.forEach((shop, n) => {
 // ------------------------------------------------------------------ viviendas en bajos
 
 /** Fachadas que dan a un patio de manzana del que no se sale a la calle: x, z y rumbo. Las vigila `caceres-viviendas.test.ts`. */
-const SHUT = [[846, -939, 2.8014], [695, -3055, 2.6382], [-954, 2491, -2.338], [2009, -488, -0.0255], [1936, -490, -0.0255], [863, -945, 0.931]];
+const SHUT = [[846, -939, 2.8014], [695, -3055, 2.6382], [-954, 2491, -2.338], [2009, -488, -0.0255], [1936, -490, -0.0255], [863, -945, 0.931], [-2221, -47, 0.6973]];
 /**
  * Pisos bajos en los que se puede entrar. Solo donde el Catastro da vivienda en la planta baja y ningún comercio, y
  * bien separados: uno por barrio, más o menos. Por dentro son inventados; no retratan la casa de nadie.
@@ -1937,6 +1937,44 @@ await (async () => {
     b.shopY = y;
   }
   console.log('viviendas en bajos:', homes.length);
+  // Portales en los que se entra: bloques de vecinos según el Catastro. Dan a la calle a pie llano y van bien repartidos.
+  // Vestíbulo y rellano son inventados.
+  const [w, d] = [6.4, 7.2];
+  const doors = [];
+  for (const b of blocks) {
+    const { use = '', homes: flats = 0 } = uses.get(b.parcel) ?? {};
+    if (b.notch || b.civic || b.style || b.floors < 4 || !/residential/.test(use) || flats < 6) continue;
+    const c = centroid(b.poly);
+    if (doors.some((h) => dist(h, c) < 190) || homes.some((h) => dist(h, c) < 60) || shops.some((s) => dist({ x: s.x0, z: s.z0 }, c) < 40)) continue;
+    let best = null;
+    b.poly.forEach((p, i) => {
+      if (b.seen[i] !== 0) return;
+      const q = b.poly[(i + 1) % b.poly.length];
+      const len = dist(p, q);
+      if (len < w + 2.4) return;
+      const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
+      const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
+      if (SHUT.some(([x, z, angle]) => dist(at(len / 2, -1.2), { x, z }) < 45 && Math.cos(Math.atan2(uz, -ux) - angle) > 0.95)) return;
+      for (let s = 0.9; s + w + 0.9 <= len; s += 0.5) {
+        if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
+        if ([0.5, w / 2, w - 0.5].some((o) => [-0.7, -1.3, -2].some((t) => !open(at(s + o, t)))) || onRoad(at(s + w / 2, -1.2))) continue;
+        const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => heightAt(at(s + w * k, -0.5)));
+        const slope = Math.max(...feet) - Math.min(...feet);
+        const score = slope * 10 + Math.abs(s + w / 2 - len / 2) * 0.1;
+        if (slope < 0.25 && (!best || score < best.score)) best = { score, i, s, at, ux, uz };
+      }
+    });
+    if (!best) continue;
+    const { i, s, at, ux, uz } = best;
+    const cut = [at(s - 0.3, 0), at(s - 0.3, d + 0.35), at(s + w + 0.3, d + 0.35), at(s + w + 0.3, 0)];
+    const middle = at(s + w / 2, FACE + d / 2);
+    const y = heightAt(at(s + w / 2, -0.8)) + 0.06;
+    b.notch = { edge: i, from: round(s - 0.3), to: round(s + w + 0.3), portal: true, poly: [...b.poly.slice(0, i + 1), ...cut, ...b.poly.slice(i + 1)].map(pack) };
+    b.shopY = y;
+    doors.push({ x: c.x, z: c.z, def: { id: 400 + doors.length, portal: true, x0: round(middle.x - w / 2), z0: round(middle.z - d / 2), w, d, angle: Math.round(Math.atan2(uz, -ux) * 1e4) / 1e4, y: round(y) } });
+  }
+  homes.push(...doors);
+  console.log('portales:', doors.length);
 })();
 
 // ---------------------------------------------------------- red de circulación
@@ -2532,6 +2570,9 @@ LANDMARKS.cisnes = centre(590570798);
 LANDMARKS.tritones = centre(775818076);
 LANDMARKS.templete = centre(590570800);
 LANDMARKS.floristeria = centre(775713222);
+// Los otros dos quioscos que constan: el de Cánovas, con su huella, y el de prensa, con su punto.
+LANDMARKS.quiosco = centre(775713218);
+LANDMARKS.prensa = (({ x, z }) => ({ x: round(x), z: round(z), r: 1.8 }))(ground(39.468918, -6.3790778));
 /** Lo que se coloca a mano en `caceres.ts`: ni bancos, ni farolas, ni árboles encima. */
 const PLACED = [...MONTE.PLACED, [990, 941, 4], [1898, -2797, 5], [590.8, -526.4, 5], [516.7, -517.5, 5.5], [557.2, -480.2, 1.8], [355.5, -368, 1.8], [351.5, -356.5, 1.8], [548.4, -467.8, 2.4],
   ...[[528, -534], [531.5, -537.5], [538, -545], [541.5, -548.5], [548.5, -556.5], [552, -560], [560, -569], [563.5, -572.5], [570, -580], [573.5, -583.5], [419, -394], [430.5, -391.5], [418, -590]].map(([x, z]) => [x, z, 2.2]),

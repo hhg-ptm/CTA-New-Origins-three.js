@@ -19,6 +19,9 @@ const BAY = { front: 1.6, back: 12.4, wide: 2.7, line: 0.12 } as const;
 /** Del poste al borde de la calzada. */
 const KERB_M = 0.75;
 
+/** Rayas recortadas que caben, como mucho, donde el bordillo va en diagonal. */
+const SPARE = 5;
+
 /** Pasos de cebra y separación de carriles, pegados al relieve. */
 export function addMarkings(
   parent: THREE.Object3D,
@@ -49,19 +52,24 @@ export function addMarkings(
     // Rayas de medio metro, con el mismo hueco a los dos bordillos.
     const wide = zebra.left + zebra.right;
     const bars = Math.max(1, Math.floor(wide + 0.5));
-    // Donde el bordillo se abre hay sitio para otra más, recortada: así no queda una esquina de asfalto sin pintar.
-    for (let i = -1; i <= bars; i += 1) {
+    // Donde el bordillo se abre hay sitio para otras más, recortadas: así no queda una esquina de asfalto sin pintar.
+    // Con el bordillo en diagonal cada una es más corta que la anterior; si no mengua, eso ya es otra calle.
+    const paintBar = (i: number, longest = 8): number => {
       const x = -zebra.left + (wide - bars + 0.5) / 2 + i;
       // Por trozos: la calzada puede ir en cuesta, y la raya se acaba donde empieza la acera.
       const [s, c] = [Math.sin(zebra.angle), Math.cos(zebra.angle)];
       const dry = (z: number): boolean => [0.05, 0.45].every((d) => onRoad(zebra.x - c * (x + d) - s * z, zebra.z + s * (x + d) - c * z));
       const cells = Array.from({ length: 8 }, (_, k) => -2 + k * 0.5).filter((z) => dry(z + 0.05) && dry(z + 0.45));
       // De la recortada solo interesa si llega a banda: un pedazo suelto parece un error.
-      const [spare, edge] = [i < 0 || i === bars, i < 0 ? x - 0.25 : x + 0.75];
+      const [spare, edge] = [i < 0 || i >= bars, i < 0 ? x - 0.25 : x + 0.75];
       const room = (z: number): boolean => onRoad(zebra.x - c * edge - s * (z + 0.25), zebra.z + s * edge - c * (z + 0.25));
       const kept = spare ? cells.filter(room) : cells;
-      if (!spare || (kept.length >= 3 && kept.length < 8)) for (const z of kept) quads.floor(paint, x, x + 0.5, z, z + 0.5, y);
-    }
+      if (spare && (kept.length < (longest < 8 ? 2 : 3) || kept.length >= longest)) return 0;
+      for (const z of kept) quads.floor(paint, x, x + 0.5, z, z + 0.5, y);
+      return kept.length;
+    };
+    for (let i = 0; i < bars; i += 1) paintBar(i);
+    for (const [first, way] of [[-1, -1], [bars, 1]] as const) for (let k = 0, last = 8; k < SPARE && last > 0; k += 1) last = paintBar(first + k * way, last);
   }
   // Línea de detención, por trozos para seguir el bombeo de la calle.
   for (const stop of stops) {

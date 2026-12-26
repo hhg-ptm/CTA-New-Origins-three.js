@@ -7,6 +7,17 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Policía, 26 de diciembre
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| «No hay delitos» | El modo creativo se guarda de una partida a otra y traía «Sin policía» puesto: borraba la búsqueda en cada fotograma | prueba y jugando |
+| Los coches patrulla no llegaban | A los 6 s sin verlo lo daban por perdido, antes de llegar, y daban vueltas a 80 m | prueba y jugando |
+| Nadie acudía a la Plaza Mayor ni a la ciudad vieja | La calzada más cercana está a 200 m y los refuerzos solo sabían venir en coche | prueba y jugando |
+| Agente parado en la Plaza Mayor | No alcanzaba el extremo de su ronda. Ahora va por el camino, y si está ocupado sigue por el otro | prueba y jugando |
+| Agentes quietos junto al coche del jugador | Otro coche en medio les tapaba la vista | jugando |
+| Más patrullas de la cuenta, y en atasco | Se contaban mal las que ya estaban en la calle; las de atrás se quedaban en la cola sin bajar a los agentes | jugando |
+
 ## Repaso del 25 de diciembre: calles, tiempo y viviendas
 
 | Fallo | Qué pasaba | Comprobado |
@@ -34,6 +45,25 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | La patrulla paraba en la calle de atrás | Iba a la calzada más cercana en línea recta y los agentes se quedaban plantados sin camino. Si te perdía de vista dentro de una casa, seguía de largo | prueba y jugando |
 | Los caminos a pie se calculaban varias veces | Por redondeo, cada celda ya mirada parecía mejorar y se repetía. Ahora se miran un 25 % menos y se encuentran más caminos; afecta a todo el que anda | medido |
 | Cuatro casas con la puerta a un patio cerrado | No se podía llegar a ellas desde la calle | prueba |
+
+## Repaso del 26 de diciembre: fallos y límites
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| Los disparos no cruzaban los cristales | Ventanas, escaparates y lunas paraban la bala; en los autobuses las lunas contaban como chapa y ni se podía apuntar al conductor | prueba y jugando |
+| San Francisco Javier no se reconocía | Llevaba la fachada corriente de las iglesias, sin portada ni escalera, y San Jorge estaba suelto en la plaza | prueba y jugando |
+| Tejados abiertos por los hastiales | El canto y la cara de abajo del alero iban rectos de esquina a esquina, sin subir a la cumbrera, en todos los tejados a dos aguas | jugando |
+| Ventanas enterradas en el tejado de al lado | En casas viejas arrimadas a otra más baja | prueba |
+| Peatones que cruzaban por cualquier sitio | La búsqueda se rendía antes de dar con el paso. Fuera del paso, en rutas calculadas: del 10,5, 30, 11,3, 13,8 y 3,7 % al 7,7, 7,4, 6,3, 1,6 y 0,4 % | medido |
+| Coche parado tras otro que no se mueve | A los 6 s da marcha atrás y lo rodea | prueba |
+| Roces leves entre coches | Cada uno miraba solo su carril. Ahora frena si, siguiendo los dos igual, llegaría a tocar a otro | medido: ninguno en tres sitios |
+| Cuerpos que se atravesaban | No chocaban entre sí ni con los coches | prueba |
+| Peatones que se deslizaban ante un coche | Se movían de lado a velocidad fija, sin arrancar ni animación, y el roce lento los empujaba a tirones. Ahora corren, saltan o dan unos pasos | prueba y jugando |
+| Atropellados dentro de una pared | Quien tocaba un coche quedaba libre de todo choque, también con las paredes, y el cuerpo suelto solo miraba siete de sus trece puntos | prueba y jugando |
+| A la gente sentada no se la atropellaba | El banco paraba el coche y el golpe se calculaba después, ya a cero. Ahora cuenta la velocidad que traía y alcanza a quien está sentado en lo que se ha golpeado | prueba y jugando |
+| Peatones que seguían andando por la calzada | Una vez en ella, cualquier atajo recto les valía. Ahora salen, y quien pasea descarta los sitios sin paso | prueba y medido |
+| Pasos «torcidos» que quedaban (32) | Revisados los seis más señalados: van a escuadra con la calle. La medida contaba la isleta redonda como desvío | jugando |
+| Bandas cortas en pasos oblicuos | Quedaba un hueco triangular hasta el bordillo | prueba |
 
 ## Corregidos
 
@@ -92,7 +122,7 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Fallo o límite | Importancia |
 |---|---|
 | No se guarda la partida | Media |
-| Un coche bloqueado **a la vista** del jugador puede tardar en salir: no se retira para que no desaparezca delante | Baja |
+| Algunos peatones cruzan por fuera del paso (del 0 al 6 % según el sitio) | Baja |
 
 Los demás límites conocidos están en [STATE.md](STATE.md#problemas-conocidos).
 

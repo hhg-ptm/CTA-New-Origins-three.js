@@ -278,6 +278,23 @@ function templete(s: Sculpture, mats: Materials, r: number): void {
   for (const x of [-1, 1]) s.box(brick, 0.34, 0.8, 0.5, x * 1.05, 0, base + 1.95);
 }
 
+/** Quiosco de prensa y golosinas: caseta con mostrador, revistas colgadas y tejadillo. */
+function quiosco(s: Sculpture, mats: Materials): void {
+  const [green, dark, roof] = [mats.solid(0x31483f, 0.55), mats.solid(0x1f2624, 0.4, 0.2), mats.solid(0x26382f, 0.6)];
+  s.box(green, 2.2, 0.95, 2.2, 0, 0, 0);
+  s.box(green, 2.2, 1.5, 0.12, 0, 0.95, -1.04);
+  for (const x of [-1.04, 1.04]) for (const z of [-1.04, 1.04]) s.box(green, 0.12, 1.5, 0.12, x, 0.95, z);
+  s.box(dark, 1.96, 1.42, 1.9, 0, 0.98, -0.05);
+  s.box(mats.solid(0xd8d2c2, 0.5), 2.4, 0.05, 0.5, 0, 0.95, 1.2);
+  s.box(roof, 2.8, 0.14, 2.8, 0, 2.45, 0);
+  s.box(roof, 2, 0.16, 2, 0, 2.59, 0);
+  s.box(mats.solid(0xe9e2cf, 0.6), 2.1, 0.26, 0.04, 0, 2.18, 1.12);
+  const covers = [0xc8453b, 0xe5b93c, 0x3f7fa6, 0xf0ece0, 0x4c8f5a, 0xb9628f];
+  // Revistas en los costados y golosinas en el mostrador.
+  for (const side of [-1, 1]) for (let i = 0; i < 4; i += 1) for (let j = 0; j < 3; j += 1) s.box(mats.solid(covers[(i * 2 + j + (side > 0 ? 3 : 0)) % 6]!, 0.6), 0.03, 0.34, 0.26, side * 1.11, 1.02 + j * 0.42, -0.72 + i * 0.44);
+  for (let i = 0; i < 6; i += 1) s.box(mats.solid(covers[(i * 5) % 6]!, 0.5), 0.2, 0.16, 0.2, -0.8 + i * 0.32, 1, 1.24);
+}
+
 /** Quiosco de flores: caseta, toldo y cubos con ramos. */
 function floristeria(s: Sculpture, mats: Materials): void {
   const green = mats.solid(0x2f5a46, 0.6);
@@ -480,8 +497,10 @@ function alcantara(s: Sculpture, mats: Materials): void {
 
 /** San Jorge a caballo alanceando al dragón, sobre su repisa. */
 function sanjorge(s: Sculpture, mats: Materials): void {
+  // Cabe justo en su hornacina.
+  s.group.scale.set(0.52, 0.5, 0.52);
   const bronze = mats.solid(0x3f423f, 0.42, 0.55);
-  s.box(mats.surface('granite'), 1.1, 1.1, 3, 0, 0, 0);
+  s.box(mats.surface('granite'), 1.1, 0.6, 3, 0, 0.5, 0);
   s.add(new THREE.SphereGeometry(0.42, 16, 12), bronze, 0, 2.35, -0.1, [-0.45, 0, 0]).scale.set(0.8, 0.95, 1.75);
   s.limb(bronze, [0, 2.7, 0.45], [0, 3.35, 0.85], 0.27, 0.17);
   s.limb(bronze, [0, 3.38, 0.82], [0, 3.05, 1.25], 0.16, 0.09);
@@ -499,6 +518,118 @@ function sanjorge(s: Sculpture, mats: Materials): void {
   // El dragón, a los pies.
   s.limb(bronze, [0, 1.25, 0.2], [0.05, 1.3, 1], 0.16, 0.13);
   s.limb(bronze, [0.05, 1.3, 1], [0.05, 1.55, 1.35], 0.11, 0.07);
+}
+
+/** Portada barroca de San Francisco Javier: dos cuerpos de columnas, hornacina, escudo, frontón y cruz, y la baranda de la terraza. */
+function compania(s: Sculpture, mats: Materials): void {
+  const wall = mats.surface('ashlar');
+  // Granito dorado y viejo, más pardo que el de los bordillos.
+  const stone = mats.solid(0x9a8768, 0.95);
+  const pale = mats.solid(0x9c8b6e, 0.92);
+  const dark = mats.solid(0x1b1a1a, 0.8);
+  const iron = mats.solid(0x1c1f22, 0.5, 0.5);
+  // Lienzo entre las torres, con las esquinas de sillares alternos.
+  s.box(wall, 8.8, 16.4, 0.5, 0, -1, 0.12);
+  for (let k = 0; k < 25; k += 1) for (const x of [-1, 1]) s.box(stone, k % 2 ? 1.05 : 0.7, 0.58, 0.12, x * (4.62 - (k % 2 ? 0.52 : 0.35)), k * 0.62, 0.4);
+  // Cornisa, frontón con su óculo y cruz.
+  s.box(stone, 9.1, 0.18, 0.9, 0, 15.2, 0.2);
+  s.box(stone, 9.4, 0.2, 1.1, 0, 15.38, 0.2);
+  const gable = new THREE.Shape([new THREE.Vector2(-4.5, 0), new THREE.Vector2(4.5, 0), new THREE.Vector2(0, 2.1)]);
+  s.add(new THREE.ExtrudeGeometry(gable, { depth: 0.5, bevelEnabled: false }), wall, 0, 15.55, -0.1);
+  for (const x of [-1, 1]) s.add(new THREE.BoxGeometry(5.15, 0.24, 1), stone, x * 2.3, 16.72, 0.15, [0, 0, x * -0.436]);
+  s.add(new THREE.CylinderGeometry(0.46, 0.46, 0.1, 20).rotateX(Math.PI / 2), stone, 0, 16.4, 0.42);
+  s.add(new THREE.CylinderGeometry(0.33, 0.33, 0.12, 20).rotateX(Math.PI / 2), dark, 0, 16.4, 0.44);
+  s.box(stone, 0.6, 0.6, 0.6, 0, 17.6, 0.15);
+  s.box(stone, 0.2, 1.7, 0.2, 0, 18.2, 0.15);
+  s.box(stone, 1.15, 0.2, 0.2, 0, 19.1, 0.15);
+  // Puerta de medio punto, con dovelas y clave.
+  const [r, spring] = [1.42, 3.6];
+  const leaf = new THREE.Shape();
+  leaf.moveTo(-r, 0);
+  leaf.lineTo(-r, spring);
+  leaf.absarc(0, spring, r, Math.PI, 0, true);
+  leaf.lineTo(r, 0);
+  s.add(new THREE.ShapeGeometry(leaf, 18), mats.timber(0x6b2a2a), 0, 0, 0.42);
+  s.box(iron, 0.03, spring + r, 0.03, 0, 0, 0.42);
+  for (const h of [0.9, 1.8, 2.7, 3.6]) s.box(iron, r * 2 - 0.1, 0.05, 0.03, 0, h, 0.42);
+  const arch = new THREE.Shape();
+  arch.absarc(0, spring, r + 0.5, 0, Math.PI, false);
+  arch.absarc(0, spring, r, Math.PI, 0, true);
+  arch.closePath();
+  s.add(new THREE.ExtrudeGeometry(arch, { depth: 0.24, bevelEnabled: false, curveSegments: 18 }), stone, 0, 0, 0.36);
+  for (const x of [-1, 1]) {
+    s.box(stone, 0.5, spring, 0.24, x * (r + 0.25), 0, 0.48);
+    s.box(stone, 0.62, 0.16, 0.36, x * (r + 0.25), spring - 0.08, 0.52);
+  }
+  s.box(stone, 0.42, 0.75, 0.4, 0, spring + r - 0.05, 0.5);
+  const column = (x: number, y: number, h: number, w: number, z: number): void => {
+    s.lathe(pale, [[w * 1.35, 0], [w * 1.35, 0.1], [w * 1.1, 0.18], [w, 0.26], [w * 0.88, h - 0.5], [w * 1.05, h - 0.42], [w * 0.95, h - 0.34], [w * 1.4, h - 0.1], [w * 1.4, h]], x, y, z, 14);
+    s.box(pale, w * 3, 0.1, w * 3, x, y + h - 0.06, z);
+  };
+  for (const x of [-1, 1]) {
+    // Primer cuerpo: columnas pareadas sobre un pedestal.
+    s.box(stone, 1.75, 1.5, 0.95, x * 2.85, 0, 0.8);
+    s.box(stone, 1.9, 0.16, 1.05, x * 2.85, 1.42, 0.82);
+    for (const off of [-0.4, 0.4]) column(x * 2.85 + off, 1.58, 4.05, 0.21, 0.92);
+    s.box(stone, 1.75, 0.85, 0.95, x * 2.85, 5.63, 0.8);
+    s.box(stone, 2, 0.2, 1.15, x * 2.85, 6.48, 0.85);
+    // Segundo cuerpo: una columna a cada lado, con su plinto y su trozo de frontón partido.
+    s.box(stone, 1.05, 0.75, 0.75, x * 2.6, 6.68, 0.7);
+    column(x * 2.6, 7.43, 3.45, 0.18, 0.76);
+    s.lathe(stone, [[0.2, 0], [0.2, 0.2], [0.09, 0.35], [0.22, 0.75], [0.06, 1.2], [0, 1.5]], x * 3.45, 6.68, 0.75, 10);
+    s.box(stone, 1.05, 0.55, 0.75, x * 2.6, 10.88, 0.7);
+    s.add(new THREE.BoxGeometry(1.75, 0.22, 0.8), stone, x * 2.25, 11.85, 0.7, [0, 0, x * -0.42]);
+    s.box(stone, 1.3, 0.16, 0.9, x * 2.6, 11.4, 0.72);
+  }
+  s.box(stone, 5, 0.5, 0.5, 0, 5.98, 0.6);
+  s.box(stone, 5.2, 0.2, 0.75, 0, 6.48, 0.66);
+  s.box(stone, 5.2, 0.3, 0.4, 0, 11.1, 0.55);
+  s.box(pale, 4.1, 4.1, 0.1, 0, 6.85, 0.4);
+  // Hornacina con el santo, y el escudo encima.
+  s.box(stone, 1.15, 1.95, 0.22, 0, 6.85, 0.5);
+  s.box(dark, 0.72, 1.35, 0.06, 0, 7.05, 0.6);
+  s.add(new THREE.CylinderGeometry(0.36, 0.36, 0.06, 20, 1, false, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), dark, 0, 8.4, 0.6);
+  s.limb(pale, [0, 7.05, 0.66], [0, 7.95, 0.66], 0.2, 0.15);
+  s.add(new THREE.SphereGeometry(0.12, 12, 10), pale, 0, 8.2, 0.67);
+  s.box(stone, 1.7, 0.12, 0.3, 0, 9, 0.52);
+  s.box(stone, 1.5, 1.35, 0.14, 0, 9.15, 0.5);
+  for (const [x, y] of [[-0.35, 9.9], [0.35, 9.9], [-0.35, 9.35], [0.35, 9.35]] as const) s.box(pale, 0.5, 0.4, 0.08, x, y, 0.58);
+  s.lathe(pale, [[0.3, 0], [0.42, 0.28], [0.32, 0.3], [0, 0.3]], 0, 10.5, 0.5, 12);
+  for (const x of [-1, 1]) s.box(pale, 0.42, 1.5, 0.06, x * 1.5, 8.9, 0.46);
+  // Ventana del coro.
+  s.box(stone, 1.75, 2.1, 0.16, 0, 12.1, 0.42);
+  s.box(mats.solid(0x28344a, 0.2, 0.2), 1.2, 1.55, 0.06, 0, 12.38, 0.5);
+  for (const x of [-0.3, 0, 0.3]) s.box(iron, 0.03, 1.55, 0.03, x, 12.38, 0.55);
+  for (const h of [12.75, 13.15, 13.55]) s.box(iron, 1.2, 0.03, 0.03, 0, h, 0.55);
+  // Baranda: pilares de granito con su bola, y reja.
+  const post = (x: number, z: number, y = 0): void => {
+    s.box(stone, 0.34, 1.05, 0.34, x, y, z);
+    s.add(new THREE.SphereGeometry(0.2, 12, 10), stone, x, y + 1.24, z);
+  };
+  const rail = (x0: number, z0: number, y0: number, x1: number, z1: number, y1: number): void => {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    for (const h of [0.12, 0.92]) s.limb(iron, [x0, y0 + h, z0], [x1, y1 + h, z1], 0.022, 0.022);
+    const n = Math.max(1, Math.round(len / 0.17));
+    for (let k = 1; k < n; k += 1) s.box(iron, 0.018, 0.8, 0.018, x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n + 0.12, z0 + ((z1 - z0) * k) / n);
+  };
+  const [turn, landing] = [s.floor(7.7, 13), s.floor(0, 13)];
+  for (const x of [-1, 1]) {
+    for (const [px, pz, y] of [[1.4, 12, 0], [1.4, 9.5, 0], [5.4, 9.5, 0], [9.4, 9.5, 0], [6.4, 12, turn], [6.4, 14.6, turn], [9, 14.6, turn], [9, 9.6, turn], [2.7, 14.6, landing]] as const) post(x * px, pz, y + 0.1);
+    rail(x * 1.4, 9.5, 0.1, x * 5.4, 9.5, 0.1);
+    rail(x * 5.4, 9.5, 0.1, x * 9.4, 9.5, 0.1);
+    rail(x * 1.4, 12, 0.1, x * 6.4, 12, turn + 0.1);
+    rail(x * 6.4, 14.6, turn + 0.1, x * 2.7, 14.6, landing + 0.1);
+    rail(x * 6.4, 14.6, turn + 0.1, x * 9, 14.6, turn + 0.1);
+    rail(x * 9, 14.6, turn + 0.1, x * 9, 9.6, turn + 0.1);
+  }
+  rail(-1.4, 12, 0.1, 1.4, 12, 0.1);
+  post(-9.4, 2.4, 0.1);
+  rail(-9.4, 9.5, 0.1, -9.4, 2.4, 0.1);
+  // Marco de la hornacina de San Jorge, bajo la baranda.
+  const high = -landing;
+  for (const x of [-1, 1]) s.box(stone, 0.45, high - 0.1, 0.9, x * 1.3, landing, 12.55);
+  s.box(stone, 3.2, 0.36, 1, 0, landing + high - 0.36, 12.55);
+  s.box(stone, 2.2, 0.25, 0.9, 0, landing, 12.55);
 }
 
 /** Las letras azules de la Montaña son las de la plaza en pequeño. */
@@ -648,7 +779,7 @@ function portada(s: Sculpture, mats: Materials): void {
 }
 
 const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number) => void> = {
-  cruz, estatua, busto, jinete, luminosa, templete, floristeria, arco, letras, genio, leoncia, nazareno, pilar, cristo, alcantara, sanjorge, sagrado, humilladero, portada, azules,
+  cruz, estatua, busto, jinete, luminosa, templete, floristeria, compania, quiosco, arco, letras, genio, leoncia, nazareno, pilar, cristo, alcantara, sanjorge, sagrado, humilladero, portada, azules,
   cisnes: (s, mats, r) => tazas(s, mats, r, true),
   tritones: (s, mats, r) => tazas(s, mats, r, false),
 };
@@ -672,7 +803,8 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
       return [-3.1, 3.1].map((off) => ({ poly: rectPolygon(def.x + c * off, def.z - n * off, 2.65, 5.9, def.angle), top: y + 7 }));
     }
     case 'alcantara': return [{ poly: rectPolygon(def.x, def.z, 1.2, 1.2, def.angle), top: y + 3 }];
-    case 'sanjorge': return [{ poly: rectPolygon(def.x, def.z, 1.1, 3, def.angle), top: y + 3 }];
+    case 'sanjorge': return [{ poly: rectPolygon(def.x, def.z, 0.7, 2.4, def.angle), top: y + 2.4 }];
+    case 'compania': return [-2.85, 2.85].map((off) => ({ poly: rectPolygon(def.x + cos * off + sin * 0.6, def.z - sin * off + cos * 0.6, 1.8, 1.4, def.angle), top: y + 15 }));
     case 'letras': return [{ poly: rectPolygon(def.x, def.z, PITCH * 6 + CUBE, CUBE, def.angle), top: y + CUBE + 0.08 }];
     case 'azules': return [{ poly: rectPolygon(def.x, def.z, (PITCH * 6 + CUBE) * SMALL, CUBE * SMALL, def.angle), top: y + (CUBE + 0.08) * SMALL }];
     case 'sagrado': return [{ poly: rectPolygon(def.x, def.z, 3.3, 3.3, def.angle), top: y + 12.5 }];
@@ -689,6 +821,7 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
     case 'busto': return [{ poly: rectPolygon(def.x, def.z, 1.6, 1.6, def.angle), top: y + 3 }];
     case 'jinete': return [{ poly: rectPolygon(def.x, def.z, 2.3, 4.3, def.angle), top: y + 5 }];
     case 'floristeria': return [{ poly: rectPolygon(def.x, def.z, 3.8, 3.2, def.angle), top: y + 2.5 }];
+    case 'quiosco': return [{ poly: rectPolygon(def.x, def.z, 2.4, 2.4, def.angle), top: y + 2.6 }];
     case 'cruz': return [{ poly: rectPolygon(def.x, def.z, 5.2, 5.2, def.angle), top: y + 4 }];
     case 'templete': {
       const base = Math.min(4.6, def.r * 0.62);

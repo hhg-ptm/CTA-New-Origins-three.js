@@ -10,7 +10,7 @@ import { clubCorners } from './caceres-discotecas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
 import { FACADES, flatTint } from '../flats';
-import { oldTint } from '../oldtown';
+import { oldTint, pitched } from '../oldtown';
 import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
@@ -21,6 +21,7 @@ import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
 import chart from './caceres-mapa.json';
 import { inReach } from '../reach';
+import { CHURCH, OUTWARD, companyStairs, spot } from './caceres-compania';
 
 /**
  * Cáceres a escala real, por partes. Hechas: la avenida de España y el paseo de
@@ -54,7 +55,7 @@ interface Source {
   blocks: { id: number; floors: number; poly: number[]; clay?: 1 | 2 | 3; top?: number; seen: number[]; y0: number; base: number; y1: number; notch?: FlatsDef['notch']; civic?: boolean; plain?: FlatsDef['plain']; style?: OldStyle; trade?: boolean; fronts?: number[]; paint?: number; feet?: number[]; crown?: Crown; locals?: LocalDef[]; faculty?: FacultyDef }[];
   shops: { id: number; kind: string; name: string; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   /** Pisos bajos en los que se puede entrar. */
-  homes?: { id: number; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
+  homes?: { id: number; portal?: boolean; x0: number; z0: number; w: number; d: number; angle: number; y: number }[];
   halls: (Vec2 & { angle: number; y: number })[];
   steps: ZoneDef['steps'];
   walls: ZoneDef['walls'];
@@ -74,7 +75,7 @@ interface Source {
   /** Alto y, a pares, los puntos de la línea. */
   hedges: number[][];
   lamps: LampDef[];
-  landmarks: Record<MonumentKind, Vec2 & { r?: number }>;
+  landmarks: Record<MonumentKind | 'prensa', Vec2 & { r?: number }>;
   bullring: NonNullable<ZoneDef['bullring']>;
   streams: NonNullable<ZoneDef['streams']>;
   decks: NonNullable<ZoneDef['decks']>;
@@ -129,9 +130,44 @@ const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z 
 /** Las casas de la Plaza Mayor están encaladas; alguna suelta tira a crema. */
 const whitewashed = (id: number, p: Vec2): boolean => p.x > 478 && p.x < 612 && p.z > -632 && p.z < -470 && id % 8 !== 0;
 
+// La fachada de San Francisco Javier es recta: los resaltos de las columnas los pone la portada. La nave queda por debajo de su frontón.
+for (const b of plots) if (b.id === CHURCH) {
+  const front = b.poly.findIndex((p) => Math.hypot(p.x - 640.65, p.z + 389.91) < 0.1);
+  const back = b.poly.findIndex((p) => Math.hypot(p.x - 658.04, p.z + 380.57) < 0.1);
+  if (front < 0 || back < front) throw new Error('La planta de San Francisco Javier ha cambiado.');
+  const keep = <T>(list: readonly T[]): T[] => list.filter((_, i) => i <= front || i >= back);
+  Object.assign(b, { poly: keep(b.poly), seen: keep(b.seen), ...(b.feet ? { feet: keep(b.feet) } : {}), crown: 'jesuit', y1: b.y1 - 6 });
+}
+const compania = companyStairs(relief, data.steps);
+
 const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
   id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
+
+// Los tejados más bajos en los que se apoya cada casa vieja: sus ventanas empiezan por encima.
+{
+  const LOT = 24;
+  const lots = new Map<string, BlockDef[]>();
+  for (const b of blocks) if (b.flats && pitched(b.flats)) for (const key of new Set(b.poly.map((p) => `${Math.floor(p.x / LOT)},${Math.floor(p.z / LOT)}`))) lots.set(key, [...(lots.get(key) ?? []), b]);
+  for (const b of blocks) {
+    const { flats } = b;
+    if (!flats?.style || !flats.seen.some((s) => s > 0)) continue;
+    const beside = new Set<BlockDef>();
+    b.poly.forEach((p, i) => {
+      if (flats.seen[i]! <= 0) return;
+      const q = b.poly[(i + 1) % b.poly.length]!;
+      const [i0, i1, j0, j1] = [Math.floor(Math.min(p.x, q.x) / LOT) - 1, Math.floor(Math.max(p.x, q.x) / LOT) + 1, Math.floor(Math.min(p.z, q.z) / LOT) - 1, Math.floor(Math.max(p.z, q.z) / LOT) + 1];
+      for (let u = i0; u <= i1; u += 1) for (let v = j0; v <= j1; v += 1) for (const o of lots.get(`${u},${v}`) ?? []) {
+        if (o === b || o.y1 >= b.y1 || beside.has(o)) continue;
+        if ([0.1, 0.3, 0.5, 0.7, 0.9].some((t) => [0.4, -0.4].some((s) => {
+          const len = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+          return pointInPolygon(p.x + (q.x - p.x) * t + ((q.z - p.z) / len) * s, p.z + (q.z - p.z) * t - ((q.x - p.x) / len) * s, o.poly);
+        }))) beside.add(o);
+      }
+    });
+    if (beside.size > 0) flats.beside = [...beside].map(({ poly, y1 }) => ({ poly, y1 }));
+  }
+}
 
 /** El bloque en el que está un piso bajo, para pintarlo del mismo color. */
 const hosts = blocks.filter((b) => b.flats?.notch && !b.flats.notch.arcade);
@@ -140,7 +176,7 @@ const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef |
 const homes: BuildingDef[] = (data.homes ?? []).map((h) => {
   const host = hostOf(h);
   const whole = host?.flats?.floors === 2 && host.y1 - h.y > FLOOR_M * 2 + 0.4;
-  return { ...h, kind: 'house', floors: whole ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true };
+  return { ...h, kind: 'house', floors: whole || h.portal ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true };
 });
 const shops: BuildingDef[] = data.shops.map((s) => ({
   ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,
@@ -162,7 +198,7 @@ const at = data.landmarks;
 const monuments: MonumentDef[] = [
   { kind: 'cruz', ...at.cruz, r: 5, angle: DOWN }, { kind: 'estatua', ...at.estatua, r: 2.9, angle: DOWN }, { kind: 'busto', ...at.busto, r: 0.9, angle: DOWN + Math.PI },
   { kind: 'jinete', ...at.jinete, r: 2.4, angle: DOWN }, { kind: 'luminosa', ...at.luminosa, r: at.luminosa.r! }, { kind: 'cisnes', ...at.cisnes, r: at.cisnes.r! },
-  { kind: 'tritones', ...at.tritones, r: at.tritones.r! }, { kind: 'templete', ...at.templete, r: at.templete.r!, angle: DOWN }, { kind: 'floristeria', ...at.floristeria, r: 2.6, angle: DOWN },
+  { kind: 'tritones', ...at.tritones, r: at.tritones.r! }, { kind: 'templete', ...at.templete, r: at.templete.r!, angle: DOWN }, { kind: 'quiosco', ...at.quiosco, r: 1.8, angle: DOWN + Math.PI / 2 }, { kind: 'quiosco', ...at.prensa, r: 1.8, angle: DOWN + Math.PI / 2 }, { kind: 'floristeria', ...at.floristeria, r: 2.6, angle: DOWN },
   // El arco va oblicuo a la muralla; se mira desde la escalinata, que sube del noroeste.
   { kind: 'arco', x: 590.8, z: -526.4, r: 3.4, angle: 1.02 + Math.PI },
   { kind: 'letras', x: 516.7, z: -517.5, r: 5.5, angle: 0.8 },
@@ -172,7 +208,8 @@ const monuments: MonumentDef[] = [
   { kind: 'pilar', x: 548.4, z: -467.8, r: 1.6, angle: -2.13 },
   { kind: 'cristo', x: 755.7, z: -374.3, r: 4.5, angle: 0.445 },
   { kind: 'alcantara', x: 647, z: -475.6, r: 0.8, angle: 0.4 },
-  { kind: 'sanjorge', x: 655, z: -396, r: 1.6, angle: 1.1 },
+  { kind: 'compania', ...spot(0, 0), r: 10, angle: OUTWARD },
+  { kind: 'sanjorge', ...spot(0, 12.62), r: 1.2, angle: OUTWARD + Math.PI / 2 },
   // La Montaña: el Sagrado Corazón mira a la ciudad, y las letras azules van delante de la portada.
   { kind: 'busto', x: 2206.5, z: 705.8, r: 0.9, angle: -1.9 },
   { kind: 'sagrado', x: 2300.7, z: 800.3, r: 2.6, angle: -1.88 },
@@ -234,7 +271,7 @@ const gatherings: GatheringDef[] = [
 
 /** Piezas que no vienen en OpenStreetMap con nombre de sitio. */
 const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
-  ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria],
+  ['Cruz de los Caídos', at.cruz], ['Fuente Luminosa', at.luminosa], ['Templete de la música', at.templete], ['Floristería del paseo', at.floristeria], ['Quiosco El Triciclo', at.quiosco], ['Prensa y Revistas', at.prensa],
   ['Estatua de Hernán Cortés', at.jinete], ['Letras de Cáceres', { x: 516.7, z: -517.5 }],
   ['Plaza de Toros', data.bullring],
   ['Cueva de Maltravieso', { x: 676, z: 1376 }],
@@ -306,7 +343,8 @@ export const CACERES: ZoneDef = {
   parking: data.parking,
   owners: 40,
   terrain,
-  steps: data.steps,
+  steps: compania.steps,
+  terraces: compania.terraces,
   surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
   hatches: data.hatches.map(walked),
@@ -325,7 +363,7 @@ export const CACERES: ZoneDef = {
   blocks,
   arcades: [],
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
-  walls: data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))),
+  walls: [...data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))), ...compania.walls],
   fences: data.fences ?? [],
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l)),
