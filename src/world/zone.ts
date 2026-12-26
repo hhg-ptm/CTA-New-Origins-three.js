@@ -7,6 +7,7 @@ import type { BullringDef } from './bullring';
 import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
+import type { MallDef } from './mallPlan';
 import type { Plot, StepsDef, TerrainGrid } from './terrain';
 
 /**
@@ -67,6 +68,8 @@ export interface ZoneDef {
   pickups: readonly PickupSpawn[];
   /** Naves de los talleres y concesionarios. */
   halls?: readonly HallDef[];
+  /** Centro comercial en el que se entra, con su aparcamiento debajo. */
+  mall?: MallDef;
   garages: readonly GarageDef[];
   dealers: readonly DealerDef[];
   /** En ciudad: césped cuidado, casas hasta el horizonte y no campo. */
@@ -191,6 +194,8 @@ export interface DeckDef {
   /** Calzadas: a cuántos metros del eje va su centro, a la derecha, y su ancho. */
   lanes?: readonly (readonly [number, number])[];
   piers?: readonly Vec2[];
+  /** Solo dice por dónde se pisa: lo dibuja otro. */
+  hollow?: boolean;
 }
 
 /** Vías con sus andenes. Las líneas van en listas planas x, z. */

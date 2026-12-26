@@ -5,6 +5,7 @@ vi.mock('../../render/textures', async () => {
   return { createSurfaces: () => ({}), leafTexture: () => new three.Texture(), dataTexture: () => new three.Texture() };
 });
 
+import { from } from '../../core/level';
 import { Vector3 } from 'three';
 import { pointInPolygon } from '../../core/geom';
 import { laneEnds, Route } from '../../core/roads';
@@ -35,16 +36,17 @@ const inBlock = (x: number, z: number): boolean => (blocksBy.get(`${Math.floor(x
 describe('Cáceres', () => {
   it('se sale a pie llano y sin tropezar de cada comercio', () => {
     const count = (kind: string): number => CACERES.buildings.filter((b) => b.kind === kind).length;
-    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 15, 22, 11, 10]);
+    expect(['gunshop', 'store', 'bar', 'clothes', 'barber'].map(count)).toEqual([7, 16, 23, 13, 11]);
     // Las viviendas, en `caceres-viviendas.test.ts`.
     for (const def of CACERES.buildings.filter((b) => isShop(b.kind))) {
       const out = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + 0.6);
       goTo(out.x, out.z);
       const shop = world.buildings.find((b) => b.def.id === def.id)!;
-      expect(Math.abs(world.terrain.heightAt(out.x, out.z) - shop.baseY)).toBeLessThan(0.25);
+      // Los del centro comercial salen a la galería, que va por encima del aparcamiento.
+      expect(Math.abs(from(shop.baseY, () => world.groundAt(out.x, out.z)) - shop.baseY), def.name).toBeLessThan(0.25);
       for (const clear of [0.6, 1.2]) {
         const p = localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, def.z0 + def.d + clear);
-        expect(world.collide(p.x, p.z, 0.24, 0), `${def.name} a ${clear} m`).toBe(false);
+        expect(from(shop.baseY, () => world.collide(p.x, p.z, 0.24, 0)), `${def.name} a ${clear} m`).toBe(false);
       }
     }
   }, 90000);

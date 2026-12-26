@@ -7,6 +7,14 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Centro comercial y vallas, 26 de diciembre
+
+| Fallo | Qué pasaba | Cómo se vio |
+|---|---|---|
+| Ruta de la Plata sin interior | Era una nave ciega con dos rótulos. Rehecho por fuera y por dentro | aviso del usuario, Catastro, foto aérea y a pie de calle |
+| Entrada del aparcamiento cortada | El ramal tenía un solo carril y acababa en un bordillo, a un lado de la boca | jugando |
+| Faltaban vallas | Pistas, piscinas, parques, bloques, naves y fincas estaban abiertos | aviso del usuario y fotos |
+
 ## Monumentos y webs, 26 de diciembre
 
 | Fallo | Qué pasaba | Cómo se vio |

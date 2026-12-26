@@ -88,6 +88,7 @@ export class ShopLife {
   /** Puerta de aluminio y cristal, con las bisagras en el origen. */
   private hinge(room: LocalRoom): THREE.Group {
     const leaf = new THREE.Group();
+    if (room.leaf === 0) return leaf;
     const metal = this.mats.solid(0x2c2f33, 0.45, 0.35);
     const tall = room.leaf - 0.04;
     box(leaf, 0.94, 0.2, 0.05, 0.48, 0.12, 0, metal);

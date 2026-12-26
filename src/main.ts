@@ -49,7 +49,7 @@ import { BOARD_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
 import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
-import { from } from './core/level';
+import { from, STOREY_M } from './core/level';
 import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
 import { Manhunt, type Guise } from './game/manhunt';
 import { NpcManager, type NpcAgent } from './game/npc';
@@ -139,6 +139,8 @@ import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './gam
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
+import { inMall } from './world/mall';
+import { mallBays, mallPoint } from './world/mallPlan';
 import { BAY_REACH } from './world/premises';
 import { Profiler, type Profile } from './render/profiler';
 import { ShopLife } from './game/shopLife';
@@ -285,7 +287,20 @@ const bulbs: THREE.Object3D[] = [...halos, ...(world.zone.halls ?? []).flatMap((
   bulb.position.set(hall.x + p.x, hall.y + 3.4, hall.z + p.z);
   bulb.userData.bulb = bulb.position;
   return bulb;
-}))];
+})), ...mallBulbs()];
+/** Luces de techo de las galerías del centro comercial. */
+function mallBulbs(): THREE.Object3D[] {
+  const { mall } = world.zone;
+  if (!mall) return [];
+  const spots = [27, 56].flatMap((v) => Array.from({ length: 11 }, (_, i) => [52 + i * 13, v] as const)).concat([[52, 41], [109, 41], [202, 20], [202, 34], [202, 48], [202, 62]]);
+  return spots.map(([u, v]) => {
+    const p = mallPoint(mall, u, v);
+    const bulb = new THREE.Object3D();
+    bulb.position.set(p.x, mall.floor + 4, p.z);
+    bulb.userData.bulb = bulb.position;
+    return bulb;
+  });
+}
 /** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
 const LIT_LAMPS = 19;
 const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
@@ -645,8 +660,10 @@ const OWN_CAR_M = 135;
 let job: { car: Vehicle; bay: number | null; done: boolean } | null = null;
 /** Todos los coches que hay en la calle. */
 let fleet: readonly Vehicle[] = [homeCar];
+/** Cota de una plaza: las del centro comercial están en su sótano. */
+const bayGround = (x: number, z: number): number => (world.zone.mall && inMall(world.zone.mall, x, z) ? world.terrain.heightAt(x, z) : world.groundAt(x, z));
 /** Las plazas del jugador y las de los concesionarios se quedan libres. */
-const parked = new ParkedCars(world.zone.parking.filter((b) => ![world.zone.car, ...world.zone.dealers.flatMap((d) => d.deliveries)].some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 4)), (x, z) => world.groundAt(x, z));
+const parked = new ParkedCars([...world.zone.parking, ...(world.zone.mall ? mallBays(world.zone.mall) : [])].filter((b) => ![world.zone.car, ...world.zone.dealers.flatMap((d) => d.deliveries)].some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 4)), bayGround);
 world.parked = (x, z, radius) => parked.touches(x, z, radius);
 scene.add(parked.root);
 function countFleet(): void {
@@ -656,6 +673,7 @@ function countFleet(): void {
 /** Coches aparcados que se tienen al lado: han dejado de ser de adorno. */
 interface Stranger { car: Vehicle; at: ParkedCar }
 let strangers: readonly Stranger[] = [];
+let garageShut = false;
 const isStranger = (car: Vehicle): boolean => job?.car === car || strangers.some((s) => s.car === car);
 
 /** Cambia por uno de verdad el aparcado que queda a mano, y al revés cuando se deja atrás intacto. */
@@ -674,16 +692,23 @@ function updateParked(px: number, pz: number): void {
   }
   const next = creative.flying ? null : parked.wanted(px, pz);
   const model = next && carModels.get(next.kind);
-  if (next && model && !fleet.some((c) => Math.hypot(c.x - next.x, c.z - next.z) < 3)) {
+  if (next && model && Math.abs(bayGround(next.x, next.z) - (vehicle.occupied ? vehicle.y : player.position.y)) < STOREY_M && !fleet.some((c) => Math.hypot(c.x - next.x, c.z - next.z) < 3)) {
     const car = createVehicle(next, next.kind);
     car.attachModel(model, next.paint);
+    car.y = bayGround(next.x, next.z);
     car.settle(world);
     scene.add(car.root);
     strangers = [...strangers, { car, at: next }];
     parked.yield(next.index, true);
     countFleet();
   }
-  if (parked.update(px, pz, (c) => fleet.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 3))) shade.refresh();
+  // Los del aparcamiento del centro comercial, solo cuando se ve.
+  const shut = world.mall !== null && !world.mall.cellarShown ? world.mall.def : null;
+  if ((shut !== null) !== garageShut) {
+    garageShut = shut !== null;
+    parked.redo();
+  }
+  if (parked.update(px, pz, (c) => (shut !== null && inMall(shut, c.x, c.z)) || fleet.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 3))) shade.refresh();
 }
 
 /** Coches en exposición: uno de cada modelo, con la pinta del que se esté mirando. */
@@ -750,7 +775,8 @@ function inShot({ x, y, z }: { x: number; y: number; z: number }): boolean {
 }
 const shotAt = new THREE.Vector3();
 /** Desde dentro no se dibujan las plantas de arriba: quien anda por ellas parecería flotar. */
-function upAbove({ x, z, floor }: { x: number; z: number; floor: number }): boolean {
+function upAbove({ x, y, z, floor }: { x: number; y: number; z: number; floor: number }): boolean {
+  if (world.overhead(x, y, z)) return true;
   const house = floor > player.floor ? world.buildingAt(player.position.x, player.position.z) : null;
   return house !== null && house === world.buildingAt(x, z);
 }
@@ -3393,7 +3419,7 @@ function carAtHand(px: number, pz: number): Vehicle | null {
     const driven = traffic.driverOf(car) !== null;
     // Ya entregado: está cerrado.
     if (job?.done && car === job.car) continue;
-    if (dist >= closest || !car.canEnter(px, pz) || player.floor !== 0 || (driven && Math.abs(car.speed) > 2.5)) continue;
+    if (dist >= closest || !car.canEnter(px, pz) || Math.abs(car.y - player.position.y) > STOREY_M || player.floor !== 0 || (driven && Math.abs(car.speed) > 2.5)) continue;
     best = car;
     closest = dist;
   }

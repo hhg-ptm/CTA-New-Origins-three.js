@@ -189,6 +189,11 @@ export class ParkedCars {
     this.stale = true;
   }
 
+  /** Ha cambiado cuáles se ven: a la próxima se rehacen. */
+  redo(): void {
+    this.stale = true;
+  }
+
   /** Rehace las filas si el jugador se ha movido, y dice si lo ha hecho. `busy` dice si en la plaza hay ya un coche. */
   update(x: number, z: number, busy: (car: ParkedCar) => boolean): boolean {
     if (this.rows.size === 0 || (!this.stale && Math.hypot(x - this.at.x, z - this.at.z) < 6)) return false;

@@ -1,4 +1,5 @@
 import { hallPolygon } from '../world/halls';
+import { mallRing } from '../world/mallPlan';
 import { arcPlan, RING_ARCS } from '../world/bullring';
 import { LAYER } from './mapPainter';
 import { MapTiles } from './mapTiles';
@@ -107,13 +108,14 @@ export class CityMap {
       add('floor', area < 0 ? [...poly].reverse() : poly, SURFACE_INK[kind]);
     }
     // Los tableros de los puentes no son suelo, pero la calle sigue por ellos.
-    for (const d of zone.decks ?? []) if (d.kind === 'road') for (const { poly } of d.slabs) add('floor', poly, SURFACE_INK.asphalt);
+    for (const d of zone.decks ?? []) if (d.kind === 'road' && !d.hollow) for (const { poly } of d.slabs) add('floor', poly, SURFACE_INK.asphalt);
     for (const c of zone.courts ?? []) add('floor', rectPolygon(c.x, c.z, c.w, c.d, c.angle), INK.walk);
     for (const p of zone.pools ?? []) add('floor', p.poly, INK.water);
     if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) add('old', arcPlan(zone.bullring, i));
     for (const b of zone.blocks) add(b.flats?.style ? 'old' : 'block', b.poly);
     for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) add('block', [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
     for (const h of zone.halls ?? []) add('block', hallPolygon(h));
+    if (zone.mall) add('block', mallRing(zone.mall));
     for (const w of zone.walls) add('wall', [w.a, w.b]);
     for (const s of zone.chart?.streets ?? []) if (s.main) for (const line of s.lines) add('main', line.flatMap((x, i) => (i % 2 ? [] : [{ x, z: line[i + 1]! }])));
     this.tiles = new MapTiles({

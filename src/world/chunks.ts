@@ -17,6 +17,8 @@ import { Garden } from './garden';
 import { portalsOf } from './portals';
 import { addSteps, addTerrace, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
 import { Hall } from './halls';
+import { inMall, type Mall } from './mall';
+import { mallQuad } from './mallPlan';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
 import type { Terrain } from './terrain';
 import { addStreetWear } from './streetwear';
@@ -35,7 +37,7 @@ import { dataTexture } from '../render/textures';
 export const CHUNK_M = 32;
 
 /** Lo que puede tapar al jugador: manzanas, soportales, árboles, puentes y marquesinas. */
-export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy;
+export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy | Mall;
 
 export interface WorldChunk {
   key: string;
@@ -146,7 +148,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   for (const d of zone.arcades.filter(mine)) occluders.push(new Arcade(mats, d));
-  for (const [i, d] of (zone.decks ?? []).entries()) if (mine(middle(d.slabs.flatMap((s) => s.poly)))) occluders.push(new Deck(mats, d, 880000 + i, (x, z) => terrain.heightAt(x, z)));
+  for (const [i, d] of (zone.decks ?? []).entries()) if (!d.hollow && mine(middle(d.slabs.flatMap((s) => s.poly)))) occluders.push(new Deck(mats, d, 880000 + i, (x, z) => terrain.heightAt(x, z)));
   for (const [i, d] of (zone.canopies ?? []).entries()) if (mine(middle(d.poly))) occluders.push(new Canopy(mats, d, 881000 + i, (x, z) => terrain.heightAt(x, z)));
   const statics = new THREE.Group();
   const trees = zone.trees.filter(mine);
@@ -259,10 +261,11 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   yield;
   if (zone.urban) {
     const base = (x: number, z: number): number => terrain.drawnHeightAt(x, z);
+    const roofed = (x: number, z: number): boolean => zone.mall !== undefined && inMall(zone.mall, x, z);
     addStreetWear({
       parent: statics, mats, zone, box: { x0, z0, x1, z1 }, heightAt: base,
-      onRoad: (x, z) => surfaceAt(zone, x, z) === 'asphalt' && !buried(zone.decks ?? [], base, x, z),
-      onPavement: (x, z) => { const kind = surfaceAt(zone, x, z); return kind === 'paving' || kind === 'slabs' || kind === 'mosaic'; },
+      onRoad: (x, z) => !roofed(x, z) && surfaceAt(zone, x, z) === 'asphalt' && !buried(zone.decks ?? [], base, x, z),
+      onPavement: (x, z) => { if (roofed(x, z)) return false; const kind = surfaceAt(zone, x, z); return kind === 'paving' || kind === 'slabs' || kind === 'mosaic'; },
     });
     yield;
   }
@@ -464,6 +467,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   const walls = zone.walls.map((w) => segmentPolygon(w.a, w.b, w.thick + 0.7)).filter((poly) => poly.some((p) => near(p.x, p.z, 40)));
   const monuments = (zone.monuments ?? []).filter((m) => near(m.x, m.z, m.r + 1));
   const blocked = (x: number, z: number): boolean =>
+    (zone.mall !== undefined && inMall(zone.mall, x, z)) ||
     blocks.some((b) => pointInPolygon(x, z, b.poly)) ||
     steps.some((s) => Math.abs(x - s.x) < s.width / 2 + 0.3 && Math.abs(z - s.z) < s.length / 2 + 0.3) ||
     buildings.some((b) => {
@@ -616,6 +620,8 @@ function* terrainMesh(
   const pits = zone.buildings.filter((b) => b.under).map((b) => [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
   // Ni bajo las pistas con su propia cota.
   pits.push(...(zone.courts ?? []).filter((c) => c.y !== undefined).map((c) => rectPolygon(c.x, c.z, c.w, c.d, c.angle)));
+  const { mall } = zone;
+  if (mall) pits.push(...mall.pits.map((r) => mallQuad(mall, r)));
   const boxed = pits.map((pit) => ({ pit, x0: Math.min(...pit.map((p) => p.x)), x1: Math.max(...pit.map((p) => p.x)), z0: Math.min(...pit.map((p) => p.z)), z1: Math.max(...pit.map((p) => p.z)) }));
   for (let j = 0; j < nz; j += 1) {
     for (let i = 0; i < nx; i += 1) {

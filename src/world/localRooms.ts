@@ -31,6 +31,8 @@ export interface LocalRoom {
   readonly leaf: number;
   /** Donde cuelgan los muebles: así se esconden con su edificio. */
   readonly holder: THREE.Object3D;
+  /** Las paredes ya están puestas (`walls`), o es un corro al aire, sin paredes, suelo ni puerta (`all`). */
+  readonly bare?: 'walls' | 'all';
 }
 
 /** Sitio de una persona, en ejes del local: `x` a la derecha, `z` hacia la calle. */
@@ -428,6 +430,15 @@ const FITTINGS: Record<string, (f: Fitter) => void> = {
     f.counter((g, w) => fit.buildCounter(g, f.mats, false, w), ['till', 'talk'], 2);
   },
 };
+// Corros de la galería de un centro comercial: el mobiliario ya está puesto.
+FITTINGS.bench = (f) => {
+  const m = f.deep / 2;
+  for (const [x, s] of [[0.7, 1], [1.3, -1], [1.8, 1], [0.6, -1]] as const) f.spots.push({ x, z: -m + s * 0.96, dx: 0, dz: s, sit: true, does: f.pick([['phone', undefined, 'phone'], ['talk', 'listen'], [undefined, 'phone', 'read']]) });
+  f.spots.push({ x: f.wide + 0.9, z: -m + 0.2, dx: -1, dz: 0.2, does: ['talk', 'hips', 'listen'] }, { x: f.wide + 0.4, z: -m - 0.7, dx: 0.4, dz: 1, does: ['listen', 'talk', 'phone'] });
+};
+FITTINGS.stand = (f) => {
+  f.spots.push({ x: f.wide / 2, z: -f.deep / 2, dx: 0, dz: 1, staff: true, does: ['till', 'talk', 'wipe'] }, { x: f.wide / 2 + 0.2, z: 0.5, dx: 0, dz: -1, does: ['point', 'talk', 'listen'] }, { x: f.wide / 2 - 0.7, z: 0.7, dx: 0.4, dz: -1, does: ['listen', 'phone'] }, { x: f.wide + 0.6, z: -f.deep / 2, dx: -1, dz: 0, does: ['listen', 'point'] });
+};
 for (const [kind, same] of [['pizza', 'burger'], ['kebab', 'burger'], ['sandwich', 'burger'], ['store', 'super'], ['butcher', 'deli'], ['fish', 'deli']] as const) FITTINGS[kind] = FITTINGS[same]!;
 FITTINGS.restaurant = (f) => dining(f, { top: f.pick([0xf4efe4, 0xb84a3a, 0xe8d8b0]), chair: 0x5a3824, cloth: true, food: 'plate' });
 FITTINGS.tavern = (f) => dining(f, { top: 0x9a6a40, chair: 0x6a4428, food: 'pint' });
@@ -447,6 +458,24 @@ function goods(f: Fitter, display: (g: THREE.Group, w: number) => void, colors: 
   f.counter((g, w) => fit.buildClothesCounter(g, f.mats, w), ['talk', 'till', undefined], 1);
   const wide = f.windows.at(-1);
   if (wide) f.browse(wide.x - wide.w * 0.35, -1.05, wide.x + wide.w * 0.1);
+}
+
+/** Lo que llena un local hondo entre el escaparate y el mostrador. */
+function aisles(f: Fitter, kind: string): void {
+  const worn = kind === 'clothes' || kind === 'shoes';
+  if (!worn && !['gift', 'perfume', 'books', 'phone', 'computer', 'tea', 'stationery', 'jewelry', 'hardware'].includes(kind)) return;
+  const tints = f.pick([[0xc0704a, 0x4a8a8a, 0xe0c080], [0x3f6a9a, 0xe0b040, 0xb0394a], [0x5a7a4a, 0xd8c090, 0x8a5a7a]]);
+  let k = 0;
+  for (let z = -2.6; z > -(f.deep - 2.6); z -= 2.1) for (let x = 1.6; x < f.wide - 1.3; x += 2.7, k += 1) {
+    if (Math.abs(x - f.door) < 1) continue;
+    f.put(x, z, (g) => {
+      if (!worn) showcase(g, f.mats, 1.5, tints);
+      else if (kind === 'shoes') (k % 2 ? fit.buildPouf : (h: THREE.Group, m: Materials): void => showcase(h, m, 1.6, [0x6a3a26, 0x1f2024, 0xb0394a, 0x3f6a9a]))(g, f.mats);
+      else if (k % 3 === 0) fit.buildRoundRack(g, f.mats);
+      else fit.buildRail(g, f.mats, 1.7, k % 5);
+    });
+    if (k % 3 === 1) f.browse(x + 0.2, z + 0.85, x + 1.1);
+  }
 }
 
 function office(f: Fitter, color: number): void {
@@ -493,13 +522,17 @@ export function* furnish(mats: Materials, room: LocalRoom): Generator<void, { ro
     shell.add(mesh);
   };
   const boards = FLOORS[kind];
-  flat(W, 0.06, D, W / 2, -0.01, -D / 2, boards === undefined ? mats.surface(f.rnd() < 0.5 ? 'wood' : 'clayTile') : kind === 'pub' || kind === 'tavern' || kind === 'restaurant' || kind === 'cafe' || kind === 'hotel' ? mats.timber(boards) : mats.solid(boards, 0.35));
-  flat(W, tall, 0.04, W / 2, tall / 2, -D + 0.02, wall);
-  for (const x of [0.02, W - 0.02]) flat(0.04, tall, D, x, tall / 2, -D / 2, wall);
+  if (room.bare !== 'all') flat(W, 0.06, D, W / 2, -0.01, -D / 2, boards === undefined ? mats.surface(f.rnd() < 0.5 ? 'wood' : 'clayTile') : kind === 'pub' || kind === 'tavern' || kind === 'restaurant' || kind === 'cafe' || kind === 'hotel' ? mats.timber(boards) : mats.solid(boards, 0.35));
+  if (!room.bare) flat(W, tall, 0.04, W / 2, tall / 2, -D + 0.02, wall);
+  if (!room.bare) for (const x of [0.02, W - 0.02]) flat(0.04, tall, D, x, tall / 2, -D / 2, wall);
   f.root.add(shell);
   yield;
   (FITTINGS[kind] ?? FITTINGS.gift!)(f);
   yield;
+  if (room.bare === 'walls' && D > 5.5) {
+    aisles(f, kind);
+    yield;
+  }
   const { root } = f;
   root.name = `local-${name}`;
   root.position.set(room.at.x, room.floor, room.at.z);

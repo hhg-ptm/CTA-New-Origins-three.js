@@ -15,6 +15,9 @@ import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
+import { inMall } from '../mall';
+import { mallAxes, mallPoint } from '../mallPlan';
+import { RUTA, RUTA_BUILDINGS, RUTA_DECK, RUTA_VISITORS } from './caceres-ruta';
 import type { BlockDef, FacultyDef, BusNetwork, Crown, FlatsDef, GatheringDef, LampDef, LocalDef, MonumentDef, MonumentKind, NpcSpawn, OldStyle, SurfaceDef, Trade, TreeDef, ZebraDef, ZoneDef } from '../zone';
 import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
@@ -122,6 +125,8 @@ function walked(hops: readonly number[]): Vec2[] {
   }
   return out;
 }
+/** El centro comercial se levanta aparte, con su interior: sobra la nave que trae el Catastro. */
+const isMall = (poly: readonly Vec2[]): boolean => poly.length > 30 && inMall(RUTA, poly.reduce((s, p) => s + p.x, 0) / poly.length, poly.reduce((s, p) => s + p.z, 0) / poly.length);
 const plots = data.blocks.map((b) => ({ ...b, poly: walked(b.poly) }));
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
@@ -142,7 +147,7 @@ for (const b of plots) if (b.id === CHURCH) {
 for (const b of plots) if (b.style === 'chapel' && b.poly.some((p) => Math.hypot(p.x - 51.16, p.z + 1398.38) < 0.5)) Object.assign(b, { crown: 'martyrs', y1: b.y1 - 1.8 });
 const compania = companyStairs(relief, data.steps);
 
-const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
+const blocks: BlockDef[] = plots.filter(({ poly }) => !isMall(poly)).map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
   id, poly, y0, y1, tint: crown === 'martyrs' ? 0xf6f3ea : faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
@@ -186,7 +191,7 @@ const shops: BuildingDef[] = data.shops.map((s) => ({
 
 const TRADES: Partial<Record<string, Trade>> = { clothes: 'tailor', barber: 'barber' };
 const buildings = [...shops, ...homes];
-const clerks: NpcSpawn[] = shops.map((b) => {
+const clerks: NpcSpawn[] = [...shops, ...RUTA_BUILDINGS].map((b) => {
   const at = planOf(b).clerk;
   const trade = TRADES[b.kind ?? ''];
   return { id: b.id, role: 'clerk', speed: 0, floor: 0, ...(trade ? { trade } : {}), uniform: b.fit!.tone, waypoints: [localToWorld(b, b.x0 + at.x, b.z0 + at.z)] };
@@ -317,6 +322,7 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Cueva de Maltravieso', { x: 676, z: 1376 }],
   ['Santuario de la Montaña', { x: 2286, z: 822 }], ['Sagrado Corazón', { x: 2300.7, z: 800.3 }], ['Mirador de la Montaña', { x: 2262.5, z: 781 }],
   ['Cocheras de autobuses', { x: -224, z: 1096 }],
+  ['Centro comercial Ruta de la Plata', { x: -921, z: 258 }],
   ['Minas de Aldea Moret', { x: -1291.5, z: 2350 }],
 ];
 
@@ -335,6 +341,17 @@ const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypo
 /** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
 const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
+
+/** El ramal que sube al aparcamiento del centro comercial viene con un solo carril: se ensancha hasta lo que mide la boca y llega a ella. */
+const mouth = (p: Vec2): Vec2 => {
+  if (Math.abs(p.x - RUTA.x) > 40 || Math.abs(p.z - RUTA.z) > 40) return p;
+  const { x: u, z: v } = mallAxes(RUTA, p.x, p.z);
+  if (u < 10 || u > 18.8 || v < -5.95 || v > -0.4) return p;
+  return mallPoint(RUTA, u < 16 ? u - 5 : u, v > -2.2 ? v + 0.9 : v);
+};
+
+/** Delante de la boca del aparcamiento y del pórtico del centro comercial no hay árboles. */
+const beforeMall = (p: Vec2): boolean => { const { x: u, z: v } = mallAxes(RUTA, p.x, p.z); return v > -6.4 && v < 1 && ((u > 8 && u < 19) || (u > 193 && u < 211)); };
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
@@ -385,21 +402,22 @@ export const CACERES: ZoneDef = {
   terrain,
   steps: compania.steps,
   terraces: compania.terraces,
-  surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
+  surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: kind === 'asphalt' ? walked(poly).map(mouth) : walked(poly) })),
   islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
   hatches: data.hatches.map(walked),
   stripes: data.stripes,
   courts: data.courts,
   pools: data.pools.map(({ kind, poly }) => ({ kind, poly: walked(poly) })),
   streams: data.streams ?? [],
-  decks: data.decks,
+  decks: [...data.decks, RUTA_DECK],
   railway: {
     tracks: data.tracks, platforms: data.platforms, train: data.train,
     // La vía que pasa pegada al andén principal.
     service: platformTrack(data.tracks.map((t) => t.line)),
   },
   canopies: data.canopies,
-  buildings,
+  buildings: [...buildings, ...RUTA_BUILDINGS],
+  mall: RUTA,
   blocks,
   arcades: [],
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
@@ -408,7 +426,7 @@ export const CACERES: ZoneDef = {
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
   benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
   shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
@@ -440,7 +458,7 @@ export const CACERES: ZoneDef = {
     { id: 84, role: 'police', speed: 1.7, waypoints: [{ x: 525, z: 2075 }, { x: 527, z: 2070 }] },
     { id: 85, role: 'police', speed: 1.7, waypoints: [{ x: 583, z: -2703 }, { x: 583, z: -2698 }] },
     { id: 86, role: 'police', speed: 1.7, waypoints: [{ x: 1286.5, z: -1435 }, { x: 1291, z: -1434 }] },
-    ...clerks, ...premises.clerks,
+    ...clerks, ...premises.clerks, ...RUTA_VISITORS,
   ],
   coaches: COACHES,
   population: 44,

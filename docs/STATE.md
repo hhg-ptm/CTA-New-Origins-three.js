@@ -137,6 +137,11 @@ ortográfica) ya no existe.
     subestaciones y fincas de bloques, colegios, naves y campo. Lo que está cerrado se decidió mirando 685 fotos de fachada y unos 45
     puntos a pie de calle. **Sin comprobar:** la vía del tren (27 km), los solares vacíos y la mitad de los parques infantiles, que
     siguen como estaban. A una reja o malla se le ve y se le dispara a través. Láminas en `docs/evidence/vallas/`.
+  - Centro comercial Ruta de la Plata (`src/world/mall.ts`, `src/world/mallPlan.ts` y `src/world/zones/caceres-ruta.ts`): contorno del
+    Catastro, fachadas miradas a pie de calle y cubierta según la foto aérea. Dentro, dos galerías, dos plazas, rampa mecánica y
+    aparcamiento abajo, con entrada para coches. Hay 378 plazas y 58 locales con nombres inventados y gente; en cinco se entra y se compra.
+    **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro; los fondos, los
+    rótulos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
   - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
   - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
     toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos

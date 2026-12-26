@@ -3,7 +3,7 @@ import { inReach } from './reach';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
 import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
-import { under } from '../core/level';
+import { under, STOREY_M } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { onTracks } from './railway';
 import { deckAt, deckBlocks, deckSurface } from './decks';
@@ -13,6 +13,8 @@ import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { doorId, Hall, inHall } from './halls';
+import { inMall, Mall } from './mall';
+import { mallPlots, mallRing } from './mallPlan';
 import { isShop, planOf, SHOP_REACH } from './shops';
 import { clubOpen } from '../game/hours';
 import { prepareSigns } from './shopFront';
@@ -20,7 +22,7 @@ import { Backdrop } from './backdrop';
 import type { SetPiece } from './setPieces';
 import { Block, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
-import type { BlockDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
+import type { NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
 /** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
 const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
@@ -101,9 +103,9 @@ export class World implements CollisionWorld {
   /** Edificios demasiado grandes para repartirlos: se levantan al acercarse y ya no se quitan. */
   private readonly huge: WorldChunk | null;
   /** Los que faltan por levantar. */
-  private readonly plans: { def: BlockDef; x: number; z: number; r: number }[] = [];
+  private readonly plans: { poly: readonly Vec2[]; make: () => Block | Mall; x: number; z: number; r: number }[] = [];
   /** El que está a medias. */
-  private rising: { def: BlockDef; block: Block } | null = null;
+  private rising: { poly: readonly Vec2[]; block: Block | Mall } | null = null;
   private readonly backdrop: Backdrop | null;
   /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
   private readonly late = new Set<string>();
@@ -124,11 +126,11 @@ export class World implements CollisionWorld {
     this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
-    this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }]))]);
+    this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])), ...(zone.mall ? mallPlots(zone.mall) : [])]);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
     prepareSigns(zone);
-    prepareBoards(zone.blocks.flatMap((b) => b.flats?.locals ?? []));
+    prepareBoards([...zone.blocks.flatMap((b) => b.flats?.locals ?? []), ...(zone.mall?.units ?? []).flatMap(({ name, kind }) => (name && kind ? [{ edge: 0, a: 0, b: 0, name, kind }] : []))]);
     preparePlates(zone.plates ?? []);
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
@@ -139,11 +141,14 @@ export class World implements CollisionWorld {
   // ------------------------------------------------------------------ chunks
 
   private buildHuge(): WorldChunk | null {
-    for (const def of this.zone.blocks) {
-      if (!isHuge(def.poly)) continue;
-      const [xs, zs] = [def.poly.map((p) => p.x), def.poly.map((p) => p.z)];
+    const { mall } = this.zone;
+    const height = (x: number, z: number): number => this.terrain.heightAt(x, z);
+    const big = this.zone.blocks.filter((def) => isHuge(def.poly)).map((def) => ({ poly: def.poly, make: (): Block | Mall => new Block(this.mats, def, height, true) }));
+    if (mall) big.push({ poly: mallRing(mall), make: () => (this.mall = new Mall(this.mats, mall, height)) });
+    for (const { poly, make } of big) {
+      const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
       const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-      this.plans.push({ def, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 });
+      this.plans.push({ poly, make, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 });
     }
     if (this.plans.length === 0) return null;
     const root = new THREE.Group();
@@ -155,7 +160,7 @@ export class World implements CollisionWorld {
   /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
   private raise(x: number, z: number, reach: number): boolean {
     if (this.rising) {
-      const { block, def } = this.rising;
+      const { block, poly } = this.rising;
       this.rising = null;
       block.finish();
       this.hugeOnes.push({ root: block.root, sphere: block.bounds() });
@@ -164,7 +169,7 @@ export class World implements CollisionWorld {
       this.huge!.root.add(block.root);
       this.huge!.occluders.push(block);
       this.huge!.solids.push(...block.solids);
-      const [xs, zs] = [def.poly.map((p) => p.x), def.poly.map((p) => p.z)];
+      const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
       this.fresh.push([Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1]);
       this.near.clear();
       return true;
@@ -176,8 +181,8 @@ export class World implements CollisionWorld {
       if (d < near) [best, near] = [i, d];
     });
     if (best < 0) return false;
-    const { def } = this.plans.splice(best, 1)[0]!;
-    this.rising = { def, block: new Block(this.mats, def, (px, pz) => this.terrain.heightAt(px, pz), true) };
+    const { poly, make } = this.plans.splice(best, 1)[0]!;
+    this.rising = { poly, block: make() };
     return true;
   }
 
@@ -291,6 +296,14 @@ export class World implements CollisionWorld {
     return this.backdrop?.work(x, z, HORIZON_M, until) ?? true;
   }
 
+  /** El centro comercial, cuando ya está levantado. */
+  mall: Mall | null = null;
+
+  /** ¿Está a otro piso que quien juega? Desde el aparcamiento no se dibuja la gente de las tiendas. */
+  overhead(x: number, y: number, z: number): boolean {
+    return this.mall !== null && this.mall.sunk && inMall(this.mall.def, x, z) && !this.mall.below(x, y, z);
+  }
+
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
   updateChunks(x: number, z: number): boolean {
     const { cx, cz } = chunkCoordsAt(x, z);
@@ -347,7 +360,7 @@ export class World implements CollisionWorld {
 
   /** Locales con interior a la vista en los trozos activos. */
   localRooms(): LocalRoom[] {
-    return this.active.flatMap((c) => c.occluders.flatMap((o) => (o instanceof Block ? o.rooms : [])));
+    return this.active.flatMap((c) => c.occluders.flatMap((o) => (o instanceof Block || o instanceof Mall ? o.rooms : [])));
   }
 
   activeChunkCount(): number {
@@ -441,7 +454,7 @@ export class World implements CollisionWorld {
   // ---------------------------------------------------------------- consulta
 
   contains(x: number, z: number): boolean {
-    return this.buildingAt(x, z) !== null || (this.zone.halls?.some((h) => Math.abs(h.x - x) < 40 && Math.abs(h.z - z) < 40 && inHall(h, x, z)) ?? false);
+    return this.buildingAt(x, z) !== null || (this.zone.halls?.some((h) => Math.abs(h.x - x) < 40 && Math.abs(h.z - z) < 40 && inHall(h, x, z)) ?? false) || (this.zone.mall !== undefined && inMall(this.zone.mall, x, z));
   }
 
   buildingAt(x: number, z: number): Building | null {
@@ -489,6 +502,9 @@ export class World implements CollisionWorld {
     if (floor > 0) return false;
     for (const s of solids) if (deckBlocks(s) && !under(s.top) && (y === undefined || topAt(s, x, z) > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
+    // Por la planta de tiendas no se choca con lo aparcado debajo.
+    const slab = this.parked === null ? null : this.deckAt(x, z);
+    if (slab !== null && slab - this.terrain.heightAt(x, z) > STOREY_M) return false;
     return this.parked !== null && (y === undefined || y < this.terrain.heightAt(x, z) + 1.45) && this.parked(x, z, radius);
   }
 
@@ -641,6 +657,7 @@ export class World implements CollisionWorld {
   }
 
   showSolid(): void {
+    this.mall?.whole();
     this.ghostIds = [];
     for (const b of this.buildings) b.showSolid();
     for (const chunk of this.active) for (const o of chunk.occluders) o.setHidden(false);
@@ -678,6 +695,7 @@ export class World implements CollisionWorld {
       if (ghost) this.ghostIds.push(b.def.id);
       this.sample.set(px, feet + 1.15, pz);
       cuts += b.updateCutaway(b === own, floor, this.sample, camera, ghost);
+      b.root.visible = !this.overhead(b.door.x, b.baseY, b.door.z);
     }
     for (const chunk of this.active) {
       for (const o of chunk.occluders) {
