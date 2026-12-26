@@ -7,7 +7,7 @@ vi.mock('../../render/textures', async () => {
 
 import { PLAYER } from '../../config';
 import { PathGrid } from '../../core/path';
-import { Landing } from '../../game/landing';
+import { kerbs, Landing } from '../../game/landing';
 import { STASH_REACH } from '../../game/loot';
 import { Materials } from '../../render/materials';
 import { Building, localToWorld } from '../building';
@@ -36,7 +36,7 @@ describe('viviendas de Cáceres', () => {
       expect(Math.abs(world.terrain.heightAt(step.x, step.z) - home.baseY), `escalón de ${def.id}`).toBeLessThan(0.25);
       for (const out of [0.6, 1.2]) expect(world.collide(door(out).x, door(out).z, 0.24, 0), `${def.id} a ${out} m`).toBe(false);
       const grid = new PathGrid(world, CACERES.bounds);
-      const landing = new Landing(grid, CACERES.roads);
+      const landing = new Landing(grid, kerbs(CACERES.roads));
       const goal = door(1.2);
       let stop = landing.to(goal);
       for (let frame = 0; frame < 170 && !stop; frame += 1) stop = landing.to(goal);

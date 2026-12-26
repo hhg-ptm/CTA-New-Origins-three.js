@@ -7,6 +7,17 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Policía, 26 de diciembre
+
+| Fallo | Qué pasaba | Comprobado |
+|---|---|---|
+| «No hay delitos» | El modo creativo se guarda de una partida a otra y traía «Sin policía» puesto: borraba la búsqueda en cada fotograma | prueba y jugando |
+| Los coches patrulla no llegaban | A los 6 s sin verlo lo daban por perdido, antes de llegar, y daban vueltas a 80 m | prueba y jugando |
+| Nadie acudía a la Plaza Mayor ni a la ciudad vieja | La calzada más cercana está a 200 m y los refuerzos solo sabían venir en coche | prueba y jugando |
+| Agente parado en la Plaza Mayor | No alcanzaba el extremo de su ronda. Ahora va por el camino, y si está ocupado sigue por el otro | prueba y jugando |
+| Agentes quietos junto al coche del jugador | Otro coche en medio les tapaba la vista | jugando |
+| Más patrullas de la cuenta, y en atasco | Se contaban mal las que ya estaban en la calle; las de atrás se quedaban en la cola sin bajar a los agentes | jugando |
+
 ## Repaso del 25 de diciembre: calles, tiempo y viviendas
 
 | Fallo | Qué pasaba | Comprobado |

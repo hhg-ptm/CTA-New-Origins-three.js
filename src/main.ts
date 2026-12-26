@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { loadModel } from './render/model';
 import './style.css';
 import './ui/phone.css';
+import './ui/phoneWeb.css';
 import { Phone } from './ui/phone';
 import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
+import type { Trip } from './game/web';
 import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
 import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
@@ -45,7 +47,7 @@ import { Market, Wallet } from './game/economy';
 import { BOARD_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
-import { nearestOnRoad } from './core/roads';
+import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
 import { from } from './core/level';
 import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
 import { Manhunt, type Guise } from './game/manhunt';
@@ -59,7 +61,7 @@ import { findPlaces, surveyPlaces, type Places } from './game/places';
 import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
-import { Landing } from './game/landing';
+import { corners as hiddenCorners, kerbs, Landing } from './game/landing';
 import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { SpikeStrips } from './render/spikes';
 import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
@@ -516,10 +518,28 @@ const patrols = new Patrols(traffic, world.zone.roads, {
   },
   hidden: (x, z) => unseen(x, z),
   open: roomToDrive,
-  landing: (goal) => (landing ??= new Landing(paths, world.zone.roads)).to(force.besieging(suspect)?.door?.out ?? goal),
+  landing: (goal) => (landing ??= new Landing(paths, kerbs(world.zone.roads))).to(force.besieging(suspect)?.door?.out ?? goal),
+  roads: carsReach,
   blocked: () => notify('Han cortado la calle más adelante.', 3000),
   away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 130,
 });
+/** ¿Hay calzada cerca? En la Plaza Mayor y en la ciudad vieja no la hay. */
+function carsReach(at: Vec2): boolean {
+  return linksNear(world.zone.roads, at, 85).some((i) => {
+    if (world.zone.roads.links[i]!.bus) return false;
+    const [a, b] = laneEnds(world.zone.roads, i);
+    return Math.min(Math.hypot(a.x - at.x, a.z - at.z), Math.hypot(b.x - at.x, b.z - at.z)) < 85;
+  });
+}
+let footEntry: Landing | null = null;
+/** Por dónde llegan los agentes a pie: un sitio cercano que no se vea y con camino. */
+function footWay(at: Vec2): Vec2 | null {
+  footEntry ??= new Landing(paths, hiddenCorners((x, z) => unseen(x, z) && !world.contains(x, z) && !paths.blocked({ x, z })));
+  const spot = footEntry.to(at);
+  if (!spot) return null;
+  footEntry.forget();
+  return unseen(spot.x, spot.z) ? spot : null;
+}
 /** ¿Pasa un coche en línea recta de un punto a otro? Solo cuentan los muros. */
 function roomToDrive(a: Vec2, b: Vec2): boolean {
   const far = Math.hypot(b.x - a.x, b.z - a.z);
@@ -1461,13 +1481,13 @@ function takePickup(spawn: PickupSpawn): void {
 
 // ------------------------------------------------------------ testigos y delito
 
-/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa; un murete, no. */
-function clearView(viewer: NpcAgent, x: number, z: number): boolean {
+/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa, salvo con `past`; un murete, no. */
+function clearView(viewer: NpcAgent, x: number, z: number, past = false): boolean {
   const dx = x - viewer.x;
   const dz = z - viewer.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
-  return firstWallDistance(viewer.seat ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
+  return firstWallDistance(viewer.seat || past ? world : footWorld, viewer.x, viewer.z, dx / dist, dz / dist, dist, viewer.floor, shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist)) >= dist - 0.35;
 }
 
 /** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
@@ -1765,6 +1785,20 @@ function commit(kind: CrimeKind, x: number, z: number, radius: number, heard = f
     crime.report(kind, officers.length, x, z, performance.now() / 1000);
     raise(player.position);
   } else if (crowd.witness(kind, x, z, radius, heard) > 0) deed = guise();
+  // Un tiro se oye desde las casas aunque la calle esté vacía.
+  else if (kind === 'gunfire' && !overheard && crime.wantedLevel === 0 && carsReach({ x, z })) overheard = { x, z, left: 7 };
+}
+
+/** Disparos que solo han oído los vecinos desde casa, y lo que tardan en llamar. */
+let overheard: { x: number; z: number; left: number } | null = null;
+function updateOverheard(dt: number): void {
+  if (!overheard || (overheard.left -= dt) > 0) return;
+  const { x, z } = overheard;
+  overheard = null;
+  if (crime.wantedLevel > 0) return;
+  crime.report('gunfire', 1, x, z, performance.now() / 1000);
+  raise({ x, z });
+  notify('Un vecino ha oído los disparos y ha llamado a la policía.', 3600);
 }
 
 /** Cómo iba el jugador la última vez que alguien lo vio hacer algo. */
@@ -1821,8 +1855,8 @@ function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
 const upstairs = new Upstairs(paths, storeysAt);
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
-  // Desde dentro del coche, el propio coche no tapa.
-  sees: (from, to) => clearView(from, to.x, to.z),
+  // Desde dentro del coche, el propio coche no tapa; y un coche no se esconde detrás de otro.
+  sees: (from, to) => clearView(from, to.x, to.z, to.inCar),
   open(a, b) {
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const dist = Math.hypot(dx, dz);
@@ -1838,7 +1872,9 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   aboard: () => patrols.aboard,
   ride: (officer) => patrols.ride(officer),
   embark: (officer) => patrols.embark(officer),
-  motorised: () => patrols.units.length > 0 && trafficOn,
+  motorised: () => patrols.units.length > 0 && trafficOn && carsReach(suspect),
+  entry: footWay,
+  hidden: (x, z) => unseen(x, z),
   shoot: policeShot,
   quarry: () => crowd.fugitive,
   collar(officer) {
@@ -2010,7 +2046,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark).toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark).toFixed(2);
 }
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
@@ -2025,6 +2061,7 @@ function freshStart(): void {
   }
   crime.clear();
   hunt.clear();
+  overheard = null;
   handsUp = false;
   illegalSeenTimer = 0;
   health = MAX_HEALTH;
@@ -2076,6 +2113,35 @@ function kerbside(at: Vec2): Vec2 {
     if (nearestOnRoad(world.zone.roads, spot).off > 4 && !noRoom(spot.x, spot.z) && !world.contains(spot.x, spot.z)) return spot;
   }
   return at;
+}
+
+/** Viaje comprado en el móvil: se funde a negro y se vuelve al mismo sitio, días después. */
+let away: { t: number; back: string; name: string } | null = null;
+let awayDark = 0;
+function goAway(trip: Trip, nights: number, euros: number): string | null {
+  if (crime.wantedLevel > 0) return 'Con la policía detrás no te dejan subir.';
+  if (story.label) return 'Tienes un encargo a medias.';
+  if (vehicle.occupied || ride || myBus || cab || creative.flying || player.floor > 0 || world.contains(player.position.x, player.position.z)) return 'Sal a la calle, a pie, y te recogen.';
+  if (away || custody || downFor >= 0 || player.fallen) return 'Ahora mismo no.';
+  if (!pay(euros, `Viaje a ${trip.name}`)) return 'No te llega. Prueba de pie.';
+  phone.close();
+  away = { t: 0, back: trip.back, name: `${trip.name}, ${nights === 1 ? 'una noche' : `${nights} noches`}` };
+  return null;
+}
+function updateAway(dt: number): void {
+  if (!away) return;
+  const before = away.t;
+  away.t += dt;
+  awayDark = away.t < 2.4 ? Math.min(1, away.t / 0.8) : Math.max(0, 1 - (away.t - 2.4) / 0.9);
+  if (before < 1 && away.t >= 1) {
+    health = MAX_HEALTH;
+    hunt.clear();
+    cycle.hour = 11;
+    cycle.update(0);
+    shade.refresh();
+    notify(`${away.name}. ${away.back}`, 6500);
+  }
+  if (awayDark === 0 && away.t > 2.4) away = null;
 }
 
 function updateCustody(dt: number): void {
@@ -3628,24 +3694,6 @@ function updateCab(dt: number): void {
   }
 }
 
-/** Comida que llega al rato, estés donde estés. */
-function mealOffer(good: Good): Offer {
-  const { blocked: _blocked, ...offer } = goodOffer(good);
-  return {
-    ...offer, verb: 'Pedir', text: `${good.text} En la mano en un cuarto de minuto.`,
-    ...(wallet.canAfford(good.price) ? {} : { blocked: 'No te llega' }),
-    run() {
-      wallet.spend(good.price);
-      errands.after(14, () => {
-        if (downFor >= 0) return;
-        health = Math.min(MAX_HEALTH, health + good.heal);
-        apps.receive('Ñam a domicilio', `${good.name}: entregado. Que aproveche.`);
-      });
-      return 'Pedido hecho. Va para allá.';
-    },
-  };
-}
-
 const LUXURY = 44_000;
 const carShelf = (title: string, fits: (s: CarOnSale) => boolean): ShopTab => {
   const [tab] = dealerTabs({ sales: CARS_ON_SALE.filter(fits), own: () => ownCars, full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar, takeBack() {} }, wallet);
@@ -3693,12 +3741,9 @@ const apps = new PhoneApps({
   bring: bringOwn,
   shops: {
     cars: [carShelf('Coches', (s) => !isBike(s.kind) && s.price < LUXURY), carShelf('Lujo', (s) => !isBike(s.kind) && s.price >= LUXURY), carShelf('Motos', (s) => isBike(s.kind))],
-    arms: [{ title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }],
-    clothes: clothesTabs(closet, wallet),
-    food: [{ title: 'Carta', empty: '', offers: () => [...GOODS_ON_SALE.bar, ...GOODS_ON_SALE.store].filter((g) => !g.treat).map(mealOffer) }],
     used: [usedCars],
   },
-  undress: () => closet.show(closet.outfit),
+  pay, travel: goAway,
   concept: (text) => { wallet.concept = text; },
   find: (text) => cityMap.find(text), places: () => cityMap.places,
   target: () => mapScreen.goal,
@@ -3766,7 +3811,7 @@ const phone = new Phone(apps.home, {
 });
 apps.phone = phone;
 ui.insertBefore(phone.root, wheel.root);
-errands.after(7, () => apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, tiendas, mapa, banco y lo que haga falta.`));
+errands.after(7, () => apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, coches, mapa, banco e internet. Lo demás se compra en su tienda.`));
 
 let numbersIn = 0;
 function updatePhone(dt: number, able: boolean): void {
@@ -4140,12 +4185,13 @@ function step(dt: number, now: number): void {
   const able = downFor < 0;
   updatePhone(dt, able);
   updateCustody(dt);
+  updateAway(dt);
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
   const aiming = onFoot && able && !ride && !player.tied && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   steady = steadied(steady, dt, aiming, suspect.speed);
-  const input = drive ?? (cabDark > 0 || custody ? { x: 0, z: 0, run: false } : {
+  const input = drive ?? (cabDark > 0 || custody || away ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
@@ -4182,7 +4228,7 @@ function step(dt: number, now: number): void {
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
-  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen);
+  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);
   spikes.update(patrols.strips, vehicle.occupied ? vehicle : null, (wheel) => {
     vehicle.shot('tyre', 0, 0, wheel);
     sound.play('hitGlass', vehicle, { gain: 0.6 });
@@ -4230,7 +4276,7 @@ function step(dt: number, now: number): void {
   suspect.inCar = vehicle.occupied || myBus !== null;
   suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : myBus ? myBus.speed : player.pace;
   suspect.armed = onFoot && arsenal.equippedId !== null;
-  suspect.alive = able && !custody;
+  suspect.alive = able && !custody && !away;
   suspect.down = player.fallen;
   suspect.yields = handsUp;
   // De noche se ve menos, y a quien va cambiado hay que tenerlo delante.
@@ -4313,11 +4359,12 @@ function step(dt: number, now: number): void {
     return [(headAt.x * 0.5 + 0.5) * window.innerWidth, (0.5 - headAt.y * 0.5) * window.innerHeight];
   });
   // Mientras te ven no se olvidan de ti.
-  if (hunt.update(dt, crime.wantedLevel, watch.seen, player.position, guise())) {
+  if (hunt.update(dt, crime.wantedLevel, watch.seen, player.position, guise(), !force.arrived)) {
     crime.heat = 0;
     notify(hunt.warrant > 0 ? 'Los has perdido, pero queda una orden de busca: cámbiate de ropa.' : 'Los has perdido.', 3600);
   }
   checkWarrant(dt);
+  updateOverheard(dt);
 
   const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz);
   sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);

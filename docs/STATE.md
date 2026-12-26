@@ -561,6 +561,11 @@ ortográfica) ya no existe.
 
 ### Policía, heridas y atropellos
 
+- **Llegada (26-dic).** Los coches salen de la calle desde la que antes se llega (`costsTo`), van hasta donde los han llamado y solo peinan los alrededores cuando
+  alguno ha llegado (`PoliceForce.arrived`). Donde no hay calzada a 85 m (Plaza Mayor, ciudad vieja) los refuerzos llegan a pie por calles que no se ven.
+  Coches por estrellas: 1, 2, 3, 4 y 5. Si nadie ve un disparo, un vecino lo oye y llama. Tras una persecución, los de a pie vuelven a su ronda por el camino.
+- El modo creativo ya no trae «Sin policía» puesto: se activa en el menú y dura hasta recargar.
+
 - El coche para en la calzada más cercana **a pie** (`src/game/landing.ts`), no en la más cercana en línea recta, que puede ser la calle de
   atrás. Los agentes cruzan las puertas de las casas de frente, porque la cuadrícula de caminos es basta para un muro girado.
 - Si el jugador se encierra en una planta alta, los agentes suben por la escalera, rodean tabiques y muebles y lo detienen; después bajan
@@ -683,11 +688,14 @@ ortográfica) ya no existe.
   mensajes, extracto, tarifas y encargos, con pruebas). El juego no se para: se anda, pero no se corre ni se dispara. Flechas, `Intro` y
   `Retroceso`, o el ratón.
 - **Llamadas**: taxi (funde a negro y aparece en el destino; no hay un taxi que venga conduciendo), mecánico que acerca los vehículos propios, abogada que quita la
-  búsqueda si ningún agente te ve, 112, buses, comida y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
+  búsqueda si ningún agente te ve, 112, buses y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
   cercana o, en zona peatonal, a un lado; tope de `GARAGE_MAX` contando los del concesionario.
-- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, ropa,
-  comida, armería, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
-- Capturas: `docs/evidence/movil/`.
+- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
+- **Solo se compran coches y motos.** Ropa, comida y armas se compran en su tienda.
+- **Webs con las que se juega** (`src/game/web.ts`, textos y cuentas con pruebas; `src/ui/phoneWeb.ts` y `.css`, pantallas): viajes (se paga, funde a
+  negro y se vuelve al mismo sitio a las 11:00, con la vida llena), citas (perfiles adultos, conversación y desenlace por mensaje; la persona no aparece en
+  la calle), Picardías +18 (titulares subidos de tono que acaban en nada: sin contenido sexual), chistes y monólogos, vídeos, horóscopo, test y foro.
+- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/`.
 
 ### Mapa y rutas
 

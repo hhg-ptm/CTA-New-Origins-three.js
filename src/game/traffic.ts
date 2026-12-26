@@ -1,5 +1,5 @@
 import { BOARD_S } from '../core/ride';
-import { blindAlley, laneEnds, linksNear, narrow, reverseOf, Route, type RoadNet } from '../core/roads';
+import { blindAlley, costsTo, laneEnds, linksNear, narrow, nearestOnRoad, reverseOf, Route, type RoadNet } from '../core/roads';
 import { apart, from } from '../core/level';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
@@ -345,9 +345,11 @@ export class Traffic {
 
   /** Pone un coche en circulación en un punto libre y fuera de la vista. */
   launch(t: TrafficCar, anywhere: boolean, near?: Vec2 & { r: number }): boolean {
+    // Quien acude a un sitio sale de la calle desde la que antes se llega, no de una cualquiera de los alrededores.
+    const from = near ? this.waysTo(near) : null;
     // En un mapa grande la mayoría de las calles quedan lejos.
-    for (let i = 0; i < (near ? 200 : this.hooks.inRange ? 40 : 6); i += 1) {
-      const link = Math.floor(this.rnd() * this.net.links.length);
+    for (let i = 0; i < (from ? from.length : this.hooks.inRange ? 40 : 6); i += 1) {
+      const link = from ? from[i]! : Math.floor(this.rnd() * this.net.links.length);
       if (this.net.links[link]!.bus || blindAlley(this.net, link)) continue;
       const route = new Route(this.net, link, this.rnd);
       route.along = route.length() * (0.12 + this.rnd() * 0.7);
@@ -365,6 +367,21 @@ export class Traffic {
       return true;
     }
     return false;
+  }
+
+  /** Tramos de los alrededores de un sitio, primero los que menos calzada tienen hasta él. */
+  private waysTo(to: Vec2 & { r: number }): number[] {
+    const goal = nearestOnRoad(this.net, to, false);
+    if (goal.off > to.r) return [];
+    const cost = costsTo(this.net, goal);
+    const near: number[] = [];
+    this.net.links.forEach((_, i) => {
+      const [a, b] = laneEnds(this.net, i);
+      if (i !== goal.link && cost[i]! < Infinity && Math.hypot((a.x + b.x) / 2 - to.x, (a.z + b.z) / 2 - to.z) < to.r + Math.hypot(b.x - a.x, b.z - a.z) / 2) near.push(i);
+    });
+    // Un poco de azar, para que no salgan todos en fila de la misma calle.
+    const late = new Map(near.map((i) => [i, cost[i]! + this.rnd() * 40]));
+    return near.sort((a, b) => late.get(a)! - late.get(b)!);
   }
 
   private enter(t: TrafficCar, route: Route, at: Vec2 & { heading: number }): void {

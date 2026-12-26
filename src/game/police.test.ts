@@ -93,10 +93,41 @@ describe('policía', () => {
     expect(s.force.unseen).toBeLessThan(6);
   });
 
+  it('donde no entran coches llegan a pie por donde se les diga', () => {
+    const s = scene({ armed: true });
+    let asked = 0;
+    Object.assign(s.force, { hooks: { sees: () => true, shoot: () => {}, warn: () => {}, motorised: () => false, entry: () => { asked += 1; return { x: 2, z: 16 }; } } });
+    s.run(12, 3);
+    expect(asked).toBeGreaterThan(0);
+    expect(s.npcs.agents.some((a) => a.temporary && a.waypoints[0]!.z === 16)).toBe(true);
+  });
+
+  it('nadie da por perdido un sitio al que aún no ha llegado', () => {
+    const s = scene({ x: 2, z: -9 });
+    Object.assign(s.force, { hooks: { sees: () => false, shoot: () => {}, warn: () => {} } });
+    s.force.tip(60, -9);
+    s.force.update(DT, 2, s.target);
+    expect(s.force.arrived).toBe(false);
+    s.force.tip(s.cop.x + 3, s.cop.z);
+    s.force.update(DT, 2, s.target);
+    expect(s.force.arrived).toBe(true);
+  });
+
+  it('si un extremo de la ronda está ocupado, sigue por el otro', () => {
+    const s = scene({ x: 40, z: 40 });
+    const wall = { x: -6, z: -9 };
+    for (let x = -30; x < 30 && !grid.blocked(wall); x += 0.5) for (let z = -30; z < 30 && !grid.blocked(wall); z += 0.5) if (grid.blocked({ x, z })) Object.assign(wall, { x, z });
+    expect(grid.blocked(wall)).toBe(true);
+    s.cop.waypoints = [{ x: -3, z: -9 }, wall];
+    s.cop.waypointIndex = 1;
+    s.run(0.2, 0);
+    expect(s.cop.waypointIndex).toBe(0);
+  });
+
   it('con más nivel llegan refuerzos y luego se retiran', () => {
     const s = scene({ armed: true });
     s.run(24, 5);
-    expect(s.log.most).toBe(4);
+    expect(s.log.most).toBe(5);
     s.target.x = 200;
     s.run(1, 0);
     expect(s.force.officers.length).toBe(1);

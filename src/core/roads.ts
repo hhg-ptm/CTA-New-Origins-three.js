@@ -103,9 +103,10 @@ export interface OnRoad extends Vec2 {
   off: number;
 }
 
-export function nearestOnRoad(net: RoadNet, at: Vec2): OnRoad {
+export function nearestOnRoad(net: RoadNet, at: Vec2, buses = true): OnRoad {
   let best: OnRoad = { x: at.x, z: at.z, link: 0, along: 0, off: Infinity };
-  net.links.forEach((_, link) => {
+  net.links.forEach(({ bus }, link) => {
+    if (bus && !buses) return;
     const [a, b] = laneEnds(net, link);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const along = Math.min(length, Math.max(0, ((at.x - a.x) * (b.x - a.x) + (at.z - a.z) * (b.z - a.z)) / length));
@@ -189,6 +190,34 @@ export function pathFor(net: RoadNet, from: number, to: number): number[] | null
   return null;
 }
 
+const costs = new WeakMap<RoadNet, Map<number, Float64Array>>();
+/** Destinos cuyo reparto se guarda: varios coches que van al mismo sitio lo preguntan en cada cruce. */
+const COSTS_KEPT = 12;
+
+/** Metros de calzada hasta un tramo desde el principio de los demás, respetando los sentidos. */
+export function costsTo(net: RoadNet, target: OnRoad): Float64Array {
+  let kept = costs.get(net);
+  if (!kept) costs.set(net, kept = new Map());
+  const known = kept.get(target.link);
+  if (known) return known;
+  const { into, length } = lanesOf(net);
+  const cost = new Float64Array(net.links.length).fill(Infinity);
+  cost[target.link] = 0;
+  const queue = [target.link];
+  // Del destino hacia atrás.
+  for (const link of queue) {
+    for (const before of into[net.links[link]!.from]!) {
+      const next = cost[link]! + length[before]!;
+      if (next >= cost[before]! - 1e-6) continue;
+      cost[before] = next;
+      queue.push(before);
+    }
+  }
+  if (kept.size >= COSTS_KEPT) kept.delete(kept.keys().next().value!);
+  kept.set(target.link, cost);
+  return cost;
+}
+
 /** Recorrido de un coche: el tramo en el que está y los que vienen después. */
 export class Route {
   /** Tramos por delante; el primero es el actual. */
@@ -264,18 +293,7 @@ export class Route {
 
   /** Salida que antes llega al destino. */
   private shortest(exits: readonly number[], target: OnRoad): number {
-    // Coste de llegar desde el principio de cada tramo, del destino hacia atrás.
-    const cost = new Float64Array(this.net.links.length).fill(Infinity);
-    cost[target.link] = target.along;
-    const queue = [target.link];
-    for (const link of queue) {
-      for (const before of this.lanes.into[this.net.links[link]!.from]!) {
-        const next = cost[link]! + this.long[before]!;
-        if (next >= cost[before]! - 1e-6) continue;
-        cost[before] = next;
-        queue.push(before);
-      }
-    }
+    const cost = costsTo(this.net, target);
     return exits.reduce((a, b) => (cost[b]! < cost[a]! ? b : a));
   }
 

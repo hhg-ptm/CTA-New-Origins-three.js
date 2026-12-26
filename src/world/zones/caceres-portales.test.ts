@@ -7,7 +7,7 @@ vi.mock('../../render/textures', async () => {
 
 import { PLAYER } from '../../config';
 import { PathGrid } from '../../core/path';
-import { Landing } from '../../game/landing';
+import { kerbs, Landing } from '../../game/landing';
 import { STASH_REACH } from '../../game/loot';
 import { Materials } from '../../render/materials';
 import { Building, localToWorld } from '../building';
@@ -39,7 +39,7 @@ describe('portales de Cáceres', () => {
       if (Math.abs(world.terrain.heightAt(step.x, step.z) - house.baseY) > 0.25) cut.push(`${name} con escalón`);
       if ([0.6, 1.2].some((out) => world.collide(door(out).x, door(out).z, 0.24, 0))) cut.push(`${name} tapado`);
       const grid = new PathGrid(world, CACERES.bounds);
-      const landing = new Landing(grid, CACERES.roads);
+      const landing = new Landing(grid, kerbs(CACERES.roads));
       let stop = landing.to(goal);
       for (let frame = 0; frame < 170 && !stop; frame += 1) stop = landing.to(goal);
       if (!stop || !grid.find(stop, goal, false, true)) cut.push(`${name} sin camino`);

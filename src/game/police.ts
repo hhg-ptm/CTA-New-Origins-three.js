@@ -48,6 +48,10 @@ export interface PoliceHooks {
   upstairs?: Upstairs;
   /** Los refuerzos llegan en coche: no hacen falta los de a pie. */
   motorised?(): boolean;
+  /** Sitio que no se ve por el que llegan los de a pie; sin esto, por las bocacalles de la zona. */
+  entry?(suspect: Suspect): Vec2 | null;
+  /** ¿Está fuera de la vista? */
+  hidden?(x: number, z: number): boolean;
 }
 
 /** Sitio en el que cubrirse y, a un paso, desde dónde asomarse a disparar. */
@@ -84,6 +88,9 @@ interface Duty {
   /** Segundos hasta volver a mirar, y lo que vio la última vez. */
   glance: number;
   saw: boolean;
+  /** Segundos hasta volver a mirar si llega en línea recta a su ronda, y si no llega. */
+  beat: number;
+  astray: boolean;
 }
 
 const SIGHT = 24;
@@ -110,8 +117,10 @@ const MAGAZINE = 10;
 const SIEGE_S = 45;
 const RELOAD_S = 2.2;
 /** Agentes a la vez según el nivel de búsqueda. */
-export const FORCE_BY_LEVEL = [1, 1, 1, 2, 3, 4] as const;
-const REINFORCE_S = 6;
+export const FORCE_BY_LEVEL = [1, 1, 2, 3, 4, 5] as const;
+const REINFORCE_S = 5;
+/** Si en este tiempo no ha llegado nadie, buscan desde donde estén. */
+const LATE_S = 45;
 
 const LINES = {
   hail: ['¡Oiga! Un momento, por favor.', 'Perdone, ¿puede parar un momento?', 'A ver, usted. Venga aquí.'],
@@ -143,6 +152,8 @@ export class PoliceForce {
   lastSeen: Vec2 | null = null;
   /** Segundos que llevan sin verlo. */
   unseen = 0;
+  /** Alguno ha llegado ya a donde les dijeron que estaba. Hasta entonces no hay nada que peinar. */
+  arrived = false;
   private warned = false;
   private warning = 0;
   private callIn = REINFORCE_S;
@@ -178,6 +189,7 @@ export class PoliceForce {
 
   /** Un delito visto por alguien: ya saben dónde está. */
   tip(x: number, z: number): void {
+    if (!this.lastSeen || Math.hypot(x - this.lastSeen.x, z - this.lastSeen.z) > 6) this.arrived = false;
     this.lastSeen = { x, z };
     this.unseen = 0;
     for (const duty of this.duties.values()) duty.probe = null;
@@ -223,6 +235,7 @@ export class PoliceForce {
       for (const a of officers) {
         // El susto o un golpe no convierten a un agente en fugitivo.
         if (a.behavior !== 'patrol') a.behavior = 'patrol';
+        if (!a.temporary && a !== this.runner) this.patrol(a, dt);
       }
       this.chaseThief(dt);
       this.retire(suspect, dt);
@@ -242,6 +255,7 @@ export class PoliceForce {
       }
       this.tip(suspect.x, suspect.z);
     } else this.unseen += dt;
+    this.arrived ||= this.unseen > LATE_S || officers.some((a) => gap(a, this.lastSeen!) < 12) || (this.hooks.aboard?.() ?? []).some((a) => gap(a, this.lastSeen!) < 22);
     // A cubierto se le pierde de vista un instante: no cuenta.
     result.seen = watched || (this.unseen < 0.8 && officers.some((a) => gap(a, suspect) < SIGHT));
 
@@ -254,6 +268,7 @@ export class PoliceForce {
 
     if (wanted < 2) {
       this.caution(crew, sees, suspect, dt, result);
+      this.reinforce(dt, wanted, suspect, crew.length);
       return result;
     }
     this.hailed = false;
@@ -352,6 +367,22 @@ export class PoliceForce {
     a.say = { text, left: 1.5 + text.length * 0.04, loud: urgent };
   }
 
+  /** De ronda. Tras una persecución vuelve por el camino, no en línea recta contra las paredes. */
+  private patrol(a: NpcAgent, dt: number): void {
+    if (a.waypoints.length === 0 || a.down > 0 || a.floor > 0 || a.pin || a.seat) return;
+    const duty = this.duty(a);
+    duty.beat -= dt;
+    if (duty.beat <= 0) {
+      duty.beat = 1;
+      // Un extremo de la ronda que está ocupado no se alcanza nunca: va al siguiente.
+      if (this.grid.blocked(a.waypoints[a.waypointIndex]!)) a.waypointIndex = (a.waypointIndex + 1) % a.waypoints.length;
+      const astray = !this.grid.straight(a, a.waypoints[a.waypointIndex]!);
+      if (duty.astray && !astray) a.goal = undefined;
+      duty.astray = astray;
+    }
+    if (duty.astray) this.walk(a, duty, a.waypoints[a.waypointIndex]!, a.speed, dt);
+  }
+
   /** Sin nada más grave, el agente más cercano corre tras el ladrón. */
   private chaseThief(dt: number): void {
     const thief = this.hooks.quarry?.() ?? null;
@@ -378,7 +409,7 @@ export class PoliceForce {
     if (!duty) {
       duty = {
         aimed: 0, wait: 0, rounds: MAGAZINE, walker: new Walker(), cuff: 0, heading: undefined, x: a.x, z: a.z, nook: null, rethink: 0, out: false, phase: 0,
-        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false,
+        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false,
       };
       this.duties.set(a.id, duty);
     }
@@ -546,7 +577,7 @@ export class PoliceForce {
       this.walk(a, duty, suspect, sees ? 3.4 : 2.2, dt);
       return false;
     }
-    if (!sees && this.unseen > 1.2 && (this.unseen > 5 || gap(a, this.lastSeen ?? suspect) < 2.5 || duty.probe)) {
+    if (!sees && this.unseen > 1.2 && ((this.unseen > 5 && this.arrived) || gap(a, this.lastSeen ?? suspect) < 2.5 || duty.probe)) {
       if (this.unseen < 3) this.tell(a, 'lost');
       this.search(a, duty, this.unseen < 12 ? 3.2 : 2.1, dt);
       return false;
@@ -745,16 +776,16 @@ export class PoliceForce {
     a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }
 
-  /** Con nivel 3 o más llegan agentes por las bocacalles, lejos de la vista. */
+  /** Donde no entran los coches llegan agentes a pie, lejos de la vista. */
   private reinforce(dt: number, wanted: number, suspect: Suspect, count: number): void {
     if (count >= FORCE_BY_LEVEL[wanted]! || this.hooks.motorised?.()) return;
     this.callIn -= dt;
     if (this.callIn > 0) return;
-    this.callIn = REINFORCE_S;
-    const entry = [...this.entries].sort((a, b) =>
+    const entry = this.hooks.entry ? this.hooks.entry(suspect) : [...this.entries].sort((a, b) =>
       Math.hypot(a.x - suspect.x, a.z - suspect.z) - Math.hypot(b.x - suspect.x, b.z - suspect.z))
       .find((e) => Math.hypot(e.x - suspect.x, e.z - suspect.z) > 17);
     if (!entry) return;
+    this.callIn = REINFORCE_S;
     const agent = this.npcs.spawn(this.nextId, [{ ...entry }], 0, 1.8, 'police');
     this.nextId += 1;
     agent.temporary = true;
@@ -772,7 +803,7 @@ export class PoliceForce {
         else this.toCar(a, this.duty(a), door, 1.9, dt);
         continue;
       }
-      if (away > 22 || (a.alive && Math.hypot(a.x - home.x, a.z - home.z) < 0.6)) {
+      if ((away > 22 && (this.hooks.hidden?.(a.x, a.z) ?? true)) || (a.alive && Math.hypot(a.x - home.x, a.z - home.z) < 0.6)) {
         a.active = false;
         this.hooks.upstairs?.drop(a);
         this.npcs.remove(a);
