@@ -21,6 +21,8 @@ export const mistUniforms = {
   uBeamAt: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4()) },
   /** Hasta dónde llega cada haz y medio ancho de lo que lo corta. */
   uBeamCut: { value: Array.from({ length: BEAMS }, () => new THREE.Vector2(99, 0)) },
+  /** Sombras de las nubes: por dónde van y cuánto oscurecen. */
+  uClouds: { value: new THREE.Vector3(0, 0, 0) },
   uBeamWay: { value: Array.from({ length: BEAMS }, () => new THREE.Vector2(0, 1)) },
 };
 
@@ -53,6 +55,7 @@ uniform int uBeams;
 uniform vec4 uBeamAt[${BEAMS}];
 uniform vec2 uBeamWay[${BEAMS}];
 uniform vec2 uBeamCut[${BEAMS}];
+uniform vec3 uClouds;
 #ifdef STANDARD
 /** Luz de los faros sobre lo que está de pie: el suelo le da de refilón, y ese lo pinta el haz. */
 vec3 beamsOn(vec3 facing) {
@@ -84,6 +87,13 @@ float mistNoise(vec2 p) {
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mistHash(i), mistHash(i + vec2(1, 0)), f.x), mix(mistHash(i + vec2(0, 1)), mistHash(i + vec2(1, 1)), f.x), f.y);
+}
+/** Lo que deja pasar del sol la nube que toca encima. */
+float cloudShade() {
+  if (uClouds.z <= 0.0) return 1.0;
+  vec2 at = vMistWorld.xz * 0.021 + uClouds.xy;
+  float veil = mistNoise(at) * 0.62 + mistNoise(at * 2.3 + 7.0) * 0.27 + mistNoise(at * 5.1 + 3.0) * 0.11;
+  return 1.0 - uClouds.z * smoothstep(0.50, 0.68, veil);
 }
 #endif`;
   THREE.ShaderChunk.lights_fragment_end += `

@@ -305,9 +305,10 @@ export function legsPose(phase: number, speed: number, run: number): LegsPose {
 
 /**
  * Pose de cuerpo entero. `move` 0..1 la funde con estar quieto; `time` mueve la
- * respiración y el cambio de peso. Con `footing`, cada pie pisa su peldaño. Brazos y piernas: ángulo positivo = adelante.
+ * respiración y el cambio de peso. Con `footing`, cada pie pisa su peldaño.
+ * `ease` 0..1: cuánto se deja caer sobre una pierna al estar parado (nada si las piernas las lleva un gesto). Brazos y piernas: ángulo positivo = adelante.
  */
-export function bodyPose(phase: number, speed: number, run: number, move: number, time: number, footing?: Footing | null): BodyPose {
+export function bodyPose(phase: number, speed: number, run: number, move: number, time: number, footing?: Footing | null, ease = 1): BodyPose {
   const legs = footing ? legsOnStairs(phase, speed, run, move, footing) : legsPose(phase, speed, run);
   // En escaleras las piernas ya vienen mezcladas con la postura quieta.
   const legMove = footing ? 1 : move;
@@ -315,10 +316,17 @@ export function bodyPose(phase: number, speed: number, run: number, move: number
   const cos = Math.cos(phase);
   const brisk = Math.min(1, speed / 2);
   const still = 1 - move;
+  // Parado descansa en una pierna y al rato en la otra: sube esa cadera y la rodilla contraria se afloja.
+  const rest = Math.sin((Math.PI / 2) * Math.max(-1, Math.min(1, 3 * Math.sin(time * 0.21)))) * (footing ? 0 : still) * ease;
+  const tilt = 0.05 * rest;
+  const shift = 0.03 * rest;
+  // Los pies no se mueven del sitio aunque la cadera sí.
+  const plant = (0.58 * tilt + shift) / 0.76;
+  const slack = (side: 1 | -1): number => 0.16 * Math.sqrt(clamp01(-side * rest));
 
   // Pelvis: avanza el lado de la pierna adelantada y cae el de la que vuela.
   const hipYaw = -mix(0.09 * brisk, 0.17, run) * sin * move;
-  const hipRoll = mix(0.04, 0.055, run) * cos * move + 0.012 * Math.sin(time * 0.5) * still;
+  const hipRoll = mix(0.04, 0.055, run) * cos * move + tilt;
   // Hombros al contrario que la pelvis; la cabeza se queda mirando al frente.
   const chestYaw = mix(0.09 * brisk, 0.24, run) * sin * move;
   const breath = Math.sin(time * 1.7);
@@ -346,7 +354,7 @@ export function bodyPose(phase: number, speed: number, run: number, move: number
   };
   const right = arm(1);
   const left = arm(-1);
-  const leg = (v: number): Angles => [v * legMove, 0, 0];
+  const leg = (v: number, bend = 0, roll = 0): Angles => [v * legMove + bend, 0, roll];
   return {
     bones: {
       Hips: [0, hipYaw, hipRoll],
@@ -356,14 +364,14 @@ export function bodyPose(phase: number, speed: number, run: number, move: number
       ArmRight: right.upper,
       ElbowLeft: left.fore,
       ElbowRight: right.fore,
-      LegLeft: leg(legs.left.hip),
-      LegRight: leg(legs.right.hip),
-      KneeLeft: leg(legs.left.knee),
-      KneeRight: leg(legs.right.knee),
-      FootLeft: leg(legs.left.foot),
-      FootRight: leg(legs.right.foot),
+      LegLeft: leg(legs.left.hip, slack(-1), plant),
+      LegRight: leg(legs.right.hip, slack(1), plant),
+      KneeLeft: leg(legs.left.knee, -2 * slack(-1)),
+      KneeRight: leg(legs.right.knee, -2 * slack(1)),
+      FootLeft: leg(legs.left.foot, slack(-1)),
+      FootRight: leg(legs.right.foot, slack(1)),
     },
-    drop: legs.drop * legMove,
-    sway: 0.012 * cos * move * (1 - run * 0.5),
+    drop: legs.drop * legMove + 0.0045 * Math.abs(rest),
+    sway: 0.012 * cos * move * (1 - run * 0.5) + shift,
   };
 }

@@ -122,3 +122,16 @@ describe('marcha', () => {
     }
   });
 });
+
+describe('de pie y quieto', () => {
+  it('cambia el peso de una pierna a otra poco a poco, y nada si las piernas las lleva un gesto', () => {
+    const tilts: number[] = [];
+    for (let t = 0; t < 40; t += 1 / 60) {
+      tilts.push(bodyPose(0, 0, 0, 0, t).bones.Hips[2]);
+      expect(Math.abs(bodyPose(0, 0, 0, 0, t, null, 0).bones.Hips[2])).toBe(0);
+    }
+    expect(Math.max(...tilts)).toBeGreaterThan(0.04);
+    expect(Math.min(...tilts)).toBeLessThan(-0.04);
+    for (let i = 1; i < tilts.length; i += 1) expect(Math.abs(tilts[i]! - tilts[i - 1]!)).toBeLessThan(0.002);
+  });
+});

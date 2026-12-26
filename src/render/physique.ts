@@ -26,7 +26,7 @@ export interface Face {
   freckles: number;
 }
 
-export type HairStyle = 'short' | 'cropped' | 'curly' | 'bald' | 'long' | 'bob' | 'bun' | 'ponytail';
+export type HairStyle = 'short' | 'cropped' | 'quiff' | 'curly' | 'bald' | 'long' | 'bob' | 'bun' | 'ponytail';
 export type BeardStyle = 'full' | 'moustache' | 'goatee';
 
 const bump = (x: number, c: number, w: number): number => Math.exp(-(((x - c) / w) ** 2));
@@ -34,11 +34,6 @@ const step = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-const noise = (x: number, y: number, z: number): number => {
-  const n = Math.sin(Math.round(x * 300) * 12.99 + Math.round(y * 300) * 78.23 + Math.round(z * 300) * 37.72) * 43758.55;
-  return n - Math.floor(n);
-};
-
 /** Copia propia de la malla, con la forma original en `rest` para los estampados. */
 function own(mesh: THREE.Mesh): THREE.BufferGeometry {
   if (mesh.userData.own) return mesh.geometry;
@@ -105,7 +100,8 @@ export function shapeBody(mesh: THREE.SkinnedMesh, build: Build): void {
       // El brazo engorda alrededor de su eje.
       const side = Math.sign(p.x);
       const axis = side * (0.172 + (1.335 - p.y) * 0.2);
-      p.x = axis + (p.x - axis) * (1 + heft * 0.12) + side * (shoulders * 0.16 + fat * 0.02 * step(1.3, 1.1, p.y));
+      // Hacia la muñeca se pierde el ensanche: la mano no cambia de sitio.
+      p.x = axis + (p.x - axis) * (1 + heft * 0.12) + side * (shoulders * 0.16 + fat * 0.02 * step(1.3, 1.1, p.y)) * step(0.88, 1.06, p.y);
       p.z *= 1 + heft * 0.12;
       return;
     }
@@ -120,44 +116,11 @@ export function shapeBody(mesh: THREE.SkinnedMesh, build: Build): void {
   });
 }
 
-/** Marca con 1 la parte de la prenda que deja ver la piel. */
-export function markBare(mesh: THREE.SkinnedMesh, kind: 'sleeves' | 'legs'): void {
-  const geometry = own(mesh);
-  const rest = geometry.attributes.rest!;
-  const bare = new Float32Array(rest.count);
-  for (let i = 0; i < rest.count; i += 1) {
-    const y = rest.getY(i);
-    bare[i] = kind === 'legs' ? step(0.58, 0.5, y) : share(mesh, i, /^(Arm|Elbow)/) > 0.5 ? step(1.22, 1.16, y) : 0;
-  }
-  geometry.setAttribute('bare', new THREE.BufferAttribute(bare, 1));
-  if (kind === 'legs') return;
-  // Sin puño: el antebrazo se afina hasta la muñeca.
-  reshape(mesh, (p, i) => {
-    if (bare[i] !== 1) return;
-    const y = rest.getY(i);
-    const axis = Math.sign(p.x) * (0.224 + (1.105 - y) * 0.128);
-    const thin = 0.86 - 0.2 * step(1.0, 0.89, y);
-    p.x = axis + (p.x - axis) * thin;
-    p.z = -0.004 + (p.z + 0.004) * thin;
-  });
-}
-
-export function shapeHair(mesh: THREE.Mesh, style: HairStyle, covered = false): void {
+/** Bajo un gorro el pelo va aplastado; si no, lo atraviesa. */
+export function pressHair(mesh: THREE.Mesh): void {
   reshape(mesh, (p) => {
-    if (covered) {
-      // Bajo un gorro el pelo va aplastado; si no, lo atraviesa.
-      const k = 1 - 0.16 * step(1.55, 1.64, p.y);
-      p.set(p.x * k, 1.6 + (p.y - 1.6) * k, 0.01 + (p.z - 0.01) * k);
-    }
-    if (style === 'curly') {
-      const out = 1 + step(1.52, 1.62, p.y) * (0.14 + 0.16 * noise(p.x, p.y, p.z));
-      p.set(p.x * out, 1.6 + (p.y - 1.6) * out, 0.012 + (p.z - 0.012) * out);
-    } else if (style === 'cropped') {
-      p.set(p.x * 0.975, 1.6 + (p.y - 1.6) * 0.975, 0.01 + (p.z - 0.01) * 0.975);
-    } else if (style === 'bob' && p.y < 1.5) {
-      p.y = 1.5 + (p.y - 1.5) * 0.38;
-      p.x *= 1.06;
-    }
+    const k = 1 - 0.16 * step(1.55, 1.64, p.y);
+    p.set(p.x * k, 1.6 + (p.y - 1.6) * k, 0.01 + (p.z - 0.01) * k);
   });
 }
 
@@ -281,15 +244,10 @@ const PIECES = {
     place(new THREE.TorusGeometry(0.112, 0.008, 6, 18, Math.PI), 0, 1.6, 0.012).scale(1, 1.02, 1),
     ...both((s) => place(new THREE.CylinderGeometry(0.036, 0.036, 0.032, 12), s * 0.108, 1.578, 0.012, 0, 0, Math.PI / 2)),
   ]),
-  bun: () => place(new THREE.IcosahedronGeometry(0.052, 2), 0, 1.68, 0.115),
-  ponytail: () => mergeGeometries([
-    place(new THREE.SphereGeometry(0.024, 10, 8), 0, 1.652, 0.118),
-    place(new THREE.CapsuleGeometry(0.03, 0.17, 5, 10).scale(1, 1, 0.8), 0, 1.545, 0.146, 0.16),
-  ]),
 } as const satisfies Record<string, () => THREE.BufferGeometry>;
 
 export type Piece = keyof typeof PIECES;
-const HEAD_PIECES: ReadonlySet<Piece> = new Set(['glasses', 'shades', 'headphones', 'bun', 'ponytail']);
+const HEAD_PIECES: ReadonlySet<Piece> = new Set(['glasses', 'shades', 'headphones']);
 const made = new Map<Piece, THREE.BufferGeometry>();
 function pieceOf(piece: Piece): THREE.BufferGeometry {
   let geometry = made.get(piece);

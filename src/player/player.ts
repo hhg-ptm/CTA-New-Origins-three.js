@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
-import { gesturePose } from '../core/gesture';
+import { gesturePose, type Gesture } from '../core/gesture';
 import { boardPlace, boardPose, handlePose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
@@ -60,6 +60,9 @@ export const MAX_STEP = 0.45;
  */
 const SPIN = new THREE.Quaternion();
 const UPWARD = new THREE.Vector3(0, 1, 0);
+/** Segundos quieto antes del primer gesto, y los que puede hacer. */
+const FIRST_FIDGET_S = 5;
+const FIDGETS: readonly Gesture[] = ['stretch', 'comb', 'yawn', 'neck', 'tug', 'cuff', 'chin', 'watch', 'hips'];
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 /** Lo que hace falta de un coche o una moto para ir en él. */
@@ -343,7 +346,10 @@ export class Player {
   /** Paso de baile en curso; andar lo corta. */
   dancing: 'dance' | 'groove' | 'jump' | null = null;
   private rhythm = 0;
-  private step: 'dance' | 'groove' | 'jump' = 'dance';
+  private step: Gesture = 'dance';
+  /** Lo que hace por su cuenta al rato de estar quieto, y lo que falta para que empiece o acabe. */
+  private fidget: Gesture | null = null;
+  private fidgetIn = FIRST_FIDGET_S;
 
   private load: Carried | null = null;
   private hauling = false;
@@ -871,7 +877,7 @@ export class Player {
       if (Math.abs(stride) > 1.82) stride = angle(stride + Math.PI);
     }
     this.stride = approach(this.stride, stride, 12, dt);
-    const pose = bodyPose(this.phase, speed, run, move, this.time, this.stairFooting(world, dt));
+    const pose = bodyPose(this.phase, speed, run, move, this.time, this.stairFooting(world, dt), this.workAt || this.hasWeapon ? 0 : 1 - this.rhythm);
     // Se inclina hacia dentro de la curva, más cuanto más corre.
     const turn = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0;
     this.lastYaw = this.yaw;
@@ -910,6 +916,25 @@ export class Player {
       this.poseRig(bone as keyof typeof this.rig, turn[0] + stroke, turn[1], turn[2]);
       node.quaternion.slerpQuaternions(from, node.quaternion.clone(), this.stoop);
     }
+  }
+
+  /** Al rato de estar quieto se estira, se peina, bosteza… y sigue a lo suyo. */
+  private fiddle(free: boolean, dt: number): void {
+    if (!free) {
+      this.fidget = null;
+      this.fidgetIn = FIRST_FIDGET_S;
+      return;
+    }
+    this.fidgetIn -= dt;
+    if (this.fidgetIn > 0) return;
+    if (this.fidget) {
+      this.fidget = null;
+      this.fidgetIn = 5 + Math.random() * 7;
+      return;
+    }
+    const next = FIDGETS.filter((name) => name !== this.step);
+    this.fidget = next[Math.floor(Math.random() * next.length)]!;
+    this.fidgetIn = this.fidget === 'stretch' ? 6 : 3.2 + Math.random() * 1.6;
   }
 
   /** El cuerpo entero al compás, entrando y saliendo sin saltos. */
@@ -1104,8 +1129,13 @@ export class Player {
     if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
     if (moving || this.hasWeapon) this.dancing = null;
-    if (this.dancing) this.step = this.dancing;
-    this.rhythm = approach(this.rhythm, this.dancing ? 1 : 0, 6, frameDt);
+    const free = !moving && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
+    this.fiddle(free, frameDt);
+    // Un gesto acaba antes de que empiece otro distinto.
+    const wanted = this.dancing ?? this.fidget;
+    const ready = wanted !== null && (wanted === this.step || this.rhythm < 0.05 || this.dancing !== null);
+    if (wanted && ready) this.step = wanted;
+    this.rhythm = approach(this.rhythm, ready ? 1 : 0, moving || this.hasWeapon ? 14 : this.dancing ? 6 : 4, frameDt);
     if (this.rhythm > 0.02) this.poseDance();
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();

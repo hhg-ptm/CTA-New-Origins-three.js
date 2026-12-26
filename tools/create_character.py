@@ -3,7 +3,8 @@
   blender -b -P tools/create_character.py -- [vista_previa.png]
 
 Cada pieza se construye anillo a anillo (de arriba abajo) y su textura se pinta
-según la posición: pliegues, sombras, costuras y cara. No hay mapa de relieve. La
+según la posición: pliegues, sombras, costuras y cara. La ropa se subdivide y se
+arruga de verdad con los mismos pliegues que lleva pintados; no hay mapa de relieve. La
 ropa y el pelo van en gris claro y el juego los tiñe (src/render/outfit.ts). El
 modelo lleva todas las prendas y dos torsos, masculino y femenino (sufijo F).
 Genera public/models/person.glb. Ejes de Blender: +Y es el frente, +Z arriba.
@@ -18,7 +19,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'public' / 'models' / 'person.glb'
 PREVIEW = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else None
-ATLAS = 1024
+ATLAS = 2048
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 V = lambda *a: np.array(a, float)
@@ -99,6 +100,7 @@ class Part:
             v.append(v[-1] + max(0.004, np.mean([np.linalg.norm(a - b) for a, b in zip(at[r], at[r - 1])])))
         wide = max(x[-1] for x in u)
         island = len(self.islands)
+        first = len(self.faces)
         self.islands.append((2 * wide, v[-1]))
         for r in range(len(rows) - 1):
             for c in range(cols if closed else cols - 1):
@@ -114,11 +116,85 @@ class Part:
                         face.append(corner)
                 if len(face) < 3:
                     continue
-                if flip:
+                if flip is True:
                     face.reverse()
                 self.faces.append([f[0] for f in face])
                 self.uvs.append([(island, f[1] + wide, f[2]) for f in face])
                 self.tags.append(tag)
+        if flip == 'auto':
+            # Pieza cerrada: hacia fuera, que es donde el volumen sale positivo.
+            middle = np.mean([self.verts[i] for f in self.faces[first:] for i in f], axis=0)
+            volume = sum((self.verts[f[0]] - middle) @ np.cross(self.verts[f[k]] - middle, self.verts[f[k + 1]] - middle) for f in self.faces[first:] for k in range(1, len(f) - 1))
+            if volume < 0:
+                for n in range(first, len(self.faces)):
+                    self.faces[n].reverse()
+                    self.uvs[n].reverse()
+
+
+def refine(part):
+    """Una vuelta de Catmull-Clark: redondea la pieza y le da vértices para los pliegues."""
+    verts = [np.array(v, float) for v in part.verts]
+    centers = [np.mean([verts[i] for i in f], axis=0) for f in part.faces]
+    edges, around, touching = {}, [[] for _ in verts], [[] for _ in verts]
+    for n, f in enumerate(part.faces):
+        for k, a in enumerate(f):
+            edges.setdefault(tuple(sorted((a, f[(k + 1) % len(f)]))), []).append(n)
+            touching[a].append(n)
+    rim = [[] for _ in verts]
+    for (a, b), own in edges.items():
+        around[a].append(b)
+        around[b].append(a)
+        if len(own) != 2:
+            rim[a].append(b)
+            rim[b].append(a)
+    out, weights = [], list(part.weights)
+    for i, v in enumerate(verts):
+        if rim[i]:
+            out.append(v * 0.75 + 0.125 * (verts[rim[i][0]] + verts[rim[i][-1]]) if len(rim[i]) == 2 else v)
+        elif touching[i]:
+            n = len(around[i])
+            out.append((np.mean([centers[f] for f in touching[i]], axis=0) + 2 * np.mean([(v + verts[j]) / 2 for j in around[i]], axis=0) + (n - 3) * v) / n)
+        else:
+            out.append(v)
+
+    def blend(ids):
+        total = {}
+        for i in ids:
+            for name, value in part.weights[i].items():
+                total[name] = total.get(name, 0) + value / len(ids)
+        return total
+    half = {}
+    for (a, b), own in edges.items():
+        half[a, b] = len(out)
+        out.append((verts[a] + verts[b] + centers[own[0]] + centers[own[1]]) / 4 if len(own) == 2 else (verts[a] + verts[b]) / 2)
+        weights.append(blend((a, b)))
+    faces, uvs, tags = [], [], []
+    for n, (f, uv, tag) in enumerate(zip(part.faces, part.uvs, part.tags)):
+        middle = len(out)
+        out.append(centers[n])
+        weights.append(blend(f))
+        mean = lambda list_: (uv[0][0], float(np.mean([c[1] for c in list_])), float(np.mean([c[2] for c in list_])))
+        for k in range(len(f)):
+            a, b, z = f[k], f[(k + 1) % len(f)], f[k - 1]
+            faces.append([a, half[tuple(sorted((a, b)))], middle, half[tuple(sorted((z, a)))]])
+            uvs.append([uv[k], mean([uv[k], uv[(k + 1) % len(f)]]), mean(uv), mean([uv[k - 1], uv[k]])])
+            tags.append(tag)
+    part.verts, part.weights, part.faces, part.uvs, part.tags = out, weights, faces, uvs, tags
+
+
+def crease(part, depth):
+    """Arruga la tela: `depth(p, tag)` son los metros que sale cada punto."""
+    p = np.array(part.verts)
+    normal = np.zeros_like(p)
+    tag = np.array([''] * len(p), dtype=object)
+    for f, name in zip(part.faces, part.tags):
+        a, b, c = p[f[0]], p[f[1]], p[f[2]]
+        n = np.cross(b - a, c - a)
+        for i in f:
+            normal[i] += n
+            tag[i] = name
+    normal /= np.linalg.norm(normal, axis=1)[:, None] + 1e-12
+    part.verts = list(p + normal * depth(p, tag)[:, None])
 
 
 def superellipse(theta, a, b, power):
@@ -166,7 +242,7 @@ def torso_weight(p):
     return w
 
 
-def torso(part, table, grow=0.0, hem=None, sleeves=True, thick=0.0, shoulder=0.0, bust=0.0):
+def torso(part, table, grow=0.0, hem=None, sleeves=True, bust=0.0, short=False, roomy=0.0):
     rows = list(table)
     if hem is not None:
         rows = [r for r in rows if r[0] > hem[0][0] + 0.02] + [tuple(h) for h in hem]
@@ -203,19 +279,33 @@ def torso(part, table, grow=0.0, hem=None, sleeves=True, thick=0.0, shoulder=0.0
         down, fore = ELBOW - SHOULDER, WRIST - ELBOW
         g = grow
         k = 0.84 + 0.16 * (scale if scale == 1 else scale - 0.12)
-        plan = [
+        top = [
             (SHOULDER + (-0.004, 0, -0.016), V(0.55, 0, -0.83), 0.052, 0.066, {'TorsoPivot': 0.35, 'Arm' + s: 0.65}),
-            (SHOULDER + down * 0.22, down, 0.058, 0.062, {'TorsoPivot': 0.08, 'Arm' + s: 0.92}),
-            (SHOULDER + down * 0.62, down, 0.051, 0.055, {'Arm' + s: 1}),
-            (SHOULDER + down * 0.90, down, 0.047, 0.051, {'Arm' + s: 0.8, 'Elbow' + s: 0.2}),
-            (ELBOW + fore * 0.08, down + fore, 0.047, 0.051, {'Arm' + s: 0.25, 'Elbow' + s: 0.75}),
-            (ELBOW + fore * 0.42, fore, 0.045, 0.049, {'Elbow' + s: 1}),
-            (ELBOW + fore * 0.86, fore, 0.037, 0.041, {'Elbow' + s: 1}),
-            (ELBOW + fore * 0.985, fore, 0.036, 0.040, {'Elbow' + s: 1}),
-            (ELBOW + fore * 0.96, fore, 0.022, 0.026, {'Elbow' + s: 1}),
+            (SHOULDER + down * 0.22, down, 0.058, 0.063, {'TorsoPivot': 0.08, 'Arm' + s: 0.92}),
         ]
-        for c, d, a, b, w in plan:
-            ring = limb_ring(c + shift, d, a * k + g, b * k + g, angles)
+        only = {'Arm' + s: 1}
+        if short:
+            # Media manga con vuelo: se ve el hueco entre la tela y el brazo.
+            plan = top + [
+                (SHOULDER + down * 0.42, down, 0.059, 0.066, only), (SHOULDER + down * 0.60, down, 0.060, 0.068, only),
+                (SHOULDER + down * 0.665, down, 0.061, 0.069, only), (SHOULDER + down * 0.67, down, 0.056, 0.064, only), (SHOULDER + down * 0.50, down, 0.046, 0.052, only),
+            ]
+        else:
+            fold = {'Arm' + s: 0.25, 'Elbow' + s: 0.75}
+            fores = {'Elbow' + s: 1}
+            plan = top + [
+                (SHOULDER + down * 0.45, down, 0.055, 0.060, only), (SHOULDER + down * 0.68, down, 0.053, 0.058, only),
+                (SHOULDER + down * 0.90, down, 0.050, 0.056, {'Arm' + s: 0.8, 'Elbow' + s: 0.2}), (ELBOW + fore * 0.08, down + fore, 0.050, 0.056, fold),
+                (ELBOW + fore * 0.26, fore, 0.049, 0.054, fores), (ELBOW + fore * 0.46, fore, 0.047, 0.052, fores), (ELBOW + fore * 0.66, fore, 0.045, 0.049, fores),
+                # La tela se amontona sobre el puño, que aprieta.
+                (ELBOW + fore * 0.83, fore, 0.043, 0.048, fores), (ELBOW + fore * 0.875, fore, 0.035, 0.040, fores), (ELBOW + fore * 0.975, fore, 0.034, 0.039, fores),
+                (ELBOW + fore * 0.985, fore, 0.030, 0.035, fores), (ELBOW + fore * 0.90, fore, 0.024, 0.029, fores),
+            ]
+        for i, (c, d, a, b, w) in enumerate(plan):
+            wide = roomy * min(1, i / 2)
+            # El hombro más estrecho se va perdiendo hacia la mano, que no cambia de sitio.
+            near = float(np.clip((c[2] - WRIST[2]) / (SHOULDER[2] - WRIST[2]), 0, 1))
+            ring = limb_ring(c + shift * near, d, a * k + g + wide, b * k + g + wide, angles)
             rings.append(part.add(put(ring), w))
         part.skin(rings, flip=side < 0, tag='sleeve')
     return index
@@ -229,7 +319,7 @@ LEG = [(0.765, 0.091, 0.108, 0.093, -0.008), (0.640, 0.083, 0.094, 0.098, -0.002
        (0.340, 0.074, 0.084, 0.105, -0.008), (0.180, 0.074, 0.090, 0.107, -0.006), (0.085, 0.077, 0.104, 0.108, 0.000), (0.034, 0.079, 0.112, 0.109, 0.002)]
 
 
-def pants_part(part):
+def pants_part(part, short=False):
     def hips(p):
         return {'Hips': 1.0}
     index = []
@@ -247,7 +337,8 @@ def pants_part(part):
         put = (lambda pts: pts) if side > 0 else flipped
         half = [last[i % 12] for i in (range(0, 7) if side > 0 else range(12, 5, -1))]
         rings = [half + crotch]
-        for z, a, b, cx, cy in LEG:
+        legs = [(0.765, 0.096, 0.110, 0.094, -0.008), (0.660, 0.097, 0.107, 0.100, -0.002), (0.560, 0.098, 0.107, 0.104, 0.002), (0.545, 0.098, 0.107, 0.104, 0.002)] if short else LEG
+        for z, a, b, cx, cy in legs:
             ring = np.stack([cx + np.sin(LEG_ANGLES) * a, cy + np.cos(LEG_ANGLES) * b, np.full(10, z)], 1)
             ring[:, 0] = np.maximum(ring[:, 0], 0.004)
             knee = float(step(0.56, 0.44, z))
@@ -257,8 +348,44 @@ def pants_part(part):
             rings.append(part.add(put(ring), w))
         end = np.array([part.verts[i] for i in rings[-1]])
         c = end.mean(0)
-        rings.append(part.add((end - c) * 0.7 + c + V(0, 0, 0.03), {'Knee' + s: 1}))
+        rings.append(part.add((end - c) * 0.74 + c + V(0, 0, 0.035), {'Leg' + s: 1} if short else {'Knee' + s: 1}))
         part.skin(rings, flip=side < 0, tag='leg')
+
+
+def tube(part, stations, count, tag, turn=0.0):
+    """Extremidad desnuda a los dos lados: estaciones (centro, dirección, medio ancho, medio fondo, pesos por lado)."""
+    angles = np.radians(np.arange(count) * 360 / count) + turn
+    for side in (1, -1):
+        s = 'Right' if side > 0 else 'Left'
+        put = (lambda pts: pts) if side > 0 else flipped
+        rows = [part.add(put(limb_ring(c, d, a, b, angles)), {name + s: v for name, v in w.items()}) for c, d, a, b, w in stations]
+        part.skin(rows, flip='auto', tag=tag)
+
+
+def arms_part(part):
+    """Brazos al aire, bajo la media manga."""
+    down, fore = ELBOW - SHOULDER, WRIST - ELBOW
+    tube(part, [
+        (SHOULDER + down * 0.44 - (0.009, 0, 0), down, 0.036, 0.042, {'Arm': 1}), (SHOULDER + down * 0.60 - (0.005, 0, 0), down, 0.039, 0.045, {'Arm': 1}), (SHOULDER + down * 0.80, down, 0.036, 0.041, {'Arm': 1}),
+        (SHOULDER + down * 0.95, down, 0.034, 0.038, {'Arm': 0.7, 'Elbow': 0.3}), (ELBOW + fore * 0.06, down + fore, 0.035, 0.039, {'Arm': 0.2, 'Elbow': 0.8}),
+        (ELBOW + fore * 0.24, fore, 0.037, 0.041, {'Elbow': 1}), (ELBOW + fore * 0.50, fore, 0.033, 0.037, {'Elbow': 1}), (ELBOW + fore * 0.78, fore, 0.026, 0.031, {'Elbow': 1}),
+        (ELBOW + fore * 0.93, fore, 0.0225, 0.0285, {'Elbow': 1}), (ELBOW + fore * 1.0, fore, 0.0205, 0.0275, {'Elbow': 1}),
+    ], 10, 'arm')
+
+
+def legs_part(part):
+    """Piernas al aire, bajo el pantalón corto."""
+    at = lambda z, a, b, x, y, w: (V(x, y, z), V(0, 0, -1), a, b, w)
+    tube(part, [
+        at(0.640, 0.070, 0.077, 0.099, -0.004, {'Leg': 1}), at(0.570, 0.063, 0.069, 0.101, -0.002, {'Leg': 1}), at(0.515, 0.054, 0.060, 0.102, 0.002, {'Leg': 0.7, 'Knee': 0.3}),
+        at(0.470, 0.050, 0.057, 0.103, 0.004, {'Leg': 0.3, 'Knee': 0.7}), at(0.420, 0.048, 0.054, 0.104, -0.004, {'Knee': 1}), at(0.340, 0.052, 0.061, 0.105, -0.016, {'Knee': 1}),
+        at(0.250, 0.044, 0.051, 0.106, -0.018, {'Knee': 1}), at(0.170, 0.034, 0.041, 0.107, -0.016, {'Knee': 1}), at(0.090, 0.033, 0.039, 0.108, -0.016, {'Knee': 0.6, 'Foot': 0.4}),
+    ], 12, 'leg')
+
+
+def socks_part(part):
+    at = lambda z, a, b, w: (V(0.107, -0.016, z), V(0, 0, -1), a, b, w)
+    tube(part, [at(0.186, 0.034, 0.041, {'Knee': 1}), at(0.188, 0.040, 0.047, {'Knee': 1}), at(0.172, 0.041, 0.048, {'Knee': 1}), at(0.130, 0.039, 0.046, {'Knee': 1}), at(0.070, 0.040, 0.050, {'Knee': 0.5, 'Foot': 0.5})], 10, 'sock')
 
 
 # ----------------------------------------------------------------- calzado
@@ -280,26 +407,52 @@ def boots_part(part):
 
 # ------------------------------------------------------------------- manos
 def hands_part(part):
-    """Manopla con dedos pintados y pulgar aparte."""
+    """Palma con cuatro dedos sueltos, algo recogidos, y el pulgar delante."""
     axis = (WRIST - ELBOW) / np.linalg.norm(WRIST - ELBOW)
     axis = axis * 0.6 + V(-0.05, 0.02, -0.4)
     axis /= np.linalg.norm(axis)
-    angles = np.radians([0, 40, 90, 140, 180, 220, 270, 320])
+    # Hacia el muslo, que es adonde mira la palma, y hacia el índice.
+    palm = V(-1, 0, 0) - axis * -axis[0]
+    palm /= np.linalg.norm(palm)
+    fore = np.cross(palm, axis) * (1 if np.cross(palm, axis)[1] > 0 else -1)
+    spot = lambda t, h, w: WRIST + axis * t + palm * h + fore * w
     for side in (1, -1):
         s = 'Right' if side > 0 else 'Left'
         put = (lambda pts: pts) if side > 0 else flipped
         w = {'Elbow' + s: 1}
+        around = np.radians(np.arange(10) * 36)
         rows = []
-        for t, a, b, fy in ((-0.045, 0.026, 0.030, 0), (0.008, 0.022, 0.029, 0), (0.045, 0.024, 0.042, 0.004), (0.090, 0.022, 0.046, 0.004), (0.132, 0.019, 0.042, 0.006), (0.160, 0.016, 0.038, 0.009), (0.176, 0.010, 0.029, 0.011)):
-            rows.append(part.add(put(limb_ring(WRIST + axis * t + V(-0.0016 * (t * 100) ** 1.1 if t > 0 else 0, fy, 0), axis, a, b, angles)), w))
-        rows.append(part.pole(put([WRIST + axis * 0.181 + V(-0.036, 0.013, 0)]), w, 8))
-        part.skin(rows, flip=side < 0, tag='hand')
-        thumb = V(-0.10, 0.55, -0.83)
-        thumb /= np.linalg.norm(thumb)
-        base = WRIST + axis * 0.024 + V(-0.004, 0.020, 0)
-        rows = [part.add(put(limb_ring(base + thumb * t, thumb, a, b, angles[::2] + 0.4)), w) for t, a, b in ((0, 0.017, 0.022), (0.040, 0.015, 0.018), (0.078, 0.012, 0.013))]
-        rows.append(part.pole(put([base + thumb * 0.094]), w, 4))
-        part.skin(rows, flip=side < 0, tag='thumb')
+        # t, grueso, ancho, desvío hacia la palma y hacia el índice
+        for t, a, b, h, y in ((-0.046, 0.0165, 0.022, 0, 0), (-0.006, 0.0190, 0.0265, 0, 0), (0.014, 0.0185, 0.032, 0.001, 0.003), (0.040, 0.0180, 0.0395, 0.002, 0.006), (0.066, 0.0160, 0.0415, 0.002, 0.006), (0.084, 0.0115, 0.0385, 0.002, 0.005)):
+            x, y2 = superellipse(around, b, a, 2.6)
+            rows.append(part.add(put(np.array([spot(t, h - v, y + u) for u, v in zip(x, y2)])), w))
+        rows.append(part.pole(put([spot(0.088, 0.003, 0.005)]), w, 10))
+        part.skin(rows, flip='auto', tag='hand')
+        six = np.radians(np.arange(6) * 60)
+        # Desvío, arranque, largo, grueso y cuánto se recoge cada dedo; el último es el meñique.
+        for n, (y, t0, long, thick, bend) in enumerate(((0.0345, 0.074, 0.070, 0.0098, 0.20), (0.0135, 0.077, 0.078, 0.0102, 0.26), (-0.0075, 0.075, 0.072, 0.0098, 0.33), (-0.0265, 0.069, 0.057, 0.0084, 0.42))):
+            at, turn, rows = V(t0, 0.001, y), 0.02, []
+            spread = (y - 0.004) * 0.9
+            for k, (share, fat) in enumerate(((0, 0.96), (0.34, 1.04), (0.10, 0.98), (0.26, 0.94), (0.08, 0.92), (0.17, 0.80))):
+                d = V(math.cos(turn), math.sin(turn), spread)
+                at = at + d * long * share
+                up = V(-math.sin(turn), math.cos(turn), 0)
+                rows.append(part.add(put(np.array([spot(*(at + up * math.cos(q) * thick * fat + V(0, 0, 1) * math.sin(q) * thick * fat * 0.96)) for q in six])), w))
+                # Dobla en los nudillos, no a lo largo.
+                turn += bend * (0.5 if k in (0,) else 0.75 if k in (1, 2) else 0.35)
+            rows.append(part.pole(put([spot(*(at + V(math.cos(turn), math.sin(turn), 0) * thick * 0.55))]), w, 6))
+            part.skin(rows, flip='auto', tag='finger')
+        # Pulgar: nace del canto de la palma y cae hacia delante.
+        at, rows = V(0.004, 0.005, 0.017), []
+        for d, long, fat in ((V(0.72, 0.18, 0.67), 0, 0.0100), (V(0.72, 0.18, 0.67), 0.038, 0.0124), (V(0.82, 0.24, 0.50), 0.020, 0.0098), (V(0.93, 0.26, 0.26), 0.013, 0.0098), (V(0.95, 0.24, 0.20), 0.012, 0.0078)):
+            d = d / np.linalg.norm(d)
+            at = at + d * long
+            u = np.cross(d, V(0, 1, 0))
+            u /= np.linalg.norm(u)
+            v = np.cross(d, u)
+            rows.append(part.add(put(np.array([spot(*(at + u * math.cos(q) * fat + v * math.sin(q) * fat)) for q in six])), w))
+        rows.append(part.pole(put([spot(*(at + d * 0.006))]), w, 6))
+        part.skin(rows, flip='auto', tag='finger')
 
 
 # ------------------------------------------------------------------ cabeza
@@ -393,28 +546,238 @@ def hair_shell(part, edge, thick, seed, ragged=0.007):
     part.skin(rows, tag='hair')
 
 
+def dome(x, y, grow):
+    """Punto de lo alto de la cabeza sobre una posición en planta."""
+    theta = math.atan2(x, y)
+    # Fuera de la cabeza no hay dónde apoyar: se queda en la orilla.
+    edge = scalp(theta, 1.632, 0)
+    k = min(1, math.hypot(edge[0], edge[1]) * 0.985 / (math.hypot(x, y) + 1e-9))
+    x, y = x * k, y * k
+    lo, hi = 1.60, 1.7105
+    for _ in range(18):
+        z = (lo + hi) / 2
+        q = scalp(theta, z, 0)
+        if math.hypot(q[0], q[1]) > math.hypot(x, y):
+            lo = z
+        else:
+            hi = z
+    return V(x, y, lo) + outward(V(x, y, lo)) * grow
+
+
+def outward(p):
+    d = (p - V(0, -0.012, 1.585)) / V(0.088, 0.100, 0.128)
+    d = d / V(0.088, 0.100, 0.128)
+    return d / (np.linalg.norm(d) + 1e-9)
+
+
+LOCKS = [0]
+
+
+def lock(part, path, width, ridge=0.006, weights=ONLY_HEAD):
+    """Mechón: tira en punta, abombada, con las orillas pegadas a lo que tiene debajo."""
+    path = np.array(path)
+    LOCKS[0] += 1
+    rows = []
+    for i, p in enumerate(path):
+        t = i / (len(path) - 1)
+        along = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
+        along = along / (np.linalg.norm(along) + 1e-9)
+        up = outward(p)
+        across = np.cross(along, up)
+        across /= np.linalg.norm(across) + 1e-9
+        up = np.cross(across, along)
+        w = width * (0.40 + 0.60 * math.sin(math.pi * min(0.5, t * 1.4)) if t < 0.6 else ((1 - t) / 0.4) ** 0.6 * 0.94 + 0.06) / 2
+        rows.append(part.add(big([p + across * w - up * 0.003, p + up * ridge * min(1, 0.15 + 2.6 * t) * (1 - 0.6 * t), p - across * w - up * 0.003]), weights))
+    # La cara buena, hacia fuera.
+    a, b, c = (part.verts[k] for k in (rows[0][0], rows[0][1], rows[1][1]))
+    if np.cross(b - a, c - a) @ outward(small(a[None])[0]) < 0:
+        rows = [row[::-1] for row in rows]
+    part.skin(rows, closed=False, tag=f'lock{LOCKS[0] % 5}')
+
+
+def shed(part, rng, tiers, edge, width=0.034, span=(48, 312), lift=0.010, long=1.0):
+    """Lados y nuca: mechones que caen hacia el borde, unos encima de otros."""
+    for start, end, count in tiers:
+        for deg in np.linspace(*span, count):
+            deg += rng.uniform(-4, 4)
+            low = np.interp(min(deg, 360 - deg), *edge)
+            a, b = 1.700 + (low - 1.700) * start, 1.700 + (low - 1.700) * end * long
+            slant = rng.uniform(-6, 6) + (8 if deg < 180 else -8)
+            path = [scalp(math.radians(deg + slant * t), a + (b - a) * t, lift * (0.75 + 0.5 * math.sin(math.pi * t) + rng.uniform(-0.1, 0.1)) * (1 - 0.35 * t)) for t in (0, 0.33, 0.68, 1.0)]
+            lock(part, path, width * rng.uniform(0.85, 1.2))
+
+
+SHORT = ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.655, 1.650, 1.636, 1.612, 1.574, 1.594, 1.562, 1.522, 1.505])
+
+
 def hair_part(part):
-    hair_shell(part, ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.645, 1.640, 1.628, 1.608, 1.574, 1.594, 1.562, 1.522, 1.505]), 0.011, 5, 0.005)
+    """Corto con raya al lado: lo de arriba cruza hacia la derecha y el flequillo se levanta."""
+    hair_shell(part, SHORT, 0.008, 5, 0.004)
+    rng = np.random.default_rng(21)
+    shed(part, rng, ((0.62, 1.03, 19), (0.30, 0.74, 15)), SHORT)
+    for y in np.linspace(-0.080, 0.078, 10):
+        front = max(0, y) / 0.078
+        reach = math.sqrt(max(0.1, 1 - (y / 0.108) ** 2)) * 0.084
+        j = rng.uniform(-0.006, 0.006)
+        way = lambda x, t: dome(x, y + j + 0.012 * front * math.sin(math.pi * t), 0.011 + 0.016 * math.sin(math.pi * min(1, t * 1.15)) * (0.6 + 0.6 * front))
+        lock(part, [way(-0.036 + (reach + 0.034) * t, t) for t in (0, 0.25, 0.5, 0.75, 1.0)], 0.036 * rng.uniform(0.9, 1.2), 0.007)
+        lock(part, [way(-0.032 - (reach - 0.034) * t, t * 0.8) for t in (0, 0.5, 1.0)], 0.032, 0.005)
+    # Flequillo.
+    for x in np.linspace(-0.030, 0.062, 6):
+        top = dome(x, 0.070, 0.016)
+        lock(part, [top, V(x + 0.010, 0.094, top[2] - 0.004), V(x + 0.022, 0.103, 1.668), V(x + 0.030, 0.100, 1.646 + rng.uniform(-0.004, 0.006))], 0.032, 0.007)
+
+
+def crop_part(part):
+    """Rapado: casi pegado, solo cambia el perfil."""
+    hair_shell(part, ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.664, 1.658, 1.640, 1.616, 1.584, 1.600, 1.572, 1.534, 1.518]), 0.0055, 7, 0.0015)
+
+
+def quiff_part(part):
+    """Tupé: rapado de lados y lo de arriba peinado hacia delante y hacia arriba."""
+    edge = ([0, 30, 50, 66, 80, 96, 112, 130, 180], [1.664, 1.658, 1.640, 1.614, 1.580, 1.598, 1.568, 1.530, 1.512])
+    hair_shell(part, edge, 0.0060, 9, 0.002)
+    rng = np.random.default_rng(31)
+    for y0, y1, up, count in ((-0.095, -0.030, 0.012, 7), (-0.055, 0.020, 0.020, 7), (-0.010, 0.066, 0.034, 8), (0.030, 0.092, 0.046, 8)):
+        for x in np.linspace(-0.054, 0.054, count):
+            x += rng.uniform(-0.004, 0.004)
+            wide = 1 - 0.25 * (x / 0.054) ** 2
+            path = []
+            for t in (0, 0.35, 0.7, 1.0):
+                y = y0 + (y1 - y0) * min(t, 0.8) / 0.8 - (0.018 * (t - 0.8) / 0.2 if t > 0.8 else 0)
+                q = dome(x * 0.96, min(y, 0.084), 0.004)
+                path.append(V(q[0] + 0.012 * t * (1 if x > -0.02 else -1), y, q[2] + up * wide * t ** 1.3))
+            lock(part, path, 0.030, 0.008)
+
+
+def curls_part(part):
+    """Rizos: bolas achatadas de varios tamaños sobre el casquete."""
+    hair_shell(part, SHORT, 0.014, 13, 0.004)
+    rng = np.random.default_rng(41)
+    spots = [(math.radians(d + rng.uniform(-5, 5)), t) for t, n, lo in ((0.95, 15, 52), (0.72, 17, 40), (0.48, 15, 12), (0.27, 12, 0), (0.12, 7, 0)) for d in np.linspace(lo, 360 - lo - (0 if lo > 30 else 360 / n), n)]
+    for theta, t in spots + [(n * math.pi / 4, -1) for n in range(8)] + [(0.0, 0.0)]:
+        deg = math.degrees(min(theta % (2 * math.pi), 2 * math.pi - theta % (2 * math.pi)))
+        low = np.interp(deg, *SHORT)
+        c = scalp(theta, 1.704 + (low - 1.704) * t, 0.013) if t > 0 else dome(math.sin(theta) * 0.036 * -t, math.cos(theta) * 0.040 * -t - 0.010, 0.012 if t else 0.016)
+        up = outward(c)
+        size = rng.uniform(0.016, 0.022)
+        side = np.cross(up, V(0.3, 0.5, 0.8) if abs(up[2]) > 0.8 else V(0, 0, 1))
+        side /= np.linalg.norm(side)
+        other = np.cross(up, side)
+        turn = rng.uniform(0, 1)
+        LOCKS[0] += 1
+        ring = lambda h, k: part.add(big([c + up * size * h + (side * math.cos(a) + other * math.sin(a)) * size * k for a in (turn + np.arange(6) * math.pi / 3)]), ONLY_HEAD)
+        rows = [part.pole(big([c + up * size * 0.95]), ONLY_HEAD, 6), ring(0.62, 0.70), ring(-0.10, 1.0), ring(-0.75, 0.62)]
+        part.skin(rows, flip='auto', tag=f'lock{LOCKS[0] % 5}')
+
+
+PARTED = ([0, 14, 34, 54, 70, 96, 130, 180], [1.664, 1.655, 1.630, 1.600, 1.572, 1.560, 1.540, 1.530])
+
+
+def loose_hair(part, seed, tips, curve, count):
+    """Raya al medio y melena: de la raya caen mechones por delante y por detrás de los hombros."""
+    hair_shell(part, PARTED, 0.010, seed)
+    rng = np.random.default_rng(seed + 50)
+    for y in np.linspace(-0.070, 0.074, 8):
+        for side in (-1, 1):
+            reach = math.sqrt(max(0.1, 1 - (y / 0.108) ** 2)) * 0.086
+            back = -0.030 * max(0, y) / 0.074
+            lock(part, [dome(side * (0.002 + (reach - 0.004) * t), y + back * t, 0.010 + 0.010 * math.sin(math.pi * min(1, t * 0.9 + 0.1))) for t in (0, 0.3, 0.65, 1.0)], 0.036, 0.006)
+    for layer, (n, out) in enumerate(((count, 0.0), (count - 3, 0.007))):
+        for deg in np.linspace(58 + layer * 9, 302 - layer * 9, n):
+            th = math.radians(deg + rng.uniform(-3, 3))
+            sx, cy = math.sin(th), math.cos(th)
+            tip = tips + rng.uniform(-0.022, 0.018) + layer * 0.030
+            start = scalp(th, 1.690 - 0.012 * layer, 0.009 + out * 0.5)
+            ear = scalp(th, 1.600, 0.014 + out)
+            wave = rng.uniform(-0.005, 0.005)
+            jaw = V(sx * (0.092 + out) + wave, cy * 0.088 - 0.016, 1.490)
+            low = V(sx * (0.097 + out + 0.012 * curve) - wave, cy * 0.092 - 0.028, (1.490 + tip) / 2)
+            end = V(sx * (0.098 + out - 0.018 * curve + rng.uniform(-0.006, 0.006)), cy * 0.088 - 0.032 + rng.uniform(-0.006, 0.006), tip)
+            # La punta sigue al tronco: si no, atraviesa el hombro al girar la cabeza.
+            weights = lambda p: (lambda k: {'HeadPivot': 1 - k, 'TorsoPivot': k})(0.5 * float(step(1.52, 1.34, p[2])))
+            lock(part, [start, ear, jaw, low, end], 0.036, 0.007, weights)
 
 
 def long_hair_part(part):
-    hair_shell(part, ([0, 14, 34, 54, 70, 96, 130, 180], [1.652, 1.643, 1.622, 1.596, 1.570, 1.560, 1.540, 1.530]), 0.014, 8)
-    # Melena en láminas con las puntas en pico.
-    rng = np.random.default_rng(12)
-    degs = np.arange(62, 299, 13.1)
-    top, mid, low, tip = [], [], [], []
-    for i, d in enumerate(degs):
-        th = math.radians(d)
-        side = abs(math.sin(th))
-        a = scalp(th, 1.640, 0.013)
-        b = scalp(th, 1.560, 0.020 + rng.uniform(-0.003, 0.004))
-        c = V(math.sin(th) * 0.108, math.cos(th) * 0.098 - 0.022, 1.450)
-        e = V(math.sin(th) * 0.112, math.cos(th) * 0.098 - 0.034 - 0.012 * (1 - side), 1.335 + (0.050 if i % 2 else 0) + rng.uniform(-0.012, 0.012))
-        for out, p in ((top, a), (mid, b), (low, c), (tip, e)):
-            out.append(p)
-    rows = [part.add(big(r), ONLY_HEAD) for r in (top, mid)]
-    rows += [part.add(big(r), {'HeadPivot': k, 'TorsoPivot': 1 - k}) for r, k in ((low, 0.9), (tip, 0.55))]
-    part.skin(rows, closed=False, tag='hair')
+    loose_hair(part, 8, 1.330, 0.2, 21)
+
+
+def bob_part(part):
+    loose_hair(part, 17, 1.425, 1.0, 21)
+
+
+TIE = V(0, -0.116, 1.655)
+
+
+def tied_part(part):
+    """Recogido: todo el pelo va hacia atrás, a un mismo punto."""
+    hair_shell(part, ([0, 14, 34, 54, 70, 96, 130, 180], [1.668, 1.662, 1.640, 1.610, 1.582, 1.576, 1.552, 1.538]), 0.0075, 19, 0.003)
+    rng = np.random.default_rng(61)
+    for x in np.linspace(-0.070, 0.070, 11):
+        front = math.sqrt(max(0.05, 1 - (x / 0.088) ** 2)) * 0.090
+        lock(part, [dome(x + (TIE[0] - x) * t ** 2 * 0.8, front + (-0.094 - front) * t, 0.010) for t in (0, 0.3, 0.62, 1.0)], 0.030, 0.006)
+    for deg in np.concatenate([np.linspace(66, 168, 8), np.linspace(192, 294, 8)]):
+        th = math.radians(deg)
+        low = np.interp(min(deg, 360 - deg), [66, 96, 130, 180], [1.600, 1.588, 1.560, 1.548])
+        a = scalp(th, low, 0.004)
+        b = TIE + V(math.sin(th) * 0.014, 0.014, (low - 1.655) * 0.15)
+        path = []
+        for t in (0, 0.35, 0.7, 1.0):
+            q = a + (b - a) * t
+            # Por encima del cráneo, no a través.
+            skull = scalp(math.atan2(q[0], q[1]), q[2], 0.009)
+            path.append(skull if math.hypot(q[0], q[1]) < math.hypot(skull[0], skull[1]) else q)
+        lock(part, path, 0.030 * rng.uniform(0.9, 1.15), 0.005)
+
+
+def bun_part(part):
+    c = TIE + V(0, -0.022, 0.012)
+    for n in range(9):
+        a = n * 2 * math.pi / 9
+        path = [c + V(math.cos(a + t * 2.0) * 0.040 * math.sin(0.35 + t * 2.0), -0.034 * math.cos(0.35 + t * 2.0) - 0.004, math.sin(a + t * 2.0) * 0.040 * math.sin(0.35 + t * 2.0)) for t in (0, 0.33, 0.66, 1.0)]
+        rows = []
+        LOCKS[0] += 1
+        for i, p in enumerate(path):
+            along = path[min(i + 1, 3)] - path[max(i - 1, 0)]
+            along /= np.linalg.norm(along)
+            up = p - c
+            up /= np.linalg.norm(up)
+            across = np.cross(along, up)
+            rows.append(part.add(big([p + across * 0.015 - up * 0.004, p + up * 0.007, p - across * 0.015 - up * 0.004]), ONLY_HEAD))
+        a_, b_, d_ = (part.verts[k] for k in (rows[1][0], rows[1][1], rows[2][1]))
+        if np.cross(b_ - a_, d_ - a_) @ (b_ - big(c[None])[0]) < 0:
+            rows = [row[::-1] for row in rows]
+        part.skin(rows, closed=False, tag=f'lock{LOCKS[0] % 5}')
+
+
+def ponytail_part(part):
+    # Goma y mechones que caen en curva.
+    around = np.arange(8) * math.pi / 4
+    ring = lambda y, k: part.add(big([TIE + V(math.cos(a) * k, y, math.sin(a) * k) for a in around]), ONLY_HEAD)
+    part.skin([ring(0.010, 0.017), ring(-0.002, 0.022), ring(-0.014, 0.018)], flip='auto', tag='band')
+    rng = np.random.default_rng(71)
+    for n in range(10):
+        a = n * math.pi / 5
+        u, v = math.cos(a), math.sin(a)
+        spread = lambda k: V(u * 0.021 * k, v * 0.013 * k, 0)
+        path = [TIE + V(u * 0.012, -0.008, v * 0.012), TIE + spread(1.2) + V(0, -0.040, -0.012), TIE + spread(1.55) + V(0, -0.052, -0.085), TIE + spread(1.35) + V(0, -0.046, -0.160), TIE + spread(0.6) + V(0, -0.036, -0.225 + rng.uniform(-0.012, 0.012))]
+        rows = []
+        LOCKS[0] += 1
+        for i, p in enumerate(path):
+            t = i / 4
+            w = 0.014 * (0.7 + 0.5 * math.sin(math.pi * min(1, t * 1.2))) * (1 if t < 0.8 else 0.35)
+            out = V(u, v * 0.8, 0) if i else V(u, 0, v)
+            out /= np.linalg.norm(out)
+            along = path[min(i + 1, 4)] - path[max(i - 1, 0)]
+            along /= np.linalg.norm(along)
+            across = np.cross(along, out)
+            across /= np.linalg.norm(across)
+            rows.append(part.add(big([p + across * w - out * 0.002, p + out * 0.005, p - across * w - out * 0.002]), ONLY_HEAD))
+        a_, b_, d_ = (part.verts[k] for k in (rows[2][0], rows[2][1], rows[3][1]))
+        if np.cross(b_ - a_, d_ - a_) @ V(u, v, 0) < 0:
+            rows = [row[::-1] for row in rows]
+        part.skin(rows, closed=False, tag=f'lock{LOCKS[0] % 5}')
 
 
 def beard_part(part):
@@ -483,23 +846,83 @@ def collar(part, a, b, cy, z, high, tag='collar'):
     part.skin([part.add(r, {'TorsoPivot': 1}) for r in rows], closed=False, tag=tag)
 
 
+# Las camisas caen por fuera del pantalón, sueltas: el talle no se marca.
+LOOSE_M = MALE[:7] + [(1.140, 0.164, 0.110, 0.002), (1.060, 0.163, 0.112, 0.001), (0.990, 0.170, 0.120, -0.002), (0.935, 0.181, 0.130, -0.006), (0.905, 0.185, 0.133, -0.008)]
+LOOSE_F = FEMALE[:7] + [(1.140, 0.138, 0.100, 0.002), (1.060, 0.140, 0.101, 0.000), (0.990, 0.160, 0.115, -0.004), (0.935, 0.178, 0.128, -0.008), (0.905, 0.184, 0.132, -0.009)]
+
+
+def wrinkled(part, seed, body=0.0075, sleeve=0.0065):
+    """Subdivide y arruga con los mismos pliegues que se pintan: donde va la sombra se hunde."""
+    refine(part)
+
+    def depth(p, tag):
+        z, t = p[:, 2], arm_t(p)
+        torso_ = folds(p, (9, 9, 17), seed, 1.6) * step(1.34, 1.12, z) * body
+        arm = folds(p, (14, 14, 26), seed + 3) * (0.35 + 0.8 * bump(t, 1.0, 0.32) + 0.9 * bump(t, 1.70, 0.22)) * sleeve
+        return np.where(tag == 'sleeve', arm, np.where(tag == 'torso', torso_, 0.0))
+    crease(part, depth)
+
+
 def shirt_part(table, bust):
     def build(part):
-        # Se ahueca un poco sobre el cinturón y se mete por dentro.
-        torso(part, table, bust=bust, hem=[(1.022, 0.153, 0.107, -0.002), (1.000, 0.149, 0.105, -0.004), (0.986, 0.128, 0.086, -0.004), (0.940, 0.120, 0.080, -0.004)])
+        torso(part, table, bust=bust)
+        wrinkled(part, 11)
         collar(part, table[0][1], table[0][2], table[0][3], 1.426, 0.026)
+    return build
+
+
+def tee_part(table, bust):
+    """Camiseta: media manga con vuelo y cuello redondo."""
+    def build(part):
+        torso(part, table, bust=bust, short=True)
+        wrinkled(part, 11)
+        a, b, cy = table[0][1:4]
+        round_ = lambda k, dz: part.add(np.stack([np.sin(AROUND) * a * k, np.cos(AROUND) * b * k + cy, np.full(16, 1.426 + dz) - 0.012 * (np.cos(AROUND) > 0.6)], 1), {'TorsoPivot': 1})
+        part.skin([round_(0.86, 0.004), round_(0.97, 0.014), round_(1.10, 0.004), round_(1.16, -0.012)], tag='band')
     return build
 
 
 def jacket_part(table, bust):
     def build(part):
-        torso(part, table, grow=0.014, bust=bust, hem=[(0.930, 0.158, 0.114, -0.004), (0.880, 0.172, 0.126, -0.008), (0.868, 0.172, 0.126, -0.008)])
-        collar(part, table[0][1] + 0.012, table[0][2] + 0.012, table[0][3], 1.428, 0.042)
+        torso(part, table, grow=0.022, bust=bust, roomy=0.003, hem=[(0.930, 0.166, 0.118, -0.004), (0.885, 0.172, 0.124, -0.008), (0.868, 0.166, 0.118, -0.008)])
+        wrinkled(part, 31, 0.0085, 0.0075)
+        collar(part, table[0][1] + 0.014, table[0][2] + 0.014, table[0][3], 1.430, 0.046)
     return build
 
 
+def hood_part(part):
+    """Capucha caída a la espalda."""
+    degs = np.radians([62, 86, 112, 146, 180, 214, 248, 274, 298])
+    rows = []
+    for k, out, z in ((0.90, 0.0, 1.452), (1.06, 0.010, 1.470), (1.30, 0.026, 1.462), (1.42, 0.050, 1.420), (1.38, 0.060, 1.362), (1.18, 0.050, 1.312), (0.92, 0.026, 1.300)):
+        rows.append(part.add([(math.sin(t) * 0.092 * k, math.cos(t) * 0.066 * k - 0.012 - out * max(0, -math.cos(t)), z - 0.030 * max(0, math.cos(t) + 0.4) + 0.012 * (abs(math.sin(t)) - 0.5) * (z < 1.4)) for t in degs], {'TorsoPivot': 1}))
+    part.skin(rows, closed=False, tag='hood')
+    refine(part)
+    crease(part, lambda p, tag: 0.004 * folds(p, (16, 16, 14), 41))
+
+
 def vest_part(part):
-    torso(part, MALE, grow=0.016, sleeves=False, hem=[(0.985, 0.156, 0.110, 0.0), (0.945, 0.158, 0.112, -0.004)])
+    torso(part, MALE, grow=0.026, sleeves=False, hem=[(0.985, 0.158, 0.112, 0.0), (0.945, 0.164, 0.116, -0.004)])
+    refine(part)
+    crease(part, lambda p, tag: np.where(tag == 'torso', folds(p, (9, 9, 17), 51, 1.6) * step(1.34, 1.12, p[:, 2]) * 0.004, 0))
+
+
+def baggy(short):
+    def build(part):
+        pants_part(part, short)
+        refine(part)
+
+        def depth(p, tag):
+            z = p[:, 2]
+            amp = 0.35 + 1.0 * bump(z, 0.49, 0.10) + 1.3 * bump(z, 0.12, 0.10) + 0.8 * bump(z, 0.83, 0.05)
+            return folds(p, (13, 13, 24), 71, 0.6) * amp * 0.0050 * (tag == 'leg')
+        crease(part, depth)
+    return build
+
+
+def shoes_part(part):
+    boots_part(part)
+    refine(part)
 
 
 def apron_part(part):
@@ -508,13 +931,13 @@ def apron_part(part):
     for z, k in ((1.300, 0.55), (1.200, 0.62), (1.130, 0.9), (1.050, 1), (0.950, 1), (0.840, 1), (0.660, 0.96)):
         a, b, cy = table_at(MALE, max(z, 0.93))
         if z < 0.95:
-            a, b, cy = 0.184, 0.134, -0.006
-        x, y = superellipse(degs * k, a + 0.010, b + 0.014, 2.25)
+            a, b, cy = 0.186, 0.136, -0.006
+        x, y = superellipse(degs * k, a + 0.017, b + 0.022, 2.25)
         w = torso_weight if z > 0.8 else (lambda p: {'Hips': 0.6, 'LegRight': 0.2 + float(np.clip(p[0] * 2, -0.2, 0.2)), 'LegLeft': 0.2 - float(np.clip(p[0] * 2, -0.2, 0.2))})
         rows.append(part.add(np.stack([x, y + cy, np.full(7, z)], 1), w))
     part.skin(rows, closed=False, tag='apron')
     for side in (1, -1):
-        at = [(0.082, 0.112, 1.298), (0.090, 0.092, 1.390), (0.086, 0.010, 1.425), (0.080, -0.080, 1.392), (0.060, -0.112, 1.320)]
+        at = [(0.082, 0.118, 1.298), (0.090, 0.096, 1.390), (0.086, 0.010, 1.425), (0.080, -0.080, 1.392), (0.060, -0.112, 1.320)]
         rows = [part.add([(side * (x - 0.013), y, z), (side * (x + 0.013), y, z)], {'TorsoPivot': 1}) for x, y, z in at]
         part.skin(rows, closed=False, flip=side < 0, tag='strap')
 
@@ -526,8 +949,9 @@ def light(n, p):
 
 
 def folds(p, scale, seed, slant=0.0):
-    """Pliegues pintados: manchas alargadas de borde blando."""
-    q = np.stack([p[:, 0], p[:, 1], p[:, 2] + slant * np.abs(p[:, 0])], 1) * np.array(scale)
+    """Pliegues pintados: manchas alargadas de borde blando, que caen hacia un lado u otro según la altura."""
+    lean = 0.35 * np.sin(p[:, 2] * 17 + seed) + 0.25 * np.sin(p[:, 2] * 7.3)
+    q = np.stack([p[:, 0], p[:, 1], p[:, 2] + slant * (lean * p[:, 0] + 0.25 * p[:, 1])], 1) * np.array(scale)
     n = fbm(q + 0.5 * fbm(q * 0.6, seed + 9)[:, None], seed, 3)
     return np.clip(n * 1.8, -1, 1)
 
@@ -570,6 +994,34 @@ def paint_shirt(p, n, tag):
     button = np.hypot(x, ((z - 0.95) % 0.076) - 0.038)
     c = mix(c, srgb(0x5a5248), (tag == 'torso') * front * (z < 1.39) * step(0.0065, 0.004, button))
     return mix(c, c * 0.80, (tag == 'collar') * step(1.425, 1.412, z))
+
+
+def paint_tee(p, n, tag):
+    k, t = cloth(p, n, tag, 11)
+    k = k * (1 - 0.30 * np.where(tag == 'sleeve', line(t - 0.625, 0.010), 0)) * (1 - 0.28 * np.where(tag == 'torso', line(p[:, 2] - 0.925, 0.004), 0))
+    # Cuello acanalado.
+    rib = 0.5 + 0.5 * np.cos(np.arctan2(p[:, 0], p[:, 1]) * 70)
+    return gray(np.where(tag == 'band', k * (0.84 + 0.10 * rib), k))
+
+
+def paint_hood(p, n, tag):
+    k = light(n, p) * (1 + 0.16 * folds(p, (16, 16, 14), 41)) * (1 - 0.35 * step(1.44, 1.458, p[:, 2]) * (p[:, 1] < -0.03) * step(0.10, 0.06, np.abs(p[:, 0])))
+    return gray(k)
+
+
+def paint_socks(p, n, tag):
+    return gray(light(n, p) * (0.90 + 0.08 * np.cos(np.arctan2(np.abs(p[:, 0]) - 0.107, p[:, 1] + 0.016) * 26)), 0xf0eee8)
+
+
+def paint_skin(p, n, tag):
+    """Brazos y piernas: piel con codo y rodilla marcados."""
+    z = p[:, 2]
+    k = light(n, p) * (1 + 0.03 * fbm(p * 45, 95))
+    c = srgb(0xe2bb9c)[None] * k[:, None]
+    joint = np.where(tag == 'leg', bump(z, 0.485, 0.030) * (p[:, 1] > 0), bump(z, ELBOW[2], 0.022) * (p[:, 1] < -0.01))
+    c = mix(c, srgb(0xb06a50), 0.30 * joint)
+    # La sombra de la tela que le cae encima.
+    return mix(c, srgb(0x6a3a2c), 0.55 * np.where(tag == 'leg', step(0.52, 0.56, z), step(1.165, 1.20, z)))
 
 
 def paint_jacket(p, n, tag):
@@ -638,7 +1090,7 @@ def paint_head(p, n, tag):
     m = np.abs(x)
     face = step(0.02, 0.055, y)
     k = light(n, p) * (1 + 0.03 * fbm(q * 45, 91))
-    c = srgb(0xd9ab86)[None] * k[:, None]
+    c = srgb(0xe2bb9c)[None] * k[:, None]
     c = mix(c, srgb(0xc07a5c), 0.34 * face * np.exp(-(((m - 0.050) / 0.024) ** 2 + ((z - 1.535) / 0.022) ** 2)))
     # Mandíbula, cuello, sienes y cuencas en sombra.
     c = mix(c, srgb(0x7c4c38), 0.55 * step(1.450, 1.425, z) + 0.20 * step(0.045, 0.080, m) * step(1.55, 1.47, z))
@@ -654,21 +1106,26 @@ def paint_head(p, n, tag):
 
 def paint_hands(p, n, tag):
     k = light(n, p) * (1 + 0.03 * fbm(p * 45, 95))
-    c = srgb(0xd9ab86)[None] * k[:, None]
-    down = (WRIST[2] - p[:, 2])
-    y = p[:, 1] - 0.024 - 0.05 * down
-    fingers = np.maximum.reduce([line(y - a, 0.0036) for a in (-0.020, 0.0, 0.020)]) * step(0.095, 0.108, down) * (tag == 'hand')
-    c = mix(c, srgb(0x8a5540), 0.70 * fingers + 0.22 * bump(down, 0.094, 0.010) * (tag == 'hand'))
-    return mix(c, srgb(0x9c6248), 0.30 * step(0.13, 0.19, down))
+    c = srgb(0xe2bb9c)[None] * k[:, None]
+    down = WRIST[2] - p[:, 2]
+    x = np.abs(p[:, 0])
+    # Nudillos y yemas más rojos, y pliegue en la palma.
+    c = mix(c, srgb(0xb8694e), 0.22 * bump(down, 0.082, 0.012) + 0.16 * bump(down, 0.112, 0.008) * (tag == 'finger') + 0.20 * step(0.135, 0.165, down))
+    c = mix(c, srgb(0x9c6248), 0.35 * (n[:, 0] * np.sign(p[:, 0]) < -0.6) * bump(down, 0.050, 0.010) * (tag == 'hand'))
+    # Entre dedo y dedo, sombra.
+    c = mix(c, srgb(0x7a4634), 0.50 * (tag == 'finger') * step(0.55, 0.95, np.abs(n[:, 1])) * step(0.150, 0.100, down))
+    return c
 
 
 def paint_hair(p, n, tag):
     q = small(p)
     a = np.arctan2(q[:, 0], q[:, 1] + 0.01)
     strands = fbm(np.stack([a * 9, q[:, 2] * 7, np.zeros(len(a))], 1), 101, 3)
-    fine = fbm(np.stack([a * 26, q[:, 2] * 12, np.ones(len(a))], 1), 105, 2)
-    k = light(n, p) * (0.86 + 0.42 * strands + 0.16 * fine) * (1 + 0.16 * bump(q[:, 2], 1.672, 0.03))
-    return gray(np.clip(k, 0.25, 1.1) * (1 - 0.25 * step(1.46, 1.36, q[:, 2])))
+    fine = fbm(np.stack([q[:, 0] * 420 * np.abs(np.cos(a)) + q[:, 1] * 420 * np.abs(np.sin(a)), q[:, 2] * 60, np.ones(len(a))], 1), 105, 2)
+    k = light(n, p) * (0.88 + 0.30 * strands + 0.20 * fine) * (1 + 0.16 * bump(q[:, 2], 1.672, 0.03))
+    # Cada mechón tiene su tono; el casquete de debajo, en sombra.
+    tone = np.select([tag == f'lock{i}' for i in range(5)] + [tag == 'band'], [1.0, 0.86, 1.08, 0.93, 1.16, 0.45], 0.84)
+    return gray(np.clip(k * tone, 0.25, 1.12) * (1 - 0.20 * step(1.46, 1.36, q[:, 2])))
 
 
 def paint_hat(p, n, tag):
@@ -700,11 +1157,15 @@ def paint_cap(p, n, tag):
 # ------------------------------------------------------------------- piezas
 PARTS = []
 for name, build, paint, detail in (
-    ('Shirt', shirt_part(MALE, 0.0), paint_shirt, 1.0), ('ShirtF', shirt_part(FEMALE, 0.020), paint_shirt, 1.0),
-    ('Jacket', jacket_part(MALE, 0.0), paint_jacket, 1.0), ('JacketF', jacket_part(FEMALE, 0.016), paint_jacket, 1.0),
-    ('Vest', vest_part, paint_vest, 1.0), ('Apron', apron_part, paint_apron, 1.0), ('Pants', pants_part, paint_pants, 1.0),
-    ('Boots', boots_part, paint_boots, 1.0), ('Head', head_part, paint_head, 2.3), ('Hair', hair_part, paint_hair, 1.1),
-    ('LongHair', long_hair_part, paint_hair, 1.1), ('Beard', beard_part, paint_hair, 1.3), ('Hand', hands_part, paint_hands, 1.3),
+    ('Shirt', shirt_part(LOOSE_M, 0.0), paint_shirt, 1.0), ('ShirtF', shirt_part(LOOSE_F, 0.020), paint_shirt, 1.0),
+    ('Tee', tee_part(LOOSE_M, 0.0), paint_tee, 1.0), ('TeeF', tee_part(LOOSE_F, 0.020), paint_tee, 1.0), ('Arms', arms_part, paint_skin, 0.9),
+    ('Jacket', jacket_part(MALE, 0.0), paint_jacket, 1.0), ('JacketF', jacket_part(FEMALE, 0.016), paint_jacket, 1.0), ('Hood', hood_part, paint_hood, 0.9),
+    ('Vest', vest_part, paint_vest, 1.0), ('Apron', apron_part, paint_apron, 1.0), ('Pants', baggy(False), paint_pants, 1.0),
+    ('Shorts', baggy(True), paint_pants, 0.9), ('Legs', legs_part, paint_skin, 0.8), ('Socks', socks_part, paint_socks, 0.8),
+    ('Boots', shoes_part, paint_boots, 1.0), ('Head', head_part, paint_head, 2.3), ('Hair', hair_part, paint_hair, 0.9), ('Crop', crop_part, paint_hair, 1.0),
+    ('Quiff', quiff_part, paint_hair, 0.9), ('Curls', curls_part, paint_hair, 0.7), ('LongHair', long_hair_part, paint_hair, 0.8), ('Bob', bob_part, paint_hair, 0.8),
+    ('Tied', tied_part, paint_hair, 0.9), ('Bun', bun_part, paint_hair, 0.9), ('Ponytail', ponytail_part, paint_hair, 0.8),
+    ('Beard', beard_part, paint_hair, 1.3), ('Hand', hands_part, paint_hands, 1.5),
     ('Hat', hat_part, paint_hat, 0.9), ('Beanie', beanie_part, paint_beanie, 1.1), ('Cap', cap_part, paint_cap, 1.0),
 ):
     part = Part(name, paint, detail)
@@ -759,7 +1220,7 @@ for part in PARTS:
             a, *rest = (part.verts[i] - middle for i in face)
             if (part.verts[face[0]][0] + part.verts[face[-1]][0]) * sign > 0:
                 volume += sum(a @ np.cross(b, c) for b, c in zip(rest, rest[1:]))
-        if part.name in ('Boots', 'Hand') and volume <= 0:
+        if part.name in ('Boots', 'Hand', 'Arms', 'Legs') and volume <= 0:
             raise SystemExit(f'{part.name}: caras del revés')
     where, ps, ns, ts = [], [], [], []
     flat = []
@@ -797,7 +1258,7 @@ for part in PARTS:
     material = bpy.data.materials.new(part.name)
     material.use_nodes = True
     # Pelo y prendas sueltas se ven por las dos caras.
-    material.use_backface_culling = part.name not in ('LongHair', 'Beard', 'Hair', 'Shirt', 'ShirtF', 'Jacket', 'JacketF', 'Apron')
+    material.use_backface_culling = part.name not in ('LongHair', 'Bob', 'Tied', 'Bun', 'Ponytail', 'Curls', 'Quiff', 'Crop', 'Beard', 'Hair', 'Shirt', 'ShirtF', 'Tee', 'TeeF', 'Jacket', 'JacketF', 'Hood', 'Shorts', 'Apron')
     tree = material.node_tree
     bsdf = tree.nodes['Principled BSDF']
     bsdf.inputs['Roughness'].default_value = 0.94
@@ -861,16 +1322,19 @@ for obj in objects:
     obj.parent = rig
 
 bpy.ops.object.select_all(action='SELECT')
-bpy.ops.export_scene.gltf(filepath=str(OUT), export_format='GLB', use_selection=True, export_apply=False, export_animations=False)
+bpy.ops.export_scene.gltf(filepath=str(OUT), export_format='GLB', use_selection=True, export_apply=False, export_animations=False, export_image_format='WEBP', export_image_quality=92)
 print('triangles', total)
 
 # ------------------------------------------------------------- vista previa
 if PREVIEW:
     from mathutils import Vector
     tints = [
-        dict(Shirt=0x8d9aa0, Pants=0x474b52, Hair=0x4a3527, Beard=0x4a3527),
+        dict(Tee=0x8d9aa0, Arms=0xffffff, Pants=0x474b52, Hair=0x4a3527, Beard=0x4a3527),
         dict(ShirtF=0x9a5a4c, Pants=0x4d5a70, LongHair=0x5a3d2a),
-        dict(Jacket=0x77704e, Pants=0x5a4c3e, Hair=0x2a201a, Hat=0x8a7f6c),
+        dict(Jacket=0x77704e, Hood=0x77704e, Shorts=0x5a4c3e, Legs=0xffffff, Socks=0xffffff, Quiff=0x5a3a22),
+        dict(ShirtF=0x4a7a6c, Pants=0x39415a, Curls=0x2a201a),
+        dict(TeeF=0xb0647a, Arms=0xffffff, Pants=0x39415a, Tied=0x8a5a30, Ponytail=0x8a5a30),
+        dict(TeeF=0xd0a848, Arms=0xffffff, Shorts=0x39415a, Legs=0xffffff, Socks=0xffffff, Bob=0x2a201a),
         dict(Vest=0x3a4258, Shirt=0x6a7ba0, Pants=0x39415a, Hair=0x2a201a, Cap=0x3a4258),
     ]
     scene = bpy.context.scene
@@ -907,7 +1371,7 @@ if PREVIEW:
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam'))
     scene.collection.objects.link(cam)
     scene.camera = cam
-    for i, (at, to, lens, size) in enumerate((((2.6, 7.5, 2.1), (1.42, 0, 0.88), 62, (1300, 720)), ((-1.0, -7.5, 2.4), (1.42, 0, 0.88), 62, (1300, 720)), ((1.0, 2.6, 1.75), (0.475, 0, 1.52), 75, (1100, 640)))):
+    for i, (at, to, lens, size) in enumerate((((3.4, 8.6, 2.1), (2.85, 0, 0.88), 44, (1600, 640)), ((2.0, -8.6, 2.4), (2.85, 0, 0.88), 44, (1600, 640)), ((1.6, 3.4, 1.80), (1.42, 0, 1.50), 40, (1500, 560)), ((4.6, 3.4, 1.80), (4.27, 0, 1.50), 40, (1500, 560)), ((1.35, 0.25, 0.95), (0.27, 0.02, 0.80), 95, (700, 560)))):
         cam.location, cam.data.lens = at, lens
         cam.rotation_euler = (Vector(to) - cam.location).to_track_quat('-Z', 'Y').to_euler()
         sun.rotation_euler = (-0.75 if at[1] > 0 else 0.75, 0.35, 0.0)

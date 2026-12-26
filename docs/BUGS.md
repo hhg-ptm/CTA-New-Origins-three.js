@@ -125,6 +125,8 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - `F` junto a alguien con un arma en la mano ya no atraca: solo `X` (*código*).
 - El arma ilegal que confisca la policía vuelve a su escondite (*código*).
 - La policía dejaba de reconocer un coche robado a los pocos segundos: lo apuntaba por su puesto en una lista que cambia con el tráfico (*juego*).
+- Las manos eran planas y sin dedos, la ropa iba pintada sobre el cuerpo y el pelo parecía un casco (*juego*).
+- En la vista a ras de suelo, las nubes de noche salían casi blancas (*juego*).
 
 ## Abiertos
 

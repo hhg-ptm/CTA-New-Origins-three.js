@@ -35,6 +35,7 @@ import { DriftingLeaves, Rain } from './render/rain';
 import { BeamStops, Headlights, shineOn } from './render/headlights';
 import { Weather, type Sky } from './game/weather';
 import { installMist, mistUniforms } from './render/mist';
+import { drawScale, Finish } from './render/finish';
 import { restful, settled } from './render/idle';
 import { Pace } from './render/pace';
 import { installSunShade, SPAN, SunShade } from './render/sunShade';
@@ -169,7 +170,7 @@ const reticle = new Reticle(element('reticle'));
 const modelsReady = new Promise<void>((resolve) => { THREE.DefaultLoadingManager.onLoad = resolve; });
 THREE.DefaultLoadingManager.onProgress = (_url, done, total) => loading.show('Llegan los vecinos y los coches…', 0.4 + 0.3 * (done / total));
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -181,6 +182,8 @@ renderer.shadowMap.autoUpdate = false;
 // Se reinicia a mano en cada fotograma para contar también el pase de sombras.
 renderer.info.autoReset = false;
 viewport.appendChild(renderer.domElement);
+/** La escena se dibuja aparte, con más píxeles, y aquí se reduce y se remata. */
+const finish = new Finish(renderer);
 
 // Antes de compilar ningún material.
 installMist();
@@ -196,7 +199,7 @@ const viewmodel = new Viewmodel();
 view.camera.add(viewmodel.root);
 scene.add(view.camera);
 const is3d = (): boolean => view.mode !== 'iso';
-const activeCamera = (): THREE.Camera => (is3d() ? view.camera : iso.camera);
+const activeCamera = (): THREE.PerspectiveCamera => (is3d() ? view.camera : iso.camera);
 const SKY = new THREE.Color(0xd8c6dc);
 const haze = new THREE.Fog(SKY, 25, 75);
 // Fog copia el color: se comparte el objeto para que siga a la hora del día.
@@ -286,7 +289,7 @@ const bulbs: THREE.Object3D[] = [...halos, ...(world.zone.halls ?? []).flatMap((
 /** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
 const LIT_LAMPS = 19;
 const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
-  const light = new THREE.PointLight(0xffb45a, 0, world.zone.urban ? 20 : 13, 1.4);
+  const light = new THREE.PointLight(0xffb45a, 0, world.zone.urban ? 23 : 14, 1.3);
   light.position.copy(halo.userData.bulb as THREE.Vector3);
   scene.add(light);
   return light;
@@ -349,6 +352,9 @@ function applyDaylight(): void {
   mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
   GLOW.copy(cycle.sunColor).lerp(SKY, Math.min(1, 0.35 + cycle.night * 0.6 + cloud * 0.65)).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
+  // Las nubes pasan de verdad: se ve su sombra cruzar la calle.
+  mistUniforms.uClouds.value.set(wind.value * 0.012, wind.value * 0.007, (0.42 + cloud * 0.2) * (1 - cycle.night) * (1 - cloud * 0.8));
+  Object.assign(finish.mood, { glow: 0.16 + cycle.night * 0.62 + dawn * 0.1, threshold: 0.9 - cycle.night * 0.28, shade: 1 - cycle.night * 0.25 });
   haloMaterial.opacity = cycle.night * 0.5;
   haloRoot.visible = haloMaterial.opacity > 0.02;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
@@ -364,7 +370,7 @@ function applyDaylight(): void {
   scene.environment = skyReflection;
   scene.environmentIntensity = 0.42 * (1 - cycle.night * 0.8);
   lampGlow.emissiveIntensity = 0.15 + cycle.night * 2.6;
-  for (const light of lampLights) light.intensity = cycle.night * 14;
+  for (const light of lampLights) light.intensity = cycle.night * 17;
   world.mats.curtain.emissiveIntensity = cycle.night * 1.1;
   lightSigns(cycle.night);
   shineIndoors(cycle.hour, cycle.night, wind.value, cycle.hemiColor, 0.95 - cycle.night * 0.9);
@@ -2342,7 +2348,7 @@ const thumbs = new Thumbs();
 const shopUi = new ShopUi(releaseInput);
 const wheel = new WeaponWheel();
 /** Se guarda entre partidas, como las teclas. */
-const settings = { hints: localStorage.getItem('cta-ayudas') !== '0', sharp: localStorage.getItem('cta-nitidez') !== '0' };
+const settings = { hints: localStorage.getItem('cta-ayudas') !== '0', sharp: localStorage.getItem('cta-nitidez') !== '0', glow: localStorage.getItem('cta-brillos') !== '0' };
 const menu = new PauseMenu(bindings, {
   close: releaseInput,
   toggles: [
@@ -2351,9 +2357,15 @@ const menu = new PauseMenu(bindings, {
       settings.hints = !settings.hints;
       localStorage.setItem('cta-ayudas', settings.hints ? '1' : '0');
     } },
-    { label: 'Máxima nitidez', note: 'Quítala si el juego no va fluido en pantallas de alta densidad.', value: () => settings.sharp, flip() {
+    { label: 'Máxima nitidez', note: 'Dibuja más píxeles de los que tiene la pantalla. Quítala si el juego no va fluido.', value: () => settings.sharp, flip() {
       settings.sharp = !settings.sharp;
       localStorage.setItem('cta-nitidez', settings.sharp ? '1' : '0');
+      pace.reset();
+      applySharpness();
+    } },
+    { label: 'Efectos de luz', note: 'Resplandor de las luces y sombra en los rincones.', value: () => settings.glow, flip() {
+      settings.glow = !settings.glow;
+      localStorage.setItem('cta-brillos', settings.glow ? '1' : '0');
       pace.reset();
       applySharpness();
     } },
@@ -2440,7 +2452,10 @@ ui.append(wheel.root, shopUi.root, mapScreen.root, menu.root);
 /** Afloja la resolución si la gráfica no llega. */
 const pace = new Pace();
 function applySharpness(): void {
-  renderer.setPixelRatio((settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1) * pace.scale);
+  const native = settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1;
+  if (renderer.getPixelRatio() !== native) renderer.setPixelRatio(native);
+  finish.resize((drawScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, settings.sharp) / native) * pace.scale);
+  finish.effects = settings.glow;
 }
 applySharpness();
 /**
@@ -4148,7 +4163,7 @@ function draw(): void {
   const since = performance.now();
   renderer.info.reset();
   world.cull(activeCamera(), player.position.x, player.position.z);
-  renderer.render(scene, activeCamera());
+  finish.render(scene, activeCamera());
   shade.restore();
   drawFinder();
   drawing = Math.min(performance.now() - since, 6);
@@ -4412,7 +4427,7 @@ function step(dt: number, now: number): void {
   // un talud o un muro de contención tapa al jugador.
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
   const lens = activeCamera() as THREE.PerspectiveCamera;
-  fx.update(dt, (renderer.domElement.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
+  fx.update(dt, (finish.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
   const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
   mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);
   mistUniforms.uMistAir.value.z = wind.value;
@@ -4578,6 +4593,7 @@ interface CtaApi {
   readonly apps: PhoneApps;
   readonly guide: Guide;
   readonly renderer: THREE.WebGLRenderer;
+  readonly finish: Finish;
   advance(steps?: number, dtMs?: number): void;
   /** Llama al tren y dice por dónde va. */
   train(): { stage: string; nose: number; speed: number } | null;
@@ -4693,6 +4709,7 @@ const api: CtaApi = {
   ready: true,
   scene,
   renderer,
+  finish,
   mood(name) { npcView.posed = name; },
   profile: (count) => profiler.measure(count),
   teleport(x: number, z: number, floor = 0): void {

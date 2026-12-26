@@ -93,6 +93,7 @@ const NEUTRAL = 0x5a3d2a;
 export const HAIRCUTS: readonly HairCut[] = [
   { id: 'corto', name: 'Corto clásico', price: 12, text: 'Tijera y raya, sin misterio.', icon: 'hair', color: NEUTRAL, part: 'style', wear: { hairStyle: 'short' } },
   { id: 'rapado', name: 'Al uno', price: 9, text: 'Máquina y a la calle.', icon: 'cropped', color: NEUTRAL, part: 'style', wear: { hairStyle: 'cropped' } },
+  { id: 'tupe', name: 'Tupé', price: 18, text: 'Los lados al dos y lo de arriba, al cielo.', icon: 'hair', color: NEUTRAL, part: 'style', wear: { hairStyle: 'quiff' } },
   { id: 'rizado', name: 'Rizado', price: 28, text: 'Permanente con volumen.', icon: 'curly', color: NEUTRAL, part: 'style', wear: { hairStyle: 'curly' } },
   { id: 'calvo', name: 'Afeitado', price: 10, text: 'Cero champú de por vida.', icon: 'bald', color: 0xd9ab86, part: 'style', wear: { hairStyle: 'bald' } },
   { id: 'melena', name: 'Melena', price: 45, text: 'Extensiones hasta los hombros.', icon: 'long', color: NEUTRAL, part: 'style', wear: { hairStyle: 'long' } },

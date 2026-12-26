@@ -58,6 +58,17 @@ ortográfica) ya no existe.
   Cáceres detrás, con las huellas de OpenStreetMap y el relieve del IGN (las alturas de los edificios son estimadas). Para
   rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
+- **Personas e imagen (26 de diciembre).** `tools/create_character.py` rehace `person.glb`: manos con cinco dedos, ropa suelta con pliegues y
+  puños, brazos y piernas de piel bajo la manga corta y el pantalón corto, capuchas y nueve peinados modelados por mechones. Bajo un gorro, el
+  pelo corto pasa a rapado. Qué malla lleva cada uno se decide en `dressFigure` (`src/render/outfit.ts`).
+  Parados descansan en una pierna y al rato en la otra, y se estiran, se peinan, bostezan, se frotan la nuca, se tiran de la ropa, se colocan
+  el puño o piensan (`src/core/gesture.ts`). El jugador lo hace a los 5 s de estar quieto y con las manos libres.
+  La escena se dibuja con una vez y media los píxeles de la pantalla y `src/render/finish.ts` la reduce, la enfoca, oscurece los rincones y da
+  resplandor a las luces; si la gráfica no llega, `Pace` baja la resolución por pasos. En el menú: *Máxima nitidez* y *Efectos de luz*. Además,
+  sombras de nubes que cruzan la calle, luna más clara y farolas que llegan más lejos.
+  A 1920 × 1080 en la Plaza Mayor: 60 FPS de mediana de día y de noche; dibujar un fotograma cuesta unos 6 ms, frente a 3,5 sin los píxeles de más.
+  Al cambiar catorce veces de sitio ningún fotograma pasó de 50 ms. **Sin comprobar:** gráficas modestas, y de cerca, quien va en moto con
+  casco. La foto de la pantalla de carga aún es de las personas de antes. Capturas en `docs/evidence/personas/` y `docs/evidence/ambiente/`.
 
 ### Ciudad
 

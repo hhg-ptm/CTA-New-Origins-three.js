@@ -1,12 +1,12 @@
 const WINDOW = 90;
 /** Más lento que esto no llega a 50 imágenes por segundo. */
 const SLOW_MS = 20.5;
-const SCALES = [1, 0.85, 0.72] as const;
+const SCALES = [1, 0.82, 0.66, 0.5] as const;
 
 const median = (list: readonly number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1]!;
 
 /**
- * Baja la resolución de dibujo cuando quien no llega es la gráfica. Si bajarla no
+ * Baja la resolución de dibujo (`scale`, sobre la pedida) cuando quien no llega es la gráfica. Si bajarla no
  * sirve de nada (pantalla a 30 Hz, ahorro de batería), la devuelve y no insiste.
  */
 export class Pace {

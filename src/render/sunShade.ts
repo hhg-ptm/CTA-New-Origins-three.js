@@ -30,6 +30,9 @@ ${head}
 #if UNROLLED_LOOP_INDEX < 1
 ${body}
 directLight.color *= stillShade;
+#ifdef USE_FOG
+directLight.color *= cloudShade();
+#endif
 ${direct}
 #endif
 ${tail}`);

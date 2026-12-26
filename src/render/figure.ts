@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mist } from './mist';
 import {
-  BARE_SKIN, BELL, CLOTH_NOISE, CLOTH_PATTERN, FACE_PAINT, FACE_PIXEL, FACE_UNIFORMS, faceUniforms, JAW_DROP, PART, PATTERNS, patternUniforms, REFLECTIVE, type Outfit,
+  BELL, CLOTH_NOISE, CLOTH_PATTERN, FACE_PAINT, FACE_PIXEL, FACE_UNIFORMS, faceUniforms, JAW_DROP, PART, PATTERNS, patternUniforms, REFLECTIVE, type Outfit,
 } from './outfit';
 import { discard } from './physique';
 
@@ -92,12 +92,12 @@ function bake(mesh: THREE.Mesh, toHolder: THREE.Matrix4, bones: readonly THREE.B
   const tint = mesh.userData.tint === undefined ? material.color : new THREE.Color(mesh.userData.tint as number);
   const shade = attributes.color;
   const color = new Float32Array(count * 3);
-  // Aspereza, si lleva dibujo, qué parte es y cuánta piel asoma.
+  // Aspereza, si lleva dibujo y qué parte es.
   const trait = new Uint8Array(count * 4);
   for (let i = 0; i < count; i += 1) {
     tint.toArray(color, i * 3);
     if (shade) for (let k = 0; k < 3; k += 1) color[i * 3 + k]! *= shade.getComponent(i, k);
-    trait.set([material.roughness * 255, material.map ? 255 : 0, (mesh.userData.part as number | undefined) ?? PART.plain, (attributes.bare?.getX(i) ?? 0) * 255], i * 4);
+    trait.set([material.roughness * 255, material.map ? 255 : 0, (mesh.userData.part as number | undefined) ?? PART.plain, 0], i * 4);
   }
   out.setAttribute('color', new THREE.BufferAttribute(color, 3));
   out.setAttribute('trait', new THREE.BufferAttribute(trait, 4, true));
@@ -107,7 +107,7 @@ function bake(mesh: THREE.Mesh, toHolder: THREE.Matrix4, bones: readonly THREE.B
 function figureMaterial(look: Outfit, map: THREE.Texture | null, body: THREE.Object3D): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({ map, vertexColors: true, side: THREE.DoubleSide });
   const uniforms = {
-    ...patternUniforms(look.pattern, look.skin),
+    ...patternUniforms(look.pattern),
     ...faceUniforms(look.face, body),
     uLit: { value: 0 },
     uCloth: { value: look.pattern ? PATTERNS[look.pattern.kind] : 0 },
@@ -126,7 +126,6 @@ varying vec3 vRest;
 varying vec4 vTrait;
 uniform float uLit;
 uniform int uCloth;
-uniform vec3 uSkin;
 uniform vec3 uTintB;
 uniform vec3 uTintC;
 ${FACE_UNIFORMS}
@@ -141,16 +140,12 @@ if (part == ${PART.pattern}) {
 int cloth = uCloth;
 ${CLOTH_PATTERN}}
 if (part == ${PART.vest}) ${REFLECTIVE}
-if (vTrait.w > 0.0) {
-float vBare = vTrait.w;
-${BARE_SKIN}
-}
 diffuseColor.rgb *= tint;
 if (part == ${PART.face}) {
 ${FACE_PAINT}
 }`)
       .replace('#include <color_fragment>', '')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * uLit;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.68) * uLit;\n#ifdef USE_FOG\n// Orilla de luz del cielo: separa a la persona de lo que tiene detrás.\nfloat edge = 1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);\ntotalEmissiveRadiance += (diffuseColor.rgb * 0.7 + 0.06) * fogColor * edge * edge * edge * 0.55;\n#endif')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vTrait.x;');
   };
   return material;

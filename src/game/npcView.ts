@@ -72,10 +72,10 @@ const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall']);
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall', 'chin', 'cuff', 'tug']);
 
 /** Gestos con la vista en las manos. */
-const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe']);
+const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe', 'cuff', 'tug']);
 
 /** Gesto en curso y cuánto pesa, de 0 a 1. */
 interface Layer {
@@ -93,6 +93,8 @@ interface NpcVisual {
   boxes: THREE.Object3D[];
   body?: THREE.Object3D;
   manner?: Manner | undefined;
+  /** Calvo o con gorro: no tiene qué peinarse. */
+  capped?: boolean;
   bones: Map<string, { node: THREE.Object3D; rest: THREE.Quaternion }>;
   healthBar: THREE.Group;
   healthFill: THREE.Mesh;
@@ -104,6 +106,8 @@ interface NpcVisual {
   move: number;
   speed: number;
   time: number;
+  /** Cuánto llevan las piernas los gestos, de 0 a 1. */
+  legwork: number;
   /** Impactos ya vistos, sacudida actual y tiempo desde la caída. */
   hits: number;
   flinch: number;
@@ -188,6 +192,7 @@ export class NpcView {
     visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
     if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });
     visual.manner = look.manner;
+    visual.capped = look.hairStyle === 'bald' || [look.hat, look.cap, look.beanie].some((c) => c !== undefined) || look.helmeted === true || agent.role === 'police';
     dressFigure(body, look);
     // Los agentes cierran las manos sobre la pistola: van aparte.
     // La mochila también: se la quitan para sentarse.
@@ -223,7 +228,7 @@ export class NpcView {
     }
     visual.strikeAge += dt;
     this.layer(visual, visual.base, agent.base ?? (agent.bag ? undefined : agent.carriage), dt);
-    this.layer(visual, visual.gesture, agent.gesture, dt, agent.beat);
+    this.layer(visual, visual.gesture, agent.gesture === 'comb' && visual.capped ? 'neck' : agent.gesture, dt, agent.beat);
     if (visual.carried) {
       const { name, weight } = visual.gesture;
       const held = name && weight > 0.35 && !visual.pack?.busy ? GESTURE_PROP[name] : undefined;
@@ -310,6 +315,7 @@ export class NpcView {
     if (!layer.name || layer.weight <= 0) return;
     const w = eased(layer.weight);
     const pose = gesturePose(layer.name, beat, visual.strikeAge / 0.42);
+    if (pose.bones.LegLeft || pose.bones.LegRight) visual.legwork = Math.max(visual.legwork, w);
     for (const [part, angles] of Object.entries(pose.bones)) {
       // Andando, las piernas siguen su paso.
       if (visual.move > 0.3 && /^(Leg|Knee|Foot)/.test(part)) continue;
@@ -650,7 +656,8 @@ export class NpcView {
   }
 
   private pose(visual: NpcVisual, speed: number, dt: number): void {
-    const pose = bodyPose(visual.phase, speed, visual.run, visual.move, visual.time, this.stairFooting(visual, dt));
+    const pose = bodyPose(visual.phase, speed, visual.run, visual.move, visual.time, this.stairFooting(visual, dt), 1 - visual.legwork);
+    visual.legwork = 0;
     for (const name of BONES) {
       const bone = visual.bones.get(name);
       if (bone) bone.node.quaternion.copy(bone.rest).multiply(TURN.setFromEuler(EULER.set(...pose.bones[name])));
@@ -952,6 +959,6 @@ export class NpcView {
 
     group.position.set(agent.x, agent.y, agent.z);
     const boxes = group.children.filter((child) => child !== healthBar);
-    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, face: this.countenance(agent), strikes: 0, strikeAge: 9 };
+    return { root: group, boxes, bones: new Map(), legL, legR, healthBar, healthFill, lastX: agent.x, lastZ: agent.z, phase: agent.id * 1.7, run: 0, move: 0, speed: 1.4, time: agent.id * 3.1, hits: agent.hit?.count ?? 0, flinch: 0, pushX: 0, pushZ: 1, fall: 0, legwork: 0, base: { weight: 0 }, gesture: { weight: 0 }, who: agent.who ?? agent.id, headTurn: 0, face: this.countenance(agent), strikes: 0, strikeAge: 9 };
   }
 }
