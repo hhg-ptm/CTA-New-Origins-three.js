@@ -133,6 +133,10 @@ ortográfica) ya no existe.
   - Coches aparcados a los dos lados, en batería (`tools/baterias.json`) y en filas centrales, donde caben; dibujados por lotes
     (`src/game/parkedCars.ts`). Las calles se centran entre fachadas en cuatro pasadas para que quepan.
   - Las medianas anchas de toda la ciudad van con jardín o tierra según la foto aérea.
+  - Vallas que faltaban (`tools/cercas.mjs`): las que trae OpenStreetMap, jaulas de pistas, piscinas de comunidad, parques de perros,
+    subestaciones y fincas de bloques, colegios, naves y campo. Lo que está cerrado se decidió mirando 685 fotos de fachada y unos 45
+    puntos a pie de calle. **Sin comprobar:** la vía del tren (27 km), los solares vacíos y la mitad de los parques infantiles, que
+    siguen como estaban. A una reja o malla se le ve y se le dispara a través. Láminas en `docs/evidence/vallas/`.
   - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
   - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
     toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos

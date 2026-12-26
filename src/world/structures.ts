@@ -21,6 +21,8 @@ export interface Solid {
   top: number;
   /** Muro que baja de un extremo a otro: sus dos puntas y la cota de cada una. */
   slope?: { a: Vec2; b: Vec2; topA: number; topB: number };
+  /** Se ve y se dispara a través: una reja o una malla. */
+  airy?: true;
   /** Rincón al que pertenece, si se recoge fuera de su horario. */
   of?: string;
   /** Pieza del decorado de la que forma parte. */

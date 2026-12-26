@@ -92,7 +92,7 @@ export const SOUTH: readonly CornerDef[] = [
       replies: [
         { say: 'Una vuelta, y os gano.', then: () => {
           c.memory.runner = 1;
-          c.task({ steps: [{ ...c.world([5, 1]), label: 'Corre hasta la primera marca' }, { ...c.world([-5, 2]), label: 'Vuelve hasta la otra' }, { ...c.world([5, 1]), label: 'Otra vez a la primera' }, { ...c.world([0, 1.6]), label: 'Llega a la meta' }], seconds: 28, who: 0, done: (k) => { k.earn(15); k.cheer(0.5); k.act(null, 'clap', 5); return '¡Tiempo de club! Toma: el bote era para quien aguantase el ritmo.'; }, fail: () => 'Bueno. Tomé ha tardado más. Tomé no ha salido.' });
+          c.task({ steps: [{ ...c.world([5, 1]), label: 'Corre hasta la primera marca' }, { ...c.world([-4.3, 2.8]), label: 'Vuelve hasta la otra' }, { ...c.world([5, 1]), label: 'Otra vez a la primera' }, { ...c.world([0, 1.6]), label: 'Llega a la meta' }], seconds: 28, who: 0, done: (k) => { k.earn(15); k.cheer(0.5); k.act(null, 'clap', 5); return '¡Tiempo de club! Toma: el bote era para quien aguantase el ritmo.'; }, fail: () => 'Bueno. Tomé ha tardado más. Tomé no ha salido.' });
           return '¿Preparado? ¡Ya! ¡Ya, he dicho!';
         } },
         { say: '¿Para qué entrenáis?', then: () => ({ who: 1, text: 'Para la carrera del Rodeo. Yo quiero acabarla. En el mismo día.', replies: [{ say: 'Tú puedes, Tomé.', then: () => { c.cheer(0.3); return 'Eso dice mi madre. Y tampoco me ha visto correr.'; } }, { say: 'Apunta a la del año que viene.', then: () => { c.act(1, 'mourn', 4); return 'Eso ya lo dije el año pasado.'; } }] }) },

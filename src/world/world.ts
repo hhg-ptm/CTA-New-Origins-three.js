@@ -492,9 +492,12 @@ export class World implements CollisionWorld {
     return this.parked !== null && (y === undefined || y < this.terrain.heightAt(x, z) + 1.45) && this.parked(x, z, radius);
   }
 
-  /** Luna de un edificio en ese punto: para una bala no es pared. */
+  /** Luna de un edificio, reja o malla en ese punto: para una bala no es pared. */
   paneAt(x: number, z: number, floor: number, y: number): boolean {
-    return this.around(x, z, 0.05).buildings.some((b) => b.paneAt(x, z, floor, y));
+    const { buildings, solids } = this.around(x, z, 0.05);
+    if (buildings.some((b) => b.paneAt(x, z, floor, y))) return true;
+    const hit = floor > 0 ? [] : solids.filter((s) => deckBlocks(s) && !under(s.top) && topAt(s, x, z) > y && circleHitsPolygon(x, z, 0.05, s.poly));
+    return hit.length > 0 && hit.every((s) => s.airy);
   }
 
   /** Plantas de los obstáculos que toca un círculo. */

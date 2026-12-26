@@ -3,8 +3,8 @@ import { segmentPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import type { Solid } from './structures';
 
-/** Clases de cerramiento, en el orden de `tools/lindes.mjs`. */
-export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick', 'blockwork'] as const;
+/** Clases de cerramiento, en el orden de `tools/lindes.mjs` y `tools/cercas.mjs`. */
+export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick', 'blockwork', 'slats', 'cage', 'rails', 'net', 'wire', 'pale'] as const;
 /** `[clase, x, z, dx, dz]` en centímetros; el patio queda a la izquierda de quien va de una punta a otra. */
 export type FenceDef = readonly number[];
 
@@ -28,6 +28,12 @@ const STYLES: readonly Style[] = [
 ];
 /** Lo que levantan, más o menos, las verjas de la calle. */
 export const RAILED_M = 1.45;
+/** Las tablillas de la valla de un parque infantil. */
+const SLATS = [0xb8432f, 0xd9a42c, 0x3f7f4a, 0x2f679c] as const;
+/** Las vallas de barrotes que arrancan del suelo: alto, separación, grueso y color. */
+const RAILINGS = { rails: [1.75, 0.15, 0.03, 0x2c3330], pale: [1.2, 0.13, 0.035, 0xdfe0db] } as const;
+/** Las de malla: alto, color y separación de los alambres a lo alto y a lo largo. */
+const NETS = { cage: [3.6, 0x50625a, 0.45, 0.5], net: [1.9, 0x6d7a70, 0.3, 0.5], wire: [1.15, 0x7a7367, 0.28, 0] } as const;
 const PARTY = 0xd2c8b4;
 const PARTY_H = 1.85;
 
@@ -74,8 +80,8 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
     return lump;
   };
   const solids: Solid[] = [];
-  const block = (a: Vec2, b: Vec2, thick: number, topA: number, topB: number): void => {
-    solids.push({ poly: segmentPolygon(a, b, thick), top: Math.max(topA, topB), slope: { a, b, topA, topB } });
+  const block = (a: Vec2, b: Vec2, thick: number, topA: number, topB: number, airy = false): void => {
+    solids.push({ poly: segmentPolygon(a, b, thick), top: Math.max(topA, topB), slope: { a, b, topA, topB }, ...(airy ? { airy } : {}) });
   };
   for (const [code, x, z, dx, dz] of defs) {
     const kind = FENCES[code!]!;
@@ -178,6 +184,47 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
         of(0x86583f).slab(a, b, 0.32, ya + 1.5, yb + 1.5, ya + 1.57, yb + 1.57);
         bars(a, b, ya + 1.57, yb + 1.57, 0.6);
         block(a, b, 0.26, ya + 2.1, yb + 2.1);
+      } else if (kind === 'slats') {
+        const run = Math.hypot(b.x - a.x, b.z - a.z);
+        const at = (s: number): Vec2 => ({ x: a.x + ux * s, z: a.z + uz * s });
+        const m = Math.max(1, Math.round(run / 0.16));
+        for (let k = 0; k < m; k += 1) {
+          const s = ((k + 0.5) * run) / m;
+          const y = ya + ((yb - ya) * s) / run;
+          of(SLATS[(k >> 1) % SLATS.length]!).slab(at(s - 0.045), at(s + 0.045), 0.03, y + 0.08, y + 0.08, y + 0.8, y + 0.8);
+        }
+        for (const h of [0.22, 0.58]) of(0x8d6f4b).slab(a, b, 0.05, ya + h, yb + h, ya + h + 0.06, yb + h + 0.06);
+        block(a, b, 0.1, ya + 0.8, yb + 0.8);
+      } else if (kind === 'rails' || kind === 'pale') {
+        const [tall, gap, thick, color] = RAILINGS[kind];
+        const metal = of(color);
+        const run = Math.hypot(b.x - a.x, b.z - a.z);
+        metal.slab({ x: a.x - ux * 0.035, z: a.z - uz * 0.035 }, { x: a.x + ux * 0.035, z: a.z + uz * 0.035 }, 0.07, ya - 0.3, ya - 0.3, ya + tall + 0.05, ya + tall + 0.05);
+        for (const h of [0.12, tall - 0.14]) metal.slab(a, b, 0.04, ya + h, yb + h, ya + h + 0.04, yb + h + 0.04);
+        const m = Math.max(1, Math.round(run / gap));
+        for (let k = 0; k < m; k += 1) {
+          const t = (k + 0.5) / m;
+          const y = ya + (yb - ya) * t;
+          const p = (side: number, h: number): THREE.Vector3 => new THREE.Vector3(a.x + (b.x - a.x) * t + ux * side * thick / 2, h, a.z + (b.z - a.z) * t + uz * side * thick / 2);
+          metal.quad(p(-1, y + 0.05), p(1, y + 0.05), p(1, y + tall), p(-1, y + tall));
+          metal.quad(p(1, y + 0.05), p(-1, y + 0.05), p(-1, y + tall), p(1, y + tall));
+        }
+        block(a, b, 0.1, ya + tall, yb + tall, true);
+      } else if (kind === 'cage' || kind === 'net' || kind === 'wire') {
+        const [tall, color, rise, gap] = NETS[kind];
+        const wire = of(color);
+        const post = kind === 'cage' ? 0.045 : 0.03;
+        wire.slab({ x: a.x - ux * post, z: a.z - uz * post }, { x: a.x + ux * post, z: a.z + uz * post }, post * 2, ya - 0.3, ya - 0.3, ya + tall, ya + tall);
+        for (let h = rise; h < tall + 0.01; h += rise) wire.slab(a, b, 0.016, ya + h - 0.016, yb + h - 0.016, ya + h, yb + h);
+        const m = gap ? Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / gap)) : 0;
+        for (let k = 1; k < m; k += 1) {
+          const t = k / m;
+          const y = ya + (yb - ya) * t;
+          const p = (side: number, h: number): THREE.Vector3 => new THREE.Vector3(a.x + (b.x - a.x) * t + ux * side * 0.008, h, a.z + (b.z - a.z) * t + uz * side * 0.008);
+          wire.quad(p(-1, y), p(1, y), p(1, y + tall), p(-1, y + tall));
+          wire.quad(p(1, y), p(-1, y), p(-1, y + tall), p(1, y + tall));
+        }
+        block(a, b, 0.1, ya + tall, yb + tall, true);
       } else {
         // Zócalo de hormigón, postes y alambres: la malla de las naves.
         of(0xa8a49b).slab(a, b, 0.2, ya - 0.5, yb - 0.5, ya + 0.5, yb + 0.5);

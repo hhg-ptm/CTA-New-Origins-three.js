@@ -28,6 +28,7 @@ import * as REPASO from './repaso.mjs';
 import { garden } from './jardines.mjs';
 import { wallColor } from './color_fachada.mjs';
 import * as COLORES from './colores.mjs';
+import { enclose, lotKind } from './cercas.mjs';
 import { boundaries, fenceOff } from './lindes.mjs';
 import { finishZebras } from './pasos.mjs';
 import { furnish, offToys, playgrounds, TOYS } from './mobiliario.mjs';
@@ -4040,24 +4041,42 @@ const fences = await (async () => {
   const paths = gridOf(walks.flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 2);
   const streets = gridOf(roads.flatMap((w) => w.line.slice(1).map((b, i) => [w.line[i], b])), (s) => s, 30);
   const schools = [...ways, ...nodes].filter((w) => /^(school|kindergarten|college)$/.test(w.tags.amenity ?? '')).map((w) => (w.line ? centroid(w.line) : w));
-  return fenceOff(lots, {
-    gridOf, inside, dist,
-    kindOf: (id, ring) => {
-      const list = mine.get(id);
-      // El Catastro no parte las fincas del Ganadero: sus linderos van aparte.
-      if (FERIAL.isRanch(ring[0])) return null;
-      if (!list || list.some((b) => b.style)) return null;
-      const area = Math.abs(signedArea(ring));
-      const { use = '' } = uses.get(id) ?? {};
-      if (/residential/.test(use)) return area > 70 && area < 6000 && list.every((b) => b.floors <= 3) ? 'home' : null;
-      if (/industrial/.test(use)) return area > 500 && area < 40000 ? 'works' : null;
-      return /publicServices/.test(use) && area > 900 && area < 40000 && schools.some((s) => inside(s, ring)) ? 'school' : null;
-    },
+  // Tampoco se cierra la salida de coches de un taller o de un concesionario.
+  /** Entradas que se ven en la foto y que la linde del Catastro dejaría cerradas: x, z y radio. */
+  const doorways = [[878.5, -2836.3, 0.8], [1171.4, -322.4, 1.4]];
+  const barred = (p) => doorways.some(([x, z, room]) => Math.hypot(p.x - x, p.z - z) < room) || !within(p, TERRAIN, -3) || halls.some((h) => dist(h, p) < 45 && inside(p, h.apron)) || onRoad(p, 0.15) || onStairs(p, 0.5) || onLeisure(p) || onCrossing(p) || paths(p).some(([a, b]) => toSegment(p, a, b).d < 1.1);
+  const along = (p) => streets(p).reduce((m, [a, b]) => Math.min(m, toSegment(p, a, b).d), 40);
+  /** Las fincas de rústica llevan el polígono en la referencia. */
+  const countryside = (id) => id.startsWith('10900A');
+  const kindOf = (id, ring) => {
+    const list = mine.get(id);
+    // El Catastro no parte las fincas del Ganadero: sus linderos van aparte.
+    if (FERIAL.isRanch(ring[0])) return null;
+    const seen = lotKind(id);
+    if (seen) return seen === 'none' ? null : seen;
+    if (!list || list.some((b) => b.style)) return null;
+    const area = Math.abs(signedArea(ring));
+    const { use = '' } = uses.get(id) ?? {};
+    if (/residential/.test(use)) return area < 70 || area > 60000 || list.some((b) => b.floors > 3) ? null : area < 6000 ? 'home' : countryside(id) ? 'rural' : 'block';
+    if (/industrial/.test(use)) return area > 500 && area < 40000 ? 'works' : null;
+    if (countryside(id) && !/publicServices/.test(use)) return area > 300 && area < 150000 ? 'rural' : null;
+    return /publicServices/.test(use) && area > 900 && area < 40000 && schools.some((s) => inside(s, ring)) ? 'school' : null;
+  };
+  const kinds = new Map([...lots].flatMap(([id, rings]) => rings.map((ring) => [ring, kindOf(id, ring)])));
+  const lotNear = gridOf([...kinds.keys()], (ring) => ring, 0);
+  const done = fenceOff(lots, {
+    gridOf, inside, dist, along,
+    kindOf: (id, ring) => kinds.get(ring),
     built: (p) => builtAt(p) > 0,
-    // Tampoco se cierra la salida de coches de un taller o de un concesionario.
-    barred: (p) => !within(p, TERRAIN, -3) || halls.some((h) => dist(h, p) < 45 && inside(p, h.apron)) || onRoad(p, 0.15) || onStairs(p, 0.5) || onLeisure(p) || onCrossing(p) || paths(p).some(([a, b]) => toSegment(p, a, b).d < 1.1),
-    along: (p) => streets(p).reduce((m, [a, b]) => Math.min(m, toSegment(p, a, b).d), 40),
+    street: (p) => onRoad(p, 0.15),
+    barred,
   });
+  done.push(...enclose(done, {
+    ways, courts, pools, dist, inside, closed, along,
+    barred: (p) => barred(p) || builtAt(p) > 0 || wallNear(p, 0.3),
+    lotAt: (p) => kinds.get(lotNear(p).find((ring) => inside(p, ring))),
+  }));
+  return done;
 })();
 fences.push(...FERIAL.ranchWalls({ roads, dist, onRoad, builtAt, wallNear, within: (p) => within(p, TERRAIN, -3), seen: FERIAL.CORNERS }));
 (() => { for (const [kind, run] of [

@@ -1500,7 +1500,7 @@ function clearView(viewer: NpcAgent, x: number, z: number, past = false): boolea
 
 /** Una farola o un tronco no esconden a nadie: basta con que se le vea por uno de los dos lados. */
 function clearLine(where: Parameters<typeof firstWallDistance>[0], x: number, z: number, ux: number, uz: number, dist: number, floor: number, line: (d: number) => number, slack: number): boolean {
-  return [0, 0.3, -0.3].some((side) => firstWallDistance(where, x + uz * side, z - ux * side, ux, uz, dist, floor, line) >= dist - slack);
+  return [0, 0.3, -0.3].some((side) => firstWallDistance(where, x + uz * side, z - ux * side, ux, uz, dist, floor, line, true) >= dist - slack);
 }
 
 /** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
