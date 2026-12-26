@@ -36,7 +36,7 @@ ortográfica) ya no existe.
    11. Campus de la Universidad y polígono Mejostilla, con el viaducto de la Ronda Sur: **hecho, pendiente de su visto bueno.**
    12. La Montaña (carretera, santuario, mirador, Sagrado Corazón y casa de ejercicios) y las cocheras de los autobuses: **hecho, pendiente
       de su visto bueno.**
-   13. Más tarde, el polígono Ganadero y el recinto ferial.
+   13. Recinto ferial, con el hípico y la ITV, y polígono Ganadero: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
@@ -67,8 +67,7 @@ ortográfica) ya no existe.
   resplandor a las luces; si la gráfica no llega, `Pace` baja la resolución por pasos. En el menú: *Máxima nitidez* y *Efectos de luz*. Además,
   sombras de nubes que cruzan la calle, luna más clara y farolas que llegan más lejos.
   A 1920 × 1080 en la Plaza Mayor: 60 FPS de mediana de día y de noche; dibujar un fotograma cuesta unos 6 ms, frente a 3,5 sin los píxeles de más.
-  Al cambiar catorce veces de sitio ningún fotograma pasó de 50 ms. **Sin comprobar:** gráficas modestas, y de cerca, quien va en moto con
-  casco. La foto de la pantalla de carga aún es de las personas de antes. Capturas en `docs/evidence/personas/` y `docs/evidence/ambiente/`.
+  Al cambiar catorce veces de sitio ningún fotograma pasó de 50 ms. **Sin comprobar:** gráficas modestas. Capturas en `docs/evidence/personas/` y `docs/evidence/ambiente/`.
 
 ### Ciudad
 
@@ -113,10 +112,16 @@ ortográfica) ya no existe.
   aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
 - Los tres brazos, en `tools/brazos.mjs`: calles, medianas, jardines, árboles y aparcamientos comparados con la foto aérea del PNOA, y puentes
   de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
-  (`src/world/reach.ts`) dice hasta dónde se puede ir. **Fuera todavía:** el polígono Ganadero y casi todo el recinto ferial.
+  (`src/world/reach.ts`) dice hasta dónde se puede ir.
 - La Montaña, en `tools/monte.mjs`: huellas de OpenStreetMap, alturas del modelo de edificios del IGN y aparcamiento y canchos de la foto
   aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. **Aproximado:** los tejados y la
   parte de atrás del santuario, y la casa de ejercicios.
+- El ferial y el Ganadero, en `tools/ferial.mjs`: explanadas, pistas del hípico y linderos de las fincas, calcados de la foto aérea del PNOA con
+  unos dos metros de error (el Catastro no divide las fincas del Ganadero). Las naves de la ITV salen de
+  OpenStreetMap, porque el Catastro no las trae. Calles sin acera, tapias de bloque, postes de la luz y caballos.
+  **Inventado:** dónde está cada portón y cuál está abierto, el color de las casetas, los postes y los caballos. Las casetas y la noria de mayo
+  no están: el recinto se ve como el resto del año. A 1920 × 1080,
+  60 FPS en tres sitios, con p99 de 17 ms. Capturas en `docs/evidence/ferial-y-ganadero/`.
 - **Repaso a pie de calle (25 de diciembre).** Cada barrio se ha mirado con la cámara a la altura de una persona (`tools/gira.js` monta una
   lámina de seis vistas) junto a la misma vista de la calle real, solo como referencia visual: ni geometría, ni texturas, ni capturas salen de
   ahí. Es una muestra de calles por barrio, no todas las de la ciudad. Lo que cambió:
@@ -294,8 +299,9 @@ ortográfica) ya no existe.
   Espíritu Santo, la diosa Ceres, la mujer embarazada y dos bustos sin identificar. **Se sabe la calle o el parque, no el punto:** la
   Lavandera, la Azafata, las Ninfas, el Pensador, los títeres de Cánovas, el busto de la calle Colombia, el emblema de la rotonda de la
   Laboral y las tres piezas del Parque del Príncipe (allí hay más de veinte). Hacia dónde mira cada una es, en general, supuesto. La mujer
-  embarazada y los bustos sin identificar no se han podido ver en foto de cerca. **Faltan:** la Virgen y el memorial del cementerio, y las
-  fuentes del Paseo Alto y Fuente Bárbara. Capturas: `docs/evidence/monumentos/`.
+  embarazada y los bustos sin identificar no se han podido ver en foto de cerca. A mano, en `monuments.ts`: el memorial del cementerio, la
+  Fuente Barba, las letras verdes del Paseo Alto y la fachada de la ermita de los Mártires. **Faltan,** por no haber foto con la que
+  hacerlas: la Virgen del cementerio y la fuente del Paseo Alto. Capturas: `docs/evidence/monumentos/`.
 - Bloques de pisos en `src/world/flats.ts`. El que tapa al jugador se corta y deja el arranque de los muros.
 - Los trozos de 32 m se preparan poco a poco antes de llegar (`World.prefetch`); más allá se ven volúmenes lisos
   (`src/world/backdrop.ts`). Solo alumbran las 19 farolas más cercanas.
@@ -526,7 +532,7 @@ ortográfica) ya no existe.
 
 ### Rincones: gente que solo está en su sitio
 
-- Diecinueve, con 79 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
+- Al principio diecinueve, con 79 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
   turistas (Santa María), los Salazar y su flamenco (Caldereros), mercadillo con regateo (Antonio Canales), obra con jubilados (San Blas),
   rodaje (San Jorge), peregrinos (Santiago), tuna y estatua viviente (Plaza Mayor), quedada nocturna (Albatros), vecinas al fresco
   (Judería Vieja), periodistas (Audiencia), voluntarios (Conquistadores), la noche de

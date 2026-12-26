@@ -4,7 +4,7 @@ import type { Materials } from '../render/materials';
 import type { Solid } from './structures';
 
 /** Clases de cerramiento, en el orden de `tools/lindes.mjs`. */
-export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick'] as const;
+export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick', 'blockwork'] as const;
 /** `[clase, x, z, dx, dz]` en centímetros; el patio queda a la izquierda de quien va de una punta a otra. */
 export type FenceDef = readonly number[];
 
@@ -13,6 +13,9 @@ type Ground = (x: number, z: number) => number;
 /** Un tramo largo se parte para que siga la cuesta. */
 const PIECE_M = 3;
 const BAR_M = 0.17;
+
+/** Bloque visto, encalado, enfoscado y ocre. */
+const BLOCKWORK = [0x98958c, 0xdedacf, 0xb3a996, 0xc2a57a] as const;
 
 interface Style { wall: number; metal: number; low: number; rail: number }
 /** Cada calle lleva un modelo: las urbanizaciones se hicieron de una vez. */
@@ -162,6 +165,14 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
           const [ys, yt] = [ya + (yb - ya) * s, ya + (yb - ya) * t];
           of(color).slab(at(s), at(t), 0.22, ys - 0.1, yt - 0.1, ys + 0.16, yt + 0.16);
         });
+      } else if (kind === 'blockwork') {
+        // Tapia de bloque: a la vista, enfoscada o encalada, según la finca, con sus llagas.
+        const tone = BLOCKWORK[Math.abs(Math.floor(from.x / 40) * 5 + Math.floor(from.z / 55) * 3) % BLOCKWORK.length]!;
+        const tall = 1.75 + (Math.abs(Math.floor(from.z / 55)) % 3) * 0.15;
+        of(tone).slab(a, b, 0.2, ya - 0.5, yb - 0.5, ya + tall, yb + tall);
+        if (tone === BLOCKWORK[0]) for (let h = 0.4; h < tall - 0.1; h += 0.4) of(0x77746c).slab(a, b, 0.206, ya + h, yb + h, ya + h + 0.02, yb + h + 0.02);
+        else of(0x8f8a7f).slab(a, b, 0.26, ya + tall, yb + tall, ya + tall + 0.05, yb + tall + 0.05);
+        block(a, b, 0.2, ya + tall, yb + tall);
       } else if (kind === 'brick') {
         of(0x9c6a4c).slab(a, b, 0.26, ya - 0.5, yb - 0.5, ya + 1.5, yb + 1.5);
         of(0x86583f).slab(a, b, 0.32, ya + 1.5, yb + 1.5, ya + 1.57, yb + 1.57);

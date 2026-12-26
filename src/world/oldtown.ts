@@ -56,8 +56,8 @@ interface Pitch {
   slope: number;
 }
 
-/** El caballete sigue el lado largo del rectángulo que mejor ciñe la huella. */
-function pitchOf(poly: readonly Vec2[]): Pitch {
+/** El caballete sigue el lado largo del rectángulo que mejor ciñe la huella; con `turned`, el corto. */
+function pitchOf(poly: readonly Vec2[], turned = false): Pitch {
   let best: Pitch & { area: number } = { c: poly[0]!, u: { x: 1, z: 0 }, half: 1, slope: 0, area: Infinity };
   poly.forEach((p, i) => {
     const q = poly[(i + 1) % poly.length]!;
@@ -72,7 +72,7 @@ function pitchOf(poly: readonly Vec2[]): Pitch {
     const [ms, mt] = [(s0 + s1) / 2, (t0 + t1) / 2];
     const c = { x: ms * u.x - mt * u.z, z: ms * u.z + mt * u.x };
     let half = (t1 - t0) / 2;
-    if (s1 - s0 < t1 - t0) {
+    if (s1 - s0 < t1 - t0 !== turned) {
       half = (s1 - s0) / 2;
       u = { x: -u.z, z: u.x };
     }
@@ -106,8 +106,8 @@ function sheet(material: THREE.Material, positions: number[], uvs: number[]): TH
 }
 
 /** Cumbrera de la cubierta sobre el arranque `y`, y su altura en cada punto. */
-export function roofOver(poly: readonly Vec2[], y: number): { ridge: number; at: (p: Vec2) => number } {
-  const roof = pitchOf(poly);
+export function roofOver(poly: readonly Vec2[], y: number, turned = false): { ridge: number; at: (p: Vec2) => number } {
+  const roof = pitchOf(poly, turned);
   return { ridge: y + roof.half * roof.slope, at: (p) => y + Math.max(-0.15, (roof.half - Math.abs(across(roof, p))) * roof.slope) };
 }
 
@@ -246,10 +246,10 @@ function reliefRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2
 }
 
 /** Tejado a dos aguas sobre cualquier huella: faldones de teja y hastiales hasta donde lleguen. */
-export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], y: number, wall: THREE.MeshStandardMaterial, seed: number, age: 1 | 2 | 3 = 2, near = false): void {
+export function pitchedRoof(parent: THREE.Object3D, mats: Materials, poly: readonly Vec2[], eaves: readonly Vec2[], y: number, wall: THREE.MeshStandardMaterial, seed: number, age: 1 | 2 | 3 = 2, near = false, turned = false): void {
   const clay = mats.surface(ROOFS[age - 1]!);
-  const roof = pitchOf(poly);
-  const height = roofOver(poly, y).at;
+  const roof = pitchOf(poly, turned);
+  const height = roofOver(poly, y, turned).at;
   const position: number[] = [];
   const uv: number[] = [];
   const run = Math.hypot(1, roof.slope);
@@ -685,6 +685,8 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     }
     // La portada de San Francisco Javier la pone `compania`, en monuments.ts.
     if (crown === 'jesuit' && len > 18 && len < 21 && Math.abs(out.x - 0.467) < 0.1 && out.z < 0) return;
+    // La de la ermita de los Mártires, `martires`.
+    if (crown === 'martyrs' && i === main) return;
     if (style === 'church' || style === 'chapel') {
       const tall = def.y1 - base;
       plinth(quads, granite, 0, len, foot, 0.7, 0.08, i === main ? [[len / 2 - 1.65, len / 2 + 1.65]] : []);

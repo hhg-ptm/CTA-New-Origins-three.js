@@ -688,14 +688,14 @@ export class Player {
   private bagOn = true;
   private helmet: THREE.Object3D | null = null;
 
-  /** Casco: con él puesto, el sombrero o la gorra se guardan. */
+  /** Casco: con él puesto, el sombrero o la gorra se guardan, y el pelo que no cuelga va aplastado dentro. */
   helm(on: boolean): void {
     const head = this.rig.HeadPivot;
     if (!head || (on === (this.helmet?.visible ?? false) && this.helmet?.parent === head) || (!on && !this.helmet)) return;
     if (this.helmet?.parent !== head) this.helmet = helmetFor(head, 1);
     this.helmet!.visible = on;
     this.model?.traverse((node) => {
-      if (node.name !== 'Hat' && node.name !== 'Cap' && node.name !== 'Beanie') return;
+      if (!/^(Hat|Cap|Beanie|Hair|Quiff|Curls|Tied|Bun)$/.test(node.name)) return;
       if (on) {
         node.userData.worn = node.visible;
         node.visible = false;

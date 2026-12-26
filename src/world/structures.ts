@@ -170,8 +170,8 @@ export class Block {
       const hip = flats.faculty?.hip;
       if (hip) hippedRoof(this.body, mats, offsetPolygon(def.poly, 0.35), def.y1, flats.clay ?? 1, hip === 'metal', flats.faculty!.tops?.[0]);
       else if (pitched(flats)) {
-        this.roof = roofOver(def.poly, def.y1);
-        pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly, flats.crown === 'jesuit' ? 0.02 : undefined), def.y1, wall, def.id, flats.clay, true);
+        this.roof = roofOver(def.poly, def.y1, flats.crown === 'martyrs');
+        pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly, flats.crown === 'jesuit' ? 0.02 : undefined), def.y1, wall, def.id, flats.clay, true, flats.crown === 'martyrs');
       } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flatTop(mats, def.id, flats)));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));

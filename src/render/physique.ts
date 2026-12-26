@@ -125,13 +125,13 @@ export function pressHair(mesh: THREE.Mesh): void {
 }
 
 /** Casco: medios ejes y altura del centro sobre el giro de la cabeza, que en reposo está a 1,42 m. */
-const DOME = { r: 0.153, x: 0.92, y: 1.08, z: 1.08, up: 0.17, back: -0.004 };
+const DOME = { r: 0.161, x: 0.92, y: 1.08, z: 1.08, up: 0.174, back: -0.004 };
 
-/** Mete el pelo dentro del casco; la melena que cuelga por debajo se queda como está. */
+/** Mete dentro del casco el pelo y la coronilla de quien tiene la cabeza alta; la melena que cuelga por debajo se queda como está. */
 export function tuckHair(mesh: THREE.Mesh): void {
   reshape(mesh, (p) => {
     const [dy, dz] = [p.y - 1.42 - DOME.up, p.z - DOME.back];
-    const out = Math.hypot(p.x / DOME.x, dy / DOME.y, dz / DOME.z) / (DOME.r * 0.94);
+    const out = Math.hypot(p.x / DOME.x, dy / DOME.y, dz / DOME.z) / (DOME.r * 0.92);
     if (out <= 1 || dy < -0.09) return;
     p.set(p.x / out, p.y - dy + dy / out, DOME.back + dz / out);
   });
@@ -325,7 +325,7 @@ export function helmetFor(head: THREE.Object3D, who: number): THREE.Object3D {
     shell = {
       helmet: mergeGeometries([ball(DOME.r, 0, Math.PI * 2, 0, Math.PI * 0.8), place(new THREE.TorusGeometry(0.09, 0.02, 8, 24).scale(0.95, 1.12, 1), 0, -0.132, 0, Math.PI / 2)]).translate(0, DOME.up, DOME.back),
       // La esfera empieza en −X y pasa por +Z: el frente de la figura, −Z, queda a tres cuartos.
-      visor: ball(0.1555, Math.PI * 1.2, Math.PI * 0.6, Math.PI * 0.36, Math.PI * 0.2).translate(0, DOME.up, DOME.back),
+      visor: ball(DOME.r + 0.0025, Math.PI * 1.2, Math.PI * 0.6, Math.PI * 0.36, Math.PI * 0.2).translate(0, DOME.up, DOME.back),
     };
   }
   const helmet = new THREE.Group();

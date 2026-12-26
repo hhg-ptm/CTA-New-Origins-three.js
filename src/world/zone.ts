@@ -369,7 +369,7 @@ export interface FlatsDef {
 }
 
 /** Remate: pináculos, chapitel, cúpula, espadaña, crestería, hiedra, torre redonda o tapial. */
-export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch' | 'jesuit';
+export type Crown = 'finials' | 'spire' | 'dome' | 'gable' | 'crest' | 'ivy' | 'round' | 'adobe' | 'porch' | 'jesuit' | 'martyrs';
 
 /** Casa de vecinos, palacio, casa solar de mampostería, casa encalada, campanario, iglesia, ermita, torre, lienzo de muralla y ayuntamiento. */
 export type OldStyle = 'old' | 'palace' | 'manor' | 'white' | 'belfry' | 'church' | 'chapel' | 'tower' | 'rampart' | 'townhall' | 'theatre';
@@ -412,7 +412,7 @@ export interface BusNetwork {
   depot?: number;
 }
 
-export type MonumentKind = StatueKind | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'pilar' | 'cristo' | 'sagrado' | 'humilladero' | 'portada' | 'azules';
+export type MonumentKind = StatueKind | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'pilar' | 'cristo' | 'sagrado' | 'humilladero' | 'portada' | 'azules' | 'verdes' | 'memorial' | 'barba' | 'martires';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {

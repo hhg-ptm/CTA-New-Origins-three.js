@@ -344,6 +344,24 @@ export const RECALLS: Readonly<Record<string, Recall>> = {
     foe: [[0, 'Aquí no para ninguna línea, amigo.'], [2, 'Ese, que no pise lo fregado.']],
     gift: [2, 'Rifamos lo que nadie reclamó. Te ha tocado esto.', 15],
   },
+  feria: {
+    events: { fusible: { good: [2, '¡El de la luz! Cuarenta mil bombillas y ni una queja. Bueno, una.'], lost: [2, 'La luz volvió sola. No le des más vueltas.'], meh: [0, 'Lo de las velas gustó. Este año las ponemos en la caseta.'], bad: [2, 'Ese quería dejarnos sin feria.'], missed: [1, 'Era el alargador. No he dicho nada.'] } },
+    friend: [[0, '¡Pasa, que aún no cobramos!'], [1, 'Tienes ficha gratis en los coches de choque.']],
+    foe: [[1, 'A ese, que le toque el coche que solo gira a la izquierda.'], [0, 'La caseta está llena. Aunque no haya caseta.']],
+    gift: [0, 'Hicimos caja con la rifa. Tu parte.', 16],
+  },
+  inspeccion: {
+    events: { escape: { good: [1, '¡El del tubo! Sigue puesto. Con otro alambre, pero puesto.'], lost: [1, 'Voy sin tubo. En mi calle ya me conocen.'], meh: [2, 'Le hicimos la despedida al coche. Al día siguiente arrancó.'], bad: [1, 'Ese llamó chatarra a mi coche. Me lo ha contado el coche.'], missed: [0, 'El tubo pasó la inspección. El coche, no.'] } },
+    friend: [[0, 'Contigo miro la carpeta por encima.'], [2, '¡Hombre! ¿Me guardas la cola?']],
+    foe: [[0, 'A ese le miro hasta el ambientador.'], [1, 'Ese no quiere a los coches viejos.']],
+    gift: [1, 'He pasado a la primera. Lo celebro contigo.', 15],
+  },
+  ganaderos: {
+    events: { gallinas: { good: [1, '¡El de las gallinas! Desde aquel día ponen también los impares.'], lost: [1, 'Volvieron a la hora de comer. Preguntaron por ti.'], meh: [2, 'La gallina viajera ya ha vuelto. Trae ideas.'], bad: [1, 'Ese dijo «caldo». Delante de ellas.'], missed: [1, 'La Paca apareció a las diez. Sin explicaciones.'] } },
+    friend: [[0, 'Pasa, que a ti te vendo sin mentir. Casi.'], [2, 'La yegua torda te ha reconocido.']],
+    foe: [[0, 'Ese no compra ni deja comprar.'], [1, 'Cierra el portón al salir. Ya.']],
+    gift: [0, 'Vendí el potro. La comisión del que da suerte.', 18],
+  },
   examen: {
     events: { apuntes: { good: [2, '¡Aprobé! Con los apuntes un poco mordidos, pero aprobé.'], lost: [0, 'El tema cuatro cayó. En el examen y en Trujillo.'], meh: [1, 'Estudié las seis hojas. Me preguntaron la lista de la compra.'], bad: [2, 'Ese es el de la nube. Que le llueva.'], missed: [0, 'Secamos los apuntes con el secador. Huelen a champú.'] } },
     friend: [[0, '¡Ven! Te guardamos sombra y un subrayador.'], [1, '¡El que nos salvó! Este año acabo. O el otro.']],

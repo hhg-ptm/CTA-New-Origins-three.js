@@ -336,7 +336,8 @@ const letterX = (i: number): number => (i - 3) * STEP + 0.35;
 
 const person = cloneSkinned((await new GLTFLoader().loadAsync('/CTA-New-Origins-three.js/models/person.glb')).scene);
 const HOODIE = 0xa23a3a;
-dressFigure(person, { ...PLAYER_OUTFIT, shirt: HOODIE, pants: 0x86a9d2, boots: 0xf4f0ea });
+const { backpack: _bag, vest: _vest, hat: _hat, cap: _cap, beanie: _beanie, scarf: _scarf, ...plain } = PLAYER_OUTFIT;
+dressFigure(person, { ...plain, shirt: HOODIE, jacket: HOODIE, hood: true, pants: 0x86a9d2, boots: 0xf4f0ea });
 const joint = (name: string): THREE.Object3D => person.getObjectByName(name)!;
 const spot = (name: string): THREE.Vector3 => joint(name).getWorldPosition(new THREE.Vector3());
 person.updateMatrixWorld(true);
@@ -381,21 +382,6 @@ joint('FootRight').quaternion.copy(joint('KneeRight').getWorldQuaternion(new THR
 // Un brazo descansa sobre la rodilla y el otro cae hasta el tobillo.
 reach('ArmRight', 'ElbowRight', 0.236, 0.235, at(0.1, 1.2, -0.42), at(1, 0.3, 0.3), false);
 reach('ArmLeft', 'ElbowLeft', 0.236, 0.235, at(0, SEAT + 0.2, -0.36), at(-1, 0, 0.5), false);
-{
-  // Capucha caída sobre la espalda.
-  const cloth = new THREE.MeshStandardMaterial({ color: HOODIE, roughness: 0.95 });
-  const hood = new THREE.Group();
-  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.032, 10, 24).rotateX(Math.PI / 2), cloth);
-  roll.position.set(0, 0.45, 0.015);
-  roll.rotation.x = 0.35;
-  const sack = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), cloth);
-  sack.scale.set(0.125, 0.105, 0.06);
-  sack.position.set(0, 0.395, 0.07);
-  sack.rotation.x = 0.2;
-  hood.add(roll, sack);
-  hood.traverse((m) => { m.castShadow = m.receiveShadow = true; });
-  joint('TorsoPivot').add(hood);
-}
 person.rotation.y = 62 * RAD;
 person.position.set(letterX(5) + 0.25, SIDE + 0.05 - SEAT, 0.12);
 person.traverse((node) => { node.frustumCulled = false; });

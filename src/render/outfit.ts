@@ -364,7 +364,7 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
       if (hair && covered !== undefined && node.name !== 'Ponytail') pressHair(node);
       if (node.name === 'Beard' && look.beardStyle) trimBeard(node, look.beardStyle);
       shapeHead(node, face);
-      if (look.helmeted && hair) tuckHair(node);
+      if (look.helmeted && (hair || node.name === 'Head')) tuckHair(node);
     }
     if (look.build && skinned && GARMENTS.has(node.name)) shapeBody(skinned, look.build);
     const material = (node.material as THREE.MeshStandardMaterial).clone();

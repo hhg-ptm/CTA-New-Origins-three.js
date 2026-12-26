@@ -72,6 +72,9 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | A la gente sentada no se la atropellaba | El banco paraba el coche y el golpe se calculaba después, ya a cero. Ahora cuenta la velocidad que traía y alcanza a quien está sentado en lo que se ha golpeado | prueba y jugando |
 | Peatones que seguían andando por la calzada | Una vez en ella, cualquier atajo recto les valía. Ahora salen, y quien pasea descarta los sitios sin paso | prueba y medido |
 | Pasos «torcidos» que quedaban (32) | Revisados los seis más señalados: van a escuadra con la calle. La medida contaba la isleta redonda como desvío | jugando |
+| Coronilla y pelo que asomaban por el casco | El casco era justo para la cabeza media, y las hay más altas | jugando |
+| Ermita de los Mártires irreconocible | Llevaba la fachada corriente de las iglesias y el tejado a lo largo, no hacia la explanada | jugando |
+| Árbol en medio del mercadillo | Los rincones no apartaban los árboles que les cayeran dentro | prueba |
 | Bandas cortas en pasos oblicuos | Quedaba un hueco triangular hasta el bordillo | prueba |
 
 ## Corregidos

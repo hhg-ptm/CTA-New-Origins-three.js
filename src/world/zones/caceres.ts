@@ -138,10 +138,12 @@ for (const b of plots) if (b.id === CHURCH) {
   const keep = <T>(list: readonly T[]): T[] => list.filter((_, i) => i <= front || i >= back);
   Object.assign(b, { poly: keep(b.poly), seen: keep(b.seen), ...(b.feet ? { feet: keep(b.feet) } : {}), crown: 'jesuit', y1: b.y1 - 6 });
 }
+/** La ermita de los Santos Mártires, en el Paseo Alto: el hastial da a la explanada de las letras. */
+for (const b of plots) if (b.style === 'chapel' && b.poly.some((p) => Math.hypot(p.x - 51.16, p.z + 1398.38) < 0.5)) Object.assign(b, { crown: 'martyrs', y1: b.y1 - 1.8 });
 const compania = companyStairs(relief, data.steps);
 
 const blocks: BlockDef[] = plots.map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
-  id, poly, y0, y1, tint: faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
+  id, poly, y0, y1, tint: crown === 'martyrs' ? 0xf6f3ea : faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 // Los tejados más bajos en los que se apoya cada casa vieja: sus ventanas empiezan por encima.
@@ -213,6 +215,10 @@ const STATUES_AROUND: readonly (MonumentDef & { name?: string; clear?: number })
   { kind: 'embarazada', x: 1286.8, z: 1722, r: 1, angle: -1.01, name: 'Mujer embarazada' },
   { kind: 'busto', x: 378.3, z: 912.3, r: 0.9, angle: 2.2 },
   { kind: 'bustoreja', x: -98.9, z: 1076.6, r: 2, angle: -1.35 },
+  { kind: 'memorial', x: 578.8, z: -1339.7, r: 5, angle: -0.3, name: 'Memorial del cementerio' },
+  { kind: 'barba', x: -1434.8, z: -846.4, r: 2.6, clear: 4, angle: 0.12, name: 'Fuente Barba' },
+  { kind: 'martires', x: 55.66, z: -1405.42, r: 1.2, angle: 1.02 },
+  { kind: 'verdes', x: 92.5, z: -1381.3, r: 5.2, clear: 6.5, angle: 0.29, name: 'Letras del Paseo Alto' },
   // De aquí abajo se sabe la calle o el parque, pero no el punto exacto.
   { kind: 'lavandera', x: -61.3, z: -1082.8, r: 0.9, angle: 2.96, name: 'La Lavandera' },
   { kind: 'azafata', x: -783, z: 206, r: 0.9, angle: 2.81, name: 'La Azafata' },
@@ -402,7 +408,7 @@ export const CACERES: ZoneDef = {
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
   benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && !underStatue(t, 1) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
   shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [

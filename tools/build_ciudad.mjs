@@ -23,6 +23,7 @@ import * as CAMPUS from './campus.mjs';
 import * as COCHERAS from './cocheras.mjs';
 import * as LABORAL from './laboral.mjs';
 import * as MONTE from './monte.mjs';
+import * as FERIAL from './ferial.mjs';
 import * as REPASO from './repaso.mjs';
 import { garden } from './jardines.mjs';
 import { wallColor } from './color_fachada.mjs';
@@ -46,7 +47,7 @@ const OUT_MAP = join(HERE, '../src/world/zones/caceres-mapa.json');
 /** Centro del mapa (0, 0): paseo de Cánovas. */
 const ORIGIN = { lat: 39.47035, lon: -6.378 };
 /** Terreno que se dibuja y zona por la que se puede andar. */
-const TERRAIN = { x0: -4192, z0: -4256, x1: 3744, z1: 3136, cell: 4 };
+const TERRAIN = { x0: -4192, z0: -5984, x1: 3744, z1: 4128, cell: 4 };
 /**
  * Por donde se anda: la ciudad entera y tres brazos que salen de ella. Lo que queda entre brazo y
  * brazo es campo abierto: se ve a lo lejos, pero sin detalle.
@@ -67,6 +68,10 @@ const REACH = [
   { x0: 1190, z0: 880, x1: 1660, z1: 2060 },
   // La Ronda Sureste hasta la glorieta de la Ribera, la carretera de la Montaña y el santuario.
   { x0: 1190, z0: -90, x1: 1480, z1: 900 }, { x0: 1300, z0: -90, x1: 1800, z1: 440 }, { x0: 1700, z0: 240, x1: 2130, z1: 800 }, { x0: 2030, z0: 560, x1: 2430, z1: 1090 },
+  // El recinto ferial y la ITV, entre la carretera de Mérida y la cañada.
+  { x0: -130, z0: 2780, x1: 930, z1: 4075 },
+  // El polígono Ganadero, más allá de Cáceres el Viejo.
+  { x0: 1010, z0: -5930, x1: 1985, z1: -3700 },
 ];
 const spanOf = (rects) => ({ x0: Math.min(...rects.map((r) => r.x0)), z0: Math.min(...rects.map((r) => r.z0)), x1: Math.max(...rects.map((r) => r.x1)), z1: Math.max(...rects.map((r) => r.z1)) });
 const BOUNDS = { ...spanOf(REACH), rects: REACH };
@@ -79,6 +84,7 @@ const BBOX = { s: 39.4668, w: -6.3876, n: 39.4824, e: -6.3664 };
 const STRIPS = [{ name: 'norte', w: -6.3814, e: BBOX.e, x: 3, z: 4 }, { name: 'oeste', w: BBOX.w, e: -6.3814, x: 2, z: 4 }, { name: 'sur', s: 39.4598, n: BBOX.s, w: -6.3884, e: -6.3656, x: 3, z: 2 }, { name: 'este', s: 39.4598, n: BBOX.n, w: -6.3680, e: -6.3600, x: 2, z: 6 }, { name: 'hondo', s: 39.4540, n: 39.4598, w: -6.3884, e: -6.3600, x: 4, z: 2 }, { name: 'alto', s: 39.4818, n: 39.4920, w: -6.3868, e: -6.3616, x: 4, z: 3 }, { name: 'poniente', s: 39.4540, n: 39.4926, w: -6.4096, e: -6.3866, x: 4, z: 8 },
   { name: 'capellanias', s: 39.4801, n: 39.4936, w: -6.4263, e: -6.4071, x: 3, z: 3 }, { name: 'enlace', s: 39.4775, n: 39.4810, w: -6.4126, e: -6.4078, x: 2, z: 1 }, { name: 'mejostilla', s: 39.4901, n: 39.5000, w: -6.3747, e: -6.3482, x: 4, z: 2 }, { name: 'viejo', s: 39.4986, n: 39.5051, w: -6.3637, e: -6.3507, x: 2, z: 2 },
   { name: 'mocho', s: 39.4806, n: 39.4914, w: -6.3636, e: -6.3485, x: 3, z: 3 }, { name: 'aldea', s: 39.4417, n: 39.4557, w: -6.3972, e: -6.3623, x: 5, z: 3 }, { name: 'poligono', s: 39.4985, n: 39.5088, w: -6.3734, e: -6.3619, x: 2, z: 3 }, { name: 'campus', s: 39.4700, n: 39.4850, w: -6.3648, e: -6.3338, x: 5, z: 4 }, { name: 'monte', s: 39.4604, n: 39.4716, w: -6.3646, e: -6.3492, x: 3, z: 3 },
+  { name: 'ferial', s: 39.4334, n: 39.4455, w: -6.3806, e: -6.3680, x: 2, z: 2 }, { name: 'ganadero', s: 39.5030, n: 39.5242, w: -6.3646, e: -6.3526, x: 2, z: 4 },
   // Sus edificios, sacados del fichero del municipio con `franja.mjs`.
   { name: 'vista', s: 39.4500, n: 39.4604, w: -6.3632, e: -6.3580, x: 1, z: 1 }].map((o) => ({ s: BBOX.s, n: BBOX.n, ...o }));
 /** De aquí para abajo, el sur: lo último que se añadió. */
@@ -261,7 +267,7 @@ const rasterOf = async (name, { s, n, w, e }) => {
 };
 const [upper, lower, right, bottom, top, left] = await Promise.all([rasterOf('oeste-mdt.asc', BBOX), rasterOf('sur-mdt.asc', STRIPS[2]), rasterOf('este-mdt.asc', STRIPS[3]), rasterOf('hondo-mdt.asc', STRIPS[4]), rasterOf('alto-mdt.asc', STRIPS[5]), rasterOf('poniente-mdt.asc', STRIPS[6])]);
 /** El rectángulo entero, para los brazos y lo que se ve entre ellos. */
-const whole = await rasterOf('entero-mdt.asc', { s: 39.4413, n: 39.5100, w: -6.4279, e: -6.3330 });
+const whole = await rasterOf('entero3-mdt.asc', { s: 39.4325, n: 39.5258, w: -6.4279, e: -6.3330 });
 const east = utm(ORIGIN.lat, ORIGIN.lon + 0.001);
 const north = utm(ORIGIN.lat + 0.001, ORIGIN.lon);
 /** Inversa local de la proyección, de sobra para esta distancia. */
@@ -272,21 +278,26 @@ function geographic(p) {
 }
 /** Altura sobre el suelo medida con láser desde avión (IGN, MDSn de 2,5 m, CC BY 4.0): de los edificios o de la vegetación. */
 const aloft = async (name, coverage) => {
+  // El servicio no da el mapa entero de una vez: va en tres franjas.
+  const [north, middle, south] = await Promise.all([[TERRAIN.z0, -4256], [-4256, 3136], [3136, TERRAIN.z1]].map(([z0, z1]) => aloftStrip(name, coverage, z0, z1)));
+  return (p) => (p.z < -4256 ? north : p.z > 3136 ? south : middle)(p);
+};
+async function aloftStrip(name, coverage, z0, z1) {
   // Este modelo solo se sirve en el huso 30.
   const zone30 = (p) => { const g = geographic(p); return utm(g.lat, g.lon, -3); };
-  const c = [[TERRAIN.x0, TERRAIN.z0], [TERRAIN.x1, TERRAIN.z0], [TERRAIN.x0, TERRAIN.z1], [TERRAIN.x1, TERRAIN.z1]].map(([x, z]) => zone30({ x, z }));
+  const c = [[TERRAIN.x0, z0], [TERRAIN.x1, z0], [TERRAIN.x0, z1], [TERRAIN.x1, z1]].map(([x, z]) => zone30({ x, z }));
   const span = (k, pad) => `${Math.round(Math.min(...c.map((p) => p[k])) - pad)},${Math.round(Math.max(...c.map((p) => p[k])) + pad)}`;
-  const file = await cached(`ciudad-${name}-${TERRAIN.x0}-${TERRAIN.x1}-${TERRAIN.z0}-${TERRAIN.z1}.asc`, `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=${coverage}&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
+  const file = await cached(`ciudad-${name}-${TERRAIN.x0}-${TERRAIN.x1}-${z0}-${z1}.asc`, `https://wcs-mds.idee.es/mds?service=WCS&version=2.0.1&request=GetCoverage&CoverageId=${coverage}&subset=x(${span('e', 20)})&subset=y(${span('n', 20)})&format=application/asc`);
   const head = (key) => Number(file.match(new RegExp(`${key}\\s+([-\\d.]+)`))[1]);
-  const [cols, rows, x0, y0, dx, dy] = ['ncols', 'nrows', 'xllcorner', 'yllcorner', 'dx', 'dy'].map(head);
+  const [cols, rows, west, floor, dx, dy] = ['ncols', 'nrows', 'xllcorner', 'yllcorner', 'dx', 'dy'].map(head);
   const samples = file.split('\n').filter((l) => /^\s*-?\d/.test(l)).join(' ').trim().split(/\s+/).map(Number);
   if (samples.length !== cols * rows) throw new Error(`${name}: tamaño inesperado`);
   return (p) => {
     const u = zone30(p);
-    const [i, j] = [Math.floor((u.e - x0) / dx), rows - 1 - Math.floor((u.n - y0) / dy)];
+    const [i, j] = [Math.floor((u.e - west) / dx), rows - 1 - Math.floor((u.n - floor) / dy)];
     return i < 0 || j < 0 || i >= cols || j >= rows ? 0 : samples[j * cols + i];
   };
-};
+}
 const builtHeight = await aloft('mdsn', 'mdsn_e025');
 const leafHeight = await aloft('mdsnv', 'mdsn_v025');
 function rawHeight(p) {
@@ -398,7 +409,7 @@ function snug(poly) {
 }
 const TRACKS = [SUR.TRACK, CAMPUS.TRACK];
 const flatOnes = ways.filter((w) => w.line.length > 3 && dist(w.line[0], w.line.at(-1)) < 0.1 && w.line.every((p) => within(p, TERRAIN, -6))).map((w) => ({ w, poly: w.line.slice(0, -1) }));
-const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch').map(({ w, poly }) => {
+const courts = flatOnes.filter(({ w }) => w.tags.leisure === 'pitch' && w.tags.sport !== 'equestrian').map(({ w, poly }) => {
   const c = snug(poly);
   const sport = w.tags.sport ?? '';
   const kind = /skate/.test(sport) ? 'patines' : /tennis|padel/.test(sport) ? 'tenis' : /basketball/.test(sport) ? 'baloncesto' : /soccer|futsal/.test(sport) && c.w > 44 ? 'futbol' : 'patio';
@@ -829,7 +840,7 @@ async function barriosByPhoto() {
     if (Number(part.match(/numberOfFloorsAboveGround>(\d+)/)?.[1] ?? 0) < 1) continue;
     const v = part.match(/posList[^>]*>([^<]+)</)[1].trim().split(/\s+/).map(Number);
     const ring = Array.from({ length: v.length / 2 }, (_, i) => flat(v[i * 2], v[i * 2 + 1]));
-    if (!isNew(ring[0]) || !within(ring[0], TERRAIN) || Math.abs(signedArea(ring)) < 40) continue;
+    if (!isNew(ring[0]) || FERIAL.isRanch(ring[0]) || !within(ring[0], TERRAIN) || Math.abs(signedArea(ring)) < 40) continue;
     const b = box(ring);
     for (let z = b.z0; z < b.z1; z += CELL) for (let x = b.x0; x < b.x1; x += CELL) if (inside({ x, z }, ring) && within({ x, z }, TERRAIN)) built[Math.floor((z - TERRAIN.z0) / CELL) * w + Math.floor((x - TERRAIN.x0) / CELL)] = 1;
   }
@@ -907,7 +918,9 @@ paint('field', COUNTRY);
 (() => { for (const poly of BARRIOS) paint('paving', poly); })();
 (() => { for (const poly of [...PONIENTE.SOLARES, ...BRAZOS.SOLARES]) paint('field', poly); })();
 // Toda calle de barrio tiene acera, también las que bordean el campo.
-(() => { for (const w of roads) if (!ESTE.RURAL.test(w.tags.name ?? '') && !REPASO.SIN_ACERA.includes(w.id) && !DECKED.has(w.id) && w.line.some((p) => rural(p) || p.x > 700 && p.z > -80 && p.z < 420)) paint('paving', ribbon(w.line, w.left + 4.2, w.right + 4.2)); })();
+(() => { for (const w of roads) if (!ESTE.RURAL.test(w.tags.name ?? '') && ![...REPASO.SIN_ACERA, ...FERIAL.SIN_ACERA].includes(w.id) && !w.line.some(FERIAL.isRanch) && !DECKED.has(w.id) && w.line.some((p) => rural(p) || p.x > 700 && p.z > -80 && p.z < 420)) paint('paving', ribbon(w.line, w.left + 4.2, w.right + 4.2)); })();
+// En el polígono Ganadero y en el ferial, la calzada va entre dos cunetas de tierra.
+(() => { for (const w of roads) if (FERIAL.SIN_ACERA.includes(w.id) || w.line.some(FERIAL.isRanch)) paint('sand', ribbon(w.line, w.left + 1.5, w.right + 1.5)); })();
 (() => { for (const w of roads) if (MONTE.PAVED.includes(w.id)) paint('paving', ribbon(w.line, 0, w.right + 2.2)); })();
 paint('field', SUR.YARD);
 paint('soil', LABORAL.GARDEN);
@@ -1030,7 +1043,7 @@ const sett = new Set();
 asphalt.push(...CALCO.ASPHALT, ...SUR.ASPHALT, ...LATE.ASPHALT);
 /** Aparcamientos del sur con su recinto, y los pasillos por los que se reparten las plazas. */
 const lots = ways.filter((w) => w.tags.amenity === 'parking' && !LATE.NO_LOT.includes(w.id) && closed(w) && !/street_side|underground|multi-storey|rooftop/.test(w.tags.parking ?? '') && fresh(w.line[0]) && w.line.some((p) => within(p, TERRAIN))).map((w) => w.line.slice(0, -1));
-const aisles = ways.filter((w) => /parking_aisle/.test(w.tags.service ?? '') && w.tags.tunnel !== 'yes' && w.line.some((p) => fresh(p) && within(p, TERRAIN)));
+const aisles = ways.filter((w) => /parking_aisle/.test(w.tags.service ?? '') && w.tags.tunnel !== 'yes' && !FERIAL.isDirtLane(w) && w.line.some((p) => fresh(p) && within(p, TERRAIN)));
 (() => { for (const poly of lots) asphalt.push(poly); })();
 (() => { for (const w of aisles) asphalt.push(ribbon(simplify(w.line, 0.3), 3, 3)); })();
 (() => { for (const w of roads) {
@@ -1090,6 +1103,15 @@ const aisles = ways.filter((w) => /parking_aisle/.test(w.tags.service ?? '') && 
   const [paved, plain] = [lines([...sett]), lines(roads.filter((w) => !sett.has(w)))];
   const touches = (poly, by) => poly.some((p) => by(p).some((o) => inside(p, o) || toOutline(p, o) < 0.6));
   for (const poly of asphalt) paint(touches(poly, paved) && !touches(poly, plain) ? 'setts' : 'asphalt', poly);
+})();
+(() => {
+  // El ferial: las calles de tierra de los aparcamientos, las de asfalto del recinto, sus explanadas y las pistas de arena del hípico.
+  const lanes = ways.filter((w) => w.tags.highway === 'service' && w.line.some(FERIAL.isFair));
+  for (const w of lanes) if (w.tags.surface !== 'asphalt') paint('sand', ribbon(w.line, 2.1, 2.1));
+  for (const poly of FERIAL.YARDS) paint('asphalt', poly);
+  for (const poly of FERIAL.GREEN) paint('field', poly);
+  for (const w of lanes) if (w.tags.surface === 'asphalt') paint('asphalt', ribbon(w.line, 3.2, 3.2));
+  for (const poly of FERIAL.ARENA) paint('sand', poly);
 })();
 (() => { for (const w of sett) paint('setts', ribbon(w.line, w.left, w.right)); })();
 (() => { for (const p of pools) paint('slabs', p.kind === 'estanque' ? p.poly : grown(p.poly, p.kind === 'piscina' ? 1.6 : 0.9)); })();
@@ -1259,7 +1281,7 @@ let blocks = [];
   }
 } })();
 console.log('manzanas abiertas por el patio:', opened.count ?? 0);
-(() => { for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING]) {
+(() => { for (const [id, floors] of [...SUR.MISSING, ...REPASO.MISSING, ...FERIAL.MISSING]) {
   const w = ways.find((o) => o.id === id);
   if (!w) { console.log('edificio que ya no está en el mapa:', id); continue; }
   const ring = simplifyRing(w.line.slice(0, -1), 0.4);
@@ -1887,7 +1909,7 @@ SHOPS.forEach((shop, n) => {
 // ------------------------------------------------------------------ viviendas en bajos
 
 /** Fachadas que dan a un patio de manzana del que no se sale a la calle: x, z y rumbo. Las vigila `caceres-viviendas.test.ts`. */
-const SHUT = [[846, -939, 2.8014], [695, -3055, 2.6382], [-954, 2491, -2.338], [2009, -488, -0.0255], [1936, -490, -0.0255], [863, -945, 0.931], [-2221, -47, 0.6973]];
+const SHUT = [[846, -939, 2.8014], [695, -3055, 2.6382], [-954, 2491, -2.338], [2009, -488, -0.0255], [1936, -490, -0.0255], [863, -945, 0.931], [-2221, -47, 0.6973], [2210, -425, -0.0239]];
 /**
  * Pisos bajos en los que se puede entrar. Solo donde el Catastro da vivienda en la planta baja y ningún comercio, y
  * bien separados: uno por barrio, más o menos. Por dentro son inventados; no retratan la casa de nadie.
@@ -3990,7 +4012,7 @@ function readPng(buf) {
   const tally = { civic: 0, shed: 0, home: 0 };
 
   // Lo añadido en el repaso no tiene ficha: el uso sale de cómo lo etiqueta el mapa abierto y, si no lo dice, es una vivienda.
-  const extra = new Map(REPASO.MISSING.map(([id]) => [id, true]));
+  const extra = new Map([...REPASO.MISSING, ...FERIAL.MISSING].map(([id]) => [id, true]));
   const added = new Map(ways.filter((w) => extra.has(w.id)).map((w) => { const t = w.tags.building; return [`osm${w.id}`, { use: /industrial|warehouse/.test(t) ? 'industrial' : /school|public/.test(t) ? 'publicServices' : t === 'commercial' ? 'retail' : 'residential', homes: 1 }]; }));
   ready.forEach((b, i) => {
     if (b.style || b.civic || b.notch) return;
@@ -4022,6 +4044,8 @@ const fences = await (async () => {
     gridOf, inside, dist,
     kindOf: (id, ring) => {
       const list = mine.get(id);
+      // El Catastro no parte las fincas del Ganadero: sus linderos van aparte.
+      if (FERIAL.isRanch(ring[0])) return null;
       if (!list || list.some((b) => b.style)) return null;
       const area = Math.abs(signedArea(ring));
       const { use = '' } = uses.get(id) ?? {};
@@ -4035,6 +4059,7 @@ const fences = await (async () => {
     along: (p) => streets(p).reduce((m, [a, b]) => Math.min(m, toSegment(p, a, b).d), 40),
   });
 })();
+fences.push(...FERIAL.ranchWalls({ roads, dist, onRoad, builtAt, wallNear, within: (p) => within(p, TERRAIN, -3), seen: FERIAL.CORNERS }));
 (() => { for (const [kind, run] of [
   ...[...medianRails, ...wideRails].map((o) => [5, o]), ...wideGuards.map((o) => [6, o]),
   ...REPASO.BORDES.filter((o) => o.kind !== 'wall').map((o) => [{ barrier: 5, guard: 6, striped: 7 }[o.kind], edgeOf(o)]),
@@ -4160,6 +4185,7 @@ function paintWalls() {
     }
     b.paint = picked.get(parcel);
   });
+  ready.forEach((b, i) => { const at = centroid(b.poly); if (FERIAL.isRanch(at) && !b.civic && known.get(blocks[i].parcel) == null) b.paint = FERIAL.SHED_PAINT[Math.abs(Math.round(at.x / 3) * 7 + Math.round(at.z / 3) * 5) % FERIAL.SHED_PAINT.length]; });
   console.log('fachadas con su color:', tally.join(' '), '; sin foto que sirva:', none, '; de los vecinos', lent, 'y al azar', drawn);
 }
 
@@ -4293,6 +4319,10 @@ const plates = [];
   }
   console.log('placas de calle:', plates.length);
 })();
+// Los soportales se recortan al final: el arbusto que cayera dentro del bloque, fuera.
+(() => { const cut = gridOf(ready.filter((b) => b.notch?.poly), (b) => b.notch.poly, 0); for (let i = shrubs.length - 1; i >= 0; i -= 1) { const p = { x: shrubs[i][1], z: shrubs[i][2] }; if (cut(p).some((b) => inside(p, b.notch.poly))) shrubs.splice(i, 1); } })();
+// En el Ganadero no hay farolas de paseo: postes de la luz.
+(() => { for (let i = lamps.length - 1; i >= 0; i -= 1) if (FERIAL.isRanch(lamps[i])) lamps.splice(i, 1); })();
 const fixtures = furnish({ nodes, roads, bays, within, bounds: TERRAIN, dist, gridOf, toSegment, onRoad, builtAt, wallNear, onCrossing, inBarrio, rural, zebras });
 /** Lo que solo se ve desde la calle: bolardos (5) y paneles de curva (6), en el orden de `FIXTURES`. */
 for (const { every, most, ...o } of REPASO.BOLARDOS) {
@@ -4314,6 +4344,7 @@ for (const { at, ...o } of REPASO.PANELES) for (const [x, z] of at) {
   const [nx, nz] = [((b.z - a.z) / len) * o.side, (-(b.x - a.x) / len) * o.side];
   fixtures.push([6, round(mid.x), round(mid.z), Math.round(Math.atan2(nx, nz) * 1000), 160]);
 }
+fixtures.push(...FERIAL.poles({ roads, dist, onRoad, builtAt, wallNear, within: (p) => within(p, BOUNDS) }), ...FERIAL.herd({ random, onRoad, builtAt, wallNear, trees, dist }));
 fixtures.push(...playgrounds({
   ways, dist, inside, toOutline,
   clear: (p, r) => within(p, TERRAIN, -r - 2) && !onRoad(p, r) && !builtAt(p) && !wallNear(p, r) && !onStairs(p, r) && !onLeisure(p, r) && !treeNear(p, r * 0.8) && !lampNear(p, r * 0.8) && !benchNear(p, r + 0.3),
