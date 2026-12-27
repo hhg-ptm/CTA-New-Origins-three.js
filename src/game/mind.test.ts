@@ -10,6 +10,7 @@ import { Materials } from '../render/materials';
 import { firstWallDistance } from './weapons';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
+import { staysIn } from './npc-mind/schedule';
 import { citizenLook } from '../render/citizens';
 import { JOBS, serviceOf } from './persona';
 import type { LocalDef } from '../world/zone';
@@ -126,7 +127,10 @@ describe('Gente de la calle', () => {
     for (const act of ['idle', 'stroll', 'stay', 'phone', 'chat', 'follow']) expect(acts, act).toContain(act);
     for (const g of ['sit', 'lean', 'phone', 'call', 'talk', 'read', 'sweep']) expect(gestures, g).toContain(g);
     for (const kind of ['bench', 'view', 'lean', 'sweep', 'counter', 'home']) expect(visited, kind).toContain(kind);
-    for (const a of folk) expect(walked.get(a)!, `vecino ${a.id}`).toBeGreaterThan(30);
+    // A las doce hay quien está en el trabajo, y de ahí no sale.
+    const about = folk.filter((a) => !staysIn(crowd.mind(a).phase));
+    expect(about.length).toBeGreaterThan(folk.length / 2);
+    for (const a of about) expect(walked.get(a)!, `vecino ${a.id}`).toBeGreaterThan(30);
     // Ni estatuas ni gente que no para.
     expect(still / samples).toBeGreaterThan(0.2);
     expect(still / samples).toBeLessThan(0.8);
@@ -148,14 +152,15 @@ describe('Gente de la calle', () => {
     expect(seated).toBeGreaterThan(0);
   });
 
-  it('de noche se van a casa y por la mañana vuelven', () => {
+  it('de noche se van a casa y por la tarde están en la calle', () => {
     const { run, folk, crowd, p } = street();
     p.hour = 23.5;
     run(120);
     const out = folk.filter((a) => a.active);
     expect(out.length).toBeLessThan(folk.length / 2);
     for (const a of out) expect(crowd.mind(a).traits.owl).toBe(true);
-    p.hour = 9;
+    // A las siete ya ha salido casi todo el mundo del trabajo.
+    p.hour = 19;
     run(80);
     expect(folk.filter((a) => a.active).length).toBeGreaterThan(folk.length * 0.6);
   });

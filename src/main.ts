@@ -135,6 +135,8 @@ import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnC
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
+import { rideClassOf, styleOf, type PlayerLook } from './game/npc-mind/social';
+import { dayOf } from './game/npc-mind/schedule';
 import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
@@ -1376,7 +1378,7 @@ function explodeCar(car: Vehicle): void {
     hurtPlayer(blastHarm(far), dx / (far || 1), dz / (far || 1));
     if (!vehicle.occupied) player.knock(dx / (far || 1), dz / (far || 1), 3 + 6 * (1 - far / BLAST_M));
   } else if (myBus && far < BLAST_M) hurtPlayer(blastHarm(far), 0, 1);
-  crowd.gunshot(car.x, car.z);
+  crowd.sense({ kind: 'blast', x: car.x, z: car.z });
   crowd.carHarmed(car, 'burnt', presence);
   traffic.alarm(car.x, car.z);
   for (const other of fleet) {
@@ -1404,6 +1406,7 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
 /** Choque de un coche contra algo: chapa, faros y, si era otro coche, también el otro. */
 function crashCar(car: Vehicle, mine: boolean): void {
   sound.play('crash', car, { gain: Math.min(1, car.crash / 8) });
+  if (car.crash > 4) crowd.sense({ kind: 'crash', x: car.x, z: car.z, mine });
   const force = Math.min(1, (car.crash - 1.5) / 8);
   const way = Math.sign(car.crashZ) || 1;
   const crumple = (one: Vehicle, x: number, z: number, to: number): void => {
@@ -1941,6 +1944,8 @@ function commit(kind: CrimeKind, x: number, z: number, radius: number, heard = f
   if (officers.length > 0) {
     deed = guise();
     crime.report(kind, officers.length, x, z, performance.now() / 1000);
+    // La policía ya lo sabe, pero los vecinos que lo han visto tampoco lo olvidan.
+    crowd.observe(kind, x, z, radius, heard, true);
     raise(player.position);
   } else if (crowd.witness(kind, x, z, radius, heard) > 0) deed = guise();
   // Un tiro se oye desde las casas aunque la calle esté vacía.
@@ -1969,6 +1974,19 @@ function guise(): Guise {
     clothes: outfitKey(outfit), clothesText: describeOutfit(outfit),
     ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
   };
+}
+
+/** Cómo ve la gente al jugador. Solo se rehace si cambia de ropa o de vehículo. */
+let looked: { outfit: Outfit; ride: Vehicle | null; battered: boolean; look: PlayerLook } | null = null;
+function playerLook(): PlayerLook {
+  const { outfit } = closet;
+  const ride = vehicle.occupied ? vehicle : null;
+  const battered = ride !== null && ride.health < 45;
+  if (looked?.outfit !== outfit || looked.ride !== ride || looked.battered !== battered) {
+    const { clothes, clothesText, ride: plate } = guise();
+    looked = { outfit, ride, battered, look: { clothes, text: clothesText, ride: plate, style: styleOf(outfit), rideClass: ride ? rideClassOf(ride.kind, ride.health) : myBus ? 'autobus' : null } };
+  }
+  return looked.look;
 }
 
 /** La policía sabe que ha pasado algo aquí, y a quién buscar. */
@@ -4540,6 +4558,7 @@ function step(dt: number, now: number): void {
   presence.hour = cycle.hour;
   presence.wanted = crime.wantedLevel;
   presence.cars = moving;
+  presence.look = playerLook();
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
@@ -4801,6 +4820,8 @@ interface CtaApi {
   stage(id: number, x: number, z: number, faceDeg: number, gesture?: NpcAgent['gesture'], traits?: Partial<Traits>, seconds?: number): void;
   /** El vecino tal cual, para retocarlo a mano en las pruebas. */
   agent(id: number): NpcAgent | undefined;
+  /** Los cuatro pilares de un vecino: su día, cómo está, lo que recuerda y con quién anda. */
+  psyche(id: number): object | null;
   bench(frames?: number): number;
   /** Mide fotogramas reales: lógica, dibujo y gráfica por separado. */
   profile(frames?: number): Promise<Profile>;
@@ -4951,6 +4972,13 @@ const api: CtaApi = {
     if (agent) crowd.stage(agent, x, z, THREE.MathUtils.degToRad(faceDeg), gesture, traits, seconds);
   },
   agent: (id) => npcs.agents.find((a) => a.id === id),
+  psyche(id) {
+    const agent = npcs.agents.find((a) => a.id === id);
+    const m = agent && crowd.minds.get(agent);
+    if (!m) return null;
+    const { person, traits, emotion, phase, act, plan, deeds, fear, grudge, party, friend, life } = m;
+    return { name: person.name, job: person.job, nature: life.nature, traits, emotion, phase, act, plan: plan?.id ?? null, deeds, fear, grudge, party: party?.def.kind ?? null, friend: friend?.person.name ?? null, day: dayOf(agent.who ?? agent.id, traits.owl) };
+  },
   project(x: number, y: number, z: number): [number, number] {
     const v = new THREE.Vector3(x, y, z).project(iso.camera);
     return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];

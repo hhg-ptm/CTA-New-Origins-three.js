@@ -74,7 +74,8 @@ export interface SceneStage {
   open(from: Vec2, to: Vec2): boolean;
   /** ¿Está en mitad de la calzada? Y la acera que le queda más cerca. */
   road(m: Mind): boolean;
-  curb(m: Mind): Vec2;
+  /** Dos sitios juntos en la acera, sin asomar a la calzada. */
+  kerb(m: Mind): readonly [Vec2, Vec2];
   /** Echa a correr alejándose de un punto. */
   scare(m: Mind, from: Vec2): void;
   goIndoors(m: Mind, seconds: number): void;
@@ -108,7 +109,7 @@ interface Scene {
   target: Vec2 | null;
   other: Mind | null;
   /** Acera a la que se apartan los dos antes de ponerse a hablar. */
-  curb?: Vec2 | null;
+  curb?: readonly [Vec2, Vec2] | null;
   landing: { on: Mind; by: Mind; left: number } | null;
   /** Conversación escrita para la ocasión. */
   talk: readonly string[];
@@ -327,15 +328,16 @@ export class Scenes {
   private aside(s: Scene, m: Mind, dt: number): boolean {
     const [one, two] = s.cast;
     if (s.step !== 'go' || !KERBSIDE.has(s.kind) || !one || !two) return false;
-    const out = !this.stage.road(one) && !this.stage.road(two);
+    // Ya en el bordillo, se meten del todo en la acera: a un palmo de la calzada, un roce los devuelve a ella.
+    const out = !this.stage.road(one) && !this.stage.road(two) && (!s.curb || gap(one.self, s.curb[0]) < 0.3);
     if (out || (!s.curb && gap(one.self, two.self) > 4)) {
       s.curb = null;
       return false;
     }
-    s.curb ??= this.stage.curb(one);
+    s.curb ??= this.stage.kerb(one);
     m.self.gesture = undefined;
     if (m.walker.lost || s.since > 25) this.finish();
-    else this.stage.walk(m, m === one ? s.curb : { x: s.curb.x + 0.7, z: s.curb.z }, 1.6, dt, 0.35);
+    else this.stage.walk(m, s.curb[m === one ? 0 : 1], 1.6, dt, 0.2);
     return true;
   }
 
@@ -955,7 +957,7 @@ export class Scenes {
       }
       a.gesture = s.since < 2.4 ? (m === one || s.since > 1.8 ? 'wave' : undefined) : undefined;
       if (m.walker.lost || s.since > 25) this.finish();
-      else if (s.since > 2.2 && this.stage.walk(m, other.self, m.traits.elder ? 1.6 : 2.4, dt, 0.62)) this.go(s, 'hug', 3);
+      else if (s.since > 2.2 && this.stage.walk(m, other.self, m.traits.elder ? 1.6 : 2.4, dt, 0.74)) this.go(s, 'hug', 3);
       return;
     }
     if (s.step === 'hug') {

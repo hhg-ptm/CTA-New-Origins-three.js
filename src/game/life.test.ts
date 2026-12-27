@@ -1,5 +1,6 @@
+import { isOut } from './npc-mind/schedule';
 import { describe, expect, it } from 'vitest';
-import { bondOf, inTown, isOut, lifeOf, NATURES, portrait, smallTalk, thought, TOWN, type Bond } from './life';
+import { bondOf, inTown, lifeOf, NATURES, portrait, smallTalk, thought, TOWN, type Bond } from './life';
 import { personOf } from './persona';
 
 const town = Array.from({ length: TOWN.size }, (_, i) => TOWN.first + i);

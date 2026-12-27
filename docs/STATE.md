@@ -653,6 +653,9 @@ ortográfica) ya no existe.
 - **La vida de cada uno** (`src/game/life.ts`): un censo cerrado de 640 vecinos con edad, barrio, familia,
   afición, uno de diez temperamentos, humor que cambia con lo que les pasa y lazos (pareja, familia, amigos,
   vecinos, reñidos). El mismo número es siempre la misma persona, y vuelve a su barrio a sus horas.
+- **La cabeza, en cuatro pilares** (`src/game/npc-mind/`, [ADR-0005](ADR-0005-pilares-npc.md)): horario por horas según el oficio;
+  vista, oído y recuerdo de los delitos ligado a la ropa y al coche; valentía, agresividad, curiosidad y estrés, que deciden si alguien
+  huye, grita, graba, ayuda o se encara; y opiniones sobre el jugador, corrillos y mirones que se forman solos.
 - Al saludar dos veces dice su nombre; después cuenta su historia por entregas y sale su ficha. Lo que ha vivido
   con el jugador se guarda aunque se marche; no pasa de una partida a otra.
 - Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
@@ -688,7 +691,8 @@ ortográfica) ya no existe.
   tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
 - Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
   las manos, huir con destino, auxiliar a un caído o devolver los golpes.
-- Recuerdan un delito unos dos minutos y medio, y los empujones algo menos.
+- El miedo a quien tienen delante dura unos dos minutos y medio. El recuerdo del delito dura más cuanto más grave es, y si vuelven a
+  verlo con la misma ropa o el mismo coche lo reconocen, se apartan y algunos llaman a la policía. Se lo cuentan unos a otros.
 - **La policía ya no lo sabe todo al momento:** o lo ve un agente, o un testigo tiene que
   llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
 - Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
