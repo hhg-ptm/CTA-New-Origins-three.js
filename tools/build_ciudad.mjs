@@ -878,7 +878,7 @@ async function barriosByPhoto() {
   for (let c = 0; c < grey.length; c += 1) {
     if (!around[c] || built[c]) continue;
     const p = { x: TERRAIN.x0 + ((c % w) + 0.5) * CELL, z: TERRAIN.z0 + (Math.floor(c / w) + 0.5) * CELL };
-    if (!isNew(p) || !within(p, TERRAIN)) continue;
+    if (!isNew(p) || !within(p, TERRAIN) || within(p, MONTE.WILD)) continue;
     let [red, green, blue] = [0, 0, 0];
     for (const u of [-0.75, -0.25, 0.25, 0.75]) for (const v of [-0.75, -0.25, 0.25, 0.75]) { const q = photo({ x: p.x + u, z: p.z + v }); red += q[0]; green += q[1]; blue += q[2]; }
     // Hormigón, asfalto y grava son grises; la tierra y el pasto tiran a pardo, y lo verde ya va aparte.

@@ -4338,6 +4338,8 @@ function frame(): void {
   const dt = Math.min(took / 1000, 0.05);
   clock.last = now;
   frameStart = now;
+  // Fuera del dibujo: con el mapa abierto no se dibuja la calle, y el ratón se quedaba capturado.
+  tendMouse();
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
   profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
   if (!menu.open && !mapScreen.pausing && pace.note(took, performance.now() - now)) applySharpness();
@@ -4358,7 +4360,6 @@ const eyesAt = new THREE.Vector3();
 /** Cámara a ras de suelo; va antes que lo que depende de dónde se mira. */
 function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
   const ground = is3d();
-  tendMouse();
   sky.visible = ground;
   // Desde arriba el autobús va sin techo; a ras de suelo, con él.
   const bus = myBus ?? (vehicle.occupied ? buses.running.find((b) => b === vehicle) : undefined);

@@ -20,6 +20,8 @@ corregido, sin reproducirlo.
 | Vallas: parque de la calle Londres, aparcamientos de Economía y Veterinaria | Dibujadas en `tools/cercas.mjs` con fotos a pie de calle | hecho |
 | Marquesinas del campus sin soportes | Postes, vigas y cubierta de chapa | hecho |
 | Santuario de la Montaña | La malla de 4 m convertía los muros de contención en rampas enlosadas. La cumbre tiene ahora su propia malla de medio metro (`caceres-cumbre.ts`), con muros de mampostería, pretil encalado, rampa de adoquín, paseo con pasamanos y peñas; el edificio, encalado y con teja | hecho |
+| Ladera de la Montaña | El reparto de barrios por la foto tomaba la roca y la sombra por suelo gris y enlosaba el monte. En `MONTE.WILD` (`tools/monte.mjs`) solo hay suelo hecho junto a las casas. La explanada cae a levante en talud y el camino sube a su esquina sin jorobas | hecho |
+| Mapa en primera persona | No se podía mover: con el mapa abierto no se dibuja la calle, y era al dibujarla cuando se soltaba el ratón | hecho |
 | Estatua del Brocense | Pedestal de sillares sobre césped, maceteros y plátanos en su isleta (`tools/brocense.mjs`) | hecho |
 | Cochera de autobuses | Patio llano, autobuses en sus plazas, garita, marquesina y tapia pintada | hecho |
 | Palacio de Congresos y El Perú | Cuerpos y fachadas nuevos (`tools/emblemas.mjs`, `src/world/landmarks.ts`) | hecho |

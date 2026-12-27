@@ -64,5 +64,8 @@ export const ROCKS = [
   [2268.6, 764.6, 2.5], [2265.8, 763.2, 2.3], [2271.6, 763.8, 2], [2255.8, 777, 2.2], [2254.4, 780.6, 1.8], [2256, 772.8, 2.4],
   [2246, 747, 2.4], [2249.6, 750.4, 2.5], [2243.6, 742.2, 2], [2252.4, 756.2, 2.3], [2239, 734.6, 2.1], [2255, 743.4, 2.4], [2261, 748.6, 2.5], [2247.6, 737, 1.8],
 ];
+/** La sierra alrededor del santuario: roca, olivos y sombra son grises en la foto, pero no hay más suelo hecho que el que rodea a las casas. */
+export const WILD = { x0: 1950, x1: 2744, z0: 440, z1: 1104 };
+
 /** Carretera de la Montaña, del lado del monte: acera desde la última horquilla hasta arriba. */
 export const PAVED = [30319182];

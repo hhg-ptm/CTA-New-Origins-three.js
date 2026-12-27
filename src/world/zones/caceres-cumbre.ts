@@ -10,10 +10,24 @@ import type { ShrubDef, SurfaceDef, TreeDef, WallDef } from '../zone';
 const at = (list: readonly (readonly [number, number])[]): Vec2[] => list.map(([x, z]) => ({ x, z }));
 
 /** Explanada: un plano que sube hacia el santuario. */
-const ESPLANADE = at([[2302.7, 776.8], [2287.8, 770.2], [2279.2, 769], [2270.4, 769], [2259.9, 785.4], [2258, 789.2], [2260.6, 793.6], [2267, 795.2], [2266.9, 803], [2269.1, 809.4], [2280.6, 803.8], [2286.6, 797], [2292, 803], [2296, 799], [2290.5, 790], [2300, 784]]);
+const ESPLANADE = at([[2302.7, 776.8], [2287.8, 770.2], [2279.2, 769], [2270.4, 769], [2259.9, 785.4], [2258, 789.2], [2260.6, 793.6], [2267, 795.2], [2266.9, 803], [2269.1, 809.4], [2280.6, 803.8], [2286.6, 797], [2292, 803], [2296, 799], [2291.5, 790.5], [2292.5, 789], [2297, 786.3], [2301.4, 786.7], [2304, 783.3], [2306.3, 779.6], [2304, 777.7]]);
 /** Su muro de poniente, del templete a la rampa. */
 const WEST = at([[2270.4, 769], [2259.9, 785.4], [2258, 789.2], [2260.6, 793.6]]);
+/** Murete del norte, hasta donde llega el camino. */
+const NORTH = at([[2304.1, 777.8], [2302.7, 776.8], [2287.8, 770.2], [2279.2, 769], [2277.4, 769]]);
 const plane = (x: number, z: number): number => 139.2 + 0.075 * (x - 2276) + 0.115 * (z - 782);
+
+/** Lado de levante de la explanada: no lleva muro, cae en talud hacia el arbolado y la peña. */
+const EAST = at([[2304, 777.7], [2306.3, 779.6], [2304, 783.3], [2301.4, 786.7], [2297, 786.3], [2292.5, 789], [2291.5, 790.5], [2296, 799]]);
+/** Camino de losas que sube del monte a la esquina de la explanada, con su cota. */
+const PATH: readonly (readonly [number, number, number])[] = [[2304.9, 778.4, 140.9], [2304.6, 773, 138.2], [2302.4, 770.2, 136.6], [2300.3, 768.6, 135.6], [2296, 763, 134.4]];
+const PATH_LINE = PATH.map(([x, z]) => ({ x, z }));
+const pathAt = (p: Vec2): number => {
+  const { i, t } = nearest(p, PATH_LINE);
+  return PATH[i]![2] + (PATH[i + 1]![2] - PATH[i]![2]) * t;
+};
+/** Nudos de la malla de la ciudad que recogían el canto de la explanada y dejaban una joroba en la ladera. */
+const LEVELLED: ReadonlyMap<string, number> = new Map([['2300,772', 137.6], ['2304,772', 137.4], ['2304,776', 139.2], ['2308,776', 136.8], ['2308,772', 135.2]]);
 
 /** Rampa de adoquín que baja de la explanada a la carretera: borde de fuera, borde de dentro y cota. */
 const RAMP: readonly (readonly [number, number, number, number, number])[] = [
@@ -72,12 +86,23 @@ const walkAt = (p: Vec2): number => (p.z < 809 ? plane(p.x, p.z) : plane(p.x, 80
 
 /** Malla fina de la cumbre sobre la de la ciudad. */
 export function summitPatch(grid: TerrainGrid): TerrainPatch {
-  const coarse = (x: number, z: number): number => {
+  const city = (x: number, z: number): number => {
     const [u, v] = [(x - grid.x0) / grid.cell, (z - grid.z0) / grid.cell];
     const [i, j] = [Math.floor(u), Math.floor(v)];
     const [fu, fv] = [u - i, v - j];
-    const h = (a: number, b: number): number => grid.heights[(j + b) * grid.nx + i + a]!;
+    const h = (a: number, b: number): number => LEVELLED.get(`${grid.x0 + (i + a) * grid.cell},${grid.z0 + (j + b) * grid.cell}`) ?? grid.heights[(j + b) * grid.nx + i + a]!;
     return (h(0, 0) * (1 - fu) + h(1, 0) * fu) * (1 - fv) + (h(0, 1) * (1 - fu) + h(1, 1) * fu) * fv;
+  };
+  /** Con el talud de levante y el camino. */
+  const coarse = (x: number, z: number): number => {
+    const p = { x, z };
+    let y = city(x, z);
+    if (x < 2288) return y;
+    const edge = nearest(p, EAST);
+    if (edge.d < 6) y += (plane(edge.q.x, edge.q.z) - y) * (1 - smooth((edge.d - 0.8) / 5));
+    const way = nearest(p, PATH_LINE);
+    if (way.d < 4.5) y += (pathAt(p) - y) * (1 - smooth((way.d - 1.9) / 2.4)) * smooth((p.z - 763) / 4);
+    return y;
   };
   const highs = [ESPLANADE, RAMP_POLY, WALK];
   /** Ladera sin el escalón del muro, que la malla de la ciudad reparte por los dos lados. */
@@ -93,7 +118,7 @@ export function summitPatch(grid: TerrainGrid): TerrainPatch {
     const p = { x, z };
     const outer = nearest(p, OUTER);
     // El salto cabe dentro del muro: el escalón va de un nudo a otro y, sin ese margen, asomaría por fuera.
-    if (pointInPolygon(x, z, ESPLANADE) && nearest(p, WEST).d > 0.2) return plane(x, z);
+    if (pointInPolygon(x, z, ESPLANADE) && nearest(p, WEST).d > 0.2 && nearest(p, NORTH).d > 0.2) return plane(x, z);
     if (pointInPolygon(x, z, WALK)) return walkAt(p);
     if (pointInPolygon(x, z, RAMP_POLY) && outer.d > 0.2) return rampAt(p);
     for (const { poly, high } of CRAGS) if (pointInPolygon(x, z, poly)) return coarse(x, z) + (high + crust(x, z)) * smooth(nearest(p, ring(poly)).d / 1.5);
@@ -130,6 +155,8 @@ export function summitPatch(grid: TerrainGrid): TerrainPatch {
 
 /** Suelo de la cumbre: monte, y encima lo que de verdad está enlosado. Va debajo del asfalto. */
 export const SUMMIT_GROUND: readonly SurfaceDef[] = [
+  // Alrededor del bar no hay acera: es monte.
+  { kind: 'field', poly: at([[2300, 806], [2318, 789], [2334, 806], [2322, 830], [2311, 821]]) },
   { kind: 'field', poly: [...KERB.map((p) => ({ x: p.x - 1, z: p.z })), ...at([[2289, 846], [2300, 836], [2300, 826], [2318, 830], [2330, 812], [2320, 790], [2306.5, 779], [2303, 779], [2300, 772], [2293, 764], [2281, 746], [2275, 738], [2262, 740]])] },
   { kind: 'paving', poly: [...KERB, ...KERB.map((p, i) => {
     const [a, b] = [KERB[Math.max(0, i - 1)]!, KERB[Math.min(KERB.length - 1, i + 1)]!];
@@ -142,7 +169,7 @@ export const SUMMIT_GROUND: readonly SurfaceDef[] = [
 ];
 
 /** Tapias que el mapa trae sin distinguir lo alto de lo bajo: las sustituyen las de abajo. La escalinata del monte conserva las suyas. */
-export const oldWall = ({ a }: WallDef): boolean => a.x > 2256 && a.x < 2303.8 && a.z > 768 && a.z < 846 && !(a.x > 2299.9 && a.z < 770.6);
+export const oldWall = ({ a }: WallDef): boolean => a.x > 2256 && a.x < 2303.8 && a.z > 768 && a.z < 846;
 
 /** Muros de contención: de mampostería por fuera, con pretil encalado. */
 export function summitWalls(grid: TerrainGrid): WallDef[] {
@@ -170,12 +197,14 @@ export function summitWalls(grid: TerrainGrid): WallDef[] {
   run([{ x: 2267, z: 798 }, ...INNER.slice(1, 5)], walkAt, 0.85, { lime: 0.85, rail: true });
   run(INNER.slice(4), rampAt, 0.9, { lime: 0.9 });
   // Norte: murete de piedra.
-  run(at([[2302.7, 776.8], [2287.8, 770.2], [2279.2, 769], [2277.4, 769]]), level, 0.7, {});
+  run(NORTH, level, 0.7, { thick: 1.05 });
+  // Pretil del camino, donde remata arriba.
+  run(at([[2306.5, 775], [2304.5, 770.3], [2303.1, 769.3], [2300.02, 767.52]]), pathAt, 0.6, { thick: 0.35 });
   return walls;
 }
 
 /** ¿Está en una rampa, un paseo o una peña de la cumbre? Ahí sobran árboles y piedras sueltas. */
-export const onSummit = ({ x, z }: Vec2): boolean => [ESPLANADE, RAMP_POLY, WALK, ...CRAGS.map((c) => c.poly)].some((poly) => pointInPolygon(x, z, poly) || (x > 2255 && x < 2310 && z > 765 && z < 846 && nearest({ x, z }, ring(poly)).d < 0.8));
+export const onSummit = ({ x, z }: Vec2): boolean => [ESPLANADE, RAMP_POLY, WALK, ...CRAGS.map((c) => c.poly)].some((poly) => pointInPolygon(x, z, poly) || (x > 2255 && x < 2310 && z > 765 && z < 846 && nearest({ x, z }, ring(poly)).d < 0.8)) || nearest({ x, z }, PATH_LINE).d < 2.6;
 
 /** Al pie del muro no hay más árboles que los cipreses. */
 export const underWall = ({ x, z }: Vec2): boolean => x > 2254 && x < 2263 && z > 784 && z < 808;
