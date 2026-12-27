@@ -6,6 +6,7 @@ import { mergeStatic } from '../render/merge';
 import { furnishRoom, roomBlockers } from './hallRooms';
 import { buildPlant } from './kit';
 import type { Solid } from './structures';
+import type { Plot } from './terrain';
 import type { HallDef } from './zone';
 
 /** Grueso de los muros. */
@@ -34,6 +35,12 @@ export function toHall({ x, z, angle }: Vec2 & { angle: number }, px: number, pz
 export function hallPolygon({ x, z, angle, w, d }: HallDef): Vec2[] {
   const c = rotate(0, -d / 2, angle);
   return rectPolygon(x + c.x, z + c.z, w, d, angle);
+}
+
+/** Su suelo, llano, para el terreno. */
+export function hallPlot({ x, z, y, angle, w, d }: HallDef): Plot {
+  const c = rotate(0, -d / 2, angle);
+  return { x: x + c.x, z: z + c.z, w, d, angle, y };
 }
 
 export const inHall = (def: HallDef, x: number, z: number): boolean => {

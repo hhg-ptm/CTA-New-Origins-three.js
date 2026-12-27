@@ -17,11 +17,11 @@ import { addPlatePost, addTotem, plateSolids, totemSolids } from './plates';
 import { Garden } from './garden';
 import { portalsOf } from './portals';
 import { addSteps, addTerrace, addWall, Arcade, Block, propColliders, addBench, addGathering, gatheringSolids, type Solid } from './structures';
-import { Hall } from './halls';
+import { Hall, hallPolygon } from './halls';
 import { inMall, type Mall } from './mall';
 import { mallQuad } from './mallPlan';
 import { addDealer, addGarage, dealerSolids, garageSolids } from './premises';
-import type { Terrain } from './terrain';
+import { finest, type Terrain } from './terrain';
 import { addStreetWear } from './streetwear';
 import { buried, Deck, trackBed } from './decks';
 import { addRailway, addTrain, Canopy } from './railway';
@@ -251,7 +251,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const c of (zone.coaches ?? []).filter(mine)) {
     yield;
     const y = terrain.heightAt(c.x, c.z);
-    addCoach(root, mats, c, y);
+    addCoach(root, mats, c, (x, z) => terrain.heightAt(x, z));
     solids.push(coachSolid(c, y));
   }
   for (const c of (zone.courts ?? []).filter(mine)) {
@@ -623,20 +623,20 @@ function* terrainMesh(
   terrain: Terrain,
   mats: Materials,
 ): Generator<void, THREE.Mesh, void> {
-  const cell = terrain.grid.cell;
+  const { cell, patches = [] } = terrain.grid;
   const nx = Math.round((x1 - x0) / cell);
   const nz = Math.round((z1 - z0) / cell);
   const positions: number[] = [];
   const normals: number[] = [];
   const index: number[] = [];
   const normal = new THREE.Vector3();
-  const vertex = (x: number, z: number, y = terrain.gridHeightAt(x, z)): void => {
+  const vertex = (x: number, z: number, y = terrain.gridHeightAt(x, z), eps = cell): void => {
       positions.push(x, y, z);
       // Normal analítica: así no hay costuras de luz entre chunks.
       normal.set(
-        terrain.gridHeightAt(x - cell, z) - terrain.gridHeightAt(x + cell, z),
-        cell * 2,
-        terrain.gridHeightAt(x, z - cell) - terrain.gridHeightAt(x, z + cell),
+        terrain.gridHeightAt(x - eps, z) - terrain.gridHeightAt(x + eps, z),
+        eps * 2,
+        terrain.gridHeightAt(x, z - eps) - terrain.gridHeightAt(x, z + eps),
       ).normalize();
       normals.push(normal.x, normal.y, normal.z);
   };
@@ -645,6 +645,8 @@ function* terrainMesh(
   const pits = zone.buildings.filter((b) => b.under).map((b) => [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
   // Ni bajo las pistas con su propia cota.
   pits.push(...(zone.courts ?? []).filter((c) => c.y !== undefined).map((c) => rectPolygon(c.x, c.z, c.w, c.d, c.angle)));
+  // Ni en las naves, que tienen su suelo.
+  pits.push(...(zone.halls ?? []).map(hallPolygon));
   const { mall } = zone;
   if (mall) pits.push(...mall.pits.map((r) => mallQuad(mall, r)));
   const boxed = pits.map((pit) => ({ pit, x0: Math.min(...pit.map((p) => p.x)), x1: Math.max(...pit.map((p) => p.x)), z0: Math.min(...pit.map((p) => p.z)), z1: Math.max(...pit.map((p) => p.z)) }));
@@ -653,6 +655,18 @@ function* terrainMesh(
       const a = j * (nx + 1) + i;
       const b = a + nx + 1;
       const [cx, cz] = [x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell];
+      const fine = patches.length ? finest(terrain.grid, cx, cz) : terrain.grid;
+      if (fine !== terrain.grid) {
+        // Recuadro con más detalle: la misma celda, en una cuadrícula menuda.
+        const n = Math.round(cell / fine.cell);
+        const first = positions.length / 3;
+        for (let v = 0; v <= n; v += 1) for (let u = 0; u <= n; u += 1) vertex(x0 + i * cell + u * fine.cell, z0 + j * cell + v * fine.cell, undefined, fine.cell);
+        for (let v = 0; v < n; v += 1) for (let u = 0; u < n; u += 1) {
+          const k = first + v * (n + 1) + u;
+          index.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2);
+        }
+        continue;
+      }
       const near = boxed.filter((o) => cx > o.x0 - cell && cx < o.x1 + cell && cz > o.z0 - cell && cz < o.z1 + cell).map((o) => o.pit);
       if (near.length === 0) {
         index.push(a, b, a + 1, a + 1, b, b + 1);

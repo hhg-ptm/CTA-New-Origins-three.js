@@ -72,6 +72,9 @@ export interface SceneStage {
   around(m: Mind, least?: number): Vec2;
   /** Se puede ir en línea recta. */
   open(from: Vec2, to: Vec2): boolean;
+  /** ¿Está en mitad de la calzada? Y la acera que le queda más cerca. */
+  road(m: Mind): boolean;
+  curb(m: Mind): Vec2;
   /** Echa a correr alejándose de un punto. */
   scare(m: Mind, from: Vec2): void;
   goIndoors(m: Mind, seconds: number): void;
@@ -104,6 +107,8 @@ interface Scene {
   count: number;
   target: Vec2 | null;
   other: Mind | null;
+  /** Acera a la que se apartan los dos antes de ponerse a hablar. */
+  curb?: Vec2 | null;
   landing: { on: Mind; by: Mind; left: number } | null;
   /** Conversación escrita para la ocasión. */
   talk: readonly string[];
@@ -145,6 +150,8 @@ export const SCENE_LINES = {
 
 /** Vida corriente que se puede dejar para meterse en un suceso. */
 const SPARE: ReadonlySet<Act> = new Set(['idle', 'stroll', 'phone', 'stay']);
+/** Dos que se juntan y se paran: si se encuentran cruzando, primero se quitan de en medio. */
+const KERBSIDE: ReadonlySet<SceneKind> = new Set(['pedida', 'reencuentro', 'trapicheo', 'ligue', 'ruptura', 'pelea']);
 const FIRST_S = 22;
 /** De los principales, cuántos metros como mucho hasta el jugador. */
 const REACH_M = 34;
@@ -190,7 +197,7 @@ export class Scenes {
     this.finish();
     const def = SCENES[kind];
     const cast = [...chosen];
-    const free = [...this.stage.minds.values()].filter((m) => this.spare(m) && (kind === 'reparto' || !m.person.service) && !cast.includes(m) && gap(m.self, p) < REACH_M && gap(m.self, p) > 5 && (def.suits?.(m) ?? true));
+    const free = [...this.stage.minds.values()].filter((m) => this.spare(m) && (kind === 'reparto' || !m.person.service) && !cast.includes(m) && gap(m.self, p) < REACH_M && gap(m.self, p) > 5 && (def.suits?.(m) ?? true) && !this.stage.road(m));
     while (cast.length < def.cast) {
       const lead = cast[0];
       // El segundo, el que esté más a mano del primero.
@@ -268,7 +275,7 @@ export class Scenes {
       this.finish();
       return;
     }
-    if (s.kind === 'pelea') this.brawl(s, dt, p);
+    if (s.kind === 'pelea' && !(s.step === 'go' && s.cast.some((m) => this.stage.road(m)))) this.brawl(s, dt, p);
     if (s.kind === 'mareo') this.faint(s);
     if (s.kind === 'pedida' && s.step === 'yes') this.gather(s, s.cast[0]!, dt);
     if (s.kind === 'trapicheo') this.busted(s, p);
@@ -292,6 +299,7 @@ export class Scenes {
       this.stage.start(m, 'idle', 0.5);
       return;
     }
+    if (s.cast.includes(m) && this.aside(s, m, dt)) return;
     if (s.crowd.includes(m)) {
       if (s.kind === 'mareo') this.tend(s, m, dt);
       else if (s.kind === 'compra') this.pickUp(s, m, dt);
@@ -315,6 +323,22 @@ export class Scenes {
     else this.lost(s, m, p, dt);
   }
 
+  /** Aparta a la acera a los dos que van a pararse a hablar. False si ya están fuera de la calzada. */
+  private aside(s: Scene, m: Mind, dt: number): boolean {
+    const [one, two] = s.cast;
+    if (s.step !== 'go' || !KERBSIDE.has(s.kind) || !one || !two) return false;
+    const out = !this.stage.road(one) && !this.stage.road(two);
+    if (out || (!s.curb && gap(one.self, two.self) > 4)) {
+      s.curb = null;
+      return false;
+    }
+    s.curb ??= this.stage.curb(one);
+    m.self.gesture = undefined;
+    if (m.walker.lost || s.since > 25) this.finish();
+    else this.stage.walk(m, m === one ? s.curb : { x: s.curb.x + 0.7, z: s.curb.z }, 1.6, dt, 0.35);
+    return true;
+  }
+
   // ------------------------------------------------------------------ de noche
 
   private drunk(s: Scene, m: Mind, p: Presence, dt: number): void {
@@ -329,7 +353,7 @@ export class Scenes {
         const heading = turnTo(a, a.goal) + Math.sin(s.age * 1.5) * 0.75 + Math.sin(s.age * 0.6) * 0.3;
         a.goal = { x: a.x + Math.sin(heading) * 1.2, z: a.z + Math.cos(heading) * 1.2, speed: 0.6 + 0.3 * Math.sin(s.age * 2.3) };
       }
-      if (s.next > 0) return;
+      if (s.next > 0 || this.stage.road(m)) return;
       s.count += 1;
       if (s.count % 4 === 3) {
         // Tropieza con sus propios pies.
@@ -683,9 +707,10 @@ export class Scenes {
     a.look = { x: at.x, z: at.z };
     const joy = s.kind === 'pedida';
     a.gesture = joy ? 'clap' : m.traits.curious > 0.55 ? 'film' : m.traits.temper > 0.5 ? 'point' : 'hips';
-    if (d > 5.5) {
+    const road = this.stage.road(m);
+    if (d > 5.5 || (road && d > 1.8)) {
       a.gesture = undefined;
-      this.stage.walk(m, at, 1.7, dt, 4.6);
+      this.stage.walk(m, at, 1.7, dt, road ? 1.5 : 4.6);
     }
     if (m.hush <= 0 && this.rnd() < dt * (joy ? 0.4 : 0.12)) this.stage.tell(m, this.any(joy ? SCENE_LINES.cheers : SCENE_LINES.onlookers), true);
   }
@@ -738,7 +763,7 @@ export class Scenes {
       a.gesture = undefined;
       s.target ??= this.stage.around(m, 8);
       this.stage.walk(m, s.target, m.traits.pace, dt, 0.8);
-      if (s.since < 2.5) return;
+      if (s.since < 2.5 || this.stage.road(m)) return;
       a.bag = false;
       for (let i = 0; i < 7; i += 1) {
         const angle = m.heading + (this.rnd() - 0.5) * 2.4;
@@ -872,7 +897,7 @@ export class Scenes {
         s.count = 1;
         this.stage.tell(m, this.any(SCENE_LINES.dizzy));
       }
-      if (s.since < 3) return;
+      if (s.since < 3 || this.stage.road(m)) return;
       a.down = 9;
       a.hit = { dx: Math.sin(m.heading), dz: Math.cos(m.heading), force: 0.2, count: (a.hit?.count ?? 0) + 1 };
       this.go(s, 'down');
@@ -1019,7 +1044,7 @@ export class Scenes {
       a.gesture = undefined;
       if (!s.target || m.walker.lost || gap(a, s.target) < 1) s.target = this.stage.around(m, 8);
       this.stage.walk(m, s.target, 0.95, dt, 0.8);
-      if (s.next > 0) return;
+      if (s.next > 0 || this.stage.road(m)) return;
       this.go(s, 'cry', 2.8);
       this.stage.tell(m, this.any(SCENE_LINES.lottery), true);
       const buyer = this.stage.near(a.x, a.z, 6).find((o) => o !== m && this.spare(o));

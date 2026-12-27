@@ -4,7 +4,7 @@ import type { Materials } from '../render/materials';
 import type { Solid } from './structures';
 
 /** Clases de cerramiento, en el orden de `tools/lindes.mjs` y `tools/cercas.mjs`. */
-export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick', 'blockwork', 'slats', 'cage', 'rails', 'net', 'wire', 'pale'] as const;
+export const FENCES = ['railed', 'party', 'wicket', 'garage', 'mesh', 'barrier', 'guard', 'striped', 'brick', 'blockwork', 'slats', 'cage', 'rails', 'net', 'wire', 'pale', 'plinth', 'kerbed', 'corten'] as const;
 /** `[clase, x, z, dx, dz]` en centímetros; el patio queda a la izquierda de quien va de una punta a otra. */
 export type FenceDef = readonly number[];
 
@@ -32,6 +32,11 @@ export const RAILED_M = 1.45;
 const SLATS = [0xb8432f, 0xd9a42c, 0x3f7f4a, 0x2f679c] as const;
 /** Las vallas de barrotes que arrancan del suelo: alto, separación, grueso y color. */
 const RAILINGS = { rails: [1.75, 0.15, 0.03, 0x2c3330], pale: [1.2, 0.13, 0.035, 0xdfe0db] } as const;
+/** Verja sobre murete: alto y color del murete y de su albardilla, alto y color de los barrotes, y si lleva machones. */
+const PLINTHS = {
+  plinth: { low: 0.6, wall: 0x9d5b41, cap: 0xb58a6c, rail: 1.15, metal: 0x24282a, pier: true },
+  kerbed: { low: 0.28, wall: 0xaaa699, cap: 0xc4c0b4, rail: 1.1, metal: 0x4d3a31, pier: false },
+} as const;
 /** Las de malla: alto, color y separación de los alambres a lo alto y a lo largo. */
 const NETS = { cage: [3.6, 0x50625a, 0.45, 0.5], net: [1.9, 0x6d7a70, 0.3, 0.5], wire: [1.15, 0x7a7367, 0.28, 0] } as const;
 const PARTY = 0xd2c8b4;
@@ -96,8 +101,8 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
       of(style.wall).slab(a, b, 0.32, y - 0.4, y - 0.4, y + tall, y + tall);
       block(a, b, 0.32, y + tall, y + tall);
     };
-    const bars = (a: Vec2, b: Vec2, a0: number, b0: number, tall: number): void => {
-      const metal = of(style.metal);
+    const bars = (a: Vec2, b: Vec2, a0: number, b0: number, tall: number, color = style.metal): void => {
+      const metal = of(color);
       const run = Math.hypot(b.x - a.x, b.z - a.z);
       const [vx, vz] = [(b.x - a.x) / run, (b.z - a.z) / run];
       metal.slab(a, b, 0.045, a0 + tall - 0.05, b0 + tall - 0.05, a0 + tall, b0 + tall);
@@ -142,7 +147,11 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
     for (let i = 0; i < n; i += 1) {
       const [a, b] = [i / n, (i + 1) / n].map((t) => ({ x: from.x + ux * len * t, z: from.z + uz * len * t })) as [Vec2, Vec2];
       const [ya, yb] = [ground(a.x, a.z), ground(b.x, b.z)];
-      if (kind === 'party') {
+      if (kind === 'corten') {
+        of(0x9a4a2c).slab(a, b, 0.12, ya - 0.5, yb - 0.5, ya + 1.5, yb + 1.5);
+        of(0x6d3320).slab({ x: a.x - ux * 0.02, z: a.z - uz * 0.02 }, { x: a.x + ux * 0.02, z: a.z + uz * 0.02 }, 0.15, ya - 0.4, ya - 0.4, ya + 1.5, ya + 1.5);
+        block(a, b, 0.14, ya + 1.5, yb + 1.5);
+      } else if (kind === 'party') {
         of(PARTY).slab(a, b, 0.18, ya - 0.5, yb - 0.5, ya + PARTY_H, yb + PARTY_H);
         block(a, b, 0.18, ya + PARTY_H, yb + PARTY_H);
       } else if (kind === 'railed') {
@@ -150,6 +159,15 @@ export function addFences(parent: THREE.Object3D, mats: Materials, defs: readonl
         of(0xb9b0a0).slab(a, b, 0.3, ya + style.low, yb + style.low, ya + style.low + 0.05, yb + style.low + 0.05);
         if (style.rail) bars(a, b, ya + style.low + 0.05, yb + style.low + 0.05, style.rail);
         block(a, b, 0.24, ya + style.low, yb + style.low);
+      } else if (kind === 'plinth' || kind === 'kerbed') {
+        const { low, wall, cap, rail, metal, pier } = PLINTHS[kind];
+        of(wall).slab(a, b, 0.26, ya - 0.5, yb - 0.5, ya + low, yb + low);
+        of(cap).slab(a, b, 0.32, ya + low, yb + low, ya + low + 0.05, yb + low + 0.05);
+        bars(a, b, ya + low + 0.05, yb + low + 0.05, rail, metal);
+        const post = pier ? [0.2, 0.42, low + rail + 0.12] as const : [0.03, 0.06, low + rail + 0.1] as const;
+        of(pier ? wall : metal).slab({ x: a.x - ux * post[0], z: a.z - uz * post[0] }, { x: a.x + ux * post[0], z: a.z + uz * post[0] }, post[1], ya - 0.4, ya - 0.4, ya + post[2], ya + post[2]);
+        block(a, b, 0.26, ya + low, yb + low);
+        block(a, b, 0.08, ya + low + rail, yb + low + rail, true);
       } else if (kind === 'barrier') {
         // La valla de las medianas: postes y dos tubos, para que no se cruce por medio.
         const tube = of(0x8a9094);

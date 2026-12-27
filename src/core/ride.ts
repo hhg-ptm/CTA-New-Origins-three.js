@@ -4,50 +4,165 @@ import type { BoneName } from './gait';
 export type Pose = Partial<Record<BoneName, [number, number, number]>>;
 
 /** Segundos en acomodarse al volante o en salir de él. */
-export const BOARD_S = 0.8;
+export const BOARD_S = 1.35;
+/** Al bajarse, antes de moverse, lo que tarda en empujar la puerta: se cuenta de más en `p`. */
+export const PUSH = 0.2;
+/** Segundos en sacar a alguien a tirones, y desde qué `p` empieza quien sale: hasta 1 aún aguanta en el asiento. */
+export const HAUL_S = 1.2;
+export const HAUL_FROM = 1.4;
 
+const clamp01 = (t: number): number => Math.min(1, Math.max(0, t));
 const smooth = (t: number, a: number, b: number): number => {
-  const u = Math.min(1, Math.max(0, (t - a) / (b - a)));
+  const u = clamp01((t - a) / (b - a));
   return u * u * (3 - 2 * u);
 };
+/** Sube de `a` a `b` y baja hasta `c`. */
+const bump = (t: number, a: number, b: number, c: number): number => smooth(t, a, b) * (1 - smooth(t, b, c));
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/** Muslo y pantorrilla, lo que hay de la puerta al asiento y lo que baja la cadera al sentarse. */
+const LIMB_M = 0.43;
+const REACH_M = 1.36;
+const SINK_M = 0.42;
+/** Pasos del que se sube: llega a la puerta, mete una pierna, se sienta, mete la otra. */
+const STEP = 0.3;
+
+export interface Place { across: number; sink: number; turn: number }
 
 /**
  * De pie junto a la puerta (0) a sentado (1). `across` es lo que ha avanzado
  * hacia el asiento, `sink` lo que ha bajado y `turn` lo girado hacia el volante.
  */
-export function boardPlace(p: number): { across: number; sink: number; turn: number } {
+export function boardPlace(p: number, hauled = false): Place {
+  // A rastras sale primero el cuerpo y no se endereza hasta el final.
+  if (hauled) return { across: smooth(p, 0.05, 1), sink: smooth(p, 0.3, 0.95), turn: smooth(p, 0.35, 1) };
+  return { across: 0.5 * smooth(p, 0, STEP) + 0.12 * smooth(p, STEP, 0.5) + 0.38 * smooth(p, 0.45, 0.74), sink: smooth(p, 0.42, 0.74), turn: smooth(p, 0.1, 0.44) };
+}
+
+/** Al montar en moto no hay puerta que rodear: se acerca y se gira a la vez. */
+export function mountPlace(p: number): Place {
   return { across: smooth(p, 0.08, 0.85), sink: smooth(p, 0.3, 1), turn: smooth(p, 0.15, 0.9) };
 }
 
-/** Postura en ese instante; en 1 es la de conducir. `hauled` levanta los brazos: lo sacan a rastras. */
-export function boardPose(p: number, steer = 0, hauled = 0): Pose {
-  const sit = smooth(p, 0.2, 0.95);
-  const mid = Math.sin(Math.PI * Math.min(1, Math.max(0, p)));
-  const flail = hauled * (1 - sit) + hauled * mid * 0.5;
+/** Sentado al volante. */
+const SEATED = { leg: 1.72, knee: -0.55, foot: -0.75 };
+
+/**
+ * Postura en ese instante; en 1 es la de conducir. `side` es el lado del coche por
+ * el que pasa: 1, la puerta izquierda; −1, la derecha. La pierna de dentro entra la primera
+ * y la de fuera aguanta plantada en la calle hasta que está sentado.
+ */
+export function boardPose(p: number, steer = 0, hauled = 0, side: 1 | -1 = 1): Pose {
+  if (hauled > 0) return hauledPose(p, side);
+  const { across, sink, turn } = boardPlace(p);
+  const sit = smooth(p, 0.45, 0.82);
+  const duck = bump(p, 0.3, 0.52, 0.8);
+  const push = p > 1 ? Math.sin(Math.PI * clamp01((p - 1) / PUSH)) : 0;
   const out: Pose = {
     Hips: [0, 0, 0],
-    // Agacha la cabeza para no darse con el techo.
-    TorsoPivot: [0.12 * sit - 0.6 * mid, 0, 0],
-    HeadPivot: [-0.1 * sit - 0.1 * mid, 0, 0],
+    // Agacha la cabeza, hacia dentro, para no darse con el techo.
+    TorsoPivot: [0.12 * sit - 0.62 * duck, 0, side * (0.24 * duck - 0.1 * push)],
+    HeadPivot: [-0.1 * sit - 0.18 * duck, side * (0.45 * bump(p, 0.7, 0.86, 1) + 0.35 * push), 0],
   };
-  for (const side of ['Left', 'Right'] as const) {
-    const s = side === 'Left' ? 1 : -1;
-    const turn = s * steer * 0.3;
-    // Una pierna entra (o sale) antes que la otra.
-    const lead = smooth(p, side === 'Right' ? 0.05 : 0.35, side === 'Right' ? 0.7 : 0.98);
-    out[`Leg${side}`] = [1.72 * lead, 0, 0];
-    out[`Knee${side}`] = [-0.55 * lead - 0.8 * Math.sin(Math.PI * lead), 0, 0];
-    out[`Foot${side}`] = [-0.75 * lead, 0, 0];
-    out[`Arm${side}`] = [(1.12 - turn) * sit + 0.35 * mid + flail * 1.5, 0, s * (-0.12 * sit - flail * 0.35)];
-    out[`Elbow${side}`] = [(0.63 + Math.abs(turn) * 0.3) * sit + 0.3 * mid + flail * 0.7, 0, 0];
+  for (const name of ['Left', 'Right'] as const) {
+    const s = name === 'Left' ? 1 : -1;
+    const inner = s !== side;
+    const wheel = s * steer * 0.3;
+    const stride = p / STEP;
+    let leg: number;
+    let knee: number;
+    let foot: number;
+    let spread = 0;
+    if (inner) {
+      const step = Math.sin(Math.PI * clamp01(stride / 0.6));
+      const lift = smooth(p, 0.26, 0.42);
+      const rest = smooth(p, 0.44, 0.8);
+      leg = 0.5 * step * (1 - lift) + mix(1.4 * lift, SEATED.leg, rest);
+      knee = -0.7 * step * (1 - lift) + mix(-1.55 * lift, SEATED.knee, rest);
+      foot = mix(-0.2 * lift, SEATED.foot, rest);
+      spread = 0.4 * bump(p, 0.27, 0.42, 0.7);
+    } else {
+      const step = Math.sin(Math.PI * clamp01((stride - 0.4) / 0.6));
+      // Plantada: lo que se aparta la cadera se lo lleva la pierna, abriéndose y doblándose.
+      const away = Math.max(0, across - 0.5) * REACH_M;
+      const height = LIMB_M * 2 - SINK_M * sink;
+      const bent = Math.acos(Math.min(1, Math.hypot(away, height) / (LIMB_M * 2)));
+      const enter = smooth(p, 0.7, 0.92);
+      const over = Math.sin(Math.PI * enter);
+      leg = 0.45 * step + mix(bent, SEATED.leg, enter) + 0.2 * over;
+      knee = -0.7 * step + mix(-2 * bent, SEATED.knee, enter) - 0.75 * over;
+      foot = mix(bent, SEATED.foot, enter);
+      spread = Math.atan2(away, height) * turn * (1 - enter);
+    }
+    out[`Leg${name}`] = [leg, 0, s * spread];
+    out[`Knee${name}`] = [knee, 0, 0];
+    out[`Foot${name}`] = [foot, 0, 0];
+    // La mano de fuera va en el canto de la puerta y luego tira de ella; la de dentro busca el volante.
+    const grip = inner ? 0 : bump(p, 0.12, 0.42, 0.76) * 0.7 + bump(p, 0.66, 0.8, 0.95) + push * 0.8;
+    const hold = inner ? smooth(p, 0.4, 0.72) : smooth(p, 0.82, 1);
+    const swing = (inner ? 0.35 : -0.35) * Math.sin(Math.PI * clamp01(stride));
+    out[`Arm${name}`] = [mix((1.12 - wheel) * hold, 0.75, Math.min(1, grip)) + swing * (1 - hold), 0, s * (-0.12 * hold * (1 - Math.min(1, grip)) + 0.75 * grip)];
+    out[`Elbow${name}`] = [mix((0.63 + Math.abs(wheel) * 0.3) * hold, 0.45, Math.min(1, grip)), 0, 0];
+  }
+  return out;
+}
+
+/** Lo sacan a rastras: aguanta agarrado, sale de lado con los brazos por delante y trastabilla. */
+function hauledPose(p: number, side: 1 | -1): Pose {
+  const inside = smooth(p, 0.45, 1);
+  const cling = smooth(p, 0.95, 1.2);
+  const drag = bump(p, 0.1, 0.6, 1.05);
+  const wave = Math.sin(p * 21);
+  const out: Pose = {
+    Hips: [0, 0, 0],
+    TorsoPivot: [0.12 * inside - 0.45 * drag - 0.35 * (1 - smooth(p, 0, 0.35)), 0.3 * side * drag, side * (0.22 * cling - 0.62 * drag)],
+    HeadPivot: [-0.1, side * 0.5 * cling, side * (0.3 * drag)],
+  };
+  for (const name of ['Left', 'Right'] as const) {
+    const s = name === 'Left' ? 1 : -1;
+    const kick = s * wave * drag;
+    // Ya en la calle, un par de pasos perdidos antes de caer.
+    const stumble = Math.sin(p * 17) * s * (1 - smooth(p, 0.2, 0.5));
+    out[`Leg${name}`] = [SEATED.leg * inside + 0.45 * kick + 0.55 * stumble, 0, s * 0.18 * drag];
+    out[`Knee${name}`] = [mix(-0.35, SEATED.knee, inside) - 0.7 * drag - 0.25 * Math.max(0, kick), 0, 0];
+    out[`Foot${name}`] = [SEATED.foot * inside, 0, 0];
+    const free = 1 - inside;
+    out[`Arm${name}`] = [1.12 * inside + (1.5 + 0.45 * kick) * drag + 0.9 * free * (1 - drag), 0, s * (0.55 * drag + 0.25 * free)];
+    out[`Elbow${name}`] = [0.63 * inside + 0.6 * drag + 0.25 * cling, 0, 0];
   }
   return out;
 }
 
 /** Alarga la mano al tirador. */
 export function handlePose(part: number): Pose {
-  const reach = Math.sin(Math.PI * Math.min(1, Math.max(0, part)));
-  return { TorsoPivot: [-0.14 * reach, 0, 0], ArmRight: [0.95 * reach, 0, 0], ElbowRight: [0.35 * reach, 0, 0], HeadPivot: [-0.12 * reach, 0, 0] };
+  const reach = Math.sin(Math.PI * clamp01(part));
+  return {
+    TorsoPivot: [-0.2 * reach, 0.12 * reach, 0], HeadPivot: [-0.16 * reach, 0, 0],
+    ArmRight: [0.95 * reach, 0, 0], ElbowRight: [0.35 * reach, 0, 0], ArmLeft: [-0.2 * reach, 0, 0.08 * reach],
+    LegLeft: [0.28 * reach, 0, 0], KneeLeft: [-0.36 * reach, 0, 0], LegRight: [-0.14 * reach, 0, 0], KneeRight: [-0.1 * reach, 0, 0], FootRight: [0.18 * reach, 0, 0],
+  };
+}
+
+/** Saca a alguien del asiento: se mete, lo agarra con las dos manos, tira hacia atrás y lo suelta a un lado. */
+export function haulPose(part: number, side: 1 | -1 = 1): Pose {
+  const lean = bump(part, 0, 0.24, 0.52);
+  const grab = smooth(part, 0.05, 0.24) * (1 - smooth(part, 0.78, 1));
+  const pull = bump(part, 0.3, 0.62, 1);
+  const out: Pose = {
+    TorsoPivot: [-0.72 * lean + 0.26 * pull, -side * 0.75 * bump(part, 0.4, 0.75, 1), 0],
+    HeadPivot: [0.3 * lean - 0.1 * pull, 0, 0],
+  };
+  for (const name of ['Left', 'Right'] as const) {
+    const s = name === 'Left' ? 1 : -1;
+    const front = s === side;
+    out[`Arm${name}`] = [grab * (1.35 - 0.55 * pull), 0, -s * 0.12 * grab];
+    out[`Elbow${name}`] = [0.2 * grab + 1.05 * pull, 0, 0];
+    // Al inclinarse adelanta un pie; al tirar, se echa atrás sobre el otro.
+    out[`Leg${name}`] = [front ? 0.5 * lean + 0.32 * pull : -0.25 * lean - 0.3 * pull, 0, s * 0.1 * grab];
+    out[`Knee${name}`] = [front ? -0.55 * lean - 0.25 * pull : -0.12 * lean - 0.42 * pull, 0, 0];
+    out[`Foot${name}`] = [front ? 0.05 * lean : 0.35 * lean + 0.5 * pull, 0, 0];
+  }
+  return out;
 }
 
 interface Rider {
@@ -86,14 +201,14 @@ export function mountPose(kind: BikeKind, p: number, steer = 0, halt = 0, hauled
     const s = side === 'Left' ? 1 : -1;
     const down = side === 'Left' ? halt * sit : 0;
     const over = side === 'Right' ? mid : 0;
-    const mix = (up: number, floor: number): number => up + (floor - up) * down;
+    const eased = (up: number, floor: number): number => mix(up, floor, down);
     // Al girar el manillar, una mano se adelanta y la otra se recoge.
     const push = -s * steer * 0.45;
     out[`Arm${side}`] = [(r.arm[0] + push * 0.6) * sit + 0.4 * mid * (1 - sit) + flail * 1.5, 0, s * (r.arm[1] * sit - flail * 0.35)];
     out[`Elbow${side}`] = [Math.max(0.05, r.elbow - push) * sit + flail * 0.7, 0, 0];
-    out[`Leg${side}`] = [mix(r.leg[0], 0.22) * sit + 0.25 * over, 0, s * (mix(r.leg[1], 0.4) * sit + 1.15 * over)];
-    out[`Knee${side}`] = [mix(r.knee, -0.28) * sit - 0.5 * over, 0, 0];
-    out[`Foot${side}`] = [mix(r.foot, 0.06) * sit, 0, 0];
+    out[`Leg${side}`] = [eased(r.leg[0], 0.22) * sit + 0.25 * over, 0, s * (eased(r.leg[1], 0.4) * sit + 1.15 * over)];
+    out[`Knee${side}`] = [eased(r.knee, -0.28) * sit - 0.5 * over, 0, 0];
+    out[`Foot${side}`] = [eased(r.foot, 0.06) * sit, 0, 0];
   }
   return out;
 }

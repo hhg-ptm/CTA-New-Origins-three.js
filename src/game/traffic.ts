@@ -1,4 +1,4 @@
-import { BOARD_S } from '../core/ride';
+import { BOARD_S, HAUL_S, PUSH } from '../core/ride';
 import { blindAlley, costsTo, laneEnds, linksNear, narrow, nearestOnRoad, reverseOf, Route, type RoadNet } from '../core/roads';
 import { apart, from } from '../core/level';
 import { mulberry32 } from '../core/rng';
@@ -575,7 +575,7 @@ export class Traffic {
     car.hazard = false;
     Object.assign(driver, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, ...(t.unit ? {} : { resident: true }), say: undefined, look: undefined });
     driver.waypoints = [door];
-    Object.assign(driver, { leaving: BOARD_S, from: { car, mate: false } });
+    Object.assign(driver, { leaving: BOARD_S * (1 + PUSH), from: { car, mate: false } });
     const side = car.sideOf(door.x, door.z);
     if (side) car.openDoor(side === 'right', BOARD_S);
     return driver;
@@ -588,7 +588,7 @@ export class Traffic {
     if (!mate || !door) return null;
     t.mate = null;
     Object.assign(mate, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, mate: undefined, waypoints: [door] });
-    Object.assign(mate, { leaving: BOARD_S, from: { car, mate: true } });
+    Object.assign(mate, { leaving: BOARD_S * (1 + PUSH), from: { car, mate: true } });
     const side = car.sideOf(door.x, door.z);
     if (side) car.openDoor(side === 'right', BOARD_S);
     return mate;
@@ -634,6 +634,7 @@ export class Traffic {
       .find((p) => !world.collide(p.x, p.z, 0.24, 0) && Math.abs(this.world.groundAt(p.x, p.z) - car.y) < 0.4);
     if (spot) Object.assign(a, { ...spot, y: this.world.groundAt(spot.x, spot.z) });
     a.hauled = { dx: cos * out, dz: -sin * out };
+    a.leaving = HAUL_S;
   }
 
   // --------------------------------------------------------------- maniobras

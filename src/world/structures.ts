@@ -550,7 +550,21 @@ export function addWall(parent: THREE.Object3D, mats: Materials, def: WallDef): 
     mesh.receiveShadow = true;
     parent.add(mesh);
   };
-  strip(def.thick, def.y0, def.y0, def.topA, def.topB, mats.surface('rubble'));
+  const { lime = 0 } = def;
+  strip(def.thick, def.y0, def.y0, def.topA - lime, def.topB - lime, mats.surface('rubble'));
+  if (lime) {
+    const white = mats.plasterTinted(0xf4f2ec);
+    strip(def.thick - 0.16, def.topA - lime, def.topB - lime, def.topA, def.topB, white);
+    strip(def.thick - 0.1, def.topA, def.topB, def.topA + 0.07, def.topB + 0.07, white);
+    if (def.rail) {
+      const iron = mats.solid(0x1d2022, 0.45, 0.5);
+      strip(0.06, def.topA + 0.34, def.topB + 0.34, def.topA + 0.4, def.topB + 0.4, iron);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 0.04), iron);
+      post.position.set(def.a.x, def.topA + 0.2, def.a.z);
+      parent.add(post);
+    }
+    return;
+  }
   // Albardilla de remate.
   strip(def.thick + 0.12, def.topA, def.topB, def.topA + 0.1, def.topB + 0.1, mats.surface('granite'));
 }

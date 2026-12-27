@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { gesturePose, type Gesture } from '../core/gesture';
-import { boardPlace, boardPose, handlePose } from '../core/ride';
+import { type boardPose, handlePose, haulPose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
@@ -66,7 +66,7 @@ const FIDGETS: readonly Gesture[] = ['stretch', 'comb', 'yawn', 'neck', 'tug', '
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 /** Lo que hace falta de un coche o una moto para ir en él. */
-type Mount = Pick<Vehicle, 'root' | 'seat' | 'model' | 'ridePose'>;
+type Mount = Pick<Vehicle, 'root' | 'seat' | 'model' | 'ridePose' | 'ridePlace'>;
 
 export class Player {
   /** Mezclas suaves: 0..1 de carrera y de movimiento. */
@@ -726,13 +726,14 @@ export class Player {
   }
 
   /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
-  reachDoor(dx: number, dz: number, part: number, dt: number): void {
+  reachDoor(dx: number, dz: number, part: number, dt: number, haul?: 1 | -1): void {
     const turn = Math.atan2(-dx, -dz) - this.yaw;
     this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
     this.root.position.copy(this.position);
     this.root.rotation.set(0, this.yaw, 0);
     this.weaponHolder.visible = false;
-    this.rideBones(handlePose(part));
+    this.showHands(haul && part > 0.2 && part < 0.8 ? 2 : 0);
+    this.rideBones(haul ? haulPose(part, haul) : handlePose(part));
   }
 
   /** Entre la calle (`p` 0, en `at`, mirando a `dx, dz`) y el asiento (`p` 1). */
@@ -741,7 +742,7 @@ export class Player {
     const bike = mount.model.bike !== undefined;
     this.shoulder(bike || p < 0.3);
     this.helm(bike && p > 0.3);
-    const { across, sink, turn } = boardPlace(p);
+    const { across, sink, turn } = mount.ridePlace(p);
     car.updateWorldMatrix(true, false);
     const to = car.localToWorld(this.root.position.copy(seat));
     this.root.position.set(at.x + (to.x - at.x) * across, at.y + (to.y - at.y) * sink, at.z + (to.z - at.z) * across);
@@ -752,8 +753,9 @@ export class Player {
     this.yaw = Math.atan2(-dx, -dz);
     this.velocity.set(0, 0);
     this.weaponHolder.visible = false;
-    this.showHands(p > 0.6 ? 2 : 0);
-    this.rideBones(mount.ridePose(p));
+    this.showHands(p > 0.6 && p <= 1 ? 2 : 0);
+    const left = (at.x - car.position.x) * Math.cos(car.rotation.y) - (at.z - car.position.z) * Math.sin(car.rotation.y) >= 0;
+    this.rideBones(mount.ridePose(p, 0, 0, left ? 1 : -1));
   }
 
   /** De viaje en autobús: sentado o andando por el pasillo. `at` va en ejes de `car`. */

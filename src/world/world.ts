@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { inReach } from './reach';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
-import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
+import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2, rotate } from '../core/geom';
 import { under, STOREY_M } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { onTracks } from './railway';
@@ -12,7 +12,7 @@ import { prepareBoards } from './locals';
 import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
-import { doorId, Hall, inHall } from './halls';
+import { doorId, Hall, hallPlot, inHall } from './halls';
 import { inMall, Mall } from './mall';
 import { mallPlots, mallRing } from './mallPlan';
 import { isShop, planOf, SHOP_REACH } from './shops';
@@ -132,7 +132,7 @@ export class World implements CollisionWorld {
     this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
-    this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])), ...(zone.mall ? mallPlots(zone.mall) : [])]);
+    this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.halls ?? []).map(hallPlot), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])), ...(zone.mall ? mallPlots(zone.mall) : [])]);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
     prepareSigns(zone);
@@ -705,6 +705,12 @@ export class World implements CollisionWorld {
       for (const [dx, dz] of ROOM_SAMPLES) {
         if (own.contains(px + dx, pz + dz)) points.push(new THREE.Vector3(px + dx, feet + 0.2, pz + dz));
       }
+    }
+    // En una nave, la planta entera: hay que ver el coche, no solo a quien lo lleva.
+    const hall = aloft === null && floor === 0 ? this.hallAt(px, pz) : null;
+    if (hall) for (const [u, v] of [[-0.4, 0.12], [0.4, 0.12], [-0.4, 0.88], [0.4, 0.88], [0, 0.5]] as const) {
+      const at = rotate(u * hall.def.w, -v * hall.def.d, hall.def.angle);
+      points.push(new THREE.Vector3(hall.def.x + at.x, feet + 0.6, hall.def.z + at.z));
     }
     const hidden = (id: number, test: (from: THREE.Vector3) => boolean): boolean => {
       for (const point of points) {

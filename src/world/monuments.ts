@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rectPolygon, type Vec2 } from '../core/geom';
+import { reliefLetters } from '../render/lettering';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mulberry32 } from '../core/rng';
 import { mergeStatic } from '../render/merge';
@@ -701,9 +702,105 @@ function portada(s: Sculpture, mats: Materials): void {
   }
 }
 
-const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number) => void> = {
+/** Manchas de color de la tapia pintada de las cocheras: color y vértices, en metros desde el centro del paño. */
+const MURAL: readonly (readonly [number, ...number[]])[] = [
+  [0x2f6fb5, -15.1, 0, -9, 0, -11.5, 2.9, -15.1, 2.9], [0xd8432f, -11.5, 2.9, -8, 0.4, -5.6, 2.9], [0x3c9a4a, -9, 0, -3.4, 0, -4.4, 1.9, -7.4, 1.1],
+  [0xf0b429, -5.6, 2.9, -4.4, 1.9, -1.8, 2.9], [0x6a4b9c, -3.4, 0, 0.6, 0, -0.6, 2.2, -1.8, 2.9, -4.4, 1.9], [0x35b0c9, 0.6, 0, 5.4, 0, 3.4, 1.7, 0.2, 1.4],
+  [0xe2702d, -0.6, 2.2, 0.2, 1.4, 3.4, 1.7, 2.8, 2.9, -1.2, 2.9], [0x274f97, 3.4, 1.7, 5.4, 0, 9.4, 0, 6.8, 2.9, 2.8, 2.9], [0x4fae4f, 9.4, 0, 13, 0, 11.2, 1.6, 8.3, 1.2],
+  [0xc93a5b, 8.3, 1.2, 11.2, 1.6, 9.8, 2.9, 6.8, 2.9], [0x5b3f8f, 11.2, 1.6, 13, 0, 15.1, 0, 15.1, 2.9, 9.8, 2.9],
+];
+/** Entrada de las cocheras: tapia pintada a levante, garita de vidrio, marquesina quebrada de hormigón y muro de gaviones. El hueco, de diecisiete metros. */
+function cochera(s: Sculpture, mats: Materials): void {
+  const concrete = mats.solid(0xb7afa0, 0.95);
+  const white = mats.plasterTinted(0xeeece6);
+  // La tapia va un poco esviada: sigue la línea de la finca.
+  const wall = s.part(-23.9, 0, -0.5, -0.033);
+  wall.box(white, 30.4, 4.3, 0.5, 0, -1.4, 0);
+  MURAL.forEach(([color, ...at], i) => {
+    const shape = new THREE.Shape();
+    for (let k = 0; k < at.length; k += 2) shape[k ? 'lineTo' : 'moveTo'](at[k]!, at[k + 1]!);
+    wall.add(new THREE.ShapeGeometry(shape), mats.solid(color, 0.85), 0, -0.1, 0.262 + (i % 3) * 0.004).castShadow = false;
+  });
+  const sign = reliefLetters({ text: 'AUTOBUSES', under: 'URBANOS', ink: '#f4f2ec' }, 6.4, 0.03);
+  if (sign) {
+    sign.position.set(9.6, 1.75, 0.3);
+    wall.group.add(sign);
+  }
+  // Garita, con el vidrio a dos caras.
+  s.box(white, 2.3, 3.1, 3, -10, 0, -1.7);
+  s.box(mats.solid(0x223038, 0.15, 0.3), 1.9, 2.5, 0.06, -10, 0.25, -0.17);
+  s.box(mats.solid(0x223038, 0.15, 0.3), 0.06, 2.5, 2.2, -8.83, 0.25, -1.5);
+  // Marquesina: sube desde la garita, vuela la entrada y sigue sobre los gaviones.
+  const roof = new THREE.Shape();
+  for (const [i, [x, y]] of ([[-11.4, 3], [-11.4, 2.6], [-3, 3.75], [20, 3.55], [20, 3.9], [-3, 4.25]] as const).entries()) roof[i ? 'lineTo' : 'moveTo'](x, y);
+  s.add(new THREE.ExtrudeGeometry(roof, { depth: 3.6, bevelEnabled: false }), concrete, 0, 0, -3.1);
+  s.box(concrete, 1.1, 5, 1.1, 9.3, -1.2, -1.2);
+  const gabion = mats.surface('rubble');
+  s.box(gabion, 10.8, 4.2, 1, 14.2, -1.5, 0);
+  const wire = mats.solid(0x80857f, 0.6, 0.5);
+  for (let x = 8.9; x < 19.7; x += 1.35) s.box(wire, 0.03, 2.75, 1.03, x, 0, 0);
+  for (const y of [0.9, 1.8]) s.box(wire, 10.8, 0.03, 1.03, 14.2, y, 0);
+  s.add(new THREE.CylinderGeometry(0.32, 0.32, 0.04, 24), mats.solid(0xc3272b, 0.5), 9.6, 1.9, 0.56, [Math.PI / 2, 0, 0]);
+  s.box(mats.solid(0xf4f2ec, 0.5), 0.42, 0.1, 0.02, 9.6, 1.85, 0.59);
+}
+
+/** Costado del santuario que da al valle: ventanales de medio punto sobre un basamento de mampostería, y el arco por el que entra el paseo. */
+function poniente(s: Sculpture, mats: Materials, _r: number, y: number): void {
+  const lime = mats.plasterTinted(LIME);
+  const glass = mats.solid(0x4a5a66, 0.12, 0.4);
+  const frame = mats.solid(0x4a3a2c, 0.7);
+  const iron = mats.solid(0x1a1c1e, 0.5, 0.5);
+  /** Cota del suelo de la iglesia. */
+  const base = 139.23 - y;
+  const [w, r] = [15.85, 1.12];
+  s.box(mats.surface('rubble'), w, 6.2, 0.3, 0, base - 5.4, 0);
+  const arched = (wide: number, foot: number): THREE.Shape => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-wide, 0);
+    shape.lineTo(-wide, foot);
+    shape.absarc(0, foot, wide, Math.PI, 0, true);
+    shape.lineTo(wide, 0);
+    return shape;
+  };
+  s.box(lime, w, 3.7, 0.24, 0, base + 0.75, 0);
+  for (let i = 0; i < 5; i += 1) {
+    const x = (i - 2) * 3.05;
+    s.add(new THREE.ExtrudeGeometry(arched(r + 0.16, 1.5), { depth: 0.1, bevelEnabled: false, curveSegments: 14 }), lime, x, base + 1, 0.1);
+    s.add(new THREE.ShapeGeometry(arched(r, 1.5), 14), glass, x, base + 1.08, 0.22);
+    for (const u of [-0.56, 0, 0.56]) s.box(frame, 0.06, 1.5 + Math.sqrt(r * r - u * u), 0.05, x + u, base + 1.08, 0.23);
+    for (const h of [0.05, 0.75, 1.5]) s.box(frame, r * 2, 0.06, 0.05, x, base + 1.08 + h, 0.23);
+  }
+  // El arco: mira al norte, de cara a quien llega por el paseo.
+  const [cos, sin] = [Math.cos(0.741), Math.sin(0.741)];
+  const [dx, dz] = [2270.6 - 2274.85, 820.7 - 827.95];
+  const gate = s.part(dx * cos + dz * sin, plane(y), -dx * sin + dz * cos, -2.27 + 0.741);
+  // Un paño liso detrás: el arco tapa las ventanas de serie de esa fachada.
+  gate.box(lime, 3.7, 3.7, 0.25, 0, 0, 0);
+  gate.add(new THREE.ExtrudeGeometry(arched(1.5, 1.7), { depth: 0.14, bevelEnabled: false, curveSegments: 14 }), lime, 0, 0, 0);
+  gate.add(new THREE.ShapeGeometry(arched(1.2, 1.7), 14), mats.solid(0x2a2622, 0.8), 0, 0, 0.16);
+  for (let i = -4; i <= 4; i += 1) gate.box(iron, 0.03, 1.7 + Math.sqrt(1.44 - (i * 0.26) ** 2), 0.03, i * 0.26, 0, 0.2);
+  for (const h of [0.15, 1.1, 1.7]) gate.box(iron, 2.4, 0.05, 0.03, 0, h, 0.2);
+}
+/** Alto del paseo delante del arco, respecto a la pieza. */
+const plane = (y: number): number => 141.9 - y;
+
+/** Dos figuras blancas y delgadas que bailan con los brazos en alto, y una cinta de colores en el suelo. */
+function danza(s: Sculpture, mats: Materials): void {
+  const white = mats.solid(0xf1f1ee, 0.4);
+  const steel = mats.solid(0xb9c0c5, 0.2, 0.8);
+  for (const [x, z, k, h] of [[-0.9, 0, 1, 4.6], [1.1, 0.3, -1, 4]] as const) {
+    s.bar(white, [[x - 0.55 * k, 0, z], [x - 0.35 * k, 1, z + 0.1], [x, 1.9, z], [x + 0.15 * k, 2.7, z], [x - 0.35 * k, h * 0.8, z], [x - 0.4 * k, h, z + 0.05]], 0.13);
+    s.bar(white, [[x + 0.6 * k, 0, z + 0.2], [x + 0.5 * k, 0.9, z + 0.1], [x, 1.9, z]], 0.13);
+    s.bar(white, [[x + 0.15 * k, 2.6, z], [x + 0.6 * k, 3, z], [x + 0.75 * k, h * 0.85, z], [x + 0.65 * k, h, z]], 0.1);
+    s.ball(steel, x + 0.12 * k, h * 0.76, z, 0.24, 0.24, 0.24);
+  }
+  s.bar(white, [[-0.7, 2.1, 0], [0.2, 1.8, 0.15], [1, 2.1, 0.3]], 0.09);
+  [0x3f86b8, 0xd9a02f, 0x4f9a4f, 0xc2452f].forEach((color, i) => s.bar(mats.solid(color, 0.6), [[-1.9 - i * 0.17, 0, 0.3], [-1.7 - i * 0.17, 0.6, 0.3], [-2 - i * 0.17, 1.2, 0.3], [-1.8 - i * 0.17, 1.7, 0.3]], 0.08));
+}
+
+const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number, y: number) => void> = {
   ...STATUES,
-  luminosa, templete, floristeria, compania, quiosco, arco, letras, pilar, cristo, sagrado, humilladero, portada, azules, verdes, memorial, barba, martires,
+  luminosa, templete, floristeria, compania, quiosco, arco, letras, pilar, cristo, sagrado, humilladero, portada, cochera, danza, poniente, azules, verdes, memorial, barba, martires,
   cruz: (s, mats, r) => { flowerbed(s, mats, 3.4, 5, [0xd23b32, 0xf0c43a]); STATUES.cruz(s, mats, r); },
   estatua: (s, mats, r) => { flowerbed(s, mats, 2.1, 2.9, [0xf2f0e6, 0xd23b4a, 0xf3c93f]); STATUES.estatua(s, mats, r); },
   cisnes: (s, mats, r) => tazas(s, mats, r, true),
@@ -713,12 +810,16 @@ const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: numb
 export function addMonument(parent: THREE.Object3D, mats: Materials, def: MonumentDef, y: number, ground: (x: number, z: number) => number = () => y): Solid[] {
   const [cos, sin] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
   const s = new Sculpture((x, z) => ground(def.x + x * cos + z * sin, def.z - x * sin + z * cos) - y);
-  BUILD[def.kind](s, mats, def.r);
+  BUILD[def.kind](s, mats, def.r, y);
   bakeMetricUv(s.group);
   mergeStatic(s.group, mats.paintwork);
   s.group.position.set(def.x, y, def.z);
   s.group.rotation.y = def.angle ?? 0;
   parent.add(s.group);
+  if (def.kind === 'cochera') {
+    const part = (x: number, z: number, w: number, d: number, top: number, turn = 0): Solid => ({ poly: rectPolygon(def.x + x * cos + z * sin, def.z - x * sin + z * cos, w, d, (def.angle ?? 0) + turn), top: y + top });
+    return [part(-23.9, -0.5, 30.4, 0.5, 2.9, -0.033), part(-10, -1.7, 2.3, 3, 3.1), part(9.3, -1.2, 1.1, 1.1, 3.8), part(14.2, 0, 10.8, 1, 2.7)];
+  }
   if (def.kind in STATUE_BULK) {
     const [w, d, top] = STATUE_BULK[def.kind as StatueKind];
     return [{ poly: rectPolygon(def.x, def.z, w, d, def.angle), top: y + top }];
@@ -745,6 +846,7 @@ export function addMonument(parent: THREE.Object3D, mats: Materials, def: Monume
       const [c, n] = [Math.cos(def.angle ?? 0), Math.sin(def.angle ?? 0)];
       return [{ poly: rectPolygon(def.x + c * 2.05 + n * 0.6, def.z - n * 2.05 + c * 0.6, 1.75, 1.25, def.angle), top: y + 5.3 }];
     }
+    case 'danza': return [{ poly: rectPolygon(def.x, def.z, 3.4, 0.7, def.angle), top: y + 4.4 }];
     case 'pilar': return [{ poly: rectPolygon(def.x, def.z, 2.9, 1.9, def.angle), top: y + 2.1 }];
     case 'floristeria': return [{ poly: rectPolygon(def.x, def.z, 3.8, 3.2, def.angle), top: y + 2.5 }];
     case 'quiosco': return [{ poly: rectPolygon(def.x, def.z, 2.4, 2.4, def.angle), top: y + 2.6 }];

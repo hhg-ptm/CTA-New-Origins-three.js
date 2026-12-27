@@ -291,6 +291,14 @@ float lattice(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(die2(i), die2(i + vec2(1, 0)), f.x), mix(die2(i + vec2(0, 1)), die2(i + vec2(1, 1)), f.x), f.y);
 }
+/** Cuarcita: vetas, manchas de óxido y alguna grieta. */
+vec3 quartz(vec2 p) {
+  p.y += p.x * 0.35;
+  float vein = lattice(p * vec2(0.9, 2.6)) * 0.45 + lattice(p * vec2(3.1, 6.7) + 9.0) * 0.3 + texture2D(uKerb, p * 0.6).g * 0.4;
+  vec3 rock = mix(vec3(0.17, 0.15, 0.12), vec3(0.5, 0.45, 0.37), vein);
+  rock = mix(rock, vec3(0.42, 0.26, 0.16), smoothstep(0.62, 0.9, lattice(p * 0.7 + 4.0)) * 0.45);
+  return rock * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.03, abs(lattice(p * vec2(0.6, 1.9) + 21.0) - 0.5))) * smoothstep(0.4, 0.7, lattice(p * 0.9 + 3.0)));
+}
 /** Ondas de las gotas: anillos que se abren en cada casilla, cada uno a su tiempo. */
 vec2 drops(vec2 p, float t) {
   vec2 sum = vec2(0.0);
@@ -342,6 +350,12 @@ if (wild > 0.01) {
   float herb = smoothstep(0.35, 0.65, texture2D(uKerb, vGround.xz * 0.031).g * 0.55 + texture2D(uMaps[3], vGround.zx * 0.083).g * 0.5);
   vec3 straw = mix(vec3(0.3, 0.23, 0.12), vec3(0.46, 0.38, 0.2), blade);
   ground = mix(ground, mix(straw, mix(vec3(0.12, 0.14, 0.05), vec3(0.24, 0.26, 0.1), blade), herb * 0.8), wild * 0.82);
+}
+// Donde el campo se empina aflora la roca.
+float crag = wild * smoothstep(0.88, 0.74, normalize(vUpward).y + (texture2D(uKerb, vGround.xz * 0.19).g - 0.5) * 0.16);
+if (crag > 0.01) {
+  vec3 lean = abs(normalize(vUpward));
+  ground = mix(ground, mix(quartz(vGround.zy), quartz(vGround.xy + 31.0), smoothstep(0.35, 0.65, lean.z / max(lean.x + lean.z, 0.001))), crag);
 }
 if (tar > 0.01) {
   float speck = texture2D(uKerb, vGround.xz * 0.71).g;
@@ -424,6 +438,7 @@ vec3 bumps = (texture2D(uNormals[0], vGround.xz / uTiles[0]).xyz * groundWeights
   + texture2D(uNormals[2], vGround.xz / uTiles[2]).xyz * groundWeights.z
   + texture2D(uNormals[3], vGround.xz / uTiles[3]).xyz * groundWeights.w) * 2.0 - 1.0;
 normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7) * (1.0 - 0.75 * max(tar, wavy)) * (1.0 - pond)), 0.0)).xyz);
+if (crag > 0.05) normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 0.65 * crag));
 if (pond > 0.01 && uRain > 0.01) {
   vec2 ring = drops(vGround.xz, uRainClock) * uRain * pond * 0.16;
   normal = normalize(normal + (viewMatrix * vec4(ring.x, 0.0, ring.y, 0.0)).xyz);

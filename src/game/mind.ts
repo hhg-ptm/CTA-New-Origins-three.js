@@ -420,6 +420,8 @@ export class Crowd {
       walk: (m, to, speed, step, near) => this.walk(m, to, speed, step, near),
       around: (m, least) => this.around(m, least),
       open: (from, to) => this.grid.straight(from, to),
+      road: (m) => this.onRoad(m),
+      curb: (m) => this.curb(m),
       scare: (m, from) => {
         this.threat(m, from.x, from.z);
         this.start(m, 'flee', 8);
@@ -3247,6 +3249,7 @@ export class Crowd {
     return best;
   }
 
+  /** En mitad de la calzada. Los que se juntan a hablar lo hacen en la acera. */
   private onRoad(m: Mind): boolean {
     return m.self.floor === 0 && (this.places.road?.(m.self.x, m.self.z) ?? false);
   }

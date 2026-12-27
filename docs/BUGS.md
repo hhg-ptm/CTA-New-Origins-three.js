@@ -1,4 +1,4 @@
-# Informe de fallos — 2026-12-22
+# Informe de fallos — 2026-12-27
 
 Revisión del código de juego e interfaz, más pruebas en el navegador (compra y venta de coches,
 persecuciones, detención, robo del patrulla, interiores y partidas largas aceleradas).
@@ -6,6 +6,28 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 **Cómo se ha comprobado cada uno:** *prueba* = hay una prueba automática que fallaba antes y ahora pasa;
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
+
+## Lista del usuario, 27 de diciembre
+
+| Pendiente | Qué se ha hecho | Estado |
+|---|---|---|
+| Relieve de la calle San José | Las jorobas de la calzada se reparten a lo largo de cada calle (`tools/calzada.mjs`): de 1706 a 274 en todo el mapa | hecho |
+| Gente hablando en mitad de la calle | Los corrillos se forman en la acera | hecho |
+| La pared del taller tapa el coche al girar la cámara | Se corta la pared que queda entre la cámara y el coche | hecho |
+| Subir, bajar y echar a alguien del coche | Animaciones por fases: tirador, puerta, asiento y tirón (`src/core/ride.ts`) | hecho |
+| Faltaba la tecla de la cámara en los controles | Sale en la lista y se puede cambiar | hecho |
+| Paraguas torcidos | El palo va recto sobre la mano | hecho |
+| Vallas: parque de la calle Londres, aparcamientos de Economía y Veterinaria | Dibujadas en `tools/cercas.mjs` con fotos a pie de calle | hecho |
+| Marquesinas del campus sin soportes | Postes, vigas y cubierta de chapa | hecho |
+| Santuario de la Montaña | La malla de 4 m convertía los muros de contención en rampas enlosadas. La cumbre tiene ahora su propia malla de medio metro (`caceres-cumbre.ts`), con muros de mampostería, pretil encalado, rampa de adoquín, paseo con pasamanos y peñas; el edificio, encalado y con teja | hecho |
+| Estatua del Brocense | Pedestal de sillares sobre césped, maceteros y plátanos en su isleta (`tools/brocense.mjs`) | hecho |
+| Cochera de autobuses | Patio llano, autobuses en sus plazas, garita, marquesina y tapia pintada | hecho |
+| Palacio de Congresos y El Perú | Cuerpos y fachadas nuevos (`tools/emblemas.mjs`, `src/world/landmarks.ts`) | hecho |
+
+Límites que quedan:
+
+- Al Palacio de Congresos se entra por la fachada norte; la puerta de la esquina, que es la de verdad, solo es decorado.
+- Quedan esquinas de vallas abiertas que no se pudieron comprobar con fotos; no se han cerrado para no inventar.
 
 ## Centro comercial y vallas, 26 de diciembre
 

@@ -5,7 +5,36 @@
  * por su uso o su altura no se cerraban solas.
  */
 /** Siguen a las de `lindes.mjs`, en el orden de `FENCES` de `src/world/fences.ts`. */
-export const [SLATS, CAGE, RAILS, NET, WIRE, PALE] = [10, 11, 12, 13, 14, 15];
+export const [SLATS, CAGE, RAILS, NET, WIRE, PALE, PLINTH, KERBED, CORTEN] = [10, 11, 12, 13, 14, 15, 16, 17, 18];
+const GARAGE = 3;
+
+const run = (text) => text.trim().split(/\s+/).map((p) => { const [x, z] = p.split(',').map(Number); return { x, z }; });
+/** Vallas vistas a pie de calle y puestas a mano por su linde del Catastro, con las puertas donde están. Sustituyen a las que haya encima. */
+const DRAWN = [
+  // Facultad de Veterinaria, a la avenida de las Ciencias: murete de ladrillo con machones y barrotes, y el paso junto a la parada.
+  [PLINTH, run('2715.6,-1037 2721.7,-1034 2742.3,-1076.7 2757,-1107.3 2760,-1113.7')],
+  [PLINTH, run('2763,-1120 2773.4,-1141.6 2786.2,-1168.2 2805.7,-1208.7')],
+  // Facultad de Empresa, Finanzas y Turismo: murete de hormigón y verja parda, con la entrada de la nacional y la de la calle.
+  [KERBED, run('1606.8,-1306.1 1611.9,-1302.5 1637.2,-1284.5 1655.1,-1282 1665.3,-1280.8 1673.9,-1274.4 1680.1,-1270.1')],
+  [KERBED, run('1687.4,-1264.6 1692.6,-1257.4 1698.3,-1255.1 1705.2,-1253.3 1714.2,-1252 1717.6,-1252.2 1721.2,-1253.6 1722.2,-1250.8 1743.4,-1261.4 1781,-1280.8 1796.6,-1288.6 1801.4,-1291 1809.4,-1298.5')],
+  [KERBED, run('1816,-1297.9 1828.9,-1304 1849.2,-1310.1 1891.6,-1323.1 1911.2,-1329.2 1912.6,-1335.5')],
+  // Chapa de acero corten del Palacio de Congresos: la explanada y la acera de la calle Irlanda.
+  [CORTEN, run('-207.6,1010.8 -189.2,1013.9 -184.7,1016.5')], [CORTEN, run('-222,977 -225.5,988 -229.3,1000')],
+  // Esquina del parque de la calle Londres: la verja llega hasta el machón y sigue un portón de dos hojas.
+  [GARAGE, run('-847.5,288.9 -843.4,290.63')], [RAILS, run('-843.4,290.63 -839.7,292.18')],
+];
+/** Donde se vio que no hay ninguna: a poniente de la entrada de Enfermería. */
+const BARE = [run('2724,-1031 2716,-1019 2703,-990 2696,-993 2713,-1033')];
+
+/** Quita las que sobran y pone las de `DRAWN`. */
+export function redraw(fences, { inside, toSegment, onRoad }) {
+  const near = (p) => DRAWN.some(([, line]) => line.some((b, i) => i && toSegment(p, line[i - 1], b).d < 1.6));
+  const left = fences.filter(([, x, z, dx, dz]) => { const p = { x: (x + dx / 2) / 100, z: (z + dz / 2) / 100 }; return !near(p) && !BARE.some((poly) => inside(p, poly)); });
+  const made = DRAWN.flatMap(([kind, line]) => line.slice(1).map((b, i) => [kind, ...[line[i].x, line[i].z, b.x - line[i].x, b.z - line[i].z].map((v) => Math.round(v * 100))]));
+  const over = made.filter(([, x, z, dx, dz]) => [0.1, 0.3, 0.5, 0.7, 0.9].some((t) => onRoad({ x: (x + dx * t) / 100, z: (z + dz * t) / 100 }, 0)));
+  console.log(`vallas a mano: ${made.length} tramos por ${fences.length - left.length} que se quitan; en calzada: ${JSON.stringify(over)}`);
+  return [...left, ...made];
+}
 
 const refs = (text) => text.trim().split(/\s+/);
 

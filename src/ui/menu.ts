@@ -18,14 +18,18 @@ export interface MenuActions {
 }
 
 type Page = 'controles' | 'opciones' | 'ayuda' | 'creativo';
-const GROUPS: readonly ActionGroup[] = ['Moverse', 'Calle', 'Armas', 'Juego'];
+const GROUPS: readonly ActionGroup[] = ['Moverse', 'Cámara', 'Calle', 'Armas', 'Juego'];
 const MOUSE = [
   ['Clic izquierdo', 'Pegar o disparar'], ['Clic derecho', 'Apuntar, con menos dispersión'],
-  ['Botón central', 'Arrastrar para girar la cámara'], ['Rueda', 'Acercar o alejar'],
+] as const;
+/** Lo que mueve la cámara sin teclas; va junto a la suya. */
+const LOOK = [
+  ['Botón central', 'Desde arriba, arrastrar para girarla'], ['Rueda', 'Acercar o alejar'], ['Mover el ratón', 'En tercera y primera persona, mirar'],
 ] as const;
 const HELP = [
   ['Mapa', 'Ábrelo y haz clic en cualquier sitio, o elígelo en la lista, para marcar el destino. Escoge entre las rutas en coche y a pie: la verás en el minimapa y se rehace sola si te desvías.'],
   ['Móvil', 'Muévete con las flechas, Intro para entrar y Retroceso para volver, o usa el ratón. Puedes pedir un taxi, comprar coches y que te los dejen cerca, vestirte, comer, hacer fotos y llamar a quien se te haya presentado. Mientras lo miras no corres ni disparas.'],
+  ['Cámara', 'Hay tres: desde arriba, detrás del personaje y en sus ojos. La tecla está en Controles y sirve también conduciendo.'],
   ['Tiendas', 'Entra y usa el mostrador. En la armería hay armas con licencia; en el ultramarinos y el bar, algo para recuperarte.'],
   ['Puntería', 'Con un arma de fuego, la bala va a la parte del cuerpo que señalas. En la cabeza hace mucho más daño, pero es más difícil; en las piernas, tira al suelo y deja cojo.'],
   ['Encargos', 'Casimiro te escribirá al móvil. La marca del maletín, en el mapa, dice adónde ir. Si se tuerce, llámalo y pídele trabajo.'],
@@ -129,10 +133,11 @@ export class PauseMenu {
       button.dataset.action = id;
       return h('div.menu-row', {}, h('span', {}, label), button);
     };
+    const mouse = (rows: readonly (readonly [string, string])[]): HTMLElement[] => rows.map(([button, label]) => h('div.menu-row', {}, h('span', {}, label), h('i', {}, button)));
     return [
       h('header', {}, h('h2', {}, 'Controles'), h('p', {}, this.message || 'Pulsa sobre una tecla para cambiarla.'), h('button.plain', { type: 'button', onclick: () => { this.keys.reset(); this.message = 'Teclas de fábrica.'; this.render(); } }, 'Restablecer')),
-      h('div.menu-columns', {}, ...GROUPS.map((group) => h('section', {}, h('h3', {}, group), ...ACTIONS.filter((a) => a.group === group).map((a) => row(a.id, a.label)))),
-        h('section', {}, h('h3', {}, 'Ratón'), ...MOUSE.map(([button, label]) => h('div.menu-row', {}, h('span', {}, label), h('i', {}, button))))),
+      h('div.menu-columns', {}, ...GROUPS.map((group) => h('section', {}, h('h3', {}, group), ...ACTIONS.filter((a) => a.group === group).map((a) => row(a.id, a.label)), ...(group === 'Cámara' ? mouse(LOOK) : []))),
+        h('section', {}, h('h3', {}, 'Ratón'), ...mouse(MOUSE))),
     ];
   }
 

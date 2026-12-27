@@ -44,7 +44,7 @@ import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
-import { BOARD_S } from './core/ride';
+import { BOARD_S, HAUL_S, PUSH } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
 import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
@@ -3565,7 +3565,7 @@ const busAtHand = (px: number, pz: number): Bus | null => (player.floor === 0 &&
 /** Subiendo o bajando de un coche. */
 interface Ride {
   car: Vehicle;
-  stage: 'walk' | 'open' | 'haul' | 'in' | 'out';
+  stage: 'walk' | 'open' | 'haul' | 'in' | 'out' | 'shut';
   t: number;
   at: THREE.Vector3;
   /** Hacia dónde queda el coche desde la puerta. */
@@ -3576,8 +3576,7 @@ interface Ride {
 }
 let ride: Ride | null = null;
 const HANDLE_S = 0.32;
-const HAUL_S = 0.75;
-const OUT_FROM = 1.25;
+const SHUT_S = 0.34;
 const northward = { forward: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0) };
 
 /** Junto a la puerta `p` del coche: algo más cerca que donde se deja a quien baja. */
@@ -3620,7 +3619,7 @@ function updateRide(dt: number): void {
   if (!ride) return;
   const { car, at, dx, dz, side } = ride;
   ride.t += dt;
-  if (ride.stage !== 'out') {
+  if (ride.stage !== 'out' && ride.stage !== 'shut') {
     traffic.detain(car);
     if (car instanceof Bus) car.held = 0.4;
     if (car.wrecked || car.fuse >= 0 || downFor >= 0) {
@@ -3658,7 +3657,7 @@ function updateRide(dt: number): void {
     player.update(dt, { x: gx / len, z: gz / len, run: away > 2.2, speedScale: away < 0.8 ? 0.7 : 1 }, northward, strollWorld);
   } else if (ride.stage === 'open') {
     if (ride.t - dt <= 0) {
-      if (side) car.openDoor(side === 'right', HANDLE_S + 0.75);
+      if (side) car.openDoor(side === 'right', HANDLE_S + BOARD_S * 0.8);
       if (car instanceof Bike) car.raise();
       else sound.play('doorOpen', car, { gain: 0.5 });
     }
@@ -3678,13 +3677,13 @@ function updateRide(dt: number): void {
         if (inside > 0) notify(`Van ${inside} dentro. Con las puertas abiertas saldrán corriendo.`, 4200);
       }
       car.speed = 0;
-      if (side) car.openDoor(side === 'right', HAUL_S + 0.75);
+      if (side) car.openDoor(side === 'right', HAUL_S + BOARD_S * 0.8);
       sound.play('whoosh', car, { gain: 0.4, reach: 14 });
-      sound.play('fall', car, { gain: 0.45, delay: HAUL_S + 0.3, reach: 16 });
+      sound.play('fall', car, { gain: 0.45, delay: HAUL_S + 0.25, reach: 16 });
       ride.stage = 'haul';
     } else ride.stage = 'in';
   } else if (ride.stage === 'haul') {
-    player.reachDoor(dx, dz, 0.5 + (ride.t / HAUL_S) * 0.5, dt);
+    player.reachDoor(dx, dz, ride.t / HAUL_S, dt, side === 'right' ? -1 : 1);
     if (ride.t < HAUL_S) return;
     ride.stage = 'in';
     ride.t = 0;
@@ -3701,16 +3700,25 @@ function updateRide(dt: number): void {
     player.position.set(car.x, car.y, car.z);
     if (!car.model.bike) sound.play('doorShut', car, { gain: 0.6 });
     ride = null;
-  } else {
+  } else if (ride.stage === 'out') {
     // Con el coche ardiendo se sale más deprisa.
-    const p = OUT_FROM - ride.t / (BOARD_S * (car.fuse >= 0 ? 0.6 : 1));
+    const p = 1 + PUSH - ride.t / (BOARD_S * (car.fuse >= 0 ? 0.6 : 1));
     if (p > 0) {
-      player.climb(car, at, -dx, -dz, Math.min(1, p));
+      player.climb(car, at, -dx, -dz, p);
       return;
     }
     player.reset(at.x, at.z, at.y);
     if (!car.model.bike) sound.play('doorShut', car, { gain: 0.6, delay: 0.15 });
-    ride = null;
+    if (side && !car.model.bike && car.fuse < 0) Object.assign(ride, { stage: 'shut', t: 0 });
+    else ride = null;
+  } else {
+    // Se vuelve lo justo para empujar la puerta; si se echa a andar, se cierra sola.
+    const moving = (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
+    if (ride.t >= SHUT_S || moving || downFor >= 0) {
+      ride = null;
+      return;
+    }
+    player.reachDoor(dx, dz, ride.t / SHUT_S, dt);
   }
 }
 
@@ -3724,7 +3732,7 @@ function toggleVehicle(): void {
     }
     vehicle.speed = 0;
     ride = rideFrom(vehicle, exit, 'out');
-    if (ride.side) vehicle.openDoor(ride.side === 'right', BOARD_S * 1.15);
+    if (ride.side) vehicle.openDoor(ride.side === 'right', BOARD_S * (1 + PUSH) + 0.05);
     player.root.visible = true;
     if (!vehicle.model.bike) sound.play('doorOpen', vehicle, { gain: 0.5 });
     return;
@@ -4684,7 +4692,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
-    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(isPolice(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
+    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), key('view', 'Cámara'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(isPolice(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
   }
   if (myBus) {
     const next = buses.nextStop(myBus);
@@ -4769,7 +4777,7 @@ function firstSteps(): void {
   localStorage.setItem('cta-visto', '1');
   const line = (actions: readonly Action[], text: string): HTMLElement => h('div', {}, ...actions.map((a) => keycap(bindings.name(a))), h('span', {}, text));
   const card = h('div.hint', {}, h('h2', {}, 'Lo imprescindible'), line(['forward', 'left', 'back', 'right'], 'moverse'), line(['run'], 'correr'),
-    line(['use'], 'usar lo que tengas delante'), line(['wheel'], 'armas'), h('div', {}, keycap('Esc'), h('span', {}, 'controles y ayuda')));
+    line(['use'], 'usar lo que tengas delante'), line(['wheel'], 'armas'), line(['view'], 'cambiar de cámara'), h('div', {}, keycap('Esc'), h('span', {}, 'controles y ayuda')));
   ui.append(card);
   window.setTimeout(() => card.classList.add('gone'), 14000);
   window.setTimeout(() => card.remove(), 14600);
@@ -5202,7 +5210,8 @@ const api: CtaApi = {
 
 /** Lo prepara todo con la pantalla de carga puesta y, cuando ya se ve la calle, la quita. */
 async function start(): Promise<void> {
-  const breathe = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); });
+  // Con la pestaña detrás de otra no hay fotogramas: que cargue igual.
+  const breathe = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 50); });
   // Con la conexión atascada se empieza igual: los modelos entran cuando lleguen.
   await Promise.race([modelsReady, new Promise((resolve) => { setTimeout(resolve, 30000); })]);
   loading.show('Montando las calles…', 0.75);

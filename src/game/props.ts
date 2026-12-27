@@ -84,6 +84,11 @@ const SACK = new THREE.CapsuleGeometry(0.15, 0.42, 5, 12).rotateX(Math.PI / 2).s
 /** Objetos que lleva también el jugador. */
 export const sackOf = (mats: Materials): THREE.Mesh => mesh(SACK, mats.cloth(0xb9a98a));
 
+const FACING = new THREE.Quaternion();
+const BONE = new THREE.Quaternion();
+/** Hacia la cabeza, que queda a la izquierda de la mano, y un dedo hacia atrás. */
+const LEAN = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0, 0.12));
+
 const PROPS: Record<PropName, PropDef> = {
   sign: {
     bone: 'TorsoPivot', at: [0, 1.52, -0.34], turn: [0.06, 0, 0],
@@ -277,6 +282,15 @@ export class Carried {
     prop.scale.x = wide / SHEET_GRIP;
     // Se coge por el tercio de abajo.
     prop.position.addVectors(a, b).multiplyScalar(0.5).add(SIDE.set(0, 0.075, -0.012).applyQuaternion(prop.quaternion));
+  }
+
+  /** El paraguas abierto va derecho aunque el brazo se balancee al andar: solo se inclina un poco hacia la cabeza. */
+  upright(): void {
+    const prop = this.made.get('brolly');
+    if (!prop?.visible || !prop.parent) return;
+    this.body.getWorldQuaternion(FACING);
+    prop.parent.getWorldQuaternion(BONE).invert();
+    prop.quaternion.copy(BONE).multiply(FACING).multiply(LEAN);
   }
 
   /** De coordenadas del modelo a las de cada hueso, en reposo. */

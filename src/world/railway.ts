@@ -102,12 +102,19 @@ export class Canopy {
 
   constructor(mats: Materials, private readonly def: CanopyDef, readonly id: number, ground: Ground) {
     this.root.name = `canopy-${id}`;
-    const { poly, high, kind } = def;
+    const { high, kind } = def;
+    const span = (i: number): number => Math.hypot(def.poly[i + 1]!.x - def.poly[i]!.x, def.poly[i + 1]!.z - def.poly[i]!.z);
+    // Los postes van a lo largo: el primer lado ha de ser de los cortos.
+    const poly = def.poly.length === 4 && kind !== 'galeria' && span(0) > span(1) ? [...def.poly.slice(1), def.poly[0]!] : def.poly;
+    if (kind === 'aparcamiento') {
+      this.top = this.carport(mats, poly, ground);
+      return;
+    }
     const y = Math.max(...poly.map((p) => ground(p.x, p.z)));
     this.top = y + high + 0.5;
     const station = kind !== 'gasolinera';
     const covered = kind === 'galeria';
-    const shade = kind === 'aparcamiento' || covered;
+    const shade = covered;
     const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(covered ? 0x7d4038 : station && !shade ? 0x46525f : 0xe8e4da, covered ? 0.9 : 0.7, covered ? 0 : 0.1));
     roof.castShadow = true;
     roof.receiveShadow = true;
@@ -124,7 +131,7 @@ export class Canopy {
     low.frame(m, { x: ux, z: uz }, { x: -uz, z: ux });
     const wide = Math.hypot(b.x - a.x, b.z - a.z);
     const steel = mats.solid(station ? 0x5d6a72 : 0xcfd2d2, 0.5, 0.4);
-    const count = covered ? 0 : station ? Math.round(len / 9) : 2;
+    const count = covered ? 0 : station ? Math.max(2, Math.round(len / 7)) : 2;
     const foot = (s: number, r: number, t = 0): void => {
       const at = (k: number): Vec2 => ({ x: m.x + ux * k - uz * t, z: m.z + uz * k + ux * t });
       this.solids.push({ poly: segmentPolygon(at(s - r), at(s + r), r * 2), top: this.top });
@@ -171,6 +178,83 @@ export class Canopy {
       mergeStatic(g, mats.paintwork);
       this.root.add(g);
     }
+  }
+
+  /** Sombra de aparcamiento: chapa ondulada en cuesta sobre una fila de postes con las tornapuntas en arco. */
+  private carport(mats: Materials, poly: readonly Vec2[], ground: Ground): number {
+    const [a, b, c, d] = poly as [Vec2, Vec2, Vec2, Vec2];
+    const [m, n] = [{ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, { x: (c.x + d.x) / 2, z: (c.z + d.z) / 2 }];
+    const len = Math.hypot(n.x - m.x, n.z - m.z);
+    const [ux, uz] = [(n.x - m.x) / len, (n.z - m.z) / len];
+    const wide = Math.hypot(b.x - a.x, b.z - a.z);
+    const half = wide / 2;
+    const sheet = mats.solid(0xa9aaa4, 0.55, 0.45);
+    const steel = mats.solid(0x51433b, 0.65, 0.35);
+    const count = Math.max(2, Math.round(len / 5) + 1);
+    const inset = Math.min(0.6, len / 8);
+    const at = (s: number, t: number): Vec2 => ({ x: m.x + ux * s - uz * t, z: m.z + uz * s + ux * t });
+    const feet = Array.from({ length: count }, (_, i) => { const s = inset + ((len - inset * 2) * i) / (count - 1); const p = at(s, 0); return { s, p, y: ground(p.x, p.z) }; });
+    // La cubierta sigue la cuesta de la fila, sin escalones: la recta que deja el paso libre en todos los postes.
+    const [first, last] = [feet[0]!, feet[count - 1]!];
+    const slope = (last.y - first.y) / Math.max(1, last.s - first.s);
+    const lift = Math.max(...feet.map((f) => f.y - first.y - slope * (f.s - first.s)));
+    const tilt = 0.09;
+    const roofAt = (s: number, t: number): number => first.y + lift + slope * (s - first.s) + this.def.high - 0.55 + tilt * t + tilt * half;
+    const [frame, cover] = [new THREE.Group(), this.upper];
+    const put = (g: THREE.BufferGeometry, mat: THREE.Material, to: THREE.Object3D): void => {
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      to.add(mesh);
+    };
+    // Chapa: las ondas van de alero a alero, para que corra el agua.
+    const waves = Math.max(8, Math.round(len / 0.3));
+    const edge: { s: number; y: number }[] = [];
+    for (let i = 0; i <= waves; i += 1) for (const [k, up] of [[0, 0], [0.28, 0.055], [0.62, 0.055], [0.9, 0]] as const) if (i < waves || k === 0) edge.push({ s: Math.min(len, ((i + k) * len) / waves), y: up });
+    const [spots, faces]: [number[], number[]] = [[], []];
+    for (const { s, y } of edge) for (const under of [0.012, 0]) for (const t of [-half, half]) { const p = at(s, t); spots.push(p.x, roofAt(s, t) + y - under, p.z); }
+    for (let i = 0; i + 1 < edge.length; i += 1) {
+      const [p, q] = [i * 4, i * 4 + 4];
+      faces.push(p + 2, p + 3, q + 2, p + 3, q + 3, q + 2, p, q, p + 1, p + 1, q, q + 1);
+    }
+    const tin = new THREE.BufferGeometry();
+    tin.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+    tin.setIndex(faces);
+    const flat = tin.toNonIndexed();
+    flat.computeVertexNormals();
+    flat.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((flat.attributes.position!.count) * 2), 2));
+    put(flat, sheet, cover);
+    const beam = (from: THREE.Vector3, to: THREE.Vector3, thick: number, into: THREE.Object3D): void => {
+      const long = from.distanceTo(to);
+      const g = new THREE.BoxGeometry(thick, thick, long);
+      g.applyMatrix4(new THREE.Matrix4().lookAt(from, to, new THREE.Vector3(0, 1, 0)).setPosition(from.clone().lerp(to, 0.5)));
+      put(g, steel, into);
+    };
+    const point = (s: number, t: number, y: number): THREE.Vector3 => { const p = at(s, t); return new THREE.Vector3(p.x, y, p.z); };
+    for (const { s, p, y } of feet) {
+      const head = roofAt(s, 0) - 0.12;
+      beam(point(s, 0, y - 0.3), point(s, 0.001, head), 0.13, frame);
+      beam(point(s, -half + 0.12, roofAt(s, -half) - 0.08), point(s, half - 0.12, roofAt(s, half) - 0.08), 0.1, cover);
+      // Tornapuntas: arrancan a media altura y se abren en arco hasta la viga.
+      for (const side of [-1, 1]) for (const reach of [0.42, 0.78]) {
+        const start = y + (head - y) * (reach > 0.5 ? 0.55 : 0.7);
+        let from = point(s, 0, start);
+        for (let k = 1; k <= 3; k += 1) {
+          const u = (k / 3) * (Math.PI / 2);
+          const t = side * half * reach * (1 - Math.cos(u));
+          const to = point(s, t, start + (roofAt(s, t) - 0.1 - start) * Math.sin(u));
+          beam(from, to, 0.05, cover);
+          from = to;
+        }
+      }
+      this.solids.push({ poly: segmentPolygon({ x: p.x - ux * 0.09, z: p.z - uz * 0.09 }, { x: p.x + ux * 0.09, z: p.z + uz * 0.09 }, 0.18), top: head });
+    }
+    for (const t of [-half + 0.2, -half * 0.45, half * 0.45, half - 0.2]) beam(point(0.05, t, roofAt(0.05, t) - 0.04), point(len - 0.05, t, roofAt(len - 0.05, t) - 0.04), 0.06, cover);
+    for (const g of [cover, frame]) {
+      bakeMetricUv(g);
+      mergeStatic(g, mats.paintwork);
+      this.root.add(g);
+    }
+    return Math.max(roofAt(0, half), roofAt(len, half));
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
