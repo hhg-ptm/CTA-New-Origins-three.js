@@ -192,6 +192,13 @@ const TALK_REACH = 3.8;
 const LEAVE_M = 6;
 /** Fuera de la vista: se monta o se recoge de golpe. */
 const UNSEEN_M = 45;
+/** Segundos sin nadie al cargo hasta que se empieza a quitar lo que dejaron, si se han ido y si aún es su hora. */
+const LEFT_S = 6;
+const DESERTED_S = 14;
+/** Lo que tarda en desaparecer cada pieza abandonada. */
+const SWEEP_S = 0.7;
+/** A más de esto de su sitio, los de un evento no están pendientes de él. */
+const TENDING_M = 6;
 /** Probabilidad de que vengan, si el rincón no dice otra cosa; sube cada día que faltan. */
 const CHANCE = 0.45;
 const MISSED_DAY = 0.15;
@@ -234,6 +241,10 @@ export class Site {
   known = false;
   /** Con el decorado a la vista. */
   dressed: boolean | null = null;
+  /** Segundos que lleva lo suyo sin nadie al cargo. */
+  idle = 0;
+  /** Lo dejaron tirado a deshora: no se vuelve a montar hasta que vuelvan. */
+  deserted = false;
   /** Tramos del recorrido y su largo total. */
   private readonly legs: { from: Vec2; to: Vec2; start: number; len: number }[] = [];
   private readonly length: number = 0;
@@ -495,7 +506,7 @@ export class Corners {
       const at = site.anchor();
       const far = gap(at, p);
       site.quiet = this.open?.site === site || this.task?.site === site ? 0 : site.quiet + dt;
-      this.turn(site, jumped || far > UNSEEN_M || this.since < 1);
+      this.turn(site, jumped || far > UNSEEN_M || this.since < 1, dt);
       if (far > SPAWN_M + 40) continue;
       site.clock += dt;
       site.visited(far);
@@ -517,7 +528,7 @@ export class Corners {
   }
 
   /** Vienen, montan, están, recogen y se van. Lejos de la vista, de golpe. */
-  private turn(site: Site, unseen: boolean): void {
+  private turn(site: Site, unseen: boolean, dt: number): void {
     const { def } = site;
     // La obra se queda montada aunque no trabaje nadie.
     const set = def.set !== undefined && def.set !== 'obra';
@@ -529,7 +540,11 @@ export class Corners {
     const engaged = this.open?.site === site || this.task?.site === site || site.incident !== null;
     // Con el jugador de charla no recogen: se quedan un rato más.
     const due = this.expected(site) || (site.here && (engaged || (site.phase === 'on' && site.quiet < 20 && !unseen)));
-    const crewed = (): boolean => def.cast.some((_, i) => this.free(this.who(site, i)));
+    // Quien ha huido y no se atreve a volver no está atendiendo lo suyo.
+    const crewed = (): boolean => def.cast.some((c, i) => {
+      const m = this.who(site, i);
+      return this.free(m) && gap(site.anchor(), m.self) < Math.hypot(c.at?.[0] ?? 0, c.at?.[1] ?? 0) + TENDING_M;
+    });
     const work = (phase: 'setting' | 'packing'): boolean => {
       const parts = set && !unseen ? this.desk?.parts?.(def) : null;
       if (!parts || parts.length === 0) return false;
@@ -547,8 +562,10 @@ export class Corners {
       site.phase = phase;
       return true;
     };
+    site.idle = unseen || site.phase === 'off' || crewed() ? 0 : site.idle + dt;
     if (site.phase === 'off') {
-      if (!due) return;
+      site.deserted &&= due && !unseen && !crewed();
+      if (!due || site.deserted) return;
       site.eventful = this.rnd() < (def.chance === 1 ? 1 : EVENTFUL);
       site.untilIncident = 10 + this.rnd() * 26;
       if (!work('setting')) {
@@ -558,7 +575,8 @@ export class Corners {
       return;
     }
     if (site.phase === 'on') {
-      if (due) return;
+      const deserted = set && site.idle > DESERTED_S;
+      if (due && !deserted) return;
       site.chat = null;
       site.reply = null;
       if (crewed() && work('packing')) {
@@ -566,15 +584,28 @@ export class Corners {
         if (seat >= 0) this.speak(site, seat, FAREWELL[Math.floor(this.rnd() * FAREWELL.length)]!);
         return;
       }
-      // Han salido corriendo: lo suyo se queda ahí hasta que no mire nadie.
-      if (set && !unseen && !crewed() && this.desk?.parts?.(def)) return;
+      // Han salido corriendo: lo suyo se queda un momento y luego se va quitando.
+      if (set && !unseen && !crewed() && this.desk?.parts?.(def)) {
+        if (site.idle < LEFT_S) return;
+        site.deserted = due;
+        if (work('packing')) return;
+      }
       if (set) show(false);
+      site.deserted = due;
       site.phase = 'off';
       return;
     }
-    if (site.phase === 'setting' && !due) {
+    if (site.phase === 'setting' && (!due || site.idle > DESERTED_S)) {
+      site.deserted = due;
       if (!work('packing')) site.left.clear();
       site.phase = 'packing';
+    }
+    if (site.phase === 'packing' && site.left.size > 0 && site.idle > LEFT_S + SWEEP_S) {
+      // Nadie lo recoge: desaparece pieza a pieza.
+      site.idle = LEFT_S;
+      const [part] = site.left;
+      site.left.delete(part!);
+      this.desk?.part?.(def, part!, false);
     }
     if (site.left.size > 0 && !unseen) return;
     const packed = site.phase === 'packing';

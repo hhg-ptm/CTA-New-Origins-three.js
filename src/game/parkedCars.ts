@@ -4,6 +4,7 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 import type { Vec2 } from '../core/geom';
 import { mist } from '../render/mist';
 import type { CarKind } from './carModels';
+import { shapeTop } from './carShape';
 
 /** Coche aparcado de adorno: el sitio, el modelo y el color, siempre los mismos en cada plaza. */
 export interface ParkedCar extends Vec2 {
@@ -16,7 +17,7 @@ export interface ParkedCar extends Vec2 {
 type Bay = Vec2 & { readonly heading: number };
 
 /** Lo que se ve aparcado en una calle cualquiera, sin rarezas ni motos. */
-const KINDS: readonly CarKind[] = ['compact-car', 'sedan', 'micro', 'suv', 'estate', 'compact-car', 'van', 'suv', 'sedan', 'classic', 'compact-car', 'offroad'];
+const KINDS: readonly CarKind[] = ['compact-car', 'hatch', 'micro', 'suv', 'estate', 'compact-car', 'van', 'hatch', 'sedan', 'classic', 'compact-car', 'offroad'];
 /** Blancos, grises y negros sobre todo, como en la calle. */
 const PAINTS = [0xe4e2dc, 0xb9bcbe, 0x26282b, 0xe4e2dc, 0x6d7278, 0x2b3f66, 0x8c2f2a, 0xc9c4b6, 0x4a4f58, 0x7a8fa3, 0xe4e2dc, 0x3d5a3f] as const;
 /** Parte de las plazas ocupadas: junto a las casas casi todas; en un aparcamiento, algo más de la mitad. */
@@ -156,8 +157,8 @@ export class ParkedCars {
     return false;
   }
 
-  /** ¿Toca un círculo alguno de los aparcados? */
-  touches(x: number, z: number, radius: number): boolean {
+  /** ¿Toca un círculo alguno de los aparcados? Con `y`, solo los que llegan a esa cota. */
+  touches(x: number, z: number, radius: number, y?: number): boolean {
     if (radius > 3) return false;
     const [i, j] = [Math.floor(x / CELL), Math.floor(z / CELL)];
     for (let a = -1; a <= 1; a += 1) for (let b = -1; b <= 1; b += 1) {
@@ -168,9 +169,10 @@ export class ParkedCars {
         const [dx, dz] = [x - car.x, z - car.z];
         if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
         const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
-        const along = Math.max(0, Math.abs(dx * sin + dz * cos) - 2.05);
-        const across = Math.max(0, Math.abs(dx * cos - dz * sin) - 0.9);
-        if (along * along + across * across < radius * radius) return true;
+        const [ahead, side] = [dx * sin + dz * cos, dx * cos - dz * sin];
+        const along = Math.max(0, Math.abs(ahead) - 2.05);
+        const across = Math.max(0, Math.abs(side) - 0.9);
+        if (along * along + across * across < radius * radius && (y === undefined || y < this.ground(car.x, car.z) + shapeTop(car.kind, side, ahead))) return true;
       }
     }
     return false;

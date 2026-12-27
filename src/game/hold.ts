@@ -79,7 +79,7 @@ const CHEST_Y = 0.94;
 const SHOULDER_Y = 1.42;
 /** Desde los ojos: lo que se aparta el arma de su sitio al llevarla en guardia y al mirar por ella. */
 const HIP: Record<Kind, V3> = { pistol: [0.09, -0.05, 0.03], long: [0.06, 0.03, 0], knife: [0.02, 0.16, -0.06], bat: [0.05, 0.08, -0.3], fists: [-0.01, 0.1, -0.12] };
-const SIGHT: Record<Kind, V3> = { pistol: [-0.035, 0.07, 0], long: [-0.085, 0.15, -0.02], knife: [0, 0.2, -0.08], bat: [0.03, 0.14, -0.3], fists: [-0.02, 0.14, -0.14] };
+const SIGHT: Record<Kind, V3> = { pistol: [-0.035, 0.07, 0], long: [-0.085, 0.112, -0.17], knife: [0, 0.2, -0.08], bat: [0.03, 0.14, -0.3], fists: [-0.02, 0.14, -0.14] };
 const smooth = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);

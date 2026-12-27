@@ -11,7 +11,7 @@ import { Materials } from '../render/materials';
 import { localToWorld } from '../world/building';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
-import { Player } from './player';
+import { Player, type CollisionWorld } from './player';
 
 const mats = new Materials();
 const world = new World(mats, PROTOTIPO);
@@ -80,5 +80,60 @@ describe('Movimiento del jugador', () => {
     expect(walk(player, next.x - foot.x, -(next.z - foot.z), 235)).toBeLessThan(0.15);
     expect(player.floor).toBe(1);
     expect(player.position.y).toBeGreaterThanOrEqual(3 + FLOOR_M - 0.05);
+  });
+});
+
+/** Calle llana con una caja de 4 m de largo en z = −1. */
+const crate = (top: number, thick: number): CollisionWorld => ({
+  collide: (x, z, r, _floor, y) => Math.abs(x) < 2 + r && z - r < -1 && z + r > -1 - thick && (y === undefined || y < top),
+  stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 0, groundAt: () => 0,
+});
+const step = (player: Player, on: CollisionWorld, z: number, frames: number, run = false): void => {
+  for (let i = 0; i < frames; i += 1) player.update(1 / 60, { x: 0, z, run }, BASIS, on);
+};
+
+describe('Subirse a las cosas', () => {
+  it('salta encima, anda por arriba y se baja por el borde', () => {
+    for (const top of [0.5, 1, 1.45, 2.1]) {
+      const on = crate(top, 1.8);
+      const player = new Player();
+      player.reset(0, -0.4, 0);
+      step(player, on, 1, 4);
+      expect(player.jump(on)).toBe(true);
+      step(player, on, 0, 120);
+      expect(player.position.y).toBeCloseTo(top, 1);
+      expect(player.position.z).toBeLessThan(-1);
+      step(player, on, 1, 20);
+      expect(player.position.y).toBeCloseTo(top, 1);
+      step(player, on, 1, 120);
+      expect(player.position.z).toBeLessThan(-3);
+      expect(player.position.y + player.jumpHeightNow).toBeCloseTo(0, 2);
+    }
+  });
+
+  it('arriba se puede volver a saltar y cae en el mismo sitio', () => {
+    const on = crate(1, 1.8);
+    const player = new Player();
+    player.reset(0, -0.4, 0);
+    step(player, on, 1, 2);
+    player.jump(on);
+    step(player, on, 0, 120);
+    expect(player.jump(on)).toBe(true);
+    step(player, on, 0, 15);
+    expect(player.position.y + player.jumpHeightNow).toBeGreaterThan(1.5);
+    step(player, on, 0, 60);
+    expect(player.position.y).toBeCloseTo(1, 1);
+    expect(player.jumpHeightNow).toBe(0);
+  });
+
+  it('corriendo salta un banco sin quedarse en él', () => {
+    const on = crate(0.5, 0.5);
+    const player = new Player();
+    player.reset(0, 1.5, 0);
+    step(player, on, 1, 28, true);
+    player.jump(on);
+    step(player, on, 1, 60, true);
+    expect(player.position.z).toBeLessThan(-1.7);
+    expect(player.position.y).toBeCloseTo(0, 2);
   });
 });

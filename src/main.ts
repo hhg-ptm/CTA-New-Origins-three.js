@@ -76,6 +76,7 @@ import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
 import type { Aboard } from './game/buses';
+import { learnShape } from './game/carShape';
 import { BLAST_M, blastHarm, footCollisionWorld, road, Vehicle, NUDGE, type Struck } from './game/vehicle';
 import {
   AMMO_CATALOG,
@@ -740,7 +741,7 @@ let fleet: readonly Vehicle[] = [homeCar];
 const bayGround = (x: number, z: number): number => (world.zone.mall && inMall(world.zone.mall, x, z) ? world.terrain.heightAt(x, z) : world.groundAt(x, z));
 /** Las plazas del jugador y las de los concesionarios se quedan libres. */
 const parked = new ParkedCars([...world.zone.parking, ...(world.zone.mall ? mallBays(world.zone.mall) : [])].filter((b) => ![world.zone.car, ...world.zone.dealers.flatMap((d) => d.deliveries)].some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 4)), bayGround);
-world.parked = (x, z, radius) => parked.touches(x, z, radius);
+world.parked = (x, z, radius, y) => parked.touches(x, z, radius, y);
 scene.add(parked.root);
 function countFleet(): void {
   fleet = [...ownCars.map((o) => o.car), ...traffic.cars.filter((t) => t.out).map((t) => t.car), ...strangers.map((s) => s.car), ...(job ? [job.car] : [])];
@@ -805,6 +806,7 @@ function loadCar(file: string): Promise<void> {
   return loadModel(file).then((model) => {
     for (const kind of CAR_KINDS) if (fileOf(kind) === file) {
       carModels.set(kind, model);
+      learnShape(kind, model);
       parked.model(kind, model).catch((error: unknown) => console.error(`No se pudo aligerar el coche ${file}:`, error));
     }
     for (const car of [homeCar, ...displays]) if (fileOf(car.kind) === file) car.attachModel(model, car.tuning!.paint);
@@ -827,7 +829,7 @@ scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map(
 
 /** El mismo mundo, con las puertas de calle que diga `shut` como obstáculo. */
 function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): CollisionWorld {
-  return { ...base, collide: (x, z, r, floor, y) => base.collide(x, z, r, floor, y) || shut(x, z, r, floor) };
+  return { ...base, collide: (x, z, r, floor, y) => base.collide(x, z, r, floor, y) || shut(x, z, r, floor, y) };
 }
 
 /** Parado estorba a la gente aunque lleve conductor; en marcha, se apartan. */
@@ -1063,6 +1065,7 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
   return best;
 }
 /** Todos los que van dentro de un vehículo. */
+player.taken = (x, z) => npcs.agents.some((a) => a.active && Math.hypot(a.x - x, a.z - z) < 0.55);
 const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
 const seatHead = new THREE.Vector3();
 const seatChest = new THREE.Vector3();
@@ -1503,7 +1506,7 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       impact('hitBody');
       continue;
     }
-    const struckCar = pellet.hitWall ? [...fleet, ...displays].find((car) => car.collides(pellet.endX, pellet.endZ, 0.3)) : undefined;
+    const struckCar = pellet.hitWall ? [...fleet, ...displays].find((car) => car.collides(pellet.endX, pellet.endZ, 0.3, pellet.endY === undefined ? undefined : pellet.endY - 0.15)) : undefined;
     if (struckCar) {
       // Hacia la altura a la que se apuntaba, con la dispersión del disparo.
       const reach = carAt ? Math.hypot(carAt.x - muzzleAt.x, carAt.z - muzzleAt.z) : pellet.distance;
@@ -1566,10 +1569,22 @@ function updateSwing(dt: number): void {
   swing = null;
   if (vehicle.occupied) return;
   const { x, z } = player.position;
-  const target = findMeleeTarget(npcs.agents, x, z, dx, dz, range, player.floor);
+  // En moto se va al aire: el golpe llega igual que a quien está de pie.
+  const riders = new Map<NpcAgent, Bike>();
+  for (const bike of fleet) {
+    const rider = bike instanceof Bike && !bike.fallen && Math.abs(bike.x - x) + Math.abs(bike.z - z) < 6 ? traffic.driverOf(bike) : null;
+    if (rider) riders.set(Object.assign(rider, { x: bike.x, z: bike.z, y: bike.y }), bike as Bike);
+  }
+  const target = findMeleeTarget([...npcs.agents, ...riders.keys()], x, z, dx, dz, range, player.floor);
   if (!target) return;
   const len = Math.hypot(dx, dz) || 1;
-  if (!npcs.damageAgent(target, damage, dx / len, dz / len)) return;
+  const bike = riders.get(target);
+  if (bike) {
+    spill(bike, dx / len, dz / len, Math.max(3, Math.abs(bike.speed)));
+    // Se lo ha hecho el jugador: que se lo tenga en cuenta.
+    target.accident = false;
+  }
+  if (!npcs.damageAgent(target, damage, dx / len, dz / len) && !bike) return;
   sound.play(blade ? 'blade' : 'punch', target, { gain: damage > 30 ? 0.9 : 0.7, rate: damage > 30 ? 0.8 : 1 });
   shotEnd.set(target.x - (dx / len) * 0.18, target.y + 1.25, target.z - (dz / len) * 0.18);
   if (blade || damage > 30) fx.blood(shotEnd, dx / len, dz / len, blade ? 0.6 : 0.2);
@@ -2723,7 +2738,7 @@ function weaponStats(w: WeaponDef): Stat[] {
     share('Alcance', w.range, 18, `${w.range} m`),
     share('Cadencia', 1000 / w.cooldownMs, 9, `${(1000 / w.cooldownMs).toFixed(1).replace('.', ',')}/s`),
   ];
-  if (w.magazine) stats.push(share('Cargador', w.magazine, 25, `${w.magazine}`), share('Precisión', 0.26 - w.spreadRad, 0.26, `±${THREE.MathUtils.radToDeg(w.spreadRad).toFixed(0)}°`));
+  if (w.magazine) stats.push(share('Cargador', w.magazine, 25, `${w.magazine}`), share('Precisión', 0.15 - w.spreadRad, 0.15, `±${THREE.MathUtils.radToDeg(w.spreadRad).toFixed(1).replace('.', ',')}°`));
   return stats;
 }
 
@@ -4384,8 +4399,9 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
   if (bus) bus.parts.roof.visible = ground;
   if (ground) {
     const ridden = vehicle.occupied ? vehicle : myBus;
+    // Al saltar, la mirada sube con los pies.
     from(player.position.y, () => view.update(dt, {
-      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : player.position,
+      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : eyesFoot.copy(player.position).setY(player.position.y + player.jumpHeightNow),
       eyes: player.eyes(eyesAt),
       floor: player.floor,
       indoors: inside,

@@ -85,8 +85,8 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     damage: 34,
     range: 18,
     cooldownMs: 320,
-    spreadRad: 0.055,
-    aimSpreadRad: 0.015,
+    spreadRad: 0.028,
+    aimSpreadRad: 0.006,
     pellets: 1,
     ammoId: 'ammo_9mm',
     magazine: 12,
@@ -105,8 +105,8 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     damage: 15,
     range: 11,
     cooldownMs: 900,
-    spreadRad: 0.24,
-    aimSpreadRad: 0.14,
+    spreadRad: 0.13,
+    aimSpreadRad: 0.08,
     pellets: 7,
     ammoId: 'ammo_shells',
     magazine: 5,
@@ -124,8 +124,8 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     damage: 20,
     range: 15,
     cooldownMs: 110,
-    spreadRad: 0.09,
-    aimSpreadRad: 0.04,
+    spreadRad: 0.042,
+    aimSpreadRad: 0.014,
     pellets: 1,
     ammoId: 'ammo_9mm',
     magazine: 25,
@@ -145,8 +145,8 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     damage: 34,
     range: 18,
     cooldownMs: 320,
-    spreadRad: 0.06,
-    aimSpreadRad: 0.018,
+    spreadRad: 0.032,
+    aimSpreadRad: 0.008,
     pellets: 1,
     ammoId: 'ammo_9mm',
     magazine: 12,
@@ -629,7 +629,8 @@ export function findMeleeTarget(
     const ax = agent.x - px;
     const az = agent.z - pz;
     const dist = Math.hypot(ax, az);
-    if (dist > range + 0.25 || dist >= best) continue;
+    // Entre el asiento y las rodillas, a quien está sentado se le pega desde algo más lejos.
+    if (dist > range + (agent.base === 'sit' || agent.seat ? 0.6 : 0.25) || dist >= best) continue;
     const facing = dist < 0.45 ? 1 : (ax * dx + az * dz) / dist;
     if (facing < coneCos) continue;
     target = agent;

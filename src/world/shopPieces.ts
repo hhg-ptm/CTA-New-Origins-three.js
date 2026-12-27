@@ -71,21 +71,21 @@ function hams(g: THREE.Group, mats: Materials, w: number): void {
   box(g, w, 2, 0.04, 0, 1, -0.17, wood);
   for (const y of [0.5, 0.95]) {
     box(g, w, 0.04, 0.34, 0, y, 0, wood);
-    for (let i = 0; i < Math.floor(w / 0.24); i += 1) lathe(g, mats.solid([0xd9b45e, 0xb07a35, 0xe6cf9a, 0x6d4a2c][(i + Math.round(y * 4)) % 4]!, 0.7), [[0, 0], [0.09, 0], [0.098, 0.04], [0.09, 0.09], [0, 0.09]], -w / 2 + 0.14 + i * 0.24, y + 0.02, 0.02);
+    for (let i = 0; i < Math.floor(w / 0.36); i += 1) lathe(g, mats.solid([0xd9b45e, 0xb07a35, 0xe6cf9a, 0x6d4a2c][(i + Math.round(y * 4)) % 4]!, 0.7), [[0, 0], [0.09, 0], [0.098, 0.04], [0.09, 0.09], [0, 0.09]], -w / 2 + 0.18 + i * 0.36, y + 0.02, 0.02);
   }
   box(g, w, 0.04, 0.04, 0, 1.95, 0.05, iron(mats));
-  for (let i = 0; i < Math.floor(w / 0.27); i += 1) ham(g, mats, -w / 2 + 0.16 + i * 0.27, 1.4, 0.05, i);
+  for (let i = 0; i < Math.floor(w / 0.46); i += 1) ham(g, mats, -w / 2 + 0.24 + i * 0.46, 1.4, 0.05, i);
 }
 
 function bread(g: THREE.Group, mats: Materials, w: number): void {
   const wood = mats.timber(0x9a7443);
   for (const x of [-w / 2 + 0.02, w / 2 - 0.02]) box(g, 0.04, 1.7, 0.42, x, 0.85, 0, wood);
-  for (let row = 0; row < 4; row += 1) {
-    const y = 0.25 + row * 0.42;
+  for (let row = 0; row < 3; row += 1) {
+    const y = 0.3 + row * 0.56;
     box(g, w - 0.06, 0.03, 0.42, 0, y, 0, wood).rotation.x = 0.14;
     const loaf = row % 2 === 0;
-    for (let i = 0; i < Math.floor((w - 0.1) / (loaf ? 0.1 : 0.2)); i += 1) {
-      const x = -w / 2 + 0.12 + i * (loaf ? 0.1 : 0.2);
+    for (let i = 0; i < Math.floor((w - 0.1) / (loaf ? 0.15 : 0.27)); i += 1) {
+      const x = -w / 2 + 0.15 + i * (loaf ? 0.15 : 0.27);
       if (loaf) box(g, 0.07, 0.07, 0.36, x, y + 0.055, 0, mats.solid([0xc88a48, 0xb97a3c][i % 2]!, 0.85)).rotation.x = 0.14;
       else lathe(g, mats.solid([0xc88a48, 0xd9a050, 0xa86a34][i % 3]!, 0.85), [[0, 0], [0.085, 0.01], [0.08, 0.06], [0, 0.09]], x, y + 0.015, 0);
     }
@@ -146,7 +146,8 @@ function wineRack(g: THREE.Group, mats: Materials, w: number): void {
   for (let i = 0; i < cols; i += 1) {
     for (let row = 0; row < 5; row += 1) {
       for (let k = 0; k < 7; k += 1) {
-        if ((i * 5 + row * 3 + k) % 9 === 0) continue;
+        // Celdas a medio llenar y alguna vacía.
+        if (k >= [4, 7, 0, 3, 4][(i * 2 + row * 3) % 5]!) continue;
         const mesh = new THREE.Mesh(base, mats.solid([0x24301f, 0x3a1720, 0x6b5a24][(i + row) % 3]!, 0.25));
         // Apiladas: cuatro abajo y tres encima.
         mesh.position.set(-w / 2 + (i + 0.5) * wide + (k < 4 ? k - 1.5 : k - 5) * 0.087, 0.12 + row * 0.365 + (k < 4 ? 0 : 0.076), 0.02);
@@ -202,16 +203,16 @@ function foldedWall(g: THREE.Group, mats: Materials, w: number): void {
     const x0 = -w / 2 + (bay + 0.5) * wide;
     if (bay % 2) {
       box(g, wide - 0.05, 0.03, 0.03, x0, 1.72, 0, steel(mats));
-      for (let k = 0; k < Math.floor((wide - 0.14) / 0.085); k += 1) box(g, 0.05, 0.85, 0.3, x0 - wide / 2 + 0.11 + k * 0.085, 1.26, 0, mats.cloth(CLOTHS[(Math.floor(k / 2) + bay) % CLOTHS.length]!));
+      for (let k = 0; k < Math.floor((wide - 0.14) / 0.15); k += 1) box(g, 0.05, 0.85, 0.3, x0 - wide / 2 + 0.14 + k * 0.15, 1.26, 0, mats.cloth(CLOTHS[(Math.floor(k / 2) + bay) % CLOTHS.length]!));
       box(g, wide - 0.05, 0.03, 0.34, x0, 0.5, 0, wood);
       for (const s of [-1, 1]) box(g, 0.28, 0.2, 0.26, x0 + s * wide * 0.22, 0.62, 0, mats.timber(0x8a6a45));
       continue;
     }
-    for (let row = 0; row < 5; row += 1) {
-      const y = 0.12 + row * 0.38;
+    for (let row = 0; row < 4; row += 1) {
+      const y = 0.12 + row * 0.48;
       box(g, wide - 0.05, 0.03, 0.34, x0, y, 0, wood);
       const n = Math.floor((wide - 0.1) / 0.36);
-      for (let k = 0; k < n; k += 1) for (let j = 0; j < 2 + ((k + row) % 3); j += 1) box(g, 0.3, 0.05, 0.28, x0 + (k - (n - 1) / 2) * 0.36, y + 0.045 + j * 0.052, 0.01, mats.cloth(CLOTHS[(k * 2 + row + j) % CLOTHS.length]!));
+      for (let k = 0; k < n; k += 1) for (let j = 0; j < 2 + ((k + row) % 2); j += 1) box(g, 0.3, 0.05, 0.28, x0 + (k - (n - 1) / 2) * 0.36, y + 0.045 + j * 0.052, 0.01, mats.cloth(CLOTHS[(k * 2 + row * 3) % CLOTHS.length]!));
     }
   }
 }
@@ -271,7 +272,7 @@ function gunCabinet(g: THREE.Group, mats: Materials, w: number): void {
   for (const s of [-1, 1]) box(g, 0.05, 1.5, 0.38, s * (w / 2 - 0.025), 1.25, 0, wood);
   box(g, w + 0.06, 0.12, 0.44, 0, 2.05, 0, wood);
   box(g, w - 0.1, 0.05, 0.16, 0, 1.62, -0.08, wood);
-  const count = Math.floor((w - 0.2) / 0.26);
+  const count = Math.max(2, Math.floor((w - 0.2) / 0.4));
   const metal = mats.solid(0x4a5058, 0.32, 0.7);
   for (let i = 0; i < count; i += 1) {
     const gun = new THREE.Group();
@@ -297,8 +298,8 @@ function rods(g: THREE.Group, mats: Materials, w: number): void {
   for (const y of [0.18, 1.1]) box(g, w, 0.06, 0.2, 0, y, -0.06, wood);
   for (const s of [-1, 1]) box(g, 0.05, 1.2, 0.24, s * (w / 2 - 0.025), 0.6, -0.06, wood);
   box(g, w, 0.3, 0.36, 0, 0.15, 0.02, mats.solid(0x2e6b7a, 0.6));
-  for (let i = 0; i < Math.floor(w / 0.15); i += 1) {
-    const x = -w / 2 + 0.12 + i * 0.15;
+  for (let i = 0; i < Math.floor(w / 0.27); i += 1) {
+    const x = -w / 2 + 0.16 + i * 0.27;
     const color = mats.solid([0x1f4f7a, 0x2a2c2f, 0xb0402e, 0x3f6b4e][i % 4]!, 0.35);
     lathe(g, color, [[0, 0], [0.014, 0], [0.005, 1.75], [0, 1.75]], x, 0.3, -0.06);
     lathe(g, mats.solid(0xc8a878, 0.9), [[0, 0], [0.018, 0], [0.018, 0.3], [0, 0.3]], x, 0.32, -0.06);

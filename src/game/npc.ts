@@ -296,6 +296,12 @@ export class NpcManager {
     if (!agent.active || !agent.alive || damage <= 0) return false;
     agent.health = Math.max(0, agent.health - damage);
     agent.hit = { dx, dz, force: Math.min(1, damage / 45), count: (agent.hit?.count ?? 0) + 1, ...(part ? { part } : {}) };
+    // El golpe lo levanta de donde estuviera sentado.
+    if (agent.pin && agent.pin.y === undefined && !agent.seat) {
+      agent.pin = undefined;
+      agent.base = undefined;
+      agent.sleeps = false;
+    }
     if (agent.health === 0) agent.alive = false;
     else {
       agent.behavior = 'flee';

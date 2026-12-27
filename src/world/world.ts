@@ -516,7 +516,7 @@ export class World implements CollisionWorld {
   /** Obstáculos que cambian de sitio: los coches del tren. */
   rolling: readonly Solid[] = [];
   /** Coches aparcados de adorno: tampoco son de ningún trozo. */
-  parked: ((x: number, z: number, radius: number) => boolean) | null = null;
+  parked: ((x: number, z: number, radius: number, y?: number) => boolean) | null = null;
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
@@ -524,11 +524,11 @@ export class World implements CollisionWorld {
     for (const b of buildings) if (b.collide(x, z, radius, floor, y)) return true;
     if (floor > 0) return false;
     for (const s of solids) if (deckBlocks(s) && !under(s.top) && (y === undefined || topAt(s, x, z) > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
-    for (const s of this.rolling) if (circleHitsPolygon(x, z, radius, s.poly)) return true;
+    for (const s of this.rolling) if ((y === undefined || s.top > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     // Por la planta de tiendas no se choca con lo aparcado debajo.
     const slab = this.parked === null ? null : this.deckAt(x, z);
     if (slab !== null && slab - this.terrain.heightAt(x, z) > STOREY_M) return false;
-    return this.parked !== null && (y === undefined || y < this.terrain.heightAt(x, z) + 1.45) && this.parked(x, z, radius);
+    return this.parked !== null && this.parked(x, z, radius, y);
   }
 
   /** Luna de un edificio, reja o malla en ese punto: para una bala no es pared. */
