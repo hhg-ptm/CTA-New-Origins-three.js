@@ -13,6 +13,7 @@ import { FACADES, flatTint } from '../flats';
 import { oldTint, pitched } from '../oldtown';
 import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
+import { oldWall, onSummit, SUMMIT_GROUND, SUMMIT_ROCKS, SUMMIT_TREES, summitPatch, underWall, summitWalls } from './caceres-cumbre';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
 import { readRelief } from '../relief';
@@ -97,7 +98,8 @@ const data = source as unknown as Source;
  */
 const heightsOf = ({ nx, nz, relief }: Source['terrain']): Float32Array => Float32Array.from(readRelief(relief, nx, nz), (cm) => cm / 100);
 const { relief: _relief, ...grid } = data.terrain;
-const terrain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
+const plain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
+const terrain: TerrainGrid = { ...plain, patches: [summitPatch(plain)] };
 const relief = new Terrain(terrain);
 const slabs = around(data.decks.flatMap((d) => d.slabs.map((s) => ({ ...s.a, r: 128 }))), 0);
 const underDeck = (x: number, z: number): boolean => slabs({ x, z }, 0) && buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
@@ -198,7 +200,7 @@ const STATUES_AROUND: readonly (MonumentDef & { name?: string; clear?: number })
   { kind: 'minero', x: -745, z: 1994.1, r: 1.3, angle: -0.56, name: 'Monumento al Minero' },
   { kind: 'enfermera', x: -88.7, z: 449.6, r: 1.3, angle: 3.01, name: 'Monumento a la Enfermera' },
   { kind: 'redoble', x: 421.7, z: -585.5, r: 1.5, angle: 0.75, name: 'El Redoble' },
-  { kind: 'brocense', x: 904.7, z: 357.7, r: 1.6, angle: -0.6, name: 'El Brocense' },
+  { kind: 'brocense', x: 906.3, z: 355.4, r: 3, angle: -1.386, name: 'El Brocense' },
   { kind: 'danza', x: -214.6, z: 1024, r: 3.4, angle: 0, name: 'La Danza' },
   { kind: 'manos', x: 815, z: 1421, r: 12.5, name: 'Manos de Maltravieso' },
   { kind: 'santaclara', x: 548.8, z: -178.4, r: 3.6, angle: -0.37, name: 'Cruz de Santa Clara' },
@@ -248,6 +250,11 @@ const monuments: MonumentDef[] = [
   { kind: 'sagrado', x: 2300.7, z: 800.3, r: 2.6, angle: -1.88 },
   { kind: 'humilladero', x: 2274.6, z: 771.6, r: 3.4, angle: 0.04 },
   { kind: 'portada', x: 2274.85, z: 806.6, r: 1, angle: -2.689 },
+  // La escultura blanca de la explanada del Palacio de Congresos.
+  { kind: 'danza', x: -219.5, z: 1026.5, r: 2.2, angle: 0.3 },
+  // La entrada de las cocheras: garita, marquesina de hormigón y la tapia pintada.
+  { kind: 'cochera', x: -240.2, z: 1061.6, r: 9, angle: Math.PI },
+  { kind: 'poniente', x: 2274.85, z: 827.95, r: 1, angle: -0.741 },
   { kind: 'azules', x: 2273.1, z: 801.6, r: 3.6, angle: -2.689 },
 ];
 
@@ -315,11 +322,11 @@ const MONUMENTS_ON_MAP: readonly (readonly [string, Vec2])[] = [
   ['Minas de Aldea Moret', { x: -1291.5, z: 2350 }],
 ];
 
-/** Autobuses que duermen en las cocheras, donde se ven en la foto aérea: junto a la tapia de poniente, al fondo y en el taller. */
-const COACHES: NonNullable<ZoneDef['coaches']> = ([
-  [-256.5, 1092.2, 0.7], [-257.6, 1096.6, 0.7], [-258.1, 1101, 0.7], [-254, 1137.4, 3.04], [-250.4, 1137.1, 3.04], [-246.8, 1136.8, 3.04], [-243.2, 1136.2, 3.04],
-  [-200.4, 1123.4, -2.9], [-196.8, 1122.8, -2.9], [-193.2, 1122.2, -2.9], [-189.6, 1121.6, -2.9], [-219.2, 1113.6, -2.98],
-] as const).map(([x, z, heading]) => ({ x, z, heading }));
+/** Autobuses que duermen en las cocheras: en las plazas del fondo, donde se ven en la foto aérea, y dos en las de levante. */
+const COACHES: NonNullable<ZoneDef['coaches']> = [
+  ...[0, 1, 2, 3, 13, 14, 15, 16, 17].map((i) => ({ x: -253.55 + 3.5 * (i + 0.5), z: 1134.6 - 0.58 * (i + 0.5), heading: -3.064 })),
+  { x: -202, z: 1078.6, heading: 1.62 }, { x: -198.6, z: 1092.6, heading: 1.62 },
+];
 
 const corners = [...cornersOf(walk), ...clubCorners(shops)];
 
@@ -395,7 +402,11 @@ export const CACERES: ZoneDef = {
   terrain,
   steps: compania.steps,
   terraces: compania.terraces,
-  surfaces: data.surfaces.map(({ kind, poly }) => ({ kind, poly: kind === 'asphalt' ? walked(poly).map(mouth) : walked(poly) })),
+  surfaces: (() => {
+    const all = data.surfaces.map(({ kind, poly }): SurfaceDef => ({ kind, poly: kind === 'asphalt' ? walked(poly).map(mouth) : walked(poly) }));
+    const first = all.findIndex((s) => s.kind === 'asphalt');
+    return [...all.slice(0, first), ...SUMMIT_GROUND, ...all.slice(first)];
+  })(),
   islets: data.islets.map((s) => ({ ...s, poly: walked(s.poly) })),
   hatches: data.hatches.map(walked),
   stripes: data.stripes,
@@ -414,13 +425,13 @@ export const CACERES: ZoneDef = {
   blocks,
   arcades: [],
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
-  walls: [...data.walls.filter((w) => ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))), ...compania.walls],
+  walls: [...summitWalls(plain), ...data.walls.filter((w) => !oldWall(w) && ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))), ...compania.walls],
   fences: data.fences ?? [],
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
   benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
-  shrubs: data.shrubs.filter(([, x, z]) => !beforeMall({ x, z }) && !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5) && !onSummit(t) && !underWall(t)).concat(SUMMIT_TREES),
+  shrubs: data.shrubs.filter(([, x, z]) => !beforeMall({ x, z }) && !inTheWay({ x, z }, 0.6) && !underDeck(x, z) && !onSummit({ x, z })).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })).concat(SUMMIT_ROCKS),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },

@@ -12,10 +12,19 @@ const FACULTADES: readonly Row[] = [
   [1781, -1370, 1795, -1358, { look: 'encalado', hip: 'clay' }],
   [1764, -1322, 1778, -1307, { look: 'encalado', hip: 'clay' }],
   [1774, -1500, 1925, -1340, { look: 'encalado' }],
+  // Palacio de Congresos: el brazo de la glorieta lleva las piezas propias; los demás cuerpos, solo el aplacado.
+  [-145, 992, -125, 1012, { look: 'congresos', landmark: 'congresos' }],
+  [-200, 950, -118, 1030, { look: 'auditorio' }],
+  // El Perú: la nave de la esquina, el torreón y el cuerpo bajo.
+  [-545, 225, -520, 243, { look: 'peru', landmark: 'peru' }],
+  [-590, 268, -574, 284, { look: 'torreon', gate: { x: -582.7, z: 283 } }],
+  [-572, 262, -545, 292, { look: 'peru' }],
   // La Montaña: el cuerpo de la portada, el resto del santuario con la casa de ejercicios, y el bar.
-  [2268, 802, 2283, 816, { look: 'santuario' }],
-  [2302, 798, 2325, 822, { look: 'mamposteria' }],
-  [2268, 802, 2342, 896, { look: 'encalado' }],
+  [2268, 802, 2283, 816, { look: 'santuario', hip: 'clay' }],
+  // Las azoteas rojas que hay entre la portada y la iglesia.
+  [2286, 813, 2293, 819, { look: 'encalado' }],
+  [2302, 798, 2325, 822, { look: 'encalado', hip: 'clay' }],
+  [2268, 802, 2342, 896, { look: 'encalado', hip: 'clay' }],
   [2560, -1060, 2650, -960, { look: 'enfermeria', name: 'FACULTAD DE ENFERMERÍA', sign: { x: 2645, z: -1024 }, wide: 14, gate: { x: 2623, z: -1006 } }],
   [2628, -1262, 2690, -1222, { look: 'hospital', name: 'HOSPITAL CLÍNICO VETERINARIO', sign: { x: 2640, z: -1217 }, wide: 16, gate: { x: 2655, z: -1214 } }],
   [2612, -1245, 2765, -1084, { look: 'veterinaria', name: 'FACULTAD DE VETERINARIA', sign: { x: 2733, z: -1143 }, wide: 15, gate: { x: 2726, z: -1141 } }],
@@ -61,14 +70,14 @@ export function facultyOf(poly: readonly Vec2[]): FacultyDef | undefined {
   const c = { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
   const row = FACULTADES.find(([x0, z0, x1, z1]) => c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1);
   if (!row) return publicOf(poly, c);
-  const { look, name, under, sign, wide, gate, tops, hip } = row[4];
+  const { look, name, under, sign, wide, gate, tops, hip, landmark } = row[4];
   const near = (p: Vec2): boolean => poly.some((a, i) => {
     const b = poly[(i + 1) % poly.length]!;
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
     return Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t) < 7;
   });
-  return { look, ...(name && sign && near(sign) ? { name, sign, ...(under ? { under } : {}), ...(wide ? { wide } : {}) } : {}), ...(gate && near(gate) ? { gate } : {}), ...(tops ? { tops } : {}), ...(hip ? { hip } : {}) };
+  return { look, ...(name && sign && near(sign) ? { name, sign, ...(under ? { under } : {}), ...(wide ? { wide } : {}) } : {}), ...(gate && near(gate) ? { gate } : {}), ...(tops ? { tops } : {}), ...(hip ? { hip } : {}), ...(landmark ? { landmark } : {}) };
 }
 
 /** Puertas principales: delante no se deja ningún árbol. */

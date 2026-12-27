@@ -11,14 +11,17 @@ const LONG = 12;
 const WIDE = 2.55;
 
 /** Autobús aparcado en las cocheras: cerrado, a oscuras y fuera de servicio. */
-export function addCoach(parent: THREE.Object3D, mats: Materials, { x, z, heading }: Bay, y: number): void {
+export function addCoach(parent: THREE.Object3D, mats: Materials, { x, z, heading }: Bay, ground: (x: number, z: number) => number): void {
   const parts = createBus(mats);
   parts.show('FS', 'FUERA DE SERVICIO', 0x5b6066);
   const group = new THREE.Group();
   group.add(parts.body, ...parts.wheels);
   mergeStatic(group, mats.paintwork);
-  group.position.set(x, y, z);
-  group.rotation.y = heading;
+  // Apoyado en los dos ejes, por si el suelo tiene caída.
+  const [ux, uz] = [Math.sin(heading) * 3, Math.cos(heading) * 3];
+  const [front, back] = [ground(x + ux, z + uz), ground(x - ux, z - uz)];
+  group.position.set(x, (front + back) / 2, z);
+  group.rotation.set(Math.atan2(back - front, 6), heading, 0, 'YXZ');
   parent.add(group);
 }
 

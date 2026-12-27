@@ -1,4 +1,4 @@
-# Estado — 2026-12-26
+# Estado — 2026-12-27
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -56,6 +56,9 @@ ortográfica) ya no existe.
   En tercera, la cámara se acerca si topa con una pared; conduciendo se queda detrás. La gente y los coches aparecen tras una
   casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
 - A ras de suelo se ve hasta 260 m, y la calima borra lo de lejos: desde la Montaña no se ve la ciudad.
+- Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
+  jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y
+  de El Perú, vestidos en `src/world/landmarks.ts`). `src/core/ride.ts` lleva las fases de subir, bajar y echar a alguien del coche.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es una escena hecha con los gráficos del juego: las letras del mirador de la Montaña y
@@ -129,8 +132,9 @@ ortográfica) ya no existe.
   de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
   (`src/world/reach.ts`) dice hasta dónde se puede ir.
 - La Montaña, en `tools/monte.mjs`: huellas de OpenStreetMap, alturas del modelo de edificios del IGN y aparcamiento y canchos de la foto
-  aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. **Aproximado:** los tejados y la
-  parte de atrás del santuario, y la casa de ejercicios.
+  aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. La cumbre lleva una malla de medio metro
+  (`src/world/zones/caceres-cumbre.ts`, `patches` en `TerrainGrid`): muros, rampa, paseo y peñas, con las cotas del IGN en la carretera y la
+  explanada. **Aproximado:** el alto de las peñas, los tejados y la parte de atrás del santuario, y la casa de ejercicios.
 - El ferial y el Ganadero, en `tools/ferial.mjs`: explanadas, pistas del hípico y linderos de las fincas, calcados de la foto aérea del PNOA con
   unos dos metros de error (el Catastro no divide las fincas del Ganadero). Las naves de la ITV salen de
   OpenStreetMap, porque el Catastro no las trae. Calles sin acera, tapias de bloque, postes de la luz y caballos.

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../core/geom';
-import type { Materials } from './materials';
+import { bakeMetricUv, type Materials } from './materials';
 import { mergeStatic } from './merge';
 import { roundedBox } from './roundedBox';
 
@@ -142,6 +142,8 @@ export function createBus(mats: Materials): BusParts {
   add(roof, roundedBox(1.7, 0.24, 2.6, 2, 0.08), mats.solid(0xd3d0c5, 0.5), 0, 3.14, -2.6);
   add(roof, roundedBox(1.3, 0.16, 1.4, 2, 0.06), mats.solid(0xd3d0c5, 0.5), 0, 3.1, 2.4);
   for (const z of [0.4, -4.9]) add(roof, roundedBox(0.8, 0.06, 0.8, 2, 0.02), grey, 0, 3.08, z);
+  // El grano del techo, en metros: estirado de punta a punta parecía madera.
+  bakeMetricUv(roof);
   mergeStatic(roof, mats.paintwork);
 
   // Luces: van aparte porque cambian.

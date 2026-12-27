@@ -49,10 +49,10 @@ const FINISH: readonly Trim[] = [
     id: 6, kind: 'station', h: 6.6,
     look: { clad: 'plaster', wall: 0xe4dac4, trim: 0x2f5f7a, frame: 0x3a4146, roof: 0x8d8578, board: 0x1c3f63, ink: '#ffffff', font: 'narrow' },
   },
-  // Palacio de Congresos: panel gris claro y butacas granates.
+  // Palacio de Congresos: travertino, cubierta de chapa morada y butacas granates.
   {
     id: 7, kind: 'congress', h: 7.4,
-    look: { clad: 'panel', wall: 0xd5d3cc, trim: 0x7a2630, frame: 0x2a2f33, roof: 0x6b7075, board: 0x2b2f34, ink: '#f1ece0', font: 'serif' },
+    look: { clad: 'panel', wall: 0xf2ebdf, trim: 0x7a2630, frame: 0x2a2f33, roof: 0x635c70, board: 0x2b2f34, ink: '#f1ece0', font: 'serif' },
   },
   // La estación de autobuses: chapa blanca y rótulo verde.
   {

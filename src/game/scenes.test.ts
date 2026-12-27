@@ -62,6 +62,29 @@ describe('sucesos de día y de noche', () => {
     for (const kind of seen) expect(sceneOpen(kind, hour), kind).toBe(true);
   }, 60_000);
 
+  it.each(['pedida', 'ruptura', 'ligue', 'reencuentro'] as SceneKind[])('%s: si se encuentran en la calzada, hablan en la acera', (kind) => {
+    const { crowd, run, p } = town(kind === 'ligue' ? 1 : 21);
+    // Una calle de este a oeste en medio de la plaza.
+    const road = (_x: number, z: number): boolean => z > 14 && z < 20;
+    const strolls = places.strolls.filter((s) => !road(s.x, s.z));
+    crowd.setPlaces({ ...places, strolls, road });
+    let stopped = 0;
+    let begun = false;
+    for (let i = 0; i < 40 && !begun; i += 1) { run(2); begun = crowd.scenes.begin(kind, p); }
+    expect(begun).toBe(true);
+    const [one, two] = crowd.scenes.current!.cast;
+    [one!.self.x, one!.self.z, two!.self.x, two!.self.z] = [-1.5, 17, 1.5, 17];
+    run(90, () => {
+      const s = crowd.scenes.current;
+      if (!s) return true;
+      if (s.step === 'go' || s.step === 'over') return false;
+      stopped += 1;
+      expect(road(one!.self.x, one!.self.z), s.step).toBe(false);
+      return false;
+    });
+    expect(stopped).toBeGreaterThan(30);
+  });
+
   it('en la pelea hay golpes, mirones y uno acaba en el suelo, sin daño real', () => {
     const { crowd, run, p, npcs } = town(22);
     expect(crowd.scenes.begin('pelea', p)).toBe(true);

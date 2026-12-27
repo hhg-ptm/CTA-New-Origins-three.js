@@ -11,7 +11,7 @@ import { edgeFrame } from './flats';
 import { hippedRoof, oldWall, pitched, pitchedRoof } from './oldtown';
 import { hallPolygon } from './halls';
 import { Quads } from './quads';
-import type { Terrain } from './terrain';
+import { finest, type Terrain } from './terrain';
 import type { BlockDef, HallDef, SurfaceKind, ZoneDef } from './zone';
 
 const TONES: Record<SurfaceKind, number> = { slabs: 0xb9ab98, paving: 0xa99f92, setts: 0x77716a, asphalt: 0x4d4d50, mosaic: 0xb59a8a, cobble: 0x8d8272, pavers: 0x86878a, soil: 0x65793f, field: 0x8b8551, sand: 0xb89a6a };
@@ -282,7 +282,12 @@ class Ground {
   private heightOf(i: number, j: number): number {
     const { terrain, cols, rows } = this;
     const [x, z] = [terrain.grid.x0 + Math.min(cols, Math.max(0, i)) * CELL, terrain.grid.z0 + Math.min(rows, Math.max(0, j)) * CELL];
-    return Math.min(terrain.baseHeightAt(x, z), terrain.gridHeightAt(x, z));
+    const y = Math.min(terrain.baseHeightAt(x, z), terrain.gridHeightAt(x, z));
+    if (finest(terrain.grid, x, z) === terrain.grid) return y;
+    // Al pie de un muro de contención, el triángulo grande asomaría: se queda con lo más bajo de alrededor.
+    let low = y;
+    for (let v = -1; v <= 1; v += 0.25) for (let u = -1; u <= 1; u += 0.25) low = Math.min(low, terrain.gridHeightAt(x + u * CELL, z + v * CELL));
+    return low;
   }
 
   private tile(i0: number, j0: number): THREE.Mesh {

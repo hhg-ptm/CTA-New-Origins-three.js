@@ -16,7 +16,7 @@
 | `Shift` | Sprint |
 | Rueda del ratón | Zoom |
 | Botón central (arrastrar) | Girar e inclinar la cámara |
-| `O` | Cambiar a tercera y primera persona — **más adelante**, con el detalle a ras de suelo |
+| `O` | Cambiar de cámara: desde arriba, tercera y primera persona |
 | `Q` | Sacar o guardar el móvil (flechas, `Intro` y `Retroceso` para manejarlo) |
 | `E` | Levantar las manos para entregarse |
 
@@ -47,7 +47,7 @@
 | `Esc` | Menú: controles, opciones y ayuda; cierra la tienda | — |
 | `R`, `T`, `P` | Recargar, adelantar 3 horas, volver al inicio | — |
 | `M`, `F3` | Sonido, contador de rendimiento | — |
-| `O` | Desactivada (`GROUND_VIEWS`) | Detalle a ras de suelo |
+| `O` | Cambiar de cámara, también conduciendo | — |
 
 Todas las teclas se pueden cambiar en el menú (`src/ui/bindings.ts`).
 

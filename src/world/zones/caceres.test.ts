@@ -263,7 +263,8 @@ describe('Cáceres', () => {
 
   // La portada del santuario va pegada a su fachada.
   it('monumentos, corrillos y rondas quedan en la calle', () => {
-    for (const p of [...CACERES.monuments!.filter((m) => m.kind !== 'portada'), ...CACERES.gatherings, ...CACERES.npcs.filter((n) => n.role === 'police').flatMap((n) => n.waypoints)]) {
+    // La portada y el lado de poniente del santuario van pegados a su fachada.
+    for (const p of [...CACERES.monuments!.filter((m) => m.kind !== 'portada' && m.kind !== 'poniente'), ...CACERES.gatherings, ...CACERES.npcs.filter((n) => n.role === 'police').flatMap((n) => n.waypoints)]) {
       expect(inBlock(p.x, p.z), JSON.stringify(p)).toBe(false);
     }
   });

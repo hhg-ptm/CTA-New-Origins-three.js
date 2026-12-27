@@ -3,6 +3,7 @@ import { pointInPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import type { Materials } from '../render/materials';
 import { letteringRatio, reliefLetters } from '../render/lettering';
+import { dressLandmark } from './landmarks';
 import { dressLocal, spansOf } from './locals';
 import { Quads } from './quads';
 import { footing, plinth, type Ground } from './slope';
@@ -64,7 +65,8 @@ export const FACULTY: Record<FacultyDef['look'], FacultyLook> = {
   tecnologico: { wall: 0x7a3b31, low: 'grid', high: 'slats', frame: 0x4a1f22, crown: { color: 0x4a1f22, h: 0.55 }, roof: 0xbfa58c, letters: '#f0e8d8', porch: { color: 0x4a1f22 } },
   institutos: { wall: 0xd7d5ce, low: 'ribbon', high: 'ribbon', frame: 0x46525b, panel: { w: 3.6, h: 1.55 }, roof: 0xe4e3de, solar: true, letters: '#43484d', porch: { color: 0xb5b4ad } },
   // Los de la ciudad. Con fotografía: congresos, múltiples, hacienda, colegio, norba, teatro y bomberos.
-  congresos: { wall: 0xb9774a, low: 'glass', high: 'closed', frame: 0x33383c, panel: { w: 2.4, h: 1.2 }, letters: '#8a4a24', porch: { color: 0xd8d4ca } },
+  congresos: { wall: 0xf2ebdf, low: 'closed', high: 'closed', frame: 0x33383c, panel: { w: 2.6, h: 0.76 }, letters: '#8f8577', porch: { color: 0xd8d4ca } },
+  auditorio: { wall: 0xf2ebdf, low: 'closed', high: 'closed', frame: 0x33383c, panel: { w: 2.6, h: 0.76 }, roof: 0x8895a3, letters: '#8f8577', porch: { color: 0xd8d4ca } },
   multiples: { wall: 0xc3aa9d, low: 'glass', high: 'ribbon', frame: 0xe9e7e2, letters: '#3a3d40', porch: { color: 0xb59c8f } },
   hacienda: { wall: 0xdcc9a4, low: 'piers', high: 'piers', frame: 0x4a4f54, letters: '#2f4a7a', porch: { color: 0xcdb88f } },
   colegio: { wall: 0xe9cfa3, low: 'trio', high: 'trio', frame: 0xf0eee8, blinds: 0xf0ece0, letters: '#4a4540', porch: { color: 0xdcbf8d } },
@@ -77,6 +79,9 @@ export const FACULTY: Record<FacultyDef['look'], FacultyLook> = {
   justicia: { wall: 0xdcd6c8, low: 'glass', high: 'piers', frame: 0x3e454b, panel: { w: 1.8, h: 0.9 }, letters: '#4a4c4f', porch: { color: 0xc8c2b4 } },
   oficial: { wall: 0xdfd6c4, low: 'glass', high: 'ribbon', frame: 0x4c545a, panel: { w: 3, h: 1.5 }, letters: '#44484c', porch: { color: 0xcac2b2 } },
   residencia: { wall: 0xe2c9a6, low: 'trio', high: 'trio', frame: 0xe6e2d8, blinds: 0xe9e3d4, letters: '#5a463a', porch: { color: 0xcdb088 } },
+  // El Perú: aplacado de arenisca y, en el torreón, gres pardo.
+  peru: { wall: 0xdcc6a8, low: 'closed', high: 'closed', frame: 0x2b2f33, panel: { w: 1.5, h: 0.62 }, letters: '#2c3a44', porch: { color: 0x54402f } },
+  torreon: { wall: 0x75543c, low: 'closed', high: 'closed', frame: 0x2b2f33, panel: { w: 0.9, h: 0.6 }, letters: '#e8e4da', porch: { color: 0x54402f } },
   // La Montaña: el cuerpo de la portada lleva las ventanas puestas a mano.
   santuario: { wall: 0xf4f2ec, low: 'closed', high: 'closed', frame: 0x4a3626, letters: '#4a3626', porch: { color: 0xf4f2ec } },
   encalado: { wall: 0xf4f2ec, low: 'small', high: 'small', frame: 0x4a3626, letters: '#4a3626', porch: { color: 0xf4f2ec } },
@@ -353,8 +358,8 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
       for (const [p, q] of clear) if (q - p > 1.6) windows(look.high, p, q, y, top);
     }
     if (look.crown) quads.box(mats.solid(look.crown.color, 0.6, 0.15), -0.06, len + 0.06, roof, def.y1 + 0.35, 0.1, -0.2);
-    else if (!flats.clay) quads.box(wall, 0, len, def.y1, def.y1 + 0.55, 0.03, -0.22);
-    if (!flats.clay) quads.box(mats.solid(0x8d9093, 0.6, 0.3), -0.05, len + 0.05, def.y1 + (look.crown ? 0.35 : 0.55), def.y1 + (look.crown ? 0.41 : 0.61), 0.09, -0.26);
+    else if (!flats.clay && !faculty.hip) quads.box(wall, 0, len, def.y1, def.y1 + 0.55, 0.03, -0.22);
+    if (!flats.clay && !faculty.hip) quads.box(mats.solid(0x8d9093, 0.6, 0.3), -0.05, len + 0.05, def.y1 + (look.crown ? 0.35 : 0.55), def.y1 + (look.crown ? 0.41 : 0.61), 0.09, -0.26);
 
     if (letters && faculty.name) {
       const face = reliefLetters({ text: faculty.name, ...(faculty.under ? { under: faculty.under } : {}), ink: look.letters }, letters.w);
@@ -377,6 +382,7 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
     }
   });
 
+  if (faculty.landmark) dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
   if (!flats.clay) roofOf(quads, mats, def, look, m);
   for (const { kind, x, z, r = 2 } of faculty.hip ? [] : faculty.tops ?? []) {
     if (!pointInPolygon(x, z, def.poly)) continue;

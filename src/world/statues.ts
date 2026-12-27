@@ -360,15 +360,56 @@ const lavandera: Build = (s, mats) => {
   for (let i = 0; i < 4; i += 1) f.ball(bronze, 0.02 + (i % 2) * 0.02, 1.835 + i * 0.03, 0.02, 0.2 - i * 0.015, 0.026, 0.13);
 };
 
-/** El Brocense: gorguera, jubón y calzas acuchilladas, leyendo un libro abierto, sobre dos dados de granito. */
+/** Maceteros de hormigón de la isleta del Brocense: x, z y giro. */
+const TROUGHS = [[-3.6, 3.4, 0.5], [-1.2, 4, 0], [1.4, 4, 0], [3.4, 3.4, -0.9], [-4, -0.6, 1.57], [-3.2, -3.5, 0.3], [-0.8, -4.2, 0], [1.9, -4.2, 0], [4.2, -0.4, 1.57]] as const;
+/** Alcorques de las esquinas; los mismos sitios que en `tools/brocense.mjs`. */
+const PITS = [[-5.1, 3.3], [-5.15, -2.9], [4.57, 2.8], [4.4, -3.9]] as const;
+
+/** El Brocense: gorguera, jubón y calzas acuchilladas, leyendo un libro abierto, sobre un pilar de sillares en su redondel de césped. */
 const brocense: Build = (s, mats) => {
-  const bronze = bronzeOf(mats, 0x4c545a);
-  const granite = mats.surface('granite');
-  s.taper(granite, 2, 2, 1.9, 1.9, 1.05, 0, 0, 0);
-  s.taper(granite, 1.86, 1.86, 1.78, 1.78, 0.85, 0, 1.09, 0);
-  s.box(granite, 2, 0.18, 2, 0, 1.94, 0);
-  plaque(s, mats, 0.95, 0.48, 0, 0.3, 0.985);
-  const f = s.part(0, 2.12, 0, 0, 1.3);
+  const bronze = bronzeOf(mats, 0x363c40);
+  const stone = mats.solid(0xcdc6b4, 0.95);
+  const joint = mats.solid(0x8f8a7c, 1);
+  const kerb = mats.solid(0xb9b4a8, 0.95);
+  const white = mats.solid(0xe4e1d8, 0.9);
+  const concrete = mats.solid(0xbab5a8, 1);
+  const earth = mats.solid(0x4d3d2c, 1);
+  const green = mats.solid(0x5d7a35, 1);
+  const leaf = mats.solid(0x4f6d2f, 1);
+  const lawn = new THREE.CylinderGeometry(2.62, 2.62, 0.5, 40);
+  s.add(lawn, green, 0, -0.12, 0);
+  s.lathe(kerb, [[2.62, -0.3], [2.62, 0.17], [2.8, 0.17], [2.8, -0.3]]);
+  // Basa de dos losas, cinco hiladas de sillar con su llaga y cornisa.
+  s.box(stone, 1.95, 0.36, 1.95, 0, 0.1, 0);
+  s.box(stone, 1.6, 0.16, 1.6, 0, 0.46, 0);
+  for (let i = 0; i < 5; i += 1) {
+    s.box(joint, 1.2, 0.03, 1.2, 0, 0.62 + i * 0.4, 0);
+    s.box(stone, 1.26, 0.37, 1.26, 0, 0.65 + i * 0.4, 0);
+  }
+  s.box(stone, 1.42, 0.1, 1.42, 0, 2.62, 0);
+  s.box(stone, 1.3, 0.12, 1.3, 0, 2.72, 0);
+  plaque(s, mats, 0.7, 0.42, 0, 1.6, 0.645);
+  TROUGHS.forEach(([x, z, turn], i) => {
+    const y = s.floor(x, z);
+    const pot = s.part(x, y, z, turn);
+    pot.taper(concrete, 1.05, 0.36, 1.25, 0.5, 0.46, 0, 0, 0);
+    pot.box(earth, 1.1, 0.02, 0.36, 0, 0.45, 0);
+    for (let k = 0; k < 5; k += 1) pot.ball(leaf, -0.42 + k * 0.21, 0.58 + ((k * 7 + i) % 3) * 0.05, ((k + i) % 2) * 0.12 - 0.06, 0.17, 0.2, 0.17);
+    if (i % 3 === 1) for (let k = 0; k < 4; k += 1) pot.ball(mats.solid(0xc2513a, 0.9), -0.35 + k * 0.23, 0.78, 0.05, 0.05, 0.05, 0.05);
+  });
+  for (const [x, z] of PITS) {
+    const y = s.floor(x, z);
+    s.box(earth, 1.3, 0.1, 1.3, x, y - 0.05, z);
+    for (const side of [-0.72, 0.72]) { s.box(white, 1.6, 0.24, 0.16, x, y - 0.08, z + side); s.box(white, 0.16, 0.24, 1.28, x + side, y - 0.08, z); }
+  }
+  // Farolillo de dos globos, a la entrada.
+  const [px, pz] = [1.2, 3.1];
+  const low = s.floor(px, pz);
+  const iron = mats.solid(0x23272a, 0.6, 0.4);
+  s.limb(iron, [px, low, pz], [px, low + 1.35, pz], 0.05, 0.04);
+  s.limb(iron, [px - 0.3, low + 1.3, pz], [px + 0.3, low + 1.3, pz], 0.025, 0.025);
+  for (const x of [-0.3, 0.3]) s.ball(mats.solid(0xf0ede2, 0.3), px + x, low + 1.48, pz, 0.17, 0.17, 0.17);
+  const f = s.part(0, 2.84, 0, 0, 1.12);
   f.box(bronze, 0.6, 0.04, 0.5, 0, 0, 0);
   leg(f, bronze, [-0.09, 0.85, 0], [-0.11, 0.48, 0.04], [-0.13, 0.04, 0], 0.075, 0.042);
   leg(f, bronze, [0.09, 0.85, 0], [0.11, 0.48, 0.06], [0.13, 0.04, 0.06], 0.075, 0.042);
@@ -1018,7 +1059,7 @@ export type StatueKind = keyof typeof STATUES;
 
 /** Lo que estorba al paso: ancho, fondo y alto. */
 export const STATUE_BULK: Record<StatueKind, readonly [number, number, number]> = {
-  alfonso: [13, 13, 9], indio: [3.6, 3.6, 5], minero: [1.35, 1.35, 3], redoble: [2.3, 1.4, 2.3], enfermera: [1.3, 1.3, 3], lavandera: [1.15, 0.95, 2], brocense: [2, 2, 4], azafata: [1.15, 0.8, 2.4], embarazada: [0.95, 0.95, 2],
+  alfonso: [13, 13, 9], indio: [3.6, 3.6, 5], minero: [1.35, 1.35, 3], redoble: [2.3, 1.4, 2.3], enfermera: [1.3, 1.3, 3], lavandera: [1.15, 0.95, 2], brocense: [1.95, 1.95, 4.9], azafata: [1.15, 0.8, 2.4], embarazada: [0.95, 0.95, 2],
   estatua: [3.7, 4, 5], busto: [1.1, 1.1, 2.4], bustoreja: [2.75, 2.75, 1], chaves: [4.25, 4.25, 1.05], jinete: [2.5, 4.9, 4], sanjorge: [0.75, 1.75, 2.2], genio: [1.5, 1.5, 3], leoncia: [0.65, 0.55, 1.7], nazareno: [1.75, 1.35, 3], alcantara: [1.05, 1, 3.6],
   cruz: [5.4, 5.4, 4], crucero: [3.2, 3.2, 0.9], santaclara: [5, 5, 0.8], ninfas: [5.4, 1.1, 3], danza: [4.4, 1.2, 3], manos: [5.6, 1.6, 3], pensador: [1, 0.8, 2.4], titeres: [2.4, 0.7, 1.6], torsoverde: [0.85, 0.85, 1.8], rulos: [0.8, 0.65, 2.2],
   arbolciguenas: [1.4, 1.4, 3], emblema: [4.8, 1.2, 5],

@@ -8,6 +8,19 @@ export interface TerrainGrid {
   nx: number;
   nz: number;
   heights: Float32Array;
+  /** Recuadros con más detalle; casan con los nudos de la malla y en la orilla dan su misma cota. */
+  patches?: readonly TerrainPatch[];
+}
+
+export interface TerrainPatch extends Omit<TerrainGrid, 'patches'> {
+  x1: number;
+  z1: number;
+}
+
+/** La malla que manda en un punto. */
+export function finest(grid: TerrainGrid, x: number, z: number): TerrainGrid {
+  if (grid.patches) for (const p of grid.patches) if (x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1) return p;
+  return grid;
 }
 
 /** Escalinata: rectángulo girado que baja hacia +Z local, de `yTop` a `yBottom`. */
@@ -93,7 +106,7 @@ export class Terrain {
 
   /** Altura de la malla a secas: la usa la malla visible del terreno. */
   gridHeightAt(x: number, z: number): number {
-    const { x0, z0, cell, nx, nz, heights } = this.grid;
+    const { x0, z0, cell, nx, nz, heights } = finest(this.grid, x, z);
     const u = Math.max(0, Math.min(nx - 1.0001, (x - x0) / cell));
     const v = Math.max(0, Math.min(nz - 1.0001, (z - z0) / cell));
     const i = Math.floor(u);
@@ -113,7 +126,7 @@ export class Terrain {
   drawnHeightAt(x: number, z: number): number {
     const plot = this.plotAt(x, z);
     if (plot !== null) return plot;
-    const { x0, z0, cell, nx, nz, heights } = this.grid;
+    const { x0, z0, cell, nx, nz, heights } = finest(this.grid, x, z);
     const u = Math.max(0, Math.min(nx - 1.0001, (x - x0) / cell));
     const v = Math.max(0, Math.min(nz - 1.0001, (z - z0) / cell));
     const [i, j] = [Math.floor(u), Math.floor(v)];

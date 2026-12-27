@@ -4,7 +4,7 @@ import { LiteCar } from '../render/liteCar';
 import { applyVinyl, noLivery, withLivery, type Livery } from '../render/livery';
 import { mist } from '../render/mist';
 import { apart, from, STOREY_M } from '../core/level';
-import { boardPose, type Pose } from '../core/ride';
+import { boardPlace, boardPose, type Place, type Pose } from '../core/ride';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
 import { bulkOf, CAR_MODELS, type CarBulk, type CarKind, type CarModel } from './carModels';
@@ -448,8 +448,13 @@ export class Vehicle {
   }
 
   /** Postura al subir (`p` de 0 a 1) y, ya dentro, al conducir. */
-  ridePose(p: number, steer = 0, hauled = 0): Pose {
-    return boardPose(p, steer, hauled);
+  ridePose(p: number, steer = 0, hauled = 0, side: 1 | -1 = 1): Pose {
+    return boardPose(p, steer, hauled, side);
+  }
+
+  /** Por dónde va el cuerpo en ese instante. */
+  ridePlace(p: number, hauled = 0): Place {
+    return boardPlace(p, hauled > 0);
   }
 
   /** Más allá de esto, a su centro, no toca a nadie. */
@@ -561,9 +566,12 @@ export class Vehicle {
   private wayOut(world: CollisionWorld, right: boolean): { x: number; z: number } | null {
     const sideX = Math.cos(this.heading) * (right ? -1.7 : 1.7);
     const sideZ = -Math.sin(this.heading) * (right ? -1.7 : 1.7);
+    // Un poco por detrás de la puerta, que abierta ocupa su sitio.
+    const back = this.model.bike ? 0 : 0.36;
+    const [backX, backZ] = [-Math.sin(this.heading) * back, -Math.cos(this.heading) * back];
     const candidates = [
-      { x: this.x + sideX, z: this.z + sideZ },
-      { x: this.x - sideX, z: this.z - sideZ },
+      { x: this.x + sideX + backX, z: this.z + sideZ + backZ },
+      { x: this.x - sideX + backX, z: this.z - sideZ + backZ },
       { x: this.x - Math.sin(this.heading) * 2.7, z: this.z - Math.cos(this.heading) * 2.7 },
       { x: this.x + Math.sin(this.heading) * 2.7, z: this.z + Math.cos(this.heading) * 2.7 },
     ];

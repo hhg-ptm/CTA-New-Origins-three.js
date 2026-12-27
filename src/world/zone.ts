@@ -210,7 +210,7 @@ export interface RailwayDef {
 
 /** Marquesina sobre postes: la de un andén, la de una gasolinera o la que da sombra a un aparcamiento. */
 export interface CanopyDef {
-  kind: 'andén' | 'gasolinera' | 'aparcamiento' | 'galeria';
+  kind: 'andén' | 'gasolinera' | 'aparcamiento' | 'surtidores' | 'galeria';
   high: number;
   poly: readonly Vec2[];
 }
@@ -324,13 +324,15 @@ export interface TotemDef extends Vec2 {
 
 export interface FacultyDef {
   look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos'
-    | 'congresos' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon' | 'encalado' | 'santuario' | 'mamposteria';
+    | 'congresos' | 'auditorio' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon' | 'peru' | 'torreon' | 'encalado' | 'santuario' | 'mamposteria';
   /** Rótulo de letras sobre el muro, junto a `sign`; `wide`, su largo. */
   name?: string;
   /** Segunda línea del rótulo, más pequeña. */
   under?: string;
   sign?: Vec2;
   wide?: number;
+  /** Piezas propias de un edificio que no se parece a otro. */
+  landmark?: 'congresos' | 'peru';
   /** Entrada principal: va en el lado más cercano. */
   gate?: Vec2;
   /** Tejado a cuatro aguas, o en punta si la planta no es un rectángulo. */
@@ -417,7 +419,7 @@ export interface BusNetwork {
   depot?: number;
 }
 
-export type MonumentKind = StatueKind | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'pilar' | 'cristo' | 'sagrado' | 'humilladero' | 'portada' | 'azules' | 'verdes' | 'memorial' | 'barba' | 'martires';
+export type MonumentKind = StatueKind | 'luminosa' | 'cisnes' | 'tritones' | 'templete' | 'floristeria' | 'compania' | 'quiosco' | 'arco' | 'letras' | 'pilar' | 'cristo' | 'sagrado' | 'humilladero' | 'portada' | 'cochera' | 'danza' | 'poniente' | 'azules' | 'verdes' | 'memorial' | 'barba' | 'martires';
 
 /** Pieza única modelada a mano. */
 export interface MonumentDef extends Vec2 {
@@ -451,6 +453,10 @@ export interface WallDef {
   topB: number;
   /** Piedra desnuda, sin enredadera. */
   bare?: boolean;
+  /** Metros de arriba que van encalados, como pretil. */
+  lime?: number;
+  /** Pasamanos de hierro sobre el remate. */
+  rail?: boolean;
 }
 
 export interface NpcSpawn {

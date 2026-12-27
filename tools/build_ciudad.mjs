@@ -21,6 +21,8 @@ import * as PONIENTE from './poniente.mjs';
 import * as BRAZOS from './brazos.mjs';
 import * as CAMPUS from './campus.mjs';
 import * as COCHERAS from './cocheras.mjs';
+import * as BROCENSE from './brocense.mjs';
+import * as EMBLEMAS from './emblemas.mjs';
 import * as LABORAL from './laboral.mjs';
 import * as MONTE from './monte.mjs';
 import * as FERIAL from './ferial.mjs';
@@ -28,7 +30,7 @@ import * as REPASO from './repaso.mjs';
 import { garden } from './jardines.mjs';
 import { wallColor } from './color_fachada.mjs';
 import * as COLORES from './colores.mjs';
-import { enclose, lotKind } from './cercas.mjs';
+import { enclose, lotKind, redraw } from './cercas.mjs';
 import { boundaries, fenceOff } from './lindes.mjs';
 import { finishZebras } from './pasos.mjs';
 import { furnish, offToys, playgrounds, TOYS } from './mobiliario.mjs';
@@ -37,6 +39,7 @@ import { inflateSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { smoothRoads } from './calzada.mjs';
 import { HALL_SITES } from '../src/world/zones/caceres-naves.ts';
 import { TIENDAS } from '../src/world/zones/caceres-tiendas.ts';
 
@@ -325,6 +328,18 @@ let heights = Float64Array.from({ length: nx * nz }, (_, k) => rawHeight({ x: TE
     return (4 * at(i, j) + 2 * (at(i - 1, j) + at(i + 1, j) + at(i, j - 1) + at(i, j + 1)) + at(i - 1, j - 1) + at(i + 1, j - 1) + at(i - 1, j + 1) + at(i + 1, j + 1)) / 16;
   });
 } })();
+(() => {
+  const { x0, x1, z0, z1, blend } = MONTE.SUMMIT;
+  const crisp = new Map();
+  const [i0, i1, j0, j1] = [(x0 - blend - TERRAIN.x0) / TERRAIN.cell, (x1 + blend - TERRAIN.x0) / TERRAIN.cell, (z0 - blend - TERRAIN.z0) / TERRAIN.cell, (z1 + blend - TERRAIN.z0) / TERRAIN.cell].map(Math.round);
+  for (let j = j0; j <= j1; j += 1) for (let i = i0; i <= i1; i += 1) {
+    const p = { x: TERRAIN.x0 + i * TERRAIN.cell, z: TERRAIN.z0 + j * TERRAIN.cell };
+    const t = Math.max(0, 1 - Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)) / blend);
+    const k = t * t * (3 - 2 * t);
+    crisp.set(j * nx + i, heights[j * nx + i] * (1 - k) + (rawHeight(p) - BASE) * k);
+  }
+  for (const [n, h] of crisp) heights[n] = h;
+})();
 /** Cambia la cota de los nudos de un recuadro. */
 const shape = (b, margin, fn) => {
   const [i0, i1] = [Math.max(0, Math.ceil((b.x0 - margin - TERRAIN.x0) / TERRAIN.cell)), Math.min(nx - 1, Math.floor((b.x1 + margin - TERRAIN.x0) / TERRAIN.cell))];
@@ -863,7 +878,7 @@ async function barriosByPhoto() {
   for (let c = 0; c < grey.length; c += 1) {
     if (!around[c] || built[c]) continue;
     const p = { x: TERRAIN.x0 + ((c % w) + 0.5) * CELL, z: TERRAIN.z0 + (Math.floor(c / w) + 0.5) * CELL };
-    if (!isNew(p) || !within(p, TERRAIN)) continue;
+    if (!isNew(p) || !within(p, TERRAIN) || within(p, MONTE.WILD)) continue;
     let [red, green, blue] = [0, 0, 0];
     for (const u of [-0.75, -0.25, 0.25, 0.75]) for (const v of [-0.75, -0.25, 0.25, 0.75]) { const q = photo({ x: p.x + u, z: p.z + v }); red += q[0]; green += q[1]; blue += q[2]; }
     // Hormigón, asfalto y grava son grises; la tierra y el pasto tiran a pardo, y lo verde ya va aparte.
@@ -1306,8 +1321,8 @@ console.log('manzanas abiertas por el patio:', opened.count ?? 0);
 })();
 // Lo que cubre una marquesina no es un edificio: se levanta aparte, y la tienda de al lado va en `SEEN`.
 blocks = blocks.filter((b) => ![...SUR.CANOPIES, ...LATE.CANOPIES].some((c) => inside({ x: c.poly.reduce((n, p) => n + p.x, 0) / c.poly.length, z: c.poly.reduce((n, p) => n + p.z, 0) / c.poly.length }, b.poly)));
-blocks = blocks.filter((b) => !inside(middleOf(b.poly), LABORAL.AREA) && !LATE.NOT_BUILT.some((p) => inside(p, b.poly)) && !CAMPUS.CLEARED.some((c) => b.floors <= c.floors && inside(middleOf(b.poly), c.poly)));
-(() => { for (const { floors, poly } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN]) blocks.push({ parcel: 'foto', floors, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() }); })();
+blocks = blocks.filter((b) => !inside(middleOf(b.poly), LABORAL.AREA) && ![...LATE.NOT_BUILT, ...EMBLEMAS.NOT_BUILT].some((p) => inside(p, b.poly)) && !CAMPUS.CLEARED.some((c) => b.floors <= c.floors && inside(middleOf(b.poly), c.poly)));
+(() => { for (const { poly, ...own } of [...SUR.SEEN, ...LATE.SEEN, ...REPASO.SEEN, ...EMBLEMAS.SEEN]) blocks.push({ parcel: 'foto', ...own, poly: signedArea(poly) > 0 ? poly : [...poly].reverse() }); })();
 (() => {
   // Una pista a ras de suelo que el Catastro da por construida no es una casa; y la que está en una azotea o la piscina cubierta no se dibujan en el suelo.
   const share = (a, b) => { const o = box(a); let [all, hit] = [0, 0]; for (let x = o.x0 + 0.5; x < o.x1; x += 1) for (let z = o.z0 + 0.5; z < o.z1; z += 1) if (inside({ x, z }, a)) { all += 1; if (inside({ x, z }, b)) hit += 1; } return hit / (all || 1); };
@@ -1383,7 +1398,7 @@ const special = [
   { style: 'tower', crown: 'adobe', floors: 1, high: 11, poly: disc(node(777395949), 4.2, 8) },
   { style: 'tower', floors: 1, high: 15, poly: square(node(2408674671), 7, RAMPART) },
 ];
-(() => { for (const w of ways.filter((o) => o.tags.amenity === 'place_of_worship' && o.tags.building && o.id !== 568471701 && closed(o))) {
+(() => { for (const w of ways.filter((o) => o.tags.amenity === 'place_of_worship' && o.tags.building && ![568471701, 312890715].includes(o.id) && closed(o))) {
   if (!w.line.every((p) => within(p, TERRAIN, -4))) continue;
   const poly = outline(w.id);
   const small = /Ermita/.test(w.tags.name ?? '');
@@ -1597,6 +1612,59 @@ blocks = blocks.filter((b) => {
   console.log(`solapes: ${cut} recortados, ${gone} fuera, ${left} sin arreglo`);
   if (process.env.VER) process.exit();
 })();
+/**
+ * Explanadas que son un plano: el que mejor se ajusta a las cotas de `sure`. Llega hasta la tapia, y ahí corta; donde
+ * `open`, se empalma poco a poco.
+ */
+const level = (name, poly, sure, open = () => false) => {
+  const b = box(poly);
+  const c = centroid(poly);
+  const at = [];
+  for (let x = b.x0; x <= b.x1; x += 2) for (let z = b.z0; z <= b.z1; z += 2) if (inside({ x, z }, poly) && toOutline({ x, z }, poly) > 3 && sure({ x, z })) at.push([x - c.x, z - c.z, rawHeight({ x, z }) - BASE]);
+  const mean = at.reduce((n, o) => n + o[2], 0) / at.length;
+  const [mx, mz] = [0, 1].map((k) => at.reduce((n, o) => n + o[k], 0) / at.length);
+  const sum = (f) => at.reduce((n, o) => n + f(o[0] - mx, o[1] - mz, o[2] - mean), 0);
+  const [xx, zz, xz, xh, zh] = [sum((x) => x * x), sum((x, z) => z * z), sum((x, z) => x * z), sum((x, z, h) => x * h), sum((x, z, h) => z * h)];
+  const det = xx * zz - xz * xz;
+  const [gx, gz] = [(xh * zz - zh * xz) / det, (zh * xx - xh * xz) / det];
+  shape(b, 8, (p, h) => {
+    const d = inside(p, poly) ? 0 : toOutline(p, poly);
+    const plane = mean + gx * (p.x - c.x - mx) + gz * (p.z - c.z - mz);
+    if (!open(p)) return d < 1.6 ? plane : h;
+    return d < 7 ? plane + (h - plane) * (d / 7) : h;
+  });
+  console.log(`${name}: ${round(mean)} m, pendiente ${round(Math.hypot(gx, gz) * 100)} %`);
+};
+level('explanada de la Montaña', MONTE.ASPHALT[0], () => true, (p) => p.z > 794 && p.x > 2272);
+// El modelo del IGN reparte dentro del patio el muro del fondo, que sube a la calle de atrás.
+level('patio de las cocheras', COCHERAS.ASPHALT[0], (p) => p.z < 1112 && p.x < -205, (p) => p.z < 1066);
+/**
+ * La calzada, sin jorobas: donde una explanada, una piscina o un cruce de rasantes deja un escalón en el asfalto,
+ * se reparte entre los nudos de la propia calle; la acera la sigue y lo de detrás se queda como está.
+ */
+(() => {
+  const spans = BRIDGES.flatMap((b) => [b.axis, b.line, b.below?.line, ...(b.ramps ?? []).map((o) => o.line), b.path?.line].filter(Boolean)).map((line) => line.map((p) => (Array.isArray(p) ? { x: p[0], z: p[1] } : p)));
+  const spansNear = gridOf(spans, (line) => line, 30);
+  const nearBridge = (p) => spansNear(p).some((line) => line.slice(1).some((q, i) => toSegment(p, line[i], q).d < 30));
+  const lawns = gridOf([...courts, ...pools], (o) => o.poly, 6);
+  const roadNear = gridOf(asphalt, (poly) => poly, 7);
+  // 2, calzada; 1, acera y lo que hay hasta la fachada; 0, no se toca.
+  const part = new Uint8Array(heights.length);
+  const spots = [];
+  for (let n = 0; n < heights.length; n += 1) {
+    const [i, j] = [n % nx, Math.floor(n / nx)];
+    if (i < 1 || j < 1 || i > nx - 2 || j > nz - 2) continue;
+    const p = { x: TERRAIN.x0 + i * TERRAIN.cell, z: TERRAIN.z0 + j * TERRAIN.cell };
+    const near = roadNear(p);
+    if (!near.length) continue;
+    const d = near.reduce((m, poly) => Math.min(m, inside(p, poly) ? 0 : toOutline(p, poly)), 99);
+    if (d > 6.5 || nearBridge(p) || (d > 0 && lawns(p).some((o) => inside(p, o.poly) || toOutline(p, o.poly) < 5.7))) continue;
+    part[n] = d < 2.5 ? 2 : 1;
+    spots.push(n);
+  }
+  const [before, after] = smoothRoads(heights, nx, part);
+  console.log(`jorobas en la calzada: ${before} antes, ${after} ahora`);
+})();
 /** Naves sin viviendas que se vacían para un concesionario o un taller: `x`, `z`, el centro de su fachada; `angle`, hacia dónde mira. */
 const halls = HALL_SITES.map((site) => {
   let best = null;
@@ -1610,7 +1678,7 @@ const halls = HALL_SITES.map((site) => {
   }
   if (!best || best.away > 3) throw new Error(`Sin nave para ${site.name}`);
   const { b, i, p, q } = best;
-  const { use, homes } = uses.get(b.parcel) ?? {};
+  const { use, homes } = b.flat ? { use: 'public', homes: 0 } : uses.get(b.parcel) ?? {};
   if (homes !== 0 || /residential/.test(use)) throw new Error(`En la nave de ${site.name} vive gente`);
   const len = dist(p, q);
   const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
@@ -1629,9 +1697,9 @@ const halls = HALL_SITES.map((site) => {
   else blocks.splice(blocks.indexOf(b), 1);
   const middle = at(s + site.w / 2, back);
   const level = heightAt(at(s + site.w / 2, back - 0.8));
-  // El suelo de dentro, llano y a la altura de la puerta: hay que igualar todos los nudos que tocan la nave.
+  // El suelo de dentro, llano y a la altura de la puerta: hay que igualar los nudos que tocan la nave, menos los de la calle: dentro manda la cota de la nave (`terraces`).
   shape(box(rect), 8, (v, h) => {
-    return inside(v, rect) || toOutline(v, rect) < TERRAIN.cell * 1.42 ? level : h;
+    return (inside(v, rect) || toOutline(v, rect) < TERRAIN.cell * 1.42) && !onRoad(v, 1) ? level : h;
   });
   blocks.push({ parcel: 'nave', style: 'hall', floors: 2, poly: signedArea(rect) > 0 ? rect : rect.reverse() });
   /** Punto de la calle, a `u` metros del centro de la fachada y `v` por delante. */
@@ -1768,7 +1836,7 @@ const stallMarks = [];
       const c = { x: a.x + ux * s, z: a.z + uz * s };
       const corners = [[-1, -1], [-1, 1], [1, 1], [1, -1]].map(([i, j]) => ({ x: c.x + ux * i * WIDE * 0.5 + dx * j * DEEP * 0.5, z: c.z + uz * i * WIDE * 0.5 + dz * j * DEEP * 0.5 }));
       const feel = corners.map((p) => ({ x: c.x + (p.x - c.x) * 0.86, z: c.z + (p.z - c.z) * 0.86 }));
-      if ([...feel, c].some((p) => builtAt(p) || !within(p, TERRAIN, -6)) || near(c).some((o) => Math.abs((o.x - c.x) * ux + (o.z - c.z) * uz) < WIDE - 0.2 && Math.abs((o.x - c.x) * dx + (o.z - c.z) * dz) < DEEP - 0.4) || !check(c, feel)) { before = false; continue; }
+      if ([...feel, c].some((p) => builtAt(p) || !within(p, TERRAIN, -6)) || feel.some((p) => inside(p, BROCENSE.ISLAND)) || near(c).some((o) => Math.abs((o.x - c.x) * ux + (o.z - c.z) * uz) < WIDE - 0.2 && Math.abs((o.x - c.x) * dx + (o.z - c.z) * dz) < DEEP - 0.4) || !check(c, feel)) { before = false; continue; }
       const bay = { x: c.x, z: c.z, heading: Math.round(into * 1e4) / 1e4 };
       taken.set(cell(c), [...(taken.get(cell(c)) ?? []), bay]);
       stalls.push({ ...pack(bay), heading: bay.heading });
@@ -1810,6 +1878,7 @@ const stallMarks = [];
       if (len < 5) continue;
       const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
       const lot = lots.find((poly) => inside(mid, poly));
+      if (inside(mid, MONTE.ASPHALT[0])) continue;
       for (const side of [1, -1]) {
         const [ox, oz] = [((b.z - a.z) / len) * side, (-(b.x - a.x) / len) * side];
         const off = 3 + DEEP / 2;
@@ -1818,6 +1887,9 @@ const stallMarks = [];
       }
     }
   }
+  paint('slabs', BROCENSE.ISLAND);
+  for (const poly of EMBLEMAS.BEDS) paint('field', poly);
+  for (const o of MONTE.BAYS) stalls.push({ ...pack(o), heading: o.heading });
   console.log('plazas en batería:', stalls.length);
 })();
 asphaltNear = gridOf(asphalt, (poly) => poly, 2);
@@ -3928,6 +4000,8 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
   for (const [x, z] of CALCO.TREES) trees.push({ id: 100000 + trees.length + 5000, kind: 'plane', ...pack({ x, z }), size: 1 });
   for (const t of trees) if (REPASO.ARENA.some((poly) => inside(t, poly))) t.kind = 'cypress';
   for (let i = trees.length - 1; i >= 0; i -= 1) if (inside(trees[i], REPASO.GRAVA[0])) trees.splice(i, 1); else if (inside(trees[i], REPASO.GRAVA[1])) trees[i].kind = 'plum';
+  trees.splice(0, trees.length, ...trees.filter((t) => !inside(t, BROCENSE.ISLAND)));
+  for (const p of BROCENSE.PLANES) trees.push({ id: 100000 + trees.length + 5000, kind: 'plane', ...p, size: 0.85 });
   for (const [x, z] of REPASO.PALMERAS) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack({ x, z }), size: 1 });
   for (const [x, z] of REPASO.CIPRESES) if (trees.every((t) => dist(t, { x, z }) > 1.5)) trees.push({ id: 100000 + trees.length + 5000, kind: 'cypress', ...pack({ x, z }), size: 0.8 });
   for (const d of DRAWN) for (const p of fromOrtho(50, -150, d.palms)) trees.push({ id: 100000 + trees.length + 5000, kind: 'palm', ...pack(p), size: 1 });
@@ -3995,12 +4069,13 @@ function readPng(buf) {
     const share = seen ? clay / seen : 0;
     // 1, teja vieja; 2, corriente; 3, nueva.
     const old = seen ? (clay + worn) / seen : 0;
-    if (b.style || (share > 0.2 && b.floors < 9) || (old > 0.5 && b.floors < 6)) b.clay = share < 0.12 ? 1 : share < 0.5 ? 2 : 3;
+    if (b.style || (!b.flat && share > 0.2 && b.floors < 9) || (!b.flat && old > 0.5 && b.floors < 6)) b.clay = share < 0.12 ? 1 : share < 0.5 ? 2 : 3;
     if (!b.style && b.clay) tiled += 1;
     if (!b.style && !b.clay && seen > 8) {
       const own = [reds, greensOf, blues].map((list) => list.sort((p, q) => p - q)[list.length >> 1]);
       const off = (c) => c.reduce((n, v, k) => n + (v - own[k]) ** 2, 0);
-      b.top = FLAT.reduce((best, c, k) => (off(c) < off(FLAT[best]) ? k : best), 0);
+      // El taller de los autobuses, de chapa gris.
+      b.top = inside(centroid(b.poly), COCHERAS.ASPHALT[0]) ? 3 : FLAT.reduce((best, c, k) => (off(c) < off(FLAT[best]) ? k : best), 0);
       used[b.top] += 1;
     }
   }
@@ -4076,7 +4151,7 @@ const fences = await (async () => {
     barred: (p) => barred(p) || builtAt(p) > 0 || wallNear(p, 0.3),
     lotAt: (p) => kinds.get(lotNear(p).find((ring) => inside(p, ring))),
   }));
-  return done;
+  return redraw(done, { inside, toSegment, onRoad });
 })();
 fences.push(...FERIAL.ranchWalls({ roads, dist, onRoad, builtAt, wallNear, within: (p) => within(p, TERRAIN, -3), seen: FERIAL.CORNERS }));
 (() => { for (const [kind, run] of [

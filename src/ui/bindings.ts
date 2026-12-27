@@ -5,7 +5,7 @@ export type Action =
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
   | 'phone' | 'map' | 'view' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
 
-export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Juego';
+export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Cámara' | 'Juego';
 
 export interface ActionInfo {
   id: Action;
@@ -38,7 +38,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'holster', label: 'Guardar el arma', group: 'Armas', code: 'Digit0' },
   { id: 'phone', label: 'Sacar o guardar el móvil', group: 'Juego', code: 'KeyQ' },
   { id: 'map', label: 'Abrir el mapa', group: 'Juego', code: 'KeyM' },
-  { id: 'view', label: 'Cambiar de cámara', group: 'Juego', code: 'KeyO' },
+  { id: 'view', label: 'Cambiar de cámara: desde arriba, tercera o primera persona', group: 'Cámara', code: 'KeyO' },
   { id: 'sound', label: 'Quitar o poner el sonido', group: 'Juego', code: 'KeyN' },
   { id: 'debug', label: 'Contador de rendimiento', group: 'Juego', code: 'F3' },
   { id: 'later', label: 'Adelantar 3 horas', group: 'Juego', code: 'KeyT' },

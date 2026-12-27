@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mountPose, type Pose } from '../core/ride';
+import { mountPlace, mountPose, type Place, type Pose } from '../core/ride';
 import type { CollisionWorld } from '../player/player';
 import { CAR_MODELS, isBike, type BikeKind, type CarKind } from './carModels';
 import { Vehicle, type Struck, type VehicleInput } from './vehicle';
@@ -46,6 +46,10 @@ export class Bike extends Vehicle {
     super.attachModel(...args);
     this.stand = this.body.getObjectByName('Stand') ?? null;
     this.prop(0, true);
+  }
+
+  override ridePlace(p: number): Place {
+    return mountPlace(p);
   }
 
   override ridePose(p: number, steer = 0, hauled = 0): Pose {

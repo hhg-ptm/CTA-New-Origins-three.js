@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Vehicle } from './vehicle';
-import { BOARD_S, boardPlace } from '../core/ride';
+import { BOARD_S, HAUL_FROM, HAUL_S, PUSH } from '../core/ride';
 import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
@@ -273,6 +273,7 @@ export class NpcView {
     visual.headTurn = approach(visual.headTurn, turn, 7, dt);
     const head = visual.bones.get('HeadPivot');
     if (head && Math.abs(visual.headTurn) > 0.01) head.node.quaternion.premultiply(TURN.setFromAxisAngle(UP, visual.headTurn));
+    visual.carried?.upright();
   }
 
   /** Con algo en la mano, los dedos se cierran sobre ello. */
@@ -553,13 +554,13 @@ export class NpcView {
   /** Entrando o saliendo del coche; `false` cuando ha terminado. */
   private climb(visual: NpcVisual, hauled: number, dt: number): boolean {
     const r = visual.ride!;
-    r.p += (r.way * dt) / BOARD_S;
-    if (r.p >= 1 || r.p <= 0) {
+    r.p += (r.way * dt) / (hauled ? HAUL_S / HAUL_FROM : BOARD_S);
+    if ((r.p >= 1 && r.way > 0) || r.p <= 0) {
       visual.rideYaw = r.yaw;
       visual.ride = undefined;
       return false;
     }
-    const { across, sink, turn } = boardPlace(r.p);
+    const { across, sink, turn } = r.car.ridePlace(r.p, hauled);
     visual.rideYaw = r.yaw;
     visual.healthBar.visible = false;
     r.car.root.updateWorldMatrix(true, false);
@@ -571,7 +572,7 @@ export class NpcView {
       visual.body.position.set(0, 0, 0);
     }
     if (r.car.model.bike) this.helm(visual, r.p > 0.3);
-    const pose = r.car.ridePose(r.p, 0, hauled);
+    const pose = r.car.ridePose(r.p, 0, hauled, r.car.sideOf(r.x, r.z) === 'right' ? -1 : 1);
     for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
     return true;
   }
@@ -823,7 +824,7 @@ export class NpcView {
         visual.root.rotation.set(0, Math.atan2(front.x, front.z), 0);
         Object.assign(visual, { move: 0, run: 0, speed: 0 });
         const car = agent.leaving ? agent.from : undefined;
-        if (car) visual.ride = { way: -1, p: 1, car: car.car, mate: car.mate, x: agent.x, y: agent.y, z: agent.z, yaw: Math.atan2(agent.x - car.car.x, agent.z - car.car.z) };
+        if (car) visual.ride = { way: -1, p: agent.hauled ? HAUL_FROM : 1 + PUSH, car: car.car, mate: car.mate, x: agent.x, y: agent.y, z: agent.z, yaw: Math.atan2(agent.x - car.car.x, agent.z - car.car.z) };
         agent.from = undefined;
         visual.lastX = agent.x;
         visual.lastZ = agent.z;
