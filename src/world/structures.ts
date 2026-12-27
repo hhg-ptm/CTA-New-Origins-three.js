@@ -706,6 +706,8 @@ export function gatheringSolids(at: GatheringDef, y: number): Solid[] {
   for (let i = 0; i < 4; i += 1) {
     const p = rotate(0, CHAIR_M, at.angle + (i * Math.PI) / 2);
     out.push({ poly: rectPolygon(at.x + p.x, at.z + p.z, 0.36, 0.36, at.angle), top: y + 0.47 });
+    const back = rotate(0, CHAIR_M + 0.21, at.angle + (i * Math.PI) / 2);
+    out.push({ poly: rectPolygon(at.x + back.x, at.z + back.z, 0.42, 0.06, at.angle + (i * Math.PI) / 2), top: y + 0.9, airy: true });
   }
   return out;
 }
@@ -717,6 +719,14 @@ export function propColliders(
 ): Solid[] {
   return [
     ...lamps.flatMap((p) => lampSolids(p, terrain.heightAt(p.x, p.z))),
-    ...benches.map((p) => ({ poly: rectPolygon(p.x, p.z, 1.8, 0.5, p.angle), top: terrain.heightAt(p.x, p.z) + 0.5 })),
+    ...benches.flatMap((p) => {
+      const y = terrain.heightAt(p.x, p.z);
+      const part = (x: number, z: number, w: number, d: number, top: number, airy?: true): Solid => {
+        const at = rotate(x, z, p.angle);
+        return { poly: rectPolygon(p.x + at.x, p.z + at.z, w, d, p.angle), top: y + top, ...(airy ? { airy } : {}) };
+      };
+      // Asiento, respaldo y reposabrazos; por entre las tablas se ve y se dispara.
+      return [part(0, 0, 1.8, 0.5, 0.46), part(0, -0.295, 1.8, 0.14, 0.92, true), ...[-0.72, 0.72].map((x) => part(x, 0, 0.05, 0.4, 0.78, true))];
+    }),
   ];
 }

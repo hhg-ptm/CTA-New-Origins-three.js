@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
-import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
+import { approach, bodyPose, footfalls, gaitStep, type BoneName, legTo } from '../core/gait';
 import { gesturePose, type Gesture } from '../core/gesture';
 import { type boardPose, handlePose, haulPose } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
-import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, climbPose, mountAhead, mountPose, supportAt, PERCH_STEP, VAULT_TOP, type Vault } from '../core/leap';
+import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, climbPose, mountAhead, mountPose, supportAt, PERCH_STEP, SLIM, VAULT_TOP, type Vault } from '../core/leap';
 import { attachArms, curlHands, Hold } from '../game/hold';
 import { crownOf, fitSeat, type Fit } from '../game/seating';
 import type { WeaponHold } from '../game/weaponView';
@@ -115,6 +115,14 @@ export class Player {
   private jumpHeight = 0;
   /** Está de pie encima de algo que no es el suelo. */
   private perched = false;
+  /** Suelo de cada pie estando encima de algo, y lo ya preguntado. */
+  private perchFooting: Footing | null = null;
+  private readonly treads = new Map<number, number>();
+  private treadsFor = { y: 0, until: 0 };
+  /** Pie apoyado en un banco o un murete que tiene delante, parado: a qué distancia, a qué alto y cuánto (0..1). */
+  private readonly prop = { ahead: 0.4, rise: 0.4, weight: 0, wait: 0, found: false };
+  /** ¿Hay alguien sentado ahí? */
+  taken?: (x: number, z: number) => boolean;
   private jumpV = 0;
   /** Salto de una valla en marcha: lo que lleva hecho, de 0 a 1. */
   private vaulting: (Vault & { t: number; yaw: number; pace: number }) | null = null;
@@ -887,7 +895,9 @@ export class Player {
     const drop = feet - under;
     const falling = this.jumpHeight > 0 || this.jumpV !== 0;
     this.position.y = under;
+    const was = this.perched;
     this.perched = under > ground + 0.05;
+    if (was && !this.perched) this.unwedge(world);
     if (!falling && drop < 0.14) {
       // Pegado a la chapa, que sube y baja: los pies la siguen sin saltos.
       this.position.y = drop < 0 ? Math.min(under, feet + 5 * dt) : under;
@@ -908,16 +918,17 @@ export class Player {
   /** Quieto con medio pie fuera, se mete hacia el centro de lo que pisa. */
   private center(world: CollisionWorld, feet: number, dt: number): void {
     const { x, z } = this.position;
-    if (world.collide(x, z, 0.06, this.floor, feet - 0.06)) return;
     let [dx, dz] = [0, 0];
     for (let i = 0; i < 8; i += 1) {
       const [c, s] = [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)];
-      if (world.collide(x + c * 0.18, z + s * 0.18, 0.08, this.floor, feet - 0.06)) [dx, dz] = [dx + c, dz + s];
+      const [px, pz] = [x + c * 0.18, z + s * 0.18];
+      if (world.collide(px, pz, 0.05, this.floor, feet - 0.1) && !world.collide(px, pz, 0.05, this.floor, feet + PERCH_STEP)) [dx, dz] = [dx + c, dz + s];
     }
     const len = Math.hypot(dx, dz);
     if (len < 0.1) return;
     const [nx, nz] = [x + (dx / len) * 0.9 * dt, z + (dz / len) * 0.9 * dt];
-    if (!world.collide(nx, nz, PLAYER.radius, this.floor, feet + PERCH_STEP)) this.position.set(nx, this.position.y, nz);
+    if (!this.stopped(world, nx, this.position.z, feet + PERCH_STEP)) this.position.x = nx;
+    if (!this.stopped(world, this.position.x, nz, feet + PERCH_STEP)) this.position.z = nz;
   }
 
   /** Lo que se suma a la zancada: el aire, la caída, el arrancón y el frenazo. */
@@ -954,6 +965,94 @@ export class Player {
     }
   }
 
+  /** En alto, las piernas se arriman más a lo bajo que el cuerpo a una pared. */
+  private stopped(world: CollisionWorld, x: number, z: number, reach: number | undefined): boolean {
+    if (!this.perched || reach === undefined) return world.collide(x, z, PLAYER.radius, this.floor, reach);
+    return world.collide(x, z, SLIM, this.floor, reach) || world.collide(x, z, PLAYER.radius, this.floor, reach + 0.8);
+  }
+
+  /** Recién caído al lado de algo, se aparta lo justo para no quedar encajado. */
+  private unwedge(world: CollisionWorld): void {
+    const { x, z } = this.position;
+    if (!world.collide(x, z, PLAYER.radius, this.floor)) return;
+    for (let far = 0.04; far <= 0.4; far += 0.04) {
+      for (let i = 0; i < 12; i += 1) {
+        const [nx, nz] = [x + Math.cos((i * Math.PI) / 6) * far, z + Math.sin((i * Math.PI) / 6) * far];
+        if (world.collide(nx, nz, PLAYER.radius, this.floor)) continue;
+        this.position.x = nx;
+        this.position.z = nz;
+        return;
+      }
+    }
+  }
+
+  /** Encima de un banco, un coche o un muro, cada pie en lo suyo y nunca dentro de un respaldo. */
+  private perchedFooting(world: CollisionWorld, dt: number): Footing | null {
+    if (!this.perched || this.jumpHeight > 0) {
+      this.perchFooting?.reset();
+      return null;
+    }
+    const { x, y, z } = this.position;
+    if (Math.abs(this.treadsFor.y - y) > 0.02 || this.time > this.treadsFor.until || this.treads.size > 2000) {
+      this.treads.clear();
+      this.treadsFor = { y, until: this.time + 0.25 };
+    }
+    this.perchFooting ??= new Footing((px, pz) => {
+      const [i, j] = [Math.round(px * 40), Math.round(pz * 40)];
+      const key = i * 1048576 + j;
+      let h = this.treads.get(key);
+      if (h === undefined) {
+        h = supportAt(this.perchWorld!, i / 40, j / 40, 0.03, this.floor, this.position.y - 0.35, this.position.y);
+        this.treads.set(key, h);
+      }
+      return h;
+    });
+    this.perchWorld = world;
+    const way = this.yaw + this.stride;
+    return this.perchFooting.place(x, y, z, -Math.sin(way), -Math.cos(way), dt, false);
+  }
+
+  private perchWorld: CollisionWorld | null = null;
+
+  /** Parado ante un banco, un bordillo alto o un murete, sube un pie y descansa en él con la rodilla doblada. */
+  private propFoot(world: CollisionWorld, idle: boolean, dt: number): void {
+    const p = this.prop;
+    if (!idle) p.wait = 0;
+    const before = p.wait;
+    p.wait += idle ? dt : 0;
+    if (!idle) p.found = false;
+    else if (before < 0.7 && p.wait >= 0.7) p.found = this.findProp(world);
+    p.weight = approach(p.weight, p.found ? 1 : 0, p.found ? 5 : 11, dt);
+    if (p.weight < 0.02) return;
+    const k = p.weight;
+    // Sube el pie antes de adelantarlo, y al bajarlo al revés.
+    const leg = legTo(p.ahead * THREE.MathUtils.smoothstep(k, 0.3, 1), p.rise * THREE.MathUtils.smoothstep(k, 0, 0.7));
+    const blend = THREE.MathUtils.smoothstep(k, 0, 0.15);
+    for (const [bone, x] of [['LegRight', leg.hip], ['KneeRight', leg.knee], ['FootRight', leg.foot]] as const) {
+      const node = this.rig[bone];
+      if (!node) continue;
+      const from = node.quaternion.clone();
+      this.poseRig(bone, x);
+      node.quaternion.slerpQuaternions(from, node.quaternion.clone(), blend);
+    }
+  }
+
+  private findProp(world: CollisionWorld): boolean {
+    const { x, y, z } = this.position;
+    const [fx, fz] = [-Math.sin(this.yaw), -Math.cos(this.yaw)];
+    const at = (d: number): [number, number] => [x + fx * d - fz * 0.1, z + fz * d + fx * 0.1];
+    for (let edge = 0.2; edge < 0.44; edge += 0.03) {
+      if (!world.collide(...at(edge), 0.02, this.floor, y + 0.16)) continue;
+      const tops = [0.05, 0.13, 0.24].map((d) => supportAt(world, ...at(edge + d), 0.05, this.floor, y, y + 0.28));
+      const rise = Math.max(...tops) - y;
+      if (rise < 0.16 || tops.some((t) => t < y + rise - 0.04) || this.taken?.(...at(edge + 0.1))) return false;
+      this.prop.ahead = edge + 0.1;
+      this.prop.rise = rise;
+      return true;
+    }
+    return false;
+  }
+
   private onSteps(world: CollisionWorld): boolean {
     return world.stepsAt?.(this.position.x, this.position.z) || this.rampAt(world) !== null;
   }
@@ -979,7 +1078,7 @@ export class Player {
       if (Math.abs(stride) > 1.82) stride = angle(stride + Math.PI);
     }
     this.stride = approach(this.stride, stride, 12, dt);
-    const pose = bodyPose(this.phase, speed, run, move, this.time, this.stairFooting(world, dt), this.workAt || this.hasWeapon ? 0 : 1 - this.rhythm);
+    const pose = bodyPose(this.phase, speed, run, move, this.time, this.perchedFooting(world, dt) ?? this.stairFooting(world, dt), this.workAt || this.hasWeapon ? 0 : 1 - this.rhythm);
     // Se inclina hacia dentro de la curva, más cuanto más corre.
     const turn = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0;
     this.lastYaw = this.yaw;
@@ -1134,9 +1233,9 @@ export class Player {
       const pz = this.position.z;
       const nx = px + this.velocity.x * frameDt;
       const nz = pz + this.velocity.y * frameDt;
-      if (!world.collide(nx, pz, PLAYER.radius, this.floor, reach)) this.position.x = nx;
+      if (!this.stopped(world, nx, pz, reach)) this.position.x = nx;
       else this.velocity.x = 0;
-      if (!world.collide(this.position.x, nz, PLAYER.radius, this.floor, reach)) this.position.z = nz;
+      if (!this.stopped(world, this.position.x, nz, reach)) this.position.z = nz;
       else this.velocity.y = 0;
 
       // La escalera es una rampa: si el escalón que pisarías está demasiado
@@ -1177,8 +1276,9 @@ export class Player {
       ? Math.atan2(-this.workAt.dx, -this.workAt.dz)
       : facingAim
       ? Math.atan2(-this.aimDirX, -this.aimDirZ)
-      : moving
-        ? Math.atan2(-this.velocity.x, -this.velocity.y)
+      // Parado contra algo sigue mirando hacia donde empuja.
+      : moving && (this.push || this.velocity.lengthSq() > 0.01)
+        ? this.velocity.lengthSq() > 0.01 ? Math.atan2(-this.velocity.x, -this.velocity.y) : Math.atan2(-this.push![0], -this.push![1])
         : this.heed ? Math.atan2(-this.heed.dx, -this.heed.dz) : null;
     if (targetYaw !== null) {
       let delta = targetYaw - this.yaw;
@@ -1245,6 +1345,7 @@ export class Player {
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();
     else if (this.hauling) for (const [bone, turn] of Object.entries(gesturePose('haul', this.time).bones)) if (turn) this.poseRig(bone as keyof typeof this.rig, ...turn);
+    this.propFoot(world, !moving && !this.perched && !this.aloft && this.jumpHeight === 0 && !this.dancing && !this.aiming && !this.hauling && !this.workAt && !this.fidget && this.rhythm < 0.05 && this.attackTime <= 0, frameDt);
     if (!this.hasWeapon) this.poseHandset(frameDt);
     const chest = this.rig.TorsoPivot;
     if (chest) {

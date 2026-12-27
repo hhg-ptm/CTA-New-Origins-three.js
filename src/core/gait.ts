@@ -190,6 +190,9 @@ function solve(foot: Foot, hipY: number): LegPose {
   return { hip, knee: -bend, foot: foot.pitch - (hip - bend) };
 }
 
+/** Pierna con el pie plano `x` metros por delante de la cadera y `y` por encima del suelo del cuerpo. */
+export const legTo = (x: number, y: number): LegPose => solve({ x, y: Math.min(y + ANKLE_M, HIP_M - TUCK_M), pitch: 0 }, HIP_M);
+
 /** Lo que sube el pie por encima de la pendiente para no rozar los cantos. */
 const CLEAR_M = 0.19;
 /** Lo más cerca que llega el tobillo de la cadera; en el aire, algo menos. */
@@ -265,7 +268,9 @@ function legsOnStairs(phase: number, speed: number, run: number, move: number, f
   const left = foot(-1, cycleAt(phase));
   const right = foot(1, cycleAt(phase + Math.PI));
   let hip = mix(HIP_M, mix(walkHip(walking, phase), runHip(phase), run), move) + (left.level + right.level) / 2;
-  for (const { x, y, air } of [left, right]) hip = softMin(hip, y + Math.sqrt(Math.max(0.05, REACH * REACH - x * x)) + air * 0.3, 0.14);
+  // Quieto con los dos pies a la misma altura no hace falta flexionar.
+  const give = 0.14 * Math.max(0.05, move, clamp01(Math.abs(left.level - right.level) / 0.1));
+  for (const { x, y, air } of [left, right]) hip = softMin(hip, y + Math.sqrt(Math.max(0.05, REACH * REACH - x * x)) + air * 0.3, give);
   hip = footing.settle(hip);
   for (const side of [left, right]) side.y = Math.min(side.y, hip - TUCK_M - 0.12 * side.air);
   return { left: solve(left, hip), right: solve(right, hip), drop: HIP_M - hip };

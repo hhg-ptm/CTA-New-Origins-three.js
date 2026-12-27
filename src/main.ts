@@ -1065,6 +1065,7 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
   return best;
 }
 /** Todos los que van dentro de un vehículo. */
+player.taken = (x, z) => npcs.agents.some((a) => a.active && Math.hypot(a.x - x, a.z - z) < 0.55);
 const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
 const seatHead = new THREE.Vector3();
 const seatChest = new THREE.Vector3();
