@@ -15,6 +15,8 @@ import { SHRUBS } from '../garden';
 import { TREE_KINDS } from '../flora';
 import { Terrain, type TerrainGrid } from '../terrain';
 import { buried } from '../decks';
+import { readRelief } from '../relief';
+import { around } from '../../core/around';
 import { inMall } from '../mall';
 import { mallAxes, mallPoint } from '../mallPlan';
 import { RUTA, RUTA_BUILDINGS, RUTA_DECK, RUTA_VISITORS } from './caceres-ruta';
@@ -93,26 +95,12 @@ const data = source as unknown as Source;
  * Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros y en una letra (la «P» es
  * cero); las que no caben en una letra, entre `~` y `;`.
  */
-function heightsOf({ nx, nz, relief }: Source['terrain']): Float32Array {
-  const cm = new Int32Array(nx * nz);
-  let at = 0;
-  for (let k = 0; k < cm.length; k += 1) {
-    let d = relief.charCodeAt(at) - 80;
-    at += 1;
-    if (d === 46) {
-      const end = relief.indexOf(';', at);
-      d = Number(relief.slice(at, end));
-      at = end + 1;
-    }
-    const i = k % nx;
-    cm[k] = d + (i && k >= nx ? cm[k - 1]! + cm[k - nx]! - cm[k - nx - 1]! : i ? cm[k - 1]! : k ? cm[k - nx]! : 0);
-  }
-  return Float32Array.from(cm, (h) => h / 100);
-}
+const heightsOf = ({ nx, nz, relief }: Source['terrain']): Float32Array => Float32Array.from(readRelief(relief, nx, nz), (cm) => cm / 100);
 const { relief: _relief, ...grid } = data.terrain;
 const terrain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
 const relief = new Terrain(terrain);
-const underDeck = (x: number, z: number): boolean => buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
+const slabs = around(data.decks.flatMap((d) => d.slabs.map((s) => ({ ...s.a, r: 128 }))), 0);
+const underDeck = (x: number, z: number): boolean => slabs({ x, z }, 0) && buried(data.decks, (u, v) => relief.baseHeightAt(u, v), x, z);
 
 /** Recinto escrito a saltos de un vértice al siguiente, en centímetros. */
 function walked(hops: readonly number[]): Vec2[] {
@@ -236,7 +224,8 @@ const STATUES_AROUND: readonly (MonumentDef & { name?: string; clear?: number })
 ];
 /** Copas que taparían la figura a la altura de la cabeza. */
 const IN_SIGHT: readonly Vec2[] = [at.estatua, at.busto, { x: 647, z: -475.6 }];
-const underStatue = (p: Vec2, room = 0.5): boolean => STATUES_AROUND.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < (o.clear ?? o.r) + room);
+const nearStatue = around(STATUES_AROUND.map((o) => ({ x: o.x, z: o.z, r: o.clear ?? o.r })), 1);
+const underStatue = (p: Vec2, room = 0.5): boolean => nearStatue(p, room);
 
 const monuments: MonumentDef[] = [
   ...STATUES_AROUND,
@@ -336,22 +325,26 @@ const corners = [...cornersOf(walk), ...clubCorners(shops)];
 
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
 const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
-const inTheWay = (p: Vec2, room: number): boolean => taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + room);
+const inTheWay = around(taken, 1);
 
 /** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
-const onMarch = (p: Vec2): boolean => marches.some(([a, b]) => pointInPolygon(p.x, p.z, segmentPolygon(a, b, 2.4)));
+const lanes = marches.map(([a, b]) => ({ poly: segmentPolygon(a, b, 2.4), x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, r: Math.hypot(b.x - a.x, b.z - a.z) / 2 + 2.4 }));
+const nearMarch = around(lanes, 0);
+const onMarch = (p: Vec2): boolean => nearMarch(p, 0) && lanes.some(({ poly }) => pointInPolygon(p.x, p.z, poly));
 
-/** El ramal que sube al aparcamiento del centro comercial viene con un solo carril: se ensancha hasta lo que mide la boca y llega a ella. */
+/** El ramal que sube al aparcamiento del centro comercial viene con un solo carril y doce metros al este de donde está la boca: se lleva a ella y se ensancha hasta lo que mide. */
 const mouth = (p: Vec2): Vec2 => {
   if (Math.abs(p.x - RUTA.x) > 40 || Math.abs(p.z - RUTA.z) > 40) return p;
   const { x: u, z: v } = mallAxes(RUTA, p.x, p.z);
-  if (u < 10 || u > 18.8 || v < -5.95 || v > -0.4) return p;
-  return mallPoint(RUTA, u < 16 ? u - 5 : u, v > -2.2 ? v + 0.9 : v);
+  // El bordillo que quedaba entre la esquina y la boca vieja se recoge en su canto.
+  if (u > -0.6 && u < 10 && v > -6.2 && v < -5) return mallPoint(RUTA, -0.6, v);
+  if (u < 10 || u > 21 || v < -6.2 || v > 0.2) return p;
+  return mallPoint(RUTA, u < 17 ? Math.max(u - 14.5, -0.6) : u - 9.9, v > -2.2 ? v + 0.9 : v);
 };
 
-/** Delante de la boca del aparcamiento y del pórtico del centro comercial no hay árboles. */
-const beforeMall = (p: Vec2): boolean => { const { x: u, z: v } = mallAxes(RUTA, p.x, p.z); return v > -6.4 && v < 1 && ((u > 8 && u < 19) || (u > 193 && u < 211)); };
+/** Delante de la boca del aparcamiento, del pórtico y de las puertas de servicio del centro comercial no hay árboles ni matas. */
+const beforeMall = (p: Vec2): boolean => { const { x: u, z: v } = mallAxes(RUTA, p.x, p.z); return (v > -6.4 && v < 1 && ((u > -1 && u < 10) || (u > 184 && u < 210.5))) || (v > 6 && v < 32 && u > 233 && u < 241); };
 
 /** Se empieza en la Plaza Mayor, frente a la torre de Bujaco. */
 const spawn = { x: 566, z: -529 };
@@ -427,7 +420,7 @@ export const CACERES: ZoneDef = {
   lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
   benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
   trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5)),
-  shrubs: data.shrubs.filter(([, x, z]) => !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
+  shrubs: data.shrubs.filter(([, x, z]) => !beforeMall({ x, z }) && !inTheWay({ x, z }, 0.6) && !underDeck(x, z)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
     { id: 3, role: 'police', speed: 1.7, waypoints: [walk(-30, 0.5), walk(-16, 0.5)] },
@@ -473,7 +466,8 @@ export const CACERES: ZoneDef = {
   corners,
   signals: data.signals,
   buses: data.buses,
-  zebras: data.zebras,
+  // El de la boca del aparcamiento del centro comercial no viene en los datos.
+  zebras: [...data.zebras, { ...mallPoint(RUTA, 4.4, -2.1), angle: RUTA.angle, left: 4, right: 4 }],
   marks: data.marks,
   plates: data.plates,
   totems: TOTEMS,

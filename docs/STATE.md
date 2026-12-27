@@ -50,13 +50,28 @@ ortográfica) ya no existe.
   cualquier ángulo ([ADR-0004](ADR-0004-camara-terreno-y-zonas.md)).
 - Personaje, peatones y coche siguen el relieve.
 - Armas, armería, dinero (€) y policía se conservan. Sin supervivencia.
-- `O` (primera y tercera persona) está desactivada con `GROUND_VIEWS` en
-  `src/config.ts`; volverá con el detalle a ras de suelo.
+- Tres cámaras con `O` o desde el menú: desde arriba, tercera y primera persona (`src/render/viewpoint.ts`). Se recuerda la
+  elegida (`cta-camara`). A ras de suelo el ratón gira la vista, la mira va al centro y la bala sale hacia lo que señala, también
+  arriba y abajo. En primera persona se ve el cuerpo de verdad, sin la cabeza, y el arma sigue a la mirada (`src/game/hold.ts`).
+  En tercera, la cámara se acerca si topa con una pared; conduciendo se queda detrás. La gente y los coches aparecen tras una
+  casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
+- A ras de suelo se ve hasta 260 m, y la calima borra lo de lejos: desde la Montaña no se ve la ciudad.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es una escena hecha con los gráficos del juego: las letras del mirador de la Montaña y
   Cáceres detrás, con las huellas de OpenStreetMap y el relieve del IGN (las alturas de los edificios son estimadas). Para
   rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
+- **Descarga y arranque (26 de diciembre).** La versión publicada baja de 20,5 a 10,4 MB y, sin contar la red, tarda en arrancar 5 s en vez
+  de 10,4 (en una pestaña de fondo de este equipo). El mapa se empaqueta al compilar por columnas (`src/core/pack.ts`) y pesa 5,9 MB en vez
+  de 9,7; antes se allana el terreno al que no llega la vista (`src/world/zones/lean.ts`). Los modelos se guardan en enteros
+  (`src/core/packGlb.ts`): un coche son 0,1 MB en vez de 0,35. En desarrollo y en las pruebas se usan los archivos de siempre.
+  Se espera solo a los coches que se ven al empezar; los demás y las miniaturas de las tiendas llegan jugando (`catchUp` en `src/main.ts`).
+  Las texturas se pintan en otro hilo desde el primer momento (`src/render/paintAhead.ts`). El suelo lejano se hace por losas al acercarse, y
+  la ciudad de fondo se monta hasta 480 m, no hasta 1400. En Cánovas a 1080p el cálculo de un fotograma pasa de 9,8 a 6 ms, y los picos de 19 a 10.
+- **Memoria (26 de diciembre).** En Cánovas baja de unos 1450 a unos 850 MB. Los edificios grandes se levantan a 150 m y se sueltan a 240
+  (`lower` en `src/world/world.ts`); más lejos se ve su volumen liso, que ahora también sale del fondo. El fondo se suelta a 700 m. Las normales
+  y los colores de lo fundido van en enteros (`src/render/merge.ts`). Los resplandores de las farolas se reutilizan: había 15.178 objetos.
+  Al recorrer la ciudad el navegador puede tardar en recoger lo soltado y pasar de 1,2 GB un rato.
 - Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
 - **Personas e imagen (26 de diciembre).** `tools/create_character.py` rehace `person.glb`: manos con cinco dedos, ropa suelta con pliegues y
   puños, brazos y piernas de piel bajo la manga corta y el pantalón corto, capuchas y nueve peinados modelados por mechones. Bajo un gorro, el
@@ -138,10 +153,12 @@ ortográfica) ya no existe.
     puntos a pie de calle. **Sin comprobar:** la vía del tren (27 km), los solares vacíos y la mitad de los parques infantiles, que
     siguen como estaban. A una reja o malla se le ve y se le dispara a través. Láminas en `docs/evidence/vallas/`.
   - Centro comercial Ruta de la Plata (`src/world/mall.ts`, `src/world/mallPlan.ts` y `src/world/zones/caceres-ruta.ts`): contorno del
-    Catastro, fachadas miradas a pie de calle y cubierta según la foto aérea. Dentro, dos galerías, dos plazas, rampa mecánica y
-    aparcamiento abajo, con entrada para coches. Hay 378 plazas y 58 locales con nombres inventados y gente; en cinco se entra y se compra.
-    **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro; los fondos, los
-    rótulos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
+    Catastro, cubierta según la foto aérea y las cuatro fachadas y las galerías rehechas mirando fotos a pie de calle: bloque partido,
+    pilares verdes, pórtico de cinco marcos, boca del aparcamiento en la esquina de poniente, torretas y escaleras rojas a la avenida.
+    Dentro, galerías con bóveda y lucernario, plaza con terraza y rampa mecánica. Abajo, aparcamiento bajo toda la planta, con 770
+    plazas (el de verdad ronda las mil) y entrada y salida para coches. Hay 58 locales con nombres inventados y gente; en cinco se
+    entra y se compra. **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro;
+    los fondos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
   - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
   - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
     toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos
@@ -269,7 +286,7 @@ ortográfica) ya no existe.
 - **Última medida (24 de diciembre), 1920 × 1080, 36 s a 16 m/s.** De día: 13,3 ms de mediana, 99 % por debajo de 19,6 y ningún fotograma de más de
   50 ms. De noche: 13,3 de mediana, 99 % por debajo de 19,4 y el peor de 32 ms (antes, 104 ms y tres de más de 50).
 - El fondo lejano y los edificios enormes solo se recorren si entran en cámara (`World.cull`), y el fondo se monta por trozos: de 2,9 s a 0,06 s.
-- La descarga baja de 7,4 a 3,6 MB: el mapa va comprimido a saltos, y los modelos se publican en `.bin` (gzip) y se abren en `src/render/model.ts`.
+- La descarga baja de 7,4 a 3,6 MB: el mapa va comprimido a saltos, y los modelos se publican en `.bin` (gzip) y se abren en `src/render/model.ts`. (Cifras de entonces; las de ahora, arriba.)
 - Medido a 1920 × 1080 en el equipo de desarrollo: 13,3 ms por fotograma (75 FPS). En cuatro recorridos que cruzan el mapa a 22 m/s, el
   99 % de los fotogramas baja de 20 ms; en la última pasada, de unos 100 s, hubo un solo tirón de más de 33 ms (61 ms).
 - En el norte, 25 s a 16 m/s: 13,2 ms de mediana, 99 % por debajo de 20 ms y cinco fotogramas de entre 24 y 33 ms (`tools/recorrido.js`).

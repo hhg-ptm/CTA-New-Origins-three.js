@@ -116,8 +116,8 @@ export class Thumbs {
     return this.shots.get(id) ?? '';
   }
 
-  /** Lo retrata todo con un visor propio y lo cierra. */
-  shoot(weapons: readonly string[], cars: ReadonlyMap<string, THREE.Object3D> = new Map()): void {
+  /** Lo retrata todo con un visor propio y lo cierra. Uno por paso, para repartirlos entre fotogramas. */
+  *shoot(weapons: readonly string[], cars: ReadonlyMap<string, THREE.Object3D> = new Map()): Generator<void, void, void> {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setSize(W, H, false);
     renderer.toneMapping = THREE.NeutralToneMapping;
@@ -148,13 +148,18 @@ export class Thumbs {
       // En la mano el cañón mira a +Y: se tumba, de perfil y con la boca a la izquierda.
       model.rotation.x = -Math.PI / 2 + 0.22;
       shot(id, model, new THREE.Vector3(-1, 0.16, -0.1));
+      yield;
     }
     for (const [id, build] of Object.entries(STILLS)) {
       const group = new THREE.Group();
       build(group);
       shot(id, group, new THREE.Vector3(-0.3, 0.55, 1));
+      yield;
     }
-    for (const [id, car] of cars) shot(id, car, new THREE.Vector3(-1, 0.42, 0.85));
+    for (const [id, car] of cars) {
+      shot(id, car, new THREE.Vector3(-1, 0.42, 0.85));
+      yield;
+    }
     renderer.dispose();
     renderer.forceContextLoss();
   }

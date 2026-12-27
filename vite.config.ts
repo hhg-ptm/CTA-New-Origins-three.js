@@ -3,8 +3,15 @@ import { defineConfig, type Plugin } from 'vite';
 import * as fs from 'node:fs';
 // @ts-expect-error -- ídem.
 import { gzipSync } from 'node:zlib';
+// @ts-expect-error -- ídem.
+import { createHash } from 'node:crypto';
+import { pack } from './src/core/pack';
+import { packGlb } from './src/core/packGlb';
+import { lean } from './src/world/zones/lean';
 
-/** Los modelos se publican comprimidos: el servidor no comprime los `.glb`. Los abre `src/render/model.ts`. */
+const gzipped = (bytes: Uint8Array): number => gzipSync(bytes, { level: 6 }).length;
+
+/** Los modelos se publican aligerados y comprimidos: el servidor no comprime los `.glb`. Los abre `src/render/model.ts`. */
 function packModels(): Plugin {
   let out = '';
   return {
@@ -14,14 +21,42 @@ function packModels(): Plugin {
     transformIndexHtml: (html) => html.replace(/(models\/[\w-]+)\.glb/g, '$1.bin').replaceAll('model/gltf-binary', 'application/octet-stream'),
     closeBundle() {
       for (const file of fs.readdirSync(out) as string[]) {
+        const path = `${out}/${file}`;
         // El personaje antiguo y su toldo siguen en el repositorio, pero el juego no los usa.
-        if (/^(survivor|shop-awning)/.test(file)) fs.rmSync(`${out}/${file}`);
-        else if (!file.endsWith('.glb')) continue;
-        else {
-        fs.writeFileSync(`${out}/${file.replace('.glb', '.bin')}`, gzipSync(fs.readFileSync(`${out}/${file}`), { level: 9 }));
-        fs.rmSync(`${out}/${file}`);
-        }
+        if (file.endsWith('.glb') && !/^(survivor|shop-awning)/.test(file)) fs.writeFileSync(path.replace('.glb', '.bin'), gzipSync(packGlb(fs.readFileSync(path), gzipped), { level: 9 }));
+        fs.rmSync(path);
       }
+    },
+  };
+}
+
+/** El mapa se publica por columnas y comprimido, en su propio archivo: la mitad que como JSON, y no hay que interpretarlo como programa. */
+function packMap(): Plugin {
+  const files: string[] = [];
+  let base = '';
+  return {
+    name: 'pack-map',
+    enforce: 'pre',
+    apply: 'build',
+    configResolved(config) { base = config.base; },
+    buildStart() { files.length = 0; },
+    load(id) {
+      const name = /(caceres(?:-mapa)?)\.json$/.exec(id)?.[1];
+      if (!name) return null;
+      const data = JSON.parse(fs.readFileSync(id, 'utf8'));
+      const source = gzipSync(pack(name === 'caceres' ? lean(data) : data, gzipped), { level: 9 }) as Uint8Array;
+      const fileName = `assets/${name}-${createHash('sha256').update(source).digest('hex').slice(0, 8)}.bin`;
+      this.emitFile({ type: 'asset', fileName, source });
+      files.push(fileName);
+      return { code: `import { fetchPacked } from '/src/core/fetchPacked';\nimport { unpack } from '/src/core/pack';\nexport default unpack(await fetchPacked(${JSON.stringify(base + fileName)}));`, moduleType: 'js' };
+    },
+    // Lo que de otro modo se pediría al final de una cadena de esperas, desde el principio.
+    transformIndexHtml: {
+      order: 'post',
+      handler: (_, { bundle }) => [
+        ...files.map((file) => ({ tag: 'link', attrs: { rel: 'preload', as: 'fetch', type: 'application/octet-stream', crossorigin: true, href: base + file } })),
+        ...Object.keys(bundle ?? {}).filter((file) => /\/(main|three)-.*\.js$/.test(file)).map((file) => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: base + file } })),
+      ],
     },
   };
 }
@@ -39,15 +74,15 @@ function readMap(): Plugin {
 
 export default defineConfig({
   base: '/CTA-New-Origins-three.js/',
-  plugins: [packModels(), readMap()],
+  plugins: [packModels(), packMap(), readMap()],
   // Deja usar el perfilador del navegador desde `tools/gasto.js`.
   server: { headers: { 'Document-Policy': 'js-profiling' } },
   build: {
     chunkSizeWarningLimit: 2500,
     rollupOptions: {
       output: {
-        // El motor y el mapa cambian poco: aparte, el navegador los guarda de una versión a otra.
-        manualChunks: (id: string) => (id.includes('node_modules/three') ? 'three' : id.includes('/zones/caceres') && id.endsWith('.json') ? 'ciudad' : undefined),
+        // El motor cambia poco: aparte, el navegador lo guarda de una versión a otra.
+        manualChunks: (id: string) => (id.includes('node_modules/three') ? 'three' : undefined),
       },
     },
   },

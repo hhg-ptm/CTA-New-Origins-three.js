@@ -10,7 +10,7 @@ import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
 import type { Trip } from './game/web';
 import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
-import { FLOOR_M, GROUND_VIEWS, PLAYER, START_MONEY } from './config';
+import { FLOOR_M, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
@@ -25,9 +25,8 @@ import { ClubShow, onDanceFloor } from './render/clubShow';
 import { shineIndoors } from './render/windows';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
-import { Viewmodel } from './render/viewmodel';
 import { HIT_AT, SHELL_S } from './game/hold';
-import { Viewpoint } from './render/viewpoint';
+import { VIEW_MODES, Viewpoint, type ViewMode } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
@@ -146,6 +145,7 @@ import { Profiler, type Profile } from './render/profiler';
 import { ShopLife } from './game/shopLife';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
 import { ShopUi, type Offer, type ShopTab, type Stat } from './ui/shop';
+import { painted } from './render/paintAhead';
 import { Thumbs } from './ui/thumbs';
 import { LockUi } from './ui/lockpick';
 import { WeaponWheel, type WheelItem } from './ui/wheel';
@@ -183,6 +183,8 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 // Se reinicia a mano en cada fotograma para contar también el pase de sombras.
 renderer.info.autoReset = false;
+// Preguntar si cada sombreador compiló obliga a esperarlo: solo interesa mientras se programa.
+renderer.debug.checkShaderErrors = import.meta.env.DEV;
 viewport.appendChild(renderer.domElement);
 /** La escena se dibuja aparte, con más píxeles, y aquí se reduce y se remata. */
 const finish = new Finish(renderer);
@@ -197,10 +199,9 @@ iso.resize(window.innerWidth, window.innerHeight);
 
 const view = new Viewpoint();
 view.resize(window.innerWidth, window.innerHeight);
-const viewmodel = new Viewmodel();
-view.camera.add(viewmodel.root);
 scene.add(view.camera);
-const is3d = (): boolean => view.mode !== 'iso';
+/** Probándose ropa se mira desde fuera, sea cual sea la cámara. */
+const is3d = (): boolean => view.mode !== 'iso' && stageAt === null;
 const activeCamera = (): THREE.PerspectiveCamera => (is3d() ? view.camera : iso.camera);
 const SKY = new THREE.Color(0xd8c6dc);
 const haze = new THREE.Fog(SKY, 25, 75);
@@ -209,13 +210,67 @@ haze.color = SKY;
 scene.background = SKY;
 scene.fog = haze;
 
-function cycleView(): void {
-  const mode = view.cycle();
-  if (!is3d() && document.pointerLockElement) document.exitPointerLock();
+const VIEW_NAMES: Record<ViewMode, string> = { iso: 'Cámara desde arriba', third: 'Cámara en tercera persona', first: 'Cámara en primera persona' };
+const VIEW_KEY = 'cta-camara';
+
+function setView(mode: ViewMode): void {
+  if (view.mode === 'iso' && mode !== 'iso') {
+    // Se sigue mirando hacia donde se miraba desde arriba; en coche, al frente.
+    const ridden = vehicle.occupied ? vehicle : myBus;
+    view.face(ridden ? ridden.heading : Math.atan2(iso.basis.forward.x, iso.basis.forward.z));
+  }
+  view.mode = mode;
+  view.pinned = null;
+  if (mode === 'iso') freeMouse();
+  else holdMouse();
   applyDaylight();
   shade.refresh();
-  notify(mode === 'iso' ? 'Vista isométrica' : mode === 'third' ? 'Tercera persona (clic para capturar el ratón)' : 'Primera persona (clic para capturar el ratón)');
 }
+
+function cycleView(): void {
+  setView(view.next);
+}
+
+/** La tecla: cambia, avisa y se queda para la próxima partida. */
+function switchView(): void {
+  cycleView();
+  localStorage.setItem(VIEW_KEY, view.mode);
+  notify(VIEW_NAMES[view.mode], 1800);
+}
+
+/** Lo que se maneja con el cursor: con eso delante no se le quita. */
+const cursorNeeded = (): boolean => !is3d() || dialogOpen() || phone.open;
+/** Lo hemos soltado nosotros, y no la tecla Escape del navegador. */
+let mouseFreed = true;
+function holdMouse(): void {
+  if (cursorNeeded() || document.pointerLockElement) return;
+  // Recién soltado, el navegador puede negarse: entonces se captura con un clic.
+  void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {});
+}
+function freeMouse(): void {
+  mouseFreed = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+let cursorWas = true;
+/** Al abrir un menú o el móvil se suelta el ratón, y al cerrarlo se recupera. */
+function tendMouse(): void {
+  const needed = cursorNeeded();
+  if (needed && document.pointerLockElement) freeMouse();
+  else if (!needed && cursorWas) holdMouse();
+  cursorWas = needed;
+}
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) {
+    mouseFreed = false;
+    return;
+  }
+  // Escape con el ratón capturado no llega al juego: se abre la pausa, como sin capturar.
+  if (!mouseFreed && !cursorNeeded()) {
+    releaseInput();
+    menu.show();
+  }
+  mouseFreed = true;
+});
 
 // -------------------------------------------------------------------- luces
 
@@ -256,7 +311,7 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 /** `?zona=pruebas` abre la zona inventada, con taller y concesionario. */
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
-const world = new World(new Materials(), inTestZone ? PROTOTIPO : CACERES);
+const world = new World(new Materials(await painted), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
 const cityMap = new CityMap(world.zone);
 const minimap = new Minimap(cityMap);
@@ -268,57 +323,76 @@ const guide = new Guide(wayfinder);
 /** Resplandor de las farolas en el aire húmedo. Sin revelado: su tono de sombra pintaba de azul todo el cuadrado. */
 const haloMaterial = new THREE.SpriteMaterial({ color: 0xffb765, map: haloTexture(), blending: THREE.AdditiveBlending, toneMapped: false, depthWrite: false, fog: false });
 const haloRoot = new THREE.Group();
-const halos = world.zone.lamps.map((at) => {
-  const halo = new THREE.Sprite(haloMaterial);
-  const head = lampHead(at);
-  halo.position.set(at.x + head.x, world.terrain.heightAt(at.x, at.z) + head.y - 0.1, at.z + head.z);
-  // El foco de un báculo queda tan alto que apenas llegaría al suelo: su luz sale de más abajo.
-  halo.userData.bulb = halo.position.clone().setY(halo.position.y - Math.max(0, head.y - 4.2));
-  halo.scale.setScalar(4.2);
-  haloRoot.add(halo);
-  return halo;
-});
 scene.add(haloRoot);
-settled(haloRoot);
-/** Focos que alumbran: los de las farolas y los de techo de las naves. */
-const bulbs: THREE.Object3D[] = [...halos, ...(world.zone.halls ?? []).flatMap((hall) => (hall.w > 14 ? [-hall.w / 4, hall.w / 4] : [0]).map((u) => {
+/** Foco que alumbra: el de una farola, uno de techo de las naves o uno del centro comercial. */
+interface Bulb {
+  x: number;
+  y: number;
+  z: number;
+  /** Altura del resplandor, si es de farola. En ellas `y` es `NaN` hasta que se pasa cerca. */
+  halo?: number;
+}
+const lampBulbs: Bulb[] = world.zone.lamps.map((at) => {
+  const head = lampHead(at);
+  return { x: at.x + head.x, y: NaN, z: at.z + head.z };
+});
+const bulbs: Bulb[] = [...lampBulbs, ...(world.zone.halls ?? []).flatMap((hall) => (hall.w > 14 ? [-hall.w / 4, hall.w / 4] : [0]).map((u) => {
   const p = rotate(u, -hall.d / 2, hall.angle);
-  const bulb = new THREE.Object3D();
-  bulb.position.set(hall.x + p.x, hall.y + 3.4, hall.z + p.z);
-  bulb.userData.bulb = bulb.position;
-  return bulb;
+  return { x: hall.x + p.x, y: hall.y + 3.4, z: hall.z + p.z };
 })), ...mallBulbs()];
+/** Mide la altura de una farola la primera vez que hace falta. */
+function hang(bulb: Bulb, i: number): void {
+  if (!Number.isNaN(bulb.y)) return;
+  const at = world.zone.lamps[i]!;
+  const head = lampHead(at);
+  bulb.halo = world.terrain.heightAt(at.x, at.z) + head.y - 0.1;
+  // El foco de un báculo queda tan alto que apenas llegaría al suelo: su luz sale de más abajo.
+  bulb.y = bulb.halo - Math.max(0, head.y - 4.2);
+}
 /** Luces de techo de las galerías del centro comercial. */
-function mallBulbs(): THREE.Object3D[] {
+function mallBulbs(): Bulb[] {
   const { mall } = world.zone;
   if (!mall) return [];
-  const spots = [27, 56].flatMap((v) => Array.from({ length: 11 }, (_, i) => [52 + i * 13, v] as const)).concat([[52, 41], [109, 41], [202, 20], [202, 34], [202, 48], [202, 62]]);
+  const spots = [27, 56].flatMap((v) => Array.from({ length: 11 }, (_, i) => [52 + i * 13, v] as const)).concat([[52, 41], [109, 41], [193, 3], [204, 3], [202, 20], [202, 34], [202, 48], [202, 62]]);
   return spots.map(([u, v]) => {
     const p = mallPoint(mall, u, v);
-    const bulb = new THREE.Object3D();
-    bulb.position.set(p.x, mall.floor + 4, p.z);
-    bulb.userData.bulb = bulb.position;
-    return bulb;
+    return { x: p.x, y: mall.floor + 4, z: p.z };
   });
 }
 /** Solo alumbran las farolas más cercanas: cada luz cuesta en todos los píxeles, y en un barrio hay cientos. */
 const LIT_LAMPS = 19;
-const lampLights = halos.slice(0, LIT_LAMPS).map((halo) => {
+const lampLights = lampBulbs.slice(0, LIT_LAMPS).map((bulb, i) => {
+  hang(bulb, i);
   const light = new THREE.PointLight(0xffb45a, 0, world.zone.urban ? 23 : 14, 1.3);
-  light.position.copy(halo.userData.bulb as THREE.Vector3);
+  light.position.copy(bulb);
   scene.add(light);
   return light;
 });
 const litAt = new THREE.Vector2(Infinity, 0);
 function moveLamps(x: number, z: number): void {
-  if (halos.length <= LIT_LAMPS || Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
+  if (Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
   litAt.set(x, z);
-  for (const halo of halos) halo.visible = Math.hypot(halo.position.x - x, halo.position.z - z) < 90;
-  const far = (o: THREE.Object3D): number => Math.hypot(o.position.x - x, o.position.z - z);
+  // Hay miles de farolas y se ven unas decenas: los resplandores pasan de unas a otras.
+  let shown = 0;
+  lampBulbs.forEach((bulb, i) => {
+    if (Math.hypot(bulb.x - x, bulb.z - z) >= 90) return;
+    hang(bulb, i);
+    let halo = haloRoot.children[shown];
+    if (!halo) {
+      halo = new THREE.Sprite(haloMaterial);
+      halo.scale.setScalar(4.2);
+      haloRoot.add(halo);
+    }
+    halo.visible = true;
+    halo.position.set(bulb.x, bulb.halo!, bulb.z);
+    shown += 1;
+  });
+  for (const halo of haloRoot.children.slice(shown)) halo.visible = false;
+  const far = (o: Bulb): number => Math.hypot(o.x - x, o.z - z);
   const near = bulbs.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
   // Las que siguen encendidas no cambian de luz.
-  const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o.userData.bulb as THREE.Vector3)));
-  for (const o of near) if (!lampLights.some((light) => light.position.equals(o.userData.bulb as THREE.Vector3))) spare.pop()?.position.copy(o.userData.bulb as THREE.Vector3);
+  const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o)));
+  for (const o of near) if (!lampLights.some((light) => light.position.equals(o))) spare.pop()?.position.copy(o);
 }
 /** Luz de interior: sigue al jugador dentro de un edificio. */
 const ROOM_TONE = new THREE.Color(0xffe3bd);
@@ -725,8 +799,8 @@ const carModels = new Map<CarKind, THREE.Object3D>();
 
 /** Un taxi es una berlina: el mismo archivo sirve para los dos. */
 const fileOf = (kind: CarKind): string => CAR_MODELS[kind].file ?? kind;
-for (const file of new Set(CAR_KINDS.map(fileOf))) {
-  loadModel(file).then((model) => {
+function loadCar(file: string): Promise<void> {
+  return loadModel(file).then((model) => {
     for (const kind of CAR_KINDS) if (fileOf(kind) === file) {
       carModels.set(kind, model);
       parked.model(kind, model).catch((error: unknown) => console.error(`No se pudo aligerar el coche ${file}:`, error));
@@ -740,6 +814,12 @@ for (const file of new Set(CAR_KINDS.map(fileOf))) {
     shade.refresh();
   }).catch((error: unknown) => console.error(`No se pudo cargar el coche ${file}:`, error));
 }
+/** Los coches que se ven nada más empezar se esperan; los demás llegan con el juego ya en marcha. */
+const firstCars = new Set([
+  ...[homeCar, ...displays, ...traffic.cars.map((t) => t.car)].filter((car) => Math.hypot(car.x - SPAWN.x, car.z - SPAWN.z) < 130 && car.kind !== 'bus').map((car) => fileOf(car.kind)),
+  ...[...parked.kinds(SPAWN.x, SPAWN.z)].map(fileOf), fileOf(homeCar.kind),
+]);
+for (const file of firstCars) void loadCar(file);
 homeCar.settle(world);
 scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map((t) => restful(t.car.root)));
 
@@ -756,11 +836,24 @@ const footWorld = behindDoors(footCollisionWorld(world, () => fleet), (x, z, r, 
 const strollWorld = behindDoors(footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car)), (x, z, r, floor) => world.lockBlocks(x, z, r, floor));
 const crowdWorld = footCollisionWorld(world, () => fleet, carStopped);
 
+/** A ras de suelo se ve la calle hasta el fondo: solo tapan las casas, o la distancia. */
+function behindWalls(x: number, y: number, z: number): boolean {
+  const { x: ex, y: ey, z: ez } = view.camera.position;
+  const far = Math.hypot(x - ex, z - ez);
+  if (far > 95) return true;
+  for (let d = 1.5; d < far - 1.5; d += 1.2) {
+    const t = d / far;
+    if (world.touches(ex + (x - ex) * t, ez + (z - ez) * t, 0.05, 0, ey + (y + 1.6 - ey) * t)) return true;
+  }
+  return false;
+}
+
 const seenAt = new THREE.Vector3();
 /** Fuera del encuadre y no pegado al jugador. */
 function unseen(x: number, z: number): boolean {
   if (Math.hypot(x - player.position.x, z - player.position.z) < 12) return false;
   const y = world.groundAt(x, z);
+  if (is3d() && behindWalls(x, y, z)) return true;
   for (const [ox, oy, oz] of [[0, 0.7, 0], [2.4, 0.7, 0], [-2.4, 0.7, 0], [0, 0.7, 2.4], [0, 0.7, -2.4]] as const) {
     seenAt.set(x + ox, y + oy, z + oz).project(activeCamera());
     if (Math.abs(seenAt.x) < 1.05 && Math.abs(seenAt.y) < 1.05 && seenAt.z < 1) return false;
@@ -895,11 +988,9 @@ function syncEquippedWeapon(): void {
   reload = null;
   if (!owned) {
     player.setWeapon(null);
-    viewmodel.setWeapon(null);
     return;
   }
   player.setWeapon(createWeaponModel(owned.weapon.id), weaponHold(owned.weapon.id));
-  viewmodel.setWeapon(createWeaponModel(owned.weapon.id));
 }
 
 function selectWeaponSlot(index: number): void {
@@ -1006,21 +1097,41 @@ const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, left: false
 
 const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin);
 
+/** Lo que señala la mira a ras de suelo, sea pared, suelo o el aire del fondo. */
+let aimSpot: THREE.Vector3 | null = null;
+const aimFrom = new THREE.Vector3();
+const SIGHT_M = 60;
+function lookedAt({ origin, direction }: THREE.Ray): THREE.Vector3 {
+  const at = (t: number): THREE.Vector3 => aimPoint.copy(origin).addScaledVector(direction, t);
+  const blocked = (p: THREE.Vector3): boolean => (player.floor === 0 && p.y < world.groundAt(p.x, p.z)) || world.touches(p.x, p.z, 0.05, player.floor, p.y);
+  return from(player.position.y, () => {
+    // A zancadas hasta topar, y luego se afina.
+    let t = 0.4;
+    while (t < SIGHT_M && !blocked(at(t))) t += 0.45;
+    if (t < SIGHT_M) for (let step = 0.225; step > 0.02; step /= 2) t += blocked(at(t)) ? -step : step;
+    return at(t);
+  });
+}
+
 /** Dirección (XZ) desde el jugador hasta el punto del plano de puntería bajo el cursor. */
 function aimDirection(): { dx: number; dz: number } {
   aimedBody = null;
   aimedSeat = null;
-  if (is3d()) {
-    // La mira está en el centro: se apunta a un punto lejano bajo ella, desde el personaje.
-    const reach = view.distance + 12;
-    return {
-      dx: view.camera.position.x + view.forward.x * reach - player.position.x,
-      dz: view.camera.position.z + view.forward.z * reach - player.position.z,
-    };
+  const ground3d = is3d();
+  if (ground3d) {
+    aimedCar = null;
+    aimFrom.copy(player.position).setY(player.position.y + GUN_M);
+    view.ray(raycaster.ray, aimFrom);
+    // Sin arma, y conduciendo, basta con el rumbo de la mirada.
+    if (arsenal.equippedId === null || vehicle.occupied) {
+      aimSpot = null;
+      return { dx: view.forward.x, dz: view.forward.z };
+    }
+  } else {
+    pointerNdc.set((mouse.x / window.innerWidth) * 2 - 1, -(mouse.y / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(pointerNdc, iso.camera);
+    aimPlane.constant = -(player.position.y + 0.95);
   }
-  pointerNdc.set((mouse.x / window.innerWidth) * 2 - 1, -(mouse.y / window.innerHeight) * 2 + 1);
-  raycaster.setFromCamera(pointerNdc, iso.camera);
-  aimPlane.constant = -(player.position.y + 0.95);
   // Sobre el coche se apunta a la chapa, la luna o la rueda que hay bajo el cursor.
   aimedCar = null;
   if (arsenal.equippedId !== null && !vehicle.occupied) {
@@ -1038,6 +1149,13 @@ function aimDirection(): { dx: number; dz: number } {
   aimedBody = arsenal.equippedId !== null && !vehicle.occupied ? bodyUnder(raycaster.ray) : null;
   if (aimedBody && aimedCar && onCar(aimedCar) < onCar(aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z))) aimedBody = null;
   if (aimedBody) aimedCar = aimedSeat = null;
+  if (ground3d) {
+    aimSpot = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : lookedAt(raycaster.ray);
+    const dx = aimSpot.x - player.position.x;
+    const dz = aimSpot.z - player.position.z;
+    // Mirándose a los pies, el rumbo lo da la cámara.
+    return dx * view.forward.x + dz * view.forward.z > 0.6 ? { dx, dz } : { dx: view.forward.x, dz: view.forward.z };
+  }
   const hit = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
   if (hit) {
     const dx = hit.x - player.position.x;
@@ -1054,6 +1172,7 @@ const chestAt = (x: number, z: number, floor: number, y: number): number => (flo
 function bulletLine(aim: { dx: number; dz: number }, range: number): (distance: number) => number {
   const { position: at, floor } = player;
   const cursor = Math.hypot(aim.dx, aim.dz) || 1;
+  if (aimSpot && is3d()) return shotLine(at.y + GUN_M, aimSpot.y, cursor);
   const reach = Math.min(cursor, range);
   const to = aimedBody ? aimedBody.y : aimedCar ? aimedCar.y : chestAt(at.x + (aim.dx / cursor) * reach, at.z + (aim.dz / cursor) * reach, floor, at.y);
   return shotLine(at.y + GUN_M, to, reach);
@@ -1076,7 +1195,7 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
   const cursor = Math.hypot(aim.dx, aim.dz);
   const { position: at, floor } = player;
   // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
-  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, aimed: aimedBody ?? undefined }).pellets[0]!;
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, exact: is3d(), floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, aimed: aimedBody ?? undefined }).pellets[0]!;
   const spread = gun ? spreadNow(gun, steady) : 0;
   const distance = Math.min(is3d() ? reach : cursor, reach * 1.6);
   // Radio en pantalla de la dispersión a esa distancia.
@@ -2417,6 +2536,7 @@ const menu = new PauseMenu(bindings, {
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
     { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
+    { label: 'Cambiar de cámara', note: 'Desde arriba, en tercera persona o desde los ojos. También con su tecla.', run() { menu.close(); switchView(); } },
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
   creative: {
@@ -2523,9 +2643,20 @@ function warmUp(): void {
   spare.add(new THREE.Mesh(leaf, mats.faded(mats.foliage('broad'))), tuft);
   void renderer.compileAsync(spare, iso.camera, scene);
 }
-// Las miniaturas se retratan cuando el juego ya está en marcha.
-window.setTimeout(() => {
+/** Un rato en que el navegador no tiene nada que hacer. */
+const idle = (): Promise<void> => new Promise((resolve) => {
+  if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
+  else setTimeout(resolve, 60);
+});
+/** Lo que no hace falta para empezar: los demás coches y las miniaturas de las tiendas. De uno en uno, sin parar el juego. */
+async function catchUp(): Promise<void> {
   warmUp();
+  const onStreet = traffic.cars.map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
+  for (const file of new Set([...onStreet, ...CAR_KINDS].map(fileOf))) {
+    if (firstCars.has(file)) continue;
+    await loadCar(file);
+    await idle();
+  }
   // Los coches en venta se retratan con su pintura.
   const cars = CARS_ON_SALE.flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);
@@ -2538,8 +2669,8 @@ window.setTimeout(() => {
     });
     return model ? [[sale.id, model]] : [];
   });
-  thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars));
-}, 1500);
+  for (const _ of thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars))) await idle();
+}
 
 let attackDelay = 0;
 let illegalSeenTimer = 0;
@@ -3348,6 +3479,7 @@ function tryAttack(held = false): void {
     floor,
     world: footWorld,
     height: bulletLine(aim, weapon.range),
+    exact: is3d(),
     agents: npcs.agents,
     aimed: aimedBody ?? undefined,
   });
@@ -3360,6 +3492,7 @@ function tryAttack(held = false): void {
   fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
   showShot(outcome, weapon.damage, aimedCar);
   kickCamera(0.03 + power * 0.035, dirX, dirZ);
+  view.kick(power);
   let hits = 0;
   let victim: NpcAgent | null = null;
   for (const [agent, damage] of outcome.damageByAgent) {
@@ -3451,14 +3584,15 @@ const northward = { forward: new THREE.Vector3(0, 0, 1), right: new THREE.Vector
 function rideFrom(car: Vehicle, spot: { x: number; z: number }, stage: Ride['stage']): Ride {
   const side = car.sideOf(spot.x, spot.z);
   const len = Math.hypot(car.x - spot.x, car.z - spot.z) || 1;
-  const at = new THREE.Vector3(spot.x, world.groundAt(spot.x, spot.z), spot.z);
+  // En el garaje o bajo un puente, el suelo es el del coche y no el de encima.
+  const at = new THREE.Vector3(spot.x, from(car.y, () => world.groundAt(spot.x, spot.z)), spot.z);
   return { car, stage, t: 0, at, dx: (car.x - spot.x) / len, dz: (car.z - spot.z) / len, side, walker: new Walker() };
 }
 
 function cancelRide(): void {
   if (myBus) {
     buses.drop(myBus);
-    player.reset(player.position.x, player.position.z, world.groundAt(player.position.x, player.position.z));
+    player.reset(player.position.x, player.position.z, from(myBus.y, () => world.groundAt(player.position.x, player.position.z)));
     myBus = null;
     seatIn = null;
     alighting = false;
@@ -3583,7 +3717,7 @@ function updateRide(dt: number): void {
 function toggleVehicle(): void {
   if (ride) return;
   if (vehicle.occupied) {
-    const exit = vehicle.exit(footWorld);
+    const exit = from(vehicle.y, () => vehicle.exit(footWorld));
     if (!exit) {
       if (Math.abs(vehicle.speed) < 0.35) notify(vehicle.model.bike ? 'No hay sitio para bajarse. Mueve un poco la moto.' : 'No hay sitio para abrir la puerta. Mueve un poco el coche.', 2200);
       return;
@@ -3898,7 +4032,8 @@ function drawFinder(): void {
   const { finder, zoom } = apps;
   if (!finder) return;
   const view = renderer.domElement;
-  finderAt.set(player.position.x, player.position.y + 1, player.position.z).project(activeCamera());
+  if (is3d()) finderAt.set(0, 0, 0);
+  else finderAt.set(player.position.x, player.position.y + 1, player.position.z).project(iso.camera);
   const tall = (view.height * 0.8) / zoom;
   const wide = (tall * finder.width) / finder.height;
   const x = Math.max(0, Math.min(view.width - wide, (finderAt.x * 0.5 + 0.5) * view.width - wide / 2));
@@ -3912,6 +4047,7 @@ const keys = new Set<string>();
 const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
+  view: switchView,
   fly: takeOff,
   jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !myBus && !player.tied && downFor < 0) player.jump(strollWorld); },
   use: interact,
@@ -3986,7 +4122,6 @@ window.addEventListener('keydown', (event) => {
     menu.show();
   } else {
     keys.add(event.code);
-    if (GROUND_VIEWS && event.code === 'KeyO') cycleView();
     if (action) PRESS[action]?.();
   }
 });
@@ -4003,15 +4138,15 @@ renderer.domElement.addEventListener('mousedown', (event) => {
     if (shopUi.live) mouse.middle = true;
     return;
   }
-  // En 3D el primer clic solo captura el ratón.
-  if (is3d() && !document.pointerLockElement) {
-    void renderer.domElement.requestPointerLock();
-    return;
-  }
   // Con el móvil en la mano, el primer clic en la calle lo guarda.
   if (phone.open && event.button !== 1) {
     phone.close();
     if (event.button === 0) return;
+  }
+  // A ras de suelo, el primer clic solo captura el ratón.
+  if (is3d() && !document.pointerLockElement) {
+    holdMouse();
+    return;
   }
   if (event.button === 0) {
     mouse.left = true;
@@ -4210,6 +4345,46 @@ function draw(): void {
   drawFinder();
   drawing = Math.min(performance.now() - since, 6);
 }
+
+const eyesAt = new THREE.Vector3();
+/** Cámara a ras de suelo; va antes que lo que depende de dónde se mira. */
+function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
+  const ground = is3d();
+  tendMouse();
+  sky.visible = ground;
+  // Desde arriba el autobús va sin techo; a ras de suelo, con él.
+  const bus = myBus ?? (vehicle.occupied ? buses.running.find((b) => b === vehicle) : undefined);
+  if (bus) bus.parts.roof.visible = ground;
+  if (ground) {
+    const ridden = vehicle.occupied ? vehicle : myBus;
+    from(player.position.y, () => view.update(dt, {
+      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : player.position,
+      eyes: player.eyes(eyesAt),
+      floor: player.floor,
+      indoors: inside,
+      aiming,
+      down: player.fallen || player.tied || custody !== null || away !== null,
+      carriage: ridden && !ride ? { heading: ridden.heading, slope: ridden.pitch, nose: ridden.bulk.nose, speed: ridden.speed, bike: ridden.model.bike !== undefined } : null,
+    }, viewWorld));
+  } else view.close = false;
+  player.through = view.close && !ride;
+  player.gaze = ground ? view.pitch : 0;
+  if (view.close) {
+    // El arma va pegada a la mirada, no al vaivén de la cabeza.
+    const { x, y, z } = view.camera.position;
+    player.eyeRise.y = y - player.position.y - player.jumpHeightNow;
+    player.eyeRise.x = (z - player.position.z) * player.facingX - (x - player.position.x) * player.facingZ;
+    player.eyeRise.z = -((x - player.position.x) * player.facingX + (z - player.position.z) * player.facingZ);
+  }
+  player.behead(view.close);
+  // Con la espalda contra la pared, la cámara se le metería en la nuca.
+  player.root.visible = !ground || view.close || view.pinned !== null || view.boom > 0.45 || vehicle.occupied;
+}
+const eyesFoot = new THREE.Vector3();
+const viewWorld = {
+  blocks: (x: number, z: number, radius: number, floor: number, y: number): boolean => world.touches(x, z, radius, floor, y) || world.doorBlocks(x, z, radius, floor),
+  groundAt: (x: number, z: number): number => world.groundAt(x, z),
+};
 
 function step(dt: number, now: number): void {
   // El canvas manda: si la ventana cambia de tamaño sin disparar `resize`,
@@ -4448,25 +4623,22 @@ function step(dt: number, now: number): void {
   shineOn(lit, cameraTarget, dusk, stops, (car) => rises.get(car) ?? [0, 0, 0, 0]);
   beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined, stop: stops.of(car).at, rise: rises.get(car) })), dusk);
   rain.update(dt, cameraTarget, inside ? 0 : weather.rain, SKY);
-  if (!is3d() || view.mode === 'third') leaves.update(dt, wind.value, player.position, weather.wet);
+  leaves.update(dt, wind.value, player.position, weather.wet);
   wind.value += dt;
   if (is3d()) {
-    world.showSolid();
+    world.showSolid(player.position);
     cuts = 0;
   } else {
     // Bajo un puente se pisa la calle, no el tablero.
     cuts = from(vehicle?.occupied ? vehicle.y : player.position.y, () => world.updateCutaway(px, pz, player.floor, iso.camera.position, creative.altitude));
     if (train) train.reveal(cameraTarget, iso.camera.position);
   }
-  if (dialogOpen() && document.pointerLockElement) document.exitPointerLock();
-  player.root.visible = view.mode !== 'first';
-  viewmodel.root.visible = view.mode === 'first' && !vehicle.occupied;
-  viewmodel.update(player.attackProgress, mouse.right, player.stepPhase);
   player.setSilhouette(!is3d() && !vehicle.occupied && !ride && !myBus);
 
   shake.multiplyScalar(Math.exp(-14 * dt));
   if (stageAt) cameraTarget.copy(stageAt);
   else cameraTarget.set(px, player.position.y + 1.0, pz).add(shake);
+  updateGroundView(dt, inside, aiming);
   // Dentro de un edificio ya se abren los muros; fuera, la cámara se asoma si
   // un talud o un muro de contención tapa al jugador.
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
@@ -4475,20 +4647,13 @@ function step(dt: number, now: number): void {
   const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
   mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);
   mistUniforms.uMistAir.value.z = wind.value;
-  if (is3d()) {
-    view.update(dt, {
-      position: player.position,
-      floor: player.floor,
-      indoors: inside,
-      aiming,
-      heading: vehicle.occupied ? vehicle.heading : null,
-    }, world);
-  }
 
   shadowAt.set(px, player.position.y, pz);
+  // A ras de suelo interesa lo que se tiene delante.
+  if (is3d()) shadowAt.addScaledVector(view.forward, SPAN * 0.55);
   const shifted = shade.follow(shadowAt, cycle.sunOffset);
   const npcInShadow = npcs.agents.some(
-    (a) => a.active && Math.abs(a.x - px) <= SPAN + 2 && Math.abs(a.z - pz) <= SPAN + 2,
+    (a) => a.active && Math.abs(a.x - shadowAt.x) <= SPAN + 2 && Math.abs(a.z - shadowAt.z) <= SPAN + 2,
   );
 
   if (cuts !== lastCuts || world.ghostIds.length !== lastGhosts) {
@@ -4646,8 +4811,14 @@ interface CtaApi {
   drive(x: number, z: number, steps?: number): void;
   /** Giro e inclinación en grados y distancia en metros. */
   look(yawDeg: number, pitchDeg: number, distance: number): void;
-  /** Vistas a ras de suelo, aún sin tecla: solo para comprobar el cielo. */
+  /** Pasa a la cámara siguiente. */
   cycleView(): void;
+  /** Pone una de las tres cámaras. */
+  view(mode: ViewMode): void;
+  /** Hacia dónde mira la cámara a ras de suelo, en grados. */
+  gaze(yawDeg: number, pitchDeg: number): void;
+  /** Botón del ratón, sin ratón. */
+  hold(button: 'left' | 'right', on: boolean): void;
   /** Cámara clavada a la altura de una persona; `compass`, en grados desde el norte, como en los mapas. */
   eye(x: number, z: number, compass: number, pitch?: number, height?: number): void;
   setHour(hour: number): void;
@@ -4816,8 +4987,13 @@ const api: CtaApi = {
     view.pinned = new THREE.Vector3(x, world.groundAt(x, z) + height, z);
     view.yaw = Math.PI - THREE.MathUtils.degToRad(compass);
     view.pitch = THREE.MathUtils.degToRad(pitch);
-    if (!is3d()) cycleView();
+    if (!is3d()) view.mode = 'third';
+    applyDaylight();
+    shade.refresh();
   },
+  view: (mode) => setView(mode),
+  gaze: (yawDeg, pitchDeg) => { view.yaw = THREE.MathUtils.degToRad(yawDeg); view.pitch = THREE.MathUtils.degToRad(pitchDeg); },
+  hold(button, on) { mouse[button] = on; if (button === 'left' && on) tryAttack(); },
   traffic(on: boolean): void {
     trafficOn = on;
     for (const t of traffic.cars) t.car.root.visible = on && t.out;
@@ -5048,6 +5224,12 @@ async function start(): Promise<void> {
   for (const breed of BREEDS) new DogFigure(breed, world.mats.solid(0xffffff)).dispose();
   requestAnimationFrame(frame);
   loading.done();
+  const kept = VIEW_MODES.find((mode) => mode === localStorage.getItem(VIEW_KEY));
+  if (kept && kept !== 'iso') {
+    setView(kept);
+    notify('Haz clic para mirar con el ratón.', 4000);
+  }
   firstSteps();
+  void catchUp();
 }
 export const started = start();

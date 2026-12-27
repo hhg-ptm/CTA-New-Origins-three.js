@@ -3,10 +3,10 @@ import { pointInPolygon, segmentHitsPrism, type Vec2 } from '../core/geom';
 import { localBoard } from '../render/localSigns';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
-import { box as soft, buildPlant } from './kit';
+import { box as soft, buildPlant, dinnerTable } from './kit';
 import { lookFor } from './locals';
 import type { LocalRoom } from './localRooms';
-import { DOORS_M, mallAxes, mallPoint, mallQuad, mallRing, mallSolids, pillarsOf, restPieces, slotsOf, TOTEM, UNIT_M, within, type Facing, type MallDef, type MallUnit, type Rect } from './mallPlan';
+import { DOORS_M, LANES, mallAxes, mallPoint, mallQuad, mallRing, mallSolids, pillarsOf, PORTALS, restPieces, slotsOf, UNIT_M, within, type Facing, type MallDef, type MallUnit, type Rect } from './mallPlan';
 import type { Ground } from './slope';
 import type { Solid } from './structures';
 
@@ -20,6 +20,8 @@ const INSIDE_M = 34;
 const PEEK_M = 30;
 /** Lo que tarda en volver un tabique que se ha quitado, para que no parpadee al andar. */
 const HOLD_MS = 280;
+/** Locales abiertos a la galería, sin luna. */
+const OPEN: ReadonlySet<string> = new Set(['phone', 'perfume', 'pastry', 'icecream', 'tea', 'sandwich', 'pizza']);
 /** Alto del dintel de los escaparates. */
 const GLASS_TOP = 2.75;
 const TURN: Record<Facing, number> = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 };
@@ -27,6 +29,36 @@ const TURN: Record<Facing, number> = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Mat
 const TUBE = new THREE.MeshBasicMaterial({ color: 0xfff3dc });
 
 const CEILING = new THREE.MeshBasicMaterial({ color: 0xb9b3a8 });
+/** Bóveda por dentro y su lucernario. */
+const VAULT = new THREE.MeshBasicMaterial({ color: 0xcfd0ca });
+const SKYLIGHT = new THREE.MeshBasicMaterial({ color: 0xe4eef0 });
+
+/** Colores de la fachada: bloque arena con hiladas granates, bloque blanco a la avenida y acero verde agua. */
+const SAND = 0xd3b98f;
+const MAROON = 0x8d5a4e;
+const CHALK = 0xe6e5df;
+const TEAL = 0x3f9a98;
+
+/** Cotas de la fachada de la calle Londres, medidas a pie de calle: van a nivel aunque la acera suba. */
+const BANDS = [[10.05, 0.2], [10.45, 0.2], [12.35, 0.3]] as const;
+const LADDER = [10.95, 12.05] as const;
+/** Lamas de ventilación del aparcamiento: las claras de arriba, y desde dónde son oscuras. */
+const LOUVRE = [5.55, 6.75] as const;
+/** Pilares de la calle Londres: uno cada tantos metros, hasta donde acaba el aparcamiento. */
+const POSTS = { from: 8.9, every: 7.9, to: 163 } as const;
+/** Portones de las salidas de emergencia y armarios de contadores. */
+const EXITS = [26.8, 60, 107] as const;
+const METERS = [18.2, 24.8] as const;
+
+/** Recuadros que quedan de unos al quitarles otros. */
+function without(rects: readonly Rect[], holes: readonly Rect[]): Rect[] {
+  return holes.reduce<Rect[]>((left, [a, b, c, d]) => left.flatMap(([u0, v0, u1, v1]): Rect[] => {
+    if (a >= u1 || c <= u0 || b >= v1 || d <= v0) return [[u0, v0, u1, v1]];
+    const [m0, m1] = [Math.max(v0, b), Math.min(v1, d)];
+    const pieces: Rect[] = [[u0, v0, u1, m0], [u0, m1, u1, v1], [u0, m0, Math.max(u0, a), m1], [Math.min(u1, c), m0, u1, m1]];
+    return pieces.filter((r) => r[2] - r[0] > 0.02 && r[3] - r[1] > 0.02);
+  }), [...rects]);
+}
 
 /** Dónde está quien juega: fuera, en las tiendas o en el aparcamiento. */
 type Level = 'far' | 'out' | 'floor' | 'cellar';
@@ -63,6 +95,9 @@ export class Mall {
   private readonly cellar = new THREE.Group();
   /** Tapa de lo macizo del sótano: solo hace falta estando en él. */
   private readonly lid = new THREE.Group();
+  /** Lo alto de los pilares: desde arriba taparía los coches, y a ras de suelo falta. */
+  private readonly shafts = new THREE.Group();
+  private entire = false;
   private readonly cellarWalls: (Cut & { out: Vec2 })[] = [];
   private readonly goods = new THREE.Group();
   private readonly shops: Shop[] = [];
@@ -83,12 +118,12 @@ export class Mall {
     this.root.rotation.y = def.angle;
     this.root.add(this.roof, this.upper, this.cellar);
     this.upper.add(this.goods);
-    this.cellar.add(this.lid);
+    this.cellar.add(this.lid, this.shafts);
     this.solids = mallSolids(def);
     this.shell();
     this.cover();
     this.porch();
-    this.totem();
+    this.mouth();
   }
 
   /** Lo de dentro, en un segundo paso, y fundirlo todo. */
@@ -98,9 +133,9 @@ export class Mall {
     this.rests();
     this.travelator();
     this.garage();
-    for (const g of [this.roof, this.gate.full, this.gate.stub, this.goods, this.lid, ...this.sides.flatMap((s) => [s.full, s.stub]), ...this.cellarWalls.flatMap((s) => [s.full, s.stub]), ...this.shops.flatMap((s) => [s.full, s.stub])]) this.fuse(g);
+    for (const g of [this.roof, this.gate.full, this.gate.stub, this.goods, this.lid, this.shafts, ...this.sides.flatMap((s) => [s.full, s.stub]), ...this.cellarWalls.flatMap((s) => [s.full, s.stub]), ...this.shops.flatMap((s) => [s.full, s.stub])]) this.fuse(g);
     this.fuse(this.upper, new Set<THREE.Object3D>([this.goods, ...this.shops.flatMap((s) => [s.full, s.stub])]));
-    this.fuse(this.cellar, new Set<THREE.Object3D>([this.lid, ...this.cellarWalls.flatMap((s) => [s.full, s.stub])]));
+    this.fuse(this.cellar, new Set<THREE.Object3D>([this.lid, this.shafts, ...this.cellarWalls.flatMap((s) => [s.full, s.stub])]));
     this.setHidden(false);
   }
 
@@ -111,7 +146,7 @@ export class Mall {
   private fuse(g: THREE.Group, keep: ReadonlySet<THREE.Object3D> = new Set()): void {
     bakeMetricUv(g);
     mergeStatic(g, this.mats.paintwork, keep);
-    g.traverse((o) => { if (o instanceof THREE.Mesh && (o.material === this.mats.pane || o.material === TUBE)) o.castShadow = false; });
+    g.traverse((o) => { if (o instanceof THREE.Mesh && (o.material === this.mats.pane || o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = false; });
   }
 
   // ---------------------------------------------------------------- piezas
@@ -149,18 +184,31 @@ export class Mall {
 
   // --------------------------------------------------------------- fachadas
 
+  /** Hasta dónde sube el muro en ese punto: la ampliación es más alta que la parte vieja, y a poniente queda una franja baja. */
+  private topAt(u: number, front: boolean): number {
+    const { def } = this;
+    return u < def.west ? def.floor + 0.6 : u < def.seam ? def.top : front && u > 168 ? def.front : def.low;
+  }
+
   /** Muros de fuera, uno por lado del contorno, agrupados por donde miran. */
   private shell(): void {
     const { def, mats } = this;
-    const brick = mats.solid(0xd2bd98, 0.9);
-    const pale = mats.plasterTinted(0xe4e0d4);
+    const sand = mats.block(SAND);
+    const chalk = mats.block(CHALK);
+    const cap = mats.solid(0xd9d6cc, 0.7);
     const at = (out: Vec2): Cut => {
       let side = this.sides.find((s) => s.out.x === out.x && s.out.z === out.z);
       if (!side) this.sides.push(side = { ...this.cut(this.root), out });
       return side;
     };
-    def.ring.forEach((a, i) => {
-      const b = def.ring[(i + 1) % def.ring.length]!;
+    const { gate } = def;
+    // Además del contorno, los muros altos que quedan detrás de lo bajo.
+    const inner: [Vec2, Vec2][] = [
+      [{ x: def.west, z: 102.2 }, { x: def.west, z: 64.2 }],
+      [{ x: gate[0], z: gate[3] }, { x: gate[2], z: gate[3] }],
+      [{ x: gate[2], z: gate[3] }, { x: gate[2], z: gate[1] }],
+    ];
+    for (const [a, b, back] of [...def.ring.map((p, i) => [p, def.ring[(i + 1) % def.ring.length]!, false] as const), ...inner.map(([p, q]) => [p, q, true] as const)]) {
       const [du, dv] = [b.x - a.x, b.z - a.z];
       const long = Math.hypot(du, dv);
       // El contorno va con el fondo a la derecha: la calle queda a la izquierda.
@@ -175,102 +223,165 @@ export class Mall {
         g.rotation.y = Math.atan2(nu, nv);
         to.add(g);
       }
-      const north = out.z === -1 && a.z < 0.1;
-      const south = out.z === 1;
+      const north = !back && out.z === -1 && a.z < 0.1;
       const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => { const p = mallPoint(def, a.x + du * k + nu * 0.4, a.z + dv * k + nv * 0.4); return this.ground(p.x, p.z); });
-      const base = Math.min(...feet) - 0.8;
-      const skin = north || out.x === 1 ? brick : pale;
-      const holes = north ? [[def.ramp.box[0], def.ramp.box[2]], [def.porch.u0, def.porch.u1]].map(([p, q]) => [long - q!, long - p!] as const).sort((p, q) => p[0] - q[0]) : [];
+      const base = back ? def.floor - 0.4 : Math.min(...feet) - 0.8;
+      const skin = out.z === -1 || out.x === 1 || (back && out.z !== 0) || (a.x < 1 && b.x < 1 && b.z < 1) ? sand : chalk;
+      const front = out.z === -1 || out.x === 1;
+      // Se parte donde cambia de altura; en la fachada principal, además, en los huecos.
+      const u = (x: number): number => b.x + ((a.x - b.x) * x) / long;
+      const breaks = [def.west, def.seam, 168, ...(north ? [gate[2], def.porch.u0, def.porch.u1] : [])].map((k) => (Math.abs(du) < 1 ? -1 : ((k - b.x) / (a.x - b.x)) * long)).filter((x) => x > 0.05 && x < long - 0.05).sort((p, q) => p - q);
+      // El costado de la boca del aparcamiento es bajo hasta el retranqueo.
+      const corner = !back && b.x === 0 && b.z === 0;
+      if (corner) breaks.push(gate[3]);
       let from = 0;
-      for (const [h0, h1] of [...holes, [long, long] as const]) {
-        if (h0 - from > 0.02) {
-          this.box(wall, skin, h0 - from, def.top - base, 0.36, (from + h0) / 2, (def.top + base) / 2, -0.18);
-          this.box(low, skin, h0 - from, def.floor + CUT - base, 0.36, (from + h0) / 2, (def.floor + CUT + base) / 2, -0.18);
-        }
-        from = h1;
+      for (const to of [...breaks, long]) {
+        const mid = u((from + to) / 2);
+        const [w, c] = [to - from, (from + to) / 2];
+        const top = this.topAt(mid, front);
+        from = to;
+        if ((north && mid < gate[2]) || (corner && c < gate[3])) continue;
+        // Encima de las puertas sigue el muro, detrás del pórtico.
+        const gap = north && mid > def.porch.u0 && mid < def.porch.u1;
+        if (gap) continue;
+        this.box(wall, skin, w, top - base, 0.36, c, (top + base) / 2, -0.16);
+        this.box(low, skin, w, def.floor + CUT - base, 0.36, c, (def.floor + CUT + base) / 2, -0.16);
+        this.box(wall, cap, w + 0.1, 0.16, 0.46, c, top + 0.06, -0.16);
       }
-      // Encima de la entrada de coches sigue el muro; en la principal, el pórtico.
-      if (north) this.box(wall, skin, holes[1]![1] - holes[1]![0], def.top - def.floor + 0.2, 0.36, (holes[1]![0] + holes[1]![1]) / 2, (def.top + def.floor - 0.2) / 2, -0.18);
-      this.box(wall, mats.solid(0xf1efe8, 0.6), long + 0.3, 0.28, 0.5, long / 2, def.top + 0.1, -0.16);
-      if (long < 9) return;
+      if (back) continue;
       if (north) this.northFace(wall, long);
-      else if (out.x === 1) this.eastFace(wall, long);
-      else if (south) this.southFace(wall, long, base, a.x > 150);
-      else this.columns(wall, long, base, 0x7fb0ae, 9);
-    });
+      else if (out.x === 1 && a.x > 230) this.eastFace(wall, long, a);
+      else if (out.z === -1 && a.x > 230) this.serviceFace(wall, long);
+      else if (out.z === 1 && long > 40) this.southFace(wall, b.x);
+      else if (out.x === -1 && long > 20) this.columns(wall, Array.from({ length: Math.floor(long / 8) }, (_, i) => 4 + i * 8), base, this.topAt(a.x, false) - 0.6);
+    }
   }
 
-  /** Pilares de acero verde agua, con el capitel abierto en abanico. */
-  private columns(g: THREE.Group, long: number, foot: number, color: number, every: number, skip: (x: number) => boolean = () => false): void {
-    const steel = this.mats.solid(color, 0.45, 0.35);
-    const { top } = this.def;
-    const n = Math.max(1, Math.round(long / every));
-    for (let i = 0; i <= n; i += 1) {
-      const x = 0.3 + ((long - 0.6) * i) / n;
-      if (skip(x)) continue;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, top - 1.2 - foot, 10), steel);
-      pole.position.set(x, (top - 1.2 + foot) / 2, 0.42);
+  /** Pilares de acero verde agua: un tubo y, arriba, dos cuñas abiertas que sobresalen del peto. */
+  private columns(g: THREE.Group, spots: readonly number[], foot: number, top: number, color = TEAL): void {
+    const steel = this.mats.solid(color, 0.5, 0.25);
+    for (const x of spots) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, top - 0.9 - foot, 12), steel);
+      pole.position.set(x, (top - 0.9 + foot) / 2, 0.42);
       pole.castShadow = pole.receiveShadow = true;
       g.add(pole);
-      for (const k of [-0.9, -0.45, 0, 0.45, 0.9]) this.bar(g, steel, [x, top - 1.35, 0.42], [x + k, top - 0.25, 0.3 + (k === 0 ? 0.35 : 0)], 0.07);
+      this.box(g, steel, 0.5, 1.2, 0.42, x, top - 0.55, 0.42);
+      for (const s of [-1, 1]) {
+        // Cuña hueca: estrecha abajo y ancha arriba, vencida hacia fuera.
+        const shape = new THREE.Shape([new THREE.Vector2(s * 0.12, 0), new THREE.Vector2(s * 0.34, 0), new THREE.Vector2(s * 1.02, 1.5), new THREE.Vector2(s * 0.2, 1.5)]);
+        const wedge = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.62, bevelEnabled: false }), steel);
+        wedge.position.set(x, top - 0.3, 0.12);
+        wedge.castShadow = wedge.receiveShadow = true;
+        g.add(wedge);
+      }
     }
   }
 
-  /** La de la calle Londres: ladrillo claro con bandas rojizas, celosía blanca de lado a lado y rejillas del aparcamiento abajo. */
+  /** Hiladas de color a lo largo de un paño. */
+  private bands(g: THREE.Group, x0: number, x1: number): void {
+    for (const [y, h] of BANDS) this.box(g, this.mats.block(MAROON), x1 - x0, h, 0.03, (x0 + x1) / 2, y, 0.02);
+  }
+
+  /** La de la calle Londres: bloque arena con hiladas granates, la escalera blanca que corre entre los pilares y las lamas del aparcamiento abajo. */
   private northFace(g: THREE.Group, long: number): void {
     const { def, mats } = this;
-    const { top, floor, porch, ramp } = def;
-    const red = mats.solid(0xa8644a, 0.9);
-    const white = mats.solid(0xf4f4ef, 0.5, 0.2);
-    const u = (x: number): number => long - x;
-    const gap = (x: number, pad = 0): boolean => u(x) > porch.u0 - pad && u(x) < porch.u1 + pad;
-    const strip = (y: number, h: number, mat: THREE.Material, deep = 0.05): void => {
-      this.box(g, mat, long - porch.u1, h, deep, (long - porch.u1) / 2, y, deep / 2);
-      this.box(g, mat, porch.u0, h, deep, long - porch.u0 / 2, y, deep / 2);
-    };
-    for (const y of [floor + 0.5, floor + 1.7, floor + 2.9]) strip(y, 0.34, red);
-    // Celosía: dos cordones y la diagonal.
-    const [y0, y1] = [top - 1.75, top - 0.65];
-    for (const y of [y0, y1]) strip(y, 0.12, white, 0.62);
-    for (let x = 0; x < long - 1; x += 1.6) {
-      if (gap(x + 0.8, 1)) continue;
-      this.bar(g, white, [x, y0, 0.55], [x + 0.8, y1, 0.55], 0.07);
-      this.bar(g, white, [x + 0.8, y1, 0.55], [x + 1.6, y0, 0.55], 0.07);
+    const { porch, gate } = def;
+    const white = mats.solid(0xf1f1ec, 0.5, 0.15);
+    const x = (u: number): number => long - u;
+    this.bands(g, x(porch.u0 - 0.4), x(gate[2]));
+    this.bands(g, 0, x(porch.u1 + 0.6));
+    const posts: number[] = [];
+    for (let u: number = POSTS.from; u < POSTS.to; u += POSTS.every) posts.push(u);
+    for (const u of posts) this.columns(g, [x(u)], this.street(u) - 0.1, this.topAt(u + 0.1, true) - 0.2);
+    // Escalera tumbada: dos largueros y un montante cada metro y pico. Junto a la entrada hace una onda.
+    const wave = (u: number): number => (u < 165 ? 0 : 0.5 * Math.sin(((u - 165) / 16.3) * Math.PI * 1.5));
+    const rung = 1.16;
+    for (let u = 9; u < 181.3 - rung / 2; u += rung) {
+      const [p, q] = [u, Math.min(u + rung, 181.3)];
+      for (const y of LADDER) this.bar(g, white, [x(p), y + wave(p), 0.62], [x(q), y + wave(q), 0.62], 0.12, 0.14);
+      this.box(g, white, 0.09, LADDER[1] - LADDER[0], 0.1, x(p), (LADDER[0] + LADDER[1]) / 2 + wave(p), 0.62);
     }
-    this.columns(g, long, 3.6, 0x4f9a98, 7.8, (x) => gap(x, 1.2) || (u(x) > ramp.box[0] - 0.4 && u(x) < ramp.box[2] + 0.4));
-    // Rejillas del aparcamiento, donde la calle queda por debajo de las tiendas.
-    const dark = mats.solid(0x3c4246, 0.6, 0.4);
-    const blade = mats.solid(0x8f979a, 0.5, 0.4);
-    for (let s = 24; s < 128; s += 7.8) {
-      const w = 6;
-      const x = u(s + w / 2);
-      this.box(g, dark, w, 0.95, 0.06, x, floor - 0.62, 0.02);
-      for (let k = 0; k < 6; k += 1) this.box(g, blade, w, 0.05, 0.1, x, floor - 1.02 + k * 0.16, 0.06).rotation.x = 0.5;
+    this.box(g, white, 0.12, 1.24, 0.12, x(181.3), (LADDER[0] + LADDER[1]) / 2 + wave(181.3), 0.62);
+    for (const u of [167, 172, 177, 181]) this.box(g, white, 0.1, 0.12, 0.6, x(u), LADDER[0] + wave(u), 0.3);
+    // Lamas: rosadas arriba y, debajo, sobre el hueco oscuro.
+    const pink = mats.solid(0xc79a8a, 0.75);
+    const dark = mats.solid(0x25262a, 0.8);
+    const shade = mats.solid(0x9a7268, 0.8);
+    const [y0, y1] = LOUVRE;
+    for (let u = gate[2] + 0.4; u < POSTS.to; u += POSTS.every) {
+      const end = Math.min(u + POSTS.every, POSTS.to);
+      const foot = Math.min(this.street(u), this.street(end)) - 0.1;
+      const [w, c] = [end - u, x((u + end) / 2)];
+      this.box(g, pink, w, y1 - y0, 0.05, c, (y0 + y1) / 2, 0.02);
+      for (let y = y0 + 0.08; y < y1; y += 0.16) this.box(g, pink, w, 0.09, 0.07, c, y, 0.07);
+      if (y0 - foot < 0.3) continue;
+      this.box(g, dark, w, y0 - foot, 0.04, c, (y0 + foot) / 2, 0.02);
+      for (let y = y0 - 0.12; y > foot + 0.05; y -= 0.2) this.box(g, shade, w, 0.07, 0.07, c, y, 0.07);
     }
-    // Salidas de emergencia y carteles.
-    for (const s of [150, 186, 222]) {
-      this.box(g, mats.solid(0x8f9698, 0.5, 0.3), 2.5, 2.7, 0.14, u(s), this.street(s) + 1.3, 0.05);
-      for (const k of [-0.5, 0.5]) this.box(g, mats.solid(0xb9bec0, 0.45, 0.3), 0.94, 2.3, 0.06, u(s) + k, this.street(s) + 1.2, 0.14);
+    // Salidas de emergencia: tres hojas grises en su marco, y los contadores al lado.
+    const [steel, leaf] = [mats.solid(0x7d8388, 0.55, 0.3), mats.solid(0x9da3a2, 0.5, 0.3)];
+    for (const u of EXITS) {
+      const y = this.street(u);
+      this.box(g, steel, 3.7, 2.75, 0.24, x(u), y + 1.35, 0.08);
+      for (const k of [-1, 0, 1]) this.box(g, leaf, 0.92, 2.2, 0.05, x(u) + k * 0.95, y + 1.12, 0.21);
+      for (const k of [-0.62, 0.62]) this.box(g, mats.surface('dark'), 0.05, 0.16, 0.04, x(u) + k * 0.95, y + 1.05, 0.25);
     }
-    const names = ['Rebajas de Enero', 'Vuelta al Cole', 'Semana del Pijama', 'Ven y Verás'];
-    for (const [i, s] of [140, 165, 60, 95].entries()) {
-      this.box(g, mats.solid(0xdfe3e2, 0.4, 0.3), 4.3, 1.75, 0.1, u(s), floor + 3.7, 0.08);
-      const sign = localBoard(names[i]!, { board: [0xb8323a, 0x2f6a8a, 0x5a4a8a, 0x3f7a4a][i]!, ink: '#fff6e0', font: i % 2 ? 'hand' : 'heavy' }, 4.1, 1.55);
-      if (sign) {
-        sign.position.set(u(s), floor + 3.7, 0.15);
-        g.add(sign);
-      }
+    const [m0, m1] = METERS;
+    this.box(g, steel, m1 - m0, 1.5, 0.3, x((m0 + m1) / 2), this.street(m0) + 0.7, 0.1);
+    for (let u = m0 + 0.42; u < m1; u += 0.8) {
+      this.box(g, leaf, 0.72, 1.2, 0.04, x(u), this.street(m0) + 0.78, 0.26);
+      for (const k of [0.3, 0.4, 0.5]) this.box(g, steel, 0.5, 0.03, 0.03, x(u), this.street(m0) + 0.7 + k, 0.29);
     }
-    // Boca del aparcamiento: hueco bajo, tablero azul y gálibo.
-    const [r0, r1] = [ramp.box[0], ramp.box[2]];
-    const c = u((r0 + r1) / 2);
-    this.box(g, mats.solid(0x25364f, 0.5), r1 - r0 + 0.6, 1.05, 0.3, c, floor + 0.55, 0.15);
-    const sign = localBoard('P  APARCAMIENTO  ·  BIENVENIDOS', { board: 0x25364f, ink: '#ffffff', font: 'narrow' }, 7.6, 0.95);
-    if (sign) {
-      sign.position.set(c, floor + 0.55, 0.32);
-      g.add(sign);
+    // Zócalo de pieza estriada desde donde acaban las lamas, y un portón retranqueado.
+    const ribbed = mats.plasterTinted(0xb79b76);
+    const foot = this.street(POSTS.to) - 0.1;
+    this.box(g, ribbed, porch.u0 - 0.4 - POSTS.to, 9.7 - foot, 0.05, x((porch.u0 - 0.4 + POSTS.to) / 2), (9.7 + foot) / 2, 0.02);
+    this.box(g, ribbed, long - porch.u1 - 0.6, 9.7 - this.street(210) + 0.1, 0.05, (long - porch.u1 - 0.6) / 2, (9.6 + this.street(210)) / 2, 0.02);
+    this.box(g, mats.solid(0x3a342e, 0.9), 2.1, 2.9, 0.06, x(170.5), this.street(170.5) + 1.45, 0.06);
+    this.box(g, mats.solid(0x8a7a64, 0.7), 1.7, 2.3, 0.05, x(170.5), this.street(170.5) + 1.15, 0.1);
+    // Escaparate del diner a la calle: marco negro, luna oscura y la puerta roja.
+    const [d0, d1] = [180.2, 185.6];
+    const s = this.street(183);
+    this.box(g, mats.solid(0x1d1e20, 0.5, 0.2), d1 - d0, 3.7, 0.12, x((d0 + d1) / 2), s + 1.85, 0.06);
+    this.box(g, mats.solid(0x39332f, 0.1, 0.45), d1 - d0 - 1.6, 3.2, 0.04, x(d0 + (d1 - d0 - 1.6) / 2 + 0.1), s + 1.85, 0.14);
+    for (let k = 1; k < 3; k += 1) this.box(g, mats.solid(0x1d1e20, 0.5, 0.2), 0.08, 3.4, 0.06, x(d0 + k * 1.3), s + 1.85, 0.16);
+    this.box(g, mats.solid(0xb3282a, 0.4, 0.1), 1.2, 2.9, 0.05, x(d1 - 0.8), s + 1.5, 0.15);
+    this.sign(g, 'Diner 86', { board: null, ink: '#e8382f', font: 'heavy' }, 2.6, 0.5, x(d0 + 2), s + 3.15, 0.18);
+    // Cartelón de la esquina de levante y sus apliques.
+    this.box(g, mats.solid(0x2a2c30, 0.5, 0.2), 5, 5, 0.1, x(222), 10.6, 0.08);
+    this.box(g, mats.solid(0xf3f2ec, 0.6), 4.7, 4.7, 0.06, x(222), 10.6, 0.12);
+    this.arches(g, x(222), 10.5, 0.17, 1.1);
+    this.sign(g, 'Tu centro de siempre', { board: null, ink: '#2b3338', font: 'narrow' }, 4.2, 0.6, x(222), 9.1, 0.17);
+    for (const u of [212, 217.5, 226.5, 231]) this.lamp(g, x(u), def.front - 1);
+  }
+
+  /** Aplique de brazo corto. */
+  private lamp(g: THREE.Group, x: number, y: number): void {
+    const iron = this.mats.solid(0x2a2c30, 0.5, 0.4);
+    this.box(g, iron, 0.06, 0.06, 0.5, x, y, 0.25);
+    this.box(g, iron, 0.3, 0.12, 0.22, x, y - 0.06, 0.52);
+  }
+
+  /** Letras o tablero de los de los locales. */
+  private sign(g: THREE.Object3D, text: string, look: Parameters<typeof localBoard>[1], w: number, h: number, x: number, y: number, z: number, back = false): void {
+    const face = localBoard(text, look, w, h);
+    if (!face) return;
+    face.position.set(x, y, z);
+    if (back) face.rotation.y = Math.PI;
+    g.add(face);
+  }
+
+  /** Emblema del centro: un puente de dos ojos, en acero verde. */
+  private arches(g: THREE.Object3D, x: number, y: number, z: number, r: number): void {
+    const steel = this.mats.solid(0x2fae9a, 0.4, 0.2);
+    const thick = r * 0.17;
+    for (const [k, size] of [[-0.95, 0.62], [0.6, 1]] as const) {
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(r * size - thick / 2, thick / 2, 6, 20, Math.PI), steel);
+      arc.position.set(x + k * r, y - r * 0.25, z);
+      arc.castShadow = true;
+      g.add(arc);
+      for (const s of [-1, 1]) this.box(g, steel, thick, r * 0.6, thick, x + k * r + s * (r * size - thick / 2), y - r * 0.55, z);
     }
-    for (let k = 0; k < 9; k += 1) this.box(g, mats.solid(k % 2 ? 0xf2f0e8 : 0xc4372c, 0.6), (r1 - r0) / 9, 0.14, 0.14, c - (r1 - r0) / 2 + ((k + 0.5) * (r1 - r0)) / 9, floor - 0.24, 0.3);
   }
 
   private street(u: number): number {
@@ -278,66 +389,155 @@ export class Mall {
     return this.ground(p.x, p.z);
   }
 
-  /** La del vial de servicio: dos cintas de ventanas oscuras. */
-  private eastFace(g: THREE.Group, long: number): void {
+  /** La del vial de servicio: el mismo bloque, con los pilares pasado el quiebro. */
+  private eastFace(g: THREE.Group, long: number, a: Vec2): void {
     const { def, mats } = this;
-    const glass = mats.solid(0x2c3a42, 0.12, 0.4);
-    const frame = mats.solid(0xb9bec0, 0.4, 0.5);
-    for (const y of [def.floor + 1.7, def.floor + 4.2]) {
-      this.box(g, glass, long - 2, 1.15, 0.06, long / 2, y, 0.02);
-      for (const k of [-0.6, 0.6]) this.box(g, frame, long - 2, 0.07, 0.1, long / 2, y + k, 0.04);
-      for (let x = 1; x <= long - 1; x += 1.5) this.box(g, frame, 0.06, 1.2, 0.1, x, y, 0.04);
+    this.bands(g, 0, long);
+    if (a.z > 20) this.columns(g, Array.from({ length: 6 }, (_, i) => 1.4 + i * 8.6), def.floor - 1.2, def.front - 0.2);
+    else {
+      this.box(g, mats.solid(0x3b3530, 0.8), 1.5, 2.5, 0.06, 1.6, 8.4, 0.03);
+      for (const x of [6, 14, 22]) this.lamp(g, x, def.front - 1);
     }
-    this.columns(g, long, def.floor - 1.5, 0x4f9a98, 7.8);
   }
 
-  /** La de la avenida: paños claros, rejas del aparcamiento, escaleras de salida y el nombre a lo grande. */
-  private southFace(g: THREE.Group, long: number, base: number, named: boolean): void {
+  /** El quiebro del vial: celosía de lamas arriba y las puertas de servicio debajo. */
+  private serviceFace(g: THREE.Group, long: number): void {
+    const { mats } = this;
+    this.bands(g, 0, long);
+    const [cream, dark] = [mats.solid(0xd8c8a4, 0.7), mats.solid(0x6a5c48, 0.9)];
+    this.box(g, dark, long - 0.8, 2.6, 0.05, long / 2, 11.4, 0.03);
+    for (let x = 0.5; x < long - 0.4; x += 0.2) this.box(g, cream, 0.09, 2.6, 0.12, x, 11.4, 0.08);
+    this.box(g, dark, long - 0.5, 2.5, 0.05, long / 2, 8.35, 0.02);
+    for (const [x, w] of [[1.1, 1.5], [3.2, 2.2]] as const) this.box(g, cream, w, 2.3, 0.06, x, 8.25, 0.06);
+  }
+
+  /** La de la avenida: bloque blanco, torreones grises de ventilación, rejas del aparcamiento, huecos corridos arriba y escaleras de salida rojas. `u0`, donde empieza. */
+  private southFace(g: THREE.Group, u0: number): void {
     const { def, mats } = this;
-    this.columns(g, long, base + 0.6, 0x7fb0ae, 9);
-    if (long < 30) return;
-    const dark = mats.solid(0x454c50, 0.6, 0.4);
-    const blade = mats.solid(0xa8aeb0, 0.5, 0.4);
-    for (let x = 3; x < long - 7; x += 9) {
-      this.box(g, dark, 6.2, 1.5, 0.06, x + 3.1, def.floor - 1.6, 0.02);
-      for (let k = 0; k < 13; k += 1) this.box(g, blade, 0.05, 1.5, 0.1, x + 0.3 + k * 0.47, def.floor - 1.6, 0.06);
+    const x = (u: number): number => u - u0;
+    const main = u0 < 0;
+    const steel = mats.solid(0x4a4f54, 0.6, 0.3);
+    const dark = mats.solid(0x2c2f33, 0.85);
+    const chalk = mats.solid(CHALK, 0.8);
+    const foot = def.cellar - 2.6;
+    for (const u of main ? [5.8, 24.4, 31.2, 59.5, 66, 86.5, 93, 115] : [145, 152.5, 160, 175, 183]) this.columns(g, [x(u)], main ? foot : def.cellar + 0.4, this.topAt(u, false) - 0.2, 0x3a9a94);
+    // Rejas del aparcamiento, a media altura.
+    for (const [a, b] of main ? [[19, 37.6], [59.8, 73], [106, 119]] : [[141.5, 151], [161, 173.5]]) {
+      this.box(g, dark, b! - a!, 2, 0.05, x((a! + b!) / 2), 5, 0.02);
+      for (let u = a! + 0.15; u < b!; u += 0.42) this.box(g, steel, 0.05, 2, 0.07, x(u), 5, 0.07);
+      for (const y of [4.02, 5.98]) this.box(g, steel, b! - a!, 0.09, 0.1, x((a! + b!) / 2), y, 0.07);
     }
-    const [red, grey] = [mats.solid(0xb0392e, 0.6), mats.solid(0x9ea4a6, 0.6, 0.2)];
-    for (let x = 16; x < long - 6; x += 32) {
-      // Torreta de la escalera de emergencia.
-      this.box(g, grey, 4.4, def.floor + 3 - base, 2.2, x, (def.floor + 3 + base) / 2, 1.1);
-      this.box(g, red, 4.6, 0.5, 2.4, x, def.floor + 3.1, 1.15);
-      this.box(g, red, 1, 2.1, 0.08, x - 0.9, base + 2, 2.22);
+    // Huecos corridos de la planta alta, con sus pilares blancos.
+    for (const [a, b] of main ? [[80, 100.6], [107.4, 120.4]] : [[153, 171]]) {
+      this.box(g, dark, b! - a!, 2.4, 0.05, x((a! + b!) / 2), 9.9, 0.02);
+      for (let u = a!; u <= b! + 0.1; u += (b! - a!) / Math.round((b! - a!) / 5)) this.box(g, chalk, 0.35, 2.4, 0.12, x(u), 9.9, 0.06);
     }
-    if (!named) return;
-    const w = 24;
-    const face = localBoard('Ruta de la Plata', { board: null, ink: '#25364f', font: 'narrow' }, w, w / 8);
+    for (const u of main ? [15, 45.5, 76, 104] : [138.8]) this.turret(g, x(u), this.topAt(u, false));
+    for (const u of main ? [52.6, 83, 111] : [156]) this.stairs(g, x(u), 8.1, foot + (main ? 0 : 3), 1);
+    if (!main) return;
+    this.stairs(g, x(3.4), 8.1, foot + 1, -1);
+    for (const u of [0.2, 9.8, 13.2, 17.2]) this.box(g, dark, 1, 0.8, 0.06, x(u), 9, 0.02);
+    // Escala de gato con su puerta.
+    this.box(g, mats.solid(0x3f4a66, 0.6), 0.9, 1.5, 0.06, x(20.8), 9.1, 0.03);
+    this.box(g, mats.solid(0xb8864a, 0.7), 1.7, 0.4, 0.8, x(20.8), 8.15, 0.4);
+    for (const k of [-0.2, 0.2]) this.box(g, steel, 0.05, 5.6, 0.05, x(21.8) + k, 5.4, 0.35);
+    for (let y = 2.9; y < 8.1; y += 0.4) this.box(g, steel, 0.4, 0.04, 0.04, x(21.8), y, 0.35);
+    // El nombre, en letras sueltas sobre el peto.
+    const w = 16;
+    this.sign(g, 'ruta de la plata', { board: null, ink: '#2b3338', font: 'narrow' }, w, w / 6.4, x(63.5), def.top + 2.1, 0.1);
+    this.arches(g, x(73.6), def.top + 2, 0.1, 1.05);
+    for (const y of [1.25, 2.9]) this.box(g, steel, w + 1, 0.07, 0.07, x(64.5), def.top + y, 0);
+    for (let u = 56.5; u < 74; u += 2.4) this.bar(g, steel, [x(u), def.top, -0.7], [x(u), def.top + 2.9, 0], 0.06);
+    // Banderola vertical, que asoma por encima de la cubierta.
+    this.box(g, mats.solid(0x343a44, 0.5, 0.2), 1.9, 11, 0.5, x(7.9), 12.4, 0.95);
+    for (const y of [8, 12, 15]) this.box(g, steel, 0.14, 0.14, 0.7, x(7.9), y, 0.35);
+    const face = localBoard('ruta de la plata', { board: null, ink: '#f2f2ee', font: 'narrow' }, 8.6, 1.34);
     if (face) {
-      // Por delante de los pilares, sobre dos perfiles.
-      face.position.set(long * 0.6, def.top - 2.1, 0.74);
+      face.position.set(x(7.9), 11.6, 1.22);
+      face.rotation.z = -Math.PI / 2;
       g.add(face);
-      for (const y of [-0.8, 0.8]) this.box(g, mats.solid(0x7fb0ae, 0.45, 0.35), w - 1, 0.08, 0.08, long * 0.6, def.top - 2.1 + y, 0.64);
+    }
+    this.arches(g, x(7.9), 16.9, 1.24, 0.5);
+  }
+
+  /** Torreón de ventilación: cajón gris volado y, encima, la chimenea ochavada con sus rejillas redondas. */
+  private turret(g: THREE.Group, x: number, top: number): void {
+    const { mats } = this;
+    const grey = mats.solid(0x9b9ca3, 0.85);
+    this.box(g, grey, 6.8, 4.1, 2.7, x, 6.2, 1.35);
+    this.box(g, mats.solid(0x6d6e75, 0.85), 7, 0.16, 2.9, x, 8.3, 1.4);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, top + 0.9 - 8.3, 8).rotateY(Math.PI / 8), grey);
+    shaft.position.set(x, (top + 0.9 + 8.3) / 2, 0.7);
+    shaft.castShadow = shaft.receiveShadow = true;
+    g.add(shaft);
+    const slats = mats.solid(0x55575d, 0.8);
+    for (const a of [-Math.PI / 4, 0, Math.PI / 4]) {
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 18).rotateX(Math.PI / 2).rotateY(a), slats);
+      disc.position.set(x + Math.sin(a) * 1.36, top - 0.3, 0.7 + Math.cos(a) * 1.36);
+      g.add(disc);
     }
   }
 
-  /** Tótem de la avenida, en el entrante del fondo. */
-  private totem(): void {
-    const { def, mats } = this;
-    const { u, v, half } = TOTEM;
-    const p = mallPoint(def, u, v);
-    const y = this.ground(p.x, p.z);
-    const g = new THREE.Group();
-    g.position.set(u, y, v);
-    this.root.add(g);
-    this.box(g, mats.solid(0xf4f4ef, 0.4), half * 2, 9.4, 0.7, 0, 4.4, 0);
-    this.box(g, mats.solid(0x25364f, 0.5), half * 2 + 0.06, 2.4, 0.76, 0, 8.1, 0);
-    this.box(g, mats.solid(0x4f9a98, 0.45, 0.35), 0.3, 9.8, 0.8, -half - 0.1, 4.5, 0);
-    for (const s of [1, -1]) for (const [text, ink, w, h, at] of [['Ruta de la Plata', '#ffffff', half * 2 - 0.3, 0.75, 8.4], ['P', '#ffffff', 1, 0.8, 7.5], ['centro comercial', '#25364f', half * 2 - 0.5, 0.6, 6.2]] as const) {
-      const sign = localBoard(text, { board: null, ink, font: 'narrow' }, w, h);
-      if (!sign) continue;
-      sign.position.set(0, at, s * 0.41);
-      sign.rotation.y = s > 0 ? 0 : Math.PI;
-      g.add(sign);
+  /** Escalera de salida de dos tramos, roja, con barandilla gris. Baja hacia `way`. */
+  private stairs(g: THREE.Group, x: number, top: number, foot: number, way: 1 | -1): void {
+    const { mats } = this;
+    const red = mats.solid(0xa63f2c, 0.6, 0.1);
+    const rail = mats.solid(0xa9afb2, 0.5, 0.4);
+    const half = (top + foot) / 2;
+    const run = 4.6;
+    this.box(g, mats.solid(0x596068, 0.6), 1, 2.1, 0.06, x, top + 1.05, 0.03);
+    this.box(g, red, 2.2, 0.22, 1.7, x, top - 0.11, 0.95);
+    this.box(g, red, 1.6, 0.2, 3, x + way * (run + 1.8), half - 0.1, 1.6);
+    const flights = [[x + way * 1.1, top, x + way * (run + 1.1), half, 0.8], [x + way * (run + 1.1), half, x + way * 1.1, foot, 2.3]] as const;
+    for (const [p, y0, q, y1, z] of flights) {
+      for (const k of [-0.62, 0.62]) {
+        this.bar(g, red, [p, y0 - 0.15, z + k], [q, y1 - 0.15, z + k], 0.08, 0.3);
+        this.bar(g, rail, [p, y0 + 0.95, z + k], [q, y1 + 0.95, z + k], 0.05);
+        for (let i = 0; i <= 4; i += 1) this.box(g, rail, 0.04, 1, 0.04, p + ((q - p) * i) / 4, y0 + ((y1 - y0) * i) / 4 + 0.45, z + k);
+      }
+      const n = Math.round((y0 - y1) / 0.2);
+      for (let i = 0; i < n; i += 1) this.box(g, rail, run / n + 0.03, 0.04, 1.2, p + ((q - p) * (i + 0.5)) / n, y0 + ((y1 - y0) * (i + 1)) / n + 0.02, z);
+    }
+    for (const [k, z] of [[-1, 1.75], [1, 1.75]] as const) this.box(g, rail, 0.05, 1, 0.05, x + k, top + 0.5, z);
+    this.box(g, rail, 2.2, 0.05, 0.05, x, top + 1, 1.75);
+    for (const [px, pz, y] of [[x, 1.7, top], [x + way * (run + 1.8), 3, half]] as const) this.box(g, red, 0.16, y - foot + 0.6, 0.16, px, (y + foot - 0.6) / 2, pz);
+  }
+
+  /** Boca del aparcamiento, en la esquina: cuerpo bajo, tablero azul, barra de gálibo y el poste con la P. */
+  private mouth(): void {
+    const { def, mats, roof } = this;
+    const [u0, v0, u1, v1] = def.gate;
+    const c = (u0 + u1) / 2;
+    const g = this.sides.find((s) => s.out.z === -1)!.full;
+    const navy = mats.solid(0x232c55, 0.5);
+    this.slab(roof, mats.solid(0x8a7058, 0.92), [u0, v0 + 0.2, u1, v1], 7.35, 7.6);
+    this.slab(g, navy, [u0 - 0.1, v0 - 0.35, u1, v0 + 0.05], 6.45, 7.75);
+    this.slab(g, mats.solid(0xa07a4e, 0.8), [u0, v0 - 0.2, u1, v0 + 0.3], 6.15, 6.45);
+    this.slab(g, mats.block(0xc9a08c), [u0 - 0.35, v0 - 0.3, u0, v0 + 9.8], 3.2, 7.7);
+    // La fachada mira a la calle: los tableros van de espaldas a los ejes.
+    this.sign(g, 'BIENVENIDOS', { board: null, ink: '#ffffff', font: 'narrow' }, 4.4, 0.7, c - 0.3, 7.1, v0 - 0.37, true);
+    const white = mats.solid(0xf4f4ef, 0.5);
+    this.slab(g, white, [u1 - 1.15, v0 - 0.38, u1 - 0.25, v0 - 0.34], 6.65, 7.55);
+    this.sign(g, 'P', { board: null, ink: '#232c55', font: 'heavy' }, 5.4, 0.68, u1 - 0.7, 7.1, v0 - 0.4, true);
+    for (const [i, u] of [u0 + 0.45, u0 + 1.1].entries()) {
+      for (const [r, mat, z] of [[0.28, mats.solid(0xc4372c, 0.5), 0.37], [0.2, white, 0.39]] as const) {
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.03, 20).rotateX(Math.PI / 2), mat);
+        disc.position.set(u, 7.1, v0 - z);
+        g.add(disc);
+      }
+      this.sign(g, i ? '1,9' : '20', { board: null, ink: '#1d1e20', font: 'narrow' }, 1.9, 0.24, u, 7.1, v0 - 0.42, true);
+    }
+    for (let k = 0; k < 11; k += 1) this.slab(g, k % 2 ? white : mats.solid(0xc4372c, 0.6), [u0 + 0.3 + (k * (u1 - u0 - 0.6)) / 11, v0 - 0.5, u0 + 0.3 + ((k + 1) * (u1 - u0 - 0.6)) / 11, v0 - 0.42], 5.92, 6.02);
+    // Poste blanco de la esquina, con el disco de la P por las dos caras.
+    this.slab(g, white, [u0 - 1.5, v0 - 0.6, u0 - 0.5, v0 - 0.1], 3, 11.6);
+    for (const s of [-1, 1]) {
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.12, 28).rotateX(Math.PI / 2), white);
+      const face = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.14, 28).rotateX(Math.PI / 2), mats.solid(TEAL, 0.5));
+      for (const o of [disc, face]) {
+        o.position.set(u0 - 1, 9.9, v0 - 0.35 + s * 0.32);
+        g.add(o);
+      }
+      this.sign(g, 'P', { board: null, ink: '#ffffff', font: 'heavy' }, 7.4, 0.95, u0 - 1, 9.9, v0 - 0.35 + s * 0.41, s < 0);
     }
   }
 
@@ -346,22 +546,35 @@ export class Mall {
   /** Blanca en la ampliación y parda en la parte vieja, con las bóvedas acristaladas y la maquinaria. */
   private cover(): void {
     const { def, mats, roof } = this;
-    const y = def.top - 0.7;
+    const domes = def.vaults.map(({ u0, u1, v, half }): Rect => [u0 + 0.4, v - half * 0.7, u1 - 0.4, v + half * 0.7]);
+    /** La ampliación es más alta. */
+    const [high, y] = [def.top - 0.7, def.low - 0.7];
+    const roofAt = (u: number): number => (u < def.seam ? high : y);
+    const [, , g2, g3] = def.gate;
+    // El cuerpo de la boca del aparcamiento queda aparte, y el pórtico se cubre solo.
+    const { u0: p0, u1: p1, deep } = def.porch;
+    const ring = [{ x: g2, z: 0 }, { x: p0, z: 0 }, { x: p0, z: deep }, { x: p1, z: deep }, { x: p1, z: 0 }, ...def.ring.slice(1), { x: 0.1, z: g3 }, { x: g2, z: g3 }];
     // Las tapas siguen el contorno: el triángulo sale de la forma.
     const tier = (from: number, to: number, mat: THREE.Material): void => {
-      const pts = def.ring.map((p) => new THREE.Vector2(THREE.MathUtils.clamp(p.x, from, to), p.z)).filter((p, i, all) => !p.equals(all[(i + 1) % all.length]!));
-      const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.35, bevelEnabled: false }).rotateX(Math.PI / 2);
+      const pts = ring.map((p) => new THREE.Vector2(THREE.MathUtils.clamp(p.x, from, to), p.z)).filter((p, i, all) => !p.equals(all[(i + 1) % all.length]!));
+      const shape = new THREE.Shape(pts);
+      // Bajo las bóvedas está abierta: por ahí entra la luz a las galerías.
+      for (const [a, b, c, d] of domes) if (a > from && c < to) shape.holes.push(new THREE.Path([[a, b], [a, d], [c, d], [c, b]].map(([p, q]) => new THREE.Vector2(p, q))));
+      const g = new THREE.ExtrudeGeometry(shape, { depth: 0.35, bevelEnabled: false }).rotateX(Math.PI / 2);
       const mesh = new THREE.Mesh(g, mat);
-      mesh.position.y = y;
+      mesh.position.y = roofAt(from);
       mesh.castShadow = mesh.receiveShadow = true;
       roof.add(mesh);
     };
-    // El patio de carga queda fuera de los dos.
-    tier(-20, def.seam, mats.solid(0xe9e8e2, 0.85));
+    // La franja de poniente queda fuera de los dos.
+    tier(def.west, def.seam, mats.solid(0xe9e8e2, 0.85));
     tier(def.seam, 260, mats.solid(0xa58d78, 0.92));
+    // El escalón entre las dos.
+    this.slab(roof, mats.block(CHALK), [def.seam - 0.3, 0.4, def.seam, 101.8], y - 0.2, def.top);
     // Techo de las tiendas, que solo se ve a ras de suelo: paño claro con sus líneas de luz.
-    for (const [u0, v0, u1, v1] of def.floors) this.slab(roof, CEILING, [Math.max(u0, 0), v0 + (v0 === 0 ? def.porch.deep : 0), u1, v1], def.floor + 4.62, def.floor + 4.7);
-    for (const [u0, v, u1] of [[47, 25, 193], [47, 29, 193], [47, 54, 193], [47, 58, 193], [47, 34, 58], [47, 46, 58], [161, 40.4, 206]] as const) this.slab(roof, TUBE, [u0, v - 0.09, u1, v + 0.09], def.floor + 4.58, def.floor + 4.63);
+    for (const [u0, v0, u1, v1] of without(def.floors, [[-20, 0, def.west, 110], [-20, 0, 260, def.porch.deep], ...domes])) this.slab(roof, CEILING, [u0, v0, u1, v1], def.floor + 4.62, def.floor + 4.7);
+    for (const { u0, u1, v, half, rose } of def.vaults) this.dome(u0 + 0.4, u1 - 0.4, v, half * 0.7, rose === true);
+    for (const [u0, v, u1] of [[47, 23.8, 193], [47, 30.2, 193], [47, 52.8, 193], [47, 59.2, 193], [47, 34, 58], [47, 46, 58], [161, 36.9, 208], [161, 43.9, 208], [196, 18, 207], [196, 50, 213], [196, 56, 206], [196, 62, 206]] as const) this.slab(roof, TUBE, [u0, v - 0.09, u1, v + 0.09], def.floor + 4.58, def.floor + 4.63);
     for (const { u0, u1, v, half, rose } of def.vaults) this.vault(u0, u1, v, half, y, rose === true);
     this.seamVault(y);
     const steel = mats.surface('metal');
@@ -369,21 +582,53 @@ export class Mall {
     // Rejilla de lucernarios de la plaza nueva, y sueltos por la ampliación.
     const sky = mats.solid(0x9dbcc6, 0.12, 0.3);
     const light = (u: number, v: number, w: number): void => {
-      this.box(roof, white, w + 0.24, 0.32, w + 0.24, u, y + 0.16, v);
-      this.box(roof, sky, w, 0.06, w, u, y + 0.35, v);
+      this.box(roof, white, w + 0.24, 0.32, w + 0.24, u, roofAt(u) + 0.16, v);
+      this.box(roof, sky, w, 0.06, w, u, roofAt(u) + 0.35, v);
     };
     for (let i = 0; i < 4; i += 1) for (let k = 0; k < 11; k += 1) light(47.6 + i * 2.7, 27 + k * 2.8, 1.7);
     for (const v of [27, 56]) for (let u = 64; u < 102; u += 5.6) light(u, v, 1.7);
     for (const [u, v] of [[25, 12], [60, 10], [78, 12], [96, 9], [30, 80], [62, 86], [84, 78], [96, 90]] as const) light(u, v, 1.3);
     // Climatizadoras y conductos.
     for (const [u, v, w, d, h] of [[26, 30, 5, 4, 2.2], [32, 70, 7, 3, 2], [58, 84, 6, 4, 2.4], [72, 44, 7, 5, 2.4], [88, 70, 8, 3, 2.2], [92, 46, 5, 4, 2], [198, 26, 6, 4, 2.2], [201, 62, 6, 5, 2.4], [222, 50, 6, 5, 2.2], [150, 40, 7, 4, 2], [222, 10, 4, 3, 1.8]] as const) {
-      this.box(roof, steel, w, h, d, u, y + h / 2, v);
-      this.box(roof, mats.solid(0x5a6266, 0.5, 0.3), w * 0.7, 0.1, d * 0.6, u, y + h + 0.05, v);
+      this.box(roof, steel, w, h, d, u, roofAt(u) + h / 2, v);
+      this.box(roof, mats.solid(0x5a6266, 0.5, 0.3), w * 0.7, 0.1, d * 0.6, u, roofAt(u) + h + 0.05, v);
     }
-    for (const [u0, v0, u1, v1] of [[20, 20, 52, 20], [52, 20, 52, 24], [70, 24, 70, 44], [70, 44, 92, 44], [34, 68, 88, 68], [118, 34, 156, 34], [136, 34, 136, 62], [194, 26, 194, 62], [205, 26, 205, 40]] as const) this.slab(roof, steel, [Math.min(u0, u1) - 0.4, Math.min(v0, v1) - 0.4, Math.max(u0, u1) + 0.4, Math.max(v0, v1) + 0.4], y + 0.25, y + 0.95);
+    for (const [u0, v0, u1, v1] of [[20, 20, 52, 20], [52, 20, 52, 24], [70, 24, 70, 44], [70, 44, 92, 44], [34, 68, 88, 68], [118, 34, 156, 34], [136, 34, 136, 51], [194, 26, 194, 34.6], [194, 46.2, 194, 62], [205, 26, 205, 34.6]] as const) this.slab(roof, steel, [Math.min(u0, u1) - 0.4, Math.min(v0, v1) - 0.4, Math.max(u0, u1) + 0.4, Math.max(v0, v1) + 0.4], roofAt(u0) + 0.25, roofAt(u0) + 0.95);
     // Placas solares en la parte vieja.
     const cell = mats.solid(0x1f2f4a, 0.2, 0.5);
     for (const [u0, v0, u1, v1] of [[130, 64, 158, 74], [130, 78, 154, 92], [160, 64, 184, 74], [212, 34, 232, 44], [210, 56, 232, 68]] as const) for (let v = v0; v < v1; v += 2) for (let u = u0; u < u1; u += 3.2) this.box(roof, cell, 3, 0.06, 1.6, u + 1.6, y + 0.5, v + 0.8).rotation.x = 0.28;
+  }
+
+  /** La bóveda de una galería, por dentro: blanca, con sus arcos y el lucernario. */
+  private dome(u0: number, u1: number, v: number, half: number, rose: boolean): void {
+    const { roof, def } = this;
+    const y = def.floor + 4.66;
+    const n = 9;
+    const point = (k: number, r = half): readonly [number, number] => [v - Math.cos((k / n) * Math.PI) * r, y + Math.sin((k / n) * Math.PI) * r * 0.86];
+    const bays = Math.round((u1 - u0) / 4);
+    for (let k = 0; k < n; k += 1) {
+      const [[z0, h0], [z1, h1]] = [point(k), point(k + 1)];
+      const wide = Math.hypot(z1 - z0, h1 - h0) + 0.03;
+      const plank = (a: number, b: number, mat: THREE.Material): void => { this.box(roof, mat, b - a, 0.04, wide, (a + b) / 2, (h0 + h1) / 2, (z0 + z1) / 2).rotation.x = -Math.atan2(h1 - h0, z1 - z0); };
+      if (k !== (n - 1) / 2) plank(u0, u1, VAULT);
+      else for (let i = 0; i < bays; i += 1) plank(u0 + ((u1 - u0) * i) / bays, u0 + ((u1 - u0) * (i + 1)) / bays, i % 3 === 1 ? VAULT : SKYLIGHT);
+      for (let i = 0; i <= bays; i += 1) {
+        const [[p0, q0], [p1, q1]] = [point(k, half - 0.12), point(k + 1, half - 0.12)];
+        const u = u0 + ((u1 - u0) * i) / bays;
+        this.bar(roof, CEILING, [u, q0, p0], [u, q1, p1], 0.3, 0.2);
+      }
+    }
+    // Testeros, vueltos hacia dentro; el de la plaza, con su ojo de cristal.
+    const end = (u: number, r: number, mat: THREE.Material, arc: number, inward: number): void => {
+      const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 24, 0, arc), mat);
+      mesh.position.set(u, arc > 4 ? y + half * 0.4 : y, v);
+      mesh.rotation.y = (inward * Math.PI) / 2;
+      if (arc < 4) mesh.scale.y = 0.86;
+      roof.add(mesh);
+    };
+    for (const [u, inward] of [[u0 + 0.05, 1], [u1 - 0.05, -1]] as const) end(u, half, VAULT, Math.PI, inward);
+    if (rose) end(u1 - 0.08, half * 0.3, SKYLIGHT, Math.PI * 2, -1);
+    for (const s of [-1, 1]) this.slab(roof, CEILING, [u0, v + s * half - 0.06, u1, v + s * half + 0.06], y - 0.3, y + 0.1);
   }
 
   /** Bóveda de cañón blanca con franjas de cristal. */
@@ -446,87 +691,151 @@ export class Mall {
 
   // ---------------------------------------------------------------- entrada
 
-  /** Pórticos blancos escalonados, techo y costados de listón con líneas de luz, y las puertas de cristal. */
+  /** Portales blancos, cada uno más bajo que el de delante, con techo y costados de listón y una línea de luz en cada escalón; a un lado, la terraza de la hamburguesería, y al fondo las puertas. */
   private porch(): void {
     const { def, mats } = this;
-    const { u0, u1, deep } = def.porch;
+    const { u0, u1, deep, door, terrace } = def.porch;
     const mid = (u0 + u1) / 2;
     const wide = u1 - u0;
     const side = this.gate;
     const g = side.full;
-    const white = mats.solid(0xf7f7f3, 0.45);
-    const wood = mats.timber(0xa9764a);
+    const white = mats.solid(0xf4f4f0, 0.45);
+    const wood = mats.timber(0xb18a5e);
     const y = def.floor;
-    // De la calle hacia dentro, cada pórtico es algo más bajo.
-    for (const [i, v] of [-3, -0.6, 1.9, 4.6].entries()) {
-      const [half, high] = [wide / 2 + 0.9 - i * 0.4, 6.9 - i * 0.55];
-      for (const s of [-1, 1]) this.box(g, white, 0.55, high + 0.6, 0.6, mid + s * half, y + high / 2 - 0.3, v);
-      this.box(g, white, half * 2 + 0.55, 0.75, 0.6, mid, y + high, v);
-      this.box(side.stub, white, 0.55, CUT, 0.6, mid - half, y + CUT / 2, v);
-      this.box(side.stub, white, 0.55, CUT, 0.6, mid + half, y + CUT / 2, v);
-      this.box(g, TUBE, half * 2 - 0.7, 0.05, 0.08, mid, y + high - 0.4, v - 0.1);
+    const last = PORTALS.length - 1;
+    for (const [i, [v, high]] of PORTALS.entries()) {
+      // Los dos de fuera van por delante del muro; los de dentro, arrimados a él.
+      const half = i < 2 ? wide / 2 + 0.35 : wide / 2 - 0.12;
+      for (const s of [-1, 1]) {
+        this.box(g, white, i ? 0.4 : 0.6, high + 0.9, i ? 0.35 : 0.6, mid + s * half, y + high / 2 - 0.45, v);
+        if (i < 2) this.box(side.stub, white, 0.5, CUT + 0.6, 0.5, mid + s * half, y + CUT / 2 - 0.3, v);
+      }
+      this.box(g, white, half * 2 + 0.6, i ? 0.55 : 0.8, i ? 0.35 : 0.6, mid, y + high, v);
+      this.box(g, TUBE, half * 2 - 0.6, 0.06, 0.05, mid, y + high - (i ? 0.31 : 0.43), v - 0.12);
+      for (const s of [-1, 1]) this.box(g, TUBE, 0.05, high - 0.4, 0.05, mid + s * (half - (i ? 0.23 : 0.33)), y + high / 2 - 0.2, v - 0.12);
+      // Listones del techo hasta el siguiente, que va por debajo.
+      const [end, roof] = i < last ? [PORTALS[i + 1]![0], PORTALS[i + 1]![1] + 0.36] : [deep, high + 0.1];
+      for (let z = v + 0.3; z < end - 0.1; z += 0.3) this.box(g, wood, half * 2 - 0.3, 0.16, 0.1, mid, y + roof, z);
+      for (const s of [-1, 1]) {
+        // Al este, por debajo queda la hamburguesería con su puerta.
+        const foot = s > 0 ? 4.2 : 0.1;
+        if (roof - foot > 0.3 && v > -1) for (let z = v + 0.3; z < end; z += 0.3) this.box(g, wood, 0.12, roof - foot, 0.12, mid + s * (wide / 2 - 0.1), y + (roof + foot) / 2, z);
+      }
     }
-    for (let u = u0 + 0.2; u < u1; u += 0.34) this.box(g, wood, 0.14, 0.2, deep, u, y + 4.75, deep / 2);
-    // Listones solo a un lado: al otro da el escaparate del local de la esquina, con su puerta.
-    for (let v = 0.3; v < deep; v += 0.34) this.box(g, wood, 0.16, 4.7, 0.14, mid - (wide / 2 - 0.08), y + 2.35, v);
-    for (let v = 0.3; v < deep; v += 0.34) this.box(g, wood, 0.16, 1.4, 0.14, mid + wide / 2 - 0.08, y + 4, v);
-    for (const v of [3, 6.5, 10, 13]) this.box(g, TUBE, wide - 0.6, 0.04, 0.1, mid, y + 4.62, v);
-    for (const v of [2, 5, 8, 11]) this.box(g, TUBE, 0.04, 4.4, 0.06, mid - (wide / 2 - 0.2), y + 2.3, v);
-    const face = localBoard('ruta de la plata', { board: null, ink: '#2b3338', font: 'narrow' }, 11, 1.4);
-    if (face) {
-      // Mira a la calle.
-      face.position.set(mid, y + 7.95, -3.05);
-      face.rotation.y = Math.PI;
-      g.add(face);
-      this.box(g, white, 11.4, 0.08, 0.12, mid, y + 7.25, -2.9);
+    // Pilar del medio, que separa la terraza del paso.
+    this.box(g, white, 0.55, PORTALS[1][1] + 0.6, 0.5, terrace[0] - 0.3, y + PORTALS[1][1] / 2 - 0.3, PORTALS[1][0] + 0.1);
+    // El nombre de pie sobre el primer portal, y el emblema al final. Miran a la calle.
+    const top = y + PORTALS[0][1] + 0.4;
+    this.sign(g, 'ruta de la plata', { board: null, ink: '#2b3338', font: 'narrow' }, 15.5, 2.35, mid - 0.9, top + 1.05, PORTALS[0][0] - 0.1, true);
+    this.arches(g, u0 + 1.5, top + 1, PORTALS[0][0] - 0.1, 1.05);
+    this.box(g, mats.solid(0x2b3338, 0.5, 0.3), 15.5, 0.06, 0.06, mid - 0.6, top + 0.12, PORTALS[0][0]);
+    // Terraza: dintel blanco bajo, paño negro con el nombre, y jardinera corrida delante.
+    const black = mats.solid(0x1f2022, 0.55);
+    const [t0, , t1, t3] = terrace;
+    const c = (t0 + t1) / 2;
+    this.box(g, white, t1 - t0 + 0.3, 0.75, 0.45, c, y + 3.75, 0.1);
+    this.box(g, black, t1 - t0, 0.12, t3, c, y + 3.45, t3 / 2);
+    for (let z = 0.8; z < t3; z += 0.9) this.box(g, TUBE, t1 - t0 - 0.8, 0.03, 0.06, c, y + 3.37, z);
+    this.box(g, black, t1 - t0, 0.7, 0.16, c, y + 3.05, t3);
+    this.sign(g, 'BURRIKING', { board: null, ink: '#f2ead8', font: 'heavy' }, 5.4, 0.68, c, y + 3.05, t3 - 0.1, true);
+    const slate = mats.solid(0x33363a, 0.6);
+    for (const to of [g, side.stub]) {
+      this.box(to, slate, t1 - t0 + 0.3, 1.5, 0.42, c - 0.15, y + 0.3, -0.25);
+      this.box(to, slate, 0.22, 1.05, t3, t0 - 0.15, y + 0.5, t3 / 2);
+      for (let u = t0 + 0.9; u < t1 - 0.4; u += 1.5) {
+        const plant = new THREE.Group();
+        buildPlant(plant, mats);
+        plant.position.set(u, y + 0.72, -0.25);
+        plant.scale.setScalar(0.85);
+        to.add(plant);
+      }
+      for (const [k, u] of [t0 + 1.6, t0 + 3.9, t0 + 6.2].entries()) {
+        const set = new THREE.Group();
+        dinnerTable(set, mats, { top: 0x8a5a34, chair: 0x3a3c40, food: 'burger' }, k);
+        set.position.set(u, y, 1.9);
+        to.add(set);
+      }
     }
-    // Vidrieras a los lados y puertas correderas, que de día están abiertas.
-    const frame = mats.solid(0x8f979a, 0.4, 0.5);
+    // El costado de poniente, forrado, con sus dos vitrinas.
+    for (const v of [6.6, 10.6]) {
+      this.box(g, white, 0.12, 3.1, 2.4, u0 + 0.28, y + 1.75, v);
+      this.box(g, mats.solid(0x5a2a34, 0.2, 0.2), 0.06, 2.6, 1.9, u0 + 0.36, y + 1.75, v);
+    }
+    // Puertas correderas, que de día están abiertas, con vidrieras a los lados.
+    const frame = mats.solid(0x9aa0a2, 0.4, 0.5);
     const half = DOORS_M / 2;
-    for (const [a, b] of [[u0, mid - half], [mid + half, u1]] as const) {
+    for (const [a, b] of [[u0, door - half], [door + half, u1]] as const) {
       this.box(g, mats.pane, b - a, 3.4, 0.04, (a + b) / 2, y + 1.75, deep);
-      for (const u of [a + 0.05, (a + b) / 2, b - 0.05]) this.box(g, frame, 0.1, 3.5, 0.14, u, y + 1.75, deep);
+      const n = Math.max(1, Math.round((b - a) / 1.5));
+      for (let i = 0; i <= n; i += 1) this.box(g, frame, 0.08, 3.5, 0.14, a + ((b - a) * i) / n, y + 1.75, deep);
       this.box(side.stub, frame, b - a, 0.12, 0.14, (a + b) / 2, y + 0.06, deep);
     }
-    this.box(g, frame, wide, 0.3, 0.3, mid, y + 3.6, deep);
-    this.box(g, white, wide, 1.2, 0.2, mid, y + 4.3, deep);
-    // Bolardos de la acera.
-    for (let u = u0 - 1; u <= u1 + 1; u += 2.1) {
-      const p = this.street(u);
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.9, 10), mats.solid(0x70787c, 0.4, 0.6));
-      post.position.set(u, p + 0.45, -4.4);
-      post.castShadow = post.receiveShadow = true;
-      this.root.add(post);
+    this.box(g, frame, wide, 0.14, 0.2, mid, y + 2.55, deep);
+    this.box(g, frame, wide, 0.25, 0.3, mid, y + 3.55, deep);
+    this.box(g, mats.pane, DOORS_M, 0.9, 0.04, door, y + 3.05, deep);
+    this.box(g, white, wide, 1.5, 0.2, mid, y + 4.4, deep);
+    // Por encima, los muros que lo separan de la cubierta.
+    const sand = mats.block(SAND);
+    this.slab(g, sand, [u0, deep, u1, deep + 0.3], y + 5.1, def.low + 0.1);
+    this.slab(g, sand, [u0 - 0.3, 0, u0, deep + 0.3], y + 4.1, def.front);
+    this.slab(g, sand, [u1, 0, u1 + 0.3, deep + 0.3], y + 3.4, def.front);
+    // Aparcabicis, papelera y poste de los taxis en la acera.
+    const iron = mats.solid(0x4a5055, 0.45, 0.5);
+    for (let k = 0; k < 5; k += 1) {
+      const u = u0 - 1.2 + k * 0.95;
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.03, 6, 14, Math.PI), iron);
+      hoop.rotation.y = Math.PI / 2;
+      const s = this.pavement(u, -4.7);
+      hoop.position.set(u, s + 0.48, -4.7);
+      this.root.add(hoop);
+      for (const z of [-0.36, 0.36]) this.box(this.root, iron, 0.06, 0.5, 0.06, u, s + 0.24, -4.7 + z);
     }
+    const s = this.pavement(u0 - 2.6, -4.9);
+    this.box(this.root, iron, 0.09, 3, 0.09, u0 - 2.6, s + 1.5, -4.9);
+    this.box(this.root, mats.solid(0x2a49a8, 0.5), 0.9, 0.7, 0.06, u0 - 2.6, s + 2.75, -4.9);
+    for (const k of [-1, 1]) this.sign(this.root, 'TAXI', { board: null, ink: '#ffffff', font: 'narrow' }, 2.7, 0.34, u0 - 2.6, s + 2.75, -4.9 + k * 0.04, k < 0);
+  }
+
+  private pavement(u: number, v: number): number {
+    const p = mallPoint(this.def, u, v);
+    return this.ground(p.x, p.z);
   }
 
   // ----------------------------------------------------------- planta de tiendas
 
-  /** Solería crema con bandas oscuras en la parte vieja; clara y lisa en la ampliación. */
+  /** Losa clara de a metro, cenefa negra al pie de los escaparates y, por el centro de las galerías, recuadros grises. */
   private pave(): void {
     const { def, mats, upper } = this;
     const y = def.floor;
-    const old = mats.solid(0xe3d9c4, 0.22);
-    const fresh = mats.solid(0xdcdcd8, 0.2);
-    for (const [u0, v0, u1, v1] of def.floors) {
-      if (u0 < def.seam) this.slab(upper, fresh, [u0, v0, Math.min(u1, def.seam), v1], y - 0.4, y);
-      if (u1 > def.seam) this.slab(upper, old, [Math.max(u0, def.seam), v0, u1, v1], y - 0.4, y);
-    }
+    const tile = mats.solid(0xe8dcc4, 0.2);
+    for (const r of def.floors) this.slab(upper, tile, r, y - 0.4, y);
     // A los lados de la rampa de coches y sobre su final no hay tiendas: van tapados.
     const { box: ramp } = def.ramp;
-    for (const r of [[0.2, 0.2, ramp[0], 37.2], [ramp[2], 0.2, 19.7, 37.2], [ramp[0], ramp[3], ramp[2], 37.2]] as const) this.slab(upper, mats.solid(0xb9b6ae, 0.9), r, y - 0.4, y + 0.5);
-    const band = mats.solid(0x6f6a66, 0.3);
-    const thin = (r: Rect): void => { this.slab(upper, band, r, y, y + 0.006); };
-    for (const [v0, v1] of [[23, 31], [52, 60]] as const) {
-      for (let u = 116; u < 192; u += 7) thin([u, v0 + 0.5, u + 0.7, v1 - 0.5]);
-      for (const v of [v0 + 0.7, v1 - 0.9]) thin([113, v, 193, v + 0.2]);
+    for (const r of [[ramp[2], 0.2, 19.7, 37.2], [ramp[0], ramp[3], ramp[2], 37.2]] as const) this.slab(upper, mats.solid(0xb9b6ae, 0.9), r, y - 0.4, y + 0.5);
+    const joint = mats.solid(0xb8b0a0, 0.45);
+    const black = mats.solid(0x1e1f22, 0.22);
+    const grey = mats.solid(0x6d6b69, 0.22);
+    const lay = (mat: THREE.Material, r: Rect, h: number): void => { this.slab(upper, mat, r, y, y + h); };
+    const plazas: Rect[] = [[45.6, 23, 59.2, 57], [193.8, 14.2, 214.7, 70], [106, 31, 112, 52], [46, 57, 59.2, 60]];
+    for (const [u0, v0, u1, v1] of [[59.2, 23, 193.8, 31], [59.2, 52, 193.8, 60], ...plazas] as Rect[]) {
+      for (let u = Math.ceil(u0); u < u1; u += 1) lay(joint, [u, v0, u + 0.02, v1], 0.003);
+      for (let v = Math.ceil(v0); v < v1; v += 1) lay(joint, [u0, v, u1, v + 0.02], 0.003);
     }
-    for (let v = 18; v < 70; v += 7) thin([195, v, 207, v + 0.7]);
-    // Junta de la ampliación y retícula de sus losas.
-    thin([def.seam - 0.1, 23, def.seam + 0.1, 60]);
-    const joint = mats.solid(0xc4c4be, 0.4);
-    for (let u = 47; u < 106; u += 3) for (const [v0, v1] of [[23, 31], [52, 60]] as const) this.slab(upper, joint, [u, v0, u + 0.03, v1], y, y + 0.004);
-    for (let v = 24; v < 60; v += 3) this.slab(upper, joint, [46, v, 59, v + 0.03], y, y + 0.004);
+    for (const [v0, v1] of [[23, 31], [52, 60]] as const) {
+      for (const [a, b] of [[v0, v0 + 0.95], [v1 - 0.95, v1]] as const) for (const [p, q] of [[60, 106], [112, 193.6]] as const) lay(black, [p, a, q, b], 0.006);
+      // Recuadros de seis por cuatro.
+      for (let u = 62; u < 186; u += 8.6) {
+        if (u > 98 && u < 113) continue;
+        const [a, b, c, d]: Rect = [u, v0 + 2, u + 7, v1 - 2];
+        for (const r of [[a, b, c, b + 0.5], [a, d - 0.5, c, d], [a, b + 0.5, a + 0.5, d - 0.5], [c - 0.5, b + 0.5, c, d - 0.5]] as const) lay(grey, r, 0.006);
+      }
+    }
+    for (const r of [[213.7, 14.7, 214.7, 49], [193.8, 31, 194.7, 37.2], [193.8, 45.7, 194.7, 52], [189.6, 69, 207.2, 69.9], [45.6, 23, 46.5, 57], [58.3, 31, 59.2, 52]] as const) lay(black, r, 0.006);
+    // La terraza de la plaza va sobre tarima.
+    for (const { box: [u0, v0, u1, v1], what } of def.rests) if (what === 'terrace') {
+      lay(black, [u0 - 0.12, v0 - 0.12, u1 + 0.12, v1 + 0.12], 0.008);
+      lay(mats.timber(0x9a7148), [u0, v0, u1, v1], 0.014);
+    }
   }
 
   /** Un local: paredes, escaparate y rótulo, o un paño ciego. */
@@ -580,6 +889,8 @@ export class Mall {
     store(inner + T);
     const look = lookFor(kind, name);
     const door = wide > 6.5 ? wide / 2 : 0.95;
+    // Los de paso no llevan luna: se entra por todo el frente.
+    const open = OPEN.has(kind);
     const metal = mats.solid(0x2c2f33, 0.45, 0.35);
     // Cajón del rótulo, de lado a lado, con su filo de luz.
     this.box(full, mats.solid(look.board, 0.55), wide - 0.3, UNIT_M - GLASS_TOP, 0.24, wide / 2, (UNIT_M + GLASS_TOP) / 2, -0.12);
@@ -591,20 +902,26 @@ export class Mall {
       full.add(sign);
     }
     for (const [a, b] of [[T, door - 0.52], [door + 0.52, wide - T]] as const) {
-      if (b - a < 0.05) continue;
+      if (open || b - a < 0.05) continue;
       const c = (a + b) / 2;
       this.box(full, mats.pane, b - a, GLASS_TOP - 0.1, 0.03, c, GLASS_TOP / 2 + 0.05, -0.08);
       for (const g of [full, stub]) this.box(g, metal, b - a, 0.12, 0.12, c, 0.06, -0.08);
       const n = Math.max(1, Math.round((b - a) / 2.2));
       for (let i = 0; i <= n; i += 1) this.box(full, metal, 0.05, GLASS_TOP, 0.09, a + ((b - a) * i) / n, GLASS_TOP / 2, -0.08);
     }
-    this.box(full, metal, 1.04, 0.1, 0.12, door, 2.3, -0.08);
-    this.box(full, mats.pane, 1, GLASS_TOP - 2.35, 0.03, door, (GLASS_TOP + 2.35) / 2, -0.08);
-    // Pilastras de granito en la parte vieja; blancas en la nueva.
-    const post = u0 > def.seam ? mats.surface('granite') : mats.solid(0xf4f4f0, 0.4);
+    if (!open) {
+      this.box(full, metal, 1.04, 0.1, 0.12, door, 2.3, -0.08);
+      this.box(full, mats.pane, 1, GLASS_TOP - 2.35, 0.03, door, (GLASS_TOP + 2.35) / 2, -0.08);
+    }
+    // Pilastras chapadas en piedra rosada, con su rodapié negro.
+    const post = mats.solid(0xd8c2ae, 0.3);
+    const seam = mats.solid(0xa8917e, 0.6);
+    const kick = mats.solid(0x2b2d31, 0.2);
     for (const x of [0, wide]) {
       this.box(full, post, 0.5, UNIT_M + 0.1, 0.3, x, UNIT_M / 2, 0.06);
       this.box(stub, post, 0.5, CUT, 0.3, x, CUT / 2, 0.06);
+      for (let h = 0.7; h < UNIT_M; h += 0.55) this.box(full, seam, 0.51, 0.015, 0.31, x, h, 0.06);
+      for (const g of [full, stub]) this.box(g, kick, 0.53, 0.16, 0.33, x, 0.08, 0.06);
     }
     const at = mallPoint(def, corner[0]!, corner[1]!);
     this.rooms.push({ local: { edge: 0, a: 0, b: wide, kind, name }, at, turn: def.angle + TURN[face], wide, deep: inner, floor: def.floor, top: def.floor + GLASS_TOP, door, sill: def.floor, leaf: 2.25, holder: this.people, bare: 'walls' });
@@ -624,6 +941,8 @@ export class Mall {
     const pot = mats.solid(0xf0efe9, 0.5);
     def.rests.forEach((rest, i) => {
       for (const { box: b, top, what } of restPieces(rest)) {
+        // Las mesas las pone el local, con su gente.
+        if (what === 'table') continue;
         const g = new THREE.Group();
         const [w, d] = [b[2] - b[0], b[3] - b[1]];
         g.position.set((b[0] + b[2]) / 2, y, (b[1] + b[3]) / 2);
@@ -666,7 +985,7 @@ export class Mall {
       }
       if (rest.what === 'play') return;
       const [u0, v0, u1] = rest.box;
-      this.rooms.push({ local: { edge: 0, a: 0, b: u1 - u0, kind: rest.what === 'kiosk' ? 'stand' : 'bench', name: `Descanso ${i}` }, at: mallPoint(def, u0, rest.box[3]), turn: def.angle, wide: u1 - u0, deep: rest.box[3] - v0, floor: y, top: y + 2, door: 0, sill: y, leaf: 0, holder: this.people, bare: 'all' });
+      this.rooms.push({ local: { edge: 0, a: 0, b: u1 - u0, kind: rest.what === 'kiosk' ? 'stand' : rest.what === 'terrace' ? 'terrace' : 'bench', name: `Descanso ${i}` }, at: mallPoint(def, u0, rest.box[3]), turn: def.angle, wide: u1 - u0, deep: rest.box[3] - v0, floor: y, top: y + 2, door: 0, sill: y, leaf: 0, holder: this.people, bare: 'all' });
     });
   }
 
@@ -716,20 +1035,24 @@ export class Mall {
     for (const { u, v } of pillarsOf(def)) {
       this.slab(cellar, mats.surface('concrete'), [u - 0.28, v - 0.28, u + 0.28, v + 0.28], y, y + 1.35);
       this.slab(cellar, mats.solid(bands[Math.floor(u / 46) % 4]!, 0.6), [u - 0.29, v - 0.29, u + 0.29, v + 0.29], y + 0.75, y + 1.36);
+      this.slab(this.shafts, mats.surface('concrete'), [u - 0.28, v - 0.28, u + 0.28, v + 0.28], y + 1.36, def.floor - 0.2);
     }
-    // Flechas de los pasillos.
-    const [g0, w0, g1] = def.garage[0]!;
-    for (const [k, off] of [8.3, 24.5, 40.5].entries()) for (let u = g0 + 16; u < g1 - 10; u += 24) {
+    // Flechas de las calles.
+    for (const [k, v] of LANES.entries()) for (let u = 4; u < 236; u += 26) {
       const s = k % 2 ? -1 : 1;
-      if (def.cores.some((c) => within(c, u, w0 + off, 2))) continue;
-      this.slab(cellar, paint, [u - 1, w0 + off - 0.08, u + 1, w0 + off + 0.08], y, y + 0.007);
-      for (const q of [-1, 1]) this.bar(cellar, paint, [u + s, y + 0.004, w0 + off], [u + s * 0.4, y + 0.004, w0 + off + q * 0.45], 0.16, 0.006);
+      if (!def.garage.some((r) => within(r, u, v, -2)) || def.cores.some((c) => within(c, u, v, 2)) || within(def.travelator, u, v, 10)) continue;
+      this.slab(cellar, paint, [u - 1, v - 0.08, u + 1, v + 0.08], y, y + 0.007);
+      for (const q of [-1, 1]) this.bar(cellar, paint, [u + s, y + 0.004, v], [u + s * 0.4, y + 0.004, v + q * 0.45], 0.16, 0.006);
+    }
+    // Fluorescentes colgados del forjado: van con la planta de arriba, y desde lo alto no estorban.
+    for (const v of LANES) for (let u = 6; u < 236; u += 6.5) {
+      if (def.garage.some((r) => within(r, u, v, -2)) && !def.cores.some((c) => within(c, u, v, 1.5)) && !within(def.travelator, u, v, 3)) this.slab(this.upper, TUBE, [u - 0.75, v - 0.07, u + 0.75, v + 0.07], def.floor - 0.62, def.floor - 0.55);
     }
     // Rampa de los coches, con sus muros.
     const { box, street } = def.ramp;
     const [r0, q0, r1, q1] = box;
     const long = Math.hypot(q1 - q0, street - y);
-    const slope = this.box(cellar, mats.solid(0x74787b, 0.85), r1 - r0, 0.3, long, (r0 + r1) / 2, (street + y) / 2 - 0.15, (q0 + q1) / 2);
+    const slope = this.box(cellar, mats.solid(0x74787b, 0.85), r1 - r0, 2.2, long, (r0 + r1) / 2, (street + y) / 2 - 1.1, (q0 + q1) / 2);
     slope.rotation.x = Math.atan2(street - y, q1 - q0);
     this.box(cellar, paint, 0.12, 0.012, long - 1, (r0 + r1) / 2, (street + y) / 2 + 0.012, (q0 + q1) / 2).rotation.x = slope.rotation.x;
     // Lo macizo, a la altura de la vista; y muros que se cortan por donde mira la cámara.
@@ -737,14 +1060,25 @@ export class Mall {
     for (const [u0, v0, u1, v1] of def.cores) this.slab(lid, earth, [u0, v0, u1, v1], y - 0.2, y + CUT);
     const wall = mats.solid(0xc9ccc8, 0.85);
     const dado = mats.solid(0x3f7a86, 0.6);
-    const [a, b, c, d] = def.garage[0]!;
-    for (const [out, r] of [[{ x: 0, z: -1 }, [a, b - 0.2, c, b]], [{ x: 0, z: 1 }, [a, d, c, d + 0.2]], [{ x: -1, z: 0 }, [a - 0.2, 37.4, a, d]], [{ x: 1, z: 0 }, [c, b, c + 0.2, d]]] as const) {
-      const side = { ...this.cut(cellar), out };
-      this.cellarWalls.push(side);
-      const inner: Rect = [r[0] + (out.x < 0 ? 0.02 : 0), r[1] + (out.z < 0 ? 0.02 : 0), r[2] + (out.x < 0 ? 0.02 : 0), r[3] + (out.z < 0 ? 0.02 : 0)];
-      this.slab(side.full, wall, r, y, def.floor - 0.45);
-      this.slab(side.stub, wall, r, y, y + CUT);
-      for (const g of [side.full, side.stub]) this.slab(g, dado, out.x > 0 || out.z > 0 ? [inner[0] - 0.02 * out.x, inner[1] - 0.02 * out.z, inner[2] - 0.02 * out.x, inner[3] - 0.02 * out.z] : inner, y, y + 0.8);
+    const day = mats.solid(0xcfdadd, 0.5);
+    // Los muros van con el contorno; en los que dan a la avenida, las rejas dejan ver el día.
+    for (const [i, p] of def.ring.entries()) {
+      const q = def.ring[(i + 1) % def.ring.length]!;
+      const flat = Math.abs(q.x - p.x) > Math.abs(q.z - p.z);
+      const out = flat ? { x: 0, z: -Math.sign(q.x - p.x) } : { x: Math.sign(q.z - p.z), z: 0 };
+      let side = this.cellarWalls.find((s) => s.out.x === out.x && s.out.z === out.z);
+      if (!side) this.cellarWalls.push(side = { ...this.cut(cellar), out });
+      const mouth = flat && p.z < 0.1 && q.z < 0.1;
+      // Un palmo por dentro del muro de la calle.
+      const [ox, oz] = [-out.x * 0.3, -out.z * 0.3];
+      const [m, n] = [mouth ? { x: def.gate[2], z: 0 } : p, q];
+      const long = Math.hypot(n.x - m.x, n.z - m.z);
+      const turn = -Math.atan2(n.z - m.z, n.x - m.x);
+      const piece = (g: THREE.Group, mat: THREE.Material, y0: number, y1: number, thick: number): void => { this.box(g, mat, long, y1 - y0, thick, (m.x + n.x) / 2 + ox, (y0 + y1) / 2, (m.z + n.z) / 2 + oz).rotation.y = turn; };
+      piece(side.full, wall, y, def.floor - 0.45, 0.2);
+      piece(side.stub, wall, y, y + CUT, 0.2);
+      for (const g of [side.full, side.stub]) piece(g, dado, y, y + 0.8, 0.24);
+      if (out.z === 1 && long > 40) piece(side.full, day, def.floor - 2, def.floor - 0.7, 0.23);
     }
   }
 
@@ -767,6 +1101,7 @@ export class Mall {
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    this.entire = false;
     const { def, view, middle, size } = this;
     if (Math.hypot(from.x - middle.x, from.z - middle.z) > size + INSIDE_M) {
       this.level = 'far';
@@ -796,9 +1131,12 @@ export class Mall {
   }
 
   /** Todo puesto, sin cortes: para las vistas a ras de suelo. */
-  whole(): void {
-    this.level = 'out';
-    this.peeks = true;
+  whole({ x, y, z }: THREE.Vector3): void {
+    const p = mallAxes(this.def, x, z);
+    const below = this.below(x, y, z);
+    this.level = Math.hypot(x - this.middle.x, z - this.middle.z) > this.size + INSIDE_M ? 'far' : 'out';
+    this.peeks = below || within(this.def.travelator, p.x, p.z, PEEK_M) || within(this.def.ramp.box, p.x, p.z, PEEK_M);
+    this.entire = true;
     this.setHidden(false);
   }
 
@@ -820,6 +1158,7 @@ export class Mall {
     this.people.visible = seen;
     this.cellar.visible = down || (level !== 'far' && this.peeks);
     this.lid.visible = down;
+    this.shafts.visible = this.entire;
     for (const s of this.shops) {
       const cut = hidden && s.until > now;
       s.full.visible = !cut;

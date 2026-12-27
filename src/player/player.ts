@@ -83,6 +83,10 @@ export class Player {
   aloft = false;
   private tilt = 0;
   floor = 0;
+  /** Vista desde sus ojos: el cuerpo mira siempre adonde se apunta, con el arma en alto. */
+  through = false;
+  /** Lo que la mirada sube o baja. */
+  gaze = 0;
 
   private readonly torso = new THREE.Group();
   private readonly head = new THREE.Group();
@@ -549,6 +553,27 @@ export class Player {
     return rag;
   }
 
+  /** Dónde tiene los ojos. */
+  eyes(out: THREE.Vector3): THREE.Vector3 {
+    const head = this.rig.HeadPivot;
+    if (!head) return out.copy(this.position).setY(this.position.y + 1.6);
+    this.root.updateWorldMatrix(true, false);
+    head.updateWorldMatrix(true, false);
+    out.setFromMatrixPosition(head.matrixWorld);
+    // Los ojos quedan sobre el cuello y algo por delante, en los ejes del cuerpo.
+    out.add(this.eyeAt.set(0, 0.13, -0.1).applyQuaternion(this.root.quaternion));
+    return out;
+  }
+
+  /** Desde sus ojos no se ve su propia cabeza. */
+  behead(on: boolean): void {
+    this.rig.HeadPivot?.scale.setScalar(on ? 1e-4 : 1);
+  }
+
+  private readonly eyeAt = new THREE.Vector3();
+  /** Desvío, altura y avance de la cámara respecto a los pies, en los ejes del cuerpo. */
+  readonly eyeRise = { x: 0, y: 1.6, z: -0.1 };
+
   /** Se vuelve hacia un rumbo sin andar, para mirarse en el mostrador. */
   turnTo(dx: number, dz: number): void {
     this.yaw = Math.atan2(-dx, -dz);
@@ -891,7 +916,7 @@ export class Player {
     const [lean, chestYaw, chestRoll] = pose.bones.TorsoPivot;
     this.poseRig('Hips', 0, hipYaw + this.stride, hipRoll + this.bank * 0.4);
     // Al apuntar, el pecho no se balancea: mira al objetivo.
-    const steady = this.aiming || this.aimLock > 0;
+    const steady = this.aiming || this.aimLock > 0 || (this.through && this.hasWeapon);
     const twist = this.hold.twist;
     const f = this.flinch;
     this.poseRig(
@@ -1060,7 +1085,7 @@ export class Player {
     this.time += frameDt;
 
     // Orientación: al apuntar o atacar manda el cursor; si no, la velocidad.
-    const facingAim = this.aiming || this.attackTime > 0 || this.aimLock > 0;
+    const facingAim = this.through || this.aiming || this.attackTime > 0 || this.aimLock > 0;
     const targetYaw = this.workAt
       ? Math.atan2(-this.workAt.dx, -this.workAt.dz)
       : facingAim
@@ -1072,7 +1097,7 @@ export class Player {
       let delta = targetYaw - this.yaw;
       while (delta > Math.PI) delta -= Math.PI * 2;
       while (delta < -Math.PI) delta += Math.PI * 2;
-      this.yaw += delta * Math.min(1, dt * (facingAim ? 22 : 14));
+      this.yaw += delta * (this.through && !this.workAt ? 1 : Math.min(1, dt * (facingAim ? 22 : 14)));
       this.root.rotation.y = this.yaw;
     }
 
@@ -1125,7 +1150,7 @@ export class Player {
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
     this.torso.rotation.x = moving ? -0.06 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
-    const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0, swing: Math.sin(this.phase), move };
+    const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0 || (this.through && this.hasWeapon), pitch: this.gaze, eye: this.through ? { ...this.eyeRise, sight: this.aiming } : null, swing: Math.sin(this.phase), move };
     this.hold.advance(frame);
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
     if (!this.aloft) this.carry(move, frameDt);

@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { mallAxes, mallQuad, within } from './mallPlan';
 import { rotate, type Vec2 } from '../core/geom';
-import { mulberry32 } from '../core/rng';
 import { bakeMetricUv, type Materials } from '../render/materials';
-import { mergeStatic } from '../render/merge';
+import { mergeStatic, release } from '../render/merge';
 import { mist } from '../render/mist';
 import { arcCentre, arcPlan, RING_ARCS, RING_TOP } from './bullring';
 import { chunkCoordsAt, chunkKey, isHuge, middle } from './chunks';
@@ -20,6 +19,9 @@ const CELL = 4;
 /** Lado de cada losa de suelo, en celdas. */
 const TILE = 32;
 const KINDS = Object.keys(TONES) as SurfaceKind[];
+
+/** Los edificios grandes van cada uno por su cuenta. */
+export const hugeKey = (def: BlockDef): string => `huge-${def.id}`;
 
 /** Lo que hay en un trozo lejano, montado o por montar. */
 interface Plot {
@@ -39,26 +41,31 @@ export class Backdrop {
   readonly root = new THREE.Group();
   private readonly plots = new Map<string, Plot>();
   private covered: ReadonlySet<string> = new Set();
+  /** Edificios grandes que ya están levantados. */
+  readonly raised = new Set<string>();
   /** Trozo a medio montar. */
   private making: Generator<void, void, void> | null = null;
   private left = 0;
+  private readonly ground: Ground;
 
   constructor(private readonly mats: Materials, private readonly zone: ZoneDef, private readonly terrain: Terrain) {
     this.root.name = 'backdrop';
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     material.onBeforeCompile = mist;
-    this.root.add(ground(zone, terrain, material));
-    const plotAt = (p: Vec2): Plot => {
-      const { cx, cz } = chunkCoordsAt(p.x, p.z);
-      const key = chunkKey(cx, cz);
+    this.ground = new Ground(zone, terrain, material);
+    this.root.add(this.ground.root);
+    const named = (key: string): Plot => {
       let plot = this.plots.get(key);
       if (!plot) this.plots.set(key, plot = { blocks: [], arcs: [], halls: [], box: new THREE.Box3(), sphere: new THREE.Sphere(), group: null });
       return plot;
     };
+    const plotAt = (p: Vec2): Plot => {
+      const { cx, cz } = chunkCoordsAt(p.x, p.z);
+      return named(chunkKey(cx, cz));
+    };
     const point = new THREE.Vector3();
     for (const def of zone.blocks) {
-      if (isHuge(def.poly)) continue;
-      const plot = plotAt(middle(def.poly));
+      const plot = isHuge(def.poly) ? named(hugeKey(def)) : plotAt(middle(def.poly));
       plot.blocks.push(def);
       // Con sitio de sobra para la cubierta y el alero.
       for (const p of def.poly) for (const y of [def.y0, def.y1 + 4]) plot.box.expandByPoint(point.set(p.x, y, p.z));
@@ -81,6 +88,7 @@ export class Backdrop {
 
   /** Monta los trozos que faltan a menos de `reach` metros, del más cercano al más lejano, hasta la hora dicha. True si no falta ninguno. */
   work(x: number, z: number, reach: number, until: number): boolean {
+    if (!this.ground.work(x, z, reach, until)) return false;
     while (this.left > 0 || this.making) {
       if (!this.making) {
         let best: Plot | null = null;
@@ -98,6 +106,20 @@ export class Backdrop {
       if (performance.now() >= until) return false;
     }
     return true;
+  }
+
+  /** Suelta lo que queda más lejos de `reach` metros: recorrer la ciudad no debe llenar la memoria. */
+  forget(x: number, z: number, reach: number): void {
+    this.ground.forget(x, z, reach);
+    for (const plot of this.plots.values()) {
+      const { group, sphere } = plot;
+      // El que está a medio montar aún no cuelga de la escena.
+      if (!group?.parent || Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius <= reach) continue;
+      group.removeFromParent();
+      release(group);
+      plot.group = null;
+      this.left += 1;
+    }
   }
 
   private *build(plot: Plot): Generator<void, void, void> {
@@ -150,21 +172,28 @@ export class Backdrop {
     }
     yield;
     bakeMetricUv(group);
+    // Tan lejos no se distinguen las sombras: iguales en todas las piezas, se funden en una sola malla más la de las ventanas.
+    group.traverse((node) => { [node.castShadow, node.receiveShadow] = [false, false]; });
     mergeStatic(group, mats.paintwork);
     group.updateMatrixWorld(true);
     group.traverse((node) => { node.matrixAutoUpdate = false; });
     this.root.add(group);
   }
 
+  /** ¿Falta por ver con detalle lo que hay en ese trozo? */
+  private bare(key: string): boolean {
+    return !this.covered.has(key) && !this.raised.has(key);
+  }
+
   /** Oculta lo que ya se ve con detalle. */
   hide(keys: readonly string[]): void {
     this.covered = new Set(keys);
-    for (const [key, { group }] of this.plots) if (group) group.visible = !this.covered.has(key);
+    for (const [key, { group }] of this.plots) if (group) group.visible = this.bare(key);
   }
 
   /** Deja solo los trozos que entran en cámara: son miles de piezas y casi nunca se ve más que un puñado. */
   cull(frustum: THREE.Frustum): void {
-    for (const [key, { group, sphere }] of this.plots) if (group) group.visible = !this.covered.has(key) && frustum.intersectsSphere(sphere);
+    for (const [key, { group, sphere }] of this.plots) if (group) group.visible = this.bare(key) && frustum.intersectsSphere(sphere);
   }
 }
 
@@ -191,23 +220,108 @@ export function kindsOf(zone: ZoneDef, x0: number, z0: number, cols: number, row
   return kinds;
 }
 
-/** Suelo de toda la zona, algo más bajo que el de verdad. En losas, para no dibujar la ciudad entera cada vez. */
-function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THREE.Group {
+/**
+ * Suelo de toda la zona, algo más bajo que el de verdad, en losas. Cada una se hace la primera vez que
+ * se anda cerca: la ciudad entera son más de un millón de vértices y nunca se ve más que un rincón.
+ */
+class Ground {
+  readonly root = new THREE.Group();
+  private readonly tiles = new Map<number, THREE.Mesh>();
+  private readonly cols: number;
+  private readonly rows: number;
+  private readonly kinds: Uint8Array;
+  /** Cota más alta que puede tener el suelo en algunas celdas. */
+  private readonly floors: ReadonlyMap<number, number>;
+  private readonly tones = KINDS.map((kind) => new THREE.Color(TONES[kind]));
+  /** Losa y distancia en las que se miró por última vez, si no faltaba ninguna. */
+  private settled = '';
+
+  constructor(zone: ZoneDef, private readonly terrain: Terrain, private readonly material: THREE.Material) {
+    const { x0, z0, cell, nx, nz } = terrain.grid;
+    this.cols = Math.round(((nx - 1) * cell) / CELL);
+    this.rows = Math.round(((nz - 1) * cell) / CELL);
+    this.kinds = kindsOf(zone, x0, z0, this.cols, this.rows);
+    this.floors = floorsOf(zone, x0, z0, this.cols, this.rows);
+  }
+
+  /** Hace las losas que faltan a menos de `reach` metros, de la más cercana a la más lejana, hasta la hora dicha. True si no falta ninguna. */
+  work(x: number, z: number, reach: number, until: number): boolean {
+    const { x0, z0 } = this.terrain.grid;
+    const side = TILE * CELL;
+    const [ci, cj, n] = [Math.floor((x - x0) / side), Math.floor((z - z0) / side), Math.ceil(reach / side)];
+    const here = `${ci},${cj},${n}`;
+    if (here === this.settled) return true;
+    const missing: { i: number; j: number; d: number }[] = [];
+    for (let j = Math.max(0, cj - n); j <= cj + n && j * TILE < this.rows; j += 1) for (let i = Math.max(0, ci - n); i <= ci + n && i * TILE < this.cols; i += 1) {
+      if (!this.tiles.has(j * 4096 + i)) missing.push({ i, j, d: Math.hypot(i - ci, j - cj) });
+    }
+    missing.sort((a, b) => a.d - b.d);
+    for (const { i, j } of missing) {
+      const tile = this.tile(i * TILE, j * TILE);
+      this.tiles.set(j * 4096 + i, tile);
+      this.root.add(tile);
+      if (performance.now() >= until) return false;
+    }
+    this.settled = here;
+    return true;
+  }
+
+  forget(x: number, z: number, reach: number): void {
+    const { x0, z0 } = this.terrain.grid;
+    const side = TILE * CELL;
+    for (const [key, tile] of this.tiles) {
+      const [i, j] = [key % 4096, Math.floor(key / 4096)];
+      if (Math.hypot(x0 + (i + 0.5) * side - x, z0 + (j + 0.5) * side - z) <= reach + side * 1.5) continue;
+      tile.removeFromParent();
+      tile.geometry.dispose();
+      this.tiles.delete(key);
+      this.settled = '';
+    }
+  }
+
+  private heightOf(i: number, j: number): number {
+    const { terrain, cols, rows } = this;
+    const [x, z] = [terrain.grid.x0 + Math.min(cols, Math.max(0, i)) * CELL, terrain.grid.z0 + Math.min(rows, Math.max(0, j)) * CELL];
+    return Math.min(terrain.baseHeightAt(x, z), terrain.gridHeightAt(x, z));
+  }
+
+  private tile(i0: number, j0: number): THREE.Mesh {
+    const { x0, z0 } = this.terrain.grid;
+    const [wide, deep] = [Math.min(this.cols - i0, TILE), Math.min(this.rows - j0, TILE)];
+    // Con una vuelta de más, para las pendientes del borde.
+    const heights = new Float32Array((wide + 3) * (deep + 3));
+    for (let j = 0; j < deep + 3; j += 1) for (let i = 0; i < wide + 3; i += 1) heights[j * (wide + 3) + i] = this.heightOf(i0 + i - 1, j0 + j - 1);
+    const position: number[] = [];
+    const normal: number[] = [];
+    const color: number[] = [];
+    const index: number[] = [];
+    const up = new THREE.Vector3();
+    for (let j = 0; j <= deep; j += 1) for (let i = 0; i <= wide; i += 1) {
+      const k = (j0 + j) * (this.cols + 1) + i0 + i;
+      const h = (j + 1) * (wide + 3) + i + 1;
+      const tone = this.tones[this.kinds[k]!]!;
+      const noise = Math.sin(k * 12.9898) * 43758.5453;
+      const light = 0.92 + (noise - Math.floor(noise)) * 0.16;
+      position.push(x0 + (i0 + i) * CELL, Math.min(this.floors.get(k) ?? Infinity, heights[h]! - 0.35), z0 + (j0 + j) * CELL);
+      up.set(heights[h - 1]! - heights[h + 1]!, CELL * 2, heights[h - wide - 3]! - heights[h + wide + 3]!).normalize();
+      normal.push(up.x, up.y, up.z);
+      color.push(tone.r * light, tone.g * light, tone.b * light);
+      if (i === wide || j === deep) continue;
+      const v = j * (wide + 1) + i;
+      index.push(v, v + wide + 1, v + 1, v + 1, v + wide + 1, v + wide + 2);
+    }
+    const geometry = new THREE.BufferGeometry().setIndex(index);
+    for (const [name, list] of [['position', position], ['normal', normal], ['color', color]] as const) geometry.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.matrixAutoUpdate = false;
+    return mesh;
+  }
+}
+
+/** Dónde tiene que quedar más bajo que el terreno: bajo los comercios, el centro comercial y las pistas hundidas. */
+function floorsOf(zone: ZoneDef, x0: number, z0: number, cols: number, rows: number): Map<number, number> {
   const shops = zone.buildings.filter((b) => b.under);
-  const { x0, z0, cell, nx, nz } = terrain.grid;
-  const cols = Math.round(((nx - 1) * cell) / CELL);
-  const rows = Math.round(((nz - 1) * cell) / CELL);
   const wide = cols + 1;
-  const position = new Float32Array(wide * (rows + 1) * 3);
-  const normal = new Float32Array(position.length);
-  const color = new Float32Array(position.length);
-  const kinds = kindsOf(zone, x0, z0, cols, rows);
-  const tones = KINDS.map((kind) => new THREE.Color(TONES[kind]));
-  const rnd = mulberry32(5);
-  const up = new THREE.Vector3();
-  const heights = new Float32Array(wide * (rows + 1));
-  for (let j = 0; j <= rows; j += 1) for (let i = 0; i <= cols; i += 1) heights[j * wide + i] = Math.min(terrain.baseHeightAt(x0 + i * CELL, z0 + j * CELL), terrain.gridHeightAt(x0 + i * CELL, z0 + j * CELL));
-  const heightOf = (i: number, j: number): number => heights[Math.min(rows, Math.max(0, j)) * wide + Math.min(cols, Math.max(0, i))]!;
   // Los comercios no tienen acera debajo: que tampoco asome esto por su suelo.
   const floors = new Map<number, number>();
   for (const b of shops) {
@@ -235,40 +349,5 @@ function ground(zone: ZoneDef, terrain: Terrain, material: THREE.Material): THRE
       if (Math.hypot(Math.max(0, Math.abs(p.x) - c.w / 2), Math.max(0, Math.abs(p.z) - c.d / 2)) < CELL * 1.5) floors.set(j * wide + i, Math.min(floors.get(j * wide + i) ?? Infinity, c.y - 0.3));
     }
   }
-  for (let j = 0; j <= rows; j += 1) {
-    for (let i = 0; i <= cols; i += 1) {
-      const k = j * wide + i;
-      const [x, z] = [x0 + i * CELL, z0 + j * CELL];
-      const tone = tones[kinds[k]!]!;
-      const light = 0.92 + rnd() * 0.16;
-      position.set([x, Math.min(floors.get(k) ?? Infinity, heights[k]! - 0.35), z], k * 3);
-      up.set(heightOf(i - 1, j) - heightOf(i + 1, j), CELL * 2, heightOf(i, j - 1) - heightOf(i, j + 1)).normalize();
-      normal.set([up.x, up.y, up.z], k * 3);
-      color.set([tone.r * light, tone.g * light, tone.b * light], k * 3);
-    }
-  }
-  const [positions, normals, colors] = [position, normal, color].map((list) => new THREE.BufferAttribute(list, 3)) as [THREE.BufferAttribute, THREE.BufferAttribute, THREE.BufferAttribute];
-  const group = new THREE.Group();
-  for (let j0 = 0; j0 < rows; j0 += TILE) {
-    for (let i0 = 0; i0 < cols; i0 += TILE) {
-      const index: number[] = [];
-      const box = new THREE.Box3();
-      const point = new THREE.Vector3();
-      for (let j = j0; j < Math.min(rows, j0 + TILE); j += 1) {
-        for (let i = i0; i < Math.min(cols, i0 + TILE); i += 1) {
-          const k = j * wide + i;
-          index.push(k, k + wide, k + 1, k + 1, k + wide, k + wide + 1);
-          box.expandByPoint(point.fromArray(position, k * 3)).expandByPoint(point.fromArray(position, (k + wide + 1) * 3));
-        }
-      }
-      // Todas comparten vértices; cada una, sus triángulos.
-      const geometry = new THREE.BufferGeometry().setIndex(index).setAttribute('position', positions).setAttribute('normal', normals).setAttribute('color', colors);
-      geometry.boundingBox = box;
-      geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.matrixAutoUpdate = false;
-      group.add(mesh);
-    }
-  }
-  return group;
+  return floors;
 }

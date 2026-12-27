@@ -76,6 +76,10 @@ const POUCH: V3 = [-0.17, 0.93, -0.1];
 export const SHELL_S = 0.5;
 
 const CHEST_Y = 0.94;
+const SHOULDER_Y = 1.42;
+/** Desde los ojos: lo que se aparta el arma de su sitio al llevarla en guardia y al mirar por ella. */
+const HIP: Record<Kind, V3> = { pistol: [0.09, -0.05, 0.03], long: [0.06, 0.03, 0], knife: [0.02, 0.16, -0.06], bat: [0.05, 0.08, -0.3], fists: [-0.01, 0.1, -0.12] };
+const SIGHT: Record<Kind, V3> = { pistol: [-0.035, 0.07, 0], long: [-0.085, 0.15, -0.02], knife: [0, 0.2, -0.08], bat: [0.03, 0.14, -0.3], fists: [-0.02, 0.14, -0.14] };
 const smooth = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
@@ -128,6 +132,10 @@ interface Arm {
 export interface HoldFrame {
   dt: number;
   aiming: boolean;
+  /** Hacia dónde se mira, arriba (+) o abajo. */
+  pitch?: number;
+  /** Visto desde sus ojos: dónde los tiene, y si mira por la mira. */
+  eye?: { x: number; y: number; z: number; sight: boolean } | null;
   /** Vaivén del paso, −1..1, y cuánto se mueve. */
   swing: number;
   move: number;
@@ -142,6 +150,7 @@ export class Hold {
   private hold: WeaponHold | null = null;
   private readonly parts = new Map<string, { node: THREE.Object3D; rest: THREE.Vector3 }>();
   private aim = 0;
+  private sight = 0;
   private kick = 0;
   private kickSpeed = 0;
   private slide = 1;
@@ -228,6 +237,7 @@ export class Hold {
     this.reloadTime = Math.max(0, this.reloadTime - dt);
     this.draw = Math.min(1, this.draw + dt / 0.28);
     this.aim += ((frame.aiming ? 1 : 0) - this.aim) * (1 - Math.exp(-(frame.aiming ? 20 : 8) * dt));
+    this.sight += ((frame.eye?.sight ? 1 : 0) - this.sight) * (1 - Math.exp(-14 * dt));
     // Muelle amortiguado: sube de golpe y vuelve sin rebotar.
     const h = dt / 2;
     for (let i = 0; i < 2; i += 1) {
@@ -274,19 +284,21 @@ export class Hold {
     this.grip.set(at[0], at[1] - CHEST_Y, at[2]);
     chest.localToWorld(this.grip);
     root.worldToLocal(this.grip);
-    this.v.set(at[0], at[1], at[2]);
+    // Los brazos siguen a la mirada girando sobre los hombros.
+    const tip = (frame.pitch ?? 0) * steady;
+    this.follow(this.v.set(at[0], at[1], at[2]), frame, tip);
     this.grip.lerp(this.v, steady);
     const bob = frame.swing * frame.move * (1 - steady);
     this.grip.y += Math.abs(bob) * 0.012 - (1 - smooth(this.draw)) * 0.22;
     this.grip.z += bob * (kind === 'long' ? 0.02 : 0.055);
-    this.gun.setFromEuler(this.euler.set(turn[0] + this.kick * 0.2 + bob * 0.05, turn[1], turn[2], 'YXZ'));
+    this.gun.setFromEuler(this.euler.set(turn[0] + tip + this.kick * 0.2 + bob * 0.05, turn[1], turn[2], 'YXZ'));
     this.v.set(0, 0.35, 1).applyQuaternion(this.gun);
     this.grip.addScaledVector(this.v, this.kick * 0.055);
 
     // Mano derecha; si no llega, el arma se queda con ella.
     const mirror = kind === 'fists' && this.mirrored;
     if (kind === 'fists') {
-      this.fists(root, right, left, mirror);
+      this.fists(root, right, left, mirror, frame);
       return;
     }
     this.reach(root, right, this.grip, 1, this.weight.Right);
@@ -304,13 +316,30 @@ export class Hold {
     this.reach(root, left, this.hand, -1, this.weight.Left);
   }
 
+  /** Lleva un punto de la guardia adonde se mira: gira sobre los hombros o, visto desde dentro, sobre los ojos. */
+  private follow(point: THREE.Vector3, { eye }: HoldFrame, tip: number, side = 1): void {
+    const [py, pz] = eye ? [eye.y, eye.z] : [SHOULDER_Y, 0];
+    if (eye) {
+      const [hip, sight] = [HIP[this.kind], SIGHT[this.kind]];
+      const mix = (i: 0 | 1 | 2): number => hip[i] + (sight[i] - hip[i]) * this.sight;
+      point.x += eye.x + side * mix(0);
+      point.y += mix(1);
+      point.z += mix(2);
+    }
+    const [over, ahead] = [point.y - py, point.z - pz];
+    point.y = py + over * Math.cos(tip) - ahead * Math.sin(tip);
+    point.z = pz + ahead * Math.cos(tip) + over * Math.sin(tip);
+  }
+
   /** Guardia de boxeo y golpe alterno: una mano sale y la otra protege. */
-  private fists(root: THREE.Object3D, right: Arm, left: Arm, mirror: boolean): void {
+  private fists(root: THREE.Object3D, right: Arm, left: Arm, mirror: boolean, frame: HoldFrame): void {
     const guard = AIM.fists.at;
     const hit = this.current.at;
     this.hand.set(mirror ? guard[0] : hit[0], mirror ? guard[1] : hit[1], mirror ? guard[2] : hit[2]);
+    this.follow(this.hand, frame, frame.pitch ?? 0, 1);
     this.reach(root, right, this.hand, 1, this.weight.Right);
     this.hand.set(mirror ? -hit[0] : -guard[0], mirror ? hit[1] : guard[1], mirror ? hit[2] : guard[2] - 0.05);
+    this.follow(this.hand, frame, frame.pitch ?? 0, -1);
     this.reach(root, left, this.hand, -1, this.weight.Left);
   }
 

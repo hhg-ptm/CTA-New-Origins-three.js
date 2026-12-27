@@ -1,3 +1,6 @@
+/** Metros a los que no llega ninguna cámara desde el borde de lo que se puede pisar. */
+export const SIGHT_M = 450;
+
 export interface Rect {
   x0: number;
   z0: number;

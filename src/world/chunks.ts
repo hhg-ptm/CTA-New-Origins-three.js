@@ -1,3 +1,4 @@
+import { CHUNK_M } from './chunkSize';
 import { addFences, FENCES, RAILED_M } from './fences';
 import { addBin, addFixtures } from './fixtures';
 import * as THREE from 'three';
@@ -29,12 +30,13 @@ import { addMarkings } from './marking';
 import { arcCentre, RING_ARCS, RingArc } from './bullring';
 import { addMonument } from './monuments';
 import { addCoach, coachSolid } from './depot';
+import type { Rect } from './reach';
 import { isRoad, type BlockDef, type NpcSpawn, type PickupSpawn, type SurfaceDef, type SurfaceKind, type TreeDef, type TreeKind, type ZoneDef } from './zone';
 import { scatterGrass, Tree, weeds } from './vegetation';
 import { dataTexture } from '../render/textures';
 
 /** Lado del chunk en metros. La rejilla es fija y vale para cualquier zona. */
-export const CHUNK_M = 32;
+export { CHUNK_M };
 
 /** Lo que puede tapar al jugador: manzanas, soportales, árboles, puentes y marquesinas. */
 export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy | Mall;
@@ -72,7 +74,7 @@ interface Lot { def: BlockDef; key: string; huge: boolean; x0: number; x1: numbe
 const lotIndex = new WeakMap<ZoneDef, Lot[]>();
 
 /** Los edificios con su recuadro y su chunk ya calculados: son miles y se repasan en cada trozo. */
-function lotsOf(zone: ZoneDef): Lot[] {
+export function lotsOf(zone: ZoneDef): Lot[] {
   let lots = lotIndex.get(zone);
   if (!lots) {
     lots = zone.blocks.map((def) => {
@@ -90,6 +92,22 @@ function lotsOf(zone: ZoneDef): Lot[] {
 /** Punto que decide en qué chunk cae una manzana. */
 export function middle(poly: readonly Vec2[]): Vec2 {
   return { x: poly.reduce((n, p) => n + p.x, 0) / poly.length, z: poly.reduce((n, p) => n + p.z, 0) / poly.length };
+}
+
+const sortedLists = new WeakMap<readonly unknown[], Map<string, unknown[]>>();
+/** Lo que cae en un chunk de una lista larga, en su orden: se reparte una vez y no se repasa entera en cada trozo. */
+function sorted<T>(list: readonly T[], x: (item: T) => number, z: (item: T) => number, key: string): readonly T[] {
+  let cells = sortedLists.get(list) as Map<string, T[]> | undefined;
+  if (!cells) {
+    sortedLists.set(list, cells = new Map());
+    for (const item of list) {
+      const at = chunkKey(Math.floor(x(item) / CHUNK_M), Math.floor(z(item) / CHUNK_M));
+      const cell = cells.get(at);
+      if (cell) cell.push(item);
+      else cells.set(at, [item]);
+    }
+  }
+  return cells.get(key) ?? [];
 }
 
 /** De una vez, para el arranque y las pruebas. */
@@ -112,10 +130,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
 
   const key = chunkKey(cx, cz);
   /** Cada objeto pertenece al chunk donde cae su punto de referencia. */
-  const mine = (p: Vec2): boolean => {
-    const c = chunkCoordsAt(p.x, p.z);
-    return c.cx === cx && c.cz === cz;
-  };
+  const mine = (p: Vec2): boolean => Math.floor(p.x / CHUNK_M) === cx && Math.floor(p.z / CHUNK_M) === cz;
   const root = new THREE.Group();
   root.name = `chunk-${key}`;
   root.add(yield* terrainMesh(x0, z0, x1, z1, zone, terrain, mats));
@@ -151,7 +166,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const [i, d] of (zone.decks ?? []).entries()) if (!d.hollow && mine(middle(d.slabs.flatMap((s) => s.poly)))) occluders.push(new Deck(mats, d, 880000 + i, (x, z) => terrain.heightAt(x, z)));
   for (const [i, d] of (zone.canopies ?? []).entries()) if (mine(middle(d.poly))) occluders.push(new Canopy(mats, d, 881000 + i, (x, z) => terrain.heightAt(x, z)));
   const statics = new THREE.Group();
-  const trees = zone.trees.filter(mine);
+  const trees = sorted(zone.trees, (t) => t.x, (t) => t.z, key);
   for (const d of trees) {
     occluders.push(new Tree(mats, d, terrain.heightAt(d.x, d.z), statics, !isEarth(surfaceAt(zone, d.x, d.z)), (x, z) => terrain.drawnHeightAt(x, z)));
     yield;
@@ -168,11 +183,11 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     solids.push({ poly: segmentPolygon(wall.a, wall.b, wall.thick), top: Math.max(wall.topA, wall.topB), slope: wall });
   }
   yield;
-  solids.push(...addFences(statics, mats, (zone.fences ?? []).filter(([, x, z]) => mine({ x: x! / 100, z: z! / 100 })), (x, z) => terrain.drawnHeightAt(x, z)));
+  solids.push(...addFences(statics, mats, sorted(zone.fences ?? [], (f) => f[1]! / 100, (f) => f[2]! / 100, key), (x, z) => terrain.drawnHeightAt(x, z)));
   yield;
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
   for (const plot of zone.terraces ?? []) if (mine(plot)) addTerrace(statics, mats, plot);
-  const lamps = zone.lamps.filter(mine);
+  const lamps = sorted(zone.lamps, (l) => l.x, (l) => l.z, key);
   const benches = zone.benches.filter(mine);
   for (const lamp of lamps) {
     const y = terrain.heightAt(lamp.x, lamp.z);
@@ -257,7 +272,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     const { train } = zone.railway;
     if (train && mine({ x: (train.from[0] + train.to[0]) / 2, z: (train.from[1] + train.to[1]) / 2 })) solids.push(...addTrain(statics, mats, train, (x, z) => terrain.baseHeightAt(x, z)));
   }
-  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), (zone.marks ?? []).filter(([x, z, a]) => mine({ x, z }) && [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.drawnHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), (zone.stripes ?? []).filter(([x, z]) => mine({ x, z })));
+  addMarkings(statics, mats, (zone.zebras ?? []).filter(mine), sorted(zone.marks ?? [], (m) => m[0], (m) => m[1], key).filter(([x, z, a]) => [-1, 0, 1].every((s) => isRoad(surfaceAt(zone, x + Math.sin(a) * s, z + Math.cos(a) * s)))), (x, z) => terrain.drawnHeightAt(x, z), signals.paint.filter(mine), (zone.buses?.stops ?? []).filter(mine), (x, z) => isRoad(surfaceAt(zone, x, z)), (zone.hatches ?? []).filter((poly) => mine(middle(poly))), sorted(zone.stripes ?? [], (s) => s[0], (s) => s[1], key));
   yield;
   if (zone.urban) {
     const base = (x: number, z: number): number => terrain.drawnHeightAt(x, z);
@@ -310,21 +325,28 @@ export function surfaceAt(zone: ZoneDef, x: number, z: number): SurfaceKind {
 }
 
 /** Pavimentos que tocan cada cuadro de la zona: con cientos de calles no se pueden mirar todas en cada consulta. */
-const surfaceIndex = new WeakMap<ZoneDef, { cells: Map<string, SurfaceDef[]>; ready: Map<string, readonly SurfaceDef[]> }>();
+const surfaceIndex = new WeakMap<ZoneDef, { cells: Map<string, Paved[]>; ready: Map<string, readonly Paved[]> }>();
 /** Lo que se mira más allá del borde de un cuadro al pintar su suelo. */
 const SPILL_M = 8;
 /** Un barrio entero tiene miles de lados: de estos en adelante, cada cuadro se queda con su recorte. */
 const MANY_SIDES = 24;
-const NOTHING: readonly SurfaceDef[] = [];
+const NOTHING: readonly Paved[] = [];
 
-function surfacesNear(zone: ZoneDef, x: number, z: number): readonly SurfaceDef[] {
+/** Un pavimento y su recuadro: casi todos se descartan sin mirar sus lados. */
+type Paved = SurfaceDef & Rect;
+const framed = (s: SurfaceDef): Paved => {
+  let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of s.poly) [x0, x1, z0, z1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(z0, p.z), Math.max(z1, p.z)];
+  return { kind: s.kind, poly: s.poly, x0, x1, z0, z1 };
+};
+
+function surfacesNear(zone: ZoneDef, x: number, z: number): readonly Paved[] {
   let index = surfaceIndex.get(zone);
   if (!index) {
     index = { cells: new Map(), ready: new Map() };
     surfaceIndex.set(zone, index);
-    for (const surface of zone.surfaces) {
-      let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
-      for (const p of surface.poly) [x0, x1, z0, z1] = [Math.min(x0, p.x), Math.max(x1, p.x), Math.min(z0, p.z), Math.max(z1, p.z)];
+    for (const surface of zone.surfaces.map(framed)) {
+      const { x0, x1, z0, z1 } = surface;
       for (let cx = Math.floor(x0 / CHUNK_M); cx * CHUNK_M < x1; cx += 1) for (let cz = Math.floor(z0 / CHUNK_M); cz * CHUNK_M < z1; cz += 1) {
         const key = chunkKey(cx, cz);
         const cell = index.cells.get(key);
@@ -342,7 +364,7 @@ function surfacesNear(zone: ZoneDef, x: number, z: number): readonly SurfaceDef[
     list = (index.cells.get(key) ?? NOTHING).flatMap((s) => {
       if (s.kind === 'asphalt' || s.poly.length < MANY_SIDES) return [s];
       const poly = clipTo(s.poly, ox - SPILL_M, oz - SPILL_M, ox + CHUNK_M + SPILL_M, oz + CHUNK_M + SPILL_M);
-      return poly.length < 3 ? [] : [{ ...s, poly }];
+      return poly.length < 3 ? [] : [framed({ ...s, poly })];
     });
     index.ready.set(key, list);
   }
@@ -365,8 +387,11 @@ export function clipTo(poly: readonly Vec2[], x0: number, z0: number, x1: number
   return out;
 }
 
-function kindAt(surfaces: readonly SurfaceDef[], x: number, z: number): SurfaceKind {
-  for (let i = surfaces.length - 1; i >= 0; i -= 1) if (pointInPolygon(x, z, surfaces[i]!.poly)) return surfaces[i]!.kind;
+function kindAt(surfaces: readonly Paved[], x: number, z: number): SurfaceKind {
+  for (let i = surfaces.length - 1; i >= 0; i -= 1) {
+    const s = surfaces[i]!;
+    if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && pointInPolygon(x, z, s.poly)) return s.kind;
+  }
   return 'soil';
 }
 
@@ -391,7 +416,7 @@ const LITTER: Partial<Record<TreeKind, readonly [number, number]>> = { plane: [0
 /** Setos, arbustos, flores, macetas, hierbajos y lo que cuelga de las tapias. */
 function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[], x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials, mine: (p: Vec2) => boolean, trees: readonly TreeDef[]): Generator<void, void, void> {
   const garden = new Garden(mats, statics, (x, z) => terrain.heightAt(x, z));
-  for (const [i, s] of (zone.shrubs ?? []).filter(mine).entries()) {
+  for (const [i, s] of sorted(zone.shrubs ?? [], (s) => s.x, (s) => s.z, chunkKey(Math.floor(x0 / CHUNK_M), Math.floor(z0 / CHUNK_M))).entries()) {
     garden.shrub(s);
     if (i % 6 === 5) yield;
   }
@@ -464,7 +489,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   const near = (x: number, z: number, reach: number): boolean => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
   const steps = zone.steps.filter((s) => near(s.x, s.z, Math.hypot(s.width, s.length)));
   const buildings = zone.buildings.filter((b) => near(b.x0, b.z0, 40));
-  const walls = zone.walls.map((w) => segmentPolygon(w.a, w.b, w.thick + 0.7)).filter((poly) => poly.some((p) => near(p.x, p.z, 40)));
+  const walls = zone.walls.filter((w) => near(w.a.x, w.a.z, 40 + Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) + w.thick)).map((w) => segmentPolygon(w.a, w.b, w.thick + 0.7)).filter((poly) => poly.some((p) => near(p.x, p.z, 40)));
   const monuments = (zone.monuments ?? []).filter((m) => near(m.x, m.z, m.r + 1));
   const blocked = (x: number, z: number): boolean =>
     (zone.mall !== undefined && inMall(zone.mall, x, z)) ||

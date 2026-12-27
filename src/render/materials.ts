@@ -3,7 +3,7 @@ import { mist } from './mist';
 import { Paintwork } from './paintwork';
 import { wetness } from './wetness';
 import { spillMaterial, windowMaterial } from './windows';
-import { createSurfaces, leafTexture, type LeafKind, type PaintedKind, type PaintedSurface } from './textures';
+import { createSurfaces, leafTexture, type LeafKind, type PaintedKind, type Painted, type PaintedSurface } from './textures';
 
 /**
  * Superficies compartidas. Las texturas van a escala real: las UV se dan en
@@ -93,8 +93,8 @@ export class Materials {
   readonly spill = spillMaterial();
   private readonly fadeCache = new Map<number, THREE.MeshBasicMaterial>();
 
-  constructor() {
-    this.painted = createSurfaces();
+  constructor(private readonly pixels?: Painted) {
+    this.painted = createSurfaces(pixels);
     this.paintwork = new Paintwork(this.painted);
     this.glass = new THREE.MeshStandardMaterial({
       color: 0x8fa9b0,
@@ -146,6 +146,11 @@ export class Materials {
   plasterTinted(color: number): THREE.MeshStandardMaterial {
     if (BRICKS.has(color)) return this.cached(`brick:${color}`, () => this.damp(this.make('brick', new THREE.Color(color).multiplyScalar(1.7).getHex(), 0.93), 'brick', 0.72));
     return this.cached(`lime:${color}`, () => this.damp(this.make('lime', color, 0.95), 'lime', 0.87));
+  }
+
+  /** Fábrica de bloque de hormigón de cara partida. */
+  block(color: number): THREE.MeshStandardMaterial {
+    return this.cached(`block:${color}`, () => this.make('block', color, 0.95));
   }
 
   /** Paramento interior pintado. */
@@ -207,7 +212,7 @@ export class Materials {
   foliage(kind: LeafKind, color = 0xffffff): THREE.MeshStandardMaterial {
     return this.cached(`leaf:${kind}:${color}`, () => {
       const material = new THREE.MeshStandardMaterial({
-        map: leafTexture(kind),
+        map: leafTexture(kind, this.pixels),
         color,
         roughness: 0.85,
         alphaTest: 0.4,

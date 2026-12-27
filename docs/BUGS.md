@@ -13,6 +13,9 @@ corregido, sin reproducirlo.
 |---|---|---|
 | Ruta de la Plata sin interior | Era una nave ciega con dos rótulos. Rehecho por fuera y por dentro | aviso del usuario, Catastro, foto aérea y a pie de calle |
 | Entrada del aparcamiento cortada | El ramal tenía un solo carril y acababa en un bordillo, a un lado de la boca | jugando |
+| Ruta de la Plata poco parecida | Fachadas lisas, techo plano en las galerías, plaza sin terraza y aparcamiento a medias. Rehecho con fotos delante | aviso del usuario y fotos a pie de calle |
+| Boca del aparcamiento fuera de sitio | Estaba doce metros al este; llevada a la esquina, con su paso de peatones | a pie de calle y foto aérea |
+| Cubierta que tapaba las bóvedas | Desde dentro se veía un forjado pardo, y un conducto atravesaba la de la plaza | jugando |
 | Faltaban vallas | Pistas, piscinas, parques, bloques, naves y fincas estaban abiertos | aviso del usuario y fotos |
 
 ## Monumentos y webs, 26 de diciembre
@@ -138,6 +141,7 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - La policía dejaba de reconocer un coche robado a los pocos segundos: lo apuntaba por su puesto en una lista que cambia con el tráfico (*juego*).
 - Las manos eran planas y sin dedos, la ropa iba pintada sobre el cuerpo y el pelo parecía un casco (*juego*).
 - En la vista a ras de suelo, las nubes de noche salían casi blancas (*juego*).
+- Al bajar del coche en el aparcamiento del centro comercial, o bajo un puente, se aparecía en la planta de encima (*juego*).
 
 ## Abiertos
 

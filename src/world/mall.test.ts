@@ -69,13 +69,13 @@ describe('el centro comercial Ruta de la Plata', () => {
   });
 
   it('por la rampa mecánica se baja al aparcamiento, y de él se sale en coche a la calle', () => {
-    for (const [u, v, y] of [[174, 39, 4.2], [156, 40, RUTA.cellar], [100, 32, RUTA.cellar], [24, 32, RUTA.cellar], [13, 27, RUTA.cellar], [13, 9, 3], [13, 1, 4]] as const) expect(reached(u, v, y), `${u}, ${v}`).toBe(true);
+    for (const [u, v, y] of [[174, 39, 4.2], [156, 40, RUTA.cellar], [100, 32, RUTA.cellar], [24, 32, RUTA.cellar], [20, 90, RUTA.cellar], [200, 9, RUTA.cellar], [180, 88, RUTA.cellar], [4.5, 25, RUTA.cellar], [4.5, 9, 3], [4.5, 1, 4]] as const) expect(reached(u, v, y), `${u}, ${v}`).toBe(true);
     // Un coche cabe por la rampa.
-    const at = mallPoint(RUTA, 13, 50);
+    const at = mallPoint(RUTA, 4.5, 50);
     world.updateChunks(at.x, at.z);
     for (let v = -4; v < 27; v += 0.5) {
-      const p = mallPoint(RUTA, 13.5, v);
-      const y = v < 0 ? 4.1 : v < 18 ? 4.12 - ((4.12 - RUTA.cellar) * v) / 18 : RUTA.cellar;
+      const p = mallPoint(RUTA, 4.5, v);
+      const y = v < 0 ? 4.05 : v < 18 ? RUTA.ramp.street - ((RUTA.ramp.street - RUTA.cellar) * v) / 18 : RUTA.cellar;
       expect(from(y, () => world.collide(p.x, p.z, 1.1, 0)), `rampa a ${v} m`).toBe(false);
     }
   });
@@ -93,9 +93,9 @@ describe('el centro comercial Ruta de la Plata', () => {
     expect(world.groundAt(p.x, p.z)).toBeCloseTo(RUTA.floor, 5);
   });
 
-  it('en el aparcamiento caben cientos de coches, todos dentro y sin pisarse', () => {
+  it('en el aparcamiento caben unos ochocientos coches, todos dentro y sin pisarse', () => {
     const slots = slotsOf(RUTA);
-    expect(slots.length).toBeGreaterThan(280);
+    expect(slots.length).toBeGreaterThan(700);
     const ring = mallRing(RUTA);
     for (const b of mallBays(RUTA)) expect(pointInPolygon(b.x, b.z, ring)).toBe(true);
     for (const [i, a] of slots.entries()) for (const b of slots.slice(i + 1)) expect(Math.abs(a.u - b.u) > 2.5 || Math.abs(a.v - b.v) > 4.7).toBe(true);

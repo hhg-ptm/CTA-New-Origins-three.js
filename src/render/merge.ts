@@ -58,6 +58,7 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
     const merged = mergeGeometries(parts);
     if (!merged) continue;
     const first = meshes[0]!;
+    slim(merged);
     const mesh = new THREE.Mesh(merged, painted ? paintwork.material : first.material);
     // Dónde ha quedado cada pieza, para poder quitarla después.
     if (first.userData.part !== undefined) {
@@ -75,13 +76,44 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
   return result;
 }
 
+/** Guarda normales y colores en enteros: ocupan la mitad y no se nota. */
+function slim(geometry: THREE.BufferGeometry): void {
+  const { normal, color } = geometry.attributes;
+  if (normal) {
+    const from = normal.array;
+    const to = new Int8Array(normal.count * 4);
+    for (let i = 0; i < normal.count; i += 1) for (let k = 0; k < 3; k += 1) to[i * 4 + k] = Math.round(from[i * 3 + k]! * 127);
+    geometry.setAttribute('normal', new THREE.BufferAttribute(to, 4, true));
+  }
+  if (color && color.itemSize === 3 && color.array.every((v) => v >= 0 && v <= 1)) {
+    geometry.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(color.array, (v) => Math.round(v * 65535)), 3, true));
+  }
+}
+
+/** Un dato en enteros, otra vez con decimales y de tres en tres, para poder fundirlo con los demás. */
+function widened(from: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
+  const to = new Float32Array(from.count * 3);
+  for (let i = 0; i < from.count; i += 1) to.set([from.getX(i), from.getY(i), from.getZ(i)], i * 3);
+  return new THREE.BufferAttribute(to, 3);
+}
+
 /** Copia con índice y solo con lo que usa el sombreado. */
 function indexed(source: THREE.BufferGeometry): THREE.BufferGeometry {
   const copy = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv', 'color', 'room']) {
     const attribute = source.getAttribute(name);
-    if (attribute) copy.setAttribute(name, attribute.clone());
+    if (attribute) copy.setAttribute(name, attribute.array instanceof Float32Array ? attribute.clone() : widened(attribute));
   }
   copy.setIndex(source.index ? source.index.clone() : Array.from({ length: source.getAttribute('position').count }, (_, i) => i));
   return copy;
+}
+
+/** Libera la geometría de lo que se quita del mundo. */
+export function release(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments)) return;
+    // Las copas las comparten todos los árboles de la misma especie.
+    if (!o.geometry.userData.shared) (o.geometry as THREE.BufferGeometry).dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+  });
 }

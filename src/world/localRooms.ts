@@ -4,6 +4,7 @@ import { mulberry32 } from '../core/rng';
 import type { Gesture } from '../core/gesture';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
+import { terraceTables } from './mallPlan';
 import { box, buildArmchair, buildBookshelf, buildDesk, buildPlant, buildRug, lathe, dinnerTable } from './kit';
 import type { TableStyle } from './shopPlan';
 import * as fit from './shopfit';
@@ -435,6 +436,13 @@ FITTINGS.bench = (f) => {
   const m = f.deep / 2;
   for (const [x, s] of [[0.7, 1], [1.3, -1], [1.8, 1], [0.6, -1]] as const) f.spots.push({ x, z: -m + s * 0.96, dx: 0, dz: s, sit: true, does: f.pick([['phone', undefined, 'phone'], ['talk', 'listen'], [undefined, 'phone', 'read']]) });
   f.spots.push({ x: f.wide + 0.9, z: -m + 0.2, dx: -1, dz: 0.2, does: ['talk', 'hips', 'listen'] }, { x: f.wide + 0.4, z: -m - 0.7, dx: 0.4, dz: 1, does: ['listen', 'talk', 'phone'] });
+};
+// Terraza de la plaza: se puede sentar gente en una de cada tres mesas.
+FITTINGS.terrace = (f) => {
+  for (const [i, { x, z }] of terraceTables(f.wide, f.deep).entries()) {
+    f.put(x, z - f.deep, (g) => dinnerTable(g, f.mats, { top: i % 3 ? 0xf2f0ea : 0xb98a54, chair: i % 4 === 1 ? 0xe9e7e0 : 0x5fae9e, food: i % 3 ? 'coffee' : 'plate' }, i));
+    if (i % 3 === 0) for (const s of [-1, 1]) f.spots.push({ x: x + s * 0.57, z: z - f.deep, dx: -s, dz: 0, sit: true, does: ['talk', 'listen', 'drink', 'phone'] });
+  }
 };
 FITTINGS.stand = (f) => {
   f.spots.push({ x: f.wide / 2, z: -f.deep / 2, dx: 0, dz: 1, staff: true, does: ['till', 'talk', 'wipe'] }, { x: f.wide / 2 + 0.2, z: 0.5, dx: 0, dz: -1, does: ['point', 'talk', 'listen'] }, { x: f.wide / 2 - 0.7, z: 0.7, dx: 0.4, dz: -1, does: ['listen', 'phone'] }, { x: f.wide + 0.6, z: -f.deep / 2, dx: -1, dz: 0, does: ['listen', 'point'] });
