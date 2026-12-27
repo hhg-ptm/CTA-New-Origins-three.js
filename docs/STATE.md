@@ -44,7 +44,12 @@ ortográfica) ya no existe.
 
 - Coches humildes de Almena, la marca inventada: Hurdes, Coria y Plasencia, y los furgones Arroyo y Tajo. Salen en el tráfico y aparcados, y se
   venden en el concesionario popular. Se generan con `tools/create_car.py`.
-- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo y Tajo): portones que se abren, sitio para ir sentado detrás aunque conduzca
+- Otras tres marcas inventadas, cada una con su escudo (`make` en `tools/create_car.py`): **Hinode**, japonesa (Sora, utilitario; Nami, híbrido;
+  Tora, cupé de los ochenta; Yama, todoterreno grande), y las españolas **Dehesa** (Encina, todoterreno de finca) y **Cigüeña** (Romera,
+  furgoneta de los sesenta con caja; Centella, cupé de los cincuenta). Los furgones tienen la luna a media altura, la frente inclinada y los
+  costados que se cierran hacia el techo (`glass` y `brow`). Capturas en `docs/evidence/marcas-y-manos/`.
+- En primera persona, sin apuntar, las dos manos cogen el arma, y hombros y codos giran con la mirada (`LOW` en `src/game/hold.ts`).
+- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo y Romera): portones que se abren, sitio para ir sentado detrás aunque conduzca
   un vecino, carga (armas, munición, dinero y botín) y gente secuestrada, de dos a cuatro personas según el modelo. El secuestro es un delito
   propio y, con la furgoneta a más de 40 m durante 75 s, quienes van dentro se escapan y avisan. Capturas en `docs/evidence/furgones/`.
 - El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.

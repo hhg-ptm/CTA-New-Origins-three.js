@@ -37,7 +37,7 @@ const HOLDS: Record<string, WeaponHold> = {
   pistol: PISTOL_HOLD,
   pistol_unregistered: PISTOL_HOLD,
   shotgun: { kind: 'long', muzzle: [0.54, 0.066], support: [0.262, 0.02], feed: [0.09, 0.01], eject: [0.09, 0.07], kick: 2.3 },
-  smg: { kind: 'long', muzzle: [0.31, 0.058], support: [0.2, 0.012], feed: [0.09, -0.05], eject: [0.05, 0.075], kick: 0.6 },
+  smg: { kind: 'long', muzzle: [0.31, 0.058], support: [0.19, 0.022], feed: [0.09, -0.05], eject: [0.05, 0.075], kick: 0.6 },
 };
 
 /** Medidas de agarre de un arma, ya en metros de juego. */

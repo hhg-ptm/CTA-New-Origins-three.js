@@ -1,7 +1,8 @@
 /** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py o tools/create_bike.py. */
 export type BikeKind = 'scooter' | 'naked' | 'racer' | 'trail' | 'cruiser' | 'retro' | 'cafe' | 'tourer';
 export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'nacional' | 'zeta' | 'furgon' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
-  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | 'hatch' | 'hurdes' | 'coria' | 'plasencia' | 'arroyo' | 'tajo' | BikeKind;
+  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | 'hatch' | 'hurdes' | 'coria' | 'plasencia' | 'arroyo' | 'tajo'
+  | 'sora' | 'nami' | 'tora' | 'yama' | 'encina' | 'romera' | 'centella' | BikeKind;
 
 export interface CarModel {
   name: string;
@@ -16,6 +17,8 @@ export interface CarModel {
   cabin: { top: number; back: number; front: number; half: number };
   /** Z del parabrisas abajo y arriba (`front` en tools/create_car.py): por ahí va el marco de la puerta. */
   windscreen: readonly [number, number];
+  /** Alto de la puerta sobre la carrocería, si no llega al techo. */
+  doorTop?: number;
   /** Medidas de lo que no es un turismo. */
   bulk?: CarBulk;
   /** `.glb` del que sale, si no se llama como él. */
@@ -62,7 +65,7 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
   hatch: { name: 'Almena Monfragüe', top: 1.2, pull: 1.18, tough: 1.05, wheel: 0.335, lift: 0, cabin: { top: 1.43, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.08], wing: [1.36, -1.36],
     bulk: { nose: 2.2, half: 0.95, base: 2.66, spine: [-1.25, 0, 1.25] } },
   sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], wing: [0.98, -1.86] },
-  van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.31, lift: 0, cabin: { top: 1.8, back: -1.95, front: 0.7, half: 0.75 }, windscreen: [0.98, 0.36], hold: { rear: -2.06, back: -1.95, floor: 0.3 } },
+  van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.31, lift: 0, cabin: { top: 1.8, back: -1.95, front: 0.7, half: 0.75 }, windscreen: [0.98, 0.36], doorTop: 1.49, hold: { rear: -2.06, back: -1.95, floor: 0.3 } },
   // Los humildes de Almena, los que aún se ven aparcados en cualquier barrio.
   hurdes: { name: 'Almena Hurdes', top: 0.8, pull: 0.72, tough: 0.75, wheel: 0.275, lift: 0, cabin: { top: 1.45, back: -1.55, front: 0.7, half: 0.72 }, windscreen: [0.96, 0.6],
     bulk: { nose: 1.8, half: 0.9, base: 2.18, spine: [-0.88, 0, 0.88] } },
@@ -70,16 +73,32 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
     bulk: { nose: 1.92, half: 0.93, base: 2.4, spine: [-0.98, 0, 0.98] } },
   plasencia: { name: 'Almena Plasencia', top: 1.06, pull: 0.98, tough: 0.95, wheel: 0.305, lift: 0, cabin: { top: 1.42, back: -1.35, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.26], wing: [1.02, -1.98],
     bulk: { nose: 2.12, half: 0.95, base: 2.54, spine: [-1.17, 0, 1.17] } },
-  arroyo: { name: 'Almena Arroyo', top: 0.9, pull: 0.8, tough: 1.3, wheel: 0.305, lift: 0, cabin: { top: 1.86, back: -2.12, front: 0.7, half: 0.74 }, windscreen: [0.98, 0.34], hold: { rear: -2.24, back: -2.15, floor: 0.3 },
+  arroyo: { name: 'Almena Arroyo', top: 0.9, pull: 0.8, tough: 1.3, wheel: 0.305, lift: 0, cabin: { top: 1.86, back: -2.12, front: 0.7, half: 0.74 }, windscreen: [0.98, 0.34], doorTop: 1.49, hold: { rear: -2.24, back: -2.15, floor: 0.3 },
     bulk: { nose: 2.15, half: 0.95, base: 2.6, spine: [-1.25, 0, 1.12] } },
-  tajo: { name: 'Almena Tajo', top: 0.92, pull: 0.72, tough: 1.8, wheel: 0.345, lift: 0.05, cabin: { top: 2.19, back: -2.64, front: 0.9, half: 0.76 }, windscreen: [1.4, 0.62], hold: { rear: -2.76, back: -2.68, floor: 0.35 },
+  tajo: { name: 'Almena Tajo', top: 0.92, pull: 0.72, tough: 1.8, wheel: 0.345, lift: 0.05, cabin: { top: 2.19, back: -2.64, front: 0.9, half: 0.76 }, windscreen: [1.4, 0.62], doorTop: 1.69, hold: { rear: -2.76, back: -2.68, floor: 0.35 },
     bulk: { nose: 2.55, half: 0.95, base: 3.12, spine: [-1.8, -0.7, 0.4, 1.38] } },
+  // Hinode, casa japonesa inventada: utilitario, híbrido, cupé de los ochenta y todoterreno grande.
+  sora: { name: 'Hinode Sora', top: 1.02, pull: 1.04, tough: 1, wheel: 0.315, lift: 0, cabin: { top: 1.49, back: -1.65, front: 0.65, half: 0.69 }, windscreen: [0.98, 0.26], wing: [1.42, -1.28],
+    bulk: { nose: 1.98, half: 0.95, base: 2.54, spine: [-1.05, 0, 1.05] } },
+  nami: { name: 'Hinode Nami', top: 1.12, pull: 1.14, tough: 1.05, wheel: 0.335, lift: 0, cabin: { top: 1.43, back: -1.6, front: 0.6, half: 0.67 }, windscreen: [1.1, -0.02], wing: [1.04, -2.08],
+    bulk: { nose: 2.26, half: 0.95, base: 2.76, spine: [-1.3, 0, 1.3] } },
+  tora: { name: 'Hinode Tora', top: 1.24, pull: 1.3, tough: 0.85, wheel: 0.295, lift: -0.02, cabin: { top: 1.31, back: -1.4, front: 0.55, half: 0.67 }, windscreen: [0.98, 0.22], wing: [0.97, -1.9],
+    bulk: { nose: 2.12, half: 0.93, base: 2.4, spine: [-1.15, 0, 1.15] } },
+  yama: { name: 'Hinode Yama', top: 1.02, pull: 1.05, tough: 1.9, wheel: 0.39, lift: 0.15, cabin: { top: 1.77, back: -2.1, front: 0.65, half: 0.74 }, windscreen: [0.98, 0.44],
+    bulk: { nose: 2.34, half: 0.96, base: 2.84, spine: [-1.4, -0.45, 0.45, 1.35] } },
+  // Españolas, también inventadas: Dehesa, de campo, y Cigüeña, la de los camiones y un deportivo de rico.
+  encina: { name: 'Dehesa Encina', top: 0.78, pull: 0.82, tough: 1.6, wheel: 0.37, lift: 0.16, cabin: { top: 1.78, back: -1.7, front: 0.78, half: 0.75 }, windscreen: [0.9, 0.74],
+    bulk: { nose: 1.92, half: 0.93, base: 2.26, spine: [-0.95, 0, 0.95] } },
+  romera: { name: 'Cigüeña Romera', top: 0.76, pull: 0.62, tough: 1.15, wheel: 0.305, lift: 0, cabin: { top: 1.8, back: -2.12, front: 0.9, half: 0.74 }, windscreen: [1.4, 0.92], doorTop: 1.53, hold: { rear: -2.24, back: -2.15, floor: 0.3 },
+    bulk: { nose: 2.12, half: 0.93, base: 2.54, spine: [-1.25, 0, 1.08] } },
+  centella: { name: 'Cigüeña Centella', top: 1.38, pull: 1.4, tough: 1, wheel: 0.325, lift: -0.03, cabin: { top: 1.28, back: -1.3, front: 0.5, half: 0.63 }, windscreen: [0.86, 0.32], wing: [0.92, -1.72],
+    bulk: { nose: 2.14, half: 0.93, base: 2.5, spine: [-1.15, 0, 1.2] } },
   offroad: { name: 'todoterreno', top: 0.96, pull: 1.05, tough: 1.6, wheel: 0.37, lift: 0.12, cabin: { top: 1.64, back: -1.92, front: 0.78, half: 0.73 }, windscreen: [0.98, 0.58] },
   // Policía: el todocamino es el mismo en los dos cuerpos, con otra pintura.
   patrol: { name: 'patrulla', top: 1.35, pull: 1.3, tough: 1.8, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24] },
   nacional: { name: 'patrulla de la Nacional', top: 1.37, pull: 1.35, tough: 1.9, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24], file: 'patrol' },
   zeta: { name: 'patrulla rápido de la Nacional', top: 1.5, pull: 1.55, tough: 1.8, wheel: 0.335, lift: 0.02, cabin: { top: 1.46, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.14] },
-  furgon: { name: 'furgón de la Nacional', top: 1.18, pull: 1.05, tough: 2.4, wheel: 0.35, lift: 0.05, cabin: { top: 1.95, back: -2.4, front: 0.9, half: 0.75 }, windscreen: [1.4, 0.66],
+  furgon: { name: 'furgón de la Nacional', top: 1.18, pull: 1.05, tough: 2.4, wheel: 0.35, lift: 0.05, cabin: { top: 1.95, back: -2.4, front: 0.9, half: 0.75 }, windscreen: [1.4, 0.66], doorTop: 1.57,
     bulk: { nose: 2.42, half: 0.95, base: 2.88, spine: [-1.55, -0.5, 0.5, 1.4] } },
   estate: { name: 'familiar', top: 1.1, pull: 1.04, tough: 1.1, wheel: 0.31, lift: 0, cabin: { top: 1.43, back: -1.95, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.2] },
   coupe: { name: 'deportivo', top: 1.42, pull: 1.5, tough: 0.95, wheel: 0.33, lift: -0.07, cabin: { top: 1.29, back: -1.2, front: 0.5, half: 0.65 }, windscreen: [0.98, 0.06], wing: [0.94, -1.84] },
@@ -131,7 +150,7 @@ export const isPolice = (kind: CarKind): boolean => kind === 'patrol' || isNatio
 export const CIVIL_KINDS = CAR_KINDS.filter((kind) => !isPolice(kind) && kind !== 'taxi' && !isBike(kind));
 /** Lo que se ve por la calle, por orden: se repite lo corriente y lo raro sale poco. */
 export const STREET_KINDS: readonly CarKind[] = [
-  'sedan', 'scooter', 'compact-car', 'taxi', 'coria', 'naked', 'arroyo', 'suv', 'plasencia', 'hatch', 'micro',
-  'hurdes', 'compact-car', 'british', 'scooter', 'tajo', 'offroad', 'classic', 'turbo', 'trail', 'hatch', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'coupe', 'cruiser',
-  'van', 'plasencia', 'coria', 'micro', 'muscle', 'racer', 'taxi', 'tourer', 'hypercar',
+  'sedan', 'scooter', 'compact-car', 'taxi', 'sora', 'coria', 'naked', 'arroyo', 'suv', 'nami', 'plasencia', 'hatch', 'micro',
+  'hurdes', 'encina', 'compact-car', 'british', 'scooter', 'tajo', 'offroad', 'classic', 'turbo', 'trail', 'hatch', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'coupe', 'cruiser',
+  'van', 'plasencia', 'sora', 'yama', 'coria', 'tora', 'micro', 'romera', 'muscle', 'centella', 'racer', 'taxi', 'tourer', 'hypercar',
 ];

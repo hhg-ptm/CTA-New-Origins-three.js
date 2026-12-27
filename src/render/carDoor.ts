@@ -15,7 +15,7 @@ bool inBack(vec3 p) {
 bool inDoor(vec3 p) {
   float ax = abs(p.x);
   float y = p.y - uDoorShape.x;
-  if (y < 0.3 || y > uDoorShape.y - 0.07 || p.z < -0.3) return false;
+  if (y < 0.3 || y > uBack.z || p.z < -0.3) return false;
   float front = y < 0.46 ? mix(0.72, 0.8, (y - 0.3) / 0.16) : 0.8;
   if (y > 0.905) front = min(front, mix(uDoorShape.z, uDoorShape.w, (y - 0.905) / (uDoorShape.y - 0.96)) - 0.185);
   // El salpicadero y el asiento se quedan en el coche.
@@ -69,7 +69,7 @@ export class CarDoors {
   constructor(private readonly body: THREE.Object3D, model: CarModel) {
     const [foot, head] = model.windscreen;
     this.shape = { value: new THREE.Vector4(model.lift, model.cabin.top - model.lift, foot, head) };
-    this.hold = { value: new THREE.Vector3(model.hold?.rear ?? 0, model.hold?.back ?? 0, 0) };
+    this.hold = { value: new THREE.Vector3(model.hold?.rear ?? 0, model.hold?.back ?? 0, model.doorTop ?? model.cabin.top - model.lift - 0.07) };
     body.userData.doors = this;
   }
 

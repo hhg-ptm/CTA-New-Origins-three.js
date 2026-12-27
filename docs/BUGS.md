@@ -175,6 +175,9 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - La policía dejaba de reconocer un coche robado a los pocos segundos: lo apuntaba por su puesto en una lista que cambia con el tráfico (*juego*).
 - Las manos eran planas y sin dedos, la ropa iba pintada sobre el cuerpo y el pelo parecía un casco (*juego*).
 - En la vista a ras de suelo, las nubes de noche salían casi blancas (*juego*).
+- El zócalo de la casa y algún hueco cruzaban el paso de los soportales de la Plaza Mayor, por ejemplo en la calle Paneras (*juego*).
+- En primera persona el arma tapaba media pantalla y, mirando arriba o abajo, el brazo se doblaba y la mano la soltaba (*juego*).
+- Las furgonetas eran una caja con las lunas hasta el techo (*juego*).
 - Al bajar del coche en el aparcamiento del centro comercial, o bajo un puente, se aparecía en la planta de encima (*juego*).
 
 ## Abiertos

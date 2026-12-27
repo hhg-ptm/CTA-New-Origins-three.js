@@ -180,6 +180,13 @@ export class Viewpoint {
     this.rise = carriage || this.boom > 0 ? wanted : this.rise + (wanted - this.rise) * (1 - Math.exp(-9 * dt));
     this.boom = 0;
     this.eye.set(eyes.x, position.y + this.rise, eyes.z);
+    // Al mirar al suelo la cabeza se adelanta: si no, el pecho taparía los brazos.
+    const lean = Math.max(0, Math.sin(-this.pitch) - 0.25) * 0.2;
+    if (!carriage && lean > 0) {
+      const flat = Math.hypot(this.dir.x, this.dir.z) || 1;
+      this.eye.x += (this.dir.x / flat) * lean;
+      this.eye.z += (this.dir.z / flat) * lean;
+    }
   }
 
   /** Detrás, sobre el hombro, y siempre por delante de la primera pared. */
