@@ -269,7 +269,7 @@ function stockroom(mats: Materials, { room, commit, missed }: ShopContext): void
 
 // ------------------------------------------------------------------- piezas
 
-const GOODS = [0xb5402f, 0xd8a53a, 0x4f7a3c, 0x45637a, 0xe6dcc4, 0x8b4c3d, 0xc9743a] as const;
+const GOODS = [0xa8584a, 0xcfae6a, 0x6f8760, 0x5f7688, 0xe6dcc4, 0x8f6656, 0xc08a5c] as const;
 const FABRICS = [0x9a4a3c, 0x34495c, 0xe2ddd0, 0x5b7a4e, 0xc9a13f, 0x5d5474, 0x2f3138, 0x8c3f45, 0x6f8a8c] as const;
 
 const chrome = (mats: Materials): THREE.Material => mats.solid(0xb4b8ba, 0.28, 0.85);
@@ -335,20 +335,22 @@ export function buildGreengrocer(g: THREE.Group, mats: Materials, length: number
   }
 }
 
-/** Una balda de botes, cajas y paquetes a lo largo de Z. */
+/** Género de una balda, en grupos de lo mismo con aire entre uno y otro. Va a lo largo de Z. */
 function stock(g: THREE.Group, mats: Materials, x: number, y: number, length: number, seed: number, room: number): void {
-  let z = -length / 2 + 0.09;
-  for (let i = 0; z < length / 2 - 0.08; i += 1) {
-    const run = Math.floor(i / 4) + seed;
-    const color = GOODS[(run * 3) % GOODS.length]!;
+  const [step, gap] = [0.135, 0.17];
+  let z = -length / 2 + 0.12 + (seed % 3) * 0.06;
+  for (let run = seed; z < length / 2 - 0.1; run += 1) {
+    const color = GOODS[(seed * 3 + (run % 2) * 4) % GOODS.length]!;
     const kind = run % 3;
-    const h = Math.min(room, 0.13 + (run % 4) * 0.035);
-    if (kind === 0) {
-      lathe(g, mats.solid(color, 0.4), [[0, 0], [0.046, 0], [0.046, h], [0, h]], x, y, z);
-      lathe(g, mats.solid(0xefe7d2, 0.7), [[0.0475, h * 0.28], [0.0475, h * 0.7]], x, y, z);
-    } else if (kind === 1) box(g, 0.15, Math.min(room, h + 0.07), 0.095, x, y + Math.min(room, h + 0.07) / 2, z, mats.solid(color, 0.8));
-    else bottle(g, mats, color, x, y, z, Math.min(1, room / 0.29));
-    z += 0.112;
+    const h = Math.min(room, 0.15 + (run % 3) * 0.035);
+    for (let i = 0; i < 2 + ((run * 2 + seed) % 3) && z < length / 2 - 0.1; i += 1, z += step) {
+      if (kind === 0) {
+        lathe(g, mats.solid(color, 0.4), [[0, 0], [0.05, 0], [0.05, h], [0, h]], x, y, z);
+        lathe(g, mats.solid(0xefe7d2, 0.7), [[0.0515, h * 0.28], [0.0515, h * 0.7]], x, y, z);
+      } else if (kind === 1) box(g, 0.15, Math.min(room, h + 0.07), 0.115, x, y + Math.min(room, h + 0.07) / 2, z, mats.solid(color, 0.8));
+      else bottle(g, mats, color, x, y, z, Math.min(1, room / 0.29));
+    }
+    z += gap;
   }
 }
 
@@ -356,17 +358,20 @@ function stock(g: THREE.Group, mats: Materials, x: number, y: number, length: nu
 export function buildShelves(g: THREE.Group, mats: Materials, length: number, seed: number, rows: number): void {
   const wood = mats.timber(0x8a6a45);
   const top = 0.12 + rows * 0.36;
+  // Una balda menos de las que cabrían: se ve la pared del fondo entre ellas.
+  const tiers = Math.max(2, rows - 1);
+  const step = (top - 0.12) / tiers;
   box(g, 0.03, top, length, -0.16, top / 2, 0, wood);
   for (const z of [-length / 2 + 0.015, length / 2 - 0.015]) box(g, 0.34, top, 0.03, 0, top / 2, z, wood);
   box(g, 0.36, 0.04, length, 0, top, 0, wood);
-  for (let row = 0; row < rows; row += 1) {
-    const y = 0.12 + row * 0.36;
+  for (let row = 0; row < tiers; row += 1) {
+    const y = 0.12 + row * step;
     box(g, 0.34, 0.03, length - 0.04, 0, y, 0, wood);
     box(g, 0.012, 0.045, length - 0.06, 0.172, y, 0, mats.solid(0xe9dfc4, 0.8));
     stock(g, mats, 0.03, y + 0.015, length - 0.08, seed + row * 2, 0.29);
   }
-  // Encima, cajas de reserva.
-  for (let i = 0; i < Math.floor(length / 0.55); i += 1) box(g, 0.26, 0.17 + (i % 2) * 0.05, 0.36, -0.01, top + 0.11 + (i % 2) * 0.025, -length / 2 + 0.3 + i * 0.52, mats.solid([0xb98f5e, 0xa87d4c, 0xc49d6c][i % 3]!, 0.92));
+  // Encima, alguna caja de reserva.
+  for (let i = 0; i < Math.floor(length / 1.4); i += 1) box(g, 0.26, 0.17 + (i % 2) * 0.05, 0.36, -0.01, top + 0.11 + (i % 2) * 0.025, -length / 2 + 0.3 + i * 0.52, mats.solid([0xb98f5e, 0xa87d4c, 0xc49d6c][i % 3]!, 0.92));
 }
 
 /** Góndola baja de dos caras, para el centro de la sala. */
@@ -377,15 +382,12 @@ export function buildGondola(g: THREE.Group, mats: Materials, length: number): v
   for (const z of [-length / 2 + 0.02, length / 2 - 0.02]) box(g, 0.5, 1.24, 0.04, 0, 0.62, z, wood);
   box(g, 0.12, 0.04, length + 0.02, 0, 1.25, 0, wood);
   for (const s of [-1, 1]) {
-    for (let row = 0; row < 3; row += 1) {
-      const y = 0.12 + row * 0.38;
+    for (let row = 0; row < 2; row += 1) {
+      const y = 0.16 + row * 0.54;
       box(g, 0.29, 0.03, length - 0.06, s * 0.17, y, 0, wood);
       stock(g, mats, s * 0.2, y + 0.015, length - 0.1, row * 2 + (s > 0 ? 1 : 4), 0.3);
     }
   }
-  // Pan y roscas en la cabecera.
-  box(g, 0.5, 0.2, 0.3, 0, 1.36, -length / 2 + 0.25, mats.timber(0xb89260));
-  for (let i = 0; i < 6; i += 1) ball(g, mats.solid(0xc88a48, 0.8), 0.075, -0.16 + (i % 3) * 0.16, 1.48, -length / 2 + 0.18 + Math.floor(i / 3) * 0.14, 0.7);
 }
 
 /** Arcón congelador con tapas de cristal; va a lo largo de Z. */
@@ -395,6 +397,7 @@ function buildFreezer(g: THREE.Group, mats: Materials, length: number): void {
   box(g, 0.63, 0.14, length + 0.01, 0, 0.5, 0, mats.solid(0x3b78a8, 0.4));
   box(g, 0.5, 0.02, length - 0.12, 0, 0.81, 0, mats.solid(0xbfd2da, 0.5));
   for (let i = 0; i < 16; i += 1) {
+    if (i % 5 === 3) continue;
     const pack = box(g, 0.2, 0.06, 0.15, i % 2 ? 0.12 : -0.12, 0.83, -length / 2 + 0.17 + Math.floor(i / 2) * ((length - 0.34) / 7), mats.solid([0xc7453a, 0xf0d25a, 0x4a8f5a, 0x7a4a2e, 0xe88aa0][i % 5]!, 0.6));
     pack.rotation.y = ((i * 7) % 5) * 0.12 - 0.24;
   }
@@ -418,9 +421,9 @@ export function buildDrinks(g: THREE.Group, mats: Materials, length: number): vo
   for (let row = 0; row < 4; row += 1) {
     const y = 0.2 + row * 0.4;
     box(g, 0.44, 0.02, length - 0.1, -0.02, y, 0, chrome(mats));
-    for (let i = 0; i < 9; i += 1) {
-      const color = [0xc22f28, 0x3d7d46, 0xe28a24, 0x3b6ea5, 0xd9c14a][(Math.floor(i / 3) + row * 2) % 5]!;
-      const z = -length / 2 + 0.12 + i * ((length - 0.24) / 8);
+    for (let i = 0; i < 6; i += 1) {
+      const color = [0xa84a42, 0x5c8560, 0xcf9450, 0x567a9c, 0xcdbb74][(Math.floor(i / 3) + row * 2) % 5]!;
+      const z = -length / 2 + 0.16 + i * ((length - 0.32) / 5);
       if (row % 2) lathe(g, mats.solid(color, 0.3, 0.3), [[0, 0], [0.034, 0], [0.034, 0.13], [0, 0.13]], 0.13, y + 0.01, z);
       else bottle(g, mats, color, 0.13, y + 0.01, z, 1.05);
     }
@@ -437,7 +440,7 @@ export function buildDeli(g: THREE.Group, mats: Materials, w: number): void {
   box(g, w, 0.72, 0.6, 0, 0.38, 0, white);
   box(g, w + 0.01, 0.1, 0.61, 0, 0.62, 0, mats.solid(0x23563c, 0.5));
   box(g, w - 0.06, 0.03, 0.5, 0, 0.76, 0.02, mats.surface('granite'));
-  const count = Math.floor(w / 0.24);
+  const count = Math.max(3, Math.floor(w / 0.36));
   for (let i = 0; i < count; i += 1) {
     const x = -w / 2 + 0.15 + i * ((w - 0.3) / (count - 1));
     if (i % 3 === 2) for (const z of [-0.06, 0.04, 0.14]) box(g, 0.055, 0.055, 0.16, x + z * 0.3, 0.8, z, mats.solid(0x8c2f24, 0.6));
@@ -451,7 +454,7 @@ export function buildDeli(g: THREE.Group, mats: Materials, w: number): void {
   pane.rotation.x = -0.28;
   box(g, w, 0.025, 0.3, 0, 1.17, 0, chrome(mats));
   for (const s of [-1, 1]) box(g, 0.025, 0.42, 0.42, s * (w / 2 - 0.013), 0.97, 0, mats.glass);
-  buildHamRail(g, mats, w, 0, 1.9, Math.floor(w / 0.26), -0.18);
+  buildHamRail(g, mats, w, 0, 1.9, Math.max(2, Math.floor(w / 0.5)), -0.18);
 }
 
 /** Jamones colgados de una barra sobre dos postes. */
@@ -598,8 +601,9 @@ export function buildBottles(g: THREE.Group, mats: Materials, w: number): void {
   const drinks = [0x3b5a2c, 0x7a3a1c, 0xd9a43a, 0x9a2f2a, 0xdfe6e4, 0x2c4a6a, 0xc97a2a] as const;
   for (const [row, y] of [0.9, 1.28, 1.66].entries()) {
     if (row > 0) box(g, w - 0.08, 0.025, 0.16, 0, y - 0.013, -0.05, wood);
-    const count = Math.floor((w - 0.2) / 0.1);
-    for (let i = 0; i < count; i += 1) bottle(g, mats, drinks[(i * 3 + row * 2 + (i >> 2)) % drinks.length]!, -w / 2 + 0.12 + i * 0.1, y, -0.04, 0.92 + ((i * 5 + row) % 3) * 0.08);
+    const count = Math.floor((w - 0.2) / 0.145);
+    // La balda de abajo la tapa la barra; en las otras, grupos con hueco.
+    for (let i = 0; i < count; i += 1) if (row > 0 && (i + row) % 5 < 4) bottle(g, mats, drinks[(Math.floor((i + row) / 5) * 3 + row * 2) % drinks.length]!, -w / 2 + 0.14 + i * 0.145, y, -0.04, 0.92 + ((i * 5 + row) % 3) * 0.08);
   }
 }
 
@@ -650,9 +654,9 @@ export function buildRail(g: THREE.Group, mats: Materials, length: number, seed:
     box(g, 0.44, 0.04, 0.06, 0, 0.03, z, metal);
   }
   box(g, 0.035, 0.035, length - 0.08, 0, 1.6, 0, metal);
-  const count = Math.floor((length - 0.3) / 0.095);
+  const count = Math.floor((length - 0.3) / 0.16);
   for (let i = 0; i < count; i += 1) {
-    const z = -length / 2 + 0.18 + i * 0.095;
+    const z = -length / 2 + 0.2 + i * 0.16;
     const cloth = mats.cloth(FABRICS[(Math.floor(i / 3) * 2 + seed) % FABRICS.length]!);
     const long = i % 7 < 4 ? 0.68 : 0.95;
     box(g, 0.02, 0.09, 0.012, 0, 1.55, z, metal);
@@ -672,7 +676,8 @@ function buildFoldedTable(g: THREE.Group, mats: Materials): void {
   box(g, 1.1, 0.05, 0.8, 0, 0.72, 0, wood);
   for (const x of [-0.48, 0.48]) for (const z of [-0.33, 0.33]) box(g, 0.06, 0.7, 0.06, x, 0.35, z, wood);
   for (let i = 0; i < 6; i += 1) {
-    for (let k = 0; k < 2 + (i % 3); k += 1) box(g, 0.28, 0.045, 0.3, -0.35 + (i % 3) * 0.35, 0.77 + k * 0.046, i < 3 ? -0.19 : 0.19, mats.cloth(FABRICS[(i * 2 + k) % FABRICS.length]!));
+    if (i === 1 || i === 3) continue;
+    for (let k = 0; k < 2 + (i % 2); k += 1) box(g, 0.28, 0.045, 0.3, -0.35 + (i % 3) * 0.35, 0.77 + k * 0.046, i < 3 ? -0.19 : 0.19, mats.cloth(FABRICS[(i * 2) % FABRICS.length]!));
   }
 }
 
@@ -919,8 +924,8 @@ export function buildRoundRack(g: THREE.Group, mats: Materials): void {
     const arm = box(g, 0.68, 0.02, 0.02, 0, 1.3, 0, metal);
     arm.rotation.y = a;
   }
-  for (let i = 0; i < 20; i += 1) {
-    const a = (i / 20) * Math.PI * 2;
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2;
     const garment = new THREE.Group();
     garment.position.set(Math.cos(a) * 0.34, 1.25, Math.sin(a) * 0.34);
     garment.rotation.y = -a;
@@ -943,6 +948,7 @@ export function buildCubbies(g: THREE.Group, mats: Materials, length: number): v
     const y = (row === 0 ? 0.06 : row * 0.37) + 0.013;
     for (let i = 0; i < count; i += 1) {
       const z = -length / 2 + (i + 0.5) * wide;
+      if ((i + row * 2) % 3 === 2) continue;
       const color = FABRICS[(i * 2 + row * 3) % FABRICS.length]!;
       if (row < 3) {
         for (const s of [-1, 1]) {
@@ -1088,11 +1094,12 @@ function buildAmmoShelves(g: THREE.Group, mats: Materials, length: number): void
   box(g, 0.03, 1.5, length, -0.16, 0.75, 0, wood);
   for (const z of [-length / 2 + 0.015, length / 2 - 0.015]) box(g, 0.34, 1.5, 0.03, 0, 0.75, z, wood);
   box(g, 0.36, 0.04, length, 0, 1.5, 0, wood);
-  const labels = [0xa5342a, 0x33502f, 0xc9a04a, 0x2f4a6a, 0xd8cfb4] as const;
-  for (let row = 0; row < 4; row += 1) {
-    const y = 0.12 + row * 0.36;
+  const labels = [0x9a5044, 0x4a6246, 0xbf9f62, 0x4a6078, 0xd8cfb4] as const;
+  for (let row = 0; row < 3; row += 1) {
+    const y = 0.12 + row * 0.48;
     box(g, 0.34, 0.03, length - 0.04, 0, y, 0, wood);
     for (let i = 0; i * 0.17 < length - 0.24; i += 1) {
+      if ((i + row) % 4 === 3) continue;
       const color = mats.solid(labels[(Math.floor(i / 2) * 2 + row) % 5]!, 0.7);
       for (let k = 0; k < 1 + ((i * 3 + row) % 3); k += 1) {
         box(g, 0.2, 0.075, 0.14, 0.03, y + 0.054 + k * 0.078, -length / 2 + 0.13 + i * 0.17, color);
@@ -1110,9 +1117,9 @@ function buildHuntingRail(g: THREE.Group, mats: Materials, length: number): void
     box(g, 0.44, 0.035, 0.05, 0, 0.02, s * (length / 2 - 0.04), metal);
   }
   box(g, 0.03, 0.03, length, 0, 1.5, 0, metal);
-  for (let i = 0; i < 9; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const cloth = mats.cloth([0x55613c, 0x6b5a3a, 0xc9682a, 0x4a4a34][Math.floor(i / 2) % 4]!);
-    const z = -length / 2 + 0.15 + i * ((length - 0.3) / 8);
+    const z = -length / 2 + 0.15 + i * ((length - 0.3) / 5);
     box(g, 0.4, 0.12, 0.05, 0, 1.4, z, cloth);
     box(g, 0.32, 0.56, 0.055, 0, 1.12, z, cloth);
   }

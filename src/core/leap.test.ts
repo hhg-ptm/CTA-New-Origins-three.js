@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { vaultAhead, vaultAt, VAULT_TOP } from './leap';
+import { mountAhead, supportAt, vaultAhead, vaultAt, VAULT_TOP } from './leap';
 
 /** Valla en z = 1, de `thick` de grueso y `top` de alto. */
 const fence = (top: number, thick = 0.1, ground = (_x: number, _z: number): number => 0) => ({
@@ -40,5 +40,34 @@ describe('saltar vallas', () => {
   it('no se tira por un desnivel grande, pero sí por uno pequeño', () => {
     expect(vaultAhead(fence(1, 0.1, (_x, z) => (z > 1 ? -4 : 0)), 0, 0.5, 0, 1)).toBeNull();
     expect(vaultAhead(fence(1, 0.1, (_x, z) => (z > 1 ? -1 : 0)), 0, 0.5, 0, 1)?.to.y).toBe(-1);
+  });
+});
+
+describe('subirse a las cosas', () => {
+  it('se queda encima de un banco, un coche o un muro', () => {
+    for (const [top, thick] of [[0.5, 0.5], [0.9, 1.8], [1.45, 1.8], [2.2, 0.3]] as const) {
+      const v = mountAhead(fence(top, thick), 0, 0.5, 0, 1, 0, 0)!;
+      expect(v.onto).toBe(true);
+      expect(v.to.y).toBeCloseTo(top, 1);
+      expect(v.to.z).toBeGreaterThan(1);
+      expect(v.to.z).toBeLessThan(1 + thick);
+      expect(vaultAt(v, 0)).toEqual(v.from);
+      const end = vaultAt(v, 1);
+      expect(end.y).toBeCloseTo(v.to.y, 5);
+      expect(end.z).toBeCloseTo(v.to.z, 5);
+    }
+  });
+
+  it('no se sube a una valla fina, a una pared ni a lo que no tiene delante', () => {
+    expect(mountAhead(fence(1), 0, 0.5, 0, 1, 0, 0)).toBeNull();
+    expect(mountAhead(fence(3, 2), 0, 0.5, 0, 1, 0, 0)).toBeNull();
+    expect(mountAhead(fence(1, 1), 0, 0.5, 0, -1, 0, 0)).toBeNull();
+  });
+
+  it('lo sostiene lo que tiene debajo, no lo que tiene al lado', () => {
+    const wall = fence(1.2, 0.4);
+    expect(supportAt(wall, 0, 1.2, 0.2, 0, 0, 1.6)).toBeCloseTo(1.2, 1);
+    expect(supportAt(wall, 0, 1.2, 0.2, 0, 0, 0.5)).toBe(0);
+    expect(supportAt(wall, 0, 0.5, 0.2, 0, 0, 1.6)).toBe(0);
   });
 });

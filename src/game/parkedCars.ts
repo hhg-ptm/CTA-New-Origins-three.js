@@ -4,6 +4,7 @@ import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.j
 import type { Vec2 } from '../core/geom';
 import { mist } from '../render/mist';
 import type { CarKind } from './carModels';
+import { shapeTop } from './carShape';
 
 /** Coche aparcado de adorno: el sitio, el modelo y el color, siempre los mismos en cada plaza. */
 export interface ParkedCar extends Vec2 {
@@ -156,8 +157,8 @@ export class ParkedCars {
     return false;
   }
 
-  /** ¿Toca un círculo alguno de los aparcados? */
-  touches(x: number, z: number, radius: number): boolean {
+  /** ¿Toca un círculo alguno de los aparcados? Con `y`, solo los que llegan a esa cota. */
+  touches(x: number, z: number, radius: number, y?: number): boolean {
     if (radius > 3) return false;
     const [i, j] = [Math.floor(x / CELL), Math.floor(z / CELL)];
     for (let a = -1; a <= 1; a += 1) for (let b = -1; b <= 1; b += 1) {
@@ -168,9 +169,10 @@ export class ParkedCars {
         const [dx, dz] = [x - car.x, z - car.z];
         if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
         const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
-        const along = Math.max(0, Math.abs(dx * sin + dz * cos) - 2.05);
-        const across = Math.max(0, Math.abs(dx * cos - dz * sin) - 0.9);
-        if (along * along + across * across < radius * radius) return true;
+        const [ahead, side] = [dx * sin + dz * cos, dx * cos - dz * sin];
+        const along = Math.max(0, Math.abs(ahead) - 2.05);
+        const across = Math.max(0, Math.abs(side) - 0.9);
+        if (along * along + across * across < radius * radius && (y === undefined || y < this.ground(car.x, car.z) + shapeTop(car.kind, side, ahead))) return true;
       }
     }
     return false;

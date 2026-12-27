@@ -12,7 +12,7 @@
 | `F` | Interacción contextual: subirse al coche, abrir puertas, coger armas, etc. |
 | Click izquierdo | Pegar / disparar |
 | Click derecho | Cubrirse / apuntar |
-| `Espacio` | Saltar / escalar obstáculo |
+| `Espacio` | Saltar. Andando, sube a lo que haya delante (coche, banco, silla, muro); corriendo, salta de largo lo estrecho |
 | `Shift` | Sprint |
 | Rueda del ratón | Zoom |
 | Botón central (arrastrar) | Girar e inclinar la cámara |

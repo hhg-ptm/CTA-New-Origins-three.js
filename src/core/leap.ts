@@ -22,7 +22,12 @@ export interface Vault {
   top: number;
   /** Segundos que dura. */
   time: number;
+  /** Se queda arriba, en vez de pasar al otro lado. */
+  onto?: boolean;
 }
+
+/** Lo que se sube de un paso estando en alto o en el aire: del capó al techo, por ejemplo. */
+export const PERCH_STEP = 0.3;
 
 /**
  * Valla, murete o banco que hay delante, si se puede pasar: estrecho y con sitio para caer
@@ -53,6 +58,57 @@ export function vaultAhead(world: VaultWorld, x: number, z: number, dx: number, 
   return null;
 }
 
+/**
+ * Lo que sostiene un círculo cuyos pies están a la cota `feet`: lo alto del obstáculo que
+ * tiene debajo o, si no hay ninguno, `base`, que es el suelo.
+ */
+export function supportAt(world: Pick<VaultWorld, 'collide'>, x: number, z: number, radius: number, floor: number, base: number, feet: number): number {
+  let high = feet + PERCH_STEP;
+  // Metido en algo que sigue hacia arriba no está encima de nada.
+  if (high <= base || world.collide(x, z, radius, floor, high)) return base;
+  let low = high;
+  while (low > base + 0.02) {
+    low = Math.max(base + 0.02, high - 0.12);
+    if (world.collide(x, z, radius, floor, low)) {
+      for (let i = 0; i < 5; i += 1) {
+        const mid = (low + high) / 2;
+        if (world.collide(x, z, radius, floor, mid)) low = mid;
+        else high = mid;
+      }
+      return high;
+    }
+    high = low;
+  }
+  return base;
+}
+
+/**
+ * Banco, coche o muro que hay delante, si cabe quedarse encima: de más de un palmo de grueso y
+ * que no pase de CLIMB_TOP sobre los pies, que están a la cota `y`.
+ */
+export function mountAhead(world: VaultWorld, x: number, z: number, dx: number, dz: number, floor: number, y: number): Vault | null {
+  let hit = 0;
+  for (let d = 0.08; d < 0.95 && !hit; d += 0.08) if (world.collide(x + dx * d, z + dz * d, RADIUS, floor, y + PERCH_STEP)) hit = d;
+  if (!hit) return null;
+  const firm = (d: number): boolean => [-0.08, 0.08].every((s) => world.collide(x + dx * (d + s), z + dz * (d + s), 0.02, floor, y + PERCH_STEP));
+  for (let d = hit; d < hit + 0.75; d += 0.05) {
+    if (!firm(d)) continue;
+    // Cuanto más adentro mejor, para no quedar en el canto; si allí no cabe, por un respaldo, más cerca.
+    for (const inner of [0.34, 0.14, 0]) {
+      const at = d + inner;
+      if (inner && !firm(at)) continue;
+      const to = { x: x + dx * at, z: z + dz * at };
+      if (world.collide(to.x, to.z, RADIUS, floor, y + CLIMB_TOP)) continue;
+      const top = supportAt(world, to.x, to.z, 0.1, floor, y, y + CLIMB_TOP - PERCH_STEP);
+      // Al lado no puede haber nada que siga subiendo.
+      if (top - y < 0.2 || world.collide(to.x, to.z, RADIUS, floor, top + PERCH_STEP)) continue;
+      return { from: { x, y, z }, to: { ...to, y: top }, top: top - y, time: top - y > VAULT_TOP ? 0.95 + (top - y) * 0.25 : 0.4 + (top - y) * 0.25, onto: true };
+    }
+    return null;
+  }
+  return null;
+}
+
 const ease = (a: number, b: number, t: number): number => {
   const k = Math.max(0, Math.min(1, (t - a) / (b - a)));
   return k * k * (3 - 2 * k);
@@ -72,6 +128,13 @@ function climbAt({ from, to, top }: Vault, t: number): { x: number; y: number; z
 /** Sitio de los pies en el instante `t` (0..1) del salto. */
 export function vaultAt(vault: Vault, t: number): { x: number; y: number; z: number } {
   const { from, to, top } = vault;
+  if (vault.onto) {
+    const high = top > VAULT_TOP;
+    // Alto: se cuelga, se aúpa y mete el cuerpo. Bajo: un brinco que acaba arriba.
+    const go = high ? 0.12 * ease(0, 0.2, t) + 0.88 * ease(0.55, 0.95, t) : ease(0.12, 0.85, t);
+    const up = high ? 0.35 * ease(0, 0.2, t) + 0.65 * ease(0.28, 0.72, t) : ease(0, 0.6, t);
+    return { x: from.x + (to.x - from.x) * go, z: from.z + (to.z - from.z) * go, y: from.y + top * up + (high ? 0 : 0.2 * Math.sin(Math.PI * t)) };
+  }
   if (top > VAULT_TOP) return climbAt(vault, t);
   const lift = Math.max(0.22, top - 0.34);
   // Sube deprisa apoyado en la mano y cae al final.
@@ -104,6 +167,16 @@ export function climbPose(t: number): { bones: Bones; roll: number } {
       LegRight: [0.25 * scrub + 0.7 * swing + 0.25 * drop, 0, 0.5 * swing], KneeRight: [-0.6 * scrub - 0.9 * swing - 0.5 * drop, 0, 0], FootRight: [-0.35 * scrub, 0, 0],
     },
   };
+}
+
+/** Subirse a algo y quedarse: trepando si es alto, de un brinco si no. */
+export function mountPose({ top }: Vault, t: number): { bones: Bones; roll: number } {
+  const high = top > VAULT_TOP;
+  const { bones } = high ? climbPose(t * 0.72) : { bones: airPose(4.4 * (1 - 2 * t)) };
+  const keep = high ? 1 - ease(0.78, 1, t) : ease(0, 0.12, t);
+  const out: Bones = {};
+  for (const [bone, [x, y, z]] of Object.entries(bones)) out[bone as BoneName] = [x * keep, y * keep, z * keep];
+  return { bones: out, roll: 0 };
 }
 
 /** Una mano en la valla y las piernas recogidas hacia un lado. */

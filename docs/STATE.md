@@ -55,6 +55,8 @@ ortográfica) ya no existe.
   arriba y abajo. En primera persona se ve el cuerpo de verdad, sin la cabeza, y el arma sigue a la mirada (`src/game/hold.ts`).
   En tercera, la cámara se acerca si topa con una pared; conduciendo se queda detrás. La gente y los coches aparecen tras una
   casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
+- Se puede subir a coches, bancos, sillas y muros, y andar por encima. El alto de la carrocería se mide en cada modelo y vale también
+  para las balas (`src/game/carShape.ts`). Capturas en `docs/evidence/saltos-y-locales`.
 - A ras de suelo se ve hasta 260 m, y la calima borra lo de lejos: desde la Montaña no se ve la ciudad.
 - Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
   jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y

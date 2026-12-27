@@ -227,6 +227,36 @@ describe('van y vienen, y se acuerdan', () => {
     for (const a of cast()) expect(Math.hypot(a.x, a.z - 15)).toBeGreaterThan(2.5);
   });
 
+  it('si salen corriendo o los tumban, lo suyo no se queda ahí para siempre', () => {
+    // A su hora, a deshora y a medio recoger.
+    for (const [hour, half] of [[12, false], [13.99, false], [12, true]] as const) {
+      const { run, p, up, crowd, cast, npcs } = stand(hour);
+      run(3);
+      expect(up.size).toBe(3);
+      if (half) {
+        p.hour = 14.1;
+        run(30, () => up.size < 3);
+      }
+      for (const a of cast()) npcs.damageAgent(a, 500);
+      if (hour > 13) p.hour = 14.1;
+      run(40);
+      expect(up.size).toBe(0);
+      expect(crowd.corners.sites[0]!.phase).toBe('off');
+    }
+  });
+
+  it('si se quedan lejos sin atreverse a volver, tampoco', () => {
+    const { run, up, cast, crowd } = stand(12);
+    run(3);
+    expect(up.size).toBe(3);
+    const spot = crowd.corners.sites[0]!.anchor();
+    for (let i = 0; i < 40; i += 1) {
+      for (const a of cast()) Object.assign(a, { x: spot.x + 14, z: spot.z, pin: undefined });
+      run(1);
+    }
+    expect(up.size).toBe(0);
+  });
+
   it('al llegar montan lo suyo si los están mirando, y de golpe si no', () => {
     const { run, up, log, p, crowd } = stand(9.9);
     run(5);

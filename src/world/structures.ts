@@ -705,7 +705,7 @@ export function gatheringSolids(at: GatheringDef, y: number): Solid[] {
   const out: Solid[] = [{ poly: rectPolygon(at.x, at.z, 0.6, 0.6, at.angle), top: y + 0.75 }];
   for (let i = 0; i < 4; i += 1) {
     const p = rotate(0, CHAIR_M, at.angle + (i * Math.PI) / 2);
-    out.push({ poly: rectPolygon(at.x + p.x, at.z + p.z, 0.36, 0.36, at.angle), top: y + 0.8 });
+    out.push({ poly: rectPolygon(at.x + p.x, at.z + p.z, 0.36, 0.36, at.angle), top: y + 0.47 });
   }
   return out;
 }

@@ -36,7 +36,7 @@ se construye automáticamente desde `master` con GitHub Actions.
 | `G`, `H`, `B` | saludar o tocar la bocina, preguntar, provocar |
 | Click izquierdo / derecho | pegar o disparar / apuntar |
 | `Tab` (mantener), `1`–`4`, `0` | rueda de armas, elegir, guardar |
-| `Espacio` | saltar, también vallas y bancos / frenar |
+| `Espacio` | saltar, y subirse a coches, bancos, sillas y muros / frenar |
 | Botón central (arrastrar) | girar e inclinar la cámara |
 | Rueda | zoom |
 | `O` | cambiar de cámara: desde arriba, tercera persona o primera persona |

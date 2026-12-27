@@ -7,6 +7,7 @@ import { apart, from, STOREY_M } from '../core/level';
 import { boardPlace, boardPose, type Place, type Pose } from '../core/ride';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
+import { shapeTop } from './carShape';
 import { bulkOf, CAR_MODELS, type CarBulk, type CarKind, type CarModel } from './carModels';
 
 /** Peatón alcanzado por el coche en este fotograma. */
@@ -462,15 +463,23 @@ export class Vehicle {
     return this.bulk.nose + 0.55;
   }
 
-  /** True si un círculo (x, z, radius) toca la carrocería en su pose actual. */
-  collides(x: number, z: number, radius: number): boolean {
+  /** Hasta qué cota llega la carrocería en ese punto. */
+  topAt(x: number, z: number): number {
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    const [dx, dz] = [x - this.x, z - this.z];
+    const along = dx * sin + dz * cos;
+    return this.y + shapeTop(this.kind, dx * cos - dz * sin, along) + Math.tan(this.pitch) * along;
+  }
+
+  /** True si un círculo (x, z, radius) toca la carrocería en su pose actual; con `y`, solo si llega a esa cota. */
+  collides(x: number, z: number, radius: number, y?: number): boolean {
     if (apart(this.y)) return false;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     for (const offset of this.bulk.spine) {
       const cx = this.x + sin * offset;
       const cz = this.z + cos * offset;
-      if (Math.hypot(x - cx, z - cz) < radius + this.bulk.half) return true;
+      if (Math.hypot(x - cx, z - cz) < radius + this.bulk.half) return y === undefined || y < this.topAt(x, z);
     }
     return false;
   }
@@ -802,7 +811,7 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
   const all = single ? () => single : (cars as () => readonly Vehicle[]);
   return {
     collide: (x, z, radius, floor, y) =>
-      world.collide(x, z, radius, floor, y) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius))),
+      world.collide(x, z, radius, floor, y) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius, y))),
     walls: (x, z, radius, floor) => world.walls?.(x, z, radius, floor) ?? world.collide(x, z, radius, floor),
     paneAt: (x, z, floor, y) => world.paneAt?.(x, z, floor, y) ?? false,
     stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),

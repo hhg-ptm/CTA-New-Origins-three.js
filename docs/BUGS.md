@@ -28,6 +28,12 @@ corregido, sin reproducirlo.
 | Pelo por el techo de los coches bajos | Cada ocupante se ajusta al techo de su coche | hecho |
 | Coches y uniformes de la policía | Tres modelos nuevos y rotulación como la de las fotos; hombres y mujeres con cara, pelo y equipo propios | hecho |
 | Montículos en la calle Fray Bartolomé de las Casas | La nave de Talleres Rosillo subía el suelo a la cota de su puerta también por detrás, donde la calle va 4 m más baja. Las doce naves del mapa solo igualan ya su frente | hecho |
+| No se podía saltar encima de nada | `Espacio` sube a coches, bancos, sillas, muros y letras de hasta 2,35 m; corriendo, lo estrecho se salta de largo (`src/core/leap.ts`) | hecho, jugando |
+| No se podía pegar a quien está sentado o en moto | El golpe llega a los moteros, que caen; a quien está sentado se le alcanza desde algo más lejos y se levanta | hecho, jugando |
+| Locales saturados | Menos baldas, género en grupos con huecos, colores más apagados y unos 40 muebles y cuadros menos | hecho |
+| El subfusil tapaba la mira en primera persona | El arma larga va más baja y a un lado; todas dispersan menos | hecho, jugando |
+| Las balas chocaban por encima del capó | El alto de cada coche se mide en su modelo, casilla a casilla (`src/game/carShape.ts`) | hecho, prueba y jugando |
+| Objetos de eventos que se quedaban | Si nadie los atiende en 14 s van desapareciendo, también cuando los del evento huyen y no se atreven a volver | hecho, prueba y jugando |
 | Palacio de Congresos y El Perú | Cuerpos y fachadas nuevos (`tools/emblemas.mjs`, `src/world/landmarks.ts`) | hecho |
 
 Límites que quedan:
