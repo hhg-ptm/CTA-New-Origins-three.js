@@ -57,6 +57,8 @@ ortográfica) ya no existe.
   casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
 - Se puede subir a coches, bancos, sillas y muros, y andar por encima. El alto de la carrocería se mide en cada modelo y vale también
   para las balas (`src/game/carShape.ts`). Capturas en `docs/evidence/saltos-y-locales`.
+- Marca inventada Almena (escudo con una almena): el Jerte sustituye al utilitario de antes y el Monfragüe, nuevo, ocupa en la calle
+  huecos de la berlina, el familiar y el todocamino. Salen de `tools/create_car.py` (`face: 'hatch'`). Capturas en `docs/evidence/coches-almena`.
 - A ras de suelo se ve hasta 260 m, y la calima borra lo de lejos: desde la Montaña no se ve la ciudad.
 - Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
   jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y

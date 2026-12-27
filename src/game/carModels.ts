@@ -1,7 +1,7 @@
 /** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py o tools/create_bike.py. */
 export type BikeKind = 'scooter' | 'naked' | 'racer' | 'trail' | 'cruiser' | 'retro' | 'cafe' | 'tourer';
 export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'nacional' | 'zeta' | 'furgon' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
-  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | BikeKind;
+  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | 'hatch' | BikeKind;
 
 export interface CarModel {
   name: string;
@@ -48,7 +48,10 @@ const bike = (name: string, top: number, pull: number, tough: number, wheel: num
 });
 
 export const CAR_MODELS: Record<CarKind, CarModel> = {
-  'compact-car': { name: 'utilitario', top: 1, pull: 1, tough: 1, wheel: 0.31, lift: 0, cabin: { top: 1.42, back: -1.7, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.3], wing: [1.4, -1.34] },
+  // Los dos de la casa Almena, que es inventada: el pequeño y el compacto.
+  'compact-car': { name: 'Almena Jerte', top: 1, pull: 1, tough: 1, wheel: 0.325, lift: 0, cabin: { top: 1.44, back: -1.7, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.16], wing: [1.37, -1.36] },
+  hatch: { name: 'Almena Monfragüe', top: 1.2, pull: 1.18, tough: 1.05, wheel: 0.335, lift: 0, cabin: { top: 1.43, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.08], wing: [1.36, -1.36],
+    bulk: { nose: 2.2, half: 0.95, base: 2.66, spine: [-1.25, 0, 1.25] } },
   sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], wing: [0.98, -1.86] },
   van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.31, lift: 0, cabin: { top: 1.8, back: -1.95, front: 0.7, half: 0.75 }, windscreen: [0.98, 0.36] },
   offroad: { name: 'todoterreno', top: 0.96, pull: 1.05, tough: 1.6, wheel: 0.37, lift: 0.12, cabin: { top: 1.64, back: -1.92, front: 0.78, half: 0.73 }, windscreen: [0.98, 0.58] },
@@ -108,7 +111,7 @@ export const isPolice = (kind: CarKind): boolean => kind === 'patrol' || isNatio
 export const CIVIL_KINDS = CAR_KINDS.filter((kind) => !isPolice(kind) && kind !== 'taxi' && !isBike(kind));
 /** Lo que se ve por la calle, por orden: se repite lo corriente y lo raro sale poco. */
 export const STREET_KINDS: readonly CarKind[] = [
-  'sedan', 'scooter', 'compact-car', 'taxi', 'estate', 'naked', 'van', 'suv', 'micro',
-  'compact-car', 'british', 'scooter', 'offroad', 'classic', 'turbo', 'trail', 'sedan', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'coupe', 'cruiser',
+  'sedan', 'scooter', 'compact-car', 'taxi', 'hatch', 'naked', 'van', 'suv', 'micro',
+  'compact-car', 'british', 'scooter', 'offroad', 'classic', 'turbo', 'trail', 'hatch', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'coupe', 'cruiser',
   'van', 'micro', 'muscle', 'racer', 'taxi', 'tourer', 'hypercar',
 ];

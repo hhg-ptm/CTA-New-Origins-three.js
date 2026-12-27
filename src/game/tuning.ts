@@ -119,11 +119,12 @@ export interface CarOnSale {
 }
 
 export const CARS_ON_SALE: readonly CarOnSale[] = [
-  { id: 'utilitario', name: 'Utilitario', kind: 'compact-car', price: 6900, text: 'Pequeño, barato y cabe en cualquier hueco.', tuning: stock(0xc9c4b6) },
+  { id: 'utilitario', name: 'Almena Jerte', kind: 'compact-car', price: 6900, text: 'Pequeño, barato y cabe en cualquier hueco.', tuning: { ...stock(0x6f7274), finish: 'metalizado' } },
+  { id: 'compacto', name: 'Almena Monfragüe', kind: 'hatch', price: 18900, text: 'Compacto de cinco puertas, con nervio y luz de lado a lado.', tuning: { ...stock(0xa3161c), finish: 'metalizado' } },
   { id: 'berlina', name: 'Berlina', kind: 'sedan', price: 14500, text: 'Cómoda, rápida y con maletero.', tuning: { ...stock(0x2b3f66), finish: 'metalizado' } },
   { id: 'furgoneta', name: 'Furgoneta', kind: 'van', price: 11800, text: 'Lenta, pero aguanta golpes y carga.', tuning: stock(0xe4e2dc) },
   { id: 'todoterreno', name: 'Todoterreno', kind: 'offroad', price: 21000, text: 'Alto y duro como una encina.', tuning: stock(0x3d5a3f) },
-  { id: 'utilitario-copa', name: 'Utilitario Copa', kind: 'compact-car', price: 17900, text: 'Turbo, dorsal y alerón de fábrica.', tuning: { ...stock(0xb01c18), finish: 'brillo', vinyl: 'rally', rim: 0xf4f2ea, spoiler: 2, engine: 2, brakes: 1, tyres: 1 } },
+  { id: 'utilitario-copa', name: 'Almena Jerte Copa', kind: 'compact-car', price: 17900, text: 'Turbo, dorsal y alerón de fábrica.', tuning: { ...stock(0xb01c18), finish: 'brillo', vinyl: 'rally', rim: 0xf4f2ea, spoiler: 2, engine: 2, brakes: 1, tyres: 1 } },
   { id: 'berlina-gt', name: 'Berlina GT', kind: 'sedan', price: 38500, text: 'Motor de competición en traje de noche.', tuning: { ...stock(0x141518), finish: 'brillo', rim: 0xd8a02c, tint: 2, spoiler: 1, engine: 3, brakes: 2, tyres: 1 } },
   { id: 'todoterreno-blindado', name: 'Todoterreno blindado', kind: 'offroad', price: 52000, text: 'Para quien tiene muchos amigos y pocos de fiar.', tuning: { ...stock(0x26282b), finish: 'mate', rim: 0x18191b, tint: 3, engine: 1, brakes: 1, tyres: 2, armour: 3 } },
   { id: 'familiar', name: 'Familiar', kind: 'estate', price: 16800, text: 'Caben los niños, el perro y la nevera.', tuning: { ...stock(0x5d6d78), finish: 'metalizado' } },
