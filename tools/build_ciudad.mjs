@@ -1698,8 +1698,10 @@ const halls = HALL_SITES.map((site) => {
   const middle = at(s + site.w / 2, back);
   const level = heightAt(at(s + site.w / 2, back - 0.8));
   // El suelo de dentro, llano y a la altura de la puerta: hay que igualar los nudos que tocan la nave, menos los de la calle: dentro manda la cota de la nave (`terraces`).
+  // Por detrás solo se rebaja lo que asomaría dentro: si allí la calle va más baja, el muro baja hasta ella.
   shape(box(rect), 8, (v, h) => {
-    return (inside(v, rect) || toOutline(v, rect) < TERRAIN.cell * 1.42) && !onRoad(v, 1) ? level : h;
+    if ((!inside(v, rect) && toOutline(v, rect) >= TERRAIN.cell * 1.42) || onRoad(v, 1)) return h;
+    return deep(v) + site.d + 0.45 < 2 ? level : Math.min(h, level);
   });
   blocks.push({ parcel: 'nave', style: 'hall', floors: 2, poly: signedArea(rect) > 0 ? rect : rect.reverse() });
   /** Punto de la calle, a `u` metros del centro de la fachada y `v` por delante. */

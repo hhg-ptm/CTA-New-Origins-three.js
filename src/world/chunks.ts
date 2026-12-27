@@ -153,7 +153,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   for (const d of (zone.halls ?? []).filter(mine)) {
-    occluders.push(new Hall(mats, d));
+    occluders.push(new Hall(mats, d, (x, z) => terrain.heightAt(x, z)));
     yield;
   }
   const { bullring } = zone;

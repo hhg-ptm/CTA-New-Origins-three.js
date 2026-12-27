@@ -3,6 +3,7 @@ import type { Mood } from '../core/expression';
 import type { Gesture } from '../core/gesture';
 import { personOf, type Person } from './persona';
 import type { SpotKind } from './places';
+import type { Deed } from './npc-mind/perception';
 
 /**
  * La vida de cada vecino: temperamento, familia, aficiones, lo que le ronda la
@@ -167,8 +168,6 @@ export interface Life {
   story: Story;
   /** Nombre del perro, si tiene. */
   dog: string | null;
-  /** Ratos del día en que anda por la calle. */
-  out: readonly (readonly [number, number])[];
 }
 
 /** Rasgos que tiran de cada temperamento. */
@@ -201,17 +200,13 @@ export function lifeOf(who: number): Life {
   const home = p.elder ? pick([`con ${mate}`, 'sin compañía desde hace años', 'con su hija', `con ${mate} y un canario`])
     : p.job === 'estudiante' ? pick(['en un piso compartido', 'con sus padres', 'en una residencia']) : p.job === 'turista' ? 'en un hotel, de paso' : pick([`con ${mate} y dos hijos`, 'con su pareja', 'en un piso pequeño', 'con su madre', 'con su gato']);
   const [hobby, hobbyLines] = pick(HOBBIES);
-  const out: [number, number][] = p.elder ? [[9, 13.8], [17.5, 21.5]] : p.job === 'estudiante' ? [[10, 15], [17.5, 26]] : p.job === 'turista' ? [[9.5, 23.5]] : p.jogger ? [[7, 10.5], [18.5, 22]] : [[7.5, 10], [13, 16.5], [18, 22.5]];
-  if (p.owl) out.push([21, 27]);
   life = {
     surname: pick(SURNAMES), age, barrio: BARRIOS[Math.floor(blockOf(who) * 7) % BARRIOS.length]!, nature: natureOf(p, rnd), home, hobby, hobbyLines,
-    story: pick(STORIES.filter((s) => s.fits(p, age))), dog: p.job !== 'turista' && !p.service && rnd() < 0.17 ? pick(DOGS) : null, out,
+    story: pick(STORIES.filter((s) => s.fits(p, age))), dog: p.job !== 'turista' && !p.service && rnd() < 0.17 ? pick(DOGS) : null,
   };
   lives.set(who, life);
   return life;
 }
-
-export const isOut = (who: number, hour: number): boolean => lifeOf(who).out.some(([from, to]) => (hour >= from && hour < to) || hour + 24 < to);
 
 // -------------------------------------------------------------------- vecindad
 
@@ -258,6 +253,8 @@ export interface Memory {
   /** Miedo que le tenía al perderlo de vista, en segundos, y cuándo fue. */
   fear: number;
   at: number;
+  /** Lo que le ha visto hacer, o le han contado. */
+  deeds: Deed[];
 }
 
 /** Quién es, para quien ya se ha presentado; cada vez se sabe un poco más. */

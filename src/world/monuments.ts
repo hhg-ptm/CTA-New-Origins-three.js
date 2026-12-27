@@ -800,7 +800,9 @@ function danza(s: Sculpture, mats: Materials): void {
 
 const BUILD: Record<MonumentDef['kind'], (s: Sculpture, mats: Materials, r: number, y: number) => void> = {
   ...STATUES,
-  luminosa, templete, floristeria, compania, quiosco, arco, letras, pilar, cristo, sagrado, humilladero, portada, cochera, danza, poniente, azules, verdes, memorial, barba, martires,
+  luminosa, templete, floristeria, compania, quiosco, arco, pilar, cristo, sagrado, humilladero, portada, cochera, danza, poniente, azules, verdes, memorial, barba, martires,
+  // Sin el radio: su tercer dato es el color.
+  letras: (s, mats) => letras(s, mats),
   cruz: (s, mats, r) => { flowerbed(s, mats, 3.4, 5, [0xd23b32, 0xf0c43a]); STATUES.cruz(s, mats, r); },
   estatua: (s, mats, r) => { flowerbed(s, mats, 2.1, 2.9, [0xf2f0e6, 0xd23b4a, 0xf3c93f]); STATUES.estatua(s, mats, r); },
   cisnes: (s, mats, r) => tazas(s, mats, r, true),

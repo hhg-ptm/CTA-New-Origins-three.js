@@ -53,6 +53,9 @@ export const PLANS: Record<GatheringKind, GatheringPlan> = {
     least: 2, hours: [9, 22], seconds: [60, 130], seated: false, weight: 1.2, elder: 0.1,
     slots: [0, 2, 1, 3].map((i) => ({ x: Math.sin((i * Math.PI) / 2) * 2.7, z: Math.cos((i * Math.PI) / 2) * 2.7, turn: (i * Math.PI) / 2 + Math.PI })),
   },
+  corrillo: { least: 2, hours: [0, 24], seconds: [24, 52], seated: false, weight: 0.8, elder: 1.3, slots: [0, 2, 3, 1, 4].map((i) => ({ x: Math.sin((i * Math.PI * 2) / 5) * 0.85, z: Math.cos((i * Math.PI * 2) / 5) * 0.85, turn: (i * Math.PI * 2) / 5 + Math.PI })) },
+  // El sitio de cada mirón lo pone `Crowd`, en la acera.
+  mirones: { least: 2, hours: [0, 24], seconds: [14, 30], seated: false, weight: 1.4, elder: 0.8, slots: arc(5, 2.6, 1.8) },
   visita: { least: 3, hours: [9.5, 20], seconds: [150, 260], seated: false, weight: 1.4, elder: 1, slots: [{ x: 0, z: 0, turn: 0 }, ...arc(5, 1.9, 1.9)] },
 };
 

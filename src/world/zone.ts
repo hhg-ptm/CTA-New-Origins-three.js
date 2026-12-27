@@ -244,7 +244,9 @@ export type SurfaceKind = 'slabs' | 'paving' | 'setts' | 'soil' | 'field' | 'san
 export const isRoad = (kind: SurfaceKind): boolean => kind === 'setts' || kind === 'asphalt' || kind === 'pavers';
 
 /** Lo que reúne a varias personas en un sitio. */
-export type GatheringKind = 'terraza' | 'partida' | 'musico' | 'clase' | 'petanca' | 'pachanga' | 'visita';
+export type GatheringKind = 'terraza' | 'partida' | 'musico' | 'clase' | 'petanca' | 'pachanga' | 'visita'
+  /** Los que se forman solos: gente hablando en círculo y mirones alrededor de algo. */
+  | 'corrillo' | 'mirones';
 
 /** `angle` es el rumbo al que mira quien lleva la voz cantante. */
 export interface GatheringDef extends Vec2 {

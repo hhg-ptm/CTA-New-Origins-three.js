@@ -38,6 +38,9 @@ export const PARTY_LINES = {
   clase: ['¡Arriba esos brazos!', '¡Y respiramos!', '¡Dos más y descansamos!', '¡Esa espalda recta!'],
   petanca: ['¡Esa es mía!', '¡Casi la beso!', 'Mide, mide.', 'Se ha ido larga.', '¡Buena bola!'],
   pachanga: ['¡Pásala!', '¡Aquí, aquí!', '¡Al primer toque!', '¡Uy!', '¡Mía!'],
+  // Lo que se habla en estos dos lo pone `topic`.
+  corrillo: [],
+  mirones: [],
   visita: ['Síganme, por favor.', 'Esta fachada tiene quinientos años.', 'Fíjense en los sillares.', 'Aquí mismo hubo un mercado.', 'Cuentan que hay un pasadizo.', 'No se me despisten.'],
 } as const satisfies Record<GatheringDef['kind'], readonly string[]>;
 
@@ -57,6 +60,14 @@ export class Party {
   vacant = 0;
   /** Segundos con menos gente de la necesaria. */
   lonely = 0;
+  /** Conversación en marcha; al acabarla se pide otra a `next`, y sin más que decir se deshace. */
+  topic: readonly string[] = [];
+  next: (() => readonly string[] | null) | null = null;
+  /** Se ha formado solo: desaparece cuando se va el último. */
+  spontaneous = false;
+  /** Ya no hay motivo para seguir: cada uno se va por su lado. */
+  over = false;
+  private said = 0;
   private turn = 0;
   private wait = 1;
   private flip = false;
@@ -90,7 +101,7 @@ export class Party {
 
   /** Con lluvia no queda nadie al raso; las visitas siguen, con su paraguas. */
   open(hour: number, raining = false): boolean {
-    return !(raining && this.def.kind !== 'visita') && hour >= this.plan.hours[0] && hour < this.plan.hours[1];
+    return !this.over && !(raining && this.def.kind !== 'visita') && hour >= this.plan.hours[0] && hour < this.plan.hours[1];
   }
 
   /** Primer puesto libre; el 0 es quien dirige y va antes que nadie. */
@@ -123,6 +134,7 @@ export class Party {
 
   update(dt: number): void {
     this.lonely = this.size > 0 && this.size < this.plan.least ? this.lonely + dt : 0;
+    if (this.spontaneous && this.lonely > 8) this.over = true;
     this.age = this.size > 0 ? this.age + dt : 0;
     this.vacant = this.size > 0 ? 0 : this.vacant + dt;
     const here = this.present;
@@ -208,6 +220,43 @@ export class Party {
       guide.self.say = { text: lines[1 + Math.floor(this.rnd() * (lines.length - 1))]!, left: 2.8, loud: false };
     }
     for (const m of here) if (m !== guide && !m.talk) m.self.gesture = (['photo', 'listen', undefined, 'film', 'photo'] as const)[Math.floor(this.rnd() * 5)];
+  }
+
+  /** Hablan por turnos: abre siempre el mismo y contestan los demás. Todos miran a quien habla. */
+  private corrillo(here: readonly Guest[]): void {
+    const speaker = here[this.turn % here.length]!;
+    for (const m of here) m.self.look = { x: speaker.self.x, z: speaker.self.z };
+    if (this.wait > 0) return;
+    this.wait = 2.5;
+    if (this.said >= this.topic.length) {
+      const more = this.next?.() ?? null;
+      this.said = 0;
+      this.topic = more ?? [];
+      if (!more) {
+        this.over = true;
+        for (const m of here) m.self.gesture = undefined;
+      }
+      this.wait = 1.6 + this.rnd() * 2;
+      return;
+    }
+    // Las frases pares son de quien ha abierto el tema.
+    this.turn = this.said % 2 === 0 || here.length < 2 ? 0 : 1 + (Math.floor(this.said / 2) % (here.length - 1));
+    const who = here[this.turn]!;
+    who.self.say = { text: this.topic[this.said]!, left: 2.4, loud: false };
+    this.said += 1;
+    for (const m of here) m.self.gesture = m === who ? 'talk' : (['listen', 'hips', undefined, 'chin', 'pockets', undefined] as const)[Math.floor(this.rnd() * 6)];
+  }
+
+  /** Miran, señalan, hacen fotos y comentan. */
+  private mirones(here: readonly Guest[]): void {
+    for (const m of here) m.self.look = { x: this.def.x, z: this.def.z };
+    if (this.wait > 0) return;
+    this.wait = 2.6;
+    const who = here[this.said % here.length]!;
+    if (this.said < this.topic.length) who.self.say = { text: this.topic[this.said]!, left: 2.4, loud: false };
+    else if (this.said > this.topic.length + 4) this.over = true;
+    this.said += 1;
+    for (const m of here) if (m === who || this.rnd() < 0.4) m.self.gesture = m === who ? 'point' : (['film', 'hips', 'photo', undefined, 'listen'] as const)[Math.floor(this.rnd() * 5)];
   }
 
   /** Un balón que va de pie en pie. */

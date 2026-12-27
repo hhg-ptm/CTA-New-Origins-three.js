@@ -73,7 +73,7 @@ export class Backdrop {
     for (const def of zone.halls ?? []) {
       const plot = plotAt(def);
       plot.halls.push(def);
-      for (const p of hallPolygon(def)) for (const y of [def.y - 0.5, def.y + def.h]) plot.box.expandByPoint(point.set(p.x, y, p.z));
+      for (const p of hallPolygon(def)) for (const y of [def.y - 4, def.y + def.h]) plot.box.expandByPoint(point.set(p.x, y, p.z));
     }
     const { bullring } = zone;
     if (bullring) for (let i = 0; i < RING_ARCS; i += 1) {
@@ -159,7 +159,7 @@ export class Backdrop {
       const poly = hallPolygon(def);
       poly.forEach((_, i) => {
         const { origin, along, out, len } = edgeFrame(poly, i);
-        quads.frame(origin, along, out).pane(mats.solid(def.look.wall, 0.5), 0, len, def.y - 0.5, def.y + def.h, 0);
+        quads.frame(origin, along, out).pane(mats.solid(def.look.wall, 0.5), 0, len, def.y - 4, def.y + def.h, 0);
       });
       lid(poly, def.y + def.h, mats.solid(def.look.roof, 0.55, 0.25));
     }

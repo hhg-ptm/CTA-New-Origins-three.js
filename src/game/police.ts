@@ -792,6 +792,8 @@ export class PoliceForce {
     const agent = this.npcs.spawn(this.nextId, [{ ...entry }], 0, 1.8, 'police');
     this.nextId += 1;
     agent.temporary = true;
+    // En lo grave llegan mezclados los dos cuerpos, como los coches.
+    if (wanted >= 3) agent.national = agent.id % 2 === 0;
   }
 
   /** Los refuerzos vuelven a su coche, o a su bocacalle, y desaparecen. */

@@ -20,6 +20,7 @@ import { DOOR_WIDTH, doorOf, isShop } from '../shops';
 import { uncross, type StopPaint } from '../signalPosts';
 import { World } from '../world';
 import { isRoad } from '../zone';
+import { Terrain } from '../terrain';
 import { CACERES } from './caceres';
 
 const world = new World(new Materials(), CACERES);
@@ -356,5 +357,14 @@ describe('Cáceres', () => {
     const [a, b] = [line(0.2), { ...line(0.9), x: 1 }];
     uncross([a, b]);
     expect(Math.min(a.left, a.right) + Math.min(b.left, b.right)).toBeLessThan(3);
+  });
+});
+
+describe('suelo tras las naves', () => {
+  it('la calle de detrás de Talleres Rosillo sigue su pendiente, sin montículos', () => {
+    const ground = new Terrain(CACERES.terrain);
+    const at = (x: number, z: number): number => ground.baseHeightAt(x, z);
+    for (let x = -20; x < 4; x += 4) expect(Math.abs(at(x + 4, -357) - at(x, -357)), `${x}`).toBeLessThan(1.1);
+    expect(at(-6, -357)).toBeLessThan(3);
   });
 });

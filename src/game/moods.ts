@@ -35,7 +35,7 @@ const SPOKEN = new Map<string, Mood | undefined>([
 export const moodOfLine = (text: string | undefined): Mood | undefined => (text === undefined ? undefined : SPOKEN.get(text));
 
 const ACT_MOOD: Partial<Record<Act, Mood>> = {
-  fight: 'angry', confront: 'angry', scold: 'angry', pursue: 'angry', flee: 'afraid', cower: 'afraid', handsup: 'afraid', getaway: 'effort',
+  fight: 'angry', confront: 'angry', scold: 'angry', pursue: 'angry', flee: 'afraid', cower: 'afraid', handsup: 'afraid', scream: 'afraid', getaway: 'effort',
   call: 'worried', avoid: 'worried', help: 'worried', film: 'surprised', watch: 'surprised', mourn: 'sad', stalk: 'focus',
 };
 
@@ -51,7 +51,8 @@ export function moodOf(m: Mind): Mood | undefined {
   if (m.act === 'scene' && m.feels) return m.feels;
   if (m.talk?.quarrel) return 'angry';
   if (m.self.gesture && GESTURE_MOOD[m.self.gesture]) return undefined;
-  if (m.fear > 90) return 'worried';
+  if (m.fear > 90 || m.emotion.stress > 0.45) return 'worried';
+  if (m.emotion.anger > 0.55) return 'annoyed';
   if (m.grudge > 1 && m.sees) return 'annoyed';
   if (m.traits.jogger && m.pace > 2) return 'effort';
   if (m.talk || m.party) return m.humor < -0.4 ? 'annoyed' : m.traits.chatty > 0.4 ? 'amused' : undefined;
