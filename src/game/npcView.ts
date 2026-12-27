@@ -22,6 +22,8 @@ import { dressFigure, setExpression } from '../render/outfit';
 import { discard, helmetFor } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import { moodShown } from './moods';
+import { equip, officerLook, type OfficerLook } from '../render/officers';
+import { crownOf, fitSeat } from './seating';
 import { Rucksack } from './rucksack';
 import type { NpcAgent } from './npc';
 import { traitsOf } from './persona';
@@ -53,12 +55,6 @@ const BAR_FILL = new THREE.BoxGeometry(0.44, 0.045, 0.05);
 const JACKET_COLORS = [0x594238, 0x3b4d3e, 0x4b4259, 0x5c5338] as const;
 const CLERK_JACKET = 0x6b4a2b;
 
-const POLICE: Look = {
-  vest: 0x343c52, reflective: true, shirt: 0x4a5f86, pants: 0x2e374e, hair: 0x1d1713, skin: 0xe6c8b2, cap: 0x3a4666,
-  gloves: true, width: 1.03, height: 1.02,
-};
-/** La Nacional viene de oscuro y con chaleco negro. */
-const NATIONAL: Look = { ...POLICE, vest: 0x15171d, reflective: false, shirt: 0x1f2b4c, pants: 0x181d2b, cap: 0x141a2c, width: 1.08, height: 1.04 };
 const CLERK: Look = {
   shirt: 0xb8a27a, pattern: { kind: 'plaid', b: 0x5c3a2a, c: 0xe4d8ba }, pants: 0x3c3733, hair: 0x837b72, skin: 0xf4dccc, beard: true,
   apron: 0x46574a, width: 1.08, height: 0.98,
@@ -112,6 +108,9 @@ interface NpcVisual {
   /** Figura de cajas, visible solo mientras no haya modelo. */
   boxes: THREE.Object3D[];
   body?: THREE.Object3D;
+  /** Escala de pie y altura con pelo y gorra: dicen cuánto se encoge en un coche bajo. */
+  size?: THREE.Vector3;
+  crown?: number;
   manner?: Manner | undefined;
   /** Calvo o con gorro: no tiene qué peinarse. */
   capped?: boolean;
@@ -208,13 +207,14 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? (agent.national ? NATIONAL : POLICE) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
+    const look = agent.role === 'police' ? officerLook(agent.id, agent.national === true) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
     // Quien va en moto no lleva sombrero: no cabe bajo el casco.
     visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
     if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });
     visual.manner = look.manner;
     visual.capped = look.hairStyle === 'bald' || [look.hat, look.cap, look.beanie].some((c) => c !== undefined) || look.helmeted === true || agent.role === 'police';
     dressFigure(body, look);
+    if ('thigh' in look) equip(body, look as OfficerLook);
     // Los agentes cierran las manos sobre la pistola: van aparte.
     // La mochila también: se la quitan para sentarse.
     const figure = fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
@@ -236,6 +236,8 @@ export class NpcView {
     body.rotation.y = Math.PI;
     body.scale.set(look.width * 0.98, look.height, look.width * 0.98);
     visual.body = body;
+    visual.size = body.scale.clone();
+    visual.crown = crownOf(body) * look.height;
     visual.root.add(body);
     if (agent.role === 'police') this.arm(visual, body);
     else visual.carried = new Carried(body, this.mats, roleOf(agent.who ?? agent.id)?.slogan, agent.who ?? agent.id).measure();
@@ -565,6 +567,7 @@ export class NpcView {
     visual.healthBar.visible = false;
     r.car.root.updateWorldMatrix(true, false);
     const seat = r.car.root.localToWorld(FRONT.copy(r.car.seat).setX(r.mate ? -r.car.seat.x : r.car.seat.x));
+    seat.y += this.fitIn(visual, r.car, across);
     visual.root.position.set(r.x + (seat.x - r.x) * across, r.y + (seat.y - r.y) * sink, r.z + (seat.z - r.z) * across);
     visual.root.quaternion.setFromAxisAngle(UP, r.yaw).slerp(r.car.root.quaternion, turn);
     if (visual.body) {
@@ -587,6 +590,14 @@ export class NpcView {
     return true;
   }
 
+  /** Encaja a alguien bajo el techo de un coche, del todo o en parte; devuelve lo que baja o sube. */
+  private fitIn(visual: NpcVisual, car: Vehicle, part = 1): number {
+    if (!visual.body || !visual.size) return 0;
+    const { scale, drop } = fitSeat(car.model, car.seat.y, visual.crown ?? 1.77, visual.size.y);
+    visual.body.scale.copy(visual.size).multiplyScalar(1 + (scale - 1) * part);
+    return drop;
+  }
+
   /** Al volante: mismas medidas que el jugador (`Player.sit`). */
   private drive(visual: NpcVisual, agent: NpcAgent, dt: number): void {
     const car = agent.seat!;
@@ -595,6 +606,7 @@ export class NpcView {
     visual.healthBar.visible = false;
     car.root.updateWorldMatrix(true, false);
     car.root.localToWorld(visual.root.position.copy(car.seat).setX(agent.mate ? -car.seat.x : car.seat.x));
+    visual.root.position.y += this.fitIn(visual, car);
     visual.root.quaternion.copy(car.root.quaternion);
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);
@@ -819,6 +831,7 @@ export class NpcView {
       if (visual.seated) {
         // Se baja: vuelve a estar de pie, junto a la puerta.
         visual.seated = false;
+        if (visual.size) visual.body?.scale.copy(visual.size);
         // El rumbo se toma del frente: en ángulos sueltos, tumbado con el coche, sale al revés.
         const front = FRONT.set(0, 0, 1).applyQuaternion(visual.root.quaternion);
         visual.root.rotation.set(0, Math.atan2(front.x, front.z), 0);

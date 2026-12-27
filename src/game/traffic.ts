@@ -5,7 +5,7 @@ import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
 import { createVehicle } from './bike';
-import { STREET_KINDS, unitKind } from './carModels';
+import { isNational, STREET_KINDS, unitKind } from './carModels';
 import { LINES } from './lines';
 import type { NpcAgent } from './npc';
 import { personOf } from './persona';
@@ -390,7 +390,7 @@ export class Traffic {
     Object.assign(t, { out: true, route, side: 0, wanted: 0, look: 0, panic: 0, held: 0, wait: 0, stuck: 0, back: 0, left: 0, nerve: this.rnd(), hold: 0, rounds: 0, ram: 0, prey: null, ...FREE, driver: this.newDriver(t.car, t.unit > 0) });
     if (t.unit > 0) t.mate = Object.assign(this.newDriver(t.car, true), { mate: true });
     // Los de otro cuerpo visten distinto.
-    if (t.car.kind === 'zeta') for (const a of [t.driver, t.mate]) a!.national = true;
+    if (isNational(t.car.kind)) for (const a of [t.driver, t.mate]) a!.national = true;
   }
 
   /** Cruza un coche patrulla en la calle, si cabe y nadie lo ve llegar. */

@@ -112,7 +112,7 @@ import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/w
 import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
-import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind, isPolice } from './game/carModels';
+import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind, isNational, isPolice } from './game/carModels';
 import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
@@ -810,7 +810,7 @@ function loadCar(file: string): Promise<void> {
     for (const car of [homeCar, ...displays]) if (fileOf(car.kind) === file) car.attachModel(model, car.tuning!.paint);
     traffic.cars.forEach(({ car, unit }, i) => {
       if (car.kind === 'bus' || fileOf(car.kind) !== file) return;
-      if (unit) car.attachModel(model, car.kind === 'zeta' ? NATIONAL_BLUE : 0xe9e9e4, car.kind === 'zeta' ? nationalLivery(unit) : policeLivery(unit));
+      if (unit) car.attachModel(model, isNational(car.kind) ? NATIONAL_BLUE : 0xe9e9e4, isNational(car.kind) ? nationalLivery(unit, car.kind) : policeLivery(unit));
       else car.attachModel(model, car.model.paint ?? PAINTS[(i * 3) % PAINTS.length]!);
     });
     shade.refresh();
@@ -4885,6 +4885,8 @@ interface CtaApi {
   heist(thief: number, victim?: number): void;
   /** Pone delante un coche patrulla parado, para verlo de cerca; con luces o sin ellas. */
   unit(index: number, x: number, z: number, headingDeg: number, lit: boolean): void;
+  /** Pone en fila agentes a pie, municipales o de la Nacional, y devuelve quiénes son. */
+  squad(x: number, z: number, count: number, national: boolean, first?: number): number[];
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;
   arm(weaponId: string): void;
@@ -5089,6 +5091,14 @@ const api: CtaApi = {
     const find = (id: number): NpcAgent | null => npcs.agents.find((a) => a.id === id) ?? null;
     const who = find(thief);
     if (who) crowd.incite(who, victim === undefined ? null : find(victim));
+  },
+  squad(x, z, count, national, first = 7000) {
+    return Array.from({ length: count }, (_, i) => {
+      const at = { x: x + i * 0.9, z };
+      const agent = npcs.spawn(first + i, [at], 0, 1.6, 'police');
+      Object.assign(agent, { national, resident: true });
+      return agent.id;
+    });
   },
   unit(index, x, z, headingDeg, lit) {
     const { car } = patrols.units[index]!.t;

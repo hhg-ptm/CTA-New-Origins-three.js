@@ -506,7 +506,8 @@ ortográfica) ya no existe.
 - Dos concesionarios (Automóviles Silva, calle Diana; Motor Andalucía, calle Roma) y tres talleres (Gil Cordero, Lucio Cornelio Balbo y San
   José), todos dentro de edificios reales **sin viviendas según el Catastro**: `build_ciudad.mjs` se para si en alguno vive gente. Son pocos a
   propósito: más adelante los coches se comprarán también desde el móvil. Los nombres y los negocios son inventados.
-- El sitio y las medidas están en `caceres-naves.ts`; colores, coches y dependientes, en `caceres-campas.ts`; la nave, en `src/world/halls.ts`.
+- El sitio y las medidas están en `caceres-naves.ts`; colores, coches y dependientes, en `caceres-campas.ts`; la nave, en `src/world/halls.ts`. Solo se iguala el
+  suelo de su frente; por detrás los muros bajan hasta la calle.
   En el taller el portón sube al llegar en coche, baja al parar dentro y se abre la lista sola; al cerrarla vuelve a subir. Los coches
   comprados se entregan en la plaza de aparcamiento más cercana. `tools/naves.js` hace la visita entera en coche y saca láminas.
 - `tools/tiendas.js` saca láminas de cualquiera de ellas, por dentro o por fuera.
@@ -596,14 +597,19 @@ ortográfica) ya no existe.
 
 ### Coches patrulla
 
-- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Tres coches
-  de la Local y, con cinco estrellas, dos de la Nacional. Con una estrella van con destellos y sin sirena. Se roban.
+- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Por orden de
+  salida: dos coches de la Local y, desde tres estrellas, todocamino, compacto y furgón de la Nacional (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
 - Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
   Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
   atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
-- Modelos `patrol` y `zeta` en `tools/create_car.py`: puente de luces, destellos, foco, mampara, portátil y antenas.
-- La decoración (`src/render/livery.ts`) de la Local sigue el anexo VIII de la norma extremeña. La de la Nacional es
-  una versión libre en azul marino. Los modelos son propios y sin marca: no copian un vehículo concreto de Cáceres.
+- Modelos `patrol` (lo comparten los dos cuerpos), `zeta` y `furgon` en `tools/create_car.py`, con frontal `modern`: puente de luces, destellos,
+  foco, mampara, portátil y antenas. Son propios y sin marca: no copian un vehículo concreto.
+- La decoración (`src/render/livery.ts`) sigue fotos de los coches de Cáceres: la Local, blanca con damero azul, barrido amarillo, escudo y 092; la
+  Nacional, azul con techo y montantes blancos, bandera y 091. El emblema de la Nacional es inventado.
+- Agentes (`src/render/officers.ts`): `officerLook` da a cada uno, por su número, sexo, cara, pelo y talla fijos; un 42 % son mujeres (más que en la
+  realidad). `equip` cose rótulos, parches, gorra, cinturón, funda, grilletes, defensa y emisora sobre la ropa, ya con su complexión, y se funde con la
+  figura. `__cta.squad(x, z, n, nacional)` los pone en fila.
+- En los coches bajos los ocupantes se hunden en el asiento y encogen lo justo (`src/game/seating.ts`): antes el pelo salía por el techo.
 
 ### Expresiones
 

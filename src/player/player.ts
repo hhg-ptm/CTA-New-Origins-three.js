@@ -9,6 +9,7 @@ import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
 import { airPose, landing, surgeBones, vaultAhead, vaultAt, vaultPose, climbPose, VAULT_TOP, type Vault } from '../core/leap';
 import { attachArms, curlHands, Hold } from '../game/hold';
+import { crownOf, fitSeat, type Fit } from '../game/seating';
 import type { WeaponHold } from '../game/weaponView';
 import type { Vehicle } from '../game/vehicle';
 import type { Materials } from '../render/materials';
@@ -311,6 +312,7 @@ export class Player {
     const model = cloneSkinned(this.source) as THREE.Group;
     model.name = 'person';
     dressFigure(model, outfit);
+    this.crown = crownOf(model);
     this.bagOn = true;
     this.model = model;
     model.traverse((node) => {
@@ -665,6 +667,13 @@ export class Player {
     return this.phase;
   }
 
+  private crown = 1.77;
+
+  /** Cómo se acomoda bajo el techo de ese coche. */
+  private fitIn(mount: Mount): Fit {
+    return fitSeat(mount.model, mount.seat.y, this.crown);
+  }
+
   /** Sentado al volante: sigue a la carrocería, con piernas y brazos doblados. */
   sit(mount: Mount, steer = 0): void {
     const { root: car, seat } = mount;
@@ -672,7 +681,9 @@ export class Player {
     this.shoulder(bike);
     this.helm(bike);
     car.updateWorldMatrix(true, false);
-    car.localToWorld(this.root.position.copy(seat));
+    const fit = this.fitIn(mount);
+    car.localToWorld(this.root.position.copy(seat).setY(seat.y + fit.drop));
+    this.model?.scale.setScalar(fit.scale);
     // El modelo mira a −Z y el coche a +Z.
     this.root.quaternion.copy(car.quaternion).multiply(HALF_TURN);
     this.yaw = car.rotation.y + Math.PI;
@@ -727,6 +738,7 @@ export class Player {
 
   /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
   reachDoor(dx: number, dz: number, part: number, dt: number, haul?: 1 | -1): void {
+    this.model?.scale.setScalar(1);
     const turn = Math.atan2(-dx, -dz) - this.yaw;
     this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
     this.root.position.copy(this.position);
@@ -744,7 +756,9 @@ export class Player {
     this.helm(bike && p > 0.3);
     const { across, sink, turn } = mount.ridePlace(p);
     car.updateWorldMatrix(true, false);
-    const to = car.localToWorld(this.root.position.copy(seat));
+    const fit = this.fitIn(mount);
+    const to = car.localToWorld(this.root.position.copy(seat).setY(seat.y + fit.drop));
+    this.model?.scale.setScalar(1 + (fit.scale - 1) * across);
     this.root.position.set(at.x + (to.x - at.x) * across, at.y + (to.y - at.y) * sink, at.z + (to.z - at.z) * across);
     const seated = car.quaternion.clone().multiply(HALF_TURN);
     this.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-dx, -dz)).slerp(seated, turn);
@@ -760,6 +774,7 @@ export class Player {
 
   /** De viaje en autobús: sentado o andando por el pasillo. `at` va en ejes de `car`. */
   travel(car: THREE.Object3D, at: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number }, ground: number, dt: number): void {
+    this.model?.scale.setScalar(1);
     car.updateWorldMatrix(true, false);
     car.localToWorld(this.root.position.set(at.x, at.y, at.z));
     this.root.quaternion.copy(car.quaternion).multiply(SPIN.setFromAxisAngle(UPWARD, at.yaw + Math.PI));
@@ -1012,6 +1027,8 @@ export class Player {
   }
 
   private advance(dt: number, input: MoveInput, basis: MoveBasis, world: CollisionWorld): void {
+    // En un coche bajo va algo encogido.
+    this.model?.scale.setScalar(1);
     const frameDt = Math.min(Math.max(dt, 0), 0.05);
     if (this.falling) {
       this.fall(frameDt, world);

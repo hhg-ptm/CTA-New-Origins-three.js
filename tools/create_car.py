@@ -46,6 +46,8 @@ BASE = {
     'bench': 0.0,
     'bumper': 'Trim',
     'spokes': 6,
+    'rim': 1.0,             # llanta más grande y neumático más bajo
+    'width': None,          # planta, si no es la de siempre
     'top': None,
     'beacons': False,       # puente de luces y mampara
     'rough': False,
@@ -55,6 +57,8 @@ BASE = {
     'back_y': 0.0,          # lo que bajan pilotos, matrícula y tirador
     'wing': False,          # alerón alto y tomas de aire en los costados
 }
+# Planta de un coche actual: esquinas llenas en vez de afiladas.
+BLUNT = [(-1.99, 0.70), (-1.93, 0.77), (-1.78, 0.815), (-1.3, 0.845), (0, 0.85), (1.25, 0.845), (1.65, 0.815), (1.88, 0.755), (1.99, 0.665)]
 SPECS = {
     'compact-car': {},
     'sedan': {'rear': -2.17, 'front': (0.98, 0.20), 'back': (-1.52, -1.04), 'pillar': (0.50, 0.34), 'half': (0.775, 0.585), 'roof': 1.41,
@@ -63,13 +67,19 @@ SPECS = {
     'offroad': {'rear': -1.99, 'roof': 1.52, 'lift': 0.12, 'radius': 0.37, 'wheel_x': 0.755, 'tyre': 1.15, 'half': (0.79, 0.69), 'front': (0.98, 0.58),
                 'back': (-1.93, -1.87), 'pillar': (0.36, 0.32), 'spokes': 5, 'rough': True,
                 'top': [(-1.99, 0.82), (-1.94, 0.885), (-1.82, 0.915), (-1.4, 0.92), (0.6, 0.91), (0.98, 0.915), (1.45, 0.90), (1.78, 0.875), (1.93, 0.83), (1.99, 0.76)]},
-    # Crossover alto; la rotulación la pone el juego (src/render/livery.ts).
-    'patrol': {'rear': -2.06, 'nose': 2.04, 'roof': 1.53, 'lift': 0.07, 'radius': 0.345, 'wheel_x': 0.75, 'tyre': 1.08, 'half': (0.785, 0.645), 'front': (0.98, 0.28), 'back': (-1.96, -1.60),
-               'pillar': (0.46, 0.42), 'spokes': 10, 'face': 'bold', 'tail': 0.14, 'clad': True, 'beacons': True, 'bumper': 'Paint',
-               'top': [(-1.99, 0.84), (-1.94, 0.90), (-1.82, 0.935), (-1.4, 0.935), (0.6, 0.91), (0.98, 0.91), (1.45, 0.88), (1.78, 0.835), (1.93, 0.775), (1.99, 0.70)]},
-    # Familiar rápido de la Nacional: más bajo y largo.
-    'zeta': {'rear': -2.20, 'nose': 2.06, 'roof': 1.44, 'lift': 0.02, 'radius': 0.33, 'wheel_x': 0.75, 'tyre': 1.12, 'front': (0.98, 0.16), 'back': (-2.08, -1.80), 'pillar': (0.42, 0.36), 'half': (0.78, 0.605), 'bench': 0.10,
-             'bumper': 'Paint', 'spokes': 5, 'face': 'sedan', 'tail': 0.13, 'beacons': True},
+    # --- Policía. La rotulación la pone el juego (src/render/livery.ts).
+    # Todocamino actual: morro alto y romo, cintura alta y luna trasera tendida.
+    'patrol': {'rear': -2.10, 'nose': 2.06, 'roof': 1.53, 'lift': 0.07, 'radius': 0.36, 'rim': 1.15, 'wheel_x': 0.765, 'tyre': 1.12, 'half': (0.79, 0.635), 'front': (0.98, 0.24), 'back': (-2.02, -1.52),
+               'pillar': (0.50, 0.46), 'spokes': 5, 'face': 'modern', 'clad': True, 'beacons': True, 'bumper': None, 'bench': 0.02, 'width': BLUNT,
+               'top': [(-1.99, 0.86), (-1.94, 0.93), (-1.82, 0.96), (-1.4, 0.945), (0.6, 0.915), (0.98, 0.93), (1.45, 0.915), (1.78, 0.885), (1.93, 0.84), (1.99, 0.76)]},
+    # Compacto rápido de la Nacional: bajo, ancho y con el morro afilado.
+    'zeta': {'rear': -2.08, 'nose': 2.10, 'roof': 1.44, 'lift': 0.02, 'radius': 0.335, 'rim': 1.17, 'wheel_x': 0.765, 'tyre': 1.18, 'front': (0.98, 0.14), 'back': (-1.98, -1.36), 'pillar': (0.62, 0.46), 'half': (0.79, 0.60), 'bench': 0.10,
+             'bumper': None, 'spokes': 5, 'face': 'modern', 'beacons': True, 'width': BLUNT,
+             'top': [(-1.99, 0.87), (-1.94, 0.94), (-1.82, 0.965), (-1.4, 0.945), (0.6, 0.905), (0.98, 0.905), (1.45, 0.87), (1.78, 0.81), (1.93, 0.75), (1.99, 0.68)]},
+    # Furgón de la Nacional: largo, alto y con lunas a los lados.
+    'furgon': {'rear': -2.52, 'nose': 2.24, 'wheel_z': 1.44, 'roof': 1.90, 'lift': 0.05, 'radius': 0.35, 'rim': 1.08, 'wheel_x': 0.765, 'tyre': 1.1, 'front': (1.40, 0.66), 'back': (-2.42, -2.34), 'pillar': (0.34, 0.32), 'half': (0.795, 0.70),
+               'bumper': None, 'spokes': 10, 'face': 'modern', 'beacons': True, 'width': BLUNT,
+               'top': [(-1.99, 0.86), (-1.94, 0.92), (-1.82, 0.935), (-1.4, 0.93), (0.6, 0.905), (0.98, 0.92), (1.42, 1.0), (1.66, 0.985), (1.82, 0.935), (1.93, 0.865), (1.99, 0.77)]},
     # Familiar: la berlina con el techo hasta el final.
     'estate': {'rear': -2.20, 'roof': 1.43, 'front': (0.98, 0.20), 'back': (-2.08, -1.84), 'pillar': (0.40, 0.34), 'half': (0.775, 0.60), 'bench': 0.10,
                'bumper': 'Paint', 'spokes': 5, 'face': 'sedan', 'tail': 0.32, 'rails': True},
@@ -169,6 +179,8 @@ BOTTOM = [(-1.99, 0.40), (-1.93, 0.33), (-1.7, 0.25), (-1.2, 0.2), (1.2, 0.2), (
 
 if S['top']:
     TOP = S['top']
+if S['width']:
+    WIDTH = S['width']
 
 
 def section(z):
@@ -288,7 +300,7 @@ for s in (-1, 1):
     # Moldura de goma a media altura y taloneras.
     for z0, z1 in ((-0.26, 0.76), (-0.80, -0.34)):
         path = [(s * (side_x(lerp(z0, z1, i / 12), 0.55) + 0.004), 0.55, lerp(z0, z1, i / 12)) for i in range(13)]
-        if FACE not in ('slim', 'round', 'bare', 'lux', 'british'):
+        if FACE not in ('slim', 'round', 'bare', 'lux', 'british', 'modern'):
             tube('moulding', path, 0.012 if FACE == 'chrome' else 0.019, 'Chrome' if FACE == 'chrome' else 'Trim')
     path = [(s * (side_x(lerp(-0.82, 0.82, i / 12), 0.26) - 0.004), 0.25, lerp(-0.82, 0.82, i / 12)) for i in range(13)]
     tube('sill', path, 0.05 if S['clad'] or S['sport'] else 0.032, 'Trim')
@@ -431,6 +443,9 @@ while k < m:
 # Interior: salpicadero, asientos, puertas y mandos. El conductor va en +X.
 rbox('dash', (1.40, 0.17, 0.30), (0, 0.845, 0.69), 'Interior', 0.05, (0.12, 0, 0), 4)
 rbox('dash-low', (1.36, 0.22, 0.16), (0, 0.66, 0.76), 'Interior', 0.03)
+if KIND == 'furgon':
+    # El parabrisas arranca muy delante: el salpicadero llega hasta él.
+    rbox('dash-deep', (1.40, 0.05, 0.66), (0, 0.905, 1.06), 'Interior', 0.02, (-0.10, 0, 0))
 rbox('cowl', (0.42, 0.075, 0.18), (0.34, 0.945, 0.63), 'Interior', 0.03)
 for x in (0.27, 0.41):
     dial = [(x + math.cos(a) * 0.044, 0.93 + math.sin(a) * 0.030, 0.536) for a in [i / 14 * math.tau for i in range(14)]]
@@ -534,8 +549,61 @@ def bumper(sign, y, height):
     make('bumper', v, f, S['bumper'], 35)
 
 
-bumper(1, 0.425, 0.10 if S['bumper'] == 'Chrome' else 0.19)
-bumper(-1, 0.44, 0.10 if S['bumper'] == 'Chrome' else 0.19)
+if S['bumper']:
+    bumper(1, 0.425, 0.10 if S['bumper'] == 'Chrome' else 0.19)
+    bumper(-1, 0.44, 0.10 if S['bumper'] == 'Chrome' else 0.19)
+
+
+def outline_at(y, sign):
+    """Contorno de media carrocería a esa altura, del eje hacia atrás: puntos (x, z) y lo recorrido hasta cada uno."""
+    # Bajo el morro la chapa se mete: lo que cuelga ahí baja a plomo.
+    y = max(y, 0.385)
+    zs = [z for z in (reversed(stations) if sign > 0 else stations) if z * sign > 0.9]
+    pts = [(side_x(z, y), z) for z in zs]
+    pts = [(0, pts[0][1])] + pts
+    run = [0]
+    for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
+        run.append(run[-1] + math.hypot(x1 - x0, z1 - z0))
+    return pts, run
+
+
+def on_edge(pts, run, at):
+    for i in range(1, len(run)):
+        if at <= run[i] or i == len(run) - 1:
+            t = (at - run[i - 1]) / max(1e-9, run[i] - run[i - 1])
+            return lerp(pts[i - 1][0], pts[i][0], t), lerp(pts[i - 1][1], pts[i][1], t)
+
+
+def patch(name, sign, s0, s1, low, high, mat, off=0.008, n=16, m=4):
+    """Pieza pegada a la curva del morro o de la trasera entre `low(t)` y `high(t)`, con el canto hundido en la
+    chapa. `s0` y `s1` se miden sobre la chapa desde el eje, así que siguen por la aleta al doblar la esquina."""
+    v, f = [], []
+    for j in range(m + 3):
+        for i in range(n + 3):
+            t, u = max(0, min(1, (i - 1) / n)), max(0, min(1, (j - 1) / m))
+            s, y = lerp(s0, s1, t), lerp(low(t), high(t), u)
+            pts, run = outline_at(y, sign)
+            x, z = on_edge(pts, run, abs(s))
+            (xa, za), (xb, zb) = on_edge(pts, run, max(0, abs(s) - 0.025)), on_edge(pts, run, abs(s) + 0.025)
+            d = math.hypot(xb - xa, zb - za)
+            nx, nz = -sign * (zb - za) / d, sign * (xb - xa) / d
+            o = -0.012 if i in (0, n + 2) or j in (0, m + 2) else off
+            v.append((math.copysign(x + nx * o, s), y, z + nz * o))
+    w = n + 3
+    for j in range(m + 2):
+        for i in range(w - 1):
+            a = j * w + i
+            f.append((a, a + 1, a + w + 1, a + w))
+    return make(name, v, f, mat, 50)
+
+
+def flat(k):
+    return lambda t: k
+
+
+def ramp(a, b):
+    return lambda t: lerp(a, b, t)
+
 FACE_Y = {'lux': 0.70, 'british': 0.62, 'muscle': 0.67, 'bold': 0.68, 'chrome': 0.67, 'slim': 0.565}.get(FACE, 0.67 if S['rough'] else 0.60)
 if S['rough']:
     # Parrilla vertical, defensa y faros redondos.
@@ -543,6 +611,26 @@ if S['rough']:
     for i in range(7):
         rbox('slat', (0.022, 0.15, 0.03), (-0.225 + i * 0.075, FACE_Y, 1.997), 'Paint', 0.006, seg=1)
     tube('guard', [(-0.36, 0.40, 2.07), (-0.36, 0.76, 2.06), (-0.30, 0.82, 2.06), (0.30, 0.82, 2.06), (0.36, 0.76, 2.06), (0.36, 0.40, 2.07)], 0.02, 'Trim', sides=8)
+elif FACE == 'modern':
+    SHARP = KIND == 'zeta'
+    y0, y1 = (0.44, 0.62) if SHARP else (0.50, 0.72)
+    wide = 0.43 if SHARP else 0.50
+    # Parrilla ancha, abierta hacia los faros, con su trama.
+    dip = lambda t: abs(t * 2 - 1)
+    patch('grille', 1, -wide, wide, lambda t: y0 + 0.05 * dip(t) ** 3, lambda t: y1 + (0.0 if SHARP else 0.02) * dip(t), 'Gap', 0.006)
+    for i in range(6 if SHARP else 5):
+        y = lerp(y0 + 0.03, y1 - 0.025, i / (5 if SHARP else 4))
+        w = wide * (0.90 if i else 0.80)
+        patch('slat', 1, -w, w, flat(y - 0.004), flat(y + 0.004), 'Trim' if SHARP else 'Chrome', 0.013, 14, 1)
+    if SHARP:
+        for i in range(11):
+            x = lerp(-0.36, 0.36, i / 10)
+            patch('bar', 1, x - 0.004, x + 0.004, flat(y0 + 0.02), flat(y1 - 0.015), 'Trim', 0.011, 1, 3)
+    # Boca de abajo, faldón y defensa inferior.
+    patch('mouth', 1, -0.60, 0.60, lambda t: 0.285 + 0.03 * dip(t) ** 2, flat(0.375 if SHARP else 0.40), 'Gap', 0.006)
+    patch('skirt', 1, -0.95, 0.95, flat(0.255), lambda t: 0.30 + 0.03 * dip(t) ** 2, 'Trim', 0.02, 24)
+    if not SHARP:
+        patch('skid', 1, -0.36, 0.36, flat(0.262), flat(0.29), 'Chrome', 0.03, 8, 1)
 elif FACE == 'sedan':
     rbox('grille', (0.50, 0.12, 0.03), (0, FACE_Y, 1.985), 'Gap', 0.03)
     tube('frame', [(-0.25, 0.54, 2.0), (-0.27, 0.60, 2.0), (-0.25, 0.66, 2.0), (0.25, 0.66, 2.0), (0.27, 0.60, 2.0), (0.25, 0.54, 2.0)], 0.009, 'Chrome', True)
@@ -619,9 +707,47 @@ else:
         rbox('slat', (0.62, 0.008, 0.03), (0, 0.575 + i * 0.024, 1.995), 'Trim', 0.003, seg=1)
     rbox('badge', (0.075, 0.05, 0.02), (0, 0.60, 2.008), 'Chrome', 0.02)
 ROUND = FACE in ('round', 'chrome') or S['lamp'] is not None
-if FACE not in ('slim', 'chrome', 'bare', 'muscle'):
+if FACE not in ('slim', 'chrome', 'bare', 'muscle', 'modern'):
     rbox('intake', (0.9, 0.05, 0.03), (0, 0.325, 1.955 + FRONT), 'Gap', 0.015)
-for s in (-1, 1):
+for s in (-1, 1) if FACE == 'modern' else ():
+    # Faro fino que envuelve la aleta, con la luz de día en colmillo; detrás, banda negra con garras rojas.
+    top, tall = (0.592, 0.055) if SHARP else (0.672, 0.062)
+    patch('lamp-bed', 1, s * (wide - 0.01), s * 1.00, lambda t: top - 0.012 + 0.03 * t, lambda t: top + tall + 0.012 + 0.035 * t, 'Gap', 0.007)
+    lamp = patch('lamp', 1, s * (wide + 0.02), s * 0.985, lambda t: top + 0.004 + 0.03 * t, lambda t: top + tall + 0.035 * t, 'Headlight', 0.014)
+    for t in (0.24, 0.48):
+        x = lerp(wide + 0.02, 0.985, t)
+        patch('split', 1, s * (x - 0.008), s * (x + 0.008), flat(top + 0.004 + 0.03 * t), flat(top + tall + 0.035 * t), 'Gap', 0.017, 1, 2)
+    if SHARP:
+        patch('corner', 1, s * 0.50, s * 0.82, ramp(0.40, 0.44), ramp(0.47, 0.58), 'Gap', 0.006, 8)
+        patch('indicator', 1, s * 0.56, s * 0.76, ramp(0.442, 0.475), ramp(0.456, 0.50), 'Indicator', 0.012, 6, 1)
+    else:
+        patch('fang-bed', 1, s * 0.60, s * 0.76, flat(0.42), flat(0.645), 'Gap', 0.006, 4)
+        patch('fang', 1, s * 0.665, s * 0.70, flat(0.44), flat(0.63), 'Headlight', 0.014, 2)
+        patch('indicator', 1, s * 0.625, s * 0.645, flat(0.45), flat(0.60), 'Indicator', 0.012, 1)
+    back = 0.74 if SHARP else 0.755
+    if KIND == 'furgon':
+        # Pilotos en vertical, junto a los portones.
+        tail = patch('tail', -1, s * 0.70, s * 0.84, flat(0.50), flat(0.85), 'TailLight', 0.014, 4)
+        patch('tail-ind', -1, s * 0.705, s * 0.835, flat(0.585), flat(0.65), 'Indicator', 0.018, 4, 1)
+    else:
+        patch('band', -1, 0, s * 0.98, flat(back - 0.012), flat(back + 0.082), 'Gap', 0.006, 14)
+        tail = patch('tail', -1, s * 0.47, s * 0.965, flat(back + 0.002), flat(back + 0.068), 'TailLight', 0.013, 10)
+        for t in (0.25, 0.5, 0.75):
+            x = lerp(0.47, 0.965, t)
+            patch('claw', -1, s * (x - 0.012), s * (x + 0.012), flat(back + 0.002), flat(back + 0.068), 'Gap', 0.017, 1, 1)
+        patch('tail-ind', -1, s * 0.62, s * 0.80, flat(back - 0.052), flat(back - 0.026), 'Indicator', 0.012, 6, 1)
+    lamp.name, tail.name = 'LampF' + 'RL'[s > 0], 'LampR' + 'RL'[s > 0]
+    SEPARATE += [lamp, tail]
+    patch('reflector', -1, s * 0.58, s * 0.72, flat(0.415), flat(0.44), 'TailLight', 0.026, 4, 1)
+    patch('outlet', -1, s * 0.40, s * 0.58, flat(0.29), flat(0.33), 'Chrome', 0.03, 4, 1)
+if FACE == 'modern':
+    patch('rear-skirt', -1, -0.98, 0.98, flat(0.275), flat(0.46), 'Trim', 0.018, 24)
+    if KIND != 'furgon':
+        # Alerón corto sobre la luna.
+        z = S['back'][1]
+        rbox('lip', (S['half'][1] * 1.56, 0.03, 0.17), (0, ROOF - 0.03, z + 0.02), 'Paint', 0.013, (-0.12, 0, 0))
+    rbox('shark', (0.045, 0.06, 0.16), (0, ROOF + 0.02, S['back'][1] + 0.34), 'Trim', 0.02, (0.35, 0, 0), 3)
+for s in (-1, 1) if FACE != 'modern' else ():
     lw, lh, lr = {'van': (0.25, 0.165, 0.05), 'offroad': (0.175, 0.175, 0.086)}.get(KIND) or {
         'sedan': (0.32, 0.085, 0.035), 'slim': (0.34, 0.055, 0.025), 'bold': (0.27, 0.10 if KIND == 'suv' else 0.17, 0.03), 'lux': (0.24, 0.13, 0.03), 'round': (0.19, 0.19, 0.094), 'chrome': (0.16, 0.16, 0.079)}.get(FACE, (0.27, 0.12, 0.04))
     lx, ly, lz = 0.49, FACE_Y + 0.012, 1.955 + FRONT
@@ -655,16 +781,17 @@ for s in (-1, 1):
     rbox('tail-ind', (0.115, 0.055, 0.125), (s * 0.647, (0.75 if S['sport'] else 0.70) + S['back_y'], -1.929 + REAR), 'Indicator', 0.012, (0, -s * 0.35, 0), 3)
     if FACE not in ('slim', 'chrome', 'bare', 'muscle'):
         rbox('fog', (0.13, 0.05, 0.03), (s * 0.5, 0.425, 2.025 + FRONT), 'Headlight', 0.018, (0, s * 0.12, 0))
-rbox('plate-f', (0.46, 0.10, 0.012), (0, 0.425, (2.07 if FACE == 'slim' else 2.052) + FRONT), 'Plate', 0.004)
+PLATE_Z = {'slim': 2.07, 'modern': 2.012}.get(FACE, 2.052) + FRONT
+rbox('plate-f', (0.46, 0.10, 0.012), (0, 0.425, PLATE_Z), 'Plate', 0.004)
 rbox('plate-r', (0.46, 0.10, 0.012), (0, 0.63 + S['back_y'], -2.0 + REAR), 'Plate', 0.004)
-for z, y in (((2.0775 if FACE == 'slim' else 2.0595) + FRONT, 0.425), (-2.0075 + REAR, 0.63 + S['back_y'])):
+for z, y in ((PLATE_Z + 0.0075, 0.425), (-2.0075 + REAR, 0.63 + S['back_y'])):
     rbox('plate-eu', (0.04, 0.094, 0.004), (0.205 if z > 0 else -0.205, y, z), 'Indicator', 0.001).data.materials[0] = material('PlateBlue', (0.02, 0.06, 0.35), 0.5)
     # Matrícula inventada, en barras: no imita ninguna real.
     for i, w in enumerate((0.03, 0.022, 0.03, 0.026, 0, 0.028, 0.024, 0.03)):
         if w:
             rbox('char', (w, 0.058, 0.004), (-0.145 + i * 0.044, y, z), 'Gap', 0.001, seg=1)
 rbox('hatch-handle', (0.32, 0.03, 0.03), (0, 0.765 + S['back_y'], -1.995 + REAR), 'Trim', 0.012)
-if S['cargo']:
+if S['cargo'] or KIND == 'furgon':
     # Portones traseros.
     tube('seam', [(0, 0.45, -2.0 + REAR), (0, 0.88, -1.965 + REAR), (0, 0.95, S['back'][0] - 0.004), (0, S['roof'] - 0.10, S['back'][1] - 0.004)], 0.006, 'Gap', sides=4)
 if S['rough']:
@@ -704,21 +831,21 @@ if KIND == 'muscle':
     # Doble escape.
     tube('exhaust', [(0.42, 0.27, -1.7 + REAR), (0.42, 0.265, -2.02 + REAR)], 0.032, 'Chrome', sides=12)
 if S['beacons']:
-    # Puente de luces bajo, por módulos: azules a los lados, focos blancos en medio y ámbar detrás.
-    MAT['Amber'] = material('Amber', (0.62, 0.27, 0.02), 0.2)
+    # Puente de luces: dos alas azules de lado a lado, con focos blancos en medio.
+    MAT['BeaconDark'] = material('BeaconDark', (0.008, 0.028, 0.20), 0.25)
     top, bz = ROOF + 0.012, -0.34
-    rbox('bar', (1.14, 0.022, 0.27), (0, top + 0.036, bz), 'Trim', 0.01)
-    rbox('bar-top', (1.10, 0.014, 0.22), (0, top + 0.096, bz), 'Trim', 0.006)
+    rbox('bar', (1.16, 0.026, 0.27), (0, top + 0.042, bz), 'Trim', 0.01)
     for s in (-1, 1):
-        rbox('foot', (0.06, 0.05, 0.12), (s * 0.46, top + 0.008, bz), 'Trim', 0.012)
+        rbox('foot', (0.06, 0.055, 0.14), (s * 0.46, top + 0.012, bz), 'Trim', 0.012)
         side = 'BeaconL' if s > 0 else 'BeaconR'
-        # Punta redondeada y cinco módulos por lado, con su junta.
-        rbox('beacon', (0.10, 0.056, 0.24), (s * 0.525, top + 0.066, bz), side, 0.026, seg=3)
+        # Punta redondeada, módulos por delante y por detrás con su junta, y tapa del mismo azul.
+        rbox('beacon', (0.13, 0.084, 0.25), (s * 0.525, top + 0.092, bz), side, 0.036, seg=3)
         for i in range(4):
             for f in (-1, 1):
-                rbox('module', (0.092, 0.05, 0.112), (s * (0.425 - i * 0.099), top + 0.066, bz + f * 0.062), side if f > 0 or i < 2 else 'Amber', 0.008, seg=2)
+                rbox('module', (0.092, 0.07, 0.115), (s * (0.415 - i * 0.097), top + 0.088, bz + f * 0.063), side, 0.01, seg=2)
+        rbox('bar-top', (0.40, 0.016, 0.20), (s * 0.27, top + 0.126, bz), 'BeaconDark', 0.007)
         # Destellos en la parrilla, en los retrovisores y en la luna trasera.
-        rbox('strobe', (0.13, 0.026, 0.02), (s * 0.17, FACE_Y + (0.0 if KIND == 'patrol' else 0.085), 2.022 + FRONT), side, 0.006, seg=1)
+        rbox('strobe', (0.13, 0.024, 0.02), (s * 0.17, y1 - 0.045, S['nose'] + 0.018), side, 0.006, seg=1)
         rbox('mirror-strobe', (0.075, 0.018, 0.012), (s * 0.915, 0.955, 0.648), side, 0.004, (0, s * 0.15, 0), 1)
         rbox('rear-strobe', (0.15, 0.03, 0.02), (s * 0.36, ROOF - 0.105, S['back'][1] - 0.02), side, 0.006, seg=1)
         # Foco de búsqueda junto al montante.
@@ -726,11 +853,9 @@ if S['beacons']:
             tube('spot-arm', [(0.735, 1.02, 0.63), (0.80, 1.06, 0.66)], 0.012, 'Trim', sides=6)
             tube('spot', [(0.815, 1.07, 0.62), (0.815, 1.075, 0.72)], 0.042, 'Trim', sides=12)
             tube('spot-lens', [(0.815, 1.075, 0.718), (0.815, 1.075, 0.727)], 0.036, 'Headlight', sides=12)
-    rbox('alley', (0.17, 0.04, 0.02), (0, top + 0.066, bz + 0.108), 'Headlight', 0.006, seg=1)
-    rbox('siren', (0.17, 0.05, 0.19), (0, top + 0.066, bz - 0.005), 'Trim', 0.01)
+    rbox('alley', (0.12, 0.05, 0.02), (0, top + 0.088, bz + 0.112), 'Headlight', 0.006, seg=1)
+    rbox('siren', (0.13, 0.07, 0.20), (0, top + 0.090, bz - 0.005), 'Trim', 0.014)
     # Antenas de la emisora.
-    for x in (-0.30, 0.30):
-        rbox('fin', (0.03, 0.05, 0.11), (x, ROOF + 0.025, -1.12), 'Trim', 0.012, (0.3, 0, 0))
     tube('whip', [(0.0, ROOF + 0.01, -1.30), (0.0, ROOF + 0.42, -1.44)], 0.005, 'Trim', sides=4)
     # Mampara con reja, emisora, portátil y defensa entre los asientos.
     rbox('screen-bar', (1.18, 0.03, 0.03), (0, 1.02, -0.62), 'Trim', 0.01)
@@ -750,10 +875,13 @@ if S['beacons']:
         y = lerp(BELT + 0.08, ROOF - 0.14, i / 6)
         z = lerp(S['back'][0], S['back'][1], ((y - BELT) / (ROOF - 0.055 - BELT)) ** 1.3) + 0.07
         tube('grid', [(-0.50, y, z), (0.50, y, z)], 0.0045, 'Trim', sides=4)
-tube('exhaust', [(-0.42, 0.27, -1.7 + REAR), (-0.42, 0.265, -2.02 + REAR)], 0.026, 'Chrome', sides=12)
+if FACE != 'modern':
+    tube('exhaust', [(-0.42, 0.27, -1.7 + REAR), (-0.42, 0.265, -2.02 + REAR)], 0.026, 'Chrome', sides=12)
 # Limpiaparabrisas, capó y portón.
 for x in (-0.12, 0.42):
     a, b = Vector((x, 0.925, 0.985 - 0.02)), Vector((x - 0.46, 1.03, 0.862))
+    if KIND == 'furgon':
+        a, b = Vector((x, 1.015, 1.385)), Vector((x - 0.46, 1.10, 1.315))
     tube('wiper', [tuple(a), tuple(b)], 0.007, 'Trim')
 hood = []
 for i in range(21):
@@ -787,6 +915,8 @@ body.name = 'CarBody'
 def lathe(name, profile, mat, seg=28, angle=35):
     v, f = [], []
     for r, x in profile:
+        # La llanta crece hacia el flanco del neumático.
+        r = r * S['rim'] if r <= 0.215 else r
         r, x = r * RADIUS / 0.31, x * S['tyre']
         for i in range(seg):
             a = i / seg * math.tau
@@ -810,10 +940,12 @@ for label, wx, wz in (('FL', 1, 1), ('FR', -1, 1), ('RL', 1, -1), ('RR', -1, -1)
     if not S['spokes']:
         # Llanta de chapa.
         parts.append(lathe('disc', [(0.19, 0.06), (0.15, 0.078), (0.09, 0.066), (0.064, 0.07)], 'Rim'))
-    for i in range(S['spokes']):
-        a = i / S['spokes'] * math.tau
-        k = RADIUS / 0.31
-        spoke = rbox('spoke', (0.024, 0.155 * k, 0.052 if S['spokes'] < 8 else 0.026), (0.074 * S['tyre'], 0.125 * k, 0), 'Rim', 0.01, seg=1)
+    # Llanta actual: cinco pares de radios que se abren hacia el borde, claros por delante y negros detrás.
+    twin = FACE == 'modern' and S['spokes'] == 5
+    for i in range(S['spokes'] * (2 if twin else 1)):
+        a = (i // 2 / 5 + (0.034 if i % 2 else -0.034)) * math.tau if twin else i / S['spokes'] * math.tau
+        k = RADIUS / 0.31 * S['rim']
+        spoke = rbox('spoke', (0.024, 0.155 * k, 0.026 if twin or S['spokes'] >= 8 else 0.052), (0.074 * S['tyre'], 0.125 * k, 0), 'Rim', 0.01, seg=1)
         for v in spoke.data.vertices:
             y, z = v.co.z, v.co.y
             v.co.z, v.co.y = y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)

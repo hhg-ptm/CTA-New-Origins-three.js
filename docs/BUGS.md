@@ -24,6 +24,10 @@ corregido, sin reproducirlo.
 | Mapa en primera persona | No se podía mover: con el mapa abierto no se dibuja la calle, y era al dibujarla cuando se soltaba el ratón | hecho |
 | Estatua del Brocense | Pedestal de sillares sobre césped, maceteros y plátanos en su isleta (`tools/brocense.mjs`) | hecho |
 | Cochera de autobuses | Patio llano, autobuses en sus plazas, garita, marquesina y tapia pintada | hecho |
+| Letras de la Plaza Mayor en negro | El tamaño del monumento llegaba como color. Vuelven a ser amarillas | hecho |
+| Pelo por el techo de los coches bajos | Cada ocupante se ajusta al techo de su coche | hecho |
+| Coches y uniformes de la policía | Tres modelos nuevos y rotulación como la de las fotos; hombres y mujeres con cara, pelo y equipo propios | hecho |
+| Montículos en la calle Fray Bartolomé de las Casas | La nave de Talleres Rosillo subía el suelo a la cota de su puerta también por detrás, donde la calle va 4 m más baja. Las doce naves del mapa solo igualan ya su frente | hecho |
 | Palacio de Congresos y El Perú | Cuerpos y fachadas nuevos (`tools/emblemas.mjs`, `src/world/landmarks.ts`) | hecho |
 
 Límites que quedan:

@@ -44,6 +44,8 @@ uniform sampler2D uLivery;
 uniform float uLiveryOn;
 vec4 liveryAt() {
   vec3 n = abs(vPanelNormal);
+  // Lo más alto que el dibujo repite su borde.
+  float high = min(vPanel.y, ${(TOP - 0.01).toFixed(2)});
   vec3 dx = dFdx(vPanel);
   vec3 dy = dFdy(vPanel);
   const vec2 k = vec2(${(PPM / WIDTH).toFixed(6)}, ${(PPM / HEIGHT).toFixed(6)});
@@ -57,12 +59,12 @@ vec4 liveryAt() {
     gy = vec2(dy.z, -dy.x) * k;
   } else if (n.z > 0.72) {
     float way = vPanelNormal.z > 0.0 ? 1.0 : -1.0;
-    at = vec2((way > 0.0 ? 0.5 : ${(REAR_X / WIDTH).toFixed(6)}) + (1.0 + vPanel.x * way) * k.x, row + (${TOP.toFixed(1)} - vPanel.y) * k.y);
+    at = vec2((way > 0.0 ? 0.5 : ${(REAR_X / WIDTH).toFixed(6)}) + (1.0 + vPanel.x * way) * k.x, row + (${TOP.toFixed(1)} - high) * k.y);
     gx = vec2(dx.x * way, -dx.y) * k;
     gy = vec2(dy.x * way, -dy.y) * k;
   } else {
     float way = vPanelNormal.x > 0.0 ? -1.0 : 1.0;
-    at = vec2((way < 0.0 ? 0.0 : 0.5) + (${HALF_LONG.toFixed(5)} + vPanel.z * way) * k.x, (${TOP.toFixed(1)} - vPanel.y) * k.y);
+    at = vec2((way < 0.0 ? 0.0 : 0.5) + (${HALF_LONG.toFixed(5)} + vPanel.z * way) * k.x, (${TOP.toFixed(1)} - high) * k.y);
     gx = vec2(dx.z * way, -dx.y) * k;
     gy = vec2(dy.z * way, -dy.y) * k;
   }
@@ -173,9 +175,10 @@ function sheet(id: string, paint: (s: Sheet) => void): THREE.Texture {
 
 /** Los paneles empiezan a esta altura del suelo. */
 const FLOOR = TOP - ROW / PPM;
-const SKY_BLUE = '#3f9fd8';
-const YELLOW = '#f3dc1c';
+const LOCAL_BLUE = '#1d4fa8';
+const YELLOW = '#f5d615';
 const BLACK = '#15161a';
+const WHITE = '#eef0f2';
 
 /** Escudo de la ciudad en un óvalo, simplificado: castillo y león. */
 function crest(p: Panel, x: number, y: number, size: number): void {
@@ -222,82 +225,71 @@ function crest(p: Panel, x: number, y: number, size: number): void {
   g.restore();
 }
 
-/** Dos franjas inclinadas de azul celeste, de `y0` a `y1`. */
-function slashes(p: Panel, x: number, y0: number, y1: number, lean: number, wide = 0.1): void {
-  for (const at of [x, x + wide * 1.55]) p.poly(SKY_BLUE, [at, y0], [at + wide, y0], [at + wide + lean, y1], [at + lean, y1]);
+/** Damero de `rows` filas con el pie en `y`. */
+function checks(p: Panel, x0: number, x1: number, y: number, rows: number, size: number, odd: string, even: string): void {
+  for (let i = 0; x0 + i * size < x1; i += 1) for (let k = 0; k < rows; k += 1) {
+    const [x, z] = [x0 + i * size, Math.min(x1, x0 + (i + 1) * size)];
+    p.poly((i + k) % 2 ? odd : even, [x, y + k * size], [z, y + k * size], [z, y + (k + 1) * size], [x, y + (k + 1) * size]);
+  }
 }
 
-/** Banda amarilla reflectante cruzada de azul, tipo paso de cebra. */
-function band(p: Panel, x0: number, x1: number, y: number): void {
-  const tall = 0.16;
-  p.poly(YELLOW, [x0, y], [x1, y], [x1, y + tall], [x0, y + tall]);
-  p.g.save();
-  p.g.beginPath();
-  p.g.rect(x0, y, x1 - x0, tall);
-  p.g.clip();
-  for (let x = Math.floor(x0 / 0.26) * 0.26 - 0.26; x < x1; x += 0.26) p.poly(SKY_BLUE, [x, y], [x + 0.13, y], [x + 0.13 + tall * 0.8, y + tall], [x + tall * 0.8, y + tall]);
-  p.g.restore();
+/** Texto en techo o capó, en la `z` del coche; `ahead`: se lee desde delante. */
+function across(p: Panel, z: number, ahead: boolean, paint: () => void): void {
+  const { g } = p;
+  g.save();
+  g.translate(HALF_LONG + z, 1);
+  g.rotate(ahead ? Math.PI / 2 : -Math.PI / 2);
+  paint();
+  g.restore();
 }
 
 /**
- * Coche patrulla con el diseño del anexo VIII de la Orden de 15 de mayo de 2019
- * de la Junta de Extremadura: blanco, franjas celestes, banda amarilla y azul,
- * escudo del ayuntamiento, 112 e indicativo en el techo.
+ * Coche de la Policía Local de Cáceres, visto en fotos de la Plaza Mayor: blanco,
+ * damero azul y blanco bajo las ventanillas, amarillo que sube hacia atrás por
+ * las puertas, escudo de la ciudad y 092.
  */
 export function policeLivery(unit: number): Livery {
   const map = sheet(`police-${unit}`, (s) => {
     s.side((p, u) => {
       const y = (height: number): number => height - FLOOR;
-      const [a, b] = [u(-0.86), u(0.86)].sort((m, n) => m - n) as [number, number];
-      band(p, a, b, y(0.36));
-      // Puerta delantera: franjas y leyenda.
-      const door = u(0.24);
-      slashes(p, door - 0.52, y(0.64), y(0.95), 0.12, 0.075);
-      p.text('POLICÍA', door - 0.2, y(0.82), 0.105, BLACK, 'left', 0.6);
-      p.text('LOCAL', door + 0.4, y(0.67), 0.105, BLACK, 'right', 0.42);
-      // Puerta trasera: escudo sobre la primera franja; siguen por el larguero del techo.
-      const back = u(-0.6);
-      slashes(p, back + 0.02, y(0.62), y(0.95), 0.12, 0.075);
-      slashes(p, back + 0.13, y(1.4), y(1.6), 0.08, 0.075);
-      crest(p, back - 0.02, y(0.79), 0.25);
-      p.text('112', u(-1.42), y(0.8), 0.1, BLACK, 'center', 0.24);
-      p.text(`${unit}`, u(-1.03), y(0.8), 0.06, BLACK, 'center');
+      // Barrido amarillo: nace fino en la aleta, llena el bajo de las puertas y remonta hasta el piloto.
+      p.poly(YELLOW, [u(0.98), y(0.3)], [u(0.98), y(0.42)], [u(0.3), y(0.5)], [u(-0.4), y(0.6)], [u(-1), y(0.69)], [u(-1.6), y(0.75)], [u(-2.1), y(0.77)], [u(-2.1), y(0.64)], [u(-1.6), y(0.6)], [u(-1), y(0.42)], [u(-0.86), y(0.3)]);
+      const [a, b] = [u(-2.1), u(1.92)].sort((m, n) => m - n) as [number, number];
+      checks(p, a, b, y(0.775), 3, 0.036, LOCAL_BLUE, WHITE);
+      // Escudo hacia el morro en los dos lados, y la leyenda detrás.
+      crest(p, u(0.62), y(0.61), 0.23);
+      p.text('POLICÍA', u(0.12), y(0.665), 0.085, LOCAL_BLUE, 'center', 0.56);
+      p.text('LOCAL', u(0.12), y(0.555), 0.085, LOCAL_BLUE, 'center', 0.42);
+      p.text('092', u(-0.62), y(0.665), 0.085, LOCAL_BLUE, 'center', 0.24);
+      p.text(`C-${unit}`, u(1.42), y(0.735), 0.03, BLACK, 'center');
     });
     s.roof((p) => {
-      const { g } = p;
-      // Indicativo, legible desde detrás: se gira para que el pie mire a la trasera.
-      g.save();
-      g.translate(HALF_LONG - 1.2, 1);
-      g.rotate(-Math.PI / 2);
-      p.text(`C-${unit}`, 0, 0, 0.38, BLACK, 'center', 0.78);
-      g.restore();
-      g.save();
-      g.translate(HALF_LONG + 1.36, 1);
-      g.rotate(Math.PI / 2);
-      slashes(p, 0.04, -0.2, 0.2, 0.15, 0.1);
-      crest(p, -0.04, 0, 0.36);
-      g.restore();
+      across(p, -1.0, false, () => p.text(`C-${unit}`, 0, 0, 0.36, LOCAL_BLUE, 'center', 0.74));
+      across(p, 1.36, true, () => p.text('POLICÍA', 0, -0.02, 0.15, LOCAL_BLUE, 'center', 0.86));
+      across(p, 1.62, true, () => p.text('LOCAL', 0, 0, 0.12, LOCAL_BLUE, 'center', 0.5));
     });
-    s.front((p) => band(p, 0.2, 1.8, 0.5 - FLOOR));
     s.rear((p) => {
-      band(p, 0.15, 1.85, 0.5 - FLOOR);
-      slashes(p, 0.36, 0.74 - FLOOR, 0.95 - FLOOR, 0.08, 0.07);
-      p.text('112', 1.5, 0.8 - FLOOR, 0.1, BLACK, 'center', 0.24);
+      const y = (height: number): number => height - FLOOR;
+      p.poly(YELLOW, [0.1, y(0.44)], [1.9, y(0.44)], [1.9, y(0.7)], [0.1, y(0.7)]);
+      for (const at of [y(0.44), y(0.655)]) checks(p, 0.1, 1.9, at, 1, 0.045, LOCAL_BLUE, WHITE);
+      p.text('POLICÍA LOCAL', 1, y(0.87), 0.055, LOCAL_BLUE, 'center', 0.6);
+      p.text('092', 1.56, y(0.535), 0.075, LOCAL_BLUE, 'center', 0.2);
     });
   });
   return { map: { value: map }, amount: { value: 1 } };
 }
 
 /** Azul marino de los coches de la Nacional. */
-export const NATIONAL_BLUE = 0x16244a;
-const WHITE = '#eef0f2';
+export const NATIONAL_BLUE = 0x101b3d;
+const NAVY = '#101b3d';
 const FLAG_RED = '#b3202a';
 const FLAG_YELLOW = '#f0b81e';
 
-/** Bandera a lo largo de una franja fina. */
-function flag(p: Panel, x0: number, x1: number, y: number, tall: number): void {
-  p.poly(FLAG_RED, [x0, y], [x1, y], [x1, y + tall], [x0, y + tall]);
-  p.poly(FLAG_YELLOW, [x0, y + tall / 4], [x1, y + tall / 4], [x1, y + (tall * 3) / 4], [x0, y + (tall * 3) / 4]);
+/** Bandera a lo largo de una franja; `lean` la inclina. */
+function flag(p: Panel, x0: number, x1: number, y: number, tall: number, lean = 0): void {
+  const strip = (color: string, from: number, to: number): void => p.poly(color, [x0 + lean * from, y + tall * from], [x1 + lean * from, y + tall * from], [x1 + lean * to, y + tall * to], [x0 + lean * to, y + tall * to]);
+  strip(FLAG_RED, 0, 1);
+  strip(FLAG_YELLOW, 0.25, 0.75);
 }
 
 /** Emblema propio del cuerpo: estrella plateada con un disco azul. */
@@ -320,40 +312,56 @@ function star(p: Panel, x: number, y: number, size: number): void {
   g.restore();
 }
 
+/** Techo blanco: de dónde a dónde va, y desde qué altura son blancos los montantes. */
+const WHITE_TOP = { nacional: [0.42, -1.72, 0.955], zeta: [0.36, -1.62, 0.955], furgon: [0.86, -2.5, 0.975] } as const;
+export type NationalKind = keyof typeof WHITE_TOP;
+
 /**
- * Coche de la Nacional: azul marino con la leyenda en blanco, la franja de la
- * bandera y el 091. Es una versión libre, no copia la rotulación oficial.
+ * Coche de la Policía Nacional: azul oscuro con el techo y los montantes blancos,
+ * la leyenda en dos líneas, la bandera y el 091. El emblema es propio.
  */
-export function nationalLivery(unit: number): Livery {
-  const map = sheet(`national-${unit}`, (s) => {
+export function nationalLivery(unit: number, kind: NationalKind): Livery {
+  const [ahead, behind, belt] = WHITE_TOP[kind];
+  const map = sheet(`national-${kind}-${unit}`, (s) => {
     s.side((p, u) => {
       const y = (height: number): number => height - FLOOR;
-      const [a, b] = [u(-0.86), u(0.86)].sort((m, n) => m - n) as [number, number];
-      // Franja reflectante baja, a tramos.
-      for (let x = a; x < b - 0.05; x += 0.2) p.poly(WHITE, [x, y(0.36)], [x + 0.13, y(0.36)], [x + 0.17, y(0.44)], [x + 0.04, y(0.44)]);
-      flag(p, a, b, y(0.5), 0.045);
-      p.text('POLICÍA', u(0.02), y(0.67), 0.17, WHITE, 'center', 1.18);
-      star(p, u(-0.98), y(0.8), 0.24);
-      p.text('091', u(-1.5), y(0.76), 0.1, WHITE, 'center', 0.26);
+      p.poly(WHITE, [0, y(belt)], [p.w, y(belt)], [p.w, p.h], [0, p.h]);
+      // Se lee de izquierda a derecha en los dos lados: `at` va en ese sentido.
+      const middle = u(-0.03);
+      if (kind === 'nacional') {
+        // Bandera cruzada en la puerta delantera, por detrás de la aleta.
+        const way = Math.sign(u(1) - u(0));
+        for (const [color, from, wide] of [[FLAG_RED, 0, 0.26], [FLAG_YELLOW, 0.065, 0.13]] as const) {
+          const x = u(0.62) + way * (from - 0.13);
+          p.poly(color, [x - way * 0.16, 0], [x + way * (wide - 0.16), 0], [x + way * (wide + 0.2), y(belt)], [x + way * 0.2, y(belt)]);
+        }
+        p.text('POLICÍA', u(-0.28), y(0.69), 0.125, WHITE, 'center', 0.92);
+        p.text('NACIONAL', u(-0.28), y(0.52), 0.125, WHITE, 'center', 0.92);
+      } else {
+        p.text('POLICÍA', middle - 0.13, y(0.68), 0.15, WHITE, 'center', 1.06);
+        flag(p, middle + 0.45, middle + 0.7, y(0.69), 0.13);
+        p.text('NACIONAL', middle, y(0.47), 0.15, WHITE, 'center', 1.32);
+      }
+      p.text('091', u(kind === 'furgon' ? -2.12 : 1.72), y(kind === 'furgon' ? 0.76 : 0.6), 0.07, WHITE, 'center', 0.17);
+      for (let i = 0; i < 9; i += 1) p.poly('#c9ced6', [u(0.86 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.335)], [u(0.86 - i * 0.2), y(0.335)]);
     });
     s.roof((p) => {
-      const { g } = p;
-      g.save();
-      g.translate(HALF_LONG - 1.2, 1);
-      g.rotate(-Math.PI / 2);
-      p.text(`Z-${unit}`, 0, 0, 0.36, WHITE, 'center', 0.72);
-      g.restore();
-      g.save();
-      g.translate(HALF_LONG + 1.4, 1);
-      g.rotate(-Math.PI / 2);
-      p.text('POLICÍA', 0, 0, 0.15, WHITE, 'center', 0.9);
-      g.restore();
+      p.poly(WHITE, [HALF_LONG + behind, 0], [HALF_LONG + ahead, 0], [HALF_LONG + ahead, 2], [HALF_LONG + behind, 2]);
+      across(p, -1.0, false, () => p.text(`Z-${unit}`, 0, 0, 0.36, NAVY, 'center', 0.72));
+      across(p, 1.5, true, () => {
+        p.text('POLICÍA', -0.1, 0, 0.13, WHITE, 'center', 0.72);
+        flag(p, 0.3, 0.5, 0.005, 0.12);
+      });
+      across(p, 1.74, true, () => star(p, 0, 0.02, 0.2));
     });
-    s.front((p) => p.text('POLICÍA', 1, 0.72 - FLOOR, 0.07, WHITE, 'center', 0.4));
+    s.front((p) => p.poly(WHITE, [0, belt + 0.04 - FLOOR], [2, belt + 0.04 - FLOOR], [2, p.h], [0, p.h]));
     s.rear((p) => {
-      flag(p, 0.2, 1.8, 0.46 - FLOOR, 0.045);
-      p.text('POLICÍA', 0.62, 0.64 - FLOOR, 0.085, WHITE, 'center', 0.46);
-      p.text('091', 1.46, 0.64 - FLOOR, 0.085, WHITE, 'center', 0.24);
+      const y = (height: number): number => height - FLOOR;
+      p.poly(WHITE, [0, y(belt)], [2, y(belt)], [2, p.h], [0, p.h]);
+      p.text('POLICÍA', 0.5, y(0.63), 0.07, WHITE, 'center', 0.4);
+      p.text('NACIONAL', 0.5, y(0.53), 0.07, WHITE, 'center', 0.4);
+      flag(p, 1.32, 1.5, y(0.55), 0.1);
+      p.text('091', 1.62, y(0.56), 0.08, WHITE, 'center', 0.18);
     });
   });
   return { map: { value: map }, amount: { value: 1 } };

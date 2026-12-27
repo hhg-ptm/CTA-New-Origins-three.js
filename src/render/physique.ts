@@ -118,8 +118,10 @@ export function shapeBody(mesh: THREE.SkinnedMesh, build: Build): void {
 
 /** Bajo un gorro el pelo va aplastado; si no, lo atraviesa. */
 export function pressHair(mesh: THREE.Mesh): void {
+  // El rapado va pegado al cráneo: si se aprieta antes del borde del gorro, la nuca lo atraviesa a parches.
+  const low = mesh.name === 'Crop' ? 1.615 : 1.55;
   reshape(mesh, (p) => {
-    const k = 1 - 0.16 * step(1.55, 1.64, p.y);
+    const k = 1 - 0.16 * step(low, Math.max(1.64, low + 0.05), p.y);
     p.set(p.x * k, 1.6 + (p.y - 1.6) * k, 0.01 + (p.z - 0.01) * k);
   });
 }

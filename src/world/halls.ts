@@ -78,7 +78,8 @@ export class Hall {
   private readonly view = { inside: false, x: 0, z: 0 };
   private frontCut = false;
 
-  constructor(private readonly mats: Materials, readonly def: HallDef) {
+  /** `ground` da la cota de la calle: por detrás puede ir varios metros más baja, y el muro baja hasta ella. */
+  constructor(private readonly mats: Materials, readonly def: HallDef, private readonly ground: (x: number, z: number) => number = () => def.y) {
     this.id = def.id;
     this.poly = hallPolygon(def);
     this.root.name = `hall-${def.id}`;
@@ -129,15 +130,28 @@ export class Hall {
     return side;
   }
 
+  /** Lo que baja un muro por debajo del suelo de la nave, mirando la calle justo por fuera. */
+  private foot(out: Vec2, long: number, x: number, z: number): number {
+    const { def } = this;
+    const [c, s] = [Math.cos(def.angle), Math.sin(def.angle)];
+    let low = 0;
+    for (let u = -long / 2; u <= long / 2 + 0.01; u += long / Math.ceil(long / 2)) {
+      const [px, pz] = [x + out.x * 0.6 + Math.abs(out.z) * u, z + out.z * 0.6 + Math.abs(out.x) * u];
+      low = Math.min(low, this.ground(def.x + px * c + pz * s, def.z - px * s + pz * c) - def.y);
+    }
+    return 0.4 - low;
+  }
+
   /** Muro ciego, con su acabado por dentro. En sus ejes, +Z mira hacia dentro. */
   private wall(out: Vec2, long: number, x: number, z: number, turn: number): void {
     const { def, mats } = this;
     const { full, stub } = this.side(out);
     const [low, high] = [mats.innerWall(def.look.trim), mats.innerWall(0xe9e7e0)];
+    const foot = this.foot(out, long, x, z);
     for (const [g, top] of [[full, def.h], [stub, CUT]] as const) {
       g.position.set(x, 0, z);
       g.rotation.y = turn;
-      this.box(g, this.skin(), long, top + 0.4, THICK, 0, top / 2 - 0.2, 0);
+      this.box(g, this.skin(), long, top + foot, THICK, 0, (top - foot) / 2, 0);
       const band = def.kind === 'garage' ? Math.min(top, 1.3) : Math.min(top, 0.14);
       this.box(g, low, long - THICK * 2, band, 0.02, 0, band / 2, THICK / 2 + 0.01);
       if (top > band) this.box(g, high, long - THICK * 2, top - band - 0.05, 0.02, 0, band + (top - band - 0.05) / 2, THICK / 2 + 0.01);
@@ -258,7 +272,7 @@ export class Hall {
     const { def, mats } = this;
     const { w, d } = def;
     const garage = def.kind === 'garage';
-    this.box(g, garage ? mats.solid(0x8f9496, 0.5) : mats.solid(0xdedbd3, 0.18), w, 0.16, d, 0, -0.055, -d / 2);
+    this.box(g, garage ? mats.solid(0x8f9496, 0.5) : mats.solid(0xdedbd3, 0.18), w - 0.06, 0.16, d - 0.06, 0, -0.055, -d / 2);
     if (garage) return;
     // Juntas del pavimento pulido.
     const joint = mats.solid(0xb9b5aa, 0.5);
