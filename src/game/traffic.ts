@@ -43,6 +43,8 @@ export interface TrafficHooks {
   claim?(car: Vehicle): NpcAgent | null;
   /** ¿Está ocupada esa plaza por un coche de adorno? */
   taken?(at: Vec2): boolean;
+  /** Lleva algo dentro: no se retira de la calle aunque quede lejos. */
+  kept?(car: Vehicle): boolean;
   /** Deja un coche como de fábrica. */
   renew(car: Vehicle, at: { x: number; z: number; heading: number }): void;
 }
@@ -420,7 +422,7 @@ export class Traffic {
     const most = trafficAt(hour, passing.length);
     let running = passing.filter((t) => t.driver).length;
     for (const t of this.cars) {
-      if (t.unit || t.bus) continue;
+      if (t.unit || t.bus || (!t.driver && this.hooks.kept?.(t.car))) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
       if (this.jammed(t) && !seen) {
         if (t.owned) this.stow(t);

@@ -121,6 +121,11 @@ export interface CarOnSale {
 export const CARS_ON_SALE: readonly CarOnSale[] = [
   { id: 'utilitario', name: 'Almena Jerte', kind: 'compact-car', price: 6900, text: 'Pequeño, barato y cabe en cualquier hueco.', tuning: { ...stock(0x6f7274), finish: 'metalizado' } },
   { id: 'compacto', name: 'Almena Monfragüe', kind: 'hatch', price: 18900, text: 'Compacto de cinco puertas, con nervio y luz de lado a lado.', tuning: { ...stock(0xa3161c), finish: 'metalizado' } },
+  { id: 'hurdes', name: 'Almena Hurdes', kind: 'hurdes', price: 1900, text: 'Cuatro latas y un motor. Arranca siempre.', tuning: stock(0xe4dcc0) },
+  { id: 'coria', name: 'Almena Coria', kind: 'coria', price: 2600, text: 'Tres puertas, casete y treinta y tantos años de servicio.', tuning: stock(0x8c2f2a) },
+  { id: 'plasencia', name: 'Almena Plasencia', kind: 'plasencia', price: 3900, text: 'La berlina de media ciudad. El maletero es enorme.', tuning: { ...stock(0x3f6a58), finish: 'metalizado' } },
+  { id: 'arroyo', name: 'Almena Arroyo', kind: 'arroyo', price: 5200, text: 'De reparto, con la caja más alta que la cabina. Se puede ir detrás.', tuning: stock(0xe4e2dc) },
+  { id: 'tajo', name: 'Almena Tajo', kind: 'tajo', price: 13500, text: 'Furgón grande: cabe una mudanza, o cuatro personas que no quieran venir.', tuning: stock(0xdcdad2) },
   { id: 'berlina', name: 'Berlina', kind: 'sedan', price: 14500, text: 'Cómoda, rápida y con maletero.', tuning: { ...stock(0x2b3f66), finish: 'metalizado' } },
   { id: 'furgoneta', name: 'Furgoneta', kind: 'van', price: 11800, text: 'Lenta, pero aguanta golpes y carga.', tuning: stock(0xe4e2dc) },
   { id: 'todoterreno', name: 'Todoterreno', kind: 'offroad', price: 21000, text: 'Alto y duro como una encina.', tuning: stock(0x3d5a3f) },

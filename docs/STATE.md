@@ -42,6 +42,11 @@ ortográfica) ya no existe.
 
 ## Qué hay
 
+- Coches humildes de Almena, la marca inventada: Hurdes, Coria y Plasencia, y los furgones Arroyo y Tajo. Salen en el tráfico y aparcados, y se
+  venden en el concesionario popular. Se generan con `tools/create_car.py`.
+- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo y Tajo): portones que se abren, sitio para ir sentado detrás aunque conduzca
+  un vecino, carga (armas, munición, dinero y botín) y gente secuestrada, de dos a cuatro personas según el modelo. El secuestro es un delito
+  propio y, con la furgoneta a más de 40 m durante 75 s, quienes van dentro se escapan y avisan. Capturas en `docs/evidence/furgones/`.
 - El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.
 - Zona inventada (`src/world/zones/prototipo.ts`) con 3 m de desnivel: placita alta, soportal,
   escalinata, muros de contención y, al sur, una plaza baja con bar, terraza, ultramarinos y
@@ -855,6 +860,8 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
+- La carga y la gente de una furgoneta se pierden al cerrar el juego, como el resto de la partida.
+- Si la furgoneta la conduce un vecino, solo se puede salir cuando baja de 3 m/s.
 - En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más
   alto que el de la sala y el corte no baja de ahí. Con la cámara de siempre se ve entera.
 - Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro

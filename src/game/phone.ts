@@ -142,6 +142,7 @@ const HEADLINES: Record<CrimeKind, readonly [string, string]> = {
   brandish: ['Alarma por una persona armada', 'Paseaba con el arma en la mano como quien lleva el pan.'],
   threat: ['Encañonan a un vecino', 'La víctima está bien, aunque ha pedido una tila.'],
   robbery: ['Atraco a un comercio', 'Se llevaron la caja. El tendero vuelve a abrir mañana, faltaría más.'],
+  kidnap: ['Secuestro en plena calle', 'Se la llevaron a la fuerza hacia una furgoneta. Quien haya visto algo, que llame.'],
   homicide: ['Una muerte violenta conmociona el barrio', 'Los vecinos han dejado velas en la acera. La policía pide colaboración.'],
   police_homicide: ['Muere un agente en acto de servicio', 'Bandera a media asta en el Ayuntamiento. Vienen refuerzos de fuera.'],
   resisting: ['Se escapa de una multa corriendo', 'El agente, sin aliento, prefirió no hacer declaraciones.'],

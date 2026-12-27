@@ -98,7 +98,7 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
       {
         spots: [...[-6.4, -2.4, 1.6].map((u) => bay(motor, u, -4.4, 0.5)), ...[-5.8, -4.2, -2.6, -1, 0.6].map((u) => ({ ...bay(motor, u, -9.4, 0.5), small: true }))],
         stock: ['ingles', 'popular', 'burbuja', 'escuter-clasica', 'naked', 'deportiva', 'trail', 'cafe'],
-        order: ['utilitario', 'urbano', 'clasico', 'utilitario-copa', 'furgoneta', 'scooter', 'custom'],
+        order: ['utilitario', 'hurdes', 'coria', 'plasencia', 'arroyo', 'tajo', 'urbano', 'clasico', 'utilitario-copa', 'furgoneta', 'scooter', 'custom'],
         desk: { ...at(motor, 5, -9.4), angle: motor.angle }, clerk: 174, deliveries: outside(motor), flags: [],
         style: { name: motor.name, greet: 'Pruébalo sin compromiso. Dos vueltas a la manzana y me cuentas.', pale: 0xe8ece6, trim: 0x2f8a5a },
       },

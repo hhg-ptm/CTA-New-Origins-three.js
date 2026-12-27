@@ -99,6 +99,23 @@ const STILLS: Record<string, (g: THREE.Group) => void> = {
       piece(g, box(0.08, 0.06, 0.07), solid(i % 6 === 0 ? 0xa33a22 : i % 9 === 0 ? 0x4f7a34 : 0xd6a561, 0.9), Math.cos(a) * r, 0.05 - r * 0.14 + (i % 3) * 0.015, Math.sin(a) * r, i, a);
     }
   },
+  cash(g) {
+    for (let i = 0; i < 3; i += 1) {
+      piece(g, box(0.72, 0.11, 0.36), solid([0x6a9a6a, 0xc98a5a, 0x7a9ab8][i]!, 0.85), i * 0.05 - 0.05, i * 0.13 - 0.12, 0, 0, i * 0.03);
+      piece(g, box(0.14, 0.115, 0.37), solid(0xf2ecdc, 0.8), i * 0.05 - 0.05, i * 0.13 - 0.12, 0, 0, i * 0.03);
+    }
+  },
+  loot(g) {
+    const bag = new THREE.CapsuleGeometry(0.24, 0.5, 8, 24);
+    piece(g, bag, solid(0x3a4048, 0.8), 0, 0, 0, 0, Math.PI / 2);
+    for (const x of [-0.18, 0.18]) piece(g, new THREE.TorusGeometry(0.245, 0.02, 8, 32), solid(0x1a1c20, 0.7), x, 0, 0, 0, 0);
+    piece(g, new THREE.TorusGeometry(0.2, 0.022, 8, 24, Math.PI), solid(0x1a1c20, 0.7), 0, 0.2);
+  },
+  person(g) {
+    piece(g, new THREE.SphereGeometry(0.17, 28, 20), solid(0xd6a27a, 0.7), 0, 0.32);
+    piece(g, new THREE.SphereGeometry(0.178, 28, 14, 0, Math.PI * 2, 0, 1.3), solid(0x3a2a20, 0.9), 0, 0.335, -0.015);
+    piece(g, new THREE.CapsuleGeometry(0.23, 0.22, 8, 24), solid(0x4a6a8a, 0.85), 0, -0.13);
+  },
   round(g) {
     for (const [x, z] of [[-0.3, 0], [0, 0.14], [0.3, 0]] as const) {
       piece(g, cylinder(0.13, 0.1, 0.4), solid(0xd9992b, 0.2), x, 0, z);

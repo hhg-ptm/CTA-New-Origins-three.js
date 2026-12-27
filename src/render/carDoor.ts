@@ -6,6 +6,12 @@ varying vec3 vDoorAt;
 uniform vec2 uDoors;
 uniform float uDoorPart;
 uniform vec4 uDoorShape;
+uniform vec3 uBack;
+uniform vec2 uBackDoors;
+bool inBack(vec3 p) {
+  float y = p.y - uDoorShape.x;
+  return uBack.x < 0.0 && y > 0.545 && y < uDoorShape.y - 0.1 && abs(p.x) < 0.565 && p.z < uBack.y + (y > 0.78 ? 0.24 : 0.075);
+}
 bool inDoor(vec3 p) {
   float ax = abs(p.x);
   float y = p.y - uDoorShape.x;
@@ -18,7 +24,11 @@ bool inDoor(vec3 p) {
 }`;
 const CUT = `
 if (uDoorPart == 0.0) {
+  if (uBackDoors.x > 0.5 && inBack(vDoorAt)) discard;
+  if (uBackDoors.y > 0.5 && vDoorAt.z < -0.8 && vDoorAt.y - uDoorShape.x > 1.12) discard;
   if ((vDoorAt.x > 0.0 ? uDoors.x : uDoors.y) > 0.5 && inDoor(vDoorAt)) discard;
+} else if (abs(uDoorPart) > 1.5) {
+  if (vDoorAt.x * uDoorPart <= 0.0 || !inBack(vDoorAt)) discard;
 } else if (vDoorAt.x * uDoorPart <= 0.0 || !inDoor(vDoorAt)) discard;`;
 
 type Compile = THREE.Material['onBeforeCompile'];
@@ -26,9 +36,17 @@ type Compile = THREE.Material['onBeforeCompile'];
 /** Cuánto se abre, en radianes, y dónde están las bisagras. */
 const SWING = 1.05;
 const HINGE = { x: 0.78, z: 0.78 };
+/** Los portones de una furgoneta se abren de par en par. */
+const BACK_SWING = 1.95;
+const BACK_X = 0.575;
+
+function discard(leaf: THREE.Group): void {
+  leaf.removeFromParent();
+  leaf.traverse((node) => { if (node instanceof THREE.Mesh) (node.material as THREE.Material).dispose(); });
+}
 
 /**
- * Puertas delanteras. El modelo no las trae sueltas: al abrir una, el coche deja
+ * Puertas delanteras y portones de las furgonetas. El modelo no las trae sueltas: al abrir una, el coche deja
  * de dibujar ese trozo y la misma malla se dibuja otra vez, solo con la puerta,
  * girada en su bisagra. Vale también para la chapa abollada y las lunas rajadas.
  */
@@ -36,6 +54,13 @@ export class CarDoors {
   /** Apertura de la izquierda (conductor) y la derecha, 0..1. */
   readonly level: [number, number] = [0, 0];
   private readonly left: [number, number] = [0, 0];
+  /** Apertura de los portones y segundos que les quedan abiertos. */
+  backLevel = 0;
+  private backLeft = 0;
+  private backLeaves: [THREE.Group, THREE.Group] | null = null;
+  /** Portones abiertos, y techo de la caja quitado para verla desde arriba. */
+  private readonly back = { value: new THREE.Vector2() };
+  private readonly hold: { value: THREE.Vector3 };
   private readonly open = { value: new THREE.Vector2() };
   private readonly shape: { value: THREE.Vector4 };
   private readonly base = new WeakMap<THREE.Material, { compile: Compile; key: string }>();
@@ -44,6 +69,7 @@ export class CarDoors {
   constructor(private readonly body: THREE.Object3D, model: CarModel) {
     const [foot, head] = model.windscreen;
     this.shape = { value: new THREE.Vector4(model.lift, model.cabin.top - model.lift, foot, head) };
+    this.hold = { value: new THREE.Vector3(model.hold?.rear ?? 0, model.hold?.back ?? 0, 0) };
     body.userData.doors = this;
   }
 
@@ -59,7 +85,7 @@ export class CarDoors {
     material.customProgramCacheKey = () => `door:${from.key}`;
     material.onBeforeCompile = (shader, renderer) => {
       from.compile.call(material, shader, renderer);
-      Object.assign(shader.uniforms, { uDoors: this.open, uDoorPart: { value: part }, uDoorShape: this.shape });
+      Object.assign(shader.uniforms, { uDoors: this.open, uDoorPart: { value: part }, uDoorShape: this.shape, uBack: this.hold, uBackDoors: this.back });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vDoorAt;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDoorAt = position;');
@@ -75,14 +101,43 @@ export class CarDoors {
     this.left[i] = Math.max(this.left[i], seconds);
   }
 
+  /** Abre los portones durante esos segundos. */
+  swingBack(seconds: number): void {
+    if (this.hold.value.x < 0) this.backLeft = Math.max(this.backLeft, seconds);
+  }
+
+  /** Quita de la vista el techo de la caja. */
+  bare(on: boolean): void {
+    this.back.value.y = on ? 1 : 0;
+  }
+
+  private updateBack(dt: number): void {
+    if (this.backLeft <= 0 && this.backLevel === 0) return;
+    this.backLeft = Math.max(0, this.backLeft - dt);
+    const step = dt / 0.38;
+    this.backLevel = this.backLeft > 0 ? Math.min(1, this.backLevel + step) : Math.max(0, this.backLevel - step);
+    const level = this.backLevel;
+    if (level > 0) this.backLeaves ??= [this.build(2, BACK_X, this.hold.value.x), this.build(-2, -BACK_X, this.hold.value.x)];
+    const eased = level * level * (3 - 2 * level);
+    this.backLeaves?.forEach((leaf, i) => { leaf.rotation.y = (i === 0 ? -1 : 1) * BACK_SWING * eased; });
+    if (level === 0) this.closeBack();
+    this.back.value.x = this.backLeaves ? 1 : 0;
+  }
+
+  private closeBack(): void {
+    this.backLeaves?.forEach(discard);
+    this.backLeaves = null;
+  }
+
   update(dt: number): void {
+    this.updateBack(dt);
     for (const i of [0, 1] as const) {
       if (this.left[i] <= 0 && this.level[i] === 0) continue;
       this.left[i] = Math.max(0, this.left[i] - dt);
       const step = dt / 0.3;
       this.level[i] = this.left[i] > 0 ? Math.min(1, this.level[i] + step) : Math.max(0, this.level[i] - step);
       const level = this.level[i];
-      if (level > 0 && !this.leaves[i]) this.leaves[i] = this.build(i);
+      if (level > 0 && !this.leaves[i]) this.leaves[i] = this.build(i === 0 ? 1 : -1, i === 0 ? HINGE.x : -HINGE.x, HINGE.z);
       const leaf = this.leaves[i];
       if (!leaf) continue;
       const eased = level * level * (3 - 2 * level);
@@ -100,20 +155,23 @@ export class CarDoors {
       this.close(i);
     }
     this.open.value.set(0, 0);
+    this.backLeft = 0;
+    this.backLevel = 0;
+    this.closeBack();
+    this.back.value.set(0, 0);
   }
 
   private close(i: 0 | 1): void {
     const leaf = this.leaves[i];
     if (!leaf) return;
-    leaf.removeFromParent();
-    leaf.traverse((node) => { if (node instanceof THREE.Mesh) (node.material as THREE.Material).dispose(); });
+    discard(leaf);
     this.leaves[i] = null;
   }
 
-  private build(i: 0 | 1): THREE.Group {
-    const side = i === 0 ? 1 : -1;
+  /** Copia del coche recortada a una hoja, con el origen en su bisagra. */
+  private build(part: number, x: number, z: number): THREE.Group {
     const leaf = new THREE.Group();
-    leaf.position.set(HINGE.x * side, 0, HINGE.z);
+    leaf.position.set(x, 0, z);
     this.body.updateWorldMatrix(true, true);
     const inverse = this.body.matrixWorld.clone().invert();
     const copies: THREE.Mesh[] = [];
@@ -122,10 +180,10 @@ export class CarDoors {
       const from = this.base.get(node.material as THREE.Material);
       if (!from) return;
       const material = (node.material as THREE.Material).clone();
-      this.apply(material, from, side);
+      this.apply(material, from, part);
       const copy = new THREE.Mesh(node.geometry as THREE.BufferGeometry, material);
       copy.matrixAutoUpdate = false;
-      copy.matrix.multiplyMatrices(inverse, node.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(-HINGE.x * side, 0, -HINGE.z));
+      copy.matrix.multiplyMatrices(inverse, node.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(-x, 0, -z));
       copy.receiveShadow = node.receiveShadow;
       // Ni se abolla ni cuenta como pieza del coche.
       copy.userData.lite = true;

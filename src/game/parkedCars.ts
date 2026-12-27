@@ -17,7 +17,7 @@ export interface ParkedCar extends Vec2 {
 type Bay = Vec2 & { readonly heading: number };
 
 /** Lo que se ve aparcado en una calle cualquiera, sin rarezas ni motos. */
-const KINDS: readonly CarKind[] = ['compact-car', 'hatch', 'micro', 'suv', 'estate', 'compact-car', 'van', 'hatch', 'sedan', 'classic', 'compact-car', 'offroad'];
+const KINDS: readonly CarKind[] = ['compact-car', 'hatch', 'micro', 'suv', 'estate', 'coria', 'van', 'hatch', 'sedan', 'classic', 'compact-car', 'offroad', 'hurdes', 'plasencia', 'arroyo', 'plasencia', 'coria', 'tajo'];
 /** Blancos, grises y negros sobre todo, como en la calle. */
 const PAINTS = [0xe4e2dc, 0xb9bcbe, 0x26282b, 0xe4e2dc, 0x6d7278, 0x2b3f66, 0x8c2f2a, 0xc9c4b6, 0x4a4f58, 0x7a8fa3, 0xe4e2dc, 0x3d5a3f] as const;
 /** Parte de las plazas ocupadas: junto a las casas casi todas; en un aparcamiento, algo más de la mitad. */

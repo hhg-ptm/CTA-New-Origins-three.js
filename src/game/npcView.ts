@@ -13,7 +13,7 @@ import { gesturePose, STILL_GESTURES, type Gesture } from '../core/gesture';
 import { fallPose, sleepPose } from '../core/fall';
 import { hopAt } from '../core/leap';
 import { clearBody, clearHulk, hipShift, Lying, Ragdoll, type Hulk } from '../core/ragdoll';
-import { approach, bodyPose, footfalls, gaitStep, type BoneName } from '../core/gait';
+import { approach, bodyPose, crouched, footfalls, gaitStep, type BoneName } from '../core/gait';
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
@@ -671,10 +671,11 @@ export class NpcView {
     visual.phase += (at.pace * dt * Math.PI) / gaitStep(Math.max(0.5, at.pace), 0);
     visual.time += dt;
     const pose = bodyPose(visual.phase, at.pace, 0, visual.move, visual.time, null);
-    for (const name of BONES) this.bone(visual, name, ...pose.bones[name]);
+    const bent = crouched(pose, at.stoop ?? 0);
+    for (const name of BONES) this.bone(visual, name, ...bent.bones[name]);
     if (visual.body) {
       visual.body.rotation.set(0, Math.PI, 0);
-      visual.body.position.set(0, -pose.drop * visual.body.scale.y, 0);
+      visual.body.position.set(0, -bent.drop * visual.body.scale.y, 0);
     }
     if (!agent.alive) {
       if (at.sit) this.slump(visual);

@@ -33,6 +33,7 @@ const HELP = [
   ['Tiendas', 'Entra y usa el mostrador. En la armería hay armas con licencia; en el ultramarinos y el bar, algo para recuperarte.'],
   ['Puntería', 'Con un arma de fuego, la bala va a la parte del cuerpo que señalas. En la cabeza hace mucho más daño, pero es más difícil; en las piernas, tira al suelo y deja cojo.'],
   ['Encargos', 'Casimiro te escribirá al móvil. La marca del maletín, en el mapa, dice adónde ir. Si se tuerce, llámalo y pídele trabajo.'],
+  ['Furgonetas', 'Por los portones de atrás se sube a la caja, también si la conduce otro y va despacio. Ahí se guardan armas, dinero y botín, y nadie te los quita si te detienen. A quien se rinda ante un arma te lo puedes llevar dentro, pero si dejas la furgoneta sola se escapa y llama a la policía.'],
   ['Robar', 'Por la espalda y sin arma, un bolsillo casi nunca se entera. Con un arma en la mano puedes atracar a alguien o vaciar la caja de un comercio, pero saltará la alarma.'],
   ['Ladrones', 'A veces dan un tirón a un vecino, o a ti. Si alcanzas al ladrón suelta el botín: devuélvelo saludando a su dueño y te lo agradecerá, o quédatelo.'],
   ['Policía', 'Un testigo tarda en llamar. Con una estrella te paran y te multan: quédate quieto. Con más, vienen a detenerte: puedes levantar las manos. Si los pierdes de vista, sal del círculo del minimapa o cámbiate de ropa o de coche sin que te vean. Tras algo grave queda una orden de busca unos minutos.'],

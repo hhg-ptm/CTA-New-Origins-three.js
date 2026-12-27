@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
-import { approach, bodyPose, footfalls, gaitStep, type BoneName, legTo } from '../core/gait';
+import { approach, bodyPose, crouched, footfalls, gaitStep, type BoneName, legTo } from '../core/gait';
 import { gesturePose, type Gesture } from '../core/gesture';
 import { type boardPose, handlePose, haulPose } from '../core/ride';
 import { Footing } from '../core/footing';
@@ -800,7 +800,7 @@ export class Player {
   }
 
   /** De viaje en autobús: sentado o andando por el pasillo. `at` va en ejes de `car`. */
-  travel(car: THREE.Object3D, at: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number }, ground: number, dt: number): void {
+  travel(car: THREE.Object3D, at: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number; stoop?: number }, ground: number, dt: number): void {
     this.model?.scale.setScalar(1);
     car.updateWorldMatrix(true, false);
     car.localToWorld(this.root.position.set(at.x, at.y, at.z));
@@ -818,7 +818,9 @@ export class Player {
       this.model?.position.set(0, -drop, 0);
       return;
     }
-    this.rideBones(bodyPose(this.phase, 1.2, 0, at.pace > 0 ? 1 : 0, 0, null).bones as ReturnType<typeof boardPose>);
+    const { bones, drop } = crouched(bodyPose(this.phase, 1.2, 0, at.pace > 0 ? 1 : 0, 0, null), at.stoop ?? 0);
+    this.rideBones(bones as ReturnType<typeof boardPose>);
+    this.model?.position.set(0, -drop, 0);
   }
 
   private rideBones(pose: ReturnType<typeof boardPose>): void {

@@ -44,6 +44,8 @@ export const LINES = {
   busStolen: ['¡Socorro!', '¿Qué hace este loco?', '¡Que nos secuestran!', '¡Que alguien llame a la policía!', '¡Pare, por Dios!', '¡Ha tirado al conductor!', '¡Más despacio, que nos matamos!', '¡No nos haga nada!', '¡Yo solo iba a la compra!'],
   busShut: ['¡Abra la puerta!', '¡Déjeme bajar!', '¡Quiero bajarme aquí!', '¡La puerta, por favor!'],
   busCrash: ['¡Que nos mata!', '¡Aaah!', '¡Mire por dónde va!', '¡Ay, mi cabeza!'],
+  seized: ['¡No, por favor!', '¿Qué quiere de mí?', '¡Voy, voy, no dispare!', '¡Haré lo que me diga!'],
+  freed: ['¡Me ha secuestrado!', '¡Policía, policía!', '¡Ayuda, que me llevaba!', 'Gracias… ¡gracias a Dios!'],
   busOut: ['¡Corred, corred!', '¡Fuera, fuera!', '¡Ayuda!', '¡Han robado el autobús!'],
   busEnds: ['Fin del servicio. Bajen todos, por favor.', 'Son las once, señores: última parada.'],
   noIdea: ['Pues no sabría decirle.', 'No soy de aquí.'],

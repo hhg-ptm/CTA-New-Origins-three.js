@@ -274,6 +274,32 @@ export class Vehicle {
     this.doors?.swing(right, seconds);
   }
 
+  /** Abre los portones de la caja durante esos segundos. */
+  openBack(seconds: number): void {
+    this.doors?.swingBack(seconds);
+  }
+
+  /** Deja ver la caja desde arriba. */
+  showHold(on: boolean): void {
+    this.doors?.bare(on);
+  }
+
+  /** ¿Está ese punto delante de los portones? */
+  atBack(x: number, z: number): boolean {
+    const { hold } = this.model;
+    if (!hold) return false;
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    const [dx, dz] = [x - this.x, z - this.z];
+    const along = dx * sin + dz * cos;
+    return along < hold.rear + 0.1 && along > hold.rear - 1.5 && Math.abs(dx * cos - dz * sin) < 1;
+  }
+
+  /** Suelo a `far` metros por detrás de los portones. */
+  behind(far: number): { x: number; z: number } {
+    const at = (this.model.hold?.rear ?? -this.bulk.nose) - far;
+    return { x: this.x + Math.sin(this.heading) * at, z: this.z + Math.cos(this.heading) * at };
+  }
+
   /** Lado de un punto junto al coche: puerta izquierda, derecha o ninguna (delante o detrás). */
   sideOf(x: number, z: number): 'left' | 'right' | null {
     const across = (x - this.x) * Math.cos(this.heading) - (z - this.z) * Math.sin(this.heading);
