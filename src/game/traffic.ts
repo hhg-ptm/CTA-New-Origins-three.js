@@ -668,7 +668,7 @@ export class Traffic {
     t.left = 0;
     t.upset = false;
     car.hazard = false;
-    Object.assign(driver, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, ...(t.unit ? {} : { resident: true }), say: undefined, look: undefined });
+    Object.assign(driver, { x: door.x, z: door.z, y: from(car.y, () => this.world.groundAt(door.x, door.z)), seat: undefined, ...(t.unit ? {} : { resident: true }), say: undefined, look: undefined });
     driver.waypoints = [door];
     // En moto, además, se quita el casco y lo deja en el asiento; huyendo, se va con él.
     Object.assign(driver, { leaving: BOARD_S * (1 + PUSH) + (t.panic > 0 ? 0 : car.model.bike ? DON_S : 0), from: { car, mate: false } });
@@ -684,7 +684,7 @@ export class Traffic {
     const door = mate ? car.doorway(this.around(car), true) : null;
     if (!mate || !door) return null;
     t.mate = null;
-    Object.assign(mate, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, mate: undefined, waypoints: [door] });
+    Object.assign(mate, { x: door.x, z: door.z, y: from(car.y, () => this.world.groundAt(door.x, door.z)), seat: undefined, mate: undefined, waypoints: [door] });
     Object.assign(mate, { leaving: BOARD_S * (1 + PUSH), from: { car, mate: true } });
     this.exits.push({ t, a: mate, right: true });
     const side = car.sideOf(door.x, door.z);

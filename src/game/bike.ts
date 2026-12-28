@@ -214,18 +214,18 @@ export class Bike extends Vehicle {
     return super.canEnter(x, z) && Math.hypot(this.x - x, this.z - z) <= 3.2;
   }
 
-  override doorway(world: CollisionWorld, right = false): { x: number; z: number } | null {
+  protected override waysOut(right: boolean): { x: number; z: number }[] {
     const s = right ? -1 : 1;
     const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
     if (this.fallen) {
       // Tirada, se levanta desde el lado del manillar.
       const far = LONG + 0.32;
       const spots = [[this.fallen * far, 0], [this.fallen * far, -0.5], [this.fallen * far, 0.5], [-this.fallen * (HEEL + 0.34), 0], [0, -this.bulk.nose - 0.4]] as const;
-      return spots.map(([side, along]) => ({ x: this.x + cos * side + sin * along, z: this.z - sin * side + cos * along })).find((p) => !world.collide(p.x, p.z, 0.24, 0)) ?? null;
+      return spots.map(([side, along]) => ({ x: this.x + cos * side + sin * along, z: this.z - sin * side + cos * along }));
     }
     const out = this.bulk.half + 0.32;
     const spots = [[s * out, -0.2], [-s * out, -0.2], [s * out, -0.8], [-s * out, -0.8], [0, -this.bulk.nose - 0.5], [0, this.bulk.nose + 0.5]] as const;
-    return spots.map(([side, along]) => ({ x: this.x + cos * side + sin * along, z: this.z - sin * side + cos * along })).find((p) => !world.collide(p.x, p.z, 0.24, 0)) ?? null;
+    return spots.map(([side, along]) => ({ x: this.x + cos * side + sin * along, z: this.z - sin * side + cos * along }));
   }
 
   override update<T extends { x: number; z: number; active: boolean; alive?: boolean; down?: number }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[] = []): Struck<T>[] {

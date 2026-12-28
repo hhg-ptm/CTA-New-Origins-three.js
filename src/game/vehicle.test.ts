@@ -328,6 +328,47 @@ describe('Vehicle', () => {
     expect(charge(4.98, { y: 0 })).toBe(0);
   });
 
+  it('por una cuesta y deprisa, las ruedas van en el suelo', () => {
+    for (const way of [1, -1]) {
+      const slope: CollisionWorld = { ...wallAt(-1e6), collide: () => false, groundAt: (_x, z) => z * 0.12 * way };
+      const car = new Vehicle({ x: 0, z: 0, heading: 0 }, 'hypercar');
+      car.speed = 40;
+      for (let i = 0; i < 90; i += 1) car.update(1 / 60, { throttle: 1, steer: 0, brake: false }, slope);
+      expect(Math.abs(car.y - car.z * 0.12 * way)).toBeLessThan(0.02);
+    }
+  });
+
+  it('roza igual una pared en diagonal que una recta, y de lleno se para', () => {
+    for (const tilt of [0, 0.4, 0.79, 1.2]) {
+      const [nx, nz] = [Math.sin(tilt), Math.cos(tilt)];
+      const wall: CollisionWorld = { ...wallAt(-1e6), collide: (x, z, r) => x * nx + z * nz > -r };
+      const go = (angle: number): { along: number; speed: number } => {
+        // Hacia la pared con ese ángulo entre la marcha y ella.
+        const heading = Math.atan2(nz * Math.cos(angle) + nx * Math.sin(angle), -nx * Math.cos(angle) + nz * Math.sin(angle));
+        const car = new Vehicle({ x: -nx * 2.6, z: -nz * 2.6, heading });
+        const [x, z] = [car.x, car.z];
+        car.speed = 9;
+        for (let i = 0; i < 60; i += 1) car.update(1 / 60, { throttle: 0.5, steer: 0, brake: false }, wall);
+        return { along: (car.x - x) * nz - (car.z - z) * nx, speed: car.speed };
+      };
+      expect(go(0.25).along).toBeGreaterThan(6);
+      expect(go(1.4).speed).toBeLessThan(1);
+    }
+  });
+
+  it('con dos ruedas colgando de un muro no se hunde ni vuelca', () => {
+    const edge: CollisionWorld = { ...wallAt(-1e6), collide: () => false, groundAt: (x) => (x > 0.6 ? -4 : 0) };
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    for (let i = 0; i < 60; i += 1) car.settle(edge, 1 / 60);
+    expect([car.y, car.root.rotation.z].map((v) => Math.abs(v))).toEqual([0, 0]);
+  });
+
+  it('no se baja por un muro abajo si puede salir por el otro lado', () => {
+    const ledge: CollisionWorld = { ...wallAt(-1e6), collide: () => false, groundAt: (x) => (x > 1.1 ? -3 : 0) };
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    expect(car.doorway(ledge)!.x).toBeLessThan(0);
+  });
+
   it('en diagonal y con los costados tapados, se sale por delante o por detrás', () => {
     const car = new Vehicle({ x: 0, z: 0, heading: Math.PI / 4 });
     car.enter(0, 0);

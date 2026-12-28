@@ -323,6 +323,27 @@ Todo corregido; capturas en `docs/evidence/reporte-28-dic/`.
 - Una posición imposible del jugador o de su coche se corrige sola.
 - Unos 4.000 pasos pulsando teclas al azar en ocho sitios, con y sin tráfico: ningún error.
 
+## Movilidad, 28 de diciembre
+
+Revisado con recorridos al azar a pie y en vehículo, primero por toda la ciudad y luego por 56 sitios con los edificios cargados.
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| Empujando en oblicuo (a 30° de ir de frente) contra una pared en diagonal, el jugador se quedaba clavado | 62 de 68 paredes | 1 de 126, y avanza el 91 % de lo que debe |
+| El coche que rozaba una pared en diagonal se frenaba de más o en seco | a 25° de la pared avanzaba el 65–77 % y daba golpes de 5,8 m/s | 82–87 % y 2,6 m/s |
+| Coches y motos se hundían al subir cuestas deprisa y flotaban al bajarlas | 20–30 cm | 0 |
+| Un coche con una rueda colgando de un muro se hundía | 1 m | 0 |
+| El jugador se frenaba en seco al borde de escalones de medio metro | varios sitios del casco viejo | se deja caer, o resbala por el borde si es alto |
+| Al subir a un canto en pleno salto o correr cuesta arriba, el cuerpo daba un brinco | 10 veces en 1.589 paseos por la ciudad | 4 en 1.573 |
+| Quien caía entre un pilar y un muro no podía salir hasta segundo y medio después | 1 sitio | sale al empujar |
+| Al subir a un coche podía elegir una puerta al otro lado de un muro y caminar hacia ella sin llegar | — | elige otra; si no hay, lo dice |
+| Bajar del coche por el lado de un muro, con caída al otro lado | 5 de 1.500 | elige el lado llano |
+| Al caerse de la moto bajo un puente se aparecía encima | visto en el código, sin repetir en el juego | corregido |
+
+Sin fallos: 1.216 caídas junto a paredes, 23 escaleras de edificio, levantar la moto, entrar y salir de la caja de la furgoneta, volar y aterrizar, y subir y bajar del autobús.
+
+Queda: al saltar entre objetos bajos, alguna vez el cuerpo sube 25–35 cm en un solo fotograma (12 en 2.064 paseos).
+
 ## Abiertos
 
 | Fallo o límite | Importancia |

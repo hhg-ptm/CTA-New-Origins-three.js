@@ -216,3 +216,49 @@ describe('Agacharse', () => {
     expect(player.crouching).toBe(false);
   });
 });
+
+describe('Moverse por la calle', () => {
+  const flat: CollisionWorld = { collide: () => false, groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0 };
+  const go = (where: CollisionWorld, x: number, z: number, frames: number, run = true): Player => {
+    const player = new Player();
+    player.reset(0, 0, where.groundAt(0, 0));
+    for (let i = 0; i < frames; i += 1) player.update(1 / 60, { x, z, run }, { forward: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0) }, where);
+    return player;
+  };
+
+  it('resbala por una pared esté orientada como esté', () => {
+    for (const tilt of [0, 0.3, 0.79, 1.3, 2.4]) {
+      const [nx, nz] = [Math.sin(tilt), Math.cos(tilt)];
+      const wall: CollisionWorld = { ...flat, collide: (x, z, r) => x * nx + z * nz > 0.6 - r };
+      // A 30 grados de ir de frente contra ella.
+      const player = go(wall, nx * 0.87 + nz * 0.5, nz * 0.87 - nx * 0.5, 60);
+      const along = player.position.x * nz - player.position.z * nx;
+      expect(along).toBeGreaterThan(PLAYER.run * 0.5 * 0.75);
+      // Y de frente no se escurre.
+      const still = go(wall, nx, nz, 60);
+      expect(Math.abs(still.position.x * nz - still.position.z * nx)).toBeLessThan(0.05);
+    }
+  });
+
+  it('si se queda metido entre dos cosas, sale por donde haya hueco', () => {
+    // Un bloque de metro y medio, con él en el centro.
+    const block: CollisionWorld = { ...flat, collide: (x, z, r) => Math.abs(x) < 0.5 + r && Math.abs(z) < 2 };
+    const player = go(block, 0, 1, 5);
+    expect(block.collide(player.position.x, player.position.z, PLAYER.radius, 0)).toBe(false);
+  });
+
+  it('corriendo por una cuesta no se hunde ni flota', () => {
+    for (const way of [0.6, -0.6]) {
+      const player = go({ ...flat, groundAt: (_x, z) => z * way }, 0, 1, 60);
+      expect(player.position.z).toBeGreaterThan(3);
+      expect(Math.abs(player.position.y - player.position.z * way)).toBeLessThan(0.02);
+    }
+  });
+
+  it('se deja caer por un escalón de medio metro largo, pero no por un muro', () => {
+    const ledge = (deep: number): CollisionWorld => ({ ...flat, groundAt: (_x, z) => (z > 1 ? -deep : 0) });
+    const down = go(ledge(0.8), 0, 1, 90);
+    expect([down.position.y, down.jumpHeightNow]).toEqual([-0.8, 0]);
+    expect(go(ledge(2), 0, 1, 90).position.z).toBeLessThanOrEqual(1);
+  });
+});

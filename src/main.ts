@@ -1653,7 +1653,7 @@ function spill(bike: Bike, dx: number, dz: number, speed: number): void {
     bike.occupied = false;
     const at = bike.doorway(footWorld) ?? bike;
     const helmeted = player.helmeted;
-    player.reset(at.x, at.z, world.groundAt(at.x, at.z));
+    player.reset(at.x, at.z, from(bike.y, () => world.groundAt(at.x, at.z)));
     if (helmeted) player.helm(true);
     hurtPlayer(harm, dx, dz);
     player.knock(dx, dz, Math.min(7, speed * 0.7));
@@ -3915,6 +3915,9 @@ interface Ride {
   dx: number;
   dz: number;
   side: 'left' | 'right' | null;
+  /** Dónde estaba el coche al elegir la puerta. */
+  cx: number;
+  cz: number;
   walker: Walker;
   /** Si va a los portones y no a una puerta, qué hacer con ellos abiertos. */
   then?: () => void;
@@ -3923,6 +3926,9 @@ interface Ride {
 }
 let ride: Ride | null = null;
 const HANDLE_S = 0.32;
+/** Rodeo más largo que se da por una puerta, y el tiempo que se le concede. */
+const DETOUR_M = 14;
+const WALK_UP_S = 7;
 /** Al cerrar desde fuera, cuándo suelta la puerta. */
 const SHUT_PUSH_S = 0.2;
 const northward = { forward: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0) };
@@ -3933,7 +3939,7 @@ function rideFrom(car: Vehicle, spot: { x: number; z: number }, stage: Ride['sta
   const len = Math.hypot(car.x - spot.x, car.z - spot.z) || 1;
   // En el garaje o bajo un puente, el suelo es el del coche y no el de encima.
   const at = new THREE.Vector3(spot.x, from(car.y, () => world.groundAt(spot.x, spot.z)), spot.z);
-  return { car, stage, t: 0, at, dx: (car.x - spot.x) / len, dz: (car.z - spot.z) / len, side, walker: new Walker() };
+  return { car, stage, t: 0, at, dx: (car.x - spot.x) / len, dz: (car.z - spot.z) / len, side, cx: car.x, cz: car.z, walker: new Walker() };
 }
 
 function cancelRide(): void {
@@ -4159,14 +4165,17 @@ function updateRide(dt: number): void {
     const away = Math.hypot(at.x - player.position.x, at.z - player.position.z);
     if (Math.abs(car.speed) < 0.1) {
       // El coche aún rodaba al ir a por él: la puerta ya no está donde estaba.
-      const door = ride.then ? null : car.doorway(traffic.around(car));
+      const checks = Math.hypot(car.x - ride.cx, car.z - ride.cz) > 0.05 || Math.floor(ride.t * 2) !== Math.floor((ride.t - dt) * 2);
+      const door = ride.then || !checks ? null : car.doorway(traffic.around(car), false, handy);
       if (door && Math.hypot(door.x - at.x, door.z - at.z) > 0.25) Object.assign(ride, { ...rideFrom(car, door, 'walk'), t: ride.t, walker: ride.walker });
     }
-    if (moving() || (ride.t > 5 && away > 0.9)) {
+    const late = ride.t > WALK_UP_S;
+    if (moving() || (late && away > 0.9)) {
+      if (late && !moving()) notify('Desde aquí no se llega a la puerta.', 2000);
       cancelRide();
       return;
     }
-    if (away < 0.3 || (away < 0.9 && (ride.t > 5 || ride.walker.lost))) {
+    if (away < 0.3 || (away < 0.9 && (late || ride.walker.lost))) {
       if (Math.abs(car.speed) > 0.1) {
         player.update(dt, { x: 0, z: 0, run: false }, northward, strollWorld);
         return;
@@ -4576,11 +4585,23 @@ function toggleVehicle(): void {
   if (car) boardCar(car);
 }
 
+/** ¿Se llega andando hasta ahí sin dar un rodeo largo? */
+function handy(to: { x: number; z: number }): boolean {
+  const { x, z } = player.position;
+  if (Math.hypot(to.x - x, to.z - z) < 1.2 || paths.straight(player.position, to)) return true;
+  let [far, last] = [0, { x, z }];
+  for (const p of paths.find(player.position, to) ?? [{ x: Infinity, z: 0 }]) {
+    far += Math.hypot(p.x - last.x, p.z - last.z);
+    last = p;
+  }
+  return far < DETOUR_M;
+}
+
 /** Va hasta la puerta de un coche y se sube. */
 function boardCar(car: Vehicle): void {
   player.crouching = false;
   if (crowd.held) crowd.letGo();
-  const door = car.doorway(traffic.around(car));
+  const door = car.doorway(traffic.around(car), false, handy);
   if (!door || (car.doored && !car.sideOf(door.x, door.z))) {
     notify(car.model.bike ? 'No hay sitio para subirse.' : 'No hay sitio para abrir la puerta.', 2000);
     return;

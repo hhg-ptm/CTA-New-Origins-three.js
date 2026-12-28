@@ -185,9 +185,9 @@ export class Bus extends Vehicle {
     return !this.occupied && this.entryGap(x, z) < 3;
   }
 
-  override doorway(world: CollisionWorld): Vec2 | null {
+  protected override waysOut(): Vec2[] {
     const spots = [[STREET_X, BUS_DOORS.front], [STREET_X - 0.3, BUS_DOORS.front - 0.7], [STREET_X, BUS_DOORS.middle], [-STREET_X, BUS_DOORS.front], [0, 6.7], [0, -6.7]] as const;
-    return spots.map(([x, z]) => this.toWorld({ x, z })).find((p) => !world.collide(p.x, p.z, 0.24, 0)) ?? null;
+    return spots.map(([x, z]) => this.toWorld({ x, z }));
   }
 
   override openDoor(_right: boolean, seconds: number): void {
