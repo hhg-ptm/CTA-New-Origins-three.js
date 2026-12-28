@@ -362,3 +362,16 @@ describe('daño a NPCs y delitos de armas', () => {
     expect(crime.records.map((r) => r.kind)).toEqual(['gunfire', 'illegal_weapon']);
   });
 });
+
+describe('Quien está agachado', () => {
+  it('no recibe la bala que pasa por donde tendría la cabeza de pie', () => {
+    const agent = { id: 1, active: true, alive: true, floor: 0, x: 0, y: 0, z: 8, down: 0 } as unknown as ReturnType<NpcManager['spawn']>;
+    const shoot = (y: number, tall: number) => resolveShot({
+      ox: 0, oz: 0, dirX: 0, dirZ: 1, spreadRad: 0, pellets: 1, range: 20, damage: 10, floor: 0, exact: true, height: () => y, tall: () => tall,
+      world: { collide: () => false, paneAt: () => false }, agents: [agent],
+    }).pellets[0]!;
+    expect(shoot(1.6, 1.78).part).toBe('head');
+    expect(shoot(1.6, 1.1).hitAgent).toBeNull();
+    expect(shoot(1.0, 1.1).part).toBe('head');
+  });
+});

@@ -84,6 +84,8 @@ export class ParkedCars {
   private readonly cells = new Map<string, ParkedCar[]>();
   private readonly rows = new Map<CarKind, THREE.InstancedMesh>();
   private readonly shown = new Map<number, ParkedCar>();
+  /** Los que no se dibujan porque tienen un coche de verdad encima: tampoco estorban. */
+  private readonly hidden = new Map<number, ParkedCar>();
   /** Plazas que ocupa un coche de verdad, o que alguien vació. */
   private readonly gone = new Set<number>();
   private readonly material: THREE.MeshStandardMaterial;
@@ -175,7 +177,7 @@ export class ParkedCars {
       const [ex, ez] = [(i + a) * CELL, (j + b) * CELL];
       if (x < ex - 3 - radius || x > ex + CELL + 3 + radius || z < ez - 3 - radius || z > ez + CELL + 3 + radius) continue;
       for (const car of this.cells.get(`${i + a},${j + b}`) ?? []) {
-        if (this.gone.has(car.index)) continue;
+        if (this.gone.has(car.index) || this.hidden.has(car.index)) continue;
         const [dx, dz] = [x - car.x, z - car.z];
         if (Math.abs(dx) > 4 || Math.abs(dz) > 4) continue;
         const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
@@ -226,11 +228,17 @@ export class ParkedCars {
 
   /** Rehace las filas si el jugador se ha movido, y dice si lo ha hecho. `busy` dice si en la plaza hay ya un coche. */
   update(x: number, z: number, busy: (car: ParkedCar) => boolean): boolean {
-    if (this.rows.size === 0 || (!this.stale && Math.hypot(x - this.at.x, z - this.at.z) < 6)) return false;
+    // En cuanto se va el coche que tapaba a uno, ese vuelve a verse.
+    const freed = [...this.hidden.values()].some((car) => !busy(car));
+    if (!this.stale && !freed && Math.hypot(x - this.at.x, z - this.at.z) < 6) return false;
     this.stale = false;
     this.at = { x, z };
     this.shown.clear();
-    const list = [...this.near(x, z, REACH)].filter((car) => !busy(car)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, MOST);
+    this.hidden.clear();
+    const list = [...this.near(x, z, REACH)].filter((car) => {
+      if (busy(car)) this.hidden.set(car.index, car);
+      return !this.hidden.has(car.index);
+    }).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, MOST);
     const count = new Map<CarKind, number>();
     const color = new THREE.Color();
     for (const car of list) {
@@ -250,8 +258,8 @@ export class ParkedCars {
     }
     let far = 0;
     for (const car of this.near(x, z, VISTA)) {
-      // Al alcance de la mano ya son los de verdad o están cogidos; los del sótano no se ven desde la calle.
-      if (far >= CROWD || this.shown.has(car.index) || Math.hypot(car.x - x, car.z - z) < REACH) continue;
+      // Al que le falta el modelo, o no cabe entre los detallados, se le ve como bulto: nunca se choca con nada invisible.
+      if (far >= CROWD || this.shown.has(car.index) || this.hidden.has(car.index)) continue;
       this.distant.setMatrixAt(far, this.pose(car, false));
       this.distant.setColorAt(far, color.set(car.paint));
       far += 1;

@@ -434,7 +434,9 @@ export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistr
 
 export interface ShotOptions {
   /** A quién se señala y en qué parte; a los demás se les da en el pecho. */
-  aimed?: { agent: NpcAgent; part: BodyPart } | undefined;
+  aimed?: { agent: NpcAgent; part: BodyPart; x?: number; z?: number } | undefined;
+  /** Lo alto que está cada uno en su postura; sin ella, de pie. */
+  tall?: (agent: NpcAgent) => number;
   ox: number;
   oz: number;
   dirX: number;
@@ -582,10 +584,11 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
     let bestT = wallDist;
     for (const agent of options.agents) {
       if (!agent.active || !agent.alive || agent.floor !== options.floor) continue;
-      const t = rayCircleT(options.ox, options.oz, dx, dz, agent.x, agent.z, targetRadius);
+      const aimed = options.aimed?.agent === agent ? options.aimed : null;
+      const t = rayCircleT(options.ox, options.oz, dx, dz, aimed?.x ?? agent.x, aimed?.z ?? agent.z, targetRadius);
       // A quien queda muy por encima o muy por debajo de la línea no le da.
       const over = options.height && t !== null ? options.height(t) - agent.y : 1;
-      if (t !== null && t < bestT && over > (options.exact ? -0.15 : -0.8) && over < (options.exact ? 1.95 : 2.6)) {
+      if (t !== null && t < bestT && over > (options.exact ? -0.15 : -0.8) && over < (!options.exact ? 2.6 : options.tall && !aimed ? options.tall(agent) + 0.05 : 1.95)) {
         bestT = t;
         hitAgent = agent;
       }
@@ -594,11 +597,11 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
     let part: BodyPart = 'torso';
     if (hitAgent && options.aimed?.agent === hitAgent) {
       // Un tiro desviado a la altura de la cabeza da en el hombro.
-      const off = Math.abs((hitAgent.x - options.ox) * dz - (hitAgent.z - options.oz) * dx);
+      const off = Math.abs(((options.aimed.x ?? hitAgent.x) - options.ox) * dz - ((options.aimed.z ?? hitAgent.z) - options.oz) * dx);
       part = options.aimed.part === 'head' && off > HEAD_R ? 'torso' : options.aimed.part;
     } else if (hitAgent && options.exact && options.height && !hitAgent.seat && hitAgent.down <= 0 && hitAgent.base !== 'sit') {
       // La bala que se escapa hacia otro cuenta por la altura a la que le llega.
-      part = partAt((options.height(bestT) - hitAgent.y) / 1.78);
+      part = partAt((options.height(bestT) - hitAgent.y) / (options.tall?.(hitAgent) ?? 1.78));
       if (part === 'head' && Math.abs((hitAgent.x - options.ox) * dz - (hitAgent.z - options.oz) * dx) > HEAD_R) part = 'torso';
     }
     pellets.push({

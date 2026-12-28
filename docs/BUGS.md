@@ -344,6 +344,19 @@ Sin fallos: 1.216 caídas junto a paredes, 23 escaleras de edificio, levantar la
 
 Queda: al saltar entre objetos bajos, alguna vez el cuerpo sube 25–35 cm en un solo fotograma (12 en 2.064 paseos).
 
+## Choques, saltos y puntería, 28 de diciembre
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| Al apuntar a alguien agachado, la cabeza se buscaba a la altura de una persona de pie | fallaba de rodillas, en cuclillas o encogido | se usa la cabeza que se ve; comprobado en siete posturas |
+| Un coche ardía con unos cuatro golpes, fueran como fueran | a partir de 34 km/h, todos dañaban igual | a 50 km/h pierde un 10 %; a 120 km/h, un 65 % |
+| Quien conducía no notaba los choques | — | daño desde 32 km/h y sale despedido desde 83 km/h |
+| Los coches seguían pegados al suelo al pasar un cambio de rasante | — | despegan, caen y se hunde la suspensión |
+| Coches invisibles con los que se chocaba | el tráfico sacaba coches sin su modelo descargado; los aparcados tapados por otro no se dibujaban pero estorbaban | ninguno en 94 comprobaciones por la ciudad |
+| Quien moría de un golpe no salía lanzado | caía en el sitio | sale despedido |
+
+Los coches invisibles no se llegaron a repetir antes del arreglo: las dos causas se encontraron leyendo el código.
+
 ## Abiertos
 
 | Fallo o límite | Importancia |

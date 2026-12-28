@@ -517,9 +517,11 @@ export class Player {
 
   /** Un coche lo tira al suelo; se levanta solo. */
   knock(dx: number, dz: number, speed: number): void {
-    if (this.falling) return;
-    this.die(dx, dz);
-    this.falling!.slide = { vx: dx * speed, vz: dz * speed, rest: 1 };
+    // El golpe que lo mata también lo lanza, pero de ese no se levanta.
+    const dead = this.falling !== null;
+    if (this.falling && this.falling.t > 0) return;
+    if (!dead) this.die(dx, dz);
+    this.falling!.slide = { vx: dx * speed, vz: dz * speed, rest: dead ? Infinity : 1 };
   }
 
   /** Metros que baja el pecho por ir agachado. */

@@ -47,6 +47,14 @@ const AHEAD_M = 0.3;
 const STEEPEST = 1.2;
 /** Desnivel al que uno se puede bajar del coche. */
 const FOOT_DROP_M = 0.8;
+const GRAVITY = 9.81;
+/** A partir de esta velocidad despega en un cambio de rasante y se lanza por un desnivel de hasta estos metros. */
+const LEAP_MS = 6;
+const LEAP_DROP_M = 2.3;
+/** Lo más deprisa que sale hacia arriba: un talud casi vertical lo frena, no lo catapulta. */
+const LEAP_RISE_MS = 5.5;
+/** Con las ruedas a más de esto del suelo, ni acelera ni gira. */
+const LOOSE_M = 0.06;
 /** Por fuerte que sea el atropello, no manda a nadie más allá. */
 const THROW_MS = 13;
 
@@ -535,7 +543,7 @@ export class Vehicle {
 
   /** Como nuevo y en su sitio. */
   renew(at: { x: number; z: number; heading: number }): void {
-    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, alarm: 0, beacons: false, boarding: false });
+    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, alarm: 0, beacons: false, boarding: false, flying: false, aloft: 0, rise: 0, landed: 0 });
     this.doors?.shut();
     this.flat.fill(false);
   }
@@ -630,10 +638,11 @@ export class Vehicle {
     for (const offset of this.bulk.spine) {
       const cx = x + sin * offset;
       const cz = z + cos * offset;
-      if (world.collide(cx, cz, this.bulk.half, 0)) return true;
+      if (world.collide(cx, cz, this.bulk.half, 0, this.aloft > LOOSE_M ? this.y : undefined)) return true;
       // Un corte del terreno (bordillo alto, muro) también para el coche.
       const before = world.groundAt(this.x + Math.sin(this.heading) * offset, this.z + Math.cos(this.heading) * offset);
-      if (Math.abs(world.groundAt(cx, cz) - before) > MAX_STEP) return true;
+      const step = world.groundAt(cx, cz) - before;
+      if (this.aloft > LOOSE_M ? step > MAX_STEP && before + step > this.y + MAX_STEP : step > MAX_STEP || -step > (this.occupied && Math.abs(this.speed) > LEAP_MS ? LEAP_DROP_M : MAX_STEP)) return true;
     }
     return false;
   }
@@ -761,6 +770,8 @@ export class Vehicle {
       this.speed = 0;
     }
     const before = this.speed;
+    // Por el aire sigue como iba: ni motor, ni frenos, ni volante.
+    const loose = this.aloft > LOOSE_M;
     this.crash = 0;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
     const flats = this.flat.filter(Boolean).length;
@@ -786,6 +797,8 @@ export class Vehicle {
     if (steps) this.speed = toward(this.speed, clamp(this.speed, -maxSpeed, maxSpeed), 14 * stepDt);
     if (Math.abs(this.speed) < (Math.abs(grade) > 0.03 ? 0.4 : 0.05) && input.throttle === 0) this.speed = 0;
 
+    if (loose) this.speed = before;
+
     // El volante tarda en girar y vuelve solo; a más velocidad, menos ángulo.
     // Una rueda delantera pinchada tira hacia su lado.
     const pull = ((this.flat[0] ? 1 : 0) - (this.flat[1] ? 1 : 0)) * 0.07;
@@ -796,7 +809,7 @@ export class Vehicle {
 
     // Modelo de bicicleta: el eje trasero sigue al coche y el morro va donde
     // apuntan las ruedas delanteras. Parado no gira.
-    const turn = (this.speed * Math.tan(this.steerAngle)) / base;
+    const turn = loose ? 0 : (this.speed * Math.tan(this.steerAngle)) / base;
     const strides = Math.max(1, Math.ceil((Math.abs(this.speed) * stepDt) / STRIDE_M));
     for (let i = 0; i < strides && this.crash === 0; i += 1) this.move(turn, stepDt / strides, world);
     // Al chocar se queda parado en ese mismo instante: el golpe es el que traía.
@@ -805,8 +818,8 @@ export class Vehicle {
     // Chirrían al frenar fuerte o al apurar la curva.
     const lock = braking && Math.abs(before) > 2.5 ? Math.min(1, Math.abs(before) / 7) : 0;
     const corner = clamp((Math.abs(turn * this.speed) / (GRIP * this.grip) - 0.78) / 0.3, 0, 1) * 0.7;
-    this.slip = Math.max(lock, corner);
-    this.settle(world, stepDt);
+    this.slip = loose ? 0 : Math.max(lock, corner);
+    from(this.y, () => this.bear(world, stepDt, true));
     this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
     return struck;
   }
@@ -824,7 +837,7 @@ export class Vehicle {
     if (Math.abs(speed) < 0.05 && !bumped) return struck;
     for (const who of pedestrians) {
       // A los que ya están en el suelo no se les vuelve a dar.
-      if (!who.active || who.alive === false || (who.down ?? 0) > 0 || (who.y !== undefined && Math.abs(who.y - this.y) > STOREY_M)) continue;
+      if (!who.active || who.alive === false || (who.down ?? 0) > 0 || (who.y !== undefined && (Math.abs(who.y - this.y) > STOREY_M || (this.aloft > 0.5 && this.y - who.y > 1.5)))) continue;
       const dx = who.x - this.x;
       const dz = who.z - this.z;
       const side = cos * dx - sin * dz;
@@ -872,13 +885,17 @@ export class Vehicle {
     const t = 1 - Math.exp(-7 * dt);
     this.leanPitch += (clamp(-accel * 0.006, -0.045, 0.045) - this.leanPitch) * t;
     this.leanRoll += (clamp(lateral * 0.009, -0.05, 0.05) - this.leanRoll) * t;
+    // Muelle y amortiguador: al caer se hunde y vuelve.
+    const h = Math.min(dt, 0.02);
+    this.squashV += (-150 * this.squash - 13 * this.squashV) * h;
+    this.squash = clamp(this.squash + this.squashV * h, -0.13, 0.06);
     // Traqueteo de los peldaños, según lo recorrido.
     const shake = steps ? Math.min(1, Math.abs(this.speed)) : 0;
     const roll = this.wheels[0]?.rotation.x ?? 0;
     // La rueda pinchada da golpes contra el suelo.
     const thump = this.flat.some(Boolean) ? Math.abs(Math.sin(roll)) * 0.012 * Math.min(1, Math.abs(this.speed)) : 0;
     this.body.rotation.set(this.leanPitch + this.sag.pitch + Math.sin(roll * 6.5) * 0.008 * shake, 0, this.leanRoll + this.sag.roll);
-    this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake + thump - this.sag.drop;
+    this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake + thump - this.sag.drop + this.squash;
   }
 
   /** Dos destellos en un lado y dos en el otro. */
@@ -897,12 +914,14 @@ export class Vehicle {
   private slump(dt: number): void {
     const t = 1 - Math.exp(-5 * dt);
     const down = this.flat.map((flat) => (flat ? FLAT_M : 0)) as [number, number, number, number];
+    /** En el aire las ruedas cuelgan. */
+    const hang = Math.min(0.07, this.aloft);
     const [fl, fr, rl, rr] = down;
     this.sag.pitch += ((fl + fr - rl - rr) / 2 / WHEELBASE - this.sag.pitch) * t;
     this.sag.roll += ((fr + rr - fl - rl) / 2 / 1.47 - this.sag.roll) * t;
     this.sag.drop += ((fl + fr + rl + rr) / 4 - this.sag.drop) * t;
     this.wheels.forEach((wheel, i) => {
-      wheel.position.y += ((wheel.userData.height as number) - down[this.wheels.length === 2 ? i * 2 : i]! - wheel.position.y) * t;
+      wheel.position.y += ((wheel.userData.height as number) - down[this.wheels.length === 2 ? i * 2 : i]! - hang - wheel.position.y) * t;
     });
   }
 
@@ -934,10 +953,49 @@ export class Vehicle {
     from(this.y, () => this.bear(world, dt));
   }
 
+  /** Metros por segundo hacia arriba, y si va por el aire. */
+  private rise = 0;
+  private flying = false;
+  /** Metros que le faltan a las ruedas para tocar el suelo. */
+  aloft = 0;
+  /** Con qué fuerza ha caído en este fotograma, en m/s; 0 si no ha caído. */
+  landed = 0;
+  /** Lo que se comprime la suspensión al caer, y a qué velocidad. */
+  private squash = 0;
+  private squashV = 0;
+
+  /** Deja de tocar el suelo si este se va más deprisa de lo que él cae. Dice si va por el aire. */
+  private soar(rest: number, dt: number): boolean {
+    if (!this.flying && Math.abs(this.speed) < LEAP_MS) return false;
+    const rise = (this.flying ? this.rise : Math.min(LEAP_RISE_MS, this.speed * Math.sin(this.pitch))) - GRAVITY * dt;
+    const y = this.y + rise * dt;
+    if (y <= rest + (this.flying ? 0 : 0.012)) {
+      if (this.flying) {
+        // Cuenta lo que baja más deprisa que el propio suelo.
+        const slope = clamp((rest - this.trod.y) / Math.max(dt, 1e-3), -20, Math.abs(this.speed) * 0.25);
+        this.landed = Math.max(0, slope - rise);
+        this.squashV -= Math.min(2.2, this.landed * 0.28);
+        this.y = rest;
+      }
+      this.flying = false;
+      this.aloft = this.rise = 0;
+      return false;
+    }
+    this.flying = true;
+    this.rise = rise;
+    this.y = y;
+    this.aloft = y - rest;
+    // El morro va cayendo hacia donde va el coche.
+    const nose = Math.atan2(rise * Math.sign(this.speed || 1), Math.max(4, Math.abs(this.speed)));
+    this.pitch += (clamp(nose, -0.5, 0.5) - this.pitch) * (1 - Math.exp(-1.6 * dt));
+    this.roll *= Math.exp(-0.8 * dt);
+    return true;
+  }
+
   /** Lo último que han pisado las ruedas. */
   private trod = { x: Infinity, y: 0, z: 0 };
 
-  private bear(world: Pick<CollisionWorld, 'groundAt'>, dt: number): void {
+  private bear(world: Pick<CollisionWorld, 'groundAt'>, dt: number, free = false): void {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const axle = this.bulk.base / 2;
@@ -956,6 +1014,14 @@ export class Vehicle {
     const rest = (front + back + left + right) / 4;
     // La cuesta se sigue al paso y solo se amortigua el bache: si no, deprisa iría hundido al subir y por el aire al bajar.
     const went = Math.hypot(this.x - this.trod.x, this.z - this.trod.z);
+    this.landed = 0;
+    if (!free || went > 3) this.flying = false;
+    else if (this.soar(rest, dt)) {
+      this.trod = { x: this.x, y: rest, z: this.z };
+      this.syncTransform();
+      return;
+    }
+    if (!this.flying) this.aloft = 0;
     if (went < 3 && Math.abs(rest - this.trod.y) <= went * STEEPEST) this.y += rest - this.trod.y;
     this.trod = { x: this.x, y: rest, z: this.z };
     this.y += (rest - this.y) * t;
