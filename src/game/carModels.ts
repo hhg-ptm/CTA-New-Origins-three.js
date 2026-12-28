@@ -19,6 +19,8 @@ export interface CarModel {
   windscreen: readonly [number, number];
   /** Alto de la puerta sobre la carrocería, si no llega al techo. */
   doorTop?: number;
+  /** Puerta de las furgonetas: cintura, canto de delante y del parabrisas a la luna (`belt`, juntas y `quarter`). */
+  doorEdge?: readonly [belt: number, front: number, quarter: number];
   /** Medidas de lo que no es un turismo. */
   bulk?: CarBulk;
   /** `.glb` del que sale, si no se llama como él. */
@@ -64,19 +66,21 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
   'compact-car': { name: 'Almena Jerte', top: 1, pull: 1, tough: 1, wheel: 0.325, lift: 0, cabin: { top: 1.44, back: -1.7, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.16], wing: [1.37, -1.36] },
   hatch: { name: 'Almena Monfragüe', top: 1.2, pull: 1.18, tough: 1.05, wheel: 0.335, lift: 0, cabin: { top: 1.43, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.08], wing: [1.36, -1.36],
     bulk: { nose: 2.2, half: 0.95, base: 2.66, spine: [-1.25, 0, 1.25] } },
-  sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], wing: [0.98, -1.86] },
-  van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.31, lift: 0, cabin: { top: 1.8, back: -1.95, front: 0.7, half: 0.75 }, windscreen: [0.98, 0.36], doorTop: 1.49, hold: { rear: -2.06, back: -1.95, floor: 0.3 } },
+  sedan: { name: 'berlina', top: 1.14, pull: 1.12, tough: 1.05, wheel: 0.325, lift: 0, cabin: { top: 1.42, back: -1.4, front: 0.55, half: 0.67 }, windscreen: [0.98, 0.1], wing: [1.01, -2.06],
+    bulk: { nose: 2.2, half: 0.95, base: 2.6, spine: [-1.25, 0, 1.22] } },
+  van: { name: 'furgoneta', top: 0.88, pull: 0.78, tough: 1.35, wheel: 0.315, lift: 0, cabin: { top: 1.8, back: -2.08, front: 1, half: 0.77 }, windscreen: [1.34, 0.42], doorTop: 1.56, doorEdge: [1, 0.877, 0.46], hold: { rear: -2.12, back: -2.1, floor: 0.3 },
+    bulk: { nose: 2.1, half: 0.95, base: 2.64, spine: [-1.17, 0, 1.12] } },
   // Los humildes de Almena, los que aún se ven aparcados en cualquier barrio.
-  hurdes: { name: 'Almena Hurdes', top: 0.8, pull: 0.72, tough: 0.75, wheel: 0.275, lift: 0, cabin: { top: 1.45, back: -1.55, front: 0.7, half: 0.72 }, windscreen: [0.96, 0.6],
-    bulk: { nose: 1.8, half: 0.9, base: 2.18, spine: [-0.88, 0, 0.88] } },
-  coria: { name: 'Almena Coria', top: 0.94, pull: 0.88, tough: 0.85, wheel: 0.295, lift: 0, cabin: { top: 1.4, back: -1.6, front: 0.65, half: 0.69 }, windscreen: [0.98, 0.34], wing: [1.33, -1.3],
-    bulk: { nose: 1.92, half: 0.93, base: 2.4, spine: [-0.98, 0, 0.98] } },
-  plasencia: { name: 'Almena Plasencia', top: 1.06, pull: 0.98, tough: 0.95, wheel: 0.305, lift: 0, cabin: { top: 1.42, back: -1.35, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.26], wing: [1.02, -1.98],
-    bulk: { nose: 2.12, half: 0.95, base: 2.54, spine: [-1.17, 0, 1.17] } },
-  arroyo: { name: 'Almena Arroyo', top: 0.9, pull: 0.8, tough: 1.3, wheel: 0.305, lift: 0, cabin: { top: 1.86, back: -2.12, front: 0.7, half: 0.74 }, windscreen: [0.98, 0.34], doorTop: 1.49, hold: { rear: -2.24, back: -2.15, floor: 0.3 },
-    bulk: { nose: 2.15, half: 0.95, base: 2.6, spine: [-1.25, 0, 1.12] } },
-  tajo: { name: 'Almena Tajo', top: 0.92, pull: 0.72, tough: 1.8, wheel: 0.345, lift: 0.05, cabin: { top: 2.19, back: -2.64, front: 0.9, half: 0.76 }, windscreen: [1.4, 0.62], doorTop: 1.69, hold: { rear: -2.76, back: -2.68, floor: 0.35 },
-    bulk: { nose: 2.55, half: 0.95, base: 3.12, spine: [-1.8, -0.7, 0.4, 1.38] } },
+  hurdes: { name: 'Almena Hurdes', top: 0.86, pull: 0.8, tough: 0.8, wheel: 0.295, lift: 0, cabin: { top: 1.52, back: -1.55, front: 0.7, half: 0.71 }, windscreen: [1.02, 0.46], wing: [1.46, -1.28],
+    bulk: { nose: 1.8, half: 0.93, base: 2.28, spine: [-0.88, 0, 0.88] } },
+  coria: { name: 'Almena Coria', top: 0.96, pull: 0.92, tough: 0.9, wheel: 0.31, lift: 0, cabin: { top: 1.45, back: -1.62, front: 0.62, half: 0.69 }, windscreen: [0.98, 0.24], wing: [1.39, -1.26],
+    bulk: { nose: 1.95, half: 0.94, base: 2.48, spine: [-1.02, 0, 1.03] } },
+  plasencia: { name: 'Almena Plasencia', top: 1.06, pull: 0.98, tough: 0.95, wheel: 0.32, lift: 0, cabin: { top: 1.44, back: -1.4, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.18], wing: [1.01, -2.02],
+    bulk: { nose: 2.16, half: 0.95, base: 2.56, spine: [-1.22, 0, 1.18] } },
+  arroyo: { name: 'Almena Arroyo', top: 0.9, pull: 0.8, tough: 1.3, wheel: 0.315, lift: 0, cabin: { top: 1.84, back: -2.26, front: 1, half: 0.77 }, windscreen: [1.36, 0.46], doorTop: 1.58, doorEdge: [1.01, 0.917, 0.46], hold: { rear: -2.3, back: -2.28, floor: 0.3 },
+    bulk: { nose: 2.21, half: 0.95, base: 2.72, spine: [-1.33, 0, 1.18] } },
+  tajo: { name: 'Almena Tajo', top: 0.92, pull: 0.72, tough: 1.8, wheel: 0.345, lift: 0.05, cabin: { top: 2.25, back: -2.82, front: 1.1, half: 0.78 }, windscreen: [1.52, 0.5], doorTop: 1.68, doorEdge: [1.07, 1.02, 0.6], hold: { rear: -2.86, back: -2.84, floor: 0.35 },
+    bulk: { nose: 2.6, half: 0.95, base: 3.24, spine: [-1.9, -0.75, 0.35, 1.38] } },
   // Hinode, casa japonesa inventada: utilitario, híbrido, cupé de los ochenta y todoterreno grande.
   sora: { name: 'Hinode Sora', top: 1.02, pull: 1.04, tough: 1, wheel: 0.315, lift: 0, cabin: { top: 1.49, back: -1.65, front: 0.65, half: 0.69 }, windscreen: [0.98, 0.26], wing: [1.42, -1.28],
     bulk: { nose: 1.98, half: 0.95, base: 2.54, spine: [-1.05, 0, 1.05] } },
@@ -98,15 +102,20 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
   patrol: { name: 'patrulla', top: 1.35, pull: 1.3, tough: 1.8, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24] },
   nacional: { name: 'patrulla de la Nacional', top: 1.37, pull: 1.35, tough: 1.9, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24], file: 'patrol' },
   zeta: { name: 'patrulla rápido de la Nacional', top: 1.5, pull: 1.55, tough: 1.8, wheel: 0.335, lift: 0.02, cabin: { top: 1.46, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.14] },
-  furgon: { name: 'furgón de la Nacional', top: 1.18, pull: 1.05, tough: 2.4, wheel: 0.35, lift: 0.05, cabin: { top: 1.95, back: -2.4, front: 0.9, half: 0.75 }, windscreen: [1.4, 0.66], doorTop: 1.57,
-    bulk: { nose: 2.42, half: 0.95, base: 2.88, spine: [-1.55, -0.5, 0.5, 1.4] } },
-  estate: { name: 'familiar', top: 1.1, pull: 1.04, tough: 1.1, wheel: 0.31, lift: 0, cabin: { top: 1.43, back: -1.95, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.2] },
+  furgon: { name: 'furgón de la Nacional', top: 1.18, pull: 1.05, tough: 2.4, wheel: 0.35, lift: 0.05, cabin: { top: 2.03, back: -2.58, front: 1.1, half: 0.77 }, windscreen: [1.52, 0.52], doorTop: 1.62, doorEdge: [1.05, 1.02, 0.6], hold: { rear: -2.62, back: -2.6, floor: 0.35 },
+    bulk: { nose: 2.48, half: 0.95, base: 3.04, spine: [-1.66, -0.55, 0.45, 1.4] } },
+  estate: { name: 'familiar', top: 1.1, pull: 1.04, tough: 1.1, wheel: 0.33, lift: 0, cabin: { top: 1.44, back: -1.98, front: 0.55, half: 0.68 }, windscreen: [0.98, 0.1],
+    bulk: { nose: 2.22, half: 0.95, base: 2.66, spine: [-1.3, 0, 1.24] } },
   coupe: { name: 'deportivo', top: 1.42, pull: 1.5, tough: 0.95, wheel: 0.33, lift: -0.07, cabin: { top: 1.29, back: -1.2, front: 0.5, half: 0.65 }, windscreen: [0.98, 0.06], wing: [0.94, -1.84] },
-  pickup: { name: 'camioneta', top: 0.98, pull: 1.0, tough: 1.55, wheel: 0.365, lift: 0.12, cabin: { top: 1.62, back: -0.85, front: 0.7, half: 0.72 }, windscreen: [0.98, 0.44] },
-  suv: { name: 'todocamino', top: 1.08, pull: 1.08, tough: 1.35, wheel: 0.355, lift: 0.1, cabin: { top: 1.62, back: -1.85, front: 0.62, half: 0.72 }, windscreen: [0.98, 0.3] },
-  micro: { name: 'urbano', top: 0.92, pull: 0.95, tough: 0.85, wheel: 0.29, lift: 0, cabin: { top: 1.5, back: -1.55, front: 0.7, half: 0.7 }, windscreen: [0.98, 0.42] },
+  pickup: { name: 'camioneta', top: 0.98, pull: 1.0, tough: 1.55, wheel: 0.375, lift: 0.12, cabin: { top: 1.64, back: -0.85, front: 0.65, half: 0.71 }, windscreen: [0.98, 0.32],
+    bulk: { nose: 2.32, half: 0.96, base: 2.76, spine: [-1.5, -0.45, 0.4, 1.25] } },
+  suv: { name: 'todocamino', top: 1.08, pull: 1.08, tough: 1.35, wheel: 0.355, lift: 0.09, cabin: { top: 1.635, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.2],
+    bulk: { nose: 2.1, half: 0.96, base: 2.56, spine: [-1.14, 0, 1.12] } },
+  micro: { name: 'urbano', top: 0.92, pull: 0.95, tough: 0.85, wheel: 0.3, lift: 0, cabin: { top: 1.49, back: -1.52, front: 0.68, half: 0.69 }, windscreen: [1.02, 0.36],
+    bulk: { nose: 1.84, half: 0.93, base: 2.36, spine: [-0.9, 0, 0.93] } },
   classic: { name: 'clásico', top: 0.88, pull: 0.8, tough: 0.95, wheel: 0.3, lift: 0, cabin: { top: 1.4, back: -1.35, front: 0.7, half: 0.7 }, windscreen: [0.98, 0.5], wing: [0.93, -1.72] },
-  taxi: { name: 'taxi', top: 1.1, pull: 1.05, tough: 1.1, wheel: 0.31, lift: 0, cabin: { top: 1.41, back: -1.3, front: 0.6, half: 0.67 }, windscreen: [0.98, 0.2], file: 'sedan', paint: 0xeeede8, sign: 'TAXI', wing: [0.98, -1.86] },
+  taxi: { name: 'taxi', top: 1.1, pull: 1.05, tough: 1.1, wheel: 0.325, lift: 0, cabin: { top: 1.42, back: -1.4, front: 0.55, half: 0.67 }, windscreen: [0.98, 0.1], file: 'sedan', paint: 0xeeede8, sign: 'TAXI', wing: [1.01, -2.06],
+    bulk: { nose: 2.2, half: 0.95, base: 2.6, spine: [-1.25, 0, 1.22] } },
   // Gama alta.
   limousine: { name: 'berlina de lujo', top: 1.18, pull: 1.15, tough: 1.6, wheel: 0.36, lift: 0.03, cabin: { top: 1.52, back: -1.7, front: 0.6, half: 0.7 }, windscreen: [0.98, 0.34], wing: [1.02, -2.3],
     bulk: { nose: 2.5, half: 0.95, base: 2.84, spine: [-1.55, -0.5, 0.5, 1.45] } },

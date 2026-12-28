@@ -291,7 +291,7 @@ export class Vehicle {
     const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
     const [dx, dz] = [x - this.x, z - this.z];
     const along = dx * sin + dz * cos;
-    return along < hold.rear + 0.1 && along > hold.rear - 1.5 && Math.abs(dx * cos - dz * sin) < 1;
+    return along < hold.rear + 0.25 && along > hold.rear - 2 && Math.abs(dx * cos - dz * sin) < 1.35;
   }
 
   /** Suelo a `far` metros por detrás de los portones. */

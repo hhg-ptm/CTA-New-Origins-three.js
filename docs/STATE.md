@@ -46,10 +46,12 @@ ortográfica) ya no existe.
   venden en el concesionario popular. Se generan con `tools/create_car.py`.
 - Otras tres marcas inventadas, cada una con su escudo (`make` en `tools/create_car.py`): **Hinode**, japonesa (Sora, utilitario; Nami, híbrido;
   Tora, cupé de los ochenta; Yama, todoterreno grande), y las españolas **Dehesa** (Encina, todoterreno de finca) y **Cigüeña** (Romera,
-  furgoneta de los sesenta con caja; Centella, cupé de los cincuenta). Los furgones tienen la luna a media altura, la frente inclinada y los
-  costados que se cierran hacia el techo (`glass` y `brow`). Capturas en `docs/evidence/marcas-y-manos/`.
+  furgoneta de los sesenta con caja; Centella, cupé de los cincuenta). Capturas en `docs/evidence/marcas-y-manos/`.
+- Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Nacional) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
+  pequeñas (`door_glass`) y costado de una pieza. Los turismos corrientes comparten la cara `hatch` con distinto `style`. Siguen siendo antiguos
+  a propósito el clásico, el Tora, la Romera, el Encina, el Yama y el todoterreno.
 - En primera persona, sin apuntar, las dos manos cogen el arma, y hombros y codos giran con la mirada (`LOW` en `src/game/hold.ts`).
-- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo y Romera): portones que se abren, sitio para ir sentado detrás aunque conduzca
+- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo, Romera y el furgón de la Nacional): portones que se abren, sitio para ir sentado detrás aunque conduzca
   un vecino, carga (armas, munición, dinero y botín) y gente secuestrada, de dos a cuatro personas según el modelo. El secuestro es un delito
   propio y, con la furgoneta a más de 40 m durante 75 s, quienes van dentro se escapan y avisan. Capturas en `docs/evidence/furgones/`.
 - El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.
@@ -504,7 +506,7 @@ ortográfica) ya no existe.
 - Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
   `src/core/ragdoll.ts`, sin librería de física. Rodillas y codos solo doblan hacia su lado, y se levanta desde como haya quedado, boca arriba o
   boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
-- Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (daño × 2,6, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
+- Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (mata de un tiro, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
   45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
 - Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
   un coche.
@@ -618,7 +620,7 @@ ortográfica) ya no existe.
 - Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
   Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
   atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
-- Modelos `patrol` (lo comparten los dos cuerpos), `zeta` y `furgon` en `tools/create_car.py`, con frontal `modern`: puente de luces, destellos,
+- Modelos `patrol` (lo comparten los dos cuerpos), `zeta` y `furgon` en `tools/create_car.py`, los dos primeros con frontal `modern`: puente de luces, destellos,
   foco, mampara, portátil y antenas. Son propios y sin marca: no copian un vehículo concreto.
 - La decoración (`src/render/livery.ts`) sigue fotos de los coches de Cáceres: la Local, blanca con damero azul, barrido amarillo, escudo y 092; la
   Nacional, azul con techo y montantes blancos, bandera y 091. El emblema de la Nacional es inventado.
@@ -640,7 +642,8 @@ ortográfica) ya no existe.
 ### Policía, heridas y atropellos
 
 - **Llegada (26-dic).** Los coches salen de la calle desde la que antes se llega (`costsTo`), van hasta donde los han llamado y solo peinan los alrededores cuando
-  alguno ha llegado (`PoliceForce.arrived`). Donde no hay calzada a 85 m (Plaza Mayor, ciudad vieja) los refuerzos llegan a pie por calles que no se ven.
+  alguno ha llegado (`PoliceForce.arrived`). Se busca calzada a 240 m; donde no hay, los refuerzos
+  llegan a pie por calles que no se ven, cada uno por un lado.
   Coches por estrellas: 1, 2, 3, 4 y 5. Si nadie ve un disparo, un vecino lo oye y llama. Tras una persecución, los de a pie vuelven a su ronda por el camino.
 - El modo creativo ya no trae «Sin policía» puesto: se activa en el menú y dura hasta recargar.
 
@@ -655,8 +658,9 @@ ortográfica) ya no existe.
   cubren, cortan el paso, se turnan al disparar y se retiran heridos. A quien levanta las manos (`E`) no le disparan.
 - Búsqueda (`src/game/manhunt.ts`): zona que crece, visible en el mapa con lo que ve cada agente. Buscan la ropa o el
   coche que vio el testigo; cambiarlos sin ser visto ayuda. Escapar de tres o más deja cuatro minutos de orden de busca.
-- Detenido: sale cuatro horas después en la C/ Diego María Crehuet, donde está la comisaría, con la multa
-  desglosada en el móvil y sin las armas ilegales. El edificio exacto no está modelado.
+- Detenido: sale cuatro horas después a la puerta de la comisaría más cercana, con la multa desglosada en el móvil y sin las armas
+  ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Nacional (avenida Pierre de Coubertin), Policía Local y Guardia Civil.
+  La altura de las torres de la Nacional está estimada por fotos.
 - El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
   en el punto de inicio y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
 - Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
@@ -847,7 +851,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 **Cuerpos sueltos, 25-dic**, a 1920 × 1080 en la Plaza Mayor: con 12 cayendo a la vez, 16,7 ms de mediana y 3,1 ms de lógica, como sin ninguno.
 
-567 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+773 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
 [BUGS.md](BUGS.md).
 
 ## Límites cerrados el 26 de diciembre

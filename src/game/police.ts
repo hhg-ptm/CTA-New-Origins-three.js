@@ -46,7 +46,7 @@ export interface PoliceHooks {
   embark?(officer: NpcAgent): void;
   /** Escaleras de los edificios: sin esto no suben. */
   upstairs?: Upstairs;
-  /** Los refuerzos llegan en coche: no hacen falta los de a pie. */
+  /** Ya vienen en coche y llegan hasta la puerta: no hacen falta los de a pie. */
   motorised?(): boolean;
   /** Sitio que no se ve por el que llegan los de a pie; sin esto, por las bocacalles de la zona. */
   entry?(suspect: Suspect): Vec2 | null;
@@ -779,7 +779,7 @@ export class PoliceForce {
     a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }
 
-  /** Donde no entran los coches llegan agentes a pie, lejos de la vista. */
+  /** Donde no llegan los coches, o mientras tardan, acuden agentes a pie, cada uno por una calle. */
   private reinforce(dt: number, wanted: number, suspect: Suspect, count: number): void {
     if (count >= FORCE_BY_LEVEL[wanted]! || this.hooks.motorised?.()) return;
     this.callIn -= dt;

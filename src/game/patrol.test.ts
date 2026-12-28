@@ -147,3 +147,17 @@ describe('coches patrulla', () => {
     spikes.update([strip], other, () => { throw new Error('no debía pincharse'); });
   });
 });
+
+describe('salidas de los coches patrulla', () => {
+  it('acuden aunque la calle quede lejos del jugador, y no siempre por la misma', () => {
+    const { traffic } = town({});
+    const car = traffic.cars[0]!;
+    const from = new Set<string>();
+    for (let i = 0; i < 12; i += 1) {
+      car.out = false;
+      expect(traffic.launch(car, true, { x: 0, z: 0, r: 130 })).toBe(true);
+      from.add(`${Math.round(car.car.x / 25)},${Math.round(car.car.z / 25)}`);
+    }
+    expect(from.size).toBeGreaterThanOrEqual(3);
+  });
+});

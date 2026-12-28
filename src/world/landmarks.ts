@@ -4,13 +4,13 @@ import { reliefLetters } from '../render/lettering';
 import type { Materials } from '../render/materials';
 import type { Quads } from './quads';
 import type { Ground } from './slope';
-import type { BlockDef, FacultyDef } from './zone';
+import type { BlockDef } from './zone';
 
 /**
  * Edificios que no se parecen a ningún otro: lo suyo, mirado a pie de calle. Las esquinas son las de sus cuerpos, en
  * `tools/emblemas.mjs`.
  */
-export function dressLandmark(kind: NonNullable<FacultyDef['landmark']>, body: THREE.Object3D, quads: Quads, mats: Materials, def: BlockDef, street: Ground, wall: number): void {
+export function dressLandmark(kind: 'congresos' | 'peru', body: THREE.Object3D, quads: Quads, mats: Materials, def: BlockDef, street: Ground, wall: number): void {
   const at = (x: number, z: number): Vec2 => ({ x, z });
   /** Coloca el sistema local en el paño de `a` a `b`, con el lado de fuera a la izquierda de la marcha. Devuelve su largo. */
   const face = (a: Vec2, b: Vec2): number => {

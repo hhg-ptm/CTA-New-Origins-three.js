@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { WeaponHold } from './weaponView';
+import { wristAt } from './gripHands';
+import { SCALE, type WeaponHold } from './weaponView';
 
 /**
  * Brazos con cinemática inversa: primero se decide dónde está el arma y
@@ -141,6 +142,8 @@ interface Arm {
   /** Codo y mano en reposo, en ejes de su hueso padre. */
   toElbow: THREE.Vector3;
   toHand: THREE.Vector3;
+  /** Lo mismo hasta la muñeca, si se conoce. */
+  toWrist: THREE.Vector3 | null;
   /** Sitio del hombro en el pecho. */
   rest: THREE.Vector3;
 }
@@ -167,6 +170,8 @@ export class Hold {
   private readonly parts = new Map<string, { node: THREE.Object3D; rest: THREE.Vector3 }>();
   private aim = 0;
   private sight = 0;
+  /** Cuánto se ha recogido el arma para recargar. */
+  private tucked = 0;
   private kick = 0;
   private kickSpeed = 0;
   private slide = 1;
@@ -192,8 +197,13 @@ export class Hold {
   /** Lo que giran los brazos con la mirada, desde los ojos. */
   private tilt = 0;
 
-  attach(side: Side, arm: THREE.Object3D, elbow: THREE.Object3D, toHand: THREE.Vector3): void {
-    this.arms[side] = { arm, elbow, toElbow: elbow.position.clone(), toHand, rest: arm.position.clone() };
+  /** Manos modeladas sobre el arma: el brazo lleva la muñeca hasta ellas, no la palma. Solo quien juega. */
+  modelled = false;
+  /** Qué manos van ahora sobre el arma. */
+  readonly gripped = { Left: false, Right: false };
+
+  attach(side: Side, arm: THREE.Object3D, elbow: THREE.Object3D, toHand: THREE.Vector3, toWrist: THREE.Vector3 | null = null): void {
+    this.arms[side] = { arm, elbow, toElbow: elbow.position.clone(), toHand, toWrist, rest: arm.position.clone() };
   }
 
   get kind(): Kind {
@@ -270,9 +280,11 @@ export class Hold {
       const blend = Math.min(ramp(t, 0, 0.14), 1 - ramp(t, 0.72, 1));
       pose = mixStance(pose, strikeStance(kind, t), blend);
     }
+    this.tucked = 0;
     if (this.reloadTime > 0 && (kind === 'pistol' || kind === 'long')) {
       const done = this.reloadFor - this.reloadTime;
-      pose = mixStance(pose, RELOAD[kind], Math.min(ramp(done, 0, 0.22), ramp(this.reloadTime, 0, 0.2)));
+      this.tucked = Math.min(ramp(done, 0, 0.22), ramp(this.reloadTime, 0, 0.2));
+      pose = mixStance(pose, RELOAD[kind], this.tucked);
     }
     const mirror = kind === 'fists' && this.mirrored;
     this.twist = mirror ? -pose.twist : pose.twist;
@@ -325,16 +337,32 @@ export class Hold {
       this.fists(root, right, left, mirror, frame);
       return;
     }
-    this.reach(root, right, this.grip, 1, this.weight.Right, low.roll[0] * lowered);
+    const shape = this.modelled ? this.hold?.shape : undefined;
+    this.gripped.Right = shape !== undefined && right.toWrist !== null;
+    this.gripped.Left = false;
+    const facing = new THREE.Quaternion().copy(this.gun).multiply(this.q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2));
+    if (this.gripped.Right) {
+      const [x, y, z] = wristAt(shape!, 'Right');
+      const off = new THREE.Vector3(x, y, z).multiplyScalar(SCALE).applyQuaternion(facing);
+      this.hand.copy(this.grip).add(off);
+      this.reach(root, right, this.hand, 1, 1, 0, right.toWrist!);
+      this.grip.copy(this.hand).sub(off);
+    } else this.reach(root, right, this.grip, 1, this.weight.Right, low.roll[0] * lowered);
     holder.position.copy(this.grip);
-    holder.quaternion.copy(this.gun).multiply(this.q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2));
+    holder.quaternion.copy(facing);
     holder.updateMatrix();
     const feedAt = this.moveParts();
     if (this.weight.Left <= 0 || !this.hold) return;
+    if (shape && left.toWrist && this.weight.Left > 0.97 && (feedAt?.weight ?? 0) < 0.04) {
+      this.gripped.Left = true;
+      this.hand.set(...wristAt(shape, 'Left')).multiplyScalar(SCALE);
+      this.hand.y += this.slip;
+      this.reach(root, left, this.hand.applyMatrix4(holder.matrix), -1, 1, 0, left.toWrist);
+      return;
+    }
     const support = this.hold.support ?? this.hold.feed;
     this.hand.set(kind === 'pistol' ? -0.028 : 0, support[0], support[1]);
-    const slide = this.parts.get('slide');
-    if (kind === 'long' && slide && this.hold.kick > 2) this.hand.y += slide.node.position.y - slide.rest.y;
+    this.hand.y += this.slip;
     this.hand.applyMatrix4(holder.matrix);
     if (feedAt) this.hand.lerp(feedAt.at, feedAt.weight);
     this.reach(root, left, this.hand, -1, this.weight.Left, low.roll[1] * lowered);
@@ -366,7 +394,10 @@ export class Hold {
       point.y += mix(1);
       point.z += mix(2);
     }
-    const [over, ahead] = [point.y - py, point.z - pz];
+    const ahead = point.z - pz;
+    let over = point.y - py;
+    // Mirando por el arma, la línea de miras pasa justo por el ojo, se agache o se empine.
+    if (eye && this.hold?.sight) over += (-this.hold.sight - over) * this.sight * (1 - this.tucked);
     point.y = py + over * Math.cos(tip) - ahead * Math.sin(tip);
     point.z = pz + ahead * Math.cos(tip) + over * Math.sin(tip);
   }
@@ -381,6 +412,12 @@ export class Hold {
     this.hand.set(mirror ? -hit[0] : -guard[0], mirror ? hit[1] : guard[1], mirror ? hit[2] : guard[2] - 0.05);
     this.follow(this.hand, frame, frame.pitch ?? 0, -1);
     this.reach(root, left, this.hand, -1, this.weight.Left);
+  }
+
+  /** Lo que se ha corrido la bomba de la escopeta, con la mano que la mueve. */
+  get slip(): number {
+    const slide = this.parts.get('slide');
+    return slide && (this.hold?.kick ?? 0) > 2 ? slide.node.position.y - slide.rest.y : 0;
   }
 
   /** Corredera y cargador; devuelve dónde va la mano que recarga. */
@@ -444,7 +481,7 @@ export class Hold {
   }
 
   /** Lleva una mano a `target` (ejes del jugador), con peso para mezclar; `roll` vuelve la palma sobre el antebrazo. */
-  private reach(root: THREE.Object3D, side: Arm, target: THREE.Vector3, sign: number, weight: number, roll = 0): void {
+  private reach(root: THREE.Object3D, side: Arm, target: THREE.Vector3, sign: number, weight: number, roll = 0, toHand = side.toHand): void {
     if (weight <= 0) return;
     const parent = side.arm.parent;
     if (!parent) return;
@@ -459,7 +496,7 @@ export class Hold {
       pole.applyQuaternion(this.q).applyAxisAngle(axis.set(1, 0, 0), this.tilt).applyQuaternion(this.q.invert());
     }
     const wanted = this.v.clone();
-    const elbow = solveElbow(this.shoulder, wanted, pole, side.toElbow.length(), side.toHand.length(), new THREE.Vector3());
+    const elbow = solveElbow(this.shoulder, wanted, pole, side.toElbow.length(), toHand.length(), new THREE.Vector3());
 
     const armFrom = side.arm.quaternion.clone();
     const elbowFrom = side.elbow.quaternion.clone();
@@ -476,7 +513,7 @@ export class Hold {
       side.arm.quaternion.premultiply(this.q.setFromAxisAngle(up, angle));
     }
     const local = fore.applyQuaternion(this.q2.copy(side.arm.quaternion).invert());
-    side.elbow.quaternion.setFromUnitVectors(side.toHand.clone().normalize(), local);
+    side.elbow.quaternion.setFromUnitVectors(toHand.clone().normalize(), local);
     if (roll) side.elbow.quaternion.premultiply(this.q.setFromAxisAngle(local, roll));
     if (weight < 1) {
       side.arm.quaternion.slerpQuaternions(armFrom, side.arm.quaternion.clone(), weight);
@@ -491,6 +528,9 @@ export class Hold {
 
 /** Hueco del puño derecho en la pose de reposo del modelo. */
 const HAND_REST = new THREE.Vector3(0.228, 0.795, -0.022);
+/** Muñeca derecha en esa misma pose, y hacia dónde sigue la mano. */
+const WRIST_REST = new THREE.Vector3(0.254, 0.87, -0.018);
+const HAND_ALONG = new THREE.Vector3(0.026, -0.97, -0.036).normalize();
 
 /** Engancha los brazos de un personaje recién clonado, aún en reposo. */
 export function attachArms(hold: Hold, model: THREE.Object3D): void {
@@ -499,10 +539,40 @@ export function attachArms(hold: Hold, model: THREE.Object3D): void {
     const elbow = model.getObjectByName(`Elbow${side}`);
     const arm = model.getObjectByName(`Arm${side}`);
     if (!elbow || !arm) continue;
-    const palm = HAND_REST.clone();
-    if (side === 'Left') palm.x *= -1;
-    hold.attach(side, arm, elbow, elbow.worldToLocal(model.localToWorld(palm)));
+    const [palm, wrist] = [HAND_REST.clone(), WRIST_REST.clone()];
+    if (side === 'Left') for (const at of [palm, wrist]) at.x *= -1;
+    hold.attach(side, arm, elbow, elbow.worldToLocal(model.localToWorld(palm)), elbow.worldToLocal(model.localToWorld(wrist)));
   }
+}
+
+/** Hueso que más pesa en cada vértice. */
+function heaviest(geometry: THREE.BufferGeometry, bones: readonly string[]): (i: number) => string {
+  const skin = geometry.getAttribute('skinIndex');
+  const heft = geometry.getAttribute('skinWeight');
+  return (i) => {
+    let best = 0;
+    for (let k = 1; k < 4; k += 1) if (heft.getComponent(i, k) > heft.getComponent(i, best)) best = k;
+    return bones[skin.getComponent(i, best)] ?? '';
+  };
+}
+
+/** Quita esas manos del cuerpo, recogiéndolas en la muñeca: en su sitio van las modeladas sobre el arma. */
+export function dropHands(source: THREE.BufferGeometry, bones: readonly string[], sides: readonly Side[]): THREE.BufferGeometry {
+  const geometry = source.clone();
+  const p = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const boneOf = heaviest(geometry, bones);
+  const d = new THREE.Vector3();
+  for (const side of sides) {
+    const s = side === 'Right' ? 1 : -1;
+    const wrist = WRIST_REST.clone().setX(WRIST_REST.x * s);
+    const along = HAND_ALONG.clone().setX(HAND_ALONG.x * s);
+    for (let i = 0; i < p.count; i += 1) {
+      if (boneOf(i) !== `Elbow${side}` || d.fromBufferAttribute(p, i).sub(wrist).dot(along) < -0.004) continue;
+      p.setXYZ(i, wrist.x, wrist.y, wrist.z);
+    }
+  }
+  p.needsUpdate = true;
+  return geometry;
 }
 
 /**
@@ -512,18 +582,12 @@ export function attachArms(hold: Hold, model: THREE.Object3D): void {
 export function curlHands(source: THREE.BufferGeometry, bones: readonly string[], sides: readonly Side[]): THREE.BufferGeometry {
   const geometry = source.clone();
   const p = geometry.getAttribute('position') as THREE.BufferAttribute;
-  const skin = geometry.getAttribute('skinIndex');
-  const heft = geometry.getAttribute('skinWeight');
-  const boneOf = (i: number): string => {
-    let best = 0;
-    for (let k = 1; k < 4; k += 1) if (heft.getComponent(i, k) > heft.getComponent(i, best)) best = k;
-    return bones[skin.getComponent(i, best)] ?? '';
-  };
+  const boneOf = heaviest(geometry, bones);
   const d = new THREE.Vector3();
   for (const side of sides) {
     const s = side === 'Right' ? 1 : -1;
-    const wrist = new THREE.Vector3(s * 0.254, 0.87, -0.018);
-    const along = new THREE.Vector3(s * 0.026, -0.97, -0.036).normalize();
+    const wrist = WRIST_REST.clone().setX(WRIST_REST.x * s);
+    const along = HAND_ALONG.clone().setX(HAND_ALONG.x * s);
     const palm = new THREE.Vector3(-s, 0, 0);
     palm.addScaledVector(along, -palm.dot(along)).normalize();
     const across = new THREE.Vector3().crossVectors(along, palm);

@@ -11,7 +11,7 @@ describe('mira de apuntado', () => {
     expect(steady).toBe(1);
     expect(spreadNow(pistol, steady)).toBeCloseTo(pistol.aimSpreadRad, 6);
     for (let i = 0; i < 60; i += 1) steady = steadied(steady, 1 / 60, true, 2);
-    expect(steady).toBeCloseTo(0.56, 2);
+    expect(steady).toBeCloseTo(0.76, 2);
     for (let i = 0; i < 60; i += 1) steady = steadied(steady, 1 / 60, false, 0);
     expect(spreadNow(pistol, steady)).toBeCloseTo(pistol.spreadRad, 6);
   });

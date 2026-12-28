@@ -19,6 +19,9 @@ import {
   CHEST_M,
   firstWallDistance,
   GUN_M,
+  hitChance,
+  jolt,
+  steadied,
   shotLine,
   rayCircleT,
   resolveShot,
@@ -177,22 +180,44 @@ describe('resolución de disparos y golpes', () => {
 
   it('la bala pasa por encima de lo que no llega a su altura', () => {
     // Murete de 0,85 a tres metros y muro de 2,5 a seis.
-    const low = { collide: (x: number, _z: number, _r: number, _f: number, y = 0) => (x > 3 && x < 3.3 && y < 0.85) || (x > 6 && x < 6.3 && y < 2.5) };
+    const low = { collide: (x: number, _z: number, r: number, _f: number, y = 0) => (x + r > 3.05 && x - r < 3.25 && y < 0.85) || (x + r > 6.05 && x - r < 6.25 && y < 2.5) };
     expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3, 1);
     expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, CHEST_M, 5))).toBeCloseTo(6, 1);
     // De arriba abajo, el murete sí corta la línea.
     expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, 0.2, 4))).toBeCloseTo(3, 1);
   });
 
+  it('las armas de fuego llegan lejos, y apuntando dan a una persona a cincuenta metros', () => {
+    for (const id of ['pistol', 'smg']) {
+      const gun = weaponById(id)!;
+      expect(gun.range).toBeGreaterThanOrEqual(70);
+      expect(hitChance(gun.aimSpreadRad, 50)).toBe(1);
+      // Una ráfaga abre la mira, pero no la echa a perder.
+      let steady = 1;
+      for (let i = 0; i < 12; i += 1) {
+        steady = jolt(steady, 0.6);
+        for (let k = 0; k < 7; k += 1) steady = steadied(steady, 1 / 60, true, 0);
+      }
+      expect(steady).toBeGreaterThan(0.85);
+    }
+  });
+
+  it('en una cuesta la bala acaba en el suelo, y con mucho campo abierto no se salta una tapia', () => {
+    const slope = { collide: () => false, groundAt: (x: number) => x * 0.1 };
+    expect(firstWallDistance(slope, 0, 0, 1, 0, 80, 0, () => GUN_M, true)).toBeCloseTo(GUN_M * 10, 0);
+    const thin = { collide: (x: number, _z: number, r: number) => x + r > 60 && x - r < 60.1 };
+    expect(firstWallDistance(thin, 0, 0, 1, 0, 80, 0)).toBeCloseTo(60, 0);
+  });
+
   it('firstWallDistance se detiene en el primer muro del mundo', () => {
-    const world = { collide: (x: number) => x >= 3 };
+    const world = { collide: (x: number, _z: number, r: number) => x + r >= 3.05 };
     // Avanza a pasos de 0,15 m y afina el choque a menos de 1 cm.
     expect(firstWallDistance(world, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3, 2);
     expect(firstWallDistance({ collide: () => false }, 0, 0, 1, 0, 10, 0)).toBe(10);
   });
 
   it('una bala atraviesa el cristal; la vista de quien mira, no', () => {
-    const shop = { collide: (x: number) => x >= 3 && x < 3.3, paneAt: (x: number, _z: number, _floor: number, y: number) => x > 2.8 && x < 3.4 && y > 0.5 && y < 2 };
+    const shop = { collide: (x: number, _z: number, r: number) => x + r >= 3.05 && x - r < 3.25, paneAt: (x: number, _z: number, _floor: number, y: number) => x > 2.8 && x < 3.4 && y > 0.5 && y < 2 };
     const straight = shotLine(GUN_M, CHEST_M, 5);
     expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, straight, true)).toBe(10);
     expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, straight)).toBeCloseTo(3, 1);
@@ -205,7 +230,7 @@ describe('resolución de disparos y golpes', () => {
     const front = npcs.spawn(1, [{ x: 2, z: 0 }]);
     const behind = npcs.spawn(2, [{ x: 6, z: 0 }]);
     const upstairs = npcs.spawn(3, [{ x: 2.5, z: 0.05 }], 1);
-    const world = { collide: (x: number) => x >= 4 };
+    const world = { collide: (x: number, _z: number, r: number) => x + r >= 4.05 };
 
     const outcome = resolveShot({
       ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0, pellets: 1, range: 18, damage: 34,
@@ -237,7 +262,8 @@ describe('resolución de disparos y golpes', () => {
       ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0.05, pellets: 1, range: 18, damage: 20,
       floor: 0, world: { collide: () => false }, agents: npcs.agents, rng: () => rng, aimed: { agent: who, part },
     });
-    expect(shoot('head').damageByAgent.get(who)).toBeCloseTo(52);
+    // En la cabeza, de un tiro.
+    expect(shoot('head').damageByAgent.get(who)).toBeGreaterThan(who.health);
     expect(shoot('legs').damageByAgent.get(who)).toBeCloseTo(11);
     expect(shoot('head', 0).partByAgent.get(who)).toBe('torso');
     expect(shoot('head', 0).damageByAgent.get(who)).toBe(20);

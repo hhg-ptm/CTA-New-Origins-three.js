@@ -74,6 +74,11 @@ export class Patrols {
     this.units = traffic.cars.filter((t) => t.unit > 0).map((t) => ({ t, crew: [], waited: 0, look: 0, spot: null, block: null, mark: { x: 0, z: 0 }, idle: 0 }));
   }
 
+  /** ¿Hay algún coche que pueda traer agentes, o que ya los haya traído? */
+  get answering(): boolean {
+    return this.units.some(({ t, crew }) => t.out && !t.car.occupied && (t.driver !== null || crew.some((a) => a.active && a.alive)));
+  }
+
   private unitOf(a: NpcAgent): Unit | undefined {
     return this.units.find((u) => u.crew.includes(a));
   }
@@ -138,7 +143,7 @@ export class Patrols {
           unit.look = alert ? 0.5 : 3;
           // Con la persecución en marcha, el que falta le corta la calle más adelante.
           const cut = level >= 3 && this.chase > 6 && this.nextBlock <= 0 && this.cutRoad(unit, suspect);
-          if (cut || this.traffic.launch(t, false, fleeing ? { x: suspect.x + this.vel.x * 6, z: suspect.z + this.vel.z * 6, r: 75 } : goal ? { ...(this.hooks.landing?.(goal) ?? goal), r: 100 } : undefined)) unit.crew = [t.driver!, t.mate!];
+          if (cut || this.traffic.launch(t, false, fleeing ? { x: suspect.x + this.vel.x * 6, z: suspect.z + this.vel.z * 6, r: 75 } : goal ? { ...(this.hooks.landing?.(goal) ?? goal), r: 130 } : undefined)) unit.crew = [t.driver!, t.mate!];
         }
         if (t.out) missing -= 1;
         continue;

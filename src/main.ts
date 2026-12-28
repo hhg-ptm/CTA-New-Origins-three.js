@@ -10,6 +10,8 @@ import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
 import type { Trip } from './game/web';
 import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
+import { store } from './core/storage';
+import { SteadyLoop } from './core/steadyLoop';
 import { FLOOR_M, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
 import { DayNight } from './render/daynight';
@@ -17,6 +19,7 @@ import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
 import { trackBed } from './world/decks';
 import { CACERES } from './world/zones/caceres';
+import { nearestStation, type Station } from './world/zones/caceres-policia';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
@@ -106,6 +109,7 @@ import {
   type ShotOutcome,
   type WeaponDef,
   hitChance,
+  jolt,
   spreadNow,
   steadied,
 } from './game/weapons';
@@ -238,7 +242,7 @@ function cycleView(): void {
 /** La tecla: cambia, avisa y se queda para la próxima partida. */
 function switchView(): void {
   cycleView();
-  localStorage.setItem(VIEW_KEY, view.mode);
+  store.setItem(VIEW_KEY, view.mode);
   notify(VIEW_NAMES[view.mode], 1800);
 }
 
@@ -294,7 +298,8 @@ scene.add(sky);
 // Reflejos suaves del cielo en metal y cristal.
 const skyOnly = new THREE.Scene();
 skyOnly.add(createSky(SKY, sun.position));
-const skyReflection = new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
+const mirrorSky = (): THREE.Texture => new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
+let skyReflection = mirrorSky();
 
 function haloTexture(): THREE.Texture {
   const size = 64;
@@ -623,22 +628,35 @@ const patrols = new Patrols(traffic, world.zone.roads, {
   blocked: () => notify('Han cortado la calle más adelante.', 3000),
   away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 130,
 });
-/** ¿Hay calzada cerca? En la Plaza Mayor y en la ciudad vieja no la hay. */
-function carsReach(at: Vec2): boolean {
-  return linksNear(world.zone.roads, at, 85).some((i) => {
+/** ¿Hay calzada a menos de esos metros? */
+function roadWithin(at: Vec2, reach: number): boolean {
+  return linksNear(world.zone.roads, at, reach).some((i) => {
     if (world.zone.roads.links[i]!.bus) return false;
     const [a, b] = laneEnds(world.zone.roads, i);
-    return Math.min(Math.hypot(a.x - at.x, a.z - at.z), Math.hypot(b.x - at.x, b.z - at.z)) < 85;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(a.x + dx * t - at.x, a.z + dz * t - at.z) < reach;
   });
 }
+/** Los coches acuden también a la Plaza Mayor y a la ciudad vieja: paran en la calle más cercana y siguen a pie. */
+function carsReach(at: Vec2): boolean {
+  return roadWithin(at, 240);
+}
 let footEntry: Landing | null = null;
-/** Por dónde llegan los agentes a pie: un sitio cercano que no se vea y con camino. */
+/** Lado por el que llega el siguiente, y los que se han probado sin suerte. */
+let footSide = Math.random() * Math.PI * 2;
+let footTries = 0;
+/** Por dónde llegan los agentes a pie: un sitio cercano que no se vea y con camino, cada vez por un lado. */
 function footWay(at: Vec2): Vec2 | null {
-  footEntry ??= new Landing(paths, hiddenCorners((x, z) => unseen(x, z) && !world.contains(x, z) && !paths.blocked({ x, z })));
+  footEntry ??= new Landing(paths, hiddenCorners((x, z) => unseen(x, z) && !world.contains(x, z) && !paths.blocked({ x, z }), () => (footTries < 5 ? footSide : null)));
   const spot = footEntry.to(at);
-  if (!spot) return null;
+  if (!spot && !footEntry.settled) return null;
   footEntry.forget();
-  return unseen(spot.x, spot.z) ? spot : null;
+  // Ángulo áureo: por muchos que lleguen, los lados se reparten.
+  footSide += 2.4 + (Math.random() - 0.5) * 0.8;
+  const good = spot !== null && unseen(spot.x, spot.z);
+  footTries = good || footTries >= 5 ? 0 : footTries + 1;
+  return good ? spot : null;
 }
 /** ¿Pasa un coche en línea recta de un punto a otro? Solo cuentan los muros. */
 function roomToDrive(a: Vec2, b: Vec2): boolean {
@@ -1059,7 +1077,7 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
   let best: typeof aimedBody = null;
   let near = Infinity;
   for (const a of npcs.agents) {
-    if (!a.active || !a.alive || a.seat || a.floor !== player.floor || Math.hypot(a.x - player.position.x, a.z - player.position.z) > 45) continue;
+    if (!a.active || !a.alive || a.seat || a.floor !== player.floor || Math.hypot(a.x - player.position.x, a.z - player.position.z) > SIGHT_M) continue;
     const low = a.down > 0 || a.fling !== undefined;
     const tall = low ? 0.4 : a.gesture === 'sit' || a.base === 'sit' ? 1.32 : a.gesture === 'cower' || a.gesture === 'kneel' ? 1.2 : 1.78;
     bodyFoot.set(a.x, a.y, a.z);
@@ -1114,7 +1132,7 @@ const onCar = (at: THREE.Vector3): number => at.distanceTo(raycaster.ray.origin)
 /** Lo que señala la mira a ras de suelo, sea pared, suelo o el aire del fondo. */
 let aimSpot: THREE.Vector3 | null = null;
 const aimFrom = new THREE.Vector3();
-const SIGHT_M = 60;
+const SIGHT_M = 120;
 function lookedAt({ origin, direction }: THREE.Ray): THREE.Vector3 {
   const at = (t: number): THREE.Vector3 => aimPoint.copy(origin).addScaledVector(direction, t);
   const blocked = (p: THREE.Vector3): boolean => (player.floor === 0 && p.y < world.groundAt(p.x, p.z)) || world.touches(p.x, p.z, 0.05, player.floor, p.y);
@@ -1199,19 +1217,20 @@ const sightEdge = new THREE.Vector3();
 
 /** Pone la mira bajo el cursor (o en el centro, a ras de suelo) con lo que de verdad pasaría al disparar. */
 function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null): void {
-  if (!aiming || !aim) {
+  const weapon = aim ? arsenal.equipped(inventory)?.weapon ?? null : null;
+  const gun = weapon?.weaponType === 'firearm' ? weapon : null;
+  // A ras de suelo, con el arma en la mano, un punto dice por dónde irá la bala aunque no se apunte.
+  if (!aim || (!aiming && !(gun && is3d() && !dialogOpen() && !ride && !player.fallen && downFor < 0))) {
     reticle.show(null);
     return;
   }
-  const weapon = arsenal.equipped(inventory)?.weapon ?? null;
-  const gun = weapon?.weaponType === 'firearm' ? weapon : null;
   const reach = weapon?.range ?? FREE_PUNCH.range;
   const cursor = Math.hypot(aim.dx, aim.dz);
   const { position: at, floor } = player;
   // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
-  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: reach, damage: 0, exact: is3d(), floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, aimed: aimedBody ?? undefined }).pellets[0]!;
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: Math.min(reach, cursor + 1.5), damage: 0, exact: is3d(), floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, aimed: aimedBody ?? undefined }).pellets[0]!;
   const spread = gun ? spreadNow(gun, steady) : 0;
-  const distance = Math.min(is3d() ? reach : cursor, reach * 1.6);
+  const distance = Math.min(cursor, reach * 1.6);
   // Radio en pantalla de la dispersión a esa distancia.
   sightAt.set(at.x + (aim.dx / cursor) * distance, at.y + 0.95, at.z + (aim.dz / cursor) * distance);
   sightEdge.setFromMatrixColumn(activeCamera().matrixWorld, 0).multiplyScalar(Math.tan(spread) * distance).add(sightAt);
@@ -1224,9 +1243,10 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
     chance: aimedSeat && gun && cursor <= reach ? hitChance(spread, cursor, aimedSeat.part === 'head' ? HEAD_R : undefined) : line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
     part: gun && aimedSeat?.part === 'head' ? 'Cabeza' : gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
     blocked: gun !== null && line.hitWall && !aimedCar && !is3d() && line.distance < cursor - 0.4,
-    far: !is3d() && cursor > reach + 0.4,
+    far: cursor > reach + 0.4,
     reload: reloading,
     empty: gun !== null && arsenal.loaded(gun.id) <= 0,
+    kind: !aiming ? 'hip' : !gun ? 'melee' : view.close && !reload ? 'irons' : gun.id === 'smg' ? 'smg' : gun.id === 'shotgun' ? 'shotgun' : 'pistol',
   });
 }
 
@@ -1277,7 +1297,7 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
   const wear = wearOf(car);
   bulletRay.set(muzzleAt, shotDir);
   bulletRay.near = 0;
-  bulletRay.far = 45;
+  bulletRay.far = SIGHT_M;
   let touched = false;
   let stopped = false;
   const inside = mine ? insiderOn(car, bulletRay.ray) : null;
@@ -1754,7 +1774,7 @@ crowd.town = world.zone;
 
 /** Rincones que ya ha encontrado el jugador, de una partida a otra. */
 function foundCorners(): string[] {
-  return (localStorage.getItem('cta-rincones') ?? '').split(',').filter(Boolean);
+  return (store.getItem('cta-rincones') ?? '').split(',').filter(Boolean);
 }
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
 const surveyed = { ...world.zone.spawn };
@@ -1763,7 +1783,7 @@ crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
 /** Lo que la gente de los rincones recuerda del jugador. */
 function cornerMemories(): SavedCorners | null {
   try {
-    return JSON.parse(localStorage.getItem('cta-rincones-memoria') ?? 'null') as SavedCorners | null;
+    return JSON.parse(store.getItem('cta-rincones-memoria') ?? 'null') as SavedCorners | null;
   } catch {
     return null;
   }
@@ -1797,12 +1817,12 @@ const story = new Story({
   note: (text) => notify(text, 4600),
   cast: (ids) => { crowd.corners.cued = new Set(ids); },
   save(ending) {
-    localStorage.setItem('cta-historia', ending);
+    store.setItem('cta-historia', ending);
     swag.cut = story.cut;
   },
 }, storedEnding());
 function storedEnding(): Ending | null {
-  const saved = localStorage.getItem('cta-historia');
+  const saved = store.getItem('cta-historia');
   return saved === 'casimiro' || saved === 'rosario' ? saved : null;
 }
 function parkJob(): void {
@@ -1915,9 +1935,9 @@ crowd.corners.desk = {
     world.dressPart(def.id, part, on);
     shade.refresh();
   },
-  save: () => localStorage.setItem('cta-rincones-memoria', JSON.stringify(crowd.corners.save())),
+  save: () => store.setItem('cta-rincones-memoria', JSON.stringify(crowd.corners.save())),
   found(def, count, total) {
-    localStorage.setItem('cta-rincones', crowd.corners.sites.filter((s) => s.known).map((s) => s.def.id).join(','));
+    store.setItem('cta-rincones', crowd.corners.sites.filter((s) => s.known).map((s) => s.def.id).join(','));
     notify(`${def.name} (${count} de ${total}). ${def.hint}`, 6500);
   },
 };
@@ -2078,7 +2098,8 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   aboard: () => patrols.aboard,
   ride: (officer) => patrols.ride(officer),
   embark: (officer) => patrols.embark(officer),
-  motorised: () => patrols.units.length > 0 && trafficOn && carsReach(suspect),
+  // Los de a pie sobran si los coches paran a la puerta; si no hay ninguno en camino o la calle queda lejos, van los dos.
+  motorised: () => trafficOn && patrols.answering && roadWithin(suspect, 60),
   entry: footWay,
   hidden: (x, z) => unseen(x, z),
   shoot: policeShot,
@@ -2215,7 +2236,7 @@ function playerMood(): Mood | undefined {
   return crime.wantedLevel >= 2 ? 'worried' : undefined;
 }
 
-const creative = new Creative(localStorage);
+const creative = new Creative(store);
 
 function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (downFor >= 0 || (creative.on && creative.tough)) return;
@@ -2294,7 +2315,7 @@ function freshStart(): void {
 }
 
 /** Camino de comisaría: se funde a negro, se monta el barrio y sale a la calle unas horas después. */
-let custody: { t: number; stage: 'out' | 'in'; to: Vec2 } | null = null;
+let custody: { t: number; stage: 'out' | 'in'; to: Station } | null = null;
 let custodyDark = 0;
 /** Fundido al aparecer en otro barrio: se abre cuando la calle ya tiene muros y gente. */
 let arrivalDark = 0;
@@ -2307,10 +2328,9 @@ function arrestPlayer(): void {
   phone.close();
   closeDialog();
   sound.play('cuffs', null, { gain: 0.6 });
-  notify('Detenido.', 2200);
-  // La comisaría de verdad está en esa calle; el punto exacto es el centro de la calle.
-  const street = cityMap.find('Diego María Crehuet')[0];
-  custody = { t: 0, stage: 'out', to: street ?? SPAWN };
+  const to = world.zone.urban ? nearestStation(player.position) : { ...SPAWN, name: 'Comisaría', to: 'la comisaría' };
+  notify(`Detenido. Te llevan a ${to.to}.`, 2600);
+  custody = { t: 0, stage: 'out', to };
 }
 
 /** Cobra lo pendiente y lo resume. */
@@ -2319,15 +2339,6 @@ function settleCharges(): { euros: number; lines: string } {
   const euros = Math.min(wallet.balance, fines.reduce((sum, f) => sum + f.euros, 0));
   if (euros > 0) pay(euros, 'Multa');
   return { euros, lines: fines.map((f) => `${f.name}${f.times > 1 ? ` ×${f.times}` : ''}: ${f.euros.toLocaleString('es-ES')} €`).join('. ') };
-}
-
-/** Sitio libre fuera de la calzada, lo más cerca posible. */
-function kerbside(at: Vec2): Vec2 {
-  for (let r = 4; r < 16; r += 0.8) for (let i = 0; i < 16; i += 1) {
-    const spot = { x: at.x + Math.cos(i * 0.393) * r, z: at.z + Math.sin(i * 0.393) * r };
-    if (nearestOnRoad(world.zone.roads, spot).off > 4 && !noRoom(spot.x, spot.z) && !world.contains(spot.x, spot.z)) return spot;
-  }
-  return at;
 }
 
 /** Viaje comprado en el móvil: se funde a negro y se vuelve al mismo sitio, días después. */
@@ -2380,12 +2391,12 @@ function updateCustody(dt: number): void {
   const { euros, lines } = settleCharges();
   freshStart();
   world.updateChunks(to.x, to.z);
-  if (to !== SPAWN) appear(kerbside(to));
+  appear(to);
   cycle.hour = (cycle.hour + CUSTODY_H) % 24;
   cycle.update(0);
   shade.refresh();
   const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length > 0 ? ['lo robado'] : [])].join(' y ');
-  notify(`En la calle otra vez, ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
+  notify(`${to.name}. Sales ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
   if (lines) apps.receive('Comisaría', `${lines}. Total cobrado: ${euros.toLocaleString('es-ES')} €.`);
   Object.assign(custody, { stage: 'in', t: 0 });
 }
@@ -2552,29 +2563,29 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
 
 // ------------------------------------------------------------------- diálogos
 
-const bindings = new Bindings(localStorage);
+const bindings = new Bindings(store);
 const thumbs = new Thumbs();
 const shopUi = new ShopUi(releaseInput);
 const wheel = new WeaponWheel();
 /** Se guarda entre partidas, como las teclas. */
-const settings = { hints: localStorage.getItem('cta-ayudas') !== '0', sharp: localStorage.getItem('cta-nitidez') !== '0', glow: localStorage.getItem('cta-brillos') !== '0' };
+const settings = { hints: store.getItem('cta-ayudas') !== '0', sharp: store.getItem('cta-nitidez') !== '0', glow: store.getItem('cta-brillos') !== '0' };
 const menu = new PauseMenu(bindings, {
   close: releaseInput,
   toggles: [
     { label: 'Sonido', note: 'Pasos, motores, disparos.', value: () => !sound.muted, flip: () => void sound.toggle() },
     { label: 'Ayudas en pantalla', note: 'Qué puedes hacer en cada momento y con qué tecla.', value: () => settings.hints, flip() {
       settings.hints = !settings.hints;
-      localStorage.setItem('cta-ayudas', settings.hints ? '1' : '0');
+      store.setItem('cta-ayudas', settings.hints ? '1' : '0');
     } },
     { label: 'Máxima nitidez', note: 'Dibuja más píxeles de los que tiene la pantalla. Quítala si el juego no va fluido.', value: () => settings.sharp, flip() {
       settings.sharp = !settings.sharp;
-      localStorage.setItem('cta-nitidez', settings.sharp ? '1' : '0');
+      store.setItem('cta-nitidez', settings.sharp ? '1' : '0');
       pace.reset();
       applySharpness();
     } },
     { label: 'Efectos de luz', note: 'Resplandor de las luces y sombra en los rincones.', value: () => settings.glow, flip() {
       settings.glow = !settings.glow;
-      localStorage.setItem('cta-brillos', settings.glow ? '1' : '0');
+      store.setItem('cta-brillos', settings.glow ? '1' : '0');
       pace.reset();
       applySharpness();
     } },
@@ -3547,7 +3558,7 @@ function tryAttack(held = false): void {
   const dirX = aim.dx / length;
   const dirZ = aim.dz / length;
   const power = weaponHold(weapon.id).kick;
-  steady = Math.max(0, steady - 0.12 - power * 0.3);
+  steady = jolt(steady, power);
   player.muzzleWorld(muzzleAt);
   fx.shot(muzzleAt, dirX, dirZ, power);
   fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
@@ -3555,19 +3566,23 @@ function tryAttack(held = false): void {
   kickCamera(0.03 + power * 0.035, dirX, dirZ);
   view.kick(power);
   let hits = 0;
+  let fatal = false;
   let victim: NpcAgent | null = null;
   for (const [agent, damage] of outcome.damageByAgent) {
     if (!npcs.damageAgent(agent, damage, dirX, dirZ, outcome.partByAgent.get(agent))) continue;
     hits += 1;
+    fatal ||= !agent.alive;
     if (!victim || agent.role === 'police') victim = agent;
   }
   for (const [agent, car] of struckInside) {
     hits += 1;
+    fatal ||= !agent.alive;
     if (!victim || agent.role === 'police') victim = agent;
     if (car instanceof Bus) buses.shotAt(car);
     else if (car instanceof Bike) spill(car, dirX, dirZ, 3);
   }
   struckInside.clear();
+  if (hits > 0) reticle.hit(fatal);
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   commit('gunfire', px, pz, 22, true);
   if (hits > 0) reportAssault(victim, px, pz);
@@ -4301,7 +4316,7 @@ const apps = new PhoneApps({
   after: (seconds, run) => errands.after(seconds, run),
   peek: (from, text) => notify(`Mensaje de ${from}: ${text}`, 5200),
   inbox: new Inbox(), ledger,
-}, localStorage);
+}, store);
 const phone = new Phone(apps.home, {
   opened() {
     phonePose = 'phone';
@@ -4360,7 +4375,7 @@ const pressed = (action: Action): boolean => bindings.held(keys, action);
 const PRESS: Partial<Record<Action, () => void>> = {
   view: switchView,
   fly: takeOff,
-  jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !carrier() && !player.tied && downFor < 0) player.jump(strollWorld); },
+  jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !carrier() && !player.fallen && downFor < 0) player.jump(strollWorld); },
   use: interact,
   rob: steal,
   greet() {
@@ -4636,7 +4651,70 @@ let frameStart = 0;
 let drawing = 0;
 /** Lo que puede gastar ahora un trabajo aplazable: mucho si el fotograma va sobrado, `least` si va justo. */
 const spare = (most: number, least = 0.5): number => Math.max(least, Math.min(most, FRAME_WORK - drawing - (performance.now() - frameStart)));
+/** Último sitio en el que se estaba de pie y sin estorbos, y segundos empujando sin poder salir de donde se está. */
+const firm = { ...SPAWN };
+let wedged = 0;
+const wedgedAt = { x: 0, z: 0 };
+
+/** Devuelve al jugador a la calle, venga de donde venga. */
+function rescue(): void {
+  cancelRide();
+  if (vehicle.occupied) {
+    vehicle.occupied = false;
+    vehicle.speed = 0;
+  }
+  for (const own of ownCars) if (![own.car.x, own.car.z, own.car.y, own.car.heading].every(Number.isFinite)) newCar(own);
+  closeDialog();
+  const spot = freeSpot(firm.x, firm.z, noRoom) ?? SPAWN;
+  placePlayer(spot.x, spot.z);
+}
+
+/** Red de seguridad: ni posiciones imposibles ni encajado en un muro o entre dos coches. */
+function keepSafe(dt: number, pushing: boolean): void {
+  const { x, y, z } = player.position;
+  if (![x, y, z].every(Number.isFinite)) {
+    rescue();
+    return;
+  }
+  if (!pushing || player.floor > 0 || player.aloft || player.fallen || player.tied || vehicle.occupied || ride || carrier()) {
+    wedged = 0;
+    return;
+  }
+  if (Math.hypot(x - wedgedAt.x, z - wedgedAt.z) > 0.25) {
+    Object.assign(wedgedAt, { x, z });
+    wedged = 0;
+    if (!noRoom(x, z)) Object.assign(firm, { x, z });
+    return;
+  }
+  // Empujar contra una pared es normal; hacerlo desde dentro de ella, no.
+  wedged += dt;
+  if (wedged < 1.5) return;
+  wedged = 0;
+  if (!strollWorld.collide(x, z, PLAYER.radius * 0.8, 0, y)) return;
+  const spot = freeSpot(x, z, (a, b) => strollWorld.collide(a, b, PLAYER.radius, 0), 12);
+  if (spot) player.reset(spot.x, spot.z, from(y, () => world.groundAt(spot.x, spot.z)));
+}
+
+const loop = new SteadyLoop(rescue);
+/** La gráfica se ha reiniciado: hasta que vuelva no se dibuja ni corre el tiempo. */
+let blind = false;
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  blind = true;
+  releaseInput();
+  notify('La tarjeta gráfica se ha reiniciado. Recuperando la imagen…', 6000);
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  blind = false;
+  // Lo que se pintó dentro de la gráfica se ha perdido: hay que volver a pintarlo.
+  skyReflection = mirrorSky();
+  scene.environment = skyReflection;
+  applySharpness();
+  shade.refresh();
+});
+
 function frame(): void {
+  // Lo primero, pedir el siguiente: pase lo que pase en este, la imagen no se queda parada.
+  requestAnimationFrame(frame);
   const now = performance.now();
   const took = now - clock.last;
   const dt = Math.min(took / 1000, 0.05);
@@ -4645,9 +4723,11 @@ function frame(): void {
   // Fuera del dibujo: con el mapa abierto no se dibuja la calle, y el ratón se quedaba capturado.
   tendMouse();
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
-  profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
-  if (!menu.open && !mapScreen.pausing && pace.note(took, performance.now() - now)) applySharpness();
-  requestAnimationFrame(frame);
+  if (blind) return;
+  loop.run(() => {
+    profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
+    if (!menu.open && !mapScreen.pausing && pace.note(took, performance.now() - now)) applySharpness();
+  });
 }
 
 function draw(): void {
@@ -4677,7 +4757,7 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
       floor: player.floor,
       indoors: inside,
       aiming,
-      down: player.fallen || player.tied || custody !== null || away !== null,
+      down: player.fallen || custody !== null || away !== null,
       carriage: ridden && !ride ? { heading: ridden.heading, slope: ridden.pitch, nose: ridden.bulk.nose, speed: ridden.speed, bike: ridden.model.bike !== undefined } : null,
     }, viewWorld));
   } else view.close = false;
@@ -4767,6 +4847,7 @@ function step(dt: number, now: number): void {
     }
     if (creative.flying) player.update(dt, { ...input, speedScale: input.run ? FLY.fast / PLAYER.run : FLY.speed / PLAYER.walk }, is3d() ? view : iso.basis, skyWorld);
     else player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
+    keepSafe(dt, input.x !== 0 || input.z !== 0);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack(true);
   }
@@ -5088,8 +5169,8 @@ function updateHud(inside: boolean): void {
 
 /** La primera vez, un recordatorio breve de lo imprescindible. */
 function firstSteps(): void {
-  if (localStorage.getItem('cta-visto') === '1') return;
-  localStorage.setItem('cta-visto', '1');
+  if (store.getItem('cta-visto') === '1') return;
+  store.setItem('cta-visto', '1');
   const line = (actions: readonly Action[], text: string): HTMLElement => h('div', {}, ...actions.map((a) => keycap(bindings.name(a))), h('span', {}, text));
   const card = h('div.hint', {}, h('h2', {}, 'Lo imprescindible'), line(['forward', 'left', 'back', 'right'], 'moverse'), line(['run'], 'correr'),
     line(['use'], 'usar lo que tengas delante'), line(['wheel'], 'armas'), line(['view'], 'cambiar de cámara'), h('div', {}, keycap('Esc'), h('span', {}, 'controles y ayuda')));
@@ -5567,7 +5648,7 @@ async function start(): Promise<void> {
   for (const breed of BREEDS) new DogFigure(breed, world.mats.solid(0xffffff)).dispose();
   requestAnimationFrame(frame);
   loading.done();
-  const kept = VIEW_MODES.find((mode) => mode === localStorage.getItem(VIEW_KEY));
+  const kept = VIEW_MODES.find((mode) => mode === store.getItem(VIEW_KEY));
   if (kept && kept !== 'iso') {
     setView(kept);
     notify('Haz clic para mirar con el ratón.', 4000);

@@ -37,6 +37,18 @@ describe('saltar vallas', () => {
     }
   });
 
+  it('el salto no da tirones: ni frena de golpe ni pega brincos', () => {
+    for (const [top, thick] of [[0.5, 0.4], [1, 0.1], [1.2, 0.3]] as const) {
+      const v = vaultAhead(fence(top, thick), 0, 0.5, 0, 1)!;
+      const at = Array.from({ length: 41 }, (_, i) => vaultAt(v, i / 40));
+      const step = at.slice(1).map((p, i) => ({ y: p.y - at[i]!.y, z: p.z - at[i]!.z }));
+      const run = step.reduce((sum, s) => sum + s.z, 0) / step.length;
+      for (const s of step) expect(s.z).toBeGreaterThanOrEqual(-1e-6);
+      for (const s of step) expect(s.z).toBeLessThan(run * 3);
+      for (let i = 1; i < step.length; i += 1) expect(Math.abs(step[i]!.y - step[i - 1]!.y)).toBeLessThan(0.08);
+    }
+  });
+
   it('no se tira por un desnivel grande, pero sí por uno pequeño', () => {
     expect(vaultAhead(fence(1, 0.1, (_x, z) => (z > 1 ? -4 : 0)), 0, 0.5, 0, 1)).toBeNull();
     expect(vaultAhead(fence(1, 0.1, (_x, z) => (z > 1 ? -1 : 0)), 0, 0.5, 0, 1)?.to.y).toBe(-1);

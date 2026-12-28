@@ -4,6 +4,7 @@ import type { FixtureDef } from '../fixtures';
 import { planOf } from '../shops';
 import { FACULTY } from '../faculties';
 import { beforeDoor, facultyOf, TOTEMS } from './caceres-campus';
+import { inStation, isOldStation, STATION_BLOCKS, STATION_FENCES } from './caceres-policia';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { clubCorners } from './caceres-discotecas';
@@ -117,7 +118,8 @@ function walked(hops: readonly number[]): Vec2[] {
 }
 /** El centro comercial se levanta aparte, con su interior: sobra la nave que trae el Catastro. */
 const isMall = (poly: readonly Vec2[]): boolean => poly.length > 30 && inMall(RUTA, poly.reduce((s, p) => s + p.x, 0) / poly.length, poly.reduce((s, p) => s + p.z, 0) / poly.length);
-const plots = data.blocks.map((b) => ({ ...b, poly: walked(b.poly) }));
+type Lot = Omit<Source['blocks'][number], 'poly'> & { poly: Vec2[]; faculty?: FlatsDef['faculty'] };
+const plots: Lot[] = [...data.blocks.map((b) => ({ ...b, poly: walked(b.poly) })).filter(({ poly }) => !isOldStation(poly)), ...STATION_BLOCKS];
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
 const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z > -250;
@@ -426,11 +428,11 @@ export const CACERES: ZoneDef = {
   arcades: [],
   // Las tapias del carril bici se meten bajo los puentes: donde el tablero toca tierra, sobran.
   walls: [...summitWalls(plain), ...data.walls.filter((w) => !oldWall(w) && ![0, 0.5, 1].some((t) => underDeck(w.a.x + (w.b.x - w.a.x) * t, w.a.z + (w.b.z - w.a.z) * t))), ...compania.walls],
-  fences: data.fences ?? [],
+  fences: [...(data.fences ?? []), ...STATION_FENCES],
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
   benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5) && !onSummit(t) && !underWall(t)).concat(SUMMIT_TREES),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && !inStation(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5) && !onSummit(t) && !underWall(t)).concat(SUMMIT_TREES),
   shrubs: data.shrubs.filter(([, x, z]) => !beforeMall({ x, z }) && !inTheWay({ x, z }, 0.6) && !underDeck(x, z) && !onSummit({ x, z })).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })).concat(SUMMIT_ROCKS),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [
@@ -449,7 +451,7 @@ export const CACERES: ZoneDef = {
     { id: 94, role: 'police', speed: 1.7, waypoints: [{ x: 945.5, z: 757 }, { x: 945.5, z: 763 }] },
     { id: 95, role: 'police', speed: 1.7, waypoints: [{ x: 962, z: -437 }, { x: 966, z: -446 }] },
     // En la puerta de la comisaría y en el paseo de Maltravieso.
-    { id: 96, role: 'police', speed: 1.7, waypoints: [{ x: 88, z: 1625.5 }, { x: 86.5, z: 1619.5 }] },
+    { id: 96, role: 'police', speed: 1.7, waypoints: [{ x: 66.2, z: 1610.5 }, { x: 75.5, z: 1608.4 }] },
     { id: 97, role: 'police', speed: 1.7, waypoints: [{ x: 702, z: 1603.5 }, { x: 707, z: 1602.5 }] },
     // Montesol, el bulevar de Las Madres, la Ruta de la Plata y El Junquillo.
     { id: 98, role: 'police', speed: 1.7, waypoints: [{ x: 560, z: -1978.5 }, { x: 565, z: -1978.5 }] },

@@ -313,7 +313,7 @@ function star(p: Panel, x: number, y: number, size: number): void {
 }
 
 /** Techo blanco: de dónde a dónde va, y desde qué altura son blancos los montantes. */
-const WHITE_TOP = { nacional: [0.42, -1.72, 0.955], zeta: [0.36, -1.62, 0.955], furgon: [0.86, -2.5, 0.975] } as const;
+const WHITE_TOP = { nacional: [0.42, -1.72, 0.955], zeta: [0.36, -1.62, 0.955], furgon: [0.62, -2.62, 1.12] } as const;
 export type NationalKind = keyof typeof WHITE_TOP;
 
 /**
@@ -338,12 +338,14 @@ export function nationalLivery(unit: number, kind: NationalKind): Livery {
         p.text('POLICÍA', u(-0.28), y(0.69), 0.125, WHITE, 'center', 0.92);
         p.text('NACIONAL', u(-0.28), y(0.52), 0.125, WHITE, 'center', 0.92);
       } else {
-        p.text('POLICÍA', middle - 0.13, y(0.68), 0.15, WHITE, 'center', 1.06);
-        flag(p, middle + 0.45, middle + 0.7, y(0.69), 0.13);
-        p.text('NACIONAL', middle, y(0.47), 0.15, WHITE, 'center', 1.32);
+        // El furgón es más alto de chapa y lleva una protección de plástico abajo.
+        const up = kind === 'furgon' ? 0.17 : 0;
+        p.text('POLICÍA', middle - 0.13, y(0.68 + up), 0.15, WHITE, 'center', 1.06);
+        flag(p, middle + 0.45, middle + 0.7, y(0.69 + up), 0.13);
+        p.text('NACIONAL', middle, y(0.47 + up), 0.15, WHITE, 'center', 1.32);
       }
       p.text('091', u(kind === 'furgon' ? -2.12 : 1.72), y(kind === 'furgon' ? 0.76 : 0.6), 0.07, WHITE, 'center', 0.17);
-      for (let i = 0; i < 9; i += 1) p.poly('#c9ced6', [u(0.86 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.335)], [u(0.86 - i * 0.2), y(0.335)]);
+      if (kind !== 'furgon') for (let i = 0; i < 9; i += 1) p.poly('#c9ced6', [u(0.86 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.335)], [u(0.86 - i * 0.2), y(0.335)]);
     });
     s.roof((p) => {
       p.poly(WHITE, [HALF_LONG + behind, 0], [HALF_LONG + ahead, 0], [HALF_LONG + ahead, 2], [HALF_LONG + behind, 2]);

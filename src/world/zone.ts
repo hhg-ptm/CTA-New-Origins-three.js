@@ -326,7 +326,7 @@ export interface TotemDef extends Vec2 {
 
 export interface FacultyDef {
   look: 'letras' | 'biblioteca' | 'profesorado' | 'derecho' | 'politecnica' | 'teleco' | 'investigacion' | 'anexo' | 'enfermeria' | 'veterinaria' | 'hospital' | 'deporte' | 'tecnologico' | 'institutos'
-    | 'congresos' | 'auditorio' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'justicia' | 'oficial' | 'residencia' | 'pabellon' | 'peru' | 'torreon' | 'encalado' | 'santuario' | 'mamposteria';
+    | 'congresos' | 'auditorio' | 'multiples' | 'hacienda' | 'colegio' | 'norba' | 'ladrillo' | 'teatro' | 'bomberos' | 'salud' | 'policia' | 'pizarra' | 'torre' | 'jefatura' | 'cuartel' | 'justicia' | 'oficial' | 'residencia' | 'pabellon' | 'peru' | 'torreon' | 'encalado' | 'santuario' | 'mamposteria';
   /** Rótulo de letras sobre el muro, junto a `sign`; `wide`, su largo. */
   name?: string;
   /** Segunda línea del rótulo, más pequeña. */
@@ -334,7 +334,9 @@ export interface FacultyDef {
   sign?: Vec2;
   wide?: number;
   /** Piezas propias de un edificio que no se parece a otro. */
-  landmark?: 'congresos' | 'peru';
+  landmark?: 'congresos' | 'peru' | 'cnp' | 'cnptorre' | 'jefatura' | 'cuello' | 'octogono' | 'cuartel';
+  /** Cuál de los cuerpos iguales es: el ala o la torre de la comisaría. */
+  rank?: number;
   /** Entrada principal: va en el lado más cercano. */
   gate?: Vec2;
   /** Tejado a cuatro aguas, o en punta si la planta no es un rectángulo. */

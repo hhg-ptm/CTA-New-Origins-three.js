@@ -1,4 +1,5 @@
 import type { BodyPart } from '../core/ragdoll';
+import { from } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { Market, Wallet } from './economy';
 import type { Inventory, ItemDef } from './inventory';
@@ -83,10 +84,10 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     category: 'weapon',
     weaponType: 'firearm',
     damage: 34,
-    range: 18,
+    range: 70,
     cooldownMs: 320,
-    spreadRad: 0.028,
-    aimSpreadRad: 0.006,
+    spreadRad: 0.012,
+    aimSpreadRad: 0.0022,
     pellets: 1,
     ammoId: 'ammo_9mm',
     magazine: 12,
@@ -103,10 +104,10 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     category: 'weapon',
     weaponType: 'firearm',
     damage: 15,
-    range: 11,
+    range: 35,
     cooldownMs: 900,
-    spreadRad: 0.13,
-    aimSpreadRad: 0.08,
+    spreadRad: 0.075,
+    aimSpreadRad: 0.045,
     pellets: 7,
     ammoId: 'ammo_shells',
     magazine: 5,
@@ -122,10 +123,10 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     category: 'weapon',
     weaponType: 'firearm',
     damage: 20,
-    range: 15,
+    range: 85,
     cooldownMs: 110,
-    spreadRad: 0.042,
-    aimSpreadRad: 0.014,
+    spreadRad: 0.02,
+    aimSpreadRad: 0.0045,
     pellets: 1,
     ammoId: 'ammo_9mm',
     magazine: 25,
@@ -143,10 +144,10 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     category: 'weapon',
     weaponType: 'firearm',
     damage: 34,
-    range: 18,
+    range: 65,
     cooldownMs: 320,
-    spreadRad: 0.032,
-    aimSpreadRad: 0.008,
+    spreadRad: 0.015,
+    aimSpreadRad: 0.003,
     pellets: 1,
     ammoId: 'ammo_9mm',
     magazine: 12,
@@ -443,7 +444,7 @@ export interface ShotOptions {
   range: number;
   damage: number;
   floor: number;
-  world: Pick<CollisionWorld, 'collide'>;
+  world: Pick<CollisionWorld, 'collide' | 'paneAt'> & Partial<Pick<CollisionWorld, 'groundAt'>>;
   /** Cota de la bala a cada distancia; sin ella choca con cualquier obstáculo, por bajo que sea. */
   height?: (distance: number) => number;
   agents: readonly NpcAgent[];
@@ -468,8 +469,8 @@ export interface ShotPellet {
   distance: number;
 }
 
-/** Daño según dónde acierta la bala. */
-export const PART_HARM: Record<BodyPart, number> = { head: 2.6, torso: 1, legs: 0.55 };
+/** Daño según dónde acierta la bala: en la cabeza mata de un tiro, sea cual sea el arma. */
+export const PART_HARM: Record<BodyPart, number> = { head: 100, torso: 1, legs: 0.55 };
 /** Radio de la cabeza: lo que se desvíe más da en el hombro. */
 export const HEAD_R = 0.16;
 /** Cota a la que se apunta en cada parte de alguien de pie. */
@@ -493,9 +494,12 @@ export const CHEST_M = 1.15;
 /** Línea recta de la cota `from` a la cota `to`, a `reach` metros; más allá sigue igual. */
 export const shotLine = (from: number, to: number, reach: number) => (distance: number): number => from + ((to - from) * distance) / Math.max(2, reach);
 
+/** Zancada al seguir una bala por donde no hay nada alrededor. */
+const STRIDE_M = 0.75;
+
 /** Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. Con `shot`, los cristales no la paran. */
 export function firstWallDistance(
-  world: Pick<CollisionWorld, 'collide' | 'paneAt'>,
+  world: Pick<CollisionWorld, 'collide' | 'paneAt'> & Partial<Pick<CollisionWorld, 'groundAt'>>,
   ox: number,
   oz: number,
   dx: number,
@@ -507,15 +511,22 @@ export function firstWallDistance(
 ): number {
   const blocks = (d: number): boolean => {
     const [x, z, y] = [ox + dx * d, oz + dz * d, height?.(d)];
+    // En la calle la línea también acaba en el suelo: en una cuesta, no lo atraviesa.
+    if (shot && y !== undefined && floor === 0 && world.groundAt && y < from(y + 0.3, () => world.groundAt!(x, z)) - 0.02) return true;
     return world.collide(x, z, 0.05, floor, y) && !(shot && y !== undefined && world.paneAt?.(x, z, floor, y));
   };
   const step = 0.15;
   for (let d = step; d < maxRange; d += step) {
-    if (!blocks(d)) continue;
-    // Afina el punto de impacto entre los dos últimos pasos.
+    // Donde no hay nada cerca se avanza a zancadas: en campo abierto son casi todas.
     let free = d - step;
+    while (d + STRIDE_M < maxRange && !world.collide(ox + dx * d, oz + dz * d, STRIDE_M + 0.06, floor) && !blocks(d)) {
+      free = d;
+      d += STRIDE_M;
+    }
+    if (!blocks(d)) continue;
+    // Afina el punto de impacto entre el último sitio libre y este.
     let hit = d;
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       const middle = (free + hit) / 2;
       if (blocks(middle)) hit = middle;
       else free = middle;
@@ -585,6 +596,10 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
       // Un tiro desviado a la altura de la cabeza da en el hombro.
       const off = Math.abs((hitAgent.x - options.ox) * dz - (hitAgent.z - options.oz) * dx);
       part = options.aimed.part === 'head' && off > HEAD_R ? 'torso' : options.aimed.part;
+    } else if (hitAgent && options.exact && options.height && !hitAgent.seat && hitAgent.down <= 0 && hitAgent.base !== 'sit') {
+      // La bala que se escapa hacia otro cuenta por la altura a la que le llega.
+      part = partAt((options.height(bestT) - hitAgent.y) / 1.78);
+      if (part === 'head' && Math.abs((hitAgent.x - options.ox) * dz - (hitAgent.z - options.oz) * dx) > HEAD_R) part = 'torso';
     }
     pellets.push({
       angle,
@@ -641,10 +656,13 @@ export function findMeleeTarget(
 
 /** Pulso al apuntar, de 0 (recién encarada, corriendo o tras el retroceso) a 1 (firme). */
 export function steadied(steady: number, dt: number, aiming: boolean, speed: number): number {
-  const goal = aiming ? Math.max(0.35, 1 - speed * 0.22) : 0;
-  const rate = goal > steady ? 1.9 : 4;
+  const goal = aiming ? Math.max(0.5, 1 - speed * 0.12) : 0;
+  const rate = goal > steady ? 4 : 5;
   return steady + Math.sign(goal - steady) * Math.min(Math.abs(goal - steady), rate * dt);
 }
+
+/** Pulso que cuesta cada disparo: en una ráfaga la mira se abre, pero no se pierde. */
+export const jolt = (steady: number, kick: number): number => Math.max(0, steady - 0.05 - kick * 0.09);
 
 /** Dispersión que tendría un disparo ahora mismo. */
 export function spreadNow(weapon: WeaponDef, steady: number): number {
