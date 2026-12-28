@@ -357,6 +357,14 @@ Queda: al saltar entre objetos bajos, alguna vez el cuerpo sube 25–35 cm en un
 
 Los coches invisibles no se llegaron a repetir antes del arreglo: las dos causas se encontraron leyendo el código.
 
+## Agua, 28 de diciembre
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| El agua de los arroyos era una tabla plana | opaca, de 3 m de ancho y 45 cm por encima del lecho | llena el cauce, corre y deja ver el fondo |
+| El agua no hacía nada | se atravesaba como el aire | frena, salpica, suena y abre ondas |
+| Crecían matas dentro del cauce | — | solo en la orilla |
+
 ## Abiertos
 
 | Fallo o límite | Importancia |

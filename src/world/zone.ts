@@ -238,13 +238,13 @@ export interface CanopyDef {
   totem?: Vec2;
 }
 
-/** Lámina de agua: piscina, fuente con surtidores o estanque. */
 /** Arroyo: ancho del agua y, de tres en tres, x, z y cota. El cauce ya viene hundido en el terreno. */
 export interface StreamDef {
   wide: number;
   line: readonly number[];
 }
 
+/** Lámina de agua: piscina, fuente con surtidores o estanque. */
 export interface PoolDef {
   kind: 'piscina' | 'fuente' | 'estanque';
   poly: readonly Vec2[];

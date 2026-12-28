@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import type { Vec2 } from '../core/geom';
 import { edgeFrame } from './flats';
 import type { Materials } from '../render/materials';
+import { BROOK, POND, POOL_BLUE, SPRAY } from '../render/water';
 import { Quads } from './quads';
 import type { Solid } from './structures';
-import type { CourtDef, PoolDef, StreamDef } from './zone';
+import { HALF_M, type StreamNode } from './streams';
+import type { CourtDef, PoolDef } from './zone';
 
 /** Pistas de deporte, piscinas y fuentes. El terreno viene llano debajo de cada una. */
 
@@ -12,9 +14,6 @@ const FLOOR: Record<CourtDef['kind'], number> = { futbol: 0x9a8a5e, patio: 0x4f7
 const TINT = { gris: 0xb4b1a8, rojo: 0xa8553c, azul: 0x3f6f9a, verde: 0x4f7d5a };
 const LINE = 0.08;
 
-const POOL_BLUE = new THREE.MeshStandardMaterial({ color: 0x4fb7d6, roughness: 0.12, metalness: 0.05 });
-const POND = new THREE.MeshStandardMaterial({ color: 0x47665a, roughness: 0.1, metalness: 0.1 });
-const SPRAY = new THREE.MeshStandardMaterial({ color: 0xe6f2f4, roughness: 0.3, transparent: true, opacity: 0.55, depthWrite: false });
 
 export function addCourt(parent: THREE.Object3D, mats: Materials, court: CourtDef, around: (x: number, z: number) => number): void {
   const { kind, x, z, w, d, angle } = court;
@@ -240,7 +239,6 @@ export function addPool(parent: THREE.Object3D, mats: Materials, { kind, poly }:
   };
   add(new THREE.CylinderGeometry(0.22, 0.34, 0.9, 12), stone, c.x, 0.45, c.z);
   add(new THREE.CylinderGeometry(Math.min(1.1, r * 0.4), 0.3, 0.2, 20), stone, c.x, 0.95, c.z);
-  // Los surtidores, quietos: de lejos se leen como agua.
   add(new THREE.CylinderGeometry(0.05, 0.2, 1.5, 8, 1, true), SPRAY, c.x, 1.75, c.z);
   if (r > 2) for (let i = 0; i < 8; i += 1) {
     const t = (i / 8) * Math.PI * 2;
@@ -251,32 +249,55 @@ export function addPool(parent: THREE.Object3D, mats: Materials, { kind, poly }:
 /** A una lámina de agua no se entra andando. */
 export const poolSolids = ({ kind, poly }: PoolDef, y: number): Solid[] => [{ poly: [...poly], top: y + (kind === 'fuente' ? 0.5 : 0.2) }];
 
-const BROOK = new THREE.MeshStandardMaterial({ color: 0x5a7466, roughness: 0.16, metalness: 0.08 });
+/** Dónde van los vértices a lo ancho del cauce. */
+const ACROSS = [-1, -0.8, -0.56, -0.28, 0, 0.28, 0.56, 0.8, 1].map((s) => s * HALF_M);
 
-/** El agua de un arroyo, tramo a tramo: solo los que caen en este trozo de ciudad. Es somero, así que se vadea. */
-export function addStream(parent: THREE.Object3D, { wide, line }: StreamDef, mine: (p: Vec2) => boolean): void {
-  const n = line.length / 3;
-  const at = (i: number): { x: number; z: number; y: number } => ({ x: line[i * 3]!, z: line[i * 3 + 1]!, y: line[i * 3 + 2]! });
-  /** Orillas en un punto, por la bisectriz de sus dos tramos. */
-  const banks = (i: number): readonly [number, number, number][] => {
-    const [a, p, b] = [at(Math.max(0, i - 1)), at(i), at(Math.min(n - 1, i + 1))];
-    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-    const [ox, oz] = [(-(b.z - a.z) / len) * wide, ((b.x - a.x) / len) * wide];
-    return [[p.x + ox, p.y, p.z + oz], [p.x - ox, p.y, p.z - oz]];
+/**
+ * El agua de un arroyo, solo los tramos que caen en este trozo de ciudad. Es una lámina más ancha
+ * que el cauce: la orilla la corta el propio terreno, y donde no la corta baja hasta él y se pierde.
+ */
+export function addStream(parent: THREE.Object3D, line: readonly StreamNode[], ground: (x: number, z: number) => number, mine: (p: Vec2) => boolean): void {
+  const at: number[] = [];
+  const depth: number[] = [];
+  const flow: number[] = [];
+  const bed: number[] = [];
+  const index: number[] = [];
+  const rows = new Map<number, number>();
+  const row = (i: number): number => {
+    const known = rows.get(i);
+    if (known !== undefined) return known;
+    const p = line[i]!;
+    const first = depth.length;
+    for (const off of ACROSS) {
+      const [x, z] = [p.x - p.dz * off, p.z + p.dx * off];
+      const floor = ground(x, z);
+      const edge = Math.abs(off) === HALF_M;
+      at.push(x, edge ? Math.min(p.level, floor - 0.02) : p.level, z);
+      depth.push(edge ? Math.min(0, p.level - floor) : p.level - floor);
+      flow.push(p.dx, p.dz);
+      bed.push(off, p.along, p.rapid);
+    }
+    rows.set(i, first);
+    return first;
   };
-  const points: number[] = [];
-  for (let i = 0; i + 1 < n; i += 1) {
-    const [p, q] = [at(i), at(i + 1)];
+  for (let i = 0; i + 1 < line.length; i += 1) {
+    const [p, q] = [line[i]!, line[i + 1]!];
     if (!mine({ x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 })) continue;
-    const [[r0, l0], [r1, l1]] = [banks(i), banks(i + 1)] as unknown as [[number[], number[]], [number[], number[]]];
-    points.push(...r0, ...r1, ...l0, ...l0, ...r1, ...l1);
+    const [a, b] = [row(i), row(i + 1)];
+    for (let k = 0; k + 1 < ACROSS.length; k += 1) index.push(a + k, a + k + 1, b + k, b + k, a + k + 1, b + k + 1);
   }
-  if (points.length === 0) return;
+  if (index.length === 0) return;
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.flatMap((_, k) => (k % 3 === 0 ? [points[k]!, points[k + 2]!] : [])), 2));
-  geometry.computeVertexNormals();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(depth.flatMap(() => [0, 1, 0]), 3));
+  geometry.setAttribute('aDepth', new THREE.Float32BufferAttribute(depth, 1));
+  geometry.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2));
+  geometry.setAttribute('aBed', new THREE.Float32BufferAttribute(bed, 3));
+  geometry.setIndex(index);
   const mesh = new THREE.Mesh(geometry, BROOK);
+  mesh.name = 'stream';
   mesh.receiveShadow = true;
+  // Las balas la atraviesan: la salpicadura se calcula aparte.
+  mesh.raycast = () => {};
   parent.add(mesh);
 }

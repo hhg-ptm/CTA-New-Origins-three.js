@@ -4,6 +4,7 @@ import { reliefLetters } from '../render/lettering';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mulberry32 } from '../core/rng';
 import { mergeStatic } from '../render/merge';
+import { POND, SPRAY } from '../render/water';
 import { Leaves, V } from './flora';
 import { Sculpture } from './sculpture';
 import { STATUE_BULK, STATUES, type StatueKind } from './statues';
@@ -17,8 +18,8 @@ import type { MonumentDef } from './zone';
 
 const ring = (at: Vec2, r: number, n = 14): Vec2[] => Array.from({ length: n }, (_, i) => ({ x: at.x + Math.cos((i / n) * Math.PI * 2) * r, z: at.z + Math.sin((i / n) * Math.PI * 2) * r }));
 
-const water = new THREE.MeshStandardMaterial({ color: 0x5f8f93, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.78 });
-const spray = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, transparent: true, opacity: 0.42, depthWrite: false });
+const water = POND;
+const spray = SPRAY;
 
 function jet(s: Sculpture, from: readonly [number, number, number], to: readonly [number, number, number], rise: number, thick: number): void {
   const a = new THREE.Vector3(...from);

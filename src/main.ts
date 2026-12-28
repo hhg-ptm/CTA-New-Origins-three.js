@@ -35,6 +35,7 @@ import { VIEW_MODES, Viewpoint, type ViewMode } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
+import { ripple } from './render/water';
 import { DriftingLeaves, Rain } from './render/rain';
 import { BeamStops, Headlights, riseAhead, shineOn } from './render/headlights';
 import { Weather, type Sky } from './game/weather';
@@ -1088,13 +1089,55 @@ scene.add(pickupRoot);
 
 const sound = new Sound();
 
+/** Hondura desde la que se nota el agua. */
+const WET_M = 0.04;
+const splashAt = new THREE.Vector3();
+/** Algo entra o pisa en el agua: anillo y gotas. Dice si la había. */
+function splash(x: number, z: number, y: number, power: number, dx = 0, dz = 0): boolean {
+  const depth = world.waterAt(x, z, y);
+  if (depth < WET_M) return false;
+  ripple(x, z, power * 0.8);
+  fx.splash(splashAt.set(x, world.terrain.heightAt(x, z) + depth, z), power, dx, dz);
+  return true;
+}
+let wake = 0;
+/** El coche en el agua: se frena, abre anillos y levanta cortinas con las ruedas. */
+function wadeCar(car: Vehicle, dt: number): void {
+  const before = car.wading;
+  car.wading = car.aloft > 0.1 ? 0 : world.waterAt(car.x, car.z, car.y);
+  const speed = Math.abs(car.speed);
+  if (car.wading < WET_M) return;
+  const [sx, sz] = [Math.sin(car.heading) * Math.sign(car.speed), Math.cos(car.heading) * Math.sign(car.speed)];
+  if (before < WET_M && speed > 2.5) {
+    sound.play('splash', car, { gain: Math.min(0.9, 0.25 + speed / 22) });
+    if (speed > 9) kickCamera(Math.min(0.09, speed * 0.004), sx, sz);
+  }
+  wake -= dt;
+  if (speed < 0.6 || wake > 0) return;
+  wake = 0.07;
+  const power = Math.min(3, 0.4 + speed * 0.13);
+  const reach = car.bulk.nose * 0.62;
+  for (const side of car.model.bike ? [0] : [-1, 1]) {
+    const [ox, oz] = [sz * side, -sx * side];
+    splash(car.x + sx * reach + ox * car.bulk.half * 0.9, car.z + sz * reach + oz * car.bulk.half * 0.9, car.y, power, ox * speed * 0.2 + sx * speed * 0.6, oz * speed * 0.2 + sz * speed * 0.6);
+  }
+}
+
 /** Pisada según el suelo: tierra, madera de las plantas altas o piedra. */
-function stepSound(x: number, z: number, floor: number): SoundName {
+function stepSound(x: number, z: number, floor: number, y: number): SoundName {
+  if (floor === 0 && world.waterAt(x, z, y) > WET_M) return 'stepWater';
   if (world.contains(x, z)) return floor > 0 ? 'stepWood' : 'stepStone';
   return /^(soil|field|sand)$/.test(world.surfaceAt(x, z)) ? 'stepEarth' : 'stepStone';
 }
-player.onStep = (force) => sound.play(stepSound(player.position.x, player.position.z, player.floor), null, { gain: force * 0.5 });
-npcView.onStep = (agent, force) => sound.play(stepSound(agent.x, agent.z, agent.floor), agent, { gain: force * 0.4, reach: 4 });
+player.onStep = (force) => {
+  const { x, y, z } = player.position;
+  sound.play(stepSound(x, z, player.floor, y), null, { gain: force * 0.5 });
+  if (player.floor === 0) splash(x, z, y, 0.35 + force * 0.6);
+};
+npcView.onStep = (agent, force) => {
+  sound.play(stepSound(agent.x, agent.z, agent.floor, agent.y), agent, { gain: force * 0.4, reach: 4 });
+  if (agent.floor === 0) splash(agent.x, agent.z, agent.y, 0.35 + force * 0.5);
+};
 
 const GUN_SOUND: Record<string, SoundName> = { shotgun: 'shotgun', smg: 'smg' };
 const IMPACT_SOUND: Record<Surface, SoundName> = {
@@ -1815,7 +1858,8 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
         shotEnd.copy(hit.point);
         impact(IMPACT_SOUND[surface]);
         // En el coche la marca se quedaría flotando al moverse.
-        fx.impact(hit.point, hitNormal, surface, color, surface === 'metal' || surface === 'glass' ? null : mesh);
+        if (surface === 'earth' && splash(hit.point.x, hit.point.z, hit.point.y, 1.1)) sound.play('stepWater', hit.point, { gain: 0.7 });
+        else fx.impact(hit.point, hitNormal, surface, color, surface === 'metal' || surface === 'glass' ? null : mesh);
       } else {
         fx.impact(shotEnd, hitNormal.copy(shotDir).negate(), 'stone', PLAIN, null);
         impact('hitStone');
@@ -5436,9 +5480,10 @@ function step(dt: number, now: number): void {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
-    speedScale: (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1),
+    speedScale: (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1) * (player.floor === 0 ? 1 - Math.min(0.5, world.waterAt(player.position.x, player.position.z, player.position.y) * 1.5) : 1),
   });
   if (vehicle.occupied) {
+    wadeCar(vehicle, dt);
     const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, brake: true } : {
       throttle: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
       steer: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),

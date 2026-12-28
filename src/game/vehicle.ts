@@ -48,6 +48,8 @@ const STEEPEST = 1.2;
 /** Desnivel al que uno se puede bajar del coche. */
 const FOOT_DROP_M = 0.8;
 const GRAVITY = 9.81;
+/** Freno del agua por metro de hondura. */
+const DRAG_WET = 0.3;
 /** A partir de esta velocidad despega en un cambio de rasante y se lanza por un desnivel de hasta estos metros. */
 const LEAP_MS = 6;
 const LEAP_DROP_M = 2.3;
@@ -797,6 +799,9 @@ export class Vehicle {
     if (steps) this.speed = toward(this.speed, clamp(this.speed, -maxSpeed, maxSpeed), 14 * stepDt);
     if (Math.abs(this.speed) < (Math.abs(grade) > 0.03 ? 0.4 : 0.05) && input.throttle === 0) this.speed = 0;
 
+    // El agua frena con el cuadrado de lo que se corre.
+    if (this.wading > 0) this.speed = toward(this.speed, 0, DRAG_WET * this.wading * this.speed ** 2 * stepDt);
+
     if (loose) this.speed = before;
 
     // El volante tarda en girar y vuelve solo; a más velocidad, menos ángulo.
@@ -953,6 +958,8 @@ export class Vehicle {
     from(this.y, () => this.bear(world, dt));
   }
 
+  /** Metros de agua en los que ruedan las ruedas. */
+  wading = 0;
   /** Metros por segundo hacia arriba, y si va por el aire. */
   private rise = 0;
   private flying = false;

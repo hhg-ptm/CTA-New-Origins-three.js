@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { inReach } from './reach';
+import { streamsOf, type Streams } from './streams';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
 import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2, rotate } from '../core/geom';
@@ -86,6 +87,7 @@ export class World implements CollisionWorld {
   readonly root = new THREE.Group();
   readonly zone: ZoneDef;
   readonly terrain: Terrain;
+  readonly streams: Streams;
   buildings: Building[] = [];
   npcSpawns: NpcSpawn[] = [];
   weaponPickups: PickupSpawn[] = [];
@@ -135,6 +137,7 @@ export class World implements CollisionWorld {
     this.mats = mats;
     this.zone = zone;
     this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.halls ?? []).map(hallPlot), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])), ...(zone.mall ? mallPlots(zone.mall) : [])]);
+    this.streams = streamsOf(zone);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
     prepareSigns(zone);
@@ -515,6 +518,14 @@ export class World implements CollisionWorld {
   /** Cota del suelo de planta baja: solería del edificio o terreno. */
   groundAt(x: number, z: number): number {
     return this.deckAt(x, z) ?? this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
+  }
+
+  /** Metros de agua que hay sobre el lecho para quien está a esa cota; 0 en seco o por un puente. */
+  waterAt(x: number, z: number, y: number): number {
+    const level = this.streams.levelAt(x, z);
+    if (level === null) return 0;
+    const bed = this.terrain.heightAt(x, z);
+    return y > level + 0.1 && y - bed > 0.15 ? 0 : Math.max(0, level - bed);
   }
 
   /** Cota del puente que se pisa en ese punto, o `null`. Depende de la altura desde la que se pregunta. */

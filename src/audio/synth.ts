@@ -245,6 +245,17 @@ export const RECIPES = {
   stepStone: step(1500, 0.35, 0.5, 0.055),
   stepEarth: step(650, 0.7, 0.45, 0.05),
   stepWood: step(820, 0.15, 1.1, 0.05),
+  stepWater: make(0.42, 0.7, 1.5, (out, rnd) => {
+    burst(out, rnd, { decay: 0.05, attack: 0.012, gain: 0.8, from: 1500, to: 500, kind: 'bp', q: 0.9 });
+    burst(out, rnd, { at: 0.07, decay: 0.09, attack: 0.03, gain: 0.35, from: 3200, to: 1400, kind: 'bp', q: 1 });
+    // Gotas que vuelven a caer.
+    for (let i = 0; i < 4; i += 1) tone(out, 0.1 + rnd() * 0.2, 700 + rnd() * 900, 0.012, 0.12);
+  }),
+  splash: make(0.9, 0.8, 1.6, (out, rnd) => {
+    burst(out, rnd, { decay: 0.16, attack: 0.015, gain: 1.1, from: 900, to: 300, kind: 'bp', q: 0.7 });
+    burst(out, rnd, { at: 0.05, decay: 0.3, attack: 0.06, gain: 0.55, from: 3600, to: 1500, kind: 'bp', q: 0.8 });
+    tone(out, 0, 90, 0.06, 0.6, 50);
+  }),
   doorOpen: make(0.35, 0.6, 1.4, (out, rnd) => {
     clank(out, rnd, 0, 760, 0.02, 0.9);
     burst(out, rnd, { at: 0.05, decay: 0.08, attack: 0.04, gain: 0.25, from: 900, kind: 'bp', q: 3 });
