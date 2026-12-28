@@ -625,6 +625,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
     crowd.ousted(driver, player.position.x, player.position.z, car === vehicle || car === ride?.car, car);
     sound.play('doorOpen', car, { gain: 0.5 });
   },
+  stayed: (who) => npcs.remove(who),
   struck: (hits, car) => struckByTraffic(hits, car),
   crashed: (car) => crashCar(car, false),
   hidden: (x, z) => unseen(x, z),
@@ -1235,7 +1236,7 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
 }
 /** Todos los que van dentro de un vehículo. */
 player.taken = (x, z) => npcs.agents.some((a) => a.active && Math.hypot(a.x - x, a.z - z) < 0.55);
-const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
+const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...traffic.rising(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
 const seatHead = new THREE.Vector3();
 const seatChest = new THREE.Vector3();
 /** Cabeza y pecho de quien va sentado, donde se le ve. */
@@ -1547,6 +1548,9 @@ function explodeCar(car: Vehicle): void {
   // Quien iba dentro sale despedido: no hay forma de librarse de esto.
   const crew = [traffic.driverOf(car), traffic.of(car)?.mate].filter((a): a is NpcAgent => a != null);
   if (crew.length > 0) traffic.evict(car);
+  const hull = traffic.of(car);
+  const mate = hull?.mate ? traffic.mateOut(hull) : null;
+  if (mate) npcs.adopt(mate);
   for (const a of crew) if (!a.seat) npcs.runOver(a, 200, Math.sin(car.heading + 1.2) * 5, Math.cos(car.heading + 1.2) * 5);
   for (const a of cargo.wreck(car)) npcs.adopt(a);
   for (const a of npcs.agents) {
@@ -2893,7 +2897,7 @@ function mapNow(): MapNow {
     speed: driving ? Math.abs(driving.speed) : 0,
     cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
     jobs: story.spots,
-    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver !== null).map(({ t }) => t.car)] : [],
+    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
     hunt: crime.wantedLevel > 0 && !spotted ? hunt.zone : null,
     target: guide.target, route: guide.ahead, metres: guide.metres,
   };
@@ -2959,7 +2963,8 @@ const idle = (): Promise<void> => new Promise((resolve) => {
 /** Lo que no hace falta para empezar: los demás coches y las miniaturas de las tiendas. De uno en uno, sin parar el juego. */
 async function catchUp(): Promise<void> {
   warmUp();
-  const onStreet = traffic.cars.map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
+  // Primero los de servicio: la policía puede acudir en cualquier momento.
+  const onStreet = [...traffic.cars].sort((a, b) => b.unit - a.unit).map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
   for (const file of new Set([...onStreet, ...CAR_KINDS].map(fileOf))) {
     if (firstCars.has(file)) continue;
     await loadCar(file);
@@ -4024,7 +4029,8 @@ function workGate(r: Ride, { pose, near, grip }: DoorWork, dt: number): void {
 const gateWay = new THREE.Vector3();
 
 function takeCar(car: Vehicle): void {
-  const stolen = traffic.driverOf(car) !== null;
+  // Sacar a un muerto no es atacar a nadie: cuenta como llevarse un coche.
+  const stolen = traffic.driverOf(car)?.alive === true;
   const police = isPolice(car.kind);
   // Contado como ocupado: así el propio coche no tapa la vista a los testigos.
   car.occupied = true;

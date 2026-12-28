@@ -165,6 +165,8 @@ interface NpcVisual {
   pack?: Rucksack | undefined;
   footing?: Footing;
   seated?: boolean;
+  /** Muerto en el asiento: cuánto se ha vencido ya, de 0 a 1. */
+  sunk?: number;
   /** Casco, que se crea la primera vez que coge una moto, y si lleva algo en la cabeza que asomaría por él. */
   helmet?: THREE.Object3D | undefined;
   /** Vestido para llevar casco. */
@@ -731,8 +733,9 @@ export class NpcView {
     for (const name of BONES) this.bone(visual, name, 0);
     this.bone(visual, 'TorsoPivot', 0.12);
     this.bone(visual, 'HeadPivot', -0.1, agent.mate ? 0 : car.steerAngle * 0.6);
+    visual.sunk = agent.alive ? 0 : approach(visual.sunk ?? 0, 1, 7, dt);
     if (!agent.alive) {
-      this.slump(visual);
+      this.slump(visual, visual.sunk);
       return;
     }
     for (const side of ['Left', 'Right'] as const) {
@@ -747,14 +750,16 @@ export class NpcView {
   }
 
   /** Muerto en su asiento: vencido hacia delante, con los brazos caídos. */
-  private slump(visual: NpcVisual): void {
-    this.bone(visual, 'TorsoPivot', 0.5, 0, 0.12);
-    this.bone(visual, 'HeadPivot', 0.6, 0.15, 0.1);
+  private slump(visual: NpcVisual, part = 1): void {
+    const to = (from: number, end: number): number => from + (end - from) * part;
+    this.bone(visual, 'TorsoPivot', to(0.12, -0.3), 0, to(0, 0.12));
+    this.bone(visual, 'HeadPivot', to(-0.1, -0.6), to(0, 0.15), to(0, 0.1));
     for (const side of ['Left', 'Right'] as const) {
       this.bone(visual, `Leg${side}`, 1.72);
-      this.bone(visual, `Knee${side}`, -0.9);
-      this.bone(visual, `Arm${side}`, 0.35);
-      this.bone(visual, `Elbow${side}`, 0.2);
+      this.bone(visual, `Knee${side}`, to(-0.55, -0.9));
+      this.bone(visual, `Foot${side}`, to(-0.75, 0));
+      this.bone(visual, `Arm${side}`, to(1.12, 0.35));
+      this.bone(visual, `Elbow${side}`, to(0.63, 0.2));
     }
   }
 
@@ -936,6 +941,8 @@ export class NpcView {
         if (!visual.seated && agent.boards) visual.ride = { way: 1, p: 0, car: agent.seat, mate: agent.mate === true, x, y, z, yaw: visual.root.rotation.y };
         agent.boards = undefined;
         visual.seated = true;
+        // Muerto a medio bajar: no termina de salir.
+        if (!agent.alive && visual.ride && visual.ride.way < 0) visual.ride = undefined;
         if (visual.ride && this.climb(visual, 0, dt)) continue;
         this.drive(visual, agent, dt);
         continue;
@@ -957,9 +964,9 @@ export class NpcView {
       if (visual.ride) {
         visual.lastX = agent.x;
         visual.lastZ = agent.z;
+        const { car, way } = visual.ride;
         if (agent.leaving && !agent.fling && this.climb(visual, agent.hauled ? 1 : 0, dt)) continue;
         // La bajada puede acabar un instante antes que el gesto: si ya no lo lleva puesto, queda en la moto.
-        const { car, way } = visual.ride;
         if (way < 0 && car instanceof Bike && visual.helmet && !visual.helmet.visible) car.spare = true;
         visual.ride = undefined;
         visual.root.rotation.set(0, visual.rideYaw ?? 0, 0);

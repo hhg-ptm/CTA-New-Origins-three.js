@@ -664,6 +664,9 @@ ortográfica) ya no existe.
 
 ### Coches patrulla
 
+- A quien matan dentro de un coche se queda en su asiento. Con el conductor muerto, el compañero vivo se baja y el coche ya no lo mueve nadie; para
+  llevárselo hay que sacar el cuerpo. La ambulancia no atiende a los que siguen dentro de un coche.
+
 - `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Por orden de
   salida: dos coches de la Local y, desde tres estrellas, todocamino, compacto y furgón de la Nacional (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
 - Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.

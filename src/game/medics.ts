@@ -280,8 +280,9 @@ export class Medics {
     this.porter = able.find((h) => h === this.porter) ?? able[able.length - 1] ?? null;
     for (const hand of able) if (hand.a.down <= 0 && !hand.a.leaving) this.work(t, hand, dt);
     const goal = this.load ? this.ward?.stop ?? null : this.nearestCase(car);
-    if (car.occupied || car.wrecked || !t.driver) {
+    if (car.occupied || car.wrecked || !t.driver?.alive) {
       t.siren = false;
+      if (!car.occupied && t.mate?.alive && Math.abs(car.speed) < 0.3) this.ousted();
       if (!car.occupied) car.beacons = !car.wrecked && outside.some(({ a }) => a.alive);
       this.sweep(t, outside);
       return;
@@ -359,11 +360,11 @@ export class Medics {
     t.car.openBack(5);
   }
 
-  /** Bajan los que haya dentro. */
+  /** Bajan los que sigan vivos; un muerto se queda en su asiento. */
   deploy(t = this.unit): void {
     if (!t) return;
     this.arrived = this.load !== null && this.ward !== null;
-    for (const a of [this.traffic.mateOut(t), this.traffic.stepOut(t)]) if (a) {
+    for (const a of this.traffic.unload(t)) {
       this.hooks.landed(a, t.car);
       a.say = { text: pick(this.load ? LINES.ward : LINES.arrive, this.clock + a.id), left: 2.6, loud: true };
     }
@@ -377,8 +378,8 @@ export class Medics {
   }
 
   /** ¿Pueden volver a ella? */
-  private usable({ car, out }: TrafficCar): boolean {
-    return out && !car.occupied && !car.wrecked && car.fuse < 0 && car.flat.filter(Boolean).length < 2;
+  private usable({ car, out, driver }: TrafficCar): boolean {
+    return out && driver?.alive !== false && !car.occupied && !car.wrecked && car.fuse < 0 && car.flat.filter(Boolean).length < 2;
   }
 
   /** Recoge a quien se ha quedado sin ambulancia, y la ambulancia que se ha quedado sin nadie, cuando no se ven. */
@@ -389,7 +390,7 @@ export class Medics {
       a.active = false;
       this.hooks.gone(a, car);
     }
-    if (outside.length === 0 && !car.occupied && !t.driver && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.retire(t);
+    if (outside.length === 0 && !car.occupied && !t.driver?.alive && !t.mate?.alive && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.retire(t);
   }
 
   private work(t: TrafficCar, hand: Hand, dt: number): void {

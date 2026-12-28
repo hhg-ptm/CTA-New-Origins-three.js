@@ -30,6 +30,8 @@ export interface TrafficHooks {
   honk(car: Vehicle): void;
   /** El conductor sale a la calle: deja de ir en el coche y pasa a ser un vecino más. */
   bail(driver: NpcAgent, car: Vehicle): void;
+  /** Lo han matado cuando empezaba a bajarse: vuelve a ser de los de dentro. */
+  stayed?(who: NpcAgent, car: Vehicle): void;
   /** Golpes a peatones y al jugador (`who.id` −1). */
   struck(hits: readonly Struck<NpcAgent | PlayerBody>[], car: Vehicle): void;
   crashed(car: Vehicle): void;
@@ -204,6 +206,8 @@ function pedal(car: Vehicle, target: number, steer: number, brake: boolean): Veh
   return { throttle: brake ? 0 : clamp(target / (top * room), 0, 1), steer, brake, top };
 }
 const ABANDON_S = 35;
+/** Al bajarse, hasta que le falta esta parte del gesto sigue en el asiento. */
+const SEATED_P = 0.6;
 const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
 /** Metros hasta donde hay que esperar, y a quién. */
 interface Turn { room: number; by: TrafficCar | null }
@@ -668,6 +672,7 @@ export class Traffic {
     driver.waypoints = [door];
     // En moto, además, se quita el casco y lo deja en el asiento; huyendo, se va con él.
     Object.assign(driver, { leaving: BOARD_S * (1 + PUSH) + (t.panic > 0 ? 0 : car.model.bike ? DON_S : 0), from: { car, mate: false } });
+    this.exits.push({ t, a: driver, right: false });
     const side = car.sideOf(door.x, door.z);
     if (side) car.openDoor(side === 'right', BOARD_S);
     return driver;
@@ -681,9 +686,41 @@ export class Traffic {
     t.mate = null;
     Object.assign(mate, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, mate: undefined, waypoints: [door] });
     Object.assign(mate, { leaving: BOARD_S * (1 + PUSH), from: { car, mate: true } });
+    this.exits.push({ t, a: mate, right: true });
     const side = car.sideOf(door.x, door.z);
     if (side) car.openDoor(side === 'right', BOARD_S);
     return mate;
+  }
+
+  /** Bajan los dos de delante, si siguen vivos. Devuelve a los que han salido. */
+  unload(t: TrafficCar): NpcAgent[] {
+    return [t.mate?.alive ? this.mateOut(t) : null, t.driver?.alive ? this.stepOut(t) : null].filter((a) => a !== null);
+  }
+
+  /** Quienes están saliendo de un coche. */
+  private exits: { t: TrafficCar; a: NpcAgent; right: boolean }[] = [];
+
+  /** Los que ya se bajan pero aún no se han levantado del asiento. */
+  rising(car: Vehicle): NpcAgent[] {
+    return this.exits.filter(({ t, a }) => t.car === car && !a.hauled && (a.leaving ?? 0) > BOARD_S * SEATED_P).map(({ a }) => a);
+  }
+
+  /** A quien matan sin haber llegado a levantarse se queda en el asiento; si ya estaba fuera, cae junto a la puerta. */
+  private felled(): void {
+    this.exits = this.exits.filter(({ t, a, right }) => {
+      if (!a.active || !a.leaving || a.hauled || a.fling) return false;
+      if (a.alive) return true;
+      const seat = right ? 'mate' : 'driver';
+      if (a.leaving > BOARD_S * SEATED_P && t.out && !t[seat] && !t.car.occupied && !t.car.boarding && !t.car.model.bike) {
+        t[seat] = a;
+        if (right) a.mate = true;
+        if (!t.unit && !t.owned) a.resident = false;
+        Object.assign(a, { seat: t.car, x: t.car.x, z: t.car.z, y: t.car.y, from: undefined, down: 0 });
+        this.hooks.stayed?.(a, t.car);
+      }
+      a.leaving = undefined;
+      return false;
+    });
   }
 
   /** Un agente vuelve a su coche: conduce si no hay nadie al volante. */
@@ -848,7 +885,8 @@ export class Traffic {
     const body: PlayerBody = { id: -1, x: player.x, ...(player.y === undefined ? {} : { y: player.y }), z: player.z, active: player.onFoot };
     const targets: (NpcAgent | PlayerBody)[] = [...people, body];
     this.untie(dt);
-    this.blaring = this.cars.filter((t) => t.out && !t.car.wrecked && (t.car.occupied ? t.unit > 0 && t.car.beacons : t.siren && t.driver !== null && !t.halt));
+    this.felled();
+    this.blaring = this.cars.filter((t) => t.out && !t.car.wrecked && (t.car.occupied ? t.unit > 0 && t.car.beacons : t.siren && t.driver?.alive && !t.halt));
     for (const t of this.cars) if (t.out && !t.bus) from(t.car.y, () => this.run(t, dt, people, player, targets));
   }
 
@@ -857,6 +895,7 @@ export class Traffic {
       // Se lo ha llevado el jugador: deja de contar en su plaza.
       Object.assign(t, { stage: 'drive', bay: -1, left: 0 });
       t.car.hazard = false;
+      if (t.mate) Object.assign(t.mate, { x: t.car.x, z: t.car.z, y: t.car.y });
       return;
     }
     if (!t.driver) {
@@ -868,6 +907,7 @@ export class Traffic {
     if (!t.driver.alive) {
       // Muerto al volante: el coche se para donde está y los demás lo rodean.
       t.hold = 2;
+      t.left += dt;
       if (Math.abs(t.car.speed) < 0.05) t.car.rest(dt);
       else this.roll(t, dt, { throttle: 0, steer: 0, brake: true }, targets);
       for (const a of [t.driver, t.mate]) if (a) Object.assign(a, { x: t.car.x, z: t.car.z, y: t.car.y, say: undefined });
