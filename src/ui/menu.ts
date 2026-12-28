@@ -31,6 +31,7 @@ const HELP = [
   ['Móvil', 'Muévete con las flechas, Intro para entrar y Retroceso para volver, o usa el ratón. Puedes pedir un taxi, comprar coches y que te los dejen cerca, vestirte, comer, hacer fotos y llamar a quien se te haya presentado. Mientras lo miras no corres ni disparas.'],
   ['Cámara', 'Hay tres: desde arriba, detrás del personaje y en sus ojos. La tecla está en Controles y sirve también conduciendo.'],
   ['Tiendas', 'Entra y usa el mostrador. En la armería hay armas con licencia; en el ultramarinos y el bar, algo para recuperarte.'],
+  ['Agacharse', 'Vas más despacio, pero sin ruido: tras un murete o un coche no te ven ni te alcanzan las balas, y a un agente de espaldas te puedes acercar mucho más. Correr o saltar te pone de pie.'],
   ['Puntería', 'Con un arma de fuego, la bala va a la parte del cuerpo que señalas. En la cabeza hace mucho más daño, pero es más difícil; en las piernas, tira al suelo y deja cojo.'],
   ['Encargos', 'Casimiro te escribirá al móvil. La marca del maletín, en el mapa, dice adónde ir. Si se tuerce, llámalo y pídele trabajo.'],
   ['Furgonetas', 'Por los portones de atrás se sube a la caja, también si la conduce otro y va despacio. Ahí se guardan armas, dinero y botín, y nadie te los quita si te detienen. A quien se rinda ante un arma te lo puedes llevar dentro, pero si dejas la furgoneta sola se escapa y llama a la policía.'],
@@ -173,7 +174,7 @@ export class PauseMenu {
     return [
       h('header', {}, h('h2', {}, 'Modo creativo'), h('button.plain', { type: 'button', onclick: () => { creative.leave(); this.render(); } }, 'Desactivar')),
       h('article', {}, h('p', {}, 'Tienes todas las armas y munición sin fin.')),
-      h('article', {}, h('p', {}, keycap(this.keys.name('fly')), ' volar o dejar de volar. En el aire, ', keycap(this.keys.name('jump')), ' sube, ', keycap(this.keys.name('sink')), ' baja y ', keycap(this.keys.name('run')), ' acelera.')),
+      h('article', {}, h('p', {}, keycap(this.keys.name('fly')), ' volar o dejar de volar. En el aire, ', keycap(this.keys.name('jump')), ' sube, ', keycap(this.keys.name('crouch')), ' baja y ', keycap(this.keys.name('run')), ' acelera.')),
       h('article', {}, h('p', {}, keycap(this.keys.name('map')), ' abre el mapa: elige o busca un sitio y pulsa ', keycap('T'), ' para aparecer allí.')),
       ...this.rows(creative.toggles, creative.buttons),
     ];

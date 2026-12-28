@@ -3,7 +3,7 @@ export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
   | 'use' | 'rob' | 'greet' | 'ask' | 'provoke' | 'yield' | 'grab'
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
-  | 'phone' | 'map' | 'view' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
+  | 'phone' | 'map' | 'view' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'crouch';
 
 export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Cámara' | 'Juego';
 
@@ -23,6 +23,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'right', label: 'Derecha', group: 'Moverse', code: 'KeyD', also: 'ArrowRight' },
   { id: 'run', label: 'Correr', group: 'Moverse', code: 'ShiftLeft', also: 'ShiftRight' },
   { id: 'jump', label: 'Saltar / freno de mano', group: 'Moverse', code: 'Space' },
+  { id: 'crouch', label: 'Agacharse / bajar volando', group: 'Moverse', code: 'KeyC' },
   { id: 'use', label: 'Usar: coches, tiendas, objetos', group: 'Calle', code: 'KeyF' },
   { id: 'rob', label: 'Robar o atracar', group: 'Calle', code: 'KeyX' },
   { id: 'greet', label: 'Saludar / bocina', group: 'Calle', code: 'KeyG' },
@@ -45,7 +46,6 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'later', label: 'Adelantar 3 horas', group: 'Juego', code: 'KeyT' },
   { id: 'home', label: 'Volver al inicio', group: 'Juego', code: 'KeyP' },
   { id: 'fly', label: 'Volar (modo creativo)', group: 'Juego', code: 'KeyV' },
-  { id: 'sink', label: 'Bajar volando', group: 'Juego', code: 'KeyC' },
 ];
 
 const STORE_KEY = 'cta-teclas';
@@ -72,6 +72,8 @@ export class Bindings {
     this.reset(false);
     try {
       const saved = JSON.parse(store?.getItem(STORE_KEY) ?? '{}') as Record<string, unknown>;
+      // Agacharse comparte tecla con bajar volando, que antes iba suelta.
+      if (!('crouch' in saved) && 'sink' in saved) saved.crouch = saved.sink;
       for (const { id } of ACTIONS) {
         const code = saved[id];
         if (typeof code === 'string' && !RESERVED.has(code)) this.codes.set(id, code);

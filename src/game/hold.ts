@@ -171,6 +171,8 @@ export interface HoldFrame {
   /** Vaivén del paso, −1..1, y cuánto se mueve. */
   swing: number;
   move: number;
+  /** Metros que baja el cuerpo por ir agachado: el arma baja con él. */
+  low?: number;
 }
 
 const newWrist = (): WristPath => ({ heel: new THREE.Vector3(), out: new THREE.Vector3(), wide: new THREE.Vector3(), wrist: new THREE.Vector3(), elbow: new THREE.Vector3() });
@@ -432,8 +434,9 @@ export class Hold {
   }
 
   /** Lleva un punto de la guardia adonde se mira: gira sobre los hombros o, visto desde dentro, sobre los ojos. */
-  private follow(point: THREE.Vector3, { eye }: HoldFrame, tip: number, side = 1): void {
-    const [py, pz] = eye ? [eye.y, eye.z] : [SHOULDER_Y, 0];
+  private follow(point: THREE.Vector3, { eye, low = 0 }: HoldFrame, tip: number, side = 1): void {
+    const [py, pz] = eye ? [eye.y, eye.z] : [SHOULDER_Y - low, 0];
+    point.y -= low;
     if (eye) {
       const [hip, sight] = [HIP[this.kind], SIGHT[this.kind]];
       const mix = (i: 0 | 1 | 2): number => hip[i] + (sight[i] - hip[i]) * this.sight;

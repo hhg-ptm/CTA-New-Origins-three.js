@@ -576,7 +576,10 @@ export class Vehicle {
 
   /** True si un círculo (x, z, radius) toca la carrocería en su pose actual; con `y`, solo si llega a esa cota. */
   collides(x: number, z: number, radius: number, y?: number): boolean {
-    if (apart(this.y)) return false;
+    // Se pregunta por toda la flota en cada punto de cada mirada: los que quedan lejos salen antes de hacer cuentas.
+    const far = radius + this.reach;
+    const [dx, dz] = [x - this.x, z - this.z];
+    if (dx > far || dx < -far || dz > far || dz < -far || apart(this.y)) return false;
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     for (const offset of this.bulk.spine) {

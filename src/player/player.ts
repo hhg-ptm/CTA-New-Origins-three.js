@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
-import { approach, bodyPose, crouched, footfalls, gaitStep, type BoneName, legTo } from '../core/gait';
+import { approach, bodyPose, crouched, DUCK, ducked, footfalls, gaitStep, type BoneName, legTo } from '../core/gait';
 import { gesturePose, type Gesture } from '../core/gesture';
 import { type boardPose, handlePose, haulPose, CAP_S, helmetWork, type liftWork } from '../core/ride';
 import { Footing } from '../core/footing';
@@ -141,6 +141,9 @@ export class Player {
   /** ¿Hay alguien sentado ahí? */
   taken?: (x: number, z: number) => boolean;
   private jumpV = 0;
+  /** Quiere ir agachado, y lo que ya se ha agachado, de 0 a 1. */
+  crouching = false;
+  private duck = 0;
   /** Salto de una valla en marcha: lo que lleva hecho, de 0 a 1. */
   private vaulting: (Vault & { t: number; yaw: number; pace: number }) | null = null;
   /** Agachándose para despegar, y salto pedido un poco antes de poder darlo. */
@@ -301,7 +304,8 @@ export class Player {
     this.perched = false;
     this.vaulting = this.rolling = null;
     this.crouch = this.early = this.airborne = this.hopRun = this.fade = 0;
-    this.hopped = false;
+    this.hopped = this.crouching = false;
+    this.duck = 0;
     this.air = this.dip = this.surge = this.lastPace = 0;
     this.shoulder(true);
     this.jumpV = 0;
@@ -495,6 +499,8 @@ export class Player {
     // El frente es −Z: empujar hacia −Z tira de frente.
     const back = this.flinchZ > 0 ? -1 : 1;
     const yaw = Math.hypot(dx, dz) > 0.1 ? Math.atan2(-dx * back, -dz * back) : this.yaw;
+    this.crouching = false;
+    this.duck = 0;
     this.falling = { t: 0, back, side: this.flinchX > 0 ? -1 : 1, yaw };
     this.weaponHolder.visible = false;
     this.velocity.set(0, 0);
@@ -505,6 +511,11 @@ export class Player {
     if (this.falling) return;
     this.die(dx, dz);
     this.falling!.slide = { vx: dx * speed, vz: dz * speed, rest: 1 };
+  }
+
+  /** Metros que baja el pecho por ir agachado. */
+  get low(): number {
+    return DUCK.chest * this.duck;
   }
 
   get fallen(): boolean {
@@ -712,6 +723,11 @@ export class Player {
    */
   jump(world?: CollisionWorld): boolean {
     if (this.falling) return false;
+    if (this.crouching) {
+      // Agachado, lo primero es ponerse de pie.
+      this.crouching = false;
+      return false;
+    }
     // Al salirse de un borde aún se llega a tiempo de saltar.
     const late = this.jumpHeight > 0 && !this.hopped && this.airborne < LATE_S;
     if (this.vaulting || this.rolling || this.crouch > 0 || ((this.jumpHeight > 0.001 || this.jumpV !== 0) && !late)) {
@@ -887,6 +903,8 @@ export class Player {
 
   /** Sentado al volante: sigue a la carrocería, con piernas y brazos doblados. */
   sit(mount: Mount, steer = 0): void {
+    this.crouching = false;
+    this.duck = 0;
     const { root: car, seat } = mount;
     const bike = mount.model.bike !== undefined;
     this.shoulder(bike);
@@ -1437,7 +1455,8 @@ export class Player {
       if (Math.abs(stride) > 1.82) stride = angle(stride + Math.PI);
     }
     this.stride = approach(this.stride, stride, 12, dt);
-    const pose = bodyPose(this.phase, speed, run, move, this.time, this.perchedFooting(world, dt) ?? this.stairFooting(world, dt), this.workAt || this.hasWeapon ? 0 : 1 - this.rhythm);
+    // Con la cámara en los ojos no se echa adelante: metería la cara en la pared.
+    const pose = ducked(bodyPose(this.phase, speed, run, move, this.time, this.perchedFooting(world, dt) ?? this.stairFooting(world, dt), this.workAt || this.hasWeapon ? 0 : 1 - this.rhythm), this.duck, this.through ? 0.3 : 1);
     // Se inclina hacia dentro de la curva, más cuanto más corre.
     const turn = dt > 0 ? Math.atan2(Math.sin(this.yaw - this.lastYaw), Math.cos(this.yaw - this.lastYaw)) / dt : 0;
     this.lastYaw = this.yaw;
@@ -1576,7 +1595,10 @@ export class Player {
     this.flinch *= Math.exp(-7 * frameDt);
     this.attackTime = Math.max(0, this.attackTime - frameDt);
     this.aimLock = Math.max(0, this.aimLock - frameDt);
-    const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1)
+    if (this.crouching && (this.aloft || this.workAt || this.jumpHeight > 0 || (input.run && (input.x !== 0 || input.z !== 0)))) this.crouching = false;
+    this.duck = approach(this.duck, this.crouching ? 1 : 0, 9, frameDt);
+    if (this.duck < 0.004) this.duck = 0;
+    const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1) * (1 - 0.42 * this.duck)
       // En los peldaños se va algo más despacio.
       * (this.onSteps(world) ? (this.floor > 0 || world.contains(this.position.x, this.position.z) ? 0.62 : 0.8) : 1);
     const dir = new THREE.Vector3()
@@ -1661,8 +1683,8 @@ export class Player {
       // Marcha atrás: al apuntar hacia el lado contrario al que se camina.
       const back = -this.velocity.x * Math.sin(this.yaw) - this.velocity.y * Math.cos(this.yaw) < -0.25 * pace;
       const steps = footfalls(this.phase);
-      if (!this.aloft && !flying) this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / (gaitStep(pace, this.runBlend) * (this.footing?.shrink ?? 1));
-      if (footfalls(this.phase) !== steps && this.jumpHeight === 0) this.onStep?.(0.35 + 0.4 * this.runBlend);
+      if (!this.aloft && !flying) this.phase += ((back ? -1 : 1) * frameDt * pace * Math.PI) / (gaitStep(pace, this.runBlend) * (1 - 0.25 * this.duck) * (this.footing?.shrink ?? 1));
+      if (footfalls(this.phase) !== steps && this.jumpHeight === 0) this.onStep?.((0.35 + 0.4 * this.runBlend) * (1 - 0.7 * this.duck));
     }
     this.time += frameDt;
 
@@ -1724,13 +1746,13 @@ export class Player {
     this.torso.position.y = 0.74 + Math.abs(Math.sin(this.phase)) * (moving ? 0.018 : 0.004);
     this.torso.rotation.x = moving ? -0.06 : 0;
     this.head.position.y = this.torso.position.y + 0.58;
-    const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0 || (this.through && this.hasWeapon), pitch: this.gaze, eye: this.through ? { ...this.eyeRise, sight: this.aiming } : null, swing: Math.sin(this.phase), move };
+    const frame = { dt: frameDt, aiming: this.aiming || this.aimLock > 0 || (this.through && this.hasWeapon), pitch: this.gaze, eye: this.through ? { ...this.eyeRise, sight: this.aiming } : null, swing: Math.sin(this.phase), move, low: (DUCK.hips + (DUCK.chest - DUCK.hips) * (this.through ? 0.3 : 1)) * this.duck };
     this.hold.advance(frame);
     this.poseBody(speedNow, run, move, facingAim && moving, frameDt, world);
     if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
     if (moving || this.hasWeapon) this.dancing = null;
-    const free = !moving && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
+    const free = !moving && this.duck === 0 && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
     this.fiddle(free, frameDt);
     // Un gesto acaba antes de que empiece otro distinto.
     const wanted = this.dancing ?? this.fidget;
@@ -1741,7 +1763,7 @@ export class Player {
     if (this.stoop > 0.02) this.poseStoop();
     else if (this.workAt && !moving) this.poseWork();
     else if (this.hauling) for (const [bone, turn] of Object.entries(gesturePose('haul', this.time).bones)) if (turn) this.poseRig(bone as keyof typeof this.rig, ...turn);
-    this.propFoot(world, !moving && !this.perched && !this.aloft && this.jumpHeight === 0 && !this.dancing && !this.aiming && !this.hauling && !this.workAt && !this.fidget && this.rhythm < 0.05 && this.attackTime <= 0, frameDt);
+    this.propFoot(world, !moving && this.duck < 0.05 && !this.perched && !this.aloft && this.jumpHeight === 0 && !this.dancing && !this.aiming && !this.hauling && !this.workAt && !this.fidget && this.rhythm < 0.05 && this.attackTime <= 0, frameDt);
     this.fadePose(frameDt);
     if (!this.hasWeapon) this.poseHandset(frameDt);
     const chest = this.rig.TorsoPivot;

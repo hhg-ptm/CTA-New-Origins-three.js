@@ -397,3 +397,29 @@ export function crouched(pose: BodyPose, k: number): BodyPose {
   }
   return { bones, drop: pose.drop + 0.12 * k, sway: pose.sway };
 }
+
+/** Lo que bajan la cadera, el pecho y la cabeza de quien va agachado del todo, en metros. */
+export const DUCK = { hips: 0.36, chest: 0.43, head: 0.46 } as const;
+
+/** La misma pose en cuclillas, quieto o andando, con las plantas en el suelo: `k` de 0 a 1 y `lean`, lo que echa el pecho adelante. */
+export function ducked(pose: BodyPose, k: number, lean = 1): BodyPose {
+  if (k <= 0) return pose;
+  const bones = { ...pose.bones };
+  const add = (name: BoneName, x: number, z = 0): void => { bones[name] = [bones[name][0] + x, bones[name][1], bones[name][2] + z]; };
+  const drop = DUCK.hips * k;
+  add('TorsoPivot', -0.46 * k * lean);
+  add('HeadPivot', 0.36 * k * lean);
+  for (const side of ['Left', 'Right'] as const) {
+    const s = side === 'Left' ? 1 : -1;
+    // Cada pie se queda donde estaba y la pierna se dobla lo que haga falta.
+    const [thigh, shin] = [bones[`Leg${side}`][0], bones[`Leg${side}`][0] + bones[`Knee${side}`][0]];
+    const down = BONE_M * (Math.cos(thigh) + Math.cos(shin));
+    const leg = solve({ x: BONE_M * (Math.sin(thigh) + Math.sin(shin)), y: 0, pitch: shin + bones[`Foot${side}`][0] }, Math.max(TUCK_M, down - drop));
+    add(`Leg${side}`, leg.hip - thigh, s * 0.1 * k);
+    add(`Knee${side}`, leg.knee - (shin - thigh));
+    add(`Foot${side}`, leg.foot - bones[`Foot${side}`][0], s * -0.1 * k);
+    add(`Arm${side}`, 0.3 * k);
+    add(`Elbow${side}`, 0.55 * k);
+  }
+  return { bones, drop: pose.drop + drop, sway: pose.sway };
+}

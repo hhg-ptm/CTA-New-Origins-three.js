@@ -691,6 +691,23 @@ ortográfica) ya no existe.
 - La cámara se acerca hasta 4,5 m (antes 9) para ver las caras; a la distancia normal apenas se distinguen.
 - `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
 
+### Agacharse
+
+- `C` agacha y levanta (volando, baja). Correr o saltar pone de pie. Se anda un 42 % más despacio y casi sin ruido.
+- La postura es `ducked` (`src/core/gait.ts`): baja la cadera y recalcula cada pierna para que el pie no se mueva de su sitio. El arma
+  baja con el cuerpo en las tres cámaras (`low` en `src/game/hold.ts`).
+- De pie, la cabeza asoma por encima de un coche y la policía la ve y le dispara, con peor puntería. Agachado, el coche tapa del todo.
+
+### Táctica de la policía
+
+- **Tiroteo:** se turnan para asomarse, se cubren desde ángulos distintos, se meten si se les apunta y, si el jugador lleva 3 s
+  atrincherado y no lo tienen ya entre dos, uno lo rodea mientras los demás lo entretienen. El que está solo pide refuerzos.
+- **Búsqueda:** calculan por dónde seguía huyendo (`hunch`, también para los coches patrulla), miran primero los rincones que no se veían
+  y no repiten los que ya ha registrado otro. Oyen más lejos a quien corre y casi nada a quien va agachado.
+- **Detención:** el primero detiene y los demás cierran la salida.
+- Diez agentes en un tiroteo cuestan unos 0,9 ms por fotograma. Las búsquedas de refugio se reparten entre fotogramas (`NOOK_LOOKS`).
+- Capturas en `docs/evidence/agacharse-y-policia/`.
+
 ### Policía, heridas y atropellos
 
 - **Llegada (26-dic).** Los coches salen de la calle desde la que antes se llega (`costsTo`), van hasta donde los han llamado y solo peinan los alrededores cuando
