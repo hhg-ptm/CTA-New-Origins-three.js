@@ -693,7 +693,7 @@ ortográfica) ya no existe.
 
 ### Agacharse
 
-- `C` agacha y levanta (volando, baja). Correr o saltar pone de pie. Se anda un 42 % más despacio y casi sin ruido.
+- `C` agacha y levanta (volando, baja). Correr o saltar pone de pie; pulsada a la carrera, agacha hasta soltar la tecla de correr. Se anda un 42 % más despacio y casi sin ruido.
 - La postura es `ducked` (`src/core/gait.ts`): baja la cadera y recalcula cada pierna para que el pie no se mueva de su sitio. El arma
   baja con el cuerpo en las tres cámaras (`low` en `src/game/hold.ts`).
 - De pie, la cabeza asoma por encima de un coche y la policía la ve y le dispara, con peor puntería. Agachado, el coche tapa del todo.

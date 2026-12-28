@@ -137,6 +137,12 @@ describe('de pie y quieto', () => {
 });
 
 describe('Agachado', () => {
+  it('visto desde los ojos no adelanta los brazos', () => {
+    const pose = bodyPose(0, 0, 0, 0, 0);
+    expect(ducked(pose, 1, 0.3).bones.ArmLeft[0]).toBeCloseTo(pose.bones.ArmLeft[0]);
+    expect(ducked(pose, 1).bones.ArmLeft[0]).toBeGreaterThan(pose.bones.ArmLeft[0]);
+  });
+
   it('baja la cadera y cada pie se queda a la altura que llevaba', () => {
     for (const [phase, speed, move] of [[0, 0, 0], [0.4, 1.2, 1], [1.6, 1.2, 1], [3, 1.2, 1], [5, 1.2, 1]] as const) {
       const pose = bodyPose(phase, speed, 0, move, 0);

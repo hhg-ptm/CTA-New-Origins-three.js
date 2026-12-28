@@ -418,8 +418,9 @@ export function ducked(pose: BodyPose, k: number, lean = 1): BodyPose {
     add(`Leg${side}`, leg.hip - thigh, s * 0.1 * k);
     add(`Knee${side}`, leg.knee - (shin - thigh));
     add(`Foot${side}`, leg.foot - bones[`Foot${side}`][0], s * -0.1 * k);
-    add(`Arm${side}`, 0.3 * k);
-    add(`Elbow${side}`, 0.55 * k);
+    // Vistos desde los ojos (`lean` corto), los brazos adelantados taparían la calle.
+    add(`Arm${side}`, 0.3 * k * (lean < 1 ? 0 : 1));
+    add(`Elbow${side}`, 0.55 * k * lean);
   }
   return { bones, drop: pose.drop + drop, sway: pose.sway };
 }

@@ -4896,7 +4896,7 @@ const PRESS: Partial<Record<Action, () => void>> = {
   fly: takeOff,
   jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !carrier() && !player.fallen && downFor < 0) player.jump(strollWorld); },
   crouch() {
-    if (creative.flying || vehicle.occupied || ride || carrier() || nook || handsUp || player.tied || player.haul || downFor >= 0 || custody || away) return;
+    if (creative.flying || vehicle.occupied || ride || carrier() || nook || handsUp || player.tied || player.fallen || player.haul || downFor >= 0 || custody || away) return;
     player.crouching = !player.crouching;
   },
   use: interact,

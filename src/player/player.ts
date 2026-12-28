@@ -144,6 +144,8 @@ export class Player {
   /** Quiere ir agachado, y lo que ya se ha agachado, de 0 a 1. */
   crouching = false;
   private duck = 0;
+  /** Venía corriendo cuando se agachó y no ha soltado la tecla. */
+  private winded = false;
   /** Salto de una valla en marcha: lo que lleva hecho, de 0 a 1. */
   private vaulting: (Vault & { t: number; yaw: number; pace: number }) | null = null;
   /** Agachándose para despegar, y salto pedido un poco antes de poder darlo. */
@@ -1595,10 +1597,14 @@ export class Player {
     this.flinch *= Math.exp(-7 * frameDt);
     this.attackTime = Math.max(0, this.attackTime - frameDt);
     this.aimLock = Math.max(0, this.aimLock - frameDt);
-    if (this.crouching && (this.aloft || this.workAt || this.jumpHeight > 0 || (input.run && (input.x !== 0 || input.z !== 0)))) this.crouching = false;
+    // Correr lo pone de pie; pero quien se agacha a la carrera, con la tecla aún pulsada, se queda agachado hasta que la suelte.
+    if (!input.run) this.winded = false;
+    else if (!this.crouching) this.winded = true;
+    const sprint = input.run && !(this.crouching && this.winded);
+    if (this.crouching && (this.aloft || this.workAt || this.jumpHeight > 0 || (sprint && (input.x !== 0 || input.z !== 0)))) this.crouching = false;
     this.duck = approach(this.duck, this.crouching ? 1 : 0, 9, frameDt);
     if (this.duck < 0.004) this.duck = 0;
-    const speed = (input.run ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1) * (1 - 0.42 * this.duck)
+    const speed = (sprint ? PLAYER.run : PLAYER.walk) * (input.speedScale ?? 1) * (1 - 0.42 * this.duck)
       // En los peldaños se va algo más despacio.
       * (this.onSteps(world) ? (this.floor > 0 || world.contains(this.position.x, this.position.z) ? 0.62 : 0.8) : 1);
     const dir = new THREE.Vector3()

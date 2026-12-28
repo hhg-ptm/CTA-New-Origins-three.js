@@ -11,6 +11,8 @@ corregido, sin reproducirlo.
 
 | Fallo | Arreglo | Comprobado |
 |---|---|---|
+| Pulsar agacharse mientras se corre no hacía nada | Se agacha y sigue así hasta soltar la tecla de correr | prueba y jugando |
+| En primera persona, agachado y sin arma, los puños tapaban la calle | Los brazos ya no se adelantan en esa cámara | prueba y jugando |
 | Un coche tapaba al jugador de pie igual que si no asomara | Se mira también la cabeza, por encima del techo | jugando |
 | Buscar refugio gastaba hasta 9 ms en un solo fotograma | Se reparte en varios | prueba y jugando |
 | Cada mirada o bala hacía cuentas con todos los coches de la calle | Los lejanos se descartan antes (`Vehicle.collides`) | prueba y jugando |

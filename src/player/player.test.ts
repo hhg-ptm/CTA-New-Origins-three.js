@@ -191,6 +191,18 @@ describe('Agacharse', () => {
     expect(Math.max(...steps)).toBeLessThan(upright.step * 0.6);
   });
 
+  it('a la carrera también se agacha, y sigue agachado hasta soltar la tecla de correr', () => {
+    const player = at(6, 0);
+    walk(player, 0, 1, 20, true);
+    player.crouching = true;
+    walk(player, 0, 1, 40, true);
+    expect(player.crouching).toBe(true);
+    expect(player.pace).toBeLessThan(PLAYER.walk);
+    walk(player, 0, -1, 5);
+    walk(player, 0, -1, 20, true);
+    expect(player.crouching).toBe(false);
+  });
+
   it('correr o saltar lo pone de pie, y agachado no despega', () => {
     const player = at(6, 0);
     player.crouching = true;
