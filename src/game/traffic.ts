@@ -45,6 +45,8 @@ export interface TrafficHooks {
   claim?(car: Vehicle): NpcAgent | null;
   /** ¿Está ocupada esa plaza por un coche de adorno? */
   taken?(at: Vec2): boolean;
+  /** ¿Tiene ya su modelo? Sin él sería un coche invisible con el que se choca. */
+  ready?(car: Vehicle): boolean;
   /** Lleva algo dentro: no se retira de la calle aunque quede lejos. */
   kept?(car: Vehicle): boolean;
   /** Deja un coche como de fábrica. */
@@ -379,6 +381,7 @@ export class Traffic {
 
   /** Pone un coche en circulación en un punto libre y fuera de la vista. */
   launch(t: TrafficCar, anywhere: boolean, near?: Vec2 & { r: number }, base?: Vec2): boolean {
+    if (this.hooks.ready?.(t.car) === false) return false;
     // Quien acude a un sitio sale de la calle desde la que antes se llega, no de una cualquiera de los alrededores.
     const from = near ? this.waysTo(near, t.medic, base) : null;
     // En un mapa grande la mayoría de las calles quedan lejos: se sortea entre las de alrededor.
@@ -408,6 +411,7 @@ export class Traffic {
 
   /** Sale de la plaza que tiene junto a la calle, aunque se le vea; `false` si hay algo en ella. */
   depart(t: TrafficCar, bay: Vec2 & { heading: number }): boolean {
+    if (this.hooks.ready?.(t.car) === false) return false;
     const { link, along, off } = nearestOnRoad(this.net, bay, t.medic);
     if (off > 6 || this.fleet().some((c) => c !== t.car && Math.hypot(c.x - bay.x, c.z - bay.z) < 5)) return false;
     const route = new Route(this.net, link, this.rnd);
@@ -419,7 +423,7 @@ export class Traffic {
   /** Un coche del fondo llega a donde ya circulan los de verdad: sigue por su carril uno de los que esperan turno. */
   adopt(route: Route, hour: number): boolean {
     const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
-    const t = passing.find((o) => !o.out && !this.hooks.kept?.(o.car));
+    const t = passing.find((o) => !o.out && !this.hooks.kept?.(o.car) && this.hooks.ready?.(o.car) !== false);
     if (!t || passing.filter((o) => o.driver).length >= trafficAt(hour, passing.length)) return false;
     const at = route.at(0);
     if (this.world.bridged?.(at.x, at.z) || this.cars.some((o) => o.out && Math.hypot(o.car.x - at.x, o.car.z - at.z) < 9)) return false;
@@ -470,7 +474,7 @@ export class Traffic {
   /** Cruza un coche patrulla en la calle, si cabe y nadie lo ve llegar. */
   barricade(t: TrafficCar, link: number, along: number): (Vec2 & { heading: number }) | null {
     const route = new Route(this.net, link, this.rnd);
-    if (route.length() < 6) return null;
+    if (route.length() < 6 || this.hooks.ready?.(t.car) === false) return null;
     route.along = Math.max(2, Math.min(route.length() - 2, along));
     const at = route.at(0);
     if (!this.hooks.hidden(at.x, at.z) || this.world.bridged?.(at.x, at.z)) return null;
@@ -565,6 +569,7 @@ export class Traffic {
 
   /** Lo deja como nuevo en una plaza que no se vea. */
   private stow(t: TrafficCar): boolean {
+    if (this.hooks.ready?.(t.car) === false) return false;
     // Hay miles de plazas en la ciudad: las de alrededor se apartan una vez por repaso, y si para uno no hay sitio, para el resto tampoco.
     const near = this.closeBays ??= this.bays.flatMap((bay, i) => (this.hooks.inRange?.(bay.x, bay.z, false) === false ? [] : [i]));
     const from = Math.floor(this.rnd() * near.length);

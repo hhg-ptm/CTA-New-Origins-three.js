@@ -701,6 +701,16 @@ ortográfica) ya no existe.
 - La rueda que cuelga de un muro no tira del coche hacia abajo.
 - Al subir a un coche o una moto se elige una puerta a la que se llegue andando (`doorway` con `handy`); al bajar, un lado a su altura.
 
+### Choques, saltos y postura al apuntar
+
+- El daño del choque crece con el cuadrado de la velocidad (`CRASH_HARM` en `src/main.ts`): a 50 km/h un coche normal pierde
+  un 10 %, a 120 km/h un 65 %. Desde 32 km/h se hace daño quien conduce y desde 83 km/h atraviesa el parabrisas (`jarDriver`).
+- Coches y motos tienen velocidad vertical (`soar` en `src/game/vehicle.ts`): desde 22 km/h despegan si el suelo se va más
+  deprisa de lo que caen. En el aire no hay motor, freno ni volante. Al caer se hunde la suspensión y, si es fuerte, hay daño (`landCar`).
+  El del jugador se lanza por desniveles de hasta 2,3 m; el tráfico no.
+- Para apuntar cuenta la cabeza de la figura tal como se ve (`bodyUnder` y `tallOf`), en cualquier postura.
+- Ningún coche del tráfico sale sin su modelo descargado (`ready` en `TrafficHooks`), y un aparcado que no se dibuja tampoco estorba.
+
 ### Agacharse
 
 - `C` agacha y levanta (volando, baja). Correr o saltar pone de pie; pulsada a la carrera, agacha hasta soltar la tecla de correr. Se anda un 42 % más despacio y casi sin ruido.

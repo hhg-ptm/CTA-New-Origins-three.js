@@ -29,4 +29,17 @@ describe('los coches aparcados', () => {
     cars.yield(car.index, false);
     expect(cars.holds(car)).toBe(true);
   });
+
+  it('el que no se dibuja no estorba, y vuelve en cuanto se va el que lo tapaba', () => {
+    const cars = new ParkedCars(bays, () => 0);
+    const p = bays.find((q) => cars.holds(q))!;
+    let covered = true;
+    const busy = (c: { x: number }): boolean => covered && c.x === p.x;
+    cars.update(p.x, p.z, busy);
+    expect(cars.touches(p.x, p.z, 0.27)).toBe(false);
+    expect(cars.update(p.x, p.z, busy)).toBe(false);
+    covered = false;
+    expect(cars.update(p.x, p.z, busy)).toBe(true);
+    expect(cars.touches(p.x, p.z, 0.27)).toBe(true);
+  });
 });

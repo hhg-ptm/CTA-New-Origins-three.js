@@ -383,6 +383,24 @@ describe('Coches de los vecinos', () => {
   });
 });
 
+describe('modelos sin descargar', () => {
+  it('no sale a la calle ningún coche que aún no se puede dibujar', () => {
+    const open = { collide: () => false, groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0 };
+    let ready = false;
+    const traffic: Traffic = new Traffic(3, PROTOTIPO.roads, open, () => [], {
+      honk() {}, bail() {}, struck() {}, crashed() {}, hidden: () => true, renew: (car, at) => car.renew(at), ready: () => ready,
+    }, 4);
+    const me: RoadUser = { x: 0, z: 0, onFoot: false, aiming: false, dirX: 0, dirZ: 1 };
+    const run = (): number => {
+      for (let t = 0; t < 10; t += DT) traffic.update(DT, 12, [], me);
+      return traffic.cars.filter((c) => c.out).length;
+    };
+    expect(run()).toBe(0);
+    ready = true;
+    expect(run()).toBeGreaterThan(0);
+  });
+});
+
 describe('sirenas', () => {
   /** Una calle ancha de ida y vuelta, sin nada a los lados. */
   const open = { collide: () => false, groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0, stepsAt: () => false };

@@ -647,6 +647,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
   claim: () => crowd.claimCar(),
   taken: (at) => parked.holds(at),
   kept: (car) => cargo.of(car) !== null || nook?.car === car,
+  ready: (car) => car.dressed || car.kind === 'bus',
   // Las plazas donde los concesionarios entregan lo vendido quedan libres.
 }, 9, { bays: world.zone.parking.filter((b) => !world.zone.dealers?.some((d) => d.deliveries.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 0.5))), owned: world.zone.owners }, Math.max(...UNITS_BY_LEVEL), Math.floor(Math.random() * STREET_KINDS.length), true);
 let landing: Landing | null = null;
@@ -978,7 +979,8 @@ function loadCar(file: string): Promise<void> {
       learnShape(kind, model);
       parked.model(kind, model).catch((error: unknown) => console.error(`No se pudo aligerar el coche ${file}:`, error));
     }
-    for (const car of [homeCar, ...displays]) if (fileOf(car.kind) === file) car.attachModel(model, car.tuning!.paint);
+    // También los comprados y el del encargo, si se entregaron antes de llegar su modelo.
+    for (const car of new Set([homeCar, ...displays, ...ownCars.map((o) => o.car), ...(job ? [job.car] : [])])) if (!car.dressed && fileOf(car.kind) === file) car.attachModel(model, car.tuning?.paint ?? CAR_PAINT);
     traffic.cars.forEach(({ car, unit, medic }, i) => {
       if (car.kind === 'bus' || fileOf(car.kind) !== file) return;
       if (medic) car.attachModel(model, 0xf0f1ef, ambulanceLivery());
@@ -1209,11 +1211,16 @@ const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const aimPoint = new THREE.Vector3();
 let aimedCar: THREE.Vector3 | null = null;
 /** Persona bajo el cursor y la parte del cuerpo señalada. */
-let aimedBody: { agent: NpcAgent; part: BodyPart; y: number } | null = null;
+let aimedBody: { agent: NpcAgent; part: BodyPart; x: number; y: number; z: number } | null = null;
 const bodyFoot = new THREE.Vector3();
 const bodyTop = new THREE.Vector3();
 const onRay = new THREE.Vector3();
 const onBody = new THREE.Vector3();
+const bodyHead = new THREE.Vector3();
+/** Del centro de la cabeza a la coronilla. */
+const CROWN_M = 0.16;
+/** Lo alto que está alguien en la postura en la que se le ve. */
+const tallOf = (a: NpcAgent): number => (npcView.headOf(a.id, bodyHead) ? Math.max(0.3, bodyHead.y + CROWN_M - a.y) : 1.78);
 
 /** A quién señala el cursor, y en qué parte: el más cercano a la cámara. */
 function bodyUnder(ray: THREE.Ray): typeof aimedBody {
@@ -1222,15 +1229,27 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
   for (const a of npcs.agents) {
     if (!a.active || !a.alive || a.seat || a.floor !== player.floor || Math.hypot(a.x - player.position.x, a.z - player.position.z) > SIGHT_M) continue;
     const low = a.down > 0 || a.fling !== undefined;
-    const tall = low ? 0.4 : a.gesture === 'sit' || a.base === 'sit' ? 1.32 : a.gesture === 'cower' || a.gesture === 'kneel' ? 1.2 : 1.78;
     bodyFoot.set(a.x, a.y, a.z);
-    bodyTop.set(a.x, a.y + tall, a.z);
-    if (ray.distanceSqToSegment(bodyFoot, bodyTop, onRay, onBody) > (low ? 0.35 : 0.07)) continue;
+    // De lejos basta con una criba: la postura exacta se mira solo de quien está cerca de la mira.
+    if (ray.distanceSqToSegment(bodyFoot, bodyTop.set(a.x, a.y + 1.8, a.z), onRay, onBody) > 0.8) continue;
+    // Agachado, de rodillas o inclinado, la cabeza está donde se ve, no donde estaría de pie.
+    const tall = low ? 0.4 : tallOf(a);
+    const seen = !low && npcView.headOf(a.id, bodyHead);
+    if (seen) bodyTop.copy(bodyHead);
+    else bodyTop.set(a.x, a.y + tall, a.z);
+    const head = seen && ray.distanceSqToPoint(bodyHead) < HEAD_R ** 2;
+    if (!head && ray.distanceSqToSegment(bodyFoot, bodyTop, onRay, onBody) > (low ? 0.35 : 0.07)) continue;
+    // Por encima de la cabeza no hay nada a lo que dar.
+    if (seen && !head && onBody.y > bodyHead.y - 0.02 && onRay.y > bodyHead.y + CROWN_M) continue;
+    if (head) ray.closestPointToPoint(bodyHead, onRay);
     const away = onRay.distanceTo(ray.origin);
     if (away >= near) continue;
     near = away;
-    const part = low ? 'torso' : partAt((onBody.y - a.y) / tall);
-    best = { agent: a, part, y: a.y + (low ? 0.25 : (PART_Y[part] * tall) / 1.78) };
+    const share = head ? 1 : (onBody.y - a.y) / tall;
+    const part = low ? 'torso' : head ? 'head' : seen && share > 0.82 ? 'torso' : partAt(share);
+    // El cuerpo se inclina de los pies a la cabeza.
+    const up = low ? 0 : part === 'head' ? 1 : part === 'legs' ? 0.28 : 0.65;
+    best = { agent: a, part, x: a.x + (bodyTop.x - a.x) * up, y: low ? a.y + 0.25 : part === 'head' && seen ? bodyHead.y : a.y + (PART_Y[part] * tall) / 1.78, z: a.z + (bodyTop.z - a.z) * up };
   }
   return best;
 }
@@ -1322,16 +1341,16 @@ function aimDirection(): { dx: number; dz: number } {
     if (aimedSeat && seatedAt(aimedSeat.agent)) aimedCar!.copy(seatHead).setY(seatHead.y - (aimedSeat.part === 'head' ? 0 : 0.2));
   }
   aimedBody = arsenal.equippedId !== null && !vehicle.occupied ? bodyUnder(raycaster.ray) : null;
-  if (aimedBody && aimedCar && onCar(aimedCar) < onCar(aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z))) aimedBody = null;
+  if (aimedBody && aimedCar && onCar(aimedCar) < onCar(aimPoint.copy(aimedBody))) aimedBody = null;
   if (aimedBody) aimedCar = aimedSeat = null;
   if (ground3d) {
-    aimSpot = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : lookedAt(raycaster.ray);
+    aimSpot = aimedBody ? aimPoint.copy(aimedBody) : aimedCar ? aimPoint.copy(aimedCar) : lookedAt(raycaster.ray);
     const dx = aimSpot.x - player.position.x;
     const dz = aimSpot.z - player.position.z;
     // Mirándose a los pies, el rumbo lo da la cámara.
     return dx * view.forward.x + dz * view.forward.z > 0.6 ? { dx, dz } : { dx: view.forward.x, dz: view.forward.z };
   }
-  const hit = aimedBody ? aimPoint.set(aimedBody.agent.x, aimedBody.y, aimedBody.agent.z) : aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
+  const hit = aimedBody ? aimPoint.copy(aimedBody) : aimedCar ? aimPoint.copy(aimedCar) : raycaster.ray.intersectPlane(aimPlane, aimPoint);
   if (hit) {
     const dx = hit.x - player.position.x;
     const dz = hit.z - player.position.z;
@@ -1372,7 +1391,7 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
   const cursor = Math.hypot(aim.dx, aim.dz);
   const { position: at, floor } = player;
   // El primero de la línea, sin dispersión: quien recibiría un disparo perfecto.
-  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: Math.min(reach, cursor + 1.5), damage: 0, exact: is3d(), floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, aimed: aimedBody ?? undefined }).pellets[0]!;
+  const line = resolveShot({ ox: at.x, oz: at.z, dirX: aim.dx, dirZ: aim.dz, spreadRad: 0, pellets: 1, range: Math.min(reach, cursor + 1.5), damage: 0, exact: is3d(), floor, world: footWorld, height: gun ? bulletLine(aim, reach) : undefined, agents: npcs.agents, tall: tallOf, aimed: aimedBody ?? undefined }).pellets[0]!;
   const spread = gun ? spreadNow(gun, steady) : 0;
   const distance = Math.min(cursor, reach * 1.6);
   // Radio en pantalla de la dispersión a esa distancia.
@@ -1603,6 +1622,50 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
   Object.assign(care, { smoke: 0, wreck: 0, shot: false });
 }
 
+/** Daño del golpe: crece con el cuadrado de la velocidad. A 30 km/h apenas se nota; a 150 lo deja ardiendo. */
+const CRASH_HARM = 0.06;
+/** Desde estos metros por segundo se hace daño quien va dentro, y desde estos otros sale despedido. */
+const HURT_MS = 9;
+const THROWN_MS = 23;
+
+/** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde iba. */
+function jarDriver(speed: number, dx: number, dz: number): void {
+  if (!vehicle.occupied || vehicle instanceof Bike || vehicle.kind === 'bus' || speed < HURT_MS) return;
+  const harm = (speed - HURT_MS) ** 1.5 * 1.1;
+  if (speed < THROWN_MS) {
+    hurtPlayer(harm, dx, dz);
+    return;
+  }
+  // Atraviesa el parabrisas: cae por delante o, si hay pared, a un lado.
+  const car = vehicle;
+  const ahead = [car.bulk.nose + 1.2, car.bulk.nose + 0.5].map((far) => ({ x: car.x + dx * far, z: car.z + dz * far }));
+  const free = ahead.find((p) => from(car.y, () => !footWorld.collide(p.x, p.z, 0.26, 0) && Math.abs(world.groundAt(p.x, p.z) - car.y) < 1.2));
+  const at = free ?? car.doorway(footWorld);
+  if (at) {
+    car.occupied = false;
+    player.reset(at.x, at.z, from(car.y, () => world.groundAt(at.x, at.z)));
+    wearOf(car)?.shed(dx * Math.sin(car.heading) + dz * Math.cos(car.heading) > 0);
+    fx.shatter(shotEnd.set(at.x, car.y + 1, at.z), hitNormal.set(dx, 0.3, dz).normalize(), 40);
+    sound.play('hitGlass', null, { gain: 0.9 });
+    sound.play('fall', null, { gain: 0.7, delay: 0.3 });
+  }
+  hurtPlayer(harm, dx, dz);
+  if (at) player.knock(dx, dz, Math.min(9, speed * 0.3));
+}
+
+/** Cae al suelo tras un salto: los bajos y quien va dentro lo notan. */
+function landCar(car: Vehicle): void {
+  const fell = car.landed;
+  if (fell < 2.5) return;
+  sound.play('crash', car, { gain: Math.min(0.7, fell / 14), rate: 0.7 });
+  if (car === vehicle) kickCamera(Math.min(0.2, fell * 0.018), 0, 1);
+  if (fell < 7) return;
+  car.hurt((fell - 6) * 5);
+  const [dx, dz] = [Math.sin(car.heading), Math.cos(car.heading)];
+  if (car instanceof Bike) spill(car, dx, dz, fell);
+  else if (car === vehicle && fell > 10) hurtPlayer((fell - 10) * 7, dx, dz);
+}
+
 /** Choque de un coche contra algo: chapa, faros y, si era otro coche, también el otro. */
 function crashCar(car: Vehicle, mine: boolean): void {
   sound.play('crash', car, { gain: Math.min(1, car.crash / 8) });
@@ -1610,7 +1673,7 @@ function crashCar(car: Vehicle, mine: boolean): void {
   const force = Math.min(1, (car.crash - 1.5) / 8);
   const way = Math.sign(car.crashZ) || 1;
   const crumple = (one: Vehicle, x: number, z: number, to: number): void => {
-    one.hurt(force * 26);
+    one.hurt(CRASH_HARM * car.crash ** 2);
     const broken = wearOf(one)?.dent(x, 0.58, z, to, force) ?? [];
     if (broken.length > 0) fx.shatter(one.root.localToWorld(shotEnd.set(x, 0.62, -to * 2)), hitNormal.set(0, 0.2, 0), 14);
   };
@@ -3818,6 +3881,7 @@ function tryAttack(held = false): void {
     height: bulletLine(aim, weapon.range),
     exact: is3d(),
     agents: npcs.agents,
+    tall: tallOf,
     aimed: aimedBody ?? undefined,
   });
   const dirX = aim.dx / length;
@@ -5381,7 +5445,12 @@ function step(dt: number, now: number): void {
       brake: pressed('jump'),
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
-    if (vehicle.crash > 1.5) crashCar(vehicle, true);
+    if (vehicle.crash > 1.5) {
+      const [way, hit] = [vehicle.crashZ < 0 ? -1 : 1, vehicle.crash];
+      crashCar(vehicle, true);
+      jarDriver(hit, Math.sin(vehicle.heading) * way, Math.cos(vehicle.heading) * way);
+    }
+    if (vehicle.landed > 0) landCar(vehicle);
     // Del golpe puede haber salido despedido de la moto.
     if (vehicle.occupied) {
       player.position.set(vehicle.x, vehicle.y, vehicle.z);

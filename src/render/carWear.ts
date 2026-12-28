@@ -192,6 +192,11 @@ export class CarWear {
     return false;
   }
 
+  /** Salta la luna delantera, o la trasera. */
+  shed(front: boolean): void {
+    for (const { mesh } of this.panes.values()) if (mesh.name === (front ? 'GlassFront' : 'GlassBack')) mesh.visible = false;
+  }
+
   /** ¿Falta ya la luna de una puerta delantera? */
   paneless(right: boolean): boolean {
     return !(this.doorPane(right)?.mesh.visible ?? false);

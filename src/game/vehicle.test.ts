@@ -356,6 +356,61 @@ describe('Vehicle', () => {
     }
   });
 
+  describe('por el aire', () => {
+    const open: CollisionWorld = { ...wallAt(-1e6), collide: () => false };
+    /** Sube diez metros al 15 % y luego baja lo mismo. */
+    const hump: CollisionWorld = { ...open, groundAt: (_x, z) => Math.max(0, 1.5 - Math.abs(z - 20) * 0.15) };
+    const cross = (speed: number): { most: number; landed: number; car: Vehicle; flight: number } => {
+      const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+      car.speed = speed;
+      let [most, landed, flight] = [0, 0, 0];
+      for (let i = 0; i < 1200 && car.z < 70; i += 1) {
+        car.update(1 / 60, { throttle: 0.6, steer: 0, brake: false, top: speed }, hump);
+        most = Math.max(most, car.aloft);
+        landed = Math.max(landed, car.landed);
+        if (car.aloft > 0.06) flight += 1 / 60;
+      }
+      return { most, landed, car, flight };
+    };
+
+    it('salta un montículo si va deprisa, y despacio no', () => {
+      const fast = cross(30);
+      expect(fast.most).toBeGreaterThan(0.8);
+      expect(fast.flight).toBeGreaterThan(0.5);
+      expect(fast.landed).toBeGreaterThan(3);
+      expect([fast.car.aloft, fast.car.y]).toEqual([0, 0]);
+      expect(cross(5).most).toBe(0);
+    });
+
+    it('en llano y en una cuesta igual no despega', () => {
+      for (const slope of [0, 0.12, -0.12]) {
+        const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+        const ground = { ...open, groundAt: (_x: number, z: number) => z * slope };
+        car.settle(ground);
+        car.speed = 30;
+        let most = 0;
+        for (let i = 0; i < 120; i += 1) {
+          car.update(1 / 60, { throttle: 1, steer: 0, brake: false }, ground);
+          most = Math.max(most, car.aloft);
+        }
+        expect(most).toBeLessThan(0.03);
+      }
+    });
+
+    it('el del jugador se lanza por un desnivel; por un precipicio, no', () => {
+      const fall = (deep: number, occupied: boolean): Vehicle => {
+        const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+        car.occupied = occupied;
+        car.speed = 15;
+        for (let i = 0; i < 120; i += 1) car.update(1 / 60, { throttle: 1, steer: 0, brake: false }, { ...open, groundAt: (_x, z) => (z > 10 ? -deep : 0) });
+        return car;
+      };
+      expect(fall(2, true).y).toBeCloseTo(-2, 1);
+      expect(fall(2, false).z).toBeLessThan(10);
+      expect(fall(6, true).z).toBeLessThan(10);
+    });
+  });
+
   it('con dos ruedas colgando de un muro no se hunde ni vuelca', () => {
     const edge: CollisionWorld = { ...wallAt(-1e6), collide: () => false, groundAt: (x) => (x > 0.6 ? -4 : 0) };
     const car = new Vehicle({ x: 0, z: 0, heading: 0 });
