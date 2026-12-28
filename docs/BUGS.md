@@ -187,6 +187,7 @@ Todo corregido; capturas en `docs/evidence/reporte-28-dic/`.
 | Fallo | Causa | Arreglo |
 |---|---|---|
 | La mano atravesaba el subfusil | Las manos eran las de la figura, dobladas a ojo sobre un arma sin empuñadura de verdad | Manos y armas modeladas la una para la otra (`gripHands.ts`) |
+| Sin apuntar, el arma cruzada en la barriga y los codos hacia fuera | La postura bajada venía de antes de cambiar las manos | Culata al hombro, cañón al suelo y codos pegados (`READY` y `ELBOWS` en `hold.ts`); la pistola, junto al muslo |
 | Balas cortas y dispersas | Alcances de 11 a 18 m y mucha dispersión | Pistola 70 m, subfusil 85, escopeta 35, y cerca de la mitad de dispersión o menos |
 | La cabeza no mataba | Era un multiplicador, y sin apuntar a alguien no se miraba dónde daba | Un tiro mata, y la altura de la bala decide la parte |
 | Misma mira para todo | Una sola cruz | Una por arma, y marca al acertar |

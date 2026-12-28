@@ -59,6 +59,48 @@ describe('brazos', () => {
     }
   });
 
+  it('sin apuntar, el arma larga lleva la culata al hombro y los codos pegados al cuerpo', () => {
+    for (const id of ['smg', 'shotgun', 'pistol']) {
+      const root = new THREE.Group();
+      const chest = new THREE.Group();
+      chest.position.y = 0.94;
+      const holder = new THREE.Group();
+      root.add(chest, holder);
+      const hold = new Hold();
+      const joints: Record<string, THREE.Object3D> = {};
+      for (const [side, s] of [['Right', 1], ['Left', -1]] as const) {
+        const [arm, elbow, palm] = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
+        arm.position.set(s * 0.17, 0.44, 0);
+        elbow.position.set(0, -0.236, 0);
+        palm.position.set(0, -0.32, 0);
+        chest.add(arm);
+        arm.add(elbow);
+        elbow.add(palm);
+        hold.attach(side, arm, elbow, palm.position.clone());
+        joints[`elbow${side}`] = elbow;
+        joints[`palm${side}`] = palm;
+      }
+      const spec = weaponHold(id);
+      hold.equip(spec, null);
+      const frame = { dt: 0.05, aiming: false, swing: 0, move: 0 };
+      for (let i = 0; i < 60; i += 1) hold.advance(frame);
+      chest.rotation.y = hold.twist;
+      hold.apply(root, chest, holder, frame);
+      root.updateWorldMatrix(true, true);
+      const at = (name: string): THREE.Vector3 => joints[name]!.getWorldPosition(new THREE.Vector3());
+      expect(at('palmRight').distanceTo(holder.position), id).toBeLessThan(0.02);
+      // Ni en jarras ni levantado.
+      expect(at('elbowRight').x, id).toBeLessThan(0.33);
+      expect(at('elbowRight').y, id).toBeLessThan(1.3);
+      // El cañón mira al suelo.
+      expect(new THREE.Vector3(0, 1, 0).applyQuaternion(holder.quaternion).y, id).toBeLessThan(-0.5);
+      if (id === 'pistol') continue;
+      expect(at('palmLeft').distanceTo(new THREE.Vector3(0, ...spec.support!).applyMatrix4(holder.matrix)), id).toBeLessThan(0.03);
+      const butt = new THREE.Vector3(0, -0.25, 0).applyMatrix4(holder.matrix);
+      expect(butt.distanceTo(new THREE.Vector3(0.17, 1.38, 0)), id).toBeLessThan(0.2);
+    }
+  });
+
   it('los golpes son continuos y llegan delante en el impacto', () => {
     for (const kind of ['knife', 'bat', 'fists'] as const) {
       let last = strikeStance(kind, 0);

@@ -25,8 +25,9 @@ type Kind = WeaponHold['kind'] | 'fists';
 
 /** Arma bajada, al andar o quieto. */
 const READY: Record<Kind, Stance> = {
-  pistol: stance([0.21, 0.99, -0.22], [-0.75, 0.12, 0]),
-  long: stance([0.17, 1.05, -0.2], [-0.28, 0.85, 0.12], -0.12),
+  pistol: stance([0.2, 0.92, -0.24], [-0.9, 0.25, 0]),
+  // La culata en el hombro y el cañón hacia el suelo, por delante de la pierna izquierda.
+  long: stance([0.12, 1.155, -0.23], [-0.7, 0.47, 0], -0.45),
   knife: stance([0.25, 0.95, -0.2], [0.15, 0.25, 0]),
   bat: stance([0.24, 1.06, -0.2], [1.95, -0.1, 0]),
   fists: stance([0.25, 0.86, -0.06]),
@@ -75,6 +76,16 @@ const RELOAD: Record<'pistol' | 'long', Stance> = {
 const POUCH: V3 = [-0.17, 0.93, -0.1];
 /** Lo que tarda en meterse cada cartucho suelto. */
 export const SHELL_S = 0.5;
+
+/**
+ * Hacia dónde cuelga cada codo. Con un arma larga, pegados al cuerpo y el izquierdo bajo el cañón; con
+ * una corta bajada, hacia atrás, que si no el brazo queda en jarras.
+ */
+const ELBOWS: Record<'long' | 'low' | 'guard', Record<Side, V3>> = {
+  long: { Right: [0.3, -1, 0.1], Left: [-0.35, -1, 0] },
+  low: { Right: [0.12, -0.6, 1], Left: [-0.12, -0.6, 1] },
+  guard: { Right: [0.55, -1, 0.25], Left: [-0.55, -1, 0.25] },
+};
 
 const CHEST_Y = 0.94;
 const SHOULDER_Y = 1.42;
@@ -196,6 +207,8 @@ export class Hold {
   private readonly gun = new THREE.Quaternion();
   /** Lo que giran los brazos con la mirada, desde los ojos. */
   private tilt = 0;
+  /** Se mira desde sus ojos. */
+  private eyed = false;
 
   /** Manos modeladas sobre el arma: el brazo lleva la muñeca hasta ellas, no la palma. Solo quien juega. */
   modelled = false;
@@ -313,6 +326,7 @@ export class Hold {
     // Desde los ojos y sin mirar por ella, los hombros se adelantan (no se ven) para llegar a un arma apartada de la cara.
     const low = LOW[kind];
     const lowered = frame.eye ? steady * (1 - this.sight) : 0;
+    this.eyed = Boolean(frame.eye);
     this.tilt = frame.eye ? (frame.pitch ?? 0) * steady : 0;
     for (const [side, to] of [[right, low.right], [left, low.left]] as const) this.shoulderTo(root, side, to, lowered, frame);
 
@@ -489,7 +503,10 @@ export class Hold {
     root.localToWorld(this.v.copy(target));
     parent.worldToLocal(this.v);
     this.shoulder.copy(side.arm.position);
-    const pole = new THREE.Vector3(sign * 0.55, -1, 0.25);
+    const which: Side = sign > 0 ? 'Right' : 'Left';
+    const pole = new THREE.Vector3(...ELBOWS.guard[which]);
+    if (!this.eyed && this.kind === 'long') pole.set(...ELBOWS.long[which]);
+    else if (!this.eyed && this.kind !== 'fists') pole.lerp(axis.set(...ELBOWS.low[which]), 1 - Math.max(this.aim, this.tucked, this.striking ? 1 : 0));
     if (this.tilt) {
       // El codo cuelga hacia el mismo lado de la vista, no hacia el suelo.
       parent.getWorldQuaternion(this.q).premultiply(root.getWorldQuaternion(this.q2).invert());
