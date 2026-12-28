@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Materials } from '../render/materials';
+import { POND } from '../render/water';
 import type { P3, Sculpture } from './sculpture';
 
 /**
@@ -95,7 +96,7 @@ const alfonso: Build = (s, mats) => {
   const slab = mats.solid(0x6f6654, 0.95);
   const shingle = mats.solid(0x8f8878, 0.9);
   const bronze = bronzeOf(mats, 0x47564e);
-  const water = mats.solid(0x4c7672, 0.12, 0.1);
+  const water = POND;
   const turned = (mesh: THREE.Mesh): void => { mesh.rotation.y = Math.PI / 8; };
   turned(s.add(new THREE.CylinderGeometry(7.5, 7.5, 0.35, 8), concrete, 0, 0.1, 0));
   turned(s.add(new THREE.CylinderGeometry(7.25, 7.25, 0.06, 8), water, 0, 0.27, 0));

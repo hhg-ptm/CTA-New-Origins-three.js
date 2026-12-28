@@ -293,6 +293,18 @@ export class GunFx {
     this.nextHole = (this.nextHole + 1) % HOLES;
   }
 
+  /** Agua que salta, sobre todo hacia `dx, dz`. `power` 1 = una pisada fuerte. */
+  splash(at: THREE.Vector3, power: number, dx = 0, dz = 0): void {
+    const n = Math.min(20, Math.round(5 + power * 5));
+    for (let i = 0; i < n; i += 1) {
+      const turn = rand(0, Math.PI * 2);
+      const out = rand(0.3, 1.1) * (0.6 + power * 0.5);
+      this.puff(at, 0xc9dcdf, { ttl: rand(0.3, 0.6) + power * 0.06, size: rand(0.02, 0.05) * (0.8 + power * 0.3), alpha: 0.85, vx: dx + Math.cos(turn) * out, vy: rand(1, 2.1) * (0.6 + power * 0.45), vz: dz + Math.sin(turn) * out, fall: 9, drag: 0.8 });
+    }
+    // El polvo de agua que queda en el aire.
+    if (power > 0.8) for (let i = 0; i < 3; i += 1) this.puff(at, 0xd5e2e4, { ttl: rand(0.4, 0.8), size: 0.14 + power * 0.05, grow: 0.35 + power * 0.3, alpha: 0.14 + power * 0.07, vx: dx * 0.7 + rand(-0.6, 0.6), vy: rand(0.4, 1), vz: dz * 0.7 + rand(-0.6, 0.6), fall: 1.2 });
+  }
+
   /** Esquirlas de una luna o un faro. */
   shatter(at: THREE.Vector3, normal: THREE.Vector3, count = 16): void {
     for (let i = 0; i < count; i += 1) {

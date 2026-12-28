@@ -6,6 +6,7 @@ import { pointInPolygon, rectPolygon, segmentPolygon, type Vec2 } from '../core/
 import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic } from '../render/merge';
+import { streamsOf } from './streams';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, localToWorld, worldToLocal } from './building';
 import { addBusStop, busStopSolids } from './busStops';
@@ -266,7 +267,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     addPool(statics, mats, p, y, foot);
     solids.push(...poolSolids(p, y));
   }
-  for (const s of zone.streams ?? []) addStream(statics, s, mine);
+  for (const line of streamsOf(zone).lines) addStream(root, line, (x, z) => terrain.drawnHeightAt(x, z), mine);
   if (zone.railway) {
     solids.push(...addRailway(statics, mats, zone.railway, mine, trackBed(zone.decks ?? [], (x, z) => terrain.baseHeightAt(x, z))));
     const { train } = zone.railway;
@@ -508,6 +509,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   const wallNear = (x: number, z: number): boolean =>
     walls.some((poly) => pointInPolygon(x, z, poly));
   const heightAt = (x: number, z: number): number => terrain.baseHeightAt(x, z);
+  const flooded = (x: number, z: number): boolean => (streamsOf(zone).levelAt(x, z) ?? -Infinity) > heightAt(x, z) + 0.05;
   const area = { x0, z0, x1, z1 };
   const seed = x0 * 31 + z0 * 7 + 900;
   // A rodales, y más cerrada al pie de los muros.
@@ -518,7 +520,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   }
   // Césped corto en los jardines, y pasto alto y seco en el campo.
   scatterGrass(root, mats, area, 4, seed, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'soil' || blocked(x, z) || monuments.some((m) => Math.hypot(m.x - x, m.z - z) < m.r + 0.3) ? 0 : 0.92), 0xaef076, 0.3, 0.62);
-  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) || buried(zone.decks ?? [], heightAt, x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
+  scatterGrass(root, mats, area, 2.2, seed + 1, heightAt, ({ x, z }) => (surfaceAt(zone, x, z) !== 'field' || blocked(x, z) || flooded(x, z) || buried(zone.decks ?? [], heightAt, x, z) ? 0 : wild(x, z)), 0xe6d49a, 0.95);
 }
 
 const MASK = 256;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mist } from './mist';
 import { Paintwork } from './paintwork';
 import { wetness } from './wetness';
+import { RIPPLES } from './ripples';
 import { spillMaterial, windowMaterial } from './windows';
 import { createSurfaces, leafTexture, type LeafKind, type PaintedKind, type Painted, type PaintedSurface } from './textures';
 
@@ -280,17 +281,7 @@ uniform float uRainClock;
 uniform vec3 uPondSky;
 float pond = 0.0;
 float soaked = 0.0;
-float die2(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-float lattice(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(die2(i), die2(i + vec2(1, 0)), f.x), mix(die2(i + vec2(0, 1)), die2(i + vec2(1, 1)), f.x), f.y);
-}
+${RIPPLES}
 /** Cuarcita: vetas, manchas de óxido y alguna grieta. */
 vec3 quartz(vec2 p) {
   p.y += p.x * 0.35;
@@ -298,20 +289,6 @@ vec3 quartz(vec2 p) {
   vec3 rock = mix(vec3(0.17, 0.15, 0.12), vec3(0.5, 0.45, 0.37), vein);
   rock = mix(rock, vec3(0.42, 0.26, 0.16), smoothstep(0.62, 0.9, lattice(p * 0.7 + 4.0)) * 0.45);
   return rock * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.03, abs(lattice(p * vec2(0.6, 1.9) + 21.0) - 0.5))) * smoothstep(0.4, 0.7, lattice(p * 0.9 + 3.0)));
-}
-/** Ondas de las gotas: anillos que se abren en cada casilla, cada uno a su tiempo. */
-vec2 drops(vec2 p, float t) {
-  vec2 sum = vec2(0.0);
-  for (int k = 0; k < 2; k++) {
-    vec2 q = p * (k == 0 ? 3.1 : 4.3) + float(k) * 17.0;
-    vec2 cell = floor(q);
-    float when = t * 1.6 + die2(cell) * 9.0;
-    vec2 off = fract(q) - 0.5 - (vec2(die2(cell + floor(when)), die2(cell + floor(when) + 5.0)) - 0.5) * 0.5;
-    float r = length(off);
-    float age = fract(when);
-    sum += off / max(r, 0.01) * sin((r - age * 0.45) * 60.0) * smoothstep(0.09, 0.0, abs(r - age * 0.45)) * (1.0 - age);
-  }
-  return sum;
 }`)
         .replace('#include <map_fragment>', `
 vec4 mask = texture2D(uMask, (vGround.xz - uChunk.xy) / uChunk.z);

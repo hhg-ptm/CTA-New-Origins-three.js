@@ -711,6 +711,14 @@ ortográfica) ya no existe.
 - Para apuntar cuenta la cabeza de la figura tal como se ve (`bodyUnder` y `tallOf`), en cualquier postura.
 - Ningún coche del tráfico sale sin su modelo descargado (`ready` en `TrafficHooks`), y un aparcado que no se dibuja tampoco estorba.
 
+### Agua
+
+- Los arroyos (`src/world/streams.ts`) son una lámina que llena su cauce, a unos 20 cm sobre el lecho: la orilla la corta el terreno. El trazado
+  y la caída son los de los datos; el ancho dibujado (hasta 5,4 m) lo fija la malla del terreno, de 4 m, y es mayor que el real.
+- `src/render/water.ts` pinta arroyos, estanques, fuentes y piscinas: ondas, corriente, espuma donde cae deprisa, reflejo del cielo, lluvia y anillos (`ripple`).
+- `world.waterAt` da la hondura. A pie se anda más despacio, con chapoteo y salpicaduras; el coche se frena (`DRAG_WET`) y levanta agua
+  (`wadeCar` en `src/main.ts`); las balas salpican. En piscinas, estanques y fuentes no se entra: no se nada.
+
 ### Agacharse
 
 - `C` agacha y levanta (volando, baja). Correr o saltar pone de pie; pulsada a la carrera, agacha hasta soltar la tecla de correr. Se anda un 42 % más despacio y casi sin ruido.
