@@ -56,6 +56,8 @@ export interface Presence {
   cars?: readonly { x: number; z: number; heading: number; speed: number }[];
   /** Ropa y vehículo: por ellos lo juzgan y lo reconocen. */
   look?: PlayerLook;
+  /** Yendo deprisa, punto por delante al que va a llegar: ahí tiene que haber gente. */
+  ahead?: Vec2;
 }
 
 export interface Incident {
@@ -74,6 +76,10 @@ export interface CrowdHooks {
   punch(from: NpcAgent): void;
   /** Alguien empieza a llamar a la policía. */
   calling(from: NpcAgent): void;
+  /** ¿Hace falta avisar a una ambulancia por este caído, o ya viene? */
+  needsMedic?(body: NpcAgent): boolean;
+  /** Quien ha encontrado un cuerpo acaba de pedir una ambulancia. */
+  medicCalled?(body: NpcAgent, from: NpcAgent): void;
   /** La llamada acaba: la policía ya sabe lo ocurrido. */
   reported(incidents: readonly Incident[], from: NpcAgent): void;
   /** ¿Están en el mismo local? El mostrador no impide verse. */
@@ -282,6 +288,10 @@ export interface Mind {
   blow: number;
   landed: boolean;
   knownDown: Set<NpcAgent>;
+  /** Cuerpo que ha encontrado y por el que tiene que pedir una ambulancia. */
+  mustAid: NpcAgent | null;
+  /** Acaban de reanimarlo: aún tiene que situarse. */
+  dazed: boolean;
   talk: Talk | null;
   line: number;
   /** Lleva mochila, y lo que le falta para volver a ponérsela. */
@@ -328,6 +338,8 @@ const DREAD_M = 22;
 const MAX_BALKS = 5;
 /** Con más miedo que este, al volver a verlo se echa a correr; con menos, se aparta. */
 const DREAD_S = 45;
+/** Lo que pasa ingresado quien se lleva la ambulancia, antes de que se le vuelva a ver. */
+const HEAL_S = 420;
 /** Lo que corre antes de sentirse a salvo de quien le asustó. */
 const SAFE_M = 17;
 const CALL_S = 4.5;
@@ -408,6 +420,8 @@ export class Crowd {
   /** Lo que recuerdan del jugador los vecinos que ahora no están en la calle, y los que ya no volverán. */
   private readonly memories = new Map<number, Memory>();
   private readonly gone = new Set<number>();
+  /** Ingresados en el hospital, y hasta qué segundo de la partida. */
+  private readonly healing = new Map<number, number>();
   /** Lo último que ha pasado en el barrio: corre de boca en boca. */
   private news: { text: string; age: number }[] = [];
   /** Frases recientes: no se repiten seguidas. */
@@ -528,15 +542,18 @@ export class Crowd {
    * Mantiene `count` vecinos alrededor del jugador. Los que quedan lejos dejan su
    * sitio a otros más cercanos, así que el coste no crece con el tamaño del mapa.
    */
-  populate(count: number, p: Presence, dt = POPULATE_S): void {
+  populate(count: number, here: Presence, dt = POPULATE_S): void {
     this.census -= dt;
     if (this.census > 0) return;
     this.census = POPULATE_S;
+    // Alrededor de donde va a estar, no de donde está: yendo deprisa, la gente saldría ya a su espalda.
+    const p = here.ahead ? { ...here, ...here.ahead } : here;
+    const left = (a: Vec2): boolean => gap(a, p) > KEEP_M && gap(a, here) > KEEP_M;
     // Recién llegado de golpe, la calle ya tiene gente; andando, van apareciendo sin que se les vea.
     if (!this.lastCount || gap(this.lastCount, p) > JUMP_M) this.arriving = true;
     const opening = !this.lastCount;
     this.lastCount = { x: p.x, z: p.z };
-    this.clearFar(p);
+    this.clearFar(p, here);
     // La gente de los rincones ocupa el sitio de otros vecinos: el gasto es el mismo.
     count = Math.max(24, count - this.corners.crew);
     // Mientras se estudia el sitio nuevo no viene nadie: saldrían todos por la única esquina conocida.
@@ -573,12 +590,12 @@ export class Crowd {
     for (const a of residents) {
       const m = this.mind(a);
       if (a.car || this.heist?.thief === m) continue;
-      if (spare > 0 && a.alive && !m.mustCall && (a.away || gap(a, p) > KEEP_M)) {
+      if (spare > 0 && a.alive && !m.mustCall && (a.away || left(a))) {
         this.erase(m);
         spare -= 1;
         continue;
       }
-      if (!a.alive || m.mustCall || gap(a, p) < KEEP_M) continue;
+      if (!a.alive || m.mustCall || !left(a)) continue;
       const at = this.entry(p, false);
       if (!at) {
         if (gap(a, p) > VANISH_M) this.erase(m);
@@ -602,9 +619,9 @@ export class Crowd {
   }
 
   /** Nadie sigue con su vida donde no está el jugador: se recuerda lo vivido y se borra el resto. */
-  private clearFar(p: Presence): void {
+  private clearFar(p: Presence, here: Presence): void {
     for (const a of [...this.npcs.agents]) {
-      if (!a.resident || a.seat || Math.abs(a.x - p.x) + Math.abs(a.z - p.z) < VANISH_M || gap(a, p) < VANISH_M) continue;
+      if (!a.resident || a.seat || a.tended || Math.abs(a.x - p.x) + Math.abs(a.z - p.z) < VANISH_M || gap(a, p) < VANISH_M || gap(a, here) < VANISH_M) continue;
       const m = this.mind(a);
       // El ladrón y quien va a avisar a la policía acaban antes lo suyo.
       if (this.heist?.thief === m || m.mustCall) continue;
@@ -636,7 +653,7 @@ export class Crowd {
     for (const m of crew) {
       const a = m.self;
       const far = gap(a, p);
-      if (m.mustCall || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
+      if (m.mustCall || a.tended || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
       this.erase(m);
       crew.splice(crew.indexOf(m), 1);
       break;
@@ -739,7 +756,7 @@ export class Crowd {
     let least = Infinity;
     for (let i = 0; i < 36; i += 1) {
       const who = TOWN.first + Math.floor(this.rnd() * TOWN.size);
-      if (here.has(who) || this.gone.has(who)) continue;
+      if (here.has(who) || this.gone.has(who) || (this.healing.get(who) ?? 0) > this.clock) continue;
       const person = personOf(who);
       let score = isOut(who, p?.hour ?? this.hour) ? 0 : 3;
       if (p && this.town) {
@@ -931,7 +948,7 @@ export class Crowd {
         person: personOf(a.who ?? a.id), traits: traitsOf(a.who ?? a.id), life: lifeOf(a.who ?? a.id), humor: NATURES[lifeOf(a.who ?? a.id).nature].humor, errands: null, act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, ...this.memoryOf(a.who ?? a.id),
         needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, tailed: 0, stared: 0, blocked: 0, ignore: 0, quick: 0,
         threatX: 0, threatZ: 0, mustCall: false, lodging: null, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
-        knownDown: new Set(), pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), balks: 0, target: null, wasDown: false, posing: undefined, coach: null,
+        knownDown: new Set(), mustAid: null, dazed: false, pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), balks: 0, target: null, wasDown: false, posing: undefined, coach: null,
       };
       this.minds.set(a, m);
       a.led = true;
@@ -2134,6 +2151,12 @@ export class Crowd {
 
   private live(m: Mind, p: Presence, dt: number): void {
     const a = m.self;
+    if (m.dazed) {
+      m.dazed = false;
+      m.hush = 0;
+      this.start(m, 'idle', 6, 'neck');
+      this.say(m, 'revived');
+    }
     m.age += dt;
     m.left -= dt;
     if (!a.goal) m.packing -= dt;
@@ -2307,6 +2330,7 @@ export class Crowd {
         return;
       }
     }
+    if (m.mustAid) this.aid(m, dist);
     if (m.act === 'lodge') {
       // A quien duerme lo despiertan las carreras o que se le echen encima.
       const range = !m.lodging?.asleep ? 9 : p.speed > 2.5 ? 5 : 1.3;
@@ -2323,8 +2347,9 @@ export class Crowd {
         m.knownDown.delete(other);
         continue;
       }
-      if (m.knownDown.has(other) || gap(a, other) > 9 || !this.hooks.sees(a, other.x, other.z)) continue;
+      if (m.knownDown.has(other) || gap(a, other) > (other.alive ? 9 : 15) || !this.hooks.sees(a, other.x, other.z)) continue;
       m.knownDown.add(other);
+      if (!other.alive && this.hooks.needsMedic?.(other)) m.mustAid = other;
       m.target = other;
       // Un muerto impresiona más que alguien que se queja.
       this.react(m, { kind: 'body', x: other.x, z: other.z }, { how: 'seen', clarity: 1, dist: gap(a, other) }, other.alive ? 0.6 : 1);
@@ -2961,6 +2986,9 @@ export class Crowd {
       this.reached(m, 'job');
     }
     m.self.away = true;
+    // Con el susto se mete en casa, y desde allí llama.
+    if (m.mustAid && this.hooks.needsMedic?.(m.mustAid)) this.hooks.medicCalled?.(m.mustAid, m.self);
+    m.mustAid = null;
     m.self.bag = false;
     m.errands = null;
     this.release(m);
@@ -3200,12 +3228,45 @@ export class Crowd {
     return (gx * fz - gz * fx) * side < 0;
   }
 
+  /** Ha encontrado un cuerpo: en cuanto se repone del susto, pide una ambulancia. Con que llame uno basta. */
+  private aid(m: Mind, dist: number): void {
+    const body = m.mustAid!;
+    if (!this.hooks.needsMedic?.(body) || gap(m.self, body) > 60) {
+      m.mustAid = null;
+      return;
+    }
+    const free = ROUTINE.has(m.act) || m.act === 'watch' || m.act === 'film' || m.act === 'help' || m.act === 'avoid';
+    if (!free || m.posing !== undefined || m.age < 1.6 || (m.sees && dist < (m.fear > 0 ? 9 : 5))) return;
+    // Otro ya lo está haciendo: si cuelga sin acabar, le tocará a este.
+    for (const o of this.minds.values()) if (o !== m && o.act === 'call' && o.mustAid === body && o.self.active && o.self.alive) return;
+    this.start(m, 'call', CALL_S);
+  }
+
+  /** Ingresa en el hospital. Sigue vivo y sabe quién se lo hizo, pero tardará en salir. */
+  admitted(a: NpcAgent): void {
+    const m = this.minds.get(a);
+    if (!m) return;
+    Object.assign(m, { health: 65, mustAid: null, mustCall: false, dazed: true, lastX: a.x, lastZ: a.z });
+    m.emotion.stress = 0.5;
+    // Si no fue un accidente, sabe muy bien quién se lo hizo.
+    if (!a.accident) {
+      Object.assign(m, { wronged: true, grudge: Math.min(3, m.grudge + 2) });
+      this.memorise(m, 'assault', a, 'suffered', 1);
+    }
+    a.accident = false;
+    if (a.who !== undefined) this.healing.set(a.who, this.clock + HEAL_S);
+    // Vive: cuando le den el alta se acordará de todo.
+    a.alive = true;
+    this.remember(m);
+    a.active = false;
+  }
+
   private call(m: Mind, p: Presence, dist: number): void {
     const a = m.self;
     if (m.landed) {
       m.landed = false;
-      this.say(m, 'call');
-      this.hooks.calling(a);
+      this.say(m, m.mustAid && !m.mustCall ? 'callMedic' : 'call');
+      if (m.mustCall || !m.mustAid) this.hooks.calling(a);
     }
     a.gesture = 'call';
     a.look = m.sees ? { x: p.x, z: p.z } : undefined;
@@ -3216,8 +3277,14 @@ export class Crowd {
       return;
     }
     if (m.left > 0) return;
+    const { mustAid: body, mustCall } = m;
     m.mustCall = false;
-    if (this.incidents.length > 0) {
+    m.mustAid = null;
+    if (body && this.hooks.needsMedic?.(body)) {
+      this.hooks.medicCalled?.(body, a);
+      this.say(m, 'calledMedic');
+    }
+    if (this.incidents.length > 0 && (mustCall || !body)) {
       const told = this.incidents;
       this.incidents = [];
       this.informed();

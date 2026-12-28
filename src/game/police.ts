@@ -120,7 +120,11 @@ const SIEGE_S = 45;
 const RELOAD_S = 2.2;
 /** Agentes a la vez según el nivel de búsqueda. */
 export const FORCE_BY_LEVEL = [1, 1, 2, 3, 4, 5] as const;
+/** De ellos, los que llegan a pie aunque vengan coches: los que andaban por el barrio. */
+export const FOOT_BY_LEVEL = [0, 1, 1, 2, 2, 3] as const;
 const REINFORCE_S = 5;
+/** Con coches en camino, el que viene andando tarda algo más: que no llegue siempre el primero. */
+const AMBLE_S = 7;
 /** Si en este tiempo no ha llegado nadie, buscan desde donde estén. */
 const LATE_S = 45;
 
@@ -159,6 +163,8 @@ export class PoliceForce {
   private warned = false;
   private warning = 0;
   private callIn = REINFORCE_S;
+  /** Los que han llegado andando, sin coche al que volver. */
+  private readonly afoot = new Set<number>();
   private nextId = 9000;
   private readonly duties = new Map<number, Duty>();
   /** Velocidad del jugador, para cortarle el paso en vez de ir detrás. */
@@ -779,11 +785,13 @@ export class PoliceForce {
     a.goal = next ? { x: next.x, z: next.z, speed } : undefined;
   }
 
-  /** Donde no llegan los coches, o mientras tardan, acuden agentes a pie, cada uno por una calle. */
+  /** Acuden agentes a pie, cada uno por una calle: unos pocos si vienen coches, y todos si no pueden llegar. */
   private reinforce(dt: number, wanted: number, suspect: Suspect, count: number): void {
-    if (count >= FORCE_BY_LEVEL[wanted]! || this.hooks.motorised?.()) return;
+    const walkers = this.npcs.agents.filter((a) => this.afoot.has(a.id) && a.active && a.alive).length;
+    const driven = this.hooks.motorised?.() ?? false;
+    if (driven ? walkers >= FOOT_BY_LEVEL[wanted]! : count >= FORCE_BY_LEVEL[wanted]!) return;
     this.callIn -= dt;
-    if (this.callIn > 0) return;
+    if (this.callIn > (driven ? -AMBLE_S : 0)) return;
     const entry = this.hooks.entry ? this.hooks.entry(suspect) : [...this.entries].sort((a, b) =>
       Math.hypot(a.x - suspect.x, a.z - suspect.z) - Math.hypot(b.x - suspect.x, b.z - suspect.z))
       .find((e) => Math.hypot(e.x - suspect.x, e.z - suspect.z) > 17);
@@ -792,6 +800,7 @@ export class PoliceForce {
     const agent = this.npcs.spawn(this.nextId, [{ ...entry }], 0, 1.8, 'police');
     this.nextId += 1;
     agent.temporary = true;
+    this.afoot.add(agent.id);
     // En lo grave llegan mezclados los dos cuerpos, como los coches.
     if (wanted >= 3) agent.national = agent.id % 2 === 0;
   }
@@ -799,7 +808,7 @@ export class PoliceForce {
   /** Los refuerzos vuelven a su coche, o a su bocacalle, y desaparecen. */
   private retire(suspect: Suspect, dt: number): void {
     for (const a of [...this.npcs.agents]) {
-      if (!a.temporary) continue;
+      if (!a.temporary || a.role !== 'police' || a.tended) continue;
       const home = a.waypoints[0]!;
       const away = Math.hypot(a.x - suspect.x, a.z - suspect.z);
       const door = a.alive && a.down <= 0 ? this.hooks.ride?.(a) : null;

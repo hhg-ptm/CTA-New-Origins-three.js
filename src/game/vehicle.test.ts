@@ -23,7 +23,7 @@ function wallAt(wallZ: number): CollisionWorld {
   };
 }
 
-const DRIVE = { boost: false, brake: false };
+const DRIVE = { brake: false };
 
 describe('Vehicle', () => {
   it('en mojado tarda más en parar y se abre en las curvas', () => {
@@ -40,7 +40,7 @@ describe('Vehicle', () => {
       bend.speed = 10;
       for (let i = 0; i < 60; i += 1) {
         bend.speed = 10;
-        bend.update(1 / 60, { throttle: 1, steer: 1, boost: true, brake: false }, free);
+        bend.update(1 / 60, { throttle: 1, steer: 1, brake: false }, free);
       }
       road.wet = 0;
       return { stop, turned: Math.abs(bend.heading - from) };
@@ -140,9 +140,48 @@ describe('Vehicle', () => {
     }
     expect(car.y).toBeGreaterThan(1.2);
     expect(car.pitch).toBeGreaterThan(0.1);
-    expect(top).toBeLessThan(6.5);
+    const flat = new Vehicle({ x: 0, z: 0, heading: 0 });
+    for (let i = 0; i < 160; i += 1) flat.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, { ...wallAt(-1e6), collide: () => false });
+    expect(top).toBeLessThan(flat.speed * 0.93);
     // Monta la zona entera: con el equipo ocupado tarda más de los cinco segundos de costumbre.
   }, 20_000);
+
+  it('pisa a fondo sin más tecla que la de acelerar, y cada modelo corre lo suyo', () => {
+    const free: CollisionWorld = { ...wallAt(-1e6), collide: () => false };
+    const run = (kind: 'compact-car' | 'hypercar' | 'tajo', seconds: number): number => {
+      const car = new Vehicle({ x: 0, z: 0, heading: 0 }, kind);
+      for (let i = 0; i < seconds * 60; i += 1) car.update(1 / 60, { ...DRIVE, throttle: 1, steer: 0 }, free);
+      return car.speed * 3.6;
+    };
+    // De 0 a 50 en unos tres segundos; a los veinte, bastante más de cien.
+    expect(run('compact-car', 1.5)).toBeLessThan(35);
+    expect(run('compact-car', 4)).toBeGreaterThan(50);
+    expect(run('compact-car', 25)).toBeGreaterThan(110);
+    expect(run('hypercar', 25)).toBeGreaterThan(190);
+    expect(run('tajo', 25)).toBeLessThan(run('compact-car', 25));
+  });
+
+  it('parado no aparta a quien pasa rozando el morro; a paso de persona, sí', () => {
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    const who = { x: 0.6, z: car.bulk.nose + 0.1, active: true };
+    expect(car.strike([who], 0)).toHaveLength(0);
+    expect(car.strike([who], 0.8)).toHaveLength(1);
+  });
+
+  it('a toda velocidad no atraviesa un muro ni se para lejos de él', () => {
+    // Muro de un palmo en z = 60, con fotogramas de 20 por segundo.
+    const thin: CollisionWorld = { ...wallAt(-1e6), collide: (_x, z, radius) => Math.abs(z - 60) < 0.1 + radius };
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 });
+    car.speed = 55;
+    let crash = 0;
+    for (let i = 0; i < 60; i += 1) {
+      car.update(0.05, { ...DRIVE, throttle: 1, steer: 0 }, thin);
+      crash = Math.max(crash, car.crash);
+    }
+    expect(crash).toBeGreaterThan(40);
+    expect(60 - car.z).toBeLessThan(car.bulk.nose + 0.7);
+    expect(60 - car.z).toBeGreaterThan(1);
+  });
 
   it('gira describiendo el arco de las ruedas y no se mueve de sitio parado', () => {
     const flat: CollisionWorld = { ...wallAt(-1000), collide: () => false };
@@ -207,7 +246,7 @@ describe('Vehicle', () => {
     // Los restos no se mueven ni pisando a fondo.
     const rest = { x: engine.x, z: engine.z };
     engine.speed = 6;
-    for (let i = 0; i < 60; i += 1) engine.update(1 / 60, { throttle: 1, steer: 0.5, boost: true, brake: false }, flat);
+    for (let i = 0; i < 60; i += 1) engine.update(1 / 60, { throttle: 1, steer: 0.5, brake: false }, flat);
     expect({ x: engine.x, z: engine.z }).toEqual(rest);
     engine.renew({ x: 1, z: 2, heading: 0 });
     expect(engine.health).toBe(100);
@@ -256,7 +295,7 @@ describe('Vehicle', () => {
     const hit = (x: number, z: number) => {
       const car = new Vehicle({ x: 0, z: 0, heading: 0 });
       car.speed = 6;
-      return car.update(1 / 60, { throttle: 1, steer: 0, boost: false, brake: false }, free, [{ x, z, active: true }])[0]!;
+      return car.update(1 / 60, { throttle: 1, steer: 0, brake: false }, free, [{ x, z, active: true }])[0]!;
     };
     expect(hit(0.3, 2.2).impact).toBeGreaterThan(5);
     const flank = hit(0.9, -0.5);
@@ -271,7 +310,7 @@ describe('Vehicle', () => {
       const car = new Vehicle({ x: 0, z: 0, heading: 0 });
       car.speed = speed;
       let most = 0;
-      for (let i = 0; i < 90; i += 1) for (const h of car.update(1 / 60, { throttle: 1, steer: 0, boost: false, brake: false }, bench, [{ x: 0.45, z, active: true, ...(pin ? { pin } : {}) }])) most = Math.max(most, h.impact);
+      for (let i = 0; i < 90; i += 1) for (const h of car.update(1 / 60, { throttle: 1, steer: 0, brake: false }, bench, [{ x: 0.45, z, active: true, ...(pin ? { pin } : {}) }])) most = Math.max(most, h.impact);
       expect(car.speed).toBeLessThan(1);
       return most;
     };

@@ -107,6 +107,10 @@ SPECS = {
     'offroad': {'rear': -1.99, 'roof': 1.52, 'lift': 0.12, 'radius': 0.37, 'wheel_x': 0.755, 'tyre': 1.15, 'half': (0.79, 0.69), 'front': (0.98, 0.58),
                 'back': (-1.93, -1.87), 'pillar': (0.36, 0.32), 'spokes': 5, 'rough': True,
                 'top': [(-1.99, 0.82), (-1.94, 0.885), (-1.82, 0.915), (-1.4, 0.92), (0.6, 0.91), (0.98, 0.915), (1.45, 0.90), (1.78, 0.875), (1.93, 0.83), (1.99, 0.76)]},
+    # Ambulancia: la Tajo de techo alto, con puente de luces, equipo de aire y lunas esmeriladas detrás.
+    'ambulancia': {'rear': -2.86, 'nose': 2.24, 'wheel_z': 1.62, 'roof': 2.30, 'lift': 0.05, 'belt': 1.07, 'radius': 0.345, 'wheel_x': 0.755, 'tyre': 1.05, 'front': (1.52, 0.50), 'back': (-2.845, -2.78), 'pillar': (0.34, 0.32), 'half': (0.835, 0.755),
+             'cargo': True, 'beacons': True, 'spokes': 0, 'face': 'van', 'bumper': None, 'width': VAN, 'glass': 0.55, 'door_glass': (0.05, 0.44), 'brow': -0.10, 'quarter': 0.86,
+             'top': [(-1.99, 1.055), (-1.94, 1.068), (-1.82, 1.07), (-1.4, 1.07), (0.6, 1.07), (0.98, 1.07), (1.42, 1.065), (1.64, 1.02), (1.80, 0.95), (1.92, 0.86), (1.99, 0.75)]},
     # --- Policía. La rotulación la pone el juego (src/render/livery.ts).
     # Todocamino actual: morro alto y romo, cintura alta y luna trasera tendida.
     'patrol': {'rear': -2.10, 'nose': 2.06, 'roof': 1.53, 'lift': 0.07, 'radius': 0.36, 'rim': 1.15, 'wheel_x': 0.765, 'tyre': 1.12, 'half': (0.79, 0.635), 'front': (0.98, 0.24), 'back': (-2.02, -1.52),
@@ -1382,7 +1386,8 @@ if KIND == 'muscle':
 if S['beacons']:
     # Puente de luces: dos alas azules de lado a lado, con focos blancos en medio.
     MAT['BeaconDark'] = material('BeaconDark', (0.008, 0.028, 0.20), 0.25)
-    top, bz = ROOF + 0.012, -0.34
+    MEDIC = KIND == 'ambulancia'
+    top, bz = ROOF + 0.012, -0.12 if MEDIC else -0.34
     rbox('bar', (1.16, 0.026, 0.27), (0, top + 0.042, bz), 'Trim', 0.01)
     for s in (-1, 1):
         rbox('foot', (0.06, 0.055, 0.14), (s * 0.46, top + 0.012, bz), 'Trim', 0.012)
@@ -1406,6 +1411,25 @@ if S['beacons']:
     rbox('siren', (0.13, 0.07, 0.20), (0, top + 0.090, bz - 0.005), 'Trim', 0.014)
     # Antenas de la emisora.
     tube('whip', [(0.0, ROOF + 0.01, -1.30), (0.0, ROOF + 0.42, -1.44)], 0.005, 'Trim', sides=4)
+if KIND == 'ambulancia':
+    MAT['Frost'] = material('Frost', (0.55, 0.62, 0.64), 0.35)
+    height = ROOF - 0.055 - BELT
+    # Los costados van ciegos; solo hay dos lunas esmeriladas, pequeñas, en los portones.
+    for s in (-1, 1):
+        z = lambda v: lerp(S['back'][0], S['back'][1], v ** 1.3) - 0.012
+        for name, x0, x1, v0, v1, off, mat in (('frame', 0.16, 0.56, 0.20, 0.50, 0, 'Gap'), ('frost', 0.18, 0.54, 0.22, 0.48, 0.006, 'Frost')):
+            make(name, [(s * x0, BELT + height * v0, z(v0) - off), (s * x1, BELT + height * v0, z(v0) - off), (s * x1, BELT + height * v1, z(v1) - off), (s * x0, BELT + height * v1, z(v1) - off)], [(0, 1, 2, 3)], mat, 30)
+        # Luces azules en las esquinas de atrás, focos de trabajo y pilotos naranjas a lo largo del techo.
+        rbox('corner-beacon', (0.20, 0.10, 0.16), (s * 0.50, ROOF + 0.045, S['back'][1] + 0.18), 'BeaconL' if s > 0 else 'BeaconR', 0.035, seg=3)
+        for z1, lens in ((-0.06, 'Headlight'), (-1.30, 'Indicator'), (-2.55, 'Indicator')):
+            rbox('flood', (0.05, 0.15, 0.19), (s * (half_at(0.88) + 0.010), BELT + height * 0.86, z1), 'Paint', 0.018)
+            rbox('flood-lens', (0.012, 0.10, 0.14), (s * (half_at(0.88) + 0.036), BELT + height * 0.86, z1), lens, 0.006, seg=1)
+        for z1 in (0.62, -0.10, -1.25, -2.55):
+            rbox('marker', (0.02, 0.028, 0.07), (s * (side_x(max(z1, -2.4), BELT - 0.05) + 0.004), BELT - 0.035, z1), 'Indicator', 0.006, seg=1)
+    # Equipo de aire acondicionado y claraboya.
+    rbox('cooler', (0.92, 0.15, 0.74), (0, ROOF + 0.055, -0.80), 'Paint', 0.045, seg=4)
+    rbox('cooler-grille', (0.70, 0.06, 0.012), (0, ROOF + 0.065, -0.428), 'Gap', 0.004, seg=1)
+    rbox('hatch', (0.55, 0.05, 0.45), (0, ROOF + 0.015, -1.90), 'Trim', 0.02)
     # Mampara con reja, emisora, portátil y defensa entre los asientos.
     rbox('screen-bar', (1.18, 0.03, 0.03), (0, 1.02, -0.62), 'Trim', 0.01)
     rbox('screen-top', (1.10, 0.03, 0.03), (0, min(1.36, ROOF - 0.10), -0.66), 'Trim', 0.01)

@@ -1,3 +1,4 @@
+import { laneEnds, linksNear, type RoadNet } from '../core/roads';
 import type { Vec2 } from '../core/geom';
 import { LEAN_M } from '../core/gesture';
 import type { PathGrid } from '../core/path';
@@ -62,10 +63,12 @@ const STROLL_STEP = 2.5;
 /**
  * Busca sitios alrededor de un punto a partir del mapa: nadie los coloca a mano,
  * salvo bancos y vistas. Va cediendo el paso para repartirse entre fotogramas.
+ * Con `brisk` basta con lo que se ve al pasar de largo: portales, tiendas y las
+ * aceras de esas calles, sin estudiar por dónde se anda ni en qué pared apoyarse.
  */
-export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid, center: Vec2): Generator<void, Places, void> {
+export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid, center: Vec2, brisk?: RoadNet): Generator<void, Places, void> {
   const near = (p: Vec2, extra = 0): boolean => Math.hypot(p.x - center.x, p.z - center.z) < SURVEY_M + extra;
-  const reach = yield* grid.reach(center, SURVEY_M);
+  const reach = brisk ? () => true : yield* grid.reach(center, SURVEY_M);
   const spots: Spot[] = [];
   const landmarks: Landmark[] = [];
   const add = (spot: Spot): void => {
@@ -88,6 +91,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
 
   /** Se apoya en la fachada, en un tramo macizo, si delante hay acera. `face`: de `at` a la cara del muro. */
   const lean = (id: string, at: Vec2, nx: number, nz: number, face = 0): void => {
+    if (brisk) return;
     const off = face + LEAN_M;
     const front = { x: at.x + nx * (off + 0.45), z: at.z + nz * (off + 0.45) };
     const kind = world.surfaceAt(front.x, front.z);
@@ -155,6 +159,24 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   }
 
   const strolls: Vec2[] = [];
+  const pavement = (p: Vec2): boolean => {
+    const kind = world.surfaceAt(p.x, p.z);
+    return (kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0);
+  };
+  const road = (x: number, z: number): boolean => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z);
+  if (brisk) {
+    for (const link of linksNear(brisk, center, SURVEY_M)) {
+      const [a, b] = laneEnds(brisk, link);
+      const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const [ux, uz] = [(b.x - a.x) / length, (b.z - a.z) / length];
+      for (let s = 1.5; s < length; s += 5) for (const side of [-1, 1]) {
+        const p = [2.6, 4, 5.4, 6.8, 8.2].map((off) => ({ x: a.x + ux * s - uz * off * side, z: a.z + uz * s + ux * off * side })).find(pavement);
+        if (p && near(p) && !strolls.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1.8)) strolls.push(p);
+      }
+      yield;
+    }
+    return { spots, strolls, landmarks, center: { ...center }, road };
+  }
   const rnd = mulberry32(11);
   const { bounds } = zone;
   const x0 = Math.max(bounds.x0, center.x - SURVEY_M);
@@ -163,18 +185,17 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   for (let z = Math.max(bounds.z0, center.z - SURVEY_M); z < z1; z += STROLL_STEP) {
     for (let x = x0; x < x1; x += STROLL_STEP) {
       const p = { x: x + rnd() * 1.4, z: z + rnd() * 1.4 };
-      const kind = world.surfaceAt(p.x, p.z);
-      if ((kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0) && reach(p)) strolls.push(p);
+      if (pavement(p) && reach(p)) strolls.push(p);
     }
     yield;
   }
-  if (!grid.toll) return { spots, strolls, landmarks, center: { ...center }, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  if (!grid.toll) return { spots, strolls, landmarks, center: { ...center }, road };
   const ward = yield* grid.wards(center, SURVEY_M);
   // A las isletas entre carriles no se va a pasear.
   const size = new Map<number, number>();
   const wards = strolls.map((p) => ward(p));
   for (const w of wards) size.set(w, (size.get(w) ?? 0) + 1);
-  return { spots, strolls: strolls.filter((_, i) => wards[i] !== 0 && size.get(wards[i]!)! > 25), landmarks, center: { ...center }, ward, road: (x, z) => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z) };
+  return { spots, strolls: strolls.filter((_, i) => wards[i] !== 0 && size.get(wards[i]!)! > 25), landmarks, center: { ...center }, ward, road };
 }
 
 /** Lo mismo, de una vez (al cargar y en las pruebas). */

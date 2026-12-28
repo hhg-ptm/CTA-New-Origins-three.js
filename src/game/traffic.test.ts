@@ -14,6 +14,7 @@ import { NpcManager, type NpcAgent } from './npc';
 import { findPlaces } from './places';
 import { bayOf, SWING, swingPose, Traffic, trafficAt, type RoadUser } from './traffic';
 import { footCollisionWorld, NUDGE, Vehicle } from './vehicle';
+import { nearestOnRoad, Route } from '../core/roads';
 import { Signals } from '../core/signals';
 import { signalsOf } from '../world/signalPosts';
 import { CACERES } from '../world/zones/caceres';
@@ -379,5 +380,81 @@ describe('Coches de los vecinos', () => {
     expect(traffic.board(driver!, car)).toBe(true);
     run(6);
     expect(car.speed).toBeGreaterThan(1);
+  });
+});
+
+describe('sirenas', () => {
+  /** Una calle ancha de ida y vuelta, sin nada a los lados. */
+  const open = { collide: () => false, groundAt: () => 0, contains: () => false, stairHeightAt: () => null, maxFloorAt: () => 0, stepsAt: () => false };
+  const net = { nodes: [{ x: 0, z: -300 }, { x: 0, z: 0 }, { x: 0, z: 300 }, { x: 300, z: 0 }], links: [[0, 1], [1, 0], [1, 2], [2, 1], [1, 3], [3, 1]].map(([from, to]) => ({ from: from!, to: to!, speed: 9, side: 1.6 })) };
+  function street() {
+    let list: Vehicle[] = [];
+    const traffic: Traffic = new Traffic(3, net, open as never, () => list, {
+      honk() {}, bail() {}, struck() {}, crashed() {}, hidden: () => true, renew: (c, at) => { c.renew(at); },
+    }, 4, undefined, 1);
+    const put = (t: (typeof traffic.cars)[number], link: number, along: number, goal: { x: number; z: number }): void => {
+      if (!t.out) traffic.launch(t, true);
+      t.route = new Route(net, link, () => 0.5);
+      t.route.along = along;
+      t.route.head(nearestOnRoad(net, goal));
+      const at = t.route.at(0);
+      t.car.renew({ x: at.x, z: at.z, heading: Math.atan2(at.dx, at.dz) });
+      t.car.speed = 7;
+      Object.assign(t, { side: 0, wanted: 0 });
+    };
+    const run = (seconds: number, each?: (t: number) => void): void => {
+      for (let t = 0; t < seconds; t += DT) {
+        list = traffic.cars.filter((c) => c.out).map((c) => c.car);
+        traffic.update(DT, 12, [], { x: 0, z: 900, onFoot: false, aiming: false, dirX: 0, dirZ: 1 });
+        each?.(t);
+      }
+    };
+    return { traffic, put, run };
+  }
+
+  it('los de su sentido y los de frente se arriman y paran hasta que pasa', () => {
+    const { traffic, put, run } = street();
+    const unit = traffic.cars.find((t) => t.unit > 0)!;
+    const [same, facing] = traffic.cars.filter((t) => !t.unit);
+    run(0.1);
+    put(unit, 0, 20, { x: 0, z: 290 });
+    put(same!, 0, 80, { x: 0, z: 290 });
+    put(facing!, 1, 80, { x: 0, z: -290 });
+    unit.siren = true;
+    const least = new Map([[same!, 9], [facing!, 9]]);
+    const aside = new Map([[same!, 0], [facing!, 0]]);
+    let passed = -1;
+    const after = new Map([[same!, 0], [facing!, 0]]);
+    run(25, (t) => {
+      if (passed >= 0) for (const o of [same!, facing!]) after.set(o, Math.max(after.get(o)!, o.car.speed));
+      for (const o of [same!, facing!]) {
+        least.set(o, Math.min(least.get(o)!, Math.abs(o.car.speed)));
+        aside.set(o, Math.min(aside.get(o)!, o.side));
+      }
+      if (passed < 0 && unit.car.z > same!.car.z + 3) passed = t;
+    });
+    for (const o of [same!, facing!]) {
+      expect(least.get(o)).toBeLessThan(0.3);
+      expect(aside.get(o)).toBeLessThan(-1.2);
+      // Ya ha pasado: vuelven a lo suyo.
+      expect(o.way).toBe('none');
+      expect(after.get(o)).toBeGreaterThan(4);
+    }
+    expect(passed).toBeGreaterThan(0);
+    expect(passed).toBeLessThan(16);
+  });
+
+  it('en un cruce se espera a que pase', () => {
+    const { traffic, put, run } = street();
+    const unit = traffic.cars.find((t) => t.unit > 0)!;
+    const side = traffic.cars.find((t) => !t.unit)!;
+    run(0.1);
+    put(unit, 0, 262, { x: 0, z: 290 });
+    put(side, 5, 275, { x: 0, z: 290 });
+    unit.siren = true;
+    let first = true;
+    run(8, () => { if (unit.car.z < 2 && side.car.x < 3) first = false; });
+    expect(first).toBe(true);
+    expect(unit.car.z).toBeGreaterThan(10);
   });
 });

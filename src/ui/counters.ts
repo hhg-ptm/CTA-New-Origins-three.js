@@ -2,7 +2,7 @@ import type { Wallet } from '../game/economy';
 import { CAR_MODELS, isBike } from '../game/carModels';
 import { dressedIn, GARMENTS, groomed, HAIRCUTS, OPTIONAL_SLOTS, wears, type Garment, type HairCut, type Slot } from '../game/style';
 import { ARMOUR, BRAKES, CARS_ON_SALE, ENGINE, fitsBike, fitted, GRIPS, repairPrice, resale, UPGRADES, type CarOnSale, type Tuning, type Upgrade } from '../game/tuning';
-import type { Vehicle } from '../game/vehicle';
+import { TOP_MS, type Vehicle } from '../game/vehicle';
 import type { Outfit } from '../render/outfit';
 import { icon } from './icons';
 import type { Offer, ShopTab, Stat } from './shop';
@@ -77,7 +77,7 @@ export function barberTabs(closet: Closet, wallet: Wallet): ShopTab[] {
 // ------------------------------------------------------------------ coches
 
 /** Punta en km/h pisando a fondo. */
-const topSpeed = (kind: Vehicle['kind'], t: Tuning): number => 11 * 3.6 * CAR_MODELS[kind].top * ENGINE[t.engine]!.top;
+const topSpeed = (kind: Vehicle['kind'], t: Tuning): number => TOP_MS * 3.6 * CAR_MODELS[kind].top * ENGINE[t.engine]!.top;
 
 export function carStats(kind: Vehicle['kind'], t: Tuning): Stat[] {
   const { pull, tough } = CAR_MODELS[kind];
@@ -85,7 +85,7 @@ export function carStats(kind: Vehicle['kind'], t: Tuning): Stat[] {
   const hard = tough * ARMOUR[t.armour]!;
   const times = (v: number): string => `× ${v.toFixed(2).replace('.', ',')}`;
   return [
-    { label: 'Velocidad', value: Math.min(1, topSpeed(kind, t) / 85), text: `${Math.round(topSpeed(kind, t))} km/h` },
+    { label: 'Velocidad', value: Math.min(1, topSpeed(kind, t) / 268), text: `${Math.round(topSpeed(kind, t))} km/h` },
     { label: 'Empuje', value: Math.min(1, push / 3), text: times(push) },
     { label: 'Frenada', value: BRAKES[t.brakes]! / 1.65, text: times(BRAKES[t.brakes]!) },
     { label: 'Agarre', value: (GRIPS[t.tyres]! - 0.6) / 0.6, text: t.tyres === 2 ? 'Antibalas' : times(GRIPS[t.tyres]!) },

@@ -1,4 +1,4 @@
-import { FARE, inService, LAST_BUS } from './timetable';
+import { FARE, inService, LAST_BUS, MINUTE_S } from './timetable';
 
 /** Lo que se sabe en una parada de lo que pasa por ella. */
 export interface StopNews {
@@ -6,6 +6,8 @@ export interface StopNews {
   lines: readonly string[];
   /** El primero que viene de camino y los segundos que tardará. */
   next: { ref: string; seconds: number } | null;
+  /** Lo que le falta al próximo de cada línea, por orden de llegada. */
+  coming?: readonly { ref: string; seconds: number }[];
   /** El último que se ha ido, si acaba de hacerlo. */
   gone: string | null;
 }
@@ -13,11 +15,11 @@ export interface StopNews {
 type Rnd = () => number;
 const pick = <T>(list: readonly T[], rnd: Rnd): T => list[Math.floor(rnd() * list.length)]!;
 
-/** Un minuto de los de la gente: el reloj del juego corre mucho más. */
-const MINUTE_S = 18;
-
 const clock = (hour: number): string => (hour === 23 ? 'las once de la noche' : `las ${hour}`);
 const LAST = clock(LAST_BUS);
+
+/** Lo que pone el panel de la parada. */
+export const minutesTo = (seconds: number): string => (seconds < MINUTE_S * 0.75 ? 'llegando' : `${Math.max(1, Math.round(seconds / MINUTE_S))} min`);
 
 /** Cuánto le falta al próximo, dicho de viva voz. */
 export function wait({ next }: StopNews): string {

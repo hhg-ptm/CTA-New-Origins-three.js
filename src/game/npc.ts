@@ -15,7 +15,7 @@ export interface Waypoint {
   z: number;
 }
 
-export type NpcRole = 'civilian' | 'police' | 'clerk';
+export type NpcRole = 'civilian' | 'police' | 'clerk' | 'medic';
 
 export interface NpcAgent {
   id: number;
@@ -117,6 +117,10 @@ export interface NpcAgent {
   lame?: number;
   /** Segundos desde que cayó. */
   dead: number;
+  /** En la camilla, o mientras lo suben: rumbo de la cabeza, cuánto está ya en ella de 0 a 1 y lo que lo levantan. `bed`, ya la acompaña. */
+  litter?: { yaw: number; rest: number; lift: number; bed: boolean; /** Cuesta, en radianes. */ pitch?: number } | undefined;
+  /** Han avisado a una ambulancia por él: nadie ocupa su sitio mientras tanto. */
+  tended?: boolean;
 }
 
 /** Distancia mínima entre el jugador y otra persona, de centro a centro. */
@@ -230,8 +234,17 @@ export class NpcManager {
     a.pin = undefined;
     a.goal = undefined;
     a.accident = false;
+    a.tended = false;
+    a.litter = undefined;
     a.away = false;
     if (a.role === 'police') a.floor = 0;
+  }
+
+  /** Le han dado el alta: vuelve a su puesto quien tiene uno fijo. */
+  discharge(a: NpcAgent): void {
+    this.replace(a);
+    a.active = true;
+    if (!this.agents.includes(a)) this.adopt(a);
   }
 
   /** Repone a todos los caídos (tras una detención o el hospital). */
@@ -343,7 +356,7 @@ export class NpcManager {
       const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;
       const start = a.waypoints[0];
       const hidden = !start || threatX === undefined || threatZ === undefined || Math.hypot(start.x - threatX, start.z - threatZ) > 14;
-      if (a.dead > REPLACE_S && far && hidden && !a.temporary) this.replace(a);
+      if (a.dead > REPLACE_S && far && hidden && !a.temporary && !a.tended) this.replace(a);
       return;
     }
     if (a.lame) a.lame = Math.max(0, a.lame - dt);

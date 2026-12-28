@@ -7,6 +7,38 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Policía, hospitales, sirenas y autobuses, 28 de diciembre
+
+Capturas en `docs/evidence/hospitales-camilla-autobuses/`.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Yendo a pie, la policía solo venía a pie; en coche, solo en coche | Vienen patrullas y agentes a pie en los dos casos | prueba y jugando |
+| Muy rápido, no aparecían ni tráfico ni personas | Aparecen por delante, en el sentido de la marcha | jugando |
+| Los coches no se apartaban de las sirenas | Se arriman y paran, también los autobuses | prueba y jugando |
+| Los hospitales no se parecían a los de verdad | Rehechos por cuerpos, con urgencias y ambulancias en su plaza | jugando |
+| Los sanitarios curaban en el sitio | Camilla, traslado y entrada por urgencias | prueba y jugando |
+| La ambulancia cargada pasaba de largo la rampa de urgencias | Al volver a subirse conserva el permiso para los carriles reservados | jugando |
+| Un trabajador caído desaparecía antes de que llegara la ambulancia | El relevo no toca a quien tiene ayuda en camino | jugando |
+| Al cargar la partida había gente sentada en el aire | No se dibuja a quien va en un coche que aún se está descargando | jugando |
+| La L4 y la L8 se cortaban en una glorieta | Se recorre la glorieta entera | prueba |
+| La L6 solo paraba en una parada, y varias se llamaban «Avenida de España» sin estarlo | Para en todas las de su recorrido, y el nombre es el de la calle | prueba |
+| Un autocar La Coruña–Algeciras circulaba como línea urbana | Fuera de la red | prueba |
+| Paradas con marcas reales en el nombre | Sin marcas | prueba |
+| Los autobuses aparecían al azar y desaparecían a la vista a 120 m | Horario de toda la red; siguen su viaje al perderlos de vista | prueba y jugando |
+| Un tirón de unos 40 ms cada 0,8 s con mucho tráfico: por cada coche que faltaba se miraban las 22 000 plazas de la ciudad | Se apartan una vez las de alrededor: 2 ms de media | jugando |
+| Al salir del hospital se aparecía pegado a la calzada, y a veces lo atropellaban | Se busca una acera sin calzada a un paso | jugando |
+
+## Velocidad y ambulancia, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Los coches no pasaban de 50 km/h y había que pisar `Shift` | Solo `W`: el utilitario llega a unos 125 km/h y cada modelo a su punta. Con el volante a tope, el coche se modera solo | prueba y jugando |
+| A mucha velocidad un coche podía atravesar un muro fino entre dos fotogramas | El avance se parte en pasos cortos | prueba |
+| Un coche parado seguía apartando a quien le rozaba el morro | Parado no empuja | prueba y jugando |
+| La policía, al retirarse, se llevaba a cualquiera que estuviera de servicio | Solo retira a los suyos | prueba y jugando |
+| Dos bancos estaban en medio de calles por las que pasa el autobús | Quitados, y el generador del mapa ya no los pone | jugando |
+
 ## Tres sitios irreconocibles, niebla y tráfico, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |

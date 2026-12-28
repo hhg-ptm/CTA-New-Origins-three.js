@@ -386,6 +386,17 @@ export class World implements CollisionWorld {
     return this.late.size === 0;
   }
 
+  /** ¿Están ya los muros de todo lo que hay a menos de `reach` metros de un punto? */
+  walled(x: number, z: number, reach: number): boolean {
+    const [low, high] = [chunkCoordsAt(x - reach, z - reach), chunkCoordsAt(x + reach, z + reach)];
+    for (let cz = low.cz; cz <= high.cz; cz += 1) for (let cx = low.cx; cx <= high.cx; cx += 1) {
+      const key = chunkKey(cx, cz);
+      const chunk = this.chunks.get(key);
+      if (this.late.has(key) || chunk === undefined || (chunk && !this.active.includes(chunk))) return false;
+    }
+    return true;
+  }
+
   /** Locales con interior a la vista en los trozos activos. */
   localRooms(): LocalRoom[] {
     return this.active.flatMap((c) => c.occluders.flatMap((o) => (o instanceof Block || o instanceof Mall ? o.rooms : [])));

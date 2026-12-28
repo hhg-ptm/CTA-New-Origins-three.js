@@ -20,6 +20,8 @@ import { inReach } from './world/reach';
 import { trackBed } from './world/decks';
 import { CACERES } from './world/zones/caceres';
 import { nearestStation, type Station } from './world/zones/caceres-policia';
+import { nearestWard } from './world/zones/caceres-hospitales';
+import { HIGH_M, LOW_M, Stretcher } from './render/stretcher';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
 import { createSky } from './render/sky';
@@ -62,21 +64,23 @@ import { PoliceForce, type Suspect } from './game/police';
 import { Bubbles, type Speaker } from './game/bubbles';
 import { Crowd, type Presence } from './game/mind';
 import { personOf, type Traits } from './game/persona';
-import { findPlaces, surveyPlaces, type Places } from './game/places';
+import { findPlaces, SURVEY_M, surveyPlaces, type Places } from './game/places';
 import { PathGrid, Walker } from './core/path';
 import { Sound } from './audio/sound';
 import type { SoundName } from './audio/synth';
 import { corners as hiddenCorners, kerbs, Landing } from './game/landing';
+import { Medics } from './game/medics';
 import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { SpikeStrips } from './render/spikes';
-import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
+import { ambulanceLivery, NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
 import { Traffic, trafficAt, type PlayerBody } from './game/traffic';
 import { Bus, Buses } from './game/buses';
 import { berthAt, Cargo, CLIMB_S, seatsOf } from './game/cargo';
 import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
-import { wait } from './game/stopTalk';
+import { minutesTo } from './game/stopTalk';
+import { StopScreen } from './render/stopScreen';
 import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP, type Ending } from './game/story';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
@@ -538,6 +542,9 @@ loadModel('person').then((figure) => {
   player.attachModel(figure, mats);
 }).catch((error: unknown) => console.error('No se pudo cargar el personaje:', error));
 /** Coche propio, aparcado en su plaza al empezar. */
+/** Lo que se adelanta el juego al jugador que va deprisa, y de dónde viene. */
+const onward = { x: 0, z: 0 };
+const passed = { x: 0, z: 0, vx: 0, vz: 0 };
 const homeCar = new Vehicle(world.zone.car);
 homeCar.tuning = stock(0x2f5668);
 /** Coches del jugador: el primero y los que compre. */
@@ -588,6 +595,8 @@ const roadWorld: CollisionWorld = {
   stepsAt: (x, z) => world.stepsAt(x, z),
   bridged: (x, z) => world.bridged(x, z),
 };
+/** Vehículos de servicio, con luces y sirena. */
+const official = (kind: CarKind): boolean => isPolice(kind) || kind === 'ambulancia';
 const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () => fleet, {
   honk(car) {
     sound.play('horn', car, { gain: 0.45, reach: 26 });
@@ -601,6 +610,12 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
       sound.play('doorOpen', car, { gain: 0.5 });
       return;
     }
+    if (driver.role === 'medic') {
+      npcs.adopt(driver);
+      medics.ousted();
+      sound.play('doorOpen', car, { gain: 0.5 });
+      return;
+    }
     npcs.adopt(driver);
     if (!driver.alive) return;
     crowd.ousted(driver, player.position.x, player.position.z, car === vehicle || car === ride?.car, car);
@@ -609,7 +624,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
   struck: (hits, car) => struckByTraffic(hits, car),
   crashed: (car) => crashCar(car, false),
   hidden: (x, z) => unseen(x, z),
-  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x, z - player.position.z) < (slack ? 172 : 140) } : {}),
+  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x - onward.x * 1.6, z - player.position.z - onward.z * 1.6) < (slack ? 172 : 140) } : {}),
   renew(car, at) {
     // Si era el último del jugador, vuelve a contar el suyo.
     if (car === vehicle) vehicle = homeCar;
@@ -628,7 +643,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
   taken: (at) => parked.holds(at),
   kept: (car) => cargo.of(car) !== null || nook?.car === car,
   // Las plazas donde los concesionarios entregan lo vendido quedan libres.
-}, 9, { bays: world.zone.parking.filter((b) => !world.zone.dealers?.some((d) => d.deliveries.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 0.5))), owned: world.zone.owners }, Math.max(...UNITS_BY_LEVEL), Math.floor(Math.random() * STREET_KINDS.length));
+}, 9, { bays: world.zone.parking.filter((b) => !world.zone.dealers?.some((d) => d.deliveries.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 0.5))), owned: world.zone.owners }, Math.max(...UNITS_BY_LEVEL), Math.floor(Math.random() * STREET_KINDS.length), true);
 let landing: Landing | null = null;
 const patrols = new Patrols(traffic, world.zone.roads, {
   landed(officer, car) {
@@ -689,7 +704,7 @@ if (signalPlan.stops.length > 0) traffic.signals = signals;
 const signalLamps = new SignalLamps(signals, signalPosts, (x, z) => world.groundAt(x, z), haloMaterial.map!);
 scene.add(signalLamps.root);
 
-const buses = new Buses(2, world.zone.roads, world.zone.buses ?? { stops: [], lines: [] }, traffic, world, world.mats, {
+const buses = new Buses(4, world.zone.roads, world.zone.buses ?? { stops: [], lines: [] }, traffic, world, world.mats, {
   hidden: (x, z) => unseen(x, z),
   outside: (x, z) => !inReach(world.zone, x, z, 6),
   kerb(x, z, way) {
@@ -723,6 +738,33 @@ const buses = new Buses(2, world.zone.roads, world.zone.buses ?? { stops: [], li
     player.reset(at.x, at.z, world.groundAt(at.x, at.z));
   },
 });
+const stopScreen = new StopScreen();
+scene.add(stopScreen.root);
+/** Metros a los que se enciende el panel de una marquesina, y lo que falta para volver a escribirlo. */
+const SCREEN_M = 45;
+let screenIn = 0;
+
+/** El panel de la parada más cercana dice qué viene y en cuánto. */
+function updateStopScreen(dt: number, px: number, pz: number): void {
+  screenIn -= dt;
+  if (screenIn > 0) return;
+  screenIn = 1;
+  const stops = world.zone.buses?.stops ?? [];
+  let best = -1;
+  let near = SCREEN_M;
+  stops.forEach((stop, i) => {
+    const far = stop.shelter ? Math.hypot(stop.x - px, stop.z - pz) : Infinity;
+    if (far < near) [best, near] = [i, far];
+  });
+  if (best < 0) {
+    stopScreen.hide();
+    return;
+  }
+  const { coming } = buses.news(best);
+  const on = inService(cycle.hour);
+  stopScreen.hang(stops[best]!, world.groundAt(stops[best]!.x, stops[best]!.z));
+  stopScreen.write(!on ? [['Servicio', ''], ['terminado', '']] : (coming ?? []).map(({ ref, seconds }) => [ref, minutesTo(seconds)] as const));
+}
 /** Autobús en el que viaja el jugador, su sitio y si ha pedido bajar. */
 let myBus: Bus | null = null;
 let seatIn: Aboard | null = null;
@@ -794,7 +836,7 @@ function countFleet(): void {
 }
 
 /** Coches aparcados que se tienen al lado: han dejado de ser de adorno. */
-interface Stranger { car: Vehicle; at: ParkedCar }
+interface Stranger { car: Vehicle; at: ParkedCar; /** Ambulancia de un hospital: se ve de lejos. */ ward?: true }
 let strangers: readonly Stranger[] = [];
 let garageShut = false;
 const isStranger = (car: Vehicle): boolean => job?.car === car || strangers.some((s) => s.car === car);
@@ -802,10 +844,10 @@ const isStranger = (car: Vehicle): boolean => job?.car === car || strangers.some
 /** Cambia por uno de verdad el aparcado que queda a mano, y al revés cuando se deja atrás intacto. */
 function updateParked(px: number, pz: number): void {
   for (const s of strangers) {
-    const { car, at } = s;
+    const { car, at, ward } = s;
     if (car.occupied || car.boarding || car === vehicle || car === nook?.car || cargo.of(car)) continue;
     const kept = Math.hypot(car.x - at.x, car.z - at.z) < 0.4 && car.health > 99 && !car.wrecked && !careOf(car).stolen && !careOf(car).shot;
-    if (Math.hypot(car.x - px, car.z - pz) < (kept ? NEAR_M + 7 : 115)) continue;
+    if (Math.hypot(car.x - px, car.z - pz) < (ward ? WARD_FAR_M : kept ? NEAR_M + 7 : 115)) continue;
     strangers = strangers.filter((o) => o !== s);
     parked.yield(at.index, false);
     cares.delete(car);
@@ -834,6 +876,82 @@ function updateParked(px: number, pz: number): void {
   if (parked.update(px, pz, (c) => (shut !== null && inMall(shut, c.x, c.z)) || fleet.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 3))) shade.refresh();
 }
 
+let wardAt: { x: number; z: number } | null = null;
+const WARD_NEAR_M = 125;
+const WARD_FAR_M = 150;
+/** Las ambulancias que esperan a la puerta de cada hospital. */
+function updateWards(px: number, pz: number): void {
+  const model = carModels.get('ambulancia');
+  if (!model) return;
+  // Recién llegado de golpe ya están; si no, solo aparecen donde no se ve.
+  const jumped = !wardAt || Math.hypot(wardAt.x - px, wardAt.z - pz) > 60;
+  wardAt = { x: px, z: pz };
+  (world.zone.wards ?? []).forEach((ward, w) => ward.bays.forEach((bay, i) => {
+    const far = Math.hypot(bay.x - px, bay.z - pz);
+    const index = -1 - w * 8 - i;
+    // Mientras la que está de servicio anda por ahí, falta la primera.
+    if (far > WARD_NEAR_M || (i === 0 && medics.unit?.out) || strangers.some((s) => s.at.index === index)) return;
+    if (far < 90 && !jumped && !unseen(bay.x, bay.z)) return;
+    if (fleet.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 5)) return;
+    const car = createVehicle(bay, 'ambulancia');
+    car.attachModel(model, 0xf0f1ef, ambulanceLivery());
+    car.settle(world);
+    scene.add(car.root);
+    strangers = [...strangers, { car, at: { ...bay, index, kind: 'ambulancia', paint: 0xf0f1ef }, ward: true }];
+    countFleet();
+    shade.refresh();
+  }));
+}
+/** Se la lleva la dotación: la aparcada deja paso a la que circula. */
+function vacateWard(bay: { x: number; z: number }): boolean {
+  const there = strangers.find((s) => s.ward && s.at.x === bay.x && s.at.z === bay.z);
+  if (!there) return Math.hypot(bay.x - player.position.x, bay.z - player.position.z) > WARD_NEAR_M;
+  const { car, at } = there;
+  if (car.occupied || car.boarding || car.wrecked || car === nook?.car || Math.hypot(car.x - at.x, car.z - at.z) > 0.6 || careOf(car).stolen) return false;
+  strangers = strangers.filter((s) => s !== there);
+  cares.delete(car);
+  car.dispose();
+  countFleet();
+  return true;
+}
+/** Sitio libre alrededor de la camilla. */
+const SCENE_ROOM_M = 2;
+const stretcher = new Stretcher();
+scene.add(stretcher.root);
+/** La camilla y quien va en ella. */
+function updateStretcher(dt: number): void {
+  const { bed } = medics;
+  if (!bed) stretcher.hide();
+  const car = medics.unit!.car;
+  let top = 0;
+  let pitch = 0;
+  if (bed) {
+    const [sin, cos] = [Math.sin(bed.yaw) * 0.72, Math.cos(bed.yaw) * 0.72];
+    // Las cuatro ruedas en el suelo, también en cuesta.
+    const slope = Math.atan2(world.groundAt(bed.x + sin, bed.z + cos) - world.groundAt(bed.x - sin, bed.z - cos), 1.44);
+    pitch = -Math.max(-0.3, Math.min(0.3, slope)) * (1 - bed.inside);
+    const y = world.groundAt(bed.x, bed.z);
+    const at = y + ((car.y + (car.model.hold?.floor ?? 0)) - y) * bed.inside;
+    stretcher.place(bed.x, at, bed.z, bed.yaw, bed.high, bed.patient !== null, pitch);
+    top = at + LOW_M + (HIGH_M - LOW_M) * bed.high;
+  }
+  // Los curiosos dejan sitio a los sanitarios, también alrededor de quien está en el suelo.
+  const scene0 = medics.scene;
+  if (scene0) for (const a of npcs.agents) {
+    if (!a.active || !a.alive || a.role === 'medic' || a.seat || a.litter || a.down > 0 || a.floor > 0 || a.pin) continue;
+    const [dx, dz] = [a.x - scene0.x, a.z - scene0.z];
+    const far = Math.hypot(dx, dz) || 0.01;
+    if (far > SCENE_ROOM_M) continue;
+    const by = Math.min(SCENE_ROOM_M - far, 1.5 * dt);
+    const [x, z] = [a.x + (dx / far) * by, a.z + (dz / far) * by];
+    if (!strollWorld.collide(x, z, 0.27, 0)) Object.assign(a, { x, z });
+  }
+  for (const a of npcs.agents) if (a.litter) {
+    if (a.litter.bed) a.litter.pitch = pitch;
+    a.y = (a.litter.bed ? top : world.groundAt(a.x, a.z) + (bed ? (top - world.groundAt(a.x, a.z)) * a.litter.rest : 0)) + a.litter.lift;
+  }
+}
+
 /** Coches en exposición: uno de cada modelo, con la pinta del que se esté mirando. */
 const showrooms = world.zone.dealers.map((dealer) => dealer.spots.map((spot, i) => {
   const sale = CARS_ON_SALE.find((s) => (dealer.stock ? s.id === dealer.stock[i] : s.kind === CIVIL_KINDS[i % CIVIL_KINDS.length]))!;
@@ -856,9 +974,10 @@ function loadCar(file: string): Promise<void> {
       parked.model(kind, model).catch((error: unknown) => console.error(`No se pudo aligerar el coche ${file}:`, error));
     }
     for (const car of [homeCar, ...displays]) if (fileOf(car.kind) === file) car.attachModel(model, car.tuning!.paint);
-    traffic.cars.forEach(({ car, unit }, i) => {
+    traffic.cars.forEach(({ car, unit, medic }, i) => {
       if (car.kind === 'bus' || fileOf(car.kind) !== file) return;
-      if (unit) car.attachModel(model, isNational(car.kind) ? NATIONAL_BLUE : 0xe9e9e4, isNational(car.kind) ? nationalLivery(unit, car.kind) : policeLivery(unit));
+      if (medic) car.attachModel(model, 0xf0f1ef, ambulanceLivery());
+      else if (unit) car.attachModel(model, isNational(car.kind) ? NATIONAL_BLUE : 0xe9e9e4, isNational(car.kind) ? nationalLivery(unit, car.kind) : policeLivery(unit));
       else car.attachModel(model, car.model.paint ?? PAINTS[(i * 3) % PAINTS.length]!);
     });
     shade.refresh();
@@ -1800,6 +1919,10 @@ const crowd: Crowd = new Crowd(npcs, paths, {
     sound.play('punch', from, { gain: 0.7 });
     hurtPlayer(6, dx / len, dz / len);
   },
+  needsMedic: (body) => trafficOn && !medics.known(body),
+  medicCalled(body, from) {
+    medics.report(body, from);
+  },
   calling() {
     notify('Un testigo está llamando a la policía. Si te acercas, colgará.', 3600);
   },
@@ -1919,21 +2042,28 @@ const dogs = new Dogs((x, z) => world.groundAt(x, z), (x, z) => world.collide(x,
 scene.add(dogs.root);
 let survey: Generator<void, Places, void> | null = null;
 let hurry = false;
+/** Lo último que se miró fue de pasada. */
+let glanced = false;
 
-function updatePlaces(px: number, pz: number): void {
+function updatePlaces(x: number, z: number): void {
+  const swift = onward.x !== 0 || onward.z !== 0;
+  const [px, pz] = [x + onward.x, z + onward.z];
   const moved = Math.hypot(px - surveyed.x, pz - surveyed.z);
   // Sin los muros puestos, cualquier sitio parece libre.
-  if (!world.settled) {
+  if (!swift && !world.settled) {
     if (survey) surveyed.x = Infinity;
     survey = null;
     return;
   }
-  // Si se ha ido lejos a media búsqueda, lo que se estaba mirando ya no sirve.
-  if (moved > (survey ? 45 : 26)) {
+  // Si se ha ido lejos a media búsqueda, lo que se estaba mirando ya no sirve. De paso, a toda prisa,
+  // vale una ojeada; al aflojar se mira el sitio como es debido.
+  if (moved > (survey ? 45 : 26) || (glanced && !swift)) {
+    if (swift && !world.walled(px, pz, SURVEY_M - 24)) return;
     hurry = moved > 45;
+    glanced = swift;
     surveyed.x = px;
     surveyed.z = pz;
-    survey = surveyPlaces(world.zone, world, paths, surveyed);
+    survey = surveyPlaces(world.zone, world, paths, surveyed, swift ? world.zone.roads : undefined);
   }
   // Como mucho un milisegundo por fotograma; recién llegado de lejos, algo más, que la calle está vacía.
   const until = performance.now() + (arrivalFor >= 0 ? 12 : hurry ? 4 : 1);
@@ -1944,6 +2074,21 @@ function updatePlaces(px: number, pz: number): void {
     survey = null;
     hurry = false;
   }
+}
+
+/** Metros que lleva de ventaja lo que se prepara por delante cuando se va deprisa, en coche o en lo que sea. */
+function lookOnward(dt: number): void {
+  const { x, z } = player.position;
+  const [vx, vz] = [(x - passed.x) / dt, (z - passed.z) / dt];
+  Object.assign(passed, { x, z });
+  const jump = Math.hypot(vx, vz) > 90;
+  const k = 1 - Math.exp(-4 * dt);
+  passed.vx = jump ? 0 : passed.vx + (vx - passed.vx) * k;
+  passed.vz = jump ? 0 : passed.vz + (vz - passed.vz) * k;
+  const v = Math.hypot(passed.vx, passed.vz);
+  const lead = v < 8 ? 0 : Math.min(44, (v - 8) * 1.8);
+  onward.x = lead > 0 ? (passed.vx / v) * lead : 0;
+  onward.z = lead > 0 ? (passed.vz / v) * lead : 0;
 }
 
 const photo = h('div.photo-flash');
@@ -2119,6 +2264,45 @@ function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
   return known;
 }
 
+let medicLanding: Landing | null = null;
+/** Hasta cuándo dura el peligro del último tiro, para quien trabaja en la calle. */
+let gunfire = { x: 0, z: 0, left: 0 };
+const medics: Medics = new Medics(traffic, world.zone.roads, paths, npcs, {
+  sees: clearView,
+  hidden: (x, z) => unseen(x, z),
+  landing: (goal) => (medicLanding ??= new Landing(paths, kerbs(world.zone.roads, true))).to(goal),
+  roads: carsReach,
+  away: (x, z) => world.zone.urban === true && Math.hypot(x - player.position.x, z - player.position.z) > 170,
+  danger: (a) => gunfire.left > 0 && Math.hypot(a.x - gunfire.x, a.z - gunfire.z) < 24,
+  lie: (a) => npcView.lie(a.id),
+  landed(medic, car) {
+    npcs.adopt(medic);
+    sound.play('doorOpen', car, { gain: 0.5, reach: 18 });
+  },
+  gone(medic) {
+    npcs.remove(medic);
+  },
+  called(from) {
+    if (from && Math.hypot(from.x - player.position.x, from.z - player.position.z) < 45) notify(from.role === 'police' ? 'Un agente ha pedido una ambulancia.' : 'Han llamado a una ambulancia.', 3200);
+  },
+  taken(patient, ward) {
+    pooled.delete(patient);
+    if (ward && Math.hypot(patient.x - player.position.x, patient.z - player.position.z) < 45) notify(`Se lo llevan ${ward.to}.`, 3600);
+  },
+  admitted(patient) {
+    pooled.delete(patient);
+    crowd.admitted(patient);
+    // Quien tiene un puesto fijo vuelve a él cuando le dan el alta.
+    if (!patient.resident && !patient.temporary && patient.waypoints.length > 0 && patient.role !== 'police') discharges.push({ a: patient, left: 300 });
+  },
+  vacate: vacateWard,
+}, world.zone.wards);
+const discharges: { a: NpcAgent; left: number }[] = [];
+function updateDischarges(dt: number): void {
+  for (const d of discharges) d.left -= dt;
+  const i = discharges.findIndex(({ a, left }) => left <= 0 && unseen(a.waypoints[0]!.x, a.waypoints[0]!.z));
+  if (i >= 0) npcs.discharge(discharges.splice(i, 1)[0]!.a);
+}
 const upstairs = new Upstairs(paths, storeysAt);
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
@@ -2140,7 +2324,7 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   aboard: () => patrols.aboard,
   ride: (officer) => patrols.ride(officer),
   embark: (officer) => patrols.embark(officer),
-  // Los de a pie sobran si los coches paran a la puerta; si no hay ninguno en camino o la calle queda lejos, van los dos.
+  // Si vienen coches y paran a la puerta bastan unos pocos a pie; si no hay ninguno en camino o la calle queda lejos, van más.
   motorised: () => trafficOn && patrols.answering && roadWithin(suspect, 60),
   entry: footWay,
   hidden: (x, z) => unseen(x, z),
@@ -2314,17 +2498,36 @@ function updateHealth(dt: number): void {
     if (sinceHurt > REGEN_AFTER_S) health = Math.min(MAX_HEALTH, health + REGEN_PER_S * dt);
   } else {
     downFor += dt;
-    if (downFor > 3.4) {
+    const ward = nearestWard(world.zone.wards ?? [], player.position);
+    if (downFor > 3.4 && (!ward || (world.prefetch(ward.x, ward.z, 13, 2) && world.outskirts(ward.x, ward.z, 13)) || downFor > 9)) {
       const fee = Math.min(wallet.balance, HOSPITAL_FEE);
       pay(fee, 'Hospital');
       freshStart();
-      notify(`Te han atendido en el hospital: ${fee} €.`, 4500);
+      if (ward) {
+        // Sale por la puerta del hospital que le pillaba más cerca.
+        world.updateChunks(ward.x, ward.z);
+        appear(onPavement(ward));
+      }
+      notify(ward ? `${ward.name}: te han atendido. ${fee} €.` : `Te han atendido en el hospital: ${fee} €.`, 4500);
     }
   }
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
   blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark).toFixed(2);
+}
+
+/** Acera despejada más cercana, sin calzada a un paso: a quien acaba de salir del hospital no lo atropella el primero que pase. */
+function onPavement(p: { x: number; z: number }): { x: number; z: number } {
+  for (let r = 0; r <= 12; r += 0.75) {
+    for (let k = 0; k < 16; k += 1) {
+      const way = (k * Math.PI) / 8;
+      const at = { x: p.x + Math.sin(way) * r, z: p.z + Math.cos(way) * r };
+      if (strollWorld.collide(at.x, at.z, 0.4, 0) || world.contains(at.x, at.z)) continue;
+      if ([0, 1, 2, 3, 4, 5, 6, 7].every((n) => !isRoad(world.surfaceAt(at.x + Math.sin((n * Math.PI) / 4) * 1.7, at.z + Math.cos((n * Math.PI) / 4) * 1.7)))) return at;
+    }
+  }
+  return p;
 }
 
 /** Tras una detención o el hospital: sin búsqueda y la calle como estaba. */
@@ -2466,7 +2669,7 @@ function watchDriving(dt: number): void {
   policeEye -= dt;
   if (policeEye > 0) return;
   policeEye = 0.2;
-  const on = vehicle.occupied && !(isPolice(vehicle.kind) && vehicle.beacons) && Math.abs(vehicle.speed) > 2 && slackOff <= 0;
+  const on = vehicle.occupied && !(official(vehicle.kind) && vehicle.beacons) && Math.abs(vehicle.speed) > 2 && slackOff <= 0;
   if (!on || policeWatching(vehicle.x, vehicle.z, 0, 22) === 0) {
     lastRoad = null;
     return;
@@ -2479,7 +2682,7 @@ function watchDriving(dt: number): void {
     notify(text, 3600);
   };
   const kmh = Math.abs(vehicle.speed) * 3.6;
-  if (kmh > 58) {
+  if (kmh > 90) {
     report(`Un agente te ha visto a ${Math.round(kmh)} km/h. Para si no quieres líos.`);
     return;
   }
@@ -3627,6 +3830,7 @@ function tryAttack(held = false): void {
   if (hits > 0) reticle.hit(fatal);
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   commit('gunfire', px, pz, 22, true);
+  gunfire = { x: px, z: pz, left: 4 };
   if (hits > 0) reportAssault(victim, px, pz);
   crowd.gunshot(px, pz, true);
   traffic.alarm(px, pz);
@@ -3642,8 +3846,8 @@ function updateSirens(dt: number): void {
   let near: Vehicle | null = null;
   let wails: Vehicle | null = null;
   const gap = (car: Vehicle): number => Math.hypot(car.x - player.position.x, car.z - player.position.z);
-  for (const { t } of patrols.units) {
-    if (!t.out || !t.car.beacons || t.car.wrecked) continue;
+  for (const t of traffic.cars) {
+    if (!t.unit || !t.out || !t.car.beacons || t.car.wrecked) continue;
     if (!near || gap(t.car) < gap(near)) near = t.car;
     if ((t.siren || t.car.occupied) && (!wails || gap(t.car) < gap(wails))) wails = t.car;
   }
@@ -3736,7 +3940,7 @@ function cancelRide(): void {
 /** ¿Es de otro y tiene el seguro echado? */
 const lockedCar = (car: Vehicle): boolean => {
   const { stolen, forced } = careOf(car);
-  return car.doored && !stolen && !forced && !traffic.driverOf(car) && (traffic.owned(car) || isStranger(car) || isPolice(car.kind));
+  return car.doored && !stolen && !forced && !traffic.driverOf(car) && (traffic.owned(car) || isStranger(car) || official(car.kind));
 };
 
 const standAt = new THREE.Vector3();
@@ -3817,14 +4021,14 @@ const gateWay = new THREE.Vector3();
 
 function takeCar(car: Vehicle): void {
   const stolen = traffic.driverOf(car) !== null;
-  const official = isPolice(car.kind);
+  const police = isPolice(car.kind);
   // Contado como ocupado: así el propio coche no tapa la vista a los testigos.
   car.occupied = true;
   const again = careOf(car).stolen && !stolen;
-  if (official && !again) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
-  else if (!again && (stolen || traffic.owned(car) || isStranger(car))) commit('theft', car.x, car.z, 16);
+  if (police && !again) commit(stolen ? 'police_assault' : 'theft', car.x, car.z, 20);
+  else if (!again && (stolen || traffic.owned(car) || isStranger(car) || car.kind === 'ambulancia')) commit('theft', car.x, car.z, 16);
   car.occupied = false;
-  if (stolen || official || traffic.owned(car) || isStranger(car)) careOf(car).stolen = true;
+  if (stolen || official(car.kind) || traffic.owned(car) || isStranger(car)) careOf(car).stolen = true;
   if (!stolen) crowd.carHarmed(car, 'taken', presence);
 }
 
@@ -4530,8 +4734,8 @@ function gossip(): { who: string; text: string }[] {
 
 const nextBus = (stop: number): string => {
   if (!inService(cycle.hour)) return 'Servicio terminado hasta mañana.';
-  const news = buses.news(stop);
-  return news.next ? wait(news) : 'Ninguno a la vista.';
+  const { coming } = buses.news(stop);
+  return coming?.length ? `${coming.slice(0, 4).map(({ ref, seconds }) => `${ref}: ${minutesTo(seconds)}`).join(' · ')}.` : 'Ninguno en camino.';
 };
 
 let phonePose: 'phone' | 'call' | 'film' = 'phone';
@@ -4688,7 +4892,7 @@ const PRESS: Partial<Record<Action, () => void>> = {
     if (downFor >= 0) return;
     if (canDance()) dance();
     else if (!vehicle.occupied) crowd.provoked(presence);
-    else if (isPolice(vehicle.kind)) vehicle.beacons = !vehicle.beacons;
+    else if (official(vehicle.kind)) vehicle.beacons = !vehicle.beacons;
     else if (vehicle instanceof Bus && Math.abs(vehicle.speed) < 0.5) buses.toggleDoors(vehicle);
   },
   yield: toggleHands,
@@ -5120,10 +5324,9 @@ function step(dt: number, now: number): void {
     speedScale: (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1),
   });
   if (vehicle.occupied) {
-    const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, boost: false, brake: true } : {
+    const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, brake: true } : {
       throttle: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
       steer: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
-      boost: pressed('run'),
       brake: pressed('jump'),
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
@@ -5158,6 +5361,9 @@ function step(dt: number, now: number): void {
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
   if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);
+  gunfire.left -= dt;
+  if (trafficOn) medics.update(dt);
+  updateDischarges(dt);
   spikes.update(patrols.strips, vehicle.occupied ? vehicle : null, (wheel) => {
     vehicle.shot('tyre', 0, 0, wheel);
     sound.play('hitGlass', vehicle, { gain: 0.6 });
@@ -5186,6 +5392,7 @@ function step(dt: number, now: number): void {
   updateCargo(dt);
   countFleet();
   updateParked(player.position.x, player.position.z);
+  updateWards(player.position.x, player.position.z);
   for (const car of fleet) updateCarState(car, dt);
   // El coche propio se queda donde se dejó, pero de lejos no se dibuja.
   for (const car of displays) car.root.visible = Math.hypot(car.x - player.position.x, car.z - player.position.z) < OWN_CAR_M;
@@ -5193,13 +5400,18 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
+  if (dt > 0) lookOnward(dt);
   world.detail = is3d() && world.zone.urban ? FAR_RADIUS : 2;
-  distance.update(px, pz, world.updateChunks(px, pz), (x, z) => world.detailed(x, z));
+  distance.update(px, pz, world.updateChunks(px + onward.x * 0.7, pz + onward.z * 0.7), (x, z) => world.detailed(x, z));
   distance.shine(cycle.night, (finish.height / 2) * activeCamera().projectionMatrix.elements[5]!);
   for (const at of world.fresh.splice(0)) paths.forget(...at);
   // Tumbado, se va montando el sitio donde se va a levantar.
   if (downFor >= 0) world.prefetch(SPAWN.x, SPAWN.z, 5);
-  else if (!journey) world.prefetch(px, pz, spare(vehicle.occupied || carrier() ? 5 : 3, 1));
+  else if (!journey) {
+    // Conduciendo se prepara lo que va a estar delante dentro de un par de segundos.
+    const ahead = vehicle.occupied ? vehicle.speed * 2.2 : 0;
+    world.prefetch(px + Math.sin(vehicle.heading) * ahead, pz + Math.cos(vehicle.heading) * ahead, spare(vehicle.occupied || carrier() ? 5 : 3, 1));
+  }
   paths.work(spare(1.5));
   moveLamps(px, pz);
   paths.obstacles = fleet.filter(carStopped);
@@ -5235,6 +5447,7 @@ function step(dt: number, now: number): void {
   presence.wanted = crime.wantedLevel;
   presence.cars = moving;
   presence.look = playerLook();
+  presence.ahead = onward.x || onward.z ? { x: px + onward.x, z: pz + onward.z } : undefined;
   updatePlaces(px, pz);
   crowd.populate(world.zone.population, presence, dt);
   crowd.update(dt, presence);
@@ -5278,10 +5491,12 @@ function step(dt: number, now: number): void {
     }
   }
 
+  updateStretcher(dt);
+  updateStopScreen(dt, player.position.x, player.position.z);
   const everyone = [...npcs.agents, ...traffic.drivers, ...buses.people, ...cargo.people];
   shopLife.update(dt, () => world.localRooms(), { x: px, z: pz }, cycle.hour, cycle.night, spare(2), npcs.agents);
   if (paths.lazy) npcView.patience = arrivalFor >= 0 ? 14 : spare(3, 0);
-  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, (a) => inShot(a) && !clubAt(a.x, a.z)?.ghosted, upAbove);
+  npcView.sync([...everyone, ...shopLife.people], dt, activeCamera().quaternion, (a) => inShot(a) && !(a.seat && !a.aboard && a.seat.kind !== 'bus' && !a.seat.dressed) && !clubAt(a.x, a.z)?.ghosted, upAbove);
   dogs.update(npcs.agents, { x: px, z: pz }, dt);
   const me: Speaker = { id: -1, active: onFoot, x: px, z: pz, floor: player.floor, say: crowd.playerSay };
   // Lo que se dice en una discoteca no se oye desde la calle, ni al revés.
@@ -5388,7 +5603,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
-    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), key('view', 'Cámara'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(isPolice(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
+    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), key('view', 'Cámara'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(official(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
   }
   if (myBus) {
     const next = buses.nextStop(myBus);
@@ -5420,7 +5635,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (car) {
-    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isStranger(car) || isPolice(car.kind)));
+    const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isStranger(car) || official(car.kind)));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
   } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));

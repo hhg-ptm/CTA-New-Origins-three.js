@@ -63,7 +63,7 @@ describe('tiendas', () => {
 
   it('las mejoras se notan al conducir y aguantando tiros', () => {
     const run = (car: Vehicle, seconds: number, throttle: number, brake = false): void => {
-      for (let t = 0; t < seconds; t += 1 / 60) car.update(1 / 60, { throttle, steer: 0, boost: true, brake }, FLAT);
+      for (let t = 0; t < seconds; t += 1 / 60) car.update(1 / 60, { throttle, steer: 0, brake }, FLAT);
     };
     const plain = new Vehicle({ x: 0, z: 0, heading: 0 });
     const tuned = new Vehicle({ x: 0, z: 0, heading: 0 });
@@ -125,7 +125,7 @@ describe('calle comercial', () => {
     for (const npc of PROTOTIPO.npcs.filter((n) => n.id >= 8)) expect(world.collide(npc.waypoints[0]!.x, npc.waypoints[0]!.z, 0.24, 0), `dependiente ${npc.id}`).toBe(false);
     const { bay } = PROTOTIPO.garages[0]!;
     const car = new Vehicle({ x: bay.x, z: 58, heading: bay.heading });
-    for (let t = 0; t < 8 && car.z > bay.z + 0.4; t += 1 / 60) car.update(1 / 60, { throttle: 0.4, steer: 0, boost: false, brake: false }, world);
+    for (let t = 0; t < 8 && car.z > bay.z + 0.4; t += 1 / 60) car.update(1 / 60, { throttle: 0.4, steer: 0, brake: false }, world);
     expect(Math.abs(car.z - bay.z)).toBeLessThan(0.6);
     for (const spot of PROTOTIPO.dealers[0]!.deliveries) for (const o of [-1.1, 0, 1.1]) expect(world.collide(spot.x + o, spot.z, 0.95, 0)).toBe(false);
   });

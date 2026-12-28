@@ -30,7 +30,7 @@ se construye automáticamente desde `master` con GitHub Actions.
 | Tecla | Acción |
 |---|---|
 | `W` `A` `S` `D` / flechas | moverse o conducir |
-| `Shift` | correr / turbo |
+| `Shift` | correr a pie |
 | `F` | coche, tiendas, recoger armas |
 | `X` | robar, atracar, agarrar a un ladrón |
 | `G`, `H`, `B` | saludar o tocar la bocina, preguntar, provocar |

@@ -13,7 +13,7 @@
 | Click izquierdo | Pegar / disparar |
 | Click derecho | Cubrirse / apuntar |
 | `Espacio` | Saltar. Andando, sube a lo que haya delante (coche, banco, silla, muro); corriendo, salta de largo lo estrecho |
-| `Shift` | Sprint |
+| `Shift` | Correr (a pie). En el coche no hace nada: se acelera solo con `W` |
 | Rueda del ratón | Zoom |
 | Botón central (arrastrar) | Girar e inclinar la cámara |
 | `O` | Cambiar de cámara: desde arriba, tercera y primera persona |
@@ -33,11 +33,11 @@
 
 | Entrada | Hoy | Falta |
 |---|---|---|
-| `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir y turbo | — |
+| `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir (`W` a fondo llega a la punta de cada coche) | — |
 | `F` | Coche, tiendas, taller, concesionario, recoger armas; en los portones de una furgoneta, subir detrás o meter a quien se lleva | Abrir puertas |
 | `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
 | `J` | Llevarse a quien se ha rendido y soltarlo; en los portones de una furgoneta, abrir la carga | — |
-| `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla) | — |
+| `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla o en la ambulancia) | — |
 | `E` | Levantar las manos ante la policía; moverse las baja | — |
 | Arrastrar, en una tienda con vista previa | Girar la vista | — |
 | Click izquierdo | Pegar o disparar | — |

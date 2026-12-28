@@ -124,7 +124,7 @@ export class LiteCar {
     this.material.customProgramCacheKey = () => 'car-shell';
     this.material.onBeforeCompile = (shader) => {
       mist(shader);
-      Object.assign(shader.uniforms, { uPaint: tint, uBlink: this.blink, uLamps: this.lamps, uRim: this.rim, uCoat: this.coat, uLivery: livery.map, uLiveryOn: livery.amount });
+      Object.assign(shader.uniforms, { uPaint: tint, uBlink: this.blink, uLamps: this.lamps, uRim: this.rim, uCoat: this.coat, uLivery: livery.map, uLiveryOn: livery.amount, uLiveryFit: livery.fit });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 aCoat;\nvarying vec4 vCoat;\n' + LIVERY_VERTEX.pars)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoat = aCoat;\n' + LIVERY_VERTEX.main);

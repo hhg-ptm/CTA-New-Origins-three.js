@@ -224,6 +224,8 @@ export class Route {
   private links: number[];
   /** Metros recorridos del tramo actual. */
   along = 0;
+  /** Puede meterse por las calles reservadas al autobús: es una ambulancia. */
+  buses = false;
 
   /** El tramo que acaba de dejar: la curva de salida aún depende de él. */
   private last: number | undefined;
@@ -279,7 +281,7 @@ export class Route {
     }
     while (this.links.length < 3 || (this.links.length < 8 && this.known < AHEAD_M)) {
       const last = this.net.links[this.links[this.links.length - 1]!]!;
-      const exits = this.lanes.out[last.to]!.filter((i) => !this.net.links[i]!.bus);
+      const exits = this.lanes.out[last.to]!.filter((i) => this.buses || !this.net.links[i]!.bus);
       const onward = exits.filter((i) => this.net.links[i]!.to !== last.from);
       // Ni toma una horquilla, que no cabe en la calzada.
       const gentle = onward.filter((i) => !hairpin(this.net, last, this.net.links[i]!));

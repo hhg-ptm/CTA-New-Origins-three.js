@@ -150,7 +150,7 @@ describe('policía', () => {
 });
 
 describe('atropellos', () => {
-  const drive = { throttle: 1, steer: 0, boost: false, brake: false };
+  const drive = { throttle: 1, steer: 0, brake: false };
   const flat = { collide: () => false, stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 1, groundAt: () => 0 };
 
   it('golpea una vez, pierde algo de velocidad y no se para en seco', () => {

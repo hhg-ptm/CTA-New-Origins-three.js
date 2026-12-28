@@ -3,6 +3,7 @@ import { pointInPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import type { Materials } from '../render/materials';
 import { letteringRatio, reliefLetters } from '../render/lettering';
+import { dressHospital, isHospital } from './hospitals';
 import { dressLandmark } from './landmarks';
 import { dressLocal, spansOf } from './locals';
 import { Quads } from './quads';
@@ -85,6 +86,13 @@ export const FACULTY: Record<FacultyDef['look'], FacultyLook> = {
   justicia: { wall: 0xdcd6c8, low: 'glass', high: 'piers', frame: 0x3e454b, panel: { w: 1.8, h: 0.9 }, letters: '#4a4c4f', porch: { color: 0xc8c2b4 } },
   oficial: { wall: 0xdfd6c4, low: 'glass', high: 'ribbon', frame: 0x4c545a, panel: { w: 3, h: 1.5 }, letters: '#44484c', porch: { color: 0xcac2b2 } },
   residencia: { wall: 0xe2c9a6, low: 'trio', high: 'trio', frame: 0xe6e2d8, blinds: 0xe9e3d4, letters: '#5a463a', porch: { color: 0xcdb088 } },
+  // Los hospitales: lo suyo está en `hospitals.ts`.
+  hladrillo: { wall: 0xb98063, low: 'closed', high: 'closed', frame: 0xe9e6de, letters: '#e4e7e6', porch: { color: 0xc9ccca } },
+  hcrema: { wall: 0xf0dba6, low: 'closed', high: 'closed', frame: 0xe9e6de, letters: '#b3352a', porch: { color: 0xf1f1ed } },
+  hgris: { wall: 0xcfd2d0, low: 'closed', high: 'closed', frame: 0xe9e6de, letters: '#44494c', porch: { color: 0xc9ccca } },
+  hmontana: { wall: 0xf3e6c6, low: 'closed', high: 'closed', frame: 0x4d463c, letters: '#4a4238', porch: { color: 0xc9b79a } },
+  hclinica: { wall: 0xc98a6c, low: 'closed', high: 'closed', frame: 0xe9e6df, letters: '#2b6f7a', porch: { color: 0x31578c } },
+  hblanca: { wall: 0xffffff, low: 'closed', high: 'closed', frame: 0x23282c, letters: '#2c6f78', porch: { color: 0xf1f1ed } },
   // El Perú: aplacado de arenisca y, en el torreón, gres pardo.
   peru: { wall: 0xdcc6a8, low: 'closed', high: 'closed', frame: 0x2b2f33, panel: { w: 1.5, h: 0.62 }, letters: '#2c3a44', porch: { color: 0x54402f } },
   torreon: { wall: 0x75543c, low: 'closed', high: 'closed', frame: 0x2b2f33, panel: { w: 0.9, h: 0.6 }, letters: '#e8e4da', porch: { color: 0x54402f } },
@@ -257,8 +265,9 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
     });
     return best;
   };
-  const gate = faculty.gate ? nearest(faculty.gate) : null;
-  const plate = faculty.sign ? nearest(faculty.sign) : null;
+  const ward = faculty.landmark !== undefined && isHospital(faculty.landmark) ? faculty.landmark : null;
+  const gate = faculty.gate && !ward ? nearest(faculty.gate) : null;
+  const plate = faculty.sign && !ward ? nearest(faculty.sign) : null;
 
   def.poly.forEach((_, i) => {
     const from = flats.seen[i] ?? -1;
@@ -388,8 +397,9 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
     }
   });
 
-  if (faculty.landmark && isStation(faculty.landmark)) solids.push(...dressStation(faculty.landmark, body, quads, mats, def, street, faculty.rank ?? 0));
-  else if (faculty.landmark && faculty.landmark !== 'sanjuan') dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
+  if (ward) solids.push(...dressHospital(ward, body, quads, mats, def, street, faculty, m));
+  else if (faculty.landmark && isStation(faculty.landmark)) solids.push(...dressStation(faculty.landmark, body, quads, mats, def, street, faculty.rank ?? 0));
+  else if (faculty.landmark && !isHospital(faculty.landmark) && faculty.landmark !== 'sanjuan') dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
   if (!flats.clay && faculty.rank === undefined) roofOf(quads, mats, def, look, m);
   for (const { kind, x, z, r = 2 } of faculty.hip ? [] : faculty.tops ?? []) {
     if (!pointInPolygon(x, z, def.poly)) continue;

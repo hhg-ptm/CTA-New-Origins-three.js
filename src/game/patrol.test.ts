@@ -88,7 +88,8 @@ describe('coches patrulla', () => {
     s.run(5, 0);
     let landed = 0;
     s.run(40, 2, () => { landed = Math.max(landed, s.force.officers.length); });
-    expect(landed).toBe(4);
+    // Cuatro de los dos coches y uno que andaba por el barrio.
+    expect(landed).toBe(5);
     expect(s.log.arrest).toBeGreaterThan(0);
     s.run(40, 0);
     expect(s.force.officers.length).toBe(0);

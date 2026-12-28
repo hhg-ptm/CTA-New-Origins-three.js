@@ -23,7 +23,7 @@ import { dressFigure, setExpression } from '../render/outfit';
 import { carryHelmet, discard, helmetFor } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import { moodShown } from './moods';
-import { equip, officerLook, type OfficerLook } from '../render/officers';
+import { equip, equipMedic, medicLook, officerLook, type OfficerLook } from '../render/officers';
 import { crownOf, fitSeat } from './seating';
 import { Rucksack } from './rucksack';
 import type { NpcAgent } from './npc';
@@ -90,10 +90,12 @@ const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall', 'chin', 'cuff', 'tug']);
+/** Del centro de la camilla a los pies. */
+const FEET_M = 0.86;
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'pump', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall', 'chin', 'cuff', 'tug', 'push']);
 
 /** Gestos con la vista en las manos. */
-const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'till', 'wipe', 'cuff', 'tug']);
+const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'pump', 'till', 'wipe', 'cuff', 'tug']);
 
 /** Gesto en curso y cuánto pesa, de 0 a 1. */
 interface Layer {
@@ -140,6 +142,10 @@ interface NpcVisual {
   /** Golpe por el que ya se ha buscado sitio en el suelo. */
   settled?: number | undefined;
   lying?: Lying | undefined;
+  /** Va en una camilla. */
+  strapped?: boolean;
+  /** Lo que hay que girarlo sobre sí mismo para ponerlo boca arriba. */
+  roll?: number;
   /** Postura de fondo y gesto encima, cada uno con su peso. */
   base: Layer;
   gesture: Layer;
@@ -178,6 +184,7 @@ interface NpcVisual {
 /** Lo que tarda en caer al suelo y en levantarse. */
 const FALL_S = 0.62;
 const RISE_S = 1.1;
+const HEAD_AT = new THREE.Vector3();
 /** Cuerpos cayendo a la vez que se calculan sueltos; los demás se desploman sin más. */
 const MAX_LOOSE = 12;
 /** Metros por segundo que da un disparo según dónde acierta. */
@@ -212,7 +219,7 @@ export class NpcView {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
-    const look = agent.role === 'police' ? officerLook(agent.id, agent.national === true) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
+    const look = agent.role === 'police' ? officerLook(agent.id, agent.national === true) : agent.role === 'medic' ? medicLook(agent.id) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
     // Quien va en moto no lleva sombrero: no cabe bajo el casco.
     visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
     if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });
@@ -220,6 +227,7 @@ export class NpcView {
     visual.capped = look.hairStyle === 'bald' || [look.hat, look.cap, look.beanie].some((c) => c !== undefined) || look.helmeted === true || agent.role === 'police';
     dressFigure(body, look);
     if ('thigh' in look) equip(body, look as OfficerLook);
+    else if (agent.role === 'medic') equipMedic(body);
     // Los agentes cierran las manos sobre la pistola: van aparte.
     // La mochila también: se la quitan para sentarse.
     const figure = fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
@@ -328,7 +336,7 @@ export class NpcView {
   private countenance(agent: NpcAgent): Countenance {
     const who = agent.who ?? agent.id;
     const { temper, chatty } = traitsOf(who);
-    return agent.role === 'police' ? new Countenance(who, 0.75, 0.4) : agent.role === 'clerk' ? new Countenance(who, 0.4, 0.8) : new Countenance(who, temper, chatty);
+    return agent.role === 'police' || agent.role === 'medic' ? new Countenance(who, 0.75, 0.4) : agent.role === 'clerk' ? new Countenance(who, 0.4, 0.8) : new Countenance(who, temper, chatty);
   }
 
   /** Deshace un gesto antes de empezar el siguiente y lo mezcla con la postura. */
@@ -340,7 +348,7 @@ export class NpcView {
         layer.weight = 0;
         layer.name = wanted;
       }
-    } else if (wanted) layer.weight = Math.min(1, layer.weight + dt * (wanted === 'sit' || wanted === 'kneel' || wanted === 'lean' ? 1.8 : 4));
+    } else if (wanted) layer.weight = Math.min(1, layer.weight + dt * (wanted === 'sit' || wanted === 'kneel' || wanted === 'pump' || wanted === 'lean' ? 1.8 : 4));
     if (!layer.name || layer.weight <= 0) return;
     const w = eased(layer.weight);
     const pose = gesturePose(layer.name, beat, visual.strikeAge / 0.42);
@@ -364,12 +372,27 @@ export class NpcView {
     return true;
   }
 
+  /** Cómo ha quedado alguien en el suelo: el pecho y hacia dónde tiene la cabeza. */
+  lie(id: number): { x: number; z: number; dx: number; dz: number } | null {
+    const visual = this.visuals.get(id);
+    const [chest, head] = [visual?.bones.get('TorsoPivot')?.node, visual?.bones.get('HeadPivot')?.node];
+    if (!chest || !head || !visual!.root.parent) return null;
+    head.updateWorldMatrix(true, false);
+    const [hx, , hz] = HEAD_AT.setFromMatrixPosition(head.matrixWorld).toArray();
+    HEAD_AT.setFromMatrixPosition(chest.matrixWorld);
+    const [dx, dz] = [hx - HEAD_AT.x, hz - HEAD_AT.z];
+    const long = Math.hypot(dx, dz);
+    // Encogido sobre sí mismo no hay cabeza ni pies que valgan.
+    if (long < 0.15) return { x: HEAD_AT.x, z: HEAD_AT.z, dx: 0, dz: 1 };
+    return { x: HEAD_AT.x + dx * 0.55, z: HEAD_AT.z + dz * 0.55, dx: dx / long, dz: dz / long };
+  }
+
   /** Punto sobre la cabeza, para los bocadillos. */
   headPoint(id: number, out: THREE.Vector3): boolean {
     const visual = this.visuals.get(id);
     if (!visual) return false;
     out.copy(visual.root.position);
-    const low = [visual.base, visual.gesture].find((l) => l.name === 'sit' || l.name === 'cower' || l.name === 'kneel');
+    const low = [visual.base, visual.gesture].find((l) => l.name === 'sit' || l.name === 'cower' || l.name === 'kneel' || l.name === 'pump');
     out.y += 1.98 - (low ? 0.4 * low.weight : 0);
     return true;
   }
@@ -556,6 +579,37 @@ export class NpcView {
     visual.body.rotation.set(lean, Math.PI, 0, 'YXZ');
     visual.body.position.set(0, 0.1, 0);
     for (const name of BONES) this.bone(visual, name, ...(bones[name] ?? [0, 0, 0]));
+  }
+
+  /** Boca arriba en la camilla; `agent.y` es la cara de la colchoneta. Mientras lo suben pasa de como estaba a esa postura. */
+  private strap(visual: NpcVisual, agent: NpcAgent, litter: NonNullable<NpcAgent['litter']>): void {
+    const { root, body } = visual;
+    const turn = litter.yaw + Math.PI;
+    if (!visual.strapped) {
+      visual.roll = visual.rag?.lying().prone ? Math.PI : 0;
+      visual.lying = body && (visual.rag || visual.fall > 0) ? new Lying(body, visual.bones) : undefined;
+    }
+    // El grupo mira a los pies: la cuesta va al revés que la de la camilla.
+    const pitch = litter.pitch ?? 0;
+    root.quaternion.setFromEuler(EULER.set(-pitch, turn, 0, 'YXZ'));
+    EULER.order = 'XYZ';
+    root.position.set(agent.x - Math.sin(litter.yaw) * FEET_M, agent.y + Math.sin(pitch) * FEET_M, agent.z - Math.cos(litter.yaw) * FEET_M);
+    Object.assign(visual, { strapped: true, fall: 1, rag: undefined, move: 0, run: 0 });
+    visual.healthBar.visible = false;
+    if (visual.armed) visual.armed.holder.visible = false;
+    const { lean, bones } = sleepPose(performance.now() / 1000 + agent.id);
+    if (!body) {
+      root.rotation.x = -lean;
+      return;
+    }
+    for (const name of BONES) this.bone(visual, name, ...(bones[name] ?? [0, 0, 0]));
+    visual.lying?.blend(1 - litter.rest);
+    // De los miembros parte de como estaba; el tronco va siempre tendido y rueda sobre su eje, sin ponerse de pie.
+    body.rotation.set(lean, Math.PI, 0, 'YXZ');
+    const left = Math.min(1, litter.rest * 1.9);
+    const roll = (visual.roll ?? 0) * (1 - left * left * (3 - 2 * left));
+    if (roll > 0) body.quaternion.premultiply(GOAL.setFromAxisAngle(FRONT.set(0, 0, 1), roll));
+    body.position.set(0, 0.1 + 0.08 * Math.sin(roll), 0);
   }
 
   /** De pie junto a su moto, poniéndose el casco o quitándoselo; `false` cuando ya está. */
@@ -935,6 +989,16 @@ export class NpcView {
       }
       visual.flinch *= Math.exp(-6 * dt);
       if (!agent.hit) visual.hits = 0;
+      if (agent.litter) {
+        this.strap(visual, agent, agent.litter);
+        continue;
+      }
+      if (visual.strapped) {
+        // Se queda sin camilla: cae como cualquiera.
+        const front = FRONT.set(0, 0, 1).applyQuaternion(visual.root.quaternion);
+        visual.root.rotation.set(0, Math.atan2(-front.x, -front.z), 0);
+        Object.assign(visual, { strapped: false, fall: 0, rag: undefined, lying: undefined });
+      }
       const lying = !agent.alive || agent.down > RISE_S || agent.fling !== undefined;
       if (lying || visual.fall > 0) {
         // Repuesto en su ruta: aparece ya de pie.
