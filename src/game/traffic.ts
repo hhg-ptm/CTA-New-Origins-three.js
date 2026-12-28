@@ -1,10 +1,10 @@
-import { BOARD_S, HAUL_S, PUSH } from '../core/ride';
+import { BOARD_S, DON_S, HAUL_S, PUSH } from '../core/ride';
 import { blindAlley, costsTo, laneEnds, linksNear, narrow, nearestOnRoad, reverseOf, Route, type RoadNet } from '../core/roads';
 import { apart, from } from '../core/level';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
-import { createVehicle } from './bike';
+import { Bike, createVehicle } from './bike';
 import { isNational, STREET_KINDS, unitKind } from './carModels';
 import { LINES } from './lines';
 import type { NpcAgent } from './npc';
@@ -193,6 +193,8 @@ const FIRST_ID = 5000;
  * Metros del punto del recorrido en el que va el vehículo hasta su parachoques:
  * un coche se mide desde el centro; el autobús, que va sobre raíles, desde el eje delantero.
  */
+/** Lo que tarda en ponerse el casco quien coge una moto. */
+const donning = (car: Vehicle): number => (car instanceof Bike && car.spare ? DON_S : 0);
 const noseOf = (car: Vehicle): number => (car.kind === 'bus' ? car.bulk.nose - car.bulk.base / 2 : car.bulk.nose);
 
 /** Hasta dónde se busca la calle de una plaza en batería. */
@@ -547,7 +549,7 @@ export class Traffic {
   /** Espera a que quien sube se siente y cierre. */
   private settleIn(t: TrafficCar, right: boolean): void {
     t.car.openDoor(right, BOARD_S * 0.68);
-    t.hold = Math.max(t.hold, BOARD_S + 0.4);
+    t.hold = Math.max(t.hold, BOARD_S + 0.4 + donning(t.car));
   }
 
   /** El jugador ya tiene la mano en el tirador: no arranca. */
@@ -587,7 +589,8 @@ export class Traffic {
     car.hazard = false;
     Object.assign(driver, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, ...(t.unit ? {} : { resident: true }), say: undefined, look: undefined });
     driver.waypoints = [door];
-    Object.assign(driver, { leaving: BOARD_S * (1 + PUSH), from: { car, mate: false } });
+    // En moto, además, se quita el casco y lo deja en el asiento; huyendo, se va con él.
+    Object.assign(driver, { leaving: BOARD_S * (1 + PUSH) + (t.panic > 0 ? 0 : car.model.bike ? DON_S : 0), from: { car, mate: false } });
     const side = car.sideOf(door.x, door.z);
     if (side) car.openDoor(side === 'right', BOARD_S);
     return driver;

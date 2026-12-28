@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { Bike } from './bike';
 import type { Vehicle } from './vehicle';
-import { BOARD_S, HAUL_FROM, HAUL_S, PUSH } from '../core/ride';
+import { BOARD_S, CAP_S, DON_S, helmetWork, HAUL_FROM, HAUL_S, PUSH } from '../core/ride';
 import type { Trade } from '../world/zone';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { World } from '../world/world';
@@ -19,7 +20,7 @@ import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
 import { fuseFigure } from '../render/figure';
 import { dressFigure, setExpression } from '../render/outfit';
-import { discard, helmetFor } from '../render/physique';
+import { carryHelmet, discard, helmetFor } from '../render/physique';
 import { Carried, GESTURE_PROP, GESTURE_PROPS } from './props';
 import { moodShown } from './moods';
 import { equip, officerLook, type OfficerLook } from '../render/officers';
@@ -83,6 +84,7 @@ const TURN = new THREE.Quaternion();
 const HOPPED = new THREE.Quaternion();
 const GOAL = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
+const PALMS = { Left: new THREE.Vector3(), Right: new THREE.Vector3() };
 const FRONT = new THREE.Vector3();
 const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
@@ -163,7 +165,10 @@ interface NpcVisual {
   rider?: boolean;
   rideYaw?: number;
   /** Subiendo (`way` 1) o bajando (−1) de un coche: desde o hacia un punto de la calle. */
-  ride?: { way: 1 | -1; p: number; car: Vehicle; mate: boolean; x: number; y: number; z: number; yaw: number } | undefined;
+  ride?: { way: 1 | -1; p: number; car: Vehicle; mate: boolean; x: number; y: number; z: number; yaw: number; don?: number } | undefined;
+  /** Casco que lleva entre las manos, y los brazos que lo llevan. */
+  loose?: { mesh: THREE.Object3D; tone: number };
+  grasp?: Hold;
   /** Brazos y pistola de los agentes. */
   /** Luz propia de la figura. */
   lit?: { value: number } | undefined;
@@ -553,10 +558,58 @@ export class NpcView {
     for (const name of BONES) this.bone(visual, name, ...(bones[name] ?? [0, 0, 0]));
   }
 
+  /** De pie junto a su moto, poniéndose el casco o quitándoselo; `false` cuando ya está. */
+  private don(visual: NpcVisual, bike: Bike, dt: number): boolean {
+    const r = visual.ride!;
+    const [body, head] = [visual.body, visual.bones.get('HeadPivot')?.node];
+    const wearing = visual.helmet?.visible === true;
+    // Quien ya lo lleva puesto no vuelve a ponérselo.
+    r.don ??= wearing ? DON_S : 0;
+    const t = r.don;
+    if (!body || !head || (r.way > 0 ? t >= DON_S : t <= 0)) {
+      if (visual.loose) visual.loose.mesh.visible = false;
+      if (r.way < 0 && visual.helmet && !visual.helmet.visible) bike.spare = true;
+      return false;
+    }
+    r.don = Math.max(0, Math.min(DON_S, t + dt * r.way));
+    bike.spare = false;
+    visual.rideYaw = r.yaw;
+    visual.healthBar.visible = false;
+    visual.root.position.set(r.x, r.y, r.z);
+    visual.root.quaternion.setFromAxisAngle(UP, Math.atan2(bike.x - r.x, bike.z - r.z));
+    if (r.way < 0) visual.rideYaw = Math.atan2(bike.x - r.x, bike.z - r.z);
+    body.rotation.set(0, Math.PI, 0);
+    body.position.set(0, 0, 0);
+    if (!visual.grasp) {
+      for (const name of BONES) this.bone(visual, name, 0);
+      visual.grasp = new Hold();
+      attachArms(visual.grasp, body);
+    }
+    const work = helmetWork(r.don);
+    for (const name of BONES) this.bone(visual, name, ...(work.pose[name] ?? [0, 0, 0]));
+    const on = work.way >= 2.99;
+    this.helm(visual, on || r.don > CAP_S, bike.tone);
+    if (visual.loose?.mesh.parent !== body || visual.loose.tone !== bike.tone) {
+      visual.loose?.mesh.removeFromParent();
+      visual.loose = { mesh: helmetFor(body, bike.tone), tone: bike.tone };
+    }
+    // Hasta que encaja se ve el que lleva en las manos, y no el de la cabeza.
+    if (visual.helmet) visual.helmet.visible = on;
+    visual.loose.mesh.visible = !on;
+    carryHelmet(visual.loose.mesh, body, head, work.way, (at, turned) => bike.helmetRest(at, turned), PALMS);
+    for (const side of ['Left', 'Right'] as const) visual.grasp.touch(side, PALMS[side], work.grip);
+    if (work.strap > 0) visual.grasp.touch('Right', head.localToWorld(PALMS.Right.set(0.03, 0, -0.15)), work.strap);
+    return true;
+  }
+
   /** Entrando o saliendo del coche; `false` cuando ha terminado. */
   private climb(visual: NpcVisual, hauled: number, dt: number): boolean {
     const r = visual.ride!;
+    const bike = r.car instanceof Bike ? r.car : null;
+    if (bike && r.way > 0 && r.p === 0 && this.don(visual, bike, dt)) return true;
+    if (bike && r.way < 0 && !hauled && r.p <= 0) return this.don(visual, bike, dt);
     r.p += (r.way * dt) / (hauled ? HAUL_S / HAUL_FROM : BOARD_S);
+    if (bike && !hauled && r.p <= 0) return this.don(visual, bike, dt);
     if ((r.p >= 1 && r.way > 0) || r.p <= 0) {
       visual.rideYaw = r.yaw;
       visual.ride = undefined;
@@ -574,7 +627,6 @@ export class NpcView {
       visual.body.rotation.set(0, Math.PI, 0);
       visual.body.position.set(0, 0, 0);
     }
-    if (r.car.model.bike) this.helm(visual, r.p > 0.3);
     const pose = r.car.ridePose(r.p, 0, hauled, r.car.sideOf(r.x, r.z) === 'right' ? -1 : 1);
     for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
     return true;
@@ -615,8 +667,9 @@ export class NpcView {
     visual.lastX = agent.x;
     visual.lastZ = agent.z;
     visual.time += dt;
-    if (car.model.bike) {
-      this.helm(visual, true);
+    if (car instanceof Bike) {
+      car.spare = false;
+      this.helm(visual, true, car.tone);
       const pose = car.ridePose(1, car.steerAngle);
       for (const name of BONES) this.bone(visual, name, ...(pose[name] ?? [0, 0, 0]));
       return;
@@ -651,9 +704,13 @@ export class NpcView {
     }
   }
 
-  private helm(visual: NpcVisual, on: boolean): void {
+  private helm(visual: NpcVisual, on: boolean, tone = visual.who): void {
     const head = visual.bones.get('HeadPivot')?.node;
-    if (!visual.helmet && on && head) visual.helmet = helmetFor(head, visual.who);
+    if (on && head && visual.helmet?.userData.tone !== tone) {
+      visual.helmet?.removeFromParent();
+      visual.helmet = helmetFor(head, tone);
+      visual.helmet.userData.tone = tone;
+    }
     if (visual.helmet) visual.helmet.visible = on;
   }
 
@@ -847,11 +904,13 @@ export class NpcView {
         visual.lastX = agent.x;
         visual.lastZ = agent.z;
         if (agent.leaving && !agent.fling && this.climb(visual, agent.hauled ? 1 : 0, dt)) continue;
+        // La bajada puede acabar un instante antes que el gesto: si ya no lo lleva puesto, queda en la moto.
+        const { car, way } = visual.ride;
+        if (way < 0 && car instanceof Bike && visual.helmet && !visual.helmet.visible) car.spare = true;
         visual.ride = undefined;
         visual.root.rotation.set(0, visual.rideYaw ?? 0, 0);
       }
-      // Si se cae de la moto, el casco se lo quita ya de pie.
-      if (visual.helmet?.visible && agent.alive && agent.down <= 0 && !agent.fling) this.helm(visual, false);
+      if (visual.loose) visual.loose.mesh.visible = false;
       visual.healthBar.visible = agent.alive && agent.health < 100 && agent.down <= 0 && !agent.fling;
       // Siempre de cara a la cámara.
       if (view) visual.healthBar.quaternion.copy(visual.root.quaternion).invert().multiply(view);
@@ -936,6 +995,12 @@ export class NpcView {
     const dist = Math.hypot(agent.x - visual.lastX, agent.z - visual.lastZ);
     if (dist > 1e-4 || agent.face !== undefined) visual.root.rotation.set(0, agent.face ?? Math.atan2(agent.x - visual.lastX, agent.z - visual.lastZ), 0);
     visual.root.position.set(agent.x, agent.y, agent.z);
+    // Sin nadie mirando, el casco vuelve a la moto.
+    if (!agent.seat) {
+      if (visual.ride?.car instanceof Bike && visual.helmet) visual.ride.car.spare = true;
+      this.helm(visual, false);
+    }
+    if (visual.loose) visual.loose.mesh.visible = false;
     Object.assign(visual, { lastX: agent.x, lastZ: agent.z, hits: agent.hit?.count ?? 0, flinch: 0, strikes: agent.strikes ?? 0, ride: undefined, seated: agent.seat !== undefined, fall: !agent.alive || agent.down > RISE_S ? 1 : 0, speed: dt > 0 ? Math.min(6, dist / dt) : visual.speed, time: visual.time + dt });
     // Un caído se queda como estaba; a medio levantar ya aparece de pie.
     if (visual.fall === 0) visual.rag = undefined;

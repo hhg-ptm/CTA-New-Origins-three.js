@@ -70,6 +70,10 @@ ortográfica) ya no existe.
   casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
 - Se puede subir a coches, bancos, sillas y muros, y andar por encima. El alto de la carrocería se mide en cada modelo y vale también
   para las balas (`src/game/carShape.ts`). Capturas en `docs/evidence/saltos-y-locales`.
+- Saltos según el obstáculo (`moveOf` en `src/core/leap.ts`): andando o corriendo contra algo se pasa al otro lado (brinco, paso de lado con la mano,
+  salto con las dos manos, deslizarse por el capó o trepar); parado delante, se sube encima. Al caer corriendo desde lo alto se rueda.
+- Motos: tirada en el suelo choca solo su silueta y se pasa por encima; se levanta, y el casco se coge, se pone y se deja en ella, también los
+  vecinos (`src/core/ride.ts`, `src/game/bike.ts`). Con la policía detrás no se lo pone. Capturas en `docs/evidence/motos-y-parkour`.
 - Los bancos y las sillas de las terrazas tienen respaldo (y el banco, reposabrazos) también para las colisiones. Encima de algo, cada pie busca
   su apoyo; a lo bajo se sube de un paso, con la rodilla doblada, y parado delante se apoya un pie. Capturas en `docs/evidence/apoyo-de-pies`.
 - Marca inventada Almena (escudo con una almena): el Jerte sustituye al utilitario de antes y el Monfragüe, nuevo, ocupa en la calle

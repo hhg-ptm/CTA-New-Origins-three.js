@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mountAhead, mountPose, supportAt, vaultAhead, vaultAt, VAULT_TOP } from './leap';
+import { atPace, mountAhead, mountPose, moveOf, plants, supportAt, vaultAhead, vaultAt, VAULT_TOP } from './leap';
 
 /** Valla en z = 1, de `thick` de grueso y `top` de alto. */
 const fence = (top: number, thick = 0.1, ground = (_x: number, _z: number): number => 0) => ({
@@ -95,10 +95,46 @@ describe('subirse a las cosas', () => {
     expect(back.clear).toBeGreaterThan(0.9);
   });
 
-  it('se sube con una pierna y la rodilla doblada', () => {
+  it('se sube a lo bajo con los dos pies a la vez, sin dar una zancada', () => {
     const v = mountAhead(bench(), 0, 0.5, 0, 1, 0, 0)!;
-    expect(mountPose(v, 0.36).bones.KneeRight![0]).toBeLessThan(-0.8);
-    expect(mountPose(v, 1).bones.KneeRight![0]).toBeCloseTo(mountPose(v, 0).bones.KneeRight![0], 2);
+    expect(moveOf(v)).toBe('bound');
+    for (let t = 0; t <= 1; t += 0.05) {
+      const { bones } = mountPose(v, t);
+      expect(Math.abs(bones.LegLeft![0] - bones.LegRight![0])).toBeLessThan(0.2);
+    }
+    expect(mountPose(v, 0.45).bones.KneeRight![0]).toBeLessThan(-1);
+    expect(mountPose(v, 1).bones.KneeRight![0]).toBeCloseTo(0, 2);
+  });
+
+  it('elige cómo pasar según lo que tiene delante y a qué ritmo llega', () => {
+    const way = (top: number, thick: number, pace: number) => moveOf(atPace(vaultAhead(fence(top, thick), 0, 0.5, 0, 1)!, pace));
+    expect(way(0.45, 0.05, 1.5)).toBe('step');
+    expect(way(0.45, 0.5, 1.5)).toBe('hop');
+    expect(way(0.45, 0.5, 5)).toBe('hurdle');
+    expect(way(0.95, 0.15, 1.5)).toBe('side');
+    expect(way(0.95, 0.15, 5)).toBe('kong');
+    expect(way(0.9, 1.9, 1.5)).toBe('slide');
+    expect(way(1.8, 0.2, 1.5)).toBe('climb');
+    // Un techo no se cruza: es demasiado alto para resbalar por él.
+    expect(vaultAhead(fence(1.45, 1.9), 0, 0.5, 0, 1)).toBeNull();
+  });
+
+  it('no trepa por un tronco, que no da para las dos manos', () => {
+    const post = (top: number) => ({ ...fence(0), collide: (x: number, z: number, r: number, _floor: number, y = 0) => Math.hypot(x, z - 1.2) < r + 0.15 && y < top });
+    expect(vaultAhead(post(2), 0, 0.5, 0, 1)).toBeNull();
+    expect(mountAhead(post(2), 0, 0.5, 0, 1, 0, 0)).toBeNull();
+    // Un bolardo sí se salta.
+    expect(vaultAhead(post(0.9), 0, 0.5, 0, 1)).not.toBeNull();
+  });
+
+  it('apoya las manos en lo alto de lo que salta', () => {
+    const v = atPace(vaultAhead(bench(), 0, 0.5, 0, 1)!, 1.5);
+    const { Left } = plants(v, 0.35);
+    // En el respaldo, no en el asiento.
+    expect(Left!.y).toBeGreaterThan(0.8);
+    expect(Left!.along).toBeGreaterThan(0.9);
+    expect(Left!.weight).toBeCloseTo(1, 1);
+    expect(plants(v, 1).Left!.weight).toBe(0);
   });
 
   it('lo sostiene lo que tiene debajo, no lo que tiene al lado', () => {

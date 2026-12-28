@@ -7,6 +7,17 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Motos y saltos, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Una moto tirada cerraba el paso: chocaba como un círculo del largo de la moto | Choca su silueta, de pie o tumbada, y por encima se pasa andando | prueba y jugando |
+| El casco aparecía puesto | Se coge del asiento o del suelo, se pone y se abrocha; al bajar se deja en la moto | jugando |
+| El casco de un vecino que se bajaba no quedaba en su moto | Se devuelve aunque la bajada acabe antes que el gesto | jugando |
+| Todo se saltaba con la misma zancada | Un movimiento por tipo de obstáculo, con las manos en el borde | prueba y jugando |
+| Se trepaba por el tronco de los árboles | Hace falta canto para las dos manos | prueba |
+| En primera persona, al rodar se veía el cuerpo por dentro | El cuerpo no se dibuja mientras rueda | código |
+
 ## Puertas, robo y vista al volante, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |

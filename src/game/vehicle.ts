@@ -567,6 +567,11 @@ export class Vehicle {
     return false;
   }
 
+  /** Una moto tirada en el suelo: se pasa por encima andando. */
+  get lying(): boolean {
+    return false;
+  }
+
   /** Metros que un círculo se mete en la carrocería; negativo, los que le faltan. */
   depth(x: number, z: number, radius: number): number {
     if (apart(this.y)) return -Infinity;
@@ -913,6 +918,7 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
     groundAt: (x, z) => world.groundAt(x, z),
     stepsAt: (x, z) => world.stepsAt?.(x, z) ?? false,
     nearStairs: (x, z) => world.nearStairs?.(x, z) ?? false,
+    wade: (x, z, radius) => all().some((car) => car.lying && car.collides(x, z, radius)),
     treadAt: (x, z, y) => world.treadAt?.(x, z, y) ?? world.groundAt(x, z),
   };
 }

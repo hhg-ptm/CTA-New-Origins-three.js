@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { FLOOR_M, PLAYER } from '../config';
 import { approach, bodyPose, crouched, footfalls, gaitStep, type BoneName, legTo } from '../core/gait';
 import { gesturePose, type Gesture } from '../core/gesture';
-import { type boardPose, handlePose, haulPose } from '../core/ride';
+import { type boardPose, handlePose, haulPose, CAP_S, helmetWork, type liftWork } from '../core/ride';
 import { Footing } from '../core/footing';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
-import { atPace, JUMP_V, jumpPose, landing, overPose, RUN_PACE, surgeBones, vaultAhead, vaultAt, mountAhead, mountPose, supportAt, PERCH_STEP, SLIM, type Vault } from '../core/leap';
+import { atPace, crossable, JUMP_V, moveOf, plants, ROLL_S, rollPose, VAULT_TOP, jumpPose, landing, overPose, RUN_PACE, surgeBones, vaultAhead, vaultAt, mountAhead, mountPose, supportAt, PERCH_STEP, SLIM, type Plant, type Vault } from '../core/leap';
 import { attachArms, curlHands, dropHands, Hold } from '../game/hold';
 import { bendWrist, gripHand, wristSkin } from '../game/gripHands';
 import { crownOf, fitSeat, type Fit } from '../game/seating';
@@ -17,7 +17,7 @@ import type { Materials } from '../render/materials';
 import { Countenance, type Feeling } from '../core/expression';
 import { dressFigure, setExpression, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
 import { Carried } from '../game/props';
-import { discard, helmetFor } from '../render/physique';
+import { carryHelmet, discard, helmetFor } from '../render/physique';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface MoveInput {
@@ -50,6 +50,8 @@ export interface CollisionWorld {
   /** Peldaños cerca y altura real de cada huella, para los pies. */
   nearStairs?(x: number, z: number): boolean;
   treadAt?(x: number, z: number, y: number): number;
+  /** Algo tirado en medio que se pasa de una zancada, sin saltar. */
+  wade?(x: number, z: number, radius: number): boolean;
   /** Hay un puente en ese punto: el suelo depende de si se va por encima o por debajo. */
   bridged?(x: number, z: number): boolean;
 }
@@ -63,6 +65,8 @@ const GLOVE = 0x4b4541;
 const CROUCH_S = 0.07;
 const EARLY_S = 0.16;
 const LATE_S = 0.12;
+/** Al caer más deprisa que esto (m/s), corriendo, se da una voltereta: metro y medio de altura. */
+const ROLL_V = 6.2;
 /** En el aire apenas se cambia de rumbo. */
 const AIR_GRIP = 0.28;
 /** Lo más que se sube agarrándose a algo en pleno salto. */
@@ -279,13 +283,15 @@ export class Player {
     this.root.add(this.head);
   }
 
-  reset(x: number, z: number, y = 0): void {
+  /** De nuevo de pie en un sitio; con `bare`, sin casco. */
+  reset(x: number, z: number, y = 0, bare = true): void {
     this.position.set(x, y, z);
     this.floor = 0;
     this.phase = 0;
     this.velocity.set(0, 0);
     this.falling = null;
-    this.helm(false);
+    this.stowHelmet();
+    if (bare) this.helm(false);
     this.flinch = 0;
     if (this.model) this.model.rotation.set(0, 0, 0);
     this.attackTime = 0;
@@ -293,7 +299,7 @@ export class Player {
     this.aiming = false;
     this.jumpHeight = 0;
     this.perched = false;
-    this.vaulting = null;
+    this.vaulting = this.rolling = null;
     this.crouch = this.early = this.airborne = this.hopRun = this.fade = 0;
     this.hopped = false;
     this.air = this.dip = this.surge = this.lastPace = 0;
@@ -484,6 +490,7 @@ export class Player {
       this.vaulting = null;
       this.jumpHeight = 0;
     }
+    this.rolling = null;
     this.hurt(dx, dz);
     // El frente es −Z: empujar hacia −Z tira de frente.
     const back = this.flinchZ > 0 ? -1 : 1;
@@ -506,7 +513,7 @@ export class Player {
 
   /** Por el suelo o a medio salto: no puede hacer otra cosa. */
   get tied(): boolean {
-    return this.falling !== null || this.vaulting !== null;
+    return this.falling !== null || this.vaulting !== null || this.rolling !== null;
   }
 
   private fall(dt: number, world: CollisionWorld): void {
@@ -544,7 +551,6 @@ export class Player {
     f.t = rising ? f.t - dt / 0.95 : Math.min(1, f.t + dt / 0.62);
     if (f.t <= 0) {
       this.falling = null;
-      this.helm(false);
       if (this.model) this.model.rotation.set(0, 0, 0);
       this.weaponHolder.visible = this.hasWeapon;
       return;
@@ -708,7 +714,7 @@ export class Player {
     if (this.falling) return false;
     // Al salirse de un borde aún se llega a tiempo de saltar.
     const late = this.jumpHeight > 0 && !this.hopped && this.airborne < LATE_S;
-    if (this.vaulting || this.crouch > 0 || ((this.jumpHeight > 0.001 || this.jumpV !== 0) && !late)) {
+    if (this.vaulting || this.rolling || this.crouch > 0 || ((this.jumpHeight > 0.001 || this.jumpV !== 0) && !late)) {
       this.early = EARLY_S;
       return false;
     }
@@ -743,19 +749,86 @@ export class Player {
     };
     const onto = (dx: number, dz: number): Vault | null => mountAhead(world, x, z, dx, dz, this.floor, feet);
     for (const [dx, dz] of ways) {
-      const vault = from(y, () => (pace > RUN_PACE ? over(dx, dz) ?? onto(dx, dz) : onto(dx, dz) ?? over(dx, dz)));
+      const vault = from(y, () => {
+        const across = over(dx, dz);
+        // Empujando hacia ello se quiere pasar; parado delante, subirse. A lo alto y ancho, de paseo, también.
+        const pass = across && this.push && crossable({ ...across, pace }) && (across.top <= VAULT_TOP || pace > RUN_PACE);
+        return pass ? across : onto(dx, dz) ?? across;
+      });
       if (!vault || (grab && vault.top > GRAB_M)) continue;
-      this.lead = Math.sin(this.phase) >= 0;
-      this.vaulting = { ...atPace(vault, pace), t: 0, yaw: Math.atan2(-dx, -dz), pace };
-      this.position.y = feet;
-      this.jumpHeight = this.jumpV = this.crouch = this.airborne = 0;
-      this.hopped = false;
-      this.weaponHolder.visible = false;
-      this.keepPose(0.13);
+      this.begin(vault, dx, dz, pace, feet);
       return true;
     }
     return false;
   }
+
+  private begin(vault: Vault, dx: number, dz: number, pace: number, feet: number): void {
+    this.lead = Math.sin(this.phase) >= 0;
+    this.vaulting = { ...atPace(vault, pace), t: 0, yaw: Math.atan2(-dx, -dz), pace };
+    this.position.y = feet;
+    this.jumpHeight = this.jumpV = this.crouch = this.airborne = 0;
+    this.hopped = false;
+    this.weaponHolder.visible = false;
+    this.keepPose(0.13);
+  }
+
+  /** Algo tirado en el suelo por delante: lo pasa levantando los pies o, corriendo, de una zancada. */
+  private wade(world: CollisionWorld, pace: number): boolean {
+    if (!this.push || this.floor !== 0 || this.perched || !world.wade) return false;
+    const { x, y, z } = this.position;
+    const [dx, dz] = this.push;
+    if (!world.wade(x + dx * 0.12, z + dz * 0.12, PLAYER.radius)) return false;
+    const vault = vaultAhead(world, x, z, dx, dz);
+    if (!vault || vault.top > 0.7) return false;
+    this.begin({ ...vault, wade: true, time: 0.55 + 0.45 * Math.hypot(vault.to.x - x, vault.to.z - z) }, dx, dz, pace, y);
+    return true;
+  }
+
+  /** Voltereta al caer de alto. */
+  private rolling: { t: number; yaw: number; pace: number } | null = null;
+  get tumbling(): boolean {
+    return this.rolling !== null;
+  }
+
+  private tumble(dt: number, world: CollisionWorld): void {
+    const r = this.rolling!;
+    r.t = Math.min(1, r.t + dt / ROLL_S);
+    const [nx, nz] = [this.position.x - Math.sin(r.yaw) * r.pace * dt, this.position.z - Math.cos(r.yaw) * r.pace * dt];
+    if (!world.collide(nx, nz, PLAYER.radius, this.floor) && Math.abs(world.groundAt(nx, nz) - this.position.y) < MAX_STEP) {
+      this.position.x = nx;
+      this.position.z = nz;
+      if (this.floor === 0) this.position.y = world.groundAt(nx, nz);
+    }
+    this.yaw = this.lastYaw = r.yaw;
+    this.root.position.copy(this.position);
+    this.root.rotation.set(0, this.yaw, 0);
+    const { bones, roll, turn, y, centre } = rollPose(r.t);
+    for (const name of Object.keys(this.rig) as (keyof typeof this.rig)[]) this.poseRig(name, ...(bones[name] ?? [0, 0, 0]));
+    if (this.model) {
+      this.model.rotation.set(-turn, 0, roll);
+      // Gira alrededor del ovillo, no de los pies.
+      const pivot = this.rollAt.set(0, centre, -0.12);
+      this.model.position.copy(pivot).applyEuler(this.model.rotation).negate();
+      this.model.position.y += y;
+      this.model.position.z -= 0.12;
+    }
+    this.fadePose(dt);
+    this.showHands(0);
+    if (r.t < 1) return;
+    this.keepPose(0.16);
+    this.rolling = null;
+    if (this.model) {
+      this.model.rotation.set(0, 0, 0);
+      this.model.position.set(0, 0, 0);
+    }
+    this.weaponHolder.visible = this.hasWeapon;
+    const pace = this.push ? r.pace : 0;
+    this.velocity.set(-Math.sin(r.yaw) * pace, -Math.cos(r.yaw) * pace);
+    this.lastPace = pace;
+    this.dip = 0.5;
+    this.plant();
+  }
+  private readonly rollAt = new THREE.Vector3();
 
   /** Guarda la postura de ahora para llegar a la siguiente sin un salto. */
   private keepPose(seconds: number): void {
@@ -791,6 +864,11 @@ export class Player {
     return this.attackTime > 0 ? 1 - this.attackTime / this.attackFor : 0;
   }
 
+  /** Hacia dónde mira el cuerpo (radianes; 0, a −Z). */
+  get heading(): number {
+    return this.yaw;
+  }
+
   /** Velocidad sobre el suelo (m/s). */
   get pace(): number {
     return this.velocity.length();
@@ -812,7 +890,7 @@ export class Player {
     const { root: car, seat } = mount;
     const bike = mount.model.bike !== undefined;
     this.shoulder(bike);
-    this.helm(bike);
+    if (!bike) this.helm(false);
     car.updateWorldMatrix(true, false);
     const fit = this.fitIn(mount);
     car.localToWorld(this.root.position.copy(seat).setY(seat.y + fit.drop));
@@ -855,11 +933,33 @@ export class Player {
   private helmet: THREE.Object3D | null = null;
 
   /** Casco: con él puesto, el sombrero o la gorra se guardan, y el pelo que no cuelga va aplastado dentro. */
-  helm(on: boolean): void {
+  helm(on: boolean, tone = this.tone): void {
     const head = this.rig.HeadPivot;
-    if (!head || (on === (this.helmet?.visible ?? false) && this.helmet?.parent === head) || (!on && !this.helmet)) return;
-    if (this.helmet?.parent !== head) this.helmet = helmetFor(head, 1);
-    this.helmet!.visible = on;
+    if (!head || (on === this.helmeted && (!on || tone === this.tone)) || (!on && !this.helmet)) return;
+    if (this.helmet?.parent !== head || tone !== this.tone) {
+      this.helmet?.removeFromParent();
+      this.helmet = helmetFor(head, tone);
+      this.tone = tone;
+    }
+    this.helmet.visible = on;
+    this.flatten(on);
+  }
+
+  /** Lleva el casco puesto. */
+  get helmeted(): boolean {
+    return this.helmet?.visible === true && this.helmet.parent === this.rig.HeadPivot;
+  }
+
+  get helmetTone(): number {
+    return this.tone;
+  }
+
+  private tone = 1;
+  private flat = false;
+  /** El pelo y el gorro, aplastados dentro del casco. */
+  private flatten(on: boolean): void {
+    if (on === this.flat) return;
+    this.flat = on;
     this.model?.traverse((node) => {
       if (!/^(Hat|Cap|Beanie|Hair|Quiff|Curls|Tied|Bun)$/.test(node.name)) return;
       if (on) {
@@ -867,6 +967,76 @@ export class Player {
         node.visible = false;
       } else if (node.userData.worn) node.visible = true;
     });
+  }
+
+  /** Casco que va de mano en mano, entre el asiento y la cabeza. */
+  private loose: { mesh: THREE.Object3D; tone: number } | null = null;
+  private stowHelmet(): void {
+    if (this.loose) this.loose.mesh.visible = false;
+    this.flatten(this.helmeted);
+  }
+
+  /** Poniéndose el casco (`t` de 0 a `DON_S`) o quitándoselo, al revés. `rest`, dónde se coge o se deja; con `low`, en el suelo. */
+  workHelmet(stand: THREE.Vector3, dx: number, dz: number, t: number, tone: number, rest: (at: THREE.Vector3, turned: THREE.Quaternion) => void, dt: number, low = false): void {
+    const head = this.rig.HeadPivot;
+    const body = this.model;
+    if (!head || !body) return;
+    const work = helmetWork(t);
+    this.standAt(stand, dx, dz, dt);
+    this.showHands(work.grip > 0.5 ? 2 : 0);
+    this.rideBones(work.pose);
+    if (low) this.squat(1.75 * Math.max(0, 1 - work.way));
+    const on = work.way >= 2.99;
+    if (on) {
+      this.helm(true, tone);
+      if (this.loose) this.loose.mesh.visible = false;
+    } else {
+      this.helm(false);
+      if (this.loose?.mesh.parent !== body || this.loose.tone !== tone) {
+        this.loose?.mesh.removeFromParent();
+        this.loose = { mesh: helmetFor(body, tone), tone };
+      }
+      this.loose.mesh.visible = true;
+      this.flatten(t > CAP_S);
+    }
+    carryHelmet(on ? this.loose?.mesh ?? this.helmet! : this.loose!.mesh, body, head, work.way, rest, this.palms);
+    for (const side of ['Left', 'Right'] as const) this.hold.touch(side, this.palms[side], work.grip);
+    if (work.strap > 0) this.hold.touch('Right', head.localToWorld(this.palms.Right.set(0.03, 0, -0.15)), work.strap);
+  }
+  private readonly palms = { Left: new THREE.Vector3(), Right: new THREE.Vector3() };
+
+  /** Pone de pie una moto tirada, con las manos en `grips`. */
+  liftBike(stand: THREE.Vector3, dx: number, dz: number, { pose, squat, up, grip }: ReturnType<typeof liftWork>, grips: Record<'Left' | 'Right', THREE.Vector3>, dt: number): void {
+    this.standAt(stand, dx, dz, dt);
+    this.showHands(grip > 0.5 ? 2 : 0);
+    this.rideBones(pose);
+    this.squat(1.6 * squat);
+    // Los pasos que da al empujarla.
+    const walk = Math.sin(up * Math.PI * 2) * 0.4;
+    if (squat < 0.4) for (const [side, s] of [['Left', 1], ['Right', -1]] as const) {
+      this.poseRig(`Leg${side}`, s * walk);
+      this.poseRig(`Knee${side}`, -Math.max(0, s * walk) * 0.8);
+    }
+    this.root.updateWorldMatrix(true, true);
+    for (const side of ['Left', 'Right'] as const) this.hold.touch(side, grips[side], grip);
+  }
+
+  /** Flexiona las rodillas sin mover los pies del suelo. */
+  private squat(k: number): void {
+    if (k < 0.01) return;
+    const { bones, drop } = landing(k);
+    for (const side of ['Left', 'Right'] as const) for (const part of ['Leg', 'Knee', 'Foot'] as const) this.poseRig(`${part}${side}`, ...bones[`${part}${side}`]!);
+    if (this.model) this.model.position.y = -drop;
+  }
+
+  /** Plantado en `stand`, girándose hacia `dx, dz`, con el arma guardada. */
+  private standAt(stand: THREE.Vector3, dx: number, dz: number, dt: number): void {
+    this.model?.scale.setScalar(1);
+    const turn = Math.atan2(-dx, -dz) - this.yaw;
+    this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
+    this.root.position.copy(stand);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.weaponHolder.visible = false;
   }
 
   /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
@@ -884,12 +1054,7 @@ export class Player {
 
   /** Manos a la obra en una puerta o un portón: plantado en `stand`, de cara al coche, y cada mano en su punto del mundo. */
   workDoor(stand: THREE.Vector3, dx: number, dz: number, pose: ReturnType<typeof boardPose>, grips: Partial<Record<'Left' | 'Right', THREE.Vector3>>, weight: number, dt: number, tool = false): void {
-    this.model?.scale.setScalar(1);
-    const turn = Math.atan2(-dx, -dz) - this.yaw;
-    this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
-    this.root.position.copy(stand);
-    this.root.rotation.set(0, this.yaw, 0);
-    this.weaponHolder.visible = false;
+    this.standAt(stand, dx, dz, dt);
     this.showHands(weight > 0.5 ? 2 : 0);
     this.rideBones(pose);
     this.root.updateWorldMatrix(true, true);
@@ -925,7 +1090,7 @@ export class Player {
     const { root: car, seat } = mount;
     const bike = mount.model.bike !== undefined;
     this.shoulder(bike || p < 0.3);
-    this.helm(bike && p > 0.3);
+    if (!bike) this.helm(false);
     const { across, sink, turn } = mount.ridePlace(p);
     car.updateWorldMatrix(true, false);
     const fit = this.fitIn(mount);
@@ -1032,14 +1197,21 @@ export class Player {
     this.lastYaw = this.yaw;
     this.root.position.set(at.x, at.y, at.z);
     this.root.rotation.set(0, this.yaw, 0);
-    const { bones, roll } = v.onto ? mountPose(v, v.t) : overPose(v, v.t, this.lead);
+    const { bones, roll, drop = 0 } = v.onto ? mountPose(v, v.t) : overPose(v, v.t, this.lead);
     for (const name of Object.keys(this.rig) as (keyof typeof this.rig)[]) this.poseRig(name, ...(bones[name] ?? [0, 0, 0]));
     if (this.model) {
-      this.model.position.set(0, 0, 0);
+      this.model.position.set(0, -drop, 0);
       this.model.rotation.z = roll;
     }
     this.fadePose(dt);
     this.showHands(0);
+    // Las manos, clavadas donde se apoyan mientras el cuerpo pasa.
+    const [sin, cos] = [-Math.sin(v.yaw), -Math.cos(v.yaw)];
+    const hands = Object.entries(plants(v, v.t)) as ['Left' | 'Right', Plant][];
+    if (hands.length > 0) this.root.updateWorldMatrix(true, true);
+    for (const [side, { along, across, y, weight }] of hands) {
+      this.hold.touch(side, this.palms[side].set(v.from.x + sin * along - cos * across, v.from.y + y, v.from.z + cos * along + sin * across), weight);
+    }
     if (v.t < 1) return;
     this.keepPose(0.2);
     if (this.model) this.model.rotation.z = 0;
@@ -1051,7 +1223,8 @@ export class Player {
     const pace = !this.push ? 0 : v.onto ? Math.min(v.pace, 1.8) : v.pace;
     this.velocity.set(-Math.sin(v.yaw) * pace, -Math.cos(v.yaw) * pace);
     this.lastPace = pace;
-    this.dip = Math.min(1, (v.onto || pace < RUN_PACE ? 0.55 : 0.3) + Math.max(0, v.from.y - v.to.y) * 0.3);
+    // Subido, ya ha encajado el salto en cuclillas; andando por encima no hay caída.
+    this.dip = v.onto || ['wade', 'step'].includes(moveOf(v)) ? 0 : Math.min(1, (pace < RUN_PACE ? 0.55 : 0.3) + Math.max(0, v.from.y - v.to.y) * 0.3);
     this.plant();
     this.onStep?.(1);
   }
@@ -1084,6 +1257,15 @@ export class Player {
       return;
     }
     this.onStep?.(1);
+    // De muy alto y corriendo no hay piernas que lo aguanten: rueda.
+    if (-this.jumpV > ROLL_V && this.velocity.length() > 2 && this.push && !this.perched) {
+      this.rolling = { t: 0, yaw: Math.atan2(-this.velocity.x, -this.velocity.y), pace: Math.min(4.6, this.velocity.length()) };
+      this.jumpHeight = this.jumpV = this.airborne = this.hopRun = this.air = 0;
+      this.hopped = false;
+      this.weaponHolder.visible = false;
+      this.keepPose(0.1);
+      return;
+    }
     // De carrera la caída se la lleva la zancada; parado, se encaja con las rodillas.
     this.dip = Math.min(1.3, (0.85 - 0.45 * this.hopRun) + Math.max(0, -this.jumpV - JUMP_V) * 0.12);
     if (this.hopRun > 0.5) this.plant();
@@ -1379,6 +1561,13 @@ export class Player {
       this.leap(frameDt);
       return;
     }
+    if (this.rolling) {
+      const [vx, vz] = [basis.forward.x * input.z + basis.right.x * input.x, basis.forward.z * input.z + basis.right.z * input.x];
+      const pushing = Math.hypot(vx, vz);
+      this.push = pushing > 0.1 ? [vx / pushing, vz / pushing] : null;
+      this.tumble(frameDt, world);
+      return;
+    }
     if (this.early > 0) {
       this.early -= frameDt;
       if (this.jumpHeight === 0 && this.jumpV === 0) this.jump(world);
@@ -1430,6 +1619,14 @@ export class Player {
       else {
         this.velocity.y = 0;
         bumped = true;
+      }
+      if (bumped && !above) {
+        if (this.wade(world, Math.sqrt(velocitySq))) {
+          this.leap(0);
+          return;
+        }
+        // Le han dejado algo encima: se aparta lo justo para poder andar.
+        if (world.collide(px, pz, PLAYER.radius, this.floor)) this.unwedge(world);
       }
       // En pleno salto topa con algo: si llega arriba, se agarra y sube.
       if (bumped && flying && this.hopped && this.push && this.over(world, true)) {

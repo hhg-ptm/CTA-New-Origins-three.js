@@ -99,6 +99,8 @@ describe('Subirse a las cosas', () => {
       const player = new Player();
       player.reset(0, -0.4, 0);
       step(player, on, 1, 4);
+      // Parado delante se sube; empujando, si puede, pasa al otro lado.
+      step(player, on, 0, 12);
       expect(player.jump(on)).toBe(true);
       step(player, on, 0, 120);
       expect(player.position.y).toBeCloseTo(top, 1);
@@ -116,6 +118,7 @@ describe('Subirse a las cosas', () => {
     const player = new Player();
     player.reset(0, -0.4, 0);
     step(player, on, 1, 2);
+    step(player, on, 0, 12);
     player.jump(on);
     step(player, on, 0, 120);
     expect(player.jump(on)).toBe(true);
@@ -124,6 +127,37 @@ describe('Subirse a las cosas', () => {
     step(player, on, 0, 60);
     expect(player.position.y).toBeCloseTo(1, 1);
     expect(player.jumpHeightNow).toBe(0);
+  });
+
+  it('andando hacia un banco o un capó, pasa al otro lado', () => {
+    for (const [top, thick] of [[0.5, 0.5], [0.95, 0.6], [0.9, 1.9]] as const) {
+      const on = crate(top, thick);
+      const player = new Player();
+      player.reset(0, -0.4, 0);
+      step(player, on, 1, 6);
+      expect(player.jump(on)).toBe(true);
+      step(player, on, 1, 80);
+      expect(player.position.y).toBeCloseTo(0, 2);
+      expect(player.position.z).toBeLessThan(-1 - thick);
+    }
+  });
+
+  it('cae de alto corriendo y sale rodando', () => {
+    const on = crate(2.1, 3);
+    const player = new Player();
+    player.reset(0, -0.4, 0);
+    step(player, on, 1, 4);
+    step(player, on, 0, 12);
+    player.jump(on);
+    step(player, on, 0, 120);
+    let rolled = false;
+    for (let i = 0; i < 200; i += 1) {
+      step(player, on, 1, 1, true);
+      rolled ||= player.tied && player.position.y < 0.1;
+    }
+    expect(rolled).toBe(true);
+    expect(player.tied).toBe(false);
+    expect(player.position.z).toBeLessThan(-5);
   });
 
   it('corriendo salta un banco sin quedarse en él', () => {
