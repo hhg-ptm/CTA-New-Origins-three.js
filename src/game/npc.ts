@@ -117,6 +117,8 @@ export interface NpcAgent {
   lame?: number;
   /** Segundos desde que cayó. */
   dead: number;
+  /** En la camilla, o mientras lo suben: rumbo de la cabeza, cuánto está ya en ella de 0 a 1 y lo que lo levantan. `bed`, ya la acompaña. */
+  litter?: { yaw: number; rest: number; lift: number; bed: boolean; /** Cuesta, en radianes. */ pitch?: number } | undefined;
   /** Han avisado a una ambulancia por él: nadie ocupa su sitio mientras tanto. */
   tended?: boolean;
 }
@@ -140,8 +142,6 @@ const PANIC_S = 9;
 const LAME_S = 45;
 const LAME_PACE = 0.42;
 const REPLACE_S = 45;
-/** Lo que sigue tumbado al volver en sí, contando lo que tarda en levantarse. */
-const REVIVE_S = 2.6;
 const FLEE_SPEED = 3.8;
 /** Al esquivar: carrera, lo que tarda en cogerla, y a cuánto del eje del coche está a salvo. */
 const EVADE_SPEED = 4.2;
@@ -235,16 +235,16 @@ export class NpcManager {
     a.goal = undefined;
     a.accident = false;
     a.tended = false;
+    a.litter = undefined;
     a.away = false;
     if (a.role === 'police') a.floor = 0;
   }
 
-  /** Lo reaniman: se incorpora despacio, dolorido, y sigue siendo quien era. */
-  revive(a: NpcAgent, health = 65): void {
-    if (a.alive) return;
-    Object.assign(a, { alive: true, health, dead: 0, down: REVIVE_S, panic: 0, behavior: 'patrol', lame: LAME_S / 3, tended: false });
-    a.gun = a.fling = a.evade = a.pin = a.goal = a.base = a.gesture = undefined;
-    a.sleeps = false;
+  /** Le han dado el alta: vuelve a su puesto quien tiene uno fijo. */
+  discharge(a: NpcAgent): void {
+    this.replace(a);
+    a.active = true;
+    if (!this.agents.includes(a)) this.adopt(a);
   }
 
   /** Repone a todos los caídos (tras una detención o el hospital). */

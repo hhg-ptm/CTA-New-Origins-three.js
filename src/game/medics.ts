@@ -1,6 +1,7 @@
 import { Walker, type PathGrid } from '../core/path';
 import type { Vec2 } from '../core/geom';
 import { nearestOnRoad, type RoadNet } from '../core/roads';
+import { nearestWard, type Ward } from '../world/zones/caceres-hospitales';
 import type { NpcAgent, NpcManager } from './npc';
 import type { Traffic, TrafficCar } from './traffic';
 import type { Vehicle } from './vehicle';
@@ -28,9 +29,26 @@ export interface MedicHooks {
   gone(medic: NpcAgent, car: Vehicle): void;
   /** Primer aviso de un suceso. */
   called?(from: NpcAgent | null): void;
-  /** Alguien ha vuelto en sí. */
-  revived?(patient: NpcAgent, medic: NpcAgent): void;
+  /** Un herido entra en el hospital: ya no está en la calle. */
+  admitted?(patient: NpcAgent, ward: Ward | null): void;
+  /** Se lo llevan en la ambulancia. */
+  taken?(patient: NpcAgent, ward: Ward | null): void;
+  /** Deja libre la plaza de la que va a salir; `false` si allí no hay ambulancia. */
+  vacate?(bay: Vec2): boolean;
 }
+
+/** La camilla cuando está fuera: su centro y hacia dónde queda la cabecera. */
+export interface Bed extends Vec2 {
+  yaw: number;
+  /** Patas extendidas, de 0 a 1. */
+  high: number;
+  /** Cuánto está metida en la ambulancia, de 0 a 1. */
+  inside: number;
+  patient: NpcAgent | null;
+}
+
+/** Lo que se está haciendo con la camilla. */
+type Step = 'take' | 'slideOut' | 'bring' | 'wait' | 'lift' | 'admit' | 'return' | 'slideIn';
 
 interface Case {
   /** Segundos desde el aviso. */
@@ -50,11 +68,13 @@ interface Hand {
   /** Veces seguidas que no ha encontrado camino. */
   tries: number;
   say: number;
+  /** Rumbo con el que empuja la camilla. */
+  yaw: number;
 }
 
 /** Lo que tarda en salir desde que cuelgan. */
 export const DISPATCH_S = 6;
-/** Reanimar a alguien, con uno; entre dos se acaba antes. */
+/** Estabilizar a alguien antes de moverlo, con uno; entre dos se acaba antes. */
 export const CARE_S = 11;
 const PAIR = 1.35;
 /** Nadie contesta: el aviso se da por perdido. */
@@ -66,21 +86,37 @@ const COP_M = 15;
 const LEFT_S = 45;
 /** De dónde se arrodilla al pecho del herido. */
 const BESIDE_M = 0.62;
+/** De quien empuja al centro de la camilla, y de los portones a ese centro. */
+const PUSH_M = 1.32;
+const REAR_M = 1.2;
+/** Lo que entra la camilla en la caja. */
+const DEEP_M = 2.75;
+/** Segundos de meterla o sacarla, de pasar a alguien a ella y de entrar por la puerta de urgencias. */
+const SLIDE_S = 1.7;
+const LIFT_S = 2;
+const ADMIT_S = 1.1;
+/** Hasta aquí sale de su plaza del hospital; de más lejos, viene ya por la calle. */
+const NEAR_WARD_M = 330;
+/** Si la camilla no avanza en este rato, se da el paso por hecho. */
+const STUCK_S = 22;
 
 const pick = (lines: readonly string[], n: number): string => lines[Math.floor(n) % lines.length]!;
 const LINES = {
   cop: ['Central, manden una ambulancia.', 'Necesito una ambulancia aquí, ya.', 'Hay un herido grave. Envíen sanitarios.'],
   arrive: ['¡Paso, por favor! ¡Emergencias!', '¡Déjennos sitio!', '¡Vamos, vamos! ¿Dónde está?'],
   care: ['¿Me oye? Quédese conmigo.', 'Uno, dos, tres, cuatro…', 'Tiene pulso, pero débil.', 'Aguante, que ya estamos aquí.', 'Pásame las gasas.'],
-  back: ['¡Ha vuelto! Despacio, no se levante de golpe.', 'Ya está, ya está. Respire hondo.', 'Bien. Ha tenido usted mucha suerte.'],
+  lift: ['A la de tres. Una, dos… ¡y tres!', 'Está estable. Nos lo llevamos.', 'Con cuidado con el cuello. ¡Arriba!'],
+  ward: ['¡Abran paso! ¡Viene crítico!', '¡Un box, rápido!', 'Lo hemos estabilizado por el camino.'],
   fear: ['¡Que somos sanitarios!', '¡No disparen!', '¡Al suelo!'],
 } as const;
 
 /**
  * La ambulancia. Quien encuentra un cuerpo llama, o lo pide por radio un agente;
  * sale una con la sirena puesta, para lo más cerca que puede y bajan los dos
- * paramédicos. Atienden uno por uno a los caídos de alrededor, que se levantan
- * por su pie, y se vuelven a marchar.
+ * paramédicos. Uno lo estabiliza en el suelo mientras el otro saca la camilla; lo
+ * suben entre los dos, lo meten por los portones y se lo llevan con la sirena al
+ * hospital más cercano, donde lo entran por la puerta de urgencias. Va uno en cada
+ * viaje: si hay más heridos, vuelven.
  */
 export class Medics {
   readonly unit: TrafficCar | null;
@@ -94,8 +130,24 @@ export class Medics {
   private idle = 0;
   private mark: Vec2 = { x: 0, z: 0 };
   private clock = 0;
+  /** El que va dentro de la ambulancia, y a qué hospital. */
+  private load: NpcAgent | null = null;
+  private ward: Ward | null = null;
+  bed: Bed | null = null;
+  private step: Step | null = null;
+  /** Han bajado ya en el hospital con el herido. */
+  private arrived = false;
+  /** Lo que lleva el paso, de 0 a 1, y segundos que hace que empezó. */
+  private done = 0;
+  private since = 0;
+  /** De dónde se levanta al herido, y para quién es la camilla. */
+  private floor: Lie | null = null;
+  private target: NpcAgent | null = null;
+  /** Del herido a la camilla, para ponerse cada uno a un lado, y lo que llevan colocándose. */
+  private across: Vec2 = { x: 1, z: 0 };
+  private poised = 0;
 
-  constructor(private readonly traffic: Traffic, private readonly net: RoadNet, private readonly grid: PathGrid, private readonly npcs: NpcManager, private readonly hooks: MedicHooks) {
+  constructor(private readonly traffic: Traffic, private readonly net: RoadNet, private readonly grid: PathGrid, private readonly npcs: NpcManager, private readonly hooks: MedicHooks, private readonly wards: readonly Ward[] = []) {
     this.unit = traffic.cars.find((t) => t.medic) ?? null;
   }
 
@@ -109,8 +161,18 @@ export class Medics {
     return this.cases.size;
   }
 
+  /** ¿Llevan a alguien, dentro o en la camilla? */
+  get carrying(): NpcAgent | null {
+    return this.load ?? this.bed?.patient ?? null;
+  }
+
+  /** Donde están trabajando: la camilla o, si aún no ha llegado, el herido al que atienden. */
+  get scene(): Vec2 | null {
+    return this.bed ?? this.crew.find((h) => h.patient && this.settled.has(h))?.patient ?? null;
+  }
+
   private treatable(a: NpcAgent): boolean {
-    return a.active && !a.alive && !a.seat && !a.fling && a.floor === 0 && a.dead > 0.6 && !this.known(a);
+    return a.active && !a.alive && !a.seat && !a.litter && !a.fling && a.floor === 0 && a.dead > 0.6 && !this.known(a);
   }
 
   /** Alguien avisa de un caído. */
@@ -146,7 +208,8 @@ export class Medics {
     if (!t || dt <= 0) return;
     this.clock += dt;
     for (const [a, c] of this.cases) {
-      c.age += dt;
+      // Con otro ya en la ambulancia, los demás saben que tienen que esperar.
+      if (!this.carrying) c.age += dt;
       if (a.alive || !a.active) this.drop(a);
       else if ((c.age > GIVE_UP_S && !this.crew.some((h) => h.patient === a)) || this.hooks.away?.(a.x, a.z)) this.drop(a);
     }
@@ -154,6 +217,7 @@ export class Medics {
     if (t.out) this.run(t, dt);
     else {
       this.crew = [];
+      this.abandon();
       if (this.cases.size > 0 && (this.due -= dt) <= 0) this.send(t);
     }
   }
@@ -192,8 +256,12 @@ export class Medics {
       return;
     }
     const stop = this.hooks.landing?.(body) ?? body;
-    if (!this.traffic.launch(t, false, { x: stop.x, z: stop.z, r: 170 })) return;
-    this.crew = [t.driver!, t.mate!].map((a, i) => ({ a: Object.assign(a, { led: true }), walker: Object.assign(new Walker(), { far: true }), patient: null, side: i ? -1 : 1, fear: 0, tries: 0, say: 0 }));
+    const ward = this.ward = nearestWard(this.wards, body);
+    const bay = ward?.lane ? ward.bays[0] : undefined;
+    // Cerca del hospital sale de su plaza; si no, aparece ya de camino, por el lado del que viene.
+    const own = bay !== undefined && Math.hypot(bay.x - body.x, bay.z - body.z) < NEAR_WARD_M && !this.hooks.away?.(bay.x, bay.z) && (this.hooks.vacate?.(bay) ?? true) && this.traffic.depart(t, bay);
+    if (!own && !this.traffic.launch(t, false, { x: stop.x, z: stop.z, r: 170 }, ward ?? undefined)) return;
+    this.crew = [t.driver!, t.mate!].map((a, i) => ({ a: Object.assign(a, { led: true }), walker: Object.assign(new Walker(), { far: true }), patient: null, side: i ? -1 : 1, fear: 0, tries: 0, say: 0, yaw: 0 }));
     Object.assign(this, { look: 0, idle: 0, mark: { x: t.car.x, z: t.car.z } });
   }
 
@@ -202,10 +270,16 @@ export class Medics {
     if (Math.hypot(car.x - this.mark.x, car.z - this.mark.z) > 4) Object.assign(this, { mark: { x: car.x, z: car.z }, idle: 0 });
     else this.idle += dt;
     const outside = this.crew.filter(({ a }) => a.active && !a.seat);
-    // Los demás caídos de alrededor entran en la misma visita.
-    if (outside.length > 0) for (const a of this.npcs.agents) if (this.treatable(a) && Math.hypot(a.x - car.x, a.z - car.z) < SCENE_M) this.take(a);
-    for (const hand of outside) if (hand.a.alive && hand.a.down <= 0 && !hand.a.leaving) this.work(t, hand, dt);
-    const goal = this.nearestCase(car);
+    // De los demás caídos de alrededor también se hacen cargo.
+    if (outside.length > 0 && !(this.load && this.ward)) for (const a of this.npcs.agents) if (this.treatable(a) && Math.hypot(a.x - car.x, a.z - car.z) < SCENE_M) this.take(a);
+    const able = outside.filter(({ a }) => a.alive);
+    // Sin nadie que la lleve, o sin ambulancia a la que volver, el herido se queda donde esté.
+    if (this.bed && (able.length === 0 || !this.usable(t))) this.abandon();
+    if (this.load && !this.usable(t)) this.spill(t);
+    this.since += dt;
+    this.porter = able.find((h) => h === this.porter) ?? able[able.length - 1] ?? null;
+    for (const hand of able) if (hand.a.down <= 0 && !hand.a.leaving) this.work(t, hand, dt);
+    const goal = this.load ? this.ward?.stop ?? null : this.nearestCase(car);
     if (car.occupied || car.wrecked || !t.driver) {
       t.siren = false;
       if (!car.occupied) car.beacons = !car.wrecked && outside.some(({ a }) => a.alive);
@@ -217,43 +291,81 @@ export class Medics {
       return;
     }
     if (outside.length > 0) {
+      this.idle = 0;
       // Mientras falte uno por volver, no se va.
       t.halt = true;
       t.siren = false;
       this.sweep(t, outside);
       return;
     }
-    t.siren = car.beacons = goal !== null;
+    t.siren = car.beacons = goal !== null || this.load !== null;
     if (!goal) {
       t.halt = false;
       t.route.head(null);
-      if (this.hooks.hidden(car.x, car.z) || this.hooks.away?.(car.x, car.z)) this.traffic.retire(t);
+      if (this.hooks.hidden(car.x, car.z) || this.hooks.away?.(car.x, car.z)) this.retire(t);
       return;
     }
     const far = Math.hypot(goal.x - car.x, goal.z - car.z);
-    if (far > 320 || (this.traffic.jammed(t) && this.hooks.hidden(car.x, car.z))) {
-      this.traffic.retire(t);
+    // Con un herido dentro solo se pierde de vista al alejarse: se da por llegado.
+    const lost = this.load ? this.hooks.away?.(car.x, car.z) === true : far > 320;
+    if (lost || (this.traffic.jammed(t) && this.hooks.hidden(car.x, car.z))) {
+      this.retire(t);
       return;
     }
-    const stop = this.hooks.landing?.(goal) ?? null;
+    const stop = this.load ? goal : this.hooks.landing?.(goal) ?? null;
     this.look -= dt;
     if (this.look <= 0) {
       this.look = 0.8;
-      t.route.head(nearestOnRoad(this.net, stop ?? goal));
+      t.route.head(nearestOnRoad(this.net, stop ?? goal, true));
     }
-    const there = Math.hypot((stop ?? goal).x - car.x, (stop ?? goal).z - car.z) < (t.halt ? 15 : 8);
+    const there = Math.hypot((stop ?? goal).x - car.x, (stop ?? goal).z - car.z) < (this.load ? (t.halt ? 9 : 3.2) : t.halt ? 15 : 8);
     // Atascada detrás de otro, lo que queda lo hacen a pie.
-    const jammed = (t.wait > 5 && far < 35) || (this.idle > 6 && far < 60);
+    const jammed = (t.wait > 5 && far < (this.load ? 25 : 35)) || (this.idle > 6 && far < (this.load ? 40 : 60));
     t.halt = there || jammed;
     if (t.halt && Math.abs(car.speed) < 0.3) this.deploy(t);
+  }
+
+  /** Desaparece de la calle; a quien llevara lo dejan en el hospital. */
+  private retire(t: TrafficCar): void {
+    if (this.load) this.hooks.admitted?.(this.load, this.ward);
+    this.load = null;
+    this.traffic.retire(t);
+  }
+
+  private go(step: Step | null): void {
+    Object.assign(this, { step, done: 0, since: 0 });
+    for (const hand of this.crew) hand.walker.reset();
+  }
+
+  /** Dejan la camilla: el herido cae al suelo y habrá que volver a avisar. */
+  private abandon(): void {
+    const patient = this.bed?.patient ?? (this.step === 'lift' ? this.target : null);
+    if (patient) {
+      Object.assign(patient, { litter: undefined, tended: false });
+      this.cases.delete(patient);
+    }
+    this.bed = null;
+    this.target = null;
+    if (this.step) this.go(null);
+  }
+
+  /** Se han quedado sin ambulancia con alguien dentro: aparece tras los portones. */
+  private spill(t: TrafficCar): void {
+    const patient = this.load!;
+    this.load = null;
+    const at = t.car.behind(0.9);
+    Object.assign(patient, { x: at.x, z: at.z, active: true, litter: undefined, tended: false });
+    this.npcs.adopt(patient);
+    t.car.openBack(5);
   }
 
   /** Bajan los que haya dentro. */
   deploy(t = this.unit): void {
     if (!t) return;
+    this.arrived = this.load !== null && this.ward !== null;
     for (const a of [this.traffic.mateOut(t), this.traffic.stepOut(t)]) if (a) {
       this.hooks.landed(a, t.car);
-      a.say = { text: pick(LINES.arrive, this.clock + a.id), left: 2.6, loud: true };
+      a.say = { text: pick(this.load ? LINES.ward : LINES.arrive, this.clock + a.id), left: 2.6, loud: true };
     }
     t.siren = false;
   }
@@ -277,7 +389,7 @@ export class Medics {
       a.active = false;
       this.hooks.gone(a, car);
     }
-    if (outside.length === 0 && !car.occupied && !t.driver && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
+    if (outside.length === 0 && !car.occupied && !t.driver && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.retire(t);
   }
 
   private work(t: TrafficCar, hand: Hand, dt: number): void {
@@ -295,6 +407,7 @@ export class Medics {
       hand.walker.hold();
       return;
     }
+    if (hand === this.porter ? this.push(t, hand, dt) : this.assist(hand, dt)) return;
     const kept = hand.patient && this.cases.has(hand.patient) ? hand.patient : null;
     const other = this.crew.find((h) => h !== hand && h.a.alive && !h.a.seat);
     // Cada uno al suyo; si solo queda uno, entre los dos.
@@ -305,7 +418,7 @@ export class Medics {
       hand.tries = 0;
       if (patient) hand.side = other?.patient === patient ? -other.side : this.nearSide(a, patient);
     }
-    if (patient) this.treat(hand, patient, other?.patient === patient ? other : null, dt);
+    if (patient && !this.load) this.treat(hand, patient, other?.patient === patient ? other : null, dt);
     else this.leave(t, hand, dt);
   }
 
@@ -331,6 +444,7 @@ export class Medics {
     const spot = this.beside(at, hand.side);
     const reached = Math.hypot(spot.x - a.x, spot.z - a.z) < (a.unload ? 0.5 : 0.28);
     if (!reached) {
+      this.settled.delete(hand);
       Object.assign(a, { gesture: undefined, unload: false });
       this.walk(hand, spot, HURRY, dt);
       if (hand.walker.lost) {
@@ -348,12 +462,247 @@ export class Medics {
     a.gesture = lead ? 'pump' : 'kneel';
     this.tell(hand, 'care');
     const c = this.cases.get(patient)!;
-    c.care += dt * (mate?.a.unload ? PAIR / 2 : 1);
-    if (c.care < CARE_S) return;
-    this.drop(patient);
-    this.npcs.revive(patient);
-    this.tell(hand, 'back', true);
-    this.hooks.revived?.(patient, a);
+    c.care = Math.min(CARE_S, c.care + dt * (mate?.a.unload ? PAIR / 2 : 1));
+    // Estable: queda sujetarle la cabeza hasta que esté la camilla.
+    if (c.care >= CARE_S) a.gesture = 'kneel';
+    this.settled.add(hand);
+  }
+
+  /** Quienes están ya arrodillados junto a su herido. */
+  private readonly settled = new WeakSet<Hand>();
+  /** Quien se encarga de la camilla. */
+  private porter: Hand | null = null;
+
+  /** Los pasos de la camilla, de los portones al herido y de vuelta; `false` si no hay nada que hacer con ella. */
+  private push(t: TrafficCar, hand: Hand, dt: number): boolean {
+    const { a } = hand;
+    const { car } = t;
+    const { bed } = this;
+    if (!this.step) {
+      if (!this.usable(t) || (this.load && !this.arrived)) return false;
+      this.target = this.load ? null : this.nearestCase(car);
+      if (!this.load && (!this.target || Math.hypot(this.target.x - car.x, this.target.z - car.z) > SCENE_M * 2)) return false;
+      this.go('take');
+    }
+    // A quien iba a buscar ya no hace falta: la guarda.
+    if (this.target && !this.cases.has(this.target) && (this.step === 'bring' || this.step === 'wait')) {
+      this.target = null;
+      this.go('return');
+    }
+    if (this.target && this.step === 'take' && !this.cases.has(this.target)) {
+      this.target = null;
+      this.go(null);
+      return false;
+    }
+    const late = this.since > STUCK_S;
+    Object.assign(a, { gesture: undefined, unload: false });
+    switch (this.step) {
+      case 'take': {
+        const spot = car.behind(REAR_M + PUSH_M);
+        if (!late && Math.hypot(spot.x - a.x, spot.z - a.z) > 0.45) {
+          this.walk(hand, spot, HURRY, dt);
+          return true;
+        }
+        const patient = this.load;
+        this.load = null;
+        if (patient) {
+          Object.assign(patient, { active: true });
+          this.npcs.adopt(patient);
+        }
+        this.bed = { ...car.behind(-DEEP_M + REAR_M), yaw: car.heading, high: 0, inside: 1, patient };
+        car.openBack(SLIDE_S + 1.4);
+        hand.yaw = car.heading;
+        this.go('slideOut');
+        return true;
+      }
+      case 'slideOut':
+      case 'slideIn': {
+        const out = this.step === 'slideOut';
+        this.done = Math.min(1, this.done + dt / SLIDE_S);
+        const u = out ? 1 - this.done : this.done;
+        Object.assign(bed!, { ...car.behind(REAR_M - DEEP_M * u), yaw: car.heading, inside: Math.min(1, u * 1.6), high: Math.max(0, 1 - u * 1.6) });
+        a.face = car.heading;
+        a.gesture = 'push';
+        this.carry();
+        if (this.done < 1) return true;
+        if (out) this.go('bring');
+        else {
+          const { patient } = bed!;
+          this.bed = null;
+          this.target = null;
+          this.go(null);
+          if (patient) {
+            this.load = patient;
+            this.arrived = false;
+            patient.litter = undefined;
+            this.npcs.remove(patient);
+            this.hooks.taken?.(patient, this.ward);
+          }
+        }
+        return true;
+      }
+      case 'bring': {
+        const at = this.target ? this.lie(this.target) : null;
+        const goal: Vec2 = at ?? this.ward ?? a;
+        const far = Math.hypot(goal.x - a.x, goal.z - a.z);
+        this.wheel(hand, goal, bed!.patient ? 1.7 : 2.3, dt);
+        if (far < (at ? 1.75 : PUSH_M + 1.1) || late || hand.walker.lost) this.go(at ? 'wait' : 'admit');
+        return true;
+      }
+      case 'wait': {
+        const patient = this.target!;
+        const at = this.floor = this.lie(patient);
+        // Se queda al lado del herido, bajada, con la cabecera para el mismo lado.
+        this.done = Math.min(1, this.done + dt / 1.1);
+        const healer = this.crew.find((h) => h !== hand && h.a.alive && !h.a.seat && h.patient === patient);
+        const side = healer ? -healer.side : this.nearSide(a, patient);
+        this.across = { x: at.dz * side, z: -at.dx * side };
+        this.ease({ x: at.x - at.dx * 0.35 + at.dz * side * 0.62, z: at.z - at.dz * 0.35 - at.dx * side * 0.62 }, Math.atan2(at.dx, at.dz), dt);
+        bed!.high = Math.max(0, bed!.high - dt / 1.1);
+        a.gesture = 'push';
+        if (this.done < 1) return true;
+        if ((this.cases.get(patient)?.care ?? 0) >= CARE_S) {
+          // Uno a cada lado; si algo estorba, se apañan desde donde estén.
+          this.poised += dt;
+          if (!this.flank(hand) && this.poised < 2.2) return true;
+          this.poised = 0;
+          this.tell(hand, 'lift', true);
+          this.go('lift');
+          return true;
+        }
+        // Mientras el otro lo atiende, espera con la camilla lista; si está solo, lo atiende él.
+        if (healer) {
+          a.gesture = 'kneel';
+          a.look = { x: at.x, z: at.z };
+          return true;
+        }
+        return false;
+      }
+      case 'lift': {
+        const patient = this.target!;
+        const from = this.floor!;
+        this.done = Math.min(1, this.done + dt / LIFT_S);
+        const u = this.done * this.done * (3 - 2 * this.done);
+        const yaw = Math.atan2(from.dx, from.dz);
+        const start = { x: from.x - from.dx * 0.35, z: from.z - from.dz * 0.35 };
+        Object.assign(patient, { x: start.x + (bed!.x - start.x) * u, z: start.z + (bed!.z - start.z) * u });
+        patient.litter = { yaw, rest: Math.max(0, Math.min(1, u * 1.15)), lift: Math.sin(u * Math.PI) * 0.16, bed: false };
+        a.gesture = this.done < 0.85 ? 'kneel' : 'push';
+        a.face = Math.atan2(bed!.x - a.x, bed!.z - a.z);
+        if (this.done < 1) return true;
+        this.cases.delete(patient);
+        for (const h of this.crew) h.patient = null;
+        bed!.patient = patient;
+        this.target = null;
+        this.carry();
+        hand.yaw = Math.atan2(bed!.x - a.x, bed!.z - a.z);
+        this.go('return');
+        return true;
+      }
+      case 'admit': {
+        this.done = Math.min(1, this.done + dt / ADMIT_S);
+        a.gesture = 'push';
+        if (this.done < 1) return true;
+        const { patient } = bed!;
+        bed!.patient = null;
+        if (patient) {
+          patient.litter = undefined;
+          this.hooks.admitted?.(patient, this.ward);
+          this.npcs.remove(patient);
+        }
+        this.go('return');
+        return true;
+      }
+      case 'return': {
+        const spot = car.behind(REAR_M + PUSH_M);
+        const there = Math.hypot(spot.x - a.x, spot.z - a.z) < 0.5;
+        if (!there && !late && this.done === 0) {
+          this.wheel(hand, spot, bed!.patient ? 1.7 : 2.1, dt);
+          if (hand.walker.lost && (hand.tries += 1) > 3) this.since = STUCK_S + 1;
+          return true;
+        }
+        // Encarada con los portones.
+        hand.tries = 0;
+        this.done = Math.min(1, this.done + dt / 0.9);
+        this.ease(car.behind(REAR_M), car.heading, dt);
+        a.face = car.heading;
+        a.gesture = 'push';
+        if (this.done < 1) return true;
+        car.openBack(SLIDE_S + 1.2);
+        this.go('slideIn');
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  /** Se arrima a su lado: quien trae la camilla, por fuera de ella; el otro, por el del herido. Dice si ya está. */
+  private flank(hand: Hand): boolean {
+    const { a } = hand;
+    const by = hand === this.porter ? 0.66 : -1.18;
+    const spot = { x: this.bed!.x + this.across.x * by, z: this.bed!.z + this.across.z * by };
+    a.face = Math.atan2(this.bed!.x - a.x, this.bed!.z - a.z);
+    if (Math.hypot(spot.x - a.x, spot.z - a.z) < 0.22) return true;
+    Object.assign(a, { gesture: undefined, unload: false, goal: { ...spot, speed: 1.4 } });
+    return false;
+  }
+
+  /** El otro: ayuda a levantarlo y va a su lado hasta la ambulancia. */
+  private assist(hand: Hand, dt: number): boolean {
+    const { a } = hand;
+    const { bed } = this;
+    if (!bed) return false;
+    if (this.step === 'lift') {
+      Object.assign(a, { unload: false, gesture: this.done < 0.85 ? 'kneel' : 'push', face: Math.atan2(bed.x - a.x, bed.z - a.z) });
+      return true;
+    }
+    if (this.step === 'wait' && this.poised > 0) {
+      if (this.flank(hand)) Object.assign(a, { gesture: 'kneel', unload: false });
+      return true;
+    }
+    if (!bed.patient) return false;
+    Object.assign(a, { unload: false, gesture: undefined, look: { x: bed.x, z: bed.z } });
+    const side = (a.x - bed.x) * Math.cos(bed.yaw) - (a.z - bed.z) * Math.sin(bed.yaw) >= 0 ? 1 : -1;
+    const spot = { x: bed.x + Math.cos(bed.yaw) * side * 0.72 + Math.sin(bed.yaw) * 0.35, z: bed.z - Math.sin(bed.yaw) * side * 0.72 + Math.cos(bed.yaw) * 0.35 };
+    if (Math.hypot(spot.x - a.x, spot.z - a.z) > 0.3) this.walk(hand, spot, 2.2, dt);
+    else a.face = bed.yaw;
+    return true;
+  }
+
+  /** Empuja la camilla por delante: gira poco a poco y ella va con él. */
+  private wheel(hand: Hand, to: Vec2, speed: number, dt: number): void {
+    const { a } = hand;
+    this.walk(hand, to, speed, dt);
+    const next = a.goal ?? to;
+    const turn = Math.atan2(next.x - a.x, next.z - a.z) - hand.yaw;
+    const by = Math.atan2(Math.sin(turn), Math.cos(turn));
+    hand.yaw += Math.max(-2.4 * dt, Math.min(2.4 * dt, by));
+    // Con la camilla atravesada, primero la endereza.
+    if (a.goal && Math.abs(by) > 0.9) a.goal.speed = 0.5;
+    a.face = hand.yaw;
+    a.gesture = 'push';
+    const bed = this.bed!;
+    this.ease({ x: a.x + Math.sin(hand.yaw) * PUSH_M, z: a.z + Math.cos(hand.yaw) * PUSH_M }, hand.yaw, dt, 9);
+    bed.high = Math.min(1, bed.high + dt / 0.9);
+    bed.inside = 0;
+  }
+
+  private ease(to: Vec2, yaw: number, dt: number, rate = 5): void {
+    const bed = this.bed!;
+    const k = 1 - Math.exp(-rate * dt);
+    const turn = yaw - bed.yaw;
+    bed.x += (to.x - bed.x) * k;
+    bed.z += (to.z - bed.z) * k;
+    bed.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+    this.carry();
+  }
+
+  /** El herido va con la camilla. */
+  private carry(): void {
+    const { bed } = this;
+    if (!bed?.patient) return;
+    Object.assign(bed.patient, { x: bed.x, z: bed.z, litter: { yaw: bed.yaw, rest: 1, lift: 0, bed: true } });
   }
 
   /** De vuelta a la ambulancia. */
@@ -367,7 +716,7 @@ export class Medics {
       return;
     }
     if (Math.hypot(door.x - a.x, door.z - a.z) > 0.7) {
-      this.walk(hand, door, 1.7, dt);
+      this.walk(hand, door, this.load ? HURRY : 1.7, dt);
       if (!hand.walker.lost) return;
       hand.walker.reset();
       if (Math.hypot(door.x - a.x, door.z - a.z) > 3) return;

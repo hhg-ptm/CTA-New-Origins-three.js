@@ -16,8 +16,8 @@ ortográfica) ya no existe.
 4. Funciones: saltar vallas, hecho. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
    **Ambulancia: hecha, pendiente de su visto bueno.** Quien encuentra un cuerpo (o un agente, por radio) pide una;
-   sale la más cercana con sirena, bajan dos paramédicos, reaniman a los caídos de alrededor y se van
-   (`src/game/medics.ts`). Los coches corren a su punta real solo con `W`.
+   sale una del hospital más cercano con sirena, bajan dos paramédicos, lo estabilizan, lo suben a la camilla y se lo llevan a
+   urgencias (`src/game/medics.ts`). Los coches corren a su punta real solo con `W`.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
    1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**
@@ -349,7 +349,7 @@ ortográfica) ya no existe.
 - Los peatones piden camino y se calcula entre fotogramas (`PathGrid.ask` y `work`, con `lazy`). Antes una sola búsqueda
   podía parar el juego 190 ms. En las pruebas `lazy` está apagado.
 - **Lejos del jugador no hay nadie de verdad.** Los vecinos y trabajadores a más de 78 m se borran o se mudan cerca (`Crowd.clearFar`); el tráfico
-  se retira a 172 m y los coches con dueño, igual, los autobuses a 120 y las patrullas a 130. El coche propio se queda donde se dejó, sin
+  se retira a 172 m y los coches con dueño, igual, los autobuses entre 135 y 290 según se vean, y las patrullas a 130. El coche propio se queda donde se dejó, sin
   dibujarse a más de 135 m. Si alguien vuelve a salir, recuerda lo que vivió.
 - Three.js rehacía cada fotograma las matrices de los 14 000 objetos de la escena: 4 de los 6 ms de dibujo. La ciudad y las farolas ya
   no se recorren (`settled`) y los coches retirados tampoco (`restful`), en `src/render/idle.ts`. Quien mueva algo dentro de la ciudad
@@ -390,12 +390,17 @@ ortográfica) ya no existe.
 ### Semáforos y autobuses
 
 - Todo sale de los datos: `tools/build_ciudad.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
-  para el resto del mapa. En total hay 47 semáforos, 23 paradas y 10 líneas reales.
+  para el resto del mapa. En total hay 121 semáforos, 204 paradas y 11 líneas reales.
 - `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
   cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
 - La gente cruza por los pasos: se mueve por aceras unidas entre sí (`PathGrid.wards`) y solo a veces por donde no debe.
 - Autobuses (`src/game/buses.ts`, `src/render/busModel.ts`): recorren su línea, paran, abren, suben y bajan viajeros. El
-  servicio acaba a las 23:00 (`src/game/timetable.ts`): los que quedan dejan al pasaje en la siguiente parada y se retiran. Librea y rótulos propios, sin marca de la empresa real. Los horarios y la frecuencia son inventados.
+  servicio acaba a las 23:00 (`src/game/timetable.ts`): los que quedan dejan al pasaje en la siguiente parada y se retiran. Librea y rótulos propios, sin marca de la empresa real.
+- Toda la red circula por horario (`src/game/schedule.ts`), se vea o no: a la calle salen, hasta cuatro a la vez, los que pasan cerca, y al
+  perderlos de vista siguen su viaje. El panel de la marquesina (`src/render/stopScreen.ts`) y el móvil dicen lo que falta para cada línea.
+- Los recorridos vienen de OSM. L3, LC y el refuerzo RM están cotejados parada a parada con sus folletos oficiales de 2019, que también dicen
+  qué otras líneas paran en los mismos postes. De las demás no se ha encontrado folleto: la frecuencia (cada 20 minutos) es supuesta.
+  Un minuto de los del horario son 12 segundos (`MINUTE_S`).
 - El jugador sube con `F` en una parada (1 €), pide parada con `F` y baja en la siguiente. Donde se acaba el mapa,
   se acaba la línea.
 - También se roban: `X` en la parada, o `F` si está parado en la calle. Se saca al conductor, y el pasaje se asusta, avisa a la
@@ -703,10 +708,18 @@ ortográfica) ya no existe.
   ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Nacional (avenida Pierre de Coubertin), Policía Local y Guardia Civil.
   La altura de las torres de la Nacional está estimada por fotos.
 - El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
-  en el punto de inicio y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
+  a la puerta del hospital más cercano y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
 - Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
   velocidad: hasta 1,6 m/s solo aparta y desde unos 8 m/s mata. Quien sobrevive se
   levanta. Algunos peatones se apartan a tiempo.
+- Hospitales (`src/world/hospitals.ts`, `src/world/zones/caceres-hospitales.ts`): San Pedro de Alcántara, la Montaña, San Francisco y el de la
+  Ronda Norte, rehechos por cuerpos a partir de fotos, con rótulo, entrada de urgencias y ambulancias aparcadas que son las que salen. El
+  Hospital Universitario queda fuera del mapa jugable.
+- Traslado: camilla con ruedas que se saca, se empuja, se baja y se sube con el herido atado (`src/render/stretcher.ts`). En urgencias la
+  meten por la puerta y vuelven con ella vacía. El herido no reaparece hasta pasados unos minutos. Los curiosos dejan sitio.
+- Sirenas: coches y autobuses se arriman a la derecha y paran; en un cruce esperan, y si estorban en un semáforo avanzan
+  (`listen` en `src/game/traffic.ts`). También con la del jugador en un coche oficial.
+- La policía acude a la vez en coche y a pie, vaya el jugador como vaya (`FOOT_BY_LEVEL` en `src/game/police.ts`).
 - La caída (`src/core/fall.ts`) la comparten jugador, peatones y policía.
 
 ### Peatones

@@ -11,6 +11,10 @@ export const UNITS_BY_LEVEL = [1, 1, 2, 3, 4, 5] as const;
 const REACH = 9;
 /** Lo que espera el coche al compañero que viene de camino. */
 const WAIT_S = 14;
+/** Por algo leve llega sin sirena los últimos metros. */
+const QUIET_M = 40;
+/** Segundos sin avanzar, lejos y sin que se vea, para que acuda otro en su lugar. */
+const MIRED_S = 5;
 const LEFT_S = 25;
 /** A cuántos metros por delante del que huye se corta la calle. */
 const BLOCK_M = 85;
@@ -303,8 +307,8 @@ export class Patrols {
       t.halt = true;
       return;
     }
-    // Para una multa bastan los destellos; la sirena, para lo serio.
-    t.siren = goal !== null && now.level >= 2;
+    // Para una multa bastan los destellos al llegar; la sirena, para abrirse paso y para lo serio.
+    t.siren = goal !== null && (now.level >= 2 || Math.hypot(goal.x - car.x, goal.z - car.z) > QUIET_M);
     car.beacons = goal !== null;
     if (!goal) {
       if (t.prey) this.traffic.regain(t);
@@ -327,7 +331,7 @@ export class Patrols {
     const roam = now.unseen > 6 && now.arrived;
     const stop = roam || now.fleeing ? null : this.hooks.landing?.(goal) ?? null;
     // Se ha quedado demasiado lejos para servir de algo: da el aviso y sale otro más cerca.
-    if (!t.prey && (stop ? Math.hypot(stop.x - car.x, stop.z - car.z) : far) > (now.fleeing ? 95 : 130) && outside.length === 0 && this.hooks.hidden(car.x, car.z)) {
+    if (!t.prey && (stop ? Math.hypot(stop.x - car.x, stop.z - car.z) : far) > (now.fleeing || unit.idle > MIRED_S ? (now.fleeing ? 95 : 40) : 130) && outside.length === 0 && this.hooks.hidden(car.x, car.z)) {
       this.traffic.retire(t);
       unit.look = 0;
       return;
@@ -345,7 +349,9 @@ export class Patrols {
     // En marcha se le sigue; a pie o parado, se detiene junto a él. Una vez pisado el freno no lo suelta por pasarse unos metros.
     const there = (far < REACH && !stop) || Math.hypot(spot.x - car.x, spot.z - car.z) < (stop ? (t.halt ? 14 : 7) : 3.5);
     // Atascado detrás de otro, siguen a pie.
-    const jammed = (t.wait > 5 && far < 30) || (unit.idle > 5 && far < 45);
+    // Con otra patrulla ya en el sitio, se para detrás de ella.
+    const behind = stop !== null && unit.idle > 1.5 && Math.hypot(spot.x - car.x, spot.z - car.z) < 26;
+    const jammed = behind || (t.wait > 5 && far < 30) || (unit.idle > 5 && far < 45);
     const crewed = outside.length === 0 || far < 30;
     t.halt = !now.fleeing && !(roam && far > 12) && crewed && (there || jammed);
     if (t.halt && Math.abs(car.speed) < 0.3) this.deploy(car);

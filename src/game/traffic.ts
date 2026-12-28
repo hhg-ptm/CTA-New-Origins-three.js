@@ -68,6 +68,8 @@ export interface Bay extends Vec2 {
   still?: boolean;
 }
 
+export type Way = 'none' | 'edge' | 'stop' | 'go';
+
 export interface TrafficCar {
   readonly car: Vehicle;
   /** Es de un vecino: aparca, espera a su dueño y nunca se retira. */
@@ -101,6 +103,11 @@ export interface TrafficCar {
   siren: boolean;
   /** Tiene que detenerse donde está. */
   halt: boolean;
+  /** Lo que hace por la sirena que oye: arrimarse, parar o, si no caben los dos, seguir hasta donde quepan. */
+  way: Way;
+  /** Segundos que lleva apartado, y los que ya no hace caso por si la sirena no avanza. */
+  aside: number;
+  deaf: number;
   /** A quién sigue de cerca, por donde vaya; `null` si va por su carril. */
   prey: Prey | null;
   route: Route;
@@ -180,7 +187,12 @@ const COMFORT_BRAKE = 3.5;
 export const SWING = 6.2;
 const SWING_SPEED = 1.5;
 const PANIC_SPEED = 9;
-const SIREN_SPEED = 12;
+const SIREN_SPEED = 14.5;
+/** A cuántos metros se empieza a hacer sitio a una sirena, y a cuántos hay que estar ya parado a un lado. */
+const HEAR_M = 60;
+const ASIDE_M = 32;
+/** Lo que se espera apartado a quien no acaba de llegar. */
+const ASIDE_S = 14;
 /** Lo más que corre una patrulla detrás de alguien (m/s), y el agarre que se permite apurar. */
 export const HUNT_MS = 42;
 const HUNT_GRIP = 7;
@@ -197,7 +209,7 @@ const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
 interface Turn { room: number; by: TrafficCar | null }
 const OPEN: Turn = { room: Infinity, by: null };
 /** Sin esperar a nadie. */
-const FREE = { waits: null, polite: false, knot: 0, cede: null, ceding: 0, first: 0 } as const;
+const FREE = { way: 'none', aside: 0, deaf: 0, waits: null, polite: false, knot: 0, cede: null, ceding: 0, first: 0 } as const;
 /** Conductores: identificadores y personas aparte de los vecinos a pie. */
 const FIRST_ID = 5000;
 
@@ -362,9 +374,9 @@ export class Traffic {
   }
 
   /** Pone un coche en circulación en un punto libre y fuera de la vista. */
-  launch(t: TrafficCar, anywhere: boolean, near?: Vec2 & { r: number }): boolean {
+  launch(t: TrafficCar, anywhere: boolean, near?: Vec2 & { r: number }, base?: Vec2): boolean {
     // Quien acude a un sitio sale de la calle desde la que antes se llega, no de una cualquiera de los alrededores.
-    const from = near ? this.waysTo(near, t.medic) : null;
+    const from = near ? this.waysTo(near, t.medic, base) : null;
     // En un mapa grande la mayoría de las calles quedan lejos: se sortea entre las de alrededor.
     const pool = from || !this.hooks.inRange || this.nearby.length === 0 ? null : this.nearby;
     for (let i = 0; i < (from ? from.length : this.hooks.inRange ? 24 : 6); i += 1) {
@@ -390,6 +402,16 @@ export class Traffic {
     return false;
   }
 
+  /** Sale de la plaza que tiene junto a la calle, aunque se le vea; `false` si hay algo en ella. */
+  depart(t: TrafficCar, bay: Vec2 & { heading: number }): boolean {
+    const { link, along, off } = nearestOnRoad(this.net, bay, t.medic);
+    if (off > 6 || this.fleet().some((c) => c !== t.car && Math.hypot(c.x - bay.x, c.z - bay.z) < 5)) return false;
+    const route = new Route(this.net, link, this.rnd);
+    route.along = along;
+    this.enter(t, route, { x: bay.x, z: bay.z, heading: bay.heading });
+    return true;
+  }
+
   /** Un coche del fondo llega a donde ya circulan los de verdad: sigue por su carril uno de los que esperan turno. */
   adopt(route: Route, hour: number): boolean {
     const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
@@ -406,7 +428,7 @@ export class Traffic {
   private sorties: Vec2[] = [];
 
   /** Tramos de los alrededores de un sitio, primero los que menos calzada tienen hasta él. */
-  private waysTo(to: Vec2 & { r: number }, buses = false): number[] {
+  private waysTo(to: Vec2 & { r: number }, buses = false, base?: Vec2): number[] {
     const goal = nearestOnRoad(this.net, to, buses);
     if (goal.off > to.r) return [];
     const cost = costsTo(this.net, goal);
@@ -421,7 +443,13 @@ export class Traffic {
       const [x, z] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
       return this.sorties.some((s) => Math.hypot(s.x - x, s.z - z) < 55) ? 160 : 0;
     };
-    const late = new Map(near.map((i) => [i, cost[i]! + this.rnd() * 90 + again(i)]));
+    // Quien viene de su base llega por el lado en el que está, no por el más corto.
+    const astray = (i: number): number => {
+      if (!base) return 0;
+      const [a, b] = laneEnds(this.net, i);
+      return Math.hypot((a.x + b.x) / 2 - base.x, (a.z + b.z) / 2 - base.z) * 1.6;
+    };
+    const late = new Map(near.map((i) => [i, cost[i]! + this.rnd() * 90 + again(i) + astray(i)]));
     return near.sort((a, b) => late.get(a)! - late.get(b)!);
   }
 
@@ -475,6 +503,7 @@ export class Traffic {
     const most = trafficAt(hour, passing.length);
     let running = passing.filter((t) => t.driver).length;
     if (running < most) this.lookAround();
+    this.closeBays = null;
     for (const t of this.cars) {
       if (t.unit || t.bus || (!t.driver && this.hooks.kept?.(t.car))) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
@@ -527,19 +556,24 @@ export class Traffic {
     }
   }
 
+  /** Plazas al alcance del jugador en este repaso. */
+  private closeBays: number[] | null = null;
+
   /** Lo deja como nuevo en una plaza que no se vea. */
   private stow(t: TrafficCar): boolean {
-    const from = Math.floor(this.rnd() * this.bays.length);
-    for (let i = 0; i < this.bays.length; i += 1) {
-      const index = (from + i) % this.bays.length;
+    // Hay miles de plazas en la ciudad: las de alrededor se apartan una vez por repaso, y si para uno no hay sitio, para el resto tampoco.
+    const near = this.closeBays ??= this.bays.flatMap((bay, i) => (this.hooks.inRange?.(bay.x, bay.z, false) === false ? [] : [i]));
+    const from = Math.floor(this.rnd() * near.length);
+    for (let i = 0; i < near.length; i += 1) {
+      const index = near[(from + i) % near.length]!;
       const bay = this.bays[index]!;
-      if (this.hooks.inRange?.(bay.x, bay.z, false) === false) continue;
       if (!this.vacant(index, t) || (!this.fresh && !this.hooks.hidden(bay.x, bay.z))) continue;
       this.hooks.renew(t.car, bay);
       t.car.root.visible = true;
       Object.assign(t, { out: true, stage: 'parked', bay: index, swing: 0, panic: 0, upset: false, left: 0, jam: 0, nerve: this.rnd() });
       return true;
     }
+    this.closeBays = [];
     return false;
   }
 
@@ -606,8 +640,9 @@ export class Traffic {
     t.bay = -1;
     let best = Infinity;
     for (let link = 0; link < this.net.links.length; link += 1) {
-      if (this.net.links[link]!.bus) continue;
+      if (!t.medic && this.net.links[link]!.bus) continue;
       const route = new Route(this.net, link, this.rnd);
+      route.buses = t.medic;
       route.advance(t.car, -Infinity);
       const at = route.at(0);
       const turn = 1 - (at.dx * Math.sin(t.car.heading) + at.dz * Math.cos(t.car.heading));
@@ -813,6 +848,7 @@ export class Traffic {
     const body: PlayerBody = { id: -1, x: player.x, ...(player.y === undefined ? {} : { y: player.y }), z: player.z, active: player.onFoot };
     const targets: (NpcAgent | PlayerBody)[] = [...people, body];
     this.untie(dt);
+    this.blaring = this.cars.filter((t) => t.out && !t.car.wrecked && (t.car.occupied ? t.unit > 0 && t.car.beacons : t.siren && t.driver !== null && !t.halt));
     for (const t of this.cars) if (t.out && !t.bus) from(t.car.y, () => this.run(t, dt, people, player, targets));
   }
 
@@ -846,6 +882,7 @@ export class Traffic {
     else if (t.stage === 'parked') car.rest(dt);
     else {
       this.progress(t, dt, people, player);
+      this.listen(t, dt);
       const input = this.steer(t, dt, people, player);
       this.roll(t, dt, t.hold > 0 || (t.upset && t.panic <= 0) ? { throttle: 0, steer: 0, brake: true } : input, targets);
       if (t.owned) this.wind(t, dt);
@@ -1115,8 +1152,8 @@ export class Traffic {
     const bodies = this.still(t, people, player);
     // Si ya se ha enganchado ahí, exige más hueco.
     const room = HALF + 0.22 + Math.min(0.5, t.tries * 0.12);
-    // Al oír la sirena se arrima a la derecha.
-    const lane = this.yields(t) ? -1 : 0;
+    // Al oír la sirena se arrima a la derecha todo lo que le dejan los aparcados.
+    const lane = t.way === 'none' ? 0 : -1.7;
     if (bodies.length === 0 && lane === 0) return 0;
     const oncoming = this.oncoming(t);
     let best = oncoming && t.wanted > 0.5 ? 0 : t.wanted;
@@ -1150,21 +1187,90 @@ export class Traffic {
     });
   }
 
-  /** Tiene detrás, o casi encima, un coche patrulla con la sirena puesta. */
-  private yields(t: TrafficCar): boolean {
-    if (t.siren) return false;
-    return this.cars.some((o) => {
-      if (!o.siren || !o.driver || o.halt) return false;
-      const dx = o.car.x - t.car.x;
-      const dz = o.car.z - t.car.z;
-      return Math.hypot(dx, dz) < 17 && dx * Math.sin(t.car.heading) + dz * Math.cos(t.car.heading) < 1;
+  /** Quienes van con la sirena puesta, también el jugador al volante de una patrulla o de la ambulancia. */
+  private blaring: readonly TrafficCar[] = [];
+
+  /** Metros que le faltan a una sirena para llegar a su altura, venga por detrás o de frente; infinito si no pasa por aquí. */
+  private nears(o: TrafficCar, t: TrafficCar): number {
+    const { car, route } = t;
+    if (o === t || Math.abs(o.car.y - car.y) > 3) return Infinity;
+    const [sin, cos] = [Math.sin(o.car.heading), Math.cos(o.car.heading)];
+    const [dx, dz] = [car.x - o.car.x, car.z - o.car.z];
+    const ahead = dx * sin + dz * cos;
+    // Una vez que lo ha rebasado, puede seguir.
+    if (Math.hypot(dx, dz) < 16 && ahead < -car.bulk.nose - 1) return Infinity;
+    if (!o.car.occupied && !o.prey) {
+      for (const { link, start } of o.route.legs(HEAR_M)) {
+        if (link === route.link) return Math.max(0, start + route.along);
+        if (link === reverseOf(this.net, route.link)) return Math.max(0, start + route.length() - route.along);
+      }
+      return Infinity;
+    }
+    const along = Math.sin(car.heading) * sin + Math.cos(car.heading) * cos;
+    return ahead < HEAR_M && Math.abs(along) > 0.6 && Math.abs(dx * cos - dz * sin) < 7 ? Math.max(0, ahead) : Infinity;
+  }
+
+  /** ¿Queda sitio para que otro coche pase por su izquierda si se arrima lo que puede? */
+  private leeway({ car, wanted, side }: TrafficCar): boolean {
+    const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+    const off = wanted - side + HALF + 0.15 + car.bulk.half;
+    const reach = car.bulk.nose + 1;
+    const parked = this.fleet().filter((c) => c !== car && !c.occupied && !this.of(c)?.driver && !apart(c.y) && Math.hypot(c.x - car.x, c.z - car.z) < reach + 6);
+    for (let s = -reach; s <= reach; s += 1) {
+      const [x, z] = [car.x + sin * s + cos * off, car.z + cos * s - sin * off];
+      if (this.world.collide(x, z, HALF, 0) || parked.some((c) => c.depth(x, z, HALF) > 0)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Al oír una sirena que viene por su calle se arrima a la derecha y para hasta que pasa. En medio de un
+   * cruce no se para nadie, y donde no caben los dos se sigue hasta un sitio en que quepan.
+   */
+  listen(t: TrafficCar, dt: number): Way {
+    t.deaf = Math.max(0, t.deaf - dt);
+    const near = t.siren || t.halt || t.panic > 0 || t.deaf > 0 || this.blaring.length === 0 ? Infinity : Math.min(...this.blaring.map((o) => this.nears(o, t)));
+    const before = t.way;
+    if (near > HEAR_M) {
+      t.way = 'none';
+      t.aside = 0;
+    } else if (near > ASIDE_M) t.way = 'edge';
+    else {
+      const left = t.route.length() - t.route.along;
+      const crossing = (t.route.along < 5 || left < YIELD_LINE - 1.5) && Math.abs(t.car.speed) > 0.3;
+      if (before !== 'stop') t.way = crossing || !this.leeway(t) ? 'go' : 'stop';
+      t.aside += dt;
+      if (t.aside > ASIDE_S) Object.assign(t, { way: 'none', aside: 0, deaf: 8 });
+    }
+    // Que gire ya, sin esperar a la próxima ojeada.
+    if (before === 'none' && t.way !== 'none') t.look = 0;
+    return t.way;
+  }
+
+  /** ¿Va a pasar una sirena por ese cruce, viniendo de otra calle? */
+  private crossed(t: TrafficCar, link: number): TrafficCar | undefined {
+    const node = this.net.links[link]!.to;
+    const at = this.net.nodes[node]!;
+    return this.blaring.find((o) => {
+      if (o === t || o.wait > 5 || Math.hypot(o.car.x - at.x, o.car.z - at.z) > HEAR_M) return false;
+      if (o.car.occupied || o.prey) {
+        const [dx, dz] = [at.x - o.car.x, at.z - o.car.z];
+        const [sin, cos] = [Math.sin(o.car.heading), Math.cos(o.car.heading)];
+        return Math.hypot(dx, dz) < 38 && dx * sin + dz * cos > 0 && Math.abs(dx * cos - dz * sin) < 6 && sin * Math.sin(t.car.heading) + cos * Math.cos(t.car.heading) < 0.6;
+      }
+      const legs = o.route.legs(45);
+      return !legs.some((l) => l.link === link) && legs.some((l) => {
+        const [a, b] = laneEnds(this.net, l.link);
+        return this.net.links[l.link]!.to === node && l.start + Math.hypot(b.x - a.x, b.z - a.z) < 45;
+      });
     });
   }
 
   /** Metros del parachoques a la línea de un semáforo que no deja pasar. */
   redAhead(t: TrafficCar): number {
     const { signals } = this;
-    if (!signals || t.siren || t.panic > 0 || t.ram > 0) return Infinity;
+    // Con una sirena detrás se rebasa la línea lo justo para dejarle hueco.
+    if (!signals || t.siren || t.panic > 0 || t.ram > 0 || t.way === 'go' || (t.way === 'stop' && t.aside < 2.4)) return Infinity;
     const v = Math.abs(t.car.speed);
     const nose = noseOf(t.car);
     for (const { link, start } of t.route.legs(30)) {
@@ -1298,6 +1404,8 @@ export class Traffic {
   private giveWayAt(t: TrafficCar, { link, next, left }: Approach): Turn {
     if (left > 14 || left < YIELD_LINE - 0.8) return OPEN;
     const node = this.net.links[link]!.to;
+    const loud = this.crossed(t, link);
+    if (loud) return { room: Math.max(0, left - YIELD_LINE), by: loud };
     const mine = this.cars.indexOf(t);
     const ruled = this.ruled(t);
     const other = this.cars.find((o, i) => {
@@ -1308,7 +1416,6 @@ export class Traffic {
       // De frente y los dos siguen su calle: cada uno va por su carril.
       if (reverseOf(this.net, came.link) === next && reverseOf(this.net, link) === came.next && !narrow(this.net, link) && !narrow(this.net, came.link)) return false;
       const far = came.left;
-      if (o.siren) return far < 20;
       // Con semáforo solo cuenta quien lo tiene abierto, y va antes que quien sale de una calle sin él.
       if (o.red) return false;
       if (ruled !== this.ruled(o)) return !ruled && far < 14;
@@ -1407,14 +1514,14 @@ export class Traffic {
     t.side += clamp(t.wanted - t.side, -1.5 * dt, 1.5 * dt);
 
     const scared = t.panic > 0;
-    const cruise = t.ram > 0 ? RAM_SPEED : scared ? PANIC_SPEED : t.siren ? SIREN_SPEED : this.yields(t) ? 1.8 : route.speed * (t.unit ? 0.75 : 0.85 + t.nerve * 0.3);
+    const cruise = t.ram > 0 ? RAM_SPEED : scared ? PANIC_SPEED : t.siren ? SIREN_SPEED : t.way === 'stop' ? (t.aside < 2.4 ? 1.6 : 0) : (t.way === 'edge' ? 0.55 : 1) * route.speed * (t.unit ? 0.75 : 0.85 + t.nerve * 0.3);
     const corner = scared || t.siren ? 4.2 : 3;
     const limits = this.pace(t, people, player, { cruise, corner, margin: scared ? 0.5 : 1.1 });
     const { alive } = limits;
     let { target } = limits;
     if (t.bay >= 0) target = Math.min(target, Math.sqrt(4 * Math.max(0, this.bays[t.bay]!.along + SWING - route.along - 0.1)));
     // Al desviarse va con cuidado.
-    if (Math.abs(t.wanted - t.side) > 0.3) target = Math.min(target, t.siren ? 4 : 2.6);
+    if (Math.abs(t.wanted - t.side) > 0.3) target = Math.min(target, t.siren ? 6 : 2.6);
     if (t.halt) target = 0;
     // Se ha apartado: espera a que pase el otro.
     if (t.cede && t.back <= 0) {

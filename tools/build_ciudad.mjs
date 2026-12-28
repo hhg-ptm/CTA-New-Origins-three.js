@@ -2191,11 +2191,41 @@ let net = links.filter((l) => !l.gone && within(spots.get(l.from), RUN) && withi
   }
 })();
 
+/** Cabeceras según los folletos de la red urbana, donde OSM dice otra cosa. */
+const LINE_NAMES = { LC: 'Plaza de América - Campus' };
+/** Paradas junto a las que pasa una línea sin parar, y otras en las que para y OSM no lo recoge (folleto de la L3, 2019). */
+const PASSES_BY = { L3: [4313286121, 4313286124, 4313286128, 726730879] };
+const ALSO_STOPS = { L2: [46] };
+/** Número de cada poste; el de estos cuatro está cambiado en OSM. */
+const POSTS = { 1237103509: 51, 3870975368: 24, 936343771: 49, 3870985078: 257 };
+const postOf = (n) => POSTS[n.id] ?? Number(n.tags.ref);
+/**
+ * Refuerzo de Mejostilla en días lectivos, por el número de cada poste (folletos RM). Por la mañana va por
+ * Mejostilla y vuelve por la Avenida de la Universidad; por la tarde, al revés.
+ */
+const RM = {
+  ref: 'RM', name: 'Plaza de Toros - Campus', color: 0x00a9a5,
+  runs: [
+    [49, 50, 51, 254, 215, 190, 272, 257, 182, 24, 25, 186, 70, 71, 72, 161, 73, 74, 66, 67, 68, 69, 29],
+    [161, 73, 74, 66, 53, 258, 273, 190, 214, 157, 27, 28, 29, 49, 61, 62, 63, 186, 70, 71, 72, 161],
+  ],
+};
+/** Nombre del poste: sin marcas ni erratas. */
+const stopName = (n) => {
+  // Hay postes que por nombre solo tienen el de la línea o su número.
+  if (!n.tags.name || /^(?:l[ií]nea )?\d+$/i.test(n.tags.name)) return ways.filter((w) => w.tags.highway && w.tags.name && !/foot|path|steps|pedestrian/.test(w.tags.highway)).map((w) => ({ name: w.tags.name, d: Math.min(...w.line.slice(1).map((b, i) => toSegment(n, w.line[i], b).d)) })).reduce((a, b) => (b.d < a.d ? b : a)).name.replace(/^Calle /, 'C/ ').replace(/^Avenida /, 'Av. ');
+  return n.tags.name
+    .replace('(parada taxis)', '').replace('(Carrefour)', '(Hipermercado)').replace(/\s*\((?:Fte\. )?(?:Peugeot|Porcelanosa|Tuco|Norba|Prosegur|Catelsa|Subus)\)/, '')
+    .replace('Univesidad', 'Universidad').replace('Hispandidad', 'Hispanidad').replace('Coubertín', 'Coubertin').replace('Cuatros Lugares', 'Cuatro Lugares').replace('n º', 'nº')
+    .replace(/([a-záéíóúI])(\d)/g, '$1 $2').replace(/\.(?=[A-ZÁÉÍÓÚ][a-záéíóú])/g, '. ').replace(/\s+/g, ' ').trim();
+};
+
 /**
  * Líneas de autobús: las relaciones `route=bus` de OSM, trozo a trozo mientras no
- * se salgan del mapa. Cada trozo es la lista de nodos por los que pasa.
+ * se salgan del mapa. Cada trozo es la lista de nodos por los que pasa. Solo las
+ * urbanas: los autocares de largo recorrido no paran en la ciudad más que en la estación.
  */
-const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route' && e.tags.route === 'bus' && e.tags.colour).map((rel) => {
+const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route' && e.tags.route === 'bus' && /^L\w+$/.test(e.tags.ref)).map((rel) => {
   const runs = [];
   let run = [];
   const flush = () => {
@@ -2218,7 +2248,15 @@ const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route
       return;
     }
     let refs = w.refs;
-    if (w.tags.oneway !== 'yes' && !w.tags.junction) {
+    if (refs.length > 3 && refs[0] === refs.at(-1) && refs.includes(run.at(-1))) {
+      // Una glorieta entera: se entra por un punto y se sale por donde sigue la línea.
+      const ring = refs.slice(0, -1);
+      const at = ring.indexOf(run.at(-1));
+      const turn = [...ring.slice(at), ...ring.slice(0, at)];
+      const next = parts[i + 1]?.refs ?? [];
+      const out = turn.findIndex((id, k) => k > 0 && (id === next[0] || id === next.at(-1)));
+      refs = out > 0 ? turn.slice(0, out + 1) : turn;
+    } else if (w.tags.oneway !== 'yes' && !w.tags.junction) {
       const next = parts[i + 1]?.refs;
       const ends = next ? [next[0], next.at(-1)] : [];
       if (run.length > 0 ? run.at(-1) === refs.at(-1) : ends.includes(refs[0])) refs = [...refs].reverse();
@@ -2238,7 +2276,7 @@ const lines = osm.filter((e) => e.type === 'relation' && e.tags?.type === 'route
   });
   flush();
   const reach = (list) => list.slice(1).reduce((sum, ref, i) => sum + dist(spots.get(list[i]), spots.get(ref)), 0);
-  return { ref: rel.tags.ref, name: rel.tags.name.replace(/^L\w+\s*\((.*)\)$/, '$1'), color: rel.tags.colour, halts: rel.members.filter((m) => m.type === 'node').map((m) => m.ref), runs: runs.filter((list) => reach(list) > 60 && list.some((ref) => !isOpen(spots.get(ref)))) };
+  return { ref: rel.tags.ref, name: LINE_NAMES[rel.tags.ref] ?? rel.tags.name.replace(/^L\w+\s*\((.*)\)$/, '$1'), color: rel.tags.colour ?? '#444444', halts: rel.members.filter((m) => m.type === 'node').map((m) => m.ref), runs: runs.filter((list) => reach(list) > 60 && list.some((ref) => !isOpen(spots.get(ref)))) };
 }).filter((l) => l.runs.length > 0);
 (() => {
   // Solo lo que se puede recorrer sin acabar en un callejón: la mayor parte fuertemente conexa.
@@ -2317,7 +2355,7 @@ const linked = new Set(net.map((l) => `${l.from}>${l.to}`));
     for (const id of new Set(net.map((l) => l.from))) {
       const into = doors.to.get(id) ?? [];
       const out = doors.from.get(id) ?? [];
-      if (into.length !== 1 || out.length !== 1 || into[0].from === out[0].to || into[0].side || out[0].side) continue;
+      if (dist(spots.get(id), COCHERAS.TURN) < 1 || into.length !== 1 || out.length !== 1 || into[0].from === out[0].to || into[0].side || out[0].side) continue;
       const [a, b] = [spots.get(into[0].from), spots.get(out[0].to)];
       const through = [...(into[0].via ?? []), spots.get(id), ...(out[0].via ?? [])];
       if (Math.max(...through.map((p) => toSegment(p, a, b).d)) > 0.9) continue;
@@ -2442,14 +2480,61 @@ const halts = nodes.filter((n) => n.tags.highway === 'bus_stop' && within(n, RUN
   if (shift !== 0 || tight || best !== near[0]) console.log('parada corrida:', n.tags.name, shift, best === near[0] ? '' : 'a otro tramo');
   let kerb = 1;
   while (kerb < 9 && onRoad(at(kerb)) && !(tight && builtAt(at(kerb + 0.6)))) kerb += 0.1;
-  const names = lines.filter((l) => l.paths.flat().includes(link) && (l.halts.includes(n.id) || !l.halts.some((id) => here.has(id))));
+  const names = lines.filter((l) => l.paths.flat().includes(link) && !PASSES_BY[l.ref]?.includes(n.id) && (l.halts.includes(n.id) || ALSO_STOPS[l.ref]?.includes(postOf(n)) || l.halts.filter((id) => here.has(id)).length < 3));
   if (names.length === 0 || kerb >= 9) return [];
   const room = [0.4, 1.4, 2.6].every((d) => [-2, 0, 2].every((s) => {
     const p = at(kerb + d, along - 2.6 + s);
     return !onRoad(p) && !builtAt(p) && !onGreen(p);
   }));
-  return [{ id: n.id, name: (n.tags.name ?? 'Avenida de España').replace('(parada taxis)', '').trim(), ...pack(at(kerb + (tight ? 0.3 : 0.5))), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, link, along: round(along), kerb: round(kerb), shelter: room && n.tags.shelter !== 'no', lines: names.map((l) => l.ref) }];
+  return [{ id: n.id, post: postOf(n), name: stopName(n), ...pack(at(kerb + (tight ? 0.3 : 0.5))), angle: Math.round(Math.atan2(ux, uz) * 1e4) / 1e4, link, along: round(along), kerb: round(kerb), shelter: room && n.tags.shelter !== 'no', lines: names.map((l) => l.ref) }];
 });
+
+(() => {
+  // La RM va de poste en poste por el camino más corto que pueda hacer un autobús.
+  const out = new Map();
+  net.forEach((l, i) => { if (out.has(l.from)) out.get(l.from).push(i); else out.set(l.from, [i]); });
+  const size = (i) => dist(spots.get(net[i].from), spots.get(net[i].to));
+  const back = (i, j) => net[i].from === net[j].to;
+  const way = (from, to) => {
+    const cost = new Map([[from, 0]]);
+    const before = new Map();
+    const open = new Set([from]);
+    while (open.size > 0) {
+      const link = [...open].reduce((a, b) => (cost.get(b) < cost.get(a) ? b : a));
+      open.delete(link);
+      if (link === to && before.has(to)) {
+        const path = [to];
+        do path.unshift(before.get(path[0])); while (path[0] !== from);
+        return path.slice(1);
+      }
+      for (const next of out.get(net[link].to) ?? []) {
+        if (back(link, next)) continue;
+        const paid = cost.get(link) + size(next);
+        if (paid >= (next === from ? Infinity : cost.get(next) ?? Infinity)) continue;
+        cost.set(next, paid);
+        before.set(next, link);
+        open.add(next);
+      }
+    }
+    return null;
+  };
+  const posts = new Map(halts.filter((h) => h.post).map((h) => [h.post, h]));
+  const missing = [...new Set(RM.runs.flat())].filter((p) => !posts.has(p));
+  if (missing.length > 0) console.log('RM: postes que no están en el mapa', missing.join(' '));
+  const paths = RM.runs.map((run) => {
+    const list = run.filter((p) => posts.has(p)).map((p) => posts.get(p));
+    const links = [list[0].link];
+    for (const [i, h] of list.entries()) {
+      if (i === 0 || (h.link === links.at(-1) && h.along > list[i - 1].along)) continue;
+      const path = way(links.at(-1), h.link);
+      if (!path) throw new Error(`RM: no hay camino hasta ${h.name}`);
+      links.push(...path);
+    }
+    for (const h of list) if (!h.lines.includes('RM')) h.lines.push('RM');
+    return links;
+  });
+  lines.push({ ref: RM.ref, name: RM.name, color: `#${RM.color.toString(16).padStart(6, '0')}`, halts: [], runs: [], paths });
+})();
 
 // ------------------------------------------------------ marcas y aparcamiento
 
@@ -2728,7 +2813,7 @@ const signals = nodes.filter((n) => n.tags.highway === 'traffic_signals' && spot
 const stopIds = new Map(halts.map((h, i) => [h.id, i]));
 const buses = {
   depot: roadNet.depot,
-  stops: halts.map(({ id, ...h }) => h),
+  stops: halts.map(({ id, post, ...h }) => h),
   lines: lines.map((l) => ({
     ref: l.ref, name: l.name, color: parseInt(l.color.slice(1), 16),
     paths: l.paths.map((links) => ({ links, stops: links.flatMap((link) => halts.filter((h) => h.link === link && h.lines.includes(l.ref)).sort((a, b) => a.along - b.along).map((h) => stopIds.get(h.id))) })),

@@ -90,7 +90,9 @@ const [LEFT, RIGHT] = [new THREE.Vector3(), new THREE.Vector3()];
 
 
 /** Gestos en los que la mano de la bolsa está ocupada. */
-const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'pump', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall', 'chin', 'cuff', 'tug']);
+/** Del centro de la camilla a los pies. */
+const FEET_M = 0.86;
+const BOTH_HANDS: ReadonlySet<Gesture> = new Set(['hug', 'read', 'sweep', 'film', 'listen', 'hips', 'handsup', 'cower', 'guard', 'stretch', 'kneel', 'pump', 'clap', 'guitar', 'throw', 'reach', 'twist', 'squat', 'till', 'mourn', 'huddle', 'sign', 'banner', 'megaphone', 'camera', 'haul', 'dance', 'groove', 'jump', 'flourish', 'drum', 'statue', 'stall', 'chin', 'cuff', 'tug', 'push']);
 
 /** Gestos con la vista en las manos. */
 const LOOKS_DOWN: ReadonlySet<Gesture> = new Set(['phone', 'read', 'watch', 'sweep', 'tile', 'pry', 'kneel', 'pump', 'till', 'wipe', 'cuff', 'tug']);
@@ -140,6 +142,10 @@ interface NpcVisual {
   /** Golpe por el que ya se ha buscado sitio en el suelo. */
   settled?: number | undefined;
   lying?: Lying | undefined;
+  /** Va en una camilla. */
+  strapped?: boolean;
+  /** Lo que hay que girarlo sobre sí mismo para ponerlo boca arriba. */
+  roll?: number;
   /** Postura de fondo y gesto encima, cada uno con su peso. */
   base: Layer;
   gesture: Layer;
@@ -575,6 +581,37 @@ export class NpcView {
     for (const name of BONES) this.bone(visual, name, ...(bones[name] ?? [0, 0, 0]));
   }
 
+  /** Boca arriba en la camilla; `agent.y` es la cara de la colchoneta. Mientras lo suben pasa de como estaba a esa postura. */
+  private strap(visual: NpcVisual, agent: NpcAgent, litter: NonNullable<NpcAgent['litter']>): void {
+    const { root, body } = visual;
+    const turn = litter.yaw + Math.PI;
+    if (!visual.strapped) {
+      visual.roll = visual.rag?.lying().prone ? Math.PI : 0;
+      visual.lying = body && (visual.rag || visual.fall > 0) ? new Lying(body, visual.bones) : undefined;
+    }
+    // El grupo mira a los pies: la cuesta va al revés que la de la camilla.
+    const pitch = litter.pitch ?? 0;
+    root.quaternion.setFromEuler(EULER.set(-pitch, turn, 0, 'YXZ'));
+    EULER.order = 'XYZ';
+    root.position.set(agent.x - Math.sin(litter.yaw) * FEET_M, agent.y + Math.sin(pitch) * FEET_M, agent.z - Math.cos(litter.yaw) * FEET_M);
+    Object.assign(visual, { strapped: true, fall: 1, rag: undefined, move: 0, run: 0 });
+    visual.healthBar.visible = false;
+    if (visual.armed) visual.armed.holder.visible = false;
+    const { lean, bones } = sleepPose(performance.now() / 1000 + agent.id);
+    if (!body) {
+      root.rotation.x = -lean;
+      return;
+    }
+    for (const name of BONES) this.bone(visual, name, ...(bones[name] ?? [0, 0, 0]));
+    visual.lying?.blend(1 - litter.rest);
+    // De los miembros parte de como estaba; el tronco va siempre tendido y rueda sobre su eje, sin ponerse de pie.
+    body.rotation.set(lean, Math.PI, 0, 'YXZ');
+    const left = Math.min(1, litter.rest * 1.9);
+    const roll = (visual.roll ?? 0) * (1 - left * left * (3 - 2 * left));
+    if (roll > 0) body.quaternion.premultiply(GOAL.setFromAxisAngle(FRONT.set(0, 0, 1), roll));
+    body.position.set(0, 0.1 + 0.08 * Math.sin(roll), 0);
+  }
+
   /** De pie junto a su moto, poniéndose el casco o quitándoselo; `false` cuando ya está. */
   private don(visual: NpcVisual, bike: Bike, dt: number): boolean {
     const r = visual.ride!;
@@ -952,6 +989,16 @@ export class NpcView {
       }
       visual.flinch *= Math.exp(-6 * dt);
       if (!agent.hit) visual.hits = 0;
+      if (agent.litter) {
+        this.strap(visual, agent, agent.litter);
+        continue;
+      }
+      if (visual.strapped) {
+        // Se queda sin camilla: cae como cualquiera.
+        const front = FRONT.set(0, 0, 1).applyQuaternion(visual.root.quaternion);
+        visual.root.rotation.set(0, Math.atan2(-front.x, -front.z), 0);
+        Object.assign(visual, { strapped: false, fall: 0, rag: undefined, lying: undefined });
+      }
       const lying = !agent.alive || agent.down > RISE_S || agent.fling !== undefined;
       if (lying || visual.fall > 0) {
         // Repuesto en su ruta: aparece ya de pie.

@@ -204,6 +204,8 @@ export class Vehicle {
   boarding = false;
   private livery: Livery | null = null;
   private paint: THREE.MeshStandardMaterial | null = null;
+  /** Ya se ha descargado su modelo; hasta entonces no se ve. */
+  dressed = false;
   private rim: THREE.MeshStandardMaterial | null = null;
   private rimBase = new THREE.Color();
   private wing: THREE.Group | null = null;
@@ -227,6 +229,7 @@ export class Vehicle {
 
   /** Carrocería y ruedas del `.glb` de su modelo (tools/create_car.py). */
   attachModel(source: THREE.Object3D, paint: number, livery: Livery = noLivery()): void {
+    this.dressed = true;
     const model = source.clone(true);
     const own = new Map<string, THREE.Material>();
     model.traverse((node) => {

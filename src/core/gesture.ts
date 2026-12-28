@@ -6,7 +6,7 @@ export type Gesture =
   | 'pockets' | 'behind' | 'straps' | 'cane' | 'scratch' | 'watch' | 'knock' | 'photo'
   | 'clap' | 'guitar' | 'sway' | 'tile' | 'throw' | 'kick' | 'reach' | 'pick' | 'twist' | 'squat' | 'wipe' | 'mourn' | 'till' | 'snatch' | 'umbrella' | 'brolly'
   | 'tipsy' | 'pry' | 'read' | 'drink' | 'sweep' | 'stretch' | 'lean'
-  | 'comb' | 'yawn' | 'neck' | 'chin' | 'cuff' | 'tug'
+  | 'comb' | 'yawn' | 'neck' | 'chin' | 'cuff' | 'tug' | 'push'
   | 'phone' | 'call' | 'film' | 'sit' | 'talk' | 'listen' | 'cower' | 'handsup' | 'point' | 'guard' | 'fist' | 'wave' | 'kneel' | 'pump' | 'hips' | 'huddle' | 'hug';
 
 /** De la cara del muro al eje del cuerpo de quien se apoya en él. */
@@ -242,6 +242,9 @@ export function gesturePose(name: Gesture, t: number, strike = 0): GesturePose {
       const pull = Math.max(0, Math.sin(t * 4.4));
       return { drop: 0, bones: { ArmLeft: [0.03, 0.78, 0.19], ElbowLeft: [1.54, 0, 0], ArmRight: [0.28, -1.05 + 0.07 * pull, -0.04], ElbowRight: [1.56, 0, 0], HeadPivot: [-0.34, 0.08, 0] } };
     }
+    case 'push':
+      // Las dos manos en los manillares de la camilla, a la altura de la cintura.
+      return { drop: 0, bones: { ArmLeft: [0.52, 0, 0.06], ArmRight: [0.52, 0, -0.06], ElbowLeft: [0.72, 0, 0], ElbowRight: [0.72, 0, 0], TorsoPivot: [-0.13, 0, 0], HeadPivot: [0.08, 0, 0] } };
     case 'tug': {
       // Se estira la ropa hacia abajo con las dos manos.
       const pull = Math.max(0, Math.sin(t * 2.9));

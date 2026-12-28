@@ -12,6 +12,7 @@ import { PROTOTIPO } from '../world/zones/prototipo';
 import { Crowd } from './mind';
 import { Medics } from './medics';
 import type { MedicHooks } from './medics';
+import type { Ward } from '../world/zones/caceres-hospitales';
 import { NpcManager, type NpcAgent } from './npc';
 import { Patrols } from './patrol';
 import { PoliceForce } from './police';
@@ -23,10 +24,10 @@ const world = new World(new Materials(), PROTOTIPO);
 world.updateChunks(0, -2);
 const grid = new PathGrid(world, PROTOTIPO.bounds);
 
-function town(hooks: Partial<MedicHooks> = {}) {
+function town(hooks: Partial<MedicHooks> = {}, wards: Ward[] = []) {
   const npcs = new NpcManager();
   let list: Vehicle[] = [];
-  const log = { called: 0, revived: [] as NpcAgent[], landed: 0, gone: 0, siren: false, pump: 0 };
+  const log = { called: 0, admitted: [] as NpcAgent[], bed: 0, landed: 0, gone: 0, siren: false, pump: 0 };
   const traffic: Traffic = new Traffic(0, PROTOTIPO.roads, world, () => list, {
     honk: () => {}, bail: () => {}, struck: () => {}, crashed: () => {}, hidden: () => true,
     renew: (car, to) => { car.renew(to); car.settle(world); },
@@ -36,9 +37,9 @@ function town(hooks: Partial<MedicHooks> = {}) {
     landed: (a) => { log.landed += 1; npcs.adopt(a); },
     gone: (a) => { log.gone += 1; npcs.remove(a); },
     called: () => { log.called += 1; },
-    revived: (a) => { log.revived.push(a); },
+    admitted: (a) => { log.admitted.push(a); },
     ...hooks,
-  });
+  }, wards);
   const crowdWorld = footCollisionWorld(world, () => list, (car) => Math.abs(car.speed) < 0.5);
   const run = (seconds: number, until: () => boolean = () => false): void => {
     for (let t = 0; t < seconds && !until(); t += DT) {
@@ -47,6 +48,7 @@ function town(hooks: Partial<MedicHooks> = {}) {
       medics.update(DT);
       log.siren ||= medics.unit!.siren;
       if (npcs.agents.some((a) => a.gesture === 'pump')) log.pump += DT;
+      if (medics.bed?.patient) log.bed += DT;
       traffic.update(DT, 12, npcs.agents, { x: 60, z: 60, onFoot: false, aiming: false, dirX: 0, dirZ: 1 });
       npcs.update(DT, crowdWorld, 500, 500);
     }
@@ -70,26 +72,59 @@ describe('ambulancia', () => {
     expect(s.medics.unit!.out).toBe(false);
   });
 
-  it('acude al aviso, reanima a los caídos de alrededor y se marcha', () => {
+  it('acude al aviso, se lleva a los caídos en camilla, uno por viaje, y se marcha', () => {
     const s = town();
     const one = s.fall(1, -4, -9);
     const two = s.fall(2, 2, -9);
     expect(s.medics.report(one)).toBe(true);
     expect(s.medics.report(one)).toBe(false);
-    s.run(110, () => s.log.revived.length === 2);
+    s.run(80, () => s.log.bed > 0);
+    // Nadie se levanta en la calle: va tumbado, con la camilla.
+    expect(s.medics.bed!.patient).toMatchObject({ alive: false, tended: true, litter: { rest: 1 } });
+    s.run(300, () => s.log.admitted.length === 2);
     expect(s.log.called).toBe(1);
     expect(s.log.siren).toBe(true);
-    expect(s.log.landed).toBe(2);
+    expect(s.log.landed).toBe(4);
+    expect(s.log.bed).toBeGreaterThan(4);
     expect(s.log.pump).toBeGreaterThan(4);
-    expect(new Set(s.log.revived)).toEqual(new Set([one, two]));
-    for (const a of [one, two]) expect(a).toMatchObject({ alive: true, health: 65, tended: false });
-    // De pie al cabo de un momento, y los dos sanitarios otra vez en su sitio.
+    expect(new Set(s.log.admitted)).toEqual(new Set([one, two]));
     s.run(60, () => !s.medics.unit!.out);
-    expect([one.down, two.down]).toEqual([0, 0]);
-    expect(s.log.gone).toBe(2);
+    for (const a of [one, two]) expect(s.npcs.agents).not.toContain(a);
+    expect(s.medics.bed).toBeNull();
+    expect(s.log.gone).toBe(4);
     expect(s.medics.unit!.out).toBe(false);
     expect(s.npcs.agents.filter((a) => a.role === 'medic')).toHaveLength(0);
-  }, 40_000);
+  }, 90_000);
+
+  it('en un hospital con urgencias lo entran por la puerta', () => {
+    const roads = PROTOTIPO.roads;
+    const [a, b] = [roads.nodes[roads.links[0]!.from]!, roads.nodes[roads.links[0]!.to]!];
+    const stop = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+    const door = grid.refuge({ x: stop.x + 5, z: stop.z + 5 })!;
+    const ward: Ward = { ...door, name: 'Hospital', to: 'al hospital', stop, bays: [] };
+    const s = town({}, [ward]);
+    const hurt = s.fall(1, -4, -9);
+    s.medics.report(hurt);
+    let near = Infinity;
+    s.run(300, () => { if (hurt.litter?.bed) near = Math.min(near, Math.hypot(hurt.x - door.x, hurt.z - door.z)); return s.log.admitted.length === 1; });
+    expect(s.log.admitted).toEqual([hurt]);
+    expect(near).toBeLessThan(2.5);
+    s.run(60, () => s.log.gone === 4);
+    expect(s.log.gone).toBe(4);
+  }, 90_000);
+
+  it('si le roban la ambulancia con el herido dentro, se queda en la calle y se vuelve a avisar', () => {
+    const s = town({ hidden: () => false });
+    const hurt = s.fall(1, -4, -9);
+    s.medics.report(hurt);
+    s.run(150, () => s.medics.carrying === hurt && s.log.gone === 2);
+    expect(s.npcs.agents).not.toContain(hurt);
+    s.medics.unit!.car.occupied = true;
+    s.run(1);
+    expect(s.npcs.agents).toContain(hurt);
+    expect(hurt).toMatchObject({ active: true, alive: false, tended: false });
+    expect(hurt.litter).toBeUndefined();
+  }, 60_000);
 
   it('la policía retira a los suyos al acabar, no a los paramédicos', () => {
     const s = town();
@@ -137,8 +172,8 @@ describe('ambulancia', () => {
     expect(a.alive).toBe(false);
     expect(s.npcs.agents.filter((m) => m.role === 'medic').every((m) => m.gesture === 'cower')).toBe(true);
     shots = false;
-    s.run(50, () => a.alive);
-    expect(a.alive).toBe(true);
+    s.run(90, () => s.log.admitted.length === 1);
+    expect(s.log.admitted).toEqual([a]);
   }, 40_000);
 
   it('quien encuentra un cuerpo llama él mismo, y no llaman dos', () => {

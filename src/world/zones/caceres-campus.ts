@@ -6,6 +6,20 @@ type Row = readonly [x0: number, z0: number, x1: number, z1: number, def: Facult
 
 /** Las facultades del campus, por el recinto en el que cae cada cuerpo del edificio; vale la primera que lo contenga. */
 const FACULTADES: readonly Row[] = [
+  // El San Pedro de Alcántara: la torre de la escalera, el pórtico de la avenida, urgencias, el ala gris, las torres crema y las de ladrillo.
+  [885, 468, 893, 477, { look: 'hgris', landmark: 'hescalera' }],
+  [880, 530, 898, 546, { look: 'hgris', landmark: 'hportico', gate: { x: 909.6, z: 523.1 } }],
+  [862, 436, 870, 444, { look: 'hcrema', landmark: 'hurgencias', gate: { x: 860.5, z: 420.9 } }],
+  [868, 494, 878, 504, { look: 'hgris', landmark: 'hgris' }],
+  [815, 414, 838, 446, { look: 'hcrema', landmark: 'htorre' }],
+  [840, 440, 880, 482, { look: 'hladrillo', landmark: 'htorre' }],
+  [805, 440, 910, 600, { look: 'hladrillo', landmark: 'hala' }],
+  // El hospital provincial de la Montaña; el cuerpo bajo del oeste es el de urgencias.
+  [-6, -290, 3, -280, { look: 'hmontana', landmark: 'hmontana', gate: { x: -4.9, z: -298.4 } }],
+  [-15, -295, 60, -260, { look: 'hmontana', landmark: 'hmontana', name: 'HOSPITAL DE LA MONTAÑA', sign: { x: 56.9, z: -315.6 }, gate: { x: 56.9, z: -315.6 } }],
+  // La clínica San Francisco, con urgencias en la calle del sur, y el hospital de la avenida de la Universidad.
+  [820, 130, 875, 158, { look: 'hclinica', landmark: 'hclinica', gate: { x: 849.9, z: 162.9 } }],
+  [1175, -1360, 1200, -1338, { look: 'hblanca', landmark: 'hblanca', name: 'HOSPITAL', sign: { x: 1195.4, z: -1341.7 }, gate: { x: 1195.4, z: -1341.7 } }],
   // La Universidad Laboral: el quiosco del patio, el comedor con su lucernario, el salón, administración, y las casas de la residencia.
   [1793, -1340, 1807, -1325, { look: 'encalado', hip: 'metal' }],
   [1828, -1354, 1842, -1341, { look: 'encalado', hip: 'clay', tops: [{ kind: 'skylight', x: 1829.8, z: -1350.6, r: 5.2 }] }],

@@ -11,6 +11,7 @@ import type { NpcAgent } from './npc';
 import { workerId } from './persona';
 import type { PlayerBody, RoadUser, Traffic, TrafficCar } from './traffic';
 import type { StopNews } from './stopTalk';
+import { Schedule, type Trip } from './schedule';
 import { FIRST_BUS, inService, LAST_BUS } from './timetable';
 import { Vehicle, type Struck, type VehicleInput } from './vehicle';
 
@@ -27,9 +28,17 @@ const MOST_DWELL_S = 20;
 const AISLE_SPEED = 1.15;
 /** Segundos durante los que se comenta que se acaba de ir. */
 const JUST_S = 25;
-/** Distancias al jugador a las que aparecen y a la que dejan de contar. */
-const SPAWN = [52, 90] as const;
-const KEEP_M = 120;
+/**
+ * Metros al jugador: hasta dónde se traen a la calle los que vienen por el horario, desde dónde pueden aparecer aunque se
+ * mire hacia allí, y a los que vuelven al papel, sin que se note o en cualquier caso.
+ */
+const NEAR_M = 26;
+const OPEN_M = 165;
+const REACH_M = 240;
+const KEEP_M = 135;
+const LOSE_M = 290;
+/** Segundos entre dos repasos del horario. */
+const LOOK_S = 0.5;
 const FIRST_ID = 7000;
 /** Parada que no está en la red: donde se acaba el mapa. */
 const LAST = -1;
@@ -111,6 +120,8 @@ export class Bus extends Vehicle {
   coming = 0;
   /** Segundos con las puertas abiertas. */
   stay = 0;
+  /** Viaje del horario que está haciendo. */
+  trip: Trip | null = null;
   /** Ha acabado el servicio: en la próxima parada bajan todos y se va vacío. */
   off = false;
   /** Va de vacío a las cocheras. */
@@ -249,10 +260,10 @@ export class Bus extends Vehicle {
   }
 }
 
-/** Autobuses que conviene tener rodando a esa hora. */
+/** Los que puede haber a la vista a esa hora. */
 export function busesAt(hour: number): number {
   if (!inService(hour)) return 0;
-  return hour < FIRST_BUS + 1 || hour >= LAST_BUS - 1 ? 1 : 2;
+  return hour < FIRST_BUS + 1 || hour >= LAST_BUS - 1 ? 2 : 4;
 }
 
 /** Fondo del número cuando no hace ninguna línea, y metros a los que deja de seguírsele camino de las cocheras. */
@@ -262,14 +273,19 @@ const HOME_M = 90;
 const STREET_X = -HALF - 0.45;
 
 /**
- * Líneas de autobús de la zona. Solo circulan los pocos que pasan cerca del
- * jugador: salen de donde nadie los ve, hacen sus paradas y se retiran al
- * alejarse, así que da igual lo grande que sea el mapa.
+ * Líneas de autobús de la zona. Toda la red circula por horario; a la calle solo
+ * salen los que pasan cerca del jugador, en el punto en el que les toca ir, y al
+ * alejarse siguen su viaje en el papel, así que da igual lo grande que sea el mapa.
  */
 export class Buses {
   readonly fleet: { bus: Bus; t: TrafficCar }[] = [];
   private readonly rnd: () => number;
+  readonly schedule: Schedule;
+  private lastAt: Vec2 | null = null;
+  /** Segundos que llevan esperando los que no han podido salir porque se les vería. */
+  private readonly waiting = new Map<string, number>();
   private wait = 1;
+  private hour = 12;
   private ids = 0;
   private time = 0;
   /** Última salida de cada parada. */
@@ -286,6 +302,7 @@ export class Buses {
     seed = 21,
   ) {
     this.rnd = mulberry32(seed);
+    this.schedule = new Schedule(net, network);
     if (network.lines.length === 0) return;
     for (let i = 0; i < most; i += 1) {
       const bus = new Bus(mats, network.lines[0]!, new Route(net, 0, this.rnd));
@@ -326,8 +343,14 @@ export class Buses {
         break;
       }
     }
+    // Y los que aún no se ven, por el horario.
+    const best = new Map<string, number>();
+    const seen = this.running.flatMap((b) => b.trip ?? []);
+    for (const { ref, seconds } of [...(next ? [next] : []), ...this.schedule.arrivals(stop, this.hour, seen)]) best.set(ref, Math.min(seconds, best.get(ref) ?? Infinity));
+    const coming = [...best].map(([ref, seconds]) => ({ ref, seconds })).sort((a, b) => a.seconds - b.seconds);
+    next = coming[0] ?? null;
     const gone = this.departed.get(stop);
-    return { lines: this.stopOf(stop).lines, next, gone: gone && this.time - gone.at < JUST_S ? gone.ref : null };
+    return { lines: this.stopOf(stop).lines, next, coming, gone: gone && this.time - gone.at < JUST_S ? gone.ref : null };
   }
 
   // -------------------------------------------------------------- recorridos
@@ -346,6 +369,7 @@ export class Buses {
     bus.route = new Route(this.net, links[first]!, this.rnd, links.slice(first + 1));
     bus.route.travel(left);
     bus.line = line;
+    bus.trip = null;
     bus.s = s;
     bus.total = lengths.reduce((n, l) => n + l, 0);
     bus.halts = [];
@@ -394,41 +418,39 @@ export class Buses {
     return Math.hypot(b.x - a.x, b.z - a.z);
   }
 
-  /** Busca por dónde puede entrar uno sin que se le vea aparecer y que vaya a pasar cerca. */
-  private dispatch(index: number, player: Vec2): void {
-    const busy = new Set(this.running.map((b) => b.line.ref));
-    const options: { line: BusLineDef; path: number; s: number }[] = [];
-    for (const line of this.network.lines) {
-      if (busy.has(line.ref)) continue;
-      line.paths.forEach(({ links, stops }, path) => {
-        if (stops.length === 0) return;
-        // Puntos cada pocos metros y lo cerca que quedan del jugador.
-        const points: { s: number; far: number; x: number; z: number }[] = [];
-        let base = 0;
-        for (const link of links) {
-          const [a, b] = laneEnds(this.net, link);
-          const length = this.lengthOf(link);
-          for (let d = 0; d < length; d += 6) {
-            const p = { x: a.x + ((b.x - a.x) * d) / length, z: a.z + ((b.z - a.z) * d) / length };
-            points.push({ s: base + d, far: Math.hypot(p.x - player.x, p.z - player.z), ...p });
-          }
-          base += length;
+  /** Saca a la calle los que según el horario van por aquí cerca. */
+  private dispatch(player: Vec2, hour: number, dt: number): void {
+    // Recién llegado de golpe, ya están en la calle.
+    const jumped = !this.lastAt || Math.hypot(this.lastAt.x - player.x, this.lastAt.z - player.z) > 60;
+    this.lastAt = { x: player.x, z: player.z };
+    const out = new Set(this.running.flatMap((b) => (b.trip ? `${b.trip.service}:${b.trip.number}` : [])));
+    for (const { trip, s } of this.schedule.running(hour)) {
+      if (out.has(`${trip.service}:${trip.number}`)) continue;
+      const p = this.schedule.where(trip, s);
+      const far = Math.hypot(p.x - player.x, p.z - player.z);
+      if (far > REACH_M) continue;
+      const { total, line, path } = this.schedule.services[trip.service]!;
+      if (s < 7 || s > total - 40) continue;
+      const idle = this.fleet.findIndex((f) => !f.t.out);
+      const [sin, cos] = [Math.sin(p.heading), Math.cos(p.heading)];
+      // De punta a punta: mide doce metros.
+      const key = `${trip.service}:${trip.number}`;
+      const waited = this.waiting.get(key) ?? 0;
+      const ready = idle >= 0 && this.running.length < busesAt(hour) && far > NEAR_M && this.clear(p)
+        && (jumped || far > OPEN_M - waited * 4 || [-6, 0, 6].every((d) => this.hooks.hidden(p.x + sin * d, p.z + cos * d)));
+      // Mientras no pueda salir espera ahí: nunca pasa por delante sin que se le vea.
+      if (!ready) {
+        if (far < OPEN_M) {
+          this.schedule.hold(trip, dt);
+          // Con sitio para él, cuanto más espera, más de cerca se le deja salir.
+          if (idle >= 0) this.waiting.set(key, Math.min(18, waited + dt));
         }
-        points.forEach((p, i) => {
-          if (p.far < SPAWN[0] || p.far > SPAWN[1] || p.s > base - 40 || p.s < 7) return;
-          if (!points.some((q, j) => j > i && q.s < p.s + 140 && q.far < 32)) return;
-          // De punta a punta: mide doce metros.
-          if ([points[i - 1], p, points[i + 1]].every((q) => !q || this.hooks.hidden(q.x, q.z)) && this.clear(p)) options.push({ line, path, s: p.s });
-        });
-      });
+        continue;
+      }
+      this.waiting.delete(key);
+      this.launch(idle, line, path, s);
+      this.fleet[idle]!.bus.trip = trip;
     }
-    if (options.length === 0) return;
-    // Primero la línea y luego el sitio: así salen todas por igual.
-    const lines = [...new Set(options.map((o) => o.line))];
-    const line = lines[Math.floor(this.rnd() * lines.length)]!;
-    const mine = options.filter((o) => o.line === line);
-    const { path, s } = mine[Math.floor(this.rnd() * mine.length)]!;
-    this.launch(index, line, path, s);
   }
 
   private clear(p: Vec2): boolean {
@@ -452,6 +474,11 @@ export class Buses {
   }
 
   private retire({ bus, t }: { bus: Bus; t: TrafficCar }): void {
+    if (bus.trip) {
+      if (bus.free || bus.off || bus.stage === 'end') this.schedule.drop(bus.trip);
+      else this.schedule.resume(bus.trip, bus.s);
+      bus.trip = null;
+    }
     for (const { agent } of bus.riders) {
       if (!agent) continue;
       Object.assign(agent, { seat: undefined, aboard: undefined, active: false });
@@ -659,11 +686,14 @@ export class Buses {
   update(dt: number, hour: number, people: readonly NpcAgent[], player: RoadUser): void {
     if (dt <= 0) return;
     this.time += dt;
+    this.hour = hour;
+    this.schedule.advance(dt);
     this.wait -= dt;
     if (this.wait <= 0) {
-      this.wait = 4;
-      const idle = this.fleet.findIndex((f) => !f.t.out);
-      if (idle >= 0 && this.running.length < busesAt(hour)) this.dispatch(idle, player);
+      this.wait = LOOK_S;
+      this.dispatch(player, hour, LOOK_S);
+      if (this.waiting.size > 60) this.waiting.clear();
+      this.schedule.tidy();
     }
     for (const entry of this.fleet) {
       if (!entry.t.out) continue;
@@ -671,7 +701,7 @@ export class Buses {
       const far = Math.hypot(bus.x - player.x, bus.z - player.z);
       const mine = bus.riders.some((r) => r.agent === null);
       if (bus.free) {
-        if (!bus.occupied && !bus.boarding && (far > KEEP_M || (bus.alone > 40 && bus.riders.length === 0 && far > 30 && this.unseen(bus)))) this.retire(entry);
+        if (!bus.occupied && !bus.boarding && (far > LOSE_M || (far > KEEP_M && this.unseen(bus)) || (bus.alone > 40 && bus.riders.length === 0 && far > 30 && this.unseen(bus)))) this.retire(entry);
         else {
           this.hijacked(bus, dt, player);
           this.moveRiders(bus, dt, far < 55);
@@ -682,7 +712,7 @@ export class Buses {
       bus.held = Math.max(0, bus.held - dt);
       if (bus.stage === 'run' && (bus.open > 0 || bus.gate > 0)) bus.swing(dt);
       const over = (bus.stage === 'end' && bus.dwell <= 0) || (bus.off && bus.riders.length === 0 && bus.stage === 'run' && far > HOME_M);
-      if (!mine && (far > KEEP_M || over || bus.jam > 45) && (far > KEEP_M || this.unseen(bus))) {
+      if (!mine && (far > LOSE_M || ((far > KEEP_M || over || bus.jam > 45) && this.unseen(bus)))) {
         this.retire(entry);
         continue;
       }
@@ -718,7 +748,8 @@ export class Buses {
       t.side = bus.shiftAt(bus.s) + bus.dodge;
       const limits = this.traffic.pace(t, people, player, { cruise: Math.min(9, bus.route.speed) * 0.92, corner: 2.7, margin: 1.4 });
       target = Math.min(limits.target, Math.sqrt(2 * 1.5 * Math.max(0, left)) + 0.12);
-      if (this.brushing(bus) || bus.held > 0 || bus.open > 0 || bus.shaken) target = 0;
+      // Con una sirena detrás se para donde quepa el otro; en la parada, no arranca.
+      if (this.traffic.listen(t, dt) === 'stop' || this.brushing(bus) || bus.held > 0 || bus.open > 0 || bus.shaken) target = 0;
       if (target < 0.3 && left > 0.5) {
         bus.jam = t.red ? 0 : bus.jam + dt;
         // Si no puede salir, deja que lo rodeen: a veces se esperan el uno al otro.

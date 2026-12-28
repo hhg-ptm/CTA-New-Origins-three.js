@@ -56,6 +56,8 @@ export interface Presence {
   cars?: readonly { x: number; z: number; heading: number; speed: number }[];
   /** Ropa y vehículo: por ellos lo juzgan y lo reconocen. */
   look?: PlayerLook;
+  /** Yendo deprisa, punto por delante al que va a llegar: ahí tiene que haber gente. */
+  ahead?: Vec2;
 }
 
 export interface Incident {
@@ -336,6 +338,8 @@ const DREAD_M = 22;
 const MAX_BALKS = 5;
 /** Con más miedo que este, al volver a verlo se echa a correr; con menos, se aparta. */
 const DREAD_S = 45;
+/** Lo que pasa ingresado quien se lleva la ambulancia, antes de que se le vuelva a ver. */
+const HEAL_S = 420;
 /** Lo que corre antes de sentirse a salvo de quien le asustó. */
 const SAFE_M = 17;
 const CALL_S = 4.5;
@@ -416,6 +420,8 @@ export class Crowd {
   /** Lo que recuerdan del jugador los vecinos que ahora no están en la calle, y los que ya no volverán. */
   private readonly memories = new Map<number, Memory>();
   private readonly gone = new Set<number>();
+  /** Ingresados en el hospital, y hasta qué segundo de la partida. */
+  private readonly healing = new Map<number, number>();
   /** Lo último que ha pasado en el barrio: corre de boca en boca. */
   private news: { text: string; age: number }[] = [];
   /** Frases recientes: no se repiten seguidas. */
@@ -536,15 +542,18 @@ export class Crowd {
    * Mantiene `count` vecinos alrededor del jugador. Los que quedan lejos dejan su
    * sitio a otros más cercanos, así que el coste no crece con el tamaño del mapa.
    */
-  populate(count: number, p: Presence, dt = POPULATE_S): void {
+  populate(count: number, here: Presence, dt = POPULATE_S): void {
     this.census -= dt;
     if (this.census > 0) return;
     this.census = POPULATE_S;
+    // Alrededor de donde va a estar, no de donde está: yendo deprisa, la gente saldría ya a su espalda.
+    const p = here.ahead ? { ...here, ...here.ahead } : here;
+    const left = (a: Vec2): boolean => gap(a, p) > KEEP_M && gap(a, here) > KEEP_M;
     // Recién llegado de golpe, la calle ya tiene gente; andando, van apareciendo sin que se les vea.
     if (!this.lastCount || gap(this.lastCount, p) > JUMP_M) this.arriving = true;
     const opening = !this.lastCount;
     this.lastCount = { x: p.x, z: p.z };
-    this.clearFar(p);
+    this.clearFar(p, here);
     // La gente de los rincones ocupa el sitio de otros vecinos: el gasto es el mismo.
     count = Math.max(24, count - this.corners.crew);
     // Mientras se estudia el sitio nuevo no viene nadie: saldrían todos por la única esquina conocida.
@@ -581,12 +590,12 @@ export class Crowd {
     for (const a of residents) {
       const m = this.mind(a);
       if (a.car || this.heist?.thief === m) continue;
-      if (spare > 0 && a.alive && !m.mustCall && (a.away || gap(a, p) > KEEP_M)) {
+      if (spare > 0 && a.alive && !m.mustCall && (a.away || left(a))) {
         this.erase(m);
         spare -= 1;
         continue;
       }
-      if (!a.alive || m.mustCall || gap(a, p) < KEEP_M) continue;
+      if (!a.alive || m.mustCall || !left(a)) continue;
       const at = this.entry(p, false);
       if (!at) {
         if (gap(a, p) > VANISH_M) this.erase(m);
@@ -610,9 +619,9 @@ export class Crowd {
   }
 
   /** Nadie sigue con su vida donde no está el jugador: se recuerda lo vivido y se borra el resto. */
-  private clearFar(p: Presence): void {
+  private clearFar(p: Presence, here: Presence): void {
     for (const a of [...this.npcs.agents]) {
-      if (!a.resident || a.seat || Math.abs(a.x - p.x) + Math.abs(a.z - p.z) < VANISH_M || gap(a, p) < VANISH_M) continue;
+      if (!a.resident || a.seat || a.tended || Math.abs(a.x - p.x) + Math.abs(a.z - p.z) < VANISH_M || gap(a, p) < VANISH_M || gap(a, here) < VANISH_M) continue;
       const m = this.mind(a);
       // El ladrón y quien va a avisar a la policía acaban antes lo suyo.
       if (this.heist?.thief === m || m.mustCall) continue;
@@ -644,7 +653,7 @@ export class Crowd {
     for (const m of crew) {
       const a = m.self;
       const far = gap(a, p);
-      if (m.mustCall || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
+      if (m.mustCall || a.tended || !(far > KEEP_M || (far > 28 && !(m.person.service === 'propio' ? this.corners.onDuty(m) : onShift(m.person.service!, p.hour))) || !a.alive && far > 28)) continue;
       this.erase(m);
       crew.splice(crew.indexOf(m), 1);
       break;
@@ -747,7 +756,7 @@ export class Crowd {
     let least = Infinity;
     for (let i = 0; i < 36; i += 1) {
       const who = TOWN.first + Math.floor(this.rnd() * TOWN.size);
-      if (here.has(who) || this.gone.has(who)) continue;
+      if (here.has(who) || this.gone.has(who) || (this.healing.get(who) ?? 0) > this.clock) continue;
       const person = personOf(who);
       let score = isOut(who, p?.hour ?? this.hour) ? 0 : 3;
       if (p && this.town) {
@@ -3233,11 +3242,11 @@ export class Crowd {
     this.start(m, 'call', CALL_S);
   }
 
-  /** Lo han reanimado: es el mismo, dolorido y aturdido. */
-  revived(a: NpcAgent): void {
+  /** Ingresa en el hospital. Sigue vivo y sabe quién se lo hizo, pero tardará en salir. */
+  admitted(a: NpcAgent): void {
     const m = this.minds.get(a);
     if (!m) return;
-    Object.assign(m, { health: a.health, mustAid: null, mustCall: false, dazed: true, lastX: a.x, lastZ: a.z });
+    Object.assign(m, { health: 65, mustAid: null, mustCall: false, dazed: true, lastX: a.x, lastZ: a.z });
     m.emotion.stress = 0.5;
     // Si no fue un accidente, sabe muy bien quién se lo hizo.
     if (!a.accident) {
@@ -3245,6 +3254,11 @@ export class Crowd {
       this.memorise(m, 'assault', a, 'suffered', 1);
     }
     a.accident = false;
+    if (a.who !== undefined) this.healing.set(a.who, this.clock + HEAL_S);
+    // Vive: cuando le den el alta se acordará de todo.
+    a.alive = true;
+    this.remember(m);
+    a.active = false;
   }
 
   private call(m: Mind, p: Presence, dist: number): void {

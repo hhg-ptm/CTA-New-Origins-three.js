@@ -1,4 +1,5 @@
 import { FLOOR_M } from '../../config';
+import { WARDS, withLanes } from './caceres-hospitales';
 import type { FenceDef } from '../fences';
 import type { FixtureDef } from '../fixtures';
 import { planOf } from '../shops';
@@ -402,9 +403,11 @@ export const CACERES: ZoneDef = {
   settled: data.settled,
   spawn,
   car: { ...data.parking.reduce((a, b) => (Math.hypot(b.x - spawn.x, b.z - spawn.z) < Math.hypot(a.x - spawn.x, a.z - spawn.z) ? b : a)) },
-  roads: data.roads,
+  roads: withLanes(data.roads),
+  wards: WARDS,
   traffic: 24,
-  parking: data.parking,
+  // Las plazas de las ambulancias no las ocupa nadie más.
+  parking: data.parking.filter((b) => !WARDS.some((w) => w.bays.some((o) => Math.hypot(o.x - b.x, o.z - b.z) < 4))),
   owners: 40,
   terrain,
   steps: compania.steps,
