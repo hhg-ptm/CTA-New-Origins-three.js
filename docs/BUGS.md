@@ -7,6 +7,16 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Puertas, robo y vista al volante, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Al robar un coche aparcado se entraba sin que se abriera la puerta: esos coches no movían sus piezas estando parados | Se actualizan como los demás, y además hay que forzarlos | jugando |
+| En primera persona el volante tapaba la calle | Los ojos suben por encima del aro y se adelantan, sin tocar el techo | jugando, 25 modelos |
+| La carga de la furgoneta se abría sin tocar los portones | El personaje va, los abre, y los cierra al terminar | jugando |
+| La puerta giraba a velocidad fija y la mano no llegaba al tirador | Hoja con inercia y mano que la sigue | prueba |
+| Con coches pegados a los lados se entraba por detrás, a través de la chapa | Se pasa de lado o se avisa de que no hay sitio | código |
+
 ## Mapa con partes en negro, 28 de diciembre
 
 El mapa solo tenía datos de los barrios: entre ellos y alrededor no había nada, y se veía negro. Ahora todo el rectángulo es terreno real que se

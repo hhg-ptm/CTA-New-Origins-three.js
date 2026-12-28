@@ -192,6 +192,23 @@ export class CarWear {
     return false;
   }
 
+  /** ¿Falta ya la luna de una puerta delantera? */
+  paneless(right: boolean): boolean {
+    return !(this.doorPane(right)?.mesh.visible ?? false);
+  }
+
+  /** Golpe a la luna de una puerta: primero la astilla y al segundo se cae. */
+  knock(right: boolean, at: THREE.Vector3): boolean {
+    const pane = this.doorPane(right);
+    if (!pane) return false;
+    if (pane.count > 0) pane.count = CRACKS;
+    return this.smash(pane.mesh, at);
+  }
+
+  private doorPane(right: boolean): Pane | undefined {
+    return [...this.panes.values()].find((p) => p.mesh.name === `GlassDoor${right ? 'R' : 'L'}`);
+  }
+
   /** Hunde la chapa alrededor de un punto (ejes del coche) hacia `way` en Z. */
   dent(x: number, y: number, z: number, way: number, force: number): string[] {
     const radius = 0.55 + force * 0.35;

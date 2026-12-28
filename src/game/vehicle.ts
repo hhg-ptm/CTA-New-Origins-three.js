@@ -113,6 +113,15 @@ const TYRES = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR', 'WheelF', 'WheelR'] a
 /** Metros que baja la llanta con la rueda pinchada. */
 const FLAT_M = 0.055;
 
+/** Del cubo del volante a su canto de arriba, lo que hay que mirar por encima y lo que ocupa la cabeza bajo el techo. */
+const RIM_M = 0.165;
+const EYES_OVER_M = 0.135;
+const HEAD_M = 0.15;
+/** Se adelanta un poco, y más en un coche bajo: cuanto más cerca del parabrisas, menos pantalla se lleva el techo. */
+const EYES_AHEAD_M = 0.1;
+/** Lo que se arrima quien baja si no hay sitio para abrir del todo. */
+const TIGHT = 0.77;
+
 /** Coche conducible, con controles arcade. */
 export class Vehicle {
   readonly root = new THREE.Group();
@@ -157,6 +166,8 @@ export class Vehicle {
   private readonly hull: readonly THREE.Box3[];
   /** Intermitentes de los dos lados: avisa de que maniobra. */
   hazard = false;
+  /** Segundos que le quedan a la alarma: mientras tanto destellan los intermitentes. */
+  alarm = 0;
   private blink = 0;
   /** Luces de emergencia: apagadas, solo destellos o en persecución. */
   beacons = false;
@@ -273,6 +284,52 @@ export class Vehicle {
   openDoor(right: boolean, seconds: number): void {
     this.doors?.swing(right, seconds);
   }
+
+  /** ¿Lleva puertas que se abren con la mano? */
+  get doored(): boolean {
+    return this.doors !== null;
+  }
+
+  /** Dónde está el tirador de una puerta, o su asa de dentro. */
+  handleAt(right: boolean, inner: boolean, out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateWorldMatrix(true, true);
+    return this.doors?.grip(right, inner, out) ?? out.set(this.x, this.y + 0.8, this.z);
+  }
+
+  backGrip(right: boolean, out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateWorldMatrix(true, true);
+    return this.doors?.backGrip(right, out) ?? out.set(this.x, this.y + 0.8, this.z);
+  }
+
+  /** Un punto junto a una puerta: hacia fuera desde el eje, sobre su cintura y hacia delante. */
+  besideDoor(right: boolean, [away, up, ahead]: readonly [number, number, number], out: THREE.Vector3): THREE.Vector3 {
+    this.root.updateWorldMatrix(true, true);
+    return this.body.localToWorld(out.set(right ? -away : away, this.model.lift + (this.model.doorEdge?.[0] ?? 0.905) + up, ahead));
+  }
+
+  /** Suelta los portones: se cierran ya. */
+  shutBack(): void {
+    this.doors?.shutBack();
+  }
+
+  /** Lo que acaba de dar un portazo, una sola vez. */
+  slam(): 'left' | 'right' | 'back' | null {
+    const what = this.doors?.slammed ?? null;
+    if (this.doors) this.doors.slammed = null;
+    return what;
+  }
+
+  /** Sube los ojos de quien conduce lo justo para ver la calle por encima del volante, sin tocar el techo. */
+  overWheel(eyes: THREE.Vector3): THREE.Vector3 {
+    if (this.model.bike || !this.steering) return eyes;
+    const wanted = this.steering.position.y + RIM_M + EYES_OVER_M;
+    const at = this.body.worldToLocal(this.over.copy(eyes));
+    at.y = Math.max(at.y, Math.min(wanted, this.model.cabin.top - HEAD_M));
+    at.z += EYES_AHEAD_M + clamp((1.42 - this.model.cabin.top) * 0.6, 0, 0.08);
+    return eyes.copy(this.body.localToWorld(at));
+  }
+
+  private readonly over = new THREE.Vector3();
 
   /** Abre los portones de la caja durante esos segundos. */
   openBack(seconds: number): void {
@@ -449,7 +506,7 @@ export class Vehicle {
 
   /** Como nuevo y en su sitio. */
   renew(at: { x: number; z: number; heading: number }): void {
-    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, beacons: false, boarding: false });
+    Object.assign(this, { x: at.x, z: at.z, heading: at.heading, speed: 0, steerAngle: 0, health: 100, fuse: -1, wrecked: false, occupied: false, hazard: false, alarm: 0, beacons: false, boarding: false });
     this.doors?.shut();
     this.flat.fill(false);
   }
@@ -606,7 +663,10 @@ export class Vehicle {
     const [backX, backZ] = [-Math.sin(this.heading) * back, -Math.cos(this.heading) * back];
     const candidates = [
       { x: this.x + sideX + backX, z: this.z + sideZ + backZ },
+      // Entre dos coches aparcados se pasa de lado.
+      { x: this.x + sideX * TIGHT + backX, z: this.z + sideZ * TIGHT + backZ },
       { x: this.x - sideX + backX, z: this.z - sideZ + backZ },
+      { x: this.x - sideX * TIGHT + backX, z: this.z - sideZ * TIGHT + backZ },
       { x: this.x - Math.sin(this.heading) * 2.7, z: this.z - Math.cos(this.heading) * 2.7 },
       { x: this.x + Math.sin(this.heading) * 2.7, z: this.z + Math.cos(this.heading) * 2.7 },
     ];
@@ -732,14 +792,21 @@ export class Vehicle {
     });
     if (this.steering) this.steering.rotation.y = -this.steerAngle * 5;
     if (this.indicator && !this.wrecked) {
-      this.blink = this.hazard ? (this.blink + dt) % 0.8 : 0;
-      const lit = this.hazard && this.blink < 0.42;
+      const flash = this.hazard || this.alarm > 0;
+      this.blink = flash ? (this.blink + dt) % 0.8 : 0;
+      const lit = flash && this.blink < 0.42;
       this.indicator.emissive.setHex(lit ? 0xff8a1c : 0x000000);
       this.indicator.emissiveIntensity = lit ? 2.4 : 0;
       this.lite?.flash(lit ? 1 : 0);
     }
     this.flashBeacons(dt);
     this.doors?.update(dt);
+    // El portazo balancea el coche.
+    const slam = this.doors?.slammed;
+    if (slam) {
+      if (slam === 'back') this.leanPitch -= 0.012;
+      else this.leanRoll += slam === 'left' ? 0.014 : -0.014;
+    }
     this.slump(dt);
     const t = 1 - Math.exp(-7 * dt);
     this.leanPitch += (clamp(-accel * 0.006, -0.045, 0.045) - this.leanPitch) * t;

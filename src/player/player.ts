@@ -75,6 +75,7 @@ export const MAX_STEP = 0.45;
  */
 const SPIN = new THREE.Quaternion();
 const UPWARD = new THREE.Vector3(0, 1, 0);
+const SIDEWAYS = new THREE.Vector3(1, 0, 0);
 /** Segundos quieto antes del primer gesto, y los que puede hacer. */
 const FIRST_FIDGET_S = 5;
 const FIDGETS: readonly Gesture[] = ['stretch', 'comb', 'yawn', 'neck', 'tug', 'cuff', 'chin', 'watch', 'hips'];
@@ -876,12 +877,51 @@ export class Player {
     this.root.position.copy(this.position);
     this.root.rotation.set(0, this.yaw, 0);
     this.weaponHolder.visible = false;
+    this.holdTool(null);
     this.showHands(haul && part > 0.2 && part < 0.8 ? 2 : 0);
     this.rideBones(haul ? haulPose(part, haul) : handlePose(part));
   }
 
+  /** Manos a la obra en una puerta o un portón: plantado en `stand`, de cara al coche, y cada mano en su punto del mundo. */
+  workDoor(stand: THREE.Vector3, dx: number, dz: number, pose: ReturnType<typeof boardPose>, grips: Partial<Record<'Left' | 'Right', THREE.Vector3>>, weight: number, dt: number, tool = false): void {
+    this.model?.scale.setScalar(1);
+    const turn = Math.atan2(-dx, -dz) - this.yaw;
+    this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
+    this.root.position.copy(stand);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.weaponHolder.visible = false;
+    this.showHands(weight > 0.5 ? 2 : 0);
+    this.rideBones(pose);
+    this.root.updateWorldMatrix(true, true);
+    for (const side of ['Left', 'Right'] as const) if (grips[side]) this.hold.touch(side, grips[side]!, weight);
+    this.holdTool(tool ? (grips.Left ? 'Left' : 'Right') : null);
+  }
+
+  private tool: THREE.Group | null = null;
+  /** Una palanqueta corta en el puño, para la luna. */
+  private holdTool(side: 'Left' | 'Right' | null): void {
+    const palm = side && this.hold.palm(side);
+    if (!palm) {
+      this.tool?.removeFromParent();
+      return;
+    }
+    if (!this.tool) {
+      this.tool = new THREE.Group();
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x2c2f33, roughness: 0.45, metalness: 0.8 }));
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.013, 0.07, 6), bar.material);
+      tip.position.set(0, 0.135, 0.024);
+      tip.rotation.x = 1.1;
+      for (const part of [bar, tip]) part.castShadow = true;
+      this.tool.add(bar, tip);
+    }
+    if (this.tool.parent !== palm.bone) palm.bone.add(this.tool);
+    this.tool.position.copy(palm.at);
+    // Cruzada en el puño, con la punta hacia delante.
+    this.tool.quaternion.setFromAxisAngle(SIDEWAYS, -1.15);
+  }
+
   /** Entre la calle (`p` 0, en `at`, mirando a `dx, dz`) y el asiento (`p` 1). */
-  climb(mount: Mount, at: THREE.Vector3, dx: number, dz: number, p: number): void {
+  climb(mount: Mount, at: THREE.Vector3, dx: number, dz: number, p: number, pull?: THREE.Vector3): void {
     const { root: car, seat } = mount;
     const bike = mount.model.bike !== undefined;
     this.shoulder(bike || p < 0.3);
@@ -902,6 +942,13 @@ export class Player {
     this.showHands(p > 0.6 && p <= 1 ? 2 : 0);
     const left = (at.x - car.position.x) * Math.cos(car.rotation.y) - (at.z - car.position.z) * Math.sin(car.rotation.y) >= 0;
     this.rideBones(mount.ridePose(p, 0, 0, left ? 1 : -1));
+    this.holdTool(null);
+    // Ya sentado, tira del asa hasta que la puerta da el portazo.
+    const drag = Math.min(1, Math.max(0, (p - 0.66) / 0.1)) * Math.min(1, Math.max(0, (0.97 - p) / 0.09));
+    if (pull && drag > 0) {
+      this.root.updateWorldMatrix(true, true);
+      this.hold.touch(left ? 'Left' : 'Right', pull, drag * drag * (3 - 2 * drag));
+    }
   }
 
   /** De viaje en autobús: sentado o andando por el pasillo. `at` va en ejes de `car`. */

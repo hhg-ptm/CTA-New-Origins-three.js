@@ -427,6 +427,13 @@ ortográfica) ya no existe.
 - Revelado de color sin pase extra (`src/render/grade.ts`) y cielo azul con nubes de
   bloques (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
 - El conductor va sentado dentro del coche.
+- Un coche ajeno aparcado está cerrado: se rompe la luna con dos golpes, se mete la mano y se quita el pestillo (etapa `break` del viaje,
+  `breakWork` en `src/core/ride.ts`). Parte de los modelos lleva alarma (`NO_ALARM` y `SURE_ALARM` en `src/main.ts`; el resto, algo más de la
+  mitad): suena y destella 60 s, también en marcha. **Sin comprobar de oído:** el sonido de la alarma.
+- Las puertas tienen inercia (`swung` en `src/render/carDoor.ts`): rebotan en el tope y se cierran de un portazo, que suena cuando de verdad
+  cierra. La mano sigue al tirador (`Hold.touch`). Entre dos coches juntos se sale de lado; sin sitio para la puerta no se puede subir.
+- Los portones de las furgonetas se abren a mano antes de guardar, subirse detrás o meter a alguien, y se cierran al acabar. Hace falta
+  sitio libre detrás. Al volante, los ojos van por encima del aro (`Vehicle.overWheel`). Capturas en `docs/evidence/puertas-y-robo/`.
 - Con `F` el personaje anda hasta la puerta, la abre, sube y cierra; al bajar, al revés. Moverse mientras va
   hacia la puerta lo cancela. Las puertas delanteras se recortan del modelo por shader
   (`src/render/carDoor.ts`), también en coches abollados. Los vecinos y la policía suben y bajan igual.
