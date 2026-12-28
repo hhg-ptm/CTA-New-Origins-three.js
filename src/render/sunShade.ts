@@ -48,7 +48,8 @@ function skipDarkLamps(): void {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const lamp = /(getPointLightInfo\([^;]*;[\s\S]*?)(RE_Direct\([^;]*\);)/;
   if (!lamp.test(chunk)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
-  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(lamp, (_all, info: string, direct: string) => `${info}if ( directLight.visible ) { ${direct} }`);
+  // Apagada o fuera de su alcance, ni siquiera se mide la distancia con raíces y potencias.
+  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(lamp, (_all, info: string, direct: string) => `if ( pointLight.color.r > 0.0 && dot( pointLight.position - geometryPosition, pointLight.position - geometryPosition ) < pointLight.distance * pointLight.distance ) { ${info}if ( directLight.visible ) { ${direct} } }`);
 }
 
 /**

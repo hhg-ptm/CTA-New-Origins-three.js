@@ -365,10 +365,19 @@ Los coches invisibles no se llegaron a repetir antes del arreglo: las dos causas
 | El agua no hacía nada | se atravesaba como el aire | frena, salpica, suena y abre ondas |
 | Crecían matas dentro del cauce | — | solo en la orilla |
 
+## Distancia de dibujo, 29 de diciembre
+
+| Límite | Antes | Ahora |
+|---|---|---|
+| Distancia a la que se ve la ciudad | unos 820 m | 3,2 km, la ciudad entera |
+| Trozos con fachadas completas, a ras de suelo | 7 × 7 | 13 × 13 |
+| Árboles de bola a partir de unos 110 m | sí | a partir de unos 200 m |
+
 ## Abiertos
 
 | Fallo o límite | Importancia |
 |---|---|
+| El juego ocupa unos 2,7 GB de memoria, y no se sabe en qué se va la mayor parte | Media |
 | No se guarda la partida | Media |
 | Algunos peatones cruzan por fuera del paso (del 0 al 6 % según el sitio) | Baja |
 

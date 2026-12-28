@@ -5,6 +5,8 @@ import * as THREE from 'three';
  * que derivan con el viento y un halo cálido hacia el sol. Sustituye al bloque
  * de niebla de Three.js, así que vale para todos los materiales con `fog`.
  */
+/** Donde el aire se cierra del todo: más allá no hace falta dibujar nada. */
+export const MIST_END_M = 3200;
 /** Coches cuyos faros alumbran a la vez lo que tienen delante. */
 export const BEAMS = 6;
 
@@ -106,7 +108,7 @@ float mistLength = length(mistRay);
 float mistRise = max(0.0, vMistWorld.y - uMistFocus.y);
 // Limpio en la calle y cada vez más espeso al fondo, hasta cerrar donde acaba lo que se dibuja.
 float mistFar = max(0.0, mistLength - uMistFocus.w - 6.0);
-float mistAir = 1.0 - exp(-pow(uMistAir.x * mistFar, 1.35) * (0.7 + 0.3 * exp(-mistRise * 0.05))) * (1.0 - smoothstep(620.0, 860.0, mistFar));
+float mistAir = 1.0 - exp(-pow(uMistAir.x * mistFar, 1.35) * (0.7 + 0.3 * exp(-mistRise * 0.05))) * (1.0 - smoothstep(${(MIST_END_M * 0.72).toFixed(1)}, ${MIST_END_M.toFixed(1)}, mistFar));
 vec2 mistAt = vMistWorld.xz * 0.055 + vec2(uMistAir.z * 0.035, uMistAir.z * 0.021);
 float mistBank = mistNoise(mistAt) * 0.6 + mistNoise(mistAt * 2.7 - uMistAir.z * 0.02) * 0.4;
 float mistAway = smoothstep(5.0, 26.0, distance(vMistWorld.xz, uMistFocus.xz));

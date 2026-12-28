@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Vec2 } from '../core/geom';
-import { mist, mistUniforms } from '../render/mist';
+import { mist, MIST_END_M, mistUniforms } from '../render/mist';
 import type { TreeDef, TreeKind } from './zone';
 
 /** Hasta dónde se ven los árboles y de qué lado es la cuadrícula en la que se buscan. */
-const TREES_M = 760;
+const TREES_M = 560;
 /** Desde aquí basta con una copa de veinte caras. */
 const PLAIN_M = 280;
 const CELL = 64;
 /** Lo que hay que moverse para volver a mirar cuáles tocan. */
 const STEP_M = 20;
 const MOST = 5000;
+/** Más allá van quietos, por cuadros de este lado y uno de cada dos, algo mayor. */
+const GROVE_M = 1024;
+const THIN = 2;
 
 /** Copa de cada especie en metros: alto de su centro, radio, medio alto y color. */
 const CROWNS: Record<TreeKind, readonly [y: number, r: number, h: number, color: number]> = {
@@ -54,6 +57,10 @@ export class Distance {
   private readonly trees: readonly [THREE.InstancedMesh, THREE.InstancedMesh];
   private readonly glow: THREE.Points;
   private at: Vec2 = { x: Infinity, z: Infinity };
+  /** Desde dónde empiezan los del fondo. */
+  private readonly edge = { value: TREES_M };
+  private readonly making: Generator<void, void, void>;
+  private grown = false;
 
   constructor(trees: readonly TreeDef[], lamps: readonly { x: number; y: number; z: number }[], private readonly ground: (x: number, z: number) => number, halo: THREE.Texture) {
     this.root.name = 'distance';
@@ -71,6 +78,8 @@ export class Distance {
       mesh.frustumCulled = false;
     }
 
+    this.making = this.groves(trees);
+
     const points = new THREE.BufferGeometry();
     points.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(({ x, y, z }) => [x, y, z]), 3));
     // Las de cerca ya llevan su halo.
@@ -81,9 +90,9 @@ export class Distance {
 void main() {
   vec4 at = viewMatrix * vec4(position, 1.0);
   float off = distance(position.xz, uMistFocus.xz);
-  vFar = smoothstep(82.0, 92.0, off) * (1.0 - smoothstep(520.0, 780.0, off));
+  vFar = smoothstep(82.0, 92.0, off) * (1.0 - smoothstep(${(MIST_END_M * 0.5).toFixed(1)}, ${(MIST_END_M * 0.9).toFixed(1)}, off));
   gl_Position = projectionMatrix * at;
-  gl_PointSize = vFar > 0.0 ? clamp(uHigh * 4.2 / max(1.0, -at.z), 5.0, 64.0) : 0.0;
+  gl_PointSize = vFar > 0.0 ? clamp(uHigh * 4.2 / max(1.0, -at.z), 5.0 - 2.5 * smoothstep(500.0, 1500.0, off), 64.0) : 0.0;
   if (vFar <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`,
       fragmentShader: `uniform sampler2D uMap; uniform float uForce; varying float vFar;
@@ -97,6 +106,53 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
 
   private key(i: number, j: number): number {
     return (j + 2048) * 4096 + i + 2048;
+  }
+
+  /** Planta los del fondo, cuadro a cuadro. */
+  private *groves(trees: readonly TreeDef[]): Generator<void, void, void> {
+    const plots = new Map<number, TreeDef[]>();
+    trees.forEach((t, n) => {
+      if (n % THIN) return;
+      const key = this.key(Math.floor(t.x / GROVE_M), Math.floor(t.z / GROVE_M));
+      const list = plots.get(key);
+      if (list) list.push(t);
+      else plots.set(key, [t]);
+    });
+    yield;
+    const crown = new THREE.OctahedronGeometry(1);
+    crown.deleteAttribute('uv');
+    const leaves = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
+    leaves.customProgramCacheKey = () => 'arboleda';
+    leaves.onBeforeCompile = (shader) => {
+      mist(shader);
+      shader.uniforms.uEdge = this.edge;
+      // Los que ya salen de cerca, aquí se encogen hasta desaparecer.
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uEdge;\nuniform vec4 uMistFocus;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nif (distance(instanceMatrix[3].xz, uMistFocus.xz) < uEdge) transformed *= 0.0;');
+    };
+    const [m, tone] = [new THREE.Matrix4(), new THREE.Color()];
+    for (const list of plots.values()) {
+      const mesh = new THREE.InstancedMesh(crown, leaves, list.length);
+      for (let n = 0; n < list.length; n += 1) {
+        const t = list[n]!;
+        const [y, r, h, color] = CROWNS[t.kind];
+        const s = t.size * 1.25;
+        m.makeScale(r * s, h * s, r * s).setPosition(t.x, this.ground(t.x, t.z) + y * t.size, t.z);
+        mesh.setMatrixAt(n, m);
+        mesh.setColorAt(n, tone.set(color).multiplyScalar(0.78 + ((t.id * 37) % 30) / 100));
+        if (n % 200 === 199) yield;
+      }
+      mesh.computeBoundingSphere();
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      yield;
+    }
+  }
+
+  /** Sigue plantando el fondo hasta la hora dicha. */
+  grow(until: number): void {
+    while (!this.grown && performance.now() < until) this.grown = this.making.next().done === true;
   }
 
   /** De noche, la fuerza de las farolas; `high`, los píxeles que mide de alto un metro a un metro. */
@@ -114,13 +170,14 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
     const [i, j, n] = [Math.floor(x / CELL), Math.floor(z / CELL), Math.ceil(TREES_M / CELL)];
     const [m, tone] = [new THREE.Matrix4(), new THREE.Color()];
     let count = 0;
+    let edge = TREES_M;
     for (const mesh of this.trees) mesh.count = 0;
     // Del centro hacia fuera: si no cupieran todos, faltarían los más lejanos.
     for (let ring = 0; ring <= n; ring += 1) for (let b = -ring; b <= ring; b += 1) for (let a = -ring; a <= ring; a += Math.abs(b) === ring ? 1 : Math.max(1, ring * 2)) {
       for (const t of this.cells.get(this.key(i + a, j + b)) ?? []) {
-        if (count >= MOST) break;
         const off = Math.hypot(t.x - x, t.z - z);
-        if (off > TREES_M || detailed(t.x, t.z)) continue;
+        if (count >= MOST) edge = Math.min(edge, off);
+        if (off > edge || detailed(t.x, t.z)) continue;
         const mesh = this.trees[off > PLAIN_M ? 1 : 0];
         const [y, r, h, color] = CROWNS[t.kind];
         const s = t.size;
@@ -134,6 +191,7 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
         count += 1;
       }
     }
+    this.edge.value = edge;
     for (const mesh of this.trees) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;

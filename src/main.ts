@@ -47,7 +47,7 @@ import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { Distance } from './world/distance';
 import { FarTraffic } from './game/farCars';
-import { FAR_RADIUS, World } from './world/world';
+import { MIDDLE_RADIUS, World } from './world/world';
 import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
@@ -470,7 +470,7 @@ function applyDaylight(): void {
   const pale = 0.42 * (1 - cycle.night) + 0.03;
   SKY.lerp(OVERCAST.setRGB(pale * 0.95, pale, pale * 1.08), cloud * 0.85);
   const dawn = Math.max(0, 1 - Math.abs(cycle.hour - 7.5) / 3.5);
-  mistUniforms.uMistAir.value.x = 0.0026 + dawn * 0.0024 + cycle.night * 0.0006 + weather.rain * 0.0032;
+  mistUniforms.uMistAir.value.x = 0.0008 + dawn * 0.0024 + cycle.night * 0.0004 + weather.rain * 0.0032;
   mistUniforms.uMistAir.value.y = 0.08 + dawn * 0.2 + cycle.night * 0.06 + weather.wet * 0.05;
   mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
   GLOW.copy(cycle.sunColor).lerp(SKY, Math.min(1, 0.35 + cycle.night * 0.6 + cloud * 0.65)).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
@@ -5305,6 +5305,8 @@ let frameStart = 0;
 let drawing = 0;
 /** Lo que puede gastar ahora un trabajo aplazable: mucho si el fotograma va sobrado, `least` si va justo. */
 const spare = (most: number, least = 0.5): number => Math.max(least, Math.min(most, FRAME_WORK - drawing - (performance.now() - frameStart)));
+/** Punto alrededor del que se está montando la ciudad. */
+const onwardAt = new THREE.Vector2();
 /** Último sitio en el que se estaba de pie y sin estorbos, y segundos empujando sin poder salir de donde se está. */
 const firm = { ...SPAWN };
 let wedged = 0;
@@ -5566,8 +5568,10 @@ function step(dt: number, now: number): void {
   const px = player.position.x;
   const pz = player.position.z;
   if (dt > 0) lookOnward(dt);
-  world.detail = is3d() && world.zone.urban ? FAR_RADIUS : 2;
-  distance.update(px, pz, world.updateChunks(px + onward.x * 0.7, pz + onward.z * 0.7), (x, z) => world.detailed(x, z));
+  world.view = is3d() && world.zone.urban ? MIDDLE_RADIUS : 2;
+  world.updateChunks(px + onward.x * 0.7, pz + onward.z * 0.7);
+  distance.update(px, pz, world.regrouped, (x, z) => world.detailed(x, z));
+  world.regrouped = false;
   distance.shine(cycle.night, (finish.height / 2) * activeCamera().projectionMatrix.elements[5]!);
   for (const at of world.fresh.splice(0)) paths.forget(...at);
   // Tumbado, se va montando el sitio donde se va a levantar.
@@ -5575,8 +5579,10 @@ function step(dt: number, now: number): void {
   else if (!journey) {
     // Conduciendo se prepara lo que va a estar delante dentro de un par de segundos.
     const ahead = vehicle.occupied ? vehicle.speed * 2.2 : 0;
-    world.prefetch(px + Math.sin(vehicle.heading) * ahead, pz + Math.cos(vehicle.heading) * ahead, spare(vehicle.occupied || carrier() ? 5 : 3, 1));
+    onwardAt.set(px + Math.sin(vehicle.heading) * ahead, pz + Math.cos(vehicle.heading) * ahead);
+    world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || carrier() ? 5 : 3, 1));
   }
+  distance.grow(performance.now() + spare(1, 0.3));
   paths.work(spare(1.5));
   moveLamps(px, pz);
   paths.obstacles = fleet.filter(carStopped);
@@ -6325,7 +6331,10 @@ async function start(): Promise<void> {
   frameStart = performance.now();
   step(1 / 60, performance.now());
   // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
-  await Promise.race([renderer.compileAsync(scene, activeCamera()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
+  const lit = Promise.race([renderer.compileAsync(scene, activeCamera()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
+  // Mientras la gráfica compila, el procesador está libre: se deja montada la ciudad hasta el horizonte.
+  while (!world.survey(player.position.x, player.position.z, 40)) await breathe();
+  await lit;
   loading.show('Listo', 1);
   await breathe();
   draw();
