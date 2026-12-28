@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { wristAt } from './gripHands';
+import { heelOf, type GripShape, type WristPath } from './gripHands';
 import { SCALE, type WeaponHold } from './weaponView';
 
 /**
@@ -173,6 +173,10 @@ export interface HoldFrame {
   move: number;
 }
 
+const newWrist = (): WristPath => ({ heel: new THREE.Vector3(), out: new THREE.Vector3(), wide: new THREE.Vector3(), wrist: new THREE.Vector3(), elbow: new THREE.Vector3() });
+/** Del talón de la mano a la muñeca. */
+const WRIST_M = 0.036;
+
 /** Estado y movimiento de los brazos con lo que lleven en la mano. */
 export class Hold {
   /** Torsión del pecho que pide la postura (radianes). */
@@ -216,6 +220,12 @@ export class Hold {
   modelled = false;
   /** Qué manos van ahora sobre el arma. */
   readonly gripped = { Left: false, Right: false };
+  /** Cómo se dobla cada muñeca entre esas manos y el brazo. */
+  readonly wrists: Record<Side, WristPath> = { Left: newWrist(), Right: newWrist() };
+  /** El brazo izquierdo llega de lado (1) o de atrás (0) al guardamanos. */
+  get across(): number {
+    return this.eyed ? 0 : 1 - Math.max(this.aim, this.tucked);
+  }
 
   attach(side: Side, arm: THREE.Object3D, elbow: THREE.Object3D, toHand: THREE.Vector3, toWrist: THREE.Vector3 | null = null): void {
     this.arms[side] = { arm, elbow, toElbow: elbow.position.clone(), toHand, toWrist, rest: arm.position.clone() };
@@ -358,11 +368,7 @@ export class Hold {
     this.gripped.Left = false;
     const facing = new THREE.Quaternion().copy(this.gun).multiply(this.q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2));
     if (this.gripped.Right) {
-      const [x, y, z] = wristAt(shape!, 'Right');
-      const off = new THREE.Vector3(x, y, z).multiplyScalar(SCALE).applyQuaternion(facing);
-      this.hand.copy(this.grip).add(off);
-      this.reach(root, right, this.hand, 1, 1, 0, right.toWrist!);
-      this.grip.copy(this.hand).sub(off);
+      this.grasp(root, right, 'Right', shape!, facing);
     } else this.reach(root, right, this.grip, 1, this.weight.Right, low.roll[0] * lowered);
     holder.position.copy(this.grip);
     holder.quaternion.copy(facing);
@@ -371,9 +377,7 @@ export class Hold {
     if (this.weight.Left <= 0 || !this.hold) return;
     if (shape && left.toWrist && this.weight.Left > 0.97 && (feedAt?.weight ?? 0) < 0.04) {
       this.gripped.Left = true;
-      this.hand.set(...wristAt(shape, 'Left')).multiplyScalar(SCALE);
-      this.hand.y += this.slip;
-      this.reach(root, left, this.hand.applyMatrix4(holder.matrix), -1, 1, 0, left.toWrist);
+      this.grasp(root, left, 'Left', shape, facing);
       return;
     }
     const support = this.hold.support ?? this.hold.feed;
@@ -382,6 +386,33 @@ export class Hold {
     this.hand.applyMatrix4(holder.matrix);
     if (feedAt) this.hand.lerp(feedAt.at, feedAt.weight);
     this.reach(root, left, this.hand, -1, this.weight.Left, low.roll[1] * lowered);
+  }
+
+  /**
+   * Lleva un brazo hasta el talón de la mano que agarra el arma. La muñeca reparte la vuelta: queda a medio
+   * camino entre seguir recta la mano y seguir recto el antebrazo.
+   */
+  private grasp(root: THREE.Object3D, arm: Arm, side: Side, shape: GripShape, facing: THREE.Quaternion): void {
+    const path = this.wrists[side];
+    const heel = heelOf(shape, side, side === 'Left' ? this.across : 0);
+    path.heel.set(...heel.at).multiplyScalar(SCALE);
+    if (side === 'Left') path.heel.y += this.slip;
+    path.out.set(...heel.out).normalize();
+    path.wide.set(...heel.wide).normalize();
+    const from = path.heel.clone().applyQuaternion(facing);
+    const out = path.out.clone().applyQuaternion(facing);
+    const way = out.clone();
+    for (let pass = 0; pass < 2; pass += 1) {
+      this.hand.copy(this.grip).add(from).addScaledVector(way, WRIST_M);
+      this.reach(root, arm, this.hand, side === 'Right' ? 1 : -1, 1, 0, arm.toWrist!);
+      root.worldToLocal(arm.elbow.getWorldPosition(path.elbow));
+      if (pass === 0) way.subVectors(path.elbow, this.grip).sub(from).normalize().add(out).normalize();
+    }
+    // Si el brazo no llega, el arma se queda con la mano derecha.
+    if (side === 'Right') this.grip.copy(this.hand).addScaledVector(way, -WRIST_M).sub(from);
+    this.q.copy(facing).invert();
+    path.wrist.copy(this.hand).sub(this.grip).applyQuaternion(this.q);
+    path.elbow.sub(this.grip).applyQuaternion(this.q);
   }
 
   /**

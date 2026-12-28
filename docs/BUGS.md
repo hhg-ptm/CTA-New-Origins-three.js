@@ -188,6 +188,7 @@ Todo corregido; capturas en `docs/evidence/reporte-28-dic/`.
 |---|---|---|
 | La mano atravesaba el subfusil | Las manos eran las de la figura, dobladas a ojo sobre un arma sin empuñadura de verdad | Manos y armas modeladas la una para la otra (`gripHands.ts`) |
 | Sin apuntar, el arma cruzada en la barriga y los codos hacia fuera | La postura bajada venía de antes de cambiar las manos | Cruzada y pegada al cuerpo, con los dos codos doblados (`READY` y `ELBOWS` en `hold.ts`); la pistola, junto al muslo |
+| Las manos no cogían bien el arma | La izquierda tenía la muñeca en el lado del meñique, y las dos acababan en un muñón recto que no seguía al brazo | Palma de una pieza, la izquierda cambia de forma según de dónde llegue el brazo, y una muñeca que se dobla hasta la manga (`gripHands.ts`); mismo color que el resto del cuerpo |
 | Al pausar con `ESC` no salía el cursor | La mira oculta el cursor y, con el juego parado, nadie la quitaba | Se quita al abrir cualquier pantalla; a ras de suelo ya no lo oculta. Al volver se recupera el ratón o se avisa de que hace falta un clic |
 | Coleta suelta en el aire tras la gorra | Se ata en la coronilla, que la gorra aplasta | Con gorra o sombrero se ata en la nuca (`lowerTail`) |
 | Balas cortas y dispersas | Alcances de 11 a 18 m y mucha dispersión | Pistola 70 m, subfusil 85, escopeta 35, y cerca de la mitad de dispersión o menos |
