@@ -1,4 +1,4 @@
-# Informe de fallos — 2026-12-27
+# Informe de fallos — 2026-12-28
 
 Revisión del código de juego e interfaz, más pruebas en el navegador (compra y venta de coches,
 persecuciones, detención, robo del patrulla, interiores y partidas largas aceleradas).
@@ -6,6 +6,20 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 **Cómo se ha comprobado cada uno:** *prueba* = hay una prueba automática que fallaba antes y ahora pasa;
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
+
+## Mapa con partes en negro, 28 de diciembre
+
+El mapa solo tenía datos de los barrios: entre ellos y alrededor no había nada, y se veía negro. Ahora todo el rectángulo es terreno real que se
+recorre y, fuera de él, el mapa pinta la comarca. Al llenarlo salieron estos fallos, ya corregidos en el generador:
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Escalones de hasta 6 m al entrar en los puentes nuevos: lo hondo se comía el estribo | Lo hondo acaba en el talud, el estribo entra bajo el tablero y ninguno pasa del 5 % de pendiente | prueba |
+| Encinas en mitad de los caminos | 756 troncos apartados a la orilla | jugando |
+| Una vivienda en mitad del campo a la que no se llegaba andando | En el campo no se abren viviendas | prueba |
+| El asfalto bajo un puente contaba como isleta | Se descarta lo que cae bajo un tablero | prueba |
+| Acera, bordillo y farolas de ciudad en la autovía y las carreteras | Cuneta de tierra; luz solo junto a casas y glorietas | jugando |
+| Losa de plaza alrededor de las casetas de la sierra | En el campo solo tienen explanada los edificios grandes | jugando |
 
 ## Lista del usuario, 27 de diciembre
 

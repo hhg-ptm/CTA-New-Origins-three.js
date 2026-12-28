@@ -1783,7 +1783,7 @@ const crowd: Crowd = new Crowd(npcs, paths, {
     notify(`Han avisado a la policía. Buscan ${hunt.wantedFor}.`, 3600);
   },
 });
-crowd.town = world.zone;
+crowd.town = { bounds: world.zone.bounds, ...(world.zone.settled ? { reach: world.zone.settled } : {}) };
 
 /** Rincones que ya ha encontrado el jugador, de una partida a otra. */
 function foundCorners(): string[] {

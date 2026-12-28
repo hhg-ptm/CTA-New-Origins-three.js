@@ -48,7 +48,7 @@ export function toWorld(v: MapView, px: number, py: number): Vec2 {
 }
 
 const SURFACE_INK: Record<SurfaceKind, string> = {
-  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.park, field: INK.park, asphalt: INK.road, setts: INK.road, pavers: INK.road,
+  paving: INK.ground, slabs: INK.walk, mosaic: INK.walk, cobble: INK.cobble, sand: INK.sand, soil: INK.trail, field: INK.park, asphalt: INK.road, setts: INK.road, pavers: INK.road,
 };
 
 const SHOP_MARK: Record<string, MarkKind> = { gunshop: 'gunshop', clothes: 'clothes', barber: 'barber', store: 'store', bar: 'bar' };
@@ -73,6 +73,8 @@ export class CityMap {
   /** Negocios con rótulo; salen al buscar y en la lista, sin llenar el plano de marcas. */
   readonly locals: readonly Place[];
   readonly bounds: ZoneDef['bounds'];
+  /** Hasta dónde hay plano dibujado: la zona y sus alrededores. */
+  readonly drawn: ZoneDef['bounds'];
   private readonly labels: Label[];
   private readonly squares: readonly (Vec2 & { name: string; r: number })[];
   private readonly tiles: MapTiles;
@@ -85,6 +87,8 @@ export class CityMap {
 
   constructor(private readonly zone: ZoneDef) {
     this.bounds = zone.bounds;
+    const around = zone.chart?.around;
+    this.drawn = around?.bounds ?? zone.bounds;
     this.locals = zone.blocks.flatMap((block) => (block.flats?.locals ?? []).map((l): Place => {
       const { origin, along, out } = edgeFrame(block.poly, l.edge);
       const s = (l.a + l.b) / 2;
@@ -102,6 +106,14 @@ export class CityMap {
       layers.push(LAYER[layer]);
       inkOf.push(inks.indexOf(ink));
     };
+    const ring = (flat: readonly number[]): Vec2[] => flat.flatMap((x, i) => (i % 2 ? [] : [{ x, z: flat[i + 1]! }]));
+    if (around) {
+      const { x0, z0, x1, z1 } = around.bounds;
+      add('floor', [{ x: x0, z: z0 }, { x: x1, z: z0 }, { x: x1, z: z1 }, { x: x0, z: z1 }], INK.park);
+      for (const town of around.town) add('floor', ring(town), INK.ground);
+      for (const water of around.water) add('floor', ring(water), INK.water);
+      for (const kind of ['river', 'trail', 'rail', 'lane', 'main', 'block'] as const) for (const line of around[kind]) add(kind, ring(line));
+    }
     for (const { kind, poly } of zone.surfaces) {
       // Todos con el mismo sentido: si no, dos pavimentos solapados se restan.
       const area = poly.reduce((sum, p, i) => sum + p.x * poly[(i + 1) % poly.length]!.z - poly[(i + 1) % poly.length]!.x * p.z, 0);
@@ -118,12 +130,14 @@ export class CityMap {
     if (zone.mall) add('block', mallRing(zone.mall));
     for (const w of zone.walls) add('wall', [w.a, w.b]);
     for (const s of zone.chart?.streets ?? []) if (s.main) for (const line of s.lines) add('main', line.flatMap((x, i) => (i % 2 ? [] : [{ x, z: line[i + 1]! }])));
+    for (const t of zone.railway?.tracks ?? []) add('rail', ring(t.line));
+    for (const s of zone.streams ?? []) add('river', ring(s.line.filter((_, i) => i % 3 !== 2)));
     this.tiles = new MapTiles({
       points: new Float32Array(points), starts: new Uint32Array(starts), layer: new Uint8Array(layers), ink: new Uint8Array(inkOf), inks,
-      reach: (zone.reach ?? [zone.bounds]).map((r) => ({ x0: r.x0 - 24, z0: r.z0 - 24, x1: r.x1 + 24, z1: r.z1 + 24 })),
+      reach: around ? [around.bounds] : (zone.reach ?? [zone.bounds]).map((r) => ({ x0: r.x0 - 24, z0: r.z0 - 24, x1: r.x1 + 24, z1: r.z1 + 24 })),
     });
     this.labels = (zone.chart?.streets ?? []).map((s) => ({ name: short(s.name), main: s.main, spots: s.lines.flatMap(straights) }));
-    this.squares = (zone.chart?.squares ?? []).map((s) => ({ ...s, name: s.name.replace(/^Calle /, 'C. ') }));
+    this.squares = [...(zone.chart?.squares ?? []), ...(around?.places ?? [])].map((s) => ({ ...s, name: s.name.replace(/^Calle /, 'C. ') }));
     this.places = [
       ...zone.buildings.flatMap((b): Place[] => {
         const kind = SHOP_MARK[b.kind ?? ''];

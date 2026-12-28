@@ -12,7 +12,7 @@ const [BALL, BUSH, OLEANDER, LAVENDER, ROSES, FLOWERS, BROOM] = [0, 1, 2, 3, 4, 
 
 const hashOf = (text) => [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 
-export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, far, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
+export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks, greens, woods, slope, far, open, country, ways, islets, onRoad, onCrossing, onStairs, onLeisure, leafyAround, paseo, bounds }) {
   const { inside, toOutline, toSegment, within, box, dist, signedArea, pack, round, random, gridOf } = geo;
   const furniture = gridOf([...benches, ...lamps], (o) => [o], 2);
   const rnd = random(991);
@@ -168,7 +168,8 @@ export function garden({ geo, river, trees, lamps, benches, blocks, roads, walks
     if (x1 <= x0 || z1 <= z0) continue;
     for (let i = 0; i < ((x1 - x0) * (z1 - z0)) / (w.sparse ? 170 : 70); i += 1) {
       const p = { x: x0 + rnd() * (x1 - x0), z: z0 + rnd() * (z1 - z0) };
-      if (inside(p, w.poly)) plant(choose([[BUSH, 50], [BROOM, 34], [LAVENDER, 16]]), p, 0.8 + rnd() * 0.7, 1.2);
+      // En campo abierto bastan la mitad.
+      if (inside(p, w.poly) && !(w.sparse && i % 2 && open(p))) plant(choose([[BUSH, 50], [BROOM, 34], [LAVENDER, 16]]), p, 0.8 + rnd() * 0.7, 1.2);
     }
   }
 

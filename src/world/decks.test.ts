@@ -9,6 +9,7 @@ import { from } from '../core/level';
 import { Materials } from '../render/materials';
 import { buried, deckAt, deckSurface, slabY } from './decks';
 import { onTracks } from './railway';
+import { inReach } from './reach';
 import { World } from './world';
 import { CACERES } from './zones/caceres';
 
@@ -33,7 +34,9 @@ describe('puentes', () => {
         for (let s = -14; s <= len + 14; s += 0.25) {
           const off = t + w * k;
           const [x, z] = [a.x + ux * s - uz * off, a.z + uz * s + ux * off];
-          const y: number = from(a.y, () => world.groundAt(x, z));
+          // La autovía sigue más allá de donde se puede llegar, y allí el terreno ya no se modela.
+          if (!inReach(CACERES, x, z)) { before = null; continue; }
+          const y: number = from(before ?? a.y, () => world.groundAt(x, z));
           if (before !== null) expect(Math.abs(y - before), `${d.name} en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.3);
           before = y;
           if (Math.abs(k) < 0.3) expect(from(y, () => world.touches(x, z, 0.9, 0)), `${d.name}: obstáculo en ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(false);
@@ -80,6 +83,7 @@ describe('puentes', () => {
 
   it('se entra y se sale a ras: el tablero acaba donde empieza la calle', () => {
     for (const d of decks.filter((o) => o.kind === 'road')) for (const [end, other] of [[d.slabs[0]!.a, d.slabs.at(-1)!.b], [d.slabs.at(-1)!.b, d.slabs[0]!.a]] as const) {
+      if (!inReach(CACERES, end.x, end.z)) continue;
       const long = Math.hypot(end.x - other.x, end.z - other.z);
       let out = { ...end };
       while (deckAt(decks, out.x, out.z) !== null) out = { ...end, x: out.x + (end.x - other.x) / long, z: out.z + (end.z - other.z) / long };
