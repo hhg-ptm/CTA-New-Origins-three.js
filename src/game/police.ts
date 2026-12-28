@@ -19,6 +19,10 @@ export interface Suspect {
   yields?: boolean;
   /** Metros a los que lo reconocen; menos si va cambiado. */
   sight?: number;
+  /** Va agachado: no hace ruido y cuesta más verlo. */
+  crouched?: boolean;
+  /** Hacia dónde apunta con un arma de fuego, si la tiene en alto. */
+  aims?: { dx: number; dz: number } | undefined;
 }
 
 export interface PoliceHooks {
@@ -58,6 +62,8 @@ export interface PoliceHooks {
 interface Nook {
   hide: Vec2;
   peek: Vec2;
+  /** El otro lado, si también se puede asomar por ahí. */
+  other: Vec2 | null;
 }
 
 interface Duty {
@@ -93,11 +99,21 @@ interface Duty {
   /** Segundos hasta volver a mirar si llega en línea recta a su ronda, y si no llega. */
   beat: number;
   astray: boolean;
+  /** Sitio por el que lo rodea, y lo que le queda de intentarlo o, si es negativo, hasta volver a probar. */
+  flank: Vec2 | null;
+  flanking: number;
+  /** Segundos que lleva encañonado. */
+  covered: number;
 }
 
 const SIGHT = 24;
 /** De espaldas solo se entera de lo que tiene pegado. */
 const BEHIND = 5;
+/** Al que corre se le oye desde más lejos; al que va agachado, casi nada. */
+const HEARD_RUNNING = 8;
+const HEARD_CROUCHED = 1.7;
+/** Agachado se le distingue a esta parte de la distancia. */
+const LOW_SIGHT = 0.6;
 /** Coseno de medio campo de visión. */
 const VIEW = -0.1;
 const RANGE = 13;
@@ -118,6 +134,25 @@ const MAGAZINE = 10;
 /** Lo que insisten en buscarlo por la casa en la que lo han visto entrar. */
 const SIEGE_S = 45;
 const RELOAD_S = 2.2;
+/** Lo que llevan sin poder con él, atrincherado, antes de mandar a uno a rodearlo. */
+const STANDOFF_S = 3;
+/** Anillos en los que busca dónde cubrirse, sitios que prueba en total y miradas por fotograma. */
+const NOOK_RINGS = [1.6, 3.2, 5, 7];
+const NOOK_SPOTS = 1 + NOOK_RINGS.length * 12;
+const NOOK_LOOKS = 6;
+/** Lo que se tarda como mucho en rodearlo, y lo que se espera para repetirlo. */
+const FLANK_S = 9;
+const FLANK_REST_S = 6;
+/** Si en este tiempo no ha encontrado por dónde ir, lo deja. */
+const NO_WAY_S = 2;
+/** Coseno del ángulo entre dos agentes a partir del cual queda entre ambos. */
+const SURROUNDED = -0.3;
+/** Segundos de huida que calculan al perderlo, y metros a pie y en coche. */
+const HUNCH_S = 7;
+const HUNCH_M = 26;
+const HUNCH_CAR_M = 75;
+/** Lo que dan por bueno un rincón ya registrado. */
+const COMBED_S = 40;
 /** Agentes a la vez según el nivel de búsqueda. */
 export const FORCE_BY_LEVEL = [1, 1, 2, 3, 4, 5] as const;
 /** De ellos, los que llegan a pie aunque vengan coches: los que andaban por el barrio. */
@@ -135,6 +170,8 @@ const LINES = {
   halt: ['¡Alto! ¡Policía!', '¡Quieto ahí!', '¡Que se pare!'],
   chase: ['¡Va corriendo hacia allí!', '¡Córtale por el otro lado!', '¡No lo pierdas!', '¡Se nos va!'],
   cover: ['¡A cubierto!', '¡Cúbreme!', '¡Yo por la derecha!'],
+  flank: ['¡Entretenlo, voy por detrás!', '¡Lo rodeo, cúbreme!', '¡Voy por el costado!'],
+  backup: ['¡Necesito refuerzos!', '¡Estoy solo aquí, mandad a alguien!'],
   hurt: ['¡Me han dado!', '¡Agente herido!'],
   upstairs: ['¡Está arriba!', '¡Subo yo!', '¡Por la escalera!'],
   lost: ['¿Dónde se ha metido?', 'Lo he perdido.', 'Mirad por ahí detrás.'],
@@ -174,6 +211,15 @@ export class PoliceForce {
   private hush = 0;
   private said = 0;
   private scout = 0;
+  /** Búsqueda de refugio a medias. */
+  private hunt: { id: number; x: number; z: number; next: number; best: Nook | null; oneSided: boolean; score: number } | null = null;
+  /** Velocidad que llevaba la última vez que lo vieron: por ahí lo buscan. */
+  private fled = { x: 0, z: 0 };
+  private fledByCar = false;
+  /** Rincones ya registrados entre todos. */
+  private combed: { x: number; z: number; left: number }[] = [];
+  /** Segundos que lleva atrincherado. */
+  private standoff = 0;
   /** Infracción leve: si ya le han hablado, lo que lleva escuchando y lo que lleva sin hacer caso. */
   private hailed = false;
   private lecture = 0;
@@ -195,8 +241,19 @@ export class PoliceForce {
     return a.face ?? this.duties.get(a.id)?.heading;
   }
 
+  /** Dónde calculan que está: lo último que vieron y, si escapaba, lo que habrá avanzado desde entonces. */
+  get hunch(): Vec2 | null {
+    const from = this.lastSeen;
+    const pace = Math.hypot(this.fled.x, this.fled.z);
+    if (!from || pace < 1.5 || this.unseen < 0.5) return from;
+    const far = Math.min(pace * Math.min(this.unseen, HUNCH_S), this.fledByCar ? HUNCH_CAR_M : HUNCH_M);
+    return { x: from.x + (this.fled.x / pace) * far, z: from.z + (this.fled.z / pace) * far };
+  }
+
   /** Un delito visto por alguien: ya saben dónde está. */
   tip(x: number, z: number): void {
+    this.fled = { x: 0, z: 0 };
+    this.combed = [];
     if (!this.lastSeen || Math.hypot(x - this.lastSeen.x, z - this.lastSeen.z) > 6) this.arrived = false;
     this.lastSeen = { x, z };
     this.unseen = 0;
@@ -213,6 +270,8 @@ export class PoliceForce {
     this.hailed = false;
     this.lecture = 0;
     this.defiance = 0;
+    this.standoff = 0;
+    this.combed = [];
     this.duties.clear();
     for (const a of this.npcs.agents) if (a.role === 'police') this.release(a);
   }
@@ -262,6 +321,10 @@ export class PoliceForce {
         if (finder) this.tell(finder, 'found', true);
       }
       this.tip(suspect.x, suspect.z);
+      if (watched) {
+        this.fled = { ...this.vel };
+        this.fledByCar = suspect.inCar;
+      }
     } else this.unseen += dt;
     this.arrived ||= this.unseen > LATE_S || officers.some((a) => gap(a, this.lastSeen!) < 12) || (this.hooks.aboard?.() ?? []).some((a) => gap(a, this.lastSeen!) < 22);
     // A cubierto se le pierde de vista un instante: no cuenta.
@@ -281,11 +344,69 @@ export class PoliceForce {
     }
     this.hailed = false;
     const deadly = wanted >= 3 && !suspect.yields && (suspect.armed || (suspect.inCar && suspect.speed > 1.5));
+    this.command(crew, sees, deadly, suspect, dt);
     crew.forEach((a, rank) => {
-      if (this.act(a, rank, sees(a), deadly, suspect, dt)) result.arrest = true;
+      if (this.act(a, rank, sees(a), deadly, suspect, dt, crew)) result.arrest = true;
     });
     this.reinforce(dt, wanted, suspect, crew.length);
     return result;
+  }
+
+  /** Reparte papeles: mientras unos lo tienen entretenido, otro lo rodea. El que está solo pide ayuda y no se la juega. */
+  private command(crew: readonly NpcAgent[], sees: (a: NpcAgent) => boolean, deadly: boolean, suspect: Suspect, dt: number): void {
+    const fit = crew.filter((a) => a.down <= 0 && a.floor === 0);
+    for (const a of crew) {
+      const duty = this.duty(a);
+      duty.flanking -= dt;
+      duty.covered = this.inSights(a, suspect) && sees(a) ? duty.covered + dt : Math.max(0, duty.covered - dt * 2);
+    }
+    const near = fit.filter((a) => gap(a, suspect) < RANGE + 6);
+    if (!deadly || suspect.inCar || suspect.floor > 0 || this.unseen > 6) {
+      this.standoff = 0;
+      for (const a of crew) this.duty(a).flank = null;
+      return;
+    }
+    if (near.length === 1 && this.warned) {
+      this.tell(near[0]!, 'backup');
+      this.callIn -= dt;
+    }
+    this.standoff = suspect.speed < 2.5 && near.length > 0 ? this.standoff + dt : 0;
+    if (this.standoff < STANDOFF_S || near.length < 2 || !this.hooks.open || near.some((a) => this.duty(a).flank)) return;
+    // Con uno a cada lado ya lo tienen cercado: moverse solo los pondría a tiro.
+    const around = near.map((a) => Math.atan2(a.x - suspect.x, a.z - suspect.z));
+    if (around.some((a) => around.some((b) => Math.cos(a - b) < SURROUNDED))) return;
+    // Va el que esté más entero y no tenga ya el arma del otro encima.
+    const free = near.filter((a) => a.health >= 50 && this.duty(a).flanking < -FLANK_REST_S && !this.inSights(a, suspect));
+    const scout = free[free.length - 1];
+    if (!scout) return;
+    const duty = this.duty(scout);
+    duty.flanking = 0;
+    duty.flank = this.wayRound(scout, near.find((a) => a !== scout)!, suspect);
+    if (!duty.flank) return;
+    duty.flanking = FLANK_S;
+    duty.nook = null;
+    this.tell(scout, 'flank', true);
+  }
+
+  /** ¿Lo tiene encañonado? */
+  private inSights(a: NpcAgent, suspect: Suspect): boolean {
+    if (!suspect.aims) return false;
+    const dist = gap(a, suspect);
+    if (dist < 0.5) return true;
+    const ahead = ((a.x - suspect.x) * suspect.aims.dx + (a.z - suspect.z) * suspect.aims.dz) / dist;
+    return ahead > 0 && dist < SIGHT && dist * Math.sqrt(Math.max(0, 1 - ahead * ahead)) < 1.1;
+  }
+
+  /** Punto al costado o a la espalda del sospechoso, visto desde el que lo entretiene, con tiro limpio. */
+  private wayRound(a: NpcAgent, holder: NpcAgent, suspect: Suspect): Vec2 | null {
+    const from = Math.atan2(holder.x - suspect.x, holder.z - suspect.z);
+    const own = Math.atan2(Math.sin(Math.atan2(a.x - suspect.x, a.z - suspect.z) - from), Math.cos(Math.atan2(a.x - suspect.x, a.z - suspect.z) - from));
+    const way = own >= 0 ? 1 : -1;
+    for (const side of [way, -way]) for (const turn of [1.9, 1.5, 2.4, 1.2]) for (const r of [8, 6, 10.5]) {
+      const to = { x: suspect.x + Math.sin(from + side * turn) * r, z: suspect.z + Math.cos(from + side * turn) * r };
+      if (!this.grid.blocked(to) && this.hooks.open!(to, suspect)) return to;
+    }
+    return null;
   }
 
   /** Saben en qué casa se ha encerrado: los coches paran allí en vez de peinar las calles. */
@@ -320,6 +441,7 @@ export class PoliceForce {
     this.hush -= dt;
     this.volley -= dt;
     this.scout -= dt;
+    if (this.combed.length > 0) this.combed = this.combed.filter((c) => (c.left -= dt) > 0);
     for (const a of officers) {
       if (a.say && (a.say.left -= dt) <= 0) a.say = undefined;
       const duty = this.duty(a);
@@ -346,7 +468,7 @@ export class PoliceForce {
   /** ¿Lo ve? Por la espalda solo si está muy cerca, salvo que ya fueran a por él. */
   private notices(a: NpcAgent, suspect: Suspect, hot: boolean, dt: number): boolean {
     const dist = gap(a, suspect);
-    if (dist > (hot ? SIGHT : suspect.sight ?? SIGHT)) return false;
+    if (dist > (hot ? SIGHT : (suspect.sight ?? SIGHT) * (suspect.crouched ? LOW_SIGHT : 1))) return false;
     const duty = this.duty(a);
     duty.glance -= dt;
     if (duty.glance > 0) return duty.saw;
@@ -358,7 +480,8 @@ export class PoliceForce {
 
   private spots(a: NpcAgent, suspect: Suspect, hot: boolean, dist: number): boolean {
     const heading = this.headingOf(a);
-    if (!hot && heading !== undefined && dist > BEHIND && ((suspect.x - a.x) * Math.sin(heading) + (suspect.z - a.z) * Math.cos(heading)) / dist < VIEW) return false;
+    const heard = suspect.crouched ? HEARD_CROUCHED : !suspect.inCar && suspect.speed > 3.5 ? HEARD_RUNNING : BEHIND;
+    if (!hot && heading !== undefined && dist > heard && ((suspect.x - a.x) * Math.sin(heading) + (suspect.z - a.z) * Math.cos(heading)) / dist < VIEW) return false;
     return this.hooks.sees(a, suspect);
   }
 
@@ -417,7 +540,7 @@ export class PoliceForce {
     if (!duty) {
       duty = {
         aimed: 0, wait: 0, barred: false, rounds: MAGAZINE, walker: new Walker(), cuff: 0, heading: undefined, x: a.x, z: a.z, nook: null, rethink: 0, out: false, phase: 0,
-        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false,
+        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false, flank: null, flanking: 0, covered: 0,
       };
       this.duties.set(a.id, duty);
     }
@@ -481,7 +604,7 @@ export class PoliceForce {
   }
 
   /** Devuelve true cuando este agente detiene al jugador. */
-  private act(a: NpcAgent, rank: number, sees: boolean, deadly: boolean, suspect: Suspect, dt: number): boolean {
+  private act(a: NpcAgent, rank: number, sees: boolean, deadly: boolean, suspect: Suspect, dt: number, crew: readonly NpcAgent[]): boolean {
     a.behavior = 'chase';
     a.gesture = undefined;
     const duty = this.duty(a);
@@ -529,6 +652,21 @@ export class PoliceForce {
       return false;
     }
 
+    // Rodeándolo: corre sin parar a tirar, y si lo descubren se cubre donde pueda.
+    if (duty.flank) {
+      const stuck = !a.goal && duty.flanking < FLANK_S - NO_WAY_S;
+      if (duty.flanking > 0 && !stuck && gap(a, duty.flank) > 1.2 && duty.covered < 0.35 && !duty.walker.lost && gap(duty.flank, suspect) > 4) {
+        gun.aiming = false;
+        a.face = undefined;
+        this.walk(a, duty, duty.flank, CHASE_SPEED + 0.6, dt);
+        return false;
+      }
+      duty.flank = null;
+      duty.flanking = 0;
+      duty.rethink = 0;
+      duty.walker.reset();
+    }
+
     // Con tiros de por medio, primero dónde ponerse.
     if (deadly && !indoors && !suspect.inCar && this.unseen < 4 && dist < RANGE + 4) {
       this.settle(a, duty, suspect);
@@ -542,10 +680,18 @@ export class PoliceForce {
       this.level(a, duty, suspect, dt);
       // Planta los pies; de lejos avanza mientras apunta.
       a.goal = undefined;
-      if (dist > 9) this.walk(a, duty, suspect, 1.7, dt);
+      if (dist > 9 && duty.covered < 0.2) this.walk(a, duty, suspect, 1.7, dt);
+      // Al descubierto y encañonado no se queda quieto.
+      else if (duty.covered > 0.2 && !indoors) this.sidestep(a, suspect, 3);
       if (this.ready(duty)) this.fire(a, duty);
       // Un compañero o un vecino en medio: se echa a un lado.
       if (duty.barred && !a.goal && !indoors) this.sidestep(a, suspect);
+      return false;
+    }
+    // Ya casi a tiro de alguien armado y plantado: se acerca con el arma en alto, no a la carrera.
+    if (deadly && sees && !indoors && !suspect.inCar && suspect.speed < 2.5 && dist < RANGE + 6) {
+      this.level(a, duty, suspect, dt);
+      this.walk(a, duty, suspect, 2.5, dt);
       return false;
     }
     duty.aimed = 0;
@@ -580,6 +726,16 @@ export class PoliceForce {
       this.hooks.tackle(a);
       return false;
     }
+    // El primero lo detiene; los demás le cierran la salida.
+    if (rank > 0 && sees && !indoors && !suspect.inCar && !suspect.down && dist < 5 && Math.hypot(this.vel.x, this.vel.z) < 1.2) {
+      const post = this.ring(rank, crew[0]!, suspect);
+      if (post) {
+        a.face = Math.atan2(dx, dz);
+        a.goal = undefined;
+        if (gap(a, post) > 0.35) this.walk(a, duty, post, 3, dt);
+        return false;
+      }
+    }
     if (indoors) {
       // Arriba hay pocas habitaciones: las mira una a una.
       this.walk(a, duty, suspect, sees ? 3.4 : 2.2, dt);
@@ -592,8 +748,22 @@ export class PoliceForce {
     }
     duty.probe = null;
     if (sees && !suspect.inCar && suspect.speed > 3 && dist > 4) this.tell(a, rank === 0 ? 'halt' : 'chase');
-    this.walk(a, duty, sees ? this.cutOff(rank, suspect, dist) : this.lastSeen ?? suspect, this.stride(a, duty, dt), dt);
+    this.walk(a, duty, sees ? this.cutOff(rank, suspect, dist) : this.trail(rank) ?? suspect, this.stride(a, duty, dt), dt);
     return false;
+  }
+
+  /** Sitio alrededor de él, frente al compañero que lo está deteniendo. */
+  private ring(rank: number, lead: NpcAgent, suspect: Suspect): Vec2 | null {
+    const from = Math.atan2(lead.x - suspect.x, lead.z - suspect.z);
+    const angle = from + Math.PI + (rank === 1 ? 0 : (rank % 2 ? 1 : -1) * 1.15 * Math.ceil((rank - 1) / 2));
+    const to = { x: suspect.x + Math.sin(angle) * 1.8, z: suspect.z + Math.cos(angle) * 1.8 };
+    return this.grid.blocked(to) ? null : to;
+  }
+
+  /** Recién perdido: el primero va a donde lo vio y los demás, a donde habrá llegado. */
+  private trail(rank: number): Vec2 | null {
+    const to = this.hunch;
+    return rank === 0 || !to || this.grid.blocked(to) ? this.lastSeen : to;
   }
 
   /** Corre a ratos: nadie aguanta un esprint entero. */
@@ -650,11 +820,16 @@ export class PoliceForce {
     return true;
   }
 
-  private sidestep(a: NpcAgent, suspect: Suspect): void {
+  private sidestep(a: NpcAgent, suspect: Suspect, speed = 1.8): void {
     const dist = gap(a, suspect) || 1;
     const way = a.id % 2 ? 1 : -1;
-    const to = { x: a.x + ((suspect.z - a.z) / dist) * way * 1.6, z: a.z - ((suspect.x - a.x) / dist) * way * 1.6 };
-    if (this.grid.straight(a, to)) a.goal = { ...to, speed: 1.8 };
+    // Si por su lado hay algo, por el otro.
+    for (const side of [way, -way]) {
+      const to = { x: a.x + ((suspect.z - a.z) / dist) * side * 1.6, z: a.z - ((suspect.x - a.x) / dist) * side * 1.6 };
+      if (!this.grid.straight(a, to)) continue;
+      a.goal = { ...to, speed };
+      return;
+    }
   }
 
   /** Comprueba que el sitio en el que se cubre sigue sirviendo y, si no, busca otro. */
@@ -670,42 +845,66 @@ export class PoliceForce {
       duty.nook = null;
       duty.rethink = 0;
     }
-    // Buscar cuesta: uno cada vez.
-    if (duty.rethink > 0 || this.scout > 0) return;
+    // Buscar cuesta: uno cada vez, y el que empieza termina.
+    if (duty.rethink > 0 || (this.scout > 0 && this.hunt?.id !== a.id)) return;
     this.scout = 0.12;
-    duty.nook = this.nook(a, suspect, duty.hurt ? 9 : 5.5);
+    const nook = this.nook(a, suspect, duty.hurt ? 9 : 5.5);
+    if (nook === undefined) return;
+    duty.nook = nook;
     duty.rethink = duty.nook ? 0.7 : 2.5;
     duty.out = false;
     duty.phase = 0.4;
     if (duty.nook) this.tell(a, 'cover');
   }
 
-  /** Punto cercano que el sospechoso no ve, con otro al lado desde el que sí se le ve. */
-  private nook(a: NpcAgent, suspect: Suspect, least: number): Nook | null {
+  /**
+   * Punto cercano que el sospechoso no ve, con otro al lado desde el que sí se le ve. Son muchas
+   * miradas: se hacen unas pocas por fotograma, y hasta terminar devuelve `undefined`.
+   */
+  private nook(a: NpcAgent, suspect: Suspect, least: number): Nook | null | undefined {
     const { grid } = this;
     const open = this.hooks.open!;
-    let best: Nook | null = null;
-    let score = Infinity;
+    if (this.hunt?.id !== a.id || gap(a, this.hunt) > 2.5) this.hunt = { id: a.id, x: a.x, z: a.z, next: 0, best: null, oneSided: true, score: Infinity };
+    const hunt = this.hunt;
+    let looks = 0;
+    const clear = (from: Vec2): boolean => {
+      looks += 1;
+      return open(from, suspect);
+    };
     const taken = [...this.duties].filter(([id]) => id !== a.id).flatMap(([, d]) => (d.nook ? [d.nook.hide] : []));
-    for (const r of [0, 1.6, 3.2, 5, 7]) {
-      if (r > score) break;
-      for (let i = 0; i < (r ? 12 : 1); i += 1) {
-        const angle = (i / 12) * Math.PI * 2 + r;
-        const hide = { x: a.x + Math.sin(angle) * r, z: a.z + Math.cos(angle) * r };
-        const far = gap(hide, suspect);
-        const cost = r + Math.abs(far - 9) * 0.35;
-        if (cost >= score || far < least || far > RANGE || grid.blocked(hide) || taken.some((t) => gap(t, hide) < 1.2) || open(hide, suspect)) continue;
-        const [ux, uz] = [(suspect.x - hide.x) / far, (suspect.z - hide.z) / far];
-        for (const side of [0.9, -0.9, 1.5, -1.5]) {
-          const peek = { x: hide.x + uz * side, z: hide.z - ux * side };
-          if (grid.blocked(peek) || !open(peek, suspect) || !grid.straight(hide, peek)) continue;
-          best = { hide, peek };
-          score = cost;
-          break;
-        }
+    const lean = (hide: Vec2, sides: readonly number[]): Vec2 | null => {
+      const far = gap(hide, suspect);
+      const [ux, uz] = [(suspect.x - hide.x) / far, (suspect.z - hide.z) / far];
+      for (const side of sides) {
+        const peek = { x: hide.x + uz * side, z: hide.z - ux * side };
+        if (!grid.blocked(peek) && clear(peek) && grid.straight(hide, peek)) return peek;
       }
+      return null;
+    };
+    for (; hunt.next < NOOK_SPOTS; hunt.next += 1) {
+      if (looks >= NOOK_LOOKS) return undefined;
+      // El primero, donde está; los demás, en anillos de doce cada vez más lejos.
+      const r = hunt.next ? NOOK_RINGS[Math.floor((hunt.next - 1) / 12)]! : 0;
+      if (r > hunt.score) break;
+      const angle = (((hunt.next + 11) % 12) / 12) * Math.PI * 2 + r;
+      const hide = { x: hunt.x + Math.sin(angle) * r, z: hunt.z + Math.cos(angle) * r };
+      const far = gap(hide, suspect);
+      // Mejor desde otro ángulo que los compañeros: así no se cubre de todos a la vez.
+      const bearing = Math.atan2(hide.x - suspect.x, hide.z - suspect.z);
+      const crowded = taken.filter((t) => Math.cos(Math.atan2(t.x - suspect.x, t.z - suspect.z) - bearing) > 0.88).length;
+      const cost = r + Math.abs(far - 9) * 0.35 + crowded * 1.6;
+      if (cost >= hunt.score || far < least || far > RANGE || grid.blocked(hide) || taken.some((t) => gap(t, hide) < 1.2) || clear(hide)) continue;
+      const right = lean(hide, [0.9, 1.5]);
+      const peek = right ?? lean(hide, [-0.9, -1.5]);
+      if (!peek) continue;
+      hunt.best = { hide, peek, other: null };
+      hunt.oneSided = !right;
+      hunt.score = cost;
     }
-    return best;
+    this.hunt = null;
+    // El otro lado solo se mira en el sitio elegido.
+    if (hunt.best && !hunt.oneSided) hunt.best.other = lean(hunt.best.hide, [-0.9, -1.5]);
+    return hunt.best;
   }
 
   /** Se cubre, se asoma, dispara un par de veces y se vuelve a meter. */
@@ -721,7 +920,9 @@ export class PoliceForce {
     if (duty.out) {
       if (sees) this.level(a, duty, suspect, dt);
       if (sees && this.ready(duty) && this.fire(a, duty) && gun.shots % (2 + (a.id % 2)) === 0) duty.phase = 0;
-      if (duty.phase > 0 || (sees && duty.aimed < 0.7)) return;
+      // Le apuntan justo a él: se mete ya, no espera a recibir.
+      const pinned = duty.covered > 0.45;
+      if (!pinned && (duty.phase > 0 || (sees && duty.aimed < 0.7))) return;
       duty.out = false;
       duty.phase = (duty.hurt ? 2.6 : 1) + ((a.id * 31 + gun.shots * 17) % 10) / 10 + duty.wait * 0.6;
       return;
@@ -731,6 +932,16 @@ export class PoliceForce {
     a.face = off < 0.6 ? Math.atan2(suspect.x - a.x, suspect.z - a.z) : undefined;
     if (off < 0.3) a.gesture = 'squat';
     if (duty.phase <= 0 && off < 0.6) {
+      // Se turnan: mientras la mitad se cubre, la otra mitad lo tiene a tiro.
+      const mates = [...this.duties].filter(([id, d]) => id !== a.id && d.nook && (this.npcs.agents.find((o) => o.id === id)?.alive ?? false)).map(([, d]) => d);
+      if (mates.filter((d) => d.out).length > mates.length / 2) {
+        duty.phase = 0.3;
+        return;
+      }
+      // Y no siempre por el mismo lado.
+      const nook = duty.nook!;
+      if (nook.other && (duty.covered > 0 || (gun.shots + a.id) % 2)) [nook.peek, nook.other] = [nook.other, nook.peek];
+      duty.covered = 0;
       duty.out = true;
       duty.phase = 2.6;
     }
@@ -738,17 +949,10 @@ export class PoliceForce {
 
   /** Perdido de vista: se reparten la zona, miran a los lados en cada rincón y siguen. */
   private search(a: NpcAgent, duty: Duty, speed: number, dt: number): void {
-    const centre = this.lastSeen!;
+    const centre = this.hunch!;
     if (a.gun) a.gun.aiming = false;
     if (!duty.probe) {
-      // Cada uno lleva su propio abanico, cada vez más lejos.
-      for (let i = 0; i < 6 && !duty.probe; i += 1) {
-        const n = duty.probes + i;
-        const angle = a.id * 2.4 + n * 2.1;
-        const r = Math.min(34, 4 + this.unseen * 0.55 + (n % 3) * 4);
-        const at = { x: centre.x + Math.sin(angle) * r, z: centre.z + Math.cos(angle) * r };
-        if (!this.grid.blocked(at)) duty.probe = at;
-      }
+      duty.probe = this.corner(a, duty, centre);
       duty.probes += 1;
       duty.stare = 0;
       duty.walker.reset();
@@ -766,7 +970,30 @@ export class PoliceForce {
     if (duty.stare < 2.4) return;
     a.face = undefined;
     if (duty.probes % 2 === 0) this.tell(a, 'clear');
+    this.combed.push({ ...duty.probe, left: COMBED_S });
     duty.probe = null;
+  }
+
+  /** El rincón que más merece la pena mirar: hacia donde huía, que no se viera desde donde lo perdieron y que nadie haya registrado ni vaya a registrar. */
+  private corner(a: NpcAgent, duty: Duty, centre: Vec2): Vec2 | null {
+    const claimed = [...this.duties].flatMap(([id, d]) => (id !== a.id && d.probe ? [d.probe] : []));
+    const reach = Math.min(34, 5 + this.unseen * 0.6);
+    let best: Vec2 | null = null;
+    let score = Infinity;
+    for (let i = 0; i < 9; i += 1) {
+      const n = duty.probes * 9 + i;
+      const angle = a.id * 2.4 + n * 2.4;
+      const r = reach * Math.sqrt(((n * 7 + a.id * 3) % 10) / 10 + 0.05);
+      const at = { x: centre.x + Math.sin(angle) * r, z: centre.z + Math.cos(angle) * r };
+      if (this.grid.blocked(at)) continue;
+      const hidden = this.hooks.open ? !this.hooks.open(this.lastSeen!, at) : false;
+      const cost = r * 0.6 + gap(a, at) * 0.4 - (hidden ? 8 : 0)
+        + this.combed.filter((c) => gap(c, at) < 6).length * 9 + claimed.filter((c) => gap(c, at) < 8).length * 9;
+      if (cost >= score) continue;
+      score = cost;
+      best = at;
+    }
+    return best;
   }
 
   private toCar(a: NpcAgent, duty: Duty, door: Vec2, speed: number, dt: number): void {

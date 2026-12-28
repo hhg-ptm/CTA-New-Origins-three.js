@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Footing } from './footing';
-import { ANKLE_M, bodyPose, gaitStep, HIP_M, legsPose, type LegPose } from './gait';
+import { ANKLE_M, bodyPose, DUCK, ducked, gaitStep, HIP_M, legsPose, type LegPose } from './gait';
 
 const BONE = 0.38;
 /** Cinemática directa: tobillo respecto al suelo bajo la cadera e inclinación del pie. */
@@ -133,5 +133,29 @@ describe('de pie y quieto', () => {
     expect(Math.max(...tilts)).toBeGreaterThan(0.04);
     expect(Math.min(...tilts)).toBeLessThan(-0.04);
     for (let i = 1; i < tilts.length; i += 1) expect(Math.abs(tilts[i]! - tilts[i - 1]!)).toBeLessThan(0.002);
+  });
+});
+
+describe('Agachado', () => {
+  it('visto desde los ojos no adelanta los brazos', () => {
+    const pose = bodyPose(0, 0, 0, 0, 0);
+    expect(ducked(pose, 1, 0.3).bones.ArmLeft[0]).toBeCloseTo(pose.bones.ArmLeft[0]);
+    expect(ducked(pose, 1).bones.ArmLeft[0]).toBeGreaterThan(pose.bones.ArmLeft[0]);
+  });
+
+  it('baja la cadera y cada pie se queda a la altura que llevaba', () => {
+    for (const [phase, speed, move] of [[0, 0, 0], [0.4, 1.2, 1], [1.6, 1.2, 1], [3, 1.2, 1], [5, 1.2, 1]] as const) {
+      const pose = bodyPose(phase, speed, 0, move, 0);
+      const low = ducked(pose, 1);
+      expect(low.drop - pose.drop).toBeCloseTo(DUCK.hips);
+      for (const side of ['Left', 'Right'] as const) {
+        const foot = (p: typeof pose): { x: number; y: number; pitch: number } => ankle({ hip: p.bones[`Leg${side}`][0], knee: p.bones[`Knee${side}`][0], foot: p.bones[`Foot${side}`][0] }, p.drop);
+        const [was, now] = [foot(pose), foot(low)];
+        expect(Math.abs(now.y - was.y)).toBeLessThan(0.015);
+        expect(Math.abs(now.x - was.x)).toBeLessThan(0.015);
+        expect(now.pitch).toBeCloseTo(was.pitch, 5);
+      }
+      expect(ducked(pose, 0)).toBe(pose);
+    }
   });
 });

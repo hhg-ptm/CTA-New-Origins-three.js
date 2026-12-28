@@ -7,6 +7,29 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Policía y agacharse, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Pulsar agacharse mientras se corre no hacía nada | Se agacha y sigue así hasta soltar la tecla de correr | prueba y jugando |
+| En primera persona, agachado y sin arma, los puños tapaban la calle | Los brazos ya no se adelantan en esa cámara | prueba y jugando |
+| Un coche tapaba al jugador de pie igual que si no asomara | Se mira también la cabeza, por encima del techo | jugando |
+| Buscar refugio gastaba hasta 9 ms en un solo fotograma | Se reparte en varios | prueba y jugando |
+| Cada mirada o bala hacía cuentas con todos los coches de la calle | Los lejanos se descartan antes (`Vehicle.collides`) | prueba y jugando |
+
+## Muertos dentro del coche, 28 de diciembre
+
+Capturas en `docs/evidence/muertos-en-el-coche/`.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Los policías y sanitarios muertos dentro del coche se bajaban y caían fuera | Solo bajan los vivos (`Traffic.unload`); el muerto se queda en su asiento | prueba y jugando |
+| Al que mataban justo al empezar a bajarse terminaba de salir antes de caer | Si aún no se ha levantado, vuelve a quedar sentado (`Traffic.felled`) | prueba y jugando |
+| El muerto quedaba vencido hacia atrás | Cae hacia delante, sobre el volante o el salpicadero | jugando |
+| Un agente muerto en su coche seguía contando como patrulla que acude y ve al jugador | Solo cuentan los vivos | prueba |
+| Al sacar a un muerto del coche fallaba un fotograma | Corregido en `npcView.ts` | jugando |
+| Recién empezada la partida, el coche de policía podía llegar invisible | Los de servicio se descargan primero | jugando |
+
 ## Pelo con gorra y cielo, 28 de diciembre
 
 Capturas en `docs/evidence/cielo-y-gorras/`.

@@ -233,3 +233,91 @@ describe('policía: calma y puntería', () => {
     expect(cop.gun?.shots).toBe(0);
   });
 });
+
+describe('policía: táctica', () => {
+  const turn = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+  it('de espaldas oye a quien corre, pero no a quien va agachado', () => {
+    const notices = (behind: number, extra: Partial<Suspect>): boolean => {
+      const s = scene({ x: -6, z: -9 - behind, ...extra });
+      s.cop.face = 0;
+      s.force.tip(30, 30);
+      s.force.unseen = 10;
+      return s.force.update(DT, 2, s.target).seen;
+    };
+    expect(notices(4, {})).toBe(true);
+    expect(notices(4, { crouched: true, speed: 1 })).toBe(false);
+    expect(notices(7, { speed: 1 })).toBe(false);
+    expect(notices(7, { speed: 5 })).toBe(true);
+  });
+
+  it('atrincherado, uno lo entretiene y otro lo rodea', () => {
+    const s = scene({ armed: true, x: 4, z: -9 });
+    const mate = s.npcs.spawn(2, [{ x: -6.5, z: -8 }], 0, 1.8, 'police');
+    Object.assign(s.force, { hooks: { sees: () => true, open: () => true, shoot: () => {}, warn: () => {} } });
+    const bearing = (a: { x: number; z: number }): number => Math.atan2(a.x - s.target.x, a.z - s.target.z);
+    let widest = 0;
+    for (let i = 0; i < 28; i += 1) {
+      s.run(0.5, 3);
+      widest = Math.max(widest, turn(bearing(s.cop), bearing(mate)));
+    }
+    expect(widest).toBeGreaterThan(1);
+  });
+
+  it('encañonado y al descubierto se aparta de la línea de tiro', () => {
+    const s = scene({ armed: true, x: 2, z: -9, aims: { dx: -1, dz: 0 } });
+    s.run(4, 3);
+    expect(Math.abs(s.cop.z - s.target.z)).toBeGreaterThan(0.8);
+  });
+
+  it('al perderlo calculan por dónde seguía, y no se quedan en el último sitio', () => {
+    const s = scene({ x: 0, z: -9 });
+    let visible = true;
+    Object.assign(s.force, { hooks: { sees: () => visible, shoot: () => {}, warn: () => {} } });
+    for (let i = 0; i < 60; i += 1) {
+      s.target.x += 5 * DT;
+      s.target.speed = 5;
+      s.run(DT, 2);
+    }
+    visible = false;
+    s.run(3, 2);
+    expect(s.force.hunch!.x - s.force.lastSeen!.x).toBeGreaterThan(8);
+    expect(Math.abs(s.force.hunch!.z - s.force.lastSeen!.z)).toBeLessThan(2);
+    // Un aviso de un vecino no dice hacia dónde iba.
+    s.force.tip(3, 3);
+    s.force.unseen = 5;
+    expect(s.force.hunch).toEqual({ x: 3, z: 3 });
+  });
+
+  it('no registran dos el mismo rincón', () => {
+    const s = scene({ x: 0, z: -9 });
+    s.npcs.spawn(2, [{ x: -5, z: -8 }], 0, 1.8, 'police');
+    Object.assign(s.force, { hooks: { sees: () => false, shoot: () => {}, warn: () => {} } });
+    s.force.tip(0, -9);
+    s.run(9, 2);
+    const probes = [...(s.force as unknown as { duties: Map<number, { probe: { x: number; z: number } | null }> }).duties.values()].flatMap((d) => (d.probe ? [d.probe] : []));
+    expect(probes.length).toBeGreaterThan(1);
+    expect(Math.hypot(probes[0]!.x - probes[1]!.x, probes[0]!.z - probes[1]!.z)).toBeGreaterThan(4);
+  });
+
+  it('busca refugio repartiendo las miradas entre fotogramas', () => {
+    const s = scene({ armed: true, x: 2, z: -9 });
+    let looks = 0;
+    // Tapado todo lo que quede al norte de los agentes.
+    const open = (a: { z: number }): boolean => {
+      looks += 1;
+      return a.z > -11.5;
+    };
+    Object.assign(s.force, { hooks: { sees: () => true, open, shoot: () => {}, warn: () => {} } });
+    let most = 0;
+    let hidden = false;
+    for (let i = 0; i < 400; i += 1) {
+      looks = 0;
+      s.run(DT, 3);
+      most = Math.max(most, looks);
+      hidden ||= s.cop.z < -11.5;
+    }
+    expect(hidden).toBe(true);
+    expect(most).toBeLessThan(16);
+  });
+});

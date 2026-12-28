@@ -625,6 +625,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
     crowd.ousted(driver, player.position.x, player.position.z, car === vehicle || car === ride?.car, car);
     sound.play('doorOpen', car, { gain: 0.5 });
   },
+  stayed: (who) => npcs.remove(who),
   struck: (hits, car) => struckByTraffic(hits, car),
   crashed: (car) => crashCar(car, false),
   hidden: (x, z) => unseen(x, z),
@@ -1235,7 +1236,7 @@ function bodyUnder(ray: THREE.Ray): typeof aimedBody {
 }
 /** Todos los que van dentro de un vehículo. */
 player.taken = (x, z) => npcs.agents.some((a) => a.active && Math.hypot(a.x - x, a.z - z) < 0.55);
-const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
+const insiders = (car: Vehicle): NpcAgent[] => [...traffic.seated(car), ...traffic.rising(car), ...(car instanceof Bus ? car.riders.flatMap((r) => r.agent ?? []) : [])].filter((a) => a.alive && a.active);
 const seatHead = new THREE.Vector3();
 const seatChest = new THREE.Vector3();
 /** Cabeza y pecho de quien va sentado, donde se le ve. */
@@ -1294,7 +1295,7 @@ function aimDirection(): { dx: number; dz: number } {
   const ground3d = is3d();
   if (ground3d) {
     aimedCar = null;
-    aimFrom.copy(player.position).setY(player.position.y + GUN_M);
+    aimFrom.copy(player.position).setY(player.position.y + GUN_M - player.low);
     view.ray(raycaster.ray, aimFrom);
     // Sin arma, y conduciendo, basta con el rumbo de la mirada.
     if (arsenal.equippedId === null || vehicle.occupied) {
@@ -1346,10 +1347,11 @@ const chestAt = (x: number, z: number, floor: number, y: number): number => (flo
 function bulletLine(aim: { dx: number; dz: number }, range: number): (distance: number) => number {
   const { position: at, floor } = player;
   const cursor = Math.hypot(aim.dx, aim.dz) || 1;
-  if (aimSpot && is3d()) return shotLine(at.y + GUN_M, aimSpot.y, cursor);
+  const gun = at.y + GUN_M - player.low;
+  if (aimSpot && is3d()) return shotLine(gun, aimSpot.y, cursor);
   const reach = Math.min(cursor, range);
   const to = aimedBody ? aimedBody.y : aimedCar ? aimedCar.y : chestAt(at.x + (aim.dx / cursor) * reach, at.z + (aim.dz / cursor) * reach, floor, at.y);
-  return shotLine(at.y + GUN_M, to, reach);
+  return shotLine(gun, to, reach);
 }
 
 /** Pulso del jugador: la dispersión de la mira es la misma que la del disparo. */
@@ -1547,6 +1549,9 @@ function explodeCar(car: Vehicle): void {
   // Quien iba dentro sale despedido: no hay forma de librarse de esto.
   const crew = [traffic.driverOf(car), traffic.of(car)?.mate].filter((a): a is NpcAgent => a != null);
   if (crew.length > 0) traffic.evict(car);
+  const hull = traffic.of(car);
+  const mate = hull?.mate ? traffic.mateOut(hull) : null;
+  if (mate) npcs.adopt(mate);
   for (const a of crew) if (!a.seat) npcs.runOver(a, 200, Math.sin(car.heading + 1.2) * 5, Math.cos(car.heading + 1.2) * 5);
   for (const a of cargo.wreck(car)) npcs.adopt(a);
   for (const a of npcs.agents) {
@@ -1849,16 +1854,21 @@ function takePickup(spawn: PickupSpawn): void {
 
 // ------------------------------------------------------------ testigos y delito
 
-/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa, salvo con `past`; un murete, no. */
-function clearView(viewer: NpcAgent, x: number, z: number, past = false): boolean {
+/** ¿Hay línea limpia hasta un punto? El coche aparcado también tapa, salvo con `past`; un murete, solo a quien está agachado (`low`). */
+function clearView(viewer: NpcAgent, x: number, z: number, past = false, low = 0, rise = 0): boolean {
   const dx = x - viewer.x;
   const dz = z - viewer.z;
   const dist = Math.hypot(dx, dz);
   if (dist < 0.4) return true;
   const [ux, uz] = [dx / dist, dz / dist];
-  const line = shotLine(viewer.y + GUN_M, chestAt(x, z, viewer.floor, viewer.y), dist);
+  const line = shotLine(viewer.y + GUN_M + rise, chestAt(x, z, viewer.floor, viewer.y) - low + rise, dist);
   return clearLine(viewer.seat || past ? world : footWorld, viewer.x, viewer.z, ux, uz, dist, viewer.floor, line, 0.35);
 }
+
+/** De los ojos del agente a la cabeza del otro, por encima de la línea del pecho. */
+const HEAD_RISE_M = 0.35;
+/** A pie y sin agacharse, la cabeza asoma por encima de un coche o de una tapia baja. */
+const headUp = (): boolean => !vehicle.occupied && !player.fallen && player.low < 0.15;
 
 /** Una farola o un tronco no esconden a nadie: basta con que se le vea por uno de los dos lados. */
 function clearLine(where: Parameters<typeof firstWallDistance>[0], x: number, z: number, ux: number, uz: number, dist: number, floor: number, line: (d: number) => number, slack: number): boolean {
@@ -2312,12 +2322,12 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
   // Desde dentro del coche, el propio coche no tapa; y un coche no se esconde detrás de otro.
   // Dentro de la caja de una furgoneta solo cuenta si lo vieron meterse.
-  sees: (from, to) => !(nook && !nook.seen && nook.p > 0.9) && clearView(from, to.x, to.z, to.inCar),
+  sees: (from, to) => !(nook && !nook.seen && nook.p > 0.9) && (clearView(from, to.x, to.z, to.inCar, player.low) || (headUp() && clearView(from, to.x, to.z, false, 0, HEAD_RISE_M))),
   open(a, b) {
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const dist = Math.hypot(dx, dz);
     const { y } = player.position;
-    return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y), dist)) >= dist - 0.35;
+    return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y) - player.low, dist)) >= dist - 0.35;
   },
   tackle,
   resist(officer) {
@@ -2371,6 +2381,7 @@ function toggleHands(): void {
   }
   if (crime.wantedLevel < 1 || vehicle.occupied || ride || carrier() || downFor >= 0 || player.fallen || creative.flying) return;
   phone.close();
+  player.crouching = false;
   if (arsenal.equippedId !== null) {
     arsenal.holster();
     syncEquippedWeapon();
@@ -2393,16 +2404,20 @@ function policeShot(officer: NpcAgent): boolean {
   if (inWay) return false;
   // Tiran al pecho; alguna bala se va a la pierna y, de cerca, alguna a la cabeza.
   const luck = Math.random();
-  const mark: BodyPart = luck < 0.2 ? 'legs' : luck > 0.95 && dist < 9 ? 'head' : 'torso';
-  const flat = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : CHEST_M), dist);
-  if (firstWallDistance(vehicle.occupied ? world : footWorld, officer.x, officer.z, dx / dist, dz / dist, dist, officer.floor, flat, true) < dist - 0.35) return false;
+  let mark: BodyPart = luck < 0.2 ? 'legs' : luck > 0.95 && dist < 9 ? 'head' : 'torso';
+  const clear = (to: number): boolean => firstWallDistance(vehicle.occupied ? world : footWorld, officer.x, officer.z, dx / dist, dz / dist, dist, officer.floor, shotLine(officer.y + GUN_M, player.position.y + to, dist), true) >= dist - 0.35;
+  // Si solo asoma la cabeza, a la cabeza; pero es poco blanco y se falla mucho más.
+  const peeking = !clear(vehicle.occupied ? 0.85 : CHEST_M - player.low);
+  if (peeking && !(headUp() && clear(PART_Y.head))) return false;
+  if (peeking) mark = 'head';
   // Falla más de lejos, contra alguien que corre y contra el coche en marcha.
-  const spread = 0.035 + suspect.speed * 0.014;
+  const spread = (0.035 + suspect.speed * 0.014) * (peeking ? 2.2 : 1);
   const angle = Math.atan2(dx, dz) + (Math.random() + Math.random() - 1) * spread * 1.6;
   const rx = Math.sin(angle);
   const rz = Math.cos(angle);
   const range = 20;
-  const height = shotLine(officer.y + GUN_M, player.position.y + (vehicle.occupied ? 0.85 : PART_Y[mark]), dist);
+  const high = vehicle.occupied ? 0.85 : PART_Y[mark] - player.low * (mark === 'legs' ? 0.4 : 1);
+  const height = shotLine(officer.y + GUN_M, player.position.y + high, dist);
   const wall = firstWallDistance(footWorld, officer.x, officer.z, rx, rz, range, officer.floor, height, true);
   const body = rayCircleT(officer.x, officer.z, rx, rz, player.position.x, player.position.z, vehicle.occupied ? 1 : 0.27);
   const hit = body !== null && body < wall;
@@ -2419,7 +2434,7 @@ function policeShot(officer: NpcAgent): boolean {
     });
     return true;
   }
-  shotEnd.set(officer.x + rx * reach, player.position.y + (vehicle.occupied ? 0.85 : PART_Y[mark]), officer.z + rz * reach);
+  shotEnd.set(officer.x + rx * reach, player.position.y + high, officer.z + rz * reach);
   if (vehicle.occupied) {
     // La chapa para dos de cada tres balas.
     shotDir.set(rx * reach, vehicle.y + 0.35 + Math.random() * 0.85 - muzzleAt.y, rz * reach).normalize();
@@ -2805,7 +2820,7 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
       count += 1;
       continue;
     }
-    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M, dist), 0.3)) count += 1;
+    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) count += 1;
   }
   return count;
 }
@@ -2893,7 +2908,7 @@ function mapNow(): MapNow {
     speed: driving ? Math.abs(driving.speed) : 0,
     cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
     jobs: story.spots,
-    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver !== null).map(({ t }) => t.car)] : [],
+    police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
     hunt: crime.wantedLevel > 0 && !spotted ? hunt.zone : null,
     target: guide.target, route: guide.ahead, metres: guide.metres,
   };
@@ -2959,7 +2974,8 @@ const idle = (): Promise<void> => new Promise((resolve) => {
 /** Lo que no hace falta para empezar: los demás coches y las miniaturas de las tiendas. De uno en uno, sin parar el juego. */
 async function catchUp(): Promise<void> {
   warmUp();
-  const onStreet = traffic.cars.map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
+  // Primero los de servicio: la policía puede acudir en cualquier momento.
+  const onStreet = [...traffic.cars].sort((a, b) => b.unit - a.unit).map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
   for (const file of new Set([...onStreet, ...CAR_KINDS].map(fileOf))) {
     if (firstCars.has(file)) continue;
     await loadCar(file);
@@ -3807,7 +3823,8 @@ function tryAttack(held = false): void {
   const dirX = aim.dx / length;
   const dirZ = aim.dz / length;
   const power = weaponHold(weapon.id).kick;
-  steady = jolt(steady, power);
+  // Agachado, el arma da menos culatazo.
+  steady = jolt(steady, power * (player.low > 0.3 ? 0.6 : 1));
   player.muzzleWorld(muzzleAt);
   fx.shot(muzzleAt, dirX, dirZ, power);
   fx.casing(player.ejectWorld(shotEnd), dirX, dirZ, weapon.ammoId === 'ammo_shells');
@@ -4024,7 +4041,8 @@ function workGate(r: Ride, { pose, near, grip }: DoorWork, dt: number): void {
 const gateWay = new THREE.Vector3();
 
 function takeCar(car: Vehicle): void {
-  const stolen = traffic.driverOf(car) !== null;
+  // Sacar a un muerto no es atacar a nadie: cuenta como llevarse un coche.
+  const stolen = traffic.driverOf(car)?.alive === true;
   const police = isPolice(car.kind);
   // Contado como ocupado: así el propio coche no tapa la vista a los testigos.
   car.occupied = true;
@@ -4560,6 +4578,7 @@ function toggleVehicle(): void {
 
 /** Va hasta la puerta de un coche y se sube. */
 function boardCar(car: Vehicle): void {
+  player.crouching = false;
   if (crowd.held) crowd.letGo();
   const door = car.doorway(traffic.around(car));
   if (!door || (car.doored && !car.sideOf(door.x, door.z))) {
@@ -4876,6 +4895,10 @@ const PRESS: Partial<Record<Action, () => void>> = {
   view: switchView,
   fly: takeOff,
   jump: () => { if (!creative.flying && !vehicle.occupied && !ride && !carrier() && !player.fallen && downFor < 0) player.jump(strollWorld); },
+  crouch() {
+    if (creative.flying || vehicle.occupied || ride || carrier() || nook || handsUp || player.tied || player.fallen || player.haul || downFor >= 0 || custody || away) return;
+    player.crouching = !player.crouching;
+  },
   use: interact,
   rob: steal,
   greet() {
@@ -5257,7 +5280,7 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
     const ridden = vehicle.occupied ? vehicle : carrier();
     // Al saltar, la mirada sube con los pies.
     from(player.position.y, () => view.update(dt, {
-      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : eyesFoot.copy(player.position).setY(player.position.y + player.jumpHeightNow),
+      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : eyesFoot.copy(player.position).setY(player.position.y + player.jumpHeightNow - (view.close ? 0 : player.low * 0.8)),
       eyes: ridden && !ride ? ridden.overWheel(player.eyes(eyesAt)) : player.eyes(eyesAt),
       floor: player.floor,
       indoors: inside,
@@ -5348,7 +5371,7 @@ function step(dt: number, now: number): void {
   else if (!myBus) {
     if (creative.on && creative.flying) {
       const { x, z } = player.position;
-      if (creative.climb(dt, (pressed('jump') ? 1 : 0) - (pressed('sink') ? 1 : 0), input.run, world.groundAt(x, z))) land();
+      if (creative.climb(dt, (pressed('jump') ? 1 : 0) - (pressed('crouch') ? 1 : 0), input.run, world.groundAt(x, z))) land();
     }
     if (creative.flying) player.update(dt, { ...input, speedScale: input.run ? FLY.fast / PLAYER.run : FLY.speed / PLAYER.walk }, is3d() ? view : iso.basis, skyWorld);
     else if (!shedHelmet(dt, able && !player.tied && !aiming && !mouse.left && input.x === 0 && input.z === 0 && player.pace < 0.1 && player.jumpHeightNow === 0 && player.floor === 0 && crime.wantedLevel < 1)) player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
@@ -5367,7 +5390,7 @@ function step(dt: number, now: number): void {
   if (job && !job.car.occupied) job.car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
-  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);
+  if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.hunch, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);
   gunfire.left -= dt;
   if (trafficOn) medics.update(dt);
   updateDischarges(dt);
@@ -5434,6 +5457,8 @@ function step(dt: number, now: number): void {
   suspect.alive = able && !custody && !away;
   suspect.down = player.fallen;
   suspect.yields = handsUp;
+  suspect.crouched = player.low > 0.25;
+  suspect.aims = player.isAiming && suspect.armed && arsenal.equipped(inventory)?.weapon.ammoId ? { dx: player.facingX, dz: player.facingZ } : undefined;
   // De noche se ve menos, y a quien va cambiado hay que tenerlo delante.
   suspect.sight = (hunt.recognised(guise()) ? 24 : 7) * (1 - 0.3 * cycle.night);
   const watch = force.update(dt, crime.wantedLevel, suspect);
@@ -5607,7 +5632,7 @@ const dogNameOf = (a: NpcAgent): string => lifeOf(a.who ?? a.id).dog ?? 'su perr
 function promptsAt(px: number, pz: number): Prompt[] {
   const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
   if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.tied || crowd.corners.card) return [];
-  if (creative.flying) return [key('jump', 'Subir'), key('sink', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
+  if (creative.flying) return [key('jump', 'Subir'), key('crouch', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
     return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), key('view', 'Cámara'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(official(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];

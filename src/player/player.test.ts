@@ -171,3 +171,48 @@ describe('Subirse a las cosas', () => {
     expect(player.position.y).toBeCloseTo(0, 2);
   });
 });
+
+describe('Agacharse', () => {
+  const settle = (player: Player, x = 0, z = 0, run = false): void => { walk(player, x, z, 40, run); };
+
+  it('baja el pecho, va más despacio y hace menos ruido', () => {
+    const player = at(6, 0);
+    const steps: number[] = [];
+    player.onStep = (loud) => steps.push(loud);
+    walk(player, 0, 1, 60);
+    const upright = { pace: player.pace, step: Math.max(...steps) };
+    steps.length = 0;
+    player.reset(6, 0, world.groundAt(6, 0));
+    player.crouching = true;
+    settle(player);
+    expect(player.low).toBeGreaterThan(0.35);
+    walk(player, 0, 1, 90);
+    expect(player.pace).toBeLessThan(upright.pace * 0.7);
+    expect(Math.max(...steps)).toBeLessThan(upright.step * 0.6);
+  });
+
+  it('a la carrera también se agacha, y sigue agachado hasta soltar la tecla de correr', () => {
+    const player = at(6, 0);
+    walk(player, 0, 1, 20, true);
+    player.crouching = true;
+    walk(player, 0, 1, 40, true);
+    expect(player.crouching).toBe(true);
+    expect(player.pace).toBeLessThan(PLAYER.walk);
+    walk(player, 0, -1, 5);
+    walk(player, 0, -1, 20, true);
+    expect(player.crouching).toBe(false);
+  });
+
+  it('correr o saltar lo pone de pie, y agachado no despega', () => {
+    const player = at(6, 0);
+    player.crouching = true;
+    settle(player);
+    expect(player.jump(world)).toBe(false);
+    settle(player);
+    expect([player.crouching, player.low, player.jumpHeightNow]).toEqual([false, 0, 0]);
+    player.crouching = true;
+    settle(player);
+    settle(player, 0, 1, true);
+    expect(player.crouching).toBe(false);
+  });
+});

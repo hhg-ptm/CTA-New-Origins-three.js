@@ -664,6 +664,9 @@ ortográfica) ya no existe.
 
 ### Coches patrulla
 
+- A quien matan dentro de un coche se queda en su asiento. Con el conductor muerto, el compañero vivo se baja y el coche ya no lo mueve nadie; para
+  llevárselo hay que sacar el cuerpo. La ambulancia no atiende a los que siguen dentro de un coche.
+
 - `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Por orden de
   salida: dos coches de la Local y, desde tres estrellas, todocamino, compacto y furgón de la Nacional (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
 - Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
@@ -687,6 +690,23 @@ ortográfica) ya no existe.
 - `src/game/moods.ts` decide el ánimo por la frase, lo que está haciendo o el gesto. Dolor y muerte mandan.
 - La cámara se acerca hasta 4,5 m (antes 9) para ver las caras; a la distancia normal apenas se distinguen.
 - `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
+
+### Agacharse
+
+- `C` agacha y levanta (volando, baja). Correr o saltar pone de pie; pulsada a la carrera, agacha hasta soltar la tecla de correr. Se anda un 42 % más despacio y casi sin ruido.
+- La postura es `ducked` (`src/core/gait.ts`): baja la cadera y recalcula cada pierna para que el pie no se mueva de su sitio. El arma
+  baja con el cuerpo en las tres cámaras (`low` en `src/game/hold.ts`).
+- De pie, la cabeza asoma por encima de un coche y la policía la ve y le dispara, con peor puntería. Agachado, el coche tapa del todo.
+
+### Táctica de la policía
+
+- **Tiroteo:** se turnan para asomarse, se cubren desde ángulos distintos, se meten si se les apunta y, si el jugador lleva 3 s
+  atrincherado y no lo tienen ya entre dos, uno lo rodea mientras los demás lo entretienen. El que está solo pide refuerzos.
+- **Búsqueda:** calculan por dónde seguía huyendo (`hunch`, también para los coches patrulla), miran primero los rincones que no se veían
+  y no repiten los que ya ha registrado otro. Oyen más lejos a quien corre y casi nada a quien va agachado.
+- **Detención:** el primero detiene y los demás cierran la salida.
+- Diez agentes en un tiroteo cuestan unos 0,9 ms por fotograma. Las búsquedas de refugio se reparten entre fotogramas (`NOOK_LOOKS`).
+- Capturas en `docs/evidence/agacharse-y-policia/`.
 
 ### Policía, heridas y atropellos
 

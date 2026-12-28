@@ -30,6 +30,7 @@ function town(at: Partial<Suspect>) {
   const traffic: Traffic = new Traffic(PROTOTIPO.traffic, PROTOTIPO.roads, world, () => list, {
     honk: () => { log.honks += 1; },
     bail: () => {},
+    stayed: (a) => npcs.remove(a),
     struck: (hits) => { for (const h of hits) if (h.who.id !== -1) npcs.shove(h.who as never, h.vx * 0.05, h.vz * 0.05, world); },
     crashed: () => { log.crashes += 1; },
     hidden: () => true,
@@ -160,5 +161,61 @@ describe('salidas de los coches patrulla', () => {
       from.add(`${Math.round(car.car.x / 25)},${Math.round(car.car.z / 25)}`);
     }
     expect(from.size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('agentes muertos dentro del coche', () => {
+  const ready = () => {
+    const s = town({ x: 0, z: 32 });
+    s.run(3, 0);
+    const { t } = s.patrols.units.find((u) => u.t.out)!;
+    return { ...s, t, driver: t.driver!, mate: t.mate! };
+  };
+
+  it('se quedan en su asiento aunque el coche tenga que parar junto al sospechoso', () => {
+    const { t, driver, mate, npcs, run, patrols } = ready();
+    npcs.damageAgent(driver, 200);
+    npcs.damageAgent(mate, 200);
+    run(20, 2);
+    expect([driver.seat, mate.seat]).toEqual([t.car, t.car]);
+    expect([t.driver, t.mate]).toEqual([driver, mate]);
+    expect(npcs.agents).not.toContain(driver);
+    expect(npcs.agents).not.toContain(mate);
+    expect(patrols.manned(t.car)).toBe(false);
+    expect(patrols.aboard).not.toContain(driver);
+  });
+
+  it('el compañero vivo sale solo y no vuelve a un coche sin conductor', () => {
+    const { t, driver, mate, npcs, run, patrols } = ready();
+    npcs.damageAgent(driver, 200);
+    run(4, 2);
+    expect(mate.seat).toBeUndefined();
+    expect(npcs.agents).toContain(mate);
+    expect(driver.seat).toBe(t.car);
+    expect(patrols.ride(mate)).toBeNull();
+  });
+
+  it('con el compañero muerto, el conductor baja y lo deja en el coche', () => {
+    const { t, driver, mate, npcs, traffic } = ready();
+    npcs.damageAgent(mate, 200);
+    t.car.speed = 0;
+    expect(traffic.unload(t)).toEqual([driver]);
+    expect(mate.seat).toBe(t.car);
+  });
+
+  it('al que matan sin haberse levantado vuelve a quedar sentado; si ya estaba fuera, cae en la calle', () => {
+    for (const [wait, stays] of [[0.2, true], [1.3, false]] as const) {
+      const { t, driver, npcs, patrols, traffic, run } = ready();
+      t.car.speed = 0;
+      patrols.deploy(t.car);
+      expect(npcs.agents).toContain(driver);
+      expect(traffic.rising(t.car)).toContain(driver);
+      run(wait, 2);
+      npcs.damageAgent(driver, 200);
+      run(0.2, 2);
+      expect(driver.seat === t.car).toBe(stays);
+      expect(npcs.agents.includes(driver)).toBe(!stays);
+      expect(driver.leaving).toBeUndefined();
+    }
   });
 });

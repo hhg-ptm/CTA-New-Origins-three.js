@@ -26,6 +26,14 @@ describe('Teclas', () => {
     expect(new Bindings(store).code('use')).toBe('KeyF');
   });
 
+  it('quien tenía cambiada la tecla de bajar volando la conserva para agacharse', () => {
+    const store = memory();
+    new Bindings(store).set('crouch', 'KeyN');
+    const [key, saved] = [...store.data][0]!;
+    const old = memory({ [key]: saved.replace('"crouch"', '"sink"') });
+    expect(new Bindings(old).code('crouch')).toBe('KeyN');
+  });
+
   it('no deja usar Escape y descarta datos estropeados', () => {
     const keys = new Bindings();
     expect(keys.set('use', 'Escape')).toBe(false);

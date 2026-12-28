@@ -80,21 +80,21 @@ export class Patrols {
 
   /** ¿Hay algún coche que pueda traer agentes, o que ya los haya traído? */
   get answering(): boolean {
-    return this.units.some(({ t, crew }) => t.out && !t.car.occupied && (t.driver !== null || crew.some((a) => a.active && a.alive)));
+    return this.units.some(({ t, crew }) => t.out && !t.car.occupied && (t.driver?.alive || t.mate?.alive || crew.some((a) => a.active && a.alive)));
   }
 
   private unitOf(a: NpcAgent): Unit | undefined {
     return this.units.find((u) => u.crew.includes(a));
   }
 
-  /** Agentes que van dentro de los coches. */
+  /** Agentes vivos que van dentro de los coches. */
   get aboard(): NpcAgent[] {
-    return this.units.flatMap(({ t }) => [t.driver, t.mate].filter((a) => a !== null));
+    return this.units.flatMap(({ t }) => [t.driver, t.mate].filter((a): a is NpcAgent => a?.alive === true));
   }
 
   /** ¿Va alguien dentro de este coche patrulla? */
   manned(car: Vehicle): boolean {
-    return this.units.some(({ t }) => t.car === car && t.driver !== null);
+    return this.units.some(({ t }) => t.car === car && (t.driver?.alive || t.mate?.alive));
   }
 
   /** Puerta por la que un agente vuelve a su coche, si sigue siendo suyo y anda. */
@@ -102,7 +102,8 @@ export class Patrols {
     const unit = this.unitOf(a);
     if (!unit || a.seat) return null;
     const { car, out } = unit.t;
-    if (!out || car.occupied || car.wrecked || car.fuse >= 0 || car.flat.filter(Boolean).length > 1) return null;
+    // Con el conductor muerto al volante ya no lo lleva nadie.
+    if (!out || unit.t.driver?.alive === false || car.occupied || car.wrecked || car.fuse >= 0 || car.flat.filter(Boolean).length > 1) return null;
     return this.traffic.door(car, unit.t.driver !== null);
   }
 
@@ -114,11 +115,11 @@ export class Patrols {
     this.hooks.gone(a, unit.t.car);
   }
 
-  /** Bajan los que haya dentro. */
+  /** Bajan los que sigan vivos; un muerto se queda en su asiento. */
   deploy(car: Vehicle): void {
     const unit = this.units.find((u) => u.t.car === car);
     if (!unit) return;
-    for (const a of [this.traffic.mateOut(unit.t), this.traffic.stepOut(unit.t)]) if (a) this.hooks.landed(a, car);
+    for (const a of this.traffic.unload(unit.t)) this.hooks.landed(a, car);
     unit.t.siren = false;
   }
 
@@ -157,7 +158,7 @@ export class Patrols {
     }
     // En una huida larga, el que se ha quedado atrás deja el sitio a uno que corte la calle.
     if (level >= 3 && this.chase > 8 && this.nextBlock <= 0 && !this.units.some((u) => u.block)) {
-      const last = this.units.filter(({ t }) => t.out && t.driver && !t.car.occupied && Math.hypot(t.car.x - suspect.x, t.car.z - suspect.z) > 60 && this.hooks.hidden(t.car.x, t.car.z))[0];
+      const last = this.units.filter(({ t }) => t.out && t.driver?.alive && !t.car.occupied && Math.hypot(t.car.x - suspect.x, t.car.z - suspect.z) > 60 && this.hooks.hidden(t.car.x, t.car.z))[0];
       if (last) {
         this.traffic.retire(last.t);
         last.look = 0;
@@ -285,12 +286,14 @@ export class Patrols {
     // En calma, el corte de calle se levanta.
     if (!goal) unit.block = null;
     const outside = unit.crew.filter((a) => a.alive && a.active && !a.seat);
-    if (!t.driver) {
+    if (!t.driver?.alive) {
       t.siren = false;
       t.prey = null;
-      car.beacons = (goal !== null || unit.block !== null) && !car.wrecked && outside.length > 0;
+      // Con el conductor muerto, el compañero sale en cuanto el coche se para; las luces se quedan como estaban.
+      if (t.mate?.alive && (car.fuse >= 0 || Math.abs(car.speed) < 0.3)) this.deploy(car);
+      if (!t.driver) car.beacons = (goal !== null || unit.block !== null) && !car.wrecked && outside.length > 0;
       // Sin nadie que vuelva a por él, lo recoge la grúa cuando no se ve.
-      if (outside.length === 0 && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
+      if (outside.length === 0 && !t.mate?.alive && t.left > LEFT_S && this.hooks.hidden(car.x, car.z)) this.traffic.retire(t);
       return;
     }
     if (car.fuse >= 0) {

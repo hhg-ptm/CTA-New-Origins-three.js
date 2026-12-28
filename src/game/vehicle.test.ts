@@ -10,6 +10,7 @@ import type { CollisionWorld } from '../player/player';
 import { Materials } from '../render/materials';
 import { World } from '../world/world';
 import { PROTOTIPO } from '../world/zones/prototipo';
+import { CAR_KINDS } from './carModels';
 import { footCollisionWorld, NUDGE, road, Vehicle } from './vehicle';
 
 /** Mundo mínimo con un muro infinito en z = wallZ (ocupa z < wallZ). */
@@ -49,6 +50,13 @@ describe('Vehicle', () => {
     expect(wet.stop / dry.stop).toBeGreaterThan(1.25);
     expect(wet.stop / dry.stop).toBeLessThan(1.6);
     expect(wet.turned / dry.turned).toBeLessThan(0.82);
+  });
+
+  it('el descarte rápido por distancia no se deja ningún trozo de carrocería', () => {
+    for (const kind of CAR_KINDS) {
+      const { bulk, reach } = new Vehicle({ x: 0, z: 0, heading: 0 }, kind);
+      expect(Math.max(...bulk.spine.map(Math.abs)) + bulk.half, kind).toBeLessThanOrEqual(reach);
+    }
   });
 
   it('bloquea al jugador a pie contra la carrocería esté donde esté aparcado', () => {
