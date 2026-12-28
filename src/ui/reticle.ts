@@ -10,6 +10,8 @@ export interface Sight {
   part?: string | undefined;
   /** Hay un muro antes de llegar al cursor. */
   blocked: boolean;
+  /** Fija en el centro, a ras de suelo, y no en el sitio del cursor. */
+  centred?: boolean;
   /** El cursor queda más allá del alcance del arma. */
   far: boolean;
   /** Parte hecha de la recarga, o `null`. */
@@ -73,6 +75,8 @@ export class Reticle {
   private readonly cross: SVGElement;
   private readonly mark: SVGElement;
   private readonly label: SVGElement;
+  /** Hace de cursor. */
+  private instead = false;
   private last = '';
   private hitAt = -Infinity;
 
@@ -99,10 +103,11 @@ export class Reticle {
   }
 
   show(sight: Sight | null): void {
-    if (this.root.hidden !== (sight === null)) {
-      this.root.hidden = sight === null;
-      document.body.classList.toggle('aiming', sight !== null);
-    }
+    this.root.hidden = sight === null;
+    // En el centro no va con el cursor: si el navegador no lo tiene capturado, hay que verlo.
+    const instead = sight !== null && !sight.centred;
+    if (instead !== this.instead) document.body.classList.toggle('aiming', instead);
+    this.instead = instead;
     if (!sight) return;
     this.root.style.transform = `translate(${sight.x}px, ${sight.y}px)`;
     this.mark.style.opacity = Math.max(0, 1 - (performance.now() - this.hitAt) / HIT_MS).toFixed(2);

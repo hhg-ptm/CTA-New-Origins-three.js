@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Countenance } from '../core/expression';
 import { mist } from './mist';
-import { makeSkirt, pressHair, shapeBody, tuckHair, shapeHead, trimBeard, wear, type BeardStyle, type Build, type Face, type HairStyle } from './physique';
+import { lowerTail, makeSkirt, pressHair, shapeBody, tuckHair, shapeHead, trimBeard, wear, type BeardStyle, type Build, type Face, type HairStyle } from './physique';
 
 /** Estampado de la camisa, calculado sobre la pose de reposo para que siga a la tela. */
 export interface Pattern {
@@ -361,7 +361,7 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
     if (node.name === 'Pants') pants = skinned;
     if (HEADWEAR.has(node.name)) {
       const hair = HAIR_PARTS.has(node.name);
-      if (hair && covered !== undefined && node.name !== 'Ponytail') pressHair(node);
+      if (hair && covered !== undefined) (node.name === 'Ponytail' ? lowerTail : pressHair)(node);
       if (node.name === 'Beard' && look.beardStyle) trimBeard(node, look.beardStyle);
       shapeHead(node, face);
       if (look.helmeted && (hair || node.name === 'Head')) tuckHair(node);

@@ -252,9 +252,18 @@ const cursorNeeded = (): boolean => !is3d() || dialogOpen() || phone.open;
 let mouseFreed = true;
 function holdMouse(): void {
   if (cursorNeeded() || document.pointerLockElement) return;
-  // Recién soltado, el navegador puede negarse: entonces se captura con un clic.
-  void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {});
+  // Tras pulsar Escape, el navegador no lo devuelve hasta pasado un segundo: se le pide otra vez, y si no, con un clic.
+  void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => {
+    window.clearTimeout(askAgain);
+    askAgain = window.setTimeout(() => {
+      if (cursorNeeded() || document.pointerLockElement || !document.hasFocus()) return;
+      void Promise.resolve(renderer.domElement.requestPointerLock()).catch(() => notify('Haz clic en el juego para volver a mirar con el ratón.', 4000));
+    }, 1400);
+  });
 }
+let askAgain = 0;
+/** Cuándo ha abierto la pausa el propio navegador al soltar el ratón. */
+let pausedAt = -Infinity;
 function freeMouse(): void {
   mouseFreed = true;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -263,6 +272,8 @@ let cursorWas = true;
 /** Al abrir un menú o el móvil se suelta el ratón, y al cerrarlo se recupera. */
 function tendMouse(): void {
   const needed = cursorNeeded();
+  // Con el juego parado nadie quita la mira, y con ella puesta no se ve el cursor.
+  if (dialogOpen()) reticle.show(null);
   if (needed && document.pointerLockElement) freeMouse();
   else if (!needed && cursorWas) holdMouse();
   cursorWas = needed;
@@ -275,6 +286,7 @@ document.addEventListener('pointerlockchange', () => {
   // Escape con el ratón capturado no llega al juego: se abre la pausa, como sin capturar.
   if (!mouseFreed && !cursorNeeded()) {
     releaseInput();
+    pausedAt = performance.now();
     menu.show();
   }
   mouseFreed = true;
@@ -1239,6 +1251,7 @@ function updateReticle(aiming: boolean, aim: { dx: number; dz: number } | null):
   reticle.show({
     x: is3d() ? window.innerWidth / 2 : mouse.x,
     y: is3d() ? window.innerHeight / 2 : mouse.y,
+    centred: is3d(),
     radius,
     chance: aimedSeat && gun && cursor <= reach ? hitChance(spread, cursor, aimedSeat.part === 'head' ? HEAD_R : undefined) : line.hitAgent ? hitChance(spread, line.distance, line.part === 'head' ? HEAD_R : undefined) : null,
     part: gun && aimedSeat?.part === 'head' ? 'Cabeza' : gun && line.hitAgent && line.part !== 'torso' ? (line.part === 'head' ? 'Cabeza' : 'Piernas') : undefined,
@@ -4434,6 +4447,8 @@ window.addEventListener('keydown', (event) => {
   // Con una pantalla abierta el navegador conserva las suyas (F5, F12, Ctrl+…).
   if (action || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
   if (event.repeat && !shopUi.open && !(phone.open && event.code.startsWith('Arrow'))) return;
+  // Algún navegador suelta el ratón y además manda la tecla: sin esto, la pausa se cerraría nada más abrirse.
+  if (menu.open && event.code === 'Escape' && performance.now() - pausedAt < 250) return;
   if (menu.open) menu.key(event.code);
   else if (mapScreen.pausing) mapScreen.key(event.code, action === 'map');
   else if (shopUi.open) shopUi.key(event.code);

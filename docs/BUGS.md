@@ -187,7 +187,9 @@ Todo corregido; capturas en `docs/evidence/reporte-28-dic/`.
 | Fallo | Causa | Arreglo |
 |---|---|---|
 | La mano atravesaba el subfusil | Las manos eran las de la figura, dobladas a ojo sobre un arma sin empuñadura de verdad | Manos y armas modeladas la una para la otra (`gripHands.ts`) |
-| Sin apuntar, el arma cruzada en la barriga y los codos hacia fuera | La postura bajada venía de antes de cambiar las manos | Culata al hombro, cañón al suelo y codos pegados (`READY` y `ELBOWS` en `hold.ts`); la pistola, junto al muslo |
+| Sin apuntar, el arma cruzada en la barriga y los codos hacia fuera | La postura bajada venía de antes de cambiar las manos | Cruzada y pegada al cuerpo, con los dos codos doblados (`READY` y `ELBOWS` en `hold.ts`); la pistola, junto al muslo |
+| Al pausar con `ESC` no salía el cursor | La mira oculta el cursor y, con el juego parado, nadie la quitaba | Se quita al abrir cualquier pantalla; a ras de suelo ya no lo oculta. Al volver se recupera el ratón o se avisa de que hace falta un clic |
+| Coleta suelta en el aire tras la gorra | Se ata en la coronilla, que la gorra aplasta | Con gorra o sombrero se ata en la nuca (`lowerTail`) |
 | Balas cortas y dispersas | Alcances de 11 a 18 m y mucha dispersión | Pistola 70 m, subfusil 85, escopeta 35, y cerca de la mitad de dispersión o menos |
 | La cabeza no mataba | Era un multiplicador, y sin apuntar a alguien no se miraba dónde daba | Un tiro mata, y la altura de la bala decide la parte |
 | Misma mira para todo | Una sola cruz | Una por arma, y marca al acertar |
