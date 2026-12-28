@@ -2,7 +2,7 @@ import type { Rect } from '../world/reach';
 import { MapPainter, SIDE_PX, TILE_PX, tileRect, type Shapes } from './mapPainter';
 
 /** Niveles de detalle: `2 ** nivel` píxeles por metro. El más lejano se guarda siempre, de fondo. */
-export const FAR_LEVEL = -2;
+export const FAR_LEVEL = -3;
 const NEAR_LEVEL = 3;
 /** Teselas guardadas (1 MB cada una) y encargadas a la vez. */
 const KEPT = 150;

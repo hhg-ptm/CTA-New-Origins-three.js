@@ -546,7 +546,7 @@ export class Traffic {
 
   /** Espera a que quien sube se siente y cierre. */
   private settleIn(t: TrafficCar, right: boolean): void {
-    t.car.openDoor(right, BOARD_S * 0.85);
+    t.car.openDoor(right, BOARD_S * 0.68);
     t.hold = Math.max(t.hold, BOARD_S + 0.4);
   }
 

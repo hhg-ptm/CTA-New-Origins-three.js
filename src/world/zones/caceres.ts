@@ -27,6 +27,7 @@ import { pointInPolygon, segmentPolygon, type Vec2 } from '../../core/geom';
 import type { RoadNet } from '../../core/roads';
 import source from './caceres.json';
 import chart from './caceres-mapa.json';
+import comarca from './caceres-comarca.json';
 import { inReach } from '../reach';
 import { CHURCH, OUTWARD, companyStairs, spot } from './caceres-compania';
 
@@ -43,7 +44,7 @@ import { CHURCH, OUTWARD, companyStairs, spot } from './caceres-compania';
  * Cabezarrubia y La Sierrilla a Los Castellanos, El Vivero y El Junquillo; y tres brazos
  * que salen de la ciudad: Las Capellanías; Gredos, Mejostilla, Cáceres el Viejo y Vegas
  * del Mocho; y Aldea Moret con Casa Plata; y la Montaña, con su carretera, el santuario
- * y el mirador. Entre brazo y brazo es campo, sin detalle.
+ * y el mirador. Entre brazo y brazo, el campo: la sierra, la autovía, el Guadiloba y las dehesas.
  *
  * Los datos los genera `tools/build_ciudad.mjs` a partir de OpenStreetMap
  * (© colaboradores, ODbL), Catastro (alturas y huellas) e IGN (relieve). Aquí solo
@@ -53,6 +54,7 @@ interface Source {
   terrain: { x0: number; z0: number; cell: number; nx: number; nz: number; relief: string };
   bounds: ZoneDef['bounds'];
   reach: NonNullable<ZoneDef['reach']>;
+  settled: NonNullable<ZoneDef['settled']>;
   surfaces: { kind: SurfaceDef['kind']; poly: number[] }[];
   islets: { poly: number[]; paved?: boolean; bars?: boolean }[];
   hatches: number[][];
@@ -395,6 +397,7 @@ export const CACERES: ZoneDef = {
   urban: true,
   bounds: data.bounds,
   reach: data.reach,
+  settled: data.settled,
   spawn,
   car: { ...data.parking.reduce((a, b) => (Math.hypot(b.x - spawn.x, b.z - spawn.z) < Math.hypot(a.x - spawn.x, a.z - spawn.z) ? b : a)) },
   roads: data.roads,
@@ -486,7 +489,7 @@ export const CACERES: ZoneDef = {
   totems: TOTEMS,
   monuments,
   bullring: data.bullring,
-  chart: { ...chart, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
+  chart: { ...chart, around: comarca, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
   pickups: [],
   halls: premises.halls,
   garages: premises.garages,

@@ -1,4 +1,4 @@
-# Informe de fallos — 2026-12-27
+# Informe de fallos — 2026-12-28
 
 Revisión del código de juego e interfaz, más pruebas en el navegador (compra y venta de coches,
 persecuciones, detención, robo del patrulla, interiores y partidas largas aceleradas).
@@ -6,6 +6,30 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 **Cómo se ha comprobado cada uno:** *prueba* = hay una prueba automática que fallaba antes y ahora pasa;
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
+
+## Puertas, robo y vista al volante, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Al robar un coche aparcado se entraba sin que se abriera la puerta: esos coches no movían sus piezas estando parados | Se actualizan como los demás, y además hay que forzarlos | jugando |
+| En primera persona el volante tapaba la calle | Los ojos suben por encima del aro y se adelantan, sin tocar el techo | jugando, 25 modelos |
+| La carga de la furgoneta se abría sin tocar los portones | El personaje va, los abre, y los cierra al terminar | jugando |
+| La puerta giraba a velocidad fija y la mano no llegaba al tirador | Hoja con inercia y mano que la sigue | prueba |
+| Con coches pegados a los lados se entraba por detrás, a través de la chapa | Se pasa de lado o se avisa de que no hay sitio | código |
+
+## Mapa con partes en negro, 28 de diciembre
+
+El mapa solo tenía datos de los barrios: entre ellos y alrededor no había nada, y se veía negro. Ahora todo el rectángulo es terreno real que se
+recorre y, fuera de él, el mapa pinta la comarca. Al llenarlo salieron estos fallos, ya corregidos en el generador:
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Escalones de hasta 6 m al entrar en los puentes nuevos: lo hondo se comía el estribo | Lo hondo acaba en el talud, el estribo entra bajo el tablero y ninguno pasa del 5 % de pendiente | prueba |
+| Encinas en mitad de los caminos | 756 troncos apartados a la orilla | jugando |
+| Una vivienda en mitad del campo a la que no se llegaba andando | En el campo no se abren viviendas | prueba |
+| El asfalto bajo un puente contaba como isleta | Se descarta lo que cae bajo un tablero | prueba |
+| Acera, bordillo y farolas de ciudad en la autovía y las carreteras | Cuneta de tierra; luz solo junto a casas y glorietas | jugando |
+| Losa de plaza alrededor de las casetas de la sierra | En el campo solo tienen explanada los edificios grandes | jugando |
 
 ## Lista del usuario, 27 de diciembre
 

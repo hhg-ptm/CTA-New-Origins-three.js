@@ -20,6 +20,8 @@ export interface ZoneDef {
   bounds: Rect;
   /** Si la zona no es un rectángulo, los que la forman, montados unos sobre otros. */
   reach?: readonly Rect[];
+  /** Las partes habitadas: de ahí es la gente. Lo demás es campo. */
+  settled?: readonly Rect[];
   spawn: Vec2;
   car: Vec2 & { heading: number };
   /** Calles por las que circulan coches, y cuántos hay de día. */
@@ -79,7 +81,7 @@ export interface ZoneDef {
   islets?: readonly { poly: readonly Vec2[]; paved?: boolean; bars?: boolean }[];
   /** Triángulos cebreados en el asfalto. */
   hatches?: readonly (readonly Vec2[])[];
-  /** Rayas de las plazas de un aparcamiento: x, z de una punta y de la otra. */
+  /** Rayas de las plazas de un aparcamiento y de los bordes de las carreteras: x, z de una punta y de la otra. */
   stripes?: readonly (readonly [number, number, number, number])[];
   courts?: readonly CourtDef[];
   pools?: readonly PoolDef[];
@@ -106,6 +108,21 @@ export interface ChartDef {
   squares: readonly (Vec2 & { name: string; r: number })[];
   sights: readonly (Vec2 & { name: string; kind: string })[];
   foot: { nodes: readonly number[]; links: readonly number[] };
+  around?: AroundDef;
+}
+
+/** Lo que rodea a la zona y solo se ve en el plano: líneas y recintos en listas planas x, z. */
+export interface AroundDef {
+  bounds: { x0: number; z0: number; x1: number; z1: number };
+  main: readonly (readonly number[])[];
+  lane: readonly (readonly number[])[];
+  trail: readonly (readonly number[])[];
+  rail: readonly (readonly number[])[];
+  river: readonly (readonly number[])[];
+  water: readonly (readonly number[])[];
+  town: readonly (readonly number[])[];
+  block: readonly (readonly number[])[];
+  places: readonly (Vec2 & { name: string; r: number })[];
 }
 
 export type Bay = Vec2 & { heading: number };

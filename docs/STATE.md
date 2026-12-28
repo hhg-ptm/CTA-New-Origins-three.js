@@ -1,4 +1,4 @@
-# Estado — 2026-12-27
+# Estado — 2026-12-28
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -37,6 +37,7 @@ ortográfica) ya no existe.
    12. La Montaña (carretera, santuario, mirador, Sagrado Corazón y casa de ejercicios) y las cocheras de los autobuses: **hecho, pendiente
       de su visto bueno.**
    13. Recinto ferial, con el hípico y la ITV, y polígono Ganadero: **hecho, pendiente de su visto bueno.**
+   14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
@@ -153,6 +154,16 @@ ortográfica) ya no existe.
   aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. La cumbre lleva una malla de medio metro
   (`src/world/zones/caceres-cumbre.ts`, `patches` en `TerrainGrid`): muros, rampa, paseo y peñas, con las cotas del IGN en la carretera y la
   explanada. **Aproximado:** el alto de las peñas, los tejados y la parte de atrás del santuario, y la casa de ejercicios.
+- **Mapa sin huecos (28 de diciembre).** Los 7,8 × 10 km se recorren enteros (`tools/rectangulo.mjs`). El campo de entre los barrios lleva las
+  casas del Catastro, los caminos, cercas y charcas de OpenStreetMap, el relieve del IGN y el arbolado de la foto aérea
+  (`tools/campo.mjs`, que se pasa antes de `build_ciudad.mjs`). Los quince puentes de la autovía, las carreteras y el tren salen de
+  `tools/puentes.mjs`. Las carreteras van con cuneta de tierra, sin acera ni bordillo, y solo hay farolas junto a las casas y en las glorietas.
+  Los vecinos siguen saliendo solo en los barrios (`settled`).
+  Alrededor, el mapa de la tecla M y el pequeño pintan la comarca de verdad: carreteras, ríos, embalses y pueblos (`tools/comarca.mjs`,
+  `caceres-comarca.json`). Esa parte no se pisa. Los colores del mapa son más claros. Capturas en `docs/evidence/mapa-completo/`.
+  La autovía y las carreteras llevan arcén y rayas. A 1920 × 1080, 60 FPS de mediana en Cánovas, la A-66, la sierra y el Guadiloba, con p99 de
+  17 ms en el campo y 50 ms en Cánovas recién llegado. De la descarga al juego, 9 s (antes, 8 s), y unos 980 MB de memoria tras un rato.
+  **Aproximado:** la altura libre, los pilares y la pendiente de los puentes, y el matorral.
 - El ferial y el Ganadero, en `tools/ferial.mjs`: explanadas, pistas del hípico y linderos de las fincas, calcados de la foto aérea del PNOA con
   unos dos metros de error (el Catastro no divide las fincas del Ganadero). Las naves de la ITV salen de
   OpenStreetMap, porque el Catastro no las trae. Calles sin acera, tapias de bloque, postes de la luz y caballos.
@@ -416,6 +427,13 @@ ortográfica) ya no existe.
 - Revelado de color sin pase extra (`src/render/grade.ts`) y cielo azul con nubes de
   bloques (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
 - El conductor va sentado dentro del coche.
+- Un coche ajeno aparcado está cerrado: se rompe la luna con dos golpes, se mete la mano y se quita el pestillo (etapa `break` del viaje,
+  `breakWork` en `src/core/ride.ts`). Parte de los modelos lleva alarma (`NO_ALARM` y `SURE_ALARM` en `src/main.ts`; el resto, algo más de la
+  mitad): suena y destella 60 s, también en marcha. **Sin comprobar de oído:** el sonido de la alarma.
+- Las puertas tienen inercia (`swung` en `src/render/carDoor.ts`): rebotan en el tope y se cierran de un portazo, que suena cuando de verdad
+  cierra. La mano sigue al tirador (`Hold.touch`). Entre dos coches juntos se sale de lado; sin sitio para la puerta no se puede subir.
+- Los portones de las furgonetas se abren a mano antes de guardar, subirse detrás o meter a alguien, y se cierran al acabar. Hace falta
+  sitio libre detrás. Al volante, los ojos van por encima del aro (`Vehicle.overWheel`). Capturas en `docs/evidence/puertas-y-robo/`.
 - Con `F` el personaje anda hasta la puerta, la abre, sube y cierra; al bajar, al revés. Moverse mientras va
   hacia la puerta lo cancela. Las puertas delanteras se recortan del modelo por shader
   (`src/render/carDoor.ts`), también en coches abollados. Los vecinos y la policía suben y bajan igual.

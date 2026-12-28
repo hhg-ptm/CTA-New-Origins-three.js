@@ -47,7 +47,7 @@ import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
-import { BOARD_S, HAUL_S, PUSH } from './core/ride';
+import { BOARD_S, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
 import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
@@ -548,6 +548,8 @@ interface Care {
   shot: boolean;
   /** Ya lo ha robado: volver a subirse no es otro delito. */
   stolen: boolean;
+  /** Tiene el pestillo quitado, aunque no haya llegado a llevárselo. */
+  forced?: boolean;
   /** Ya se ha avisado al que conduce de que arde. */
   warned?: boolean;
 }
@@ -609,13 +611,12 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
     car.settle(world);
     careOf(car).wear?.repair();
     car.detail(false);
-    Object.assign(careOf(car), { smoke: 0, wreck: 0, shot: false, stolen: false });
+    Object.assign(careOf(car), { smoke: 0, wreck: 0, shot: false, stolen: false, forced: false });
   },
   alight(driver, car, upset) {
     npcs.adopt(driver);
     crowd.arrived(driver, car, upset);
     sound.play('doorOpen', car, { gain: 0.35, reach: 14 });
-    sound.play('doorShut', car, { gain: 0.45, delay: 0.7, reach: 14 });
   },
   claim: () => crowd.claimCar(),
   taken: (at) => parked.holds(at),
@@ -627,11 +628,9 @@ const patrols = new Patrols(traffic, world.zone.roads, {
   landed(officer, car) {
     npcs.adopt(officer);
     sound.play('doorOpen', car, { gain: 0.5, reach: 18 });
-    sound.play('doorShut', car, { gain: 0.5, delay: 0.5, reach: 18 });
   },
-  gone(officer, car) {
+  gone(officer) {
     npcs.remove(officer);
-    sound.play('doorShut', car, { gain: 0.5, reach: 18 });
   },
   hidden: (x, z) => unseen(x, z),
   open: roomToDrive,
@@ -726,7 +725,7 @@ let alighting = false;
 /** Lo que hay en la caja de cada furgoneta. */
 const cargo = new Cargo();
 /** Furgoneta en la que el jugador va detrás: por dónde va subiendo o bajando, y si algún agente lo vio meterse. */
-let nook: { car: Vehicle; p: number; way: 1 | -1; from: { x: number; z: number }; seen: boolean } | null = null;
+let nook: { car: Vehicle; p: number; way: 1 | -1; from: { x: number; z: number }; seen: boolean; wait: number } | null = null;
 /** Lo que lleva al jugador sin que él conduzca. */
 const carrier = (): Vehicle | null => myBus ?? nook?.car ?? null;
 
@@ -1350,8 +1349,23 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
 
 /** Humo, fuego y explosión del coche, lo conduzca alguien o no. */
 const carSpot = new THREE.Vector3();
+/** Lo que suena la alarma de un coche y cada cuánto se repite el aullido. */
+const ALARM_S = 60;
+const ALARM_EVERY_S = 1.05;
+/** Los viejos y los más sencillos no la llevan; los caros, siempre; del resto, algo más de la mitad. */
+const NO_ALARM: ReadonlySet<CarKind> = new Set<CarKind>(['classic', 'sixties', 'hurdes', 'encina', 'romera', 'bubble', 'offroad']);
+const SURE_ALARM: ReadonlySet<CarKind> = new Set<CarKind>(['limousine', 'hypercar', 'grandtour', 'turbo', 'british', 'coupe', 'nacional', 'zeta', 'patrol', 'furgon']);
+const alarmed = (kind: CarKind): boolean => !NO_ALARM.has(kind) && (SURE_ALARM.has(kind) || Math.random() < 0.55);
+
 function updateCarState(car: Vehicle, dt: number): void {
   const care = careOf(car);
+  const slam = car.slam();
+  if (slam) sound.play('doorShut', car, { gain: 0.6, reach: 18, ...(slam === 'back' ? { rate: 0.85 } : {}) });
+  if (car.alarm > 0) {
+    const before = Math.ceil(car.alarm / ALARM_EVERY_S);
+    car.alarm = car.wrecked ? 0 : Math.max(0, car.alarm - dt);
+    if (car.alarm > 0 && Math.ceil(car.alarm / ALARM_EVERY_S) !== before) sound.play('alarm', car, { gain: 0.55, reach: 55 });
+  }
   const onEngine = (): THREE.Vector3 => car.root.localToWorld(carSpot.set((Math.random() - 0.5) * 0.7, 0.92, (car.kind === 'bus' ? -5.9 : car.model.bike ? -0.2 : 1.1) + Math.random() * 0.5));
   care.smoke -= dt;
   if (car.wrecked) {
@@ -1783,7 +1797,7 @@ const crowd: Crowd = new Crowd(npcs, paths, {
     notify(`Han avisado a la policía. Buscan ${hunt.wantedFor}.`, 3600);
   },
 });
-crowd.town = world.zone;
+crowd.town = { bounds: world.zone.bounds, ...(world.zone.settled ? { reach: world.zone.settled } : {}) };
 
 /** Rincones que ya ha encontrado el jugador, de una partida a otra. */
 function foundCorners(): string[] {
@@ -3248,7 +3262,7 @@ function interact(): void {
   const pz = player.position.z;
   const van = vanAtHand(px, pz);
   if (van && crowd.held) {
-    shoveIn(van);
+    openGate(van, () => shoveIn(van));
     return;
   }
   // Con el coche ya en la puerta, lo que toca es hablar con ella.
@@ -3283,7 +3297,7 @@ function interact(): void {
     return;
   }
   if (van) {
-    enterNook(van);
+    openGate(van, () => enterNook(van));
     return;
   }
   if (carAtHand(px, pz)) {
@@ -3654,7 +3668,7 @@ const busAtHand = (px: number, pz: number): Bus | null => (player.floor === 0 &&
 /** Subiendo o bajando de un coche. */
 interface Ride {
   car: Vehicle;
-  stage: 'walk' | 'open' | 'haul' | 'in' | 'out' | 'shut';
+  stage: 'walk' | 'break' | 'open' | 'haul' | 'in' | 'out' | 'shut' | 'gate' | 'gateShut';
   t: number;
   at: THREE.Vector3;
   /** Hacia dónde queda el coche desde la puerta. */
@@ -3662,10 +3676,15 @@ interface Ride {
   dz: number;
   side: 'left' | 'right' | null;
   walker: Walker;
+  /** Si va a los portones y no a una puerta, qué hacer con ellos abiertos. */
+  then?: () => void;
+  /** Acaba de forzarla: ya tiene la mano en la puerta. */
+  primed?: boolean;
 }
 let ride: Ride | null = null;
 const HANDLE_S = 0.32;
-const SHUT_S = 0.34;
+/** Al cerrar desde fuera, cuándo suelta la puerta. */
+const SHUT_PUSH_S = 0.2;
 const northward = { forward: new THREE.Vector3(0, 0, 1), right: new THREE.Vector3(1, 0, 0) };
 
 /** Junto a la puerta `p` del coche: algo más cerca que donde se deja a quien baja. */
@@ -3698,6 +3717,88 @@ function cancelRide(): void {
   ride = null;
 }
 
+/** ¿Es de otro y tiene el seguro echado? */
+const lockedCar = (car: Vehicle): boolean => {
+  const { stolen, forced } = careOf(car);
+  return car.doored && !stolen && !forced && !traffic.driverOf(car) && (traffic.owned(car) || isStranger(car) || isPolice(car.kind));
+};
+
+const standAt = new THREE.Vector3();
+/** Dónde se planta: de donde llegó andando (0) a pegado a la puerta (1). */
+function besideDoor({ car, at, side }: Ride, near: number): THREE.Vector3 {
+  const s = side === 'right' ? -1 : 1;
+  const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+  const across = (at.x - car.x) * cos - (at.z - car.z) * sin;
+  const along = (at.x - car.x) * sin + (at.z - car.z) * cos;
+  const x = across + (s * Math.min(Math.abs(across), 1.2) - across) * near;
+  const z = along + (-0.32 - along) * near;
+  return standAt.set(car.x + x * cos + z * sin, at.y, car.z - x * sin + z * cos);
+}
+
+const handAt = { Left: new THREE.Vector3(), Right: new THREE.Vector3() };
+/** La mano del lado del capó va a la puerta. */
+const doorHand = (right: boolean): 'Left' | 'Right' => (right ? 'Right' : 'Left');
+
+/** La mano en el tirador, siguiéndolo mientras la hoja gira. */
+function workDoor(r: Ride, { pose, near, grip }: DoorWork, dt: number): void {
+  const right = r.side === 'right';
+  const hand = doorHand(right);
+  player.workDoor(besideDoor(r, near), r.dx, r.dz, pose, { [hand]: r.car.handleAt(right, false, handAt[hand]) }, grip, dt);
+}
+
+/** Rompe la luna del coche, mete la mano y quita el pestillo. */
+function breakIn(r: Ride, dt: number): void {
+  const { car, t } = r;
+  const right = r.side === 'right';
+  const passed = (at: number): boolean => t >= at && t - dt < at;
+  const work = breakWork(t, right ? -1 : 1);
+  const hand = doorHand(right);
+  const at = car.besideDoor(right, work.spot, handAt[hand]);
+  player.workDoor(besideDoor(r, work.near), r.dx, r.dz, work.pose, { [hand]: at }, work.grip, dt, work.tool);
+  BLOWS.forEach((blow, i) => {
+    if (!passed(blow)) return;
+    const wear = wearOf(car);
+    if (!wear || wear.paneless(right)) return;
+    const gone = wear.knock(right, at);
+    hitNormal.set(-r.dx, 0.15, -r.dz);
+    fx.shatter(at, hitNormal, gone ? 46 : 8);
+    sound.play('hitGlass', car, { gain: gone ? 0.75 : 0.45, rate: gone ? 0.9 : 1.25 });
+    if (i === 0 && !gone) return;
+    if (alarmed(car.kind)) car.alarm = ALARM_S;
+  });
+  if (passed(UNLOCK_S)) {
+    careOf(car).forced = true;
+    sound.play('doorOpen', car, { gain: 0.3, rate: 1.5 });
+  }
+}
+
+const GATE_FAR = [0.78, 0.95, 0.62] as const;
+/** Va hasta los portones, los abre con las dos manos y hace lo que toque. */
+function openGate(car: Vehicle, then: () => void): void {
+  const free = GATE_FAR.map((far) => car.behind(far)).find((at) => from(car.y, () => !footWorld.collide(at.x, at.z, 0.24, 0)));
+  if (!free) {
+    notify('No hay sitio para abrir los portones.', 2000);
+    return;
+  }
+  reload = null;
+  player.hold.cancelReload();
+  car.boarding = true;
+  ride = { ...rideFrom(car, free, 'walk'), then };
+}
+
+/** Empuja los portones desde fuera; `wait` los deja abiertos un rato antes. */
+function closeGate(car: Vehicle, wait = 0): void {
+  if (ride || nook || vehicle.occupied || car.wrecked || downFor >= 0 || player.fallen || !car.atBack(player.position.x, player.position.z)) return;
+  ride = { ...rideFrom(car, player.position, 'gateShut'), t: -wait };
+}
+
+function workGate(r: Ride, { pose, near, grip }: DoorWork, dt: number): void {
+  for (const side of ['Left', 'Right'] as const) r.car.backGrip(side === 'Right', handAt[side]);
+  standAt.copy(r.at).addScaledVector(gateWay.set(r.dx, 0, r.dz), near * 0.2);
+  player.workDoor(standAt, r.dx, r.dz, pose, handAt, grip, dt);
+}
+const gateWay = new THREE.Vector3();
+
 function takeCar(car: Vehicle): void {
   const stolen = traffic.driverOf(car) !== null;
   const official = isPolice(car.kind);
@@ -3715,7 +3816,7 @@ function updateRide(dt: number): void {
   if (!ride) return;
   const { car, at, dx, dz, side } = ride;
   ride.t += dt;
-  if (ride.stage !== 'out' && ride.stage !== 'shut') {
+  if (ride.stage !== 'out' && ride.stage !== 'shut' && ride.stage !== 'gateShut') {
     traffic.detain(car);
     if (car instanceof Bus) car.held = 0.4;
     if (car.wrecked || car.fuse >= 0 || downFor >= 0) {
@@ -3729,7 +3830,7 @@ function updateRide(dt: number): void {
     const moving = (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
     if (Math.abs(car.speed) < 0.1) {
       // El coche aún rodaba al ir a por él: la puerta ya no está donde estaba.
-      const door = car.doorway(traffic.around(car));
+      const door = ride.then ? null : car.doorway(traffic.around(car));
       if (door && Math.hypot(door.x - at.x, door.z - at.z) > 0.25) Object.assign(ride, { ...rideFrom(car, door, 'walk'), t: ride.t, walker: ride.walker });
     }
     if (moving || (ride.t > 5 && away > 0.9)) {
@@ -3742,8 +3843,9 @@ function updateRide(dt: number): void {
         return;
       }
       ride.at.set(player.position.x, player.position.y, player.position.z);
-      ride.stage = 'open';
-      ride.t = 0;
+      ride.stage = ride.then ? 'gate' : side && lockedCar(car) ? 'break' : 'open';
+      // Con la luna ya rota solo queda meter la mano.
+      ride.t = ride.stage === 'break' && wearOf(car)?.paneless(side === 'right') ? REACH_IN_S : 0;
       return;
     }
     const next = away < 0.8 ? at : ride.walker.next(paths, player.position, at, dt) ?? at;
@@ -3751,14 +3853,48 @@ function updateRide(dt: number): void {
     const gz = next.z - player.position.z;
     const len = Math.hypot(gx, gz) || 1;
     player.update(dt, { x: gx / len, z: gz / len, run: away > 2.2, speedScale: away < 0.8 ? 0.7 : 1 }, northward, strollWorld);
-  } else if (ride.stage === 'open') {
-    if (ride.t - dt <= 0) {
-      if (side) car.openDoor(side === 'right', HANDLE_S + BOARD_S * 0.8);
-      if (car instanceof Bike) car.raise();
-      else sound.play('doorOpen', car, { gain: 0.5 });
+  } else if (ride.stage === 'break') {
+    breakIn(ride, dt);
+    if (ride.t < BREAK_S) return;
+    ride.primed = true;
+    ride.stage = 'open';
+    ride.t = 0;
+  } else if (ride.stage === 'gate') {
+    if (ride.t >= LATCH_S && ride.t - dt < LATCH_S) sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
+    if (ride.t >= LATCH_S) car.openBack(0.35);
+    workGate(ride, gateWork(ride.t), dt);
+    if (ride.t < GATE_S) return;
+    const { then } = ride;
+    car.boarding = false;
+    player.reset(at.x, at.z, at.y);
+    ride = null;
+    then?.();
+  } else if (ride.stage === 'gateShut') {
+    if (ride.t < GATE_PUSH_S) car.openBack(0.05);
+    else if (ride.t - dt < GATE_PUSH_S) car.shutBack();
+    if (downFor >= 0 || ride.t >= GATE_SHUT_S || car.wrecked) {
+      if (downFor < 0) player.reset(at.x, at.z, at.y);
+      ride = null;
+      return;
     }
-    player.reachDoor(dx, dz, ride.t / (HANDLE_S * 1.6), dt);
-    if (ride.t < HANDLE_S) return;
+    workGate(ride, gateShutWork(Math.max(0, ride.t)), dt);
+  } else if (ride.stage === 'open') {
+    // Autobuses y motos no tienen puerta de la que tirar.
+    const doored = side !== null && car.doored;
+    if (doored) {
+      if (ride.t >= LATCH_S && ride.t - dt < LATCH_S) {
+        car.openDoor(side === 'right', OPEN_S - LATCH_S + BOARD_S * 0.66);
+        sound.play('doorOpen', car, { gain: 0.5 });
+      }
+      workDoor(ride, openWork(ride.t, side === 'right' ? -1 : 1, ride.primed), dt);
+    } else {
+      if (ride.t - dt <= 0) {
+        if (car instanceof Bike) car.raise();
+        else sound.play('doorOpen', car, { gain: 0.5 });
+      }
+      player.reachDoor(dx, dz, ride.t / (HANDLE_S * 1.6), dt);
+    }
+    if (ride.t < (doored ? OPEN_S : HANDLE_S)) return;
     ride.t = 0;
     const victim = traffic.driverOf(car);
     takeCar(car);
@@ -3773,7 +3909,7 @@ function updateRide(dt: number): void {
         if (inside > 0) notify(`Van ${inside} dentro. Con las puertas abiertas saldrán corriendo.`, 4200);
       }
       car.speed = 0;
-      if (side) car.openDoor(side === 'right', HAUL_S + BOARD_S * 0.8);
+      if (side) car.openDoor(side === 'right', HAUL_S + BOARD_S * 0.66);
       sound.play('whoosh', car, { gain: 0.4, reach: 14 });
       sound.play('fall', car, { gain: 0.45, delay: HAUL_S + 0.25, reach: 16 });
       ride.stage = 'haul';
@@ -3786,7 +3922,7 @@ function updateRide(dt: number): void {
   } else if (ride.stage === 'in') {
     const p = ride.t / BOARD_S;
     if (p < 1) {
-      player.climb(car, at, dx, dz, p);
+      player.climb(car, at, dx, dz, p, side && car.doored ? car.handleAt(side === 'right', true, handAt.Left) : undefined);
       return;
     }
     car.boarding = false;
@@ -3794,7 +3930,7 @@ function updateRide(dt: number): void {
     car.occupied = true;
     vehicle = car;
     player.position.set(car.x, car.y, car.z);
-    if (!car.model.bike) sound.play('doorShut', car, { gain: 0.6 });
+    if (car instanceof Bus) sound.play('doorShut', car, { gain: 0.6 });
     ride = null;
   } else if (ride.stage === 'out') {
     // Con el coche ardiendo se sale más deprisa.
@@ -3804,17 +3940,18 @@ function updateRide(dt: number): void {
       return;
     }
     player.reset(at.x, at.z, at.y);
-    if (!car.model.bike) sound.play('doorShut', car, { gain: 0.6, delay: 0.15 });
     if (side && !car.model.bike && car.fuse < 0) Object.assign(ride, { stage: 'shut', t: 0 });
     else ride = null;
   } else {
     // Se vuelve lo justo para empujar la puerta; si se echa a andar, se cierra sola.
     const moving = (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
+    if (ride.t < SHUT_PUSH_S && !moving) car.openDoor(side === 'right', 0.05);
     if (ride.t >= SHUT_S || moving || downFor >= 0) {
+      if (downFor < 0) player.reset(at.x, at.z, at.y);
       ride = null;
       return;
     }
-    player.reachDoor(dx, dz, ride.t / SHUT_S, dt);
+    workDoor(ride, shutWork(ride.t, side === 'right' ? -1 : 1), dt);
   }
 }
 
@@ -3829,7 +3966,7 @@ function vanAtHand(px: number, pz: number): Vehicle | null {
 /** Hueco para salir por detrás o, si hay algo pegado, por una puerta. */
 function wayBehind(car: Vehicle): { x: number; z: number } {
   const free = (at: { x: number; z: number }): boolean => from(car.y, () => !footWorld.collide(at.x, at.z, 0.24, 0));
-  return [0.6, 0.45, 0.9].map((far) => car.behind(far)).find(free) ?? car.doorway(footWorld) ?? car.behind(0.6);
+  return [0.78, 0.6, 0.95].map((far) => car.behind(far)).find(free) ?? car.doorway(footWorld) ?? car.behind(0.6);
 }
 
 function enterNook(car: Vehicle): void {
@@ -3837,10 +3974,9 @@ function enterNook(car: Vehicle): void {
   player.hold.cancelReload();
   const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
   const [dx, dz] = [player.position.x - car.x, player.position.z - car.z];
-  nook = { car, p: 0, way: 1, from: { x: dx * cos - dz * sin, z: dx * sin + dz * cos }, seen: spotted };
-  car.openBack(CLIMB_S * 0.9);
-  sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
-  sound.play('doorShut', car, { gain: 0.6, rate: 0.85, delay: CLIMB_S });
+  nook = { car, p: 0, way: 1, from: { x: dx * cos - dz * sin, z: dx * sin + dz * cos }, seen: spotted, wait: 0 };
+  // Los junta desde dentro.
+  car.openBack(CLIMB_S * 0.8);
 }
 
 function leaveNook(): void {
@@ -3851,8 +3987,9 @@ function leaveNook(): void {
     return;
   }
   nook.way = -1;
-  nook.from = { x: 0, z: car.model.hold!.rear - 0.55 };
-  car.openBack(CLIMB_S);
+  nook.wait = 0.35;
+  nook.from = { x: 0, z: car.model.hold!.rear - 0.78 };
+  car.openBack(CLIMB_S + 1);
   sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
 }
 
@@ -3867,10 +4004,12 @@ function updateNook(dt: number): void {
   if (spotted && nook.p < 0.9) nook.seen = true;
   // Una vez dentro y sin nadie a la vista, vuelve a ser un escondite.
   else if (crime.wantedLevel === 0) nook.seen = false;
-  nook.p = Math.max(0, Math.min(1, nook.p + (way * dt) / CLIMB_S));
+  // Antes de saltar, los portones ya van abiertos.
+  if (way < 0 && nook.wait > 0) nook.wait -= dt;
+  else nook.p = Math.max(0, Math.min(1, nook.p + (way * dt) / CLIMB_S));
   if (way < 0 && nook.p === 0) {
     cancelRide();
-    sound.play('doorShut', car, { gain: 0.6, rate: 0.85, delay: 0.3 });
+    closeGate(car);
     return;
   }
   const hold = car.model.hold!;
@@ -3882,15 +4021,17 @@ function updateNook(dt: number): void {
 function shoveIn(car: Vehicle): void {
   if (cargo.freeSeat(car) < 0) {
     notify('Ahí detrás no cabe nadie más.', 2000);
+    closeGate(car);
     return;
   }
   const who = crowd.handOver();
-  if (!who) return;
+  if (!who) {
+    closeGate(car);
+    return;
+  }
   cargo.shut(car, who);
-  car.openBack(CLIMB_S * 0.9);
   player.attack(0.4);
-  sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
-  sound.play('doorShut', car, { gain: 0.7, rate: 0.85, delay: CLIMB_S });
+  closeGate(car, 0.7);
   commit('kidnap', car.x, car.z, 14);
   notify(`${lifeName(who)} va detrás. Si dejas la furgoneta sola, se escapará.`, 3800);
 }
@@ -3923,7 +4064,7 @@ function grab(): void {
   const who = crowd.seize(presence);
   if (!who) {
     const van = vanAtHand(x, z);
-    if (van) openCargo(van);
+    if (van) openGate(van, () => openCargo(van));
     return;
   }
   player.attack(0.35);
@@ -3937,7 +4078,6 @@ function openCargo(car: Vehicle): void {
   releaseInput();
   // Los portones no se cierran con las manos dentro.
   cargoOpen = car;
-  sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
   const amount = (qty: number): string => (qty > 1 ? `× ${qty}` : '');
   const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
   const name = (slot: { item: { name: string } }): string => slot.item.name.replace(' (sin registrar)', '');
@@ -3945,7 +4085,7 @@ function openCargo(car: Vehicle): void {
     name: CAR_MODELS[car.kind].name, line: 'La parte de atrás.', money: () => wallet.balance,
     onClose() {
       cargoOpen = null;
-      sound.play('doorShut', car, { gain: 0.6, rate: 0.85, delay: 0.3 });
+      closeGate(car);
     },
     tabs: [
       {
@@ -4031,7 +4171,8 @@ function updateCargo(dt: number): void {
   if (cargoOpen) {
     if (cargoOpen.wrecked || cargoOpen.fuse >= 0) shopUi.close();
     else {
-      cargoOpen.openBack(0.4);
+      // Desde dentro no hace falta abrirlos.
+      if (!nook) cargoOpen.openBack(0.4);
       traffic.detain(cargoOpen);
     }
   }
@@ -4075,7 +4216,7 @@ function toggleVehicle(): void {
 function boardCar(car: Vehicle): void {
   if (crowd.held) crowd.letGo();
   const door = car.doorway(traffic.around(car));
-  if (!door) {
+  if (!door || (car.doored && !car.sideOf(door.x, door.z))) {
     notify(car.model.bike ? 'No hay sitio para subirse.' : 'No hay sitio para abrir la puerta.', 2000);
     return;
   }
@@ -4768,7 +4909,7 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
     // Al saltar, la mirada sube con los pies.
     from(player.position.y, () => view.update(dt, {
       position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : eyesFoot.copy(player.position).setY(player.position.y + player.jumpHeightNow),
-      eyes: player.eyes(eyesAt),
+      eyes: ridden && !ride ? ridden.overWheel(player.eyes(eyesAt)) : player.eyes(eyesAt),
       floor: player.floor,
       indoors: inside,
       aiming,
@@ -4870,6 +5011,9 @@ function step(dt: number, now: number): void {
   updateReticle(aiming, aim);
 
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
+  // Los aparcados también mueven sus puertas, sus intermitentes y sus ruedas pinchadas.
+  for (const { car } of strangers) if (!car.occupied) car.rest(dt);
+  if (job && !job.car.occupied) job.car.rest(dt);
   const armed = onFoot && able && arsenal.equipped(inventory)?.weapon.ammoId ? aimDirection() : null;
   sinceCopCar = Math.max(0, sinceCopCar - dt);
   if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.lastSeen, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);

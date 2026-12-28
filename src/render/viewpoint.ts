@@ -177,7 +177,8 @@ export class Viewpoint {
   /** En los ojos: el cabeceo del paso se nota a medias, que entero marea. */
   private inside(dt: number, { position, eyes, carriage }: ViewTarget): void {
     const wanted = eyes.y - position.y;
-    this.rise = carriage || this.boom > 0 ? wanted : this.rise + (wanted - this.rise) * (1 - Math.exp(-9 * dt));
+    // Al volante se acomoda deprisa, que ahí la cabeza va más alta; de un tirón daría un salto.
+    this.rise = this.boom > 0 ? wanted : this.rise + (wanted - this.rise) * (1 - Math.exp(-(carriage ? 16 : 9) * dt));
     this.boom = 0;
     this.eye.set(eyes.x, position.y + this.rise, eyes.z);
     // Al mirar al suelo la cabeza se adelanta: si no, el pecho taparía los brazos.

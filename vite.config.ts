@@ -41,7 +41,7 @@ function packMap(): Plugin {
     configResolved(config) { base = config.base; },
     buildStart() { files.length = 0; },
     load(id) {
-      const name = /(caceres(?:-mapa)?)\.json$/.exec(id)?.[1];
+      const name = /(caceres(?:-mapa|-comarca)?)\.json$/.exec(id)?.[1];
       if (!name) return null;
       const data = JSON.parse(fs.readFileSync(id, 'utf8'));
       const source = gzipSync(pack(name === 'caceres' ? lean(data) : data, gzipped), { level: 9 }) as Uint8Array;

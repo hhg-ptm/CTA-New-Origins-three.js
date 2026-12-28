@@ -2,7 +2,9 @@ import type { Rect } from '../world/reach';
 import { INK } from './mapColours';
 
 /** A qué capa del plano pertenece cada pieza. */
-export const LAYER = { floor: 0, main: 1, block: 2, old: 3, wall: 4 } as const;
+export const LAYER = { floor: 0, main: 1, block: 2, old: 3, wall: 4, river: 5, trail: 6, rail: 7, lane: 8 } as const;
+/** Líneas de los alrededores, de abajo arriba: tinta, metros de ancho y píxeles que tienen como poco. */
+const LINES = [['river', INK.water, 4, 0.9], ['trail', INK.trail, 3, 0.7], ['rail', INK.rail, 4, 1], ['lane', INK.road, 6, 1]] as const;
 
 /** El plano entero en listas planas, para pasárselo a otro hilo de una vez. */
 export interface Shapes {
@@ -69,7 +71,7 @@ export class MapPainter {
   /** Piezas del recuadro por capas, en el orden en que se declararon: gana el último pavimento. */
   within(r: Rect): number[][] {
     this.round += 1;
-    const layers: number[][] = [[], [], [], [], []];
+    const layers: number[][] = Object.values(LAYER).map(() => []);
     for (let cz = Math.floor(r.z0 / CELL); cz <= Math.floor(r.z1 / CELL); cz += 1) {
       for (let cx = Math.floor(r.x0 / CELL); cx <= Math.floor(r.x1 / CELL); cx += 1) {
         for (const i of this.cells.get(cx * 8192 + cz) ?? []) {
@@ -86,7 +88,8 @@ export class MapPainter {
   /** El recuadro `r` desde la esquina del lienzo, a `scale` píxeles por metro. */
   paint(ctx: Ctx, r: Rect, scale: number): void {
     const { shapes } = this;
-    const [floor, main, blocks, old, walls] = this.within(r) as [number[], number[], number[], number[], number[]];
+    const layers = this.within(r);
+    const [floor, main, blocks, old, walls] = layers as [number[], number[], number[], number[], number[]];
     ctx.setTransform(scale, 0, 0, scale, -r.x0 * scale, -r.z0 * scale);
     ctx.save();
     ctx.beginPath();
@@ -103,8 +106,13 @@ export class MapPainter {
     }
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    for (const [name, ink, wide, least] of LINES) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(wide, least / scale);
+      this.each(ctx, layers[LAYER[name]]!, false, () => ctx.stroke());
+    }
     ctx.strokeStyle = INK.main;
-    ctx.lineWidth = Math.max(5, 3 / scale);
+    ctx.lineWidth = Math.max(5, (scale < 0.2 ? 1.6 : 3) / scale);
     this.each(ctx, main, false, () => ctx.stroke());
     // Una sombra corta despega los edificios del suelo; de lejos no se aprecia.
     if (scale >= 0.5) {

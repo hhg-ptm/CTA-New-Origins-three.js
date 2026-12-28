@@ -40,11 +40,37 @@ type Compile = THREE.Material['onBeforeCompile'];
 /** Cuánto se abre, en radianes, y dónde están las bisagras. */
 const SWING = 1.05;
 const HINGE = { x: 0.78, back: 0.02 };
+/** Tirador de fuera, asa de dentro y manilla de los portones, sobre el suelo de un turismo sin alzar. */
+const HANDLE = { x: 0.825, below: 0.115, z: -0.18 };
+const PULL = { x: 0.67, below: 0.13, z: 0.12 };
+const BACK_HANDLE = { x: 0.06, y: 0.8 };
+/**
+ * Una puerta pesa: arranca despacio, rebota un poco en el tope y, al cerrarla, va
+ * cogiendo velocidad hasta el portazo.
+ */
+const STIFF = 34;
+const DAMP = 6.6;
+const SLAM = 13;
 /** Cintura, canto de delante y distancia del parabrisas a la luna de la puerta de un turismo. */
 const CAR_EDGE = [0.905, 0.8, 0.22] as const;
 /** Los portones de una furgoneta se abren de par en par. */
 const BACK_SWING = 1.95;
 const BACK_X = 0.575;
+
+const UP = new THREE.Vector3(0, 1, 0);
+const CORNER = new THREE.Vector3();
+
+/** Un paso de la hoja: apertura y velocidad. */
+export function swung(level: number, pace: number, open: boolean, dt: number): [number, number] {
+  for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    // Al cambiar de idea a medio camino no se arrastra la inercia contraria.
+    pace += (open ? STIFF * (1 - level) - DAMP * pace : -SLAM - (pace > 0 ? pace * 12 : 0)) * h;
+    level += pace * h;
+    if (level <= 0) return [0, 0];
+  }
+  return [level, pace];
+}
 
 function discard(leaf: THREE.Group): void {
   leaf.removeFromParent();
@@ -57,11 +83,15 @@ function discard(leaf: THREE.Group): void {
  * girada en su bisagra. Vale también para la chapa abollada y las lunas rajadas.
  */
 export class CarDoors {
-  /** Apertura de la izquierda (conductor) y la derecha, 0..1. */
+  /** Apertura de la izquierda (conductor) y la derecha: 1 es el tope, que cede algo. */
   readonly level: [number, number] = [0, 0];
+  private readonly pace: [number, number] = [0, 0];
+  /** Lo que acaba de cerrarse de golpe, para que suene y se note; lo recoge quien lo mira. */
+  slammed: 'left' | 'right' | 'back' | null = null;
   private readonly left: [number, number] = [0, 0];
   /** Apertura de los portones y segundos que les quedan abiertos. */
   backLevel = 0;
+  private backPace = 0;
   private backLeft = 0;
   private backLeaves: [THREE.Group, THREE.Group] | null = null;
   /** Portones abiertos, y techo de la caja quitado para verla desde arriba. */
@@ -114,6 +144,28 @@ export class CarDoors {
     if (this.hold.value.x < 0) this.backLeft = Math.max(this.backLeft, seconds);
   }
 
+  /** Suelta los portones: se cierran ya. */
+  shutBack(): void {
+    this.backLeft = 0;
+  }
+
+  /** Dónde está ahora el tirador de una puerta, o su asa de dentro, en el mundo. */
+  grip(right: boolean, inner: boolean, out: THREE.Vector3): THREE.Vector3 {
+    const s = right ? -1 : 1;
+    const { x, below, z } = inner ? PULL : HANDLE;
+    const hinge = this.edge.value.y - HINGE.back;
+    out.set(s * (x - HINGE.x), this.shape.value.x + this.edge.value.x - below, z - hinge).applyAxisAngle(UP, -s * SWING * this.level[right ? 1 : 0]);
+    return this.body.localToWorld(out.add(CORNER.set(s * HINGE.x, 0, hinge)));
+  }
+
+  /** La manilla de cada portón, en el mundo. */
+  backGrip(right: boolean, out: THREE.Vector3): THREE.Vector3 {
+    const s = right ? -1 : 1;
+    const { x: rear } = this.hold.value;
+    out.set(s * (BACK_HANDLE.x - BACK_X), this.shape.value.x + BACK_HANDLE.y, 0).applyAxisAngle(UP, s * -BACK_SWING * this.backLevel);
+    return this.body.localToWorld(out.add(CORNER.set(s * BACK_X, 0, rear)));
+  }
+
   /** Quita de la vista el techo de la caja. */
   bare(on: boolean): void {
     this.back.value.y = on ? 1 : 0;
@@ -122,13 +174,14 @@ export class CarDoors {
   private updateBack(dt: number): void {
     if (this.backLeft <= 0 && this.backLevel === 0) return;
     this.backLeft = Math.max(0, this.backLeft - dt);
-    const step = dt / 0.38;
-    this.backLevel = this.backLeft > 0 ? Math.min(1, this.backLevel + step) : Math.max(0, this.backLevel - step);
+    [this.backLevel, this.backPace] = swung(this.backLevel, this.backPace, this.backLeft > 0, dt);
     const level = this.backLevel;
     if (level > 0) this.backLeaves ??= [this.build(2, BACK_X, this.hold.value.x), this.build(-2, -BACK_X, this.hold.value.x)];
-    const eased = level * level * (3 - 2 * level);
-    this.backLeaves?.forEach((leaf, i) => { leaf.rotation.y = (i === 0 ? -1 : 1) * BACK_SWING * eased; });
-    if (level === 0) this.closeBack();
+    this.backLeaves?.forEach((leaf, i) => { leaf.rotation.y = (i === 0 ? -1 : 1) * BACK_SWING * level; });
+    if (level === 0) {
+      this.closeBack();
+      this.slammed = 'back';
+    }
     this.back.value.x = this.backLeaves ? 1 : 0;
   }
 
@@ -142,15 +195,16 @@ export class CarDoors {
     for (const i of [0, 1] as const) {
       if (this.left[i] <= 0 && this.level[i] === 0) continue;
       this.left[i] = Math.max(0, this.left[i] - dt);
-      const step = dt / 0.3;
-      this.level[i] = this.left[i] > 0 ? Math.min(1, this.level[i] + step) : Math.max(0, this.level[i] - step);
+      [this.level[i], this.pace[i]] = swung(this.level[i], this.pace[i], this.left[i] > 0, dt);
       const level = this.level[i];
       if (level > 0 && !this.leaves[i]) this.leaves[i] = this.build(i === 0 ? 1 : -1, i === 0 ? HINGE.x : -HINGE.x, this.edge.value.y - HINGE.back);
       const leaf = this.leaves[i];
       if (!leaf) continue;
-      const eased = level * level * (3 - 2 * level);
-      leaf.rotation.y = (i === 0 ? -1 : 1) * SWING * eased;
-      if (level === 0) this.close(i);
+      leaf.rotation.y = (i === 0 ? -1 : 1) * SWING * level;
+      if (level === 0) {
+        this.close(i);
+        this.slammed = i === 0 ? 'left' : 'right';
+      }
     }
     this.open.value.set(this.leaves[0] ? 1 : 0, this.leaves[1] ? 1 : 0);
   }
@@ -160,11 +214,13 @@ export class CarDoors {
     this.left.fill(0);
     for (const i of [0, 1] as const) {
       this.level[i] = 0;
+      this.pace[i] = 0;
       this.close(i);
     }
     this.open.value.set(0, 0);
     this.backLeft = 0;
     this.backLevel = 0;
+    this.backPace = 0;
     this.closeBack();
     this.back.value.set(0, 0);
   }

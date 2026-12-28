@@ -549,6 +549,31 @@ export class Hold {
       pole.applyQuaternion(this.q).applyAxisAngle(axis.set(1, 0, 0), this.tilt).applyQuaternion(this.q.invert());
     }
     const wanted = this.v.clone();
+    this.place(side, wanted, pole, weight, roll, toHand);
+    // La mano pudo no llegar: se devuelve el punto real.
+    parent.localToWorld(this.v.copy(wanted));
+    root.worldToLocal(this.v);
+    if (weight >= 1) target.copy(this.v);
+  }
+
+  /** Lleva la palma a un punto del mundo sin arma de por medio: un tirador, una luna, un portón. */
+  touch(which: Side, at: THREE.Vector3, weight: number): void {
+    const side = this.arms[which];
+    const parent = side?.arm.parent;
+    if (!side || !parent || weight <= 0) return;
+    parent.updateWorldMatrix(true, false);
+    this.shoulder.copy(side.arm.position);
+    this.place(side, parent.worldToLocal(at.clone()), new THREE.Vector3(...ELBOWS.guard[which]), Math.min(1, weight), 0, side.toHand);
+  }
+
+  /** Hueso del que cuelga cada mano y dónde cae su palma. */
+  palm(which: Side): { bone: THREE.Object3D; at: THREE.Vector3 } | null {
+    const side = this.arms[which];
+    return side ? { bone: side.elbow, at: side.toHand } : null;
+  }
+
+  /** Hombro y codo para que la mano caiga en `wanted`, en ejes del pecho; se corrige si no llega. */
+  private place(side: Arm, wanted: THREE.Vector3, pole: THREE.Vector3, weight: number, roll: number, toHand: THREE.Vector3): void {
     const elbow = solveElbow(this.shoulder, wanted, pole, side.toElbow.length(), toHand.length(), new THREE.Vector3());
 
     const armFrom = side.arm.quaternion.clone();
@@ -572,10 +597,6 @@ export class Hold {
       side.arm.quaternion.slerpQuaternions(armFrom, side.arm.quaternion.clone(), weight);
       side.elbow.quaternion.slerpQuaternions(elbowFrom, side.elbow.quaternion.clone(), weight);
     }
-    // La mano pudo no llegar: se devuelve el punto real.
-    parent.localToWorld(this.v.copy(wanted));
-    root.worldToLocal(this.v);
-    if (weight >= 1) target.copy(this.v);
   }
 }
 

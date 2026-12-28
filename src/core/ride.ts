@@ -135,12 +135,106 @@ function hauledPose(p: number, side: 1 | -1): Pose {
 
 /** Alarga la mano al tirador. */
 export function handlePose(part: number): Pose {
-  const reach = Math.sin(Math.PI * clamp01(part));
-  return {
-    TorsoPivot: [-0.2 * reach, 0.12 * reach, 0], HeadPivot: [-0.16 * reach, 0, 0],
-    ArmRight: [0.95 * reach, 0, 0], ElbowRight: [0.35 * reach, 0, 0], ArmLeft: [-0.2 * reach, 0, 0.08 * reach],
-    LegLeft: [0.28 * reach, 0, 0], KneeLeft: [-0.36 * reach, 0, 0], LegRight: [-0.14 * reach, 0, 0], KneeRight: [-0.1 * reach, 0, 0], FootRight: [0.18 * reach, 0, 0],
+  return bracePose(Math.sin(Math.PI * clamp01(part)), 0, 1);
+}
+
+/** Plantado junto al coche: `lean` echa el cuerpo hacia él y `pull` lo echa atrás sobre el pie de fuera. */
+function bracePose(lean: number, pull: number, side: 1 | -1): Pose {
+  const out: Pose = {
+    TorsoPivot: [-0.24 * lean + 0.12 * pull, side * (0.14 * lean - 0.3 * pull), 0],
+    HeadPivot: [-0.2 * lean - 0.08 * pull, side * 0.18 * pull, 0],
   };
+  for (const name of ['Left', 'Right'] as const) {
+    const front = (name === 'Left' ? 1 : -1) === side;
+    out[`Arm${name}`] = [front ? 0 : -0.16 * lean + 0.22 * pull, 0, (name === 'Left' ? 1 : -1) * 0.09 * (lean + pull)];
+    out[`Elbow${name}`] = [front ? 0 : 0.3 * lean + 0.35 * pull, 0, 0];
+    out[`Leg${name}`] = [front ? 0.3 * lean + 0.12 * pull : -0.16 * lean - 0.24 * pull, 0, 0];
+    out[`Knee${name}`] = [front ? -0.34 * lean - 0.2 * pull : -0.12 * lean - 0.2 * pull, 0, 0];
+    out[`Foot${name}`] = [front ? 0.05 * lean + 0.08 * pull : 0.24 * lean + 0.4 * pull, 0, 0];
+  }
+  return out;
+}
+
+/** Cómo se trabaja una puerta desde la calle en un instante. */
+export interface DoorWork {
+  pose: Pose;
+  /** Cuánto se arrima: 0, donde se ha llegado andando; 1, pegado a la chapa. */
+  near: number;
+  /** Cuánto lleva la mano la cinemática inversa. */
+  grip: number;
+}
+
+/** Segundos en abrir, y cuándo cede el pestillo: desde ahí la hoja tira de la mano. */
+export const OPEN_S = 0.92;
+export const LATCH_S = 0.3;
+/** Alarga la mano, tira y da un paso atrás para dejar pasar la hoja. `set`: ya está pegado al coche, de haber forzado la puerta. */
+export function openWork(t: number, side: 1 | -1, set = false): DoorWork {
+  const from = set ? 1 : 0;
+  const lean = mix(from * 0.35, 1, smooth(t, 0, LATCH_S * 0.8)) * (1 - smooth(t, LATCH_S, 0.62));
+  const pull = bump(t, LATCH_S * 0.85, 0.52, OPEN_S);
+  return { pose: bracePose(lean, pull, side), near: mix(from, 1, smooth(t, 0, 0.24)) * (1 - smooth(t, LATCH_S, 0.7)), grip: mix(from, 1, smooth(t, 0.02, LATCH_S * 0.85)) * (1 - smooth(t, 0.56, OPEN_S - 0.04)) };
+}
+
+/** Segundos en cerrarla desde fuera, y cuándo la suelta ya lanzada. */
+export const SHUT_S = 0.62;
+export function shutWork(t: number, side: 1 | -1): DoorWork {
+  const push = bump(t, 0, 0.26, SHUT_S);
+  return { pose: bracePose(push, 0, side), near: 0.45 * push, grip: smooth(t, 0, 0.14) * (1 - smooth(t, 0.28, 0.5)) };
+}
+
+/** Forzar un coche cerrado: dos golpes a la luna y la mano por dentro hasta el pestillo. */
+export const BREAK_S = 2.2;
+export const BLOWS = [0.46, 0.92] as const;
+export const REACH_IN_S = 1.12;
+export const UNLOCK_S = 1.72;
+/** Por dónde pasa la mano: hacia fuera desde el centro del coche, sobre la cintura de la puerta y hacia delante. */
+type Spot = readonly [out: number, up: number, ahead: number];
+const HANDLE: Spot = [0.825, -0.115, -0.18];
+const WIND: Spot = [1.3, 0.62, -0.24];
+const PANE: Spot = [0.76, 0.17, 0.06];
+const PATH: readonly (readonly [t: number, spot: Spot])[] = [
+  [0, [1.16, 0.2, -0.2]], [0.3, WIND], [BLOWS[0], PANE], [0.54, [0.8, 0.19, 0.05]], [0.76, WIND], [BLOWS[1], [0.7, 0.16, 0.06]], [REACH_IN_S, [1, 0.32, -0.02]],
+  [1.38, [0.68, 0.17, 0.05]], [1.6, [0.62, -0.06, 0.02]], [UNLOCK_S, [0.62, 0, 0]], [1.95, [0.8, 0.24, -0.02]], [2.05, [0.98, 0.12, -0.12]], [BREAK_S, HANDLE],
+];
+
+export function breakWork(t: number, side: 1 | -1): DoorWork & { spot: Spot; tool: boolean } {
+  let i = 0;
+  while (i < PATH.length - 2 && t >= PATH[i + 1]![0]) i += 1;
+  const [[t0, a], [t1, b]] = [PATH[i]!, PATH[i + 1]!];
+  const blow = BLOWS.includes(t1 as (typeof BLOWS)[number]);
+  const u = clamp01((t - t0) / (t1 - t0));
+  // El golpe va cada vez más deprisa; lo demás, suave.
+  const k = blow ? u ** 3 : u * u * (3 - 2 * u);
+  const wind = bump(t, 0, 0.3, BLOWS[0]) + bump(t, 0.52, 0.76, BLOWS[1]);
+  const hit = bump(t, 0.32, BLOWS[0], 0.62) + bump(t, 0.78, BLOWS[1], REACH_IN_S);
+  const inside = bump(t, REACH_IN_S, 1.55, BREAK_S);
+  const pose = bracePose(0.35 + 0.35 * hit + 1.15 * inside, 0.55 * wind, side);
+  // Aparta la cara del cristal al golpear y mira dentro al buscar el pestillo.
+  pose.HeadPivot = [-0.12 + 0.18 * hit - 0.35 * inside, -side * 0.55 * hit, side * 0.12 * inside];
+  return {
+    pose, near: 0.75 * smooth(t, 0, 0.3) + 0.25 * smooth(t, REACH_IN_S, 1.38), grip: smooth(t, 0, 0.22),
+    spot: [mix(a[0], b[0], k), mix(a[1], b[1], k), mix(a[2], b[2], k)], tool: t < REACH_IN_S + 0.1,
+  };
+}
+
+/** Portones de una furgoneta: las dos manos a las manillas y atrás, que se abren hacia uno. */
+export const GATE_S = 1.05;
+export function gateWork(t: number): DoorWork {
+  const lean = smooth(t, 0, LATCH_S * 0.8) * (1 - smooth(t, LATCH_S, 0.6));
+  const back = bump(t, LATCH_S * 0.8, 0.62, GATE_S);
+  return { pose: bothArms(bracePose(lean, back, 1)), near: smooth(t, 0, 0.24) - 1.7 * bump(t, LATCH_S, 0.62, GATE_S) - smooth(t, LATCH_S, 0.6), grip: smooth(t, 0.02, LATCH_S * 0.85) * (1 - smooth(t, 0.62, GATE_S - 0.1)) };
+}
+
+/** Los junta otra vez y los deja caer. */
+export const GATE_SHUT_S = 0.95;
+export const GATE_PUSH_S = 0.34;
+export function gateShutWork(t: number): DoorWork {
+  const push = bump(t, 0, 0.55, GATE_SHUT_S);
+  return { pose: bothArms(bracePose(push, 0, 1)), near: 0.9 * bump(t, GATE_PUSH_S, 0.6, GATE_SHUT_S), grip: smooth(t, 0.02, GATE_PUSH_S) * (1 - smooth(t, 0.68, GATE_SHUT_S - 0.04)) };
+}
+
+function bothArms(pose: Pose): Pose {
+  return { ...pose, ArmLeft: [0, 0, 0], ArmRight: [0, 0, 0], ElbowLeft: [0, 0, 0], ElbowRight: [0, 0, 0], TorsoPivot: [pose.TorsoPivot![0], 0, 0], HeadPivot: [pose.HeadPivot![0], 0, 0] };
 }
 
 /** Saca a alguien del asiento: se mete, lo agarra con las dos manos, tira hacia atrás y lo suelta a un lado. */

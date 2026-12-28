@@ -280,6 +280,17 @@ export const RECIPES = {
     burst(out, rnd, { decay: 0.04, gain: 1.3, from: 1000, to: 260 });
     clank(out, rnd, 0.01, 280, 0.06, 0.5);
   }),
+  alarm: make(1.04, 0.6, 1.8, (out) => {
+    // Alarma de coche: dos subidas rápidas y una pausa, en bucle desde fuera.
+    let phase = 0;
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      const u = (t % 0.42) / 0.42;
+      phase += (980 + 1150 * u) / RATE;
+      const on = t > 0.84 ? 0 : Math.min(1, u / 0.03, (1 - u) / 0.05);
+      for (const k of [1, 3, 5]) out[i]! += (Math.sin(TAU * k * phase) / k) * 0.55 * on;
+    }
+  }),
   horn: make(0.62, 0.7, 1.8, (out) => {
     // Dos bocinas a una tercera, con el timbre áspero de un claxon viejo.
     for (let i = 0; i < out.length; i += 1) {

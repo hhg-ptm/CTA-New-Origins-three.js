@@ -400,9 +400,15 @@ function* kerbs(parent: THREE.Object3D, x0: number, z0: number, x1: number, z1: 
   if (!zone.urban) return;
   const zebras = (zone.zebras ?? []).filter((z) => z.x > x0 - 20 && z.x < x1 + 20 && z.z > z0 - 20 && z.z < z1 + 20);
   const height = (x: number, z: number): number => terrain.baseHeightAt(x, z);
+  // En campo abierto la carretera muere en la cuneta: solo hay bordillo donde hay acera.
+  const town = (x: number, z: number): boolean => !zone.settled || zone.settled.some((s) => x > s.x0 - 40 && x < s.x1 + 40 && z > s.z0 - 40 && z < s.z1 + 40);
+  const onto = (x: number, z: number): boolean => {
+    const floor = surfaceAt(zone, x, z);
+    return !isRoad(floor) && (floor === 'paving' || floor === 'slabs' || town(x, z)) && !buried(zone.decks ?? [], height, x, z);
+  };
   for (const { kind, poly } of surfacesNear(zone, (x0 + x1) / 2, (z0 + z1) / 2)) {
     if (kind !== 'asphalt') continue;
-    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, (x, z) => !isRoad(surfaceAt(zone, x, z)) && !buried(zone.decks ?? [], height, x, z));
+    addKerbs(parent, mats, kerbLines(poly, { x0, x1, z0, z1 }), zebras, height, onto);
     yield;
   }
   for (const { poly, bars } of zone.islets ?? []) if (mine(middle(poly))) addKerbs(parent, mats, kerbLines([...poly, poly[0]!], null, true), [], height, () => true, bars);

@@ -245,8 +245,9 @@ export class MapScreen {
   }
 
   private least(): number {
-    const { x0, x1, z0, z1 } = this.city.bounds;
-    return Math.min((this.width - this.covered()) / (x1 - x0 + 60), this.height / (z1 - z0 + 60));
+    const { bounds: { x0, x1, z0, z1 }, drawn } = this.city;
+    // Ni tan lejos que se vea dónde acaba el dibujo.
+    return Math.max(Math.min((this.width - this.covered()) / (x1 - x0 + 60), this.height / (z1 - z0 + 60)), this.city.real ? Math.max(this.width / (drawn.x1 - drawn.x0), this.height / (drawn.z1 - drawn.z0)) : 0);
   }
 
   private measure(): void {
@@ -266,6 +267,12 @@ export class MapScreen {
       const lean = this.covered() / 2 / v.scale;
       v.x = clamp(v.x, x0 - lean, x1 - lean);
       v.z = clamp(v.z, z0, z1);
+      if (!this.city.real) continue;
+      // La pantalla no pasa de lo dibujado.
+      const { drawn } = this.city;
+      const [w, d] = [this.width / 2 / v.scale, this.height / 2 / v.scale];
+      v.x = clamp(v.x, Math.min(drawn.x0 + w, drawn.x1 - w), drawn.x1 - w);
+      v.z = clamp(v.z, Math.min(drawn.z0 + d, drawn.z1 - d), drawn.z1 - d);
     }
     this.dirty = true;
   }
