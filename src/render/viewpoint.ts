@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MIST_END_M } from './mist';
 
 export type ViewMode = 'iso' | 'third' | 'first';
 export const VIEW_MODES: readonly ViewMode[] = ['iso', 'third', 'first'];
@@ -33,7 +34,7 @@ export interface ViewTarget {
 }
 
 /** Más allá la calima ya lo ha borrado todo. */
-export const FAR_M = 900;
+export const FAR_M = MIST_END_M + 100;
 /** Alto libre bajo el techo de una planta. */
 const HEADROOM_M = 2.45;
 const PITCH_MIN = -1.15;

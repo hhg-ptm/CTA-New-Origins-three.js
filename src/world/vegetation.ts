@@ -101,7 +101,9 @@ export class Tree {
   readonly root = new THREE.Group();
   readonly solids: Solid[];
   readonly id: number;
-  private readonly crown: THREE.Mesh;
+  readonly crown: THREE.Mesh;
+  /** Aclarada para dejar ver al jugador. Entera la dibuja `Canopy`, con todas las de su especie. */
+  faint = false;
   private readonly full: THREE.MeshStandardMaterial;
   private readonly faded: THREE.Material;
   private readonly centre: THREE.Vector3;
@@ -148,6 +150,7 @@ export class Tree {
     this.crown = new THREE.Mesh(crown, this.full);
     this.crown.castShadow = true;
     this.crown.receiveShadow = true;
+    this.crown.visible = false;
     this.root.add(this.crown);
     this.centre = centre.clone().multiplyScalar(size).applyAxisAngle(UP, this.root.rotation.y).add(this.root.position);
     this.radius = radius * size;
@@ -162,6 +165,9 @@ export class Tree {
   }
 
   setHidden(hidden: boolean): void {
+    if (this.faint === hidden) return;
+    this.faint = hidden;
+    this.crown.visible = hidden;
     this.crown.material = hidden ? this.faded : this.full;
   }
 }

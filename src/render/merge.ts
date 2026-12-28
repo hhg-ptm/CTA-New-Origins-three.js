@@ -23,6 +23,18 @@ export function mergedCopy(root: THREE.Object3D, paintwork: Paintwork, skip: Rea
   return group;
 }
 
+/**
+ * Lo que se ve de `root`, fundido y en metros del mundo, con todo lo pintado en el material común aunque sea una
+ * sola pieza y los datos siempre igual de anchos: así cabe en un lote.
+ */
+export function paintedPieces(root: THREE.Object3D, paintwork: Paintwork): THREE.Mesh[] {
+  return merge(root, paintwork, new Set(), true).map(({ mesh }) => {
+    const { color } = mesh.geometry.attributes;
+    if (color?.array instanceof Float32Array) mesh.geometry.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(color.array, (v) => Math.round(Math.min(1, Math.max(0, v)) * 65535)), 3, true));
+    return mesh;
+  });
+}
+
 /** Trozo del índice de una malla fundida que es de una misma pieza. */
 export interface PartRun {
   part: number;
@@ -30,12 +42,13 @@ export interface PartRun {
   count: number;
 }
 
-function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D>): { mesh: THREE.Mesh; from: THREE.Mesh[] }[] {
+function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D>, solo = false): { mesh: THREE.Mesh; from: THREE.Mesh[] }[] {
   root.updateMatrixWorld(true);
-  const toRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const toRoot = new THREE.Matrix4();
+  if (!solo) toRoot.copy(root.matrixWorld).invert();
   const batches = new Map<string, THREE.Mesh[]>();
   const visit = (node: THREE.Object3D): void => {
-    if (keep.has(node)) return;
+    if (keep.has(node) || (solo && !node.visible)) return;
     if (node instanceof THREE.Mesh && !(node instanceof THREE.InstancedMesh) && !Array.isArray(node.material)) {
       const group = paintwork.covers(node.material) ? 'paint' : (node.material as THREE.Material).uuid;
       const key = `${group}:${node.castShadow}:${node.receiveShadow}`;
@@ -49,7 +62,7 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
 
   const result: { mesh: THREE.Mesh; from: THREE.Mesh[] }[] = [];
   for (const [key, meshes] of batches) {
-    const painted = key.startsWith('paint:') && meshes.length > 1;
+    const painted = key.startsWith('paint:') && (solo || meshes.length > 1);
     const parts = meshes.map((mesh) => {
       const plain = indexed(mesh.geometry);
       if (painted) paintwork.apply(plain, mesh.material as THREE.MeshStandardMaterial);

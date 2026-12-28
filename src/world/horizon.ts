@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Materials } from '../render/materials';
+import { MIST_END_M } from '../render/mist';
 import type { Terrain } from './terrain';
 import { distantTrees } from './vegetation';
 
@@ -25,18 +26,18 @@ export function buildHorizon(mats: Materials, terrain: Terrain, bounds: { x0: nu
     return terrain.baseHeightAt(x, z) + hills(x, z, r - rim(x / r, z / r));
   };
   const around = 120;
-  const rows = 26;
+  const rows = 40;
   const position: number[] = [];
   const index: number[] = [];
   for (let j = 0; j <= rows; j += 1) {
     // Empieza justo en el borde rectangular del terreno y acaba en círculo.
-    const t = (j / rows) ** 1.7;
+    const t = (j / rows) ** 2.6;
     for (let i = 0; i <= around; i += 1) {
       const a = (i / around) * Math.PI * 2;
       const c = Math.cos(a);
       const s = Math.sin(a);
       const edge = rim(c, s) - 0.5;
-      const r = edge + (Math.max(300, edge + 160) - edge) * t;
+      const r = edge + (urban ? MIST_END_M + 200 : Math.max(300, edge + 160) - edge) * t;
       const x = c * r;
       const z = s * r;
       position.push(x, height(x, z) - (j === 0 ? 0.06 : 0), z);

@@ -330,13 +330,20 @@ ortográfica) ya no existe.
 
 ### Rendimiento
 
-- **Vista larga (28 de diciembre).** Con detalle van 7 × 7 trozos a ras de suelo (5 × 5 desde arriba). Más allá, la ciudad son manzanas de 128 m
-  fundidas en dos o tres piezas (`src/world/backdrop.ts`), y árboles, farolas (`src/world/distance.ts`), coches aparcados
-  (`src/game/parkedCars.ts`) y tráfico (`src/game/farCars.ts`) se dibujan en una o dos llamadas por clase. La
-  ciudad del fondo se monta antes que el detalle de media distancia. Medido a 1920 × 1080 en el navegador de la app (tope de 60 FPS), unos 30 s a
-  16 m/s y en rutas al azar, contra la versión anterior: mediana de 16,7 ms en las dos. Fotogramas de más de 33 ms: de día, del 9 al 11 %
-  (antes 13 %); de noche, del 31 al 37 % (antes 23 %, con parones de hasta 2 s). **Pendiente:** aligerar la noche. Circulan unos 25 coches de día
-  (antes, de 1 a 8) y 7 de noche (antes, de 0 a 2). A 22 m/s no faltaba ninguna manzana del fondo a menos de 600 m.
+- **Vista larga (29 de diciembre).** Se ve la ciudad entera, hasta 3,2 km (`MIST_END_M`; antes, unos 820 m). A ras de suelo hay tres capas:
+  - **De cerca,** 5 × 5 trozos con todo (`ACTIVE_RADIUS`; antes, 7 × 7).
+  - **A media distancia,** hasta 13 × 13 trozos (`MIDDLE_RADIUS`, `src/world/middle.ts`): fachadas, aceras, farolas y árboles de verdad, sin
+    lo que no llena un píxel (`src/render/thinner.ts`) y en lotes (`src/render/batch.ts`). Desde arriba no hace falta y no se monta.
+  - **El resto de la ciudad** (`backdrop.ts`, `farGround.ts`, `distance.ts`), en lotes. Se monta entera en la pantalla de carga, mientras
+    la gráfica compila (`World.survey`).
+- **Copas de los árboles** (`src/render/canopy.ts`): una llamada por especie y una pasada previa solo de profundidad. En Cánovas bajó
+  el fotograma de 14,8 a 10,4 ms. Las farolas apagadas o fuera de alcance ya no se calculan (`skipDarkLamps`).
+- **Medido a 1920 × 1080, enchufado, alternando con la versión anterior.** Dos pasadas de cada una; mediana del fotograma. Quieto, dibujo y
+  gráfica: 12,2 ms (antes, 13,2). Recorridos a 14 m/s: 16,3 ms (antes, 17,0) y 18,6 (antes, 18,1). Es un empate: entre pasadas
+  iguales hay hasta 3 ms de diferencia. **Límites:** parado, el anillo de media distancia tarda unos 40 s en completarse; corriendo por calles nuevas
+  no llega a montarse y se ve el fondo sencillo. Quedan tirones sueltos al entrar en zonas nuevas (el peor, de medio segundo o más, en las dos
+  versiones). La noche se ha mirado, pero no se ha medido.
+- **Memoria:** unos 2,7 GB tras dos recorridos, igual que antes. Las mallas son menos de 0,4 GB; falta saber qué ocupa el resto.
 - **Última medida (24 de diciembre), 1920 × 1080, 36 s a 16 m/s.** De día: 13,3 ms de mediana, 99 % por debajo de 19,6 y ningún fotograma de más de
   50 ms. De noche: 13,3 de mediana, 99 % por debajo de 19,4 y el peor de 32 ms (antes, 104 ms y tres de más de 50).
 - El fondo lejano y los edificios enormes solo se recorren si entran en cámara (`World.cull`), y el fondo se monta por trozos: de 2,9 s a 0,06 s.

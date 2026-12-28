@@ -52,6 +52,8 @@ export interface WorldChunk {
   pickups: PickupSpawn[];
   /** Decorado de los rincones, que se monta y se desmonta. */
   sets: ReadonlyMap<string, SetPiece>;
+  /** Siembra la hierba, que solo se ve de cerca. Null si ya la tiene. */
+  grow: (() => void) | null;
 }
 
 export function chunkCoordsAt(x: number, z: number): { cx: number; cz: number } {
@@ -116,7 +118,9 @@ export function buildChunk(cx: number, cz: number, zone: ZoneDef, terrain: Terra
   const work = chunkSteps(cx, cz, zone, terrain, mats);
   for (;;) {
     const step = work.next();
-    if (step.done) return step.value;
+    if (!step.done) continue;
+    step.value?.grow?.();
+    return step.value;
   }
 }
 
@@ -230,7 +234,9 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     bakeMetricUv(set);
     mergeStatic(set, mats.paintwork);
     // En su propio grupo: `World.warmUp` enciende y apaga los hijos directos del trozo.
-    root.add(new THREE.Group().add(set));
+    const own = new THREE.Group().add(set);
+    own.name = 'set';
+    root.add(own);
     sets.set(c.id, new SetPiece(set, parts));
     yield;
   }
@@ -303,12 +309,20 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   mergeStatic(statics, mats.paintwork);
   root.add(statics);
   yield;
-  addGrass(root, x0, z0, x1, z1, zone, terrain, mats);
   // Nada de esto se mueve: no hace falta rehacer sus matrices en cada fotograma.
   root.updateMatrixWorld(true);
   root.traverse((node) => { node.matrixAutoUpdate = false; });
 
-  return {
+  const chunk: WorldChunk = {
+    grow: () => {
+      chunk.grow = null;
+      const from = root.children.length;
+      addGrass(root, x0, z0, x1, z1, zone, terrain, mats);
+      for (const patch of root.children.slice(from)) {
+        patch.updateMatrixWorld(true);
+        patch.traverse((node) => { node.matrixAutoUpdate = false; });
+      }
+    },
     key,
     root,
     buildings,
@@ -318,6 +332,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     npcs: zone.npcs.filter((n) => mine(n.waypoints[0]!)),
     pickups: zone.pickups.filter(mine),
   };
+  return chunk;
 }
 
 /** Pavimento en un punto: gana el último polígono que lo contiene. */

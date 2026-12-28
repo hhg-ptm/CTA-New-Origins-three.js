@@ -150,13 +150,18 @@ normal = normalize(paintFrame(-vViewPosition, normal, vPaintUv) * bump);`)
     return this.coats.has(material);
   }
 
+  /** Capa, brillo, metal y relieve de un material pintado, de 0 a 255: lo que lleva cada vértice en `coat`. */
+  coatOf(material: THREE.MeshStandardMaterial): readonly [number, number, number, number] {
+    const { layer, damp } = this.coats.get(material)!;
+    return [layer + (damp ? DAMP : 0), material.roughness * 255, material.metalness * 255, material.normalScale.x * 255];
+  }
+
   /** Pasa el aspecto de `material` a los vértices de `geometry`. */
   apply(geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): void {
-    const { layer, damp } = this.coats.get(material)!;
     const { count } = geometry.attributes.position!;
     const tint = new Float32Array(count * 3);
     const coat = new Uint8Array(count * 4);
-    const row = [layer + (damp ? DAMP : 0), material.roughness * 255, material.metalness * 255, material.normalScale.x * 255];
+    const row = this.coatOf(material);
     for (let i = 0; i < count; i += 1) {
       material.color.toArray(tint, i * 3);
       coat.set(row, i * 4);

@@ -20,6 +20,9 @@ import { isShop, planOf, SHOP_REACH } from './shops';
 import { clubOpen } from '../game/hours';
 import { prepareSigns } from './shopFront';
 import { Backdrop, hugeKey } from './backdrop';
+import { Middle } from './middle';
+import { Canopy } from '../render/canopy';
+import { Tree } from './vegetation';
 import type { SetPiece } from './setPieces';
 import { release } from '../render/merge';
 import { Block, topAt, type Solid } from './structures';
@@ -31,9 +34,10 @@ const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
 const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
 /** Chunks activos alrededor del jugador en cada dirección. */
 const ACTIVE_RADIUS = 2;
-export const FAR_RADIUS = 3;
 /** Trozos que se guardan hechos; los más lejanos se sueltan. */
 const KEPT_CHUNKS = 120;
+/** Trozos a cada lado que a ras de suelo se ven con sus fachadas de verdad, ya sin lo menudo (`Middle`). */
+export const MIDDLE_RADIUS = 6;
 /** Vértices que se suben a la gráfica por fotograma, como mucho y a pieza entera. */
 const WARM_VERTICES = 30000;
 /** Celda del índice de choques y mayor radio que se consulta con él. */
@@ -83,6 +87,9 @@ export function boxesOf(solids: readonly Solid[]): Float32Array {
   return boxes;
 }
 
+/** Lo de un trozo que también se ve a media distancia tal cual: el suelo y las láminas de agua, y en el primer anillo la hierba y los setos. */
+const grounded = (child: THREE.Object3D, green: boolean): boolean => child instanceof THREE.Mesh && (child.name === 'terrain' || child.name === '' || (green && /^(grass|garden)/.test(child.name)));
+
 export class World implements CollisionWorld {
   readonly root = new THREE.Group();
   readonly zone: ZoneDef;
@@ -103,8 +110,17 @@ export class World implements CollisionWorld {
   /** Qué edificios y obstáculos tocan cada celda; se rellena al consultarla. */
   private readonly near = new Map<number, { buildings: Building[]; solids: Solid[] }>();
   private activeCenterKey = '';
+  private centre: readonly [number, number] = [0, 0];
   /** Trozos a cada lado que van con detalle: a ras de suelo se ve más lejos que desde arriba. */
   detail = ACTIVE_RADIUS;
+  /** Y los que van a media distancia. Con el mismo valor que `detail` no hay ninguno. */
+  view = ACTIVE_RADIUS;
+  private readonly middle: Middle | null;
+  private readonly canopy = new Canopy();
+  /** Los que se ven ahora a media distancia. */
+  private midKeys: ReadonlySet<string> = new Set();
+  /** Ha cambiado qué trozos se ven con sus árboles de verdad. Quien lo lee lo apaga. */
+  regrouped = false;
   private shownKeys: ReadonlySet<string> = new Set();
   /** Los que entraron en el último cambio. */
   activated: readonly string[] = [];
@@ -121,6 +137,10 @@ export class World implements CollisionWorld {
   private readonly late = new Set<string>();
   /** Chunk que se está preparando antes de que haga falta. */
   private making: { key: string; work: Generator<void, WorldChunk | null, void> } | null = null;
+  /** Trozo que se está pasando a media distancia. */
+  private thinning: { key: string; work: Generator<void, void, void> } | null = null;
+  /** Los que aún no se han subido a la gráfica: solo hace falta cuando están a punto de verse con detalle. */
+  private readonly cold = new Set<WorldChunk>();
   /** Trozos recién hechos cuya geometría se sube a la gráfica poco a poco, antes de que hagan falta. */
   private readonly warming: { chunk: WorldChunk; next: number }[] = [];
   /** Lo que se está subiendo en este fotograma. */
@@ -140,12 +160,14 @@ export class World implements CollisionWorld {
     this.streams = streamsOf(zone);
     this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
     this.root.name = 'world';
+    this.root.add(this.canopy.root);
     prepareSigns(zone);
     prepareBoards([...zone.blocks.flatMap((b) => b.flats?.locals ?? []), ...(zone.mall?.units ?? []).flatMap(({ name, kind }) => (name && kind ? [{ edge: 0, a: 0, b: 0, name, kind }] : []))]);
     preparePlates(zone.plates ?? []);
     this.huge = this.buildHuge();
     this.backdrop = zone.urban ? new Backdrop(mats, zone, this.terrain) : null;
-    if (this.backdrop) this.root.add(this.backdrop.root);
+    this.middle = this.backdrop && new Middle(mats, this.backdrop.glass);
+    if (this.backdrop && this.middle) this.root.add(this.backdrop.root, this.middle.root);
     this.updateChunks(zone.spawn.x, zone.spawn.z);
   }
 
@@ -165,7 +187,7 @@ export class World implements CollisionWorld {
     const root = new THREE.Group();
     root.name = 'chunk-huge';
     this.root.add(root);
-    return { key: 'huge', root, buildings: [], occluders: [], solids: [], npcs: [], pickups: [], sets: new Map() };
+    return { key: 'huge', root, buildings: [], occluders: [], solids: [], npcs: [], pickups: [], sets: new Map(), grow: null };
   }
 
   /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
@@ -218,7 +240,9 @@ export class World implements CollisionWorld {
     this.near.clear();
   }
 
-  private keep(key: string, chunk: WorldChunk | null): void {
+  /** Guarda un trozo recién montado; los que se van a ver de cerca, ya con su hierba. */
+  private keep(key: string, chunk: WorldChunk | null, close: boolean): void {
+    if (close) chunk?.grow?.();
     this.chunks.set(key, chunk);
     if (!chunk) return;
     for (const [id, set] of chunk.sets) {
@@ -227,7 +251,46 @@ export class World implements CollisionWorld {
     }
     chunk.root.visible = false;
     this.root.add(chunk.root);
-    this.warming.push({ chunk, next: 0 });
+    this.cold.add(chunk);
+  }
+
+  /** ¿Está ese trozo a menos de `ring` cuadros de (x, z)? */
+  private close(key: string, x: number, z: number, ring: number): boolean {
+    const { cx, cz } = chunkCoordsAt(x, z);
+    const [i, j] = key.split(',').map(Number) as [number, number];
+    return Math.max(Math.abs(i - cx), Math.abs(j - cz)) <= ring;
+  }
+
+  /** Enciende de un trozo lo que toca: entero de cerca, solo el suelo a media distancia y nada más allá. */
+  private pose(chunk: WorldChunk): void {
+    const near = this.active.includes(chunk);
+    const mid = !near && this.midKeys.has(chunk.key);
+    chunk.root.visible = near || mid;
+    const green = mid && this.fringed(chunk.key);
+    if (chunk.root.visible) for (const child of chunk.root.children) child.visible = near || grounded(child, green);
+    this.middle?.show(chunk.key, mid);
+  }
+
+  /** ¿Está pegado a los que van con todo su detalle? */
+  private fringed(key: string): boolean {
+    const [i, j] = key.split(',').map(Number) as [number, number];
+    return Math.max(Math.abs(i - this.centre[0]), Math.abs(j - this.centre[1])) <= this.detail + 1;
+  }
+
+  /** Reparte los trozos de media distancia y dice al fondo lo que ya no hace falta que tape. */
+  private spread(cx: number, cz: number): void {
+    const { middle } = this;
+    const keys = new Set<string>();
+    if (middle) for (let dz = -this.view; dz <= this.view; dz += 1) for (let dx = -this.view; dx <= this.view; dx += 1) {
+      const key = chunkKey(cx + dx, cz + dz);
+      if (middle.has(key) && !this.shownKeys.has(key)) keys.add(key);
+    }
+    this.midKeys = keys;
+    for (const chunk of this.chunks.values()) if (chunk) this.pose(chunk);
+    this.backdrop?.hide([...this.shownKeys, ...keys]);
+    const trees = (chunks: Iterable<WorldChunk | null | undefined>): Tree[] => [...chunks].flatMap((c) => c?.occluders.filter((o) => o instanceof Tree) ?? []);
+    this.canopy.plant(trees(this.active), trees([...keys].map((key) => this.chunks.get(key))));
+    this.regrouped = true;
   }
 
   /**
@@ -239,17 +302,24 @@ export class World implements CollisionWorld {
     this.warm = [];
     const job = this.warming[0];
     if (!job) return;
+    if (job.chunk.grow) {
+      job.chunk.grow();
+      this.pose(job.chunk);
+      return;
+    }
     const { children } = job.chunk.root;
     if (this.active.includes(job.chunk) || job.next >= children.length) {
-      for (const child of children) child.visible = true;
-      if (!this.active.includes(job.chunk)) job.chunk.root.visible = false;
+      this.pose(job.chunk);
       this.warming.shift();
       return;
     }
     let room = WARM_VERTICES;
+    const mid = this.midKeys.has(job.chunk.key);
+    const green = mid && this.fringed(job.chunk.key);
     children.forEach((child, i) => {
-      child.visible = i === job.next && room > 0;
-      if (!child.visible) return;
+      const now = i === job.next && room > 0;
+      child.visible = now || (mid && grounded(child, green));
+      if (!now) return;
       job.next += 1;
       child.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -263,15 +333,20 @@ export class World implements CollisionWorld {
 
   /** Suelta los trozos más lejanos: recorrer la ciudad no debe llenar la memoria. */
   private forget(x: number, z: number): void {
-    if (this.chunks.size <= KEPT_CHUNKS) return;
+    // Con margen sobre lo que se ve, para no tirar lo que hay que volver a hacer enseguida.
+    const kept = Math.max(KEPT_CHUNKS, (this.view * 2 + 5) ** 2);
+    if (this.chunks.size <= kept) return;
     const far = [...this.chunks].map(([key, chunk]) => {
       const [cx, cz] = key.split(',').map(Number) as [number, number];
       return { key, chunk, d: Math.hypot((cx + 0.5) * CHUNK_M - x, (cz + 0.5) * CHUNK_M - z) };
     }).sort((a, b) => b.d - a.d);
-    for (const { key, chunk } of far.slice(0, this.chunks.size - KEPT_CHUNKS)) {
+    for (const { key, chunk } of far.slice(0, this.chunks.size - kept)) {
       if (chunk && this.active.includes(chunk)) continue;
+      if (this.thinning?.key === key) continue;
       this.chunks.delete(key);
       if (!chunk) continue;
+      this.middle?.drop(key);
+      this.cold.delete(chunk);
       const queued = this.warming.findIndex((job) => job.chunk === chunk);
       if (queued >= 0) this.warming.splice(queued, 1);
       this.root.remove(chunk.root);
@@ -300,7 +375,8 @@ export class World implements CollisionWorld {
         }
         if (!best) {
           while (performance.now() < until && this.raise(x, z, this.backdrop ? HUGE_AHEAD_M : FAR_M));
-          this.backdrop?.work(x, z, FAR_M, until);
+          // El anillo pegado al detalle, el resto de la ciudad y, por último, los demás anillos.
+          if (this.backdrop?.work(x, z, FAR_M, until) && this.extend(cx, cz, until, this.detail + 1) && this.backdrop.finish(x, z, until)) this.extend(cx, cz, until, this.view);
           return true;
         }
         // Lo de alrededor, primero; después la ciudad del fondo, que se monta en un momento, y al final más detalle.
@@ -310,10 +386,53 @@ export class World implements CollisionWorld {
       const step = this.making.work.next();
       if (!step.done) continue;
       if (!this.chunks.has(this.making.key)) {
-        this.keep(this.making.key, step.value);
+        this.keep(this.making.key, step.value, this.close(this.making.key, x, z, ring));
         if (this.late.delete(this.making.key)) this.activeCenterKey = '';
       }
       this.making = null;
+    }
+    return false;
+  }
+
+  /** Monta la ciudad del fondo entera durante `budget` milisegundos. True si ya está. */
+  survey(x: number, z: number, budget: number): boolean {
+    const until = performance.now() + budget;
+    return !this.backdrop || (this.backdrop.work(x, z, FAR_M, until) && this.backdrop.finish(x, z, until));
+  }
+
+  /** Prepara los trozos de media distancia hasta `reach` cuadros, del más cercano al más lejano. True si no falta ninguno. */
+  private extend(cx: number, cz: number, until: number, reach: number): boolean {
+    const { middle } = this;
+    if (!middle || this.view <= this.detail) return true;
+    while (performance.now() < until) {
+      if (this.thinning) {
+        if (!this.thinning.work.next().done) continue;
+        this.thinning = null;
+        const [i, j] = this.centre;
+        this.spread(i, j);
+        continue;
+      }
+      if (this.making) {
+        const step = this.making.work.next();
+        if (!step.done) continue;
+        if (!this.chunks.has(this.making.key)) this.keep(this.making.key, step.value, false);
+        this.making = null;
+        continue;
+      }
+      let best: { cx: number; cz: number; d: number } | null = null;
+      for (let dz = -reach; dz <= reach; dz += 1) for (let dx = -reach; dx <= reach; dx += 1) {
+        // Los del borde del detalle también: en cuanto se ande, pasan a media distancia.
+        if (Math.max(Math.abs(dx), Math.abs(dz)) < this.detail) continue;
+        const key = chunkKey(cx + dx, cz + dz);
+        if (middle.has(key) || this.chunks.get(key) === null) continue;
+        const d = Math.hypot(dx, dz);
+        if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d };
+      }
+      if (!best) return true;
+      const key = chunkKey(best.cx, best.cz);
+      const chunk = this.chunks.get(key);
+      if (chunk) this.thinning = { key, work: middle.make(chunk) };
+      else this.making = { key, work: chunkSteps(best.cx, best.cz, this.zone, this.terrain, this.mats) };
     }
     return false;
   }
@@ -336,9 +455,10 @@ export class World implements CollisionWorld {
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
   updateChunks(x: number, z: number): boolean {
     const { cx, cz } = chunkCoordsAt(x, z);
-    const centerKey = `${chunkKey(cx, cz)}:${this.detail}`;
+    const centerKey = `${chunkKey(cx, cz)}:${this.detail}:${this.view}`;
     if (centerKey === this.activeCenterKey) return false;
     this.activeCenterKey = centerKey;
+    this.centre = [cx, cz];
 
     const first = this.active.length === 0;
     const before = new Set(this.active);
@@ -355,14 +475,16 @@ export class World implements CollisionWorld {
         }
         if (chunk === undefined) {
           chunk = buildChunk(cx + dx, cz + dz, this.zone, this.terrain, this.mats);
-          this.keep(key, chunk);
+          this.keep(key, chunk, true);
         }
         if (chunk) this.active.push(chunk);
       }
     }
-    for (const chunk of this.chunks.values()) if (chunk) {
-      chunk.root.visible = this.active.includes(chunk);
-      if (chunk.root.visible) for (const child of chunk.root.children) child.visible = true;
+    for (const chunk of this.cold) {
+      const [i, j] = chunk.key.split(',').map(Number) as [number, number];
+      if (Math.max(Math.abs(i - cx), Math.abs(j - cz)) > this.detail + 1) continue;
+      this.cold.delete(chunk);
+      this.warming.push({ chunk, next: 0 });
     }
     this.activated = this.active.filter((c) => !before.has(c)).map((c) => c.key);
     for (const key of this.activated) {
@@ -374,7 +496,7 @@ export class World implements CollisionWorld {
     while (this.raise(x, z, HUGE_NEAR_M));
     if (this.huge) this.active.push(this.huge);
     this.shownKeys = new Set(this.active.map((c) => c.key));
-    this.backdrop?.hide([...this.shownKeys]);
+    this.spread(cx, cz);
     this.buildings = this.active.flatMap((c) => c.buildings);
     this.npcSpawns = this.active.flatMap((c) => c.npcs);
     this.weaponPickups = this.active.flatMap((c) => c.pickups);
@@ -408,7 +530,8 @@ export class World implements CollisionWorld {
   /** ¿Está ya con todo su detalle el trozo de ese punto? */
   detailed(x: number, z: number): boolean {
     const { cx, cz } = chunkCoordsAt(x, z);
-    return this.shownKeys.has(chunkKey(cx, cz));
+    const key = chunkKey(cx, cz);
+    return this.shownKeys.has(key) || this.midKeys.has(key);
   }
 
   activeChunkCount(): number {
@@ -704,8 +827,10 @@ export class World implements CollisionWorld {
   /** Antes de dibujar: aparta los edificios grandes y la ciudad lejana que no entran en cámara. */
   cull(camera: THREE.Camera, x: number, z: number): void {
     camera.updateMatrixWorld();
+    this.canopy.update();
     this.frustum.setFromProjectionMatrix(this.lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.backdrop?.cull(this.frustum);
+    this.middle?.cull(this.frustum);
     for (const { root, sphere } of this.hugeOnes) {
       // Cerca se quedan aunque no se vean: su sombra sí.
       root.visible = Math.hypot(sphere.center.x - x, sphere.center.z - z) < sphere.radius + SHADE_M || this.frustum.intersectsSphere(sphere);
