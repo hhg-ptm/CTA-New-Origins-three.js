@@ -1,3 +1,4 @@
+import { store } from '../core/storage';
 import { ENGINE_RPM, RATE, type SoundName } from './synth';
 import type { Rendered } from './worker';
 
@@ -84,11 +85,7 @@ export class Sound {
   readonly played = new Map<SoundName, number>();
 
   constructor() {
-    try {
-      this.muted = localStorage.getItem(STORE_KEY) === '1';
-    } catch {
-      // Sin almacenamiento, empieza con sonido.
-    }
+    this.muted = store.getItem(STORE_KEY) === '1';
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }: MessageEvent<Rendered>) => {
       if (data.key === 'done') {
@@ -265,11 +262,7 @@ export class Sound {
   /** Cambia entre con y sin sonido; se recuerda para la próxima vez. */
   toggle(): boolean {
     this.muted = !this.muted;
-    try {
-      localStorage.setItem(STORE_KEY, this.muted ? '1' : '0');
-    } catch {
-      // Da igual: solo no se recordará.
-    }
+    store.setItem(STORE_KEY, this.muted ? '1' : '0');
     if (this.ctx && this.out) this.out.gain.setTargetAtTime(this.muted ? 0 : 0.66, this.ctx.currentTime, 0.02);
     return this.muted;
   }

@@ -11,7 +11,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  */
 
 /** Las armas se agrandan un poco para que se lean desde la cámara alta. */
-const SCALE = 1.12;
+export const SCALE = 1.12;
+
+import type { GripShape } from './gripHands';
 
 type Point = readonly [number, number];
 export type HoldKind = 'pistol' | 'long' | 'knife' | 'bat';
@@ -28,16 +30,23 @@ export interface WeaponHold {
   eject: Point;
   /** Fuerza del retroceso (1 = pistola). */
   kick: number;
+  /** Alto de la línea de miras sobre la mano. */
+  sight?: number;
+  /** Forma de lo que agarra cada mano, en las armas de fuego. */
+  shape?: GripShape;
 }
 
-const PISTOL_HOLD: WeaponHold = { kind: 'pistol', muzzle: [0.17, 0.066], support: [0.004, -0.024], feed: [-0.02, -0.075], eject: [0.05, 0.08], kick: 1 };
+const PISTOL_HOLD: WeaponHold = { kind: 'pistol', muzzle: [0.17, 0.066], support: [0.004, -0.024], feed: [-0.02, -0.075], eject: [0.05, 0.08], kick: 1, sight: 0.0875,
+  shape: { grip: { half: 0.0175, deep: 0.0255, at: -0.0135, slant: 0.26 }, trigger: [0.035, 0.018] } };
 const HOLDS: Record<string, WeaponHold> = {
   knife: { kind: 'knife', muzzle: [0.24, 0], support: null, feed: [0, 0], eject: [0, 0], kick: 0 },
   bat: { kind: 'bat', muzzle: [0.66, 0], support: [0.1, 0], feed: [0, 0], eject: [0, 0], kick: 0 },
   pistol: PISTOL_HOLD,
   pistol_unregistered: PISTOL_HOLD,
-  shotgun: { kind: 'long', muzzle: [0.54, 0.066], support: [0.262, 0.02], feed: [0.09, 0.01], eject: [0.09, 0.07], kick: 2.3 },
-  smg: { kind: 'long', muzzle: [0.31, 0.058], support: [0.2, 0.012], feed: [0.09, -0.05], eject: [0.05, 0.075], kick: 0.6 },
+  shotgun: { kind: 'long', muzzle: [0.54, 0.066], support: [0.262, 0.02], feed: [0.09, 0.01], eject: [0.09, 0.07], kick: 2.3, sight: 0.0885,
+    shape: { grip: { half: 0.0175, deep: 0.0205, at: -0.002, slant: 0.22 }, trigger: [0.052, 0.003], fore: { at: 0.265, half: 0.0225, under: 0.012 } } },
+  smg: { kind: 'long', muzzle: [0.31, 0.058], support: [0.19, 0.022], feed: [0.092, -0.05], eject: [0.05, 0.075], kick: 0.6, sight: 0.105,
+    shape: { grip: { half: 0.0165, deep: 0.0205, at: -0.002, slant: 0.22 }, trigger: [0.045, 0.012], fore: { at: 0.195, half: 0.0235, under: 0.022 } } },
 };
 
 /** Medidas de agarre de un arma, ya en metros de juego. */
@@ -50,15 +59,16 @@ export function weaponHold(weaponId: string): WeaponHold {
     support: hold.support ? grow(hold.support) : null,
     feed: grow(hold.feed),
     eject: grow(hold.eject),
+    ...(hold.sight ? { sight: hold.sight * SCALE } : {}),
   };
 }
 
 // ---------------------------------------------------------------- materiales
 
-const METAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.44, metalness: 0.55, envMapIntensity: 1.3 });
+const METAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.4, envMapIntensity: 0.85 });
 const DULL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
 
-const GUNMETAL = 0x3b4046;
+const GUNMETAL = 0x45474a;
 const POLYMER = 0x2b2d30;
 const STEEL = 0x9aa1a8;
 const WORN = 0x5c5346;
@@ -130,6 +140,11 @@ class Forge {
     return this.push(geometry, color, finish);
   }
 
+  /** Aro de una mira, de frente al cañón. */
+  ring(radius: number, thick: number, y: number, z: number, color: number, finish: Finish): this {
+    return this.push(new THREE.TorusGeometry(radius, thick, 6, 16).rotateX(Math.PI / 2).translate(0, y, z), color, finish);
+  }
+
   build(name: string): THREE.Group {
     const group = new THREE.Group();
     group.name = name;
@@ -170,7 +185,9 @@ function pistol(unregistered: boolean): THREE.Group[] {
 
 function shotgun(): THREE.Group[] {
   const body = new Forge()
-    .slab([[0.03, 0.02], [0.03, 0.07], [-0.03, 0.06], [-0.15, 0.038], [-0.17, 0.03], [-0.165, -0.06], [-0.14, -0.062], [-0.05, -0.012], [0, 0.002]], 0.04, WALNUT, 'wood', 0.007)
+    .slab([[0.02, 0.026], [0.02, 0.07], [-0.03, 0.062], [-0.155, 0.05], [-0.168, 0.044], [-0.168, -0.022], [-0.152, -0.024], [-0.06, 0.022]], 0.036, WALNUT, 'wood', 0.007)
+    .slab([[-0.04, -0.066], [-0.003, -0.073], [0.024, 0.024], [-0.018, 0.03]], 0.034, WALNUT, 'wood', 0.006)
+    .slab(box(-0.177, -0.024, -0.167, 0.046), 0.036, 0x1c1e21, 'plain', 0.003)
     .slab([[0.015, 0.012], [0.17, 0.018], [0.17, 0.076], [0.02, 0.082], [0.012, 0.07]], 0.038, GUNMETAL, 'metal', 0.005)
     .slab(box(0.06, 0.05, 0.12, 0.07), 0.041, STEEL, 'metal', 0.001)
     .slab([[0.02, 0.016], [0.09, 0.018], [0.084, -0.014], [0.03, -0.018]], 0.012, GUNMETAL, 'metal', 0.002, [[0.029, 0.011], [0.08, 0.012], [0.076, -0.008], [0.036, -0.011]])
@@ -186,22 +203,43 @@ function shotgun(): THREE.Group[] {
 }
 
 function smg(): THREE.Group[] {
+  const DARK = 0x1b1d20;
   const body = new Forge()
-    .slab([[-0.035, -0.066], [0, -0.072], [0.024, 0.024], [-0.018, 0.028]], 0.032, POLYMER, 'plain', 0.005)
-    .slab([[-0.09, 0.028], [0.16, 0.026], [0.24, 0.032], [0.24, 0.082], [-0.085, 0.084], [-0.095, 0.07]], 0.042, GUNMETAL, 'metal', 0.006)
-    .slab([[0.14, 0.022], [0.245, 0.024], [0.25, 0.05], [0.14, 0.05]], 0.048, POLYMER, 'plain', 0.005)
-    .slab([[0.02, 0.028], [0.072, 0.028], [0.068, 0.002], [0.026, -0.002]], 0.012, POLYMER, 'plain', 0.002, [[0.028, 0.023], [0.063, 0.023], [0.06, 0.008], [0.032, 0.005]])
-    .slab(box(0.074, -0.018, 0.106, 0.028), 0.034, POLYMER, 'plain', 0.003)
-    .tube(0.0095, 0.23, 0.31, 0.058, 0x2a2d31, 'metal')
-    .tube(0.014, 0.285, 0.31, 0.058, 0x22252a, 'metal')
-    .slab(box(-0.05, 0.083, 0.2, 0.09), 0.018, 0x25282c, 'plain', 0.001)
-    .slab([[0.2, 0.088], [0.212, 0.088], [0.208, 0.108], [0.203, 0.108]], 0.007, 0x1b1d20, 'plain', 0.001)
-    .slab(box(-0.035, 0.088, -0.023, 0.095), 0.02, 0x1b1d20, 'plain', 0.001)
-    .tube(0.0045, -0.17, -0.08, 0.068, STEEL, 'metal', 6, 0.016)
-    .tube(0.0045, -0.17, -0.08, 0.068, STEEL, 'metal', 6, -0.016)
-    .slab([[-0.182, 0.076], [-0.17, 0.08], [-0.166, -0.02], [-0.178, -0.026]], 0.04, POLYMER, 'plain', 0.003);
-  const bolt = new Forge().slab(box(0.03, 0.056, 0.07, 0.072), 0.046, STEEL, 'metal', 0.001).slab(box(0.055, 0.06, 0.066, 0.068), 0.074, 0x1b1d20, 'plain', 0.002);
-  const mag = new Forge().slab([[0.078, 0.02], [0.103, 0.02], [0.108, -0.07], [0.122, -0.15], [0.096, -0.156], [0.081, -0.07]], 0.022, 0x33373c, 'metal', 0.003);
+    // Empuñadura con el frente curvo y el talón marcado.
+    .slab([[-0.037, -0.068], [-0.028, -0.073], [-0.002, -0.074], [0.002, -0.068], [0.008, -0.036], [0.019, 0.002], [0.026, 0.026], [-0.02, 0.028], [-0.025, 0.004], [-0.031, -0.03]], 0.031, POLYMER, 'plain', 0.006)
+    // Cajón de abajo, de plástico, y el de arriba, de acero y más redondo.
+    .slab([[-0.086, 0.03], [-0.02, 0.022], [0.112, 0.022], [0.118, 0.048], [-0.086, 0.048]], 0.034, POLYMER, 'plain', 0.004)
+    .slab([[-0.088, 0.044], [0.146, 0.044], [0.146, 0.078], [0.138, 0.084], [-0.08, 0.084], [-0.088, 0.077]], 0.037, GUNMETAL, 'metal', 0.009)
+    // Guardamanos con sus ranuras de ventilación.
+    .slab([[0.138, 0.024], [0.15, 0.022], [0.246, 0.024], [0.254, 0.034], [0.252, 0.068], [0.242, 0.076], [0.138, 0.076]], 0.045, POLYMER, 'plain', 0.008)
+    // Guardamonte y gatillo.
+    .slab([[0.018, 0.026], [0.076, 0.026], [0.072, 0.0], [0.066, -0.005], [0.026, -0.005]], 0.011, POLYMER, 'plain', 0.002, [[0.026, 0.022], [0.069, 0.022], [0.066, 0.004], [0.062, 0.0], [0.031, 0.0]])
+    .slab([[0.04, 0.024], [0.047, 0.024], [0.053, 0.006], [0.048, 0.005]], 0.007, STEEL, 'metal', 0.001)
+    // Brocal del cargador.
+    .slab([[0.078, 0.024], [0.079, -0.014], [0.111, -0.018], [0.114, 0.024]], 0.03, POLYMER, 'plain', 0.003)
+    .slab(box(0.071, -0.008, 0.077, 0.01), 0.014, DARK, 'plain', 0.001)
+    .tube(0.0085, 0.24, 0.31, 0.056, 0x2a2d31, 'metal')
+    .tube(0.0125, 0.278, 0.312, 0.056, DARK, 'metal', 12)
+    .tube(0.0105, 0.13, 0.2, 0.079, GUNMETAL, 'metal', 10)
+    // Punto de mira dentro de su aro, y alza de aro pequeño detrás.
+    .slab([[0.198, 0.078], [0.216, 0.078], [0.212, 0.094], [0.202, 0.094]], 0.012, DARK, 'plain', 0.002)
+    .ring(0.0115, 0.0018, 0.207, 0.105, DARK, 'metal')
+    .slab([[0.205, 0.093], [0.209, 0.093], [0.208, 0.105], [0.206, 0.105]], 0.003, 0xd8d2c0, 'plain', 0.0004)
+    .slab(box(-0.052, 0.082, -0.03, 0.094), 0.016, DARK, 'plain', 0.002)
+    .ring(0.0098, 0.0017, -0.041, 0.105, DARK, 'metal')
+    // Culata plegable: dos varillas y una cantonera estrecha, por debajo de la línea de miras.
+    .tube(0.0042, -0.172, -0.08, 0.05, STEEL, 'metal', 6, 0.0145)
+    .tube(0.0042, -0.172, -0.08, 0.05, STEEL, 'metal', 6, -0.0145)
+    .slab([[-0.184, 0.06], [-0.172, 0.062], [-0.168, 0.02], [-0.171, -0.036], [-0.181, -0.04], [-0.188, 0.0]], 0.034, DARK, 'plain', 0.005);
+  for (let i = 0; i < 4; i += 1) body.slab(box(0.158 + i * 0.022, 0.052, 0.17 + i * 0.022, 0.06), 0.0462, DARK, 'plain', 0.0008);
+  // Selector de tiro, pasadores y ventana de expulsión.
+  body.slab([[0.004, 0.034], [0.022, 0.032], [0.022, 0.037], [0.004, 0.04]], 0.038, STEEL, 'metal', 0.001);
+  for (const [y, z] of [[-0.066, 0.038], [0.1, 0.036], [0.062, 0.036]] as const) body.slab(box(y - 0.003, z - 0.003, y + 0.003, z + 0.003), 0.036, STEEL, 'metal', 0.0012);
+  body.slab(box(0.026, 0.055, 0.076, 0.074), 0.0376, DARK, 'plain', 0.0008);
+  const bolt = new Forge().slab(box(0.03, 0.057, 0.072, 0.072), 0.0386, STEEL, 'metal', 0.001).tube(0.0055, 0.142, 0.156, 0.08, DARK, 'plain', 8, -0.017);
+  const mag = new Forge().slab([[0.081, 0.018], [0.109, 0.016], [0.112, -0.05], [0.119, -0.1], [0.132, -0.15], [0.106, -0.158], [0.092, -0.105], [0.084, -0.05]], 0.021, 0x33353a, 'metal', 0.004)
+    .slab([[0.103, -0.152], [0.134, -0.143], [0.136, -0.151], [0.104, -0.161]], 0.025, DARK, 'plain', 0.002);
+  for (let i = 0; i < 4; i += 1) mag.slab([[0.09 + i * 0.0035, -0.036 - i * 0.024], [0.108 + i * 0.0035, -0.038 - i * 0.024], [0.108 + i * 0.0035, -0.041 - i * 0.024], [0.09 + i * 0.0035, -0.039 - i * 0.024]], 0.0225, 0x24262a, 'metal', 0.0006);
   return [body.build('body'), bolt.build('slide'), mag.build('mag')];
 }
 

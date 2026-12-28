@@ -516,6 +516,28 @@ function arches(body: THREE.Object3D, mat: THREE.Material, trim: THREE.Material,
   return piers;
 }
 
+/**
+ * Tramos del lado `edge` sin pared a pie de calle, porque por ahí se entra al soportal: el bajo se retira
+ * (`notch.poly`) y solo queda el piso de encima. En el lado de los arcos no hay ninguno.
+ */
+export function arcadeGaps(poly: readonly Vec2[], flats: FlatsDef, edge: number): [number, number][] {
+  const { notch } = flats;
+  if (!notch?.arcade || notch.edge === edge) return [];
+  const { origin, along, out, len } = edgeFrame(poly, edge);
+  const gaps: [number, number][] = [];
+  const n = Math.max(1, Math.ceil(len / 0.1));
+  for (let i = 0; i < n; i += 1) {
+    const [a, b] = [(i * len) / n, ((i + 1) * len) / n];
+    const s = (a + b) / 2;
+    if (pointInPolygon(origin.x + along.x * s - out.x * 0.12, origin.z + along.z * s - out.z * 0.12, notch.poly)) continue;
+    const last = gaps[gaps.length - 1];
+    if (last && Math.abs(last[1] - a) < 1e-6) last[1] = b;
+    else gaps.push([a, b]);
+  }
+  // Un hueco de un palmo es el canto de la esquina, no un paso.
+  return gaps.filter(([a, b]) => b - a > 0.5);
+}
+
 /** Fachadas de una pieza del casco viejo. Devuelve los pilares del soportal, si lo tiene. */
 export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, style: OldStyle, street: Ground, open: ReadonlySet<LocalDef> = new Set()): { poly: Vec2[]; top: number }[] {
   const rnd = mulberry32(def.id * 131 + 7);
@@ -598,7 +620,7 @@ export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, f
     const foot = footing(from > 0 && lean.length > 0 ? (x, z) => Math.max(street(x, z), ...lean.map((r) => (pointInPolygon(x, z, r.poly) ? r.at({ x, z }) : -Infinity))) : street, frame);
     // En un soportal el local está al fondo, no en los arcos.
     const locals = arcade > 0 && flats.notch!.edge === i ? [] : (flats.locals ?? []).filter((l) => l.edge === i);
-    const taken = spansOf(locals, i);
+    const taken = [...spansOf(locals, i), ...arcadeGaps(def.poly, flats, i)];
     const middle = foot(len / 2 - Math.min(1.2, len / 2), len / 2 + Math.min(1.2, len / 2));
     if (bare) {
       if (style === 'belfry') {

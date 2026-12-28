@@ -11,6 +11,7 @@ export type CrimeKind =
   | 'threat'
   | 'robbery'
   | 'burglary'
+  | 'kidnap'
   | 'homicide'
   | 'police_homicide'
   | 'resisting'
@@ -51,6 +52,8 @@ const OFFENCES: Record<CrimeKind, Offence> = {
   robbery: { heat: 56, most: 4, fine: 1200, name: 'Atraco' },
   // Forzar la puerta de una casa.
   burglary: { heat: 32, most: 2, fine: 450, name: 'Allanamiento de morada' },
+  // Llevarse a alguien contra su voluntad.
+  kidnap: { heat: 58, most: 4, fine: 4000, name: 'Secuestro' },
   homicide: { heat: 60, most: 4, fine: 6000, name: 'Homicidio' },
   police_homicide: { heat: 90, most: 5, fine: 12000, name: 'Homicidio de un agente' },
   resisting: { heat: 24, most: 2, fine: 200, name: 'Desobediencia' },

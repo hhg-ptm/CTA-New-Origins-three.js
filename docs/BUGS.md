@@ -175,7 +175,39 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 - La policía dejaba de reconocer un coche robado a los pocos segundos: lo apuntaba por su puesto en una lista que cambia con el tráfico (*juego*).
 - Las manos eran planas y sin dedos, la ropa iba pintada sobre el cuerpo y el pelo parecía un casco (*juego*).
 - En la vista a ras de suelo, las nubes de noche salían casi blancas (*juego*).
+- El zócalo de la casa y algún hueco cruzaban el paso de los soportales de la Plaza Mayor, por ejemplo en la calle Paneras (*juego*).
+- En primera persona el arma tapaba media pantalla y, mirando arriba o abajo, el brazo se doblaba y la mano la soltaba (*juego*).
+- Las furgonetas eran una caja con las lunas hasta el techo (*juego*).
 - Al bajar del coche en el aparcamiento del centro comercial, o bajo un puente, se aparecía en la planta de encima (*juego*).
+
+## Reporte del 28 de diciembre
+
+Todo corregido; capturas en `docs/evidence/reporte-28-dic/`.
+
+| Fallo | Causa | Arreglo |
+|---|---|---|
+| La mano atravesaba el subfusil | Las manos eran las de la figura, dobladas a ojo sobre un arma sin empuñadura de verdad | Manos y armas modeladas la una para la otra (`gripHands.ts`) |
+| Sin apuntar, el arma cruzada en la barriga y los codos hacia fuera | La postura bajada venía de antes de cambiar las manos | Culata al hombro, cañón al suelo y codos pegados (`READY` y `ELBOWS` en `hold.ts`); la pistola, junto al muslo |
+| Balas cortas y dispersas | Alcances de 11 a 18 m y mucha dispersión | Pistola 70 m, subfusil 85, escopeta 35, y cerca de la mitad de dispersión o menos |
+| La cabeza no mataba | Era un multiplicador, y sin apuntar a alguien no se miraba dónde daba | Un tiro mata, y la altura de la bala decide la parte |
+| Misma mira para todo | Una sola cruz | Una por arma, y marca al acertar |
+| Coches y furgonetas de los ochenta | Furgonetas hechas alargando un turismo: cintura baja, lunas hasta el techo, morro largo | Furgonetas nuevas de una pieza, con lunas pequeñas y altas; ocho turismos rehechos |
+| No se podía montar detrás del furgón | El de la policía no tenía caja, y en los demás había que acertar con un hueco de dos metros | Todos tienen caja y se abren desde cualquier punto de la trasera |
+| La policía salía siempre del mismo sitio | Siempre se elegía el primer hueco oculto y la calle más corta | Rumbos repartidos, y se evitan las cuatro últimas salidas |
+| A pie no llegaban coches | Una calle a más de 85 m, o lejos del jugador, no valía para salir | Se busca calzada a 240 m y se baja donde menos hay que andar |
+| Te llevaban a una calle sin comisaría | Sitio fijo | La más cercana de las tres de verdad |
+| Comisarías genéricas | Eran bloques corrientes | Rehechas con la planta de OSM, las alturas del LiDAR y fotos |
+| Tirones al saltar | La altura y el avance iban por tramos, con esquinas | Una sola curva suave, carrera que se conserva y varias maneras de pasar |
+
+### Repaso de lo que podía fallar
+
+- Un error en un solo fotograma dejaba la imagen congelada para siempre. Ahora se salta y, si se repite, se saca al jugador a la calle (`steadyLoop.ts`).
+- Con el almacén del navegador prohibido (ventana privada, o el juego dentro de otra web) no arrancaba (`storage.ts`).
+- Si la tarjeta gráfica se reinicia, el juego espera, recupera la imagen y rehace los reflejos.
+- Un corte de la conexión al cargar dejaba el juego sin gente o sin algún coche: se reintenta tres veces.
+- Encajado dentro de un muro o entre dos coches, a los segundo y medio de empujar se sale al hueco más cercano.
+- Una posición imposible del jugador o de su coche se corrige sola.
+- Unos 4.000 pasos pulsando teclas al azar en ocho sitios, con y sin tráfico: ningún error.
 
 ## Abiertos
 

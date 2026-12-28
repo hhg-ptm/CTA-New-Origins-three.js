@@ -7,6 +7,7 @@ import { dressLandmark } from './landmarks';
 import { dressLocal, spansOf } from './locals';
 import { Quads } from './quads';
 import { footing, plinth, type Ground } from './slope';
+import { dressStation, isStation } from './stations';
 import type { BlockDef, FacultyDef, FlatsDef, LocalDef } from './zone';
 
 /** Altos de planta y reparto de lados, los de `flats.ts`; se pasan para no importarlo en círculo. */
@@ -76,6 +77,11 @@ export const FACULTY: Record<FacultyDef['look'], FacultyLook> = {
   bomberos: { wall: 0x9a6450, low: 'blind', high: 'ribbon', frame: 0xb8342c, letters: '#e9e4da', porch: { color: 0xb8342c } },
   salud: { wall: 0xecebe5, low: 'ribbon', high: 'ribbon', frame: 0x5a646b, panel: { w: 3.6, h: 1.55 }, letters: '#2b6e4b', porch: { color: 0xd6d5cf } },
   policia: { wall: 0xb79b76, low: 'trio', high: 'trio', frame: 0x3a4046, letters: '#24406e', porch: { color: 0xd3cfc4 } },
+  // Las sedes policiales: lo suyo está en `stations.ts`.
+  pizarra: { wall: 0x424446, low: 'closed', high: 'closed', frame: 0x8f9699, letters: '#e8e8e4', porch: { color: 0xe6e8e7 } },
+  torre: { wall: 0xf4f5f4, low: 'closed', high: 'closed', frame: 0x8f9699, letters: '#e8e8e4', porch: { color: 0xe6e8e7 } },
+  jefatura: { wall: 0xe3d5b8, low: 'closed', high: 'closed', frame: 0x7c2329, letters: '#f3f4f4', porch: { color: 0xe3d5b8 } },
+  cuartel: { wall: 0xbd7352, low: 'closed', high: 'closed', frame: 0x6d7478, roof: 0xe3e6e6, letters: '#f4f1e8', porch: { color: 0xa9573a } },
   justicia: { wall: 0xdcd6c8, low: 'glass', high: 'piers', frame: 0x3e454b, panel: { w: 1.8, h: 0.9 }, letters: '#4a4c4f', porch: { color: 0xc8c2b4 } },
   oficial: { wall: 0xdfd6c4, low: 'glass', high: 'ribbon', frame: 0x4c545a, panel: { w: 3, h: 1.5 }, letters: '#44484c', porch: { color: 0xcac2b2 } },
   residencia: { wall: 0xe2c9a6, low: 'trio', high: 'trio', frame: 0xe6e2d8, blinds: 0xe9e3d4, letters: '#5a463a', porch: { color: 0xcdb088 } },
@@ -382,8 +388,9 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
     }
   });
 
-  if (faculty.landmark) dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
-  if (!flats.clay) roofOf(quads, mats, def, look, m);
+  if (faculty.landmark && isStation(faculty.landmark)) solids.push(...dressStation(faculty.landmark, body, quads, mats, def, street, faculty.rank ?? 0));
+  else if (faculty.landmark) dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
+  if (!flats.clay && faculty.rank === undefined) roofOf(quads, mats, def, look, m);
   for (const { kind, x, z, r = 2 } of faculty.hip ? [] : faculty.tops ?? []) {
     if (!pointInPolygon(x, z, def.poly)) continue;
     const at = def.y1 + 0.04;

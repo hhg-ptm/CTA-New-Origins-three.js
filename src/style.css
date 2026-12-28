@@ -329,8 +329,9 @@ kbd {
 /* Mira de apuntado (ui/reticle.ts). */
 #reticle { position: fixed; z-index: 4; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 #reticle svg { position: absolute; left: -100px; top: -100px; width: 200px; height: 200px; fill: none; stroke-linecap: round; }
-#reticle .edge { stroke: rgba(0, 0, 0, 0.55); stroke-width: 6; }
-#reticle .ink { stroke: currentColor; stroke-width: 3.2; }
+#reticle .edge { stroke: rgba(0, 0, 0, 0.55); stroke-width: 4.4; }
+#reticle .ink { stroke: currentColor; stroke-width: 2.1; }
+#reticle .ring { transform: rotate(-90deg); }
 body.aiming, body.aiming canvas { cursor: none; }
 
 /* Lo que dice la gente. */

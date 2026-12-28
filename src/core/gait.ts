@@ -380,3 +380,20 @@ export function bodyPose(phase: number, speed: number, run: number, move: number
     sway: 0.012 * cos * move * (1 - run * 0.5) + shift,
   };
 }
+
+/** La misma pose, andando encogido bajo un techo bajo: `k` de 0 a 1. */
+export function crouched(pose: BodyPose, k: number): BodyPose {
+  if (k <= 0) return pose;
+  const bones = { ...pose.bones };
+  const add = (name: BoneName, x: number): void => { bones[name] = [bones[name][0] + x * k, bones[name][1], bones[name][2]]; };
+  add('TorsoPivot', -0.78);
+  add('HeadPivot', 0.5);
+  for (const side of ['Left', 'Right'] as const) {
+    add(`Leg${side}`, 0.62);
+    add(`Knee${side}`, -1.16);
+    add(`Foot${side}`, 0.54);
+    add(`Arm${side}`, 0.55);
+    add(`Elbow${side}`, 0.4);
+  }
+  return { bones, drop: pose.drop + 0.12 * k, sway: pose.sway };
+}

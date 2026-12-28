@@ -115,10 +115,10 @@ export interface Lodging {
 export type Act =
   | 'idle' | 'stroll' | 'stay' | 'phone' | 'meet' | 'chat' | 'follow'
   | 'lodge' | 'corner' | 'seek' | 'hop' | 'scene' | 'gather' | 'board' | 'drive' | 'care' | 'mourn' | 'stalk' | 'getaway' | 'pursue'
-  | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold' | 'scream';
+  | 'watch' | 'film' | 'avoid' | 'confront' | 'fight' | 'flee' | 'cower' | 'handsup' | 'call' | 'help' | 'scold' | 'scream' | 'held';
 
 /** Actos que un susto menor no interrumpe. */
-const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 'call', 'getaway', 'scream']);
+const SERIOUS: ReadonlySet<Act> = new Set(['fight', 'flee', 'cower', 'handsup', 'call', 'getaway', 'scream', 'held']);
 
 /** Vida corriente: cualquier cosa importante la interrumpe. */
 /** Segundos que un vecino deja el coche aparcado antes de ir a por él pase lo que pase. */
@@ -820,7 +820,7 @@ export class Crowd {
       case 'confront': case 'fight': return 'con cara de pocos amigos';
       case 'phone': return 'al teléfono';
       case 'board': case 'care': return 'con su coche';
-      case 'flee': case 'cower': case 'scream': return 'con el susto en el cuerpo';
+      case 'flee': case 'cower': case 'scream': case 'held': return 'con el susto en el cuerpo';
       case 'follow': return mate?.met ? `de paseo con ${mate.person.name}` : 'de paseo, en compañía';
       default: return a.dog !== undefined && m.life.dog ? `paseando a ${m.life.dog}` : a.bag ? 'con la compra' : m.traits.jogger ? 'corriendo' : 'dando un paseo';
     }
@@ -1911,6 +1911,86 @@ export class Crowd {
     return m?.self ?? null;
   }
 
+  /** A quien lleva el jugador delante, a punta de arma. */
+  private hostage: Mind | null = null;
+
+  /** El que lleva cogido. */
+  get held(): NpcAgent | null {
+    return this.hostage?.self ?? null;
+  }
+
+  /** Quien ya se ha rendido y se dejaría llevar. */
+  seizable(p: Presence): NpcAgent | null {
+    if (this.hostage || p.weapon === 'none' || p.inCar || p.floor !== 0) return null;
+    return this.near(p.x, p.z, 3.6).filter((m) => (m.act === 'handsup' || m.act === 'cower') && !m.jailed).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0]?.self ?? null;
+  }
+
+  /** Se lo lleva: irá delante hasta que lo suelte. */
+  seize(p: Presence): NpcAgent | null {
+    const who = this.seizable(p);
+    if (!who) return null;
+    const m = this.mind(who);
+    this.threat(m, p.x, p.z);
+    m.fear = 180;
+    m.hush = 0;
+    m.mustCall = false;
+    m.friend = null;
+    this.memorise(m, 'kidnap', p, 'suffered', 1);
+    stir(m.emotion, { stress: 0.9 });
+    this.start(m, 'held', 1e9);
+    this.hostage = m;
+    this.say(m, 'seized');
+    return who;
+  }
+
+  /** Lo suelta, o se le escapa: sale corriendo. */
+  letGo(): void {
+    const m = this.hostage;
+    this.hostage = null;
+    if (!m || !m.self.alive) return;
+    m.fear = 160;
+    m.mustCall = true;
+    this.start(m, 'flee', 10);
+    this.say(m, 'panic');
+  }
+
+  /** Deja de estar en la calle: va a la caja de una furgoneta. */
+  handOver(): NpcAgent | null {
+    const m = this.hostage;
+    this.hostage = null;
+    if (!m || !m.self.alive || m.self.down > 0) return null;
+    this.start(m, 'drive', 0);
+    for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
+    this.npcs.remove(m.self);
+    return m.self;
+  }
+
+  /** Sale de la furgoneta en la que lo tenían, y corre a contarlo. */
+  freed(a: NpcAgent, x: number, z: number): void {
+    this.dropped(a, 0);
+    const m = this.mind(a);
+    this.threat(m, x, z);
+    Object.assign(m, { fear: 170, hush: 0, mustCall: true });
+    this.start(m, 'flee', 12);
+    this.say(m, 'freed');
+  }
+
+  /** Va delante del jugador, con las manos en alto. */
+  private marched(m: Mind, p: Presence, dist: number): void {
+    const a = m.self;
+    if (!p.alive || p.inCar || p.weapon === 'none' || dist > 7) {
+      this.letGo();
+      return;
+    }
+    a.gesture = 'handsup';
+    a.look = undefined;
+    const to = { x: p.x + p.dirX * 0.95, z: p.z + p.dirZ * 0.95 };
+    a.face = Math.atan2(p.dirX, p.dirZ);
+    if (gap(a, to) < 0.3) return;
+    a.goal = { ...to, speed: Math.min(3.6, Math.max(1.3, p.speed + gap(a, to) * 1.6)) };
+    if (gap(a, to) > 0.7) a.face = undefined;
+  }
+
   /** Atraco: devuelve los euros que entrega, 0 si se niega. */
   robbed(p: Presence): number {
     const who = this.mark(p);
@@ -2013,6 +2093,7 @@ export class Crowd {
           m.left = 0.5;
         }
         if (!a.alive) {
+          if (m === this.hostage) this.hostage = null;
           m.mustCall = false;
           m.act = 'idle';
           m.health = 0;
@@ -2075,6 +2156,10 @@ export class Crowd {
     a.face = undefined;
     if (m.glance <= 0) a.look = undefined;
     const dist = p.alive && p.floor === a.floor ? gap(a, p) : Infinity;
+    if (m === this.hostage) {
+      this.marched(m, p, dist);
+      return;
+    }
     if (m.sense <= 0) {
       m.sense = 0.22 + this.rnd() * 0.1;
       m.sees = dist < 26 && this.hooks.sees(a, p.x, p.z);

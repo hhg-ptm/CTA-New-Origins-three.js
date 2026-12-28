@@ -1,7 +1,7 @@
 /** Teclas del juego: qué hace cada una, cómo se llama y cómo cambiarla. */
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
-  | 'use' | 'rob' | 'greet' | 'ask' | 'provoke' | 'yield'
+  | 'use' | 'rob' | 'greet' | 'ask' | 'provoke' | 'yield' | 'grab'
   | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
   | 'phone' | 'map' | 'view' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'sink';
 
@@ -29,6 +29,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'ask', label: 'Preguntar', group: 'Calle', code: 'KeyH' },
   { id: 'provoke', label: 'Provocar', group: 'Calle', code: 'KeyB' },
   { id: 'yield', label: 'Levantar las manos', group: 'Calle', code: 'KeyE' },
+  { id: 'grab', label: 'Llevarse a alguien / carga de la furgoneta', group: 'Calle', code: 'KeyJ' },
   { id: 'wheel', label: 'Rueda de armas (mantener)', group: 'Armas', code: 'Tab' },
   { id: 'reload', label: 'Recargar', group: 'Armas', code: 'KeyR' },
   { id: 'slot1', label: 'Arma 1', group: 'Armas', code: 'Digit1' },
@@ -78,10 +79,10 @@ export class Bindings {
       // Teclas guardadas antes de que existiera el mapa: la M era el sonido.
       if (!('map' in saved) && saved.sound === 'KeyM') this.codes.set('sound', 'KeyN');
       // Y de antes del móvil, de rendirse o de las cámaras: si su tecla ya tiene dueño, cogen una libre.
-      const late = (['phone', 'yield', 'view'] as const).filter((id) => !(id in saved));
+      const late = (['phone', 'yield', 'view', 'grab'] as const).filter((id) => !(id in saved));
       const taken = new Set([...this.codes].filter(([a]) => !(late as readonly Action[]).includes(a)).map(([, c]) => c));
       for (const id of late) {
-        const free = [this.code(id), 'KeyE', 'KeyJ', 'KeyK', 'KeyL'].find((c) => !taken.has(c)) ?? this.code(id);
+        const free = [this.code(id), 'KeyE', 'KeyJ', 'KeyK', 'KeyL', 'KeyU'].find((c) => !taken.has(c)) ?? this.code(id);
         this.codes.set(id, free);
         taken.add(free);
       }

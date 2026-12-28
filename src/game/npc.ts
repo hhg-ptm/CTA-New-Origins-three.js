@@ -62,8 +62,8 @@ export interface NpcAgent {
   /** Oficio de quien atiende un negocio. */
   trade?: Trade;
   uniform?: number;
-  /** Viaja en autobús: dónde va, en ejes de `seat`. */
-  aboard?: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number } | undefined;
+  /** Viaja en autobús o en una furgoneta: dónde va, en ejes de `seat`. */
+  aboard?: { x: number; y: number; z: number; yaw: number; sit: boolean; pace: number; /** Agachado, de 0 a 1. */ stoop?: number } | undefined;
   /** Va en el asiento de al lado. */
   mate?: boolean | undefined;
   /** Coche propio, lo lleve puesto o no. */

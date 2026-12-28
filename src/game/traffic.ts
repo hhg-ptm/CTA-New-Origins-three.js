@@ -43,6 +43,8 @@ export interface TrafficHooks {
   claim?(car: Vehicle): NpcAgent | null;
   /** ¿Está ocupada esa plaza por un coche de adorno? */
   taken?(at: Vec2): boolean;
+  /** Lleva algo dentro: no se retira de la calle aunque quede lejos. */
+  kept?(car: Vehicle): boolean;
   /** Deja un coche como de fábrica. */
   renew(car: Vehicle, at: { x: number; z: number; heading: number }): void;
 }
@@ -357,17 +359,22 @@ export class Traffic {
       if (near && Math.hypot(at.x - near.x, at.z - near.z) > near.r) continue;
       // En un puente no se sabría si va por arriba o por abajo.
       if (this.world.bridged?.(at.x, at.z)) continue;
-      if (this.hooks.inRange?.(at.x, at.z, false) === false) continue;
+      // Quien acude a un aviso puede salir de más lejos: donde no entran coches, la calle más cercana queda a manzanas.
+      if (!near && this.hooks.inRange?.(at.x, at.z, false) === false) continue;
       if (!anywhere && !this.hooks.hidden(at.x, at.z)) continue;
       // `fleet` puede no incluir aún a los que han salido en este mismo instante.
       const close = (c: Vehicle): boolean => c !== t.car && Math.hypot(c.x - at.x, c.z - at.z) < 8;
       const busy = this.fleet().some(close) || this.cars.some((o) => o.out && close(o.car));
       if (busy || [-1.1, 0, 1.1].some((s) => this.world.collide(at.x + at.dx * s, at.z + at.dz * s, HALF, 0))) continue;
       this.enter(t, route, { x: at.x, z: at.z, heading: Math.atan2(at.dx, at.dz) });
+      if (near) this.sorties = [...this.sorties.slice(-3), { x: at.x, z: at.z }];
       return true;
     }
     return false;
   }
+
+  /** De dónde han salido los últimos que acudían a un aviso: el siguiente sale por otro lado. */
+  private sorties: Vec2[] = [];
 
   /** Tramos de los alrededores de un sitio, primero los que menos calzada tienen hasta él. */
   private waysTo(to: Vec2 & { r: number }): number[] {
@@ -379,8 +386,13 @@ export class Traffic {
       const [a, b] = laneEnds(this.net, i);
       if (i !== goal.link && cost[i]! < Infinity && Math.hypot((a.x + b.x) / 2 - to.x, (a.z + b.z) / 2 - to.z) < to.r + Math.hypot(b.x - a.x, b.z - a.z) / 2) near.push(i);
     });
-    // Un poco de azar, para que no salgan todos en fila de la misma calle.
-    const late = new Map(near.map((i) => [i, cost[i]! + this.rnd() * 40]));
+    // Con azar y sin repetir calle, para que no lleguen todos en fila del mismo sitio.
+    const again = (i: number): number => {
+      const [a, b] = laneEnds(this.net, i);
+      const [x, z] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
+      return this.sorties.some((s) => Math.hypot(s.x - x, s.z - z) < 55) ? 160 : 0;
+    };
+    const late = new Map(near.map((i) => [i, cost[i]! + this.rnd() * 90 + again(i)]));
     return near.sort((a, b) => late.get(a)! - late.get(b)!);
   }
 
@@ -420,7 +432,7 @@ export class Traffic {
     const most = trafficAt(hour, passing.length);
     let running = passing.filter((t) => t.driver).length;
     for (const t of this.cars) {
-      if (t.unit || t.bus) continue;
+      if (t.unit || t.bus || (!t.driver && this.hooks.kept?.(t.car))) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
       if (this.jammed(t) && !seen) {
         if (t.owned) this.stow(t);

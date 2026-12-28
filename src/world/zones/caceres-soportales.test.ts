@@ -6,6 +6,8 @@ vi.mock('../../render/textures', async () => {
 });
 
 import { pointInPolygon, type Vec2 } from '../../core/geom';
+import { edgeFrame } from '../flats';
+import { arcadeGaps } from '../oldtown';
 import { CACERES } from './caceres';
 
 const off = (p: Vec2, a: Vec2, b: Vec2): number => {
@@ -15,6 +17,28 @@ const off = (p: Vec2, a: Vec2, b: Vec2): number => {
 };
 
 describe('soportales', () => {
+  it('ni zócalos ni huecos cruzan el paso por los lados', () => {
+    let open = 0;
+    for (const { id, poly, flats } of CACERES.blocks) {
+      const notch = flats?.notch;
+      if (!notch?.arcade) continue;
+      const n = poly.length;
+      expect(arcadeGaps(poly, flats!, notch.edge), `casa ${id}`).toEqual([]);
+      for (const i of [(notch.edge + 1) % n, (notch.edge + n - 1) % n]) {
+        const { len } = edgeFrame(poly, i);
+        if (len < notch.arcade) continue;
+        const gaps = arcadeGaps(poly, flats!, i);
+        // El paso va pegado al lado de los arcos y mide lo que el fondo del soportal.
+        const at = i === (notch.edge + 1) % n ? len - 1 : 1;
+        const gap = gaps.find(([a, b]) => a < at && b > at);
+        expect(gap, `casa ${id}, lado ${i}`).toBeDefined();
+        expect(gap![1] - gap![0], `casa ${id}, lado ${i}`).toBeLessThan(notch.arcade + 1.6);
+        open += 1;
+      }
+    }
+    expect(open).toBeGreaterThan(20);
+  });
+
   it('por el costado de una casa con soportal no se puede cruzar la pared', () => {
     for (const { id, poly, flats } of CACERES.blocks) {
       const notch = flats?.notch;
