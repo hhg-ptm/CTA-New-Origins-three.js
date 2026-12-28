@@ -9,7 +9,7 @@ import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
 import { atPace, JUMP_V, jumpPose, landing, overPose, RUN_PACE, surgeBones, vaultAhead, vaultAt, mountAhead, mountPose, supportAt, PERCH_STEP, SLIM, type Vault } from '../core/leap';
 import { attachArms, curlHands, dropHands, Hold } from '../game/hold';
-import { gripHand } from '../game/gripHands';
+import { bendWrist, gripHand, wristSkin } from '../game/gripHands';
 import { crownOf, fitSeat, type Fit } from '../game/seating';
 import { SCALE, type WeaponHold } from '../game/weaponView';
 import type { Vehicle } from '../game/vehicle';
@@ -56,7 +56,8 @@ export interface CollisionWorld {
 
 /** A más de esto (m/s), un banco o un murete se salta en vez de subirse a él. */
 /** Color de la piel y de los guantes en las manos modeladas, que no llevan la textura del cuerpo. */
-const SKIN = 0xbf8b6c;
+/** El color medio de las manos en la textura de la figura: las del arma tienen que ser iguales. */
+const SKIN = 0xbf987d;
 const GLOVE = 0x4b4541;
 /** Lo que se agacha antes de saltar parado; lo que se guarda un salto pedido antes de tocar suelo; y lo que se perdona al salirse de un borde. */
 const CROUCH_S = 0.07;
@@ -660,7 +661,12 @@ export class Player {
           mesh.scale.setScalar(SCALE);
           mesh.renderOrder = 2;
           mesh.castShadow = true;
-          this.weaponHolder.add(mesh);
+          mesh.updateMorphTargets();
+          const wrist = this.wristMeshes[side];
+          wrist.renderOrder = 2;
+          wrist.castShadow = true;
+          wrist.frustumCulled = false;
+          this.weaponHolder.add(mesh, wrist);
         }
       }
       this.muzzleOffset.set(0, hold.muzzle[0], hold.muzzle[1]);
@@ -951,8 +957,11 @@ export class Player {
   }
 
   /** Manos modeladas sobre el arma. */
-  private readonly gripSkin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.82 });
+  private readonly gripSkin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.94 });
   private readonly gripMeshes = { Left: new THREE.Mesh(undefined, this.gripSkin), Right: new THREE.Mesh(undefined, this.gripSkin) };
+
+  /** Muñecas que se doblan entre esas manos y la manga. */
+  private readonly wristMeshes = { Left: new THREE.Mesh(wristSkin(), this.gripSkin), Right: new THREE.Mesh(wristSkin(), this.gripSkin) };
 
   /** 0 abiertas, 1 puño derecho, 2 los dos; sin la derecha y con la izquierda abierta (3) o cerrada (4), y sin ninguna (5). */
   private showHands(closed: 0 | 1 | 2 | 3 | 4 | 5): void {
@@ -1496,7 +1505,13 @@ export class Player {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);
       // Corriendo se cierran los puños.
       const { gripped } = this.hold;
-      for (const side of ['Left', 'Right'] as const) this.gripMeshes[side].visible = this.hasWeapon && gripped[side];
+      for (const side of ['Left', 'Right'] as const) {
+        const on = this.hasWeapon && gripped[side];
+        this.gripMeshes[side].visible = on;
+        this.wristMeshes[side].visible = on;
+        if (on) bendWrist(this.wristMeshes[side].geometry, this.hold.wrists[side]);
+      }
+      if (this.gripMeshes.Left.morphTargetInfluences?.length) this.gripMeshes.Left.morphTargetInfluences[0] = this.hold.across;
       this.gripMeshes.Left.position.y = this.hold.slip;
       if (this.hasWeapon && gripped.Right) this.showHands(gripped.Left ? 5 : this.hold.weight.Left > 0.4 || run * move > 0.5 ? 4 : 3);
       else this.showHands(this.hold.weight.Left > 0.4 || run * move > 0.5 ? 2 : this.hold.weight.Right > 0.4 ? 1 : 0);

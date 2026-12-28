@@ -126,6 +126,15 @@ export function pressHair(mesh: THREE.Mesh): void {
   });
 }
 
+/** La coleta sale de la coronilla: con gorra se ata en la nuca, por debajo de ella, y cae por la espalda. */
+export function lowerTail(mesh: THREE.Mesh): void {
+  const [tieY, tieZ, a] = [1.655, 0.116, 0.2];
+  reshape(mesh, (p) => {
+    const [dy, dz] = [p.y - tieY, p.z - tieZ];
+    p.set(p.x * 0.85, 1.555 + (dy * Math.cos(a) + dz * Math.sin(a)) * 0.85, 0.094 + (dz * Math.cos(a) - dy * Math.sin(a)) * 0.85);
+  });
+}
+
 /** Casco: medios ejes y altura del centro sobre el giro de la cabeza, que en reposo está a 1,42 m. */
 const DOME = { r: 0.161, x: 0.92, y: 1.08, z: 1.08, up: 0.174, back: -0.004 };
 

@@ -213,7 +213,7 @@ kbd {
 
 /* ----------------------------------------------------------------- pausa */
 
-.menu { position: absolute; inset: 0; display: grid; grid-template-columns: 330px 1fr; pointer-events: auto; background: rgba(20, 18, 20, 0.62); }
+.menu { cursor: default; position: absolute; inset: 0; display: grid; grid-template-columns: 330px 1fr; pointer-events: auto; background: rgba(20, 18, 20, 0.62); }
 .menu-side { padding: 54px 0 40px 48px; background: var(--tile); }
 .menu h1 { margin: 0 0 44px; font: 700 58px/0.9 var(--display); color: #fff; }
 .menu h1 small { display: block; font-size: 22px; font-weight: 400; }

@@ -59,7 +59,7 @@ describe('brazos', () => {
     }
   });
 
-  it('sin apuntar, el arma larga lleva la culata al hombro y los codos pegados al cuerpo', () => {
+  it('sin apuntar, el arma larga va cruzada junto al cuerpo, con los dos codos doblados', () => {
     for (const id of ['smg', 'shotgun', 'pistol']) {
       const root = new THREE.Group();
       const chest = new THREE.Group();
@@ -96,8 +96,12 @@ describe('brazos', () => {
       expect(new THREE.Vector3(0, 1, 0).applyQuaternion(holder.quaternion).y, id).toBeLessThan(-0.5);
       if (id === 'pistol') continue;
       expect(at('palmLeft').distanceTo(new THREE.Vector3(0, ...spec.support!).applyMatrix4(holder.matrix)), id).toBeLessThan(0.03);
-      const butt = new THREE.Vector3(0, -0.25, 0).applyMatrix4(holder.matrix);
-      expect(butt.distanceTo(new THREE.Vector3(0.17, 1.38, 0)), id).toBeLessThan(0.2);
+      // El brazo izquierdo no va estirado, y su codo queda por fuera de la barriga.
+      expect(at('palmLeft').distanceTo(joints.elbowLeft!.parent!.getWorldPosition(new THREE.Vector3())), id).toBeLessThan(0.52);
+      expect(at('elbowLeft').x, id).toBeLessThan(-0.2);
+      const butt = new THREE.Vector3(0, -0.19, 0).applyMatrix4(holder.matrix);
+      expect(butt.z, id).toBeGreaterThan(-0.2);
+      expect(butt.x, id).toBeGreaterThan(0.17);
     }
   });
 
