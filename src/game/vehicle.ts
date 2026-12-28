@@ -22,7 +22,24 @@ export interface Struck<T> {
 /** Hasta esta velocidad el coche empuja sin hacer daño. */
 export const NUDGE = 1.6;
 
-export interface VehicleInput { throttle: number; steer: number; boost: boolean; brake: boolean }
+export interface VehicleInput {
+  throttle: number;
+  steer: number;
+  brake: boolean;
+  /** Punta (m/s) que se permite quien conduce; sin ella, toda la del motor. */
+  top?: number;
+}
+
+/** Punta del compacto, en m/s: unos 125 km/h. Cada modelo la multiplica por su `top`. */
+export const TOP_MS = 34.7;
+/** Con el volante a tope y el gas pisado se queda en esto: se gira en una bocacalle sin soltar la W. */
+const BEND_MS = 7;
+/** Marcha atrás, en m/s. */
+const REVERSE_MS = 6;
+/** Lo más que avanza de una vez al comprobar choques: a 200 km/h no se salta un muro ni se para lejos de él. */
+const STRIDE_M = 0.3;
+/** Por fuerte que sea el atropello, no manda a nadie más allá. */
+const THROW_MS = 13;
 
 /** Distancia entre ejes, en metros: la misma en todos los modelos. */
 export const WHEELBASE = 2.5;
@@ -687,11 +704,30 @@ export class Vehicle {
     return from(this.y, () => this.advance(dt, input, world, pedestrians));
   }
 
+  /** Un tramo de lo recorrido en el fotograma. Si topa, se queda parado y apunta el golpe. */
+  private move(turn: number, dt: number, world: CollisionWorld): void {
+    const middle = this.heading + (turn * dt) / 2;
+    const heading = this.heading + turn * dt;
+    const travel = this.speed * dt;
+    const half = this.bulk.base / 2;
+    const nx = this.x - Math.sin(this.heading) * half + Math.sin(middle) * travel + Math.sin(heading) * half;
+    const nz = this.z - Math.cos(this.heading) * half + Math.cos(middle) * travel + Math.cos(heading) * half;
+    if (!this.blocked(nx, nz, heading, world)) {
+      this.heading = heading;
+      this.x = nx;
+      this.z = nz;
+    } else if (!this.scrape(nx, nz, dt, world)) {
+      this.crash = Math.abs(this.speed);
+      this.contact(world, heading);
+      this.speed = 0;
+    }
+  }
+
   private advance<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number; pin?: { y?: number } | undefined }>(dt: number, input: VehicleInput, world: CollisionWorld, pedestrians: readonly T[]): Struck<T>[] {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     // Unos restos calcinados ni arrancan ni ruedan.
     if (this.wrecked) {
-      input = { throttle: 0, steer: 0, boost: false, brake: true };
+      input = { throttle: 0, steer: 0, brake: true };
       this.speed = 0;
     }
     const before = this.speed;
@@ -699,10 +735,11 @@ export class Vehicle {
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
     const flats = this.flat.filter(Boolean).length;
     // El motor tocado rinde menos; las ruedas pinchadas arrastran; en curva cerrada levanta el pie.
-    const power = (this.health > 50 ? 1 : 0.5 + this.health / 100) * (1 - flats * 0.13) * (1 - 0.32 * Math.abs(input.steer));
+    const fit = (this.health > 50 ? 1 : 0.5 + this.health / 100) * (1 - flats * 0.13);
+    const power = fit * (1 - 0.32 * Math.abs(input.steer));
     const engine = ENGINE[this.tuning?.engine ?? 0]!;
-    // El motor preparado se nota pisando a fondo; a medio gas va como siempre.
-    const top = steps ? 3.2 : input.throttle < 0 ? 4 : (input.boost ? 11 * engine.top : 7) * this.model.top;
+    const limit = TOP_MS * engine.top * this.model.top;
+    const top = steps ? 3.2 : input.throttle < 0 ? Math.min(input.top ?? REVERSE_MS, REVERSE_MS) : Math.min(input.top ?? limit + (Math.min(limit, BEND_MS * this.model.top) - limit) * Math.abs(input.steer), limit);
     const maxSpeed = steps ? top : top * power;
     // Cuesta: positiva si el morro sube. Frena al subir y empuja al bajar.
     const grade = Math.tan(this.pitch);
@@ -710,7 +747,7 @@ export class Vehicle {
     const targetSpeed = input.brake ? 0 : input.throttle * maxSpeed * (1 - climb);
     // Frenar (o cambiar de sentido) agarra más que acelerar; soltar solo retiene.
     const braking = input.brake || (input.throttle !== 0 && this.speed * input.throttle < -0.05);
-    const push = braking ? 9 * BRAKES[this.tuning?.brakes ?? 0]! * wetGrip() : input.throttle === 0 ? 1.8 : 4.6 * this.model.pull * engine.pull * (1 - 0.12 * road.wet);
+    const push = braking ? 9 * BRAKES[this.tuning?.brakes ?? 0]! * wetGrip() : input.throttle === 0 ? 1.8 : 4.6 * this.model.pull * engine.pull * fit * (input.top === undefined ? 1 - climb : 1) * (1 - 0.12 * road.wet) * (1 - 0.82 * Math.min(1, this.speed / limit) ** 2);
     const eased = Math.min(push, Math.abs(targetSpeed - this.speed) * 3.5 + 0.4);
     this.speed = toward(this.speed, targetSpeed, eased * stepDt);
     // En punto muerto la gravedad manda mientras rueda; parado, queda retenido.
@@ -730,21 +767,8 @@ export class Vehicle {
     // Modelo de bicicleta: el eje trasero sigue al coche y el morro va donde
     // apuntan las ruedas delanteras. Parado no gira.
     const turn = (this.speed * Math.tan(this.steerAngle)) / base;
-    const middle = this.heading + (turn * stepDt) / 2;
-    const heading = this.heading + turn * stepDt;
-    const travel = this.speed * stepDt;
-    const half = base / 2;
-    const nx = this.x - Math.sin(this.heading) * half + Math.sin(middle) * travel + Math.sin(heading) * half;
-    const nz = this.z - Math.cos(this.heading) * half + Math.cos(middle) * travel + Math.cos(heading) * half;
-    if (!this.blocked(nx, nz, heading, world)) {
-      this.heading = heading;
-      this.x = nx;
-      this.z = nz;
-    } else if (!this.scrape(nx, nz, stepDt, world)) {
-      this.crash = Math.abs(this.speed);
-      this.contact(world, heading);
-      this.speed = 0;
-    }
+    const strides = Math.max(1, Math.ceil((Math.abs(this.speed) * stepDt) / STRIDE_M));
+    for (let i = 0; i < strides && this.crash === 0; i += 1) this.move(turn, stepDt / strides, world);
     // Al chocar se queda parado en ese mismo instante: el golpe es el que traía.
     const struck = this.strike(pedestrians, this.crash > 0 ? Math.sign(before) * this.crash : this.speed, this.crash > 0);
     this.throttle = Math.abs(input.throttle);
@@ -766,6 +790,8 @@ export class Vehicle {
     const cos = Math.cos(this.heading);
     const { nose, half } = this.bulk;
     const struck: Struck<T>[] = [];
+    // Parado del todo no empuja: es quien va a pie el que lo rodea.
+    if (Math.abs(speed) < 0.05 && !bumped) return struck;
     for (const who of pedestrians) {
       // A los que ya están en el suelo no se les vuelve a dar.
       if (!who.active || who.alive === false || (who.down ?? 0) > 0 || (who.y !== undefined && Math.abs(who.y - this.y) > STOREY_M)) continue;
@@ -781,8 +807,8 @@ export class Vehicle {
       const impact = flank ? Math.min(NUDGE, Math.abs(speed)) : Math.abs(speed);
       // El golpe sale hacia delante y algo hacia el lado por el que lo pilla.
       const push = side >= 0 ? 1 : -1;
-      const forward = flank ? 0 : speed * 0.85;
-      const aside = push * (0.5 + impact * 0.16);
+      const forward = flank ? 0 : clamp(speed * 0.85, -THROW_MS, THROW_MS);
+      const aside = push * (0.5 + Math.min(impact, THROW_MS) * 0.16);
       struck.push({ who, impact, vx: sin * forward + cos * aside, vz: cos * forward - sin * aside });
       if (impact > NUDGE) this.speed *= 0.86;
     }

@@ -45,6 +45,21 @@ export function officerLook(id: number, national: boolean): OfficerLook {
   return look;
 }
 
+/** Paramédico de emergencias: chaqueta naranja, pantalón marino y la mochila del equipo. */
+export function medicLook(id: number): Look {
+  const { female, skin, hair, face, build, manner, beardStyle, hairStyle, width, height } = officerLook(id + 400, false);
+  const look: Look = {
+    skin, hair, width, height, shirt: 0xf2631c, pants: 0x232c46, boots: 0x1c1c20, shortSleeves: false, backpack: 0xc8281f,
+    hairStyle: hairStyle ?? 'short', gloves: false,
+  };
+  if (female) look.female = true;
+  if (face) look.face = face;
+  if (build) look.build = build;
+  if (manner) look.manner = manner;
+  if (beardStyle) look.beardStyle = beardStyle;
+  return look;
+}
+
 // ------------------------------------------------------------- letras
 
 /** Letras de trazos rectos, en una caja de 1 de alto; `w` es el ancho. */
@@ -57,6 +72,10 @@ const GLYPHS: Record<string, { w: number; strokes: readonly (readonly number[])[
   C: { w: 0.6, strokes: [[0.6, 0.18, 0.46, 0, 0.14, 0, 0, 0.16, 0, 0.84, 0.14, 1, 0.46, 1, 0.6, 0.82]] },
   A: { w: 0.68, strokes: [[0, 0, 0.34, 1, 0.68, 0], [0.12, 0.32, 0.56, 0.32]] },
   N: { w: 0.62, strokes: [[0, 0, 0, 1, 0.62, 0, 0.62, 1]] },
+  S: { w: 0.58, strokes: [[0, 0.16, 0.14, 0, 0.44, 0, 0.58, 0.14, 0.58, 0.38, 0.44, 0.5, 0.14, 0.52, 0, 0.64, 0, 0.86, 0.14, 1, 0.44, 1, 0.58, 0.84]] },
+  E: { w: 0.54, strokes: [[0.54, 0, 0, 0, 0, 1, 0.54, 1], [0, 0.52, 0.46, 0.52]] },
+  1: { w: 0.2, strokes: [[0, 0.78, 0.2, 1, 0.2, 0]] },
+  2: { w: 0.58, strokes: [[0, 0.84, 0.14, 1, 0.44, 1, 0.58, 0.86, 0.58, 0.62, 0, 0, 0.58, 0]] },
 };
 const GAP = 0.36;
 
@@ -340,4 +359,60 @@ export function equip(root: THREE.Object3D, look: OfficerLook): void {
     badge.push(disc(0.018, 0.005, GOLD), disc(0.012, 0.0065, national ? tone(0x1d3270) : RED));
   }
   hang(root, 'HeadPivot', 'badge', badge, 0.6);
+}
+
+const BAND = tone(0xdfe4e2);
+const LIME = tone(0xd8e81e);
+const BLUE = tone(0x1d5fb0);
+
+/** Manga o pernera ceñida por una banda: sigue la tela alrededor del hueso, a la altura `y`. */
+function strap(cloth: Shell, bone: THREE.Vector3, end: THREE.Vector3, y: number, tall: number, off: number, color: Paint, n = 18): THREE.BufferGeometry | null {
+  const ring = (h: number): THREE.Vector3[] | null => {
+    const k = (h - bone.y) / (end.y - bone.y);
+    const [cx, cz] = [bone.x + (end.x - bone.x) * k, bone.z + (end.z - bone.z) * k];
+    const out: THREE.Vector3[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2;
+      const hit = cloth.touch(h, cx, cz, Math.sin(a), Math.cos(a));
+      const r = hit ? Math.hypot(hit.x - cx, hit.z - cz) : 0;
+      if (r === 0 || r > 0.16) return null;
+      out.push(new THREE.Vector3(cx + Math.sin(a) * (r + off), h, cz + Math.cos(a) * (r + off)));
+    }
+    return out;
+  };
+  const [low, high] = [ring(y - tall / 2), ring(y + tall / 2)];
+  if (!low || !high) return null;
+  return patchwork(low.map((p, i) => [p, low[(i + 1) % n]!, high[(i + 1) % n]!, high[i]!]), color);
+}
+
+/** Bandas reflectantes, 112 a la espalda y estrella de la vida en el pecho. */
+export function equipMedic(root: THREE.Object3D): void {
+  root.updateWorldMatrix(true, true);
+  const torso = new Shell(root, TORSO);
+  const chest = sheet(torso, false, -0.13, 0.13, 1.1, 1.37);
+  const back = sheet(torso, true, -0.13, 0.13, 1.1, 1.37);
+  const signs = [1.235, 1.075].flatMap((y) => [hoop(torso, y, 0.062, 0.005, LIME).band, hoop(torso, y, 0.036, 0.0075, BAND).band]);
+  signs.push(sewn(lettering('112', 0, 1.3, 0.05), back, true, INK));
+  signs.push(sewn(lettering('SES', -0.062, 1.292, 0.02), chest, false, INK));
+  for (let i = 0; i < 3; i += 1) {
+    const [sin, cos] = [Math.sin((i * Math.PI) / 3), Math.cos((i * Math.PI) / 3)];
+    const bar = (w: number, h: number): Point[] => ([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([a, b]) => [0.062 + a * cos - b * sin, 1.302 + a * sin + b * cos]);
+    signs.push(sewn([bar(0.0085, 0.026)], chest, false, INK), sewn([bar(0.0065, 0.024)], chest, false, BLUE, 0.0065));
+  }
+  hang(root, 'TorsoPivot', 'signs', signs, 0.55);
+  const at = (name: string): THREE.Vector3 | null => {
+    const node = root.getObjectByName(name);
+    return node ? root.worldToLocal(node.getWorldPosition(new THREE.Vector3())) : null;
+  };
+  const sleeves = new Shell(root, /^(Shirt|ShirtF)$/);
+  const legs = new Shell(root, /^Pants$/);
+  for (const side of ['Left', 'Right']) {
+    const [shoulder, elbow, hip, knee] = [at(`Arm${side}`), at(`Elbow${side}`), at(`Leg${side}`), at(`Knee${side}`)];
+    if (!shoulder || !elbow || !hip || !knee) continue;
+    const pair = (cloth: Shell, from: THREE.Vector3, to: THREE.Vector3, y: number): THREE.BufferGeometry[] =>
+      [strap(cloth, from, to, y, 0.055, 0.005, LIME), strap(cloth, from, to, y, 0.032, 0.0075, BAND)].filter((g) => g !== null);
+    hang(root, `Arm${side}`, `arm${side}`, pair(sleeves, shoulder, elbow, elbow.y + 0.07), 0.55);
+    hang(root, `Elbow${side}`, `cuff${side}`, pair(sleeves, shoulder, elbow, elbow.y - 0.13), 0.55);
+    hang(root, `Knee${side}`, `shin${side}`, pair(legs, hip, knee, knee.y - 0.14), 0.55);
+  }
 }

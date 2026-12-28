@@ -11,6 +11,8 @@ export interface Livery {
   map: { value: THREE.Texture };
   /** 0 sin rotular, 1 entera. */
   amount: { value: number };
+  /** Lo que se encoge el dibujo para que quepa un vehículo largo: los demás van a tamaño natural. */
+  fit: { value: number };
 }
 
 /** Píxeles por metro del dibujo. */
@@ -30,7 +32,7 @@ const blank = ((): THREE.Texture => {
   return texture;
 })();
 
-export const noLivery = (): Livery => ({ map: { value: blank }, amount: { value: 0 } });
+export const noLivery = (): Livery => ({ map: { value: blank }, amount: { value: 0 }, fit: { value: 1 } });
 
 export const LIVERY_VERTEX = {
   pars: 'varying vec3 vPanel;\nvarying vec3 vPanelNormal;',
@@ -42,29 +44,31 @@ export const LIVERY_FRAGMENT = {
 varying vec3 vPanelNormal;
 uniform sampler2D uLivery;
 uniform float uLiveryOn;
+uniform float uLiveryFit;
 vec4 liveryAt() {
   vec3 n = abs(vPanelNormal);
+  vec3 panel = vPanel * uLiveryFit;
   // Lo más alto que el dibujo repite su borde.
-  float high = min(vPanel.y, ${(TOP - 0.01).toFixed(2)});
-  vec3 dx = dFdx(vPanel);
-  vec3 dy = dFdy(vPanel);
+  float high = min(panel.y, ${(TOP - 0.01).toFixed(2)});
+  vec3 dx = dFdx(panel);
+  vec3 dy = dFdy(panel);
   const vec2 k = vec2(${(PPM / WIDTH).toFixed(6)}, ${(PPM / HEIGHT).toFixed(6)});
   const float row = ${(ROW / HEIGHT).toFixed(6)};
   vec2 at;
   vec2 gx;
   vec2 gy;
   if (n.y > 0.75) {
-    at = vec2((vPanel.z + ${HALF_LONG.toFixed(5)}) * k.x, row + (1.0 - vPanel.x) * k.y);
+    at = vec2((panel.z + ${HALF_LONG.toFixed(5)}) * k.x, row + (1.0 - panel.x) * k.y);
     gx = vec2(dx.z, -dx.x) * k;
     gy = vec2(dy.z, -dy.x) * k;
   } else if (n.z > 0.72) {
     float way = vPanelNormal.z > 0.0 ? 1.0 : -1.0;
-    at = vec2((way > 0.0 ? 0.5 : ${(REAR_X / WIDTH).toFixed(6)}) + (1.0 + vPanel.x * way) * k.x, row + (${TOP.toFixed(1)} - high) * k.y);
+    at = vec2((way > 0.0 ? 0.5 : ${(REAR_X / WIDTH).toFixed(6)}) + (1.0 + panel.x * way) * k.x, row + (${TOP.toFixed(1)} - high) * k.y);
     gx = vec2(dx.x * way, -dx.y) * k;
     gy = vec2(dy.x * way, -dy.y) * k;
   } else {
     float way = vPanelNormal.x > 0.0 ? -1.0 : 1.0;
-    at = vec2((way < 0.0 ? 0.0 : 0.5) + (${HALF_LONG.toFixed(5)} + vPanel.z * way) * k.x, (${TOP.toFixed(1)} - high) * k.y);
+    at = vec2((way < 0.0 ? 0.0 : 0.5) + (${HALF_LONG.toFixed(5)} + panel.z * way) * k.x, (${TOP.toFixed(1)} - high) * k.y);
     gx = vec2(dx.z * way, -dx.y) * k;
     gy = vec2(dy.z * way, -dy.y) * k;
   }
@@ -79,7 +83,7 @@ export function withLivery(material: THREE.MeshStandardMaterial, livery: Livery,
   material.customProgramCacheKey = () => 'car-paint';
   material.onBeforeCompile = (shader) => {
     fog(shader);
-    Object.assign(shader.uniforms, { uLivery: livery.map, uLiveryOn: livery.amount });
+    Object.assign(shader.uniforms, { uLivery: livery.map, uLiveryOn: livery.amount, uLiveryFit: livery.fit });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${LIVERY_VERTEX.pars}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIVERY_VERTEX.main}`);
@@ -276,7 +280,7 @@ export function policeLivery(unit: number): Livery {
       p.text('092', 1.56, y(0.535), 0.075, LOCAL_BLUE, 'center', 0.2);
     });
   });
-  return { map: { value: map }, amount: { value: 1 } };
+  return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 } };
 }
 
 /** Azul marino de los coches de la Nacional. */
@@ -366,7 +370,105 @@ export function nationalLivery(unit: number, kind: NationalKind): Livery {
       p.text('091', 1.62, y(0.56), 0.08, WHITE, 'center', 0.18);
     });
   });
-  return { map: { value: map }, amount: { value: 1 } };
+  return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 } };
+}
+
+// ---------------------------------------------------------------- ambulancia
+
+const MEDIC_GREEN = '#0b6b50';
+const MEDIC_LIME = '#dbe81e';
+const MEDIC_BLUE = '#1d5fb0';
+const MEDIC_ORANGE = '#ee6a1c';
+/** Mide más de cinco metros: el dibujo va a menor escala para que quepa entera. */
+const LONG_FIT = 0.72;
+
+/** Estrella de la vida: tres barras cruzadas y la vara con la serpiente. */
+function lifeStar(p: Panel, x: number, y: number, size: number): void {
+  const { g } = p;
+  g.save();
+  g.translate(x, y);
+  g.scale(size, size);
+  for (const [grow, color] of [[0.045, '#ffffff'], [0, MEDIC_BLUE]] as const) for (let i = 0; i < 3; i += 1) {
+    const [sin, cos] = [Math.sin((i * Math.PI) / 3), Math.cos((i * Math.PI) / 3)];
+    const [w, h] = [0.145 + grow, 0.5 + grow];
+    p.poly(color, ...([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([a, b]) => [a * cos - b * sin, a * sin + b * cos] as const));
+  }
+  p.poly('#ffffff', [-0.022, -0.4], [0.022, -0.4], [0.022, 0.4], [-0.022, 0.4]);
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 0.05;
+  g.beginPath();
+  g.moveTo(0.02, -0.33);
+  g.bezierCurveTo(-0.2, -0.24, -0.16, -0.12, 0, -0.07);
+  g.bezierCurveTo(0.2, 0, 0.16, 0.12, 0, 0.15);
+  g.bezierCurveTo(-0.14, 0.19, -0.12, 0.3, 0.05, 0.3);
+  g.stroke();
+  g.restore();
+}
+
+/** Triángulo del 112. */
+function emergency(p: Panel, x: number, y: number, size: number): void {
+  // Bandera al viento por detrás: verde, blanca y negra.
+  ['#17181b', '#ffffff', '#1a8a4a'].forEach((color, i) => {
+    const up = i * 0.2 - 0.12;
+    p.poly(color, [x + size * 0.05, y + size * (up - 0.05)], [x + size * 0.92, y + size * (up + 0.32)], [x + size * 0.8, y + size * (up + 0.5)], [x + size * 0.05, y + size * (up + 0.16)]);
+    p.poly(color, [x - size * 0.05, y + size * (up - 0.05)], [x - size * 0.8, y + size * (up - 0.12)], [x - size * 0.66, y + size * (up + 0.04)], [x - size * 0.05, y + size * (up + 0.16)]);
+  });
+  p.poly(MEDIC_ORANGE, [x - size * 0.62, y - size * 0.45], [x + size * 0.62, y - size * 0.45], [x, y + size * 0.62]);
+  p.text('112', x, y - size * 0.32, size * 0.42, BLACK, 'center', size * 0.72);
+}
+
+/** Ambulancia de emergencias de Extremadura, vista en fotos: blanca, damero verde y amarillo, frente amarillo y 112. */
+export function ambulanceLivery(): Livery {
+  const k = LONG_FIT;
+  const y = (height: number): number => height * k - FLOOR;
+  const map = sheet('ambulance', (s) => {
+    s.side((p, along) => {
+      const u = (z: number): number => along(z * k);
+      const span = (from: number, to: number): [number, number] => [Math.min(u(from), u(to)), Math.max(u(from), u(to))];
+      const [tail, nose] = span(-2.95, 2.4);
+      // Bajos negros hasta media rueda, filete amarillo y damero hasta la cintura.
+      p.poly('#17181b', [0, 0], [p.w, 0], [p.w, y(0.66)], [0, y(0.66)]);
+      p.poly('#f0c21a', [tail, y(0.64)], [nose, y(0.64)], [nose, y(0.7)], [tail, y(0.7)]);
+      checks(p, ...span(-2.95, 2.0), y(0.7), 3, 0.15 * k, MEDIC_GREEN, MEDIC_LIME);
+      checks(p, ...span(-2.95, 0.72), y(1.93), 3, 0.08 * k, MEDIC_GREEN, MEDIC_LIME);
+      // Al final del costado, una franja amarilla de arriba abajo.
+      const [a, b] = span(-2.95, -2.5);
+      p.poly(MEDIC_LIME, [a, y(1.15)], [b, y(1.15)], [b, y(1.93)], [a, y(1.93)]);
+      lifeStar(p, u(-0.82), y(1.55), 0.44 * k);
+      // Escudo sanitario: cuadro verde con las siglas y el nombre al lado.
+      const x = u(-1.52);
+      p.poly(MEDIC_GREEN, [x - 0.27 * k, y(1.37)], [x - 0.09 * k, y(1.37)], [x - 0.09 * k, y(1.53)], [x - 0.27 * k, y(1.53)]);
+      p.poly('#7fc4a4', [x - 0.27 * k, y(1.55)], [x - 0.13 * k, y(1.55)], [x - 0.09 * k, y(1.66)], [x - 0.13 * k, y(1.75)], [x - 0.24 * k, y(1.72)]);
+      p.text('SES', x - 0.18 * k, y(1.405), 0.085 * k, '#ffffff', 'center', 0.155 * k);
+      ['Servicio', 'Extremeño', 'de Salud'].forEach((word, i) => p.text(word, x - 0.055 * k, y(1.53 - i * 0.075), 0.052 * k, '#5c6a68', 'left'));
+      emergency(p, u(-2.18), y(1.55), 0.34 * k);
+    });
+    s.roof((p) => {
+      const at = (z: number): number => HALF_LONG + z * k;
+      // Capó amarillo con el borde de delante blanco.
+      p.poly(MEDIC_LIME, [at(1.2), 0], [at(1.93), 0], [at(1.99), 1], [at(1.93), 2], [at(1.2), 2]);
+      across(p, 1.68 * k, true, () => emergency(p, 0, 0.03, 0.24 * k));
+      across(p, -1.5 * k, false, () => p.text('112', 0, 0, 0.3 * k, MEDIC_GREEN, 'center', 0.85 * k));
+      across(p, -2.45 * k, false, () => lifeStar(p, 0, 0, 0.62 * k));
+    });
+    s.front((p) => {
+      p.poly(MEDIC_LIME, [0, y(1.6)], [2, y(1.6)], [2, p.h], [0, p.h]);
+      p.poly(MEDIC_LIME, [0, y(0.5)], [2, y(0.5)], [2, y(0.62)], [0, y(0.62)]);
+      // Al revés, para que se lea bien en el retrovisor.
+      p.g.save();
+      p.g.translate(1, 0);
+      p.g.scale(-1, 1);
+      p.text('AMBULANCIA', 0, y(1.93), 0.17 * k, BLACK, 'center', 1.22 * k);
+      p.g.restore();
+    });
+    s.rear((p) => {
+      checks(p, 0, 2, y(0.7), 3, 0.15 * k, MEDIC_GREEN, MEDIC_LIME);
+      p.text('AMBULANCIA', 1, y(1.93), 0.15 * k, MEDIC_GREEN, 'center', 1.2 * k);
+      lifeStar(p, 1 - 0.36 * k, y(1.25), 0.16 * k);
+      emergency(p, 1 + 0.36 * k, y(1.25), 0.14 * k);
+    });
+  });
+  return { map: { value: map }, amount: { value: 1 }, fit: { value: k } };
 }
 
 /** Lengua de fuego de `from` a `tip`, con la base entre `y0` e `y1`. */

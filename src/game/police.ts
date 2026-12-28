@@ -799,7 +799,7 @@ export class PoliceForce {
   /** Los refuerzos vuelven a su coche, o a su bocacalle, y desaparecen. */
   private retire(suspect: Suspect, dt: number): void {
     for (const a of [...this.npcs.agents]) {
-      if (!a.temporary) continue;
+      if (!a.temporary || a.role !== 'police' || a.tended) continue;
       const home = a.waypoints[0]!;
       const away = Math.hypot(a.x - suspect.x, a.z - suspect.z);
       const door = a.alive && a.down <= 0 ? this.hooks.ride?.(a) : null;

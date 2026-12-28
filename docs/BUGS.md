@@ -7,6 +7,16 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Velocidad y ambulancia, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Los coches no pasaban de 50 km/h y había que pisar `Shift` | Solo `W`: el utilitario llega a unos 125 km/h y cada modelo a su punta. Con el volante a tope, el coche se modera solo | prueba y jugando |
+| A mucha velocidad un coche podía atravesar un muro fino entre dos fotogramas | El avance se parte en pasos cortos | prueba |
+| Un coche parado seguía apartando a quien le rozaba el morro | Parado no empuja | prueba y jugando |
+| La policía, al retirarse, se llevaba a cualquiera que estuviera de servicio | Solo retira a los suyos | prueba y jugando |
+| Dos bancos estaban en medio de calles por las que pasa el autobús | Quitados, y el generador del mapa ya no los pone | jugando |
+
 ## Tres sitios irreconocibles, niebla y tráfico, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |

@@ -1,7 +1,7 @@
 /** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py o tools/create_bike.py. */
 export type BikeKind = 'scooter' | 'naked' | 'racer' | 'trail' | 'cruiser' | 'retro' | 'cafe' | 'tourer';
 export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'nacional' | 'zeta' | 'furgon' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
-  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | 'hatch' | 'hurdes' | 'coria' | 'plasencia' | 'arroyo' | 'tajo'
+  | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | 'hatch' | 'hurdes' | 'coria' | 'plasencia' | 'arroyo' | 'tajo' | 'ambulancia'
   | 'sora' | 'nami' | 'tora' | 'yama' | 'encina' | 'romera' | 'centella' | BikeKind;
 
 export interface CarModel {
@@ -81,6 +81,8 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
     bulk: { nose: 2.21, half: 0.95, base: 2.72, spine: [-1.33, 0, 1.18] } },
   tajo: { name: 'Almena Tajo', top: 0.92, pull: 0.72, tough: 1.8, wheel: 0.345, lift: 0.05, cabin: { top: 2.25, back: -2.82, front: 1.1, half: 0.78 }, windscreen: [1.52, 0.5], doorTop: 1.68, doorEdge: [1.07, 1.02, 0.6], hold: { rear: -2.86, back: -2.84, floor: 0.35 },
     bulk: { nose: 2.6, half: 0.95, base: 3.24, spine: [-1.9, -0.75, 0.35, 1.38] } },
+  ambulancia: { name: 'ambulancia', top: 1.12, pull: 1, tough: 1.9, wheel: 0.345, lift: 0.05, cabin: { top: 2.35, back: -2.82, front: 1.1, half: 0.78 }, windscreen: [1.52, 0.5], doorTop: 1.66, doorEdge: [1.07, 1.02, 0.86], hold: { rear: -2.86, back: -2.84, floor: 0.35 },
+    bulk: { nose: 2.6, half: 0.95, base: 3.24, spine: [-1.9, -0.75, 0.35, 1.38] } },
   // Hinode, casa japonesa inventada: utilitario, híbrido, cupé de los ochenta y todoterreno grande.
   sora: { name: 'Hinode Sora', top: 1.02, pull: 1.04, tough: 1, wheel: 0.315, lift: 0, cabin: { top: 1.49, back: -1.65, front: 0.65, half: 0.69 }, windscreen: [0.98, 0.26], wing: [1.42, -1.28],
     bulk: { nose: 1.98, half: 0.95, base: 2.54, spine: [-1.05, 0, 1.05] } },
@@ -156,7 +158,7 @@ export const unitKind = (unit: number): CarKind => UNIT_KINDS[Math.min(unit, UNI
 export const isNational = (kind: CarKind): kind is 'nacional' | 'zeta' | 'furgon' => kind === 'nacional' || kind === 'zeta' || kind === 'furgon';
 export const isPolice = (kind: CarKind): boolean => kind === 'patrol' || isNational(kind);
 /** Los que se le pueden comprar a un particular: ni patrullas ni taxis. */
-export const CIVIL_KINDS = CAR_KINDS.filter((kind) => !isPolice(kind) && kind !== 'taxi' && !isBike(kind));
+export const CIVIL_KINDS = CAR_KINDS.filter((kind) => !isPolice(kind) && kind !== 'ambulancia' && kind !== 'taxi' && !isBike(kind));
 /** Lo que se ve por la calle, por orden: se repite lo corriente y lo raro sale poco. */
 export const STREET_KINDS: readonly CarKind[] = [
   'sedan', 'scooter', 'compact-car', 'taxi', 'sora', 'coria', 'naked', 'arroyo', 'suv', 'nami', 'plasencia', 'hatch', 'micro',

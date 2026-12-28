@@ -4051,6 +4051,14 @@ const inIslet = (p) => isletNear(p).some((s) => inside(p, s.poly));
   // Lo que ha quedado en mitad de la calzada se quita.
   const before = [lamps.length, trees.length, benches.length];
   for (const list of [lamps, trees, benches]) for (let i = list.length - 1; i >= 0; i -= 1) if (list === trees && inside(list[i], HONDO.SLAB) || onTarNow(list[i]) && !(list === trees && inIslet(list[i]))) list.splice(i, 1);
+  // Ni en medio de una calle peatonal por la que solo pasa el autobús: ahí no hay asfalto que lo delate.
+  const busWays = roadNet.links.filter((l) => l.bus).map((l) => [roadNet.nodes[l.from], roadNet.nodes[l.to]]);
+  const offBus = (p, [a, b]) => {
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    return Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z);
+  };
+  for (let i = benches.length - 1; i >= 0; i -= 1) if (busWays.some((way) => offBus(benches[i], way) < 2)) benches.splice(i, 1);
   for (const [x, z] of CALCO.TREES) trees.push({ id: 100000 + trees.length + 5000, kind: 'plane', ...pack({ x, z }), size: 1 });
   for (const t of trees) if (REPASO.ARENA.some((poly) => inside(t, poly))) t.kind = 'cypress';
   for (let i = trees.length - 1; i >= 0; i -= 1) if (inside(trees[i], REPASO.GRAVA[0])) trees.splice(i, 1); else if (inside(trees[i], REPASO.GRAVA[1])) trees[i].kind = 'plum';

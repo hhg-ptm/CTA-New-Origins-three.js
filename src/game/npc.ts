@@ -15,7 +15,7 @@ export interface Waypoint {
   z: number;
 }
 
-export type NpcRole = 'civilian' | 'police' | 'clerk';
+export type NpcRole = 'civilian' | 'police' | 'clerk' | 'medic';
 
 export interface NpcAgent {
   id: number;
@@ -117,6 +117,8 @@ export interface NpcAgent {
   lame?: number;
   /** Segundos desde que cayó. */
   dead: number;
+  /** Han avisado a una ambulancia por él: nadie ocupa su sitio mientras tanto. */
+  tended?: boolean;
 }
 
 /** Distancia mínima entre el jugador y otra persona, de centro a centro. */
@@ -138,6 +140,8 @@ const PANIC_S = 9;
 const LAME_S = 45;
 const LAME_PACE = 0.42;
 const REPLACE_S = 45;
+/** Lo que sigue tumbado al volver en sí, contando lo que tarda en levantarse. */
+const REVIVE_S = 2.6;
 const FLEE_SPEED = 3.8;
 /** Al esquivar: carrera, lo que tarda en cogerla, y a cuánto del eje del coche está a salvo. */
 const EVADE_SPEED = 4.2;
@@ -230,8 +234,17 @@ export class NpcManager {
     a.pin = undefined;
     a.goal = undefined;
     a.accident = false;
+    a.tended = false;
     a.away = false;
     if (a.role === 'police') a.floor = 0;
+  }
+
+  /** Lo reaniman: se incorpora despacio, dolorido, y sigue siendo quien era. */
+  revive(a: NpcAgent, health = 65): void {
+    if (a.alive) return;
+    Object.assign(a, { alive: true, health, dead: 0, down: REVIVE_S, panic: 0, behavior: 'patrol', lame: LAME_S / 3, tended: false });
+    a.gun = a.fling = a.evade = a.pin = a.goal = a.base = a.gesture = undefined;
+    a.sleeps = false;
   }
 
   /** Repone a todos los caídos (tras una detención o el hospital). */
@@ -343,7 +356,7 @@ export class NpcManager {
       const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;
       const start = a.waypoints[0];
       const hidden = !start || threatX === undefined || threatZ === undefined || Math.hypot(start.x - threatX, start.z - threatZ) > 14;
-      if (a.dead > REPLACE_S && far && hidden && !a.temporary) this.replace(a);
+      if (a.dead > REPLACE_S && far && hidden && !a.temporary && !a.tended) this.replace(a);
       return;
     }
     if (a.lame) a.lame = Math.max(0, a.lame - dt);

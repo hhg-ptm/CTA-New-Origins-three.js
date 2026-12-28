@@ -13,11 +13,11 @@ const KEEP_M = 60;
 /** Lo que avanza el reparto en cada fotograma, de 32 en 32 celdas. */
 const STEPS = 30;
 
-/** Puntos de la calzada en los que se puede parar un coche. */
-export const kerbs = (net: RoadNet) => (goal: Vec2): Vec2[] => {
+/** Puntos de la calzada en los que se puede parar un coche; con `buses`, también en las calles reservadas al autobús. */
+export const kerbs = (net: RoadNet, buses = false) => (goal: Vec2): Vec2[] => {
   const spots: Vec2[] = [];
   for (const link of linksNear(net, goal, ROOM_M)) {
-    if (net.links[link]!.bus) continue;
+    if (net.links[link]!.bus && !buses) continue;
     const [a, b] = laneEnds(net, link);
     const parts = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / EVERY_M));
     for (let i = 0; i <= parts; i += 1) spots.push({ x: a.x + ((b.x - a.x) * i) / parts, z: a.z + ((b.z - a.z) * i) / parts });

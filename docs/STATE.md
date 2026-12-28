@@ -15,6 +15,9 @@ ortográfica) ya no existe.
 3. Resto del prototipo con ese estilo: clima, muebles, viento. **Hecho, pendiente de su visto bueno.**
 4. Funciones: saltar vallas, hecho. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
    atracos, interfaz, coches patrulla y tiendas, adelantados.
+   **Ambulancia: hecha, pendiente de su visto bueno.** Quien encuentra un cuerpo (o un agente, por radio) pide una;
+   sale la más cercana con sirena, bajan dos paramédicos, reaniman a los caídos de alrededor y se van
+   (`src/game/medics.ts`). Los coches corren a su punta real solo con `W`.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
    1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**

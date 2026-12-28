@@ -36,7 +36,7 @@ const MAX_VOICES = 28;
 /** Pocos sonidos importan más: estos entran aunque no queden voces. */
 const LOUD: ReadonlySet<SoundName> = new Set(['pistol', 'smg', 'shotgun', 'crash', 'carHit', 'whistle']);
 /** Velocidad a la que se cambia de marcha (m/s). */
-const GEARS = [0, 3.4, 6.2, 9, 14] as const;
+const GEARS = [0, 3.4, 6.2, 9, 14, 21, 30, 44, 60] as const;
 const STORE_KEY = 'cta-sound-muted';
 
 /** Vueltas del motor según la marcha en la que iría a esa velocidad. */

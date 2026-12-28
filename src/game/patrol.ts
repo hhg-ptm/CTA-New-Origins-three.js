@@ -2,7 +2,7 @@ import type { Vec2 } from '../core/geom';
 import { laneEnds, nearestOnRoad, type OnRoad, type RoadNet } from '../core/roads';
 import type { NpcAgent } from './npc';
 import type { Suspect } from './police';
-import type { Traffic, TrafficCar } from './traffic';
+import { HUNT_MS, type Traffic, type TrafficCar } from './traffic';
 import type { Vehicle } from './vehicle';
 
 /** Coches patrulla en la calle según el nivel de búsqueda: en calma, uno de ronda. */
@@ -71,7 +71,7 @@ export class Patrols {
   private nextBlock = 0;
 
   constructor(private readonly traffic: Traffic, private readonly net: RoadNet, private readonly hooks: PatrolHooks) {
-    this.units = traffic.cars.filter((t) => t.unit > 0).map((t) => ({ t, crew: [], waited: 0, look: 0, spot: null, block: null, mark: { x: 0, z: 0 }, idle: 0 }));
+    this.units = traffic.cars.filter((t) => t.unit > 0 && !t.medic).map((t) => ({ t, crew: [], waited: 0, look: 0, spot: null, block: null, mark: { x: 0, z: 0 }, idle: 0 }));
   }
 
   /** ¿Hay algún coche que pueda traer agentes, o que ya los haya traído? */
@@ -166,7 +166,7 @@ export class Patrols {
     if (this.at && dt > 0) {
       const [vx, vz] = [(suspect.x - this.at.x) / dt, (suspect.z - this.at.z) / dt];
       const t = 1 - Math.exp(-6 * dt);
-      if (Math.hypot(vx, vz) < 60) {
+      if (Math.hypot(vx, vz) < 110) {
         this.vel.x += (vx - this.vel.x) * t;
         this.vel.z += (vz - this.vel.z) * t;
       }
@@ -315,9 +315,9 @@ export class Patrols {
     }
     const far = Math.hypot(goal.x - car.x, goal.z - car.z);
     // Pegado al que huye y sin nada en medio, deja el carril y va a por él.
-    const direct = now.fleeing && now.unseen < 1 && far < (t.prey ? 26 : 19) && (this.hooks.open?.(car, suspect) ?? false);
+    const direct = now.fleeing && now.unseen < 1 && far < (t.prey ? 26 : 19) + suspect.speed * 0.6 && (this.hooks.open?.(car, suspect) ?? false);
     const crumb = !direct && now.fleeing && far < 170 ? this.crumb(car) : null;
-    if (crumb) t.prey = { ...crumb, vx: 0, vz: 0, ram: false, haste: Math.min(15, Math.hypot(this.vel.x, this.vel.z) + 2 + far * 0.08) };
+    if (crumb) t.prey = { ...crumb, vx: 0, vz: 0, ram: false, haste: Math.min(HUNT_MS, Math.hypot(this.vel.x, this.vel.z) + 2 + far * 0.08) };
     else if (direct) t.prey = { x: suspect.x, z: suspect.z, vx: this.vel.x, vz: this.vel.z, ram: now.level >= 4 || this.chase > 14 };
     else if (t.prey) {
       this.traffic.regain(t);

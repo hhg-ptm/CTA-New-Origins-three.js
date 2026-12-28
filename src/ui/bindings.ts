@@ -21,7 +21,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'back', label: 'Retroceder / marcha atrás', group: 'Moverse', code: 'KeyS', also: 'ArrowDown' },
   { id: 'left', label: 'Izquierda', group: 'Moverse', code: 'KeyA', also: 'ArrowLeft' },
   { id: 'right', label: 'Derecha', group: 'Moverse', code: 'KeyD', also: 'ArrowRight' },
-  { id: 'run', label: 'Correr / pisar a fondo', group: 'Moverse', code: 'ShiftLeft', also: 'ShiftRight' },
+  { id: 'run', label: 'Correr', group: 'Moverse', code: 'ShiftLeft', also: 'ShiftRight' },
   { id: 'jump', label: 'Saltar / freno de mano', group: 'Moverse', code: 'Space' },
   { id: 'use', label: 'Usar: coches, tiendas, objetos', group: 'Calle', code: 'KeyF' },
   { id: 'rob', label: 'Robar o atracar', group: 'Calle', code: 'KeyX' },
