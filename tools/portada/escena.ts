@@ -13,7 +13,7 @@ import { bakeMetricUv, Materials } from '../../src/render/materials';
 import { installMist, mistUniforms } from '../../src/render/mist';
 import { dressFigure, PLAYER_OUTFIT } from '../../src/render/outfit';
 import { roundedBox } from '../../src/render/roundedBox';
-import { createSky } from '../../src/render/sky';
+import { CloudMap, createSky } from '../../src/render/sky';
 import { distantTrees, scatterGrass } from '../../src/world/vegetation';
 
 interface Data {
@@ -44,16 +44,21 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
 installMist();
+// En el juego el aire se cierra a 860 m, donde acaba lo que se dibuja; aquí la ciudad está a kilómetros.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(' * (1.0 - smoothstep(620.0, 860.0, mistFar))', '');
 
 const scene = new THREE.Scene();
 const HORIZON = new THREE.Color(0xe99a68);
 const ZENITH = new THREE.Color(0x35509c);
 scene.fog = new THREE.Fog(HORIZON, 25, 75);
 const toSun = new THREE.Vector3(Math.sin((SUN - VIEW) * RAD) * Math.cos(SUN_UP * RAD), Math.sin(SUN_UP * RAD), -Math.cos((SUN - VIEW) * RAD) * Math.cos(SUN_UP * RAD));
-const sky = createSky(HORIZON, toSun);
+const clouds = new CloudMap();
+clouds.clock.value = 26;
+while (!clouds.ready) clouds.update(renderer, 0, 0.12, toSun);
+const sky = createSky(HORIZON, toSun, clouds);
 const skyLook = (sky.material as THREE.ShaderMaterial).uniforms;
 skyLook.zenith!.value = ZENITH;
-skyLook.drift!.value = 26;
+(skyLook.sunColor!.value as THREE.Color).set(0xffa860);
 const skyOnly = new THREE.Scene();
 skyOnly.add(createSky(HORIZON, toSun));
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
@@ -62,7 +67,7 @@ scene.add(sky);
 mistUniforms.uMistFocus.value.set(0, 0, 0, 40);
 mistUniforms.uMistAir.value.set(0.00026, 0, 0);
 mistUniforms.uMistSunDir.value.copy(toSun);
-mistUniforms.uMistSunColor.value.set(1, 0.72, 0.42);
+mistUniforms.uMistSunColor.value.set(0.92, 0.61, 0.38);
 
 scene.add(new THREE.HemisphereLight(0x9aa6e6, 0x5b4038, 1.5));
 const sun = new THREE.DirectionalLight(0xff9a4e, 4.6);
@@ -408,7 +413,7 @@ function shoot(): HTMLCanvasElement {
 shoot();
 // Las texturas se pintan en un hilo aparte: se repite cuando ya están.
 setTimeout(shoot, 2500);
-Object.assign(window, { portada: { THREE, scene, camera, renderer, person, sun, shoot, mist: mistUniforms, sky: skyLook, HORIZON, ZENITH, blue,
+Object.assign(window, { portada: { THREE, scene, camera, renderer, person, sun, shoot, clouds, mist: mistUniforms, sky: skyLook, HORIZON, ZENITH, blue,
   async save(quality = 0.82): Promise<string> {
     const blob = await new Promise<Blob>((done) => { shoot().toBlob((b) => done(b!), 'image/webp', quality); });
     return `${blob.size} ${await (await fetch('http://127.0.0.1:5198/', { method: 'POST', body: new Blob([blob]) })).text()}`;

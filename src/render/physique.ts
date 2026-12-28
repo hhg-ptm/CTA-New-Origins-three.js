@@ -116,9 +116,9 @@ export function shapeBody(mesh: THREE.SkinnedMesh, build: Build): void {
   });
 }
 
-/** Bajo un gorro el pelo va aplastado; si no, lo atraviesa. */
+/** Bajo el casco el pelo va aplastado; si no, lo atraviesa. */
 export function pressHair(mesh: THREE.Mesh): void {
-  // El rapado va pegado al cráneo: si se aprieta antes del borde del gorro, la nuca lo atraviesa a parches.
+  // El rapado va pegado al cráneo: si se aprieta antes del borde, la nuca lo atraviesa a parches.
   const low = mesh.name === 'Crop' ? 1.615 : 1.55;
   reshape(mesh, (p) => {
     const k = 1 - 0.16 * step(low, Math.max(1.64, low + 0.05), p.y);
@@ -126,12 +126,45 @@ export function pressHair(mesh: THREE.Mesh): void {
   });
 }
 
-/** La coleta sale de la coronilla: con gorra se ata en la nuca, por debajo de ella, y cae por la espalda. */
+export type Headgear = 'hat' | 'beanie' | 'cap';
+/**
+ * Hueco de cada prenda de cabeza, con las medidas de `create_character.py` antes de agrandar la cabeza:
+ * cuánto se inclina hacia delante, y altura, medio ancho y medio fondo por dentro, del borde hacia arriba.
+ */
+const HOLLOW: Record<Headgear, { tilt: number; rows: readonly (readonly [y: number, x: number, z: number])[] }> = {
+  hat: { tilt: 0.07, rows: [[1.66, 0.104, 0.121], [1.69, 0.103, 0.12], [1.756, 0.092, 0.108]] },
+  beanie: { tilt: 0.1, rows: [[1.63, 0.101, 0.116], [1.674, 0.096, 0.111], [1.704, 0.093, 0.108], [1.744, 0.075, 0.087], [1.768, 0.042, 0.05]] },
+  cap: { tilt: 0.1, rows: [[1.662, 0.102, 0.119], [1.708, 0.103, 0.12], [1.738, 0.127, 0.137], [1.764, 0.117, 0.125]] },
+};
+const HEAD = { y: 1.42, z: 0.01, scale: 1.09, drop: 0.024, back: 0.004 };
+
+/** Mete el pelo en el hueco de la prenda. Solo se mueve lo que no cabe: por debajo del borde el peinado no cambia. */
+export function coverHair(mesh: THREE.Mesh, gear: Headgear): void {
+  const { tilt, rows } = HOLLOW[gear];
+  const [rim, top] = [rows[0]![0], rows[rows.length - 1]![0]];
+  reshape(mesh, (p) => {
+    const x = p.x / HEAD.scale;
+    const z = HEAD.z + (p.z - HEAD.z) / HEAD.scale - HEAD.back;
+    const lean = HEAD.drop - (z + HEAD.back) * tilt;
+    const y = HEAD.y + (p.y - HEAD.y) / HEAD.scale + lean;
+    if (y < rim - 0.014) return;
+    const up = Math.max(1, rows.findIndex((r) => r[0] >= y));
+    const [a, b] = y >= top ? [rows[rows.length - 1]!, rows[rows.length - 1]!] : [rows[up - 1]!, rows[up]!];
+    const t = b === a ? 0 : Math.max(0, (y - a[0]) / (b[0] - a[0]));
+    // Justo bajo el borde se recoge poco a poco, para que no salga una arruga.
+    const slack = 1 + Math.max(0, rim - y) * 5;
+    const out = Math.hypot(x / (a[1] + (b[1] - a[1]) * t), z / (a[2] + (b[2] - a[2]) * t)) / slack;
+    const k = Math.max(1, out);
+    p.set((x / k) * HEAD.scale, HEAD.y + (Math.min(y, top) - lean - HEAD.y) * HEAD.scale, HEAD.z + (z / k + HEAD.back - HEAD.z) * HEAD.scale);
+  });
+}
+
+/** La coleta sale de la coronilla: con gorra se ata en la nuca, pegada a ella, y cae recta por la espalda. */
 export function lowerTail(mesh: THREE.Mesh): void {
-  const [tieY, tieZ, a] = [1.655, 0.116, 0.2];
+  const [tieY, tieZ] = [1.676, 0.1255];
   reshape(mesh, (p) => {
     const [dy, dz] = [p.y - tieY, p.z - tieZ];
-    p.set(p.x * 0.85, 1.555 + (dy * Math.cos(a) + dz * Math.sin(a)) * 0.85, 0.094 + (dz * Math.cos(a) - dy * Math.sin(a)) * 0.85);
+    p.set(p.x * 0.85, 1.576 + dy * 0.85, 0.094 + dz * 0.5);
   });
 }
 
