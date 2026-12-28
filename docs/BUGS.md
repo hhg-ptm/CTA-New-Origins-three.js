@@ -7,6 +7,16 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Tres sitios irreconocibles, niebla y tráfico, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| La iglesia de San Juan era un bloque con el campanario en la punta contraria | Levantada por cuerpos, con su torre en su sitio | jugando |
+| En la avenida de la Universidad había una nave en vez de una gasolinera | Marquesina, tienda y poste de precios | jugando |
+| En La Madrila las discotecas y los bares estaban en otras calles, y la plaza de Albatros era un jardín | Locales por dirección y plaza de solería | jugando |
+| La niebla lo borraba todo a cien metros y la ciudad se acababa enseguida | Se ve hasta 820 m, con la ciudad lejana en pocas piezas | jugando |
+| Muy poco tráfico, y tras viajar por el mapa tardaba en aparecer | Más coches, sorteados entre las calles de alrededor, y tráfico al fondo | jugando |
+
 ## Motos y saltos, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |

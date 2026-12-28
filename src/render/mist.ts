@@ -11,7 +11,7 @@ export const BEAMS = 6;
 export const mistUniforms = {
   /** Punto que siempre se ve limpio y distancia de la cámara a ese punto. */
   uMistFocus: { value: new THREE.Vector4(0, 0, 0, 20) },
-  /** Densidad del aire, fuerza de los bancos bajos y tiempo. */
+  /** Inversa de los metros a los que el aire se come casi dos tercios del color, fuerza de los bancos bajos y tiempo. */
   uMistAir: { value: new THREE.Vector3(0.02, 0.3, 0) },
   uMistSunDir: { value: new THREE.Vector3(0, 1, 0) },
   /** En el espacio de color de salida, como `fogColor`. */
@@ -104,7 +104,9 @@ if (uBeams > 0) reflectedLight.directDiffuse += diffuseColor.rgb * beamsOn(norma
 vec3 mistRay = vMistWorld - cameraPosition;
 float mistLength = length(mistRay);
 float mistRise = max(0.0, vMistWorld.y - uMistFocus.y);
-float mistAir = 1.0 - exp(-uMistAir.x * max(0.0, mistLength - uMistFocus.w - 6.0) * (0.55 + 0.45 * exp(-mistRise * 0.09)));
+// Limpio en la calle y cada vez más espeso al fondo, hasta cerrar donde acaba lo que se dibuja.
+float mistFar = max(0.0, mistLength - uMistFocus.w - 6.0);
+float mistAir = 1.0 - exp(-pow(uMistAir.x * mistFar, 1.35) * (0.7 + 0.3 * exp(-mistRise * 0.05))) * (1.0 - smoothstep(620.0, 860.0, mistFar));
 vec2 mistAt = vMistWorld.xz * 0.055 + vec2(uMistAir.z * 0.035, uMistAir.z * 0.021);
 float mistBank = mistNoise(mistAt) * 0.6 + mistNoise(mistAt * 2.7 - uMistAir.z * 0.02) * 0.4;
 float mistAway = smoothstep(5.0, 26.0, distance(vMistWorld.xz, uMistFocus.xz));

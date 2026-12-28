@@ -20,11 +20,20 @@ const CELL = 4;
 const TILE = 32;
 const KINDS = Object.keys(TONES) as SurfaceKind[];
 
+/** Trozos por lado de cada manzana lejana, que se dibuja de una vez, y hasta dónde hacen falta los trozos sueltos. */
+const BLOCK = 4;
+const LOOSE_M = 290;
+
 /** Los edificios grandes van cada uno por su cuenta. */
 export const hugeKey = (def: BlockDef): string => `huge-${def.id}`;
+const farKey = (cx: number, cz: number): string => `lejos-${Math.floor(cx / BLOCK)},${Math.floor(cz / BLOCK)}`;
 
 /** Lo que hay en un trozo lejano, montado o por montar. */
 interface Plot {
+  /** Manzana de varios trozos: solo se ve si ninguno de ellos está con detalle. */
+  wide: boolean;
+  /** La manzana a la que pertenece un trozo suelto. */
+  part: Plot | null;
   blocks: BlockDef[];
   arcs: number[];
   halls: HallDef[];
@@ -41,6 +50,8 @@ export class Backdrop {
   readonly root = new THREE.Group();
   private readonly plots = new Map<string, Plot>();
   private covered: ReadonlySet<string> = new Set();
+  /** Manzanas con algún trozo ya con detalle. */
+  private broken: ReadonlySet<Plot> = new Set();
   /** Edificios grandes que ya están levantados. */
   readonly raised = new Set<string>();
   /** Trozo a medio montar. */
@@ -54,36 +65,47 @@ export class Backdrop {
     material.onBeforeCompile = mist;
     this.ground = new Ground(zone, terrain, material);
     this.root.add(this.ground.root);
-    const named = (key: string): Plot => {
+    const named = (key: string, wide = false, part: Plot | null = null): Plot => {
       let plot = this.plots.get(key);
-      if (!plot) this.plots.set(key, plot = { blocks: [], arcs: [], halls: [], box: new THREE.Box3(), sphere: new THREE.Sphere(), group: null });
+      if (!plot) this.plots.set(key, plot = { wide, part, blocks: [], arcs: [], halls: [], box: new THREE.Box3(), sphere: new THREE.Sphere(), group: null });
       return plot;
     };
     const plotAt = (p: Vec2): Plot => {
       const { cx, cz } = chunkCoordsAt(p.x, p.z);
-      return named(chunkKey(cx, cz));
+      return named(chunkKey(cx, cz), false, named(farKey(cx, cz), true));
     };
     const point = new THREE.Vector3();
     for (const def of zone.blocks) {
       const plot = isHuge(def.poly) ? named(hugeKey(def)) : plotAt(middle(def.poly));
-      plot.blocks.push(def);
-      // Con sitio de sobra para la cubierta y el alero.
-      for (const p of def.poly) for (const y of [def.y0, def.y1 + 4]) plot.box.expandByPoint(point.set(p.x, y, p.z));
+      for (const o of plot.part ? [plot, plot.part] : [plot]) {
+        o.blocks.push(def);
+        // Con sitio de sobra para la cubierta y el alero.
+        for (const p of def.poly) for (const y of [def.y0, def.y1 + 4]) o.box.expandByPoint(point.set(p.x, y, p.z));
+      }
     }
     for (const def of zone.halls ?? []) {
       const plot = plotAt(def);
-      plot.halls.push(def);
-      for (const p of hallPolygon(def)) for (const y of [def.y - 4, def.y + def.h]) plot.box.expandByPoint(point.set(p.x, y, p.z));
+      for (const o of [plot, plot.part!]) {
+        o.halls.push(def);
+        for (const p of hallPolygon(def)) for (const y of [def.y - 4, def.y + def.h]) o.box.expandByPoint(point.set(p.x, y, p.z));
+      }
     }
     const { bullring } = zone;
     if (bullring) for (let i = 0; i < RING_ARCS; i += 1) {
       const plot = plotAt(arcCentre(bullring, i));
-      plot.arcs.push(i);
       const y = terrain.baseHeightAt(bullring.x, bullring.z);
-      for (const p of arcPlan(bullring, i)) for (const h of [y - 1, y + RING_TOP]) plot.box.expandByPoint(point.set(p.x, h, p.z));
+      for (const o of [plot, plot.part!]) {
+        o.arcs.push(i);
+        for (const p of arcPlan(bullring, i)) for (const h of [y - 1, y + RING_TOP]) o.box.expandByPoint(point.set(p.x, h, p.z));
+      }
     }
     for (const { box, sphere } of this.plots.values()) box.getBoundingSphere(sphere);
     this.left = this.plots.size;
+  }
+
+  /** ¿Hace falta ya ese trozo? Los sueltos, solo cerca: más allá los da la manzana entera. */
+  private due(plot: Plot, d: number, reach: number): boolean {
+    return d < (plot.part ? Math.min(reach, LOOSE_M) : reach);
   }
 
   /** Monta los trozos que faltan a menos de `reach` metros, del más cercano al más lejano, hasta la hora dicha. True si no falta ninguno. */
@@ -96,7 +118,7 @@ export class Backdrop {
         for (const plot of this.plots.values()) {
           if (plot.group) continue;
           const d = Math.hypot(plot.sphere.center.x - x, plot.sphere.center.z - z) - plot.sphere.radius;
-          if (d < near) [best, near] = [plot, d];
+          if (d < near && this.due(plot, d, reach)) [best, near] = [plot, d];
         }
         if (!best) return true;
         this.left -= 1;
@@ -114,7 +136,7 @@ export class Backdrop {
     for (const plot of this.plots.values()) {
       const { group, sphere } = plot;
       // El que está a medio montar aún no cuelga de la escena.
-      if (!group?.parent || Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius <= reach) continue;
+      if (!group?.parent || Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius <= (plot.part ? LOOSE_M * 1.4 : reach)) continue;
       group.removeFromParent();
       release(group);
       plot.group = null;
@@ -128,17 +150,22 @@ export class Backdrop {
     plot.group = group;
     group.visible = false;
     const quads = new Quads();
+    let count = 0;
     for (const def of plot.blocks) {
       const style = def.flats?.style;
       const wall = style ? oldWall(mats, def, style) : mats.plasterTinted(def.tint);
+      const { coat } = def.flats ?? {};
       def.poly.forEach((_, i) => {
         const { origin, along, out, len } = edgeFrame(def.poly, i);
         quads.frame(origin, along, out).pane(wall, 0, len, def.y0, def.y1, 0);
         const from = def.flats?.seen[i] ?? -1;
         if (from < 0 || len < 4 || (style && style !== 'old' && style !== 'palace' && style !== 'manor' && style !== 'white')) return;
         // Una banda por planta en la que el cristal dibuja sus ventanas.
-        for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.window(mats.window, 0.6, len - 0.6, y, y + 1.3, 0.04, 'band', (def.id * 0.137 + i * 0.31 + y * 0.077) % 1);
+        for (let y = def.flats!.base + 4.6 + Math.max(0, from - 1) * 3.05; y < def.y1 - 1.5; y += 3.05) quads.window(mats.window, 0.6, len - 0.6, y, y + 1.3, plot.wide ? 0.22 : 0.06, 'band', (def.id * 0.137 + i * 0.31 + y * 0.077) % 1);
+        if (coat) for (let n = Math.max(1, from); n < def.flats!.floors; n += 1) quads.pane(mats.plasterTinted(n === 1 && coat.low !== undefined ? coat.low : coat.band), 0, len, def.flats!.base + 3.36 + (n - 1) * 3.05, def.flats!.base + 3.84 + (n - 1) * 3.05, plot.wide ? 0.2 : 0.05);
       });
+      // Una manzana son decenas de casas: que no se haga de un tirón.
+      if (plot.wide && (count += 1) % 6 === 0) yield;
     }
     const lid = (poly: readonly Vec2[], y: number, material: THREE.Material): void => {
       const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z)));
@@ -169,6 +196,7 @@ export class Backdrop {
       if (def.flats?.faculty?.hip) hippedRoof(group, mats, def.poly, def.y1, def.flats.clay ?? 1, def.flats.faculty.hip === 'metal');
       else if (def.flats && pitched(def.flats)) pitchedRoof(group, mats, def.poly, def.poly, def.y1, def.flats.style ? oldWall(mats, def, def.flats.style) : mats.plasterTinted(def.tint), def.id, def.flats.clay, false, def.flats.crown === 'martyrs');
       else lid(def.poly, def.y1, flatTop(mats, def.id, def.flats));
+      if (plot.wide && (count += 1) % 6 === 0) yield;
     }
     yield;
     bakeMetricUv(group);
@@ -181,19 +209,25 @@ export class Backdrop {
   }
 
   /** ¿Falta por ver con detalle lo que hay en ese trozo? */
-  private bare(key: string): boolean {
-    return !this.covered.has(key) && !this.raised.has(key);
+  private bare(key: string, plot: Plot): boolean {
+    if (plot.wide) return !this.broken.has(plot);
+    // Si su manzana ya se ve entera, sobra.
+    return !this.covered.has(key) && !this.raised.has(key) && !(plot.part?.group?.parent && !this.broken.has(plot.part));
   }
 
   /** Oculta lo que ya se ve con detalle. */
   hide(keys: readonly string[]): void {
     this.covered = new Set(keys);
-    for (const [key, { group }] of this.plots) if (group) group.visible = this.bare(key);
+    this.broken = new Set(keys.flatMap((key) => {
+      const [cx, cz] = key.split(',').map(Number) as [number, number];
+      return this.plots.get(farKey(cx, cz)) ?? [];
+    }));
+    for (const [key, plot] of this.plots) if (plot.group) plot.group.visible = this.bare(key, plot);
   }
 
   /** Deja solo los trozos que entran en cámara: son miles de piezas y casi nunca se ve más que un puñado. */
   cull(frustum: THREE.Frustum): void {
-    for (const [key, { group, sphere }] of this.plots) if (group) group.visible = this.bare(key) && frustum.intersectsSphere(sphere);
+    for (const [key, plot] of this.plots) if (plot.group) plot.group.visible = this.bare(key, plot) && frustum.intersectsSphere(plot.sphere);
   }
 }
 

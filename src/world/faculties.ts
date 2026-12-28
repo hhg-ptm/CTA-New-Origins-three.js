@@ -389,7 +389,7 @@ export function dressFaculty(body: THREE.Object3D, mats: Materials, def: BlockDe
   });
 
   if (faculty.landmark && isStation(faculty.landmark)) solids.push(...dressStation(faculty.landmark, body, quads, mats, def, street, faculty.rank ?? 0));
-  else if (faculty.landmark) dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
+  else if (faculty.landmark && faculty.landmark !== 'sanjuan') dressLandmark(faculty.landmark, body, quads, mats, def, street, look.wall);
   if (!flats.clay && faculty.rank === undefined) roofOf(quads, mats, def, look, m);
   for (const { kind, x, z, r = 2 } of faculty.hip ? [] : faculty.tops ?? []) {
     if (!pointInPolygon(x, z, def.poly)) continue;

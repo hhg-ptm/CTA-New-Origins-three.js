@@ -261,7 +261,7 @@ export function swingPose(bay: Bay, s: number): { x: number; z: number; heading:
 
 /** Coches que hay a la vez según la hora: de noche apenas uno. */
 export function trafficAt(hour: number, most: number): number {
-  if (hour < 6 || hour >= 23) return Math.min(1, most);
+  if (hour < 6 || hour >= 23) return Math.max(Math.min(1, most), Math.round(most / 4));
   return hour < 7.5 || hour >= 21 ? Math.ceil(most / 2) : most;
 }
 
@@ -351,9 +351,10 @@ export class Traffic {
   launch(t: TrafficCar, anywhere: boolean, near?: Vec2 & { r: number }): boolean {
     // Quien acude a un sitio sale de la calle desde la que antes se llega, no de una cualquiera de los alrededores.
     const from = near ? this.waysTo(near) : null;
-    // En un mapa grande la mayoría de las calles quedan lejos.
-    for (let i = 0; i < (from ? from.length : this.hooks.inRange ? 40 : 6); i += 1) {
-      const link = from ? from[i]! : Math.floor(this.rnd() * this.net.links.length);
+    // En un mapa grande la mayoría de las calles quedan lejos: se sortea entre las de alrededor.
+    const pool = from || !this.hooks.inRange || this.nearby.length === 0 ? null : this.nearby;
+    for (let i = 0; i < (from ? from.length : this.hooks.inRange ? 24 : 6); i += 1) {
+      const link = from ? from[i]! : pool ? pool[Math.floor(this.rnd() * pool.length)]! : Math.floor(this.rnd() * this.net.links.length);
       if (this.net.links[link]!.bus || blindAlley(this.net, link)) continue;
       const route = new Route(this.net, link, this.rnd);
       route.along = route.length() * (0.12 + this.rnd() * 0.7);
@@ -373,6 +374,18 @@ export class Traffic {
       return true;
     }
     return false;
+  }
+
+  /** Un coche del fondo llega a donde ya circulan los de verdad: sigue por su carril uno de los que esperan turno. */
+  adopt(route: Route, hour: number): boolean {
+    const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
+    const t = passing.find((o) => !o.out && !this.hooks.kept?.(o.car));
+    if (!t || passing.filter((o) => o.driver).length >= trafficAt(hour, passing.length)) return false;
+    const at = route.at(0);
+    if (this.world.bridged?.(at.x, at.z) || this.cars.some((o) => o.out && Math.hypot(o.car.x - at.x, o.car.z - at.z) < 9)) return false;
+    this.enter(t, route, { x: at.x, z: at.z, heading: Math.atan2(at.dx, at.dz) });
+    t.car.speed = Math.min(route.speed, 7);
+    return true;
   }
 
   /** De dónde han salido los últimos que acudían a un aviso: el siguiente sale por otro lado. */
@@ -428,11 +441,25 @@ export class Traffic {
     t.car.root.visible = false;
   }
 
+  /** Tramos con algún punto al alcance del jugador. */
+  private nearby: number[] = [];
+
+  private lookAround(): void {
+    const { inRange } = this.hooks;
+    if (!inRange) return;
+    this.nearby = [];
+    for (let i = 0; i < this.net.links.length; i += 1) {
+      const [a, b] = laneEnds(this.net, i);
+      if (inRange((a.x + b.x) / 2, (a.z + b.z) / 2, false)) this.nearby.push(i);
+    }
+  }
+
   /** Mantiene en la calle los coches que tocan a esta hora. */
   private keepUp(hour: number): void {
     const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
     const most = trafficAt(hour, passing.length);
     let running = passing.filter((t) => t.driver).length;
+    if (running < most) this.lookAround();
     for (const t of this.cars) {
       if (t.unit || t.bus || (!t.driver && this.hooks.kept?.(t.car))) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);

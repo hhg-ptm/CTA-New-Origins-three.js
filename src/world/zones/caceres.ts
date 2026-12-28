@@ -4,6 +4,8 @@ import type { FixtureDef } from '../fixtures';
 import { planOf } from '../shops';
 import { FACULTY } from '../faculties';
 import { beforeDoor, facultyOf, TOTEMS } from './caceres-campus';
+import { coatOf } from './caceres-madrila';
+import { isOldJuan, JUAN_BLOCKS } from './caceres-sanjuan';
 import { inStation, isOldStation, STATION_BLOCKS, STATION_FENCES } from './caceres-policia';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
@@ -121,7 +123,7 @@ function walked(hops: readonly number[]): Vec2[] {
 /** El centro comercial se levanta aparte, con su interior: sobra la nave que trae el Catastro. */
 const isMall = (poly: readonly Vec2[]): boolean => poly.length > 30 && inMall(RUTA, poly.reduce((s, p) => s + p.x, 0) / poly.length, poly.reduce((s, p) => s + p.z, 0) / poly.length);
 type Lot = Omit<Source['blocks'][number], 'poly'> & { poly: Vec2[]; faculty?: FlatsDef['faculty'] };
-const plots: Lot[] = [...data.blocks.map((b) => ({ ...b, poly: walked(b.poly) })).filter(({ poly }) => !isOldStation(poly)), ...STATION_BLOCKS];
+const plots: Lot[] = [...data.blocks.map((b) => ({ ...b, poly: walked(b.poly) })).filter((b) => !isOldStation(b.poly) && !isOldJuan(b)), ...STATION_BLOCKS, ...JUAN_BLOCKS];
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
 const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z > -250;
@@ -142,7 +144,7 @@ for (const b of plots) if (b.style === 'chapel' && b.poly.some((p) => Math.hypot
 const compania = companyStairs(relief, data.steps);
 
 const blocks: BlockDef[] = plots.filter(({ poly }) => !isMall(poly)).map(({ id, poly, y0, y1, floors, base, seen, notch, civic, plain, style, trade, fronts = [], paint, feet, crown, locals, clay, top, faculty = facultyOf(poly) }) => ({
-  id, poly, y0, y1, tint: crown === 'martyrs' ? 0xf6f3ea : faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id), flats: { floors, base, seen, ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
+  id, poly, y0, y1, tint: coatOf(poly)?.wall ?? (crown === 'martyrs' ? 0xf6f3ea : faculty ? FACULTY[faculty.look].wall : paint !== undefined && (!style || style === 'old' || style === 'manor') ? FACADES[paint]! : civic && floors > 4 ? 0xe4d6b8 : style ? oldTint(id, style === 'old' && whitewashed(id, poly[0]!) ? 'white' : style) : flatTint(id)), flats: { floors, base, seen, ...(coatOf(poly) ? { coat: coatOf(poly)! } : {}), ...(notch ? { notch } : {}), ...(civic ? { civic } : {}), ...(plain ? { plain } : {}), ...(style ? { style } : {}), ...(style === 'manor' && paint !== undefined ? { limed: true } : {}), ...(trade ? { trade } : {}), fronts, ...(feet ? { feet } : {}), ...(crown ? { crown } : {}), ...(clay && !faculty ? { clay } : {}), ...(top !== undefined && !faculty ? { top } : {}), ...(faculty ? { faculty } : {}), ...(locals ? { locals } : {}) },
 }));
 
 // Los tejados más bajos en los que se apoya cada casa vieja: sus ventanas empiezan por encima.
@@ -401,7 +403,7 @@ export const CACERES: ZoneDef = {
   spawn,
   car: { ...data.parking.reduce((a, b) => (Math.hypot(b.x - spawn.x, b.z - spawn.z) < Math.hypot(a.x - spawn.x, a.z - spawn.z) ? b : a)) },
   roads: data.roads,
-  traffic: 9,
+  traffic: 24,
   parking: data.parking,
   owners: 40,
   terrain,

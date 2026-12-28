@@ -1,6 +1,6 @@
 /**
  * Locales de la zona: el sitio y el tipo de negocio salen de OpenStreetMap; el nombre es inventado, para no
- * usar marcas ni rótulos de nadie. Clave: elemento de OSM. Valor: tipo y nombre en el juego.
+ * usar marcas ni rótulos de nadie. Clave: elemento de OSM o, si el mapa abierto no lo trae, `@x,z` en el juego. Valor: tipo y nombre en el juego.
  */
 const LIST = `
 n7147113980 bank Albanca
@@ -597,6 +597,23 @@ n2684535175 car Electromecánica Lima
 n10552592132 lottery Lotería del Estadio
 n10552824096 store Jardinería Copete
 r2066462 super Lindel
+@-121.6,-327.4 pub Satén
+@-125.4,-320.5 pub Pub Aventura
+@-129,-314 pub Karaoke Las Cuatro Notas
+@-150,-303.5 pub Latidos
+@-154.5,-308.4 pub El Callejón
+@-184.5,-309 pub Sótano Cinco
+@-172.5,-266.5 pub Tucán
+@-184,-273 pub Neblina
+@-201,-281.5 cafe Candil
+@-209,-285.7 pub Tempus
+@-236.5,-300.5 tavern La Terraza de Fleming
+@-209,-314.5 pub La Moviola
+@-247,-324.5 cafe El Tazón
+@-267,-317.5 restaurant La Brasa Roja
+@-228,-281.5 pub El Motero
+@-233.5,-281 pub La Soga
+@-215,-248 cafe La Mañanera
 r10991979 super Lindel
 r902251 super Súper Día y Medio
 r10991978 super Súper Día y Medio

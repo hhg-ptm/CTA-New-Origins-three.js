@@ -30,8 +30,9 @@ const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
 const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
 /** Chunks activos alrededor del jugador en cada dirección. */
 const ACTIVE_RADIUS = 2;
+export const FAR_RADIUS = 3;
 /** Trozos que se guardan hechos; los más lejanos se sueltan. */
-const KEPT_CHUNKS = 80;
+const KEPT_CHUNKS = 120;
 /** Vértices que se suben a la gráfica por fotograma, como mucho y a pieza entera. */
 const WARM_VERTICES = 30000;
 /** Celda del índice de choques y mayor radio que se consulta con él. */
@@ -45,12 +46,10 @@ const NEAR_SHOP_M = 5;
 const RELOCK_M = 40;
 /** Hasta dónde puede llegar a la vista la sombra de un edificio que no entra en cámara. */
 const SHADE_M = 110;
-/** Hasta dónde se distinguen los edificios del fondo entre la niebla. */
-const HORIZON_M = 150;
-/** Lo que se va montando de fondo sin prisa: algo más de lo que alcanza la cámara que ve más lejos. */
-const FAR_M = 480;
+/** Hasta dónde se monta la ciudad del fondo: algo más de lo que alcanza la cámara que ve más lejos. */
+const FAR_M = 820;
 /** El fondo que queda más lejos se suelta. */
-const KEPT_M = 700;
+const KEPT_M = 1050;
 /** Un edificio grande está hecho antes de llegar a esta distancia. */
 const HUGE_NEAR_M = 110;
 /** Desde dónde se van levantando con tiempo, y a partir de dónde se sueltan: más lejos basta con su volumen liso. */
@@ -102,6 +101,9 @@ export class World implements CollisionWorld {
   /** Qué edificios y obstáculos tocan cada celda; se rellena al consultarla. */
   private readonly near = new Map<number, { buildings: Building[]; solids: Solid[] }>();
   private activeCenterKey = '';
+  /** Trozos a cada lado que van con detalle: a ras de suelo se ve más lejos que desde arriba. */
+  detail = ACTIVE_RADIUS;
+  private shownKeys: ReadonlySet<string> = new Set();
   /** Los que entraron en el último cambio. */
   activated: readonly string[] = [];
   /** Lo que ha cambiado de sitio o acaba de montarse, para que los caminos lo miren otra vez: x0, z0, x1, z1. Quien lo lee lo vacía. */
@@ -278,19 +280,19 @@ export class World implements CollisionWorld {
   }
 
   /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms; `ring`, cuántos a cada lado. True si ya están todos. */
-  prefetch(x: number, z: number, budget: number, ring = ACTIVE_RADIUS + 1): boolean {
+  prefetch(x: number, z: number, budget: number, ring = this.detail + 1): boolean {
     const until = performance.now() + budget;
     this.warmUp();
     while (performance.now() < until) {
       if (!this.making) {
         if (this.raise(x, z, HUGE_AHEAD_M)) continue;
         const { cx, cz } = chunkCoordsAt(x, z);
-        let best: { cx: number; cz: number; d: number } | null = null;
+        let best: { cx: number; cz: number; d: number; ring: number } | null = null;
         for (let dz = -ring; dz <= ring; dz += 1) {
           for (let dx = -ring; dx <= ring; dx += 1) {
             if (this.chunks.has(chunkKey(cx + dx, cz + dz))) continue;
             const d = Math.hypot((cx + dx + 0.5) * CHUNK_M - x, (cz + dz + 0.5) * CHUNK_M - z);
-            if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d };
+            if (!best || d < best.d) best = { cx: cx + dx, cz: cz + dz, d, ring: Math.max(Math.abs(dx), Math.abs(dz)) };
           }
         }
         if (!best) {
@@ -298,6 +300,8 @@ export class World implements CollisionWorld {
           this.backdrop?.work(x, z, FAR_M, until);
           return true;
         }
+        // Lo de alrededor, primero; después la ciudad del fondo, que se monta en un momento, y al final más detalle.
+        if (best.ring > ACTIVE_RADIUS && this.backdrop && !this.backdrop.work(x, z, FAR_M, until)) return false;
         this.making = { key: chunkKey(best.cx, best.cz), work: chunkSteps(best.cx, best.cz, this.zone, this.terrain, this.mats) };
       }
       const step = this.making.work.next();
@@ -315,7 +319,7 @@ export class World implements CollisionWorld {
   outskirts(x: number, z: number, budget: number): boolean {
     const until = performance.now() + budget;
     while (this.raise(x, z, HUGE_AHEAD_M)) if (performance.now() >= until) return false;
-    return this.backdrop?.work(x, z, HORIZON_M, until) ?? true;
+    return this.backdrop?.work(x, z, FAR_M, until) ?? true;
   }
 
   /** El centro comercial, cuando ya está levantado. */
@@ -329,7 +333,7 @@ export class World implements CollisionWorld {
   /** Activa los chunks cercanos a (x, z). Devuelve true si cambió el central. */
   updateChunks(x: number, z: number): boolean {
     const { cx, cz } = chunkCoordsAt(x, z);
-    const centerKey = chunkKey(cx, cz);
+    const centerKey = `${chunkKey(cx, cz)}:${this.detail}`;
     if (centerKey === this.activeCenterKey) return false;
     this.activeCenterKey = centerKey;
 
@@ -337,12 +341,12 @@ export class World implements CollisionWorld {
     const before = new Set(this.active);
     this.late.clear();
     this.active = [];
-    for (let dz = -ACTIVE_RADIUS; dz <= ACTIVE_RADIUS; dz += 1) {
-      for (let dx = -ACTIVE_RADIUS; dx <= ACTIVE_RADIUS; dx += 1) {
+    for (let dz = -this.detail; dz <= this.detail; dz += 1) {
+      for (let dx = -this.detail; dx <= this.detail; dx += 1) {
         const key = chunkKey(cx + dx, cz + dz);
         let chunk = this.chunks.get(key);
         // Los del borde pueden esperar si detrás hay algo que los tape; los de al lado, no.
-        if (chunk === undefined && this.backdrop && !first && Math.max(Math.abs(dx), Math.abs(dz)) === ACTIVE_RADIUS) {
+        if (chunk === undefined && this.backdrop && !first && Math.max(Math.abs(dx), Math.abs(dz)) >= ACTIVE_RADIUS) {
           this.late.add(key);
           continue;
         }
@@ -366,7 +370,8 @@ export class World implements CollisionWorld {
     }
     while (this.raise(x, z, HUGE_NEAR_M));
     if (this.huge) this.active.push(this.huge);
-    this.backdrop?.hide(this.active.map((c) => c.key));
+    this.shownKeys = new Set(this.active.map((c) => c.key));
+    this.backdrop?.hide([...this.shownKeys]);
     this.buildings = this.active.flatMap((c) => c.buildings);
     this.npcSpawns = this.active.flatMap((c) => c.npcs);
     this.weaponPickups = this.active.flatMap((c) => c.pickups);
@@ -384,6 +389,12 @@ export class World implements CollisionWorld {
   /** Locales con interior a la vista en los trozos activos. */
   localRooms(): LocalRoom[] {
     return this.active.flatMap((c) => c.occluders.flatMap((o) => (o instanceof Block || o instanceof Mall ? o.rooms : [])));
+  }
+
+  /** ¿Está ya con todo su detalle el trozo de ese punto? */
+  detailed(x: number, z: number): boolean {
+    const { cx, cz } = chunkCoordsAt(x, z);
+    return this.shownKeys.has(chunkKey(cx, cz));
   }
 
   activeChunkCount(): number {

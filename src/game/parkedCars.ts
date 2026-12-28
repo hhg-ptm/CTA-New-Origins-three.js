@@ -5,6 +5,7 @@ import type { Vec2 } from '../core/geom';
 import { mist } from '../render/mist';
 import type { CarKind } from './carModels';
 import { shapeTop } from './carShape';
+import { farCar, farPaint } from './farCars';
 
 /** Coche aparcado de adorno: el sitio, el modelo y el color, siempre los mismos en cada plaza. */
 export interface ParkedCar extends Vec2 {
@@ -25,7 +26,10 @@ const FULL = 0.86;
 const LOT = 0.55;
 /** Hasta dónde se dibujan, cuántos como mucho y a qué distancia uno pasa a ser de verdad. */
 const REACH = 78;
-const MOST = 110;
+const MOST = 170;
+/** Más allá, y hasta aquí, van como bultos con su color, todos en una llamada de dibujo. */
+const VISTA = 420;
+const CROWD = 3200;
 export const NEAR_M = 13;
 const CELL = 16;
 const TRIANGLES = 3200;
@@ -85,9 +89,15 @@ export class ParkedCars {
   private readonly material: THREE.MeshStandardMaterial;
   private at: Vec2 = { x: Infinity, z: Infinity };
   private stale = true;
+  private readonly distant = new THREE.InstancedMesh(farCar(), farPaint(), CROWD);
+  /** Cómo está puesto cada coche: el suelo no cambia. */
+  private readonly poses = new Map<number, THREE.Matrix4>();
 
   constructor(bays: readonly Bay[], private readonly ground: (x: number, z: number) => number) {
     this.root.name = 'parked-cars';
+    this.distant.count = 0;
+    this.distant.frustumCulled = false;
+    this.root.add(this.distant);
     bays.forEach((bay, index) => {
       const beside = bays[index + 1];
       const lot = beside !== undefined && Math.hypot(beside.x - bay.x, beside.z - bay.z) < 3.2;
@@ -201,6 +211,19 @@ export class ParkedCars {
     this.stale = true;
   }
 
+  /** `near`: se vuelve a medir, porque de lejos aún no estaban los tableros de los puentes. */
+  private pose(car: ParkedCar, near: boolean): THREE.Matrix4 {
+    let matrix = this.poses.get(car.index);
+    if (matrix && !near) return matrix;
+    const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+    const [front, back] = [this.ground(car.x + sin * 1.25, car.z + cos * 1.25), this.ground(car.x - sin * 1.25, car.z - cos * 1.25)];
+    const [right, left] = [this.ground(car.x + cos * 0.85, car.z - sin * 0.85), this.ground(car.x - cos * 0.85, car.z + sin * 0.85)];
+    matrix = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-Math.atan2(front - back, 2.5), car.heading, Math.atan2(right - left, 1.7), 'YXZ'));
+    matrix.setPosition(car.x, (front + back + left + right) / 4, car.z);
+    this.poses.set(car.index, matrix);
+    return matrix;
+  }
+
   /** Rehace las filas si el jugador se ha movido, y dice si lo ha hecho. `busy` dice si en la plaza hay ya un coche. */
   update(x: number, z: number, busy: (car: ParkedCar) => boolean): boolean {
     if (this.rows.size === 0 || (!this.stale && Math.hypot(x - this.at.x, z - this.at.z) < 6)) return false;
@@ -209,19 +232,14 @@ export class ParkedCars {
     this.shown.clear();
     const list = [...this.near(x, z, REACH)].filter((car) => !busy(car)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, MOST);
     const count = new Map<CarKind, number>();
-    const [matrix, spin, color] = [new THREE.Matrix4(), new THREE.Euler(0, 0, 0, 'YXZ'), new THREE.Color()];
+    const color = new THREE.Color();
     for (const car of list) {
       const mesh = this.rows.get(car.kind);
       if (!mesh) continue;
       const n = count.get(car.kind) ?? 0;
       count.set(car.kind, n + 1);
       this.shown.set(car.index, car);
-      const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
-      const [front, back] = [this.ground(car.x + sin * 1.25, car.z + cos * 1.25), this.ground(car.x - sin * 1.25, car.z - cos * 1.25)];
-      const [right, left] = [this.ground(car.x + cos * 0.85, car.z - sin * 0.85), this.ground(car.x - cos * 0.85, car.z + sin * 0.85)];
-      matrix.makeRotationFromEuler(spin.set(-Math.atan2(front - back, 2.5), car.heading, Math.atan2(right - left, 1.7)));
-      matrix.setPosition(car.x, (front + back + left + right) / 4, car.z);
-      mesh.setMatrixAt(n, matrix);
+      mesh.setMatrixAt(n, this.pose(car, true));
       color.set(car.paint).toArray(mesh.geometry.attributes.aPaint!.array, n * 3);
     }
     for (const [kind, mesh] of this.rows) {
@@ -230,6 +248,17 @@ export class ParkedCars {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.geometry.attributes.aPaint!.needsUpdate = true;
     }
+    let far = 0;
+    for (const car of this.near(x, z, VISTA)) {
+      // Al alcance de la mano ya son los de verdad o están cogidos; los del sótano no se ven desde la calle.
+      if (far >= CROWD || this.shown.has(car.index) || Math.hypot(car.x - x, car.z - z) < REACH) continue;
+      this.distant.setMatrixAt(far, this.pose(car, false));
+      this.distant.setColorAt(far, color.set(car.paint));
+      far += 1;
+    }
+    this.distant.count = far;
+    this.distant.instanceMatrix.needsUpdate = true;
+    if (this.distant.instanceColor) this.distant.instanceColor.needsUpdate = true;
     return true;
   }
 

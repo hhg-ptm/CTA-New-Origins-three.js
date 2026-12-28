@@ -42,7 +42,9 @@ import { restful, settled } from './render/idle';
 import { Pace } from './render/pace';
 import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
-import { World } from './world/world';
+import { Distance } from './world/distance';
+import { FarTraffic } from './game/farCars';
+import { FAR_RADIUS, World } from './world/world';
 import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
@@ -69,7 +71,7 @@ import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { SpikeStrips } from './render/spikes';
 import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
-import { Traffic, type PlayerBody } from './game/traffic';
+import { Traffic, trafficAt, type PlayerBody } from './game/traffic';
 import { Bus, Buses } from './game/buses';
 import { berthAt, Cargo, CLIMB_S, seatsOf } from './game/cargo';
 import { Train } from './game/train';
@@ -390,6 +392,9 @@ const lampLights = lampBulbs.slice(0, LIT_LAMPS).map((bulb, i) => {
   scene.add(light);
   return light;
 });
+/** Árboles y farolas de las calles que solo se ven al fondo. */
+const distance = new Distance(world.zone.urban ? world.zone.trees : [], world.zone.urban ? world.zone.lamps.map((at) => { const head = lampHead(at); return { x: at.x + head.x, y: world.terrain.baseHeightAt(at.x, at.z) + head.y - 0.1, z: at.z + head.z }; }) : [], (x, z) => world.terrain.baseHeightAt(x, z), haloMaterial.map!);
+scene.add(distance.root);
 const litAt = new THREE.Vector2(Infinity, 0);
 function moveLamps(x: number, z: number): void {
   if (Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
@@ -458,8 +463,8 @@ function applyDaylight(): void {
   const pale = 0.42 * (1 - cycle.night) + 0.03;
   SKY.lerp(OVERCAST.setRGB(pale * 0.95, pale, pale * 1.08), cloud * 0.85);
   const dawn = Math.max(0, 1 - Math.abs(cycle.hour - 7.5) / 3.5);
-  mistUniforms.uMistAir.value.x = 0.01 + dawn * 0.008 + cycle.night * 0.002 + weather.rain * 0.007;
-  mistUniforms.uMistAir.value.y = 0.12 + dawn * 0.2 + cycle.night * 0.06 + weather.wet * 0.05;
+  mistUniforms.uMistAir.value.x = 0.0026 + dawn * 0.0024 + cycle.night * 0.0006 + weather.rain * 0.0032;
+  mistUniforms.uMistAir.value.y = 0.08 + dawn * 0.2 + cycle.night * 0.06 + weather.wet * 0.05;
   mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
   GLOW.copy(cycle.sunColor).lerp(SKY, Math.min(1, 0.35 + cycle.night * 0.6 + cloud * 0.65)).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
@@ -604,7 +609,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
   struck: (hits, car) => struckByTraffic(hits, car),
   crashed: (car) => crashCar(car, false),
   hidden: (x, z) => unseen(x, z),
-  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x, z - player.position.z) < (slack ? 115 : 90) } : {}),
+  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x, z - player.position.z) < (slack ? 172 : 140) } : {}),
   renew(car, at) {
     // Si era el último del jugador, vuelve a contar el suyo.
     if (car === vehicle) vehicle = homeCar;
@@ -773,6 +778,8 @@ let trafficOn = true;
 /** Más allá no se ve ni volando alto. */
 const OWN_CAR_M = 135;
 /** El coche del encargo; con `done`, cerrado y a la espera de que nadie lo vea para quitarlo. */
+const farTraffic = world.zone.urban ? new FarTraffic(world.zone.roads, (x, z) => world.groundAt(x, z)) : null;
+if (farTraffic) scene.add(farTraffic.root);
 let job: { car: Vehicle; bay: number | null; done: boolean } | null = null;
 /** Todos los coches que hay en la calle. */
 let fleet: readonly Vehicle[] = [homeCar];
@@ -2416,7 +2423,7 @@ function updateCustody(dt: number): void {
   custodyDark = Math.min(1, Math.max(0, custody.t - 0.7) / 0.8);
   if (custodyDark < 1) return;
   const { to } = custody;
-  if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && custody.t < 7) return;
+  if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && custody.t < 7) return;
   const confiscated = confiscateIllegalWeapons(inventory, registry);
   // Lo confiscado se repone en su escondite.
   for (const [id, weapon] of pickedPickups) if (confiscated.some((w) => w.id === weapon)) pickedPickups.delete(id);
@@ -4482,7 +4489,7 @@ function updateCab(dt: number): void {
     cabDark = Math.min(1, cab.t / 0.7);
     if (cabDark < 1) return;
     const { to } = cab;
-    if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && cab.t < 5) return;
+    if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && cab.t < 5) return;
     if (appear(to)) {
       pay(cab.fare, `Taxi a ${cab.name}`);
       cycle.hour = (cycle.hour + (cab.metres / 1000) * 0.06) % 24;
@@ -4856,7 +4863,7 @@ function updateJourney(dt: number): void {
   arrivalDark = Math.min(1, arrivalDark + dt / 0.3);
   if (arrivalDark < 1) return;
   journey.left -= dt;
-  if (!(world.prefetch(journey.x, journey.z, 13, 2) && world.outskirts(journey.x, journey.z, 6)) && journey.left > 0) return;
+  if (!(world.prefetch(journey.x, journey.z, 13, 2) && world.outskirts(journey.x, journey.z, 13)) && journey.left > 0) return;
   const { name } = journey;
   const at = appear(journey);
   journey = null;
@@ -5161,6 +5168,10 @@ function step(dt: number, now: number): void {
     x: player.position.x, y: player.position.y, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
     aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
   });
+  if (farTraffic) {
+    farTraffic.root.visible = trafficOn;
+    if (trafficOn) farTraffic.update(dt, player.position.x, player.position.z, trafficAt(cycle.hour, 10) / 10, cycle.night, (route) => traffic.adopt(route, cycle.hour));
+  }
   if (train) {
     const here = player.position;
     train.update(dt, here, creative.flying ? fleet : [...fleet, here]);
@@ -5182,7 +5193,9 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
-  world.updateChunks(px, pz);
+  world.detail = is3d() && world.zone.urban ? FAR_RADIUS : 2;
+  distance.update(px, pz, world.updateChunks(px, pz), (x, z) => world.detailed(x, z));
+  distance.shine(cycle.night, (finish.height / 2) * activeCamera().projectionMatrix.elements[5]!);
   for (const at of world.fresh.splice(0)) paths.forget(...at);
   // Tumbado, se va montando el sitio donde se va a levantar.
   if (downFor >= 0) world.prefetch(SPAWN.x, SPAWN.z, 5);
