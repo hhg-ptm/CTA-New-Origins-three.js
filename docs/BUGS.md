@@ -7,6 +7,17 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Pelo con gorra y cielo, 28 de diciembre
+
+Capturas en `docs/evidence/cielo-y-gorras/`.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Entre la gorra y el pelo quedaba una franja calva y dentada: el pelo se apretaba por debajo del borde y se hundía en el cráneo | Solo se recoge lo que no cabe en el hueco de cada gorra, gorro o sombrero (`coverHair`) | prueba y jugando |
+| La coleta colgaba suelta, a varios centímetros de la nuca | Nace pegada a ella (`lowerTail`) | jugando |
+| Nubes de bloques | Nubes con volumen, iluminadas por el sol | jugando |
+| El sol no bajaba al horizonte: a las 21:00 saltaba y aparecía la luna | Los dos salen y se ponen | prueba y jugando |
+
 ## Policía, hospitales, sirenas y autobuses, 28 de diciembre
 
 Capturas en `docs/evidence/hospitales-camilla-autobuses/`.

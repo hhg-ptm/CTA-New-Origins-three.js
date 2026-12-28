@@ -24,7 +24,7 @@ import { nearestWard } from './world/zones/caceres-hospitales';
 import { HIGH_M, LOW_M, Stretcher } from './render/stretcher';
 import { PROTOTIPO } from './world/zones/prototipo';
 import { installGrade } from './render/grade';
-import { createSky } from './render/sky';
+import { CloudMap, createSky } from './render/sky';
 import { lightSigns } from './render/signs';
 import { ClubShow, onDanceFloor } from './render/clubShow';
 import { shineIndoors } from './render/windows';
@@ -311,12 +311,14 @@ sun.position.set(-20, 14, 16);
 const ambient = new THREE.AmbientLight(0x8899aa, 0.25);
 scene.add(ambient);
 
-const sky = createSky(SKY, sun.position);
+const clouds = new CloudMap();
+const sky = createSky(SKY, sun.position, clouds);
 sky.visible = false;
 scene.add(sky);
 // Reflejos suaves del cielo en metal y cristal.
 const skyOnly = new THREE.Scene();
 skyOnly.add(createSky(SKY, sun.position));
+/** Lo que reflejan los materiales. */
 const mirrorSky = (): THREE.Texture => new THREE.PMREMGenerator(renderer).fromScene(skyOnly).texture;
 let skyReflection = mirrorSky();
 
@@ -478,14 +480,16 @@ function applyDaylight(): void {
   haloMaterial.opacity = cycle.night * 0.5;
   haloRoot.visible = haloMaterial.opacity > 0.02;
   const uniforms = (sky.material as THREE.ShaderMaterial).uniforms;
-  uniforms.drift!.value = wind.value;
   uniforms.cover!.value = cloud;
+  uniforms.night!.value = cycle.night;
+  uniforms.moon!.value = cycle.moon ? 1 : 0;
+  (uniforms.sunColor!.value as THREE.Color).copy(cycle.sunColor);
   wetness.uWet.value = weather.wet;
   wetness.uRain.value = weather.rain;
   road.wet = weather.wet;
   wetness.uPondSky.value.copy(SKY).lerp(cycle.zenith, 0.3 * (1 - cloud));
   (uniforms.zenith!.value as THREE.Color).copy(cycle.zenith).lerp(SKY, cloud * 0.8);
-  (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.sunOffset).normalize();
+  (uniforms.sunDir!.value as THREE.Vector3).copy(cycle.orb);
   renderer.toneMappingExposure = 1.2;
   scene.environment = skyReflection;
   scene.environmentIntensity = 0.42 * (1 - cycle.night * 0.8);
@@ -5204,6 +5208,7 @@ renderer.domElement.addEventListener('webglcontextlost', () => {
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   blind = false;
   // Lo que se pintó dentro de la gráfica se ha perdido: hay que volver a pintarlo.
+  clouds.forget();
   skyReflection = mirrorSky();
   scene.environment = skyReflection;
   applySharpness();
@@ -5243,6 +5248,8 @@ const eyesAt = new THREE.Vector3();
 function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
   const ground = is3d();
   sky.visible = ground;
+  // Desde arriba no se ve el cielo: las nubes esperan. La primera vuelta se pinta siempre, para tenerla lista.
+  if (ground || !clouds.ready) clouds.update(renderer, ground ? dt : 0, weather.cloud, cycle.orb);
   // Desde arriba el autobús va sin techo; a ras de suelo, con él.
   const bus = myBus ?? (vehicle.occupied ? buses.running.find((b) => b === vehicle) : undefined);
   if (bus) bus.parts.roof.visible = ground;

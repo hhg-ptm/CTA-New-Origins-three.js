@@ -450,8 +450,11 @@ ortográfica) ya no existe.
 - Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
   color según la hora. Alrededor de la zona hay campo y encinas de fondo, no
   jugables (`src/world/horizon.ts`).
-- Revelado de color sin pase extra (`src/render/grade.ts`) y cielo azul con nubes de
-  bloques (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
+- Cielo (`src/render/sky.ts`): nubes con volumen que se calculan en un mapa de toda la bóveda, un trozo por fotograma, y se mezclan con el
+  anterior; velos altos, sol que sale y se pone por el horizonte, luna y estrellas. En este equipo cuesta unos 0,2 ms por fotograma. Desde la vista
+  isométrica no se calcula. La foto de la pantalla de carga está rehecha con él. Capturas en `docs/evidence/cielo-y-gorras/`.
+- Revelado de color sin pase extra (`src/render/grade.ts`) y cielo
+  con nubes (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
 - El conductor va sentado dentro del coche.
 - Un coche ajeno aparcado está cerrado: se rompe la luna con dos golpes, se mete la mano y se quita el pestillo (etapa `break` del viaje,
   `breakWork` en `src/core/ride.ts`). Parte de los modelos lleva alarma (`NO_ALARM` y `SURE_ALARM` en `src/main.ts`; el resto, algo más de la
