@@ -691,6 +691,16 @@ ortográfica) ya no existe.
 - La cámara se acerca hasta 4,5 m (antes 9) para ver las caras; a la distancia normal apenas se distinguen.
 - `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
 
+### Moverse: paredes, cuestas y bordes
+
+- A pie y en coche se resbala por lo que se roza esté orientado como esté (`src/core/slide.ts`): se busca el desvío más corto por el
+  que se cabe y solo queda la parte del paso que va por ahí. De frente se para; en coche, además, el golpe se lleva la velocidad que
+  iba contra la pared.
+- Las cuestas se siguen al paso y solo se suavizan los escalones: corriendo o a toda velocidad, ni pies ni ruedas se hunden o flotan.
+- Andando se sube hasta 45 cm y se baja, dejándose caer, hasta 95 cm. Lo más alto hay que saltarlo.
+- La rueda que cuelga de un muro no tira del coche hacia abajo.
+- Al subir a un coche o una moto se elige una puerta a la que se llegue andando (`doorway` con `handy`); al bajar, un lado a su altura.
+
 ### Agacharse
 
 - `C` agacha y levanta (volando, baja). Correr o saltar pone de pie; pulsada a la carrera, agacha hasta soltar la tecla de correr. Se anda un 42 % más despacio y casi sin ruido.

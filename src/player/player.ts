@@ -4,6 +4,7 @@ import { approach, bodyPose, crouched, DUCK, ducked, footfalls, gaitStep, type B
 import { gesturePose, type Gesture } from '../core/gesture';
 import { type boardPose, handlePose, haulPose, CAP_S, helmetWork, type liftWork } from '../core/ride';
 import { Footing } from '../core/footing';
+import { slide } from '../core/slide';
 import { from } from '../core/level';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
@@ -71,6 +72,10 @@ const ROLL_V = 6.2;
 const AIR_GRIP = 0.28;
 /** Lo más que se sube agarrándose a algo en pleno salto. */
 const GRAB_M = 1.3;
+/** Pendiente que aún es una cuesta y no un escalón. */
+const STEEPEST = 1.2;
+/** Lo que se baja de un paso, dejándose caer: menos de lo que luego se puede volver a subir de un salto. */
+const DROP_M = 0.95;
 /** Desnivel máximo que se salva andando de un paso. */
 export const MAX_STEP = 0.45;
 
@@ -144,6 +149,8 @@ export class Player {
   /** Quiere ir agachado, y lo que ya se ha agachado, de 0 a 1. */
   crouching = false;
   private duck = 0;
+  /** Lo último que ha pisado. */
+  private readonly trod = new THREE.Vector3(Infinity, 0, 0);
   /** Venía corriendo cuando se agachó y no ha soltado la tecla. */
   private winded = false;
   /** Salto de una valla en marcha: lo que lleva hecho, de 0 a 1. */
@@ -1291,6 +1298,8 @@ export class Player {
     if (this.hopRun > 0.5) this.plant();
     this.jumpHeight = this.jumpV = this.airborne = this.hopRun = 0;
     this.hopped = false;
+    // Si ha pisado el canto con el pie algo bajo, termina de subirse; no aparece arriba.
+    this.position.y = Math.min(under, feet + 5 * dt);
   }
 
   /** Quieto con medio pie fuera, se mete hacia el centro de lo que pisa. */
@@ -1344,6 +1353,21 @@ export class Player {
     }
   }
 
+  /**
+   * ¿Cabe y se puede pisar ahí? La escalera es una rampa: un escalón demasiado alto, o un hueco demasiado hondo, no se cruza
+   * andando; y en planta baja tampoco se suben cortes del terreno, ni se bajan los que son altos. En alto solo estorba lo que pasa de `reach`.
+   */
+  private passable(world: CollisionWorld, x: number, z: number, reach: number | undefined): boolean {
+    if (this.stopped(world, x, z, reach)) return false;
+    const ramp = this.rampAt(world, x, z);
+    if (ramp !== null) return reach === undefined ? Math.abs(ramp - this.position.y) <= 0.4 : ramp <= reach;
+    if (this.floor !== 0) return true;
+    const ground = world.groundAt(x, z);
+    if (reach !== undefined) return ground <= reach;
+    const rise = ground - world.groundAt(this.position.x, this.position.z);
+    return rise <= MAX_STEP && rise >= -DROP_M;
+  }
+
   /** En alto, las piernas se arriman más a lo bajo que el cuerpo a una pared. */
   private stopped(world: CollisionWorld, x: number, z: number, reach: number | undefined): boolean {
     if (!this.perched || reach === undefined) return world.collide(x, z, PLAYER.radius, this.floor, reach);
@@ -1354,7 +1378,7 @@ export class Player {
   private unwedge(world: CollisionWorld): void {
     const { x, z } = this.position;
     if (!world.collide(x, z, PLAYER.radius, this.floor)) return;
-    for (let far = 0.04; far <= 0.4; far += 0.04) {
+    for (let far = 0.04; far <= 1.2; far += 0.04) {
       for (let i = 0; i < 12; i += 1) {
         const [nx, nz] = [x + Math.cos((i * Math.PI) / 6) * far, z + Math.sin((i * Math.PI) / 6) * far];
         if (world.collide(nx, nz, PLAYER.radius, this.floor)) continue;
@@ -1554,8 +1578,8 @@ export class Player {
    * rampas que quedan muy por encima de la cabeza (pasar por debajo de un tramo
    * alto de escalera es legal).
    */
-  private rampAt(world: CollisionWorld): number | null {
-    const ramp = world.stairHeightAt(this.position.x, this.position.z, this.position.y);
+  private rampAt(world: CollisionWorld, x = this.position.x, z = this.position.z): number | null {
+    const ramp = world.stairHeightAt(x, z, this.position.y);
     if (ramp === null) return null;
     if (ramp > this.position.y + PLAYER.height - 0.15) return null;
     return ramp;
@@ -1636,17 +1660,23 @@ export class Player {
     if (moving) {
       const px = this.position.x;
       const pz = this.position.z;
-      const nx = px + this.velocity.x * frameDt;
-      const nz = pz + this.velocity.y * frameDt;
-      if (!this.stopped(world, nx, pz, reach)) this.position.x = nx;
-      else {
-        this.velocity.x = 0;
+      const [goX, goZ] = [this.velocity.x * frameDt, this.velocity.y * frameDt];
+      const free = (dx: number, dz: number): boolean => this.passable(world, px + dx, pz + dz, reach);
+      if (free(goX, goZ)) {
+        this.position.x += goX;
+        this.position.z += goZ;
+      } else {
         bumped = true;
-      }
-      if (!this.stopped(world, this.position.x, nz, reach)) this.position.z = nz;
-      else {
-        this.velocity.y = 0;
-        bumped = true;
+        // Primero se arrima hasta tocar y luego resbala con lo que le queda de paso: así de frente no se escurre a un lado.
+        let part = 0;
+        for (let bit = 0.5; bit > 0.01; bit /= 2) if (free(goX * (part + bit), goZ * (part + bit))) part += bit;
+        const [atX, atZ, left] = [goX * part, goZ * part, 1 - part];
+        const along = slide((dx, dz) => free(atX + dx, atZ + dz), goX * left, goZ * left);
+        this.position.x += atX + (along?.dx ?? 0);
+        this.position.z += atZ + (along?.dz ?? 0);
+        if (along) {
+          this.velocity.set(along.dx, along.dz).divideScalar(left * frameDt);
+        } else this.velocity.set(0, 0);
       }
       if (bumped && !above) {
         if (this.wade(world, Math.sqrt(velocitySq))) {
@@ -1660,28 +1690,6 @@ export class Player {
       if (bumped && flying && this.hopped && this.push && this.over(world, true)) {
         this.leap(0);
         return;
-      }
-
-      // La escalera es una rampa: si el escalón que pisarías está demasiado
-      // alto (o el hueco cae demasiado bajo), el movimiento se cancela.
-      // Así el hueco del forjado no se cruza andando, solo por la rampa.
-      const stepRamp = this.rampAt(world);
-      if (stepRamp !== null && (reach === undefined ? Math.abs(stepRamp - this.position.y) > 0.4 : stepRamp > reach)) {
-        this.position.x = px;
-        this.position.z = pz;
-        this.velocity.set(0, 0);
-      }
-
-      // En planta baja tampoco se suben ni se bajan cortes del terreno.
-      if (
-        this.floor === 0 && stepRamp === null &&
-        (reach === undefined
-          ? Math.abs(world.groundAt(this.position.x, this.position.z) - world.groundAt(px, pz)) > MAX_STEP
-          : world.groundAt(this.position.x, this.position.z) > reach)
-      ) {
-        this.position.x = px;
-        this.position.z = pz;
-        this.velocity.set(0, 0);
       }
 
       // Un paso (media fase) avanza lo mismo que abren las piernas: así no patinan.
@@ -1720,9 +1728,22 @@ export class Player {
     const target = ramp !== null ? ramp : inside ? floorY : ground;
     if (above) this.hang(world, target, feet, frameDt);
     else {
-      this.position.y += (target - this.position.y) * (1 - Math.exp(-20 * dt));
-      if (Math.abs(target - this.position.y) < 0.002) this.position.y = target;
+      // Una cuesta se sigue al paso; lo que se suaviza es el bordillo. Si no, corriendo cuesta arriba iría hundido.
+      const rise = target - this.trod.y;
+      const went = Math.hypot(this.position.x - this.trod.x, this.position.z - this.trod.z);
+      if (went < 0.5 && Math.abs(rise) <= went * STEEPEST) this.position.y += rise;
+      if (this.position.y - target > MAX_STEP) {
+        // Se ha salido de un borde: a caer.
+        this.jumpHeight = this.position.y - target;
+        this.position.y = target;
+        this.lead = Math.sin(this.phase) >= 0;
+        this.hopRun = THREE.MathUtils.smoothstep(this.velocity.length(), 1.2, 4.2);
+      } else {
+        this.position.y += (target - this.position.y) * (1 - Math.exp(-20 * dt));
+        if (Math.abs(target - this.position.y) < 0.002) this.position.y = target;
+      }
     }
+    this.trod.set(this.position.x, target, this.position.z);
     // La planta sale de la altura de los pies sobre la solería del edificio.
     if (!this.perched) this.floor = inside ? Math.max(0, Math.floor((this.position.y - ground + 0.35) / FLOOR_M)) : 0;
 

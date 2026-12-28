@@ -4,6 +4,7 @@ import { LiteCar } from '../render/liteCar';
 import { applyVinyl, noLivery, withLivery, type Livery } from '../render/livery';
 import { mist } from '../render/mist';
 import { apart, from, STOREY_M } from '../core/level';
+import { slide } from '../core/slide';
 import { boardPlace, boardPose, type Place, type Pose } from '../core/ride';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
@@ -38,6 +39,14 @@ const BEND_MS = 7;
 const REVERSE_MS = 6;
 /** Lo más que avanza de una vez al comprobar choques: a 200 km/h no se salta un muro ni se para lejos de él. */
 const STRIDE_M = 0.3;
+/** Hasta este ángulo resbala por lo que roza, si no va contra ello a más de estos metros por segundo. */
+const GRAZE = 0.65;
+const GLANCE_MS = 3.2;
+const AHEAD_M = 0.3;
+/** Pendiente que aún es una cuesta y no un escalón. */
+const STEEPEST = 1.2;
+/** Desnivel al que uno se puede bajar del coche. */
+const FOOT_DROP_M = 0.8;
 /** Por fuerte que sea el atropello, no manda a nadie más allá. */
 const THROW_MS = 13;
 
@@ -635,23 +644,29 @@ export class Vehicle {
     const dz = nz - this.z;
     const travel = Math.hypot(dx, dz);
     if (travel < 1e-5) return false;
-    {
-      const [mx, mz] = Math.abs(dx) > Math.abs(dz) ? [dx, 0] : [0, dz];
-      const share = Math.hypot(mx, mz) / travel;
-      if (share < 0.8) return false;
-      const way = this.speed < 0 ? -1 : 1;
+    const way = this.speed < 0 ? -1 : 1;
+    // El morro se va poniendo en la dirección en la que resbala; si así no cabe, sigue como iba.
+    const pose = (mx: number, mz: number): number | null => {
       const along = Math.atan2(mx * way, mz * way) - this.heading;
       const heading = this.heading + clamp(Math.atan2(Math.sin(along), Math.cos(along)), -1.5 * dt, 1.5 * dt);
-      for (const h of [heading, this.heading]) {
-        if (this.blocked(this.x + mx, this.z + mz, h, world)) continue;
-        this.x += mx;
-        this.z += mz;
-        this.heading = h;
-        this.speed *= Math.exp(-1.6 * dt);
-        return true;
-      }
+      return [heading, this.heading].find((h) => !this.blocked(this.x + mx, this.z + mz, h, world)) ?? null;
+    };
+    // Resbala si por ahí se sigue pasando más allá; si no, solo está arrimándose a lo que tiene delante.
+    const on = Math.max(1, AHEAD_M / travel);
+    const along = slide((mx, mz) => pose(mx, mz) !== null && pose(mx * on, mz * on) !== null, dx, dz, GRAZE);
+    if (!along) return false;
+    // Rozar no es chocar; más de lleno, el golpe se lleva lo que iba contra la pared y el resto sigue.
+    const into = Math.abs(this.speed * Math.sin(along.turn));
+    if (into > GLANCE_MS) {
+      this.crash = into;
+      this.contact(world, this.heading);
+      this.speed *= GLANCE_MS / into;
     }
-    return false;
+    this.heading = pose(along.dx, along.dz)!;
+    this.x += along.dx;
+    this.z += along.dz;
+    this.speed *= Math.cos(along.turn) * Math.exp(-1.6 * dt);
+    return true;
   }
 
   /** Busca en el parachoques el punto que ha topado, para abollarlo. */
@@ -678,18 +693,28 @@ export class Vehicle {
     return at;
   }
 
-  /** Sitio libre para bajarse: la puerta del conductor (o la del copiloto), la otra, detrás o delante. */
-  doorway(world: CollisionWorld, right = false): { x: number; z: number } | null {
-    return from(this.y, () => this.wayOut(world, right));
+  /**
+   * Sitio libre para subir o bajar: la puerta del conductor (o la del copiloto), la otra, detrás o delante.
+   * Con `handy`, mejor uno al que se llegue.
+   */
+  doorway(world: CollisionWorld, right = false, handy?: (at: { x: number; z: number }) => boolean): { x: number; z: number } | null {
+    return from(this.y, () => {
+      const level = world.groundAt(this.x, this.z);
+      const free = this.waysOut(right).filter((c) => !world.collide(c.x, c.z, 0.24, 0));
+      // Mejor a un sitio a su altura que por un muro abajo.
+      const flat = free.filter((c) => Math.abs(world.groundAt(c.x, c.z) - level) < FOOT_DROP_M);
+      return (handy && flat.find(handy)) ?? flat[0] ?? free[0] ?? null;
+    });
   }
 
-  private wayOut(world: CollisionWorld, right: boolean): { x: number; z: number } | null {
+  /** Dónde se puede poner uno para subir o bajar, de mejor a peor. */
+  protected waysOut(right: boolean): { x: number; z: number }[] {
     const sideX = Math.cos(this.heading) * (right ? -1.7 : 1.7);
     const sideZ = -Math.sin(this.heading) * (right ? -1.7 : 1.7);
     // Un poco por detrás de la puerta, que abierta ocupa su sitio.
     const back = this.model.bike ? 0 : 0.36;
     const [backX, backZ] = [-Math.sin(this.heading) * back, -Math.cos(this.heading) * back];
-    const candidates = [
+    return [
       { x: this.x + sideX + backX, z: this.z + sideZ + backZ },
       // Entre dos coches aparcados se pasa de lado.
       { x: this.x + sideX * TIGHT + backX, z: this.z + sideZ * TIGHT + backZ },
@@ -698,7 +723,6 @@ export class Vehicle {
       { x: this.x - Math.sin(this.heading) * 2.7, z: this.z - Math.cos(this.heading) * 2.7 },
       { x: this.x + Math.sin(this.heading) * 2.7, z: this.z + Math.cos(this.heading) * 2.7 },
     ];
-    return candidates.find((candidate) => !world.collide(candidate.x, candidate.z, 0.24, 0)) ?? null;
   }
 
   update<T extends { x: number; z: number; y?: number; active: boolean; alive?: boolean; down?: number; pin?: { y?: number } | undefined }>(
@@ -910,17 +934,31 @@ export class Vehicle {
     from(this.y, () => this.bear(world, dt));
   }
 
+  /** Lo último que han pisado las ruedas. */
+  private trod = { x: Infinity, y: 0, z: 0 };
+
   private bear(world: Pick<CollisionWorld, 'groundAt'>, dt: number): void {
     const sin = Math.sin(this.heading);
     const cos = Math.cos(this.heading);
     const axle = this.bulk.base / 2;
-    const front = world.groundAt(this.x + sin * axle, this.z + cos * axle);
-    const back = world.groundAt(this.x - sin * axle, this.z - cos * axle);
     const side = Math.min(0.85, this.bulk.half);
-    const right = world.groundAt(this.x + cos * side, this.z - sin * side);
-    const left = world.groundAt(this.x - cos * side, this.z + sin * side);
+    const mid = world.groundAt(this.x, this.z);
+    // La rueda que cuelga de un muro no tira del coche hacia abajo: se queda donde la aguantan las demás.
+    const pair = (dx: number, dz: number, away: number): [number, number] => {
+      const [a, b] = [world.groundAt(this.x + dx, this.z + dz), world.groundAt(this.x - dx, this.z - dz)];
+      const most = MAX_STEP + away * STEEPEST;
+      const [heldA, heldB] = [Math.abs(a - mid) <= most, Math.abs(b - mid) <= most];
+      return [heldA ? a : heldB ? 2 * mid - b : mid, heldB ? b : heldA ? 2 * mid - a : mid];
+    };
+    const [front, back] = pair(sin * axle, cos * axle, axle);
+    const [right, left] = pair(cos * side, -sin * side, side);
     const t = 1 - Math.exp(-16 * dt);
-    this.y += ((front + back + left + right) / 4 - this.y) * t;
+    const rest = (front + back + left + right) / 4;
+    // La cuesta se sigue al paso y solo se amortigua el bache: si no, deprisa iría hundido al subir y por el aire al bajar.
+    const went = Math.hypot(this.x - this.trod.x, this.z - this.trod.z);
+    if (went < 3 && Math.abs(rest - this.trod.y) <= went * STEEPEST) this.y += rest - this.trod.y;
+    this.trod = { x: this.x, y: rest, z: this.z };
+    this.y += (rest - this.y) * t;
     this.pitch += (Math.atan2(front - back, this.bulk.base) - this.pitch) * t;
     this.roll += (Math.atan2(right - left, side * 2) - this.roll) * t;
     this.syncTransform();
