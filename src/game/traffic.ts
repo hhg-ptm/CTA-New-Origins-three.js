@@ -1,10 +1,10 @@
-import { BOARD_S, HAUL_S, PUSH } from '../core/ride';
+import { BOARD_S, DON_S, HAUL_S, PUSH } from '../core/ride';
 import { blindAlley, costsTo, laneEnds, linksNear, narrow, nearestOnRoad, reverseOf, Route, type RoadNet } from '../core/roads';
 import { apart, from } from '../core/level';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
 import type { CollisionWorld } from '../player/player';
-import { createVehicle } from './bike';
+import { Bike, createVehicle } from './bike';
 import { isNational, STREET_KINDS, unitKind } from './carModels';
 import { LINES } from './lines';
 import type { NpcAgent } from './npc';
@@ -193,6 +193,8 @@ const FIRST_ID = 5000;
  * Metros del punto del recorrido en el que va el vehículo hasta su parachoques:
  * un coche se mide desde el centro; el autobús, que va sobre raíles, desde el eje delantero.
  */
+/** Lo que tarda en ponerse el casco quien coge una moto. */
+const donning = (car: Vehicle): number => (car instanceof Bike && car.spare ? DON_S : 0);
 const noseOf = (car: Vehicle): number => (car.kind === 'bus' ? car.bulk.nose - car.bulk.base / 2 : car.bulk.nose);
 
 /** Hasta dónde se busca la calle de una plaza en batería. */
@@ -259,7 +261,7 @@ export function swingPose(bay: Bay, s: number): { x: number; z: number; heading:
 
 /** Coches que hay a la vez según la hora: de noche apenas uno. */
 export function trafficAt(hour: number, most: number): number {
-  if (hour < 6 || hour >= 23) return Math.min(1, most);
+  if (hour < 6 || hour >= 23) return Math.max(Math.min(1, most), Math.round(most / 4));
   return hour < 7.5 || hour >= 21 ? Math.ceil(most / 2) : most;
 }
 
@@ -349,9 +351,10 @@ export class Traffic {
   launch(t: TrafficCar, anywhere: boolean, near?: Vec2 & { r: number }): boolean {
     // Quien acude a un sitio sale de la calle desde la que antes se llega, no de una cualquiera de los alrededores.
     const from = near ? this.waysTo(near) : null;
-    // En un mapa grande la mayoría de las calles quedan lejos.
-    for (let i = 0; i < (from ? from.length : this.hooks.inRange ? 40 : 6); i += 1) {
-      const link = from ? from[i]! : Math.floor(this.rnd() * this.net.links.length);
+    // En un mapa grande la mayoría de las calles quedan lejos: se sortea entre las de alrededor.
+    const pool = from || !this.hooks.inRange || this.nearby.length === 0 ? null : this.nearby;
+    for (let i = 0; i < (from ? from.length : this.hooks.inRange ? 24 : 6); i += 1) {
+      const link = from ? from[i]! : pool ? pool[Math.floor(this.rnd() * pool.length)]! : Math.floor(this.rnd() * this.net.links.length);
       if (this.net.links[link]!.bus || blindAlley(this.net, link)) continue;
       const route = new Route(this.net, link, this.rnd);
       route.along = route.length() * (0.12 + this.rnd() * 0.7);
@@ -371,6 +374,18 @@ export class Traffic {
       return true;
     }
     return false;
+  }
+
+  /** Un coche del fondo llega a donde ya circulan los de verdad: sigue por su carril uno de los que esperan turno. */
+  adopt(route: Route, hour: number): boolean {
+    const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
+    const t = passing.find((o) => !o.out && !this.hooks.kept?.(o.car));
+    if (!t || passing.filter((o) => o.driver).length >= trafficAt(hour, passing.length)) return false;
+    const at = route.at(0);
+    if (this.world.bridged?.(at.x, at.z) || this.cars.some((o) => o.out && Math.hypot(o.car.x - at.x, o.car.z - at.z) < 9)) return false;
+    this.enter(t, route, { x: at.x, z: at.z, heading: Math.atan2(at.dx, at.dz) });
+    t.car.speed = Math.min(route.speed, 7);
+    return true;
   }
 
   /** De dónde han salido los últimos que acudían a un aviso: el siguiente sale por otro lado. */
@@ -426,11 +441,25 @@ export class Traffic {
     t.car.root.visible = false;
   }
 
+  /** Tramos con algún punto al alcance del jugador. */
+  private nearby: number[] = [];
+
+  private lookAround(): void {
+    const { inRange } = this.hooks;
+    if (!inRange) return;
+    this.nearby = [];
+    for (let i = 0; i < this.net.links.length; i += 1) {
+      const [a, b] = laneEnds(this.net, i);
+      if (inRange((a.x + b.x) / 2, (a.z + b.z) / 2, false)) this.nearby.push(i);
+    }
+  }
+
   /** Mantiene en la calle los coches que tocan a esta hora. */
   private keepUp(hour: number): void {
     const passing = this.cars.filter((t) => !t.owned && !t.unit && !t.bus);
     const most = trafficAt(hour, passing.length);
     let running = passing.filter((t) => t.driver).length;
+    if (running < most) this.lookAround();
     for (const t of this.cars) {
       if (t.unit || t.bus || (!t.driver && this.hooks.kept?.(t.car))) continue;
       const seen = t.out && !this.hooks.hidden(t.car.x, t.car.z);
@@ -547,7 +576,7 @@ export class Traffic {
   /** Espera a que quien sube se siente y cierre. */
   private settleIn(t: TrafficCar, right: boolean): void {
     t.car.openDoor(right, BOARD_S * 0.68);
-    t.hold = Math.max(t.hold, BOARD_S + 0.4);
+    t.hold = Math.max(t.hold, BOARD_S + 0.4 + donning(t.car));
   }
 
   /** El jugador ya tiene la mano en el tirador: no arranca. */
@@ -587,7 +616,8 @@ export class Traffic {
     car.hazard = false;
     Object.assign(driver, { x: door.x, z: door.z, y: this.world.groundAt(door.x, door.z), seat: undefined, ...(t.unit ? {} : { resident: true }), say: undefined, look: undefined });
     driver.waypoints = [door];
-    Object.assign(driver, { leaving: BOARD_S * (1 + PUSH), from: { car, mate: false } });
+    // En moto, además, se quita el casco y lo deja en el asiento; huyendo, se va con él.
+    Object.assign(driver, { leaving: BOARD_S * (1 + PUSH) + (t.panic > 0 ? 0 : car.model.bike ? DON_S : 0), from: { car, mate: false } });
     const side = car.sideOf(door.x, door.z);
     if (side) car.openDoor(side === 'right', BOARD_S);
     return driver;

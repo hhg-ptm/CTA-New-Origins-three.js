@@ -42,12 +42,14 @@ import { restful, settled } from './render/idle';
 import { Pace } from './render/pace';
 import { installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
-import { World } from './world/world';
+import { Distance } from './world/distance';
+import { FarTraffic } from './game/farCars';
+import { FAR_RADIUS, World } from './world/world';
 import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
-import { BOARD_S, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
+import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
 import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
@@ -69,7 +71,7 @@ import { Patrols, UNITS_BY_LEVEL } from './game/patrol';
 import { SpikeStrips } from './render/spikes';
 import { NATIONAL_BLUE, nationalLivery, policeLivery } from './render/livery';
 import { NpcView } from './game/npcView';
-import { Traffic, type PlayerBody } from './game/traffic';
+import { Traffic, trafficAt, type PlayerBody } from './game/traffic';
 import { Bus, Buses } from './game/buses';
 import { berthAt, Cargo, CLIMB_S, seatsOf } from './game/cargo';
 import { Train } from './game/train';
@@ -118,6 +120,7 @@ import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/w
 import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
+import { helmetFor } from './render/physique';
 import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind, isNational, isPolice } from './game/carModels';
 import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
@@ -389,6 +392,9 @@ const lampLights = lampBulbs.slice(0, LIT_LAMPS).map((bulb, i) => {
   scene.add(light);
   return light;
 });
+/** Árboles y farolas de las calles que solo se ven al fondo. */
+const distance = new Distance(world.zone.urban ? world.zone.trees : [], world.zone.urban ? world.zone.lamps.map((at) => { const head = lampHead(at); return { x: at.x + head.x, y: world.terrain.baseHeightAt(at.x, at.z) + head.y - 0.1, z: at.z + head.z }; }) : [], (x, z) => world.terrain.baseHeightAt(x, z), haloMaterial.map!);
+scene.add(distance.root);
 const litAt = new THREE.Vector2(Infinity, 0);
 function moveLamps(x: number, z: number): void {
   if (Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
@@ -457,8 +463,8 @@ function applyDaylight(): void {
   const pale = 0.42 * (1 - cycle.night) + 0.03;
   SKY.lerp(OVERCAST.setRGB(pale * 0.95, pale, pale * 1.08), cloud * 0.85);
   const dawn = Math.max(0, 1 - Math.abs(cycle.hour - 7.5) / 3.5);
-  mistUniforms.uMistAir.value.x = 0.01 + dawn * 0.008 + cycle.night * 0.002 + weather.rain * 0.007;
-  mistUniforms.uMistAir.value.y = 0.12 + dawn * 0.2 + cycle.night * 0.06 + weather.wet * 0.05;
+  mistUniforms.uMistAir.value.x = 0.0026 + dawn * 0.0024 + cycle.night * 0.0006 + weather.rain * 0.0032;
+  mistUniforms.uMistAir.value.y = 0.08 + dawn * 0.2 + cycle.night * 0.06 + weather.wet * 0.05;
   mistUniforms.uMistSunDir.value.copy(cycle.sunOffset).normalize();
   GLOW.copy(cycle.sunColor).lerp(SKY, Math.min(1, 0.35 + cycle.night * 0.6 + cloud * 0.65)).getRGB(GLOW_OUT, THREE.SRGBColorSpace);
   mistUniforms.uMistSunColor.value.set(GLOW_OUT.r, GLOW_OUT.g, GLOW_OUT.b);
@@ -603,7 +609,7 @@ const traffic = new Traffic(world.zone.traffic, world.zone.roads, roadWorld, () 
   struck: (hits, car) => struckByTraffic(hits, car),
   crashed: (car) => crashCar(car, false),
   hidden: (x, z) => unseen(x, z),
-  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x, z - player.position.z) < (slack ? 115 : 90) } : {}),
+  ...(world.zone.urban ? { inRange: (x: number, z: number, slack: boolean) => Math.hypot(x - player.position.x, z - player.position.z) < (slack ? 172 : 140) } : {}),
   renew(car, at) {
     // Si era el último del jugador, vuelve a contar el suyo.
     if (car === vehicle) vehicle = homeCar;
@@ -772,6 +778,8 @@ let trafficOn = true;
 /** Más allá no se ve ni volando alto. */
 const OWN_CAR_M = 135;
 /** El coche del encargo; con `done`, cerrado y a la espera de que nadie lo vea para quitarlo. */
+const farTraffic = world.zone.urban ? new FarTraffic(world.zone.roads, (x, z) => world.groundAt(x, z)) : null;
+if (farTraffic) scene.add(farTraffic.root);
 let job: { car: Vehicle; bay: number | null; done: boolean } | null = null;
 /** Todos los coches que hay en la calle. */
 let fleet: readonly Vehicle[] = [homeCar];
@@ -1488,7 +1496,7 @@ function crashCar(car: Vehicle, mine: boolean): void {
   other.root.updateWorldMatrix(true, false);
   const spot = other.root.worldToLocal(at);
   crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
-  if (other instanceof Bike && car.crash > 2.6) spill(other, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
+  if (other instanceof Bike && (other.fallen || car.crash > 2.6)) spill(other, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
   // La patrulla que lo embiste por detrás le descoloca el coche.
   if (!mine && other === vehicle && vehicle.occupied && patrols.manned(car) && Math.abs(vehicle.speed) > 3) {
     vehicle.speed *= 0.82;
@@ -1503,17 +1511,22 @@ function crashCar(car: Vehicle, mine: boolean): void {
 
 /** La moto cae y quien iba en ella sale despedido hacia `dx, dz`. */
 function spill(bike: Bike, dx: number, dz: number, speed: number): void {
-  if (bike.fallen) return;
+  const slide = Math.min(6, speed * 0.6);
+  if (bike.fallen) {
+    bike.shove(dx * slide, dz * slide);
+    return;
+  }
   const mine = bike === vehicle && bike.occupied;
   const harm = (speed - 2) * 7;
   const side = dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading);
-  bike.topple(Math.abs(side) > 0.3 ? (side > 0 ? 1 : -1) : Math.random() < 0.5 ? 1 : -1);
+  bike.topple(Math.abs(side) > 0.3 ? (side > 0 ? 1 : -1) : Math.random() < 0.5 ? 1 : -1, dx * slide, dz * slide);
   sound.play('fall', bike, { gain: 0.6, delay: 0.3 });
   if (mine) {
     bike.occupied = false;
     const at = bike.doorway(footWorld) ?? bike;
+    const helmeted = player.helmeted;
     player.reset(at.x, at.z, world.groundAt(at.x, at.z));
-    player.helm(true);
+    if (helmeted) player.helm(true);
     hurtPlayer(harm, dx, dz);
     player.knock(dx, dz, Math.min(7, speed * 0.7));
     return;
@@ -1521,6 +1534,8 @@ function spill(bike: Bike, dx: number, dz: number, speed: number): void {
   const rider = traffic.driverOf(bike) && traffic.evict(bike);
   if (!rider) return;
   rider.accident = true;
+  // Sale despedido: no se baja por su pie.
+  rider.leaving = undefined;
   npcs.runOver(rider, harm, dx * speed * 0.7, dz * speed * 0.7);
 }
 
@@ -2408,7 +2423,7 @@ function updateCustody(dt: number): void {
   custodyDark = Math.min(1, Math.max(0, custody.t - 0.7) / 0.8);
   if (custodyDark < 1) return;
   const { to } = custody;
-  if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && custody.t < 7) return;
+  if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && custody.t < 7) return;
   const confiscated = confiscateIllegalWeapons(inventory, registry);
   // Lo confiscado se repone en su escondite.
   for (const [id, weapon] of pickedPickups) if (confiscated.some((w) => w.id === weapon)) pickedPickups.delete(id);
@@ -3668,7 +3683,7 @@ const busAtHand = (px: number, pz: number): Bus | null => (player.floor === 0 &&
 /** Subiendo o bajando de un coche. */
 interface Ride {
   car: Vehicle;
-  stage: 'walk' | 'break' | 'open' | 'haul' | 'in' | 'out' | 'shut' | 'gate' | 'gateShut';
+  stage: 'walk' | 'break' | 'open' | 'haul' | 'in' | 'out' | 'shut' | 'gate' | 'gateShut' | 'lift' | 'don' | 'doff';
   t: number;
   at: THREE.Vector3;
   /** Hacia dónde queda el coche desde la puerta. */
@@ -3713,6 +3728,7 @@ function cancelRide(): void {
   }
   if (!ride) return;
   ride.car.boarding = false;
+  if (ride.stage === 'don' && ride.car instanceof Bike) ride.car.spare = true;
   if (ride.stage !== 'walk') player.reset(ride.at.x, ride.at.z, ride.at.y);
   ride = null;
 }
@@ -3812,11 +3828,99 @@ function takeCar(car: Vehicle): void {
   if (!stolen) crowd.carHarmed(car, 'taken', presence);
 }
 
+const moving = (): boolean => (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
+
+/** Lo primero ante una moto: ponerla de pie y, si no va con prisa, el casco. */
+function readyBike(bike: Bike): 'lift' | 'don' | 'open' {
+  if (bike.fallen) return 'lift';
+  // El que dejó en el suelo, si lo tiene a mano.
+  if (!bike.spare && castoff && ride && castoff.position.distanceTo(ride.at) < 1.1) {
+    Object.assign(bike, { spare: true, tossed: castoff.position.clone() });
+    castoff.removeFromParent();
+    castoff = null;
+  }
+  return bike.spare && !player.helmeted && !traffic.driverOf(bike) && crime.wantedLevel < 1 ? 'don' : 'open';
+}
+
+/** La levanta por el manillar y el asiento, y se va arrimando con ella. */
+function liftBike(r: Ride, bike: Bike, dt: number): void {
+  const work = liftWork(r.t);
+  const side = bike.fallen;
+  bike.heave(work.up);
+  // De cara a la moto y mirando a su costado, el manillar cae a una mano o a la otra.
+  const front = side > 0 ? 'Right' : 'Left';
+  bike.liftGrip(false, handAt[front]);
+  bike.liftGrip(true, handAt[front === 'Left' ? 'Right' : 'Left']);
+  const [sin, cos] = [Math.sin(bike.heading), Math.cos(bike.heading)];
+  const across = (r.at.x - bike.x) * cos - (r.at.z - bike.z) * sin;
+  const along = (r.at.x - bike.x) * sin + (r.at.z - bike.z) * cos;
+  const x = across + (Math.sign(across) * Math.min(Math.abs(across), 0.66) - across) * work.up;
+  standAt.set(bike.x + x * cos + along * sin, r.at.y, bike.z - x * sin + along * cos);
+  player.liftBike(standAt, -Math.sign(across) * cos, Math.sign(across) * sin, work, handAt, dt);
+  if (r.t < LIFT_S) return;
+  r.at.copy(standAt);
+}
+
+/** Tras una caída o una carrera, al quedarse quieto se quita el casco y lo deja en el suelo. */
+let idleHelmet = 0;
+const CASTOFF_S = 1.6;
+let castoff: THREE.Object3D | null = null;
+/** `true` mientras tiene las manos ocupadas con él. */
+function shedHelmet(dt: number, still: boolean): boolean {
+  if (!player.helmeted && idleHelmet < CASTOFF_S) {
+    idleHelmet = 0;
+    return false;
+  }
+  const left = DON_S - (idleHelmet - CASTOFF_S);
+  if (!still) {
+    if (idleHelmet > CASTOFF_S) {
+      const { x, y, z } = player.position;
+      if (left <= CAP_S) dropHelmet();
+      player.reset(x, z, y, left <= CAP_S);
+    }
+    idleHelmet = 0;
+    return false;
+  }
+  idleHelmet += dt;
+  if (idleHelmet < CASTOFF_S) return false;
+  const [dx, dz] = [-Math.sin(player.heading), -Math.cos(player.heading)];
+  player.workHelmet(player.position, dx, dz, Math.max(0, left), player.helmetTone, floorHelmet, dt, true);
+  if (left > 0) return true;
+  dropHelmet();
+  player.reset(player.position.x, player.position.z, player.position.y);
+  idleHelmet = 0;
+  return false;
+}
+
+/** En el suelo, delante de los pies. */
+function floorHelmet(at: THREE.Vector3, turned: THREE.Quaternion): void {
+  turned.setFromAxisAngle(UPWARD, player.heading);
+  at.set(player.position.x - Math.sin(player.heading) * 0.5, player.position.y - 0.01, player.position.z - Math.cos(player.heading) * 0.5);
+}
+
+/** Lejos de su moto, el casco que se dejó por ahí vuelve a estar en ella. */
+function returnHelmets(): void {
+  if (player.helmeted) return;
+  for (const { car } of ownCars) {
+    if (!(car instanceof Bike) || car.spare || car.occupied || Math.hypot(car.x - player.position.x, car.z - player.position.z) < 60) continue;
+    car.spare = true;
+    castoff?.removeFromParent();
+    castoff = null;
+  }
+}
+
+function dropHelmet(): void {
+  castoff?.removeFromParent();
+  castoff = helmetFor(scene, player.helmetTone);
+  castoff.visible = true;
+  floorHelmet(castoff.position, castoff.quaternion);
+}
+
 function updateRide(dt: number): void {
   if (!ride) return;
   const { car, at, dx, dz, side } = ride;
   ride.t += dt;
-  if (ride.stage !== 'out' && ride.stage !== 'shut' && ride.stage !== 'gateShut') {
+  if (ride.stage !== 'out' && ride.stage !== 'shut' && ride.stage !== 'gateShut' && ride.stage !== 'doff') {
     traffic.detain(car);
     if (car instanceof Bus) car.held = 0.4;
     if (car.wrecked || car.fuse >= 0 || downFor >= 0) {
@@ -3827,13 +3931,12 @@ function updateRide(dt: number): void {
   if (ride.stage === 'walk') {
     // Va solo hasta la puerta; si se toca el movimiento, lo deja.
     const away = Math.hypot(at.x - player.position.x, at.z - player.position.z);
-    const moving = (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
     if (Math.abs(car.speed) < 0.1) {
       // El coche aún rodaba al ir a por él: la puerta ya no está donde estaba.
       const door = ride.then ? null : car.doorway(traffic.around(car));
       if (door && Math.hypot(door.x - at.x, door.z - at.z) > 0.25) Object.assign(ride, { ...rideFrom(car, door, 'walk'), t: ride.t, walker: ride.walker });
     }
-    if (moving || (ride.t > 5 && away > 0.9)) {
+    if (moving() || (ride.t > 5 && away > 0.9)) {
       cancelRide();
       return;
     }
@@ -3843,7 +3946,7 @@ function updateRide(dt: number): void {
         return;
       }
       ride.at.set(player.position.x, player.position.y, player.position.z);
-      ride.stage = ride.then ? 'gate' : side && lockedCar(car) ? 'break' : 'open';
+      ride.stage = ride.then ? 'gate' : side && lockedCar(car) ? 'break' : car instanceof Bike ? readyBike(car) : 'open';
       // Con la luna ya rota solo queda meter la mano.
       ride.t = ride.stage === 'break' && wearOf(car)?.paneless(side === 'right') ? REACH_IN_S : 0;
       return;
@@ -3853,6 +3956,40 @@ function updateRide(dt: number): void {
     const gz = next.z - player.position.z;
     const len = Math.hypot(gx, gz) || 1;
     player.update(dt, { x: gx / len, z: gz / len, run: away > 2.2, speedScale: away < 0.8 ? 0.7 : 1 }, northward, strollWorld);
+  } else if (ride.stage === 'lift' && car instanceof Bike) {
+    if (moving()) {
+      cancelRide();
+      return;
+    }
+    liftBike(ride, car, dt);
+    if (ride.t < LIFT_S) return;
+    car.raise();
+    Object.assign(ride, { stage: readyBike(car), t: 0 });
+  } else if (ride.stage === 'don' && car instanceof Bike) {
+    if (moving()) {
+      cancelRide();
+      return;
+    }
+    // El golpe sordo al encajar y el chasquido del cierre.
+    for (const [when, name, rate] of [[1.2, 'doorShut', 1.7], [1.5, 'empty', 1.3]] as const) if (ride.t >= when && ride.t - dt < when) sound.play(name, car, { gain: 0.14, rate });
+    car.spare = false;
+    // Si salió rodando al caerse la moto, se agacha a por él.
+    const [hx, hz] = car.tossed ? [car.tossed.x - at.x, car.tossed.z - at.z] : [dx, dz];
+    player.workHelmet(at, hx, hz, ride.t, car.tone, (spot, turned) => car.helmetRest(spot, turned), dt, car.tossed !== null);
+    if (ride.t < DON_S) return;
+    car.tossed = null;
+    Object.assign(ride, { stage: 'open', t: 0 });
+  } else if (ride.stage === 'doff' && car instanceof Bike) {
+    // Si echa a andar antes de sacárselo, se queda con él puesto.
+    const left = DON_S - ride.t;
+    const off = left <= CAP_S;
+    if (left > 0 && !moving() && downFor < 0 && !car.wrecked && !car.fallen) {
+      player.workHelmet(at, dx, dz, left, car.tone, (spot, turned) => car.helmetRest(spot, turned), dt);
+      return;
+    }
+    if (off) car.spare = true;
+    if (downFor < 0) player.reset(at.x, at.z, at.y, off);
+    ride = null;
   } else if (ride.stage === 'break') {
     breakIn(ride, dt);
     if (ride.t < BREAK_S) return;
@@ -3939,14 +4076,15 @@ function updateRide(dt: number): void {
       player.climb(car, at, -dx, -dz, p);
       return;
     }
-    player.reset(at.x, at.z, at.y);
+    player.reset(at.x, at.z, at.y, !car.model.bike);
     if (side && !car.model.bike && car.fuse < 0) Object.assign(ride, { stage: 'shut', t: 0 });
+    else if (car instanceof Bike && !car.spare && player.helmeted && car.fuse < 0 && crime.wantedLevel < 1) Object.assign(ride, { stage: 'doff', t: 0 });
     else ride = null;
   } else {
     // Se vuelve lo justo para empujar la puerta; si se echa a andar, se cierra sola.
-    const moving = (['forward', 'back', 'left', 'right', 'jump'] as const).some((action) => pressed(action));
-    if (ride.t < SHUT_PUSH_S && !moving) car.openDoor(side === 'right', 0.05);
-    if (ride.t >= SHUT_S || moving || downFor >= 0) {
+    const leaves = moving();
+    if (ride.t < SHUT_PUSH_S && !leaves) car.openDoor(side === 'right', 0.05);
+    if (ride.t >= SHUT_S || leaves || downFor >= 0) {
       if (downFor < 0) player.reset(at.x, at.z, at.y);
       ride = null;
       return;
@@ -4351,7 +4489,7 @@ function updateCab(dt: number): void {
     cabDark = Math.min(1, cab.t / 0.7);
     if (cabDark < 1) return;
     const { to } = cab;
-    if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 6)) && cab.t < 5) return;
+    if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && cab.t < 5) return;
     if (appear(to)) {
       pay(cab.fare, `Taxi a ${cab.name}`);
       cycle.hour = (cycle.hour + (cab.metres / 1000) * 0.06) % 24;
@@ -4725,7 +4863,7 @@ function updateJourney(dt: number): void {
   arrivalDark = Math.min(1, arrivalDark + dt / 0.3);
   if (arrivalDark < 1) return;
   journey.left -= dt;
-  if (!(world.prefetch(journey.x, journey.z, 13, 2) && world.outskirts(journey.x, journey.z, 6)) && journey.left > 0) return;
+  if (!(world.prefetch(journey.x, journey.z, 13, 2) && world.outskirts(journey.x, journey.z, 13)) && journey.left > 0) return;
   const { name } = journey;
   const at = appear(journey);
   journey = null;
@@ -4928,7 +5066,8 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
   }
   player.behead(view.close);
   // Con la espalda contra la pared, la cámara se le metería en la nuca.
-  player.root.visible = !ground || view.close || view.pinned !== null || view.boom > 0.45 || vehicle.occupied;
+  // Hecho un ovillo, desde sus ojos solo se vería él por dentro.
+  player.root.visible = !ground || (view.close && !player.tumbling) || view.pinned !== null || (!view.close && view.boom > 0.45) || vehicle.occupied;
 }
 const eyesFoot = new THREE.Vector3();
 const viewWorld = {
@@ -5002,7 +5141,7 @@ function step(dt: number, now: number): void {
       if (creative.climb(dt, (pressed('jump') ? 1 : 0) - (pressed('sink') ? 1 : 0), input.run, world.groundAt(x, z))) land();
     }
     if (creative.flying) player.update(dt, { ...input, speedScale: input.run ? FLY.fast / PLAYER.run : FLY.speed / PLAYER.walk }, is3d() ? view : iso.basis, skyWorld);
-    else player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
+    else if (!shedHelmet(dt, able && !player.tied && !aiming && !mouse.left && input.x === 0 && input.z === 0 && player.pace < 0.1 && player.jumpHeightNow === 0 && player.floor === 0 && crime.wantedLevel < 1)) player.update(dt, input, is3d() ? view : iso.basis, strollWorld);
     keepSafe(dt, input.x !== 0 || input.z !== 0);
     // Mantener pulsado el click izquierdo repite el ataque/disparo según la cadencia.
     if (mouse.left && !dialogOpen()) tryAttack(true);
@@ -5010,6 +5149,8 @@ function step(dt: number, now: number): void {
 
   updateReticle(aiming, aim);
 
+  for (const car of fleet) if (car instanceof Bike && car.fallen) car.skid(dt, traffic.around(car));
+  returnHelmets();
   for (const { car } of ownCars) if (!car.occupied) car.rest(dt);
   // Los aparcados también mueven sus puertas, sus intermitentes y sus ruedas pinchadas.
   for (const { car } of strangers) if (!car.occupied) car.rest(dt);
@@ -5027,6 +5168,10 @@ function step(dt: number, now: number): void {
     x: player.position.x, y: player.position.y, z: player.position.z, onFoot: onFoot && able && !creative.flying && player.floor === 0 && !world.contains(player.position.x, player.position.z),
     aiming: armed !== null && player.isAiming, dirX: armed?.dx ?? 0, dirZ: armed?.dz ?? 1,
   });
+  if (farTraffic) {
+    farTraffic.root.visible = trafficOn;
+    if (trafficOn) farTraffic.update(dt, player.position.x, player.position.z, trafficAt(cycle.hour, 10) / 10, cycle.night, (route) => traffic.adopt(route, cycle.hour));
+  }
   if (train) {
     const here = player.position;
     train.update(dt, here, creative.flying ? fleet : [...fleet, here]);
@@ -5048,7 +5193,9 @@ function step(dt: number, now: number): void {
 
   const px = player.position.x;
   const pz = player.position.z;
-  world.updateChunks(px, pz);
+  world.detail = is3d() && world.zone.urban ? FAR_RADIUS : 2;
+  distance.update(px, pz, world.updateChunks(px, pz), (x, z) => world.detailed(x, z));
+  distance.shine(cycle.night, (finish.height / 2) * activeCamera().projectionMatrix.elements[5]!);
   for (const at of world.fresh.splice(0)) paths.forget(...at);
   // Tumbado, se va montando el sitio donde se va a levantar.
   if (downFor >= 0) world.prefetch(SPAWN.x, SPAWN.z, 5);

@@ -206,7 +206,8 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
 
     for (let n = Math.max(1, from); n < flats.floors; n += 1) {
       const y = floorY(n);
-      if (flats.civic) quads.box(trim, 0, len, y - 0.1, y + 0.12, 0.16);
+      if (flats.coat) quads.box(mats.plasterTinted(n === 1 && flats.coat.low !== undefined ? flats.coat.low : flats.coat.band), 0, len, y - 0.34, y + 0.14, 0.06);
+      else if (flats.civic) quads.box(trim, 0, len, y - 0.1, y + 0.12, 0.16);
       else if (n % 2 === 0) quads.box(trim, 0, len, y - 0.06, y + 0.06, 0.05);
       for (let k = 0; k < bays; k += 1) {
         const c = (k + 0.5) * step;

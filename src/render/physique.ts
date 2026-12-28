@@ -351,6 +351,33 @@ export function helmetFor(head: THREE.Object3D, who: number): THREE.Object3D {
   return helmet;
 }
 
+const [CHEST, ABOVE] = [new THREE.Vector3(0, 1.2, -0.36), new THREE.Vector3(0, 0.34, -0.03)];
+const [seatAt, seatTurn, headAt, headTurn, nextAt, tipped] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3(), new THREE.Quaternion()];
+const TIP = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.5, 0, 0));
+/**
+ * Lleva el casco suelto por el aire, del asiento (`way` 0) a la cabeza (3), y dice dónde lo cogen las manos.
+ * `helmet` cuelga de `body`, que mira a −Z; `rest` da su sitio en la moto, en el mundo.
+ */
+export function carryHelmet(helmet: THREE.Object3D, body: THREE.Object3D, head: THREE.Object3D, way: number, rest: (at: THREE.Vector3, turned: THREE.Quaternion) => void, grips: { Left: THREE.Vector3; Right: THREE.Vector3 }): void {
+  body.updateWorldMatrix(true, true);
+  rest(seatAt, seatTurn);
+  body.worldToLocal(seatAt);
+  seatTurn.premultiply(body.getWorldQuaternion(tipped).invert());
+  headTurn.copy(tipped).multiply(head.getWorldQuaternion(helmet.quaternion));
+  const [a, b, c] = [Math.min(1, way), Math.max(0, Math.min(1, way - 1)), Math.max(0, way - 2)];
+  body.worldToLocal(head.localToWorld(headAt.copy(ABOVE).multiplyScalar(1 - c)));
+  // De la moto al pecho sube en arco, para no rozar el manillar.
+  helmet.position.lerpVectors(seatAt, CHEST, a).setY(seatAt.y + (CHEST.y - seatAt.y) * a + 0.1 * Math.sin(Math.PI * a));
+  helmet.position.lerp(headAt, b);
+  helmet.position.z -= 0.12 * Math.sin(Math.PI * b);
+  helmet.quaternion.slerpQuaternions(seatTurn, TIP, a).slerp(headTurn, b);
+  helmet.updateWorldMatrix(false, true);
+  for (const side of ['Left', 'Right'] as const) {
+    // La izquierda de la figura es −X.
+    helmet.localToWorld(grips[side].copy(nextAt.set((side === 'Left' ? -1 : 1) * DOME.r * DOME.x, DOME.up - 0.07, -0.02)));
+  }
+}
+
 /** Libera lo que una figura no comparte con las demás. */
 export function discard(body: THREE.Object3D): void {
   body.traverse((node) => {

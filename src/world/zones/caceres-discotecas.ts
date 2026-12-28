@@ -14,7 +14,7 @@ const BACK = Math.PI;
 
 const NIGHTS: Readonly<Record<string, Night>> = {
   'SALA NIZA': {
-    id: 'sala-niza', name: 'La pista de la Sala Niza', hint: 'Vinilos y bola de espejos en La Madrila. Abre a las 23:00.',
+    id: 'sala-niza', name: 'La pista de la Sala Niza', hint: 'Vinilos y bola de espejos en la calle Doctor Fleming. Abre a las 23:00.',
     cast: [
       { name: 'Rulo', title: 'pincha vinilos desde que eran novedad', look: { hair: 0x8f8a84, hairStyle: 'long', beardStyle: 'goatee', shirt: 0x5a2a7a, headphones: 0x1d1d20 }, at: [2.9, 0.6], turn: 0, does: ['groove', 'reach', 'groove'], busy: true, lines: ['¡Esta la bailó tu madre aquí mismo!', 'Sin ordenador. Si salta la aguja, es que os habéis pasado botando.'] },
       { name: 'Marta', title: 'la que se sabe todas las letras', female: true, look: { hair: 0x9a4a2a, hairStyle: 'long', shirt: 0xe04aa8, shortSleeves: true }, at: [2.1, 3.2], turn: 0.5, does: ['dance', 'jump'], beat: true, lines: ['¡Me la sé! ¡Esta me la sé!', 'Mañana no tengo voz. Mañana no tengo nada.'] },
@@ -22,7 +22,7 @@ const NIGHTS: Readonly<Record<string, Night>> = {
       { name: 'Irene', title: 'vino solo a acompañar', female: true, look: { hair: 0x1d1713, hairStyle: 'bob', jacket: 0x34495c }, at: [2.7, 4.6], turn: BACK, does: ['dance', 'groove', 'film'], beat: true, lines: ['Una y me voy. Eso dije hace tres horas.', 'Solo he venido a acompañar a Marta.'] },
       { name: 'Sergio', title: 'el que no suelta el vaso', look: { hair: 0x4a3626, hairStyle: 'curly', shirt: 0x2e6b7a }, at: [4.1, 4.9], turn: -2.4, does: ['drink', 'groove', 'drink'], lines: ['Es agua con gas. En serio. Conduzco yo.', 'Bailo mejor con algo en la mano. Me da equilibrio.'] },
       { name: 'Lola', title: 'espera a que pongan una lenta', female: true, look: { hair: 0xc8a05a, hairStyle: 'bun', shirt: 0x8c3f45 }, at: [0.62, 3.1], turn: EAST, seated: true, does: ['phone', 'watch', 'clap'], lines: ['Estos zapatos son para estar sentada.', 'Si ponen una lenta, me levanto. Si no, no.'] },
-      { name: 'Bruno', title: 'portero de la Sala Niza', look: { hair: 0x1d1713, hairStyle: 'bald', beardStyle: 'full', jacket: 0x1c1d20 }, at: [2.65, 10.45], turn: 0, does: ['guard', 'behind', 'guard'], lines: ['Buenas noches. Despacito, que hay escalón.', 'Dentro, sin empujar. Fuera, sin gritar. Que hay vecinos.'] },
+      { name: 'Bruno', title: 'portero de la Sala Niza', look: { hair: 0x1d1713, hairStyle: 'bald', beardStyle: 'full', jacket: 0x1c1d20 }, at: [2.65, 8.75], turn: 0, does: ['guard', 'behind', 'guard'], lines: ['Buenas noches. Despacito, que hay escalón.', 'Dentro, sin empujar. Fuera, sin gritar. Que hay vecinos.'] },
     ],
     chats: [
       [[1, '¡Rulo! ¡La de siempre!'], [0, 'La de siempre la he puesto dos veces.'], [1, '¡Pues tres!']],
@@ -65,7 +65,7 @@ const NIGHTS: Readonly<Record<string, Night>> = {
         id: 'pendiente', note: 'Irene busca algo por el suelo de la pista.', prompt: 'Ayudar a Irene', seconds: 36, who: 3,
         beats: [{ at: 0, who: 3, say: '¡Parad! ¡Que se me ha caído un pendiente!', loud: true, does: 'kneel' }, { at: 4, who: 4, say: '¿Cómo es?' }, { at: 7, who: 3, say: 'Pequeño y brillante.', does: 'kneel' }, { at: 10, who: 2, say: 'Irene, aquí brilla todo.', does: 'point' }],
         offer: (c) => ({ text: 'Era de mi abuela. Y con esta bola de espejos hay mil brillos en el suelo.', replies: [
-          { say: 'Lo busco por los bordes.', then: () => { c.task({ steps: [{ ...at7(c, [1.35, 5.4]), label: 'Mira en la esquina de la pista', hold: 1.4 }, { ...at7(c, [3, 7.4]), label: 'Mira cerca de la barra', hold: 1.4 }], seconds: 50, who: 3, done: (k) => { k.cheer(0.7); k.earn(15); return '¡Es este! ¡Mi abuela te invita desde donde esté!'; }, fail: bye('Déjalo. Ya aparecerá cuando barran.') }); return '¡Gracias! Yo miro por aquí.'; } },
+          { say: 'Lo busco por los bordes.', then: () => { c.task({ steps: [{ ...at7(c, [1.35, 5.4]), label: 'Mira en la esquina de la pista', hold: 1.4 }, { ...at7(c, [3, 6.6]), label: 'Mira cerca de la barra', hold: 1.4 }], seconds: 50, who: 3, done: (k) => { k.cheer(0.7); k.earn(15); return '¡Es este! ¡Mi abuela te invita desde donde esté!'; }, fail: bye('Déjalo. Ya aparecerá cuando barran.') }); return '¡Gracias! Yo miro por aquí.'; } },
           { say: 'Que apaguen la bola un momento.', then: () => { c.cheer(0.5); c.act(3, 'clap', 4); c.say(0, '¡Luz blanca, diez segundos! ¡Nadie se mire al espejo!', undefined, true); return '¡Ahí está! ¡Qué listo eres!'; } },
           { say: 'Pues ponte solo el otro.', then: () => { c.cheer(-0.2); return 'Ja. Ja. Aparta el pie.'; } },
         ] }),
@@ -154,7 +154,7 @@ const NIGHTS: Readonly<Record<string, Night>> = {
     },
   },
   'SALA PENUMBRA': {
-    id: 'penumbra', name: 'La madrugada de Penumbra', hint: 'La última en cerrar de La Madrila. Abre a medianoche.',
+    id: 'penumbra', name: 'La madrugada de Penumbra', hint: 'La última en cerrar, en la plaza de Albatros. Abre a medianoche.',
     cast: [
       { name: 'Ángela', title: 'pone la música sin mirar a nadie', female: true, look: { hair: 0x141216, hairStyle: 'long', jacket: 0x1a1a1e, glasses: 'sun', headphones: 0xc02a38 }, at: [5, 0.62], turn: 0, does: ['groove', 'reach', 'groove'], busy: true, lines: ['No acepto peticiones. Acepto silencio.', 'Esta dura once minutos. No tengáis prisa.'] },
       { name: 'Lucas', title: 'viste de negro hasta en agosto', look: { hair: 0x141216, hairStyle: 'long', shirt: 0x1c1b20 }, at: [4.2, 3.8], turn: 0.4, does: ['groove', 'sway'], beat: true, lines: ['No es tristeza. Es el estilo.', 'He sonreído dos veces esta noche. Estoy desatado.'] },
@@ -229,7 +229,7 @@ const NIGHTS: Readonly<Record<string, Night>> = {
 
 /** De metros del local a ejes del rincón, que tiene su centro en el de la sala. */
 const from = (w: number, d: number) => ([x, z]: readonly [number, number]): [number, number] => [x - w / 2, z - d / 2];
-const at7 = (c: { world(at: readonly [number, number]): { x: number; z: number } }, p: readonly [number, number]): { x: number; z: number } => c.world(from(7.2, 9.6)(p));
+const at7 = (c: { world(at: readonly [number, number]): { x: number; z: number } }, p: readonly [number, number]): { x: number; z: number } => c.world(from(7.2, 7.9)(p));
 const at12 = (c: { world(at: readonly [number, number]): { x: number; z: number } }, p: readonly [number, number]): { x: number; z: number } => c.world(from(12.5, 10.5)(p));
 
 /** Un rincón por discoteca, dentro de su local. */

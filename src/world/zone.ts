@@ -230,6 +230,9 @@ export interface CanopyDef {
   kind: 'andén' | 'gasolinera' | 'aparcamiento' | 'surtidores' | 'galeria';
   high: number;
   poly: readonly Vec2[];
+  /** Gasolinera de cenefa negra, con su nombre, y dónde está el poste de precios. */
+  name?: string;
+  totem?: Vec2;
 }
 
 /** Lámina de agua: piscina, fuente con surtidores o estanque. */
@@ -351,7 +354,7 @@ export interface FacultyDef {
   sign?: Vec2;
   wide?: number;
   /** Piezas propias de un edificio que no se parece a otro. */
-  landmark?: 'congresos' | 'peru' | 'cnp' | 'cnptorre' | 'jefatura' | 'cuello' | 'octogono' | 'cuartel';
+  landmark?: 'congresos' | 'peru' | 'cnp' | 'cnptorre' | 'jefatura' | 'cuello' | 'octogono' | 'cuartel' | 'sanjuan';
   /** Cuál de los cuerpos iguales es: el ala o la torre de la comisaría. */
   rank?: number;
   /** Entrada principal: va en el lado más cercano. */
@@ -365,6 +368,8 @@ export interface FacultyDef {
 export interface FlatsDef {
   faculty?: FacultyDef;
   floors: number;
+  /** Bloque pintado a franjas: el color de cada forjado y, si lo lleva, el de los bajos. */
+  coat?: { band: number; low?: number };
   /** Cota de la acera ante el portal. */
   base: number;
   /** Primera planta a la vista en cada lado; −1 si es medianera. */

@@ -33,7 +33,7 @@ export interface ViewTarget {
 }
 
 /** Más allá la calima ya lo ha borrado todo. */
-const FAR_M = 260;
+export const FAR_M = 900;
 /** Alto libre bajo el techo de una planta. */
 const HEADROOM_M = 2.45;
 const PITCH_MIN = -1.15;

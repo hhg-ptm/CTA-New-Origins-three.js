@@ -70,11 +70,22 @@ ortográfica) ya no existe.
   casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
 - Se puede subir a coches, bancos, sillas y muros, y andar por encima. El alto de la carrocería se mide en cada modelo y vale también
   para las balas (`src/game/carShape.ts`). Capturas en `docs/evidence/saltos-y-locales`.
+- Saltos según el obstáculo (`moveOf` en `src/core/leap.ts`): andando o corriendo contra algo se pasa al otro lado (brinco, paso de lado con la mano,
+  salto con las dos manos, deslizarse por el capó o trepar); parado delante, se sube encima. Al caer corriendo desde lo alto se rueda.
+- Motos: tirada en el suelo choca solo su silueta y se pasa por encima; se levanta, y el casco se coge, se pone y se deja en ella, también los
+  vecinos (`src/core/ride.ts`, `src/game/bike.ts`). Con la policía detrás no se lo pone. Capturas en `docs/evidence/motos-y-parkour`.
 - Los bancos y las sillas de las terrazas tienen respaldo (y el banco, reposabrazos) también para las colisiones. Encima de algo, cada pie busca
   su apoyo; a lo bajo se sube de un paso, con la rodilla doblada, y parado delante se apoya un pie. Capturas en `docs/evidence/apoyo-de-pies`.
 - Marca inventada Almena (escudo con una almena): el Jerte sustituye al utilitario de antes y el Monfragüe, nuevo, ocupa en la calle
   huecos de la berlina, el familiar y el todocamino. Salen de `tools/create_car.py` (`face: 'hatch'`). Capturas en `docs/evidence/coches-almena`.
-- A ras de suelo se ve hasta 260 m, y la calima borra lo de lejos: desde la Montaña no se ve la ciudad.
+- A ras de suelo se ve hasta 820 m. La calima deja limpia la calle, empieza a notarse a unos 200 m y cierra el fondo; sigue siendo más espesa al
+  amanecer y con lluvia (`src/render/mist.ts`).
+- **Iglesia de San Juan, por cuerpos** (`src/world/zones/caceres-sanjuan.ts` y `src/world/sanjuan.ts`): nave con contrafuertes, cuerpo del reloj,
+  capilla, torre de campanas, ábside con rosetón y sacristía. **Estimado:** los altos. La lámina de la portada y el interior no están.
+- **Gasolinera de la avenida de la Universidad**, donde el Catastro daba una nave: marquesina negra, tienda y poste de precios (nombre inventado,
+  «Repsal»). Va, con las fincas corregidas de la plaza de Albatros, en `tools/rehechos.mjs`.
+- **La Madrila:** la plaza de Albatros es de solería, con La Luciérnaga y Sala Penumbra en sus soportales; la Sala Niza y los bares de copas, en
+  Doctor Fleming, Niza y Bruselas. Los bloques llevan las franjas de sus forjados (`src/world/zones/caceres-madrila.ts`). **Inventado:** los nombres.
 - Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
   jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y
   de El Perú, vestidos en `src/world/landmarks.ts`). `src/core/ride.ts` lleva las fases de subir, bajar y echar a alguien del coche.
@@ -316,6 +327,13 @@ ortográfica) ya no existe.
 
 ### Rendimiento
 
+- **Vista larga (28 de diciembre).** Con detalle van 7 × 7 trozos a ras de suelo (5 × 5 desde arriba). Más allá, la ciudad son manzanas de 128 m
+  fundidas en dos o tres piezas (`src/world/backdrop.ts`), y árboles, farolas (`src/world/distance.ts`), coches aparcados
+  (`src/game/parkedCars.ts`) y tráfico (`src/game/farCars.ts`) se dibujan en una o dos llamadas por clase. La
+  ciudad del fondo se monta antes que el detalle de media distancia. Medido a 1920 × 1080 en el navegador de la app (tope de 60 FPS), unos 30 s a
+  16 m/s y en rutas al azar, contra la versión anterior: mediana de 16,7 ms en las dos. Fotogramas de más de 33 ms: de día, del 9 al 11 %
+  (antes 13 %); de noche, del 31 al 37 % (antes 23 %, con parones de hasta 2 s). **Pendiente:** aligerar la noche. Circulan unos 25 coches de día
+  (antes, de 1 a 8) y 7 de noche (antes, de 0 a 2). A 22 m/s no faltaba ninguna manzana del fondo a menos de 600 m.
 - **Última medida (24 de diciembre), 1920 × 1080, 36 s a 16 m/s.** De día: 13,3 ms de mediana, 99 % por debajo de 19,6 y ningún fotograma de más de
   50 ms. De noche: 13,3 de mediana, 99 % por debajo de 19,4 y el peor de 32 ms (antes, 104 ms y tres de más de 50).
 - El fondo lejano y los edificios enormes solo se recorren si entran en cámara (`World.cull`), y el fondo se monta por trozos: de 2,9 s a 0,06 s.
@@ -327,8 +345,8 @@ ortográfica) ya no existe.
   más lejanos se sueltan (`World.forget`), así que la memoria no crece al recorrer la ciudad.
 - Los peatones piden camino y se calcula entre fotogramas (`PathGrid.ask` y `work`, con `lazy`). Antes una sola búsqueda
   podía parar el juego 190 ms. En las pruebas `lazy` está apagado.
-- **Lejos del jugador no hay nadie.** Los vecinos y trabajadores a más de 78 m se borran o se mudan cerca (`Crowd.clearFar`); el tráfico
-  y los coches aparcados se retiran a 115 m, los autobuses a 120 y las patrullas a 130. El coche propio se queda donde se dejó, sin
+- **Lejos del jugador no hay nadie de verdad.** Los vecinos y trabajadores a más de 78 m se borran o se mudan cerca (`Crowd.clearFar`); el tráfico
+  se retira a 172 m y los coches con dueño, igual, los autobuses a 120 y las patrullas a 130. El coche propio se queda donde se dejó, sin
   dibujarse a más de 135 m. Si alguien vuelve a salir, recuerda lo que vivió.
 - Three.js rehacía cada fotograma las matrices de los 14 000 objetos de la escena: 4 de los 6 ms de dibujo. La ciudad y las farolas ya
   no se recorren (`settled`) y los coches retirados tampoco (`restful`), en `src/render/idle.ts`. Quien mueva algo dentro de la ciudad
@@ -465,7 +483,9 @@ ortográfica) ya no existe.
 
 ### Tráfico
 
-- Cuatro coches circulan solos (`src/game/traffic.ts`), con menos por la noche. Las calles son una
+- En Cáceres circulan hasta 24 coches a menos de 172 m (antes, 9 a menos de 115), más los que tienen dueño, y otros 70 por las calles del fondo, sin
+  física: al acercarse, el que cabe pasa a ser de verdad por el mismo carril (`Traffic.adopt`). En la zona inventada son cuatro. De noche, menos
+  (`src/game/traffic.ts`). Las calles son una
   red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
   tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
 - Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.

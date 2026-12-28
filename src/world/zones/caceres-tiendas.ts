@@ -28,6 +28,8 @@ export interface ShopEntry extends ShopFit {
   near: { x: number; z: number };
   /** Metros hasta los que se puede alejar. */
   within?: number;
+  /** Da a una calzada de paso sin acera, como los locales de la plaza de Albatros. */
+  lane?: boolean;
 }
 
 const WALNUT = 0x4a3020;
@@ -245,13 +247,13 @@ export const TIENDAS: readonly ShopEntry[] = [
 
   // --------------------------------------------- el oeste, de todos los ramos
   {
-    name: 'SALA NIZA', kind: 'bar', w: 7.2, d: 9.6, near: { x: -270, z: -225 },
+    name: 'SALA NIZA', kind: 'bar', w: 7.2, d: 7.9, near: { x: -238, z: -271 }, within: 45, lane: true,
     greet: 'Copa a seis, y con esa cara, a cinco.',
-    door: 0.9, counter: { wall: 'e', at: 5.9, off: 1.5, w: 3.4 },
-    walls: { e: [4.1, 'botellero:3.2', 'cartel'] },
+    door: 0.9, counter: { wall: 'e', at: 5.5, off: 1.5, w: 3 },
+    walls: { e: [4, 'botellero:2.8', 'cartel'] },
     floor: [
-      ['cabina', 2.9, 1.35, 's'], ['altavoz', 0.75, 0.6, 's'], ['altavoz', 5.15, 0.6, 's'], ['sofá', 0.55, 3.1, 'e'], ['sofá', 0.55, 5.1, 'e'], ['barril', 0.55, 6.9, 'e'],
-      ['taburete', 5.05, 4.6, 'e'], ['taburete', 5.05, 5.2, 'e'], ['taburete', 5.05, 6.7, 'e'], ['taburete', 5.05, 7.3, 'e'],
+      ['cabina', 2.9, 1.35, 's'], ['altavoz', 0.75, 0.6, 's'], ['altavoz', 5.15, 0.6, 's'], ['sofá', 0.55, 3.1, 'e'], ['sofá', 0.55, 5.1, 'e'],
+      ['taburete', 5.05, 4.4, 'e'], ['taburete', 5.05, 5, 'e'], ['taburete', 5.05, 6, 'e'], ['taburete', 5.05, 6.6, 'e'],
     ],
     club: { hours: [23, 29.5], floor: { x: 2.9, z: 4.1, w: 3.2, d: 3.2 }, lights: [0xff4fb0, 0x7a4dff, 0x38c8ff], ball: true },
     table: { top: 0x1c1a24, chair: 0x5a2a7a, food: 'pint' },
@@ -698,7 +700,7 @@ export const TIENDAS: readonly ShopEntry[] = [
   },
   // ------------------------------------------------- las discotecas de La Madrila
   {
-    name: 'LA LUCIÉRNAGA', kind: 'bar', w: 12.5, d: 10.5, near: { x: -215, z: -321 }, within: 70,
+    name: 'LA LUCIÉRNAGA', kind: 'bar', w: 12.5, d: 10.5, near: { x: -119, z: -339 }, within: 30,
     greet: 'Grita, que si no, no te oigo. ¿Qué te pongo?',
     door: 5.6, counter: { wall: 'n', at: 3.6, off: 1.6, w: 5 },
     walls: { n: [0.9, 'botellero:4.6'] },
@@ -714,7 +716,7 @@ export const TIENDAS: readonly ShopEntry[] = [
     front: { joinery: 0x141a14, glass: 'plate', sill: 0.9, clad: { kind: 'timber', color: 0x1d261d }, sign: { form: 'frame', board: 0x10160f, trim: 0xb8e03a, ink: '#dcff5a', font: 'hand' }, extras: ['planters'] },
   },
   {
-    name: 'SALA PENUMBRA', kind: 'bar', w: 9.5, d: 12, near: { x: -357, z: -185 }, within: 70,
+    name: 'SALA PENUMBRA', kind: 'bar', w: 9.5, d: 12, near: { x: -138, z: -303 }, within: 19, lane: true,
     greet: 'Aquí se viene a no verse. ¿Con hielo?',
     door: 7.3, counter: { wall: 'w', at: 6.6, off: 1.6, w: 5.2 },
     walls: { w: [4.1, 'botellero:4.6'] },

@@ -259,6 +259,48 @@ export function haulPose(part: number, side: 1 | -1 = 1): Pose {
   return out;
 }
 
+/** Segundos en ponerse el casco, y cuándo la cabeza entra en él: desde ahí esconde el pelo. */
+export const DON_S = 1.75;
+export const CAP_S = 1.12;
+const TAKE_S = 0.34;
+export interface HelmetWork {
+  pose: Pose;
+  /** Dónde va el casco: del asiento (0) a delante del pecho (1), de ahí a encima de la cabeza (2) y encajado (3). */
+  way: number;
+  /** Lo que llevan las manos al casco y lo que la derecha busca el cierre de la barbilla. */
+  grip: number;
+  strap: number;
+}
+/** Lo coge del asiento con las dos manos, lo sube, se lo encaja agachando la cabeza y abrocha la correa. Al revés, se lo quita. */
+export function helmetWork(t: number): HelmetWork {
+  const stoop = bump(t, 0, TAKE_S, 0.72);
+  const raise = bump(t, 0.6, 0.98, 1.36);
+  const pull = bump(t, 0.98, 1.2, 1.42);
+  const strap = bump(t, 1.34, 1.5, DON_S);
+  const pose: Pose = {
+    TorsoPivot: [-0.46 * stoop + 0.08 * raise, 0, 0],
+    HeadPivot: [-0.3 * stoop + 0.12 * raise - 0.34 * pull + 0.22 * strap, 0.12 * strap, 0],
+  };
+  for (const name of ['Left', 'Right'] as const) {
+    const s = name === 'Left' ? 1 : -1;
+    pose[`Leg${name}`] = [(s > 0 ? 0.22 : -0.1) * stoop, 0, 0.03 * s];
+    pose[`Knee${name}`] = [(s > 0 ? -0.3 : -0.16) * stoop, 0, 0];
+    pose[`Foot${name}`] = [(s > 0 ? 0.08 : 0.26) * stoop, 0, 0];
+  }
+  return { pose, way: smooth(t, TAKE_S, 0.68) + smooth(t, 0.62, 0.98) + smooth(t, 0.98, 1.24), grip: smooth(t, 0.02, TAKE_S - 0.04) * (1 - smooth(t, 1.28, 1.44)), strap };
+}
+
+/** Segundos en poner de pie una moto tirada. */
+export const LIFT_S = 1.5;
+/** En cuclillas agarra el manillar y el asiento, y la levanta empujando con las piernas. `squat` va de 0 a 1 y `up` es lo levantada que está. */
+export function liftWork(t: number): { pose: Pose; squat: number; up: number; grip: number } {
+  const up = smooth(t, 0.5, 1.28);
+  return {
+    pose: { TorsoPivot: [-0.95 * bump(t, 0, 0.42, 1.15) - 0.16 * bump(t, 0.9, 1.2, LIFT_S), 0, 0], HeadPivot: [0.5 * bump(t, 0, 0.42, 1.1), 0, 0] },
+    squat: smooth(t, 0, 0.42) * (1 - smooth(t, 0.55, 1.05)), up, grip: smooth(t, 0.1, 0.42) * (1 - smooth(t, 1.3, LIFT_S)),
+  };
+}
+
 interface Rider {
   torso: number;
   head: number;

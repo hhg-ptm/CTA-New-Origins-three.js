@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { segmentHitsPrism, segmentPolygon, type Vec2 } from '../core/geom';
 import { mergeStatic } from '../render/merge';
+import { reliefLetters } from '../render/lettering';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Quads } from './quads';
 import type { Ground } from './slope';
@@ -98,6 +99,8 @@ export class Canopy {
   readonly root = new THREE.Group();
   readonly solids: Solid[] = [];
   private readonly upper = new THREE.Group();
+  /** Letras de la cenefa. */
+  private readonly names = new THREE.Group();
   private readonly top: number;
 
   constructor(mats: Materials, private readonly def: CanopyDef, readonly id: number, ground: Ground) {
@@ -113,9 +116,10 @@ export class Canopy {
     const y = Math.max(...poly.map((p) => ground(p.x, p.z)));
     this.top = y + high + 0.5;
     const station = kind !== 'gasolinera';
+    const branded = def.name !== undefined;
     const covered = kind === 'galeria';
     const shade = covered;
-    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(covered ? 0x7d4038 : station && !shade ? 0x46525f : 0xe8e4da, covered ? 0.9 : 0.7, covered ? 0 : 0.1));
+    const roof = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))), { depth: station ? 0.28 : 0.75, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, y + high, 0), mats.solid(covered ? 0x7d4038 : branded ? 0x1b2338 : station && !shade ? 0x46525f : 0xe8e4da, covered ? 0.9 : 0.7, covered ? 0 : 0.1));
     roof.castShadow = true;
     roof.receiveShadow = true;
     this.upper.add(roof);
@@ -158,8 +162,10 @@ export class Canopy {
       for (let k = 1; k < count && !shade; k += 2) block(low, mats.solid(0x7b5a3c, 0.8), (len * k) / count - 0.9, (len * k) / count + 0.9, y + 0.38, y + 0.46, 0.25, -0.25);
     } else {
       // Franja de color al borde y surtidores entre los postes.
-      const band = mats.solid(0x2f7d6b, 0.6);
-      for (const side of [-1, 1]) block(quads, band, 0.05, len - 0.05, y + high + 0.18, y + high + 0.56, side > 0 ? wide / 2 + 0.03 : -wide / 2 + 0.01, side > 0 ? wide / 2 - 0.01 : -wide / 2 - 0.03);
+      const band = mats.solid(branded ? 0xe07a1e : 0x2f7d6b, 0.6);
+      // La de cenefa oscura solo lleva el color en una esquina, junto al nombre.
+      if (branded) this.brand(mats, quads, low, { m, ux, uz, len, wide, y, high }, ground);
+      else for (const side of [-1, 1]) block(quads, band, 0.05, len - 0.05, y + high + 0.18, y + high + 0.56, side > 0 ? wide / 2 + 0.03 : -wide / 2 + 0.01, side > 0 ? wide / 2 - 0.01 : -wide / 2 - 0.03);
       for (const s of [len * 0.25 + 3, len * 0.75 - 3]) {
         block(low, mats.solid(0xb9b6ae, 0.9), s - 1.3, s + 1.3, y - 0.1, y + 0.16, 0.6, -0.6);
         for (const t of [-0.65, 0.65]) {
@@ -178,6 +184,40 @@ export class Canopy {
       mergeStatic(g, mats.paintwork);
       this.root.add(g);
     }
+    // Después de fundir: las letras traen su propia lámina.
+    if (this.names.children.length > 0) this.upper.add(this.names);
+  }
+
+  /** El nombre en la cenefa, las placas solares de la cubierta y el poste de precios. */
+  private brand(mats: Materials, upper: Quads, low: Quads, at: { m: Vec2; ux: number; uz: number; len: number; wide: number; y: number; high: number }, ground: Ground): void {
+    const { m, ux, uz, len, wide, y, high } = at;
+    const [orange, navy, panel] = [mats.solid(0xe07a1e, 0.6), mats.solid(0x1b2338, 0.6), mats.solid(0x141c2e, 0.25, 0.4)];
+    const letters = (text: string, x: number, h: number, z: number, turn: number, w: number, tall: number, parent: THREE.Object3D): void => {
+      const sign = reliefLetters({ text, ink: '#ffffff' }, w, tall);
+      if (!sign) return;
+      sign.position.set(x, h, z);
+      sign.rotation.y = turn;
+      parent.add(sign);
+    };
+    for (const side of [-1, 1]) {
+      const out = side * (wide / 2);
+      block(upper, orange, 0.05, len * 0.22, y + high + 0.04, y + high + 0.71, Math.max(out, out + side * 0.03), Math.min(out, out + side * 0.03));
+      const [s, t] = [len * 0.6, out + side * 0.05];
+      letters(this.def.name!, m.x + ux * s - uz * t, y + high + 0.38, m.z + uz * s + ux * t, Math.atan2(-uz * side, ux * side), 7.6, 0.06, this.names);
+    }
+    for (let s = 1.2; s < len - 2; s += 1.9) for (const t of [-wide / 4, wide / 4]) block(upper, panel, s, s + 1.7, y + high + 0.78, y + high + 0.84, t + wide / 5, t - wide / 5);
+    const { totem } = this.def;
+    if (!totem) return;
+    const foot = ground(totem.x, totem.z);
+    const along = (totem.x - m.x) * ux + (totem.z - m.z) * uz;
+    const off = (totem.x - m.x) * -uz + (totem.z - m.z) * ux;
+    block(low, navy, along - 0.22, along + 0.22, foot - 0.4, foot + 6.6, off + 0.95, off - 0.95);
+    block(low, orange, along - 0.24, along + 0.24, foot + 5.1, foot + 6.62, off + 0.97, off - 0.97);
+    for (const side of [-1, 1]) for (const [i, price] of ['1,489', '1,429', '0,959'].entries()) {
+      const [s, t] = [along + side * 0.26, off];
+      letters(price, m.x + ux * s - uz * t, foot + 4.3 - i * 0.85, m.z + uz * s + ux * t, Math.atan2(ux * side, uz * side), 5.8, 0.04, this.root);
+    }
+    this.solids.push({ poly: segmentPolygon({ x: totem.x + uz * 0.95, z: totem.z - ux * 0.95 }, { x: totem.x - uz * 0.95, z: totem.z + ux * 0.95 }, 0.5), top: foot + 6.6 });
   }
 
   /** Sombra de aparcamiento: chapa ondulada en cuesta sobre una fila de postes con las tornapuntas en arco. */

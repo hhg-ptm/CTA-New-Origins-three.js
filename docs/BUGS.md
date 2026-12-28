@@ -7,6 +7,27 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Tres sitios irreconocibles, niebla y tráfico, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| La iglesia de San Juan era un bloque con el campanario en la punta contraria | Levantada por cuerpos, con su torre en su sitio | jugando |
+| En la avenida de la Universidad había una nave en vez de una gasolinera | Marquesina, tienda y poste de precios | jugando |
+| En La Madrila las discotecas y los bares estaban en otras calles, y la plaza de Albatros era un jardín | Locales por dirección y plaza de solería | jugando |
+| La niebla lo borraba todo a cien metros y la ciudad se acababa enseguida | Se ve hasta 820 m, con la ciudad lejana en pocas piezas | jugando |
+| Muy poco tráfico, y tras viajar por el mapa tardaba en aparecer | Más coches, sorteados entre las calles de alrededor, y tráfico al fondo | jugando |
+
+## Motos y saltos, 28 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Una moto tirada cerraba el paso: chocaba como un círculo del largo de la moto | Choca su silueta, de pie o tumbada, y por encima se pasa andando | prueba y jugando |
+| El casco aparecía puesto | Se coge del asiento o del suelo, se pone y se abrocha; al bajar se deja en la moto | jugando |
+| El casco de un vecino que se bajaba no quedaba en su moto | Se devuelve aunque la bajada acabe antes que el gesto | jugando |
+| Todo se saltaba con la misma zancada | Un movimiento por tipo de obstáculo, con las manos en el borde | prueba y jugando |
+| Se trepaba por el tronco de los árboles | Hace falta canto para las dos manos | prueba |
+| En primera persona, al rodar se veía el cuerpo por dentro | El cuerpo no se dibuja mientras rueda | código |
+
 ## Puertas, robo y vista al volante, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |

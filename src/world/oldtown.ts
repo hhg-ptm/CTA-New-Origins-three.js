@@ -6,6 +6,7 @@ import { pointInPolygon, rectPolygon, type Vec2 } from '../core/geom';
 import type { Materials } from '../render/materials';
 import { edgeFrame, sells } from './flats';
 import { climber, ivySheet } from './garden';
+import { dressSanJuan } from './sanjuan';
 import { Quads } from './quads';
 import { arcadeBoard, dressLocal, hang, insideOf, lookFor, overLocal, shine, spansOf } from './locals';
 import { tradeAt } from './trades';
@@ -540,6 +541,7 @@ export function arcadeGaps(poly: readonly Vec2[], flats: FlatsDef, edge: number)
 
 /** Fachadas de una pieza del casco viejo. Devuelve los pilares del soportal, si lo tiene. */
 export function dressOld(body: THREE.Object3D, mats: Materials, def: BlockDef, flats: FlatsDef, style: OldStyle, street: Ground, open: ReadonlySet<LocalDef> = new Set()): { poly: Vec2[]; top: number }[] {
+  if (flats.faculty?.landmark === 'sanjuan') return dressSanJuan(body, mats, def, flats.faculty.rank ?? 0, street);
   const rnd = mulberry32(def.id * 131 + 7);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
   const quads = new Quads();
