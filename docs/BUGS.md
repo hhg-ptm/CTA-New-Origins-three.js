@@ -373,6 +373,14 @@ Los coches invisibles no se llegaron a repetir antes del arreglo: las dos causas
 | Trozos con fachadas completas, a ras de suelo | 7 × 7 | 13 × 13 |
 | Árboles de bola a partir de unos 110 m | sí | a partir de unos 200 m |
 
+## Coches y tiendas, 29 de diciembre
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| En ropa y peluquería, un murete podía tapar al personaje | la cámara se quedaba donde estuviera | busca un ángulo despejado |
+| Al elegir un coche cuyo modelo aún no había llegado, no se veía nada | hasta volver a elegirlo | se pide al momento y aparece solo |
+| Coche muy bajo en primera persona: la vista quedaba dentro del techo | solo en el Vendaval, nuevo | los ojos bajan (`brow` en `carModels.ts`) |
+
 ## Abiertos
 
 | Fallo o límite | Importancia |

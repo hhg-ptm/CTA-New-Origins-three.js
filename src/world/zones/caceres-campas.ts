@@ -90,8 +90,8 @@ export function premisesOf(places: readonly Placed[], parking: readonly Bay[]): 
     dealers: [
       {
         spots: [bay(silva, -10.6, -4.6, 0.45), bay(silva, -5.6, -4.6, 0.45), bay(silva, 5.6, -4.6, -0.45), bay(silva, 10.6, -4.6, -0.45)],
-        stock: ['lujo', 'superdeportivo', 'turbo', 'todoterreno-lujo'],
-        order: ['deportivo', 'deportivo-gt', 'americano', 'berlina-gt', 'todoterreno-blindado', 'todocamino', 'berlina', 'compacto', 'familiar', 'todoterreno', 'camioneta', 'gran-turismo', 'nami', 'yama', 'centella'],
+        stock: ['bastion', 'novanta', 'vendaval', 'pimienta'],
+        order: ['superdeportivo', 'lujo', 'todoterreno-lujo', 'halcon', 'turbo', 'albor-coupe', 'albor-gran', 'albor-cabrio', 'umbra', 'deportivo', 'deportivo-gt', 'americano', 'berlina-gt', 'todoterreno-blindado', 'todocamino', 'berlina', 'compacto', 'familiar', 'todoterreno', 'camioneta', 'gran-turismo', 'nami', 'yama', 'centella'],
         desk: { ...at(silva, 0, -8.2), angle: silva.angle }, clerk: 170, deliveries: outside(silva), flags: [],
         style: { name: silva.name, greet: 'Aquí no vendemos coches: los presentamos.', pale: 0xeceae4, trim: 0xb98f3f },
       },

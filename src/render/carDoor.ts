@@ -6,7 +6,7 @@ varying vec3 vDoorAt;
 uniform vec2 uDoors;
 uniform float uDoorPart;
 uniform vec4 uDoorShape;
-uniform vec3 uDoorEdge;
+uniform vec4 uDoorEdge;
 uniform vec3 uBack;
 uniform vec2 uBackDoors;
 bool inBack(vec3 p) {
@@ -16,7 +16,7 @@ bool inBack(vec3 p) {
 bool inDoor(vec3 p) {
   float ax = abs(p.x);
   float y = p.y - uDoorShape.x;
-  if (y < 0.3 || y > uBack.z || p.z < -0.3) return false;
+  if (y < 0.3 || y > uBack.z || p.z < uDoorEdge.w) return false;
   float belt = uDoorEdge.x;
   float front = uDoorEdge.y;
   if (belt > 0.91) front = mix(front - 0.1, front, clamp((y - 0.31) / 0.31, 0.0, 1.0));
@@ -51,8 +51,9 @@ const BACK_HANDLE = { x: 0.06, y: 0.8 };
 const STIFF = 34;
 const DAMP = 6.6;
 const SLAM = 13;
-/** Cintura, canto de delante y distancia del parabrisas a la luna de la puerta de un turismo. */
+/** Cintura, canto de delante, distancia del parabrisas a la luna y canto de atrás de la puerta de un turismo. */
 const CAR_EDGE = [0.905, 0.8, 0.22] as const;
+const CAR_REAR = -0.3;
 /** Los portones de una furgoneta se abren de par en par. */
 const BACK_SWING = 1.95;
 const BACK_X = 0.575;
@@ -99,7 +100,10 @@ export class CarDoors {
   private readonly hold: { value: THREE.Vector3 };
   private readonly open = { value: new THREE.Vector2() };
   private readonly shape: { value: THREE.Vector4 };
-  private readonly edge: { value: THREE.Vector3 };
+  private readonly edge: { value: THREE.Vector4 };
+  /** Bisagra y tirador de este modelo: en uno ancho van más afuera. */
+  private readonly hinge: number;
+  private readonly handle: { x: number; below: number; z: number };
   private readonly base = new WeakMap<THREE.Material, { compile: Compile; key: string }>();
   private readonly leaves: [THREE.Group | null, THREE.Group | null] = [null, null];
 
@@ -107,7 +111,9 @@ export class CarDoors {
     const [foot, head] = model.windscreen;
     this.shape = { value: new THREE.Vector4(model.lift, model.cabin.top - model.lift, foot, head) };
     this.hold = { value: new THREE.Vector3(model.hold?.rear ?? 0, model.hold?.back ?? 0, model.doorTop ?? model.cabin.top - model.lift - 0.07) };
-    this.edge = { value: new THREE.Vector3(...(model.doorEdge ?? CAR_EDGE)) };
+    this.edge = { value: new THREE.Vector4(...(model.doorEdge ?? CAR_EDGE), model.doorRear ?? CAR_REAR) };
+    this.handle = model.doorPull ? { ...HANDLE, x: model.doorPull[0], z: model.doorPull[1] } : HANDLE;
+    this.hinge = HINGE.x + this.handle.x - HANDLE.x;
     body.userData.doors = this;
   }
 
@@ -152,10 +158,10 @@ export class CarDoors {
   /** Dónde está ahora el tirador de una puerta, o su asa de dentro, en el mundo. */
   grip(right: boolean, inner: boolean, out: THREE.Vector3): THREE.Vector3 {
     const s = right ? -1 : 1;
-    const { x, below, z } = inner ? PULL : HANDLE;
+    const { x, below, z } = inner ? PULL : this.handle;
     const hinge = this.edge.value.y - HINGE.back;
-    out.set(s * (x - HINGE.x), this.shape.value.x + this.edge.value.x - below, z - hinge).applyAxisAngle(UP, -s * SWING * this.level[right ? 1 : 0]);
-    return this.body.localToWorld(out.add(CORNER.set(s * HINGE.x, 0, hinge)));
+    out.set(s * (x - this.hinge), this.shape.value.x + this.edge.value.x - below, z - hinge).applyAxisAngle(UP, -s * SWING * this.level[right ? 1 : 0]);
+    return this.body.localToWorld(out.add(CORNER.set(s * this.hinge, 0, hinge)));
   }
 
   /** La manilla de cada portón, en el mundo. */
@@ -197,7 +203,7 @@ export class CarDoors {
       this.left[i] = Math.max(0, this.left[i] - dt);
       [this.level[i], this.pace[i]] = swung(this.level[i], this.pace[i], this.left[i] > 0, dt);
       const level = this.level[i];
-      if (level > 0 && !this.leaves[i]) this.leaves[i] = this.build(i === 0 ? 1 : -1, i === 0 ? HINGE.x : -HINGE.x, this.edge.value.y - HINGE.back);
+      if (level > 0 && !this.leaves[i]) this.leaves[i] = this.build(i === 0 ? 1 : -1, i === 0 ? this.hinge : -this.hinge, this.edge.value.y - HINGE.back);
       const leaf = this.leaves[i];
       if (!leaf) continue;
       leaf.rotation.y = (i === 0 ? -1 : 1) * SWING * level;

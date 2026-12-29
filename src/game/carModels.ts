@@ -1,8 +1,10 @@
-/** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py o tools/create_bike.py. */
+/** Modelos de coche y de moto: cada uno es un `.glb` de tools/create_car.py, tools/create_premium.py o tools/create_bike.py. */
 export type BikeKind = 'scooter' | 'naked' | 'racer' | 'trail' | 'cruiser' | 'retro' | 'cafe' | 'tourer';
+/** Los de tools/create_premium.py: llevan pinzas de freno y salidas de escape sueltas. */
+export type PremiumKind = 'umbra' | 'albor-gran' | 'albor-cabrio' | 'albor-coupe' | 'pimienta' | 'novanta' | 'vendaval' | 'bastion' | 'halcon';
 export type CarKind = 'compact-car' | 'sedan' | 'van' | 'offroad' | 'patrol' | 'nacional' | 'zeta' | 'furgon' | 'bus' | 'estate' | 'coupe' | 'pickup' | 'suv' | 'micro' | 'classic' | 'taxi'
   | 'limousine' | 'hypercar' | 'grandtour' | 'turbo' | 'muscle' | 'bubble' | 'sixties' | 'british' | 'hatch' | 'hurdes' | 'coria' | 'plasencia' | 'arroyo' | 'tajo' | 'ambulancia'
-  | 'sora' | 'nami' | 'tora' | 'yama' | 'encina' | 'romera' | 'centella' | BikeKind;
+  | 'sora' | 'nami' | 'tora' | 'yama' | 'encina' | 'romera' | 'centella' | PremiumKind | BikeKind;
 
 export interface CarModel {
   name: string;
@@ -21,6 +23,20 @@ export interface CarModel {
   doorTop?: number;
   /** Puerta de las furgonetas: cintura, canto de delante y del parabrisas a la luna (`belt`, juntas y `quarter`). */
   doorEdge?: readonly [belt: number, front: number, quarter: number];
+  /** Canto de atrás de la puerta, si no es el de una de cuatro puertas. */
+  doorRear?: number;
+  /** Dónde va el tirador de fuera (media anchura y z), si la carrocería es más ancha o la puerta más larga. */
+  doorPull?: readonly [x: number, z: number];
+  /** Sin techo: nadie tiene que encogerse para caber. */
+  open?: boolean;
+  /** Salidas de escape del lado izquierdo: x, alto y z; las del derecho son iguales. */
+  exhaust?: readonly (readonly [x: number, y: number, z: number])[];
+  /** Hasta dónde pueden subir los ojos de quien conduce, donde el parabrisas cae casi encima. */
+  brow?: number;
+  /** Trae ya un alerón de fábrica que no se cambia. */
+  winged?: boolean;
+  /** Lleva pinzas de freno que se pueden pintar. */
+  calipers?: boolean;
   /** Medidas de lo que no es un turismo. */
   bulk?: CarBulk;
   /** `.glb` del que sale, si no se llama como él. */
@@ -126,6 +142,25 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
   grandtour: { name: 'todoterreno de lujo', top: 1.12, pull: 1.2, tough: 1.8, wheel: 0.4, lift: 0.13, cabin: { top: 1.75, back: -2, front: 0.62, half: 0.74 }, windscreen: [0.98, 0.52],
     bulk: { nose: 2.2, half: 0.96, base: 2.68, spine: [-1.25, 0, 1.2] } },
   turbo: { name: 'deportivo de motor trasero', top: 1.5, pull: 1.65, tough: 0.95, wheel: 0.32, lift: -0.03, cabin: { top: 1.33, back: -1.2, front: 0.5, half: 0.65 }, windscreen: [0.98, 0.26], wing: [0.92, -1.82] },
+  // Los de la vitrina: siete marcas inventadas, con las medidas de los que se ven por la calle.
+  umbra: { name: 'Brennau Umbra', top: 1.18, pull: 1.2, tough: 1.35, wheel: 0.37, lift: 0.08, cabin: { top: 1.65, back: -1.9, front: 0.6, half: 0.7 }, windscreen: [1.05, 0.23], doorPull: [0.93, -0.14], calipers: true, exhaust: [[0.56, 0.285, -2.2]],
+    bulk: { nose: 2.28, half: 0.96, base: 2.68, spine: [-1.32, 0, 1.32] } },
+  'albor-gran': { name: 'Auerbach Albor Gran Coupé', top: 1.42, pull: 1.55, tough: 1.1, wheel: 0.34, lift: -0.01, cabin: { top: 1.49, back: -1.8, front: 0.6, half: 0.67 }, windscreen: [1.08, 0.165], doorPull: [0.91, -0.13], wing: [1.0, -2.22], calipers: true, exhaust: [[0.6, 0.29, -2.385]],
+    bulk: { nose: 2.41, half: 0.95, base: 2.856, spine: [-1.46, -0.48, 0.48, 1.43] } },
+  'albor-cabrio': { name: 'Auerbach Albor Cabrio', top: 1.44, pull: 1.55, tough: 1, wheel: 0.34, lift: -0.03, cabin: { top: 1.39, back: -1.2, front: 0.6, half: 0.67 }, windscreen: [1.08, 0.145], doorRear: -0.62, doorPull: [0.91, -0.44], open: true, wing: [0.96, -2.22], calipers: true, exhaust: [[0.6, 0.27, -2.385]],
+    bulk: { nose: 2.41, half: 0.95, base: 2.856, spine: [-1.46, -0.48, 0.48, 1.43] } },
+  'albor-coupe': { name: 'Auerbach Albor Coupé', top: 1.5, pull: 1.68, tough: 1.05, wheel: 0.34, lift: -0.03, cabin: { top: 1.43, back: -1.6, front: 0.6, half: 0.66 }, windscreen: [1.08, 0.145], doorRear: -0.62, doorPull: [0.91, -0.44], wing: [0.96, -2.22], calipers: true, exhaust: [[0.6, 0.27, -2.385]],
+    bulk: { nose: 2.41, half: 0.95, base: 2.856, spine: [-1.46, -0.48, 0.48, 1.43] } },
+  pimienta: { name: 'Karrer Pimienta', top: 1.4, pull: 1.5, tough: 1.6, wheel: 0.385, lift: 0.11, cabin: { top: 1.72, back: -1.95, front: 0.65, half: 0.73 }, windscreen: [1.1, 0.235], doorPull: [0.97, -0.14], calipers: true, exhaust: [[0.66, 0.375, -2.425], [0.535, 0.375, -2.435]],
+    bulk: { nose: 2.47, half: 1, base: 2.895, spine: [-1.46, -0.5, 0.5, 1.45] } },
+  novanta: { name: 'Cavalcanti Novanta', top: 1.78, pull: 2.1, tough: 0.95, wheel: 0.35, lift: -0.1, cabin: { top: 1.235, back: -1, front: 0.5, half: 0.62 }, windscreen: [1.13, 0.1], doorRear: -0.62, doorPull: [0.97, -0.46], wing: [0.93, -2.1], calipers: true, exhaust: [[0.245, 0.58, -2.3]],
+    bulk: { nose: 2.36, half: 1, base: 2.65, spine: [-1.34, -0.45, 0.45, 1.36] } },
+  vendaval: { name: 'Bravante Vendaval', top: 1.86, pull: 2.2, tough: 0.9, wheel: 0.36, lift: -0.11, cabin: { top: 1.205, back: -1, front: 0.6, half: 0.55 }, windscreen: [1.28, 0.17], doorRear: -0.62, doorPull: [0.94, -0.44], winged: true, brow: 0.97, calipers: true, exhaust: [[0.09, 0.615, -2.262]],
+    bulk: { nose: 2.4, half: 1.02, base: 2.71, spine: [-1.36, -0.45, 0.45, 1.38] } },
+  bastion: { name: 'Kaltenbach Bastión', top: 1.26, pull: 1.45, tough: 2.2, wheel: 0.4, lift: 0.2, cabin: { top: 2.01, back: -2.26, front: 0.8, half: 0.8 }, windscreen: [1, 0.44], doorEdge: [0.955, 0.8, 0.18], doorPull: [0.97, -0.16], calipers: true, exhaust: [[0.905, 0.4, -0.96]],
+    bulk: { nose: 2.46, half: 0.98, base: 2.89, spine: [-1.46, -0.5, 0.5, 1.44] } },
+  halcon: { name: 'Harlan Halcón R', top: 1.24, pull: 1.45, tough: 2.1, wheel: 0.47, lift: 0.26, cabin: { top: 2.095, back: -1.5, front: 0.75, half: 0.84 }, windscreen: [1.17, 0.21], doorEdge: [1.085, 0.8, 0.18], doorPull: [1, -0.13], calipers: true, exhaust: [[0.6, 0.56, -3.36]],
+    bulk: { nose: 3.02, half: 1.08, base: 3.693, spine: [-2.35, -1.4, -0.45, 0.45, 1.5] } },
   // Clásicos.
   muscle: { name: 'cupé americano', top: 1.32, pull: 1.5, tough: 1.15, wheel: 0.34, lift: 0, cabin: { top: 1.38, back: -1.4, front: 0.5, half: 0.67 }, windscreen: [0.9, 0.3], wing: [0.94, -2.1],
     bulk: { nose: 2.42, half: 0.95, base: 2.84, spine: [-1.4, -0.45, 0.45, 1.45] } },
@@ -162,6 +197,8 @@ export const CIVIL_KINDS = CAR_KINDS.filter((kind) => !isPolice(kind) && kind !=
 /** Lo que se ve por la calle, por orden: se repite lo corriente y lo raro sale poco. */
 export const STREET_KINDS: readonly CarKind[] = [
   'sedan', 'scooter', 'compact-car', 'taxi', 'sora', 'coria', 'naked', 'arroyo', 'suv', 'nami', 'plasencia', 'hatch', 'micro',
-  'hurdes', 'encina', 'compact-car', 'british', 'scooter', 'tajo', 'offroad', 'classic', 'turbo', 'trail', 'hatch', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'coupe', 'cruiser',
-  'van', 'plasencia', 'sora', 'yama', 'coria', 'tora', 'micro', 'romera', 'muscle', 'centella', 'racer', 'taxi', 'tourer', 'hypercar',
+  'hurdes', 'encina', 'compact-car', 'british', 'scooter', 'tajo', 'offroad', 'classic', 'turbo', 'trail', 'hatch', 'sixties', 'suv', 'limousine', 'retro', 'pickup', 'bubble', 'estate', 'cafe', 'compact-car', 'grandtour', 'umbra', 'coupe', 'cruiser',
+  'van', 'plasencia', 'sora', 'yama', 'coria', 'tora', 'micro', 'romera', 'muscle', 'centella', 'racer', 'taxi', 'albor-gran', 'tourer', 'hypercar',
+  // Los de vitrina, casi al final: salen uno o dos a la vez.
+  'pimienta', 'albor-coupe', 'halcon', 'bastion', 'albor-cabrio', 'novanta', 'vendaval',
 ];

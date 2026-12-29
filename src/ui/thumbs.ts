@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { createWeaponModel } from '../game/weaponView';
 
-const W = 320;
-const H = 200;
+/** Lo que se ve en grande en el mostrador, y los coches, que solo salen pequeños en el móvil. */
+const W = 640;
+const H = 400;
+const SMALL = 0.5;
 
 const solid = (color: number, roughness = 0.6, metalness = 0): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
@@ -173,6 +175,7 @@ export class Thumbs {
       shot(id, group, new THREE.Vector3(-0.3, 0.55, 1));
       yield;
     }
+    renderer.setSize(W * SMALL, H * SMALL, false);
     for (const [id, car] of cars) {
       shot(id, car, new THREE.Vector3(-1, 0.42, 0.85));
       yield;

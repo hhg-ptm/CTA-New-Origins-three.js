@@ -13,7 +13,12 @@ export interface Livery {
   amount: { value: number };
   /** Lo que se encoge el dibujo para que quepa un vehículo largo: los demás van a tamaño natural. */
   fit: { value: number };
+  /** Lo que lleva la pintura por debajo: color de refilón con su fuerza, y cuánto chispea. */
+  pearl: { value: THREE.Vector4 };
+  flake: { value: number };
 }
+
+const plainCoat = (): Pick<Livery, 'pearl' | 'flake'> => ({ pearl: { value: new THREE.Vector4() }, flake: { value: 0 } });
 
 /** Píxeles por metro del dibujo. */
 const PPM = 240;
@@ -32,7 +37,7 @@ const blank = ((): THREE.Texture => {
   return texture;
 })();
 
-export const noLivery = (): Livery => ({ map: { value: blank }, amount: { value: 0 }, fit: { value: 1 } });
+export const noLivery = (): Livery => ({ map: { value: blank }, amount: { value: 0 }, fit: { value: 1 }, ...plainCoat() });
 
 export const LIVERY_VERTEX = {
   pars: 'varying vec3 vPanel;\nvarying vec3 vPanelNormal;',
@@ -45,6 +50,22 @@ varying vec3 vPanelNormal;
 uniform sampler2D uLivery;
 uniform float uLiveryOn;
 uniform float uLiveryFit;
+uniform vec4 uPearl;
+uniform float uFlake;
+/** Perlado y chispas; donde hay vinilo, no. */
+vec3 coated(vec3 base, vec3 normal, float bare) {
+  float facing = abs(dot(normalize(vViewPosition), normal));
+  base = mix(base, uPearl.rgb, uPearl.a * bare * (1.0 - smoothstep(0.15, 0.72, facing)));
+  if (uFlake > 0.0) {
+    // Cada chispa ocupa siempre algo más de un píxel: ni se funde de lejos ni parece gravilla de cerca.
+    float reach = max(length(fwidth(vPanel)), 1e-5);
+    float cell = exp2(ceil(log2(max(reach * 1.6, 0.0016))));
+    vec3 at = floor(vPanel / cell);
+    float spark = fract(sin(dot(at, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    base *= 1.0 + uFlake * bare * (1.0 - smoothstep(0.0012, 0.0075, reach)) * (spark * spark * 0.55 - 0.18);
+  }
+  return base;
+}
 vec4 liveryAt() {
   vec3 n = abs(vPanelNormal);
   vec3 panel = vPanel * uLiveryFit;
@@ -83,13 +104,14 @@ export function withLivery(material: THREE.MeshStandardMaterial, livery: Livery,
   material.customProgramCacheKey = () => 'car-paint';
   material.onBeforeCompile = (shader) => {
     fog(shader);
-    Object.assign(shader.uniforms, { uLivery: livery.map, uLiveryOn: livery.amount, uLiveryFit: livery.fit });
+    Object.assign(shader.uniforms, { uLivery: livery.map, uLiveryOn: livery.amount, uLiveryFit: livery.fit, uPearl: livery.pearl, uFlake: livery.flake });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${LIVERY_VERTEX.pars}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIVERY_VERTEX.main}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${LIVERY_FRAGMENT.pars}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${LIVERY_FRAGMENT.main}\ndiffuseColor.rgb = mix(diffuseColor.rgb, livery.rgb, livery.a);`);
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${LIVERY_FRAGMENT.main}\ndiffuseColor.rgb = mix(diffuseColor.rgb, livery.rgb, livery.a);`)
+      .replace('#include <lights_physical_fragment>', 'diffuseColor.rgb = coated(diffuseColor.rgb, normal, 1.0 - livery.a);\n#include <lights_physical_fragment>');
   };
 }
 
@@ -280,7 +302,7 @@ export function policeLivery(unit: number): Livery {
       p.text('092', 1.56, y(0.535), 0.075, LOCAL_BLUE, 'center', 0.2);
     });
   });
-  return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 } };
+  return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 }, ...plainCoat() };
 }
 
 /** Azul marino de los coches de la Nacional. */
@@ -370,7 +392,7 @@ export function nationalLivery(unit: number, kind: NationalKind): Livery {
       p.text('091', 1.62, y(0.56), 0.08, WHITE, 'center', 0.18);
     });
   });
-  return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 } };
+  return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 }, ...plainCoat() };
 }
 
 // ---------------------------------------------------------------- ambulancia
@@ -468,7 +490,7 @@ export function ambulanceLivery(): Livery {
       emergency(p, 1 + 0.36 * k, y(1.25), 0.14 * k);
     });
   });
-  return { map: { value: map }, amount: { value: 1 }, fit: { value: k } };
+  return { map: { value: map }, amount: { value: 1 }, fit: { value: k }, ...plainCoat() };
 }
 
 /** Lengua de fuego de `from` a `tip`, con la base entre `y0` e `y1`. */

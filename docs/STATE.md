@@ -1,4 +1,4 @@
-# Estado — 2026-12-28
+# Estado — 2026-12-29
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -51,6 +51,15 @@ ortográfica) ya no existe.
 - Otras tres marcas inventadas, cada una con su escudo (`make` en `tools/create_car.py`): **Hinode**, japonesa (Sora, utilitario; Nami, híbrido;
   Tora, cupé de los ochenta; Yama, todoterreno grande), y las españolas **Dehesa** (Encina, todoterreno de finca) y **Cigüeña** (Romera,
   furgoneta de los sesenta con caja; Centella, cupé de los cincuenta). Capturas en `docs/evidence/marcas-y-manos/`.
+- Nueve coches de gama alta con marcas inventadas, hechos por perfiles con `tools/create_premium.py` (formas en `tools/premium.py`, piel y
+  recortes en `tools/carroceria.py`): Brennau Umbra, Auerbach Albor (Gran Coupé, Cabrio y Coupé), Karrer Pimienta, Cavalcanti Novanta,
+  Bravante Vendaval, Kaltenbach Bastión y Harlan Halcón R. Salen poco en el tráfico y se venden en Automóviles Silva. **Pendientes del visto
+  bueno del usuario.** El Vendaval es un diseño propio: la foto de referencia era un coche de otro juego.
+- Comprar (`src/ui/shop.ts`): el rótulo de la tienda y, debajo, su tarifa. Con varias secciones se empieza por la lista de ellas. Lo que se
+  prueba se ve en la escena, con la cámara en la parte del coche que toca; lo demás, en una etiqueta con su foto.
+- Taller (`src/game/tuning.ts`): pintura brillante, metalizada, mate, satinada, perlada y cromados; pinzas de freno, seis escapes
+  (`src/render/exhaust.ts`), petardeo con llama, alerones y humo de rueda de color. `W` con el freno echado quema rueda.
+  Capturas en `docs/evidence/coches-y-taller/`.
 - Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Nacional) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
   pequeñas (`door_glass`) y costado de una pieza. Los turismos corrientes comparten la cara `hatch` con distinto `style`. Siguen siendo antiguos
   a propósito el clásico, el Tora, la Romera, el Encina, el Yama y el todoterreno.
