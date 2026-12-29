@@ -224,6 +224,8 @@ export const UPGRADES: readonly { title: string; items: readonly Upgrade[] }[] =
 export const fitted = (tuning: Tuning, set: Partial<Tuning>): boolean => Object.entries(set).every(([key, value]) => tuning[key as keyof Tuning] === value);
 
 export interface CarOnSale {
+  /** Recién llegado: sale el primero en la tienda del móvil. */
+  fresh?: true;
   id: string;
   name: string;
   kind: CarKind;
@@ -263,15 +265,15 @@ export const CARS_ON_SALE: readonly CarOnSale[] = [
   { id: 'lujo', name: 'Berlina Imperial', kind: 'limousine', price: 148000, text: 'Parrilla de columnas, cuero y silencio. Falta el chófer.', tuning: { ...stock(0x16181d), finish: 'brillo' } },
   { id: 'todoterreno-lujo', name: 'Todoterreno Imperial', kind: 'grandtour', price: 126000, text: 'Dos toneladas y media de buenos modales.', tuning: { ...stock(0x5a2a30), finish: 'metalizado', tint: 1 } },
   { id: 'superdeportivo', name: 'Superdeportivo', kind: 'hypercar', price: 310000, text: 'Motor detrás del asiento y alerón de verdad.', tuning: { ...stock(0xd9a520), finish: 'brillo', rim: 0x18191b, brakes: 1, tyres: 1 } },
-  { id: 'umbra', name: 'Brennau Umbra', kind: 'umbra', price: 47900, text: 'Todocamino con mirada de pocos amigos. Cabe la compra y cabe el orgullo.', tuning: { ...stock(0x2a5cb8), finish: 'metalizado' } },
-  { id: 'albor-gran', name: 'Auerbach Albor Gran Coupé', kind: 'albor-gran', price: 72500, text: 'Cinco puertas con línea de cupé. Riñones grandes, dudas pocas.', tuning: { ...stock(0x2c4a86), finish: 'metalizado', rim: 0x2a2c30, caliper: 0x1c56c8 } },
-  { id: 'albor-cabrio', name: 'Auerbach Albor Cabrio', kind: 'albor-cabrio', price: 69800, text: 'Sin techo y con siete meses de sol al año. Hacen cuentas solas.', tuning: { ...stock(0x5c6b5c), finish: 'metalizado' } },
-  { id: 'albor-coupe', name: 'Auerbach Albor Coupé', kind: 'albor-coupe', price: 84900, text: 'Dos puertas, seis cilindros y ganas de circunvalación.', tuning: { ...stock(0x7a5a86), finish: 'satinado', rim: 0x18191b, caliper: 0xe8b414, engine: 1 } },
-  { id: 'pimienta', name: 'Karrer Pimienta', kind: 'pimienta', price: 139000, text: 'Un deportivo que ha comido bien. Remolca un barco y adelanta al que lo mira.', tuning: { ...stock(0x3b4046), finish: 'metalizado', caliper: 0xe8b414 } },
-  { id: 'bastion', name: 'Kaltenbach Bastión', kind: 'bastion', price: 198000, text: 'Cuadrado por convicción. Escapes laterales y bisagras a la vista.', tuning: { ...stock(0x141517), finish: 'mate', caliper: 0xc01a16 } },
-  { id: 'halcon', name: 'Harlan Halcón R', kind: 'halcon', price: 124000, text: 'Casi seis metros y ruedas de tractor. Aparca donde quiere porque no cabe en otro sitio.', tuning: { ...stock(0xe2e2de), finish: 'brillo', caliper: 0xc01a16 } },
-  { id: 'novanta', name: 'Cavalcanti Novanta', kind: 'novanta', price: 465000, text: 'Mil caballos y un maletero para el cepillo de dientes.', tuning: { ...stock(0xb0120f), finish: 'brillo', caliper: 0xe8b414, brakes: 1, tyres: 1 } },
-  { id: 'vendaval', name: 'Bravante Vendaval', kind: 'vendaval', price: 520000, text: 'Todo aristas. Los radares le hacen la foto y piden copia.', tuning: { ...stock(0xdcdcd8), finish: 'brillo', caliper: 0xe0641a, brakes: 1, tyres: 1 } },
+  { id: 'umbra', fresh: true, name: 'Brennau Umbra', kind: 'umbra', price: 47900, text: 'Todocamino con mirada de pocos amigos. Cabe la compra y cabe el orgullo.', tuning: { ...stock(0x2a5cb8), finish: 'metalizado' } },
+  { id: 'albor-gran', fresh: true, name: 'Auerbach Albor Gran Coupé', kind: 'albor-gran', price: 72500, text: 'Cinco puertas con línea de cupé. Riñones grandes, dudas pocas.', tuning: { ...stock(0x2c4a86), finish: 'metalizado', rim: 0x2a2c30, caliper: 0x1c56c8 } },
+  { id: 'albor-cabrio', fresh: true, name: 'Auerbach Albor Cabrio', kind: 'albor-cabrio', price: 69800, text: 'Sin techo y con siete meses de sol al año. Hacen cuentas solas.', tuning: { ...stock(0x5c6b5c), finish: 'metalizado' } },
+  { id: 'albor-coupe', fresh: true, name: 'Auerbach Albor Coupé', kind: 'albor-coupe', price: 84900, text: 'Dos puertas, seis cilindros y ganas de circunvalación.', tuning: { ...stock(0x7a5a86), finish: 'satinado', rim: 0x18191b, caliper: 0xe8b414, engine: 1 } },
+  { id: 'pimienta', fresh: true, name: 'Karrer Pimienta', kind: 'pimienta', price: 139000, text: 'Un deportivo que ha comido bien. Remolca un barco y adelanta al que lo mira.', tuning: { ...stock(0x3b4046), finish: 'metalizado', caliper: 0xe8b414 } },
+  { id: 'bastion', fresh: true, name: 'Kaltenbach Bastión', kind: 'bastion', price: 198000, text: 'Cuadrado por convicción. Escapes laterales y bisagras a la vista.', tuning: { ...stock(0x141517), finish: 'mate', caliper: 0xc01a16 } },
+  { id: 'halcon', fresh: true, name: 'Harlan Halcón R', kind: 'halcon', price: 124000, text: 'Casi seis metros y ruedas de tractor. Aparca donde quiere porque no cabe en otro sitio.', tuning: { ...stock(0xe2e2de), finish: 'brillo', caliper: 0xc01a16 } },
+  { id: 'novanta', fresh: true, name: 'Cavalcanti Novanta', kind: 'novanta', price: 465000, text: 'Mil caballos y un maletero para el cepillo de dientes.', tuning: { ...stock(0xb0120f), finish: 'brillo', caliper: 0xe8b414, brakes: 1, tyres: 1 } },
+  { id: 'vendaval', fresh: true, name: 'Bravante Vendaval', kind: 'vendaval', price: 520000, text: 'Todo aristas. Los radares le hacen la foto y piden copia.', tuning: { ...stock(0xdcdcd8), finish: 'brillo', caliper: 0xe0641a, brakes: 1, tyres: 1 } },
   { id: 'turbo', name: 'Turbo de motor trasero', kind: 'turbo', price: 98000, text: 'Faros redondos y la misma silueta desde hace sesenta años.', tuning: { ...stock(0xb4b8ba), finish: 'metalizado' } },
   { id: 'americano', name: 'Cupé americano', kind: 'muscle', price: 46000, text: 'Todo capó. Bebe más que anda, y anda mucho.', tuning: { ...stock(0x1f4fb0), finish: 'brillo', vinyl: 'rayas' } },
   { id: 'burbuja', name: 'Burbuja', kind: 'bubble', price: 11500, text: 'Redondo por todos lados y con el motor atrás.', tuning: { ...stock(0x7fb0a8), finish: 'brillo' } },

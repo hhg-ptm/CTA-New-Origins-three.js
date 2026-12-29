@@ -126,7 +126,7 @@ import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
 import { helmetFor } from './render/physique';
-import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, isBike, STREET_KINDS, type CarKind, isNational, isPolice } from './game/carModels';
+import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, STREET_KINDS, type CarKind, isNational, isPolice } from './game/carModels';
 import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
@@ -145,7 +145,7 @@ import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
-import { barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
+import { aislesOf, barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
@@ -3090,7 +3090,7 @@ async function catchUp(): Promise<void> {
     await idle();
   }
   // Los coches en venta se retratan con su pintura.
-  const cars = CARS_ON_SALE.flatMap((sale): [string, THREE.Object3D][] => {
+  const cars = [...CARS_ON_SALE].sort((a, b) => Number(b.fresh ?? false) - Number(a.fresh ?? false)).flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);
     model?.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
@@ -4948,9 +4948,8 @@ function updateCab(dt: number): void {
   }
 }
 
-const LUXURY = 44_000;
-const carShelf = (title: string, fits: (s: CarOnSale) => boolean): ShopTab => {
-  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar }, CARS_ON_SALE.filter(fits), wallet);
+const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
+  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar }, sales, wallet);
   return { title, empty: '', offers: () => offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
 };
 const usedCars = dealerTabs({
@@ -4994,7 +4993,7 @@ const apps = new PhoneApps({
   cars: () => ownCars.map(({ car, name }): MyCar => ({ name, x: car.x, z: car.z, street: streetOf(car), broken: car.wrecked || car.fuse >= 0, image: thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '') })),
   bring: bringOwn,
   shops: {
-    cars: [carShelf('Coches', (s) => !isBike(s.kind) && s.price < LUXURY), carShelf('Lujo', (s) => !isBike(s.kind) && s.price >= LUXURY), carShelf('Motos', (s) => isBike(s.kind))],
+    cars: [['Novedades', CARS_ON_SALE.filter((s) => s.fresh)] as const, ...aislesOf(CARS_ON_SALE)].map(([title, sales]) => carShelf(title, sales)),
     used: [usedCars],
   },
   pay, travel: goAway,
