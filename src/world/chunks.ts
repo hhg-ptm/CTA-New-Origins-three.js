@@ -73,8 +73,11 @@ export function isHuge(poly: readonly Vec2[]): boolean {
   return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) > HUGE_M;
 }
 
+const NONE: readonly never[] = [];
+
 interface Lot { def: BlockDef; key: string; huge: boolean; x0: number; x1: number; z0: number; z1: number }
 const lotIndex = new WeakMap<ZoneDef, Lot[]>();
+const lotCells = new WeakMap<ZoneDef, Map<string, Lot[]>>();
 
 /** Los edificios con su recuadro y su chunk ya calculados: son miles y se repasan en cada trozo. */
 export function lotsOf(zone: ZoneDef): Lot[] {
@@ -90,6 +93,20 @@ export function lotsOf(zone: ZoneDef): Lot[] {
     lotIndex.set(zone, lots);
   }
   return lots;
+}
+
+/** Los de un chunk, en su orden. */
+function lotsIn(zone: ZoneDef, key: string): readonly Lot[] {
+  let cells = lotCells.get(zone);
+  if (!cells) {
+    lotCells.set(zone, cells = new Map());
+    for (const lot of lotsOf(zone)) {
+      const cell = cells.get(lot.key);
+      if (cell) cell.push(lot);
+      else cells.set(lot.key, [lot]);
+    }
+  }
+  return cells.get(key) ?? NONE;
 }
 
 /** Punto que decide en qué chunk cae una manzana. */
@@ -150,7 +167,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   const occluders: Occluder[] = [];
-  for (const { def: d } of lotsOf(zone).filter((l) => !l.huge && l.key === key)) {
+  for (const { def: d } of lotsIn(zone, key).filter((l) => !l.huge)) {
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
     yield;
     block.finish();
@@ -182,8 +199,8 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
 
   const solids: Solid[] = [];
   const sets = new Map<string, SetPiece>();
-  for (const wall of zone.walls) {
-    if (!mine(wall.a)) continue;
+  const walls = sorted(zone.walls, (w) => w.a.x, (w) => w.a.z, key);
+  for (const wall of walls) {
     addWall(statics, mats, wall);
     solids.push({ poly: segmentPolygon(wall.a, wall.b, wall.thick), top: Math.max(wall.topA, wall.topB), slope: wall });
   }
@@ -193,7 +210,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
   for (const plot of zone.terraces ?? []) if (mine(plot)) addTerrace(statics, mats, plot);
   const lamps = sorted(zone.lamps, (l) => l.x, (l) => l.z, key);
-  const benches = zone.benches.filter(mine);
+  const benches = sorted(zone.benches, (b) => b.x, (b) => b.z, key);
   for (const lamp of lamps) {
     const y = terrain.heightAt(lamp.x, lamp.z);
     addLamp(statics, mats, lamp, y);
@@ -201,11 +218,10 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     const spin = Math.abs(Math.round(lamp.x * 7 + lamp.z * 13));
     if (spin % 4 === 0 && lamp.kind !== 'mural') addBin(statics, mats, lamp.x, lamp.z, y, spin);
   }
-  solids.push(...addFixtures(statics, mats, root, (zone.fixtures ?? []).filter(([, x, z]) => mine({ x: x!, z: z! })), (x, z) => terrain.drawnHeightAt(x, z)));
+  solids.push(...addFixtures(statics, mats, root, sorted(zone.fixtures ?? [], (f) => f[1]!, (f) => f[2]!, key), (x, z) => terrain.drawnHeightAt(x, z)));
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
-  for (const p of zone.plates ?? []) {
-    if (!mine({ x: p[0], z: p[1] })) continue;
+  for (const p of sorted(zone.plates ?? [], (o) => o[0], (o) => o[1], key)) {
     const y = terrain.heightAt(p[0], p[1]);
     addPlatePost(statics, mats, p, y);
     solids.push(plateSolids(p, y));
@@ -438,22 +454,22 @@ const LITTER: Partial<Record<TreeKind, readonly [number, number]>> = { plane: [0
 /** Setos, arbustos, flores, macetas, hierbajos y lo que cuelga de las tapias. */
 function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[], x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials, mine: (p: Vec2) => boolean, trees: readonly TreeDef[]): Generator<void, void, void> {
   const garden = new Garden(mats, statics, (x, z) => terrain.heightAt(x, z));
-  for (const [i, s] of sorted(zone.shrubs ?? [], (s) => s.x, (s) => s.z, chunkKey(Math.floor(x0 / CHUNK_M), Math.floor(z0 / CHUNK_M))).entries()) {
+  const key = chunkKey(Math.floor(x0 / CHUNK_M), Math.floor(z0 / CHUNK_M));
+  for (const [i, s] of sorted(zone.shrubs ?? [], (s) => s.x, (s) => s.z, key).entries()) {
     garden.shrub(s);
     if (i % 6 === 5) yield;
   }
   yield;
-  for (const h of zone.hedges ?? []) {
-    if (!mine(h.line[0]!)) continue;
+  for (const h of sorted(zone.hedges ?? [], (o) => o.line[0]!.x, (o) => o.line[0]!.z, key)) {
     garden.hedge(h);
     yield;
   }
   if (zone.urban) {
-    for (const wall of zone.walls) if (!wall.bare && mine(wall.a)) garden.overWall(wall);
+    for (const wall of sorted(zone.walls, (w) => w.a.x, (w) => w.a.z, key)) if (!wall.bare) garden.overWall(wall);
     // Setos, hiedras y buganvillas que asoman por las verjas de las casas.
-    for (const [code, x, z, dx, dz] of zone.fences ?? []) {
+    for (const [code, x, z, dx, dz] of sorted(zone.fences ?? [], (f) => f[1]! / 100, (f) => f[2]! / 100, key)) {
+      if (FENCES[code!] !== 'railed') continue;
       const a = { x: x! / 100, z: z! / 100 };
-      if (FENCES[code!] !== 'railed' || !mine(a)) continue;
       const b = { x: a.x + dx! / 100, z: a.z + dz! / 100 };
       const top = (p: Vec2): number => terrain.heightAt(p.x, p.z) + RAILED_M;
       garden.overWall({ a, b, thick: 0.3, y0: 0, topA: top(a), topB: top(b) });
@@ -470,8 +486,7 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
       garden.bedding((x, z) => mine({ x, z }) && pointInPolygon(x, z, poly) && toEdge({ x, z }, poly) > 0.45 && trunks.every((t) => Math.hypot(t.x - x, t.z - z) > 0.6), u0, w0, u1, w1);
     }
     yield;
-    const { cx, cz } = chunkCoordsAt((x0 + x1) / 2, (z0 + z1) / 2);
-    for (const { def: d } of lotsOf(zone).filter((l) => l.key === chunkKey(cx, cz))) {
+    for (const { def: d } of lotsIn(zone, key)) {
       const style = d.flats?.style;
       if (!style) continue;
       if (style !== 'rampart' && style !== 'tower' && d.id % 5 < 2) for (const portal of portalsOf(d.id)) if (!isRoad(surfaceAt(zone, portal.x, portal.z))) garden.doorPots(portal, d.id);
