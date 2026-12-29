@@ -17,7 +17,7 @@ export interface PlayerLook extends Guise {
   rideClass: RideClass | null;
 }
 
-const LUXURY: ReadonlySet<CarKind> = new Set(['limousine', 'hypercar', 'grandtour', 'turbo']);
+const LUXURY: ReadonlySet<CarKind> = new Set(['limousine', 'hypercar', 'grandtour', 'turbo', 'novanta', 'vendaval', 'bastion', 'pimienta']);
 const SPORT: ReadonlySet<CarKind> = new Set(['coupe', 'muscle', 'british']);
 const OLD: ReadonlySet<CarKind> = new Set(['classic', 'bubble', 'sixties', 'retro', 'cafe']);
 

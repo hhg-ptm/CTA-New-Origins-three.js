@@ -1,7 +1,7 @@
 import type { Wallet } from '../game/economy';
-import { CAR_MODELS, isBike } from '../game/carModels';
+import { CAR_MODELS, isBike, type CarKind } from '../game/carModels';
 import { dressedIn, GARMENTS, groomed, HAIRCUTS, OPTIONAL_SLOTS, wears, type Garment, type HairCut, type Slot } from '../game/style';
-import { ARMOUR, BRAKES, CARS_ON_SALE, ENGINE, fitsBike, fitted, GRIPS, repairPrice, resale, UPGRADES, type CarOnSale, type Tuning, type Upgrade } from '../game/tuning';
+import { ARMOUR, BRAKES, CARS_ON_SALE, ENGINE, fits, fitted, GRIPS, repairPrice, resale, UPGRADES, type CarOnSale, type Tuning, type Upgrade } from '../game/tuning';
 import { TOP_MS, type Vehicle } from '../game/vehicle';
 import type { Outfit } from '../render/outfit';
 import { icon } from './icons';
@@ -93,7 +93,14 @@ export function carStats(kind: Vehicle['kind'], t: Tuning): Stat[] {
   ];
 }
 
+/** Las secciones que cambian cómo va el coche enseñan sus números, con lo que se gana. */
+const DRIVEN: ReadonlySet<string> = new Set(['engine', 'brakes', 'tyres', 'armour']);
+const SWATCHED: ReadonlySet<string> = new Set(['paint', 'rim', 'caliper', 'glow', 'smoke']);
+
+export type CarAngle = 'front' | 'rear' | 'side' | 'wheel';
+
 export interface Workshop {
+  look?(from: CarAngle): void;
   car: Vehicle;
   /** Preparación pagada. */
   tuning: Tuning;
@@ -104,12 +111,15 @@ export interface Workshop {
   repair(): void;
 }
 
-function upgradeOffer(up: Upgrade, shop: Workshop, wallet: Wallet, stats: boolean): Offer {
+function upgradeOffer(up: Upgrade, shop: Workshop, wallet: Wallet): Offer {
+  const parts = Object.keys(up.set);
+  const before = carStats(shop.car.kind, shop.tuning);
   const on = fitted(shop.tuning, up.set);
   const next = { ...shop.tuning, ...up.set };
   return {
     id: up.id, name: up.name, image: icon(up.icon === 'paint' && isBike(shop.car.kind) ? 'moto' : up.icon, up.color), price: up.price, text: up.text, verb: up.price === 0 ? 'Dejarlo así' : 'Montar',
-    ...(stats ? { stats: carStats(shop.car.kind, next) } : {}),
+    ...(parts.some((k) => DRIVEN.has(k)) ? { stats: carStats(shop.car.kind, next).map((s, i) => ({ ...s, was: before[i]!.value })) } : {}),
+    ...(parts.some((k) => SWATCHED.has(k)) && !(up.price === 0 && up.set.paint === undefined) ? { swatch: up.second === undefined ? [up.color] : [up.color, up.second] } : {}),
     ...(on ? { tag: 'Puesto', blocked: 'Ya lo lleva' } : short(wallet, up.price)),
     preview: () => shop.car.tune(next),
     run() {
@@ -121,11 +131,21 @@ function upgradeOffer(up: Upgrade, shop: Workshop, wallet: Wallet, stats: boolea
   };
 }
 
+/** Desde dónde se mira el coche en cada sección; en las demás, de tres cuartos. */
+const ANGLES: Record<string, CarAngle> = { Escape: 'rear', Alerón: 'rear', Llantas: 'wheel', 'Pinzas de freno': 'wheel', Neumáticos: 'wheel', Frenos: 'wheel', Lunas: 'side', Vinilos: 'side' };
+/** «Llantas negras», dentro de Llantas, se queda en «Negras». */
+const brief = (name: string): string => name.replace(/^(Llantas|Pinzas|Lunas|Humo|Motor|Frenos|Neumáticos|Escape|Luz) /, '').replace(/^./, (c) => c.toUpperCase());
+
 export function garageTabs(shop: Workshop, wallet: Wallet): ShopTab[] {
   return [
-    ...UPGRADES.map(({ title, items }): ShopTab => ({ title, empty: '', offers: () => items.filter((up) => !shop.car.model.bike || fitsBike(up)).map((up) => upgradeOffer(up, shop, wallet, title === 'Mecánica')) })),
+    ...UPGRADES.flatMap(({ title, items }): ShopTab[] => {
+      const suited = items.filter((up) => fits(shop.car.kind, up));
+      if (suited.length === 0) return [];
+      return [{ title, empty: '', brief: () => brief(suited.find((up) => fitted(shop.tuning, up.set) && (up.price > 0 || suited.every((o) => o === up || !fitted(shop.tuning, o.set)) || up.set.exhaust === null))?.name ?? ''),
+        enter: () => shop.look?.(ANGLES[title] ?? 'front'), offers: () => suited.map((up) => upgradeOffer(up, shop, wallet)) }];
+    }),
     {
-      title: 'Reparar', empty: 'Está como nuevo: no hay nada que arreglar.',
+      title: 'Reparar', brief: () => (shop.car.health > 99.5 && !shop.car.flat.some(Boolean) && !shop.marked() ? 'Como nuevo' : `Al ${Math.round(shop.car.health)} %`), empty: 'Está como nuevo: no hay nada que arreglar.',
       offers() {
         const flats = shop.car.flat.filter(Boolean).length;
         if (shop.car.health > 99.5 && flats === 0 && !shop.marked()) return [];
@@ -166,26 +186,42 @@ export interface Showroom {
   image(id: string): string;
 }
 
+/** Pasillos del concesionario, en el orden en que se enseñan. */
+const AISLES: readonly [string, ReadonlySet<CarKind>][] = [
+  ['Deportivos', new Set<CarKind>(['novanta', 'vendaval', 'hypercar', 'turbo', 'albor-coupe', 'albor-cabrio', 'albor-gran', 'coupe', 'muscle'])],
+  ['Lujo', new Set<CarKind>(['bastion', 'limousine', 'pimienta', 'grandtour'])],
+  ['Todoterrenos y camionetas', new Set<CarKind>(['halcon', 'umbra', 'yama', 'suv', 'pickup', 'offroad', 'encina'])],
+  ['Clásicos', new Set<CarKind>(['centella', 'tora', 'classic', 'bubble', 'sixties'])],
+  ['Furgonetas', new Set<CarKind>(['van', 'arroyo', 'tajo', 'romera'])],
+];
+const aisleOf = (kind: CarKind): string => (isBike(kind) ? 'Motos' : AISLES.find(([, kinds]) => kinds.has(kind))?.[0] ?? 'Turismos');
+
+/** Coches a la venta, sin repartir. */
+export function carOffers(room: Pick<Showroom, 'full' | 'preview' | 'deliver' | 'image'>, sales: readonly CarOnSale[], wallet: Wallet): Offer[] {
+  return sales.map((sale) => {
+    const full = room.full();
+    return {
+      id: sale.id, name: sale.name, image: room.image(sale.id), price: sale.price, text: sale.text, verb: 'Comprar', stats: carStats(sale.kind, sale.tuning),
+      ...short(wallet, sale.price), ...(full ? { blocked: full } : {}),
+      preview: () => room.preview(sale),
+      run() {
+        wallet.spend(sale.price);
+        room.deliver(sale);
+        return `${sale.name}: tuyo. Te espera aparcado en la calle; lo tienes marcado en el mapa.`;
+      },
+    };
+  });
+}
+
 export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
+  const sales = room.sales ?? CARS_ON_SALE;
+  const aisles = [...AISLES.map(([title]) => title), 'Turismos', 'Motos'].map((title) => [title, sales.filter((s) => aisleOf(s.kind) === title).sort((a, b) => b.price - a.price)] as const);
   return [
+    ...aisles.filter(([, some]) => some.length > 0).map(([title, some]): ShopTab => ({
+      title, empty: '', brief: () => `desde ${some.at(-1)!.price.toLocaleString('es-ES')} €`, offers: () => carOffers(room, some, wallet),
+    })),
     {
-      title: 'Comprar', empty: '',
-      offers: () => (room.sales ?? CARS_ON_SALE).map((sale) => {
-        const full = room.full();
-        return {
-          id: sale.id, name: sale.name, image: room.image(sale.id), price: sale.price, text: sale.text, verb: 'Comprar', stats: carStats(sale.kind, sale.tuning),
-          ...short(wallet, sale.price), ...(full ? { blocked: full } : {}),
-          preview: () => room.preview(sale),
-          run() {
-            wallet.spend(sale.price);
-            room.deliver(sale);
-            return `${sale.name}: tuyo. Te espera aparcado en la calle; lo tienes marcado en el mapa.`;
-          },
-        };
-      }),
-    },
-    {
-      title: 'Vender', empty: 'Solo recompramos coches comprados aquí, y no tienes ninguno.',
+      title: 'Vender el tuyo', brief: () => '', empty: 'Solo recompramos coches comprados aquí, y no tienes ninguno.',
       offers: () => room.own().filter((o) => o.price > 0).map((own, i) => {
         const tuning = own.car.tuning!;
         const price = resale(own.price, tuning, own.car.health);

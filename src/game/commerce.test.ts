@@ -14,7 +14,8 @@ import { PROTOTIPO } from '../world/zones/prototipo';
 import { START_MONEY } from '../config';
 import { Wallet } from './economy';
 import { GARMENTS, HAIRCUTS, STARTING_GARMENTS } from './style';
-import { CARS_ON_SALE, resale, stock, UPGRADES } from './tuning';
+import { CAR_MODELS } from './carModels';
+import { CARS_ON_SALE, fits, resale, stock, UPGRADES } from './tuning';
 import { Vehicle } from './vehicle';
 import { SHOP_PLAN } from '../world/shops';
 
@@ -84,6 +85,25 @@ describe('tiendas', () => {
     expect(100 - tuned.health).toBeLessThan((100 - plain.health) / 3);
     offer(tabs, 'reparar').run();
     expect(offer(tabs, 'reparar')).toBeUndefined();
+  });
+
+  it('a cada vehículo se le ofrece solo lo que le cabe, y todo lo que está a la venta tiene su pasillo', () => {
+    const all = UPGRADES.flatMap((s) => s.items);
+    const offered = (kind: Parameters<typeof fits>[0], key: string): boolean => all.some((up) => key in up.set && fits(kind, up));
+    expect(offered('scooter', 'exhaust')).toBe(false);
+    expect(offered('scooter', 'smoke')).toBe(true);
+    expect(offered('vendaval', 'spoiler')).toBe(false);
+    expect(offered('vendaval', 'caliper')).toBe(true);
+    expect(offered('sedan', 'caliper')).toBe(CAR_MODELS.sedan.calipers === true);
+    const tabs = dealerTabs({ own: () => [], full: () => null, preview() {}, image: () => '', deliver() {}, takeBack() {} }, new Wallet(0));
+    expect(tabs.flatMap((t) => t.offers()).map((o) => o.id).sort()).toEqual(CARS_ON_SALE.map((s) => s.id).sort());
+  });
+
+  it('con el freno echado y a fondo se quema rueda sin moverse', () => {
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 }, 'novanta');
+    for (let t = 0; t < 1; t += 1 / 60) car.update(1 / 60, { throttle: 1, steer: 0, brake: true }, FLAT);
+    expect(Math.abs(car.speed)).toBeLessThan(0.5);
+    expect(car.slip).toBe(1);
   });
 
   it('se compran coches hasta llenar las plazas y se venden por menos', () => {

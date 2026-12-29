@@ -7,7 +7,8 @@ import { apart, from, STOREY_M } from '../core/level';
 import { slide } from '../core/slide';
 import { boardPlace, boardPose, type Place, type Pose } from '../core/ride';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
-import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type Tuning } from './tuning';
+import { fitPipes, pipesAt } from '../render/exhaust';
+import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type ExhaustName, type Tuning } from './tuning';
 import { shapeTop } from './carShape';
 import { bulkOf, CAR_MODELS, type CarBulk, type CarKind, type CarModel } from './carModels';
 
@@ -83,7 +84,7 @@ export function steerLimit(speed: number, grip = 1, base = WHEELBASE): number {
 const hullOf = ({ lift, cabin, bike }: CarModel, { nose, half }: CarBulk): readonly THREE.Box3[] => (nose > 4 || bike ? [
   new THREE.Box3(new THREE.Vector3(-half, bike ? 0.05 : 0.25, -nose), new THREE.Vector3(half, cabin.top, nose)),
 ] : [
-  new THREE.Box3(new THREE.Vector3(-0.84, 0.08, -2), new THREE.Vector3(0.84, 0.92 + lift, 2)),
+  new THREE.Box3(new THREE.Vector3(-half + 0.11, 0.08, Math.min(-2, 0.1 - nose)), new THREE.Vector3(half - 0.11, 0.92 + lift, Math.max(2, nose - 0.1))),
   new THREE.Box3(new THREE.Vector3(-cabin.half, 0.92 + lift, cabin.back), new THREE.Vector3(cabin.half, cabin.top, cabin.front)),
 ]);
 
@@ -145,6 +146,36 @@ export const blastHarm = (far: number): number => Math.max(0, 190 * (1 - far / B
 export const BLAST_M = 8;
 /** Por delante de aquí está el motor. */
 const ENGINE_Z = 0.85;
+/** Cuña de la cola de pato: sube desde la chapa hasta un canto vivo y muere hacia los lados. */
+function ducktail(wide: number): THREE.BufferGeometry {
+  const COLS = 25;
+  const at: number[] = [];
+  const index: number[] = [];
+  for (let i = 0; i < COLS; i += 1) {
+    const u = (i / (COLS - 1)) * 2 - 1;
+    const drop = 0.035 * u * u;
+    const lip = 0.062 * (1 - u ** 6 * 0.8);
+    // Canto de delante, a media cuesta, filo y pie: el filo va dos veces para que quede vivo.
+    for (const [y, z] of [[-0.03, 0.12], [lip * 0.3, 0.01], [lip, -0.1], [lip, -0.1], [-0.05, -0.085]] as const) at.push((u * wide) / 2, y - drop, z + 0.05 * u * u);
+    if (i === 0) continue;
+    for (const k of [0, 1, 3]) {
+      const [a, b] = [(i - 1) * 5 + k, i * 5 + k];
+      index.push(a, a + 1, b, b, a + 1, b + 1);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  // La pintura lee color por vértice: sin él saldría negro.
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(at.map(() => 1), 3));
+  geometry.setIndex(index);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+const CALIPERS = ['CaliperFL', 'CaliperFR', 'CaliperRL', 'CaliperRR'] as const;
+/** Giro en vacío de las ruedas de atrás al quemar goma, en radianes por segundo, y hasta qué velocidad patinan al salir. */
+const SPIN_RAD = 46;
+const LAUNCH_MS = 8;
 const TYRES = ['WheelFL', 'WheelFR', 'WheelRL', 'WheelRR', 'WheelF', 'WheelR'] as const;
 /** Metros que baja la llanta con la rueda pinchada. */
 const FLAT_M = 0.055;
@@ -229,6 +260,16 @@ export class Vehicle {
   private rimBase = new THREE.Color();
   private wing: THREE.Group | null = null;
   private under: THREE.Mesh | null = null;
+  private pipes: THREE.Group | null = null;
+  /** Colas de serie: se esconden al montar otras. */
+  private stockPipes: THREE.Object3D | null = null;
+  private caliper: THREE.MeshStandardMaterial | null = null;
+  private caliperBase = new THREE.Color();
+  private readonly calipers: THREE.Object3D[] = [];
+  /** Bocas del escape, en ejes de la carrocería. */
+  private mouths: readonly THREE.Vector3[] = [];
+  /** Patinazo de las ruedas de atrás, 0..1. */
+  private wheelspin = 0;
   /** Preparación del taller; sin ella va de serie. */
   tuning: Tuning | null = null;
   protected readonly wheels: THREE.Object3D[] = [];
@@ -267,9 +308,13 @@ export class Vehicle {
           this.rim = material;
           this.rimBase.copy(material.color);
         }
+        if (original.name === 'Caliper') {
+          this.caliper = material;
+          this.caliperBase.copy(material.color);
+        }
         if (original.name === 'BeaconL') this.beaconMats[0] = material;
         if (original.name === 'BeaconR') this.beaconMats[1] = material;
-        material.envMapIntensity = original.name === 'Glass' ? 0.8 : original.name === 'Interior' || original.name === 'Seat' ? 0.9 : 1.5;
+        material.envMapIntensity = original.name === 'Glass' ? 0.8 : /^(Interior|Seat|Tan|Carpet)$/.test(original.name) ? 0.9 : 1.5;
         if (original.name === 'Indicator') this.indicator = material;
         if (original.name === 'Headlight') this.headlamp = material;
         if (original.name === 'TailLight') this.taillamp = material;
@@ -287,20 +332,28 @@ export class Vehicle {
       const wheel = model.getObjectByName(name);
       if (wheel) this.wheels.push(wheel);
     }
+    for (const name of CALIPERS) {
+      const caliper = model.getObjectByName(name);
+      if (!caliper) continue;
+      caliper.rotation.order = 'YXZ';
+      this.calipers.push(caliper);
+    }
+    this.stockPipes = model.getObjectByName('Exhaust') ?? null;
     this.steering = model.getObjectByName('Steering') ?? null;
     // La carrocería se balancea aparte: las ruedas siguen pegadas al suelo.
-    for (const child of [...model.children]) if (!this.wheels.includes(child)) this.body.add(child);
+    for (const child of [...model.children]) if (!this.wheels.includes(child) && !this.calipers.includes(child)) this.body.add(child);
     for (const wheel of this.wheels) {
       wheel.rotation.order = 'YXZ';
       wheel.userData.height = wheel.position.y;
     }
     model.add(this.body);
-    this.lite = new LiteCar(this.body, this.wheels, new THREE.Color(paint), own.get('Glass') ?? null, livery);
+    this.lite = new LiteCar(this.body, [...this.wheels, ...this.calipers], new THREE.Color(paint), own.get('Glass') ?? null, livery);
     if (!this.model.bike) {
       this.doors = new CarDoors(this.body, this.model);
       for (const material of own.values()) this.doors.cut(material);
       this.lite.cut(this.doors);
     }
+    this.mouths = pipesAt(this.kind, this.body);
     if (this.model.sign) this.body.add(roofSign(this.model.sign, this.model.cabin.top));
     this.root.add(model);
     if (this.tuning) this.tune(this.tuning);
@@ -363,7 +416,8 @@ export class Vehicle {
     if (this.model.bike || !this.steering) return eyes;
     const wanted = this.steering.position.y + RIM_M + EYES_OVER_M;
     const at = this.body.worldToLocal(this.over.copy(eyes));
-    at.y = Math.max(at.y, Math.min(wanted, this.model.cabin.top - HEAD_M));
+    at.y = Math.max(at.y, Math.min(wanted, this.model.open ? Infinity : this.model.cabin.top - HEAD_M));
+    if (this.model.brow !== undefined) at.y = Math.min(at.y, this.model.brow);
     at.z += EYES_AHEAD_M + clamp((1.42 - this.model.cabin.top) * 0.6, 0, 0.08);
     return eyes.copy(this.body.localToWorld(at));
   }
@@ -407,7 +461,12 @@ export class Vehicle {
     this.tuning = { ...tuning };
     const { paint, rim, livery, lite } = this;
     if (!paint || !livery || !lite) return;
-    const { rough, metal } = FINISHES[tuning.finish];
+    const { rough, metal, flake } = FINISHES[tuning.finish];
+    const pearl = new THREE.Color(tuning.pearl ?? 0);
+    livery.pearl.value.set(pearl.r, pearl.g, pearl.b, tuning.pearl === null ? 0 : 0.9);
+    livery.flake.value = flake;
+    const caliper = tuning.caliper === null ? null : new THREE.Color(tuning.caliper);
+    this.caliper?.color.copy(caliper ?? this.caliperBase);
     paint.color.set(tuning.paint);
     paint.roughness = rough < 0 ? 0.32 : rough;
     paint.metalness = metal < 0 ? 0.15 : metal;
@@ -415,10 +474,39 @@ export class Vehicle {
     const rims = tuning.rim === null ? this.rimBase.clone() : new THREE.Color(tuning.rim);
     rim?.color.copy(rims);
     // En el coche fundido el color de la llanta multiplica al de serie.
-    lite.finish(paint.color, rough, metal, rims.setRGB(rims.r / this.rimBase.r, rims.g / this.rimBase.g, rims.b / this.rimBase.b));
+    lite.finish(paint.color, rough, metal, rims.setRGB(rims.r / this.rimBase.r, rims.g / this.rimBase.g, rims.b / this.rimBase.b), caliper);
     this.shadeGlass([0, 0.3, 0.62, 1][tuning.tint] ?? 0);
     this.fitWing(tuning.spoiler, paint);
     this.fitGlow(tuning.glow);
+    this.fitExhaust(tuning.exhaust);
+  }
+
+  private fitExhaust(name: ExhaustName | null): void {
+    this.drop(this.pipes);
+    this.pipes = null;
+    this.stockPipes?.scale.setScalar(name && !this.model.bike ? 1e-4 : 1);
+    this.mouths = pipesAt(this.kind, this.body);
+    if (!name || this.model.bike) return;
+    const { group, mouths } = fitPipes(name, this.kind, this.mouths);
+    this.pipes = group;
+    this.mouths = mouths;
+    this.body.add(group);
+  }
+
+  /** Bocas del escape, en el mundo. */
+  exhausts(): THREE.Vector3[] {
+    this.root.updateWorldMatrix(true, true);
+    return this.mouths.map((at) => this.body.localToWorld(at.clone()));
+  }
+
+  /** Por dónde sale el humo de goma: el pie de cada rueda de atrás. */
+  treads(): { x: number; z: number }[] {
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    const back = -this.bulk.base / 2 - this.model.wheel * 0.5;
+    return (this.model.bike ? [0] : [-1, 1]).map((s) => {
+      const side = s * (this.bulk.half - 0.16);
+      return { x: this.x + sin * back + cos * side, z: this.z + cos * back - sin * side };
+    });
   }
 
   private shadeGlass(dark: number): void {
@@ -457,12 +545,12 @@ export class Vehicle {
   private fitWing(level: number, paint: THREE.Material): void {
     this.drop(this.wing);
     this.wing = null;
-    if (level === 0 || this.model.bike) return;
+    if (level === 0 || this.model.bike || this.model.winged) return;
     const { cabin, wing: spot } = this.model;
     const wing = new THREE.Group();
     wing.position.set(0, spot?.[0] ?? cabin.top - 0.02, spot?.[1] ?? cabin.back + 0.12);
     const black = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.45 });
-    const big = level > 1;
+    const big = level === 2 || level === 4;
     const add = (w: number, h: number, d: number, x: number, y: number, z: number, tilt = 0): void => {
       const slab = new THREE.BoxGeometry(w, h, d);
       // La pintura lee color por vértice: sin él saldría negro.
@@ -475,14 +563,34 @@ export class Vehicle {
       wing.add(mesh);
     };
     const wide = big ? 1.46 : cabin.half * 1.62;
-    const up = big ? 0.24 : 0.07;
+    this.body.add(wing);
+    this.wing = wing;
+    if (level === 3) {
+      // Cola de pato: un labio que nace en la chapa y levanta el borde, más bajo hacia los lados.
+      const mesh = new THREE.Mesh(ducktail(wide), paint);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      wing.add(mesh);
+      return;
+    }
+    // Sobre el techo de un coche alto basta con que asome; en una zaga baja tiene que buscar el aire.
+    const up = (level === 4 ? 0.29 : big ? 0.24 : 0.07) * (big && !spot ? 0.5 : 1);
+    if (level === 4) {
+      // Dos planos y soportes que bajan por delante y se cuelgan de arriba.
+      add(wide, 0.02, 0.26, 0, up, -0.12, 0.12);
+      add(wide, 0.014, 0.09, 0, up + 0.055, -0.275, 0.55);
+      for (const s of [-1, 1]) {
+        add(0.022, 0.05, 0.2, s * wide * 0.27, up + 0.05, -0.02);
+        add(0.022, up + 0.05, 0.055, s * wide * 0.27, up / 2, 0.075, -0.12);
+        add(0.014, 0.12, 0.27, (s * wide) / 2, up + 0.005, -0.15);
+      }
+      return;
+    }
     add(wide, big ? 0.03 : 0.045, big ? 0.3 : 0.2, 0, up, -0.04, 0.16);
     for (const s of [-1, 1]) {
       add(0.035, up, big ? 0.16 : 0.14, s * wide * 0.32, up / 2 - 0.01, -0.02);
       if (big) add(0.02, 0.15, 0.32, (s * wide) / 2, up, -0.04);
     }
-    this.body.add(wing);
-    this.wing = wing;
   }
 
   private fitGlow(color: number | null): void {
@@ -823,7 +931,11 @@ export class Vehicle {
     // Chirrían al frenar fuerte o al apurar la curva.
     const lock = braking && Math.abs(before) > 2.5 ? Math.min(1, Math.abs(before) / 7) : 0;
     const corner = clamp((Math.abs(turn * this.speed) / (GRIP * this.grip) - 0.78) / 0.3, 0, 1) * 0.7;
-    this.slip = loose ? 0 : Math.max(lock, corner);
+    // Con el freno echado y a fondo, o al salir con mucho motor, patinan las de atrás.
+    const burn = input.brake && input.throttle > 0.5 && Math.abs(this.speed) < 1.5 && !steps;
+    const launch = !braking && input.top === undefined && input.throttle > 0.95 && this.speed > 0.1 && this.speed < LAUNCH_MS && this.model.pull * engine.pull > 1.4 ? 0.7 * (1 - this.speed / LAUNCH_MS) : 0;
+    this.wheelspin = loose || this.wrecked ? 0 : burn ? 1 : launch * 0.6;
+    this.slip = loose ? 0 : Math.max(lock, corner, this.wheelspin, launch);
     from(this.y, () => this.bear(world, stepDt, true));
     this.moveParts(stepDt, stepDt > 0 ? (this.speed - before) / stepDt : 0, turn * this.speed, steps);
     return struck;
@@ -868,7 +980,9 @@ export class Vehicle {
     this.wheels.forEach((wheel, i) => {
       wheel.rotation.x += (this.speed * dt) / this.model.wheel;
       if (i < this.wheels.length / 2) wheel.rotation.y = this.steerAngle;
+      else wheel.rotation.x += SPIN_RAD * this.wheelspin * dt;
     });
+    this.turnCalipers();
     if (this.steering) this.steering.rotation.y = -this.steerAngle * 5;
     if (this.indicator && !this.wrecked) {
       const flash = this.hazard || this.alarm > 0;
@@ -901,6 +1015,19 @@ export class Vehicle {
     const thump = this.flat.some(Boolean) ? Math.abs(Math.sin(roll)) * 0.012 * Math.min(1, Math.abs(this.speed)) : 0;
     this.body.rotation.set(this.leanPitch + this.sag.pitch + Math.sin(roll * 6.5) * 0.008 * shake, 0, this.leanRoll + this.sag.roll);
     this.body.position.y = Math.abs(Math.sin(roll * 3.25)) * 0.018 * shake + thump - this.sag.drop + this.squash;
+  }
+
+  /** Las pinzas de delante giran con la dirección, pero no ruedan: su eje es el del cubo. */
+  private turnCalipers(): void {
+    for (const [i, caliper] of this.calipers.entries()) {
+      const wheel = this.wheels[i];
+      if (i > 1 || !wheel) continue;
+      const home = (caliper.userData.home ??= caliper.position.clone()) as THREE.Vector3;
+      const [dx, dz] = [home.x - wheel.position.x, home.z - wheel.position.z];
+      const [sin, cos] = [Math.sin(this.steerAngle), Math.cos(this.steerAngle)];
+      caliper.position.set(wheel.position.x + dx * cos + dz * sin, home.y, wheel.position.z - dx * sin + dz * cos);
+      caliper.rotation.y = this.steerAngle;
+    }
   }
 
   /** Dos destellos en un lado y dos en el otro. */

@@ -9,7 +9,7 @@ const HIP = 0.69;
 
 describe('sentarse bajo un techo bajo', () => {
   it('nadie asoma por el techo de ningún coche, ni con pelo alto ni con gorra', () => {
-    for (const kind of CAR_KINDS.filter((k) => !isBike(k))) {
+    for (const kind of CAR_KINDS.filter((k) => !isBike(k) && !CAR_MODELS[k].open)) {
       const car = new Vehicle({ x: 0, z: 0, heading: 0 }, kind);
       for (const tall of [0.9, 1, 1.06]) for (const crown of [1.75, 1.79]) {
         const { scale, drop } = fitSeat(car.model, car.seat.y, crown * tall, tall);

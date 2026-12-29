@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** De qué está hecho lo que recibe el disparo. */
 export type Surface = 'stone' | 'wood' | 'metal' | 'glass' | 'earth';
 
-const PUFFS = 220;
+const PUFFS = 460;
 const SCRAPS = 90;
 const HOLES = 72;
 const STAINS = 28;
@@ -19,12 +19,15 @@ void main() {
   vTint = tint;
   vSeed = float(gl_VertexID) * 7.31;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  // La bocanada espesa se adelanta un poco: si no, el suelo la corta en rebanadas.
+  if (tint.a < 0.0) mv.z += size * 0.3;
   gl_Position = projectionMatrix * mv;
   gl_PointSize = size * uScale / gl_Position.w;
 }`;
 /**
  * Bocanada de borde irregular; con alfa > 1 es fuego o chispa: no recibe luz,
- * el borde se agita al consumirse y el centro sale más claro.
+ * el borde se agita al consumirse y el centro sale más claro. Con alfa negativo
+ * es humo espeso: cada bocanada se ilumina por arriba y se deshilacha al irse.
  */
 const FRAG = /* glsl */ `
 varying vec4 vTint;
@@ -44,6 +47,20 @@ void main() {
   float rough = lumps(at) * 0.65 + lumps(at * 2.3) * 0.35;
   float d = length(gl_PointCoord - 0.5) * 2.0 + (rough - 0.35) * (hot ? 0.75 : 0.5);
   float a = smoothstep(1.0, hot ? 0.55 : 0.3, d) * alpha;
+  if (vTint.a < 0.0) {
+    vec2 c = gl_PointCoord * 2.0 - 1.0;
+    vec2 q = gl_PointCoord * 2.2 + vSeed;
+    float n = lumps(q) * 0.5 + lumps(q * 2.3 + 5.0) * 0.3 + lumps(q * 5.1) * 0.2;
+    // El relieve del ruido inclina la luz: sin él, muchas bocanadas juntas son una mancha.
+    float below = lumps(q + vec2(0.0, 0.3)) * 0.6 + lumps(q * 2.3 + vec2(5.0, 5.5)) * 0.4;
+    a = (1.0 - smoothstep(0.35, 0.85, length(c) + (0.5 - n) * 1.2)) * -vTint.a;
+    if (a < 0.01) discard;
+    float lit = clamp(0.8 - c.y * 0.45 + (n - below) * 1.5, 0.3, 1.3);
+    gl_FragColor = vec4(vTint.rgb * uLight * lit, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   if (a < 0.01) discard;
   vec3 fire = vTint.rgb * mix(vec3(1.4, 1.7, 1.6), vec3(0.6, 0.26, 0.3), smoothstep(-0.05, 0.7, d));
   gl_FragColor = vec4(hot ? fire : vTint.rgb * uLight, a);
@@ -51,7 +68,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-interface Puff { life: number; ttl: number; vx: number; vy: number; vz: number; grow: number; size: number; alpha: number; hot: boolean; drag: number; fall: number }
+interface Puff { life: number; ttl: number; vx: number; vy: number; vz: number; grow: number; size: number; alpha: number; hot: boolean; thick: boolean; drag: number; fall: number }
 interface Scrap {
   at: THREE.Vector3; speed: THREE.Vector3; turn: THREE.Euler; spin: THREE.Vector3; size: THREE.Vector3; ttl: number; ground: number; rest: boolean;
 }
@@ -140,7 +157,7 @@ export class GunFx {
     }));
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
-    for (let i = 0; i < PUFFS; i += 1) this.puffs.push({ life: 1, ttl: 0, vx: 0, vy: 0, vz: 0, grow: 0, size: 0, alpha: 0, hot: false, drag: 0, fall: 0 });
+    for (let i = 0; i < PUFFS; i += 1) this.puffs.push({ life: 1, ttl: 0, vx: 0, vy: 0, vz: 0, grow: 0, size: 0, alpha: 0, hot: false, thick: false, drag: 0, fall: 0 });
 
     this.scrapMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.25 }), SCRAPS);
     for (let i = 0; i < SCRAPS; i += 1) {
@@ -197,7 +214,7 @@ export class GunFx {
   private puff(at: THREE.Vector3, color: number | THREE.Color, options: Partial<Puff> & { ttl: number; size: number; alpha: number }): void {
     const i = this.nextPuff;
     this.nextPuff = (i + 1) % PUFFS;
-    Object.assign(this.puffs[i]!, { life: 0, vx: 0, vy: 0, vz: 0, grow: 0, hot: false, drag: 3, fall: 0 }, options);
+    Object.assign(this.puffs[i]!, { life: 0, vx: 0, vy: 0, vz: 0, grow: 0, hot: false, thick: false, drag: 3, fall: 0 }, options);
     this.color.set(color);
     this.positions.set([at.x, at.y, at.z], i * 3);
     this.tints.set([this.color.r, this.color.g, this.color.b, 0], i * 4);
@@ -320,6 +337,27 @@ export class GunFx {
     });
   }
 
+  /** Goma quemada: nace pegada al suelo, se hincha deprisa y se queda flotando. `vx` y `vz`, lo que arrastra el coche. */
+  rubber(at: THREE.Vector3, color: number | null, force: number, vx: number, vz: number): void {
+    this.smokeTint.set(color ?? 0xcfcdc8);
+    this.smokeTint.multiplyScalar(rand(0.72, 1.08));
+    this.puff(at, this.smokeTint, {
+      ttl: rand(1.2, 2.8) * (0.7 + force * 0.6), size: rand(0.25, 0.5), grow: rand(1.4, 3) * (0.5 + force * 0.6), alpha: (color === null ? 0.8 : 0.95) * (0.35 + force * 0.65), thick: true,
+      vx: vx + rand(-1.5, 1.5), vy: rand(0.35, 1.5), vz: vz + rand(-1.5, 1.5), drag: 1.5,
+    });
+  }
+
+  /** Fogonazo del escape: una lengua corta que sale hacia atrás. */
+  backfire(at: THREE.Vector3, dx: number, dz: number, carX: number, carZ: number): void {
+    for (let i = 0; i < 4; i += 1) {
+      this.puff(at, this.smokeTint.setRGB(rand(1.6, 2.4), rand(0.45, 0.9), i === 0 ? 1.2 : 0.12), {
+        ttl: rand(0.07, 0.16), size: rand(0.12, 0.2) * (1 - i * 0.12), grow: -0.06, alpha: 1, hot: true, vx: carX + dx * rand(1.5, 4.5), vy: rand(0, 0.4), vz: carZ + dz * rand(1.5, 4.5), drag: 2,
+      });
+    }
+    this.light.position.copy(at).setY(at.y + 0.2);
+    this.light.intensity = Math.max(this.light.intensity, 6 * (1.15 - this.daylight * 0.7));
+  }
+
   /** Llama y su resplandor. */
   flame(at: THREE.Vector3, size = 1): void {
     this.puff(at, this.smokeTint.setRGB(rand(1.7, 2.5), rand(0.3, 0.55), 0.05), {
@@ -425,7 +463,8 @@ export class GunFx {
       this.positions[o + 2] = this.positions[o + 2]! + p.vz * dt;
       this.sizes[i] = p.life >= 1 ? 0 : p.size + p.grow * Math.sqrt(p.life);
       const fade = (1 - p.life) * p.alpha;
-      this.tints[i * 4 + 3] = p.hot ? 1 + fade : fade;
+      // El espeso no brota de golpe: coge cuerpo en el primer décimo de su vida.
+      this.tints[i * 4 + 3] = p.hot ? 1 + fade : p.thick ? -fade * Math.min(1, p.life * 10) : fade;
     });
     this.points.visible = live;
     if (live) for (const name of ['position', 'tint', 'size']) this.points.geometry.getAttribute(name).needsUpdate = true;

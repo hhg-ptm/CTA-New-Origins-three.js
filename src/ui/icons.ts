@@ -46,6 +46,8 @@ const DRAW: Record<IconName, string> = {
   brakes: '<circle cx="46" cy="31" r="25" fill="#9ba1a5"/><circle cx="46" cy="31" r="9" fill="#3a3e42"/><g fill="#5c6266"><circle cx="46" cy="14" r="2.4"/><circle cx="46" cy="48" r="2.4"/><circle cx="29" cy="31" r="2.4"/><circle cx="34" cy="19" r="2.4"/><circle cx="34" cy="43" r="2.4"/></g><path d="M58 9c14 6 20 14 20 22s-6 17-20 22l-5-10c13-7 13-17 0-24z" fill="C"/>',
   tyre: '<circle cx="50" cy="31" r="27" fill="#17181a"/><circle cx="50" cy="31" r="25" fill="none" stroke="C" stroke-width="3.5" stroke-dasharray="6 4"/><circle cx="50" cy="31" r="14" fill="#8d9296"/><circle cx="50" cy="31" r="5" fill="#3a3e42"/>',
   armour: '<path d="M50 5 76 13v17c0 14-10 23-26 28-16-5-26-14-26-28V13z" fill="C"/><path d="M50 5v53c16-5 26-14 26-28V13z" fill="D"/>',
+  exhaust: '<path d="M8 22h40l8-6v30l-8-6H8z" fill="C"/><ellipse cx="60" cy="31" rx="10" ry="18" fill="D"/><ellipse cx="60" cy="31" rx="6" ry="12" fill="#101113"/><path d="M76 22c6 2 6 16 0 18M84 17c9 4 9 24 0 28" fill="none" stroke="C" stroke-width="3" stroke-linecap="round"/>',
+  smoke: '<circle cx="24" cy="40" r="17" fill="#17181a"/><circle cx="24" cy="40" r="8" fill="#8d9296"/><g fill="C"><circle cx="48" cy="44" r="11"/><circle cx="62" cy="34" r="13"/><circle cx="78" cy="42" r="12"/><circle cx="80" cy="22" r="10"/><circle cx="64" cy="17" r="8"/></g>',
   wrench: '<path d="M70 8a14 14 0 0 0-17 17L25 45a7 7 0 1 0 9 9l23-25a14 14 0 0 0 18-16l-8 7-7-2-2-7z" fill="C"/>',
 };
 

@@ -145,13 +145,13 @@ import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
-import { barberTabs, clothesTabs, dealerTabs, garageTabs, type Closet, type OwnCar } from './ui/counters';
+import { barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
 import { rideClassOf, styleOf, type PlayerLook } from './game/npc-mind/social';
 import { dayOf } from './game/npc-mind/schedule';
-import { CARS_ON_SALE, stock, type CarOnSale, type Tuning } from './game/tuning';
+import { CARS_ON_SALE, FINISHES, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
 import { inMall } from './world/mall';
@@ -160,7 +160,7 @@ import { BAY_REACH } from './world/premises';
 import { Profiler, type Profile } from './render/profiler';
 import { ShopLife } from './game/shopLife';
 import { PLAYER_OUTFIT, type Outfit } from './render/outfit';
-import { ShopUi, type Offer, type ShopTab, type Stat } from './ui/shop';
+import { ShopUi, type Offer, type ShopSign, type ShopTab, type Stat } from './ui/shop';
 import { painted } from './render/paintAhead';
 import { Thumbs } from './ui/thumbs';
 import { LockUi } from './ui/lockpick';
@@ -1549,7 +1549,7 @@ const ALARM_S = 60;
 const ALARM_EVERY_S = 1.05;
 /** Los viejos y los más sencillos no la llevan; los caros, siempre; del resto, algo más de la mitad. */
 const NO_ALARM: ReadonlySet<CarKind> = new Set<CarKind>(['classic', 'sixties', 'hurdes', 'encina', 'romera', 'bubble', 'offroad']);
-const SURE_ALARM: ReadonlySet<CarKind> = new Set<CarKind>(['limousine', 'hypercar', 'grandtour', 'turbo', 'british', 'coupe', 'nacional', 'zeta', 'patrol', 'furgon']);
+const SURE_ALARM: ReadonlySet<CarKind> = new Set<CarKind>(['limousine', 'hypercar', 'grandtour', 'turbo', 'british', 'coupe', 'nacional', 'zeta', 'patrol', 'furgon', 'umbra', 'albor-gran', 'albor-cabrio', 'albor-coupe', 'pimienta', 'novanta', 'vendaval', 'bastion', 'halcon']);
 const alarmed = (kind: CarKind): boolean => !NO_ALARM.has(kind) && (SURE_ALARM.has(kind) || Math.random() < 0.55);
 
 function updateCarState(car: Vehicle, dt: number): void {
@@ -3083,7 +3083,8 @@ async function catchUp(): Promise<void> {
   warmUp();
   // Primero los de servicio: la policía puede acudir en cualquier momento.
   const onStreet = [...traffic.cars].sort((a, b) => b.unit - a.unit).map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
-  for (const file of new Set([...onStreet, ...CAR_KINDS].map(fileOf))) {
+  // Y los expuestos, que se ven desde la acera.
+  for (const file of new Set([...onStreet, ...displays.map((car) => car.kind), ...CAR_KINDS].map(fileOf))) {
     if (firstCars.has(file)) continue;
     await loadCar(file);
     await idle();
@@ -3094,13 +3095,59 @@ async function catchUp(): Promise<void> {
     model?.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       const material = (node.material as THREE.MeshStandardMaterial).clone();
-      if (material.name === 'Paint') material.color.set(sale.tuning.paint);
+      if (material.name === 'Paint') {
+        const { rough, metal } = FINISHES[sale.tuning.finish];
+        material.color.set(sale.tuning.paint);
+        if (rough >= 0) Object.assign(material, { roughness: rough, metalness: metal * 0.6 });
+      }
       if (material.name === 'Rim' && sale.tuning.rim !== null) material.color.set(sale.tuning.rim);
       node.material = material;
     });
     return model ? [[sale.id, model]] : [];
   });
   for (const _ of thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars))) await idle();
+}
+
+/** Humo de los neumáticos que patinan y petardeo al levantar el pie. */
+const puffAt = new THREE.Vector3();
+const rubber = { due: 0, gas: 0, pops: 0, next: 0 };
+function burnRubber(dt: number): void {
+  rubber.due += dt;
+  if (rubber.due >= 1 / 40) {
+    rubber.due = 0;
+    for (const car of fleet) {
+      if (car.slip < 0.3 || car.wrecked || car.wading > 0 || Math.hypot(car.x - player.position.x, car.z - player.position.z) > 70) continue;
+      const force = Math.min(1, (car.slip - 0.2) / 0.8) * (1 - 0.6 * road.wet);
+      const paved = isRoad(world.surfaceAt(car.x, car.z)) || !/^(soil|field|sand|grass)$/.test(world.surfaceAt(car.x, car.z));
+      const pace = car.speed * 0.35;
+      for (const { x, z } of car.treads()) {
+        if (Math.random() > 0.16 + force * 0.32) continue;
+        puffAt.set(x + (Math.random() - 0.5) * 0.2, car.y + 0.12, z + (Math.random() - 0.5) * 0.2);
+        fx.rubber(puffAt, paved ? car.tuning?.smoke ?? null : 0xa08a66, force, Math.sin(car.heading) * (pace - force * 1.4), Math.cos(car.heading) * (pace - force * 1.4));
+      }
+    }
+  }
+  const driven = vehicle.occupied && vehicle.tuning?.pops && !vehicle.model.bike && !vehicle.wrecked;
+  if (!driven) {
+    Object.assign(rubber, { gas: 0, pops: 0 });
+    return;
+  }
+  // Hace falta haber ido un rato a fondo: a gas suelto y despacio no hay nada que quemar.
+  if (vehicle.throttle > 0.7) {
+    rubber.gas = Math.min(1.5, rubber.gas + dt);
+    rubber.pops = 0;
+  } else {
+    if (rubber.gas > 0.6 && Math.abs(vehicle.speed) > 7) Object.assign(rubber, { pops: 3 + Math.floor(Math.random() * 4), next: 0.05 });
+    rubber.gas = 0;
+  }
+  if (rubber.pops === 0) return;
+  rubber.next -= dt;
+  if (rubber.next > 0) return;
+  rubber.pops -= 1;
+  rubber.next = 0.06 + Math.random() * 0.16;
+  const [sin, cos] = [Math.sin(vehicle.heading), Math.cos(vehicle.heading)];
+  for (const at of vehicle.exhausts()) fx.backfire(at, -sin, -cos, sin * vehicle.speed, cos * vehicle.speed);
+  sound.play('shotgun', vehicle, { gain: 0.16 + Math.random() * 0.08, rate: 1.7 + Math.random() * 0.5, reach: 18 });
 }
 
 let attackDelay = 0;
@@ -3230,10 +3277,31 @@ player.dress(closet.outfit);
 
 /** Lo que enfoca la cámara mientras se compra. */
 let stageAt: THREE.Vector3 | null = null;
+/** El ángulo más parecido al pedido desde el que ni una pared ni un mueble tapan lo que se mira. */
+function clearYaw(at: THREE.Vector3, distance: number, pitch: number, yaw: number, skip: number): number {
+  const rise = Math.sin(THREE.MathUtils.degToRad(pitch));
+  const flat = Math.cos(THREE.MathUtils.degToRad(pitch));
+  const free = (turn: number): number => {
+    for (let r = skip; r < distance; r += 0.2) {
+      const [x, z] = [at.x + Math.cos(turn) * flat * r, at.z + Math.sin(turn) * flat * r];
+      if (world.touches(x, z, 0.12, 0, at.y - 0.3 + rise * r)) return r;
+    }
+    return distance;
+  };
+  let best = { turn: yaw, free: free(yaw) };
+  for (let i = 1; i <= 8 && best.free < distance; i += 1) for (const s of [-1, 1]) {
+    const turn = yaw + s * i * 0.38;
+    const room = free(turn);
+    if (room > best.free + 0.35) best = { turn, free: room };
+  }
+  return best.turn;
+}
+
 function stage(at: THREE.Vector3, distance: number, pitch: number, yaw?: number): void {
   stageAt = at;
-  const covered = shopUi.root.clientWidth / Math.max(1, window.innerWidth);
-  iso.stage(distance, pitch, covered < 0.8 ? covered : 0, yaw);
+  // La tarifa va a la izquierda: lo que se enseña se corre hacia el otro lado.
+  const { covered } = shopUi;
+  iso.stage(distance, pitch, covered < 0.8 ? -covered : 0, yaw);
 }
 function unstage(): void {
   stageAt = null;
@@ -3250,6 +3318,7 @@ function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']):
     closet.show(closet.outfit);
   }
   shopUi.show({
+    sign: fit?.front.sign ?? { board: 0x5b4a6e, trim: 0xd8c8e8, ink: '#f7efff', font: 'narrow' },
     name: fit ? name! : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
     line: fit ? fit.greet : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
     money: () => wallet.balance,
@@ -3263,8 +3332,11 @@ function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']):
       closet.show(closet.outfit);
     },
   });
-  stage(player.position.clone().setY(player.position.y + (barber ? 1.42 : 0.88)), barber ? 1.9 : 4.6, barber ? 8 : 14);
-  player.turnTo(Math.cos(iso.yaw), Math.sin(iso.yaw));
+  const at = player.position.clone().setY(player.position.y + (barber ? 1.42 : 0.88));
+  const [away, pitch] = barber ? [1.9, 8] : [4.6, 14];
+  const yaw = clearYaw(at, away, pitch, iso.yaw, 0.4);
+  stage(at, away, pitch, yaw);
+  player.turnTo(Math.cos(yaw), Math.sin(yaw));
 }
 
 /** Taller en cuya plaza hay un coche, o a cuyo mecánico se tiene delante. */
@@ -3339,27 +3411,38 @@ function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageA
       car.tune(shop.tuning);
       Object.assign(careOf(car), { smoke: 0, shot: false });
     },
+    look(from: CarAngle) {
+      const front = Math.PI / 2 - car.heading + 0.25;
+      const [turn, away, pitch, up] = { front: [0, 7.2, 21, 0.6], rear: [Math.PI - 0.95, 6.6, 12, 0.55], side: [0.75, 7.6, 11, 0.65], wheel: [0.5, 5.4, 7, 0.45] }[from] as [number, number, number, number];
+      stage(new THREE.Vector3(car.x, car.y + up, car.z), away * Math.max(1, car.bulk.nose / 2.35), pitch, front + turn);
+    },
   };
   shopUi.show({
-    name: style?.name ?? 'Taller', line: style?.greet ?? '¿Qué le hacemos? Lo que elijas se ve puesto antes de pagar.', money: () => wallet.balance, tabs: garageTabs(shop, wallet),
+    home: () => shop.look('front'), ...hallSign(car, style?.frame), name: style?.name ?? 'Taller', line: style?.greet ?? '¿Qué le hacemos? Lo que elijas se ve puesto antes de pagar.', money: () => wallet.balance, tabs: garageTabs(shop, wallet),
     live: true, revert: () => car.tune(shop.tuning), onClose: unstage,
   });
-  stage(new THREE.Vector3(car.x, car.y + 0.55, car.z), 9.5, 24);
+  shop.look('front');
+}
+
+/** El rótulo de la nave en la que se está, con el filo del color de la casa. */
+function hallSign({ x, z }: { x: number; z: number }, trim = 0xc8553a): { sign?: ShopSign } {
+  const look = world.hallAt(x, z)?.def.look;
+  return look ? { sign: { board: look.board, trim: look.board === trim ? look.trim : trim, ink: look.ink, font: look.font } } : {};
 }
 
 /** Lo que vende un concesionario. */
 const salesOf = ({ stock, order = [] }: DealerDef): readonly CarOnSale[] => (stock ? [...stock, ...order].map((id) => CARS_ON_SALE.find((s) => s.id === id)!) : CARS_ON_SALE);
 
 /** Concesionario: el vendedor o uno de los coches expuestos (con su posición en la lista). */
-function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: number; dealer: DealerDef; room: (typeof showrooms)[number] } | null {
+function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: string | undefined; dealer: DealerDef; room: (typeof showrooms)[number] } | null {
   if (vehicle.occupied || player.floor !== 0) return null;
   for (const [i, dealer] of world.zone.dealers.entries()) {
     const room = showrooms[i]!;
     const clerk = npcs.agents.find((a) => a.id === dealer.clerk);
-    if (Math.hypot(dealer.desk.x - px, dealer.desk.z - pz) < 2.2) return { clerk, pick: 0, dealer, room };
+    if (Math.hypot(dealer.desk.x - px, dealer.desk.z - pz) < 2.2) return { clerk, pick: undefined, dealer, room };
     const away = (d: Vehicle): number => Math.hypot(d.x - px, d.z - pz);
     const near = room.reduce<(typeof room)[number] | null>((best, d) => (away(d.car) < (best ? away(best.car) : 3.7) ? d : best), null);
-    if (near) return { clerk, pick: Math.max(0, salesOf(dealer).indexOf(near.sale)), dealer, room };
+    if (near) return { clerk, pick: near.sale.id, dealer, room };
   }
   return null;
 }
@@ -3379,7 +3462,9 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
   const freeBay = (): Bay | undefined => deliveries.find((bay) => !fleet.some((car) => Math.hypot(car.x - bay.x, car.z - bay.z) < 4.4));
   /** Lo que se vende sin estar expuesto ocupa un momento la primera plaza. */
   let guest: Vehicle | null = null;
+  let shown: CarOnSale | null = null;
   const restore = (): void => {
+    shown = null;
     for (const { car, sale } of room) car.tune(sale.tuning);
     if (!guest) return;
     guest.dispose();
@@ -3387,7 +3472,7 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
     room[0]!.car.body.visible = true;
   };
   shopUi.show({
-    name: style?.name ?? 'Concesionario', line: style?.greet ?? 'Todos con papeles, seguro y la llave en la mano.', money: () => wallet.balance, live: true, revert: restore, onClose: unstage,
+    ...hallSign(dealer.desk, style?.trim), name: style?.name ?? 'Concesionario', line: style?.greet ?? 'Todos con papeles, seguro y la llave en la mano.', money: () => wallet.balance, live: true, revert: restore, onClose: unstage,
     tabs: dealerTabs({
       sales: salesOf(dealer),
       own: () => ownCars,
@@ -3397,6 +3482,9 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
         restore();
         let car = (room.find((d) => d.sale === sale) ?? room.find((d) => d.sale.kind === sale.kind))?.car;
         const model = carModels.get(sale.kind);
+        shown = sale;
+        // Si aún no ha llegado, se pide ya y se enseña en cuanto esté.
+        if (!model) void loadCar(fileOf(sale.kind)).then(() => { if (shown === sale && carModels.has(sale.kind)) this.preview(sale); });
         if (!car && model) {
           room[0]!.car.body.visible = false;
           car = guest = createVehicle(room[0]!.car, sale.kind);
@@ -3463,6 +3551,7 @@ function openShop(shop: Building): void {
   }
   releaseInput();
   shopUi.show({
+    sign: shop.def.fit?.front.sign ?? { board: 0x3a4a3a, trim: 0xc8553a, ink: '#f4efe2', font: 'heavy' },
     name: shop.def.fit ? shop.def.name! : kind === 'gunshop' ? 'Armería' : kind === 'store' ? 'Ultramarinos' : 'Bar La Cigüeña',
     line: shop.def.fit ? shop.def.fit.greet : kind === 'gunshop' ? 'Todo lo que se vende aquí sale con licencia a tu nombre.' : kind === 'store' ? 'Buenas, ¿qué te pongo?' : '¿Qué va a ser?',
     money: () => wallet.balance,
@@ -4563,7 +4652,7 @@ function openCargo(car: Vehicle): void {
   const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
   const name = (slot: { item: { name: string } }): string => slot.item.name.replace(' (sin registrar)', '');
   shopUi.show({
-    name: CAR_MODELS[car.kind].name, line: 'La parte de atrás.', money: () => wallet.balance,
+    name: `${CAR_MODELS[car.kind].name.charAt(0).toUpperCase()}${CAR_MODELS[car.kind].name.slice(1)}`, line: 'La parte de atrás.', money: () => wallet.balance,
     onClose() {
       cargoOpen = null;
       closeGate(car);
@@ -4861,12 +4950,12 @@ function updateCab(dt: number): void {
 
 const LUXURY = 44_000;
 const carShelf = (title: string, fits: (s: CarOnSale) => boolean): ShopTab => {
-  const [tab] = dealerTabs({ sales: CARS_ON_SALE.filter(fits), own: () => ownCars, full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar, takeBack() {} }, wallet);
-  return { title, empty: '', offers: () => tab!.offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
+  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar }, CARS_ON_SALE.filter(fits), wallet);
+  return { title, empty: '', offers: () => offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
 };
 const usedCars = dealerTabs({
   own: () => ownCars.filter(({ car }) => !car.occupied && !car.boarding && !towing.has(car)), full: () => null, image: () => '', preview() {}, deliver() {}, takeBack: takeBackCar,
-}, wallet)[1]!;
+}, wallet).at(-1)!;
 
 let hoaxes = 0;
 /** Vecinos a los que ya se les ha apuntado el número. */
@@ -5735,6 +5824,7 @@ function step(dt: number, now: number): void {
   // un talud o un muro de contención tapa al jugador.
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
   const lens = activeCamera() as THREE.PerspectiveCamera;
+  burnRubber(dt);
   fx.update(dt, (finish.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
   const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
   mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);

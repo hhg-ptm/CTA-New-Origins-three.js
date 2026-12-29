@@ -20,8 +20,8 @@ const FREE: Fit = { scale: 1, drop: 0 };
  * caderas en el cojín. `crown` es lo que mide de pie, con pelo y gorra, y
  * `tall` su escala.
  */
-export function fitSeat(model: Pick<CarModel, 'cabin' | 'bike' | 'bulk'>, seatY: number, crown: number, tall = 1): Fit {
-  if (model.bike) return FREE;
+export function fitSeat(model: Pick<CarModel, 'cabin' | 'bike' | 'bulk' | 'open'>, seatY: number, crown: number, tall = 1): Fit {
+  if (model.bike || model.open) return FREE;
   const over = seatY + crown - (model.cabin.top - LINING);
   if (over <= 0) return FREE;
   const sink = Math.min(SINK, over);
