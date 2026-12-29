@@ -462,9 +462,12 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
     for (const { poly, paved, bars } of zone.islets ?? []) {
       if (paved || !bars) continue;
       const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+      const [u0, w0, u1, w1] = [Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs))];
+      if (u0 >= u1 || w0 >= w1) continue;
+      // De los miles de árboles, los que pueden tocarla: se pregunta por cada mata.
+      const trunks = zone.trees.filter((t) => t.x > u0 - 1 && t.x < u1 + 1 && t.z > w0 - 1 && t.z < w1 + 1);
       // Lo que cae en este trozo, sin pisar el bordillo ni los troncos.
-      garden.bedding((x, z) => mine({ x, z }) && pointInPolygon(x, z, poly) && toEdge({ x, z }, poly) > 0.45 && zone.trees.every((t) => Math.hypot(t.x - x, t.z - z) > 0.6),
-        Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs)));
+      garden.bedding((x, z) => mine({ x, z }) && pointInPolygon(x, z, poly) && toEdge({ x, z }, poly) > 0.45 && trunks.every((t) => Math.hypot(t.x - x, t.z - z) > 0.6), u0, w0, u1, w1);
     }
     yield;
     const { cx, cz } = chunkCoordsAt((x0 + x1) / 2, (z0 + z1) / 2);
