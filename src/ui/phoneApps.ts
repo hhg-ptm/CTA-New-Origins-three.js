@@ -352,6 +352,8 @@ export class PhoneApps {
     let at = 0;
     return {
       title, tone,
+      // Mientras falte alguna foto se repasa cada poco, y aparecen según se hacen.
+      get live() { return tabs[at]!.offers().some((o) => o.image === '') ? 1.5 : Infinity; },
       body: () => {
         const offers = tabs[at]!.offers();
         return [
@@ -396,7 +398,7 @@ export class PhoneApps {
   private motor(): Page {
     const { host } = this;
     const list = this.shop('Al Volante', '#b5432f', host.shops.cars, 'Al Volante');
-    return { ...list, body: () => [row({ lead: appIcon('car', '#b5432f'), title: 'Mis vehículos', sub: `${host.cars().length} en total` }, () => this.phone.go(this.garage())), ...list.body()] };
+    return { ...list, get live() { return list.live ?? Infinity; }, body: () => [row({ lead: appIcon('car', '#b5432f'), title: 'Mis vehículos', sub: `${host.cars().length} en total` }, () => this.phone.go(this.garage())), ...list.body()] };
   }
 
   private garage(): Page {

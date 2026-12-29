@@ -97,6 +97,7 @@ describe('tiendas', () => {
     expect(offered('sedan', 'caliper')).toBe(CAR_MODELS.sedan.calipers === true);
     const tabs = dealerTabs({ own: () => [], full: () => null, preview() {}, image: () => '', deliver() {}, takeBack() {} }, new Wallet(0));
     expect(tabs.flatMap((t) => t.offers()).map((o) => o.id).sort()).toEqual(CARS_ON_SALE.map((s) => s.id).sort());
+    expect(CARS_ON_SALE.filter((s) => s.fresh).length).toBe(9);
   });
 
   it('con el freno echado y a fondo se quema rueda sin moverse', () => {

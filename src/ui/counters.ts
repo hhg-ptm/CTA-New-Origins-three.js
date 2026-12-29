@@ -190,7 +190,7 @@ export interface Showroom {
 const AISLES: readonly [string, ReadonlySet<CarKind>][] = [
   ['Deportivos', new Set<CarKind>(['novanta', 'vendaval', 'hypercar', 'turbo', 'albor-coupe', 'albor-cabrio', 'albor-gran', 'coupe', 'muscle'])],
   ['Lujo', new Set<CarKind>(['bastion', 'limousine', 'pimienta', 'grandtour'])],
-  ['Todoterrenos y camionetas', new Set<CarKind>(['halcon', 'umbra', 'yama', 'suv', 'pickup', 'offroad', 'encina'])],
+  ['Todoterrenos', new Set<CarKind>(['halcon', 'umbra', 'yama', 'suv', 'pickup', 'offroad', 'encina'])],
   ['Clásicos', new Set<CarKind>(['centella', 'tora', 'classic', 'bubble', 'sixties'])],
   ['Furgonetas', new Set<CarKind>(['van', 'arroyo', 'tajo', 'romera'])],
 ];
@@ -213,11 +213,13 @@ export function carOffers(room: Pick<Showroom, 'full' | 'preview' | 'deliver' | 
   });
 }
 
+/** Lo que hay a la venta, por pasillos y de más caro a más barato. */
+export const aislesOf = (sales: readonly CarOnSale[]): (readonly [string, readonly CarOnSale[]])[] =>
+  [...AISLES.map(([title]) => title), 'Turismos', 'Motos'].map((title) => [title, sales.filter((s) => aisleOf(s.kind) === title).sort((a, b) => b.price - a.price)] as const).filter(([, some]) => some.length > 0);
+
 export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
-  const sales = room.sales ?? CARS_ON_SALE;
-  const aisles = [...AISLES.map(([title]) => title), 'Turismos', 'Motos'].map((title) => [title, sales.filter((s) => aisleOf(s.kind) === title).sort((a, b) => b.price - a.price)] as const);
   return [
-    ...aisles.filter(([, some]) => some.length > 0).map(([title, some]): ShopTab => ({
+    ...aislesOf(room.sales ?? CARS_ON_SALE).map(([title, some]): ShopTab => ({
       title, empty: '', brief: () => `desde ${some.at(-1)!.price.toLocaleString('es-ES')} €`, offers: () => carOffers(room, some, wallet),
     })),
     {
