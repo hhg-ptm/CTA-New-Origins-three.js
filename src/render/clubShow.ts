@@ -234,6 +234,12 @@ export class ClubShow {
     this.clubs = buildings.filter((b) => b.fit?.club);
   }
 
+  /** Una discoteca entera, para ensayarla sin que se vea. */
+  sample(): THREE.Object3D | null {
+    const [def] = this.clubs;
+    return def ? new Show(def, this.ground).root : null;
+  }
+
   /** `inside`, el local en el que está el jugador. */
   update(dt: number, at: { x: number; z: number }, inside: BuildingDef | null, open: (def: BuildingDef) => boolean, shown: (def: BuildingDef) => boolean): void {
     this.clock += dt;

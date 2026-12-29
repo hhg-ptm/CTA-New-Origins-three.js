@@ -28,6 +28,7 @@ import { installGrade } from './render/grade';
 import { CloudMap, createSky } from './render/sky';
 import { lightSigns } from './render/signs';
 import { ClubShow, onDanceFloor } from './render/clubShow';
+import { shadowStandIns, standIn } from './render/rehearsal';
 import { shineIndoors } from './render/windows';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
@@ -36,7 +37,8 @@ import { VIEW_MODES, Viewpoint, type ViewMode } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
-import { ripple } from './render/water';
+import { POOL_BLUE, ripple } from './render/water';
+import { crossingFace } from './world/fixtures';
 import { DriftingLeaves, Rain } from './render/rain';
 import { BeamStops, Headlights, riseAhead, shineOn } from './render/headlights';
 import { Weather, type Sky } from './game/weather';
@@ -123,6 +125,7 @@ import {
 } from './game/weapons';
 import { Reticle } from './ui/reticle';
 import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
+import { gripHand } from './game/gripHands';
 import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
 import { Bike, createVehicle, SPILL_MS } from './game/bike';
@@ -3053,27 +3056,68 @@ function applySharpness(): void {
 }
 applySharpness();
 /**
- * Compila en segundo plano lo que aparece de golpe con el primer tiro o el primer
- * agente armado: hacerlo en ese momento paraba la imagen casi una décima.
+ * Compila en segundo plano, de uno en uno, lo que aparece de golpe a media partida: la otra cámara, el primer
+ * tiro, una moto, la discoteca. Hacerlo al salir a escena paraba la imagen hasta medio segundo cada vez.
  */
-function warmUp(): void {
-  const spare = new THREE.Group();
+async function warmUp(): Promise<void> {
+  const spare: THREE.Object3D[] = [];
+  // Primero la ciudad a media distancia, que entra entera al cambiar de cámara.
+  const plain = (options: THREE.MeshStandardMaterialParameters): THREE.Material => new THREE.MeshStandardMaterial(options);
+  const drawn = new THREE.Texture();
+  drawn.colorSpace = THREE.SRGBColorSpace;
+  const crown = mats.foliage('broad');
+  crown.vertexColors = true;
+  for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({})]) spare.push(standIn(material, { batched: true }));
+  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(mats.curtain), standIn(mats.roofTiles()));
   const model = carModels.get('compact-car');
   if (model) {
     const car = new Vehicle(undefined, 'compact-car');
     car.attachModel(model, 0xffffff);
     new CarWear(car.body, car.root);
     car.detail(true);
-    spare.add(car.root);
+    spare.push(car.root);
   }
-  for (const { id } of WEAPON_CATALOG) spare.add(createWeaponModel(id));
+  for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
+  // La mano que sostiene el arma larga cambia de forma.
+  const grip = gripHand('smg', weaponHold('smg').shape!, 'Left');
+  spare.push(standIn(plain({}), {}, grip));
   // Copas que se aclaran al pasar por debajo y matas de hierba.
   const leaf = new THREE.PlaneGeometry();
   leaf.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3));
   const tuft = new THREE.InstancedMesh(leaf, mats.foliage('grass'), 1);
   tuft.setColorAt(0, new THREE.Color());
-  spare.add(new THREE.Mesh(leaf, mats.faded(mats.foliage('broad'))), tuft);
-  void renderer.compileAsync(spare, iso.camera, scene);
+  spare.push(new THREE.Mesh(leaf, mats.faded(crown)), tuft);
+  const club = clubShow.sample();
+  if (club) spare.push(club);
+  for (const piece of spare) await rehearse(piece);
+  for (const piece of shadowStandIns(grip)) await rehearse(piece, true);
+}
+/** Como el mapa de sombras a la hora de elegir sombreador; no se pinta en él. */
+const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
+async function rehearse(piece: THREE.Object3D, shadow = false): Promise<void> {
+  await idle();
+  const { fog } = scene;
+  // En el mapa de sombras no hay niebla ni color. Aquí solo se elige el sombreador: todo vuelve a su sitio antes de dibujar nada.
+  const target = renderer.getRenderTarget();
+  if (shadow) {
+    scene.fog = null;
+    renderer.setRenderTarget(shadowTarget);
+  }
+  const compiled = renderer.compileAsync(piece, iso.camera, scene);
+  if (shadow) {
+    scene.fog = fog;
+    renderer.setRenderTarget(target);
+  }
+  await compiled;
+}
+/** Las motos se pintan de otra manera que los coches. */
+async function warmBike(kind: CarKind): Promise<void> {
+  const model = carModels.get(kind);
+  if (!model) return;
+  const bike = new Vehicle(undefined, kind);
+  bike.attachModel(model, 0xffffff);
+  bike.detail(true);
+  await rehearse(bike.root);
 }
 /** Un rato en que el navegador no tiene nada que hacer. */
 const idle = (): Promise<void> => new Promise((resolve) => {
@@ -3082,7 +3126,7 @@ const idle = (): Promise<void> => new Promise((resolve) => {
 });
 /** Lo que no hace falta para empezar: los demás coches y las miniaturas de las tiendas. De uno en uno, sin parar el juego. */
 async function catchUp(): Promise<void> {
-  warmUp();
+  const warm = warmUp();
   // Primero los de servicio: la policía puede acudir en cualquier momento.
   const onStreet = [...traffic.cars].sort((a, b) => b.unit - a.unit).map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
   // Y los expuestos, que se ven desde la acera.
@@ -3091,6 +3135,8 @@ async function catchUp(): Promise<void> {
     await loadCar(file);
     await idle();
   }
+  await warm;
+  for (const kind of ['scooter', 'trail'] as const) await warmBike(kind);
   // Los coches en venta se retratan con su pintura.
   const cars = [...CARS_ON_SALE].sort((a, b) => Number(b.fresh ?? false) - Number(a.fresh ?? false)).flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);

@@ -14,7 +14,7 @@ const BINS = [0x565b5d, 0x565b5d, 0x2f6b48] as const;
 
 let sign: THREE.MeshStandardMaterial | null = null;
 /** Cara de la señal de paso de peatones, dibujada: cuadro azul, triángulo blanco y peatón. */
-function crossingFace(): THREE.MeshStandardMaterial {
+export function crossingFace(): THREE.MeshStandardMaterial {
   if (sign) return sign;
   sign = new THREE.MeshStandardMaterial({ name: 'CrossingSign', color: 0xffffff, roughness: 0.5 });
   if (typeof document === 'undefined') return sign;
