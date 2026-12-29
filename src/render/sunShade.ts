@@ -50,6 +50,22 @@ function skipDarkLamps(): void {
   if (!lamp.test(chunk)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
   // Apagada o fuera de su alcance, ni siquiera se mide la distancia con raíces y potencias.
   THREE.ShaderChunk.lights_fragment_begin = chunk.replace(lamp, (_all, info: string, direct: string) => `if ( pointLight.color.r > 0.0 && dot( pointLight.position - geometryPosition, pointLight.position - geometryPosition ) < pointLight.distance * pointLight.distance ) { ${info}if ( directLight.visible ) { ${direct} } }`);
+  loopLamps();
+}
+
+/**
+ * Three.js copia el cálculo entero una vez por cada luz puntual. Como bucle de verdad la imagen es la misma, y en
+ * Windows cada sombreador se compila en una fracción del tiempo: eran segundos de carga y congelaciones al estrenar
+ * un material.
+ */
+function loopLamps(): void {
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const loop = /#pragma unroll_loop_start\s+(for \( int i = 0; i < NUM_POINT_LIGHTS; i \+\+ \) \{[\s\S]*?\})\s*#pragma unroll_loop_end/;
+  // Las farolas no dan sombra: su trozo solo vale desenrollado.
+  const shadow = /#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS \)[\s\S]*?#endif/;
+  const body = loop.exec(chunk)?.[1];
+  if (!body || !shadow.test(body)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
+  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(loop, () => body.replace(shadow, ''));
 }
 
 /**
