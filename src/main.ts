@@ -10,6 +10,7 @@ import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
 import type { Trip } from './game/web';
 import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
+import { nearby } from './core/around';
 import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
 import { FLOOR_M, PLAYER, START_MONEY } from './config';
@@ -1068,7 +1069,8 @@ const paths = new PathGrid(world, world.zone.bounds);
 const { zebras } = world.zone;
 if (zebras?.length) {
   // Se cruza por los pasos: el resto de la calzada se evita si el rodeo no es muy grande.
-  paths.toll = (x, z) => isRoad(world.surfaceAt(x, z)) && !zebras.some((q) => {
+  const crossings = nearby(zebras, (q) => Math.hypot(2, Math.max(Math.abs(q.left), Math.abs(q.right)) + 0.8));
+  paths.toll = (x, z) => isRoad(world.surfaceAt(x, z)) && !crossings(x, z).some((q) => {
     const [dx, dz, sin, cos] = [x - q.x, z - q.z, Math.sin(q.angle), Math.cos(q.angle)];
     const right = dz * sin - dx * cos;
     return Math.abs(dx * sin + dz * cos) < 2 && right > -q.left - 0.8 && right < q.right + 0.8;
