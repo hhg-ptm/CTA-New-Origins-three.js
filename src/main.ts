@@ -5735,7 +5735,10 @@ function step(dt: number, now: number): void {
     // Conduciendo se prepara lo que va a estar delante dentro de un par de segundos.
     const ahead = vehicle.occupied ? vehicle.speed * 2.2 : 0;
     onwardAt.set(px + Math.sin(vehicle.heading) * ahead, pz + Math.cos(vehicle.heading) * ahead);
-    world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || carrier() ? 5 : 3, 1));
+    // De pasajero, lo mismo hacia donde se va: si no, los trozos de al lado había que montarlos de golpe al llegar.
+    const borne = !vehicle.occupied && Math.hypot(passed.vx, passed.vz) > 8;
+    if (borne) onwardAt.set(px + passed.vx * 2.2, pz + passed.vz * 2.2);
+    world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || borne || carrier() ? 5 : 3, 1));
   }
   distance.grow(performance.now() + spare(1, 0.3));
   paths.work(spare(1.5));
