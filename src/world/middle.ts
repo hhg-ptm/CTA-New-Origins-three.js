@@ -61,4 +61,8 @@ export class Middle {
   cull(frustum: THREE.Frustum): void {
     this.batches.cull(frustum);
   }
+
+  warm(): boolean {
+    return this.batches.warm();
+  }
 }

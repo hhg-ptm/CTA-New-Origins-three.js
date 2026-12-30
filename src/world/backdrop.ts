@@ -289,4 +289,9 @@ export class Backdrop {
     this.ground.cull(frustum);
     this.batches.cull(frustum);
   }
+
+  /** Sube a la gráfica, de una en una, las hojas que aún no se han visto. True si quedaba alguna. */
+  warm(): boolean {
+    return this.ground.warm() || this.batches.warm();
+  }
 }

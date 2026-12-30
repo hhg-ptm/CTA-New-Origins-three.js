@@ -50,4 +50,31 @@ describe('lotes de mallas quietas', () => {
     batch.cull(ahead());
     expect(fresh.page.getVisibleAt(fresh.id)).toBe(true);
   });
+
+  it('sube a la gráfica una hoja que no se ha visto sin enseñar ninguna pieza, y solo una vez', () => {
+    const batch = new Batch(new THREE.Group(), new THREE.MeshBasicMaterial(), SIZE);
+    const back = batch.add(box(0, 20));
+    batch.cull(ahead());
+    // Acaba de llegar: puede venir más detrás.
+    expect(batch.warm()).toBe(false);
+    for (let i = 0; i < 30; i += 1) batch.cull(ahead());
+    expect(batch.warm()).toBe(true);
+    expect(back.page.visible).toBe(true);
+    expect(back.page.getVisibleAt(back.id)).toBe(false);
+    batch.cull(ahead());
+    expect(back.page.visible).toBe(false);
+    for (let i = 0; i < 30; i += 1) batch.cull(ahead());
+    expect(batch.warm()).toBe(false);
+    // Con una pieza nueva vuelve a hacer falta.
+    batch.add(box(3, 20));
+    for (let i = 0; i < 30; i += 1) batch.cull(ahead());
+    expect(batch.warm()).toBe(true);
+  });
+
+  it('no sube por adelantado lo que ya se ha dibujado', () => {
+    const batch = new Batch(new THREE.Group(), new THREE.MeshBasicMaterial(), SIZE);
+    batch.add(box(0, -20));
+    for (let i = 0; i < 30; i += 1) batch.cull(ahead());
+    expect(batch.warm()).toBe(false);
+  });
 });

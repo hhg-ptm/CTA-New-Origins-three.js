@@ -78,6 +78,10 @@ export class FarGround {
     this.coarse.cull(frustum);
   }
 
+  warm(): boolean {
+    return this.coarse.warm() || this.fine.warm();
+  }
+
   /** Apunta que hay una losa fina más, o una menos: la grande solo se ve si le falta alguna encima. */
   private cover(i: number, j: number, more: 1 | -1): void {
     const [a, b] = [Math.floor(i / COARSE), Math.floor(j / COARSE)];

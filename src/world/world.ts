@@ -40,6 +40,15 @@ const KEPT_CHUNKS = 120;
 export const MIDDLE_RADIUS = 6;
 /** Vértices que se suben a la gráfica por fotograma, como mucho y a pieza entera. */
 const WARM_VERTICES = 30000;
+/** Y de lo que ya está encendido, que no corre tanta prisa: solo hace falta al mirar al horizonte. */
+const WARM_AROUND = 5000;
+
+/** Un trozo que se está subiendo a la gráfica: por qué hijo va y qué mallas de él faltan. */
+interface WarmJob {
+  chunk: WorldChunk;
+  next: number;
+  meshes?: THREE.Mesh[];
+}
 /** Celda del índice de choques y mayor radio que se consulta con él. */
 const CELL = 1.5;
 const CELL_REACH = 1.2;
@@ -144,7 +153,9 @@ export class World implements CollisionWorld {
   /** Los que aún no se han subido a la gráfica: solo hace falta cuando están a punto de verse con detalle. */
   private readonly cold = new Set<WorldChunk>();
   /** Trozos recién hechos cuya geometría se sube a la gráfica poco a poco, antes de que hagan falta. */
-  private readonly warming: { chunk: WorldChunk; next: number }[] = [];
+  private readonly warming: WarmJob[] = [];
+  /** Se ha dibujado desde la última vez que se preparó algo. */
+  private drawn = false;
   /** Lo que se está subiendo en este fotograma. */
   private warm: THREE.Object3D[] = [];
   private hugeOnes: { block: Block | Mall; plan: World['plans'][number]; root: THREE.Object3D; sphere: THREE.Sphere }[] = [];
@@ -305,17 +316,24 @@ export class World implements CollisionWorld {
    * ya está todo en la gráfica y no se nota el salto.
    */
   private warmUp(): void {
-    for (const node of this.warm) node.traverse((o) => { o.frustumCulled = true; });
-    this.warm = [];
     const job = this.warming[0];
-    if (!job) return;
-    if (job.chunk.grow) {
+    if (job?.chunk.grow) {
       job.chunk.grow();
       this.pose(job.chunk);
       return;
     }
+    // Durante la carga se llama muchas veces sin dibujar: lo que no se ha dibujado no ha llegado a la gráfica.
+    if (!this.drawn) return;
+    this.drawn = false;
+    for (const node of this.warm) node.traverse((o) => { o.frustumCulled = true; });
+    this.warm = [];
+    if (!job) return;
     const { children } = job.chunk.root;
-    if (this.active.includes(job.chunk) || job.next >= children.length) {
+    if (this.active.includes(job.chunk) && (job.next < children.length || job.meshes?.length)) {
+      this.warmAround(job);
+      return;
+    }
+    if (job.next >= children.length) {
       this.pose(job.chunk);
       this.warming.shift();
       return;
@@ -336,6 +354,27 @@ export class World implements CollisionWorld {
       this.warm.push(child);
     });
     job.chunk.root.visible = true;
+  }
+
+  /**
+   * Lo mismo con un trozo que ya está encendido. Desde arriba solo entra en cámara una parte; el resto se subía de golpe al
+   * mirar al horizonte. Aquí no se enciende nada: lo que esté escondido, por ejemplo para ver al jugador, sigue escondido.
+   */
+  private warmAround(job: WarmJob): void {
+    const { children } = job.chunk.root;
+    job.meshes ??= [];
+    for (let room = WARM_AROUND; room > 0;) {
+      const mesh = job.meshes.pop();
+      if (mesh) {
+        mesh.frustumCulled = false;
+        room -= (mesh.geometry as THREE.BufferGeometry).getAttribute('position')?.count ?? 0;
+        this.warm.push(mesh);
+        continue;
+      }
+      if (job.next >= children.length) return;
+      children[job.next]!.traverseVisible((o) => { if (o instanceof THREE.Mesh && o.frustumCulled) job.meshes!.push(o); });
+      job.next += 1;
+    }
   }
 
   /** Suelta los trozos más lejanos: recorrer la ciudad no debe llenar la memoria. */
@@ -875,11 +914,13 @@ export class World implements CollisionWorld {
 
   /** Antes de dibujar: aparta los edificios grandes y la ciudad lejana que no entran en cámara. */
   cull(camera: THREE.Camera, x: number, z: number): void {
+    this.drawn = true;
     camera.updateMatrixWorld();
     this.canopy.update();
     this.frustum.setFromProjectionMatrix(this.lens.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.backdrop?.cull(this.frustum);
     this.middle?.cull(this.frustum);
+    if (!this.backdrop?.warm()) this.middle?.warm();
     for (const { root, sphere } of this.hugeOnes) {
       // Cerca se quedan aunque no se vean: su sombra sí.
       root.visible = Math.hypot(sphere.center.x - x, sphere.center.z - z) < sphere.radius + SHADE_M || this.frustum.intersectsSphere(sphere);
