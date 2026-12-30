@@ -37,7 +37,8 @@ import { VIEW_MODES, Viewpoint, type ViewMode } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
-import { POOL_BLUE, ripple } from './render/water';
+import type { CarDoors } from './render/carDoor';
+import { BROOK, POND, POOL_BLUE, SPRAY, ripple } from './render/water';
 import { crossingFace } from './world/fixtures';
 import { DriftingLeaves, Rain } from './render/rain';
 import { BeamStops, Headlights, riseAhead, shineOn } from './render/headlights';
@@ -3069,14 +3070,20 @@ async function warmUp(): Promise<void> {
   drawn.colorSpace = THREE.SRGBColorSpace;
   const crown = mats.foliage('broad');
   crown.vertexColors = true;
-  for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({})]) spare.push(standIn(material, { batched: true }));
-  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(mats.curtain), standIn(mats.roofTiles()));
+  for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
+  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.roofTiles()));
   const model = carModels.get('compact-car');
   if (model) {
     const car = new Vehicle(undefined, 'compact-car');
     car.attachModel(model, 0xffffff);
     new CarWear(car.body, car.root);
-    car.detail(true);
+    // Con las puertas entornadas: la hoja se dibuja aparte y tiene los suyos, uno de lejos y otros de cerca.
+    const doors = car.body.userData.doors as CarDoors | undefined;
+    for (const near of [false, true]) {
+      car.detail(near);
+      doors?.swing(near, 1);
+      doors?.update(1 / 60);
+    }
     spare.push(car.root);
   }
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));

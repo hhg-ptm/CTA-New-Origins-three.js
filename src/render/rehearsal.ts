@@ -41,7 +41,7 @@ export function shadowStandIns(morphing: THREE.BufferGeometry): THREE.Mesh[] {
   const map = new THREE.Texture();
   const depth = (side: THREE.Side, drawn = false): THREE.Material => new THREE.MeshDepthMaterial({ side, map: drawn ? map : null });
   return [
-    standIn(depth(THREE.DoubleSide), { many: true }), standIn(depth(THREE.DoubleSide), { boned: true }), standIn(depth(THREE.DoubleSide)),
+    standIn(depth(THREE.DoubleSide), { many: true }), standIn(depth(THREE.DoubleSide), { boned: true }), standIn(depth(THREE.DoubleSide)), standIn(depth(THREE.DoubleSide, true)),
     standIn(depth(THREE.BackSide, true), { boned: true }), standIn(depth(THREE.BackSide), {}, morphing),
   ];
 }
