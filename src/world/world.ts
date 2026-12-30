@@ -272,6 +272,17 @@ export class World implements CollisionWorld {
     this.cold.add(chunk);
   }
 
+  /** Acaba de una vez el trozo que ya se estaba montando, si es ese: empezarlo de nuevo tiraba lo hecho. */
+  private hurry(key: string): WorldChunk | null {
+    if (this.making?.key !== key) return null;
+    const { work } = this.making;
+    this.making = null;
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
+  }
+
   /** ¿Está ese trozo a menos de `ring` cuadros de (x, z)? */
   private close(key: string, x: number, z: number, ring: number): boolean {
     const { cx, cz } = chunkCoordsAt(x, z);
@@ -520,7 +531,7 @@ export class World implements CollisionWorld {
           continue;
         }
         if (chunk === undefined) {
-          chunk = buildChunk(cx + dx, cz + dz, this.zone, this.terrain, this.mats);
+          chunk = this.hurry(key) ?? buildChunk(cx + dx, cz + dz, this.zone, this.terrain, this.mats);
           this.keep(key, chunk, true);
         }
         if (chunk) this.active.push(chunk);

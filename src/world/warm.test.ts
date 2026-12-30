@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Materials } from '../render/materials';
 import { Backdrop } from './backdrop';
 import { Building } from './building';
+import { CHUNK_M } from './chunkSize';
 import { furnishFloor } from './furniture';
 import { World } from './world';
 import { CACERES } from './zones/caceres';
@@ -42,6 +43,32 @@ describe('preparar el mundo antes de que se vea', () => {
     expect(inside.warming).toHaveLength(0);
     expect(meshes.length).toBeGreaterThan(0);
     expect(meshes.every((mesh) => sent.has(mesh) && mesh.frustumCulled)).toBe(true);
+  });
+
+  it('el trozo que hace falta ya y está a medias se acaba, no se empieza otra vez, y queda igual', () => {
+    const [ahead, whole] = [new World(new Materials(), CACERES), new World(new Materials(), CACERES)];
+    type Inside = { making: { key: string } | null; chunks: Map<string, { root: THREE.Object3D; solids: unknown[] } | null> };
+    const inside = ahead as unknown as Inside;
+    const { x, z } = CACERES.spawn;
+    const to = { x: x + CHUNK_M * 6, z };
+    // Unos cuantos pasos hacia el destino, sin llegar a acabar el primero.
+    for (let i = 0; i < 400 && !inside.making; i += 1) ahead.prefetch(to.x, to.z, 0.01);
+    const key = inside.making!.key;
+    const work = (inside.making as unknown as { work: { next(): unknown } }).work;
+    const next = vi.spyOn(work, 'next');
+    ahead.updateChunks(to.x, to.z);
+    whole.updateChunks(to.x, to.z);
+    expect(next).toHaveBeenCalled();
+    expect(inside.making).toBeNull();
+    const list = (chunk: { root: THREE.Object3D } | null | undefined): unknown[] => {
+      const parts: unknown[] = [];
+      chunk?.root.traverse((o) => { parts.push([o.name, o.visible, o instanceof THREE.Mesh ? (o.geometry as THREE.BufferGeometry).getAttribute('position').count : 0]); });
+      return parts;
+    };
+    const [a, b] = [ahead, whole].map((w) => (w as unknown as Inside).chunks.get(key));
+    expect(list(a).length).toBeGreaterThan(1);
+    expect(list(a)).toEqual(list(b));
+    expect(a!.solids).toEqual(b!.solids);
   });
 
   it('repasar solo los trozos que cambian deja el fondo como repasarlos todos', () => {

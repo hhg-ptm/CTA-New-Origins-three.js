@@ -5738,7 +5738,10 @@ function step(dt: number, now: number): void {
     // De pasajero, lo mismo hacia donde se va: si no, los trozos de al lado había que montarlos de golpe al llegar.
     const borne = !vehicle.occupied && Math.hypot(passed.vx, passed.vz) > 8;
     if (borne) onwardAt.set(px + passed.vx * 2.2, pz + passed.vz * 2.2);
-    world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || borne || carrier() ? 5 : 3, 1));
+    // Si ya falta alguno alrededor, más deprisa y según lo que dure el fotograma, que en un equipo lento son menos por
+    // segundo: el que no llegue a tiempo se monta entero de una vez.
+    if (world.settled) world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || borne || carrier() ? 5 : 3, 1));
+    else world.prefetch(onwardAt.x, onwardAt.y, spare(6, Math.min(12, dt * 200)));
   }
   distance.grow(performance.now() + spare(1, 0.3));
   paths.work(spare(1.5));
