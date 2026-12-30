@@ -92,13 +92,18 @@ export function isOldStation(poly: readonly Vec2[]): boolean {
 
 /** ¿Lo tapan los muros nuevos, o la entrada? Ahí no va un árbol. */
 const DOORWAYS = [quad(66, 1600, 75, 1600, 75, 1616, 66, 1616), quad(-590, 943, -579, 943, -579, 953, -590, 953), quad(2252, -880, 2284, -875, 2284, -862, 2252, -868)];
-export const inStation = (p: Vec2): boolean => [...STATION_BLOCKS.map((b) => b.poly), ...DOORWAYS].some((poly) =>
+/** Con su recuadro: casi todos los árboles de la ciudad quedan fuera de todos. */
+const COVERED = [...STATION_BLOCKS.map((b) => b.poly), ...DOORWAYS].map((poly) => {
+  const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+  return { poly, x0: Math.min(...xs) - 1, x1: Math.max(...xs) + 1, z0: Math.min(...zs) - 1, z1: Math.max(...zs) + 1 };
+});
+export const inStation = (p: Vec2): boolean => COVERED.some(({ poly, x0, x1, z0, z1 }) => p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && (
   pointInPolygon(p.x, p.z, poly) || poly.some((a, i) => {
     const b = poly[(i + 1) % poly.length]!;
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
     return Math.hypot(a.x + dx * t - p.x, a.z + dz * t - p.z) < 0.9;
-  }));
+  })));
 
 /** Verja de lamas de acero de la comisaría, abierta por la rampa de la entrada y por la de los coches. */
 const RAILS = 12;
