@@ -1,0 +1,10 @@
+{
+  "name": "cta-medir",
+  "private": true,
+  "type": "module",
+  "description": "Mide el juego y comprueba que no cambia. No forma parte de lo que se publica.",
+  "dependencies": {
+    "playwright-core": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}
