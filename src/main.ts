@@ -3072,6 +3072,8 @@ async function warmUp(): Promise<void> {
   crown.vertexColors = true;
   for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
   spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.roofTiles()));
+  // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
+  spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   const model = carModels.get('compact-car');
   if (model) {
     const car = new Vehicle(undefined, 'compact-car');
