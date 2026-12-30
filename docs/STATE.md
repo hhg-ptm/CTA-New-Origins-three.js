@@ -46,7 +46,7 @@ ortográfica) ya no existe.
 
 ## Qué hay
 
-- Optimización del 30 de diciembre, con medidas, descartes y opciones de calidad por aprobar: [OPTIMIZACION.md](OPTIMIZACION.md). Se mide y se
+- Optimización del 30 de diciembre, con medidas, descartes y el arreglo de Pace por aprobar: [OPTIMIZACION.md](OPTIMIZACION.md). Se mide y se
   comprueba que nada cambia con [tools/medir](../tools/medir/LEEME.md). Al añadir un material que aparezca a
   media partida hay que ensayarlo en `warmUp` (`src/main.ts`), o su primer dibujo para el juego hasta medio segundo.
 - Coches humildes de Almena, la marca inventada: Hurdes, Coria y Plasencia, y los furgones Arroyo y Tajo. Salen en el tráfico y aparcados, y se

@@ -237,8 +237,7 @@ Total de gráfica en la 860M, con el 5 % peor entre paréntesis. La base osciló
 En otra tanda, con base 25,0 / 17,4: sin leer las sombras ahorra 1,2 / 0,7; sin ruido en la niebla, 2,0 / 1,4; sin reflejos del cielo,
 0,6 / 0,6; sin manchas en los muros, 0,2 / 1,1.
 
-**Recomendación:** una opción «Rendimiento», apagada por defecto, con resolución ×1 y MSAA 2×: es la que conserva todos los efectos y deja las dos
-escenas por debajo de 16,7 también en el 5 % peor. Se perdería nitidez en bordes y hojas. No está hecha: espera aprobación.
+**Decidido:** no se añade ninguna opción. «Máxima nitidez», desactivada, ya dibuja a ×1.
 
 ## Que el juego no cambia
 
@@ -258,3 +257,32 @@ escenas por debajo de 16,7 también en el 5 % peor. Se perdería nitidez en bord
 | `a114600` | Al cruzar de trozo se repasa solo lo que cambia |
 | `5fd7ef4` y el del trozo a medias | Las isletas |
 | `8af1537` | La ciudad del fondo se sube antes de verse |
+
+## El ajuste automático de resolución (Pace)
+
+Radeon 860M, vsync a 144 Hz, 1920 × 1080 y **con batería**, unos 20 s en cada sitio tras 15 s en la calle de inicio. Se repite con
+`node tools/medir/ritmo.mjs <compilado> integrada canovas-3p si` (`no`: sin máxima nitidez). Datos en `docs/evidence/optimizacion/pace/`.
+
+| | Escala final | FPS |
+|---|---|---|
+| Cánovas, máxima nitidez (5 vueltas) | ×1,5 en tres, ×1,23 en dos | 23–28 |
+| Plaza, máxima nitidez (4 vueltas) | ×1,5 en tres, ×1,23 en una | 28–36 |
+| Cánovas, sin ella (1 vuelta) | ×1 | 34 |
+| Plaza, sin ella (1 vuelta) | ×1 | 36 |
+
+- **Casi nunca llega a probar.** No baja si el procesador ocupa más del 60 % del fotograma, y ahí ocupa entre el 73 y el 95 %.
+- **Rendirse tras el primer escalón** pasó una vez: probó en la calle, viajó, y comparó Cánovas con la calle. Volvió a ×1,5 para el resto de la partida.
+- **En Cánovas y la plaza el freno, con batería, es sobre todo el procesador.** Con la escala fija a ×0,75 no va mejor que a ×1,5.
+- **En la calle de inicio sí se pierde rendimiento:** unos 40 FPS a ×1,5 y 54–56 a ×1.
+
+**Arreglo propuesto, sin aplicar** (`pace-candidato.ts.txt`): comparar con la media y no con la mediana, que con vsync va a saltos; tope del
+procesador en el 85 %; probar dos escalones antes de rendirse; olvidar la comparación al viajar.
+
+| | Ahora | Con el arreglo |
+|---|---|---|
+| Calle de inicio | 40 FPS a ×1,5 | 54–56 FPS a ×1,23 |
+| Cánovas | 23 y 26 FPS a ×1,5 | 29 FPS a ×1 |
+| Plaza | 28 y 33 FPS a ×1,5 | 26 FPS a ×1,5 y 37 FPS a ×1,23 |
+
+Una vuelta de Cánovas con el arreglo no terminó a tiempo, y en una de las dos de la plaza el arreglo no llegó a bajar. **Falta medirlo enchufado**, que es donde la gráfica
+puede ser el freno. La escala no vuelve a subir sola, ni ahora ni con el arreglo.

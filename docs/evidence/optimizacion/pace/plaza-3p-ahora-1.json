@@ -1,0 +1,44 @@
+{
+ "scene": "plaza-3p",
+ "sharp": "si",
+ "screen": 1,
+ "size": [
+  2880,
+  1620
+ ],
+ "before": [
+  {
+   "from": 0,
+   "secs": 15,
+   "scale": 1.5,
+   "fps": 34.3,
+   "median": 27.6,
+   "busy": 21.6,
+   "p95": 55.1,
+   "smooth": 6
+  }
+ ],
+ "there": [
+  {
+   "from": 0,
+   "secs": 20,
+   "scale": 1.5,
+   "fps": 24.2,
+   "median": 34.7,
+   "busy": 32.9,
+   "p95": 55.4,
+   "smooth": 0
+  }
+ ],
+ "last": {
+  "fps": 28.1,
+  "median": 34.7,
+  "p95": 48.3
+ },
+ "all": [
+  [
+   -33.3,
+   1.5
+  ]
+ ]
+}
