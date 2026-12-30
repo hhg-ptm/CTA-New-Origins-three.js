@@ -3155,7 +3155,7 @@ async function catchUp(): Promise<void> {
     });
     return model ? [[sale.id, model]] : [];
   });
-  for (const _ of thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars))) await idle();
+  for await (const _ of thumbs.shoot(WEAPON_CATALOG.map((w) => w.id), new Map(cars))) await idle();
 }
 
 /** Humo de los neumáticos que patinan y petardeo al levantar el pie. */

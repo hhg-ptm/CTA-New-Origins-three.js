@@ -136,8 +136,10 @@ export class Thumbs {
   }
 
   /** Lo retrata todo con un visor propio y lo cierra. Uno por paso, para repartirlos entre fotogramas. */
-  *shoot(weapons: readonly string[], cars: ReadonlyMap<string, THREE.Object3D> = new Map()): Generator<void, void, void> {
+  async *shoot(weapons: readonly string[], cars: ReadonlyMap<string, THREE.Object3D> = new Map()): AsyncGenerator<void, void, void> {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    // Preguntar por los fallos obliga a esperar a que cada sombreador acabe de compilarse.
+    renderer.debug.checkShaderErrors = import.meta.env.DEV;
     renderer.setSize(W, H, false);
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.5;
@@ -149,7 +151,7 @@ export class Thumbs {
     rim.position.set(2, 1, -2);
     scene.add(key, rim);
     const camera = new THREE.PerspectiveCamera(24, W / H, 0.01, 50);
-    const shot = (id: string, subject: THREE.Object3D, from: THREE.Vector3): void => {
+    const shot = async (id: string, subject: THREE.Object3D, from: THREE.Vector3): Promise<void> => {
       const bounds = new THREE.Box3().setFromObject(subject);
       const centre = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
@@ -158,6 +160,7 @@ export class Thumbs {
       camera.position.copy(centre).addScaledVector(from.normalize(), (reach * 1.22) / Math.tan((12 * Math.PI) / 180) + deep / 2);
       camera.lookAt(centre);
       scene.add(subject);
+      await renderer.compileAsync(scene, camera);
       renderer.render(scene, camera);
       // Comprimir el dibujo lleva más que hacerlo: que lo haga el navegador aparte.
       renderer.domElement.toBlob((image) => { if (image) this.shots.set(id, URL.createObjectURL(image)); });
@@ -167,21 +170,22 @@ export class Thumbs {
       const model = createWeaponModel(id);
       // En la mano el cañón mira a +Y: se tumba, de perfil y con la boca a la izquierda.
       model.rotation.x = -Math.PI / 2 + 0.22;
-      shot(id, model, new THREE.Vector3(-1, 0.16, -0.1));
+      await shot(id, model, new THREE.Vector3(-1, 0.16, -0.1));
       yield;
     }
     for (const [id, build] of Object.entries(STILLS)) {
       const group = new THREE.Group();
       build(group);
-      shot(id, group, new THREE.Vector3(-0.3, 0.55, 1));
+      await shot(id, group, new THREE.Vector3(-0.3, 0.55, 1));
       yield;
     }
     renderer.setSize(W * SMALL, H * SMALL, false);
     for (const [id, car] of cars) {
-      shot(id, car, new THREE.Vector3(-1, 0.42, 0.85));
+      await shot(id, car, new THREE.Vector3(-1, 0.42, 0.85));
       yield;
     }
     renderer.dispose();
+    yield;
     renderer.forceContextLoss();
   }
 }
