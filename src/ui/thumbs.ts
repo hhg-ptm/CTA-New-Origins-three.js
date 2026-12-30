@@ -159,7 +159,8 @@ export class Thumbs {
       camera.lookAt(centre);
       scene.add(subject);
       renderer.render(scene, camera);
-      this.shots.set(id, renderer.domElement.toDataURL('image/png'));
+      // Comprimir el dibujo lleva más que hacerlo: que lo haga el navegador aparte.
+      renderer.domElement.toBlob((image) => { if (image) this.shots.set(id, URL.createObjectURL(image)); });
       scene.remove(subject);
     };
     for (const id of weapons) {
