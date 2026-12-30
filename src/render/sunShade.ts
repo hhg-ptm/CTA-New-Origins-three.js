@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mistUniforms } from './mist';
 
 /** Medio lado de cada mapa, en metros, y su resolución. */
 export const SPAN = 30;
@@ -53,6 +54,19 @@ function skipDarkLamps(): void {
   loopLamps();
 }
 
+/** Menos que esto no llega a mover ni un nivel de color. */
+const DARK = 1e-4;
+
+/**
+ * Dice a los sombreadores cuántas luces hay encendidas. De día no hay ninguna, y preguntárselo a las 22 en cada
+ * píxel costaba hasta 3 ms en una gráfica integrada. `lights`, todas las de la escena.
+ */
+export function countLamps(lights: readonly THREE.PointLight[]): number {
+  const lit = lights.filter(({ intensity, color }) => intensity * Math.max(color.r, color.g, color.b) > DARK).length;
+  mistUniforms.uLitLamps.value = lit;
+  return lit;
+}
+
 /**
  * Three.js copia el cálculo entero una vez por cada luz puntual. Como bucle de verdad la imagen es la misma, y en
  * Windows cada sombreador se compila en una fracción del tiempo: eran segundos de carga y congelaciones al estrenar
@@ -65,7 +79,8 @@ function loopLamps(): void {
   const shadow = /#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS \)[\s\S]*?#endif/;
   const body = loop.exec(chunk)?.[1];
   if (!body || !shadow.test(body)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
-  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(loop, () => body.replace(shadow, ''));
+  // Se pregunta una vez, fuera del bucle: hacerlo en cada vuelta costaba medio milisegundo de noche.
+  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(loop, () => `#ifdef USE_FOG\nif ( uLitLamps > 0 )\n#endif\n${body.replace(shadow, '')}`);
 }
 
 /**

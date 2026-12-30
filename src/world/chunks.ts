@@ -96,7 +96,7 @@ export function lotsOf(zone: ZoneDef): Lot[] {
 }
 
 /** Los de un chunk, en su orden. */
-function lotsIn(zone: ZoneDef, key: string): readonly Lot[] {
+export function lotsIn(zone: ZoneDef, key: string): readonly Lot[] {
   let cells = lotCells.get(zone);
   if (!cells) {
     lotCells.set(zone, cells = new Map());
@@ -116,7 +116,7 @@ export function middle(poly: readonly Vec2[]): Vec2 {
 
 const sortedLists = new WeakMap<readonly unknown[], Map<string, unknown[]>>();
 /** Lo que cae en un chunk de una lista larga, en su orden: se reparte una vez y no se repasa entera en cada trozo. */
-function sorted<T>(list: readonly T[], x: (item: T) => number, z: (item: T) => number, key: string): readonly T[] {
+export function sorted<T>(list: readonly T[], x: (item: T) => number, z: (item: T) => number, key: string): readonly T[] {
   let cells = sortedLists.get(list) as Map<string, T[]> | undefined;
   if (!cells) {
     sortedLists.set(list, cells = new Map());
@@ -372,7 +372,7 @@ const framed = (s: SurfaceDef): Paved => {
   return { kind: s.kind, poly: s.poly, x0, x1, z0, z1 };
 };
 
-function surfacesNear(zone: ZoneDef, x: number, z: number): readonly Paved[] {
+export function surfacesNear(zone: ZoneDef, x: number, z: number): readonly Paved[] {
   let index = surfaceIndex.get(zone);
   if (!index) {
     index = { cells: new Map(), ready: new Map() };
@@ -560,7 +560,7 @@ const MASK = 256;
 /** Muestras por lado en cada texel del borde de un pavimento, y texels de margen que miran al chunk vecino. */
 const FINE = 3;
 const MARGIN = 2;
-const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble', 'field', 'pavers'];
+export const KINDS: readonly SurfaceKind[] = ['soil', 'slabs', 'paving', 'setts', 'sand', 'asphalt', 'mosaic', 'cobble', 'field', 'pavers'];
 /** Canales de cada pavimento: R losas, G acera, B adoquín; R y B juntos, asfalto; R y G, el mosaico del paseo; G y B, el campo; los tres, adoquín gris a ras. */
 const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
   soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1], field: [0, 1, 1], pavers: [1, 1, 1],
@@ -570,7 +570,7 @@ const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
 interface Crossed { kind: number; x0: number; x1: number; cuts: number[] }
 
 /** Los que toca esa línea, de arriba abajo. La cuenta es la de `pointInPolygon`, hecha una vez para toda la fila. */
-function crossed(surfaces: readonly Paved[], z: number): Crossed[] {
+export function crossed(surfaces: readonly Paved[], z: number): Crossed[] {
   const out: Crossed[] = [];
   for (let n = surfaces.length - 1; n >= 0; n -= 1) {
     const { kind, poly, x0, x1, z0, z1 } = surfaces[n]!;
@@ -586,7 +586,7 @@ function crossed(surfaces: readonly Paved[], z: number): Crossed[] {
 }
 
 /** Pavimento de un punto de la fila, como `kindAt`. */
-function along(row: readonly Crossed[], x: number): number {
+export function along(row: readonly Crossed[], x: number): number {
   for (const { kind, x0, x1, cuts } of row) {
     if (x < x0 || x > x1) continue;
     let inside = false;

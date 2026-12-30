@@ -325,7 +325,7 @@ export class Building {
   *stock(): Generator<void, void, void> {
     if (!this.look) return;
     const { furniture } = this.floors[0]!;
-    const hung = this.furnish(furniture, 0);
+    const hung = yield* this.furnishing(furniture, 0);
     this.wares = hung.map((item) => item.clone());
     yield;
     bakeMetricUv(furniture);
@@ -820,12 +820,26 @@ export class Building {
 
   /** Amuebla una planta y devuelve lo que va colgado. Sin `group`, solo calcula lo que estorba. */
   private furnish(group: THREE.Group | null, floor: number): THREE.Object3D[] {
+    const work = this.furnishing(group, floor);
+    for (;;) {
+      const step = work.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  /** Lo mismo, con una pausa tras cada mueble. */
+  private *furnishing(group: THREE.Group | null, floor: number): Generator<void, THREE.Object3D[], void> {
+    const later: (() => void)[] = [];
     const hung: THREE.Object3D[] = [];
     if (floor === 0) this.stashes = [];
     const pieces = (floor > 0 || !this.flat ? furnishFloor : this.def.portal ? furnishLobby : furnishFlat)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
-      stash: (kind, x, z) => { this.stashes.push({ kind, floor, ...localToWorld(this.def, x, z) }); },
+      stash: (kind, x, z) => { this.stashes.push({ kind, floor, ...localToWorld(this.def, x, z) }); }, later,
     });
+    for (const make of later) {
+      make();
+      yield;
+    }
     // Al montarlo se sabe lo que levanta cada mueble.
     if (group) this.furnitureColliders[floor]?.forEach((rect, i) => { rect.top = pieces[i]?.top; });
     else this.furnitureColliders[floor] = pieces;

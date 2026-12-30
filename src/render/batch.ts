@@ -20,7 +20,13 @@ interface Page {
   room: PageSize;
   /** Piezas que siguen haciendo falta. */
   live: number;
+  /** Tiene datos que aún no han llegado a la gráfica, y cuántos fotogramas lleva sin recibir ninguno más. */
+  due: boolean;
+  still: number;
 }
+
+/** Fotogramas sin piezas nuevas con los que una hoja se da por hecha. */
+const SETTLED = 20;
 
 /** La primera hoja de cada material es esta parte de una entera, la segunda cuatro veces mayor…: hay materiales que apenas se usan. */
 const FIRST = 1 / 16;
@@ -39,6 +45,7 @@ export interface PageSize {
 export class Batch {
   private pieces: Batched[] = [];
   private pages: Page[] = [];
+  private readonly pageOf = new Map<THREE.BatchedMesh, Page>();
   /** Huecos que han quedado libres; solo sirven para piezas del mismo tamaño. */
   private readonly free: Batched[] = [];
 
@@ -50,6 +57,7 @@ export class Batch {
     const old = this.free.pop();
     if (old) {
       old.page.setGeometryAt(old.geometry, geometry);
+      Object.assign(this.pageOf.get(old.page)!, { due: true, still: 0 });
       old.sphere.copy(geometry.boundingSphere!);
       old.on = true;
       return old;
@@ -64,14 +72,17 @@ export class Batch {
       // De quitar lo que no se ve se encarga `cull`: la criba de Three rehace la matriz de cada pieza en cada fotograma.
       Object.assign(mesh, { frustumCulled: false, perObjectFrustumCulled: false, sortObjects: false });
       mesh.matrixAutoUpdate = false;
-      page = { mesh, vertices: 0, index: 0, items: 0, room, live: 0 };
+      page = { mesh, vertices: 0, index: 0, items: 0, room, live: 0, due: true, still: 0 };
       this.pages.push(page);
+      this.pageOf.set(mesh, page);
       this.root.add(mesh);
     }
     page.vertices += vertices;
     page.index += index;
     page.items += 1;
     page.live += 1;
+    page.due = true;
+    page.still = 0;
     const at = page.mesh.addGeometry(geometry, vertices, index);
     const piece = { page: page.mesh, id: page.mesh.addInstance(at), geometry: at, sphere: geometry.boundingSphere!.clone(), on: true };
     this.pieces.push(piece);
@@ -86,6 +97,22 @@ export class Batch {
       if (seen) piece.page.visible = true;
       if (piece.page.getVisibleAt(piece.id) !== seen) piece.page.setVisibleAt(piece.id, seen);
     }
+    for (const page of this.pages) {
+      page.still += 1;
+      if (page.mesh.visible) page.due = false;
+    }
+  }
+
+  /**
+   * Sube a la gráfica una hoja que aún no se ha visto: se enciende sin ninguna pieza a la vista, así que no pinta nada.
+   * Si no, la primera vez que se mira al horizonte se sube la ciudad entera de golpe. True si había alguna. Después de `cull`.
+   */
+  warm(): boolean {
+    const page = this.pages.find((p) => p.due && p.still > SETTLED && !p.mesh.visible);
+    if (!page) return false;
+    page.mesh.visible = true;
+    page.due = false;
+    return true;
   }
 
   /** Suelta una pieza. Si todas miden lo mismo, su hueco vuelve a servir; si no, la hoja se tira cuando se queda vacía. */
@@ -99,6 +126,7 @@ export class Batch {
     page.live -= 1;
     if (page.live > 0) return;
     this.pages = this.pages.filter((p) => p !== page);
+    this.pageOf.delete(page.mesh);
     this.pieces = this.pieces.filter((p) => p.page !== page.mesh);
     page.mesh.removeFromParent();
     page.mesh.dispose();
@@ -127,5 +155,11 @@ export class Batches {
 
   cull(frustum: THREE.Frustum): void {
     for (const batch of this.all.values()) batch.cull(frustum);
+  }
+
+  /** Una hoja por llamada. */
+  warm(): boolean {
+    for (const batch of this.all.values()) if (batch.warm()) return true;
+    return false;
   }
 }

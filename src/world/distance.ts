@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Vec2 } from '../core/geom';
 import { standIn } from '../render/rehearsal';
 import { mist, MIST_END_M, mistUniforms } from '../render/mist';
+import { CHUNK_M } from './chunkSize';
 import type { TreeDef, TreeKind } from './zone';
 
 /** Hasta dónde se ven los árboles y de qué lado es la cuadrícula en la que se buscan. */
@@ -65,6 +66,11 @@ function farCrowns(edge: THREE.IUniform<number>): THREE.MeshStandardMaterial {
   return leaves;
 }
 
+interface Planted {
+  row: Float32Array;
+  tone: Float32Array;
+}
+
 export class Distance {
   readonly root = new THREE.Group();
   private readonly cells = new Map<number, TreeDef[]>();
@@ -77,6 +83,7 @@ export class Distance {
   private readonly crowns = farCrowns(this.edge);
   private readonly making: Generator<void, void, void>;
   private grown = false;
+  private readonly planted = new Map<TreeDef, Planted>();
 
   constructor(trees: readonly TreeDef[], lamps: readonly { x: number; y: number; z: number }[], private readonly ground: (x: number, z: number) => number, halo: THREE.Texture) {
     this.root.name = 'distance';
@@ -177,8 +184,16 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
     if (!changed && Math.hypot(x - this.at.x, z - this.at.z) < STEP_M) return;
     this.at = { x, z };
     const [i, j, n] = [Math.floor(x / CELL), Math.floor(z / CELL), Math.ceil(TREES_M / CELL)];
-    const [m, tone] = [new THREE.Matrix4(), new THREE.Color()];
     let count = 0;
+    // Muchos árboles comparten trozo: se pregunta una vez por cada uno.
+    const known = new Map<number, boolean>();
+    const hidden = (t: Vec2): boolean => {
+      const key = this.key(Math.floor(t.x / CHUNK_M), Math.floor(t.z / CHUNK_M));
+      let is = known.get(key);
+      if (is === undefined) known.set(key, is = detailed(t.x, t.z));
+      return is;
+    };
+    const [rows, tones] = [this.trees.map((mesh) => mesh.instanceMatrix.array), this.trees.map((mesh) => this.tones(mesh).array)];
     let edge = TREES_M;
     for (const mesh of this.trees) mesh.count = 0;
     // Del centro hacia fuera: si no cupieran todos, faltarían los más lejanos.
@@ -186,16 +201,12 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
       for (const t of this.cells.get(this.key(i + a, j + b)) ?? []) {
         const off = Math.hypot(t.x - x, t.z - z);
         if (count >= MOST) edge = Math.min(edge, off);
-        if (off > edge || detailed(t.x, t.z)) continue;
-        const mesh = this.trees[off > PLAIN_M ? 1 : 0];
-        const [y, r, h, color] = CROWNS[t.kind];
-        const s = t.size;
-        // El tronco mide dos medios altos: se estira hasta el suelo hundiendo lo que sobra.
-        const turn = t.id * 2.4;
-        const [c, d] = [Math.cos(turn) * r * s, Math.sin(turn) * r * s];
-        m.set(c, 0, d, t.x, 0, Math.max(h, y / 2) * s, 0, this.ground(t.x, t.z) + y * s, -d, 0, c, t.z, 0, 0, 0, 1);
-        mesh.setMatrixAt(mesh.count, m);
-        mesh.setColorAt(mesh.count, tone.set(color).multiplyScalar(0.85 + ((t.id * 37) % 30) / 100));
+        if (off > edge || hidden(t)) continue;
+        const far = off > PLAIN_M ? 1 : 0;
+        const mesh = this.trees[far];
+        const { row, tone } = this.plant(t);
+        rows[far]!.set(row, mesh.count * 16);
+        tones[far]!.set(tone, mesh.count * 3);
         mesh.count += 1;
         count += 1;
       }
@@ -203,7 +214,26 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
     this.edge.value = edge;
     for (const mesh of this.trees) {
       mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      this.tones(mesh).needsUpdate = true;
     }
+  }
+
+  private tones(mesh: THREE.InstancedMesh): THREE.InstancedBufferAttribute {
+    return mesh.instanceColor ??= new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3).fill(1), 3);
+  }
+
+  /** Matriz y color de un árbol. No se mueven: se calculan la primera vez. */
+  private plant(t: TreeDef): Planted {
+    let made = this.planted.get(t);
+    if (made) return made;
+    const [y, r, h, color] = CROWNS[t.kind];
+    const s = t.size;
+    // El tronco mide dos medios altos: se estira hasta el suelo hundiendo lo que sobra.
+    const turn = t.id * 2.4;
+    const [c, d] = [Math.cos(turn) * r * s, Math.sin(turn) * r * s];
+    const tone = new THREE.Color(color).multiplyScalar(0.85 + ((t.id * 37) % 30) / 100);
+    made = { row: new Float32Array([c, 0, -d, 0, 0, Math.max(h, y / 2) * s, 0, 0, d, 0, c, 0, t.x, this.ground(t.x, t.z) + y * s, t.z, 1]), tone: new Float32Array(tone.toArray()) };
+    this.planted.set(t, made);
+    return made;
   }
 }

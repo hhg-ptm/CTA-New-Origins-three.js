@@ -47,7 +47,7 @@ import { installMist, mistUniforms } from './render/mist';
 import { drawScale, Finish } from './render/finish';
 import { restful, settled } from './render/idle';
 import { Pace } from './render/pace';
-import { installSunShade, SPAN, SunShade } from './render/sunShade';
+import { countLamps, installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { Distance } from './world/distance';
 import { FarTraffic } from './game/farCars';
@@ -3072,6 +3072,8 @@ async function warmUp(): Promise<void> {
   crown.vertexColors = true;
   for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
   spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.roofTiles()));
+  // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
+  spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   const model = carModels.get('compact-car');
   if (model) {
     const car = new Vehicle(undefined, 'compact-car');
@@ -3125,6 +3127,8 @@ async function warmBike(kind: CarKind): Promise<void> {
   if (!model) return;
   const bike = new Vehicle(undefined, kind);
   bike.attachModel(model, 0xffffff);
+  // Su parabrisas se agrieta con el primer golpe, y no es como los de los coches: estrenarlo paraba el juego 350 ms.
+  new CarWear(bike.body, bike.root);
   bike.detail(true);
   await rehearse(bike.root);
 }
@@ -5532,10 +5536,15 @@ function frame(): void {
   });
 }
 
+/** Las luces puntuales, en el orden en que las lee Three.js. Se ponen todas al arrancar: añadir una después obligaría a compilarlo todo otra vez. */
+const pointLights: THREE.PointLight[] = [];
+scene.traverse((o) => { if (o instanceof THREE.PointLight) pointLights.push(o); });
+
 function draw(): void {
   const since = performance.now();
   renderer.info.reset();
   world.cull(activeCamera(), player.position.x, player.position.z);
+  countLamps(pointLights);
   // El menú de pausa tapa la calle entera: se sigue preparando el fotograma, pero no se pinta. Al cerrarlo se dibuja antes de que se vea.
   if (!menu.open) finish.render(scene, activeCamera());
   shade.restore();
@@ -5728,7 +5737,13 @@ function step(dt: number, now: number): void {
     // Conduciendo se prepara lo que va a estar delante dentro de un par de segundos.
     const ahead = vehicle.occupied ? vehicle.speed * 2.2 : 0;
     onwardAt.set(px + Math.sin(vehicle.heading) * ahead, pz + Math.cos(vehicle.heading) * ahead);
-    world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || carrier() ? 5 : 3, 1));
+    // De pasajero, lo mismo hacia donde se va: si no, los trozos de al lado había que montarlos de golpe al llegar.
+    const borne = !vehicle.occupied && Math.hypot(passed.vx, passed.vz) > 8;
+    if (borne) onwardAt.set(px + passed.vx * 2.2, pz + passed.vz * 2.2);
+    // Si ya falta alguno alrededor, más deprisa y según lo que dure el fotograma, que en un equipo lento son menos por
+    // segundo: el que no llegue a tiempo se monta entero de una vez.
+    if (world.settled) world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || borne || carrier() ? 5 : 3, 1));
+    else world.prefetch(onwardAt.x, onwardAt.y, spare(6, Math.min(12, dt * 200)));
   }
   distance.grow(performance.now() + spare(1, 0.3));
   paths.work(spare(1.5));
@@ -6033,7 +6048,12 @@ window.addEventListener('resize', () => {
 
 interface CtaApi {
   ready: boolean;
+  /** De golpe y sin preparar el sitio: solo para pruebas. */
   teleport(x: number, z: number, floor?: number): void;
+  /** Como desde el mapa del modo creativo: funde a negro mientras monta el destino. */
+  travel(x: number, z: number): void;
+  /** Sigue en marcha un viaje, o la pantalla aún no se ha aclarado. */
+  travelling(): boolean;
   project(x: number, y: number, z: number): [number, number];
   /** Coloca a un vecino con un gesto y un carácter; `faceDeg` 0 mira a +Z. */
   stage(id: number, x: number, z: number, faceDeg: number, gesture?: NpcAgent['gesture'], traits?: Partial<Traits>, seconds?: number): void;
@@ -6188,6 +6208,8 @@ const api: CtaApi = {
     }
     iso.snapTo(new THREE.Vector3(x, y + 1 + floor * FLOOR_M, z));
   },
+  travel(x, z) { journey = { x, z, name: 'el destino', left: 4 }; },
+  travelling: () => journey !== null || arrivalFor >= 0 || arrivalDark > 0,
   stage(id, x, z, faceDeg, gesture, traits, seconds) {
     const agent = npcs.agents.find((a) => a.id === id);
     if (agent) crowd.stage(agent, x, z, THREE.MathUtils.degToRad(faceDeg), gesture, traits, seconds);

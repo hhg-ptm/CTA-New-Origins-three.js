@@ -1,0 +1,73 @@
+{
+ "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 8243,
+ "scenes": {
+  "camara": {
+   "frames": 221,
+   "p50": 16.7,
+   "p95": 33.3,
+   "p99": 50,
+   "worst": 66.7,
+   "over17": 24,
+   "over34": 3,
+   "over51": 1,
+   "cpu": 9,
+   "cpu95": 18.4,
+   "cpuWorst": 31.7,
+   "calls": 170,
+   "triangles": 672891,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1311,
+   "long": [
+    "#82 50 (procesador 10.2)",
+    "#132 50.1 (procesador 16.3)",
+    "#147 66.7 (procesador 17.1)"
+   ]
+  },
+  "coche": {
+   "frames": 1410,
+   "p50": 16.7,
+   "p95": 33.3,
+   "p99": 33.5,
+   "worst": 83.2,
+   "over17": 102,
+   "over34": 5,
+   "over51": 1,
+   "cpu": 13.2,
+   "cpu95": 21.1,
+   "cpuWorst": 46.1,
+   "calls": 243,
+   "triangles": 1221178,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1423,
+   "long": [
+    "#372 49.9 (procesador 10)",
+    "#1123 50 (procesador 14.3)",
+    "#1180 50.2 (procesador 43.3)",
+    "#1202 83.2 (procesador 39)",
+    "#1397 50 (procesador 46.1)"
+   ]
+  },
+  "isletas-frio": {
+   "frames": 318,
+   "p50": 16.7,
+   "p95": 33.4,
+   "p99": 33.5,
+   "worst": 33.7,
+   "over17": 62,
+   "over34": 0,
+   "over51": 0,
+   "cpu": 13.7,
+   "cpu95": 19.9,
+   "cpuWorst": 31.8,
+   "calls": 224,
+   "triangles": 1336617,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1792,
+   "long": []
+  }
+ }
+}
