@@ -302,5 +302,6 @@ export function flatsPlan(mats: Materials, def: BlockDef, flats: FlatsDef, groun
   bakeMetricUv(plan);
   mergeStatic(plan, mats.paintwork);
   for (const mesh of plan.children) mesh.receiveShadow = true;
+  plan.userData.level = floor + 0.12;
   return plan;
 }

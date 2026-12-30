@@ -24,6 +24,34 @@ const HOUSE_2: BuildingDef = {
   tint: 0xd9d3c6,
 };
 
+describe('Lo que estorba a una cámara dentro de una casa', () => {
+  const b = new Building(new Materials(), HOUSE_2);
+  const lens = (x: number, z: number, y: number): boolean => b.blocksLens(x, z, 0.17, b.baseY + y);
+
+  it('para en el techo y en el suelo de cada planta, salvo por el hueco de la escalera', () => {
+    const room = { x: -7.6, z: -6.8 };
+    expect(lens(room.x, room.z, 2)).toBe(false);
+    for (const y of [2.3, 2.45]) expect(lens(room.x, room.z, y)).toBe(true);
+    const well = b.flights()[0]!;
+    const mid = { x: (well.foot.x + well.head.x) / 2, z: (well.foot.z + well.head.z) / 2 };
+    expect(lens(mid.x, mid.z, 2.4)).toBe(false);
+    // Los peldaños son macizos por debajo.
+    expect(lens(mid.x, mid.z, 0.6)).toBe(true);
+  });
+
+  it('por la puerta de un tabique se pasa, pero no por el dintel', () => {
+    const door = { x: -9.5 + 3.85, z: -9.4 };
+    expect(b.blocksLens(door.x, door.z, 0.1, b.baseY + FLOOR_M + 1.5)).toBe(false);
+    expect(b.blocksLens(door.x, door.z, 0.1, b.baseY + FLOOR_M + 2.08)).toBe(true);
+  });
+
+  it('el techo de quien sube la escalera es el de la planta de arriba', () => {
+    expect(b.lensCeiling(b.baseY)).toBeLessThan(b.baseY + 2.28);
+    expect(b.lensCeiling(b.baseY + 1.2)).toBeGreaterThan(b.baseY + FLOOR_M + 1.8);
+    expect(b.lensCeiling(b.baseY + FLOOR_M + 0.04)).toBeCloseTo(b.lensCeiling(b.baseY) + FLOOR_M, 5);
+  });
+});
+
 describe('Building & Furniture', () => {
   it('permite cruzar la puerta exterior y la puerta interior sin bloqueo de muebles', () => {
     const mats = new Materials();
