@@ -18,6 +18,22 @@ export function nearby<T extends Vec2>(list: readonly T[], reach: (item: T) => n
   return (x, z) => cells.get(keyOf(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NOBODY;
 }
 
+/** Prepara la pregunta «¿cuáles quedan a menos de tantos metros?» sobre una lista larga y quieta. Salen en su orden, y puede colarse alguno de algo más lejos. */
+export function closeTo<T extends Vec2>(list: readonly T[]): (x: number, z: number, reach: number) => number[] {
+  const cells = new Map<number, number[]>();
+  list.forEach((p, n) => {
+    const key = keyOf(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+    const cell = cells.get(key);
+    if (cell) cell.push(n);
+    else cells.set(key, [n]);
+  });
+  return (x, z, reach) => {
+    const found: number[] = [];
+    for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i += 1) for (let j = Math.floor((z - reach) / CELL); j <= Math.floor((z + reach) / CELL); j += 1) found.push(...cells.get(keyOf(i, j)) ?? NOBODY);
+    return found.sort((a, b) => a - b);
+  };
+}
+
 /**
  * Prepara la pregunta «¿cae este punto en alguno de estos círculos?» para hacerla cientos de miles de
  * veces: solo se miran los de su cuadro. `most` es la holgura mayor con la que se va a preguntar.

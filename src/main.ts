@@ -10,7 +10,7 @@ import { PhoneApps, type Friend, type MyCar } from './ui/phoneApps';
 import type { Trip } from './game/web';
 import { DOCTOR_FEE, Errands, FIX_FEE, GARAGE_MAX, Inbox, lawyerFee, Ledger, newsOf, taxiFare, TOW_FEE } from './game/phone';
 import { loading } from './ui/loading';
-import { nearby } from './core/around';
+import { closeTo, nearby } from './core/around';
 import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
 import { FLOOR_M, PLAYER, START_MONEY } from './config';
@@ -407,13 +407,15 @@ const lampLights = lampBulbs.slice(0, LIT_LAMPS).map((bulb, i) => {
 const distance = new Distance(world.zone.urban ? world.zone.trees : [], world.zone.urban ? world.zone.lamps.map((at) => { const head = lampHead(at); return { x: at.x + head.x, y: world.terrain.baseHeightAt(at.x, at.z) + head.y - 0.1, z: at.z + head.z }; }) : [], (x, z) => world.terrain.baseHeightAt(x, z), haloMaterial.map!);
 scene.add(distance.root);
 const litAt = new THREE.Vector2(Infinity, 0);
+const [lampsNear, bulbsNear] = [closeTo(lampBulbs), closeTo(bulbs)];
 function moveLamps(x: number, z: number): void {
   if (Math.hypot(litAt.x - x, litAt.y - z) < 3) return;
   litAt.set(x, z);
   // Hay miles de farolas y se ven unas decenas: los resplandores pasan de unas a otras.
   let shown = 0;
-  lampBulbs.forEach((bulb, i) => {
-    if (Math.hypot(bulb.x - x, bulb.z - z) >= 90) return;
+  for (const i of lampsNear(x, z, 90)) {
+    const bulb = lampBulbs[i]!;
+    if (Math.hypot(bulb.x - x, bulb.z - z) >= 90) continue;
     hang(bulb, i);
     let halo = haloRoot.children[shown];
     if (!halo) {
@@ -424,10 +426,10 @@ function moveLamps(x: number, z: number): void {
     halo.visible = true;
     halo.position.set(bulb.x, bulb.halo!, bulb.z);
     shown += 1;
-  });
+  }
   for (const halo of haloRoot.children.slice(shown)) halo.visible = false;
   const far = (o: Bulb): number => Math.hypot(o.x - x, o.z - z);
-  const near = bulbs.filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
+  const near = bulbsNear(x, z, 60).map((i) => bulbs[i]!).filter((o) => far(o) < 60).sort((p, q) => far(p) - far(q)).slice(0, LIT_LAMPS);
   // Las que siguen encendidas no cambian de luz.
   const spare = lampLights.filter((light) => !near.some((o) => light.position.equals(o)));
   for (const o of near) if (!lampLights.some((light) => light.position.equals(o))) spare.pop()?.position.copy(o);
