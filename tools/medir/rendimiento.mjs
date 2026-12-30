@@ -73,6 +73,8 @@ const SCENES = {
   'camara': [0, spot(566, -529, 12), async () => { for (let i = 0; i < 4; i += 1) { await wait(700); await run((v) => __cta.view(v), i % 2 ? 'iso' : 'third'); } await wait(900); }],
   'andando': [0, spot(20, 20, 12), async () => { await key('KeyW', true); await key('ShiftLeft', true); await wait(12000); await key('KeyW', false); await key('ShiftLeft', false); }],
   'isletas': [0, spot(-60, -160, 12), () => run(async () => { const t = performance.now(); for (let k; (k = (performance.now() - t) / 6000) < 1;) { __cta.teleport(-60 + 170 * k, -160 + 20 * k); await new Promise(requestAnimationFrame); } })],
+  // En frío: se llega de lejos, así que nada de lo que se cruza está montado.
+  'isletas-frio': [0, async () => { await spot(-600, 300, 12)(); await wait(18000); await spot(-60, -160, 12)(); await wait(1500); }, () => SCENES.isletas[2]()],
   'coche': [0, seat('iso'), drive(25), leave],
   'coche-3p': [0, seat('third'), drive(25), leave],
   'teletransportes': [0, spot(-650, 200, 12), teleports],

@@ -30,6 +30,8 @@ Compila las dos versiones, juega 49 paradas en cada una y compara. Tarda minuto 
 
 La holgura es el ruido del propio juego: la misma versión jugada dos veces ya mueve a algún vecino uno o dos centímetros, y con ello su texto y su sombra. Muy de vez en cuando, con el ordenador cargado, una partida se descuadra en el tiroteo: si salen diferencias de estado solo ahí, repite con `--repetir` antes de buscar un fallo. Si vuelven a salir, son reales.
 
+En `movil-ui.png` Chrome cambia a veces el tramado del degradado que hay detrás del dinero: si `movil.png`, que es la misma parada sin interfaz, coincide, no es del juego. Un «Page crashed» al medir suele ser el límite de tiempo de la orden, que mata a Chrome antes que a node.
+
 El guion está en `guion.mjs`, repartido en tres partes que se juegan a la vez:
 
 - **a** (12 paradas): Plaza Mayor a tres horas, lluvia, tercera persona, a pie por Cánovas, mapa y pausa.
