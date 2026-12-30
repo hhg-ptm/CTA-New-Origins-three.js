@@ -5529,9 +5529,10 @@ function draw(): void {
   const since = performance.now();
   renderer.info.reset();
   world.cull(activeCamera(), player.position.x, player.position.z);
-  finish.render(scene, activeCamera());
+  // El menú de pausa tapa la calle entera: se sigue preparando el fotograma, pero no se pinta. Al cerrarlo se dibuja antes de que se vea.
+  if (!menu.open) finish.render(scene, activeCamera());
   shade.restore();
-  drawFinder();
+  if (!menu.open) drawFinder();
   drawing = Math.min(performance.now() - since, 6);
 }
 
