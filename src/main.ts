@@ -5582,8 +5582,10 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
 }
 const eyesFoot = new THREE.Vector3();
 const viewWorld = {
-  blocks: (x: number, z: number, radius: number, floor: number, y: number): boolean => world.touches(x, z, radius, floor, y) || world.doorBlocks(x, z, radius, floor),
+  blocks: (x: number, z: number, radius: number, floor: number, y: number): boolean => world.blocksLens(x, z, radius, floor, y) || world.doorBlocks(x, z, radius, floor),
   groundAt: (x: number, z: number): number => world.groundAt(x, z),
+  // La cota de los pies, no la de la mirada: agachado o saltando, el techo es el mismo.
+  shelterAt: (x: number, z: number) => world.shelterAt(x, z, player.position.y, vehicle.occupied || carrier() !== null),
 };
 
 function step(dt: number, now: number): void {

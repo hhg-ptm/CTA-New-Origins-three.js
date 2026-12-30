@@ -13,7 +13,7 @@ import { prepareBoards } from './locals';
 import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
-import { doorId, Hall, hallPlot, inHall } from './halls';
+import { doorId, Hall, hallPlot, inHall, toHall } from './halls';
 import { inMall, Mall } from './mall';
 import { mallPlots, mallRing } from './mallPlan';
 import { isShop, planOf, SHOP_REACH } from './shops';
@@ -25,12 +25,12 @@ import { Canopy } from '../render/canopy';
 import { Tree } from './vegetation';
 import type { SetPiece } from './setPieces';
 import { release } from '../render/merge';
-import { Block, topAt, type Solid } from './structures';
+import { Block, BODY_LOW_M, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
 import type { BlockDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
 /** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
-const BODY_SAMPLES = [0.2, 0.95, 1.7] as const;
+const BODY_SAMPLES = [BODY_LOW_M, 0.95, 1.7] as const;
 const ROOM_SAMPLES = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]] as const;
 /** Chunks activos alrededor del jugador en cada dirección. */
 const ACTIVE_RADIUS = 2;
@@ -43,6 +43,8 @@ const WARM_VERTICES = 30000;
 /** Celda del índice de choques y mayor radio que se consulta con él. */
 const CELL = 1.5;
 const CELL_REACH = 1.2;
+/** Metros que la cámara puede quedarse al otro lado de una puerta mientras se cruza. */
+const THRESHOLD_M = 1;
 /** Tiempo que un volumen sigue atenuado tras dejar de tapar, para no parpadear. */
 const GHOST_HOLD_MS = 180;
 /** A esta distancia de la puerta de un local se monta su interior. */
@@ -681,8 +683,48 @@ export class World implements CollisionWorld {
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
-    const { buildings, solids } = this.around(x, z, radius);
-    for (const b of buildings) if (b.collide(x, z, radius, floor, y)) return true;
+    return this.around(x, z, radius).buildings.some((b) => b.collide(x, z, radius, floor, y)) || this.touchesThings(x, z, radius, floor, y);
+  }
+
+  /** Lo que estorba a una cámara a ras de suelo; `floor` es la planta de quien juega. */
+  blocksLens(x: number, z: number, radius: number, floor: number, y: number): boolean {
+    return this.around(x, z, radius).buildings.some((b) => b.blocksLens(x, z, radius, y)) || this.touchesThings(x, z, radius, floor, y - 0.1);
+  }
+
+  /**
+   * Hasta dónde puede ir la cámara de quien está ahí: qué techo tiene y si vale un
+   * punto. Dentro no se queda en la calle, ni al revés; junto a la puerta se la
+   * deja pasar lo justo para que cruzar no dé un salto. En coche solo cuentan las naves.
+   */
+  shelterAt(x: number, z: number, y: number, driving = false): { ceiling: number; holds: (x: number, z: number) => boolean } {
+    const own = driving ? null : this.buildingAt(x, z);
+    const buildings = driving ? [] : this.around(x, z, CELL_REACH).buildings;
+    const spare = own ? Math.max(0, THRESHOLD_M - own.behindFront(x, z)) : 0;
+    // Por una puerta se pasa bajo el dintel, y fuera suele haber toldo o marquesina.
+    let ceiling = own ? own.lensCeiling(y) - spare * 0.2 : Infinity;
+    if (!own) for (const b of buildings) {
+      const gap = b.toDoor(x, z);
+      if (gap < 2.5 && Math.abs(y - b.baseY) < 1) ceiling = Math.min(ceiling, b.lensCeiling(b.baseY) - 0.2 + gap * 0.6);
+    }
+    const hall = own ? null : this.hallAt(x, z);
+    // De la cubierta cuelgan rótulos y luces: a pie se va por debajo.
+    if (hall) ceiling = hall.def.y + (driving ? hall.def.h - 0.75 : FLOOR_M);
+    return {
+      ceiling,
+      holds: (cx, cz) => {
+        if (driving) return true;
+        if (hall && !inHall(hall.def, cx, cz) && toHall(hall.def, cx, cz).z > Math.max(0, THRESHOLD_M + toHall(hall.def, x, z).z)) return false;
+        const there = this.around(cx, cz, 0.05).buildings.find((b) => b.contains(cx, cz)) ?? null;
+        if (there === own) return true;
+        if (own) return !there && -own.behindFront(cx, cz) <= spare;
+        return there!.behindFront(cx, cz) <= Math.max(0, THRESHOLD_M - there!.toDoor(x, z));
+      },
+    };
+  }
+
+  /** Choca con algo que no es un edificio. */
+  private touchesThings(x: number, z: number, radius: number, floor: number, y?: number): boolean {
+    const { solids } = this.around(x, z, radius);
     if (floor > 0) return false;
     for (const s of solids) if (deckBlocks(s) && !under(s.top) && (y === undefined || topAt(s, x, z) > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;
     for (const s of this.rolling) if ((y === undefined || s.top > y) && circleHitsPolygon(x, z, radius, s.poly)) return true;

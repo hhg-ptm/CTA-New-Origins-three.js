@@ -7,6 +7,20 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Cámaras en interiores, 30 de diciembre
+
+Medido en 22 interiores (casas, portales, tiendas, naves y centro comercial), lanzando rayos entre el personaje y la cámara contra
+lo que se dibuja: 26.208 vistas en tercera persona, 19.656 en primera y 756 desde arriba.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| En tercera persona, al entrar, la cámara se quedaba en la calle, detrás del muro | Cruza la puerta con el personaje (`World.shelterAt`) | prueba y jugando |
+| Se metía en el techo y pasaba por encima de dinteles, por la escalera y por las puertas abiertas | Todo eso la para (`Building.blocksLens`) y se queda bajo el techo sin perder al personaje. Vistas tapadas: del 24 % al 2,6 %; en lo que queda hay sobre todo barandillas, que dejan ver | prueba y jugando |
+| Con una jamba al lado se pegaba a la nuca y luego saltaba de golpe | Cambia de hombro y se aleja poco a poco | prueba y jugando |
+| En primera persona, pegado a una pared, se veía lo del otro lado | Los ojos no la cruzan: de 484 vistas a 114, casi todas barandillas y objetos muy cerca al mirar al suelo | prueba |
+| Desde arriba, en un bajo de una parcela en cuesta o en un entrante del centro comercial, solo se veía la silueta | El bloque se corta a la altura del personaje, y se abren todos los muros que cruza la mirada | jugando |
+| **Pendiente:** la prueba del fondo lejano (`middle.test.ts`) tarda 6 s en este ordenador y su límite es de 5 | Ya pasaba antes; con más límite sale bien | prueba |
+
 ## Parones, 30 de diciembre
 
 Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).

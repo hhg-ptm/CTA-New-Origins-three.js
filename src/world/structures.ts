@@ -16,6 +16,9 @@ import { lampSolids } from './lamps';
 import type { ArcadeDef, BlockDef, FlatsDef, GatheringDef, LampDef, LocalDef, WallDef } from './zone';
 
 /** Obstáculo vertical con huella poligonal. */
+/** Altura de los tobillos: desde ahí se mira si algo tapa a quien juega. */
+export const BODY_LOW_M = 0.2;
+
 export interface Solid {
   poly: readonly Vec2[];
   top: number;
@@ -126,6 +129,8 @@ export class Block {
   private readonly ghost = new THREE.Group();
   /** Planta de un bloque de pisos quitado de en medio, para que no quede un solar vacío. */
   private plan: THREE.Group | null = null;
+  /** Cuánto baja esa planta para no tapar a quien está en un bajo de la parte honda de la parcela. */
+  private drop = 0;
   /** Volumen liso, hasta que `finish` lo usa. */
   private shape: THREE.BufferGeometry | null = null;
   private readonly def: BlockDef;
@@ -219,10 +224,13 @@ export class Block {
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
     const [x0, x1, z0, z1] = this.box;
+    this.drop = 0;
     // La mayoría ni se acerca a la línea de la cámara.
     if (Math.max(from.x, camera.x) < x0 || Math.min(from.x, camera.x) > x1 || Math.max(from.z, camera.z) < z0 || Math.min(from.z, camera.z) > z1) return this.cameraInside = false;
     // Con la cámara dentro, el caparazón solo teñiría toda la pantalla.
-    this.cameraInside = (camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around)) || pointInPolygon(from.x, from.z, this.def.poly);
+    const within = pointInPolygon(from.x, from.z, this.def.poly);
+    if (within && this.plan) this.drop = Math.min(0, from.y - BODY_LOW_M - (this.plan.userData.level as number));
+    this.cameraInside = within || (camera.y < this.def.y1 + 0.5 && pointInPolygon(camera.x, camera.z, this.around));
     return segmentHitsPrism(from, camera, this.def.poly, this.def.y1) || this.underRoof(from, camera);
   }
 
@@ -251,7 +259,12 @@ export class Block {
     this.body.visible = !hidden;
     // Un caparazón de diez plantas teñiría media pantalla: de los bloques solo queda la planta.
     this.ghost.visible = hidden && !this.cameraInside && !this.plan;
-    if (this.plan) this.plan.visible = hidden;
+    if (!this.plan) return;
+    this.plan.visible = hidden;
+    if (!hidden || this.plan.position.y === this.drop) return;
+    this.plan.position.y = this.drop;
+    this.plan.updateMatrix();
+    this.plan.updateMatrixWorld(true);
   }
 }
 

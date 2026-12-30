@@ -53,13 +53,14 @@ export function circleHitsPolygon(x: number, z: number, radius: number, poly: re
   return false;
 }
 
+const side = (a: Vec2, b: Vec2, c: Vec2): number => (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+
+export const segmentsCross = (p: Vec2, q: Vec2, a: Vec2, b: Vec2): boolean => side(p, q, a) > 0 !== side(p, q, b) > 0 && side(a, b, p) > 0 !== side(a, b, q) > 0;
+
 export function segmentHitsPolygon(p: Vec2, q: Vec2, poly: readonly Vec2[]): boolean {
   if (pointInPolygon(p.x, p.z, poly)) return true;
-  const side = (a: Vec2, b: Vec2, c: Vec2): number => (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
-    const a = poly[j]!;
-    const b = poly[i]!;
-    if (side(p, q, a) > 0 !== side(p, q, b) > 0 && side(a, b, p) > 0 !== side(a, b, q) > 0) return true;
+    if (segmentsCross(p, q, poly[j]!, poly[i]!)) return true;
   }
   return false;
 }

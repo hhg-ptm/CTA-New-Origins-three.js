@@ -30,6 +30,49 @@ describe('cámaras a ras de suelo', () => {
     expect(view.boom).toBeGreaterThan(0.5);
   });
 
+  it('con techo no sube más de lo que cabe ni pierde de vista a quien juega', () => {
+    const room = { ...open, shelterAt: () => ({ ceiling: 2.16, holds: () => true }) };
+    for (const pitch of [-1.1, -0.75, -0.4]) {
+      view.pitch = pitch;
+      run(standing({ indoors: true }), room);
+      const { x, y, z } = view.camera.position;
+      expect(y).toBeLessThanOrEqual(2.161);
+      expect(view.boom).toBeGreaterThan(0.45);
+      // El pecho sigue en cuadro: 66 grados de alto.
+      const down = Math.atan2(y - 1.2, Math.hypot(x, z));
+      expect(Math.abs(-pitch - down)).toBeLessThan(0.57);
+    }
+  });
+
+  it('al cruzar una puerta entra con quien juega, sin saltos', () => {
+    run(standing());
+    const far = view.boom;
+    const crossing = { ...open, shelterAt: () => ({ ceiling: 2.16, holds: (_x: number, z: number) => z > -1 }) };
+    run(standing({ indoors: true }), crossing, 1);
+    expect(far - view.boom).toBeLessThan(0.7);
+    run(standing({ indoors: true }), crossing, 60);
+    expect(view.camera.position.z).toBeGreaterThan(-1.05);
+  });
+
+  it('con una jamba al hombro cambia de hombro en vez de pegarse a la nuca', () => {
+    const jamb = { ...open, blocks: (x: number, z: number) => z < -0.3 && x < -0.1 };
+    run(standing(), jamb);
+    expect(view.boom).toBeGreaterThan(3);
+  });
+
+  it('sin sitio a la espalda se pega, y al haberlo se aleja poco a poco', () => {
+    run(standing(), { ...open, blocks: () => true });
+    expect(view.boom).toBeLessThan(0.01);
+    run(standing(), open, 1);
+    expect(view.boom).toBeLessThan(0.5);
+  });
+
+  it('en primera persona los ojos no pasan al otro lado de la pared', () => {
+    view.mode = 'first';
+    run(standing({ eyes: new THREE.Vector3(0, 1.62, 0.4) }), { ...open, blocks: (_x, z, r) => z + r > 0.3 });
+    expect(view.camera.position.z).toBeLessThanOrEqual(0.2);
+  });
+
   it('no se mete bajo el suelo al mirar hacia arriba', () => {
     view.look(0, -400);
     run(standing());

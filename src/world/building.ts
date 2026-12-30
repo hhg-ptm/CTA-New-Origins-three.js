@@ -141,6 +141,12 @@ export interface StairSpec extends AbRect {
   open: 1 | -1;
 }
 const DOOR_TOP = 2.1;
+/** Canto del cerco, y cuánto giran la hoja de un tabique y la de la calle. */
+const JAMB = 0.07;
+const INNER_AJAR = Math.PI * 0.42;
+const STREET_AJAR = Math.PI * 0.53;
+/** Lo que se despega una cámara de techos, dinteles y suelos. */
+const LENS_GAP = 0.1;
 const SILL = 0.9;
 const WINDOW_TOP = 1.95;
 /** Hoja exterior del muro: da el fondo de los huecos. El tabique va por dentro. */
@@ -449,6 +455,68 @@ export class Building {
 
   private readonly panes: (Opening & { axis: 'x' | 'z'; fixed: number })[][] = [];
 
+  /** Huecos de puerta de cada planta, y cómo queda la hoja de los que siempre la tienen abierta. */
+  private readonly gaps: { a: number; b: number; axis: 'x' | 'z'; fixed: number; turn: number | null }[][] = [];
+
+  private gapsOf(floor: number): (typeof this.gaps)[number] {
+    return this.gaps[floor] ??= this.runsFor(floor).flatMap((run) => run.openings.filter((o) => o.kind === 'door').map(({ a, b }) => ({
+      a, b, axis: run.axis, fixed: run.fixed,
+      turn: run.inner ? INNER_AJAR * (run.axis === 'x' ? -1 : 1) : this.look && !this.def.fit?.club ? this.outward(run) * STREET_AJAR : null,
+    })));
+  }
+
+  /**
+   * ¿Estorba algo a una cámara en ese punto? Además de lo que para a una persona,
+   * cuentan el techo, los dinteles, la escalera y las hojas abiertas.
+   */
+  blocksLens(wx: number, wz: number, radius: number, y: number): boolean {
+    const height = y - this.baseY;
+    const floor = THREE.MathUtils.clamp(Math.floor(height / FLOOR_M), 0, this.def.floors - 1);
+    if (this.collide(wx, wz, radius, floor, y - 0.1)) return true;
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    const above = height - floor * FLOOR_M;
+    for (const gap of this.gapsOf(floor)) {
+      const [along, across] = gap.axis === 'x' ? [x, z - gap.fixed] : [z, x - gap.fixed];
+      if (above > DOOR_TOP - LENS_GAP && Math.abs(across) < WALL_THICK / 2 + radius && along > gap.a - radius && along < gap.b + radius) return true;
+      const turn = gap.turn ?? (floor === 0 && this.leaf && this.ajar ? this.leaf.pivot.rotation.y : null);
+      if (turn === null || above > DOOR_TOP) continue;
+      // La hoja: un tramo recto desde la bisagra.
+      const [u, v] = [along - gap.a - JAMB, across];
+      const [du, dv] = [Math.cos(turn), gap.axis === 'x' ? -Math.sin(turn) : Math.sin(turn)];
+      const t = THREE.MathUtils.clamp(u * du + v * dv, 0, gap.b - gap.a - JAMB * 2);
+      if (Math.hypot(u - du * t, v - dv * t) < radius) return true;
+    }
+    if (!this.contains(wx, wz)) return false;
+    const well = (level: number): boolean => this.stairs.some((s) => s.level === level && within(s, x, z, -0.08));
+    if (above > FLOOR_M - SLAB_THICK - LENS_GAP && !well(floor)) return true;
+    if (floor > 0 && above < LENS_GAP && !well(floor - 1)) return true;
+    return this.stairs.some((s) => {
+      if (!within(s, x, z, 0.08)) return false;
+      const tread = (s.level + climbed(s, x, z)) * FLOOR_M;
+      return height < tread + 0.3 && (s.level === 0 || height > tread - 0.5);
+    });
+  }
+
+  /** Techo de una cámara que acompaña a quien pisa a esa cota; en la escalera, el de arriba. */
+  lensCeiling(feet: number): number {
+    const height = Math.max(0, feet - this.baseY);
+    const floor = Math.min(Math.floor((height + 0.3) / FLOOR_M), this.def.floors - 1);
+    const climbing = height - floor * FLOOR_M > 0.15 && floor < this.def.floors - 1;
+    return this.baseY + (floor + (climbing ? 2 : 1)) * FLOOR_M - SLAB_THICK - LENS_GAP - 0.02;
+  }
+
+  /** Metros hacia dentro desde la fachada de la puerta; negativos en la calle. */
+  behindFront(wx: number, wz: number): number {
+    const { z } = worldToLocal(this.def, wx, wz);
+    return this.def.doorSide === 'zmax' ? this.Z1 - z : z - this.Z0;
+  }
+
+  /** Metros que faltan para estar en el hueco de la puerta. */
+  toDoor(wx: number, wz: number): number {
+    const { x } = worldToLocal(this.def, wx, wz);
+    return Math.hypot(Math.max(0, Math.abs(x - this.doorA - DOOR_WIDTH / 2) - DOOR_WIDTH / 2), this.behindFront(wx, wz));
+  }
+
   collide(wx: number, wz: number, radius: number, floor: number, y?: number): boolean {
     const { x, z } = worldToLocal(this.def, wx, wz);
     const list = this.colliders[Math.min(floor, this.colliders.length - 1)] ?? [];
@@ -498,7 +566,7 @@ export class Building {
     const started = leaf.open === Number(!open);
     leaf.open = THREE.MathUtils.clamp(leaf.open + (open ? 1 : -1) * dt * 3.2, 0, 1);
     const eased = leaf.open * leaf.open * (3 - 2 * leaf.open);
-    leaf.pivot.rotation.y = (this.def.doorSide === 'zmax' ? 1 : -1) * eased * Math.PI * 0.53;
+    leaf.pivot.rotation.y = (this.def.doorSide === 'zmax' ? 1 : -1) * eased * STREET_AJAR;
     leaf.pivot.updateMatrix();
     leaf.pivot.updateMatrixWorld(true);
     return started;
@@ -983,7 +1051,7 @@ export class Building {
         bar(slat, 0, opening.y1 - drop - 0.06, len - 0.02, 0.05, 0.04, 0.13);
       }
     } else {
-      const jamb = 0.07;
+      const jamb = JAMB;
       for (const s of [-1, 1]) bar(joinery, s * (len / 2 - jamb / 2), h / 2, jamb, h, WALL_THICK + 0.05, 0);
       bar(joinery, 0, h - jamb / 2, len, jamb, WALL_THICK + 0.05, 0);
       const leafLen = len - jamb * 2;
@@ -991,9 +1059,9 @@ export class Building {
       if (run.axis === 'x') pivot.position.x = -len / 2 + jamb;
       else pivot.position.z = -len / 2 + jamb;
       // Las puertas interiores quedan entreabiertas: se ven y se cruzan sin estorbo.
-      if (run.inner) pivot.rotation.y = Math.PI * 0.42 * (run.axis === 'x' ? -1 : 1);
+      if (run.inner) pivot.rotation.y = INNER_AJAR * (run.axis === 'x' ? -1 : 1);
       // La del local está abierta de par en par en horario de tienda, que es siempre.
-      else if (shopfront) pivot.rotation.y = side * Math.PI * 0.53;
+      else if (shopfront) pivot.rotation.y = side * STREET_AJAR;
       else leaf = pivot;
       const paint = run.inner ? this.mats.timber(0x5d8292) : joinery;
       const panel = this.mats.timber(run.inner ? 0x4f7282 : 0x5a3720);

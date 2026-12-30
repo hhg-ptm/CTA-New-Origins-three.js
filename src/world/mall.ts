@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pointInPolygon, segmentHitsPrism, type Vec2 } from '../core/geom';
+import { pointInPolygon, segmentHitsPrism, segmentsCross, type Vec2 } from '../core/geom';
 import { localBoard } from '../render/localSigns';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { mergeStatic } from '../render/merge';
@@ -89,7 +89,7 @@ export class Mall {
   private readonly roof = new THREE.Group();
   /** Pórtico de la entrada: también se quita en cuanto algo de lo de dentro se abre. */
   private readonly gate = this.cut(this.root);
-  private readonly sides: (Cut & { out: Vec2 })[] = [];
+  private readonly sides: (Cut & { out: Vec2; runs: [Vec2, Vec2][] })[] = [];
   /** Todo lo de la planta de tiendas, y lo del aparcamiento. */
   private readonly upper = new THREE.Group();
   private readonly cellar = new THREE.Group();
@@ -105,6 +105,8 @@ export class Mall {
   private peeks = false;
   /** De quien juega a la cámara, en los ejes del centro. */
   private readonly view = { u: 0, v: 0, blocked: false };
+  /** Muros que la mirada cruza de espaldas: el contorno tiene entrantes. */
+  private readonly crossed = new Set<Vec2>();
 
   constructor(private readonly mats: Materials, readonly def: MallDef, private readonly ground: Ground) {
     this.id = def.id;
@@ -210,9 +212,9 @@ export class Mall {
     const sand = mats.block(SAND);
     const chalk = mats.block(CHALK);
     const cap = mats.solid(0xd9d6cc, 0.7);
-    const at = (out: Vec2): Cut => {
+    const at = (out: Vec2): (typeof this.sides)[number] => {
       let side = this.sides.find((s) => s.out.x === out.x && s.out.z === out.z);
-      if (!side) this.sides.push(side = { ...this.cut(this.root), out });
+      if (!side) this.sides.push(side = { ...this.cut(this.root), out, runs: [] });
       return side;
     };
     const { gate } = def;
@@ -228,7 +230,8 @@ export class Mall {
       // El contorno va con el fondo a la derecha: la calle queda a la izquierda.
       const [nu, nv] = [dv / long, -du / long];
       const out = Math.abs(nu) > Math.abs(nv) ? { x: Math.sign(nu), z: 0 } : { x: 0, z: Math.sign(nv) };
-      const { full, stub } = at(out);
+      const { full, stub, runs } = at(out);
+      runs.push([a, b]);
       const wall = new THREE.Group();
       const low = new THREE.Group();
       for (const [g, to] of [[wall, full], [low, stub]] as const) {
@@ -1131,6 +1134,8 @@ export class Mall {
     this.level = this.below(from.x, from.y, from.z) ? 'cellar' : pointInPolygon(from.x, from.z, this.ring) ? 'floor' : 'out';
     view.blocked = this.level === 'out' && (segmentHitsPrism(from, camera, this.ring, def.top + 1) || (pointInPolygon(camera.x, camera.z, this.ring) && camera.y < def.top + 3));
     if (this.level === 'floor' || view.blocked) this.part(from, camera);
+    this.crossed.clear();
+    if (this.level === 'floor') for (const { out, runs } of this.sides) if (runs.some(([a, b]) => segmentsCross(p, c, a, b))) this.crossed.add(out);
     return this.level === 'floor' || this.level === 'cellar' || view.blocked;
   }
 
@@ -1163,7 +1168,7 @@ export class Mall {
     this.gate.stub.visible = hidden && !down;
     for (const { full, stub, out } of this.sides) {
       // Desde dentro estorban solo los muros del lado de la cámara; desde la calle de atrás, todos.
-      const cut = hidden && (level === 'out' || out.x * view.u + out.z * view.v > 0.25);
+      const cut = hidden && (level === 'out' || out.x * view.u + out.z * view.v > 0.25 || this.crossed.has(out));
       full.visible = !down && !cut;
       stub.visible = !down && cut;
     }

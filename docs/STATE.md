@@ -80,7 +80,7 @@ ortográfica) ya no existe.
 - Tres cámaras con `O` o desde el menú: desde arriba, tercera y primera persona (`src/render/viewpoint.ts`). Se recuerda la
   elegida (`cta-camara`). A ras de suelo el ratón gira la vista, la mira va al centro y la bala sale hacia lo que señala, también
   arriba y abajo. En primera persona se ve el cuerpo de verdad, sin la cabeza, y el arma sigue a la mirada (`src/game/hold.ts`).
-  En tercera, la cámara se acerca si topa con una pared; conduciendo se queda detrás. La gente y los coches aparecen tras una
+  En tercera, la cámara se acerca si topa con una pared, un techo, un dintel o una escalera, y entra en los edificios con el personaje; conduciendo se queda detrás. La gente y los coches aparecen tras una
   casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
 - Se puede subir a coches, bancos, sillas y muros, y andar por encima. El alto de la carrocería se mide en cada modelo y vale también
   para las balas (`src/game/carShape.ts`). Capturas en `docs/evidence/saltos-y-locales`.
