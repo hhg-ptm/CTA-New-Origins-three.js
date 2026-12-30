@@ -29,6 +29,8 @@ export interface FurnishContext {
   stash?(kind: StashKind, x: number, z: number): void;
   /** Cuelga algo del muro que tiene detrás, para que se quite con él. */
   hang?(item: THREE.Object3D): void;
+  /** Si se da, los muebles no se construyen todavía: se apuntan aquí, en orden, para montarlos poco a poco. */
+  later?: (() => void)[];
 }
 
 interface PlacedItem {
@@ -63,17 +65,21 @@ function placing(group: THREE.Group | null, ctx: FurnishContext): { placed: Plac
     if (!canPlace(rect, bounds)) return false;
     placed.push({ rect, solid });
     if (!group) return true;
-    const itemGroup = new THREE.Group();
-    itemGroup.position.set(cx, baseY, cz);
-    build(itemGroup);
-    itemGroup.traverse((node) => {
-      if (node instanceof THREE.Mesh) {
-        node.castShadow = solid;
-        node.receiveShadow = true;
-      }
-    });
-    if (solid) rect.top = new THREE.Box3().setFromObject(itemGroup).max.y - baseY;
-    group.add(itemGroup);
+    const make = (): void => {
+      const itemGroup = new THREE.Group();
+      itemGroup.position.set(cx, baseY, cz);
+      build(itemGroup);
+      itemGroup.traverse((node) => {
+        if (node instanceof THREE.Mesh) {
+          node.castShadow = solid;
+          node.receiveShadow = true;
+        }
+      });
+      if (solid) rect.top = new THREE.Box3().setFromObject(itemGroup).max.y - baseY;
+      group.add(itemGroup);
+    };
+    if (ctx.later) ctx.later.push(make);
+    else make();
     return true;
   };
   /** Cuadros, carteles y espejos: planos, sin estorbar el paso y pegados a un muro. */
