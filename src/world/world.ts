@@ -131,7 +131,7 @@ export class World implements CollisionWorld {
   /** Los que faltan por levantar. */
   private readonly plans: { poly: readonly Vec2[]; make: () => Block | Mall; x: number; z: number; r: number; def: BlockDef | null }[] = [];
   /** El que está a medias. */
-  private rising: { plan: World['plans'][number]; block: Block | Mall } | null = null;
+  private rising: { plan: World['plans'][number]; block: Block | Mall; work: Generator<void, void, void> } | null = null;
   private readonly backdrop: Backdrop | null;
   /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
   private readonly late = new Set<string>();
@@ -197,10 +197,10 @@ export class World implements CollisionWorld {
   /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
   private raise(x: number, z: number, reach: number): boolean {
     if (this.rising) {
-      const { block, plan } = this.rising;
+      const { block, plan, work } = this.rising;
+      if (!work.next().done) return true;
       const { poly } = plan;
       this.rising = null;
-      block.finish();
       this.hugeOnes.push({ block, plan, root: block.root, sphere: block.bounds() });
       block.root.updateMatrixWorld(true);
       block.root.traverse((node) => { node.matrixAutoUpdate = false; });
@@ -221,7 +221,8 @@ export class World implements CollisionWorld {
     });
     if (best < 0) return false;
     const plan = this.plans.splice(best, 1)[0]!;
-    this.rising = { plan, block: plan.make() };
+    const block = plan.make();
+    this.rising = { plan, block, work: block.finishing() };
     return true;
   }
 

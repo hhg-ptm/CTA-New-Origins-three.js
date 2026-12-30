@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LANDING_M, type Flight } from '../game/upstairs';
 import { FLOOR_M, ROOF_THICK, SLAB_THICK, WALL_KEEP_FRACTION, WALL_THICK } from '../config';
 import { rotate, type Vec2 } from '../core/geom';
-import { mergedCopy, mergeStatic } from '../render/merge';
+import { mergedCopy, mergeStatic, mergeStaticSteps } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import type { Stash } from '../game/loot';
 import { furnishFlat, furnishLobby, furnishFloor } from './furniture';
@@ -324,7 +324,8 @@ export class Building {
     yield;
     bakeMetricUv(furniture);
     yield;
-    mergeStatic(furniture, this.mats.paintwork);
+    yield* mergeStaticSteps(furniture, this.mats.paintwork);
+    yield;
     // Los carteles van con la fachada cerrada: al entrar los llevan los paños que se cortan.
     const decor = new THREE.Group();
     for (const item of hung) decor.add(item);

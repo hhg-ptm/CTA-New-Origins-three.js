@@ -128,12 +128,26 @@ export class Mall {
 
   /** Lo de dentro, en un segundo paso, y fundirlo todo. */
   finish(): void {
+    for (const _ of this.finishing());
+  }
+
+  /** Lo mismo, cediendo el paso entre pieza y pieza. */
+  *finishing(): Generator<void, void, void> {
     this.pave();
-    for (const unit of this.def.units) this.shop(unit);
+    yield;
+    for (const unit of this.def.units) {
+      this.shop(unit);
+      yield;
+    }
     this.rests();
     this.travelator();
+    yield;
     this.garage();
-    for (const g of [this.roof, this.gate.full, this.gate.stub, this.goods, this.lid, this.shafts, ...this.sides.flatMap((s) => [s.full, s.stub]), ...this.cellarWalls.flatMap((s) => [s.full, s.stub]), ...this.shops.flatMap((s) => [s.full, s.stub])]) this.fuse(g);
+    yield;
+    for (const g of [this.roof, this.gate.full, this.gate.stub, this.goods, this.lid, this.shafts, ...this.sides.flatMap((s) => [s.full, s.stub]), ...this.cellarWalls.flatMap((s) => [s.full, s.stub]), ...this.shops.flatMap((s) => [s.full, s.stub])]) {
+      this.fuse(g);
+      yield;
+    }
     this.fuse(this.upper, new Set<THREE.Object3D>([this.goods, ...this.shops.flatMap((s) => [s.full, s.stub])]));
     this.fuse(this.cellar, new Set<THREE.Object3D>([this.lid, this.shafts, ...this.cellarWalls.flatMap((s) => [s.full, s.stub])]));
     this.setHidden(false);

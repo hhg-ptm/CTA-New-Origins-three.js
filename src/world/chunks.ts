@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
-import { mergeStatic } from '../render/merge';
+import { mergeStatic, mergeStaticSteps } from '../render/merge';
 import { streamsOf } from './streams';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, localToWorld, worldToLocal } from './building';
@@ -170,7 +170,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const { def: d } of lotsIn(zone, key).filter((l) => !l.huge)) {
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
     yield;
-    block.finish();
+    yield* block.finishing();
     occluders.push(block);
     yield;
   }
@@ -322,7 +322,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   yield* plantGarden(root, statics, solids, x0, z0, x1, z1, zone, terrain, mats, mine, trees);
   bakeMetricUv(statics);
   yield;
-  mergeStatic(statics, mats.paintwork);
+  yield* mergeStaticSteps(statics, mats.paintwork);
   root.add(statics);
   yield;
   // Nada de esto se mueve: no hace falta rehacer sus matrices en cada fotograma.

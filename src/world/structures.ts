@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, rotate, segmentHitsPrism, type Vec2 } from '../core/geom';
-import { mergeStatic } from '../render/merge';
+import { mergeStatic, mergeStaticSteps } from '../render/merge';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { FLOOR_M } from '../config';
 import { dressFlats, edgeFrame, flatsPlan, GROUND_M, STOREY_M } from './flats';
@@ -186,6 +186,11 @@ export class Block {
 
   /** Funde las piezas y prepara lo que se ve cuando estorba. */
   finish(): void {
+    for (const _ of this.finishing());
+  }
+
+  /** Lo mismo, cediendo el paso entre pieza y pieza. */
+  *finishing(): Generator<void, void, void> {
     const { mats, def, ground, shape } = this;
     if (!shape) return;
     this.shape = null;
@@ -194,7 +199,8 @@ export class Block {
       m.receiveShadow = true;
     }
     bakeMetricUv(this.body);
-    mergeStatic(this.body, mats.paintwork);
+    yield;
+    yield* mergeStaticSteps(this.body, mats.paintwork);
     // La luna deja pasar el sol.
     for (const m of this.body.children) if (m instanceof THREE.Mesh && (m.material === mats.pane || m.material === mats.window || m.material === mats.spill)) m.castShadow = false;
     if (def.front) this.body.add(frontSign(mats, def, def.front));
@@ -203,6 +209,7 @@ export class Block {
     this.ghost.visible = false;
     this.root.add(this.body, this.ghost);
     if (def.flats) {
+      yield;
       const plan = flatsPlan(mats, def, def.flats, ground);
       plan.visible = false;
       this.plan = plan;
