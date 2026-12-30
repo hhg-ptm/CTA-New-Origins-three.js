@@ -275,6 +275,12 @@ uniform sampler2D uMaps[4];
 uniform sampler2D uNormals[4];
 uniform float uTiles[4];
 vec4 groundWeights;
+vec2 groundDx;
+vec2 groundDy;
+/** Lectura a \`k\` repeticiones por metro que se puede saltar: dentro de un \`if\`, la gráfica no sabría qué tamaño de dibujo toca. */
+#define LAY(sheet, k) textureGrad(sheet, vGround.xz * (k), groundDx * (k), groundDy * (k))
+#define LAY_ACROSS(sheet, k) textureGrad(sheet, vGround.zx * (k), groundDx.yx * (k), groundDy.yx * (k))
+#define LAY_TILE(sheet, m) textureGrad(sheet, vGround.xz / (m), groundDx / (m), groundDy / (m))
 uniform float uWet;
 uniform float uRain;
 uniform float uRainClock;
@@ -291,6 +297,8 @@ vec3 quartz(vec2 p) {
   return rock * (1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.03, abs(lattice(p * vec2(0.6, 1.9) + 21.0) - 0.5))) * smoothstep(0.4, 0.7, lattice(p * 0.9 + 3.0)));
 }`)
         .replace('#include <map_fragment>', `
+groundDx = dFdx(vGround.xz);
+groundDy = dFdy(vGround.xz);
 vec4 mask = texture2D(uMask, (vGround.xz - uChunk.xy) / uChunk.z);
 float kerb = smoothstep(0.35, 0.65, mask.a);
 // Dos canales a la vez son otros pavimentos: rojo y azul, asfalto; rojo y verde, la solería del paseo.
@@ -302,41 +310,47 @@ float wavy = smoothstep(0.55, 0.9, min(mask.r, mask.g)) * (1.0 - tar);
 float wild = smoothstep(0.55, 0.9, min(mask.g, mask.b)) * (1.0 - tar);
 mask.rgb *= 1.0 - max(max(tar, wavy), wild);
 // El borde entre pavimentos se rompe un poco para que no parezca recortado.
-float rough = texture2D(uMaps[3], vGround.xz * 0.37).g;
-vec3 hard = smoothstep(0.3, 0.7, mask.rgb + (rough - 0.45) * 0.35 * step(0.02, mask.rgb) * step(mask.rgb, vec3(0.98)));
+vec3 frayed = step(0.02, mask.rgb) * step(mask.rgb, vec3(0.98));
+float rough = frayed == vec3(0.0) ? 0.45 : LAY(uMaps[3], 0.37).g;
+vec3 hard = smoothstep(0.3, 0.7, mask.rgb + (rough - 0.45) * 0.35 * frayed);
 groundWeights = vec4(hard, max(0.0, 1.0 - hard.r - hard.g - hard.b));
 // El relieve del asfalto es el de la tierra, fina.
 // En ciudad la tierra no asoma por las juntas entre pavimentos.
 groundWeights.w *= mix(1.0, smoothstep(0.3, 0.8, groundWeights.w), uLawn);
 float plainGround = smoothstep(0.55, 0.95, groundWeights.w) * (1.0 - max(tar, wavy));
 groundWeights /= max(0.001, dot(groundWeights, vec4(1.0)));
-vec3 ground = texture2D(uMaps[0], vGround.xz / uTiles[0]).rgb * groundWeights.x
-  + texture2D(uMaps[1], vGround.xz / uTiles[1]).rgb * groundWeights.y
-  + texture2D(uMaps[2], vGround.xz / uTiles[2]).rgb * groundWeights.z
-  + texture2D(uMaps[3], vGround.xz / uTiles[3]).rgb * groundWeights.w;
+// Casi todo el suelo es de un solo pavimento: lo que no pesa no se lee.
+vec3 ground = vec3(0.0);
+if (groundWeights.x > 0.0) ground += LAY_TILE(uMaps[0], uTiles[0]).rgb * groundWeights.x;
+if (groundWeights.y > 0.0) ground += LAY_TILE(uMaps[1], uTiles[1]).rgb * groundWeights.y;
+if (groundWeights.z > 0.0) ground += LAY_TILE(uMaps[2], uTiles[2]).rgb * groundWeights.z;
+if (groundWeights.w > 0.0) ground += LAY_TILE(uMaps[3], uTiles[3]).rgb * groundWeights.w;
 // Sin pavimento debajo, el canal del bordillo marca albero: tierra pisada y clara.
 float sand = kerb * smoothstep(0.55, 0.95, plainGround);
 kerb -= sand;
 // Césped regado en los jardines.
-float blade = texture2D(uMaps[3], vGround.xz * 0.61).g;
-ground = mix(ground, mix(vec3(0.075, 0.14, 0.035), vec3(0.2, 0.3, 0.075), blade), uLawn * plainGround * (1.0 - wild) * 0.85);
+float turf = uLawn * plainGround * (1.0 - wild);
+float blade = turf > 0.0 || wild > 0.01 ? LAY(uMaps[3], 0.61).g : 0.0;
+if (turf > 0.0) {
+ground = mix(ground, mix(vec3(0.075, 0.14, 0.035), vec3(0.2, 0.3, 0.075), blade), turf * 0.85);
 // Calvas y trébol: ningún césped es de un solo verde.
-float tired = smoothstep(0.42, 0.7, texture2D(uKerb, vGround.zx * 0.057).g * 0.6 + texture2D(uMaps[3], vGround.xz * 0.113).g * 0.55);
-ground = mix(ground, mix(vec3(0.17, 0.17, 0.06), vec3(0.3, 0.27, 0.12), blade), uLawn * plainGround * (1.0 - wild) * tired * 0.55);
+float tired = smoothstep(0.42, 0.7, LAY_ACROSS(uKerb, 0.057).g * 0.6 + LAY(uMaps[3], 0.113).g * 0.55);
+ground = mix(ground, mix(vec3(0.17, 0.17, 0.06), vec3(0.3, 0.27, 0.12), blade), turf * tired * 0.55);
+}
 if (wild > 0.01) {
-  float herb = smoothstep(0.35, 0.65, texture2D(uKerb, vGround.xz * 0.031).g * 0.55 + texture2D(uMaps[3], vGround.zx * 0.083).g * 0.5);
+  float herb = smoothstep(0.35, 0.65, LAY(uKerb, 0.031).g * 0.55 + LAY_ACROSS(uMaps[3], 0.083).g * 0.5);
   vec3 straw = mix(vec3(0.3, 0.23, 0.12), vec3(0.46, 0.38, 0.2), blade);
   ground = mix(ground, mix(straw, mix(vec3(0.12, 0.14, 0.05), vec3(0.24, 0.26, 0.1), blade), herb * 0.8), wild * 0.82);
 }
 // Donde el campo se empina aflora la roca.
-float crag = wild * smoothstep(0.88, 0.74, normalize(vUpward).y + (texture2D(uKerb, vGround.xz * 0.19).g - 0.5) * 0.16);
+float crag = wild > 0.0 ? wild * smoothstep(0.88, 0.74, normalize(vUpward).y + (LAY(uKerb, 0.19).g - 0.5) * 0.16) : 0.0;
 if (crag > 0.01) {
   vec3 lean = abs(normalize(vUpward));
   ground = mix(ground, mix(quartz(vGround.zy), quartz(vGround.xy + 31.0), smoothstep(0.35, 0.65, lean.z / max(lean.x + lean.z, 0.001))), crag);
 }
 if (tar > 0.01) {
-  float speck = texture2D(uKerb, vGround.xz * 0.71).g;
-  float worn = texture2D(uKerb, vGround.zx * 0.037).g;
+  float speck = LAY(uKerb, 0.71).g;
+  float worn = LAY_ACROSS(uKerb, 0.037).g;
   vec3 deck = vec3(0.2, 0.2, 0.199) * (0.55 + speck * 0.75) * (0.8 + worn * 0.45);
   if (mask3 < 0.99) {
     // Rodadas claras, manchas de aceite y grietas a trechos.
@@ -373,9 +387,11 @@ if (wavy > 0.01) {
   vec3 deck = mix(vec3(0.5, 0.45, 0.385), vec3(0.3, 0.145, 0.11), red) * shade * (1.0 - joint * 0.38);
   ground = mix(ground, deck, wavy);
 }
-ground = mix(ground, texture2D(uKerb, vGround.xz * 0.5).rgb * vec3(0.72, 0.77, 0.84), kerb);
-float grit = dot(texture2D(uMaps[3], vGround.xz * 0.9).rgb, vec3(0.33)) + texture2D(uKerb, vGround.zx * 0.23).g;
-ground = mix(ground, vec3(0.56, 0.45, 0.3) * (0.72 + grit * 0.4), sand);
+if (kerb != 0.0) ground = mix(ground, LAY(uKerb, 0.5).rgb * vec3(0.72, 0.77, 0.84), kerb);
+if (sand > 0.0) {
+  float grit = dot(LAY(uMaps[3], 0.9).rgb, vec3(0.33)) + LAY_ACROSS(uKerb, 0.23).g;
+  ground = mix(ground, vec3(0.56, 0.45, 0.3) * (0.72 + grit * 0.4), sand);
+}
 // Manchas grandes: evitan que se note la repetición.
 float macro = texture2D(uKerb, vGround.xz * 0.043).g * 0.6 + texture2D(uMaps[3], vGround.zx * 0.021).g * 0.6;
 ground *= 0.72 + macro * 0.5;
@@ -410,10 +426,12 @@ if (soaked > 0.0) {
   totalEmissiveRadiance += uPondSky * haze * (pond * (0.17 + 0.6 * skim) + (soaked - pond * soaked) * 0.035);
 }`)
         .replace('#include <normal_fragment_maps>', `
-vec3 bumps = (texture2D(uNormals[0], vGround.xz / uTiles[0]).xyz * groundWeights.x
-  + texture2D(uNormals[1], vGround.xz / uTiles[1]).xyz * groundWeights.y
-  + texture2D(uNormals[2], vGround.xz / uTiles[2]).xyz * groundWeights.z
-  + texture2D(uNormals[3], vGround.xz / uTiles[3]).xyz * groundWeights.w) * 2.0 - 1.0;
+vec3 bumps = vec3(0.0);
+if (groundWeights.x > 0.0) bumps += LAY_TILE(uNormals[0], uTiles[0]).xyz * groundWeights.x;
+if (groundWeights.y > 0.0) bumps += LAY_TILE(uNormals[1], uTiles[1]).xyz * groundWeights.y;
+if (groundWeights.z > 0.0) bumps += LAY_TILE(uNormals[2], uTiles[2]).xyz * groundWeights.z;
+if (groundWeights.w > 0.0) bumps += LAY_TILE(uNormals[3], uTiles[3]).xyz * groundWeights.w;
+bumps = bumps * 2.0 - 1.0;
 normal = normalize((viewMatrix * vec4(normalize(normalize(vUpward) + vec3(bumps.x, 0.0, bumps.y) * (1.0 - kerb) * (1.0 - sand * 0.7) * (1.0 - 0.75 * max(tar, wavy)) * (1.0 - pond)), 0.0)).xyz);
 if (crag > 0.05) normal = normalize(mix(normal, normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 0.65 * crag));
 if (pond > 0.01 && uRain > 0.01) {
