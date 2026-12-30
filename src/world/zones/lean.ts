@@ -24,5 +24,5 @@ export function lean<T extends City>(city: T): T {
   }
   for (let k = 1; k < cm.length; k += 1) if (!seen[k]) cm[k] = k % nx ? cm[k - 1]! : cm[k - nx]!;
   const cell32 = ([, x, z]: City['shrubs'][number]): number => Math.floor(z / CHUNK_M) * 4096 + Math.floor(x / CHUNK_M);
-  return { ...city, terrain: { ...city.terrain, relief: writeRelief(cm, nx) }, shrubs: [...city.shrubs].sort((a, b) => cell32(a) - cell32(b)) };
+  return { ...city, terrain: { ...city.terrain, relief: writeRelief(cm, nx, true) }, shrubs: [...city.shrubs].sort((a, b) => cell32(a) - cell32(b)) };
 }
