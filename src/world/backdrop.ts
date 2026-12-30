@@ -56,6 +56,11 @@ const STEP_M = 12;
 /** Metros de un punto al borde del trozo. */
 const gap = (plot: Plot, x: number, z: number): number => Math.hypot(plot.sphere.center.x - x, plot.sphere.center.z - z) - plot.sphere.radius;
 
+/** Lo que está en uno de los dos conjuntos y no en el otro. */
+function changed<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): T[] {
+  return [...[...a].filter((o) => !b.has(o)), ...[...b].filter((o) => !a.has(o))];
+}
+
 export class Backdrop {
   readonly root = new THREE.Group();
   private readonly plots = new Map<string, Plot>();
@@ -64,6 +69,8 @@ export class Backdrop {
   private broken: ReadonlySet<Plot> = new Set();
   /** Edificios grandes que ya están levantados. */
   readonly raised = new Set<string>();
+  /** Los que lo estaban la última vez que se repartió. */
+  private settled: ReadonlySet<string> = new Set();
   /** Trozo a medio montar. */
   private making: Generator<void, void, void> | null = null;
   /** Lo que falta de la ciudad entera, puesto en orden una sola vez: el más cercano, al final. */
@@ -262,14 +269,19 @@ export class Backdrop {
     return !this.covered.has(key) && !this.raised.has(key) && !(plot.part?.ready && !this.broken.has(plot.part));
   }
 
-  /** Oculta lo que ya se ve con detalle. */
+  /** Oculta lo que ya se ve con detalle. Son miles de trozos y al cruzar de uno a otro cambian unos pocos: solo se repasan esos. */
   hide(keys: readonly string[]): void {
+    const { covered, broken, settled } = this;
     this.covered = new Set(keys);
     this.broken = new Set(keys.flatMap((key) => {
       const [cx, cz] = key.split(',').map(Number) as [number, number];
       return this.plots.get(farKey(cx, cz)) ?? [];
     }));
-    for (const plot of this.plots.values()) this.show(plot);
+    this.settled = new Set(this.raised);
+    const touched = new Set<Plot | undefined>();
+    for (const key of [...changed(covered, this.covered), ...changed(settled, this.settled)]) touched.add(this.plots.get(key));
+    for (const plot of changed(broken, this.broken)) for (const o of [plot, ...plot.parts]) touched.add(o);
+    for (const plot of touched) if (plot) this.show(plot);
   }
 
   /** Deja solo lo que entra en cámara: son miles de piezas y casi nunca se ve más que una parte. */
