@@ -10,7 +10,7 @@ import type { ShrubDef, SurfaceDef, TreeDef, WallDef } from '../zone';
 const at = (list: readonly (readonly [number, number])[]): Vec2[] => list.map(([x, z]) => ({ x, z }));
 
 /** Explanada: un plano que sube hacia el santuario. */
-const ESPLANADE = at([[2302.7, 776.8], [2287.8, 770.2], [2279.2, 769], [2270.4, 769], [2259.9, 785.4], [2258, 789.2], [2260.6, 793.6], [2267, 795.2], [2266.9, 803], [2269.1, 809.4], [2280.6, 803.8], [2286.6, 797], [2292, 803], [2296, 799], [2291.5, 790.5], [2292.5, 789], [2297, 786.3], [2301.4, 786.7], [2304, 783.3], [2306.3, 779.6], [2304, 777.7]]);
+export const ESPLANADE = at([[2302.7, 776.8], [2287.8, 770.2], [2279.2, 769], [2270.4, 769], [2259.9, 785.4], [2258, 789.2], [2260.6, 793.6], [2267, 795.2], [2266.9, 803], [2269.1, 809.4], [2280.6, 803.8], [2286.6, 797], [2292, 803], [2296, 799], [2291.5, 790.5], [2292.5, 789], [2297, 786.3], [2301.4, 786.7], [2304, 783.3], [2306.3, 779.6], [2304, 777.7]]);
 /** Su muro de poniente, del templete a la rampa. */
 const WEST = at([[2270.4, 769], [2259.9, 785.4], [2258, 789.2], [2260.6, 793.6]]);
 /** Murete del norte, hasta donde llega el camino. */
@@ -21,7 +21,7 @@ const plane = (x: number, z: number): number => 139.2 + 0.075 * (x - 2276) + 0.1
 const EAST = at([[2304, 777.7], [2306.3, 779.6], [2304, 783.3], [2301.4, 786.7], [2297, 786.3], [2292.5, 789], [2291.5, 790.5], [2296, 799]]);
 /** Camino de losas que sube del monte a la esquina de la explanada, con su cota. */
 const PATH: readonly (readonly [number, number, number])[] = [[2304.9, 778.4, 140.9], [2304.6, 773, 138.2], [2302.4, 770.2, 136.6], [2300.3, 768.6, 135.6], [2296, 763, 134.4]];
-const PATH_LINE = PATH.map(([x, z]) => ({ x, z }));
+export const PATH_LINE = PATH.map(([x, z]) => ({ x, z }));
 const pathAt = (p: Vec2): number => {
   const { i, t } = nearest(p, PATH_LINE);
   return PATH[i]![2] + (PATH[i + 1]![2] - PATH[i]![2]) * t;
@@ -36,9 +36,9 @@ const RAMP: readonly (readonly [number, number, number, number, number])[] = [
 ];
 const OUTER = RAMP.map(([x, z]) => ({ x, z }));
 const INNER = RAMP.map(([, , x, z]) => ({ x, z }));
-const RAMP_POLY = [...OUTER, ...[...INNER].reverse()];
+export const RAMP_POLY = [...OUTER, ...[...INNER].reverse()];
 /** Paseo de losas pegado a la fachada de poniente, hasta el arco. */
-const WALK = at([[2267, 798], [2266.3, 803], [2266.4, 810], [2267.3, 816], [2268.8, 822.6], [2272.2, 818.8], [2270, 814.3], [2269.1, 809.4], [2269, 798]]);
+export const WALK = at([[2267, 798], [2266.3, 803], [2266.4, 810], [2267.3, 816], [2268.8, 822.6], [2272.2, 818.8], [2270, 814.3], [2269.1, 809.4], [2269, 798]]);
 /** Borde de la calzada por el lado del monte, y su acera. */
 const KERB = at([[2242, 760], [2245, 768], [2248, 774], [2251, 781], [2253, 786], [2257, 800], [2259, 810], [2261, 816], [2264, 825], [2267, 831], [2270, 834], [2274, 839], [2281, 845]]);
 /** Lo que queda del lado del monte. */
@@ -46,7 +46,7 @@ const MOUNTAIN = [...KERB, ...at([[2330, 860], [2330, 740], [2242, 740]])];
 const PAVEMENT_M = 2.2;
 
 /** Peñas de cuarcita: la del Sagrado Corazón y la que asoma junto a la portada. Contorno y alto. */
-const CRAGS: readonly { poly: Vec2[]; high: number }[] = [
+export const CRAGS: readonly { poly: Vec2[]; high: number }[] = [
   { poly: at([[2293.8, 791], [2295, 794], [2298.2, 799.4], [2300, 804], [2303, 808.6], [2305.2, 807.4], [2302.4, 804.8], [2306.4, 799.6], [2305, 793], [2303, 789.4], [2297.6, 788.4]]), high: 3 },
   { poly: at([[2281.3, 805], [2284.2, 802.4], [2286.3, 803.9], [2290.3, 809.3], [2293.4, 813.8], [2292.6, 814.8], [2287.6, 810.6], [2286.2, 812], [2282, 808.4]]), high: 2.8 },
 ];
