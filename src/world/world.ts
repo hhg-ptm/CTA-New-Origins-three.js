@@ -131,7 +131,7 @@ export class World implements CollisionWorld {
   /** Los que faltan por levantar. */
   private readonly plans: { poly: readonly Vec2[]; make: () => Block | Mall; x: number; z: number; r: number; def: BlockDef | null }[] = [];
   /** El que está a medias. */
-  private rising: { plan: World['plans'][number]; block: Block | Mall } | null = null;
+  private rising: { plan: World['plans'][number]; block: Block | Mall; work: Generator<void, void, void> } | null = null;
   private readonly backdrop: Backdrop | null;
   /** Chunks activos que todavía no están hechos: entre tanto se ve el volumen liso del fondo. */
   private readonly late = new Set<string>();
@@ -148,7 +148,7 @@ export class World implements CollisionWorld {
   private hugeOnes: { block: Block | Mall; plan: World['plans'][number]; root: THREE.Object3D; sphere: THREE.Sphere }[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly lens = new THREE.Matrix4();
-  private readonly wallPrisms: { poly: Vec2[]; top: number }[];
+  private readonly wallPrisms: { poly: Vec2[]; top: number; x0: number; x1: number; z0: number; z1: number }[];
 
   private readonly tracks: ((x: number, z: number) => boolean) | null;
 
@@ -158,7 +158,11 @@ export class World implements CollisionWorld {
     this.zone = zone;
     this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.halls ?? []).map(hallPlot), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])), ...(zone.mall ? mallPlots(zone.mall) : [])]);
     this.streams = streamsOf(zone);
-    this.wallPrisms = zone.walls.map((w) => ({ poly: segmentPolygon(w.a, w.b, w.thick), top: Math.min(w.topA, w.topB) }));
+    this.wallPrisms = zone.walls.map((w) => {
+      const poly = segmentPolygon(w.a, w.b, w.thick);
+      const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+      return { poly, top: Math.min(w.topA, w.topB), x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) };
+    });
     this.root.name = 'world';
     this.root.add(this.canopy.root);
     prepareSigns(zone);
@@ -193,10 +197,10 @@ export class World implements CollisionWorld {
   /** Levanta un paso más del edificio grande más cercano, si falta alguno a menos de `reach` metros. False si no falta. */
   private raise(x: number, z: number, reach: number): boolean {
     if (this.rising) {
-      const { block, plan } = this.rising;
+      const { block, plan, work } = this.rising;
+      if (!work.next().done) return true;
       const { poly } = plan;
       this.rising = null;
-      block.finish();
       this.hugeOnes.push({ block, plan, root: block.root, sphere: block.bounds() });
       block.root.updateMatrixWorld(true);
       block.root.traverse((node) => { node.matrixAutoUpdate = false; });
@@ -217,7 +221,8 @@ export class World implements CollisionWorld {
     });
     if (best < 0) return false;
     const plan = this.plans.splice(best, 1)[0]!;
-    this.rising = { plan, block: plan.make() };
+    const block = plan.make();
+    this.rising = { plan, block, work: block.finishing() };
     return true;
   }
 
@@ -819,7 +824,9 @@ export class World implements CollisionWorld {
       if (this.sample.y > target.y + 14) break;
       if (this.terrain.baseHeightAt(this.sample.x, this.sample.z) > this.sample.y) return true;
     }
-    return this.wallPrisms.some((w) => segmentHitsPrism(target, camera, w.poly, w.top));
+    // Son miles: antes de mirar sus lados, que la línea pase por su recuadro.
+    const [x0, x1, z0, z1] = [Math.min(target.x, camera.x) - 0.01, Math.max(target.x, camera.x) + 0.01, Math.min(target.z, camera.z) - 0.01, Math.max(target.z, camera.z) + 0.01];
+    return this.wallPrisms.some((w) => w.x0 < x1 && w.x1 > x0 && w.z0 < z1 && w.z1 > z0 && segmentHitsPrism(target, camera, w.poly, w.top));
   }
 
   // ----------------------------------------------------------------- cutaway

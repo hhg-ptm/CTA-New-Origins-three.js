@@ -26,20 +26,36 @@ const above = (y: number, kind: DeckDef['kind']): boolean => {
   return eye === null ? kind === 'road' : eye > y - REACH_M;
 };
 
+/** Los tableros seguidos y con su recuadro: se pregunta por ellos miles de veces en cada fotograma. */
+interface Framed { s: DeckSlab; kind: DeckDef['kind']; x0: number; x1: number; z0: number; z1: number }
+const framed = new WeakMap<readonly DeckDef[], Framed[]>();
+function slabsOf(decks: readonly DeckDef[]): readonly Framed[] {
+  let list = framed.get(decks);
+  if (!list) {
+    list = decks.flatMap((d) => d.slabs.map((s) => {
+      const [xs, zs] = [s.poly.map((p) => p.x), s.poly.map((p) => p.z)];
+      // Con una pizca de margen por el redondeo, y sin pasar de 90 m de su arranque.
+      return { s, kind: d.kind, x0: Math.max(Math.min(...xs) - 0.01, s.a.x - 90), x1: Math.min(Math.max(...xs) + 0.01, s.a.x + 90), z0: Math.max(Math.min(...zs) - 0.01, s.a.z - 90), z1: Math.min(Math.max(...zs) + 0.01, s.a.z + 90) };
+    }));
+    framed.set(decks, list);
+  }
+  return list;
+}
+
 /** Cota del puente en el que se está en ese punto, o `null` si se pisa la calle. */
 export function deckAt(decks: readonly DeckDef[], x: number, z: number): number | null {
   let best: number | null = null;
-  for (const d of decks) for (const s of d.slabs) {
-    if (Math.abs(x - s.a.x) > 90 || Math.abs(z - s.a.z) > 90 || !pointInPolygon(x, z, s.poly)) continue;
+  for (const { s, kind, x0, x1, z0, z1 } of slabsOf(decks)) {
+    if (x < x0 || x > x1 || z < z0 || z > z1 || !pointInPolygon(x, z, s.poly)) continue;
     const y = slabY(s, x, z);
-    if (above(y, d.kind) && (best === null || y > best)) best = y;
+    if (above(y, kind) && (best === null || y > best)) best = y;
   }
   return best;
 }
 
 /** ¿Toca el tablero casi el suelo en ese punto? Lo que crece o se levanta debajo asomaría por la calzada. */
 export function buried(decks: readonly DeckDef[], ground: Ground, x: number, z: number): boolean {
-  return decks.some((d) => d.slabs.some((s) => Math.abs(x - s.a.x) < 90 && Math.abs(z - s.a.z) < 90 && pointInPolygon(x, z, s.poly) && ground(x, z) > slabY(s, x, z) - 1.4));
+  return slabsOf(decks).some(({ s, x0, x1, z0, z1 }) => x > x0 && x < x1 && z > z0 && z < z1 && pointInPolygon(x, z, s.poly) && ground(x, z) > slabY(s, x, z) - 1.4);
 }
 
 /** Cota de la plataforma del tren: el terreno, o el tablero donde la vía pasa por un puente. */

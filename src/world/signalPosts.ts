@@ -35,6 +35,7 @@ export interface SignalSet {
   paint: readonly StopPaint[];
 }
 
+const STRIP_M = 32;
 const STEP = 0.2;
 const MAST_M = 5.1;
 const sets = new WeakMap<ZoneDef, SignalSet>();
@@ -75,7 +76,15 @@ function layOut(zone: ZoneDef): SignalSet {
     return null;
   };
   const step = (p: Vec2, way: number, d: number): Vec2 => ({ x: p.x + Math.sin(way) * d, z: p.z + Math.cos(way) * d });
-  const free = (p: Vec2): boolean => !isRoad(surfaceAt(zone, p.x, p.z)) && !lotsOf(zone).some((l) => p.x >= l.x0 && p.x <= l.x1 && p.z >= l.z0 && p.z <= l.z1 && pointInPolygon(p.x, p.z, l.def.poly));
+  // Las manzanas, por la franja que ocupan de oeste a este.
+  const strips = new Map<number, ReturnType<typeof lotsOf>>();
+  for (const l of lotsOf(zone)) for (let i = Math.floor(l.x0 / STRIP_M); i * STRIP_M <= l.x1; i += 1) {
+    const strip = strips.get(i);
+    if (strip) strip.push(l);
+    else strips.set(i, [l]);
+  }
+  const built = (p: Vec2): boolean => strips.get(Math.floor(p.x / STRIP_M))?.some((l) => p.x >= l.x0 && p.x <= l.x1 && p.z >= l.z0 && p.z <= l.z1 && pointInPolygon(p.x, p.z, l.def.poly)) ?? false;
+  const free = (p: Vec2): boolean => !isRoad(surfaceAt(zone, p.x, p.z)) && !built(p);
   /** Aprovecha el poste que ya haya al lado. */
   const post = (at: Vec2, road: number, head: Head): void => {
     const near = posts.find((o) => Math.hypot(o.x - at.x, o.z - at.z) < 1.6);

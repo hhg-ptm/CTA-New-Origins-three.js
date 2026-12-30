@@ -96,6 +96,9 @@ function litter(mats: Materials, def: TreeDef, y: number, ground: (x: number, z:
   return out;
 }
 
+/** De uso y tirar: se mira cada árbol en cada fotograma. */
+const [sight, trunk] = [new THREE.Vector3(), new THREE.Vector3()];
+
 /** Árbol. La copa va suelta, para aclararla cuando tapa al jugador; el tronco se funde con el decorado de `statics`. */
 export class Tree {
   readonly root = new THREE.Group();
@@ -159,8 +162,8 @@ export class Tree {
   }
 
   hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
-    const d = new THREE.Vector3().subVectors(camera, from);
-    const t = THREE.MathUtils.clamp(new THREE.Vector3().subVectors(this.centre, from).dot(d) / d.lengthSq(), 0, 1);
+    const d = sight.subVectors(camera, from);
+    const t = THREE.MathUtils.clamp(trunk.subVectors(this.centre, from).dot(d) / d.lengthSq(), 0, 1);
     return d.multiplyScalar(t).add(from).distanceTo(this.centre) < this.radius;
   }
 

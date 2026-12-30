@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Vec2 } from '../core/geom';
+import { standIn } from '../render/rehearsal';
 import { mist, MIST_END_M, mistUniforms } from '../render/mist';
 import type { TreeDef, TreeKind } from './zone';
 
@@ -50,6 +51,20 @@ function ball(detail: number): THREE.BufferGeometry {
  * Lo que se ve de la calle más allá de los trozos con detalle: los árboles, en dos llamadas de dibujo, y de noche
  * el punto de luz de cada farola.
  */
+/** Copas del fondo: las que ya salen de cerca se encogen hasta desaparecer. */
+function farCrowns(edge: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+  const leaves = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
+  leaves.customProgramCacheKey = () => 'arboleda';
+  leaves.onBeforeCompile = (shader) => {
+    mist(shader);
+    shader.uniforms.uEdge = edge;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uEdge;\nuniform vec4 uMistFocus;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nif (distance(instanceMatrix[3].xz, uMistFocus.xz) < uEdge) transformed *= 0.0;');
+  };
+  return leaves;
+}
+
 export class Distance {
   readonly root = new THREE.Group();
   private readonly cells = new Map<number, TreeDef[]>();
@@ -59,6 +74,7 @@ export class Distance {
   private at: Vec2 = { x: Infinity, z: Infinity };
   /** Desde dónde empiezan los del fondo. */
   private readonly edge = { value: TREES_M };
+  private readonly crowns = farCrowns(this.edge);
   private readonly making: Generator<void, void, void>;
   private grown = false;
 
@@ -101,7 +117,10 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
     this.glow = new THREE.Points(points, material);
     this.glow.frustumCulled = false;
     this.glow.visible = false;
-    this.root.add(...this.trees, this.glow);
+    // Las del fondo se plantan con el juego en marcha; su sombreador se compila al cargar, con los demás.
+    const crown = standIn(this.crowns, { many: true, tinted: true });
+    crown.visible = false;
+    this.root.add(...this.trees, this.glow, crown);
   }
 
   private key(i: number, j: number): number {
@@ -121,19 +140,9 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.45) * texture2D(uMap, gl_Poi
     yield;
     const crown = new THREE.OctahedronGeometry(1);
     crown.deleteAttribute('uv');
-    const leaves = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true });
-    leaves.customProgramCacheKey = () => 'arboleda';
-    leaves.onBeforeCompile = (shader) => {
-      mist(shader);
-      shader.uniforms.uEdge = this.edge;
-      // Los que ya salen de cerca, aquí se encogen hasta desaparecer.
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uEdge;\nuniform vec4 uMistFocus;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nif (distance(instanceMatrix[3].xz, uMistFocus.xz) < uEdge) transformed *= 0.0;');
-    };
     const [m, tone] = [new THREE.Matrix4(), new THREE.Color()];
     for (const list of plots.values()) {
-      const mesh = new THREE.InstancedMesh(crown, leaves, list.length);
+      const mesh = new THREE.InstancedMesh(crown, this.crowns, list.length);
       for (let n = 0; n < list.length; n += 1) {
         const t = list[n]!;
         const [y, r, h, color] = CROWNS[t.kind];

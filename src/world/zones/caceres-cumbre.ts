@@ -203,8 +203,11 @@ export function summitWalls(grid: TerrainGrid): WallDef[] {
   return walls;
 }
 
+/** Recuadro de la cumbre: el resto de la ciudad se descarta sin medir nada. */
+const TOP = [ESPLANADE, RAMP_POLY, WALK, ...CRAGS.map((c) => c.poly), PATH_LINE].flat().reduce((b, p) => ({ x0: Math.min(b.x0, p.x - 3), x1: Math.max(b.x1, p.x + 3), z0: Math.min(b.z0, p.z - 3), z1: Math.max(b.z1, p.z + 3) }), { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity });
+
 /** ¿Está en una rampa, un paseo o una peña de la cumbre? Ahí sobran árboles y piedras sueltas. */
-export const onSummit = ({ x, z }: Vec2): boolean => [ESPLANADE, RAMP_POLY, WALK, ...CRAGS.map((c) => c.poly)].some((poly) => pointInPolygon(x, z, poly) || (x > 2255 && x < 2310 && z > 765 && z < 846 && nearest({ x, z }, ring(poly)).d < 0.8)) || nearest({ x, z }, PATH_LINE).d < 2.6;
+export const onSummit = ({ x, z }: Vec2): boolean => x > TOP.x0 && x < TOP.x1 && z > TOP.z0 && z < TOP.z1 && ([ESPLANADE, RAMP_POLY, WALK, ...CRAGS.map((c) => c.poly)].some((poly) => pointInPolygon(x, z, poly) || (x > 2255 && x < 2310 && z > 765 && z < 846 && nearest({ x, z }, ring(poly)).d < 0.8)) || nearest({ x, z }, PATH_LINE).d < 2.6);
 
 /** Al pie del muro no hay más árboles que los cipreses. */
 export const underWall = ({ x, z }: Vec2): boolean => x > 2254 && x < 2263 && z > 784 && z < 808;

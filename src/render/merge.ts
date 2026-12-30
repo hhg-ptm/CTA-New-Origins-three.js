@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Paintwork } from './paintwork';
 
 /**
@@ -9,7 +8,12 @@ import type { Paintwork } from './paintwork';
  * `keep` son los subárboles que deben seguir sueltos (paños que se ocultan).
  */
 export function mergeStatic(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D> = new Set()): void {
-  for (const { mesh, from } of merge(root, paintwork, keep)) {
+  for (const _ of mergeStaticSteps(root, paintwork, keep));
+}
+
+/** Lo mismo cediendo el paso, para lo que se monta con el juego en marcha. */
+export function* mergeStaticSteps(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D> = new Set()): Generator<void, void, void> {
+  for (const { mesh, from } of yield* mergeSteps(root, paintwork, keep, false)) {
     if (from.length < 2) continue;
     for (const old of from) old.removeFromParent();
     root.add(mesh);
@@ -42,7 +46,21 @@ export interface PartRun {
   count: number;
 }
 
-function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D>, solo = false): { mesh: THREE.Mesh; from: THREE.Mesh[] }[] {
+/** Vértices que se funden sin ceder el paso: menos de un milisegundo. */
+const BREATH = 6000;
+
+/** De golpe. */
+function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D>, solo = false): Fused[] {
+  const work = mergeSteps(root, paintwork, keep, solo);
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
+
+interface Fused { mesh: THREE.Mesh; from: THREE.Mesh[] }
+
+function* mergeSteps(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THREE.Object3D>, solo: boolean): Generator<void, Fused[], void> {
   root.updateMatrixWorld(true);
   const toRoot = new THREE.Matrix4();
   if (!solo) toRoot.copy(root.matrixWorld).invert();
@@ -60,26 +78,20 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
   };
   for (const child of root.children) visit(child);
 
-  const result: { mesh: THREE.Mesh; from: THREE.Mesh[] }[] = [];
+  const result: Fused[] = [];
   for (const [key, meshes] of batches) {
     const painted = key.startsWith('paint:') && (solo || meshes.length > 1);
-    const parts = meshes.map((mesh) => {
-      const plain = indexed(mesh.geometry);
-      if (painted) paintwork.apply(plain, mesh.material as THREE.MeshStandardMaterial);
-      return plain.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toRoot, mesh.matrixWorld));
-    });
-    const merged = mergeGeometries(parts);
+    const merged = yield* fuse(meshes, toRoot, painted ? paintwork : null);
     if (!merged) continue;
     const first = meshes[0]!;
-    slim(merged);
     const mesh = new THREE.Mesh(merged, painted ? paintwork.material : first.material);
     // Dónde ha quedado cada pieza, para poder quitarla después.
     if (first.userData.part !== undefined) {
       let start = 0;
-      mesh.userData.runs = parts.map((part, i): PartRun => {
-        const count = part.index!.count;
+      mesh.userData.runs = meshes.map((piece): PartRun => {
+        const count = piece.geometry.index?.count ?? piece.geometry.getAttribute('position').count;
         start += count;
-        return { part: meshes[i]!.userData.part as number, start: start - count, count };
+        return { part: piece.userData.part as number, start: start - count, count };
       });
     }
     mesh.castShadow = first.castShadow;
@@ -89,36 +101,120 @@ function merge(root: THREE.Object3D, paintwork: Paintwork, keep: ReadonlySet<THR
   return result;
 }
 
-/** Guarda normales y colores en enteros: ocupan la mitad y no se nota. */
-function slim(geometry: THREE.BufferGeometry): void {
-  const { normal, color } = geometry.attributes;
-  if (normal) {
-    const from = normal.array;
-    const to = new Int8Array(normal.count * 4);
-    for (let i = 0; i < normal.count; i += 1) for (let k = 0; k < 3; k += 1) to[i * 4 + k] = Math.round(from[i * 3 + k]! * 127);
-    geometry.setAttribute('normal', new THREE.BufferAttribute(to, 4, true));
+/** Lo que usa el sombreado, tal como se copia de una pieza a otra. */
+const COPIED = ['uv', 'color', 'room'] as const;
+type Source = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+/** Lo que venga en enteros se guarda de tres en tres. */
+const widthOf = (from: Source): number => (from.array instanceof Float32Array ? from.itemSize : 3);
+
+/**
+ * Funde unas mallas en una, con normales y colores en enteros: ocupan la mitad y no se nota. Escribe cada dato
+ * directamente en su sitio, sin copias de cada pieza. Null si no llevan todas los mismos datos.
+ */
+function* fuse(meshes: readonly THREE.Mesh[], toRoot: THREE.Matrix4, paintwork: Paintwork | null): Generator<void, THREE.BufferGeometry | null, void> {
+  const lead = meshes[0]!.geometry;
+  const extra = COPIED.filter((name) => lead.hasAttribute(name) && !(paintwork && name === 'color'));
+  const widths = extra.map((name) => widthOf(lead.getAttribute(name)));
+  let [vertices, corners] = [0, 0];
+  for (const { geometry } of meshes) {
+    if (geometry.hasAttribute('normal') !== lead.hasAttribute('normal')) return null;
+    for (const name of COPIED) if (!(paintwork && name === 'color') && geometry.hasAttribute(name) !== extra.includes(name)) return null;
+    if (extra.some((name, k) => widthOf(geometry.getAttribute(name)) !== widths[k])) return null;
+    vertices += geometry.getAttribute('position').count;
+    corners += geometry.index?.count ?? geometry.getAttribute('position').count;
   }
-  if (color && color.itemSize === 3 && color.array.every((v) => v >= 0 && v <= 1)) {
-    geometry.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(color.array, (v) => Math.round(v * 65535)), 3, true));
+  const position = new Float32Array(vertices * 3);
+  const normal = lead.hasAttribute('normal') ? new Int8Array(vertices * 4) : null;
+  const copies = extra.map((_, k) => new Float32Array(vertices * widths[k]!));
+  const tints = paintwork ? new Float32Array(vertices * 3) : null;
+  const coats = paintwork ? new Uint8Array(vertices * 4) : null;
+  const index = vertices > 65535 ? new Uint32Array(corners) : new Uint16Array(corners);
+  const [matrix, turn, tint] = [new THREE.Matrix4(), new THREE.Matrix3(), [0, 0, 0]];
+  let [at, corner, top, fresh] = [0, 0, 0, 0];
+  for (const { geometry, matrixWorld, material } of meshes) {
+    const from = geometry.getAttribute('position');
+    const { count } = from;
+    const m = matrix.multiplyMatrices(toRoot, matrixWorld).elements;
+    const plain = from.array instanceof Float32Array && !('data' in from) ? from.array : null;
+    for (let i = 0; i < count; i += 1) {
+      const x = plain ? plain[i * 3]! : Math.fround(from.getX(i));
+      const y = plain ? plain[i * 3 + 1]! : Math.fround(from.getY(i));
+      const z = plain ? plain[i * 3 + 2]! : Math.fround(from.getZ(i));
+      const w = 1 / (m[3]! * x + m[7]! * y + m[11]! * z + m[15]!);
+      const o = (at + i) * 3;
+      position[o] = (m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) * w;
+      position[o + 1] = (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) * w;
+      position[o + 2] = (m[2]! * x + m[6]! * y + m[10]! * z + m[14]!) * w;
+    }
+    if (normal) {
+      const facing = geometry.getAttribute('normal');
+      const e = turn.getNormalMatrix(matrix).elements;
+      const raw = facing.array instanceof Float32Array && !('data' in facing) ? facing.array : null;
+      for (let i = 0; i < count; i += 1) {
+        const x = raw ? raw[i * 3]! : Math.fround(facing.getX(i));
+        const y = raw ? raw[i * 3 + 1]! : Math.fround(facing.getY(i));
+        const z = raw ? raw[i * 3 + 2]! : Math.fround(facing.getZ(i));
+        const nx = e[0]! * x + e[3]! * y + e[6]! * z;
+        const ny = e[1]! * x + e[4]! * y + e[7]! * z;
+        const nz = e[2]! * x + e[5]! * y + e[8]! * z;
+        const scale = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+        const o = (at + i) * 4;
+        normal[o] = Math.round(Math.fround(nx * scale) * 127);
+        normal[o + 1] = Math.round(Math.fround(ny * scale) * 127);
+        normal[o + 2] = Math.round(Math.fround(nz * scale) * 127);
+      }
+    }
+    extra.forEach((name, k) => {
+      const source = geometry.getAttribute(name);
+      const wide = widths[k]!;
+      if (source.array instanceof Float32Array && !('data' in source)) copies[k]!.set(source.array, at * wide);
+      else for (let i = 0; i < count; i += 1) for (let c = 0; c < wide; c += 1) copies[k]![(at + i) * wide + c] = source.getComponent(i, c);
+    });
+    if (paintwork) {
+      const row = paintwork.coatOf(material as THREE.MeshStandardMaterial);
+      (material as THREE.MeshStandardMaterial).color.toArray(tint);
+      for (let i = at; i < at + count; i += 1) {
+        for (let c = 0; c < 3; c += 1) tints![i * 3 + c] = tint[c]!;
+        for (let c = 0; c < 4; c += 1) coats![i * 4 + c] = row[c]!;
+      }
+    }
+    const list = geometry.index?.array;
+    const long = list?.length ?? count;
+    for (let i = 0; i < long; i += 1) {
+      const to = (list ? list[i]! : i) + at;
+      index[corner + i] = to;
+      if (to > top) top = to;
+    }
+    at += count;
+    corner += long;
+    fresh += count;
+    if (fresh > BREATH) {
+      fresh = 0;
+      yield;
+    }
   }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  if (normal) merged.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
+  extra.forEach((name, k) => merged.setAttribute(name, name === 'color' ? tinted(copies[k]!, widths[k]!) : new THREE.BufferAttribute(copies[k]!, widths[k]!)));
+  if (paintwork) {
+    merged.setAttribute('color', tinted(tints!, 3));
+    merged.setAttribute('coat', new THREE.BufferAttribute(coats!, 4, true));
+  }
+  merged.setIndex(new THREE.BufferAttribute(index instanceof Uint32Array && top < 65535 ? Uint16Array.from(index) : index, 1));
+  return merged;
 }
 
-/** Un dato en enteros, otra vez con decimales y de tres en tres, para poder fundirlo con los demás. */
-function widened(from: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
-  const to = new Float32Array(from.count * 3);
-  for (let i = 0; i < from.count; i += 1) to.set([from.getX(i), from.getY(i), from.getZ(i)], i * 3);
-  return new THREE.BufferAttribute(to, 3);
-}
-
-/** Copia con índice y solo con lo que usa el sombreado. */
-function indexed(source: THREE.BufferGeometry): THREE.BufferGeometry {
-  const copy = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv', 'color', 'room']) {
-    const attribute = source.getAttribute(name);
-    if (attribute) copy.setAttribute(name, attribute.array instanceof Float32Array ? attribute.clone() : widened(attribute));
+/** Colores en enteros, si caben. */
+function tinted(from: Float32Array, wide: number): THREE.BufferAttribute {
+  if (wide !== 3) return new THREE.BufferAttribute(from, wide);
+  const to = new Uint16Array(from.length);
+  for (let i = 0; i < from.length; i += 1) {
+    const v = from[i]!;
+    if (!(v >= 0 && v <= 1)) return new THREE.BufferAttribute(from, 3);
+    to[i] = Math.round(v * 65535);
   }
-  copy.setIndex(source.index ? source.index.clone() : Array.from({ length: source.getAttribute('position').count }, (_, i) => i));
-  return copy;
+  return new THREE.BufferAttribute(to, 3, true);
 }
 
 /** Libera la geometría de lo que se quita del mundo. */

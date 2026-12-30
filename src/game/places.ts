@@ -76,6 +76,8 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   };
 
   zone.benches.forEach((b, i) => {
+    // Son miles: el que no está cerca, ni se mira por dónde se sienta uno.
+    if (!near(b, 1)) return;
     const sin = Math.sin(b.angle);
     const cos = Math.cos(b.angle);
     const at = (x: number, z: number): Vec2 => ({ x: b.x + x * cos + z * sin, z: b.z - x * sin + z * cos });

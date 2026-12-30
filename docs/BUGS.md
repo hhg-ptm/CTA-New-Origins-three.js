@@ -7,6 +7,16 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Parones, 30 de diciembre
+
+Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| El juego se paraba de 0,5 a 1,2 s al cambiar de cámara, con lluvia o al coger un coche | Los sombreadores se compilan antes, en ratos libres | jugando |
+| Tirones de más de 80 ms nada más cargar | Las fotos de las tiendas ya no paran el juego | jugando |
+| **Pendiente:** al teletransportarse aún se para unos 200 ms | – | jugando |
+
 ## Policía y agacharse, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |

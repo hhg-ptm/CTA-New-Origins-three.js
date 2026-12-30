@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { pointInPolygon, rectPolygon, segmentPolygon, type Vec2 } from '../core/geom';
 import { mulberry32 } from '../core/rng';
 import { addKerbs, kerbLines } from './kerbs';
-import { mergeStatic } from '../render/merge';
+import { mergeStatic, mergeStaticSteps } from '../render/merge';
 import { streamsOf } from './streams';
 import { bakeMetricUv, type Materials } from '../render/materials';
 import { Building, localToWorld, worldToLocal } from './building';
@@ -73,8 +73,11 @@ export function isHuge(poly: readonly Vec2[]): boolean {
   return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) > HUGE_M;
 }
 
+const NONE: readonly never[] = [];
+
 interface Lot { def: BlockDef; key: string; huge: boolean; x0: number; x1: number; z0: number; z1: number }
 const lotIndex = new WeakMap<ZoneDef, Lot[]>();
+const lotCells = new WeakMap<ZoneDef, Map<string, Lot[]>>();
 
 /** Los edificios con su recuadro y su chunk ya calculados: son miles y se repasan en cada trozo. */
 export function lotsOf(zone: ZoneDef): Lot[] {
@@ -90,6 +93,20 @@ export function lotsOf(zone: ZoneDef): Lot[] {
     lotIndex.set(zone, lots);
   }
   return lots;
+}
+
+/** Los de un chunk, en su orden. */
+function lotsIn(zone: ZoneDef, key: string): readonly Lot[] {
+  let cells = lotCells.get(zone);
+  if (!cells) {
+    lotCells.set(zone, cells = new Map());
+    for (const lot of lotsOf(zone)) {
+      const cell = cells.get(lot.key);
+      if (cell) cell.push(lot);
+      else cells.set(lot.key, [lot]);
+    }
+  }
+  return cells.get(key) ?? NONE;
 }
 
 /** Punto que decide en qué chunk cae una manzana. */
@@ -150,10 +167,10 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     yield;
   }
   const occluders: Occluder[] = [];
-  for (const { def: d } of lotsOf(zone).filter((l) => !l.huge && l.key === key)) {
+  for (const { def: d } of lotsIn(zone, key).filter((l) => !l.huge)) {
     const block = new Block(mats, d, (x, z) => terrain.heightAt(x, z), true);
     yield;
-    block.finish();
+    yield* block.finishing();
     occluders.push(block);
     yield;
   }
@@ -182,8 +199,8 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
 
   const solids: Solid[] = [];
   const sets = new Map<string, SetPiece>();
-  for (const wall of zone.walls) {
-    if (!mine(wall.a)) continue;
+  const walls = sorted(zone.walls, (w) => w.a.x, (w) => w.a.z, key);
+  for (const wall of walls) {
     addWall(statics, mats, wall);
     solids.push({ poly: segmentPolygon(wall.a, wall.b, wall.thick), top: Math.max(wall.topA, wall.topB), slope: wall });
   }
@@ -193,7 +210,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
   for (const plot of zone.terraces ?? []) if (mine(plot)) addTerrace(statics, mats, plot);
   const lamps = sorted(zone.lamps, (l) => l.x, (l) => l.z, key);
-  const benches = zone.benches.filter(mine);
+  const benches = sorted(zone.benches, (b) => b.x, (b) => b.z, key);
   for (const lamp of lamps) {
     const y = terrain.heightAt(lamp.x, lamp.z);
     addLamp(statics, mats, lamp, y);
@@ -201,11 +218,10 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     const spin = Math.abs(Math.round(lamp.x * 7 + lamp.z * 13));
     if (spin % 4 === 0 && lamp.kind !== 'mural') addBin(statics, mats, lamp.x, lamp.z, y, spin);
   }
-  solids.push(...addFixtures(statics, mats, root, (zone.fixtures ?? []).filter(([, x, z]) => mine({ x: x!, z: z! })), (x, z) => terrain.drawnHeightAt(x, z)));
+  solids.push(...addFixtures(statics, mats, root, sorted(zone.fixtures ?? [], (f) => f[1]!, (f) => f[2]!, key), (x, z) => terrain.drawnHeightAt(x, z)));
   for (const bench of benches) addBench(statics, mats, bench, terrain.heightAt(bench.x, bench.z));
   solids.push(...propColliders(lamps, benches, terrain));
-  for (const p of zone.plates ?? []) {
-    if (!mine({ x: p[0], z: p[1] })) continue;
+  for (const p of sorted(zone.plates ?? [], (o) => o[0], (o) => o[1], key)) {
     const y = terrain.heightAt(p[0], p[1]);
     addPlatePost(statics, mats, p, y);
     solids.push(plateSolids(p, y));
@@ -306,7 +322,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   yield* plantGarden(root, statics, solids, x0, z0, x1, z1, zone, terrain, mats, mine, trees);
   bakeMetricUv(statics);
   yield;
-  mergeStatic(statics, mats.paintwork);
+  yield* mergeStaticSteps(statics, mats.paintwork);
   root.add(statics);
   yield;
   // Nada de esto se mueve: no hace falta rehacer sus matrices en cada fotograma.
@@ -438,22 +454,22 @@ const LITTER: Partial<Record<TreeKind, readonly [number, number]>> = { plane: [0
 /** Setos, arbustos, flores, macetas, hierbajos y lo que cuelga de las tapias. */
 function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[], x0: number, z0: number, x1: number, z1: number, zone: ZoneDef, terrain: Terrain, mats: Materials, mine: (p: Vec2) => boolean, trees: readonly TreeDef[]): Generator<void, void, void> {
   const garden = new Garden(mats, statics, (x, z) => terrain.heightAt(x, z));
-  for (const [i, s] of sorted(zone.shrubs ?? [], (s) => s.x, (s) => s.z, chunkKey(Math.floor(x0 / CHUNK_M), Math.floor(z0 / CHUNK_M))).entries()) {
+  const key = chunkKey(Math.floor(x0 / CHUNK_M), Math.floor(z0 / CHUNK_M));
+  for (const [i, s] of sorted(zone.shrubs ?? [], (s) => s.x, (s) => s.z, key).entries()) {
     garden.shrub(s);
     if (i % 6 === 5) yield;
   }
   yield;
-  for (const h of zone.hedges ?? []) {
-    if (!mine(h.line[0]!)) continue;
+  for (const h of sorted(zone.hedges ?? [], (o) => o.line[0]!.x, (o) => o.line[0]!.z, key)) {
     garden.hedge(h);
     yield;
   }
   if (zone.urban) {
-    for (const wall of zone.walls) if (!wall.bare && mine(wall.a)) garden.overWall(wall);
+    for (const wall of sorted(zone.walls, (w) => w.a.x, (w) => w.a.z, key)) if (!wall.bare) garden.overWall(wall);
     // Setos, hiedras y buganvillas que asoman por las verjas de las casas.
-    for (const [code, x, z, dx, dz] of zone.fences ?? []) {
+    for (const [code, x, z, dx, dz] of sorted(zone.fences ?? [], (f) => f[1]! / 100, (f) => f[2]! / 100, key)) {
+      if (FENCES[code!] !== 'railed') continue;
       const a = { x: x! / 100, z: z! / 100 };
-      if (FENCES[code!] !== 'railed' || !mine(a)) continue;
       const b = { x: a.x + dx! / 100, z: a.z + dz! / 100 };
       const top = (p: Vec2): number => terrain.heightAt(p.x, p.z) + RAILED_M;
       garden.overWall({ a, b, thick: 0.3, y0: 0, topA: top(a), topB: top(b) });
@@ -462,13 +478,15 @@ function* plantGarden(root: THREE.Group, statics: THREE.Object3D, solids: Solid[
     for (const { poly, paved, bars } of zone.islets ?? []) {
       if (paved || !bars) continue;
       const [xs, zs] = [poly.map((p) => p.x), poly.map((p) => p.z)];
+      const [u0, w0, u1, w1] = [Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs))];
+      if (u0 >= u1 || w0 >= w1) continue;
+      // De los miles de árboles, los que pueden tocarla: se pregunta por cada mata.
+      const trunks = zone.trees.filter((t) => t.x > u0 - 1 && t.x < u1 + 1 && t.z > w0 - 1 && t.z < w1 + 1);
       // Lo que cae en este trozo, sin pisar el bordillo ni los troncos.
-      garden.bedding((x, z) => mine({ x, z }) && pointInPolygon(x, z, poly) && toEdge({ x, z }, poly) > 0.45 && zone.trees.every((t) => Math.hypot(t.x - x, t.z - z) > 0.6),
-        Math.max(x0, Math.min(...xs)), Math.max(z0, Math.min(...zs)), Math.min(x1, Math.max(...xs)), Math.min(z1, Math.max(...zs)));
+      garden.bedding((x, z) => mine({ x, z }) && pointInPolygon(x, z, poly) && toEdge({ x, z }, poly) > 0.45 && trunks.every((t) => Math.hypot(t.x - x, t.z - z) > 0.6), u0, w0, u1, w1);
     }
     yield;
-    const { cx, cz } = chunkCoordsAt((x0 + x1) / 2, (z0 + z1) / 2);
-    for (const { def: d } of lotsOf(zone).filter((l) => l.key === chunkKey(cx, cz))) {
+    for (const { def: d } of lotsIn(zone, key)) {
       const style = d.flats?.style;
       if (!style) continue;
       if (style !== 'rampart' && style !== 'tower' && d.id % 5 < 2) for (const portal of portalsOf(d.id)) if (!isRoad(surfaceAt(zone, portal.x, portal.z))) garden.doorPots(portal, d.id);
@@ -548,11 +566,43 @@ const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
   soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1], field: [0, 1, 1], pavers: [1, 1, 1],
 };
 
+/** Un pavimento cortado por una línea de este a oeste: dónde la cruzan sus lados. */
+interface Crossed { kind: number; x0: number; x1: number; cuts: number[] }
+
+/** Los que toca esa línea, de arriba abajo. La cuenta es la de `pointInPolygon`, hecha una vez para toda la fila. */
+function crossed(surfaces: readonly Paved[], z: number): Crossed[] {
+  const out: Crossed[] = [];
+  for (let n = surfaces.length - 1; n >= 0; n -= 1) {
+    const { kind, poly, x0, x1, z0, z1 } = surfaces[n]!;
+    if (z < z0 || z > z1) continue;
+    const cuts: number[] = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+      const [a, b] = [poly[i]!, poly[j]!];
+      if (a.z > z !== b.z > z) cuts.push(((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x);
+    }
+    out.push({ kind: KINDS.indexOf(kind), x0, x1, cuts });
+  }
+  return out;
+}
+
+/** Pavimento de un punto de la fila, como `kindAt`. */
+function along(row: readonly Crossed[], x: number): number {
+  for (const { kind, x0, x1, cuts } of row) {
+    if (x < x0 || x > x1) continue;
+    let inside = false;
+    for (const cut of cuts) if (x < cut) inside = !inside;
+    if (inside) return kind;
+  }
+  return 0;
+}
+
 /** Reparto de pavimentos del chunk. En A va el bordillo, o albero si no hay pavimento. Los bordes salen suavizados. */
 function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, THREE.Texture, void> {
   const near = surfacesNear(zone, ox + 1, oz + 1);
   const span = (MASK + MARGIN * 2) * FINE;
   const step = CHUNK_M / (MASK * FINE);
+  /** Los pavimentos que cruza cada fila de muestras. */
+  const rows: Crossed[][] = [];
   // Muestras ya hechas: 0 es que falta.
   const memo = new Uint8Array(span * span);
   const sample = (i: number, j: number): number => {
@@ -561,7 +611,7 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
     const x = ox + (i - MARGIN * FINE + 0.5) * step;
     const z = oz + (j - MARGIN * FINE + 0.5) * step;
     const inside = x >= ox && x < ox + CHUNK_M && z >= oz && z < oz + CHUNK_M;
-    const kind = KINDS.indexOf(inside ? kindAt(near, x, z) : surfaceAt(zone, x, z));
+    const kind = inside ? along(rows[j] ??= crossed(near, z), x) : KINDS.indexOf(surfaceAt(zone, x, z));
     memo[k] = kind + 1;
     return kind;
   };
