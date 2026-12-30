@@ -6043,7 +6043,12 @@ window.addEventListener('resize', () => {
 
 interface CtaApi {
   ready: boolean;
+  /** De golpe y sin preparar el sitio: solo para pruebas. */
   teleport(x: number, z: number, floor?: number): void;
+  /** Como desde el mapa del modo creativo: funde a negro mientras monta el destino. */
+  travel(x: number, z: number): void;
+  /** Sigue en marcha un viaje, o la pantalla aún no se ha aclarado. */
+  travelling(): boolean;
   project(x: number, y: number, z: number): [number, number];
   /** Coloca a un vecino con un gesto y un carácter; `faceDeg` 0 mira a +Z. */
   stage(id: number, x: number, z: number, faceDeg: number, gesture?: NpcAgent['gesture'], traits?: Partial<Traits>, seconds?: number): void;
@@ -6198,6 +6203,8 @@ const api: CtaApi = {
     }
     iso.snapTo(new THREE.Vector3(x, y + 1 + floor * FLOOR_M, z));
   },
+  travel(x, z) { journey = { x, z, name: 'el destino', left: 4 }; },
+  travelling: () => journey !== null || arrivalFor >= 0 || arrivalDark > 0,
   stage(id, x, z, faceDeg, gesture, traits, seconds) {
     const agent = npcs.agents.find((a) => a.id === id);
     if (agent) crowd.stage(agent, x, z, THREE.MathUtils.degToRad(faceDeg), gesture, traits, seconds);

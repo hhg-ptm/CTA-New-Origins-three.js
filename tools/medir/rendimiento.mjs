@@ -52,6 +52,15 @@ const seat = (view) => async () => {
 };
 const leave = async () => { await tap('KeyF'); await wait(2500); };
 const teleports = async () => { for (const [x, z] of [[-600, 900], [900, -800], [1500, 1000]]) { await run(([a, b]) => __cta.teleport(a, b), [x, z]); await wait(3000); } };
+/** Lo que hace un jugador desde el mapa: con fundido, y hasta que la pantalla se aclara. */
+const trips = async () => {
+  for (const [x, z] of [[-600, 900], [900, -800], [1500, 1000]]) {
+    await run(([a, b]) => __cta.travel(a, b), [x, z]);
+    await wait(300);
+    await page.waitForFunction(() => !__cta.travelling(), null, { timeout: 12000 });
+    await wait(1500);
+  }
+};
 
 /** nombre: [segundos, preparar, durante, recoger] */
 const SCENES = {
@@ -68,6 +77,8 @@ const SCENES = {
   'coche-3p': [0, seat('third'), drive(25), leave],
   'teletransportes': [0, spot(-650, 200, 12), teleports],
   'teletransportes-3p': [0, spot(-650, 200, 12, 'third'), teleports],
+  'viajes': [0, spot(-650, 200, 12), trips],
+  'viajes-3p': [0, spot(-650, 200, 12, 'third'), trips],
   'discoteca': [5, spot(discoteca.x, discoteca.z, 1)],
   'tiros': [0, async () => { await spot(566, -529, 12)(); await run(() => __cta.arm('smg')); }, async () => { await run(() => { __cta.hold('right', true); __cta.hold('left', true); }); await wait(7000); await run(() => { __cta.hold('left', false); __cta.hold('right', false); }); }],
 };
@@ -77,8 +88,8 @@ const round = (v) => Math.round(v * 10) / 10;
 for (const name of only ? only.split(',') : Object.keys(SCENES)) {
   const [secs, before, during, after] = SCENES[name];
   await before();
-  if (!/coche|tele|isletas/.test(name)) await wait(3000);
-  else if (/tele|isletas/.test(name)) await wait(1500);
+  if (!/coche|tele|viajes|isletas/.test(name)) await wait(3000);
+  else if (/tele|viajes|isletas/.test(name)) await wait(1500);
   await cpu?.start();
   await run(() => { Object.assign(__r, { on: true, dt: [], cpu: [], at: [], prog: [], t: 0 }); });
   if (during) await during();
