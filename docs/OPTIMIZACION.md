@@ -4,6 +4,8 @@ El juego arranca en la mitad de tiempo y casi han desaparecido los parones de me
 nada de lo que se ve ni de cómo se juega. Quedan tirones al teletransportarse, y la gráfica integrada
 no llega a 60 imágenes por segundo en tercera persona.
 
+Hay una [segunda parte](#segunda-parte--30-de-diciembre-de-2026), más abajo, con la gráfica integrada pasada a pasada y los parones que quedaban.
+
 ## Cómo se ha medido
 
 - Ryzen AI 7 350 a 1920 × 1080, en Chrome, con el juego compilado y servido desde el propio ordenador.
@@ -128,3 +130,131 @@ Brotli comprimiría más, pero GitHub Pages no lo ofrece y no todos los navegado
 - El arranque con una conexión real.
 - Los tiempos con la rueda de armas, una tienda, el móvil, la nave y el cambio de planta: solo se ha comprobado que se ven y funcionan igual.
 - El paseo en coche recorre 250–450 m y choca a veces: no es una travesía larga a fondo.
+
+# Segunda parte — 30 de diciembre de 2026
+
+«Antes» es ahora el commit `54fd39b`, lo último publicado. Las herramientas y cómo repetirlo están en
+[tools/medir/LEEME.md](../tools/medir/LEEME.md); los datos, en `docs/evidence/optimizacion/segunda/`.
+
+## La Radeon 860M, pasada a pasada
+
+Milisegundos de gráfica, mediana de dos vueltas, a mediodía y en tercera persona. La escena se dibuja a 2880 × 1620 con MSAA 4×.
+
+| Pasada | Plaza antes | Plaza ahora | Cánovas antes | Cánovas ahora |
+|---|---|---|---|---|
+| Sombra móvil | 0,6 | 0,6 | 0,5 | 0,5 |
+| Sombra quieta (solo al rehacerse) | 0,0 | 0,0 | 0,0 | 0,0 |
+| Escena opaca | 15,0 | 13,0 | 23,0 | 20,0 |
+| Nubes y transparente | 0,2 | 0,2 | 0,2 | 0,2 |
+| Resolver el MSAA | 1,8 | 1,8 | 1,8 | 1,8 |
+| SSAO | 1,5 | 1,4 | 2,2 | 2,2 |
+| Suavizado del SSAO | 0,35 | 0,35 | 0,35 | 0,35 |
+| Bloom | 0,15 | 0,15 | 0,15 | 0,15 |
+| Composición | 0,5 | 0,5 | 0,5 | 0,5 |
+| **Total** | **20,0** | **18,0** | **28,7** | **25,6** |
+| **Falta para 16,7** | 3,3 | **1,3** | 12,0 | **8,9** |
+
+De noche, la plaza pasa de 20,05 a 19,7. Para que además el 5 % peor entre en 16,7 faltan unos 2 ms en la plaza y 11 en Cánovas.
+
+La mejora viene de una sola cosa: de día cada píxel preguntaba por 22 farolas apagadas.
+
+### Por qué no baja más sin cambiar la imagen
+
+Se quitó cada pieza por completo para ver su techo (total en Cánovas / plaza; la base de esta tabla es 27,3 / 19,5, sin la mejora de las farolas):
+
+| Prueba | Cánovas | Plaza |
+|---|---|---|
+| Todo de un color liso, sin luz ni texturas | 11,3 | 6,5 |
+| Hojas de un color liso | 23,3 | 18,5 |
+| Muros de un color liso | 24,3 | 14,8 |
+| Suelo de un color liso | 27,1 | 17,1 |
+| Manchas de los muros con lectura más barata | 27,3 | 19,3 |
+
+- Con las farolas ya arregladas (base 24,2 / 17,4), afinar las sombras da 24,2 / 17,6: nada. **Todas** las cuentas equivalentes juntas
+  dan 23,7 / 16,9: medio milisegundo, y mueven un nivel de color en el 0,1 % de los píxeles. Se ha descartado.
+- Dibujar antes solo la profundidad, o de cerca a lejos: sin ganancia.
+- No mandar lo que queda fuera de cámara: de 1,6 a 0,5 millones de triángulos, y el mismo tiempo.
+- SSAO: 2 de sus 2,2 ms son las 12 muestras. Con menos, la sombra cambia.
+
+El gasto es sombrear 4,7 millones de píxeles. En Cánovas, ni quitando el SSAO, el bloom y la sombra móvil enteros (unos 3 ms) se llega.
+Para los 60 hace falta dibujar menos píxeles o menos muestras, y eso cambia la imagen.
+
+## Fotogramas que habían empeorado
+
+- **Cambio a tercera persona:** al mirar por primera vez al horizonte se subían a la gráfica 1.045 mallas (unos 100 MB) en un fotograma.
+  Ahora se suben antes, poco a poco y sin pintar nada. Además, durante la carga se daban por subidos trozos que aún no se habían dibujado.
+- **Teletransportes:** lo medido no era lo que vive el jugador. La orden de las pruebas salta de golpe; el viaje del mapa funde a negro
+  mientras monta el destino. Medido con ese viaje, el peor fotograma es de 50 ms.
+
+## Parones
+
+Peor fotograma de cada vuelta, en milisegundos. En la columna final, los de más de 50 ms en total.
+
+| Escenario | Antes | Ahora | Más de 50 ms |
+|---|---|---|---|
+| RTX, cambio de cámara | 150/150/134 | 50/50/33 | 3 → 0 |
+| RTX, en coche | 50/50/67 | 50/33/33 | 1 → 0 |
+| RTX, en coche, tercera persona | 50/200/184 | 34/67/50 | 6 → 1 |
+| RTX, isletas en frío | 33/50/33 | 17/50/50 | 0 → 0 |
+| RTX, isletas en frío, procesador a la mitad | 183/183/184 | 67/67/67 | 20 → 5 |
+| 860M, cambio de cámara | 150/150 | 50/67 | 2 → 1 |
+| 860M, en coche | 100/83 | 67/83 | 5 → 2 |
+
+- **Isletas:** los trozos cercanos se montaban de golpe al llegar, y si estaban a medias se empezaban de nuevo. Los 100 ms solo salen
+  con el equipo algo cargado: por eso se mide también con el procesador a la mitad. Ahí el trabajo se reparte, y a cambio hay más
+  fotogramas sueltos de 33 ms (de unos 86 a unos 140 en seis segundos).
+- **Sombreadores que faltaban por ensayar:** el parabrisas de moto que se agrieta (350 ms) y los muros de ladrillo y sillería de los
+  edificios grandes (200 ms en la integrada, siempre junto a las isletas). El segundo arreglo es posterior a la tabla: en la 860M las
+  isletas daban aún 217/34 ms. Se ha comprobado que ya no se estrena nada, pero no se ha vuelto a cronometrar.
+- **Lo que queda:** alguna vez, un fotograma de 80–100 ms que gasta Chrome en dibujar la página, no el juego. Sale también en la versión
+  publicada y es de primera vez: con el mismo perfil de Chrome, en la segunda partida no apareció (una sola prueba).
+- **Coger un coche nada más cargar en un equipo lento** aún puede parar la imagen: se han visto 600 ms si los sombreadores no han
+  terminado de compilarse en segundo plano.
+- **Memoria:** la gráfica usa unos 270 MB más desde el principio, porque la ciudad del fondo ya está subida.
+
+## Opciones de calidad para integradas: medidas, no hechas
+
+Total de gráfica en la 860M, con el 5 % peor entre paréntesis. La base osciló entre 25,2 y 28,7 en Cánovas y entre 17,6 y 18,4 en la plaza.
+
+| Opción | Cánovas | Ahorra | Plaza | Ahorra |
+|---|---|---|---|---|
+| Resolución ×1,25 (hoy ×1,5) | 19,8 (21,3) | 5,9 | 15,0 (23,2) | 3,1 |
+| Resolución ×1 | 15,4 (16,7) | 11,5 | 11,6 (12,5) | 6,8 |
+| Resolución ×0,8 | 12,8 (13,9) | 14,8 | 10,1 (12,9) | 8,5 |
+| MSAA 2× | 22,3 (23,9) | 5,2 | 17,1 (22,8) | 1,5 |
+| Sin MSAA | 17,7 (19,3) | 10,1 | 13,8 (14,8) | 4,6 |
+| Sin SSAO | 25,5 (27,5) | 2,8 | 16,4 (18,1) | 2,0 |
+| Sin bloom | 27,5 (29,3) | 0,6 | 18,5 (20,5) | 0,2 |
+| Sin sombra móvil | 27,9 (29,4) | 0 | 18,4 (19,0) | 0,3 |
+| Mapas de sombra a la mitad | 27,8 (28,8) | 0,2 | 18,1 (19,0) | 0,3 |
+| Sin copas de árboles (techo) | 18,3 (19,0) | 9,6 | 17,5 (18,0) | 0,8 |
+| Vista a 400 m | 24,6 (25,8) | 1,9 | 17,1 (17,7) | 1,2 |
+| ×1,25 + MSAA 2× | 18,1 (18,7) | 9,7 | 13,5 (15,0) | 5,1 |
+| ×1,25 + MSAA 2× + sin SSAO | 16,5 (18,4) | 11,2 | 12,2 (13,0) | 5,6 |
+| ×1 + MSAA 2× | 13,8 (15,5) | 13,5 | 11,2 (12,2) | 6,9 |
+| ×1 + MSAA 2× + sin SSAO | 13,1 (14,7) | 14,6 | 10,7 (11,9) | 8,1 |
+
+En otra tanda, con base 25,0 / 17,4: sin leer las sombras ahorra 1,2 / 0,7; sin ruido en la niebla, 2,0 / 1,4; sin reflejos del cielo,
+0,6 / 0,6; sin manchas en los muros, 0,2 / 1,1.
+
+**Recomendación:** una opción «Rendimiento», apagada por defecto, con resolución ×1 y MSAA 2×: es la que conserva todos los efectos y deja las dos
+escenas por debajo de 16,7 también en el 5 % peor. Se perdería nitidez en bordes y hojas. No está hecha: espera aprobación.
+
+## Que el juego no cambia
+
+- 910 pruebas correctas, tipos y compilación. Las 49 paradas: 0 estados distintos; 547 huellas de mallas y mapa, 0 distintas.
+- Imagen: el juego, dentro de la tolerancia descrita en las instrucciones. `movil-ui.png`, una captura con la interfaz encima, la supera a veces: Chrome
+  cambia el tramado del degradado que hay detrás del dinero. La misma parada sin interfaz es idéntica byte a byte.
+
+## Cambios de esta parte
+
+| Commit | Qué hace |
+|---|---|
+| `7a1aea6`, `46e8f59` | Herramientas de medida y comparación, con instrucciones |
+| `c6d453a` | Pruebas de la fusión de mallas y los índices |
+| `c1ca189`, `33b791f` | Las farolas apagadas no cuestan |
+| `ff89a13` y el de los muros | Tres materiales más se compilan al cargar |
+| `cbe7f7d` | Los muebles se montan de uno en uno |
+| `a114600` | Al cruzar de trozo se repasa solo lo que cambia |
+| `5fd7ef4` y el del trozo a medias | Las isletas |
+| `8af1537` | La ciudad del fondo se sube antes de verse |

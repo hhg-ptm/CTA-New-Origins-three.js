@@ -29,7 +29,10 @@ Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
 |---|---|---|
 | El juego se paraba de 0,5 a 1,2 s al cambiar de cámara, con lluvia o al coger un coche | Los sombreadores se compilan antes, en ratos libres | jugando |
 | Tirones de más de 80 ms nada más cargar | Las fotos de las tiendas ya no paran el juego | jugando |
-| **Pendiente:** al teletransportarse aún se para unos 200 ms | – | jugando |
+| Al teletransportarse se paraba unos 200 ms | Era la orden de las pruebas; el viaje del mapa va con fundido a negro y no pasa de 50 ms | medido |
+| Parón de 150 ms al pasar a tercera persona | La ciudad del fondo se sube a la gráfica antes de verse | medido |
+| Parones al cruzar las isletas y el de la primera moto con parabrisas golpeada | Lo que está a medias se acaba en vez de empezarlo de nuevo; faltaban tres materiales por compilar al cargar | medido |
+| **Pendiente:** en un equipo lento, coger un coche nada más cargar puede parar la imagen unos 600 ms | – | medido |
 
 ## Policía y agacharse, 28 de diciembre
 

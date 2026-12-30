@@ -1,0 +1,46 @@
+{
+ "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5050 Laptop GPU (0x00002D98) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 8014,
+ "scenes": {
+  "isletas-frio": {
+   "frames": 215,
+   "p50": 33.3,
+   "p95": 50,
+   "p99": 50.7,
+   "worst": 66.6,
+   "over17": 143,
+   "over34": 20,
+   "over51": 2,
+   "cpu": 27.5,
+   "cpu95": 41.2,
+   "cpuWorst": 60.8,
+   "calls": 225,
+   "triangles": 1344510,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1277,
+   "long": [
+    "#19 49.9 (procesador 60.8)",
+    "#20 50.1 (procesador 35.7)",
+    "#91 50 (procesador 45.3)",
+    "#92 66.6 (procesador 59.5)",
+    "#96 66.5 (procesador 57.4)",
+    "#98 49.8 (procesador 40.1)",
+    "#108 50 (procesador 46.5)",
+    "#109 49.9 (procesador 45.8)",
+    "#123 50 (procesador 44.9)",
+    "#128 49.8 (procesador 39.7)",
+    "#137 50.7 (procesador 42.9)",
+    "#148 50 (procesador 22.7)",
+    "#151 50 (procesador 37.6)",
+    "#165 50 (procesador 37.8)",
+    "#172 50 (procesador 37.3)",
+    "#179 50 (procesador 38.2)",
+    "#187 50 (procesador 34.9)",
+    "#196 50 (procesador 48.3)",
+    "#197 49.9 (procesador 41.2)",
+    "#202 50.1 (procesador 37.9)"
+   ]
+  }
+ }
+}
