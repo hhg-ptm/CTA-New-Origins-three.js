@@ -1,4 +1,4 @@
-# Estado — 2026-12-29
+# Estado — 2026-12-30
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -46,6 +46,8 @@ ortográfica) ya no existe.
 
 ## Qué hay
 
+- Optimización del 30 de diciembre, con medidas, descartes y propuestas: [OPTIMIZACION.md](OPTIMIZACION.md). Al añadir un material que aparezca a
+  media partida hay que ensayarlo en `warmUp` (`src/main.ts`), o su primer dibujo para el juego hasta medio segundo.
 - Coches humildes de Almena, la marca inventada: Hurdes, Coria y Plasencia, y los furgones Arroyo y Tajo. Salen en el tráfico y aparcados, y se
   venden en el concesionario popular. Se generan con `tools/create_car.py`.
 - Otras tres marcas inventadas, cada una con su escudo (`make` en `tools/create_car.py`): **Hinode**, japonesa (Sora, utilitario; Nami, híbrido;
