@@ -53,6 +53,9 @@ const STEP_M = 12;
  * La ciudad más allá de los trozos cargados: volúmenes lisos y un suelo de
  * colores. Se ve entre la niebla y desaparece donde está el detalle.
  */
+/** Metros de un punto al borde del trozo. */
+const gap = (plot: Plot, x: number, z: number): number => Math.hypot(plot.sphere.center.x - x, plot.sphere.center.z - z) - plot.sphere.radius;
+
 export class Backdrop {
   readonly root = new THREE.Group();
   private readonly plots = new Map<string, Plot>();
@@ -63,6 +66,8 @@ export class Backdrop {
   readonly raised = new Set<string>();
   /** Trozo a medio montar. */
   private making: Generator<void, void, void> | null = null;
+  /** Lo que falta de la ciudad entera, puesto en orden una sola vez: el más cercano, al final. */
+  private queue: { x: number; z: number; plots: Plot[] } | null = null;
   private readonly ground: FarGround;
   private readonly batches: Batches;
   /** De lejos el muro y su cristal caen en la misma profundidad: este siempre gana. */
@@ -135,13 +140,7 @@ export class Backdrop {
     if (!this.making && done.reach >= reach && Math.hypot(done.x - x, done.z - z) < STEP_M) return true;
     for (;;) {
       if (!this.making) {
-        let best: Plot | null = null;
-        let near = reach;
-        for (const plot of this.plots.values()) {
-          if (plot.pieces) continue;
-          const d = Math.hypot(plot.sphere.center.x - x, plot.sphere.center.z - z) - plot.sphere.radius;
-          if (d < near && this.due(plot, d, reach)) [best, near] = [plot, d];
-        }
+        const best = reach < Infinity ? this.nearest(x, z, reach) : this.next(x, z);
         if (!best) {
           Object.assign(done, { x, z, reach });
           return true;
@@ -151,6 +150,31 @@ export class Backdrop {
       if (this.making.next().done) this.making = null;
       if (performance.now() >= until) return false;
     }
+  }
+
+  private nearest(x: number, z: number, reach: number): Plot | null {
+    let best: Plot | null = null;
+    let near = reach;
+    for (const plot of this.plots.values()) {
+      if (plot.pieces) continue;
+      const d = gap(plot, x, z);
+      if (d < near && this.due(plot, d, reach)) [best, near] = [plot, d];
+    }
+    return best;
+  }
+
+  /** Lo mismo que `nearest` sin límite de distancia, para montar miles de trozos seguidos desde el mismo sitio. */
+  private next(x: number, z: number): Plot | null {
+    if (this.queue?.x !== x || this.queue.z !== z) {
+      const far = [...this.plots.values()].filter((plot) => !plot.pieces).map((plot) => ({ plot, d: gap(plot, x, z) })).filter(({ plot, d }) => this.due(plot, d, Infinity));
+      this.queue = { x, z, plots: far.sort((a, b) => a.d - b.d).map(({ plot }) => plot).reverse() };
+    }
+    const { plots } = this.queue!;
+    while (plots.length) {
+      const plot = plots.pop()!;
+      if (!plot.pieces) return plot;
+    }
+    return null;
   }
 
   /** Suelta el suelo fino que queda más lejos de `reach` metros. Los edificios, una vez montados, se quedan: la ciudad entera cabe en unas pocas hojas. */
