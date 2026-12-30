@@ -566,11 +566,43 @@ const CHANNELS: Record<SurfaceKind, readonly [number, number, number]> = {
   soil: [0, 0, 0], sand: [0, 0, 0], slabs: [1, 0, 0], paving: [0, 1, 0], setts: [0, 0, 1], asphalt: [1, 0, 1], mosaic: [1, 1, 0], cobble: [0, 0, 1], field: [0, 1, 1], pavers: [1, 1, 1],
 };
 
+/** Un pavimento cortado por una línea de este a oeste: dónde la cruzan sus lados. */
+interface Crossed { kind: number; x0: number; x1: number; cuts: number[] }
+
+/** Los que toca esa línea, de arriba abajo. La cuenta es la de `pointInPolygon`, hecha una vez para toda la fila. */
+function crossed(surfaces: readonly Paved[], z: number): Crossed[] {
+  const out: Crossed[] = [];
+  for (let n = surfaces.length - 1; n >= 0; n -= 1) {
+    const { kind, poly, x0, x1, z0, z1 } = surfaces[n]!;
+    if (z < z0 || z > z1) continue;
+    const cuts: number[] = [];
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+      const [a, b] = [poly[i]!, poly[j]!];
+      if (a.z > z !== b.z > z) cuts.push(((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x);
+    }
+    out.push({ kind: KINDS.indexOf(kind), x0, x1, cuts });
+  }
+  return out;
+}
+
+/** Pavimento de un punto de la fila, como `kindAt`. */
+function along(row: readonly Crossed[], x: number): number {
+  for (const { kind, x0, x1, cuts } of row) {
+    if (x < x0 || x > x1) continue;
+    let inside = false;
+    for (const cut of cuts) if (x < cut) inside = !inside;
+    if (inside) return kind;
+  }
+  return 0;
+}
+
 /** Reparto de pavimentos del chunk. En A va el bordillo, o albero si no hay pavimento. Los bordes salen suavizados. */
 function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, THREE.Texture, void> {
   const near = surfacesNear(zone, ox + 1, oz + 1);
   const span = (MASK + MARGIN * 2) * FINE;
   const step = CHUNK_M / (MASK * FINE);
+  /** Los pavimentos que cruza cada fila de muestras. */
+  const rows: Crossed[][] = [];
   // Muestras ya hechas: 0 es que falta.
   const memo = new Uint8Array(span * span);
   const sample = (i: number, j: number): number => {
@@ -579,7 +611,7 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
     const x = ox + (i - MARGIN * FINE + 0.5) * step;
     const z = oz + (j - MARGIN * FINE + 0.5) * step;
     const inside = x >= ox && x < ox + CHUNK_M && z >= oz && z < oz + CHUNK_M;
-    const kind = KINDS.indexOf(inside ? kindAt(near, x, z) : surfaceAt(zone, x, z));
+    const kind = inside ? along(rows[j] ??= crossed(near, z), x) : KINDS.indexOf(surfaceAt(zone, x, z));
     memo[k] = kind + 1;
     return kind;
   };
