@@ -3125,6 +3125,8 @@ async function warmBike(kind: CarKind): Promise<void> {
   if (!model) return;
   const bike = new Vehicle(undefined, kind);
   bike.attachModel(model, 0xffffff);
+  // Su parabrisas se agrieta con el primer golpe, y no es como los de los coches: estrenarlo paraba el juego 350 ms.
+  new CarWear(bike.body, bike.root);
   bike.detail(true);
   await rehearse(bike.root);
 }
