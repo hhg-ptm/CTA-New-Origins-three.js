@@ -102,7 +102,12 @@ const data = source as unknown as Source;
  * Cada cota viene como diferencia con lo que harían pensar sus vecinas, en centímetros y en una letra (la «P» es
  * cero); las que no caben en una letra, entre `~` y `;`.
  */
-const heightsOf = ({ nx, nz, relief }: Source['terrain']): Float32Array => Float32Array.from(readRelief(relief, nx, nz), (cm) => cm / 100);
+const heightsOf = ({ nx, nz, relief }: Source['terrain']): Float32Array => {
+  const cm = readRelief(relief, nx, nz);
+  const heights = new Float32Array(cm.length);
+  for (let k = 0; k < cm.length; k += 1) heights[k] = cm[k]! / 100;
+  return heights;
+};
 const { relief: _relief, ...grid } = data.terrain;
 const plain: TerrainGrid = { ...grid, heights: heightsOf(data.terrain) };
 const terrain: TerrainGrid = { ...plain, patches: [summitPatch(plain)] };
