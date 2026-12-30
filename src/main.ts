@@ -47,7 +47,7 @@ import { installMist, mistUniforms } from './render/mist';
 import { drawScale, Finish } from './render/finish';
 import { restful, settled } from './render/idle';
 import { Pace } from './render/pace';
-import { installSunShade, SPAN, SunShade } from './render/sunShade';
+import { countLamps, installSunShade, SPAN, SunShade } from './render/sunShade';
 import { buildHorizon } from './world/horizon';
 import { Distance } from './world/distance';
 import { FarTraffic } from './game/farCars';
@@ -5532,10 +5532,15 @@ function frame(): void {
   });
 }
 
+/** Las luces puntuales, en el orden en que las lee Three.js. Se ponen todas al arrancar: añadir una después obligaría a compilarlo todo otra vez. */
+const pointLights: THREE.PointLight[] = [];
+scene.traverse((o) => { if (o instanceof THREE.PointLight) pointLights.push(o); });
+
 function draw(): void {
   const since = performance.now();
   renderer.info.reset();
   world.cull(activeCamera(), player.position.x, player.position.z);
+  countLamps(pointLights);
   // El menú de pausa tapa la calle entera: se sigue preparando el fotograma, pero no se pinta. Al cerrarlo se dibuja antes de que se vea.
   if (!menu.open) finish.render(scene, activeCamera());
   shade.restore();
