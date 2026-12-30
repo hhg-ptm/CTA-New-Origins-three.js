@@ -20,7 +20,7 @@ export const mistUniforms = {
   uMistSunColor: { value: new THREE.Vector3(1, 0.9, 0.75) },
   /** Faros cercanos: sitio y fuerza, y hacia dónde alumbran. */
   uBeams: { value: 0 },
-  /** Cuántas luces puntuales hay que repasar en cada píxel: las que van detrás están todas apagadas. */
+  /** Cuántas luces puntuales hay encendidas: con ninguna, los píxeles no las repasan. */
   uLitLamps: { value: 1000 },
   uBeamAt: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4()) },
   /** Hasta dónde llega cada haz y medio ancho de lo que lo corta. */

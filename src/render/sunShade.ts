@@ -49,7 +49,7 @@ function skipDarkLamps(): void {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const lamp = /(getPointLightInfo\([^;]*;[\s\S]*?)(RE_Direct\([^;]*\);)/;
   if (!lamp.test(chunk)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
-  // Apagada o fuera de su alcance, ni siquiera se mide la distancia con raíces y potencias, ni se copia la luz entera.
+  // Apagada o fuera de su alcance, ni siquiera se mide la distancia con raíces y potencias.
   THREE.ShaderChunk.lights_fragment_begin = chunk.replace(lamp, (_all, info: string, direct: string) => `if ( pointLight.color.r > 0.0 && dot( pointLight.position - geometryPosition, pointLight.position - geometryPosition ) < pointLight.distance * pointLight.distance ) { ${info}if ( directLight.visible ) { ${direct} } }`);
   loopLamps();
 }
@@ -58,14 +58,13 @@ function skipDarkLamps(): void {
 const DARK = 1e-4;
 
 /**
- * Dice a los sombreadores hasta qué luz hay que mirar. De día están todas apagadas, y preguntárselo a las 22 en cada
- * píxel costaba hasta 3 ms en una gráfica integrada. `lights`, todas las de la escena y en su orden.
+ * Dice a los sombreadores cuántas luces hay encendidas. De día no hay ninguna, y preguntárselo a las 22 en cada
+ * píxel costaba hasta 3 ms en una gráfica integrada. `lights`, todas las de la escena.
  */
 export function countLamps(lights: readonly THREE.PointLight[]): number {
-  let last = 0;
-  lights.forEach(({ intensity, color }, i) => { if (intensity * Math.max(color.r, color.g, color.b) > DARK) last = i + 1; });
-  mistUniforms.uLitLamps.value = last;
-  return last;
+  const lit = lights.filter(({ intensity, color }) => intensity * Math.max(color.r, color.g, color.b) > DARK).length;
+  mistUniforms.uLitLamps.value = lit;
+  return lit;
 }
 
 /**
@@ -80,12 +79,8 @@ function loopLamps(): void {
   const shadow = /#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_POINT_LIGHT_SHADOWS \)[\s\S]*?#endif/;
   const body = loop.exec(chunk)?.[1];
   if (!body || !shadow.test(body)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
-  const copy = 'pointLight = pointLights[ i ];';
-  const asked = 'pointLight.color.r > 0.0 && dot( pointLight.position - geometryPosition, pointLight.position - geometryPosition ) < pointLight.distance * pointLight.distance ) {';
-  if (!body.includes(copy) || !body.includes(asked)) throw new Error('El sombreado de Three.js ha cambiado: revisa sunShade.ts');
-  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(loop, () => body.replace(shadow, '')
-    .replace(copy, '\n#ifdef USE_FOG\nif ( i >= uLitLamps ) break;\n#endif\n')
-    .replace(asked, () => `${asked.replaceAll('pointLight.', 'pointLights[ i ].')} ${copy}`));
+  // Se pregunta una vez, fuera del bucle: hacerlo en cada vuelta costaba medio milisegundo de noche.
+  THREE.ShaderChunk.lights_fragment_begin = chunk.replace(loop, () => `#ifdef USE_FOG\nif ( uLitLamps > 0 )\n#endif\n${body.replace(shadow, '')}`);
 }
 
 /**
