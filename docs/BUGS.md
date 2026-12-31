@@ -32,7 +32,8 @@ Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
 | Al teletransportarse se paraba unos 200 ms | Era la orden de las pruebas; el viaje del mapa va con fundido a negro y no pasa de 50 ms | medido |
 | Parón de 150 ms al pasar a tercera persona | La ciudad del fondo se sube a la gráfica antes de verse | medido |
 | Parones al cruzar las isletas y el de la primera moto con parabrisas golpeada | Lo que está a medias se acaba en vez de empezarlo de nuevo; faltaban tres materiales por compilar al cargar | medido |
-| **Pendiente:** en un equipo lento, coger un coche nada más cargar puede parar la imagen unos 600 ms | – | medido |
+| **Pendiente:** en los primeros segundos tras cargar, coger un coche en la 860M puede parar la imagen: 217 ms en una de tres vueltas, hasta 736 con el equipo lento | – | medido |
+| **Pendiente:** en la 860M la resolución no baja sola y se pierden FPS con «Máxima nitidez» | Arreglo medido y por aprobar, en OPTIMIZACION.md | medido |
 
 ## Policía y agacharse, 28 de diciembre
 

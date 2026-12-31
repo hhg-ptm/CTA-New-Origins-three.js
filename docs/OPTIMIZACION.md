@@ -136,6 +136,9 @@ Brotli comprimiría más, pero GitHub Pages no lo ofrece y no todos los navegado
 «Antes» es ahora el commit `54fd39b`, lo último publicado. Las herramientas y cómo repetirlo están en
 [tools/medir/LEEME.md](../tools/medir/LEEME.md); los datos, en `docs/evidence/optimizacion/segunda/`.
 
+**Corriente:** según el registro de Windows, el portátil estuvo enchufado hasta las 16:24 del día 30. Todas las tablas de tiempos de esta parte
+se midieron antes o se han repetido enchufado. Con batería solo quedan, y señaladas, las primeras medidas de Pace.
+
 ## La Radeon 860M, pasada a pasada
 
 Milisegundos de gráfica, mediana de dos vueltas, a mediodía y en tercera persona. La escena se dibuja a 2880 × 1620 con MSAA 4×.
@@ -197,19 +200,24 @@ Peor fotograma de cada vuelta, en milisegundos. En la columna final, los de más
 | RTX, en coche, tercera persona | 50/200/184 | 34/67/50 | 6 → 1 |
 | RTX, isletas en frío | 33/50/33 | 17/50/50 | 0 → 0 |
 | RTX, isletas en frío, procesador a la mitad | 183/183/184 | 67/67/67 | 20 → 5 |
-| 860M, cambio de cámara | 150/150 | 50/67 | 2 → 1 |
-| 860M, en coche | 100/83 | 67/83 | 5 → 2 |
+| 860M, cambio de cámara | 133/150/133 | 33/34/34 | 3 → 0 |
+| 860M, en coche | 100/84/250 | 67/67/83 | 6 → 3 |
+| 860M, isletas en frío | 200/17/18 | 33/17/52 | 1 → 1 |
+| 860M, en coche nada más cargar | 83/67/84 | 67/83/217 | 19 → 5 |
+
+Las filas de la 860M se repitieron el 31 de diciembre, enchufado y a 60 Hz, con el último arreglo de los muros ya puesto.
 
 - **Isletas:** los trozos cercanos se montaban de golpe al llegar, y si estaban a medias se empezaban de nuevo. Los 100 ms solo salen
   con el equipo algo cargado: por eso se mide también con el procesador a la mitad. Ahí el trabajo se reparte, y a cambio hay más
   fotogramas sueltos de 33 ms (de unos 86 a unos 140 en seis segundos).
 - **Sombreadores que faltaban por ensayar:** el parabrisas de moto que se agrieta (350 ms) y los muros de ladrillo y sillería de los
-  edificios grandes (200 ms en la integrada, siempre junto a las isletas). El segundo arreglo es posterior a la tabla: en la 860M las
-  isletas daban aún 217/34 ms. Se ha comprobado que ya no se estrena nada, pero no se ha vuelto a cronometrar.
+  edificios grandes (200 ms en la integrada, siempre junto a las isletas). Ya no se
+  estrena nada ahí.
 - **Lo que queda:** alguna vez, un fotograma de 80–100 ms que gasta Chrome en dibujar la página, no el juego. Sale también en la versión
   publicada y es de primera vez: con el mismo perfil de Chrome, en la segunda partida no apareció (una sola prueba).
-- **Coger un coche nada más cargar en un equipo lento** aún puede parar la imagen: se han visto 600 ms si los sombreadores no han
-  terminado de compilarse en segundo plano.
+- **Mientras se compilan los materiales** (12–14 s tras cargar en la 860M) aún puede haber un parón: 217 ms en una de tres vueltas. En una
+  tanda en que el equipo iba más lento, sin causa conocida, ese ensayo tardaba mucho más y salieron paradas de 243–736 ms, frente a
+  167–389 de la versión publicada. Los 600 ms apuntados antes se vieron con batería.
 - **Memoria:** la gráfica usa unos 270 MB más desde el principio, porque la ciudad del fondo ya está subida.
 
 ## Opciones de calidad para integradas: medidas, no hechas
@@ -260,29 +268,52 @@ En otra tanda, con base 25,0 / 17,4: sin leer las sombras ahorra 1,2 / 0,7; sin 
 
 ## El ajuste automático de resolución (Pace)
 
-Radeon 860M, vsync a 144 Hz, 1920 × 1080 y **con batería**, unos 20 s en cada sitio tras 15 s en la calle de inicio. Se repite con
+Radeon 860M, enchufado, «Mejor rendimiento», 1920 × 1080 y vsync. 20 s en la calle de inicio y 20 s en el sitio; las cifras son de los diez
+últimos, en media. «Procesador» es la parte del tiempo que trabaja. Las versiones se alternaron. Se repite con
 `node tools/medir/ritmo.mjs <compilado> integrada canovas-3p si` (`no`: sin máxima nitidez). Datos en `docs/evidence/optimizacion/pace/`.
 
-| | Escala final | FPS |
-|---|---|---|
-| Cánovas, máxima nitidez (5 vueltas) | ×1,5 en tres, ×1,23 en dos | 23–28 |
-| Plaza, máxima nitidez (4 vueltas) | ×1,5 en tres, ×1,23 en una | 28–36 |
-| Cánovas, sin ella (1 vuelta) | ×1 | 34 |
-| Plaza, sin ella (1 vuelta) | ×1 | 36 |
+### Pantalla a 144 Hz (3 vueltas por sitio; 6 en la calle)
 
-- **Casi nunca llega a probar.** No baja si el procesador ocupa más del 60 % del fotograma, y ahí ocupa entre el 73 y el 95 %.
-- **Rendirse tras el primer escalón** pasó una vez: probó en la calle, viajó, y comparó Cánovas con la calle. Volvió a ×1,5 para el resto de la partida.
-- **En Cánovas y la plaza el freno, con batería, es sobre todo el procesador.** Con la escala fija a ×0,75 no va mejor que a ×1,5.
-- **En la calle de inicio sí se pierde rendimiento:** unos 40 FPS a ×1,5 y 54–56 a ×1.
+| | Ahora: escala | FPS | Procesador | Candidato: escala | FPS | Procesador |
+|---|---|---|---|---|---|---|
+| Calle, máxima nitidez | ×1,5 | 55,8 | 56 % | ×1,23 | 64,1 | 55 % |
+| Plaza, máxima nitidez | ×1,5 | 48,0 | 84 % | ×1,23 | 53,8 | 94 % |
+| Cánovas, máxima nitidez | ×1,5 / ×1,23 / ×1,23 | 36,5 | 84 % | ×0,99 / ×0,99 / ×1,23 | 42,6 | 94 % |
+| Calle, sin ella | ×1 | 99,1 | 88 % | ×1 | 96,9 | 84 % |
+| Plaza, sin ella | ×1 | 54,5 | 93 % | ×1 | 56,9 | 93 % |
+| Cánovas, sin ella | ×1 | 42,0 | 94 % | ×0,82 | 44,3 | 94 % |
 
-**Arreglo propuesto, sin aplicar** (`pace-candidato.ts.txt`): comparar con la media y no con la mediana, que con vsync va a saltos; tope del
-procesador en el 85 %; probar dos escalones antes de rendirse; olvidar la comparación al viajar.
+### Pantalla a 60 Hz (2 vueltas por sitio; 4 en la calle), con máxima nitidez
 
-| | Ahora | Con el arreglo |
-|---|---|---|
-| Calle de inicio | 40 FPS a ×1,5 | 54–56 FPS a ×1,23 |
-| Cánovas | 23 y 26 FPS a ×1,5 | 29 FPS a ×1 |
-| Plaza | 28 y 33 FPS a ×1,5 | 26 FPS a ×1,5 y 37 FPS a ×1,23 |
+| | Ahora: escala | FPS | Procesador | Candidato: escala | FPS | Procesador |
+|---|---|---|---|---|---|---|
+| Calle | ×1,5 | 53,3 | 41 % | ×1,23 | 59,9 | 45 % |
+| Plaza | ×1,5 | 49,8 | 69 % | ×1,23 | 60,0 | 74 % |
+| Cánovas | ×1,23 | 42,2 | 69 % | ×0,75 / ×0,99 | 53,2 | 93 % |
 
-Una vuelta de Cánovas con el arreglo no terminó a tiempo, y en una de las dos de la plaza el arreglo no llegó a bajar. **Falta medirlo enchufado**, que es donde la gráfica
-puede ser el freno. La escala no vuelve a subir sola, ni ahora ni con el arreglo.
+### Cuál es el freno
+
+Con la escala fija, a 144 Hz (milisegundos por fotograma):
+
+| | ×1,5: gráfica / procesador | ×1: gráfica / procesador | Freno |
+|---|---|---|---|
+| Calle | 13–16 / 7–8 | 7 / 8 | La gráfica a ×1,5 |
+| Plaza | 17–18 / 13–18 | 12 / 10–17 | La gráfica a ×1,5, por poco; el procesador a ×1 |
+| Cánovas | 27–32 / 16–20 | 18–19 / 22–24 | La gráfica a ×1,5; el procesador desde ×1,23 |
+
+En Cánovas, bajar de ×1,23 a ×0,75 ya casi no da FPS: de 36–43 a 40–45. Para los 60 habría que aligerar también el procesador.
+
+### Conclusiones
+
+- Enchufado, Pace **no se rindió ninguna vez** tras el primer escalón. El fallo es que no baja: acepta 50 FPS como bueno, mide con la
+  mediana, que con vsync no ve los fotogramas perdidos, y se para si el procesador pasa del 60 %.
+- Rendirse por comparar la calle con otro sitio tras viajar se vio una vez, con batería.
+- El candidato gana en todos los sitios con máxima nitidez. Su defecto: en Cánovas baja de ×1 y emborrona por unos 2 FPS.
+- **Propuesta, sin aplicar:** el candidato (`pace-candidato.ts.txt`, más `pace.forget()` al acabar un viaje) con un tope: no bajar de ×1 si el freno
+  es el procesador. Ese tope no se ha medido.
+- La escala no vuelve a subir sola, ni ahora ni con el candidato.
+
+### Con batería
+
+El procesador iba más lento y era el freno en Cánovas y la plaza: 23–28 y 28–36 FPS, sin mejora ni a ×0,75. La conclusión anterior, que el
+freno era sobre todo el procesador, **solo vale con batería**.
