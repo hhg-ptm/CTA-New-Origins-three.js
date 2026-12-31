@@ -159,8 +159,9 @@ import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
+import { claimFee, plateOf, registrable } from './game/papers';
 import { SirenWatch } from './game/sirenWatch';
-import { aislesOf, barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
+import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
@@ -2381,7 +2382,8 @@ function guise(): Guise {
   const driving = vehicle.occupied ? vehicle : null;
   return {
     clothes: outfitKey(outfit), clothesText: describeOutfit(outfit),
-    ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
+    // Con otra matrícula ya no es el que buscan.
+    ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}${ownCars.find((o) => o.car === driving)?.plate ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
   };
 }
 
@@ -3509,6 +3511,59 @@ function updateHalls(dt: number): void {
   });
 }
 
+/** Vehículos robados a los que ya se les han cambiado los papeles. */
+let claimed = 0;
+/** El mecánico ofrece poner a nombre del jugador un vehículo que no es suyo. */
+function offerPapers({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
+  if (!car || car.wrecked || car.fuse >= 0) return;
+  const { bike } = car.model;
+  if (!registrable(car.kind) || car === job?.car) {
+    notify(`«${bike ? 'Esa moto' : 'Ese coche'} no lo toco: ${bike ? 'la' : 'lo'} conoce todo el mundo.»`, 3600);
+    return;
+  }
+  releaseInput();
+  const plate = plateOf(claimed + 1);
+  const name = CAR_MODELS[car.kind].name.replace(/^(el|la|un|una) /, '').replace(/^./, (c) => c.toUpperCase());
+  shopUi.show({
+    ...hallSign(car, style?.frame), name: style?.name ?? 'Taller', line: `${bike ? 'Esta moto' : 'Este coche'} no es ${bike ? 'tuya' : 'tuyo'}. Todavía.`, money: () => wallet.balance, live: true, onClose: unstage,
+    tabs: [claimTab({
+      name, bike: bike !== undefined, colour: car.colour, health: car.health, fee: claimFee(car.kind, car.health), plate,
+      barred: crime.wantedLevel > 0 ? 'Con la policía detrás, no' : roomForMore(),
+      take() {
+        claimCar(car, name, claimFee(car.kind, car.health), plate);
+        // Con los papeles en regla se abre la lista de siempre.
+        queueMicrotask(() => {
+          openGarage({ clerk, car, style });
+          notify(`${name}, matrícula ${plate}: a tu nombre.`, 4200);
+        });
+      },
+    }, wallet)],
+  });
+  stage(new THREE.Vector3(car.x, car.y + 0.6, car.z), 7.2 * Math.max(1, car.bulk.nose / 2.35), 21, Math.PI / 2 - car.heading + 0.25);
+}
+
+/** Pasa a ser del jugador con lo que tenga encima. El tráfico recibe otro igual en su lugar. */
+function claimCar(car: Vehicle, name: string, price: number, plate: string): void {
+  claimed += 1;
+  if (traffic.of(car)) {
+    const fresh = createVehicle({ x: 0, z: 0, heading: 0 }, car.kind);
+    const model = carModels.get(car.kind);
+    if (model) fresh.attachModel(model, car.model.paint ?? PAINTS[(claimed * 3) % PAINTS.length]!);
+    traffic.surrender(car, fresh);
+    scene.add(restful(fresh.root));
+  }
+  const stranger = strangers.find((s) => s.car === car);
+  if (stranger) {
+    strangers = strangers.filter((s) => s !== stranger);
+    parked.yield(stranger.at.index, false);
+  }
+  Object.assign(careOf(car), { stolen: false, forced: false });
+  car.alarm = 0;
+  car.tuning ??= stock(car.colour);
+  ownCars = [...ownCars, { car, name, price, plate, home: world.zone.car }];
+  countFleet();
+}
+
 function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
   if (job && car === job.car) {
     // Solo lo esperan en Rosillo; en los demás, sin papeles no se toca.
@@ -3525,7 +3580,7 @@ function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageA
     return;
   }
   if (!ownCars.some((o) => o.car === car)) {
-    notify(`«${car.model.bike ? 'Esa moto' : 'Ese coche'} no es ${car.model.bike ? 'tuya' : 'tuyo'}. Sin papeles no lo toco.»`, 3600);
+    offerPapers({ clerk, car, style });
     return;
   }
   if (car.wrecked || car.fuse >= 0) return;

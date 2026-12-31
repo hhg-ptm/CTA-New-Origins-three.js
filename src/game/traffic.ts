@@ -610,6 +610,15 @@ export class Traffic {
     return t !== undefined && t.out && !t.driver && !car.occupied && !car.boarding && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.1 && !(t.stage === 'parked' && this.bays[t.bay]?.still);
   }
 
+  /** Se queda con el coche quien lo robó: el tráfico sigue con `fresh` en su lugar. */
+  surrender(car: Vehicle, fresh: Vehicle): void {
+    const t = this.of(car);
+    if (!t) return;
+    if (t.owner?.car === car) t.owner.car = undefined;
+    fresh.root.visible = false;
+    Object.assign(t, { car: fresh, owner: null, driver: null, mate: null, out: false, stage: 'drive', bay: -1, trip: 0, left: 0, upset: false, halt: false, siren: false });
+  }
+
   owned(car: Vehicle): boolean {
     return this.of(car)?.owned ?? false;
   }

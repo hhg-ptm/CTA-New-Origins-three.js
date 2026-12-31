@@ -165,11 +165,44 @@ export function garageTabs(shop: Workshop, wallet: Wallet): ShopTab[] {
   ];
 }
 
+/** Lo que se ofrece por un vehículo robado antes de tocarle nada. */
+export interface Claim {
+  name: string;
+  bike: boolean;
+  colour: number;
+  health: number;
+  fee: number;
+  plate: string;
+  /** Por qué no se puede ahora, o `null`. */
+  barred: string | null;
+  /** Ya está pagado: pasa a ser del jugador. */
+  take(): void;
+}
+
+export function claimTab(claim: Claim, wallet: Wallet): ShopTab {
+  return {
+    title: 'Papeles', empty: '',
+    offers: () => [{
+      id: 'papeles', name: claim.name, image: icon(claim.bike ? 'moto' : 'paint', claim.colour), price: claim.fee, verb: claim.bike ? 'Hacerla mía' : 'Hacerlo mío',
+      text: `Matrícula ${claim.plate}, bastidor nuevo y papeles a tu nombre. Saldrá en tu móvil y en el mapa, y ya se podrá arreglar y tunear.`,
+      ...short(wallet, claim.fee), ...(claim.barred ? { blocked: claim.barred } : {}),
+      stats: [{ label: 'Estado', value: claim.health / 100, text: `${Math.round(claim.health)} %` }],
+      run() {
+        wallet.spend(claim.fee);
+        claim.take();
+        return claim.bike ? 'Lista: ya es tuya.' : 'Listo: ya es tuyo.';
+      },
+    }],
+  };
+}
+
 export interface OwnCar {
   car: Vehicle;
   name: string;
   /** Lo que costó; el primero no se vende. */
   price: number;
+  /** Matrícula que le puso el taller, si era robado. */
+  plate?: string;
   /** Plaza a la que vuelve si queda siniestrado. */
   home: { x: number; z: number; heading: number };
 }
@@ -223,7 +256,7 @@ export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
       title, empty: '', brief: () => `desde ${some.at(-1)!.price.toLocaleString('es-ES')} €`, offers: () => carOffers(room, some, wallet),
     })),
     {
-      title: 'Vender el tuyo', brief: () => '', empty: 'Solo recompramos coches comprados aquí, y no tienes ninguno.',
+      title: 'Vender el tuyo', brief: () => '', empty: 'No tienes ninguno que podamos recomprarte.',
       offers: () => room.own().filter((o) => o.price > 0).map((own, i) => {
         const tuning = own.car.tuning!;
         const price = resale(own.price, tuning, own.car.health);

@@ -1064,6 +1064,11 @@ export class Vehicle {
     });
   }
 
+  /** Color de la chapa ahora mismo. */
+  get colour(): number {
+    return this.paint?.color.getHex() ?? this.tuning?.paint ?? 0x8a8a86;
+  }
+
   /** Maniobra guiada: el que llama ya ha comprobado que cabe. */
   glide(dt: number, at: { x: number; z: number; heading: number; steer: number }, speed: number, world: Pick<CollisionWorld, 'groundAt'>): void {
     Object.assign(this, { x: at.x, z: at.z, heading: at.heading, steerAngle: at.steer, speed, crash: 0, slip: 0 });
