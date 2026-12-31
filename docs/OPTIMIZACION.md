@@ -215,9 +215,7 @@ Las filas de la 860M se repitieron el 31 de diciembre, enchufado y a 60 Hz, con 
   estrena nada ahí.
 - **Lo que queda:** alguna vez, un fotograma de 80–100 ms que gasta Chrome en dibujar la página, no el juego. Sale también en la versión
   publicada y es de primera vez: con el mismo perfil de Chrome, en la segunda partida no apareció (una sola prueba).
-- **Mientras se compilan los materiales** (12–14 s tras cargar en la 860M) aún puede haber un parón: 217 ms en una de tres vueltas. En una
-  tanda en que el equipo iba más lento, sin causa conocida, ese ensayo tardaba mucho más y salieron paradas de 243–736 ms, frente a
-  167–389 de la versión publicada. Los 600 ms apuntados antes se vieron con batería.
+- **Nada más cargar:** arreglado después; está en [su apartado](#parones-nada-más-cargar).
 - **Memoria:** la gráfica usa unos 270 MB más desde el principio, porque la ciudad del fondo ya está subida.
 
 ## Opciones de calidad para integradas: medidas, no hechas
@@ -309,11 +307,61 @@ En Cánovas, bajar de ×1,23 a ×0,75 ya casi no da FPS: de 36–43 a 40–45. P
   mediana, que con vsync no ve los fotogramas perdidos, y se para si el procesador pasa del 60 %.
 - Rendirse por comparar la calle con otro sitio tras viajar se vio una vez, con batería.
 - El candidato gana en todos los sitios con máxima nitidez. Su defecto: en Cánovas baja de ×1 y emborrona por unos 2 FPS.
-- **Propuesta, sin aplicar:** el candidato (`pace-candidato.ts.txt`, más `pace.forget()` al acabar un viaje) con un tope: no bajar de ×1 si el freno
-  es el procesador. Ese tope no se ha medido.
+- Se ha aplicado con un tope; está en el apartado siguiente.
 - La escala no vuelve a subir sola, ni ahora ni con el candidato.
 
 ### Con batería
 
 El procesador iba más lento y era el freno en Cánovas y la plaza: 23–28 y 28–36 FPS, sin mejora ni a ×0,75. La conclusión anterior, que el
 freno era sobre todo el procesador, **solo vale con batería**.
+
+## Pace con tope de ×1 (commit `4b239b6`)
+
+Se distingue del candidato en tres cosas: por debajo de ×1 solo baja si el procesador ocupa menos del 60 % del fotograma; tienen que ir mal dos
+ventanas de 90 fotogramas seguidas; y no cuenta los fotogramas de la carga, los viajes, el montaje de calles ni la compilación.
+
+Radeon 860M, enchufado, 60 Hz, tres vueltas con máxima nitidez y dos sin ella:
+
+| | Pace anterior | FPS | Pace con tope | FPS |
+|---|---|---|---|---|
+| Calle, máxima nitidez | ×1,5 | 57 | ×1,5 (una de seis, ×1,23) | 57 |
+| Plaza, máxima nitidez | ×1,5 | 50 | ×1,23 | 60 |
+| Cánovas, máxima nitidez | ×1,23 | 41–44 | ×1 | 50–53 |
+| Calle y plaza, sin ella | ×1 | 60 | ×1 | 60 |
+| Cánovas, sin ella | ×1 | 51 | ×1 | 53 |
+
+Nunca bajó de ×1. **A 144 Hz falta medirlo:** hace falta el panel del portátil. Se probó a imitar ese refresco sin pantalla, pero el procesador salía
+al 98 % cuando de verdad era el 56 %, y Pace decide con ese dato.
+
+**RTX 5050, a 60 Hz.** En la calle, la plaza y Cánovas la resolución es la de antes (×1,5; ×1 sin máxima nitidez), a 60 FPS. En nueve partidas con
+viajes, cambios de cámara y coche nada más cargar, tampoco cambió nunca; en cinco se metieron a propósito fotogramas de 45 ms durante la carga y los viajes.
+El candidato, sin estos filtros, bajó con ellos las tres veces y se quedó a ×0,99 o ×1,23 yendo a 60 FPS. Se repite con `node tools/medir/tirones.mjs`.
+
+## Parones nada más cargar
+
+(commit `099022a`) Tras cargar se compilan en segundo plano los materiales que aún no han salido. Había tres fallos:
+
+- **Una regresión de esta optimización:** los muros de ladrillo y sillería se pusieron en la cola delante de los coches. Las dos lunas llegaban tarde
+  y se compilaban al usarlas: unos 230 ms cada una, seguidas. La publicada también podía caer, pero menos.
+- **La espera entre piezas** era un rato libre del navegador, o un segundo. A 144 Hz la 860M casi no deja ratos libres, así que el ensayo se alargaba
+  mucho. Es la explicación más probable de la tanda de 243–736 ms: a los 8 s iba por 90 materiales, y a 60 Hz por 123.
+- **Las motos** se compilaban las últimas, y las hay en la calle desde el principio.
+
+Ahora los coches se compilan con la pantalla de carga, las motos van primero y el resto de cuatro en cuatro. El ensayo acaba a los 3 s en vez de a los
+13, y la carga dura lo mismo (8,3 s frente a 8,2–8,7).
+
+| Peor fotograma nada más cargar (ms) | Publicada | Ahora |
+|---|---|---|
+| 860M, cambio de cámara | 233/167/167 | 50/50/50 |
+| 860M, en coche | 67/83/250 | 83/67/67 |
+| 860M, en coche, sin ratos libres (como a 144 Hz) | 517/517/500 | 67/67/67 |
+| RTX, en coche (7 vueltas) | 50/67/50/50/50/83/200 | 33/67/67/50/50/67/50 |
+
+En la fila sin ratos libres no cuentan los fotogramas del primer segundo y medio, que en las dos versiones son del salto de la propia prueba, salvo que en
+la publicada uno de ellos (300 ms) es la puerta del coche. **A cambio**, en la RTX hay algún fotograma suelto más de 33 ms en esos 25 s: de 3–10 a 6–32.
+
+## El comparador
+
+La partida guionizada no era determinista del todo: la publicada llegaba a diferir de sí misma. La carga ocupaba un fotograma más o menos, y los
+disparos gastaban azar del juego solo si su sonido ya estaba listo. Ahora empieza siempre a la misma hora y sin sonido. Con eso, 0 estados y 0
+mallas distintas; en imagen, el mismo ruido que la publicada contra sí misma (23 y 21 canales por encima del límite, de 8,3 millones).

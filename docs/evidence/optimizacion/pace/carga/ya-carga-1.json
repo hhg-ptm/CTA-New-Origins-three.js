@@ -1,0 +1,51 @@
+{
+ "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 8329,
+ "scenes": {
+  "camara": {
+   "frames": 215,
+   "p50": 16.7,
+   "p95": 33.4,
+   "p99": 33.5,
+   "worst": 50,
+   "over17": 30,
+   "over34": 1,
+   "over51": 0,
+   "cpu": 9.3,
+   "cpu95": 21.2,
+   "cpuWorst": 35.8,
+   "calls": 180,
+   "triangles": 685697,
+   "programs": 125,
+   "freshPrograms": 0,
+   "memory": 1275,
+   "long": [
+    "#58 50 (procesador 14.7)"
+   ]
+  },
+  "coche": {
+   "frames": 1393,
+   "p50": 16.7,
+   "p95": 33.3,
+   "p99": 33.4,
+   "worst": 83.2,
+   "over17": 122,
+   "over34": 4,
+   "over51": 2,
+   "cpu": 12.5,
+   "cpu95": 19.1,
+   "cpuWorst": 35.7,
+   "calls": 336,
+   "triangles": 2058866,
+   "programs": 125,
+   "freshPrograms": 0,
+   "memory": 1589,
+   "long": [
+    "#57 49.9 (procesador 11.6)",
+    "#82 50.1 (procesador 11.7)",
+    "#953 83.2 (procesador 11.4)",
+    "#1151 66.5 (procesador 11.7)"
+   ]
+  }
+ }
+}

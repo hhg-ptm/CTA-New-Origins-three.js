@@ -70,6 +70,7 @@ Fotogramas, procesador y parones en cada recorrido:
 ```bash
 node tools/medir/rendimiento.mjs tools/cache/medir/web-ahora dedicada isletas,coche --perfil
 node tools/medir/ritmo.mjs tools/cache/medir/web-ahora integrada canovas-3p si   # qué hace el ajuste automático de resolución
+node tools/medir/tirones.mjs tools/cache/medir/web-ahora dedicada --meter   # la carga y los viajes no deben bajar la resolución
 ```
 
 Las medidas con batería no valen para comparar: `ritmo.mjs` apunta si el equipo estaba enchufado. `rendimiento.mjs` espera a que acaben de compilarse los materiales; con `--ya` se juega nada más cargar.
