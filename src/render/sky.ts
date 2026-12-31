@@ -4,9 +4,9 @@ import { paintPuffs, PUFFS_PX } from './puffs';
 let shared: THREE.DataTexture | null = null;
 
 /** El ruido de las nubes como textura; lo pinta aquí mismo si no viene hecho. */
-function puffs(data = paintPuffs()): THREE.DataTexture {
+function puffs(data?: Uint8Array<ArrayBuffer>): THREE.DataTexture {
   if (shared) return shared;
-  shared = new THREE.DataTexture(data, PUFFS_PX, PUFFS_PX);
+  shared = new THREE.DataTexture(data ?? paintPuffs(), PUFFS_PX, PUFFS_PX);
   shared.wrapS = shared.wrapT = THREE.RepeatWrapping;
   shared.magFilter = THREE.LinearFilter;
   shared.minFilter = THREE.LinearMipmapLinearFilter;

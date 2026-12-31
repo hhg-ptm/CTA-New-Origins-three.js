@@ -14,6 +14,12 @@ interface Sheet {
  * Cajas sueltas acumuladas por material. Una fachada de ocho plantas son miles
  * de piezas: hacer una malla de cada una y fundirlas después tardaba demasiado.
  */
+/** Los dos triángulos de las cuatro últimas esquinas. */
+function close({ position, index }: Sheet): void {
+  const first = position.length / 3 - 4;
+  index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+}
+
 export class Quads {
   private readonly sheets = new Map<THREE.Material, Sheet>();
   private readonly leafy = new Set<THREE.Material>();
@@ -36,14 +42,19 @@ export class Quads {
   }
 
   private face(material: THREE.Material, corners: readonly (readonly [number, number, number])[], n: readonly [number, number, number]): void {
-    const { position, normal, index } = this.sheet(material);
-    const first = position.length / 3;
-    const { origin, along, out } = this;
-    for (const [x, y, z] of corners) {
-      position.push(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);
-      normal.push(along.x * n[0] + out.x * n[2], n[1], along.z * n[0] + out.z * n[2]);
+    const sheet = this.sheet(material);
+    for (let i = 0; i < corners.length; i += 1) {
+      const c = corners[i]!;
+      this.corner(sheet, c[0], c[1], c[2], n[0], n[1], n[2]);
     }
-    index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    close(sheet);
+  }
+
+  /** Una esquina y hacia dónde mira. Suelta y no en listas: al montar la ciudad son millones. */
+  private corner({ position, normal }: Sheet, x: number, y: number, z: number, nx: number, ny: number, nz: number): void {
+    const { origin, along, out } = this;
+    position.push(origin.x + along.x * x + out.x * z, y, origin.z + along.z * x + out.z * z);
+    normal.push(along.x * nx + out.x * nz, ny, along.z * nx + out.z * nz);
   }
 
   /**
@@ -52,13 +63,28 @@ export class Quads {
    * La cara trasera solo falta donde la tapa el muro o en hierros demasiado finos para verla.
    */
   box(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, depth: number, back = 0): void {
+    const sheet = this.sheet(material);
     const z = back < 0 ? depth : back + depth;
-    if (back < 0 || (back > 0 && depth >= 0.05)) this.face(material, [[x1, y0, back], [x0, y0, back], [x0, y1, back], [x1, y1, back]], [0, 0, -1]);
-    this.face(material, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1]);
-    this.face(material, [[x0, y1, z], [x1, y1, z], [x1, y1, back], [x0, y1, back]], [0, 1, 0]);
-    this.face(material, [[x0, y0, back], [x1, y0, back], [x1, y0, z], [x0, y0, z]], [0, -1, 0]);
-    this.face(material, [[x1, y0, z], [x1, y0, back], [x1, y1, back], [x1, y1, z]], [1, 0, 0]);
-    this.face(material, [[x0, y0, back], [x0, y0, z], [x0, y1, z], [x0, y1, back]], [-1, 0, 0]);
+    if (back < 0 || (back > 0 && depth >= 0.05)) {
+      this.corner(sheet, x1, y0, back, 0, 0, -1); this.corner(sheet, x0, y0, back, 0, 0, -1);
+      this.corner(sheet, x0, y1, back, 0, 0, -1); this.corner(sheet, x1, y1, back, 0, 0, -1);
+      close(sheet);
+    }
+    this.corner(sheet, x0, y0, z, 0, 0, 1); this.corner(sheet, x1, y0, z, 0, 0, 1);
+    this.corner(sheet, x1, y1, z, 0, 0, 1); this.corner(sheet, x0, y1, z, 0, 0, 1);
+    close(sheet);
+    this.corner(sheet, x0, y1, z, 0, 1, 0); this.corner(sheet, x1, y1, z, 0, 1, 0);
+    this.corner(sheet, x1, y1, back, 0, 1, 0); this.corner(sheet, x0, y1, back, 0, 1, 0);
+    close(sheet);
+    this.corner(sheet, x0, y0, back, 0, -1, 0); this.corner(sheet, x1, y0, back, 0, -1, 0);
+    this.corner(sheet, x1, y0, z, 0, -1, 0); this.corner(sheet, x0, y0, z, 0, -1, 0);
+    close(sheet);
+    this.corner(sheet, x1, y0, z, 1, 0, 0); this.corner(sheet, x1, y0, back, 1, 0, 0);
+    this.corner(sheet, x1, y1, back, 1, 0, 0); this.corner(sheet, x1, y1, z, 1, 0, 0);
+    close(sheet);
+    this.corner(sheet, x0, y0, back, -1, 0, 0); this.corner(sheet, x0, y0, z, -1, 0, 0);
+    this.corner(sheet, x0, y1, z, -1, 0, 0); this.corner(sheet, x0, y1, back, -1, 0, 0);
+    close(sheet);
   }
 
   /** Pieza pegada al muro con la base a nivel y el canto de arriba inclinado, de `t0` a `t1`. */
@@ -82,7 +108,10 @@ export class Quads {
 
   /** Solo la cara que mira a la calle. */
   pane(material: THREE.Material, x0: number, x1: number, y0: number, y1: number, out: number): void {
-    this.face(material, [[x0, y0, out], [x1, y0, out], [x1, y1, out], [x0, y1, out]], [0, 0, 1]);
+    const sheet = this.sheet(material);
+    this.corner(sheet, x0, y0, out, 0, 0, 1); this.corner(sheet, x1, y0, out, 0, 0, 1);
+    this.corner(sheet, x1, y1, out, 0, 0, 1); this.corner(sheet, x0, y1, out, 0, 0, 1);
+    close(sheet);
   }
 
   /** Cristal con una habitación detrás; `seed`, de 0 a 1, decide cuál. */

@@ -65,9 +65,15 @@ function pitchOf(poly: readonly Vec2[], turned = false): Pitch {
     const len = Math.hypot(q.x - p.x, q.z - p.z);
     if (len < 0.5) return;
     let u = { x: (q.x - p.x) / len, z: (q.z - p.z) / len };
-    const s = poly.map((v) => v.x * u.x + v.z * u.z);
-    const t = poly.map((v) => -v.x * u.z + v.z * u.x);
-    const [s0, s1, t0, t1] = [Math.min(...s), Math.max(...s), Math.min(...t), Math.max(...t)];
+    let [s0, s1, t0, t1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const v of poly) {
+      const s = v.x * u.x + v.z * u.z;
+      const t = -v.x * u.z + v.z * u.x;
+      s0 = Math.min(s0, s);
+      s1 = Math.max(s1, s);
+      t0 = Math.min(t0, t);
+      t1 = Math.max(t1, t);
+    }
     const area = (s1 - s0) * (t1 - t0);
     if (area >= best.area) return;
     const [ms, mt] = [(s0 + s1) / 2, (t0 + t1) / 2];

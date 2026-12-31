@@ -56,14 +56,22 @@ const FINE = 0.5;
 
 /** Distancia a una línea, y el punto más cercano. */
 function nearest(p: Vec2, line: readonly Vec2[]): { d: number; q: Vec2; i: number; t: number } {
-  let best = { d: Infinity, q: line[0]!, i: 0, t: 0 };
+  const best = { d: Infinity, q: { x: line[0]!.x, z: line[0]!.z }, i: 0, t: 0 };
   for (let i = 0; i + 1 < line.length; i += 1) {
-    const [a, b] = [line[i]!, line[i + 1]!];
-    const [ux, uz] = [b.x - a.x, b.z - a.z];
+    const a = line[i]!;
+    const b = line[i + 1]!;
+    const ux = b.x - a.x;
+    const uz = b.z - a.z;
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * ux + (p.z - a.z) * uz) / (ux * ux + uz * uz)));
-    const q = { x: a.x + ux * t, z: a.z + uz * t };
-    const d = Math.hypot(p.x - q.x, p.z - q.z);
-    if (d < best.d) best = { d, q, i, t };
+    const x = a.x + ux * t;
+    const z = a.z + uz * t;
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d >= best.d) continue;
+    best.d = d;
+    best.q.x = x;
+    best.q.z = z;
+    best.i = i;
+    best.t = t;
   }
   return best;
 }
@@ -78,8 +86,9 @@ function crust(x: number, z: number): number {
   return slab * 1.3 + Math.sin(x * 1.9 + Math.sin(z * 1.3)) * 0.16 + Math.sin(z * 2.3 + x * 0.7) * 0.14;
 }
 
+const RAMP_LINE = RAMP.map(([x0, z0, x1, z1]) => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2 }));
 const rampAt = (p: Vec2): number => {
-  const { i, t } = nearest(p, RAMP.map(([x0, z0, x1, z1]) => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2 })));
+  const { i, t } = nearest(p, RAMP_LINE);
   return RAMP[i]![4] + (RAMP[i + 1]![4] - RAMP[i]![4]) * t;
 };
 const walkAt = (p: Vec2): number => (p.z < 809 ? plane(p.x, p.z) : plane(p.x, 809) + (p.z - 809) * 0.055);
@@ -104,12 +113,12 @@ export function summitPatch(grid: TerrainGrid): TerrainPatch {
     if (way.d < 4.5) y += (pathAt(p) - y) * (1 - smooth((way.d - 1.9) / 2.4)) * smooth((p.z - 763) / 4);
     return y;
   };
-  const highs = [ESPLANADE, RAMP_POLY, WALK];
+  const highs = [ESPLANADE, RAMP_POLY, WALK].map(ring);
   /** Ladera sin el escalón del muro, que la malla de la ciudad reparte por los dos lados. */
   const hill = (p: Vec2): number => {
     let q = p;
     for (const poly of highs) {
-      const n = nearest(q, ring(poly));
+      const n = nearest(q, poly);
       if (n.d < 4.5 && n.d > 0.01) q = { x: q.x + ((q.x - n.q.x) / n.d) * (4.5 - n.d), z: q.z + ((q.z - n.q.z) / n.d) * (4.5 - n.d) };
     }
     return coarse(q.x, q.z);
