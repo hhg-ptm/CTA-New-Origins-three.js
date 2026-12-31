@@ -3640,7 +3640,8 @@ function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: 
 
 /** Reservas del móvil: cada una espera en el concesionario que vende ese modelo. */
 const orders = new CarOrders(world.zone.dealers.map(salesOf));
-const dealerName = (index: number): string => world.zone.dealers[index]?.style?.name ?? 'Concesionario';
+/** El rótulo va en mayúsculas; al nombrarlo, no. */
+const dealerName = (index: number): string => (world.zone.dealers[index]?.style?.name ?? 'Concesionario').toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
 function reserveCar(sale: CarOnSale): string {
   const fee = depositOf(sale.price);
@@ -6336,7 +6337,7 @@ interface CtaApi {
   /** Deja ahí, como propio, uno de los que hay en venta. */
   give(id: string, x: number, z: number, headingDeg: number): void;
   /** Volumen de salida y cuántas veces ha sonado cada cosa. */
-  sound(): { state: string; peak: number; rms: number; played: Record<string, number> };
+  sound(): { state: string; peak: number; rms: number; sirens: number; played: Record<string, number> };
   /** Dinero en el bolsillo. */
   money(value: number): void;
   /** Prepara el coche propio de ese modelo sin pasar por el taller. */
@@ -6537,7 +6538,7 @@ const api: CtaApi = {
     if (sale) deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
   },
   sound() {
-    return { ...sound.level(), played: Object.fromEntries(sound.played) };
+    return { ...sound.level(), sirens: sound.sirensOn, played: Object.fromEntries(sound.played) };
   },
   money(value: number): void {
     wallet.balance = value;

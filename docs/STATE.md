@@ -610,11 +610,15 @@ ortográfica) ya no existe.
   Su gente (DJ, pista, sofás y portero) está en `src/world/zones/caceres-discotecas.ts` y funciona como un rincón; las luces, en
   `src/render/clubShow.ts`. En la pista se baila con `B` y otra pulsación cambia el paso. Con un disparo la pista se vacía.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
+- **Hacer tuyo un coche robado** (`src/game/papers.ts`): al llevarlo a un taller se ofrece matricularlo por el 30 % de su valor, menos si está dañado. Desde
+  entonces cuenta como propio, y la policía no lo reconoce. No vale para patrullas, ambulancias, taxis ni autobuses, ni con estrellas.
 - Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
   reparación. Solo admite coches propios.
 - Concesionario: 30 vehículos entre los dos. Silva expone la gama alta y Motor Andalucía, los clásicos y las motos; lo que no está expuesto
   se ve al elegirlo. El tráfico no aparca en las plazas de entrega. Caben seis además del primero, y se revenden por
   la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
+- **Concesionario y móvil** (`src/game/carOrders.ts`): en Al Volante se compra o se reserva con un 5 % de señal, que se descuenta. Lo reservado espera en el
+  concesionario que vende ese modelo. Allí cualquier coche se puede probar 2 minutos y medio; si no se devuelve, lo denuncian.
 - **Dinero de pruebas:** se empieza con 2 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
   normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
 
@@ -937,6 +941,8 @@ ortográfica) ya no existe.
 - Suenan armas (disparo, recarga por piezas, vainas, impactos según el material), golpes,
   coche (arranque, motor con marchas, rodadura, derrape, choque, puertas), pisadas según
   el suelo, silbato y disparos de la policía, y el corazón con poca vida.
+- Sirenas (`sirenWave.ts`, `siren.ts`, `src/game/sirenWatch.ts`): la policía aúlla y la ambulancia alterna dos notas; cerca, un toque más corto. Se oyen
+  hasta tres a la vez, con distancia y efecto al pasar. Conduciendo una, la bocina cambia el toque. La de bomberos está hecha, pero no hay camión.
 - El navegador no deja sonar nada hasta el primer clic o tecla. `N` lo apaga y lo recuerda.
 - Comprobado por medición (volumen, momento y FPS), **no de oído**.
 
