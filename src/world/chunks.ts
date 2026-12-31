@@ -621,6 +621,10 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
     for (let i = 0; i < wide; i += 1) coarse[j * wide + i] = sample(i * FINE + 1, j * FINE + 1);
     if (j % 12 === 0) yield;
   }
+  /** Cuántas muestras iguales hay desde cada una hacia la derecha, hasta las que abarca un punto. */
+  const across = MARGIN * 2 + 1;
+  const run = new Uint8Array(wide * wide);
+  for (let k = run.length - 1; k >= 0; k -= 1) run[k] = k % wide < wide - 1 && coarse[k] === coarse[k + 1] ? Math.min(across, run[k + 1]! + 1) : 1;
   const kerbed = KINDS.map((kind) => (isRoad(kind) && kind !== 'pavers') || (zone.urban === true && kind === 'soil'));
   const paved = KINDS.map((kind) => kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble');
   const data = new Uint8Array(MASK * MASK * 4);
@@ -630,9 +634,7 @@ function* surfaceMask(ox: number, oz: number, zone: ZoneDef): Generator<void, TH
       const k = (j * MASK + i) * 4;
       const own = coarse[(j + MARGIN) * wide + i + MARGIN]!;
       let mixed = false;
-      for (let q = 0; q <= MARGIN * 2 && !mixed; q += 1) {
-        for (let p = 0; p <= MARGIN * 2; p += 1) if (coarse[(j + q) * wide + i + p] !== own) mixed = true;
-      }
+      for (let q = 0; q < across && !mixed; q += 1) mixed = coarse[(j + q) * wide + i] !== own || run[(j + q) * wide + i]! < across;
       if (!mixed) {
         const channels = CHANNELS[KINDS[own]!];
         for (let c = 0; c < 3; c += 1) data[k + c] = channels[c]! * 255;

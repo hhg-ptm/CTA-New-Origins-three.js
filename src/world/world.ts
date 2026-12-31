@@ -907,6 +907,11 @@ export class World implements CollisionWorld {
     return this.deckAt(x, z) ?? this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
   }
 
+  /** Dónde descansa lo que cae desde la cota `y`: suelo, forjado o peldaño. */
+  restAt(x: number, z: number, y: number): number {
+    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.restAt(x, z, y) ?? this.terrain.treadAt(x, z);
+  }
+
   /** True si el terreno o un muro de contención tapan `target` desde `camera`. */
   terrainHides(target: THREE.Vector3, camera: THREE.Vector3): boolean {
     this.dir.subVectors(camera, target);
@@ -922,6 +927,11 @@ export class World implements CollisionWorld {
   }
 
   // ----------------------------------------------------------------- cutaway
+
+  /** Reparte las copas de los árboles sin dibujar, para compilarlas con lo demás. */
+  leaf(): void {
+    this.canopy.update();
+  }
 
   /** Antes de dibujar: aparta los edificios grandes y la ciudad lejana que no entran en cámara. */
   cull(camera: THREE.Camera, x: number, z: number): void {

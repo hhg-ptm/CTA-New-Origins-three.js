@@ -44,6 +44,40 @@ export const LIVERY_VERTEX = {
   main: 'vPanel = position;\nvPanelNormal = normal;',
 } as const;
 
+/**
+ * Roces y chapa doblada. `aWear` lleva en cada vértice lo rozado y lo arrugado: la geometría que no lo trae
+ * da cero, así que un coche nuevo y uno golpeado usan el mismo programa y no hay nada que compilar al chocar.
+ */
+const WEAR_VERTEX = { pars: 'attribute vec2 aWear;\nvarying vec2 vWear;', main: 'vWear = aWear;' } as const;
+const WEAR_FRAGMENT = {
+  pars: `varying vec2 vWear;
+float wearHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wearNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wearHash(i), wearHash(i + vec2(1.0, 0.0)), f.x), mix(wearHash(i + vec2(0.0, 1.0)), wearHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+/** Pintura saltada (x) y chapa viva (y): rayas largas en el sentido de la marcha, y de través en el morro. */
+vec2 scuffed() {
+  if (vWear.x < 0.01) return vec2(0.0);
+  vec3 n = abs(vPanelNormal);
+  vec2 at = n.z > 0.72 ? vec2(vPanel.x + vPanel.y * 0.35, vPanel.y - vPanel.x * 0.2) : n.y > 0.75 ? vec2(vPanel.z, vPanel.x) : vec2(vPanel.z, vPanel.y + vPanel.z * 0.03);
+  float patches = wearNoise(at * vec2(2.2, 7.0));
+  float lines = wearNoise(at * vec2(3.0, 95.0)) * 0.6 + wearNoise(at * vec2(9.0, 260.0)) * 0.4;
+  float k = lines * 0.62 + patches * 0.38;
+  float edge = 0.86 - vWear.x * 0.44;
+  return vec2(smoothstep(edge, edge + 0.07, k), smoothstep(edge + 0.09, edge + 0.17, k));
+}`,
+  main: 'vec2 scuff = scuffed();\ndiffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.34, 0.33, 0.32), scuff.x * 0.85), vec3(0.5, 0.5, 0.51), scuff.y);',
+  normal: `if (vWear.y > 0.001) {
+  vec3 facet = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  normal = normalize(mix(normal, facet, min(0.8, vWear.y)));
+}`,
+  rough: 'roughnessFactor = mix(roughnessFactor, 0.62, max(scuff.x, vWear.y * 0.35));',
+  metal: 'metalnessFactor = mix(metalnessFactor, 0.75, scuff.y);',
+} as const;
+
 export const LIVERY_FRAGMENT = {
   pars: `varying vec3 vPanel;
 varying vec3 vPanelNormal;
@@ -106,12 +140,15 @@ export function withLivery(material: THREE.MeshStandardMaterial, livery: Livery,
     fog(shader);
     Object.assign(shader.uniforms, { uLivery: livery.map, uLiveryOn: livery.amount, uLiveryFit: livery.fit, uPearl: livery.pearl, uFlake: livery.flake });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${LIVERY_VERTEX.pars}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIVERY_VERTEX.main}`);
+      .replace('#include <common>', `#include <common>\n${LIVERY_VERTEX.pars}\n${WEAR_VERTEX.pars}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${LIVERY_VERTEX.main}\n${WEAR_VERTEX.main}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${LIVERY_FRAGMENT.pars}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${LIVERY_FRAGMENT.main}\ndiffuseColor.rgb = mix(diffuseColor.rgb, livery.rgb, livery.a);`)
-      .replace('#include <lights_physical_fragment>', 'diffuseColor.rgb = coated(diffuseColor.rgb, normal, 1.0 - livery.a);\n#include <lights_physical_fragment>');
+      .replace('#include <common>', `#include <common>\n${LIVERY_FRAGMENT.pars}\n${WEAR_FRAGMENT.pars}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${LIVERY_FRAGMENT.main}\ndiffuseColor.rgb = mix(diffuseColor.rgb, livery.rgb, livery.a);\n${WEAR_FRAGMENT.main}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${WEAR_FRAGMENT.rough}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${WEAR_FRAGMENT.metal}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${WEAR_FRAGMENT.normal}`)
+      .replace('#include <lights_physical_fragment>', 'diffuseColor.rgb = coated(diffuseColor.rgb, normal, (1.0 - livery.a) * (1.0 - scuff.x));\n#include <lights_physical_fragment>');
   };
 }
 

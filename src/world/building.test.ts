@@ -278,3 +278,23 @@ describe('Building & Furniture', () => {
     expect(seen).toBeGreaterThan(5);
   }, 20_000);
 });
+
+describe('lo que cae dentro de un edificio', () => {
+  it('descansa en el peldaño o el forjado que tiene debajo, nunca en el de arriba', () => {
+    const b = new Building(new Materials(), HOUSE_2);
+    let steps = 0;
+    for (let x = b.door.x - 16; x < b.door.x + 16; x += 0.25) for (let z = b.door.z - 16; z < b.door.z + 16; z += 0.25) {
+      if (!b.contains(x, z)) continue;
+      const stair = b.treadAt(x, z, b.baseY + 1.5);
+      if (stair < b.baseY + 0.1 || stair > b.baseY + 2.9) {
+        expect(b.restAt(x, z, b.baseY + 1)).toBeLessThan(b.baseY + 1.46);
+        continue;
+      }
+      steps += 1;
+      // Un cuerpo sobre el tramo, a un palmo de la huella: ni flota ni se cuela.
+      const rest = b.restAt(x, z, stair + 0.25);
+      expect(Math.abs(rest - stair)).toBeLessThan(0.25);
+    }
+    expect(steps).toBeGreaterThan(10);
+  });
+});

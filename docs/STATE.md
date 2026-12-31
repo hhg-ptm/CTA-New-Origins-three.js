@@ -1,4 +1,4 @@
-# Estado — 2026-12-30
+# Estado — 2026-12-31
 
 Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
 parte de lo que describe (saqueo, peso, comercio con civiles, cámara
@@ -342,6 +342,7 @@ ortográfica) ya no existe.
 
 ### Rendimiento
 
+- **Carga (31 de diciembre).** En la RTX, de 8,0 a 6,4 s sin contar la red, y pide 5,1 GB de memoria en vez de 7,7. Ver la tercera parte de [OPTIMIZACION.md](OPTIMIZACION.md).
 - **Vista larga (29 de diciembre).** Se ve la ciudad entera, hasta 3,2 km (`MIST_END_M`; antes, unos 820 m). A ras de suelo hay tres capas:
   - **De cerca,** 5 × 5 trozos con todo (`ACTIVE_RADIUS`; antes, 7 × 7).
   - **A media distancia,** hasta 13 × 13 trozos (`MIDDLE_RADIUS`, `src/world/middle.ts`): fachadas, aceras, farolas y árboles de verdad, sin
@@ -507,7 +508,9 @@ ortográfica) ya no existe.
 - Interior completo: salpicadero, asientos, puertas, pedales y un volante que gira con las
   manos del conductor.
 - Daños del coche: agujeros, lunas que se agrietan y caen, faros, ruedas que se pinchan (corre
-  menos y tira hacia ese lado) y chapa que se abolla al chocar (`src/render/carWear.ts`). Unas
+  menos y tira hacia ese lado) y chapa que se abolla por pliegues (`crumple.ts`), se araña y pierde
+  los parachoques (`bumper.ts`), que se quedan 90 s en la calle; todo en `src/render/carWear.ts`. Las balas
+  cruzan la chapa si van hacia alguien de dentro. Unas
   nueve balas de pistola en el motor lo incendian; a los 6 s explota y hiere a quien esté a
   menos de 6 m. Sale otro coche al alejarse 26 m pasados 40 s, o con `P`.
 
@@ -585,6 +588,8 @@ ortográfica) ya no existe.
 
 ### Tiendas, taller y concesionario
 
+- Con estrellas no se entra en tiendas ni concesionarios, ni atienden, salvo con un arma en la mano. En los talleres solo se entra en un
+  vehículo (`src/game/doorman.ts`).
 - Cáceres tiene 65 locales en los que se entra, de hasta unos 140 m², cada uno con su medida, distribución, fachada, colores y saludo
   según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
   muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
@@ -723,7 +728,11 @@ ortográfica) ya no existe.
 ### Choques, saltos y postura al apuntar
 
 - El daño del choque crece con el cuadrado de la velocidad (`CRASH_HARM` en `src/main.ts`): a 50 km/h un coche normal pierde
-  un 10 %, a 120 km/h un 65 %. Desde 32 km/h se hace daño quien conduce y desde 83 km/h atraviesa el parabrisas (`jarDriver`).
+  un 10 %, a 120 km/h un 65 %.
+- Quien conduce se hace daño desde 32 km/h (`src/game/impact.ts`): a 60 pierde un cuarto de la vida, a 80 la mitad y desde unos 105 muere.
+  Desde 83 km/h atraviesa el parabrisas. Cuenta lo que frena el coche y, contra otro, la velocidad a la que se juntan; a quien le dan le llega
+  el 60 %. En moto hace daño antes: mata desde unos 75 km/h, o 95 con casco. En autobús no hay daño.
+- Los cuerpos en el suelo estorban: se rodean o se saltan (`src/game/fallen.ts`).
 - Coches y motos tienen velocidad vertical (`soar` en `src/game/vehicle.ts`): desde 22 km/h despegan si el suelo se va más
   deprisa de lo que caen. En el aire no hay motor, freno ni volante. Al caer se hunde la suspensión y, si es fuerte, hay daño (`landCar`).
   El del jugador se lanza por desniveles de hasta 2,3 m; el tráfico no.

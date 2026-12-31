@@ -345,6 +345,7 @@ const corners = [...cornersOf(walk), ...clubCorners(shops)];
 /** Sitio de un monumento, de un corro de gente o de un rincón: ahí no se planta nada. */
 const taken = [...monuments, ...gatherings.map((g) => ({ ...g, r: 2.6 })), ...corners.map((c) => ({ ...c, r: 4 }))];
 const inTheWay = around(taken, 1);
+const atCorner = around(corners.map(({ x, z }) => ({ x, z, r: 2.4 })), 0);
 
 /** Por donde pasa una marcha no hay farola, banco, juego ni tronco en medio. */
 const marches = corners.flatMap(({ path }) => (path ?? []).map((a, i, all) => [a, all[(i + 1) % all.length]!] as const));
@@ -445,7 +446,7 @@ export const CACERES: ZoneDef = {
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: data.lamps.filter((l) => !onMarch(l) && !underStatue(l)),
   benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
-  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && !inStation(t) && corners.every((c) => Math.hypot(c.x - t.x, c.z - t.z) > 2.4) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5) && !onSummit(t) && !underWall(t)).concat(SUMMIT_TREES),
+  trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && !inStation(t) && !atCorner(t, 0) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5) && !onSummit(t) && !underWall(t)).concat(SUMMIT_TREES),
   shrubs: data.shrubs.filter(([, x, z]) => !beforeMall({ x, z }) && !inTheWay({ x, z }, 0.6) && !underDeck(x, z) && !onSummit({ x, z })).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })).concat(SUMMIT_ROCKS),
   hedges: data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)))),
   npcs: [

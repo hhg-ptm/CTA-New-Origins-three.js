@@ -36,6 +36,48 @@ export function standIn(material: THREE.Material, { batched, many, tinted, boned
   return mesh;
 }
 
+/** La cara que mira al sol cuando se dibuja una sombra: la misma tabla que usa Three. */
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as const;
+
+/**
+ * Un doble por cada clase de sombra que echa lo que hay en `root`. Three no las compila con lo demás: esperaban al
+ * primer fotograma, de una en una.
+ */
+export function shadowDoubles(root: THREE.Object3D): THREE.Mesh[] {
+  const found = new Map<string, THREE.Mesh>();
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh) || !node.castShadow || node.customDepthMaterial) return;
+    const many = node instanceof THREE.InstancedMesh;
+    const way = { many, tinted: many && node.instanceColor !== null, boned: node instanceof THREE.SkinnedMesh, batched: node instanceof THREE.BatchedMesh };
+    const morphs = Object.entries(node.geometry.morphAttributes as Record<string, unknown[]>).map(([name, list]) => `${name}${list.length}`);
+    for (const material of [node.material].flat() as THREE.MeshStandardMaterial[]) {
+      const side = material.shadowSide ?? SHADOW_SIDE[material.side];
+      const { map = null, alphaMap = null, alphaTest } = material;
+      const key = [...Object.values(way), ...morphs, side, map?.channel, alphaMap?.channel, alphaTest > 0].join();
+      if (found.has(key)) continue;
+      const depth = new THREE.MeshDepthMaterial({ side, map, alphaMap, alphaTest });
+      found.set(key, morphs.length ? standIn(depth, way, node.geometry) : standIn(depth, way));
+    }
+  });
+  return [...found.values()];
+}
+
+/** Como el mapa de sombras a la hora de elegir sombreador; no se pinta en él. */
+const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
+
+/** Compila algo como se dibuja en el mapa de sombras: sin niebla ni color. */
+export function compileShadow(renderer: THREE.WebGLRenderer, piece: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene): Promise<unknown> {
+  const { fog } = scene;
+  const target = renderer.getRenderTarget();
+  // Aquí solo se elige el sombreador: todo vuelve a su sitio antes de dibujar nada.
+  scene.fog = null;
+  renderer.setRenderTarget(shadowTarget);
+  const compiled = renderer.compileAsync(piece, camera, scene);
+  scene.fog = fog;
+  renderer.setRenderTarget(target);
+  return compiled;
+}
+
 /** Lo mismo para las sombras de lo que se ve por las dos caras, con dibujo, con esqueleto o que cambia de forma. */
 export function shadowStandIns(morphing: THREE.BufferGeometry): THREE.Mesh[] {
   const map = new THREE.Texture();

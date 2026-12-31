@@ -23,13 +23,16 @@ export function kindsOf(zone: ZoneDef, x0: number, z0: number, cols: number, row
     for (let j = Math.max(0, Math.ceil((low - z0) / CELL)); j <= Math.min(rows, (high - z0) / CELL); j += 1) {
       const z = z0 + j * CELL;
       const cuts: number[] = [];
-      poly.forEach((a, i) => {
-        const b = poly[(i + 1) % poly.length]!;
+      let a = poly[0]!;
+      for (let i = 1; i <= poly.length; i += 1) {
+        const b = poly[i === poly.length ? 0 : i]!;
         if (a.z > z !== b.z > z) cuts.push(a.x + ((z - a.z) * (b.x - a.x)) / (b.z - a.z));
-      });
-      cuts.sort((a, b) => a - b);
+        a = b;
+      }
+      if (cuts.length > 2 || cuts[0]! > cuts[1]!) cuts.sort((p, q) => p - q);
       for (let k = 0; k + 1 < cuts.length; k += 2) {
-        for (let i = Math.max(0, Math.ceil((cuts[k]! - x0) / CELL)); i <= Math.min(cols, (cuts[k + 1]! - x0) / CELL); i += 1) kinds[j * (cols + 1) + i] = value;
+        const [from, to] = [Math.max(0, Math.ceil((cuts[k]! - x0) / CELL)), Math.min(cols, Math.floor((cuts[k + 1]! - x0) / CELL))];
+        if (to >= from) kinds.fill(value, j * (cols + 1) + from, j * (cols + 1) + to + 1);
       }
     }
   }
@@ -215,19 +218,31 @@ function sheet(wide: number, deep: number, cell: number, x0: number, z0: number,
   const position = new Float32Array(count * 3);
   const normal = new Int8Array(count * 4);
   const color = new Uint16Array(count * 3);
-  const index: number[] = [];
+  const index = count > 65535 ? new Uint32Array(wide * deep * 6) : new Uint16Array(wide * deep * 6);
+  let corner = 0;
   const up = new THREE.Vector3();
   const paint = new THREE.Color();
   for (let j = 0; j <= deep; j += 1) for (let i = 0; i <= wide; i += 1) {
     const v = j * (wide + 1) + i;
-    position.set([x0 + i * cell, y(i, j), z0 + j * cell], v * 3);
+    position[v * 3] = x0 + i * cell;
+    position[v * 3 + 1] = y(i, j);
+    position[v * 3 + 2] = z0 + j * cell;
     up.set(over(i - 1, j) - over(i + 1, j), cell * 2, over(i, j - 1) - over(i, j + 1)).normalize().multiplyScalar(127);
-    normal.set([up.x, up.y, up.z], v * 4);
+    normal[v * 4] = up.x;
+    normal[v * 4 + 1] = up.y;
+    normal[v * 4 + 2] = up.z;
     tone(i, j, paint);
-    color.set([paint.r * 65535, paint.g * 65535, paint.b * 65535], v * 3);
-    if (i < wide && j < deep) index.push(v, v + wide + 1, v + 1, v + 1, v + wide + 1, v + wide + 2);
+    color[v * 3] = paint.r * 65535;
+    color[v * 3 + 1] = paint.g * 65535;
+    color[v * 3 + 2] = paint.b * 65535;
+    if (i === wide || j === deep) continue;
+    index[corner] = v;
+    index[corner + 1] = index[corner + 4] = v + wide + 1;
+    index[corner + 2] = index[corner + 3] = v + 1;
+    index[corner + 5] = v + wide + 2;
+    corner += 6;
   }
-  const geometry = new THREE.BufferGeometry().setIndex(index);
+  const geometry = new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(index, 1));
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
   geometry.setAttribute('color', new THREE.BufferAttribute(color, 3, true));

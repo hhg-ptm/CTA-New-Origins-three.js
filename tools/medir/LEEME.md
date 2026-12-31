@@ -73,6 +73,14 @@ node tools/medir/ritmo.mjs tools/cache/medir/web-ahora integrada canovas-3p si  
 node tools/medir/tirones.mjs tools/cache/medir/web-ahora dedicada --meter   # la carga y los viajes no deben bajar la resolución
 ```
 
+La carga, el gasto por función y lo que cuesta dibujar:
+
+```bash
+node tools/medir/arranque.mjs tools/cache/medir/web-ahora dedicada --perfil
+node tools/medir/gasto.mjs tools/cache/medir/web-ahora dedicada plaza-3p
+node tools/medir/dibujo.mjs dedicada 1 <compilado> <compilado>   # alternando dos versiones
+```
+
 Las medidas con batería no valen para comparar: `ritmo.mjs` apunta si el equipo estaba enchufado. `rendimiento.mjs` espera a que acaben de compilarse los materiales; con `--ya` se juega nada más cargar.
 
 `--perfil` reparte los tres fotogramas más lentos entre las funciones que los ocupan; sus tiempos salen algo inflados por el propio perfilador. `--json <archivo>` guarda las cifras. Los nombres de las escenas están en cada guion y los sitios en `sitios.json`.

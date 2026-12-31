@@ -18,10 +18,6 @@ function hasWebGL(): boolean {
 async function boot(): Promise<void> {
   loading.show('Descargando el juego…', 0.38, 10);
   await painted();
-  if (!hasWebGL()) {
-    loading.fail('Tu navegador no puede dibujar en 3D. Activa la aceleración por hardware en sus ajustes o prueba con otro navegador.');
-    return;
-  }
   const slow = setTimeout(() => loading.show('Descargando el juego… La conexión va lenta, un momento.', 0.38, 10), 8000);
   try {
     // Trae el juego y lo pone en marcha: el primer montaje del barrio ocupa al navegador un rato.
@@ -31,7 +27,10 @@ async function boot(): Promise<void> {
   } catch (error) {
     clearTimeout(slow);
     console.error('No se pudo arrancar el juego:', error);
-    loading.fail('El juego no ha podido arrancar. Comprueba la conexión y vuelve a intentarlo.');
+    // Se pregunta solo si algo ha fallado: abrir un dibujo de prueba costaba tres décimas en cada arranque.
+    loading.fail(hasWebGL()
+      ? 'El juego no ha podido arrancar. Comprueba la conexión y vuelve a intentarlo.'
+      : 'Tu navegador no puede dibujar en 3D. Activa la aceleración por hardware en sus ajustes o prueba con otro navegador.');
   }
 }
 

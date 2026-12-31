@@ -15,6 +15,7 @@ import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
 import { FLOOR_M, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
+import { drawOrder } from './render/drawOrder';
 import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
@@ -28,8 +29,9 @@ import { installGrade } from './render/grade';
 import { CloudMap, createSky } from './render/sky';
 import { lightSigns } from './render/signs';
 import { ClubShow, onDanceFloor } from './render/clubShow';
-import { shadowStandIns, standIn } from './render/rehearsal';
+import { compileShadow, shadowDoubles, shadowStandIns, standIn } from './render/rehearsal';
 import { shineIndoors } from './render/windows';
+import { FallenParts } from './render/fallenParts';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
 import { HIT_AT, SHELL_S } from './game/hold';
@@ -56,6 +58,9 @@ import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
+import { Doorman } from './game/doorman';
+import { OVER_M, roundBody } from './game/fallen';
+import { bikeHarm, carHarm, closing, HURT_MS, RECEIVED, THROWN_MS } from './game/impact';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
@@ -114,6 +119,9 @@ import {
   GUN_M,
   shotLine,
   rayCircleT,
+  pierces,
+  PLATE_LEAST,
+  PLATE_LEFT,
   resolveShot,
   sellRegisteredWeapon,
   weaponById,
@@ -206,6 +214,7 @@ renderer.shadowMap.autoUpdate = false;
 renderer.info.autoReset = false;
 // Preguntar si cada sombreador compiló obliga a esperarlo: solo interesa mientras se programa.
 renderer.debug.checkShaderErrors = import.meta.env.DEV;
+renderer.setOpaqueSort(drawOrder);
 viewport.appendChild(renderer.domElement);
 /** La escena se dibuja aparte, con más píxeles, y aquí se reduce y se remata. */
 const finish = new Finish(renderer);
@@ -275,6 +284,8 @@ function holdMouse(): void {
   });
 }
 let askAgain = 0;
+/** `Escape` sigue pulsada tras cerrar algo con ella: capturar ahora el ratón haría que el navegador lo soltara y abriera la pausa. */
+let escapeHeld = false;
 /** Cuándo ha abierto la pausa el propio navegador al soltar el ratón. */
 let pausedAt = -Infinity;
 function freeMouse(): void {
@@ -284,7 +295,7 @@ function freeMouse(): void {
 let cursorWas = true;
 /** Al abrir un menú o el móvil se suelta el ratón, y al cerrarlo se recupera. */
 function tendMouse(): void {
-  const needed = cursorNeeded();
+  const needed = cursorNeeded() || escapeHeld;
   // Con el juego parado nadie quita la mira, y con ella puesta no se ve el cursor.
   if (dialogOpen()) reticle.show(null);
   if (needed && document.pointerLockElement) freeMouse();
@@ -317,7 +328,8 @@ sun.position.set(-20, 14, 16);
 const ambient = new THREE.AmbientLight(0x8899aa, 0.25);
 scene.add(ambient);
 
-const clouds = new CloudMap();
+const pixels = await painted;
+const clouds = new CloudMap(pixels?.puffs);
 const sky = createSky(SKY, sun.position, clouds);
 sky.visible = false;
 scene.add(sky);
@@ -347,7 +359,7 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 /** `?zona=pruebas` abre la zona inventada, con taller y concesionario. */
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
-const world = new World(new Materials(await painted), inTestZone ? PROTOTIPO : CACERES);
+const world = new World(new Materials(pixels), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
 const cityMap = new CityMap(world.zone);
 const minimap = new Minimap(cityMap);
@@ -1016,8 +1028,9 @@ function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): Col
 const carStopped = (car: Vehicle): boolean => Math.abs(car.speed) < 0.5;
 /** Para balas y miradas cuenta cualquier coche menos el del jugador. */
 const footWorld = behindDoors(footCollisionWorld(world, () => fleet), (x, z, r, floor) => world.doorBlocks(x, z, r, floor));
+const doorman = new Doorman(world);
 /** A pie no se choca con uno en marcha: atropella. */
-const strollWorld = behindDoors(footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car)), (x, z, r, floor) => world.lockBlocks(x, z, r, floor));
+const strollWorld = behindDoors(footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car)), (x, z, r, floor) => world.lockBlocks(x, z, r, floor) || doorman.blocks(x, z, floor));
 const crowdWorld = footCollisionWorld(world, () => fleet, carStopped);
 
 /** A ras de suelo se ve la calle hasta el fondo: solo tapan las casas, o la distancia. */
@@ -1312,7 +1325,7 @@ const seatChest = new THREE.Vector3();
 /** Cabeza y pecho de quien va sentado, donde se le ve. */
 function seatedAt(a: NpcAgent): boolean {
   if (!npcView.headOf(a.id, seatHead)) return false;
-  seatChest.copy(seatHead).setY(seatHead.y - 0.42);
+  seatChest.copy(seatHead).setY(seatHead.y - 0.6);
   return true;
 }
 
@@ -1476,6 +1489,7 @@ function floorUnder(x: number, z: number, y: number): number {
 }
 
 const fx = new GunFx(floorUnder);
+const fallenParts = new FallenParts(scene);
 scene.add(fx.root);
 const muzzleAt = new THREE.Vector3();
 const shotEnd = new THREE.Vector3();
@@ -1505,7 +1519,7 @@ function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
   return kind === 'soil' || kind === 'field' || kind === 'grass' ? 'earth' : 'stone';
 }
 
-/** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
+/** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y, si va hacia alguien de dentro, también la chapa. */
 /** Alcanzados dentro de un coche por el último disparo. */
 const struckInside = new Map<NpcAgent, Vehicle>();
 function shootCar(car: Vehicle, damage: number, mine = false): boolean {
@@ -1515,6 +1529,8 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
   bulletRay.far = SIGHT_M;
   let touched = false;
   let stopped = false;
+  /** Parte del daño con la que sigue la bala. */
+  let left = 1;
   const inside = mine ? insiderOn(car, bulletRay.ray) : null;
   for (const hit of bulletRay.intersectObjects(bulletTargets(car.root, []), false)) {
     if (!hit.face) continue;
@@ -1537,10 +1553,14 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
     car.shot(tyre >= 0 ? 'tyre' : glass ? 'glass' : lamp ? 'lamp' : 'body', local.z, damage, tyre);
     if (glass) continue;
     if (tyre < 0 && !lamp) wear?.hole(hit.point, hitNormal);
-    stopped = true;
-    break;
+    // La chapa y el respaldo no paran una bala: la gastan. El motor y las ruedas, sí.
+    if (!inside || !pierces(tyre, local)) {
+      stopped = true;
+      break;
+    }
+    left *= PLATE_LEFT;
   }
-  if (inside && !stopped && npcs.damageAgent(inside.agent, damage * PART_HARM[inside.part], shotDir.x, shotDir.z, inside.part)) {
+  if (inside && !stopped && npcs.damageAgent(inside.agent, damage * PART_HARM[inside.part] * Math.max(PLATE_LEAST, left), shotDir.x, shotDir.z, inside.part)) {
     shotEnd.copy(shotDir).multiplyScalar(inside.away).add(muzzleAt);
     fx.blood(shotEnd, shotDir.x, shotDir.z, 0.5);
     sound.play('hitBody', shotEnd, { gain: 0.5, reach: 7 });
@@ -1675,14 +1695,11 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
 
 /** Daño del golpe: crece con el cuadrado de la velocidad. A 30 km/h apenas se nota; a 150 lo deja ardiendo. */
 const CRASH_HARM = 0.06;
-/** Desde estos metros por segundo se hace daño quien va dentro, y desde estos otros sale despedido. */
-const HURT_MS = 9;
-const THROWN_MS = 23;
 
 /** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde iba. */
 function jarDriver(speed: number, dx: number, dz: number): void {
   if (!vehicle.occupied || vehicle instanceof Bike || vehicle.kind === 'bus' || speed < HURT_MS) return;
-  const harm = (speed - HURT_MS) ** 1.5 * 1.1;
+  const harm = carHarm(speed);
   if (speed < THROWN_MS) {
     hurtPlayer(harm, dx, dz);
     return;
@@ -1721,24 +1738,39 @@ function landCar(car: Vehicle): void {
 function crashCar(car: Vehicle, mine: boolean): void {
   sound.play('crash', car, { gain: Math.min(1, car.crash / 8) });
   if (car.crash > 4) crowd.sense({ kind: 'crash', x: car.x, z: car.z, mine });
-  const force = Math.min(1, (car.crash - 1.5) / 8);
   const way = Math.sign(car.crashZ) || 1;
   const crumple = (one: Vehicle, x: number, z: number, to: number): void => {
-    one.hurt(CRASH_HARM * car.crash ** 2);
-    const broken = wearOf(one)?.dent(x, 0.58, z, to, force) ?? [];
+    one.hurt(CRASH_HARM * blow ** 2);
+    // De costado se hunde hacia dentro, no hacia delante.
+    const flank = Math.abs(z) < one.bulk.nose - 0.45 && Math.abs(x) > one.bulk.half * 0.6;
+    const wear = wearOf(one);
+    const broken = wear?.dent(x, 0.58, z, flank ? -Math.sign(x) : to, force, flank) ?? [];
+    const bumper = wear?.shedBumper();
+    if (wear && bumper) {
+      wear.recall = (piece) => fallenParts.recall(piece);
+      const pace = one === car ? blow * 0.35 : -blow * 0.1;
+      fallenParts.toss(bumper, dx * pace, dz * pace);
+    }
     if (broken.length > 0) fx.shatter(one.root.localToWorld(shotEnd.set(x, 0.62, -to * 2)), hitNormal.set(0, 0.2, 0), 14);
   };
-  crumple(car, car.crashX, car.crashZ, -way);
-  if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
   car.root.updateWorldMatrix(true, false);
   const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * (car.bulk.nose + 0.3)));
   const other = fleet.find((c) => c !== car && c.collides(at.x, at.z, 0.35));
-  if (car instanceof Bike && car.crash > SPILL_MS) spill(car, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
+  // Contra otro coche cuenta la velocidad a la que se juntan; contra lo demás, lo que ha frenado.
+  const blow = other ? closing(car.jolt, way, car, other) : car.jolt;
+  const force = THREE.MathUtils.clamp((blow - 1.5) / 14, 0.05, 1);
+  const [dx, dz] = [Math.sin(car.heading) * way, Math.cos(car.heading) * way];
+  crumple(car, car.crashX, car.crashZ, -way);
+  if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
+  if (mine) jarDriver(blow, dx, dz);
+  // Al que le dan también lo nota quien va dentro.
+  else if (other === vehicle) jarDriver(blow * RECEIVED, dx, dz);
+  if (car instanceof Bike && car.crash > SPILL_MS) spill(car, dx, dz, blow);
   if (!other) return;
   other.root.updateWorldMatrix(true, false);
   const spot = other.root.worldToLocal(at);
-  crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
-  if (other instanceof Bike && (other.fallen || car.crash > 2.6)) spill(other, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
+  crumple(other, THREE.MathUtils.clamp(spot.x, -other.bulk.half, other.bulk.half), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
+  if (other instanceof Bike && (other.fallen || car.crash > 2.6)) spill(other, dx, dz, blow);
   // La patrulla que lo embiste por detrás le descoloca el coche.
   if (!mine && other === vehicle && vehicle.occupied && patrols.manned(car) && Math.abs(vehicle.speed) > 3) {
     vehicle.speed *= 0.82;
@@ -1751,6 +1783,16 @@ function crashCar(car: Vehicle, mine: boolean): void {
   crowd.carHarmed(other, 'bump', presence);
 }
 
+/** Segundos hasta la próxima raya del costado que va rozando. */
+let rubIn = 0;
+/** Mi coche se raspa contra lo que va rozando. */
+function rubSide(dt: number): void {
+  rubIn -= dt;
+  if (vehicle.rub === 0 || rubIn > 0 || Math.abs(vehicle.speed) < 2 || vehicle instanceof Bike) return;
+  rubIn = 0.12;
+  wearOf(vehicle)?.scrape(vehicle.rub, -vehicle.bulk.nose, vehicle.bulk.nose, Math.min(0.12, Math.abs(vehicle.speed) * 0.008));
+}
+
 /** La moto cae y quien iba en ella sale despedido hacia `dx, dz`. */
 function spill(bike: Bike, dx: number, dz: number, speed: number): void {
   const slide = Math.min(6, speed * 0.6);
@@ -1759,7 +1801,7 @@ function spill(bike: Bike, dx: number, dz: number, speed: number): void {
     return;
   }
   const mine = bike === vehicle && bike.occupied;
-  const harm = (speed - 2) * 7;
+  const harm = bikeHarm(speed, mine && player.helmeted);
   const side = dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading);
   bike.topple(Math.abs(side) > 0.3 ? (side > 0 ? 1 : -1) : Math.random() < 0.5 ? 1 : -1, dx * slide, dz * slide);
   sound.play('fall', bike, { gain: 0.6, delay: 0.3 });
@@ -3122,24 +3164,10 @@ function rehearsalCar(): THREE.Object3D | null {
   }
   return car.root;
 }
-/** Como el mapa de sombras a la hora de elegir sombreador; no se pinta en él. */
-const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
 async function rehearse(piece: THREE.Object3D, shadow = false): Promise<void> {
   // Compila la gráfica por su cuenta: esperar más solo deja materiales sin ensayar cuando ya hacen falta.
   await idle(100);
-  const { fog } = scene;
-  // En el mapa de sombras no hay niebla ni color. Aquí solo se elige el sombreador: todo vuelve a su sitio antes de dibujar nada.
-  const target = renderer.getRenderTarget();
-  if (shadow) {
-    scene.fog = null;
-    renderer.setRenderTarget(shadowTarget);
-  }
-  const compiled = renderer.compileAsync(piece, iso.camera, scene);
-  if (shadow) {
-    scene.fog = fog;
-    renderer.setRenderTarget(target);
-  }
-  await compiled;
+  await (shadow ? compileShadow(renderer, piece, iso.camera, scene) : renderer.compileAsync(piece, iso.camera, scene));
 }
 /** Las motos se pintan de otra manera que los coches. */
 async function warmBike(kind: CarKind): Promise<void> {
@@ -3242,6 +3270,18 @@ function burnRubber(dt: number): void {
 let attackDelay = 0;
 let illegalSeenTimer = 0;
 
+/** Portero de los locales: a quién se deja pasar, y se lo dice si lo intenta. */
+function updateDoorman(): void {
+  const { x, z } = player.position;
+  const why = doorman.refused();
+  if (why && performance.now() > turnedAway) {
+    turnedAway = performance.now() + 5000;
+    notify(why === 'wanted' ? 'Con la policía detrás no te dejan entrar.' : 'Al taller se entra con un vehículo.', 3000);
+  }
+  doorman.watch(vehicle.occupied || ride || creative.flying ? null : { x, z, floor: player.floor, wanted: crime.wantedLevel, armed: arsenal.equippedId !== null });
+}
+let turnedAway = 0;
+
 /** Suelta teclas y botones al abrir o cerrar una ventana. */
 function releaseInput(): void {
   keys.clear();
@@ -3341,8 +3381,9 @@ function goodOffer(good: Good): Offer {
 }
 
 /** ¿Hay alguien tras el mostrador que quiera atender? Si no, lo cuenta. */
-function attended(clerk: NpcAgent | undefined): boolean {
+function attended(clerk: NpcAgent | undefined, hunted = crime.wantedLevel > 0): boolean {
   if (!clerk?.alive || clerk.down > 0) notify('No hay nadie que atienda.');
+  else if (hunted) notify('Con la policía detrás no te atienden.');
   else if (crowd.barred(clerk)) notify('No quieren atenderte después de lo que has hecho. Vuelve más tarde.');
   else return true;
   return false;
@@ -3473,7 +3514,8 @@ function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageA
       return;
     }
   }
-  if (!attended(clerk)) return;
+  // El mecánico no pregunta.
+  if (!attended(clerk, false)) return;
   if (!car) {
     notify('«Mételo en el elevador y lo miramos.»', 3600);
     return;
@@ -5262,6 +5304,11 @@ window.addEventListener('keydown', (event) => {
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
   // Con una pantalla abierta el navegador conserva las suyas (F5, F12, Ctrl+…).
   if (action || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
+  // Mantenida no cuenta más de una vez: cierra lo que toca y nada más.
+  if (event.code === 'Escape') {
+    if (event.repeat) return;
+    escapeHeld = dialogOpen() || phone.open;
+  }
   if (event.repeat && !shopUi.open && !(phone.open && event.code.startsWith('Arrow'))) return;
   // Algún navegador suelta el ratón y además manda la tecla: sin esto, la pausa se cerraría nada más abrirse.
   if (menu.open && event.code === 'Escape' && performance.now() - pausedAt < 250) return;
@@ -5285,6 +5332,7 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => {
   keys.delete(event.code);
+  if (event.code === 'Escape') escapeHeld = false;
   mapScreen.release(event.code);
   if (wheel.open && bindings.actionOf(event.code) === 'wheel') closeWheel();
 });
@@ -5332,6 +5380,7 @@ window.addEventListener('mousemove', (event) => {
 renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('blur', () => {
   releaseInput();
+  escapeHeld = false;
   wheel.close();
 });
 window.addEventListener('wheel', (event) => {
@@ -5678,11 +5727,8 @@ function step(dt: number, now: number): void {
       brake: pressed('jump'),
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
-    if (vehicle.crash > 1.5) {
-      const [way, hit] = [vehicle.crashZ < 0 ? -1 : 1, vehicle.crash];
-      crashCar(vehicle, true);
-      jarDriver(hit, Math.sin(vehicle.heading) * way, Math.cos(vehicle.heading) * way);
-    }
+    if (vehicle.crash > 1.5) crashCar(vehicle, true);
+    rubSide(dt);
     if (vehicle.landed > 0) landCar(vehicle);
     // Del golpe puede haber salido despedido de la moto.
     if (vehicle.occupied) {
@@ -5825,12 +5871,19 @@ function step(dt: number, now: number): void {
   if (onFoot && able && !ride && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
+    if (player.jumpHeightNow < OVER_M) for (const a of npcs.agents) {
+      // Los cuerpos estorban: se rodean o se saltan.
+      if (!a.active || (a.alive && a.down <= 0) || a.fling || a.seat || a.litter || a.floor !== player.floor || Math.abs(a.x - body.x) > 2 || Math.abs(a.z - body.z) > 2 || Math.abs(a.y - player.position.y) > 1.2) continue;
+      const lie = npcView.lie(a.id);
+      if (lie) roundBody(body, lie, dt, (x, z) => !strollWorld.collide(x, z, 0.24, body.floor) && Math.abs(strollWorld.groundAt(x, z) - strollWorld.groundAt(body.x, body.z)) < 0.4);
+    }
     player.position.x = body.x;
     player.position.z = body.z;
     player.root.position.x = body.x;
     player.root.position.z = body.z;
   }
   updateHalls(dt);
+  updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
   }, cycle.hour);
@@ -5928,6 +5981,7 @@ function step(dt: number, now: number): void {
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
   const lens = activeCamera() as THREE.PerspectiveCamera;
   burnRubber(dt);
+  fallenParts.update(dt, (x, z, y) => world.restAt(x, z, y), (x, z, y) => world.collide(x, z, 0.3, 0, y));
   fx.update(dt, (finish.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
   const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
   mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);
@@ -6521,22 +6575,31 @@ const api: CtaApi = {
 async function start(): Promise<void> {
   // Con la pestaña detrás de otra no hay fotogramas: que cargue igual.
   const breathe = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 50); });
+  // Entre tanda y tanda se cede el paso sin esperar a la pantalla: era un tercio del montaje parado.
+  const pass = new MessageChannel();
+  const yielded = (): Promise<unknown> => new Promise((resolve) => { pass.port1.onmessage = resolve; pass.port2.postMessage(0); });
+  // Los sombreadores se compilan aparte: la gráfica empieza ya con los del barrio, mientras llegan los modelos y se montan las calles.
+  const compile = (): Promise<unknown>[] => {
+    world.leaf();
+    return [renderer.compileAsync(scene, activeCamera()), ...shadowDoubles(scene).map((double) => compileShadow(renderer, double, activeCamera(), scene))];
+  };
+  const ready = [...compile(), finish.compile()];
   // Con la conexión atascada se empieza igual: los modelos entran cuando lleguen.
   await Promise.race([modelsReady, new Promise((resolve) => { setTimeout(resolve, 30000); })]);
   loading.show('Montando las calles…', 0.75);
-  while (!world.prefetch(player.position.x, player.position.z, 40)) await breathe();
-  while (!world.outskirts(player.position.x, player.position.z, 40)) await breathe();
+  while (!world.prefetch(player.position.x, player.position.z, 40)) await yielded();
+  while (!world.outskirts(player.position.x, player.position.z, 40)) await yielded();
   loading.show('Encendiendo las luces…', 0.88);
   await breathe();
   frameStart = performance.now();
   step(1 / 60, performance.now());
-  // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
-  const ready = [renderer.compileAsync(scene, activeCamera())];
+  // Lo que ha llegado después. Si la gráfica se eterniza, se sigue sin esperarla.
+  ready.push(...compile());
   const car = rehearsalCar();
   if (car) ready.push(renderer.compileAsync(car, activeCamera(), scene));
   const lit = Promise.race([Promise.all(ready), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
   // Mientras la gráfica compila, el procesador está libre: se deja montada la ciudad hasta el horizonte.
-  while (!world.survey(player.position.x, player.position.z, 40)) await breathe();
+  while (!world.survey(player.position.x, player.position.z, 40)) await yielded();
   await lit;
   loading.show('Listo', 1);
   await breathe();

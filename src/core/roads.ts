@@ -124,6 +124,9 @@ const ROUNDING = 5.5;
 /** Metros de recorrido que se conocen como poco: en una glorieta tres tramos no llegan a nada. */
 const AHEAD_M = 26;
 
+/** Pasado de largo por menos que esto, aún se ha llegado. */
+const PAST_M = 2.5;
+
 /** Donde se cruzan dos carriles, para trazar la curva; si van casi en línea, a medio camino. */
 function corner([a, b]: readonly [Vec2, Vec2], [c, d]: readonly [Vec2, Vec2], reach: number): Vec2 {
   const middle = { x: (b.x + c.x) / 2, z: (b.z + c.z) / 2 };
@@ -330,6 +333,16 @@ export class Route {
       start += this.length(link);
     }
     return out;
+  }
+
+  /** Metros que quedan hasta ese punto si está en lo que ya se conoce del recorrido; si no, `Infinity`. */
+  until({ link, along }: OnRoad): number {
+    let start = -this.along;
+    for (const l of this.links) {
+      if (l === link && start + along > -PAST_M) return Math.max(0, start + along);
+      start += this.length(l);
+    }
+    return Infinity;
   }
 
   /** Avanza unos metros exactos por el recorrido; `false` si se ha acabado. */

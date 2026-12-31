@@ -481,6 +481,15 @@ export const PART_Y: Record<BodyPart, number> = { head: 1.6, torso: 1.15, legs: 
 /** Parte del cuerpo a esa altura, de 0 (los pies) a 1 (la coronilla). */
 export const partAt = (share: number): BodyPart => (share > 0.82 ? 'head' : share < 0.46 ? 'legs' : 'torso');
 
+/** Parte del daño con la que sale una bala de cada chapa o respaldo que cruza, y lo menos que le queda. */
+export const PLATE_LEFT = 0.82;
+export const PLATE_LEAST = 0.6;
+/**
+ * ¿Cruza una bala esa pieza de un coche? La chapa, las puertas, el maletero y los
+ * asientos, sí; el bloque del motor (delante y abajo) y las ruedas, no. `at`, en los ejes del coche.
+ */
+export const pierces = (tyre: number, at: { y: number; z: number }): boolean => tyre < 0 && !(at.z > 0.85 && at.y < 1);
+
 export interface ShotOutcome {
   /** Dónde ha dado a cada uno; la cabeza cuenta aunque otro perdigón dé más abajo. */
   partByAgent: Map<NpcAgent, BodyPart>;

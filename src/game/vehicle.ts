@@ -203,6 +203,10 @@ export class Vehicle {
   occupied = false;
   /** Velocidad del choque contra un obstáculo en este fotograma (0 si no hay). */
   crash = 0;
+  /** Lo que ha frenado de golpe al chocar, en m/s: es lo que sufre quien va dentro. */
+  jolt = 0;
+  /** Costado que va rozando una pared, 1 o −1, y 0 si ninguno. */
+  rub = 0;
   /** Dónde ha chocado, en ejes del coche. */
   crashX = 0;
   crashZ = 0;
@@ -781,6 +785,8 @@ export class Vehicle {
       this.contact(world, this.heading);
       this.speed *= GLANCE_MS / into;
     }
+    // La pared está al lado contrario del que se aparta.
+    this.rub = -Math.sign((along.dx - dx) * Math.cos(this.heading) - (along.dz - dz) * Math.sin(this.heading));
     this.heading = pose(along.dx, along.dz)!;
     this.x += along.dx;
     this.z += along.dz;
@@ -882,7 +888,7 @@ export class Vehicle {
     const before = this.speed;
     // Por el aire sigue como iba: ni motor, ni frenos, ni volante.
     const loose = this.aloft > LOOSE_M;
-    this.crash = 0;
+    this.crash = this.rub = 0;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
     const flats = this.flat.filter(Boolean).length;
     // El motor tocado rinde menos; las ruedas pinchadas arrastran; en curva cerrada levanta el pie.
@@ -925,6 +931,7 @@ export class Vehicle {
     const turn = loose ? 0 : (this.speed * Math.tan(this.steerAngle)) / base;
     const strides = Math.max(1, Math.ceil((Math.abs(this.speed) * stepDt) / STRIDE_M));
     for (let i = 0; i < strides && this.crash === 0; i += 1) this.move(turn, stepDt / strides, world);
+    this.jolt = this.crash > 0 ? Math.max(this.crash, Math.abs(before) - Math.abs(this.speed)) : 0;
     // Al chocar se queda parado en ese mismo instante: el golpe es el que traía.
     const struck = this.strike(pedestrians, this.crash > 0 ? Math.sign(before) * this.crash : this.speed, this.crash > 0);
     this.throttle = Math.abs(input.throttle);
@@ -1190,5 +1197,6 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
     nearStairs: (x, z) => world.nearStairs?.(x, z) ?? false,
     wade: (x, z, radius) => all().some((car) => car.lying && car.collides(x, z, radius)),
     treadAt: (x, z, y) => world.treadAt?.(x, z, y) ?? world.groundAt(x, z),
+    ...(world.restAt ? { restAt: (x, z, y) => world.restAt!(x, z, y) } : {}),
   };
 }

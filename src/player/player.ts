@@ -51,6 +51,8 @@ export interface CollisionWorld {
   /** Peldaños cerca y altura real de cada huella, para los pies. */
   nearStairs?(x: number, z: number): boolean;
   treadAt?(x: number, z: number, y: number): number;
+  /** Dónde descansa lo que cae desde esa cota: suelo, forjado o peldaño. */
+  restAt?(x: number, z: number, y: number): number;
   /** Algo tirado en medio que se pasa de una zancada, sin saltar. */
   wade?(x: number, z: number, radius: number): boolean;
   /** Hay un puente en ese punto: el suelo depende de si se va por encima o por debajo. */
@@ -582,7 +584,8 @@ export class Player {
       if (!rising) {
         const held = f.slide !== undefined && Math.hypot(f.slide.vx, f.slide.vz) > 0.8;
         f.rag.update(dt, this.position.x, this.position.z, held, {
-          ground: (x, z) => {
+          ground: (x, z, y) => {
+            if (!this.perched && world.restAt) return world.restAt(x, z, y);
             const ground = this.floor > 0 && !this.perched ? this.position.y : world.groundAt(x, z) + this.floor * FLOOR_M;
             return this.perched ? supportAt(world, x, z, 0.04, this.floor, ground, this.position.y) : ground;
           },
