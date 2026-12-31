@@ -1,0 +1,31 @@
+const WINDOW = 90;
+const SLOW_MS = 17.6;
+const SCALES = [1, 0.82, 0.66, 0.5] as const;
+const median = (list: readonly number[]): number => [...list].sort((a, b) => a - b)[list.length >> 1]!;
+/** Media sin los cinco peores: con la pantalla mandando, la mediana salta de escalón en escalón y no ve las mejoras. */
+const mean = (list: readonly number[]): number => { const calm = [...list].sort((a, b) => a - b).slice(0, -5); return calm.reduce((a, b) => a + b, 0) / calm.length; };
+export class Pace {
+  private level = 0; private from = 0; private settled = false; private before = 0;
+  private readonly frames: number[] = []; private readonly busy: number[] = [];
+  get scale(): number { return SCALES[this.level]!; }
+  note(frame: number, busy: number): boolean {
+    if (this.settled || frame > 200) return false;
+    this.frames.push(frame); this.busy.push(busy);
+    if (this.frames.length < WINDOW) return false;
+    const [took, worked] = [mean(this.frames), median(this.busy)];
+    this.frames.length = 0; this.busy.length = 0;
+    if (this.before > 0) {
+      if (took > this.before * 0.94) {
+        if (this.level - this.from < 2 && this.level < SCALES.length - 1) { this.level += 1; return true; }
+        this.level = this.from; this.settled = true; return true;
+      }
+      this.before = 0;
+    }
+    if (took < SLOW_MS || worked > took * 0.85 || this.level === SCALES.length - 1) return false;
+    this.before = took; this.from = this.level; this.level += 1;
+    return true;
+  }
+  /** Se ha viajado: lo de antes no vale para comparar. */
+  forget(): void { this.before = 0; this.settled = false; this.frames.length = 0; this.busy.length = 0; }
+  reset(): void { Object.assign(this, { level: 0, from: 0, settled: false, before: 0 }); this.frames.length = 0; this.busy.length = 0; }
+}

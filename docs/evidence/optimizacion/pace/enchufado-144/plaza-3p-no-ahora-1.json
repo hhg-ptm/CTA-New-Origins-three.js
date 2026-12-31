@@ -1,0 +1,59 @@
+{
+ "scene": "plaza-3p",
+ "sharp": "no",
+ "plugged": [
+  "enchufado",
+  "enchufado"
+ ],
+ "screen": 1,
+ "size": [
+  1920,
+  1080
+ ],
+ "before": [
+  {
+   "from": 0,
+   "secs": 20,
+   "scale": 1,
+   "fps": 90.3,
+   "median": 13.8,
+   "busy": 9.7,
+   "p95": 14,
+   "smooth": 97
+  }
+ ],
+ "there": [
+  {
+   "from": 0,
+   "secs": 20,
+   "scale": 1,
+   "fps": 51.7,
+   "median": 20.8,
+   "busy": 17.2,
+   "p95": 27.8,
+   "smooth": 39
+  }
+ ],
+ "street": {
+  "scale": 1,
+  "fps": 90.7,
+  "median": 13.8,
+  "p95": 14,
+  "busy": 9.9,
+  "load": 92
+ },
+ "last": {
+  "scale": 1,
+  "fps": 53.7,
+  "median": 20.8,
+  "p95": 27.8,
+  "busy": 16.9,
+  "load": 93
+ },
+ "all": [
+  [
+   -27.1,
+   1
+  ]
+ ]
+}

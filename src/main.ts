@@ -3051,10 +3051,22 @@ const mapScreen = new MapScreen(cityMap, {
 ui.append(wheel.root, shopUi.root, mapScreen.root, menu.root);
 /** Afloja la resolución si la gráfica no llega. */
 const pace = new Pace();
+/** Desde cuándo se le hace caso: recién cargado aún se compilan materiales y llegan modelos, y eso no es que la gráfica no pueda. */
+const pacing = { from: Infinity, programs: 0 };
+function keepPace(took: number, busy: number, now: number): void {
+  if (now < pacing.from || journey !== null || arrivalFor >= 0 || arrivalDark > 0) return pace.skip();
+  const programs = renderer.info.programs?.length ?? 0;
+  // Ni el fotograma que estrena un material ni los de montar calles dicen nada de la gráfica.
+  const fresh = programs !== pacing.programs;
+  pacing.programs = programs;
+  if (!fresh && world.settled && pace.note(took, busy)) applySharpness();
+}
 function applySharpness(): void {
   const native = settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1;
   if (renderer.getPixelRatio() !== native) renderer.setPixelRatio(native);
-  finish.resize((drawScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, settings.sharp) / native) * pace.scale);
+  const full = drawScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, settings.sharp) / native;
+  pace.sharp = Math.min(1, 1 / full);
+  finish.resize(full * pace.scale);
   finish.effects = settings.glow;
 }
 applySharpness();
@@ -3074,20 +3086,6 @@ async function warmUp(): Promise<void> {
   spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.roofTiles()));
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
-  const model = carModels.get('compact-car');
-  if (model) {
-    const car = new Vehicle(undefined, 'compact-car');
-    car.attachModel(model, 0xffffff);
-    new CarWear(car.body, car.root);
-    // Con las puertas entornadas: la hoja se dibuja aparte y tiene los suyos, uno de lejos y otros de cerca.
-    const doors = car.body.userData.doors as CarDoors | undefined;
-    for (const near of [false, true]) {
-      car.detail(near);
-      doors?.swing(near, 1);
-      doors?.update(1 / 60);
-    }
-    spare.push(car.root);
-  }
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
   // La mano que sostiene el arma larga cambia de forma.
   const grip = gripHand('smg', weaponHold('smg').shape!, 'Left');
@@ -3100,13 +3098,35 @@ async function warmUp(): Promise<void> {
   spare.push(new THREE.Mesh(leaf, mats.faded(crown)), tuft);
   const club = clubShow.sample();
   if (club) spare.push(club);
-  for (const piece of spare) await rehearse(piece);
-  for (const piece of shadowStandIns(grip)) await rehearse(piece, true);
+  // De cuatro en cuatro: la gráfica las compila a la vez, y una a una se tardaba tres veces más.
+  const queue: (readonly [THREE.Object3D, boolean])[] = [...spare.map((piece) => [piece, false] as const), ...shadowStandIns(grip).map((piece) => [piece, true] as const)];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) await rehearse(...next);
+  }));
+}
+/**
+ * Un coche como el que se va a coger: con lunas que se rompen y las puertas entornadas, que se dibujan aparte y tienen
+ * sus sombreadores, uno de lejos y otros de cerca. Es lo primero que se toca al empezar: se compila durante la carga.
+ */
+function rehearsalCar(): THREE.Object3D | null {
+  const model = carModels.get('compact-car');
+  if (!model) return null;
+  const car = new Vehicle(undefined, 'compact-car');
+  car.attachModel(model, 0xffffff);
+  new CarWear(car.body, car.root);
+  const doors = car.body.userData.doors as CarDoors | undefined;
+  for (const near of [false, true]) {
+    car.detail(near);
+    doors?.swing(near, 1);
+    doors?.update(1 / 60);
+  }
+  return car.root;
 }
 /** Como el mapa de sombras a la hora de elegir sombreador; no se pinta en él. */
 const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
 async function rehearse(piece: THREE.Object3D, shadow = false): Promise<void> {
-  await idle();
+  // Compila la gráfica por su cuenta: esperar más solo deja materiales sin ensayar cuando ya hacen falta.
+  await idle(100);
   const { fog } = scene;
   // En el mapa de sombras no hay niebla ni color. Aquí solo se elige el sombreador: todo vuelve a su sitio antes de dibujar nada.
   const target = renderer.getRenderTarget();
@@ -3132,14 +3152,23 @@ async function warmBike(kind: CarKind): Promise<void> {
   bike.detail(true);
   await rehearse(bike.root);
 }
-/** Un rato en que el navegador no tiene nada que hacer. */
-const idle = (): Promise<void> => new Promise((resolve) => {
-  if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
+/** Un rato en que el navegador no tiene nada que hacer. Con la gráfica apurada no hay ninguno: a los `most` ms se sigue igual. */
+const idle = (most = 1000): Promise<void> => new Promise((resolve) => {
+  if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: most });
   else setTimeout(resolve, 60);
 });
 /** Lo que no hace falta para empezar: los demás coches y las miniaturas de las tiendas. De uno en uno, sin parar el juego. */
 async function catchUp(): Promise<void> {
-  const warm = warmUp();
+  // Las motos primero: las hay en la calle desde el principio y ninguna se ha compilado con los coches.
+  const early = (['scooter', 'trail'] as const).map(async (kind) => {
+    const file = fileOf(kind);
+    if (!firstCars.has(file)) {
+      firstCars.add(file);
+      await loadCar(file);
+    }
+    await warmBike(kind);
+  });
+  const warm = Promise.all([...early, warmUp()]);
   // Primero los de servicio: la policía puede acudir en cualquier momento.
   const onStreet = [...traffic.cars].sort((a, b) => b.unit - a.unit).map(({ car }) => car.kind).filter((kind) => kind !== 'bus');
   // Y los expuestos, que se ven desde la acera.
@@ -3149,7 +3178,6 @@ async function catchUp(): Promise<void> {
     await idle();
   }
   await warm;
-  for (const kind of ['scooter', 'trail'] as const) await warmBike(kind);
   // Los coches en venta se retratan con su pintura.
   const cars = [...CARS_ON_SALE].sort((a, b) => Number(b.fresh ?? false) - Number(a.fresh ?? false)).flatMap((sale): [string, THREE.Object3D][] => {
     const model = carModels.get(sale.kind)?.clone(true);
@@ -5376,6 +5404,7 @@ function updateJourney(dt: number): void {
   const { name } = journey;
   const at = appear(journey);
   journey = null;
+  pace.forget();
   if (at) arrivalFor = 0;
   notify(at ? `${name}.` : 'Ahí no hay sitio donde ponerse de pie.', 2200);
 }
@@ -5532,7 +5561,7 @@ function frame(): void {
   if (blind) return;
   loop.run(() => {
     profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
-    if (!menu.open && !mapScreen.pausing && pace.note(took, performance.now() - now)) applySharpness();
+    if (!menu.open && !mapScreen.pausing) keepPace(took, performance.now() - now, now);
   });
 }
 
@@ -6502,7 +6531,10 @@ async function start(): Promise<void> {
   frameStart = performance.now();
   step(1 / 60, performance.now());
   // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
-  const lit = Promise.race([renderer.compileAsync(scene, activeCamera()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
+  const ready = [renderer.compileAsync(scene, activeCamera())];
+  const car = rehearsalCar();
+  if (car) ready.push(renderer.compileAsync(car, activeCamera(), scene));
+  const lit = Promise.race([Promise.all(ready), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
   // Mientras la gráfica compila, el procesador está libre: se deja montada la ciudad hasta el horizonte.
   while (!world.survey(player.position.x, player.position.z, 40)) await breathe();
   await lit;
@@ -6522,6 +6554,8 @@ async function start(): Promise<void> {
     notify('Haz clic para mirar con el ratón.', 4000);
   }
   firstSteps();
-  void catchUp();
+  // Con la red atascada no se espera para siempre a los últimos modelos.
+  pacing.from = performance.now() + 30000;
+  void catchUp().finally(() => { pacing.from = Math.min(pacing.from, performance.now() + 1000); });
 }
 export const started = start();

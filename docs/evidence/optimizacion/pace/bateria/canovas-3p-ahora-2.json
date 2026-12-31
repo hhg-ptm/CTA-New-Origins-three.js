@@ -1,0 +1,44 @@
+{
+ "scene": "canovas-3p",
+ "sharp": "si",
+ "screen": 1,
+ "size": [
+  2880,
+  1620
+ ],
+ "before": [
+  {
+   "from": 0,
+   "secs": 15,
+   "scale": 1.5,
+   "fps": 39.6,
+   "median": 21.2,
+   "busy": 15.5,
+   "p95": 34.7,
+   "smooth": 8
+  }
+ ],
+ "there": [
+  {
+   "from": 0,
+   "secs": 20.1,
+   "scale": 1.5,
+   "fps": 24.9,
+   "median": 34.8,
+   "busy": 29.3,
+   "p95": 55.9,
+   "smooth": 3
+  }
+ ],
+ "last": {
+  "fps": 26.3,
+  "median": 34.8,
+  "p95": 62.4
+ },
+ "all": [
+  [
+   -33.9,
+   1.5
+  ]
+ ]
+}

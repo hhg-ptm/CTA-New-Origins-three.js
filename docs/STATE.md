@@ -46,7 +46,7 @@ ortográfica) ya no existe.
 
 ## Qué hay
 
-- Optimización del 30 de diciembre, con medidas, descartes y opciones de calidad por aprobar: [OPTIMIZACION.md](OPTIMIZACION.md). Se mide y se
+- Optimización del 30 de diciembre, con medidas, descartes y el ajuste de resolución: [OPTIMIZACION.md](OPTIMIZACION.md). Se mide y se
   comprueba que nada cambia con [tools/medir](../tools/medir/LEEME.md). Al añadir un material que aparezca a
   media partida hay que ensayarlo en `warmUp` (`src/main.ts`), o su primer dibujo para el juego hasta medio segundo.
 - Coches humildes de Almena, la marca inventada: Hurdes, Coria y Plasencia, y los furgones Arroyo y Tajo. Salen en el tráfico y aparcados, y se
@@ -375,8 +375,8 @@ ortográfica) ya no existe.
   tiene que llamar a `updateMatrixWorld(true)` en esa pieza.
 - Montar barrio, caminos, interiores y figuras se reparten lo que sobra del fotograma (`spare`, 10 ms en total).
 - El teletransporte del mapa monta antes el destino (`updateJourney`), cosa de un segundo, en vez de parar la imagen entre 150 y 490 ms.
-- Si la gráfica no llega a 50 FPS, baja la resolución de dibujo hasta el 72 %; si no sirve de nada, la devuelve (`Pace`). Probado solo
-  con pruebas automáticas: en el equipo de desarrollo no llega a saltar.
+- Si la gráfica no llega a 57 FPS, baja la resolución de dibujo hasta la mitad; si no sirve de nada, la devuelve (`Pace`). No baja de los
+  píxeles de la pantalla si el freno es el procesador. Medido en la Radeon 860M y la RTX; a 60 y a 144 Hz.
 - `tools/recorrido.js` recorre 700 m de calles a 16 m/s y dice qué alarga cada fotograma lento. A 1920 × 1080, fotogramas de más de
   24 ms: 32 de 2400 antes y 4 de 2100 después; el peor, de 32 a 27 ms. Dibujo en CPU: Plaza Mayor 5,5 → 2,3 ms, Cánovas 5,3 → 2,7.
 

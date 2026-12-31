@@ -69,7 +69,11 @@ Fotogramas, procesador y parones en cada recorrido:
 
 ```bash
 node tools/medir/rendimiento.mjs tools/cache/medir/web-ahora dedicada isletas,coche --perfil
+node tools/medir/ritmo.mjs tools/cache/medir/web-ahora integrada canovas-3p si   # qué hace el ajuste automático de resolución
+node tools/medir/tirones.mjs tools/cache/medir/web-ahora dedicada --meter   # la carga y los viajes no deben bajar la resolución
 ```
+
+Las medidas con batería no valen para comparar: `ritmo.mjs` apunta si el equipo estaba enchufado. `rendimiento.mjs` espera a que acaben de compilarse los materiales; con `--ya` se juega nada más cargar.
 
 `--perfil` reparte los tres fotogramas más lentos entre las funciones que los ocupan; sus tiempos salen algo inflados por el propio perfilador. `--json <archivo>` guarda las cifras. Los nombres de las escenas están en cada guion y los sitios en `sitios.json`.
 

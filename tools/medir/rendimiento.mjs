@@ -1,4 +1,4 @@
-// Fotogramas en un recorrido con el reloj de verdad. node rendimiento.mjs <compilado> <dedicada|integrada> [escenas] [--perfil] [--json salida]
+// Fotogramas en un recorrido con el reloj de verdad. node rendimiento.mjs <compilado> <dedicada|integrada> [escenas] [--perfil] [--ya] [--json salida]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { aqui, play } from './navegador.mjs';
 import { middle, pin } from './pasadas.mjs';
@@ -15,8 +15,14 @@ const { page } = game;
 const start = await page.evaluate(() => __marks.at(-1)[1]);
 console.log(`${game.gpu}\narranque ${start} ms`);
 await pin(page);
-// Tras la carga aún se preparan modelos y fotos en ratos libres: se deja acabar.
-await page.waitForTimeout(8000);
+// Tras la carga aún se compilan materiales en segundo plano. Se deja acabar, tarde lo que tarde; con --ya, se juega a medias.
+if (args.includes('--ya')) await page.waitForTimeout(1000);
+else for (let [seen, calm, waited] = [0, 0, 0]; (calm < 6 || waited < 8) && waited < 120; waited += 1) {
+  await page.waitForTimeout(1000);
+  const now = await page.evaluate(() => __cta.renderer.info.programs.length);
+  calm = now === seen ? calm + 1 : 0;
+  seen = now;
+}
 const cpu = profiled ? await profile(page) : null;
 const run = (fn, arg) => page.evaluate(fn, arg);
 const key = (code, down) => run(([c, d]) => window.dispatchEvent(new KeyboardEvent(d ? 'keydown' : 'keyup', { code: c, bubbles: true, cancelable: true })), [code, down]);

@@ -12,7 +12,7 @@ await page.goto(game.url);
 await page.waitForFunction(() => window.__h);
 await page.evaluate(() => __h.boot());
 // Lo que se prepara en ratos libres acaba siempre antes de empezar, dure lo que dure.
-await page.evaluate(async () => { const spent = await __h.quiet(); await __h.frames(Math.max(0, 900 - spent)); __h.seed(777); });
+await page.evaluate(async () => { const spent = await __h.quiet(); await __h.frames(Math.max(0, 900 - spent)); await __h.align(60000); __h.seed(777); });
 
 let stops = 0;
 const run = (fn, arg) => page.evaluate(fn, arg);

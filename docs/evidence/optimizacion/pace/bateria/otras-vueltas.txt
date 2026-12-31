@@ -1,0 +1,7 @@
+Radeon 860M, 1920x1080, vsync a 144 Hz, a batería (69 % -> 40 %), plan Equilibrado. FPS de los 10 s finales.
+Pace actual, nitidez sí:  Cánovas acaba ×1,23 26 FPS | ×1,23 28 FPS | ×1,5 25,3 FPS (se rindió tras el viaje); plaza ×1,5 36,1 | ×1,23 33,1
+Pace actual, nitidez no:  Cánovas ×1 33,7 FPS (procesador 90 % del fotograma); plaza ×1 36,2 FPS (108 %). No baja nunca.
+Primer candidato (sin olvidar al viajar): Cánovas ×1,23 26,2 FPS; plaza ×0,99 41,3 FPS
+Escalas fijas (ida | vuelta; FPS, procesador ms, gráfica ms):
+Cánovas ×1,5 26,2 25,9 29,5 | 22,8 34,3 31,7;  ×1,23 30,7 29,2 21,2 | 29,9 30,5 29,3;  ×0,99 37,5 23,7 19,3 | 26,8 25,8 26,1;  ×0,75 25,4 37,0 20,2 | 25,0 37,9 21,2
+Plaza   ×1,5 38,6 22,2 20,0 | 35,3 22,6 21,0;  ×1,23 33,0 23,6 15,8 | 43,2 21,3 16,7;  ×0,99 35,8 25,2 15,2 | 31,0 29,5 18,0;  ×0,75 33,8 23,6 20,5 | 38,8 22,6 16,6

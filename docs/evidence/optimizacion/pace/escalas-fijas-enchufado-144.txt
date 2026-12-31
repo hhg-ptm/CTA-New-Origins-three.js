@@ -1,0 +1,30 @@
+calle ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_
+  x1.5: 57.5 FPS med 14.0 proc 7.8 (47 %) gráfica 15.9 | 60.1 FPS med 13.9 proc 7.2 (44 %) gráfica 13.1
+  x1.23: 92.7 FPS med 13.8 proc 7.4 (72 %) gráfica 9.2 | 60.3 FPS med 13.9 proc 8.0 (51 %) gráfica 9.3
+  x0.99: 60.0 FPS med 14.0 proc 8.1 (50 %) gráfica 6.9 | 61.0 FPS med 13.9 proc 8.3 (52 %) gráfica 6.9
+  x0.75: 59.9 FPS med 13.9 proc 8.1 (50 %) gráfica 5.0 | 59.6 FPS med 13.9 proc 8.5 (53 %) gráfica 4.9
+canovas-3p ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_
+  x1.5: 29.3 FPS med 27.8 proc 16.8 (68 %) gráfica 26.6 | 28.1 FPS med 34.7 proc 20.2 (58 %) gráfica 32.1
+  x1.23: 42.5 FPS med 20.9 proc 21.4 (94 %) gráfica 20.6 | 35.9 FPS med 27.8 proc 24.1 (88 %) gráfica 24.4
+  x0.99: 42.0 FPS med 20.9 proc 22.0 (94 %) gráfica 18.2 | 39.7 FPS med 27.7 proc 23.8 (96 %) gráfica 19.0
+  x0.75: 40.4 FPS med 20.9 proc 22.4 (94 %) gráfica 14.7 | 39.8 FPS med 27.7 proc 23.4 (96 %) gráfica 14.6
+plaza-3p ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_
+  x1.5: 49.4 FPS med 20.8 proc 17.8 (91 %) gráfica 17.2 | 50.1 FPS med 20.8 proc 12.8 (67 %) gráfica 17.8
+  x1.23: 54.2 FPS med 20.8 proc 16.9 (93 %) gráfica 14.3 | 61.4 FPS med 13.9 proc 13.9 (87 %) gráfica 13.8
+  x0.99: 54.6 FPS med 20.8 proc 16.8 (95 %) gráfica 11.5 | 72.4 FPS med 13.9 proc 13.1 (96 %) gráfica 11.5
+  x0.75: 75.4 FPS med 13.9 proc 12.4 (94 %) gráfica 9.2 | 74.7 FPS med 13.9 proc 12.5 (96 %) gráfica 9.6
+calle ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_
+  x1.5: 57.2 FPS med 20.4 proc 7.4 (45 %) gráfica 15.7 | 60.1 FPS med 14.0 proc 8.2 (51 %) gráfica 13.3
+  x1.23: 92.1 FPS med 13.8 proc 7.2 (70 %) gráfica 9.2 | 60.3 FPS med 13.9 proc 8.5 (53 %) gráfica 9.5
+  x0.99: 114.3 FPS med 7.0 proc 7.7 (91 %) gráfica 6.6 | 60.7 FPS med 13.9 proc 8.3 (52 %) gráfica 7.1
+  x0.75: 66.5 FPS med 13.9 proc 7.9 (54 %) gráfica 4.9 | 59.4 FPS med 14.0 proc 8.6 (53 %) gráfica 5.2
+canovas-3p ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_
+  x1.5: 31.7 FPS med 27.8 proc 16.0 (64 %) gráfica 26.5 | 27.7 FPS med 34.7 proc 19.3 (60 %) gráfica 32.3
+  x1.23: 41.1 FPS med 20.9 proc 22.4 (94 %) gráfica 21.1 | 36.3 FPS med 27.8 proc 22.5 (83 %) gráfica 23.8
+  x0.99: 42.8 FPS med 20.9 proc 21.8 (96 %) gráfica 18.0 | 42.6 FPS med 20.9 proc 22.0 (96 %) gráfica 19.0
+  x0.75: 45.3 FPS med 20.8 proc 19.9 (93 %) gráfica 13.7 | 43.8 FPS med 20.9 proc 21.2 (96 %) gráfica 14.7
+plaza-3p ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_
+  x1.5: 51.8 FPS med 20.8 proc 13.7 (74 %) gráfica 17.7 | 48.9 FPS med 20.8 proc 12.8 (66 %) gráfica 17.8
+  x1.23: 62.8 FPS med 13.9 proc 14.5 (93 %) gráfica 14.0 | 58.3 FPS med 13.9 proc 14.3 (87 %) gráfica 14.8
+  x0.99: 71.9 FPS med 13.9 proc 10.2 (75 %) gráfica 11.5 | 59.8 FPS med 14.0 proc 13.7 (85 %) gráfica 11.8
+  x0.75: 59.0 FPS med 14.0 proc 13.9 (84 %) gráfica 9.7 | 58.7 FPS med 14.0 proc 14.4 (86 %) gráfica 9.7

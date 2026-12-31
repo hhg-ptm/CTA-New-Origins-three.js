@@ -1,0 +1,59 @@
+{
+ "scene": "canovas-3p",
+ "sharp": "si",
+ "plugged": [
+  "enchufado",
+  "enchufado"
+ ],
+ "screen": 1,
+ "size": [
+  2880,
+  1620
+ ],
+ "before": [
+  {
+   "from": 0,
+   "secs": 20,
+   "scale": 1.5,
+   "fps": 51.3,
+   "median": 20.8,
+   "busy": 14.4,
+   "p95": 27.8,
+   "smooth": 35
+  }
+ ],
+ "there": [
+  {
+   "from": 0,
+   "secs": 20,
+   "scale": 1.5,
+   "fps": 30.5,
+   "median": 34.6,
+   "busy": 22.4,
+   "p95": 41.8,
+   "smooth": 3
+  }
+ ],
+ "street": {
+  "scale": 1.5,
+  "fps": 52.2,
+  "median": 20.8,
+  "p95": 27.8,
+  "busy": 15.3,
+  "load": 83
+ },
+ "last": {
+  "scale": 1.5,
+  "fps": 29.2,
+  "median": 34.7,
+  "p95": 41.8,
+  "busy": 24.2,
+  "load": 74
+ },
+ "all": [
+  [
+   -31.6,
+   1.5
+  ]
+ ]
+}

@@ -17,7 +17,7 @@
   const wrap = (o, k) => { const was = o[k]; o[k] = function (...a) { return track(was.apply(this, a)); }; };
   wrap(window, 'fetch'); for (const k of ['arrayBuffer', 'blob', 'text', 'json']) wrap(Response.prototype, k); wrap(window, 'createImageBitmap');
   const toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (cb, ...a) { track(new Promise((r) => toBlob.call(this, (b) => { cb(b); r(); }, ...a))); };
-  const W = window.Worker; window.Worker = class extends W { constructor(...a) { super(...a); last = real.now(); this.addEventListener('message', () => { last = real.now(); }); } };
+  const W = window.Worker; window.Worker = class extends W { constructor(...a) { super(...a); last = real.now(); this.addEventListener('message', (e) => { last = real.now(); /* Sin sonido: gasta azar del juego según lleguen a tiempo las muestras o no. */ if (e.data?.channels) e.stopImmediatePropagation(); }); } };
   const ge = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? null : ge.call(this, n); };
   const ch = new MessageChannel(); const q = []; ch.port1.onmessage = () => q.shift()(); const turn = () => new Promise((r) => { q.push(r); ch.port2.postMessage(0); });
   const rest = (ms) => new Promise((r) => real.st(r, ms));
@@ -38,6 +38,8 @@
     async boot() { while (!window.__cta) { await one(20); await rest(2); } for (let i = 0; i < 4000 && !document.querySelector('#loading.gone') && document.querySelector('#loading'); i += 1) await one(8); },
     async quiet(max = 3000) { let n = 0; for (; n < max; n += 1) { await one(3); if (!idles.size) { await settle(30); if (!idles.size) break; } } return n; },
     seed(k) { gen = mul(k); calls = 0; },
+    // Cargar ocupa un fotograma más o menos según el equipo: la partida empieza siempre a la misma hora.
+    async align(at) { clock = at; await one(20); },
     key(code, down) { window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code, key: code.replace(/^Key/, '').toLowerCase(), bubbles: true, cancelable: true })); },
     async tap(code) { this.key(code, true); await one(); this.key(code, false); await one(); },
     // Imagen del último dibujo: se repite dentro de la misma tarea para que el lienzo siga vivo.
