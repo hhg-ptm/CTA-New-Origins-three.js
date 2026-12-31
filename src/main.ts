@@ -15,6 +15,7 @@ import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
 import { FLOOR_M, PLAYER, START_MONEY } from './config';
 import { IsoCamera } from './render/camera';
+import { drawOrder } from './render/drawOrder';
 import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
@@ -206,6 +207,7 @@ renderer.shadowMap.autoUpdate = false;
 renderer.info.autoReset = false;
 // Preguntar si cada sombreador compiló obliga a esperarlo: solo interesa mientras se programa.
 renderer.debug.checkShaderErrors = import.meta.env.DEV;
+renderer.setOpaqueSort(drawOrder);
 viewport.appendChild(renderer.domElement);
 /** La escena se dibuja aparte, con más píxeles, y aquí se reduce y se remata. */
 const finish = new Finish(renderer);
