@@ -319,7 +319,8 @@ sun.position.set(-20, 14, 16);
 const ambient = new THREE.AmbientLight(0x8899aa, 0.25);
 scene.add(ambient);
 
-const clouds = new CloudMap();
+const pixels = await painted;
+const clouds = new CloudMap(pixels?.puffs);
 const sky = createSky(SKY, sun.position, clouds);
 sky.visible = false;
 scene.add(sky);
@@ -349,7 +350,7 @@ cycle.update(0);
 // Las luces se crean una vez y solo cambian de intensidad, para no recompilar materiales.
 /** `?zona=pruebas` abre la zona inventada, con taller y concesionario. */
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
-const world = new World(new Materials(await painted), inTestZone ? PROTOTIPO : CACERES);
+const world = new World(new Materials(pixels), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
 const cityMap = new CityMap(world.zone);
 const minimap = new Minimap(cityMap);
@@ -6509,23 +6510,31 @@ const api: CtaApi = {
 async function start(): Promise<void> {
   // Con la pestaña detrás de otra no hay fotogramas: que cargue igual.
   const breathe = (): Promise<unknown> => new Promise((resolve) => { requestAnimationFrame(resolve); setTimeout(resolve, 50); });
+  // Entre tanda y tanda se cede el paso sin esperar a la pantalla: era un tercio del montaje parado.
+  const pass = new MessageChannel();
+  const yielded = (): Promise<unknown> => new Promise((resolve) => { pass.port1.onmessage = resolve; pass.port2.postMessage(0); });
+  // Los sombreadores se compilan aparte: la gráfica empieza ya con los del barrio, mientras llegan los modelos y se montan las calles.
+  const compile = (): Promise<unknown>[] => {
+    world.leaf();
+    return [renderer.compileAsync(scene, activeCamera()), ...shadowDoubles(scene).map((double) => compileShadow(renderer, double, activeCamera(), scene))];
+  };
+  const ready = [...compile(), finish.compile()];
   // Con la conexión atascada se empieza igual: los modelos entran cuando lleguen.
   await Promise.race([modelsReady, new Promise((resolve) => { setTimeout(resolve, 30000); })]);
   loading.show('Montando las calles…', 0.75);
-  while (!world.prefetch(player.position.x, player.position.z, 40)) await breathe();
-  while (!world.outskirts(player.position.x, player.position.z, 40)) await breathe();
+  while (!world.prefetch(player.position.x, player.position.z, 40)) await yielded();
+  while (!world.outskirts(player.position.x, player.position.z, 40)) await yielded();
   loading.show('Encendiendo las luces…', 0.88);
   await breathe();
   frameStart = performance.now();
   step(1 / 60, performance.now());
-  // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
-  world.leaf();
-  const ready = [renderer.compileAsync(scene, activeCamera()), finish.compile(), ...shadowDoubles(scene).map((double) => compileShadow(renderer, double, activeCamera(), scene))];
+  // Lo que ha llegado después. Si la gráfica se eterniza, se sigue sin esperarla.
+  ready.push(...compile());
   const car = rehearsalCar();
   if (car) ready.push(renderer.compileAsync(car, activeCamera(), scene));
   const lit = Promise.race([Promise.all(ready), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
   // Mientras la gráfica compila, el procesador está libre: se deja montada la ciudad hasta el horizonte.
-  while (!world.survey(player.position.x, player.position.z, 40)) await breathe();
+  while (!world.survey(player.position.x, player.position.z, 40)) await yielded();
   await lit;
   loading.show('Listo', 1);
   await breathe();

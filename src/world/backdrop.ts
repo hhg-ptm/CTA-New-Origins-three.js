@@ -75,6 +75,8 @@ export class Backdrop {
   private making: Generator<void, void, void> | null = null;
   /** Lo que falta de la ciudad entera, puesto en orden una sola vez: el más cercano, al final. */
   private queue: { x: number; z: number; plots: Plot[] } | null = null;
+  /** Desde dónde se buscó la última vez. */
+  private readonly asked = { x: Infinity, z: Infinity };
   private readonly ground: FarGround;
   private readonly batches: Batches;
   /** De lejos el muro y su cristal caen en la misma profundidad: este siempre gana. */
@@ -160,6 +162,17 @@ export class Backdrop {
   }
 
   private nearest(x: number, z: number, reach: number): Plot | null {
+    // Sin moverse, como durante la carga, vale el orden de toda la ciudad en vez de repasarla por cada trozo.
+    const { asked } = this;
+    if (asked.x === x && asked.z === z) {
+      const first = this.next(x, z);
+      if (!first) return null;
+      const d = gap(first, x, z);
+      if (d < reach && this.due(first, d, reach)) return first;
+      this.queue!.plots.push(first);
+      return null;
+    }
+    Object.assign(asked, { x, z });
     let best: Plot | null = null;
     let near = reach;
     for (const plot of this.plots.values()) {

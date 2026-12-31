@@ -13,6 +13,8 @@ export interface PaintedSurface {
 export interface Painted {
   surfaces: Record<PaintedKind, Pixels>;
   leaves: Record<LeafKind, Uint8Array<ArrayBuffer>>;
+  /** El ruido de las nubes. */
+  puffs: Uint8Array<ArrayBuffer>;
 }
 
 export function dataTexture(data: Uint8Array, size: number, srgb: boolean, repeat = true): THREE.DataTexture {
