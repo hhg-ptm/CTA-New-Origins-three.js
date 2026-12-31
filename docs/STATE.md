@@ -106,9 +106,9 @@ ortográfica) ya no existe.
   de El Perú, vestidos en `src/world/landmarks.ts`). `src/core/ride.ts` lleva las fases de subir, bajar y echar a alguien del coche.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
-  La foto, `public/portada.webp`, es una escena hecha con los gráficos del juego: las letras del mirador de la Montaña y
-  Cáceres detrás, con las huellas de OpenStreetMap y el relieve del IGN (las alturas de los edificios son estimadas). Para
-  rehacerla: `node tools/portada/datos.mjs` y abrir `tools/portada/index.html` con el servidor de desarrollo.
+  La foto, `public/portada.webp`, es la ciudad del juego vista desde el mirador de la Montaña, con sus fachadas, tejados y árboles; delante, las
+  letras y alguien sentado. La ciudad va con teleobjetivo, así que se ve más cerca de lo que está. Para rehacerla cuando cambie el mapa:
+  `node tools/portada/foto.mjs` (tarda un minuto).
 - **Descarga y arranque (26 de diciembre).** La versión publicada baja de 20,5 a 10,4 MB y, sin contar la red, tarda en arrancar 5 s en vez
   de 10,4 (en una pestaña de fondo de este equipo). El mapa se empaqueta al compilar por columnas (`src/core/pack.ts`) y pesa 5,9 MB en vez
   de 9,7; antes se allana el terreno al que no llega la vista (`src/world/zones/lean.ts`). Los modelos se guardan en enteros
