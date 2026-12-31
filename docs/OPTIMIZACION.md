@@ -330,12 +330,30 @@ Radeon 860M, enchufado, 60 Hz, tres vueltas con máxima nitidez y dos sin ella:
 | Calle y plaza, sin ella | ×1 | 60 | ×1 | 60 |
 | Cánovas, sin ella | ×1 | 51 | ×1 | 53 |
 
-Nunca bajó de ×1. **A 144 Hz falta medirlo:** hace falta el panel del portátil. Se probó a imitar ese refresco sin pantalla, pero el procesador salía
-al 98 % cuando de verdad era el 56 %, y Pace decide con ese dato.
+Nunca bajó de ×1.
+
+A 144 Hz, con la pantalla del portátil como principal y las mismas vueltas:
+
+| | Pace anterior | FPS | Pace con tope | FPS |
+|---|---|---|---|---|
+| Calle, máxima nitidez | ×1,5 (una de seis, ×1,23) | 57–64 | ×1,5 | 57–58 |
+| Plaza, máxima nitidez | ×1,5 | 50–51 | ×1,23 | 59–60 |
+| Cánovas, máxima nitidez | ×1,23 | 39–44 | ×1 | 47–51 |
+| Calle, sin ella | ×1 | 60–109 | ×1 | 60–108 |
+| Plaza, sin ella | ×1 | 60–76 | ×1 | 60–76 |
+| Cánovas, sin ella | ×1 | 49–55 | ×1 | 53–54 |
+
+Tampoco bajó de ×1. Sin máxima nitidez, casi todas las vueltas de la calle se quedaron en unos 60 FPS y una llegó a 108, en las dos versiones por
+igual; no se sabe qué las frena. Imitar los 144 Hz sin pantalla no vale: el procesador salía al 98 % cuando de verdad era el 56 %.
 
 **RTX 5050, a 60 Hz.** En la calle, la plaza y Cánovas la resolución es la de antes (×1,5; ×1 sin máxima nitidez), a 60 FPS. En nueve partidas con
 viajes, cambios de cámara y coche nada más cargar, tampoco cambió nunca; en cinco se metieron a propósito fotogramas de 45 ms durante la carga y los viajes.
 El candidato, sin estos filtros, bajó con ellos las tres veces y se quedó a ×0,99 o ×1,23 yendo a 60 FPS. Se repite con `node tools/medir/tirones.mjs`.
+
+**RTX 5050, a 144 Hz.** La resolución también es la de antes en los tres sitios, y no cambió en cuatro partidas con viajes (tres con fotogramas de 45 ms
+metidos a propósito). Los FPS, con la misma resolución y el procesador al 96–97 %, varían entre vueltas. Con máxima nitidez, Pace anterior → con tope:
+calle 140–143 → 143–144, plaza 124/118 → 110/118, Cánovas 81/77 → 71/75. Sin ella, Cánovas 66 → 83 y plaza 114 → 114. Parece ruido, pero son
+pocas vueltas: la repetición se cortó tras una sola medida (Cánovas, Pace anterior, 47 FPS), que confirma lo mucho que varía.
 
 ## Parones nada más cargar
 

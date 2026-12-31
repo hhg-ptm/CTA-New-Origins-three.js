@@ -1,0 +1,11 @@
+{
+ "gpu": "dedicada",
+ "forced": true,
+ "first": 1.5,
+ "final": 1.5,
+ "scale": 1.5,
+ "changes": [],
+ "dragged": 1210,
+ "over34": 51,
+ "fps": 119
+}

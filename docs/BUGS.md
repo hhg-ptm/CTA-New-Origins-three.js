@@ -33,7 +33,7 @@ Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
 | Parón de 150 ms al pasar a tercera persona | La ciudad del fondo se sube a la gráfica antes de verse | medido |
 | Parones al cruzar las isletas y el de la primera moto con parabrisas golpeada | Lo que está a medias se acaba en vez de empezarlo de nuevo; faltaban tres materiales por compilar al cargar | medido |
 | Parones de hasta 500 ms al coger un coche nada más cargar | Los coches se compilan durante la carga y el resto, más deprisa | medido |
-| En la 860M la resolución no bajaba sola y se perdían FPS | `Pace` mira la media, con tope en los píxeles de la pantalla; falta medirlo a 144 Hz | medido |
+| En la 860M la resolución no bajaba sola y se perdían FPS | `Pace` mira la media, con tope en los píxeles de la pantalla, a 60 y a 144 Hz | medido |
 
 ## Policía y agacharse, 28 de diciembre
 
