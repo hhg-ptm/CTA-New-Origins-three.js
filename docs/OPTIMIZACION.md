@@ -399,4 +399,8 @@ La carga, en la RTX 5050 y sin contar la red, alternando versiones:
 - **La ciudad es la misma:** `mallas.mjs 49ac450 .` compara 547 grupos de mallas y no difiere ninguno.
 - **Probado y descartado:** ocultar a mano lo que queda fuera de la cámara. Ganaba del 0 al 3 %.
 - **Dónde está el tope:** el dibujo lo ocupan los trozos de calle, a unos 10 µs por llamada. Bajar más pide menos llamadas o menos ciudad a la vista.
-- **Sin medir:** la carga en la 860M y los parones de nada más cargar después de `d32d08f`.
+- **Nada más cargar, en coche** (dos vueltas, `49ac450` → ahora): 60 FPS en las dos, y fotogramas de más de 33 ms, 3 y 1 → 0 y 1. El peor, 50 y 50 → 33 y 67 ms.
+- **La partida es la misma** entre `49ac450` y `d32d08f`: 0 estados distintos; en imagen, 29 canales por encima del límite.
+- **El comparador no es del todo repetible:** a veces una parte entera de la partida (plaza, coche o interiores) sale desplazada, también al comparar
+  una versión consigo misma. Si difiere una parte completa, hay que repetirla antes de buscar la causa.
+- **Sin medir:** la carga en la 860M.
