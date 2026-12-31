@@ -143,8 +143,6 @@ world.root.traverse((node) => { if (node instanceof THREE.Mesh && node.name !== 
 const near = new THREE.Group();
 const block = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material, soft = 0.03): void => {
   const m = new THREE.Mesh(roundedBox(w, h, d, 2, soft), material);
-  // Las copias comparten las notas de la plantilla, y la ciudad ya la ha marcado como medida.
-  m.geometry.userData = {};
   m.position.set(x, y, z);
   m.castShadow = m.receiveShadow = true;
   near.add(m);

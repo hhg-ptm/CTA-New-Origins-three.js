@@ -575,6 +575,7 @@ export function bakeMetricUv(root: THREE.Object3D): void {
       uv[i * 2 + 1] = flat ? position.z : position.y;
     }
     geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geometry.userData.metric = true;
+    // Un objeto nuevo: las copias de una misma plantilla comparten `userData`, y marcar una las dejaba a todas sin medir.
+    geometry.userData = { ...geometry.userData, metric: true };
   });
 }
