@@ -3051,10 +3051,22 @@ const mapScreen = new MapScreen(cityMap, {
 ui.append(wheel.root, shopUi.root, mapScreen.root, menu.root);
 /** Afloja la resolución si la gráfica no llega. */
 const pace = new Pace();
+/** Desde cuándo se le hace caso: recién cargado aún se compilan materiales y llegan modelos, y eso no es que la gráfica no pueda. */
+const pacing = { from: Infinity, programs: 0 };
+function keepPace(took: number, busy: number, now: number): void {
+  if (now < pacing.from || journey !== null || arrivalFor >= 0 || arrivalDark > 0) return pace.skip();
+  const programs = renderer.info.programs?.length ?? 0;
+  // Ni el fotograma que estrena un material ni los de montar calles dicen nada de la gráfica.
+  const fresh = programs !== pacing.programs;
+  pacing.programs = programs;
+  if (!fresh && world.settled && pace.note(took, busy)) applySharpness();
+}
 function applySharpness(): void {
   const native = settings.sharp ? Math.min(window.devicePixelRatio, 2) : 1;
   if (renderer.getPixelRatio() !== native) renderer.setPixelRatio(native);
-  finish.resize((drawScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, settings.sharp) / native) * pace.scale);
+  const full = drawScale(window.innerWidth, window.innerHeight, window.devicePixelRatio, settings.sharp) / native;
+  pace.sharp = Math.min(1, 1 / full);
+  finish.resize(full * pace.scale);
   finish.effects = settings.glow;
 }
 applySharpness();
@@ -5392,6 +5404,7 @@ function updateJourney(dt: number): void {
   const { name } = journey;
   const at = appear(journey);
   journey = null;
+  pace.forget();
   if (at) arrivalFor = 0;
   notify(at ? `${name}.` : 'Ahí no hay sitio donde ponerse de pie.', 2200);
 }
@@ -5548,7 +5561,7 @@ function frame(): void {
   if (blind) return;
   loop.run(() => {
     profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
-    if (!menu.open && !mapScreen.pausing && pace.note(took, performance.now() - now)) applySharpness();
+    if (!menu.open && !mapScreen.pausing) keepPace(took, performance.now() - now, now);
   });
 }
 
@@ -6541,6 +6554,8 @@ async function start(): Promise<void> {
     notify('Haz clic para mirar con el ratón.', 4000);
   }
   firstSteps();
-  void catchUp();
+  // Con la red atascada no se espera para siempre a los últimos modelos.
+  pacing.from = performance.now() + 30000;
+  void catchUp().finally(() => { pacing.from = Math.min(pacing.from, performance.now() + 1000); });
 }
 export const started = start();
