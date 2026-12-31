@@ -19,6 +19,7 @@
 | `O` | Cambiar de cámara: desde arriba, tercera y primera persona |
 | `Q` | Sacar o guardar el móvil (flechas, `Intro` y `Retroceso` para manejarlo) |
 | `E` | Levantar las manos para entregarse |
+| `Ctrl` o `C` | Agacharse o ponerse de pie |
 
 ## Matices
 

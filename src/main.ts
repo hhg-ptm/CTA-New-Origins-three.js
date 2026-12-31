@@ -157,6 +157,7 @@ import { MapScreen } from './ui/mapScreen';
 import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
+import { FullScreen, guardKeys, isShortcut } from './ui/keyGuard';
 import { PauseMenu } from './ui/menu';
 import { aislesOf, barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
@@ -2990,6 +2991,7 @@ const shopUi = new ShopUi(releaseInput);
 const wheel = new WeaponWheel();
 /** Se guarda entre partidas, como las teclas. */
 const settings = { hints: store.getItem('cta-ayudas') !== '0', sharp: store.getItem('cta-nitidez') !== '0', glow: store.getItem('cta-brillos') !== '0' };
+const fullScreen = new FullScreen();
 const menu = new PauseMenu(bindings, {
   close: releaseInput,
   toggles: [
@@ -2998,6 +3000,7 @@ const menu = new PauseMenu(bindings, {
       settings.hints = !settings.hints;
       store.setItem('cta-ayudas', settings.hints ? '1' : '0');
     } },
+    { label: 'Pantalla completa', note: 'En Chrome y Edge, además, Ctrl + W no cierra el juego mientras andas agachado.', value: () => fullScreen.on, flip: () => fullScreen.flip() },
     { label: 'Máxima nitidez', note: 'Dibuja más píxeles de los que tiene la pantalla. Quítala si el juego no va fluido.', value: () => settings.sharp, flip() {
       settings.sharp = !settings.sharp;
       store.setItem('cta-nitidez', settings.sharp ? '1' : '0');
@@ -5237,6 +5240,7 @@ function drawFinder(): void {
 // ------------------------------------------------------------------- input
 
 const keys = new Set<string>();
+guardKeys(keys);
 const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
@@ -5303,7 +5307,7 @@ window.addEventListener('keydown', (event) => {
   const action = bindings.actionOf(event.code);
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
   // Con una pantalla abierta el navegador conserva las suyas (F5, F12, Ctrl+…).
-  if (action || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
+  if (action || (isShortcut(event) && !dialogOpen()) || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
   // Mantenida no cuenta más de una vez: cierra lo que toca y nada más.
   if (event.code === 'Escape') {
     if (event.repeat) return;

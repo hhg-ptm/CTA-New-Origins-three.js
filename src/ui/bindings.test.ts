@@ -34,6 +34,19 @@ describe('Teclas', () => {
     expect(new Bindings(old).code('crouch')).toBe('KeyN');
   });
 
+  it('agacharse va en Ctrl y también en la C, sin tocar a quien la cambió', () => {
+    const keys = new Bindings();
+    expect([keys.actionOf('ControlLeft'), keys.actionOf('KeyC')]).toEqual(['crouch', 'crouch']);
+    // Guardadas antes del cambio: con la C de fábrica pasa a Ctrl; con otra tecla, o con Ctrl ya ocupado, se queda.
+    expect(new Bindings(memory({ 'cta-teclas': '{"use":"KeyE","crouch":"KeyC","yield":"KeyF"}' })).code('crouch')).toBe('ControlLeft');
+    expect(new Bindings(memory({ 'cta-teclas': '{"crouch":"KeyZ"}' })).code('crouch')).toBe('KeyZ');
+    expect(new Bindings(memory({ 'cta-teclas': '{"run":"ControlLeft","crouch":"KeyC"}' })).code('crouch')).toBe('KeyC');
+    // Quien la vuelve a poner en la C, la conserva.
+    const store = memory();
+    new Bindings(store).set('crouch', 'KeyC');
+    expect(new Bindings(store).code('crouch')).toBe('KeyC');
+  });
+
   it('no deja usar Escape y descarta datos estropeados', () => {
     const keys = new Bindings();
     expect(keys.set('use', 'Escape')).toBe(false);

@@ -23,7 +23,7 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'right', label: 'Derecha', group: 'Moverse', code: 'KeyD', also: 'ArrowRight' },
   { id: 'run', label: 'Correr', group: 'Moverse', code: 'ShiftLeft', also: 'ShiftRight' },
   { id: 'jump', label: 'Saltar / freno de mano', group: 'Moverse', code: 'Space' },
-  { id: 'crouch', label: 'Agacharse / bajar volando', group: 'Moverse', code: 'KeyC' },
+  { id: 'crouch', label: 'Agacharse / bajar volando', group: 'Moverse', code: 'ControlLeft', also: 'KeyC' },
   { id: 'use', label: 'Usar: coches, tiendas, objetos', group: 'Calle', code: 'KeyF' },
   { id: 'rob', label: 'Robar o atracar', group: 'Calle', code: 'KeyX' },
   { id: 'greet', label: 'Saludar / bocina', group: 'Calle', code: 'KeyG' },
@@ -49,6 +49,8 @@ export const ACTIONS: readonly ActionInfo[] = [
 ];
 
 const STORE_KEY = 'cta-teclas';
+/** Desde la 2, agacharse va en Ctrl. */
+const VERSION = 2;
 /** Las reserva el menú. */
 const RESERVED = new Set(['Escape', 'MetaLeft', 'MetaRight', 'ContextMenu', 'PrintScreen']);
 
@@ -74,6 +76,8 @@ export class Bindings {
       const saved = JSON.parse(store?.getItem(STORE_KEY) ?? '{}') as Record<string, unknown>;
       // Agacharse comparte tecla con bajar volando, que antes iba suelta.
       if (!('crouch' in saved) && 'sink' in saved) saved.crouch = saved.sink;
+      // Quien no la había cambiado estrena la nueva; la C sigue sirviendo.
+      if (saved.version !== VERSION && saved.crouch === 'KeyC' && !Object.values(saved).includes('ControlLeft')) saved.crouch = 'ControlLeft';
       for (const { id } of ACTIONS) {
         const code = saved[id];
         if (typeof code === 'string' && !RESERVED.has(code)) this.codes.set(id, code);
@@ -131,7 +135,7 @@ export class Bindings {
 
   private save(): void {
     try {
-      this.store?.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(this.codes)));
+      this.store?.setItem(STORE_KEY, JSON.stringify({ ...Object.fromEntries(this.codes), version: VERSION }));
     } catch {
       // Sin almacenamiento, solo dura esta partida.
     }
