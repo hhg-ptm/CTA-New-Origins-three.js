@@ -116,6 +116,9 @@ import {
   GUN_M,
   shotLine,
   rayCircleT,
+  pierces,
+  PLATE_LEAST,
+  PLATE_LEFT,
   resolveShot,
   sellRegisteredWeapon,
   weaponById,
@@ -1319,7 +1322,7 @@ const seatChest = new THREE.Vector3();
 /** Cabeza y pecho de quien va sentado, donde se le ve. */
 function seatedAt(a: NpcAgent): boolean {
   if (!npcView.headOf(a.id, seatHead)) return false;
-  seatChest.copy(seatHead).setY(seatHead.y - 0.42);
+  seatChest.copy(seatHead).setY(seatHead.y - 0.6);
   return true;
 }
 
@@ -1512,7 +1515,7 @@ function surfaceOf(mesh: THREE.Mesh, vertex: number): Surface {
   return kind === 'soil' || kind === 'field' || kind === 'grass' ? 'earth' : 'stone';
 }
 
-/** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y para en lo sólido. */
+/** Bala contra un coche desde `muzzleAt` hacia `shotDir`: atraviesa las lunas y, si va hacia alguien de dentro, también la chapa. */
 /** Alcanzados dentro de un coche por el último disparo. */
 const struckInside = new Map<NpcAgent, Vehicle>();
 function shootCar(car: Vehicle, damage: number, mine = false): boolean {
@@ -1522,6 +1525,8 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
   bulletRay.far = SIGHT_M;
   let touched = false;
   let stopped = false;
+  /** Parte del daño con la que sigue la bala. */
+  let left = 1;
   const inside = mine ? insiderOn(car, bulletRay.ray) : null;
   for (const hit of bulletRay.intersectObjects(bulletTargets(car.root, []), false)) {
     if (!hit.face) continue;
@@ -1544,10 +1549,14 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
     car.shot(tyre >= 0 ? 'tyre' : glass ? 'glass' : lamp ? 'lamp' : 'body', local.z, damage, tyre);
     if (glass) continue;
     if (tyre < 0 && !lamp) wear?.hole(hit.point, hitNormal);
-    stopped = true;
-    break;
+    // La chapa y el respaldo no paran una bala: la gastan. El motor y las ruedas, sí.
+    if (!inside || !pierces(tyre, local)) {
+      stopped = true;
+      break;
+    }
+    left *= PLATE_LEFT;
   }
-  if (inside && !stopped && npcs.damageAgent(inside.agent, damage * PART_HARM[inside.part], shotDir.x, shotDir.z, inside.part)) {
+  if (inside && !stopped && npcs.damageAgent(inside.agent, damage * PART_HARM[inside.part] * Math.max(PLATE_LEAST, left), shotDir.x, shotDir.z, inside.part)) {
     shotEnd.copy(shotDir).multiplyScalar(inside.away).add(muzzleAt);
     fx.blood(shotEnd, shotDir.x, shotDir.z, 0.5);
     sound.play('hitBody', shotEnd, { gain: 0.5, reach: 7 });

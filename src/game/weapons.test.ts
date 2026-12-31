@@ -27,6 +27,7 @@ import {
   resolveShot,
   sellRegisteredWeapon,
   weaponById,
+  pierces,
 } from './weapons';
 
 const PISTOL = weaponById('pistol')!;
@@ -373,5 +374,14 @@ describe('Quien está agachado', () => {
     expect(shoot(1.6, 1.78).part).toBe('head');
     expect(shoot(1.6, 1.1).hitAgent).toBeNull();
     expect(shoot(1.0, 1.1).part).toBe('head');
+  });
+});
+
+describe('balas y coches', () => {
+  it('la chapa y los asientos no paran una bala; el motor y las ruedas, sí', () => {
+    expect(pierces(-1, { y: 0.8, z: -2 })).toBe(true);
+    expect(pierces(-1, { y: 0.8, z: 0 })).toBe(true);
+    expect(pierces(-1, { y: 0.7, z: 1.8 })).toBe(false);
+    expect(pierces(2, { y: 0.3, z: -1.3 })).toBe(false);
   });
 });
