@@ -59,6 +59,7 @@ import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { Doorman } from './game/doorman';
 import { OVER_M, roundBody } from './game/fallen';
+import { bikeHarm, carHarm, closing, HURT_MS, RECEIVED, THROWN_MS } from './game/impact';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
@@ -1692,14 +1693,11 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
 
 /** Daño del golpe: crece con el cuadrado de la velocidad. A 30 km/h apenas se nota; a 150 lo deja ardiendo. */
 const CRASH_HARM = 0.06;
-/** Desde estos metros por segundo se hace daño quien va dentro, y desde estos otros sale despedido. */
-const HURT_MS = 9;
-const THROWN_MS = 23;
 
 /** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde iba. */
 function jarDriver(speed: number, dx: number, dz: number): void {
   if (!vehicle.occupied || vehicle instanceof Bike || vehicle.kind === 'bus' || speed < HURT_MS) return;
-  const harm = (speed - HURT_MS) ** 1.5 * 1.1;
+  const harm = carHarm(speed);
   if (speed < THROWN_MS) {
     hurtPlayer(harm, dx, dz);
     return;
@@ -1738,24 +1736,30 @@ function landCar(car: Vehicle): void {
 function crashCar(car: Vehicle, mine: boolean): void {
   sound.play('crash', car, { gain: Math.min(1, car.crash / 8) });
   if (car.crash > 4) crowd.sense({ kind: 'crash', x: car.x, z: car.z, mine });
-  const force = Math.min(1, (car.crash - 1.5) / 8);
   const way = Math.sign(car.crashZ) || 1;
   const crumple = (one: Vehicle, x: number, z: number, to: number): void => {
-    one.hurt(CRASH_HARM * car.crash ** 2);
+    one.hurt(CRASH_HARM * blow ** 2);
     const broken = wearOf(one)?.dent(x, 0.58, z, to, force) ?? [];
     if (broken.length > 0) fx.shatter(one.root.localToWorld(shotEnd.set(x, 0.62, -to * 2)), hitNormal.set(0, 0.2, 0), 14);
   };
-  crumple(car, car.crashX, car.crashZ, -way);
-  if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
   car.root.updateWorldMatrix(true, false);
   const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * (car.bulk.nose + 0.3)));
   const other = fleet.find((c) => c !== car && c.collides(at.x, at.z, 0.35));
-  if (car instanceof Bike && car.crash > SPILL_MS) spill(car, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
+  // Contra otro coche cuenta la velocidad a la que se juntan; contra lo demás, lo que ha frenado.
+  const blow = other ? closing(car.jolt, way, car, other) : car.jolt;
+  const force = THREE.MathUtils.clamp((blow - 1.5) / 14, 0.05, 1);
+  const [dx, dz] = [Math.sin(car.heading) * way, Math.cos(car.heading) * way];
+  crumple(car, car.crashX, car.crashZ, -way);
+  if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
+  if (mine) jarDriver(blow, dx, dz);
+  // Al que le dan también lo nota quien va dentro.
+  else if (other === vehicle) jarDriver(blow * RECEIVED, dx, dz);
+  if (car instanceof Bike && car.crash > SPILL_MS) spill(car, dx, dz, blow);
   if (!other) return;
   other.root.updateWorldMatrix(true, false);
   const spot = other.root.worldToLocal(at);
   crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
-  if (other instanceof Bike && (other.fallen || car.crash > 2.6)) spill(other, Math.sin(car.heading) * way, Math.cos(car.heading) * way, car.crash);
+  if (other instanceof Bike && (other.fallen || car.crash > 2.6)) spill(other, dx, dz, blow);
   // La patrulla que lo embiste por detrás le descoloca el coche.
   if (!mine && other === vehicle && vehicle.occupied && patrols.manned(car) && Math.abs(vehicle.speed) > 3) {
     vehicle.speed *= 0.82;
@@ -1776,7 +1780,7 @@ function spill(bike: Bike, dx: number, dz: number, speed: number): void {
     return;
   }
   const mine = bike === vehicle && bike.occupied;
-  const harm = (speed - 2) * 7;
+  const harm = bikeHarm(speed, mine && player.helmeted);
   const side = dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading);
   bike.topple(Math.abs(side) > 0.3 ? (side > 0 ? 1 : -1) : Math.random() < 0.5 ? 1 : -1, dx * slide, dz * slide);
   sound.play('fall', bike, { gain: 0.6, delay: 0.3 });
@@ -5702,11 +5706,7 @@ function step(dt: number, now: number): void {
       brake: pressed('jump'),
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
-    if (vehicle.crash > 1.5) {
-      const [way, hit] = [vehicle.crashZ < 0 ? -1 : 1, vehicle.crash];
-      crashCar(vehicle, true);
-      jarDriver(hit, Math.sin(vehicle.heading) * way, Math.cos(vehicle.heading) * way);
-    }
+    if (vehicle.crash > 1.5) crashCar(vehicle, true);
     if (vehicle.landed > 0) landCar(vehicle);
     // Del golpe puede haber salido despedido de la moto.
     if (vehicle.occupied) {
