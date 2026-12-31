@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import * as THREE from 'three';
+import { bakeMetricUv } from './materials';
 import { roundedBox } from './roundedBox';
 
 it('la caja estirada coincide con la generada', () => {
@@ -12,4 +14,18 @@ it('la caja estirada coincide con la generada', () => {
       expect(Math.max(...Array.from(p, (v, i) => Math.abs(v - q[i]!)))).toBeLessThan(1e-5);
     }
   }
+});
+
+it('medir una caja no deja sin medir a las demás', () => {
+  const material = new THREE.MeshStandardMaterial();
+  material.userData.metric = true;
+  const width = (w: number): number => {
+    const mesh = new THREE.Mesh(roundedBox(w, 1, 1, 2, 0.02), material);
+    bakeMetricUv(mesh);
+    const uv = mesh.geometry.getAttribute('uv');
+    const u = Array.from({ length: uv.count }, (_, i) => uv.getX(i));
+    return Math.max(...u) - Math.min(...u);
+  };
+  expect(width(3)).toBeCloseTo(3, 1);
+  expect(width(5)).toBeCloseTo(5, 1);
 });
