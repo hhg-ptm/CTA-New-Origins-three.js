@@ -35,6 +35,12 @@ Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
 | Parones de hasta 500 ms al coger un coche nada más cargar | Los coches se compilan durante la carga y el resto, más deprisa | medido |
 | En la 860M la resolución no bajaba sola y se perdían FPS | `Pace` mira la media, con tope en los píxeles de la pantalla, a 60 y a 144 Hz | medido |
 
+## Texturas estiradas, 31 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Mostradores y muebles de casas y tiendas con la textura a rayas (121 de 3.937 piezas en 24 trozos) | `bakeMetricUv` da a cada pieza su propia marca: las copias de una caja la compartían y solo se medía la primera | comparado, en `docs/evidence/texturas-estiradas` |
+
 ## Policía y agacharse, 28 de diciembre
 
 | Fallo | Arreglo | Comprobado |
