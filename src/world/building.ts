@@ -181,6 +181,9 @@ function climbed(s: StairSpec, x: number, z: number): number {
   return THREE.MathUtils.clamp(t, 0, 1);
 }
 
+/** Lo que puede haberse hundido algo en el suelo sin dejar de descansar en él. */
+const REST_M = 0.45;
+
 const within = (r: AbRect, x: number, z: number, margin = 0): boolean => x > r.x0 - margin && x < r.x1 + margin && z > r.z0 - margin && z < r.z1 + margin;
 /** Alto del zócalo de los locales. */
 const DADO_TOP = 1.1;
@@ -438,6 +441,22 @@ export class Building {
     if (best !== null) return best;
     const level = Math.max(0, Math.round((y - this.baseY) / FLOOR_M));
     return this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
+  }
+
+  /** Suelo o peldaño en el que descansa lo que cae desde la cota `y`: el más alto que no le queda por encima. */
+  restAt(wx: number, wz: number, y: number): number {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    const level = Math.max(0, Math.floor((y + REST_M - this.baseY) / FLOOR_M));
+    const slab = this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
+    let hole: number | null = null;
+    for (const s of this.stairs) {
+      if ((s.level !== level && s.level !== level - 1) || !within(s, x, z)) continue;
+      const height = this.baseY + (s.level + (Math.min(STAIR_STEPS - 1, Math.floor(climbed(s, x, z) * STAIR_STEPS)) + 1) / STAIR_STEPS) * FLOOR_M;
+      if (s.level === level && height <= y + REST_M) return height;
+      // En el hueco de la escalera no hay forjado: lo que aguanta es el peldaño de abajo.
+      if (s.level === level - 1) hole = height;
+    }
+    return hole ?? slab;
   }
 
   /** ¿Hay una luna de ventana o escaparate en ese punto, a esa cota? Las balas la atraviesan. */

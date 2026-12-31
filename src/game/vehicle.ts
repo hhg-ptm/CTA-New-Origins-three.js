@@ -1190,5 +1190,6 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
     nearStairs: (x, z) => world.nearStairs?.(x, z) ?? false,
     wade: (x, z, radius) => all().some((car) => car.lying && car.collides(x, z, radius)),
     treadAt: (x, z, y) => world.treadAt?.(x, z, y) ?? world.groundAt(x, z),
+    ...(world.restAt ? { restAt: (x, z, y) => world.restAt!(x, z, y) } : {}),
   };
 }

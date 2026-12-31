@@ -139,6 +139,8 @@ interface NpcVisual {
   fall: number;
   /** Cuerpo suelto mientras cae y, al levantarse, la postura de la que parte. */
   rag?: Ragdoll | undefined;
+  /** Dónde estaban los coches y cuerpos en los que se apoya. */
+  props?: number;
   /** Golpe por el que ya se ha buscado sitio en el suelo. */
   settled?: number | undefined;
   lying?: Lying | undefined;
@@ -461,9 +463,14 @@ export class NpcView {
     const { rag } = visual;
     if (rag && !rising) {
       if (!rag.resting) this.loose += 1;
+      // Ya quieto y apoyado solo en el suelo no hay nada que mirar.
+      if (rag.resting && !rag.propped && !agent.fling) return;
       const [hulks, others] = this.nearby(visual, agent);
+      const props = hulks.reduce((n, h) => n + h.x + h.z, others.length);
+      if (rag.resting && Math.abs(props - (visual.props ?? props)) > 0.05) rag.wake();
+      visual.props = props;
       from(agent.y, () => rag.update(dt, agent.x, agent.z, agent.fling !== undefined, {
-        ground: (x, z) => (this.ground?.groundAt(x, z) ?? 0) + agent.floor * FLOOR_M,
+        ground: (x, z, y) => this.ground?.restAt(x, z, y) ?? agent.floor * FLOOR_M,
         // Lejos de toda pared no hace falta mirarlas punto a punto.
         ...(this.ground?.walls(agent.x, agent.z, 1.9, agent.floor) ? { blocked: (x: number, z: number, y: number, thick: number) => this.ground!.collide(x, z, thick, agent.floor, y) || this.ground!.doorBlocks(x, z, thick, agent.floor) } : {}),
         ...(hulks.length + others.length > 0 ? { shove: (p: THREE.Vector3, thick: number) => {
@@ -859,7 +866,7 @@ export class NpcView {
     if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
-  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'stepsAt' | 'groundAt' | 'collide' | 'walls' | 'doorBlocks'>) {
+  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'restAt' | 'stepsAt' | 'groundAt' | 'collide' | 'walls' | 'doorBlocks'>) {
     this.mats = mats;
     this.root.name = 'npcs';
   }

@@ -12,7 +12,8 @@ export type BodyPart = 'head' | 'torso' | 'legs';
 
 /** Suelo y paredes con los que tropieza. */
 export interface Footing3 {
-  ground(x: number, z: number): number;
+  /** Cota de lo que aguanta en ese punto a algo que está a la altura `y`. */
+  ground(x: number, z: number, y: number): number;
   blocked?(x: number, z: number, y: number, thick: number): boolean;
   /** Saca un punto de grosor `thick` de un coche o de otro cuerpo; true si lo ha movido. */
   shove?(p: THREE.Vector3, thick: number): boolean;
@@ -165,6 +166,14 @@ export class Ragdoll {
     return this.asleep;
   }
 
+  /** Se apoya en un coche o en otro cuerpo: si se van, tiene que volver a caer. */
+  propped = false;
+
+  wake(): void {
+    this.asleep = false;
+    this.still = this.age = 0;
+  }
+
   /** Golpe en una parte del cuerpo, en metros por segundo. */
   push(part: BodyPart, x: number, y: number, z: number): void {
     const hit = part === 'head' ? [HEAD] : part === 'torso' ? [ARM_L, ARM_R] : [KNEE_L, KNEE_R, FOOT_L, FOOT_R];
@@ -180,8 +189,9 @@ export class Ragdoll {
     this.left = Math.min(this.left + dt, STEP * 6);
     const { points, before, floor } = this;
     // El suelo se consulta una vez por fotograma: en un paso no se mueve casi nada.
-    points.forEach((p, i) => { floor[i] = world.ground(p.x, p.z) + THICK[i]! * this.scale; });
+    points.forEach((p, i) => { floor[i] = world.ground(p.x, p.z, p.y) + THICK[i]! * this.scale; });
     let fastest = 0;
+    if (this.left >= STEP) this.propped = false;
     while (this.left >= STEP) {
       this.left -= STEP;
       for (let i = 0; i < points.length; i += 1) {
@@ -206,6 +216,7 @@ export class Ragdoll {
         const p = points[i]!;
         A.copy(p);
         if (!world.shove(p, THICK[i]! * this.scale)) continue;
+        this.propped = true;
         // Apoyado o apartado, no sale despedido: casi todo el empujón se queda en el sitio.
         before[i]!.addScaledVector(A.subVectors(p, A), 0.9);
         before[i]!.lerp(p, 0.12);
@@ -250,10 +261,14 @@ export class Ragdoll {
       else if (free(last.x, last.z)) {
         p.x = b.x = last.x;
         p.z = b.z = last.z;
-      } else {
+      } else if (blocked(last.x, last.z, p.y, 0.01)) {
         // Ha caído encima de un murete: ahí se apoya.
         p.copy(last);
         b.copy(last);
+      } else {
+        // Solo lo roza de lado: sigue bajando pegado a él, sin quedarse colgado del canto.
+        p.x = b.x = last.x;
+        p.z = b.z = last.z;
       }
     }
     last.copy(p);

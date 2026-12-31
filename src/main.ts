@@ -58,6 +58,7 @@ import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { Doorman } from './game/doorman';
+import { OVER_M, roundBody } from './game/fallen';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
@@ -5848,6 +5849,12 @@ function step(dt: number, now: number): void {
   if (onFoot && able && !ride && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
+    if (player.jumpHeightNow < OVER_M) for (const a of npcs.agents) {
+      // Los cuerpos estorban: se rodean o se saltan.
+      if (!a.active || (a.alive && a.down <= 0) || a.fling || a.seat || a.litter || a.floor !== player.floor || Math.abs(a.x - body.x) > 2 || Math.abs(a.z - body.z) > 2 || Math.abs(a.y - player.position.y) > 1.2) continue;
+      const lie = npcView.lie(a.id);
+      if (lie) roundBody(body, lie, dt, (x, z) => !strollWorld.collide(x, z, 0.24, body.floor) && Math.abs(strollWorld.groundAt(x, z) - strollWorld.groundAt(body.x, body.z)) < 0.4);
+    }
     player.position.x = body.x;
     player.position.z = body.z;
     player.root.position.x = body.x;
