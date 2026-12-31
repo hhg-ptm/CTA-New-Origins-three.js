@@ -923,6 +923,11 @@ export class World implements CollisionWorld {
 
   // ----------------------------------------------------------------- cutaway
 
+  /** Reparte las copas de los árboles sin dibujar, para compilarlas con lo demás. */
+  leaf(): void {
+    this.canopy.update();
+  }
+
   /** Antes de dibujar: aparta los edificios grandes y la ciudad lejana que no entran en cámara. */
   cull(camera: THREE.Camera, x: number, z: number): void {
     this.drawn = true;

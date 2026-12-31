@@ -29,7 +29,7 @@ import { installGrade } from './render/grade';
 import { CloudMap, createSky } from './render/sky';
 import { lightSigns } from './render/signs';
 import { ClubShow, onDanceFloor } from './render/clubShow';
-import { shadowStandIns, standIn } from './render/rehearsal';
+import { compileShadow, shadowDoubles, shadowStandIns, standIn } from './render/rehearsal';
 import { shineIndoors } from './render/windows';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
@@ -3124,24 +3124,10 @@ function rehearsalCar(): THREE.Object3D | null {
   }
   return car.root;
 }
-/** Como el mapa de sombras a la hora de elegir sombreador; no se pinta en él. */
-const shadowTarget = new THREE.WebGLRenderTarget(1, 1);
 async function rehearse(piece: THREE.Object3D, shadow = false): Promise<void> {
   // Compila la gráfica por su cuenta: esperar más solo deja materiales sin ensayar cuando ya hacen falta.
   await idle(100);
-  const { fog } = scene;
-  // En el mapa de sombras no hay niebla ni color. Aquí solo se elige el sombreador: todo vuelve a su sitio antes de dibujar nada.
-  const target = renderer.getRenderTarget();
-  if (shadow) {
-    scene.fog = null;
-    renderer.setRenderTarget(shadowTarget);
-  }
-  const compiled = renderer.compileAsync(piece, iso.camera, scene);
-  if (shadow) {
-    scene.fog = fog;
-    renderer.setRenderTarget(target);
-  }
-  await compiled;
+  await (shadow ? compileShadow(renderer, piece, iso.camera, scene) : renderer.compileAsync(piece, iso.camera, scene));
 }
 /** Las motos se pintan de otra manera que los coches. */
 async function warmBike(kind: CarKind): Promise<void> {
@@ -6533,7 +6519,8 @@ async function start(): Promise<void> {
   frameStart = performance.now();
   step(1 / 60, performance.now());
   // Los sombreadores se compilan aparte; si la gráfica se eterniza, se sigue sin esperarla.
-  const ready = [renderer.compileAsync(scene, activeCamera())];
+  world.leaf();
+  const ready = [renderer.compileAsync(scene, activeCamera()), finish.compile(), ...shadowDoubles(scene).map((double) => compileShadow(renderer, double, activeCamera(), scene))];
   const car = rehearsalCar();
   if (car) ready.push(renderer.compileAsync(car, activeCamera(), scene));
   const lit = Promise.race([Promise.all(ready), new Promise((resolve) => { setTimeout(resolve, 12000); })]);

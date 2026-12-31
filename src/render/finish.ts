@@ -164,6 +164,18 @@ export class Finish {
     this.stage.add(this.quad);
   }
 
+  /** Compila los pasos sin pintar nada; sin esto se esperaban, de uno en uno, en el primer fotograma. */
+  compile(): Promise<unknown> {
+    const { renderer, passes, stage, flat } = this;
+    const before = renderer.getRenderTarget();
+    const done = Object.values(passes).map((material) => {
+      renderer.setRenderTarget(material === passes.join ? null : this.shade);
+      return renderer.compileAsync(new THREE.Mesh(this.quad.geometry, material), flat, stage);
+    });
+    renderer.setRenderTarget(before);
+    return Promise.all(done);
+  }
+
   /** Alto de la imagen que se dibuja, en píxeles. */
   get height(): number {
     return this.frame.height;
