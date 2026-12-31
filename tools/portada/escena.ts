@@ -1,55 +1,51 @@
 /**
  * Foto de la pantalla de carga: alguien sentado en las letras del mirador de la
- * Montaña mirando Cáceres al atardecer. Usa los materiales, la niebla, el cielo y
- * las personas del juego. Se abre con el servidor de desarrollo en
- * `tools/portada/index.html` (antes, `node tools/portada/datos.mjs`).
+ * Montaña mirando Cáceres al atardecer. La ciudad es la del juego, con sus fachadas,
+ * tejados y árboles, vista desde el sitio de verdad. Se rehace con
+ * `node tools/portada/foto.mjs`.
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
-import { mulberry32 } from '../../src/core/rng';
 import { installGrade } from '../../src/render/grade';
 import { bakeMetricUv, Materials } from '../../src/render/materials';
 import { installMist, mistUniforms } from '../../src/render/mist';
 import { dressFigure, PLAYER_OUTFIT } from '../../src/render/outfit';
 import { roundedBox } from '../../src/render/roundedBox';
 import { CloudMap, createSky } from '../../src/render/sky';
-import { distantTrees, scatterGrass } from '../../src/world/vegetation';
-
-interface Data {
-  grid: { cols: number; rows: number; e0: number; n0: number; de: number; dn: number };
-  heights: number[];
-  eye: number;
-  buildings: { p: [number, number][]; y: number; h: number; s: number; id: number; old?: 1; church?: 1; tower?: 1; name?: string }[];
-}
+import { painted } from '../../src/render/paintAhead';
+import { Distance } from '../../src/world/distance';
+import { buildHorizon } from '../../src/world/horizon';
+import { scatterGrass } from '../../src/world/vegetation';
+import { World } from '../../src/world/world';
+import { CACERES } from '../../src/world/zones/caceres';
 
 const RAD = Math.PI / 180;
-/** Rumbo al que mira la cámara y rumbo del sol, en grados desde el norte. */
-const VIEW = 295;
-const SUN = 302;
-const SUN_UP = 3.6;
-/** La luz entra algo más alta que el disco, para que las sombras no lo cubran todo. */
-const LIGHT_UP = 11;
-/** Como un teleobjetivo: la ciudad se acerca un poco para que llene la vista. */
-const NEARER = 0.42;
+/** Rumbo al que mira la cámara y rumbo del sol, en grados desde el norte: en invierno se pone a la izquierda y da de lado a las fachadas. */
+const VIEW = 305;
+const SUN = 246;
+const SUN_UP = 13;
+/** Desde dónde se ve la ciudad: el pretil de poniente de la explanada. */
+const EYE = new THREE.Vector3(2259, 146, 787);
+/** Como un teleobjetivo: ángulo de alto con el que se ve la ciudad. El primer plano va con el suyo. */
+const TELE = 9;
+/** Centro del casco y trozos a cada lado que se montan con sus fachadas de verdad. */
+const TOWN = { x: 760, z: -190, reach: 21 };
 const OUT = { w: 1920, h: 1080 };
 
-const data = await (await fetch('/CTA-New-Origins-three.js/tools/cache/mirador.json')).json() as Data;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(OUT.w * 2, OUT.h * 2, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 installGrade(renderer);
 renderer.toneMappingExposure = 1.25;
+renderer.autoClear = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.append(renderer.domElement);
 installMist();
-// En el juego el aire se cierra a 860 m, donde acaba lo que se dibuja; aquí la ciudad está a kilómetros.
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(' * (1.0 - smoothstep(620.0, 860.0, mistFar))', '');
-
 const scene = new THREE.Scene();
-const HORIZON = new THREE.Color(0xe99a68);
-const ZENITH = new THREE.Color(0x35509c);
+const HORIZON = new THREE.Color(0xf0b488);
+const ZENITH = new THREE.Color(0x3f66b8);
 scene.fog = new THREE.Fog(HORIZON, 25, 75);
 const toSun = new THREE.Vector3(Math.sin((SUN - VIEW) * RAD) * Math.cos(SUN_UP * RAD), Math.sin(SUN_UP * RAD), -Math.cos((SUN - VIEW) * RAD) * Math.cos(SUN_UP * RAD));
 const clouds = new CloudMap();
@@ -67,227 +63,88 @@ scene.add(sky);
 mistUniforms.uMistFocus.value.set(0, 0, 0, 40);
 mistUniforms.uMistAir.value.set(0.00026, 0, 0);
 mistUniforms.uMistSunDir.value.copy(toSun);
-mistUniforms.uMistSunColor.value.set(0.92, 0.61, 0.38);
+mistUniforms.uMistSunColor.value.set(1, 0.8, 0.6);
 
 scene.add(new THREE.HemisphereLight(0x9aa6e6, 0x5b4038, 1.5));
 const sun = new THREE.DirectionalLight(0xff9a4e, 4.6);
-sun.position.set(toSun.x, Math.tan(LIGHT_UP * RAD), toSun.z).setLength(60);
+sun.position.set(toSun.x, Math.tan(SUN_UP * RAD), toSun.z).setLength(60);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.02;
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 9, bottom: -9, near: 1, far: 120 });
-scene.add(sun, sun.target);
+const fill = new THREE.DirectionalLight(0xffdcc8, 1.1);
+fill.position.set(-3, 5, 9);
+scene.add(sun, sun.target, fill);
 
-const mats = new Materials();
-
-// ------------------------------------------------------------------- relieve
-
-const turn = VIEW * RAD;
-/** Del este y el norte a la escena: la cámara mira hacia −Z. */
-const place = (e: number, n: number): [number, number] => [(e * Math.cos(turn) - n * Math.sin(turn)) * NEARER, -(e * Math.sin(turn) + n * Math.cos(turn)) * NEARER];
-const LIFT = 1.25;
-const level = (h: number): number => (h - data.eye) * LIFT * NEARER;
-const { cols, rows, e0, n0, de, dn } = data.grid;
-const noise = (() => {
-  const rnd = mulberry32(3);
-  const g = Array.from({ length: 4096 }, () => rnd());
-  const at = (i: number, j: number): number => g[(((i % 64) + 64) % 64) * 64 + (((j % 64) + 64) % 64)]!;
-  return (x: number, z: number): number => {
-    const i = Math.floor(x);
-    const j = Math.floor(z);
-    const u = (x - i) ** 2 * (3 - 2 * (x - i));
-    const v = (z - j) ** 2 * (3 - 2 * (z - j));
-    return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v;
-  };
-})();
-const PLATFORM = 13;
-function heightAt(e: number, n: number): number {
-  const i = THREE.MathUtils.clamp((e - e0) / de, 0, cols - 1.001);
-  const j = THREE.MathUtils.clamp(rows - 1 - (n - n0) / dn, 0, rows - 1.001);
-  const [a, b] = [Math.floor(i), Math.floor(j)];
-  const [u, v] = [i - a, j - b];
-  const h = (x: number, y: number): number => data.heights[y * cols + x]!;
-  return (h(a, b) * (1 - u) + h(a + 1, b) * u) * (1 - v) + (h(a, b + 1) * (1 - u) + h(a + 1, b + 1) * u) * v;
-}
-/** Lo mismo desde un punto de la escena. Bajo la explanada, hundido. */
-function groundAt(x: number, z: number): number {
-  const across = x / NEARER;
-  const ahead = -z / NEARER;
-  const e = across * Math.cos(turn) + ahead * Math.sin(turn);
-  const n = -across * Math.sin(turn) + ahead * Math.cos(turn);
-  const r = Math.hypot(x, z);
-  const far = THREE.MathUtils.smoothstep(r, 3000, 9000);
-  const hills = far * (30 + 70 * noise(x / 1900 + 5, z / 1500) + 18 * noise(x / 500, z / 500));
-  const y = level(heightAt(e, n)) + hills;
-  // Junto a la explanada el relieve, de 25 m, se la comería.
-  return r > 160 ? y : Math.min(y, -1.6 - Math.max(0, r - PLATFORM) * 0.12);
-}
-{
-  // Malla polar: fina cerca y larga hasta perderse.
-  const spokes = 720;
-  const rings = 420;
-  const position: number[] = [];
-  const color: number[] = [];
-  const index: number[] = [];
-  const tone = new THREE.Color();
-  const DRY = new THREE.Color(0x8f7c4c);
-  const GREEN = new THREE.Color(0x49592f);
-  const OAKS = new THREE.Color(0x2c3a22);
-  const EARTH = new THREE.Color(0x8a6444);
-  for (let j = 0; j <= rings; j += 1) {
-    const r = 3 + 16000 * (j / rings) ** 3;
-    for (let i = 0; i <= spokes; i += 1) {
-      const a = -Math.PI / 2 + ((i / spokes) - 0.5) * 2.6;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      position.push(x, groundAt(x, z), z);
-      const fields = noise(x / 90, z / 90) * 0.6 + noise(x / 27, z / 27) * 0.4;
-      tone.copy(DRY).lerp(GREEN, THREE.MathUtils.smoothstep(fields, 0.35, 0.65)).lerp(EARTH, noise(x / 210 + 9, z / 160) * 0.5).multiplyScalar(0.75 + noise(x / 6, z / 6) * 0.4);
-      // Las encinas de la dehesa, de lejos, son manchas.
-      const grove = noise(x / 330 + 3, z / 260) * 0.6 + noise(x / 60, z / 45) * 0.4;
-      tone.lerp(OAKS, THREE.MathUtils.smoothstep(r, 300, 1500) * THREE.MathUtils.smoothstep(grove, 0.4, 0.6) * 0.8);
-      color.push(tone.r, tone.g, tone.b);
-      if (i < spokes && j < rings) {
-        const k = j * (spokes + 1) + i;
-        index.push(k, k + 1, k + spokes + 1, k + 1, k + spokes + 2, k + spokes + 1);
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-  geometry.setIndex(index);
-  geometry.computeVertexNormals();
-  scene.add(new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide, envMapIntensity: 0.6 })));
-}
+const mats = new Materials(await painted);
 
 // -------------------------------------------------------------------- ciudad
 
-/** Fachada de 3 × 3 m con una ventana; `lit`, encendida. */
-function facade(lit: boolean): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  g.fillStyle = lit ? '#000' : '#fff';
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = lit ? '#ffb45a' : '#6b6a70';
-  g.fillRect(20, 18, 24, 32);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 16;
-  return t;
-}
-const covered = new Set<string>();
-const lamps: number[] = [];
+/** La ciudad va en su propia escena, con las medidas y el norte del juego. */
+const city = new THREE.Scene();
+city.fog = new THREE.Fog(HORIZON, 25, 75);
+city.environment = scene.environment;
+city.environmentIntensity = 0.5;
+const bearing = (degrees: number, up: number): THREE.Vector3 => new THREE.Vector3(Math.sin(degrees * RAD) * Math.cos(up * RAD), Math.sin(up * RAD), -Math.cos(degrees * RAD) * Math.cos(up * RAD));
+const cityHemi = new THREE.HemisphereLight(0xa9b2e6, 0x6b4a3c, 1.5);
+const citySun = new THREE.DirectionalLight(0xffa860, 5);
+const world = new World(mats, CACERES);
+world.view = TOWN.reach;
+world.updateChunks(TOWN.x, TOWN.z);
+const ground = (x: number, z: number): number => world.terrain.baseHeightAt(x, z);
+const distance = new Distance(CACERES.trees, [], ground, new THREE.Texture());
+city.add(world.root, distance.root, buildHorizon(mats, world.terrain, CACERES.bounds, true), cityHemi, citySun, citySun.target);
 {
-  const WALLS = [0xf1e9da, 0xece0c8, 0xe9d6b4, 0xf4efe6, 0xd9b98c, 0xe2cdb0, 0xcf9f7a, 0xf0e6d2];
-  const STONE = [0xc2a57c, 0xb79a72, 0xcbb08a, 0xe9dcc2];
-  const ROOFS = [0xa85a3c, 0xb5663f, 0x9a5038, 0xc07a50];
-  const FLAT = [0xb8a99a, 0xa8705a, 0xc4b6a4, 0x9d8f84];
-  const walls = { p: [] as number[], c: [] as number[], u: [] as number[] };
-  const roofs = { p: [] as number[], c: [] as number[] };
-  const tone = new THREE.Color();
-  const box = (poly: readonly (readonly [number, number])[], y0: number, y1: number, wall: number, roof: number, rise: number, tint = 1): void => {
-    const flip = poly.reduce((s, p, i) => { const q = poly[(i + 1) % poly.length]!; return s + p[0] * q[1] - q[0] * p[1]; }, 0) > 0;
-    const ring = flip ? [...poly].reverse() : poly;
-    tone.setHex(wall).multiplyScalar(tint);
-    ring.forEach((a, i) => {
-      const b = ring[(i + 1) % ring.length]!;
-      const len = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / NEARER / 3));
-      const tall = Math.max(1, Math.round((y1 - y0) / NEARER / LIFT / 3));
-      for (const [q, y, u, v] of [[a, y0, 0, 0], [b, y0, len, 0], [b, y1, len, tall], [a, y0, 0, 0], [b, y1, len, tall], [a, y1, 0, tall]] as const) {
-        walls.p.push(q[0], y, q[1]);
-        walls.c.push(tone.r, tone.g, tone.b);
-        walls.u.push(u, v);
-      }
-    });
-    tone.setHex(roof).multiplyScalar(tint);
-    const put = (...pts: (readonly [number, number, number])[]): void => { for (const p of pts) { roofs.p.push(...p); roofs.c.push(tone.r, tone.g, tone.b); } };
-    if (rise > 0) {
-      const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
-      const cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
-      ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length]!; put([a[0], y1, a[1]], [b[0], y1, b[1]], [cx, y1 + rise, cz]); });
-    } else {
-      const flat = ring.map((p) => new THREE.Vector2(p[0], p[1]));
-      for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(flat, []) as [number, number, number][]) put([ring[i]![0], y1, ring[i]![1]], [ring[k]![0], y1, ring[k]![1]], [ring[j]![0], y1, ring[j]![1]]);
-    }
-  };
-  const unit = NEARER * LIFT;
-  for (const b of data.buildings) {
-    const poly = b.p.map(([e, n]) => place(e, n));
-    const base = level(b.y);
-    const top = base + b.h * unit;
-    const luck = b.id / 9973;
-    const pick = <T>(list: readonly T[]): T => list[Math.floor(luck * 97) % list.length]!;
-    const stone = b.old && (luck < 0.55 || b.church || b.tower);
-    const wall = stone || b.church ? pick(STONE) : pick(WALLS);
-    const tiled = !b.tower && (b.old || b.church || b.s < 260);
-    const side = Math.sqrt(b.s) * NEARER;
-    box(poly, base - 6, top, wall, tiled ? pick(ROOFS) : b.tower ? pick(STONE) : b.s > 1500 ? 0x8d7f78 : pick(FLAT), tiled ? side * 0.16 : 0, 0.9 + luck * 0.16);
-    const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
-    const cz = poly.reduce((s, p) => s + p[1], 0) / poly.length;
-    covered.add(`${Math.round(cx / 14)},${Math.round(cz / 14)}`);
-    if (luck < 0.5) lamps.push(cx + side * 0.7, base + 5 * unit, cz + side * 0.7);
-    // Campanarios: es lo que asoma del casco antiguo.
-    const belfry = (x: number, z: number, h: number, w: number, c: number): void => {
-      const s = (w / 2) * NEARER;
-      const sq = [[x - s, z - s], [x + s, z - s], [x + s, z + s], [x - s, z + s]] as const;
-      box(sq, base - 4, base + h * unit, c, 0xa85a3c, w * 0.45 * unit);
-    };
-    if (b.church && b.s > 220) {
-      const [x, z] = poly[0]!;
-      if (/Javier/.test(b.name ?? '')) for (const s of [-1, 1]) belfry(cx + s * 9 * NEARER, cz + 8 * NEARER, 33, 7.5, 0xf6f1e6);
-      else belfry(x + (cx - x) * 0.25, z + (cz - z) * 0.25, b.old ? 27 : 19, 7.5, b.old ? 0xc2a57c : 0xe9dcc2);
-    }
+  /** Montado de una vez y sin prisa: aquí no hay fotogramas que cuidar. */
+  const all = (2 * TOWN.reach + 1) ** 2;
+  let calm = 0;
+  let before = -1;
+  while (calm < 12) {
+    world.prefetch(TOWN.x, TOWN.z, 400);
+    world.updateChunks(TOWN.x, TOWN.z);
+    let made = 0;
+    for (let i = -TOWN.reach; i <= TOWN.reach; i += 1) for (let j = -TOWN.reach; j <= TOWN.reach; j += 1) if (world.detailed(TOWN.x + i * 32, TOWN.z + j * 32)) made += 1;
+    calm = made === before ? calm + 1 : 0;
+    before = made;
+    document.title = `Montando ${made} de ${all}`;
+    await new Promise((done) => setTimeout(done));
   }
-  const mesh = (m: { p: number[]; c: number[]; u?: number[] }, material: THREE.Material): void => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(m.p, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(m.c, 3));
-    if (m.u) g.setAttribute('uv', new THREE.Float32BufferAttribute(m.u, 2));
-    g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, material));
-  };
-  mesh(walls, new THREE.MeshStandardMaterial({ vertexColors: true, map: facade(false), roughness: 0.95, side: THREE.DoubleSide }));
-  mesh(roofs, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
+  distance.grow(Infinity);
+  // Con el teleobjetivo se verían las ocho caras de los árboles del fondo: copas redondas y abolladas.
+  const crown = new THREE.IcosahedronGeometry(1, 2);
+  const at = crown.getAttribute('position');
+  for (let i = 0; i < at.count; i += 1) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const k = 0.9 + Math.sin(x * 7 + y * 5) * 0.12 + Math.cos(z * 8 - y * 3) * 0.1;
+    at.setXYZ(i, x * k, y * k, z * k);
+  }
+  crown.computeVertexNormals();
+  distance.root.traverse((node) => { if (node instanceof THREE.InstancedMesh && node.geometry instanceof THREE.OctahedronGeometry) node.geometry = crown; });
+  distance.update(TOWN.x, TOWN.z, true, (x, z) => world.detailed(x, z));
 }
-{
-  // Las primeras luces de la tarde.
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(lamps, 3));
-  const c = document.createElement('canvas');
-  c.width = c.height = 32;
-  const p = c.getContext('2d')!;
-  const glow = p.createRadialGradient(16, 16, 0, 16, 16, 16);
-  glow.addColorStop(0, 'rgba(255,240,200,1)');
-  glow.addColorStop(0.25, 'rgba(255,190,100,0.8)');
-  glow.addColorStop(1, 'rgba(255,150,60,0)');
-  p.fillStyle = glow;
-  p.fillRect(0, 0, 32, 32);
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(c), size: 11, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false })));
-}
-
-// ---------------------------------------------------------------- vegetación
-
-scene.add(distantTrees(mats, 26000, (rnd) => {
-  const a = -Math.PI / 2 + (rnd() - 0.5) * 2;
-  const r = 60 + 2300 * rnd() ** 1.5;
-  const x = Math.cos(a) * r;
-  const z = Math.sin(a) * r;
-  if (covered.has(`${Math.round(x / 14)},${Math.round(z / 14)}`)) return null;
-  // Ninguno tapa la ciudad.
-  if (r < 380 && groundAt(x, z) + 5.5 > 2.9 - r * 0.15) return null;
-  if (noise(x / 70, z / 70) < 0.42) return null;
-  return { x, y: groundAt(x, z) - 0.2, z };
-}));
+citySun.castShadow = true;
+citySun.shadow.mapSize.set(8192, 8192);
+citySun.shadow.bias = -0.0006;
+citySun.shadow.normalBias = 0.35;
+Object.assign(citySun.shadow.camera, { left: -760, right: 760, top: 420, bottom: -420, near: 10, far: 3000 });
+citySun.target.position.set(TOWN.x + 120, ground(TOWN.x, TOWN.z), TOWN.z + 60);
+const sunFrom = (degrees: number, up: number): void => { citySun.position.copy(citySun.target.position).addScaledVector(bearing(degrees, up), 1500); };
+sunFrom(226, 21);
+/** El cielo de levante, a la espalda de quien mira: sin él las fachadas de este lado quedan en sombra. */
+const cityFill = new THREE.DirectionalLight(0xffd9c4, 1.5);
+cityFill.position.copy(citySun.target.position).addScaledVector(bearing(VIEW + 170, 35), 1000);
+cityFill.target = citySun.target;
+city.add(cityFill);
+world.root.traverse((node) => { if (node instanceof THREE.Mesh && node.name !== 'terrain') node.castShadow = node.receiveShadow = true; });
 
 // ----------------------------------------------------------------- explanada
 
 const near = new THREE.Group();
 const block = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material, soft = 0.03): void => {
   const m = new THREE.Mesh(roundedBox(w, h, d, 2, soft), material);
+  // Las copias comparten las notas de la plantilla, y la ciudad ya la ha marcado como medida.
+  m.geometry.userData = {};
   m.position.set(x, y, z);
   m.castShadow = m.receiveShadow = true;
   near.add(m);
@@ -303,7 +160,7 @@ block(40, 2.4, 0.46, 0, -0.88, EDGE, mats.surface('rubble'));
 for (let x = -19.4; x < 20; x += 1.24) block(1.22, 0.1, 0.58, x, 0.37, EDGE, mats.surface('granite'), 0.015);
 bakeMetricUv(near);
 scene.add(near);
-scatterGrass(scene, mats, { x0: -14, z0: EDGE - 7, x1: 14, z1: EDGE - 0.4 }, 7, 7, () => -0.55, () => 0.7, 0xe8c98a, 1.5);
+scatterGrass(scene, mats, { x0: -14, z0: EDGE - 7, x1: 14, z1: EDGE - 0.4 }, 7, 7, () => -0.55, () => 0.7, 0xe8c98a, 0.85);
 
 // -------------------------------------------------------------------- letras
 
@@ -392,15 +249,53 @@ person.position.set(letterX(5) + 0.25, SIDE + 0.05 - SEAT, 0.12);
 person.traverse((node) => { node.frustumCulled = false; });
 scene.add(person);
 
-// -------------------------------------------------------------------- cámara
+// ------------------------------------------------------------------- cámaras
 
 const camera = new THREE.PerspectiveCamera(33, OUT.w / OUT.h, 0.1, 30000);
 camera.position.set(0.1, 2.75, 7.9);
-camera.lookAt(0.1, 1.62, 0);
+camera.lookAt(0.1, 1.86, 0);
+const tele = new THREE.PerspectiveCamera(TELE, OUT.w / OUT.h, 5, 3700);
+const skyCamera = camera.clone();
+/** Encuadre de la ciudad; `horizon`, a qué altura de la foto cae el horizonte, de −1 a 1, y `sky`, dónde empieza el cielo. */
+const frame = { view: VIEW, tele: TELE, horizon: 0.87, sky: 0.33 };
+/** Recta y descentrada, para que las fachadas no se tumben. */
+function aimCity(): void {
+  tele.position.copy(EYE);
+  tele.lookAt(EYE.clone().add(bearing(frame.view, 0)));
+  tele.fov = frame.tele;
+  tele.updateProjectionMatrix();
+  tele.projectionMatrix.elements[9] = -frame.horizon;
+  tele.projectionMatrixInverse.copy(tele.projectionMatrix).invert();
+}
+/** Densidad de la calima sobre la ciudad y cerca. */
+const air = { far: 0.00015, near: 0.00026 };
 
 /** Dibuja y entrega la foto reducida a la mitad, con el mismo filtro de color que el juego. */
 function shoot(): HTMLCanvasElement {
+  aimCity();
+  renderer.clear();
+  // De atrás adelante: el cielo, la ciudad y el mirador.
+  const near = scene.children.filter((o) => o !== sky && !(o instanceof THREE.Light) && o.visible);
+  for (const o of near) o.visible = false;
+  skyCamera.rotation.set(0, 0, 0);
+  skyCamera.updateProjectionMatrix();
+  skyCamera.projectionMatrix.elements[9] = -frame.sky;
+  skyCamera.projectionMatrixInverse.copy(skyCamera.projectionMatrix).invert();
+  renderer.render(scene, skyCamera);
+  for (const o of near) o.visible = true;
+  renderer.clearDepth();
+  mistUniforms.uMistFocus.value.set(TOWN.x, ground(TOWN.x, TOWN.z), TOWN.z, 500);
+  mistUniforms.uMistAir.value.x = air.far;
+  mistUniforms.uMistSunDir.value.copy(bearing(SUN, SUN_UP));
+  world.cull(tele, TOWN.x, TOWN.z);
+  renderer.render(city, tele);
+  renderer.clearDepth();
+  mistUniforms.uMistFocus.value.set(0, 0, 0, 40);
+  mistUniforms.uMistAir.value.x = air.near;
+  mistUniforms.uMistSunDir.value.copy(toSun);
+  sky.visible = false;
   renderer.render(scene, camera);
+  sky.visible = true;
   const c = document.createElement('canvas');
   c.width = OUT.w;
   c.height = OUT.h;
@@ -413,9 +308,6 @@ function shoot(): HTMLCanvasElement {
 shoot();
 // Las texturas se pintan en un hilo aparte: se repite cuando ya están.
 setTimeout(shoot, 2500);
-Object.assign(window, { portada: { THREE, scene, camera, renderer, person, sun, shoot, clouds, mist: mistUniforms, sky: skyLook, HORIZON, ZENITH, blue,
-  async save(quality = 0.82): Promise<string> {
-    const blob = await new Promise<Blob>((done) => { shoot().toBlob((b) => done(b!), 'image/webp', quality); });
-    return `${blob.size} ${await (await fetch('http://127.0.0.1:5198/', { method: 'POST', body: new Blob([blob]) })).text()}`;
-  } } });
+Object.assign(window, { portada: { THREE, city, tele, world, citySun, cityHemi, EYE, air, frame, bearing, cityFill, fill, skyCamera, sunFrom, TOWN, distance, scene, camera, renderer, person, sun, shoot, clouds, mist: mistUniforms, sky: skyLook, HORIZON, ZENITH, blue,
+} });
 document.title = 'Portada lista';
