@@ -187,6 +187,9 @@ kbd {
 .shop-note.good { color: #b4d68e; }
 .shop-buy { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 11px 20px; font: 700 20px/1.25 var(--display); text-align: left; color: #17161a; background: var(--lamp); border: 0; }
 .shop-buy:hover { background: #f4bc5c; }
+.shop-buy.also { color: var(--ink, #f3ecdd); background: #3a373c; }
+.shop-buy.also:hover { background: #4a464c; }
+.shop-buy[hidden] { display: none; }
 .shop-buy:disabled { color: var(--dim); background: #2a282c; cursor: default; }
 .shop-keys { flex: none; display: flex; align-items: center; gap: 5px; padding: 9px 20px; font-size: 14px; color: var(--dim); background: #000; }
 .shop-keys kbd { min-width: 22px; padding: 0 5px 1px; font-size: 12px; }

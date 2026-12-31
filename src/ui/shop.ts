@@ -25,6 +25,8 @@ export interface Offer {
   tag?: string;
   /** Muestra de color junto al nombre: uno, o dos si es perlado. */
   swatch?: readonly number[];
+  /** Otra cosa que se puede hacer con él, además de comprarlo. */
+  also?: { verb: string; run(): string };
   /** Se prueba al elegirlo, sin comprar. */
   preview?(): void;
   /** Hace la operación y cuenta cómo ha ido. */
@@ -96,8 +98,9 @@ export class ShopUi {
   private readonly list = h('div.shop-list', { role: 'listbox' });
   private readonly note = h('p.shop-note');
   private readonly buy = h('button.shop-buy', { type: 'button', onclick: () => this.accept() });
+  private readonly more = h('button.shop-buy.also', { type: 'button', onclick: () => this.second() });
   private readonly keys = h('footer.shop-keys');
-  private readonly panel = h('div.shop-panel', {}, this.sign, h('div.shop-path', {}, this.path, this.count), this.list, this.note, this.buy, this.keys);
+  private readonly panel = h('div.shop-panel', {}, this.sign, h('div.shop-path', {}, this.path, this.count), this.list, this.note, this.buy, this.more, this.keys);
   private readonly side = h('aside.shop-side');
 
   constructor(private readonly onClose: () => void) {
@@ -168,6 +171,7 @@ export class ShopUi {
     } else if (code === 'Tab' || code === 'KeyE') this.goTab(((this.tab ?? -1) + 1) % tabs.length);
     else if (code === 'KeyQ') this.goTab(((this.tab ?? 0) + tabs.length - 1) % tabs.length);
     else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') this.accept();
+    else if (code === 'KeyR') this.second();
     else if (code === 'ArrowRight' || code === 'KeyD') {
       if (this.tab === null) this.accept();
     } else if (code === 'Escape' || code === 'Backspace') this.back();
@@ -233,6 +237,16 @@ export class ShopUi {
     this.say(said, bad);
   }
 
+  /** La otra opción del artículo elegido. */
+  private second(): void {
+    const also = this.tab === null ? undefined : this.offers[this.pick]?.also;
+    if (!also) return;
+    const said = also.run();
+    if (!this.spec) return;
+    this.render();
+    this.say(said);
+  }
+
   /** Lo que contestan; sin nada, se lee la descripción. */
   private said: { text: string; bad: boolean } | null = null;
   private say(text: string | null, bad = false): void {
@@ -282,6 +296,8 @@ export class ShopUi {
     const offer = this.offers[this.pick];
     this.tell();
     this.buy.hidden = !offer;
+    this.more.hidden = !offer?.also;
+    if (offer?.also) this.more.replaceChildren(h('span', {}, offer.also.verb), keycap('R'));
     this.side.hidden = !offer || (this.live && !offer.stats?.length);
     if (!offer) return;
     this.buy.disabled = offer.blocked !== undefined;

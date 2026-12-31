@@ -159,6 +159,7 @@ import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
+import { CarOrders, depositOf, Trial, TRIAL_S } from './game/carOrders';
 import { claimFee, plateOf, registrable } from './game/papers';
 import { SirenWatch } from './game/sirenWatch';
 import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
@@ -167,7 +168,7 @@ import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
 import { rideClassOf, styleOf, type PlayerLook } from './game/npc-mind/social';
 import { dayOf } from './game/npc-mind/schedule';
-import { CARS_ON_SALE, FINISHES, stock, type CarOnSale, type Tuning } from './game/tuning';
+import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
 import { inMall } from './world/mall';
@@ -3517,7 +3518,7 @@ let claimed = 0;
 function offerPapers({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
   if (!car || car.wrecked || car.fuse >= 0) return;
   const { bike } = car.model;
-  if (!registrable(car.kind) || car === job?.car) {
+  if (!registrable(car.kind) || car === job?.car || car === trial?.car) {
     notify(`«${bike ? 'Esa moto' : 'Ese coche'} no lo toco: ${bike ? 'la' : 'lo'} conoce todo el mundo.»`, 3600);
     return;
   }
@@ -3637,6 +3638,83 @@ function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: 
   return null;
 }
 
+/** Reservas del móvil: cada una espera en el concesionario que vende ese modelo. */
+const orders = new CarOrders(world.zone.dealers.map(salesOf));
+const dealerName = (index: number): string => world.zone.dealers[index]?.style?.name ?? 'Concesionario';
+
+function reserveCar(sale: CarOnSale): string {
+  const fee = depositOf(sale.price);
+  if (!wallet.canAfford(fee)) return 'No te llega para la señal.';
+  const made = orders.reserve(sale);
+  if (!made) return 'Ese ya lo tienes reservado.';
+  wallet.spend(fee);
+  mapScreen.aim(world.zone.dealers[made.dealer]!.desk, dealerName(made.dealer));
+  return `Te lo guardan en ${dealerName(made.dealer)}. Marcado en el mapa.`;
+}
+
+/** El coche que se está probando. */
+let trial: { car: Vehicle; sale: CarOnSale; run: Trial } | null = null;
+
+function tryCar(sale: CarOnSale, bay: Bay): string {
+  const model = carModels.get(sale.kind);
+  if (!model) return 'Lo están lavando. Vuelve en un momento.';
+  const car = createVehicle(bay, sale.kind);
+  car.tuning = { ...sale.tuning };
+  car.attachModel(model, sale.tuning.paint);
+  car.settle(world);
+  scene.add(car.root);
+  // Lleva las llaves puestas: subirse no es robarlo.
+  careOf(car).stolen = true;
+  strangers = [...strangers, { car, at: { ...bay, index: TRIAL_INDEX, kind: sale.kind, paint: sale.tuning.paint } }];
+  trial = { car, sale, run: new Trial(bay) };
+  countFleet();
+  shade.refresh();
+  mapScreen.aim(bay, `${sale.name}, de prueba`);
+  shopUi.close();
+  notify(`${sale.name}: en la puerta y con las llaves puestas. Tienes ${Math.round(TRIAL_S / 60 * 2) / 2} minutos desde que te subas.`.replace('.5', ',5'), 5200);
+  return '';
+}
+/** Fuera de los números de las plazas y de los hospitales. */
+const TRIAL_INDEX = -90_000;
+
+function updateTrial(dt: number): void {
+  if (!trial) return;
+  const { car, sale, run } = trial;
+  const seller = dealerName(orders.dealerOf(sale));
+  if (!strangers.some((s) => s.car === car)) {
+    trial = null;
+    return;
+  }
+  if (car.wrecked) {
+    const owed = Math.min(wallet.balance, sale.price);
+    pay(owed, `${seller} · ${sale.name} destrozado`);
+    notify(`Has destrozado el ${sale.name} de prueba: ${owed.toLocaleString('es-ES')} €.`, 5000);
+    trial = null;
+    refreshHudNow();
+    return;
+  }
+  const aboard = vehicle === car && car.occupied;
+  const news = run.step(dt, car, aboard || ride?.car === car, Math.hypot(player.position.x - car.x, player.position.z - car.z));
+  if (news === 'hurry') notify('Te quedan 30 segundos de prueba. Vuelve al concesionario.', 3600);
+  else if (news === 'late') notify(`Se ha acabado la prueba. Devuelve el ${sale.name} o lo darán por robado.`, 5000);
+  else if (news === 'gone') {
+    trial = null;
+    deed = guise();
+    crime.report('theft', 1, car.x, car.z, performance.now() / 1000);
+    raise({ x: car.x, z: car.z });
+    notify(`${seller} ha denunciado el robo del ${sale.name}.`, 4600);
+  } else if (news === 'back') {
+    trial = null;
+    const harm = car.health < 97 ? Math.min(wallet.balance, repairPrice(car.health, car.flat.filter(Boolean).length)) : 0;
+    if (harm > 0) pay(harm, `${seller} · Desperfectos`);
+    notify(!run.started ? 'Han guardado el coche de prueba.' : harm > 0 ? `Devuelto. Los golpes, ${harm} €.` : `Devuelto. Si te ha gustado, está en ${seller}.`, 4200);
+    // Sin la marca se recoge solo, como cualquier aparcado, al alejarse.
+    careOf(car).stolen = false;
+    if (vehicle === car) vehicle = homeCar;
+    refreshHudNow();
+  }
+}
+
 function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof dealerAt>>): void {
   if (!attended(clerk)) return;
   const { deliveries, style } = dealer;
@@ -3689,6 +3767,13 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
       deliver(sale) {
         const bay = freeBay();
         if (bay) deliver(sale, bay);
+        orders.settle(sale);
+      },
+      left: (sale) => orders.left(sale),
+      kept: () => orders.list.filter((r) => world.zone.dealers[r.dealer] === dealer).map((r) => r.sale),
+      also(sale) {
+        const bay = freeBay();
+        return trial || !bay ? undefined : { verb: 'Probarlo antes', run: () => tryCar(sale, bay) };
       },
       takeBack: takeBackCar,
     }, wallet),
@@ -5035,6 +5120,7 @@ let onTheWay = 0;
 const roomForMore = (): string | null => (ownCars.length + onTheWay >= GARAGE_MAX ? 'No te caben más vehículos' : null);
 
 function orderCar(sale: CarOnSale): void {
+  orders.settle(sale);
   onTheWay += 1;
   const arrive = (): void => {
     const bay = dropBay();
@@ -5133,7 +5219,8 @@ function updateCab(dt: number): void {
 }
 
 const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
-  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar }, sales, wallet);
+  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar,
+    left: (sale) => orders.left(sale), also: (sale) => (orders.of(sale) ? undefined : { verb: `Reservar para verlo · ${depositOf(sale.price).toLocaleString('es-ES')} €`, run: () => reserveCar(sale) }) }, sales, wallet);
   return { title, empty: '', offers: () => offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
 };
 const usedCars = dealerTabs({
@@ -5176,6 +5263,7 @@ const apps = new PhoneApps({
   },
   cars: () => ownCars.map(({ car, name }): MyCar => ({ name, x: car.x, z: car.z, street: streetOf(car), broken: car.wrecked || car.fuse >= 0, image: thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '') })),
   bring: bringOwn,
+  reserved: () => orders.list.map(({ sale, dealer }) => ({ name: sale.name, image: thumbs.get(sale.id), dealer: dealerName(dealer), left: orders.left(sale), at: world.zone.dealers[dealer]!.desk })),
   shops: {
     cars: [['Novedades', CARS_ON_SALE.filter((s) => s.fresh)] as const, ...aislesOf(CARS_ON_SALE)].map(([title, sales]) => carShelf(title, sales)),
     used: [usedCars],
@@ -5847,6 +5935,7 @@ function step(dt: number, now: number): void {
   updateBusRide(dt);
   updateCargo(dt);
   countFleet();
+  updateTrial(dt);
   updateParked(player.position.x, player.position.z);
   updateWards(player.position.x, player.position.z);
   for (const car of fleet) updateCarState(car, dt);

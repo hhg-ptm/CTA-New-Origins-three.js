@@ -42,6 +42,8 @@ export interface PhoneHost {
   gift(friend: Friend, euros: number): boolean;
   cars(): MyCar[];
   bring(index: number): string;
+  /** Lo reservado que espera en un concesionario. */
+  reserved(): readonly { name: string; image: string; dealer: string; left: number; at: Vec2 }[];
   /** Desde el móvil solo se compran y se venden vehículos: lo demás, en su tienda. */
   shops: Record<'cars' | 'used', readonly ShopTab[]>;
   pay: WebHost['pay'];
@@ -390,7 +392,13 @@ export class PhoneApps {
           // Lo vendido ya no está en la lista.
           gone = o.id.startsWith('venta-') || o.id.startsWith('sell-');
           this.phone.render();
-        }, `${o.verb}${o.tag || o.price === 0 ? '' : ` · ${euros(o.price)}`}`)];
+        }, `${o.verb}${o.tag || o.price === 0 ? '' : ` · ${euros(o.price)}`}`), ...(o.also ? [btn('ph-main.soft', () => {
+          this.host.concept(`${concept} · Señal ${o.name}`);
+          const said = o.also!.run();
+          this.host.concept('');
+          this.phone.toast(said);
+          this.phone.render();
+        }, o.also.verb)] : [])];
       },
     };
   }
@@ -405,11 +413,14 @@ export class PhoneApps {
     const { host } = this;
     return {
       title: 'Mis vehículos', tone: '#b5432f', live: 2,
-      body: () => host.cars().flatMap((c, i) => [
+      body: () => [...host.reserved().flatMap((r) => [
+        h('div.ph-line', {}, h('img.ph-thumb', { src: r.image, alt: '' }), h('span', {}, h('b', {}, r.name), h('small', {}, `Reservado en ${r.dealer} · faltan ${euros(r.left)}`))),
+        h('div.ph-pair', {}, btn('ph-chip', () => { host.guide(r.at, r.dealer); this.phone.toast('Marcado en el mapa.'); }, 'Ir a recogerlo')),
+      ]), ...host.cars().flatMap((c, i) => [
         h('div.ph-line', {}, h('img.ph-thumb', { src: c.image, alt: '' }), h('span', {}, h('b', {}, c.name), h('small', {}, c.broken ? 'Destrozado' : `${c.street} · ${metres(far(c, host.me()))}`))),
         h('div.ph-pair', {}, btn('ph-chip', () => { host.guide(c, c.name); this.phone.toast('Marcado en el mapa.'); }, 'Marcar'),
           btn('ph-chip', () => this.phone.toast(host.bring(i)), `Que me lo traigan · ${euros(TOW_FEE + (c.broken ? FIX_FEE : 0))}`)),
-      ]),
+      ])],
     };
   }
 
