@@ -57,6 +57,7 @@ import { NEAR_M, ParkedCars, type ParkedCar } from './game/parkedCars';
 import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
+import { Doorman } from './game/doorman';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
@@ -1021,8 +1022,9 @@ function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): Col
 const carStopped = (car: Vehicle): boolean => Math.abs(car.speed) < 0.5;
 /** Para balas y miradas cuenta cualquier coche menos el del jugador. */
 const footWorld = behindDoors(footCollisionWorld(world, () => fleet), (x, z, r, floor) => world.doorBlocks(x, z, r, floor));
+const doorman = new Doorman(world);
 /** A pie no se choca con uno en marcha: atropella. */
-const strollWorld = behindDoors(footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car)), (x, z, r, floor) => world.lockBlocks(x, z, r, floor));
+const strollWorld = behindDoors(footCollisionWorld(world, () => fleet, (car) => !car.occupied && carStopped(car)), (x, z, r, floor) => world.lockBlocks(x, z, r, floor) || doorman.blocks(x, z, floor));
 const crowdWorld = footCollisionWorld(world, () => fleet, carStopped);
 
 /** A ras de suelo se ve la calle hasta el fondo: solo tapan las casas, o la distancia. */
@@ -3233,6 +3235,18 @@ function burnRubber(dt: number): void {
 let attackDelay = 0;
 let illegalSeenTimer = 0;
 
+/** Portero de los locales: a quién se deja pasar, y se lo dice si lo intenta. */
+function updateDoorman(): void {
+  const { x, z } = player.position;
+  const why = doorman.refused();
+  if (why && performance.now() > turnedAway) {
+    turnedAway = performance.now() + 5000;
+    notify(why === 'wanted' ? 'Con la policía detrás no te dejan entrar.' : 'Al taller se entra con un vehículo.', 3000);
+  }
+  doorman.watch(vehicle.occupied || ride || creative.flying ? null : { x, z, floor: player.floor, wanted: crime.wantedLevel, armed: arsenal.equippedId !== null });
+}
+let turnedAway = 0;
+
 /** Suelta teclas y botones al abrir o cerrar una ventana. */
 function releaseInput(): void {
   keys.clear();
@@ -3332,8 +3346,9 @@ function goodOffer(good: Good): Offer {
 }
 
 /** ¿Hay alguien tras el mostrador que quiera atender? Si no, lo cuenta. */
-function attended(clerk: NpcAgent | undefined): boolean {
+function attended(clerk: NpcAgent | undefined, hunted = crime.wantedLevel > 0): boolean {
   if (!clerk?.alive || clerk.down > 0) notify('No hay nadie que atienda.');
+  else if (hunted) notify('Con la policía detrás no te atienden.');
   else if (crowd.barred(clerk)) notify('No quieren atenderte después de lo que has hecho. Vuelve más tarde.');
   else return true;
   return false;
@@ -3464,7 +3479,8 @@ function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageA
       return;
     }
   }
-  if (!attended(clerk)) return;
+  // El mecánico no pregunta.
+  if (!attended(clerk, false)) return;
   if (!car) {
     notify('«Mételo en el elevador y lo miramos.»', 3600);
     return;
@@ -5829,6 +5845,7 @@ function step(dt: number, now: number): void {
     player.root.position.z = body.z;
   }
   updateHalls(dt);
+  updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
   }, cycle.hour);

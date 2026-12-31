@@ -416,6 +416,8 @@ export class Hall {
     const p = toHall(this.def, who.x, who.z);
     const { u, half } = doorway(this.def);
     if (inHall(this.def, who.x, who.z)) return who.car ? who.leaving || p.z > -3.4 : p.z > -REACH.foot && Math.abs(p.x - u) < half + 1.5;
+    // En un taller se entra en coche: a pie, el portón solo se abre para salir.
+    if (this.def.kind === 'garage' && !who.car) return false;
     return Math.abs(p.x - u) < half + (who.car ? 3 : 1.2) && p.z > -1 && p.z < (who.car ? REACH.car : REACH.foot);
   }
 
