@@ -277,6 +277,8 @@ function holdMouse(): void {
   });
 }
 let askAgain = 0;
+/** `Escape` sigue pulsada tras cerrar algo con ella: capturar ahora el ratón haría que el navegador lo soltara y abriera la pausa. */
+let escapeHeld = false;
 /** Cuándo ha abierto la pausa el propio navegador al soltar el ratón. */
 let pausedAt = -Infinity;
 function freeMouse(): void {
@@ -286,7 +288,7 @@ function freeMouse(): void {
 let cursorWas = true;
 /** Al abrir un menú o el móvil se suelta el ratón, y al cerrarlo se recupera. */
 function tendMouse(): void {
-  const needed = cursorNeeded();
+  const needed = cursorNeeded() || escapeHeld;
   // Con el juego parado nadie quita la mira, y con ella puesta no se ve el cursor.
   if (dialogOpen()) reticle.show(null);
   if (needed && document.pointerLockElement) freeMouse();
@@ -5251,6 +5253,11 @@ window.addEventListener('keydown', (event) => {
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
   // Con una pantalla abierta el navegador conserva las suyas (F5, F12, Ctrl+…).
   if (action || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
+  // Mantenida no cuenta más de una vez: cierra lo que toca y nada más.
+  if (event.code === 'Escape') {
+    if (event.repeat) return;
+    escapeHeld = dialogOpen() || phone.open;
+  }
   if (event.repeat && !shopUi.open && !(phone.open && event.code.startsWith('Arrow'))) return;
   // Algún navegador suelta el ratón y además manda la tecla: sin esto, la pausa se cerraría nada más abrirse.
   if (menu.open && event.code === 'Escape' && performance.now() - pausedAt < 250) return;
@@ -5274,6 +5281,7 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => {
   keys.delete(event.code);
+  if (event.code === 'Escape') escapeHeld = false;
   mapScreen.release(event.code);
   if (wheel.open && bindings.actionOf(event.code) === 'wheel') closeWheel();
 });
@@ -5321,6 +5329,7 @@ window.addEventListener('mousemove', (event) => {
 renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('blur', () => {
   releaseInput();
+  escapeHeld = false;
   wheel.close();
 });
 window.addEventListener('wheel', (event) => {
