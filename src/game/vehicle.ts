@@ -205,6 +205,8 @@ export class Vehicle {
   crash = 0;
   /** Lo que ha frenado de golpe al chocar, en m/s: es lo que sufre quien va dentro. */
   jolt = 0;
+  /** Costado que va rozando una pared, 1 o −1, y 0 si ninguno. */
+  rub = 0;
   /** Dónde ha chocado, en ejes del coche. */
   crashX = 0;
   crashZ = 0;
@@ -783,6 +785,8 @@ export class Vehicle {
       this.contact(world, this.heading);
       this.speed *= GLANCE_MS / into;
     }
+    // La pared está al lado contrario del que se aparta.
+    this.rub = -Math.sign((along.dx - dx) * Math.cos(this.heading) - (along.dz - dz) * Math.sin(this.heading));
     this.heading = pose(along.dx, along.dz)!;
     this.x += along.dx;
     this.z += along.dz;
@@ -884,7 +888,7 @@ export class Vehicle {
     const before = this.speed;
     // Por el aire sigue como iba: ni motor, ni frenos, ni volante.
     const loose = this.aloft > LOOSE_M;
-    this.crash = 0;
+    this.crash = this.rub = 0;
     const steps = world.stepsAt?.(this.x, this.z) ?? false;
     const flats = this.flat.filter(Boolean).length;
     // El motor tocado rinde menos; las ruedas pinchadas arrastran; en curva cerrada levanta el pie.

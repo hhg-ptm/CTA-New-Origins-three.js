@@ -31,6 +31,7 @@ import { lightSigns } from './render/signs';
 import { ClubShow, onDanceFloor } from './render/clubShow';
 import { compileShadow, shadowDoubles, shadowStandIns, standIn } from './render/rehearsal';
 import { shineIndoors } from './render/windows';
+import { FallenParts } from './render/fallenParts';
 import { CarWear } from './render/carWear';
 import { GunFx, type Surface } from './render/gunfx';
 import { HIT_AT, SHELL_S } from './game/hold';
@@ -1488,6 +1489,7 @@ function floorUnder(x: number, z: number, y: number): number {
 }
 
 const fx = new GunFx(floorUnder);
+const fallenParts = new FallenParts(scene);
 scene.add(fx.root);
 const muzzleAt = new THREE.Vector3();
 const shotEnd = new THREE.Vector3();
@@ -1739,7 +1741,16 @@ function crashCar(car: Vehicle, mine: boolean): void {
   const way = Math.sign(car.crashZ) || 1;
   const crumple = (one: Vehicle, x: number, z: number, to: number): void => {
     one.hurt(CRASH_HARM * blow ** 2);
-    const broken = wearOf(one)?.dent(x, 0.58, z, to, force) ?? [];
+    // De costado se hunde hacia dentro, no hacia delante.
+    const flank = Math.abs(z) < one.bulk.nose - 0.45 && Math.abs(x) > one.bulk.half * 0.6;
+    const wear = wearOf(one);
+    const broken = wear?.dent(x, 0.58, z, flank ? -Math.sign(x) : to, force, flank) ?? [];
+    const bumper = wear?.shedBumper();
+    if (wear && bumper) {
+      wear.recall = (piece) => fallenParts.recall(piece);
+      const pace = one === car ? blow * 0.35 : -blow * 0.1;
+      fallenParts.toss(bumper, dx * pace, dz * pace);
+    }
     if (broken.length > 0) fx.shatter(one.root.localToWorld(shotEnd.set(x, 0.62, -to * 2)), hitNormal.set(0, 0.2, 0), 14);
   };
   car.root.updateWorldMatrix(true, false);
@@ -1758,7 +1769,7 @@ function crashCar(car: Vehicle, mine: boolean): void {
   if (!other) return;
   other.root.updateWorldMatrix(true, false);
   const spot = other.root.worldToLocal(at);
-  crumple(other, THREE.MathUtils.clamp(spot.x, -0.75, 0.75), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
+  crumple(other, THREE.MathUtils.clamp(spot.x, -other.bulk.half, other.bulk.half), THREE.MathUtils.clamp(spot.z, -other.bulk.nose, other.bulk.nose), spot.z > 0 ? -1 : 1);
   if (other instanceof Bike && (other.fallen || car.crash > 2.6)) spill(other, dx, dz, blow);
   // La patrulla que lo embiste por detrás le descoloca el coche.
   if (!mine && other === vehicle && vehicle.occupied && patrols.manned(car) && Math.abs(vehicle.speed) > 3) {
@@ -1770,6 +1781,16 @@ function crashCar(car: Vehicle, mine: boolean): void {
   if (patrols.manned(other) && force > 0.1) commit('police_assault', other.x, other.z, 16);
   traffic.bumped(other, force);
   crowd.carHarmed(other, 'bump', presence);
+}
+
+/** Segundos hasta la próxima raya del costado que va rozando. */
+let rubIn = 0;
+/** Mi coche se raspa contra lo que va rozando. */
+function rubSide(dt: number): void {
+  rubIn -= dt;
+  if (vehicle.rub === 0 || rubIn > 0 || Math.abs(vehicle.speed) < 2 || vehicle instanceof Bike) return;
+  rubIn = 0.12;
+  wearOf(vehicle)?.scrape(vehicle.rub, -vehicle.bulk.nose, vehicle.bulk.nose, Math.min(0.12, Math.abs(vehicle.speed) * 0.008));
 }
 
 /** La moto cae y quien iba en ella sale despedido hacia `dx, dz`. */
@@ -5707,6 +5728,7 @@ function step(dt: number, now: number): void {
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
     if (vehicle.crash > 1.5) crashCar(vehicle, true);
+    rubSide(dt);
     if (vehicle.landed > 0) landCar(vehicle);
     // Del golpe puede haber salido despedido de la moto.
     if (vehicle.occupied) {
@@ -5959,6 +5981,7 @@ function step(dt: number, now: number): void {
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
   const lens = activeCamera() as THREE.PerspectiveCamera;
   burnRubber(dt);
+  fallenParts.update(dt, (x, z, y) => world.restAt(x, z, y), (x, z, y) => world.collide(x, z, 0.3, 0, y));
   fx.update(dt, (finish.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
   const eye = is3d() ? 6 : iso.camera.position.distanceTo(cameraTarget);
   mistUniforms.uMistFocus.value.set(px, player.position.y, pz, eye);

@@ -1,13 +1,16 @@
 import * as THREE from 'three';
+import { bumperZone, crashBar, extend, split, type BumperZone, type Cut } from './bumper';
 import type { CarDoors } from './carDoor';
+import { crumple, MAX_DENT, MAX_SIDE_DENT } from './crumple';
 import type { Livery } from './livery';
 import { mist } from './mist';
 
 /** Impactos que se recuerdan en cada luna; con uno más, se viene abajo. */
 const CRACKS = 3;
 const HOLES = 60;
-/** Lo más que puede hundirse un punto de la chapa, en metros. */
-const MAX_DENT = 0.3;
+/** Fuerza de un golpe que descuelga el parachoques, y la que lo arranca de una vez; el segundo golpe se lo lleva. */
+const LOOSEN = 0.42;
+const TEAR = 0.72;
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -21,6 +24,27 @@ interface Pane {
 interface Sheet {
   mesh: THREE.Mesh;
   rest: Float32Array;
+  /** Normales de fábrica y triángulos completos, con los parachoques puestos. */
+  normals: Float32Array;
+  index: THREE.BufferAttribute;
+  /** Los mismos triángulos una vez partidos por la línea de un parachoques. */
+  cut?: THREE.BufferAttribute;
+  /** Rozado y arrugado de cada vértice. */
+  wear: THREE.BufferAttribute;
+  paint: boolean;
+  /** Lo que había antes de añadir los vértices de un corte, para volver a ello al arreglarlo. */
+  before?: { attributes: Record<string, THREE.BufferAttribute>; rest: Float32Array; normals: Float32Array; wear: THREE.BufferAttribute };
+}
+
+/** Un parachoques que ya no está en su sitio. */
+interface Bumper {
+  zone: BumperZone;
+  /** Con los ejes del coche y el origen en su centro. */
+  piece: THREE.Group;
+  bar: THREE.Group;
+  /** Sus triángulos en cada malla. */
+  loose: Map<Sheet, number[]>;
+  fallen: boolean;
 }
 
 interface Tint {
@@ -30,6 +54,9 @@ interface Tint {
   rough: number;
   metal: number;
 }
+
+/** Pieza del modelo a la que pertenece una malla: la que lleva varios materiales llega partida, y el nombre lo tiene su grupo. */
+const partOf = (mesh: THREE.Object3D): string => (/^(Lamp|Glass|Exhaust|CarBody|Steering)/.test(mesh.name) ? mesh.name : mesh.parent?.name ?? '');
 
 /** Agujero en la chapa: borde sin pintura y fondo negro. */
 function holeTexture(): THREE.Texture {
@@ -89,11 +116,6 @@ diffuseColor.a = max(diffuseColor.a + uCount * 0.05, broken * 0.85);`);
   };
 }
 
-const noise = (x: number, y: number, z: number): number => {
-  const n = Math.sin(Math.round(x * 14) * 12.99 + Math.round(y * 14) * 78.23 + Math.round(z * 14) * 37.72) * 43758.55;
-  return n - Math.floor(n);
-};
-
 /**
  * Desgaste visible de un coche: agujeros, lunas que se astillan y caen, faros
  * rotos, chapa abollada y restos calcinados. Todo cuelga de la carrocería, así
@@ -107,12 +129,15 @@ export class CarWear {
   private readonly dead = new THREE.MeshStandardMaterial({ color: 0x1b1a19, roughness: 0.85 });
   private readonly holes: THREE.InstancedMesh;
   private next = 0;
+  private readonly bumpers: { front: Bumper | null; back: Bumper | null } = { front: null, back: null };
+  /** Cómo retirar de la calle una pieza caída cuando el coche se arregla. */
+  recall: (piece: THREE.Object3D) => void = () => {};
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
 
   /** `body` es el grupo que se balancea y `root` el coche entero, con sus ruedas. */
-  constructor(private readonly body: THREE.Object3D, root: THREE.Object3D) {
+  constructor(private readonly body: THREE.Object3D, private readonly root: THREE.Object3D) {
     const seen = new Set<THREE.Material>();
     root.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || node.userData.lite) return;
@@ -128,7 +153,7 @@ export class CarWear {
         this.panes.set(node, pane);
         return;
       }
-      if (node.name.startsWith('Lamp')) this.lamps.set(node, material);
+      if (partOf(node).startsWith('Lamp')) this.lamps.set(node, material);
       if (!seen.has(material)) {
         seen.add(material);
         this.tints.push({ material, color: material.color.clone(), livery: (material.userData.livery as Livery | undefined)?.amount.value ?? 0, rough: material.roughness, metal: material.metalness });
@@ -138,7 +163,11 @@ export class CarWear {
       if (!(node instanceof THREE.Mesh) || node.name === 'Steering' || node.parent?.name === 'Steering' || node.userData.lite) return;
       // La geometría es del modelo compartido: cada coche abolla la suya.
       node.geometry = node.geometry.clone();
-      this.sheets.push({ mesh: node, rest: Float32Array.from(node.geometry.attributes.position!.array) });
+      const { position, normal } = node.geometry.attributes;
+      const wear = new THREE.BufferAttribute(new Float32Array(position!.count * 2), 2);
+      const paint = (node.material as THREE.Material).name === 'Paint';
+      if (paint) node.geometry.setAttribute('aWear', wear);
+      this.sheets.push({ mesh: node, rest: Float32Array.from(position!.array), normals: Float32Array.from(normal!.array), index: node.geometry.index!, wear, paint });
     });
     this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({
       map: holeTexture(), transparent: true, depthWrite: false, roughness: 0.6, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -214,45 +243,187 @@ export class CarWear {
     return [...this.panes.values()].find((p) => p.mesh.name === `GlassDoor${right ? 'R' : 'L'}`);
   }
 
-  /** Hunde la chapa alrededor de un punto (ejes del coche) hacia `way` en Z. */
-  dent(x: number, y: number, z: number, way: number, force: number): string[] {
-    const radius = 0.55 + force * 0.35;
-    const depth = 0.05 + force * 0.17;
-    for (const { mesh, rest } of this.sheets) {
+  /**
+   * Golpe en un punto (ejes del coche) que empuja hacia `way`: en Z si es de morro o de cola, y en X si es de costado.
+   * Hunde y arruga la chapa, salta la pintura y afloja el parachoques. Devuelve los faros que se han roto.
+   */
+  dent(x: number, y: number, z: number, way: number, force: number, side = false): string[] {
+    for (const sheet of this.sheets) {
+      const { mesh, rest, wear } = sheet;
       const position = mesh.geometry.attributes.position as THREE.BufferAttribute;
       const { x: ox, y: oy, z: oz } = mesh.position;
+      const most = side ? MAX_SIDE_DENT : MAX_DENT;
       let touched = false;
       for (let i = 0; i < position.count; i += 1) {
-        const rx = rest[i * 3]!;
-        const ry = rest[i * 3 + 1]!;
-        const rz = rest[i * 3 + 2]!;
-        const d2 = ((rx + ox - x) ** 2 + (ry + oy - y) ** 2 * 0.6 + (rz + oz - z) ** 2) / radius ** 2;
-        if (d2 >= 1) continue;
-        const push = (1 - d2) ** 2 * depth * (0.45 + 1.1 * noise(rx + ox, ry + oy, rz + oz));
-        const now = position.getZ(i) + way * push;
-        position.setZ(i, THREE.MathUtils.clamp(now, rz - MAX_DENT, rz + MAX_DENT));
-        // La chapa que cede también se arruga hacia arriba.
-        position.setY(i, Math.min(ry + 0.09, position.getY(i) + push * 0.3 * noise(rz + oz, rx + ox, ry + oy)));
+        const [rx, ry, rz] = [rest[i * 3]!, rest[i * 3 + 1]!, rest[i * 3 + 2]!];
+        const [px, py, pz] = [rx + ox, ry + oy, rz + oz];
+        const [du, dn, u] = side ? [pz - z, px - x, pz] : [px - x, pz - z, px];
+        const near = 1 - Math.sqrt((du / 0.6) ** 2 + ((py - y) / 0.45) ** 2 + (dn / 0.35) ** 2);
+        if (near > 0) {
+          wear.setX(i, Math.min(1, wear.getX(i) + near * (0.25 + force * 0.75)));
+          touched = true;
+        }
+        const { push, crease } = crumple(du, py - y, dn, u, py, force, side);
+        if (push === 0) continue;
         touched = true;
+        if (side) position.setX(i, THREE.MathUtils.clamp(position.getX(i) + way * push, rx - most, rx + most));
+        else {
+          position.setZ(i, THREE.MathUtils.clamp(position.getZ(i) + way * push, rz - most, rz + most));
+          // Lo que se acorta por delante levanta un poco el capó.
+          if (py > 0.7) position.setY(i, Math.min(ry + 0.05, position.getY(i) + push * 0.22));
+        }
+        wear.setY(i, Math.max(wear.getY(i), crease));
       }
       if (!touched) continue;
-      position.needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeBoundingSphere();
+      position.needsUpdate = wear.needsUpdate = true;
+      this.smooth(sheet);
     }
+    if (!side) this.loosen(way < 0, x, force);
     // Un golpe fuerte se lleva el faro de ese lado y raja el parabrisas.
     const gone: string[] = [];
     if (force < 0.45) return gone;
     for (const [lamp] of this.lamps) {
-      if (Math.sign(lamp.name.startsWith('LampF') ? 1 : -1) !== -Math.sign(way)) continue;
-      const side = lamp.name.endsWith('L') ? 0.49 : -0.49;
-      if (Math.abs(side - x) < 0.6 && this.smash(lamp, this.v.set(0, 0, 0))) gone.push(lamp.name);
+      if (Math.sign(partOf(lamp).startsWith('LampF') ? 1 : -1) !== -Math.sign(way)) continue;
+      if (side || Math.abs((/^Lamp.L/.test(partOf(lamp)) ? 0.49 : -0.49) - x) >= 0.6) continue;
+      if (this.smash(lamp, this.v.set(0, 0, 0))) gone.push(partOf(lamp));
     }
-    if (force > 0.6) {
+    if (force > 0.6 && !side) {
       const pane = [...this.panes.values()].find((p) => p.mesh.name === (way < 0 ? 'GlassFront' : 'GlassBack'));
       if (pane) this.smash(pane.mesh, this.body.localToWorld(new THREE.Vector3(x * 0.6, 1.12, way < 0 ? 0.68 : -1.7)));
     }
     return gone;
+  }
+
+  /** Raspa un costado (o el morro) contra una pared: solo la pintura, entre dos puntos a lo largo. */
+  scrape(side: number, z0: number, z1: number, amount: number): void {
+    for (const { rest, wear, paint } of this.sheets) {
+      if (!paint) continue;
+      let half = 0.5;
+      for (let i = 0; i < rest.length; i += 3) half = Math.max(half, rest[i]!);
+      let touched = false;
+      for (let i = 0; i < wear.count; i += 1) {
+        const [x, y, z] = [rest[i * 3]! * side, rest[i * 3 + 1]!, rest[i * 3 + 2]!];
+        if (x < half - 0.16 || y > 0.95 || y < 0.25 || z < z0 || z > z1) continue;
+        // Roza más en lo que más sobresale.
+        const near = 1 - (half - x) / 0.16;
+        wear.setX(i, Math.min(0.8, wear.getX(i) + amount * near * (0.4 + 0.6 * Math.abs(Math.sin(y * 9 + 1)))));
+        touched = true;
+      }
+      if (touched) wear.needsUpdate = true;
+    }
+  }
+
+  /** Normales de lo que se ha movido; el resto del coche conserva las suyas, que son mejores. */
+  private smooth({ mesh, rest, normals, index, cut }: Sheet): void {
+    const { geometry } = mesh;
+    const shown = geometry.index;
+    geometry.setIndex(cut ?? index);
+    geometry.computeVertexNormals();
+    geometry.setIndex(shown);
+    const at = geometry.attributes.position!.array;
+    const normal = geometry.attributes.normal!;
+    for (let i = 0; i < rest.length; i += 3) {
+      if (at[i] === rest[i] && at[i + 1] === rest[i + 1] && at[i + 2] === rest[i + 2]) normal.setXYZ(i / 3, normals[i]!, normals[i + 1]!, normals[i + 2]!);
+    }
+    normal.needsUpdate = true;
+    geometry.computeBoundingSphere();
+  }
+
+  /** Afloja el parachoques de ese lado: primero cuelga de una punta y luego se cae. */
+  private loosen(front: boolean, x: number, force: number): void {
+    const side = front ? 'front' : 'back';
+    if (force < LOOSEN) return;
+    const had = this.bumpers[side];
+    if (had?.fallen) return;
+    const bumper = had ?? (this.bumpers[side] = this.unhook(front));
+    if (!bumper) return;
+    if (had || force > TEAR) {
+      bumper.fallen = true;
+      return;
+    }
+    // Se suelta por el lado del golpe y queda colgando del otro.
+    const free = Math.sign(x) || 1;
+    const { piece, zone } = bumper;
+    piece.rotation.set(0, free * zone.way * -0.09, free * -0.11);
+    piece.position.y -= 0.075;
+    piece.position.z += zone.way * 0.03;
+  }
+
+  /** Corta de la carrocería los triángulos del parachoques y los pasa a una pieza suelta. */
+  private unhook(front: boolean): Bumper | null {
+    const wheel = this.root.getObjectByName(front ? 'WheelFL' : 'WheelRL');
+    const shell = new THREE.Box3();
+    for (const { rest, paint } of this.sheets) if (paint) for (let i = 0; i < rest.length; i += 3) shell.expandByPoint(this.v.set(rest[i]!, rest[i + 1]!, rest[i + 2]!));
+    if (!wheel || shell.isEmpty()) return null;
+    const lamps = new THREE.Box3();
+    for (const [lamp] of this.lamps) if (partOf(lamp).startsWith(front ? 'LampF' : 'LampR')) for (const s of this.sheets) if (s.mesh === lamp) lamps.union(new THREE.Box3().setFromArray(s.rest));
+    const zone = bumperZone(front, shell, lamps, { z: wheel.position.z, radius: wheel.position.y });
+    if (!zone) return null;
+    const piece = new THREE.Group();
+    const loose = new Map<Sheet, number[]>();
+    piece.position.set(0, (zone.low + zone.top) / 2, zone.way * (zone.z + zone.end) / 2);
+    for (const sheet of this.sheets) {
+      const { mesh, rest } = sheet;
+      if (/^(Lamp|Glass|Exhaust)/.test(partOf(mesh))) continue;
+      const parts = split(mesh.geometry.index!.array, rest, zone);
+      if (!parts) continue;
+      this.stretch(sheet, parts.cuts);
+      // Con los dos parachoques sueltos, lo del primero sigue contando.
+      const whole = [...parts.kept, ...parts.loose, ...(this.bumpers[front ? 'back' : 'front']?.loose.get(sheet) ?? [])];
+      sheet.cut = new THREE.BufferAttribute(new Uint32Array(whole), 1);
+      loose.set(sheet, parts.loose);
+      // Los vértices son los mismos: lo abollado y lo rozado se va con la pieza.
+      const geometry = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(mesh.geometry.attributes)) geometry.setAttribute(name, attribute);
+      geometry.setIndex(parts.loose);
+      mesh.geometry.setIndex(parts.kept);
+      const part = new THREE.Mesh(geometry, mesh.material);
+      part.name = mesh.name;
+      part.userData.sheet = mesh;
+      part.position.copy(mesh.position).sub(piece.position);
+      part.castShadow = part.receiveShadow = true;
+      piece.add(part);
+    }
+    if (piece.children.length === 0) return null;
+    const named = (...names: string[]): THREE.MeshStandardMaterial | undefined => names.map((n) => this.tints.find((t) => t.material.name === n)?.material).find((m) => m);
+    const paint = this.sheets.find((s) => s.paint)!;
+    const bar = crashBar(zone, named('Gap', 'Trim') ?? this.dead, named('Satin', 'Rim', 'Chrome', 'Gap') ?? this.dead, paint.mesh.geometry);
+    this.body.add(piece, bar);
+    return { zone, piece, bar, loose, fallen: false };
+  }
+
+  /** Hace sitio en una malla a los vértices del corte. */
+  private stretch(sheet: Sheet, cuts: readonly Cut[]): void {
+    if (cuts.length === 0) return;
+    const { geometry } = sheet.mesh;
+    sheet.before ??= { attributes: { ...geometry.attributes } as Record<string, THREE.BufferAttribute>, rest: sheet.rest, normals: sheet.normals, wear: sheet.wear };
+    for (const [name, attribute] of Object.entries(geometry.attributes)) {
+      const { itemSize } = attribute;
+      const flat = Array.from({ length: attribute.count * itemSize }, (_, i) => attribute.getComponent(Math.floor(i / itemSize), i % itemSize));
+      geometry.setAttribute(name, new THREE.BufferAttribute(extend(flat, itemSize, cuts), itemSize));
+    }
+    if (sheet.paint) sheet.wear = geometry.attributes.aWear as THREE.BufferAttribute;
+    else sheet.wear = new THREE.BufferAttribute(extend(sheet.wear.array, 2, cuts), 2);
+    sheet.rest = extend(sheet.rest, 3, cuts);
+    sheet.normals = extend(sheet.normals, 3, cuts);
+    // El otro parachoques, si ya está suelto, sigue usando los vértices de esta malla.
+    for (const other of [this.bumpers.front, this.bumpers.back]) for (const part of other?.piece.children ?? []) {
+      if (part.userData.sheet !== sheet.mesh) continue;
+      for (const [name, attribute] of Object.entries(geometry.attributes)) (part as THREE.Mesh).geometry.setAttribute(name, attribute);
+    }
+  }
+
+  /** Parachoques que acaba de soltarse: sale colocado en el mundo, para dejarlo caer. */
+  shedBumper(): THREE.Group | null {
+    for (const bumper of [this.bumpers.front, this.bumpers.back]) {
+      if (!bumper?.fallen || bumper.piece.parent !== this.body) continue;
+      const { piece } = bumper;
+      piece.updateWorldMatrix(true, true);
+      piece.removeFromParent();
+      piece.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
+      return piece;
+    }
+    return null;
   }
 
   /** Restos calcinados. */
@@ -267,8 +438,13 @@ export class CarWear {
     for (const pane of this.panes.values()) pane.mesh.visible = false;
     for (const [lamp] of this.lamps) (lamp as THREE.Mesh).material = this.dead;
     this.holes.visible = false;
-    for (const x of [-0.4, 0.4]) this.dent(x, 0.7, 1.6, -1, 0.9);
-    this.dent(0, 0.8, -1.8, 1, 0.8);
+    for (const x of [-0.4, 0.4]) this.dent(x, 0.7, 1.9, -1, 0.7);
+    this.dent(0, 0.8, -1.8, 1, 0.7);
+    // El fuego se lleva la pintura entera: no quedan rayas que ver.
+    for (const { wear } of this.sheets) {
+      for (let i = 0; i < wear.count; i += 1) wear.setX(i, 0);
+      wear.needsUpdate = true;
+    }
   }
 
   /** Vuelve al estado de fábrica. */
@@ -285,10 +461,32 @@ export class CarWear {
       pane.uCount.value = 0;
     }
     for (const [lamp, material] of this.lamps) (lamp as THREE.Mesh).material = material;
-    for (const { mesh, rest } of this.sheets) {
-      (mesh.geometry.attributes.position!.array as Float32Array).set(rest);
-      mesh.geometry.attributes.position!.needsUpdate = true;
-      mesh.geometry.computeVertexNormals();
+    for (const side of ['front', 'back'] as const) {
+      const bumper = this.bumpers[side];
+      if (!bumper) continue;
+      this.recall(bumper.piece);
+      bumper.piece.removeFromParent();
+      bumper.bar.removeFromParent();
+      for (const part of bumper.piece.children) (part as THREE.Mesh).geometry.dispose();
+      this.bumpers[side] = null;
+    }
+    for (const sheet of this.sheets) {
+      if (sheet.before) {
+        // Suelta en la gráfica los vértices añadidos.
+        sheet.mesh.geometry.dispose();
+        const { attributes, ...own } = sheet.before;
+        Object.assign(sheet, own);
+        for (const [name, attribute] of Object.entries(attributes)) sheet.mesh.geometry.setAttribute(name, attribute);
+        delete sheet.before;
+      }
+      delete sheet.cut;
+      const { mesh, rest, normals, index, wear } = sheet;
+      const { position, normal } = mesh.geometry.attributes;
+      (position!.array as Float32Array).set(rest);
+      (normal!.array as Float32Array).set(normals);
+      (wear.array as Float32Array).fill(0);
+      mesh.geometry.setIndex(index);
+      position!.needsUpdate = normal!.needsUpdate = wear.needsUpdate = true;
     }
     for (let i = 0; i < HOLES; i += 1) this.holes.setMatrixAt(i, HIDDEN);
     this.holes.instanceMatrix.needsUpdate = true;
