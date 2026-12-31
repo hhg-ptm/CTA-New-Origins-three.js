@@ -302,6 +302,7 @@ export class Medics {
     t.siren = car.beacons = goal !== null || this.load !== null;
     if (!goal) {
       t.halt = false;
+      t.berth = null;
       t.route.head(null);
       if (this.hooks.hidden(car.x, car.z) || this.hooks.away?.(car.x, car.z)) this.retire(t);
       return;
@@ -317,7 +318,8 @@ export class Medics {
     this.look -= dt;
     if (this.look <= 0) {
       this.look = 0.8;
-      t.route.head(nearestOnRoad(this.net, stop ?? goal, true));
+      t.berth = nearestOnRoad(this.net, stop ?? goal, true);
+      t.route.head(t.berth);
     }
     const there = Math.hypot((stop ?? goal).x - car.x, (stop ?? goal).z - car.z) < (this.load ? (t.halt ? 9 : 3.2) : t.halt ? 15 : 8);
     // Atascada detrás de otro, lo que queda lo hacen a pie.

@@ -1,5 +1,5 @@
 import { BOARD_S, DON_S, HAUL_S, PUSH } from '../core/ride';
-import { blindAlley, costsTo, laneEnds, linksNear, narrow, nearestOnRoad, reverseOf, Route, type RoadNet } from '../core/roads';
+import { blindAlley, costsTo, laneEnds, linksNear, narrow, nearestOnRoad, reverseOf, Route, type OnRoad, type RoadNet } from '../core/roads';
 import { apart, from } from '../core/level';
 import { mulberry32 } from '../core/rng';
 import type { Vec2 } from '../core/geom';
@@ -107,6 +107,8 @@ export interface TrafficCar {
   siren: boolean;
   /** Tiene que detenerse donde está. */
   halt: boolean;
+  /** Punto del recorrido en el que tiene que quedarse: frena para no pasarse. */
+  berth: OnRoad | null;
   /** Lo que hace por la sirena que oye: arrimarse, parar o, si no caben los dos, seguir hasta donde quepan. */
   way: Way;
   /** Segundos que lleva apartado, y los que ya no hace caso por si la sirena no avanza. */
@@ -187,6 +189,8 @@ const BACK_MOST = 6;
 const RAM_NERVE = 0.6;
 const RAM_SPEED = 6;
 const COMFORT_BRAKE = 3.5;
+/** Al llegar a donde se queda, algo menos: con prisa, pero sin pasarse. */
+const BERTH_BRAKE = 2.6;
 /** Metros que recorre el eje trasero al entrar o salir de una plaza en línea, y a qué paso. */
 export const SWING = 6.2;
 const SWING_SPEED = 1.5;
@@ -215,7 +219,7 @@ const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
 interface Turn { room: number; by: TrafficCar | null }
 const OPEN: Turn = { room: Infinity, by: null };
 /** Sin esperar a nadie. */
-const FREE = { way: 'none', aside: 0, deaf: 0, waits: null, polite: false, knot: 0, cede: null, ceding: 0, first: 0 } as const;
+const FREE = { way: 'none', aside: 0, deaf: 0, waits: null, polite: false, knot: 0, cede: null, ceding: 0, first: 0, berth: null } as const;
 /** Conductores: identificadores y personas aparte de los vecinos a pie. */
 const FIRST_ID = 5000;
 
@@ -1567,6 +1571,7 @@ export class Traffic {
     if (t.bay >= 0) target = Math.min(target, Math.sqrt(4 * Math.max(0, this.bays[t.bay]!.along + SWING - route.along - 0.1)));
     // Al desviarse va con cuidado.
     if (Math.abs(t.wanted - t.side) > 0.3) target = Math.min(target, t.siren ? 6 : 2.6);
+    if (t.berth) target = Math.min(target, Math.sqrt(2 * BERTH_BRAKE * route.until(t.berth)));
     if (t.halt) target = 0;
     // Se ha apartado: espera a que pase el otro.
     if (t.cede && t.back <= 0) {
