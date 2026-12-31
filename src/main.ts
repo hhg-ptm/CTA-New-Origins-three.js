@@ -150,6 +150,7 @@ import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
 import { clockText, clubOpen } from './game/hours';
 import { Bindings, type Action } from './ui/bindings';
+import { FullScreen, guardKeys, isShortcut } from './ui/keyGuard';
 import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
 import { CityMap } from './ui/cityMap';
@@ -157,8 +158,8 @@ import { MapScreen } from './ui/mapScreen';
 import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
-import { FullScreen, guardKeys, isShortcut } from './ui/keyGuard';
 import { PauseMenu } from './ui/menu';
+import { SirenWatch } from './game/sirenWatch';
 import { aislesOf, barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
@@ -4193,28 +4194,22 @@ function tryAttack(held = false): void {
 const beaconLight = new THREE.PointLight(0x3a78ff, 0, 16, 1.5);
 scene.add(beaconLight);
 let sirenClock = 0;
-/** Luces y sirena de dos tonos de los coches patrulla. */
+const sirens = new SirenWatch();
+/** Luces de los coches patrulla y sirenas de todos. */
 function updateSirens(dt: number): void {
   let near: Vehicle | null = null;
-  let wails: Vehicle | null = null;
   const gap = (car: Vehicle): number => Math.hypot(car.x - player.position.x, car.z - player.position.z);
   for (const t of traffic.cars) {
     if (!t.unit || !t.out || !t.car.beacons || t.car.wrecked) continue;
     if (!near || gap(t.car) < gap(near)) near = t.car;
-    if ((t.siren || t.car.occupied) && (!wails || gap(t.car) < gap(wails))) wails = t.car;
   }
-  const before = sirenClock;
   sirenClock = (sirenClock + dt) % 1.1;
   if (near) {
     beaconLight.position.set(near.x, near.y + 2.1, near.z);
     beaconLight.intensity = (sirenClock % 0.35) < 0.1 ? 5 + cycle.night * 22 : 0;
   } else beaconLight.intensity = 0;
-  if (!wails) return;
-  const tone = (from: number, rate: number): void => {
-    if (before <= from && sirenClock > from) sound.play('horn', wails, { gain: 0.32, rate, reach: 46 });
-  };
-  tone(0.02, 1.12);
-  tone(0.57, 0.84);
+  sirens.look(traffic.cars, player.position, dt);
+  sound.blare(sirens.list, sirens.count, dt);
 }
 
 /** Coche al que se puede subir: el más cercano, vacío o con alguien a quien sacar. */
@@ -5257,7 +5252,9 @@ const PRESS: Partial<Record<Action, () => void>> = {
     if (downFor >= 0) return;
     if (!vehicle.occupied) greet();
     else {
-      sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
+      // Con la sirena puesta, la bocina cambia el toque.
+      if (official(vehicle.kind) && vehicle.beacons) sirens.swap();
+      else sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
       crowd.honked(vehicle.x, vehicle.z, vehicle.heading);
     }
   },
@@ -5612,6 +5609,7 @@ function frame(): void {
   tendMouse();
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
   if (blind) return;
+  if (menu.open || mapScreen.pausing) sound.hush();
   loop.run(() => {
     profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
     if (!menu.open && !mapScreen.pausing) keepPace(took, performance.now() - now, now);
