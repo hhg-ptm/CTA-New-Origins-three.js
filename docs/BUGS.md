@@ -35,6 +35,21 @@ Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
 | Parones de hasta 500 ms al coger un coche nada más cargar | Los coches se compilan durante la carga y el resto, más deprisa | medido |
 | En la 860M la resolución no bajaba sola y se perdían FPS | `Pace` mira la media, con tope en los píxeles de la pantalla, a 60 y a 144 Hz | medido |
 
+## Lista de fallos, 31 de diciembre
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Las ambulancias daban vueltas a la manzana del hospital | Se pasaban la parada a toda velocidad; ahora frenan para quedarse en ella (`TrafficCar.berth`). Antes no llegaban 3 de 5 viajes a San Francisco; ahora llegan 20 de 20 | prueba |
+| Disparar por detrás de un coche no daba a quien conduce | La chapa y los asientos gastan la bala, no la paran; el motor y las ruedas, sí (`pierces`). Por detrás alcanza en los 8 modelos probados | prueba y jugando |
+| ESC al comprar pausaba el juego | El ratón se vuelve a capturar al soltar la tecla, no antes | jugando, sin ventana |
+| Se entraba en las tiendas con estrellas | `Doorman` no deja pasar, salvo con un arma en la mano, que es ir a atracar | prueba y jugando |
+| Se entraba a pie en el mecánico | El portón solo se abre a quien llega en un vehículo | prueba |
+| Se atravesaban los cuerpos | Se rodean o se saltan (`roundBody`) | prueba y jugando |
+| Muertos flotando en las escaleras | El cuerpo tomaba como suelo la planta entera, no el peldaño (`World.restAt`) | jugando en la calle; dentro de casas, solo prueba |
+| Un accidente apenas hacía daño si no era de frente contra un muro | Cuenta lo que frena el coche y, contra otro, la velocidad a la que se juntan (`src/game/impact.ts`) | prueba y jugando |
+| Los coches se deformaban como plastilina | Pliegues, arañazos y parachoques que cuelgan y se caen (`src/render/carWear.ts`) | prueba y jugando |
+| **Pendiente:** el error visual de la foto del segundo reporte | La foto no venía en el mensaje | — |
+
 ## Texturas estiradas, 31 de diciembre
 
 | Fallo | Arreglo | Comprobado |

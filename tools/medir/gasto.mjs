@@ -1,5 +1,4 @@
 // En qué función se va el procesador, de media por fotograma. node gasto.mjs <compilado> <dedicada|integrada> [plaza-3p,canovas-3p…] [segundos] [segundos de asentar]
-// Con nombres legibles si se compila con `CLARO=1` (ver LEEME.md).
 import { play } from './navegador.mjs';
 import { middle, pin } from './pasadas.mjs';
 

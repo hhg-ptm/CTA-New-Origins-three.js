@@ -383,3 +383,20 @@ la publicada uno de ellos (300 ms) es la puerta del coche. **A cambio**, en la R
 La partida guionizada no era determinista del todo: la publicada llegaba a diferir de sí misma. La carga ocupaba un fotograma más o menos, y los
 disparos gastaban azar del juego solo si su sonido ya estaba listo. Ahora empieza siempre a la misma hora y sin sonido. Con eso, 0 estados y 0
 mallas distintas; en imagen, el mismo ruido que la publicada contra sí misma (23 y 21 canales por encima del límite, de 8,3 millones).
+
+# Tercera parte — 31 de diciembre de 2026
+
+La carga, en la RTX 5050 y sin contar la red, alternando versiones:
+
+| Versión | Segundos |
+|---|---|
+| Publicada en la rama (`49ac450`) | 8,0 |
+| Compilar durante la carga lo que antes esperaba (`e998701`, `86ca2d8`) | 6,9 |
+| Montar la ciudad con menos memoria (`d32d08f`) | 6,4 |
+
+- La memoria que se pide durante la carga baja de 7,7 a 5,1 GB.
+- Los lotes de la ciudad se dibujan detrás de las mallas de su material (`02cafa6`): menos cambios de material por fotograma.
+- **La ciudad es la misma:** `mallas.mjs 49ac450 .` compara 547 grupos de mallas y no difiere ninguno.
+- **Probado y descartado:** ocultar a mano lo que queda fuera de la cámara. Ganaba del 0 al 3 %.
+- **Dónde está el tope:** el dibujo lo ocupan los trozos de calle, a unos 10 µs por llamada. Bajar más pide menos llamadas o menos ciudad a la vista.
+- **Sin medir:** la carga en la 860M y los parones de nada más cargar después de `d32d08f`.
