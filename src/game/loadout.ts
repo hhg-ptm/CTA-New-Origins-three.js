@@ -11,6 +11,36 @@ export const CARRY: Record<Reach, number> = { short: 2, long: 2 };
 /** Munición que cabe en los bolsillos, sin contar la que va dentro de las armas. */
 export const POCKETS: Readonly<Record<string, number>> = { ammo_9mm: 144, ammo_shells: 48 };
 
+/** Qué arma va en cada hueco: `null`, libre. */
+export type Places = Record<Reach, (string | null)[]>;
+
+/**
+ * Huecos del jugador. Cada arma se queda en el suyo mientras la lleve: soltar la primera no cambia la segunda de hombro.
+ */
+export class Slots {
+  readonly at: Places = { short: Array.from({ length: CARRY.short }, () => null), long: Array.from({ length: CARRY.long }, () => null) };
+
+  /** Pone al día los huecos; devuelve si ha cambiado algo. */
+  sync(inv: Inventory): boolean {
+    let changed = false;
+    for (const reach of ['short', 'long'] as const) {
+      const row = this.at[reach];
+      for (let i = 0; i < row.length; i += 1) {
+        if (row[i] === null || inv.count(row[i]!) > 0) continue;
+        row[i] = null;
+        changed = true;
+      }
+      for (const { id } of carried(inv, reach)) {
+        const free = row.includes(id) ? -1 : row.indexOf(null);
+        if (free < 0) continue;
+        row[free] = id;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+}
+
 const carried = (inv: Inventory, reach: Reach): WeaponDef[] =>
   inv.items().flatMap(({ item }) => {
     const weapon = weaponById(item.id);

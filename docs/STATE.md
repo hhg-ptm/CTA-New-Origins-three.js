@@ -499,6 +499,8 @@ ortográfica) ya no existe.
 - Encima caben dos armas cortas (pistolas, cuchillo), dos largas (escopeta, subfusil, bate), 144 balas de 9 mm y 48 cartuchos, sin contar
   lo cargado (`src/game/loadout.ts`). Sin hueco se elige cuál soltar o se cancela, y se cobra después; la soltada queda en el suelo con sus
   balas y su licencia (`src/game/groundWeapons.ts`). Una caja que no cabe entera no se vende.
+- La rueda (`Tab`, `src/ui/wheel.ts`) tiene cinco huecos fijos: manos abajo, cortas a la izquierda y largas a la derecha. Los libres se ven y
+  no se eligen. Ya no hay teclas de número para las armas.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y

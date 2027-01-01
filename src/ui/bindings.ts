@@ -2,7 +2,7 @@
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
   | 'use' | 'rob' | 'greet' | 'ask' | 'provoke' | 'yield' | 'grab'
-  | 'reload' | 'wheel' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'holster'
+  | 'reload' | 'wheel'
   | 'phone' | 'map' | 'view' | 'sound' | 'debug' | 'later' | 'home' | 'fly' | 'crouch';
 
 export type ActionGroup = 'Moverse' | 'Calle' | 'Armas' | 'Cámara' | 'Juego';
@@ -31,13 +31,8 @@ export const ACTIONS: readonly ActionInfo[] = [
   { id: 'provoke', label: 'Provocar', group: 'Calle', code: 'KeyB' },
   { id: 'yield', label: 'Levantar las manos', group: 'Calle', code: 'KeyE' },
   { id: 'grab', label: 'Llevarse a alguien / carga de la furgoneta', group: 'Calle', code: 'KeyJ' },
-  { id: 'wheel', label: 'Rueda de armas (mantener)', group: 'Armas', code: 'Tab' },
+  { id: 'wheel', label: 'Rueda de armas: sacar y guardar (mantener)', group: 'Armas', code: 'Tab' },
   { id: 'reload', label: 'Recargar', group: 'Armas', code: 'KeyR' },
-  { id: 'slot1', label: 'Arma 1', group: 'Armas', code: 'Digit1' },
-  { id: 'slot2', label: 'Arma 2', group: 'Armas', code: 'Digit2' },
-  { id: 'slot3', label: 'Arma 3', group: 'Armas', code: 'Digit3' },
-  { id: 'slot4', label: 'Arma 4', group: 'Armas', code: 'Digit4' },
-  { id: 'holster', label: 'Guardar el arma', group: 'Armas', code: 'Digit0' },
   { id: 'phone', label: 'Sacar o guardar el móvil', group: 'Juego', code: 'KeyQ' },
   { id: 'map', label: 'Abrir el mapa', group: 'Juego', code: 'KeyM' },
   { id: 'view', label: 'Cambiar de cámara: desde arriba, tercera o primera persona', group: 'Cámara', code: 'KeyO' },

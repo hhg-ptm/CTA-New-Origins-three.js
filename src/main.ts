@@ -135,7 +135,7 @@ import {
 import { Reticle } from './ui/reticle';
 import { createDroppedModel, createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
 import { GroundWeapons, type Dropped } from './game/groundWeapons';
-import { CARRY, POCKETS, reachOf, regain, release, rivals, roomFor } from './game/loadout';
+import { CARRY, POCKETS, reachOf, regain, release, rivals, roomFor, Slots } from './game/loadout';
 import { swapScreen } from './ui/swap';
 import { gripHand } from './game/gripHands';
 import { localToWorld, type Building } from './world/building';
@@ -1083,6 +1083,8 @@ function upAbove({ x, y, z, floor }: { x: number; y: number; z: number; floor: n
 const FREE_PUNCH = { damage: 18, range: 1.8, cooldownMs: 520 } as const;
 
 const inventory = new Inventory(roomFor);
+/** En qué hueco va cada arma. */
+const slots = new Slots();
 const wallet = new Wallet(START_MONEY);
 const market = new Market();
 const crime = new CrimeTracker();
@@ -1241,34 +1243,6 @@ function syncEquippedWeapon(): void {
     return;
   }
   player.setWeapon(createWeaponModel(owned.weapon.id), weaponHold(owned.weapon.id));
-}
-
-function selectWeaponSlot(index: number): void {
-  if (ride) return;
-  if (vehicle.occupied || dialogOpen()) return;
-  if (index < 0) {
-    if (!arsenal.equippedId) return;
-    arsenal.holster();
-    syncEquippedWeapon();
-    notify('Guardas el arma.', 1400);
-    return;
-  }
-  const target = arsenal.owned(inventory)[index];
-  if (!target) return;
-  if (arsenal.equippedId === target.weapon.id) {
-    arsenal.holster();
-    notify('Guardas el arma.', 1400);
-  } else {
-    sound.play(target.weapon.weaponType === 'firearm' ? 'rack' : 'whoosh', null, { gain: 0.35 });
-    arsenal.equip(inventory, target.weapon.id);
-    notify(
-      target.legal
-        ? `Empuñas ${target.weapon.name} (${target.serial}).`
-        : `Empuñas ${target.weapon.name} · sin licencia.`,
-      1800,
-    );
-  }
-  syncEquippedWeapon();
 }
 
 // ------------------------------------------------------------ mensajes HUD
@@ -3923,16 +3897,17 @@ function openShop(shop: Building, focus?: string): void {
 
 function openWheel(): void {
   if (vehicle.occupied || ride || carrier() || downFor >= 0 || dialogOpen()) return;
-  const items: WheelItem[] = [
-    { id: null, name: 'Manos libres', image: '', note: 'Sin arma a la vista', illegal: false },
-    ...arsenal.owned(inventory).map(({ weapon, legal }) => {
-      const ammo = ammoById(weapon.ammoId);
-      const rounds = ammo ? `${arsenal.loaded(weapon.id)} / ${inventory.count(ammo.id)}` : 'Cuerpo a cuerpo';
-      return { id: weapon.id, name: weapon.name, image: thumbs.get(weapon.id), note: legal ? rounds : `${rounds} · sin licencia`, illegal: !legal };
-    }),
-  ];
+  slots.sync(inventory);
+  const owned = arsenal.owned(inventory);
+  const row = (ids: readonly (string | null)[]): WheelItem[] => ids.map((id) => {
+    const own = owned.find((o) => o.weapon.id === id);
+    if (!own) return { id: null, name: 'Hueco libre', image: '', ammo: '', legal: null, free: true };
+    const { weapon, legal } = own;
+    const ammo = ammoById(weapon.ammoId);
+    return { id: weapon.id, name: weapon.name.replace(' (sin registrar)', ''), image: thumbs.get(weapon.id), ammo: ammo ? `${arsenal.loaded(weapon.id)} / ${inventory.count(ammo.id)}` : '', legal };
+  });
   releaseInput();
-  wheel.show(items, arsenal.equippedId);
+  wheel.show({ hands: { id: null, name: 'Manos vacías', image: '', ammo: '', legal: null }, short: row(slots.at.short), long: row(slots.at.long) }, arsenal.equippedId);
 }
 
 function closeWheel(): void {
@@ -5521,11 +5496,6 @@ const PRESS: Partial<Record<Action, () => void>> = {
   grab,
   reload: startReload,
   wheel: openWheel,
-  slot1: () => selectWeaponSlot(0),
-  slot2: () => selectWeaponSlot(1),
-  slot3: () => selectWeaponSlot(2),
-  slot4: () => selectWeaponSlot(3),
-  holster: () => selectWeaponSlot(-1),
   phone() {
     if (phone.open) phone.close();
     else if (downFor < 0 && !ride && !player.fallen && !cabDark) phone.show();
