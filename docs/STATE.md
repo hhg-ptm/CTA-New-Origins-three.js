@@ -1,89 +1,1079 @@
-# Estado del port — 2026-12-21
+# Estado — 2026-12-31
 
-## Hecho
+Rama `prototipo-hito-1`. El detalle anterior está en [HISTORY.md](HISTORY.md);
+parte de lo que describe (saqueo, peso, comercio con civiles, cámara
+ortográfica) ya no existe.
 
-- Proyecto Vite + TypeScript + three 0.187 en la raíz del repositorio.
-- Cámara ortográfica isométrica (45°/30°, 90,51 px/m) con seguimiento y zoom.
-- **Mundo por chunks deterministas** (`src/world/chunks.ts`, `src/world/world.ts`):
-  chunks de 44×32 m; el prototipo actual está limitado al chunk `(0, 0)` para
-  mantener un espacio de pruebas pequeño, con límite físico en sus bordes.
-- **Sombras optimizadas** (`src/main.ts`): frustum 28×28 m a 1024 px, ajuste al
-  texel (`shadowTexel`) y `shadowMap.autoUpdate = false` con actualización bajo
-  demanda.
-- Edificio genérico por `BuildingDef`; cutaway por edificio (D13/D14/D16/D17):
-  cerrado desde fuera, abierto hasta la planta pisada desde dentro, paños del
-  lado de la cámara cortados al 25 %.
-- **Casas atenuadas estilo Project Zomboid** (ADR-0002): sin silueta amarilla
-  al caminar detrás de un edificio; cualquier edificio delante del personaje
-  pasa a caparazón translúcido con su tinte de fachada, sin revelar interiores.
-- Escalera transitable con hueco real en el forjado; no se puede cruzar el
-  hueco andando, solo por la rampa.
-- Muebles procedurales por planta (`src/world/furniture.ts`) y marcos/hojas de
-  puerta entreabiertas con bisagra (`src/world/building.ts`).
-- **Núcleo de sistemas de juego integrado en escena y HUD** (`src/game/`, `src/main.ts`, `index.html`):
-  - `inventory.ts`, `economy.ts`, `crime.ts`, `npc.ts` y `npcView.ts` (población low-poly determinista por chunk, civiles, policía y armero; la policía persigue cuando `wantedLevel >= 2`, y al alcanzar al jugador lo detiene: multa de hasta $25, confisca armas sin licencia y lo reinicia en el punto de inicio).
-  - HUD ampliado con `Carga`, `Objetos`, `Dinero`, `Búsqueda`, `Arma`, `Munición` y una línea `Acción` con la interacción contextual disponible (`F armería`, `F recoger arma`, `F saquear`, `F comerciar`, `F entrar al coche`/`F salir`).
-  - Cartera inicial **$180** (antes $50) para que la pistola ($140) y una caja de munición ($12) sean accesibles desde el principio.
-  - `F` es la interacción contextual única: salir/entrar al coche, abrir la armería en el mostrador, recoger armas del suelo, saquear la casa/planta donde estás (con reporte de robo si hay NPCs cerca) y comerciar con un civil cercano. `E` y `Q` ya no hacen nada (reservadas para la cámara).
-- **Sistema de armas y armería** (`src/game/weapons.ts`, `src/game/weaponView.ts`, `src/world/gunshop.ts`, `src/main.ts`):
-  - Catálogo en la armería: Cuchillo de monte ($25, 28 dmg, 2,0 m), Bate de béisbol ($45, 45 dmg, 2,3 m, 2 manos), Pistola 9 mm ($140, 34 dmg, 18 m, 9 mm), Escopeta recortada ($320, 7×15 dmg, 11 m, cartuchos del 12, 2 manos) y Subfusil ($480, 20 dmg, 15 m, 9 mm, 2 manos). Munición: caja de 9 mm ×12 ($12) y cartuchos del 12 ×6 ($12). Recompra de armas legales al 65 %; las sin licencia no se compran ni se venden.
-  - **Posesión legal solo por compra**: cada arma comprada en la armería se registra con licencia y serie (`L-0001`, `L-0002`…, `WeaponRegistry`); al venderla se revoca la licencia. La pistola sin registrar del alijo de la casa 3 (maletín con aro dorado, junto a la puerta, `(-1.4, -5.95)` en planta 0) es ilegal: no está a la venta, no se puede vender y la policía la confisca si te ve llevarla a la vista.
-  - La armería ocupa el edificio 4 de la calle inicial (fachada con cartel `ARMERÍA`, mostrador con vitrina, estantería de armas, caja fuerte y cajas; armero estático tras el mostrador que no huye ni se alerta). `F` frente al mostrador (radio 2,0 m, misma planta) abre el diálogo de armería; `Esc`, la × o el fondo lo cierran.
-  - Visuales: modelos procedurales low-poly para las 6 armas (`createWeaponModel`) y para el alijo (`createWeaponPickupModel`). El arma equipada cuelga del hueso `ElbowRight` del personaje Blender, recolocada a la palma (`+0,02, −0,008, −0,075` en local) y orientada hacia delante (cañón horizontal al apuntar, algo inclinado en reposo). Antes de cargar el GLB cuelga del brazo procedural.
-  - Combate: click izquierdo pega (puño sin arma: 18 dmg, 1,8 m, 520 ms) o usa el arma equipada hacia el cursor; las armas de fuego consumen 1 bala por disparo, exigen munición y respetan la cadencia (pistola 320 ms, escopeta 900 ms, subfusil 110 ms); mantenido repite. Dispersión normal frente a dispersión reducida apuntando (click derecho). Balística 2D con muros, coche aparcado y NPCs (`resolveShot`, `findMeleeTarget`), trazadoras visuales de 85 ms y daño por agente (`damageAgent`). El retroceso del arma se anima en `Player.attack()`.
-  - Delitos: `gunfire` (22 base, testigos a ≤16 m, misma planta) alerta a los NPCs; `assault` (40 base, testigos a ≤12 m) al acertar; `illegal_weapon` (45 base, con LOS por `firstWallDistance`, radio 10 m, repetible cada 10 s) mientras un arma sin licencia equipada es visible para la policía. Con `wantedLevel >= 2` la policía persigue; a <0,9 m arresta (multa, confiscación de armas ilegales y reinicio).
-  - Controles nuevos: click izquierdo atacar/disparar, click derecho apuntar (mira bajo el cursor, encarar, 62 % de velocidad, sin sprint), `Espacio` salto visual a pie (v₀ 4,4 m/s, g 13,5 m/s²) y freno en coche, `F` interacción contextual, `1`–`4` elegir arma del inventario, `0` guardarla. `Q`/`E` libres. Detalle y brechas (cubrirse, escalar obstáculos) en `docs/CONTROLS.md`.
-- **Diálogo de comercio y armería**: un único panel `#trade-dialog` con dos modos (`trade` junto a un civil: Conserva/Cobre/Botiquín con precios, dinero y capacidad; `gunshop` en la armería: catálogo, munición y recompra solo de armas con licencia activa). `Esc`, la × o el fondo lo cierran; con el diálogo abierto no se ataca ni se dispara.
-- **Controles objetivo (especificación del usuario, 21-dic-2026)**: guardada en `docs/CONTROLS.md`: `W` `A` `S` `D` para moverse, `F` para interacción contextual (coche, puertas, armas…), click izquierdo pegar/disparar, click derecho cubrirse/apuntar, `Espacio` saltar/escalar obstáculo, `Shift` sprint, rueda del ratón zoom y, más tarde y cuando el juego esté preparado, `Q`/`E` para girar la cámara en el eje X. Estado tras la migración de armas (21-dic-2026): `Q`/`E` liberadas, click izquierdo pega/dispara, click derecho apunta (falta «cubrirse»), `Espacio` salta en básico a pie y frena en coche (falta escalar obstáculos) y `F` cubre coche, armería, armas, saqueo y comercio (faltan puertas); brechas detalladas en `docs/CONTROLS.md`.
-- **Personaje superviviente Blender (rehaciendo por fases 1B → 2B → 3B → 1C para parecerse a la imagen A)**: guion `tools/create_survivor.py` + `tools/survivor_atlas.py`, adulto de 1,80 m en A-pose, 25 piezas, armature de 13 huesos compatible con `Player.poseRig()`, flat shading. Las fases 0–3 del commit `cf85381` se dieron por buenas técnicamente pero se rechazaron visualmente frente a la referencia A y se están rehaciendo en fases con OK del usuario entre ellas.
-  - **Fase 1B (cabeza y cuello) aprobada con retoques pendientes para la Fase 1C**: cabeza ~12 % más grande y mandíbula ancha con frente plana entre −30° y +30° (parche de cara de 4 columnas; ojos y cejas pintados solo en la cara plana frontal, invisibles de perfil); pelo como casquete ceñido sin volumen trasero ni punta en la nuca (borde recto a la altura de las orejas); barba soldada a la mandíbula, ancha y plana en el mentón, ≤ 1/4 de la cara por debajo de la barbilla y unida a las patillas; sin bandas oscuras de contorno en pelo/barba, sin manchas rosas en los ojos, cejas finas casi horizontales caídas por fuera y fila de sombra de párpado cansado; cuello corto y grueso en trapecio, con cuello de camiseta subido por detrás; 0 perforaciones piel/pelo (diagnóstico BVH). Capturas `docs/evidence/fase1B-*.png` y comparación lado a lado `docs/evidence/fase1B-comparacion-A.png`.
-  - **Fase 1C (cabeza, cuello y manos) aprobada por el usuario con tres retoques finales, ya aplicados**: reparto de los 6 huecos de paleta que dejó 3B: piel con `skin #D9B28A`, `skin_sh #BE8A62` (sombra más cálida y saturada para que no lea ceniza bajo ACES), `skin_hi #EDD1A2` y nuevo `skin_dk #8C6247`, más `lip #AE7D69`; pelo con los 3 tonos existentes reajustados a castaño cálido (`hair #523626`, `hair_dk #352318`, `hair_lt #5E4434` — este último se mantiene porque botas y suela lo comparten); barba con 3 huecos nuevos propios (`beard #4B2F21`, `beard_dk #342015`, `beard_lt #64422E`). **23 colores usados de 24; queda 1 hueco libre** para la fase final. Geometría: cráneo más ancho y bajo (rx máx 0,104, z 1,558–1,808) con `FLAT_FRONT` 28° y cara de 4 columnas (−50/−28/+28/+50°); pelo con volumen (quiff, dominio redondeado `(1−k^2.2)^0.55` con abombamiento frontal, entradas en sienes y patilla hasta 1,662); barba como masa continua con perfil inferior ensanchado (`BEARD_LOW` 1,546–1,606; borde inferior `BBOT` subido ~14 mm respecto al primer borrador 1C, de 1,547–1,614, comparable a A en perfil), borde superior en diagonal desde la oreja (1,646 a 80°) hasta la boca (1,607 a 0°), fila superior metida 4 mm dentro del cráneo (`beard_off`) para cerrar la rendija contra la mejilla, y esquina inferior trasera achaflanada en 80–100° (los vértices se meten hacia el cuello); bigote de 5 columnas encajado en la cara baja con ventana UV propia del tile de barba (sin barras ni tile completa por cara); nariz reducida a cuña corta (<1 cm de salida); orejas ligeramente inclinadas hacia atrás y menos salientes; cuello y `JacketCollar` más ajustados (sin hueco negro bajo la barbilla); manos escaladas 0,90 alrededor del puño (~10 % más pequeñas) con el mismo tile `hands` (`skin` + bandas `skin_sh`, sin trabajo de dedos). Cara pintada: frente solo con una franja fina de `skin_hi` bajo el pelo (sin bloque rectangular gris-blanco), cuencas `skin_sh`, cejas finas de 1–2 px, ojos 3×2 px (`ink` + esquina `eye_w`), nariz solo con sombra de fosas y base, labio inferior pequeño; sin bandas verticales en las columnas de mejilla. Tile de barba: sin bandas oscuras en los bordes laterales (solo filas inferiores de sombra y una grieta fina de 1 px), porque la «cuña negra» junto a la mejilla era un hueco de geometría (borde superior abierto contra la mejilla que dejaba ver la rendija al girar la cabeza) agravado por la banda oscura pintada en el lateral; ambos cerrados. Figuras: 25 piezas, **2.895 triángulos** (≤3.000), 13 huesos, sampler 9728/9984. Verificación invertida contra `ae2f2b8`: los 9 tiles de cuerpo (`jacket`, `jacket_dk`, `shirt`, `pants`, `pants_hips`, `pocket`, `zip`, `boots`, `sole`) idénticos píxel a píxel (diff 0); los 5 tiles de cabeza cambian; 0 rayas de 1 px en cuerpo. Prueba en motor (Three.js r187, GLB real): poses nuevas `neckturn`/`neckturnL` (giro de `HeadPivot` ±0,95 rad con algo de pitch) y vistas `head`, `neck`, `necklow`, `headside`, `headfront`, `beard`, `beardL`; en el cierre se repitieron solo las 7 capturas de cabeza y cuello girado (reposo, codo, hombro en ataque y caminar se conservan de la captura anterior): cuello unido al torso, sin hueco negro bajo la barbilla, costado de barba sólido y achaflanado, perfil con largo de barba comparable a A. Capturas `docs/evidence/fase1C-*.png` (estudio regenerado, `fase1C-comparacion-A.png`, `fase1C-atlas-zoom.png`, `fase1C-juego-real-escena.png`/`-1x.png`/`-2x.png`, `fase1C-juego-real.png`, `fase1C-personaje-completo.png`, `fase1C-motor-*.png` y hoja `fase1C-motor-skin.png` con 11 vistas y notas). Juego real recapturado a 1× y ×2 (personaje movido con A ~1 s hasta celda −1,8, −0,4; HUD y NPCs reales; FPS ~103): el lado en sombra de la piel lee beige cálido (saturación ~0,48–0,52 en los píxeles de piel), no ceniza; luces del juego sin tocar. Próxima etapa: fase final (queda 1 hueco de paleta y ~105 triángulos libres). Diferencias honestas frente a A: pelo y barba aún algo más claros/cálidos que el marrón chocolate de A, orejas más visibles, bigote con contorno más geométrico y cara un poco más estrecha que la de A.
-  - **Fase final (patilla/barba, verificación en juego y cierre) completada**: sin color nuevo y sin triángulos extra. La patilla se alarga hasta el lóbulo (`ANG_H` con columna a 78,75°, `RIM` 1,646 a 78,75° y 1,704 a 90°) y deja la oreja a la vista; la barba sube el arranque trasero (`BTOP` 1,654 a 80° y 1,652 a 100°), `BBOT` sube a 1,630 a 100° y el chaflán 22–40 % más `beard_pt` afinan la esquina sin pico. La V low-poly del borde del pelo sobre la oreja sigue presente pero se suaviza con la patilla larga; se anota sin gastar triángulos. Siguen 25 piezas, **2.895 triángulos** (105 libres), **23/24 colores** (hueco libre intacto), 13 joints, sampler 9728/9984 y los 9 tiles de cuerpo con `diff=0` contra `ae2f2b8`. **Juego real**: capturas con la cara hacia la cámara iso en dos direcciones de movimiento (+X y +Z), zoom 0,68, HUD/NPC reales y recortes 1×/×2; a 1× pelo/patilla (`hair #523626`) y barba (`beard #4B2F21`) se leen como dos masas con franja de piel/oreja entre ambas, sin marco oscuro continuo. **Poses reales**: `idle`, `caminar` y `ataque` (Q) capturadas en juego pausando el bucle y avanzando `Player.update`/`poseRig` con `__cta` (instrumentación temporal revertida; `src/main.ts` sin cambios); `Player.attachModel()` enlaza **13/13 huesos como `THREE.Bone`** (`missingRig=[]`, 0 nombres duplicados; registro en `docs/evidence/faseFinal-rig-bind.json`). **Armas/herramientas en mano**: el juego no tiene malla ni sistema de objeto sostenido; `CROWBAR`/«Palanca» solo es un fixture de `game.test.ts`; Q es un golpe cuerpo a cuerpo con los puños cerrados, así que no procede añadir un objeto nuevo en esta fase. **`GraphicsTarget.jpg`**: se mantiene como referencia local del usuario, añadido a `.gitignore` junto con `__pycache__/` y fuera de commits. Evidencia en `docs/evidence/faseFinal-*` (`faseFinal-juego-real.png`, `faseFinal-poses-juego.png`, `faseFinal-motor-skin.png`, `faseFinal-comparacion-A.png`, `faseFinal-personaje-completo.png`, `faseFinal-atlas-zoom.png` y recortes/escenas individuales).
-  - **Fase 2B (cuerpo) aprobada por el usuario** (cabeza y cuello sin tocar): chaqueta cerrada con cremallera propia (`Zipper`) casi hasta el cuello y V pequeña (12 cm, ~1/4 del torso) que deja ver la camiseta gris; cuello alto de chaqueta (`JacketCollar`) abierto en la V y subido en la nuca por fuera del cuello de la camiseta; sin solapas ni hombreras (la manga nace dentro del torso); una sola manga continua por brazo con codo ponderado (sin escalón ni costura); bolsillos como parches planos inclinados a ras; cinturón fino (2,7 cm) con hebilla pintada bajo el bajo de la chaqueta; cadera continua que se estrecha en V entre los muslos (sin faldón de entrepierna ni bloques de muslos); piernas con forma (muslo > rodilla marcada < gemela, bajo abierto sobre la bota); botas ~40 % más grandes (alto 0,235 m, ancho 0,15 m, largo 0,31 m) con puntera octogonal redondeada, cordones y suela propia visible (`Sole`). 25 piezas, 2.915 triángulos, 17 colores de 24, bloques ≥ 2×2 px en todo lo repintado, 13 huesos y sampler NEAREST intactos. Capturas `docs/evidence/fase2B-*.png` (incluye `fase2B-juego.png`: personaje entero a distancia de juego, cámara iso 45°/30° con suelo neutro), comparación `docs/evidence/fase2B-comparacion-A.png` y `docs/evidence/fase2B-personaje-completo.png`.
-  - **Prueba en motor antes de pintar (Three.js r187 + GLTFLoader, `tools/skin_test.html`)**: se cargó el GLB real y se movieron codo (83°), hombro, rodillas y cadera con los rangos de `Player.poseRig()`. **Bug encontrado y corregido**: las mallas de manga y pierna se llamaban `ArmLeft/ArmRight/LegLeft/LegRight`, igual que los huesos; GLTFLoader daba el nombre plano a la malla y `Player.attachModel()` (que busca por `node.name` en todo el árbol) habría enlazado esas 4 mallas como huesos. Ahora las mallas son `SleeveLeft/Right` y `PantsLeft/Right` (sin nombres duplicados en el GLB) y los 13 nombres del rig enlazan con `Bone`. Skinning correcto: codo continuo sin escalón, hombro unido al torso en ataque (-1,05 rad) y cadera/rodilla sin huecos; solo colapso normal de low-poly en ángulos extremos. Capturas `docs/evidence/fase3B-motor-*.png` y hoja de contacto `docs/evidence/fase3B-motor-skin.png`. Para repetir: `npm run dev` y abrir `/CTA-New-Origins-three.js/tools/skin_test.html?pose=rest&view=body` (poses: `rest`, `elbow`, `elbow130`, `walk`, `armsup`, `attack`, `knees`, `neckturn`, `neckturnL`; vistas: `body`, `shoulder`, `arm`, `hip`, `legs`, `head`, `neck`, `necklow`, `headside`, `headfront`, `beard`, `beardL`; `wire=1`). Comprobado que `ArmLeft/ArmRight/LegLeft/LegRight` solo existen ya como nombres de hueso (joints del GLB, armature del FBX, `player.ts`, `skin_test.html`); las 25 mallas del GLB/FBX son `SleeveLeft/Right`, `PantsLeft/Right`, etc., y ninguna animación, tool, doc o test las referencia como malla.
-  - **Fase 3B (textura y color) aprobada por el usuario**: repintado solo el cuerpo (tiles de cabeza `face/hair/beard/skin/hands` idénticos píxel a píxel a 2B, comprobado contra el atlas de `8b1352a`; botas y suela tampoco cambian). **Verificación en el juego real** (`npm run dev`, Three.js r187, zoom 0,68, escena completa con HUD y NPCs): con ACES la chaqueta se veía casi negra y el denim más saturado que en estudio; se corrigió **solo la textura** (sin tocar luces del juego). Chaqueta: base `jkt #30343A`, sombra `jkt_dk #25292E`, motas `jkt_lt #393D44`; `#434850` eliminado; jaspeado en celdas de 2 px aisladas (sin vecinas claras ortogonales y solo en filas centrales: sin motas en bajo de torso, puños ni cuello). Densidad de téxel: el tile de 32 px cubre el torso (~1 px ≈ 3,2 cm × 1,5 cm) y las mangas (~1 px ≈ 1,0 cm × 1,8 cm); por eso las motas de 2×2 se limitaron a manchas aisladas de bajo contraste. Camiseta más oscura y lisa (`#575B5F` / `#43474B`, sin líneas claras). Pantalón denim azul apagado (`den #475A70`, `den_dk #2F3F52`), sin `den_lt`, sin rayas verticales ni bloques de rodilla/cadera: solo costura frontal de 2 px (un lado del join) y bajo oscuro. Cremallera con cinta oscura, dientes 4×2 y tirador en T metálico (`zip_metal #676D76`), hebilla de cinturón metálica con el mismo metal; bolsillos como chorrera oscura + labio `jkt_lt`. **18 colores usados de 24 (6 huecos libres para 1C; `skin_hi` declarado sin usar)**; 0 rayas de 1 px en todos los tiles de cuerpo (comprobación automática de runs de 1 px); 25 piezas, 2.915 triángulos, 13 huesos, sampler NEAREST sin mipmaps (el juego lo fuerza en `player.ts`, verificado en la página de prueba). Los PNG de evidencia que aparecieron borrados se restauraron con `git restore` (66 PNG versionados presentes, 0 ausentes); ningún script de render ni hook de git borra archivos. Capturas `docs/evidence/fase3B-*.png`, comparación `fase3B-comparacion-A.png`, `fase3B-personaje-completo.png` (recorte real 1:1 + ×2 + cuerpo completo), juego real `fase3B-juego-real-escena.png` / `-1x.png` / `-2x.png` / `fase3B-juego-real.png`, `fase3B-motor-skin.png` recapturado con el GLB ajustado y atlas ampliado `fase3B-atlas-zoom.png`.
-  - **Fases 0–3 anteriores (referencia histórica)**: escena neutra `tools/render_survivor_review.py`; torso con hombros redondeados, camiseta gris bajo chaqueta abierta con solapas y bolsillos, cinturón, manos con dedos, pantalón con bolsillos y botas con suela; capturas `docs/evidence/fase0-*.png`, `fase1-*.png`, `fase3-*.png`. Artefactos: `public/models/survivor.glb`, `public/models/survivor.fbx`, `public/models/survivor-atlas.png`. Ejecutar desde la raíz con Blender 5.2: `blender --background --python tools/create_survivor.py`; render de revisión con `SURVIVOR_REVIEW_PHASE=faseN` y `tools/render_survivor_review.py` (vistas de estudio + `faseN-cabeza-A.png` + `faseN-juego.png`). Three.js carga el atlas con filtro nearest y mipmaps desactivados. El personaje se verificó después dentro del juego real a zoom 0,68 (ver Fase 3B).
-  - **Restauración de la cara 3B sobre la cabeza 1C (rama `cara-3b`, commit encima de `a5fd012`; sin push)**: la cara vuelve a la de `ae2f2b8` tocando solo lo que cambia la cara. `tools/survivor_atlas.py`: `_paint_face` restaurado de `ae2f2b8` (ojos con línea de pestaña, esclerótica y pupila, cejas finas, labios y sombra de nariz); el tile `face` sale idéntico píxel a píxel a `ae2f2b8` (`diff=0` sobre 4.096 px). Paleta: se recuperan los tonos de piel/cara `skin #D9A78A`, `skin_sh #BF9480`, `ink #392923`, `eye_w #D6C3AC`, `lip #C48F78` y se añade la clave `brow #4A3327` (tono de pelo de `ae2f2b8` solo para las cejas del tile `face`); `hair #523626`/`hair_dk #352318` y el trío de barba 1C no cambian. **22 colores usados de 24** (sin colores nuevos; huecos 23–24 libres, el 24 sigue intacto), 128×128. Frente a `3c3f01e`: `face` cambia (4096 px), `skin` y `hands` cambian por los tonos de piel recuperados (1024 px cada tile), `hair` y `beard` siguen `diff=0` y los 9 tiles de cuerpo siguen `diff=0`; frente a `ae2f2b8`: `face` y `skin` `diff=0`, los 9 tiles de cuerpo `diff=0`, y `hair`/`beard`/`hands` son los dibujos 1C (801/1024/410 px distintos), no el atlas viejo entero. Geometría (`tools/create_survivor.py`): `NOSE` y tapas restaurados de `ae2f2b8` (6 anillos, punta hasta z_glTF −0,131 m); el resto de mallas es idéntico a `3c3f01e` (comparadas las 25 mallas del GLB: solo cambia `Nose`). **Colisión con bigote encontrada y corregida**: el test tri-tri exacto sobre el GLB con la punta a 2,4 cm halló 7 cruces de la tapa inferior de `Nose` (triángulos 66–71) con la fila superior de `Mustache` (triángulos 10, 12 y 13): pares (66,10), (66,12), (66,13), (67,12), (70,10), (71,10), (71,13), con distancia mínima vértice-triángulo 0,00102 m (`Mustache` llega a y=1,645 en (0; 1,645; −0,1086)). Se subió solo el centro de la tapa inferior de `Nose` de 1,644 a 1,646 (2 mm; anillos y punta intactos; `Nose` pasa de 152 a 142 vértices, 72 triángulos); GLB/FBX/atlas regenerados con Blender 5.2. Re-test: `Nose`–`Mustache` 0 cruces (dist. mín. 0,00118 m), `Nose`–`Beard` 0 (0,03063 m), `Nose`–`Hair` 0 (0,02604 m); `Nose`–`Face`/`Head` siguen 40/40 (base embebida intencional). **25 piezas, 2.907 triángulos** (≤3.000), 13 huesos, sampler 9728/9984; atlas externo y PNG incrustado del GLB idénticos (2280 bytes, sha256 `66320d84…38fb4`), el atlas no cambia. Alineación ojos/cejas: los píxeles de ojos (96 px) y cejas (32 px) del tile `face` caen todos sobre los 14 triángulos del cuadrilátero frontal plano de la cabeza 1C (columnas −28°/+28°), con |x|≤0,045 m frente al borde del plano |x|≈0,049–0,050 m a esa altura, altura 1,697–1,721 m y profundidad z_glTF −0,105…−0,102 m; en perfil quedan de canto. Capturas comparativas con `ae2f2b8`, `3c3f01e` y el GLB restaurado en las mismas tomas (`fase3B-cara-restaurada-*.png`, 20 PNG con hojas por toma y `fase3B-cara-restaurada-comparacion.png`) en `docs/evidence/`, regeneradas tras el arreglo de nariz; sin push hasta revisión del usuario. **Piel en juego real**: captura `fase3B-cara-restaurada-juego-{escena,1x,2x}.png` (escena 830×841, 1× 320×320 y 2× 640×640 con 0 píxeles distintos del vecino más cercano; recorte en offset (254,272), zoom 0,68, personaje en x≈−1,795, z≈−0,405); caja de cara x152–167, y108–122, filtro hue 0,02–0,16 / S>0,15 / V>0,32: n=72, S mediana 0,497 (media 0,498), sombra V<0,60 n=44 mediana 0,509 (media 0,505; IQR 0,470–0,541), iluminado V≥0,60 n=28 mediana 0,489. Referencia 1C: n=62 mediana 0,492; sombra n=35 mediana 0,507; iluminado n=27 mediana 0,486. Todo ≥0,42 → **no se cambia la paleta ni las luces** (`skin_sh #BF9480` rinde S≈0,50 bajo ACES). **Nuca (`headback`)**: vista `headback` añadida en `tools/skin_test.html` junto a `headfront`; capturas `fase3B-cara-restaurada-headback-rest.png` y `-neckturn.png` (1000×1000). **Revisión hecha por medición de píxeles** (no por juicio visual): en `headback-rest`, altura de piel entre el borde inferior del pelo y el borde superior del cuello de la chaqueta en las columnas x=430–570 (piel: H 0,025–0,095, S 0,18–0,46, V>0,25): antes (`6fb4f2e`) mediana 148 px (n=141; mín 134, máx 162; x=500: y=485–619 = 134 px), después (retoque de nuca) mediana 89 px (n=141; mín 75, máx 104; x=500: y=544–619 = 75 px), 59 px menos en el centro (~3 cm); la piel llega continua hasta el cuello de la chaqueta. **Retoque de nuca (opcional)**: `RIM` del pelo bajado 3 cm en las columnas traseras 112,5/135/157,5/180/202,5/225/247,5° (1,680/1,664/1,658/1,654/1,658/1,664/1,680 → 1,650/1,634/1,628/1,624/1,628/1,634/1,650); 78,75/90/270/281,25° (patilla, oreja) y columnas frontales intactas. Sin triángulos nuevos: `Hair` sigue 688 vértices / 336 triángulos y el total 2.907 (25 piezas); 266 vértices movidos (acimut 117–243°) y 159 triángulos afectados; `Ears`, `Beard` y el resto de mallas sin cambios. UV y atlas idénticos (0 píxeles distintos en los 16.384 px del atlas; sha256 `66320d84…38fb4`): el tile `hair` sigue `diff=0`, con estiramiento vertical de la textura del pelo de ~17–20 % en las columnas traseras (misma UV cubriendo 3 cm más de altura). Capturas `headback` `rest`/`neckturn` repetidas con el GLB nuevo (`pixel-survivor-17`). **Oreja en `headback-neckturn` (medición)**: 0 píxeles cambiados entre `6fb4f2e` y el retoque de nuca en el núcleo visible x=330–379, y=435–504 (3.500 px; piel 3.268→3.268, 0 piel→no piel), y 109 px cambiados solo en el borde de pelo y=425–434; la oreja **no queda enterrada**, así que no se sube ningún vértice de pelo. Persisten los cruces tri-tri internos `Hair`–`Ears` 23→31 y `Hair`–`Head` 60→52 (malla `Ears` y patilla sin tocar). **Espalda en juego real**: movimiento puro **−X = W+A** (estado final x≈−2,705, z=−2,6; HUD celda −2,1, −2,6) y **−Z = W+D** (x=0,4, z≈−4,666; HUD celda 0,4, −4,7), ambos de espaldas a la cámara iso a 45°; `fase3B-cara-restaurada-atras-{X,Z}-{escena,1x,2x}.png` (escenas 830×841, recortes 320×320/640×640 con 0 píxeles distintos del vecino más cercano). Las capturas X y Z son distintas: `cmp` no existe en este Windows (`where cmp` no lo encuentra), así que se compararon con `fc /b` (diferencias desde el primer bloque) y SHA-256 distintos en 1×, 2× y escena.
-- **NPCs por chunk**: los chunks generados crean dos civiles y un policía con rutas deterministas; el chunk inicial añade además al armero estático (`id 4`, rol `clerk`) tras el mostrador de la armería. La población se activa por chunk. El prototipo ahora restringe el movimiento al bloque inicial.
-- **Parking y coche conducible de pruebas** (`src/game/vehicle.ts`, `src/main.ts`): dos plazas compactas al borde este de la calle inicial; el coche compacto arranca en la plaza oeste (12,425; −0,5; rumbo 0). `F` entra si el jugador está a ≤ 4,2 m y sale si |velocidad| ≤ 0,35 m/s a un lado libre; `W/S` acelera/frena, `A/D` gira, `Shift` turbo (tope 11 m/s frente a 7) y `Espacio` frena. Huella de colisión propia: 3 círculos alineados con la carrocería (offsets −1,1/0/+1,1 m, radio 0,95 m ≈ 4,1×1,9 m) contra mundo y peatones; el jugador a pie choca con el coche aparcado allí donde esté (`footCollisionWorld`). Cámara y HUD siguen al coche.
-- **Verificación en navegador real (21-dic-2026, Chrome headless por CDP contra Vite, 1280×800, `__cta`, sin errores de consola)**:
-  - **Armería y armas** (`verify_weapons.mjs`, consola vacía en los 4 flujos):
-    - Cartera inicial $180; `F` en el mostrador (5,05; −8,6), edificio 4, muestra `Armería`: Cuchillo $25, Bate $45 y Pistola $140 disponibles; Escopeta $320 y Subfusil $480 deshabilitados por dinero; Munición 9 mm ×12 $12 y Cartuchos ×6 $12 disponibles.
-    - Comprar Pistola: $180 → $40, licencia `L-0001`, HUD `Pistola 9 mm · L-0001`, munición ×0; dos cajas de 9 mm: $40 → $16, munición ×24; vender la pistola: +$91 → $107, licencia revocada (`licenses: []`), HUD `Desarmado`; `Esc` cierra.
-    - `E` dentro de la casa 1 no hace nada; `F` saquea (`Saquear: Cobre.`). `Comercio` con `F` junto a un civil: título `Comercio`, comprar Conserva deja $170 y `Conserva` en el inventario.
-    - Disparo con pistola legal (24 balas): click derecho deja `aiming: true`, mira visible en el cursor; un click izquierdo gasta 1 bala (×24 → ×23), crea 1 trazadora, acierta al civil 2 a 3,33 m (salud 100 → 66 = 34 dmg), el civil huye; `Búsqueda` sube a 5 (disparo + agresión con varios testigos). Mantener pulsado el click izquierdo 0,5 s simulado dispara 2 veces (×12 → ×10) y al soltar no dispara más; con el diálogo abierto un clic no dispara (×12 intacto, calor 0).
-    - Puñetazo sin arma: click izquierdo deja al civil 2 en 82 (18 dmg) y huye; `Búsqueda` 3; `Q` ya no golpea (82 → 82). `Espacio` a pie: altura 0,384 m a mitad de salto y 0 al caer. Apuntar con click derecho reduce el avance de 30 frames con `D` de 1,01 m a 0,62 m (62 %).
-    - Coche: `F` entra (`occupied: true`, aviso `F salir`), `W` 40 frames conduce 3,3 m (z −0,5 → 2,8; 6,69 m/s), `Espacio` durante 30 frames frena en z 3,36 (0,03 m/s), `F` sale a un lado libre (x 14,13); el aviso contextual pasa a `F entrar al coche`.
-    - Arma ilegal (alijo de la casa 3): aviso `F recoger arma`, `F` recoge la pistola sin registrar (HUD `ILEGAL`, serie vacía, 0 licencias, 1,1 kg); 70 frames dentro de la armería con el arma equipada dejan la búsqueda en 0 (los muros bloquean la visión policial) y la armería muestra la pistola como `No admitida`; al salir a la calle un agente la ve (`heat` 45, `wanted` 2), pasa a `chase` y arresta a los 75 frames (≈1,25 s simulados): pistola confiscada, $180 → $155, búsqueda 0, jugador de vuelta en el punto de inicio y agente de nuevo en `patrol`.
-    - Posición del arma en mano (caja del modelo en mundo, `state().weaponDebug`): apuntando hacia el este en (−2; 2), codo en (−1,672; 1,205; 2,134), pistola en (−1,598; 1,197; 2,110) con caja x −1,663…−1,382 / z 1,966…2,160 m y boca del cañón en (−1,400; 1,219; 1,983), 0,27 m por delante del codo en X; en pantalla la boca proyecta x 743 frente a x 672 del codo (hacia el cursor en 1180) y el disparo gasta 1 bala (12 → 11) con 1 trazadora; el arma se ve en mano en reposo, apuntando y en el golpe con bate/cuchillo (capturas en `%TEMP%/opencode/weapons-*.png`, fuera del repo).
-  - **Comercio y coche (histórico, flujo anterior)**: el comercio se verificó con `E` y cartera $50; tras la migración la cartera es $180 y el comercio se abre con `F` (ver arriba). Huella del coche: verificado que `F` entra, `W` conduce, `Shift` da turbo, `Espacio` frena y `F` sale; colisiones del coche y a pie sin cambios.
-  - Coche: a pie desde (12,425; 2,8) hacia −Z se detiene en z = 1,794 contra el morro (antes cruzaba el coche hasta z = −1,025); `F` entra (HUD «F salir»); `W` acelera hasta 6,94 m/s (tope 7) y frena en el borde sur del chunk (z ≈ 4,87–4,95); `W+Shift` en recta alcanza 10,962 m/s; `Espacio` deja velocidad 0; `W+D` gira a rumbo −1,511 y desplaza en curva; `F` con velocidad > 0,35 no saca; parado, `F` saca 1,7 m al lado y el HUD pasa a «F entrar al coche»; marcha atrás contra la fachada de la casa 5 se detiene en z = −2,856 (parachoques en −4,906 frente al collider del muro en −4,91; antes llegaba a z = −3,788 con el parachoques en −5,84, ~0,93 m dentro); a pie contra el coche aparcado en (−2,186; 3,136) se detiene en z = 4,329 (contacto teórico 4,33); `F` a 17,7 m no entra.
-- **Publicación web preparada, pendiente de habilitación**: Vite usa la base de GitHub Pages del repo y `.github/workflows/pages.yml` compila `dist/`. Consultado Actions: los dos runs compilaron bien, pero el despliegue falló porque GitHub Pages aún no está habilitado para el repo; el enlace publicado responde 404. Activar Settings → Pages → Build and deployment → GitHub Actions y volver a ejecutar el workflow.
-- **Suite Vitest (`npm test`)**: 6 archivos, 31/31 pruebas en verde (21-dic-2026). Los 8 fallos preexistentes eran el mock incompleto de `../render/textures` sin `grassTexture` (`src/render/materials.ts:49`); se añadió en `src/game/game.test.ts`, `src/player/player.test.ts`, `src/world/building.test.ts` y `src/world/chunks.test.ts`. En `chunks.test.ts` se actualizó la expectativa obsoleta de 9 chunks activos al prototipo de chunk único (`ACTIVE_RADIUS = 0`: 1 chunk activo, el central) y se añadió `src/game/vehicle.test.ts` (2 pruebas: colisión del jugador a pie con el coche y huella del coche contra muros). Con las armas se añadió `src/game/weapons.test.ts` (17 pruebas: catálogo, registro/series/revocación, arsenal, compra/venta de la armería, munición, armas ilegales y confiscación, copia del meta del inventario, `resolveShot` con perdigones/muros/plantas, `findMeleeTarget`, daño a NPCs y delitos `gunfire`/`illegal_weapon`) y en `chunks.test.ts` una prueba de la armería, el armero, el mostrador sólido y el alijo de la casa 3.
-- `npm run typecheck` y `npm run build` limpios.
-- Repositorio Git inicializado en `master` con commits limpios.
+## Hitos
 
-## Relevo para el siguiente agente
+1. **Base jugable en gris: hecho.**
+2. **Muestra con gráfico final: hecha.** El usuario dio por bueno el estilo y pidió
+   pulir cabeza, animaciones y niebla (hecho).
+   Después pidió las armas y corregir la conducción: **hecho.**
+   Luego, policía armada, atropellos y sonido: **hecho; el sonido, pendiente de que
+   lo escuche.** Comportamiento de los peatones: **hecho, pendiente de su visto bueno.**
+3. Resto del prototipo con ese estilo: clima, muebles, viento. **Hecho, pendiente de su visto bueno.**
+4. Funciones: saltar vallas, hecho. Peatones, policía, daños del coche, tráfico, dueños de coches, grupos,
+   atracos, interfaz, coches patrulla y tiendas, adelantados.
+   **Ambulancia: hecha, pendiente de su visto bueno.** Quien encuentra un cuerpo (o un agente, por radio) pide una;
+   sale una del hospital más cercano con sirena, bajan dos paramédicos, lo estabilizan, lo suben a la camilla y se lo llevan a
+   urgencias (`src/game/medics.ts`). Por dónde cabe la camilla lo dice `src/game/bedPath.ts`. Los coches corren a su punta real solo con `W`.
+5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
+   pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
+   1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**
+   2. Ciudad Monumental, intramuros: **hecha, pendiente de su visto bueno.**
+   3. Norte (Las Delicias, plaza de Argel, Barrio Nuevo, Margallo, Audiencia, Santiago, San Blas y plaza de toros): **hecho, pendiente de su visto
+      bueno.**
+   4. Oeste (La Madrila, Virgen de Guadalupe, Argentina, El Perú, parque del Príncipe y campo hasta la Ronda Norte): **hecho, pendiente de su
+      visto bueno.**
+   5. Sur (Antonio Hurtado, Alemania, El Rodeo, Ciudad Deportiva, hospital San Pedro, estación, Palacio de Congresos y avenida de la
+      Hispanidad): **hecho, pendiente de su visto bueno.**
+   6. Este (San Marquino, Tenerías, Vadillo, Fuente Concejo, San Francisco, Huerta del Conde, Espíritu Santo, Ribera del Marco y Ronda
+      Sureste): **hecho, pendiente de su visto bueno.**
+   7. Sur profundo (estación de autobuses, Nuevo Cáceres, Las Trescientas, Llopis Ivorra, Maltravieso y Vistahermosa): **hecho, pendiente
+      de su visto bueno.**
+   8. Norte alto (Aguas Vivas, cementerio, Montesol y parque comercial de la Ronda Norte): **hecho, pendiente de su visto bueno.**
+   9. Poniente (Cabezarrubia, La Sierrilla, Los Castellanos, El Vivero, Macondo, Los Arenales y El Junquillo): **hecho, pendiente de su
+      visto bueno.**
+   10. Tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías: **hecho, pendiente de su visto bueno.**
+   11. Campus de la Universidad y polígono Mejostilla, con el viaducto de la Ronda Sur: **hecho, pendiente de su visto bueno.**
+   12. La Montaña (carretera, santuario, mirador, Sagrado Corazón y casa de ejercicios) y las cocheras de los autobuses: **hecho, pendiente
+      de su visto bueno.**
+   13. Recinto ferial, con el hípico y la ITV, y polígono Ganadero: **hecho, pendiente de su visto bueno.**
+   14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
+6. Misión corta: **hecha, pendiente de su visto bueno.**
+7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
-Si retomas este proyecto, aquí es exactamente donde quedó:
+## Qué hay
 
-1. **Vehículo (hecho y verificado)**: entrar/salir con `F`, conducir con `W/A/S/D`, `Shift` y `Espacio`, colisiones y cámara de seguimiento funcionan (ver «Verificación en navegador real»). El coche es de pruebas: no hay otros vehículos, garaje ni daños/combustible.
-2. **Armas y armería (hecho y verificado en Chrome real por CDP; Playwright sigue sin instalarse)**: comprar en la armería registra licencia; las armas encontradas son ilegales; click izquierdo ataca/dispara, click derecho apunta, `Espacio` salta (visual) y `F` es contextual. Lo siguiente natural aquí: **cubrirse** con click derecho, **escalar/vallar obstáculos** con `Espacio` (la colisión 2D no cambia todavía), puertas practicables con `F`, y dar uso a los objetos de botín (Conserva/Botiquín). Las armas no tienen recarga manual ni selector de munición; el subfusil comparte 9 mm con la pistola.
-3. **Pruebas visuales con Playwright (pendiente):** instalar `@playwright/test` si se quiere automatizar el navegador usando `window.__cta` (`teleport`, `drive`, `bench`, `advance`, `state`, `pick`; `state()` incluye `vehicle`, `money`, `heat`, `wanted`, `dialog`, `pickups`, `licenses`, `weapon`, `npcs`, `aiming`, `tracers`, `jump` y `weaponDebug`) y capturar FPS reales con ventana enfocada. Ojo: Chrome headless con SwiftShader da ~1–9 FPS en las capturas; no es el rendimiento real.
-4. **GitHub Pages (pendiente, requiere el usuario):** el run 2 compiló correctamente y falló solo en `actions/deploy-pages` porque Pages está deshabilitado. Activarlo desde Settings → Pages → Build and deployment → GitHub Actions y volver a ejecutar el workflow; verificar que el enlace responde correctamente.
-5. **Siguiente paso jugable (decidir con el usuario):** `DIRECTION.md` deja abiertas conducción, supervivencia y misiones/NPCs. Hoy inventario, comercio, armas y delincuencia funcionan; el usuario pidió explícitamente ir «con las armas primero» y que la posesión legal exija comprarla en la armería. Los objetos de botín (Conserva, Cobre, Botiquín) todavía no tienen uso/consumo; el saqueo es por edificio y planta (`F`, una vez por `building.id:floor`). El siguiente paso (¿cubrirse/escalar, puertas, recarga, supervivencia, misiones?) debe confirmarlo el usuario.
+- Optimización del 30 de diciembre, con medidas, descartes y el ajuste de resolución: [OPTIMIZACION.md](OPTIMIZACION.md). Se mide y se
+  comprueba que nada cambia con [tools/medir](../tools/medir/LEEME.md). Al añadir un material que aparezca a
+  media partida hay que ensayarlo en `warmUp` (`src/main.ts`), o su primer dibujo para el juego hasta medio segundo.
+- Coches humildes de Almena, la marca inventada: Hurdes, Coria y Plasencia, y los furgones Arroyo y Tajo. Salen en el tráfico y aparcados, y se
+  venden en el concesionario popular. Se generan con `tools/create_car.py`.
+- Otras tres marcas inventadas, cada una con su escudo (`make` en `tools/create_car.py`): **Hinode**, japonesa (Sora, utilitario; Nami, híbrido;
+  Tora, cupé de los ochenta; Yama, todoterreno grande), y las españolas **Dehesa** (Encina, todoterreno de finca) y **Cigüeña** (Romera,
+  furgoneta de los sesenta con caja; Centella, cupé de los cincuenta). Capturas en `docs/evidence/marcas-y-manos/`.
+- Nueve coches de gama alta con marcas inventadas, hechos por perfiles con `tools/create_premium.py` (formas en `tools/premium.py`, piel y
+  recortes en `tools/carroceria.py`): Brennau Umbra, Auerbach Albor (Gran Coupé, Cabrio y Coupé), Karrer Pimienta, Cavalcanti Novanta,
+  Bravante Vendaval, Kaltenbach Bastión y Harlan Halcón R. Salen poco en el tráfico y se venden en Automóviles Silva. **Pendientes del visto
+  bueno del usuario.** El Vendaval es un diseño propio: la foto de referencia era un coche de otro juego.
+- Comprar (`src/ui/shop.ts`): el rótulo de la tienda y, debajo, su tarifa. Con varias secciones se empieza por la lista de ellas. Lo que se
+  prueba se ve en la escena, con la cámara en la parte del coche que toca; lo demás, en una etiqueta con su foto.
+- Taller (`src/game/tuning.ts`): pintura brillante, metalizada, mate, satinada, perlada y cromados; pinzas de freno, seis escapes
+  (`src/render/exhaust.ts`), petardeo con llama, alerones y humo de rueda de color. `W` con el freno echado quema rueda.
+  Capturas en `docs/evidence/coches-y-taller/`.
+- Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Central) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
+  pequeñas (`door_glass`) y costado de una pieza. Los turismos corrientes comparten la cara `hatch` con distinto `style`. Siguen siendo antiguos
+  a propósito el clásico, el Tora, la Romera, el Encina, el Yama y el todoterreno.
+- En primera persona, sin apuntar, las dos manos cogen el arma, y hombros y codos giran con la mirada (`LOW` en `src/game/hold.ts`).
+- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo, Romera y el furgón de la Central): portones que se abren, sitio para ir sentado detrás aunque conduzca
+  un vecino, carga (armas, munición, dinero y botín) y gente secuestrada, de dos a cuatro personas según el modelo. El secuestro es un delito
+  propio y, con la furgoneta a más de 40 m durante 75 s, quienes van dentro se escapan y avisan. Capturas en `docs/evidence/furgones/`.
+- El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.
+- Zona inventada (`src/world/zones/prototipo.ts`) con 3 m de desnivel: placita alta, soportal,
+  escalinata, muros de contención y, al sur, una plaza baja con bar, terraza, ultramarinos y
+  pista de petanca. Tres calles en circuito, con plazas de aparcamiento. **No es ningún lugar real.**
+- Cámara en perspectiva con giro, inclinación y zoom suaves; corte de muros a
+  cualquier ángulo ([ADR-0004](ADR-0004-camara-terreno-y-zonas.md)).
+- Personaje, peatones y coche siguen el relieve.
+- Armas, armería, dinero (€) y policía se conservan. Sin supervivencia.
+- Tres cámaras con `O` o desde el menú: desde arriba, tercera y primera persona (`src/render/viewpoint.ts`). Se recuerda la
+  elegida (`cta-camara`). A ras de suelo el ratón gira la vista, la mira va al centro y la bala sale hacia lo que señala, también
+  arriba y abajo. En primera persona se ve el cuerpo de verdad, sin la cabeza, y el arma sigue a la mirada (`src/game/hold.ts`).
+  En tercera, la cámara se acerca si topa con una pared, un techo, un dintel o una escalera, y entra en los edificios con el personaje; conduciendo se queda detrás. La gente y los coches aparecen tras una
+  casa o a más de 95 m. El edificio en el que se está se monta entero, con techo. Capturas en `docs/evidence/camaras`.
+- Se puede subir a coches, bancos, sillas y muros, y andar por encima. El alto de la carrocería se mide en cada modelo y vale también
+  para las balas (`src/game/carShape.ts`). Capturas en `docs/evidence/saltos-y-locales`.
+- Saltos según el obstáculo (`moveOf` en `src/core/leap.ts`): andando o corriendo contra algo se pasa al otro lado (brinco, paso de lado con la mano,
+  salto con las dos manos, deslizarse por el capó o trepar); parado delante, se sube encima. Al caer corriendo desde lo alto se rueda.
+- Motos: tirada en el suelo choca solo su silueta y se pasa por encima; se levanta, y el casco se coge, se pone y se deja en ella, también los
+  vecinos (`src/core/ride.ts`, `src/game/bike.ts`). Con la policía detrás no se lo pone. Capturas en `docs/evidence/motos-y-parkour`.
+- Los bancos y las sillas de las terrazas tienen respaldo (y el banco, reposabrazos) también para las colisiones. Encima de algo, cada pie busca
+  su apoyo; a lo bajo se sube de un paso, con la rodilla doblada, y parado delante se apoya un pie. Capturas en `docs/evidence/apoyo-de-pies`.
+- Marca inventada Almena (escudo con una almena): el Jerte sustituye al utilitario de antes y el Monfragüe, nuevo, ocupa en la calle
+  huecos de la berlina, el familiar y el todocamino. Salen de `tools/create_car.py` (`face: 'hatch'`). Capturas en `docs/evidence/coches-almena`.
+- A ras de suelo se ve hasta 820 m. La calima deja limpia la calle, empieza a notarse a unos 200 m y cierra el fondo; sigue siendo más espesa al
+  amanecer y con lluvia (`src/render/mist.ts`).
+- **Iglesia de San Juan, por cuerpos** (`src/world/zones/caceres-sanjuan.ts` y `src/world/sanjuan.ts`): nave con contrafuertes, cuerpo del reloj,
+  capilla, torre de campanas, ábside con rosetón y sacristía. **Estimado:** los altos. La lámina de la portada y el interior no están.
+- **Gasolinera de la avenida de la Universidad**, donde el Catastro daba una nave: marquesina negra, tienda y poste de precios (nombre inventado,
+  «Repsal»). Va, con las fincas corregidas de la plaza de Albatros, en `tools/rehechos.mjs`.
+- **La Madrila:** la plaza de Albatros es de solería, con La Luciérnaga y Sala Penumbra en sus soportales; la Sala Niza y los bares de copas, en
+  Doctor Fleming, Niza y Bruselas. Los bloques llevan las franjas de sus forjados (`src/world/zones/caceres-madrila.ts`). **Inventado:** los nombres.
+- Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
+  jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y
+  de El Perú, vestidos en `src/world/landmarks.ts`). `src/core/ride.ts` lleva las fases de subir, bajar y echar a alguien del coche.
+- **Pantalla de inicio** (`src/ui/home.ts`, conversación en `src/save/greet.ts`): va sobre la de carga y pregunta con quién se juega mientras la ciudad
+  se monta detrás; el juego no echa a andar hasta que se elige. Sin cuenta se empieza siempre de cero y solo se conservan los ajustes. La zona de
+  pruebas no pregunta. Medido en este equipo: 6,4 s hasta jugar, lo mismo que antes.
+- **Partida guardada** (`src/save`), solo con cuenta. `format.ts` dice qué se escribe y comprueba lo que se lee; al cambiarlo hay que subir `VERSION` y
+  añadir el paso en `UPGRADES`. `snapshot.ts` la recoge y la repone, `resume.ts` rehace los coches, `keeper.ts` decide cuándo: cada 15 s en el navegador y
+  en el acto al comprar, cobrar, guardar en un maletero, avanzar la historia o subir de estrellas. Recoger y escribir cuesta menos de 0,3 ms.
+  - **Recargar no libra de nada:** la búsqueda sigue con sus estrellas y cargos y el cerco vuelve a empezar entero; malherido, se acaba en el hospital;
+    detenido, en comisaría. Si iba en coche, aparece a pie junto a él, aparcado cerca.
+  - **No se guarda:** peatones, tráfico, patrullas, secuestrados, puertas forzadas, fotos y llamadas del móvil, ni las abolladuras.
+  - **Modo creativo:** se guarda al entrar y se deja de guardar; al salir se vuelve a esa partida. La zona de pruebas no guarda nada.
+  - Para probarlo sin cuenta al desarrollar: `?cuenta=nombre`.
+- **Cuentas** (`src/account`): Google y Firestore, en el plan gratuito. Cómo se ponen en marcha: `docs/CUENTAS.md`; mientras `project.ts` esté vacío solo se
+  puede jugar sin cuenta. Firebase se descarga al ir a entrar o si ya había sesión. `talk.ts` es la conversación, `vault.ts` junta la nube con lo que este
+  navegador no llegó a subir y `src/save/uplink.ts` decide cuándo se sube: cada 3 min si hay cambios, 60 s tras algo importante, 15 s al subir de
+  estrellas o irse, y nunca más de 80 veces por hora.
+  - Cada escritura lleva el número siguiente al que hay, y las reglas (`tools/reglas`) rechazan las demás: guarda el último sitio donde se pulsó
+    «Continuar», y el otro avisa y deja de guardar.
+  - Quien modifique su propia partida a mano puede hacer trampas: sin servidor no hay forma de impedirlo. Solo le afecta a él.
+- Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
+  lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
+  La foto, `public/portada.webp`, es la ciudad del juego vista desde el mirador de la Montaña, con sus fachadas, tejados y árboles; delante, las
+  letras y alguien sentado. La ciudad va con teleobjetivo, así que se ve más cerca de lo que está. Para rehacerla cuando cambie el mapa:
+  `node tools/portada/foto.mjs` (tarda un minuto).
+- **Descarga y arranque (26 de diciembre).** La versión publicada baja de 20,5 a 10,4 MB y, sin contar la red, tarda en arrancar 5 s en vez
+  de 10,4 (en una pestaña de fondo de este equipo). El mapa se empaqueta al compilar por columnas (`src/core/pack.ts`) y pesa 5,9 MB en vez
+  de 9,7; antes se allana el terreno al que no llega la vista (`src/world/zones/lean.ts`). Los modelos se guardan en enteros
+  (`src/core/packGlb.ts`): un coche son 0,1 MB en vez de 0,35. En desarrollo y en las pruebas se usan los archivos de siempre.
+  Se espera solo a los coches que se ven al empezar; los demás y las miniaturas de las tiendas llegan jugando (`catchUp` en `src/main.ts`).
+  Las texturas se pintan en otro hilo desde el primer momento (`src/render/paintAhead.ts`). El suelo lejano se hace por losas al acercarse, y
+  la ciudad de fondo se monta hasta 480 m, no hasta 1400. En Cánovas a 1080p el cálculo de un fotograma pasa de 9,8 a 6 ms, y los picos de 19 a 10.
+- **Memoria (26 de diciembre).** En Cánovas baja de unos 1450 a unos 850 MB. Los edificios grandes se levantan a 150 m y se sueltan a 240
+  (`lower` en `src/world/world.ts`); más lejos se ve su volumen liso, que ahora también sale del fondo. El fondo se suelta a 700 m. Las normales
+  y los colores de lo fundido van en enteros (`src/render/merge.ts`). Los resplandores de las farolas se reutilizan: había 15.178 objetos.
+  Al recorrer la ciudad el navegador puede tardar en recoger lo soltado y pasar de 1,2 GB un rato.
+- Contador de FPS, llamadas de dibujo y triángulos (incluye el pase de sombras).
+- **Personas e imagen (26 de diciembre).** `tools/create_character.py` rehace `person.glb`: manos con cinco dedos, ropa suelta con pliegues y
+  puños, brazos y piernas de piel bajo la manga corta y el pantalón corto, capuchas y nueve peinados modelados por mechones. Bajo un gorro, el
+  pelo corto pasa a rapado. Qué malla lleva cada uno se decide en `dressFigure` (`src/render/outfit.ts`).
+  Parados descansan en una pierna y al rato en la otra, y se estiran, se peinan, bostezan, se frotan la nuca, se tiran de la ropa, se colocan
+  el puño o piensan (`src/core/gesture.ts`). El jugador lo hace a los 5 s de estar quieto y con las manos libres.
+  La escena se dibuja con una vez y media los píxeles de la pantalla y `src/render/finish.ts` la reduce, la enfoca, oscurece los rincones y da
+  resplandor a las luces; si la gráfica no llega, `Pace` baja la resolución por pasos. En el menú: *Máxima nitidez* y *Efectos de luz*. Además,
+  sombras de nubes que cruzan la calle, luna más clara y farolas que llegan más lejos.
+  A 1920 × 1080 en la Plaza Mayor: 60 FPS de mediana de día y de noche; dibujar un fotograma cuesta unos 6 ms, frente a 3,5 sin los píxeles de más.
+  Al cambiar catorce veces de sitio ningún fotograma pasó de 50 ms. **Sin comprobar:** gráficas modestas. Capturas en `docs/evidence/personas/` y `docs/evidence/ambiente/`.
 
-## Decisiones registradas
+### Ciudad
 
-- [ADR-0001](ADR-0001-port-threejs.md): reglas del port Three.js.
-- [ADR-0002](ADR-0002-zomboid-occlusion-and-interiors.md): oclusión Project Zomboid, muebles y puertas.
-- [ADR-0003](ADR-0003-chunks-shadows-and-gameplay-core.md): sombras por texel, chunks y núcleo de juego.
+- De Cánovas a la Plaza Mayor, la ciudad vieja, el norte hasta San Blas y la plaza de toros, el oeste hasta la avenida de París, el sur hasta la Hispanidad
+  y el este hasta la Ronda Sureste, sin cortes; y al sur de la Hispanidad, hasta Maltravieso; al norte, hasta Montesol, y a
+  poniente de la Ronda, hasta El Junquillo. Desde ahí salen tres brazos: Mejostilla y Gredos, Aldea Moret y Las Capellanías.
+  A levante llega al campus, y al norte, al polígono Mejostilla. Las facultades llevan su fachada, su entrada y su rótulo
+  (`src/world/faculties.ts` y `zones/caceres-campus.ts`), vistos en fotografías; de la Biblioteca, Usos Múltiples y los
+  Institutos de Investigación **no se encontró foto de la fachada**: planta y cubierta salen de la ortofoto y el resto es aproximado.
+  En total, 14 445 edificios y 14 013 tramos de carril.
+- **Repaso de fidelidad de toda la ciudad (25 de diciembre).** El constructor mira dos veces la foto aérea del PNOA: 250 000 m² de jardín y
+  279 000 m² de tierra que estaban en losa ya son lo que son, y las cubiertas planas llevan su color real. La plaza Erasmus, entre Letras y la
+  Biblioteca, está solada y con sus dos filas de cipreses. En los cruces hay 1437 postes con las placas de sus calles
+  (`src/world/plates.ts`), y en el campus, tótems verdes. Los rótulos de tienda varían de color, dibujo y texto según el negocio.
+  `tools/publicos.mjs` da fachada, entrada y nombre a 89 edificios públicos (252 cuerpos) y se pasa **después** de `build_ciudad.mjs`.
+  **Aproximado:** solo hay foto libre del Auditorio, Servicios Múltiples, Hacienda, García de Paredes, Norba Caesarina, Gran Teatro y Bomberos;
+  los demás llevan la fachada típica de su clase. Los números de los tótems y el sitio exacto de placas y rótulos son inventados.
+  A 1920 × 1080: 16,6 ms de mediana (60 FPS) en ocho sitios; p99 entre 21 y 43 ms, recién llegado al sitio. Capturas en `docs/evidence/fidelidad/`.
+- **Miedo, balas y mapa (25 de diciembre).** El miedo al jugador no caduca mientras lo tengan a la vista a menos de 22 m, y se huye hasta sacarle
+  17 m; al volver a verlo, corren (`DREAD_S` en `src/game/mind.ts`), y a quien se le hizo daño se aparta siempre salvo que se le compense.
+  Balas y miradas tienen altura (`shotLine` en `src/game/weapons.ts`): pasan por encima de muretes, piscinas, bancos y muebles bajos. Los coches
+  siguen parando la bala a cualquier altura.
+  El plano se dibuja por teselas y niveles en otro hilo (`src/ui/mapTiles.ts`, `mapPainter.ts`, `mapWorker.ts`): abrir el mapa costaba 3,9 s la
+  primera vez y ahora ningún fotograma pasa de 18 ms a 1920 × 1080.
+- Este en `tools/este.mjs`: campo y barrios, el arroyo de la Ribera (`streams`, se vadea), sus pasarelas, los berrocales de la ladera, el
+  desmonte de la Ronda Sureste y la pasarela que la cruza. **Aproximado:** la cota de ese desmonte es estimada, porque el terreno del IGN es
+  anterior a la obra; y la calle La Bula cruza el arroyo a ras, sin viaducto, porque no hay medida abierta del puente.
+- Este a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 23,5 en seis sitios. **Pendiente:** en ocho zonas de
+  tráfico salieron dos toques leves, sin atasco: en la curva de la calle Concordia (956, −480) y en la cola del borde del mapa, fuera de
+  lo pisable (1237, −173). En otra pasada, uno en el cruce del Espíritu Santo (957, 1057). Capturas en `docs/evidence/este/`.
+- Sur profundo en `tools/hondo.mjs`. Calles, huellas y parques comparados con la foto aérea del PNOA en toda la zona nueva. Las manzanas con
+  patio lo tienen abierto en todo el mapa (45 lo tenían macizo), y los bajos siguen el uso del Catastro: ni las naves ni las casas de una o
+  dos viviendas llevan ya escaparates inventados (2127), solo los negocios que da OSM. **Aproximado:** la altura de las marquesinas y de unos
+  pocos cuerpos bajos que se ven en la foto y no están en el Catastro. La estación de autobuses se entra; su interior es inventado.
+- Sur profundo a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,5 en cinco sitios. En seis zonas de
+  tráfico salió un toque leve, sin atasco, en (−37, 1309). Capturas en `docs/evidence/hondo/`.
+- Norte alto en `tools/alto.mjs` y poniente en `tools/poniente.mjs`: barrios, campo, marquesinas, puentes y pistas que no trae el mapa
+  abierto, comparados con la foto aérea del PNOA. La vía cruza dos avenidas sobre tableros propios (`kind: 'rail'` en `src/world/decks.ts`).
+  Las calles de coexistencia de poniente se tratan como residenciales: en la foto tienen calzada y aceras. **Aproximado:** en la dehesa
+  hay menos encinas que en la foto, y los fustes y cantos de los puentes están estimados sobre el modelo de superficies del IGN.
+  A 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) en ocho sitios; p99 entre 25 y 37 ms, medido segundo y medio después de
+  aparecer en el sitio, con la zona aún montándose. En doce cruces, un roce leve sin atasco en (−1485, 191). El mapa pesa 17 MB (4,7 MB comprimido). Capturas en `docs/evidence/alto/` y `docs/evidence/poniente/`.
+- Los tres brazos, en `tools/brazos.mjs`: calles, medianas, jardines, árboles y aparcamientos comparados con la foto aérea del PNOA, y puentes
+  de la Ronda Norte con la cota medida en el relieve y el modelo de superficies del IGN. El mapa ya no es un rectángulo: `reach`
+  (`src/world/reach.ts`) dice hasta dónde se puede ir.
+- La Montaña, en `tools/monte.mjs`: huellas de OpenStreetMap, alturas del modelo de edificios del IGN y aparcamiento y canchos de la foto
+  aérea; portada, templete, letras azules y Sagrado Corazón, a mano en `src/world/monuments.ts`. La cumbre lleva una malla de medio metro
+  (`src/world/zones/caceres-cumbre.ts`, `patches` en `TerrainGrid`): muros, rampa, paseo y peñas, con las cotas del IGN en la carretera y la
+  explanada. **Aproximado:** el alto de las peñas, los tejados y la parte de atrás del santuario, y la casa de ejercicios.
+- **Mapa sin huecos (28 de diciembre).** Los 7,8 × 10 km se recorren enteros (`tools/rectangulo.mjs`). El campo de entre los barrios lleva las
+  casas del Catastro, los caminos, cercas y charcas de OpenStreetMap, el relieve del IGN y el arbolado de la foto aérea
+  (`tools/campo.mjs`, que se pasa antes de `build_ciudad.mjs`). Los quince puentes de la autovía, las carreteras y el tren salen de
+  `tools/puentes.mjs`. Las carreteras van con cuneta de tierra, sin acera ni bordillo, y solo hay farolas junto a las casas y en las glorietas.
+  Los vecinos siguen saliendo solo en los barrios (`settled`).
+  Alrededor, el mapa de la tecla M y el pequeño pintan la comarca de verdad: carreteras, ríos, embalses y pueblos (`tools/comarca.mjs`,
+  `caceres-comarca.json`). Esa parte no se pisa. Los colores del mapa son más claros. Capturas en `docs/evidence/mapa-completo/`.
+  La autovía y las carreteras llevan arcén y rayas. A 1920 × 1080, 60 FPS de mediana en Cánovas, la A-66, la sierra y el Guadiloba, con p99 de
+  17 ms en el campo y 50 ms en Cánovas recién llegado. De la descarga al juego, 9 s (antes, 8 s), y unos 980 MB de memoria tras un rato.
+  **Aproximado:** la altura libre, los pilares y la pendiente de los puentes, y el matorral.
+- El ferial y el Ganadero, en `tools/ferial.mjs`: explanadas, pistas del hípico y linderos de las fincas, calcados de la foto aérea del PNOA con
+  unos dos metros de error (el Catastro no divide las fincas del Ganadero). Las naves de la ITV salen de
+  OpenStreetMap, porque el Catastro no las trae. Calles sin acera, tapias de bloque, postes de la luz y caballos.
+  **Inventado:** dónde está cada portón y cuál está abierto, el color de las casetas, los postes y los caballos. Las casetas y la noria de mayo
+  no están: el recinto se ve como el resto del año. A 1920 × 1080,
+  60 FPS en tres sitios, con p99 de 17 ms. Capturas en `docs/evidence/ferial-y-ganadero/`.
+- **Repaso a pie de calle (25 de diciembre).** Cada barrio se ha mirado con la cámara a la altura de una persona (`tools/gira.js` monta una
+  lámina de seis vistas) junto a la misma vista de la calle real, solo como referencia visual: ni geometría, ni texturas, ni capturas salen de
+  ahí. Es una muestra de calles por barrio, no todas las de la ciudad. Lo que cambió:
+  - Bajos: hay tienda solo donde el Catastro da comercio o el mapa abierto sitúa uno (`tools/bajos.mjs`, `fronts` en `FlatsDef`).
+  - Colores (`tools/color_fachada.mjs`, `tools/colores.mjs`): de la foto de fachada del Catastro en 3703 parcelas de unas 11 000, porque el
+    servicio limita las descargas; los demás, vistos desde la calle, tomados de los vecinos o los habituales de su época y clase.
+  - Alturas contrastadas con el láser del IGN. Patios y jardines con tapia, verja o malla (`tools/lindes.mjs`, `src/world/fences.ts`).
+  - Contenedores, buzones, fuentes, badenes y señales de paso (`tools/mobiliario.mjs`, `src/world/fixtures.ts`).
+  - Coches aparcados a los dos lados, en batería (`tools/baterias.json`) y en filas centrales, donde caben; dibujados por lotes
+    (`src/game/parkedCars.ts`). Las calles se centran entre fachadas en cuatro pasadas para que quepan.
+  - Las medianas anchas de toda la ciudad van con jardín o tierra según la foto aérea.
+  - Vallas que faltaban (`tools/cercas.mjs`): las que trae OpenStreetMap, jaulas de pistas, piscinas de comunidad, parques de perros,
+    subestaciones y fincas de bloques, colegios, naves y campo. Lo que está cerrado se decidió mirando 685 fotos de fachada y unos 45
+    puntos a pie de calle. **Sin comprobar:** la vía del tren (27 km), los solares vacíos y la mitad de los parques infantiles, que
+    siguen como estaban. A una reja o malla se le ve y se le dispara a través. Láminas en `docs/evidence/vallas/`.
+  - Centro comercial Ruta de la Plata (`src/world/mall.ts`, `src/world/mallPlan.ts` y `src/world/zones/caceres-ruta.ts`): contorno del
+    Catastro, cubierta según la foto aérea y las cuatro fachadas y las galerías rehechas mirando fotos a pie de calle: bloque partido,
+    pilares verdes, pórtico de cinco marcos, boca del aparcamiento en la esquina de poniente, torretas y escaleras rojas a la avenida.
+    Dentro, galerías con bóveda y lucernario, plaza con terraza y rampa mecánica. Abajo, aparcamiento bajo toda la planta, con 770
+    plazas (el de verdad ronda las mil) y entrada y salida para coches. Hay 58 locales con nombres inventados y gente; en cinco se
+    entra y se compra. **Aproximado:** el reparto de los locales sale del plano del directorio, ajustado a las medidas del Catastro;
+    los fondos y el dibujo del aparcamiento son supuestos. La rampa mecánica no se mueve. Láminas en `docs/evidence/ruta-de-la-plata/`.
+  - Los edificios grandes, que se levantan al acercarse, no paraban a nadie: arreglado (`boxesOf` en `src/world/world.ts`).
+  - Segunda ronda (25 de diciembre): unas 90 calles más, repartidas por norte, oeste, sur, este, casco viejo, centro y polígonos. Corrige para
+    toda la ciudad el arbolado de calle (antes salían encinas y olivos junto a la acera), pone cintas de losa a los lados del empedrado, zócalos
+    pintados en las casas viejas y un asfalto más claro. Calle a calle: 65 indicaciones de color más, palmeras en las medianas de Miliarios,
+    Constitución y Antonio Silva, coches en batería en la Ronda de la Pizarra y Narciso Puig, y caminos de tierra en Mar Báltico y Olivar de
+    Fuente Bárbara. A 1920 × 1080: 60 FPS de mediana en seis sitios y p99 de 22 a 34 ms.
+  - Pendientes de esa ronda, ya hechos: batería a los dos lados de las dos calzadas de Atahualpa y junto a Clavel (Amapola); tapia de ladrillo en
+    Zurbarán; muro de contención de San Roque; adelfas y quitamiedos en la avenida del Ferrocarril, junto al centro comercial; bordillo rojo y
+    blanco en Las Arenas y quitamiedos en la N-521, sin acera; San Blas con solado ocre, calzada de adoquín gris a ras (`pavers`) y terrazas;
+    pretil y barandilla en Fuente Rocha y Concepción Arenal; valla en toda la mediana de Alemania. Se declaran en `tools/repaso.mjs`
+    (`BORDES`, `MUROS`, `LADRILLO`, `ALBERO`, `ADELFAS`, `QUITAMIEDOS`, `SIN_ACERA`, `UN_CARRIL`). A 1920 × 1080: 60 FPS de mediana en
+    seis sitios y p99 de 24 a 32 ms.
+  - Bolardos del mirador de Concepción Arenal y paneles de curva de Fuente Rocha (`BOLARDOS` y `PANELES` en `tools/repaso.mjs`): vistos desde
+    la calle, con la posición sacada a ojo de esa vista. Las pérgolas apuntadas en Amapola no están: ni la foto aérea ni las vistas de Amapola
+    y Dalia las enseñan. Lo que hay entre los bloques son cuatro suelos de goma con juegos
+    (`GOMAS`), medidos en la foto aérea. **Sin comprobar:** qué juego tiene cada uno.
+  - Juegos en los 63 parques infantiles de OpenStreetMap (`playgrounds` en `tools/mobiliario.mjs`). El recinto es real; qué juegos hay y cómo
+    están puestos **no consta**: se reparten según el tamaño.
+  - Comprobado: 86 edificios, con los 40 mayores, paran al jugador. A 1920 × 1080, con el servidor de desarrollo: 60 FPS de mediana en siete
+    sitios y p99 de 22 a 31 ms. Capturas en `docs/evidence/pie-de-calle/`.
+- Las pruebas leen `caceres.json` del disco (`readMap` en `vite.config.ts`): pasado por el empaquetador, Vitest no puede con su tamaño.
+- La Universidad Laboral, en `tools/laboral.mjs`: cada casa de la residencia y cada pabellón por separado, con sus galerías cubiertas y su
+  jardín, según el Catastro y la foto aérea. **Sin comprobar:** el color y las ventanas de las fachadas, que desde el aire no se ven.
+- Los edificios que el Catastro da como servicio público no llevan tiendas, aunque el mapa abierto sitúe allí una empresa; tampoco los bloques
+  sin un comercio conocido a menos de 70 m. En los barrios nuevos, la tierra que se ve en la foto entre edificios ya no se pinta de losa,
+  y la acera llega hasta el bordillo.
+- La carretera de Badajoz consta cortada por obras y aquí se dibuja abierta, como en la foto. El carril bici que salva la Ronda Sur va a ras.
+- Brazos a 1920 × 1080 (24 de diciembre): 16,6 ms de mediana (60 FPS) y p98 por debajo de 31 en seis sitios; sin toques entre coches en
+  esos seis. Capturas en `docs/evidence/brazos/`.
+- Repaso de todo el mapa (25 de diciembre), por cuadros y contra el mapa abierto, la foto aérea y las cotas del IGN. Sentidos, rotondas y pasos
+  cuadraban. Corregido, en `tools/repaso.mjs`: 122 edificios que se ven en la foto y el Catastro no trae; las calles, que en las laderas se
+  inclinaban de lado, van ya llanas y el talud queda detrás de la acera; la Ronda Sureste, que iba 17 m por encima del terreno, a su cota; la
+  carretera de Badajoz, sobre las vías por un puente, y los arranques de cinco puentes, sin escalón; y 58 pistas de deporte por las que asomaba el terreno, ya llanas, a su cota y con muro
+  de contención (`y` en `CourtDef`). **Aproximado:** la zanja de la Ronda Sureste, estimada entre las cotas de sus puntas. A 1920 × 1080: 16,7 ms de mediana
+  (60 FPS) y p99 de 17 en cinco sitios; sin toques entre coches en ocho zonas. Capturas en `docs/evidence/repaso/`.
+- Medianas estrechas (25 de diciembre): 11,7 km en `MEDIANS` de `tools/repaso.mjs`, clasificadas a ojo sobre la foto aérea: con seto, enlosadas
+  o de doble raya, cortadas en pasos y cruces. **Aproximado:** el ancho es el mismo para cada clase, y las cebreadas van con doble raya. Las
+  piscinas mandan sobre el talud de la calle y quedan a ras; las paradas se corren hasta donde la acera está libre. A 1920 × 1080: 16,7 ms de
+  mediana (60 FPS) en cuatro sitios, con p99 de 24 a 29 recién llegado. Sin toques entre coches con el jugador en la acera; si se planta en
+  medio de la avenida de la Constitución, a veces se alcanzan dos.
+- La carga depende mucho menos del tamaño del mapa: los edificios enormes se levantan al acercarse (`World.raise`), el fondo lejano hasta 1400 m,
+  y los pavimentos, los edificios, los semáforos y las plazas de aparcamiento se buscan por cuadros. De abrir la página a poder jugar,
+  con la versión compilada en local: de 30 s a 9 s.
+- La pintura de la calle se apoya en el suelo tal como se dibuja (`drawnHeightAt`): antes el asfalto tapaba trozos de paso en cuestas torcidas.
+- Regenerar el mapa entero tarda unos 5 minutos y necesita `node --max-old-space-size=12000 tools/build_ciudad.mjs`.
+- Sur en `tools/sur.mjs`: lo que se ve en la foto aérea y no trae el mapa abierto (aparcamientos en batería, marquesinas, pasos de cebra,
+  descampados). Puentes en `src/world/decks.ts`: se pasa por encima y por debajo, a pie y en coche; cada cual pregunta por su suelo con
+  `from` (`src/core/level.ts`). Vías, andenes, tren parado y gasolinera en `src/world/railway.ts`; el regional que llega, para y se va, en `src/game/train.ts`.
+  Las alturas de tableros, marquesinas y bloques están contrastadas con el modelo de superficies del IGN (láser desde avión, malla de 2,5 y
+  5 m, CC BY 4.0). La estación y el Palacio de Congresos tienen interior (`src/world/hallRooms.ts`).
+  74 bloques cambian de altura porque el Catastro se iba más de planta y media de lo medido. El vuelo es el de la primera cobertura: lo
+  construido después sigue con las plantas del Catastro. Los tejados viejos no se suben, porque la cumbrera mide de más.
+- Sur a 1920 × 1080 (24 de diciembre): 16,7 ms de mediana (60 FPS) y p99 por debajo de 21,2 en estación, los dos puentes, Alemania y Palacio.
+- Pistas de deporte, piscinas, fuentes y estanques en `src/world/leisure.ts`, donde los da OSM y con el terreno llano debajo. En el oeste los
+  árboles se ponen donde se ven copas en la foto aérea del PNOA; el tipo de árbol es estimado. La Ronda Norte se ve y se conduce, pero no
+  tiene tráfico: en este trozo de mapa no enlaza con ninguna calle. Los pabellones del parque son bloques sencillos, sin su forma real.
+- Los colegios, centros de salud y polideportivos ya no llevan tiendas en los bajos.
+- Jardines y árboles de toda la ciudad (no solo del oeste) salen de la foto aérea: `build_ciudad.mjs` mira qué es verde, hace jardín lo que tiene
+  cinco metros de ancho y planta donde ve copas (187 jardines, 8.786 árboles). OSM llama «parque» a los jardines entre bloques y antes se enlosaban.
+  Solo se ha comparado con la foto aérea: no hay fotos libres a pie de calle de La Madrila, así que fachadas y especies son estimadas.
+- Se aparca a los dos lados donde cabe, lejos de las esquinas; en curvas cerradas no hay plazas. Los caminos y escaleras van por encima del jardín.
+- Revisión de todo el mapa contra la foto aérea del PNOA (25 cm por píxel): isletas, cebreados, aparcamiento del parque del Príncipe y pistas que OSM
+  no trae o da mal están calcados a mano en `tools/calco.mjs`. Las calles se centran entre fachadas y las plazas se arriman al bordillo; donde no hay
+  bordillo al lado, no hay plaza. Lo que tapan árboles o sombras, y las aceras a ras de suelo, no se ha podido comprobar.
+- `tools/aerea.mjs` recorta la foto aérea en coordenadas del juego; `tools/roces.js` cuenta los golpes del tráfico.
+- Tres discotecas en La Madrila en las que se entra: Sala Niza, La Luciérnaga y Sala Penumbra. **Inventado:** los nombres, la gente, el interior y el
+  local exacto; el barrio sí es la zona de copas. Detalle en «Discotecas».
+- Plaza de toros en `src/world/bullring.ts`, hecha con fotos delante: se entra al ruedo por la puerta grande y los arcos que tapan se apartan.
+- Ante cada casa que pisaría la calzada se deja un palmo de acera, y las escaleras acaban en el bordillo. Donde el mapa corta una avenida, los
+  coches dan media vuelta fuera de la vista: sin eso los barrios del borde se quedaban sin tráfico.
+- `node tools/build_ciudad.mjs` genera `src/world/zones/caceres.json` (unos 5 min, con las fuentes ya descargadas).
+- Casco antiguo en `src/world/oldtown.ts`: casas encaladas, casas fuertes, iglesias, campanarios, torres y murallas. El
+  umbral de cada puerta sigue la cuesta de su calle.
+- **Real:** trazado, huellas, plantas, relieve, línea de las murallas y sitio de los monumentos. **Inventado:** fachadas
+  corrientes, colores, rótulos, terrazas y parte de los árboles, bancos y farolas.
+- Hechos con fotos delante, simplificados: Ayuntamiento, Bujaco, ermita de la Paz, letras de la Plaza Mayor, Gran Teatro, Arco de la Estrella,
+  Arco del Cristo, San Pedro de Alcántara, San Jorge, campanarios, Golfines de Abajo, Veletas y Torre de Sande. San Jorge
+  va en su hornacina del muro. Genio, Leoncia y Nazareno siguen sin contrastar.
+- San Francisco Javier (`src/world/zones/caceres-compania.ts` y `compania` en `monuments.ts`), con fotos libres delante: torres encaladas con
+  esquinas de sillar, portada de dos cuerpos, frontón con cruz, terraza y escalera doble por la que se sube. La planta es la de OpenStreetMap.
+  **Aproximado:** el relieve alisa el desnivel y cada tramo tiene menos peldaños que los 24 reales; la portada va sin su talla fina.
+- En los tejados a dos aguas el alero sube con el hastial, y en las casas viejas no se abren ventanas por debajo del tejado del vecino.
+- Dos quioscos, en el parque Gloria Fuertes y en la avenida de España. **Inventado:** su aspecto.
+- Intramuros el empedrado es de paso compartido: los vecinos pasean por la calle.
 
-## Pendientes de la fase final (sin tocar en este cierre)
+### Calles gastadas
 
-- **Rodilla al andar**: revisada; ninguna captura (reposo, caminar, ataque ni juego real) muestra un problema en la rodilla, así que el rango `0.18 + pace * 0.46` en `KneeLeft/Right` no produce artefacto visible. No se toca; revisar solo si aparece un problema en alguna captura.
-- **Nuca**: revisada por medición de píxeles con `headback`: piel entre pelo y cuello de chaqueta en `rest` 148→89 px de mediana (x=500: 134→75 px; 59 px menos ≈3 cm); pelo trasero bajado 3 cm (112,5–247,5°) sin triángulos nuevos y con el tile `hair` en `diff=0` (estiramiento vertical ~17–20 % en columnas traseras); en `neckturn` el núcleo de la oreja x=330–379, y=435–504 tiene 0 píxeles cambiados (piel 3.268→3.268; no queda enterrada); patilla y oreja sin tocar. Se cierra. Solo permanece el dentado low-poly del borde de pelo/sien ya anotado.
-- **Hueco bajo el bigote visto desde abajo**: anotado, sin cambio.
-- **Flap negro del cuello alto**: anotado, sin tocar.
-- **Dientes de sierra en la sien**: anotado, sin tocar.
-- **Chaqueta muy oscura sobre suelo oscuro en el juego**: anotado, sin tocar.
+- `src/world/streetwear.ts` reparte por trozo tapas de registro, sumideros junto al bordillo, zanjas y baches remendados, tapas de
+  acera y las franjas de botones de los pasos. El sitio de cada pieza es inventado (ningún dato abierto lo dice) y siempre el mismo.
+- El asfalto lleva manchas, grietas y aceite, y la acera, chicles, en el shader del terreno (`src/render/materials.ts`). La pintura
+  vial está desgastada y el bordillo tiene juntas.
+- La línea de detención se retira si cae sobre un paso (`clearOf` en `src/world/marking.ts`).
+
+### Tiempo
+
+- `src/game/weather.ts`: raso, nublado o lluvia, con cambios graduales y un suelo que tarda en secarse. `__cta.sky('rain')` lo fija y
+  `__cta.sky(null)` lo suelta; en el modo creativo hay botones.
+- `src/render/wetness.ts` guarda los valores que comparten los materiales: suelo mojado, charcos con el cielo, ondas de las gotas y
+  tejas y muros oscurecidos. La lluvia (`src/render/rain.ts`) y las hojas sueltas son dos llamadas de dibujo.
+- Con lluvia, tres de cada cuatro peatones con las manos libres abren paraguas, y todos van más deprisa. Las terrazas, los corros y los
+  bancos se vacían en unos segundos y nadie vuelve hasta que escampa; solo siguen las visitas guiadas.
+- `src/render/headlights.ts`: haz de los faros, una sola llamada para todos los coches y ninguna luz real. `shineOn` pasa los
+  seis coches más cercanos al material de todo lo que está de pie: personas, coches y paredes se iluminan delante del morro. Faros y pilotos se
+  encienden de noche o lloviendo si alguien conduce; al frenar, los pilotos se avivan. La luz se corta en el coche o la pared que tenga
+  delante (`BeamStops`), con su sombra detrás; un poste no la corta.
+- En mojado (`road.wet`, en `vehicle.ts`) todos los vehículos pierden un 30 % de agarre y de freno, y un 12 % de tracción; el tráfico
+  baja un 15 % la velocidad. Medido en el juego a 25 km/h: 2,7 m de frenada en seco y 3,8 m en mojado.
+
+### Lo que cuelga de las fachadas
+
+- `src/world/facadeWear.ts`: cables grapados a la altura del primer forjado, cajas de la luz y del gas, número y buzón junto al portal,
+  canalones y placas de vado. En las azoteas, placas solares, depósitos y parabólicas (`src/world/rooftop.ts`).
+
+### Aceras y tejados
+
+- La calzada se funde en una sola pieza en `tools/build_ciudad.mjs`: esquinas redondeadas y cortada en cuadros de 32 m. Cada triángulo entre
+  carriles se miró en la ortofoto del PNOA (IGN) y es jardincillo, isleta, cebreado o solo asfalto. Las dos isletas de palmeras junto a la fuente
+  luminosa están dibujadas sobre ella.
+- Bordillo con relieve en `src/world/kerbs.ts`, rebajado en los pasos y a franjas rojas y blancas en las isletas de Cánovas.
+- Tejados con hiladas de teja en volumen, cumbrera, alero y chimenea (`reliefRoof` en `src/world/oldtown.ts`); a lo lejos son lisos. La ortofoto
+  decide qué bloques modernos llevan teja (881) y cuáles azotea, y si la teja es vieja o nueva.
+
+### Rendimiento
+
+- **Carga (31 de diciembre).** En la RTX, de 8,0 a 6,4 s sin contar la red, y pide 5,1 GB de memoria en vez de 7,7. Ver la tercera parte de [OPTIMIZACION.md](OPTIMIZACION.md).
+- **Vista larga (29 de diciembre).** Se ve la ciudad entera, hasta 3,2 km (`MIST_END_M`; antes, unos 820 m). A ras de suelo hay tres capas:
+  - **De cerca,** 5 × 5 trozos con todo (`ACTIVE_RADIUS`; antes, 7 × 7).
+  - **A media distancia,** hasta 13 × 13 trozos (`MIDDLE_RADIUS`, `src/world/middle.ts`): fachadas, aceras, farolas y árboles de verdad, sin
+    lo que no llena un píxel (`src/render/thinner.ts`) y en lotes (`src/render/batch.ts`). Desde arriba no hace falta y no se monta.
+  - **El resto de la ciudad** (`backdrop.ts`, `farGround.ts`, `distance.ts`), en lotes. Se monta entera en la pantalla de carga, mientras
+    la gráfica compila (`World.survey`).
+- **Copas de los árboles** (`src/render/canopy.ts`): una llamada por especie y una pasada previa solo de profundidad. En Cánovas bajó
+  el fotograma de 14,8 a 10,4 ms. Las farolas apagadas o fuera de alcance ya no se calculan (`skipDarkLamps`).
+- **Medido a 1920 × 1080, enchufado, alternando con la versión anterior.** Dos pasadas de cada una; mediana del fotograma. Quieto, dibujo y
+  gráfica: 12,2 ms (antes, 13,2). Recorridos a 14 m/s: 16,3 ms (antes, 17,0) y 18,6 (antes, 18,1). Es un empate: entre pasadas
+  iguales hay hasta 3 ms de diferencia. **Límites:** parado, el anillo de media distancia tarda unos 40 s en completarse; corriendo por calles nuevas
+  no llega a montarse y se ve el fondo sencillo. Quedan tirones sueltos al entrar en zonas nuevas (el peor, de medio segundo o más, en las dos
+  versiones). La noche se ha mirado, pero no se ha medido.
+- **Memoria:** unos 2,7 GB tras dos recorridos, igual que antes. Las mallas son menos de 0,4 GB; falta saber qué ocupa el resto.
+- **Última medida (24 de diciembre), 1920 × 1080, 36 s a 16 m/s.** De día: 13,3 ms de mediana, 99 % por debajo de 19,6 y ningún fotograma de más de
+  50 ms. De noche: 13,3 de mediana, 99 % por debajo de 19,4 y el peor de 32 ms (antes, 104 ms y tres de más de 50).
+- El fondo lejano y los edificios enormes solo se recorren si entran en cámara (`World.cull`), y el fondo se monta por trozos: de 2,9 s a 0,06 s.
+- La descarga baja de 7,4 a 3,6 MB: el mapa va comprimido a saltos, y los modelos se publican en `.bin` (gzip) y se abren en `src/render/model.ts`. (Cifras de entonces; las de ahora, arriba.)
+- Medido a 1920 × 1080 en el equipo de desarrollo: 13,3 ms por fotograma (75 FPS). En cuatro recorridos que cruzan el mapa a 22 m/s, el
+  99 % de los fotogramas baja de 20 ms; en la última pasada, de unos 100 s, hubo un solo tirón de más de 33 ms (61 ms).
+- En el norte, 25 s a 16 m/s: 13,2 ms de mediana, 99 % por debajo de 20 ms y cinco fotogramas de entre 24 y 33 ms (`tools/recorrido.js`).
+- Los trozos se montan por pasos y se suben a la gráfica poco a poco antes de verse (`World.warmUp`). Se guardan 120; los
+  más lejanos se sueltan (`World.forget`), así que la memoria no crece al recorrer la ciudad.
+- Los peatones piden camino y se calcula entre fotogramas (`PathGrid.ask` y `work`, con `lazy`). Antes una sola búsqueda
+  podía parar el juego 190 ms. En las pruebas `lazy` está apagado.
+- **Lejos del jugador no hay nadie de verdad.** Los vecinos y trabajadores a más de 78 m se borran o se mudan cerca (`Crowd.clearFar`); el tráfico
+  se retira a 172 m y los coches con dueño, igual, los autobuses entre 135 y 290 según se vean, y las patrullas a 130. El coche propio se queda donde se dejó, sin
+  dibujarse a más de 135 m. Si alguien vuelve a salir, recuerda lo que vivió.
+- Three.js rehacía cada fotograma las matrices de los 14 000 objetos de la escena: 4 de los 6 ms de dibujo. La ciudad y las farolas ya
+  no se recorren (`settled`) y los coches retirados tampoco (`restful`), en `src/render/idle.ts`. Quien mueva algo dentro de la ciudad
+  tiene que llamar a `updateMatrixWorld(true)` en esa pieza.
+- Montar barrio, caminos, interiores y figuras se reparten lo que sobra del fotograma (`spare`, 10 ms en total).
+- El teletransporte del mapa monta antes el destino (`updateJourney`), cosa de un segundo, en vez de parar la imagen entre 150 y 490 ms.
+- Si la gráfica no llega a 57 FPS, baja la resolución de dibujo hasta la mitad; si no sirve de nada, la devuelve (`Pace`). No baja de los
+  píxeles de la pantalla si el freno es el procesador. Medido en la Radeon 860M y la RTX; a 60 y a 144 Hz.
+- `tools/recorrido.js` recorre 700 m de calles a 16 m/s y dice qué alarga cada fotograma lento. A 1920 × 1080, fotogramas de más de
+  24 ms: 32 de 2400 antes y 4 de 2100 después; el peor, de 32 a 27 ms. Dibujo en CPU: Plaza Mayor 5,5 → 2,3 ms, Cánovas 5,3 → 2,7.
+
+### Cánovas
+
+- De Clara Campoamor y el Edificio Múltiples a la Cruz de los Caídos, a escala real.
+- Fuentes (se descargan a `tools/cache/`):
+  calles, jardines, pasos y filas de árboles de OpenStreetMap (© colaboradores, ODbL); huellas y alturas del Catastro;
+  relieve MDT05 del IGN (CC BY 4.0). La atribución está en el menú, *Cómo se juega*. Encaja con la ortofoto del IGN.
+- **Real:** trazado y sentidos de las calles, jardines, huellas, número de plantas, relieve y sitio de los monumentos.
+  **Inventado:** fachadas, colores, comercios (cinco en los que se entra) y rótulos. Los bancos, las farolas, los
+  aparcamientos y buena parte de los árboles del paseo los reparte el script: OSM no los tiene uno a uno.
+- Modelados a mano con fotos de dominio público (`src/world/monuments.ts`): templete, tres fuentes y
+  quiosco de flores. Son versiones simplificadas.
+- **Estatuas** (`src/world/statues.ts`, con el taller de piezas en `src/world/sculpture.ts`; prueba de vértices, altura y coste en
+  `statues.test.ts`): 31 modelos con la postura, la ropa y el pedestal de cada una. Se colocan en `STATUES_AROUND` (`caceres.ts`), que quita
+  árboles, farolas y bancos de su sitio y las rotula en el mapa. **Sitio comprobado** (OSM, foto aérea o a pie de calle): Alfonso IX,
+  Nezahualcóyotl, el Minero, la Enfermera, el Redoble, el Brocense, la Danza, las manos de Maltravieso, las cruces de Santa Clara, San Blas y
+  Espíritu Santo, la diosa Ceres, la mujer embarazada y dos bustos sin identificar. **Se sabe la calle o el parque, no el punto:** la
+  Lavandera, la Azafata, las Ninfas, el Pensador, los títeres de Cánovas, el busto de la calle Colombia, el emblema de la rotonda de la
+  Laboral y las tres piezas del Parque del Príncipe (allí hay más de veinte). Hacia dónde mira cada una es, en general, supuesto. La mujer
+  embarazada y los bustos sin identificar no se han podido ver en foto de cerca. A mano, en `monuments.ts`: el memorial del cementerio, la
+  Fuente Barba, las letras verdes del Paseo Alto y la fachada de la ermita de los Mártires. **Faltan,** por no haber foto con la que
+  hacerlas: la Virgen del cementerio y la fuente del Paseo Alto. Capturas: `docs/evidence/monumentos/`.
+- Bloques de pisos en `src/world/flats.ts`. El que tapa al jugador se corta y deja el arranque de los muros.
+- Los trozos de 32 m se preparan poco a poco antes de llegar (`World.prefetch`); más allá se ven volúmenes lisos
+  (`src/world/backdrop.ts`). Solo alumbran las 19 farolas más cercanas.
+- El tráfico, los vecinos y las patrullas existen solo alrededor del jugador.
+
+### Semáforos y autobuses
+
+- Todo sale de los datos: `tools/build_ciudad.mjs` saca de OSM los semáforos, las paradas y las líneas, y sirve igual
+  para el resto del mapa. En total hay 121 semáforos, 204 paradas y 11 líneas reales.
+- `src/core/signals.ts` reparte las fases de cada cruce (verde, ámbar, todo rojo). Los coches paran en su línea y hacen
+  cola; los peatones esperan al muñeco verde y aprietan el paso si parpadea. Los tiempos son inventados.
+- La gente cruza por los pasos: se mueve por aceras unidas entre sí (`PathGrid.wards`) y solo a veces por donde no debe.
+- Autobuses (`src/game/buses.ts`, `src/render/busModel.ts`): recorren su línea, paran, abren, suben y bajan viajeros. El
+  servicio acaba a las 23:00 (`src/game/timetable.ts`): los que quedan dejan al pasaje en la siguiente parada y se retiran. Librea y rótulos propios, sin marca de la empresa real.
+- Toda la red circula por horario (`src/game/schedule.ts`), se vea o no: a la calle salen, hasta cuatro a la vez, los que pasan cerca, y al
+  perderlos de vista siguen su viaje. El panel de la marquesina (`src/render/stopScreen.ts`) y el móvil dicen lo que falta para cada línea.
+- Los recorridos vienen de OSM. L3, LC y el refuerzo RM están cotejados parada a parada con sus folletos oficiales de 2019, que también dicen
+  qué otras líneas paran en los mismos postes. De las demás no se ha encontrado folleto: la frecuencia (cada 20 minutos) es supuesta.
+  Un minuto de los del horario son 12 segundos (`MINUTE_S`).
+- El jugador sube con `F` en una parada (1 €), pide parada con `F` y baja en la siguiente. Donde se acaba el mapa,
+  se acaba la línea.
+- También se roban: `X` en la parada, o `F` si está parado en la calle. Se saca al conductor, y el pasaje se asusta, avisa a la
+  policía y escapa por las puertas (`B` las abre y las cierra; rodando se cierran solas). Quien queda dentro sigue gritando.
+- En la parada se habla de lo que pasa de verdad (`src/game/stopTalk.ts`): cuánto falta para el próximo, el que se acaba
+  de escapar y la hora del último. Con `H` se pregunta.
+- A las 23:00, en cuanto se quedan vacíos, ponen «FS» (fuera de servicio) y se van por el camino más corto a las cocheras de la avenida de
+  la Hispanidad (`tools/cocheras.mjs`, `pathFor` en `src/core/roads.ts`). La entrada es solo para ellos. Si el jugador los pierde de
+  vista, se retiran antes de llegar. Dentro hay autobuses aparcados (`src/world/depot.ts`), que no se conducen.
+- Los pasos de peatones van de bordillo a bordillo, sin repetirse ni pisar plazas; las paradas llevan su dársena amarilla.
+- Quien lleva mochila se la quita antes de sentarse, la deja junto a los pies y se la pone al levantarse
+  (`src/core/packing.ts`, `src/game/rucksack.ts`). En el autobús la lleva en el regazo.
+- Uniforme solo de servicio (`SERVICES` en `src/game/persona.ts`): barrendero, cartero, obrero, camarero y conductor
+  trabajan en su horario y no pasean ni se sientan. Fuera de él, visten de calle.
+
+### Aspecto (hito 2)
+
+- Texturas pintadas por código, con relieve, en `src/render/textures.ts`; los
+  materiales y sus UV en metros, en `src/render/materials.ts`.
+- Suelo por mezcla: losas, acera, adoquín, bordillo y tierra, con una máscara por
+  trozo de mapa (`src/world/chunks.ts`).
+- Casas con muros gruesos, huecos hondos, cortinas, rejas, balcones y tejado de
+  teja en volumen (`building.ts`, `roof.ts`); muebles en `furniture.ts`.
+- Doce especies de árbol con viento (`flora.ts`, `vegetation.ts`): palmera canaria y de abanico, plátano, naranjo, ciprés, olivo, encina,
+  pino, cedro, sófora, ciruelo rojo y aligustre. Arbustos, setos, parterres, trepadoras, macetas y hojarasca en `garden.ts`.
+- `tools/jardines.mjs`, al final de `build_ciudad.mjs`, reparte especies, setos y farolas según el sitio, mirando fotos libres de la ciudad
+  (avenida de España, Ruta de la Plata, Parque del Príncipe, casco antiguo). La especie de cada árbol y los setos que OSM no trae son inventados.
+- Cada árbol y mata tira a un tono propio y ningún árbol tiene las proporciones del de al lado. En los de acera hay hojas caídas de su
+  especie, naranjas bajo los naranjos y hierbajos en uno de cada dos alcorques, siempre en el mismo sitio. Mojadas, las hojas oscurecen.
+- Seis farolas (`lamps.ts`): farol, doble (Cánovas), de pared (casco antiguo), globo (parques), moderna (barrios) y de avenida.
+- Dieciocho coches de calle (`tools/create_car.py`) y ocho motos (`tools/create_bike.py`) hechos con Blender, cada uno con sus medidas, su
+  aguante y su velocidad (`src/game/carModels.ts`). Los hay de diario, de lujo y clásicos; recuerdan a coches reales solo por la silueta,
+  sin marcas ni escudos. El taxi es la berlina en blanco con su letrero.
+- Motos (`src/game/bike.ts`): se tumban en las curvas, paradas se apoya el pie, y con un golpe fuerte (4,2 m/s) el conductor sale despedido.
+  Al volver a subir se levanta del suelo. Todos llevan casco. Las posturas las calcula `tools/motos.js`.
+- Personas (`tools/create_character.py`): malla sencilla de anillos, unos 6 500
+  triángulos con todo el vestuario, y pliegues, costuras y cara pintados en una
+  textura de 1024, sin relieve. Hay torso masculino y femenino. La ropa va en gris y
+  el juego elige y tiñe las prendas (`src/render/outfit.ts`).
+- Andar y correr (`src/core/gait.ts`): trayectoria del pie en metros y cinemática
+  inversa, con talón, planta y despegue; pelvis y hombros en contra, respiración en
+  reposo y paso lateral al apuntar. Lo comparten jugador, peatones y policía. Andar
+  bajó de 3,1 a 2 m/s: antes era un trote. Al correr, la pierna en el aire pasa por posturas
+  clave (talón atrás, rodilla al frente, pierna que se abre); en los peldaños el paso se recoge.
+- En las escaleras cada pie busca su huella (`src/core/footing.ts`), sin hundirse. Ahí se
+  anda más despacio y con pasos cortos; las escaleras interiores tienen 13 peldaños.
+- Niebla ligera con distancia, bancos bajos y halo hacia el sol (`src/render/mist.ts`), con
+  color según la hora. Alrededor de la zona hay campo y encinas de fondo, no
+  jugables (`src/world/horizon.ts`).
+- Cielo (`src/render/sky.ts`): nubes con volumen que se calculan en un mapa de toda la bóveda, un trozo por fotograma, y se mezclan con el
+  anterior; velos altos, sol que sale y se pone por el horizonte, luna y estrellas. En este equipo cuesta unos 0,2 ms por fotograma. Desde la vista
+  isométrica no se calcula. La foto de la pantalla de carga está rehecha con él. Capturas en `docs/evidence/cielo-y-gorras/`.
+- Revelado de color sin pase extra (`src/render/grade.ts`) y cielo
+  con nubes (`src/render/sky.ts`), visible solo en las vistas a ras de suelo.
+- El conductor va sentado dentro del coche.
+- Un coche ajeno aparcado está cerrado: se rompe la luna con dos golpes, se mete la mano y se quita el pestillo (etapa `break` del viaje,
+  `breakWork` en `src/core/ride.ts`). Parte de los modelos lleva alarma (`NO_ALARM` y `SURE_ALARM` en `src/main.ts`; el resto, algo más de la
+  mitad): suena y destella 60 s, también en marcha. **Sin comprobar de oído:** el sonido de la alarma.
+- Las puertas tienen inercia (`swung` en `src/render/carDoor.ts`): rebotan en el tope y se cierran de un portazo, que suena cuando de verdad
+  cierra. La mano sigue al tirador (`Hold.touch`). Entre dos coches juntos se sale de lado; sin sitio para la puerta no se puede subir.
+- Los portones de las furgonetas se abren a mano antes de guardar, subirse detrás o meter a alguien, y se cierran al acabar. Hace falta
+  sitio libre detrás. Al volante, los ojos van por encima del aro (`Vehicle.overWheel`). Capturas en `docs/evidence/puertas-y-robo/`.
+- Con `F` el personaje anda hasta la puerta, la abre, sube y cierra; al bajar, al revés. Moverse mientras va
+  hacia la puerta lo cancela. Las puertas delanteras se recortan del modelo por shader
+  (`src/render/carDoor.ts`), también en coches abollados. Los vecinos y la policía suben y bajan igual.
+
+### Armas y conducción
+
+- `Espacio` salta. Delante de una valla baja, un banco o un pretil, lo pasa por encima apoyando la mano (`src/core/leap.ts`). El cuerpo se
+  inclina al arrancar y al frenar, y las rodillas ceden al caer.
+- Seis armas modeladas por código (`src/game/weaponView.ts`), con piezas móviles.
+- El arma se coloca primero y las manos van a ella por cinemática inversa
+  (`src/game/hold.ts`): bajada, apuntar, retroceso, recarga y golpes.
+- Mira propia (`src/ui/reticle.ts`): un anillo partido que se cierra al quedarse quieto y se abre al moverse o
+  disparar, según la dispersión real. El color indica la probabilidad de acertar; sale una cruz si hay un muro.
+- Encima caben dos armas cortas (pistolas, cuchillo), dos largas (escopeta, subfusil, bate), 144 balas de 9 mm y 48 cartuchos, sin contar
+  lo cargado (`src/game/loadout.ts`). Sin hueco se elige cuál soltar o se cancela, y se cobra después; la soltada queda en el suelo con sus
+  balas y su licencia (`src/game/groundWeapons.ts`). Una caja que no cabe entera no se vende.
+- La rueda (`Tab`, `src/ui/wheel.ts`) tiene cinco huecos fijos: manos abajo, cortas a la izquierda y largas a la derecha. Los libres se ven y
+  no se eligen. Ya no hay teclas de número para las armas.
+- Las guardadas se ven (`src/player/slings.ts`; sitios y gestos en `src/game/slingPose.ts`): la primera larga cuelga del hombro derecho, la
+  segunda del izquierdo y las cortas van en funda a la cadera. Con mochila, las largas pasan a sus lados; con bandolera, la funda derecha va
+  delante. En coche se apoyan en el asiento de al lado (`src/game/seatGuns.ts`), y en moto siguen a la espalda. Sacar o guardar una larga lleva
+  0,74 s y una corta 0,38 s, sin poder disparar: el hombro y la cabeza acompañan y la mano libre se coge la correa al pecho. Una larga nueva
+  se cuelga si se va con las manos vacías; si no, se empuña.
+- Una escopeta o un subfusil colgados se ven desde la calle (`src/game/openCarry.ts`). Los vecinos los miran, lo comentan y se apartan, sin huir
+  ni llamar. Un agente avisa; si a los 15 s aún lo ve, una estrella y 150 €. Sin licencia es delito directo, aunque hoy en Cáceres no hay
+  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. El bate y las fundas no llaman la atención.
+- Maletero (`src/game/trunk.ts`, `src/ui/trunkScreen.ts`): con `F`, parado detrás de un coche propio o ya robado. Armas, balas de 9 mm y
+  cartuchos: 2/144/48 en deportivos y urbanos, 4/288/96 en berlinas, 6/432/144 en familiares, todoterrenos y camionetas, y 12/864/288 en la
+  caja de las furgonetas, que sigue en `J`. Ni las motos ni el autobús tienen.
+- El portón se recorta de la chapa de cada modelo en el sombreador, con medidas de `src/game/trunkShape.ts` (38 modelos), y se mueve
+  una copia (`src/render/trunkLid.ts`). Un modelo nuevo necesita su fila ahí: hay una prueba que lo exige.
+- Las manos abren el cierre, acompañan el portón y se meten en el hueco a dejar o coger la pieza (`src/core/trunkWork.ts` las posturas,
+  `src/player/rummage.ts` quien las mueve). El contenido cambia cuando la mano llega al fondo, no al pulsar.
+- Lo guardado se queda en ese coche. Si arde, se pierde, con aviso. Si detienen al jugador dentro, se llevan las armas sin licencia y lo
+  robado. No se puede vender sin vaciarlo. Un coche ajeno con cosas dentro no desaparece; con más de seis, la grúa avisa por el móvil del que
+  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. Va en
+  la partida guardada.
+- Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
+  inicio. Solo el subfusil dispara seguido con el botón pulsado.
+- Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y
+  sangre (`src/render/gunfx.ts`), con reservas fijas. El golpe se calcula en planta y
+  el punto exacto se busca en la malla.
+- Quien recibe un impacto se sacude y, si muere, cae en la dirección del golpe.
+- Coche con modelo de bicicleta (`src/game/vehicle.ts`): giran las ruedas delanteras,
+  el eje trasero las sigue y el ángulo baja con la velocidad. Pasa por la escalinata
+  despacio, en los dos sentidos. Gira hasta 42° y resbala por la pared si la roza.
+- Interior completo: salpicadero, asientos, puertas, pedales y un volante que gira con las
+  manos del conductor.
+- Daños del coche: agujeros, lunas que se agrietan y caen, faros, ruedas que se pinchan (corre
+  menos y tira hacia ese lado) y chapa que se abolla por pliegues (`crumple.ts`), se araña y pierde
+  los parachoques (`bumper.ts`), que se quedan 90 s en la calle; todo en `src/render/carWear.ts`. Las balas
+  cruzan la chapa si van hacia alguien de dentro. Unas
+  nueve balas de pistola en el motor lo incendian; a los 6 s explota y hiere a quien esté a
+  menos de 6 m. Sale otro coche al alejarse 26 m pasados 40 s, o con `P`.
+
+### Tráfico
+
+- En Cáceres circulan hasta 24 coches a menos de 172 m (antes, 9 a menos de 115), más los que tienen dueño, y otros 70 por las calles del fondo, sin
+  física: al acercarse, el que cabe pasa a ser de verdad por el mismo carril (`Traffic.adopt`). En la zona inventada son cuatro. De noche, menos
+  (`src/game/traffic.ts`). Las calles son una
+  red de tramos de sentido único en la zona (`roads`, `src/core/roads.ts`): el mapa real solo
+  tendrá que rellenarla. En el prototipo es un circuito, porque en 5 m no caben dos carriles.
+- Usan el mismo coche y la misma física que el jugador: chapa, lunas, ruedas, fuego y explosión.
+- Qué modelos circulan cambia en cada partida. Nadie entra en un callejón sin salida si no va a aparcar allí (`blindAlley`).
+- Frenan ante personas y coches, pitan si alguien no se aparta, rodean lo que está parado (a una persona,
+  tras 7–12 s según su paciencia) y dan marcha atrás si se enganchan. Si varios se esperan unos a otros, pasa quien solo
+  cedía el paso o recula el que tiene más sitio detrás (`untie`, `backOut`). Tras 25 s bloqueado y sin que se vea, el coche se retira. Con tiros cerca huyen; encañonados o sin salida, dejan el coche.
+- Si el jugador sigue quieto delante, el conductor avisa y lo rodea. El de mal genio, o el que no cabe o ya lo
+  ha intentado dos veces, embiste: quita vida y tira al jugador al suelo, que se levanta solo. La policía no embiste.
+- `F` saca al conductor a tirones y roba el coche. El conductor cae, se levanta y huye; el valiente se queda
+  aporreando el coche. Es un robo con testigos.
+- Un coche abandonado o quemado vuelve a circular, con otra persona, cuando nadie lo ve.
+- Los golpes entre coches dañan a los dos. Los atropellos ajenos no cuentan como delito del jugador.
+- Solo atropella el morro (o la trasera, marcha atrás); el costado empuja hacia fuera.
+- Los vecinos ya no se paran a charlar ni a mirar el móvil en la calzada.
+
+### Coches con dueño
+
+- Cinco vecinos tienen coche. Van hasta él, se suben, dan una vuelta, aparcan marcha atrás en una
+  plaza libre y se bajan. Cuanto más tiempo lleva parado, más les apetece cogerlo.
+- Lo cuidan: lo rodean, lo limpian y se quejan si está abollado. Tras un golpe se bajan a mirar, y si
+  alguien lo roba o le dispara, huyen, llaman a la policía o persiguen al ladrón, según su carácter.
+- Las esquinas se trazan redondeadas y en los cruces cede el paso quien llega más tarde.
+- Un coche intacto se dibuja en siete mallas (`src/render/liteCar.ts`); al primer golpe pasa al
+  detallado, de casi cincuenta, que es el que se abolla y se rompe.
+
+### Grupos, robos y atracos
+
+- Siete actividades en grupo (`src/world/gatherings.ts`, `src/game/gather.ts`): terraza, partida de
+  dominó, músico con público, clase de gimnasia, petanca, pachanga y visita guiada. Se montan
+  solas, se cansan y rotan. Una nueva es una entrada en `PLANS` y su método en `Party`.
+- `X` roba: meter mano al bolsillo por la espalda (se nota o no) o, con un arma, atracar a
+  alguien o vaciar la caja de una tienda. La caja tarda, salta la alarma y luego no te atienden.
+- Hay ladrones que dan tirones, también al jugador. La víctima, los vecinos valientes y la policía
+  los persiguen. Si los alcanza el jugador, puede quedarse el botín o devolverlo.
+
+### Interfaz
+
+- En `src/ui/`: marcador, avisos y teclas según lo que haya delante, tienda con género e imágenes,
+  rueda de armas (`Tab`, a cámara lenta) y menú (`Esc`) con controles que se pueden cambiar,
+  opciones y ayuda. `F3` enseña el rendimiento.
+- El bar y el ultramarinos venden comida que cura; en el bar se puede invitar a una ronda.
+
+### El primer encargo
+
+- `src/game/story.ts`, sin pantalla ni Three.js: qué toca, qué se dice y cuándo se acaba. `main.ts` pone el coche, el mapa, el móvil y el dinero.
+- Casimiro escribe al minuto de empezar y espera en la plaza de la Concepción. Hay que llevarse un clásico verde menta de la avenida de San
+  Blas y perder a la policía. La dueña, Rosario, llama por el camino. **Dos finales:** Talleres Rosillo (900 € y hasta 600 más según llegue el
+  coche) o la ermita de San Marquino (400 € y la vida al máximo). Casimiro paga después lo robado mejor (70 %) o peor (45 %).
+- Si el coche revienta, o detienen o tumban al jugador, se pierde; se vuelve a pedir llamando a Casimiro. El final se guarda con la
+  partida; una misión a medias no: al seguir, Casimiro vuelve a citarlo sin contarlo como fallo. En la zona inventada no hay encargo.
+- Casimiro y Rosario son rincones con `cue`: sin horario, solo vienen cuando la misión los llama.
+
+### Caídas y puntería
+
+- Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
+  `src/core/ragdoll.ts`, sin librería de física. Rodillas y codos solo doblan hacia su lado, y se levanta desde como haya quedado, boca arriba o
+  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes,
+  salvo en escaleras, donde caen siempre sueltos. El suelo bajo cada punto lo da `World.restAt`, peldaño a peldaño.
+- Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (mata de un tiro, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
+  45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
+- Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
+  un coche.
+- Ante un coche que ya no puede parar, la gente corre hacia el lado libre o, si no le da tiempo, da un brinco (`evade` en `src/game/npc.ts`);
+  alguno acaba rodando por el suelo. Quien está sentado no se aparta, y si el coche choca con su banco sale despedido. A paso de persona, el coche les hace dar unos pasos.
+- Las balas atraviesan ventanas, escaparates y lunas de coches y autobuses, y dan a quien va sentado. Con el conductor muerto el vehículo frena y
+  los demás lo rodean; en un autobús, los pasajeros huyen. A través de un cristal se dispara, pero no se pasa.
+
+### Tiendas, taller y concesionario
+
+- Con estrellas no se entra en tiendas ni concesionarios, ni atienden, salvo con un arma en la mano. En los talleres solo se entra en un
+  vehículo (`src/game/doorman.ts`).
+- Cáceres tiene 65 locales en los que se entra, de hasta unos 140 m², cada uno con su medida, distribución, fachada, colores y saludo
+  según el barrio: están en `src/world/zones/caceres-tiendas.ts`. La planta sale de `src/world/shopPlan.ts`, los
+  muebles de `shopPieces.ts` y la fachada de `shopFront.ts`. Si cambian la medida o el sitio de una, hay que
+  volver a ejecutar `node tools/build_ciudad.mjs`.
+- Dos concesionarios (Automóviles Silva, calle Diana; Motor Andalucía, calle Roma) y tres talleres (Gil Cordero, Lucio Cornelio Balbo y San
+  José), todos dentro de edificios reales **sin viviendas según el Catastro**: `build_ciudad.mjs` se para si en alguno vive gente. Son pocos a
+  propósito: más adelante los coches se comprarán también desde el móvil. Los nombres y los negocios son inventados.
+- El sitio y las medidas están en `caceres-naves.ts`; colores, coches y dependientes, en `caceres-campas.ts`; la nave, en `src/world/halls.ts`. Solo se iguala el
+  suelo de su frente; por detrás los muros bajan hasta la calle.
+  En el taller el portón sube al llegar en coche, baja al parar dentro y se abre la lista sola; al cerrarla vuelve a subir. Los coches
+  comprados se entregan en la plaza de aparcamiento más cercana. `tools/naves.js` hace la visita entera en coche y saca láminas.
+- `tools/tiendas.js` saca láminas de cualquiera de ellas, por dentro o por fuera.
+- En la zona de pruebas, calle comercial al sur de la plaza baja. Se elige viendo el resultado puesto; al salir sin pagar vuelve a
+  estar como antes. Los artículos son listas en `src/game/style.ts` y `src/game/tuning.ts`; un artículo
+  nuevo es una línea. Las pantallas están en `src/ui/counters.ts`.
+- **Discotecas.** Son un bar con `club` en su ficha (horario, pista, colores y bola de espejos). Abren a las 23:00, 23:30 y 0:00 y
+  cierran a las 5:30, 6:00 y 6:30; de día la puerta está cerrada y el aviso dice hasta cuándo. Quien esté dentro al cerrar puede salir.
+  Su gente (DJ, pista, sofás y portero) está en `src/world/zones/caceres-discotecas.ts` y funciona como un rincón; las luces, en
+  `src/render/clubShow.ts`. En la pista se baila con `B` y otra pulsación cambia el paso. Con un disparo la pista se vacía.
+- Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
+- **Hacer tuyo un coche robado** (`src/game/papers.ts`): al llevarlo a un taller se ofrece matricularlo por el 30 % de su valor, menos si está dañado. Desde
+  entonces cuenta como propio, y la policía no lo reconoce. No vale para patrullas, ambulancias, taxis ni autobuses, ni con estrellas.
+- Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
+  reparación. Solo admite coches propios.
+- Concesionario: 30 vehículos entre los dos. Silva expone la gama alta y Motor Andalucía, los clásicos y las motos; lo que no está expuesto
+  se ve al elegirlo. El tráfico no aparca en las plazas de entrega. Caben seis además del primero, y se revenden por
+  la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
+- **Concesionario y móvil** (`src/game/carOrders.ts`): en Al Volante se compra o se reserva con un 5 % de señal, que se descuenta. Lo reservado espera en el
+  concesionario que vende ese modelo. Allí cualquier coche se puede probar 2 minutos y medio; si no se devuelve, lo denuncian.
+- **Dinero:** una partida nueva empieza con 180 € (`FIRST_MONEY` en `src/config.ts`). La zona de pruebas, con 4.000.000 € (`START_MONEY`), que da para
+  comprar todo lo que hay en las tiendas.
+
+- Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
+  iluminan. El interior se ve por el escaparate.
+- Cada local tiene su propia planta: puerta, mostrador, tabiques y escalera en sitios distintos (`SHOP_PLAN` en
+  `src/world/shops.ts`), con sus muebles (`src/world/shopfit.ts`) y almacén arriba. Una
+  prueba comprueba que todo cabe y que se llega al mostrador, a la escalera y al fondo.
+
+### Interiores
+
+- Viviendas: 60 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
+  Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
+  En armario, mesilla, escritorio y cocina se puede registrar con `F` (`src/game/loot.ts`): 2,6 s quieto, a veces no hay nada, y cada
+  mueble se rellena al cabo de un día de juego. Llevarse algo es un delito si alguien lo ve.
+  Cuatro de cada diez hallazgos son objetos (reloj, joyero, cubertería…): los compra Casimiro, en la agenda del móvil, por el 60 % de su
+  valor. Si te detienen, te los quitan.
+- A veces hay alguien en casa (`someoneHome`): casi siempre de noche, menos por la mañana. Al ponerse con la cerradura se oye si hay
+  gente. El vecino está en el sofá o en la cocina (acto `lodge` en `mind.ts`); si ve al intruso, el de carácter lo echa y puede llegar a las
+  manos, y el resto huye y llama a la policía. De madrugada duerme tumbado en su cama: solo lo despiertan las carreras, acercarse
+  demasiado o el ruido de revolver cajones.
+- Donde el edificio tiene dos plantas, la casa también: abajo salón, cocina, baño y despacho con la escalera; arriba, los dormitorios. La
+  fachada del bloque no cambia. A quien se despierta arriba se lo ve bajar la escalera y salir a la calle.
+- Las puertas dan siempre a una calle a la que se llega andando. Una fachada a un patio de manzana cerrado va a `SHUT`, en el generador.
+- Por dentro son inventadas: no retratan la casa de nadie.
+
+- El interior de una casa se construye al abrirse la puerta al jugador; el de una tienda, a menos de 5 m. Se
+  borra a 40 m. Con todo cerrado hay un 65 % menos de vértices en los edificios. Montarlo cuesta un fotograma
+  de unos 80–150 ms, medido con teletransporte.
+- La escalera va separada de la pared, con barandilla y rellano (`StairSpec` en `src/world/building.ts`).
+
+### Sucesos de día y de noche
+
+- `src/game/scenes.ts`. De noche: borracho, pelea con mirones y merodeador que tantea una puerta. De día: vendedor
+  de lotería, turista perdido y reparto a domicilio. Uno nuevo es una entrada en `SCENES` y su método.
+- `__cta.event('pelea')` empieza uno al momento, para probar.
+
+### Rincones: gente que solo está en su sitio
+
+- Al principio diecinueve, con 79 personas con nombre, horario propio y decorado: manifestación que recorre Cánovas, estudiantes y Erasmus (Balbos),
+  turistas (Santa María), los Salazar y su flamenco (Caldereros), mercadillo con regateo (Antonio Canales), obra con jubilados (San Blas),
+  rodaje (San Jorge), peregrinos (Santiago), tuna y estatua viviente (Plaza Mayor), quedada nocturna (Albatros), vecinas al fresco
+  (Judería Vieja), periodistas (Audiencia), voluntarios (Conquistadores), la noche de
+  La Madrila (plaza de Bruselas), yoga, pedida de mano y observadores de aves (parque del Príncipe) y arroz vecinal (Unión Europea). Salen en el mapa, en *Gente y sucesos*, con sus horas.
+- Se habla con `F` y se contesta con `1`–`4` o el ratón. Hay encargos con marca en el suelo, preguntas sobre Cáceres, regalos que se
+  llevan de un rincón a otro (manta, queso) y 33 incidentes en los que se puede intervenir. Lo que se hace se comenta luego en la calle.
+- Motor en `src/game/corners.ts`; contenido en `src/world/zones/caceres-rincones.ts` `caceres-rincones-oeste.ts`, `-sur.ts`, `-este.ts`, `-campus.ts`, `-monte.ts` y `-golfos.ts` (lo gamberro: botellón, grafiti, trileros, salud sexual…; todos adultos y nada explícito); decorado en `src/world/setPieces.ts`; tarjeta en
+  `src/ui/talkCard.ts`. Uno nuevo es una entrada en la lista: las pruebas recorren todas sus respuestas y comprueban que cabe en el sitio.
+- No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
+  y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
+- Recuerdan lo que se hizo (`src/game/cornerMemory.ts`, frases en `caceres-recuerdos.ts`): saludan por ello, cambian de trato, hacen
+  regalos o echan al jugador. Se guarda con la partida.
+- Esa gente se descuenta de los vecinos. No cuesta fotogramas: 13,2 ms de mediana a 1080p y p99 de 19,9 ms en recorrido.
+- `__cta.corner('obra', 'hallazgo')` empieza un incidente; sin segundo dato, los lista.
+
+### Perros
+
+- `src/game/dogs.ts`: el perro solo elige sitios donde le cabe el cuerpo entero, contando bancos, paredes y pies de la gente. Nadie lo
+  empuja dentro de un banco. Hay una prueba con gente de pie delante del banco, que el código anterior no pasa.
+
+### Puertas de las casas
+
+- Las casas están cerradas con llave; las tiendas, abiertas. Con `F` se fuerza la cerradura
+  (`src/game/lock.ts`): hay que pulsar cuando la aguja pasa por la muesca, tres veces (cuatro en casas de tres
+  plantas). Al tercer fallo se parte la ganzúa y hay que esperar 3 s. Moverse, `Esc` o recibir daño lo cancela.
+- Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
+- Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
+  40 m la casa vuelve a quedar cerrada.
+- También se entra en 95 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+  El hueco de un local, una casa o un portal cae entero en su bloque y en ninguno más (`hollow` en `build_ciudad.mjs`, vigilado por
+  `caceres-huecos.test.ts`); el bloque que no tiene un tramo así se queda sin él, y los demás conservan su número.
+  **Inventado:** el interior. El ascensor es decorado y no se sube más arriba. Las balas no atraviesan una puerta cerrada.
+
+### Coches patrulla
+
+- A quien matan dentro de un coche se queda en su asiento. Con el conductor muerto, el compañero vivo se baja y el coche ya no lo mueve nadie; para
+  llevárselo hay que sacar el cuerpo. La ambulancia no atiende a los que siguen dentro de un coche.
+
+- `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Por orden de
+  salida: dos coches de la Ronda Local y, desde tres estrellas, todocamino, compacto y furgón de la Central (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
+- Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
+  Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
+  atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
+- Modelos `patrol` (lo comparten los dos cuerpos), `zeta` y `furgon` en `tools/create_car.py`, los dos primeros con frontal `modern`: puente de luces, destellos,
+  foco, mampara, portátil y antenas. Son propios y sin marca: no copian un vehículo concreto.
+- La decoración (`src/render/livery.ts`) es de cuerpos inventados, sin nombres, escudos ni banderas de los de verdad: la Ronda Local,
+  blanca con damero azul, barrido amarillo y un farol por escudo; la Policía Central, azul con techo blanco y bandas celeste y plata. La ambulancia es del
+  Servicio Urbano de Ambulancias (SUA). Todos llevan el 112.
+- Agentes (`src/render/officers.ts`): `officerLook` da a cada uno, por su número, sexo, cara, pelo y talla fijos; un 42 % son mujeres (más que en la
+  realidad). `equip` cose rótulos, parches, gorra, cinturón, funda, grilletes, defensa y emisora sobre la ropa, ya con su complexión, y se funde con la
+  figura. `__cta.squad(x, z, n, nacional)` los pone en fila.
+- En los coches bajos los ocupantes se hunden en el asiento y encogen lo justo (`src/game/seating.ts`): antes el pelo salía por el techo.
+
+### Expresiones
+
+- Ojos, cejas y boca se pintan en el sombreador (`FACE_PAINT` en `src/render/outfit.ts`) y ya no van en la textura
+  del modelo. No añade llamadas de dibujo. Al abrir la boca baja la barbilla, con la barba.
+- `src/core/expression.ts`: parpadeo, ojos que se mueven, labios que siguen las letras del bocadillo y trece ánimos.
+  Uno nuevo es una línea en `MOODS`. El carácter de cada uno marca su cara en reposo.
+- `src/game/moods.ts` decide el ánimo por la frase, lo que está haciendo o el gesto. Dolor y muerte mandan.
+- La cámara se acerca hasta 4,5 m (antes 9) para ver las caras; a la distancia normal apenas se distinguen.
+- `__cta.mood('angry')` pone la misma cara a todos; sin nada, vuelve cada uno a la suya.
+
+### Moverse: paredes, cuestas y bordes
+
+- A pie y en coche se resbala por lo que se roza esté orientado como esté (`src/core/slide.ts`): se busca el desvío más corto por el
+  que se cabe y solo queda la parte del paso que va por ahí. De frente se para; en coche, además, el golpe se lleva la velocidad que
+  iba contra la pared.
+- Las cuestas se siguen al paso y solo se suavizan los escalones: corriendo o a toda velocidad, ni pies ni ruedas se hunden o flotan.
+- Andando se sube hasta 45 cm y se baja, dejándose caer, hasta 95 cm. Lo más alto hay que saltarlo.
+- La rueda que cuelga de un muro no tira del coche hacia abajo.
+- Al subir a un coche o una moto se elige una puerta a la que se llegue andando (`doorway` con `handy`); al bajar, un lado a su altura.
+
+### Choques, saltos y postura al apuntar
+
+- El daño del choque crece con el cuadrado de la velocidad (`CRASH_HARM` en `src/main.ts`): a 50 km/h un coche normal pierde
+  un 10 %, a 120 km/h un 65 %.
+- Quien conduce se hace daño desde 32 km/h (`src/game/impact.ts`): a 60 pierde un cuarto de la vida, a 80 la mitad y desde unos 105 muere.
+  Desde 83 km/h atraviesa el parabrisas. Cuenta lo que frena el coche y, contra otro, la velocidad a la que se juntan; a quien le dan le llega
+  el 60 %, o el 15 % si le da una moto. Los golpes de 0,6 s seguidos son un solo accidente (`Accidents`). Vale también para los demás conductores y
+  sus acompañantes. Por el parabrisas solo se sale hacia delante. En moto hace daño antes: mata desde unos 75 km/h, o 95 con casco. En autobús no hay daño.
+- Los cuerpos en el suelo estorban: se rodean o se saltan (`src/game/fallen.ts`). Si no hay por dónde, insistiendo medio segundo se pasa por encima (`StepOver`).
+- Coches y motos tienen velocidad vertical (`soar` en `src/game/vehicle.ts`): desde 22 km/h despegan si el suelo se va más
+  deprisa de lo que caen. En el aire no hay motor, freno ni volante. Al caer se hunde la suspensión y, si es fuerte, hay daño (`landCar`).
+  El del jugador se lanza por desniveles de hasta 2,3 m; el tráfico no.
+- Para apuntar cuenta la cabeza de la figura tal como se ve (`bodyUnder` y `tallOf`), en cualquier postura.
+- Ningún coche del tráfico sale sin su modelo descargado (`ready` en `TrafficHooks`), y un aparcado que no se dibuja tampoco estorba.
+
+### Agua
+
+- Los arroyos (`src/world/streams.ts`) son una lámina que llena su cauce, a unos 20 cm sobre el lecho: la orilla la corta el terreno. El trazado
+  y la caída son los de los datos; el ancho dibujado (hasta 5,4 m) lo fija la malla del terreno, de 4 m, y es mayor que el real.
+- `src/render/water.ts` pinta arroyos, estanques, fuentes y piscinas: ondas, corriente, espuma donde cae deprisa, reflejo del cielo, lluvia y anillos (`ripple`).
+- `world.waterAt` da la hondura. A pie se anda más despacio, con chapoteo y salpicaduras; el coche se frena (`DRAG_WET`) y levanta agua
+  (`wadeCar` en `src/main.ts`); las balas salpican. En piscinas, estanques y fuentes no se entra: no se nada.
+
+### Agacharse
+
+- `C` agacha y levanta (volando, baja). Correr o saltar pone de pie; pulsada a la carrera, agacha hasta soltar la tecla de correr. Se anda un 42 % más despacio y casi sin ruido.
+- La postura es `ducked` (`src/core/gait.ts`): baja la cadera y recalcula cada pierna para que el pie no se mueva de su sitio. El arma
+  baja con el cuerpo en las tres cámaras (`low` en `src/game/hold.ts`).
+- De pie, la cabeza asoma por encima de un coche y la policía la ve y le dispara, con peor puntería. Agachado, el coche tapa del todo.
+
+### Táctica de la policía
+
+- **Tiroteo:** se turnan para asomarse, se cubren desde ángulos distintos, se meten si se les apunta y, si el jugador lleva 3 s
+  atrincherado y no lo tienen ya entre dos, uno lo rodea mientras los demás lo entretienen. El que está solo pide refuerzos.
+- **Búsqueda:** calculan por dónde seguía huyendo (`hunch`, también para los coches patrulla), miran primero los rincones que no se veían
+  y no repiten los que ya ha registrado otro. Oyen más lejos a quien corre y casi nada a quien va agachado.
+- **Detención:** el primero detiene y los demás cierran la salida.
+- Diez agentes en un tiroteo cuestan unos 0,9 ms por fotograma. Las búsquedas de refugio se reparten entre fotogramas (`NOOK_LOOKS`).
+- Capturas en `docs/evidence/agacharse-y-policia/`.
+
+### Policía, heridas y atropellos
+
+- **Llegada (26-dic).** Los coches salen de la calle desde la que antes se llega (`costsTo`), van hasta donde los han llamado y solo peinan los alrededores cuando
+  alguno ha llegado (`PoliceForce.arrived`). Se busca calzada a 240 m; donde no hay, los refuerzos
+  llegan a pie por calles que no se ven, cada uno por un lado.
+  Coches por estrellas: 1, 2, 3, 4 y 5. Si nadie ve un disparo, un vecino lo oye y llama. Tras una persecución, los de a pie vuelven a su ronda por el camino.
+- El modo creativo ya no trae «Sin policía» puesto: se activa en el menú y dura hasta recargar.
+
+- El coche para en la calzada más cercana **a pie** (`src/game/landing.ts`), no en la más cercana en línea recta, que puede ser la calle de
+  atrás. Los agentes cruzan las puertas de las casas de frente, porque la cuadrícula de caminos es basta para un muro girado.
+- Si el jugador se encierra en una planta alta, los agentes suben por la escalera, rodean tabiques y muebles y lo detienen; después bajan
+  (`src/game/upstairs.ts`). Lo dejan a los 45 s sin verlo.
+- Delitos (`src/game/crime.ts`): cada uno tiene su tope de estrellas y su multa. Conducir a más de 58 km/h o saltarse
+  un semáforo cuenta si lo ve un agente.
+- Policía (`src/game/police.ts`): con una estrella se acerca, habla y multa; irse es desobediencia. Con dos viene a
+  detener. Desde tres dispara, tras dar el alto, a quien lleva un arma en la mano o huye en coche. Corren, placan, se
+  cubren, cortan el paso, se turnan al disparar y se retiran heridos. A quien levanta las manos (`E`) no le disparan.
+- Búsqueda (`src/game/manhunt.ts`): zona que crece, visible en el mapa con lo que ve cada agente. Buscan la ropa o el
+  coche que vio el testigo; cambiarlos sin ser visto ayuda. Escapar de tres o más deja cuatro minutos de orden de busca.
+- Detenido: sale cuatro horas después a la puerta de la comisaría más cercana, con la multa desglosada en el móvil y sin las armas
+  ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Central (avenida Pierre de Coubertin), Ronda Local y Guardia Campera, inventadas.
+  La altura de las torres de la Central está estimada por fotos.
+- El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
+  a la puerta del hospital más cercano y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
+- Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
+  velocidad: hasta 1,6 m/s solo aparta y desde unos 8 m/s mata. Quien sobrevive se
+  levanta. Algunos peatones se apartan a tiempo.
+- Hospitales (`src/world/hospitals.ts`, `src/world/zones/caceres-hospitales.ts`): San Pedro de Alcántara, la Montaña, San Francisco y el de la
+  Ronda Norte, rehechos por cuerpos a partir de fotos, con rótulo, entrada de urgencias y ambulancias aparcadas que son las que salen. El
+  Hospital Universitario queda fuera del mapa jugable.
+- Traslado: camilla con ruedas que se saca, se empuja, se baja y se sube con el herido atado (`src/render/stretcher.ts`). En urgencias la
+  meten por la puerta y vuelven con ella vacía. El herido no reaparece hasta pasados unos minutos. Los curiosos dejan sitio.
+- Sirenas: coches y autobuses se arriman a la derecha y paran; en un cruce esperan, y si estorban en un semáforo avanzan
+  (`listen` en `src/game/traffic.ts`). También con la del jugador en un coche oficial.
+- La policía acude a la vez en coche y a pie, vaya el jugador como vaya (`FOOT_BY_LEVEL` en `src/game/police.ts`).
+- La caída (`src/core/fall.ts`) la comparten jugador, peatones y policía.
+
+### Peatones
+
+- Catorce vecinos a la vez. De un número salen nombre, oficio, carácter, manías y manera de
+  andar (`src/game/persona.ts`), y también el aspecto (`src/render/citizens.ts`).
+- Once oficios (`JOBS`), cada uno con su ropa, sus sitios, sus gestos y sus frases: el cartero
+  llama a los portales, el turista hace fotos, el barrendero barre. Un oficio nuevo es una entrada.
+- Cara y cuerpo propios (`src/render/physique.ts`): se deforma una copia de la malla de cada
+  uno. Ocho peinados, tres barbas, manga corta, falda, gafas, mochila, bandolera y bufanda.
+- **La vida de cada uno** (`src/game/life.ts`): un censo cerrado de 640 vecinos con edad, barrio, familia,
+  afición, uno de diez temperamentos, humor que cambia con lo que les pasa y lazos (pareja, familia, amigos,
+  vecinos, reñidos). El mismo número es siempre la misma persona, y vuelve a su barrio a sus horas.
+- **La cabeza, en cuatro pilares** (`src/game/npc-mind/`, [ADR-0005](ADR-0005-pilares-npc.md)): horario por horas según el oficio;
+  vista, oído y recuerdo de los delitos ligado a la ropa y al coche; valentía, agresividad, curiosidad y estrés, que deciden si alguien
+  huye, grita, graba, ayuda o se encara; y opiniones sobre el jugador, corrillos y mirones que se forman solos.
+- Al saludar dos veces dice su nombre; después cuenta su historia por entregas y sale su ficha. Lo que ha vivido
+  con el jugador se guarda aunque se marche, y va en la partida guardada (hasta 150 vecinos).
+- Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
+  qué está haciendo cada uno. Lo que ocurre en el barrio se comenta después en las charlas.
+- **Van a algo** (`src/game/agenda.ts`): cinco ganas que crecen con el tiempo (comer, descansar, compañía, diversión, recados) y
+  una veintena de planes de varios pasos. Eligen por necesidad, carácter y costumbres propias, con muy poco azar. Dicen por qué van, el aviso de
+  saludar enseña el plan, y si algo los interrumpe lo retoman. Quedan con amigos, y a veces vuelven a casa a por lo olvidado.
+- Se fijan en el jugador si los sigue, los mira fijo o les corta el paso; reaccionan según carácter y confianza.
+- Los portales de los bloques son casas (`src/world/portals.ts`): abren con llave, entran y salen. Una puerta sin camino se descarta.
+- Perros (`src/game/dogs.ts`, `src/render/dogFigure.ts`): 16 razas y 19 capas (`BREEDS`), con patas que pisan el suelo. Van de la
+  correa al lado del dueño, lo rodean, olisquean y esperan a la puerta de las tiendas. Con el dueño sentado se echan delante o
+  al lado del banco, nunca detrás. Se pueden acariciar (`F`).
+- Sucesos nuevos en `scenes.ts`: la compra por el suelo, el perro que se suelta (se les puede ayudar), un mareo,
+  un reencuentro, una pedida de mano y quien se deja las llaves.
+- A quien queda fuera de cuadro no se le mueven los huesos (`NpcView.sync`): de 1,2 a 0,7 ms en la Plaza Mayor.
+- Al llegar alguien nuevo se evita repetir nombre y oficio con quien ya está en la calle.
+- **Preparado para una ciudad mayor:** `Crowd.populate` mantiene `population` vecinos alrededor
+  del jugador y recicla a los que quedan a más de 62 m. Los sitios los busca `places.ts` en el
+  mapa (portales, fachadas, aceras, mostradores), 1 ms por fotograma. A mano solo van bancos y vistas. Recién llegado de lejos nadie
+  aparece hasta que el sitio está estudiado (de medio segundo a dos segundos), cada uno sale donde más hueco hay y no caben más
+  de uno por cada cinco puntos de acera.
+- Los dedos se cierran sobre lo que se lleva y el papel se coge por los bordes, siguiendo a las dos manos (`Carried.grip`). Los ángulos
+  de brazos de cartel, escoba, cámara, megáfono, saco y móvil se calcularon para que la mano caiga en el objeto.
+- Una actividad nueva es una línea en `ACTIVITIES` (`src/game/mind.ts`), con su gesto y su objeto
+  (`src/game/props.ts`).
+- Rutina: pasean solos o acompañados, se sientan, se apoyan en fachadas, leen, beben, barren la
+  puerta, compran en la armería, entran en casa, usan el teléfono, charlan y discuten. De noche
+  casi todos se recogen.
+- Nadie atraviesa al jugador: ceden el sitio o lo rodean. No charlan con un pilar en medio.
+- Los coches parados cuentan como obstáculos en las rutas (`PathGrid.obstacles`). Quien lleva 0,8 s sin
+  avanzar busca un hueco libre y, a la tercera, cambia de plan.
+- El jugador puede saludar (`G`), preguntar (`H`), provocar (`B`), robar (`X`) y
+  tocar la bocina (`G` en el coche). La gente espera a que pase el coche antes de cruzar.
+- Reaccionan a lo que ven u oyen: apartarse de un arma, encararse, grabar, agacharse, levantar
+  las manos, huir con destino, auxiliar a un caído o devolver los golpes.
+- El miedo a quien tienen delante dura unos dos minutos y medio. El recuerdo del delito dura más cuanto más grave es, y si vuelven a
+  verlo con la misma ropa o el mismo coche lo reconocen, se apartan y algunos llaman a la policía. Se lo cuentan unos a otros.
+- **La policía ya no lo sabe todo al momento:** o lo ve un agente, o un testigo tiene que
+  llamar (4,5 s). Si el jugador se le acerca, cuelga; otro testigo puede relevarlo.
+- Gestos en `src/core/gesture.ts`, sobre la postura de andar; bocadillos en `bubbles.ts`.
+
+### Modo creativo
+
+- Menú, *Modo creativo*, contraseña `NANDO` (`src/game/creative.ts`). Se recuerda hasta que se desactiva. Está en el código, que es público: no protege nada.
+- Todas las armas y munición, volar (`V`; `Espacio` sube, `C` baja, `Mayús` acelera), aparecer en un sitio del mapa (`T` con el destino
+  marcado), invencible, sin policía, traer el coche, dinero y hora. Si el sitio cae en un edificio, aparece en la calle más cercana.
+
+### Doble sentido y edificios que se pisaban
+
+- En una calle de doble sentido cada tramo guarda `side`, los metros del eje a su carril (`laneEnds` en `src/core/roads.ts`). Sin indicar en
+  OSM, una calle es de doble sentido, salvo las glorietas. Donde no caben dos coches, uno espera en la boca. Para adelantar se mira si viene alguien.
+- El generador recorta las piezas que se pisan en planta (catastro y monumentos puestos a mano). Se dejan los campanarios sobre su iglesia y
+  las torres modernas sobre sus bajos.
+- Bancos y farolas no se ponen pegados a un muro ni en un paso estrecho.
+
+### Locales con nombre
+
+- 192 locales en su sitio real (bancos, bares, farmacias, supermercados, hoteles…): el sitio y el tipo salen de
+  OpenStreetMap y el nombre es inventado (`tools/locales.mjs`). Rótulo, colores y toldo según el negocio en
+  `src/world/locals.ts`; los textos comparten unas pocas láminas (`src/render/localSigns.ts`).
+- 156 tienen interior a la vista tras la luna: muebles según el negocio (`src/world/localRooms.ts`) y dependientes y clientes con
+  horario (`src/game/shopLife.ts`). Se montan a 40 m y se sueltan a 56; dentro se ven como mucho 14 personas a la vez. Fuera de
+  hora quedan a oscuras y vacíos. Los otros 36 siguen con la luna opaca: detrás no hay sitio o la calle tiene demasiada cuesta.
+- No se entra en ellos: solo en los comercios de siempre. En el mapa se buscan por nombre.
+- Solo están los negocios que constan en OpenStreetMap; el resto de bajos lleva nombres inventados de una lista (`src/world/trades.ts`), que no corresponden a ningún comercio real. Faltan dos quioscos.
+- Pasos de peatones: `tools/pasos.mjs` los repasa al final, con la calzada ya terminada. Une las dos mitades de una avenida sin isleta,
+  gira o corre por su calle los que caían en la boca de un cruce, quita los que se pisan y pone un trozo de acera donde acababan en la
+  hierba. Se corren unos metros respecto a OpenStreetMap: la mayoría menos de 4 y alguno hasta 10. Quedan 2635. El cebreado, las líneas y los remiendos de
+  asfalto se cortan al llegar a un paso, y la franja de botones sigue el bordillo.
+
+### Ventanas y vida en los edificios
+
+- Cada cristal dibuja en el sombreador una habitación en perspectiva (`src/render/windows.ts`): muebles, cortinas, lámpara, tele y a veces
+  alguien. No hay mallas dentro; todos los cristales de un edificio son una sola. Los de la ciudad lejana usan el mismo material.
+- Cada casa, comercio, oficina y bar enciende y apaga a su hora (`lightsAt`). El escaparate encendido ilumina la acera.
+- Bloques de ladrillo visto; azoteas con casetón, antenas, tendederos y aparatos de aire (`src/world/rooftop.ts`); ropa tendida y flores en fachada.
+- **Inventado:** todo lo que se ve dentro. Las tiendas dibujadas solo distinguen ropa, alimentación, bar, oficina y baldas.
+- Medido a 1080p y de noche, de Margallo hacia el oeste: 13,7 ms de mediana y 18,8 ms en el percentil 95. Capturas en `docs/evidence/edificios/`.
+- `tools/hoja.js` saca hojas de contacto de varios sitios para revisar.
+
+### Fachadas en cuesta
+
+- Cada puerta, escaparate y ventana mira la cota de su trozo de acera (`src/world/slope.ts`), y el zócalo sigue la cuesta. Donde no hay
+  altura no se pone puerta; calle abajo aparece un entresuelo. La ermita de la Paz sigue la foto de Wikimedia Commons: tres arcos
+  a nivel sobre gradas y el costado de la escalinata liso.
+
+### Móvil
+
+- `Q` lo saca (`src/ui/phone.ts`: marco, pila de pantallas y teclas; `phoneApps.ts`: aplicaciones; `phoneSites.ts`: webs; `src/game/phone.ts`:
+  mensajes, extracto, tarifas y encargos, con pruebas). El juego no se para: se anda, pero no se corre ni se dispara. Flechas, `Intro` y
+  `Retroceso`, o el ratón.
+- **Llamadas**: taxi (funde a negro y aparece en el destino; no hay un taxi que venga conduciendo), mecánico que acerca los vehículos propios, abogada que quita la
+  búsqueda si ningún agente te ve, 112, buses y los vecinos que se han presentado. **Al Volante** vende los 30 vehículos y los deja en la plaza libre más
+  cercana o, en zona peatonal, a un lado; tope de `GARAGE_MAX` contando los del concesionario.
+- Además: mensajes, navegador con webs inventadas (el periódico cuenta los delitos del jugador; en El Rastrillo se venden coches), mapa, banco, buses, red social, cámara, fotos y ajustes. Todo dura lo que la partida, salvo el fondo y el silencio.
+- **Solo se compran coches y motos.** Ropa, comida y armas se compran en su tienda.
+- **Webs con las que se juega** (`src/game/web.ts`, textos y cuentas con pruebas; `src/ui/phoneWeb.ts` y `.css`, pantallas): viajes (se paga, funde a
+  negro y se vuelve al mismo sitio a las 11:00, con la vida llena), citas (perfiles adultos, conversación y desenlace por mensaje; la persona no aparece en
+  la calle), Picardías +18 (titulares subidos de tono que acaban en nada: sin contenido sexual), chistes y monólogos, vídeos, horóscopo, test y foro.
+- **Portadas**: las 15 webs abren por una portada con marca, menú, ilustración, contenido destacado, anuncio que rueda y lleva a otra web, y
+  opiniones (`src/game/covers.ts`, textos; `src/ui/webArt.ts`, dibujos en SVG; `Web.cover` en `phoneWeb.ts`). El navegador abre con titular
+  del día, tiempo, todas las webs y lo más buscado.
+- Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/` y `docs/evidence/portadas/`.
+
+### Mapa y rutas
+
+- Minimapa abajo a la izquierda (`src/ui/minimap.ts`): gira con la cámara, se aleja al correr en coche y enseña ruta, comercios, coche
+  propio, policía (con estrellas) y calle. `M` abre el mapa entero (`src/ui/mapScreen.ts`), que despega desde el minimapa, y para el juego.
+- Un clic marca el destino. Hasta tres rutas en coche, que respetan los sentidos y no usan las calles solo de autobús, y una a pie
+  (`src/core/navigate.ts`). La ruta se rehace al desviarse y al subir o bajar del coche.
+- Calles, plazas, monumentos y caminos a pie salen de OSM con `tools/build_ciudad.mjs` (`caceres-mapa.json`).
+- Los tiempos son estimados, sin tráfico ni semáforos.
+- Al abrirlo a 1080p, lo normal son 13,4 ms por fotograma, con algunos de 35 a 50 ms durante la animación.
+
+### Sonido
+
+- Todo se calcula por código (`src/audio/synth.ts`) en un hilo aparte al cargar; no hay
+  grabaciones. `src/audio/sound.ts` lo reproduce con distancia, izquierda y derecha, eco
+  de calle o de habitación y un limitador.
+- Suenan armas (disparo, recarga por piezas, vainas, impactos según el material), golpes,
+  coche (arranque, motor con marchas, rodadura, derrape, choque, puertas), pisadas según
+  el suelo, silbato y disparos de la policía, y el corazón con poca vida.
+- Sirenas (`sirenWave.ts`, `siren.ts`, `src/game/sirenWatch.ts`): la policía aúlla y la ambulancia alterna dos notas; cerca, un toque más corto. Se oyen
+  hasta tres a la vez, con distancia y efecto al pasar. Conduciendo una, la bocina cambia el toque. La de bomberos está hecha, pero no hay camión.
+- El navegador no deja sonar nada hasta el primer clic o tecla. `N` lo apaga y lo recuerda.
+- Comprobado por medición (volumen, momento y FPS), **no de oído**.
+
+## Medido
+
+22-dic, **enchufado**, RTX 5050 portátil, 1920 × 1080, navegador de la app (tope de 75 Hz). Milisegundos por
+fotograma, antes y después de optimizar:
+
+| Escena | Llamadas de dibujo | CPU al dibujar | GPU |
+|---|---|---|---|
+| Plaza de día | 742 → 211 | 7,5 → 3,4 | 6,1 → 2,8 |
+| Plaza, zoom al máximo | 1230 → 357 | 10,5 → 4,1 | 11,4 → 4,4 |
+| Plaza de noche | 680 → 200 | 7,2 → 3,3 | 5,7 → 2,9 |
+| Tiendas de día | 581 → 160 | 6,5 → 3,2 | 4,6 → 2,1 |
+| Tiendas de noche, zoom al máximo | 1099 → 321 | 9,3 → 4,1 | 10,3 → 4,3 |
+
+Ahora las cinco escenas van a 13,3–13,4 ms (75 FPS), con el 95 % por debajo de 14,3 ms; antes, con el zoom
+al máximo, llegaban a 20 ms. La lógica cuesta unos 2,5 ms y no ha cambiado.
+
+**Falta repetirlo con batería**, que es donde se vieron 28 y 20 FPS. Tampoco se ha medido en equipos más modestos.
+`__cta.profile(100)` repite la medida y `F3` enseña los FPS.
+
+**Cánovas, 23-dic**, 1920 × 1080, mismo equipo: entre 100 y 310 llamadas de dibujo. Lógica y dibujo en CPU, avanzando fotograma a
+fotograma: parado, 4,3 ms de mediana y 8,8 de máximo; conduciendo a 40 km/h por la avenida, 6,8 ms de mediana y 3 de 900
+fotogramas por encima de 16 ms. El contador marcó 57–58 FPS al cargar. **Falta medir los FPS y la GPU con calma**: el navegador
+frenaba la pestaña de pruebas.
+
+Tras los interiores nuevos, la mediana sigue en 13,4 ms en la plaza de día y en las tiendas de noche. El navegador
+frenó la ventana a ratos durante esa medida, así que el percentil 95 no vale y hay que repetirlo.
+
+**Semáforos y autobuses, 23-dic:** lógica y dibujo en CPU, 2,7–2,8 ms de mediana y 4–5 en el percentil 95 en dos puntos de Cánovas.
+En unos 17 minutos simulados en tres sitios, la espera más larga de un coche fuera de un semáforo fue de 28 s y la de un autobús, de 17 s.
+**Faltan los FPS y la GPU en tiempo real**: la pestaña de pruebas va en segundo plano.
+
+**Calles, tiempo y viviendas, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana en los cuatro sitios. GPU antes y después: Salamanca
+3,58 y 3,63; Plaza Mayor 2,24 y 2,25; San Vicente de Paúl de noche 3,61 y 4,11; San Felipe de noche 3,02 y entre 2,4 y 5,5 según la
+pasada. Lloviendo, 3,71 en Salamanca y 3,90 en San Vicente. La lógica sube a 8 ms mientras carga un sitio nuevo y baja a 3–4 después.
+
+**Faros, vegetación y robos, 25-dic**, a 1920 × 1080, asentado: 16,6–16,7 ms de mediana. GPU: Salamanca 3,66; Plaza Mayor 2,35; San Vicente de
+noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GPU da a ratos 7–16 ms sin que cambie nada; no se cuentan.
+
+**Saltos, policía y parques, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en el parque infantil de Cánovas y en el mayor de los nuevos.
+
+**Discotecas, 25-dic**, a 1920 × 1080: 16,7 ms de mediana en las tres. GPU: Niza 3,05; Penumbra 2,48; La Luciérnaga 8,93 en una sola pasada.
+
+**Cuerpos sueltos, 25-dic**, a 1920 × 1080 en la Plaza Mayor: con 12 cayendo a la vez, 16,7 ms de mediana y 3,1 ms de lógica, como sin ninguno.
+
+777 pruebas, tipos y build en verde. Capturas en `docs/evidence/`. Fallos corregidos y abiertos, en
+[BUGS.md](BUGS.md).
+
+## Límites cerrados el 26 de diciembre
+
+- Trepar (`climbAt` y `climbPose` en `src/core/leap.ts`): con la misma tecla que el salto, tapias y verjas de 1,25 a 2,35 m.
+  Pegado a una tapia cuenta hacia dónde se empuja, no hacia dónde se resbala.
+- Silueta del jugador detrás de lo que lo tapa (`shade` en `src/player/player.ts`): comparte los huesos de la figura y se pinta
+  después de la ciudad y antes que las personas (`renderOrder` 1 y 2). No sale en coche, en autobús ni en las vistas a ras de suelo.
+- La mancha de los faros se dobla por cuartos para seguir la calzada (`riseAhead` en `src/render/headlights.ts`).
+- Una farola o un tronco no tapan a un testigo ni a la policía (`clearLine` en `src/main.ts`). El agente que no tiene tiro limpio se
+  echa a un lado en vez de disparar al poste.
+- Los disparos de la policía van al pecho, a la pierna (uno de cada cinco: cojea 4 s) o, a menos de 9 m, a la cabeza (uno de cada veinte).
+- Quien duerme está tapado con una colcha. **Sin comprobar** dentro de una casa: se ha visto con un vecino tumbado en la calle.
+- A 1920 × 1080: 60 FPS en tres sitios, de día y de noche, con p99 por debajo de 19 ms. Capturas en `docs/evidence/limites/`.
+
+## Problemas conocidos
+
+- Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
+  (enlaces 6991, 7278, 7281 y 2880), donde pasa siempre.
+- La camilla aún entra en un vehículo, casi siempre la propia ambulancia, en 1 de cada 136 avisos simulados: cuando no encuentra camino en 22 s.
+- La carga y la gente de una furgoneta se pierden al cerrar el juego, como el resto de la partida.
+- Si la furgoneta la conduce un vecino, solo se puede salir cuando baja de 3 m/s.
+- En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más
+  alto que el de la sala y el corte no baja de ahí. Con la cámara de siempre se ve entera.
+- Los peatones hablan solo por escrito, y no suben a plantas altas. Dentro
+  de casa desaparecen si nadie los ve.
+- Solo se entra en una parte de los portales, y en ellos hasta el primer piso. Los bajos sin nombre son decorado.
+- Faltan sonidos de ambiente, voces y música.
+- Quien pasea descarta los sitios a los que solo se llega cruzando por mitad de la calle; tras cinco seguidos, cruza. Fuera del paso va del 0 al
+  6 % de los que andan, en cuatro sitios medidos.
+- Las personas no cortan la luz de los faros.
+- Tras un tiroteo, los conductores que huyen dejan coches en la calle hasta que nadie los mira.
+- El tronco de los cuerpos que caen no se dobla por la cintura.
+- Las caras se distinguen en proporciones y rasgos pintados, pero parten de la misma malla.
+- Con el volante a tope, dar la vuelta en la calle estrecha (unos 5 m) exige marcha atrás.
+- Solo hay una persona por casa. Quien duerme no se cambia de ropa.
+- `survivor.*`, `shop-awning.glb` y sus herramientas antiguas ya no se usan. Siguen en el repositorio, pero no se publican.
+- Se salta hasta 1,25 m y se trepa hasta 2,35 m; lo más alto, no. Solo trepa el jugador: ni la policía ni los vecinos.
+- Alguna azotea grande se ve muy lisa cuando el edificio se corta para no tapar al jugador.

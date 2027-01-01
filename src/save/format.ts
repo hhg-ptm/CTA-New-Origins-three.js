@@ -1,0 +1,104 @@
+import { bool, list, maybe, Misshapen, num, object, one, plain, record, str, within, type Check, type Shape } from './shape';
+
+/**
+ * Cómo se escribe una partida. Al cambiar algo de aquí hay que subir `VERSION` y añadir en `UPGRADES` el paso desde la
+ * anterior: una partida guardada hace meses tiene que seguir abriéndose.
+ */
+export const VERSION = 1;
+
+const spot = { x: num, z: num };
+const slot = object({ id: str, qty: within(1, 1e6), meta: maybe(record(plain)) });
+const guise = object({ clothes: str, clothesText: str, ride: maybe(str), rideText: str });
+const tuning = object({
+  paint: num, finish: str, pearl: maybe(num), rim: maybe(num), caliper: maybe(num), exhaust: maybe(str), pops: bool, smoke: maybe(num), vinyl: maybe(str),
+  tint: within(0, 3), glow: maybe(num), spoiler: within(0, 9), engine: within(0, 3), brakes: within(0, 2), tyres: within(0, 2), armour: within(0, 3),
+});
+const load = object({ cash: within(0, 1e12), goods: list(object({ name: str, value: num })), slots: list(slot) });
+const car = object({
+  /** Del jugador; los demás son ajenos que llevaba o en los que ha dejado algo. */
+  own: bool,
+  kind: str, name: str, price: num, plate: maybe(str), tuning: maybe(tuning), paint: num, ...spot, heading: num,
+  home: object({ ...spot, heading: num }), health: within(0, 100), flat: list(bool), wrecked: bool,
+  /** Cómo lo llama la policía en esta partida. */
+  tag: str, load: maybe(load),
+});
+const memory = object({
+  who: num, rapport: num, met: bool, grudge: num, told: num, wronged: bool, fear: num, at: num,
+  deeds: list(object({ kind: str, ...spot, at: num, times: num, sure: num, guise: object({ clothes: str, text: str, ride: maybe(str) }), how: str, reported: bool })),
+});
+const corner = object({
+  flags: record(num), deeds: list(object({ id: str, how: str, day: num, visit: num, seat: maybe(num), told: bool })), esteem: num, gift: num, out: list(list(num)),
+});
+
+const save = object({
+  version: num,
+  /** Cuándo se guardó, en milisegundos desde 1970. */
+  at: num,
+  place: object({
+    ...spot,
+    /** En pie, malherido o ya detenido. */
+    state: one('up', 'down', 'custody'),
+    /** Coche que llevaba, por su número en la lista, o −1. */
+    car: num,
+  }),
+  health: within(0, 100),
+  hour: within(0, 24),
+  weather: object({ sky: one('clear', 'cloudy', 'rain'), cloud: within(0, 1), rain: within(0, 1), wet: within(0, 1) }),
+  money: within(0, 1e12),
+  moves: list(object({ concept: str, amount: num, at: str })),
+  look: object({ outfit: record((v, at) => (typeof v === 'object' && v !== null ? record(plain)(v, at) : plain(v, at))), owned: list(str) }),
+  arms: object({ items: list(slot), rounds: record(num), short: list(maybe(str)), long: list(maybe(str)), held: maybe(str), licences: object({ next: num, list: list(object({ serial: str, weaponId: str, weaponName: str, issuedAtSec: num })) }) }),
+  /** Alijos ya vaciados, con el arma que tenían, y armas soltadas por el jugador. */
+  taken: list(list(str)),
+  dropped: list(object({ slot, ...spot, y: num, floor: num })),
+  cars: list(car),
+  deals: object({
+    reserved: list(object({ id: str, paid: num })),
+    /** Comprados que aún no han llegado, y propios que trae el mecánico. */
+    coming: list(str), towing: list(num), doctor: bool, plates: num,
+  }),
+  story: object({ ending: maybe(one('casimiro', 'rosario')), tries: num, busy: bool, first: maybe(num) }),
+  corners: object({ known: list(str), memory: object({ day: num, bag: list(str), corners: record(corner) }) }),
+  people: object({ clock: num, gone: list(num), known: list(memory) }),
+  swag: list(object({ name: str, value: num })),
+  /** Muebles registrados y segundos que hace. */
+  searched: record(num),
+  police: object({ heat: within(0, 100), charges: list(str), warrant: num, known: maybe(guise), records: list(object({ kind: str, severity: num, witnesses: num, ...spot, ago: num })) }),
+  chats: list(object({ from: str, unread: num, texts: list(object({ text: str, mine: bool, at: str })) })),
+});
+
+export type SaveGame = Shape<typeof save>;
+export type SavedCar = SaveGame['cars'][number];
+export type SavedSlot = SaveGame['dropped'][number]['slot'];
+export type SavedPeople = SaveGame['people'];
+
+/** Cómo se pasa de cada versión a la siguiente. */
+const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {};
+
+export type Reading = { ok: true; save: SaveGame } | { ok: false; why: 'broken' | 'newer'; detail: string };
+
+/** Abre una partida. Si no puede, dice por qué y no toca nada. */
+export function readSave(text: string, version = VERSION, upgrades = UPGRADES, check: Check<SaveGame> = save): Reading {
+  try {
+    let raw = JSON.parse(text) as Record<string, unknown>;
+    let now = num(raw?.version, 'version');
+    if (now > version) return { ok: false, why: 'newer', detail: `versión ${now}` };
+    for (; now < version; now += 1) {
+      const step = upgrades[now];
+      if (!step) throw new Misshapen(`no se sabe pasar de la versión ${now}`);
+      raw = { ...step(raw), version: now + 1 };
+    }
+    return { ok: true, save: check(raw, 'partida') };
+  } catch (error) {
+    return { ok: false, why: 'broken', detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export const writeSave = (game: SaveGame): string => JSON.stringify(game);
+
+/** ¿Ha cambiado algo que merezca guardarse? El reloj y el tiempo que hace no cuentan: corren solos. */
+export function sameGame(a: SaveGame, b: SaveGame): boolean {
+  const bare = ({ at: _at, hour: _hour, weather: _weather, people: { known }, searched, police, ...rest }: SaveGame): string =>
+    JSON.stringify([rest, known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
+  return bare(a) === bare(b);
+}

@@ -4,12 +4,6 @@
  * 1 celda = 1 m, 1 planta = 2,45 m (192 px a 78,38 px/m).
  */
 
-/** Píxeles por metro horizontales del proyecto original (IsoConfig). */
-export const PX_PER_M = 90.50966799187809;
-
-/** Lado de una celda en metros. */
-export const CELL_M = 1;
-
 /** Altura de una planta (2,45 m). */
 export const FLOOR_M = 2.45;
 
@@ -24,16 +18,32 @@ export const WALL_KEEP_FRACTION = 0.25;
 export const PLAYER = {
   radius: 0.24,
   height: 1.72,
-  walk: 3.1,
+  walk: 2,
   run: 5.3,
   accel: 18,
 } as const;
 
 export const CAMERA = {
-  elevationDeg: 30,
+  /** Campo de visión estrecho: perspectiva suave, cercana a la isométrica. */
+  fov: 32,
+  elevationDeg: 42,
+  elevationMin: 30,
+  elevationMax: 68,
+  /** Tope al asomarse por encima de un muro que tapa al jugador. */
+  liftMax: 80,
   azimuthDeg: 45,
-  distance: 40,
-  zoomMin: 0.4,
-  zoomMax: 2.6,
+  distance: 30,
+  /** Lo bastante cerca para leer las caras. */
+  distanceMin: 4.5,
+  distanceMax: 62,
+  /** Radianes por píxel arrastrado. */
+  rotateSpeed: 0.006,
   follow: 9,
+  ease: 10,
 } as const;
+
+/** Dinero con el que empieza una partida nueva, con cuenta o sin ella. */
+export const FIRST_MONEY = 180;
+
+/** Dinero de la zona de pruebas: da para comprar todo lo que hay en las tiendas. */
+export const START_MONEY = 4_000_000;

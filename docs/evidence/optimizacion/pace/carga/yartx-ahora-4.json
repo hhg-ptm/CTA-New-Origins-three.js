@@ -1,0 +1,30 @@
+{
+ "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5050 Laptop GPU (0x00002D98) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 8194,
+ "scenes": {
+  "coche": {
+   "frames": 1484,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 33.4,
+   "worst": 50,
+   "over17": 32,
+   "over34": 4,
+   "over51": 0,
+   "cpu": 11.7,
+   "cpu95": 17.4,
+   "cpuWorst": 42.2,
+   "calls": 227,
+   "triangles": 1136395,
+   "programs": 125,
+   "freshPrograms": 0,
+   "memory": 1464,
+   "long": [
+    "#471 50 (procesador 8.2)",
+    "#1167 49.9 (procesador 42.2)",
+    "#1402 50 (procesador 33.8)",
+    "#1407 50 (procesador 41.1)"
+   ]
+  }
+ }
+}

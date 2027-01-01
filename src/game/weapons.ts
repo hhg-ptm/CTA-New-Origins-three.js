@@ -1,6 +1,8 @@
+import type { BodyPart } from '../core/ragdoll';
+import { from } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { Market, Wallet } from './economy';
-import type { Inventory, ItemDef } from './inventory';
+import type { Inventory, InventorySlot, ItemDef } from './inventory';
 import type { NpcAgent } from './npc';
 
 export type WeaponType = 'melee' | 'firearm';
@@ -20,6 +22,12 @@ export interface WeaponDef extends ItemDef {
   aimSpreadRad: number;
   pellets: number;
   ammoId?: string;
+  /** Cartuchos que caben en el arma. */
+  magazine?: number;
+  /** Duración del cambio de cargador; en la escopeta se carga uno a uno. */
+  reloadMs?: number;
+  /** Sigue disparando con el botón pulsado. */
+  auto?: boolean;
   /** Solo las armas de la tienda se venden legalmente y quedan registradas. */
   shop: boolean;
   twoHanded: boolean;
@@ -37,7 +45,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'knife',
     name: 'Cuchillo de monte',
-    weightKg: 0.5,
     baseValue: 25,
     stackable: false,
     category: 'weapon',
@@ -55,7 +62,6 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'bat',
     name: 'Bate de béisbol',
-    weightKg: 1.4,
     baseValue: 45,
     stackable: false,
     category: 'weapon',
@@ -73,18 +79,19 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'pistol',
     name: 'Pistola 9 mm',
-    weightKg: 1.1,
     baseValue: 140,
     stackable: false,
     category: 'weapon',
     weaponType: 'firearm',
     damage: 34,
-    range: 18,
+    range: 70,
     cooldownMs: 320,
-    spreadRad: 0.055,
-    aimSpreadRad: 0.015,
+    spreadRad: 0.012,
+    aimSpreadRad: 0.0022,
     pellets: 1,
     ammoId: 'ammo_9mm',
+    magazine: 12,
+    reloadMs: 1500,
     shop: true,
     twoHanded: false,
     description: 'Equilibrada a media distancia.',
@@ -92,18 +99,18 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'shotgun',
     name: 'Escopeta recortada',
-    weightKg: 2.6,
     baseValue: 320,
     stackable: false,
     category: 'weapon',
     weaponType: 'firearm',
     damage: 15,
-    range: 11,
+    range: 35,
     cooldownMs: 900,
-    spreadRad: 0.24,
-    aimSpreadRad: 0.14,
+    spreadRad: 0.075,
+    aimSpreadRad: 0.045,
     pellets: 7,
     ammoId: 'ammo_shells',
+    magazine: 5,
     shop: true,
     twoHanded: true,
     description: 'Siete perdigones por disparo; devastadora de cerca.',
@@ -111,18 +118,20 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'smg',
     name: 'Subfusil',
-    weightKg: 2.4,
     baseValue: 480,
     stackable: false,
     category: 'weapon',
     weaponType: 'firearm',
     damage: 20,
-    range: 15,
+    range: 85,
     cooldownMs: 110,
-    spreadRad: 0.09,
-    aimSpreadRad: 0.04,
+    spreadRad: 0.02,
+    aimSpreadRad: 0.0045,
     pellets: 1,
     ammoId: 'ammo_9mm',
+    magazine: 25,
+    reloadMs: 1900,
+    auto: true,
     shop: true,
     twoHanded: true,
     description: 'Cadencia alta; gasta mucha munición.',
@@ -130,18 +139,19 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
   {
     id: 'pistol_unregistered',
     name: 'Pistola 9 mm (sin registrar)',
-    weightKg: 1.1,
     baseValue: 140,
     stackable: false,
     category: 'weapon',
     weaponType: 'firearm',
     damage: 34,
-    range: 18,
+    range: 65,
     cooldownMs: 320,
-    spreadRad: 0.06,
-    aimSpreadRad: 0.018,
+    spreadRad: 0.015,
+    aimSpreadRad: 0.003,
     pellets: 1,
     ammoId: 'ammo_9mm',
+    magazine: 12,
+    reloadMs: 1650,
     shop: false,
     twoHanded: false,
     description: 'Arma fuera de registro: poseerla es ilegal.',
@@ -152,7 +162,6 @@ export const AMMO_CATALOG: readonly AmmoDef[] = [
   {
     id: 'ammo_9mm',
     name: 'Munición 9 mm',
-    weightKg: 0.012,
     baseValue: 1,
     stackable: true,
     category: 'ammo',
@@ -161,7 +170,6 @@ export const AMMO_CATALOG: readonly AmmoDef[] = [
   {
     id: 'ammo_shells',
     name: 'Cartuchos del 12',
-    weightKg: 0.03,
     baseValue: 2,
     stackable: true,
     category: 'ammo',
@@ -230,6 +238,17 @@ export class WeaponRegistry {
     return [...this.records.values()].map((record) => ({ ...record }));
   }
 
+  /** Para la partida guardada: las series no se repiten nunca. */
+  save(): { next: number; list: LicenseRecord[] } {
+    return { next: this.nextSerial, list: this.list() };
+  }
+
+  load({ next, list }: { next: number; list: readonly LicenseRecord[] }): void {
+    this.nextSerial = Math.max(1, next);
+    this.records.clear();
+    for (const one of list) this.records.set(one.serial, { ...one });
+  }
+
   get count(): number {
     return this.records.size;
   }
@@ -246,7 +265,7 @@ export interface OwnedWeapon {
 
 export class Arsenal {
   equippedId: string | null = null;
-  private readyAtMs = 0;
+  private readonly rounds = new Map<string, number>();
 
   constructor(private readonly registry: WeaponRegistry) {}
 
@@ -289,27 +308,74 @@ export class Arsenal {
     this.equippedId = null;
   }
 
+  /** Lo que hay dentro de cada arma, para la partida guardada. */
+  magazines(): Record<string, number> {
+    return Object.fromEntries(this.rounds);
+  }
+
+  refill(rounds: Readonly<Record<string, number>>): void {
+    this.rounds.clear();
+    for (const [id, n] of Object.entries(rounds)) this.rounds.set(id, Math.max(0, Math.min(n, weaponById(id)?.magazine ?? 0)));
+  }
+
+  /** Cartuchos metidos en el arma. */
+  loaded(weaponId: string): number {
+    return this.rounds.get(weaponId) ?? 0;
+  }
+
+  /** Cuántos cartuchos entrarían ahora con la munición que se lleva. */
+  missing(inv: Inventory, weapon: WeaponDef): number {
+    if (!weapon.ammoId || !weapon.magazine) return 0;
+    return Math.min(weapon.magazine - this.loaded(weapon.id), inv.count(weapon.ammoId));
+  }
+
+  /** Pasa munición del bolsillo al arma; devuelve cuántos entraron. */
+  load(inv: Inventory, weapon: WeaponDef, limit = Infinity): number {
+    const count = Math.min(this.missing(inv, weapon), limit);
+    if (count <= 0 || !inv.remove(weapon.ammoId!, count)) return 0;
+    this.rounds.set(weapon.id, this.loaded(weapon.id) + count);
+    return count;
+  }
+
+  /** Gasta un cartucho del arma; false si está vacía. */
+  spend(weaponId: string): boolean {
+    const count = this.loaded(weaponId);
+    if (count <= 0) return false;
+    this.rounds.set(weaponId, count - 1);
+    return true;
+  }
+
+  /** Descarga el arma al bolsillo, p. ej. antes de venderla; devuelve las balas que no han cabido y se quedan dentro. */
+  unload(inv: Inventory, weapon: WeaponDef): number {
+    const ammo = ammoById(weapon.ammoId);
+    const count = this.loaded(weapon.id);
+    const fits = ammo ? Math.min(count, inv.room(ammo)) : 0;
+    if (ammo && fits > 0) inv.add(ammo, fits);
+    this.rounds.set(weapon.id, count - fits);
+    return count - fits;
+  }
+
+  /** Apunta en el arma las balas que tiene dentro, para dejarla en otro sitio sin perderlas. */
+  pack(inv: Inventory, weaponId: string): void {
+    if (inv.slot(weaponId)) inv.mark(weaponId, { rounds: this.loaded(weaponId) });
+  }
+
+  /** Al volver a cogerla, siguen dentro. */
+  unpack(inv: Inventory, weaponId: string): void {
+    const rounds = inv.slot(weaponId)?.meta?.rounds;
+    if (typeof rounds === 'number') this.rounds.set(weaponId, rounds);
+  }
+
   /** Quita el arma equipada si ya no está en el inventario. */
   prune(inv: Inventory): void {
     if (this.equippedId && !inv.slot(this.equippedId)) this.equippedId = null;
-  }
-
-  ready(nowMs: number): boolean {
-    return nowMs >= this.readyAtMs;
-  }
-
-  nextReadyAt(): number {
-    return this.readyAtMs;
-  }
-
-  markAttack(nowMs: number, cooldownMs: number): void {
-    this.readyAtMs = nowMs + cooldownMs;
+    for (const id of [...this.rounds.keys()]) if (!inv.slot(id)) this.rounds.delete(id);
   }
 }
 
 // ------------------------------------------------------------- transacciones
 
-export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money' | 'weight';
+export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money' | 'full';
 
 export interface ShopPurchase {
   ok: boolean;
@@ -332,7 +398,7 @@ export function buyShopWeapon(
   const price = market.buyPrice(weapon);
   if (inv.slot(weapon.id)) return { ok: false, reason: 'owned', price };
   if (!wallet.canAfford(price)) return { ok: false, reason: 'money', price };
-  if (!inv.canAdd(weapon, 1)) return { ok: false, reason: 'weight', price };
+  if (!inv.canAdd(weapon)) return { ok: false, reason: 'full', price };
   wallet.spend(price);
   const record = registry.register(weapon, atSec);
   inv.add(weapon, 1, { serial: record.serial, legal: true });
@@ -384,14 +450,16 @@ export function addIllegalWeapon(inv: Inventory, weapon: WeaponDef): boolean {
   return inv.add(weapon, 1, { serial: '', legal: false });
 }
 
+/** ¿Tiene esa arma la licencia en regla? */
+export const licensed = ({ meta }: InventorySlot, registry: WeaponRegistry): boolean =>
+  meta?.legal === true && registry.isLegal(typeof meta.serial === 'string' ? meta.serial : '');
+
 /** Quita todas las armas sin licencia activa; devuelve sus nombres. */
 export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistry): WeaponDef[] {
   const taken: WeaponDef[] = [];
   for (const entry of inv.items()) {
     if (entry.item.category !== 'weapon') continue;
-    const serial = typeof entry.meta?.serial === 'string' ? entry.meta.serial : '';
-    const legal = entry.meta?.legal === true && registry.isLegal(serial);
-    if (legal) continue;
+    if (licensed(entry, registry)) continue;
     if (inv.remove(entry.item.id, entry.qty)) {
       taken.push(WEAPONS_BY_ID.get(entry.item.id) ?? (entry.item as WeaponDef));
     }
@@ -402,6 +470,10 @@ export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistr
 // -------------------------------------------------------------------- combate
 
 export interface ShotOptions {
+  /** A quién se señala y en qué parte; a los demás se les da en el pecho. */
+  aimed?: { agent: NpcAgent; part: BodyPart; x?: number; z?: number } | undefined;
+  /** Lo alto que está cada uno en su postura; sin ella, de pie. */
+  tall?: (agent: NpcAgent) => number;
   ox: number;
   oz: number;
   dirX: number;
@@ -411,43 +483,103 @@ export interface ShotOptions {
   range: number;
   damage: number;
   floor: number;
-  world: Pick<CollisionWorld, 'collide'>;
+  world: Pick<CollisionWorld, 'collide' | 'paneAt'> & Partial<Pick<CollisionWorld, 'groundAt'>>;
+  /** Cota de la bala a cada distancia; sin ella choca con cualquier obstáculo, por bajo que sea. */
+  height?: (distance: number) => number;
   agents: readonly NpcAgent[];
   rng?: () => number;
+  /** La línea apunta de verdad arriba y abajo: solo da a quien cruza. */
+  exact?: boolean;
   /** Radio del cuerpo de los NPC para el impacto. */
   targetRadius?: number;
 }
 
 export interface ShotPellet {
+  part: BodyPart;
   angle: number;
   dx: number;
   dz: number;
   endX: number;
   endZ: number;
+  /** Cota a la que acaba, si se conoce. */
+  endY?: number;
   hitAgent: NpcAgent | null;
   hitWall: boolean;
   distance: number;
 }
 
+/** Daño según dónde acierta la bala: en la cabeza mata de un tiro, sea cual sea el arma. */
+export const PART_HARM: Record<BodyPart, number> = { head: 100, torso: 1, legs: 0.55 };
+/** Radio de la cabeza: lo que se desvíe más da en el hombro. */
+export const HEAD_R = 0.16;
+/** Cota a la que se apunta en cada parte de alguien de pie. */
+export const PART_Y: Record<BodyPart, number> = { head: 1.6, torso: 1.15, legs: 0.5 };
+
+/** Parte del cuerpo a esa altura, de 0 (los pies) a 1 (la coronilla). */
+export const partAt = (share: number): BodyPart => (share > 0.82 ? 'head' : share < 0.46 ? 'legs' : 'torso');
+
+/** Parte del daño con la que sale una bala de cada chapa o respaldo que cruza, y lo menos que le queda. */
+export const PLATE_LEFT = 0.82;
+export const PLATE_LEAST = 0.6;
+/**
+ * ¿Cruza una bala esa pieza de un coche? La chapa, las puertas, el maletero y los
+ * asientos, sí; el bloque del motor (delante y abajo) y las ruedas, no. `at`, en los ejes del coche.
+ */
+export const pierces = (tyre: number, at: { y: number; z: number }): boolean => tyre < 0 && !(at.z > 0.85 && at.y < 1);
+
 export interface ShotOutcome {
+  /** Dónde ha dado a cada uno; la cabeza cuenta aunque otro perdigón dé más abajo. */
+  partByAgent: Map<NpcAgent, BodyPart>;
   pellets: ShotPellet[];
   damageByAgent: Map<NpcAgent, number>;
   hitCount: number;
 }
 
-/** Distancia al primer obstáculo del mundo sobre el rayo horizontal. */
+/** Boca de un arma encarada y pecho al que se apunta, en metros sobre el suelo. */
+export const GUN_M = 1.35;
+export const CHEST_M = 1.15;
+
+/** Línea recta de la cota `from` a la cota `to`, a `reach` metros; más allá sigue igual. */
+export const shotLine = (from: number, to: number, reach: number) => (distance: number): number => from + ((to - from) * distance) / Math.max(2, reach);
+
+/** Zancada al seguir una bala por donde no hay nada alrededor. */
+const STRIDE_M = 0.75;
+
+/** Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. Con `shot`, los cristales no la paran. */
 export function firstWallDistance(
-  world: Pick<CollisionWorld, 'collide'>,
+  world: Pick<CollisionWorld, 'collide' | 'paneAt'> & Partial<Pick<CollisionWorld, 'groundAt'>>,
   ox: number,
   oz: number,
   dx: number,
   dz: number,
   maxRange: number,
   floor: number,
+  height?: (distance: number) => number,
+  shot = false,
 ): number {
+  const blocks = (d: number): boolean => {
+    const [x, z, y] = [ox + dx * d, oz + dz * d, height?.(d)];
+    // En la calle la línea también acaba en el suelo: en una cuesta, no lo atraviesa.
+    if (shot && y !== undefined && floor === 0 && world.groundAt && y < from(y + 0.3, () => world.groundAt!(x, z)) - 0.02) return true;
+    return world.collide(x, z, 0.05, floor, y) && !(shot && y !== undefined && world.paneAt?.(x, z, floor, y));
+  };
   const step = 0.15;
   for (let d = step; d < maxRange; d += step) {
-    if (world.collide(ox + dx * d, oz + dz * d, 0.05, floor)) return d;
+    // Donde no hay nada cerca se avanza a zancadas: en campo abierto son casi todas.
+    let free = d - step;
+    while (d + STRIDE_M < maxRange && !world.collide(ox + dx * d, oz + dz * d, STRIDE_M + 0.06, floor) && !blocks(d)) {
+      free = d;
+      d += STRIDE_M;
+    }
+    if (!blocks(d)) continue;
+    // Afina el punto de impacto entre el último sitio libre y este.
+    let hit = d;
+    for (let i = 0; i < 8; i += 1) {
+      const middle = (free + hit) / 2;
+      if (blocks(middle)) hit = middle;
+      else free = middle;
+    }
+    return hit;
   }
   return maxRange;
 }
@@ -484,6 +616,7 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
   const targetRadius = options.targetRadius ?? 0.3;
   const pellets: ShotPellet[] = [];
   const damageByAgent = new Map<NpcAgent, number>();
+  const partByAgent = new Map<NpcAgent, BodyPart>();
   let hitCount = 0;
 
   for (let i = 0; i < options.pellets; i += 1) {
@@ -492,35 +625,51 @@ export function resolveShot(options: ShotOptions): ShotOutcome {
     const sin = Math.sin(angle);
     const dx = dirX * cos - dirZ * sin;
     const dz = dirX * sin + dirZ * cos;
-    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor);
+    const wallDist = firstWallDistance(options.world, options.ox, options.oz, dx, dz, options.range, options.floor, options.height, true);
     let hitAgent: NpcAgent | null = null;
     let bestT = wallDist;
     for (const agent of options.agents) {
       if (!agent.active || !agent.alive || agent.floor !== options.floor) continue;
-      const t = rayCircleT(options.ox, options.oz, dx, dz, agent.x, agent.z, targetRadius);
-      if (t !== null && t < bestT) {
+      const aimed = options.aimed?.agent === agent ? options.aimed : null;
+      const t = rayCircleT(options.ox, options.oz, dx, dz, aimed?.x ?? agent.x, aimed?.z ?? agent.z, targetRadius);
+      // A quien queda muy por encima o muy por debajo de la línea no le da.
+      const over = options.height && t !== null ? options.height(t) - agent.y : 1;
+      if (t !== null && t < bestT && over > (options.exact ? -0.15 : -0.8) && over < (!options.exact ? 2.6 : options.tall && !aimed ? options.tall(agent) + 0.05 : 1.95)) {
         bestT = t;
         hitAgent = agent;
       }
     }
     const hitWall = hitAgent === null && bestT < options.range;
+    let part: BodyPart = 'torso';
+    if (hitAgent && options.aimed?.agent === hitAgent) {
+      // Un tiro desviado a la altura de la cabeza da en el hombro.
+      const off = Math.abs(((options.aimed.x ?? hitAgent.x) - options.ox) * dz - ((options.aimed.z ?? hitAgent.z) - options.oz) * dx);
+      part = options.aimed.part === 'head' && off > HEAD_R ? 'torso' : options.aimed.part;
+    } else if (hitAgent && options.exact && options.height && !hitAgent.seat && hitAgent.down <= 0 && hitAgent.base !== 'sit') {
+      // La bala que se escapa hacia otro cuenta por la altura a la que le llega.
+      part = partAt((options.height(bestT) - hitAgent.y) / (options.tall?.(hitAgent) ?? 1.78));
+      if (part === 'head' && Math.abs((hitAgent.x - options.ox) * dz - (hitAgent.z - options.oz) * dx) > HEAD_R) part = 'torso';
+    }
     pellets.push({
       angle,
       dx,
       dz,
       endX: options.ox + dx * bestT,
       endZ: options.oz + dz * bestT,
+      endY: options.height?.(bestT),
       hitAgent,
+      part,
       hitWall,
       distance: bestT,
     });
     if (hitAgent) {
       hitCount += 1;
-      damageByAgent.set(hitAgent, (damageByAgent.get(hitAgent) ?? 0) + options.damage);
+      damageByAgent.set(hitAgent, (damageByAgent.get(hitAgent) ?? 0) + options.damage * PART_HARM[part]);
+      if (part === 'head' || !partByAgent.has(hitAgent)) partByAgent.set(hitAgent, part);
     }
   }
 
-  return { pellets, damageByAgent, hitCount };
+  return { pellets, damageByAgent, partByAgent, hitCount };
 }
 
 /** Objetivo cuerpo a cuerpo más cercano dentro del cono de golpe. */
@@ -544,11 +693,33 @@ export function findMeleeTarget(
     const ax = agent.x - px;
     const az = agent.z - pz;
     const dist = Math.hypot(ax, az);
-    if (dist > range + 0.25 || dist >= best) continue;
+    // Entre el asiento y las rodillas, a quien está sentado se le pega desde algo más lejos.
+    if (dist > range + (agent.base === 'sit' || agent.seat ? 0.6 : 0.25) || dist >= best) continue;
     const facing = dist < 0.45 ? 1 : (ax * dx + az * dz) / dist;
     if (facing < coneCos) continue;
     target = agent;
     best = dist;
   }
   return target;
+}
+
+/** Pulso al apuntar, de 0 (recién encarada, corriendo o tras el retroceso) a 1 (firme). */
+export function steadied(steady: number, dt: number, aiming: boolean, speed: number): number {
+  const goal = aiming ? Math.max(0.5, 1 - speed * 0.12) : 0;
+  const rate = goal > steady ? 4 : 5;
+  return steady + Math.sign(goal - steady) * Math.min(Math.abs(goal - steady), rate * dt);
+}
+
+/** Pulso que cuesta cada disparo: en una ráfaga la mira se abre, pero no se pierde. */
+export const jolt = (steady: number, kick: number): number => Math.max(0, steady - 0.05 - kick * 0.09);
+
+/** Dispersión que tendría un disparo ahora mismo. */
+export function spreadNow(weapon: WeaponDef, steady: number): number {
+  return weapon.spreadRad + (weapon.aimSpreadRad - weapon.spreadRad) * steady;
+}
+
+/** Parte de los disparos que daría a alguien de `radius` metros a esa distancia. */
+export function hitChance(spreadRad: number, distance: number, radius = 0.3): number {
+  if (spreadRad <= 0 || distance <= radius) return 1;
+  return Math.min(1, Math.asin(radius / distance) / spreadRad);
 }

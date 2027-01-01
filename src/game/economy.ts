@@ -2,6 +2,9 @@ import type { Inventory, ItemDef } from './inventory';
 
 export class Wallet {
   balance: number;
+  /** En qué se está gastando o de dónde viene, para el extracto del móvil. */
+  concept = '';
+  onMove: ((amount: number) => void) | null = null;
 
   constructor(initial = 0) {
     this.balance = Math.max(0, Math.round(initial));
@@ -14,11 +17,14 @@ export class Wallet {
   spend(amount: number): boolean {
     if (!this.canAfford(amount)) return false;
     this.balance -= Math.round(amount);
+    this.onMove?.(-Math.round(amount));
     return true;
   }
 
   earn(amount: number): void {
-    if (amount > 0) this.balance += Math.round(amount);
+    if (amount <= 0) return;
+    this.balance += Math.round(amount);
+    this.onMove?.(Math.round(amount));
   }
 }
 

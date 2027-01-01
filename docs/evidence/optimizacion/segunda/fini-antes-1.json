@@ -1,0 +1,87 @@
+{
+ "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 8217,
+ "scenes": {
+  "camara": {
+   "frames": 196,
+   "p50": 16.7,
+   "p95": 33.5,
+   "p99": 50.2,
+   "worst": 149.9,
+   "over17": 35,
+   "over34": 8,
+   "over51": 1,
+   "cpu": 7.7,
+   "cpu95": 18.9,
+   "cpuWorst": 149.6,
+   "calls": 179,
+   "triangles": 671510,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1264,
+   "long": [
+    "#35 149.9 (procesador 149.6)",
+    "#54 49.9 (procesador 13.9)",
+    "#66 49.9 (procesador 9.5)",
+    "#71 49.9 (procesador 6.6)",
+    "#113 49.9 (procesador 13.5)",
+    "#117 50 (procesador 17.9)",
+    "#127 50.2 (procesador 16.8)",
+    "#152 50 (procesador 8.5)"
+   ]
+  },
+  "coche": {
+   "frames": 1289,
+   "p50": 16.7,
+   "p95": 33.4,
+   "p99": 33.7,
+   "worst": 99.9,
+   "over17": 215,
+   "over34": 12,
+   "over51": 3,
+   "cpu": 12,
+   "cpu95": 18.1,
+   "cpuWorst": 53.8,
+   "calls": 303,
+   "triangles": 2022937,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1238,
+   "long": [
+    "#3 50.4 (procesador 16.1)",
+    "#345 66.8 (procesador 9.2)",
+    "#527 50.2 (procesador 37.7)",
+    "#859 99.9 (procesador 12.4)",
+    "#1042 34.2 (procesador 10.4)",
+    "#1053 50 (procesador 15.6)",
+    "#1064 50 (procesador 12.4)",
+    "#1083 49.7 (procesador 15.4)",
+    "#1091 49.9 (procesador 13.3)",
+    "#1105 49.7 (procesador 13.3)",
+    "#1111 50 (procesador 15.4)",
+    "#1130 66.9 (procesador 53.8)"
+   ]
+  },
+  "isletas-frio": {
+   "frames": 364,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 33.5,
+   "worst": 200,
+   "over17": 4,
+   "over34": 1,
+   "over51": 1,
+   "cpu": 9.5,
+   "cpu95": 10.8,
+   "cpuWorst": 215.3,
+   "calls": 146,
+   "triangles": 1093382,
+   "programs": 124,
+   "freshPrograms": 1,
+   "memory": 1306,
+   "long": [
+    "#362 200 (procesador 215.3)"
+   ]
+  }
+ }
+}

@@ -1,0 +1,27 @@
+ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)
+
+plaza-3p: gráfica 19.92 ms (p95 21.33), fotograma cada 16.70 ms (p95 33.40), procesador 17.00 ms
+  nubes              0.12
+  opaco              14.95
+  sombra móvil       0.68
+  transparente       0.03
+  resolver MSAA      1.78
+  SSAO               1.47
+  SSAO, alisado      0.35
+  bloom, brillos     0.13
+  bloom, desenfoque  0.02
+  composición        0.51
+  sombra quieta      0.00
+
+canovas-3p: gráfica 28.71 ms (p95 30.24), fotograma cada 33.30 ms (p95 33.70), procesador 13.80 ms
+  nubes              0.13
+  opaco              23.00
+  sombra móvil       0.52
+  transparente       0.06
+  resolver MSAA      1.81
+  SSAO               2.17
+  SSAO, alisado      0.35
+  bloom, brillos     0.13
+  bloom, desenfoque  0.02
+  composición        0.50
+  sombra quieta      0.00

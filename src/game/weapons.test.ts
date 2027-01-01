@@ -16,11 +16,18 @@ import {
   buyShopWeapon,
   confiscateIllegalWeapons,
   findMeleeTarget,
+  CHEST_M,
   firstWallDistance,
+  GUN_M,
+  hitChance,
+  jolt,
+  steadied,
+  shotLine,
   rayCircleT,
   resolveShot,
   sellRegisteredWeapon,
   weaponById,
+  pierces,
 } from './weapons';
 
 const PISTOL = weaponById('pistol')!;
@@ -28,9 +35,9 @@ const SHOTGUN = weaponById('shotgun')!;
 const KNIFE = weaponById('knife')!;
 const AMMO_9MM = ammoById('ammo_9mm')!;
 
-function openShop(money = 500, capacity = 20) {
+function openShop(money = 500) {
   const wallet = new Wallet(money);
-  const inv = new Inventory(capacity);
+  const inv = new Inventory();
   const market = new Market();
   const registry = new WeaponRegistry();
   return { wallet, inv, market, registry };
@@ -109,13 +116,6 @@ describe('transacciones de la armería', () => {
     expect(buyShopWeapon(wallet, inv, market, registry, UNREGISTERED_PISTOL).reason).toBe('not-for-sale');
   });
 
-  it('rechaza la compra si el inventario no puede con el peso', () => {
-    const { wallet, inv, market, registry } = openShop(500, 2.0);
-    expect(buyShopWeapon(wallet, inv, market, registry, SHOTGUN).reason).toBe('weight');
-    expect(wallet.balance).toBe(500);
-    expect(registry.count).toBe(0);
-  });
-
   it('vender solo acepta armas con licencia activa y revoca la serie', () => {
     const { wallet, inv, market, registry } = openShop(200);
     buyShopWeapon(wallet, inv, market, registry, PISTOL);
@@ -141,7 +141,7 @@ describe('transacciones de la armería', () => {
     expect(buyAmmoPack(wallet, inv, market, AMMO_9MM)).toBe(true);
     expect(inv.count('ammo_9mm')).toBe(12);
     expect(wallet.balance).toBe(38);
-    expect(buyAmmoPack(new Wallet(5), new Inventory(20), market, AMMO_9MM)).toBe(false);
+    expect(buyAmmoPack(new Wallet(5), new Inventory(), market, AMMO_9MM)).toBe(false);
     expect(AMMO_CATALOG.some((a) => a.id === 'ammo_shells' && a.packSize === 6)).toBe(true);
   });
 });
@@ -179,11 +179,51 @@ describe('resolución de disparos y golpes', () => {
     expect(rayCircleT(0, 0, 1, 0, -5, 0, 0.3)).toBeNull();
   });
 
+  it('la bala pasa por encima de lo que no llega a su altura', () => {
+    // Murete de 0,85 a tres metros y muro de 2,5 a seis.
+    const low = { collide: (x: number, _z: number, r: number, _f: number, y = 0) => (x + r > 3.05 && x - r < 3.25 && y < 0.85) || (x + r > 6.05 && x - r < 6.25 && y < 2.5) };
+    expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3, 1);
+    expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, CHEST_M, 5))).toBeCloseTo(6, 1);
+    // De arriba abajo, el murete sí corta la línea.
+    expect(firstWallDistance(low, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, 0.2, 4))).toBeCloseTo(3, 1);
+  });
+
+  it('las armas de fuego llegan lejos, y apuntando dan a una persona a cincuenta metros', () => {
+    for (const id of ['pistol', 'smg']) {
+      const gun = weaponById(id)!;
+      expect(gun.range).toBeGreaterThanOrEqual(70);
+      expect(hitChance(gun.aimSpreadRad, 50)).toBe(1);
+      // Una ráfaga abre la mira, pero no la echa a perder.
+      let steady = 1;
+      for (let i = 0; i < 12; i += 1) {
+        steady = jolt(steady, 0.6);
+        for (let k = 0; k < 7; k += 1) steady = steadied(steady, 1 / 60, true, 0);
+      }
+      expect(steady).toBeGreaterThan(0.85);
+    }
+  });
+
+  it('en una cuesta la bala acaba en el suelo, y con mucho campo abierto no se salta una tapia', () => {
+    const slope = { collide: () => false, groundAt: (x: number) => x * 0.1 };
+    expect(firstWallDistance(slope, 0, 0, 1, 0, 80, 0, () => GUN_M, true)).toBeCloseTo(GUN_M * 10, 0);
+    const thin = { collide: (x: number, _z: number, r: number) => x + r > 60 && x - r < 60.1 };
+    expect(firstWallDistance(thin, 0, 0, 1, 0, 80, 0)).toBeCloseTo(60, 0);
+  });
+
   it('firstWallDistance se detiene en el primer muro del mundo', () => {
-    const world = { collide: (x: number) => x >= 3 };
-    // Pasos de 0,15 m: el primer punto que colisiona es 3,15.
-    expect(firstWallDistance(world, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3.15, 6);
+    const world = { collide: (x: number, _z: number, r: number) => x + r >= 3.05 };
+    // Avanza a pasos de 0,15 m y afina el choque a menos de 1 cm.
+    expect(firstWallDistance(world, 0, 0, 1, 0, 10, 0)).toBeCloseTo(3, 2);
     expect(firstWallDistance({ collide: () => false }, 0, 0, 1, 0, 10, 0)).toBe(10);
+  });
+
+  it('una bala atraviesa el cristal; la vista de quien mira, no', () => {
+    const shop = { collide: (x: number, _z: number, r: number) => x + r >= 3.05 && x - r < 3.25, paneAt: (x: number, _z: number, _floor: number, y: number) => x > 2.8 && x < 3.4 && y > 0.5 && y < 2 };
+    const straight = shotLine(GUN_M, CHEST_M, 5);
+    expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, straight, true)).toBe(10);
+    expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, straight)).toBeCloseTo(3, 1);
+    // Por debajo de la luna hay pared.
+    expect(firstWallDistance(shop, 0, 0, 1, 0, 10, 0, shotLine(GUN_M, 0.1, 3.2), true)).toBeCloseTo(3, 1);
   });
 
   it('un disparo acierta al primer NPC de su planta y los muros lo bloquean', () => {
@@ -191,7 +231,7 @@ describe('resolución de disparos y golpes', () => {
     const front = npcs.spawn(1, [{ x: 2, z: 0 }]);
     const behind = npcs.spawn(2, [{ x: 6, z: 0 }]);
     const upstairs = npcs.spawn(3, [{ x: 2.5, z: 0.05 }], 1);
-    const world = { collide: (x: number) => x >= 4 };
+    const world = { collide: (x: number, _z: number, r: number) => x + r >= 4.05 };
 
     const outcome = resolveShot({
       ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0, pellets: 1, range: 18, damage: 34,
@@ -213,7 +253,37 @@ describe('resolución de disparos y golpes', () => {
     });
     expect(blocked.hitCount).toBe(0);
     expect(blocked.pellets[0]?.hitWall).toBe(true);
-    expect(blocked.pellets[0]?.distance).toBeCloseTo(4.05, 6);
+    expect(blocked.pellets[0]?.distance).toBeCloseTo(4, 2);
+  });
+
+  it('el daño depende de la parte señalada, y un tiro desviado a la cabeza da en el hombro', () => {
+    const npcs = new NpcManager();
+    const who = npcs.spawn(1, [{ x: 5, z: 0 }]);
+    const shoot = (part: 'head' | 'torso' | 'legs', rng = 0.5): ReturnType<typeof resolveShot> => resolveShot({
+      ox: 0, oz: 0, dirX: 1, dirZ: 0, spreadRad: 0.05, pellets: 1, range: 18, damage: 20,
+      floor: 0, world: { collide: () => false }, agents: npcs.agents, rng: () => rng, aimed: { agent: who, part },
+    });
+    // En la cabeza, de un tiro.
+    expect(shoot('head').damageByAgent.get(who)).toBeGreaterThan(who.health);
+    expect(shoot('legs').damageByAgent.get(who)).toBeCloseTo(11);
+    expect(shoot('head', 0).partByAgent.get(who)).toBe('torso');
+    expect(shoot('head', 0).damageByAgent.get(who)).toBe(20);
+  });
+
+  it('un tiro en la pierna tira al suelo y deja cojo', () => {
+    const world = { collide: () => false, stairHeightAt: () => null, contains: () => false, maxFloorAt: () => 0, groundAt: () => 0 };
+    const walked = (part?: 'legs'): number => {
+      const npcs = new NpcManager();
+      const a = npcs.spawn(1, [{ x: 0, z: 0 }]);
+      npcs.damageAgent(a, 10, 1, 0, part);
+      if (part) expect(a.down).toBeGreaterThan(2);
+      for (let i = 0; i < 80; i += 1) npcs.update(0.05, world);
+      const from = a.x;
+      a.goal = { x: 100, z: 0, speed: 2 };
+      for (let i = 0; i < 40; i += 1) npcs.update(0.05, world);
+      return a.x - from;
+    };
+    expect(walked('legs')).toBeLessThan(walked() * 0.5);
   });
 
   it('la escopeta reparte perdigones y acumula el daño por NPC', () => {
@@ -279,16 +349,39 @@ describe('daño a NPCs y delitos de armas', () => {
   it('disparar y portar armas sin licencia suben la búsqueda', () => {
     const crime = new CrimeTracker();
     const gunfire = crime.report('gunfire', 1, 0, 0, 1);
-    expect(gunfire).toBe(22);
-    expect(crime.wantedLevel).toBe(1);
+    expect(gunfire).toBe(34);
+    expect(crime.wantedLevel).toBe(2);
     const illegal = crime.report('illegal_weapon', 1, 0, 0, 2);
+    // El arma sola no pasa del nivel 2, aunque se sume a los disparos.
     expect(illegal).toBe(45);
-    expect(crime.wantedLevel).toBe(3);
-    expect(crime.heat).toBe(67);
+    expect(crime.wantedLevel).toBe(2);
+    expect(crime.heat).toBeLessThan(50);
     // Con decaimiento real sigue siendo nivel 2+ el tiempo de sobra para que
     // la policía persiga (30/0.8 = 37,5 s de margen desde 45).
     crime.decay(10, 0.8);
     expect(crime.wantedLevel).toBeGreaterThanOrEqual(2);
     expect(crime.records.map((r) => r.kind)).toEqual(['gunfire', 'illegal_weapon']);
+  });
+});
+
+describe('Quien está agachado', () => {
+  it('no recibe la bala que pasa por donde tendría la cabeza de pie', () => {
+    const agent = { id: 1, active: true, alive: true, floor: 0, x: 0, y: 0, z: 8, down: 0 } as unknown as ReturnType<NpcManager['spawn']>;
+    const shoot = (y: number, tall: number) => resolveShot({
+      ox: 0, oz: 0, dirX: 0, dirZ: 1, spreadRad: 0, pellets: 1, range: 20, damage: 10, floor: 0, exact: true, height: () => y, tall: () => tall,
+      world: { collide: () => false, paneAt: () => false }, agents: [agent],
+    }).pellets[0]!;
+    expect(shoot(1.6, 1.78).part).toBe('head');
+    expect(shoot(1.6, 1.1).hitAgent).toBeNull();
+    expect(shoot(1.0, 1.1).part).toBe('head');
+  });
+});
+
+describe('balas y coches', () => {
+  it('la chapa y los asientos no paran una bala; el motor y las ruedas, sí', () => {
+    expect(pierces(-1, { y: 0.8, z: -2 })).toBe(true);
+    expect(pierces(-1, { y: 0.8, z: 0 })).toBe(true);
+    expect(pierces(-1, { y: 0.7, z: 1.8 })).toBe(false);
+    expect(pierces(2, { y: 0.3, z: -1.3 })).toBe(false);
   });
 });

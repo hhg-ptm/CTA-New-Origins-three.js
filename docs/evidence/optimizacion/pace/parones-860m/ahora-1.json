@@ -1,0 +1,65 @@
+{
+ "gpu": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 8133,
+ "scenes": {
+  "camara": {
+   "frames": 235,
+   "p50": 16.7,
+   "p95": 17.3,
+   "p99": 33.4,
+   "worst": 33.4,
+   "over17": 10,
+   "over34": 0,
+   "over51": 0,
+   "cpu": 8.7,
+   "cpu95": 18.8,
+   "cpuWorst": 33.2,
+   "calls": 188,
+   "triangles": 754173,
+   "programs": 125,
+   "freshPrograms": 0,
+   "memory": 1279,
+   "long": []
+  },
+  "coche": {
+   "frames": 1431,
+   "p50": 16.7,
+   "p95": 33.3,
+   "p99": 33.5,
+   "worst": 66.7,
+   "over17": 86,
+   "over34": 1,
+   "over51": 1,
+   "cpu": 11.7,
+   "cpu95": 16.7,
+   "cpuWorst": 29.4,
+   "calls": 317,
+   "triangles": 1799790,
+   "programs": 125,
+   "freshPrograms": 0,
+   "memory": 1508,
+   "long": [
+    "#858 66.7 (procesador 10.7)"
+   ]
+  },
+  "isletas-frio": {
+   "frames": 377,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 16.9,
+   "worst": 33.4,
+   "over17": 1,
+   "over34": 0,
+   "over51": 0,
+   "cpu": 9.1,
+   "cpu95": 10.9,
+   "cpuWorst": 12.6,
+   "calls": 227,
+   "triangles": 1656315,
+   "programs": 125,
+   "freshPrograms": 0,
+   "memory": 1566,
+   "long": []
+  }
+ }
+}

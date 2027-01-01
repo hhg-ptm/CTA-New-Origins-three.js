@@ -1,0 +1,18 @@
+escala normal 1.5
+x1.25                    15.00 p95 23.21 ahorra 3.05 | opaco 11.0 msaa 1.29
+x1                       11.60 p95 12.51 ahorra 6.75 | opaco 9.1 msaa 0.80
+x0.8                     10.07 p95 12.86 ahorra 8.46 | opaco 7.9 msaa 0.53
+msaa2                    17.05 p95 22.84 ahorra 1.46 | opaco 12.4 msaa 1.49
+msaa0                    13.75 p95 14.84 ahorra 4.61 | opaco 11.7 msaa 0.00
+sin SSAO                 16.39 p95 18.13 ahorra 2.01 | opaco 13.4 msaa 1.81
+sin bloom                18.47 p95 20.52 ahorra 0.15 | opaco 13.5 msaa 1.81
+sin sombra móvil         18.39 p95 19.03 ahorra 0.29 | opaco 13.4 msaa 1.81
+sombra 1/2               18.13 p95 18.99 ahorra 0.28 | opaco 13.3 msaa 1.77
+sin copas                17.45 p95 17.97 ahorra 0.84 | opaco 12.5 msaa 1.75
+vista 400 m              17.05 p95 17.73 ahorra 1.16 | opaco 12.1 msaa 1.77
+x1 msaa2                 11.17 p95 12.16 ahorra 6.9 | opaco 8.3 msaa 0.68
+x1 sin SSAO              11.10 p95 12.07 ahorra 7.46 | opaco 8.9 msaa 0.82
+x1 msaa2 sin SSAO        10.74 p95 11.89 ahorra 8.06 | opaco 8.9 msaa 0.68
+x1.25 msaa2              13.51 p95 15.00 ahorra 5.09 | opaco 10.5 msaa 1.07
+x1.25 msaa2 sin SSAO     12.63 p95 13.44 ahorra 5.86 | opaco 10.7 msaa 1.08
+x1.25 sin SSAO           13.50 p95 14.43 ahorra 4.93 | opaco 11.4 msaa 1.31

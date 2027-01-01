@@ -1,0 +1,77 @@
+{
+ "gpu": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5050 Laptop GPU (0x00002D98) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "start": 7990,
+ "scenes": {
+  "camara": {
+   "frames": 237,
+   "p50": 16.7,
+   "p95": 16.9,
+   "p99": 17,
+   "worst": 150,
+   "over17": 1,
+   "over34": 1,
+   "over51": 1,
+   "cpu": 6.6,
+   "cpu95": 17.6,
+   "cpuWorst": 153.2,
+   "calls": 173,
+   "triangles": 652454,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1261,
+   "long": [
+    "#43 150 (procesador 153.2)"
+   ]
+  },
+  "coche": {
+   "frames": 1515,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 17,
+   "worst": 50.1,
+   "over17": 5,
+   "over34": 1,
+   "over51": 0,
+   "cpu": 8.7,
+   "cpu95": 13.8,
+   "cpuWorst": 28.3,
+   "calls": 308,
+   "triangles": 1796663,
+   "programs": 123,
+   "freshPrograms": 0,
+   "memory": 1488,
+   "long": [
+    "#482 50.1 (procesador 7.7)"
+   ]
+  },
+  "coche-3p": {
+   "frames": 1443,
+   "p50": 16.7,
+   "p95": 16.8,
+   "p99": 33.4,
+   "worst": 200,
+   "over17": 56,
+   "over34": 9,
+   "over51": 3,
+   "cpu": 15.2,
+   "cpu95": 21.4,
+   "cpuWorst": 192.8,
+   "calls": 627,
+   "triangles": 3267650,
+   "programs": 124,
+   "freshPrograms": 1,
+   "memory": 1637,
+   "long": [
+    "#980 83.4 (procesador 85.2)",
+    "#981 49.9 (procesador 31.4)",
+    "#982 50.1 (procesador 40.1)",
+    "#986 66.6 (procesador 62.1)",
+    "#1429 200 (procesador 192.8)",
+    "#1431 50.1 (procesador 44.5)",
+    "#1432 49.9 (procesador 48.1)",
+    "#1433 50 (procesador 45.7)",
+    "#1435 49.9 (procesador 36)"
+   ]
+  }
+ }
+}
