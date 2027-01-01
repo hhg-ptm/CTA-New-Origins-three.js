@@ -918,6 +918,11 @@ export class Player {
   }
   private readonly rollAt = new THREE.Vector3();
 
+  /** Lo que venga después arranca desde la postura de ahora. */
+  blend(seconds: number): void {
+    this.keepPose(seconds);
+  }
+
   /** Guarda la postura de ahora para llegar a la siguiente sin un salto. */
   private keepPose(seconds: number): void {
     for (const [name, node] of Object.entries(this.rig)) {
@@ -1144,12 +1149,14 @@ export class Player {
   }
 
   /** Manos a la obra en una puerta o un portón: plantado en `stand`, de cara al coche, y cada mano en su punto del mundo. */
-  workDoor(stand: THREE.Vector3, dx: number, dz: number, pose: ReturnType<typeof boardPose>, grips: Partial<Record<'Left' | 'Right', THREE.Vector3>>, weight: number, dt: number, tool = false): void {
+  workDoor(stand: THREE.Vector3, dx: number, dz: number, pose: ReturnType<typeof boardPose>, grips: Partial<Record<'Left' | 'Right', THREE.Vector3>>, weight: number | Readonly<Record<'Left' | 'Right', number>>, dt: number, tool = false): void {
+    const pull = typeof weight === 'number' ? { Left: weight, Right: weight } : weight;
     this.standAt(stand, dx, dz, dt);
-    this.showHands(weight > 0.5 ? 2 : 0);
+    this.showHands(Math.max(pull.Left, pull.Right) > 0.5 ? 2 : 0);
     this.rideBones(pose);
+    this.fadePose(dt);
     this.root.updateWorldMatrix(true, true);
-    for (const side of ['Left', 'Right'] as const) if (grips[side]) this.hold.touch(side, grips[side]!, weight);
+    for (const side of ['Left', 'Right'] as const) if (grips[side]) this.hold.touch(side, grips[side]!, pull[side]);
     this.holdTool(tool ? (grips.Left ? 'Left' : 'Right') : null);
   }
 

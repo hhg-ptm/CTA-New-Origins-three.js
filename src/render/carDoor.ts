@@ -164,6 +164,12 @@ export class CarDoors {
     if (this.hold.value.x < 0 || this.lid) this.backLeft = Math.max(this.backLeft, seconds);
   }
 
+  /** Lo lleva una mano: este fotograma va a esa apertura. */
+  leadBack(level: number): void {
+    this.backHeld = level;
+  }
+  private backHeld: number | null = null;
+
   /** Suelta los portones: se cierran ya. */
   shutBack(): void {
     this.backLeft = 0;
@@ -205,9 +211,11 @@ export class CarDoors {
   }
 
   private updateBack(dt: number): void {
-    if (this.backLeft <= 0 && this.backLevel === 0) return;
+    if (this.backLeft <= 0 && this.backLevel === 0 && !this.backHeld) return;
     this.backLeft = Math.max(0, this.backLeft - dt);
-    [this.backLevel, this.backPace] = swung(this.backLevel, this.backPace, this.backLeft > 0, dt);
+    // Con la mano puesta va donde vaya la mano; suelta, sigue sola.
+    if (this.backHeld !== null) [this.backLevel, this.backPace, this.backHeld] = [this.backHeld, 0, null];
+    else [this.backLevel, this.backPace] = swung(this.backLevel, this.backPace, this.backLeft > 0, dt);
     const level = this.backLevel;
     if (this.lid) {
       this.updateLid(this.lid, level);

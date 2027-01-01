@@ -407,6 +407,21 @@ export class Vehicle {
     return this.body.localToWorld(out.set(right ? -away : away, this.model.lift + (this.model.doorEdge?.[0] ?? 0.905) + up, ahead));
   }
 
+  /** La tapa del maletero, llevada a mano. */
+  leadLid(level: number): void {
+    this.doors?.leadBack(level);
+  }
+
+  /** Dónde se deja algo en el maletero, a `across` metros del eje. */
+  bottom(across: number, out: THREE.Vector3): THREE.Vector3 {
+    const lid = this.trunk;
+    if (!lid) return out.set(this.x, this.y, this.z);
+    // En una camioneta se apoya en la trampilla bajada; en lo demás, pasado el borde de carga.
+    if (lid.style === 'drop') out.set(across, lid.hinge[1] + 0.1, lid.hinge[0] - 0.02);
+    else out.set(across, lid.floor + 0.1, lid.lip[0] + 0.12);
+    return this.body.localToWorld(out);
+  }
+
   /** Suelta los portones: se cierran ya. */
   shutBack(): void {
     this.doors?.shutBack();

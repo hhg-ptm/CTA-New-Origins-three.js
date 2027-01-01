@@ -61,6 +61,9 @@ import { Market, Wallet } from './game/economy';
 import { Doorman } from './game/doorman';
 import { OVER_M, roundBody } from './game/fallen';
 import { bikeHarm, carHarm, closing, HURT_MS, RECEIVED, THROWN_MS } from './game/impact';
+import { Rummage } from './player/rummage';
+import { lidMove, TRUNK_OPEN_S, TRUNK_SHUT_S, trunkOpen, trunkShut, type TrunkWork, UNLATCH_S } from './core/trunkWork';
+import { parcel } from './render/trunkLid';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
@@ -4642,6 +4645,7 @@ function openGate(car: Vehicle, then: () => void): void {
 /** Empuja los portones desde fuera; `wait` los deja abiertos un rato antes. */
 function closeGate(car: Vehicle, wait = 0): void {
   if (ride || nook || vehicle.occupied || car.wrecked || downFor >= 0 || player.fallen || !(car.atBack(player.position.x, player.position.z) || car.atTrunk(player.position.x, player.position.z))) return;
+  bootHands.settle();
   ride = { ...rideFrom(car, player.position, 'gateShut'), t: -wait };
 }
 
@@ -4651,6 +4655,35 @@ function workGate(r: Ride, { pose, near, grip }: DoorWork, dt: number): void {
   player.workDoor(standAt, r.dx, r.dz, pose, handAt, grip, dt);
 }
 const gateWay = new THREE.Vector3();
+
+const bootHands = new Rummage(scene);
+/** Dónde tiene los pies ante el maletero, y hacia dónde mira. */
+const footing = { at: new THREE.Vector3(), dx: 0, dz: -1 };
+/** Las manos a la tapa, que va con ellas. */
+function workTrunk(r: Ride, work: TrunkWork, dt: number): void {
+  for (const side of ['Left', 'Right'] as const) r.car.backGrip(side === 'Right', bootHands.grips[side]);
+  r.car.leadLid(work.level);
+  bootHands.ease(work.pose, work.near, work.sink, work.hands, dt);
+  standAtTrunk(r.at, r.dx, r.dz, dt);
+}
+function standAtTrunk(at: THREE.Vector3, dx: number, dz: number, dt: number): void {
+  standAt.copy(at).addScaledVector(gateWay.set(dx, 0, dz), bootHands.near * 0.2);
+  standAt.y -= bootHands.sink;
+  player.workDoor(standAt, dx, dz, bootHands.pose, bootHands.grips, bootHands.weight, dt);
+}
+const bootFloor = { Left: new THREE.Vector3(), Right: new THREE.Vector3() };
+/** Con la tapa arriba: mira lo que hay, y mete o saca lo que se elija. */
+function updateRummage(car: Vehicle, dt: number): void {
+  car.bottom(0.15, bootFloor.Left);
+  car.bottom(-0.15, bootFloor.Right);
+  bootHands.step(dt, footing.at, Math.atan2(-footing.dx, -footing.dz), bootFloor);
+  standAtTrunk(footing.at, footing.dx, footing.dz, dt);
+}
+/** Lo que pasa por las manos. Lo de dentro cambia cuando llegan al fondo; en una furgoneta, sin más. */
+function handOver(car: Vehicle, way: 'store' | 'take', item: { id: string; category: string }): void {
+  if (!car.trunk || cargoOpen !== car || nook) dressTrunk(car);
+  else bootHands.carry(way, parcel(item.id, item.category === 'weapon'), () => dressTrunk(car));
+}
 
 function takeCar(car: Vehicle): void {
   // Sacar a un muerto no es atacar a nadie: cuenta como llevarse un coche.
@@ -4789,6 +4822,10 @@ function updateRide(dt: number): void {
       ride.at.set(player.position.x, player.position.y, player.position.z);
       ride.stage = ride.then ? 'gate' : side && lockedCar(car) ? 'break' : car instanceof Bike ? readyBike(car) : 'open';
       // Con la luna ya rota solo queda meter la mano.
+      if (ride.stage === 'gate' && car.trunk) {
+        bootHands.reset();
+        player.blend(0.18);
+      }
       ride.t = ride.stage === 'break' && wearOf(car)?.paneless(side === 'right') ? REACH_IN_S : 0;
       return;
     }
@@ -4837,6 +4874,35 @@ function updateRide(dt: number): void {
     ride.primed = true;
     ride.stage = 'open';
     ride.t = 0;
+  } else if (ride.stage === 'gate' && car.trunk) {
+    const way = lidMove(car.trunk.style);
+    if (ride.t >= UNLATCH_S && ride.t - dt < UNLATCH_S) sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
+    if (ride.t - dt <= 0) {
+      for (const right of [false, true]) car.backGrip(right, bootHands.grips[right ? 'Right' : 'Left']);
+      if (way === 'lift') bootHands.measure(at);
+      else bootHands.close = 1;
+    }
+    workTrunk(ride, trunkOpen(way, ride.t, bootHands.close), dt);
+    if (ride.t < TRUNK_OPEN_S[way]) return;
+    const { then } = ride;
+    car.openBack(0.4);
+    car.boarding = false;
+    footing.at.copy(at);
+    Object.assign(footing, { dx, dz });
+    ride = null;
+    then?.();
+  } else if (ride.stage === 'gateShut' && car.trunk) {
+    const way = lidMove(car.trunk.style);
+    if (downFor >= 0 || car.wrecked || ride.t >= TRUNK_SHUT_S[way]) {
+      car.shutBack();
+      if (downFor < 0) {
+        player.reset(at.x, at.z, at.y);
+        player.blend(0.2);
+      }
+      ride = null;
+      return;
+    }
+    workTrunk(ride, trunkShut(way, Math.max(0, ride.t), bootHands.close), dt);
   } else if (ride.stage === 'gate') {
     if (ride.t >= LATCH_S && ride.t - dt < LATCH_S) sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
     if (ride.t >= LATCH_S) car.openBack(0.35);
@@ -5128,11 +5194,12 @@ function trunkDesk(car: Vehicle, leave: () => void): TrunkDesk {
     note: () => `Se queda en este vehículo. ${full()}`,
     store(id, most) {
       const before = inventory.count(id);
+      const item = inventory.items().find((s) => s.item.id === id)?.item;
       arsenal.pack(inventory, id);
       if (!cargo.put(car, inventory, id, most)) return 'No cabe.';
       arsenal.prune(inventory);
       syncEquippedWeapon();
-      dressTrunk(car);
+      if (item) handOver(car, 'store', item);
       const left = inventory.count(id);
       return left > 0 && most === Infinity ? `Guardas ${before - left}; el resto no cabe.` : 'Guardado.';
     },
@@ -5140,9 +5207,10 @@ function trunkDesk(car: Vehicle, leave: () => void): TrunkDesk {
       const weapon = weaponById(slot.item.id);
       const take = (): string => {
         const before = slot.qty;
+        const { item } = slot;
         if (!cargo.take(car, inventory, cargo.of(car)?.slots.indexOf(slot) ?? -1, most)) return 'No te cabe.';
         if (weapon) arsenal.unpack(inventory, weapon.id);
-        dressTrunk(car);
+        handOver(car, 'take', item);
         return slot.qty > 0 && slot.item.stackable && most === Infinity ? `Coges ${before - slot.qty}; el resto no te cabe.` : 'Lo llevas encima.';
       };
       if (!weapon || rivals(inventory, arsenal, weapon).length === 0) return take();
@@ -6101,6 +6169,7 @@ function step(dt: number, now: number): void {
     }
   } else if (ride) updateRide(dt);
   else if (nook) updateNook(dt);
+  else if (cargoOpen?.trunk && downFor < 0) updateRummage(cargoOpen, dt);
   else if (!myBus) {
     if (creative.on && creative.flying) {
       const { x, z } = player.position;
@@ -6245,8 +6314,11 @@ function step(dt: number, now: number): void {
     }
     player.position.x = body.x;
     player.position.z = body.z;
-    player.root.position.x = body.x;
-    player.root.position.z = body.z;
+    // Ante un maletero manda el gesto: se arrima y se echa atrás.
+    if (!cargoOpen?.trunk) {
+      player.root.position.x = body.x;
+      player.root.position.z = body.z;
+    }
   }
   updateHalls(dt);
   updateDoorman();

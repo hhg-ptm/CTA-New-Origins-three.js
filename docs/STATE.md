@@ -513,6 +513,8 @@ ortográfica) ya no existe.
   caja de las furgonetas, que sigue en `J`. Ni las motos ni el autobús tienen.
 - El portón se recorta de la chapa de cada modelo en el sombreador, con medidas de `src/game/trunkShape.ts` (38 modelos), y se mueve
   una copia (`src/render/trunkLid.ts`). Un modelo nuevo necesita su fila ahí: hay una prueba que lo exige.
+- Las manos abren el cierre, acompañan el portón y se meten en el hueco a dejar o coger la pieza (`src/core/trunkWork.ts` las posturas,
+  `src/player/rummage.ts` quien las mueve). El contenido cambia cuando la mano llega al fondo, no al pulsar.
 - Lo guardado se queda en ese coche. Si arde, se pierde, con aviso. Si detienen al jugador dentro, se llevan las armas sin licencia y lo
   robado. No se puede vender sin vaciarlo. Un coche ajeno con cosas dentro no desaparece; con más de seis, la grúa avisa por el móvil del que
   lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. No se guarda

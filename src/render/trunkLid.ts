@@ -140,6 +140,11 @@ function laid(id: string): { model: THREE.Object3D; deep: number; tall: number }
   return { model: holder, deep: size[axes[1]!], tall: size[axes[2]!] };
 }
 
+/** Lo que se lleva en las manos al meterlo o sacarlo: el arma cruzada, o una caja de munición. */
+export function parcel(id: string, gun: boolean): THREE.Object3D {
+  return gun ? laid(id).model : loose(new THREE.Mesh(BOX, TIN));
+}
+
 /** Cuántas armas se ven dentro; las demás van debajo de la manta. */
 const SEEN = 4;
 
