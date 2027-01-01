@@ -95,6 +95,14 @@ const NECK_Y = 0.085;
 const TRUNK_Y = 0.465;
 const STEP = 1 / 90;
 const ROUNDS = 6;
+/** Escalón que para a un punto en vez de subirlo. */
+const RISER = 0.06;
+/** Cadera a más de esto del suelo: sigue de pie. Y con qué aceleración se le doblan las rodillas. */
+const STANDING = 0.35;
+const GIVE = 14;
+/** Cuándo empieza a calmarse un cuerpo que no acaba de asentarse, y lo que frena por segundo. */
+const CALM_S = 2;
+const CALM = 2.5;
 /** Lo que se deja separar la cadera de donde el juego cree que está la persona. */
 const SLACK = 0.25;
 
@@ -114,12 +122,21 @@ export class Ragdoll {
   private readonly before: THREE.Vector3[];
   /** Último sitio de cada punto fuera de las paredes. */
   private readonly clear: (THREE.Vector3 | null)[] = POINTS.map(() => null);
+  /** Dónde pisaba cada punto: `y` es la altura a la que descansaba. */
+  private readonly stood: THREE.Vector3[];
   private readonly links: Link[] = [];
   private readonly floor = new Float64Array(POINTS.length);
   /** Giro de cada miembro en el mundo: sigue al punto sin torcerse de golpe. */
   private readonly turns = new Map<string, THREE.Quaternion>();
   private readonly scale: number;
   private age = 0;
+  /** Dónde estaba cada punto la última vez que se miró si se movía, y hace cuánto. */
+  private readonly seen: THREE.Vector3[];
+  private watched = 0;
+  /** Lo que lleva apoyado en el suelo. */
+  private down = 0;
+  /** Aún no sabe qué suelo tiene debajo. */
+  private fresh = true;
   private left = 0;
   private still = 0;
   private asleep = false;
@@ -133,6 +150,8 @@ export class Ragdoll {
       return node.localToWorld(new THREE.Vector3(0, along, 0));
     });
     this.before = this.points.map((p) => p.clone().addScaledVector(velocity, -STEP));
+    this.stood = this.points.map((p) => p.clone());
+    this.seen = this.points.map((p) => p.clone());
     for (const [bone] of [...LIMBS, ['HeadPivot'] as const]) this.turns.set(bone, rig.get(bone)!.node.getWorldQuaternion(new THREE.Quaternion()));
 
     const s = this.scale;
@@ -153,7 +172,7 @@ export class Ragdoll {
     // La cabeza cabecea, pero no se hunde en el pecho.
     for (const h of [HIP_L, HIP_R]) link(HEAD, h, (TRUNK_Y + 0.17) * s, 'atLeast');
     for (const [, from, to] of LIMBS) link(from, to, this.points[from]!.distanceTo(this.points[to]!));
-    for (const [root, tip] of [[HIP_L, FOOT_L], [HIP_R, FOOT_R]] as const) link(root, tip, 0.54 * s, 'atLeast');
+    for (const [root, tip] of [[HIP_L, FOOT_L], [HIP_R, FOOT_R]] as const) link(root, tip, 0.36 * s, 'atLeast');
     for (const [root, tip] of [[ARM_L, HAND_L], [ARM_R, HAND_R]] as const) link(root, tip, 0.2 * s, 'atLeast');
     link(KNEE_L, KNEE_R, 0.15 * w, 'atLeast');
     link(FOOT_L, FOOT_R, 0.13 * w, 'atLeast');
@@ -171,7 +190,7 @@ export class Ragdoll {
 
   wake(): void {
     this.asleep = false;
-    this.still = this.age = 0;
+    this.still = this.age = this.down = 0;
   }
 
   /** Golpe en una parte del cuerpo, en metros por segundo. */
@@ -189,7 +208,12 @@ export class Ragdoll {
     this.left = Math.min(this.left + dt, STEP * 6);
     const { points, before, floor } = this;
     // El suelo se consulta una vez por fotograma: en un paso no se mueve casi nada.
-    points.forEach((p, i) => { floor[i] = world.ground(p.x, p.z, p.y) + THICK[i]! * this.scale; });
+    if (this.fresh) points.forEach((_, i) => { floor[i] = this.stand(i, held, world); });
+    this.fresh = false;
+    // En una escalera se queda trabado entre peldaños: poco a poco deja de moverse.
+    const touching = points.reduce((n, p, i) => n + Number(p.y <= floor[i]! + 0.03), 0);
+    this.down = held || touching < 3 ? Math.max(0, this.down - dt) : this.down + dt;
+    const calm = Math.min(0.3, Math.max(0, this.down - CALM_S) * CALM * STEP);
     let fastest = 0;
     if (this.left >= STEP) this.propped = false;
     while (this.left >= STEP) {
@@ -198,7 +222,7 @@ export class Ragdoll {
         const p = points[i]!;
         const b = before[i]!;
         const low = p.y <= floor[i]! + 0.012;
-        A.subVectors(p, b).multiplyScalar(0.995);
+        A.subVectors(p, b).multiplyScalar(0.995 - calm);
         // Rozando el suelo se frena enseguida.
         if (low) A.multiplyScalar(held ? 0.97 : 0.86);
         fastest = Math.max(fastest, A.length() / STEP);
@@ -207,6 +231,7 @@ export class Ragdoll {
         p.y -= 9.8 * STEP * STEP;
       }
       this.follow(x, z, held);
+      if (!held) this.buckle();
       for (let k = 0; k < ROUNDS; k += 1) {
         for (const l of this.links) this.solve(l);
         this.hinges();
@@ -223,9 +248,18 @@ export class Ragdoll {
       }
       if (world.blocked) for (let i = 0; i < points.length; i += 1) this.wall(i, x, z, world.blocked);
     }
+    points.forEach((_, i) => { floor[i] = this.stand(i, held, world); });
     if (!world.blocked) this.clear.fill(null);
     this.still = !held && fastest < 0.22 ? this.still + dt : 0;
-    if (this.still > 0.35 || (!held && this.age > 7)) this.asleep = true;
+    // Aunque le tiemble algo, si en un rato no ha ido a ninguna parte ya está quieto.
+    this.watched += dt;
+    if (this.watched > 0.5) {
+      const moved = points.reduce((most, p, i) => Math.max(most, p.distanceTo(this.seen[i]!)), 0);
+      points.forEach((p, i) => this.seen[i]!.copy(p));
+      this.watched = 0;
+      if (!held && this.down > 0.5 && moved < 0.03) this.asleep = true;
+    }
+    if (this.still > 0.35 || (!held && this.age > (this.down > 0 ? 7 : 20))) this.asleep = true;
     this.pose(dt);
   }
 
@@ -233,6 +267,27 @@ export class Ragdoll {
   lying(): { x: number; z: number; prone: boolean } {
     this.trunk(HIP_L, HIP_R);
     return { x: Y.x, z: Y.z, prone: Z.y > 0 };
+  }
+
+  /**
+   * Altura a la que descansa un punto. La contrahuella de un peldaño lo para como una pared; si aun así el suelo le queda por
+   * encima, sube a él sin salir lanzado.
+   */
+  private stand(i: number, held: boolean, world: Footing3): number {
+    const [p, b, thick] = [this.points[i]!, this.before[i]!, THICK[i]! * this.scale];
+    const last = this.stood[i]!;
+    let floor = world.ground(p.x, p.z, p.y) + thick;
+    if (!held && floor - p.y > RISER && floor - last.y > RISER) {
+      p.x = b.x = last.x;
+      p.z = b.z = last.z;
+      floor = world.ground(p.x, p.z, p.y) + thick;
+    }
+    last.set(p.x, floor, p.z);
+    if (p.y < floor) {
+      p.y = floor;
+      b.y = Math.max(b.y, floor);
+    }
+    return floor;
   }
 
   /** Ningún punto entra en una pared: resbala por ella o se queda donde estaba. `x`, `z` es donde está la persona, siempre fuera. */
@@ -274,13 +329,23 @@ export class Ragdoll {
     last.copy(p);
   }
 
+  /** Apoyado en una pared tampoco se queda de pie: las rodillas ceden. */
+  private buckle(): void {
+    const { points: p, floor } = this;
+    this.trunk(HIP_L, HIP_R);
+    for (const [h, k] of [[HIP_L, KNEE_L], [HIP_R, KNEE_R]] as const) {
+      if (p[h]!.y - floor[h]! > STANDING * this.scale) p[k]!.addScaledVector(Z, -GIVE * STEP * STEP);
+    }
+  }
+
   /** Arrastra el cuerpo entero hacia donde lo lleva el juego, sin darle velocidad. */
   private follow(x: number, z: number, held: boolean): void {
     const [l, r] = [this.points[HIP_L]!, this.points[HIP_R]!];
     let dx = x - (l.x + r.x) / 2;
     let dz = z - (l.z + r.z) / 2;
     const far = Math.hypot(dx, dz);
-    const slack = held ? 0.02 : SLACK;
+    // Ya quieto, no se le sigue tirando: en una escalera eso lo tendría subiendo y bajando sin parar.
+    const slack = held ? 0.02 : SLACK + Math.min(0.5, Math.max(0, this.down - CALM_S));
     if (far <= slack) return;
     const pull = ((far - slack) / far) * 0.2;
     dx *= pull;

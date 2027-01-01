@@ -456,7 +456,7 @@ export class NpcView {
   private fall(visual: NpcVisual, agent: NpcAgent, dt: number, rising: boolean): void {
     const { hit } = agent;
     const { body, root } = visual;
-    if (!rising && visual.fall === 0 && body && !visual.rag && this.loose < MAX_LOOSE) visual.rag = this.release(visual, agent, body);
+    if (!rising && visual.fall === 0 && body && !visual.rag && (this.loose < MAX_LOOSE || this.uneven(agent))) visual.rag = this.release(visual, agent, body);
     visual.fall = THREE.MathUtils.clamp(visual.fall + (rising ? -dt / RISE_S : dt / FALL_S), 0, 1);
     if (visual.armed) visual.armed.holder.visible = false;
     visual.move = 0;
@@ -472,7 +472,7 @@ export class NpcView {
       from(agent.y, () => rag.update(dt, agent.x, agent.z, agent.fling !== undefined, {
         ground: (x, z, y) => this.ground?.restAt(x, z, y) ?? agent.floor * FLOOR_M,
         // Lejos de toda pared no hace falta mirarlas punto a punto.
-        ...(this.ground?.walls(agent.x, agent.z, 1.9, agent.floor) ? { blocked: (x: number, z: number, y: number, thick: number) => this.ground!.collide(x, z, thick, agent.floor, y) || this.ground!.doorBlocks(x, z, thick, agent.floor) } : {}),
+        ...(this.ground?.walls(agent.x, agent.z, 1.9, agent.floor) ? { blocked: (x: number, z: number, y: number, thick: number) => this.ground!.collide(x, z, thick, agent.floor, y) || this.ground!.doorBlocks(x, z, thick, agent.floor) || this.ground!.railBlocks(x, z, y, thick) } : {}),
         ...(hulks.length + others.length > 0 ? { shove: (p: THREE.Vector3, thick: number) => {
           let moved = false;
           for (const hulk of hulks) moved = clearHulk(p, thick, hulk) || moved;
@@ -511,6 +511,13 @@ export class NpcView {
     for (const name of Object.keys(pose.bones) as BoneName[]) this.bone(visual, name, ...pose.bones[name]!);
     visual.lying?.blend(eased(THREE.MathUtils.clamp((visual.fall - 0.45) / 0.55, 0, 1)));
     if (visual.fall === 0) visual.lying = undefined;
+  }
+
+  /** En una escalera una postura tiesa dejaría medio cuerpo en el aire: ahí siempre se cae suelto. */
+  private uneven(agent: NpcAgent): boolean {
+    const { ground } = this;
+    if (!ground) return false;
+    return [-0.7, 0.7].some((d) => Math.abs(ground.restAt(agent.x + d, agent.z, agent.y) - agent.y) > 0.12 || Math.abs(ground.restAt(agent.x, agent.z + d, agent.y) - agent.y) > 0.12);
   }
 
   /** Tumbado sin cuerpo suelto: se orienta para que ni la cabeza ni los pies queden dentro de una pared. */
@@ -866,7 +873,7 @@ export class NpcView {
     if (body) body.position.set(-pose.sway * body.scale.x, -pose.drop * body.scale.y, 0);
   }
 
-  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'restAt' | 'stepsAt' | 'groundAt' | 'collide' | 'walls' | 'doorBlocks'>) {
+  constructor(mats: Materials, private readonly ground?: Pick<World, 'nearStairs' | 'treadAt' | 'restAt' | 'railBlocks' | 'stepsAt' | 'groundAt' | 'collide' | 'walls' | 'doorBlocks'>) {
     this.mats = mats;
     this.root.name = 'npcs';
   }

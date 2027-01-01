@@ -55,6 +55,8 @@ export interface CollisionWorld {
   treadAt?(x: number, z: number, y: number): number;
   /** Dónde descansa lo que cae desde esa cota: suelo, forjado o peldaño. */
   restAt?(x: number, z: number, y: number): number;
+  /** Barandilla de una escalera de interior, para un cuerpo que cae. */
+  railBlocks?(x: number, z: number, y: number, radius: number): boolean;
   /** Algo tirado en medio que se pasa de una zancada, sin saltar. */
   wade?(x: number, z: number, radius: number): boolean;
   /** Hay un puente en ese punto: el suelo depende de si se va por encima o por debajo. */
@@ -595,7 +597,7 @@ export class Player {
             const ground = this.floor > 0 && !this.perched ? this.position.y : world.groundAt(x, z) + this.floor * FLOOR_M;
             return this.perched ? supportAt(world, x, z, 0.04, this.floor, ground, this.position.y) : ground;
           },
-          blocked: (x, z, y, thick) => world.collide(x, z, thick, this.floor, y),
+          blocked: (x, z, y, thick) => world.collide(x, z, thick, this.floor, y) || (world.railBlocks?.(x, z, y, thick) ?? false),
         });
         this.jumpHeight = 0;
         this.showHands(0);
