@@ -18,6 +18,8 @@ export interface InventorySlot {
 
 export class Inventory {
   private readonly slots = new Map<string, InventorySlot>();
+  /** Cambia cada vez que entra o sale algo. */
+  revision = 0;
 
   /** `cap` dice cuántas unidades más caben de cada cosa; sin él, no hay tope. */
   constructor(private readonly cap: ((inv: Inventory, item: ItemDef) => number) | null = null) {}
@@ -59,6 +61,7 @@ export class Inventory {
 
   add(item: ItemDef, qty = 1, meta?: Readonly<Record<string, unknown>>): boolean {
     if (!this.canAdd(item, qty)) return false;
+    this.revision += 1;
     const existing = this.slots.get(item.id);
     if (existing) {
       existing.qty += qty;
@@ -73,6 +76,7 @@ export class Inventory {
     const existing = this.slots.get(itemId);
     if (!existing || existing.qty < qty) return false;
     existing.qty -= qty;
+    this.revision += 1;
     if (existing.qty === 0) this.slots.delete(itemId);
     return true;
   }

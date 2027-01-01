@@ -12,7 +12,9 @@ import { atPace, crossable, JUMP_V, moveOf, plants, ROLL_S, rollPose, VAULT_TOP,
 import { attachArms, curlHands, dropHands, Hold } from '../game/hold';
 import { bendWrist, gripHand, wristSkin } from '../game/gripHands';
 import { crownOf, fitSeat, type Fit } from '../game/seating';
-import { SCALE, type WeaponHold } from '../game/weaponView';
+import { createWeaponModel, SCALE, weaponHold } from '../game/weaponView';
+import type { Places } from '../game/loadout';
+import { Slings } from './slings';
 import type { Vehicle } from '../game/vehicle';
 import type { Materials } from '../render/materials';
 import { Countenance, type Feeling } from '../core/expression';
@@ -367,6 +369,7 @@ export class Player {
     if (!this.source || !this.mats) return;
     if (this.model) {
       this.root.remove(this.model);
+      this.slings.undress();
       discard(this.model);
       // Las manos cerradas son copias de esta figura.
       this.hands.slice(1).forEach((geometry) => geometry.dispose());
@@ -402,6 +405,7 @@ export class Player {
     this.hold.modelled = this.handMesh !== null;
     this.gripSkin.color.set(outfit.gloves ? GLOVE : SKIN).multiply(new THREE.Color(outfit.gloves ? 0xffffff : outfit.skin));
     this.shade(mats);
+    this.slings.dress(model, outfit);
   }
 
   /** Hacia dónde manipula algo con las manos, o `null`. */
@@ -440,12 +444,14 @@ export class Player {
     if (use === this.gadget) return;
     this.gadget = use;
     if (use) this.lastGadget = use;
-    this.load?.show('phone', use !== null && use !== 'handsup');
+    if (!use) this.load?.show('phone', false);
   }
 
   /** Lo que mueve el gesto se mezcla con lo que ya hiciera el cuerpo, para sacarlo y guardarlo sin saltos. */
   private poseHandset(dt: number): void {
-    this.gadgetWeight = approach(this.gadgetWeight, this.gadget ? 1 : 0, 9, dt);
+    const out = this.gadget !== null && !this.handling;
+    this.load?.show('phone', out && this.gadget !== 'handsup');
+    this.gadgetWeight = approach(this.gadgetWeight, out ? 1 : 0, 9, dt);
     if (this.gadgetWeight < 0.02) return;
     for (const [bone, turn] of Object.entries(gesturePose(this.lastGadget, this.time).bones)) {
       const node = this.rig[bone as keyof typeof this.rig];
@@ -513,7 +519,7 @@ export class Player {
     this.crouching = false;
     this.duck = 0;
     this.falling = { t: 0, back, side: this.flinchX > 0 ? -1 : 1, yaw };
-    this.weaponHolder.visible = false;
+    this.putAside();
     this.velocity.set(0, 0);
   }
 
@@ -653,6 +659,7 @@ export class Player {
 
   /** Desde sus ojos no se ve su propia cabeza. */
   behead(on: boolean): void {
+    this.slings.eyes(on);
     this.rig.HeadPivot?.scale.setScalar(on ? 1e-4 : 1);
   }
 
@@ -680,8 +687,48 @@ export class Player {
     return this.aiming;
   }
 
-  /** Pone en la mano el arma equipada, o la guarda con `null`. */
-  setWeapon(model: THREE.Group | null, hold: WeaponHold | null = null): void {
+  private readonly slings = new Slings(this.weaponHolder, (model) => this.pass(model), (id) => this.arm(id));
+
+  /** Las armas que lleva encima, cada una en su hueco. */
+  wear(places: Places): void {
+    this.slings.carry(places);
+  }
+
+  /** Empuña un arma de las que lleva, o guarda la que tenga con `null`. */
+  setWeapon(id: string | null): void {
+    this.slings.take(id);
+  }
+
+  /** Se cuelga un arma que acaba de coger. */
+  sling(id: string): void {
+    this.slings.collect(id);
+  }
+
+  /** Está sacando o guardando un arma: aún no puede usarla. */
+  get handling(): boolean {
+    return this.slings.busy;
+  }
+
+  /** El arma deja de verse en la mano mientras hace otra cosa. */
+  private putAside(): void {
+    this.slings.settle();
+    this.weaponHolder.visible = false;
+  }
+
+  /** En la mano, pero de paso: la mueve el gesto. */
+  private pass(model: THREE.Group | null): void {
+    this.weaponHolder.clear();
+    model?.traverse((node) => { node.renderOrder = 2; });
+    if (model) this.weaponHolder.add(model);
+    this.weaponHolder.visible = model !== null;
+    this.hasWeapon = false;
+    this.hold.equip(null, null);
+  }
+
+  /** Ya en la mano y lista. */
+  private arm(id: string | null): void {
+    const hold = id ? weaponHold(id) : null;
+    const model = id ? createWeaponModel(id) : null;
     this.weaponHolder.clear();
     if (model && hold) {
       model.traverse((node) => { node.renderOrder = 2; });
@@ -707,6 +754,17 @@ export class Player {
     this.hasWeapon = model !== null;
     this.weaponHolder.visible = this.hasWeapon;
     this.hold.equip(model ? hold : null, model);
+    this.hold.settle();
+  }
+
+  /** Las manos siguen al arma que se está guardando o sacando. */
+  private passAlong(dt: number): void {
+    const reach = this.slings.drive(dt, this.root);
+    if (!reach) return;
+    const other = reach.lead === 'Right' ? 'Left' : 'Right';
+    this.hold.touch(other, reach.helpAt, reach.helpWeight);
+    this.hold.touch(reach.lead, reach.leadAt, reach.leadWeight);
+    this.showHands(reach.lead === 'Right' && reach.helpWeight < 0.3 ? 1 : 2);
   }
 
   /** Posición de la boca del cañón en coordenadas de mundo. */
@@ -798,7 +856,7 @@ export class Player {
     this.position.y = feet;
     this.jumpHeight = this.jumpV = this.crouch = this.airborne = 0;
     this.hopped = false;
-    this.weaponHolder.visible = false;
+    this.putAside();
     this.keepPose(0.13);
   }
 
@@ -931,7 +989,7 @@ export class Player {
     this.root.quaternion.copy(car.quaternion).multiply(HALF_TURN);
     this.yaw = car.rotation.y + Math.PI;
     if (this.model) this.model.position.set(0, 0, 0);
-    this.weaponHolder.visible = false;
+    this.putAside();
     this.showHands(2);
     if (bike) {
       this.rideBones(mount.ridePose(1, steer));
@@ -956,6 +1014,7 @@ export class Player {
   private shoulder(on: boolean): void {
     if (this.bagOn === on) return;
     this.bagOn = on;
+    this.slings.sit(!on);
     this.root.traverse((node) => {
       if (node.name === 'piece-backpack') node.visible = on;
     });
@@ -1068,7 +1127,7 @@ export class Player {
     this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
     this.root.position.copy(stand);
     this.root.rotation.set(0, this.yaw, 0);
-    this.weaponHolder.visible = false;
+    this.putAside();
   }
 
   /** Mano al tirador de la puerta, de 0 a 1, mirando al coche. */
@@ -1078,7 +1137,7 @@ export class Player {
     this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-14 * dt));
     this.root.position.copy(this.position);
     this.root.rotation.set(0, this.yaw, 0);
-    this.weaponHolder.visible = false;
+    this.putAside();
     this.holdTool(null);
     this.showHands(haul && part > 0.2 && part < 0.8 ? 2 : 0);
     this.rideBones(haul ? haulPose(part, haul) : handlePose(part));
@@ -1135,7 +1194,7 @@ export class Player {
     this.position.set(this.root.position.x, at.y, this.root.position.z);
     this.yaw = Math.atan2(-dx, -dz);
     this.velocity.set(0, 0);
-    this.weaponHolder.visible = false;
+    this.putAside();
     this.showHands(p > 0.6 && p <= 1 ? 2 : 0);
     const left = (at.x - car.position.x) * Math.cos(car.rotation.y) - (at.z - car.position.z) * Math.sin(car.rotation.y) >= 0;
     this.rideBones(mount.ridePose(p, 0, 0, left ? 1 : -1));
@@ -1157,7 +1216,7 @@ export class Player {
     this.position.set(this.root.position.x, ground, this.root.position.z);
     this.yaw = car.rotation.y + at.yaw + Math.PI;
     this.velocity.set(0, 0);
-    this.weaponHolder.visible = false;
+    this.putAside();
     this.shoulder(!at.sit);
     this.showHands(0);
     this.phase += (at.pace * dt * Math.PI) / gaitStep(1.2, 0);
@@ -1294,7 +1353,7 @@ export class Player {
       this.rolling = { t: 0, yaw: Math.atan2(-this.velocity.x, -this.velocity.y), pace: Math.min(4.6, this.velocity.length()) };
       this.jumpHeight = this.jumpV = this.airborne = this.hopRun = this.air = 0;
       this.hopped = false;
-      this.weaponHolder.visible = false;
+      this.putAside();
       this.keepPose(0.1);
       return;
     }
@@ -1495,7 +1554,9 @@ export class Player {
     this.bank = approach(this.bank, bank, 7, dt);
     for (const name of Object.keys(pose.bones) as BoneName[]) {
       const [x, y, z] = pose.bones[name];
-      this.poseRig(name, x, y, z);
+      // Con una funda al cinto, ese brazo va algo más abierto.
+      const open = name === 'ArmRight' ? -this.slings.clear(1) : name === 'ArmLeft' ? this.slings.clear(-1) : 0;
+      this.poseRig(name, x, y, z + open);
     }
     const [, hipYaw, hipRoll] = pose.bones.Hips;
     const [lean, chestYaw, chestRoll] = pose.bones.TorsoPivot;
@@ -1784,7 +1845,7 @@ export class Player {
     if (!this.aloft) this.carry(move, frameDt);
     this.stoop = approach(this.stoop, this.workAt && this.stooped && !moving ? 1 : 0, 9, frameDt);
     if (moving || this.hasWeapon) this.dancing = null;
-    const free = !moving && this.duck === 0 && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
+    const free = !moving && !this.handling && this.duck === 0 && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
     this.fiddle(free, frameDt);
     // Un gesto acaba antes de que empiece otro distinto.
     const wanted = this.dancing ?? this.fidget;
@@ -1813,6 +1874,7 @@ export class Player {
       this.gripMeshes.Left.position.y = this.hold.slip;
       if (this.hasWeapon && gripped.Right) this.showHands(gripped.Left ? 5 : this.hold.weight.Left > 0.4 || run * move > 0.5 ? 4 : 3);
       else this.showHands(this.hold.weight.Left > 0.4 || run * move > 0.5 ? 2 : this.hold.weight.Right > 0.4 ? 1 : 0);
+      if (this.handling) this.passAlong(frameDt);
     } else if (this.hasWeapon) {
       // Sin modelo cargado: el brazo se levanta hacia delante.
       this.armR.rotation.x = this.aiming ? 1.3 : 0.5;

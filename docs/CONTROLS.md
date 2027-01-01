@@ -45,7 +45,7 @@
 | Click derecho | Apuntar | Cubrirse |
 | `Espacio` | Salto corto; freno en coche | Vallar obstáculos |
 | Botón central, rueda | Girar, inclinar y zoom con límites | — |
-| `Tab` (mantener) | Rueda de armas: se señala con el ratón y, al soltar, se saca el arma o se guarda («Manos vacías»). Es la única forma de hacerlo | — |
+| `Tab` (mantener) | Rueda de armas: se señala con el ratón y, al soltar, se saca el arma o se guarda («Manos vacías»). Es la única forma de hacerlo. Las guardadas se ven colgadas o en su funda, y la policía multa por llevar una escopeta o un subfusil a la vista | — |
 | `Esc` | Menú: controles, opciones y ayuda; cierra la tienda | — |
 | `R`, `T`, `P` | Recargar, adelantar 3 horas, volver al inicio | — |
 | `M`, `F3` | Sonido, contador de rendimiento | — |

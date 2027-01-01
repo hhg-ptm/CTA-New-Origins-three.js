@@ -129,6 +129,9 @@ export function strikeStance(kind: 'knife' | 'bat' | 'fists', t: number): Stance
   return mixStance(a, b, smooth((t - t0) / (t1 - t0)));
 }
 
+const LOWERED = new THREE.Euler();
+/** Del cañón hacia arriba, como está modelada, al cañón al frente. */
+const ALONG = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 const axis = new THREE.Vector3();
 const bend = new THREE.Vector3();
 
@@ -258,6 +261,19 @@ export class Hold {
     this.kickSpeed = 0;
     this.slide = 1;
     this.draw = 0;
+  }
+
+  /** La postura de ir con ella bajada, en los ejes del pecho en reposo: de ahí parte al guardarla. */
+  static lowered(kind: WeaponHold['kind'], at: THREE.Vector3, turn: THREE.Quaternion): void {
+    const pose = READY[kind];
+    at.set(...pose.at);
+    turn.setFromEuler(LOWERED.set(pose.turn[0], pose.turn[1], pose.turn[2], 'YXZ')).multiply(ALONG);
+  }
+
+  /** Ya la trae en la mano: no la levanta desde abajo. */
+  settle(): void {
+    this.draw = 1;
+    this.aim = 0;
   }
 
   fire(): void {

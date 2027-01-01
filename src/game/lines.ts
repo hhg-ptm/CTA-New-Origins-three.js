@@ -10,6 +10,7 @@ export const LINES = {
   challenge: ['¿Quieres problemas?', '¡Ven aquí si te atreves!', '¡A mí no me toca nadie!'],
   winFight: ['¡Y no vuelvas!', 'Eso, lárgate.'],
   seeWeapon: ['¿Eso es de verdad?', 'Lleva un arma…', 'Mejor me voy por otro lado.', 'No quiero líos.'],
+  seeSlung: ['¿Adónde irá ese con eso?', 'Lleva un arma a la espalda…', 'Vendrá de cazar, digo yo.', 'Pase, pase usted primero.', 'Eso no se pasea por la calle, hombre.', 'Yo no he visto nada.'],
   confrontWeapon: ['Guarda eso, hombre.', '¿Adónde vas con eso?', 'Aquí hay niños, ¡guárdalo!'],
   aimed: ['¡No dispares!', '¡Por favor, no!', '¡Tranquilo, tranquilo!'],
   shots: ['¡Tiros!', '¡Al suelo!', '¡Corred!', '¡Está disparando!'],

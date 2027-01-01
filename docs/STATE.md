@@ -501,6 +501,13 @@ ortográfica) ya no existe.
   balas y su licencia (`src/game/groundWeapons.ts`). Una caja que no cabe entera no se vende.
 - La rueda (`Tab`, `src/ui/wheel.ts`) tiene cinco huecos fijos: manos abajo, cortas a la izquierda y largas a la derecha. Los libres se ven y
   no se eligen. Ya no hay teclas de número para las armas.
+- Las guardadas se ven (`src/player/slings.ts`; sitios y gestos en `src/game/slingPose.ts`): la primera larga cuelga del hombro derecho, la
+  segunda del izquierdo y las cortas van en funda a la cadera. Con mochila, las largas pasan a sus lados; con bandolera, la funda derecha va
+  delante. En coche se apoyan en el asiento de al lado (`src/game/seatGuns.ts`), y en moto siguen a la espalda. Sacar o guardar una larga lleva
+  0,6 s y una corta 0,3 s, sin poder disparar. Una larga nueva se cuelga si se va con las manos vacías; si no, se empuña.
+- Una escopeta o un subfusil colgados se ven desde la calle (`src/game/openCarry.ts`). Los vecinos los miran, lo comentan y se apartan, sin huir
+  ni llamar. Un agente avisa; si a los 15 s aún lo ve, una estrella y 150 €. Sin licencia es delito directo, aunque hoy en Cáceres no hay
+  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. El bate y las fundas no llaman la atención.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y

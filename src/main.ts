@@ -136,6 +136,8 @@ import { Reticle } from './ui/reticle';
 import { createDroppedModel, createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
 import { GroundWeapons, type Dropped } from './game/groundWeapons';
 import { CARRY, POCKETS, reachOf, regain, release, rivals, roomFor, Slots } from './game/loadout';
+import { OpenCarry, shownOf } from './game/openCarry';
+import { SeatGuns } from './game/seatGuns';
 import { swapScreen } from './ui/swap';
 import { gripHand } from './game/gripHands';
 import { localToWorld, type Building } from './world/building';
@@ -1186,7 +1188,7 @@ let reload: { weapon: WeaponDef; left: number; dropAt: number; shells: number; n
 
 function startReload(): void {
   const owned = arsenal.equipped(inventory);
-  if (!owned || reload || vehicle.occupied || dialogOpen()) return;
+  if (!owned || reload || player.handling || vehicle.occupied || dialogOpen()) return;
   const { weapon } = owned;
   const missing = arsenal.missing(inventory, weapon);
   if (missing <= 0) return;
@@ -1233,16 +1235,35 @@ function updateReload(dt: number): void {
 }
 
 function syncEquippedWeapon(): void {
-  const owned = arsenal.equipped(inventory);
-  const id = owned?.weapon.id ?? null;
+  updateSlings();
+  const id = arsenal.equipped(inventory)?.weapon.id ?? null;
   if (id === shownWeaponId) return;
   shownWeaponId = id;
   reload = null;
-  if (!owned) {
-    player.setWeapon(null);
+  player.setWeapon(id);
+}
+
+const seatGuns = new SeatGuns();
+let slungAt = -1;
+/** Lo que se lleva encima, a la vista: se rehace solo al cambiar. Conduciendo, las largas van al asiento de al lado. */
+function updateSlings(): void {
+  if (slungAt !== inventory.revision) {
+    slungAt = inventory.revision;
+    if (slots.sync(inventory)) player.wear(slots.at);
+  }
+  const car = vehicle.occupied && vehicle.model.bike === undefined && !buses.running.some((b) => b === vehicle) ? vehicle : null;
+  seatGuns.show(car, slots.at.long);
+}
+
+/** Recién cogida o comprada: una larga, con las manos libres, se cuelga; lo demás se empuña. */
+function keepNew(weapon: WeaponDef): void {
+  if (weapon.twoHanded && arsenal.equippedId === null) {
+    updateSlings();
+    player.sling(weapon.id);
     return;
   }
-  player.setWeapon(createWeaponModel(owned.weapon.id), weaponHold(owned.weapon.id));
+  arsenal.equip(inventory, weapon.id);
+  syncEquippedWeapon();
 }
 
 // ------------------------------------------------------------ mensajes HUD
@@ -2014,8 +2035,7 @@ function takeDropped(one: Dropped): void {
   makeRoom(weapon, () => {
     ground.lift(one);
     regain(inventory, arsenal, one.slot);
-    arsenal.equip(inventory, weapon.id);
-    syncEquippedWeapon();
+    keepNew(weapon);
     return `Coges ${weapon.name.toLowerCase()}.`;
   }, afterSwap);
 }
@@ -2059,8 +2079,7 @@ function stealPickup(spawn: PickupSpawn, weapon: WeaponDef): string {
   pickedPickups.set(spawn.id, weapon.id);
   const group = pickupViews.get(spawn.id);
   if (group) group.visible = false;
-  arsenal.equip(inventory, weapon.id);
-  syncEquippedWeapon();
+  keepNew(weapon);
   return `${weapon.name}: sin registrar y sin licencia. Es ilegal llevarla a la vista.`;
 }
 
@@ -2776,7 +2795,7 @@ function freshStart(): void {
   hunt.clear();
   overheard = null;
   handsUp = false;
-  illegalSeenTimer = 0;
+  openCarry.reset();
   health = MAX_HEALTH;
   sinceHurt = Infinity;
   downFor = -1;
@@ -3020,9 +3039,17 @@ function settleFallen(): void {
   }
 }
 
+/** El agente más cercano de los que lo veían la última vez que se miró. */
+let watcher: NpcAgent | null = null;
 /** Policías que ven al jugador: misma planta y sin muro entre medias. */
 function policeWatching(px: number, pz: number, floor: number, reach = 10): number {
   let count = 0;
+  let closest = Infinity;
+  watcher = null;
+  const saw = (agent: NpcAgent, dist: number): void => {
+    count += 1;
+    if (dist < closest) [watcher, closest] = [agent, dist];
+  };
   for (const agent of [...npcs.agents, ...patrols.aboard]) {
     if (!agent.active || !agent.alive || agent.role !== 'police' || agent.floor !== floor) continue;
     const dx = px - agent.x;
@@ -3030,12 +3057,30 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
     const dist = Math.hypot(dx, dz);
     if (dist > reach) continue;
     if (dist < 0.2) {
-      count += 1;
+      saw(agent, dist);
       continue;
     }
-    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) count += 1;
+    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) saw(agent, dist);
   }
   return count;
+}
+
+const openCarry = new OpenCarry(() => shownOf(arsenal.owned(inventory)), () => policeWatching(player.position.x, player.position.z, player.floor));
+
+/** Un arma sin licencia a la vista es delito; una larga con licencia, colgada, se avisa y luego se multa. */
+function updateOpenCarry(dt: number, onFoot: boolean): void {
+  const told = openCarry.update(dt, onFoot && !dialogOpen() && !(creative.on && creative.calm), crime.wantedLevel);
+  if (!told) return;
+  if (told.notice === 'warn') {
+    if (watcher) force.admonish(watcher, player.position);
+    notify('Un agente te ha visto con el arma colgada. Déjala en un coche o suéltala: si sigue a la vista, te multará.', 5200);
+    return;
+  }
+  const { x, z } = player.position;
+  crime.report(told.notice === 'illegal' ? 'illegal_weapon' : 'brandish', told.notice === 'illegal' ? told.seen : 1, x, z, performance.now() / 1000);
+  deed = guise();
+  raise(player.position);
+  notify(told.notice === 'illegal' ? 'Un agente te ha visto con un arma sin registrar.' : 'Sigues con el arma a la vista: un agente viene a multarte.', 3600);
 }
 
 // ------------------------------------------------------------------- diálogos
@@ -3327,7 +3372,6 @@ function burnRubber(dt: number): void {
 }
 
 let attackDelay = 0;
-let illegalSeenTimer = 0;
 
 /** Portero de los locales: a quién se deja pasar, y se lo dice si lo intenta. */
 function updateDoorman(): void {
@@ -3388,8 +3432,7 @@ function weaponOffers(shop: Building): Offer[] {
         const buy = (): string => {
           const result = buyShopWeapon(wallet, inventory, market, registry, weapon, performance.now() / 1000);
           if (!result.ok) return 'No se ha podido hacer la compra.';
-          arsenal.equip(inventory, weapon.id);
-          syncEquippedWeapon();
+          keepNew(weapon);
           return `${weapon.name} es tuya, con la licencia ${result.serial}.`;
         };
         if (rivals(inventory, arsenal, weapon).length === 0) return buy();
@@ -3897,7 +3940,6 @@ function openShop(shop: Building, focus?: string): void {
 
 function openWheel(): void {
   if (vehicle.occupied || ride || carrier() || downFor >= 0 || dialogOpen()) return;
-  slots.sync(inventory);
   const owned = arsenal.owned(inventory);
   const row = (ids: readonly (string | null)[]): WheelItem[] => ids.map((id) => {
     const own = owned.find((o) => o.weapon.id === id);
@@ -4286,7 +4328,7 @@ function updateBreakIn(dt: number): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || ride || carrier() || player.tied || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || carrier() || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
   if (searching) stopSearch();
   const aim = aimDirection();
@@ -5922,11 +5964,12 @@ function step(dt: number, now: number): void {
   countFleet();
   const onFoot = !vehicle.occupied && !carrier();
   const able = downFor < 0;
+  updateSlings();
   updatePhone(dt, able);
   updateCustody(dt);
   updateAway(dt);
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
-  const aiming = onFoot && able && !ride && !player.tied && mouse.right && !dialogOpen();
+  const aiming = onFoot && able && !ride && !player.tied && !player.handling && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   limp = able ? Math.max(0, limp - dt) : 0;
@@ -6066,6 +6109,7 @@ function step(dt: number, now: number): void {
   presence.floor = player.floor;
   presence.speed = suspect.speed;
   presence.weapon = !held ? 'none' : held.ammoId ? 'gun' : 'melee';
+  presence.slung = onFoot && !held && openCarry.shown !== null;
   presence.aiming = player.isAiming;
   const facing = aimDirection();
   presence.dirX = facing.dx;
@@ -6111,22 +6155,7 @@ function step(dt: number, now: number): void {
   else if (watch.fine) ticketPlayer();
   updateHealth(dt);
 
-  // Llevar a la vista un arma sin licencia delante de la policía es delito.
-  // El plazo corre siempre: abrir y cerrar la rueda no lo convierte en otro.
-  illegalSeenTimer = Math.max(0, illegalSeenTimer - dt);
-  if (onFoot && !dialogOpen()) {
-    const equipped = arsenal.equipped(inventory);
-    if (equipped && !equipped.legal && illegalSeenTimer <= 0) {
-      const seen = policeWatching(px, pz, player.floor);
-      if (seen > 0) {
-        crime.report('illegal_weapon', seen, px, pz, now / 1000);
-        deed = guise();
-        raise(player.position);
-        illegalSeenTimer = 10;
-        notify('Un agente te ha visto con un arma sin registrar.', 3600);
-      }
-    }
-  }
+  updateOpenCarry(dt, onFoot);
 
   updateStretcher(dt);
   updateStopScreen(dt, player.position.x, player.position.z);
@@ -6384,6 +6413,9 @@ interface CtaApi {
   /** Giro e inclinación en grados y distancia en metros. */
   look(yawDeg: number, pitchDeg: number, distance: number): void;
   /** Pasa a la cámara siguiente. */
+  /** Para mirarlo por todos lados al comprobar una postura. */
+  readonly player: Player;
+  readonly lens: THREE.PerspectiveCamera;
   cycleView(): void;
   /** Pone una de las tres cámaras. */
   view(mode: ViewMode): void;
@@ -6528,6 +6560,8 @@ const api: CtaApi = {
     const { person, traits, emotion, phase, act, plan, deeds, fear, grudge, party, friend, life } = m;
     return { name: person.name, job: person.job, nature: life.nature, traits, emotion, phase, act, plan: plan?.id ?? null, deeds, fear, grudge, party: party?.def.kind ?? null, friend: friend?.person.name ?? null, day: dayOf(agent.who ?? agent.id, traits.owl) };
   },
+  player,
+  lens: view.camera,
   project(x: number, y: number, z: number): [number, number] {
     const v = new THREE.Vector3(x, y, z).project(iso.camera);
     return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];
