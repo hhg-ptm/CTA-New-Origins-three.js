@@ -13,7 +13,8 @@ import { loading } from './ui/loading';
 import { closeTo, nearby } from './core/around';
 import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
-import { FLOOR_M, PLAYER, START_MONEY } from './config';
+import { FIRST_MONEY, FLOOR_M, PLAYER, START_MONEY } from './config';
+import { entered } from './save/entry';
 import { IsoCamera } from './render/camera';
 import { drawOrder } from './render/drawOrder';
 import { DayNight } from './render/daynight';
@@ -94,7 +95,7 @@ import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
 import { minutesTo } from './game/stopTalk';
 import { StopScreen } from './render/stopScreen';
-import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP, type Ending } from './game/story';
+import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP } from './game/story';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
@@ -152,7 +153,6 @@ import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, STREET_KINDS, type CarKind, isNatio
 import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
-import type { SavedCorners } from './game/cornerMemory';
 import { TalkCard } from './ui/talkCard';
 import { BREEDS, breedOf, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
@@ -1093,7 +1093,7 @@ const FREE_PUNCH = { damage: 18, range: 1.8, cooldownMs: 520 } as const;
 const inventory = new Inventory(roomFor);
 /** En qué hueco va cada arma. */
 const slots = new Slots();
-const wallet = new Wallet(START_MONEY);
+const wallet = new Wallet(inTestZone ? START_MONEY : FIRST_MONEY);
 const market = new Market();
 const crime = new CrimeTracker();
 const hunt = new Manhunt();
@@ -2202,22 +2202,10 @@ const crowd: Crowd = new Crowd(npcs, paths, {
 });
 crowd.town = { bounds: world.zone.bounds, ...(world.zone.settled ? { reach: world.zone.settled } : {}) };
 
-/** Rincones que ya ha encontrado el jugador, de una partida a otra. */
-function foundCorners(): string[] {
-  return (store.getItem('cta-rincones') ?? '').split(',').filter(Boolean);
-}
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
 const surveyed = { ...world.zone.spawn };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
 crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
-/** Lo que la gente de los rincones recuerda del jugador. */
-function cornerMemories(): SavedCorners | null {
-  try {
-    return JSON.parse(store.getItem('cta-rincones-memoria') ?? 'null') as SavedCorners | null;
-  } catch {
-    return null;
-  }
-}
 /** La misión. En la zona inventada no hay. */
 const story = new Story({
   text: (from, text) => apps.receive(from, text),
@@ -2246,15 +2234,8 @@ const story = new Story({
   banner: (title, text, good) => hud.banner(title, text, good),
   note: (text) => notify(text, 4600),
   cast: (ids) => { crowd.corners.cued = new Set(ids); },
-  save(ending) {
-    store.setItem('cta-historia', ending);
-    swag.cut = story.cut;
-  },
-}, storedEnding());
-function storedEnding(): Ending | null {
-  const saved = store.getItem('cta-historia');
-  return saved === 'casimiro' || saved === 'rosario' ? saved : null;
-}
+  save() { swag.cut = story.cut; },
+});
 function parkJob(): void {
   clearJob();
   const bay = CAR_BAYS.find((b) => !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4)) ?? CAR_BAYS[0]!;
@@ -2292,7 +2273,7 @@ function updateStory(dt: number): void {
     car: car && { x: car.x, z: car.z, speed: car.speed, health: car.health, wrecked: car.wrecked },
   });
 }
-crowd.setCorners([...(world.zone.corners ?? []), ...(inTestZone ? [] : story.people)], foundCorners(), cornerMemories(), Math.floor(Math.random() * 1e9));
+crowd.setCorners([...(world.zone.corners ?? []), ...(inTestZone ? [] : story.people)], [], null, Math.floor(Math.random() * 1e9));
 const cornerView = new CornerView((id, hand, out) => npcView.palmPoint(id, hand, out), (x, z) => world.groundAt(x, z));
 scene.add(cornerView.root);
 crowd.garage = traffic;
@@ -2387,9 +2368,8 @@ crowd.corners.desk = {
     world.dressPart(def.id, part, on);
     shade.refresh();
   },
-  save: () => store.setItem('cta-rincones-memoria', JSON.stringify(crowd.corners.save())),
+  save() {},
   found(def, count, total) {
-    store.setItem('cta-rincones', crowd.corners.sites.filter((s) => s.known).map((s) => s.def.id).join(','));
     notify(`${def.name} (${count} de ${total}). ${def.hint}`, 6500);
   },
 };
@@ -2733,7 +2713,7 @@ function playerMood(): Mood | undefined {
   return crime.wantedLevel >= 2 ? 'worried' : undefined;
 }
 
-const creative = new Creative(store);
+const creative = new Creative();
 
 function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (downFor >= 0 || (creative.on && creative.tough)) return;
@@ -3141,6 +3121,7 @@ const menu = new PauseMenu(bindings, {
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
     { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
+    ...(inTestZone ? [] : [{ label: 'Salir a la pantalla de inicio', note: 'Para cambiar de cuenta o empezar otra partida.', run() { location.reload(); } }]),
     { label: 'Cambiar de cámara', note: 'Desde arriba, en tercera persona o desde los ojos. También con su tecla.', run() { menu.close(); switchView(); } },
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
@@ -7055,6 +7036,8 @@ async function start(): Promise<void> {
   while (!world.survey(player.position.x, player.position.z, 40)) await yielded();
   await lit;
   loading.show('Listo', 1);
+  loading.set();
+  await entered;
   await breathe();
   draw();
   await breathe();

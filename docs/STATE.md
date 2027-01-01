@@ -104,6 +104,9 @@ ortográfica) ya no existe.
 - Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
   jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y
   de El Perú, vestidos en `src/world/landmarks.ts`). `src/core/ride.ts` lleva las fases de subir, bajar y echar a alguien del coche.
+- **Pantalla de inicio** (`src/ui/home.ts`, conversación en `src/save/greet.ts`): va sobre la de carga y pregunta con quién se juega mientras la ciudad
+  se monta detrás; el juego no echa a andar hasta que se elige. Sin cuenta se empieza siempre de cero y solo se conservan los ajustes. La zona de
+  pruebas no pregunta. Medido en este equipo: 6,4 s hasta jugar, lo mismo que antes.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es la ciudad del juego vista desde el mirador de la Montaña, con sus fachadas, tejados y árboles; delante, las
@@ -643,8 +646,8 @@ ortográfica) ya no existe.
   la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
 - **Concesionario y móvil** (`src/game/carOrders.ts`): en Al Volante se compra o se reserva con un 5 % de señal, que se descuenta. Lo reservado espera en el
   concesionario que vende ese modelo. Allí cualquier coche se puede probar 2 minutos y medio; si no se devuelve, lo denuncian.
-- **Dinero de pruebas:** se empieza con 2 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
-  normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
+- **Dinero:** una partida nueva empieza con 180 € (`FIRST_MONEY` en `src/config.ts`). La zona de pruebas, con 4.000.000 € (`START_MONEY`), que da para
+  comprar todo lo que hay en las tiendas.
 
 - Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
   iluminan. El interior se ve por el escaparate.
