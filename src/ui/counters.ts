@@ -173,23 +173,26 @@ export interface Claim {
   health: number;
   fee: number;
   plate: string;
-  /** Por qué no se puede ahora, o `null`. */
-  barred: string | null;
+  /** Por qué no se puede ahora, o `null`. Se vuelve a leer al cobrar. */
+  readonly barred: string | null;
   /** Ya está pagado: pasa a ser del jugador. */
-  take(): void;
+  take(fee: number): void;
 }
 
 export function claimTab(claim: Claim, wallet: Wallet): ShopTab {
+  const { fee } = claim;
   return {
     title: 'Papeles', empty: '',
     offers: () => [{
-      id: 'papeles', name: claim.name, image: icon(claim.bike ? 'moto' : 'paint', claim.colour), price: claim.fee, verb: claim.bike ? 'Hacerla mía' : 'Hacerlo mío',
+      id: 'papeles', name: claim.name, image: icon(claim.bike ? 'moto' : 'paint', claim.colour), price: fee, verb: claim.bike ? 'Hacerla mía' : 'Hacerlo mío',
       text: `Matrícula ${claim.plate}, bastidor nuevo y papeles a tu nombre. Saldrá en tu móvil y en el mapa, y ya se podrá arreglar y tunear.`,
-      ...short(wallet, claim.fee), ...(claim.barred ? { blocked: claim.barred } : {}),
+      ...short(wallet, fee), ...(claim.barred ? { blocked: claim.barred } : {}),
       stats: [{ label: 'Estado', value: claim.health / 100, text: `${Math.round(claim.health)} %` }],
       run() {
-        wallet.spend(claim.fee);
-        claim.take();
+        // Nada cambia si en este momento ya no se puede o no se cobra.
+        if (claim.barred) return claim.barred;
+        if (!wallet.spend(fee)) return 'No te llega';
+        claim.take(fee);
         return claim.bike ? 'Lista: ya es tuya.' : 'Listo: ya es tuyo.';
       },
     }],
