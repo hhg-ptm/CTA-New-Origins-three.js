@@ -3,8 +3,13 @@
 Guía para quien no ha usado nunca Firebase. Se hace una vez y lleva unos veinte minutos. Los nombres de los botones pueden cambiar un poco: Google
 retoca la consola a menudo.
 
-**Es gratis.** Se usa el plan Spark, que no pide tarjeta y no puede cobrar: si se llega al límite de un día, deja de guardar en la nube hasta el día
-siguiente. La consola ofrece a veces pasar al plan **Blaze**, que sí cobra. No lo actives nunca; el juego no lo necesita.
+**Es gratis.** Se usa el plan Spark, que no pide tarjeta: sin tarjeta no hay a quién cobrar. Si se llega a un límite, el servicio se para en vez de
+cobrar. Para que siga siendo así:
+
+- No pases nunca al plan **Blaze**, aunque la consola lo ofrezca. El juego no lo necesita.
+- No vincules una **cuenta de facturación** al proyecto, tampoco desde Google Cloud: lo pasa a Blaze sin más aviso.
+- No crees una segunda base de datos ni actives copias de seguridad, recuperación o TTL en Firestore: piden facturación.
+- No actives la entrada por teléfono: los SMS se pagan.
 
 ## 1. Crear el proyecto
 
@@ -75,6 +80,13 @@ Lo gratuito, para todos los jugadores juntos: 50.000 lecturas, 20.000 escrituras
 - Jugando se escribe unas 20 o 30 veces por hora, y nunca más de 80. Da para unas 800 horas de juego al día; en el peor caso, 250.
 - Cada vez que alguien entra son una lectura y dos escrituras.
 - Una partida ocupa entre 2 y 60 KB, así que caben miles.
+
+Los límites diarios vuelven a cero hacia las nueve de la mañana, hora española. La página de planes de Firebase dice además que un servicio que pasa su
+límite puede quedar parado el resto del mes; para Firestore solo está claro el diario. También hay 10 GB de descarga al mes y 3.000 jugadores con
+cuenta al día.
+
+La página en GitHub también es gratis, con un máximo orientativo de 100 GB al mes: unas 9.000 primeras visitas, a unos 11 MB cada una. Si se pasa,
+GitHub puede dejar de servirla, pero no cobra. Sus normas no permiten usarla para un negocio: antes de poner anuncios hay que mudarla.
 
 El consumo se ve en **Firestore Database → Uso**. Si se acaba, el juego avisa, sigue guardando en el navegador y lo sube cuando se puede.
 

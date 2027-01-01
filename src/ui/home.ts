@@ -42,7 +42,7 @@ export class Home implements Asker {
   ask({ text, wrong, small, link, options }: HomeScreen): Promise<string> {
     return new Promise((resolve) => {
       const buttons = options.map(({ id, label, kind = 'plain', google }) => {
-        const button = h('button', { type: 'button', className: kind, onclick: () => resolve(id) });
+        const button = h('button', { type: 'button', className: google ? `${kind} google` : kind, onclick: () => resolve(id) });
         button.dataset.enter = id;
         if (google) button.innerHTML = GOOGLE;
         button.append(label);

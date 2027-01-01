@@ -3135,7 +3135,7 @@ const menu = new PauseMenu(bindings, {
     } },
     { label: 'Contador de rendimiento', note: 'Fotogramas, llamadas de dibujo y triángulos.', value: () => !debugPanel.hidden, flip: () => { debugPanel.hidden = !debugPanel.hidden; } },
   ],
-  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: Dirección General del Catastro. Relieve y alturas: MDT05 y MDSn © Instituto Geográfico Nacional (CC BY 4.0). Fachadas, comercios y personajes son inventados.',
+  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: elaborado a partir de datos de la Dirección General del Catastro (diciembre de 2026). Relieve y alturas: obra derivada de MDT05 y MDSn, CC BY 4.0 scne.es, Instituto Geográfico Nacional. Fachadas, comercios y personajes son inventados.',
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
     { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
