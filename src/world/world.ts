@@ -13,7 +13,8 @@ import { prepareBoards } from './locals';
 import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
-import { doorId, Hall, hallPlot, inHall, toHall } from './halls';
+import { doorId, gearId, Hall, hallPlot, inHall, toHall } from './halls';
+import { BARE, type PremisesLook } from './premises/fittings';
 import { inMall, Mall } from './mall';
 import { mallPlots, mallRing } from './mallPlan';
 import { isShop, planOf, SHOP_REACH } from './shops';
@@ -27,7 +28,7 @@ import type { SetPiece } from './setPieces';
 import { release } from '../render/merge';
 import { Block, BODY_LOW_M, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
-import type { BlockDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
+import type { BlockDef, HallDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
 
 /** Alturas del cuerpo que se usan para decidir si algo tapa al jugador. */
 const BODY_SAMPLES = [BODY_LOW_M, 0.95, 1.7] as const;
@@ -169,6 +170,7 @@ export class World implements CollisionWorld {
     this.tracks = zone.railway ? onTracks(zone.railway) : null;
     this.mats = mats;
     this.zone = zone;
+    for (const hall of zone.halls ?? []) if (hall.kind === 'premises') this.vacant.add(gearId(hall));
     this.terrain = new Terrain(zone.terrain, zone.steps, [...(zone.terraces ?? []), ...(zone.halls ?? []).map(hallPlot), ...(zone.courts ?? []).flatMap((c) => (c.y === undefined ? [] : [{ ...c, y: c.y }])), ...(zone.mall ? mallPlots(zone.mall) : [])]);
     this.streams = streamsOf(zone);
     this.wallPrisms = zone.walls.map((w) => {
@@ -263,6 +265,7 @@ export class World implements CollisionWorld {
     if (close) chunk?.grow?.();
     this.chunks.set(key, chunk);
     if (!chunk) return;
+    for (const o of chunk.occluders) if (o instanceof Hall) this.fitOut(o);
     for (const [id, set] of chunk.sets) {
       set.root.visible = !this.struck.has(id);
       for (const part of this.packed.get(id) ?? []) set.show(part, false);
@@ -670,6 +673,33 @@ export class World implements CollisionWorld {
     }
   }
 
+  /** Locales sin dueño: lo que iría montado dentro no estorba. */
+  private readonly vacant = new Set<string>();
+  /** Cómo está cada local del jugador, también los que ahora no están montados. */
+  private readonly owned = new Map<number, PremisesLook>();
+
+  /** Pone un local a nombre del jugador y con lo que tenga dentro; `null`, vacío y cerrado. Devuelve si se ha notado. */
+  furnish(def: HallDef, look: PremisesLook | null): boolean {
+    const [had, has] = [this.owned.has(def.id), look !== null];
+    if (look) this.owned.set(def.id, look);
+    else this.owned.delete(def.id);
+    if (had !== has) {
+      if (has) this.vacant.delete(gearId(def));
+      else this.vacant.add(gearId(def));
+      this.near.clear();
+    }
+    const hall = this.halls().find((o) => o.def.id === def.id);
+    return hall ? this.fitOut(hall) : false;
+  }
+
+  private fitOut(hall: Hall): boolean {
+    const { def } = hall;
+    if (def.kind !== 'premises') return false;
+    const look = this.owned.get(def.id);
+    hall.locked = !look;
+    return hall.refit(look ?? BARE);
+  }
+
   private halls(): Hall[] {
     return this.active.flatMap((c) => c.occluders.filter((o) => o instanceof Hall));
   }
@@ -863,7 +893,7 @@ export class World implements CollisionWorld {
   }
 
   private cleared({ of, part }: Solid): boolean {
-    return of !== undefined && (this.struck.has(of) || (part !== undefined && this.packed.get(of)?.has(part) === true));
+    return of !== undefined && (this.struck.has(of) || this.vacant.has(of) || (part !== undefined && this.packed.get(of)?.has(part) === true));
   }
 
   /** Dónde está cada pieza de un rincón, si está a mano. */

@@ -1,3 +1,4 @@
+import type { PremisesKind } from '../empire/catalog';
 import type { FenceDef } from './fences';
 import type { Ward } from './zones/caceres-hospitales';
 import type { StatueKind } from './statues';
@@ -140,7 +141,9 @@ export interface GarageDef {
 /** Nave con interior. `x`, `z` es el centro de la fachada, `y`, su suelo y `angle`, hacia dónde mira. */
 export interface HallDef extends Vec2 {
   id: number;
-  kind: 'garage' | 'showroom' | 'station' | 'congress';
+  kind: 'garage' | 'showroom' | 'station' | 'congress' | 'premises';
+  /** Local que se puede comprar: cuál es y a qué se dedica. */
+  site?: { id: string; kind: PremisesKind };
   name: string;
   angle: number;
   y: number;

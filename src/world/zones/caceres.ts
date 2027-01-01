@@ -10,6 +10,7 @@ import { isOldJuan, JUAN_BLOCKS } from './caceres-sanjuan';
 import { inStation, isOldStation, STATION_BLOCKS, STATION_FENCES } from './caceres-policia';
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
+import { carveLocals } from './caceres-locales';
 import { clubCorners } from './caceres-discotecas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
@@ -130,6 +131,8 @@ function walked(hops: readonly number[]): Vec2[] {
 const isMall = (poly: readonly Vec2[]): boolean => poly.length > 30 && inMall(RUTA, poly.reduce((s, p) => s + p.x, 0) / poly.length, poly.reduce((s, p) => s + p.z, 0) / poly.length);
 type Lot = Omit<Source['blocks'][number], 'poly'> & { poly: Vec2[]; faculty?: FlatsDef['faculty'] };
 const plots: Lot[] = [...data.blocks.map((b) => ({ ...b, poly: walked(b.poly) })).filter((b) => !isOldStation(b.poly) && !isOldJuan(b)), ...STATION_BLOCKS, ...JUAN_BLOCKS];
+
+const locals = carveLocals(plots, (x, z) => relief.heightAt(x, z));
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
 const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z > -250;
@@ -502,7 +505,7 @@ export const CACERES: ZoneDef = {
   bullring: data.bullring,
   chart: { ...chart, around: comarca, sights: [...chart.sights, ...MONUMENTS_ON_MAP.map(([name, p]) => ({ name, kind: 'sight', x: p.x, z: p.z }))] },
   pickups: [],
-  halls: premises.halls,
+  halls: [...premises.halls, ...locals],
   garages: premises.garages,
   dealers: premises.dealers,
 };
