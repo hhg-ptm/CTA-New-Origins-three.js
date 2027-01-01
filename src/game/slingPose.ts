@@ -111,12 +111,41 @@ export function shortPlace(side: Flank, frame: Frame): Place {
 // ------------------------------------------------------------------- gestos
 
 /** Lo que tarda en colgarse o descolgarse una larga, y en enfundar o desenfundar una corta. */
-export const SLING_S = { long: 0.62, short: 0.32 } as const;
+export const SLING_S = { long: 0.74, short: 0.38 } as const;
 
 const smooth = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
 };
+
+/** Cómo acompaña el cuerpo: giros que se suman a los del pecho y la cabeza. */
+export interface Sway {
+  chest: [number, number, number];
+  head: [number, number, number];
+  /** Cuánto sujeta la correa, sobre el pecho, la mano que queda libre. */
+  strap: number;
+}
+
+/** Echa atrás el hombro de ese lado, se inclina para pasar la correa y mira lo que hace; con una corta, apenas la cadera. */
+export function sway(move: number, long: boolean, side: Flank, out: Sway): Sway {
+  const swell = Math.sin(Math.PI * Math.min(1, Math.max(0, move)));
+  const late = smooth((move - 0.3) / 0.4) * (1 - smooth((move - 0.8) / 0.2));
+  const [turn, bow, tilt] = long ? [0.3, 0.13, 0.1] : [0.12, 0.03, 0.05];
+  out.chest[0] = -bow * late;
+  out.chest[1] = -side * turn * swell;
+  out.chest[2] = -side * tilt * swell;
+  out.head[0] = -(long ? 0.14 : 0.3) * swell;
+  out.head[1] = -side * (long ? 0.12 : 0.28) * swell;
+  out.head[2] = side * tilt * 0.6 * swell;
+  out.strap = long ? smooth((move - 0.38) / 0.25) * (1 - smooth((move - 0.82) / 0.18)) : 0;
+  return out;
+}
+
+/** Dónde coge la correa la mano libre, sobre el pecho. */
+export const strapAt = (side: Flank, out: THREE.Vector3): THREE.Vector3 => out.set(side * 0.09, 1.27, -0.19);
+
+/** Desde aquí la correa ya está pasada por el hombro. */
+export const STRAPPED = 0.66;
 
 /** Por dónde da la vuelta el arma entre las manos y su sitio: dos puntos que tiran del recorrido. */
 export function detour(long: boolean, side: Flank): readonly [THREE.Vector3, THREE.Vector3] {

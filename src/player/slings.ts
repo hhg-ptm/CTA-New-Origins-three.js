@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Hold } from '../game/hold';
 import type { Places } from '../game/loadout';
-import { along, type Beat, beat, detour, type Flank, type Frame, girthOf, longPlace, type Place, shortPlace, SLING_S } from '../game/slingPose';
+import { along, type Beat, beat, detour, type Flank, type Frame, girthOf, longPlace, type Place, shortPlace, SLING_S, strapAt, STRAPPED, type Sway, sway } from '../game/slingPose';
 import { createSheath, createSlungModel, createStrap, createWeaponModel, weaponHold, type WeaponHold } from '../game/weaponView';
 import { Shell } from '../render/officers';
 import type { Outfit } from '../render/outfit';
@@ -58,6 +58,9 @@ export class Slings {
   private readonly queue: Move[] = [];
   private t = 0;
   private readonly pulse: Beat = { move: 0, spin: 0, lead: 0, help: 0, slide: 0 };
+  private readonly lean: Sway = { chest: [0, 0, 0], head: [0, 0, 0], strap: 0 };
+  private head: THREE.Object3D | null = null;
+  private readonly euler = new THREE.Euler();
   private readonly reach: Reach = { lead: 'Right', leadAt: new THREE.Vector3(), leadWeight: 0, helpAt: new THREE.Vector3(), helpWeight: 0 };
   private readonly keys = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] as const;
   private readonly from = new THREE.Quaternion();
@@ -85,6 +88,7 @@ export class Slings {
       const node = body.getObjectByName(name);
       if (node) this.rest[name] = { node, from: node.matrixWorld.clone().invert().multiply(body.matrixWorld) };
     }
+    this.head = body.getObjectByName('HeadPivot') ?? null;
     this.carry(this.places);
   }
 
@@ -271,6 +275,10 @@ export class Slings {
     }
     const { pulse, reach, keys } = this;
     beat(move.way === 'stow' ? this.t : 1 - this.t, pulse);
+    const lean = sway(pulse.move, one.long, one.side, this.lean);
+    chest.node.quaternion.multiply(this.turn.setFromEuler(this.euler.set(...lean.chest)));
+    this.head?.quaternion.multiply(this.turn.setFromEuler(this.euler.set(...lean.head)));
+    if (one.long) one.strap.visible = pulse.move > STRAPPED && !this.seated && !this.eyed;
     root.updateWorldMatrix(true, true);
     const hold = holdOf(one.id);
     // Manos, rodeo y sitio, en ejes del jugador.
@@ -298,6 +306,11 @@ export class Slings {
       far.set(0, 0, 0);
     } else if (!right) far.set(0, 0, 0);
     for (const point of [grip, far]) root.localToWorld(point.applyMatrix4(this.holder.matrix));
+    if (lean.strap > 0) {
+      // Ya sin el arma, la otra mano tira de la correa.
+      strapAt(one.side, far).applyMatrix4(chest.from).applyMatrix4(chest.node.matrixWorld);
+      reach.helpWeight = lean.strap;
+    }
     return reach;
   }
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { along, beat, detour, type Flank, type Frame, girthOf, lean, longPlace, shortPlace } from './slingPose';
+import { along, beat, detour, type Flank, type Frame, girthOf, lean, longPlace, shortPlace, type Sway, sway } from './slingPose';
 
 const back = (x: number, y: number): number => 0.13 - x * x * 0.8 - Math.abs(y - 1.2) * 0.05;
 const frame = (extra: Partial<Frame> = {}): Frame => ({ back, belly: () => -0.13, hip: () => 0.17, pack: false, satchel: false, ...extra });
@@ -89,6 +89,24 @@ describe('el gesto', () => {
         if (Math.abs(p.z) < 0.08) expect(p.x * side).toBeGreaterThan(0.2);
       }
       expect(p.distanceTo(to)).toBeLessThan(0.05);
+    }
+  });
+
+  it('el cuerpo acompaña, sin saltos, y vuelve a su postura', () => {
+    const lean: Sway = { chest: [0, 0, 0], head: [0, 0, 0], strap: 0 };
+    for (const side of SIDES) {
+      for (const long of [true, false]) {
+        let last = [0, 0, 0, 0, 0, 0, 0];
+        for (let p = 0; p <= 1.0001; p += 0.02) {
+          const { chest, head, strap } = sway(p, long, side, lean);
+          const now = [...chest, ...head, strap / 4];
+          now.forEach((v, i) => expect(Math.abs(v - last[i]!)).toBeLessThan(0.05));
+          last = now;
+        }
+        last.forEach((v) => expect(v).toBeCloseTo(0));
+        // El hombro de ese lado va hacia atrás.
+        expect(sway(0.5, long, side, lean).chest[1] * side).toBeLessThan(0);
+      }
     }
   });
 });
