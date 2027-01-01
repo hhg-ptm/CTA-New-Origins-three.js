@@ -2,7 +2,7 @@ import type { BodyPart } from '../core/ragdoll';
 import { from } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { Market, Wallet } from './economy';
-import type { Inventory, ItemDef } from './inventory';
+import type { Inventory, InventorySlot, ItemDef } from './inventory';
 import type { NpcAgent } from './npc';
 
 export type WeaponType = 'melee' | 'firearm';
@@ -429,14 +429,16 @@ export function addIllegalWeapon(inv: Inventory, weapon: WeaponDef): boolean {
   return inv.add(weapon, 1, { serial: '', legal: false });
 }
 
+/** ¿Tiene esa arma la licencia en regla? */
+export const licensed = ({ meta }: InventorySlot, registry: WeaponRegistry): boolean =>
+  meta?.legal === true && registry.isLegal(typeof meta.serial === 'string' ? meta.serial : '');
+
 /** Quita todas las armas sin licencia activa; devuelve sus nombres. */
 export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistry): WeaponDef[] {
   const taken: WeaponDef[] = [];
   for (const entry of inv.items()) {
     if (entry.item.category !== 'weapon') continue;
-    const serial = typeof entry.meta?.serial === 'string' ? entry.meta.serial : '';
-    const legal = entry.meta?.legal === true && registry.isLegal(serial);
-    if (legal) continue;
+    if (licensed(entry, registry)) continue;
     if (inv.remove(entry.item.id, entry.qty)) {
       taken.push(WEAPONS_BY_ID.get(entry.item.id) ?? (entry.item as WeaponDef));
     }

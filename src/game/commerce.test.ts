@@ -129,6 +129,15 @@ describe('tiendas', () => {
     expect(wallet.balance).toBeLessThan(100_000);
     expect(resale(10_000, stock(0), 0)).toBe(2000);
   });
+
+  it('no se vende un coche con cosas en el maletero', () => {
+    const own: OwnCar = { car: new Vehicle({ x: 0, z: 0, heading: 0 }, 'sedan'), name: 'Berlina', price: 14_500, home: { x: 0, z: 0, heading: 0 } };
+    own.car.tune(stock(0));
+    const room = { own: () => [own], full: () => null, preview() {}, image: () => '', deliver() {}, takeBack() {} };
+    const sell = (loaded: string | null) => offer(dealerTabs({ ...room, loaded: () => loaded }, new Wallet(0)), 'venta-0');
+    expect(sell('Vacía antes el maletero').blocked).toBe('Vacía antes el maletero');
+    expect(sell(null).blocked).toBeUndefined();
+  });
 });
 
 describe('calle comercial', () => {

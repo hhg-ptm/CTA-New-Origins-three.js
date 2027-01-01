@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { CarModel } from '../game/carModels';
+import type { Lid } from '../game/trunkShape';
+import { fillTrunk, hingeAt, LID_PARS, lidGrip, lidUniforms, swingLid } from './trunkLid';
 
 const PARS = `
 varying vec3 vDoorAt;
@@ -25,12 +27,15 @@ bool inDoor(vec3 p) {
   // El salpicadero y el asiento se quedan en el coche.
   float inner = p.z > 0.5 && y < belt + 0.045 ? 0.705 : y < belt ? 0.6 : 0.5;
   return p.z < front && ax > inner;
-}`;
+}${LID_PARS}`;
 const CUT = `
 if (uDoorPart == 0.0) {
+  if (uLidOpen > 0.5 && (inLid(vDoorAt) || inTrunk(vDoorAt))) discard;
   if (uBackDoors.x > 0.5 && inBack(vDoorAt)) discard;
   if (uBackDoors.y > 0.5 && vDoorAt.z < -0.8 && vDoorAt.y - uDoorShape.x > uDoorEdge.x + 0.215) discard;
   if ((vDoorAt.x > 0.0 ? uDoors.x : uDoors.y) > 0.5 && inDoor(vDoorAt)) discard;
+} else if (uDoorPart > 2.5) {
+  if (!inLid(vDoorAt)) discard;
 } else if (abs(uDoorPart) > 1.5) {
   if (vDoorAt.x * uDoorPart <= 0.0 || !inBack(vDoorAt)) discard;
 } else if (vDoorAt.x * uDoorPart <= 0.0 || !inDoor(vDoorAt)) discard;`;
@@ -79,7 +84,7 @@ function discard(leaf: THREE.Group): void {
 }
 
 /**
- * Puertas delanteras y portones de las furgonetas. El modelo no las trae sueltas: al abrir una, el coche deja
+ * Puertas delanteras, portones de las furgonetas y maletero de los demás. El modelo no las trae sueltas: al abrir una, el coche deja
  * de dibujar ese trozo y la misma malla se dibuja otra vez, solo con la puerta,
  * girada en su bisagra. Vale también para la chapa abollada y las lunas rajadas.
  */
@@ -106,14 +111,23 @@ export class CarDoors {
   private readonly handle: { x: number; below: number; z: number };
   private readonly base = new WeakMap<THREE.Material, { compile: Compile; key: string }>();
   private readonly leaves: [THREE.Group | null, THREE.Group | null] = [null, null];
+  /** El maletero de un turismo, abierto o no, y lo que hay dentro. */
+  private readonly lidOpen = { value: 0 };
+  private readonly lidShape: ReturnType<typeof lidUniforms>;
+  private lidLeaf: THREE.Group | null = null;
+  private inside: THREE.Group | null = null;
+  private stock: { guns: readonly string[]; boxes: number } = { guns: [], boxes: 0 };
+  /** Alerón puesto en el taller: si va sobre la tapa, sube con ella. */
+  tail: THREE.Object3D | null = null;
 
-  constructor(private readonly body: THREE.Object3D, model: CarModel) {
+  constructor(private readonly body: THREE.Object3D, model: CarModel, readonly lid: Lid | null = null) {
     const [foot, head] = model.windscreen;
     this.shape = { value: new THREE.Vector4(model.lift, model.cabin.top - model.lift, foot, head) };
     this.hold = { value: new THREE.Vector3(model.hold?.rear ?? 0, model.hold?.back ?? 0, model.doorTop ?? model.cabin.top - model.lift - 0.07) };
     this.edge = { value: new THREE.Vector4(...(model.doorEdge ?? CAR_EDGE), model.doorRear ?? CAR_REAR) };
     this.handle = model.doorPull ? { ...HANDLE, x: model.doorPull[0], z: model.doorPull[1] } : HANDLE;
     this.hinge = HINGE.x + this.handle.x - HANDLE.x;
+    this.lidShape = lidUniforms(lid);
     body.userData.doors = this;
   }
 
@@ -129,7 +143,7 @@ export class CarDoors {
     material.customProgramCacheKey = () => `door:${from.key}`;
     material.onBeforeCompile = (shader, renderer) => {
       from.compile.call(material, shader, renderer);
-      Object.assign(shader.uniforms, { uDoors: this.open, uDoorPart: { value: part }, uDoorShape: this.shape, uDoorEdge: this.edge, uBack: this.hold, uBackDoors: this.back });
+      Object.assign(shader.uniforms, { uDoors: this.open, uDoorPart: { value: part }, uDoorShape: this.shape, uDoorEdge: this.edge, uBack: this.hold, uBackDoors: this.back, uLidOpen: this.lidOpen, ...this.lidShape });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vDoorAt;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDoorAt = position;');
@@ -145,9 +159,9 @@ export class CarDoors {
     this.left[i] = Math.max(this.left[i], seconds);
   }
 
-  /** Abre los portones durante esos segundos. */
+  /** Abre los portones, o el maletero, durante esos segundos. */
   swingBack(seconds: number): void {
-    if (this.hold.value.x < 0) this.backLeft = Math.max(this.backLeft, seconds);
+    if (this.hold.value.x < 0 || this.lid) this.backLeft = Math.max(this.backLeft, seconds);
   }
 
   /** Suelta los portones: se cierran ya. */
@@ -164,8 +178,21 @@ export class CarDoors {
     return this.body.localToWorld(out.add(CORNER.set(s * this.hinge, 0, hinge)));
   }
 
-  /** La manilla de cada portón, en el mundo. */
+  /** Lo que se ve dentro del maletero la próxima vez que esté abierto, o ya si lo está. */
+  load(guns: readonly string[], boxes: number): void {
+    this.stock = { guns, boxes };
+    if (!this.lidLeaf) return;
+    this.inside?.removeFromParent();
+    this.body.add(this.inside = fillTrunk(this.lid!, guns, boxes));
+  }
+
+  /** Por donde se agarra cada portón, o el borde del maletero, en el mundo. */
   backGrip(right: boolean, out: THREE.Vector3): THREE.Vector3 {
+    if (this.lid) {
+      lidGrip(this.lid, right, out);
+      if (this.lidLeaf) this.lidLeaf.updateMatrix(), out.sub(hingeAt(this.lid)).applyMatrix4(this.lidLeaf.matrix);
+      return this.body.localToWorld(out);
+    }
     const s = right ? -1 : 1;
     const { x: rear } = this.hold.value;
     out.set(s * (BACK_HANDLE.x - BACK_X), this.shape.value.x + BACK_HANDLE.y, 0).applyAxisAngle(UP, s * -BACK_SWING * this.backLevel);
@@ -182,6 +209,10 @@ export class CarDoors {
     this.backLeft = Math.max(0, this.backLeft - dt);
     [this.backLevel, this.backPace] = swung(this.backLevel, this.backPace, this.backLeft > 0, dt);
     const level = this.backLevel;
+    if (this.lid) {
+      this.updateLid(this.lid, level);
+      return;
+    }
     if (level > 0) this.backLeaves ??= [this.build(2, BACK_X, this.hold.value.x), this.build(-2, -BACK_X, this.hold.value.x)];
     this.backLeaves?.forEach((leaf, i) => { leaf.rotation.y = (i === 0 ? -1 : 1) * BACK_SWING * level; });
     if (level === 0) {
@@ -194,6 +225,33 @@ export class CarDoors {
   private closeBack(): void {
     this.backLeaves?.forEach(discard);
     this.backLeaves = null;
+    if (this.tail?.parent === this.lidLeaf && this.tail && this.lid) {
+      this.tail.position.add(hingeAt(this.lid));
+      this.body.add(this.tail);
+    }
+    if (this.lidLeaf) discard(this.lidLeaf);
+    this.lidLeaf = null;
+    this.inside?.removeFromParent();
+    this.inside = null;
+    this.lidOpen.value = 0;
+  }
+
+  private updateLid(lid: Lid, level: number): void {
+    if (level > 0 && !this.lidLeaf) {
+      const hinge = hingeAt(lid);
+      this.lidLeaf = this.build(3, hinge.x, hinge.z, hinge.y);
+      if (this.tail && (lid.style === 'deck' || lid.style === 'winged')) {
+        this.tail.position.sub(hinge);
+        this.lidLeaf.add(this.tail);
+      }
+      this.lidOpen.value = 1;
+      this.load(this.stock.guns, this.stock.boxes);
+    }
+    if (this.lidLeaf) swingLid(this.lidLeaf, lid, level);
+    if (level === 0) {
+      this.closeBack();
+      this.slammed = 'back';
+    }
   }
 
   update(dt: number): void {
@@ -239,9 +297,9 @@ export class CarDoors {
   }
 
   /** Copia del coche recortada a una hoja, con el origen en su bisagra. */
-  private build(part: number, x: number, z: number): THREE.Group {
+  private build(part: number, x: number, z: number, y = 0): THREE.Group {
     const leaf = new THREE.Group();
-    leaf.position.set(x, 0, z);
+    leaf.position.set(x, y, z);
     this.body.updateWorldMatrix(true, true);
     const inverse = this.body.matrixWorld.clone().invert();
     const copies: THREE.Mesh[] = [];
@@ -253,7 +311,7 @@ export class CarDoors {
       this.apply(material, from, part);
       const copy = new THREE.Mesh(node.geometry as THREE.BufferGeometry, material);
       copy.matrixAutoUpdate = false;
-      copy.matrix.multiplyMatrices(inverse, node.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(-x, 0, -z));
+      copy.matrix.multiplyMatrices(inverse, node.matrixWorld).premultiply(new THREE.Matrix4().makeTranslation(-x, -y, -z));
       copy.receiveShadow = node.receiveShadow;
       // Ni se abolla ni cuenta como pieza del coche.
       copy.userData.lite = true;

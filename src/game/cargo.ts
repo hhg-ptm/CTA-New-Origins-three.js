@@ -1,7 +1,8 @@
 import type { Hold } from './carModels';
-import type { Inventory, InventorySlot } from './inventory';
+import type { Inventory, InventorySlot, ItemDef } from './inventory';
 import type { Valuable } from './loot';
 import type { NpcAgent } from './npc';
+import { spaceFor } from './trunk';
 import type { Vehicle } from './vehicle';
 
 /** Sitio de alguien dentro de un vehículo, en sus ejes. */
@@ -64,23 +65,26 @@ interface Captive {
   plea: number;
 }
 
-/** Lo que lleva una furgoneta detrás. */
+/** Lo que lleva detrás una furgoneta, o un coche en el maletero. */
 export interface Load {
   people: Captive[];
   cash: number;
   goods: readonly Valuable[];
   slots: InventorySlot[];
   alone: number;
+  /** Turno en que se metió o se sacó algo por última vez. */
+  used: number;
 }
 
 const PLEAS = ['¡Socorro!', '¡Sáqueme de aquí!', '¿Adónde me lleva?', '¡No he visto nada, se lo juro!', '¡Que alguien me ayude!', 'Por favor, déjeme ir.', 'Me están esperando en casa…', '¡Aquí dentro no se respira!'];
 
 /**
  * La parte de atrás de las furgonetas: cosas guardadas y gente que va dentro, a la
- * fuerza. Cada coche lleva lo suyo mientras exista.
+ * fuerza. Los demás coches llevan armas y munición en el maletero. Cada uno lleva lo suyo mientras exista.
  */
 export class Cargo {
   private readonly loads = new Map<Vehicle, Load>();
+  private turn = 0;
 
   constructor(private readonly rnd: () => number = Math.random) {}
 
@@ -91,7 +95,9 @@ export class Cargo {
 
   private open(car: Vehicle): Load {
     let load = this.loads.get(car);
-    if (!load) this.loads.set(car, load = { people: [], cash: 0, goods: [], slots: [], alone: 0 });
+    if (!load) this.loads.set(car, load = { people: [], cash: 0, goods: [], slots: [], alone: 0, used: 0 });
+    this.turn += 1;
+    load.used = this.turn;
     return load;
   }
 
@@ -116,25 +122,43 @@ export class Cargo {
 
   // ------------------------------------------------------------------- cosas
 
-  /** Pasa un artículo de encima a la caja; devuelve si ha podido. */
-  put(car: Vehicle, from: Inventory, id: string): boolean {
+  /** Cuántas unidades más de eso caben. */
+  room(car: Vehicle, item: ItemDef): number {
+    return spaceFor(car.kind, this.of(car)?.slots ?? [], item);
+  }
+
+  /** Los que guardan cosas y no llevan a nadie, del que hace más que no se abre al último. */
+  holding(): Vehicle[] {
+    return [...this.loads].filter(([, l]) => l.people.length === 0).sort((a, b) => a[1].used - b[1].used).map(([car]) => car);
+  }
+
+  /** Pasa un artículo de encima a la caja, lo que quepa y como mucho `most`; devuelve si ha podido. */
+  put(car: Vehicle, from: Inventory, id: string, most = Infinity): boolean {
     const slot = from.slot(id);
-    if (!car.model.hold || !slot || !from.remove(id, slot.qty)) return false;
+    if (!slot) return false;
+    const qty = Math.min(slot.qty, most, this.room(car, slot.item));
+    return qty > 0 && from.remove(id, qty) && this.stow(car, { ...slot, qty });
+  }
+
+  /** Mete algo que ya no lleva nadie encima, tal como está. */
+  stow(car: Vehicle, slot: InventorySlot): boolean {
+    if (slot.qty > this.room(car, slot.item)) return false;
     const load = this.open(car);
-    const same = slot.item.stackable ? load.slots.find((s) => s.item.id === id) : undefined;
+    const same = slot.item.stackable ? load.slots.find((s) => s.item.id === slot.item.id) : undefined;
     if (same) same.qty += slot.qty;
     else load.slots.push(slot);
     return true;
   }
 
   /** Y al revés: de la caja, el que haya en ese hueco. */
-  take(car: Vehicle, to: Inventory, index: number): boolean {
+  take(car: Vehicle, to: Inventory, index: number, most = Infinity): boolean {
     const load = this.of(car);
     const slot = load?.slots[index];
     if (!load || !slot) return false;
     // De la munición, la que quepa; el resto se queda.
-    const qty = Math.min(slot.qty, to.room(slot.item));
+    const qty = Math.min(slot.qty, most, to.room(slot.item));
     if (!to.add(slot.item, qty, slot.meta)) return false;
+    this.open(car);
     slot.qty -= qty;
     if (slot.qty === 0) load.slots.splice(index, 1);
     this.tidy(car);
@@ -200,6 +224,15 @@ export class Cargo {
     const at = car.behind(0.6 + slot * 0.55);
     Object.assign(agent, { x: at.x, z: at.z, y: car.y, seat: undefined, aboard: undefined, active: true, waypoints: [at] });
     return true;
+  }
+
+  /** Registro de la policía: se quedan las armas que `legal` no da por buenas y todo lo robado. */
+  search(car: Vehicle, legal: (slot: InventorySlot) => boolean): { guns: InventorySlot[]; goods: readonly Valuable[] } {
+    const load = this.of(car);
+    if (!load) return { guns: [], goods: [] };
+    const guns = load.slots.filter((s) => s.item.category === 'weapon' && !legal(s));
+    load.slots = load.slots.filter((s) => !guns.includes(s));
+    return { guns, goods: this.unpile(car) };
   }
 
   /** Se acabó el coche: se pierde lo guardado y quien iba dentro queda en la calle. */

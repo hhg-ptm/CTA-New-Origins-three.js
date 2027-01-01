@@ -216,6 +216,8 @@ export interface Showroom {
   preview(sale: CarOnSale): void;
   deliver(sale: CarOnSale): void;
   takeBack(own: OwnCar): void;
+  /** Por qué no se puede vender todavía: guarda algo dentro. */
+  loaded?(own: OwnCar): string | null;
   image(id: string): string;
   /** Lo que falta por pagar, si se dio una señal. */
   left?(sale: CarOnSale): number;
@@ -273,9 +275,10 @@ export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
       offers: () => room.own().filter((o) => o.price > 0).map((own, i) => {
         const tuning = own.car.tuning!;
         const price = resale(own.price, tuning, own.car.health);
+        const loaded = room.loaded?.(own);
         return {
           id: `venta-${i}`, name: own.name, image: icon(isBike(own.car.kind) ? 'moto' : 'paint', tuning.paint), price, verb: 'Vender', text: 'Pagamos la mitad de lo que costó, y algo más por lo que le hayas puesto.', stats: carStats(own.car.kind, tuning),
-          ...(own.car.wrecked || own.car.fuse >= 0 ? { blocked: 'Así no lo queremos' } : {}),
+          ...(own.car.wrecked || own.car.fuse >= 0 ? { blocked: 'Así no lo queremos' } : loaded ? { blocked: loaded } : {}),
           run() {
             wallet.earn(price);
             room.takeBack(own);

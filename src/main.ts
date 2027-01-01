@@ -110,6 +110,7 @@ import {
   buyAmmoPack,
   buyShopWeapon,
   confiscateIllegalWeapons,
+  licensed,
   findMeleeTarget,
   CHEST_M,
   HEAD_R, PART_HARM,
@@ -165,6 +166,8 @@ import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
 import { CarOrders, depositOf, Trial, TRIAL_S } from './game/carOrders';
+import { gauge, gunGauge, Impound, inventoryText, TOW_S } from './game/trunk';
+import { storeOffers, takeOffers, trunkScreen, type TrunkDesk } from './ui/trunkScreen';
 import { claimFee, plateOf, registrable } from './game/papers';
 import { SirenWatch } from './game/sirenWatch';
 import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
@@ -1648,6 +1651,8 @@ function explodeCar(car: Vehicle): void {
   const mate = hull?.mate ? traffic.mateOut(hull) : null;
   if (mate) npcs.adopt(mate);
   for (const a of crew) if (!a.seat) npcs.runOver(a, 200, Math.sin(car.heading + 1.2) * 5, Math.cos(car.heading + 1.2) * 5);
+  const lost = loadText(cargo.of(car));
+  if (lost) notify(`Ha ardido ${ownCars.some((o) => o.car === car) ? 'tu' : 'el'} ${carName(car)} con lo que guardabas: ${lost}.`, 6000);
   for (const a of cargo.wreck(car)) npcs.adopt(a);
   for (const a of npcs.agents) {
     const far = Math.hypot(a.x - car.x, a.z - car.z);
@@ -2001,19 +2006,31 @@ function dropWeapon(id: string): void {
 }
 
 /** Coge un arma si hay hueco; si no, pregunta por cuál se cambia. `take` la coge de verdad y cuenta cómo ha ido; `back`, a dónde se vuelve. */
-function makeRoom(weapon: WeaponDef, take: () => string, back: (said: string) => void, leave?: () => void): void {
+function makeRoom(weapon: WeaponDef, take: () => string, back: (said: string) => void, leave?: () => void, at: Vehicle | null = null): void {
   const old = rivals(inventory, arsenal, weapon);
   if (old.length === 0) {
     back(take());
     return;
   }
   releaseInput();
+  // Ante un maletero, el hueco que deja la que se saca vale para la otra.
+  const boot = at ?? trunkFor(weapon);
   shopUi.show(swapScreen({
     wanted: weapon.name.toLowerCase(), long: weapon.twoHanded, most: CARRY[reachOf(weapon)], money: () => wallet.balance,
     old: old.map(({ weapon: w, legal, serial }) => ({ id: w.id, name: w.name, image: thumbs.get(w.id), note: `${legal ? serial : 'Sin licencia'}${w.magazine ? ` · ${arsenal.loaded(w.id)} dentro` : ''}` })),
-    places: [{ id: 'suelo', verb: 'Dejarla en el suelo', text: 'Se queda a tus pies, con sus balas y su licencia. Puedes volver a por ella.' }],
-    swap(id) {
+    places: [{ id: 'suelo', verb: 'Dejarla en el suelo', text: 'Se queda a tus pies, con sus balas y su licencia. Puedes volver a por ella.' }, ...(boot ? [{ id: 'maletero', verb: boot.model.hold ? 'A la furgoneta' : 'Al maletero', text: `Se queda en el ${carName(boot)}, con su licencia.` }] : [])],
+    swap(id, place) {
       const name = weaponById(id)!.name.toLowerCase();
+      if (place === 'maletero' && boot) {
+        const slot = release(inventory, arsenal, id);
+        const said = take();
+        if (slot && !cargo.stow(boot, slot)) ground.drop(slot, { ...player.position, floor: player.floor }, (gx, gz) => world.groundAt(gx, gz), () => true, 0);
+        syncEquippedWeapon();
+        dressTrunk(boot);
+        const told = `${said} ${name.charAt(0).toUpperCase()}${name.slice(1)}, ${boot.model.hold ? 'a la furgoneta' : 'al maletero'}.`;
+        back(told);
+        return told;
+      }
       dropWeapon(id);
       const said = `${take()} Has dejado ${name} en el suelo.`;
       back(said);
@@ -2811,7 +2828,7 @@ function freshStart(): void {
 }
 
 /** Camino de comisaría: se funde a negro, se monta el barrio y sale a la calle unas horas después. */
-let custody: { t: number; stage: 'out' | 'in'; to: Station } | null = null;
+let custody: { t: number; stage: 'out' | 'in'; to: Station; car: Vehicle | null } | null = null;
 let custodyDark = 0;
 /** Fundido al aparecer en otro barrio: se abre cuando la calle ya tiene muros y gente. */
 let arrivalDark = 0;
@@ -2826,7 +2843,8 @@ function arrestPlayer(): void {
   sound.play('cuffs', null, { gain: 0.6 });
   const to = world.zone.urban ? nearestStation(player.position) : { ...SPAWN, name: 'Comisaría', to: 'la comisaría' };
   notify(`Detenido. Te llevan a ${to.to}.`, 2600);
-  custody = { t: 0, stage: 'out', to };
+  // Si lo cogen en un coche, lo registran.
+  custody = { t: 0, stage: 'out', to, car: vehicle.occupied ? vehicle : nook?.car ?? null };
 }
 
 /** Cobra lo pendiente y lo resume. */
@@ -2878,7 +2896,8 @@ function updateCustody(dt: number): void {
   if (custodyDark < 1) return;
   const { to } = custody;
   if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && custody.t < 7) return;
-  const confiscated = confiscateIllegalWeapons(inventory, registry);
+  const found = custody.car ? cargo.search(custody.car, (slot) => licensed(slot, registry)) : { guns: [], goods: [] };
+  const confiscated = [...confiscateIllegalWeapons(inventory, registry), ...found.guns.flatMap((s) => weaponById(s.item.id) ?? [])];
   // Lo confiscado se repone en su escondite.
   for (const [id, weapon] of pickedPickups) if (confiscated.some((w) => w.id === weapon)) pickedPickups.delete(id);
   syncPickups();
@@ -2891,7 +2910,7 @@ function updateCustody(dt: number): void {
   cycle.hour = (cycle.hour + CUSTODY_H) % 24;
   cycle.update(0);
   shade.refresh();
-  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length > 0 ? ['lo robado'] : [])].join(' y ');
+  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length + found.goods.length > 0 ? ['lo robado'] : [])].join(' y ');
   notify(`${to.name}. Sales ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
   if (lines) apps.receive('Comisaría', `${lines}. Total cobrado: ${euros.toLocaleString('es-ES')} €.`);
   Object.assign(custody, { stage: 'in', t: 0 });
@@ -3266,6 +3285,10 @@ function rehearsalCar(): THREE.Object3D | null {
     doors?.swing(near, 1);
     doors?.update(1 / 60);
   }
+  // El maletero abierto, con su forro, un arma y una caja de balas.
+  car.loadTrunk(['shotgun'], 1);
+  doors?.swingBack(1);
+  doors?.update(1 / 60);
   return car.root;
 }
 async function rehearse(piece: THREE.Object3D, shadow = false): Promise<void> {
@@ -3846,6 +3869,7 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
     tabs: dealerTabs({
       sales: salesOf(dealer),
       own: () => ownCars,
+      loaded,
       full: () => (roomForMore() ?? (freeBay() ? null : 'No hay hueco para entregarlo')),
       image: (id) => thumbs.get(id),
       preview(sale) {
@@ -3882,6 +3906,8 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
   }, pick);
 }
 
+/** Con cosas dentro no se vende: se perderían. */
+const loaded = ({ car }: { car: Vehicle }): string | null => (cargo.of(car) ? `Vacía antes ${car.model.hold ? 'la caja' : 'el maletero'}` : null);
 /** Coche vendido: desaparece de la calle. */
 function takeBackCar({ car }: { car: Vehicle }): void {
   ownCars = ownCars.filter((o) => o.car !== car);
@@ -4109,6 +4135,11 @@ function interact(): void {
   }
   if (van) {
     openGate(van, () => enterNook(van));
+    return;
+  }
+  const trunk = trunkAtHand(px, pz);
+  if (trunk) {
+    openTrunk(trunk);
     return;
   }
   if (carAtHand(px, pz)) {
@@ -4593,11 +4624,13 @@ function breakIn(r: Ride, dt: number): void {
 }
 
 const GATE_FAR = [0.78, 0.95, 0.62] as const;
+/** Una tapa deja arrimarse; una puerta de lado o una trampilla barren más sitio. */
+const TRUNK_FAR = { up: [0.62, 0.78, 0.5], deck: [0.55, 0.7, 0.45], winged: [0.55, 0.7, 0.45], hood: [0.4, 0.55, 0.3], side: [1, 1.15, 0.9], drop: [0.95, 1.1, 0.85] } as const;
 /** Va hasta los portones, los abre con las dos manos y hace lo que toque. */
 function openGate(car: Vehicle, then: () => void): void {
-  const free = GATE_FAR.map((far) => car.behind(far)).find((at) => from(car.y, () => !footWorld.collide(at.x, at.z, 0.24, 0)));
+  const free = (car.trunk ? TRUNK_FAR[car.trunk.style] : GATE_FAR).map((far) => car.behind(far)).find((at) => from(car.y, () => !footWorld.collide(at.x, at.z, 0.24, 0)));
   if (!free) {
-    notify('No hay sitio para abrir los portones.', 2000);
+    notify(car.trunk ? 'No hay sitio para abrir el maletero.' : 'No hay sitio para abrir los portones.', 2000);
     return;
   }
   reload = null;
@@ -4608,7 +4641,7 @@ function openGate(car: Vehicle, then: () => void): void {
 
 /** Empuja los portones desde fuera; `wait` los deja abiertos un rato antes. */
 function closeGate(car: Vehicle, wait = 0): void {
-  if (ride || nook || vehicle.occupied || car.wrecked || downFor >= 0 || player.fallen || !car.atBack(player.position.x, player.position.z)) return;
+  if (ride || nook || vehicle.occupied || car.wrecked || downFor >= 0 || player.fallen || !(car.atBack(player.position.x, player.position.z) || car.atTrunk(player.position.x, player.position.z))) return;
   ride = { ...rideFrom(car, player.position, 'gateShut'), t: -wait };
 }
 
@@ -5024,19 +5057,23 @@ function openCargo(car: Vehicle, focus?: string): void {
   releaseInput();
   // Los portones no se cierran con las manos dentro.
   cargoOpen = car;
-  const amount = (qty: number): string => (qty > 1 ? `× ${qty}` : '');
   const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
-  const name = (slot: { item: { name: string } }): string => slot.item.name.replace(' (sin registrar)', '');
   const leave = (): void => {
     cargoOpen = null;
     closeGate(car);
   };
+  const desk = trunkDesk(car, leave);
+  const gauged = (): string => gunGauge(car.kind, cargo.of(car)?.slots ?? []);
+  if (car.trunk) {
+    shopUi.show(trunkScreen(carName(car), desk, gauged, () => wallet.balance, leave), focus);
+    return;
+  }
   shopUi.show({
-    name: `${CAR_MODELS[car.kind].name.charAt(0).toUpperCase()}${CAR_MODELS[car.kind].name.slice(1)}`, line: 'La parte de atrás.', money: () => wallet.balance,
+    name: carName(car), line: 'La parte de atrás.', money: () => wallet.balance,
     onClose: leave,
     tabs: [
       {
-        title: 'Dentro', empty: 'No hay nada. Cambia de sección para guardar algo.',
+        title: 'Dentro', empty: 'No hay nada. Cambia de sección para guardar algo.', brief: gauged,
         offers() {
           const load = cargo.of(car);
           if (!load) return [];
@@ -5048,22 +5085,7 @@ function openCargo(car: Vehicle, focus?: string): void {
                 return 'Ha salido corriendo.';
               },
             })),
-            ...load.slots.map((slot, i): Offer => ({
-              id: `dentro-${slot.item.id}-${i}`, name: name(slot), image: thumbs.get(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Coger', text: weaponById(slot.item.id)?.weaponType ? 'Bien envuelta en una manta.' : 'Cajas apiladas contra el mamparo.',
-              ...(slot.item.stackable ? (inventory.room(slot.item) > 0 ? {} : { blocked: 'No te cabe más' }) : inventory.count(slot.item.id) > 0 ? { blocked: 'Ya llevas una' } : {}),
-              run() {
-                const weapon = weaponById(slot.item.id);
-                const take = (): string => {
-                  const before = slot.qty;
-                  if (!cargo.take(car, inventory, cargo.of(car)?.slots.indexOf(slot) ?? -1)) return 'No te cabe.';
-                  if (weapon) arsenal.unpack(inventory, weapon.id);
-                  return slot.qty > 0 && slot.item.stackable ? `Coges ${before - slot.qty}; el resto no te cabe.` : 'Lo llevas encima.';
-                };
-                if (!weapon || rivals(inventory, arsenal, weapon).length === 0) return take();
-                makeRoom(weapon, take, () => openCargo(car, `dentro-${slot.item.id}-${i}`), leave);
-                return '';
-              },
-            })),
+            ...takeOffers(desk),
             ...(load.goods.length > 0 ? [{ id: 'botin', name: `${load.goods.length} objetos`, image: thumbs.get('loot'), price: 0, tag: '', verb: 'Coger', text: `${load.goods.map((g) => g.name).join(', ')}.`, run() { for (const g of cargo.unpile(car)) swag.add(g); return 'Los llevas encima.'; } }] : []),
             ...(load.cash > 0 ? [{ id: 'fajos', name: 'Dinero', image: thumbs.get('cash'), price: 0, tag: euros(load.cash), verb: 'Coger', text: 'Fajos debajo del poyete.', run() { wallet.earn(cargo.cashOut(car)); return 'De vuelta al bolsillo.'; } }] : []),
           ];
@@ -5072,16 +5094,7 @@ function openCargo(car: Vehicle, focus?: string): void {
       {
         title: 'Guardar', empty: 'No llevas nada que guardar.',
         offers: () => [
-          ...inventory.items().map((slot): Offer => ({
-            id: `guarda-${slot.item.id}`, name: name(slot), image: thumbs.get(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Guardar', text: 'Aquí no te lo quitan si te detienen.',
-            run() {
-              arsenal.pack(inventory, slot.item.id);
-              if (!cargo.put(car, inventory, slot.item.id)) return 'No se puede.';
-              arsenal.prune(inventory);
-              syncEquippedWeapon();
-              return 'Guardado.';
-            },
-          })),
+          ...storeOffers(desk),
           ...(swag.items.length > 0 ? [{ id: 'guarda-botin', name: `${swag.items.length} objetos`, image: thumbs.get('loot'), price: 0, tag: '', verb: 'Guardar', text: `${swag.items.map((g) => g.name).join(', ')}.`, run() { cargo.pile(car, swag.empty()); return 'Guardado.'; } }] : []),
           ...[100, 1000, 10000].filter((n) => wallet.canAfford(n)).map((n): Offer => ({
             id: `guarda-${n}`, name: euros(n), image: thumbs.get('cash'), price: 0, tag: '', verb: 'Guardar', text: 'Efectivo, debajo del poyete.',
@@ -5097,6 +5110,94 @@ function openCargo(car: Vehicle, focus?: string): void {
   }, focus);
 }
 let cargoOpen: Vehicle | null = null;
+const carName = (car: Vehicle): string => `${CAR_MODELS[car.kind].name.charAt(0).toUpperCase()}${CAR_MODELS[car.kind].name.slice(1)}`;
+
+/** Lo que se ve al abrir el maletero. */
+function dressTrunk(car: Vehicle): void {
+  const slots = cargo.of(car)?.slots ?? [];
+  car.loadTrunk(slots.filter((s) => s.item.category === 'weapon').map((s) => s.item.id), slots.filter((s) => s.item.category === 'ammo').length);
+}
+
+/** Pasar armas y munición entre lo que se lleva encima y un coche. */
+function trunkDesk(car: Vehicle, leave: () => void): TrunkDesk {
+  const full = (): string => `${gauge(car.kind, cargo.of(car)?.slots ?? [])}.`;
+  return {
+    stored: () => cargo.of(car)?.slots ?? [], carried: () => inventory.items(),
+    space: (item) => cargo.room(car, item), pocket: (item) => inventory.room(item), has: (id) => inventory.count(id) > 0, image: (id) => thumbs.get(id),
+    lies: (item) => `${item.category === 'weapon' ? 'Bien envuelta en una manta.' : car.trunk ? 'En su caja, al fondo.' : 'Cajas apiladas contra el mamparo.'} ${full()}`,
+    note: () => `Se queda en este vehículo. ${full()}`,
+    store(id, most) {
+      const before = inventory.count(id);
+      arsenal.pack(inventory, id);
+      if (!cargo.put(car, inventory, id, most)) return 'No cabe.';
+      arsenal.prune(inventory);
+      syncEquippedWeapon();
+      dressTrunk(car);
+      const left = inventory.count(id);
+      return left > 0 && most === Infinity ? `Guardas ${before - left}; el resto no cabe.` : 'Guardado.';
+    },
+    take(slot, most, focus) {
+      const weapon = weaponById(slot.item.id);
+      const take = (): string => {
+        const before = slot.qty;
+        if (!cargo.take(car, inventory, cargo.of(car)?.slots.indexOf(slot) ?? -1, most)) return 'No te cabe.';
+        if (weapon) arsenal.unpack(inventory, weapon.id);
+        dressTrunk(car);
+        return slot.qty > 0 && slot.item.stackable && most === Infinity ? `Coges ${before - slot.qty}; el resto no te cabe.` : 'Lo llevas encima.';
+      };
+      if (!weapon || rivals(inventory, arsenal, weapon).length === 0) return take();
+      makeRoom(weapon, take, () => openCargo(car, focus), leave, car);
+      return '';
+    },
+  };
+}
+
+/** Un coche del que se tienen las llaves: propio, o ya robado. Ni el del encargo ni el que se está probando. */
+const holdsKeys = (car: Vehicle): boolean => (ownCars.some((o) => o.car === car) || careOf(car).stolen) && car !== job?.car && car !== trial?.car;
+const openable = (car: Vehicle): boolean => car.trunk !== null && !car.occupied && !car.boarding && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.3 && !traffic.driverOf(car) && holdsKeys(car);
+
+/** Maletero que se tiene delante. */
+function trunkAtHand(px: number, pz: number): Vehicle | null {
+  if (player.floor !== 0 || vehicle.occupied) return null;
+  return fleet.find((car) => car.atTrunk(px, pz) && Math.abs(car.y - player.position.y) < STOREY_M && openable(car)) ?? null;
+}
+
+function openTrunk(car: Vehicle): void {
+  dressTrunk(car);
+  openGate(car, () => openCargo(car));
+}
+
+/** A esa distancia se baja un momento a dejar el arma que sobra. */
+const TRUNK_M = 30;
+/** El más cercano de los suyos donde cabe un arma más. */
+function trunkFor(weapon: WeaponDef): Vehicle | null {
+  const far = (car: Vehicle): number => Math.hypot(car.x - player.position.x, car.z - player.position.z);
+  return fleet.filter((car) => far(car) < TRUNK_M && openable(car) && cargo.room(car, weapon) > 0).sort((a, b) => far(a) - far(b))[0] ?? null;
+}
+
+const impound = new Impound<Vehicle>();
+let impoundIn = 0;
+/** Coches ajenos con cosas dentro: no se reciclan, pero la grúa se lleva el más viejo si son demasiados. */
+function updateImpound(dt: number): void {
+  impoundIn -= dt;
+  if (impoundIn > 0) return;
+  impoundIn = 1;
+  const held = cargo.holding().filter((car) => !ownCars.some((o) => o.car === car));
+  // A un patrulla abandonado tampoco lo recoge nadie mientras guarde algo.
+  for (const car of held) {
+    const t = traffic.of(car);
+    if (t && !t.driver) t.left = 0;
+  }
+  const { warn, tow } = impound.update(1, held, (car) => !car.occupied && !car.boarding && cargoOpen !== car && nook?.car !== car && unseen(car.x, car.z));
+  if (warn) apps.receive('Grúa municipal', `${carName(warn)}, abandonado en ${streetOf(warn)}. Lo retiramos en ${TOW_S / 60} minutos con lo que tenga dentro.`);
+  if (!tow) return;
+  const load = cargo.of(tow);
+  apps.receive('Grúa municipal', `Retirado de ${streetOf(tow)}: ${CAR_MODELS[tow.kind].name}. Lo que llevaba se ha destruido: ${loadText(load)}.`);
+  cargo.wreck(tow);
+  const t = traffic.of(tow);
+  if (t) traffic.retire(t);
+}
+const loadText = (load: ReturnType<typeof cargo.of>): string => (load ? inventoryText(load.slots, [...(load.goods.length > 0 ? ['lo robado'] : []), ...(load.cash > 0 ? [`${load.cash.toLocaleString('es-ES')} €`] : [])]) : '');
 /** Furgonetas que se ven sin techo desde arriba. */
 let bared: Vehicle | null = null;
 const crates = new Map<Vehicle, THREE.Group>();
@@ -5111,7 +5212,8 @@ function stackCrates(car: Vehicle, count: number): void {
   const pile = new THREE.Group();
   for (let i = 0; i < count; i += 1) {
     const box = new THREE.Mesh(CRATE, i % 2 === 0 ? CARDBOARD : CARDBOARD_DARK);
-    box.position.set(((i % 3) - 1) * 0.3, car.model.hold!.floor + 0.12 + Math.floor(i / 3) * 0.25, -0.93 - (i % 2) * 0.03);
+    const [floor, z] = car.model.hold ? [car.model.hold.floor, -0.93] : [car.trunk!.floor, car.trunk!.front - 0.2];
+    box.position.set(((i % 3) - 1) * 0.3, floor + 0.12 + Math.floor(i / 3) * 0.25, z - (i % 2) * 0.03);
     box.rotation.y = (i * 0.7) % 0.3;
     box.receiveShadow = true;
     // Ni se abollan ni cuentan como piezas del coche.
@@ -5143,8 +5245,9 @@ function updateCargo(dt: number): void {
     raise(car);
     notify(`${names.join(' y ')} ${names.length > 1 ? 'se han escapado' : 'se ha escapado'} de la furgoneta. La policía ya lo sabe.`, 4800);
   }
-  for (const car of new Set([...crates.keys(), ...fleet.filter((c) => c.model.hold)])) stackCrates(car, cargo.crates(car));
-  const bare = is3d() ? null : nook?.car ?? cargoOpen;
+  updateImpound(dt);
+  for (const car of new Set([...crates.keys(), ...fleet.filter((c) => c.model.hold || c.trunk?.style === 'drop')])) stackCrates(car, cargo.crates(car));
+  const bare = is3d() ? null : nook?.car ?? (cargoOpen?.trunk ? null : cargoOpen);
   if (bare !== bared) {
     bared?.showHold(false);
     bare?.showHold(true);
@@ -5344,7 +5447,7 @@ const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
   return { title, empty: '', offers: () => offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
 };
 const usedCars = dealerTabs({
-  own: () => ownCars.filter(({ car }) => !car.occupied && !car.boarding && !towing.has(car)), full: () => null, image: () => '', preview() {}, deliver() {}, takeBack: takeBackCar,
+  own: () => ownCars.filter(({ car }) => !car.occupied && !car.boarding && !towing.has(car)), loaded, full: () => null, image: () => '', preview() {}, deliver() {}, takeBack: takeBackCar,
 }, wallet).at(-1)!;
 
 let hoaxes = 0;
@@ -6302,6 +6405,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
+  else if (trunkAtHand(px, pz)) list.push(key('use', 'Abrir el maletero'));
   else if (car) {
     const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isStranger(car) || official(car.kind)));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
@@ -6445,6 +6549,9 @@ interface CtaApi {
   sound(): { state: string; peak: number; rms: number; sirens: number; played: Record<string, number> };
   /** Dinero en el bolsillo. */
   money(value: number): void;
+  /** Vehículos con cosas guardadas, y abrir o cerrar de golpe todos los maleteros para mirarlos. */
+  trunks(): { kind: string; x: number; z: number; holds: string[] }[];
+  boot(open: boolean): void;
   /** Prepara el coche propio de ese modelo sin pasar por el taller. */
   tune(kind: CarKind, tuning: Partial<Tuning>): void;
   /** Monta al momento el grupo número `index`. */
@@ -6644,14 +6751,26 @@ const api: CtaApi = {
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {
-    const sale = CARS_ON_SALE.find((s) => s.id === id);
-    if (sale) deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
+    // También cualquier modelo que no se venda, para mirarlo.
+    const kind = CAR_KINDS.find((k) => k === id);
+    const sale = CARS_ON_SALE.find((s) => s.id === id) ?? (kind ? { ...CARS_ON_SALE[0]!, id, kind } : undefined);
+    if (!sale) return;
+    deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
+    if (!carModels.has(sale.kind)) void loadCar(fileOf(sale.kind));
   },
   sound() {
     return { ...sound.level(), sirens: sound.sirensOn, played: Object.fromEntries(sound.played) };
   },
   money(value: number): void {
     wallet.balance = value;
+  },
+  trunks: () => cargo.holding().map((car) => ({ kind: car.kind, x: car.x, z: car.z, holds: cargo.of(car)!.slots.map((s) => `${s.item.id}:${s.qty}`) })),
+  boot(open) {
+    for (const car of fleet) if (car.trunk) {
+      car.loadTrunk(['shotgun', 'smg', 'pistol'], 2);
+      if (open) car.openBack(60);
+      else car.shutBack();
+    }
   },
   party(index: number): void {
     const party = crowd.parties[index];

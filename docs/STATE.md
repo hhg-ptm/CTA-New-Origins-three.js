@@ -508,6 +508,15 @@ ortográfica) ya no existe.
 - Una escopeta o un subfusil colgados se ven desde la calle (`src/game/openCarry.ts`). Los vecinos los miran, lo comentan y se apartan, sin huir
   ni llamar. Un agente avisa; si a los 15 s aún lo ve, una estrella y 150 €. Sin licencia es delito directo, aunque hoy en Cáceres no hay
   ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. El bate y las fundas no llaman la atención.
+- Maletero (`src/game/trunk.ts`, `src/ui/trunkScreen.ts`): con `F`, parado detrás de un coche propio o ya robado. Armas, balas de 9 mm y
+  cartuchos: 2/144/48 en deportivos y urbanos, 4/288/96 en berlinas, 6/432/144 en familiares, todoterrenos y camionetas, y 12/864/288 en la
+  caja de las furgonetas, que sigue en `J`. Ni las motos ni el autobús tienen.
+- El portón se recorta de la chapa de cada modelo en el sombreador, con medidas de `src/game/trunkShape.ts` (38 modelos), y se mueve
+  una copia (`src/render/trunkLid.ts`). Un modelo nuevo necesita su fila ahí: hay una prueba que lo exige.
+- Lo guardado se queda en ese coche. Si arde, se pierde, con aviso. Si detienen al jugador dentro, se llevan las armas sin licencia y lo
+  robado. No se puede vender sin vaciarlo. Un coche ajeno con cosas dentro no desaparece; con más de seis, la grúa avisa por el móvil del que
+  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. No se guarda
+  entre sesiones.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y

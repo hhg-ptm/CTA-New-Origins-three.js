@@ -35,7 +35,7 @@
 | Entrada | Hoy | Falta |
 |---|---|---|
 | `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir (`W` a fondo llega a la punta de cada coche) | — |
-| `F` | Coche, tiendas, taller, concesionario, recoger armas; en los portones de una furgoneta, subir detrás o meter a quien se lleva | Abrir puertas |
+| `F` | Coche (en la puerta, subir; detrás de uno propio o ya robado, el maletero), tiendas, taller, concesionario, recoger armas; en los portones de una furgoneta, subir detrás o meter a quien se lleva | Abrir puertas |
 | `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
 | `J` | Llevarse a quien se ha rendido y soltarlo; en los portones de una furgoneta, abrir la carga | — |
 | `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla o en la ambulancia) | — |
