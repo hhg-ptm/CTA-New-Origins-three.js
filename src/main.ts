@@ -13,7 +13,14 @@ import { loading } from './ui/loading';
 import { closeTo, nearby } from './core/around';
 import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
-import { FLOOR_M, PLAYER, START_MONEY } from './config';
+import { FIRST_MONEY, FLOOR_M, PLAYER, START_MONEY } from './config';
+import { comeBack, entered, likelySpot } from './save/entry';
+import type { SavedCar, SaveGame } from './save/format';
+import type { Marks } from './save/moments';
+import { resume } from './save/resume';
+import { Saving } from './save/saving';
+import { capture, kindOf, tuningOf, type Now, type Parts } from './save/snapshot';
+import { SavedNote } from './ui/savedNote';
 import { IsoCamera } from './render/camera';
 import { drawOrder } from './render/drawOrder';
 import { DayNight } from './render/daynight';
@@ -94,7 +101,7 @@ import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
 import { minutesTo } from './game/stopTalk';
 import { StopScreen } from './render/stopScreen';
-import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP, type Ending } from './game/story';
+import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP } from './game/story';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
 import { SignalLamps, signalsOf } from './world/signalPosts';
@@ -152,7 +159,6 @@ import { CAR_KINDS, CAR_MODELS, CIVIL_KINDS, STREET_KINDS, type CarKind, isNatio
 import { lifeOf, portrait } from './game/life';
 import { Dogs } from './game/dogs';
 import { CornerView } from './game/cornerView';
-import type { SavedCorners } from './game/cornerMemory';
 import { TalkCard } from './ui/talkCard';
 import { BREEDS, breedOf, DogFigure } from './render/dogFigure';
 import { GatherView } from './game/gatherView';
@@ -376,6 +382,8 @@ cycle.update(0);
 const inTestZone = new URLSearchParams(location.search).get('zona') === 'pruebas';
 const world = new World(new Materials(pixels), inTestZone ? PROTOTIPO : CACERES);
 const SPAWN = world.zone.spawn;
+/** Barrio que se monta mientras se elige partida: el de la última, que es la que casi siempre se sigue. */
+const FIRST = (inTestZone ? null : likelySpot()) ?? SPAWN;
 const cityMap = new CityMap(world.zone);
 const minimap = new Minimap(cityMap);
 const hud = new Hud(minimap.root);
@@ -574,7 +582,7 @@ const leafy = new Set(world.zone.trees.map((t) => cellOf(t.x, t.z)));
 const leaves = new DriftingLeaves((x, z) => world.groundAt(x, z), (x, z) => leafy.has(cellOf(x, z)));
 scene.add(leaves.mesh);
 const player = new Player();
-player.reset(SPAWN.x, SPAWN.z, world.groundAt(SPAWN.x, SPAWN.z));
+player.reset(FIRST.x, FIRST.z, world.groundAt(FIRST.x, FIRST.z));
 scene.add(player.root);
 loadModel('person').then((figure) => {
   npcView.attachModel(figure);
@@ -1016,6 +1024,7 @@ function loadCar(file: string): Promise<void> {
     }
     // También los comprados y el del encargo, si se entregaron antes de llegar su modelo.
     for (const car of new Set([homeCar, ...displays, ...ownCars.map((o) => o.car), ...(job ? [job.car] : [])])) if (!car.dressed && fileOf(car.kind) === file) car.attachModel(model, car.tuning?.paint ?? CAR_PAINT);
+    for (const { car, at } of strangers) if (!car.dressed && fileOf(car.kind) === file) dressAbroad(car, at.paint);
     traffic.cars.forEach(({ car, unit, medic }, i) => {
       if (car.kind === 'bus' || fileOf(car.kind) !== file) return;
       if (medic) car.attachModel(model, 0xf0f1ef, ambulanceLivery());
@@ -1025,10 +1034,18 @@ function loadCar(file: string): Promise<void> {
     shade.refresh();
   }).catch((error: unknown) => console.error(`No se pudo cargar el coche ${file}:`, error));
 }
+/** Uno ajeno de una partida guardada: los de servicio, con su librea. */
+function dressAbroad(car: Vehicle, paint: number): void {
+  const model = carModels.get(car.kind);
+  if (!model) return;
+  if (car.kind === 'ambulancia') car.attachModel(model, 0xf0f1ef, ambulanceLivery());
+  else if (isPolice(car.kind)) car.attachModel(model, isNational(car.kind) ? NATIONAL_BLUE : 0xe9e9e4, isNational(car.kind) ? nationalLivery(1, car.kind) : policeLivery(1));
+  else car.attachModel(model, paint);
+}
 /** Los coches que se ven nada más empezar se esperan; los demás llegan con el juego ya en marcha. */
 const firstCars = new Set([
-  ...[homeCar, ...displays, ...traffic.cars.map((t) => t.car)].filter((car) => Math.hypot(car.x - SPAWN.x, car.z - SPAWN.z) < 130 && car.kind !== 'bus').map((car) => fileOf(car.kind)),
-  ...[...parked.kinds(SPAWN.x, SPAWN.z)].map(fileOf), fileOf(homeCar.kind),
+  ...[homeCar, ...displays, ...traffic.cars.map((t) => t.car)].filter((car) => Math.hypot(car.x - FIRST.x, car.z - FIRST.z) < 130 && car.kind !== 'bus').map((car) => fileOf(car.kind)),
+  ...[...parked.kinds(FIRST.x, FIRST.z)].map(fileOf), fileOf(homeCar.kind),
 ]);
 for (const file of firstCars) void loadCar(file);
 homeCar.settle(world);
@@ -1093,7 +1110,7 @@ const FREE_PUNCH = { damage: 18, range: 1.8, cooldownMs: 520 } as const;
 const inventory = new Inventory(roomFor);
 /** En qué hueco va cada arma. */
 const slots = new Slots();
-const wallet = new Wallet(START_MONEY);
+const wallet = new Wallet(inTestZone ? START_MONEY : FIRST_MONEY);
 const market = new Market();
 const crime = new CrimeTracker();
 const hunt = new Manhunt();
@@ -2225,22 +2242,10 @@ const crowd: Crowd = new Crowd(npcs, paths, {
 });
 crowd.town = { bounds: world.zone.bounds, ...(world.zone.settled ? { reach: world.zone.settled } : {}) };
 
-/** Rincones que ya ha encontrado el jugador, de una partida a otra. */
-function foundCorners(): string[] {
-  return (store.getItem('cta-rincones') ?? '').split(',').filter(Boolean);
-}
 /** Estudio del barrio en el que está el jugador; se repite al cambiar de barrio. */
-const surveyed = { ...world.zone.spawn };
+const surveyed = { x: FIRST.x, z: FIRST.z };
 crowd.setPlaces(findPlaces(world.zone, world, paths, surveyed));
 crowd.setGatherings(world.zone.gatherings, world.zone.views, world.zone.works);
-/** Lo que la gente de los rincones recuerda del jugador. */
-function cornerMemories(): SavedCorners | null {
-  try {
-    return JSON.parse(store.getItem('cta-rincones-memoria') ?? 'null') as SavedCorners | null;
-  } catch {
-    return null;
-  }
-}
 /** La misión. En la zona inventada no hay. */
 const story = new Story({
   text: (from, text) => apps.receive(from, text),
@@ -2269,15 +2274,8 @@ const story = new Story({
   banner: (title, text, good) => hud.banner(title, text, good),
   note: (text) => notify(text, 4600),
   cast: (ids) => { crowd.corners.cued = new Set(ids); },
-  save(ending) {
-    store.setItem('cta-historia', ending);
-    swag.cut = story.cut;
-  },
-}, storedEnding());
-function storedEnding(): Ending | null {
-  const saved = store.getItem('cta-historia');
-  return saved === 'casimiro' || saved === 'rosario' ? saved : null;
-}
+  save() { swag.cut = story.cut; },
+});
 function parkJob(): void {
   clearJob();
   const bay = CAR_BAYS.find((b) => !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4)) ?? CAR_BAYS[0]!;
@@ -2315,7 +2313,7 @@ function updateStory(dt: number): void {
     car: car && { x: car.x, z: car.z, speed: car.speed, health: car.health, wrecked: car.wrecked },
   });
 }
-crowd.setCorners([...(world.zone.corners ?? []), ...(inTestZone ? [] : story.people)], foundCorners(), cornerMemories(), Math.floor(Math.random() * 1e9));
+crowd.setCorners([...(world.zone.corners ?? []), ...(inTestZone ? [] : story.people)], [], null, Math.floor(Math.random() * 1e9));
 const cornerView = new CornerView((id, hand, out) => npcView.palmPoint(id, hand, out), (x, z) => world.groundAt(x, z));
 scene.add(cornerView.root);
 crowd.garage = traffic;
@@ -2410,9 +2408,8 @@ crowd.corners.desk = {
     world.dressPart(def.id, part, on);
     shade.refresh();
   },
-  save: () => store.setItem('cta-rincones-memoria', JSON.stringify(crowd.corners.save())),
+  save() {},
   found(def, count, total) {
-    store.setItem('cta-rincones', crowd.corners.sites.filter((s) => s.known).map((s) => s.def.id).join(','));
     notify(`${def.name} (${count} de ${total}). ${def.hint}`, 6500);
   },
 };
@@ -2491,13 +2488,14 @@ function updateOverheard(dt: number): void {
 /** Cómo iba el jugador la última vez que alguien lo vio hacer algo. */
 let deed: Guise | null = null;
 
+const tagOf = (car: Vehicle, own = ownCars.find((o) => o.car === car)): string => `${car.root.id}-${car.kind}-${car.tuning?.paint ?? ''}${own?.plate ?? ''}`;
 function guise(): Guise {
   const { outfit } = closet;
   const driving = vehicle.occupied ? vehicle : null;
   return {
     clothes: outfitKey(outfit), clothesText: describeOutfit(outfit),
     // Con otra matrícula ya no es el que buscan.
-    ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}${ownCars.find((o) => o.car === driving)?.plate ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
+    ride: driving ? tagOf(driving) : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
   };
 }
 
@@ -2756,7 +2754,7 @@ function playerMood(): Mood | undefined {
   return crime.wantedLevel >= 2 ? 'worried' : undefined;
 }
 
-const creative = new Creative(store);
+const creative = new Creative();
 
 function hurtPlayer(damage: number, dx: number, dz: number): void {
   if (downFor >= 0 || (creative.on && creative.tough)) return;
@@ -2950,7 +2948,7 @@ function ticketPlayer(): void {
   force.standDown();
   sound.play('ping', null, { gain: 0.4 });
   notify(`Multa de ${euros.toLocaleString('es-ES')} €. Puedes irte.`, 3600);
-  if (lines) apps.receive('Policía Local', `Denuncia: ${lines}.`);
+  if (lines) apps.receive('Ronda Local', `Denuncia: ${lines}.`);
 }
 
 let policeEye = 0;
@@ -3160,24 +3158,32 @@ const menu = new PauseMenu(bindings, {
     } },
     { label: 'Contador de rendimiento', note: 'Fotogramas, llamadas de dibujo y triángulos.', value: () => !debugPanel.hidden, flip: () => { debugPanel.hidden = !debugPanel.hidden; } },
   ],
-  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: Dirección General del Catastro. Relieve y alturas: MDT05 y MDSn © Instituto Geográfico Nacional (CC BY 4.0). Fachadas, comercios y personajes son inventados.',
+  credits: 'Calles y jardines: © colaboradores de OpenStreetMap (ODbL). Edificios: elaborado a partir de datos de la Dirección General del Catastro (diciembre de 2026). Relieve y alturas: obra derivada de MDT05 y MDSn, CC BY 4.0 scne.es, Instituto Geográfico Nacional. Fachadas, comercios y personajes son inventados.',
   buttons: [
     { label: 'Volver al inicio', note: 'Si te has quedado enganchado.', run() { if (!vehicle.occupied) resetPlayer(); menu.close(); } },
     { label: inTestZone ? 'Ir a Cáceres' : 'Ir a la zona de pruebas', note: inTestZone ? 'La Plaza Mayor, San Juan y Cánovas.' : 'Tiene taller y concesionario. Se empieza de cero.', run() { location.search = inTestZone ? '' : '?zona=pruebas'; } },
+    ...(inTestZone ? [] : [{ label: 'Salir a la pantalla de inicio', note: 'Para cambiar de cuenta o empezar otra partida.', run() { location.reload(); } }]),
     { label: 'Cambiar de cámara', note: 'Desde arriba, en tercera persona o desde los ojos. También con su tecla.', run() { menu.close(); switchView(); } },
     { label: 'Adelantar tres horas', note: 'Para ver la zona a otra hora del día.', run: skipHours },
   ],
   creative: {
     on: () => creative.on,
     enter(word) {
+      // Se guarda justo antes: al salir del modo creativo se vuelve aquí.
+      saving.flush();
       if (!creative.enter(word)) return false;
+      saving.stop();
       armUp();
-      notify('Modo creativo activado.', 2600);
+      notify(saving.account ? 'Modo creativo activado. Tu partida queda guardada como estaba: nada de lo que hagas ahora cuenta.' : 'Modo creativo activado.', saving.account ? 5200 : 2600);
       return true;
     },
     leave() {
       land();
       creative.leave();
+      if (saving.account) {
+        comeBack();
+        return;
+      }
       notify('Modo creativo desactivado.', 2600);
     },
     toggles: [
@@ -5396,6 +5402,7 @@ function boardCar(car: Vehicle): void {
 
 const errands = new Errands();
 const ledger = new Ledger();
+const inbox = new Inbox();
 wallet.onMove = (amount) => ledger.note(wallet.concept || shopUi.name || (amount > 0 ? 'Ingreso en efectivo' : 'Pago'), amount, cycle.label, performance.now() / 1000);
 /** Paga algo dejando dicho qué es. */
 function pay(amount: number, concept: string): boolean {
@@ -5430,24 +5437,36 @@ function dropBay(): Bay | null {
 }
 
 /** Coches y motos que se han pedido y aún no han llegado. */
-let onTheWay = 0;
-const roomForMore = (): string | null => (ownCars.length + onTheWay >= GARAGE_MAX ? 'No te caben más vehículos' : null);
+const onTheWay: CarOnSale[] = [];
+const roomForMore = (): string | null => (ownCars.length + onTheWay.length >= GARAGE_MAX ? 'No te caben más vehículos' : null);
 
 function orderCar(sale: CarOnSale): void {
   orders.settle(sale);
-  onTheWay += 1;
+  onTheWay.push(sale);
   const arrive = (): void => {
     const bay = dropBay();
     if (!bay) {
       errands.after(5, arrive);
       return;
     }
-    onTheWay -= 1;
+    onTheWay.splice(onTheWay.indexOf(sale), 1);
     deliver(sale, bay);
     mapScreen.aim(bay, sale.name);
     apps.receive('Al Volante', `${sale.name}: aparcado en ${streetOf(bay)}. Llaves puestas y depósito lleno. Te lo hemos marcado en el mapa.`);
   };
   errands.after(12, arrive);
+}
+
+/** El médico está avisado y pagado. */
+let doctorComing = false;
+function callDoctor(): void {
+  doctorComing = true;
+  errands.after(8, () => {
+    doctorComing = false;
+    if (downFor >= 0) return;
+    health = MAX_HEALTH;
+    apps.receive('Emergencias', 'Ya está usted atendido. Reposo y nada de carreras.');
+  });
 }
 
 /** El mecánico acerca uno de los vehículos propios. */
@@ -5460,6 +5479,12 @@ function bringOwn(index: number): string {
   if (towing.has(car)) return 'Ya está de camino.';
   const broken = car.wrecked || car.fuse >= 0;
   if (!pay(TOW_FEE + (broken ? FIX_FEE : 0), `Mecánico · ${name}`)) return 'No te llega.';
+  tow(own);
+  return 'Fermín va para allá.';
+}
+function tow(own: OwnCar): void {
+  const { car, name } = own;
+  const broken = car.wrecked || car.fuse >= 0;
   towing.add(car);
   const arrive = (): void => {
     const bay = dropBay();
@@ -5479,7 +5504,6 @@ function bringOwn(index: number): string {
     apps.receive('Fermín, el mecánico', `Tienes ${name} en ${streetOf(bay)}. ${broken ? 'Ha costado, pero anda.' : 'No le he tocado la radio.'}`);
   };
   errands.after(9, arrive);
-  return 'Fermín va para allá.';
 }
 
 /** Carrera de taxi: espera, funde a negro, monta el barrio de destino y aparece allí. */
@@ -5613,11 +5637,7 @@ const apps = new PhoneApps({
   doctor() {
     if (health >= MAX_HEALTH) return '«Por lo que me cuenta está usted como una rosa. Deje la línea libre.»';
     if (!pay(DOCTOR_FEE, 'Médico')) return '«Vaya al hospital, que ahí no cobran por adelantado.»';
-    errands.after(8, () => {
-      if (downFor >= 0) return;
-      health = MAX_HEALTH;
-      apps.receive('Emergencias', 'Ya está usted atendido. Reposo y nada de carreras.');
-    });
+    callDoctor();
     return `«Mandamos a alguien. Aguante donde está.» Son ${DOCTOR_FEE} €.`;
   },
   surrender: arrestPlayer,
@@ -5637,7 +5657,7 @@ const apps = new PhoneApps({
   sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),
   after: (seconds, run) => errands.after(seconds, run),
   peek: (from, text) => notify(`Mensaje de ${from}: ${text}`, 5200),
-  inbox: new Inbox(), ledger,
+  inbox, ledger,
 }, store);
 const phone = new Phone(apps.home, {
   opened() {
@@ -5650,7 +5670,7 @@ const phone = new Phone(apps.home, {
 });
 apps.phone = phone;
 ui.insertBefore(phone.root, wheel.root);
-errands.after(7, () => apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, coches, mapa, banco e internet. Lo demás se compra en su tienda.`));
+errands.after(7, () => inbox.of('Encina Móvil') ?? apps.receive('Encina Móvil', `Bienvenido a tu línea. Saca el móvil con la tecla ${bindings.name('phone')}: llamadas, coches, mapa, banco e internet. Lo demás se compra en su tienda.`));
 
 let numbersIn = 0;
 function updatePhone(dt: number, able: boolean): void {
@@ -5964,6 +5984,106 @@ const cameraTarget = new THREE.Vector3();
 
 // ------------------------------------------------------------------- bucle
 
+// --------------------------------------------------------- partida guardada
+
+const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played };
+/** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
+const keptAbroad = (): Vehicle[] => fleet
+  .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
+  .sort((a, b) => Number(b === vehicle) - Number(a === vehicle));
+function savedNow(): Now | null {
+  // A medio viaje no hay un sitio que guardar: se espera a llegar.
+  if (inTestZone || creative.on || away || journey || arrivalFor >= 0 || (cab && cab.stage !== 'wait')) return null;
+  const arrested = custody?.stage === 'out' ? custody : null;
+  return {
+    place: { x: player.position.x, z: player.position.z, state: arrested ? 'custody' : downFor >= 0 ? 'down' : 'up' },
+    health, driven: arrested ? arrested.car : vehicle.occupied ? vehicle : null, own: ownCars, others: keptAbroad(), tagOf: (car) => tagOf(car),
+    coming: onTheWay.map((sale) => sale.id), towing: [...towing], doctor: doctorComing, plates: claimed,
+    owed: trial && trial.car.health < 97 ? repairPrice(trial.car.health, trial.car.flat.filter(Boolean).length) : 0,
+  };
+}
+const armsCarried = (): number => inventory.items().reduce((n, s) => n + (s.item.category === 'weapon' ? s.qty : 0), 0);
+const savedNote = new SavedNote();
+ui.append(savedNote.root);
+const saving = new Saving({
+  capture() {
+    const now = savedNow();
+    return now && capture(parts, now, Date.now());
+  },
+  marks: (): Marks => ({
+    money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
+    corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null,
+  }),
+  tell: {
+    saved: () => savedNote.show(),
+    warn: (text) => notify(text, 7000),
+    lost: () => hud.banner('Partida abierta en otro sitio', 'Aquí ya no se guarda. Recarga la página para seguir desde lo último.', false),
+  },
+});
+
+/** Un coche guardado que no es el primero. */
+function rebuild(saved: SavedCar): Vehicle {
+  const car = createVehicle(saved, kindOf(saved));
+  car.tuning = tuningOf(saved);
+  if (!saved.own) dressAbroad(car, saved.paint);
+  else if (carModels.has(car.kind)) car.attachModel(carModels.get(car.kind)!, car.tuning!.paint);
+  scene.add(car.root);
+  return car;
+}
+/** Como los de prueba, fuera de los números de las plazas. */
+const ABROAD_INDEX = -91_000;
+
+/** Sigue una partida guardada. El barrio ya tiene que estar montado. */
+function resumeGame(save: SaveGame): void {
+  const { own, others, driven } = resume(save, {
+    parts, home: homeCar, make: rebuild, tagOf: (car, mine) => tagOf(car, mine),
+    bayNear: (at) => world.zone.parking.map((bay) => ({ bay, far: Math.hypot(bay.x - at.x, bay.z - at.z) })).sort((a, b) => a.far - b.far).slice(0, 200)
+      .find(({ bay, far }) => far < 150 && !parked.holds(bay) && !fleet.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6) && !save.cars.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6))?.bay ?? null,
+  });
+  if (own.length > 0) ownCars = own;
+  strangers = [...strangers, ...others.map((car, i) => ({ car, at: { x: car.x, z: car.z, heading: car.heading, index: ABROAD_INDEX - i, kind: car.kind, paint: car.colour } }))];
+  // Ya eran robados: volver a subirse no es otro delito.
+  for (const car of others) careOf(car).stolen = true;
+  vehicle = driven ?? others[0] ?? homeCar;
+  countFleet();
+  for (const car of [...own.map((o) => o.car), ...others]) car.settle(world);
+  for (const one of own) if (one.car.wrecked) newCar(one);
+  claimed = save.deals.plates;
+  for (const id of save.deals.coming) {
+    const sale = CARS_ON_SALE.find((s) => s.id === id);
+    if (sale) orderCar(sale);
+  }
+  for (const index of save.deals.towing) if (own[index]) tow(own[index]);
+  if (save.deals.doctor) callDoctor();
+  closet.show(closet.outfit);
+  // Quien ya le dio su número no se vuelve a presentar.
+  for (const { who } of crowd.acquaintances()) if (inbox.of(fullName(who))) numbers.add(who);
+  syncPickups();
+  cycle.update(0);
+
+  const { state } = save.place;
+  // Recargar no libra de nada: quien caía acaba en el hospital; quien iba detenido, en comisaría, y quien huía sigue huyendo.
+  // Si iba en coche, a pie junto a él.
+  const at = state === 'up' && driven ? { x: driven.x, z: driven.z } : save.place;
+  player.position.set(at.x, 0, at.z);
+  if (!appear(at)) resetPlayer();
+  if (state === 'down') {
+    health = 0;
+    downFor = 3.4;
+  } else if (state === 'custody') {
+    arrestPlayer();
+    custody!.car = driven;
+  } else {
+    health = Math.max(1, save.health);
+    if (crime.wantedLevel > 0) {
+      if (!hunt.description) hunt.describe(guise());
+      force.tip(at.x, at.z);
+      hunt.spot(at, crime.wantedLevel);
+    }
+  }
+  shade.refresh();
+}
+
 const clock = { last: performance.now() };
 let frames = 0;
 let fps = 0;
@@ -6156,6 +6276,7 @@ function step(dt: number, now: number): void {
     }
     for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, inventory.room(ammo));
   }
+  saving.update(dt);
   countFleet();
   const onFoot = !vehicle.occupied && !carrier();
   const able = downFor < 0;
@@ -6665,7 +6786,7 @@ interface CtaApi {
   heist(thief: number, victim?: number): void;
   /** Pone delante un coche patrulla parado, para verlo de cerca; con luces o sin ellas. */
   unit(index: number, x: number, z: number, headingDeg: number, lit: boolean): void;
-  /** Pone en fila agentes a pie, municipales o de la Nacional, y devuelve quiénes son. */
+  /** Pone en fila agentes a pie, de la Ronda Local o de la Policía Central, y devuelve quiénes son. */
   squad(x: number, z: number, count: number, national: boolean, first?: number): number[];
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;
@@ -7082,6 +7203,26 @@ async function start(): Promise<void> {
   while (!world.survey(player.position.x, player.position.z, 40)) await yielded();
   await lit;
   loading.show('Listo', 1);
+  loading.set();
+  const who = await entered;
+  const save = who.as === 'account' ? who.save : null;
+  // Otra partida, u otro barrio que el que se había adelantado: se monta con la pantalla todavía puesta.
+  if (save || FIRST !== SPAWN) {
+    loading.show(save ? 'Volviendo a donde lo dejaste…' : 'Montando las calles…', 1);
+    const at = save?.place ?? SPAWN;
+    const files = [...new Set([...(save?.cars ?? []).map((car) => fileOf(kindOf(car))), ...[...parked.kinds(at.x, at.z)].map(fileOf)])].filter((file) => !firstCars.has(file));
+    for (const file of files) firstCars.add(file);
+    await Promise.race([Promise.all(files.map(loadCar)), new Promise((resolve) => { setTimeout(resolve, 15000); })]);
+    while (!world.prefetch(at.x, at.z, 40)) await yielded();
+    while (!world.outskirts(at.x, at.z, 40)) await yielded();
+    world.updateChunks(at.x, at.z);
+    if (save) resumeGame(save);
+    else resetPlayer();
+    step(1 / 60, performance.now());
+    await Promise.race([Promise.all(compile()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);
+    while (!world.survey(player.position.x, player.position.z, 40)) await yielded();
+  }
+  saving.begin(who);
   await breathe();
   draw();
   await breathe();

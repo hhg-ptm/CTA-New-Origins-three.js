@@ -144,10 +144,10 @@ export function dressStation(kind: StationPart, body: THREE.Object3D, quads: Qua
     const tall = floorAt(b + 5, 7.4);
     quads.box(concrete, b + 4.6, b + 5.6, tall - 0.3, tall + 3.1, 0.35, 7.1);
     quads.box(dark, b + 4.58, b + 5.62, tall + 3.1, tall + 4.1, 0.4, 7.08);
-    letters(b + 5.1, tall + 3.6, 0.92, 7.49, 'CNP', '#f1efe8');
+    letters(b + 5.1, tall + 3.6, 0.92, 7.49, 'PC', '#f1efe8');
     solids.push({ poly: [spot(b + 4.6, 7.1), spot(b + 5.6, 7.1), spot(b + 5.6, 7.45), spot(b + 4.6, 7.45)], top: tall + 4.1 });
     // El rótulo va sobre la pizarra, como en el resto de edificios públicos.
-    letters(b + 3.6, step + 3.75, 6.2, 0.05, 'POLICÍA NACIONAL', '#e8e8e4');
+    letters(b + 3.6, step + 3.75, 6.2, 0.05, 'POLICÍA CENTRAL', '#e8e8e4');
     return solids;
   }
 
@@ -224,7 +224,7 @@ export function dressStation(kind: StationPart, body: THREE.Object3D, quads: Qua
       quads.box(white, c - 6.9, c + 6.9, step + 2.75, step + 2.9, 1.7);
       quads.box(brick, c - 7, c + 7, step + 2.9, step + 4.35, 1.75);
       for (let y = step + 3.05; y < step + 4.3; y += 0.16) quads.pane(course, c - 7, c + 7, y, y + 0.02, 1.76);
-      letters(c, step + 3.72, 8.4, 1.78, 'GUARDIA CIVIL', '#f4f1e8', true);
+      letters(c, step + 3.72, 8.4, 1.78, 'GUARDIA CAMPERA', '#f4f1e8', true);
       quads.box(mats.solid(0xf4f1e8, 0.6), c - 4.1, c + 4.1, step + 3.1, step + 3.16, 0.05, 1.75);
       const pole = spot(c + 11, 5.5);
       const foot = street(pole.x, pole.z);
@@ -238,7 +238,7 @@ export function dressStation(kind: StationPart, body: THREE.Object3D, quads: Qua
     return solids;
   }
 
-  // Jefatura de la Policía Local: enfoscado crema, canalón y carpintería granates y toldos azules.
+  // Jefatura de la Ronda Local: enfoscado crema, canalón y carpintería granates y toldos azules.
   const maroon = mats.solid(0x7c2329, 0.6, 0.1);
   const joint = mats.solid(0xbfae92, 0.9);
   const awning = mats.solid(0x1f5fb8, 0.85);
@@ -291,7 +291,7 @@ export function dressStation(kind: StationPart, body: THREE.Object3D, quads: Qua
     quads.pane(mats.solid(0x8d8067, 0.95), c - 1.7, c + 1.7, floor, floor + 2.55, 0.02);
     quads.box(dark, c - 0.95, c + 0.25, floor, floor + 2.2, 0.06);
     quads.box(mats.solid(0x14181f, 0.5), c - 2.3, c + 2.3, def.y1 - 0.42, def.y1 + 0.32, 0.12, 0.52);
-    letters(c, def.y1 - 0.04, 4.2, 0.65, 'POLICÍA LOCAL', '#f3f4f4');
+    letters(c, def.y1 - 0.04, 4.2, 0.65, 'RONDA LOCAL', '#f3f4f4');
     // Escalinata de tres lados y, a la derecha, la rampa con barandilla granate.
     const sand = mats.solid(0xcdb991, 0.9);
     for (let s = 0; s < 6; s += 1) quads.box(sand, c - 2.5 - s * 0.36, c + 2.5 + s * 0.36, base - 0.7, floor - s * 0.16, 1.5 + s * 0.34);

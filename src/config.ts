@@ -42,8 +42,8 @@ export const CAMERA = {
   ease: 10,
 } as const;
 
-/**
- * Dinero con el que se empieza. De momento es de pruebas: da para comprar todo
- * lo que hay en las tiendas. La cifra de la partida normal era 180 €.
- */
+/** Dinero con el que empieza una partida nueva, con cuenta o sin ella. */
+export const FIRST_MONEY = 180;
+
+/** Dinero de la zona de pruebas: da para comprar todo lo que hay en las tiendas. */
 export const START_MONEY = 4_000_000;

@@ -89,6 +89,16 @@ export class Manhunt {
     return true;
   }
 
+  /** Lo que la policía sabe de él, para la partida guardada. */
+  get description(): Guise | null {
+    return this.known;
+  }
+
+  load(warrant: number, known: Guise | null): void {
+    this.warrant = Math.max(0, Math.min(WARRANT_S, warrant));
+    this.known = known && { ...known };
+  }
+
   /** Detenido, o con el asunto arreglado: nadie lo busca ya. */
   clear(): void {
     Object.assign(this, { zone: null, left: 0, seen: false, warrant: 0, known: null });

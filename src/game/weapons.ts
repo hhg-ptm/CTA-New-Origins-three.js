@@ -238,6 +238,17 @@ export class WeaponRegistry {
     return [...this.records.values()].map((record) => ({ ...record }));
   }
 
+  /** Para la partida guardada: las series no se repiten nunca. */
+  save(): { next: number; list: LicenseRecord[] } {
+    return { next: this.nextSerial, list: this.list() };
+  }
+
+  load({ next, list }: { next: number; list: readonly LicenseRecord[] }): void {
+    this.nextSerial = Math.max(1, next);
+    this.records.clear();
+    for (const one of list) this.records.set(one.serial, { ...one });
+  }
+
   get count(): number {
     return this.records.size;
   }
@@ -295,6 +306,16 @@ export class Arsenal {
 
   holster(): void {
     this.equippedId = null;
+  }
+
+  /** Lo que hay dentro de cada arma, para la partida guardada. */
+  magazines(): Record<string, number> {
+    return Object.fromEntries(this.rounds);
+  }
+
+  refill(rounds: Readonly<Record<string, number>>): void {
+    this.rounds.clear();
+    for (const [id, n] of Object.entries(rounds)) this.rounds.set(id, Math.max(0, Math.min(n, weaponById(id)?.magazine ?? 0)));
   }
 
   /** Cartuchos metidos en el arma. */

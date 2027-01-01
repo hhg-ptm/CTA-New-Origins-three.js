@@ -35,7 +35,7 @@
   window.__h = {
     real, errors, unlinked, settle, get calls() { return calls; }, get clock() { return clock; },
     async frames(n, quiet = 0) { for (let i = 0; i < n; i += 1) await one(quiet); },
-    async boot() { while (!window.__cta) { await one(20); await rest(2); } for (let i = 0; i < 4000 && !document.querySelector('#loading.gone') && document.querySelector('#loading'); i += 1) await one(8); },
+    async boot() { const guest = () => document.querySelector('[data-enter="guest"]')?.click(); while (!window.__cta) { guest(); await one(20); await rest(2); } guest(); for (let i = 0; i < 4000 && !document.querySelector('#loading.gone') && document.querySelector('#loading'); i += 1) await one(8); },
     async quiet(max = 3000) { let n = 0; for (; n < max; n += 1) { await one(3); if (!idles.size) { await settle(30); if (!idles.size) break; } } return n; },
     seed(k) { gen = mul(k); calls = 0; },
     // Cargar ocupa un fotograma más o menos según el equipo: la partida empieza siempre a la misma hora.

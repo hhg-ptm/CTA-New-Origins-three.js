@@ -74,6 +74,10 @@ const GLYPHS: Record<string, { w: number; strokes: readonly (readonly number[])[
   N: { w: 0.62, strokes: [[0, 0, 0, 1, 0.62, 0, 0.62, 1]] },
   S: { w: 0.58, strokes: [[0, 0.16, 0.14, 0, 0.44, 0, 0.58, 0.14, 0.58, 0.38, 0.44, 0.5, 0.14, 0.52, 0, 0.64, 0, 0.86, 0.14, 1, 0.44, 1, 0.58, 0.84]] },
   E: { w: 0.54, strokes: [[0.54, 0, 0, 0, 0, 1, 0.54, 1], [0, 0.52, 0.46, 0.52]] },
+  R: { w: 0.62, strokes: [[0, 0, 0, 1], [0, 1, 0.5, 1, 0.62, 0.86, 0.62, 0.62, 0.5, 0.48, 0, 0.48], [0.34, 0.48, 0.62, 0]] },
+  D: { w: 0.64, strokes: [[0, 0, 0, 1], [0, 1, 0.44, 1, 0.64, 0.8, 0.64, 0.2, 0.44, 0, 0, 0]] },
+  T: { w: 0.62, strokes: [[0.31, 0, 0.31, 1], [0, 1, 0.62, 1]] },
+  U: { w: 0.64, strokes: [[0, 1, 0, 0.16, 0.14, 0, 0.5, 0, 0.64, 0.16, 0.64, 1]] },
   1: { w: 0.2, strokes: [[0, 0.78, 0.2, 1, 0.2, 0]] },
   2: { w: 0.58, strokes: [[0, 0.84, 0.14, 1, 0.44, 1, 0.58, 0.86, 0.58, 0.62, 0, 0, 0.58, 0]] },
 };
@@ -188,9 +192,9 @@ function sheet(cloth: Shell, back: boolean, x0: number, x1: number, y0: number, 
 type Paint = readonly [number, number, number];
 const tone = (hex: number): Paint => new THREE.Color(hex).toArray() as [number, number, number];
 const INK = tone(0xe9ebec);
-const RED = tone(0xb3202a);
 const GOLD = tone(0xe0aa2c);
 const SKY = tone(0x6fb4e4);
+const BLUE = tone(0x1d5fb0);
 const STEEL = tone(0xa6abb2);
 
 /** Triángulos sueltos de un color. */
@@ -282,16 +286,16 @@ export function equip(root: THREE.Object3D, look: OfficerLook): void {
   const back = sheet(torso, true, -0.13, 0.13, 1.1, 1.37);
   const chest = sheet(torso, false, -0.13, 0.13, 1.1, 1.37);
   const size = 0.036;
-  const signs = [sewn([...lettering('POLICÍA', 0, 1.275, size), ...lettering(national ? 'NACIONAL' : 'LOCAL', 0, 1.212, size)], back, true, INK)];
+  const signs = [sewn([...lettering(national ? 'POLICÍA' : 'RONDA', 0, 1.275, size), ...lettering(national ? 'CENTRAL' : 'LOCAL', 0, 1.212, size)], back, true, INK)];
   if (national) {
-    signs.push(sewn([rect(-0.045, 1.165, 0.045, 1.193)], back, true, RED), sewn([rect(-0.045, 1.172, 0.045, 1.186)], back, true, GOLD, 0.0065));
+    signs.push(sewn([rect(-0.045, 1.177, 0.045, 1.193)], back, true, SKY), sewn([rect(-0.045, 1.165, 0.045, 1.172)], back, true, INK));
     signs.push(sewn(lettering('POLICÍA', -0.062, 1.292, 0.0145), chest, false, INK));
-    signs.push(sewn([rect(0.035, 1.288, 0.075, 1.308)], chest, false, RED), sewn([rect(0.035, 1.293, 0.075, 1.303)], chest, false, GOLD, 0.0065));
+    signs.push(sewn([rect(0.035, 1.297, 0.075, 1.308)], chest, false, SKY), sewn([rect(0.035, 1.288, 0.075, 1.293)], chest, false, INK));
   } else {
-    signs.push(sewn([...lettering('POLICÍA', -0.062, 1.3, 0.014), ...lettering('LOCAL', -0.062, 1.275, 0.014)], chest, false, INK));
-    // Escudo de la ciudad: óvalo dorado partido en rojo y blanco.
+    signs.push(sewn([...lettering('RONDA', -0.062, 1.3, 0.014), ...lettering('LOCAL', -0.062, 1.275, 0.014)], chest, false, INK));
+    // Placa propia: óvalo plateado con el centro azul.
     const oval = (rx: number, ry: number): Point[] => Array.from({ length: 10 }, (_, i) => [0.062 + Math.cos((i / 10) * Math.PI * 2) * rx, 1.292 + Math.sin((i / 10) * Math.PI * 2) * ry]);
-    signs.push(sewn([oval(0.018, 0.022)], chest, false, GOLD), sewn([oval(0.013, 0.017)], chest, false, RED, 0.0065));
+    signs.push(sewn([oval(0.018, 0.022)], chest, false, STEEL), sewn([oval(0.013, 0.017)], chest, false, BLUE, 0.0065));
   }
   if (plate) {
     // Portacargadores del chaleco y emisora en el hombro.
@@ -344,7 +348,7 @@ export function equip(root: THREE.Object3D, look: OfficerLook): void {
     hang(root, `Leg${label}`, `leg${label}`, bits, 0.8);
   }
 
-  // Gorra: dos bandas celestes la Local, bandera la Nacional; emblema delante.
+  // Gorra: dos bandas celestes la Ronda Local; emblema delante.
   const cap = new Shell(root, /^Cap$/);
   if (cap.empty) return;
   const brow = cap.touch(1.712, 0, -1, 0, 1);
@@ -356,14 +360,13 @@ export function equip(root: THREE.Object3D, look: OfficerLook): void {
       const y = 1.722 + Math.sin(a) * r * 1.15;
       return new THREE.Vector3(Math.cos(a) * r, y, brow.z - off + Math.max(0, y - 1.712) * 0.55);
     })], color);
-    badge.push(disc(0.018, 0.005, GOLD), disc(0.012, 0.0065, national ? tone(0x1d3270) : RED));
+    badge.push(disc(0.018, 0.005, GOLD), disc(0.012, 0.0065, national ? tone(0x1d3270) : BLUE));
   }
   hang(root, 'HeadPivot', 'badge', badge, 0.6);
 }
 
 const BAND = tone(0xdfe4e2);
 const LIME = tone(0xd8e81e);
-const BLUE = tone(0x1d5fb0);
 
 /** Manga o pernera ceñida por una banda: sigue la tela alrededor del hueso, a la altura `y`. */
 function strap(cloth: Shell, bone: THREE.Vector3, end: THREE.Vector3, y: number, tall: number, off: number, color: Paint, n = 18): THREE.BufferGeometry | null {
@@ -385,7 +388,7 @@ function strap(cloth: Shell, bone: THREE.Vector3, end: THREE.Vector3, y: number,
   return patchwork(low.map((p, i) => [p, low[(i + 1) % n]!, high[(i + 1) % n]!, high[i]!]), color);
 }
 
-/** Bandas reflectantes, 112 a la espalda y estrella de la vida en el pecho. */
+/** Bandas reflectantes, 112 a la espalda, y siglas y cruz en el pecho. */
 export function equipMedic(root: THREE.Object3D): void {
   root.updateWorldMatrix(true, true);
   const torso = new Shell(root, TORSO);
@@ -393,12 +396,9 @@ export function equipMedic(root: THREE.Object3D): void {
   const back = sheet(torso, true, -0.13, 0.13, 1.1, 1.37);
   const signs = [1.235, 1.075].flatMap((y) => [hoop(torso, y, 0.062, 0.005, LIME).band, hoop(torso, y, 0.036, 0.0075, BAND).band]);
   signs.push(sewn(lettering('112', 0, 1.3, 0.05), back, true, INK));
-  signs.push(sewn(lettering('SES', -0.062, 1.292, 0.02), chest, false, INK));
-  for (let i = 0; i < 3; i += 1) {
-    const [sin, cos] = [Math.sin((i * Math.PI) / 3), Math.cos((i * Math.PI) / 3)];
-    const bar = (w: number, h: number): Point[] => ([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([a, b]) => [0.062 + a * cos - b * sin, 1.302 + a * sin + b * cos]);
-    signs.push(sewn([bar(0.0085, 0.026)], chest, false, INK), sewn([bar(0.0065, 0.024)], chest, false, BLUE, 0.0065));
-  }
+  signs.push(sewn(lettering('SUA', -0.03, 1.292, 0.02), chest, false, INK));
+  // Cruz blanca sobre azul, el emblema de la ambulancia.
+  signs.push(sewn([rect(0.038, 1.278, 0.086, 1.326)], chest, false, BLUE), sewn([rect(0.0575, 1.285, 0.0665, 1.319), rect(0.045, 1.2975, 0.079, 1.3065)], chest, false, INK, 0.0065));
   hang(root, 'TorsoPivot', 'signs', signs, 0.55);
   const at = (name: string): THREE.Vector3 | null => {
     const node = root.getObjectByName(name);

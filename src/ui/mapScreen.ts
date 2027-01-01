@@ -83,7 +83,7 @@ export class MapScreen {
       this.search.blur();
       this.go(first);
     });
-    if (city.real) this.root.append(h('small.map-credit', {}, '© colaboradores de OpenStreetMap · Catastro'));
+    if (city.real) this.root.append(h('a.map-credit', { href: 'creditos.html', target: '_blank', rel: 'noopener' }, '© colaboradores de OpenStreetMap (ODbL) · CC BY 4.0 scne.es · Catastro'));
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button > 1) return;
       this.drag = { x: e.clientX, y: e.clientY, moved: 0 };

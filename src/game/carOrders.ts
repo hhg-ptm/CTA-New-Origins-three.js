@@ -42,6 +42,12 @@ export class CarOrders {
     return made;
   }
 
+  /** Una reserva de una partida guardada. */
+  resume(id: string, paid: number): void {
+    const sale = this.stock.flat().find((s) => s.id === id);
+    if (sale && !this.of(sale)) this.list.push({ sale, dealer: this.dealerOf(sale), paid });
+  }
+
   /** Recogido o comprado por otro lado: deja de esperar. */
   settle(sale: CarOnSale): void {
     const at = this.list.findIndex((r) => r.sale.id === sale.id);

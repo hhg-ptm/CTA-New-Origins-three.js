@@ -97,6 +97,9 @@ kbd {
 .hud-note { padding-left: 12px; border-left: 3px solid var(--lamp); font-size: 18px; line-height: 1.3; transition: opacity 0.35s; animation: arrive 0.25s ease-out; }
 .hud-note.gone { opacity: 0; }
 @keyframes arrive { from { opacity: 0; transform: translateX(-14px); } }
+/* Sobre el borde, lejos de lo que se mira al jugar. */
+.hud-saved { position: absolute; right: 28px; bottom: 8px; font-size: 14px; font-weight: 600; color: var(--dim); text-shadow: var(--shade); opacity: 0; transition: opacity 0.4s; }
+.hud-saved.on { opacity: 0.9; }
 .hud-till { position: absolute; left: 50%; bottom: 92px; display: grid; gap: 6px; width: 300px; margin-left: -150px; font-size: 18px; font-weight: 600; text-align: center; }
 .hud-till i { background: var(--tile); }
 
@@ -296,6 +299,7 @@ kbd {
 .map::before { content: ''; position: absolute; inset: 0; background: linear-gradient(#2c2238 0%, #7a4350 22%, #e08a57 42%, #2a2029 62%, #161518 80%); opacity: var(--lift, 0); }
 .map-canvas:active { cursor: grabbing; }
 .map-tip { position: absolute; left: 0; top: 0; padding: 3px 10px 4px; font: 600 16px/1.3 var(--display); color: var(--stone); background: var(--lime); border-radius: 4px; white-space: nowrap; pointer-events: none; }
+.menu article a { color: inherit; text-underline-offset: 3px; }
 .map-credit { position: absolute; right: 12px; bottom: 8px; font-size: 12px; color: var(--dim); text-shadow: var(--shade); opacity: 0; transition: opacity 0.2s; }
 .map-panel { position: absolute; inset: 0 auto 0 0; display: flex; flex-direction: column; gap: 18px; width: 350px; padding: 28px 24px 18px; background: var(--stone); transform: translateX(-102%); transition: transform 0.2s ease-in; }
 .map.in .map-panel { transform: none; transition: transform 0.38s cubic-bezier(0.2, 0.9, 0.25, 1); }
