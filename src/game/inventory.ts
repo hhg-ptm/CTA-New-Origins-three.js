@@ -1,5 +1,5 @@
-/** Solo se llevan armas y munición: el juego no tiene botín ni peso. */
-export type ItemCategory = 'weapon' | 'ammo';
+/** Se llevan armas, munición y mercancía de los negocios: el juego no tiene peso. */
+export type ItemCategory = 'weapon' | 'ammo' | 'goods';
 
 export interface ItemDef {
   id: string;
