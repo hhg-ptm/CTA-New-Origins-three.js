@@ -19,9 +19,9 @@ export const GUEST_NOTE = 'Sin cuenta se empieza siempre de cero y no se guarda 
 export interface Saves {
   read(): Reading | null;
   previous(): Reading | null;
-  backUp(): void;
-  setAside(): void;
-  startOver(): void;
+  backUp(): void | Promise<void>;
+  setAside(): void | Promise<void>;
+  startOver(): void | Promise<void>;
 }
 
 /** «1.240 € · 1 de enero, 20:31». */
@@ -29,6 +29,8 @@ export function describe({ money, at }: Pick<SaveGame, 'money' | 'at'>): string 
   const when = new Date(at);
   return `${money.toLocaleString('es-ES')} € · ${when.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}, ${when.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
 }
+
+const READYING = 'Preparando tu partida…';
 
 const WHY = {
   broken: 'Tu última partida está dañada y no se puede abrir. No se ha borrado.',
@@ -54,7 +56,8 @@ export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeO
         options: [{ id: 'continue', label: 'Continuar', kind: 'main' }, { id: 'new', label: 'Partida nueva' }, ...more],
       });
       if (go === 'continue') {
-        saves.backUp();
+        home.wait(READYING);
+        await saves.backUp();
         return { go: 'play', save: last.save };
       }
       if (go !== 'new') return { go };
@@ -64,7 +67,8 @@ export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeO
         options: [{ id: 'no', label: 'No, volver', kind: 'main' }, { id: 'yes', label: 'Sí, empezar de cero', kind: 'danger' }],
       });
       if (sure !== 'yes') continue;
-      saves.startOver();
+      home.wait(READYING);
+      await saves.startOver();
       return { go: 'play', save: null };
     }
     const before = saves.previous();
@@ -77,11 +81,13 @@ export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeO
       ],
     });
     if (go === 'before' && before?.ok) {
-      saves.setAside();
+      home.wait(READYING);
+      await saves.setAside();
       return { go: 'play', save: before.save };
     }
     if (go === 'new') {
-      saves.setAside();
+      home.wait(READYING);
+      await saves.setAside();
       return { go: 'play', save: null };
     }
     return { go };

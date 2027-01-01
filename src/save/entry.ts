@@ -38,6 +38,7 @@ async function talk(home: Asker): Promise<Who> {
     return welcome(home, doorway(store, straight));
   }
   const slot = likely = new LocalSlot(store, `prueba-${TRIAL}`);
+  slot.claim(crypto.randomUUID());
   const last = slot.read();
   if (straight && last?.ok) return { as: 'account', save: last.save, shelf: slot, uplink: null };
   const chosen = await chooseGame(home, slot, [GUEST]);

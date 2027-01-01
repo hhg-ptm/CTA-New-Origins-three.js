@@ -27,8 +27,8 @@ function table(answers: string[], { session = null as Player | null, known = nul
   const say = <T>(what: string, value: T) => async (): Promise<T> => { log.push(what); return value; };
   const accounts: Accounts = { current: say('current', session), signIn: say('signIn', ana), signOut: say('signOut', undefined), confirm: say('confirm', undefined), remove: say('remove', undefined), ...more };
   const held: Vault = {
-    read: () => reading, previous: () => null, backUp: () => void log.push('backUp'), setAside() {}, startOver: () => void log.push('startOver'),
-    play: (save) => ({ as: 'account', save, shelf: { put() {} }, uplink: null }), leave: say('leave', true), forget: () => void log.push('forget'), erase: say('erase', undefined), ...vault,
+    clash: () => null, pick() {}, read: () => reading, previous: () => null, backUp: () => void log.push('backUp'), setAside() {}, startOver: () => void log.push('startOver'),
+    play: (save) => ({ as: 'account', save, shelf: { put: () => true }, uplink: null }), leave: say('leave', true), forget: () => void log.push('forget'), erase: say('erase', undefined), ...vault,
   };
   const door: Doorway = {
     load: async () => { log.push('load'); return accounts; }, open: async () => held, straight, reload() {},

@@ -115,6 +115,13 @@ ortográfica) ya no existe.
   - **No se guarda:** peatones, tráfico, patrullas, secuestrados, puertas forzadas, fotos y llamadas del móvil, ni las abolladuras.
   - **Modo creativo:** se guarda al entrar y se deja de guardar; al salir se vuelve a esa partida. La zona de pruebas no guarda nada.
   - Para probarlo sin cuenta al desarrollar: `?cuenta=nombre`.
+- **Cuentas** (`src/account`): Google y Firestore, en el plan gratuito. Cómo se ponen en marcha: `docs/CUENTAS.md`; mientras `project.ts` esté vacío solo se
+  puede jugar sin cuenta. Firebase se descarga al ir a entrar o si ya había sesión. `talk.ts` es la conversación, `vault.ts` junta la nube con lo que este
+  navegador no llegó a subir y `src/save/uplink.ts` decide cuándo se sube: cada 3 min si hay cambios, 60 s tras algo importante, 15 s al subir de
+  estrellas o irse, y nunca más de 80 veces por hora.
+  - Cada escritura lleva el número siguiente al que hay, y las reglas (`tools/reglas`) rechazan las demás: guarda el último sitio donde se pulsó
+    «Continuar», y el otro avisa y deja de guardar.
+  - Quien modifique su propia partida a mano puede hacer trampas: sin servidor no hay forma de impedirlo. Solo le afecta a él.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es la ciudad del juego vista desde el mirador de la Montaña, con sus fachadas, tejados y árboles; delante, las

@@ -1,4 +1,5 @@
-import { chooseGame, GUEST, GUEST_NOTE, type Saves, type Who } from '../save/greet';
+import type { SaveGame } from '../save/format';
+import { chooseGame, describe, GUEST, GUEST_NOTE, type Saves, type Who } from '../save/greet';
 import type { Asker, HomeOption } from '../ui/home';
 
 /** Quién ha entrado. Del nombre solo se usa el de pila, para saludar; no se guarda. */
@@ -18,6 +19,9 @@ export interface Accounts {
 
 /** Las partidas de quien ha entrado. */
 export interface Vault extends Saves {
+  /** Hay dos partidas distintas: la de este navegador, que no llegó a subirse, y la de la nube. */
+  clash(): { here: SaveGame; there: SaveGame } | null;
+  pick(which: 'here' | 'there'): void;
   /** Lo que se le pasa al juego para que guarde. */
   play(save: Extract<Who, { as: 'account' }>['save']): Who;
   /** Sube lo que falte y quita lo de este navegador. `false` si queda algo sin subir. */
@@ -124,15 +128,23 @@ async function visit(home: Asker, door: Doorway, player: Player): Promise<Who | 
         continue;
       }
     }
+    const two = vault.clash();
+    if (two) {
+      const go = await home.ask({
+        text: 'Tienes dos partidas: en este navegador se quedó algo sin subir y después se jugó en otro sitio. ¿Con cuál sigues? La otra queda como copia.',
+        options: [{ id: 'there', label: `La de tu cuenta: ${describe(two.there)}` }, { id: 'here', label: `La de este navegador: ${describe(two.here)}` }],
+      });
+      vault.pick(go === 'here' ? 'here' : 'there');
+    }
     const last = vault.read();
     if (straight && last?.ok) return vault.play(last.save);
     straight = false;
-    const chosen = await chooseGame(home, vault, more, player.name ? `Hola, ${player.name}.` : '', wrong);
-    wrong = '';
-    if ('save' in chosen) return vault.play(chosen.save);
-    if (chosen.go === 'guest') return guest;
-    if (chosen.go === 'reload') door.reload();
     try {
+      const chosen = await chooseGame(home, vault, more, player.name ? `Hola, ${player.name}.` : '', wrong);
+      wrong = '';
+      if ('save' in chosen) return vault.play(chosen.save);
+      if (chosen.go === 'guest') return guest;
+      if (chosen.go === 'reload') door.reload();
       if (chosen.go === 'out') {
         home.wait('Guardando y cerrando la sesión…');
         if (!await vault.leave()) {

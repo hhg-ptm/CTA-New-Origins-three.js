@@ -5991,7 +5991,11 @@ const saving = new Saving({
     money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
     corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null,
   }),
-  saved: () => savedNote.show(),
+  tell: {
+    saved: () => savedNote.show(),
+    warn: (text) => notify(text, 7000),
+    lost: () => hud.banner('Partida abierta en otro sitio', 'Aquí ya no se guarda. Recarga la página para seguir desde lo último.', false),
+  },
 });
 
 /** Un coche guardado que no es el primero. */

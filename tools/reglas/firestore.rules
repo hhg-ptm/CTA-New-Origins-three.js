@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// Cada jugador solo llega a lo suyo, y solo con la forma que escribe el juego.
+// Se prueban con `npm test` en esta carpeta; se publican copiándolas en la consola de Firebase (docs/CUENTAS.md).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function mine(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    // La partida es un texto; nada de campos de más ni de tamaños que agoten el espacio gratuito.
+    function sound(d) {
+      return d.keys().hasOnly(['data', 'version', 'saved', 'at', 'rev', 'session'])
+        && d.keys().hasAll(['data', 'version', 'saved', 'at'])
+        && d.data is string && d.data.size() > 0 && d.data.size() <= 300000
+        && d.version is int && d.version >= 1
+        && d.saved is int
+        && d.at == request.time;
+    }
+
+    match /partidas/{uid} {
+      allow get, delete: if mine(uid);
+      // Cada escritura lleva el número siguiente al que hay. Quien se quedó atrás, en otra pestaña u otro ordenador, no
+      // puede pisar lo nuevo.
+      allow create: if mine(uid) && sound(request.resource.data) && numbered(request.resource.data) && request.resource.data.rev == 1;
+      allow update: if mine(uid) && sound(request.resource.data) && numbered(request.resource.data) && request.resource.data.rev == resource.data.rev + 1;
+      function numbered(d) {
+        return d.keys().hasAll(['rev', 'session']) && d.rev is int && d.session is string && d.session.size() > 0 && d.session.size() <= 64;
+      }
+    }
+
+    // Copia de la partida anterior.
+    match /copias/{uid} {
+      allow get, delete: if mine(uid);
+      allow create, update: if mine(uid) && sound(request.resource.data) && !('rev' in request.resource.data) && !('session' in request.resource.data);
+    }
+
+    // La última que el juego no supo abrir: se aparta en vez de pisarla.
+    match /rotas/{uid} {
+      allow get, delete: if mine(uid);
+      allow create, update: if mine(uid) && sound(request.resource.data) && !('rev' in request.resource.data) && !('session' in request.resource.data);
+    }
+
+    // Lo demás no existe para nadie.
+  }
+}

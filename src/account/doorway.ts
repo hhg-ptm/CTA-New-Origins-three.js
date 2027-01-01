@@ -1,6 +1,7 @@
 import type { Store } from '../core/storage';
 import { LocalSlot } from '../save/slot';
-import type { Accounts, Doorway, Vault } from './talk';
+import type { Accounts, Doorway } from './talk';
+import { openVault } from './vault';
 
 const KNOWN = 'cta-cuenta';
 /** Quién tenía la sesión abierta aquí. Se sabe sin traer Firebase: a quien nunca ha entrado no se le descarga. */
@@ -13,19 +14,8 @@ const load = (): Promise<Accounts> => coming ??= import('./google').then((m) => 
   throw error;
 });
 
-function localVault(store: Store, id: string): Vault {
-  const slot = new LocalSlot(store, id);
-  return {
-    read: () => slot.read(), previous: () => slot.previous(), backUp: () => slot.backUp(), setAside: () => slot.setAside(), startOver: () => slot.startOver(),
-    play: (save) => ({ as: 'account', save, shelf: slot, uplink: null }),
-    leave: async () => true,
-    forget: () => slot.clear(),
-    erase: async () => slot.clear(),
-  };
-}
-
 export const doorway = (store: Store, straight: boolean): Doorway => ({
-  load, straight, open: async ({ id }) => localVault(store, id),
+  load, straight, open: async ({ id }) => openVault(new LocalSlot(store, id), (await import('./shelves')).shelvesOf(id)),
   known: { get: () => knownPlayer(store), set: (id) => (id === null ? store.removeItem(KNOWN) : store.setItem(KNOWN, id)) },
   reload: () => location.reload(),
 });

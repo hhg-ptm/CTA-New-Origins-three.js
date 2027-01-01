@@ -1,0 +1,15 @@
+{
+  "name": "cta-reglas",
+  "private": true,
+  "type": "module",
+  "description": "Comprueba las reglas de Firestore en un emulador, sin tocar ningún proyecto de verdad.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-cta \"node --test reglas.test.js\"",
+    "emuladores": "firebase emulators:start --only auth,firestore --project demo-cta"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.5.1",
+    "firebase-tools": "^16.0.1"
+  }
+}

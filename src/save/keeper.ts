@@ -1,13 +1,16 @@
 import { sameGame, writeSave, type SaveGame } from './format';
 import { Moments, type Marks, type Moment } from './moments';
+import type { Tell } from './uplink';
 
 /** Dónde se deja la partida en el navegador. */
 export interface Shelf {
-  put(text: string, at: number): void;
+  /** `false` si la partida se ha abierto en otra pestaña después que aquí. */
+  put(text: string): boolean;
 }
 
 /** Lo que la sube a la cuenta: decide cuándo toca. */
 export interface Uplink {
+  tell: Tell;
   offer(text: string, why: 'time' | 'moment' | 'urgent' | 'leave'): void;
   update(dt: number): void;
 }
@@ -18,8 +21,7 @@ export interface KeeperHost {
   marks(): Marks;
   shelf: Shelf;
   uplink?: Uplink | null;
-  /** Se ha guardado algo importante. */
-  saved(): void;
+  tell: Tell;
 }
 
 /** Cada cuánto se guarda en el navegador, y cada cuánto se mira si ha pasado algo. */
@@ -51,13 +53,14 @@ export class Keeper {
       const { due } = this;
       if (!this.keep(due)) return;
       this.due = 'none';
-      if (!this.host.uplink) this.host.saved();
+      if (!this.host.uplink && !this.stopped) this.host.tell.saved();
     } else if (this.since >= SHELF_S) this.keep('time');
   }
 
   /** Ahora mismo: al irse o antes de algo que no tiene vuelta atrás. */
   flush(): void {
-    if (!this.stopped) this.keep('leave');
+    // Si ahora no se puede, en cuanto se pueda.
+    if (!this.stopped && !this.keep('leave')) this.due = 'urgent';
   }
 
   private keep(why: 'time' | 'moment' | 'urgent' | 'leave'): boolean {
@@ -68,7 +71,11 @@ export class Keeper {
     if (why !== 'urgent' && why !== 'leave' && this.last && sameGame(this.last, game)) return true;
     this.last = game;
     const text = writeSave(game);
-    this.host.shelf.put(text, game.at);
+    if (!this.host.shelf.put(text)) {
+      this.stopped = true;
+      this.host.tell.lost();
+      return true;
+    }
     this.host.uplink?.offer(text, why);
     return true;
   }

@@ -91,3 +91,8 @@ Para que las cifras valgan:
 - La resolución queda fijada a 1920×1080 ×1,5. En una partida normal el juego la baja solo si no llega.
 - Entre dos medidas iguales hay hasta un 4 % de diferencia. Para comparar versiones, altérnalas y repite.
 - Los parones dependen de lo que ya esté preparado: compara siempre la misma lista de escenas en el mismo orden.
+
+## Cuentas
+
+`cuentas.mjs` no mide: entra, juega, cambia de ordenador, pierde la conexión, sale y borra la cuenta contra los emuladores. Tarda unos dos minutos,
+porque espera lo mismo que el juego entre una subida y otra. Cómo se lanza: `docs/CUENTAS.md`.

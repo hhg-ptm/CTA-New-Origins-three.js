@@ -161,10 +161,10 @@ describe('cuándo se guarda', () => {
   const base = plainSave();
   const setup = () => {
     const marks: Marks = { money: 1, guns: 0, cargo: 0, cars: 1, clothes: null, story: '', corners: 0, stars: 0, out: false };
-    const state = { ready: true, puts: 0, notes: 0, x: 0 };
+    const state = { ready: true, mine: true, puts: 0, notes: 0, lost: 0, x: 0 };
     const keeper = new Keeper({
       capture: () => (state.ready ? { ...base, place: { x: state.x, z: 0, state: 'up', car: -1 } } : null), marks: () => ({ ...marks }),
-      shelf: { put: () => void (state.puts += 1) }, saved: () => void (state.notes += 1),
+      shelf: { put: () => { state.puts += 1; return state.mine; } }, tell: { saved: () => void (state.notes += 1), warn() {}, lost: () => void (state.lost += 1) },
     });
     const run = (s: number): void => { for (let t = 0; t < s - 1e-6; t += 0.25) { state.x += 1; keeper.update(0.25); } };
     run(0.25);
@@ -204,6 +204,13 @@ describe('cuándo se guarda', () => {
     const { state, keeper } = setup();
     for (let i = 0; i < 400; i += 1) keeper.update(0.25);
     expect(state.puts).toBeLessThanOrEqual(1);
+  });
+
+  it('si se abre en otra pestaña, avisa una vez y deja de guardar', () => {
+    const { state, run } = setup();
+    state.mine = false;
+    run(SHELF_S * 3);
+    expect(state).toMatchObject({ puts: 1, lost: 1 });
   });
 
   it('en modo creativo, ni al cerrar', () => {
