@@ -237,13 +237,14 @@ export class Cargo {
     return true;
   }
 
-  /** Registro de la policía: se quedan las armas que `legal` no da por buenas y todo lo robado. */
-  search(car: Vehicle, legal: (slot: InventorySlot) => boolean): { guns: InventorySlot[]; goods: readonly Valuable[] } {
+  /** Registro de la policía: se quedan las armas que `legal` no da por buenas, la mercancía y todo lo robado. */
+  search(car: Vehicle, legal: (slot: InventorySlot) => boolean): { guns: InventorySlot[]; stash: InventorySlot[]; goods: readonly Valuable[] } {
     const load = this.of(car);
-    if (!load) return { guns: [], goods: [] };
+    if (!load) return { guns: [], stash: [], goods: [] };
     const guns = load.slots.filter((s) => s.item.category === 'weapon' && !legal(s));
-    load.slots = load.slots.filter((s) => !guns.includes(s));
-    return { guns, goods: this.unpile(car) };
+    const stash = load.slots.filter((s) => s.item.category === 'goods');
+    load.slots = load.slots.filter((s) => !guns.includes(s) && !stash.includes(s));
+    return { guns, stash, goods: this.unpile(car) };
   }
 
   /** Se acabó el coche: se pierde lo guardado y quien iba dentro queda en la calle. */

@@ -44,7 +44,7 @@ export function storeOffers(desk: TrunkDesk): Offer[] {
     const full = desk.space(slot.item) <= 0;
     return {
       id: `guarda-${slot.item.id}`, name: nameOf(slot), image: desk.image(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Guardar', text: desk.note(),
-      ...(full ? { blocked: slot.item.stackable ? 'No cabe más munición de esta' : 'No caben más armas' } : halved(slot, 'Guardar la mitad', (most) => desk.store(slot.item.id, most))),
+      ...(full ? { blocked: slot.item.category === 'goods' ? 'No cabe más mercancía' : slot.item.stackable ? 'No cabe más munición de esta' : 'No caben más armas' } : halved(slot, 'Guardar la mitad', (most) => desk.store(slot.item.id, most))),
       run: () => desk.store(slot.item.id, Infinity),
     };
   });

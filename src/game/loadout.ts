@@ -1,4 +1,5 @@
 import type { Inventory, InventorySlot, ItemDef } from './inventory';
+import { goodsIn } from './trunk';
 import { weaponById, type Arsenal, type OwnedWeapon, type WeaponDef } from './weapons';
 
 /** Tamaño de un arma: las cortas van en la cadera y las largas, colgadas. */
@@ -10,6 +11,9 @@ export const reachOf = (weapon: Pick<WeaponDef, 'twoHanded'>): Reach => (weapon.
 export const CARRY: Record<Reach, number> = { short: 2, long: 2 };
 /** Munición que cabe en los bolsillos, sin contar la que va dentro de las armas. */
 export const POCKETS: Readonly<Record<string, number>> = { ammo_9mm: 144, ammo_shells: 48 };
+
+/** Unidades de mercancía que caben encima, sumando todas: lo que entra en una mochila. */
+export const BAG = 20;
 
 /** Qué arma va en cada hueco: `null`, libre. */
 export type Places = Record<Reach, (string | null)[]>;
@@ -50,6 +54,7 @@ const carried = (inv: Inventory, reach: Reach): WeaponDef[] =>
 /** Cuántas unidades más de eso caben encima. Es el tope que se le pone al inventario del jugador. */
 export function roomFor(inv: Inventory, item: ItemDef): number {
   if (item.category === 'ammo') return Math.max(0, (POCKETS[item.id] ?? Infinity) - inv.count(item.id));
+  if (item.category === 'goods') return Math.max(0, BAG - goodsIn(inv.items()));
   const weapon = weaponById(item.id);
   if (!weapon) return Infinity;
   const reach = reachOf(weapon);
