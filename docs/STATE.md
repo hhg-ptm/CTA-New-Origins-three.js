@@ -600,7 +600,8 @@ ortográfica) ya no existe.
 
 - Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
   `src/core/ragdoll.ts`, sin librería de física. Rodillas y codos solo doblan hacia su lado, y se levanta desde como haya quedado, boca arriba o
-  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
+  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes,
+  salvo en escaleras, donde caen siempre sueltos. El suelo bajo cada punto lo da `World.restAt`, peldaño a peldaño.
 - Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (mata de un tiro, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
   45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
 - Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
@@ -761,8 +762,9 @@ ortográfica) ya no existe.
   un 10 %, a 120 km/h un 65 %.
 - Quien conduce se hace daño desde 32 km/h (`src/game/impact.ts`): a 60 pierde un cuarto de la vida, a 80 la mitad y desde unos 105 muere.
   Desde 83 km/h atraviesa el parabrisas. Cuenta lo que frena el coche y, contra otro, la velocidad a la que se juntan; a quien le dan le llega
-  el 60 %. En moto hace daño antes: mata desde unos 75 km/h, o 95 con casco. En autobús no hay daño.
-- Los cuerpos en el suelo estorban: se rodean o se saltan (`src/game/fallen.ts`).
+  el 60 %, o el 15 % si le da una moto. Los golpes de 0,6 s seguidos son un solo accidente (`Accidents`). Vale también para los demás conductores y
+  sus acompañantes. Por el parabrisas solo se sale hacia delante. En moto hace daño antes: mata desde unos 75 km/h, o 95 con casco. En autobús no hay daño.
+- Los cuerpos en el suelo estorban: se rodean o se saltan (`src/game/fallen.ts`). Si no hay por dónde, insistiendo medio segundo se pasa por encima (`StepOver`).
 - Coches y motos tienen velocidad vertical (`soar` en `src/game/vehicle.ts`): desde 22 km/h despegan si el suelo se va más
   deprisa de lo que caen. En el aire no hay motor, freno ni volante. Al caer se hunde la suspensión y, si es fuerte, hay daño (`landCar`).
   El del jugador se lanza por desniveles de hasta 2,3 m; el tráfico no.

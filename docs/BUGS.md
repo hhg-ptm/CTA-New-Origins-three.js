@@ -7,6 +7,37 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Repaso de lo pendiente, 1 de enero
+
+Choques probados en el juego a 50, 100, 130 y 170 km/h: de frente, por detrás y de lado, dando y recibiendo, con coche y con moto, con y
+sin casco. Contra muros, con el coche de verdad en diez ángulos y doce posiciones. Cuerpos: 120 caídas en escaleras de seis casas, 112 en
+umbrales e interiores de casas y tiendas, 48 en la calle y 48 en escalinatas. Imágenes en `docs/evidence/accidentes-y-cuerpos`.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| El mismo choque hacía mucho o poco según el fotograma: contra un muro en diagonal a 100 km/h, de 14 a 99 de daño; de frente entre dos coches a 50, 34 u 88 | Todos los golpes de un accidente se suman como uno solo (`Accidents`, en `src/game/impact.ts`): ahora, de 67 a 100, y 23 siempre | prueba y jugando |
+| Conductores y acompañantes salían ilesos de cualquier choque | Sufren lo mismo que el jugador, también quien va escondido detrás en un furgón | jugando |
+| En moto, chocar contra un coche a 50 km/h dolía la mitad de lo debido | Cuenta toda la velocidad que se llevaba: 50 de daño, 35 con casco. Por su poco peso, la moto apenas hace daño a los del coche | jugando |
+| Se salía por el parabrisas al recibir el golpe por detrás o de lado | Solo se sale hacia delante | prueba y jugando |
+| Quien moría en una escalera de casa salía volando o se quedaba flotando (44 de 80 caídas en una escalera de prueba) | Se tomaba como suelo un forjado inexistente por encima del tejado, y el cuerpo subía peldaños de golpe (`Building.restAt`, `Ragdoll`). En 168 caídas más, de vecinos y del jugador, ninguno flota | prueba y jugando |
+| El cuerpo atravesaba la barandilla y colgaba por fuera | La barandilla lo para (`Building.railBlocks`) | prueba y jugando |
+| Con más de doce muertos a la vez en una escalera, los demás quedaban tiesos en el aire | En las escaleras siempre se cae suelto | jugando |
+| Un cuerpo en una escalera cerraba el paso | Si se insiste medio segundo sin poder rodearlo, se le pasa por encima despacio (`StepOver`). Antes no se subía en 11 de 27 casos; ahora, en ninguno | prueba y jugando |
+
+Contra una farola, de frente, con la esquina o marcha atrás, el daño también crece con la velocidad: 11, 88, 150 y 259 de frente.
+
+Los demás peatones no se paran ante un cuerpo: lo atraviesan. No los bloquea, pero se ve.
+
+**Pendiente:**
+
+- Unos 3 de cada 168 cuerpos quedan en la escalera en una postura forzada: apoyados, pero con la cadera a medio metro o algo más.
+- El error visual de la foto del segundo reporte. La imagen nunca llegó y nada en el código ni en las capturas guardadas dice cuál es: **hace
+  falta la foto original**. La única foto de un reporte que sí se tiene, la del 28 de diciembre, es de la marca «Cabeza» separada de quien
+  está agachado, y eso ya está corregido más abajo.
+- En los puentes de carretera la acera dibujada está 14 cm por encima del suelo del juego: vivos y muertos se ven hundidos hasta el tobillo.
+  Es del suelo del puente, no de los cuerpos.
+- En el autobús sigue sin haber daño por choque, a propósito.
+
 ## Cámaras en interiores, 30 de diciembre
 
 Medido en 22 interiores (casas, portales, tiendas, naves y centro comercial), lanzando rayos entre el personaje y la cámara contra
@@ -45,10 +76,10 @@ Medidas en [OPTIMIZACION.md](OPTIMIZACION.md).
 | Se entraba en las tiendas con estrellas | `Doorman` no deja pasar, salvo con un arma en la mano, que es ir a atracar | prueba y jugando |
 | Se entraba a pie en el mecánico | El portón solo se abre a quien llega en un vehículo | prueba |
 | Se atravesaban los cuerpos | Se rodean o se saltan (`roundBody`) | prueba y jugando |
-| Muertos flotando en las escaleras | El cuerpo tomaba como suelo la planta entera, no el peldaño (`World.restAt`) | jugando en la calle; dentro de casas, solo prueba |
+| Muertos flotando en las escaleras | El cuerpo tomaba como suelo la planta entera, no el peldaño (`World.restAt`) | en la calle, bien; dentro de casas seguía fallando: ver «Repaso de lo pendiente, 1 de enero» |
 | Un accidente apenas hacía daño si no era de frente contra un muro | Cuenta lo que frena el coche y, contra otro, la velocidad a la que se juntan (`src/game/impact.ts`) | prueba y jugando |
 | Los coches se deformaban como plastilina | Pliegues, arañazos y parachoques que cuelgan y se caen (`src/render/carWear.ts`) | prueba y jugando |
-| **Pendiente:** el error visual de la foto del segundo reporte | La foto no venía en el mensaje | — |
+| **Pendiente:** el error visual de la foto del segundo reporte | La foto no venía en el mensaje; hace falta la original | — |
 
 ## Texturas estiradas, 31 de diciembre
 
