@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Comprueba las reglas de Firestore en un emulador, sin tocar ningún proyecto de verdad.",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-cta \"node --test reglas.test.js\"",
+    "test": "firebase emulators:exec --only firestore --project demo-cta \"node --test probar.mjs\"",
     "emuladores": "firebase emulators:start --only auth,firestore --project demo-cta"
   },
   "devDependencies": {

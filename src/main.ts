@@ -6014,8 +6014,8 @@ const ABROAD_INDEX = -91_000;
 function resumeGame(save: SaveGame): void {
   const { own, others, driven } = resume(save, {
     parts, home: homeCar, make: rebuild, tagOf: (car, mine) => tagOf(car, mine),
-    bayNear: (at) => world.zone.parking.map((bay) => ({ bay, far: Math.hypot(bay.x - at.x, bay.z - at.z) })).sort((a, b) => a.far - b.far).slice(0, 40)
-      .find(({ bay, far }) => far < 60 && !parked.holds(bay) && !fleet.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6) && !save.cars.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6))?.bay ?? null,
+    bayNear: (at) => world.zone.parking.map((bay) => ({ bay, far: Math.hypot(bay.x - at.x, bay.z - at.z) })).sort((a, b) => a.far - b.far).slice(0, 200)
+      .find(({ bay, far }) => far < 150 && !parked.holds(bay) && !fleet.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6) && !save.cars.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6))?.bay ?? null,
   });
   if (own.length > 0) ownCars = own;
   strangers = [...strangers, ...others.map((car, i) => ({ car, at: { x: car.x, z: car.z, heading: car.heading, index: ABROAD_INDEX - i, kind: car.kind, paint: car.colour } }))];
