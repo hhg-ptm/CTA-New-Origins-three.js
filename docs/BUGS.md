@@ -439,7 +439,6 @@ Los coches invisibles no se llegaron a repetir antes del arreglo: las dos causas
 | Fallo o límite | Importancia |
 |---|---|
 | El juego ocupa unos 2,7 GB de memoria, y no se sabe en qué se va la mayor parte | Media |
-| No se guarda la partida | Media |
 | Algunos peatones cruzan por fuera del paso (del 0 al 6 % según el sitio) | Baja |
 
 Los demás límites conocidos están en [STATE.md](STATE.md#problemas-conocidos).

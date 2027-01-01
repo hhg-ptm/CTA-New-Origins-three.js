@@ -97,6 +97,9 @@ kbd {
 .hud-note { padding-left: 12px; border-left: 3px solid var(--lamp); font-size: 18px; line-height: 1.3; transition: opacity 0.35s; animation: arrive 0.25s ease-out; }
 .hud-note.gone { opacity: 0; }
 @keyframes arrive { from { opacity: 0; transform: translateX(-14px); } }
+/* Sobre el borde, lejos de lo que se mira al jugar. */
+.hud-saved { position: absolute; right: 28px; bottom: 8px; font-size: 14px; font-weight: 600; color: var(--dim); text-shadow: var(--shade); opacity: 0; transition: opacity 0.4s; }
+.hud-saved.on { opacity: 0.9; }
 .hud-till { position: absolute; left: 50%; bottom: 92px; display: grid; gap: 6px; width: 300px; margin-left: -150px; font-size: 18px; font-weight: 600; text-align: center; }
 .hud-till i { background: var(--tile); }
 

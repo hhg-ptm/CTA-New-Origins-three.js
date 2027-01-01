@@ -107,6 +107,14 @@ ortográfica) ya no existe.
 - **Pantalla de inicio** (`src/ui/home.ts`, conversación en `src/save/greet.ts`): va sobre la de carga y pregunta con quién se juega mientras la ciudad
   se monta detrás; el juego no echa a andar hasta que se elige. Sin cuenta se empieza siempre de cero y solo se conservan los ajustes. La zona de
   pruebas no pregunta. Medido en este equipo: 6,4 s hasta jugar, lo mismo que antes.
+- **Partida guardada** (`src/save`), solo con cuenta. `format.ts` dice qué se escribe y comprueba lo que se lee; al cambiarlo hay que subir `VERSION` y
+  añadir el paso en `UPGRADES`. `snapshot.ts` la recoge y la repone, `resume.ts` rehace los coches, `keeper.ts` decide cuándo: cada 15 s en el navegador y
+  en el acto al comprar, cobrar, guardar en un maletero, avanzar la historia o subir de estrellas. Recoger y escribir cuesta menos de 0,3 ms.
+  - **Recargar no libra de nada:** la búsqueda sigue con sus estrellas y cargos y el cerco vuelve a empezar entero; malherido, se acaba en el hospital;
+    detenido, en comisaría. Si iba en coche, aparece a pie junto a él, aparcado cerca.
+  - **No se guarda:** peatones, tráfico, patrullas, secuestrados, puertas forzadas, fotos y llamadas del móvil, ni las abolladuras.
+  - **Modo creativo:** se guarda al entrar y se deja de guardar; al salir se vuelve a esa partida. La zona de pruebas no guarda nada.
+  - Para probarlo sin cuenta al desarrollar: `?cuenta=nombre`.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es la ciudad del juego vista desde el mirador de la Montaña, con sus fachadas, tejados y árboles; delante, las
@@ -521,8 +529,8 @@ ortográfica) ya no existe.
   `src/player/rummage.ts` quien las mueve). El contenido cambia cuando la mano llega al fondo, no al pulsar.
 - Lo guardado se queda en ese coche. Si arde, se pierde, con aviso. Si detienen al jugador dentro, se llevan las armas sin licencia y lo
   robado. No se puede vender sin vaciarlo. Un coche ajeno con cosas dentro no desaparece; con más de seis, la grúa avisa por el móvil del que
-  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. No se guarda
-  entre sesiones.
+  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. Va en
+  la partida guardada.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y
@@ -595,8 +603,8 @@ ortográfica) ya no existe.
 - Casimiro escribe al minuto de empezar y espera en la plaza de la Concepción. Hay que llevarse un clásico verde menta de la avenida de San
   Blas y perder a la policía. La dueña, Rosario, llama por el camino. **Dos finales:** Talleres Rosillo (900 € y hasta 600 más según llegue el
   coche) o la ermita de San Marquino (400 € y la vida al máximo). Casimiro paga después lo robado mejor (70 %) o peor (45 %).
-- Si el coche revienta, o detienen o tumban al jugador, se pierde; se vuelve a pedir llamando a Casimiro. El final se guarda en
-  `cta-historia`; una misión a medias no se guarda. En la zona inventada no hay encargo.
+- Si el coche revienta, o detienen o tumban al jugador, se pierde; se vuelve a pedir llamando a Casimiro. El final se guarda con la
+  partida; una misión a medias no: al seguir, Casimiro vuelve a citarlo sin contarlo como fallo. En la zona inventada no hay encargo.
 - Casimiro y Rosario son rincones con `cue`: sin horario, solo vienen cuando la misión los llama.
 
 ### Caídas y puntería
@@ -697,7 +705,7 @@ ortográfica) ya no existe.
 - No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
   y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
 - Recuerdan lo que se hizo (`src/game/cornerMemory.ts`, frases en `caceres-recuerdos.ts`): saludan por ello, cambian de trato, hacen
-  regalos o echan al jugador. Se guarda en el navegador de una partida a otra.
+  regalos o echan al jugador. Se guarda con la partida.
 - Esa gente se descuenta de los vecinos. No cuesta fotogramas: 13,2 ms de mediana a 1080p y p99 de 19,9 ms en recorrido.
 - `__cta.corner('obra', 'hallazgo')` empieza un incidente; sin segundo dato, los lista.
 
@@ -849,7 +857,7 @@ ortográfica) ya no existe.
   vista, oído y recuerdo de los delitos ligado a la ropa y al coche; valentía, agresividad, curiosidad y estrés, que deciden si alguien
   huye, grita, graba, ayuda o se encara; y opiniones sobre el jugador, corrillos y mirones que se forman solos.
 - Al saludar dos veces dice su nombre; después cuenta su historia por entregas y sale su ficha. Lo que ha vivido
-  con el jugador se guarda aunque se marche; no pasa de una partida a otra.
+  con el jugador se guarda aunque se marche, y va en la partida guardada (hasta 150 vecinos).
 - Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
   qué está haciendo cada uno. Lo que ocurre en el barrio se comenta después en las charlas.
 - **Van a algo** (`src/game/agenda.ts`): cinco ganas que crecen con el tiempo (comer, descansar, compañía, diversión, recados) y

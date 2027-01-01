@@ -1,10 +1,41 @@
-import { store } from '../core/storage';
-import { openHome } from '../ui/home';
-import { forgetOldProgress, greet, type Who } from './greet';
+import { safeStore, store } from '../core/storage';
+import { openHome, type Asker } from '../ui/home';
+import { chooseGame, forgetOldProgress, greet, GUEST, type Who } from './greet';
+import { LocalSlot } from './slot';
 
 let enter: (who: Who) => void = () => {};
 /** Se cumple cuando el jugador ha elegido. */
 export const entered = new Promise<Who>((resolve) => { enter = resolve; });
+
+/** Partida que seguramente se va a seguir: su barrio se monta ya, mientras el jugador elige. */
+let likely: LocalSlot | null = null;
+export function likelySpot(): { x: number; z: number } | null {
+  const last = likely?.read();
+  return last?.ok ? { x: last.save.place.x, z: last.save.place.z } : null;
+}
+
+/** Solo al desarrollar: una cuenta de mentira, sin salir de este navegador, para probar el guardado. */
+const TRIAL = import.meta.env.DEV ? new URLSearchParams(location.search).get('cuenta') : null;
+
+/** Al salir del modo creativo se vuelve a la partida sin preguntar otra vez. */
+const STRAIGHT = 'cta-seguir';
+const session = safeStore(() => globalThis.sessionStorage);
+export function comeBack(): void {
+  session.setItem(STRAIGHT, '1');
+  location.reload();
+}
+const straight = session.getItem(STRAIGHT) === '1';
+session.removeItem(STRAIGHT);
+
+async function talk(home: Asker): Promise<Who> {
+  if (TRIAL === null) return greet(home);
+  const slot = likely = new LocalSlot(store, `prueba-${TRIAL}`);
+  const last = slot.read();
+  if (straight && last?.ok) return { as: 'account', save: last.save, shelf: slot, uplink: null };
+  const chosen = await chooseGame(home, slot, [GUEST]);
+  if (chosen.go === 'reload') location.reload();
+  return 'save' in chosen ? { as: 'account', save: chosen.save, shelf: slot, uplink: null } : { as: 'guest' };
+}
 
 /** Pregunta con quién se juega. La zona de pruebas no pregunta: siempre va sin cuenta. */
 export function askWho(): void {
@@ -14,7 +45,7 @@ export function askWho(): void {
     enter({ as: 'guest' });
     return;
   }
-  void greet(home).then((who) => {
+  void talk(home).then((who) => {
     home.close();
     enter(who);
   });

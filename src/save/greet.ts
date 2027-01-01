@@ -1,7 +1,9 @@
-import type { Asker } from '../ui/home';
+import type { Asker, HomeOption } from '../ui/home';
+import type { Reading, SaveGame } from './format';
+import type { Shelf, Uplink } from './keeper';
 
-/** Con quién se juega esta vez. */
-export type Who = { as: 'guest' };
+/** Con quién se juega esta vez; con cuenta, la partida que se sigue, o nada si empieza una. */
+export type Who = { as: 'guest' } | { as: 'account'; save: SaveGame | null; shelf: Shelf; uplink: Uplink | null };
 
 /** Progreso que antes se guardaba en el navegador sin cuenta: quien entra sin ella no hereda nada. */
 const OLD_PROGRESS = ['cta-historia', 'cta-rincones', 'cta-rincones-memoria', 'cta-creativo'] as const;
@@ -10,11 +12,81 @@ export function forgetOldProgress(kept: Pick<Storage, 'removeItem'>): void {
   for (const key of OLD_PROGRESS) kept.removeItem(key);
 }
 
-/** La conversación del principio. */
+export const GUEST: HomeOption = { id: 'guest', label: 'Jugar sin cuenta' };
+export const GUEST_NOTE = 'Sin cuenta se empieza siempre de cero y no se guarda la partida.';
+
+/** Las partidas de una cuenta, estén donde estén. */
+export interface Saves {
+  read(): Reading | null;
+  previous(): Reading | null;
+  backUp(): void;
+  setAside(): void;
+  startOver(): void;
+}
+
+/** «1.240 € · 1 de enero, 20:31». */
+export function describe({ money, at }: Pick<SaveGame, 'money' | 'at'>): string {
+  const when = new Date(at);
+  return `${money.toLocaleString('es-ES')} € · ${when.toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })}, ${when.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+const WHY = {
+  broken: 'Tu última partida está dañada y no se puede abrir. No se ha borrado.',
+  newer: 'Tu partida es de una versión más nueva del juego que la que tienes abierta. Recarga la página para actualizarlo. No se ha borrado.',
+} as const;
+
+export type Chosen = { go: 'play'; save: SaveGame | null } | { go: 'guest' } | { go: string };
+
+/** Qué hacer con las partidas de la cuenta. `more`, las opciones de la cuenta, que atiende quien llama. */
+export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeOption[] = [], hello = ''): Promise<Chosen> {
+  for (;;) {
+    const last = saves.read();
+    if (!last) {
+      const go = await home.ask({ text: hello || undefined, options: [{ id: 'new', label: 'Empezar a jugar', kind: 'main' }, ...more], small: 'La partida se guarda sola.' });
+      if (go === 'new') return { go: 'play', save: null };
+      return { go };
+    }
+    if (last.ok) {
+      const go = await home.ask({
+        text: [hello, `Última partida: ${describe(last.save)}.`].filter(Boolean).join(' '),
+        options: [{ id: 'continue', label: 'Continuar', kind: 'main' }, { id: 'new', label: 'Partida nueva' }, ...more],
+      });
+      if (go === 'continue') {
+        saves.backUp();
+        return { go: 'play', save: last.save };
+      }
+      if (go !== 'new') return { go };
+      const sure = await home.ask({
+        text: '¿Empezar otra partida? La que tienes se guarda como copia anterior y la nueva ocupa su lugar.',
+        options: [{ id: 'no', label: 'No, volver', kind: 'main' }, { id: 'yes', label: 'Sí, empezar de cero', kind: 'danger' }],
+      });
+      if (sure !== 'yes') continue;
+      saves.startOver();
+      return { go: 'play', save: null };
+    }
+    const before = saves.previous();
+    const go = await home.ask({
+      wrong: WHY[last.why],
+      options: [
+        ...(last.why === 'newer' ? [{ id: 'reload', label: 'Recargar', kind: 'main' } as const] : []),
+        ...(last.why === 'broken' && before?.ok ? [{ id: 'before', label: `Usar la copia anterior (${describe(before.save)})`, kind: 'main' } as const] : []),
+        ...(last.why === 'broken' ? [{ id: 'new', label: 'Partida nueva' }] : []), ...more,
+      ],
+    });
+    if (go === 'before' && before?.ok) {
+      saves.setAside();
+      return { go: 'play', save: before.save };
+    }
+    if (go === 'new') {
+      saves.setAside();
+      return { go: 'play', save: null };
+    }
+    return { go };
+  }
+}
+
+/** La conversación del principio, sin cuentas. */
 export async function greet(home: Asker): Promise<Who> {
-  await home.ask({
-    options: [{ id: 'guest', label: 'Jugar sin cuenta', kind: 'main' }],
-    small: 'Sin cuenta se empieza siempre de cero y no se guarda la partida.',
-  });
+  await home.ask({ options: [{ ...GUEST, kind: 'main' }], small: GUEST_NOTE });
   return { as: 'guest' };
 }

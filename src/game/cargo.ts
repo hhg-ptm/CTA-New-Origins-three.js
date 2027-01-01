@@ -101,6 +101,17 @@ export class Cargo {
     return load;
   }
 
+  /** Cambia cada vez que se mete o se saca algo. */
+  get turns(): number {
+    return this.turn;
+  }
+
+  /** Vuelve a cargarlo con lo que tenía en una partida guardada. */
+  refit(car: Vehicle, { cash, goods, slots }: Pick<Load, 'cash' | 'goods' | 'slots'>): void {
+    Object.assign(this.open(car), { cash, goods: [...goods], slots: [...slots] });
+    this.tidy(car);
+  }
+
   private tidy(car: Vehicle): void {
     const load = this.loads.get(car);
     if (load && load.people.length === 0 && load.cash === 0 && load.goods.length === 0 && load.slots.length === 0) this.loads.delete(car);
