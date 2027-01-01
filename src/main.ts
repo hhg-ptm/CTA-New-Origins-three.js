@@ -60,7 +60,7 @@ import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { Doorman } from './game/doorman';
 import { OVER_M, roundBody, StepOver, touches } from './game/fallen';
-import { bikeHarm, carHarm, closing, HURT_MS, RECEIVED, THROWN_MS } from './game/impact';
+import { Accidents, bikeHarm, carHarm, closing, headlong, RECEIVED, RECEIVED_BIKE, THROWN_MS } from './game/impact';
 import { Rummage } from './player/rummage';
 import { lidMove, TRUNK_OPEN_S, TRUNK_SHUT_S, trunkOpen, trunkShut, type TrunkWork, UNLATCH_S } from './core/trunkWork';
 import { parcel } from './render/trunkLid';
@@ -1709,11 +1709,29 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
 /** Daño del golpe: crece con el cuadrado de la velocidad. A 30 km/h apenas se nota; a 150 lo deja ardiendo. */
 const CRASH_HARM = 0.06;
 
-/** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde iba. */
-function jarDriver(speed: number, dx: number, dz: number): void {
-  if (!vehicle.occupied || vehicle instanceof Bike || vehicle.kind === 'bus' || speed < HURT_MS) return;
-  const harm = carHarm(speed);
-  if (speed < THROWN_MS) {
+const accidents = new Accidents<Vehicle>();
+
+/** Lo que le hace el golpe a quien va dentro de un coche. `dx, dz`: hacia dónde lo lanza. De la moto se encarga `spill`. */
+function jar(car: Vehicle, lost: number, taken: number, dx: number, dz: number, mine: boolean): void {
+  if (car instanceof Bike || car.kind === 'bus') return;
+  const { was, now } = accidents.add(car, lost, taken);
+  const harm = carHarm(now) - carHarm(was);
+  if (harm <= 0) return;
+  if (car === vehicle && car.occupied) jarDriver(now, harm, dx, dz);
+  else if (nook?.car === car) hurtPlayer(harm, dx, dz);
+  for (const who of [...traffic.seated(car), ...cargo.peopleIn(car)]) {
+    if (!who.alive) continue;
+    if (!mine) who.accident = true;
+    npcs.damageAgent(who, harm, dx, dz);
+    if (who.alive || !mine) continue;
+    commit(who.role === 'police' ? 'police_homicide' : 'run_over', car.x, car.z, 14);
+    crowd.violence(car.x, car.z, 14, who);
+  }
+}
+
+/** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde lo lanza. */
+function jarDriver(speed: number, harm: number, dx: number, dz: number): void {
+  if (speed < THROWN_MS || !headlong(vehicle.heading, dx, dz)) {
     hurtPlayer(harm, dx, dz);
     return;
   }
@@ -1770,14 +1788,16 @@ function crashCar(car: Vehicle, mine: boolean): void {
   const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * (car.bulk.nose + 0.3)));
   const other = fleet.find((c) => c !== car && c.collides(at.x, at.z, 0.35));
   // Contra otro coche cuenta la velocidad a la que se juntan; contra lo demás, lo que ha frenado.
-  const blow = other ? closing(car.jolt, way, car, other) : car.jolt;
+  // De la moto se cae con toda la velocidad que llevara, aunque el primer roce solo frene una parte.
+  const lost = car instanceof Bike && car.crash > SPILL_MS ? car.jolt + Math.abs(car.speed) : car.jolt;
+  const blow = other ? closing(lost, way, car, other) : lost;
   const force = THREE.MathUtils.clamp((blow - 1.5) / 14, 0.05, 1);
   const [dx, dz] = [Math.sin(car.heading) * way, Math.cos(car.heading) * way];
   crumple(car, car.crashX, car.crashZ, -way);
   if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
-  if (mine) jarDriver(blow, dx, dz);
-  // Al que le dan también lo nota quien va dentro.
-  else if (other === vehicle) jarDriver(blow * RECEIVED, dx, dz);
+  jar(car, Math.min(car.jolt, blow), other ? blow * (other instanceof Bike ? RECEIVED_BIKE : RECEIVED) : 0, dx, dz, mine);
+  // Al que le dan también lo nota quien va dentro: el coche se va y el cuerpo se queda.
+  if (other) jar(other, 0, blow * (car instanceof Bike ? RECEIVED_BIKE : RECEIVED), -dx, -dz, mine);
   if (car instanceof Bike && car.crash > SPILL_MS) spill(car, dx, dz, blow);
   if (!other) return;
   other.root.updateWorldMatrix(true, false);
@@ -6122,6 +6142,7 @@ function step(dt: number, now: number): void {
     view.resize(width, height);
   }
 
+  accidents.tick(dt);
   updateJourney(dt);
   attackDelay = Math.max(0, attackDelay - dt);
   updateReload(dt);
