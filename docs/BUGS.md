@@ -7,6 +7,17 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios, fase 2, 1 de enero
+
+Sin fallos abiertos en lo nuevo. Visto al comprobarlo:
+
+- `npm test` falla por tiempo en tres pruebas: `navigate.test.ts` (límite de 20 s), `middle.test.ts` y `warm.test.ts` (5 s). En el commit anterior
+  (`207a43d`) fallan las mismas y tardan lo mismo; con más margen pasan. No se han tocado.
+- El comparador de paridad de esta rama no se repite: la misma partida sale distinta cada vez. Lo arregla `50ece2b`, aún en otra rama; las cifras
+  de los negocios se han sacado con esa versión. El estado es idéntico salvo el tamaño de la página, por la aplicación nueva del móvil, y las
+  mallas de los 24 trozos no cambian. En imagen difieren la portada del móvil y, por poco, el horizonte en dos paradas, donde se ven de lejos
+  los locales.
+
 ## Registrar un coche robado, 1 de enero
 
 Evidencias en `docs/evidence/papeles`. Hecho en el juego, conduciendo hasta el taller y pagando con Intro.

@@ -42,7 +42,9 @@ ortográfica) ya no existe.
    13. Recinto ferial, con el hípico y la ITV, y polígono Ganadero: **hecho, pendiente de su visto bueno.**
    14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
-7. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
+7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
+   **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
+8. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
 
@@ -973,6 +975,24 @@ ortográfica) ya no existe.
   del día, tiempo, todas las webs y lo más buscado.
 - Capturas: `docs/evidence/movil/` y `docs/evidence/policia-y-webs/` y `docs/evidence/portadas/`.
 
+### Negocios
+
+- **Diez locales en venta** en naves y bajos de parcelas sin viviendas según el Catastro: tres trasteros, dos cultivos, dos talleres de procesado, dos
+  laboratorios y un centro de distribución (`src/world/zones/caceres-locales.ts`). El hueco se recorta del edificio al cargar
+  (`src/world/premises/carve.ts`): `caceres.json` no se toca.
+- **Se compran en la puerta** (`F`), y por orden: trastero, cultivo, procesado, laboratorio y centro. Sin dueño, el portón no se abre. De 4.100 a
+  140.000 €.
+- **Por dentro**, cada tipo tiene su equipo (`premises/gear.ts`) y se ve cómo va: cajas en las estanterías, sacos en el palé, matas que
+  crecen, líquido que baja en los depósitos y lámparas que se encienden (`premises/fittings.ts`). Solo se rehace la capa que cambia de escalón.
+  Muebles, obstáculos y sitios de uso salen de `premises/layout.ts`.
+- **Ordenador**: parar o seguir, pedir material (llega en un minuto) y caja. **Estantería**: dejar y coger. El **móvil** tiene «Negocios», que
+  enseña el estado y lleva hasta la puerta, pero no compra ni gestiona.
+- **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
+  debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
+- **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
+- **Partida**: versión 2. Las de la 1 se abren sin negocios.
+- Todo se une al juego en `src/street/desk.ts`. Capturas: `docs/evidence/negocios/`.
+
 ### Mapa y rutas
 
 - Minimapa abajo a la izquierda (`src/ui/minimap.ts`): gira con la cámara, se aleja al correr en coche y enseña ruta, comercios, coche
@@ -1057,6 +1077,11 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - A 1920 × 1080: 60 FPS en tres sitios, de día y de noche, con p99 por debajo de 19 ms. Capturas en `docs/evidence/limites/`.
 
 ## Problemas conocidos
+
+- **Los negocios aún no dan dinero:** no hay a quién vender hasta la fase 3, así que comprar un local es solo gasto. Precios y gastos están sin equilibrar.
+- La policía no sabe nada de los locales: solo quita la mercancía al detener. Los registros llegan en la fase 4.
+- Los locales no tienen niveles ni mejoras: cambian de aspecto con su estado, no con lo invertido.
+- Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 
 - Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
   (enlaces 6991, 7278, 7281 y 2880), donde pasa siempre.

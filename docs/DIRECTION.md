@@ -4,7 +4,9 @@
 
 Juego de acción en mundo abierto ambientado en Cáceres: a pie y en coche, armas,
 peatones, policía, dinero y misiones. **No es de supervivencia**: sin saqueo de
-casas, hambre, fatiga, peso, fabricación ni trueque.
+casas, hambre, fatiga, peso, trueque ni fabricación de objetos. Los negocios del
+jugador sí producen mercancía, de forma abstracta: material, tiempo y unidades,
+sin explicar ningún método ([ADR-0006](ADR-0006-negocios-y-viviendas.md)).
 
 Todo es original. De Project Zomboid solo se toma la lectura gráfica y la cámara;
 de otros juegos, ni nombres, ni personajes, ni assets.
