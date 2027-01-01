@@ -38,16 +38,18 @@ const WHY = {
 export type Chosen = { go: 'play'; save: SaveGame | null } | { go: 'guest' } | { go: string };
 
 /** Qué hacer con las partidas de la cuenta. `more`, las opciones de la cuenta, que atiende quien llama. */
-export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeOption[] = [], hello = ''): Promise<Chosen> {
+export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeOption[] = [], hello = '', trouble = ''): Promise<Chosen> {
+  let wrong: string | undefined = trouble || undefined;
   for (;;) {
     const last = saves.read();
     if (!last) {
-      const go = await home.ask({ text: hello || undefined, options: [{ id: 'new', label: 'Empezar a jugar', kind: 'main' }, ...more], small: 'La partida se guarda sola.' });
+      const go = await home.ask({ wrong, text: hello || undefined, options: [{ id: 'new', label: 'Empezar a jugar', kind: 'main' }, ...more], small: 'La partida se guarda sola.' });
       if (go === 'new') return { go: 'play', save: null };
       return { go };
     }
     if (last.ok) {
       const go = await home.ask({
+        wrong,
         text: [hello, `Última partida: ${describe(last.save)}.`].filter(Boolean).join(' '),
         options: [{ id: 'continue', label: 'Continuar', kind: 'main' }, { id: 'new', label: 'Partida nueva' }, ...more],
       });
@@ -56,6 +58,7 @@ export async function chooseGame(home: Asker, saves: Saves, more: readonly HomeO
         return { go: 'play', save: last.save };
       }
       if (go !== 'new') return { go };
+      wrong = undefined;
       const sure = await home.ask({
         text: '¿Empezar otra partida? La que tienes se guarda como copia anterior y la nueva ocupa su lugar.',
         options: [{ id: 'no', label: 'No, volver', kind: 'main' }, { id: 'yes', label: 'Sí, empezar de cero', kind: 'danger' }],

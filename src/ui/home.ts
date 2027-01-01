@@ -15,6 +15,8 @@ export interface HomeScreen {
   /** Algo ha fallado: se cuenta aparte para que no pase desapercibido. */
   wrong?: string;
   small?: string;
+  /** Página aparte, que se abre en otra pestaña. */
+  link?: { label: string; href: string };
   options: readonly HomeOption[];
 }
 
@@ -37,7 +39,7 @@ export class Home implements Asker {
     for (const kind of ['keydown', 'keyup'] as const) window.addEventListener(kind, this.hush, true);
   }
 
-  ask({ text, wrong, small, options }: HomeScreen): Promise<string> {
+  ask({ text, wrong, small, link, options }: HomeScreen): Promise<string> {
     return new Promise((resolve) => {
       const buttons = options.map(({ id, label, kind = 'plain', google }) => {
         const button = h('button', { type: 'button', className: kind, onclick: () => resolve(id) });
@@ -46,7 +48,7 @@ export class Home implements Asker {
         button.append(label);
         return button;
       });
-      this.fill([text ? h('p', {}, text) : null, wrong ? h('p.wrong', { role: 'alert' }, wrong) : null, h('nav', {}, ...buttons), small ? h('p.small', { style: 'margin: 12px 0 0' }, small) : null]);
+      this.fill([text ? h('p', {}, text) : null, wrong ? h('p.wrong', { role: 'alert' }, wrong) : null, h('nav', {}, ...buttons), small || link ? h('p.small', { style: 'margin: 12px 0 0' }, small ?? '', small && link ? ' ' : '', link ? h('a', { href: link.href, target: '_blank', rel: 'noopener' }, link.label) : '') : null]);
       buttons[0]?.focus({ preventScroll: true });
     });
   }

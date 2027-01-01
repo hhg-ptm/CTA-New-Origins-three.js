@@ -1,3 +1,6 @@
+import { doorway, knownPlayer } from '../account/doorway';
+import { configured } from '../account/project';
+import { welcome } from '../account/talk';
 import { safeStore, store } from '../core/storage';
 import { openHome, type Asker } from '../ui/home';
 import { chooseGame, forgetOldProgress, greet, GUEST, type Who } from './greet';
@@ -28,7 +31,12 @@ const straight = session.getItem(STRAIGHT) === '1';
 session.removeItem(STRAIGHT);
 
 async function talk(home: Asker): Promise<Who> {
-  if (TRIAL === null) return greet(home);
+  if (TRIAL === null) {
+    if (!configured) return greet(home);
+    const known = knownPlayer(store);
+    if (known !== null) likely = new LocalSlot(store, known);
+    return welcome(home, doorway(store, straight));
+  }
   const slot = likely = new LocalSlot(store, `prueba-${TRIAL}`);
   const last = slot.read();
   if (straight && last?.ok) return { as: 'account', save: last.save, shelf: slot, uplink: null };
