@@ -38,6 +38,20 @@ Los demás peatones no se paran ante un cuerpo: lo atraviesan. No los bloquea, p
   Es del suelo del puente, no de los cuerpos.
 - En el autobús sigue sin haber daño por choque, a propósito.
 
+## El comparador no se repetía, 1 de enero
+
+`tools/medir/paridad.mjs` daba diferencias al comparar una versión consigo misma: 37 de 49 paradas. Era de la herramienta, no del juego.
+
+- **Causa:** durante la carga, el reloj simulado seguía corriendo mientras el navegador descargaba y montaba el juego, y la partida empezaba
+  cada vez a una hora: 1.117, 3.000 y 3.350 ms en tres arranques seguidos. El azar gastado y el estado al empezar eran idénticos. Pero cada paso
+  se mide restando dos horas, y su redondeo depende de lo grandes que sean: ese último decimal bastaba para separar a los vecinos y al tráfico.
+- **Cómo se sabe:** cambiando solo la hora de inicio (3.000, 10.000 o 20.000 ms), la partida cambia. Con un paso de 1/64 s, que no se redondea,
+  empezar a los 3.000 o a los 20.000 ms da el mismo estado.
+- **Arreglo:** en `reloj.js`, el reloj espera a los hilos y a los mensajes del montaje, y la partida empieza siempre a los 10.000 ms. La
+  tolerancia del comparador no ha cambiado.
+- **Comprobado:** cinco partidas de la misma compilación, con las 49 paradas idénticas byte a byte en el estado, y `HEAD` contra `HEAD` sin error. En la
+  imagen queda el ruido de la gráfica, que no viene de aquí: hasta 17 canales por encima de 8 niveles, con el límite en 20.
+
 ## Cámaras en interiores, 30 de diciembre
 
 Medido en 22 interiores (casas, portales, tiendas, naves y centro comercial), lanzando rayos entre el personaje y la cámara contra

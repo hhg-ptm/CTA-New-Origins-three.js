@@ -6,8 +6,8 @@ import { PNG } from 'pngjs';
 /** Niveles de color (de 255) a partir de los cuales una diferencia se cuenta aparte. */
 const NOTABLE = 8;
 /**
- * Metros que puede apartarse un vecino sin contar como diferencia: el mismo juego jugado dos veces ya se aparta uno o dos
- * centímetros en alguna parada. Todo lo demás del estado tiene que ser idéntico.
+ * Metros que puede apartarse un vecino sin contar como diferencia. El mismo juego jugado dos veces no se aparta nada: es margen para
+ * un cambio que solo toque el redondeo. Todo lo demás del estado tiene que ser idéntico.
  */
 const WOBBLE = 0.05;
 const wobbles = (at, gap) => /^\.npcs\.\d+\.[xz]$/.test(at) && gap <= WOBBLE;

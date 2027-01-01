@@ -16,10 +16,24 @@
   let busy = 0, last = real.now(); const track = (p) => { busy += 1; const end = () => { busy -= 1; last = real.now(); }; p.then(end, end); return p; };
   const wrap = (o, k) => { const was = o[k]; o[k] = function (...a) { return track(was.apply(this, a)); }; };
   wrap(window, 'fetch'); for (const k of ['arrayBuffer', 'blob', 'text', 'json']) wrap(Response.prototype, k); wrap(window, 'createImageBitmap');
+  for (const k of ['instantiate', 'instantiateStreaming', 'compile', 'compileStreaming']) wrap(WebAssembly, k);
   const toBlob = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (cb, ...a) { track(new Promise((r) => toBlob.call(this, (b) => { cb(b); r(); }, ...a))); };
-  const W = window.Worker; window.Worker = class extends W { constructor(...a) { super(...a); last = real.now(); this.addEventListener('message', (e) => { last = real.now(); /* Sin sonido: gasta azar del juego según lleguen a tiempo las muestras o no. */ if (e.data?.channels) e.stopImmediatePropagation(); }); } };
+  // Los encargos a otros hilos también son trabajo pendiente. Solo contestan los que llevan nombre: qué texturas pintar o qué tesela del mapa.
+  const W = window.Worker; window.Worker = class extends W {
+    #owed = 0;
+    #paid(n) { n = Math.min(n, this.#owed); this.#owed -= n; busy -= n; last = real.now(); }
+    constructor(...a) {
+      super(...a); last = real.now();
+      this.addEventListener('message', (e) => { this.#paid(1); /* Sin sonido: gasta azar del juego según lleguen a tiempo las muestras o no. */ if (e.data?.channels) e.stopImmediatePropagation(); });
+      this.addEventListener('error', () => this.#paid(Infinity));
+    }
+    postMessage(data, ...a) { super.postMessage(data, ...a); if (typeof data === 'string' || data?.key) { this.#owed += 1; busy += 1; } }
+    terminate() { super.terminate(); this.#paid(Infinity); }
+  };
   const ge = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? null : ge.call(this, n); };
   const ch = new MessageChannel(); const q = []; ch.port1.onmessage = () => q.shift()(); const turn = () => new Promise((r) => { q.push(r); ch.port2.postMessage(0); });
+  // El juego monta la ciudad por tandas que se encadenan con mensajes: mientras quede uno por llegar, no ha acabado.
+  const MC = window.MessageChannel; window.MessageChannel = class extends MC { constructor() { super(); for (const [from, to] of [[this.port1, this.port2], [this.port2, this.port1]]) { const send = from.postMessage.bind(from); from.postMessage = (...a) => { busy += 1; send(...a); }; to.addEventListener('message', () => { busy -= 1; last = real.now(); }); } } };
   const rest = (ms) => new Promise((r) => real.st(r, ms));
   const settle = async (quiet = 0) => { for (;;) { await turn(); await turn(); if (busy) { await rest(1); continue; } if (quiet && real.now() - last < quiet) { await rest(4); continue; } return; } };
   // Un sombreador que no enlaza no avisa: lo que pinta desaparece sin más.
@@ -35,7 +49,24 @@
   window.__h = {
     real, errors, unlinked, settle, get calls() { return calls; }, get clock() { return clock; },
     async frames(n, quiet = 0) { for (let i = 0; i < n; i += 1) await one(quiet); },
-    async boot() { const guest = () => document.querySelector('[data-enter="guest"]')?.click(); while (!window.__cta) { guest(); await one(20); await rest(2); } guest(); for (let i = 0; i < 4000 && !document.querySelector('#loading.gone') && document.querySelector('#loading'); i += 1) await one(8); },
+    /**
+     * Carga el juego y deja el reloj en `at`, justo antes del primer fotograma de la partida.
+     * Descargar y montar el juego dura lo que dure: el reloj solo avanza si alguien espera un fotograma o un temporizador corto. Si corriera
+     * mientras tanto, la partida empezaría cada vez a una hora, y el redondeo de cada paso saldría distinto. Los temporizadores largos son
+     * plazos por si algo falla: no cuentan.
+     */
+    async boot(at = 10000) {
+      const loading = () => document.querySelector('#loading') && !document.querySelector('#loading.gone');
+      const due = () => rafs.length || idles.size || [...timers.values()].some((t) => t.at - clock < 1000);
+      for (let moved = real.now(); !window.__cta || loading();) {
+        document.querySelector('[data-enter="guest"]')?.click();
+        await settle(8);
+        if (due()) { await one(); moved = real.now(); } else await rest(2);
+        if (real.now() - moved > 90000) throw new Error('La carga no avanza');
+      }
+      if (clock > at) throw new Error(`La carga ha gastado ${Math.round(clock)} ms de reloj, más de los ${at} previstos`);
+      clock = at;
+    },
     async quiet(max = 3000) { let n = 0; for (; n < max; n += 1) { await one(3); if (!idles.size) { await settle(30); if (!idles.size) break; } } return n; },
     seed(k) { gen = mul(k); calls = 0; },
     // Cargar ocupa un fotograma más o menos según el equipo: la partida empieza siempre a la misma hora.
