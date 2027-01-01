@@ -2925,7 +2925,7 @@ function ticketPlayer(): void {
   force.standDown();
   sound.play('ping', null, { gain: 0.4 });
   notify(`Multa de ${euros.toLocaleString('es-ES')} €. Puedes irte.`, 3600);
-  if (lines) apps.receive('Policía Local', `Denuncia: ${lines}.`);
+  if (lines) apps.receive('Ronda Local', `Denuncia: ${lines}.`);
 }
 
 let policeEye = 0;
@@ -6759,7 +6759,7 @@ interface CtaApi {
   heist(thief: number, victim?: number): void;
   /** Pone delante un coche patrulla parado, para verlo de cerca; con luces o sin ellas. */
   unit(index: number, x: number, z: number, headingDeg: number, lit: boolean): void;
-  /** Pone en fila agentes a pie, municipales o de la Nacional, y devuelve quiénes son. */
+  /** Pone en fila agentes a pie, de la Ronda Local o de la Policía Central, y devuelve quiénes son. */
   squad(x: number, z: number, count: number, national: boolean, first?: number): number[];
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;

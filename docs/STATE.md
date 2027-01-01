@@ -63,11 +63,11 @@ ortográfica) ya no existe.
 - Taller (`src/game/tuning.ts`): pintura brillante, metalizada, mate, satinada, perlada y cromados; pinzas de freno, seis escapes
   (`src/render/exhaust.ts`), petardeo con llama, alerones y humo de rueda de color. `W` con el freno echado quema rueda.
   Capturas en `docs/evidence/coches-y-taller/`.
-- Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Nacional) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
+- Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Central) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
   pequeñas (`door_glass`) y costado de una pieza. Los turismos corrientes comparten la cara `hatch` con distinto `style`. Siguen siendo antiguos
   a propósito el clásico, el Tora, la Romera, el Encina, el Yama y el todoterreno.
 - En primera persona, sin apuntar, las dos manos cogen el arma, y hombros y codos giran con la mirada (`LOW` en `src/game/hold.ts`).
-- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo, Romera y el furgón de la Nacional): portones que se abren, sitio para ir sentado detrás aunque conduzca
+- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo, Romera y el furgón de la Central): portones que se abren, sitio para ir sentado detrás aunque conduzca
   un vecino, carga (armas, munición, dinero y botín) y gente secuestrada, de dos a cuatro personas según el modelo. El secuestro es un delito
   propio y, con la furgoneta a más de 40 m durante 75 s, quienes van dentro se escapan y avisan. Capturas en `docs/evidence/furgones/`.
 - El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.
@@ -740,14 +740,15 @@ ortográfica) ya no existe.
   llevárselo hay que sacar el cuerpo. La ambulancia no atiende a los que siguen dentro de un coche.
 
 - `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Por orden de
-  salida: dos coches de la Local y, desde tres estrellas, todocamino, compacto y furgón de la Nacional (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
+  salida: dos coches de la Ronda Local y, desde tres estrellas, todocamino, compacto y furgón de la Central (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
 - Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
   Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
   atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
 - Modelos `patrol` (lo comparten los dos cuerpos), `zeta` y `furgon` en `tools/create_car.py`, los dos primeros con frontal `modern`: puente de luces, destellos,
   foco, mampara, portátil y antenas. Son propios y sin marca: no copian un vehículo concreto.
-- La decoración (`src/render/livery.ts`) sigue fotos de los coches de Cáceres: la Local, blanca con damero azul, barrido amarillo, escudo y 092; la
-  Nacional, azul con techo y montantes blancos, bandera y 091. El emblema de la Nacional es inventado.
+- La decoración (`src/render/livery.ts`) es de cuerpos inventados, sin nombres, escudos ni banderas de los de verdad: la Ronda Local,
+  blanca con damero azul, barrido amarillo y un farol por escudo; la Policía Central, azul con techo blanco y bandas celeste y plata. La ambulancia es del
+  Servicio Urbano de Ambulancias (SUA). Todos llevan el 112.
 - Agentes (`src/render/officers.ts`): `officerLook` da a cada uno, por su número, sexo, cara, pelo y talla fijos; un 42 % son mujeres (más que en la
   realidad). `equip` cose rótulos, parches, gorra, cinturón, funda, grilletes, defensa y emisora sobre la ropa, ya con su complexión, y se funde con la
   figura. `__cta.squad(x, z, n, nacional)` los pone en fila.
@@ -832,8 +833,8 @@ ortográfica) ya no existe.
 - Búsqueda (`src/game/manhunt.ts`): zona que crece, visible en el mapa con lo que ve cada agente. Buscan la ropa o el
   coche que vio el testigo; cambiarlos sin ser visto ayuda. Escapar de tres o más deja cuatro minutos de orden de busca.
 - Detenido: sale cuatro horas después a la puerta de la comisaría más cercana, con la multa desglosada en el móvil y sin las armas
-  ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Nacional (avenida Pierre de Coubertin), Policía Local y Guardia Civil.
-  La altura de las torres de la Nacional está estimada por fotos.
+  ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Central (avenida Pierre de Coubertin), Ronda Local y Guardia Campera, inventadas.
+  La altura de las torres de la Central está estimada por fotos.
 - El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
   a la puerta del hospital más cercano y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
 - Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
