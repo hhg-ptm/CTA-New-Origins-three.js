@@ -306,6 +306,23 @@ function addBox(
   return mesh;
 }
 
+/** Un arma tirada en el suelo, de lado, con el mismo aro que los alijos. */
+export function createDroppedModel(weaponId: string): THREE.Group {
+  const root = new THREE.Group();
+  root.name = `dropped-${weaponId}`;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 28), new THREE.MeshBasicMaterial({ color: 0xd9a441, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.012;
+  const weapon = createWeaponModel(weaponId);
+  weapon.rotation.set(-Math.PI / 2, -Math.PI / 2, 0, 'YXZ');
+  // Centrada en el aro y apoyada, sea cual sea su medida.
+  const box = new THREE.Box3().setFromObject(weapon);
+  weapon.position.set(-(box.min.x + box.max.x) / 2, 0.006 - box.min.y, -(box.min.z + box.max.z) / 2);
+  weapon.traverse((node) => { node.castShadow = node instanceof THREE.Mesh; });
+  root.add(ring, weapon);
+  return root;
+}
+
 /**
  * Alijo visible en el suelo: maletín abierto con el arma y un aro dorado que
  * señala que se puede recoger con `F`.

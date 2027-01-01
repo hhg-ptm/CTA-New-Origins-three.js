@@ -64,6 +64,8 @@ export interface ShopSpec {
   /** Deshace lo probado sin comprar. */
   revert?(): void;
   onClose?(): void;
+  /** Con una sola sección, a dónde se vuelve con Esc en vez de salir. */
+  back?(): void;
 }
 
 const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
@@ -183,7 +185,8 @@ export class ShopUi {
 
   private back(): void {
     if (this.tab === null || !this.spec || this.spec.tabs.length === 1) {
-      this.close();
+      if (this.spec?.back) this.spec.back();
+      else this.close();
       return;
     }
     const from = this.tab;
@@ -234,7 +237,7 @@ export class ShopUi {
     const said = offer.blocked ?? offer.run();
     if (!this.spec) return;
     this.render();
-    this.say(said, bad);
+    this.say(said || null, bad);
   }
 
   /** La otra opción del artículo elegido. */
@@ -244,7 +247,7 @@ export class ShopUi {
     const said = also.run();
     if (!this.spec) return;
     this.render();
-    this.say(said);
+    this.say(said || null);
   }
 
   /** Lo que contestan; sin nada, se lee la descripción. */
@@ -310,7 +313,7 @@ export class ShopUi {
         now === before ? null : h(now > before ? 'i.more' : 'i.less', { style: `left:${Math.min(now, before)}%;width:${Math.abs(now - before)}%` })), h('b', {}, text));
     });
     this.side.replaceChildren(
-      ...(this.live ? [] : [h('img', { src: offer.image, alt: '' })]), h('h2', {}, offer.name), ...stats,
+      ...(this.live ? [] : offer.image ? [h('img', { src: offer.image, alt: '' })] : []), h('h2', {}, offer.name), ...stats,
       ...(this.live ? [] : [h('div.shop-cost', {}, h('span', {}, offer.owned ?? ''), h('b', {}, priceOf(offer)))]),
     );
   }

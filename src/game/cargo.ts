@@ -131,8 +131,12 @@ export class Cargo {
   take(car: Vehicle, to: Inventory, index: number): boolean {
     const load = this.of(car);
     const slot = load?.slots[index];
-    if (!load || !slot || !to.add(slot.item, slot.qty, slot.meta)) return false;
-    load.slots.splice(index, 1);
+    if (!load || !slot) return false;
+    // De la munición, la que quepa; el resto se queda.
+    const qty = Math.min(slot.qty, to.room(slot.item));
+    if (!to.add(slot.item, qty, slot.meta)) return false;
+    slot.qty -= qty;
+    if (slot.qty === 0) load.slots.splice(index, 1);
     this.tidy(car);
     return true;
   }

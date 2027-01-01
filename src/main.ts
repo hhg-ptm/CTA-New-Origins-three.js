@@ -133,7 +133,10 @@ import {
   steadied,
 } from './game/weapons';
 import { Reticle } from './ui/reticle';
-import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
+import { createDroppedModel, createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
+import { GroundWeapons, type Dropped } from './game/groundWeapons';
+import { CARRY, POCKETS, reachOf, regain, release, rivals, roomFor } from './game/loadout';
+import { swapScreen } from './ui/swap';
 import { gripHand } from './game/gripHands';
 import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
@@ -1079,7 +1082,7 @@ function upAbove({ x, y, z, floor }: { x: number; y: number; z: number; floor: n
 
 const FREE_PUNCH = { damage: 18, range: 1.8, cooldownMs: 520 } as const;
 
-const inventory = new Inventory();
+const inventory = new Inventory(roomFor);
 const wallet = new Wallet(START_MONEY);
 const market = new Market();
 const crime = new CrimeTracker();
@@ -1109,6 +1112,9 @@ const pickupViews = new Map<string, THREE.Group>();
 const pickupRoot = new THREE.Group();
 pickupRoot.name = 'weapon-pickups';
 scene.add(pickupRoot);
+/** Las que ha soltado el jugador. */
+const ground = new GroundWeapons();
+scene.add(ground.root);
 
 // ------------------------------------------------------------------- sonido
 
@@ -1981,6 +1987,69 @@ function syncPickups(): void {
     const group = pickupVisual(spawn);
     group.visible = !pickedPickups.has(spawn.id);
   }
+  ground.sync(player.position.x, player.position.z);
+}
+
+/** ¿Hay un arma en ese punto al otro lado de una pared? Hay que estar en la misma casa, o los dos en la calle. */
+const sameHouse = (at: { x: number; z: number }): boolean => world.buildingAt(at.x, at.z) === world.buildingAt(player.position.x, player.position.z);
+const droppedNear = (): Dropped | null => (vehicle.occupied ? null : ground.near(player.position.x, player.position.z, player.floor, 1.1, sameHouse));
+
+/** Suelta a los pies un arma de las que lleva. */
+function dropWeapon(id: string): void {
+  const slot = release(inventory, arsenal, id);
+  if (!slot) return;
+  const { x, z } = player.position;
+  const { floor } = player;
+  const home = world.buildingAt(x, z);
+  ground.drop(slot, { x, z, floor }, (gx, gz) => world.groundAt(gx, gz) + floor * FLOOR_M, (gx, gz, wide) => world.buildingAt(gx, gz) === home && !footWorld.collide(gx, gz, wide, floor), Math.atan2(player.facingX, player.facingZ));
+  syncEquippedWeapon();
+}
+
+/** Coge un arma si hay hueco; si no, pregunta por cuál se cambia. `take` la coge de verdad y cuenta cómo ha ido; `back`, a dónde se vuelve. */
+function makeRoom(weapon: WeaponDef, take: () => string, back: (said: string) => void, leave?: () => void): void {
+  const old = rivals(inventory, arsenal, weapon);
+  if (old.length === 0) {
+    back(take());
+    return;
+  }
+  releaseInput();
+  shopUi.show(swapScreen({
+    wanted: weapon.name.toLowerCase(), long: weapon.twoHanded, most: CARRY[reachOf(weapon)], money: () => wallet.balance,
+    old: old.map(({ weapon: w, legal, serial }) => ({ id: w.id, name: w.name, image: thumbs.get(w.id), note: `${legal ? serial : 'Sin licencia'}${w.magazine ? ` · ${arsenal.loaded(w.id)} dentro` : ''}` })),
+    places: [{ id: 'suelo', verb: 'Dejarla en el suelo', text: 'Se queda a tus pies, con sus balas y su licencia. Puedes volver a por ella.' }],
+    swap(id) {
+      const name = weaponById(id)!.name.toLowerCase();
+      dropWeapon(id);
+      const said = `${take()} Has dejado ${name} en el suelo.`;
+      back(said);
+      return said;
+    },
+    cancel: () => back(''),
+    leave,
+  }));
+}
+
+/** Recoge una de las que había soltado. */
+function takeDropped(one: Dropped): void {
+  const weapon = weaponById(one.slot.item.id);
+  if (!weapon) return;
+  if (inventory.count(weapon.id) > 0) {
+    notify('Ya llevas una igual.');
+    return;
+  }
+  makeRoom(weapon, () => {
+    ground.lift(one);
+    regain(inventory, arsenal, one.slot);
+    arsenal.equip(inventory, weapon.id);
+    syncEquippedWeapon();
+    return `Coges ${weapon.name.toLowerCase()}.`;
+  }, afterSwap);
+}
+
+/** De vuelta a la calle tras elegir. */
+function afterSwap(said: string): void {
+  shopUi.close();
+  if (said) notify(said, 3200);
 }
 
 function pickupNear(): PickupSpawn | null {
@@ -2001,16 +2070,24 @@ function pickupNear(): PickupSpawn | null {
 function takePickup(spawn: PickupSpawn): void {
   const weapon = weaponById(spawn.weaponId);
   if (!weapon) return;
-  if (!addIllegalWeapon(inventory, weapon)) {
+  if (inventory.count(weapon.id) > 0) {
     notify('Ya tienes esa arma.');
     return;
   }
+  makeRoom(weapon, () => stealPickup(spawn, weapon), (said) => {
+    shopUi.close();
+    if (said) notify(said, 4800);
+  });
+}
+
+function stealPickup(spawn: PickupSpawn, weapon: WeaponDef): string {
+  addIllegalWeapon(inventory, weapon);
   pickedPickups.set(spawn.id, weapon.id);
   const group = pickupViews.get(spawn.id);
   if (group) group.visible = false;
   arsenal.equip(inventory, weapon.id);
   syncEquippedWeapon();
-  notify(`${weapon.name}: sin registrar y sin licencia. Es ilegal llevarla a la vista.`, 4800);
+  return `${weapon.name}: sin registrar y sin licencia. Es ilegal llevarla a la vista.`;
 }
 
 // ------------------------------------------------------------ testigos y delito
@@ -3136,6 +3213,7 @@ async function warmUp(): Promise<void> {
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
+  spare.push(createDroppedModel('knife'));
   // La mano que sostiene el arma larga cambia de forma.
   const grip = gripHand('smg', weaponHold('smg').shape!, 'Left');
   spare.push(standIn(plain({}), {}, grip));
@@ -3323,7 +3401,7 @@ function weaponStats(w: WeaponDef): Stat[] {
   return stats;
 }
 
-function weaponOffers(): Offer[] {
+function weaponOffers(shop: Building): Offer[] {
   return SHOP_WEAPONS.map((weapon) => {
     const price = market.buyPrice(weapon);
     const owned = inventory.count(weapon.id) > 0;
@@ -3333,11 +3411,17 @@ function weaponOffers(): Offer[] {
       text: `${weapon.description}${ammo ? ` Usa ${ammo.name.toLowerCase()}.` : ''}`,
       ...(owned ? { owned: 'La tienes', blocked: 'Ya la tienes' } : wallet.canAfford(price) ? {} : { blocked: 'No te llega' }),
       run() {
-        const result = buyShopWeapon(wallet, inventory, market, registry, weapon, performance.now() / 1000);
-        if (!result.ok) return 'No se ha podido hacer la compra.';
-        arsenal.equip(inventory, weapon.id);
-        syncEquippedWeapon();
-        return `${weapon.name} es tuya, con la licencia ${result.serial}.`;
+        const buy = (): string => {
+          const result = buyShopWeapon(wallet, inventory, market, registry, weapon, performance.now() / 1000);
+          if (!result.ok) return 'No se ha podido hacer la compra.';
+          arsenal.equip(inventory, weapon.id);
+          syncEquippedWeapon();
+          return `${weapon.name} es tuya, con la licencia ${result.serial}.`;
+        };
+        if (rivals(inventory, arsenal, weapon).length === 0) return buy();
+        // Se paga después de elegir cuál se deja.
+        makeRoom(weapon, buy, () => openShop(shop, weapon.id));
+        return '';
       },
     };
   });
@@ -3347,9 +3431,9 @@ function ammoOffers(): Offer[] {
   return AMMO_CATALOG.map((ammo) => {
     const price = ammoPackPrice(ammo, market);
     return {
-      id: ammo.id, name: `${ammo.name} × ${ammo.packSize}`, image: thumbs.get(ammo.id), price, verb: 'Comprar caja', owned: `Llevas ${inventory.count(ammo.id)}`,
+      id: ammo.id, name: `${ammo.name} × ${ammo.packSize}`, image: thumbs.get(ammo.id), price, verb: 'Comprar caja', owned: `Llevas ${inventory.count(ammo.id)} de ${POCKETS[ammo.id]}`,
       text: `Para ${WEAPON_CATALOG.filter((w) => w.shop && w.ammoId === ammo.id).map((w) => w.name.toLowerCase()).join(' y ')}.`,
-      ...(wallet.canAfford(price) ? {} : { blocked: 'No te llega' }),
+      ...(!wallet.canAfford(price) ? { blocked: 'No te llega' } : inventory.canAdd(ammo, ammo.packSize) ? {} : { blocked: 'No te cabe otra caja' }),
       run: () => (buyAmmoPack(wallet, inventory, market, ammo) ? `${ammo.packSize} más a la bolsa.` : 'No te llega.'),
     };
   });
@@ -3361,12 +3445,12 @@ function saleOffers(): Offer[] {
     owned: legal ? serial : 'Sin licencia', text: legal ? `Registrada a tu nombre con el número ${serial}.` : 'Aquí no se tocan armas sin registrar.',
     ...(legal ? {} : { blocked: 'No la aceptan' }),
     run() {
-      arsenal.unload(inventory, weapon);
+      const left = arsenal.unload(inventory, weapon);
       const result = sellRegisteredWeapon(wallet, inventory, market, registry, weapon.id);
       if (!result.ok) return 'Solo recompran armas con licencia.';
       arsenal.prune(inventory);
       syncEquippedWeapon();
-      return `Vendida por ${result.price} €.`;
+      return `Vendida por ${result.price} €.${left > 0 ? ` No te cabían ${left} balas y se han ido con ella.` : ''}`;
     },
   }));
 }
@@ -3817,7 +3901,7 @@ function dance(): void {
   crowd.corners.applaud(presence);
 }
 
-function openShop(shop: Building): void {
+function openShop(shop: Building, focus?: string): void {
   const kind = shop.def.kind;
   if (!isShop(kind)) return;
   if (!attended(npcs.agents.find((a) => a.role === 'clerk' && world.buildingAt(a.x, a.z) === shop))) return;
@@ -3832,9 +3916,9 @@ function openShop(shop: Building): void {
     line: shop.def.fit ? shop.def.fit.greet : kind === 'gunshop' ? 'Todo lo que se vende aquí sale con licencia a tu nombre.' : kind === 'store' ? 'Buenas, ¿qué te pongo?' : '¿Qué va a ser?',
     money: () => wallet.balance,
     tabs: kind === 'gunshop' ? [
-      { title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
+      { title: 'Armas', empty: '', offers: () => weaponOffers(shop) }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
     ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[shop.def.fit?.club ? 'club' : (kind as 'store' | 'bar')].map(goodOffer) }],
-  });
+  }, focus);
 }
 
 function openWheel(): void {
@@ -4012,6 +4096,11 @@ function interact(): void {
   }
   if (carAtHand(px, pz)) {
     toggleVehicle();
+    return;
+  }
+  const dropped = droppedNear();
+  if (dropped) {
+    takeDropped(dropped);
     return;
   }
   const dealer = dealerAt(px, pz);
@@ -4914,19 +5003,20 @@ function grab(): void {
 }
 
 /** Lo que se guarda y lo que se saca de la caja. */
-function openCargo(car: Vehicle): void {
+function openCargo(car: Vehicle, focus?: string): void {
   releaseInput();
   // Los portones no se cierran con las manos dentro.
   cargoOpen = car;
   const amount = (qty: number): string => (qty > 1 ? `× ${qty}` : '');
   const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
   const name = (slot: { item: { name: string } }): string => slot.item.name.replace(' (sin registrar)', '');
+  const leave = (): void => {
+    cargoOpen = null;
+    closeGate(car);
+  };
   shopUi.show({
     name: `${CAR_MODELS[car.kind].name.charAt(0).toUpperCase()}${CAR_MODELS[car.kind].name.slice(1)}`, line: 'La parte de atrás.', money: () => wallet.balance,
-    onClose() {
-      cargoOpen = null;
-      closeGate(car);
-    },
+    onClose: leave,
     tabs: [
       {
         title: 'Dentro', empty: 'No hay nada. Cambia de sección para guardar algo.',
@@ -4943,8 +5033,19 @@ function openCargo(car: Vehicle): void {
             })),
             ...load.slots.map((slot, i): Offer => ({
               id: `dentro-${slot.item.id}-${i}`, name: name(slot), image: thumbs.get(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Coger', text: weaponById(slot.item.id)?.weaponType ? 'Bien envuelta en una manta.' : 'Cajas apiladas contra el mamparo.',
-              ...(inventory.canAdd(slot.item, slot.qty) ? {} : { blocked: 'Ya llevas una' }),
-              run: () => (cargo.take(car, inventory, i) ? 'Lo llevas encima.' : 'No te cabe.'),
+              ...(slot.item.stackable ? (inventory.room(slot.item) > 0 ? {} : { blocked: 'No te cabe más' }) : inventory.count(slot.item.id) > 0 ? { blocked: 'Ya llevas una' } : {}),
+              run() {
+                const weapon = weaponById(slot.item.id);
+                const take = (): string => {
+                  const before = slot.qty;
+                  if (!cargo.take(car, inventory, cargo.of(car)?.slots.indexOf(slot) ?? -1)) return 'No te cabe.';
+                  if (weapon) arsenal.unpack(inventory, weapon.id);
+                  return slot.qty > 0 && slot.item.stackable ? `Coges ${before - slot.qty}; el resto no te cabe.` : 'Lo llevas encima.';
+                };
+                if (!weapon || rivals(inventory, arsenal, weapon).length === 0) return take();
+                makeRoom(weapon, take, () => openCargo(car, `dentro-${slot.item.id}-${i}`), leave);
+                return '';
+              },
             })),
             ...(load.goods.length > 0 ? [{ id: 'botin', name: `${load.goods.length} objetos`, image: thumbs.get('loot'), price: 0, tag: '', verb: 'Coger', text: `${load.goods.map((g) => g.name).join(', ')}.`, run() { for (const g of cargo.unpile(car)) swag.add(g); return 'Los llevas encima.'; } }] : []),
             ...(load.cash > 0 ? [{ id: 'fajos', name: 'Dinero', image: thumbs.get('cash'), price: 0, tag: euros(load.cash), verb: 'Coger', text: 'Fajos debajo del poyete.', run() { wallet.earn(cargo.cashOut(car)); return 'De vuelta al bolsillo.'; } }] : []),
@@ -4957,6 +5058,7 @@ function openCargo(car: Vehicle): void {
           ...inventory.items().map((slot): Offer => ({
             id: `guarda-${slot.item.id}`, name: name(slot), image: thumbs.get(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Guardar', text: 'Aquí no te lo quitan si te detienen.',
             run() {
+              arsenal.pack(inventory, slot.item.id);
               if (!cargo.put(car, inventory, slot.item.id)) return 'No se puede.';
               arsenal.prune(inventory);
               syncEquippedWeapon();
@@ -4975,7 +5077,7 @@ function openCargo(car: Vehicle): void {
         ],
       },
     ],
-  });
+  }, focus);
 }
 let cargoOpen: Vehicle | null = null;
 /** Furgonetas que se ven sin techo desde arriba. */
@@ -5537,13 +5639,13 @@ window.addEventListener('wheel', (event) => {
 
 // --------------------------------------------------------------- modo creativo
 
-/** Todas las armas de la armería, con licencia y cargadas. */
+/** Dos cortas y dos largas de la armería, con licencia, cargadas y con toda la munición que cabe. */
 function armUp(): void {
-  for (const weapon of SHOP_WEAPONS) {
-    if (!arsenal.owned(inventory).some((o) => o.weapon.id === weapon.id)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
+  for (const weapon of SHOP_WEAPONS.filter((w) => w.id !== 'bat')) {
+    if (inventory.canAdd(weapon)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
     const ammo = ammoById(weapon.ammoId);
-    if (ammo && inventory.count(ammo.id) < 200) inventory.add(ammo, 200 - inventory.count(ammo.id));
-    arsenal.load(inventory, weapon);
+    if (ammo) inventory.add(ammo, inventory.room(ammo));
+    if (inventory.count(weapon.id) > 0) arsenal.load(inventory, weapon);
   }
   refreshHudNow();
 }
@@ -5845,7 +5947,7 @@ function step(dt: number, now: number): void {
       crime.clear();
       hunt.clear();
     }
-    for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, 200);
+    for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, inventory.room(ammo));
   }
   countFleet();
   const onFoot = !vehicle.occupied && !carrier();
@@ -6204,7 +6306,8 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (car) {
     const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isStranger(car) || official(car.kind)));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
-  } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
+  } else if (droppedNear()) list.push(key('use', `Coger ${droppedNear()!.slot.item.name.toLowerCase()}`));
+  else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
   else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
   else if (crowd.corners.prompt(presence)) return [...list, key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
@@ -6393,6 +6496,9 @@ interface CtaApi {
     parties: { kind: string; members: number[]; landed: number; balls: number }[];
     fugitive: number | null;
     pickups: string[];
+    /** Lo que lleva encima y lo que ha dejado en el suelo. */
+    carried: string[];
+    dropped: { id: string; x: number; z: number; rounds: number }[];
     licenses: string[];
     aiming: boolean;
     loaded: number;
@@ -6587,9 +6693,12 @@ const api: CtaApi = {
   arm(weaponId: string): void {
     const weapon = weaponById(weaponId);
     if (!weapon) return;
-    inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
+    // Si no hay hueco, deja la primera de su tamaño.
+    const [old] = rivals(inventory, arsenal, weapon);
+    if (old) dropWeapon(old.weapon.id);
+    if (inventory.canAdd(weapon)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
     const ammo = ammoById(weapon.ammoId);
-    if (ammo) inventory.add(ammo, 60);
+    if (ammo) inventory.add(ammo, Math.min(60, inventory.room(ammo)));
     arsenal.load(inventory, weapon);
     arsenal.equip(inventory, weaponId);
     syncEquippedWeapon();
@@ -6678,6 +6787,8 @@ const api: CtaApi = {
       parties: crowd.parties.map((q) => ({ kind: q.def.kind, members: q.members.flatMap((m) => (m ? [m.self.id] : [])), landed: q.members.filter((m) => m?.landed).length, balls: q.balls.length })),
       fugitive: crowd.fugitive?.id ?? null,
       pickups: world.weaponPickups.filter((p) => !pickedPickups.has(p.id)).map((p) => p.id),
+      carried: inventory.items().map(({ item, qty }) => `${item.id}:${qty}`),
+      dropped: ground.list.map((o) => ({ id: o.slot.item.id, x: o.x, z: o.z, rounds: (o.slot.meta?.rounds as number | undefined) ?? 0 })),
       licenses: registry.list().map((record) => `${record.serial}:${record.weaponId}`),
       aiming: player.isAiming,
       loaded: arsenal.equippedId ? arsenal.loaded(arsenal.equippedId) : 0,
