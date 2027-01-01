@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { safeStore } from '../core/storage';
+import { goodById, type Site } from '../empire/catalog';
+import { Empire } from '../empire/empire';
 import { Cargo } from '../game/cargo';
 import { CarOrders } from '../game/carOrders';
 import { CrimeTracker } from '../game/crime';
@@ -27,6 +29,9 @@ import { capture, tuningOf, type Now, type Parts } from './snapshot';
 const cued: string[][] = [];
 const hooks = new Proxy({}, { get: (_, key) => (key === 'cast' ? (ids: string[]) => void cued.push(ids) : () => {}) }) as StoryHooks;
 
+const SHED: Site = { id: 'trastero', kind: 'trastero', name: 'TRASTEROS', rate: 1 };
+const GROW: Site = { id: 'cultivo', kind: 'cultivo', name: 'VIVEROS', rate: 1 };
+
 /** Las piezas de verdad; de la gente, solo lo que la partida usa. */
 function fresh(): Parts {
   const registry = new WeaponRegistry();
@@ -40,7 +45,7 @@ function fresh(): Parts {
       corners: { sites: [{ known: true, def: { id: 'plaza' } }], save: () => ({ day: 2, bag: ['llave'], corners: {} }), load: (known: string[], memory: unknown) => Object.assign(corners, { known, memory }), seen: corners } as never,
       save: () => people, load: (p) => Object.assign(people, p),
     },
-    cargo: new Cargo(), taken: new Map(), ground: new GroundWeapons(), played: () => 1000,
+    cargo: new Cargo(), taken: new Map(), ground: new GroundWeapons(), played: () => 1000, empire: new Empire([SHED, GROW]),
   };
 }
 const nowOf = (car: Vehicle, more: Partial<Now> = {}): Now => ({
@@ -84,6 +89,8 @@ describe('partida', () => {
     g.rummaged.load({ 'casa-1:cama': 30 }, 1000);
     g.cargo.refit(stolen, { cash: 50, goods: [{ name: 'Cuadro', value: 300 }], slots: [{ item: weaponById('shotgun')!, qty: 1 }] });
     g.crime.report('theft', 1, 1, 1, 990);
+    g.inventory.add(goodById('ambar')!, 4);
+    g.empire.load({ seconds: 900, businesses: [{ site: 'cultivo', stock: { hierba: 7 }, feed: 9, ordered: 6, due: 20, batch: 100, cash: 340, debt: 0, shift: 30, paused: false, made: 7, spent: 9000 }] });
     const save = through(capture(g, nowOf(mine, { others: [stolen], driven: stolen, plates: 3 }), 5));
 
     const h = fresh();
@@ -95,6 +102,8 @@ describe('partida', () => {
     expect(back.driven).toBe(back.others[0]);
     expect(back.driven).toMatchObject({ x: 44, z: 6, heading: 2 });
     expect(h.cargo.of(back.driven!)).toMatchObject({ cash: 50, goods: [{ name: 'Cuadro' }], slots: [{ qty: 1 }] });
+    expect(h.inventory.count('ambar')).toBe(4);
+    expect(h.empire.of('cultivo')).toMatchObject({ feed: 9, cash: 340, made: 7 });
     // Y guardada otra vez sale la misma.
     const again = capture(h, nowOf(back.own[0]!.car, { others: back.others, driven: back.driven, plates: 3 }), 5);
     const bare = (s: SaveGame): unknown => ({ ...s, cars: s.cars.map(({ tag: _t, x: _x, z: _z, heading: _h, home: _o, ...c }) => c) });

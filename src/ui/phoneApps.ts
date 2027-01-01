@@ -9,6 +9,8 @@ import { adFor, SEARCHES } from '../game/covers';
 import { OWL } from './webArt';
 import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
+import { premisesPage, type PremisesHost } from './apps/premises';
+import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
 /** Vecino que se ha presentado, visto desde el móvil. */
 export interface Friend {
@@ -77,6 +79,7 @@ export interface PhoneHost {
   after(seconds: number, run: () => void): void;
   /** Mensaje que llega con el móvil guardado. */
   peek(from: string, text: string): void;
+  premises: PremisesHost;
   inbox: Inbox;
   ledger: Ledger;
 }
@@ -99,27 +102,10 @@ const WALLS = {
 } as const;
 type Wall = keyof typeof WALLS;
 
-const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
-const metres = (n: number): string => (n < 950 ? `${Math.max(10, Math.round(n / 10) * 10)} m` : `${(n / 1000).toFixed(1).replace('.', ',')} km`);
-const far = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 const HUES = ['#a8553f', '#4f7f8c', '#6b5b95', '#4c7a4a', '#b0822e', '#8a4a68', '#50688f'];
 const hue = (name: string): string => HUES[[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 997, 7) % HUES.length]!;
 
-const btn = (cls: string, act: () => void, ...children: (Node | string | null)[]): HTMLButtonElement => h(`button.${cls}`, { type: 'button', tabIndex: -1, onclick: act }, ...children);
 const face = (name: string, color = hue(name)): HTMLElement => h('i.ph-face', { style: `background:${color}` }, name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase());
-const para = (text: string): HTMLElement => h('p', {}, text);
-const label = (text: string): HTMLElement => h('h2', {}, text);
-
-interface RowParts {
-  lead?: Node | null;
-  title: string;
-  sub?: string;
-  end?: string;
-  count?: number;
-}
-function row({ lead = null, title, sub, end, count = 0 }: RowParts, act: () => void): HTMLButtonElement {
-  return btn('ph-row', act, lead, h('span', {}, h('b', {}, title), sub ? h('small', {}, sub) : null), end ? h('em', {}, end) : null, count > 0 ? h('i.ph-count', {}, String(count)) : null);
-}
 
 /** Aplicaciones del móvil, con la pantalla de inicio en `home`. */
 export class PhoneApps {
@@ -166,6 +152,7 @@ export class PhoneApps {
         app('car', 'Al Volante', '#b5432f', () => this.motor()),
         app('map', 'Mapa', '#c78a2c', () => this.maps()),
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
+        app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),

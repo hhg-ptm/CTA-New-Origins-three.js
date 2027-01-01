@@ -188,6 +188,9 @@ import { dayOf } from './game/npc-mind/schedule';
 import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
+import { PremisesDesk } from './street/desk';
+import { SITES } from './world/zones/caceres-locales';
+import { goodPicture } from './ui/premisesScreen';
 import { inMall } from './world/mall';
 import { mallBays, mallPoint } from './world/mallPlan';
 import { BAY_REACH } from './world/premises';
@@ -2920,7 +2923,8 @@ function updateCustody(dt: number): void {
   if (custodyDark < 1) return;
   const { to } = custody;
   if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && custody.t < 7) return;
-  const found = custody.car ? cargo.search(custody.car, (slot) => licensed(slot, registry)) : { guns: [], goods: [] };
+  const found = custody.car ? cargo.search(custody.car, (slot) => licensed(slot, registry)) : { guns: [], stash: [], goods: [] };
+  const seized = [...inventory.items().filter((s) => s.item.category === 'goods' && inventory.remove(s.item.id, s.qty)), ...found.stash].reduce((n, s) => n + s.qty, 0);
   const confiscated = [...confiscateIllegalWeapons(inventory, registry), ...found.guns.flatMap((s) => weaponById(s.item.id) ?? [])];
   // Lo confiscado se repone en su escondite.
   for (const [id, weapon] of pickedPickups) if (confiscated.some((w) => w.id === weapon)) pickedPickups.delete(id);
@@ -2934,7 +2938,7 @@ function updateCustody(dt: number): void {
   cycle.hour = (cycle.hour + CUSTODY_H) % 24;
   cycle.update(0);
   shade.refresh();
-  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length + found.goods.length > 0 ? ['lo robado'] : [])].join(' y ');
+  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length + found.goods.length > 0 ? ['lo robado'] : []), ...(seized > 0 ? [`${seized} de mercancía`] : [])].join(' y ');
   notify(`${to.name}. Sales ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
   if (lines) apps.receive('Comisaría', `${lines}. Total cobrado: ${euros.toLocaleString('es-ES')} €.`);
   Object.assign(custody, { stage: 'in', t: 0 });
@@ -4166,6 +4170,7 @@ function interact(): void {
     startSearch(stash);
     return;
   }
+  if (premises.interact(px, pz)) return;
   const garage = garageAt(px, pz);
   if (garage) {
     openGarage(garage);
@@ -5221,7 +5226,7 @@ const carName = (car: Vehicle): string => `${CAR_MODELS[car.kind].name.charAt(0)
 /** Lo que se ve al abrir el maletero. */
 function dressTrunk(car: Vehicle): void {
   const slots = cargo.of(car)?.slots ?? [];
-  car.loadTrunk(slots.filter((s) => s.item.category === 'weapon').map((s) => s.item.id), slots.filter((s) => s.item.category === 'ammo').length);
+  car.loadTrunk(slots.filter((s) => s.item.category === 'weapon').map((s) => s.item.id), slots.filter((s) => s.item.category !== 'weapon').length);
 }
 
 /** Pasar armas y munición entre lo que se lleva encima y un coche. */
@@ -5229,7 +5234,7 @@ function trunkDesk(car: Vehicle, leave: () => void): TrunkDesk {
   const full = (): string => `${gauge(car.kind, cargo.of(car)?.slots ?? [])}.`;
   return {
     stored: () => cargo.of(car)?.slots ?? [], carried: () => inventory.items(),
-    space: (item) => cargo.room(car, item), pocket: (item) => inventory.room(item), has: (id) => inventory.count(id) > 0, image: (id) => thumbs.get(id),
+    space: (item) => cargo.room(car, item), pocket: (item) => inventory.room(item), has: (id) => inventory.count(id) > 0, image: (id) => goodPicture(id) || thumbs.get(id),
     lies: (item) => `${item.category === 'weapon' ? 'Bien envuelta en una manta.' : car.trunk ? 'En su caja, al fondo.' : 'Cajas apiladas contra el mamparo.'} ${full()}`,
     note: () => `Se queda en este vehículo. ${full()}`,
     store(id, most) {
@@ -5567,6 +5572,22 @@ function updateCab(dt: number): void {
   }
 }
 
+/** Locales del jugador: aquí solo se enchufan. */
+const premises = new PremisesDesk(SITES, {
+  world, wallet, inventory,
+  show(spec) {
+    releaseInput();
+    shopUi.show(spec);
+  },
+  closed() {
+    if (shopUi.open) shopUi.close();
+    refreshHudNow();
+  },
+  tell: (from, text) => apps.receive(from, text),
+  sound: (what) => sound.play(what === 'box' ? 'empty' : 'ping', null, { gain: 0.35 }),
+  relit: () => shade.refresh(),
+});
+
 const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
   const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar,
     left: (sale) => orders.left(sale), also: (sale) => (orders.of(sale) ? undefined : { verb: `Reservar para verlo · ${depositOf(sale.price).toLocaleString('es-ES')} €`, run: () => reserveCar(sale) }) }, sales, wallet);
@@ -5664,6 +5685,7 @@ const apps = new PhoneApps({
   news: () => newsOf(crime.records, (x, z) => cityMap.streetAt(x, z)),
   licences: () => registry.list().map((r) => ({ name: WEAPON_CATALOG.find((w) => w.id === r.weaponId)?.name ?? r.weaponId, serial: r.serial })),
   posts: gossip,
+  premises: { empire: premises.empire, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
   pose: (use) => { phonePose = use; },
   sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),
   after: (seconds, run) => errands.after(seconds, run),
@@ -5997,7 +6019,7 @@ const cameraTarget = new THREE.Vector3();
 
 // --------------------------------------------------------- partida guardada
 
-const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played };
+const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire };
 /** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
 const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
@@ -6070,6 +6092,7 @@ function resumeGame(save: SaveGame): void {
   // Quien ya le dio su número no se vuelve a presentar.
   for (const { who } of crowd.acquaintances()) if (inbox.of(fullName(who))) numbers.add(who);
   syncPickups();
+  premises.dress();
   cycle.update(0);
 
   const { state } = save.place;
@@ -6480,6 +6503,7 @@ function step(dt: number, now: number): void {
     }
   }
   updateHalls(dt);
+  premises.update(dt);
   updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
@@ -6634,6 +6658,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
     list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
   }
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
+  else if (premises.prompt(px, pz)) return [key('use', premises.prompt(px, pz)!)];
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (trunkAtHand(px, pz)) list.push(key('use', 'Abrir el maletero'));
@@ -6771,6 +6796,7 @@ interface CtaApi {
   ferry(x: number, z: number, headingDeg: number): void;
   readonly story: Story;
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
+  premises: PremisesDesk;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
   sky(kind: Sky | null): void;
@@ -6979,6 +7005,7 @@ const api: CtaApi = {
     vehicle.settle(world);
   },
   story,
+  premises,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {

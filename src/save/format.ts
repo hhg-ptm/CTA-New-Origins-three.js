@@ -4,7 +4,7 @@ import { bool, list, maybe, Misshapen, num, object, one, plain, record, str, wit
  * Cómo se escribe una partida. Al cambiar algo de aquí hay que subir `VERSION` y añadir en `UPGRADES` el paso desde la
  * anterior: una partida guardada hace meses tiene que seguir abriéndose.
  */
-export const VERSION = 1;
+export const VERSION = 2;
 
 const spot = { x: num, z: num };
 const slot = object({ id: str, qty: within(1, 1e6), meta: maybe(record(plain)) });
@@ -28,6 +28,10 @@ const memory = object({
 });
 const corner = object({
   flags: record(num), deeds: list(object({ id: str, how: str, day: num, visit: num, seat: maybe(num), told: bool })), esteem: num, gift: num, out: list(list(num)),
+});
+
+const business = object({
+  site: str, stock: record(within(0, 1e6)), feed: within(0, 1e6), ordered: within(0, 1e6), due: num, batch: num, cash: within(0, 1e12), debt: within(0, 1e12), shift: num, paused: bool, made: within(0, 1e12), spent: within(0, 1e12),
 });
 
 const save = object({
@@ -65,6 +69,8 @@ const save = object({
   searched: record(num),
   police: object({ heat: within(0, 100), charges: list(str), warrant: num, known: maybe(guise), records: list(object({ kind: str, severity: num, witnesses: num, ...spot, ago: num })) }),
   chats: list(object({ from: str, unread: num, texts: list(object({ text: str, mine: bool, at: str })) })),
+  /** Negocios del jugador. */
+  empire: object({ seconds: within(0, 1e12), businesses: list(business) }),
 });
 
 export type SaveGame = Shape<typeof save>;
@@ -73,7 +79,10 @@ export type SavedSlot = SaveGame['dropped'][number]['slot'];
 export type SavedPeople = SaveGame['people'];
 
 /** Cómo se pasa de cada versión a la siguiente. */
-const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {};
+const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {
+  // La 2 trae los negocios: quien venía de antes no tiene ninguno.
+  1: (old) => ({ ...old, empire: { seconds: 0, businesses: [] } }),
+};
 
 export type Reading = { ok: true; save: SaveGame } | { ok: false; why: 'broken' | 'newer'; detail: string };
 
@@ -96,9 +105,9 @@ export function readSave(text: string, version = VERSION, upgrades = UPGRADES, c
 
 export const writeSave = (game: SaveGame): string => JSON.stringify(game);
 
-/** ¿Ha cambiado algo que merezca guardarse? El reloj y el tiempo que hace no cuentan: corren solos. */
+/** ¿Ha cambiado algo que merezca guardarse? El reloj, el tiempo que hace y los segundos de cada lote no cuentan: corren solos. */
 export function sameGame(a: SaveGame, b: SaveGame): boolean {
-  const bare = ({ at: _at, hour: _hour, weather: _weather, people: { known }, searched, police, ...rest }: SaveGame): string =>
-    JSON.stringify([rest, known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
+  const bare = ({ at: _at, hour: _hour, weather: _weather, people: { known }, searched, police, empire, ...rest }: SaveGame): string =>
+    JSON.stringify([rest, empire.businesses.map(({ due: _due, batch: _batch, shift: _shift, ...b }) => b), known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
   return bare(a) === bare(b);
 }
