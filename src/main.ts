@@ -59,7 +59,7 @@ import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { Doorman } from './game/doorman';
-import { OVER_M, roundBody } from './game/fallen';
+import { OVER_M, roundBody, StepOver, touches } from './game/fallen';
 import { bikeHarm, carHarm, closing, HURT_MS, RECEIVED, THROWN_MS } from './game/impact';
 import { Rummage } from './player/rummage';
 import { lidMove, TRUNK_OPEN_S, TRUNK_SHUT_S, trunkOpen, trunkShut, type TrunkWork, UNLATCH_S } from './core/trunkWork';
@@ -1931,6 +1931,9 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
     fx.tracer(muzzleAt, shotEnd);
   }
 }
+
+/** Cuándo el jugador pasa por encima de un cuerpo que no puede rodear. */
+const stepOver = new StepOver();
 
 /** Golpe lanzado que aún no ha llegado. */
 let swing: { left: number; damage: number; range: number; dx: number; dz: number; blade: boolean } | null = null;
@@ -6306,12 +6309,15 @@ function step(dt: number, now: number): void {
   if (onFoot && able && !ride && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
+    let touching = false;
     if (player.jumpHeightNow < OVER_M) for (const a of npcs.agents) {
       // Los cuerpos estorban: se rodean o se saltan.
       if (!a.active || (a.alive && a.down <= 0) || a.fling || a.seat || a.litter || a.floor !== player.floor || Math.abs(a.x - body.x) > 2 || Math.abs(a.z - body.z) > 2 || Math.abs(a.y - player.position.y) > 1.2) continue;
       const lie = npcView.lie(a.id);
-      if (lie) roundBody(body, lie, dt, (x, z) => !strollWorld.collide(x, z, 0.24, body.floor) && Math.abs(strollWorld.groundAt(x, z) - strollWorld.groundAt(body.x, body.z)) < 0.4);
+      if (lie && stepOver.over) touching = touches(body, lie) || touching;
+      else if (lie) touching = roundBody(body, lie, dt, (x, z) => !strollWorld.collide(x, z, 0.24, body.floor) && Math.abs(strollWorld.groundAt(x, z) - strollWorld.groundAt(body.x, body.z)) < 0.4) || touching;
     }
+    stepOver.update(body, dt, touching, input.x !== 0 || input.z !== 0);
     player.position.x = body.x;
     player.position.z = body.z;
     // Ante un maletero manda el gesto: se arrima y se echa atrás.
