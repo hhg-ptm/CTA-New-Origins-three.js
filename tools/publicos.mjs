@@ -14,7 +14,7 @@ const origin = builder.match(/const ORIGIN = (\{[^}]+\})/)[1];
 const code = builder.slice(builder.indexOf('function utm('), builder.indexOf('const ZERO'));
 const ground = new Function(`const ORIGIN = ${origin}; ${code}; const zero = utm(ORIGIN.lat, ORIGIN.lon); return (lat, lon) => { const p = utm(lat, lon); return { x: p.e - zero.e, z: zero.n - p.n }; };`)();
 
-/** Nombre en el mapa, aspecto y rótulo. Sin rótulo, solo cambia la fachada. Las marcas privadas no se nombran. */
+/** Nombre en el mapa, aspecto y rótulo. Sin rótulo, solo cambia la fachada. Las marcas privadas no se nombran, y los cuerpos de policía son inventados. */
 const LIST = [
   [/^Palacio de Congresos Ciudad/, 'congresos', 'AUDITORIO DE CÁCERES', 'PALACIO DE CONGRESOS'],
   [/^Correos y Telégrafos/, 'multiples', 'EDIFICIO DE SERVICIOS MÚLTIPLES'], [/^Edificio de Servicios Múltiples/, 'multiples'],
@@ -24,9 +24,9 @@ const LIST = [
   [/^Palacio de Justicia/, 'justicia', 'PALACIO DE JUSTICIA'],
   [/^Gran Teatro/, 'teatro', 'GRAN TEATRO'],
   [/^SEPEI/, 'bomberos', 'BOMBEROS'], [/^COR- Central/, 'bomberos'],
-  [/^Comisaría Provincial/, 'policia', 'COMISARÍA PROVINCIAL', 'POLICÍA NACIONAL'],
-  [/^Comandancia de la Guardia Civil/, 'policia', 'GUARDIA CIVIL', 'COMANDANCIA DE CÁCERES'],
-  [/^Jefatura de policía local/, 'policia', 'POLICÍA LOCAL'],
+  [/^Comisaría Provincial/, 'policia', 'COMISARÍA PROVINCIAL', 'POLICÍA CENTRAL'],
+  [/^Comandancia de la Guardia Civil/, 'policia', 'GUARDIA CAMPERA', 'COMANDANCIA DE CÁCERES'],
+  [/^Jefatura de policía local/, 'policia', 'RONDA LOCAL'],
   [/^Consejería de Medio Ambiente/, 'oficial', 'JUNTA DE EXTREMADURA'],
   [/^Servicio Extremeño de Empleo/, 'oficial', 'SERVICIO EXTREMEÑO DE EMPLEO'],
   [/^Biblioteca Pública de Cáceres/, 'oficial', 'BIBLIOTECA PÚBLICA'],

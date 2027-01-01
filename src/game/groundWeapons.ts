@@ -44,6 +44,13 @@ export class GroundWeapons {
     return one;
   }
 
+  /** Una que ya estaba en el suelo en una partida guardada. */
+  put({ slot, x, y, z, floor }: Dropped): void {
+    const one = this.drop(slot, { x, z, floor }, () => y, () => true);
+    Object.assign(one, { x, z });
+    this.views.get(one)!.position.set(x, y, z);
+  }
+
   private spot({ x, z, floor }: { x: number; z: number; floor: number }, free: Free, facing: number): { x: number; z: number } {
     // Primero donde quepa entera; en un sitio estrecho, donde al menos se vea.
     for (const [far, wide] of [[0.75, WIDE_M], [1.15, WIDE_M], [0.75, 0.15], [0.45, 0.15]] as const) {

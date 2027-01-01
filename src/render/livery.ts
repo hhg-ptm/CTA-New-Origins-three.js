@@ -243,48 +243,27 @@ const YELLOW = '#f5d615';
 const BLACK = '#15161a';
 const WHITE = '#eef0f2';
 
-/** Escudo de la ciudad en un óvalo, simplificado: castillo y león. */
+/** Emblema inventado de la Ronda Local: escudo azul con un farol encendido. */
 function crest(p: Panel, x: number, y: number, size: number): void {
   const { g } = p;
   g.save();
   g.translate(x, y);
   g.scale(size, size);
-  // Haz de rayos plateados.
-  for (let i = 0; i < 32; i += 1) {
-    const a = (i / 32) * Math.PI * 2;
-    const r = i % 2 ? 0.68 : 0.6;
-    p.poly(i % 2 ? '#aeb4bb' : '#d3d8dd', [0, 0], [Math.cos(a - 0.11) * r, Math.sin(a - 0.11) * r * 1.16], [Math.cos(a + 0.11) * r, Math.sin(a + 0.11) * r * 1.16]);
-  }
-  const oval = (rx: number, ry: number, color: string): void => {
+  for (const [grow, color] of [[1, '#c9ced6'], [0.9, LOCAL_BLUE]] as const) {
     g.fillStyle = color;
     g.beginPath();
-    g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    g.moveTo(-0.46 * grow, 0.5 * grow);
+    g.lineTo(0.46 * grow, 0.5 * grow);
+    g.lineTo(0.46 * grow, -0.06 * grow);
+    g.quadraticCurveTo(0.42 * grow, -0.42 * grow, 0, -0.62 * grow);
+    g.quadraticCurveTo(-0.42 * grow, -0.42 * grow, -0.46 * grow, -0.06 * grow);
     g.fill();
-  };
-  oval(0.47, 0.57, '#b8923a');
-  oval(0.45, 0.55, '#f6f4ee');
-  oval(0.33, 0.42, '#b8923a');
-  g.save();
-  g.beginPath();
-  g.ellipse(0, 0, 0.31, 0.4, 0, 0, Math.PI * 2);
-  g.clip();
-  p.poly('#a3202a', [-0.4, -0.5], [0, -0.5], [0, 0.5], [-0.4, 0.5]);
-  p.poly('#eceae4', [0, -0.5], [0.4, -0.5], [0.4, 0.5], [0, 0.5]);
-  // Castillo de tres torres.
-  const gold = '#e2b13c';
-  p.poly(gold, [-0.26, -0.2], [-0.03, -0.2], [-0.03, 0.02], [-0.26, 0.02]);
-  for (const [x0, w, h] of [[-0.265, 0.065, 0.13], [-0.18, 0.075, 0.22], [-0.09, 0.065, 0.13]] as const) {
-    p.poly(gold, [x0, 0], [x0 + w, 0], [x0 + w, h], [x0, h]);
-    for (let i = 0; i < 3; i += 1) p.poly(gold, [x0 - 0.008 + i * (w + 0.016) / 3, h], [x0 - 0.008 + (i + 0.6) * (w + 0.016) / 3, h], [x0 - 0.008 + (i + 0.6) * (w + 0.016) / 3, h + 0.03], [x0 - 0.008 + i * (w + 0.016) / 3, h + 0.03]);
   }
-  p.poly('#4c1218', [-0.17, -0.2], [-0.12, -0.2], [-0.12, -0.09], [-0.145, -0.06], [-0.17, -0.09]);
-  // León rampante, en silueta.
-  const red = '#8c2b4e';
-  p.poly(red, [0.1, -0.22], [0.15, -0.22], [0.15, -0.1], [0.2, -0.03], [0.21, 0.08], [0.17, 0.17], [0.09, 0.16], [0.06, 0.1], [0.1, 0.07], [0.09, -0.02], [0.05, -0.03], [0.05, -0.06], [0.11, -0.07]);
-  p.poly(red, [0.09, 0.05], [0.04, 0.09], [0.03, 0.06], [0.08, 0.02]);
-  p.poly(red, [0.18, -0.1], [0.22, -0.2], [0.25, -0.2], [0.21, -0.06]);
-  p.poly(red, [0.2, -0.02], [0.26, 0.05], [0.24, 0.17], [0.27, 0.2], [0.23, 0.22], [0.22, 0.17], [0.235, 0.06]);
-  g.restore();
+  // Farol: tejadillo, cristal y pie.
+  p.poly('#eef0f2', [-0.24, 0.2], [0.24, 0.2], [0.05, 0.37], [-0.05, 0.37]);
+  p.poly(YELLOW, [-0.19, 0.17], [0.19, 0.17], [0.11, -0.19], [-0.11, -0.19]);
+  p.poly('#eef0f2', [-0.13, -0.22], [0.13, -0.22], [0.13, -0.28], [-0.13, -0.28]);
+  p.poly('#eef0f2', [-0.035, -0.28], [0.035, -0.28], [0.035, -0.46], [-0.035, -0.46]);
   g.restore();
 }
 
@@ -307,9 +286,9 @@ function across(p: Panel, z: number, ahead: boolean, paint: () => void): void {
 }
 
 /**
- * Coche de la Policía Local de Cáceres, visto en fotos de la Plaza Mayor: blanco,
+ * Coche de la Ronda Local, un cuerpo inventado: blanco,
  * damero azul y blanco bajo las ventanillas, amarillo que sube hacia atrás por
- * las puertas, escudo de la ciudad y 092.
+ * las puertas, escudo propio y 112.
  */
 export function policeLivery(unit: number): Livery {
   const map = sheet(`police-${unit}`, (s) => {
@@ -321,38 +300,38 @@ export function policeLivery(unit: number): Livery {
       checks(p, a, b, y(0.775), 3, 0.036, LOCAL_BLUE, WHITE);
       // Escudo hacia el morro en los dos lados, y la leyenda detrás.
       crest(p, u(0.62), y(0.61), 0.23);
-      p.text('POLICÍA', u(0.12), y(0.665), 0.085, LOCAL_BLUE, 'center', 0.56);
+      p.text('RONDA', u(0.12), y(0.665), 0.085, LOCAL_BLUE, 'center', 0.56);
       p.text('LOCAL', u(0.12), y(0.555), 0.085, LOCAL_BLUE, 'center', 0.42);
-      p.text('092', u(-0.62), y(0.665), 0.085, LOCAL_BLUE, 'center', 0.24);
+      p.text('112', u(-0.62), y(0.665), 0.085, LOCAL_BLUE, 'center', 0.24);
       p.text(`C-${unit}`, u(1.42), y(0.735), 0.03, BLACK, 'center');
     });
     s.roof((p) => {
       across(p, -1.0, false, () => p.text(`C-${unit}`, 0, 0, 0.36, LOCAL_BLUE, 'center', 0.74));
-      across(p, 1.36, true, () => p.text('POLICÍA', 0, -0.02, 0.15, LOCAL_BLUE, 'center', 0.86));
+      across(p, 1.36, true, () => p.text('RONDA', 0, -0.02, 0.15, LOCAL_BLUE, 'center', 0.86));
       across(p, 1.62, true, () => p.text('LOCAL', 0, 0, 0.12, LOCAL_BLUE, 'center', 0.5));
     });
     s.rear((p) => {
       const y = (height: number): number => height - FLOOR;
       p.poly(YELLOW, [0.1, y(0.44)], [1.9, y(0.44)], [1.9, y(0.7)], [0.1, y(0.7)]);
       for (const at of [y(0.44), y(0.655)]) checks(p, 0.1, 1.9, at, 1, 0.045, LOCAL_BLUE, WHITE);
-      p.text('POLICÍA LOCAL', 1, y(0.87), 0.055, LOCAL_BLUE, 'center', 0.6);
-      p.text('092', 1.56, y(0.535), 0.075, LOCAL_BLUE, 'center', 0.2);
+      p.text('RONDA LOCAL', 1, y(0.87), 0.055, LOCAL_BLUE, 'center', 0.6);
+      p.text('112', 1.56, y(0.535), 0.075, LOCAL_BLUE, 'center', 0.2);
     });
   });
   return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 }, ...plainCoat() };
 }
 
-/** Azul marino de los coches de la Nacional. */
+/** Azul marino de los coches de la Policía Central, un cuerpo inventado. */
 export const NATIONAL_BLUE = 0x101b3d;
 const NAVY = '#101b3d';
-const FLAG_RED = '#b3202a';
-const FLAG_YELLOW = '#f0b81e';
+const BAND_SKY = '#4fa3d9';
+const BAND_SILVER = '#d9dee4';
 
-/** Bandera a lo largo de una franja; `lean` la inclina. */
+/** Distintivo del cuerpo, celeste y plata, a lo largo de una franja; `lean` lo inclina. */
 function flag(p: Panel, x0: number, x1: number, y: number, tall: number, lean = 0): void {
   const strip = (color: string, from: number, to: number): void => p.poly(color, [x0 + lean * from, y + tall * from], [x1 + lean * from, y + tall * from], [x1 + lean * to, y + tall * to], [x0 + lean * to, y + tall * to]);
-  strip(FLAG_RED, 0, 1);
-  strip(FLAG_YELLOW, 0.25, 0.75);
+  strip(BAND_SKY, 0.45, 1);
+  strip(BAND_SILVER, 0, 0.3);
 }
 
 /** Emblema propio del cuerpo: estrella plateada con un disco azul. */
@@ -380,8 +359,8 @@ const WHITE_TOP = { nacional: [0.42, -1.72, 0.955], zeta: [0.36, -1.62, 0.955], 
 export type NationalKind = keyof typeof WHITE_TOP;
 
 /**
- * Coche de la Policía Nacional: azul oscuro con el techo y los montantes blancos,
- * la leyenda en dos líneas, la bandera y el 091. El emblema es propio.
+ * Coche de la Policía Central: azul oscuro con el techo y los montantes blancos,
+ * la leyenda en dos líneas, las bandas del cuerpo y el 112. Nombre y emblema son inventados.
  */
 export function nationalLivery(unit: number, kind: NationalKind): Livery {
   const [ahead, behind, belt] = WHITE_TOP[kind];
@@ -392,22 +371,22 @@ export function nationalLivery(unit: number, kind: NationalKind): Livery {
       // Se lee de izquierda a derecha en los dos lados: `at` va en ese sentido.
       const middle = u(-0.03);
       if (kind === 'nacional') {
-        // Bandera cruzada en la puerta delantera, por detrás de la aleta.
+        // Bandas cruzadas en la puerta delantera, por detrás de la aleta.
         const way = Math.sign(u(1) - u(0));
-        for (const [color, from, wide] of [[FLAG_RED, 0, 0.26], [FLAG_YELLOW, 0.065, 0.13]] as const) {
+        for (const [color, from, wide] of [[BAND_SKY, 0, 0.15], [BAND_SILVER, 0.19, 0.07]] as const) {
           const x = u(0.62) + way * (from - 0.13);
           p.poly(color, [x - way * 0.16, 0], [x + way * (wide - 0.16), 0], [x + way * (wide + 0.2), y(belt)], [x + way * 0.2, y(belt)]);
         }
         p.text('POLICÍA', u(-0.28), y(0.69), 0.125, WHITE, 'center', 0.92);
-        p.text('NACIONAL', u(-0.28), y(0.52), 0.125, WHITE, 'center', 0.92);
+        p.text('CENTRAL', u(-0.28), y(0.52), 0.125, WHITE, 'center', 0.92);
       } else {
         // El furgón es más alto de chapa y lleva una protección de plástico abajo.
         const up = kind === 'furgon' ? 0.17 : 0;
         p.text('POLICÍA', middle - 0.13, y(0.68 + up), 0.15, WHITE, 'center', 1.06);
         flag(p, middle + 0.45, middle + 0.7, y(0.69 + up), 0.13);
-        p.text('NACIONAL', middle, y(0.47 + up), 0.15, WHITE, 'center', 1.32);
+        p.text('CENTRAL', middle, y(0.47 + up), 0.15, WHITE, 'center', 1.32);
       }
-      p.text('091', u(kind === 'furgon' ? -2.12 : 1.72), y(kind === 'furgon' ? 0.76 : 0.6), 0.07, WHITE, 'center', 0.17);
+      p.text('112', u(kind === 'furgon' ? -2.12 : 1.72), y(kind === 'furgon' ? 0.76 : 0.6), 0.07, WHITE, 'center', 0.17);
       if (kind !== 'furgon') for (let i = 0; i < 9; i += 1) p.poly('#c9ced6', [u(0.86 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.31)], [u(0.74 - i * 0.2), y(0.335)], [u(0.86 - i * 0.2), y(0.335)]);
     });
     s.roof((p) => {
@@ -424,9 +403,9 @@ export function nationalLivery(unit: number, kind: NationalKind): Livery {
       const y = (height: number): number => height - FLOOR;
       p.poly(WHITE, [0, y(belt)], [2, y(belt)], [2, p.h], [0, p.h]);
       p.text('POLICÍA', 0.5, y(0.63), 0.07, WHITE, 'center', 0.4);
-      p.text('NACIONAL', 0.5, y(0.53), 0.07, WHITE, 'center', 0.4);
+      p.text('CENTRAL', 0.5, y(0.53), 0.07, WHITE, 'center', 0.4);
       flag(p, 1.32, 1.5, y(0.55), 0.1);
-      p.text('091', 1.62, y(0.56), 0.08, WHITE, 'center', 0.18);
+      p.text('112', 1.62, y(0.56), 0.08, WHITE, 'center', 0.18);
     });
   });
   return { map: { value: map }, amount: { value: 1 }, fit: { value: 1 }, ...plainCoat() };
@@ -441,42 +420,27 @@ const MEDIC_ORANGE = '#ee6a1c';
 /** Mide más de cinco metros: el dibujo va a menor escala para que quepa entera. */
 const LONG_FIT = 0.72;
 
-/** Estrella de la vida: tres barras cruzadas y la vara con la serpiente. */
-function lifeStar(p: Panel, x: number, y: number, size: number): void {
+/** Emblema de la ambulancia: cruz blanca sobre un disco azul. */
+function cross(p: Panel, x: number, y: number, size: number): void {
   const { g } = p;
-  g.save();
-  g.translate(x, y);
-  g.scale(size, size);
-  for (const [grow, color] of [[0.045, '#ffffff'], [0, MEDIC_BLUE]] as const) for (let i = 0; i < 3; i += 1) {
-    const [sin, cos] = [Math.sin((i * Math.PI) / 3), Math.cos((i * Math.PI) / 3)];
-    const [w, h] = [0.145 + grow, 0.5 + grow];
-    p.poly(color, ...([[-w, -h], [w, -h], [w, h], [-w, h]] as const).map(([a, b]) => [a * cos - b * sin, a * sin + b * cos] as const));
+  for (const [r, color] of [[0.5, '#ffffff'], [0.455, MEDIC_BLUE]] as const) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, r * size, 0, Math.PI * 2);
+    g.fill();
   }
-  p.poly('#ffffff', [-0.022, -0.4], [0.022, -0.4], [0.022, 0.4], [-0.022, 0.4]);
-  g.strokeStyle = '#ffffff';
-  g.lineWidth = 0.05;
-  g.beginPath();
-  g.moveTo(0.02, -0.33);
-  g.bezierCurveTo(-0.2, -0.24, -0.16, -0.12, 0, -0.07);
-  g.bezierCurveTo(0.2, 0, 0.16, 0.12, 0, 0.15);
-  g.bezierCurveTo(-0.14, 0.19, -0.12, 0.3, 0.05, 0.3);
-  g.stroke();
-  g.restore();
+  const [w, h] = [0.1 * size, 0.31 * size];
+  p.poly('#ffffff', [x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]);
+  p.poly('#ffffff', [x - h, y - w], [x + h, y - w], [x + h, y + w], [x - h, y + w]);
 }
 
-/** Triángulo del 112. */
-function emergency(p: Panel, x: number, y: number, size: number): void {
-  // Bandera al viento por detrás: verde, blanca y negra.
-  ['#17181b', '#ffffff', '#1a8a4a'].forEach((color, i) => {
-    const up = i * 0.2 - 0.12;
-    p.poly(color, [x + size * 0.05, y + size * (up - 0.05)], [x + size * 0.92, y + size * (up + 0.32)], [x + size * 0.8, y + size * (up + 0.5)], [x + size * 0.05, y + size * (up + 0.16)]);
-    p.poly(color, [x - size * 0.05, y + size * (up - 0.05)], [x - size * 0.8, y + size * (up - 0.12)], [x - size * 0.66, y + size * (up + 0.04)], [x - size * 0.05, y + size * (up + 0.16)]);
-  });
-  p.poly(MEDIC_ORANGE, [x - size * 0.62, y - size * 0.45], [x + size * 0.62, y - size * 0.45], [x, y + size * 0.62]);
-  p.text('112', x, y - size * 0.32, size * 0.42, BLACK, 'center', size * 0.72);
+/** El teléfono de emergencias, en una placa naranja. */
+function call(p: Panel, x: number, y: number, size: number): void {
+  p.poly(MEDIC_ORANGE, [x - size * 0.62, y - size * 0.3], [x + size * 0.62, y - size * 0.3], [x + size * 0.62, y + size * 0.3], [x - size * 0.62, y + size * 0.3]);
+  p.text('112', x, y - size * 0.18, size * 0.5, '#ffffff', 'center', size * 1.02);
 }
 
-/** Ambulancia de emergencias de Extremadura, vista en fotos: blanca, damero verde y amarillo, frente amarillo y 112. */
+/** Ambulancia del Servicio Urbano de Ambulancias, inventado: blanca, damero verde y amarillo, frente amarillo y 112. */
 export function ambulanceLivery(): Livery {
   const k = LONG_FIT;
   const y = (height: number): number => height * k - FLOOR;
@@ -493,22 +457,21 @@ export function ambulanceLivery(): Livery {
       // Al final del costado, una franja amarilla de arriba abajo.
       const [a, b] = span(-2.95, -2.5);
       p.poly(MEDIC_LIME, [a, y(1.15)], [b, y(1.15)], [b, y(1.93)], [a, y(1.93)]);
-      lifeStar(p, u(-0.82), y(1.55), 0.44 * k);
-      // Escudo sanitario: cuadro verde con las siglas y el nombre al lado.
+      cross(p, u(-0.82), y(1.55), 0.44 * k);
+      // Rótulo del servicio: cuadro verde con las siglas y el nombre al lado.
       const x = u(-1.52);
       p.poly(MEDIC_GREEN, [x - 0.27 * k, y(1.37)], [x - 0.09 * k, y(1.37)], [x - 0.09 * k, y(1.53)], [x - 0.27 * k, y(1.53)]);
-      p.poly('#7fc4a4', [x - 0.27 * k, y(1.55)], [x - 0.13 * k, y(1.55)], [x - 0.09 * k, y(1.66)], [x - 0.13 * k, y(1.75)], [x - 0.24 * k, y(1.72)]);
-      p.text('SES', x - 0.18 * k, y(1.405), 0.085 * k, '#ffffff', 'center', 0.155 * k);
-      ['Servicio', 'Extremeño', 'de Salud'].forEach((word, i) => p.text(word, x - 0.055 * k, y(1.53 - i * 0.075), 0.052 * k, '#5c6a68', 'left'));
-      emergency(p, u(-2.18), y(1.55), 0.34 * k);
+      p.text('SUA', x - 0.18 * k, y(1.405), 0.085 * k, '#ffffff', 'center', 0.155 * k);
+      ['Servicio', 'Urbano de', 'Ambulancias'].forEach((word, i) => p.text(word, x - 0.055 * k, y(1.53 - i * 0.075), 0.052 * k, '#5c6a68', 'left'));
+      call(p, u(-2.18), y(1.55), 0.34 * k);
     });
     s.roof((p) => {
       const at = (z: number): number => HALF_LONG + z * k;
       // Capó amarillo con el borde de delante blanco.
       p.poly(MEDIC_LIME, [at(1.2), 0], [at(1.93), 0], [at(1.99), 1], [at(1.93), 2], [at(1.2), 2]);
-      across(p, 1.68 * k, true, () => emergency(p, 0, 0.03, 0.24 * k));
+      across(p, 1.68 * k, true, () => call(p, 0, 0.03, 0.24 * k));
       across(p, -1.5 * k, false, () => p.text('112', 0, 0, 0.3 * k, MEDIC_GREEN, 'center', 0.85 * k));
-      across(p, -2.45 * k, false, () => lifeStar(p, 0, 0, 0.62 * k));
+      across(p, -2.45 * k, false, () => cross(p, 0, 0, 0.62 * k));
     });
     s.front((p) => {
       p.poly(MEDIC_LIME, [0, y(1.6)], [2, y(1.6)], [2, p.h], [0, p.h]);
@@ -523,8 +486,8 @@ export function ambulanceLivery(): Livery {
     s.rear((p) => {
       checks(p, 0, 2, y(0.7), 3, 0.15 * k, MEDIC_GREEN, MEDIC_LIME);
       p.text('AMBULANCIA', 1, y(1.93), 0.15 * k, MEDIC_GREEN, 'center', 1.2 * k);
-      lifeStar(p, 1 - 0.36 * k, y(1.25), 0.16 * k);
-      emergency(p, 1 + 0.36 * k, y(1.25), 0.14 * k);
+      cross(p, 1 - 0.36 * k, y(1.25), 0.16 * k);
+      call(p, 1 + 0.36 * k, y(1.25), 0.14 * k);
     });
   });
   return { map: { value: map }, amount: { value: 1 }, fit: { value: k }, ...plainCoat() };

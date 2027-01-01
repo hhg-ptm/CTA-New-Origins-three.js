@@ -43,6 +43,12 @@ export class Weather {
     this.rain = this.wet = sky === 'rain' ? 1 : 0;
   }
 
+  /** Sigue con el tiempo que hacía en una partida guardada. */
+  load({ sky, cloud, rain, wet }: Pick<Weather, 'sky' | 'cloud' | 'rain' | 'wet'>): void {
+    this.turn(sky);
+    Object.assign(this, { cloud, rain, wet });
+  }
+
   update(dt: number): void {
     if (!this.held) {
       this.left -= dt;

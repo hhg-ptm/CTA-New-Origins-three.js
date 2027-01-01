@@ -118,9 +118,9 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
   offroad: { name: 'todoterreno', top: 0.96, pull: 1.05, tough: 1.6, wheel: 0.37, lift: 0.12, cabin: { top: 1.64, back: -1.92, front: 0.78, half: 0.73 }, windscreen: [0.98, 0.58] },
   // Policía: el todocamino es el mismo en los dos cuerpos, con otra pintura.
   patrol: { name: 'patrulla', top: 1.35, pull: 1.3, tough: 1.8, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24] },
-  nacional: { name: 'patrulla de la Nacional', top: 1.37, pull: 1.35, tough: 1.9, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24], file: 'patrol' },
-  zeta: { name: 'patrulla rápido de la Nacional', top: 1.5, pull: 1.55, tough: 1.8, wheel: 0.335, lift: 0.02, cabin: { top: 1.46, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.14] },
-  furgon: { name: 'furgón de la Nacional', top: 1.18, pull: 1.05, tough: 2.4, wheel: 0.35, lift: 0.05, cabin: { top: 2.03, back: -2.58, front: 1.1, half: 0.77 }, windscreen: [1.52, 0.52], doorTop: 1.62, doorEdge: [1.05, 1.02, 0.6], hold: { rear: -2.62, back: -2.6, floor: 0.35 },
+  nacional: { name: 'patrulla de la Central', top: 1.37, pull: 1.35, tough: 1.9, wheel: 0.36, lift: 0.07, cabin: { top: 1.6, back: -1.85, front: 0.62, half: 0.7 }, windscreen: [0.98, 0.24], file: 'patrol' },
+  zeta: { name: 'patrulla rápido de la Central', top: 1.5, pull: 1.55, tough: 1.8, wheel: 0.335, lift: 0.02, cabin: { top: 1.46, back: -1.8, front: 0.6, half: 0.68 }, windscreen: [0.98, 0.14] },
+  furgon: { name: 'furgón de la Central', top: 1.18, pull: 1.05, tough: 2.4, wheel: 0.35, lift: 0.05, cabin: { top: 2.03, back: -2.58, front: 1.1, half: 0.77 }, windscreen: [1.52, 0.52], doorTop: 1.62, doorEdge: [1.05, 1.02, 0.6], hold: { rear: -2.62, back: -2.6, floor: 0.35 },
     bulk: { nose: 2.48, half: 0.95, base: 3.04, spine: [-1.66, -0.55, 0.45, 1.4] } },
   estate: { name: 'familiar', top: 1.1, pull: 1.04, tough: 1.1, wheel: 0.33, lift: 0, cabin: { top: 1.44, back: -1.98, front: 0.55, half: 0.68 }, windscreen: [0.98, 0.1],
     bulk: { nose: 2.22, half: 0.95, base: 2.66, spine: [-1.3, 0, 1.24] } },
@@ -186,7 +186,7 @@ export const CAR_MODELS: Record<CarKind, CarModel> = {
 /** Los que vienen de un `.glb`: el autobús se monta en `render/busModel.ts`. */
 export const CAR_KINDS = (Object.keys(CAR_MODELS) as CarKind[]).filter((kind) => kind !== 'bus');
 export const isBike = (kind: CarKind): boolean => CAR_MODELS[kind].bike !== undefined;
-/** Coches patrulla, por orden de salida: municipales y, para lo grave, de la Nacional. */
+/** Coches patrulla, por orden de salida: municipales y, para lo grave, de la Policía Central. */
 const UNIT_KINDS = ['patrol', 'patrol', 'nacional', 'zeta', 'furgon'] as const satisfies readonly CarKind[];
 /** Coche de la unidad, contando desde 1. */
 export const unitKind = (unit: number): CarKind => UNIT_KINDS[Math.min(unit, UNIT_KINDS.length) - 1] ?? 'patrol';

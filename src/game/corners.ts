@@ -365,6 +365,11 @@ export class Corners {
   constructor(defs: readonly CornerDef[], private readonly hooks: CornerHooks, seed = 11, known: readonly string[] = [], saved: SavedCorners | null = null) {
     this.rnd = mulberry32(seed);
     this.sites = defs.map((def, i) => new Site(def, i, this.rnd));
+    this.load(known, saved);
+  }
+
+  /** Sigue donde se dejó: qué rincones conoce el jugador y qué recuerdan de él. */
+  load(known: readonly string[], saved: SavedCorners | null): void {
     if (saved) {
       this.day = saved.day;
       for (const thing of saved.bag) this.bag.add(thing);

@@ -112,6 +112,8 @@ export class Hud {
     this.weapon.hidden = s.weapon === null;
     if (s.weapon) {
       if (this.picture.getAttribute('src') !== s.weapon.image) this.picture.setAttribute('src', s.weapon.image);
+      // Al seguir una partida se lleva el arma puesta antes de que esté su retrato.
+      this.picture.style.visibility = s.weapon.image ? '' : 'hidden';
       put(this.weaponName, s.weapon.name);
       put(this.weaponNote, s.weapon.note);
       this.weaponNote.classList.toggle('bad', s.weapon.illegal);

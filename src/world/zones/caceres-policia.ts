@@ -2,11 +2,12 @@ import { pointInPolygon, type Vec2 } from '../../core/geom';
 import type { FlatsDef } from '../zone';
 
 /**
- * Las tres sedes policiales, cada una con su planta de verdad: la comisaría de la Policía Nacional en la avenida
- * Pierre de Coubertin (siete alas negras en peine, con torres blancas entre ellas), la jefatura de la Policía Local
- * junto a la avenida de la Hispanidad (nave de teja con un octógono detrás) y la comandancia de la Guardia Civil en
+ * Las tres sedes policiales, cada una con su planta de verdad: la comisaría de la Policía Central en la avenida
+ * Pierre de Coubertin (siete alas negras en peine, con torres blancas entre ellas), la jefatura de la Ronda Local
+ * junto a la avenida de la Hispanidad (nave de teja con un octógono detrás) y la comandancia de la Guardia Campera en
  * la avenida de la Universidad (ladrillo en U alrededor de un patio). Contornos: Catastro y OSM; las alas, sobre la
  * ortofoto del IGN; los altos, del modelo láser del IGN y, los de las torres, a ojo con fotografías.
+ * Los edificios son los de la ciudad; los cuerpos, inventados, para no usar el nombre ni el emblema de ninguno de verdad.
  */
 export interface Station extends Vec2 {
   name: string;
@@ -18,9 +19,9 @@ export interface Station extends Vec2 {
 
 /** Sitio en la calle, a la puerta de cada una. */
 export const STATIONS: readonly Station[] = [
-  { name: 'Comisaría de la Policía Nacional', to: 'la comisaría de la Policía Nacional', x: 70.6, z: 1607 },
-  { name: 'Jefatura de la Policía Local', to: 'la jefatura de la Policía Local', x: -584.6, z: 951.6 },
-  { name: 'Comandancia de la Guardia Civil', to: 'la comandancia de la Guardia Civil', x: 2268, z: -874, last: true },
+  { name: 'Comisaría de la Policía Central', to: 'la comisaría de la Policía Central', x: 70.6, z: 1607 },
+  { name: 'Jefatura de la Ronda Local', to: 'la jefatura de la Ronda Local', x: -584.6, z: 951.6 },
+  { name: 'Comandancia de la Guardia Campera', to: 'la comandancia de la Guardia Campera', x: 2268, z: -874, last: true },
 ];
 
 /** La que queda más cerca de un punto. */

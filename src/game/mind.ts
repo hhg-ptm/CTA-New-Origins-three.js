@@ -1,6 +1,7 @@
 import { Scenes } from './scenes';
 import { spotIn, type Bounded } from '../world/reach';
 import type { SavedCorners } from './cornerMemory';
+import type { SavedPeople } from '../save/format';
 import { Corners, type CornerDef, type CornerHooks } from './corners';
 import { roleOf } from './roles';
 import type { Vec2 } from '../core/geom';
@@ -375,6 +376,11 @@ const QUIET_CRIMES: ReadonlySet<CrimeKind> = new Set(['trespass', 'theft', 'burg
 /** Corrillos a la vez, y cada cuánto se mira si se forma otro. */
 const MOST_CIRCLES = 2;
 const MINGLE_S = 1.5;
+
+/** Vecinos y recuerdos que caben en una partida guardada. */
+const KNOWN_KEPT = 150;
+const GONE_KEPT = 400;
+const DEEDS_KEPT = 4;
 
 /**
  * La gente de la calle: qué hace cuando no pasa nada y cómo reacciona, según su
@@ -793,6 +799,37 @@ export class Crowd {
       this.gone.add(who);
       this.memories.delete(who);
     } else if (m.rapport > 0 || m.grudge > 0.3 || m.wronged || m.met || m.fear > 0 || m.deeds.length > 0) this.memories.set(who, { deeds: m.deeds, rapport: m.rapport, met: m.met, grudge: m.grudge, told: m.told, wronged: m.wronged, fear: m.fear, at: this.clock });
+  }
+
+  /** Lo que los vecinos recuerdan del jugador, para la partida guardada: primero, quien se ha presentado. */
+  save(): SavedPeople {
+    const known = new Map<number, Memory>(this.memories);
+    const gone = new Set(this.gone);
+    for (const { self, health, rapport, met, grudge, told, wronged, fear, deeds } of this.minds.values()) {
+      const { who } = self;
+      if (who === undefined || !(inTown(who) || this.roles.has(who) || roleOf(who))) continue;
+      if (health <= 0 || !self.alive) gone.add(who);
+      else if (met || wronged || rapport > 0 || grudge > 0.3) known.set(who, { rapport, met, grudge, told, wronged, fear, deeds, at: this.clock });
+    }
+    for (const who of gone) known.delete(who);
+    const weight = (m: Memory): number => (m.met ? 4 : 0) + (m.wronged ? 2 : 0) + Math.min(1, m.rapport + m.grudge);
+    return {
+      clock: this.clock, gone: [...gone].slice(-GONE_KEPT),
+      known: [...known].sort((a, b) => weight(b[1]) - weight(a[1])).slice(0, KNOWN_KEPT).map(([who, m]) => ({ who, ...m, deeds: m.deeds.slice(-DEEDS_KEPT).map((d) => ({ ...d, guise: { ...d.guise, ride: d.guise.ride ?? null } })) })),
+    };
+  }
+
+  load({ clock, gone, known }: SavedPeople): void {
+    this.clock = clock;
+    for (const who of gone) this.gone.add(who);
+    for (const { who, ...m } of known) this.memories.set(who, m as Memory);
+    // A quien ya estaba en la calle al montar el barrio también le vuelve la memoria.
+    for (const m of [...this.minds.values()]) {
+      const { who } = m.self;
+      if (who === undefined) continue;
+      if (this.gone.has(who) && m.self.resident && !m.self.car) this.erase(m);
+      else if (this.memories.has(who)) Object.assign(m, this.memoryOf(who));
+    }
   }
 
   private memoryOf(who: number): Pick<Mind, 'rapport' | 'met' | 'grudge' | 'told' | 'wronged' | 'fear' | 'deeds'> {

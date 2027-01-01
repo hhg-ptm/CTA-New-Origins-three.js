@@ -63,11 +63,11 @@ ortográfica) ya no existe.
 - Taller (`src/game/tuning.ts`): pintura brillante, metalizada, mate, satinada, perlada y cromados; pinzas de freno, seis escapes
   (`src/render/exhaust.ts`), petardeo con llama, alerones y humo de rueda de color. `W` con el freno echado quema rueda.
   Capturas en `docs/evidence/coches-y-taller/`.
-- Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Nacional) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
+- Las furgonetas actuales (la de siempre, Arroyo, Tajo y el furgón de la Central) tienen frontal propio (`face: 'van'`), cintura alta (`belt`), lunas
   pequeñas (`door_glass`) y costado de una pieza. Los turismos corrientes comparten la cara `hatch` con distinto `style`. Siguen siendo antiguos
   a propósito el clásico, el Tora, la Romera, el Encina, el Yama y el todoterreno.
 - En primera persona, sin apuntar, las dos manos cogen el arma, y hombros y codos giran con la mirada (`LOW` en `src/game/hold.ts`).
-- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo, Romera y el furgón de la Nacional): portones que se abren, sitio para ir sentado detrás aunque conduzca
+- Caja de las furgonetas (`src/game/cargo.ts`; la de siempre, Arroyo, Tajo, Romera y el furgón de la Central): portones que se abren, sitio para ir sentado detrás aunque conduzca
   un vecino, carga (armas, munición, dinero y botín) y gente secuestrada, de dos a cuatro personas según el modelo. El secuestro es un delito
   propio y, con la furgoneta a más de 40 m durante 75 s, quienes van dentro se escapan y avisan. Capturas en `docs/evidence/furgones/`.
 - El juego arranca en la Plaza Mayor, unida a Cánovas en un solo mapa. La zona inventada sigue en el menú, *Opciones*, o con `?zona=pruebas`.
@@ -104,6 +104,24 @@ ortográfica) ya no existe.
 - Lista del usuario del 27 de diciembre (detalle en [BUGS.md](BUGS.md)). Lo que se hizo a mano está en `tools/`: `calzada.mjs` (reparte las
   jorobas de las calles), `cercas.mjs` (vallas), `brocense.mjs` (isleta de la estatua) y `emblemas.mjs` (cuerpos del Palacio de Congresos y
   de El Perú, vestidos en `src/world/landmarks.ts`). `src/core/ride.ts` lleva las fases de subir, bajar y echar a alguien del coche.
+- **Pantalla de inicio** (`src/ui/home.ts`, conversación en `src/save/greet.ts`): va sobre la de carga y pregunta con quién se juega mientras la ciudad
+  se monta detrás; el juego no echa a andar hasta que se elige. Sin cuenta se empieza siempre de cero y solo se conservan los ajustes. La zona de
+  pruebas no pregunta. Medido en este equipo: 6,4 s hasta jugar, lo mismo que antes.
+- **Partida guardada** (`src/save`), solo con cuenta. `format.ts` dice qué se escribe y comprueba lo que se lee; al cambiarlo hay que subir `VERSION` y
+  añadir el paso en `UPGRADES`. `snapshot.ts` la recoge y la repone, `resume.ts` rehace los coches, `keeper.ts` decide cuándo: cada 15 s en el navegador y
+  en el acto al comprar, cobrar, guardar en un maletero, avanzar la historia o subir de estrellas. Recoger y escribir cuesta menos de 0,3 ms.
+  - **Recargar no libra de nada:** la búsqueda sigue con sus estrellas y cargos y el cerco vuelve a empezar entero; malherido, se acaba en el hospital;
+    detenido, en comisaría. Si iba en coche, aparece a pie junto a él, aparcado cerca.
+  - **No se guarda:** peatones, tráfico, patrullas, secuestrados, puertas forzadas, fotos y llamadas del móvil, ni las abolladuras.
+  - **Modo creativo:** se guarda al entrar y se deja de guardar; al salir se vuelve a esa partida. La zona de pruebas no guarda nada.
+  - Para probarlo sin cuenta al desarrollar: `?cuenta=nombre`.
+- **Cuentas** (`src/account`): Google y Firestore, en el plan gratuito. Cómo se ponen en marcha: `docs/CUENTAS.md`; mientras `project.ts` esté vacío solo se
+  puede jugar sin cuenta. Firebase se descarga al ir a entrar o si ya había sesión. `talk.ts` es la conversación, `vault.ts` junta la nube con lo que este
+  navegador no llegó a subir y `src/save/uplink.ts` decide cuándo se sube: cada 3 min si hay cambios, 60 s tras algo importante, 15 s al subir de
+  estrellas o irse, y nunca más de 80 veces por hora.
+  - Cada escritura lleva el número siguiente al que hay, y las reglas (`tools/reglas`) rechazan las demás: guarda el último sitio donde se pulsó
+    «Continuar», y el otro avisa y deja de guardar.
+  - Quien modifique su propia partida a mano puede hacer trampas: sin servidor no hay forma de impedirlo. Solo le afecta a él.
 - Pantalla de carga en `index.html`: se ve antes de descargar el juego. `src/boot.ts` lo trae y, si falla o no hay WebGL,
   lo dice con un botón para reintentar. Se quita cuando la calle ya está montada (`start` en `src/main.ts`).
   La foto, `public/portada.webp`, es la ciudad del juego vista desde el mirador de la Montaña, con sus fachadas, tejados y árboles; delante, las
@@ -518,8 +536,8 @@ ortográfica) ya no existe.
   `src/player/rummage.ts` quien las mueve). El contenido cambia cuando la mano llega al fondo, no al pulsar.
 - Lo guardado se queda en ese coche. Si arde, se pierde, con aviso. Si detienen al jugador dentro, se llevan las armas sin licencia y lo
   robado. No se puede vender sin vaciarlo. Un coche ajeno con cosas dentro no desaparece; con más de seis, la grúa avisa por el móvil del que
-  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. No se guarda
-  entre sesiones.
+  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. Va en
+  la partida guardada.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y
@@ -592,8 +610,8 @@ ortográfica) ya no existe.
 - Casimiro escribe al minuto de empezar y espera en la plaza de la Concepción. Hay que llevarse un clásico verde menta de la avenida de San
   Blas y perder a la policía. La dueña, Rosario, llama por el camino. **Dos finales:** Talleres Rosillo (900 € y hasta 600 más según llegue el
   coche) o la ermita de San Marquino (400 € y la vida al máximo). Casimiro paga después lo robado mejor (70 %) o peor (45 %).
-- Si el coche revienta, o detienen o tumban al jugador, se pierde; se vuelve a pedir llamando a Casimiro. El final se guarda en
-  `cta-historia`; una misión a medias no se guarda. En la zona inventada no hay encargo.
+- Si el coche revienta, o detienen o tumban al jugador, se pierde; se vuelve a pedir llamando a Casimiro. El final se guarda con la
+  partida; una misión a medias no: al seguir, Casimiro vuelve a citarlo sin contarlo como fallo. En la zona inventada no hay encargo.
 - Casimiro y Rosario son rincones con `cue`: sin horario, solo vienen cuando la misión los llama.
 
 ### Caídas y puntería
@@ -647,8 +665,8 @@ ortográfica) ya no existe.
   la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
 - **Concesionario y móvil** (`src/game/carOrders.ts`): en Al Volante se compra o se reserva con un 5 % de señal, que se descuenta. Lo reservado espera en el
   concesionario que vende ese modelo. Allí cualquier coche se puede probar 2 minutos y medio; si no se devuelve, lo denuncian.
-- **Dinero de pruebas:** se empieza con 2 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
-  normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
+- **Dinero:** una partida nueva empieza con 180 € (`FIRST_MONEY` en `src/config.ts`). La zona de pruebas, con 4.000.000 € (`START_MONEY`), que da para
+  comprar todo lo que hay en las tiendas.
 
 - Rótulos pintados por código (`src/render/signs.ts`): uno en la fachada y otro en banderola; de noche se
   iluminan. El interior se ve por el escaparate.
@@ -698,7 +716,7 @@ ortográfica) ya no existe.
 - No están siempre: cada turno se sortea, y si no salen es más probable que salgan al día siguiente. Tampoco pasa algo en cada visita,
   y un incidente ya visto tarda días en repetirse. Al irse se agachan, recogen y se llevan sus cosas.
 - Recuerdan lo que se hizo (`src/game/cornerMemory.ts`, frases en `caceres-recuerdos.ts`): saludan por ello, cambian de trato, hacen
-  regalos o echan al jugador. Se guarda en el navegador de una partida a otra.
+  regalos o echan al jugador. Se guarda con la partida.
 - Esa gente se descuenta de los vecinos. No cuesta fotogramas: 13,2 ms de mediana a 1080p y p99 de 19,9 ms en recorrido.
 - `__cta.corner('obra', 'hallazgo')` empieza un incidente; sin segundo dato, los lista.
 
@@ -726,14 +744,15 @@ ortográfica) ya no existe.
   llevárselo hay que sacar el cuerpo. La ambulancia no atiende a los que siguen dentro de un coche.
 
 - `src/game/patrol.ts`: patrulla de dos agentes que circula, acude al aviso, se baja y vuelve a subir. Por orden de
-  salida: dos coches de la Local y, desde tres estrellas, todocamino, compacto y furgón de la Nacional (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
+  salida: dos coches de la Ronda Local y, desde tres estrellas, todocamino, compacto y furgón de la Central (`unitKind`). Con una estrella van con destellos y sin sirena. Se roban.
 - Persiguen por carretera, siguen el rastro del que huye aunque vaya en dirección contraria y, de cerca, lo cierran.
   Desde tres estrellas lo tocan por detrás y, tras unos segundos de huida, le cortan la calle con un coche
   atravesado y una tira de pinchos (`src/render/spikes.ts`). Los que quedan lejos y sin verse salen más cerca.
 - Modelos `patrol` (lo comparten los dos cuerpos), `zeta` y `furgon` en `tools/create_car.py`, los dos primeros con frontal `modern`: puente de luces, destellos,
   foco, mampara, portátil y antenas. Son propios y sin marca: no copian un vehículo concreto.
-- La decoración (`src/render/livery.ts`) sigue fotos de los coches de Cáceres: la Local, blanca con damero azul, barrido amarillo, escudo y 092; la
-  Nacional, azul con techo y montantes blancos, bandera y 091. El emblema de la Nacional es inventado.
+- La decoración (`src/render/livery.ts`) es de cuerpos inventados, sin nombres, escudos ni banderas de los de verdad: la Ronda Local,
+  blanca con damero azul, barrido amarillo y un farol por escudo; la Policía Central, azul con techo blanco y bandas celeste y plata. La ambulancia es del
+  Servicio Urbano de Ambulancias (SUA). Todos llevan el 112.
 - Agentes (`src/render/officers.ts`): `officerLook` da a cada uno, por su número, sexo, cara, pelo y talla fijos; un 42 % son mujeres (más que en la
   realidad). `equip` cose rótulos, parches, gorra, cinturón, funda, grilletes, defensa y emisora sobre la ropa, ya con su complexión, y se funde con la
   figura. `__cta.squad(x, z, n, nacional)` los pone en fila.
@@ -819,8 +838,8 @@ ortográfica) ya no existe.
 - Búsqueda (`src/game/manhunt.ts`): zona que crece, visible en el mapa con lo que ve cada agente. Buscan la ropa o el
   coche que vio el testigo; cambiarlos sin ser visto ayuda. Escapar de tres o más deja cuatro minutos de orden de busca.
 - Detenido: sale cuatro horas después a la puerta de la comisaría más cercana, con la multa desglosada en el móvil y sin las armas
-  ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Nacional (avenida Pierre de Coubertin), Policía Local y Guardia Civil.
-  La altura de las torres de la Nacional está estimada por fotos.
+  ilegales. Son tres, en `src/world/zones/caceres-policia.ts`: Policía Central (avenida Pierre de Coubertin), Ronda Local y Guardia Campera, inventadas.
+  La altura de las torres de la Central está estimada por fotos.
 - El jugador tiene 100 de vida, que se recupera a los 7 s sin daño. Si cae, despierta
   a la puerta del hospital más cercano y paga hasta 60 € de hospital. El coche para dos de cada tres balas.
 - Atropellos: el coche golpea, pierde algo de velocidad y sigue. El daño depende de la
@@ -851,7 +870,7 @@ ortográfica) ya no existe.
   vista, oído y recuerdo de los delitos ligado a la ropa y al coche; valentía, agresividad, curiosidad y estrés, que deciden si alguien
   huye, grita, graba, ayuda o se encara; y opiniones sobre el jugador, corrillos y mirones que se forman solos.
 - Al saludar dos veces dice su nombre; después cuenta su historia por entregas y sale su ficha. Lo que ha vivido
-  con el jugador se guarda aunque se marche; no pasa de una partida a otra.
+  con el jugador se guarda aunque se marche, y va en la partida guardada (hasta 150 vecinos).
 - Hacen recados: entran en los comercios abiertos, se les ve dentro, y salen con bolsa. El aviso de saludar dice
   qué está haciendo cada uno. Lo que ocurre en el barrio se comenta después en las charlas.
 - **Van a algo** (`src/game/agenda.ts`): cinco ganas que crecen con el tiempo (comer, descansar, compañía, diversión, recados) y

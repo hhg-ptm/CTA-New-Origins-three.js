@@ -41,5 +41,5 @@ El recorrido es siempre el mismo: **estímulo → percepción → recuerdo y emo
 ## Consecuencias
 
 - En horas de trabajo hay menos vecinos conocidos en la calle; su sitio lo ocupa quien está libre a esa hora.
-- Los recuerdos no pasan de una partida a otra.
+- Los recuerdos no pasaban de una partida a otra; desde que hay partida guardada, van en ella.
 - Para ver qué piensa alguien: `__cta.psyche(id)`.

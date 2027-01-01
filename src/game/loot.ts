@@ -117,6 +117,15 @@ export class Rummaged {
     return at !== undefined && now - at < REFILL_S;
   }
 
+  /** Cuánto hace de cada uno, para la partida guardada. */
+  save(now: number): Record<string, number> {
+    return Object.fromEntries([...this.done].map(([key, at]) => [key, Math.round(now - at)] as const).filter(([, ago]) => ago < REFILL_S));
+  }
+
+  load(ago: Readonly<Record<string, number>>, now: number): void {
+    for (const [key, s] of Object.entries(ago)) this.done.set(key, now - s);
+  }
+
   mark(house: number, kind: StashKind, now: number): void {
     this.done.set(`${house}:${kind}`, now);
   }

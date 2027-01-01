@@ -1,3 +1,4 @@
+import { askWho } from './save/entry';
 import { loading } from './ui/loading';
 // Se pone a pintar las texturas ya, mientras llega lo demás.
 import './render/paintAhead';
@@ -17,6 +18,8 @@ function hasWebGL(): boolean {
 
 async function boot(): Promise<void> {
   loading.show('Descargando el juego…', 0.38, 10);
+  // Se pregunta ya, mientras se descarga y se monta la ciudad.
+  askWho();
   await painted();
   const slow = setTimeout(() => loading.show('Descargando el juego… La conexión va lenta, un momento.', 0.38, 10), 8000);
   try {

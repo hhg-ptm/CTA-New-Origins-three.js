@@ -89,6 +89,17 @@ export class Story {
 
   constructor(private readonly hooks: StoryHooks, public ending: Ending | null = null) {}
 
+  /** Para la partida guardada. `first`, lo que falta para que llame Casimiro; `null` si ya no va a llamar. */
+  save(): { ending: Ending | null; tries: number; busy: boolean; first: number | null } {
+    return { ending: this.ending, tries: this.tries, busy: this.step !== 'idle', first: Number.isFinite(this.first) ? this.first : null };
+  }
+
+  /** Un encargo a medias no se retoma por donde iba: Casimiro vuelve a citarlo, sin contarlo como fallo. */
+  load({ ending, tries, busy, first }: ReturnType<Story['save']>): void {
+    Object.assign(this, { ending, tries, first: first ?? Infinity });
+    if (busy && this.open) this.summon();
+  }
+
   /** ¿Queda trabajo que pedirle por teléfono? */
   get open(): boolean {
     return this.ending === null && this.step === 'idle';
