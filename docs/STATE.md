@@ -654,7 +654,7 @@ ortográfica) ya no existe.
 
 ### Interiores
 
-- Viviendas: 61 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
+- Viviendas: 60 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
   Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
   En armario, mesilla, escritorio y cocina se puede registrar con `F` (`src/game/loot.ts`): 2,6 s quieto, a veces no hay nada, y cada
   mueble se rellena al cabo de un día de juego. Llevarse algo es un delito si alguien lo ve.
@@ -711,7 +711,9 @@ ortográfica) ya no existe.
 - Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
 - Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
   40 m la casa vuelve a quedar cerrada.
-- También se entra en 97 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+- También se entra en 95 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+  El hueco de un local, una casa o un portal cae entero en su bloque y en ninguno más (`hollow` en `build_ciudad.mjs`, vigilado por
+  `caceres-huecos.test.ts`); el bloque que no tiene un tramo así se queda sin él, y los demás conservan su número.
   **Inventado:** el interior. El ascensor es decorado y no se sube más arriba. Las balas no atraviesan una puerta cerrada.
 
 ### Coches patrulla
