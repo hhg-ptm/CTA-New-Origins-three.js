@@ -18,10 +18,8 @@ Evidencias en `docs/evidence/papeles`. Hecho en el juego, conduciendo hasta el t
 | Estrellar un coche caro abarataba el registro más de lo que costaba repararlo | el descuento es como mucho lo que cuesta la reparación | prueba automática con cinco modelos |
 | Las condiciones solo se miraban al abrir la lista, no al pagar | se miran otra vez al cobrar | dos pagos seguidos: se cobra una vez y queda un solo coche |
 
-El comparador de partidas termina con error, también al comparar la versión anterior consigo misma (37 paradas de 49): la misma compilación no siempre
-juega igual. Repitiendo cada versión varias veces, en las partes `a` y `b` (32 paradas) todas las paradas de la nueva coinciden exactamente en estado con
-alguna partida de la anterior. En la parte `c` (17: tienda, tiros, rueda de armas, casa, discoteca) no se puede saber: la anterior dio cinco partidas
-distintas de cinco. Mallas y mapa, idénticos. Falta averiguar por qué el comparador no se repite.
+Comparador de partidas, con el arreglo de `50ece2b` (rama `claude/heuristic-mclaren-1c1c44`): las 49 paradas tienen el mismo estado antes y después de este
+cambio, y las mallas y el mapa son idénticos. Sin ese arreglo el comparador no se repetía ni con la misma versión y no servía para decidir.
 
 ## Repaso de lo pendiente, 1 de enero
 
