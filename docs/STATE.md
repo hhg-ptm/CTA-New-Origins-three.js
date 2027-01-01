@@ -17,7 +17,7 @@ ortográfica) ya no existe.
    atracos, interfaz, coches patrulla y tiendas, adelantados.
    **Ambulancia: hecha, pendiente de su visto bueno.** Quien encuentra un cuerpo (o un agente, por radio) pide una;
    sale una del hospital más cercano con sirena, bajan dos paramédicos, lo estabilizan, lo suben a la camilla y se lo llevan a
-   urgencias (`src/game/medics.ts`). Los coches corren a su punta real solo con `W`.
+   urgencias (`src/game/medics.ts`). Por dónde cabe la camilla lo dice `src/game/bedPath.ts`. Los coches corren a su punta real solo con `W`.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
    1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**
@@ -1034,6 +1034,9 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
+- Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
+  (enlaces 6991, 7278, 7281 y 2880), donde pasa siempre.
+- La camilla aún entra en un vehículo, casi siempre la propia ambulancia, en 1 de cada 136 avisos simulados: cuando no encuentra camino en 22 s.
 - La carga y la gente de una furgoneta se pierden al cerrar el juego, como el resto de la partida.
 - Si la furgoneta la conduce un vecino, solo se puede salir cuando baja de 3 m/s.
 - En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más

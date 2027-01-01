@@ -291,6 +291,9 @@ faros se cortan en lo que tienen delante y en las casas puede haber alguien. Tod
 | Caída de FPS | 21 luces de farola calculadas en cada píxel, también apagadas, y demasiadas mallas por casa, coche y persona. Cifras en [STATE.md](STATE.md#medido) | jugando |
 | Memoria que no se liberaba | Se acumulaba lo de cada vecino y conductor que se marchaba | jugando |
 | Atascos sin fin | Un coche encajonado retrocedía 16 cm y repetía para siempre; detrás se paraba toda la calle. Ahora retrocede cada vez más y, si lleva 25 s bloqueado y nadie lo ve, se retira | prueba y jugando |
+| Enganchado en una señal o una farola | Recular contaba como haber avanzado, olvidaba los intentos y repetía lo mismo. Ahora recuerda el enganche, cede de ancho en cada intento y al tercero pasa. Si queda de espaldas al carril, maniobra en vez de dar vueltas. De 27 cruces con atasco a ninguno, en 21.236 | prueba |
+| La camilla atravesaba los coches | Se sacaba sin mirar si había sitio y giraba sobre lo que hubiera. Ahora se comprueba dónde cabe, el tráfico deja hueco detrás y, si no lo hay, un paramédico adelanta la ambulancia | prueba y jugando |
+| La ambulancia volvía a por un herido ya ingresado | Al bajarlo en el hospital se le tomaba por otro caído | prueba |
 | Nadie rodeaba al jugador parado en la calzada | Cola infinita detrás. Ahora esperan 12 s, se echan atrás y lo rodean | prueba |
 | Detención con una tienda abierta | El jugador aparecía en el inicio con la tienda aún en pantalla | jugando |
 | Salir del coche dentro de otro | Con un coche al lado, el jugador bajaba dentro de él. Ahora busca otra puerta o avisa de que no hay sitio | jugando |

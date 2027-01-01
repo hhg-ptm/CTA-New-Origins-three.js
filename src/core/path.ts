@@ -232,6 +232,39 @@ export class PathGrid {
     return state[i] === 1;
   }
 
+  /** ¿Toca un círculo algo fijo o alguno de los estorbos del momento? */
+  hit(x: number, z: number, radius: number): boolean {
+    return this.world.collide(x, z, radius, 0) || this.current.some((o) => {
+      const far = (o.reach ?? OBSTACLE_REACH) + radius;
+      return Math.abs(x - o.x) < far && Math.abs(z - o.z) < far && o.collides(x, z, radius);
+    });
+  }
+
+  /** La misma calle para quien ocupa `by` metros más a cada lado. */
+  wider(by: number): PathGrid {
+    return new PathGrid({ collide: (x, z, r, floor) => this.world.collide(x, z, r + by, floor), groundAt: (x, z) => this.world.groundAt(x, z) }, this.bounds);
+  }
+
+  private readonly swollen = new WeakMap<Obstacle, Obstacle>();
+  private source: readonly Obstacle[] | null = null;
+
+  /** Copia los estorbos de otra, ensanchados. */
+  shadow(other: PathGrid, by: number): void {
+    if (this.source === other.current) return;
+    this.source = other.current;
+    this.obstacles = other.current.map((o) => {
+      let big = this.swollen.get(o);
+      if (!big) {
+        big = {
+          get x() { return o.x; }, get z() { return o.z; }, get heading() { return o.heading; },
+          reach: (o.reach ?? OBSTACLE_REACH) + by, collides: (x, z, r) => o.collides(x, z, r + by),
+        };
+        this.swollen.set(o, big);
+      }
+      return big;
+    });
+  }
+
   /** Celda libre más cercana al punto, o −1. */
   private near(p: Vec2): number {
     const cx = Math.floor((p.x - this.bounds.x0) / CELL);
