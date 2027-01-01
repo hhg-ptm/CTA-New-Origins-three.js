@@ -7,6 +7,22 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Registrar un coche robado, 1 de enero
+
+Evidencias en `docs/evidence/papeles`. Hecho en el juego, conduciendo hasta el taller y pagando con Intro.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Se podía registrar un furgón con una persona encerrada detrás | se rechaza: «Hay alguien dentro» | con una persona dentro no cambia nada; al soltarla, se registra |
+| Con el coche ardiendo o destrozado, el mecánico no decía nada | dice por qué no | ardiendo, en el juego; destrozado, solo leyendo el código |
+| Estrellar un coche caro abarataba el registro más de lo que costaba repararlo | el descuento es como mucho lo que cuesta la reparación | prueba automática con cinco modelos |
+| Las condiciones solo se miraban al abrir la lista, no al pagar | se miran otra vez al cobrar | dos pagos seguidos: se cobra una vez y queda un solo coche |
+
+El comparador de partidas termina con error, también al comparar la versión anterior consigo misma (37 paradas de 49): la misma compilación no siempre
+juega igual. Repitiendo cada versión varias veces, en las partes `a` y `b` (32 paradas) todas las paradas de la nueva coinciden exactamente en estado con
+alguna partida de la anterior. En la parte `c` (17: tienda, tiros, rueda de armas, casa, discoteca) no se puede saber: la anterior dio cinco partidas
+distintas de cinco. Mallas y mapa, idénticos. Falta averiguar por qué el comparador no se repite.
+
 ## Repaso de lo pendiente, 1 de enero
 
 Choques probados en el juego a 50, 100, 130 y 170 km/h: de frente, por detrás y de lado, dando y recibiendo, con coche y con moto, con y

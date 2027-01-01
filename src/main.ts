@@ -171,7 +171,7 @@ import { PauseMenu } from './ui/menu';
 import { CarOrders, depositOf, Trial, TRIAL_S } from './game/carOrders';
 import { gauge, gunGauge, Impound, inventoryText, TOW_S } from './game/trunk';
 import { storeOffers, takeOffers, trunkScreen, type TrunkDesk } from './ui/trunkScreen';
-import { claimFee, plateOf, registrable } from './game/papers';
+import { claimFee, plateOf, refusal, registrable } from './game/papers';
 import { SirenWatch } from './game/sirenWatch';
 import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
@@ -3666,8 +3666,12 @@ function updateHalls(dt: number): void {
 let claimed = 0;
 /** El mecánico ofrece poner a nombre del jugador un vehículo que no es suyo. */
 function offerPapers({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
-  if (!car || car.wrecked || car.fuse >= 0) return;
+  if (!car) return;
   const { bike } = car.model;
+  if (car.wrecked || car.fuse >= 0) {
+    notify(car.wrecked ? '«Eso es chatarra. No hay papeles que lo arreglen.»' : '«¡Que está ardiendo! ¡Sácalo de aquí!»', 3600);
+    return;
+  }
   if (!registrable(car.kind) || car === job?.car || car === trial?.car) {
     notify(`«${bike ? 'Esa moto' : 'Ese coche'} no lo toco: ${bike ? 'la' : 'lo'} conoce todo el mundo.»`, 3600);
     return;
@@ -3678,10 +3682,15 @@ function offerPapers({ clerk, car, style }: NonNullable<ReturnType<typeof garage
   shopUi.show({
     ...hallSign(car, style?.frame), name: style?.name ?? 'Taller', line: `${bike ? 'Esta moto' : 'Este coche'} no es ${bike ? 'tuya' : 'tuyo'}. Todavía.`, money: () => wallet.balance, live: true, onClose: unstage,
     tabs: [claimTab({
-      name, bike: bike !== undefined, colour: car.colour, health: car.health, fee: claimFee(car.kind, car.health), plate,
-      barred: crime.wantedLevel > 0 ? 'Con la policía detrás, no' : roomForMore(),
-      take() {
-        claimCar(car, name, claimFee(car.kind, car.health), plate);
+      name, bike: bike !== undefined, colour: car.colour, health: car.health, fee: claimFee(car.kind, car.health, car.flat.filter(Boolean).length), plate,
+      get barred() {
+        return refusal({
+          mine: ownCars.some((o) => o.car === car), occupied: traffic.seated(car).length + cargo.peopleIn(car).length > 0,
+          ruined: car.wrecked || car.fuse >= 0, wanted: crime.wantedLevel > 0, full: roomForMore(),
+        });
+      },
+      take(fee) {
+        claimCar(car, name, fee, plate);
         // Con los papeles en regla se abre la lista de siempre.
         queueMicrotask(() => {
           openGarage({ clerk, car, style });
@@ -3712,6 +3721,8 @@ function claimCar(car: Vehicle, name: string, price: number, plate: string): voi
   car.alarm = 0;
   car.tuning ??= stock(car.colour);
   ownCars = [...ownCars, { car, name, price, plate, home: world.zone.car }];
+  // Sin bajarse: la policía deja de ver en él el que buscaba.
+  looked = null;
   countFleet();
 }
 

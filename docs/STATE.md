@@ -635,8 +635,11 @@ ortográfica) ya no existe.
   Su gente (DJ, pista, sofás y portero) está en `src/world/zones/caceres-discotecas.ts` y funciona como un rincón; las luces, en
   `src/render/clubShow.ts`. En la pista se baila con `B` y otra pulsación cambia el paso. Con un disparo la pista se vacía.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
-- **Hacer tuyo un coche robado** (`src/game/papers.ts`): al llevarlo a un taller se ofrece matricularlo por el 30 % de su valor, menos si está dañado. Desde
-  entonces cuenta como propio, y la policía no lo reconoce. No vale para patrullas, ambulancias, taxis ni autobuses, ni con estrellas.
+- **Hacer tuyo un coche robado** (`src/game/papers.ts`): al llevarlo a un taller se ofrece matricularlo por el 30 % de su valor. Si está dañado
+  se descuenta lo que costará repararlo, hasta la mitad: romperlo antes no sale a cuenta. Desde entonces está en la lista de propios y la policía no lo
+  reconoce. No vale para patrullas, ambulancias, taxis ni autobuses, ni destrozado o ardiendo, con alguien dentro, con estrellas o sin sitio
+  (`refusal`). Esas condiciones y el dinero se miran al abrir la lista y otra vez al pagar; si algo falla, no cambia nada. En esta rama no se conserva
+  al recargar; con la rama `cuentas-y-partidas` unida en una copia, sí: coche, matrícula y dinero.
 - Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
   reparación. Solo admite coches propios.
 - Concesionario: 30 vehículos entre los dos. Silva expone la gama alta y Motor Andalucía, los clásicos y las motos; lo que no está expuesto
