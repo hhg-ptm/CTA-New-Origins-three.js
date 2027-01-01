@@ -313,7 +313,7 @@ export function loosePack(worn: THREE.Mesh): THREE.Mesh {
 
 /** Lo que va pegado al tronco: copia ajustada a la complexión y al grosor de la ropa. */
 const SNUG: ReadonlySet<Piece> = new Set(['backpack', 'satchel']);
-function snug(piece: THREE.BufferGeometry, build: Build, pad: number): THREE.BufferGeometry {
+export function snug(piece: THREE.BufferGeometry, build: Build, pad: number): THREE.BufferGeometry {
   const geometry = piece.clone();
   const at = geometry.attributes.position as THREE.BufferAttribute;
   const p = new THREE.Vector3();

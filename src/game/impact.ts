@@ -25,5 +25,42 @@ export function closing(jolt: number, way: number, car: Mover, other: Mover): nu
   return Math.max(0, jolt - along);
 }
 
-/** De un golpe entre dos coches, lo que le llega a quien lo recibe. */
+/** De un golpe entre dos coches, lo que le llega a cada uno aunque no frene: lo empujan. */
 export const RECEIVED = 0.6;
+/** Lo mismo cuando quien choca es una moto, que pesa unas seis veces menos. */
+export const RECEIVED_BIKE = 0.15;
+
+/** Lo que dura un accidente, en segundos: los golpes de este rato son el mismo. */
+const ACCIDENT_S = 0.6;
+
+interface Crash { at: number; lost: number; taken: number; worst: number }
+
+/**
+ * Un accidente no cabe en un fotograma: contra un muro al sesgo el coche frena a tirones, y de un choque entre dos
+ * avisan los dos. Aquí se junta todo en una sola fuerza, para que no dependa de quién se mueva antes ni de los fotogramas.
+ */
+export class Accidents<T extends object> {
+  private now = 0;
+  private readonly crashes = new WeakMap<T, Crash>();
+
+  tick(dt: number): void {
+    this.now += dt;
+  }
+
+  /**
+   * Apunta un golpe: `lost` es lo que ha frenado y `taken` lo que le ha llegado del otro coche, en m/s. Devuelve la
+   * fuerza del accidente antes y después de él; lo que se sufre es la diferencia.
+   */
+  add(who: T, lost: number, taken: number): { was: number; now: number } {
+    let crash = this.crashes.get(who);
+    if (!crash || this.now - crash.at > ACCIDENT_S) this.crashes.set(who, crash = { at: this.now, lost: 0, taken: 0, worst: 0 });
+    const was = crash.worst;
+    crash.lost += lost;
+    crash.taken = Math.max(crash.taken, taken);
+    crash.worst = Math.max(crash.lost, crash.taken);
+    return { was, now: crash.worst };
+  }
+}
+
+/** ¿Sale hacia delante? Solo así se atraviesa el parabrisas: de lado o por detrás sujetan la puerta y el asiento. */
+export const headlong = (heading: number, dx: number, dz: number): boolean => dx * Math.sin(heading) + dz * Math.cos(heading) > 0.5;

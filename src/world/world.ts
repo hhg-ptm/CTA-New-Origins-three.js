@@ -907,6 +907,11 @@ export class World implements CollisionWorld {
     return this.deckAt(x, z) ?? this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
   }
 
+  /** Barandilla de una escalera de interior a esa cota. */
+  railBlocks(x: number, z: number, y: number, radius: number): boolean {
+    return this.buildingAt(x, z)?.railBlocks(x, z, y, radius) ?? false;
+  }
+
   /** Dónde descansa lo que cae desde la cota `y`: suelo, forjado o peldaño. */
   restAt(x: number, z: number, y: number): number {
     return this.deckAt(x, z) ?? this.buildingAt(x, z)?.restAt(x, z, y) ?? this.terrain.treadAt(x, z);

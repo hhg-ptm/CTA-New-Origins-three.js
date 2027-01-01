@@ -165,11 +165,44 @@ export function garageTabs(shop: Workshop, wallet: Wallet): ShopTab[] {
   ];
 }
 
+/** Lo que se ofrece por un vehículo robado antes de tocarle nada. */
+export interface Claim {
+  name: string;
+  bike: boolean;
+  colour: number;
+  health: number;
+  fee: number;
+  plate: string;
+  /** Por qué no se puede ahora, o `null`. */
+  barred: string | null;
+  /** Ya está pagado: pasa a ser del jugador. */
+  take(): void;
+}
+
+export function claimTab(claim: Claim, wallet: Wallet): ShopTab {
+  return {
+    title: 'Papeles', empty: '',
+    offers: () => [{
+      id: 'papeles', name: claim.name, image: icon(claim.bike ? 'moto' : 'paint', claim.colour), price: claim.fee, verb: claim.bike ? 'Hacerla mía' : 'Hacerlo mío',
+      text: `Matrícula ${claim.plate}, bastidor nuevo y papeles a tu nombre. Saldrá en tu móvil y en el mapa, y ya se podrá arreglar y tunear.`,
+      ...short(wallet, claim.fee), ...(claim.barred ? { blocked: claim.barred } : {}),
+      stats: [{ label: 'Estado', value: claim.health / 100, text: `${Math.round(claim.health)} %` }],
+      run() {
+        wallet.spend(claim.fee);
+        claim.take();
+        return claim.bike ? 'Lista: ya es tuya.' : 'Listo: ya es tuyo.';
+      },
+    }],
+  };
+}
+
 export interface OwnCar {
   car: Vehicle;
   name: string;
   /** Lo que costó; el primero no se vende. */
   price: number;
+  /** Matrícula que le puso el taller, si era robado. */
+  plate?: string;
   /** Plaza a la que vuelve si queda siniestrado. */
   home: { x: number; z: number; heading: number };
 }
@@ -183,7 +216,15 @@ export interface Showroom {
   preview(sale: CarOnSale): void;
   deliver(sale: CarOnSale): void;
   takeBack(own: OwnCar): void;
+  /** Por qué no se puede vender todavía: guarda algo dentro. */
+  loaded?(own: OwnCar): string | null;
   image(id: string): string;
+  /** Lo que falta por pagar, si se dio una señal. */
+  left?(sale: CarOnSale): number;
+  /** Lo reservado desde el móvil que espera aquí. */
+  kept?(): readonly CarOnSale[];
+  /** Otra cosa que se puede hacer con él: probarlo o reservarlo. */
+  also?(sale: CarOnSale): Offer['also'];
 }
 
 /** Pasillos del concesionario, en el orden en que se enseñan. */
@@ -197,15 +238,18 @@ const AISLES: readonly [string, ReadonlySet<CarKind>][] = [
 const aisleOf = (kind: CarKind): string => (isBike(kind) ? 'Motos' : AISLES.find(([, kinds]) => kinds.has(kind))?.[0] ?? 'Turismos');
 
 /** Coches a la venta, sin repartir. */
-export function carOffers(room: Pick<Showroom, 'full' | 'preview' | 'deliver' | 'image'>, sales: readonly CarOnSale[], wallet: Wallet): Offer[] {
+export function carOffers(room: Pick<Showroom, 'full' | 'preview' | 'deliver' | 'image' | 'left' | 'also'>, sales: readonly CarOnSale[], wallet: Wallet): Offer[] {
   return sales.map((sale) => {
     const full = room.full();
+    const price = room.left?.(sale) ?? sale.price;
+    const also = room.also?.(sale);
     return {
-      id: sale.id, name: sale.name, image: room.image(sale.id), price: sale.price, text: sale.text, verb: 'Comprar', stats: carStats(sale.kind, sale.tuning),
-      ...short(wallet, sale.price), ...(full ? { blocked: full } : {}),
+      id: sale.id, name: sale.name, image: room.image(sale.id), price, text: price < sale.price ? `${sale.text} Reservado: ya has pagado ${(sale.price - price).toLocaleString('es-ES')} €.` : sale.text,
+      verb: 'Comprar', stats: carStats(sale.kind, sale.tuning), ...(also ? { also } : {}),
+      ...short(wallet, price), ...(full ? { blocked: full } : {}),
       preview: () => room.preview(sale),
       run() {
-        wallet.spend(sale.price);
+        wallet.spend(price);
         room.deliver(sale);
         return `${sale.name}: tuyo. Te espera aparcado en la calle; lo tienes marcado en el mapa.`;
       },
@@ -218,18 +262,23 @@ export const aislesOf = (sales: readonly CarOnSale[]): (readonly [string, readon
   [...AISLES.map(([title]) => title), 'Turismos', 'Motos'].map((title) => [title, sales.filter((s) => aisleOf(s.kind) === title).sort((a, b) => b.price - a.price)] as const).filter(([, some]) => some.length > 0);
 
 export function dealerTabs(room: Showroom, wallet: Wallet): ShopTab[] {
+  const kept = room.kept?.() ?? [];
   return [
+    ...(kept.length > 0 ? [{
+      title: 'Lo que has reservado', brief: () => `${room.kept!().length}`, empty: 'Ya te lo has llevado.', offers: () => carOffers(room, room.kept!(), wallet).map((o) => ({ ...o, verb: 'Pagar el resto y llevártelo' })),
+    }] : []),
     ...aislesOf(room.sales ?? CARS_ON_SALE).map(([title, some]): ShopTab => ({
       title, empty: '', brief: () => `desde ${some.at(-1)!.price.toLocaleString('es-ES')} €`, offers: () => carOffers(room, some, wallet),
     })),
     {
-      title: 'Vender el tuyo', brief: () => '', empty: 'Solo recompramos coches comprados aquí, y no tienes ninguno.',
+      title: 'Vender el tuyo', brief: () => '', empty: 'No tienes ninguno que podamos recomprarte.',
       offers: () => room.own().filter((o) => o.price > 0).map((own, i) => {
         const tuning = own.car.tuning!;
         const price = resale(own.price, tuning, own.car.health);
+        const loaded = room.loaded?.(own);
         return {
           id: `venta-${i}`, name: own.name, image: icon(isBike(own.car.kind) ? 'moto' : 'paint', tuning.paint), price, verb: 'Vender', text: 'Pagamos la mitad de lo que costó, y algo más por lo que le hayas puesto.', stats: carStats(own.car.kind, tuning),
-          ...(own.car.wrecked || own.car.fuse >= 0 ? { blocked: 'Así no lo queremos' } : {}),
+          ...(own.car.wrecked || own.car.fuse >= 0 ? { blocked: 'Así no lo queremos' } : loaded ? { blocked: loaded } : {}),
           run() {
             wallet.earn(price);
             room.takeBack(own);

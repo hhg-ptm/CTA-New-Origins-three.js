@@ -102,6 +102,8 @@ interface Duty {
   /** Sitio por el que lo rodea, y lo que le queda de intentarlo o, si es negativo, hasta volver a probar. */
   flank: Vec2 | null;
   flanking: number;
+  /** Segundos que se queda parado mirando a quien ha avisado. */
+  heed: number;
   /** Segundos que lleva encañonado. */
   covered: number;
 }
@@ -167,6 +169,7 @@ const LINES = {
   hail: ['¡Oiga! Un momento, por favor.', 'Perdone, ¿puede parar un momento?', 'A ver, usted. Venga aquí.'],
   lecture: ['Esto lleva multa, ya se lo digo.', '¿Le parece a usted normal?', 'Documentación. Y sin prisas.'],
   drop: ['Guarde eso. Ahora.', 'Eso, al bolsillo. Despacio.'],
+  carry: ['Esa arma no se pasea. Guárdela en el coche.', 'Licencia tendrá, pero a la vista no se lleva.', 'Oiga, esa arma, guardada. No se lo repito.'],
   halt: ['¡Alto! ¡Policía!', '¡Quieto ahí!', '¡Que se pare!'],
   chase: ['¡Va corriendo hacia allí!', '¡Córtale por el otro lado!', '¡No lo pierdas!', '¡Se nos va!'],
   cover: ['¡A cubierto!', '¡Cúbreme!', '¡Yo por la derecha!'],
@@ -498,10 +501,30 @@ export class PoliceForce {
     a.say = { text, left: 1.5 + text.length * 0.04, loud: urgent };
   }
 
+  /** Avisa a quien lleva un arma larga colgada, y se para un momento a mirarlo. */
+  admonish(a: NpcAgent, at: Vec2): void {
+    this.tell(a, 'carry', true);
+    a.look = { x: at.x, z: at.z };
+    if (a.behavior !== 'patrol' || a.pin || a.seat || a.down > 0) return;
+    this.duty(a).heed = 3.2;
+    a.goal = undefined;
+    a.face = Math.atan2(at.x - a.x, at.z - a.z);
+    a.gesture = 'point';
+  }
+
   /** De ronda. Tras una persecución vuelve por el camino, no en línea recta contra las paredes. */
   private patrol(a: NpcAgent, dt: number): void {
     if (a.waypoints.length === 0 || a.down > 0 || a.floor > 0 || a.pin || a.seat) return;
     const duty = this.duty(a);
+    if (duty.heed > 0) {
+      duty.heed -= dt;
+      if (duty.heed > 0) {
+        // Así no da un paso de su ronda.
+        a.behavior = 'chase';
+        return;
+      }
+      this.release(a);
+    }
     duty.beat -= dt;
     if (duty.beat <= 0) {
       duty.beat = 1;
@@ -540,7 +563,7 @@ export class PoliceForce {
     if (!duty) {
       duty = {
         aimed: 0, wait: 0, barred: false, rounds: MAGAZINE, walker: new Walker(), cuff: 0, heading: undefined, x: a.x, z: a.z, nook: null, rethink: 0, out: false, phase: 0,
-        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false, flank: null, flanking: 0, covered: 0,
+        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false, flank: null, flanking: 0, heed: 0, covered: 0,
       };
       this.duties.set(a.id, duty);
     }

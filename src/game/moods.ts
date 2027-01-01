@@ -10,7 +10,7 @@ import { SCENE_LINES } from './scenes';
 const LINE_MOOD: Partial<Record<LineKind, Mood>> = {
   greet: 'amused', greetMorning: 'amused', greetEvening: 'amused', greetNight: 'amused', friend: 'happy', bye: 'amused',
   bump: 'annoyed', annoyed: 'annoyed', challenge: 'angry', winFight: 'angry', provoked: 'angry', hurt: 'sad', refuse: 'angry', stormOff: 'angry',
-  seeWeapon: 'worried', confrontWeapon: 'annoyed', aimed: 'afraid', shots: 'afraid', panic: 'afraid', violence: 'worried', robbed: 'afraid', empty: 'afraid',
+  seeWeapon: 'worried', seeSlung: 'worried', confrontWeapon: 'annoyed', aimed: 'afraid', shots: 'afraid', panic: 'afraid', violence: 'worried', robbed: 'afraid', empty: 'afraid',
   missedBus: 'annoyed', busStolen: 'afraid', busTaken: 'afraid', busShut: 'afraid', busCrash: 'afraid', busOut: 'afraid', call: 'worried', film: 'surprised', body: 'afraid', recognise: 'worried', warn: 'worried', noIdea: 'surprised',
   car: 'angry', traffic: 'annoyed', fedup: 'angry', carjacked: 'angry', horn: 'annoyed', thatsMine: 'angry', busThief: 'angry', carHit: 'angry',
   parked: 'amused', carCare: 'happy', carDamaged: 'sad', myCarHit: 'angry', myCarShot: 'afraid', myCarGone: 'sad',

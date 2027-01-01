@@ -1,5 +1,6 @@
 import { store } from '../core/storage';
 import { ENGINE_RPM, RATE, type SoundName } from './synth';
+import { Sirens, type Blare } from './siren';
 import type { Rendered } from './worker';
 
 export interface At {
@@ -77,6 +78,8 @@ export class Sound {
   private listener: At = { x: 0, z: 0 };
   private right: At = { x: 1, z: 0 };
   private car: { idle: Loop; load: Loop; tyre: Loop; cobbles: Loop; skid: Loop; tone: BiquadFilterNode; pan: StereoPannerNode; send: GainNode } | null = null;
+  private sirens: Sirens | null = null;
+  private indoors = false;
   private rpm = 850;
   private started = -1;
   private wasRunning = false;
@@ -142,12 +145,28 @@ export class Sound {
       send.connect(hall).connect(this.out!);
     }
     this.startCar(ctx);
+    this.sirens = new Sirens(ctx, this.out!, this.street!, (service, call) => this.bank.get(`siren-${service}-${call}`));
+  }
+
+  /** Sirenas que se oyen, de la más cercana a la más lejana. */
+  blare(list: readonly Blare[], count: number, dt: number): void {
+    this.sirens?.update(list, count, this.listener, this.right, this.indoors, dt);
+  }
+
+  /** En pausa el juego no avanza: que no se queden sonando. */
+  hush(): void {
+    this.sirens?.hush();
+  }
+
+  get sirensOn(): number {
+    return this.sirens?.sounding ?? 0;
   }
 
   /** Quién escucha, el eje derecho de la pantalla y si está bajo techo. */
   listen(x: number, z: number, right: At, indoors: boolean): void {
     this.listener = { x, z };
     this.right = { x: right.x, z: right.z };
+    this.indoors = indoors;
     if (!this.ctx || !this.street || !this.room) return;
     const now = this.ctx.currentTime;
     this.street.gain.setTargetAtTime(indoors ? 0.12 : 0.5, now, 0.15);

@@ -183,6 +183,8 @@ function climbed(s: StairSpec, x: number, z: number): number {
 
 /** Lo que puede haberse hundido algo en el suelo sin dejar de descansar en él. */
 const REST_M = 0.45;
+/** Con un forjado se es más estricto: a esta distancia por debajo ya es el techo, no el suelo. */
+const SLAB_REST_M = 0.2;
 
 const within = (r: AbRect, x: number, z: number, margin = 0): boolean => x > r.x0 - margin && x < r.x1 + margin && z > r.z0 - margin && z < r.z1 + margin;
 /** Alto del zócalo de los locales. */
@@ -446,7 +448,8 @@ export class Building {
   /** Suelo o peldaño en el que descansa lo que cae desde la cota `y`: el más alto que no le queda por encima. */
   restAt(wx: number, wz: number, y: number): number {
     const { x, z } = worldToLocal(this.def, wx, wz);
-    const level = Math.max(0, Math.floor((y + REST_M - this.baseY) / FLOOR_M));
+    // Por encima de la cubierta no hay más forjados.
+    const level = Math.min(this.def.floors, Math.max(0, Math.floor((y + SLAB_REST_M - this.baseY) / FLOOR_M)));
     const slab = this.baseY + level * FLOOR_M + (level > 0 ? 0.04 : 0);
     let hole: number | null = null;
     for (const s of this.stairs) {
@@ -457,6 +460,18 @@ export class Building {
       if (s.level === level - 1) hole = height;
     }
     return hole ?? slab;
+  }
+
+  /** La barandilla de una escalera, con su costado: lo que cae por los peldaños no la cruza, salvo por encima. */
+  railBlocks(wx: number, wz: number, y: number, radius: number): boolean {
+    const { x, z } = worldToLocal(this.def, wx, wz);
+    return this.stairs.some((s) => {
+      if (!within(s, x, z, radius + 0.04)) return false;
+      const edge = s.climb === 'north' ? (s.open > 0 ? s.x1 - x : x - s.x0) : s.open > 0 ? s.z1 - z : z - s.z0;
+      if (Math.abs(edge - 0.05) > radius + 0.035) return false;
+      const over = y - this.baseY - (s.level + climbed(s, x, z)) * FLOOR_M;
+      return over < 0.95 && (s.level === 0 ? y > this.baseY - 0.3 : over > -0.4);
+    });
   }
 
   /** ¿Hay una luna de ventana o escaparate en ese punto, a esa cota? Las balas la atraviesan. */

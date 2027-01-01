@@ -70,6 +70,59 @@ describe('la parte de atrás de las furgonetas', () => {
     expect(cargo.of(car)!.slots).toHaveLength(1);
   });
 
+  it('un maletero admite hasta su tope, a medias si hace falta, y lo que no cabe se queda encima', () => {
+    const cargo = new Cargo();
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 }, 'compact-car');
+    const bag = new Inventory();
+    const nine: ItemDef = { ...bullets, id: 'ammo_9mm' };
+    bag.add(nine, 200);
+    expect(cargo.put(car, bag, 'ammo_9mm', 100)).toBe(true);
+    expect(cargo.put(car, bag, 'ammo_9mm')).toBe(true);
+    expect([bag.count('ammo_9mm'), cargo.room(car, nine)]).toEqual([56, 0]);
+    expect(cargo.put(car, bag, 'ammo_9mm')).toBe(false);
+    expect(cargo.take(car, bag, 0, 44)).toBe(true);
+    expect([bag.count('ammo_9mm'), cargo.of(car)!.slots[0]!.qty]).toEqual([100, 100]);
+    for (const serial of ['A-1', 'A-2']) expect(cargo.stow(car, { item: pistol, qty: 1, meta: { serial } })).toBe(true);
+    expect(cargo.stow(car, { item: pistol, qty: 1 })).toBe(false);
+    // Ni dinero ni botín: eso es de las furgonetas.
+    cargo.bank(car, 50);
+    expect(cargo.of(car)!.cash).toBe(0);
+  });
+
+  it('en un registro se llevan lo que no tiene licencia y lo robado, y dejan lo demás', () => {
+    const cargo = new Cargo();
+    const car = van();
+    cargo.stow(car, { item: pistol, qty: 1, meta: { legal: true } });
+    cargo.stow(car, { item: pistol, qty: 1 });
+    cargo.stow(car, { item: bullets, qty: 20 });
+    cargo.bank(car, 80);
+    cargo.pile(car, [{ name: 'Reloj', value: 90 } as never]);
+    const found = cargo.search(car, (s) => s.meta?.legal === true);
+    expect([found.guns.length, found.goods.length]).toEqual([1, 1]);
+    expect([cargo.of(car)!.slots.length, cargo.of(car)!.goods.length, cargo.of(car)!.cash]).toEqual([2, 0, 80]);
+  });
+
+  it('sabe cuál hace más que no se abre', () => {
+    const cargo = new Cargo();
+    const [a, b] = [van(), van()];
+    cargo.stow(a, { item: bullets, qty: 5 });
+    cargo.stow(b, { item: bullets, qty: 5 });
+    expect(cargo.holding()).toEqual([a, b]);
+    cargo.take(a, new Inventory(), 0, 1);
+    expect(cargo.holding()).toEqual([b, a]);
+  });
+
+  it('el maletero se abre desde detrás, no desde los lados ni de lejos', () => {
+    const car = new Vehicle({ x: 0, z: 0, heading: 0 }, 'sedan');
+    const back = car.behind(0.6);
+    expect(car.atTrunk(back.x, back.z)).toBe(true);
+    expect(car.atTrunk(1.4, 0)).toBe(false);
+    expect(car.atTrunk(-back.x, -back.z)).toBe(false);
+    const far = car.behind(3);
+    expect(car.atTrunk(far.x, far.z)).toBe(false);
+    expect(van().atTrunk(10, 17)).toBe(false);
+  });
+
   it('no mete a nadie en un coche sin caja ni más gente de la que cabe', () => {
     const cargo = new Cargo();
     expect(cargo.shut(new Vehicle({ x: 0, z: 0, heading: 0 }, 'sedan'), someone())).toBe(false);

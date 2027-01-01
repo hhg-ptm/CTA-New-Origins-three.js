@@ -19,6 +19,7 @@
 | `O` | Cambiar de cámara: desde arriba, tercera y primera persona |
 | `Q` | Sacar o guardar el móvil (flechas, `Intro` y `Retroceso` para manejarlo) |
 | `E` | Levantar las manos para entregarse |
+| `Ctrl` o `C` | Agacharse o ponerse de pie |
 
 ## Matices
 
@@ -34,7 +35,7 @@
 | Entrada | Hoy | Falta |
 |---|---|---|
 | `W` `A` `S` `D`, `Shift` | Mover y correr según el giro de cámara; conducir (`W` a fondo llega a la punta de cada coche) | — |
-| `F` | Coche, tiendas, taller, concesionario, recoger armas; en los portones de una furgoneta, subir detrás o meter a quien se lleva | Abrir puertas |
+| `F` | Coche (en la puerta, subir; detrás de uno propio o ya robado, el maletero), tiendas, taller, concesionario, recoger armas; en los portones de una furgoneta, subir detrás o meter a quien se lleva | Abrir puertas |
 | `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
 | `J` | Llevarse a quien se ha rendido y soltarlo; en los portones de una furgoneta, abrir la carga | — |
 | `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla o en la ambulancia) | — |
@@ -44,7 +45,7 @@
 | Click derecho | Apuntar | Cubrirse |
 | `Espacio` | Salto corto; freno en coche | Vallar obstáculos |
 | Botón central, rueda | Girar, inclinar y zoom con límites | — |
-| `Tab` (mantener), `1`–`4`, `0` | Rueda de armas, elegir y guardar | — |
+| `Tab` (mantener) | Rueda de armas: se señala con el ratón y, al soltar, se saca el arma o se guarda («Manos vacías»). Es la única forma de hacerlo. Las guardadas se ven colgadas o en su funda, y la policía multa por llevar una escopeta o un subfusil a la vista | — |
 | `Esc` | Menú: controles, opciones y ayuda; cierra la tienda | — |
 | `R`, `T`, `P` | Recargar, adelantar 3 horas, volver al inicio | — |
 | `M`, `F3` | Sonido, contador de rendimiento | — |

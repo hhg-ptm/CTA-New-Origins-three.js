@@ -59,8 +59,11 @@ import { Player, type CollisionWorld } from './player/player';
 import { Inventory } from './game/inventory';
 import { Market, Wallet } from './game/economy';
 import { Doorman } from './game/doorman';
-import { OVER_M, roundBody } from './game/fallen';
-import { bikeHarm, carHarm, closing, HURT_MS, RECEIVED, THROWN_MS } from './game/impact';
+import { OVER_M, roundBody, StepOver, touches } from './game/fallen';
+import { Accidents, bikeHarm, carHarm, closing, headlong, RECEIVED, RECEIVED_BIKE, THROWN_MS } from './game/impact';
+import { Rummage } from './player/rummage';
+import { lidMove, TRUNK_OPEN_S, TRUNK_SHUT_S, trunkOpen, trunkShut, type TrunkWork, UNLATCH_S } from './core/trunkWork';
+import { parcel } from './render/trunkLid';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
@@ -110,6 +113,7 @@ import {
   buyAmmoPack,
   buyShopWeapon,
   confiscateIllegalWeapons,
+  licensed,
   findMeleeTarget,
   CHEST_M,
   HEAD_R, PART_HARM,
@@ -133,7 +137,12 @@ import {
   steadied,
 } from './game/weapons';
 import { Reticle } from './ui/reticle';
-import { createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
+import { createDroppedModel, createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
+import { GroundWeapons, type Dropped } from './game/groundWeapons';
+import { CARRY, POCKETS, reachOf, regain, release, rivals, roomFor, Slots } from './game/loadout';
+import { OpenCarry, shownOf } from './game/openCarry';
+import { SeatGuns } from './game/seatGuns';
+import { swapScreen } from './ui/swap';
 import { gripHand } from './game/gripHands';
 import { localToWorld, type Building } from './world/building';
 import { isShop, PICKUP_RADIUS, type ShopKind } from './world/shops';
@@ -150,6 +159,7 @@ import { GatherView } from './game/gatherView';
 import { GOODS_ON_SALE, type Good } from './game/goods';
 import { clockText, clubOpen } from './game/hours';
 import { Bindings, type Action } from './ui/bindings';
+import { FullScreen, guardKeys, isShortcut } from './ui/keyGuard';
 import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
 import { CityMap } from './ui/cityMap';
@@ -158,13 +168,18 @@ import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
 import { footGraph, Guide, roadGraph, Wayfinder } from './core/navigate';
 import { PauseMenu } from './ui/menu';
-import { aislesOf, barberTabs, carOffers, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
+import { CarOrders, depositOf, Trial, TRIAL_S } from './game/carOrders';
+import { gauge, gunGauge, Impound, inventoryText, TOW_S } from './game/trunk';
+import { storeOffers, takeOffers, trunkScreen, type TrunkDesk } from './ui/trunkScreen';
+import { claimFee, plateOf, registrable } from './game/papers';
+import { SirenWatch } from './game/sirenWatch';
+import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
 import { rideClassOf, styleOf, type PlayerLook } from './game/npc-mind/social';
 import { dayOf } from './game/npc-mind/schedule';
-import { CARS_ON_SALE, FINISHES, stock, type CarOnSale, type Tuning } from './game/tuning';
+import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
 import { inMall } from './world/mall';
@@ -1075,7 +1090,9 @@ function upAbove({ x, y, z, floor }: { x: number; y: number; z: number; floor: n
 
 const FREE_PUNCH = { damage: 18, range: 1.8, cooldownMs: 520 } as const;
 
-const inventory = new Inventory();
+const inventory = new Inventory(roomFor);
+/** En qué hueco va cada arma. */
+const slots = new Slots();
 const wallet = new Wallet(START_MONEY);
 const market = new Market();
 const crime = new CrimeTracker();
@@ -1105,6 +1122,9 @@ const pickupViews = new Map<string, THREE.Group>();
 const pickupRoot = new THREE.Group();
 pickupRoot.name = 'weapon-pickups';
 scene.add(pickupRoot);
+/** Las que ha soltado el jugador. */
+const ground = new GroundWeapons();
+scene.add(ground.root);
 
 // ------------------------------------------------------------------- sonido
 
@@ -1174,7 +1194,7 @@ let reload: { weapon: WeaponDef; left: number; dropAt: number; shells: number; n
 
 function startReload(): void {
   const owned = arsenal.equipped(inventory);
-  if (!owned || reload || vehicle.occupied || dialogOpen()) return;
+  if (!owned || reload || player.handling || vehicle.occupied || dialogOpen()) return;
   const { weapon } = owned;
   const missing = arsenal.missing(inventory, weapon);
   if (missing <= 0) return;
@@ -1221,43 +1241,34 @@ function updateReload(dt: number): void {
 }
 
 function syncEquippedWeapon(): void {
-  const owned = arsenal.equipped(inventory);
-  const id = owned?.weapon.id ?? null;
+  updateSlings();
+  const id = arsenal.equipped(inventory)?.weapon.id ?? null;
   if (id === shownWeaponId) return;
   shownWeaponId = id;
   reload = null;
-  if (!owned) {
-    player.setWeapon(null);
-    return;
-  }
-  player.setWeapon(createWeaponModel(owned.weapon.id), weaponHold(owned.weapon.id));
+  player.setWeapon(id);
 }
 
-function selectWeaponSlot(index: number): void {
-  if (ride) return;
-  if (vehicle.occupied || dialogOpen()) return;
-  if (index < 0) {
-    if (!arsenal.equippedId) return;
-    arsenal.holster();
-    syncEquippedWeapon();
-    notify('Guardas el arma.', 1400);
+const seatGuns = new SeatGuns();
+let slungAt = -1;
+/** Lo que se lleva encima, a la vista: se rehace solo al cambiar. Conduciendo, las largas van al asiento de al lado. */
+function updateSlings(): void {
+  if (slungAt !== inventory.revision) {
+    slungAt = inventory.revision;
+    if (slots.sync(inventory)) player.wear(slots.at);
+  }
+  const car = vehicle.occupied && vehicle.model.bike === undefined && !buses.running.some((b) => b === vehicle) ? vehicle : null;
+  seatGuns.show(car, slots.at.long);
+}
+
+/** Recién cogida o comprada: una larga, con las manos libres, se cuelga; lo demás se empuña. */
+function keepNew(weapon: WeaponDef): void {
+  if (weapon.twoHanded && arsenal.equippedId === null) {
+    updateSlings();
+    player.sling(weapon.id);
     return;
   }
-  const target = arsenal.owned(inventory)[index];
-  if (!target) return;
-  if (arsenal.equippedId === target.weapon.id) {
-    arsenal.holster();
-    notify('Guardas el arma.', 1400);
-  } else {
-    sound.play(target.weapon.weaponType === 'firearm' ? 'rack' : 'whoosh', null, { gain: 0.35 });
-    arsenal.equip(inventory, target.weapon.id);
-    notify(
-      target.legal
-        ? `Empuñas ${target.weapon.name} (${target.serial}).`
-        : `Empuñas ${target.weapon.name} · sin licencia.`,
-      1800,
-    );
-  }
+  arsenal.equip(inventory, weapon.id);
   syncEquippedWeapon();
 }
 
@@ -1643,6 +1654,8 @@ function explodeCar(car: Vehicle): void {
   const mate = hull?.mate ? traffic.mateOut(hull) : null;
   if (mate) npcs.adopt(mate);
   for (const a of crew) if (!a.seat) npcs.runOver(a, 200, Math.sin(car.heading + 1.2) * 5, Math.cos(car.heading + 1.2) * 5);
+  const lost = loadText(cargo.of(car));
+  if (lost) notify(`Ha ardido ${ownCars.some((o) => o.car === car) ? 'tu' : 'el'} ${carName(car)} con lo que guardabas: ${lost}.`, 6000);
   for (const a of cargo.wreck(car)) npcs.adopt(a);
   for (const a of npcs.agents) {
     const far = Math.hypot(a.x - car.x, a.z - car.z);
@@ -1696,11 +1709,29 @@ function newCar({ car, home }: OwnCar = ownCars[0]!): void {
 /** Daño del golpe: crece con el cuadrado de la velocidad. A 30 km/h apenas se nota; a 150 lo deja ardiendo. */
 const CRASH_HARM = 0.06;
 
-/** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde iba. */
-function jarDriver(speed: number, dx: number, dz: number): void {
-  if (!vehicle.occupied || vehicle instanceof Bike || vehicle.kind === 'bus' || speed < HURT_MS) return;
-  const harm = carHarm(speed);
-  if (speed < THROWN_MS) {
+const accidents = new Accidents<Vehicle>();
+
+/** Lo que le hace el golpe a quien va dentro de un coche. `dx, dz`: hacia dónde lo lanza. De la moto se encarga `spill`. */
+function jar(car: Vehicle, lost: number, taken: number, dx: number, dz: number, mine: boolean): void {
+  if (car instanceof Bike || car.kind === 'bus') return;
+  const { was, now } = accidents.add(car, lost, taken);
+  const harm = carHarm(now) - carHarm(was);
+  if (harm <= 0) return;
+  if (car === vehicle && car.occupied) jarDriver(now, harm, dx, dz);
+  else if (nook?.car === car) hurtPlayer(harm, dx, dz);
+  for (const who of [...traffic.seated(car), ...cargo.peopleIn(car)]) {
+    if (!who.alive) continue;
+    if (!mine) who.accident = true;
+    npcs.damageAgent(who, harm, dx, dz);
+    if (who.alive || !mine) continue;
+    commit(who.role === 'police' ? 'police_homicide' : 'run_over', car.x, car.z, 14);
+    crowd.violence(car.x, car.z, 14, who);
+  }
+}
+
+/** Lo que le hace el golpe al jugador dentro de su coche. `dx, dz`: hacia dónde lo lanza. */
+function jarDriver(speed: number, harm: number, dx: number, dz: number): void {
+  if (speed < THROWN_MS || !headlong(vehicle.heading, dx, dz)) {
     hurtPlayer(harm, dx, dz);
     return;
   }
@@ -1757,14 +1788,16 @@ function crashCar(car: Vehicle, mine: boolean): void {
   const at = car.root.localToWorld(new THREE.Vector3(car.crashX, 0.6, way * (car.bulk.nose + 0.3)));
   const other = fleet.find((c) => c !== car && c.collides(at.x, at.z, 0.35));
   // Contra otro coche cuenta la velocidad a la que se juntan; contra lo demás, lo que ha frenado.
-  const blow = other ? closing(car.jolt, way, car, other) : car.jolt;
+  // De la moto se cae con toda la velocidad que llevara, aunque el primer roce solo frene una parte.
+  const lost = car instanceof Bike && car.crash > SPILL_MS ? car.jolt + Math.abs(car.speed) : car.jolt;
+  const blow = other ? closing(lost, way, car, other) : lost;
   const force = THREE.MathUtils.clamp((blow - 1.5) / 14, 0.05, 1);
   const [dx, dz] = [Math.sin(car.heading) * way, Math.cos(car.heading) * way];
   crumple(car, car.crashX, car.crashZ, -way);
   if (mine) kickCamera(Math.min(0.25, car.crash * 0.03), Math.sin(car.heading), Math.cos(car.heading));
-  if (mine) jarDriver(blow, dx, dz);
-  // Al que le dan también lo nota quien va dentro.
-  else if (other === vehicle) jarDriver(blow * RECEIVED, dx, dz);
+  jar(car, Math.min(car.jolt, blow), other ? blow * (other instanceof Bike ? RECEIVED_BIKE : RECEIVED) : 0, dx, dz, mine);
+  // Al que le dan también lo nota quien va dentro: el coche se va y el cuerpo se queda.
+  if (other) jar(other, 0, blow * (car instanceof Bike ? RECEIVED_BIKE : RECEIVED), -dx, -dz, mine);
   if (car instanceof Bike && car.crash > SPILL_MS) spill(car, dx, dz, blow);
   if (!other) return;
   other.root.updateWorldMatrix(true, false);
@@ -1919,6 +1952,9 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
   }
 }
 
+/** Cuándo el jugador pasa por encima de un cuerpo que no puede rodear. */
+const stepOver = new StepOver();
+
 /** Golpe lanzado que aún no ha llegado. */
 let swing: { left: number; damage: number; range: number; dx: number; dz: number; blade: boolean } | null = null;
 
@@ -1977,6 +2013,80 @@ function syncPickups(): void {
     const group = pickupVisual(spawn);
     group.visible = !pickedPickups.has(spawn.id);
   }
+  ground.sync(player.position.x, player.position.z);
+}
+
+/** ¿Hay un arma en ese punto al otro lado de una pared? Hay que estar en la misma casa, o los dos en la calle. */
+const sameHouse = (at: { x: number; z: number }): boolean => world.buildingAt(at.x, at.z) === world.buildingAt(player.position.x, player.position.z);
+const droppedNear = (): Dropped | null => (vehicle.occupied ? null : ground.near(player.position.x, player.position.z, player.floor, 1.1, sameHouse));
+
+/** Suelta a los pies un arma de las que lleva. */
+function dropWeapon(id: string): void {
+  const slot = release(inventory, arsenal, id);
+  if (!slot) return;
+  const { x, z } = player.position;
+  const { floor } = player;
+  const home = world.buildingAt(x, z);
+  ground.drop(slot, { x, z, floor }, (gx, gz) => world.groundAt(gx, gz) + floor * FLOOR_M, (gx, gz, wide) => world.buildingAt(gx, gz) === home && !footWorld.collide(gx, gz, wide, floor), Math.atan2(player.facingX, player.facingZ));
+  syncEquippedWeapon();
+}
+
+/** Coge un arma si hay hueco; si no, pregunta por cuál se cambia. `take` la coge de verdad y cuenta cómo ha ido; `back`, a dónde se vuelve. */
+function makeRoom(weapon: WeaponDef, take: () => string, back: (said: string) => void, leave?: () => void, at: Vehicle | null = null): void {
+  const old = rivals(inventory, arsenal, weapon);
+  if (old.length === 0) {
+    back(take());
+    return;
+  }
+  releaseInput();
+  // Ante un maletero, el hueco que deja la que se saca vale para la otra.
+  const boot = at ?? trunkFor(weapon);
+  shopUi.show(swapScreen({
+    wanted: weapon.name.toLowerCase(), long: weapon.twoHanded, most: CARRY[reachOf(weapon)], money: () => wallet.balance,
+    old: old.map(({ weapon: w, legal, serial }) => ({ id: w.id, name: w.name, image: thumbs.get(w.id), note: `${legal ? serial : 'Sin licencia'}${w.magazine ? ` · ${arsenal.loaded(w.id)} dentro` : ''}` })),
+    places: [{ id: 'suelo', verb: 'Dejarla en el suelo', text: 'Se queda a tus pies, con sus balas y su licencia. Puedes volver a por ella.' }, ...(boot ? [{ id: 'maletero', verb: boot.model.hold ? 'A la furgoneta' : 'Al maletero', text: `Se queda en el ${carName(boot)}, con su licencia.` }] : [])],
+    swap(id, place) {
+      const name = weaponById(id)!.name.toLowerCase();
+      if (place === 'maletero' && boot) {
+        const slot = release(inventory, arsenal, id);
+        const said = take();
+        if (slot && !cargo.stow(boot, slot)) ground.drop(slot, { ...player.position, floor: player.floor }, (gx, gz) => world.groundAt(gx, gz), () => true, 0);
+        syncEquippedWeapon();
+        dressTrunk(boot);
+        const told = `${said} ${name.charAt(0).toUpperCase()}${name.slice(1)}, ${boot.model.hold ? 'a la furgoneta' : 'al maletero'}.`;
+        back(told);
+        return told;
+      }
+      dropWeapon(id);
+      const said = `${take()} Has dejado ${name} en el suelo.`;
+      back(said);
+      return said;
+    },
+    cancel: () => back(''),
+    leave,
+  }));
+}
+
+/** Recoge una de las que había soltado. */
+function takeDropped(one: Dropped): void {
+  const weapon = weaponById(one.slot.item.id);
+  if (!weapon) return;
+  if (inventory.count(weapon.id) > 0) {
+    notify('Ya llevas una igual.');
+    return;
+  }
+  makeRoom(weapon, () => {
+    ground.lift(one);
+    regain(inventory, arsenal, one.slot);
+    keepNew(weapon);
+    return `Coges ${weapon.name.toLowerCase()}.`;
+  }, afterSwap);
+}
+
+/** De vuelta a la calle tras elegir. */
+function afterSwap(said: string): void {
+  shopUi.close();
+  if (said) notify(said, 3200);
 }
 
 function pickupNear(): PickupSpawn | null {
@@ -1997,16 +2107,23 @@ function pickupNear(): PickupSpawn | null {
 function takePickup(spawn: PickupSpawn): void {
   const weapon = weaponById(spawn.weaponId);
   if (!weapon) return;
-  if (!addIllegalWeapon(inventory, weapon)) {
+  if (inventory.count(weapon.id) > 0) {
     notify('Ya tienes esa arma.');
     return;
   }
+  makeRoom(weapon, () => stealPickup(spawn, weapon), (said) => {
+    shopUi.close();
+    if (said) notify(said, 4800);
+  });
+}
+
+function stealPickup(spawn: PickupSpawn, weapon: WeaponDef): string {
+  addIllegalWeapon(inventory, weapon);
   pickedPickups.set(spawn.id, weapon.id);
   const group = pickupViews.get(spawn.id);
   if (group) group.visible = false;
-  arsenal.equip(inventory, weapon.id);
-  syncEquippedWeapon();
-  notify(`${weapon.name}: sin registrar y sin licencia. Es ilegal llevarla a la vista.`, 4800);
+  keepNew(weapon);
+  return `${weapon.name}: sin registrar y sin licencia. Es ilegal llevarla a la vista.`;
 }
 
 // ------------------------------------------------------------ testigos y delito
@@ -2379,7 +2496,8 @@ function guise(): Guise {
   const driving = vehicle.occupied ? vehicle : null;
   return {
     clothes: outfitKey(outfit), clothesText: describeOutfit(outfit),
-    ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
+    // Con otra matrícula ya no es el que buscan.
+    ride: driving ? `${driving.root.id}-${driving.kind}-${driving.tuning?.paint ?? ''}${ownCars.find((o) => o.car === driving)?.plate ?? ''}` : null, rideText: driving ? `un vehículo: ${CAR_MODELS[driving.kind].name}` : '',
   };
 }
 
@@ -2720,7 +2838,7 @@ function freshStart(): void {
   hunt.clear();
   overheard = null;
   handsUp = false;
-  illegalSeenTimer = 0;
+  openCarry.reset();
   health = MAX_HEALTH;
   sinceHurt = Infinity;
   downFor = -1;
@@ -2736,7 +2854,7 @@ function freshStart(): void {
 }
 
 /** Camino de comisaría: se funde a negro, se monta el barrio y sale a la calle unas horas después. */
-let custody: { t: number; stage: 'out' | 'in'; to: Station } | null = null;
+let custody: { t: number; stage: 'out' | 'in'; to: Station; car: Vehicle | null } | null = null;
 let custodyDark = 0;
 /** Fundido al aparecer en otro barrio: se abre cuando la calle ya tiene muros y gente. */
 let arrivalDark = 0;
@@ -2751,7 +2869,8 @@ function arrestPlayer(): void {
   sound.play('cuffs', null, { gain: 0.6 });
   const to = world.zone.urban ? nearestStation(player.position) : { ...SPAWN, name: 'Comisaría', to: 'la comisaría' };
   notify(`Detenido. Te llevan a ${to.to}.`, 2600);
-  custody = { t: 0, stage: 'out', to };
+  // Si lo cogen en un coche, lo registran.
+  custody = { t: 0, stage: 'out', to, car: vehicle.occupied ? vehicle : nook?.car ?? null };
 }
 
 /** Cobra lo pendiente y lo resume. */
@@ -2803,7 +2922,8 @@ function updateCustody(dt: number): void {
   if (custodyDark < 1) return;
   const { to } = custody;
   if (!(world.prefetch(to.x, to.z, 13, 2) && world.outskirts(to.x, to.z, 13)) && custody.t < 7) return;
-  const confiscated = confiscateIllegalWeapons(inventory, registry);
+  const found = custody.car ? cargo.search(custody.car, (slot) => licensed(slot, registry)) : { guns: [], goods: [] };
+  const confiscated = [...confiscateIllegalWeapons(inventory, registry), ...found.guns.flatMap((s) => weaponById(s.item.id) ?? [])];
   // Lo confiscado se repone en su escondite.
   for (const [id, weapon] of pickedPickups) if (confiscated.some((w) => w.id === weapon)) pickedPickups.delete(id);
   syncPickups();
@@ -2816,7 +2936,7 @@ function updateCustody(dt: number): void {
   cycle.hour = (cycle.hour + CUSTODY_H) % 24;
   cycle.update(0);
   shade.refresh();
-  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length > 0 ? ['lo robado'] : [])].join(' y ');
+  const taken = [...confiscated.map((w) => w.name.replace(' (sin registrar)', '').toLowerCase()), ...(swag.empty().length + found.goods.length > 0 ? ['lo robado'] : [])].join(' y ');
   notify(`${to.name}. Sales ${CUSTODY_H} horas después. Multa: ${euros.toLocaleString('es-ES')} €.${taken ? ` Te han quitado ${taken}.` : ''}`, 5500);
   if (lines) apps.receive('Comisaría', `${lines}. Total cobrado: ${euros.toLocaleString('es-ES')} €.`);
   Object.assign(custody, { stage: 'in', t: 0 });
@@ -2964,9 +3084,17 @@ function settleFallen(): void {
   }
 }
 
+/** El agente más cercano de los que lo veían la última vez que se miró. */
+let watcher: NpcAgent | null = null;
 /** Policías que ven al jugador: misma planta y sin muro entre medias. */
 function policeWatching(px: number, pz: number, floor: number, reach = 10): number {
   let count = 0;
+  let closest = Infinity;
+  watcher = null;
+  const saw = (agent: NpcAgent, dist: number): void => {
+    count += 1;
+    if (dist < closest) [watcher, closest] = [agent, dist];
+  };
   for (const agent of [...npcs.agents, ...patrols.aboard]) {
     if (!agent.active || !agent.alive || agent.role !== 'police' || agent.floor !== floor) continue;
     const dx = px - agent.x;
@@ -2974,12 +3102,30 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
     const dist = Math.hypot(dx, dz);
     if (dist > reach) continue;
     if (dist < 0.2) {
-      count += 1;
+      saw(agent, dist);
       continue;
     }
-    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) count += 1;
+    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) saw(agent, dist);
   }
   return count;
+}
+
+const openCarry = new OpenCarry(() => shownOf(arsenal.owned(inventory)), () => policeWatching(player.position.x, player.position.z, player.floor));
+
+/** Un arma sin licencia a la vista es delito; una larga con licencia, colgada, se avisa y luego se multa. */
+function updateOpenCarry(dt: number, onFoot: boolean): void {
+  const told = openCarry.update(dt, onFoot && !dialogOpen() && !(creative.on && creative.calm), crime.wantedLevel);
+  if (!told) return;
+  if (told.notice === 'warn') {
+    if (watcher) force.admonish(watcher, player.position);
+    notify('Un agente te ha visto con el arma colgada. Déjala en un coche o suéltala: si sigue a la vista, te multará.', 5200);
+    return;
+  }
+  const { x, z } = player.position;
+  crime.report(told.notice === 'illegal' ? 'illegal_weapon' : 'brandish', told.notice === 'illegal' ? told.seen : 1, x, z, performance.now() / 1000);
+  deed = guise();
+  raise(player.position);
+  notify(told.notice === 'illegal' ? 'Un agente te ha visto con un arma sin registrar.' : 'Sigues con el arma a la vista: un agente viene a multarte.', 3600);
 }
 
 // ------------------------------------------------------------------- diálogos
@@ -2990,6 +3136,7 @@ const shopUi = new ShopUi(releaseInput);
 const wheel = new WeaponWheel();
 /** Se guarda entre partidas, como las teclas. */
 const settings = { hints: store.getItem('cta-ayudas') !== '0', sharp: store.getItem('cta-nitidez') !== '0', glow: store.getItem('cta-brillos') !== '0' };
+const fullScreen = new FullScreen();
 const menu = new PauseMenu(bindings, {
   close: releaseInput,
   toggles: [
@@ -2998,6 +3145,7 @@ const menu = new PauseMenu(bindings, {
       settings.hints = !settings.hints;
       store.setItem('cta-ayudas', settings.hints ? '1' : '0');
     } },
+    { label: 'Pantalla completa', note: 'En Chrome y Edge, además, Ctrl + W no cierra el juego mientras andas agachado.', value: () => fullScreen.on, flip: () => fullScreen.flip() },
     { label: 'Máxima nitidez', note: 'Dibuja más píxeles de los que tiene la pantalla. Quítala si el juego no va fluido.', value: () => settings.sharp, flip() {
       settings.sharp = !settings.sharp;
       store.setItem('cta-nitidez', settings.sharp ? '1' : '0');
@@ -3129,6 +3277,7 @@ async function warmUp(): Promise<void> {
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
+  spare.push(createDroppedModel('knife'));
   // La mano que sostiene el arma larga cambia de forma.
   const grip = gripHand('smg', weaponHold('smg').shape!, 'Left');
   spare.push(standIn(plain({}), {}, grip));
@@ -3162,6 +3311,10 @@ function rehearsalCar(): THREE.Object3D | null {
     doors?.swing(near, 1);
     doors?.update(1 / 60);
   }
+  // El maletero abierto, con su forro, un arma y una caja de balas.
+  car.loadTrunk(['shotgun'], 1);
+  doors?.swingBack(1);
+  doors?.update(1 / 60);
   return car.root;
 }
 async function rehearse(piece: THREE.Object3D, shadow = false): Promise<void> {
@@ -3268,7 +3421,6 @@ function burnRubber(dt: number): void {
 }
 
 let attackDelay = 0;
-let illegalSeenTimer = 0;
 
 /** Portero de los locales: a quién se deja pasar, y se lo dice si lo intenta. */
 function updateDoorman(): void {
@@ -3316,7 +3468,7 @@ function weaponStats(w: WeaponDef): Stat[] {
   return stats;
 }
 
-function weaponOffers(): Offer[] {
+function weaponOffers(shop: Building): Offer[] {
   return SHOP_WEAPONS.map((weapon) => {
     const price = market.buyPrice(weapon);
     const owned = inventory.count(weapon.id) > 0;
@@ -3326,11 +3478,16 @@ function weaponOffers(): Offer[] {
       text: `${weapon.description}${ammo ? ` Usa ${ammo.name.toLowerCase()}.` : ''}`,
       ...(owned ? { owned: 'La tienes', blocked: 'Ya la tienes' } : wallet.canAfford(price) ? {} : { blocked: 'No te llega' }),
       run() {
-        const result = buyShopWeapon(wallet, inventory, market, registry, weapon, performance.now() / 1000);
-        if (!result.ok) return 'No se ha podido hacer la compra.';
-        arsenal.equip(inventory, weapon.id);
-        syncEquippedWeapon();
-        return `${weapon.name} es tuya, con la licencia ${result.serial}.`;
+        const buy = (): string => {
+          const result = buyShopWeapon(wallet, inventory, market, registry, weapon, performance.now() / 1000);
+          if (!result.ok) return 'No se ha podido hacer la compra.';
+          keepNew(weapon);
+          return `${weapon.name} es tuya, con la licencia ${result.serial}.`;
+        };
+        if (rivals(inventory, arsenal, weapon).length === 0) return buy();
+        // Se paga después de elegir cuál se deja.
+        makeRoom(weapon, buy, () => openShop(shop, weapon.id));
+        return '';
       },
     };
   });
@@ -3340,9 +3497,9 @@ function ammoOffers(): Offer[] {
   return AMMO_CATALOG.map((ammo) => {
     const price = ammoPackPrice(ammo, market);
     return {
-      id: ammo.id, name: `${ammo.name} × ${ammo.packSize}`, image: thumbs.get(ammo.id), price, verb: 'Comprar caja', owned: `Llevas ${inventory.count(ammo.id)}`,
+      id: ammo.id, name: `${ammo.name} × ${ammo.packSize}`, image: thumbs.get(ammo.id), price, verb: 'Comprar caja', owned: `Llevas ${inventory.count(ammo.id)} de ${POCKETS[ammo.id]}`,
       text: `Para ${WEAPON_CATALOG.filter((w) => w.shop && w.ammoId === ammo.id).map((w) => w.name.toLowerCase()).join(' y ')}.`,
-      ...(wallet.canAfford(price) ? {} : { blocked: 'No te llega' }),
+      ...(!wallet.canAfford(price) ? { blocked: 'No te llega' } : inventory.canAdd(ammo, ammo.packSize) ? {} : { blocked: 'No te cabe otra caja' }),
       run: () => (buyAmmoPack(wallet, inventory, market, ammo) ? `${ammo.packSize} más a la bolsa.` : 'No te llega.'),
     };
   });
@@ -3354,12 +3511,12 @@ function saleOffers(): Offer[] {
     owned: legal ? serial : 'Sin licencia', text: legal ? `Registrada a tu nombre con el número ${serial}.` : 'Aquí no se tocan armas sin registrar.',
     ...(legal ? {} : { blocked: 'No la aceptan' }),
     run() {
-      arsenal.unload(inventory, weapon);
+      const left = arsenal.unload(inventory, weapon);
       const result = sellRegisteredWeapon(wallet, inventory, market, registry, weapon.id);
       if (!result.ok) return 'Solo recompran armas con licencia.';
       arsenal.prune(inventory);
       syncEquippedWeapon();
-      return `Vendida por ${result.price} €.`;
+      return `Vendida por ${result.price} €.${left > 0 ? ` No te cabían ${left} balas y se han ido con ella.` : ''}`;
     },
   }));
 }
@@ -3505,6 +3662,59 @@ function updateHalls(dt: number): void {
   });
 }
 
+/** Vehículos robados a los que ya se les han cambiado los papeles. */
+let claimed = 0;
+/** El mecánico ofrece poner a nombre del jugador un vehículo que no es suyo. */
+function offerPapers({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
+  if (!car || car.wrecked || car.fuse >= 0) return;
+  const { bike } = car.model;
+  if (!registrable(car.kind) || car === job?.car || car === trial?.car) {
+    notify(`«${bike ? 'Esa moto' : 'Ese coche'} no lo toco: ${bike ? 'la' : 'lo'} conoce todo el mundo.»`, 3600);
+    return;
+  }
+  releaseInput();
+  const plate = plateOf(claimed + 1);
+  const name = CAR_MODELS[car.kind].name.replace(/^(el|la|un|una) /, '').replace(/^./, (c) => c.toUpperCase());
+  shopUi.show({
+    ...hallSign(car, style?.frame), name: style?.name ?? 'Taller', line: `${bike ? 'Esta moto' : 'Este coche'} no es ${bike ? 'tuya' : 'tuyo'}. Todavía.`, money: () => wallet.balance, live: true, onClose: unstage,
+    tabs: [claimTab({
+      name, bike: bike !== undefined, colour: car.colour, health: car.health, fee: claimFee(car.kind, car.health), plate,
+      barred: crime.wantedLevel > 0 ? 'Con la policía detrás, no' : roomForMore(),
+      take() {
+        claimCar(car, name, claimFee(car.kind, car.health), plate);
+        // Con los papeles en regla se abre la lista de siempre.
+        queueMicrotask(() => {
+          openGarage({ clerk, car, style });
+          notify(`${name}, matrícula ${plate}: a tu nombre.`, 4200);
+        });
+      },
+    }, wallet)],
+  });
+  stage(new THREE.Vector3(car.x, car.y + 0.6, car.z), 7.2 * Math.max(1, car.bulk.nose / 2.35), 21, Math.PI / 2 - car.heading + 0.25);
+}
+
+/** Pasa a ser del jugador con lo que tenga encima. El tráfico recibe otro igual en su lugar. */
+function claimCar(car: Vehicle, name: string, price: number, plate: string): void {
+  claimed += 1;
+  if (traffic.of(car)) {
+    const fresh = createVehicle({ x: 0, z: 0, heading: 0 }, car.kind);
+    const model = carModels.get(car.kind);
+    if (model) fresh.attachModel(model, car.model.paint ?? PAINTS[(claimed * 3) % PAINTS.length]!);
+    traffic.surrender(car, fresh);
+    scene.add(restful(fresh.root));
+  }
+  const stranger = strangers.find((s) => s.car === car);
+  if (stranger) {
+    strangers = strangers.filter((s) => s !== stranger);
+    parked.yield(stranger.at.index, false);
+  }
+  Object.assign(careOf(car), { stolen: false, forced: false });
+  car.alarm = 0;
+  car.tuning ??= stock(car.colour);
+  ownCars = [...ownCars, { car, name, price, plate, home: world.zone.car }];
+  countFleet();
+}
+
 function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageAt>>): void {
   if (job && car === job.car) {
     // Solo lo esperan en Rosillo; en los demás, sin papeles no se toca.
@@ -3521,7 +3731,7 @@ function openGarage({ clerk, car, style }: NonNullable<ReturnType<typeof garageA
     return;
   }
   if (!ownCars.some((o) => o.car === car)) {
-    notify(`«${car.model.bike ? 'Esa moto' : 'Ese coche'} no es ${car.model.bike ? 'tuya' : 'tuyo'}. Sin papeles no lo toco.»`, 3600);
+    offerPapers({ clerk, car, style });
     return;
   }
   if (car.wrecked || car.fuse >= 0) return;
@@ -3578,6 +3788,84 @@ function dealerAt(px: number, pz: number): { clerk: NpcAgent | undefined; pick: 
   return null;
 }
 
+/** Reservas del móvil: cada una espera en el concesionario que vende ese modelo. */
+const orders = new CarOrders(world.zone.dealers.map(salesOf));
+/** El rótulo va en mayúsculas; al nombrarlo, no. */
+const dealerName = (index: number): string => (world.zone.dealers[index]?.style?.name ?? 'Concesionario').toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
+
+function reserveCar(sale: CarOnSale): string {
+  const fee = depositOf(sale.price);
+  if (!wallet.canAfford(fee)) return 'No te llega para la señal.';
+  const made = orders.reserve(sale);
+  if (!made) return 'Ese ya lo tienes reservado.';
+  wallet.spend(fee);
+  mapScreen.aim(world.zone.dealers[made.dealer]!.desk, dealerName(made.dealer));
+  return `Te lo guardan en ${dealerName(made.dealer)}. Marcado en el mapa.`;
+}
+
+/** El coche que se está probando. */
+let trial: { car: Vehicle; sale: CarOnSale; run: Trial } | null = null;
+
+function tryCar(sale: CarOnSale, bay: Bay): string {
+  const model = carModels.get(sale.kind);
+  if (!model) return 'Lo están lavando. Vuelve en un momento.';
+  const car = createVehicle(bay, sale.kind);
+  car.tuning = { ...sale.tuning };
+  car.attachModel(model, sale.tuning.paint);
+  car.settle(world);
+  scene.add(car.root);
+  // Lleva las llaves puestas: subirse no es robarlo.
+  careOf(car).stolen = true;
+  strangers = [...strangers, { car, at: { ...bay, index: TRIAL_INDEX, kind: sale.kind, paint: sale.tuning.paint } }];
+  trial = { car, sale, run: new Trial(bay) };
+  countFleet();
+  shade.refresh();
+  mapScreen.aim(bay, `${sale.name}, de prueba`);
+  shopUi.close();
+  notify(`${sale.name}: en la puerta y con las llaves puestas. Tienes ${Math.round(TRIAL_S / 60 * 2) / 2} minutos desde que te subas.`.replace('.5', ',5'), 5200);
+  return '';
+}
+/** Fuera de los números de las plazas y de los hospitales. */
+const TRIAL_INDEX = -90_000;
+
+function updateTrial(dt: number): void {
+  if (!trial) return;
+  const { car, sale, run } = trial;
+  const seller = dealerName(orders.dealerOf(sale));
+  if (!strangers.some((s) => s.car === car)) {
+    trial = null;
+    return;
+  }
+  if (car.wrecked) {
+    const owed = Math.min(wallet.balance, sale.price);
+    pay(owed, `${seller} · ${sale.name} destrozado`);
+    notify(`Has destrozado el ${sale.name} de prueba: ${owed.toLocaleString('es-ES')} €.`, 5000);
+    trial = null;
+    refreshHudNow();
+    return;
+  }
+  const aboard = vehicle === car && car.occupied;
+  const news = run.step(dt, car, aboard || ride?.car === car, Math.hypot(player.position.x - car.x, player.position.z - car.z));
+  if (news === 'hurry') notify('Te quedan 30 segundos de prueba. Vuelve al concesionario.', 3600);
+  else if (news === 'late') notify(`Se ha acabado la prueba. Devuelve el ${sale.name} o lo darán por robado.`, 5000);
+  else if (news === 'gone') {
+    trial = null;
+    deed = guise();
+    crime.report('theft', 1, car.x, car.z, performance.now() / 1000);
+    raise({ x: car.x, z: car.z });
+    notify(`${seller} ha denunciado el robo del ${sale.name}.`, 4600);
+  } else if (news === 'back') {
+    trial = null;
+    const harm = car.health < 97 ? Math.min(wallet.balance, repairPrice(car.health, car.flat.filter(Boolean).length)) : 0;
+    if (harm > 0) pay(harm, `${seller} · Desperfectos`);
+    notify(!run.started ? 'Han guardado el coche de prueba.' : harm > 0 ? `Devuelto. Los golpes, ${harm} €.` : `Devuelto. Si te ha gustado, está en ${seller}.`, 4200);
+    // Sin la marca se recoge solo, como cualquier aparcado, al alejarse.
+    careOf(car).stolen = false;
+    if (vehicle === car) vehicle = homeCar;
+    refreshHudNow();
+  }
+}
+
 function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof dealerAt>>): void {
   if (!attended(clerk)) return;
   const { deliveries, style } = dealer;
@@ -3607,6 +3895,7 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
     tabs: dealerTabs({
       sales: salesOf(dealer),
       own: () => ownCars,
+      loaded,
       full: () => (roomForMore() ?? (freeBay() ? null : 'No hay hueco para entregarlo')),
       image: (id) => thumbs.get(id),
       preview(sale) {
@@ -3630,12 +3919,21 @@ function openDealer({ clerk, pick, dealer, room }: NonNullable<ReturnType<typeof
       deliver(sale) {
         const bay = freeBay();
         if (bay) deliver(sale, bay);
+        orders.settle(sale);
+      },
+      left: (sale) => orders.left(sale),
+      kept: () => orders.list.filter((r) => world.zone.dealers[r.dealer] === dealer).map((r) => r.sale),
+      also(sale) {
+        const bay = freeBay();
+        return trial || !bay ? undefined : { verb: 'Probarlo antes', run: () => tryCar(sale, bay) };
       },
       takeBack: takeBackCar,
     }, wallet),
   }, pick);
 }
 
+/** Con cosas dentro no se vende: se perderían. */
+const loaded = ({ car }: { car: Vehicle }): string | null => (cargo.of(car) ? `Vacía antes ${car.model.hold ? 'la caja' : 'el maletero'}` : null);
 /** Coche vendido: desaparece de la calle. */
 function takeBackCar({ car }: { car: Vehicle }): void {
   ownCars = ownCars.filter((o) => o.car !== car);
@@ -3672,7 +3970,7 @@ function dance(): void {
   crowd.corners.applaud(presence);
 }
 
-function openShop(shop: Building): void {
+function openShop(shop: Building, focus?: string): void {
   const kind = shop.def.kind;
   if (!isShop(kind)) return;
   if (!attended(npcs.agents.find((a) => a.role === 'clerk' && world.buildingAt(a.x, a.z) === shop))) return;
@@ -3687,23 +3985,23 @@ function openShop(shop: Building): void {
     line: shop.def.fit ? shop.def.fit.greet : kind === 'gunshop' ? 'Todo lo que se vende aquí sale con licencia a tu nombre.' : kind === 'store' ? 'Buenas, ¿qué te pongo?' : '¿Qué va a ser?',
     money: () => wallet.balance,
     tabs: kind === 'gunshop' ? [
-      { title: 'Armas', empty: '', offers: weaponOffers }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
+      { title: 'Armas', empty: '', offers: () => weaponOffers(shop) }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
     ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[shop.def.fit?.club ? 'club' : (kind as 'store' | 'bar')].map(goodOffer) }],
-  });
+  }, focus);
 }
 
 function openWheel(): void {
   if (vehicle.occupied || ride || carrier() || downFor >= 0 || dialogOpen()) return;
-  const items: WheelItem[] = [
-    { id: null, name: 'Manos libres', image: '', note: 'Sin arma a la vista', illegal: false },
-    ...arsenal.owned(inventory).map(({ weapon, legal }) => {
-      const ammo = ammoById(weapon.ammoId);
-      const rounds = ammo ? `${arsenal.loaded(weapon.id)} / ${inventory.count(ammo.id)}` : 'Cuerpo a cuerpo';
-      return { id: weapon.id, name: weapon.name, image: thumbs.get(weapon.id), note: legal ? rounds : `${rounds} · sin licencia`, illegal: !legal };
-    }),
-  ];
+  const owned = arsenal.owned(inventory);
+  const row = (ids: readonly (string | null)[]): WheelItem[] => ids.map((id) => {
+    const own = owned.find((o) => o.weapon.id === id);
+    if (!own) return { id: null, name: 'Hueco libre', image: '', ammo: '', legal: null, free: true };
+    const { weapon, legal } = own;
+    const ammo = ammoById(weapon.ammoId);
+    return { id: weapon.id, name: weapon.name.replace(' (sin registrar)', ''), image: thumbs.get(weapon.id), ammo: ammo ? `${arsenal.loaded(weapon.id)} / ${inventory.count(ammo.id)}` : '', legal };
+  });
   releaseInput();
-  wheel.show(items, arsenal.equippedId);
+  wheel.show({ hands: { id: null, name: 'Manos vacías', image: '', ammo: '', legal: null }, short: row(slots.at.short), long: row(slots.at.long) }, arsenal.equippedId);
 }
 
 function closeWheel(): void {
@@ -3865,8 +4163,18 @@ function interact(): void {
     openGate(van, () => enterNook(van));
     return;
   }
+  const trunk = trunkAtHand(px, pz);
+  if (trunk) {
+    openTrunk(trunk);
+    return;
+  }
   if (carAtHand(px, pz)) {
     toggleVehicle();
+    return;
+  }
+  const dropped = droppedNear();
+  if (dropped) {
+    takeDropped(dropped);
     return;
   }
   const dealer = dealerAt(px, pz);
@@ -4077,7 +4385,7 @@ function updateBreakIn(dt: number): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || ride || carrier() || player.tied || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || carrier() || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
   if (searching) stopSearch();
   const aim = aimDirection();
@@ -4190,28 +4498,22 @@ function tryAttack(held = false): void {
 const beaconLight = new THREE.PointLight(0x3a78ff, 0, 16, 1.5);
 scene.add(beaconLight);
 let sirenClock = 0;
-/** Luces y sirena de dos tonos de los coches patrulla. */
+const sirens = new SirenWatch();
+/** Luces de los coches patrulla y sirenas de todos. */
 function updateSirens(dt: number): void {
   let near: Vehicle | null = null;
-  let wails: Vehicle | null = null;
   const gap = (car: Vehicle): number => Math.hypot(car.x - player.position.x, car.z - player.position.z);
   for (const t of traffic.cars) {
     if (!t.unit || !t.out || !t.car.beacons || t.car.wrecked) continue;
     if (!near || gap(t.car) < gap(near)) near = t.car;
-    if ((t.siren || t.car.occupied) && (!wails || gap(t.car) < gap(wails))) wails = t.car;
   }
-  const before = sirenClock;
   sirenClock = (sirenClock + dt) % 1.1;
   if (near) {
     beaconLight.position.set(near.x, near.y + 2.1, near.z);
     beaconLight.intensity = (sirenClock % 0.35) < 0.1 ? 5 + cycle.night * 22 : 0;
   } else beaconLight.intensity = 0;
-  if (!wails) return;
-  const tone = (from: number, rate: number): void => {
-    if (before <= from && sirenClock > from) sound.play('horn', wails, { gain: 0.32, rate, reach: 46 });
-  };
-  tone(0.02, 1.12);
-  tone(0.57, 0.84);
+  sirens.look(traffic.cars, player.position, dt);
+  sound.blare(sirens.list, sirens.count, dt);
 }
 
 /** Coche al que se puede subir: el más cercano, vacío o con alguien a quien sacar. */
@@ -4348,11 +4650,13 @@ function breakIn(r: Ride, dt: number): void {
 }
 
 const GATE_FAR = [0.78, 0.95, 0.62] as const;
+/** Una tapa deja arrimarse; una puerta de lado o una trampilla barren más sitio. */
+const TRUNK_FAR = { up: [0.62, 0.78, 0.5], deck: [0.55, 0.7, 0.45], winged: [0.55, 0.7, 0.45], hood: [0.4, 0.55, 0.3], side: [1, 1.15, 0.9], drop: [0.95, 1.1, 0.85] } as const;
 /** Va hasta los portones, los abre con las dos manos y hace lo que toque. */
 function openGate(car: Vehicle, then: () => void): void {
-  const free = GATE_FAR.map((far) => car.behind(far)).find((at) => from(car.y, () => !footWorld.collide(at.x, at.z, 0.24, 0)));
+  const free = (car.trunk ? TRUNK_FAR[car.trunk.style] : GATE_FAR).map((far) => car.behind(far)).find((at) => from(car.y, () => !footWorld.collide(at.x, at.z, 0.24, 0)));
   if (!free) {
-    notify('No hay sitio para abrir los portones.', 2000);
+    notify(car.trunk ? 'No hay sitio para abrir el maletero.' : 'No hay sitio para abrir los portones.', 2000);
     return;
   }
   reload = null;
@@ -4363,7 +4667,8 @@ function openGate(car: Vehicle, then: () => void): void {
 
 /** Empuja los portones desde fuera; `wait` los deja abiertos un rato antes. */
 function closeGate(car: Vehicle, wait = 0): void {
-  if (ride || nook || vehicle.occupied || car.wrecked || downFor >= 0 || player.fallen || !car.atBack(player.position.x, player.position.z)) return;
+  if (ride || nook || vehicle.occupied || car.wrecked || downFor >= 0 || player.fallen || !(car.atBack(player.position.x, player.position.z) || car.atTrunk(player.position.x, player.position.z))) return;
+  bootHands.settle();
   ride = { ...rideFrom(car, player.position, 'gateShut'), t: -wait };
 }
 
@@ -4373,6 +4678,35 @@ function workGate(r: Ride, { pose, near, grip }: DoorWork, dt: number): void {
   player.workDoor(standAt, r.dx, r.dz, pose, handAt, grip, dt);
 }
 const gateWay = new THREE.Vector3();
+
+const bootHands = new Rummage(scene);
+/** Dónde tiene los pies ante el maletero, y hacia dónde mira. */
+const footing = { at: new THREE.Vector3(), dx: 0, dz: -1 };
+/** Las manos a la tapa, que va con ellas. */
+function workTrunk(r: Ride, work: TrunkWork, dt: number): void {
+  for (const side of ['Left', 'Right'] as const) r.car.backGrip(side === 'Right', bootHands.grips[side]);
+  r.car.leadLid(work.level);
+  bootHands.ease(work.pose, work.near, work.sink, work.hands, dt);
+  standAtTrunk(r.at, r.dx, r.dz, dt);
+}
+function standAtTrunk(at: THREE.Vector3, dx: number, dz: number, dt: number): void {
+  standAt.copy(at).addScaledVector(gateWay.set(dx, 0, dz), bootHands.near * 0.2);
+  standAt.y -= bootHands.sink;
+  player.workDoor(standAt, dx, dz, bootHands.pose, bootHands.grips, bootHands.weight, dt);
+}
+const bootFloor = { Left: new THREE.Vector3(), Right: new THREE.Vector3() };
+/** Con la tapa arriba: mira lo que hay, y mete o saca lo que se elija. */
+function updateRummage(car: Vehicle, dt: number): void {
+  car.bottom(0.15, bootFloor.Left);
+  car.bottom(-0.15, bootFloor.Right);
+  bootHands.step(dt, footing.at, Math.atan2(-footing.dx, -footing.dz), bootFloor);
+  standAtTrunk(footing.at, footing.dx, footing.dz, dt);
+}
+/** Lo que pasa por las manos. Lo de dentro cambia cuando llegan al fondo; en una furgoneta, sin más. */
+function handOver(car: Vehicle, way: 'store' | 'take', item: { id: string; category: string }): void {
+  if (!car.trunk || cargoOpen !== car || nook) dressTrunk(car);
+  else bootHands.carry(way, parcel(item.id, item.category === 'weapon'), () => dressTrunk(car));
+}
 
 function takeCar(car: Vehicle): void {
   // Sacar a un muerto no es atacar a nadie: cuenta como llevarse un coche.
@@ -4511,6 +4845,10 @@ function updateRide(dt: number): void {
       ride.at.set(player.position.x, player.position.y, player.position.z);
       ride.stage = ride.then ? 'gate' : side && lockedCar(car) ? 'break' : car instanceof Bike ? readyBike(car) : 'open';
       // Con la luna ya rota solo queda meter la mano.
+      if (ride.stage === 'gate' && car.trunk) {
+        bootHands.reset();
+        player.blend(0.18);
+      }
       ride.t = ride.stage === 'break' && wearOf(car)?.paneless(side === 'right') ? REACH_IN_S : 0;
       return;
     }
@@ -4559,6 +4897,35 @@ function updateRide(dt: number): void {
     ride.primed = true;
     ride.stage = 'open';
     ride.t = 0;
+  } else if (ride.stage === 'gate' && car.trunk) {
+    const way = lidMove(car.trunk.style);
+    if (ride.t >= UNLATCH_S && ride.t - dt < UNLATCH_S) sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
+    if (ride.t - dt <= 0) {
+      for (const right of [false, true]) car.backGrip(right, bootHands.grips[right ? 'Right' : 'Left']);
+      if (way === 'lift') bootHands.measure(at);
+      else bootHands.close = 1;
+    }
+    workTrunk(ride, trunkOpen(way, ride.t, bootHands.close), dt);
+    if (ride.t < TRUNK_OPEN_S[way]) return;
+    const { then } = ride;
+    car.openBack(0.4);
+    car.boarding = false;
+    footing.at.copy(at);
+    Object.assign(footing, { dx, dz });
+    ride = null;
+    then?.();
+  } else if (ride.stage === 'gateShut' && car.trunk) {
+    const way = lidMove(car.trunk.style);
+    if (downFor >= 0 || car.wrecked || ride.t >= TRUNK_SHUT_S[way]) {
+      car.shutBack();
+      if (downFor < 0) {
+        player.reset(at.x, at.z, at.y);
+        player.blend(0.2);
+      }
+      ride = null;
+      return;
+    }
+    workTrunk(ride, trunkShut(way, Math.max(0, ride.t), bootHands.close), dt);
   } else if (ride.stage === 'gate') {
     if (ride.t >= LATCH_S && ride.t - dt < LATCH_S) sound.play('doorOpen', car, { gain: 0.5, rate: 0.85 });
     if (ride.t >= LATCH_S) car.openBack(0.35);
@@ -4775,22 +5142,27 @@ function grab(): void {
 }
 
 /** Lo que se guarda y lo que se saca de la caja. */
-function openCargo(car: Vehicle): void {
+function openCargo(car: Vehicle, focus?: string): void {
   releaseInput();
   // Los portones no se cierran con las manos dentro.
   cargoOpen = car;
-  const amount = (qty: number): string => (qty > 1 ? `× ${qty}` : '');
   const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
-  const name = (slot: { item: { name: string } }): string => slot.item.name.replace(' (sin registrar)', '');
+  const leave = (): void => {
+    cargoOpen = null;
+    closeGate(car);
+  };
+  const desk = trunkDesk(car, leave);
+  const gauged = (): string => gunGauge(car.kind, cargo.of(car)?.slots ?? []);
+  if (car.trunk) {
+    shopUi.show(trunkScreen(carName(car), desk, gauged, () => wallet.balance, leave), focus);
+    return;
+  }
   shopUi.show({
-    name: `${CAR_MODELS[car.kind].name.charAt(0).toUpperCase()}${CAR_MODELS[car.kind].name.slice(1)}`, line: 'La parte de atrás.', money: () => wallet.balance,
-    onClose() {
-      cargoOpen = null;
-      closeGate(car);
-    },
+    name: carName(car), line: 'La parte de atrás.', money: () => wallet.balance,
+    onClose: leave,
     tabs: [
       {
-        title: 'Dentro', empty: 'No hay nada. Cambia de sección para guardar algo.',
+        title: 'Dentro', empty: 'No hay nada. Cambia de sección para guardar algo.', brief: gauged,
         offers() {
           const load = cargo.of(car);
           if (!load) return [];
@@ -4802,11 +5174,7 @@ function openCargo(car: Vehicle): void {
                 return 'Ha salido corriendo.';
               },
             })),
-            ...load.slots.map((slot, i): Offer => ({
-              id: `dentro-${slot.item.id}-${i}`, name: name(slot), image: thumbs.get(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Coger', text: weaponById(slot.item.id)?.weaponType ? 'Bien envuelta en una manta.' : 'Cajas apiladas contra el mamparo.',
-              ...(inventory.canAdd(slot.item, slot.qty) ? {} : { blocked: 'Ya llevas una' }),
-              run: () => (cargo.take(car, inventory, i) ? 'Lo llevas encima.' : 'No te cabe.'),
-            })),
+            ...takeOffers(desk),
             ...(load.goods.length > 0 ? [{ id: 'botin', name: `${load.goods.length} objetos`, image: thumbs.get('loot'), price: 0, tag: '', verb: 'Coger', text: `${load.goods.map((g) => g.name).join(', ')}.`, run() { for (const g of cargo.unpile(car)) swag.add(g); return 'Los llevas encima.'; } }] : []),
             ...(load.cash > 0 ? [{ id: 'fajos', name: 'Dinero', image: thumbs.get('cash'), price: 0, tag: euros(load.cash), verb: 'Coger', text: 'Fajos debajo del poyete.', run() { wallet.earn(cargo.cashOut(car)); return 'De vuelta al bolsillo.'; } }] : []),
           ];
@@ -4815,15 +5183,7 @@ function openCargo(car: Vehicle): void {
       {
         title: 'Guardar', empty: 'No llevas nada que guardar.',
         offers: () => [
-          ...inventory.items().map((slot): Offer => ({
-            id: `guarda-${slot.item.id}`, name: name(slot), image: thumbs.get(slot.item.id), price: 0, tag: amount(slot.qty), verb: 'Guardar', text: 'Aquí no te lo quitan si te detienen.',
-            run() {
-              if (!cargo.put(car, inventory, slot.item.id)) return 'No se puede.';
-              arsenal.prune(inventory);
-              syncEquippedWeapon();
-              return 'Guardado.';
-            },
-          })),
+          ...storeOffers(desk),
           ...(swag.items.length > 0 ? [{ id: 'guarda-botin', name: `${swag.items.length} objetos`, image: thumbs.get('loot'), price: 0, tag: '', verb: 'Guardar', text: `${swag.items.map((g) => g.name).join(', ')}.`, run() { cargo.pile(car, swag.empty()); return 'Guardado.'; } }] : []),
           ...[100, 1000, 10000].filter((n) => wallet.canAfford(n)).map((n): Offer => ({
             id: `guarda-${n}`, name: euros(n), image: thumbs.get('cash'), price: 0, tag: '', verb: 'Guardar', text: 'Efectivo, debajo del poyete.',
@@ -4836,9 +5196,99 @@ function openCargo(car: Vehicle): void {
         ],
       },
     ],
-  });
+  }, focus);
 }
 let cargoOpen: Vehicle | null = null;
+const carName = (car: Vehicle): string => `${CAR_MODELS[car.kind].name.charAt(0).toUpperCase()}${CAR_MODELS[car.kind].name.slice(1)}`;
+
+/** Lo que se ve al abrir el maletero. */
+function dressTrunk(car: Vehicle): void {
+  const slots = cargo.of(car)?.slots ?? [];
+  car.loadTrunk(slots.filter((s) => s.item.category === 'weapon').map((s) => s.item.id), slots.filter((s) => s.item.category === 'ammo').length);
+}
+
+/** Pasar armas y munición entre lo que se lleva encima y un coche. */
+function trunkDesk(car: Vehicle, leave: () => void): TrunkDesk {
+  const full = (): string => `${gauge(car.kind, cargo.of(car)?.slots ?? [])}.`;
+  return {
+    stored: () => cargo.of(car)?.slots ?? [], carried: () => inventory.items(),
+    space: (item) => cargo.room(car, item), pocket: (item) => inventory.room(item), has: (id) => inventory.count(id) > 0, image: (id) => thumbs.get(id),
+    lies: (item) => `${item.category === 'weapon' ? 'Bien envuelta en una manta.' : car.trunk ? 'En su caja, al fondo.' : 'Cajas apiladas contra el mamparo.'} ${full()}`,
+    note: () => `Se queda en este vehículo. ${full()}`,
+    store(id, most) {
+      const before = inventory.count(id);
+      const item = inventory.items().find((s) => s.item.id === id)?.item;
+      arsenal.pack(inventory, id);
+      if (!cargo.put(car, inventory, id, most)) return 'No cabe.';
+      arsenal.prune(inventory);
+      syncEquippedWeapon();
+      if (item) handOver(car, 'store', item);
+      const left = inventory.count(id);
+      return left > 0 && most === Infinity ? `Guardas ${before - left}; el resto no cabe.` : 'Guardado.';
+    },
+    take(slot, most, focus) {
+      const weapon = weaponById(slot.item.id);
+      const take = (): string => {
+        const before = slot.qty;
+        const { item } = slot;
+        if (!cargo.take(car, inventory, cargo.of(car)?.slots.indexOf(slot) ?? -1, most)) return 'No te cabe.';
+        if (weapon) arsenal.unpack(inventory, weapon.id);
+        handOver(car, 'take', item);
+        return slot.qty > 0 && slot.item.stackable && most === Infinity ? `Coges ${before - slot.qty}; el resto no te cabe.` : 'Lo llevas encima.';
+      };
+      if (!weapon || rivals(inventory, arsenal, weapon).length === 0) return take();
+      makeRoom(weapon, take, () => openCargo(car, focus), leave, car);
+      return '';
+    },
+  };
+}
+
+/** Un coche del que se tienen las llaves: propio, o ya robado. Ni el del encargo ni el que se está probando. */
+const holdsKeys = (car: Vehicle): boolean => (ownCars.some((o) => o.car === car) || careOf(car).stolen) && car !== job?.car && car !== trial?.car;
+const openable = (car: Vehicle): boolean => car.trunk !== null && !car.occupied && !car.boarding && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.3 && !traffic.driverOf(car) && holdsKeys(car);
+
+/** Maletero que se tiene delante. */
+function trunkAtHand(px: number, pz: number): Vehicle | null {
+  if (player.floor !== 0 || vehicle.occupied) return null;
+  return fleet.find((car) => car.atTrunk(px, pz) && Math.abs(car.y - player.position.y) < STOREY_M && openable(car)) ?? null;
+}
+
+function openTrunk(car: Vehicle): void {
+  dressTrunk(car);
+  openGate(car, () => openCargo(car));
+}
+
+/** A esa distancia se baja un momento a dejar el arma que sobra. */
+const TRUNK_M = 30;
+/** El más cercano de los suyos donde cabe un arma más. */
+function trunkFor(weapon: WeaponDef): Vehicle | null {
+  const far = (car: Vehicle): number => Math.hypot(car.x - player.position.x, car.z - player.position.z);
+  return fleet.filter((car) => far(car) < TRUNK_M && openable(car) && cargo.room(car, weapon) > 0).sort((a, b) => far(a) - far(b))[0] ?? null;
+}
+
+const impound = new Impound<Vehicle>();
+let impoundIn = 0;
+/** Coches ajenos con cosas dentro: no se reciclan, pero la grúa se lleva el más viejo si son demasiados. */
+function updateImpound(dt: number): void {
+  impoundIn -= dt;
+  if (impoundIn > 0) return;
+  impoundIn = 1;
+  const held = cargo.holding().filter((car) => !ownCars.some((o) => o.car === car));
+  // A un patrulla abandonado tampoco lo recoge nadie mientras guarde algo.
+  for (const car of held) {
+    const t = traffic.of(car);
+    if (t && !t.driver) t.left = 0;
+  }
+  const { warn, tow } = impound.update(1, held, (car) => !car.occupied && !car.boarding && cargoOpen !== car && nook?.car !== car && unseen(car.x, car.z));
+  if (warn) apps.receive('Grúa municipal', `${carName(warn)}, abandonado en ${streetOf(warn)}. Lo retiramos en ${TOW_S / 60} minutos con lo que tenga dentro.`);
+  if (!tow) return;
+  const load = cargo.of(tow);
+  apps.receive('Grúa municipal', `Retirado de ${streetOf(tow)}: ${CAR_MODELS[tow.kind].name}. Lo que llevaba se ha destruido: ${loadText(load)}.`);
+  cargo.wreck(tow);
+  const t = traffic.of(tow);
+  if (t) traffic.retire(t);
+}
+const loadText = (load: ReturnType<typeof cargo.of>): string => (load ? inventoryText(load.slots, [...(load.goods.length > 0 ? ['lo robado'] : []), ...(load.cash > 0 ? [`${load.cash.toLocaleString('es-ES')} €`] : [])]) : '');
 /** Furgonetas que se ven sin techo desde arriba. */
 let bared: Vehicle | null = null;
 const crates = new Map<Vehicle, THREE.Group>();
@@ -4853,7 +5303,8 @@ function stackCrates(car: Vehicle, count: number): void {
   const pile = new THREE.Group();
   for (let i = 0; i < count; i += 1) {
     const box = new THREE.Mesh(CRATE, i % 2 === 0 ? CARDBOARD : CARDBOARD_DARK);
-    box.position.set(((i % 3) - 1) * 0.3, car.model.hold!.floor + 0.12 + Math.floor(i / 3) * 0.25, -0.93 - (i % 2) * 0.03);
+    const [floor, z] = car.model.hold ? [car.model.hold.floor, -0.93] : [car.trunk!.floor, car.trunk!.front - 0.2];
+    box.position.set(((i % 3) - 1) * 0.3, floor + 0.12 + Math.floor(i / 3) * 0.25, z - (i % 2) * 0.03);
     box.rotation.y = (i * 0.7) % 0.3;
     box.receiveShadow = true;
     // Ni se abollan ni cuentan como piezas del coche.
@@ -4885,8 +5336,9 @@ function updateCargo(dt: number): void {
     raise(car);
     notify(`${names.join(' y ')} ${names.length > 1 ? 'se han escapado' : 'se ha escapado'} de la furgoneta. La policía ya lo sabe.`, 4800);
   }
-  for (const car of new Set([...crates.keys(), ...fleet.filter((c) => c.model.hold)])) stackCrates(car, cargo.crates(car));
-  const bare = is3d() ? null : nook?.car ?? cargoOpen;
+  updateImpound(dt);
+  for (const car of new Set([...crates.keys(), ...fleet.filter((c) => c.model.hold || c.trunk?.style === 'drop')])) stackCrates(car, cargo.crates(car));
+  const bare = is3d() ? null : nook?.car ?? (cargoOpen?.trunk ? null : cargoOpen);
   if (bare !== bared) {
     bared?.showHold(false);
     bare?.showHold(true);
@@ -4982,6 +5434,7 @@ let onTheWay = 0;
 const roomForMore = (): string | null => (ownCars.length + onTheWay >= GARAGE_MAX ? 'No te caben más vehículos' : null);
 
 function orderCar(sale: CarOnSale): void {
+  orders.settle(sale);
   onTheWay += 1;
   const arrive = (): void => {
     const bay = dropBay();
@@ -5080,11 +5533,12 @@ function updateCab(dt: number): void {
 }
 
 const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
-  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar }, sales, wallet);
+  const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar,
+    left: (sale) => orders.left(sale), also: (sale) => (orders.of(sale) ? undefined : { verb: `Reservar para verlo · ${depositOf(sale.price).toLocaleString('es-ES')} €`, run: () => reserveCar(sale) }) }, sales, wallet);
   return { title, empty: '', offers: () => offers().map(({ preview: _preview, ...o }) => ({ ...o, run() { o.run(); return 'Comprado. Te lo dejamos aparcado cerca.'; } })) };
 };
 const usedCars = dealerTabs({
-  own: () => ownCars.filter(({ car }) => !car.occupied && !car.boarding && !towing.has(car)), full: () => null, image: () => '', preview() {}, deliver() {}, takeBack: takeBackCar,
+  own: () => ownCars.filter(({ car }) => !car.occupied && !car.boarding && !towing.has(car)), loaded, full: () => null, image: () => '', preview() {}, deliver() {}, takeBack: takeBackCar,
 }, wallet).at(-1)!;
 
 let hoaxes = 0;
@@ -5123,6 +5577,7 @@ const apps = new PhoneApps({
   },
   cars: () => ownCars.map(({ car, name }): MyCar => ({ name, x: car.x, z: car.z, street: streetOf(car), broken: car.wrecked || car.fuse >= 0, image: thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '') })),
   bring: bringOwn,
+  reserved: () => orders.list.map(({ sale, dealer }) => ({ name: sale.name, image: thumbs.get(sale.id), dealer: dealerName(dealer), left: orders.left(sale), at: world.zone.dealers[dealer]!.desk })),
   shops: {
     cars: [['Novedades', CARS_ON_SALE.filter((s) => s.fresh)] as const, ...aislesOf(CARS_ON_SALE)].map(([title, sales]) => carShelf(title, sales)),
     used: [usedCars],
@@ -5237,6 +5692,7 @@ function drawFinder(): void {
 // ------------------------------------------------------------------- input
 
 const keys = new Set<string>();
+guardKeys(keys);
 const pressed = (action: Action): boolean => bindings.held(keys, action);
 /** Lo que hace cada tecla al pulsarla; moverse, correr y frenar se miran en cada paso. */
 const PRESS: Partial<Record<Action, () => void>> = {
@@ -5253,7 +5709,9 @@ const PRESS: Partial<Record<Action, () => void>> = {
     if (downFor >= 0) return;
     if (!vehicle.occupied) greet();
     else {
-      sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
+      // Con la sirena puesta, la bocina cambia el toque.
+      if (official(vehicle.kind) && vehicle.beacons) sirens.swap();
+      else sound.play('horn', vehicle, { gain: 0.8, reach: 40 });
       crowd.honked(vehicle.x, vehicle.z, vehicle.heading);
     }
   },
@@ -5274,11 +5732,6 @@ const PRESS: Partial<Record<Action, () => void>> = {
   grab,
   reload: startReload,
   wheel: openWheel,
-  slot1: () => selectWeaponSlot(0),
-  slot2: () => selectWeaponSlot(1),
-  slot3: () => selectWeaponSlot(2),
-  slot4: () => selectWeaponSlot(3),
-  holster: () => selectWeaponSlot(-1),
   phone() {
     if (phone.open) phone.close();
     else if (downFor < 0 && !ride && !player.fallen && !cabDark) phone.show();
@@ -5303,7 +5756,7 @@ window.addEventListener('keydown', (event) => {
   const action = bindings.actionOf(event.code);
   // Que Tab, Espacio, F3 o las flechas no muevan la página ni el foco.
   // Con una pantalla abierta el navegador conserva las suyas (F5, F12, Ctrl+…).
-  if (action || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
+  if (action || (isShortcut(event) && !dialogOpen()) || (dialogOpen() && !/^F\d+$/.test(event.code) && !event.ctrlKey && !event.metaKey)) event.preventDefault();
   // Mantenida no cuenta más de una vez: cierra lo que toca y nada más.
   if (event.code === 'Escape') {
     if (event.repeat) return;
@@ -5392,13 +5845,13 @@ window.addEventListener('wheel', (event) => {
 
 // --------------------------------------------------------------- modo creativo
 
-/** Todas las armas de la armería, con licencia y cargadas. */
+/** Dos cortas y dos largas de la armería, con licencia, cargadas y con toda la munición que cabe. */
 function armUp(): void {
-  for (const weapon of SHOP_WEAPONS) {
-    if (!arsenal.owned(inventory).some((o) => o.weapon.id === weapon.id)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
+  for (const weapon of SHOP_WEAPONS.filter((w) => w.id !== 'bat')) {
+    if (inventory.canAdd(weapon)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
     const ammo = ammoById(weapon.ammoId);
-    if (ammo && inventory.count(ammo.id) < 200) inventory.add(ammo, 200 - inventory.count(ammo.id));
-    arsenal.load(inventory, weapon);
+    if (ammo) inventory.add(ammo, inventory.room(ammo));
+    if (inventory.count(weapon.id) > 0) arsenal.load(inventory, weapon);
   }
   refreshHudNow();
 }
@@ -5608,6 +6061,7 @@ function frame(): void {
   tendMouse();
   // En pausa se para todo; con la rueda abierta, el tiempo va despacio.
   if (blind) return;
+  if (menu.open || mapScreen.pausing) sound.hush();
   loop.run(() => {
     profiler.frame(() => { if (!menu.open && !mapScreen.pausing) step(wheel.open ? dt * 0.2 : dt, now); }, mapScreen.pausing ? () => {} : draw);
     if (!menu.open && !mapScreen.pausing) keepPace(took, performance.now() - now, now);
@@ -5688,6 +6142,7 @@ function step(dt: number, now: number): void {
     view.resize(width, height);
   }
 
+  accidents.tick(dt);
   updateJourney(dt);
   attackDelay = Math.max(0, attackDelay - dt);
   updateReload(dt);
@@ -5699,16 +6154,17 @@ function step(dt: number, now: number): void {
       crime.clear();
       hunt.clear();
     }
-    for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, 200);
+    for (const ammo of AMMO_CATALOG) if (inventory.count(ammo.id) < 60) inventory.add(ammo, inventory.room(ammo));
   }
   countFleet();
   const onFoot = !vehicle.occupied && !carrier();
   const able = downFor < 0;
+  updateSlings();
   updatePhone(dt, able);
   updateCustody(dt);
   updateAway(dt);
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
-  const aiming = onFoot && able && !ride && !player.tied && mouse.right && !dialogOpen();
+  const aiming = onFoot && able && !ride && !player.tied && !player.handling && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   limp = able ? Math.max(0, limp - dt) : 0;
@@ -5737,6 +6193,7 @@ function step(dt: number, now: number): void {
     }
   } else if (ride) updateRide(dt);
   else if (nook) updateNook(dt);
+  else if (cargoOpen?.trunk && downFor < 0) updateRummage(cargoOpen, dt);
   else if (!myBus) {
     if (creative.on && creative.flying) {
       const { x, z } = player.position;
@@ -5790,6 +6247,7 @@ function step(dt: number, now: number): void {
   updateBusRide(dt);
   updateCargo(dt);
   countFleet();
+  updateTrial(dt);
   updateParked(player.position.x, player.position.z);
   updateWards(player.position.x, player.position.z);
   for (const car of fleet) updateCarState(car, dt);
@@ -5847,6 +6305,7 @@ function step(dt: number, now: number): void {
   presence.floor = player.floor;
   presence.speed = suspect.speed;
   presence.weapon = !held ? 'none' : held.ammoId ? 'gun' : 'melee';
+  presence.slung = onFoot && !held && openCarry.shown !== null;
   presence.aiming = player.isAiming;
   const facing = aimDirection();
   presence.dirX = facing.dx;
@@ -5871,16 +6330,22 @@ function step(dt: number, now: number): void {
   if (onFoot && able && !ride && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
+    let touching = false;
     if (player.jumpHeightNow < OVER_M) for (const a of npcs.agents) {
       // Los cuerpos estorban: se rodean o se saltan.
       if (!a.active || (a.alive && a.down <= 0) || a.fling || a.seat || a.litter || a.floor !== player.floor || Math.abs(a.x - body.x) > 2 || Math.abs(a.z - body.z) > 2 || Math.abs(a.y - player.position.y) > 1.2) continue;
       const lie = npcView.lie(a.id);
-      if (lie) roundBody(body, lie, dt, (x, z) => !strollWorld.collide(x, z, 0.24, body.floor) && Math.abs(strollWorld.groundAt(x, z) - strollWorld.groundAt(body.x, body.z)) < 0.4);
+      if (lie && stepOver.over) touching = touches(body, lie) || touching;
+      else if (lie) touching = roundBody(body, lie, dt, (x, z) => !strollWorld.collide(x, z, 0.24, body.floor) && Math.abs(strollWorld.groundAt(x, z) - strollWorld.groundAt(body.x, body.z)) < 0.4) || touching;
     }
+    stepOver.update(body, dt, touching, input.x !== 0 || input.z !== 0);
     player.position.x = body.x;
     player.position.z = body.z;
-    player.root.position.x = body.x;
-    player.root.position.z = body.z;
+    // Ante un maletero manda el gesto: se arrima y se echa atrás.
+    if (!cargoOpen?.trunk) {
+      player.root.position.x = body.x;
+      player.root.position.z = body.z;
+    }
   }
   updateHalls(dt);
   updateDoorman();
@@ -5892,22 +6357,7 @@ function step(dt: number, now: number): void {
   else if (watch.fine) ticketPlayer();
   updateHealth(dt);
 
-  // Llevar a la vista un arma sin licencia delante de la policía es delito.
-  // El plazo corre siempre: abrir y cerrar la rueda no lo convierte en otro.
-  illegalSeenTimer = Math.max(0, illegalSeenTimer - dt);
-  if (onFoot && !dialogOpen()) {
-    const equipped = arsenal.equipped(inventory);
-    if (equipped && !equipped.legal && illegalSeenTimer <= 0) {
-      const seen = policeWatching(px, pz, player.floor);
-      if (seen > 0) {
-        crime.report('illegal_weapon', seen, px, pz, now / 1000);
-        deed = guise();
-        raise(player.position);
-        illegalSeenTimer = 10;
-        notify('Un agente te ha visto con un arma sin registrar.', 3600);
-      }
-    }
-  }
+  updateOpenCarry(dt, onFoot);
 
   updateStretcher(dt);
   updateStopScreen(dt, player.position.x, player.position.z);
@@ -6054,10 +6504,12 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
+  else if (trunkAtHand(px, pz)) list.push(key('use', 'Abrir el maletero'));
   else if (car) {
     const taken = traffic.driverOf(car) !== null || (!careOf(car).stolen && (traffic.owned(car) || isStranger(car) || official(car.kind)));
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
-  } else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
+  } else if (droppedNear()) list.push(key('use', `Coger ${droppedNear()!.slot.item.name.toLowerCase()}`));
+  else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
   else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
   else if (crowd.corners.prompt(presence)) return [...list, key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
@@ -6164,6 +6616,9 @@ interface CtaApi {
   /** Giro e inclinación en grados y distancia en metros. */
   look(yawDeg: number, pitchDeg: number, distance: number): void;
   /** Pasa a la cámara siguiente. */
+  /** Para mirarlo por todos lados al comprobar una postura. */
+  readonly player: Player;
+  readonly lens: THREE.PerspectiveCamera;
   cycleView(): void;
   /** Pone una de las tres cámaras. */
   view(mode: ViewMode): void;
@@ -6190,9 +6645,12 @@ interface CtaApi {
   /** Deja ahí, como propio, uno de los que hay en venta. */
   give(id: string, x: number, z: number, headingDeg: number): void;
   /** Volumen de salida y cuántas veces ha sonado cada cosa. */
-  sound(): { state: string; peak: number; rms: number; played: Record<string, number> };
+  sound(): { state: string; peak: number; rms: number; sirens: number; played: Record<string, number> };
   /** Dinero en el bolsillo. */
   money(value: number): void;
+  /** Vehículos con cosas guardadas, y abrir o cerrar de golpe todos los maleteros para mirarlos. */
+  trunks(): { kind: string; x: number; z: number; holds: string[] }[];
+  boot(open: boolean): void;
   /** Prepara el coche propio de ese modelo sin pasar por el taller. */
   tune(kind: CarKind, tuning: Partial<Tuning>): void;
   /** Monta al momento el grupo número `index`. */
@@ -6246,6 +6704,9 @@ interface CtaApi {
     parties: { kind: string; members: number[]; landed: number; balls: number }[];
     fugitive: number | null;
     pickups: string[];
+    /** Lo que lleva encima y lo que ha dejado en el suelo. */
+    carried: string[];
+    dropped: { id: string; x: number; z: number; rounds: number }[];
     licenses: string[];
     aiming: boolean;
     loaded: number;
@@ -6305,6 +6766,8 @@ const api: CtaApi = {
     const { person, traits, emotion, phase, act, plan, deeds, fear, grudge, party, friend, life } = m;
     return { name: person.name, job: person.job, nature: life.nature, traits, emotion, phase, act, plan: plan?.id ?? null, deeds, fear, grudge, party: party?.def.kind ?? null, friend: friend?.person.name ?? null, day: dayOf(agent.who ?? agent.id, traits.owl) };
   },
+  player,
+  lens: view.camera,
   project(x: number, y: number, z: number): [number, number] {
     const v = new THREE.Vector3(x, y, z).project(iso.camera);
     return [(v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight];
@@ -6387,14 +6850,26 @@ const api: CtaApi = {
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {
-    const sale = CARS_ON_SALE.find((s) => s.id === id);
-    if (sale) deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
+    // También cualquier modelo que no se venda, para mirarlo.
+    const kind = CAR_KINDS.find((k) => k === id);
+    const sale = CARS_ON_SALE.find((s) => s.id === id) ?? (kind ? { ...CARS_ON_SALE[0]!, id, kind } : undefined);
+    if (!sale) return;
+    deliver(sale, { x, z, heading: THREE.MathUtils.degToRad(headingDeg) });
+    if (!carModels.has(sale.kind)) void loadCar(fileOf(sale.kind));
   },
   sound() {
-    return { ...sound.level(), played: Object.fromEntries(sound.played) };
+    return { ...sound.level(), sirens: sound.sirensOn, played: Object.fromEntries(sound.played) };
   },
   money(value: number): void {
     wallet.balance = value;
+  },
+  trunks: () => cargo.holding().map((car) => ({ kind: car.kind, x: car.x, z: car.z, holds: cargo.of(car)!.slots.map((s) => `${s.item.id}:${s.qty}`) })),
+  boot(open) {
+    for (const car of fleet) if (car.trunk) {
+      car.loadTrunk(['shotgun', 'smg', 'pistol'], 2);
+      if (open) car.openBack(60);
+      else car.shutBack();
+    }
   },
   party(index: number): void {
     const party = crowd.parties[index];
@@ -6440,9 +6915,12 @@ const api: CtaApi = {
   arm(weaponId: string): void {
     const weapon = weaponById(weaponId);
     if (!weapon) return;
-    inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
+    // Si no hay hueco, deja la primera de su tamaño.
+    const [old] = rivals(inventory, arsenal, weapon);
+    if (old) dropWeapon(old.weapon.id);
+    if (inventory.canAdd(weapon)) inventory.add(weapon, 1, { serial: registry.register(weapon).serial, legal: true });
     const ammo = ammoById(weapon.ammoId);
-    if (ammo) inventory.add(ammo, 60);
+    if (ammo) inventory.add(ammo, Math.min(60, inventory.room(ammo)));
     arsenal.load(inventory, weapon);
     arsenal.equip(inventory, weaponId);
     syncEquippedWeapon();
@@ -6531,6 +7009,8 @@ const api: CtaApi = {
       parties: crowd.parties.map((q) => ({ kind: q.def.kind, members: q.members.flatMap((m) => (m ? [m.self.id] : [])), landed: q.members.filter((m) => m?.landed).length, balls: q.balls.length })),
       fugitive: crowd.fugitive?.id ?? null,
       pickups: world.weaponPickups.filter((p) => !pickedPickups.has(p.id)).map((p) => p.id),
+      carried: inventory.items().map(({ item, qty }) => `${item.id}:${qty}`),
+      dropped: ground.list.map((o) => ({ id: o.slot.item.id, x: o.x, z: o.z, rounds: (o.slot.meta?.rounds as number | undefined) ?? 0 })),
       licenses: registry.list().map((record) => `${record.serial}:${record.weaponId}`),
       aiming: player.isAiming,
       loaded: arsenal.equippedId ? arsenal.loaded(arsenal.equippedId) : 0,

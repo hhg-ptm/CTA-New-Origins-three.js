@@ -106,7 +106,7 @@ const rect = (x0: number, y0: number, x1: number, y1: number): Point[] => [[x0, 
 const TORSO = /^(Shirt|ShirtF|Tee|TeeF|Vest)$/;
 
 /** Prendas en reposo, cortadas a la altura que se pida: basta para saber hasta dónde llega la ropa. */
-class Shell {
+export class Shell {
   private readonly at: Float32Array;
   private readonly cuts = new Map<number, number[]>();
 

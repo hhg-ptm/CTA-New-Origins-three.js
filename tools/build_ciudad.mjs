@@ -1977,6 +1977,19 @@ const plaza = ways.find((w) => w.id === 62237623).line.slice(0, -1);
 const SHOPS = TIENDAS;
 const FACE = 0.27;
 const shops = [];
+const blocksAt = gridOf(blocks, (b) => b.poly);
+/**
+ * Lo de dentro de un local cae entero en su bloque y en ninguno más: si la planta tiene ahí un entrante, el recorte se cruza
+ * consigo mismo, y si otro bloque lo pisa, su muro sale en medio del local.
+ */
+const hollow = (b, at, s, w, d) => {
+  const [across, deep] = [Math.ceil(w / 0.2), Math.ceil(d / 0.2)];
+  for (let i = 0; i <= across; i += 1) for (let k = 0; k <= deep; k += 1) {
+    const p = at(s + (w * i) / across, FACE + (d * k) / deep);
+    if (!inside(p, b.poly) || blocksAt(p).some((o) => o !== b && inside(p, o.poly))) return false;
+  }
+  return true;
+};
 SHOPS.forEach((shop, n) => {
   let best = null;
   for (const b of blocks) {
@@ -1997,7 +2010,7 @@ SHOPS.forEach((shop, n) => {
         if (!open(front) || (!shop.lane && onRoad(front)) || !open(at(s + shop.w / 2, -3.4)) || [0.5, shop.w / 2, shop.w - 0.5].some((o) => !open(at(s + o, -0.7)) || !open(at(s + o, -1.3)))) continue;
         const slope = Math.abs(heightAt(at(s, -0.5)) - heightAt(at(s + shop.w, -0.5)));
         const score = dist(front, shop.near) + slope * (shop.lane ? 12 : 60);
-        if (!best || score < best.score) best = { score, b, i, s, at, ux, uz, len };
+        if ((!best || score < best.score) && hollow(b, at, s, shop.w, shop.d)) best = { score, b, i, s, at, ux, uz, len };
       }
     });
   }
@@ -2035,28 +2048,41 @@ await (async () => {
     if (b.notch || b.civic || b.floors < 2 || (b.style && b.style !== 'old') || !lived(b)) continue;
     const c = centroid(b.poly);
     if (isOpen(c) || homes.some((h) => dist(h, c) < 260) || shops.some((s) => dist({ x: s.x0, z: s.z0 }, c) < 40)) continue;
-    const [w, d] = SIZES[homes.length % SIZES.length];
+    let [w, d] = SIZES[homes.length % SIZES.length];
     let best = null;
-    b.poly.forEach((p, i) => {
-      if (b.seen[i] !== 0) return;
-      const q = b.poly[(i + 1) % b.poly.length];
-      const len = dist(p, q);
-      if (len < w + 4) return;
-      const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
-      const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
-      if (SHUT.some(([x, z, angle]) => dist(at(len / 2, -1.2), { x, z }) < 45 && Math.cos(Math.atan2(uz, -ux) - angle) > 0.95)) return;
-      for (let s = 0.9; s + w + 0.9 <= len; s += 0.5) {
-        if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
-        // Se puede llegar a la puerta y asomarse a la ventana.
-        if ([0.5, w / 2, w - 0.5].some((o) => [-0.7, -1.3, -2].some((t) => !open(at(s + o, t)))) || onRoad(at(s + w / 2, -1.2))) continue;
-        const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => heightAt(at(s + w * k, -0.5)));
-        const slope = Math.max(...feet) - Math.min(...feet);
-        // Hacia una punta de la fachada, para dejarle sitio al portal.
-        const score = slope * 10 + Math.min(s, len - s - w) * 0.1;
-        if (slope < 0.3 && (!best || score < best.score)) best = { score, i, s, at, ux, uz };
-      }
-    });
-    if (!best) continue;
+    let any = false;
+    // Si hay tramos pero ninguno sale limpio, se vuelve a mirar más fino y luego con la planta más pequeña.
+    for (const [wide, deep, step] of [[w, d, 0.5], [w, d, 0.1], [...SIZES[1], 0.1]]) {
+      if (best || (step < 0.5 && !any)) break;
+      [w, d] = [wide, deep];
+      b.poly.forEach((p, i) => {
+        if (b.seen[i] !== 0) return;
+        const q = b.poly[(i + 1) % b.poly.length];
+        const len = dist(p, q);
+        if (len < w + 4) return;
+        const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
+        const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
+        if (SHUT.some(([x, z, angle]) => dist(at(len / 2, -1.2), { x, z }) < 45 && Math.cos(Math.atan2(uz, -ux) - angle) > 0.95)) return;
+        for (let s = 0.9; s + w + 0.9 <= len; s += step) {
+          if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
+          // Se puede llegar a la puerta y asomarse a la ventana.
+          if ([0.5, w / 2, w - 0.5].some((o) => [-0.7, -1.3, -2].some((t) => !open(at(s + o, t)))) || onRoad(at(s + w / 2, -1.2))) continue;
+          const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => heightAt(at(s + w * k, -0.5)));
+          const slope = Math.max(...feet) - Math.min(...feet);
+          // Hacia una punta de la fachada, para dejarle sitio al portal.
+          const score = slope * 10 + Math.min(s, len - s - w) * 0.1;
+          if (slope < 0.3 && (!best || score < best.score)) {
+            any = true;
+            if (hollow(b, at, s, w, d)) best = { score, i, s, at, ux, uz };
+          }
+        }
+      });
+    }
+    if (!best) {
+      // Sin un tramo limpio se queda sin casa, pero guarda el sitio y el número: así no se mueven las demás.
+      if (any) homes.push({ x: c.x, z: c.z });
+      continue;
+    }
     const { i, s, at, ux, uz } = best;
     const cut = [at(s - 0.3, 0), at(s - 0.3, d + 0.35), at(s + w + 0.3, d + 0.35), at(s + w + 0.3, 0)];
     b.notch = { edge: i, from: round(s - 0.3), to: round(s + w + 0.3), poly: [...b.poly.slice(0, i + 1), ...cut, ...b.poly.slice(i + 1)].map(pack) };
@@ -2065,7 +2091,7 @@ await (async () => {
     homes.push({ x: c.x, z: c.z, def: { id: 300 + homes.length, x0: round(middle.x - w / 2), z0: round(middle.z - d / 2), w, d, angle: Math.round(Math.atan2(uz, -ux) * 1e4) / 1e4, y: round(y) } });
     b.shopY = y;
   }
-  console.log('viviendas en bajos:', homes.length);
+  console.log('viviendas en bajos:', homes.filter((h) => h.def).length);
   // Portales en los que se entra: bloques de vecinos según el Catastro. Dan a la calle a pie llano y van bien repartidos.
   // Vestíbulo y rellano son inventados.
   const [w, d] = [6.4, 7.2];
@@ -2076,24 +2102,35 @@ await (async () => {
     const c = centroid(b.poly);
     if (doors.some((h) => dist(h, c) < 190) || homes.some((h) => dist(h, c) < 60) || shops.some((s) => dist({ x: s.x0, z: s.z0 }, c) < 40)) continue;
     let best = null;
-    b.poly.forEach((p, i) => {
-      if (b.seen[i] !== 0) return;
-      const q = b.poly[(i + 1) % b.poly.length];
-      const len = dist(p, q);
-      if (len < w + 2.4) return;
-      const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
-      const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
-      if (SHUT.some(([x, z, angle]) => dist(at(len / 2, -1.2), { x, z }) < 45 && Math.cos(Math.atan2(uz, -ux) - angle) > 0.95)) return;
-      for (let s = 0.9; s + w + 0.9 <= len; s += 0.5) {
-        if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
-        if ([0.5, w / 2, w - 0.5].some((o) => [-0.7, -1.3, -2].some((t) => !open(at(s + o, t)))) || onRoad(at(s + w / 2, -1.2))) continue;
-        const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => heightAt(at(s + w * k, -0.5)));
-        const slope = Math.max(...feet) - Math.min(...feet);
-        const score = slope * 10 + Math.abs(s + w / 2 - len / 2) * 0.1;
-        if (slope < 0.25 && (!best || score < best.score)) best = { score, i, s, at, ux, uz };
-      }
-    });
-    if (!best) continue;
+    let any = false;
+    // Si hay tramos pero ninguno sale limpio, se vuelve a mirar más fino.
+    for (const step of [0.5, 0.1]) {
+      if (best || (step < 0.5 && !any)) break;
+      b.poly.forEach((p, i) => {
+        if (b.seen[i] !== 0) return;
+        const q = b.poly[(i + 1) % b.poly.length];
+        const len = dist(p, q);
+        if (len < w + 2.4) return;
+        const [ux, uz] = [(q.x - p.x) / len, (q.z - p.z) / len];
+        const at = (s, t) => ({ x: p.x + ux * s - uz * t, z: p.z + uz * s + ux * t });
+        if (SHUT.some(([x, z, angle]) => dist(at(len / 2, -1.2), { x, z }) < 45 && Math.cos(Math.atan2(uz, -ux) - angle) > 0.95)) return;
+        for (let s = 0.9; s + w + 0.9 <= len; s += step) {
+          if (![at(s - 0.6, 0.05), at(s + w + 0.6, 0.05), at(s + w + 0.6, d + 0.7), at(s - 0.6, d + 0.7), at(s + w / 2, d + 0.7), at(s - 0.6, d / 2), at(s + w + 0.6, d / 2)].every((v) => inside(v, b.poly))) continue;
+          if ([0.5, w / 2, w - 0.5].some((o) => [-0.7, -1.3, -2].some((t) => !open(at(s + o, t)))) || onRoad(at(s + w / 2, -1.2))) continue;
+          const feet = [0, 0.25, 0.5, 0.75, 1].map((k) => heightAt(at(s + w * k, -0.5)));
+          const slope = Math.max(...feet) - Math.min(...feet);
+          const score = slope * 10 + Math.abs(s + w / 2 - len / 2) * 0.1;
+          if (slope < 0.25 && (!best || score < best.score)) {
+            any = true;
+            if (hollow(b, at, s, w, d)) best = { score, i, s, at, ux, uz };
+          }
+        }
+      });
+    }
+    if (!best) {
+      if (any) doors.push({ x: c.x, z: c.z });
+      continue;
+    }
     const { i, s, at, ux, uz } = best;
     const cut = [at(s - 0.3, 0), at(s - 0.3, d + 0.35), at(s + w + 0.3, d + 0.35), at(s + w + 0.3, 0)];
     const middle = at(s + w / 2, FACE + d / 2);
@@ -2103,7 +2140,8 @@ await (async () => {
     doors.push({ x: c.x, z: c.z, def: { id: 400 + doors.length, portal: true, x0: round(middle.x - w / 2), z0: round(middle.z - d / 2), w, d, angle: Math.round(Math.atan2(uz, -ux) * 1e4) / 1e4, y: round(y) } });
   }
   homes.push(...doors);
-  console.log('portales:', doors.length);
+  console.log('portales:', doors.filter((h) => h.def).length);
+  homes.splice(0, homes.length, ...homes.filter((h) => h.def));
 })();
 
 // ---------------------------------------------------------- red de circulación

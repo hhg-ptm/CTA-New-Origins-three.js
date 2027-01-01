@@ -205,7 +205,7 @@ export function furnishLobby(group: THREE.Group | null, mats: Materials, ctx: Fu
     // Zócalo de piedra hasta el suelo.
     box(g, 0.2, 0.62, 1.76, -0.02, 0.31, 0, stone);
   }, room));
-  must('ascensor', commit(room.x1 - 0.14, mid + 0.5, 0.24, 1.5, true, (g) => {
+  must('ascensor', commit(room.x1 - 0.145, mid + 0.5, 0.24, 1.5, true, (g) => {
     box(g, 0.2, 2.25, 1.46, 0.02, 1.125, 0, stone);
     for (const z of [-0.23, 0.23]) box(g, 0.05, 2, 0.44, -0.09, 1.02, z, metal);
     box(g, 0.055, 2, 0.012, -0.095, 1.02, 0, dark);

@@ -24,6 +24,15 @@ describe('portales de Cáceres', () => {
     expect(CACERES.blocks.filter((b) => b.flats?.notch?.portal && b.flats.floors >= 4)).toHaveLength(portals.length);
   });
 
+  it('en todos caben los buzones y el ascensor', () => {
+    const mats = new Materials();
+    expect(portals.flatMap((def) => {
+      const house = new Building(mats, def);
+      house.load();
+      return house.missed.flat().map((piece) => `${def.id}: ${piece}`);
+    })).toEqual([]);
+  });
+
   // En dos mitades: así cada una acaba antes.
   it.each([0, 1])('se sale a pie llano y se llega andando desde alguna calzada (%i)', (half) => {
     const world = new World(new Materials(), CACERES);

@@ -139,6 +139,15 @@ export const satchelWorn = (): THREE.BufferGeometry => mergeGeometries([
   ], 0.034, 0.008, 0, 44), 0.6),
 ])!;
 
+/** Correa de un arma colgada de un hombro (`s`: 1, el derecho): de `high`, por encima y bajo el brazo, a `low`. Por fuera de la mochila si la hay. */
+export function slingStrap(s: 1 | -1, high: V3, low: V3, out: number): THREE.BufferGeometry {
+  const round: V3[] = [
+    [0.108, 1.405, 0.085], [0.116, 1.425, 0.03], [0.122, 1.414, -0.035], [0.126, 1.36, -0.084], [0.133, 1.28, -0.102],
+    [0.142, 1.19, -0.095], [0.156, 1.11, -0.066], [0.17, 1.06, -0.012], [0.166, 1.03, 0.05],
+  ];
+  return ribbon([high, ...round.map(([x, y, z], i): V3 => [s * (x + (i > 5 ? out : 0)), y + (i < 3 ? out : 0), z - (i > 2 && i < 7 ? out : 0)]), low], 0.032, 0.008, s * 0.05, 40);
+}
+
 /** Correa de guitarra: del final de la caja al mástil, por el hombro izquierdo. */
 export const guitarStrap = (): THREE.BufferGeometry => ribbon([
   [0.235, 0.98, -0.16], [0.215, 1.03, 0.0], [0.13, 1.12, 0.104], [0.02, 1.27, 0.118], [-0.075, 1.4, 0.085], [-0.095, 1.436, 0.01],

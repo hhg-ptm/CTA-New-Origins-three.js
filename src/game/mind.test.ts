@@ -548,6 +548,24 @@ describe('Gente de la calle', () => {
     expect(crowd.mind(b).act).toBe('confront');
   });
 
+  it('ante un arma colgada se aparta sin huir ni llamar a la policía, y no insiste', () => {
+    const { run, folk, put, only, p, log } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 3, -6, { brave: 0.1 });
+    Object.assign(p, { x: 3, z: -3, slung: true });
+    // Recién puesto ahí: que no parezca que viene andando de otro sitio.
+    Object.assign(m, { lastX: a.x, lastZ: a.z, heading: Math.atan2(p.x - a.x, p.z - a.z) });
+    const acts = new Set<string>();
+    run(12, () => acts.add(m.act));
+    expect(acts).toContain('avoid');
+    for (const act of ['flee', 'handsup', 'call', 'cower', 'scream']) expect(acts).not.toContain(act);
+    expect(log.calls + log.reports.length).toBe(0);
+    const left = m.uneasy;
+    run(6);
+    expect(m.uneasy).toBe(left);
+  });
+
   it('espera a que pase el coche y se aparta si le pitan', () => {
     const { run, crowd, folk, put, only, p } = street();
     const [a] = folk as [NpcAgent];

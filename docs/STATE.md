@@ -17,7 +17,7 @@ ortográfica) ya no existe.
    atracos, interfaz, coches patrulla y tiendas, adelantados.
    **Ambulancia: hecha, pendiente de su visto bueno.** Quien encuentra un cuerpo (o un agente, por radio) pide una;
    sale una del hospital más cercano con sirena, bajan dos paramédicos, lo estabilizan, lo suben a la camilla y se lo llevan a
-   urgencias (`src/game/medics.ts`). Los coches corren a su punta real solo con `W`.
+   urgencias (`src/game/medics.ts`). Por dónde cabe la camilla lo dice `src/game/bedPath.ts`. Los coches corren a su punta real solo con `W`.
 5. Mapa real de Cáceres (OSM, IGN, Catastro). **Cánovas: hecho. Semáforos y autobuses: hechos,
    pendientes de su visto bueno.** El resto va por partes, cada una con su visto bueno:
    1. San Antón, San Juan, Pintores, Plaza Mayor y muralla de poniente: **hecha y aprobada.**
@@ -496,6 +496,30 @@ ortográfica) ya no existe.
   (`src/game/hold.ts`): bajada, apuntar, retroceso, recarga y golpes.
 - Mira propia (`src/ui/reticle.ts`): un anillo partido que se cierra al quedarse quieto y se abre al moverse o
   disparar, según la dispersión real. El color indica la probabilidad de acertar; sale una cruz si hay un muro.
+- Encima caben dos armas cortas (pistolas, cuchillo), dos largas (escopeta, subfusil, bate), 144 balas de 9 mm y 48 cartuchos, sin contar
+  lo cargado (`src/game/loadout.ts`). Sin hueco se elige cuál soltar o se cancela, y se cobra después; la soltada queda en el suelo con sus
+  balas y su licencia (`src/game/groundWeapons.ts`). Una caja que no cabe entera no se vende.
+- La rueda (`Tab`, `src/ui/wheel.ts`) tiene cinco huecos fijos: manos abajo, cortas a la izquierda y largas a la derecha. Los libres se ven y
+  no se eligen. Ya no hay teclas de número para las armas.
+- Las guardadas se ven (`src/player/slings.ts`; sitios y gestos en `src/game/slingPose.ts`): la primera larga cuelga del hombro derecho, la
+  segunda del izquierdo y las cortas van en funda a la cadera. Con mochila, las largas pasan a sus lados; con bandolera, la funda derecha va
+  delante. En coche se apoyan en el asiento de al lado (`src/game/seatGuns.ts`), y en moto siguen a la espalda. Sacar o guardar una larga lleva
+  0,74 s y una corta 0,38 s, sin poder disparar: el hombro y la cabeza acompañan y la mano libre se coge la correa al pecho. Una larga nueva
+  se cuelga si se va con las manos vacías; si no, se empuña.
+- Una escopeta o un subfusil colgados se ven desde la calle (`src/game/openCarry.ts`). Los vecinos los miran, lo comentan y se apartan, sin huir
+  ni llamar. Un agente avisa; si a los 15 s aún lo ve, una estrella y 150 €. Sin licencia es delito directo, aunque hoy en Cáceres no hay
+  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. El bate y las fundas no llaman la atención.
+- Maletero (`src/game/trunk.ts`, `src/ui/trunkScreen.ts`): con `F`, parado detrás de un coche propio o ya robado. Armas, balas de 9 mm y
+  cartuchos: 2/144/48 en deportivos y urbanos, 4/288/96 en berlinas, 6/432/144 en familiares, todoterrenos y camionetas, y 12/864/288 en la
+  caja de las furgonetas, que sigue en `J`. Ni las motos ni el autobús tienen.
+- El portón se recorta de la chapa de cada modelo en el sombreador, con medidas de `src/game/trunkShape.ts` (38 modelos), y se mueve
+  una copia (`src/render/trunkLid.ts`). Un modelo nuevo necesita su fila ahí: hay una prueba que lo exige.
+- Las manos abren el cierre, acompañan el portón y se meten en el hueco a dejar o coger la pieza (`src/core/trunkWork.ts` las posturas,
+  `src/player/rummage.ts` quien las mueve). El contenido cambia cuando la mano llega al fondo, no al pulsar.
+- Lo guardado se queda en ese coche. Si arde, se pierde, con aviso. Si detienen al jugador dentro, se llevan las armas sin licencia y lo
+  robado. No se puede vender sin vaciarlo. Un coche ajeno con cosas dentro no desaparece; con más de seis, la grúa avisa por el móvil del que
+  lleva más tiempo sin abrirse y lo retira a los 4 minutos, cuando no se ve. Los coches no se hunden ni los confisca nadie. No se guarda
+  entre sesiones.
 - Cargador por arma; `R` recarga (la escopeta, cartucho a cartucho) y `P` vuelve al
   inicio. Solo el subfusil dispara seguido con el botón pulsado.
 - Fogonazo, humo, vainas, trazas, polvo o chispas según el material, agujeros y
@@ -576,7 +600,8 @@ ortográfica) ya no existe.
 
 - Quien cae (atropello, disparo, explosión o empujón al sacarlo del coche) lo hace con el cuerpo suelto: trece puntos unidos por distancias en
   `src/core/ragdoll.ts`, sin librería de física. Rodillas y codos solo doblan hacia su lado, y se levanta desde como haya quedado, boca arriba o
-  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes.
+  boca abajo. Vale para peatones, policías y jugador. Hasta 12 a la vez; los demás usan el desplome de antes,
+  salvo en escaleras, donde caen siempre sueltos. El suelo bajo cada punto lo da `World.restAt`, peldaño a peldaño.
 - Con arma de fuego se apunta a lo que hay bajo el cursor: cabeza (mata de un tiro, más difícil), tronco o piernas (× 0,55, tira al suelo y deja cojo
   45 s). La mira lo escribe. Los factores están en `PART_HARM`, en `src/game/weapons.ts`.
 - Los cuerpos que caen chocan entre sí, con los coches y con las paredes, punto a punto. Quien sale despedido no cruza una fachada ni pegado a
@@ -610,11 +635,15 @@ ortográfica) ya no existe.
   Su gente (DJ, pista, sofás y portero) está en `src/world/zones/caceres-discotecas.ts` y funciona como un rincón; las luces, en
   `src/render/clubShow.ts`. En la pista se baila con `B` y otra pulsación cambia el paso. Con un disparo la pista se vacía.
 - Ropa: lo comprado queda en el armario y cambiarse es gratis. Peluquería: peinado, tinte y barba.
+- **Hacer tuyo un coche robado** (`src/game/papers.ts`): al llevarlo a un taller se ofrece matricularlo por el 30 % de su valor, menos si está dañado. Desde
+  entonces cuenta como propio, y la policía no lo reconoce. No vale para patrullas, ambulancias, taxis ni autobuses, ni con estrellas.
 - Taller: pintura, acabado, vinilos, llantas, lunas, alerón, neón, motor, frenos, neumáticos, blindaje y
   reparación. Solo admite coches propios.
 - Concesionario: 30 vehículos entre los dos. Silva expone la gama alta y Motor Andalucía, los clásicos y las motos; lo que no está expuesto
   se ve al elegirlo. El tráfico no aparca en las plazas de entrega. Caben seis además del primero, y se revenden por
   la mitad más algo por las mejoras. Un coche propio siniestrado vuelve reparado a su plaza.
+- **Concesionario y móvil** (`src/game/carOrders.ts`): en Al Volante se compra o se reserva con un 5 % de señal, que se descuenta. Lo reservado espera en el
+  concesionario que vende ese modelo. Allí cualquier coche se puede probar 2 minutos y medio; si no se devuelve, lo denuncian.
 - **Dinero de pruebas:** se empieza con 2 000 000 € (`START_MONEY` en `src/config.ts`); la cifra
   normal era 180 €. No se guarda partida: al recargar se pierde lo comprado.
 
@@ -626,7 +655,7 @@ ortográfica) ya no existe.
 
 ### Interiores
 
-- Viviendas: 61 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
+- Viviendas: 60 pisos bajos en los que se entra forzando la cerradura, donde el Catastro da vivienda en planta baja y ningún comercio.
   Los busca `tools/build_ciudad.mjs` (`homes`) y los amuebla `furnishFlat`: salón, cocina, baño y dormitorio (`src/world/homeRooms.ts`).
   En armario, mesilla, escritorio y cocina se puede registrar con `F` (`src/game/loot.ts`): 2,6 s quieto, a veces no hay nada, y cada
   mueble se rellena al cabo de un día de juego. Llevarse algo es un delito si alguien lo ve.
@@ -683,7 +712,9 @@ ortográfica) ya no existe.
 - Es delito si alguien lo ve; cada fallo hace ruido. Entrar en casa ajena con testigos también cuenta.
 - Los vecinos abren con su llave y la puerta se cierra detrás. Desde dentro siempre se puede salir, y a
   40 m la casa vuelve a quedar cerrada.
-- También se entra en 97 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+- También se entra en 95 portales de bloques de cuatro plantas o más, repartidos por la ciudad: zaguán con buzones y ascensor, y un piso encima.
+  El hueco de un local, una casa o un portal cae entero en su bloque y en ninguno más (`hollow` en `build_ciudad.mjs`, vigilado por
+  `caceres-huecos.test.ts`); el bloque que no tiene un tramo así se queda sin él, y los demás conservan su número.
   **Inventado:** el interior. El ascensor es decorado y no se sube más arriba. Las balas no atraviesan una puerta cerrada.
 
 ### Coches patrulla
@@ -731,8 +762,9 @@ ortográfica) ya no existe.
   un 10 %, a 120 km/h un 65 %.
 - Quien conduce se hace daño desde 32 km/h (`src/game/impact.ts`): a 60 pierde un cuarto de la vida, a 80 la mitad y desde unos 105 muere.
   Desde 83 km/h atraviesa el parabrisas. Cuenta lo que frena el coche y, contra otro, la velocidad a la que se juntan; a quien le dan le llega
-  el 60 %. En moto hace daño antes: mata desde unos 75 km/h, o 95 con casco. En autobús no hay daño.
-- Los cuerpos en el suelo estorban: se rodean o se saltan (`src/game/fallen.ts`).
+  el 60 %, o el 15 % si le da una moto. Los golpes de 0,6 s seguidos son un solo accidente (`Accidents`). Vale también para los demás conductores y
+  sus acompañantes. Por el parabrisas solo se sale hacia delante. En moto hace daño antes: mata desde unos 75 km/h, o 95 con casco. En autobús no hay daño.
+- Los cuerpos en el suelo estorban: se rodean o se saltan (`src/game/fallen.ts`). Si no hay por dónde, insistiendo medio segundo se pasa por encima (`StepOver`).
 - Coches y motos tienen velocidad vertical (`soar` en `src/game/vehicle.ts`): desde 22 km/h despegan si el suelo se va más
   deprisa de lo que caen. En el aire no hay motor, freno ni volante. Al caer se hunde la suspensión y, si es fuerte, hay daño (`landCar`).
   El del jugador se lanza por desniveles de hasta 2,3 m; el tráfico no.
@@ -937,6 +969,8 @@ ortográfica) ya no existe.
 - Suenan armas (disparo, recarga por piezas, vainas, impactos según el material), golpes,
   coche (arranque, motor con marchas, rodadura, derrape, choque, puertas), pisadas según
   el suelo, silbato y disparos de la policía, y el corazón con poca vida.
+- Sirenas (`sirenWave.ts`, `siren.ts`, `src/game/sirenWatch.ts`): la policía aúlla y la ambulancia alterna dos notas; cerca, un toque más corto. Se oyen
+  hasta tres a la vez, con distancia y efecto al pasar. Conduciendo una, la bocina cambia el toque. La de bomberos está hecha, pero no hay camión.
 - El navegador no deja sonar nada hasta el primer clic o tecla. `N` lo apaga y lo recuerda.
 - Comprobado por medición (volumen, momento y FPS), **no de oído**.
 
@@ -1002,6 +1036,9 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
+- Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
+  (enlaces 6991, 7278, 7281 y 2880), donde pasa siempre.
+- La camilla aún entra en un vehículo, casi siempre la propia ambulancia, en 1 de cada 136 avisos simulados: cuando no encuentra camino en 22 s.
 - La carga y la gente de una furgoneta se pierden al cerrar el juego, como el resto de la partida.
 - Si la furgoneta la conduce un vecino, solo se puede salir cuando baja de 3 m/s.
 - En la Sala Niza, con la cámara girada hacia la parte de atrás, el bloque de al lado tapa media sala: su suelo está 3,4 m más

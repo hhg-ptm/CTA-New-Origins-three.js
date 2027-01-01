@@ -10,6 +10,7 @@ import { MAX_STEP, type CollisionWorld } from '../player/player';
 import { fitPipes, pipesAt } from '../render/exhaust';
 import { ARMOUR, BRAKES, ENGINE, FINISHES, GRIPS, type ExhaustName, type Tuning } from './tuning';
 import { shapeTop } from './carShape';
+import { lidOf, type Lid } from './trunkShape';
 import { bulkOf, CAR_MODELS, type CarBulk, type CarKind, type CarModel } from './carModels';
 
 /** Peatón alcanzado por el coche en este fotograma. */
@@ -230,6 +231,8 @@ export class Vehicle {
   /** Cuánto se hunde por las ruedas pinchadas: cabeceo, balanceo y altura. */
   private sag = { pitch: 0, roll: 0, drop: 0 };
   readonly model: CarModel;
+  /** Por dónde se abre el maletero, si lo tiene. */
+  readonly trunk: Lid | null;
   /** Huella: círculos alineados con la carrocería. */
   readonly bulk: CarBulk;
   /** Dónde quedan los pies del modelo, en ejes del coche, con el conductor sentado. */
@@ -280,6 +283,7 @@ export class Vehicle {
 
   constructor(at = { x: 12.425, z: -0.5, heading: 0 }, readonly kind: CarKind = 'compact-car') {
     this.model = CAR_MODELS[kind];
+    this.trunk = lidOf(kind);
     this.bulk = bulkOf(kind);
     this.seat = new THREE.Vector3(0.34, -0.42 + this.model.lift, -0.16);
     this.hull = hullOf(this.model, this.bulk);
@@ -353,7 +357,7 @@ export class Vehicle {
     model.add(this.body);
     this.lite = new LiteCar(this.body, [...this.wheels, ...this.calipers], new THREE.Color(paint), own.get('Glass') ?? null, livery);
     if (!this.model.bike) {
-      this.doors = new CarDoors(this.body, this.model);
+      this.doors = new CarDoors(this.body, this.model, this.trunk);
       for (const material of own.values()) this.doors.cut(material);
       this.lite.cut(this.doors);
     }
@@ -403,6 +407,21 @@ export class Vehicle {
     return this.body.localToWorld(out.set(right ? -away : away, this.model.lift + (this.model.doorEdge?.[0] ?? 0.905) + up, ahead));
   }
 
+  /** La tapa del maletero, llevada a mano. */
+  leadLid(level: number): void {
+    this.doors?.leadBack(level);
+  }
+
+  /** Dónde se deja algo en el maletero, a `across` metros del eje. */
+  bottom(across: number, out: THREE.Vector3): THREE.Vector3 {
+    const lid = this.trunk;
+    if (!lid) return out.set(this.x, this.y, this.z);
+    // En una camioneta se apoya en la trampilla bajada; en lo demás, pasado el borde de carga.
+    if (lid.style === 'drop') out.set(across, lid.hinge[1] + 0.1, lid.hinge[0] - 0.02);
+    else out.set(across, lid.floor + 0.1, lid.lip[0] + 0.12);
+    return this.body.localToWorld(out);
+  }
+
   /** Suelta los portones: se cierran ya. */
   shutBack(): void {
     this.doors?.shutBack();
@@ -428,7 +447,12 @@ export class Vehicle {
 
   private readonly over = new THREE.Vector3();
 
-  /** Abre los portones de la caja durante esos segundos. */
+  /** Lo que se ve dentro del maletero al abrirlo. */
+  loadTrunk(guns: readonly string[], boxes: number): void {
+    this.doors?.load(guns, boxes);
+  }
+
+  /** Abre los portones de la caja, o el maletero, durante esos segundos. */
   openBack(seconds: number): void {
     this.doors?.swingBack(seconds);
   }
@@ -448,9 +472,23 @@ export class Vehicle {
     return along < hold.rear + 0.25 && along > hold.rear - 2 && Math.abs(dx * cos - dz * sin) < 1.35;
   }
 
+  /** ¿Está ese punto detrás del maletero? */
+  atTrunk(x: number, z: number): boolean {
+    if (!this.trunk) return false;
+    const [sin, cos] = [Math.sin(this.heading), Math.cos(this.heading)];
+    const [dx, dz] = [x - this.x, z - this.z];
+    const along = dx * sin + dz * cos - this.tail;
+    return along < 0.1 && along > -1.7 && Math.abs(dx * cos - dz * sin) < 0.95;
+  }
+
+  /** Final de la carrocería por detrás. */
+  private get tail(): number {
+    return this.model.hold?.rear ?? Math.min(-this.bulk.nose, this.trunk?.lip[0] ?? 0);
+  }
+
   /** Suelo a `far` metros por detrás de los portones. */
   behind(far: number): { x: number; z: number } {
-    const at = (this.model.hold?.rear ?? -this.bulk.nose) - far;
+    const at = this.tail - far;
     return { x: this.x + Math.sin(this.heading) * at, z: this.z + Math.cos(this.heading) * at };
   }
 
@@ -547,8 +585,10 @@ export class Vehicle {
   }
 
   private fitWing(level: number, paint: THREE.Material): void {
+    this.doors?.shut();
     this.drop(this.wing);
     this.wing = null;
+    if (this.doors) this.doors.tail = null;
     if (level === 0 || this.model.bike || this.model.winged) return;
     const { cabin, wing: spot } = this.model;
     const wing = new THREE.Group();
@@ -569,6 +609,7 @@ export class Vehicle {
     const wide = big ? 1.46 : cabin.half * 1.62;
     this.body.add(wing);
     this.wing = wing;
+    if (this.doors) this.doors.tail = wing;
     if (level === 3) {
       // Cola de pato: un labio que nace en la chapa y levanta el borde, más bajo hacia los lados.
       const mesh = new THREE.Mesh(ducktail(wide), paint);
@@ -1064,6 +1105,11 @@ export class Vehicle {
     });
   }
 
+  /** Color de la chapa ahora mismo. */
+  get colour(): number {
+    return this.paint?.color.getHex() ?? this.tuning?.paint ?? 0x8a8a86;
+  }
+
   /** Maniobra guiada: el que llama ya ha comprobado que cabe. */
   glide(dt: number, at: { x: number; z: number; heading: number; steer: number }, speed: number, world: Pick<CollisionWorld, 'groundAt'>): void {
     Object.assign(this, { x: at.x, z: at.z, heading: at.heading, steerAngle: at.steer, speed, crash: 0, slip: 0 });
@@ -1197,6 +1243,7 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
     nearStairs: (x, z) => world.nearStairs?.(x, z) ?? false,
     wade: (x, z, radius) => all().some((car) => car.lying && car.collides(x, z, radius)),
     treadAt: (x, z, y) => world.treadAt?.(x, z, y) ?? world.groundAt(x, z),
+    ...(world.railBlocks ? { railBlocks: (x, z, y, radius) => world.railBlocks!(x, z, y, radius) } : {}),
     ...(world.restAt ? { restAt: (x, z, y) => world.restAt!(x, z, y) } : {}),
   };
 }

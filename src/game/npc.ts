@@ -350,7 +350,9 @@ export class NpcManager {
 
   private live(a: NpcAgent, dt: number, world: CollisionWorld, threatX: number | undefined, threatZ: number | undefined, traffic: readonly Traffic[]): void {
     this.fly(a, dt, world);
-    a.y = a.pin?.y ?? world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? (a.evade?.how === 'hop' ? hopAt(a.evade.t).lift : 0));
+    // Quien muere en una escalera se queda en su peldaño, aunque ya nadie lo lleve por ella.
+    const fallen = !a.alive && !a.fling && !a.pin && !a.seat && world.restAt !== undefined && world.contains(a.x, a.z);
+    a.y = fallen ? world.restAt!(a.x, a.z, a.y) : a.pin?.y ?? world.groundAt(a.x, a.z) + a.floor * FLOOR_M + (a.fling?.lift ?? (a.evade?.how === 'hop' ? hopAt(a.evade.t).lift : 0));
     if (!a.alive) {
       a.dead += dt;
       const far = threatX === undefined || threatZ === undefined || Math.hypot(a.x - threatX, a.z - threatZ) > 18;

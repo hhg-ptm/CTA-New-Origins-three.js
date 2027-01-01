@@ -32,6 +32,7 @@ import { citizenLook } from '../render/citizens';
 import type { Vehicle } from './vehicle';
 import { worksSpots } from '../world/gatherings';
 import type { GatheringDef, WorksDef } from '../world/zone';
+import { unease } from './openCarry';
 
 /** El jugador tal como lo percibe la calle en este fotograma. */
 export interface Presence {
@@ -41,6 +42,8 @@ export interface Presence {
   speed: number;
   /** Lo que lleva en la mano. */
   weapon: 'none' | 'melee' | 'gun';
+  /** Lleva un arma larga de fuego colgada, sin empuñar. */
+  slung?: boolean;
   aiming: boolean;
   /** Hacia dónde apunta. */
   dirX: number;
@@ -214,6 +217,8 @@ export interface Mind {
   deeds: Deed[];
   /** Segundos hasta que vuelva a fijarse en si es quien cree. */
   wary: number;
+  /** Hasta cuándo no vuelve a fijarse en el arma que lleva colgada el jugador. */
+  uneasy: number;
   /** Último aspecto del jugador que ha juzgado. */
   judged: string;
   /** Rato del día en el que está. */
@@ -943,7 +948,7 @@ export class Crowd {
     if (!m) {
       this.people += 1;
       m = {
-        emotion: calm(), wary: 0, judged: '', phase: phaseAt(a.who ?? a.id, this.hour), elsewhere: false,
+        emotion: calm(), wary: 0, uneasy: 0, judged: '', phase: phaseAt(a.who ?? a.id, this.hour), elsewhere: false,
         party: null, errand: false, carIdle: this.rnd() * 70, carHealth: 100, jailed: false, quarry: 'thief',
         person: personOf(a.who ?? a.id), traits: traitsOf(a.who ?? a.id), life: lifeOf(a.who ?? a.id), humor: NATURES[lifeOf(a.who ?? a.id).nature].humor, errands: null, act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, ...this.memoryOf(a.who ?? a.id),
         needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, tailed: 0, stared: 0, blocked: 0, ignore: 0, quick: 0,
@@ -2133,7 +2138,7 @@ export class Crowd {
     if (m.self.who !== undefined && this.roles.get(m.self.who) === m) this.roles.delete(m.self.who);
     m.self.who = who;
     const life = lifeOf(m.self.who);
-    Object.assign(m, { emotion: calm(), wary: 0, judged: '', phase: phaseAt(who, this.hour), person: personOf(m.self.who), pack: citizenLook(m.self.who!).backpack !== undefined, packing: 0, traits: traitsOf(m.self.who), ...this.memoryOf(m.self.who), life, humor: NATURES[life.nature].humor, errands: null, needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
+    Object.assign(m, { emotion: calm(), wary: 0, uneasy: 0, judged: '', phase: phaseAt(who, this.hour), person: personOf(m.self.who), pack: citizenLook(m.self.who!).backpack !== undefined, packing: 0, traits: traitsOf(m.self.who), ...this.memoryOf(m.self.who), life, humor: NATURES[life.nature].humor, errands: null, needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, mustCall: false, health: 100, wasDown: false, robbed: false, asked: 0, friend: null, indoors: 0, jailed: false, errand: false });
     for (const o of this.minds.values()) if (o.friend === m) o.friend = null;
     m.knownDown.clear();
     this.start(m, 'idle', 1);
@@ -2388,7 +2393,7 @@ export class Crowd {
       this.start(m, 'avoid', 6);
       return;
     }
-    if (this.identify(m, p, dist) || this.judge(m, p, dist)) return;
+    if (this.identify(m, p, dist) || (p.slung && this.eyeGun(m, p, dist)) || this.judge(m, p, dist)) return;
     // Vecinos que se cruzan: una mirada y, si es de hablar, un saludo.
     if (m.glance <= -9 && m.pace > 0.5 && !m.talk) {
       for (const o of this.minds.values()) {
@@ -2440,6 +2445,22 @@ export class Crowd {
       m.mustCall = true;
     }
     this.react(m, { kind: 'culprit', x: p.x, z: p.z, mine: true }, { how: 'seen', clarity: sure, dist }, 0.6 + (gravity(deed.kind) / 90) * (told ? 0.4 : 0.8));
+    return true;
+  }
+
+  /** Ve un arma larga colgada: la mira, lo comenta y, según sea, se aparta. No huye ni llama a nadie. */
+  private eyeGun(m: Mind, p: Presence, dist: number): boolean {
+    if (this.clock < m.uneasy || m.talk || !ROUTINE.has(m.act) || m.act === 'scene' || m.act === 'corner' || p.inCar || dist > 8 || !inView(this.sensor(m), p)) return false;
+    m.uneasy = this.clock + 40 + this.rnd() * 20;
+    const way = unease({ courage: this.temper(m).courage, elder: m.traits.elder, posted: !!m.person.service || !!m.self.base || m.act === 'gather' || m.act === 'board' || m.act === 'hop' }, this.rnd());
+    m.glance = 2.8;
+    m.self.look = { x: p.x, z: p.z };
+    stir(m.emotion, { stress: way === 'cross' ? 0.16 : way === 'step' ? 0.08 : 0.03 });
+    this.say(m, 'seeSlung', way === 'look' ? 0.4 + m.traits.chatty * 0.4 : 0.55);
+    if (way !== 'look') {
+      this.threat(m, p.x, p.z);
+      this.start(m, 'avoid', way === 'cross' ? 5 + this.rnd() * 2 : 1.8);
+    }
     return true;
   }
 

@@ -96,6 +96,44 @@ describe('Cuerpo suelto', () => {
     for (const p of rag.points) expect(p.y - slope(p.x)).toBeGreaterThan(0.03);
   });
 
+  it('en una escalera queda tendido sobre los peldaños, quieto y sin salir volando', () => {
+    // Trece peldaños de 20 cm que suben hacia +x, entre dos paredes.
+    const stair = (x: number): number => (x <= 0 ? 0 : Math.min(13, Math.floor(x / 0.2) + 1) * (2.45 / 13));
+    const thick = [0.11, 0.11, 0.065, 0.065, 0.06, 0.06, 0.1, 0.1, 0.05, 0.05, 0.045, 0.045, 0.12];
+    let [settled, falls] = [0, 0];
+    for (const at of [0.3, 0.9, 1.7, 2.3]) for (const face of [0, 1.57, 3.14, 4.71]) for (const dir of [0, 1.57, 3.14, 4.71]) {
+      const { root, body, rig } = person();
+      root.position.set(at, stair(at), 0);
+      root.rotation.y = face;
+      root.updateMatrixWorld(true);
+      const rag = new Ragdoll(body, rig, new THREE.Vector3());
+      rag.push('torso', Math.sin(dir) * 3, 0.2, Math.cos(dir) * 3);
+      let highest = 0;
+      for (let t = 0; t < 6.9 && !rag.resting; t += 1 / 60) {
+        rag.update(1 / 60, at, 0, false, { ground: (x) => stair(x), blocked: (_x, z, _y, r) => Math.abs(z) + r > 0.5 });
+        highest = Math.max(highest, rag.points[0]!.y - stair(at));
+      }
+      const gaps = rag.points.map((p, i) => p.y - thick[i]! - stair(p.x));
+      const how = `${at} ${face} ${dir}`;
+      expect(highest, how).toBeLessThan(1.3);
+      expect(Math.min(...gaps), how).toBeGreaterThan(-0.05);
+      // Lo más alto, encogido contra la pared; nunca colgado.
+      expect((gaps[0]! + gaps[1]!) / 2, how).toBeLessThan(0.5);
+      falls += 1;
+      settled += Number(rag.resting);
+    }
+    expect(settled / falls).toBeGreaterThan(0.8);
+  });
+
+  it('en plena caída no se queda parado en el aire', () => {
+    const { body, rig } = person();
+    const rag = new Ragdoll(body, rig, new THREE.Vector3());
+    run(rag, 1.6, () => -40);
+    // Cae por su peso: 9,8 · 1,6² / 2, menos el poco aire que lo frena.
+    expect(rag.points[0]!.y).toBeLessThan(-8);
+    expect(rag.resting).toBe(false);
+  });
+
   it('al caer contra un coche no lo atraviesa', () => {
     const { body, rig } = person();
     const rag = new Ragdoll(body, rig, new THREE.Vector3(0, 0, 3));

@@ -134,6 +134,14 @@ export interface TrafficCar {
   mark: Vec2;
   jam: number;
   tries: number;
+  /** Lo que se encoge para salir de un enganche con una farola o una señal; con `LOOSE` no topa con nada fijo. */
+  pinch: number;
+  /** Dónde se enganchó y las veces que lleva ahí: recular no es haber salido. */
+  snag: { x: number; z: number; times: number } | null;
+  /** Lo que lleva girado en el mismo enlace, el enlace y el último rumbo: así se nota si da vueltas sin llegar al carril. */
+  spun: number;
+  lane: number;
+  faced: number;
   /** Segundos durante los que rodea a quien no se aparta. */
   round: number;
   /** Segundos abandonado. */
@@ -189,6 +197,25 @@ const BACK_MOST = 6;
 const RAM_NERVE = 0.6;
 const RAM_SPEED = 6;
 const COMFORT_BRAKE = 3.5;
+/** Lo que cede de ancho en cada intento fallido contra algo fijo; agotados, deja de topar. */
+const PINCH = [0, 0.2, 0.5] as const;
+const LOOSE = Infinity;
+/** Lo que tiene que dejar atrás el enganche para darlo por salvado. */
+const PAST_M = 3;
+/** Giro en un mismo enlace que solo se da rondando un punto al que no llega. */
+const ORBIT = 4.5;
+/** Lo que se deja libre detrás de una ambulancia que atiende: la camilla y quien la empuja. */
+const BED_ROOM = [0.9, 1.75, 2.6] as const;
+const BED_HALF = 0.85;
+/** Alguien o algo del rescate en la calle: lo que ocupa y lo que se le deja alrededor. */
+export interface Rescue {
+  x: number;
+  z: number;
+  r: number;
+  keep: number;
+}
+/** Lo que avanza de lado por cada metro al cambiar de carril. */
+const DRIFT = 0.45;
 /** Al llegar a donde se queda, algo menos: con prisa, pero sin pasarse. */
 const BERTH_BRAKE = 2.6;
 /** Metros que recorre el eje trasero al entrar o salir de una plaza en línea, y a qué paso. */
@@ -219,7 +246,7 @@ const SIDES = [0, 1, -1, 1.7, -1.7, 2.4, -2.4, 3, -3] as const;
 interface Turn { room: number; by: TrafficCar | null }
 const OPEN: Turn = { room: Infinity, by: null };
 /** Sin esperar a nadie. */
-const FREE = { way: 'none', aside: 0, deaf: 0, waits: null, polite: false, knot: 0, cede: null, ceding: 0, first: 0, berth: null } as const;
+const FREE = { way: 'none', aside: 0, deaf: 0, waits: null, polite: false, knot: 0, cede: null, ceding: 0, first: 0, berth: null, pinch: 0, snag: null, spun: 0, lane: -1, faced: 0 } as const;
 /** Conductores: identificadores y personas aparte de los vecinos a pie. */
 const FIRST_ID = 5000;
 
@@ -312,6 +339,8 @@ export class Traffic {
   readonly bays: readonly Bay[];
   /** Semáforos de la zona, si los hay. */
   signals: Signals | null = null;
+  /** La camilla y los paramédicos que estén en la calle: se para a `keep` metros de cada uno y no los toca. */
+  readonly rescue: Rescue[] = [];
 
   /** `fleet` da todos los coches de la calle, también el del jugador. */
   constructor(
@@ -608,6 +637,15 @@ export class Traffic {
   usable(car: Vehicle): boolean {
     const t = this.of(car);
     return t !== undefined && t.out && !t.driver && !car.occupied && !car.boarding && !car.wrecked && car.fuse < 0 && Math.abs(car.speed) < 0.1 && !(t.stage === 'parked' && this.bays[t.bay]?.still);
+  }
+
+  /** Se queda con el coche quien lo robó: el tráfico sigue con `fresh` en su lugar. */
+  surrender(car: Vehicle, fresh: Vehicle): void {
+    const t = this.of(car);
+    if (!t) return;
+    if (t.owner?.car === car) t.owner.car = undefined;
+    fresh.root.visible = false;
+    Object.assign(t, { car: fresh, owner: null, driver: null, mate: null, out: false, stage: 'drive', bay: -1, trip: 0, left: 0, upset: false, halt: false, siren: false });
   }
 
   owned(car: Vehicle): boolean {
@@ -950,6 +988,8 @@ export class Traffic {
     const { x, z } = t.car;
     if (t.halt || t.red || Math.hypot(x - t.mark.x, z - t.mark.z) > 3) Object.assign(t, { mark: { x, z }, jam: 0, tries: 0 });
     else t.jam += dt;
+    // Ya ha salido del enganche: vuelve a ocupar lo suyo en cuanto cabe.
+    if (t.snag && (x - t.snag.x) * Math.sin(t.car.heading) + (z - t.snag.z) * Math.cos(t.car.heading) > PAST_M && !this.caught(t, 0)) Object.assign(t, { pinch: 0, snag: null });
     t.round = Math.max(0, t.round - dt);
     if (!player.onFoot || Math.hypot(player.x - x, player.z - z) > 12) t.rounds = 0;
     const close = (p: Vec2): boolean => {
@@ -1067,6 +1107,51 @@ export class Traffic {
     return best;
   }
 
+  /** ¿Toca algo fijo, o lo tocaría `ahead` metros más allá? */
+  private caught({ car }: TrafficCar, ahead: number): boolean {
+    const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+    return car.bulk.spine.some((s) => this.world.collide(car.x + sin * (s + ahead), car.z + cos * (s + ahead), car.bulk.half + 0.04, 0));
+  }
+
+  /** Es una ambulancia que atiende o está llegando: detrás hay que dejar sitio para la camilla. */
+  private attending(t: TrafficCar | undefined): boolean {
+    return t !== undefined && t.medic && t.out && !t.car.occupied && !t.car.wrecked && (t.halt || t.siren) && Math.abs(t.car.speed) < 3;
+  }
+
+  /** ¿Va a pasar un coche en marcha por ese punto de aquí a un momento? */
+  passing(x: number, z: number, radius: number, within = 1.2): boolean {
+    return this.fleet().some((c) => {
+      const v = c.speed;
+      if (Math.abs(v) < 0.3 || Math.hypot(c.x - x, c.z - z) > c.reach + radius + Math.abs(v) * within) return false;
+      const [vx, vz] = [Math.sin(c.heading) * v, Math.cos(c.heading) * v];
+      for (let s = 0; s <= within; s += 0.3) if (c.depth(x - vx * s, z - vz * s, radius) > 0) return true;
+      return false;
+    });
+  }
+
+  /** Echa atrás a quien se haya quedado pegado a los portones, o al último de la cola si aquel no tiene hueco. */
+  clearBehind(t: TrafficCar): void {
+    const zone = BED_ROOM.map((d) => t.car.behind(d));
+    for (const o of this.cars) if (o !== t && this.movable(o) && zone.some((p) => o.car.depth(p.x, p.z, BED_HALF) > 0)) this.recede(o, 8);
+  }
+
+  private movable(t: TrafficCar): boolean {
+    return t.out && t.driver?.alive === true && !t.bus && !t.car.occupied && t.stage === 'drive';
+  }
+
+  private recede(t: TrafficCar, left: number): void {
+    if (t.back > 0) return;
+    const room = this.roomBehind(t);
+    if (room >= BACK_LEAST) {
+      Object.assign(t, { back: 0.9 + Math.min(BACK_MOST, room) * 0.45, look: 0 });
+      return;
+    }
+    const far = t.car.bulk.nose + 0.9;
+    const tail = { x: t.car.x - Math.sin(t.car.heading) * far, z: t.car.z - Math.cos(t.car.heading) * far };
+    const next = this.cars.find((o) => o !== t && this.movable(o) && o.car.depth(tail.x, tail.z, HALF) > 0);
+    if (next && left > 0) this.recede(next, left - 1);
+  }
+
   /** Metros libres por detrás. */
   private roomBehind(t: TrafficCar): number {
     const { car } = t;
@@ -1113,20 +1198,23 @@ export class Traffic {
         input = { throttle: 0, steer: input.steer, brake: true };
       }
     }
-    const hits = t.car.update(dt, input, this.around(t.car), targets);
+    const hits = t.car.update(dt, input, this.around(t.car, t.pinch), targets);
     if (hits.length > 0) this.hooks.struck(hits, t.car);
     if (t.car.crash > 1.5) this.hooks.crashed(t.car);
   }
 
   /** El mundo tal como lo nota un coche: también topa con los demás. */
-  around(self: Vehicle): CollisionWorld {
+  around(self: Vehicle, pinch = 0): CollisionWorld {
     const { world } = this;
+    const fixed = (x: number, z: number, r: number, floor: number): boolean => pinch < LOOSE && world.collide(x, z, r - pinch, floor);
     const others = this.fleet().filter((c) => c !== self && Math.hypot(c.x - self.x, c.z - self.z) < 6.4 + c.reach);
-    if (others.length === 0) return world;
+    const crew = this.of(self)?.medic ? [] : this.rescue.filter((p) => Math.hypot(p.x - self.x, p.z - self.z) < 1 + self.reach);
+    if (others.length === 0 && crew.length === 0 && pinch === 0) return world;
     // Si ya se están rozando puede moverse, con tal de no meterse más: si no, ninguno de los dos saldría.
     const slack = others.map((c) => Math.max(0, self.overlap(c)));
+    const grazed = crew.map((p) => Math.max(0, self.depth(p.x, p.z, p.r)));
     return {
-      collide: (x, z, r, floor) => world.collide(x, z, r, floor) || others.some((c, i) => c.depth(x, z, r) > slack[i]!),
+      collide: (x, z, r, floor) => fixed(x, z, r, floor) || others.some((c, i) => c.depth(x, z, r) > slack[i]!) || crew.some((p, i) => r + p.r - Math.hypot(p.x - x, p.z - z) > grazed[i]!),
       groundAt: (x, z) => world.groundAt(x, z),
       contains: (x, z) => world.contains(x, z),
       stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),
@@ -1179,6 +1267,7 @@ export class Traffic {
       // A un autobús en su parada se le adelanta; a quien espera el semáforo, no.
       if (!hurry && ((other?.driver && !(other.bus && other.hold > 1)) || (t.red && c.occupied))) continue;
       for (const s of c.bulk.spine) out.push({ x: c.x + Math.sin(c.heading) * s, z: c.z + Math.cos(c.heading) * s, r: c.bulk.half });
+      if (this.attending(other)) for (const d of BED_ROOM) out.push({ ...c.behind(d), r: BED_HALF });
     }
     for (const a of people) if (a.active && a.floor === 0 && (fedUp || !a.alive || a.down > 0) && Math.hypot(a.x - self.x, a.z - self.z) < 14) out.push({ x: a.x, z: a.z, r: 0.5 });
     return out;
@@ -1215,6 +1304,12 @@ export class Traffic {
       for (let s = 0; s <= 11 && clear; s += 0.8) {
         const p = t.route.at(s, side);
         clear = !bodies.some((b) => Math.hypot(b.x - p.x, b.z - p.z) < b.r + room) && (side === 0 || !this.world.collide(p.x, p.z, HALF + 0.05, 0));
+        // Y que no haya una señal o una farola en medio del cambio, tampoco al volver al carril.
+        const drift = t.side + clamp(side - t.side, -s * DRIFT, s * DRIFT);
+        if (clear && s > 0 && Math.abs(drift - side) > 0.05) {
+          const q = t.route.at(s, drift);
+          clear = !this.world.collide(q.x, q.z, HALF + 0.05, 0);
+        }
       }
       if (!clear) continue;
       best = side;
@@ -1390,12 +1485,29 @@ export class Traffic {
         test(a.x + (a.goal.x - a.x) * k, a.z + (a.goal.z - a.z) * k, 0.3, true);
       }
     }
+    if (!t.medic) for (const p of this.rescue) {
+      test(p.x, p.z, p.keep, true);
+      // También por donde va la carrocería, que al maniobrar no es por el carril.
+      if (Math.hypot(p.x - car.x, p.z - car.z) > car.reach + 3) continue;
+      const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+      for (let d = 0; d <= 2 && d < free; d += 0.4) {
+        if (car.depth(p.x - sin * d, p.z - cos * d, p.r) <= 0) continue;
+        free = d;
+        alive = true;
+        by = null;
+      }
+    }
     if (player.onFoot && t.ram <= 0 && !(player.y !== undefined && apart(player.y))) test(player.x, player.z, 0.45, true);
     for (const c of this.fleet()) {
       if (c === car || apart(c.y)) continue;
       for (const s of c.bulk.spine) test(c.x + Math.sin(c.heading) * s, c.z + Math.cos(c.heading) * s, c.bulk.half - 0.1, c.occupied, c);
+      const known = c.hazard || c.kind === 'ambulancia' ? this.of(c) : undefined;
+      if (this.attending(known)) for (const d of BED_ROOM) {
+        const p = c.behind(d);
+        test(p.x, p.z, BED_HALF, false, c);
+      }
       // A quien va a entrar marcha atrás se le deja sitio.
-      const other = c.hazard ? this.of(c) : undefined;
+      const other = c.hazard ? known : undefined;
       if (other?.driver && ((other.stage === 'drive' && other.bay >= 0) || (other.stage === 'park' && other.swing > 2))) {
         const h = this.bays[other.bay]!.heading;
         for (const s of [-2.8, -4.4, -6, -7.4]) test(c.x + Math.sin(h) * s, c.z + Math.cos(h) * s, HALF - 0.1, false, c);
@@ -1610,7 +1722,18 @@ export class Traffic {
       t.back = Math.min(3.6, 1.1 + t.tries * 0.8);
       t.tries += 1;
       t.look = 0;
+      // Contra una farola o una señal, repetir lo mismo no sirve: la roza cada vez más y, al final, pasa.
+      if (this.caught(t, 0.35)) {
+        if (!t.snag || Math.hypot(car.x - t.snag.x, car.z - t.snag.z) > PAST_M * 2) t.snag = { x: car.x, z: car.z, times: 0 };
+        t.snag.times += 1;
+        t.pinch = PINCH[t.snag.times] ?? LOOSE;
+      }
     }
+    // De espaldas al carril y sin radio para cogerlo, daría vueltas sin fin: maniobra marcha atrás.
+    if (t.lane !== route.link) Object.assign(t, { lane: route.link, spun: 0, faced: car.heading });
+    t.spun += car.heading - t.faced;
+    t.faced = car.heading;
+    if (Math.abs(t.spun) > ORBIT && t.back <= 0) Object.assign(t, { spun: 0, back: 2.4, look: 0 });
     const { base } = car.bulk;
     const rear = base / 2;
     const rx = car.x - Math.sin(car.heading) * rear;
@@ -1624,7 +1747,7 @@ export class Traffic {
       t.back -= dt;
       const bx = car.x - Math.sin(car.heading) * 3;
       const bz = car.z - Math.cos(car.heading) * 3;
-      const clear = !people.some((a) => a.active && a.alive && Math.hypot(a.x - bx, a.z - bz) < 1.6) && !(player.onFoot && Math.hypot(player.x - bx, player.z - bz) < 1.6);
+      const clear = !this.rescue.some((p) => Math.hypot(p.x - bx, p.z - bz) < 1 + p.keep) && !people.some((a) => a.active && a.alive && Math.hypot(a.x - bx, a.z - bz) < 1.6) && !(player.onFoot && Math.hypot(player.x - bx, player.z - bz) < 1.6);
       return { throttle: clear ? -0.45 : 0, steer: -steer, brake: !clear, top: 4 };
     }
     const brake = target < 0.15 || v > target + 0.5;

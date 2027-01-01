@@ -25,6 +25,8 @@ export interface Offer {
   tag?: string;
   /** Muestra de color junto al nombre: uno, o dos si es perlado. */
   swatch?: readonly number[];
+  /** Otra cosa que se puede hacer con él, además de comprarlo. */
+  also?: { verb: string; run(): string };
   /** Se prueba al elegirlo, sin comprar. */
   preview?(): void;
   /** Hace la operación y cuenta cómo ha ido. */
@@ -62,6 +64,8 @@ export interface ShopSpec {
   /** Deshace lo probado sin comprar. */
   revert?(): void;
   onClose?(): void;
+  /** Con una sola sección, a dónde se vuelve con Esc en vez de salir. */
+  back?(): void;
 }
 
 const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
@@ -96,8 +100,9 @@ export class ShopUi {
   private readonly list = h('div.shop-list', { role: 'listbox' });
   private readonly note = h('p.shop-note');
   private readonly buy = h('button.shop-buy', { type: 'button', onclick: () => this.accept() });
+  private readonly more = h('button.shop-buy.also', { type: 'button', onclick: () => this.second() });
   private readonly keys = h('footer.shop-keys');
-  private readonly panel = h('div.shop-panel', {}, this.sign, h('div.shop-path', {}, this.path, this.count), this.list, this.note, this.buy, this.keys);
+  private readonly panel = h('div.shop-panel', {}, this.sign, h('div.shop-path', {}, this.path, this.count), this.list, this.note, this.buy, this.more, this.keys);
   private readonly side = h('aside.shop-side');
 
   constructor(private readonly onClose: () => void) {
@@ -168,6 +173,7 @@ export class ShopUi {
     } else if (code === 'Tab' || code === 'KeyE') this.goTab(((this.tab ?? -1) + 1) % tabs.length);
     else if (code === 'KeyQ') this.goTab(((this.tab ?? 0) + tabs.length - 1) % tabs.length);
     else if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') this.accept();
+    else if (code === 'KeyR') this.second();
     else if (code === 'ArrowRight' || code === 'KeyD') {
       if (this.tab === null) this.accept();
     } else if (code === 'Escape' || code === 'Backspace') this.back();
@@ -179,7 +185,8 @@ export class ShopUi {
 
   private back(): void {
     if (this.tab === null || !this.spec || this.spec.tabs.length === 1) {
-      this.close();
+      if (this.spec?.back) this.spec.back();
+      else this.close();
       return;
     }
     const from = this.tab;
@@ -230,7 +237,17 @@ export class ShopUi {
     const said = offer.blocked ?? offer.run();
     if (!this.spec) return;
     this.render();
-    this.say(said, bad);
+    this.say(said || null, bad);
+  }
+
+  /** La otra opción del artículo elegido. */
+  private second(): void {
+    const also = this.tab === null ? undefined : this.offers[this.pick]?.also;
+    if (!also) return;
+    const said = also.run();
+    if (!this.spec) return;
+    this.render();
+    this.say(said || null);
   }
 
   /** Lo que contestan; sin nada, se lee la descripción. */
@@ -282,6 +299,8 @@ export class ShopUi {
     const offer = this.offers[this.pick];
     this.tell();
     this.buy.hidden = !offer;
+    this.more.hidden = !offer?.also;
+    if (offer?.also) this.more.replaceChildren(h('span', {}, offer.also.verb), keycap('R'));
     this.side.hidden = !offer || (this.live && !offer.stats?.length);
     if (!offer) return;
     this.buy.disabled = offer.blocked !== undefined;
@@ -294,7 +313,7 @@ export class ShopUi {
         now === before ? null : h(now > before ? 'i.more' : 'i.less', { style: `left:${Math.min(now, before)}%;width:${Math.abs(now - before)}%` })), h('b', {}, text));
     });
     this.side.replaceChildren(
-      ...(this.live ? [] : [h('img', { src: offer.image, alt: '' })]), h('h2', {}, offer.name), ...stats,
+      ...(this.live ? [] : offer.image ? [h('img', { src: offer.image, alt: '' })] : []), h('h2', {}, offer.name), ...stats,
       ...(this.live ? [] : [h('div.shop-cost', {}, h('span', {}, offer.owned ?? ''), h('b', {}, priceOf(offer)))]),
     );
   }

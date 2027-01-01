@@ -297,4 +297,33 @@ describe('lo que cae dentro de un edificio', () => {
     }
     expect(steps).toBeGreaterThan(10);
   });
+
+  it('la barandilla para a quien cae por la escalera, pero no a lo que pasa por encima', () => {
+    const b = new Building(new Materials(), HOUSE_2);
+    const { foot, head } = b.flights()[0]!;
+    const [dx, dz] = [head.x - foot.x, head.z - foot.z];
+    const len = Math.hypot(dx, dz);
+    const mid = { x: (foot.x + head.x) / 2, z: (foot.z + head.z) / 2 };
+    const y = b.stairHeightAt(mid.x, mid.z, b.baseY + FLOOR_M / 2)!;
+    const hit = (up: number): number[] => Array.from({ length: 41 }, (_, i) => (i - 20) * 0.05).filter((d) => b.railBlocks(mid.x - (dz / len) * d, mid.z + (dx / len) * d, y + up, 0.1));
+    // A un solo lado, y el centro queda libre.
+    for (const up of [0.1, 0.5, 0.85]) {
+      expect(hit(up).length).toBeGreaterThan(2);
+      expect(new Set(hit(up).map(Math.sign)).size).toBe(1);
+      expect(Math.min(...hit(up).map(Math.abs))).toBeGreaterThan(0.2);
+    }
+    expect(hit(1.2)).toEqual([]);
+  });
+
+  it('ni el techo ni el aire de encima del edificio sujetan a nadie', () => {
+    const b = new Building(new Materials(), HOUSE_2);
+    const roof = b.baseY + HOUSE_2.floors * FLOOR_M + 0.04;
+    for (let x = b.door.x - 16; x < b.door.x + 16; x += 0.5) for (let z = b.door.z - 16; z < b.door.z + 16; z += 0.5) {
+      if (!b.contains(x, z)) continue;
+      // La cabeza de quien salta bajo el forjado no se sube a él.
+      const under = b.baseY + FLOOR_M - 0.35;
+      expect(b.restAt(x, z, under)).toBeLessThan(under + 0.46);
+      for (const up of [3, 10, 60]) expect(b.restAt(x, z, roof + up)).toBeLessThanOrEqual(roof + 1e-6);
+    }
+  });
 });

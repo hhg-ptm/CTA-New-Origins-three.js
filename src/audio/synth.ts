@@ -11,7 +11,7 @@ export type Wave = Float32Array<ArrayBuffer>;
 const silence = (seconds: number): Wave => new Float32Array(Math.ceil(seconds * RATE));
 
 /** Filtro de estado variable: graves, banda y agudos a la vez. */
-class Filter {
+export class Filter {
   private low = 0;
   private band = 0;
   high = 0;

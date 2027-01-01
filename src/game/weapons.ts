@@ -2,7 +2,7 @@ import type { BodyPart } from '../core/ragdoll';
 import { from } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { Market, Wallet } from './economy';
-import type { Inventory, ItemDef } from './inventory';
+import type { Inventory, InventorySlot, ItemDef } from './inventory';
 import type { NpcAgent } from './npc';
 
 export type WeaponType = 'melee' | 'firearm';
@@ -324,12 +324,25 @@ export class Arsenal {
     return true;
   }
 
-  /** Descarga el arma al bolsillo, p. ej. antes de venderla. */
-  unload(inv: Inventory, weapon: WeaponDef): void {
+  /** Descarga el arma al bolsillo, p. ej. antes de venderla; devuelve las balas que no han cabido y se quedan dentro. */
+  unload(inv: Inventory, weapon: WeaponDef): number {
     const ammo = ammoById(weapon.ammoId);
     const count = this.loaded(weapon.id);
-    if (ammo && count > 0) inv.add(ammo, count);
-    this.rounds.delete(weapon.id);
+    const fits = ammo ? Math.min(count, inv.room(ammo)) : 0;
+    if (ammo && fits > 0) inv.add(ammo, fits);
+    this.rounds.set(weapon.id, count - fits);
+    return count - fits;
+  }
+
+  /** Apunta en el arma las balas que tiene dentro, para dejarla en otro sitio sin perderlas. */
+  pack(inv: Inventory, weaponId: string): void {
+    if (inv.slot(weaponId)) inv.mark(weaponId, { rounds: this.loaded(weaponId) });
+  }
+
+  /** Al volver a cogerla, siguen dentro. */
+  unpack(inv: Inventory, weaponId: string): void {
+    const rounds = inv.slot(weaponId)?.meta?.rounds;
+    if (typeof rounds === 'number') this.rounds.set(weaponId, rounds);
   }
 
   /** Quita el arma equipada si ya no está en el inventario. */
@@ -341,7 +354,7 @@ export class Arsenal {
 
 // ------------------------------------------------------------- transacciones
 
-export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money';
+export type ShopPurchaseFailure = 'not-for-sale' | 'owned' | 'money' | 'full';
 
 export interface ShopPurchase {
   ok: boolean;
@@ -364,6 +377,7 @@ export function buyShopWeapon(
   const price = market.buyPrice(weapon);
   if (inv.slot(weapon.id)) return { ok: false, reason: 'owned', price };
   if (!wallet.canAfford(price)) return { ok: false, reason: 'money', price };
+  if (!inv.canAdd(weapon)) return { ok: false, reason: 'full', price };
   wallet.spend(price);
   const record = registry.register(weapon, atSec);
   inv.add(weapon, 1, { serial: record.serial, legal: true });
@@ -415,14 +429,16 @@ export function addIllegalWeapon(inv: Inventory, weapon: WeaponDef): boolean {
   return inv.add(weapon, 1, { serial: '', legal: false });
 }
 
+/** ¿Tiene esa arma la licencia en regla? */
+export const licensed = ({ meta }: InventorySlot, registry: WeaponRegistry): boolean =>
+  meta?.legal === true && registry.isLegal(typeof meta.serial === 'string' ? meta.serial : '');
+
 /** Quita todas las armas sin licencia activa; devuelve sus nombres. */
 export function confiscateIllegalWeapons(inv: Inventory, registry: WeaponRegistry): WeaponDef[] {
   const taken: WeaponDef[] = [];
   for (const entry of inv.items()) {
     if (entry.item.category !== 'weapon') continue;
-    const serial = typeof entry.meta?.serial === 'string' ? entry.meta.serial : '';
-    const legal = entry.meta?.legal === true && registry.isLegal(serial);
-    if (legal) continue;
+    if (licensed(entry, registry)) continue;
     if (inv.remove(entry.item.id, entry.qty)) {
       taken.push(WEAPONS_BY_ID.get(entry.item.id) ?? (entry.item as WeaponDef));
     }
