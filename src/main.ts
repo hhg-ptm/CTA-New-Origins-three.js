@@ -1317,7 +1317,9 @@ let slungAt = -1;
 function updateSlings(): void {
   if (slungAt !== inventory.revision) {
     slungAt = inventory.revision;
-    if (slots.sync(inventory)) player.wear(slots.at);
+    // Al cargar una partida los huecos ya vienen puestos: no basta con mirar si cambian.
+    slots.sync(inventory);
+    player.wear(slots.at);
   }
   const car = vehicle.occupied && vehicle.model.bike === undefined && !buses.running.some((b) => b === vehicle) ? vehicle : null;
   seatGuns.show(car, slots.at.long);
