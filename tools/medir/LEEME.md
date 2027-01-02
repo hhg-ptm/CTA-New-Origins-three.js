@@ -76,6 +76,7 @@ Fotogramas, procesador y parones en cada recorrido:
 
 ```bash
 node tools/medir/rendimiento.mjs tools/cache/medir/web-ahora dedicada isletas,coche --perfil
+node tools/medir/tiroteo.mjs tools/cache/medir/web-ahora dedicada third --perfil   # 24 s de tiroteo con alerta máxima; también iso, first, --noche y --calma
 node tools/medir/ritmo.mjs tools/cache/medir/web-ahora integrada canovas-3p si   # qué hace el ajuste automático de resolución
 node tools/medir/tirones.mjs tools/cache/medir/web-ahora dedicada --meter   # la carga y los viajes no deben bajar la resolución
 ```
