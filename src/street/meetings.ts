@@ -68,6 +68,9 @@ const tripOf = (legs: Vec2[]): Trip => ({ legs, next: 0, body: { x: 0, z: 0, car
 /** A más distancia no hay nadie; más cerca que `NEAR_M` se llega andando. */
 const SPAWN_M = 56;
 const NEAR_M = 26;
+/** A quien no puede pisar su sitio le vale con quedarse a esta distancia, pasado este rato. */
+const BESIDE_M = 6;
+const BESIDE_S = 9;
 const REACH_M = 2.8;
 const THINK_S = 0.5;
 /** Lo que dura dar la mercancía y coger el dinero, y en qué momento cambia de manos. */
@@ -91,6 +94,8 @@ const DOES: Readonly<Record<Post['kind'], readonly (Gesture | undefined)[]>> = {
 export class Meetings implements Guests {
   private posts = new Map<number, Post>();
   private readonly trips = new Map<number, Trip>();
+  /** Segundos que lleva cada uno a unos pasos de su puesto sin llegar a pisarlo. */
+  private readonly beside = new Map<number, number>();
   private readonly settled = new Set<number>();
   private readonly harmed = new Set<number>();
   private readonly greeted = new Set<number>();
@@ -318,6 +323,7 @@ export class Meetings implements Guests {
   private leave(post: Post): void {
     const m = this.game.crowd.guest(post.who);
     this.restart(post.who);
+    this.beside.delete(post.who);
     this.greeted.delete(post.who);
     if (!m) return;
     const { hall } = post;
@@ -402,7 +408,14 @@ export class Meetings implements Guests {
   private arrive(m: Mind, post: Post, dt: number): boolean {
     const { hall, stand } = post;
     const { crowd } = this.game;
-    if (!hall || !stand) return crowd.lead(m, post.at, m.traits.pace, dt, 0.6);
+    if (!hall || !stand) {
+      if (crowd.lead(m, post.at, m.traits.pace, dt, 0.6)) return true;
+      // Con una ambulancia o alguien justo encima no hay forma de pisarlo: espera al lado.
+      if (gap(m.self, post.at) > BESIDE_M) return false;
+      const tried = (this.beside.get(post.who) ?? 0) + dt;
+      this.beside.set(post.who, tried);
+      return tried > BESIDE_S;
+    }
     let trip = this.trips.get(post.who);
     if (!trip) {
       const inside = inHall(hall, m.self.x, m.self.z);
