@@ -3,7 +3,7 @@ import { safeStore, type Store } from '../core/storage';
 import type { Reading, SaveGame } from '../save/format';
 import { LocalSlot } from '../save/slot';
 import { Cloud, GAP_S, HOURLY } from '../save/uplink';
-import { openVault, type CloudSave, type Shelves, type Spare } from './vault';
+import { localVault, openVault, type CloudSave, type Shelves, type Spare } from './vault';
 
 const fail = (code: string): Error => Object.assign(new Error(code), { code });
 const settle = async (): Promise<void> => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); };
@@ -106,6 +106,17 @@ describe('subir la partida', () => {
     expect(told).not.toContain('lost');
   });
 
+  it('si la nube no la admite, avisa y sigue: no es que se haya abierto en otro sitio', async () => {
+    const { state, shelves, cloud, told, run } = setup();
+    shelves.write = async () => { throw fail('permission-denied'); };
+    cloud.offer('1', 'urgent');
+    await run(1);
+    expect(told).toEqual(['warn']);
+    shelves.write = async (text, rev, session) => { state.game = { text, rev, session }; };
+    await run(70);
+    expect(told).toEqual(['warn', 'saved']);
+  });
+
   it('si se ha abierto en otro ordenador, para y no lo pisa', async () => {
     const { state, shelves, cloud, told, run } = setup();
     cloud.offer('1', 'urgent');
@@ -159,6 +170,23 @@ describe('juntar la nube con este navegador', () => {
     // Pero si lo último es de otro ordenador, sí.
     state.game = { text: money(9), rev: 2, session: 'ajena' };
     expect((await flow(store, shelves, 'otra')).vault.clash()).not.toBeNull();
+  });
+
+  it('jugado sin nube, se sube cuando la nube vuelve', async () => {
+    const { state, shelves } = sky();
+    const store = disk();
+    const slot = new LocalSlot(store, 'ana');
+    const alone = localVault(slot, () => 'sola');
+    expect(alone.read()).toBeNull();
+    alone.play(null);
+    slot.put(money(70));
+    expect(await alone.leave()).toBe(false);
+    expect(euros(localVault(new LocalSlot(store, 'ana')).read())).toBe(70);
+    const { vault } = await flow(store, shelves);
+    expect(vault.clash()).toBeNull();
+    expect(euros(vault.read())).toBe(70);
+    expect(await vault.leave()).toBe(true);
+    expect(state.game).toMatchObject({ rev: 1, text: money(70) });
   });
 
   it('lo que no llegó a subir sigue aquí, y se sube', async () => {

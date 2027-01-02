@@ -26,6 +26,26 @@ const good = (text: string | null): SaveGame | null => {
   return reading?.ok ? reading.save : null;
 };
 
+/** Solo lo de este navegador, cuando la nube no contesta o no admite partidas. La próxima vez que se pueda, se junta y se sube. */
+export function localVault(slot: LocalSlot, newId: () => string = () => crypto.randomUUID()): Vault {
+  return {
+    clash: () => null,
+    pick() {},
+    read: () => slot.read(),
+    previous: () => slot.previous(),
+    backUp: () => slot.backUp(),
+    setAside: () => slot.setAside(),
+    startOver: () => slot.startOver(),
+    play(save): Who {
+      slot.claim(newId());
+      return { as: 'account', save, shelf: slot, uplink: null };
+    },
+    leave: () => Promise.resolve(!slot.cloud.dirty),
+    forget: () => slot.clear(),
+    erase: () => Promise.reject(Object.assign(new Error('sin nube'), { code: 'unavailable' })),
+  };
+}
+
 /** Junta lo de la nube con lo de este navegador, que puede tener algo que no llegó a subir. */
 export async function openVault(slot: LocalSlot, shelves: Shelves, newId: () => string = () => crypto.randomUUID()): Promise<Vault> {
   const there = await shelves.read();

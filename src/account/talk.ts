@@ -37,6 +37,8 @@ export interface Doorway {
   load(): Promise<Accounts>;
   /** Lo que hay que hacer para tener las partidas de alguien a mano. */
   open(player: Player): Promise<Vault>;
+  /** Sus partidas de este navegador, sin la nube. */
+  openHere(player: Player): Vault;
   /** Quién tenía la sesión abierta en este navegador. */
   known: { get(): string | null; set(id: string | null): void };
   /** Viene de salir del modo creativo: se sigue sin preguntar. */
@@ -57,6 +59,7 @@ export function excuse(error: unknown): string {
   if (/user-mismatch/.test(code)) return 'Has elegido otra cuenta de Google. Elige la misma con la que has entrado.';
   if (/quota|resource-exhausted|too-many/.test(code)) return 'Las cuentas han llegado al límite de uso de hoy. Prueba más tarde; mientras, puedes jugar sin cuenta.';
   if (/operation-not-supported/.test(code)) return 'Este navegador no deja iniciar sesión. Prueba con otro, o juega sin cuenta.';
+  if (/permission-denied|not-found|failed-precondition/.test(code)) return `La nube del juego no admite partidas ahora mismo (${code}). Es un fallo nuestro, no de tu cuenta.`;
   return 'No hemos podido conectar con tu cuenta. Comprueba la conexión y vuelve a intentarlo; mientras, puedes jugar sin cuenta.';
 }
 
@@ -118,7 +121,11 @@ async function visit(home: Asker, door: Doorway, player: Player): Promise<Who | 
         if (found === 'left') return guest;
         vault = found;
       } catch (error) {
-        const go = await home.ask({ wrong: excuse(error), options: [{ id: 'again', label: 'Reintentar', kind: 'main' }, ...more.slice(0, 2)] });
+        const go = await home.ask({ wrong: excuse(error), options: [{ id: 'again', label: 'Reintentar', kind: 'main' }, { id: 'local', label: 'Jugar y guardar solo en este navegador' }, ...more.slice(0, 2)] });
+        if (go === 'local') {
+          vault = door.openHere(player);
+          continue;
+        }
         if (go === 'guest') return guest;
         if (go === 'out') {
           await (await door.load()).signOut();

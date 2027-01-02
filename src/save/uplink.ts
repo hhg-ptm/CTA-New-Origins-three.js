@@ -92,6 +92,8 @@ export class Cloud implements Uplink {
         // Puede que llegara y se perdiera la respuesta, o que alguien haya guardado después.
         const there = /permission-denied|not-found|already-exists|failed-precondition/.test(codeOf(error)) ? await host.remote.peek() : undefined;
         if (there === undefined) throw error;
+        // Nadie ha guardado después: es la nube la que no admite la partida, y aquí se sigue guardando.
+        if (there ? there.rev === host.rev && there.session !== host.session : host.rev === 0) throw error;
         if (there?.session !== host.session) {
           this.over = true;
           this.tell.lost();
@@ -113,7 +115,8 @@ export class Cloud implements Uplink {
       this.gap = Math.min(this.gap, gap);
       const full = /resource-exhausted/.test(codeOf(error));
       this.hold = full ? QUOTA_RETRY_S : RETRY_S;
-      if (!this.troubled) this.tell.warn(full ? 'La nube ha llegado a su límite de hoy. Tu partida se guarda en este navegador y se subirá cuando se pueda.' : 'No se puede subir la partida. Se guarda en este navegador y se subirá al volver la conexión.');
+      const refused = /permission-denied|unauthenticated|not-found/.test(codeOf(error));
+      if (!this.troubled) this.tell.warn(refused ? `La nube del juego no admite tu partida (${codeOf(error)}). Se guarda solo en este navegador.` : full ? 'La nube ha llegado a su límite de hoy. Tu partida se guarda en este navegador y se subirá cuando se pueda.' : 'No se puede subir la partida. Se guarda en este navegador y se subirá al volver la conexión.');
       this.troubled = true;
       return false;
     }
