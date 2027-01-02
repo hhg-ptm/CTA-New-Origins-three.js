@@ -51,7 +51,7 @@ export interface PremisesType {
 
 export const PREMISES: Readonly<Record<PremisesKind, PremisesType>> = {
   trastero: { name: 'Trastero', text: 'Cuatro paredes, dos estanterías y una persiana. Para dejar de guardarlo todo en el maletero.', price: 4500, upkeep: 20, room: 40, feedRoom: 0, feed: null, recipe: null, after: null },
-  cultivo: { name: 'Cultivo', text: 'Seis bancadas bajo lámparas. Da hierba mientras no falte material.', price: 12000, upkeep: 60, room: 80, feedRoom: 48, feed: { name: 'Sustrato y abono', price: 4 }, recipe: { out: 'hierba', batch: 6, seconds: 360 }, after: 'trastero' },
+  cultivo: { name: 'Cultivo', text: 'Seis bancadas bajo lámparas. Da hierba mientras no falte material.', price: 9_000, upkeep: 60, room: 80, feedRoom: 48, feed: { name: 'Sustrato y abono', price: 4 }, recipe: { out: 'hierba', batch: 6, seconds: 360 }, after: 'trastero' },
   procesado: { name: 'Taller de procesado', text: 'Mesas, prensa y envasadora. Convierte la hierba que traigas en hierba selecta.', price: 30000, upkeep: 120, room: 150, feedRoom: 60, feed: { name: 'Material de envasado', price: 4 }, recipe: { out: 'selecta', batch: 5, seconds: 240, from: 'hierba' }, after: 'cultivo' },
   laboratorio: { name: 'Laboratorio de Ámbar', text: 'Depósitos, vitrinas y mucha ventilación. Es lo que más da y lo que más llama la atención.', price: 70000, upkeep: 300, room: 120, feedRoom: 64, feed: { name: 'Reactivo ámbar', price: 11 }, recipe: { out: 'ambar', batch: 8, seconds: 360 }, after: 'procesado' },
   centro: { name: 'Centro de distribución', text: 'No produce nada: aquí se junta lo de todos los demás. Seiscientas unidades y sitio para maniobrar.', price: 140000, upkeep: 500, room: 600, feedRoom: 0, feed: null, recipe: null, after: 'laboratorio' },

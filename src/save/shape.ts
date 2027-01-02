@@ -14,6 +14,8 @@ export const within = (least: number, most: number): Check<number> => (v, at) =>
 };
 export const one = <T extends string>(...all: readonly T[]): Check<T> => (v, at) => (all.includes(v as T) ? (v as T) : wrong(at, all.join(', ')));
 export const maybe = <T>(check: Check<T>): Check<T | null> => (v, at) => (v === null || v === undefined ? null : check(v, at));
+/** Puede faltar del todo. */
+export const spare = <T>(check: Check<T>): Check<T | undefined> => (v, at) => (v === undefined ? undefined : check(v, at));
 export const list = <T>(check: Check<T>): Check<T[]> => (v, at) => (Array.isArray(v) ? v.map((x, i) => check(x, `${at}[${i}]`)) : wrong(at, 'una lista'));
 export const record = <T>(check: Check<T>): Check<Record<string, T>> => (v, at) => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return wrong(at, 'un objeto');

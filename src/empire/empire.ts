@@ -1,7 +1,8 @@
 import type { Wallet } from '../game/economy';
 import { Business, type SavedBusiness, type Work } from './business';
 import { PREMISES, priceOf, type PremisesKind, type Site } from './catalog';
-import { ShiftClock, TICK_S } from './clock';
+import { SHIFT_S, ShiftClock, TICK_S } from './clock';
+import { Trade, type SavedTrade } from './trade';
 
 /** Hechos que cuentan los negocios. Quien quiera enterarse escucha: aquí no se llama a nadie. */
 export type EmpireNews =
@@ -12,6 +13,8 @@ export type EmpireNews =
 export interface SavedEmpire {
   seconds: number;
   businesses: SavedBusiness[];
+  /** Falta en las partidas de antes de que hubiera clientes. */
+  trade?: SavedTrade | undefined;
 }
 
 /** Por qué no se puede comprar un local. */
@@ -21,9 +24,18 @@ export type Refusal = { why: 'owned' } | { why: 'after'; kind: PremisesKind } | 
 export class Empire {
   readonly businesses: Business[] = [];
   onNews: ((news: EmpireNews) => void) | null = null;
+  /** Clientes, pedidos y personal. */
+  readonly trade: Trade;
   private readonly clock = new ShiftClock();
 
-  constructor(readonly sites: readonly Site[]) {}
+  constructor(readonly sites: readonly Site[], rnd?: () => number) {
+    this.trade = new Trade(this.businesses, rnd);
+  }
+
+  /** Jornadas enteras desde que empezó todo. */
+  get shift(): number {
+    return Math.floor(this.clock.seconds / SHIFT_S);
+  }
 
   of(site: string): Business | undefined {
     return this.businesses.find((b) => b.site.id === site);
@@ -59,23 +71,25 @@ export class Empire {
 
   /** Va en cada fotograma: solo echa cuentas cada `TICK_S` segundos. */
   update(dt: number): void {
-    if (this.businesses.length === 0) return;
+    if (this.businesses.length === 0 && !this.trade.active) return;
     for (let steps = this.clock.advance(dt); steps > 0; steps -= 1) this.tick();
   }
 
   private tick(): void {
+    const { shift } = this;
     this.clock.seconds += TICK_S;
     for (const business of this.businesses) {
       const before = business.work;
-      const { arrived } = business.tick(TICK_S);
+      const { arrived } = business.tick(TICK_S, this.trade.pace(business.site.id));
       if (arrived > 0) this.onNews?.({ what: 'arrived', business, qty: arrived });
       const { work } = business;
       if (work !== before && work !== 'working' && work !== 'paused' && work !== 'idle') this.onNews?.({ what: 'stopped', business, why: work });
     }
+    if (this.trade.active) this.trade.tick(this.shift !== shift);
   }
 
-  save(): SavedEmpire {
-    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()) };
+  save(): SavedEmpire & { trade: SavedTrade } {
+    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save() };
   }
 
   /** Un local que ya no está en el mapa, o repetido, se descarta; lo demás sigue. */
@@ -89,5 +103,6 @@ export class Empire {
       business.load(one);
       this.businesses.push(business);
     }
+    this.trade.load(saved.trade ?? { supplier: null, clients: [], orders: [], staff: [], next: 1, sales: 0, income: 0 });
   }
 }

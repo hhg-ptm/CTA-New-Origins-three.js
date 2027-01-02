@@ -39,6 +39,8 @@ export class Business {
   debt = 0;
   shift = 0;
   paused = false;
+  /** Apartado para quien viene a recoger: ocupa sitio, pero no se puede tocar. */
+  reserved = 0;
   /** Unidades fabricadas y euros gastados desde que es suyo. */
   made = 0;
   spent = 0;
@@ -52,7 +54,7 @@ export class Business {
   }
 
   get stored(): number {
-    return GOODS.reduce((sum, g) => sum + this.stock[g.id], 0);
+    return GOODS.reduce((sum, g) => sum + this.stock[g.id], this.reserved);
   }
 
   /** Unidades de mercancía que aún caben. */
@@ -95,6 +97,23 @@ export class Business {
     return moved;
   }
 
+  reserve(id: GoodId, qty: number): number {
+    const held = this.take(id, qty);
+    this.reserved += held;
+    return held;
+  }
+
+  /** Lo apartado que al final no se lleva nadie vuelve a su estante. */
+  release(id: GoodId, qty: number): void {
+    this.reserved -= qty;
+    this.stock[id] += qty;
+  }
+
+  /** Lo apartado sale por la puerta. */
+  hand(qty: number): void {
+    this.reserved = Math.max(0, this.reserved - qty);
+  }
+
   /** Encarga material ya pagado. */
   order(qty: number): number {
     const coming = Math.max(0, Math.min(Math.floor(qty), this.feedSpace));
@@ -124,8 +143,8 @@ export class Business {
     this.spent += paid;
   }
 
-  /** Pasan unos segundos jugados. */
-  tick(seconds: number): { arrived: number; made: number } {
+  /** Pasan unos segundos jugados. `pace`: cuánto corre el trabajo con la gente que haya. */
+  tick(seconds: number, pace = 1): { arrived: number; made: number } {
     let arrived = 0;
     if (this.ordered > 0 && (this.due -= seconds) <= 0) {
       arrived = this.ordered;
@@ -139,7 +158,7 @@ export class Business {
       this.debt = Math.min(this.debt + this.type.upkeep, this.type.upkeep * DEBT_MOST);
       this.settle();
     }
-    return { arrived, made: this.produce(seconds) };
+    return { arrived, made: this.produce(seconds * pace) };
   }
 
   private produce(seconds: number): number {
@@ -168,6 +187,8 @@ export class Business {
   load(saved: SavedBusiness): void {
     const { type } = this;
     const whole = (n: number, most: number): number => Math.max(0, Math.min(most, Math.floor(n)));
+    this.reserved = 0;
+    for (const { id } of GOODS) this.stock[id] = 0;
     for (const { id } of GOODS) this.stock[id] = whole(saved.stock[id] ?? 0, this.space + this.stock[id]);
     this.feed = whole(saved.feed, type.feedRoom);
     this.ordered = whole(saved.ordered, type.feedRoom - this.feed);
