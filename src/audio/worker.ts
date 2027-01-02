@@ -1,5 +1,5 @@
 import { echo, engineLoop, noiseLoop, RECIPES, render, type SoundName, type Wave } from './synth';
-import { SIRENS, sirenLoop, type Call, type Service } from './sirenWave';
+import { ON_DUTY, sirenLoop, type Call } from './sirenWave';
 
 /** Calcula todo el banco de sonidos fuera del hilo del juego. */
 export interface Rendered {
@@ -23,6 +23,6 @@ self.onmessage = () => {
   for (let v = 0; v < VARIANTS; v += 1) {
     for (const name of Object.keys(RECIPES) as SoundName[]) send(`${name}${v}`, render(name, v));
   }
-  for (const service of Object.keys(SIRENS) as Service[]) for (const call of ['far', 'near'] as Call[]) send(`siren-${service}-${call}`, sirenLoop(service, call));
+  for (const service of ON_DUTY) for (const call of ['far', 'near'] as Call[]) send(`siren-${service}-${call}`, sirenLoop(service, call));
   send('done');
 };
