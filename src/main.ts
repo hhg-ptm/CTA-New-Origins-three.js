@@ -123,6 +123,7 @@ import { basinOf, toWater, type Basin } from './world/estates/basin';
 import { Telly } from './render/telly';
 import { Washing } from './render/washing';
 import { SCREEN, SHOWER } from './world/estates/decor';
+import { Visits } from './street/visits';
 import { studyScreen, type Wealth } from './ui/studyScreen';
 import { placeName } from './empire/catalog';
 import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP } from './game/story';
@@ -2425,11 +2426,13 @@ const talkCard = new TalkCard({ answer: answerCard, close: closeCard });
 function answerCard(n: number): void {
   if (story.card) story.answer(n);
   else if (tasks.card) tasks.answer(n);
+  else if (visits.card) visits.answer(n);
   else crowd.corners.answer(n);
 }
 function closeCard(): void {
   if (story.card) story.hangUp();
   else if (tasks.card) tasks.close();
+  else if (visits.card) visits.close();
   else crowd.corners.close();
 }
 ui.append(photo, talkCard.root);
@@ -2462,7 +2465,7 @@ crowd.corners.desk = {
 function updateCorners(dt: number): void {
   const { corners } = crowd;
   updateStory(dt);
-  talkCard.update(story.card ?? tasks.card ?? corners.card);
+  talkCard.update(story.card ?? tasks.card ?? visits.card ?? corners.card);
   const speaker = corners.speaker ?? meetings.facing;
   player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
   const { goal, task } = corners;
@@ -4243,7 +4246,7 @@ function interact(): void {
   const px = player.position.x;
   const pz = player.position.z;
   if (homes.here) {
-    homes.use({ x: px, z: pz });
+    if (!visits.interact(presence)) homes.use({ x: px, z: pz });
     return;
   }
   const van = vanAtHand(px, pz);
@@ -5980,6 +5983,22 @@ const meetings = new Meetings({
   },
 });
 
+/** Visitas en casa: aquí solo se enchufan. */
+const visits = new Visits({
+  desk: homes, crowd, trade: premises.empire.trade, wallet, inventory, engaged: (who) => meetings.expected(who),
+  occupied: () => dialogOpen() || homeLife.busy || crime.wantedLevel > 0 || downFor >= 0,
+  note(text) {
+    notify(text, 4200);
+    refreshHudNow();
+  },
+  sound(what) {
+    if (what === 'door') sound.play('doorOpen', null, { gain: 0.4 });
+    else if (what === 'cash') sound.play('ping', null, { gain: 0.35 });
+    else for (const delay of [0, 0.4]) sound.play('ding', null, { gain: 0.5, delay });
+  },
+});
+meetings.house = visits;
+
 /** Encargos y registros: aquí solo se enchufan. */
 const tasks = new Tasks({
   empire: premises.empire, scene, mats, ground: (x, z) => world.groundAt(x, z), place: (name, aside) => meetings.spot(name, aside), person: (who) => meetings.person(who), say: (who, text) => meetings.speak(who, text),
@@ -6323,8 +6342,8 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
   } else if (action !== 'phone' && phone.key(event.code)) event.preventDefault();
-  else if ((story.card ?? tasks.card ?? crowd.corners.card) && event.code === 'Escape') closeCard();
-  else if ((story.card ?? tasks.card ?? crowd.corners.card) && /^(Digit|Numpad)[1-9]$/.test(event.code)) answerCard(Number(event.code.slice(-1)) - 1);
+  else if ((story.card ?? tasks.card ?? visits.card ?? crowd.corners.card) && event.code === 'Escape') closeCard();
+  else if ((story.card ?? tasks.card ?? visits.card ?? crowd.corners.card) && /^(Digit|Numpad)[1-9]$/.test(event.code)) answerCard(Number(event.code.slice(-1)) - 1);
   else if (event.code === 'Escape' && picking) stopPicking();
   else if (event.code === 'Escape') {
     releaseInput();
@@ -7037,6 +7056,7 @@ function step(dt: number, now: number): void {
   keyring.update(dt);
   lifts.update(dt, player.position, homeLife.riding, force.officers, force.besieging(suspect)?.id);
   meetings.update(dt, presence);
+  visits.update(dt, presence);
   tasks.update(dt, presence);
   raids.update(dt, presence, crime.wantedLevel < 1);
   crews.update(dt, presence);
@@ -7191,7 +7211,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (picking) return [key('use', 'Fijar el perno', true)];
   if (searching) return [];
   if (homes.here) {
-    const use = homes.promptIn({ x: px, z: pz });
+    const use = visits.prompt(presence) ?? homes.promptIn({ x: px, z: pz });
     return [...(use ? [key('use', use)] : []), ...(homes.mine ? [key('grab', 'Decorar')] : [])];
   }
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
@@ -7365,6 +7385,7 @@ interface CtaApi {
   keyring: Keys;
   lifts: Lifts;
   meetings: Meetings;
+  visits: Visits;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
   sky(kind: Sky | null): void;
@@ -7583,6 +7604,7 @@ const api: CtaApi = {
   keyring,
   lifts,
   meetings,
+  visits,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {

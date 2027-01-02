@@ -68,6 +68,7 @@ const war = object({
 /** Viviendas: cada mueble va en una línea, que hay muchos. */
 const flats = object({
   main: maybe(str), inside: maybe(str), homes: list(object({ id: str, mood: str, looks: record(str), items: list(str) })), store: record(within(0, 1e6)), outfits: list(object({ name: str, outfit: str })),
+  lull: spare(within(0, 1e6)),
 });
 
 /** Ventas y gastos de las últimas jornadas. */

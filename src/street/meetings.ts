@@ -101,6 +101,8 @@ export class Meetings implements Guests {
   private me: Presence | null = null;
   /** Entrega en marcha. */
   private giving: { post: Post; left: number; done: boolean } | null = null;
+  /** Quien está de visita en casa del jugador: lo lleva `Visits`. */
+  house: Guests | null = null;
   /** Quien entra o sale de un local ahora mismo: le abren la puerta. */
   readonly walkers: (Vec2 & { car: false; leaving: false })[] = [];
 
@@ -255,7 +257,7 @@ export class Meetings implements Guests {
 
   expected(who: number): boolean {
     const { trade } = this.game;
-    return trade.supplier === who || trade.employee(who) !== undefined || trade.orders.some((o) => o.who === who && o.state === 'set') || (this.game.contacts?.().some((c) => c.who === who) ?? false);
+    return this.house?.expected(who) || trade.supplier === who || trade.employee(who) !== undefined || trade.orders.some((o) => o.who === who && o.state === 'set') || (this.game.contacts?.().some((c) => c.who === who) ?? false);
   }
 
   update(dt: number, p: Presence): void {
@@ -337,6 +339,10 @@ export class Meetings implements Guests {
     const a = m.self;
     const who = a.who!;
     a.gesture = undefined;
+    if (this.house?.expected(who)) {
+      this.house.perform(m, p, dt);
+      return;
+    }
     const exit = this.exits.get(who);
     if (exit) {
       if (this.follow(m, exit)) {

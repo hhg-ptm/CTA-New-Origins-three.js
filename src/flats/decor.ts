@@ -17,7 +17,8 @@ export const MOST = 60;
 const DOORWAY_M = 0.7;
 /** Radio de quien anda por casa. */
 const BODY_M = 0.24;
-const CELL_M = 0.15;
+/** Lado de la cuadrícula con la que se mira por dónde se pasa. */
+export const CELL_M = 0.15;
 
 export type Why = 'fuera' | 'muro' | 'puerta' | 'mueble' | 'pared' | 'ventana' | 'paso' | 'muchos';
 export const WHY: Readonly<Record<Why, string>> = {
@@ -178,8 +179,8 @@ export class Shell {
     });
   }
 
-  /** ¿Se llega andando desde la entrada a cada habitación, a las camas y a los armarios? */
-  walkable(items: readonly Placed[]): boolean {
+  /** Cuadrícula de la casa: 1 donde no cabe alguien de pie. */
+  grid(items: readonly Placed[]): { taken: Uint8Array; nx: number; nz: number } {
     const { plan } = this;
     const [nx, nz] = [Math.ceil(plan.w / CELL_M), Math.ceil(plan.d / CELL_M)];
     const taken = new Uint8Array(nx * nz);
@@ -191,6 +192,13 @@ export class Shell {
     };
     for (const s of this.stops) block(s);
     for (const { poly } of this.solids(items)) block(poly);
+    return { taken, nx, nz };
+  }
+
+  /** ¿Se llega andando desde la entrada a cada habitación, a las camas y a los armarios? */
+  walkable(items: readonly Placed[]): boolean {
+    const { plan } = this;
+    const { taken, nx, nz } = this.grid(items);
     const start = this.start();
     const first = this.free(start, taken, nx, nz);
     if (first < 0) return false;

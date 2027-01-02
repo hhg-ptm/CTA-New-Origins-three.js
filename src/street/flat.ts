@@ -296,7 +296,7 @@ export class HomeDesk {
   }
 
   /** A cuánto está de la puerta, o infinito si no la tiene a mano. */
-  private toDoor(at: Vec2): number {
+  toDoor(at: Vec2): number {
     const { interior } = this;
     if (!interior) return Infinity;
     const p = interior.loft.toPlan(at.x, at.z);
@@ -311,8 +311,24 @@ export class HomeDesk {
     if (!interior) return null;
     this.rests ??= restsOf(interior.loft.shell, this.items);
     const near = restNear(this.rests, interior.loft.shell, interior.loft.toPlan(at.x, at.z));
+    if (near && this.taken && Math.hypot(near.rest.at.x - this.taken.x, near.rest.at.z - this.taken.z) < 0.55) return null;
     return near && near.far < this.toDoor(at) ? near.rest : null;
   }
+
+  /** Asientos de esta casa en los que cabe una visita. */
+  get chairs(): readonly Rest[] {
+    if (!this.interior) return [];
+    this.rests ??= restsOf(this.interior.loft.shell, this.items);
+    return this.rests.filter((r) => (r.use === 'sofa' || r.use === 'seat') && r.item.piece !== 'taburete' && r.item.piece !== 'tumbona');
+  }
+
+  /** Muebles que hay puestos. */
+  get furniture(): readonly Placed[] {
+    return this.items;
+  }
+
+  /** Sitio ocupado por una visita. */
+  taken: Vec2 | null = null;
 
   private settleIn(rest: Rest): void {
     if (rest.use === 'bed' && !rest.clear) {

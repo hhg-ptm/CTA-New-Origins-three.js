@@ -222,6 +222,18 @@ export class Trade {
     return { qty, euros };
   }
 
+  /** Un cliente que está de visita se queda con algo de lo que el jugador lleve encima. */
+  sellAtHome(client: Client, inventory: Inventory, wallet: Wallet): { good: GoodId; qty: number; euros: number } | null {
+    const good = client.wants(new Set(GOODS.filter((g) => inventory.count(g.id) > 0).map((g) => g.id)));
+    const qty = Math.min(client.quantity(this.rnd), inventory.count(good));
+    // Con un pedido a medias, se arregla por donde se pidió.
+    if (qty <= 0 || this.orders.some((o) => o.who === client.who) || !inventory.remove(good, qty)) return null;
+    const euros = qty * client.pays(good);
+    wallet.earn(euros);
+    this.settle(client, qty, euros, true);
+    return { good, qty, euros };
+  }
+
   /** Sale de un local lo que tenía apartado, y alguien puede verlo salir. */
   private visited(site: string, qty: number): void {
     const b = this.business(site);

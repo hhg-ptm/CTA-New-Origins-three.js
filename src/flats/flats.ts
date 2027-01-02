@@ -216,6 +216,8 @@ export class Flats<Dress = unknown> {
   housed: () => boolean = () => false;
   /** Vivienda en la que se está. */
   inside: string | null = null;
+  /** Segundos jugados hasta que pueda venir alguien a verlo. */
+  lull = 0;
   readonly outfits: { name: string; outfit: Dress }[] = [];
   /** Sube con cada compra, venta o reforma: avisa de que hay algo que guardar. */
   turns = 0;
@@ -270,6 +272,13 @@ export class Flats<Dress = unknown> {
     return true;
   }
 
+  /** Guarda un regalo; devuelve si cabía. */
+  receive(piece: string, tint: number): boolean {
+    if (!usable(piece, tint) || !this.keep(keyOf({ piece, tint }))) return false;
+    this.turns += 1;
+    return true;
+  }
+
   /** Vende una cosa guardada. Devuelve lo que dan. */
   sellPiece(kind: Pick<Placed, 'piece' | 'tint'>): number {
     const key = keyOf(kind);
@@ -303,11 +312,11 @@ export class Flats<Dress = unknown> {
 
   // -------------------------------------------------------------- guardado
 
-  save(): SavedFlats {
+  save(): SavedFlats & { lull: number } {
     return {
       main: this.main, inside: this.inside,
       homes: [...this.homes].map(([id, d]) => ({ id, mood: d.mood, looks: d.looks, items: d.items.map((o) => [o.piece, o.x, o.z, o.turn, o.tint].join('|')) })).map((h) => ({ ...h, looks: Object.fromEntries(Object.entries(h.looks).map(([k, v]) => [k, `${v.paint}|${v.floor}`])) })),
-      store: Object.fromEntries(this.attic), outfits: this.outfits.map((o) => ({ name: o.name, outfit: JSON.stringify(o.outfit) })),
+      store: Object.fromEntries(this.attic), outfits: this.outfits.map((o) => ({ name: o.name, outfit: JSON.stringify(o.outfit) })), lull: Math.round(this.lull),
     };
   }
 
@@ -318,6 +327,7 @@ export class Flats<Dress = unknown> {
     this.outfits.length = 0;
     this.main = null;
     this.inside = null;
+    this.lull = Math.max(0, saved?.lull ?? 0);
     if (!saved) return;
     for (const [key, n] of Object.entries(saved.store)) {
       const { piece, tint } = fromKey(key);
@@ -364,4 +374,6 @@ export interface SavedFlats {
   homes: { id: string; mood: string; looks: Record<string, string>; items: string[] }[];
   store: Record<string, number>;
   outfits: { name: string; outfit: string }[];
+  /** Falta en las partidas de antes de las visitas. */
+  lull?: number | undefined;
 }
