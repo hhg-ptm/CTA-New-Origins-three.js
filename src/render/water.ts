@@ -22,10 +22,11 @@ const CURRENT = 0.85;
  * Agua con ondas, reflejo del cielo y anillos. La que corre lleva en cada vértice su
  * hondura (`aDepth`), el sentido de la corriente (`aFlow`) y dónde está del cauce (`aBed`).
  */
-function water(kind: 'brook' | 'pond' | 'pool', color: number): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.09, metalness: 0, transparent: kind === 'brook' });
+function water(kind: 'brook' | 'pond' | 'pool', color: number, opacity = 1): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.09, metalness: 0, transparent: kind === 'brook' || opacity < 1, opacity });
   const runs = kind === 'brook';
-  material.customProgramCacheKey = () => `water:${kind}`;
+  const clear = opacity < 1;
+  material.customProgramCacheKey = () => `water:${kind}${clear ? ':clear' : ''}`;
   material.onBeforeCompile = (shader) => {
     mist(shader);
     Object.assign(shader.uniforms, { uWaves, uTide: wind, uRain: wetness.uRain, uRainClock: wetness.uRainClock, uPondSky: wetness.uPondSky });
@@ -102,7 +103,7 @@ diffuseColor.rgb = diffuseColor.rgb * (0.86 + 0.12 * lattice(vPool.xz * 0.5)) + 
   float haze = 0.8 + 0.3 * lattice(back.xz / max(back.y, 0.35) * 0.9 + 40.0);
   totalEmissiveRadiance += uPondSky * haze * (0.05 + 0.85 * skim) * (1.0 - froth);
   diffuseColor.rgb *= 1.0 - skim * 0.8;
-  ${runs ? 'diffuseColor.a = max(diffuseColor.a, smoothstep(0.0, 0.07, deep) * max(skim, froth));' : ''}
+  ${runs ? 'diffuseColor.a = max(diffuseColor.a, smoothstep(0.0, 0.07, deep) * max(skim, froth));' : clear ? 'diffuseColor.a = max(diffuseColor.a, max(skim, froth));' : ''}
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness;');
   };
@@ -131,4 +132,6 @@ diffuseColor.a *= 0.35 + 1.3 * smoothstep(0.25, 0.75, strand);`);
 export const BROOK = water('brook', 0x35452f);
 export const POND = water('pond', 0x33493a);
 export const POOL_BLUE = water('pool', 0x3fa9cb);
+/** La de nadar: deja ver el vaso y el cuerpo. */
+export const POOL_CLEAR = water('pool', 0x3fa9cb, 0.5);
 export const SPRAY = spray(0.55);

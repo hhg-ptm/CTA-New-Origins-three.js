@@ -7,6 +7,7 @@ import { trunkScreen, type TrunkDesk } from '../ui/trunkScreen';
 import type { Spot } from '../world/estates/villa';
 import type { World } from '../world/world';
 import { Repose, type ReposeGame, type RestKind } from './repose';
+import { Swim, type SwimGame } from './swim';
 
 /** Lo que la vida en casa pide al juego. */
 export interface HomeGame {
@@ -23,6 +24,7 @@ export interface HomeGame {
   rearmed(): void;
   /** Sentarse, tumbarse y ducharse. */
   repose: ReposeGame;
+  swim: SwimGame;
   /** Se prueba su ropa ante el armario. */
   wardrobe(): void;
   sound(what: 'latch' | 'rack'): void;
@@ -44,10 +46,73 @@ const used = (kind: Spot['kind']): kind is Used => kind in PROMPTS;
 
 /** Lo que se hace dentro de una casa propia: cada mueble que se usa, con su tecla. */
 export class HomeLife {
-  readonly repose: Repose;
+  private readonly repose: Repose;
+  private readonly swim: Swim;
 
   constructor(private readonly game: HomeGame) {
     this.repose = new Repose(game.repose);
+    this.swim = new Swim(game.swim);
+  }
+
+  /** Está sentado, tumbado, en la ducha o en el agua: manda esto y no el paso normal. */
+  get busy(): boolean {
+    return this.repose.busy || this.swim.busy;
+  }
+
+  /** El cuerpo ya no está donde estaba de pie. */
+  get settled(): boolean {
+    return this.repose.settled || this.swim.busy;
+  }
+
+  get swimming(): boolean {
+    return this.swim.busy;
+  }
+
+  /** La cadera, para que la siga la cámara. */
+  get focus(): { x: number; z: number } {
+    return this.swim.busy ? this.swim.focus : this.repose.focus;
+  }
+
+  /** Metros por segundo a los que nada. */
+  get pace(): number {
+    return this.swim.pace;
+  }
+
+  get dark(): number {
+    return this.repose.dark;
+  }
+
+  update(dt: number): void {
+    if (this.swim.busy) this.swim.update(dt);
+    else this.repose.update(dt);
+  }
+
+  /** A pie: mira si ha caído al agua, y acaba de aclarar la imagen. */
+  idle(dt: number, aloft: boolean): void {
+    if (this.repose.dark > 0) this.repose.update(dt);
+    this.swim.watch(aloft);
+  }
+
+  /** La tecla de usar, ya en ello. */
+  use(): void {
+    if (this.swim.busy) this.swim.use();
+    else this.repose.use();
+  }
+
+  other(): void {
+    this.repose.other();
+  }
+
+  /** Lo corta en seco. */
+  drop(): void {
+    this.repose.drop();
+    this.swim.drop();
+  }
+
+  /** Lo que se puede hacer mientras tanto. */
+  doing(): { use?: string; grab?: string; move?: string } {
+    if (!this.swim.busy) return this.repose.prompts();
+    return this.swim.out ? { use: this.swim.out } : {};
   }
 
   /** El mueble que tiene a mano, si está en una casa suya. */
@@ -68,13 +133,13 @@ export class HomeLife {
 
   prompt(at: Body): string | null {
     const here = this.near(at);
-    return here && PROMPTS[here.spot.kind];
+    return here ? PROMPTS[here.spot.kind] : at.floor === 0 ? this.swim.prompt(at.x, at.z) : null;
   }
 
   /** Atiende la tecla de usar; devuelve si aquí había algo que hacer. */
   interact(at: Body): boolean {
     const here = this.near(at);
-    if (!here) return false;
+    if (!here) return at.floor === 0 && this.swim.enter();
     const { kind } = here.spot;
     if (rests(kind)) {
       const villa = this.game.world.villaAt(at.x, at.z)!;

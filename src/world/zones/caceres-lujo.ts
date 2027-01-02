@@ -89,7 +89,7 @@ export const LUXURY_HALLS: readonly HallDef[] = COMPOUNDS.map(({ estate, garage 
 
 export const LUXURY_GATES: readonly GateDef[] = COMPOUNDS.flatMap(({ estate, gates }) => gates.map(({ at, ...gate }) => gateAt(estate, at, gate)));
 export const LUXURY_WALLS: readonly WallDef[] = COMPOUNDS.flatMap(({ estate, gates }) => ringWall(estate, gates.map((g) => ({ x: g.at, w: g.w }))));
-export const LUXURY_POOLS: readonly PoolDef[] = COMPOUNDS.map(({ estate, pool: [x0, z0, x1, z1] }) => ({ kind: 'piscina', poly: ground(estate, 'slabs', x0, z0, x1, z1).poly }));
+export const LUXURY_POOLS: readonly PoolDef[] = COMPOUNDS.map(({ estate, house, pool: [x0, z0, x1, z1] }) => ({ kind: 'piscina', deep: true, house, poly: ground(estate, 'slabs', x0, z0, x1, z1).poly }));
 export const LUXURY_SURFACES: readonly SurfaceDef[] = COMPOUNDS.flatMap(({ estate, floors }) => [{ kind: 'soil' as const, poly: outline(estate) }, ...floors.map(([kind, ...at]) => ground(estate, kind, ...at))]);
 export const LUXURY_TREES: readonly TreeDef[] = COMPOUNDS.flatMap(({ estate, trees }, n) => trees.map(([kind, x, z, size], i) => ({ id: 990000 + n * 100 + i, kind, ...spot(estate, x, z), size })));
 export const LUXURY_SHRUBS: readonly ShrubDef[] = COMPOUNDS.flatMap(({ estate, shrubs }) => shrubs.map(([kind, x, z, size]) => ({ kind, ...spot(estate, x, z), size })));

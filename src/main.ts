@@ -49,7 +49,7 @@ import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
 import type { CarDoors } from './render/carDoor';
-import { BROOK, POND, POOL_BLUE, SPRAY, ripple } from './render/water';
+import { BROOK, POND, POOL_BLUE, POOL_CLEAR, SPRAY, ripple } from './render/water';
 import { crossingFace } from './world/fixtures';
 import { DriftingLeaves, Rain } from './render/rain';
 import { BeamStops, Headlights, riseAhead, shineOn } from './render/headlights';
@@ -103,7 +103,8 @@ import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
 import { minutesTo } from './game/stopTalk';
 import { StopScreen } from './render/stopScreen';
-import { swimwear } from './render/swimwear';
+import { Bather, swimwear } from './render/swimwear';
+import { basinOf, toWater, type Basin } from './world/estates/basin';
 import { Telly } from './render/telly';
 import { Washing } from './render/washing';
 import { SCREEN, SHOWER } from './world/estates/decor';
@@ -192,7 +193,7 @@ import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './gam
 import { rideClassOf, styleOf, type PlayerLook } from './game/npc-mind/social';
 import { dayOf } from './game/npc-mind/schedule';
 import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
-import { rotate } from './core/geom';
+import { pointInPolygon, rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
 import { Keys } from './street/keys';
 import { PremisesDesk } from './street/desk';
@@ -2818,7 +2819,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark, homeLife.repose.dark).toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark, homeLife.dark).toFixed(2);
 }
 
 /** Acera despejada más cercana, sin calzada a un paso: a quien acaba de salir del hospital no lo atropella el primero que pase. */
@@ -3293,7 +3294,7 @@ async function warmUp(): Promise<void> {
   const crown = mats.foliage('broad');
   crown.vertexColors = true;
   for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
-  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(washing.frosted), standIn(telly.face.material), standIn(washing.water, { many: true }), standIn(mats.roofTiles()));
+  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(POOL_CLEAR), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(washing.frosted), standIn(telly.face.material), standIn(washing.water, { many: true }), standIn(mats.roofTiles()));
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
@@ -3578,6 +3579,7 @@ const closet: Closet = {
     shade.refresh();
   },
 };
+const bather = new Bather(closet);
 let shown: Outfit | null = closet.outfit;
 let bareheaded = false;
 player.dress(closet.outfit);
@@ -3629,8 +3631,8 @@ function openMirror(kind: 'clothes' | 'barber' | 'closet', { fit, name }: Pick<B
     name: fit ? name! : kind === 'closet' ? 'Tu armario' : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
     line: fit ? fit.greet : kind === 'closet' ? 'Lo que has ido comprando.' : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
     money: () => wallet.balance,
-    tabs: kind === 'closet' ? wardrobeTabs(closet, wallet) : kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
-    live: true, revert: () => closet.show(closet.outfit),
+    tabs: kind === 'closet' ? wardrobeTabs(closet, wallet, bather) : kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
+    live: true, revert: () => closet.show(bather.worn),
     onClose() {
       unstage();
       if (!bareheaded) return;
@@ -4422,7 +4424,7 @@ function updateBreakIn(dt: number): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || ride || carrier() || homeLife.repose.busy || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || carrier() || homeLife.busy || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
   if (picking) stopPicking();
   if (searching) stopSearch();
   const aim = aimDirection();
@@ -4610,7 +4612,7 @@ function rideFrom(car: Vehicle, spot: { x: number; z: number }, stage: Ride['sta
 }
 
 function cancelRide(): void {
-  homeLife.repose.drop();
+  homeLife.drop();
   if (myBus) {
     buses.drop(myBus);
     player.reset(player.position.x, player.position.z, from(myBus.y, () => world.groundAt(player.position.x, player.position.z)));
@@ -5648,6 +5650,20 @@ const telly = new Telly(SCREEN.w, SCREEN.h);
 const washing = new Washing(SHOWER.w, SHOWER.d, SHOWER.h, (at) => fx.smoke(at, 0, 1.3));
 scene.add(telly.root, washing.root);
 let waterIn = 0;
+/** Piscinas en las que se nada, con la cota de su orilla. */
+const basins: readonly { basin: Basin; y: number; house: number | undefined }[] = (world.zone.pools ?? []).filter((p) => p.deep).map((p) => ({ basin: basinOf(p), y: world.terrain.drawnHeightAt(p.poly[0]!.x, p.poly[0]!.z), house: p.house }));
+function poolAt(x: number, z: number, near: number): (typeof basins)[number] | null {
+  for (const one of basins) if (Math.abs(one.basin.x - x) < 12 && Math.abs(one.basin.z - z) < 12 && toWater(one.basin, x, z) <= near) return one;
+  return null;
+}
+const inYard = (x: number, z: number): boolean => (world.zone.estates ?? []).some((e) => pointInPolygon(x, z, e.poly));
+const wished = { x: 0, z: 0, run: false };
+/** Hacia dónde empuja el jugador, en el mapa y según la cámara. */
+function wish(): typeof wished {
+  const { forward, right } = is3d() ? view : iso.basis;
+  const [x, z] = [(pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0), (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0)];
+  return Object.assign(wished, { x: forward.x * z + right.x * x, z: forward.z * z + right.z * x, run: pressed('run') });
+}
 /** Desde cuándo está despierto: mientras duerme, los negocios siguen, pero no más de la mitad de lo que ha estado en pie. */
 let wokeAt = 0;
 const BUSINESS_HOUR_S = 30;
@@ -5663,7 +5679,7 @@ function sleepThrough(hours: number): void {
   notify(`${cycle.label.startsWith('01') ? 'Es la' : 'Son las'} ${cycle.label}. Has dormido ${hours} horas.${saving.on ? ' Partida guardada.' : ''}`, 3200);
 }
 function updateHome(dt: number): void {
-  homeLife.repose.update(dt);
+  homeLife.update(dt);
   telly.update(dt);
   washing.update(dt);
   if (!washing.on) return;
@@ -5673,6 +5689,19 @@ function updateHome(dt: number): void {
   sound.play('shower', null, { gain: 0.45 });
 }
 const homeLife = new HomeLife({
+  swim: {
+    body: player, poolAt, wish, mine: (pool) => pool.house === undefined || world.mine(pool.house), stow() {
+      arsenal.holster();
+      syncEquippedWeapon();
+    },
+    down: () => downFor >= 0 || player.fallen || custody !== null || away !== null, caught: () => custody !== null,
+    splash(x, y, z, power) {
+      ripple(x, z, Math.min(1.6, power));
+      fx.splash(splashAt.set(x, y, z), power * 1.5);
+      sound.play(power > 1 ? 'splash' : 'stepWater', splashAt, { gain: Math.min(1, 0.25 + power * 0.5) });
+    },
+    ring: (x, z, power) => ripple(x, z, power),
+  },
   repose: {
     body: player, moving, hunted: () => crime.wantedLevel > 0,
     stroll: (x, z, dt) => player.update(dt, { x, z, run: false, speedScale: 0.8 }, northward, strollWorld),
@@ -5684,7 +5713,7 @@ const homeLife = new HomeLife({
       return telly.next();
     },
     bath(at) {
-      player.dress(at ? swimwear(closet.outfit) : closet.outfit);
+      player.dress(at ? swimwear(closet.outfit) : bather.worn);
       waterIn = 0;
       if (at) washing.show(at.at, at.face);
       else washing.hide();
@@ -5945,8 +5974,8 @@ const PRESS: Partial<Record<Action, () => void>> = {
 };
 /** Sentado, tumbado o en la ducha, las teclas del cuerpo no hacen lo de siempre; devuelve si se la queda. */
 function restless(action: Action): boolean {
-  if (action === 'use') homeLife.repose.use();
-  else if (action === 'grab') homeLife.repose.other();
+  if (action === 'use') homeLife.use();
+  else if (action === 'grab') homeLife.other();
   return !['view', 'phone', 'map', 'sound', 'debug'].includes(action);
 }
 window.addEventListener('keydown', (event) => {
@@ -5982,7 +6011,7 @@ window.addEventListener('keydown', (event) => {
     menu.show();
   } else {
     keys.add(event.code);
-    if (action && !(homeLife.repose.busy && restless(action))) PRESS[action]?.();
+    if (action && !(homeLife.busy && restless(action))) PRESS[action]?.();
   }
 });
 window.addEventListener('keyup', (event) => {
@@ -6405,7 +6434,7 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
     const ridden = vehicle.occupied ? vehicle : carrier();
     // Al saltar, la mirada sube con los pies.
     from(player.position.y, () => view.update(dt, {
-      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : (homeLife.repose.settled ? eyesFoot.set(homeLife.repose.focus.x, 0, homeLife.repose.focus.z) : eyesFoot.copy(player.position)).setY(player.position.y + player.jumpHeightNow - (view.close ? 0 : player.low * 0.8)),
+      position: ridden && !ride ? eyesFoot.set(ridden.x, ridden.y, ridden.z) : (homeLife.settled ? eyesFoot.set(homeLife.focus.x, 0, homeLife.focus.z) : eyesFoot.copy(player.position)).setY(player.position.y + player.jumpHeightNow - (view.close ? 0 : player.low * 0.8)),
       eyes: ridden && !ride ? ridden.overWheel(player.eyes(eyesAt)) : player.eyes(eyesAt),
       floor: player.floor,
       indoors: inside,
@@ -6472,7 +6501,7 @@ function step(dt: number, now: number): void {
   updateCustody(dt);
   updateAway(dt);
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
-  const aiming = onFoot && able && !ride && !homeLife.repose.busy && !player.tied && !player.handling && mouse.right && !dialogOpen();
+  const aiming = onFoot && able && !ride && !homeLife.busy && !player.tied && !player.handling && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   limp = able ? Math.max(0, limp - dt) : 0;
@@ -6483,7 +6512,8 @@ function step(dt: number, now: number): void {
     run: pressed('run') && !player.haul && !phone.open,
     speedScale: (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1) * (player.floor === 0 ? 1 - Math.min(0.5, world.waterAt(player.position.x, player.position.z, player.position.y) * 1.5) : 1),
   });
-  if (!homeLife.repose.busy && homeLife.repose.dark > 0) homeLife.repose.update(dt);
+  if (onFoot && !homeLife.busy && !ride && !creative.flying) homeLife.idle(dt, player.jumpHeightNow > 0.05 || player.tied);
+  if (bather.on && !inYard(player.position.x, player.position.z)) bather.wear(false);
   if (vehicle.occupied) {
     wadeCar(vehicle, dt);
     const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, brake: true } : {
@@ -6501,7 +6531,7 @@ function step(dt: number, now: number): void {
       player.sit(vehicle, vehicle.steerAngle);
     }
   } else if (ride) updateRide(dt);
-  else if (homeLife.repose.busy) updateHome(dt);
+  else if (homeLife.busy) updateHome(dt);
   else if (nook) updateNook(dt);
   else if (cargoOpen?.trunk && downFor < 0) updateRummage(cargoOpen, dt);
   else if (!myBus) {
@@ -6599,7 +6629,8 @@ function step(dt: number, now: number): void {
   suspect.z = pz;
   suspect.floor = player.floor;
   suspect.inCar = vehicle.occupied || carrier() !== null;
-  suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : carrier() ? Math.abs(carrier()!.speed) : player.pace;
+  suspect.afloat = homeLife.swimming;
+  suspect.speed = suspect.afloat ? homeLife.pace : vehicle.occupied ? Math.abs(vehicle.speed) : carrier() ? Math.abs(carrier()!.speed) : player.pace;
   suspect.armed = onFoot && arsenal.equippedId !== null;
   suspect.alive = able && !custody && !away;
   suspect.down = player.fallen;
@@ -6637,7 +6668,7 @@ function step(dt: number, now: number): void {
   updateBreakIn(dt);
   gatherView.update([...crowd.parties, { balls: crowd.scenes.fruit }]);
   npcs.update(dt, crowdWorld, px, pz, moving);
-  if (onFoot && able && !ride && !homeLife.repose.settled && !player.tied) {
+  if (onFoot && able && !ride && !homeLife.settled && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
     let touching = false;
@@ -6784,8 +6815,8 @@ const dogNameOf = (a: NpcAgent): string => lifeOf(a.who ?? a.id).dog ?? 'su perr
 function promptsAt(px: number, pz: number): Prompt[] {
   const key = (action: Action, text: string, bad = false): Prompt => ({ key: bindings.name(action), text, ...(bad ? { crime: true } : {}) });
   if (!settings.hints || downFor >= 0 || dialogOpen() || ride || player.tied || crowd.corners.card) return [];
-  if (homeLife.repose.busy) {
-    const { use, grab: other, move } = homeLife.repose.prompts();
+  if (homeLife.busy) {
+    const { use, grab: other, move } = homeLife.doing();
     return [...(use ? [key('use', use)] : []), ...(other ? [key('grab', other)] : []), ...(move ? [key('back', move)] : [])];
   }
   if (creative.flying) return [key('jump', 'Subir'), key('crouch', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];

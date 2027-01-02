@@ -4,6 +4,9 @@ import { Walker, type PathGrid } from '../core/path';
 import type { NpcAgent, NpcManager } from './npc';
 
 /** Lo que la policía sabe del jugador en cada fotograma. */
+/** Del borde al centro de una piscina: dentro del agua no se está a salvo. */
+const POOLSIDE_M = 3.6;
+
 export interface Suspect {
   x: number;
   z: number;
@@ -15,6 +18,8 @@ export interface Suspect {
   alive: boolean;
   /** Está en el suelo. */
   down?: boolean;
+  /** Está en el agua: se le echa el guante desde el borde. */
+  afloat?: boolean;
   /** Se entrega, con las manos en alto. */
   yields?: boolean;
   /** Metros a los que lo reconocen; menos si va cambiado. */
@@ -608,7 +613,7 @@ export class PoliceForce {
         this.hooks.resist?.(a);
         return;
       }
-      if (dist < (suspect.inCar ? 2.6 : 1.7) && !leaves) {
+      if (dist < (suspect.afloat ? POOLSIDE_M : suspect.inCar ? 2.6 : 1.7) && !leaves) {
         a.goal = undefined;
         a.face = Math.atan2(suspect.x - a.x, suspect.z - a.z);
         a.gesture = 'talk';
@@ -720,7 +725,7 @@ export class PoliceForce {
     duty.aimed = 0;
 
     // Detener: hay que tenerlo al lado y quieto mientras le pone las esposas.
-    const reach = suspect.inCar ? 2.3 : suspect.down ? 1.5 : 1.05;
+    const reach = suspect.afloat ? POOLSIDE_M : suspect.inCar ? 2.3 : suspect.down ? 1.5 : 1.05;
     const still = suspect.inCar ? suspect.speed < 0.6 : suspect.down || suspect.speed < 1.2;
     if (sees && still && dist < reach) {
       a.goal = undefined;

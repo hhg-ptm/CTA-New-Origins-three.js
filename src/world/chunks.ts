@@ -729,6 +729,7 @@ function* terrainMesh(
   pits.push(...(zone.halls ?? []).map(hallPolygon));
   const { mall } = zone;
   if (mall) pits.push(...mall.pits.map((r) => mallQuad(mall, r)));
+  const wells = (zone.pools ?? []).filter((p) => p.deep).map((p) => p.poly);
   const boxed = pits.map((pit) => ({ pit, x0: Math.min(...pit.map((p) => p.x)), x1: Math.max(...pit.map((p) => p.x)), z0: Math.min(...pit.map((p) => p.z)), z1: Math.max(...pit.map((p) => p.z)) }));
   for (let j = 0; j < nz; j += 1) {
     for (let i = 0; i < nx; i += 1) {
@@ -741,8 +742,21 @@ function* terrainMesh(
         const n = Math.round(cell / fine.cell);
         const first = positions.length / 3;
         for (let v = 0; v <= n; v += 1) for (let u = 0; u <= n; u += 1) vertex(x0 + i * cell + u * fine.cell, z0 + j * cell + v * fine.cell, undefined, fine.cell);
+        const well = wells.find((poly) => Math.hypot(poly[0]!.x - cx, poly[0]!.z - cz) < 40);
         for (let v = 0; v < n; v += 1) for (let u = 0; u < n; u += 1) {
           const k = first + v * (n + 1) + u;
+          if (well) {
+            // El vaso de la piscina: el suelo se corta justo en su borde.
+            for (const corners of [[k, k + n + 1, k + 1], [k + 1, k + n + 1, k + n + 2]]) {
+              const triangle = corners.map((q) => ({ x: positions[q * 3]!, y: positions[q * 3 + 1]!, z: positions[q * 3 + 2]! }));
+              for (const piece of cutOut(triangle, well)) {
+                const from = positions.length / 3;
+                for (const p of piece) vertex(p.x, p.z, p.y, fine.cell);
+                for (let q = 2; q < piece.length; q += 1) index.push(from, from + q - 1, from + q);
+              }
+            }
+            continue;
+          }
           index.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2);
         }
         continue;

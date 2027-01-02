@@ -94,6 +94,15 @@ describe('policía', () => {
     expect(s.log.shots).toBe(0);
   });
 
+  it('a quien está en la piscina lo saca desde el borde, sin tiros', () => {
+    const s = scene({ afloat: true });
+    s.run(12, 2);
+    expect(s.log.arrest).toBe(true);
+    // Sin llegar a pisar el agua.
+    expect(Math.hypot(s.cop.x - s.target.x, s.cop.z - s.target.z)).toBeGreaterThan(3);
+    expect(s.log.shots).toBe(0);
+  });
+
   it('si lo pierde de vista lo busca, y al volver a verlo lo sabe', () => {
     const s = scene({ armed: true });
     let visible = true;

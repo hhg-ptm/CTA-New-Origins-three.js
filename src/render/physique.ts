@@ -116,6 +116,30 @@ export function shapeBody(mesh: THREE.SkinnedMesh, build: Build): void {
   });
 }
 
+/** Sin ropa encima: la manga se hunde en el brazo, el tronco pierde el vuelo de la tela y la bota se queda en pie. */
+export function bareSkin(mesh: THREE.SkinnedMesh): void {
+  const foot = mesh.name === 'Boots';
+  reshape(mesh, (p, i) => {
+    if (foot) {
+      const axis = Math.sign(p.x) * 0.1;
+      const ankle = step(0.06, 0.15, p.y);
+      p.x = axis + (p.x - axis) * (0.84 - 0.16 * ankle);
+      p.z = p.z * (1 - 0.06 * (1 - ankle)) + (0.01 - p.z) * 0.2 * ankle;
+      return;
+    }
+    if (share(mesh, i, /^(Arm|Elbow)/) > 0.5) {
+      const axis = Math.sign(p.x) * (0.172 + (1.335 - p.y) * 0.2);
+      const k = 1 - 0.42 * step(1.36, 1.24, p.y);
+      p.x = axis + (p.x - axis) * k;
+      p.z *= k;
+      return;
+    }
+    const waist = step(0.9, 1.02, p.y) * step(1.34, 1.16, p.y);
+    p.x *= 1 - 0.07 * waist;
+    p.z *= 1 - 0.05 * waist;
+  });
+}
+
 /** Bajo el casco el pelo va aplastado; si no, lo atraviesa. */
 export function pressHair(mesh: THREE.Mesh): void {
   // El rapado va pegado al cráneo: si se aprieta antes del borde, la nuca lo atraviesa a parches.

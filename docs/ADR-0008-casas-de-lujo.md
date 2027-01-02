@@ -9,7 +9,7 @@
 |---|---|---|
 | 1 | Casa moderna de Mejostilla, armario, armero y elegir dónde se aparece | Hecha |
 | 2 | Cama, tele y ducha | Hecha |
-| 3 | Piscina y nado | Pendiente |
+| 3 | Piscina y nado | Hecha |
 | 4 | Alcohol y borrachera | Pendiente |
 | 5 | Ático con ascensor | Pendiente |
 | 6 | El resto de propiedades | Pendiente |
@@ -62,7 +62,13 @@ tiempo que se lleva despierto: dormir una vez tras otra no da más. No se puede 
 
 Con la imagen en negro se pone el bañador y se cierra una mampara esmerilada a toda altura. Al salir, igual al revés.
 
-### 8. Partida, versión 5
+### 8. Solo se nada en la piscina propia
+
+El vaso es real (`src/world/estates/basin.ts`): el terreno se corta en su borde y el agua es transparente. Las demás piscinas, fuentes y estanques siguen
+como estaban. Nadando se guarda el arma y no se dispara. El agua no es un refugio: la policía detiene desde el borde, y quien pasa a estar detenido acaba en la orilla.
+El bañador está en el armario y no se guarda en la partida: al salir de la finca se vuelve a la ropa de antes.
+
+### 9. Partida, versión 5
 
 Añade `armoury`: lo que hay en el armero de cada casa. Las anteriores se abren con él vacío. Al continuar, quien tiene una casa de lujo elige si aparece
 donde lo dejó o en ella, salvo que al guardar estuviera malherido, detenido o perseguido. El invitado puede comprar, pero no conserva nada.

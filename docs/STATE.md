@@ -45,7 +45,7 @@ ortográfica) ya no existe.
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
 8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. **Hecha, con su visto bueno (2 de enero).**
-9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fases 1 y 2 hechas.**
+9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fases 1 a 3 hechas.**
 9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -803,7 +803,7 @@ ortográfica) ya no existe.
   y la caída son los de los datos; el ancho dibujado (hasta 5,4 m) lo fija la malla del terreno, de 4 m, y es mayor que el real.
 - `src/render/water.ts` pinta arroyos, estanques, fuentes y piscinas: ondas, corriente, espuma donde cae deprisa, reflejo del cielo, lluvia y anillos (`ripple`).
 - `world.waterAt` da la hondura. A pie se anda más despacio, con chapoteo y salpicaduras; el coche se frena (`DRAG_WET`) y levanta agua
-  (`wadeCar` en `src/main.ts`); las balas salpican. En piscinas, estanques y fuentes no se entra: no se nada.
+  (`wadeCar` en `src/main.ts`); las balas salpican. En estanques, fuentes y piscinas ajenas no se entra; se nada en la de la casa propia.
 
 ### Agacharse
 
@@ -1034,7 +1034,9 @@ ortográfica) ya no existe.
 - **Continuar**: se elige entre donde se dejó y la casa (`src/save/wake.ts`).
 - **Sofá y tele** (`src/render/telly.ts`): cinco cadenas inventadas, dibujadas por código y solo mientras se ve. Usar cambia de canal. Sin sonido propio.
 - **Cama**: se eligen las horas; pasan el reloj y los negocios, cura y guarda. **Ducha** (`src/render/washing.ts`): mampara, agua y vapor.
-- Moverse deja cualquiera de las tres. El mismo sistema de posturas (`src/core/repose.ts`) servirá para nadar.
+- Moverse deja cualquiera de las tres. Las posturas están en `src/core/repose.ts`.
+- **Piscina** (`src/street/swim.ts`, `src/core/swim.ts`): desde el borde se tira; junto a la escalerilla baja por ella. Flota, nada a braza y, corriendo, a
+  crol. Usar lo lleva a la escalerilla y sale; moverse lo cancela. También vale caer de un salto. El bañador está en el armario.
 
 ### Mapa y rutas
 

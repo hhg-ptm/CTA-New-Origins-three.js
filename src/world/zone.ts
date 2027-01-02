@@ -264,6 +264,10 @@ export interface StreamDef {
 /** Lámina de agua: piscina, fuente con surtidores o estanque. */
 export interface PoolDef {
   kind: 'piscina' | 'fuente' | 'estanque';
+  /** Con vaso de verdad, para nadar. Ha de ser rectangular y estar en un recuadro de terreno fino. */
+  deep?: boolean;
+  /** La casa de la que es: solo se baña su dueño. */
+  house?: number;
   poly: readonly Vec2[];
 }
 
