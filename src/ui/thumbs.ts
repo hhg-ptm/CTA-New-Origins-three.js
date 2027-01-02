@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createWeaponModel } from '../game/weaponView';
+import { Printer } from './printer';
 
 /** Lo que se ve en grande en el mostrador, y los coches, que solo salen pequeños en el móvil. */
 const W = 640;
@@ -163,6 +164,7 @@ export class Thumbs {
     renderer.setSize(W, H, false);
     renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.5;
+    const printer = new Printer((id, file) => { this.shots.set(id, URL.createObjectURL(file)); });
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xfff4e0, 0x8a8278, 3.2));
     const key = new THREE.DirectionalLight(0xffe7c4, 5);
@@ -182,8 +184,7 @@ export class Thumbs {
       scene.add(subject);
       await renderer.compileAsync(scene, camera);
       renderer.render(scene, camera);
-      // Comprimir el dibujo lleva más que hacerlo: que lo haga el navegador aparte.
-      renderer.domElement.toBlob((image) => { if (image) this.shots.set(id, URL.createObjectURL(image)); });
+      await printer.print(id, renderer.domElement);
       scene.remove(subject);
     };
     for (const id of weapons) {
@@ -207,5 +208,6 @@ export class Thumbs {
     renderer.dispose();
     yield;
     renderer.forceContextLoss();
+    void printer.close();
   }
 }

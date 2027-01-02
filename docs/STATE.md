@@ -1068,7 +1068,7 @@ ortográfica) ya no existe.
   coche (arranque, motor con marchas, rodadura, derrape, choque, puertas), pisadas según
   el suelo, silbato y disparos de la policía, y el corazón con poca vida.
 - Sirenas (`sirenWave.ts`, `siren.ts`, `src/game/sirenWatch.ts`): la policía aúlla y la ambulancia alterna dos notas; cerca, un toque más corto. Se oyen
-  hasta tres a la vez, con distancia y efecto al pasar. Conduciendo una, la bocina cambia el toque. La de bomberos está hecha, pero no hay camión.
+  hasta tres a la vez, con distancia y efecto al pasar. Conduciendo una, la bocina cambia el toque. La de bomberos está hecha, pero no hay camión: no se genera hasta añadirla a `ON_DUTY`, en `sirenWave.ts`.
 - El navegador no deja sonar nada hasta el primer clic o tecla. `N` lo apaga y lo recuerda.
 - Comprobado por medición (volumen, momento y FPS), **no de oído**.
 

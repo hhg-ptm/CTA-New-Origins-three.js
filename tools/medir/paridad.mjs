@@ -18,13 +18,13 @@ const part = (web, out, name) => new Promise((ok, fail) => {
 /** Cambia con el guion: una partida guardada que se jugó de otra manera no vale para comparar. */
 const rules = createHash('md5').update(['guion.mjs', 'reloj.js', 'navegador.mjs', 'sitios.json'].map((file) => readFileSync(aqui(file), 'utf8').replaceAll('\r\n', '\n')).join('\n')).digest('hex').slice(0, 6);
 
-/** Juega las 49 paradas. Lo de un commit se guarda para la próxima vez. */
+/** Juega las 64 paradas. Lo de un commit se guarda para la próxima vez. */
 async function played(ref, web, tag = '') {
   const out = join(CACHE, `partida-${basename(web).replace('web-', '')}-${rules}${tag}`);
-  if (ref !== '.' && !again && existsSync(out) && readdirSync(out).filter((f) => f.endsWith('.json')).length === 49) return out;
+  if (ref !== '.' && !again && existsSync(out) && readdirSync(out).filter((f) => f.endsWith('.json')).length === 64) return out;
   rmSync(out, { recursive: true, force: true });
   console.log(`Jugando ${ref}${tag}…`);
-  await Promise.all(['a', 'b', 'c'].map((name) => part(web, out, name)));
+  await Promise.all(['a', 'b', 'c', 'd'].map((name) => part(web, out, name)));
   return out;
 }
 

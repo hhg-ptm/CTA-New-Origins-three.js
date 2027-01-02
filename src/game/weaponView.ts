@@ -313,19 +313,23 @@ export function createSlungModel(weaponId: string): THREE.Group {
   let group = slung.get(weaponId);
   if (!group) {
     group = new THREE.Group();
-    const model = createWeaponModel(weaponId);
-    model.updateMatrixWorld(true);
-    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-    model.traverse((node) => {
-      if (!(node instanceof THREE.Mesh)) return;
-      const list = parts.get(node.material as THREE.Material) ?? [];
-      list.push((node.geometry as THREE.BufferGeometry).clone().applyMatrix4(node.matrixWorld));
-      parts.set(node.material as THREE.Material, list);
-    });
-    for (const [material, list] of parts) group.add(worn(mergeGeometries(list), material));
+    for (const [material, geometry] of fused(createWeaponModel(weaponId))) group.add(worn(geometry, material));
     slung.set(weaponId, group);
   }
   return group;
+}
+
+/** Un modelo quieto, tal como está colocado, en una sola geometría por material. */
+function fused(model: THREE.Object3D): Map<THREE.Material, THREE.BufferGeometry> {
+  model.updateMatrixWorld(true);
+  const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  model.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const list = parts.get(node.material as THREE.Material) ?? [];
+    list.push((node.geometry as THREE.BufferGeometry).clone().applyMatrix4(node.matrixWorld));
+    parts.set(node.material as THREE.Material, list);
+  });
+  return new Map([...parts].map(([material, list]) => [material, mergeGeometries(list)]));
 }
 
 /** Algo que se lleva encima: tapa la silueta que se ve tras las paredes, como el cuerpo. */
@@ -359,20 +363,39 @@ export function createStrap(geometry: THREE.BufferGeometry): THREE.Mesh {
   return worn(paint(geometry, 0x2b2620, 'plain'), DULL);
 }
 
-/** Un arma tirada en el suelo, de lado, con el mismo aro que los alijos. */
+const dropped = new Map<string, THREE.Group>();
+
+/**
+ * Un arma tirada en el suelo, de lado, con el mismo aro que los alijos. La geometría y los materiales se hacen una vez por
+ * arma y los comparten todas: al recogerla no hay nada que liberar.
+ */
 export function createDroppedModel(weaponId: string): THREE.Group {
+  let source = dropped.get(weaponId);
+  if (!source) dropped.set(weaponId, source = layDown(weaponId));
+  return source.clone(true);
+}
+
+let droppedRing: THREE.Mesh | null = null;
+
+function layDown(weaponId: string): THREE.Group {
   const root = new THREE.Group();
   root.name = `dropped-${weaponId}`;
-  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 28), new THREE.MeshBasicMaterial({ color: 0xd9a441, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }));
+  droppedRing ??= new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 28), new THREE.MeshBasicMaterial({ color: 0xd9a441, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide }));
+  const ring = droppedRing.clone();
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.012;
+  root.add(ring);
   const weapon = createWeaponModel(weaponId);
   weapon.rotation.set(-Math.PI / 2, -Math.PI / 2, 0, 'YXZ');
   // Centrada en el aro y apoyada, sea cual sea su medida.
   const box = new THREE.Box3().setFromObject(weapon);
   weapon.position.set(-(box.min.x + box.max.x) / 2, 0.006 - box.min.y, -(box.min.z + box.max.z) / 2);
-  weapon.traverse((node) => { node.castShadow = node instanceof THREE.Mesh; });
-  root.add(ring, weapon);
+  // Ya no se mueve ninguna pieza: una malla por material en vez de una por pieza.
+  for (const [material, geometry] of fused(weapon)) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = true;
+    root.add(mesh);
+  }
   return root;
 }
 

@@ -50,6 +50,10 @@ export const SIRENS: Record<Service, Record<Call, Siren>> = {
   },
 };
 
+/** Servicios con algún vehículo en la calle. Solo se generan sus sirenas: al añadir un camión de bomberos, va aquí. */
+export const ON_DUTY = ['police', 'medic'] as const satisfies readonly Service[];
+export type OnDuty = typeof ON_DUTY[number];
+
 const TOP_HZ = 6500;
 
 /** Bucle de una sirena, sin costura: el tono da un número entero de vueltas y el altavoz ya viene sonando. */
