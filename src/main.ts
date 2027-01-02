@@ -27,6 +27,13 @@ import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
 import { trackBed } from './world/decks';
+import { Estate } from './estate/estate';
+import { Decorating } from './street/decorating';
+import { ALOFT, HomeDesk, wakingIn } from './street/home';
+import { DecorateUi } from './ui/decorate';
+import { icon } from './ui/icons';
+import { PieceShots } from './ui/pieceShots';
+import { wardrobeTabs } from './ui/wardrobe';
 import { CACERES } from './world/zones/caceres';
 import { nearestStation, type Station } from './world/zones/caceres-policia';
 import { nearestWard } from './world/zones/caceres-hospitales';
@@ -565,11 +572,14 @@ function updateDayNight(dt: number, indoors: boolean, at: THREE.Vector3): void {
   indoorBlend += ((indoors ? 1 : 0) - indoorBlend) * (1 - Math.exp(-6 * dt));
   ambient.intensity = 0.25 + cycle.night * 0.15 + indoorBlend * 0.75;
   roomLight.position.set(at.x, at.y + 2.15, at.z);
-  roomLight.intensity = indoorBlend * (5 + cycle.night * 4);
+  const glow = homes.glow;
+  roomLight.distance = glow?.reach ?? 11;
+  roomLight.intensity = indoorBlend * (5 + cycle.night * 4) * (glow?.power ?? 1);
   // En una discoteca abierta mandan sus focos.
   const here = indoors ? world.buildingAt(at.x, at.z)?.def ?? null : null;
   clubShow.update(dt, at, here, (def) => clubOpen(def.fit?.club, cycle.hour), (def) => world.buildings.some((b) => b.def === def && !b.ghosted));
-  roomLight.color.lerp(clubShow.mood ?? ROOM_TONE, 1 - Math.exp(-5 * dt));
+  if (glow) roomLight.color.set(glow.color);
+  else roomLight.color.lerp(clubShow.mood ?? ROOM_TONE, 1 - Math.exp(-5 * dt));
   if (clubShow.mood) ambient.intensity = 0.4 + indoorBlend * 0.25;
   shadowClock += dt;
   if (shadowClock > 0.5) {
@@ -2826,7 +2836,7 @@ function updateHealth(dt: number): void {
   const fade = downFor < 0 ? 0 : Math.min(1, Math.max(0, (downFor - 1.8) / 1.2));
   const sting = Math.max(0, 1 - sinceHurt / 0.7) * 0.5 + Math.max(0, 0.5 - health / MAX_HEALTH) * 0.9;
   wound.style.opacity = Math.min(1, sting).toFixed(2);
-  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark).toFixed(2);
+  blackout.style.opacity = Math.max(fade, cabDark, custodyDark, arrivalDark, awayDark, homes.dark).toFixed(2);
 }
 
 /** Acera despejada más cercana, sin calzada a un paso: a quien acaba de salir del hospital no lo atropella el primero que pase. */
@@ -3153,7 +3163,10 @@ function updateOpenCarry(dt: number, onFoot: boolean): void {
 
 const bindings = new Bindings(store);
 const thumbs = new Thumbs();
-const shopUi = new ShopUi(releaseInput);
+const shopUi = new ShopUi(() => {
+  releaseInput();
+  homes.closed();
+});
 const wheel = new WeaponWheel();
 /** Se guarda entre partidas, como las teclas. */
 const settings = { hints: store.getItem('cta-ayudas') !== '0', sharp: store.getItem('cta-nitidez') !== '0', glow: store.getItem('cta-brillos') !== '0' };
@@ -3241,7 +3254,7 @@ function mapNow(): MapNow {
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
     cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
-    jobs: story.spots,
+    jobs: story.spots, homes: homes.marks,
     police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
     hunt: crime.wantedLevel > 0 && !spotted ? hunt.zone : null,
     target: guide.target, route: guide.ahead, metres: guide.metres,
@@ -3475,10 +3488,11 @@ function releaseInput(): void {
 }
 
 function dialogOpen(): boolean {
-  return shopUi.open || menu.open || wheel.open || mapScreen.pausing;
+  return shopUi.open || menu.open || wheel.open || mapScreen.pausing || decorating.open;
 }
 
 function closeDialog(): void {
+  decorating.cancel();
   shopUi.close();
   menu.close();
   mapScreen.close();
@@ -3628,7 +3642,7 @@ function unstage(): void {
 }
 
 /** Ropa y peluquería: el jugador se ve en grande mientras se prueba las cosas. */
-function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']): void {
+function openMirror(kind: 'clothes' | 'barber' | 'wardrobe', { fit, name }: Partial<Building['def']> = {}): void {
   releaseInput();
   const barber = kind === 'barber';
   if (barber) {
@@ -3638,10 +3652,10 @@ function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']):
   }
   shopUi.show({
     sign: fit?.front.sign ?? { board: 0x5b4a6e, trim: 0xd8c8e8, ink: '#f7efff', font: 'narrow' },
-    name: fit ? name! : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
-    line: fit ? fit.greet : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
+    name: fit ? name! : kind === 'wardrobe' ? 'Tu armario' : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
+    line: fit ? fit.greet : kind === 'wardrobe' ? 'Solo lo que ya es tuyo.' : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
     money: () => wallet.balance,
-    tabs: kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
+    tabs: kind === 'wardrobe' ? wardrobeTabs(closet, wallet, homes.estate.outfits, icon('jacket', 0x8a6a4a)) : kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
     live: true, revert: () => closet.show(closet.outfit),
     onClose() {
       unstage();
@@ -4034,7 +4048,7 @@ function openShop(shop: Building, focus?: string): void {
 }
 
 function openWheel(): void {
-  if (vehicle.occupied || ride || carrier() || downFor >= 0 || dialogOpen()) return;
+  if (vehicle.occupied || ride || carrier() || downFor >= 0 || dialogOpen() || homes.here) return;
   const owned = arsenal.owned(inventory);
   const row = (ids: readonly (string | null)[]): WheelItem[] => ids.map((id) => {
     const own = owned.find((o) => o.weapon.id === id);
@@ -4067,7 +4081,7 @@ function skipHours(): void {
 
 /** Tecla de robar: el ladrón que huye, la caja, un vecino a punta de arma o un bolsillo. */
 function steal(): void {
-  if (creative.flying || dialogOpen() || downFor >= 0 || vehicle.occupied || ride || carrier() || player.tied) return;
+  if (homes.here || creative.flying || dialogOpen() || downFor >= 0 || vehicle.occupied || ride || carrier() || player.tied) return;
   const { x, z } = player.position;
   if (crowd.nab(presence)) {
     player.attack(0.4);
@@ -4104,6 +4118,7 @@ function steal(): void {
 
 /** Saludar a quien le robaron, con lo suyo en la mano, es devolvérselo. */
 function greet(): void {
+  if (homes.here) return;
   const who = crowd.approach(presence);
   if (loot && who === loot.owner && who.who === loot.who && wallet.spend(loot.cash)) {
     const { owner, cash } = loot;
@@ -4166,6 +4181,10 @@ function interact(): void {
   if (searching) return;
   const px = player.position.x;
   const pz = player.position.z;
+  if (homes.here) {
+    homes.use({ x: px, z: pz });
+    return;
+  }
   const van = vanAtHand(px, pz);
   if (van && crowd.held) {
     openGate(van, () => shoveIn(van));
@@ -4195,6 +4214,7 @@ function interact(): void {
   if (tasks.interact(presence)) return;
   if (meetings.interact(presence)) return;
   if (premises.interact(px, pz)) return;
+  if (homes.interact({ x: px, z: pz })) return;
   const garage = garageAt(px, pz);
   if (garage) {
     openGarage(garage);
@@ -4431,7 +4451,7 @@ function updateBreakIn(dt: number): void {
 }
 
 function tryAttack(held = false): void {
-  if (vehicle.occupied || ride || carrier() || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (vehicle.occupied || ride || carrier() || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0 || homes.here) return;
   if (picking) stopPicking();
   if (searching) stopSearch();
   const aim = aimDirection();
@@ -5166,6 +5186,12 @@ function setFree(car: Vehicle, who: NpcAgent, slot = 0): void {
 /** Tecla de llevarse a alguien; con las manos libres, abre la carga de la furgoneta. */
 function grab(): void {
   if (creative.flying || dialogOpen() || downFor >= 0 || vehicle.occupied || ride || myBus || player.tied) return;
+  if (homes.here) {
+    if (homes.busy) return;
+    if (homes.mine) decorating.start();
+    else homes.offer();
+    return;
+  }
   if (nook) {
     if (nook.p === 1) openCargo(nook.car);
     return;
@@ -5512,6 +5538,8 @@ function callDoctor(): void {
 
 /** El mecánico acerca uno de los vehículos propios. */
 const towing = new Set<Vehicle>();
+/** Una casa con garaje trae el coche incluido; arreglarlo, no. */
+const towFee = (broken: boolean): number => (homes.parks ? 0 : TOW_FEE) + (broken ? FIX_FEE : 0);
 function bringOwn(index: number): string {
   const own = ownCars[index];
   if (!own) return 'Ese ya no está.';
@@ -5519,7 +5547,8 @@ function bringOwn(index: number): string {
   if (car.occupied || car.boarding) return 'Vas subido en él.';
   if (towing.has(car)) return 'Ya está de camino.';
   const broken = car.wrecked || car.fuse >= 0;
-  if (!pay(TOW_FEE + (broken ? FIX_FEE : 0), `Mecánico · ${name}`)) return 'No te llega.';
+  const fee = towFee(broken);
+  if (fee > 0 && !pay(fee, `Mecánico · ${name}`)) return 'No te llega.';
   tow(own);
   return 'Fermín va para allá.';
 }
@@ -5615,6 +5644,86 @@ const premises = new PremisesDesk(SITES, {
   searching: (site) => raids.inside(site),
   relit: () => shade.refresh(),
 });
+
+/** Las viviendas del jugador: dentro, lo de la calle queda muy abajo. */
+let streetZoom: number | null = null;
+const homeRoot = new THREE.Group();
+scene.add(homeRoot);
+shade.fixed.push(homeRoot);
+const homes = new HomeDesk(new Estate<Outfit>(), {
+  world, scene: homeRoot, wallet, at: () => ({ x: player.position.x, z: player.position.z }), hour: () => cycle.hour, relit: () => shade.refresh(), note: (text) => notify(text, 3600),
+  place(x, z, heading) {
+    if (homes.here) {
+      arsenal.holster();
+      syncEquippedWeapon();
+    }
+    // Una casa se mira de cerca; al salir, como se iba por la calle.
+    if (homes.here) {
+      streetZoom ??= iso.zoom;
+      iso.setZoom(Math.min(iso.zoom, 15));
+    } else if (streetZoom !== null) {
+      iso.setZoom(streetZoom);
+      streetZoom = null;
+    }
+    const y = world.groundAt(x, z);
+    player.reset(x, z, y);
+    player.turnTo(Math.sin(heading), Math.cos(heading));
+    iso.snapTo(new THREE.Vector3(x, y + 1, z));
+    if (is3d()) view.face(heading);
+  },
+  compile: (o) => Promise.all([renderer.compileAsync(o, activeCamera(), scene), ...shadowDoubles(o).map((double) => compileShadow(renderer, double, activeCamera(), scene))]),
+  barred() {
+    if (crime.wantedLevel > 0) return 'Con la policía detrás, no: los llevarías a tu puerta.';
+    if (vehicle.occupied || ride || carrier() || player.tied || player.fallen || downFor >= 0 || custody || away || journey || cab) return 'Ahora mismo no.';
+    if (crowd.held) return 'Así no puedes subir.';
+    return null;
+  },
+  show(spec) {
+    releaseInput();
+    shopUi.show(spec);
+  },
+  done: () => shopUi.close(),
+  sleep(hour) {
+    health = MAX_HEALTH;
+    cycle.hour = hour;
+    cycle.update(0);
+    shade.refresh();
+    notify('Has dormido y estás como nuevo.', 3000);
+  },
+  wardrobe: () => openMirror('wardrobe'),
+  business() {
+    phone.show();
+    apps.openBusiness();
+  },
+  sound: (what) => sound.play(what === 'cash' ? 'ping' : what === 'open' ? 'doorOpen' : 'doorShut', null, { gain: 0.4 }),
+});
+const pieceShots = new PieceShots(mats);
+/** La reforma de una casa: la cámara sube, se suelta y el ratón lleva los muebles. */
+const decorating = new Decorating(homes, {
+  camera: () => iso.camera,
+  frame(at, covered) {
+    releaseInput();
+    document.body.classList.toggle('decorating', at !== null);
+    if (!at) {
+      unstage();
+      shade.refresh();
+      return;
+    }
+    phone.close();
+    stageAt = at;
+    iso.stage(11, 62, -covered);
+    freeMouse();
+  },
+  axes: () => iso.basis, at: () => player.position, pay, balance: () => wallet.balance, note: (text) => notify(text, 3600),
+  earn(amount, concept) {
+    wallet.concept = concept;
+    wallet.earn(amount);
+    refreshHudNow();
+  },
+  sound: (what) => sound.play(what === 'cash' ? 'ping' : 'tap', null, { gain: what === 'cash' ? 0.35 : what === 'no' ? 0.12 : 0.22 }),
+});
+decorating.ui = new DecorateUi(decorating.hooks, pieceShots);
+ui.append(decorating.ui.root);
 
 /** Clientes, mayorista y empleados: aquí solo se enchufan. */
 const meetings = new Meetings({
@@ -5739,7 +5848,7 @@ const apps = new PhoneApps({
     return true;
   },
   cars: () => ownCars.map(({ car, name }): MyCar => ({ name, x: car.x, z: car.z, street: streetOf(car), broken: car.wrecked || car.fuse >= 0, image: thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '') })),
-  bring: bringOwn,
+  bring: bringOwn, towFee,
   reserved: () => orders.list.map(({ sale, dealer }) => ({ name: sale.name, image: thumbs.get(sale.id), dealer: dealerName(dealer), left: orders.left(sale), at: world.zone.dealers[dealer]!.desk })),
   shops: {
     cars: [['Novedades', CARS_ON_SALE.filter((s) => s.fresh)] as const, ...aislesOf(CARS_ON_SALE)].map(([title, sales]) => carShelf(title, sales)),
@@ -5804,6 +5913,14 @@ const apps = new PhoneApps({
       phone.close();
       PRESS.map!();
       mapScreen.showZones(true, true);
+    },
+  },
+  homes: {
+    desk: homes, me: () => ({ x: player.position.x, z: player.position.z }), wallet, guide: (at, name) => mapScreen.aim(at, name), cars: () => ownCars.map(({ name }) => ({ name })), bring: bringOwn,
+    earn(amount, concept) {
+      wallet.concept = concept;
+      wallet.earn(amount);
+      refreshHudNow();
     },
   },
   pose: (use) => { phonePose = use; },
@@ -5892,10 +6009,10 @@ const PRESS: Partial<Record<Action, () => void>> = {
     if (downFor >= 0) return;
     const garage = vehicle.occupied ? garageAt(vehicle.x, vehicle.z) : null;
     if (garage) openGarage(garage);
-    else if (!vehicle.occupied) crowd.questioned(presence);
+    else if (!vehicle.occupied && !homes.here) crowd.questioned(presence);
   },
   provoke() {
-    if (downFor >= 0) return;
+    if (downFor >= 0 || homes.here) return;
     if (canDance()) dance();
     else if (!vehicle.occupied) crowd.provoked(presence);
     else if (official(vehicle.kind)) vehicle.beacons = !vehicle.beacons;
@@ -5941,6 +6058,11 @@ window.addEventListener('keydown', (event) => {
   if (menu.open) menu.key(event.code);
   else if (mapScreen.pausing) mapScreen.key(event.code, action === 'map');
   else if (shopUi.open) shopUi.key(event.code);
+  else if (decorating.open) {
+    // Las de andar mueven la vista; las demás, lo que se lleva en la mano.
+    if (action === 'forward' || action === 'back' || action === 'left' || action === 'right') keys.add(event.code);
+    else decorating.key(event.code);
+  }
   else if (wheel.open) {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
@@ -5965,6 +6087,15 @@ window.addEventListener('keyup', (event) => {
 
 // Ratón: click izquierdo pega/dispara hacia el cursor; click derecho apunta.
 renderer.domElement.addEventListener('mousedown', (event) => {
+  if (decorating.open && !shopUi.open && !menu.open) {
+    decorating.point(event.clientX, event.clientY);
+    if (event.button === 0) decorating.click();
+    else if (event.button === 1) {
+      event.preventDefault();
+      mouse.middle = true;
+    } else if (event.button === 2) decorating.release();
+    return;
+  }
   if (dialogOpen()) {
     // Al probarse algo, arrastrar gira la vista.
     if (shopUi.live) mouse.middle = true;
@@ -6000,6 +6131,7 @@ window.addEventListener('mousemove', (event) => {
   if (mouse.middle && !is3d()) iso.rotateBy(event.movementX, event.movementY);
   mouse.x = event.clientX;
   mouse.y = event.clientY;
+  decorating.point(event.clientX, event.clientY);
   wheel.point(mouse.x - window.innerWidth / 2, mouse.y - window.innerHeight / 2);
   if (is3d() && document.pointerLockElement) view.look(event.movementX, event.movementY);
 });
@@ -6011,6 +6143,7 @@ window.addEventListener('blur', () => {
 });
 window.addEventListener('wheel', (event) => {
   if (wheel.open) wheel.next(Math.sign(event.deltaY));
+  if (decorating.open && event.target === renderer.domElement) iso.zoomBy(event.deltaY);
   if (dialogOpen() || phone.root.contains(event.target as Node)) return;
   if (is3d()) view.zoomBy(event.deltaY);
   else iso.zoomBy(event.deltaY);
@@ -6035,6 +6168,7 @@ const noRoom = (x: number, z: number): boolean => {
 };
 
 function placePlayer(x: number, z: number): void {
+  homes.drop();
   creative.altitude = null;
   player.aloft = false;
   const y = world.groundAt(x, z);
@@ -6046,6 +6180,7 @@ function placePlayer(x: number, z: number): void {
 function appear(target: { x: number; z: number }): boolean {
   if (downFor >= 0) return false;
   cancelRide();
+  homes.drop();
   if (myBus) leaveBus();
   if (vehicle.occupied) {
     vehicle.occupied = false;
@@ -6125,6 +6260,7 @@ const skyWorld: CollisionWorld = {
 };
 
 function resetPlayer(): void {
+  homes.drop();
   creative.altitude = null;
   player.aloft = false;
   const y = world.groundAt(SPAWN.x, SPAWN.z);
@@ -6139,17 +6275,17 @@ const cameraTarget = new THREE.Vector3();
 
 // --------------------------------------------------------- partida guardada
 
-const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire };
+const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, estate: homes.estate };
 /** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
 const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
   .sort((a, b) => Number(b === vehicle) - Number(a === vehicle));
 function savedNow(): Now | null {
   // A medio viaje no hay un sitio que guardar: se espera a llegar.
-  if (inTestZone || creative.on || away || journey || arrivalFor >= 0 || (cab && cab.stage !== 'wait')) return null;
+  if (inTestZone || creative.on || away || journey || arrivalFor >= 0 || (cab && cab.stage !== 'wait') || homes.busy) return null;
   const arrested = custody?.stage === 'out' ? custody : null;
   return {
-    place: { x: player.position.x, z: player.position.z, state: arrested ? 'custody' : downFor >= 0 ? 'down' : 'up' },
+    place: { ...(homes.doorstep ?? { x: player.position.x, z: player.position.z }), state: arrested ? 'custody' : downFor >= 0 ? 'down' : 'up' },
     health, driven: arrested ? arrested.car : vehicle.occupied ? vehicle : null, own: ownCars, others: keptAbroad(), tagOf: (car) => tagOf(car),
     coming: onTheWay.map((sale) => sale.id), towing: [...towing], doctor: doctorComing, plates: claimed,
     owed: trial && trial.car.health < 97 ? repairPrice(trial.car.health, trial.car.flat.filter(Boolean).length) : 0,
@@ -6165,7 +6301,7 @@ const saving = new Saving({
   },
   marks: (): Marks => ({
     money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
-    corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null,
+    corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null, homes: homes.estate.turns,
   }),
   tell: {
     saved: () => savedNote.show(),
@@ -6218,7 +6354,8 @@ function resumeGame(save: SaveGame): void {
   const { state } = save.place;
   // Recargar no libra de nada: quien caía acaba en el hospital; quien iba detenido, en comisaría, y quien huía sigue huyendo.
   // Si iba en coche, a pie junto a él.
-  const at = state === 'up' && driven ? { x: driven.x, z: driven.z } : save.place;
+  const home = state === 'up' && crime.wantedLevel === 0 ? wakingIn(save.estate) : null;
+  const at = home ? home.door : state === 'up' && driven ? { x: driven.x, z: driven.z } : save.place;
   player.position.set(at.x, 0, at.z);
   if (!appear(at)) resetPlayer();
   if (state === 'down') {
@@ -6229,6 +6366,7 @@ function resumeGame(save: SaveGame): void {
     custody!.car = driven;
   } else {
     health = Math.max(1, save.health);
+    if (home) homes.arrive(home);
     if (crime.wantedLevel > 0) {
       if (!hunt.description) hunt.describe(guise());
       force.tip(at.x, at.z);
@@ -6438,13 +6576,15 @@ function step(dt: number, now: number): void {
   updatePhone(dt, able);
   updateCustody(dt);
   updateAway(dt);
+  homes.update(dt);
+  decorating.update(dt, { x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0), z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0) });
   if (handsUp && (crime.wantedLevel < 1 || vehicle.occupied || ride || player.fallen || !able || mouse.left || ['forward', 'back', 'left', 'right'].some((a) => pressed(a as Action)))) handsUp = false;
   const aiming = onFoot && able && !ride && !player.tied && !player.handling && mouse.right && !dialogOpen();
   const aim = onFoot ? aimDirection() : null;
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   limp = able ? Math.max(0, limp - dt) : 0;
   steady = steadied(steady, dt, aiming, suspect.speed);
-  const input = drive ?? (cabDark > 0 || custody || away ? { x: 0, z: 0, run: false } : {
+  const input = drive ?? (cabDark > 0 || custody || away || homes.busy || homes.dark > 0 || decorating.open ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
@@ -6562,7 +6702,7 @@ function step(dt: number, now: number): void {
   syncPickups();
   suspect.x = px;
   suspect.z = pz;
-  suspect.floor = player.floor;
+  suspect.floor = homes.here ? ALOFT : player.floor;
   suspect.inCar = vehicle.occupied || carrier() !== null;
   suspect.speed = vehicle.occupied ? Math.abs(vehicle.speed) : carrier() ? Math.abs(carrier()!.speed) : player.pace;
   suspect.armed = onFoot && arsenal.equippedId !== null;
@@ -6577,7 +6717,7 @@ function step(dt: number, now: number): void {
   const held = onFoot ? arsenal.equipped(inventory)?.weapon : undefined;
   presence.x = px;
   presence.z = pz;
-  presence.floor = player.floor;
+  presence.floor = homes.here ? ALOFT : player.floor;
   presence.speed = suspect.speed;
   presence.weapon = !held ? 'none' : held.ammoId ? 'gun' : 'melee';
   presence.slung = onFoot && !held && openCarry.shown !== null;
@@ -6666,7 +6806,7 @@ function step(dt: number, now: number): void {
   checkWarrant(dt);
   updateOverheard(dt);
 
-  const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz);
+  const inside = !vehicle.occupied && !creative.flying && (homes.here ? homes.roofed(px, pz) : world.contains(px, pz));
   sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);
   sound.drive({
     running: vehicle.occupied,
@@ -6678,7 +6818,7 @@ function step(dt: number, now: number): void {
     pitch: vehicle.model.bike ? (vehicle.kind === 'cruiser' ? 0.85 : vehicle.kind === 'scooter' ? 1.9 : 1.5) : 1,
     cobbles: world.surfaceAt(vehicle.x, vehicle.z) === 'setts' || world.stepsAt(vehicle.x, vehicle.z),
   }, dt);
-  updateDayNight(dt, inside, player.position);
+  updateDayNight(dt, inside, decorating.at ?? player.position);
   // Con poca luz o lloviendo, quien conduce lleva las luces puestas.
   const dusk = Math.max(cycle.night > 0.25 ? Math.min(1, cycle.night * 1.3) : 0, weather.rain * 0.22);
   const lit = fleet.filter((car) => {
@@ -6700,6 +6840,7 @@ function step(dt: number, now: number): void {
     cuts = from(vehicle?.occupied ? vehicle.y : player.position.y, () => world.updateCutaway(px, pz, player.floor, iso.camera.position, creative.altitude));
     if (train) train.reveal(cameraTarget, iso.camera.position);
   }
+  if (homes.view(is3d(), iso.camera.position, decorating.at ?? player.position)) shade.refresh();
   player.setSilhouette(!is3d() && !vehicle.occupied && !ride && !carrier());
 
   shake.multiplyScalar(Math.exp(-14 * dt));
@@ -6765,6 +6906,10 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (nook) return nook.p < 1 ? [] : [...(Math.abs(nook.car.speed) > 3 ? [] : [key('use', 'Salir')]), key('grab', 'Ver la carga')];
   if (picking) return [key('use', 'Fijar el perno', true)];
   if (searching) return [];
+  if (homes.here) {
+    const use = homes.promptIn({ x: px, z: pz });
+    return [...(use ? [key('use', use)] : []), ...(homes.mine ? [key('grab', 'Decorar')] : [])];
+  }
   if (crowd.nabbable(presence)) return [key('rob', 'Agarrar al ladrón')];
   const van = vanAtHand(px, pz);
   if (crowd.held) return [...(van ? [key('use', 'Meter detrás', true)] : []), key('grab', 'Soltar')];
@@ -6785,6 +6930,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   else if (tasks.prompt(presence)) return [key('use', tasks.prompt(presence)!)];
   else if (meetings.prompt(presence)) return [key('use', meetings.prompt(presence)!)];
   else if (premises.prompt(px, pz)) return [key('use', premises.prompt(px, pz)!)];
+  else if (homes.prompt({ x: px, z: pz })) return [key('use', homes.prompt({ x: px, z: pz })!)];
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
   else if (trunkAtHand(px, pz)) list.push(key('use', 'Abrir el maletero'));
@@ -6890,6 +7036,8 @@ interface CtaApi {
   readonly guide: Guide;
   readonly renderer: THREE.WebGLRenderer;
   readonly finish: Finish;
+  /** Las viviendas, para las pruebas. */
+  readonly homes: HomeDesk;
   advance(steps?: number, dtMs?: number): void;
   /** Llama al tren y dice por dónde va. */
   train(): { stage: string; nose: number; speed: number } | null;
@@ -7019,6 +7167,7 @@ interface CtaApi {
 }
 
 const api: CtaApi = {
+  homes,
   map: mapScreen,
   wetness,
   phone,
@@ -7381,7 +7530,8 @@ async function start(): Promise<void> {
   // Otra partida, u otro barrio que el que se había adelantado: se monta con la pantalla todavía puesta.
   if (save || FIRST !== SPAWN) {
     loading.show(save ? 'Volviendo a donde lo dejaste…' : 'Montando las calles…', 1);
-    const at = save?.place ?? SPAWN;
+    // Quien ha elegido aparecer en casa no vuelve a la calle en la que lo dejó.
+    const at = (save?.place.state === 'up' && wakingIn(save.estate)?.door) || (save?.place ?? SPAWN);
     const files = [...new Set([...(save?.cars ?? []).map((car) => fileOf(kindOf(car))), ...[...parked.kinds(at.x, at.z)].map(fileOf)])].filter((file) => !firstCars.has(file));
     for (const file of files) firstCars.add(file);
     await Promise.race([Promise.all(files.map(loadCar)), new Promise((resolve) => { setTimeout(resolve, 15000); })]);

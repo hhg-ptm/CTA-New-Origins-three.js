@@ -1,0 +1,416 @@
+import * as THREE from 'three';
+import type { Vec2 } from '../core/geom';
+import { moodOf, pieceOf } from '../estate/catalog';
+import { outlineOf, type Placed } from '../estate/decor';
+import { shellOf, type Decor, type Draft, type Estate, type SavedEstate } from '../estate/estate';
+import { listingOf, LISTINGS, TIERS, type Listing } from '../estate/listings';
+import { areaOf, threshold } from '../estate/plan';
+import { circleHitsPolygon } from '../core/geom';
+import type { Wallet } from '../game/economy';
+import type { Outfit } from '../render/outfit';
+import type { Offer, ShopSpec } from '../ui/shop';
+import { Interior } from '../world/estate/interior';
+import { Loft } from '../world/estate/loft';
+import { Block } from '../world/structures';
+import type { World } from '../world/world';
+
+/** Lo que una vivienda pide al juego. */
+export interface HomeGame {
+  world: World;
+  scene: { add(o: THREE.Object3D): void; remove(o: THREE.Object3D): void };
+  wallet: Wallet;
+  at(): Vec2;
+  /** Pone a quien juega de pie ahí, mirando hacia ese rumbo. */
+  place(x: number, z: number, heading: number): void;
+  /** Prepara en la gráfica algo que va a salir a escena. */
+  compile(o: THREE.Object3D): Promise<unknown>;
+  /** Por qué no puede entrar ahora. */
+  barred(): string | null;
+  show(spec: ShopSpec): void;
+  /** Cierra el cartel abierto. */
+  done(): void;
+  note(text: string): void;
+  relit(): void;
+  /** Duerme hasta esa hora. */
+  sleep(hour: number): void;
+  hour(): number;
+  /** Abre el armario ante un espejo. */
+  wardrobe(): void;
+  /** Saca el móvil por la aplicación de negocios. */
+  business(): void;
+  sound(what: 'open' | 'shut' | 'cash'): void;
+}
+
+/** A cuánto del portal se puede entrar. */
+const DOOR_M = 1.7;
+const USE_M = 0.75;
+const FADE_S = 0.35;
+/** Cada cuánto se mira que el bloque de verdad siga apartado: al moverse la ciudad puede volver a montarse. */
+const CHECK_S = 0.5;
+/** Cota de quien está en casa para la gente de la calle: muy por encima. */
+export const ALOFT = 9;
+
+type Trip = { to: Listing | null; stage: 'out' | 'wait' | 'in'; t: number; done: boolean };
+type Spot = { item: Placed; use: 'bed' | 'wardrobe' | 'desk' };
+
+/** Enlace entre las viviendas del jugador y la ciudad: entrar, salir y usar lo que hay dentro. */
+export class HomeDesk {
+  /** Lo que se tapa la pantalla, de 0 a 1. */
+  dark = 0;
+  interior: Interior | null = null;
+  private stub: Block | null = null;
+  private trip: Trip | null = null;
+  private checkIn = 0;
+  private items: readonly Placed[] = [];
+
+  constructor(readonly estate: Estate<Outfit>, private readonly game: HomeGame) {}
+
+  /** Vivienda en la que se está, propia o de visita. */
+  get here(): Listing | null {
+    return this.interior?.loft.listing ?? null;
+  }
+
+  get busy(): boolean {
+    return this.trip !== null;
+  }
+
+  /** Color, fuerza y alcance de la luz de la casa. */
+  get glow(): { color: number; power: number; reach: number } | null {
+    if (!this.interior) return null;
+    const mood = moodOf(this.mood);
+    const lamps = this.items.reduce((sum, o) => sum + (pieceOf(o.piece)!.light ?? 0), 0);
+    return { color: mood.color, power: mood.power * (1 + Math.min(0.5, lamps * 0.08)), reach: 17 };
+  }
+
+  private mood = 'calida';
+
+  /** Bajo techo; en la terraza se está al raso. */
+  roofed(x: number, z: number): boolean {
+    return this.interior?.loft.roofed(x, z) ?? false;
+  }
+
+  private doorNear({ x, z }: Vec2): Listing | null {
+    return LISTINGS.find((l) => Math.hypot(l.door.x - x, l.door.z - z) < DOOR_M) ?? null;
+  }
+
+  // ------------------------------------------------------------------ calle
+
+  prompt(at: Vec2): string | null {
+    const l = this.doorNear(at);
+    if (!l) return null;
+    return this.estate.has(l.id) ? `Entrar en casa: ${l.name}` : `Ver el piso en venta: ${l.name}`;
+  }
+
+  /** Usa el portal que se tiene delante. */
+  interact(at: Vec2): boolean {
+    const l = this.doorNear(at);
+    if (!l) return false;
+    if (this.estate.has(l.id)) this.go(l);
+    else this.game.show(this.sign(l));
+    return true;
+  }
+
+  /** De visita: el cartel, para quedárselo. */
+  offer(): void {
+    if (this.here && !this.mine) this.game.show(this.sign(this.here));
+  }
+
+  /** El cartel del portal: verlo por dentro o comprarlo. */
+  private sign(l: Listing): ShopSpec {
+    const inside = this.here === l;
+    const offers = (): Offer[] => [
+      ...(inside ? [] : [{ id: 'ver', name: 'Verlo por dentro', image: '', price: 0, verb: 'Subir a verlo', text: `${l.text} Se enseña sin compromiso, con los muebles que trae.`, run: () => this.climb(l) }]),
+      this.estate.has(l.id) ? inside ? { id: 'mio', name: l.name, image: '', price: 0, tag: 'Tuyo', verb: 'Quedarte', text: 'Ya es tuyo: puedes dormir, cambiarte y decorarlo.', run: () => { this.game.done(); return ''; } } : { id: 'mio', name: 'Entrar', image: '', price: 0, tag: 'Tuyo', verb: 'Entrar en casa', text: 'Ya es tuyo.', run: () => this.climb(l) }
+        : { id: 'comprar', name: 'Comprarlo', image: '', price: l.price, verb: 'Comprar', text: `${TIERS[l.tier]}, ${Math.round(areaOf(l.plan))} m² en la planta ${l.floor}.${l.garage ? ' Con garaje: te dejan el coche en la puerta.' : ''}`, ...(this.game.wallet.canAfford(l.price) ? {} : { blocked: 'No te llega' }), run: () => this.buy(l) ?? 'No te llega.' },
+    ];
+    return { name: 'Se vende', line: `${l.name}, ${l.street}.`, sign: { board: 0x2f5d50, trim: 0xd8b45a, ink: '#f5efdc', font: 'serif' }, money: () => this.game.wallet.balance, tabs: [{ title: 'El piso', empty: '', offers }] };
+  }
+  /** A dónde se va al cerrar el cartel. */
+  private leaveShop: Listing | null = null;
+  private climb(l: Listing): string {
+    this.leaveShop = l;
+    this.game.done();
+    return '';
+  }
+
+  /** Lo compra, aquí o por el móvil. Devuelve lo que se cuenta, o nada si no llega. */
+  buy(l: Listing): string | null {
+    const { wallet } = this.game;
+    const paid = this.estate.buy(l, (n) => {
+      wallet.concept = l.name;
+      return wallet.spend(n);
+    });
+    if (!paid) return null;
+    if (this.here === l) this.estate.inside = l.id;
+    this.game.sound('cash');
+    return this.here === l ? `${l.name} es tuyo.` : `${l.name} es tuyo. Ya puedes entrar por el portal.`;
+  }
+
+  /** ¿Está en casa, o en la puerta, de una vivienda propia con garaje? Ahí traen el coche sin cobrar. */
+  get parks(): boolean {
+    const at = this.game.at();
+    const l = this.here ?? this.doorNear(at);
+    return l !== null && l.garage === true && this.estate.has(l.id);
+  }
+
+  /** Viviendas propias, para el mapa. Se rehace solo cuando cambian. */
+  private marked: readonly (Vec2 & { name: string })[] = [];
+  get marks(): readonly (Vec2 & { name: string })[] {
+    const { owned } = this.estate;
+    if (owned.length !== this.marked.length || owned.some((l, i) => l.name !== this.marked[i]!.name)) this.marked = owned.map((l) => ({ x: l.door.x, z: l.door.z, name: l.name }));
+    return this.marked;
+  }
+
+  // ------------------------------------------------------------ entrar y salir
+
+  /** Sube a una vivienda o, con `null`, baja a la calle. */
+  go(to: Listing | null): void {
+    if (this.trip) return;
+    const why = to ? this.game.barred() : null;
+    if (why) {
+      this.game.note(why);
+      return;
+    }
+    this.game.sound('open');
+    this.trip = { to, stage: 'out', t: 0, done: false };
+  }
+
+  /** Ya en casa, sin fundido: al abrir la partida. */
+  arrive(l: Listing): void {
+    this.move(l);
+  }
+
+  private move(to: Listing | null): boolean {
+    const from = this.here;
+    this.drop();
+    if (!to) {
+      if (from) this.game.place(from.door.x, from.door.z, from.door.face + Math.PI);
+      return true;
+    }
+    const own = this.game.world.blockOf(to.block);
+    if (!own) return false;
+    const def = own.plot;
+    const loft = new Loft(to, def, shellOf(to));
+    const decor = this.estate.decorOf(to);
+    this.interior = new Interior(this.game.world.mats, loft, (room) => decor.looks[room]!, decor.items);
+    own.gone = true;
+    own.setHidden(false);
+    this.stub = new Block(this.game.world.mats, { ...def, y1: loft.y - 0.1, flats: { ...def.flats!, floors: to.floor, cut: true } });
+    this.game.scene.add(this.stub.root);
+    this.game.scene.add(this.interior.root);
+    this.game.world.loft = loft;
+    this.settle(decor);
+    this.estate.inside = this.estate.has(to.id) ? to.id : null;
+    const at = threshold(to.plan);
+    const p = loft.toWorld(at.x, at.z);
+    const q = loft.toWorld(at.x + at.dx, at.z + at.dz);
+    this.game.place(p.x, p.z, Math.atan2(q.x - p.x, q.z - p.z));
+    this.game.relit();
+    return true;
+  }
+
+  /** Deja la vivienda sin más y devuelve el bloque a su sitio. */
+  drop(): void {
+    const { interior, stub } = this;
+    if (!interior) return;
+    const own = this.game.world.blockOf(interior.loft.listing.block);
+    if (own) {
+      own.gone = false;
+      own.setHidden(false);
+    }
+    this.game.scene.remove(interior.root);
+    interior.dispose();
+    if (stub) {
+      this.game.scene.remove(stub.root);
+      stub.root.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose(); });
+    }
+    this.interior = null;
+    this.stub = null;
+    this.game.world.loft = null;
+    this.estate.inside = null;
+    this.items = [];
+    this.game.relit();
+  }
+
+  /** Pone en la casa los muebles y la luz de una decoración. */
+  private settle(decor: Decor): void {
+    this.items = decor.items;
+    this.mood = decor.mood;
+    this.interior!.loft.furnish(decor.items);
+  }
+
+  /** Enseña una reforma a medias. */
+  preview(draft: Draft, walls = false): void {
+    const { interior } = this;
+    if (!interior) return;
+    if (walls) interior.paint((room) => draft.decor.looks[room]!);
+    interior.loosen(draft.items);
+    this.settle(draft.decor);
+    this.game.relit();
+  }
+
+  /** Vuelve a como está de verdad. */
+  refresh(): void {
+    const { interior, here } = this;
+    if (!interior || !here) return;
+    const decor = this.estate.decorOf(here);
+    interior.paint((room) => decor.looks[room]!);
+    interior.furnish(decor.items);
+    this.settle(decor);
+    // Puede haberse quedado dentro de un mueble.
+    const at = this.game.at();
+    if (interior.loft.touches(at.x, at.z, 0.24)) {
+      const t = threshold(here.plan);
+      const p = interior.loft.toWorld(t.x, t.z);
+      this.game.place(p.x, p.z, interior.loft.angle);
+    }
+    this.game.relit();
+  }
+
+  // ---------------------------------------------------------------- en casa
+
+  /** La cama, el armario o el escritorio que se tiene a mano; o la puerta. */
+  private spot(at: Vec2): Spot | null {
+    const { interior } = this;
+    if (!interior) return null;
+    const p = interior.loft.toPlan(at.x, at.z);
+    let best: { spot: Spot; far: number } | null = null;
+    for (const item of this.items) {
+      const piece = pieceOf(item.piece)!;
+      if (piece.use !== 'bed' && piece.use !== 'wardrobe' && piece.use !== 'desk') continue;
+      if (!circleHitsPolygon(p.x, p.z, USE_M, outlineOf(item, piece)) || interior.loft.shell.plan.rooms.some((r) => inRoom(r, p) !== inRoom(r, item))) continue;
+      const far = Math.hypot(item.x - p.x, item.z - p.z);
+      if (!best || far < best.far) best = { spot: { item, use: piece.use }, far };
+    }
+    return best?.spot ?? null;
+  }
+
+  private atDoor(at: Vec2): boolean {
+    const { interior } = this;
+    if (!interior) return false;
+    const p = interior.loft.toPlan(at.x, at.z);
+    const t = threshold(interior.loft.listing.plan);
+    return Math.hypot(p.x - t.x, p.z - t.z) < 1;
+  }
+
+  /** Qué se puede hacer con la tecla de usar. */
+  promptIn(at: Vec2): string | null {
+    const spot = this.spot(at);
+    const own = this.here !== null && this.estate.has(this.here.id);
+    if (spot && own) return { bed: 'Echarte a dormir', wardrobe: 'Abrir el armario', desk: 'Consultar tus negocios' }[spot.use];
+    if (this.atDoor(at)) return this.here?.plan.entry.lift ? 'Bajar a la calle' : 'Salir a la calle';
+    return null;
+  }
+
+  get mine(): boolean {
+    return this.here !== null && this.estate.has(this.here.id);
+  }
+
+  use(at: Vec2): void {
+    if (this.trip) return;
+    const spot = this.mine ? this.spot(at) : null;
+    if (spot?.use === 'bed') this.game.show(this.bed());
+    else if (spot?.use === 'wardrobe') this.game.wardrobe();
+    else if (spot?.use === 'desk') this.game.business();
+    else if (this.atDoor(at)) this.go(null);
+  }
+
+  private bed(): ShopSpec {
+    const until = (hour: number, name: string, text: string): Offer => ({
+      id: name, name, image: '', price: 0, tag: `${hour}:00`, verb: 'Dormir', text,
+      run: () => {
+        this.sleepUntil = hour;
+        this.game.done();
+        return '';
+      },
+    });
+    return {
+      name: 'A dormir', line: 'Descansas y te recuperas. Los negocios siguen a su ritmo: por dormir no producen más.', money: () => this.game.wallet.balance, sign: { board: 0x26324a, trim: 0xd8cdb8, ink: '#f4ecd8', font: 'serif' },
+      tabs: [{ title: 'Hasta cuándo', empty: '', offers: () => [until(8, 'Hasta la mañana', 'Te levantas con la ciudad abriendo.'), until(14, 'Hasta mediodía', 'A la hora de comer.'), until(21, 'Hasta la noche', 'Sales cuando se van las luces.')] }],
+    };
+  }
+  private sleepUntil: number | null = null;
+  private sleepT = 0;
+
+  /** Se llama al cerrar cualquier cartel de los que abre una casa. */
+  closed(): void {
+    const to = this.leaveShop;
+    this.leaveShop = null;
+    if (to) this.go(to);
+    if (this.sleepUntil !== null) this.sleepT = 0.0001;
+  }
+
+  // ------------------------------------------------------------------ bucle
+
+  update(dt: number): void {
+    this.updateTrip(dt);
+    if (this.sleepT > 0) {
+      const before = this.sleepT;
+      this.sleepT += dt;
+      this.dark = Math.max(this.dark, this.sleepT < 1.6 ? Math.min(1, this.sleepT / 0.6) : 1 - (this.sleepT - 1.6) / 0.7);
+      if (before < 1 && this.sleepT >= 1 && this.sleepUntil !== null) {
+        this.game.sleep(this.sleepUntil);
+        this.sleepUntil = null;
+      }
+      if (this.sleepT > 2.3) {
+        this.sleepT = 0;
+        this.dark = 0;
+      }
+    }
+    if (!this.interior) return;
+    this.checkIn -= dt;
+    if (this.checkIn > 0) return;
+    this.checkIn = CHECK_S;
+    const own = this.game.world.blockOf(this.interior.loft.listing.block);
+    if (own && !own.gone) {
+      own.gone = true;
+      own.setHidden(false);
+    }
+  }
+
+  private updateTrip(dt: number): void {
+    const { trip } = this;
+    if (!trip) return;
+    trip.t += dt;
+    if (trip.stage === 'out') {
+      this.dark = Math.min(1, trip.t / FADE_S);
+      if (this.dark < 1) return;
+      if (!this.move(trip.to)) this.game.note('Ahora no se puede subir.');
+      trip.stage = 'wait';
+      trip.t = 0;
+      const made = this.interior?.root;
+      const ready = (): void => { trip.done = true; };
+      if (made) this.game.compile(made).then(ready, ready);
+      else ready();
+    } else if (trip.stage === 'wait') {
+      // Un par de fotogramas para que la cámara y las sombras se asienten.
+      if ((!trip.done || trip.t < 0.25) && trip.t < 5) return;
+      trip.stage = 'in';
+      trip.t = 0;
+      this.game.sound('shut');
+    } else {
+      this.dark = Math.max(0, 1 - trip.t / FADE_S);
+      if (this.dark === 0) this.trip = null;
+    }
+  }
+
+  /** Corta los muros que estorban; devuelve si hay que rehacer las sombras. */
+  view(solid: boolean, camera: THREE.Vector3, focus: Vec2): boolean {
+    if (!this.interior) return false;
+    return solid ? this.interior.showSolid() : this.interior.cutaway(focus.x, focus.z, camera);
+  }
+
+  /** El sitio de la calle que se guarda estando en casa. */
+  get doorstep(): Vec2 | null {
+    return this.here ? { x: this.here.door.x, z: this.here.door.z } : null;
+  }
+
+}
+
+/** En qué vivienda toca aparecer al abrir esa partida. */
+export function wakingIn(saved: Pick<SavedEstate, 'main' | 'wake' | 'inside' | 'homes'> | undefined): Listing | null {
+  const id = saved && (saved.wake ? saved.main : saved.inside);
+  return id && saved.homes.some((h) => h.id === id) ? listingOf(id) ?? null : null;
+}
+
+const inRoom = (r: { x0: number; x1: number; z0: number; z1: number }, p: Vec2): boolean => p.x >= r.x0 && p.x < r.x1 && p.z >= r.z0 && p.z < r.z1;

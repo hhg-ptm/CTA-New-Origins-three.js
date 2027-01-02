@@ -11,6 +11,7 @@ import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 import { dealsPage, type DealsHost } from './apps/deals';
 import { zonesPage, type ZonesHost } from './apps/zones';
+import { homesPage, type HomesHost } from './apps/homes';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
@@ -46,6 +47,8 @@ export interface PhoneHost {
   gift(friend: Friend, euros: number): boolean;
   cars(): MyCar[];
   bring(index: number): string;
+  /** Lo que cobra el mecánico ahora por traer uno. */
+  towFee(broken: boolean): number;
   /** Lo reservado que espera en un concesionario. */
   reserved(): readonly { name: string; image: string; dealer: string; left: number; at: Vec2 }[];
   /** Desde el móvil solo se compran y se venden vehículos: lo demás, en su tienda. */
@@ -84,6 +87,7 @@ export interface PhoneHost {
   premises: PremisesHost;
   deals: DealsHost;
   zones: ZonesHost;
+  homes: HomesHost;
   inbox: Inbox;
   ledger: Ledger;
 }
@@ -159,12 +163,18 @@ export class PhoneApps {
         app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
         app('deal', 'Tratos', '#3f6b4e', () => dealsPage(this.phone, host.deals), host.deals.empire.trade.orders.filter((o) => o.state === 'asked').length),
         app('zones', 'Zonas', '#8a4a3c', () => zonesPage(this.phone, host.zones), Number(host.zones.empire.war.threat !== null) + Number(host.zones.empire.war.attack !== null)),
+        app('home', 'Casas', '#2f5d50', () => homesPage(this.phone, host.homes)),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),
         app('settings', 'Ajustes', '#6d6a68', () => this.settings())), dock];
     },
   };
+
+  /** Abre el móvil por «Negocios»: el escritorio de casa. */
+  openBusiness(): void {
+    this.phone.go(premisesPage(this.phone, this.host.premises));
+  }
 
   // ---------------------------------------------------------------- llamadas
 
@@ -412,7 +422,7 @@ export class PhoneApps {
       ]), ...host.cars().flatMap((c, i) => [
         h('div.ph-line', {}, h('img.ph-thumb', { src: c.image, alt: '' }), h('span', {}, h('b', {}, c.name), h('small', {}, c.broken ? 'Destrozado' : `${c.street} · ${metres(far(c, host.me()))}`))),
         h('div.ph-pair', {}, btn('ph-chip', () => { host.guide(c, c.name); this.phone.toast('Marcado en el mapa.'); }, 'Marcar'),
-          btn('ph-chip', () => this.phone.toast(host.bring(i)), `Que me lo traigan · ${euros(TOW_FEE + (c.broken ? FIX_FEE : 0))}`)),
+          btn('ph-chip', () => this.phone.toast(host.bring(i)), `Que me lo traigan · ${host.towFee(c.broken) === 0 ? 'gratis' : euros(host.towFee(c.broken))}`)),
       ])],
     };
   }

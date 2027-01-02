@@ -15,6 +15,8 @@ export interface MapNow {
   cars: readonly Vec2[];
   /** Lo que marca el encargo en marcha. */
   jobs: readonly (Vec2 & { name: string })[];
+  /** Casas del jugador. */
+  homes: readonly (Vec2 & { name: string })[];
   /** Agentes y coches patrulla; con rumbo, se ve hacia dónde miran. */
   police: readonly (Vec2 & { heading?: number | undefined })[];
   /** Zona en la que lo buscan. */
@@ -88,6 +90,11 @@ export class Minimap {
       ctx.lineWidth = 1.5;
       ctx.fill();
       ctx.stroke();
+    }
+    for (const o of now.homes) {
+      const [x, y] = toScreen(view, o.x, o.z);
+      const [ex, ey] = this.edge(x, y, 10);
+      if (ex === x && ey === y) drawMark(ctx, 'home', x, y, 18);
     }
     // El coche propio y el destino no se pierden: si caen fuera, se quedan en el borde.
     for (const c of now.cars) if (Math.hypot(c.x - now.me.x, c.z - now.me.z) > 4) drawMark(ctx, 'car', ...this.edge(...toScreen(view, c.x, c.z), 11), 18);

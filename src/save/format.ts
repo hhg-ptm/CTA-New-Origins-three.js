@@ -4,7 +4,7 @@ import { bool, list, maybe, Misshapen, num, object, one, plain, record, spare, s
  * Cómo se escribe una partida. Al cambiar algo de aquí hay que subir `VERSION` y añadir en `UPGRADES` el paso desde la
  * anterior: una partida guardada hace meses tiene que seguir abriéndose.
  */
-export const VERSION = 5;
+export const VERSION = 6;
 
 const spot = { x: num, z: num };
 const slot = object({ id: str, qty: within(1, 1e6), meta: maybe(record(plain)) });
@@ -63,6 +63,11 @@ const war = object({
   rest: num,
 });
 
+/** Viviendas: cada mueble va en una línea, que hay muchos. */
+const estate = object({
+  main: maybe(str), wake: bool, inside: maybe(str), homes: list(object({ id: str, mood: str, looks: record(str), items: list(str) })), store: record(within(0, 1e6)), outfits: list(object({ name: str, outfit: str })),
+});
+
 const save = object({
   version: num,
   /** Cuándo se guardó, en milisegundos desde 1970. */
@@ -100,6 +105,8 @@ const save = object({
   chats: list(object({ from: str, unread: num, texts: list(object({ text: str, mine: bool, at: str })) })),
   /** Negocios del jugador. */
   empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade), law: spare(law), missions: spare(missions), war: spare(war) }),
+  /** Casas del jugador, su almacén de muebles y los conjuntos del armario. */
+  estate: spare(estate),
 });
 
 export type SaveGame = Shape<typeof save>;
@@ -117,6 +124,8 @@ const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record
   3: (old) => old,
   // La 5 trae zonas, bandas y vigilantes: sin ellas, la ciudad está repartida como al empezar.
   4: (old) => old,
+  // La 6 trae las viviendas: sin ellas, no se tiene ninguna.
+  5: (old) => old,
 };
 
 export type Reading = { ok: true; save: SaveGame } | { ok: false; why: 'broken' | 'newer'; detail: string };
