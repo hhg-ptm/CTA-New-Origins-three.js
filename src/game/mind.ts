@@ -43,7 +43,7 @@ export interface Presence {
   speed: number;
   /** Lo que lleva en la mano. */
   weapon: 'none' | 'melee' | 'gun';
-  /** Lleva un arma larga de fuego colgada, sin empuñar. */
+  /** Lleva colgada, sin empuñar, un arma larga de fuego sin licencia. */
   slung?: boolean;
   aiming: boolean;
   /** Hacia dónde apunta. */
@@ -2580,7 +2580,7 @@ export class Crowd {
     return true;
   }
 
-  /** Ve un arma larga colgada: la mira, lo comenta y, según sea, se aparta. No huye ni llama a nadie. */
+  /** Ve un arma larga sin licencia colgada: la mira, lo comenta y, según sea, se aparta. No huye ni llama a nadie. */
   private eyeGun(m: Mind, p: Presence, dist: number): boolean {
     if (this.clock < m.uneasy || m.talk || !ROUTINE.has(m.act) || m.act === 'scene' || posted(m) || p.inCar || dist > 8 || !inView(this.sensor(m), p)) return false;
     m.uneasy = this.clock + 40 + this.rnd() * 20;

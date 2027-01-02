@@ -160,7 +160,7 @@ import { Reticle } from './ui/reticle';
 import { createDroppedModel, createWeaponModel, createWeaponPickupModel, weaponHold } from './game/weaponView';
 import { GroundWeapons, type Dropped } from './game/groundWeapons';
 import { CARRY, POCKETS, reachOf, regain, release, rivals, roomFor, Slots } from './game/loadout';
-import { OpenCarry, shownOf } from './game/openCarry';
+import { illegalShown, OpenCarry } from './game/openCarry';
 import { SeatGuns } from './game/seatGuns';
 import { swapScreen } from './ui/swap';
 import { gripHand } from './game/gripHands';
@@ -3120,17 +3120,9 @@ function settleFallen(): void {
   }
 }
 
-/** El agente más cercano de los que lo veían la última vez que se miró. */
-let watcher: NpcAgent | null = null;
 /** Policías que ven al jugador: misma planta y sin muro entre medias. */
 function policeWatching(px: number, pz: number, floor: number, reach = 10): number {
   let count = 0;
-  let closest = Infinity;
-  watcher = null;
-  const saw = (agent: NpcAgent, dist: number): void => {
-    count += 1;
-    if (dist < closest) [watcher, closest] = [agent, dist];
-  };
   for (const agent of [...npcs.agents, ...patrols.aboard]) {
     if (!agent.active || !agent.alive || agent.role !== 'police' || agent.floor !== floor) continue;
     const dx = px - agent.x;
@@ -3138,30 +3130,25 @@ function policeWatching(px: number, pz: number, floor: number, reach = 10): numb
     const dist = Math.hypot(dx, dz);
     if (dist > reach) continue;
     if (dist < 0.2) {
-      saw(agent, dist);
+      count += 1;
       continue;
     }
-    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) saw(agent, dist);
+    if (clearLine(world, agent.x, agent.z, dx / dist, dz / dist, dist, floor, shotLine(agent.y + GUN_M, player.position.y + CHEST_M - player.low, dist), 0.3)) count += 1;
   }
   return count;
 }
 
-const openCarry = new OpenCarry(() => shownOf(arsenal.owned(inventory)), () => policeWatching(player.position.x, player.position.z, player.floor));
+const openCarry = new OpenCarry(() => illegalShown(arsenal.owned(inventory)), () => policeWatching(player.position.x, player.position.z, player.floor));
 
-/** Un arma sin licencia a la vista es delito; una larga con licencia, colgada, se avisa y luego se multa. */
+/** Un arma sin licencia a la vista es delito. Las que están a su nombre se llevan colgadas sin más. */
 function updateOpenCarry(dt: number, onFoot: boolean): void {
-  const told = openCarry.update(dt, onFoot && !dialogOpen() && !(creative.on && creative.calm), crime.wantedLevel);
-  if (!told) return;
-  if (told.notice === 'warn') {
-    if (watcher) force.admonish(watcher, player.position);
-    notify('Un agente te ha visto con el arma colgada. Déjala en un coche o suéltala: si sigue a la vista, te multará.', 5200);
-    return;
-  }
+  const seen = openCarry.update(dt, onFoot && !dialogOpen() && !(creative.on && creative.calm));
+  if (seen === 0) return;
   const { x, z } = player.position;
-  crime.report(told.notice === 'illegal' ? 'illegal_weapon' : 'brandish', told.notice === 'illegal' ? told.seen : 1, x, z, performance.now() / 1000);
+  crime.report('illegal_weapon', seen, x, z, performance.now() / 1000);
   deed = guise();
   raise(player.position);
-  notify(told.notice === 'illegal' ? 'Un agente te ha visto con un arma sin registrar.' : 'Sigues con el arma a la vista: un agente viene a multarte.', 3600);
+  notify('Un agente te ha visto con un arma sin registrar.', 3600);
 }
 
 // ------------------------------------------------------------------- diálogos
@@ -6747,7 +6734,7 @@ function step(dt: number, now: number): void {
   presence.floor = player.floor;
   presence.speed = suspect.speed;
   presence.weapon = !held ? 'none' : held.ammoId ? 'gun' : 'melee';
-  presence.slung = onFoot && !held && openCarry.shown !== null;
+  presence.slung = onFoot && !held && openCarry.shown;
   presence.aiming = player.isAiming;
   const facing = aimDirection();
   presence.dirX = facing.dx;
