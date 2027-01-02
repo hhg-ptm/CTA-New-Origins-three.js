@@ -43,8 +43,8 @@ ortográfica) ya no existe.
    14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
-   Fases 2 (locales y producción) y 3 (ventas y personal): **hechas y aprobadas.** Primera mitad de la 4 (mejoras, sospecha con registros y
-   encargos): **hecha, pendiente de su visto bueno.** Faltan las bandas, las zonas y los tiroteos, que son la otra mitad, y las viviendas.
+   Fases 2 (locales y producción), 3 (ventas y personal) y primera mitad de la 4 (mejoras, sospecha con registros y encargos): **hechas y
+   aprobadas.** Segunda mitad de la 4 (zonas, bandas, ataques y vigilantes): **hecha, pendiente de su visto bueno.** Faltan las viviendas.
 8. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -991,8 +991,9 @@ ortográfica) ya no existe.
 - **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
   debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
 - **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
-- **Partida**: versión 4. Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos.
-- Todo se une al juego en `src/street`: `desk.ts`, `meetings.ts`, `tasks.ts` y `raid.ts`. Capturas: `docs/evidence/negocios/`.
+- **Partida**: versión 5. Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos; las de la 4, con las
+  bandas como al principio.
+- Todo se une al juego en `src/street`: `desk.ts`, `meetings.ts`, `tasks.ts`, `raid.ts`, `crews.ts` y `shots.ts`. Capturas: `docs/evidence/negocios/`.
 
 **Ventas y personal**
 
@@ -1036,9 +1037,28 @@ ortográfica) ya no existe.
 **Encargos** (`src/empire/missions.ts` y `src/empire/missions/`, puestos en la calle por `src/street/tasks.ts`)
 
 - Motor por pasos, con plazo, sitio, personaje, premio y consecuencia. Hasta tres a la vez. Se aceptan en «Tratos» y el objetivo sale arriba.
-- Hay seis: un préstamo para empezar, contactos nuevos, un bulto perdido entre tres paradas, el proveedor que no cobra, sacar a un empleado de comisaría y levantar
-  un precinto. El préstamo y el proveedor solo salen una vez.
+- Hay doce. Seis son de la policía y del negocio: un préstamo para empezar, contactos nuevos, un bulto perdido entre tres paradas, el proveedor que no cobra, sacar a un empleado de comisaría y levantar
+  un precinto. Otros seis, de bandas (`missions/turf.ts`): hablar con quien amenaza, traer a un secuestrado, abrir zona, echar a una banda de su esquina, defender un
+  envío y un trato definitivo con una de ellas. El préstamo, el proveedor y el trato solo salen una vez.
 - Si la misión de Casimiro solo está citada, arriba se lee antes el encargo aceptado.
+
+**Zonas y bandas** (`src/empire/sectors.ts`, `gangs.ts` y `war.ts`; en la calle, `src/street/crews.ts`)
+
+- Catorce zonas (`barrios.ts`) con cien puntos cada una entre el jugador, las bandas y nadie. Con 40, y por delante de los demás, se manda. Suben vendiendo, teniendo un
+  local y con encargos.
+- Cuatro bandas inventadas: Los Cigüeños (rojo), La Persiana (verde), Los del Túnel (ámbar) y Nocturna (morado). Cada una tiene dinero, gente, carácter, forma de atacar y
+  trato con las demás. Si pierden calle, pierden gente. Entre ellas también se pelean.
+- El enfado sube por vender en su zona, quitarles sitio o herir a los suyos, y baja solo. Primero avisan, luego amenazan y dejan una jornada para contestar: pagar, irse de
+  la zona, hablarlo en persona o plantarse. Hay un ataque a la vez, con aviso de cuatro minutos (seis con cámaras) y tres jornadas entre uno y otro.
+- Lejos del jugador, el ataque se decide con números: vigilantes y puerta contra atacantes. A menos de 140 m salen personas, hasta ocho, que se cubren y disparan como la
+  policía (`src/game/gunfight.ts`, compartido). Cuando queda un tercio, se van.
+- Se pueden llevar como mucho 250 € y 8 unidades, romper la puerta una jornada (el cerrajero la arregla antes, desde el ordenador) o llevarse a un empleado, que vuelve a las
+  dos jornadas.
+- **Vigilantes**: puesto nuevo, 45 € por jornada, de uno a cuatro según el local. Están en la puerta y pelean solos. Si caen, el puesto queda libre.
+- A quien no lleva un arma a la vista solo le disparan si se pone en medio. Los tiros cuentan como delito y atraen a una patrulla; herir a alguien de una banda no lo
+  denuncia nadie.
+- En su zona, una banda para en una esquina, con más gente cuanto más manda. Esa gente se descuenta de los vecinos.
+- Móvil: aplicación «Zonas». Mapa: botón «Ver quién manda».
 
 ### Mapa y rutas
 
@@ -1130,7 +1150,10 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
 - En un registro, los coches paran donde llega la calzada, a unos 85 m de la puerta en Aldea Moret, y los agentes hacen el resto a pie.
 - Un registro lejos del jugador se resuelve solo con cuentas y un mensaje.
-- Faltan el puesto de seguridad y los encargos de bandas: son de la segunda mitad de la fase 4.
+- Un ataque empieza a tiros en cuanto los atacantes ven a los vigilantes, aunque el aviso del móvil aún marque unos segundos.
+- La gente de las bandas va a pie: no llegan en coche ni persiguen al jugador si se aleja en el suyo.
+- La emboscada a un distribuidor solo se ha probado con números, no en la calle.
+- Con las zonas a la vista, de lejos no se pintan los iconos del mapa y algún nombre del centro se esconde hasta acercarse.
 - Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 
 - Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio

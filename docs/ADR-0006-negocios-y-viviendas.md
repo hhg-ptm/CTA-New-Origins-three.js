@@ -1,11 +1,14 @@
 # ADR-0006 — Negocios, bandas y viviendas
 
-- **Estado:** aprobada el 2027-01-01. Fases 2 y 3 aprobadas. Primera mitad de la 4 hecha, pendiente de visto bueno. Lo demás, sin empezar.
+- **Estado:** aprobada el 2027-01-01. Fases 2, 3 y primera mitad de la 4 aprobadas. Segunda mitad de la 4 hecha, pendiente de visto bueno. Las viviendas, sin empezar.
 - **Cambios al hacer la fase 3:** citas, visitas y empleados van juntos en `src/street/meetings.ts`, porque los tres son gente con un puesto; pedidos y personal, en
   `src/empire/trade.ts`. El puesto de seguridad pasa a la fase 4: sin bandas no tendría nada que hacer.
 - **Cambios al hacer la primera mitad de la fase 4:** la sospecha está en `src/empire/law.ts` y no en `suspicion.ts`, con el registro entero. Las patrullas reciben un
   recado (`Patrols.errand`) en vez de tener coches propios. La multa sale solo de la caja: a deber, un registro arruinaba toda la cadena. El puesto de
   seguridad pasa a la segunda mitad, con las bandas. Hay seis encargos, no tres, porque ninguno de ellos las necesita.
+- **Cambios al hacer la segunda mitad de la fase 4:** la guerra usa su propio azar, para no cambiar el resto de la economía. Lo que se pierde en un ataque tiene tope, y una
+  puerta rota dura una jornada: sin esos límites, los ingresos caían a la mitad. Los rehenes vuelven solos a las dos jornadas. Los vigilantes y las bandas los lleva
+  `src/street/crews.ts`; no son vecinos del censo mientras están en la calle.
 - **Decidido:** Firebase se configura más adelante; barrios reales con bandas inventadas; la fase 4 se aprueba en dos mitades.
 - **Fecha:** 2027-01-01
 - **Auditado sobre:** `prototipo-hito-1` en `6b378fa`, y `origin/master` en `d0f048e` para el guardado.

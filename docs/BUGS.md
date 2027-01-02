@@ -7,6 +7,22 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios, segunda mitad de la fase 4, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* Recargar la partida arreglaba gratis una puerta reventada: no se leía lo guardado.
+- *prueba* Echar a una banda de su esquina daba 21 puntos y no los 20 que promete.
+- *prueba* Un secuestro dejaba un local parado durante jornadas. Al encargado no se lo llevan y al rehén lo sueltan a las dos jornadas.
+- *jugando* Mataban en diez segundos a quien pasaba desarmado por delante. Ahora solo le tiran si se pone en medio.
+- *jugando* La primera figura armada se compilaba en pleno ataque y costaba un fotograma de 33 ms. Se compila al empezar.
+- *jugando* En el mapa, los iconos tapaban quién manda en cada zona.
+
+Paridad contra `f9dcde5`: 30 paradas cambian de estado, y ninguna de las 547 huellas de mallas. La causa son las bandas que paran en su esquina, que es lo buscado: se
+descuentan de los vecinos y eso mueve a los demás. Repetida quitando solo esas esquinas, la policía, los tiros y los vecinos dan un estado idéntico; quedan cinco
+paradas en las que solo cambia el tamaño de la página, por la aplicación «Zonas» y el botón del mapa, y una imagen de la tienda que difiere en 5 niveles como mucho, sin
+causa identificada. Las 1.239 pruebas pasan con 60 s de margen.
+
 ## Negocios, primera mitad de la fase 4, 2 de enero
 
 Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:

@@ -104,3 +104,8 @@ El cultivo baja a 9.000 €. Sin bandas ni mejoras: son de la fase 4.
 
 Mejoras de los locales, sospecha y registros con las patrullas de siempre, y motor de encargos con los seis que no necesitan bandas. El guardado pasa a la
 versión 4.
+
+## 2 de enero de 2027: negocios, segunda mitad de la fase 4
+
+Catorce zonas con influencia, cuatro bandas inventadas, amenazas, ataques con gente de verdad o con números, vigilantes, seis encargos más (doce en total), aplicación
+«Zonas» y capa del mapa. Disparar y cubrirse en grupo sale de la policía a `src/game/gunfight.ts`. El guardado pasa a la versión 5.
