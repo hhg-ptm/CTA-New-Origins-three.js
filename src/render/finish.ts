@@ -96,6 +96,37 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
+/**
+ * Pixelado de una figura, de los hombros a los pies: cada casilla es la media de lo que tapa. Las casillas van con el
+ * cuerpo, no con la pantalla, para que no bailen al mover la cámara.
+ */
+const VEIL = `uniform sampler2D uFrom;
+uniform vec2 uTexel;
+uniform float uCell;
+/** En píxeles: dónde cae cada punto del cuerpo y cuánto tapa alrededor. Pecho, cadera, rodillas y pies. */
+uniform vec3 uBody[6];
+varying vec2 vAt;
+float off(vec2 p, vec3 a, vec3 b) {
+  vec2 d = b.xy - a.xy;
+  float k = clamp(dot(p - a.xy, d) / max(dot(d, d), 0.001), 0.0, 1.0);
+  return length(p - a.xy - d * k) - mix(a.z, b.z, k);
+}
+void main() {
+  vec2 corner = uBody[1].xy + floor((gl_FragCoord.xy - uBody[1].xy) / uCell) * uCell;
+  vec2 p = corner + uCell * 0.5;
+  float far = min(off(p, uBody[0], uBody[1]), min(min(off(p, uBody[1], uBody[2]), off(p, uBody[2], uBody[4])), min(off(p, uBody[1], uBody[3]), off(p, uBody[3], uBody[5]))));
+  if (far > 0.0) {
+    gl_FragColor = vec4(texture2D(uFrom, vAt).rgb, 1.0);
+    return;
+  }
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < 4; y ++) for (int x = 0; x < 4; x ++) sum += texture2D(uFrom, (corner + (vec2(float(x), float(y)) + 0.5) * uCell * 0.25) * uTexel).rgb;
+  gl_FragColor = vec4(sum / 16.0, 1.0);
+}`;
+/** Metros que se tapan alrededor de cada punto, y el lado de una casilla. */
+const VEIL_M = [0.3, 0.34, 0.24, 0.24, 0.2, 0.2] as const;
+const CELL_M = 0.085;
+
 const JOIN = `uniform sampler2D uFrom;
 uniform sampler2D uShade;
 uniform sampler2D uNear;
@@ -154,7 +185,12 @@ export class Finish {
   private readonly quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)));
   private readonly stage = new THREE.Scene();
   private readonly flat = new THREE.Camera();
-  private readonly passes = { shade: pass(SHADE), smooth: pass(SMOOTH), bright: pass(BRIGHT), blur: pass(BLUR), join: pass(JOIN) };
+  private readonly passes = { shade: pass(SHADE), smooth: pass(SMOOTH), bright: pass(BRIGHT), blur: pass(BLUR), join: pass(JOIN), veil: pass(VEIL) };
+  /** Cuerpo que hay que pixelar, en el mapa: pecho, cadera, rodillas y pies. Lo normal es que no haya ninguno. */
+  veil: readonly THREE.Vector3[] | null = null;
+  /** La imagen ya tapada; solo existe mientras hace falta. */
+  private veiled: { frame: THREE.WebGLRenderTarget; shade: THREE.WebGLRenderTarget } | null = null;
+  private readonly spots = VEIL_M.map(() => new THREE.Vector3());
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.frame = new THREE.WebGLRenderTarget(4, 4, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
@@ -206,18 +242,46 @@ export class Finish {
     renderer.setRenderTarget(frame);
     renderer.render(scene, camera);
     const lens = { uDepth: frame.depthTexture, uRange: [camera.near, camera.far], uLens: [camera.projectionMatrixInverse.elements[0]!, camera.projectionMatrixInverse.elements[5]!] };
+    const { veil } = this;
+    if (veil) this.veiled ??= { frame: target(), shade: target() };
+    else if (this.veiled) {
+      this.veiled.frame.dispose();
+      this.veiled.shade.dispose();
+      this.veiled = null;
+    }
+    const drawn = veil ? this.hide(veil, camera, frame, this.veiled!.frame) : frame.texture;
     if (this.effects) {
       this.run(passes.shade, this.shade, lens, this.shade);
       this.run(passes.smooth, this.shadeSoft, { ...lens, uFrom: this.shade.texture }, this.shade);
-      this.run(passes.bright, this.near[0], { uFrom: frame.texture, uThreshold: mood.threshold }, this.near[0]);
+      // La sombra de los rincones dibujaría la figura por encima de lo tapado.
+      if (veil) this.hide(veil, camera, this.shadeSoft, this.veiled!.shade);
+      this.run(passes.bright, this.near[0], { uFrom: drawn, uThreshold: mood.threshold }, this.near[0]);
       this.blur(this.near, this.near[0]);
       this.blur(this.wide, this.near[0]);
     }
     const { x, y } = this.size;
     this.run(passes.join, null, {
-      uFrom: frame.texture, uShade: this.shadeSoft.texture, uNear: this.near[0].texture, uWide: this.wide[0].texture, uDepth: frame.depthTexture, uRange: lens.uRange,
+      uFrom: drawn, uShade: (this.veiled?.shade ?? this.shadeSoft).texture, uNear: this.near[0].texture, uWide: this.wide[0].texture, uDepth: frame.depthTexture, uRange: lens.uRange,
       uMix: [0.13, this.effects ? mood.shade : 0, this.effects ? mood.glow : 0, 0],
     }, { width: x, height: y });
+  }
+
+  private hide(body: readonly THREE.Vector3[], camera: THREE.PerspectiveCamera, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget): THREE.Texture {
+    const { spots } = this;
+    const { width, height } = from;
+    if (to.width !== width || to.height !== height) to.setSize(width, height);
+    const [lensX, lensY] = [camera.projectionMatrix.elements[0]!, camera.projectionMatrix.elements[5]!];
+    let scale = 0;
+    spots.forEach((spot, i) => {
+      spot.copy(body[i]!).applyMatrix4(camera.matrixWorldInverse);
+      // Lo que queda a la espalda de la cámara no se ve: se deja justo delante, muy lejos del borde.
+      const away = Math.max(0.05, -spot.z);
+      const px = (lensY * height) / 2 / away;
+      if (i === 1) scale = px;
+      spot.set(((spot.x * lensX) / away + 1) * 0.5 * width, ((spot.y * lensY) / away + 1) * 0.5 * height, VEIL_M[i]! * px);
+    });
+    this.run(this.passes.veil, to, { uFrom: from.texture, uBody: spots, uCell: Math.min(height / 16, Math.max(height / 100, CELL_M * scale)) }, to);
+    return to.texture;
   }
 
   /** A lo ancho y a lo alto; acaba en el primero de los dos. */

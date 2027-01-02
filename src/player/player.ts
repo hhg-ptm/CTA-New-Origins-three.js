@@ -429,6 +429,30 @@ export class Player {
     this.slings.dress(model, outfit);
   }
 
+  private readonly marks = Array.from({ length: 6 }, () => new THREE.Vector3());
+
+  /** Dónde tiene el pecho, la cadera, las rodillas y los pies, en el mapa. Siempre los mismos objetos. */
+  get outline(): readonly THREE.Vector3[] {
+    const { rig, marks } = this;
+    this.root.updateMatrixWorld(true);
+    (['HeadPivot', 'Hips', 'KneeLeft', 'KneeRight', 'FootLeft', 'FootRight'] as const).forEach((name, i) => {
+      const node = rig[name];
+      if (node) marks[i]!.setFromMatrixPosition(node.matrixWorld);
+      else marks[i]!.copy(this.root.position);
+    });
+    // Del cuello para abajo: la cara se ve.
+    marks[0]!.lerp(marks[1]!, 0.3);
+    return marks;
+  }
+
+  /** Una figura aparte vestida así, para compilarla antes de que haga falta. */
+  sample(outfit: Outfit): THREE.Object3D | null {
+    if (!this.source) return null;
+    const model = cloneSkinned(this.source);
+    dressFigure(model, outfit);
+    return model;
+  }
+
   /** Lo que lleva puesto. */
   get clothes(): Outfit {
     return this.outfit;

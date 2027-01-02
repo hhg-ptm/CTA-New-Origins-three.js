@@ -1,4 +1,5 @@
 import { inFrame, inMap, bonesOf, lieDown, mirrored, Passage, sitDown, SOAKING, standing, WASHING, type Bones, type Stance } from '../core/repose';
+import { Undress } from '../core/undress';
 import type { Spot } from '../world/estates/villa';
 
 /** Lo que se hace con el cuerpo en un mueble. */
@@ -34,7 +35,14 @@ export interface ReposeGame {
   gaze(face: number, dt: number): void;
   tv(at: Spot | null): void;
   zap(): string;
-  /** Ropa de baño y agua, en la ducha o en la bañera, o todo como estaba. */
+  /** La ropa que lleva, prenda a prenda, para quitársela antes del agua y ponérsela después. */
+  clothes?: {
+    /** Lo que se va a quitar, en orden. */
+    layers(): readonly string[];
+    /** Lo deja con las `off` primeras quitadas; con 0, vestido como estaba. */
+    wear(off: number): void;
+  };
+  /** El agua, en la ducha o en la bañera, o nada. */
   bath(at: Spot | null): void;
   hour(): number;
   /** Pasan las horas. */
@@ -42,7 +50,7 @@ export interface ReposeGame {
   note(text: string): void;
 }
 
-type Stage = 'walk' | 'in' | 'stay' | 'out' | 'shut' | 'wash' | 'dry' | 'doze' | 'wake';
+type Stage = 'walk' | 'in' | 'stay' | 'out' | 'strip' | 'dress' | 'shut' | 'wash' | 'dry' | 'doze' | 'wake';
 interface Rest {
   kind: RestKind;
   spot: Spot;
@@ -51,11 +59,18 @@ interface Rest {
   stage: Stage;
   t: number;
   way: Passage | null;
+  undress: Undress | null;
+  /** Prendas quitadas. */
+  off: number;
+  /** Ha soltado la tecla de moverse desde que empezó a vestirse: si la vuelve a tocar, tiene prisa. */
+  eased: boolean;
 }
 
 const WALK_S = 2;
 const NEAR_M = 0.22;
-/** Se hace con ropa de baño, y se entra y se sale a oscuras. */
+/** Vestirse se hace más deprisa que desnudarse. */
+const DRESS_RATE = 1.9;
+/** Se hace sin ropa, y se pasa al agua y se vuelve a oscuras. */
 const washes = (kind: RestKind): boolean => kind === 'shower' || kind === 'bath';
 /** Oscuridad al entrar y salir de la ducha o la bañera, y al dormirse. */
 const SHUT_S = 0.4;
@@ -89,9 +104,14 @@ export class Repose {
     return this.rest !== null && this.rest.stage !== 'walk';
   }
 
+  /** Está a medio vestir o sin ropa: la imagen lo tapa. */
+  get bare(): boolean {
+    return this.rest?.undress != null;
+  }
+
   begin(kind: RestKind, spot: Spot, screen: Spot | null = null): void {
     if (this.rest) return;
-    this.rest = { kind, spot, floorY: this.game.body.position.y, screen, stage: 'walk', t: 0, way: null };
+    this.rest = { kind, spot, floorY: this.game.body.position.y, screen, stage: 'walk', t: 0, way: null, undress: null, off: 0, eased: false };
   }
 
   /** Las posturas de ese mueble, empezando por estar de pie a su lado. */
@@ -145,6 +165,7 @@ export class Repose {
     this.dark = 0;
     if (rest.kind === 'sofa') game.tv(null);
     if (rest.stage === 'wash' || rest.stage === 'dry') game.bath(null);
+    this.wear(rest, 0);
     if (rest.stage !== 'walk') game.body.rise();
   }
 
@@ -198,7 +219,11 @@ export class Repose {
     const keys = washes(rest.kind) ? [standing(from.f, from.s, turned), standing(from.f, from.s, turned)] : [standing(from.f, from.s, aim + Math.atan2(Math.sin(turned - aim), Math.cos(turned - aim))), ...this.keys(rest)];
     rest.way = new Passage(keys);
     game.body.blend(0.25);
-    this.to(washes(rest.kind) ? 'shut' : 'in');
+    if (washes(rest.kind) && game.clothes) {
+      rest.undress = new Undress(game.clothes.layers(), from.f, from.s, turned);
+      rest.way = rest.undress.way;
+    }
+    this.to(rest.undress ? 'strip' : washes(rest.kind) ? 'shut' : 'in');
   }
 
   private lounge(rest: Rest, quit: boolean, dt: number): void {
@@ -244,9 +269,39 @@ export class Repose {
     this.to('out');
   }
 
+  /** Se queda con `off` prendas menos. */
+  private wear(rest: Rest, off: number): void {
+    if (off === rest.off) return;
+    rest.off = off;
+    this.game.clothes!.wear(off);
+  }
+
+  /** Quitarse la ropa o ponérsela. Devuelve si aún está en ello. */
+  private change(rest: Rest, quit: boolean, dt: number): boolean {
+    const { undress } = rest;
+    if (!undress || (rest.stage !== 'strip' && rest.stage !== 'dress')) return false;
+    const on = rest.stage === 'dress';
+    if (on) this.dark = Math.max(0, this.dark - dt / SHUT_S);
+    if (on && !quit) rest.eased = true;
+    const hurry = on && quit && rest.eased;
+    const done = undress.way.move(on ? dt * DRESS_RATE : dt, on ? -1 : 1);
+    this.wear(rest, hurry || (on && done) ? 0 : undress.off);
+    if (on && (done || hurry)) {
+      this.rest = null;
+      this.game.body.rise();
+    } else if (!on && quit) this.to('dress');
+    else if (!on && done) this.to('shut');
+    return true;
+  }
+
   private wash(rest: Rest, quit: boolean, dt: number): void {
+    if (this.change(rest, quit, dt)) return;
     const { game } = this;
     const closing = rest.stage === 'shut' || rest.stage === 'dry';
+    if (rest.stage === 'shut' && quit && rest.undress) {
+      this.to('dress');
+      return;
+    }
     if (rest.stage === 'shut' && quit) {
       this.rest = null;
       game.body.rise();
@@ -264,6 +319,11 @@ export class Repose {
         this.to('wash');
       } else {
         game.bath(null);
+        if (rest.undress) {
+          rest.way = rest.undress.way;
+          this.to('dress');
+          return;
+        }
         this.rest = null;
         game.body.rise();
       }

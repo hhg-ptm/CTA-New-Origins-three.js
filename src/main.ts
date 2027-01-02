@@ -61,6 +61,7 @@ import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
 import { Soaked } from './render/soaked';
+import { undressing, type Step } from './render/undress';
 import type { CarDoors } from './render/carDoor';
 import { BROOK, POND, POOL_BLUE, POOL_CLEAR, SPRAY, ripple } from './render/water';
 import { crossingFace } from './world/fixtures';
@@ -117,7 +118,7 @@ import { Train } from './game/train';
 import { FARE, inService } from './game/timetable';
 import { minutesTo } from './game/stopTalk';
 import { StopScreen } from './render/stopScreen';
-import { Bather, swimwear } from './render/swimwear';
+import { Bather } from './render/swimwear';
 import { Tipsy } from './core/tipsy';
 import { Glass } from './street/glass';
 import { DRINKS, type Drink } from './game/drinks';
@@ -3389,6 +3390,9 @@ async function warmUp(): Promise<void> {
   spare.push(new THREE.Mesh(leaf, mats.faded(crown)), tuft);
   const armed = npcView.armedSample();
   if (armed) spare.push(armed);
+  // Sin ropa para la ducha: la piel lisa no lleva dibujo y es otro sombreador.
+  const bare = player.sample(undressing(closet.outfit).at(-1)!.look);
+  if (bare) spare.push(bare);
   const club = clubShow.sample();
   if (club) spare.push(club);
   // De cuatro en cuatro: la gráfica las compila a la vez, y una a una se tardaba tres veces más.
@@ -5926,6 +5930,8 @@ const lifts = new Lifts({
     sound.play('liftDoors', end.at, { gain: 0.5 });
   },
 });
+/** Lo que se va quitando para ducharse. */
+let strip: Step[] = [];
 const homeLife = new HomeLife({
   lifts,
   note: (text) => notify(text, 2400),
@@ -5971,10 +5977,17 @@ const homeLife = new HomeLife({
       sound.play('tap', null, { gain: 0.4 });
       return telly.next();
     },
+    clothes: {
+      layers() {
+        strip = undressing(bather.worn);
+        return strip.map((s) => s.layer);
+      },
+      wear(off) {
+        player.dress(off > 0 ? strip[off - 1]!.look : bather.worn);
+        player.wear(off > 0 ? { short: [], long: [] } : slots.at);
+      },
+    },
     bath(at) {
-      player.dress(at ? swimwear(closet.outfit) : bather.worn);
-      // Al agua, sin las armas.
-      player.wear(at ? { short: [], long: [] } : slots.at);
       waterIn = 0;
       if (soaking.on || at?.kind === 'bath') sound.play('stepWater', null, { gain: 0.6 });
       washing.hide();
@@ -6809,6 +6822,7 @@ function draw(): void {
   world.cull(activeCamera(), player.position.x, player.position.z);
   countLamps(pointLights);
   // El menú de pausa tapa la calle entera: se sigue preparando el fotograma, pero no se pinta. Al cerrarlo se dibuja antes de que se vea.
+  finish.veil = homeLife.bare ? player.outline : null;
   if (!menu.open) finish.render(scene, activeCamera());
   shade.restore();
   if (!menu.open) drawFinder();

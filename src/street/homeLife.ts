@@ -88,6 +88,11 @@ export class HomeLife {
     return this.swim.busy;
   }
 
+  /** Sin ropa o a medio vestir: hay que pixelarlo. */
+  get bare(): boolean {
+    return this.repose.bare;
+  }
+
   /** Está en la piscina y ya se ha mojado. */
   get drenched(): boolean {
     return this.swim.drenched;
