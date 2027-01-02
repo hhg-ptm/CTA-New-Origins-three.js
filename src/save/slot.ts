@@ -36,6 +36,11 @@ export class LocalSlot implements Shelf {
     return { rev: Number(rev) || 0, dirty: this.text !== null && dirty !== 'subida' };
   }
 
+  /** La última sesión que ha guardado aquí. */
+  get owner(): string | null {
+    return this.store.getItem(this.key('-sesion'));
+  }
+
   /** Desde ahora solo guarda esta pestaña: las demás del mismo navegador se enteran al ir a guardar. */
   claim(session: string): void {
     this.session = session;

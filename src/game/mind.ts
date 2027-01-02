@@ -1171,7 +1171,7 @@ export class Crowd {
 
   /** Apunta un delito del que hay testigos; devuelve cuántos. */
   witness(kind: CrimeKind, x: number, z: number, radius: number, heard = false, gun = false): number {
-    const seen = this.observe(kind, x, z, radius, heard, false, gun);
+    const seen = this.observe(kind, x, z, radius, heard, false, gun).filter((m) => !this.sides(m));
     if (seen.length === 0) return 0;
     const same = this.incidents.find((i) => i.kind === kind);
     if (same) {
@@ -1354,8 +1354,14 @@ export class Crowd {
     if (line) this.say(m, line, dist < 5 || line === 'body' ? 1 : 0.55);
   }
 
+  /** Ha quedado con el jugador y no le ha hecho daño: ni huye de él por lo que le ha visto hacer ni lo denuncia. */
+  private sides(m: Mind): boolean {
+    return !m.wronged && m.self.health >= m.health && m.self.who !== undefined && this.cited.get(m.self.who) === m;
+  }
+
   /** ¿Sabe que es él? Con otra ropa y de lejos, no; a quien le hizo daño no se le despinta. */
   private knows(m: Mind, p: Presence, dist: number): boolean {
+    if (this.sides(m)) return false;
     if (!p.look || m.wronged || m.met || m.deeds.length === 0) return true;
     return (recall(m.deeds, p.look, dist, this.clock)?.sure ?? 0) > 0.25;
   }
@@ -2598,7 +2604,7 @@ export class Crowd {
 
   /** Le suena esa cara, o esa ropa: lo vio hacer algo o se lo han contado. */
   private identify(m: Mind, p: Presence, dist: number): boolean {
-    if (!p.look || m.wary > 0 || m.deeds.length === 0 || dist > 13 || !ROUTINE.has(m.act) || m.act === 'scene' || posted(m) || !inView(this.sensor(m), p)) return false;
+    if (!p.look || m.wary > 0 || m.deeds.length === 0 || this.sides(m) || dist > 13 || !ROUTINE.has(m.act) || m.act === 'scene' || posted(m) || !inView(this.sensor(m), p)) return false;
     m.wary = 6;
     const found = recall(m.deeds, p.look, dist, this.clock, m.met);
     if (!found || found.sure < 0.3) return false;

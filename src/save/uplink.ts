@@ -27,7 +27,7 @@ export interface Tell {
 }
 
 /** Espera mínima entre subidas según lo que haya pasado, en segundos. */
-export const GAP_S = { time: 180, moment: 60, urgent: 15, leave: 15 } as const;
+export const GAP_S = { time: 180, moment: 60, urgent: 15, leave: 5 } as const;
 /** Subidas por hora como mucho, pase lo que pase. El plan gratuito da 20.000 al día para todos los jugadores. */
 export const HOURLY = 80;
 const RETRY_S = 60;

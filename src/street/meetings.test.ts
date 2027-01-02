@@ -81,6 +81,24 @@ describe('citas en la calle', () => {
     expect(g.crowd.guest(order.who)).toBeNull();
   });
 
+  it('si no puede pisar el sitio, espera al lado en vez de dar vueltas', () => {
+    const g = town();
+    g.p.sees = () => true;
+    Object.assign(g.p, { x: 0, z: 30 });
+    const order = g.trade.request(5)!;
+    // Algo ocupa justo el punto: el camino no termina nunca.
+    const lead = g.crowd.lead.bind(g.crowd);
+    g.crowd.lead = (m, to, speed, dt, near) => (lead(m, to, speed, dt, near), false);
+    g.run(90);
+    const at = g.meetings.where(order)!;
+    const who = g.meetings.person(order.who);
+    expect(who).not.toBeNull();
+    expect(Math.hypot(who!.x - at.x, who!.z - at.z)).toBeLessThan(6);
+    Object.assign(g.p, { x: who!.x + 1.3, z: who!.z });
+    g.run(0.5);
+    expect(g.meetings.prompt(g.p)).toContain('Comprar 5');
+  });
+
   it('si el jugador se va a mitad, no se cobra ni se entrega', () => {
     const g = town();
     const order = g.trade.request(5)!;

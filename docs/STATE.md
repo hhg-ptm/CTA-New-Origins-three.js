@@ -122,8 +122,8 @@ ortográfica) ya no existe.
   - Para probarlo sin cuenta al desarrollar: `?cuenta=nombre`.
 - **Cuentas** (`src/account`): Google y Firestore, en el plan gratuito. Cómo se ponen en marcha: `docs/CUENTAS.md`; mientras `project.ts` esté vacío solo se
   puede jugar sin cuenta. Firebase se descarga al ir a entrar o si ya había sesión. `talk.ts` es la conversación, `vault.ts` junta la nube con lo que este
-  navegador no llegó a subir y `src/save/uplink.ts` decide cuándo se sube: cada 3 min si hay cambios, 60 s tras algo importante, 15 s al subir de
-  estrellas o irse, y nunca más de 80 veces por hora.
+  navegador no llegó a subir y `src/save/uplink.ts` decide cuándo se sube: cada 3 min si hay cambios, 60 s tras algo importante, 5 s al irse, 15 s al subir de
+  estrellas, y nunca más de 80 veces por hora.
   - Cada escritura lleva el número siguiente al que hay, y las reglas (`tools/reglas`) rechazan las demás: guarda el último sitio donde se pulsó
     «Continuar», y el otro avisa y deja de guardar.
   - Quien modifique su propia partida a mano puede hacer trampas: sin servidor no hay forma de impedirlo. Solo le afecta a él.
@@ -1222,7 +1222,8 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Con las zonas a la vista, de lejos no se pintan los iconos del mapa y algún nombre del centro se esconde hasta acercarse.
 - Los precios de garajes y casas son de partida: falta jugarlos de verdad.
 - En el cajetín, la foto del coche es la del modelo de serie; su color va en el cuadrito de al lado.
-- Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
+- Anuncios y drogas, mirado por encima el 2 de enero: Google lo trata como contenido restringido (menos anuncios, y ninguno de Google Ads) si promueve drogas o explica
+  cómo hacerlas o comprarlas; no aclara qué pasa con un juego. CrazyGames pide ceñirse a PEGI 12 y Poki no admite alcohol, tabaco ni violencia gráfica. Hay que preguntarles antes.
 
 - Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
   (enlaces 6991, 7278, 7281 y 2880), donde pasa siempre.

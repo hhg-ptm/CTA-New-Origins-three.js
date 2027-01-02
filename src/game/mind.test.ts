@@ -286,6 +286,27 @@ describe('Gente de la calle', () => {
     expect(away.fear).toBe(0);
   });
 
+  it('quien ha quedado con el jugador no huye de él por un tiroteo ni lo denuncia, salvo que le haga daño', () => {
+    const { run, folk, crowd, npcs, put, only, p } = street();
+    const [a] = folk as [NpcAgent];
+    only(a);
+    const m = put(a, 3, -9, { brave: 0.1, temper: 0.1 });
+    Object.assign(p, { x: 3, z: -4 });
+    crowd.guests = { expected: () => true, perform: () => {} };
+    expect(crowd.summon(a.who!, a, p, true)).toBe(m);
+    a.face = 0;
+    expect(crowd.witness('assault', p.x, p.z, 30)).toBe(0);
+    m.fear = 150;
+    run(1);
+    expect(m.act).toBe('deal');
+    expect(m.mustCall).toBe(false);
+    npcs.damageAgent(a, 15, 0, -1);
+    expect(crowd.witness('assault', p.x, p.z, 30)).toBe(1);
+    run(0.6);
+    expect(m.act).not.toBe('deal');
+    expect(m.wronged).toBe(true);
+  });
+
   it('si lo persiguen no deja de huir, y al volver a verlo sale corriendo', () => {
     const { run, folk, crowd, npcs, put, only, p } = street();
     const [a] = folk as [NpcAgent];

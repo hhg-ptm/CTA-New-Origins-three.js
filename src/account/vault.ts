@@ -7,6 +7,8 @@ import type { Vault } from './talk';
 export interface CloudSave {
   text: string;
   rev: number;
+  /** Quién la escribió. */
+  session?: string;
 }
 /** `copias`, la partida anterior; `rotas`, la última que no se pudo abrir. */
 export type Spare = 'copias' | 'rotas';
@@ -30,7 +32,8 @@ export async function openVault(slot: LocalSlot, shelves: Shelves, newId: () => 
   const { rev: base, dirty } = slot.cloud;
   const rev = there?.rev ?? 0;
   const here = dirty ? good(slot.text) : null;
-  const same = !there || there.rev === base;
+  // Si lo último de la nube lo subió esta misma copia al cerrarse, lo de aquí es lo mismo o más nuevo: no hay dos partidas.
+  const same = !there || there.rev === base || (there.session !== undefined && there.session === slot.owner);
   let clash = here && there && !same ? good(there.text) : null;
   /** La que se sigue, si está pendiente de subir, y la otra si había dos. */
   let text = here && same ? slot.text : there?.text ?? null;

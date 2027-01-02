@@ -5562,7 +5562,8 @@ function dropBay(): Bay | null {
   const { x, z } = player.position;
   const away = (b: { x: number; z: number }): number => Math.hypot(b.x - x, b.z - z);
   const near = world.zone.parking.filter((b) => away(b) > 9 && !parked.holds(b) && !fleet.some((c) => Math.hypot(c.x - b.x, c.z - b.z) < 4.6)).sort((a, b) => away(a) - away(b));
-  if (near[0] && away(near[0]) < 160) return near.filter((b) => away(b) < 160).find((b) => unseen(b.x, b.z)) ?? near[0];
+  // Desde casa no se ve llegar: se deja en la plaza más cercana a la puerta.
+  if (near[0] && away(near[0]) < 160) return homes.here ? near[0] : near.filter((b) => away(b) < 160).find((b) => unseen(b.x, b.z)) ?? near[0];
   // En las calles peatonales no hay plazas: se deja a un lado, en un sitio ancho por el que se pase andando.
   const clear = (x2: number, z2: number): boolean => !noRoom(x2, z2) && !strollWorld.collide(x2, z2, 2.4, 0) && !isRoad(world.surfaceAt(x2, z2)) && Math.abs(world.groundAt(x2, z2) - world.groundAt(x, z)) < 4
     && ![...fleet, ...npcs.agents.filter((a) => a.active)].some((o) => Math.hypot(o.x - x2, o.z - z2) < 4.6);
