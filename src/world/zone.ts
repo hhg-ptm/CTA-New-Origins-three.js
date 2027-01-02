@@ -1,4 +1,5 @@
 import type { PremisesKind } from '../empire/catalog';
+import type { LockupKind } from '../estate/catalog';
 import type { FenceDef } from './fences';
 import type { Ward } from './zones/caceres-hospitales';
 import type { StatueKind } from './statues';
@@ -10,6 +11,8 @@ import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
 import type { MallDef } from './mallPlan';
+import type { GateDef } from './gates';
+import type { YardDef } from './estates/yard';
 import type { Plot, StepsDef, TerrainGrid } from './terrain';
 
 /**
@@ -40,6 +43,8 @@ export interface ZoneDef {
   /** Pavimentos: gana el último que contenga el punto. */
   surfaces: readonly SurfaceDef[];
   buildings: readonly BuildingDef[];
+  /** Casas de lujo, cada una en su finca. */
+  villas?: readonly BuildingDef[];
   blocks: readonly BlockDef[];
   arcades: readonly ArcadeDef[];
   walls: readonly WallDef[];
@@ -47,6 +52,11 @@ export interface ZoneDef {
   fixtures?: readonly FixtureDef[];
   /** Tapias, verjas y cancelas de los patios. */
   fences?: readonly FenceDef[];
+  /** Cancelas y muebles de jardín de las casas de lujo. */
+  gates?: readonly GateDef[];
+  /** Fincas cerradas, con el punto de la acera por el que se llega: dentro no pasea ni se para nadie. */
+  estates?: readonly { poly: readonly Vec2[]; door: Vec2 }[];
+  yards?: readonly YardDef[];
   lamps: readonly LampDef[];
   /** `iron`: banco de fundición oscura, como los del paseo de Cánovas. */
   benches: readonly (Vec2 & { angle: number; iron?: boolean })[];
@@ -141,9 +151,13 @@ export interface GarageDef {
 /** Nave con interior. `x`, `z` es el centro de la fachada, `y`, su suelo y `angle`, hacia dónde mira. */
 export interface HallDef extends Vec2 {
   id: number;
-  kind: 'garage' | 'showroom' | 'station' | 'congress' | 'premises';
+  kind: 'garage' | 'showroom' | 'station' | 'congress' | 'premises' | 'lockup';
   /** Local que se puede comprar: cuál es y a qué se dedica. */
   site?: { id: string; kind: PremisesKind };
+  /** Garaje que se puede comprar. */
+  lockup?: { id: string; kind: LockupKind };
+  /** El garaje de una casa de lujo: va con ella. */
+  annex?: { id: string; kind: 'anejo' };
   name: string;
   angle: number;
   y: number;
@@ -250,6 +264,10 @@ export interface StreamDef {
 /** Lámina de agua: piscina, fuente con surtidores o estanque. */
 export interface PoolDef {
   kind: 'piscina' | 'fuente' | 'estanque';
+  /** Con vaso de verdad, para nadar. Ha de ser rectangular y estar en un recuadro de terreno fino. */
+  deep?: boolean;
+  /** La casa de la que es: solo se baña su dueño. */
+  house?: number;
   poly: readonly Vec2[];
 }
 
@@ -374,6 +392,8 @@ export interface FacultyDef {
 }
 
 export interface FlatsDef {
+  /** Trozo de la azotea que ocupa un ático: ahí no hay antenas ni tendederos. */
+  loft?: readonly Vec2[];
   faculty?: FacultyDef;
   floors: number;
   /** Bloque pintado a franjas: el color de cada forjado y, si lo lleva, el de los bajos. */

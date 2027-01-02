@@ -1,10 +1,10 @@
-import { bool, list, maybe, Misshapen, num, object, one, plain, record, spare, str, within, type Check, type Shape } from './shape';
+import { given, bool, list, maybe, Misshapen, num, object, one, plain, record, spare, str, within, type Check, type Shape } from './shape';
 
 /**
  * Cómo se escribe una partida. Al cambiar algo de aquí hay que subir `VERSION` y añadir en `UPGRADES` el paso desde la
  * anterior: una partida guardada hace meses tiene que seguir abriéndose.
  */
-export const VERSION = 6;
+export const VERSION = 7;
 
 const spot = { x: num, z: num };
 const slot = object({ id: str, qty: within(1, 1e6), meta: maybe(record(plain)) });
@@ -21,6 +21,8 @@ const car = object({
   home: object({ ...spot, heading: num }), health: within(0, 100), flat: list(bool), wrecked: bool,
   /** Cómo lo llama la policía en esta partida. */
   tag: str, load: maybe(load),
+  /** Garaje del jugador en el que está guardado. */
+  lockup: maybe(str),
 });
 const memory = object({
   who: num, rapport: num, met: bool, grudge: num, told: num, wronged: bool, fear: num, at: num,
@@ -65,7 +67,7 @@ const war = object({
 
 /** Viviendas: cada mueble va en una línea, que hay muchos. */
 const flats = object({
-  main: maybe(str), wake: bool, inside: maybe(str), homes: list(object({ id: str, mood: str, looks: record(str), items: list(str) })), store: record(within(0, 1e6)), outfits: list(object({ name: str, outfit: str })),
+  main: maybe(str), inside: maybe(str), homes: list(object({ id: str, mood: str, looks: record(str), items: list(str) })), store: record(within(0, 1e6)), outfits: list(object({ name: str, outfit: str })),
 });
 
 const save = object({
@@ -105,7 +107,11 @@ const save = object({
   chats: list(object({ from: str, unread: num, texts: list(object({ text: str, mine: bool, at: str })) })),
   /** Negocios del jugador. */
   empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade), law: spare(law), missions: spare(missions), war: spare(war) }),
-  /** Casas del jugador, su almacén de muebles y los conjuntos del armario. */
+  /** Garajes y casas del jugador. De cada casa, cómo está puesta. */
+  estate: given(object({ domicile: maybe(str), owned: list(object({ site: str, paid: within(0, 1e12), decor: maybe(object({ version: num, pieces: list(record(plain)) })) })) }), () => ({ domicile: null, owned: [] })),
+  /** Lo que hay en el armero de cada casa. */
+  armoury: given(list(object({ site: str, slots: list(slot) })), () => []),
+  /** Pisos del jugador, su almacén de muebles y los conjuntos del armario. */
   flats: spare(flats),
 });
 
@@ -120,12 +126,15 @@ const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record
   1: (old) => ({ ...old, empire: { seconds: 0, businesses: [] } }),
   // La 3 trae clientes, pedidos y personal: sin ellos, se empieza sin conocer a nadie.
   2: (old) => old,
-  // La 4 trae mejoras, sospecha y encargos: sin ellos, los locales están de serie y nadie pregunta por ellos.
-  3: (old) => old,
-  // La 5 trae zonas, bandas y vigilantes: sin ellas, la ciudad está repartida como al empezar.
-  4: (old) => old,
-  // La 6 trae las viviendas: sin ellas, no se tiene ninguna.
-  5: (old) => old,
+  // La 4 trae garajes y casas: quien venía de antes no tiene ninguna propiedad ni coches guardados.
+  3: (old) => ({ ...old, estate: { domicile: null, owned: [] } }),
+  // La 5 trae el armero de las casas: nadie tenía uno.
+  4: (old) => ({ ...old, armoury: [] }),
+  // La 6 trae mejoras, sospecha, encargos, zonas y bandas: sin ellos, todo está como al empezar. Las de prueba de la rama de
+  // los negocios llegan con el número 4, 5 o 6 y sin casas ni armero.
+  5: (old) => ({ estate: { domicile: null, owned: [] }, armoury: [], ...old }),
+  // La 7 trae los pisos. En la rama de los negocios se llegaron a guardar como `estate`, el nombre que ahora es de las casas.
+  6: (old) => ('homes' in ((old.estate ?? {}) as object) ? { ...old, estate: { domicile: null, owned: [] }, armoury: [], flats: old.estate } : { estate: { domicile: null, owned: [] }, armoury: [], ...old }),
 };
 
 export type Reading = { ok: true; save: SaveGame } | { ok: false; why: 'broken' | 'newer'; detail: string };

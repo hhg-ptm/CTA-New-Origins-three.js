@@ -16,6 +16,8 @@ export interface Storeys {
   door?: { out: Vec2; in: Vec2 };
   /** Caja que lo contiene, en el mundo. */
   bounds: { x0: number; z0: number; x1: number; z1: number };
+  /** De un ático, el portal por el que se sube: quien entra ahí está dentro. */
+  lobby?: { x0: number; z0: number; x1: number; z1: number };
   collide(x: number, z: number, radius: number, floor: number): boolean;
 }
 

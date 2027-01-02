@@ -149,6 +149,7 @@ const HEADLINES: Record<CrimeKind, readonly [string, string]> = {
   police_homicide: ['Muere un agente en acto de servicio', 'Bandera a media asta en el Ayuntamiento. Vienen refuerzos de fuera.'],
   resisting: ['Se escapa de una multa corriendo', 'El agente, sin aliento, prefirió no hacer declaraciones.'],
   reckless: ['Un coche siembra el pánico al volante', 'Se saltó lo que se podía saltar. Los badenes, otra vez sobre la mesa.'],
+  drunk_driving: ['Conducía haciendo eses por el centro', 'Dijo que solo había tomado una. La patrulla contó más.'],
   burglary: ['Fuerzan la puerta de una casa', 'La cerradura no aguantó. Los cerrajeros hacen su agosto.'],
 };
 

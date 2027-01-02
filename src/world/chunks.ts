@@ -8,7 +8,10 @@ import { addKerbs, kerbLines } from './kerbs';
 import { mergeStatic, mergeStaticSteps } from '../render/merge';
 import { streamsOf } from './streams';
 import { bakeMetricUv, type Materials } from '../render/materials';
-import { Building, localToWorld, worldToLocal } from './building';
+import { localToWorld, worldToLocal, type Building } from './building';
+import { raise } from './estates/villa';
+import { addYard } from './estates/yard';
+import { Gate } from './gates';
 import { addBusStop, busStopSolids } from './busStops';
 import { addSignalPost, signalSolids, signalsOf } from './signalPosts';
 import { addSetPiece, partsOf, SetPiece } from './setPieces';
@@ -40,7 +43,7 @@ import { dataTexture } from '../render/textures';
 export { CHUNK_M };
 
 /** Lo que puede tapar al jugador: manzanas, soportales, árboles, puentes y marquesinas. */
-export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy | Mall;
+export type Occluder = Block | Arcade | Tree | RingArc | Hall | Deck | Canopy | Mall | Gate;
 
 export interface WorldChunk {
   key: string;
@@ -159,8 +162,8 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   yield;
 
   const buildings: Building[] = [];
-  for (const d of zone.buildings.filter((b) => mine({ x: b.x0 + b.w / 2, z: b.z0 + b.d / 2 }))) {
-    const building = new Building(mats, d, true);
+  for (const d of [...zone.buildings, ...(zone.villas ?? [])].filter((b) => mine({ x: b.x0 + b.w / 2, z: b.z0 + b.d / 2 }))) {
+    const building = raise(mats, d, true);
     buildings.push(building);
     yield;
     yield* building.stock();
@@ -178,6 +181,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
     occluders.push(new Hall(mats, d, (x, z) => terrain.heightAt(x, z)));
     yield;
   }
+  for (const d of (zone.gates ?? []).filter(mine)) occluders.push(new Gate(mats, d));
   const { bullring } = zone;
   if (bullring) for (let i = 0; i < RING_ARCS; i += 1) {
     if (!mine(arcCentre(bullring, i))) continue;
@@ -208,6 +212,7 @@ export function* chunkSteps(cx: number, cz: number, zone: ZoneDef, terrain: Terr
   solids.push(...addFences(statics, mats, sorted(zone.fences ?? [], (f) => f[1]! / 100, (f) => f[2]! / 100, key), (x, z) => terrain.drawnHeightAt(x, z)));
   yield;
   for (const steps of zone.steps) if (mine(steps)) addSteps(statics, mats, steps);
+  for (const d of (zone.yards ?? []).filter(mine)) solids.push(...addYard(statics, mats, d, terrain.heightAt(d.x, d.z)));
   for (const plot of zone.terraces ?? []) if (mine(plot)) addTerrace(statics, mats, plot);
   const lamps = sorted(zone.lamps, (l) => l.x, (l) => l.z, key);
   const benches = sorted(zone.benches, (b) => b.x, (b) => b.z, key);
@@ -528,7 +533,7 @@ function addGrass(root: THREE.Group, x0: number, z0: number, x1: number, z1: num
   // Solo lo que cae cerca: se pregunta por cada mata.
   const near = (x: number, z: number, reach: number): boolean => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
   const steps = zone.steps.filter((s) => near(s.x, s.z, Math.hypot(s.width, s.length)));
-  const buildings = zone.buildings.filter((b) => near(b.x0, b.z0, 40));
+  const buildings = [...zone.buildings, ...(zone.villas ?? [])].filter((b) => near(b.x0, b.z0, 40));
   const walls = zone.walls.filter((w) => near(w.a.x, w.a.z, 40 + Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z) + w.thick)).map((w) => segmentPolygon(w.a, w.b, w.thick + 0.7)).filter((poly) => poly.some((p) => near(p.x, p.z, 40)));
   const monuments = (zone.monuments ?? []).filter((m) => near(m.x, m.z, m.r + 1));
   const blocked = (x: number, z: number): boolean =>
@@ -724,6 +729,7 @@ function* terrainMesh(
   pits.push(...(zone.halls ?? []).map(hallPolygon));
   const { mall } = zone;
   if (mall) pits.push(...mall.pits.map((r) => mallQuad(mall, r)));
+  const wells = (zone.pools ?? []).filter((p) => p.deep).map((p) => p.poly);
   const boxed = pits.map((pit) => ({ pit, x0: Math.min(...pit.map((p) => p.x)), x1: Math.max(...pit.map((p) => p.x)), z0: Math.min(...pit.map((p) => p.z)), z1: Math.max(...pit.map((p) => p.z)) }));
   for (let j = 0; j < nz; j += 1) {
     for (let i = 0; i < nx; i += 1) {
@@ -736,8 +742,21 @@ function* terrainMesh(
         const n = Math.round(cell / fine.cell);
         const first = positions.length / 3;
         for (let v = 0; v <= n; v += 1) for (let u = 0; u <= n; u += 1) vertex(x0 + i * cell + u * fine.cell, z0 + j * cell + v * fine.cell, undefined, fine.cell);
+        const well = wells.find((poly) => Math.hypot(poly[0]!.x - cx, poly[0]!.z - cz) < 40);
         for (let v = 0; v < n; v += 1) for (let u = 0; u < n; u += 1) {
           const k = first + v * (n + 1) + u;
+          if (well) {
+            // El vaso de la piscina: el suelo se corta justo en su borde.
+            for (const corners of [[k, k + n + 1, k + 1], [k + 1, k + n + 1, k + n + 2]]) {
+              const triangle = corners.map((q) => ({ x: positions[q * 3]!, y: positions[q * 3 + 1]!, z: positions[q * 3 + 2]! }));
+              for (const piece of cutOut(triangle, well)) {
+                const from = positions.length / 3;
+                for (const p of piece) vertex(p.x, p.z, p.y, fine.cell);
+                for (let q = 2; q < piece.length; q += 1) index.push(from, from + q - 1, from + q);
+              }
+            }
+            continue;
+          }
           index.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2);
         }
         continue;

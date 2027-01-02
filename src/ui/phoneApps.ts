@@ -11,7 +11,7 @@ import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 import { dealsPage, type DealsHost } from './apps/deals';
 import { zonesPage, type ZonesHost } from './apps/zones';
-import { homesPage, type HomesHost } from './apps/flats';
+import { estatePage, type EstateHost } from './apps/estate';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
@@ -85,9 +85,9 @@ export interface PhoneHost {
   /** Mensaje que llega con el móvil guardado. */
   peek(from: string, text: string): void;
   premises: PremisesHost;
+  estate: EstateHost;
   deals: DealsHost;
   zones: ZonesHost;
-  homes: HomesHost;
   inbox: Inbox;
   ledger: Ledger;
 }
@@ -160,10 +160,10 @@ export class PhoneApps {
         app('car', 'Al Volante', '#b5432f', () => this.motor()),
         app('map', 'Mapa', '#c78a2c', () => this.maps()),
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
+        app('key', 'Propiedades', '#3d5f86', () => estatePage(this.phone, host.estate)),
         app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
         app('deal', 'Tratos', '#3f6b4e', () => dealsPage(this.phone, host.deals), host.deals.empire.trade.orders.filter((o) => o.state === 'asked').length),
         app('zones', 'Zonas', '#8a4a3c', () => zonesPage(this.phone, host.zones), Number(host.zones.empire.war.threat !== null) + Number(host.zones.empire.war.attack !== null)),
-        app('home', 'Casas', '#2f5d50', () => homesPage(this.phone, host.homes)),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),

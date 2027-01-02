@@ -1,7 +1,7 @@
 import type { Vec2 } from '../../core/geom';
 import { pieceOf, USED } from '../../flats/catalog';
 import { Flats, STORE_MOST } from '../../flats/flats';
-import { LISTINGS, TIERS, type Listing, type Tier } from '../../flats/listings';
+import { listingOf, TIERS, type Listing } from '../../flats/listings';
 import { areaOf } from '../../flats/plan';
 import type { HomeDesk } from '../../street/flat';
 import type { Page, Phone } from '../phone';
@@ -9,11 +9,14 @@ import { h } from '../dom';
 import { btn, euros, far, label, metres, para, row } from '../phoneKit';
 import { planArt } from '../planArt';
 
-export interface HomesHost {
+export interface FlatsHost {
   desk: HomeDesk;
   me(): Vec2;
   wallet: { readonly balance: number };
   guide(at: Vec2, name: string): void;
+  /** Dónde vive ahora, sea casa o piso, y mudarse a uno. */
+  domicile(): string | null;
+  settle(id: string): boolean;
   /** Cobra algo vendido. */
   earn(amount: number, concept: string): void;
   cars(): readonly { name: string }[];
@@ -26,8 +29,8 @@ const line = (name: string, value: string): HTMLElement => h('div.ph-line', {}, 
 const size = (l: Listing): string => `${Math.round(areaOf(l.plan))} m²`;
 const height = (l: Listing): string => (l.floor === 1 ? 'Primero' : `Planta ${l.floor}`);
 
-/** Aplicación «Casas»: pisos en venta con su plano, y lo que se hace con los propios. */
-export function homesPage(phone: Phone, host: HomesHost): Page {
+/** Pisos dentro de «Propiedades»: la ficha con su plano, lo que se hace con los propios y el almacén de muebles. */
+export function flatPages(phone: Phone, host: FlatsHost): { sheet(id: string): Page; store(): Page } {
   const { desk } = host;
   const { flats } = desk;
   const away = (l: Listing): string => metres(far(l.door, host.me()));
@@ -63,8 +66,7 @@ export function homesPage(phone: Phone, host: HomesHost): Page {
           ...(l.garage ? [label('Garaje'), ...(host.cars().length > 0 ? host.cars().map((c, i) => row({ title: c.name, sub: 'Que me lo dejen en la puerta', end: desk.parks ? 'Gratis' : 'Ve a casa' }, () => phone.toast(desk.parks ? host.bring(i) : 'Tienes que estar en casa o en la puerta.')))
             : [para('No tienes ningún coche.')])] : []),
           label('Domicilio'),
-          flats.main === l.id ? row({ title: 'Es tu domicilio', sub: flats.wake ? 'Al abrir la partida apareces aquí' : 'Al abrir la partida sigues donde la dejaste', end: 'Cambiar' }, () => { flats.wake = !flats.wake; phone.render(true); })
-            : row({ title: 'Ponerlo como domicilio', sub: 'Será donde puedas aparecer al abrir la partida' }, () => { flats.main = l.id; phone.render(true); }),
+          host.domicile() === l.id ? para('Aquí vives.') : row({ title: 'Vivir aquí', sub: 'Pasa a ser tu domicilio' }, () => { host.settle(l.id); phone.render(true); }),
           row({ title: 'Venderlo', sub: 'Los muebles van al almacén', end: euros(Flats.resale(l)) }, () => {
             if (desk.here === l) { phone.toast('Sal antes de casa.'); return; }
             phone.go(confirm('Vender', `Te dan ${euros(Flats.resale(l))} por ${l.name}, menos de lo que costó. Los muebles van al almacén, donde caben ${STORE_MOST}: lo que no quepa, la pintura y los suelos se quedan con el piso.`, `Vender por ${euros(Flats.resale(l))}`, () => {
@@ -98,19 +100,5 @@ export function homesPage(phone: Phone, host: HomesHost): Page {
     },
   });
 
-  return {
-    title: 'Casas', tone: TONE, live: 2,
-    body: () => {
-      const mine = flats.owned;
-      const tier = (t: Tier): HTMLElement[] => {
-        const list = LISTINGS.filter((l) => l.tier === t && !flats.has(l.id));
-        return list.length === 0 ? [] : [label(TIERS[t]), ...list.map((l) => row({ title: l.name, sub: `${size(l)} · ${l.street} · ${away(l)}`, end: euros(l.price) }, () => phone.go(home(l))))];
-      };
-      return [
-        ...(mine.length > 0 ? [label('Tuyas'), ...mine.map((l) => row({ title: l.name, sub: `${size(l)} · ${away(l)}`, end: flats.main === l.id ? 'Domicilio' : '' }, () => phone.go(home(l))))] : [para('Aún no tienes casa. Se compra aquí o en el propio portal.')]),
-        ...(mine.length > 0 || flats.stored > 0 ? [row({ title: 'Almacén de muebles', sub: 'Lo que has retirado', end: `${flats.stored}` }, () => phone.go(store()))] : []),
-        ...(Object.keys(TIERS) as Tier[]).flatMap(tier),
-      ];
-    },
-  };
+  return { sheet: (id) => home(listingOf(id)!), store };
 }

@@ -17,7 +17,8 @@ export type CrimeKind =
   | 'homicide'
   | 'police_homicide'
   | 'resisting'
-  | 'reckless';
+  | 'reckless'
+  | 'drunk_driving';
 
 export interface CrimeRecord {
   kind: CrimeKind;
@@ -64,6 +65,8 @@ const OFFENCES: Record<CrimeKind, Offence> = {
   police_homicide: { heat: 90, most: 5, fine: 12000, name: 'Homicidio de un agente' },
   resisting: { heat: 24, most: 2, fine: 200, name: 'Desobediencia' },
   reckless: { heat: 14, most: 1, fine: 200, name: 'Conducción temeraria' },
+  // Haciendo eses delante de una patrulla.
+  drunk_driving: { heat: 16, most: 1, fine: 500, name: 'Conducir bebido' },
 };
 
 /** Alarma a partir de la que empieza cada nivel. */

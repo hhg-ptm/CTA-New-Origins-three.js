@@ -155,7 +155,6 @@ describe('Guardar las viviendas', () => {
     draft.finish('salon', { paint: 'terracota', floor: 'nogal' });
     draft.light('ambar');
     flats.commit(draft, () => true);
-    flats.wake = true;
     flats.inside = listing.id;
     flats.outfits.push({ name: 'Traje', outfit: { shirt: 3 } });
     const back = new Flats();

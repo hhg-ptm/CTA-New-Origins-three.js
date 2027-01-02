@@ -49,21 +49,6 @@ describe('policía', () => {
     expect(s.log.arrest).toBe(false);
   });
 
-  it('al ver un arma colgada se para a avisar y luego sigue su ronda', () => {
-    const s = scene({});
-    s.cop.waypoints.push({ x: 4, z: -9 });
-    s.run(1, 0);
-    s.force.admonish(s.cop, s.target);
-    const from = { x: s.cop.x, z: s.cop.z };
-    expect(s.cop.say?.text).toBeTruthy();
-    s.run(2, 0);
-    expect(Math.hypot(s.cop.x - from.x, s.cop.z - from.z)).toBeLessThan(0.3);
-    s.run(5, 0);
-    expect(s.cop.gesture).toBeUndefined();
-    expect(Math.hypot(s.cop.x - from.x, s.cop.z - from.z)).toBeGreaterThan(1);
-    expect(s.log.shots).toBe(0);
-  });
-
   it('detiene sin tiros a quien guarda el arma', () => {
     const s = scene({ armed: true });
     s.run(1, 3);
@@ -91,6 +76,15 @@ describe('policía', () => {
     const s = scene({ yields: true });
     s.run(15, 4);
     expect(s.log.arrest).toBe(true);
+    expect(s.log.shots).toBe(0);
+  });
+
+  it('a quien está en la piscina lo saca desde el borde, sin tiros', () => {
+    const s = scene({ afloat: true });
+    s.run(12, 2);
+    expect(s.log.arrest).toBe(true);
+    // Sin llegar a pisar el agua.
+    expect(Math.hypot(s.cop.x - s.target.x, s.cop.z - s.target.z)).toBeGreaterThan(3);
     expect(s.log.shots).toBe(0);
   });
 

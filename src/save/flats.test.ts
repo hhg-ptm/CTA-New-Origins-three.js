@@ -4,6 +4,7 @@ import { MOST, type Placed } from '../flats/decor';
 import { Flats, MOST_OUTFITS, STORE_MOST, stockDecor } from '../flats/flats';
 import { listingOf, LISTINGS } from '../flats/listings';
 import { wakingIn } from '../street/flat';
+import { bedsOf } from './wake';
 import { readSave, sameGame, VERSION, writeSave, type SaveGame } from './format';
 
 /** Una partida tal como se escribía en la versión 5, sin viviendas. */
@@ -25,7 +26,25 @@ const all = (): Flats => {
   return flats;
 };
 
-describe('viviendas en la partida', () => {
+describe('pisos en la partida', () => {
+  it('una partida de la rama de los negocios, con los pisos guardados como `estate`, también se abre', () => {
+    const flats = all();
+    const save = opened({ ...FIFTH, version: 6, estate: { ...flats.save(), wake: true } });
+    expect(save.estate).toEqual({ domicile: null, owned: [] });
+    expect(save.armoury).toEqual([]);
+    const back = new Flats();
+    back.load(save.flats);
+    expect(back.owned).toHaveLength(LISTINGS.length);
+  });
+
+  it('una partida publicada de la versión 5 conserva sus casas y su armero', () => {
+    const estate = { domicile: 'villa-mejostilla', owned: [{ site: 'villa-mejostilla', paid: 160000, decor: null }] };
+    const save = opened({ ...FIFTH, estate, armoury: [{ site: 'villa-mejostilla', slots: [] }] });
+    expect(save.estate).toEqual(estate);
+    expect(save.armoury).toHaveLength(1);
+    expect(save.flats).toBeUndefined();
+  });
+
   it('una partida de la versión 5 se abre sin ninguna casa', () => {
     const save = opened(FIFTH);
     expect(save.version).toBe(VERSION);
@@ -44,7 +63,6 @@ describe('viviendas en la partida', () => {
     draft.light('neutra');
     expect(flats.commit(draft, () => true)).toBe(true);
     flats.main = 'canovas';
-    flats.wake = true;
     flats.outfits.push({ name: 'Conjunto 1', outfit: { pants: 0x112233, shirt: 5 } });
     const back = new Flats();
     back.load(withHomes(flats).flats);
@@ -53,14 +71,11 @@ describe('viviendas en la partida', () => {
     for (const l of LISTINGS.filter((o) => o !== home)) expect(back.decorOf(l)).toEqual(stockDecor(l));
   });
 
-  it('se aparece en el domicilio si se pidió y, si no, donde se estaba', () => {
+  it('quien guardó dentro de su piso sigue dentro, y en los demás se ofrece aparecer', () => {
     const flats = all();
-    flats.main = 'leal';
     flats.inside = 'virgen';
     expect(wakingIn(withHomes(flats).flats)?.id).toBe('virgen');
-    flats.wake = true;
-    expect(wakingIn(withHomes(flats).flats)?.id).toBe('leal');
-    flats.wake = false;
+    expect(bedsOf(withHomes(flats)).map((b) => b.id)).toEqual(LISTINGS.map((l) => l.id));
     flats.inside = null;
     expect(wakingIn(withHomes(flats).flats)).toBeNull();
     // Una partida tocada a mano no mete a nadie en una casa que no es suya.

@@ -212,8 +212,8 @@ export class Flats<Dress = unknown> {
   private readonly attic = new Map<string, number>();
   /** Domicilio: a él llegan las cosas y en él se puede aparecer al cargar. */
   main: string | null = null;
-  /** Empezar la partida en casa y no donde se guardó. */
-  wake = false;
+  /** Si ya vive en una casa: entonces el primer piso no pasa a ser el domicilio. */
+  housed: () => boolean = () => false;
   /** Vivienda en la que se está. */
   inside: string | null = null;
   readonly outfits: { name: string; outfit: Dress }[] = [];
@@ -241,7 +241,7 @@ export class Flats<Dress = unknown> {
     if (this.homes.has(listing.id) || !pay(listing.price)) return false;
     this.homes.set(listing.id, stockDecor(listing));
     this.turns += 1;
-    this.main ??= listing.id;
+    if (!this.housed()) this.main ??= listing.id;
     return true;
   }
 
@@ -257,7 +257,6 @@ export class Flats<Dress = unknown> {
     this.homes.delete(listing.id);
     this.turns += 1;
     if (this.main === listing.id) this.main = this.owned[0]?.id ?? null;
-    if (!this.main) this.wake = false;
     return Flats.resale(listing);
   }
 
@@ -306,7 +305,7 @@ export class Flats<Dress = unknown> {
 
   save(): SavedFlats {
     return {
-      main: this.main, wake: this.wake, inside: this.inside,
+      main: this.main, inside: this.inside,
       homes: [...this.homes].map(([id, d]) => ({ id, mood: d.mood, looks: d.looks, items: d.items.map((o) => [o.piece, o.x, o.z, o.turn, o.tint].join('|')) })).map((h) => ({ ...h, looks: Object.fromEntries(Object.entries(h.looks).map(([k, v]) => [k, `${v.paint}|${v.floor}`])) })),
       store: Object.fromEntries(this.attic), outfits: this.outfits.map((o) => ({ name: o.name, outfit: JSON.stringify(o.outfit) })),
     };
@@ -318,7 +317,6 @@ export class Flats<Dress = unknown> {
     this.attic.clear();
     this.outfits.length = 0;
     this.main = null;
-    this.wake = false;
     this.inside = null;
     if (!saved) return;
     for (const [key, n] of Object.entries(saved.store)) {
@@ -347,8 +345,8 @@ export class Flats<Dress = unknown> {
       else this.keep(keyOf(o));
       this.homes.set(h.id, decor);
     }
-    this.main = saved.main !== null && this.homes.has(saved.main) ? saved.main : this.owned[0]?.id ?? null;
-    this.wake = saved.wake && this.main !== null;
+    // Sin domicilio es que vive en una casa; con uno que ya no es suyo, pasa al primero que tenga.
+    this.main = saved.main === null || this.homes.has(saved.main) ? saved.main : this.owned[0]?.id ?? null;
     this.inside = saved.inside !== null && this.homes.has(saved.inside) ? saved.inside : null;
     for (const o of saved.outfits.slice(0, MOST_OUTFITS)) try {
       const outfit = JSON.parse(o.outfit) as Dress;
@@ -362,7 +360,6 @@ const usable = (piece: string, tint: number): boolean => { const p = pieceOf(pie
 
 export interface SavedFlats {
   main: string | null;
-  wake: boolean;
   inside: string | null;
   homes: { id: string; mood: string; looks: Record<string, string>; items: string[] }[];
   store: Record<string, number>;

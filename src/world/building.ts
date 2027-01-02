@@ -5,12 +5,14 @@ import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic, mergeStaticSteps } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import type { Stash } from '../game/loot';
-import { furnishFlat, furnishLobby, furnishFloor } from './furniture';
+import { furnishFlat, furnishLobby, furnishFloor, furnishStudio } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
 import type { ShopFit } from './shopPlan';
 import { dressFront, frontSolids, wallCladding } from './shopFront';
 import { DOOR_WIDTH, doorOf, isShop, lookOf, planOf, shopWindows, type ShopKind, type ShopLook, type StairPlan } from './shops';
 import { bladeSign, facadeSign } from './signage';
+import type { DoorStyle, VillaPlan } from './estates/plan';
+import { LIFT } from './estates/cabin';
 
 /**
  * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
@@ -53,8 +55,18 @@ export interface BuildingDef {
   under?: boolean;
   /** Portal de un bloque: abajo, vestíbulo con buzones y ascensor; arriba, un piso. */
   portal?: boolean;
+  /** Su piso es un estudio: una habitación con cocina y un baño. */
+  studio?: boolean;
+  /** Colores de los muebles; si falta, salen al azar del número de la casa. `kitchen` es un modelo de `KITCHENS`. */
+  finish?: { wood: number; sofa: number; bed: number; rug: number; accent: number; kitchen: number };
   /** Nombre visible del local (p. ej. «Armería»). */
   name?: string;
+  /** Casa de lujo, con su plano: la levanta `estates/villa.ts`. */
+  villa?: VillaPlan;
+  /** Bloque en cuya azotea está el ático. */
+  host?: { poly: readonly Vec2[]; y1: number };
+  /** El ascensor de su portal funciona: lleva al ático con ese número. */
+  lift?: number;
 }
 
 /** Color del toldo de cada local. */
@@ -84,15 +96,17 @@ export interface AbRect {
   top?: number;
 }
 
-interface Opening {
+export interface Opening {
   a: number;
   b: number;
   y0: number;
   y1: number;
   kind: 'door' | 'window';
+  /** Solo en las casas de lujo. */
+  style?: DoorStyle;
 }
 
-interface Run {
+export interface Run {
   axis: 'x' | 'z';
   fixed: number;
   from: number;
@@ -102,7 +116,7 @@ interface Run {
 }
 
 /** Hoja de una puerta de calle que se abre y se cierra. */
-interface Leaf {
+export interface Leaf {
   pivot: THREE.Group;
   /** Paño del hueco: la hoja se oculta con él. */
   piece: THREE.Object3D;
@@ -126,7 +140,7 @@ interface Hanging {
   piece: THREE.Object3D;
 }
 
-interface FloorGroup {
+export interface FloorGroup {
   group: THREE.Group;
   furniture: THREE.Group;
   pieces: Piece[];
@@ -142,15 +156,15 @@ export interface StairSpec extends AbRect {
 }
 const DOOR_TOP = 2.1;
 /** Canto del cerco, y cuánto giran la hoja de un tabique y la de la calle. */
-const JAMB = 0.07;
-const INNER_AJAR = Math.PI * 0.42;
+export const JAMB = 0.07;
+export const INNER_AJAR = Math.PI * 0.42;
 const STREET_AJAR = Math.PI * 0.53;
 /** Lo que se despega una cámara de techos, dinteles y suelos. */
 const LENS_GAP = 0.1;
 const SILL = 0.9;
 const WINDOW_TOP = 1.95;
 /** Hoja exterior del muro: da el fondo de los huecos. El tabique va por dentro. */
-const SKIN = 0.2;
+export const SKIN = 0.2;
 /** Del eje del muro a su cara exterior. */
 export const FACE = WALL_THICK / 2 + SKIN;
 const EAVE = 0.5;
@@ -172,6 +186,8 @@ const STAIR_WIDE = 1;
 const STAIR_GAP = 0.12;
 /** Fondo del pasillo de las plantas altas: la escalera y el paso a su lado. */
 const HALL = STAIR_GAP + STAIR_WIDE + 0.98;
+/** Fondo del baño de un estudio. */
+const STUDIO_BATH = 2.15;
 /** En las casas la escalera arranca a un paso largo del muro. */
 const HOUSE_STAIR: StairPlan = { wall: 'north', climb: 'east', from: 1 };
 
@@ -195,24 +211,24 @@ export class Building {
   floors: FloorGroup[] = [];
   readonly roof = new THREE.Group();
   /** Plantas fundidas y sin muebles: lo que se dibuja con la casa cerrada. */
-  private closed = new THREE.Group();
+  protected closed = new THREE.Group();
   /** Contorno dorado que sustituye al edificio cuando tapa al jugador. */
   readonly ghostOutline = new THREE.Group();
   readonly bounds = new THREE.Box3();
   readonly def: BuildingDef;
 
-  private readonly X0: number;
-  private readonly X1: number;
-  private readonly Z0: number;
-  private readonly Z1: number;
-  private readonly stairs: StairSpec[] = [];
+  protected readonly X0: number;
+  protected readonly X1: number;
+  protected readonly Z0: number;
+  protected readonly Z1: number;
+  protected readonly stairs: StairSpec[] = [];
   private readonly colliders: AbRect[][] = [];
-  private readonly furnitureColliders: AbRect[][] = [];
+  protected readonly furnitureColliders: AbRect[][] = [];
   /** Muebles que no han cabido en cada planta. */
   readonly missed: string[][] = [];
   /** Muebles que se pueden registrar, en coordenadas del mundo. */
   stashes: Stash[] = [];
-  private readonly mats: Materials;
+  protected readonly mats: Materials;
   private readonly ray = new THREE.Ray();
   private readonly scratch = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
@@ -220,9 +236,9 @@ export class Building {
   readonly baseY: number;
   /** Acabados del local; las casas no tienen. */
   private readonly look: ShopLook | null;
-  private leaf: Leaf | null = null;
+  protected leaf: Leaf | null = null;
   /** Borde oeste de la puerta de calle. */
-  private readonly doorA: number;
+  protected readonly doorA: number;
   /** El interior está montado. */
   loaded = false;
   /** Lo que cuelga de los muros del local, para volver a colgarlo al montarlo. */
@@ -257,7 +273,7 @@ export class Building {
     this.roof.name = `house-${def.id}-roof`;
     this.ghostOutline.name = `house-${def.id}-ghost`;
 
-    for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, isShop(def.kind) ? planOf(def).stair : HOUSE_STAIR));
+    if (!def.villa || def.villa.stair) for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, def.villa?.stair ?? (isShop(def.kind) ? planOf(def).stair : HOUSE_STAIR)));
     for (let floor = 0; floor < def.floors; floor += 1) this.colliders.push(this.buildColliders(floor));
     this.floors = this.blankFloors();
     if (!def.under) this.buildRoof();
@@ -267,7 +283,7 @@ export class Building {
     // personaje se dibujaba como silueta en plena calle.
     this.bounds.set(
       new THREE.Vector3(this.X0, -0.2, this.Z0),
-      new THREE.Vector3(this.X1, def.floors * FLOOR_M + ROOF_THICK + (Math.min(def.w, def.d) / 2) * ROOF_PITCH, this.Z1),
+      new THREE.Vector3(this.X1, def.floors * FLOOR_M + ROOF_THICK + (def.villa ? 0.5 : (Math.min(def.w, def.d) / 2) * ROOF_PITCH), this.Z1),
     );
 
     this.buildGhostOutline();
@@ -286,7 +302,7 @@ export class Building {
     return { ...base, open: wall === 'west' ? 1 : -1, x0, x1: x0 + STAIR_WIDE, z0: this.Z0 + from, z1: this.Z0 + from + STAIR_RUN };
   }
 
-  private blankFloors(): FloorGroup[] {
+  protected blankFloors(): FloorGroup[] {
     return Array.from({ length: this.def.floors }, (_, floor) => {
       const group = new THREE.Group();
       group.name = `${this.root.name}-floor-${floor}`;
@@ -297,7 +313,7 @@ export class Building {
   }
 
   /** Lo que se ve con el edificio cerrado, fundido: fachadas y, en un local, lo que asoma por la luna. */
-  private buildShell(): void {
+  protected buildShell(): void {
     const paint = this.mats.paintwork;
     const floors = this.blankFloors();
     const stage = new THREE.Group();
@@ -493,9 +509,9 @@ export class Building {
   private readonly gaps: { a: number; b: number; axis: 'x' | 'z'; fixed: number; turn: number | null }[][] = [];
 
   private gapsOf(floor: number): (typeof this.gaps)[number] {
-    return this.gaps[floor] ??= this.runsFor(floor).flatMap((run) => run.openings.filter((o) => o.kind === 'door').map(({ a, b }) => ({
-      a, b, axis: run.axis, fixed: run.fixed,
-      turn: run.inner ? INNER_AJAR * (run.axis === 'x' ? -1 : 1) : this.look && !this.def.fit?.club ? this.outward(run) * STREET_AJAR : null,
+    return this.gaps[floor] ??= this.runsFor(floor).flatMap((run) => run.openings.filter((o) => o.kind === 'door').map((o) => ({
+      a: o.a, b: o.b, axis: run.axis, fixed: run.fixed,
+      turn: o.style === 'gap' || o.style === 'slide' ? Infinity : run.inner ? INNER_AJAR * (run.axis === 'x' ? -1 : 1) : this.look && !this.def.fit?.club ? this.outward(run) * STREET_AJAR : null,
     })));
   }
 
@@ -513,7 +529,7 @@ export class Building {
       const [along, across] = gap.axis === 'x' ? [x, z - gap.fixed] : [z, x - gap.fixed];
       if (above > DOOR_TOP - LENS_GAP && Math.abs(across) < WALL_THICK / 2 + radius && along > gap.a - radius && along < gap.b + radius) return true;
       const turn = gap.turn ?? (floor === 0 && this.leaf && this.ajar ? this.leaf.pivot.rotation.y : null);
-      if (turn === null || above > DOOR_TOP) continue;
+      if (turn === null || turn === Infinity || above > DOOR_TOP) continue;
       // La hoja: un tramo recto desde la bisagra.
       const [u, v] = [along - gap.a - JAMB, across];
       const [du, dv] = [Math.cos(turn), gap.axis === 'x' ? -Math.sin(turn) : Math.sin(turn)];
@@ -565,6 +581,9 @@ export class Building {
   }
 
   // ---------------------------------------------------------- puerta de calle
+
+  /** Lo que se prepara o se mueve al acercarse alguien, además de la puerta de calle. Las casas corrientes no tienen nada. */
+  attend(_dt: number, _player: (Vec2 & { floor: number }) | null, _people: readonly (Vec2 & { floor: number; active: boolean })[], _moved: (at: Vec2, open: boolean) => void): void {}
 
   /** Punto a `out` metros del umbral, hacia la calle si es positivo. */
   doorstep(out: number): Vec2 {
@@ -622,7 +641,7 @@ export class Building {
     return point !== null && point.distanceTo(this.ray.origin) < reach;
   }
 
-  private toLocal(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  protected toLocal(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
     const p = worldToLocal(this.def, world.x, world.z);
     return out.set(p.x, world.y - this.baseY, p.z);
   }
@@ -638,7 +657,7 @@ export class Building {
     return cuts;
   }
 
-  private cutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost: boolean): number {
+  protected cutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost: boolean): number {
     // Edificio fantasma: tapa al jugador desde la cámara y no es el suyo. Se
     // oculta entero y deja su contorno; así se ve al personaje y la habitación
     // de detrás sin enseñar el interior de este (D17).
@@ -711,7 +730,7 @@ export class Building {
 
   // ---------------------------------------------------------------- muros
 
-  private runsFor(floor: number): Run[] {
+  protected runsFor(floor: number): Run[] {
     const { w, d, kind } = this.def;
     const frontZ = this.def.doorSide === 'zmax' ? this.Z1 : this.Z0;
     const backZ = this.def.doorSide === 'zmax' ? this.Z0 : this.Z1;
@@ -773,7 +792,7 @@ export class Building {
     return this.X0 + this.def.w * (floor === 0 ? 0.62 : 0.5);
   }
 
-  private partitions(floor: number): Run[] {
+  protected partitions(floor: number): Run[] {
     const { w, d, kind } = this.def;
     const inner = { inner: true };
     const door = (a: number): Opening => ({ a, b: a + 1.1, y0: 0, y1: DOOR_TOP, kind: 'door' });
@@ -800,6 +819,15 @@ export class Building {
       return [{ ...inner, axis: 'z', fixed: stair.wall === 'west' ? this.X0 + HALL : this.X1 - HALL, from: this.Z0, to: this.Z1, openings: [door(this.Z0 + 1.6)] }];
     }
     if (floor === 0) return [{ ...inner, axis: 'z', fixed: split, from: this.Z0, to: this.Z1, openings: [door(this.Z0 + d * 0.5)] }];
+    if (this.def.studio) {
+      // El baño, junto a la escalera; lo demás es una sola habitación.
+      const end = this.Z0 + HALL + STUDIO_BATH;
+      return [
+        { ...inner, axis: 'x', fixed: this.Z0 + HALL, from: this.X0, to: this.X1, openings: [door(this.X0 + 1.1), door(split + 0.3)] },
+        { ...inner, axis: 'x', fixed: end, from: this.X0, to: split, openings: [] },
+        { ...inner, axis: 'z', fixed: split, from: this.Z0 + HALL, to: end, openings: [] },
+      ];
+    }
     // Pasillo con la escalera al fondo y una puerta a cada habitación.
     return [
       { ...inner, axis: 'x', fixed: this.Z0 + HALL, from: this.X0, to: this.X1, openings: [door(this.X0 + 1.1), door(split + 0.3)] },
@@ -828,6 +856,10 @@ export class Building {
     } else {
       const z0 = floor === 0 ? whole.z0 : this.Z0 + HALL + pad;
       rooms = [{ ...whole, z0, x1: split - pad }, { ...whole, z0, x0: split + pad }];
+      if (this.def.studio && floor > 0) {
+        const end = this.Z0 + HALL + STUDIO_BATH;
+        rooms = [{ ...rooms[0]!, x1: split, z0: end + pad }, rooms[1]!, { ...rooms[0]!, z1: end - pad }];
+      }
     }
     const clear: AbRect[] = [];
     if (floor === 0) {
@@ -862,11 +894,11 @@ export class Building {
   }
 
   /** Lo mismo, con una pausa tras cada mueble. */
-  private *furnishing(group: THREE.Group | null, floor: number): Generator<void, THREE.Object3D[], void> {
+  protected *furnishing(group: THREE.Group | null, floor: number): Generator<void, THREE.Object3D[], void> {
     const later: (() => void)[] = [];
     const hung: THREE.Object3D[] = [];
     if (floor === 0) this.stashes = [];
-    const pieces = (floor > 0 || !this.flat ? furnishFloor : this.def.portal ? furnishLobby : furnishFlat)(group, this.mats, {
+    const pieces = (floor > 0 && this.def.studio ? furnishStudio : floor > 0 || !this.flat ? furnishFloor : this.def.portal ? furnishLobby : furnishFlat)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
       stash: (kind, x, z) => { this.stashes.push({ kind, floor, ...localToWorld(this.def, x, z) }); }, later,
     });
@@ -892,6 +924,24 @@ export class Building {
       sofa: { at: seat, front: put(salon.x0 + 1.32, couch + 0.98), face: face(seat, put(salon.x1, couch + 0.41)) },
       kitchen: { at: stove, front: stove, face: face(stove, put(kitchen.x0 + 0.75, kitchen.z0)) },
     };
+  }
+
+  /** El ascensor del portal: el centro de la cabina, dónde se espera y hacia dónde dan sus puertas. */
+  get lift(): { at: Vec2 & { y: number }; stand: Vec2; face: number; floor: number } | null {
+    if (this.def.lift === undefined) return null;
+    const room = this.layout(0).rooms[0]!;
+    const [x, z] = [room.x1 - LIFT.off - LIFT.d / 2, (room.z0 + room.z1) / 2 + LIFT.along];
+    return { at: { ...localToWorld(this.def, x, z), y: this.baseY }, stand: localToWorld(this.def, x - LIFT.d / 2 - 0.85, z), face: (this.def.angle ?? 0) - Math.PI / 2, floor: 0 };
+  }
+
+  /** Está montada y a la vista esa planta. */
+  showing(floor: number): boolean {
+    return this.loaded && this.floors[floor]?.group.visible === true;
+  }
+
+  /** ¿Está al aire libre, aunque sea dentro de su planta? */
+  openAir(_wx: number, _wz: number): boolean {
+    return false;
   }
 
   /** La cama: el centro del colchón, por dónde se levanta uno, hacia dónde caen los pies y en qué planta está. */
@@ -930,17 +980,20 @@ export class Building {
   }
 
   /** Lado de la calle de un muro: +1 o −1 sobre su eje transversal. */
-  private outward(run: Run): 1 | -1 {
+  protected outward(run: Run): 1 | -1 {
     const middle = run.axis === 'x' ? (this.Z0 + this.Z1) / 2 : (this.X0 + this.X1) / 2;
     return run.fixed > middle ? 1 : -1;
   }
 
-  private addRun(entry: FloorGroup, run: Run, base: number): void {
+  /** Por dónde se parte un muro para cambiar de color: cada habitación tiene el suyo. */
+  protected seams(run: Run, floor: number): number[] {
+    return run.axis === 'x' ? [this.splitAt(floor)] : [];
+  }
+
+  protected addRun(entry: FloorGroup, run: Run, base: number): void {
     const cuts: number[] = [run.from, run.to];
     for (const o of run.openings) cuts.push(o.a, o.b);
-    // Cada habitación tiene su color: el muro se parte en el tabique.
-    const split = this.splitAt(Math.round(base / FLOOR_M));
-    if (run.axis === 'x' && split > run.from && split < run.to) cuts.push(split);
+    for (const at of this.seams(run, Math.round(base / FLOOR_M))) if (at > run.from && at < run.to) cuts.push(at);
     cuts.sort((a, b) => a - b);
 
     for (const opening of run.openings) this.addDressing(entry, run, opening, base);
@@ -976,7 +1029,7 @@ export class Building {
   }
 
   /** Tramo de muro: hoja interior pintada, hoja exterior de cal y sus remates. */
-  private wallSection(parent: THREE.Group, run: Run, a: number, b: number, y0: number, y1: number, base: number): void {
+  protected wallSection(parent: THREE.Group, run: Run, a: number, b: number, y0: number, y1: number, base: number): void {
     const look = this.look;
     const rooms = look ? [look.wall, look.wall] : ROOMS[this.def.id % ROOMS.length]!;
     // Zócalo de azulejo o madera en la planta baja de los locales.
@@ -1038,7 +1091,7 @@ export class Building {
     }
   }
 
-  private addDressing(entry: FloorGroup, run: Run, opening: Opening, base: number): void {
+  protected addDressing(entry: FloorGroup, run: Run, opening: Opening, base: number): void {
     const len = opening.b - opening.a;
     const h = opening.y1 - opening.y0;
     const center = (opening.a + opening.b) / 2;
@@ -1262,7 +1315,7 @@ export class Building {
     }
   }
 
-  private facing(run: Run, a: number, b: number): { at: Vec2; out: Vec2 | null } {
+  protected facing(run: Run, a: number, b: number): { at: Vec2; out: Vec2 | null } {
     const mid = (a + b) / 2;
     const alongX = run.axis === 'x';
     const at = alongX ? { x: mid, z: run.fixed } : { x: run.fixed, z: mid };
@@ -1273,7 +1326,7 @@ export class Building {
 
   // ---------------------------------------------------------------- forjados
 
-  private buildSlab(entry: FloorGroup, floor: number): void {
+  protected buildSlab(entry: FloorGroup, floor: number): void {
     if (floor === 0) {
       this.mesh(entry.group, 'clayTile', this.def.w, 0.08, this.def.d, (this.X0 + this.X1) / 2, -0.04, (this.Z0 + this.Z1) / 2, false);
       if (this.look) layFloor(entry.group, this.mats, this.look.floor, { x0: this.X0, x1: this.X1, z0: this.Z0, z1: this.Z1 });
@@ -1295,7 +1348,7 @@ export class Building {
   }
 
   /** Cielo raso: solo mira hacia abajo, así que desde arriba no tapa nada. */
-  private buildCeiling(entry: FloorGroup, floor: number): void {
+  protected buildCeiling(entry: FloorGroup, floor: number): void {
     const stair = floor + 1 < this.def.floors ? this.stairs[floor] : null;
     for (const r of subtractRect(this.X0, this.X1, this.Z0, this.Z1, stair ?? null)) {
       const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(r.x1 - r.x0, r.z1 - r.z0).rotateX(Math.PI / 2), this.mats.surface('plasterInner'));
@@ -1305,7 +1358,7 @@ export class Building {
   }
 
   /** El tramo que sube desde una planta y la baranda del hueco por el que se llega a ella. */
-  private buildStairs(entry: FloorGroup, floor: number): void {
+  protected buildStairs(entry: FloorGroup, floor: number): void {
     const s = this.stairs[floor];
     const arrival = this.stairs[floor - 1];
     if (arrival && !s) this.buildBalustrade(entry, arrival, floor * FLOOR_M);
@@ -1368,7 +1421,7 @@ export class Building {
     }
   }
 
-  private buildRoof(): void {
+  protected buildRoof(): void {
     const top = this.def.floors * FLOOR_M;
     const cx = (this.X0 + this.X1) / 2;
     const cz = (this.Z0 + this.Z1) / 2;
@@ -1481,7 +1534,7 @@ export class Building {
     }
   }
 
-  private buildGhostOutline(): void {
+  protected buildGhostOutline(): void {
     const top = this.def.floors * FLOOR_M;
     const w = this.X1 - this.X0 + FACE * 2;
     const d = this.Z1 - this.Z0 + FACE * 2;
@@ -1611,7 +1664,7 @@ function layFloor(parent: THREE.Object3D, mats: Materials, floor: ShopLook['floo
 }
 
 /** Rectángulo grande menos un agujero (hasta 4 piezas). */
-function subtractRect(
+export function subtractRect(
   x0: number,
   x1: number,
   z0: number,

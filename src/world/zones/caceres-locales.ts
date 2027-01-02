@@ -1,6 +1,6 @@
 import type { Site } from '../../empire/catalog';
-import { pointInPolygon, type Vec2 } from '../../core/geom';
-import { cutOut, edgeAt, type Host } from '../premises/carve';
+import type { Vec2 } from '../../core/geom';
+import { takeOut, type Host } from '../premises/carve';
 import type { HallDef } from '../zone';
 
 /**
@@ -47,17 +47,7 @@ export const SITES: readonly Site[] = LOCALS.map(({ id, kind, name, rate }) => (
 /** Recorta los locales de los edificios de `plots` y devuelve sus naves. `level` da la cota de la calle. */
 export function carveLocals(plots: Host[], level: (x: number, z: number) => number): HallDef[] {
   return LOCALS.map(({ hall, near, w, d, h, door, gate, name, kind, id, look }) => {
-    const at = plots.findIndex(({ poly }) => {
-      const first = poly[0]!;
-      if (Math.abs(first.x - near.x) > 200 || Math.abs(first.z - near.z) > 200 || edgeAt(poly, near) < 0) return false;
-      // Dos naves pegadas comparten lado: la buena es la que queda detrás de la puerta.
-      const cut = cutOut({ ...plots[0]!, poly, seen: [] }, near, w, d);
-      return cut !== null && pointInPolygon(cut.x - Math.sin(cut.angle) * d * 0.5, cut.z - Math.cos(cut.angle) * d * 0.5, poly);
-    });
-    const cut = at < 0 ? null : cutOut(plots[at]!, near, w, d);
-    if (!cut) throw new Error(`Ha cambiado el edificio de ${name}`);
-    if (cut.rest) Object.assign(plots[at]!, cut.rest);
-    else plots.splice(at, 1);
+    const cut = takeOut(plots, near, w, d, name);
     const y = level(cut.x + Math.sin(cut.angle) * 0.8, cut.z + Math.cos(cut.angle) * 0.8);
     return { id: hall, kind: 'premises', site: { id, kind }, name, x: cut.x, z: cut.z, angle: cut.angle, y, w, d, h, ...(door === undefined ? {} : { door }), gate, look };
   });

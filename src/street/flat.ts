@@ -34,6 +34,8 @@ export interface HomeGame {
   /** Duerme hasta esa hora. */
   sleep(hour: number): void;
   hour(): number;
+  /** Ha comprado uno: puede ser su primer domicilio. */
+  bought(): void;
   /** Abre el armario ante un espejo. */
   wardrobe(): void;
   /** Saca el móvil por la aplicación de negocios. */
@@ -142,6 +144,7 @@ export class HomeDesk {
     });
     if (!paid) return null;
     if (this.here === l) this.flats.inside = l.id;
+    this.game.bought();
     this.game.sound('cash');
     return this.here === l ? `${l.name} es tuyo.` : `${l.name} es tuyo. Ya puedes entrar por el portal.`;
   }
@@ -407,9 +410,9 @@ export class HomeDesk {
 
 }
 
-/** En qué vivienda toca aparecer al abrir esa partida. */
-export function wakingIn(saved: Pick<SavedFlats, 'main' | 'wake' | 'inside' | 'homes'> | undefined): Listing | null {
-  const id = saved && (saved.wake ? saved.main : saved.inside);
+/** En qué piso estaba al guardar. */
+export function wakingIn(saved: Pick<SavedFlats, 'inside' | 'homes'> | undefined): Listing | null {
+  const id = saved?.inside;
   return id && saved.homes.some((h) => h.id === id) ? listingOf(id) ?? null : null;
 }
 

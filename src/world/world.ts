@@ -14,6 +14,9 @@ import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { doorId, gearId, Hall, hallPlot, inHall, toHall } from './halls';
+import { stallsIn } from './lockups';
+import { Gate, gateId, type Caller } from './gates';
+import { Villa } from './estates/villa';
 import { BARE, type PremisesLook } from './premises/fittings';
 import { inMall, Mall } from './mall';
 import { mallPlots, mallRing } from './mallPlan';
@@ -62,6 +65,10 @@ const GHOST_HOLD_MS = 180;
 const NEAR_SHOP_M = 5;
 /** Lejos de una casa forzada, su puerta vuelve a tener llave y el interior se desmonta. */
 const RELOCK_M = 40;
+/** Planta a partir de la que solo hay áticos. */
+const LOFTY = 9;
+/** Más alto que cualquier cámara. */
+const SKY_M = 1e4;
 /** Hasta dónde puede llegar a la vista la sombra de un edificio que no entra en cámara. */
 const SHADE_M = 110;
 /** Hasta dónde se monta la ciudad del fondo: algo más de lo que alcanza la cámara que ve más lejos. */
@@ -267,6 +274,8 @@ export class World implements CollisionWorld {
     this.chunks.set(key, chunk);
     if (!chunk) return;
     for (const o of chunk.occluders) if (o instanceof Hall) this.fitOut(o);
+      else if (o instanceof Gate) o.deed(this.keys.has(o.def.site));
+    for (const b of chunk.buildings) if (this.keys.has(b.def.id)) b.locked = false;
     for (const [id, set] of chunk.sets) {
       set.root.visible = !this.struck.has(id);
       for (const part of this.packed.get(id) ?? []) set.show(part, false);
@@ -655,10 +664,40 @@ export class World implements CollisionWorld {
           open = true;
           b.load();
         }
-        if (!club && away > RELOCK_M) b.locked = true;
+        if (!club && away > RELOCK_M) b.locked = !this.keys.has(b.def.id);
       }
       if (b.swingDoor(open, dt)) moved(b.door, open);
+      b.attend(dt, player, people, moved);
     }
+  }
+
+  private gates(): Gate[] {
+    return this.zone.gates ? this.active.flatMap((c) => c.occluders.filter((o) => o instanceof Gate)) : [];
+  }
+
+  /**
+   * Cancelas de las fincas. `who` es el jugador; `force`, los agentes que le persiguen, a los que se les abre la de a
+   * pie. Con alguien en el hueco no se cierran.
+   */
+  updateGates(dt: number, who: Caller, force: readonly Vec2[], moved: (gate: Gate, open: boolean) => void): void {
+    for (const gate of this.gates()) {
+      const { def } = gate;
+      const forced = def.kind === 'foot' && gate.holds(who) && force.some((p) => Math.hypot(p.x - def.x, p.z - def.z) < 14);
+      const open = forced || gate.wants(who) || (gate.open > 0 && gate.occupied(who, who.car ? 1.4 : 0.35));
+      if (gate.swing(open, dt)) moved(gate, open);
+      const id = gateId(def);
+      if (this.struck.has(id) === gate.passable) continue;
+      if (gate.passable) this.struck.add(id);
+      else this.struck.delete(id);
+      this.near.clear();
+      this.fresh.push([def.x - def.w, def.z - def.w, def.x + def.w, def.z + def.w]);
+    }
+  }
+
+  /** La casa de lujo en la que está, si es una. */
+  villaAt(x: number, z: number): Villa | null {
+    const b = this.buildingAt(x, z);
+    return b instanceof Villa ? b : null;
   }
 
   /** Abre los portones y las puertas de cristal a quien llega, y los cierra detrás. `moved` avisa al empezar. */
@@ -696,10 +735,34 @@ export class World implements CollisionWorld {
 
   private fitOut(hall: Hall): boolean {
     const { def } = hall;
+    if (stallsIn(def)) hall.locked = !this.keys.has(stallsIn(def)!.id);
     if (def.kind !== 'premises') return false;
     const look = this.owned.get(def.id);
     hall.locked = !look || look.sealed === true;
     return hall.refit(look ?? BARE);
+  }
+
+  /** Garajes y casas de los que el jugador tiene llave. */
+  private keys: ReadonlySet<string | number> = new Set();
+
+  /** Le da las llaves: nombres de garaje y números de casa. Lo que no esté aquí vuelve a estar cerrado para él. */
+  unlock(keys: ReadonlySet<string | number>): void {
+    const old = this.keys;
+    this.keys = keys;
+    // También en los trozos montados que ahora no se ven: no se vuelven a mirar al salir a escena.
+    for (const chunk of this.chunks.values()) {
+      if (!chunk) continue;
+      for (const o of chunk.occluders) {
+        if (o instanceof Hall) this.fitOut(o);
+        else if (o instanceof Gate) o.deed(keys.has(o.def.site));
+      }
+      for (const b of chunk.buildings) if (old.has(b.def.id) !== keys.has(b.def.id)) b.locked = !keys.has(b.def.id);
+    }
+  }
+
+  /** ¿Es esa casa del jugador? */
+  mine(house: number): boolean {
+    return this.keys.has(house);
   }
 
   private halls(): Hall[] {
@@ -735,6 +798,16 @@ export class World implements CollisionWorld {
   buildingAt(x: number, z: number): Building | null {
     for (const b of this.buildings) if (b.contains(x, z)) return b;
     return null;
+  }
+
+  /** Una casa de las que hay cerca, por su número. */
+  house(id: number): Building | undefined {
+    return this.buildings.find((b) => b.def.id === id);
+  }
+
+  /** La terraza de un ático: está dentro de su edificio, pero al aire. */
+  openAir(x: number, z: number): boolean {
+    return this.buildingAt(x, z)?.openAir(x, z) ?? false;
   }
 
   /** Plantas del edificio en ese punto (1 fuera de cualquier edificio). */
@@ -784,6 +857,11 @@ export class World implements CollisionWorld {
   touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
     const loft = this.aloft(x, z);
     if (loft) return loft.touches(x, z, radius, y);
+    if (floor >= LOFTY && !this.buildingAt(x, z)?.def.host) {
+      // Desde un ático la ciudad queda a sus pies: cuenta la altura, no la planta, y el tiro acaba en el suelo.
+      if (y !== undefined && y < this.terrain.heightAt(x, z)) return true;
+      floor = 0;
+    }
     return this.around(x, z, radius).buildings.some((b) => b.collide(x, z, radius, floor, y)) || this.touchesThings(x, z, radius, floor, y);
   }
 
@@ -803,6 +881,7 @@ export class World implements CollisionWorld {
     const own = driving ? null : this.buildingAt(x, z);
     const buildings = driving ? [] : this.around(x, z, CELL_REACH).buildings;
     const spare = own ? Math.max(0, THRESHOLD_M - own.behindFront(x, z)) : 0;
+    if (own?.openAir(x, z)) return { ceiling: SKY_M, holds: () => true };
     // Por una puerta se pasa bajo el dintel, y fuera suele haber toldo o marquesina.
     let ceiling = own ? own.lensCeiling(y) - spare * 0.2 : Infinity;
     if (!own) for (const b of buildings) {

@@ -5,6 +5,9 @@ import { gap, Gunfight, MAGAZINE, RANGE, type GunDuty } from './gunfight';
 import type { NpcAgent, NpcManager } from './npc';
 
 /** Lo que la policía sabe del jugador en cada fotograma. */
+/** Del borde al centro de una piscina: dentro del agua no se está a salvo. */
+const POOLSIDE_M = 3.6;
+
 export interface Suspect {
   x: number;
   z: number;
@@ -16,6 +19,8 @@ export interface Suspect {
   alive: boolean;
   /** Está en el suelo. */
   down?: boolean;
+  /** Está en el agua: se le echa el guante desde el borde. */
+  afloat?: boolean;
   /** Se entrega, con las manos en alto. */
   yields?: boolean;
   /** Metros a los que lo reconocen; menos si va cambiado. */
@@ -87,6 +92,8 @@ interface Duty extends GunDuty {
   flanking: number;
   /** Segundos que se queda parado mirando a quien ha avisado. */
   heed: number;
+  /** Segundos que lleva encañonado. */
+  covered: number;
 }
 
 const SIGHT = 24;
@@ -141,7 +148,6 @@ const LINES = {
   hail: ['¡Oiga! Un momento, por favor.', 'Perdone, ¿puede parar un momento?', 'A ver, usted. Venga aquí.'],
   lecture: ['Esto lleva multa, ya se lo digo.', '¿Le parece a usted normal?', 'Documentación. Y sin prisas.'],
   drop: ['Guarde eso. Ahora.', 'Eso, al bolsillo. Despacio.'],
-  carry: ['Esa arma no se pasea. Guárdela en el coche.', 'Licencia tendrá, pero a la vista no se lleva.', 'Oiga, esa arma, guardada. No se lo repito.'],
   halt: ['¡Alto! ¡Policía!', '¡Quieto ahí!', '¡Que se pare!'],
   chase: ['¡Va corriendo hacia allí!', '¡Córtale por el otro lado!', '¡No lo pierdas!', '¡Se nos va!'],
   cover: ['¡A cubierto!', '¡Cúbreme!', '¡Yo por la derecha!'],
@@ -395,9 +401,8 @@ export class PoliceForce {
   private lair(suspect: Suspect): Storeys | null {
     const house = suspect.floor > 0 && !suspect.inCar ? this.hooks.upstairs?.houseAt(suspect) ?? null : null;
     if (!house || !this.lastSeen || this.unseen > SIEGE_S) return null;
-    const { x0, z0, x1, z1 } = house.bounds;
     const { x, z } = this.lastSeen;
-    return x > x0 - 3 && x < x1 + 3 && z > z0 - 3 && z < z1 + 3 ? house : null;
+    return [house.bounds, house.lobby].some((b) => b && x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3) ? house : null;
   }
 
   /** Quien se ha quedado arriba sin nada que hacer allí baja a la calle. */
@@ -474,30 +479,10 @@ export class PoliceForce {
     a.say = { text, left: 1.5 + text.length * 0.04, loud: urgent };
   }
 
-  /** Avisa a quien lleva un arma larga colgada, y se para un momento a mirarlo. */
-  admonish(a: NpcAgent, at: Vec2): void {
-    this.tell(a, 'carry', true);
-    a.look = { x: at.x, z: at.z };
-    if (a.behavior !== 'patrol' || a.pin || a.seat || a.down > 0) return;
-    this.duty(a).heed = 3.2;
-    a.goal = undefined;
-    a.face = Math.atan2(at.x - a.x, at.z - a.z);
-    a.gesture = 'point';
-  }
-
   /** De ronda. Tras una persecución vuelve por el camino, no en línea recta contra las paredes. */
   private patrol(a: NpcAgent, dt: number): void {
     if (a.waypoints.length === 0 || a.down > 0 || a.floor > 0 || a.pin || a.seat) return;
     const duty = this.duty(a);
-    if (duty.heed > 0) {
-      duty.heed -= dt;
-      if (duty.heed > 0) {
-        // Así no da un paso de su ronda.
-        a.behavior = 'chase';
-        return;
-      }
-      this.release(a);
-    }
     duty.beat -= dt;
     if (duty.beat <= 0) {
       duty.beat = 1;
@@ -536,7 +521,7 @@ export class PoliceForce {
     if (!duty) {
       duty = {
         aimed: 0, wait: 0, barred: false, rounds: MAGAZINE, walker: new Walker(), cuff: 0, heading: undefined, x: a.x, z: a.z, nook: null, rethink: 0, out: false, phase: 0,
-        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false, flank: null, flanking: 0, heed: 0, covered: 0,
+        winded: 0, sprint: 2 + (a.id % 4), probe: null, probes: 0, stare: 0, hurt: false, glance: 0, saw: false, beat: 0, astray: false, flank: null, flanking: 0, covered: 0, heed: 0,
       };
       this.duties.set(a.id, duty);
     }
@@ -581,7 +566,7 @@ export class PoliceForce {
         this.hooks.resist?.(a);
         return;
       }
-      if (dist < (suspect.inCar ? 2.6 : 1.7) && !leaves) {
+      if (dist < (suspect.afloat ? POOLSIDE_M : suspect.inCar ? 2.6 : 1.7) && !leaves) {
         a.goal = undefined;
         a.face = Math.atan2(suspect.x - a.x, suspect.z - a.z);
         a.gesture = 'talk';
@@ -693,7 +678,7 @@ export class PoliceForce {
     duty.aimed = 0;
 
     // Detener: hay que tenerlo al lado y quieto mientras le pone las esposas.
-    const reach = suspect.inCar ? 2.3 : suspect.down ? 1.5 : 1.05;
+    const reach = suspect.afloat ? POOLSIDE_M : suspect.inCar ? 2.3 : suspect.down ? 1.5 : 1.05;
     const still = suspect.inCar ? suspect.speed < 0.6 : suspect.down || suspect.speed < 1.2;
     if (sees && still && dist < reach) {
       a.goal = undefined;

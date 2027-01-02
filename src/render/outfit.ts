@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Countenance } from '../core/expression';
 import { mist } from './mist';
-import { coverHair, lowerTail, makeSkirt, pressHair, shapeBody, tuckHair, shapeHead, trimBeard, wear, type BeardStyle, type Build, type Face, type HairStyle } from './physique';
+import { bareSkin, coverHair, lowerTail, makeSkirt, pressHair, shapeBody, tuckHair, shapeHead, trimBeard, wear, type BeardStyle, type Build, type Face, type HairStyle } from './physique';
 
 /** Estampado de la camisa, calculado sobre la pose de reposo para que siga a la tela. */
 export interface Pattern {
@@ -47,6 +47,10 @@ export interface Outfit {
   shortSleeves?: boolean;
   /** Pantalón por la rodilla. */
   shorts?: boolean;
+  /** Sin calcetines ni zapatos. */
+  barefoot?: boolean;
+  /** El torso al aire, para el bañador. */
+  bareChest?: boolean;
   /** Los pantalones pasan a ser medias. */
   skirt?: number;
   glasses?: 'clear' | 'sun';
@@ -310,6 +314,8 @@ const HAIR_PARTS: ReadonlySet<string> = new Set(Object.values(HAIRDO).flat());
 const UNDER_HAT: Partial<Record<HairStyle, readonly string[]>> = { short: ['Crop'], quiff: ['Crop'], curly: ['Crop'], bun: ['Crop'], ponytail: ['Crop', 'Ponytail'] };
 const HEADWEAR: ReadonlySet<string> = new Set(['Head', ...HAIR_PARTS, 'Beard', 'Hat', 'Beanie', 'Cap']);
 const GARMENTS: ReadonlySet<string> = new Set(['Shirt', 'ShirtF', 'Tee', 'TeeF', 'Arms', 'Jacket', 'JacketF', 'Hood', 'Vest', 'Apron', 'Pants', 'Shorts', 'Legs', 'Socks']);
+/** La piel pintada del modelo, vista de lejos. */
+const BARE = 0xd2a583;
 /** El pelo brilla un poco; la tela, no. */
 const SHEEN = 0.58;
 
@@ -338,8 +344,8 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
     Pants: shorts ? undefined : look.pants,
     Shorts: shorts ? look.pants : undefined,
     Legs: shorts ? look.skin : undefined,
-    Socks: shorts ? 0xffffff : undefined,
-    Boots: look.boots ?? 0xffffff,
+    Socks: shorts ? (look.barefoot ? look.skin : 0xffffff) : undefined,
+    Boots: look.barefoot ? look.skin : look.boots ?? 0xffffff,
     Head: look.skin,
     Hand: look.gloves ? 0x4b4541 : look.skin,
     Beard: look.beard || look.beardStyle ? look.hair : undefined,
@@ -376,6 +382,12 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
     material.color.set(tint);
     if (material.map) material.map.anisotropy = 8;
     if (HAIR_PARTS.has(node.name)) material.roughness = SHEEN;
+    if ((look.barefoot && (node.name === 'Boots' || node.name === 'Socks')) || (look.bareChest && node.name === 'Tee')) {
+      // Sin el dibujo de la tela ni el del zapato: piel lisa, del tono que la del modelo.
+      if (skinned && node.name !== 'Socks') bareSkin(skinned);
+      material.map = null;
+      material.color.set(BARE).multiply(new THREE.Color(look.skin));
+    }
     const pattern = /^(Shirt|Tee)/.test(node.name) ? look.pattern : undefined;
     const reflective = node.name === 'Vest' && look.reflective === true;
     node.userData.tint = tint;

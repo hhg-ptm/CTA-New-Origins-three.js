@@ -154,6 +154,8 @@ export interface CornerHooks {
   roofed?(at: Vec2, p?: Vec2): boolean;
   walk(m: Mind, to: Vec2, speed: number, dt: number, near?: number): boolean;
   leave(m: Mind): void;
+  /** ¿Tiene al jugador a la vista, sin nada en medio y sin darle la espalda? */
+  watches?(m: Mind, p: Vec2): boolean;
   playerSays(text: string): void;
   hearsay(text: string): void;
 }
@@ -666,7 +668,7 @@ export class Corners {
       } else if (m.wronged && !site.wronged.has(i)) {
         site.wronged.add(i);
         this.remember(site, 'ataque', 'harm', i);
-      } else if (p.weapon === 'gun' && p.aiming && m.act !== 'corner' && gap(m.self, p) < 14 && site.past.deeds.every((d) => d.id !== 'susto' || d.visit !== site.past.visit)) this.remember(site, 'susto', 'scare', i);
+      } else if (p.weapon === 'gun' && p.aiming && m.act !== 'corner' && gap(m.self, p) < 14 && this.hooks.watches?.(m, p) !== false && site.past.deeds.every((d) => d.id !== 'susto' || d.visit !== site.past.visit)) this.remember(site, 'susto', 'scare', i);
     }
   }
 

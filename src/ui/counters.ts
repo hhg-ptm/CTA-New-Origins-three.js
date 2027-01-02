@@ -49,6 +49,27 @@ export function clothesTabs(closet: Closet, wallet: Wallet): ShopTab[] {
   return [tab('Arriba', ['top']), tab('Abajo', ['bottom']), tab('Calzado', ['shoes']), tab('Complementos', OPTIONAL_SLOTS)];
 }
 
+export interface Swimsuit {
+  readonly on: boolean;
+  readonly color: number;
+  look(): Outfit;
+  wear(on: boolean): void;
+}
+
+/** El bañador, que se guarda en el armario de las casas con piscina. Lo demás del armario está en `wardrobe.ts`. */
+export function bathTab(closet: Closet, swimsuit: Swimsuit): ShopTab {
+  const bath = (): Offer => ({
+    id: 'banador', name: 'Bañador', image: icon('shorts', swimsuit.color), price: 0, text: 'Para la piscina de casa. Al salir a la calle vuelves a lo que llevabas.',
+    verb: swimsuit.on ? 'Quitártelo' : 'Ponértelo', tag: swimsuit.on ? 'Puesto' : 'Tuyo',
+    preview: () => closet.show(swimsuit.look()),
+    run() {
+      swimsuit.wear(!swimsuit.on);
+      return swimsuit.on ? 'Te pones el bañador.' : 'Te quitas el bañador.';
+    },
+  });
+  return { title: 'Baño', empty: '', offers: () => [bath()] };
+}
+
 // -------------------------------------------------------------- peluquería
 
 function cutOffer(cut: HairCut, closet: Closet, wallet: Wallet): Offer {
@@ -208,6 +229,8 @@ export interface OwnCar {
   plate?: string;
   /** Plaza a la que vuelve si queda siniestrado. */
   home: { x: number; z: number; heading: number };
+  /** Garaje del jugador en el que está guardado, si lo está. */
+  lockup?: string;
 }
 
 export interface Showroom {

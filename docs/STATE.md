@@ -43,10 +43,10 @@ ortográfica) ya no existe.
    14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
-   Fases 2 (locales y producción), 3 (ventas y personal) y primera mitad de la 4 (mejoras, sospecha con registros y encargos): **hechas y
-   aprobadas.** Segunda mitad de la 4 (zonas, bandas, ataques y vigilantes): **hecha y aprobada.**
-   Fase 5 (viviendas): **hecha, pendiente de su visto bueno.** Falta la 6, que lo une todo.
-8. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
+   Fases 2 a 5 (locales, ventas y personal, mejoras, sospecha, bandas y pisos): **hechas y aprobadas.** La 6, que lo une todo: **en marcha.**
+8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)). **Hecha, con su visto bueno (2 de enero).**
+9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)). **Hechas las seis fases y publicadas.**
+10. Más adelante, cuando lo pida el usuario: anuncios. El juego es de navegador.
 
 ## Qué hay
 
@@ -528,9 +528,11 @@ ortográfica) ya no existe.
   delante. En coche se apoyan en el asiento de al lado (`src/game/seatGuns.ts`), y en moto siguen a la espalda. Sacar o guardar una larga lleva
   0,74 s y una corta 0,38 s, sin poder disparar: el hombro y la cabeza acompañan y la mano libre se coge la correa al pecho. Una larga nueva
   se cuelga si se va con las manos vacías; si no, se empuña.
-- Una escopeta o un subfusil colgados se ven desde la calle (`src/game/openCarry.ts`). Los vecinos los miran, lo comentan y se apartan, sin huir
-  ni llamar. Un agente avisa; si a los 15 s aún lo ve, una estrella y 150 €. Sin licencia es delito directo, aunque hoy en Cáceres no hay
-  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. El bate y las fundas no llaman la atención.
+- Las armas con licencia se llevan colgadas o enfundadas sin más: ni la policía ni los vecinos reaccionan (`src/game/openCarry.ts`). Sin licencia,
+  la larga colgada o cualquiera en la mano es delito en cuanto la ve un agente, y los vecinos se apartan de la colgada. Hoy en Cáceres no hay
+  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. Empuñar un arma asusta, tenga o no licencia, pero
+  solo a quien la ve: a la espalda no se nota ni pegado a él, ni encañonado, y que otro la vea no avisa a quien mira a otro lado. Un disparo o
+  un grito sí se oyen.
 - Maletero (`src/game/trunk.ts`, `src/ui/trunkScreen.ts`): con `F`, parado detrás de un coche propio o ya robado. Armas, balas de 9 mm y
   cartuchos: 2/144/48 en deportivos y urbanos, 4/288/96 en berlinas, 6/432/144 en familiares, todoterrenos y camionetas, y 12/864/288 en la
   caja de las furgonetas, que sigue en `J`. Ni las motos ni el autobús tienen.
@@ -803,7 +805,7 @@ ortográfica) ya no existe.
   y la caída son los de los datos; el ancho dibujado (hasta 5,4 m) lo fija la malla del terreno, de 4 m, y es mayor que el real.
 - `src/render/water.ts` pinta arroyos, estanques, fuentes y piscinas: ondas, corriente, espuma donde cae deprisa, reflejo del cielo, lluvia y anillos (`ripple`).
 - `world.waterAt` da la hondura. A pie se anda más despacio, con chapoteo y salpicaduras; el coche se frena (`DRAG_WET`) y levanta agua
-  (`wadeCar` en `src/main.ts`); las balas salpican. En piscinas, estanques y fuentes no se entra: no se nada.
+  (`wadeCar` en `src/main.ts`); las balas salpican. En estanques, fuentes y piscinas ajenas no se entra; se nada en la de la casa propia.
 
 ### Agacharse
 
@@ -992,7 +994,7 @@ ortográfica) ya no existe.
 - **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
   debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
 - **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
-- **Partida**: versión 6 (las de la 5 se abren sin casas). Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos; las de la 4, con las
+- **Partida**: versión 7. Las publicadas de la 5 conservan casas y armero y se abren sin pisos, mejoras ni bandas. Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos; las de la 4, con las
   bandas como al principio.
 - Todo se une al juego en `src/street`: `desk.ts`, `meetings.ts`, `tasks.ts`, `raid.ts`, `crews.ts` y `shots.ts`. Capturas: `docs/evidence/negocios/`.
 
@@ -1061,19 +1063,50 @@ ortográfica) ya no existe.
 - En su zona, una banda para en una esquina, con más gente cuanto más manda. Esa gente se descuenta de los vecinos.
 - Móvil: aplicación «Zonas». Mapa: botón «Ver quién manda».
 
-### Viviendas propias
+### Pisos
 
-- **Ocho en venta**, dos por gama, de 14.500 € a 790.000 €, cada una con su plano (`src/estate/listings.ts`). Están en su bloque real y a su altura real: del primer piso al
+- **Ocho en venta**, dos por gama, de 14.500 € a 790.000 €, cada una con su plano (`src/flats/listings.ts`). Están en su bloque real y a su altura real: del primer piso al
   piso 14, con la ciudad por la ventana. Se pueden visitar antes de comprar y tener varias.
 - Se entra por el portal con `F` y un fundido. Al entrar, `world.loft` aparta el bloque y pone otro cortado por esa planta; al salir, todo vuelve. Solo existe mientras se está
-  dentro. Interior en `src/world/estate/`, puente con el mundo en `src/street/home.ts`.
+  dentro. Interior en `src/world/loft/`, puente con el mundo en `src/street/flat.ts`.
 - Desde arriba se cortan los muros que tapan y solo quedan en pie los de la habitación en la que se está. En tercera y primera persona todo está entero, con techo.
 - **Decorar** (`J` en una casa propia; `src/street/decorating.ts`, `src/ui/decorate.ts`): catálogo con foto, muebles cada 5 cm y cada 15°, pintura, suelo y luz por
   habitación. Verde o rojo según quepa, con camino libre a todas las habitaciones, la cama y el armario. Confirmar cobra de una vez; cancelar no toca nada. Lo retirado va al
   almacén. Tope de 60 muebles. Los cuadros se cuelgan solo en muros que se vean enteros: para los demás se gira la cámara.
-- **Uso**: dormir, armario con conjuntos guardados, escritorio que abre los negocios, domicilio principal y aparecer en él al cargar. En las caras, garaje: traen el
+- **Uso**: dormir, armario con conjuntos guardados, escritorio que abre los negocios, domicilio y aparecer en casa al seguir la partida. En las caras, garaje: traen el
   coche sin cobrar.
-- Móvil: aplicación «Casas» (comprar, vender, domicilio, cómo llegar). Mapa: «Tus casas».
+- Están en la aplicación «Propiedades» y en el mapa con lo demás. Solo se vive en un sitio, sea casa o piso (`src/estate/domicile.ts`). Los pisos también se compran y se venden desde el móvil.
+
+### Propiedades
+
+- **Garajes** (tres): Cochera de San Marquino, 2 plazas y 3000 €; Garaje La Estación, 4 y 9000 €; Nave de la calle Túnez, 8 y 28.000 €. Se entra
+  conduciendo y, parado, la tecla de bajar guarda el coche en una plaza. Del cajetín de las llaves, junto al portón, se saca a la puerta.
+- **Casas** (seis): dos estudios, dos bajos y dos casas de dos plantas, de 10.800 a 71.500 €. La primera que se compra es el domicilio; se cambia en la
+  puerta de otra o desde el móvil.
+- **Móvil:** «Propiedades» reúne garajes, casas y negocios. **Mapa:** «Tus propiedades»; en el minimapa, solo el domicilio.
+- Todo se une al juego en `src/street/keys.ts`. Capturas: `docs/evidence/propiedades/`.
+
+### Casas de lujo
+
+- **Villa Norte** (Mejostilla, 160.000 €): finca cerrada con jardín, piscina, garaje para tres coches y casa de dos plantas. Se compra en la cancela.
+- **Cancelas** (`src/world/gates.ts`): la de coches corre y la de a pie gira. Abren a su dueño; a la policía, si lo persigue y está dentro.
+- **Por dentro** (`src/world/estates`): se monta a trozos al acercarse y se libera al irse.
+- **Armario y armero** (`src/street/homeLife.ts`): cambiarse con lo que ya es suyo y guardar hasta 10 armas y su munición. No se pierden al ser detenido.
+- **Continuar**: se elige entre donde se dejó y la casa (`src/save/wake.ts`).
+- **Sofá y tele** (`src/render/telly.ts`): cinco cadenas inventadas, dibujadas por código y solo mientras se ve. Usar cambia de canal. Sin sonido propio.
+- **Cama**: se eligen las horas; pasan el reloj y los negocios, cura y guarda. **Ducha** (`src/render/washing.ts`): mampara, agua y vapor.
+- Moverse deja cualquiera de las tres. Las posturas están en `src/core/repose.ts`.
+- **Piscina** (`src/street/swim.ts`, `src/core/swim.ts`): desde el borde se tira; junto a la escalerilla baja por ella. Flota, nada a braza y, corriendo, a
+  crol. Usar lo lleva a la escalerilla y sale; moverse lo cancela. También vale caer de un salto. El bañador está en el armario.
+- **Beber** (`src/street/glass.ts`, `src/core/tipsy.ts`): en el mueble bar de casa, en los bares y en la discoteca. El vaso queda en la mano y se bebe a sorbos, con
+  usar o con el clic. Subir al coche, sacar un arma o sentarse lo deja. Bebido: cámara, andares y volante; conducir delante de una patrulla es delito.
+
+- **Casa del Patio** (Mejostilla, 210.000 €, `courtyard.ts`), **Villa Mirador** (carretera de la Montaña, 290.000 €, `overlook.ts`: se duerme abajo y se vive
+  arriba) y **Villa del Pinar** (en la Montaña, 420.000 €, `pines.ts`): cada una con finca, cancelas, piscina y garaje para tres coches.
+- **Ático Avenida** (avenida de España, 340.000 €, `skyhome.ts`): salón de trece metros y terraza de veinte, con el mismo ascensor que el otro ático.
+- **Ático Santa Teresa** (240.000 €, `estates/penthouse.ts`): se compra en su portal de Santa Teresa de Jesús y se sube en ascensor (`src/street/lift.ts`,
+  `lifts.ts`; la cabina, en `estates/cabin.ts`). Salón con cocina, dormitorio, vestidor, baño y terraza. Moverse antes de que se cierren las puertas lo
+  cancela. La policía también sube (`liftSquad.ts`).
 
 ### Mapa y rutas
 
@@ -1171,6 +1204,8 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - La gente de las bandas va a pie: no llegan en coche ni persiguen al jugador si se aleja en el suyo.
 - La emboscada a un distribuidor solo se ha probado con números, no en la calle.
 - Con las zonas a la vista, de lejos no se pintan los iconos del mapa y algún nombre del centro se esconde hasta acercarse.
+- Los precios de garajes y casas son de partida: falta jugarlos de verdad.
+- En el cajetín, la foto del coche es la del modelo de serie; su color va en el cuadrito de al lado.
 - Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 
 - Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
