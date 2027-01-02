@@ -44,7 +44,7 @@ ortográfica) ya no existe.
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    Fases 2 a 5 (locales, ventas y personal, mejoras, sospecha, bandas y pisos): **hechas y aprobadas.** La 6, que lo une todo (ordenador de casa,
-   finanzas, vida en los pisos, visitas y equilibrio): **hecha, pendiente de su visto bueno.**
+   finanzas, vida en los pisos, visitas y equilibrio): **hecha, aprobada y publicada (2 de enero).**
 8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)). **Hecha, con su visto bueno (2 de enero).**
 9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)). **Hechas las seis fases y publicadas.**
 10. Más adelante, cuando lo pida el usuario: anuncios. El juego es de navegador.
