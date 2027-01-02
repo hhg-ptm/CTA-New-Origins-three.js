@@ -44,7 +44,7 @@ ortográfica) ya no existe.
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
-8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. Pendiente de visto bueno.
+8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. **Hecha, con su visto bueno (2 de enero).**
 9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay

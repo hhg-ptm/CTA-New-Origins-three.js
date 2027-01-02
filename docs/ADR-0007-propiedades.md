@@ -1,6 +1,6 @@
 # ADR-0007 — Propiedades: garajes, casas y negocios
 
-- **Estado:** plan aprobado e implementado el 2027-01-02, en la rama `propiedades`. Pendiente de visto bueno.
+- **Estado:** plan aprobado e implementado el 2027-01-02, en la rama `propiedades`. Visto bueno del usuario el 2027-01-02.
 - **Parte de:** la rama `negocios` ([ADR-0006](ADR-0006-negocios-y-viviendas.md)). No se puede publicar sin publicar también los negocios.
 
 ## Qué se ha decidido
