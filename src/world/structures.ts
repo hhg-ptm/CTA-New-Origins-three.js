@@ -134,12 +134,18 @@ export class Block {
   /** Volumen liso, hasta que `finish` lo usa. */
   private shape: THREE.BufferGeometry | null = null;
   private readonly def: BlockDef;
+  get plot(): BlockDef {
+    return this.def;
+  }
+
   private readonly around: Vec2[];
   /** Caja que envuelve el alero: x0, x1, z0, z1. */
   private readonly box: readonly [number, number, number, number];
   /** Cubierta inclinada: también tapa, por encima de los muros. */
   private readonly roof: ReturnType<typeof roofOver> | null = null;
   private cameraInside = false;
+  /** Quitado de en medio: en su sitio hay otra cosa. */
+  gone = false;
 
   /** Con `later`, falta llamar a `finish`: así montar un bloque grande se reparte en dos fotogramas. */
   constructor(private readonly mats: Materials, def: BlockDef, private readonly ground: Ground = () => def.flats?.base ?? 0, later = false) {
@@ -179,7 +185,7 @@ export class Block {
       else if (pitched(flats)) {
         this.roof = roofOver(def.poly, def.y1, flats.crown === 'martyrs');
         pitchedRoof(this.body, mats, def.poly, eavesOf(def.poly, flats.crown === 'jesuit' ? 0.02 : undefined), def.y1, wall, def.id, flats.clay, true, flats.crown === 'martyrs');
-      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flatTop(mats, def.id, flats)));
+      } else this.body.add(new THREE.Mesh(prism(def.poly, def.y1, def.y1 + 0.04), flats.cut ? mats.surface('concrete') : flatTop(mats, def.id, flats)));
     } else {
       this.body.add(new THREE.Mesh(geometry, wall));
       dressBlock(this.body, mats, def);
@@ -256,6 +262,7 @@ export class Block {
   }
 
   setHidden(hidden: boolean): void {
+    this.root.visible = !this.gone;
     this.body.visible = !hidden;
     // Un caparazón de diez plantas teñiría media pantalla: de los bloques solo queda la planta.
     this.ghost.visible = hidden && !this.cameraInside && !this.plan;

@@ -4,7 +4,7 @@ import { streamsOf, type Streams } from './streams';
 import type { LocalRoom } from './localRooms';
 import { FLOOR_M } from '../config';
 import { circleHitsPolygon, pointInPolygon, segmentHitsPrism, segmentPolygon, type Vec2, rotate } from '../core/geom';
-import { under, STOREY_M } from '../core/level';
+import { apart, under, STOREY_M } from '../core/level';
 import type { CollisionWorld } from '../player/player';
 import { onTracks } from './railway';
 import { deckAt, deckBlocks, deckSurface } from './decks';
@@ -26,6 +26,7 @@ import { Canopy } from '../render/canopy';
 import { Tree } from './vegetation';
 import type { SetPiece } from './setPieces';
 import { release } from '../render/merge';
+import type { Loft } from './estate/loft';
 import { Block, BODY_LOW_M, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
 import type { BlockDef, HallDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';
@@ -712,7 +713,22 @@ export class World implements CollisionWorld {
 
   // ---------------------------------------------------------------- consulta
 
+  /** La vivienda en la que está quien juega; fuera de ella, nada cambia. */
+  loft: Loft | null = null;
+
+  /** La vivienda, si ese punto cae en su planta y se pregunta desde su altura. */
+  private aloft(x: number, z: number): Loft | null {
+    return this.loft && !apart(this.loft.y) && this.loft.holds(x, z) ? this.loft : null;
+  }
+
+  /** Bloque de la ciudad que está montado. */
+  blockOf(id: number): Block | null {
+    for (const chunk of this.active) for (const o of chunk.occluders) if (o instanceof Block && o.id === id) return o;
+    return null;
+  }
+
   contains(x: number, z: number): boolean {
+    if (this.aloft(x, z)) return true;
     return this.buildingAt(x, z) !== null || (this.zone.halls?.some((h) => Math.abs(h.x - x) < 40 && Math.abs(h.z - z) < 40 && inHall(h, x, z)) ?? false) || (this.zone.mall !== undefined && inMall(this.zone.mall, x, z));
   }
 
@@ -728,7 +744,7 @@ export class World implements CollisionWorld {
 
   /** Cota del suelo de planta baja: solería del edificio o terreno. */
   groundAt(x: number, z: number): number {
-    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
+    return this.aloft(x, z)?.y ?? this.deckAt(x, z) ?? this.buildingAt(x, z)?.baseY ?? this.terrain.heightAt(x, z);
   }
 
   /** Metros de agua que hay sobre el lecho para quien está a esa cota; 0 en seco o por un puente. */
@@ -750,6 +766,8 @@ export class World implements CollisionWorld {
   }
 
   collide(x: number, z: number, radius: number, floor: number, y?: number): boolean {
+    const loft = this.aloft(x, z);
+    if (loft) return loft.touches(x, z, radius, y);
     return !inReach(this.zone, x, z, radius) || this.touches(x, z, radius, floor, y);
   }
 
@@ -764,11 +782,14 @@ export class World implements CollisionWorld {
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
+    const loft = this.aloft(x, z);
+    if (loft) return loft.touches(x, z, radius, y);
     return this.around(x, z, radius).buildings.some((b) => b.collide(x, z, radius, floor, y)) || this.touchesThings(x, z, radius, floor, y);
   }
 
   /** Lo que estorba a una cámara a ras de suelo; `floor` es la planta de quien juega. */
   blocksLens(x: number, z: number, radius: number, floor: number, y: number): boolean {
+    if (this.loft) return this.loft.blocksLens(x, z, radius, y);
     return this.around(x, z, radius).buildings.some((b) => b.blocksLens(x, z, radius, y)) || this.touchesThings(x, z, radius, floor, y - 0.1);
   }
 
@@ -778,6 +799,7 @@ export class World implements CollisionWorld {
    * deja pasar lo justo para que cruzar no dé un salto. En coche solo cuentan las naves.
    */
   shelterAt(x: number, z: number, y: number, driving = false): { ceiling: number; holds: (x: number, z: number) => boolean } {
+    if (this.loft) return this.loft.shelter(x, z);
     const own = driving ? null : this.buildingAt(x, z);
     const buildings = driving ? [] : this.around(x, z, CELL_REACH).buildings;
     const spare = own ? Math.max(0, THRESHOLD_M - own.behindFront(x, z)) : 0;
@@ -817,6 +839,7 @@ export class World implements CollisionWorld {
 
   /** Luna de un edificio, reja o malla en ese punto: para una bala no es pared. */
   paneAt(x: number, z: number, floor: number, y: number): boolean {
+    if (this.aloft(x, z)) return false;
     const { buildings, solids } = this.around(x, z, 0.05);
     if (buildings.some((b) => b.paneAt(x, z, floor, y))) return true;
     const hit = floor > 0 ? [] : solids.filter((s) => deckBlocks(s) && !under(s.top) && topAt(s, x, z) > y && circleHitsPolygon(x, z, 0.05, s.poly));
@@ -918,16 +941,17 @@ export class World implements CollisionWorld {
   }
 
   stairHeightAt(x: number, z: number, y: number): number | null {
-    return this.buildingAt(x, z)?.stairHeightAt(x, z, y) ?? null;
+    return this.aloft(x, z) ? null : this.buildingAt(x, z)?.stairHeightAt(x, z, y) ?? null;
   }
 
   /** Hay peldaños a menos de un paso largo: los pies tienen que buscar huella. */
   nearStairs(x: number, z: number): boolean {
-    return this.terrain.stepsAt(x, z, 0.9) !== null || (this.buildingAt(x, z)?.nearStairs(x, z, 0.9) ?? false);
+    return !this.aloft(x, z) && (this.terrain.stepsAt(x, z, 0.9) !== null || (this.buildingAt(x, z)?.nearStairs(x, z, 0.9) ?? false));
   }
 
   /** Pavimento de la calle en ese punto. */
   surfaceAt(x: number, z: number): SurfaceKind {
+    if (this.aloft(x, z)) return 'slabs';
     if (this.tracks?.(x, z)) return 'asphalt';
     if (this.deckAt(x, z) !== null) return deckSurface(this.zone.decks!, x, z);
     return this.terrain.stepsAt(x, z) ? 'slabs' : surfaceAt(this.zone, x, z);
@@ -935,7 +959,7 @@ export class World implements CollisionWorld {
 
   /** Altura real que se pisa, peldaño a peldaño. */
   treadAt(x: number, z: number, y: number): number {
-    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
+    return this.aloft(x, z)?.y ?? this.deckAt(x, z) ?? this.buildingAt(x, z)?.treadAt(x, z, y) ?? this.terrain.treadAt(x, z);
   }
 
   /** Barandilla de una escalera de interior a esa cota. */
@@ -945,7 +969,7 @@ export class World implements CollisionWorld {
 
   /** Dónde descansa lo que cae desde la cota `y`: suelo, forjado o peldaño. */
   restAt(x: number, z: number, y: number): number {
-    return this.deckAt(x, z) ?? this.buildingAt(x, z)?.restAt(x, z, y) ?? this.terrain.treadAt(x, z);
+    return this.aloft(x, z)?.y ?? this.deckAt(x, z) ?? this.buildingAt(x, z)?.restAt(x, z, y) ?? this.terrain.treadAt(x, z);
   }
 
   /** True si el terreno o un muro de contención tapan `target` desde `camera`. */
@@ -1012,7 +1036,8 @@ export class World implements CollisionWorld {
       }
     }
     // En una nave, la planta entera: hay que ver el coche, no solo a quien lo lleva.
-    const hall = aloft === null && floor === 0 ? this.hallAt(px, pz) : null;
+    if (this.loft) for (const p of this.loft.corners()) points.push(new THREE.Vector3(p.x, feet + 0.3, p.z));
+    const hall = aloft === null && floor === 0 && !this.loft ? this.hallAt(px, pz) : null;
     if (hall) for (const [u, v] of [[-0.4, 0.12], [0.4, 0.12], [-0.4, 0.88], [0.4, 0.88], [0, 0.5]] as const) {
       const at = rotate(u * hall.def.w, -v * hall.def.d, hall.def.angle);
       points.push(new THREE.Vector3(hall.def.x + at.x, feet + 0.6, hall.def.z + at.z));

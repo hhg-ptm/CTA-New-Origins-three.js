@@ -125,7 +125,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
         if (!clear(c - half, c + half)) continue;
         // El portal de verdad ya está en este lado.
         if (k === portal && !(gap && flats.notch!.portal)) {
-          notePortal(def.id, i, side, c);
+          if (!flats.cut) notePortal(def.id, i, side, c);
           const step = foot(c - 0.95, c + 0.95);
           const floor = step.high;
           const top = Math.min(2.5, Math.max(2, ceiling - floor - 0.45));
@@ -267,13 +267,13 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
     }
     // Remate: cornisa y peto de la azotea.
     quads.box(trim, -0.08, len + 0.08, def.y1 - 0.12, def.y1 + 0.1, 0.22);
-    if (!flats.clay) quads.box(wall, 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
+    if (!flats.clay && !flats.cut) quads.box(wall, 0, len, def.y1 + 0.1, def.y1 + 0.75, 0.04, -0.2);
     if (flats.clay && !flats.civic) gutter(quads, mats, len, def.y1 + 0.02, 0.24);
     // Bajante.
     if (len > 6 && !flats.civic) quads.box(mats.solid(0x8a877f, 0.55, 0.35), len - 0.24, len - 0.14, from === 0 ? foot(len - 0.3, len).high + 0.2 : floorY(from), def.y1 - 0.12, 0.12);
   });
   const front = def.poly.map((_, i) => edgeFrame(def.poly, i)).reduce((p, q) => (q.len > p.len ? q : p));
-  if (!flats.clay) dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life);
+  if (!flats.clay && !flats.cut) dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life);
   quads.build(body);
 }
 

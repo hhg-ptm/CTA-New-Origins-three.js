@@ -397,6 +397,8 @@ export interface FlatsDef {
   beside?: readonly { poly: readonly Vec2[]; y1: number }[];
   /** Tejado de teja, visto en la ortofoto: 1, vieja; 2, corriente; 3, nueva. Sin él, azotea. */
   clay?: 1 | 2 | 3;
+  /** Cortado a media altura para enseñar una vivienda: sin peto ni nada en la azotea. */
+  cut?: boolean;
   /** Color de la azotea en la ortofoto, según `FLAT_ROOFS`. */
   top?: number;
   /** En calle comercial: bajos con escaparate. */
