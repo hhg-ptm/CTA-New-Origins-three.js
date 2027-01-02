@@ -100,6 +100,9 @@ kbd {
 /* Sobre el borde, lejos de lo que se mira al jugar. */
 .hud-saved { position: absolute; right: 28px; bottom: 8px; font-size: 14px; font-weight: 600; color: var(--dim); text-shadow: var(--shade); opacity: 0; transition: opacity 0.4s; }
 .hud-saved.on { opacity: 0.9; }
+/* Siempre a la vista, por encima de lo que pide el encargo. */
+.hud-creative { position: absolute; left: 50%; top: 0; padding: 2px 12px 3px; transform: translateX(-50%); font: 600 14px/1.2 var(--display); color: #1b1a1d; white-space: nowrap; background: var(--lamp); border-radius: 0 0 6px 6px; pointer-events: none; }
+.hud-creative[hidden] { display: none; }
 .hud-till { position: absolute; left: 50%; bottom: 92px; display: grid; gap: 6px; width: 300px; margin-left: -150px; font-size: 18px; font-weight: 600; text-align: center; }
 .hud-till i { background: var(--tile); }
 

@@ -14,7 +14,8 @@ export interface MenuActions {
   /** De dónde salen los datos del mapa. */
   credits?: string;
   buttons: readonly { label: string; note: string; run(): void }[];
-  creative: { on(): boolean; enter(word: string): boolean; leave(): void; toggles: readonly Toggle[]; buttons: readonly { label: string; note: string; run(): void }[] };
+  /** `keeps`: hay una partida con cuenta, que en modo creativo deja de guardarse. */
+  creative: { on(): boolean; keeps(): boolean; enter(word: string): boolean; leave(): void; toggles: readonly Toggle[]; buttons: readonly { label: string; note: string; run(): void }[] };
 }
 
 type Page = 'controles' | 'opciones' | 'ayuda' | 'creativo';
@@ -170,10 +171,12 @@ export class PauseMenu {
         this.render();
       });
       queueMicrotask(() => word.focus());
-      return [h('header', {}, h('h2', {}, 'Modo creativo'), h('p', {}, this.message || 'Escribe la contraseña para activarlo.')), form];
+      return [h('header', {}, h('h2', {}, 'Modo creativo'), h('p', {}, this.message || 'Escribe la contraseña para activarlo.')),
+        ...(creative.keeps() ? [h('article', {}, h('p', {}, 'Mientras esté activo no se guarda nada. Tu partida se queda como está ahora y vuelves a ella al desactivarlo.'))] : []), form];
     }
     return [
       h('header', {}, h('h2', {}, 'Modo creativo'), h('button.plain', { type: 'button', onclick: () => { creative.leave(); this.render(); } }, 'Desactivar')),
+      ...(creative.keeps() ? [h('article', {}, h('p', {}, h('strong', {}, 'No se está guardando nada. '), 'Al desactivarlo vuelves a tu partida, tal como estaba al activarlo: lo que hayas ganado o comprado aquí se pierde.'))] : []),
       h('article', {}, h('p', {}, 'Tienes todas las armas y munición sin fin.')),
       h('article', {}, h('p', {}, keycap(this.keys.name('fly')), ' volar o dejar de volar. En el aire, ', keycap(this.keys.name('jump')), ' sube, ', keycap(this.keys.name('crouch')), ' baja y ', keycap(this.keys.name('run')), ' acelera.')),
       h('article', {}, h('p', {}, keycap(this.keys.name('map')), ' abre el mapa: elige o busca un sitio y pulsa ', keycap('T'), ' para aparecer allí.')),
