@@ -6352,6 +6352,8 @@ const PRESS: Partial<Record<Action, () => void>> = {
     if (downFor >= 0) return;
     phone.close();
     releaseInput();
+    // Con el mapa abierto el juego se para: lo que enseña se mira justo antes.
+    for (const marks of [shopMarks, saleMarks, haulage]) marks.look();
     mapScreen.show();
   },
   sound: () => notify(sound.toggle() ? 'Sonido apagado.' : 'Sonido encendido.', 1400),
