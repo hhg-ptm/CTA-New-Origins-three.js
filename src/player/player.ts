@@ -42,6 +42,8 @@ export interface MoveBasis {
 export interface CollisionWorld {
   /** Con `y`, solo cuenta lo que llega a esa cota: una bala pasa por encima de un muro bajo. */
   collide(x: number, z: number, radius: number, floor: number, y?: number): boolean;
+  /** El mismo sitio para quien va a preguntar por muchos puntos seguidos de una línea: solo con los coches que puede tocar. */
+  along?(x: number, z: number, dx: number, dz: number, range: number, margin: number): Pick<CollisionWorld, 'collide' | 'paneAt' | 'groundAt'>;
   /** Paredes y puertas cerradas, sin los coches: lo que no se atraviesa ni saliendo de un apuro. */
   walls?(x: number, z: number, radius: number, floor: number): boolean;
   /** Hay un cristal que una bala atraviesa. */

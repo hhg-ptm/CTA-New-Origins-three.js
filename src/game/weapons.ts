@@ -545,9 +545,12 @@ export const shotLine = (from: number, to: number, reach: number) => (distance: 
 /** Zancada al seguir una bala por donde no hay nada alrededor. */
 const STRIDE_M = 0.75;
 
-/** Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. Con `shot`, los cristales no la paran. */
+/**
+ * Distancia al primer obstáculo del mundo que corta la línea; `height` da su cota a cada distancia. Con `shot`, los
+ * cristales no la paran. Si lo que corta está antes de `enough`, no se afina: a quien solo pregunta si hay tiro le da igual dónde.
+ */
 export function firstWallDistance(
-  world: Pick<CollisionWorld, 'collide' | 'paneAt'> & Partial<Pick<CollisionWorld, 'groundAt'>>,
+  place: Pick<CollisionWorld, 'collide' | 'paneAt' | 'along'> & Partial<Pick<CollisionWorld, 'groundAt'>>,
   ox: number,
   oz: number,
   dx: number,
@@ -556,7 +559,9 @@ export function firstWallDistance(
   floor: number,
   height?: (distance: number) => number,
   shot = false,
+  enough = 0,
 ): number {
+  const world: Pick<CollisionWorld, 'collide' | 'paneAt'> & Partial<Pick<CollisionWorld, 'groundAt'>> = place.along?.(ox, oz, dx, dz, maxRange, STRIDE_M + 0.06) ?? place;
   const blocks = (d: number): boolean => {
     const [x, z, y] = [ox + dx * d, oz + dz * d, height?.(d)];
     // En la calle la línea también acaba en el suelo: en una cuesta, no lo atraviesa.
@@ -572,6 +577,7 @@ export function firstWallDistance(
       d += STRIDE_M;
     }
     if (!blocks(d)) continue;
+    if (d < enough) return d;
     // Afina el punto de impacto entre el último sitio libre y este.
     let hit = d;
     for (let i = 0; i < 8; i += 1) {

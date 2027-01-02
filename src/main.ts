@@ -87,8 +87,9 @@ import { parcel } from './render/trunkLid';
 import { BOARD_S, CAP_S, DON_S, LIFT_S, liftWork, HAUL_S, PUSH, BLOWS, BREAK_S, breakWork, type DoorWork, GATE_PUSH_S, GATE_S, GATE_SHUT_S, gateShutWork, gateWork, LATCH_S, OPEN_S, openWork, REACH_IN_S, SHUT_S, shutWork, UNLOCK_S } from './core/ride';
 import { houseLock, LockPick } from './game/lock';
 import type { Vec2 } from './core/geom';
-import { laneEnds, linksNear, nearestOnRoad } from './core/roads';
+import { nearestOnRoad } from './core/roads';
 import { from, STOREY_M } from './core/level';
+import { strike } from './core/raycast';
 import { CrimeTracker, finesOf, gravity, type CrimeKind } from './game/crime';
 import { Manhunt, type Guise } from './game/manhunt';
 import { NpcManager, type NpcAgent } from './game/npc';
@@ -756,13 +757,7 @@ const patrols = new Patrols(traffic, world.zone.roads, {
 });
 /** ¿Hay calzada a menos de esos metros? */
 function roadWithin(at: Vec2, reach: number): boolean {
-  return linksNear(world.zone.roads, at, reach).some((i) => {
-    if (world.zone.roads.links[i]!.bus) return false;
-    const [a, b] = laneEnds(world.zone.roads, i);
-    const [dx, dz] = [b.x - a.x, b.z - a.z];
-    const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(a.x + dx * t - at.x, a.z + dz * t - at.z) < reach;
-  });
+  return nearestOnRoad(world.zone.roads, at, false).off < reach;
 }
 /** Los coches acuden también a la Plaza Mayor y a la ciudad vieja: paran en la calle más cercana y siguen a pie. */
 function carsReach(at: Vec2): boolean {
@@ -1098,7 +1093,14 @@ scene.add(homeCar.root, ...displays.map((car) => car.root), ...traffic.cars.map(
 
 /** El mismo mundo, con las puertas de calle que diga `shut` como obstáculo. */
 function behindDoors(base: CollisionWorld, shut: CollisionWorld['collide']): CollisionWorld {
-  return { ...base, collide: (x, z, r, floor, y) => base.collide(x, z, r, floor, y) || shut(x, z, r, floor, y) };
+  return {
+    ...base,
+    collide: (x, z, r, floor, y) => base.collide(x, z, r, floor, y) || shut(x, z, r, floor, y),
+    ...(base.along ? { along: (ox, oz, dx, dz, range, margin) => {
+      const line = base.along!(ox, oz, dx, dz, range, margin);
+      return { ...line, collide: (x, z, r, floor, y) => line.collide(x, z, r, floor, y) || shut(x, z, r, floor, y) };
+    } } : {}),
+  };
 }
 
 /** Parado estorba a la gente aunque lleve conductor; en marcha, se apartan. */
@@ -1422,7 +1424,7 @@ let aimedSeat: ReturnType<typeof insiderOn> = null;
 function seatUnder(car: Vehicle): typeof aimedSeat {
   const seen = insiderOn(car, raycaster.ray, 1.15);
   if (!seen) return null;
-  const hidden = raycaster.intersectObjects(bulletTargets(car.root, []), false).some((h) => h.distance < seen.away - 0.2 && !isGlass(h.object as THREE.Mesh));
+  const hidden = strike(raycaster, bulletTargets(car.root, [])).some((h) => h.distance < seen.away - 0.2 && !isGlass(h.object as THREE.Mesh));
   return hidden ? null : seen;
 }
 
@@ -1607,7 +1609,7 @@ function shootCar(car: Vehicle, damage: number, mine = false): boolean {
   /** Parte del daño con la que sigue la bala. */
   let left = 1;
   const inside = mine ? insiderOn(car, bulletRay.ray) : null;
-  for (const hit of bulletRay.intersectObjects(bulletTargets(car.root, []), false)) {
+  for (const hit of strike(bulletRay, bulletTargets(car.root, []))) {
     if (!hit.face) continue;
     if (inside && hit.distance > inside.away) break;
     const mesh = hit.object as THREE.Mesh;
@@ -1946,6 +1948,7 @@ function crossPanes(pellet: ShotOutcome['pellets'][number] | undefined): void {
 
 /** Balas, impactos y sangre de un disparo ya resuelto. */
 function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null = null): void {
+  shooting = SHOOTING_S;
   const targets = outcome.pellets.some((p) => p.hitWall) ? bulletTargets(world.root, []) : [];
   // Con ocho perdigones bastan unos pocos golpes.
   let heard = 0;
@@ -1994,7 +1997,7 @@ function showShot(outcome: ShotOutcome, damage = 0, carAt: THREE.Vector3 | null 
       bulletRay.set(muzzleAt, shotDir.normalize());
       bulletRay.near = Math.max(0, reach - 1.2);
       bulletRay.far = reach + 0.7;
-      const hit = bulletRay.intersectObjects(targets, false).find((h) => h.face);
+      const hit = strike(bulletRay, targets).find((h) => h.face);
       if (hit) {
         const mesh = hit.object as THREE.Mesh;
         const material = mesh.material as THREE.MeshStandardMaterial;
@@ -2210,7 +2213,7 @@ const headUp = (): boolean => !vehicle.occupied && !player.fallen && player.low 
 
 /** Una farola o un tronco no esconden a nadie: basta con que se le vea por uno de los dos lados. */
 function clearLine(where: Parameters<typeof firstWallDistance>[0], x: number, z: number, ux: number, uz: number, dist: number, floor: number, line: (d: number) => number, slack: number): boolean {
-  return [0, 0.3, -0.3].some((side) => firstWallDistance(where, x + uz * side, z - ux * side, ux, uz, dist, floor, line, true) >= dist - slack);
+  return [0, 0.3, -0.3].some((side) => firstWallDistance(where, x + uz * side, z - ux * side, ux, uz, dist, floor, line, true, dist - slack) >= dist - slack);
 }
 
 /** Discoteca en la que cae un punto: con la puerta cerrada, lo que se dice dentro se queda dentro. */
@@ -2616,6 +2619,9 @@ function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
 let medicLanding: Landing | null = null;
 /** Hasta cuándo dura el peligro del último tiro, para quien trabaja en la calle. */
 let gunfire = { x: 0, z: 0, left: 0 };
+/** Segundos que se da por abierto el tiroteo tras el último disparo de cualquiera. */
+const SHOOTING_S = 3;
+let shooting = 0;
 const medics: Medics = new Medics(traffic, world.zone.roads, paths, npcs, {
   sees: clearView,
   hidden: (x, z) => unseen(x, z),
@@ -2658,7 +2664,7 @@ function sightline(a: Vec2, b: Vec2, low = 0): boolean {
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const dist = Math.hypot(dx, dz);
   const { y } = player.position;
-  return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y) - low, dist)) >= dist - 0.35;
+  return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y) - low, dist), false, dist - 0.35) >= dist - 0.35;
 }
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
@@ -2743,7 +2749,7 @@ function policeShot(officer: NpcAgent): boolean {
   // Tiran al pecho; alguna bala se va a la pierna y, de cerca, alguna a la cabeza.
   const luck = Math.random();
   let mark: BodyPart = luck < 0.2 ? 'legs' : luck > 0.95 && dist < 9 ? 'head' : 'torso';
-  const clear = (to: number): boolean => firstWallDistance(vehicle.occupied ? world : footWorld, officer.x, officer.z, dx / dist, dz / dist, dist, officer.floor, shotLine(officer.y + GUN_M, player.position.y + to, dist), true) >= dist - 0.35;
+  const clear = (to: number): boolean => firstWallDistance(vehicle.occupied ? world : footWorld, officer.x, officer.z, dx / dist, dz / dist, dist, officer.floor, shotLine(officer.y + GUN_M, player.position.y + to, dist), true, dist - 0.35) >= dist - 0.35;
   // Si solo asoma la cabeza, a la cabeza; pero es poco blanco y se falla mucho más.
   const peeking = !clear(vehicle.occupied ? 0.85 : CHEST_M - player.low);
   if (peeking && !(headUp() && clear(PART_Y.head))) return false;
@@ -2761,6 +2767,7 @@ function policeShot(officer: NpcAgent): boolean {
   const hit = body !== null && body < wall;
   const reach = hit ? body : wall;
 
+  shooting = SHOOTING_S;
   if (!npcView.gunPoint(officer.id, 'muzzle', muzzleAt)) muzzleAt.set(officer.x, officer.y + 1.35, officer.z);
   fx.shot(muzzleAt, rx, rz, 1);
   sound.play('pistol', officer, { gain: 0.8, reach: 24, rate: 0.94 });
@@ -6933,6 +6940,7 @@ function step(dt: number, now: number): void {
   sinceCopCar = Math.max(0, sinceCopCar - dt);
   if (trafficOn) patrols.update(dt, crime.wantedLevel, suspect, force.hunch, force.besieging(suspect) ? Math.min(5, force.unseen) : force.unseen, force.arrived);
   gunfire.left -= dt;
+  shooting -= dt;
   if (trafficOn) medics.update(dt);
   updateDischarges(dt);
   spikes.update(patrols.strips, vehicle.occupied ? vehicle : null, (wheel) => {
@@ -6990,7 +6998,8 @@ function step(dt: number, now: number): void {
     if (borne) onwardAt.set(px + passed.vx * 2.2, pz + passed.vz * 2.2);
     // Si ya falta alguno alrededor, más deprisa y según lo que dure el fotograma, que en un equipo lento son menos por
     // segundo: el que no llegue a tiempo se monta entero de una vez.
-    if (world.settled) world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || borne || carrier() ? 5 : 3, 1));
+    // En pleno tiroteo, a pie, solo lo de alrededor: el fondo de la ciudad se sigue montando cuando se callen las armas.
+    if (world.settled) world.prefetch(onwardAt.x, onwardAt.y, spare(vehicle.occupied || borne || carrier() ? 5 : 3, 1), undefined, !(onFoot && shooting > 0));
     else world.prefetch(onwardAt.x, onwardAt.y, spare(6, Math.min(12, dt * 200)));
   }
   distance.grow(performance.now() + spare(1, 0.3));

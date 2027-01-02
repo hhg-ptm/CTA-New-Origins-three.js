@@ -427,8 +427,11 @@ export class World implements CollisionWorld {
     }
   }
 
-  /** Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms; `ring`, cuántos a cada lado. True si ya están todos. */
-  prefetch(x: number, z: number, budget: number, ring = this.detail + 1): boolean {
+  /**
+   * Prepara con tiempo los chunks a los que se acerca (x, z), sin pasar de `budget` ms; `ring`, cuántos a cada lado. True si ya
+   * están todos. Sin `calm` deja para luego la ciudad del fondo y la media distancia.
+   */
+  prefetch(x: number, z: number, budget: number, ring = this.detail + 1, calm = true): boolean {
     const until = performance.now() + budget;
     this.warmUp();
     while (performance.now() < until) {
@@ -444,6 +447,7 @@ export class World implements CollisionWorld {
           }
         }
         if (!best) {
+          if (!calm) return true;
           while (performance.now() < until && this.raise(x, z, this.backdrop ? HUGE_AHEAD_M : FAR_M));
           // El anillo pegado al detalle, el resto de la ciudad y, por último, los demás anillos.
           if (this.backdrop?.work(x, z, FAR_M, until) && this.extend(cx, cz, until, this.detail + 1) && this.backdrop.finish(x, z, until)) this.extend(cx, cz, until, this.view);

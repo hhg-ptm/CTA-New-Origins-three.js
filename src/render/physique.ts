@@ -72,12 +72,22 @@ export function shapeHead(mesh: THREE.Mesh, face: Face): void {
   });
 }
 
+const limbs = new Map<string, Map<string, boolean>>();
+/** ¿Es de esos huesos? Se pregunta varias veces por vértice: la respuesta se guarda. */
+function isLimb(name: string, test: RegExp): boolean {
+  let known = limbs.get(test.source);
+  if (!known) limbs.set(test.source, known = new Map());
+  let is = known.get(name);
+  if (is === undefined) known.set(name, is = test.test(name));
+  return is;
+}
+
 /** Peso de los huesos cuyo nombre cumple `test` en un vértice. */
 function share(mesh: THREE.SkinnedMesh, i: number, test: RegExp): number {
   const index = mesh.geometry.attributes.skinIndex!;
   const weight = mesh.geometry.attributes.skinWeight!;
   let sum = 0;
-  for (let k = 0; k < 4; k += 1) if (test.test(mesh.skeleton.bones[index.getComponent(i, k)]?.name ?? '')) sum += weight.getComponent(i, k);
+  for (let k = 0; k < 4; k += 1) if (isLimb(mesh.skeleton.bones[index.getComponent(i, k)]?.name ?? '', test)) sum += weight.getComponent(i, k);
   return sum;
 }
 

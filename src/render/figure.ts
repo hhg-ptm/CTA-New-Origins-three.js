@@ -5,6 +5,7 @@ import {
   BELL, CLOTH_NOISE, CLOTH_PATTERN, FACE_PAINT, FACE_PIXEL, FACE_UNIFORMS, faceUniforms, JAW_DROP, PART, PATTERNS, patternUniforms, REFLECTIVE, type Outfit,
 } from './outfit';
 import { discard } from './physique';
+import { floatsOf } from './plainData';
 
 /** Esfera que envuelve a una persona en cualquier postura, también tumbada. */
 const REACH = new THREE.Sphere(new THREE.Vector3(0, 0.85, 0), 2);
@@ -58,28 +59,18 @@ function bake(mesh: THREE.Mesh, toHolder: THREE.Matrix4, bones: readonly THREE.B
   const { count } = attributes.position!;
   const material = mesh.material as THREE.MeshStandardMaterial;
   const out = new THREE.BufferGeometry();
-  const floats = (name: string, size: number): THREE.BufferAttribute => {
-    const array = new Float32Array(count * size);
-    const from = attributes[name];
-    if (from) for (let i = 0; i < count; i += 1) for (let k = 0; k < size; k += 1) array[i * size + k] = from.getComponent(i, k);
-    return new THREE.BufferAttribute(array, size);
-  };
+  const floats = (name: string, size: number): THREE.BufferAttribute => new THREE.BufferAttribute(floatsOf(attributes[name], size, count), size);
   out.setAttribute('position', floats('position', 3));
   out.setAttribute('normal', floats('normal', 3));
   out.setAttribute('uv', floats('uv', 2));
   out.setAttribute('rest', floats('rest', 3));
-  out.setIndex(index ? Array.from(index.array) : Array.from({ length: count }, (_, i) => i));
+  // Solo se lee: al fundir las partes se hace uno nuevo.
+  out.setIndex(index ?? Array.from({ length: count }, (_, i) => i));
 
-  const skinIndex = new Uint8Array(count * 4);
-  const skinWeight = new Float32Array(count * 4);
-  if (mesh instanceof THREE.SkinnedMesh) {
-    for (let i = 0; i < count; i += 1) {
-      for (let k = 0; k < 4; k += 1) {
-        skinIndex[i * 4 + k] = attributes.skinIndex!.getComponent(i, k);
-        skinWeight[i * 4 + k] = attributes.skinWeight!.getComponent(i, k);
-      }
-    }
-  } else {
+  const skinned = mesh instanceof THREE.SkinnedMesh;
+  const skinIndex = skinned ? Uint8Array.from(floatsOf(attributes.skinIndex, 4, count)) : new Uint8Array(count * 4);
+  const skinWeight = skinned ? floatsOf(attributes.skinWeight, 4, count) : new Float32Array(count * 4);
+  if (!skinned) {
     // Pieza rígida: va entera con el hueso del que cuelga.
     out.applyMatrix4(new THREE.Matrix4().multiplyMatrices(toHolder, mesh.matrixWorld));
     const bone = bones.indexOf(mesh.parent as THREE.Bone);
@@ -92,14 +83,15 @@ function bake(mesh: THREE.Mesh, toHolder: THREE.Matrix4, bones: readonly THREE.B
   out.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
 
   const tint = mesh.userData.tint === undefined ? material.color : new THREE.Color(mesh.userData.tint as number);
-  const shade = attributes.color;
+  const shade = attributes.color ? floatsOf(attributes.color, 3, count) : null;
   const color = new Float32Array(count * 3);
+  const tones = [tint.r, tint.g, tint.b];
+  const traits = [material.roughness * 255, material.map ? 255 : 0, (mesh.userData.part as number | undefined) ?? PART.plain, 0];
   // Aspereza, si lleva dibujo y qué parte es.
   const trait = new Uint8Array(count * 4);
   for (let i = 0; i < count; i += 1) {
-    tint.toArray(color, i * 3);
-    if (shade) for (let k = 0; k < 3; k += 1) color[i * 3 + k]! *= shade.getComponent(i, k);
-    trait.set([material.roughness * 255, material.map ? 255 : 0, (mesh.userData.part as number | undefined) ?? PART.plain, 0], i * 4);
+    for (let k = 0; k < 3; k += 1) color[i * 3 + k] = shade ? Math.fround(tones[k]!) * shade[i * 3 + k]! : tones[k]!;
+    for (let k = 0; k < 4; k += 1) trait[i * 4 + k] = traits[k]!;
   }
   out.setAttribute('color', new THREE.BufferAttribute(color, 3));
   out.setAttribute('trait', new THREE.BufferAttribute(trait, 4, true));

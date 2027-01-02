@@ -762,6 +762,13 @@ export class Vehicle {
     return false;
   }
 
+  /** ¿Puede tocarlo un círculo de hasta `margin` que recorra esa línea? */
+  besides(ox: number, oz: number, dx: number, dz: number, range: number, margin: number): boolean {
+    const [x, z] = [this.x - ox, this.z - oz];
+    const t = Math.max(0, Math.min(range, x * dx + z * dz));
+    return Math.hypot(x - dx * t, z - dz * t) <= (this.reach + margin) * 1.5;
+  }
+
   /** Una moto tirada en el suelo: se pasa por encima andando. */
   get lying(): boolean {
     return false;
@@ -1233,6 +1240,15 @@ export function footCollisionWorld(world: CollisionWorld, cars: Vehicle | (() =>
   return {
     collide: (x, z, radius, floor, y) =>
       world.collide(x, z, radius, floor, y) || (floor === 0 && all().some((car) => solid(car) && car.collides(x, z, radius, y))),
+    along: (ox, oz, dx, dz, range, margin) => {
+      const near = all().filter((car) => solid(car) && car.besides(ox, oz, dx, dz, range, margin));
+      return {
+        collide: near.length === 0 ? (x, z, radius, floor, y) => world.collide(x, z, radius, floor, y)
+          : (x, z, radius, floor, y) => world.collide(x, z, radius, floor, y) || (floor === 0 && near.some((car) => car.collides(x, z, radius, y))),
+        paneAt: (x, z, floor, y) => world.paneAt?.(x, z, floor, y) ?? false,
+        groundAt: (x, z) => world.groundAt(x, z),
+      };
+    },
     walls: (x, z, radius, floor) => world.walls?.(x, z, radius, floor) ?? world.collide(x, z, radius, floor),
     paneAt: (x, z, floor, y) => world.paneAt?.(x, z, floor, y) ?? false,
     stairHeightAt: (x, z, y) => world.stairHeightAt(x, z, y),

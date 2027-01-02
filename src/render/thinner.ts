@@ -13,6 +13,12 @@ interface Heap {
   index: number[];
 }
 
+/** `from` en enteros; con `whole`, de 0 a 1 pasa a ocupar toda la escala. A mano: `from` con una función tardaba cinco veces más. */
+function rounded<T extends Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>>(into: T, from: readonly number[], whole: number): T {
+  for (let i = 0; i < from.length; i += 1) into[i] = Math.round(whole ? Math.min(1, Math.max(0, from[i]!)) * whole : from[i]!);
+  return into;
+}
+
 /**
  * Junta mallas en una por material, en metros del mundo y sin los triángulos que de lejos no llenan un píxel: los
  * más cortos que `least` metros y los más finos que `thin`. De una pasada y sin copias, que un trozo de ciudad
@@ -93,8 +99,8 @@ export class Thinner {
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(position), 3));
       geometry.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(normal), 4, true));
       geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
-      if (color) geometry.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(color, (v) => Math.round(Math.min(1, Math.max(0, v)) * 65535)), 3, true));
-      if (coat) geometry.setAttribute('coat', new THREE.BufferAttribute(Uint8Array.from(coat, Math.round), 4, true));
+      if (color) geometry.setAttribute('color', new THREE.BufferAttribute(rounded(new Uint16Array(color.length), color, 65535), 3, true));
+      if (coat) geometry.setAttribute('coat', new THREE.BufferAttribute(rounded(new Uint8Array(coat.length), coat, 0), 4, true));
       if (room) geometry.setAttribute('room', new THREE.BufferAttribute(new Float32Array(room), 4));
       yield { geometry, material };
     }

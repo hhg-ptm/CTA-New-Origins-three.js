@@ -1207,6 +1207,21 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - Quien duerme está tapado con una colcha. **Sin comprobar** dentro de una casa: se ha visto con un vecino tumbado en la calle.
 - A 1920 × 1080: 60 FPS en tres sitios, de día y de noche, con p99 por debajo de 19 ms. Capturas en `docs/evidence/limites/`.
 
+### Tiroteos, 2 de enero
+
+`tools/medir/tiroteo.mjs`, tercera persona, gráfica dedicada, 1920 × 1080 × 1,5. Dos parejas alternadas, antes y después:
+
+| | Antes | Después |
+|---|---|---|
+| Procesador, mediana (ms) | 18,8 y 20,9 | 14,6 y 14,5 |
+| Procesador, p99 (ms) | 32,2 y 34,7 | 23,1 y 20,5 |
+| Fotogramas de más de 17,5 ms | 251 y 354 | 25 y 12 |
+| Fotogramas de más de 34 ms | 16 y 29 | 2 y 2 |
+
+Otras parejas salieron con el equipo ocupado y no sirven para comparar. Desde arriba no hay diferencia clara (14 ms antes y después).
+Queda un fotograma largo, de 130 a 180 ms, al empezar la medida. Sale igual en calma (`--calma`): no es de los disparos, y coincide con el
+giro de golpe de la cámara que da la prueba.
+
 ## Problemas conocidos
 
 - **Viviendas**: las visitas no vienen a las casas de lujo ni a los bajos, solo a los pisos, y de una en una. En «Planta entera en Alemania» el portal queda a 2 m del real, que

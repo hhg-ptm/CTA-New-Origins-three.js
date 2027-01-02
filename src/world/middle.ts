@@ -37,8 +37,10 @@ export class Middle {
     for (const child of chunk.root.children) {
       if (SKIPPED.test(child.name) || child instanceof THREE.Mesh) continue;
       // Puede estar apagado, a la espera de subir a la gráfica.
-      for (const part of child.children) thinner.add(part);
-      yield;
+      for (const part of child.children) {
+        thinner.add(part);
+        yield;
+      }
     }
     for (const { geometry, material } of thinner.pieces()) {
       const piece = this.batches.add(geometry, material);

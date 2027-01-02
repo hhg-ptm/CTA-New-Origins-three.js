@@ -29,6 +29,11 @@ const above = (y: number, kind: DeckDef['kind']): boolean => {
 /** Los tableros seguidos y con su recuadro: se pregunta por ellos miles de veces en cada fotograma. */
 interface Framed { s: DeckSlab; kind: DeckDef['kind']; x0: number; x1: number; z0: number; z1: number }
 const framed = new WeakMap<readonly DeckDef[], Framed[]>();
+/** Por cuadros de este lado: en cada punto de la ciudad solo se miran los tableros que pasan cerca. */
+const CELL_M = 32;
+const cellAt = (x: number, z: number): number => Math.floor(x / CELL_M) * 65536 + Math.floor(z / CELL_M);
+const shelves = new WeakMap<readonly DeckDef[], Map<number, Framed[]>>();
+const NONE: readonly Framed[] = [];
 function slabsOf(decks: readonly DeckDef[]): readonly Framed[] {
   let list = framed.get(decks);
   if (!list) {
@@ -42,10 +47,28 @@ function slabsOf(decks: readonly DeckDef[]): readonly Framed[] {
   return list;
 }
 
+/** Los que pueden pasar por un punto, en el mismo orden. */
+function slabsNear(decks: readonly DeckDef[], x: number, z: number): readonly Framed[] {
+  let cells = shelves.get(decks);
+  if (!cells) {
+    cells = new Map();
+    for (const slab of slabsOf(decks)) {
+      for (let i = Math.floor(slab.x0 / CELL_M); i <= Math.floor(slab.x1 / CELL_M); i += 1) for (let j = Math.floor(slab.z0 / CELL_M); j <= Math.floor(slab.z1 / CELL_M); j += 1) {
+        const key = i * 65536 + j;
+        const list = cells.get(key);
+        if (list) list.push(slab);
+        else cells.set(key, [slab]);
+      }
+    }
+    shelves.set(decks, cells);
+  }
+  return cells.get(cellAt(x, z)) ?? NONE;
+}
+
 /** Cota del puente en el que se está en ese punto, o `null` si se pisa la calle. */
 export function deckAt(decks: readonly DeckDef[], x: number, z: number): number | null {
   let best: number | null = null;
-  for (const { s, kind, x0, x1, z0, z1 } of slabsOf(decks)) {
+  for (const { s, kind, x0, x1, z0, z1 } of slabsNear(decks, x, z)) {
     if (x < x0 || x > x1 || z < z0 || z > z1 || !pointInPolygon(x, z, s.poly)) continue;
     const y = slabY(s, x, z);
     if (above(y, kind) && (best === null || y > best)) best = y;
@@ -55,7 +78,7 @@ export function deckAt(decks: readonly DeckDef[], x: number, z: number): number 
 
 /** ¿Toca el tablero casi el suelo en ese punto? Lo que crece o se levanta debajo asomaría por la calzada. */
 export function buried(decks: readonly DeckDef[], ground: Ground, x: number, z: number): boolean {
-  return slabsOf(decks).some(({ s, x0, x1, z0, z1 }) => x > x0 && x < x1 && z > z0 && z < z1 && pointInPolygon(x, z, s.poly) && ground(x, z) > slabY(s, x, z) - 1.4);
+  return slabsNear(decks, x, z).some(({ s, x0, x1, z0, z1 }) => x > x0 && x < x1 && z > z0 && z < z1 && pointInPolygon(x, z, s.poly) && ground(x, z) > slabY(s, x, z) - 1.4);
 }
 
 /** Cota de la plataforma del tren: el terreno, o el tablero donde la vía pasa por un puente. */

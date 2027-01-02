@@ -103,10 +103,22 @@ export interface OnRoad extends Vec2 {
   off: number;
 }
 
+/** Hasta dónde se busca primero la calle más cercana; si no hay ninguna, se mira la red entera. */
+const CLOSE_M = [40, 200];
+
 export function nearestOnRoad(net: RoadNet, at: Vec2, buses = true): OnRoad {
+  // Casi siempre hay una calle al lado: recorrer las de toda la ciudad era un tirón cada vez que una patrulla cambiaba de rumbo.
+  for (const room of CLOSE_M) {
+    const best = nearestOf(net, at, buses, linksNear(net, at, room));
+    if (best.off <= room) return best;
+  }
+  return nearestOf(net, at, buses, net.links.keys());
+}
+
+function nearestOf(net: RoadNet, at: Vec2, buses: boolean, links: Iterable<number>): OnRoad {
   let best: OnRoad = { x: at.x, z: at.z, link: 0, along: 0, off: Infinity };
-  net.links.forEach(({ bus }, link) => {
-    if (bus && !buses) return;
+  for (const link of links) {
+    if (net.links[link]!.bus && !buses) continue;
     const [a, b] = laneEnds(net, link);
     const length = Math.hypot(b.x - a.x, b.z - a.z);
     const along = Math.min(length, Math.max(0, ((at.x - a.x) * (b.x - a.x) + (at.z - a.z) * (b.z - a.z)) / length));
@@ -114,7 +126,7 @@ export function nearestOnRoad(net: RoadNet, at: Vec2, buses = true): OnRoad {
     const z = a.z + ((b.z - a.z) * along) / length;
     const off = Math.hypot(at.x - x, at.z - z);
     if (off < best.off) best = { x, z, link, along, off };
-  });
+  }
   return best;
 }
 

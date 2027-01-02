@@ -13,6 +13,8 @@ export interface Batched {
 
 interface Page {
   mesh: THREE.BatchedMesh;
+  /** Las suyas; también cuelgan de la malla, para que un rayo no mire pieza a pieza toda la ciudad (`strike`). */
+  pieces: Batched[];
   /** Lo que ya está ocupado y lo que cabe. */
   vertices: number;
   index: number;
@@ -72,7 +74,8 @@ export class Batch {
       // De quitar lo que no se ve se encarga `cull`: la criba de Three rehace la matriz de cada pieza en cada fotograma.
       Object.assign(mesh, { frustumCulled: false, perObjectFrustumCulled: false, sortObjects: false });
       mesh.matrixAutoUpdate = false;
-      page = { mesh, vertices: 0, index: 0, items: 0, room, live: 0, due: true, still: 0 };
+      page = { mesh, pieces: [], vertices: 0, index: 0, items: 0, room, live: 0, due: true, still: 0 };
+      mesh.userData.pieces = page.pieces;
       this.pages.push(page);
       this.pageOf.set(mesh, page);
       this.root.add(mesh);
@@ -86,6 +89,7 @@ export class Batch {
     const at = page.mesh.addGeometry(geometry, vertices, index);
     const piece = { page: page.mesh, id: page.mesh.addInstance(at), geometry: at, sphere: geometry.boundingSphere!.clone(), on: true };
     this.pieces.push(piece);
+    page.pieces.push(piece);
     return piece;
   }
 

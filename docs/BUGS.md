@@ -7,6 +7,17 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Parones en los tiroteos, 2 de enero
+
+Medido con `tools/medir/tiroteo.mjs`: 24 s de tiroteo en la Avenida de España con alerta máxima. Corregido:
+
+- *jugando* Cada bala que daba en una pared buscaba el punto exacto triángulo a triángulo en toda la ciudad cargada: de 10 a 43 ms por disparo. Ahora descarta
+  por cercanía (`src/core/raycast.ts`) y da el mismo impacto. También al apuntar a un coche y al darle.
+- *jugando* Vestir a cada agente que llegaba costaba de 15 a 22 ms. Se copian los datos de una vez (`src/render/plainData.ts`), con el mismo resultado.
+- *jugando* La ciudad del fondo se seguía montando en plena pelea, en pasos de hasta 20 ms. A pie espera a que pasen 3 s sin disparos; lo de alrededor no espera.
+- *prueba* Las miradas y los tiros repasaban todos los coches en cada punto de la línea; ahora, solo los que puede tocar.
+- *prueba* Cada patrulla que cambiaba de rumbo recorría todas las calles de la ciudad, y cada paso de una persona, todos los forjados. Ahora, los cercanos.
+
 ## Guardado de los negocios y encargos de bandas, 2 de enero
 
 Corregido:
