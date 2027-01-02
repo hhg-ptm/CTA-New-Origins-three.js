@@ -64,6 +64,10 @@ const GHOST_HOLD_MS = 180;
 const NEAR_SHOP_M = 5;
 /** Lejos de una casa forzada, su puerta vuelve a tener llave y el interior se desmonta. */
 const RELOCK_M = 40;
+/** Planta a partir de la que solo hay áticos. */
+const LOFTY = 9;
+/** Más alto que cualquier cámara. */
+const SKY_M = 1e4;
 /** Hasta dónde puede llegar a la vista la sombra de un edificio que no entra en cámara. */
 const SHADE_M = 110;
 /** Hasta dónde se monta la ciudad del fondo: algo más de lo que alcanza la cámara que ve más lejos. */
@@ -744,9 +748,15 @@ export class World implements CollisionWorld {
   unlock(keys: ReadonlySet<string | number>): void {
     const old = this.keys;
     this.keys = keys;
-    for (const hall of this.halls()) this.fitOut(hall);
-    for (const gate of this.gates()) gate.deed(keys.has(gate.def.site));
-    for (const b of this.buildings) if (old.has(b.def.id) !== keys.has(b.def.id)) b.locked = !keys.has(b.def.id);
+    // También en los trozos montados que ahora no se ven: no se vuelven a mirar al salir a escena.
+    for (const chunk of this.chunks.values()) {
+      if (!chunk) continue;
+      for (const o of chunk.occluders) {
+        if (o instanceof Hall) this.fitOut(o);
+        else if (o instanceof Gate) o.deed(keys.has(o.def.site));
+      }
+      for (const b of chunk.buildings) if (old.has(b.def.id) !== keys.has(b.def.id)) b.locked = !keys.has(b.def.id);
+    }
   }
 
   /** ¿Es esa casa del jugador? */
@@ -772,6 +782,16 @@ export class World implements CollisionWorld {
   buildingAt(x: number, z: number): Building | null {
     for (const b of this.buildings) if (b.contains(x, z)) return b;
     return null;
+  }
+
+  /** Una casa de las que hay cerca, por su número. */
+  house(id: number): Building | undefined {
+    return this.buildings.find((b) => b.def.id === id);
+  }
+
+  /** La terraza de un ático: está dentro de su edificio, pero al aire. */
+  openAir(x: number, z: number): boolean {
+    return this.buildingAt(x, z)?.openAir(x, z) ?? false;
   }
 
   /** Plantas del edificio en ese punto (1 fuera de cualquier edificio). */
@@ -817,6 +837,11 @@ export class World implements CollisionWorld {
 
   /** Choca con algo de verdad: el límite del mapa no cuenta, que los coches van y vienen de más allá. */
   touches(x: number, z: number, radius: number, floor: number, y?: number): boolean {
+    if (floor >= LOFTY && !this.buildingAt(x, z)?.def.host) {
+      // Desde un ático la ciudad queda a sus pies: cuenta la altura, no la planta, y el tiro acaba en el suelo.
+      if (y !== undefined && y < this.terrain.heightAt(x, z)) return true;
+      floor = 0;
+    }
     return this.around(x, z, radius).buildings.some((b) => b.collide(x, z, radius, floor, y)) || this.touchesThings(x, z, radius, floor, y);
   }
 
@@ -834,6 +859,7 @@ export class World implements CollisionWorld {
     const own = driving ? null : this.buildingAt(x, z);
     const buildings = driving ? [] : this.around(x, z, CELL_REACH).buildings;
     const spare = own ? Math.max(0, THRESHOLD_M - own.behindFront(x, z)) : 0;
+    if (own?.openAir(x, z)) return { ceiling: SKY_M, holds: () => true };
     // Por una puerta se pasa bajo el dintel, y fuera suele haber toldo o marquesina.
     let ceiling = own ? own.lensCeiling(y) - spare * 0.2 : Infinity;
     if (!own) for (const b of buildings) {

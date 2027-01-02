@@ -305,6 +305,12 @@ export class Player {
   }
 
   /** De nuevo de pie en un sitio; con `bare`, sin casco. */
+  /** Gira en seco, como el sitio en el que está. */
+  turnBy(angle: number): void {
+    this.yaw += angle;
+    this.root.rotation.y = this.yaw;
+  }
+
   reset(x: number, z: number, y = 0, bare = true): void {
     this.position.set(x, y, z);
     this.floor = 0;

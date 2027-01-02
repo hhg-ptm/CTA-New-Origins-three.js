@@ -392,6 +392,8 @@ export interface FacultyDef {
 }
 
 export interface FlatsDef {
+  /** Trozo de la azotea que ocupa un ático: ahí no hay antenas ni tendederos. */
+  loft?: readonly Vec2[];
   faculty?: FacultyDef;
   floors: number;
   /** Bloque pintado a franjas: el color de cada forjado y, si lo lleva, el de los bajos. */

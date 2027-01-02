@@ -17,6 +17,7 @@ import { FIRST_MONEY, FLOOR_M, PLAYER, START_MONEY } from './config';
 import { comeBack, entered, likelySpot } from './save/entry';
 import { Armoury } from './game/armoury';
 import { HomeLife } from './street/homeLife';
+import { Lifts } from './street/lifts';
 import type { SavedCar, SaveGame } from './save/format';
 import type { Marks } from './save/moments';
 import { resume } from './save/resume';
@@ -203,6 +204,7 @@ import { inHall, toHall } from './world/halls';
 import { Keys } from './street/keys';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
+import { LUXURY_LIFTS, LUXURY_UPSTAIRS } from './world/zones/caceres-lujo';
 import { ADDRESSES, PROPERTIES } from './world/zones/caceres-propiedades';
 import { goodPicture } from './ui/premisesScreen';
 import { Meetings } from './street/meetings';
@@ -271,7 +273,9 @@ view.resize(window.innerWidth, window.innerHeight);
 scene.add(view.camera);
 /** Probándose ropa se mira desde fuera, sea cual sea la cámara. */
 const is3d = (): boolean => view.mode !== 'iso' && stageAt === null;
-const activeCamera = (): THREE.PerspectiveCamera => (is3d() ? view.camera : iso.camera);
+/** La cámara de dentro del ascensor, mientras se viaja. */
+let cabinLens: THREE.PerspectiveCamera | null = null;
+const activeCamera = (): THREE.PerspectiveCamera => cabinLens ?? (is3d() ? view.camera : iso.camera);
 const SKY = new THREE.Color(0xd8c6dc);
 const haze = new THREE.Fog(SKY, 25, 75);
 // Fog copia el color: se comparte el objeto para que siga a la hora del día.
@@ -2560,8 +2564,14 @@ function storeysAt({ x, z }: { x: number; z: number }): Storeys | null {
     const { def } = house;
     const corners = [[def.x0, def.z0], [def.x0 + def.w, def.z0], [def.x0, def.z0 + def.d], [def.x0 + def.w, def.z0 + def.d]].map(([u, v]) => localToWorld(def, u!, v!));
     const [xs, zs] = [corners.map((p) => p.x), corners.map((p) => p.z)];
+    // A un ático se sube por su portal: la policía lo busca allí.
+    const portal = def.host ? [...LUXURY_LIFTS].find(([, up]) => up.loft === def.id)?.[0] : undefined;
+    const low = portal === undefined ? undefined : world.house(portal);
+    if (def.host && !(low?.lift && house.lift)) return null;
+    const below = low && storeysAt(low.lift!.stand);
     storeys.set(house, known = {
-      id: def.id, flights: house.flights(), door: { out: house.doorstep(1.2), in: house.doorstep(-0.8) },
+      ...(below ? { lobby: below.bounds } : {}),
+      id: def.id, flights: low ? [{ foot: { ...low.lift!.stand, y: low.lift!.at.y }, head: { ...house.lift!.stand, y: house.lift!.at.y } }] : house.flights(), door: below?.door ?? { out: house.doorstep(1.2), in: house.doorstep(-0.8) },
       bounds: { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) },
       collide: (px, pz, r, floor) => !house.contains(px, pz) || house.collide(px, pz, r, floor),
     });
@@ -2613,7 +2623,7 @@ const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
   // Desde dentro del coche, el propio coche no tapa; y un coche no se esconde detrás de otro.
   // Dentro de la caja de una furgoneta solo cuenta si lo vieron meterse.
-  sees: (from, to) => !(nook && !nook.seen && nook.p > 0.9) && (clearView(from, to.x, to.z, to.inCar, player.low) || (headUp() && clearView(from, to.x, to.z, false, 0, HEAD_RISE_M))),
+  sees: (from, to) => !(nook && !nook.seen && nook.p > 0.9) && !homeLife.sealed && (clearView(from, to.x, to.z, to.inCar, player.low) || (headUp() && clearView(from, to.x, to.z, false, 0, HEAD_RISE_M))),
   open(a, b) {
     const [dx, dz] = [b.x - a.x, b.z - a.z];
     const dist = Math.hypot(dx, dz);
@@ -3312,7 +3322,7 @@ async function warmUp(): Promise<void> {
   const crown = mats.foliage('broad');
   crown.vertexColors = true;
   for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
-  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(POOL_CLEAR), standIn(GLASSWARE), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(washing.frosted), standIn(telly.face.material), standIn(washing.water, { many: true }), standIn(mats.roofTiles()));
+  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(POOL_CLEAR), standIn(GLASSWARE), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(washing.frosted), standIn(telly.face.material), standIn(lifts.cars[0].display.material), standIn(washing.water, { many: true }), standIn(mats.roofTiles()));
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
@@ -5694,7 +5704,7 @@ const keyring = new Keys(PROPERTIES, ADDRESSES, {
   sound: (what) => sound.play(what === 'keys' ? 'magIn' : 'ping', null, { gain: 0.35 }),
   // Los vecinos dejan de tener esa casa entre sus sitios.
   changed: () => { surveyed.x = Infinity; },
-});
+}, LUXURY_UPSTAIRS);
 
 /** Lo que se hace dentro de casa: aquí solo se enchufa. */
 const armoury = new Armoury();
@@ -5741,7 +5751,37 @@ function updateHome(dt: number): void {
   waterIn = 1.1;
   sound.play('shower', null, { gain: 0.45 });
 }
+/** Ascensores a los áticos. */
+const shaftWorld: CollisionWorld = { ...strollWorld, collide: () => false };
+const lifts = new Lifts({
+  world, mats, scene, links: LUXURY_LIFTS, upstairs,
+  arrived(end) {
+    sound.play('ding', end.at, { gain: 0.5 });
+    sound.play('liftDoors', end.at, { gain: 0.5 });
+  },
+});
 const homeLife = new HomeLife({
+  lifts,
+  note: (text) => notify(text, 2400),
+  lift: {
+    body: player, moving,
+    walk: (x, z, dt) => player.update(dt, { x, z, run: false, speedScale: 0.8 }, northward, shaftWorld),
+    shift(x, z, end, turn) {
+      player.position.set(x, end.at.y, z);
+      player.floor = end.floor;
+      player.turnBy(turn);
+      view.face(view.yaw + turn);
+      iso.snapTo(new THREE.Vector3(x, end.at.y + 1, z));
+    },
+    down: () => downFor >= 0 || player.fallen || custody !== null || away !== null,
+    gaze: (face, dt) => { if (is3d()) view.drift(face, dt); },
+    eyes: () => is3d() && view.close,
+    film(end) {
+      lifts.film(end);
+      cabinLens = end ? lifts.lens : null;
+    },
+    sound: (what) => sound.play(what === 'ding' ? 'ding' : what === 'doors' ? 'liftDoors' : 'liftRun', null, { gain: what === 'run' ? 0.35 : 0.5 }),
+  },
   swim: {
     body: player, poolAt, wish, mine: (pool) => pool.house === undefined || world.mine(pool.house), stow() {
       arsenal.holster();
@@ -6148,11 +6188,12 @@ const noRoom = (x: number, z: number): boolean => {
   return !inReach(world.zone, x, z, 1) || world.contains(x, z) || strollWorld.collide(x, z, PLAYER.radius, 0);
 };
 
-function placePlayer(x: number, z: number): void {
+function placePlayer(x: number, z: number, floor = 0): void {
   creative.altitude = null;
   player.aloft = false;
-  const y = world.groundAt(x, z);
+  const y = world.groundAt(x, z) + (floor > 0 ? floor * FLOOR_M + 0.04 : 0);
   player.reset(x, z, y);
+  player.floor = floor;
   iso.snapTo(new THREE.Vector3(x, y + 1, z));
 }
 
@@ -6337,7 +6378,7 @@ function resumeGame(save: SaveGame, wake?: string): void {
   const at = state === 'up' && driven ? { x: driven.x, z: driven.z } : save.place;
   player.position.set(at.x, 0, at.z);
   const indoors = wake === undefined ? null : keyring.hall(wake);
-  if (indoors) placePlayer(indoors.x, indoors.z);
+  if (indoors) placePlayer(indoors.x, indoors.z, indoors.floor);
   else if (!appear(at)) resetPlayer();
   if (state === 'down') {
     health = 0;
@@ -6508,10 +6549,10 @@ function updateGroundView(dt: number, inside: boolean, aiming: boolean): void {
     player.eyeRise.x = (z - player.position.z) * player.facingX - (x - player.position.x) * player.facingZ;
     player.eyeRise.z = -((x - player.position.x) * player.facingX + (z - player.position.z) * player.facingZ);
   }
-  player.behead(view.close);
+  player.behead(view.close && !cabinLens);
   // Con la espalda contra la pared, la cámara se le metería en la nuca.
   // Hecho un ovillo, desde sus ojos solo se vería él por dentro.
-  player.root.visible = !ground || (view.close && !player.tumbling) || view.pinned !== null || (!view.close && view.boom > 0.45) || vehicle.occupied;
+  player.root.visible = !ground || (view.close && !player.tumbling) || view.pinned !== null || (!view.close && view.boom > 0.45) || vehicle.occupied || cabinLens !== null;
 }
 const eyesFoot = new THREE.Vector3();
 const viewWorld = {
@@ -6728,7 +6769,7 @@ function step(dt: number, now: number): void {
   updateBreakIn(dt);
   gatherView.update([...crowd.parties, { balls: crowd.scenes.fruit }]);
   npcs.update(dt, crowdWorld, px, pz, moving);
-  if (onFoot && able && !ride && !homeLife.settled && !player.tied) {
+  if (onFoot && able && !ride && !homeLife.settled && !homeLife.riding && !player.tied) {
     const body = { x: player.position.x, z: player.position.z, floor: player.floor };
     npcs.partFrom(body, dt, crowdWorld, strollWorld);
     let touching = false;
@@ -6752,6 +6793,7 @@ function step(dt: number, now: number): void {
   world.updateGates(dt, { x: px, z: pz, floor: player.floor, car: vehicle.occupied }, crime.wantedLevel > 0 ? force.officers : NOBODY, (gate, open) => sound.play(open ? 'doorOpen' : 'doorShut', gate.def, { gain: gate.def.kind === 'car' ? 0.6 : 0.4 }));
   premises.update(dt);
   keyring.update(dt);
+  lifts.update(dt, player.position, homeLife.riding, force.officers, force.besieging(suspect)?.id);
   meetings.update(dt, presence);
   updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
@@ -6791,7 +6833,7 @@ function step(dt: number, now: number): void {
   checkWarrant(dt);
   updateOverheard(dt);
 
-  const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz);
+  const inside = !vehicle.occupied && !creative.flying && world.contains(px, pz) && !world.openAir(px, pz);
   sound.listen(px, pz, is3d() ? view.right : iso.basis.right, inside);
   sound.drive({
     running: vehicle.occupied,
@@ -6816,6 +6858,7 @@ function step(dt: number, now: number): void {
   beams.update(lit.map((car) => ({ root: car.root, nose: car.bulk.nose, single: car.model.bike !== undefined, stop: stops.of(car).at, rise: rises.get(car) })), dusk);
   rain.update(dt, cameraTarget, inside ? 0 : weather.rain, SKY);
   leaves.update(dt, wind.value, player.position, weather.wet);
+  leaves.mesh.visible = cabinLens === null;
   wind.value += dt;
   if (is3d()) {
     world.showSolid(player.position);
@@ -7063,6 +7106,7 @@ interface CtaApi {
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
   premises: PremisesDesk;
   keyring: Keys;
+  lifts: Lifts;
   meetings: Meetings;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
@@ -7276,6 +7320,7 @@ const api: CtaApi = {
   story,
   premises,
   keyring,
+  lifts,
   meetings,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },

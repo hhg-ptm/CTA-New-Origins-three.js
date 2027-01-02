@@ -16,6 +16,7 @@ const DRAWN: Readonly<Record<EstateSite['kind'], string>> = {
   nave: svg(shed(132, '#b4babb', '#8a2f2a')),
   anejo: svg(shed(80, '#f0ede6', '#3a4044')),
   villa: '',
+  atico: svg(`<path d="M46 40h68v64h-68z" fill="#e8dcc4"/>${[50, 66, 82].map((y) => [52, 72, 92].map((x) => `<path d="M${x} ${y}h14v9h-14z" fill="#3f5a66"/>`).join('')).join('')}<path d="M58 18h56v22h-56z" fill="#f0ede6"/><path d="M54 15h64v4h-64z" fill="#24282b"/><path d="M62 22h24v18h-24zM89 22h21v18h-21z" fill="#8fc1cf"/><path d="M42 30h16v10h-16z" fill="#cfe4ea" opacity=".7"/><path d="M42 29h16v1.6h-16z" fill="#24282b"/><path d="M73 90h14v14h-14z" fill="#7a5536"/>`),
   estudio: svg(`<path d="M48 14h64v90h-64z" fill="#d8b48c"/><path d="M48 14h64v4h-64z" fill="#8a6a4a"/><path d="M52 46h56v26h-56z" fill="#f6d98a" opacity=".55"/>${sash(57, 24)}${sash(89, 24)}${sash(57, 50)}${sash(89, 50)}${door(73, '#6e4b30')}`),
   piso: svg(`<path d="M30 22h100v82h-100z" fill="#e2cfae"/><path d="M30 22h100v4h-100z" fill="#8a6a4a"/><path d="M34 70h92v34h-92z" fill="#f6d98a" opacity=".55"/>${sash(44, 34)}${sash(73, 34)}${sash(102, 34)}${sash(44, 78)}${sash(102, 78)}${door(73, '#3f6b4e')}`),
   casa: svg(`<path d="M30 44L80 14l50 30z" fill="#a8482f"/><path d="M36 42h88v62h-88z" fill="#f3ead8"/>${sash(48, 50)}${sash(73, 50)}${sash(98, 50)}${sash(48, 80)}${sash(98, 80)}${door(73, '#2c4f74')}`),

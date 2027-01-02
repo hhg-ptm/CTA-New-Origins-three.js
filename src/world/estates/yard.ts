@@ -98,6 +98,9 @@ const MAKE: Readonly<Record<YardKind, Make>> = {
   },
 };
 
+/** Lo mismo, para una terraza. */
+export const yardPiece = (kind: YardKind): { size: readonly [number, number, number] | null; make: Make } => ({ size: SIZES[kind], make: MAKE[kind] });
+
 /** Lo monta en el trozo de mapa y devuelve lo que estorba. */
 export function addYard(parent: THREE.Object3D, mats: Materials, def: YardDef, y: number): Solid[] {
   const g = new THREE.Group();

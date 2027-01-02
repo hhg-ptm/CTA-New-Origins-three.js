@@ -12,6 +12,7 @@ import { dressFront, frontSolids, wallCladding } from './shopFront';
 import { DOOR_WIDTH, doorOf, isShop, lookOf, planOf, shopWindows, type ShopKind, type ShopLook, type StairPlan } from './shops';
 import { bladeSign, facadeSign } from './signage';
 import type { DoorStyle, VillaPlan } from './estates/plan';
+import { LIFT } from './estates/cabin';
 
 /**
  * Edificio genérico con cutaway duro. Se construye alineado a los ejes y luego
@@ -62,6 +63,10 @@ export interface BuildingDef {
   name?: string;
   /** Casa de lujo, con su plano: la levanta `estates/villa.ts`. */
   villa?: VillaPlan;
+  /** Bloque en cuya azotea está el ático. */
+  host?: { poly: readonly Vec2[]; y1: number };
+  /** El ascensor de su portal funciona: lleva al ático con ese número. */
+  lift?: number;
 }
 
 /** Color del toldo de cada local. */
@@ -268,7 +273,7 @@ export class Building {
     this.roof.name = `house-${def.id}-roof`;
     this.ghostOutline.name = `house-${def.id}-ghost`;
 
-    for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, def.villa?.stair ?? (isShop(def.kind) ? planOf(def).stair : HOUSE_STAIR)));
+    if (!def.villa || def.villa.stair) for (let level = 0; level < def.floors - 1; level += 1) this.stairs.push(this.flight(level, def.villa?.stair ?? (isShop(def.kind) ? planOf(def).stair : HOUSE_STAIR)));
     for (let floor = 0; floor < def.floors; floor += 1) this.colliders.push(this.buildColliders(floor));
     this.floors = this.blankFloors();
     if (!def.under) this.buildRoof();
@@ -919,6 +924,24 @@ export class Building {
       sofa: { at: seat, front: put(salon.x0 + 1.32, couch + 0.98), face: face(seat, put(salon.x1, couch + 0.41)) },
       kitchen: { at: stove, front: stove, face: face(stove, put(kitchen.x0 + 0.75, kitchen.z0)) },
     };
+  }
+
+  /** El ascensor del portal: el centro de la cabina, dónde se espera y hacia dónde dan sus puertas. */
+  get lift(): { at: Vec2 & { y: number }; stand: Vec2; face: number; floor: number } | null {
+    if (this.def.lift === undefined) return null;
+    const room = this.layout(0).rooms[0]!;
+    const [x, z] = [room.x1 - LIFT.off - LIFT.d / 2, (room.z0 + room.z1) / 2 + LIFT.along];
+    return { at: { ...localToWorld(this.def, x, z), y: this.baseY }, stand: localToWorld(this.def, x - LIFT.d / 2 - 0.85, z), face: (this.def.angle ?? 0) - Math.PI / 2, floor: 0 };
+  }
+
+  /** Está montada y a la vista esa planta. */
+  showing(floor: number): boolean {
+    return this.loaded && this.floors[floor]?.group.visible === true;
+  }
+
+  /** ¿Está al aire libre, aunque sea dentro de su planta? */
+  openAir(_wx: number, _wz: number): boolean {
+    return false;
   }
 
   /** La cama: el centro del colchón, por dónde se levanta uno, hacia dónde caen los pies y en qué planta está. */

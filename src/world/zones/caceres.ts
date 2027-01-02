@@ -12,7 +12,7 @@ import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { carveLocals } from './caceres-locales';
 import { carveLockups, homeLook } from './caceres-propiedades';
-import { estatePatches, inEstate, LUXURY_BUILDINGS, LUXURY_GATES, LUXURY_HALLS, LUXURY_HEDGES, LUXURY_LAMPS, LUXURY_PLOTS, LUXURY_POOLS, LUXURY_SHRUBS, LUXURY_SURFACES, LUXURY_TREES, LUXURY_WALLS, LUXURY_YARDS } from './caceres-lujo';
+import { estatePatches, inEstate, LUXURY_BUILDINGS, LUXURY_GATES, LUXURY_HALLS, LUXURY_HEDGES, LUXURY_LAMPS, LUXURY_LIFTS, LUXURY_PLOTS, LUXURY_POOLS, LUXURY_SHRUBS, LUXURY_SURFACES, LUXURY_TREES, LUXURY_WALLS, LUXURY_YARDS, LOFT_ROOFS, loftsOn } from './caceres-lujo';
 import { clubCorners } from './caceres-discotecas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
@@ -183,6 +183,8 @@ const blocks: BlockDef[] = plots.filter(({ poly }) => !isMall(poly)).map(({ id, 
   }
 }
 
+// Donde va un ático no hay antenas ni tendederos.
+for (const b of blocks) if (b.flats && LOFT_ROOFS.has(b.id)) b.flats.loft = LOFT_ROOFS.get(b.id)!;
 /** El bloque en el que está un piso bajo, para pintarlo del mismo color. */
 const hosts = blocks.filter((b) => b.flats?.notch && !b.flats.notch.arcade);
 const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef | undefined => hosts.find((b) => pointInPolygon(h.x0 + h.w / 2, h.z0 + h.d / 2, b.poly));
@@ -190,7 +192,7 @@ const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef |
 const homes: BuildingDef[] = (data.homes ?? []).map((h) => {
   const host = hostOf(h);
   const whole = host?.flats?.floors === 2 && host.y1 - h.y > FLOOR_M * 2 + 0.4;
-  return { ...h, kind: 'house', floors: whole || h.portal ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true, ...homeLook(h.id) };
+  return { ...h, kind: 'house', floors: whole || h.portal ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true, ...homeLook(h.id), ...(LUXURY_LIFTS.has(h.id) ? { lift: LUXURY_LIFTS.get(h.id)!.loft } : {}) };
 });
 const shops: BuildingDef[] = data.shops.map((s) => ({
   ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,
@@ -444,7 +446,7 @@ export const CACERES: ZoneDef = {
   },
   canopies: data.canopies,
   buildings: [...buildings, ...RUTA_BUILDINGS],
-  villas: LUXURY_BUILDINGS,
+  villas: [...LUXURY_BUILDINGS, ...loftsOn(blocks)],
   mall: RUTA,
   blocks,
   arcades: [],

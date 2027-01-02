@@ -6,4 +6,5 @@ import type { HomeKind, LockupKind } from './catalog';
  */
 export const LUXURY: readonly { id: string; kind: HomeKind; name: string; annex?: LockupKind }[] = [
   { id: 'villa-mejostilla', kind: 'villa', annex: 'anejo', name: 'Villa Norte' },
+  { id: 'atico-santa-teresa', kind: 'atico', name: 'Ático Santa Teresa' },
 ];

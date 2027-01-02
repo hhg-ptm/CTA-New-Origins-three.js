@@ -426,9 +426,8 @@ export class PoliceForce {
   private lair(suspect: Suspect): Storeys | null {
     const house = suspect.floor > 0 && !suspect.inCar ? this.hooks.upstairs?.houseAt(suspect) ?? null : null;
     if (!house || !this.lastSeen || this.unseen > SIEGE_S) return null;
-    const { x0, z0, x1, z1 } = house.bounds;
     const { x, z } = this.lastSeen;
-    return x > x0 - 3 && x < x1 + 3 && z > z0 - 3 && z < z1 + 3 ? house : null;
+    return [house.bounds, house.lobby].some((b) => b && x > b.x0 - 3 && x < b.x1 + 3 && z > b.z0 - 3 && z < b.z1 + 3) ? house : null;
   }
 
   /** Quien se ha quedado arriba sin nada que hacer allí baja a la calle. */

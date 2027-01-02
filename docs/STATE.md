@@ -45,7 +45,7 @@ ortográfica) ya no existe.
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
 8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. **Hecha, con su visto bueno (2 de enero).**
-9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fases 1 a 4 hechas.**
+9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fases 1 a 5 hechas.**
 9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -1039,6 +1039,10 @@ ortográfica) ya no existe.
   crol. Usar lo lleva a la escalerilla y sale; moverse lo cancela. También vale caer de un salto. El bañador está en el armario.
 - **Beber** (`src/street/glass.ts`, `src/core/tipsy.ts`): en el mueble bar de casa, en los bares y en la discoteca. El vaso queda en la mano y se bebe a sorbos, con
   usar o con el clic. Subir al coche, sacar un arma o sentarse lo deja. Bebido: cámara, andares y volante; conducir delante de una patrulla es delito.
+
+- **Ático Santa Teresa** (240.000 €, `estates/penthouse.ts`): se compra en su portal de Santa Teresa de Jesús y se sube en ascensor (`src/street/lift.ts`,
+  `lifts.ts`; la cabina, en `estates/cabin.ts`). Salón con cocina, dormitorio, vestidor, baño y terraza. Moverse antes de que se cierren las puertas lo
+  cancela. La policía también sube (`liftSquad.ts`).
 
 ### Mapa y rutas
 

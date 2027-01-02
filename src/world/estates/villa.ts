@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR_M, SLAB_THICK, WALL_THICK } from '../../config';
-import type { Vec2 } from '../../core/geom';
+import { segmentHitsPrism, type Vec2 } from '../../core/geom';
 import { mergeStatic, mergeStaticSteps } from '../../render/merge';
 import { bakeMetricUv, type Materials } from '../../render/materials';
 import { Building, FACE, INNER_AJAR, JAMB, localToWorld, SKIN, subtractRect, worldToLocal, type FloorGroup, type Opening, type Run } from '../building';
@@ -8,6 +8,10 @@ import { DOOR_H, footprint, roomAt, type FloorKind, type SpotKind, type VillaPla
 
 /** Desde dónde se empieza a montar por dentro la casa de la que se tiene llave. */
 const AHEAD_M = 26;
+/** Un ático se empieza antes: se llega a él por el portal, que queda a un lado. */
+const LOFT_AHEAD_M = 38;
+/** Barandilla de la terraza: alto del cristal y hasta dónde no se puede saltar. */
+const RAIL = { high: 1.2, block: 3, from: 0.45 } as const;
 /** A esta distancia de la corredera del jardín se abre. */
 const SLIDE_M = 1.7;
 /** Cristal de la casa cerrada: refleja y no enseña que dentro no hay nada. */
@@ -49,6 +53,40 @@ export class Villa extends Building {
     return this.def.villa!;
   }
 
+  /** Planta en la que se vive; 0 salvo en un ático. */
+  private get level(): number {
+    return this.plan.level ?? 0;
+  }
+
+  /** Donde empieza la casa y acaba la terraza. */
+  private get back(): number {
+    return this.Z0 + (this.plan.deck ?? 0);
+  }
+
+  override openAir(wx: number, wz: number): boolean {
+    return this.plan.deck !== undefined && this.contains(wx, wz) && worldToLocal(this.def, wx, wz).z < this.back;
+  }
+
+  override get lift(): Building['lift'] {
+    const spot = this.spots.find((s) => s.kind === 'lift');
+    return spot ? { at: spot.at, stand: spot.stand, face: spot.face, floor: spot.floor } : null;
+  }
+
+  override blocksLens(wx: number, wz: number, radius: number, y: number): boolean {
+    return this.openAir(wx, wz) ? this.collide(wx, wz, radius, this.level, y - 0.1) : super.blocksLens(wx, wz, radius, y);
+  }
+
+  /** El cristal de la barandilla no para una bala. */
+  override paneAt(wx: number, wz: number, floor: number, y: number): boolean {
+    return super.paneAt(wx, wz, floor, y) || (this.plan.deck !== undefined && floor === this.level && this.openAir(wx, wz) && this.collide(wx, wz, 0.05, floor, this.baseY + floor * FLOOR_M + 2.6));
+  }
+
+  /** Un ático va con su bloque: si se quita uno para ver lo de detrás, se quita el otro. */
+  override hides(from: THREE.Vector3, camera: THREE.Vector3): boolean {
+    const { host } = this.def;
+    return host ? segmentHitsPrism(from, camera, host.poly, host.y1) || super.hides(from, camera) : super.hides(from, camera);
+  }
+
   // ---------------------------------------------------------------- consulta
 
   /** Sitios en los que se puede hacer algo. */
@@ -63,7 +101,7 @@ export class Villa extends Building {
   /** Centro de la corredera, `out` metros hacia el jardín. */
   patio(out: number): Vec2 {
     const { a, b } = this.plan.slide;
-    return localToWorld(this.def, this.X0 + (a + b) / 2, this.Z0 - out);
+    return localToWorld(this.def, this.X0 + (a + b) / 2, this.back - out);
   }
 
   override doorBlocks(wx: number, wz: number, radius: number): boolean {
@@ -71,7 +109,7 @@ export class Villa extends Building {
     if (this.slid > 0.5) return false;
     const { x, z } = worldToLocal(this.def, wx, wz);
     const { a, b } = this.plan.slide;
-    return x > this.X0 + a - radius && x < this.X0 + b + radius && Math.abs(z - this.Z0) < radius + 0.05;
+    return x > this.X0 + a - radius && x < this.X0 + b + radius && Math.abs(z - this.back) < radius + 0.05;
   }
 
   // ------------------------------------------------------------------ montaje
@@ -87,14 +125,15 @@ export class Villa extends Building {
 
   override attend(dt: number, player: (Vec2 & { floor: number }) | null, people: readonly (Vec2 & { floor: number; active: boolean })[], moved: (at: Vec2, open: boolean) => void): void {
     const away = player ? Math.hypot(player.x - this.door.x, player.z - this.door.z) : Infinity;
+    const ahead = this.def.host ? LOFT_AHEAD_M : AHEAD_M;
     // A trozos, uno por fotograma, para que al llegar esté hecha y no se note.
-    if (!this.loaded && !this.locked && away < AHEAD_M) {
+    if (!this.loaded && !this.locked && away < ahead) {
       this.work ??= this.loading();
       if (this.work.next().done) this.work = null;
-    } else if (this.work && away > AHEAD_M * 1.5) this.work = null;
+    } else if (this.work && away > ahead * 1.5) this.work = null;
     if (!this.slider) return;
     const middle = this.patio(0);
-    const near = (p: Vec2 & { floor: number }): boolean => p.floor === 0 && Math.hypot(p.x - middle.x, p.z - middle.z) < SLIDE_M;
+    const near = (p: Vec2 & { floor: number }): boolean => p.floor === this.level && Math.hypot(p.x - middle.x, p.z - middle.z) < SLIDE_M;
     const open = (player !== null && near(player) && (!this.locked || this.contains(player.x, player.z))) || people.some((p) => p.active && near(p));
     if (this.slid === Number(open)) return;
     if (this.slid === Number(!open)) moved(middle, open);
@@ -123,6 +162,7 @@ export class Villa extends Building {
     const floors = this.blankFloors();
     for (const [floor, entry] of floors.entries()) {
       stage.add(entry.group);
+      if (floor < this.level) continue;
       for (const run of this.runsFor(floor)) {
         this.addRun(entry, run, floor * FLOOR_M);
         yield;
@@ -211,7 +251,7 @@ export class Villa extends Building {
   protected override cutaway(inside: boolean, floor: number, eye: THREE.Vector3, camera: THREE.Vector3, ghost: boolean): number {
     const cuts = super.cutaway(inside, floor, eye, camera, ghost);
     if (!ghost && !inside) this.reveal();
-    if (this.slider) this.slider.visible = !ghost && (!inside || this.floors[0]!.pieces.every((p) => p.out === null || p.out.z !== -1 || p.object.visible));
+    if (this.slider) this.slider.visible = !ghost && (!inside || this.floors[this.level]!.pieces.every((p) => p.out === null || p.out.z !== -1 || p.object.visible));
     return cuts;
   }
 
@@ -244,6 +284,11 @@ export class Villa extends Building {
       const r = footprint(p);
       return { x0: this.X0 + r.x0, x1: this.X0 + r.x1, z0: this.Z0 + r.z0, z1: this.Z0 + r.z1, top: p.top! };
     });
+    if (this.plan.deck && floor === this.level) {
+      const { X0, X1, Z0, back } = this;
+      const edge = { top: RAIL.block };
+      this.furnitureColliders[floor]!.push({ x0: X0, x1: X1, z0: Z0, z1: Z0 + 0.12, ...edge }, { x0: X0, x1: X0 + 0.12, z0: Z0, z1: back, ...edge }, { x0: X1 - 0.12, x1: X1, z0: Z0, z1: back, ...edge });
+    }
     this.missed[floor] = [];
     return [];
   }
@@ -389,7 +434,7 @@ export class Villa extends Building {
     bar(this.mats.solid(0xb9bec0, 0.25, 0.85), -w / 2 + 0.1, 1.05, 0.03, 0.4, 0.09);
     bakeMetricUv(g);
     mergeStatic(g, this.mats.paintwork);
-    g.position.set(0, 0, this.Z0 + 0.02);
+    g.position.set(0, this.level > 0 ? this.level * FLOOR_M + 0.04 : 0, this.back + 0.02);
     return g;
   }
 
@@ -407,16 +452,49 @@ export class Villa extends Building {
   protected override buildSlab(entry: FloorGroup, floor: number): void {
     const { mats } = this;
     const stair = this.stairs[floor - 1] ?? null;
+    if (this.level > 0 && floor < this.level) {
+      if (this.sealing && floor === 0) this.buildSlab(entry, this.level);
+      return;
+    }
     const base = floor * FLOOR_M;
     if (floor === 0) this.plate(entry.group, mats.surface('concrete'), this.def.w, 0.08, this.def.d, (this.X0 + this.X1) / 2, -0.045, (this.Z0 + this.Z1) / 2);
     else for (const r of subtractRect(this.X0, this.X1, this.Z0, this.Z1, stair)) this.plate(entry.group, mats.surface('concrete'), r.x1 - r.x0, SLAB_THICK, r.z1 - r.z0, (r.x0 + r.x1) / 2, base - SLAB_THICK / 2, (r.z0 + r.z1) / 2);
-    if (this.sealing) return;
     const top = floor > 0 ? base + 0.04 : 0;
+    if (this.plan.deck && floor === this.level) this.buildRail(entry, top);
     for (const room of this.plan.rooms(floor)) {
+      // Cerrada solo se ve la terraza.
+      if (this.sealing && !(this.plan.deck && room.z0 === 0)) continue;
       const [x0, x1, z0, z1] = [this.X0 + room.x0, this.X0 + room.x1, this.Z0 + room.z0, this.Z0 + room.z1];
       const hole = stair && stair.x0 < x1 && stair.x1 > x0 ? { x0: Math.max(stair.x0, x0 + 0.02), x1: Math.min(stair.x1, x1 - 0.02), z0: Math.max(stair.z0, z0 + 0.02), z1: Math.min(stair.z1, z1 - 0.02) } : null;
       for (const r of subtractRect(x0, x1, z0, z1, hole)) this.pave(entry.group, room.floor, r.x0, r.x1, r.z0, r.z1, top);
     }
+  }
+
+  /** Barandilla de cristal con pasamanos, en los tres lados de la terraza. */
+  private buildRail(entry: FloorGroup, top: number): void {
+    const { mats, X0, X1, Z0, back } = this;
+    const steel = mats.solid(this.plan.look.frame, 0.42, 0.45);
+    const tall = RAIL.high - RAIL.from;
+    const sides = [[X0 + 0.06, Z0 + 0.06, X1 - 0.06, Z0 + 0.06], [X0 + 0.06, Z0 + 0.06, X0 + 0.06, back - 0.1], [X1 - 0.06, Z0 + 0.06, X1 - 0.06, back - 0.1]] as const;
+    for (const [ax, az, bx, bz] of sides) {
+      const [lx, lz] = [bx - ax, bz - az];
+      const [cx, cz] = [(ax + bx) / 2, (az + bz) / 2];
+      this.plate(entry.group, mats.plasterTinted(this.plan.look.wall), lx || 0.12, RAIL.from, lz || 0.12, cx, top + RAIL.from / 2, cz);
+      this.plate(entry.group, mats.pane, lx || 0.014, tall, lz || 0.014, cx, top + RAIL.from + tall / 2, cz).castShadow = false;
+      this.plate(entry.group, steel, lx || 0.05, 0.04, lz || 0.05, cx, top + RAIL.high, cz);
+      const posts = Math.round((lx + lz) / 1.5);
+      for (let i = 0; i <= posts; i += 1) this.plate(entry.group, steel, 0.03, tall, 0.03, ax + (lx * i) / posts, top + RAIL.from + tall / 2, az + (lz * i) / posts);
+    }
+  }
+
+  protected override buildCeiling(entry: FloorGroup, floor: number): void {
+    if (!this.plan.deck) {
+      super.buildCeiling(entry, floor);
+      return;
+    }
+    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(this.def.w, this.Z1 - this.back).rotateX(Math.PI / 2), this.mats.surface('plasterInner'));
+    ceiling.position.set((this.X0 + this.X1) / 2, (floor + 1) * FLOOR_M - SLAB_THICK - 0.012, (this.back + this.Z1) / 2);
+    entry.group.add(ceiling);
   }
 
   /** Solado de una habitación: tabla larga, losa grande o moqueta. */
@@ -468,8 +546,8 @@ export class Villa extends Building {
     const { mats, roof } = this;
     const { look } = this.plan;
     const top = this.def.floors * FLOOR_M;
-    const [cx, cz] = [(this.X0 + this.X1) / 2, (this.Z0 + this.Z1) / 2];
-    const [w, d] = [this.def.w + FACE * 2, this.def.d + FACE * 2];
+    const [cx, cz] = [(this.X0 + this.X1) / 2, (this.back + this.Z1) / 2];
+    const [w, d] = [this.def.w + FACE * 2, this.Z1 - this.back + FACE * 2];
     this.plate(roof, mats.flatRoof(2), w - 0.1, 0.2, d - 0.1, cx, top + 0.1, cz);
     const wall = mats.plasterTinted(look.wall);
     const cap = mats.solid(look.frame, 0.45, 0.35);
@@ -486,6 +564,8 @@ export class Villa extends Building {
   }
 
   protected override buildGhostOutline(): void {
+    // Del bloque que lo lleva solo queda la planta: el ático no deja nada.
+    if (this.def.host) return;
     const top = this.def.floors * FLOOR_M + 0.5;
     const box = new THREE.BoxGeometry(this.def.w + FACE * 2, top, this.def.d + FACE * 2);
     const at = [(this.X0 + this.X1) / 2, top / 2, (this.Z0 + this.Z1) / 2] as const;

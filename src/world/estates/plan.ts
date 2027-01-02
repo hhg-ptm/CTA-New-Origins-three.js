@@ -44,7 +44,7 @@ export interface VillaRoom extends Box2 {
 }
 
 /** Sitios en los que se puede hacer algo. `face` es hacia dónde se queda mirando quien lo usa. */
-export type SpotKind = 'closet' | 'armoury' | 'bed' | 'sofa' | 'shower' | 'bar' | 'tv';
+export type SpotKind = 'closet' | 'armoury' | 'bed' | 'sofa' | 'shower' | 'bar' | 'tv' | 'lift';
 
 export interface VillaSpot {
   kind: SpotKind;
@@ -76,7 +76,11 @@ export interface VillaPlan {
   w: number;
   d: number;
   floors: number;
-  stair: StairPlan;
+  /** Un ático: en qué planta está, contando desde la calle. Las de debajo son del bloque y aquí no se construyen. */
+  level?: number;
+  /** Metros de terraza al aire, desde el fondo hasta la cristalera. */
+  deck?: number;
+  stair?: StairPlan;
   /** Borde oeste de la puerta de calle. */
   door: number;
   /** Hoja corredera del jardín, en el muro del fondo. */

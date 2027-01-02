@@ -278,6 +278,31 @@ export const RECIPES = {
     burst(out, rnd, { decay: 0.1, attack: 0.05, gain: 0.3, from: 1500, to: 2600, kind: 'bp', q: 2 });
     tone(out, 0.2, 210, 0.04, 0.5, 130);
   }),
+  // Timbre del ascensor: dos notas limpias.
+  ding: make(1, 0.4, 1, (out) => {
+    tone(out, 0, 1046, 0.22, 0.6);
+    tone(out, 0.2, 784, 0.3, 0.6);
+  }),
+  // Hojas que corren por su guía y topan.
+  liftDoors: make(1.05, 0.45, 1.2, (out, rnd) => {
+    const run = new Filter(0.8);
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      out[i]! += run.run(rnd() * 2 - 1, 420 + 200 * Math.sin(t * 3)).bp * 0.35 * Math.min(1, t / 0.15, Math.max(0, (0.95 - t) / 0.1));
+    }
+    tone(out, 0.92, 90, 0.04, 0.7, 70);
+  }),
+  // Motor y viento del hueco durante todo el viaje.
+  liftRun: make(6, 0.35, 1, (out, rnd) => {
+    const air = new Filter(0.6);
+    let phase = 0;
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      const pace = Math.min(1, t / 0.9, Math.max(0, (6 - t) / 0.9));
+      phase += (48 + 46 * pace) / RATE;
+      out[i]! += (Math.sin(TAU * phase) * 0.35 + Math.sin(TAU * phase * 2.01) * 0.12 + air.run(rnd() * 2 - 1, 260 + 240 * pace).bp * 0.5) * pace;
+    }
+  }),
   doorOpen: make(0.35, 0.6, 1.4, (out, rnd) => {
     clank(out, rnd, 0, 760, 0.02, 0.9);
     burst(out, rnd, { at: 0.05, decay: 0.08, attack: 0.04, gain: 0.25, from: 900, kind: 'bp', q: 3 });

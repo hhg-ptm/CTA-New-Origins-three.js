@@ -3,7 +3,7 @@
  * mapa: los sitios concretos los pone `src/world/zones/caceres-propiedades.ts`.
  */
 export type LockupKind = 'cochera' | 'garaje' | 'nave' | 'anejo';
-export type HomeKind = 'estudio' | 'piso' | 'casa' | 'villa';
+export type HomeKind = 'estudio' | 'piso' | 'casa' | 'villa' | 'atico';
 
 interface Type {
   name: string;
@@ -29,6 +29,7 @@ export const HOMES: Readonly<Record<HomeKind, Type>> = {
   piso: { name: 'Piso bajo', text: 'Salón, cocina, dormitorio y baño, a pie de calle y sin escaleras.', price: 28000 },
   casa: { name: 'Casa de dos plantas', text: 'Abajo se vive y arriba se duerme. Puerta propia y ningún vecino encima.', price: 65000 },
   villa: { name: 'Casa con piscina', text: 'Finca cerrada con jardín, piscina y garaje para tres coches. Las cancelas solo te abren a ti.', price: 160000 },
+  atico: { name: 'Ático con terraza', text: 'Se sube en ascensor desde el portal. Salón abierto, dormitorio con vestidor y una terraza con toda la ciudad delante.', price: 240000 },
 };
 
 /** Una propiedad del mapa. `id` no se repite nunca y es lo que se guarda en la partida; `rate` sube o baja el precio. */

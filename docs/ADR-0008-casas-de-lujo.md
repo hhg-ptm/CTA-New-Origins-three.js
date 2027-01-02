@@ -11,7 +11,7 @@
 | 2 | Cama, tele y ducha | Hecha |
 | 3 | Piscina y nado | Hecha |
 | 4 | Alcohol y borrachera | Hecha |
-| 5 | Ático con ascensor | Pendiente |
+| 5 | Ático con ascensor | Hecha |
 | 6 | El resto de propiedades | Pendiente |
 
 | Propiedad | Sitio | Precio |
@@ -74,7 +74,18 @@ El bañador está en el armario y no se guarda en la partida: al salir de la fin
 volante tardío y la cara. Con siete copas no se sirve más. No se guarda en la partida: al continuar se está sereno. La opción «Balanceo al beber» quita solo
 el de la cámara. A quien conduce bebido lo para la patrulla que lo ve, con una estrella y 500 € de multa; los vecinos no lo denuncian.
 
-### 10. Partida, versión 5
+### 10. El ático es una villa puesta en alto
+
+Se levanta con el mismo módulo que las casas (`estates/villa.ts`), con la planta que le toca contando desde la calle (la 17) y las de debajo vacías. Así la
+policía, las armas, los muebles y las cámaras lo tratan como cualquier planta alta. Está a su cota real, sobre la azotea del bloque que ya existía: lo que se ve
+desde la terraza es la ciudad del juego, sin decorado. La barandilla no se salta, y desde allí las balas cuentan la altura de cada edificio.
+
+El ascensor tiene dos cabinas iguales, una en el portal y otra arriba. Con las puertas cerradas se pasa de una a otra, girando a la vez cuerpo y mirada; no
+hay pantalla de carga. El ático se monta a trozos al acercarse al portal y, si no llega a tiempo, el viaje dura lo que haga falta. Desde los ojos es continuo;
+con las otras dos cámaras se ve desde dentro de la cabina. La policía que sabe dónde está quien busca sube en el mismo ascensor, de dos en dos. A la gente
+de la calle no se le dispara desde la terraza: un tiro solo alcanza a quien está en la misma planta, como ya pasaba en las ventanas.
+
+### 11. Partida, versión 5
 
 Añade `armoury`: lo que hay en el armero de cada casa. Las anteriores se abren con él vacío. Al continuar, quien tiene una casa de lujo elige si aparece
 donde lo dejó o en ella, salvo que al guardar estuviera malherido, detenido o perseguido. El invitado puede comprar, pero no conserva nada.

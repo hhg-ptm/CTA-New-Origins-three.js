@@ -61,15 +61,21 @@ export class Keys {
   private readonly halls = new Map<string, HallDef>();
   private lookIn = 0;
 
-  constructor(sites: readonly EstateSite[], private readonly houses: ReadonlyMap<string, number>, private readonly game: KeysGame) {
+  constructor(sites: readonly EstateSite[], private readonly houses: ReadonlyMap<string, number>, private readonly game: KeysGame, private readonly upstairs: ReadonlyMap<string, number> = new Map()) {
     const { zone } = game.world;
     for (const hall of zone.halls ?? []) if (stallsIn(hall)) this.halls.set(stallsIn(hall)!.id, hall);
     this.estate = new Estate(sites.filter((s) => (s.class === 'lockup' ? this.halls.has(s.id) : this.house(s.id) !== undefined)));
   }
 
+  /** La casa en la que se vive: el ático, si `house` es solo su portal. */
+  private lived(id: string): BuildingDef | undefined {
+    const up = this.upstairs.get(id);
+    return up === undefined ? this.house(id) : this.game.world.zone.villas?.find((b) => b.id === up);
+  }
+
   /** Abre al jugador lo que es suyo. Al comprar y al cargar una partida. */
   dress(): void {
-    this.game.world.unlock(new Set(this.estate.deeds.map(({ site }) => (site.class === 'lockup' ? [site.id] : [site.id, this.houses.get(site.id)!])).flat()));
+    this.game.world.unlock(new Set(this.estate.deeds.map(({ site }) => (site.class === 'lockup' ? [site.id] : [site.id, this.houses.get(site.id)!, ...(this.upstairs.has(site.id) ? [this.upstairs.get(site.id)!] : [])])).flat()));
     this.game.changed();
     this.chart();
   }
@@ -109,16 +115,18 @@ export class Keys {
   }
 
   /** Donde se aparece en una casa suya: nada más entrar, o ante la puerta. */
-  hall(id: string): Vec2 | null {
-    const def = this.house(id);
+  hall(id: string): (Vec2 & { floor: number }) | null {
+    const def = this.lived(id);
     if (!def || !this.estate.owns(id)) return null;
+    const lift = def.villa?.spots.find((s) => s.kind === 'lift');
+    if (lift) return { ...localToWorld(def, def.x0 + lift.x, def.z0 + lift.z), floor: lift.floor };
     const out = def.doorSide === 'zmax' ? 1 : -1;
-    return localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, (out > 0 ? def.z0 + def.d : def.z0) - out * 1.6);
+    return { ...localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, (out > 0 ? def.z0 + def.d : def.z0) - out * 1.6), floor: 0 };
   }
 
   /** Propiedad que es esa casa. */
   siteOf(house: number): string | undefined {
-    return this.estate.sites.find((s) => this.houses.get(s.id) === house)?.id;
+    return this.estate.sites.find((s) => this.houses.get(s.id) === house || this.upstairs.get(s.id) === house)?.id;
   }
 
   /** Lo que sale en los mapas: su domicilio y sus garajes. */

@@ -6,6 +6,8 @@ import type { ShopSpec, ShopTab } from '../ui/shop';
 import { trunkScreen, type TrunkDesk } from '../ui/trunkScreen';
 import type { Spot } from '../world/estates/villa';
 import type { World } from '../world/world';
+import { Lift, type LiftGame } from './lift';
+import type { Lifts } from './lifts';
 import { Repose, type ReposeGame, type RestKind } from './repose';
 import { Swim, type SwimGame } from './swim';
 
@@ -25,6 +27,9 @@ export interface HomeGame {
   /** Sentarse, tumbarse y ducharse. */
   repose: ReposeGame;
   swim: SwimGame;
+  lift: LiftGame;
+  lifts: Pick<Lifts, 'trip'>;
+  note(text: string): void;
   /** Lo que hay en el mueble bar. */
   cellar(): ShopTab[];
   /** Ya tiene un vaso en la mano: la tecla es para beber. */
@@ -52,15 +57,26 @@ const used = (kind: Spot['kind']): kind is Used => kind in PROMPTS;
 export class HomeLife {
   private readonly repose: Repose;
   private readonly swim: Swim;
+  private readonly lift: Lift;
 
   constructor(private readonly game: HomeGame) {
     this.repose = new Repose(game.repose);
     this.swim = new Swim(game.swim);
+    this.lift = new Lift(game.lift);
   }
 
   /** Está sentado, tumbado, en la ducha o en el agua: manda esto y no el paso normal. */
   get busy(): boolean {
-    return this.repose.busy || this.swim.busy;
+    return this.repose.busy || this.swim.busy || this.lift.busy;
+  }
+
+  /** Va en la cabina con las puertas cerradas. */
+  get sealed(): boolean {
+    return this.lift.sealed;
+  }
+
+  get riding(): boolean {
+    return this.lift.busy;
   }
 
   /** El cuerpo ya no está donde estaba de pie. */
@@ -83,24 +99,26 @@ export class HomeLife {
   }
 
   get dark(): number {
-    return this.repose.dark;
+    return Math.max(this.repose.dark, this.lift.dark);
   }
 
   update(dt: number): void {
     if (this.swim.busy) this.swim.update(dt);
+    else if (this.lift.busy) this.lift.update(dt);
     else this.repose.update(dt);
   }
 
   /** A pie: mira si ha caído al agua, y acaba de aclarar la imagen. */
   idle(dt: number, aloft: boolean): void {
     if (this.repose.dark > 0) this.repose.update(dt);
+    this.lift.idle(dt);
     this.swim.watch(aloft);
   }
 
   /** La tecla de usar, ya en ello. */
   use(): void {
     if (this.swim.busy) this.swim.use();
-    else this.repose.use();
+    else if (!this.lift.busy) this.repose.use();
   }
 
   other(): void {
@@ -111,10 +129,12 @@ export class HomeLife {
   drop(): void {
     this.repose.drop();
     this.swim.drop();
+    this.lift.drop();
   }
 
   /** Lo que se puede hacer mientras tanto. */
   doing(): { use?: string; grab?: string; move?: string } {
+    if (this.lift.busy) return {};
     if (!this.swim.busy) return this.repose.prompts();
     return this.swim.out ? { use: this.swim.out } : {};
   }
@@ -136,12 +156,20 @@ export class HomeLife {
   }
 
   prompt(at: Body): string | null {
+    const trip = this.game.lifts.trip(at);
+    if (trip) return trip === 'locked' ? 'Llamar al ascensor' : trip.to.floor > 0 ? 'Subir al ático' : 'Bajar al portal';
     const here = this.near(at);
     return here ? PROMPTS[here.spot.kind] : at.floor === 0 ? this.swim.prompt(at.x, at.z) : null;
   }
 
   /** Atiende la tecla de usar; devuelve si aquí había algo que hacer. */
   interact(at: Body): boolean {
+    const trip = this.game.lifts.trip(at);
+    if (trip) {
+      if (trip === 'locked') this.game.note('Pide una llave que no tienes.');
+      else this.lift.begin(trip);
+      return true;
+    }
     const here = this.near(at);
     if (!here) return at.floor === 0 && this.swim.enter();
     const { kind } = here.spot;
