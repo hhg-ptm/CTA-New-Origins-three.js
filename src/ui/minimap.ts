@@ -2,7 +2,8 @@ import { distanceLabel } from '../core/navigate';
 import type { Vec2 } from '../core/geom';
 import type { HaulMark } from '../street/haulage';
 import type { PremisesMark } from '../street/premisesMarks';
-import { drawArrow, drawBusiness, drawHunt, drawMark, drawPin, drawRoute, headingUp, toScreen, type CityMap, type MapView } from './cityMap';
+import type { SaleMark } from '../street/saleMarks';
+import { drawArrow, drawHunt, drawMark, drawPin, drawProperty, drawRoute, headingUp, toScreen, type CityMap, type MapView } from './cityMap';
 import { h, put } from './dom';
 import { INK } from './mapInk';
 
@@ -16,15 +17,17 @@ export interface MapNow {
   speed: number;
   cars: readonly Vec2[];
   /** Casa y garajes del jugador. */
-  estate: readonly (Vec2 & { name: string; kind: 'home' | 'lockup'; live: boolean })[];
+  estate: readonly (Vec2 & { name: string; note: string; kind: 'home' | 'lockup'; live: boolean })[];
+  /** Casas, pisos y garajes que se venden. */
+  sale: readonly SaleMark[];
   /** Negocios: los suyos y los que se venden. */
   premises: { readonly owned: readonly PremisesMark[]; readonly sale: readonly PremisesMark[] };
   /** Lo de los negocios que va de camino, y quien vende en la calle. */
   hauls: readonly HaulMark[];
   /** Lo que marca el encargo en marcha. */
   jobs: readonly (Vec2 & { name: string })[];
-  /** Casas del jugador. */
-  homes: readonly (Vec2 & { name: string })[];
+  /** Pisos del jugador. */
+  homes: readonly (Vec2 & { name: string; note: string; kind: 'flat' })[];
   /** Agentes y coches patrulla; con rumbo, se ve hacia dónde miran. */
   police: readonly (Vec2 & { heading?: number | undefined })[];
   /** Zona en la que lo buscan. */
@@ -102,19 +105,23 @@ export class Minimap {
     for (const o of now.homes) {
       const [x, y] = toScreen(view, o.x, o.z);
       const [ex, ey] = this.edge(x, y, 10);
-      if (ex === x && ey === y) drawMark(ctx, 'home', x, y, 18);
+      if (ex === x && ey === y) drawMark(ctx, o.kind, x, y, 18);
     }
     for (const b of now.premises.owned) {
       const [x, y] = toScreen(view, b.x, b.z);
       const [ex, ey] = this.edge(x, y, 12);
-      if (b.urgent || (ex === x && ey === y)) drawBusiness(ctx, b, ex, ey, 18);
+      if (b.urgent || (ex === x && ey === y)) drawProperty(ctx, b, ex, ey, 18);
     }
     for (const t of now.hauls) {
       const [x, y] = toScreen(view, t.x, t.z);
       if (x > 9 && y > 9 && x < W - 9 && y < H - 9) drawMark(ctx, t.kind, x, y, 16);
     }
-    // El coche propio y el destino no se pierden: si caen fuera, se quedan en el borde.
-    for (const e of now.estate) if (e.live) drawMark(ctx, 'home', ...this.edge(...toScreen(view, e.x, e.z), 11), 18);
+    // Su casa, el coche propio y el destino no se pierden: si caen fuera, se quedan en el borde.
+    for (const e of now.estate) {
+      const [x, y] = toScreen(view, e.x, e.z);
+      const [ex, ey] = this.edge(x, y, 11);
+      if (e.live || (ex === x && ey === y)) drawMark(ctx, e.kind, ex, ey, 18);
+    }
     for (const c of now.cars) if (Math.hypot(c.x - now.me.x, c.z - now.me.z) > 4) drawMark(ctx, 'car', ...this.edge(...toScreen(view, c.x, c.z), 11), 18);
     if (now.target) {
       const [x, y] = toScreen(view, now.target.x, now.target.z);

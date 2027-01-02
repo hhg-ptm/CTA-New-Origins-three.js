@@ -14,6 +14,7 @@ Corregido:
 - *prueba* y *jugando* Uno se duchaba y se bañaba vestido. Ahora se quita la ropa prenda a prenda y sale pixelado hasta que vuelve a estar vestido.
 - *prueba* y *jugando* En la piscina la ropa salía seca. Ahora se moja, gotea y se seca sola.
 - *prueba* y *jugando* Los negocios no salían en el mapa. Ahora salen, distintos los comprados y los que se venden.
+- *prueba* y *jugando* Las casas y los garajes comprados salían en amarillo y en azul, y los que se venden no salían. Ahora, en verde y en gris, como los negocios.
 - *prueba* y *jugando* Los empleados se asustaban del arma de su jefe. Ya no, y llevan ropa de trabajo.
 - *prueba* y *jugando* Los transportes no se veían en ningún sitio. Ahora salen en el mapa.
 

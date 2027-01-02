@@ -438,11 +438,13 @@ function drawBadge(ctx: Ctx, what: 'sale' | 'warn', x: number, y: number, size: 
   ctx.restore();
 }
 
-/** Un negocio: el suyo a todo color y el que se vende en gris, cada uno con lo que toque encima. */
-export function drawBusiness(ctx: Ctx, p: Pick<Place, 'kind' | 'warn'>, x: number, y: number, size: number, lit = false): void {
+const SOLD_HERE: ReadonlySet<MarkKind> = new Set(['forsale', 'homesale', 'flatsale', 'lockupsale']);
+
+/** Una propiedad o un negocio: lo suyo en verde y lo que se vende en gris, con su aviso o su euro encima. */
+export function drawProperty(ctx: Ctx, p: Pick<Place, 'kind' | 'warn'>, x: number, y: number, size: number, lit = false): void {
   drawMark(ctx, p.kind, x, y, size, lit);
   if (p.warn) drawBadge(ctx, 'warn', x, y, size);
-  else if (p.kind === 'forsale') drawBadge(ctx, 'sale', x, y, size);
+  else if (SOLD_HERE.has(p.kind)) drawBadge(ctx, 'sale', x, y, size);
 }
 
 /** Punta de flecha del jugador; `angle` 0 apunta hacia arriba. */

@@ -1109,7 +1109,8 @@ ortográfica) ya no existe.
   conduciendo y, parado, la tecla de bajar guarda el coche en una plaza. Del cajetín de las llaves, junto al portón, se saca a la puerta.
 - **Casas** (seis): dos estudios, dos bajos y dos casas de dos plantas, de 10.800 a 71.500 €. La primera que se compra es el domicilio; se cambia en la
   puerta de otra o desde el móvil.
-- **Móvil:** «Propiedades» reúne garajes, casas y negocios. **Mapa:** «Tus propiedades»; en el minimapa, solo el domicilio.
+- **Móvil:** «Propiedades» reúne garajes, casas y negocios. **Mapa:** lo propio sale en verde y lo que se vende, en gris con «€», cada cosa con su dibujo: casa, piso, garaje o negocio
+  (`src/street/saleMarks.ts`, `src/ui/mapInk.ts`). Lo que se vende, solo en el mapa grande y en la lista con su precio. En el minimapa, lo propio que quede cerca; el domicilio no se pierde.
 - Todo se une al juego en `src/street/keys.ts`. Capturas: `docs/evidence/propiedades/`.
 
 ### Casas de lujo

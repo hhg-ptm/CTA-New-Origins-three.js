@@ -33,7 +33,7 @@ import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
 import { trackBed } from './world/decks';
 import { Flats } from './flats/flats';
-import { listingOf } from './flats/listings';
+import { listingOf, LISTINGS } from './flats/listings';
 import { Domicile } from './estate/domicile';
 import { Decorating } from './street/decorating';
 import { ALOFT, HomeDesk, wakingIn } from './street/flat';
@@ -225,6 +225,7 @@ import { Crews } from './street/crews';
 import { Keys } from './street/keys';
 import { Haulage } from './street/haulage';
 import { PremisesMarks } from './street/premisesMarks';
+import { SaleMarks } from './street/saleMarks';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
 import { LUXURY_LIFTS, LUXURY_UPSTAIRS } from './world/zones/caceres-lujo';
@@ -3294,6 +3295,7 @@ const menu = new PauseMenu(bindings, {
   },
 });
 const shopMarks = new PremisesMarks({ get empire() { return premises.empire; }, door: (site) => premises.door(site) });
+const saleMarks = new SaleMarks({ get sites() { return keyring.estate.sites; }, get listings() { return world.zone.chart ? LISTINGS : []; }, owns: (id) => keyring.estate.owns(id), has: (id) => homes.flats.has(id), door: (id) => keyring.door(id) });
 /** El material se trae de fuera: sale de la parada que queda más o menos a esta distancia. */
 const DEPOT_M = 550;
 const haulage = new Haulage({
@@ -3310,7 +3312,7 @@ function mapNow(): MapNow {
     me: { x, z }, up: { x: up.x, z: up.z },
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
-    estate: keyring.marks(), homes: homes.marks, premises: shopMarks, hauls: haulage.marks,
+    estate: keyring.marks(), homes: homes.marks, premises: shopMarks, sale: saleMarks.sale, hauls: haulage.marks,
     cars: ownCars.filter(({ car, lockup }) => !lockup && !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
     jobs: story.spots,
     police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
@@ -7110,6 +7112,7 @@ function step(dt: number, now: number): void {
   world.updateGates(dt, { x: px, z: pz, floor: player.floor, car: vehicle.occupied }, crime.wantedLevel > 0 ? force.officers : NOBODY, (gate, open) => sound.play(open ? 'doorOpen' : 'doorShut', gate.def, { gain: gate.def.kind === 'car' ? 0.6 : 0.4 }));
   premises.update(dt);
   shopMarks.update(dt);
+  saleMarks.update(dt);
   haulage.update(dt);
   keyring.update(dt);
   gunRack.update(px, pz);

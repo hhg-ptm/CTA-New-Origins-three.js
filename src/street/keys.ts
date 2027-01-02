@@ -1,5 +1,5 @@
 import type { Vec2 } from '../core/geom';
-import { priceOf, type EstateSite } from '../estate/catalog';
+import { priceOf, typeOf, type EstateSite } from '../estate/catalog';
 import { Estate } from '../estate/estate';
 import { freeBay, type Bay } from '../estate/stalls';
 import type { Wallet } from '../game/economy';
@@ -40,7 +40,7 @@ export interface KeysGame {
 }
 
 /** `live`: es donde vive. */
-export type EstateMark = Vec2 & { id: string; name: string; kind: 'home' | 'lockup'; live: boolean };
+export type EstateMark = Vec2 & { id: string; name: string; note: string; kind: 'home' | 'lockup'; live: boolean };
 
 const LOOK_S = 0.5;
 /** A cuánto de la puerta se lee el cartel, y a cuánto se llega al cajetín. */
@@ -84,7 +84,7 @@ export class Keys {
   private shown: EstateMark[] = [];
   private chart(): void {
     const { estate } = this;
-    this.shown = estate.deeds.map(({ site }) => ({ ...this.door(site.id)!, id: site.id, name: estate.domicile === site ? 'Tu casa' : site.name, kind: site.class, live: estate.domicile === site }));
+    this.shown = estate.deeds.map(({ site }) => ({ ...this.door(site.id)!, id: site.id, name: estate.domicile === site ? 'Tu casa' : site.name, note: estate.domicile === site ? site.name : typeOf(site).name, kind: site.class, live: estate.domicile === site }));
   }
 
   bays(lockup: string): Bay[] {

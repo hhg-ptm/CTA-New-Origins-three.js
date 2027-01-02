@@ -162,10 +162,10 @@ export class HomeDesk {
   }
 
   /** Viviendas propias, para el mapa. Se rehace solo cuando cambian. */
-  private marked: readonly (Vec2 & { name: string })[] = [];
-  get marks(): readonly (Vec2 & { name: string })[] {
+  private marked: readonly (Vec2 & { name: string; kind: 'flat'; note: string })[] = [];
+  get marks(): readonly (Vec2 & { name: string; kind: 'flat'; note: string })[] {
     const { owned } = this.flats;
-    if (owned.length !== this.marked.length || owned.some((l, i) => l.name !== this.marked[i]!.name)) this.marked = owned.map((l) => ({ x: l.door.x, z: l.door.z, name: l.name }));
+    if (owned.length !== this.marked.length || owned.some((l, i) => l.name !== this.marked[i]!.name)) this.marked = owned.map((l) => ({ x: l.door.x, z: l.door.z, name: l.name, kind: 'flat', note: 'Piso' }));
     return this.marked;
   }
 
