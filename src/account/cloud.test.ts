@@ -13,7 +13,7 @@ function sky() {
   const state = { game: null as (CloudSave & { session: string }) | null, spares: {} as Partial<Record<Spare, string>>, writes: 0, down: '' };
   const up = (): void => { if (state.down) throw fail(state.down); };
   const shelves: Shelves = {
-    read: async () => { up(); return state.game && { text: state.game.text, rev: state.game.rev }; },
+    read: async () => { up(); return state.game && { ...state.game }; },
     peek: async () => { up(); return state.game && { rev: state.game.rev, session: state.game.session }; },
     write: async (text, rev, session) => {
       up();
@@ -143,6 +143,22 @@ describe('juntar la nube con este navegador', () => {
     const { vault } = await flow(disk(), shelves);
     expect(euros(vault.read())).toBe(7);
     expect(vault.clash()).toBeNull();
+  });
+
+  it('si subió al cerrarse y no llegó a saberlo, no pregunta entre dos partidas', async () => {
+    const { state, shelves } = sky();
+    const store = disk();
+    const { slot, vault } = await flow(store, shelves, 'mia');
+    vault.play(null);
+    slot.put(money(50));
+    // Llega a la nube con la página ya cerrada: nadie apunta aquí que está arriba.
+    await shelves.write(money(50), 1, 'mia');
+    const again = await flow(store, shelves, 'otra');
+    expect(again.vault.clash()).toBeNull();
+    expect(euros(again.vault.read())).toBe(50);
+    // Pero si lo último es de otro ordenador, sí.
+    state.game = { text: money(9), rev: 2, session: 'ajena' };
+    expect((await flow(store, shelves, 'otra')).vault.clash()).not.toBeNull();
   });
 
   it('lo que no llegó a subir sigue aquí, y se sube', async () => {

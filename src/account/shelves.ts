@@ -2,7 +2,10 @@ import { connectFirestoreEmulator, deleteDoc, doc, getDoc, getFirestore, serverT
 import { VERSION } from '../save/format';
 import { app } from './google';
 import { EMULATED } from './project';
+import { closing, partingFetch } from './parting';
 import type { Shelves } from './vault';
+
+globalThis.fetch = partingFetch(globalThis.fetch.bind(globalThis), closing(), EMULATED ? /^http:\/\/127\.0\.0\.1:8080\// : /^https:\/\/firestore\.googleapis\.com\//);
 
 // La versión ligera de Firestore: habla con la nube y nada más, que es lo que hace falta, y pesa la cuarta parte.
 const db = getFirestore(app);
@@ -33,7 +36,7 @@ export function shelvesOf(id: string): Shelves {
   return {
     async read() {
       const found = (await soon(getDoc(at('partidas')))).data();
-      return found ? { text: String(found.data), rev: Number(found.rev) } : null;
+      return found ? { text: String(found.data), rev: Number(found.rev), session: String(found.session) } : null;
     },
     async peek() {
       const found = (await soon(getDoc(at('partidas')))).data();

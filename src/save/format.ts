@@ -170,7 +170,7 @@ const tradeOf = (t: SaveGame['empire']['trade']): unknown => t && [
 
 /** ¿Ha cambiado algo que merezca guardarse? El reloj, el tiempo que hace y los segundos de cada lote no cuentan: corren solos. */
 export function sameGame(a: SaveGame, b: SaveGame): boolean {
-  const bare = ({ at: _at, hour: _hour, weather: _weather, people: { known }, searched, police, empire, ...rest }: SaveGame): string =>
-    JSON.stringify([rest, empire.businesses.map(({ due: _due, batch: _batch, shift: _shift, suspicion: _suspicion, sealed, broken, ...b }) => [b, (sealed ?? 0) > 0, (broken ?? 0) > 0]), tradeOf(empire.trade), empire.law?.raid?.stage, empire.missions?.active.map(({ left: _left, ...m }) => m), empire.missions?.done, empire.war?.attack?.stage, empire.war?.threat?.gang, known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
+  const bare = ({ at: _at, hour: _hour, weather: _weather, people: { known }, searched, police, empire, flats: homes, ...rest }: SaveGame): string =>
+    JSON.stringify([rest, homes && { ...homes, lull: 0 }, empire.businesses.map(({ due: _due, batch: _batch, shift: _shift, suspicion: _suspicion, sealed, broken, ...b }) => [b, (sealed ?? 0) > 0, (broken ?? 0) > 0]), tradeOf(empire.trade), empire.law?.raid?.stage, empire.missions?.active.map(({ left: _left, ...m }) => m), empire.missions?.done, empire.war?.attack?.stage, empire.war?.threat?.gang, known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
   return bare(a) === bare(b);
 }

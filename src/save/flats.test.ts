@@ -27,6 +27,15 @@ const all = (): Flats => {
 };
 
 describe('pisos en la partida', () => {
+  it('que pase el rato hasta la próxima visita no es motivo para guardar', () => {
+    const flats = all();
+    const at = (lull: number): SaveGame => withHomes(Object.assign(flats, { lull }));
+    expect(sameGame(at(900), at(840))).toBe(true);
+    const before = at(900);
+    flats.receive('ficus', 0);
+    expect(sameGame(before, at(900))).toBe(false);
+  });
+
   it('una partida de la rama de los negocios, con los pisos guardados como `estate`, también se abre', () => {
     const flats = all();
     const save = opened({ ...FIFTH, version: 6, estate: { ...flats.save(), wake: true } });
