@@ -3224,6 +3224,7 @@ function mapNow(): MapNow {
     me: { x, z }, up: { x: up.x, z: up.z },
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
+    estate: keyring.marks(),
     cars: ownCars.filter(({ car, lockup }) => !lockup && !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
     jobs: story.spots,
     police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
@@ -5751,6 +5752,10 @@ const apps = new PhoneApps({
   licences: () => registry.list().map((r) => ({ name: WEAPON_CATALOG.find((w) => w.id === r.weaponId)?.name ?? r.weaponId, serial: r.serial })),
   posts: gossip,
   premises: { empire: premises.empire, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
+  estate: {
+    estate: keyring.estate, empire: premises.empire, door: (id) => keyring.door(id) ?? premises.door(id), settle: (id) => keyring.settle(id), street: streetOf, me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name),
+    stored: (id) => keyring.stored(id).map((own) => ({ name: own.name, image: carPicture(own), health: own.car.health })),
+  },
   deals: { empire: premises.empire, where: (order) => meetings.where(order), beat: (e) => meetings.beat(e), carried: (good) => inventory.count(good), me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name) },
   pose: (use) => { phonePose = use; },
   sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),

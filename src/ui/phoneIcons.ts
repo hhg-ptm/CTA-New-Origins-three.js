@@ -11,6 +11,7 @@ const DRAW = {
   social: '<circle cx="8" cy="8.5" r="3.5" fill="#fff"/><circle cx="16.5" cy="9.5" r="2.8" fill="#fff" fill-opacity=".75"/><path d="M1.5 19c0-4 3-6 6.5-6s6.5 2 6.5 6z" fill="#fff"/><path d="M16 19c0-2.2-.7-4-1.8-5.2 4.3-1 8.3.7 8.3 5.2z" fill="#fff" fill-opacity=".75"/>',
   gallery: '<rect x="3" y="4.5" width="18" height="15" rx="2" fill="#fff"/><path d="m5 17 4.5-6 3.5 4 2.5-2.5L19 17z" fill="var(--c)"/><circle cx="15.5" cy="8.8" r="1.6" fill="var(--c)"/>',
   deal: '<path d="M4 9h11l-3.2-3.2 1.7-1.7L19.4 10 18 11.4H4zM20 15H9l3.2 3.2-1.7 1.7L4.6 14 6 12.6h14z" fill="#fff"/>',
+  key: '<circle cx="8" cy="8" r="5" fill="#fff"/><circle cx="7" cy="7" r="1.7" fill="var(--c)"/><path d="m11 9.500 9.500 9.500v2.500h-3.500v-2.300h-2.300v-2.300h-2.300L9 13.500z" fill="#fff"/>',
   shed: '<path d="M12 3 2.5 8.5V21h19V8.5z" fill="#fff"/><path d="M6.5 11.5h11V21h-11z" fill="var(--c)"/><path d="M6.5 14h11M6.5 17h11" stroke="#fff" stroke-width="1.3"/>',
   settings: '<path d="M4 7h16M4 12h16M4 17h16" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/><circle cx="9" cy="7" r="2.6" fill="#fff"/><circle cx="15.5" cy="12" r="2.6" fill="#fff"/><circle cx="7.5" cy="17" r="2.6" fill="#fff"/>',
 } as const;

@@ -13,6 +13,8 @@ export interface MapNow {
   /** En m/s: en marcha se ve más lejos. */
   speed: number;
   cars: readonly Vec2[];
+  /** Casa y garajes del jugador. */
+  estate: readonly (Vec2 & { name: string; kind: 'home' | 'lockup'; live: boolean })[];
   /** Lo que marca el encargo en marcha. */
   jobs: readonly (Vec2 & { name: string })[];
   /** Agentes y coches patrulla; con rumbo, se ve hacia dónde miran. */
@@ -90,6 +92,7 @@ export class Minimap {
       ctx.stroke();
     }
     // El coche propio y el destino no se pierden: si caen fuera, se quedan en el borde.
+    for (const e of now.estate) if (e.live) drawMark(ctx, 'home', ...this.edge(...toScreen(view, e.x, e.z), 11), 18);
     for (const c of now.cars) if (Math.hypot(c.x - now.me.x, c.z - now.me.z) > 4) drawMark(ctx, 'car', ...this.edge(...toScreen(view, c.x, c.z), 11), 18);
     if (now.target) {
       const [x, y] = toScreen(view, now.target.x, now.target.z);
