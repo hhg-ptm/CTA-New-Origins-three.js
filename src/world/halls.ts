@@ -6,7 +6,7 @@ import { mergeStatic } from '../render/merge';
 import { furnishRoom, roomBlockers } from './hallRooms';
 import { Fittings, type PremisesLook } from './premises/fittings';
 import { blockersOf } from './premises/layout';
-import { furnishLockup, lockupBlockers } from './lockups';
+import { furnishLockup, lockupBlockers, stallsIn } from './lockups';
 import { buildPlant } from './kit';
 import type { Solid } from './structures';
 import type { Plot } from './terrain';
@@ -53,6 +53,9 @@ export const inHall = (def: HallDef, x: number, z: number): boolean => {
 
 /** Con portón de lamas y cubierta de nave, en vez de escaparate. */
 const gated = ({ kind }: Pick<HallDef, 'kind'>): boolean => kind === 'garage' || kind === 'premises' || kind === 'lockup';
+
+/** El garaje de una casa: cubierta plana y sin rótulo. */
+const annex = (def: Pick<HallDef, 'annex'>): boolean => def.annex !== undefined;
 
 /** Hueco de la puerta: centro y medio ancho. */
 const doorway = ({ kind, door, gate }: HallDef): { u: number; half: number } => ({ u: door ?? 0, half: gated({ kind }) ? (gate ?? 4.6) / 2 : LEAF.w });
@@ -104,7 +107,7 @@ export class Hall {
     if (def.kind === 'garage') this.workshop(inside);
     else if (def.kind === 'showroom') this.lounge(inside);
     else if (def.site) this.root.add((this.fittings = new Fittings(mats, def.site.kind, def)).root);
-    else (def.lockup ? furnishLockup : furnishRoom)(inside, mats, def, (mat, ...size) => { this.box(inside, mat, ...size); });
+    else (stallsIn(def) ? furnishLockup : furnishRoom)(inside, mats, def, (mat, ...size) => { this.box(inside, mat, ...size); });
     this.front();
     this.wall({ x: 0, z: -1 }, w, 0, -d + THICK / 2, 0);
     this.wall({ x: -1, z: 0 }, d, -w / 2 + THICK / 2, -d / 2, Math.PI / 2);
@@ -209,7 +212,7 @@ export class Hall {
       for (const s of [-1, 1]) {
         this.box(full, frame, 0.16, GATE_TOP + 0.1, THICK + 0.1, u + s * (half + 0.06), GATE_TOP / 2, 0);
         // Bolardos amarillos a los lados del vado.
-        for (const g of [full, stub]) this.box(g, mats.solid(0xe0ae24, 0.6), 0.14, 0.85, 0.14, u + s * (half + 0.3), 0.42, 0.32);
+        if (!annex(def)) for (const g of [full, stub]) this.box(g, mats.solid(0xe0ae24, 0.6), 0.14, 0.85, 0.14, u + s * (half + 0.3), 0.42, 0.32);
       }
       this.box(full, frame, half * 2 + 0.28, 0.2, THICK + 0.1, u, GATE_TOP + 0.1, 0);
       // Ventanales altos de nave, si cabe alguno.
@@ -240,6 +243,7 @@ export class Hall {
       for (let x = -w / 2 + 1.4; x < w / 2; x += 2.8) this.box(full, TUBE, 0.9, 0.03, 0.12, x, LINTEL + 0.1, 0.7);
       this.slide(u);
     }
+    if (annex(def)) return;
     // Rótulo, centrado en lo que queda sobre los huecos.
     const base = head + (gated(def) ? 0.25 : 0.3);
     const tall = Math.min(1.05, h - base - 0.15);
@@ -304,7 +308,7 @@ export class Hall {
     const { def, mats, roof } = this;
     const { w, d, h, look } = def;
     const metal = mats.solid(look.roof, 0.55, 0.25);
-    if (gated(def)) {
+    if (gated(def) && !annex(def)) {
       const rise = Math.min(1.9, w * 0.14);
       const slope = Math.hypot(w / 2, rise);
       const tilt = Math.atan2(rise, w / 2);
@@ -333,11 +337,11 @@ export class Hall {
       const edge = mats.solid(look.trim, 0.4);
       for (const z of [-0.12, -d + 0.12]) this.box(roof, edge, w + 0.1, 0.45, 0.3, 0, h + 0.1, z);
       for (const s of [-1, 1]) this.box(roof, edge, 0.3, 0.45, d, s * (w / 2 - 0.1), h + 0.1, -d / 2);
-      for (let x = -w / 2 + 3.4; x < w / 2 - 2; x += 4.6) {
+      for (let x = -w / 2 + 3.4; !annex(def) && x < w / 2 - 2; x += 4.6) {
         this.box(roof, metal, 2.2, 0.3, 1.5, x, h + 0.1, -d * 0.42);
         this.box(roof, mats.solid(0x9fb8c0, 0.1, 0.2), 2, 0.05, 1.3, x, h + 0.27, -d * 0.42);
       }
-      this.box(roof, mats.surface('metal'), 1.5, 0.9, 1.1, w * 0.3, h + 0.4, -d * 0.78);
+      if (!annex(def)) this.box(roof, mats.surface('metal'), 1.5, 0.9, 1.1, w * 0.3, h + 0.4, -d * 0.78);
     }
     // Luminarias colgadas del techo.
     const rows = d > 12 ? [-d * 0.28, -d * 0.7] : [-d * 0.45];
@@ -424,8 +428,8 @@ export class Hall {
         ? [put(-w / 2 + THICK + 0.3 + bench / 2, back + 0.36, bench, 0.7, 1), put(w / 2 - THICK - 1.5, back + 0.3, 2.3, 0.55, 2.3), put(w / 2 - THICK - 3.5, back + 0.4, 1.1, 0.55, 1)]
         : kind === 'premises'
           ? blockersOf(def.site!.kind, def).map((b) => ({ ...put(...b), of: gearId(def) }))
-        : def.lockup
-          ? lockupBlockers(def.lockup.kind, def).map((b) => put(...b))
+        : stallsIn(def)
+          ? lockupBlockers(stallsIn(def)!.kind, def).map((b) => put(...b))
         : kind !== 'showroom'
           ? roomBlockers(def).map((b) => put(...b))
           : [put(s * (w / 2 - 2), -d + 0.9, 2.3, 1, 0.9), put(s * (w / 2 - 2), -d + 2.05, 0.9, 0.5, 0.45), put(s * (w / 2 - 0.7), -1, 0.5, 0.5, 1.2), put(-s * (w / 2 - 0.7), -d + 0.8, 0.5, 0.5, 1.2)]),

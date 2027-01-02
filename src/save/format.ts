@@ -4,7 +4,7 @@ import { bool, list, maybe, Misshapen, num, object, one, plain, record, spare, s
  * Cómo se escribe una partida. Al cambiar algo de aquí hay que subir `VERSION` y añadir en `UPGRADES` el paso desde la
  * anterior: una partida guardada hace meses tiene que seguir abriéndose.
  */
-export const VERSION = 4;
+export const VERSION = 5;
 
 const spot = { x: num, z: num };
 const slot = object({ id: str, qty: within(1, 1e6), meta: maybe(record(plain)) });
@@ -89,6 +89,8 @@ const save = object({
   empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade) }),
   /** Garajes y casas del jugador. De cada casa, cómo está puesta. */
   estate: object({ domicile: maybe(str), owned: list(object({ site: str, paid: within(0, 1e12), decor: maybe(object({ version: num, pieces: list(record(plain)) })) })) }),
+  /** Lo que hay en el armero de cada casa. */
+  armoury: list(object({ site: str, slots: list(slot) })),
 });
 
 export type SaveGame = Shape<typeof save>;
@@ -104,6 +106,8 @@ const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record
   2: (old) => old,
   // La 4 trae garajes y casas: quien venía de antes no tiene ninguna propiedad ni coches guardados.
   3: (old) => ({ ...old, estate: { domicile: null, owned: [] } }),
+  // La 5 trae el armero de las casas: nadie tenía uno.
+  4: (old) => ({ ...old, armoury: [] }),
 };
 
 export type Reading = { ok: true; save: SaveGame } | { ok: false; why: 'broken' | 'newer'; detail: string };

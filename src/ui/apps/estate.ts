@@ -1,6 +1,6 @@
 import type { Vec2 } from '../../core/geom';
 import type { Empire } from '../../empire/empire';
-import { LOCKUPS, typeOf, type EstateSite } from '../../estate/catalog';
+import { baysIn, typeOf, type EstateSite } from '../../estate/catalog';
 import type { Estate } from '../../estate/estate';
 import { holdings, type Holding } from '../../estate/registry';
 import { h } from '../dom';
@@ -33,7 +33,7 @@ export function estatePage(phone: Phone, host: EstateHost): Page {
   const siteOf = (id: string): EstateSite => estate.sites.find((s) => s.id === id)!;
   const thumb = (o: Holding): HTMLElement => h('img.ph-thumb', { src: image(o), alt: '' });
   const live = (o: Holding): boolean => estate.domicile?.id === o.id;
-  const sub = (o: Holding): string => `${o.type} · ${live(o) ? 'tu domicilio' : o.class === 'lockup' && o.owner ? `${host.stored(o.id).length} de ${LOCKUPS[o.kind as keyof typeof LOCKUPS].bays} plazas` : metres(away(o))}`;
+  const sub = (o: Holding): string => `${o.type} · ${live(o) ? 'tu domicilio' : o.class === 'lockup' && o.owner ? `${host.stored(o.id).length} de ${baysIn(siteOf(o.id))} plazas` : metres(away(o))}`;
 
   const sheet = (id: string): Page => {
     const now = (): Holding => holdings(estate, empire).find((o) => o.id === id)!;
@@ -41,11 +41,12 @@ export function estatePage(phone: Phone, host: EstateHost): Page {
       title: now().name, tone: TONE, live: 1,
       body: () => {
         const o = now();
-        const cars = o.class === 'lockup' && o.owner ? host.stored(id) : [];
+        const garage = o.class !== 'premises' && baysIn(siteOf(id)) > 0 && o.owner;
+        const cars = garage ? host.stored(id) : [];
         return [
           h('img.ph-shot', { src: image(o), alt: '' }), h('div.ph-name', {}, h('b', {}, o.type), h('em', {}, o.owner ? 'Tuyo' : euros(o.price))),
           para(`${host.street(host.door(id)!)}, a ${metres(away(o))}.`), ...(o.class === 'premises' ? [] : [para(typeOf(siteOf(id)).text)]),
-          ...(o.class === 'lockup' && o.owner ? [label('Guardados'), ...(cars.length > 0 ? cars.map((c) => h('div.ph-line', {}, h('span', {}, h('b', {}, c.name)), h('em', {}, `${Math.round(c.health)} %`))) : [para('Ninguno todavía.')])] : []),
+          ...(garage ? [label('Guardados'), ...(cars.length > 0 ? cars.map((c) => h('div.ph-line', {}, h('span', {}, h('b', {}, c.name)), h('em', {}, `${Math.round(c.health)} %`))) : [para('Ninguno todavía.')])] : []),
           ...(o.class === 'premises' && o.owner ? [para('Lo que pasa dentro se ve en la aplicación Negocios.')] : []),
           ...(live(o) ? [para('Aquí vives.')] : []), ...(o.owner ? [] : [para('Se compra allí mismo, en la puerta.')]),
         ];

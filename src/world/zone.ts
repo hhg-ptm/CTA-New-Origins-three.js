@@ -11,6 +11,8 @@ import type { Vec2 } from '../core/geom';
 import type { RoadNet } from '../core/roads';
 import type { BuildingDef } from './building';
 import type { MallDef } from './mallPlan';
+import type { GateDef } from './gates';
+import type { YardDef } from './estates/yard';
 import type { Plot, StepsDef, TerrainGrid } from './terrain';
 
 /**
@@ -41,6 +43,8 @@ export interface ZoneDef {
   /** Pavimentos: gana el último que contenga el punto. */
   surfaces: readonly SurfaceDef[];
   buildings: readonly BuildingDef[];
+  /** Casas de lujo, cada una en su finca. */
+  villas?: readonly BuildingDef[];
   blocks: readonly BlockDef[];
   arcades: readonly ArcadeDef[];
   walls: readonly WallDef[];
@@ -48,6 +52,11 @@ export interface ZoneDef {
   fixtures?: readonly FixtureDef[];
   /** Tapias, verjas y cancelas de los patios. */
   fences?: readonly FenceDef[];
+  /** Cancelas y muebles de jardín de las casas de lujo. */
+  gates?: readonly GateDef[];
+  /** Fincas cerradas, con el punto de la acera por el que se llega: dentro no pasea ni se para nadie. */
+  estates?: readonly { poly: readonly Vec2[]; door: Vec2 }[];
+  yards?: readonly YardDef[];
   lamps: readonly LampDef[];
   /** `iron`: banco de fundición oscura, como los del paseo de Cánovas. */
   benches: readonly (Vec2 & { angle: number; iron?: boolean })[];
@@ -147,6 +156,8 @@ export interface HallDef extends Vec2 {
   site?: { id: string; kind: PremisesKind };
   /** Garaje que se puede comprar. */
   lockup?: { id: string; kind: LockupKind };
+  /** El garaje de una casa de lujo: va con ella. */
+  annex?: { id: string; kind: 'anejo' };
   name: string;
   angle: number;
   y: number;

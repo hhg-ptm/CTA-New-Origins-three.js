@@ -1,5 +1,5 @@
 import type { Vec2 } from '../core/geom';
-import { priceOf, type EstateSite, type LockupSite } from '../estate/catalog';
+import { priceOf, type EstateSite } from '../estate/catalog';
 import { Estate } from '../estate/estate';
 import { freeBay, type Bay } from '../estate/stalls';
 import type { Wallet } from '../game/economy';
@@ -7,16 +7,18 @@ import type { Vehicle } from '../game/vehicle';
 import type { OwnCar } from '../ui/counters';
 import { estateSale, keyScreen } from '../ui/estateScreen';
 import type { ShopSign, ShopSpec } from '../ui/shop';
-import { localToWorld } from '../world/building';
+import { localToWorld, type BuildingDef } from '../world/building';
+import { toGate } from '../world/gates';
 import { inHall, toHall } from '../world/halls';
-import { aisleOf, baysOf, cabinetAt, vadoOf } from '../world/lockups';
+import { aisleOf, baysOf, cabinetAt, stallsIn, vadoOf } from '../world/lockups';
 import { DOOR_WIDTH, doorOf } from '../world/shops';
 import type { World } from '../world/world';
+import type { GateDef } from '../world/gates';
 import type { HallDef, ZoneDef } from '../world/zone';
 
 /** Lo que el llavero pide al juego. */
 export interface KeysGame {
-  world: Pick<World, 'unlock'> & { zone: Pick<ZoneDef, 'halls' | 'buildings'> };
+  world: Pick<World, 'unlock'> & { zone: Pick<ZoneDef, 'halls' | 'buildings' | 'villas' | 'gates'> };
   wallet: Wallet;
   cars(): readonly OwnCar[];
   /** Por qué no se puede guardar ese coche ahora mismo, o nada. */
@@ -55,18 +57,19 @@ const signOf = ({ look }: HallDef): ShopSign => ({ board: look.board, trim: look
  */
 export class Keys {
   readonly estate: Estate;
+  /** Garajes: los sueltos y los que van con una casa, que se llaman como ella. */
   private readonly halls = new Map<string, HallDef>();
   private lookIn = 0;
 
   constructor(sites: readonly EstateSite[], private readonly houses: ReadonlyMap<string, number>, private readonly game: KeysGame) {
     const { zone } = game.world;
-    for (const hall of zone.halls ?? []) if (hall.lockup) this.halls.set(hall.lockup.id, hall);
-    this.estate = new Estate(sites.filter((s) => (s.class === 'lockup' ? this.halls.has(s.id) : zone.buildings.some((b) => b.id === houses.get(s.id)))));
+    for (const hall of zone.halls ?? []) if (stallsIn(hall)) this.halls.set(stallsIn(hall)!.id, hall);
+    this.estate = new Estate(sites.filter((s) => (s.class === 'lockup' ? this.halls.has(s.id) : this.house(s.id) !== undefined)));
   }
 
   /** Abre al jugador lo que es suyo. Al comprar y al cargar una partida. */
   dress(): void {
-    this.game.world.unlock(new Set(this.estate.deeds.map(({ site }) => (site.class === 'lockup' ? site.id : this.houses.get(site.id)!))));
+    this.game.world.unlock(new Set(this.estate.deeds.map(({ site }) => (site.class === 'lockup' ? [site.id] : [site.id, this.houses.get(site.id)!])).flat()));
     this.game.changed();
     this.chart();
   }
@@ -85,12 +88,37 @@ export class Keys {
 
   /** Punto de la acera ante la puerta. */
   door(id: string): Vec2 | null {
+    // En una finca se llama a la cancela: la puerta de la casa queda dentro.
+    const gate = this.gates(id).find((g) => g.kind === 'foot');
+    if (gate) return { x: gate.x + Math.sin(gate.angle) * 1.2, z: gate.z + Math.cos(gate.angle) * 1.2 };
     const hall = this.halls.get(id);
     if (hall) return { x: hall.x + Math.sin(hall.angle) * 1.5, z: hall.z + Math.cos(hall.angle) * 1.5 };
-    const def = this.game.world.zone.buildings.find((b) => b.id === this.houses.get(id));
+    const def = this.house(id);
     if (!def) return null;
     const out = def.doorSide === 'zmax' ? 1 : -1;
     return localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, (out > 0 ? def.z0 + def.d : def.z0) + out * 0.9);
+  }
+
+  private house(id: string): BuildingDef | undefined {
+    const { buildings, villas = [] } = this.game.world.zone;
+    return [...buildings, ...villas].find((b) => b.id === this.houses.get(id));
+  }
+
+  private gates(id: string): readonly GateDef[] {
+    return (this.game.world.zone.gates ?? []).filter((g) => g.site === id);
+  }
+
+  /** Donde se aparece en una casa suya: nada más entrar, o ante la puerta. */
+  hall(id: string): Vec2 | null {
+    const def = this.house(id);
+    if (!def || !this.estate.owns(id)) return null;
+    const out = def.doorSide === 'zmax' ? 1 : -1;
+    return localToWorld(def, def.x0 + doorOf(def) + DOOR_WIDTH / 2, (out > 0 ? def.z0 + def.d : def.z0) - out * 1.6);
+  }
+
+  /** Propiedad que es esa casa. */
+  siteOf(house: number): string | undefined {
+    return this.estate.sites.find((s) => this.houses.get(s.id) === house)?.id;
   }
 
   /** Lo que sale en los mapas: su domicilio y sus garajes. */
@@ -116,16 +144,16 @@ export class Keys {
 
   // ------------------------------------------------------------------ coches
 
-  private lockupAt({ x, z }: Vec2): { site: LockupSite; hall: HallDef } | null {
+  private lockupAt({ x, z }: Vec2): { site: EstateSite; hall: HallDef } | null {
     for (const { site } of this.estate.deeds) {
-      const hall = site.class === 'lockup' ? this.halls.get(site.id) : undefined;
-      if (hall && inHall(hall, x, z)) return { site: site as LockupSite, hall };
+      const hall = this.halls.get(site.id);
+      if (hall && inHall(hall, x, z)) return { site, hall };
     }
     return null;
   }
 
   /** Por qué no se guarda, o la plaza que le toca. */
-  private bayFor(car: Vehicle, { site, hall }: { site: LockupSite; hall: HallDef }): Bay | string {
+  private bayFor(car: Vehicle, { site, hall }: { site: EstateSite; hall: HallDef }): Bay | string {
     if (!this.game.cars().some((o) => o.car === car)) return 'No está a tu nombre: aquí no se queda.';
     const why = this.game.barred(car);
     if (why) return why;
@@ -155,7 +183,7 @@ export class Keys {
     return true;
   }
 
-  private cabinet({ site, hall }: { site: LockupSite; hall: HallDef }): void {
+  private cabinet({ site, hall }: { site: EstateSite; hall: HallDef }): void {
     const { game } = this;
     const vado = vadoOf(hall);
     game.show(keyScreen(site, {
@@ -178,15 +206,20 @@ export class Keys {
     return house === undefined ? null : this.estate.sites.find((s) => this.houses.get(s.id) === house && !this.estate.owns(s.id)) ?? null;
   }
 
-  private here(at: Vec2): { what: 'sale'; site: EstateSite; hall: HallDef } | { what: 'keys'; site: LockupSite; hall: HallDef } | { what: 'move'; site: EstateSite } | null {
+  private here(at: Vec2): { what: 'sale'; site: EstateSite; hall?: HallDef } | { what: 'keys'; site: EstateSite; hall: HallDef } | { what: 'move'; site: EstateSite } | null {
+    for (const gate of this.game.world.zone.gates ?? []) {
+      if (Math.abs(gate.x - at.x) > 9 || Math.abs(gate.z - at.z) > 9 || this.estate.owns(gate.site)) continue;
+      const p = toGate(gate, at);
+      if (p.z > 0 && p.z < SIGN_M && Math.abs(p.x) < gate.w / 2 + 0.8) return { what: 'sale', site: this.estate.sites.find((s) => s.id === gate.site)! };
+    }
     for (const [id, hall] of this.halls) {
       if (Math.abs(hall.x - at.x) > 24 || Math.abs(hall.z - at.z) > 24) continue;
-      const site = this.estate.sites.find((s) => s.id === id) as LockupSite;
+      const site = this.estate.sites.find((s) => s.id === id)!;
       const p = toHall(hall, at.x, at.z);
       if (this.estate.owns(id)) {
         const box = cabinetAt(hall);
         if (inHall(hall, at.x, at.z) && Math.hypot(box.x - p.x, box.z - p.z) < REACH_M) return { what: 'keys', site, hall };
-      } else if (p.z > 0 && p.z < SIGN_M && Math.abs(p.x - (hall.door ?? 0)) < (hall.gate ?? 4) / 2 + 0.6) return { what: 'sale', site, hall };
+      } else if (site.class === 'lockup' && p.z > 0 && p.z < SIGN_M && Math.abs(p.x - (hall.door ?? 0)) < (hall.gate ?? 4) / 2 + 0.6) return { what: 'sale', site, hall };
     }
     // En la puerta de una casa suya que no es en la que vive.
     for (const door of this.shown) {
@@ -201,7 +234,7 @@ export class Keys {
     if (home) return `${home.name} · se vende por ${priceOf(home).toLocaleString('es-ES')} €`;
     const here = this.here(at);
     if (!here) return null;
-    return here.what === 'sale' ? `Garaje en venta · ${priceOf(here.site).toLocaleString('es-ES')} €` : here.what === 'move' ? 'Mudarte a esta casa' : 'Ver las llaves de los coches';
+    return here.what === 'sale' ? `${here.site.class === 'lockup' ? 'Garaje' : here.site.name} en venta · ${priceOf(here.site).toLocaleString('es-ES')} €` : here.what === 'move' ? 'Mudarte a esta casa' : 'Ver las llaves de los coches';
   }
 
   /** Atiende la tecla de usar; devuelve si aquí había algo que hacer. `force` fuerza la cerradura que tiene delante. */

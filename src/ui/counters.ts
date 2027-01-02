@@ -49,6 +49,11 @@ export function clothesTabs(closet: Closet, wallet: Wallet): ShopTab[] {
   return [tab('Arriba', ['top']), tab('Abajo', ['bottom']), tab('Calzado', ['shoes']), tab('Complementos', OPTIONAL_SLOTS)];
 }
 
+/** El armario de casa: lo que ya es suyo, sin nada en venta. */
+export function wardrobeTabs(closet: Closet, wallet: Wallet): ShopTab[] {
+  return clothesTabs(closet, wallet).map((tab) => ({ ...tab, empty: 'No tienes nada de esto todavía.', offers: () => tab.offers().filter((o) => closet.owned.has(o.id)) }));
+}
+
 // -------------------------------------------------------------- peluquería
 
 function cutOffer(cut: HairCut, closet: Closet, wallet: Wallet): Offer {

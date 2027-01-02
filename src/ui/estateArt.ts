@@ -14,8 +14,11 @@ const DRAWN: Readonly<Record<EstateSite['kind'], string>> = {
   cochera: svg(shed(60, '#e6dcc8', '#4a6a4e')),
   garaje: svg(shed(94, '#cfd2cd', '#2c4f74')),
   nave: svg(shed(132, '#b4babb', '#8a2f2a')),
+  anejo: svg(shed(80, '#f0ede6', '#3a4044')),
+  villa: '',
   estudio: svg(`<path d="M48 14h64v90h-64z" fill="#d8b48c"/><path d="M48 14h64v4h-64z" fill="#8a6a4a"/><path d="M52 46h56v26h-56z" fill="#f6d98a" opacity=".55"/>${sash(57, 24)}${sash(89, 24)}${sash(57, 50)}${sash(89, 50)}${door(73, '#6e4b30')}`),
   piso: svg(`<path d="M30 22h100v82h-100z" fill="#e2cfae"/><path d="M30 22h100v4h-100z" fill="#8a6a4a"/><path d="M34 70h92v34h-92z" fill="#f6d98a" opacity=".55"/>${sash(44, 34)}${sash(73, 34)}${sash(102, 34)}${sash(44, 78)}${sash(102, 78)}${door(73, '#3f6b4e')}`),
   casa: svg(`<path d="M30 44L80 14l50 30z" fill="#a8482f"/><path d="M36 42h88v62h-88z" fill="#f3ead8"/>${sash(48, 50)}${sash(73, 50)}${sash(98, 50)}${sash(48, 80)}${sash(98, 80)}${door(73, '#2c4f74')}`),
 };
-export const estateImage = (site: Pick<EstateSite, 'kind'>): string => DRAWN[site.kind];
+const MODERN = `<path d="M44 30h96v36h-96z" fill="#f0ede6"/><path d="M44 30h96v3h-96z" fill="#24282b"/><path d="M34 66h106v38h-106z" fill="#e2ddd2"/><path d="M34 64h112v4h-112z" fill="#24282b"/>${[[52, 38, 34], [96, 38, 36], [42, 72, 30], [104, 72, 30]].map(([x, y, w]) => `<path d="M${x} ${y}h${w}v22h-${w}z" fill="#8fc1cf"/><path d="M${x! + w! / 2 - 0.8} ${y}h1.6v22h-1.6z" fill="#24282b"/>`).join('')}<path d="M80 72h14v32h-14z" fill="#7a5536"/><path d="M8 96h66l10 12h-84z" fill="#3fa4bd"/><path d="M12 99h50v1.5h-50zM6 103h60v1.5h-60z" fill="#fff" opacity=".5"/><path d="M18 62q-10-14 0-26q10 12 0 26zM17 60h2v34h-2z" fill="#5f8a4a"/>`;
+export const estateImage = (site: Pick<EstateSite, 'kind'>): string => (site.kind === 'villa' ? svg(MODERN) : DRAWN[site.kind]);

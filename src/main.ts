@@ -15,6 +15,8 @@ import { store } from './core/storage';
 import { SteadyLoop } from './core/steadyLoop';
 import { FIRST_MONEY, FLOOR_M, PLAYER, START_MONEY } from './config';
 import { comeBack, entered, likelySpot } from './save/entry';
+import { Armoury } from './game/armoury';
+import { HomeLife } from './street/homeLife';
 import type { SavedCar, SaveGame } from './save/format';
 import type { Marks } from './save/moments';
 import { resume } from './save/resume';
@@ -179,7 +181,7 @@ import { gauge, gunGauge, Impound, inventoryText, TOW_S } from './game/trunk';
 import { storeOffers, takeOffers, trunkScreen, type TrunkDesk } from './ui/trunkScreen';
 import { claimFee, plateOf, refusal, registrable } from './game/papers';
 import { SirenWatch } from './game/sirenWatch';
-import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
+import { aislesOf, barberTabs, carOffers, claimTab, clothesTabs, wardrobeTabs, dealerTabs, garageTabs, type CarAngle, type Closet, type OwnCar } from './ui/counters';
 import type { Mood } from './core/expression';
 import { moodOfLine } from './game/moods';
 import { PLAYER_FACE, STARTING_GARMENTS, describeOutfit, outfitKey } from './game/style';
@@ -191,7 +193,7 @@ import { inHall, toHall } from './world/halls';
 import { Keys } from './street/keys';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
-import { ESTATE, HOUSES } from './world/zones/caceres-propiedades';
+import { ADDRESSES, PROPERTIES } from './world/zones/caceres-propiedades';
 import { goodPicture } from './ui/premisesScreen';
 import { Meetings } from './street/meetings';
 import { inMall } from './world/mall';
@@ -3287,7 +3289,7 @@ async function warmUp(): Promise<void> {
   const crown = mats.foliage('broad');
   crown.vertexColors = true;
   for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
-  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.roofTiles()));
+  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(mats.roofTiles()));
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
@@ -3585,7 +3587,7 @@ function clearYaw(at: THREE.Vector3, distance: number, pitch: number, yaw: numbe
   const free = (turn: number): number => {
     for (let r = skip; r < distance; r += 0.2) {
       const [x, z] = [at.x + Math.cos(turn) * flat * r, at.z + Math.sin(turn) * flat * r];
-      if (world.touches(x, z, 0.12, 0, at.y - 0.3 + rise * r)) return r;
+      if (world.touches(x, z, 0.12, player.floor, at.y - 0.3 + rise * r)) return r;
     }
     return distance;
   };
@@ -3610,7 +3612,7 @@ function unstage(): void {
 }
 
 /** Ropa y peluquería: el jugador se ve en grande mientras se prueba las cosas. */
-function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']): void {
+function openMirror(kind: 'clothes' | 'barber' | 'closet', { fit, name }: Pick<Building['def'], 'fit' | 'name'>): void {
   releaseInput();
   const barber = kind === 'barber';
   if (barber) {
@@ -3620,10 +3622,10 @@ function openMirror(kind: 'clothes' | 'barber', { fit, name }: Building['def']):
   }
   shopUi.show({
     sign: fit?.front.sign ?? { board: 0x5b4a6e, trim: 0xd8c8e8, ink: '#f7efff', font: 'narrow' },
-    name: fit ? name! : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
-    line: fit ? fit.greet : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
+    name: fit ? name! : kind === 'closet' ? 'Tu armario' : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
+    line: fit ? fit.greet : kind === 'closet' ? 'Lo que has ido comprando.' : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
     money: () => wallet.balance,
-    tabs: kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
+    tabs: kind === 'closet' ? wardrobeTabs(closet, wallet) : kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
     live: true, revert: () => closet.show(closet.outfit),
     onClose() {
       unstage();
@@ -3654,6 +3656,7 @@ function garageAt(px: number, pz: number): { clerk: NpcAgent | undefined; car: V
   return null;
 }
 
+const NOBODY: readonly NpcAgent[] = [];
 /** Visita al taller: el coche entra, baja el portón, se abre la lista y al acabar vuelve a subir. */
 const visit = { hall: null as ReturnType<World['hallAt']>, done: false, still: 0 };
 
@@ -4175,6 +4178,7 @@ function interact(): void {
     startSearch(stash);
     return;
   }
+  if (homeLife.interact(presence)) return;
   if (meetings.interact(presence)) return;
   if (premises.interact(px, pz)) return;
   const garage = garageAt(px, pz);
@@ -5597,7 +5601,7 @@ const premises = new PremisesDesk(SITES, {
 });
 
 /** Garajes y casas del jugador: aquí solo se enchufan. */
-const keyring = new Keys(ESTATE, HOUSES, {
+const keyring = new Keys(PROPERTIES, ADDRESSES, {
   world, wallet, cars: () => ownCars, image: carPicture,
   barred(car) {
     if (car.wrecked || car.fuse >= 0) return 'Así no se guarda nada.';
@@ -5631,6 +5635,23 @@ const keyring = new Keys(ESTATE, HOUSES, {
   sound: (what) => sound.play(what === 'keys' ? 'magIn' : 'ping', null, { gain: 0.35 }),
   // Los vecinos dejan de tener esa casa entre sus sitios.
   changed: () => { surveyed.x = Infinity; },
+});
+
+/** Lo que se hace dentro de casa: aquí solo se enchufa. */
+const armoury = new Armoury();
+const homeLife = new HomeLife({
+  world, inventory, arsenal, armoury, siteOf: (house) => keyring.siteOf(house), money: () => wallet.balance, image: (id) => thumbs.get(id),
+  show(spec) {
+    releaseInput();
+    shopUi.show(spec);
+  },
+  closed: () => refreshHudNow(),
+  rearmed() {
+    syncEquippedWeapon();
+    refreshHudNow();
+  },
+  wardrobe: () => openMirror('closet', {}),
+  sound: (what) => sound.play(what === 'rack' ? 'magIn' : 'doorOpen', null, { gain: what === 'rack' ? 0.4 : 0.25 }),
 });
 
 /** Clientes, mayorista y empleados: aquí solo se enchufan. */
@@ -6091,7 +6112,7 @@ const cameraTarget = new THREE.Vector3();
 // --------------------------------------------------------- partida guardada
 
 const { estate } = keyring;
-const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, estate };
+const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, estate, armoury };
 /** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
 const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
@@ -6116,7 +6137,7 @@ const saving = new Saving({
     return now && capture(parts, now, Date.now());
   },
   marks: (): Marks => ({
-    money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, estate: `${estate.deeds.length} ${estate.domicile?.id} ${ownCars.filter((o) => o.lockup).length}`, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
+    money: wallet.balance, guns: armsCarried(), cargo: cargo.turns + armoury.turns, cars: ownCars.length + onTheWay.length, estate: `${estate.deeds.length} ${estate.domicile?.id} ${ownCars.filter((o) => o.lockup).length}`, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
     corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null,
   }),
   tell: {
@@ -6139,7 +6160,7 @@ function rebuild(saved: SavedCar): Vehicle {
 const ABROAD_INDEX = -91_000;
 
 /** Sigue una partida guardada. El barrio ya tiene que estar montado. */
-function resumeGame(save: SaveGame): void {
+function resumeGame(save: SaveGame, wake?: string): void {
   const { own, others, driven } = resume(save, {
     parts, home: homeCar, make: rebuild, bays: (lockup) => keyring.bays(lockup), tagOf: (car, mine) => tagOf(car, mine),
     bayNear: (at) => world.zone.parking.map((bay) => ({ bay, far: Math.hypot(bay.x - at.x, bay.z - at.z) })).sort((a, b) => a.far - b.far).slice(0, 200)
@@ -6173,7 +6194,9 @@ function resumeGame(save: SaveGame): void {
   // Si iba en coche, a pie junto a él.
   const at = state === 'up' && driven ? { x: driven.x, z: driven.z } : save.place;
   player.position.set(at.x, 0, at.z);
-  if (!appear(at)) resetPlayer();
+  const indoors = wake === undefined ? null : keyring.hall(wake);
+  if (indoors) placePlayer(indoors.x, indoors.z);
+  else if (!appear(at)) resetPlayer();
   if (state === 'down') {
     health = 0;
     downFor = 3.4;
@@ -6576,6 +6599,7 @@ function step(dt: number, now: number): void {
     }
   }
   updateHalls(dt);
+  world.updateGates(dt, { x: px, z: pz, floor: player.floor, car: vehicle.occupied }, crime.wantedLevel > 0 ? force.officers : NOBODY, (gate, open) => sound.play(open ? 'doorOpen' : 'doorShut', gate.def, { gain: gate.def.kind === 'car' ? 0.6 : 0.4 }));
   premises.update(dt);
   keyring.update(dt);
   meetings.update(dt, presence);
@@ -6734,6 +6758,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
     list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
   }
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
+  else if (homeLife.prompt(presence)) return [key('use', homeLife.prompt(presence)!)];
   else if (meetings.prompt(presence)) return [key('use', meetings.prompt(presence)!)];
   else if (premises.prompt(px, pz)) return [key('use', premises.prompt(px, pz)!)];
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
@@ -7327,15 +7352,16 @@ async function start(): Promise<void> {
   const save = who.as === 'account' ? who.save : null;
   // Otra partida, u otro barrio que el que se había adelantado: se monta con la pantalla todavía puesta.
   if (save || FIRST !== SPAWN) {
-    loading.show(save ? 'Volviendo a donde lo dejaste…' : 'Montando las calles…', 1);
-    const at = save?.place ?? SPAWN;
+    loading.show(who.as === 'account' && who.wake !== undefined ? 'Volviendo a casa…' : save ? 'Volviendo a donde lo dejaste…' : 'Montando las calles…', 1);
+    const wake = who.as === 'account' ? who.wake : undefined;
+    const at = (wake === undefined ? null : keyring.door(wake)) ?? save?.place ?? SPAWN;
     const files = [...new Set([...(save?.cars ?? []).map((car) => fileOf(kindOf(car))), ...[...parked.kinds(at.x, at.z)].map(fileOf)])].filter((file) => !firstCars.has(file));
     for (const file of files) firstCars.add(file);
     await Promise.race([Promise.all(files.map(loadCar)), new Promise((resolve) => { setTimeout(resolve, 15000); })]);
     while (!world.prefetch(at.x, at.z, 40)) await yielded();
     while (!world.outskirts(at.x, at.z, 40)) await yielded();
     world.updateChunks(at.x, at.z);
-    if (save) resumeGame(save);
+    if (save) resumeGame(save, wake);
     else resetPlayer();
     step(1 / 60, performance.now());
     await Promise.race([Promise.all(compile()), new Promise((resolve) => { setTimeout(resolve, 12000); })]);

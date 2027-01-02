@@ -14,6 +14,9 @@ import { preparePlates } from './plates';
 import { worldToLocal, type Building } from './building';
 import { buildChunk, CHUNK_M, chunkCoordsAt, chunkKey, chunkSteps, isHuge, surfaceAt, type WorldChunk } from './chunks';
 import { doorId, gearId, Hall, hallPlot, inHall, toHall } from './halls';
+import { stallsIn } from './lockups';
+import { Gate, gateId, type Caller } from './gates';
+import { Villa } from './estates/villa';
 import { BARE, type PremisesLook } from './premises/fittings';
 import { inMall, Mall } from './mall';
 import { mallPlots, mallRing } from './mallPlan';
@@ -266,6 +269,7 @@ export class World implements CollisionWorld {
     this.chunks.set(key, chunk);
     if (!chunk) return;
     for (const o of chunk.occluders) if (o instanceof Hall) this.fitOut(o);
+      else if (o instanceof Gate) o.deed(this.keys.has(o.def.site));
     for (const b of chunk.buildings) if (this.keys.has(b.def.id)) b.locked = false;
     for (const [id, set] of chunk.sets) {
       set.root.visible = !this.struck.has(id);
@@ -658,7 +662,37 @@ export class World implements CollisionWorld {
         if (!club && away > RELOCK_M) b.locked = !this.keys.has(b.def.id);
       }
       if (b.swingDoor(open, dt)) moved(b.door, open);
+      b.attend(dt, player, people, moved);
     }
+  }
+
+  private gates(): Gate[] {
+    return this.zone.gates ? this.active.flatMap((c) => c.occluders.filter((o) => o instanceof Gate)) : [];
+  }
+
+  /**
+   * Cancelas de las fincas. `who` es el jugador; `force`, los agentes que le persiguen, a los que se les abre la de a
+   * pie. Con alguien en el hueco no se cierran.
+   */
+  updateGates(dt: number, who: Caller, force: readonly Vec2[], moved: (gate: Gate, open: boolean) => void): void {
+    for (const gate of this.gates()) {
+      const { def } = gate;
+      const forced = def.kind === 'foot' && gate.holds(who) && force.some((p) => Math.hypot(p.x - def.x, p.z - def.z) < 14);
+      const open = forced || gate.wants(who) || (gate.open > 0 && gate.occupied(who, who.car ? 1.4 : 0.35));
+      if (gate.swing(open, dt)) moved(gate, open);
+      const id = gateId(def);
+      if (this.struck.has(id) === gate.passable) continue;
+      if (gate.passable) this.struck.add(id);
+      else this.struck.delete(id);
+      this.near.clear();
+      this.fresh.push([def.x - def.w, def.z - def.w, def.x + def.w, def.z + def.w]);
+    }
+  }
+
+  /** La casa de lujo en la que está, si es una. */
+  villaAt(x: number, z: number): Villa | null {
+    const b = this.buildingAt(x, z);
+    return b instanceof Villa ? b : null;
   }
 
   /** Abre los portones y las puertas de cristal a quien llega, y los cierra detrás. `moved` avisa al empezar. */
@@ -696,7 +730,7 @@ export class World implements CollisionWorld {
 
   private fitOut(hall: Hall): boolean {
     const { def } = hall;
-    if (def.lockup) hall.locked = !this.keys.has(def.lockup.id);
+    if (stallsIn(def)) hall.locked = !this.keys.has(stallsIn(def)!.id);
     if (def.kind !== 'premises') return false;
     const look = this.owned.get(def.id);
     hall.locked = !look;
@@ -711,6 +745,7 @@ export class World implements CollisionWorld {
     const old = this.keys;
     this.keys = keys;
     for (const hall of this.halls()) this.fitOut(hall);
+    for (const gate of this.gates()) gate.deed(keys.has(gate.def.site));
     for (const b of this.buildings) if (old.has(b.def.id) !== keys.has(b.def.id)) b.locked = !keys.has(b.def.id);
   }
 

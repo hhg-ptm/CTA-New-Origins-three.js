@@ -1,5 +1,5 @@
 import { laneEnds, linksNear, type RoadNet } from '../core/roads';
-import type { Vec2 } from '../core/geom';
+import { pointInPolygon, type Vec2 } from '../core/geom';
 import { LEAN_M } from '../core/gesture';
 import type { PathGrid } from '../core/path';
 import { mulberry32 } from '../core/rng';
@@ -56,7 +56,7 @@ export interface PlaceWorld {
   mine?(house: number): boolean;
 }
 
-type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds' | 'buses'>;
+type PlaceZone = Pick<ZoneDef, 'estates' | 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds' | 'buses'>;
 
 /** Radio que se estudia alrededor del jugador. */
 export const SURVEY_M = 60;
@@ -70,11 +70,15 @@ const STROLL_STEP = 2.5;
  */
 export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid, center: Vec2, brisk?: RoadNet): Generator<void, Places, void> {
   const near = (p: Vec2, extra = 0): boolean => Math.hypot(p.x - center.x, p.z - center.z) < SURVEY_M + extra;
-  const reach = brisk ? () => true : yield* grid.reach(center, SURVEY_M);
+  const estates = (zone.estates ?? []).filter((e) => near(e.door, 60));
+  const enclosed = (p: Vec2): boolean => estates.some((e) => pointInPolygon(p.x, p.z, e.poly));
+  // Desde dentro de una finca solo se llegaría a la propia finca: la calle se mira desde su puerta.
+  const from = estates.find((e) => pointInPolygon(center.x, center.z, e.poly))?.door ?? center;
+  const reach = brisk ? () => true : yield* grid.reach(from, SURVEY_M);
   const spots: Spot[] = [];
   const landmarks: Landmark[] = [];
   const add = (spot: Spot): void => {
-    if (near(spot) && reach(spot.front ?? spot)) spots.push(spot);
+    if (near(spot) && !enclosed(spot) && reach(spot.front ?? spot)) spots.push(spot);
   };
 
   zone.benches.forEach((b, i) => {
@@ -165,7 +169,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
   const strolls: Vec2[] = [];
   const pavement = (p: Vec2): boolean => {
     const kind = world.surfaceAt(p.x, p.z);
-    return (kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble') && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0);
+    return (kind === 'slabs' || kind === 'paving' || kind === 'mosaic' || kind === 'cobble') && !enclosed(p) && !world.contains(p.x, p.z) && !world.collide(p.x, p.z, 0.3, 0);
   };
   const road = (x: number, z: number): boolean => isRoad(world.surfaceAt(x, z)) && !world.contains(x, z);
   if (brisk) {
@@ -194,7 +198,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
     yield;
   }
   if (!grid.toll) return { spots, strolls, landmarks, center: { ...center }, road };
-  const ward = yield* grid.wards(center, SURVEY_M);
+  const ward = yield* grid.wards(from, SURVEY_M);
   // A las isletas entre carriles no se va a pasear.
   const size = new Map<number, number>();
   const wards = strolls.map((p) => ward(p));

@@ -1,9 +1,11 @@
 import type { EstateSite, HomeKind, HomeSite, LockupKind, LockupSite } from '../../estate/catalog';
+import { LUXURY } from '../../estate/luxury';
 import type { Vec2 } from '../../core/geom';
 import type { BuildingDef } from '../building';
 import { LOCKUP_SIZES } from '../lockups';
 import { takeOut, type Host } from '../premises/carve';
 import type { HallDef } from '../zone';
+import { LUXURY_HOUSES } from './caceres-lujo';
 
 /**
  * Garajes que se pueden comprar. Como los locales de `caceres-locales.ts`: se recortan al cargar de un edificio sin
@@ -59,6 +61,10 @@ export const ESTATE: readonly EstateSite[] = [
 ];
 /** Número de casa de cada vivienda en venta. */
 export const HOUSES: ReadonlyMap<string, number> = new Map(HOMES.map((h) => [h.id, h.house]));
+
+/** Todo lo que se vende, también las casas de lujo, que van en su lista: no son viviendas ni garajes de la ciudad. */
+export const PROPERTIES: readonly EstateSite[] = [...ESTATE, ...LUXURY.map((home): HomeSite => ({ ...home, class: 'home', rate: 1 }))];
+export const ADDRESSES: ReadonlyMap<string, number> = new Map([...HOUSES, ...LUXURY_HOUSES]);
 
 /** Cómo va por dentro una casa en venta; las demás salen al azar. */
 export function homeLook(house: number): Pick<BuildingDef, 'finish' | 'studio'> {

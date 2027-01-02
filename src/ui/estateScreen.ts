@@ -1,4 +1,4 @@
-import { LOCKUPS, priceOf, typeOf, type EstateSite, type LockupSite } from '../estate/catalog';
+import { baysIn, priceOf, typeOf, type EstateSite } from '../estate/catalog';
 import type { Refusal } from '../estate/estate';
 import type { OwnCar } from './counters';
 import { estateImage } from './estateArt';
@@ -24,7 +24,7 @@ export function estateSale(site: EstateSite, refusal: Refusal | null, hooks: Sal
       title: 'En venta', empty: '',
       offers: () => [{
         id: site.id, name: type.name, image: estateImage(site), price: priceOf(site), verb: 'Comprar', text: type.text,
-        ...(site.class === 'lockup' ? { stats: [{ label: 'Plazas', value: LOCKUPS[site.kind].bays / 8, text: `${LOCKUPS[site.kind].bays}` }] } : {}),
+        ...(baysIn(site) > 0 ? { stats: [{ label: 'Plazas', value: baysIn(site) / 8, text: `${baysIn(site)}` }] } : {}),
         ...(why ? { blocked: why } : {}), run: hooks.buy,
         ...(hooks.force ? { also: { verb: 'Forzar la cerradura', run() { hooks.force!(); return ''; } } } : {}),
       }],
@@ -43,8 +43,8 @@ interface KeyHooks {
 }
 
 /** El cajetín de las llaves: qué coches hay guardados y cómo están. */
-export function keyScreen(site: LockupSite, hooks: KeyHooks, sign?: ShopSign): ShopSpec {
-  const { bays } = LOCKUPS[site.kind];
+export function keyScreen(site: EstateSite, hooks: KeyHooks, sign?: ShopSign): ShopSpec {
+  const bays = baysIn(site);
   return {
     name: site.name, line: 'Las llaves, cada una en su gancho.', money: hooks.money, onClose: hooks.close, ...(sign ? { sign } : {}),
     tabs: [{

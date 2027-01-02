@@ -125,7 +125,7 @@ export class CityMap {
     for (const p of zone.pools ?? []) add('floor', p.poly, INK.water);
     if (zone.bullring) for (let i = 0; i < RING_ARCS; i += 1) add('old', arcPlan(zone.bullring, i));
     for (const b of zone.blocks) add(b.flats?.style ? 'old' : 'block', b.poly);
-    for (const b of zone.buildings) if (!isShop(b.kind) || !zone.urban) add('block', [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
+    for (const b of [...zone.buildings, ...(zone.villas ?? [])]) if (!isShop(b.kind) || !zone.urban) add('block', [[b.x0, b.z0], [b.x0 + b.w, b.z0], [b.x0 + b.w, b.z0 + b.d], [b.x0, b.z0 + b.d]].map(([x, z]) => localToWorld(b, x!, z!)));
     for (const h of zone.halls ?? []) add('block', hallPolygon(h));
     if (zone.mall) add('block', mallRing(zone.mall));
     for (const w of zone.walls) add('wall', [w.a, w.b]);

@@ -14,6 +14,7 @@ export const LOCKUP_SIZES: Readonly<Record<LockupKind, { w: number; d: number; h
   cochera: { w: 6.8, d: 8, h: 4.5, gate: 4.2 },
   garaje: { w: 12.4, d: 12, h: 4.9, gate: 4.8 },
   nave: { w: 17.4, d: 15, h: 5.6, gate: 5.2 },
+  anejo: { w: 9.8, d: 9, h: 4.15, gate: 5 },
 };
 type Put = (mat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number) => void;
 type Size = Pick<HallDef, 'w' | 'd'>;
@@ -31,6 +32,7 @@ interface Slot extends Vec2 {
 export function slotsOf(kind: LockupKind, { w, d }: Size): Slot[] {
   const back = -d + BEHIND + BAY.d / 2;
   if (kind === 'cochera') return [-1.6, 1.6].map((x) => ({ x, z: back, turn: 0 }));
+  if (kind === 'anejo') return [-1, 0, 1].map((k) => ({ x: k * BAY.w, z: back, turn: 0 }));
   if (kind === 'garaje') return [-1.5, -0.5, 0.5, 1.5].map((k) => ({ x: k * BAY.w, z: back, turn: 0 }));
   const side = w / 2 - BEHIND - BAY.d / 2;
   return [-1, 1].flatMap((s) => [0, 1, 2, 3].map((i) => ({ x: s * side, z: -d + BEHIND + BAY.w * (i + 0.5), turn: (-s * Math.PI) / 2 })));
@@ -41,7 +43,10 @@ const place = ({ x, z, angle }: HallDef, u: number, v: number): Vec2 => {
   const p = rotate(u, v, angle);
   return { x: x + p.x, z: z + p.z };
 };
-export const baysOf = (def: HallDef): Bay[] => (def.lockup ? slotsOf(def.lockup.kind, def).map((s) => ({ ...place(def, s.x, s.z), heading: def.angle + s.turn })) : []);
+/** El garaje que hay en la nave: uno suelto, o el que va con una casa. */
+export const stallsIn = (def: Pick<HallDef, 'lockup' | 'annex'>): { id: string; kind: LockupKind } | undefined => def.lockup ?? def.annex;
+
+export const baysOf = (def: HallDef): Bay[] => (stallsIn(def) ? slotsOf(stallsIn(def)!.kind, def).map((s) => ({ ...place(def, s.x, s.z), heading: def.angle + s.turn })) : []);
 /** Donde espera un coche recién sacado: ante el portón, de costado para no pisar la calzada. */
 export const vadoOf = (def: HallDef): Bay => ({ ...place(def, def.door ?? 0, 2.5), heading: def.angle + Math.PI / 2 });
 /** El centro del garaje, para quien se baja de un coche sin sitio para abrir la puerta. */
@@ -52,11 +57,11 @@ export const cabinetAt = ({ door = 0, gate = 4 }: Pick<HallDef, 'door' | 'gate'>
 
 /** Lo que estorba: centro, ancho, fondo y alto. */
 export function lockupBlockers(kind: LockupKind, { w }: Size): [x: number, z: number, w: number, d: number, top: number][] {
-  return kind === 'cochera' ? [] : [[-w / 2 + 0.75, -0.6, 0.85, 0.6, 1]];
+  return kind === 'cochera' || kind === 'anejo' ? [] : [[-w / 2 + 0.75, -0.6, 0.85, 0.6, 1]];
 }
 
 export function furnishLockup(g: THREE.Group, mats: Materials, def: HallDef, put: Put): void {
-  const { kind } = def.lockup!;
+  const { kind } = stallsIn(def)!;
   const { w, d, look } = def;
   const paint = mats.solid(0xe9e4d4, 0.85);
   const line = (x: number, z: number, wide: number, deep: number): void => put(paint, wide, 0.008, deep, x, 0.03, z);

@@ -1,0 +1,53 @@
+# ADR-0008 — Casas de lujo y vida en casa
+
+- **Estado:** plan aprobado el 2027-01-02. En marcha por fases, en la rama `propiedades`, un commit por fase.
+- **Parte de:** [ADR-0007](ADR-0007-propiedades.md), que ya trae comprar garajes y casas.
+
+## Qué se va a hacer
+
+| Fase | Qué | Estado |
+|---|---|---|
+| 1 | Casa moderna de Mejostilla, armario, armero y elegir dónde se aparece | Hecha |
+| 2 | Cama, tele y ducha | Pendiente |
+| 3 | Piscina y nado | Pendiente |
+| 4 | Alcohol y borrachera | Pendiente |
+| 5 | Ático con ascensor | Pendiente |
+| 6 | El resto de propiedades | Pendiente |
+
+| Propiedad | Sitio | Precio |
+|---|---|---|
+| Villa Norte, casa moderna | Mejostilla, solar junto a Valeriano Gutiérrez Macías | 160.000 € |
+| Casa de patio | Mejostilla, solar junto a José de Espronceda | 210.000 € |
+| Ático | Santa Teresa de Jesús | 240.000 € |
+| Villa con vistas a la ciudad | Carretera de la Montaña | 290.000 € |
+| Ático grande | Avenida de España | 340.000 € |
+| Villa entre pinos | Más arriba en la Montaña | 420.000 € |
+
+Todas son inventadas y están en huecos libres o en edificios del juego. Ninguna copia la vivienda de nadie.
+
+## Decisiones
+
+### 1. Lista aparte, mismas reglas
+
+Las casas de lujo no están en `zone.buildings` ni en `ESTATE`, que describen las viviendas y garajes corrientes de la ciudad (dónde caben, qué muebles
+traen, a qué distancia están unas de otras). Van en `zone.villas` y `PROPERTIES`. Comprar, domicilio, llaves y guardado son los mismos de `Estate` y `Keys`.
+
+### 2. La finca es un módulo
+
+`src/world/estates/plot.ts` allana el terreno, cierra con tapia y coloca lo de dentro en los ejes de la finca. `src/world/zones/caceres-lujo.ts` solo dice
+qué lleva cada una. El plano de la casa (`modern.ts`) es un dato que monta `Villa`, hija de `Building`: muros, puertas, escalera, corte y cámaras son los de siempre.
+
+### 3. El interior se monta al llegar
+
+Hasta 26 m no existe por dentro y el cristal es oscuro y opaco. Desde ahí se monta a trozos, uno por fotograma, y solo si se tiene llave. Se libera con el
+resto de interiores. Sus materiales son los que ya usa el juego; el cristal transparente se compila en `warmUp`.
+
+### 4. Cancelas
+
+Se abren a su dueño, y desde dentro a cualquiera. Con la policía detrás y el jugador dentro, los agentes abren la de a pie. Los vecinos no entran: dentro de
+una finca no hay sitios por los que pasear ni en los que pararse (`zone.estates`).
+
+### 5. Partida, versión 5
+
+Añade `armoury`: lo que hay en el armero de cada casa. Las anteriores se abren con él vacío. Al continuar, quien tiene una casa de lujo elige si aparece
+donde lo dejó o en ella, salvo que al guardar estuviera malherido, detenido o perseguido. El invitado puede comprar, pero no conserva nada.

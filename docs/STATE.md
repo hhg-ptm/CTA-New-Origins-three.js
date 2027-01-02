@@ -45,6 +45,7 @@ ortográfica) ya no existe.
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
 8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. **Hecha, con su visto bueno (2 de enero).**
+9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fase 1 hecha.**
 9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -1021,8 +1022,16 @@ ortográfica) ya no existe.
 - **Casas** (seis): dos estudios, dos bajos y dos casas de dos plantas, de 10.800 a 71.500 €. La primera que se compra es el domicilio; se cambia en la
   puerta de otra o desde el móvil.
 - **Móvil:** «Propiedades» reúne garajes, casas y negocios. **Mapa:** «Tus propiedades»; en el minimapa, solo el domicilio.
-- **Partida**: versión 4. Las anteriores se abren sin propiedades.
+- **Partida**: versión 5. Las anteriores se abren sin propiedades y con el armero vacío.
 - Todo se une al juego en `src/street/keys.ts`. Capturas: `docs/evidence/propiedades/`.
+
+### Casas de lujo
+
+- **Villa Norte** (Mejostilla, 160.000 €): finca cerrada con jardín, piscina, garaje para tres coches y casa de dos plantas. Se compra en la cancela.
+- **Cancelas** (`src/world/gates.ts`): la de coches corre y la de a pie gira. Abren a su dueño; a la policía, si lo persigue y está dentro.
+- **Por dentro** (`src/world/estates`): se monta a trozos al acercarse y se libera al irse.
+- **Armario y armero** (`src/street/homeLife.ts`): cambiarse con lo que ya es suyo y guardar hasta 10 armas y su munición. No se pierden al ser detenido.
+- **Continuar**: se elige entre donde se dejó y la casa (`src/save/wake.ts`).
 
 ### Mapa y rutas
 
