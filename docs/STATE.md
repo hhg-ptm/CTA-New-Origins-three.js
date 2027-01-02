@@ -530,7 +530,9 @@ ortográfica) ya no existe.
   se cuelga si se va con las manos vacías; si no, se empuña.
 - Las armas con licencia se llevan colgadas o enfundadas sin más: ni la policía ni los vecinos reaccionan (`src/game/openCarry.ts`). Sin licencia,
   la larga colgada o cualquiera en la mano es delito en cuanto la ve un agente, y los vecinos se apartan de la colgada. Hoy en Cáceres no hay
-  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. Empuñar un arma de fuego sigue asustando, tenga o no licencia.
+  ninguna que recoger: los escondites de armas solo están en el mapa de pruebas. Empuñar un arma asusta, tenga o no licencia, pero
+  solo a quien la ve: a la espalda no se nota ni pegado a él, ni encañonado, y que otro la vea no avisa a quien mira a otro lado. Un disparo o
+  un grito sí se oyen.
 - Maletero (`src/game/trunk.ts`, `src/ui/trunkScreen.ts`): con `F`, parado detrás de un coche propio o ya robado. Armas, balas de 9 mm y
   cartuchos: 2/144/48 en deportivos y urbanos, 4/288/96 en berlinas, 6/432/144 en familiares, todoterrenos y camionetas, y 12/864/288 en la
   caja de las furgonetas, que sigue en `J`. Ni las motos ni el autobús tienen.

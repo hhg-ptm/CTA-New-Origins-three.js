@@ -338,6 +338,8 @@ export interface Mind {
   coach: Coach | null;
   /** Rumbo fijo mientras posa. */
   posing: number | undefined;
+  /** Hacia dónde se quedó vuelto al pararse; sin él, mira hacia donde anda. */
+  turned: number | undefined;
 }
 
 /** Gritos: interrumpen lo que estuviera diciendo. */
@@ -511,6 +513,7 @@ export class Crowd {
       this.start(m, 'stroll', 60);
       m.target = this.around(m, 34);
     },
+    watches: (m, p) => this.hooks.sees(m.self, p.x, p.z) && this.eyes(m, p),
     playerSays: (text) => { this.playerSay = { text, left: 1.4 + text.length * 0.04, loud: false }; },
     hearsay: (text) => this.hearsay(text),
   };
@@ -1085,7 +1088,7 @@ export class Crowd {
         person: personOf(a.who ?? a.id), traits: traitsOf(a.who ?? a.id), life: lifeOf(a.who ?? a.id), humor: NATURES[lifeOf(a.who ?? a.id).nature].humor, errands: null, act: 'idle', age: 0, left: this.rnd() * 2, spot: null, partner: null, self: a, ...this.memoryOf(a.who ?? a.id),
         needs: newNeeds(this.rnd), plan: null, lastPlan: null, sought: null, tailed: 0, stared: 0, blocked: 0, ignore: 0, quick: 0,
         threatX: 0, threatZ: 0, mustCall: false, lodging: null, sees: false, sense: this.rnd() * 0.3, hush: 0, health: a.health, blow: 0, landed: true,
-        knownDown: new Set(), mustAid: null, dazed: false, pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), balks: 0, target: null, wasDown: false, posing: undefined, coach: null,
+        knownDown: new Set(), mustAid: null, dazed: false, pack: citizenLook(a.who ?? a.id).backpack !== undefined, packing: 0, talk: null, line: -1, friend: null, friendLeft: 0, fidget: 0, indoors: 0, porch: false, robbed: false, asked: 0, lastX: a.x, lastZ: a.z, heading: 0, pace: 0, glance: 0, chatRest: this.rnd() * 12, walker: new Walker(), balks: 0, target: null, wasDown: false, posing: undefined, turned: undefined, coach: null,
       };
       this.minds.set(a, m);
       a.led = true;
@@ -1119,14 +1122,14 @@ export class Crowd {
 
   /**
    * Quién se entera de un delito del jugador. Quien lo ve se queda con cómo iba;
-   * `reported` es que la policía ya lo sabe por su cuenta.
+   * `reported` es que la policía ya lo sabe por su cuenta. `gun`, que solo cuenta quien ve el arma en su mano.
    */
-  observe(kind: CrimeKind, x: number, z: number, radius: number, heard = false, reported = false): Mind[] {
+  observe(kind: CrimeKind, x: number, z: number, radius: number, heard = false, reported = false, gun = false): Mind[] {
     const at = { x, z };
     const quiet = QUIET_CRIMES.has(kind);
     return this.near(x, z, radius).filter((m) => {
       if (m.lodging?.asleep && kind === 'trespass') return false;
-      const saw = this.hooks.sees(m.self, x, z) && (!quiet || inView(this.sensor(m), at, 5));
+      const saw = this.hooks.sees(m.self, x, z) && (gun ? this.eyes(m, at) : !quiet || inView(this.sensor(m), at, 5));
       if (saw) this.memorise(m, kind, at, 'seen', Math.max(0.45, 1 - gap(m.self, at) / 45), reported);
       return saw || heard;
     });
@@ -1143,8 +1146,8 @@ export class Crowd {
   }
 
   /** Apunta un delito del que hay testigos; devuelve cuántos. */
-  witness(kind: CrimeKind, x: number, z: number, radius: number, heard = false): number {
-    const seen = this.observe(kind, x, z, radius, heard);
+  witness(kind: CrimeKind, x: number, z: number, radius: number, heard = false, gun = false): number {
+    const seen = this.observe(kind, x, z, radius, heard, false, gun);
     if (seen.length === 0) return 0;
     const same = this.incidents.find((i) => i.kind === kind);
     if (same) {
@@ -1234,7 +1237,12 @@ export class Crowd {
   /** Lo que alcanza a percibir alguien ahora mismo. */
   private sensor(m: Mind): Sensor {
     const { gesture, face, x, z } = m.self;
-    return { x, z, facing: face ?? m.heading, asleep: m.lodging?.asleep === true, busy: m.talk !== null || gesture === 'phone' || gesture === 'read' || gesture === 'call', elder: m.traits.elder };
+    return { x, z, facing: face ?? m.turned ?? m.heading, asleep: m.lodging?.asleep === true, busy: m.talk !== null || gesture === 'phone' || gesture === 'read' || gesture === 'call', elder: m.traits.elder };
+  }
+
+  /** ¿Lo tiene en su campo de visión? Un arma no hace ruido: a la espalda no se nota ni pegado a él. */
+  private eyes(m: Mind, at: Vec2): boolean {
+    return inView(this.sensor(m), at, 0);
   }
 
   /** Gente suya al lado, que da valor. */
@@ -2310,6 +2318,9 @@ export class Crowd {
     const went = Math.hypot(a.x - m.lastX, a.z - m.lastZ);
     m.pace += (went / dt - m.pace) * Math.min(1, dt * 6);
     if (went > 1e-3) m.heading = Math.atan2(a.x - m.lastX, a.z - m.lastZ);
+    // Mira hacia donde se le ve vuelto; al echar a andar, hacia donde va.
+    if (a.face !== undefined) m.turned = a.face;
+    else if (went > 1e-3) m.turned = undefined;
     m.lastX = a.x;
     m.lastZ = a.z;
     a.goal = undefined;
@@ -2454,14 +2465,16 @@ export class Crowd {
     if (m.sees && dist < 9 && p.aiming && p.weapon === 'gun') {
       const len = Math.hypot(p.dirX, p.dirZ) || 1;
       const facing = ((a.x - p.x) * p.dirX + (a.z - p.z) * p.dirZ) / (len * (dist || 1));
-      if (facing > 0.93 && m.act !== 'handsup' && m.act !== 'cower') {
+      // Al ladrón que huye de espaldas se le da el alto de viva voz.
+      const thief = this.heist?.thief === m;
+      if (facing > 0.93 && m.act !== 'handsup' && m.act !== 'cower' && (thief || this.eyes(m, p))) {
         this.threat(m, p.x, p.z);
         m.fear = 150;
-        if (this.heist?.thief === m) {
+        if (thief) {
           this.collar('player');
           return;
         }
-        this.witness('threat', p.x, p.z, 14);
+        this.witness('threat', p.x, p.z, 14, false, true);
         this.start(m, 'handsup', 3 + this.rnd() * 2);
         this.say(m, 'aimed');
         return;
@@ -2503,20 +2516,21 @@ export class Crowd {
       this.start(m, 'pursue', 7);
       return;
     }
-    const known = this.knows(m, p, dist);
+    // A quien teme lo reconoce al verlo; de espaldas y con un arma en la mano, no se entera.
+    const known = this.knows(m, p, dist) && (p.weapon === 'none' || p.inCar || this.eyes(m, p));
     if (known && m.fear > DREAD_S && dist < 14 && m.act !== 'confront' && m.act !== 'help' && (dist < 7 || (m.act !== 'film' && m.act !== 'watch'))) {
       // Sabe de lo que es capaz: no espera a ver qué quiere.
       this.threat(m, p.x, p.z);
-      if (p.weapon === 'gun' && !p.inCar && dist < 10) this.witness('brandish', p.x, p.z, 10);
+      if (p.weapon === 'gun' && !p.inCar && dist < 10) this.witness('brandish', p.x, p.z, 10, false, true);
       this.say(m, 'recognise');
       this.start(m, 'flee', 7);
       return;
     }
     if (p.weapon !== 'none' && dist < (p.weapon === 'gun' ? 10 : 5) && !p.inCar) {
       if (m.act === 'confront' || m.act === 'avoid' || m.act === 'film') return;
-      if (!inView(this.sensor(m), p)) return;
+      if (!this.eyes(m, p)) return;
       this.react(m, { kind: 'weapon', x: p.x, z: p.z, mine: true }, { how: 'seen', clarity: 1, dist }, p.weapon === 'gun' ? 1 : 0.7);
-      if (p.weapon === 'gun') this.witness('brandish', p.x, p.z, 10);
+      if (p.weapon === 'gun') this.witness('brandish', p.x, p.z, 10, false, true);
       return;
     }
     if (known && (m.fear > 0 || (m.wronged && ROUTINE.has(m.act) && dist < 6)) && dist < 9 && m.act !== 'avoid' && m.act !== 'confront') {
