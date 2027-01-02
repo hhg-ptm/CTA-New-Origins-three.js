@@ -11,6 +11,13 @@ export const REPO = resolve(aqui('../..'));
 export const CACHE = join(REPO, 'tools/cache/medir');
 const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
 
+/** Solo cambian los dos archivos que deciden si hay cuentas de prueba: los modelos y lo demás se cargan como en la web. */
+const TRIAL = `
+import { build } from 'vite';
+const open = { name: 'cuentas-de-prueba', enforce: 'pre', transform: (code, id) => (/src\\/(account\\/project|save\\/entry)\\.ts$/.test(id) ? { code: code.replaceAll('import.meta.env.DEV', 'true'), map: null } : null) };
+await build({ logLevel: 'error', plugins: [open], build: { outDir: process.argv[1], emptyOutDir: true, minify: false } });
+`;
+
 /** Llama a `use` con una copia limpia de ese commit, y la quita al acabar. */
 export function withCopy(ref, use) {
   if (ref === '.') return use(REPO, 'ahora');
@@ -29,14 +36,19 @@ export function withCopy(ref, use) {
   }
 }
 
-/** Carpeta con ese commit compilado. Los commits no cambian: solo se compila una vez. */
-export function build(ref) {
-  const known = ref === '.' ? null : join(CACHE, `web-${git('rev-parse', '--short=9', `${ref}^{commit}`)}`);
+/**
+ * Carpeta con ese commit compilado. Los commits no cambian: solo se compila una vez.
+ * `trial`: lo mismo que se publica, pero con las cuentas de prueba abiertas y los nombres sin comprimir. Solo para medir el guardado.
+ */
+export function build(ref, { trial = false } = {}) {
+  const kind = trial ? 'prueba' : 'web';
+  const known = ref === '.' ? null : join(CACHE, `${kind}-${git('rev-parse', '--short=9', `${ref}^{commit}`)}`);
   if (known && existsSync(join(known, 'index.html'))) return known;
   return withCopy(ref, (tree, name) => {
-    const out = join(CACHE, `web-${name}`);
+    const out = join(CACHE, `${kind}-${name}`);
     rmSync(out, { recursive: true, force: true });
-    execFileSync(process.execPath, [join(REPO, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'], { cwd: tree, stdio: ['ignore', 'ignore', 'inherit'] });
+    const run = trial ? ['--input-type=module', '-e', TRIAL, out] : [join(REPO, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'];
+    execFileSync(process.execPath, run, { cwd: tree, stdio: ['ignore', 'ignore', 'inherit'] });
     return out;
   });
 }

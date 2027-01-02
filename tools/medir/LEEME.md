@@ -73,6 +73,21 @@ node tools/medir/ritmo.mjs tools/cache/medir/web-ahora integrada canovas-3p si  
 node tools/medir/tirones.mjs tools/cache/medir/web-ahora dedicada --meter   # la carga y los viajes no deben bajar la resolución
 ```
 
+Armas, maletero, sirenas y choques son escenas de `rendimiento.mjs` (están en `novedades.mjs`): `maletero`, `rueda`, `soltar`, `suelo-armas`, `espalda`, `sirenas` y `choques`. Las versiones anteriores a las armas a la vista y al maletero no las pueden jugar.
+
+```bash
+node tools/medir/rendimiento.mjs tools/cache/medir/web-ahora dedicada suelo-armas,choques
+```
+
+Guardar y continuar se miden con un compilado de pruebas, igual que el publicado pero con las cuentas de mentira abiertas y los nombres sin comprimir. Con `--emuladores` hay que tener en marcha `npm run emuladores` en `tools/reglas`.
+
+```bash
+node --input-type=module -e "import { build } from './tools/medir/compilar.mjs'; console.log(build('HEAD', { trial: true }))"
+node tools/medir/guardado.mjs tools/cache/medir/prueba-<commit> dedicada
+```
+
+En `guardado.mjs`, el peor fotograma incluye el arranque del perfilador: valen los milisegundos por guardado. En `choques`, el coche no siempre recibe el mismo golpe; la línea de la salud dice cuáles han dañado.
+
 La carga, el gasto por función y lo que cuesta dibujar:
 
 ```bash

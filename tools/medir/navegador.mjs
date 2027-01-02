@@ -35,8 +35,8 @@ function serve(root, fixed) {
   return new Promise((ok) => { server.listen(0, '127.0.0.1', () => ok({ url: `http://127.0.0.1:${server.address().port}/CTA-New-Origins-three.js/`, close: () => server.close() })); });
 }
 
-/** `gpu`: 'dedicada' o 'integrada'. `fixed`: con el reloj y el azar bajo control. `free`: sin esperar a la pantalla. */
-export async function open(root, { fixed = false, gpu = 'dedicada', width = 1920, height = 1080, free = false } = {}) {
+/** `gpu`: 'dedicada' o 'integrada'. `fixed`: con el reloj y el azar bajo control. `free`: sin esperar a la pantalla. `manual`: la pantalla de inicio la contesta quien llama. */
+export async function open(root, { fixed = false, gpu = 'dedicada', width = 1920, height = 1080, free = false, manual = false } = {}) {
   if (!existsSync(join(root, 'index.html'))) throw new Error(`No hay nada compilado en ${root}`);
   const served = await serve(root, fixed);
   const browser = await chromium.launch({
@@ -51,6 +51,7 @@ export async function open(root, { fixed = false, gpu = 'dedicada', width = 1920
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${m.text().slice(0, 200)} ${m.location().url}`); });
   page.on('pageerror', (e) => errors.push(e.message));
+  if (manual) await page.addInitScript(() => { window.__manual = true; });
   await page.addInitScript({ path: aqui(fixed ? 'reloj.js' : 'testigo.js') });
   return { page, errors, url: served.url, close: async () => { await browser.close(); served.close(); } };
 }
