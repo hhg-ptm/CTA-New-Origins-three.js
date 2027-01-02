@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { floorOf, paintOf, pieceOf } from '../../estate/catalog';
-import type { Placed } from '../../estate/decor';
-import type { RoomLook } from '../../estate/listings';
-import { CEILING_M, DOOR_TOP, RAIL_TOP, swingOf, WALL_M, type Hole, type Wall } from '../../estate/plan';
+import { floorOf, paintOf, pieceOf } from '../../flats/catalog';
+import type { Placed } from '../../flats/decor';
+import type { RoomLook } from '../../flats/listings';
+import { CEILING_M, DOOR_TOP, RAIL_TOP, swingOf, WALL_M, type Hole, type Wall } from '../../flats/plan';
 import { bakeMetricUv, type Materials } from '../../render/materials';
 import { mergeStatic } from '../../render/merge';
 import { buildPiece, cocinaAlta, espejoBano } from './pieces';

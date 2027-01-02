@@ -1,7 +1,7 @@
 import { circleHitsPolygon, pointInPolygon, rotate, type Vec2 } from '../../core/geom';
-import type { Placed, Shell } from '../../estate/decor';
-import type { Listing } from '../../estate/listings';
-import { CEILING_M, DOOR_TOP, RAIL_TOP, roomAt, swingOf, wallRect, type Room } from '../../estate/plan';
+import type { Placed, Shell } from '../../flats/decor';
+import type { Listing } from '../../flats/listings';
+import { CEILING_M, DOOR_TOP, RAIL_TOP, roomAt, swingOf, wallRect, type Room } from '../../flats/plan';
 import { edgeFrame, GROUND_M, STOREY_M } from '../flats';
 import type { BlockDef, SurfaceKind } from '../zone';
 

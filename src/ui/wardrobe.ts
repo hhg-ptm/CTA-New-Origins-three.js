@@ -1,6 +1,6 @@
 import type { Wallet } from '../game/economy';
 import type { Outfit } from '../render/outfit';
-import { MOST_OUTFITS } from '../estate/estate';
+import { MOST_OUTFITS } from '../flats/flats';
 import { clothesTabs, type Closet } from './counters';
 import type { Offer, ShopTab } from './shop';
 

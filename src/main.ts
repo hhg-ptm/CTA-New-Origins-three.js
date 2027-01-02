@@ -27,9 +27,9 @@ import { DayNight } from './render/daynight';
 import { lampGlow, lampHead } from './world/lamps';
 import { inReach } from './world/reach';
 import { trackBed } from './world/decks';
-import { Estate } from './estate/estate';
+import { Flats } from './flats/flats';
 import { Decorating } from './street/decorating';
-import { ALOFT, HomeDesk, wakingIn } from './street/home';
+import { ALOFT, HomeDesk, wakingIn } from './street/flat';
 import { DecorateUi } from './ui/decorate';
 import { icon } from './ui/icons';
 import { PieceShots } from './ui/pieceShots';
@@ -3655,7 +3655,7 @@ function openMirror(kind: 'clothes' | 'barber' | 'wardrobe', { fit, name }: Part
     name: fit ? name! : kind === 'wardrobe' ? 'Tu armario' : kind === 'clothes' ? 'Tienda de ropa' : 'Peluquería',
     line: fit ? fit.greet : kind === 'wardrobe' ? 'Solo lo que ya es tuyo.' : kind === 'clothes' ? 'Pruébate lo que quieras, sin compromiso.' : 'Siéntate. ¿Qué hacemos hoy?',
     money: () => wallet.balance,
-    tabs: kind === 'wardrobe' ? wardrobeTabs(closet, wallet, homes.estate.outfits, icon('jacket', 0x8a6a4a)) : kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
+    tabs: kind === 'wardrobe' ? wardrobeTabs(closet, wallet, homes.flats.outfits, icon('jacket', 0x8a6a4a)) : kind === 'clothes' ? clothesTabs(closet, wallet) : barberTabs(closet, wallet),
     live: true, revert: () => closet.show(closet.outfit),
     onClose() {
       unstage();
@@ -5650,7 +5650,7 @@ let streetZoom: number | null = null;
 const homeRoot = new THREE.Group();
 scene.add(homeRoot);
 shade.fixed.push(homeRoot);
-const homes = new HomeDesk(new Estate<Outfit>(), {
+const homes = new HomeDesk(new Flats<Outfit>(), {
   world, scene: homeRoot, wallet, at: () => ({ x: player.position.x, z: player.position.z }), hour: () => cycle.hour, relit: () => shade.refresh(), note: (text) => notify(text, 3600),
   place(x, z, heading) {
     if (homes.here) {
@@ -6275,7 +6275,7 @@ const cameraTarget = new THREE.Vector3();
 
 // --------------------------------------------------------- partida guardada
 
-const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, estate: homes.estate };
+const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, flats: homes.flats };
 /** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
 const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
@@ -6301,7 +6301,7 @@ const saving = new Saving({
   },
   marks: (): Marks => ({
     money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
-    corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null, homes: homes.estate.turns,
+    corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null, homes: homes.flats.turns,
   }),
   tell: {
     saved: () => savedNote.show(),
@@ -6354,7 +6354,7 @@ function resumeGame(save: SaveGame): void {
   const { state } = save.place;
   // Recargar no libra de nada: quien caía acaba en el hospital; quien iba detenido, en comisaría, y quien huía sigue huyendo.
   // Si iba en coche, a pie junto a él.
-  const home = state === 'up' && crime.wantedLevel === 0 ? wakingIn(save.estate) : null;
+  const home = state === 'up' && crime.wantedLevel === 0 ? wakingIn(save.flats) : null;
   const at = home ? home.door : state === 'up' && driven ? { x: driven.x, z: driven.z } : save.place;
   player.position.set(at.x, 0, at.z);
   if (!appear(at)) resetPlayer();
@@ -7531,7 +7531,7 @@ async function start(): Promise<void> {
   if (save || FIRST !== SPAWN) {
     loading.show(save ? 'Volviendo a donde lo dejaste…' : 'Montando las calles…', 1);
     // Quien ha elegido aparecer en casa no vuelve a la calle en la que lo dejó.
-    const at = (save?.place.state === 'up' && wakingIn(save.estate)?.door) || (save?.place ?? SPAWN);
+    const at = (save?.place.state === 'up' && wakingIn(save.flats)?.door) || (save?.place ?? SPAWN);
     const files = [...new Set([...(save?.cars ?? []).map((car) => fileOf(kindOf(car))), ...[...parked.kinds(at.x, at.z)].map(fileOf)])].filter((file) => !firstCars.has(file));
     for (const file of files) firstCars.add(file);
     await Promise.race([Promise.all(files.map(loadCar)), new Promise((resolve) => { setTimeout(resolve, 15000); })]);

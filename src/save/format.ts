@@ -64,7 +64,7 @@ const war = object({
 });
 
 /** Viviendas: cada mueble va en una línea, que hay muchos. */
-const estate = object({
+const flats = object({
   main: maybe(str), wake: bool, inside: maybe(str), homes: list(object({ id: str, mood: str, looks: record(str), items: list(str) })), store: record(within(0, 1e6)), outfits: list(object({ name: str, outfit: str })),
 });
 
@@ -106,7 +106,7 @@ const save = object({
   /** Negocios del jugador. */
   empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade), law: spare(law), missions: spare(missions), war: spare(war) }),
   /** Casas del jugador, su almacén de muebles y los conjuntos del armario. */
-  estate: spare(estate),
+  flats: spare(flats),
 });
 
 export type SaveGame = Shape<typeof save>;

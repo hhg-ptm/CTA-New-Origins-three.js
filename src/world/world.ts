@@ -26,7 +26,7 @@ import { Canopy } from '../render/canopy';
 import { Tree } from './vegetation';
 import type { SetPiece } from './setPieces';
 import { release } from '../render/merge';
-import type { Loft } from './estate/loft';
+import type { Loft } from './loft/loft';
 import { Block, BODY_LOW_M, topAt, type Solid } from './structures';
 import { Terrain } from './terrain';
 import type { BlockDef, HallDef, NpcSpawn, PickupSpawn, SurfaceKind, ZoneDef } from './zone';

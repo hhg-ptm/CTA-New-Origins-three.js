@@ -1,6 +1,6 @@
-import { FLOORS, GROUPS, MOODS, PAINTS, PIECES, pieceOf, STYLES, USED, type Group, type Piece } from '../estate/catalog';
-import type { Draft } from '../estate/estate';
-import type { Placed } from '../estate/decor';
+import { FLOORS, GROUPS, MOODS, PAINTS, PIECES, pieceOf, STYLES, USED, type Group, type Piece } from '../flats/catalog';
+import type { Draft } from '../flats/flats';
+import type { Placed } from '../flats/decor';
 import { h, keycap, put } from './dom';
 import { euros } from './phoneKit';
 import type { PieceShots } from './pieceShots';

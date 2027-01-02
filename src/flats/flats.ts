@@ -207,7 +207,7 @@ export class Draft {
 }
 
 /** Las viviendas del jugador, su almacén de muebles y su ropa guardada en conjuntos. */
-export class Estate<Dress = unknown> {
+export class Flats<Dress = unknown> {
   private readonly homes = new Map<string, Decor>();
   private readonly attic = new Map<string, number>();
   /** Domicilio: a él llegan las cosas y en él se puede aparecer al cargar. */
@@ -258,7 +258,7 @@ export class Estate<Dress = unknown> {
     this.turns += 1;
     if (this.main === listing.id) this.main = this.owned[0]?.id ?? null;
     if (!this.main) this.wake = false;
-    return Estate.resale(listing);
+    return Flats.resale(listing);
   }
 
   get stored(): number {
@@ -304,7 +304,7 @@ export class Estate<Dress = unknown> {
 
   // -------------------------------------------------------------- guardado
 
-  save(): SavedEstate {
+  save(): SavedFlats {
     return {
       main: this.main, wake: this.wake, inside: this.inside,
       homes: [...this.homes].map(([id, d]) => ({ id, mood: d.mood, looks: d.looks, items: d.items.map((o) => [o.piece, o.x, o.z, o.turn, o.tint].join('|')) })).map((h) => ({ ...h, looks: Object.fromEntries(Object.entries(h.looks).map(([k, v]) => [k, `${v.paint}|${v.floor}`])) })),
@@ -313,7 +313,7 @@ export class Estate<Dress = unknown> {
   }
 
   /** Lo que no se entienda o ya no quepa no rompe la partida: se guarda en el almacén o se deja como venía. */
-  load(saved: SavedEstate | undefined): void {
+  load(saved: SavedFlats | undefined): void {
     this.homes.clear();
     this.attic.clear();
     this.outfits.length = 0;
@@ -360,7 +360,7 @@ export class Estate<Dress = unknown> {
 export const MOST_OUTFITS = 8;
 const usable = (piece: string, tint: number): boolean => { const p = pieceOf(piece); return p !== undefined && p.group !== 'fijo' && Number.isInteger(tint) && tint >= 0 && tint < p.tints.length; };
 
-export interface SavedEstate {
+export interface SavedFlats {
   main: string | null;
   wake: boolean;
   inside: string | null;

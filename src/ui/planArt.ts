@@ -1,8 +1,8 @@
-import { floorOf, paintOf, pieceOf } from '../estate/catalog';
-import type { Decor } from '../estate/estate';
-import type { Listing } from '../estate/listings';
-import { wallsOf } from '../estate/plan';
-import { outlineOf } from '../estate/decor';
+import { floorOf, paintOf, pieceOf } from '../flats/catalog';
+import type { Decor } from '../flats/flats';
+import type { Listing } from '../flats/listings';
+import { wallsOf } from '../flats/plan';
+import { outlineOf } from '../flats/decor';
 
 const css = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
 const n = (v: number): string => v.toFixed(2);

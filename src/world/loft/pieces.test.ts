@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { PIECES } from '../../estate/catalog';
-import { LISTINGS } from '../../estate/listings';
+import { PIECES } from '../../flats/catalog';
+import { LISTINGS } from '../../flats/listings';
 import { pointInPolygon } from '../../core/geom';
 import { CACERES } from '../zones/caceres';
 import { edgeFrame } from '../flats';
 import { Materials } from '../../render/materials';
-import { shellOf } from '../../estate/estate';
+import { shellOf } from '../../flats/flats';
 import { Loft } from './loft';
 import { buildPiece, drawn } from './pieces';
 

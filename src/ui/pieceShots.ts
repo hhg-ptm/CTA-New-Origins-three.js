@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { pieceOf } from '../estate/catalog';
+import { pieceOf } from '../flats/catalog';
 import type { Materials } from '../render/materials';
-import { buildPiece } from '../world/estate/pieces';
+import { buildPiece } from '../world/loft/pieces';
 
 const [W, H] = [176, 132];
 

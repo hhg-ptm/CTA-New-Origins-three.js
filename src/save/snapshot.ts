@@ -1,6 +1,6 @@
 import { goodById } from '../empire/catalog';
 import type { Empire } from '../empire/empire';
-import type { Estate } from '../estate/estate';
+import type { Flats } from '../flats/flats';
 import type { Cargo } from '../game/cargo';
 import type { CarOrders } from '../game/carOrders';
 import { CAR_MODELS, type CarKind } from '../game/carModels';
@@ -48,7 +48,7 @@ export interface Parts {
   ground: GroundWeapons;
   empire: Empire;
   /** Viviendas. Sin ellas, la partida no las nombra. */
-  estate?: Estate<Outfit>;
+  flats?: Flats<Outfit>;
   /** Segundos de juego, para lo que caduca. */
   played(): number;
 }
@@ -125,7 +125,7 @@ export function capture(g: Parts, now: Now, at: number): SaveGame {
     },
     chats: g.inbox.threads.map(({ from, unread, texts }) => ({ from, unread, texts: texts.map((t) => ({ ...t })) })),
     empire: g.empire.save(),
-    estate: g.estate?.save(),
+    flats: g.flats?.save(),
   };
 }
 
@@ -166,7 +166,7 @@ export function restore(g: Parts, save: SaveGame): void {
   g.crime.records.push(...save.police.records.map(({ ago, kind, ...r }) => ({ ...r, kind: kind as CrimeKind, atSec: played - ago })));
   g.hunt.load(save.police.warrant, save.police.known);
   g.empire.load(save.empire);
-  g.estate?.load(save.estate);
+  g.flats?.load(save.flats);
 }
 
 /** Cómo estaba preparado un coche propio; uno ajeno va de serie. */

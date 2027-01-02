@@ -1,9 +1,9 @@
 import type { Vec2 } from '../../core/geom';
-import { pieceOf, USED } from '../../estate/catalog';
-import { Estate, STORE_MOST } from '../../estate/estate';
-import { LISTINGS, TIERS, type Listing, type Tier } from '../../estate/listings';
-import { areaOf } from '../../estate/plan';
-import type { HomeDesk } from '../../street/home';
+import { pieceOf, USED } from '../../flats/catalog';
+import { Flats, STORE_MOST } from '../../flats/flats';
+import { LISTINGS, TIERS, type Listing, type Tier } from '../../flats/listings';
+import { areaOf } from '../../flats/plan';
+import type { HomeDesk } from '../../street/flat';
 import type { Page, Phone } from '../phone';
 import { h } from '../dom';
 import { btn, euros, far, label, metres, para, row } from '../phoneKit';
@@ -29,7 +29,7 @@ const height = (l: Listing): string => (l.floor === 1 ? 'Primero' : `Planta ${l.
 /** Aplicación «Casas»: pisos en venta con su plano, y lo que se hace con los propios. */
 export function homesPage(phone: Phone, host: HomesHost): Page {
   const { desk } = host;
-  const { estate } = desk;
+  const { flats } = desk;
   const away = (l: Listing): string => metres(far(l.door, host.me()));
   const go = (l: Listing, cls = 'ph-main.soft'): HTMLElement => btn(cls, () => { host.guide(l.door, l.name); phone.toast('Marcado en el mapa.'); }, 'Cómo llegar');
 
@@ -54,8 +54,8 @@ export function homesPage(phone: Phone, host: HomesHost): Page {
   const home = (l: Listing): Page => ({
     title: l.name, tone: TONE, live: 1,
     body: () => {
-      const own = estate.has(l.id);
-      const decor = estate.decorOf(l);
+      const own = flats.has(l.id);
+      const decor = flats.decorOf(l);
       return [
         planArt(l, decor), h('div.ph-name', {}, h('b', {}, l.street), h('em', {}, own ? 'Tuyo' : euros(l.price))), para(l.text), ...facts(l),
         ...(own ? [
@@ -63,12 +63,12 @@ export function homesPage(phone: Phone, host: HomesHost): Page {
           ...(l.garage ? [label('Garaje'), ...(host.cars().length > 0 ? host.cars().map((c, i) => row({ title: c.name, sub: 'Que me lo dejen en la puerta', end: desk.parks ? 'Gratis' : 'Ve a casa' }, () => phone.toast(desk.parks ? host.bring(i) : 'Tienes que estar en casa o en la puerta.')))
             : [para('No tienes ningún coche.')])] : []),
           label('Domicilio'),
-          estate.main === l.id ? row({ title: 'Es tu domicilio', sub: estate.wake ? 'Al abrir la partida apareces aquí' : 'Al abrir la partida sigues donde la dejaste', end: 'Cambiar' }, () => { estate.wake = !estate.wake; phone.render(true); })
-            : row({ title: 'Ponerlo como domicilio', sub: 'Será donde puedas aparecer al abrir la partida' }, () => { estate.main = l.id; phone.render(true); }),
-          row({ title: 'Venderlo', sub: 'Los muebles van al almacén', end: euros(Estate.resale(l)) }, () => {
+          flats.main === l.id ? row({ title: 'Es tu domicilio', sub: flats.wake ? 'Al abrir la partida apareces aquí' : 'Al abrir la partida sigues donde la dejaste', end: 'Cambiar' }, () => { flats.wake = !flats.wake; phone.render(true); })
+            : row({ title: 'Ponerlo como domicilio', sub: 'Será donde puedas aparecer al abrir la partida' }, () => { flats.main = l.id; phone.render(true); }),
+          row({ title: 'Venderlo', sub: 'Los muebles van al almacén', end: euros(Flats.resale(l)) }, () => {
             if (desk.here === l) { phone.toast('Sal antes de casa.'); return; }
-            phone.go(confirm('Vender', `Te dan ${euros(Estate.resale(l))} por ${l.name}, menos de lo que costó. Los muebles van al almacén, donde caben ${STORE_MOST}: lo que no quepa, la pintura y los suelos se quedan con el piso.`, `Vender por ${euros(Estate.resale(l))}`, () => {
-              const got = estate.sell(l);
+            phone.go(confirm('Vender', `Te dan ${euros(Flats.resale(l))} por ${l.name}, menos de lo que costó. Los muebles van al almacén, donde caben ${STORE_MOST}: lo que no quepa, la pintura y los suelos se quedan con el piso.`, `Vender por ${euros(Flats.resale(l))}`, () => {
+              const got = flats.sell(l);
               if (got > 0) host.earn(got, `Venta de ${l.name}`);
               return got > 0 ? 'Vendido.' : null;
             }));
@@ -77,21 +77,21 @@ export function homesPage(phone: Phone, host: HomesHost): Page {
       ];
     },
     foot: () => [
-      ...(estate.has(l.id) ? [] : [btn('ph-main', () => {
+      ...(flats.has(l.id) ? [] : [btn('ph-main', () => {
         if (host.wallet.balance < l.price) { phone.toast(`Te faltan ${euros(l.price - host.wallet.balance)}.`); return; }
         phone.go(confirm('Comprar', `${l.name}, ${l.street}. Pagas ${euros(l.price)} ahora y es tuyo.`, `Pagar ${euros(l.price)}`, () => desk.buy(l) ?? 'No te llega.'));
       }, `Comprar por ${euros(l.price)}`)]),
-      go(l, estate.has(l.id) ? 'ph-main' : 'ph-main.soft'),
+      go(l, flats.has(l.id) ? 'ph-main' : 'ph-main.soft'),
     ],
   });
 
   const store = (): Page => ({
     title: 'Almacén', tone: TONE,
     body: () => {
-      const all = [...estate.store].map(([key, count]) => { const [piece, tint] = key.split(':'); return { piece: pieceOf(piece!)!, tint: Number(tint), count }; }).sort((a, b) => a.piece.name.localeCompare(b.piece.name, 'es'));
-      return [para(all.length > 0 ? `Guardas ${estate.stored} de ${STORE_MOST}. Se ponen gratis en cualquiera de tus casas. Toca una cosa para venderla.` : 'No guardas nada.'),
+      const all = [...flats.store].map(([key, count]) => { const [piece, tint] = key.split(':'); return { piece: pieceOf(piece!)!, tint: Number(tint), count }; }).sort((a, b) => a.piece.name.localeCompare(b.piece.name, 'es'));
+      return [para(all.length > 0 ? `Guardas ${flats.stored} de ${STORE_MOST}. Se ponen gratis en cualquiera de tus casas. Toca una cosa para venderla.` : 'No guardas nada.'),
         ...all.map(({ piece, tint, count }) => row({ title: piece.name, sub: count > 1 ? `${count} guardados` : 'Uno guardado', end: euros(Math.round(piece.price * USED)) }, () => {
-          const got = estate.sellPiece({ piece: piece.id, tint });
+          const got = flats.sellPiece({ piece: piece.id, tint });
           if (got > 0) host.earn(got, piece.name);
           phone.render(true);
         }))];
@@ -101,14 +101,14 @@ export function homesPage(phone: Phone, host: HomesHost): Page {
   return {
     title: 'Casas', tone: TONE, live: 2,
     body: () => {
-      const mine = estate.owned;
+      const mine = flats.owned;
       const tier = (t: Tier): HTMLElement[] => {
-        const list = LISTINGS.filter((l) => l.tier === t && !estate.has(l.id));
+        const list = LISTINGS.filter((l) => l.tier === t && !flats.has(l.id));
         return list.length === 0 ? [] : [label(TIERS[t]), ...list.map((l) => row({ title: l.name, sub: `${size(l)} · ${l.street} · ${away(l)}`, end: euros(l.price) }, () => phone.go(home(l))))];
       };
       return [
-        ...(mine.length > 0 ? [label('Tuyas'), ...mine.map((l) => row({ title: l.name, sub: `${size(l)} · ${away(l)}`, end: estate.main === l.id ? 'Domicilio' : '' }, () => phone.go(home(l))))] : [para('Aún no tienes casa. Se compra aquí o en el propio portal.')]),
-        ...(mine.length > 0 || estate.stored > 0 ? [row({ title: 'Almacén de muebles', sub: 'Lo que has retirado', end: `${estate.stored}` }, () => phone.go(store()))] : []),
+        ...(mine.length > 0 ? [label('Tuyas'), ...mine.map((l) => row({ title: l.name, sub: `${size(l)} · ${away(l)}`, end: flats.main === l.id ? 'Domicilio' : '' }, () => phone.go(home(l))))] : [para('Aún no tienes casa. Se compra aquí o en el propio portal.')]),
+        ...(mine.length > 0 || flats.stored > 0 ? [row({ title: 'Almacén de muebles', sub: 'Lo que has retirado', end: `${flats.stored}` }, () => phone.go(store()))] : []),
         ...(Object.keys(TIERS) as Tier[]).flatMap(tier),
       ];
     },

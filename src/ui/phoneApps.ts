@@ -11,7 +11,7 @@ import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 import { dealsPage, type DealsHost } from './apps/deals';
 import { zonesPage, type ZonesHost } from './apps/zones';
-import { homesPage, type HomesHost } from './apps/homes';
+import { homesPage, type HomesHost } from './apps/flats';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 

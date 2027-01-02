@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { CEILING_M } from '../estate/plan';
-import { pieceOf } from '../estate/catalog';
-import { MOST, outlineOf, TURN_DEG, turned, WHY, type Placed, type Why } from '../estate/decor';
-import type { Draft } from '../estate/estate';
+import { CEILING_M } from '../flats/plan';
+import { pieceOf } from '../flats/catalog';
+import { MOST, outlineOf, TURN_DEG, turned, WHY, type Placed, type Why } from '../flats/decor';
+import type { Draft } from '../flats/flats';
 import type { DecorateHooks, DecorateUi } from '../ui/decorate';
-import type { HomeDesk } from './home';
+import type { HomeDesk } from './flat';
 
 export interface DecorGame {
   camera(): THREE.Camera;
@@ -64,8 +64,8 @@ export class Decorating implements Pick<DecorateHooks, 'pick'> {
   }
 
   start(): void {
-    const { here, estate, interior } = this.home;
-    const draft = here && estate.draft(here);
+    const { here, flats, interior } = this.home;
+    const draft = here && flats.draft(here);
     if (!draft || !interior || this.draft) return;
     this.draft = draft;
     const me = this.game.at();
@@ -115,7 +115,7 @@ export class Decorating implements Pick<DecorateHooks, 'pick'> {
     sell: (kind) => {
       const { draft } = this;
       if (!draft || draft.dirty) return;
-      const got = this.home.estate.sellPiece(kind);
+      const got = this.home.flats.sellPiece(kind);
       if (got === 0) return;
       this.game.earn(got, pieceOf(kind.piece)!.name);
       this.game.sound('cash');
@@ -338,7 +338,7 @@ export class Decorating implements Pick<DecorateHooks, 'pick'> {
     const why = draft.shell.faults(draft.items);
     if (this.tell(why)) return;
     const { cost } = draft;
-    if (!this.home.estate.commit(draft, (n) => this.game.pay(n, 'Muebles y reforma'))) {
+    if (!this.home.flats.commit(draft, (n) => this.game.pay(n, 'Muebles y reforma'))) {
       this.ui.say('No te llega.', true);
       return;
     }

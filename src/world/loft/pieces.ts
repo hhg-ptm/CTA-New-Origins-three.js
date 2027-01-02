@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pieceOf, type Piece } from '../../estate/catalog';
+import { pieceOf, type Piece } from '../../flats/catalog';
 import { mulberry32 } from '../../core/rng';
 import { bakeMetricUv, type Materials } from '../../render/materials';
 import { buildPlant, cushion, box as boxed, lathe } from '../kit';

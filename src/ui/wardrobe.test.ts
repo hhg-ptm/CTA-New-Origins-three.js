@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOST_OUTFITS } from '../estate/estate';
+import { MOST_OUTFITS } from '../flats/flats';
 import { Wallet } from '../game/economy';
 import { GARMENTS, STARTING_GARMENTS } from '../game/style';
 import type { Outfit } from '../render/outfit';

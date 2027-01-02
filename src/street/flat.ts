@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import type { Vec2 } from '../core/geom';
-import { moodOf, pieceOf } from '../estate/catalog';
-import { outlineOf, type Placed } from '../estate/decor';
-import { shellOf, type Decor, type Draft, type Estate, type SavedEstate } from '../estate/estate';
-import { listingOf, LISTINGS, TIERS, type Listing } from '../estate/listings';
-import { areaOf, threshold } from '../estate/plan';
+import { moodOf, pieceOf } from '../flats/catalog';
+import { outlineOf, type Placed } from '../flats/decor';
+import { shellOf, type Decor, type Draft, type Flats, type SavedFlats } from '../flats/flats';
+import { listingOf, LISTINGS, TIERS, type Listing } from '../flats/listings';
+import { areaOf, threshold } from '../flats/plan';
 import { circleHitsPolygon } from '../core/geom';
 import type { Wallet } from '../game/economy';
 import type { Outfit } from '../render/outfit';
 import type { Offer, ShopSpec } from '../ui/shop';
-import { Interior } from '../world/estate/interior';
-import { Loft } from '../world/estate/loft';
+import { Interior } from '../world/loft/interior';
+import { Loft } from '../world/loft/loft';
 import { Block } from '../world/structures';
 import type { World } from '../world/world';
 
@@ -63,7 +63,7 @@ export class HomeDesk {
   private checkIn = 0;
   private items: readonly Placed[] = [];
 
-  constructor(readonly estate: Estate<Outfit>, private readonly game: HomeGame) {}
+  constructor(readonly flats: Flats<Outfit>, private readonly game: HomeGame) {}
 
   /** Vivienda en la que se está, propia o de visita. */
   get here(): Listing | null {
@@ -98,14 +98,14 @@ export class HomeDesk {
   prompt(at: Vec2): string | null {
     const l = this.doorNear(at);
     if (!l) return null;
-    return this.estate.has(l.id) ? `Entrar en casa: ${l.name}` : `Ver el piso en venta: ${l.name}`;
+    return this.flats.has(l.id) ? `Entrar en casa: ${l.name}` : `Ver el piso en venta: ${l.name}`;
   }
 
   /** Usa el portal que se tiene delante. */
   interact(at: Vec2): boolean {
     const l = this.doorNear(at);
     if (!l) return false;
-    if (this.estate.has(l.id)) this.go(l);
+    if (this.flats.has(l.id)) this.go(l);
     else this.game.show(this.sign(l));
     return true;
   }
@@ -120,7 +120,7 @@ export class HomeDesk {
     const inside = this.here === l;
     const offers = (): Offer[] => [
       ...(inside ? [] : [{ id: 'ver', name: 'Verlo por dentro', image: '', price: 0, verb: 'Subir a verlo', text: `${l.text} Se enseña sin compromiso, con los muebles que trae.`, run: () => this.climb(l) }]),
-      this.estate.has(l.id) ? inside ? { id: 'mio', name: l.name, image: '', price: 0, tag: 'Tuyo', verb: 'Quedarte', text: 'Ya es tuyo: puedes dormir, cambiarte y decorarlo.', run: () => { this.game.done(); return ''; } } : { id: 'mio', name: 'Entrar', image: '', price: 0, tag: 'Tuyo', verb: 'Entrar en casa', text: 'Ya es tuyo.', run: () => this.climb(l) }
+      this.flats.has(l.id) ? inside ? { id: 'mio', name: l.name, image: '', price: 0, tag: 'Tuyo', verb: 'Quedarte', text: 'Ya es tuyo: puedes dormir, cambiarte y decorarlo.', run: () => { this.game.done(); return ''; } } : { id: 'mio', name: 'Entrar', image: '', price: 0, tag: 'Tuyo', verb: 'Entrar en casa', text: 'Ya es tuyo.', run: () => this.climb(l) }
         : { id: 'comprar', name: 'Comprarlo', image: '', price: l.price, verb: 'Comprar', text: `${TIERS[l.tier]}, ${Math.round(areaOf(l.plan))} m² en la planta ${l.floor}.${l.garage ? ' Con garaje: te dejan el coche en la puerta.' : ''}`, ...(this.game.wallet.canAfford(l.price) ? {} : { blocked: 'No te llega' }), run: () => this.buy(l) ?? 'No te llega.' },
     ];
     return { name: 'Se vende', line: `${l.name}, ${l.street}.`, sign: { board: 0x2f5d50, trim: 0xd8b45a, ink: '#f5efdc', font: 'serif' }, money: () => this.game.wallet.balance, tabs: [{ title: 'El piso', empty: '', offers }] };
@@ -136,12 +136,12 @@ export class HomeDesk {
   /** Lo compra, aquí o por el móvil. Devuelve lo que se cuenta, o nada si no llega. */
   buy(l: Listing): string | null {
     const { wallet } = this.game;
-    const paid = this.estate.buy(l, (n) => {
+    const paid = this.flats.buy(l, (n) => {
       wallet.concept = l.name;
       return wallet.spend(n);
     });
     if (!paid) return null;
-    if (this.here === l) this.estate.inside = l.id;
+    if (this.here === l) this.flats.inside = l.id;
     this.game.sound('cash');
     return this.here === l ? `${l.name} es tuyo.` : `${l.name} es tuyo. Ya puedes entrar por el portal.`;
   }
@@ -150,13 +150,13 @@ export class HomeDesk {
   get parks(): boolean {
     const at = this.game.at();
     const l = this.here ?? this.doorNear(at);
-    return l !== null && l.garage === true && this.estate.has(l.id);
+    return l !== null && l.garage === true && this.flats.has(l.id);
   }
 
   /** Viviendas propias, para el mapa. Se rehace solo cuando cambian. */
   private marked: readonly (Vec2 & { name: string })[] = [];
   get marks(): readonly (Vec2 & { name: string })[] {
-    const { owned } = this.estate;
+    const { owned } = this.flats;
     if (owned.length !== this.marked.length || owned.some((l, i) => l.name !== this.marked[i]!.name)) this.marked = owned.map((l) => ({ x: l.door.x, z: l.door.z, name: l.name }));
     return this.marked;
   }
@@ -191,7 +191,7 @@ export class HomeDesk {
     if (!own) return false;
     const def = own.plot;
     const loft = new Loft(to, def, shellOf(to));
-    const decor = this.estate.decorOf(to);
+    const decor = this.flats.decorOf(to);
     this.interior = new Interior(this.game.world.mats, loft, (room) => decor.looks[room]!, decor.items);
     own.gone = true;
     own.setHidden(false);
@@ -200,7 +200,7 @@ export class HomeDesk {
     this.game.scene.add(this.interior.root);
     this.game.world.loft = loft;
     this.settle(decor);
-    this.estate.inside = this.estate.has(to.id) ? to.id : null;
+    this.flats.inside = this.flats.has(to.id) ? to.id : null;
     const at = threshold(to.plan);
     const p = loft.toWorld(at.x, at.z);
     const q = loft.toWorld(at.x + at.dx, at.z + at.dz);
@@ -227,7 +227,7 @@ export class HomeDesk {
     this.interior = null;
     this.stub = null;
     this.game.world.loft = null;
-    this.estate.inside = null;
+    this.flats.inside = null;
     this.items = [];
     this.game.relit();
   }
@@ -253,7 +253,7 @@ export class HomeDesk {
   refresh(): void {
     const { interior, here } = this;
     if (!interior || !here) return;
-    const decor = this.estate.decorOf(here);
+    const decor = this.flats.decorOf(here);
     interior.paint((room) => decor.looks[room]!);
     interior.furnish(decor.items);
     this.settle(decor);
@@ -296,14 +296,14 @@ export class HomeDesk {
   /** Qué se puede hacer con la tecla de usar. */
   promptIn(at: Vec2): string | null {
     const spot = this.spot(at);
-    const own = this.here !== null && this.estate.has(this.here.id);
+    const own = this.here !== null && this.flats.has(this.here.id);
     if (spot && own) return { bed: 'Echarte a dormir', wardrobe: 'Abrir el armario', desk: 'Consultar tus negocios' }[spot.use];
     if (this.atDoor(at)) return this.here?.plan.entry.lift ? 'Bajar a la calle' : 'Salir a la calle';
     return null;
   }
 
   get mine(): boolean {
-    return this.here !== null && this.estate.has(this.here.id);
+    return this.here !== null && this.flats.has(this.here.id);
   }
 
   use(at: Vec2): void {
@@ -408,7 +408,7 @@ export class HomeDesk {
 }
 
 /** En qué vivienda toca aparecer al abrir esa partida. */
-export function wakingIn(saved: Pick<SavedEstate, 'main' | 'wake' | 'inside' | 'homes'> | undefined): Listing | null {
+export function wakingIn(saved: Pick<SavedFlats, 'main' | 'wake' | 'inside' | 'homes'> | undefined): Listing | null {
   const id = saved && (saved.wake ? saved.main : saved.inside);
   return id && saved.homes.some((h) => h.id === id) ? listingOf(id) ?? null : null;
 }
