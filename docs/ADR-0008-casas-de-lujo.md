@@ -10,7 +10,7 @@
 | 1 | Casa moderna de Mejostilla, armario, armero y elegir dónde se aparece | Hecha |
 | 2 | Cama, tele y ducha | Hecha |
 | 3 | Piscina y nado | Hecha |
-| 4 | Alcohol y borrachera | Pendiente |
+| 4 | Alcohol y borrachera | Hecha |
 | 5 | Ático con ascensor | Pendiente |
 | 6 | El resto de propiedades | Pendiente |
 
@@ -68,7 +68,13 @@ El vaso es real (`src/world/estates/basin.ts`): el terreno se corta en su borde 
 como estaban. Nadando se guarda el arma y no se dispara. El agua no es un refugio: la policía detiene desde el borde, y quien pasa a estar detenido acaba en la orilla.
 El bañador está en el armario y no se guarda en la partida: al salir de la finca se vuelve a la ropa de antes.
 
-### 9. Partida, versión 5
+### 9. La borrachera es una cifra
+
+`src/core/tipsy.ts` cuenta copas: cada sorbo entra poco a poco y se pasa con las horas, antes durmiendo. De esa cifra salen el balanceo de la cámara, las eses, el
+volante tardío y la cara. Con siete copas no se sirve más. No se guarda en la partida: al continuar se está sereno. La opción «Balanceo al beber» quita solo
+el de la cámara. A quien conduce bebido lo para la patrulla que lo ve, con una estrella y 500 € de multa; los vecinos no lo denuncian.
+
+### 10. Partida, versión 5
 
 Añade `armoury`: lo que hay en el armero de cada casa. Las anteriores se abren con él vacío. Al continuar, quien tiene una casa de lujo elige si aparece
 donde lo dejó o en ella, salvo que al guardar estuviera malherido, detenido o perseguido. El invitado puede comprar, pero no conserva nada.

@@ -398,7 +398,7 @@ export class Player {
     this.root.add(model);
     this.load = this.mats ? new Carried(model, this.mats).measure() : null;
     if (this.hauling) this.load?.show('sack', true);
-    if (this.gadget) this.load?.show('phone', true);
+    if (this.gadget && this.gadget !== 'drink') this.load?.show('phone', true);
     attachArms(this.hold, model);
     const hand = model.getObjectByName('Hand');
     if (hand instanceof THREE.SkinnedMesh) {
@@ -448,11 +448,23 @@ export class Player {
   }
 
   /** Móvil en la mano: mirándolo, en la oreja o haciendo una foto. También, las manos en alto. */
-  private gadget: 'phone' | 'call' | 'film' | 'handsup' | null = null;
-  private gadgetWeight = 0;
-  private lastGadget: 'phone' | 'call' | 'film' | 'handsup' = 'phone';
+  private gadget: 'phone' | 'call' | 'film' | 'handsup' | 'drink' | null = null;
+  /** El vaso que lleva y por dónde va el sorbo, de 0 a 1. */
+  private glass: 'beer' | 'wine' | 'tumbler' | 'shot' | null = null;
+  private sip = 0;
+  /** Lo que se tambalea, de 0 a 1. */
+  reel = 0;
 
-  handset(use: 'phone' | 'call' | 'film' | 'handsup' | null): void {
+  toast(glass: typeof this.glass, sip: number): void {
+    if (glass !== this.glass && this.glass) this.load?.show(this.glass, false);
+    this.glass = glass;
+    this.sip = sip;
+  }
+
+  private gadgetWeight = 0;
+  private lastGadget: 'phone' | 'call' | 'film' | 'handsup' | 'drink' = 'phone';
+
+  handset(use: 'phone' | 'call' | 'film' | 'handsup' | 'drink' | null): void {
     if (use === this.gadget) return;
     this.gadget = use;
     if (use) this.lastGadget = use;
@@ -462,16 +474,36 @@ export class Player {
   /** Lo que mueve el gesto se mezcla con lo que ya hiciera el cuerpo, para sacarlo y guardarlo sin saltos. */
   private poseHandset(dt: number): void {
     const out = this.gadget !== null && !this.handling;
-    this.load?.show('phone', out && this.gadget !== 'handsup');
+    this.load?.show('phone', out && this.gadget !== 'handsup' && this.gadget !== 'drink');
+    if (this.glass) this.load?.show(this.glass, out && this.gadget === 'drink');
     this.gadgetWeight = approach(this.gadgetWeight, out ? 1 : 0, 9, dt);
     if (this.gadgetWeight < 0.02) return;
-    for (const [bone, turn] of Object.entries(gesturePose(this.lastGadget, this.time).bones)) {
+    for (const [bone, turn] of Object.entries(gesturePose(this.lastGadget, this.lastGadget === 'drink' ? this.sipTime() : this.time).bones)) {
+      if (this.through && this.lastGadget === 'drink' && bone === 'HeadPivot') continue;
       const node = this.rig[bone as keyof typeof this.rig];
       if (!node || !turn || (this.lastGadget !== 'film' && this.lastGadget !== 'handsup' && bone.endsWith('Left'))) continue;
       const before = node.quaternion.clone();
       this.poseRig(bone as keyof typeof this.rig, ...turn);
       node.quaternion.slerp(before, 1 - this.gadgetWeight);
     }
+  }
+
+  /** Por dónde va el gesto de beber. Desde los ojos no se sube del todo: el vaso se comería la imagen. */
+  private sipTime(): number {
+    if (this.sip <= 0) return 0;
+    const t = 0.6 + 2.3 * this.sip;
+    if (!this.through) return t;
+    return this.sip < 0.5 ? Math.min(t, 0.93) : Math.max(t, 2.56);
+  }
+
+  /** Bebido: el tronco se va a los lados y la cabeza cuelga. */
+  private poseReel(): void {
+    const k = this.reel;
+    const [a, b] = [Math.sin(this.time * 1.5), Math.sin(this.time * 1.1 + 0.8)];
+    this.rig.TorsoPivot?.rotateZ(0.13 * k * a);
+    this.rig.TorsoPivot?.rotateX(-0.1 * k * (0.5 + 0.5 * b));
+    this.rig.HeadPivot?.rotateZ(-0.16 * k * b);
+    this.rig.HeadPivot?.rotateX(-0.12 * k);
   }
 
   /** Parado, se vuelve hacia aquí: con quien habla. */
@@ -1906,6 +1938,7 @@ export class Player {
     this.propFoot(world, !moving && this.duck < 0.05 && !this.perched && !this.aloft && this.jumpHeight === 0 && !this.dancing && !this.aiming && !this.hauling && !this.workAt && !this.fidget && this.rhythm < 0.05 && this.attackTime <= 0, frameDt);
     this.fadePose(frameDt);
     if (!this.hasWeapon) this.poseHandset(frameDt);
+    if (this.reel > 0.02) this.poseReel();
     const chest = this.rig.TorsoPivot;
     if (chest) {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);

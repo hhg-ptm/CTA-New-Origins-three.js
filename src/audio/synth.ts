@@ -265,6 +265,19 @@ export const RECIPES = {
       out[i]! += (low.run(n, 1100).bp * 0.5 + high.run(n, 4200).bp * 0.8) * Math.min(1, t / 0.35, (1.5 - t) / 0.35);
     }
   }),
+  // Un chorro que va llenando el vaso: sube de tono.
+  pour: make(1.1, 0.4, 1, (out, rnd) => {
+    const run = new Filter(0.25);
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      out[i]! += run.run(rnd() * 2 - 1, 500 + 900 * t).bp * 0.5 * Math.min(1, t / 0.08, (1.1 - t) / 0.15);
+    }
+    for (let i = 0; i < 12; i += 1) tone(out, 0.08 + i * 0.08, 380 + i * 45 + rnd() * 120, 0.02, 0.16);
+  }),
+  sip: make(0.4, 0.35, 0.7, (out, rnd) => {
+    burst(out, rnd, { decay: 0.1, attack: 0.05, gain: 0.3, from: 1500, to: 2600, kind: 'bp', q: 2 });
+    tone(out, 0.2, 210, 0.04, 0.5, 130);
+  }),
   doorOpen: make(0.35, 0.6, 1.4, (out, rnd) => {
     clank(out, rnd, 0, 760, 0.02, 0.9);
     burst(out, rnd, { at: 0.05, decay: 0.08, attack: 0.04, gain: 0.25, from: 900, kind: 'bp', q: 3 });

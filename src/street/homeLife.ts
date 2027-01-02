@@ -2,7 +2,7 @@ import type { Armoury } from '../game/armoury';
 import type { Inventory } from '../game/inventory';
 import { rivals } from '../game/loadout';
 import { weaponById, type Arsenal } from '../game/weapons';
-import type { ShopSpec } from '../ui/shop';
+import type { ShopSpec, ShopTab } from '../ui/shop';
 import { trunkScreen, type TrunkDesk } from '../ui/trunkScreen';
 import type { Spot } from '../world/estates/villa';
 import type { World } from '../world/world';
@@ -25,6 +25,10 @@ export interface HomeGame {
   /** Sentarse, tumbarse y ducharse. */
   repose: ReposeGame;
   swim: SwimGame;
+  /** Lo que hay en el mueble bar. */
+  cellar(): ShopTab[];
+  /** Ya tiene un vaso en la mano: la tecla es para beber. */
+  holding(): boolean;
   /** Se prueba su ropa ante el armario. */
   wardrobe(): void;
   sound(what: 'latch' | 'rack'): void;
@@ -39,7 +43,7 @@ export interface Body {
 
 const REACH_M = 1;
 const RESTS: Readonly<Record<RestKind, string>> = { sofa: 'Ver la tele', bed: 'Tumbarte', shower: 'Ducharte' };
-const PROMPTS = { closet: 'Abrir el armario', armoury: 'Abrir el armero', ...RESTS } as const;
+const PROMPTS = { closet: 'Abrir el armario', armoury: 'Abrir el armero', bar: 'Servirte una copa', ...RESTS } as const;
 type Used = keyof typeof PROMPTS;
 const rests = (kind: string): kind is RestKind => kind in RESTS;
 const used = (kind: Spot['kind']): kind is Used => kind in PROMPTS;
@@ -123,7 +127,7 @@ export class HomeLife {
     let least = REACH_M;
     for (const spot of villa.spots) {
       const away = Math.hypot(spot.stand.x - x, spot.stand.z - z);
-      if (spot.floor !== floor || away > least || !used(spot.kind)) continue;
+      if (spot.floor !== floor || away > least || !used(spot.kind) || (spot.kind === 'bar' && this.game.holding())) continue;
       least = away;
       best = spot as Spot & { kind: Used };
     }
@@ -144,6 +148,11 @@ export class HomeLife {
     if (rests(kind)) {
       const villa = this.game.world.villaAt(at.x, at.z)!;
       this.repose.begin(kind, here.spot, kind === 'sofa' ? villa.spots.find((s) => s.kind === 'tv' && s.floor === at.floor) ?? null : null);
+      return true;
+    }
+    if (kind === 'bar') {
+      const { game } = this;
+      game.show({ name: 'Mueble bar', line: 'Hoy invitas tú.', tabs: game.cellar(), money: game.money, onClose: game.closed });
       return true;
     }
     this.game.sound('latch');

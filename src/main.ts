@@ -104,6 +104,11 @@ import { FARE, inService } from './game/timetable';
 import { minutesTo } from './game/stopTalk';
 import { StopScreen } from './render/stopScreen';
 import { Bather, swimwear } from './render/swimwear';
+import { Tipsy } from './core/tipsy';
+import { Glass } from './street/glass';
+import { DRINKS, type Drink } from './game/drinks';
+import { GLASSWARE } from './game/props';
+import { DAY_MINUTES } from './render/daynight';
 import { basinOf, toWater, type Basin } from './world/estates/basin';
 import { Telly } from './render/telly';
 import { Washing } from './render/washing';
@@ -2762,6 +2767,7 @@ function playerMood(): Mood | undefined {
   if (said) return said;
   if (swing) return 'angry';
   if (player.isAiming || picking) return 'focus';
+  if (tipsy.stage > 1) return 'drunk';
   if (health < 35) return 'worried';
   if (!vehicle.occupied && player.pace > 3.4) return 'effort';
   return crime.wantedLevel >= 2 ? 'worried' : undefined;
@@ -2967,6 +2973,7 @@ function ticketPlayer(): void {
 
 let policeEye = 0;
 let slackOff = 0;
+let weaving = 0;
 let nameTime = 0;
 /** Tramo por el que va y a qué altura, para saber si se ha saltado una línea de detención. */
 let lastRoad: { link: number; along: number } | null = null;
@@ -2982,13 +2989,20 @@ function watchDriving(dt: number): void {
     lastRoad = null;
     return;
   }
-  const report = (text: string): void => {
+  const report = (text: string, kind: CrimeKind = 'reckless'): void => {
     slackOff = 25;
     deed = guise();
-    crime.report('reckless', 1, vehicle.x, vehicle.z, performance.now() / 1000);
+    crime.report(kind, 1, vehicle.x, vehicle.z, performance.now() / 1000);
     raise(vehicle);
     notify(text, 3600);
   };
+  // Haciendo eses un rato delante de una patrulla, cuanto más bebido antes lo ven.
+  weaving = tipsy.stage > 1 ? weaving + 0.2 * (0.5 + tipsy.level) : 0;
+  if (weaving > 1.2) {
+    weaving = 0;
+    report('La patrulla te ha visto hacer eses: has bebido. Para el coche.', 'drunk_driving');
+    return;
+  }
   const kmh = Math.abs(vehicle.speed) * 3.6;
   if (kmh > 90) {
     report(`Un agente te ha visto a ${Math.round(kmh)} km/h. Para si no quieres líos.`);
@@ -3147,7 +3161,7 @@ const thumbs = new Thumbs();
 const shopUi = new ShopUi(releaseInput);
 const wheel = new WeaponWheel();
 /** Se guarda entre partidas, como las teclas. */
-const settings = { hints: store.getItem('cta-ayudas') !== '0', sharp: store.getItem('cta-nitidez') !== '0', glow: store.getItem('cta-brillos') !== '0' };
+const settings = { hints: store.getItem('cta-ayudas') !== '0', sharp: store.getItem('cta-nitidez') !== '0', glow: store.getItem('cta-brillos') !== '0', sway: store.getItem('cta-balanceo') !== '0' };
 const fullScreen = new FullScreen();
 const menu = new PauseMenu(bindings, {
   close: releaseInput,
@@ -3163,6 +3177,10 @@ const menu = new PauseMenu(bindings, {
       store.setItem('cta-nitidez', settings.sharp ? '1' : '0');
       pace.reset();
       applySharpness();
+    } },
+    { label: 'Balanceo al beber', note: 'La cámara se mece si has bebido. Quítalo si te marea: lo demás sigue igual.', value: () => settings.sway, flip() {
+      settings.sway = !settings.sway;
+      store.setItem('cta-balanceo', settings.sway ? '1' : '0');
     } },
     { label: 'Efectos de luz', note: 'Resplandor de las luces y sombra en los rincones.', value: () => settings.glow, flip() {
       settings.glow = !settings.glow;
@@ -3294,7 +3312,7 @@ async function warmUp(): Promise<void> {
   const crown = mats.foliage('broad');
   crown.vertexColors = true;
   for (const material of [plain({ map: drawn, emissiveMap: drawn, alphaTest: 0.4 }), mats.foliage('flower'), crown, mats.glass, mats.spill, plain({}), plain({ map: drawn, emissiveMap: drawn }), plain({ map: drawn, alphaTest: 0.45 }), plain({ map: drawn }), POOL_BLUE, POND, SPRAY, new THREE.MeshBasicMaterial()]) spare.push(standIn(material, { batched: true }));
-  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(POOL_CLEAR), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(washing.frosted), standIn(telly.face.material), standIn(washing.water, { many: true }), standIn(mats.roofTiles()));
+  spare.push(standIn(plain({ map: drawn, alphaTest: 0.45 })), standIn(crossingFace()), standIn(POOL_BLUE), standIn(POOL_CLEAR), standIn(GLASSWARE), standIn(BROOK), standIn(mats.curtain), standIn(mats.pane), standIn(washing.frosted), standIn(telly.face.material), standIn(washing.water, { many: true }), standIn(mats.roofTiles()));
   // Muros de ladrillo visto y de piedra de los edificios grandes, que no se funden con los demás.
   spare.push(standIn(mats.plasterTinted(0x9a6450)), standIn(mats.surface('ashlar')));
   for (const { id } of WEAPON_CATALOG) spare.push(createWeaponModel(id));
@@ -3540,6 +3558,36 @@ function saleOffers(): Offer[] {
       return `Vendida por ${result.price} €.${left > 0 ? ` No te cabían ${left} balas y se han ido con ella.` : ''}`;
     },
   }));
+}
+
+const tipsy = new Tipsy();
+const glass = new Glass({
+  tipsy,
+  busy: () => vehicle.occupied || ride !== null || carrier() !== null || player.fallen || player.tied || player.haul || downFor >= 0 || custody !== null || away !== null || homeLife.busy || arsenal.equippedId !== null || creative.flying,
+  moving: () => player.pace > 0.3,
+  pour: (seconds) => player.give(seconds),
+  sound: (what) => sound.play(what === 'down' ? 'empty' : what, null, { gain: what === 'down' ? 0.2 : 0.5 }),
+  note: (text) => notify(text, 3200),
+});
+/** Una copa: en un bar se paga y la ponen en la mano; en casa se la sirve él. */
+function drinkOffer(drink: Drink, home: boolean): Offer {
+  const { refusal } = glass;
+  return {
+    id: drink.id, name: drink.name, image: thumbs.get(drink.id), price: home ? 0 : drink.price, text: drink.text, verb: home ? 'Servirte' : 'Pedir', stats: [{ label: 'Alcohol', value: drink.units / 1.5, text: `${drink.units.toLocaleString('es-ES')} copas` }],
+    ...(refusal ? { blocked: refusal } : !home && !wallet.canAfford(drink.price) ? { blocked: 'No te llega' } : {}),
+    run() {
+      arsenal.holster();
+      syncEquippedWeapon();
+      if (home) {
+        shopUi.close();
+        glass.serve(drink);
+        return '';
+      }
+      wallet.spend(drink.price);
+      glass.take(drink);
+      return `${drink.name}: la tienes en la mano.`;
+    },
+  };
 }
 
 function goodOffer(good: Good): Offer {
@@ -4020,7 +4068,7 @@ function openShop(shop: Building, focus?: string): void {
     money: () => wallet.balance,
     tabs: kind === 'gunshop' ? [
       { title: 'Armas', empty: '', offers: () => weaponOffers(shop) }, { title: 'Munición', empty: '', offers: ammoOffers }, { title: 'Vender', empty: 'No llevas ningún arma que vender.', offers: saleOffers },
-    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[shop.def.fit?.club ? 'club' : (kind as 'store' | 'bar')].map(goodOffer) }],
+    ] : [{ title: 'Para tomar', empty: '', offers: () => GOODS_ON_SALE[shop.def.fit?.club ? 'club' : (kind as 'store' | 'bar')].map(goodOffer) }, ...(kind === 'bar' || shop.def.fit?.club ? [{ title: 'Con alcohol', empty: '', offers: () => DRINKS[shop.def.fit?.club ? 'club' : 'bar'].map((d) => drinkOffer(d, false)) }] : [])],
   }, focus);
 }
 
@@ -4221,13 +4269,15 @@ function interact(): void {
     return;
   }
   const shop = world.shopAt(px, pz, player.floor);
+  // En la barra, primero se bebe lo que se tiene en la mano.
+  if (shop && glass.use()) return;
   if (shop) {
     openShop(shop);
     return;
   }
   const pickup = pickupNear();
   if (pickup) takePickup(pickup);
-  else if (!crowd.corners.engage(presence)) petDog();
+  else if (!crowd.corners.engage(presence) && !petDog()) glass.use();
 }
 
 // ------------------------------------------------------------------ ganzúa
@@ -4425,6 +4475,8 @@ function updateBreakIn(dt: number): void {
 
 function tryAttack(held = false): void {
   if (vehicle.occupied || ride || carrier() || homeLife.busy || player.tied || player.handling || dialogOpen() || attackDelay > 0 || downFor >= 0) return;
+  if (!held && glass.use()) return;
+  if (held && glass.held) return;
   if (picking) stopPicking();
   if (searching) stopSearch();
   const aim = aimDirection();
@@ -5670,6 +5722,7 @@ const BUSINESS_HOUR_S = 30;
 function sleepThrough(hours: number): void {
   cycle.hour = (cycle.hour + hours) % 24;
   cycle.update(0);
+  tipsy.sleep(hours);
   premises.empire.update(Math.min(hours * BUSINESS_HOUR_S, (played() - wokeAt) / 2));
   wokeAt = played();
   health = Math.min(MAX_HEALTH, health + MAX_HEALTH * (hours / 8));
@@ -5730,6 +5783,8 @@ const homeLife = new HomeLife({
     syncEquippedWeapon();
     refreshHudNow();
   },
+  holding: () => glass.held !== null,
+  cellar: () => [{ title: 'Qué te sirves', empty: '', offers: () => DRINKS.home.map((d) => drinkOffer(d, true)) }],
   wardrobe: () => openMirror('closet', {}),
   sound: (what) => sound.play(what === 'rack' ? 'magIn' : 'doorOpen', null, { gain: what === 'rack' ? 0.4 : 0.25 }),
 });
@@ -5887,7 +5942,8 @@ function updatePhone(dt: number, able: boolean): void {
     syncEquippedWeapon();
   }
   phone.update(dt, cycle.label);
-  player.handset(handsUp ? 'handsup' : phone.open && !vehicle.occupied && !carrier() ? phonePose : null);
+  player.toast(glass.held, glass.sip);
+  player.handset(handsUp ? 'handsup' : phone.open && !vehicle.occupied && !carrier() ? phonePose : glass.held ? 'drink' : null);
   // Quien se presenta da su número al rato.
   numbersIn -= dt;
   if (numbersIn > 0) return;
@@ -6506,19 +6562,23 @@ function step(dt: number, now: number): void {
   if (aim) player.setAim(aim.dx, aim.dz, aiming);
   limp = able ? Math.max(0, limp - dt) : 0;
   steady = steadied(steady, dt, aiming, suspect.speed);
+  tipsy.update(dt, (dt * 24) / (DAY_MINUTES * 60));
+  glass.update(dt);
+  player.reel = tipsy.level;
   const input = drive ?? (cabDark > 0 || custody || away ? { x: 0, z: 0, run: false } : {
     x: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
     z: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
     run: pressed('run') && !player.haul && !phone.open,
-    speedScale: (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1) * (player.floor === 0 ? 1 - Math.min(0.5, world.waterAt(player.position.x, player.position.z, player.position.y) * 1.5) : 1),
+    speedScale: tipsy.pace * (aiming ? 0.62 : 1) * (limp > 0 ? 0.72 : 1) * (player.floor === 0 ? 1 - Math.min(0.5, world.waterAt(player.position.x, player.position.z, player.position.y) * 1.5) : 1),
   });
+  if (!drive) tipsy.stagger(input);
   if (onFoot && !homeLife.busy && !ride && !creative.flying) homeLife.idle(dt, player.jumpHeightNow > 0.05 || player.tied);
   if (bather.on && !inYard(player.position.x, player.position.z)) bather.wear(false);
   if (vehicle.occupied) {
     wadeCar(vehicle, dt);
     const hits = vehicle.update(dt, !able ? { throttle: 0, steer: 0, brake: true } : {
       throttle: (pressed('forward') ? 1 : 0) - (pressed('back') ? 1 : 0),
-      steer: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
+      steer: tipsy.steer((pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0), dt),
       brake: pressed('jump'),
     }, traffic.around(vehicle), npcs.agents);
     runOver(hits);
@@ -6775,6 +6835,13 @@ function step(dt: number, now: number): void {
   // un talud o un muro de contención tapa al jugador.
   iso.follow(cameraTarget, dt, inside ? undefined : (from) => world.terrainHides(cameraTarget, from));
   const lens = activeCamera() as THREE.PerspectiveCamera;
+  if (settings.sway && tipsy.level > 0) {
+    const { roll, yaw, pitch } = tipsy.sway();
+    lens.rotateZ(roll);
+    lens.rotateY(yaw);
+    lens.rotateX(pitch);
+    lens.updateMatrixWorld();
+  }
   burnRubber(dt);
   fallenParts.update(dt, (x, z, y) => world.restAt(x, z, y), (x, z, y) => world.collide(x, z, 0.3, 0, y));
   fx.update(dt, (finish.height / 2) * lens.projectionMatrix.elements[5]!, 1 - cycle.night);
@@ -6863,10 +6930,12 @@ function promptsAt(px: number, pz: number): Prompt[] {
     list.push(key('use', taken ? `Robar ${CAR_MODELS[car.kind].name}` : `Subir: ${CAR_MODELS[car.kind].name}`, taken));
   } else if (droppedNear()) list.push(key('use', `Coger ${droppedNear()!.slot.item.name.toLowerCase()}`));
   else if (dealerAt(px, pz)) list.push(key('use', 'Ver lo que hay en venta'));
+  else if (shop && glass.prompt) list.push(key('use', glass.prompt));
   else if (shop) list.push(key('use', { gunshop: 'Ver el escaparate', clothes: 'Probarte ropa', barber: 'Arreglarte el pelo', store: 'Pedir algo', bar: 'Pedir algo' }[shop.def.kind as ShopKind]));
   else if (pickupNear()) list.push(key('use', 'Recoger el arma', true));
   else if (crowd.corners.prompt(presence)) return [...list, key('use', crowd.corners.prompt(presence)!), ...(crowd.mark(presence) ? [key('rob', 'Atracar', true)] : [])];
   else if (player.floor === 0 && dogs.within(px, pz, 1.7)) list.push(key('use', `Acariciar a ${dogNameOf(dogs.within(px, pz, 1.7)!)}`));
+  else if (glass.prompt) list.push(key('use', glass.prompt));
   const clerk = crowd.clerkAt(presence);
   if (clerk && crowd.tillLeft(clerk) < 1) list.push(key('rob', 'Atracar la caja', true));
   else if (!shop && crowd.mark(presence)) list.push(key('rob', 'Atracar', true));
@@ -7025,6 +7094,8 @@ interface CtaApi {
   squad(x: number, z: number, count: number, national: boolean, first?: number): number[];
   /** Fija el nivel de alerta (0–100). */
   heat(value: number): void;
+  /** Copas ya en la sangre. */
+  drunk(units: number): void;
   arm(weaponId: string): void;
   pick(sx: number, sy: number): Array<Record<string, unknown>>;
   state(): {
@@ -7265,6 +7336,10 @@ const api: CtaApi = {
     car.settle(world);
     car.beacons = lit;
     car.root.visible = true;
+  },
+  drunk(units) {
+    tipsy.sober();
+    tipsy.blood = units;
   },
   heat(value: number): void {
     crime.heat = value;
