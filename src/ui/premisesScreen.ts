@@ -1,6 +1,6 @@
 import type { Business, Work } from '../empire/business';
 import { GOODS, placeName, PREMISES, priceOf, type Site } from '../empire/catalog';
-import type { Refusal } from '../empire/empire';
+import type { Empire, Refusal } from '../empire/empire';
 import { deskImage, goodImage, premisesImage } from './premisesArt';
 import type { Offer, ShopSign, ShopSpec, ShopTab, Stat } from './shop';
 import { storeOffers, takeOffers, type TrunkDesk } from './trunkScreen';
@@ -13,7 +13,7 @@ export function workText(b: Business): string {
   const { recipe, feed } = b.type;
   const said: Record<Work, string> = {
     idle: 'Solo almacén', working: recipe ? `En marcha · lote en ${minutes(recipe.seconds - Math.max(0, b.batch))}` : '', paused: 'Parado por ti', full: 'Parado: no cabe más',
-    feed: `Parado: falta ${feed?.name.toLowerCase() ?? 'material'}`, input: `Parado: falta ${GOODS.find((g) => g.id === recipe?.from)?.name.toLowerCase() ?? 'mercancía'}`, debt: `Parado: debes ${euros(b.debt)}`,
+    feed: `Parado: falta ${feed?.name.toLowerCase() ?? 'material'}`, input: `Parado: falta ${GOODS.find((g) => g.id === recipe?.from)?.name.toLowerCase() ?? 'mercancía'}`, debt: `Parado: debes ${euros(b.debt)}`, sealed: `Precintado por la policía: ${minutes(b.sealed)}`,
   };
   return said[b.work];
 }
@@ -22,8 +22,8 @@ export const stockText = (b: Business): string => GOODS.filter((g) => b.stock[g.
 
 const gauge = (label: string, have: number, most: number): Stat => ({ label, value: most > 0 ? have / most : 0, text: `${have} / ${most}` });
 export const statsOf = (b: Business): Stat[] => [
-  ...(b.type.recipe ? [{ label: 'Lote', value: b.progress, text: `${Math.round(b.progress * 100)} %` }, gauge('Material', b.feed, b.type.feedRoom)] : []),
-  gauge('Almacén', b.stored, b.type.room),
+  ...(b.type.recipe ? [{ label: 'Lote', value: b.progress, text: `${Math.round(b.progress * 100)} %` }, gauge('Material', b.feed, b.feedRoom)] : []),
+  gauge('Almacén', b.stored, b.room),
 ];
 
 /** El cartel de «se vende». */
@@ -53,13 +53,13 @@ export interface DeskHooks {
 
 const SCREEN: ShopSign = { board: 0x16262e, trim: 0x8fe0c0, ink: '#d8f4ea', font: 'narrow' };
 
-/** El ordenador del local: trabajo, material, caja y gente. */
-export function deskScreen(b: Business, hooks: DeskHooks, people?: ShopTab): ShopSpec {
+/** El ordenador del local: trabajo, material y caja, y detrás las pestañas que se le pasen. */
+export function deskScreen(b: Business, hooks: DeskHooks, empire: Pick<Empire, 'feedCost'>, more: readonly ShopTab[] = []): ShopSpec {
   const { recipe, feed } = b.type;
   const lot = (qty: number): Offer => {
-    const price = qty * (feed?.price ?? 0);
+    const price = empire.feedCost(b, qty);
     const blocked = b.ordered > 0 && b.feedSpace <= 0 ? 'Ya viene de camino' : b.feedSpace < qty ? 'No cabe más material' : hooks.money() < price ? 'No te llega' : undefined;
-    return { id: `material-${qty}`, name: `${feed?.name} × ${qty}`, image: deskImage('feed'), price, verb: 'Pedir', text: `Llega en un minuto al palé de la entrada. ${b.feed} en el local${b.ordered > 0 ? ` y ${b.ordered} de camino` : ''}; caben ${b.type.feedRoom}.`, ...(blocked ? { blocked } : {}), run: () => hooks.supply(qty) };
+    return { id: `material-${qty}`, name: `${feed?.name} × ${qty}`, image: deskImage('feed'), price, verb: 'Pedir', text: `Llega en un minuto al palé de la entrada. ${b.feed} en el local${b.ordered > 0 ? ` y ${b.ordered} de camino` : ''}; caben ${b.feedRoom}.`, ...(blocked ? { blocked } : {}), run: () => hooks.supply(qty) };
   };
   const work: ShopTab = {
     title: 'Trabajo', empty: '', brief: () => workText(b),
@@ -78,14 +78,14 @@ export function deskScreen(b: Business, hooks: DeskHooks, people?: ShopTab): Sho
     offers: () => [
       ...(b.debt > 0 ? [{ id: 'deuda', name: 'Pagar lo que se debe', image: deskImage('cash'), price: b.debt, verb: 'Pagar', text: 'Luz, agua y alquiler del suelo. Con recibos pendientes no se trabaja.', ...(hooks.money() < b.debt ? { blocked: 'No te llega' } : {}), run: () => hooks.deposit(b.debt) }] : []),
       ...[100, 500, 2000].map((n): Offer => ({
-        id: `meter-${n}`, name: `Meter ${euros(n)}`, image: deskImage('cash'), price: 0, tag: '', verb: 'Dejar en la caja', text: `De aquí salen los ${euros(b.type.upkeep)} de cada jornada. Hay para ${Math.floor(b.cash / b.type.upkeep)}.`, ...(hooks.money() < n ? { blocked: 'No te llega' } : {}), run: () => hooks.deposit(n),
+        id: `meter-${n}`, name: `Meter ${euros(n)}`, image: deskImage('cash'), price: 0, tag: '', verb: 'Dejar en la caja', text: `De aquí salen los ${euros(b.upkeep)} de cada jornada. Hay para ${Math.floor(b.cash / b.upkeep)}.`, ...(hooks.money() < n ? { blocked: 'No te llega' } : {}), run: () => hooks.deposit(n),
       })),
       ...(b.cash > 0 ? [{ id: 'sacar', name: 'Recoger la caja', image: deskImage('cash'), price: 0, tag: euros(b.cash), verb: 'Llevártelo todo', text: 'Si la dejas a cero, la próxima jornada se quedará a deber.', run: hooks.withdraw }] : []),
     ],
   };
   return {
     name: placeName(b.site), line: b.type.name, sign: SCREEN, money: hooks.money, onClose: hooks.close,
-    tabs: [...(recipe ? [work] : []), ...(lots.length > 0 ? [{ title: 'Material', empty: '', brief: () => `${b.feed} / ${b.type.feedRoom}`, offers: () => lots.map(lot) }] : []), till, ...(people ? [people] : [])],
+    tabs: [...(recipe ? [work] : []), ...(lots.length > 0 ? [{ title: 'Material', empty: '', brief: () => `${b.feed} / ${b.feedRoom}`, offers: () => lots.map(lot) }] : []), till, ...more],
   };
 }
 
@@ -94,7 +94,7 @@ export function shelfScreen(b: Business, desk: TrunkDesk, hooks: { money(): numb
   return {
     name: 'Estantería', line: placeName(b.site), money: hooks.money, onClose: hooks.close,
     tabs: [
-      { title: 'Coger', empty: 'No hay nada guardado.', brief: () => `${b.stored} / ${b.type.room}`, offers: () => takeOffers(desk) },
+      { title: 'Coger', empty: 'No hay nada guardado.', brief: () => `${b.stored} / ${b.room}`, offers: () => takeOffers(desk) },
       { title: 'Dejar', empty: 'No llevas mercancía encima.', brief: () => '', offers: () => storeOffers(desk) },
     ],
   };

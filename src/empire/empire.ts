@@ -2,19 +2,26 @@ import type { Wallet } from '../game/economy';
 import { Business, type SavedBusiness, type Work } from './business';
 import { PREMISES, priceOf, type PremisesKind, type Site } from './catalog';
 import { SHIFT_S, ShiftClock, TICK_S } from './clock';
+import { Law, type SavedLaw } from './law';
+import { Missions, type SavedMissions } from './missions';
 import { Trade, type SavedTrade } from './trade';
+import { fits, levelsOf, UPGRADES, upgradePrice, type UpgradeId } from './upgrades';
 
 /** Hechos que cuentan los negocios. Quien quiera enterarse escucha: aquí no se llama a nadie. */
 export type EmpireNews =
   | { what: 'bought'; business: Business }
   | { what: 'arrived'; business: Business; qty: number }
-  | { what: 'stopped'; business: Business; why: Work };
+  | { what: 'stopped'; business: Business; why: Work }
+  | { what: 'improved'; business: Business; id: UpgradeId; level: number };
 
 export interface SavedEmpire {
   seconds: number;
   businesses: SavedBusiness[];
   /** Falta en las partidas de antes de que hubiera clientes. */
   trade?: SavedTrade | undefined;
+  /** Falta en las de antes de los registros y los encargos. */
+  law?: SavedLaw | undefined;
+  missions?: SavedMissions | undefined;
 }
 
 /** Por qué no se puede comprar un local. */
@@ -26,10 +33,16 @@ export class Empire {
   onNews: ((news: EmpireNews) => void) | null = null;
   /** Clientes, pedidos y personal. */
   readonly trade: Trade;
+  /** Lo que la policía sabe, y los encargos. */
+  readonly law: Law;
+  readonly missions: Missions;
   private readonly clock = new ShiftClock();
 
   constructor(readonly sites: readonly Site[], rnd?: () => number) {
     this.trade = new Trade(this.businesses, rnd);
+    this.law = new Law(this.businesses, this.trade, rnd);
+    this.trade.onVisit = (b) => this.law.sign(b, 'visit');
+    this.missions = new Missions(this.businesses, this.trade, this.law, rnd);
   }
 
   /** Jornadas enteras desde que empezó todo. */
@@ -62,11 +75,38 @@ export class Empire {
     return business;
   }
 
+  /** Por qué no se puede poner una mejora; `null`, si se puede. */
+  improveBlock(b: Business, id: UpgradeId, wallet: Pick<Wallet, 'balance'>): string | null {
+    const def = UPGRADES[id];
+    const level = (b.levels[id] ?? 0) + 1;
+    if (!fits(id, b.kind)) return 'Aquí no sirve';
+    if (level > levelsOf(id)) return 'Ya está';
+    if (def.once && this.businesses.some((o) => o.levels[id])) return 'Ya tienes una';
+    if (b.sealed > 0) return 'Está precintado';
+    if (def.locked && level >= def.locked.level && !this.missions.finished(def.locked.mission)) return def.locked.text;
+    return wallet.balance < upgradePrice(id, level, b.kind) ? 'No te llega' : null;
+  }
+
+  improve(b: Business, id: UpgradeId, wallet: Wallet): boolean {
+    const level = (b.levels[id] ?? 0) + 1;
+    const price = upgradePrice(id, level, b.kind);
+    if (this.improveBlock(b, id, wallet) || !wallet.spend(price)) return false;
+    b.levels[id] = level;
+    b.spent += price;
+    this.onNews?.({ what: 'improved', business: b, id, level });
+    return true;
+  }
+
+  /** Lo que cuesta una cantidad de material. */
+  feedCost(b: Business, qty: number): number {
+    return Math.round(qty * (b.type.feed?.price ?? 0) * (1 - this.trade.rebate));
+  }
+
   /** Encarga material y lo paga del bolsillo. Devuelve cuánto viene. */
   supply(business: Business, qty: number, wallet: Wallet): number {
     const { feed } = business.type;
     const coming = Math.min(Math.floor(qty), business.feedSpace);
-    return feed && coming > 0 && wallet.spend(coming * feed.price) ? business.order(coming) : 0;
+    return feed && coming > 0 && wallet.spend(this.feedCost(business, coming)) ? business.order(coming) : 0;
   }
 
   /** Va en cada fotograma: solo echa cuentas cada `TICK_S` segundos. */
@@ -83,13 +123,15 @@ export class Empire {
       const { arrived } = business.tick(TICK_S, this.trade.pace(business.site.id));
       if (arrived > 0) this.onNews?.({ what: 'arrived', business, qty: arrived });
       const { work } = business;
-      if (work !== before && work !== 'working' && work !== 'paused' && work !== 'idle') this.onNews?.({ what: 'stopped', business, why: work });
+      if (work !== before && work !== 'working' && work !== 'paused' && work !== 'idle' && work !== 'sealed') this.onNews?.({ what: 'stopped', business, why: work });
     }
     if (this.trade.active) this.trade.tick(this.shift !== shift);
+    if (this.businesses.length > 0) this.law.tick();
+    this.missions.tick();
   }
 
-  save(): SavedEmpire & { trade: SavedTrade } {
-    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save() };
+  save(): Omit<SavedEmpire, 'businesses' | 'trade'> & { businesses: ReturnType<Business['save']>[]; trade: SavedTrade & { held: ReturnType<Trade['save']>['held'] }; law: SavedLaw; missions: SavedMissions } {
+    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save(), law: this.law.save(), missions: this.missions.save() };
   }
 
   /** Un local que ya no está en el mapa, o repetido, se descarta; lo demás sigue. */
@@ -104,5 +146,7 @@ export class Empire {
       this.businesses.push(business);
     }
     this.trade.load(saved.trade ?? { supplier: null, clients: [], orders: [], staff: [], next: 1, sales: 0, income: 0 });
+    this.law.load(saved.law);
+    this.missions.load(saved.missions);
   }
 }

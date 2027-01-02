@@ -192,6 +192,8 @@ import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
 import { goodPicture } from './ui/premisesScreen';
 import { Meetings } from './street/meetings';
+import { Raids } from './street/raid';
+import { Tasks } from './street/tasks';
 import { inMall } from './world/mall';
 import { mallBays, mallPoint } from './world/mallPlan';
 import { BAY_REACH } from './world/premises';
@@ -2386,10 +2388,12 @@ const talkCard = new TalkCard({ answer: answerCard, close: closeCard });
 /** Una llamada de la misión va antes que la charla de la calle. */
 function answerCard(n: number): void {
   if (story.card) story.answer(n);
+  else if (tasks.card) tasks.answer(n);
   else crowd.corners.answer(n);
 }
 function closeCard(): void {
   if (story.card) story.hangUp();
+  else if (tasks.card) tasks.close();
   else crowd.corners.close();
 }
 ui.append(photo, talkCard.root);
@@ -2422,11 +2426,11 @@ crowd.corners.desk = {
 function updateCorners(dt: number): void {
   const { corners } = crowd;
   updateStory(dt);
-  talkCard.update(story.card ?? corners.card);
+  talkCard.update(story.card ?? tasks.card ?? corners.card);
   const speaker = corners.speaker ?? meetings.facing;
   player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
   const { goal, task } = corners;
-  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : story.label, goal && task ? goal.left / task.def.seconds : -1);
+  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : (story.waiting ? tasks.label : null) ?? story.label ?? tasks.label, goal && task ? goal.left / task.def.seconds : -1);
   for (const site of corners.sites) cityMap.move(site.def.name, site.def.path ? site.anchor() : null, site.here);
   player.haul = corners.loaded;
   cornerView.update(corners, dt);
@@ -2597,6 +2601,7 @@ function updateDischarges(dt: number): void {
 const upstairs = new Upstairs(paths, storeysAt);
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
+  task: (officer) => raids.task(officer),
   // Desde dentro del coche, el propio coche no tapa; y un coche no se esconde detrás de otro.
   // Dentro de la caja de una furgoneta solo cuenta si lo vieron meterse.
   sees: (from, to) => !(nook && !nook.seen && nook.p > 0.9) && (clearView(from, to.x, to.z, to.inCar, player.low) || (headUp() && clearView(from, to.x, to.z, false, 0, HEAD_RISE_M))),
@@ -2932,6 +2937,8 @@ function updateCustody(dt: number): void {
   syncPickups();
   arsenal.prune(inventory);
   syncEquippedWeapon();
+  // Con mercancía encima, empiezan a preguntar de dónde sale.
+  if (seized > 0) for (const b of premises.empire.businesses) premises.empire.law.sign(b, 'arrest');
   const { euros, lines } = settleCharges();
   freshStart();
   world.updateChunks(to.x, to.z);
@@ -4171,6 +4178,7 @@ function interact(): void {
     startSearch(stash);
     return;
   }
+  if (tasks.interact(presence)) return;
   if (meetings.interact(presence)) return;
   if (premises.interact(px, pz)) return;
   const garage = garageAt(px, pz);
@@ -4511,6 +4519,7 @@ function tryAttack(held = false): void {
   if (hits > 0) reticle.hit(fatal);
   // Un disparo en público siempre alerta; acertar a alguien es además agresión.
   commit('gunfire', px, pz, 22, true);
+  raids.sign('shots', { x: px, z: pz });
   gunfire = { x: px, z: pz, left: 4 };
   if (hits > 0) reportAssault(victim, px, pz);
   crowd.gunshot(px, pz, true);
@@ -5587,6 +5596,9 @@ const premises = new PremisesDesk(SITES, {
   },
   tell: (from, text) => apps.receive(from, text),
   sound: (what) => sound.play(what === 'box' ? 'empty' : 'ping', null, { gain: 0.35 }),
+  vanBlock: roomForMore,
+  van: () => orderCar(CARS_ON_SALE.find((s) => s.id === 'furgoneta')!),
+  searching: (site) => raids.inside(site),
   relit: () => shade.refresh(),
 });
 
@@ -5594,6 +5606,7 @@ const premises = new PremisesDesk(SITES, {
 const meetings = new Meetings({
   trade: premises.empire.trade, crowd, wallet, inventory, stops: world.zone.buses?.stops ?? [],
   road: (at) => isRoad(world.surfaceAt(at.x, at.z)), hall: (site) => premises.hall(site), business: (site) => premises.empire.of(site),
+  contacts: () => tasks.contacts, talk: (who) => tasks.open(who), station: nearestStation,
   tell: (from, text) => apps.receive(from, text),
   note(text) {
     notify(text, 3600);
@@ -5603,7 +5616,38 @@ const meetings = new Meetings({
   hand: (seconds) => player.give(seconds),
   dealt({ x, z }) {
     // Los vecinos miran para otro lado; un agente, no.
-    if ([...npcs.agents, ...patrols.aboard].some((a) => a.active && a.alive && a.role === 'police' && Math.hypot(a.x - x, a.z - z) < 20 && clearView(a, x, z))) commit('dealing', x, z, 12);
+    if ([...npcs.agents, ...patrols.aboard].some((a) => a.active && a.alive && a.role === 'police' && Math.hypot(a.x - x, a.z - z) < 20 && clearView(a, x, z))) {
+      commit('dealing', x, z, 12);
+      raids.sign('deal', { x, z });
+    }
+  },
+});
+
+/** Encargos y registros: aquí solo se enchufan. */
+const tasks = new Tasks({
+  empire: premises.empire, scene, mats, ground: (x, z) => world.groundAt(x, z), place: (name, aside) => meetings.spot(name, aside), person: (who) => meetings.person(who), say: (who, text) => meetings.speak(who, text),
+  tell: (from, text) => apps.receive(from, text),
+  note(text) {
+    notify(text, 4200);
+    refreshHudNow();
+  },
+  sound: (what) => sound.play(what === 'box' ? 'empty' : 'ping', null, { gain: 0.35 }),
+  dress: () => premises.dress(),
+  reach(seconds) {
+    petting = seconds;
+    player.stooped = true;
+  },
+});
+const raids = new Raids({
+  empire: premises.empire, patrols, hall: (site) => premises.hall(site), door: (site) => premises.door(site), walkers: meetings.walkers,
+  world(hall, x, z) {
+    const p = rotate(x, z, hall.angle);
+    return { x: hall.x + p.x, z: hall.z + p.z };
+  },
+  tell: (from, text) => apps.receive(from, text), note: (text) => notify(text, 4200), sound: () => sound.play('doorOpen', null, { gain: 0.5 }),
+  caught({ x, z }) {
+    crime.report('stash', 1, x, z, performance.now() / 1000);
+    raise(player.position);
   },
 });
 
@@ -5705,7 +5749,7 @@ const apps = new PhoneApps({
   licences: () => registry.list().map((r) => ({ name: WEAPON_CATALOG.find((w) => w.id === r.weaponId)?.name ?? r.weaponId, serial: r.serial })),
   posts: gossip,
   premises: { empire: premises.empire, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
-  deals: { empire: premises.empire, where: (order) => meetings.where(order), beat: (e) => meetings.beat(e), carried: (good) => inventory.count(good), me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name) },
+  deals: { empire: premises.empire, where: (order) => meetings.where(order), beat: (e) => meetings.beat(e), errand: (a) => tasks.where(a), carried: (good) => inventory.count(good), me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name) },
   pose: (use) => { phonePose = use; },
   sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),
   after: (seconds, run) => errands.after(seconds, run),
@@ -5845,8 +5889,8 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Escape') wheel.close();
     else if (action === 'left' || action === 'right') wheel.next(action === 'left' ? -1 : 1);
   } else if (action !== 'phone' && phone.key(event.code)) event.preventDefault();
-  else if ((story.card ?? crowd.corners.card) && event.code === 'Escape') closeCard();
-  else if ((story.card ?? crowd.corners.card) && /^(Digit|Numpad)[1-9]$/.test(event.code)) answerCard(Number(event.code.slice(-1)) - 1);
+  else if ((story.card ?? tasks.card ?? crowd.corners.card) && event.code === 'Escape') closeCard();
+  else if ((story.card ?? tasks.card ?? crowd.corners.card) && /^(Digit|Numpad)[1-9]$/.test(event.code)) answerCard(Number(event.code.slice(-1)) - 1);
   else if (event.code === 'Escape' && picking) stopPicking();
   else if (event.code === 'Escape') {
     releaseInput();
@@ -6525,6 +6569,8 @@ function step(dt: number, now: number): void {
   updateHalls(dt);
   premises.update(dt);
   meetings.update(dt, presence);
+  tasks.update(dt, presence);
+  raids.update(dt, presence, crime.wantedLevel < 1);
   updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
@@ -6679,6 +6725,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
     list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
   }
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
+  else if (tasks.prompt(presence)) return [key('use', tasks.prompt(presence)!)];
   else if (meetings.prompt(presence)) return [key('use', meetings.prompt(presence)!)];
   else if (premises.prompt(px, pz)) return [key('use', premises.prompt(px, pz)!)];
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
@@ -6819,6 +6866,8 @@ interface CtaApi {
   readonly story: Story;
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
   premises: PremisesDesk;
+  tasks: Tasks;
+  raids: Raids;
   meetings: Meetings;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
@@ -7029,6 +7078,8 @@ const api: CtaApi = {
   },
   story,
   premises,
+  tasks,
+  raids,
   meetings,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },

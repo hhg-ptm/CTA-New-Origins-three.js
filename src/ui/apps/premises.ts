@@ -5,6 +5,7 @@ import { h } from '../dom';
 import type { Page, Phone } from '../phone';
 import { btn, euros, far, label, metres, para, row } from '../phoneKit';
 import { premisesImage } from '../premisesArt';
+import { suspicionStat } from '../upgradesScreen';
 import { statsOf, stockText, workText } from '../premisesScreen';
 
 export interface PremisesHost {
@@ -37,8 +38,8 @@ export function premisesPage(phone: Phone, host: PremisesHost): Page {
       if (!b) return [para('Ya no es tuyo.')];
       return [
         h('img.ph-shot', { src: premisesImage(site.kind), alt: '' }), h('div.ph-name', {}, h('b', {}, b.type.name), h('em', {}, metres(away(site)))), para(`${workText(b)}.`),
-        ...statsOf(b).map((s) => h('div.ph-stat', {}, h('span', {}, s.label), h('i', {}, h('u', { style: `width:${Math.round(Math.min(1, Math.max(0.03, s.value)) * 100)}%` })), h('em', {}, s.text))),
-        ...([['Dentro hay', stockText(b)], ['En la caja', euros(b.cash)], ['Gasto por jornada', euros(b.type.upkeep)], ...(b.debt > 0 ? [['Se debe', euros(b.debt)]] : []), ...(b.ordered > 0 ? [['Material de camino', String(b.ordered)]] : []), ['Gastado en total', euros(b.spent)]] as [string, string][])
+        ...[...statsOf(b), suspicionStat(b)].map((s) => h('div.ph-stat', {}, h('span', {}, s.label), h('i', {}, h('u', { style: `width:${Math.round(Math.min(1, Math.max(0.03, s.value)) * 100)}%` })), h('em', {}, s.text))),
+        ...([['Dentro hay', stockText(b)], ['En la caja', euros(b.cash)], ['Gasto por jornada', euros(b.upkeep)], ...(b.debt > 0 ? [['Se debe', euros(b.debt)]] : []), ...(b.ordered > 0 ? [['Material de camino', String(b.ordered)]] : []), ['Gastado en total', euros(b.spent)]] as [string, string][])
           .map(([name, value]) => h('div.ph-line', {}, h('span', {}, h('b', {}, name)), h('em', {}, value))),
       ];
     },
@@ -61,7 +62,7 @@ export function premisesPage(phone: Phone, host: PremisesHost): Page {
       const mine = empire.businesses;
       const free = empire.sites.filter((s) => !empire.of(s.id) && host.door(s.id)).sort((a, b) => priceOf(a) - priceOf(b));
       return [
-        ...(mine.length > 0 ? [label('Tuyos'), ...mine.map((b) => row({ lead: thumb(b.site), title: named(b.site), sub: workText(b), end: `${b.stored}/${b.type.room}` }, () => phone.go(own(b.site))))] : [para('Aún no tienes ningún local. Se empieza por un trastero.')]),
+        ...(mine.length > 0 ? [label('Tuyos'), ...mine.map((b) => row({ lead: thumb(b.site), title: named(b.site), sub: b.watched && b.sealed === 0 ? `${workText(b)} · vigilado` : workText(b), end: `${b.stored}/${b.room}` }, () => phone.go(own(b.site))))] : [para('Aún no tienes ningún local. Se empieza por un trastero.')]),
         ...(free.length > 0 ? [label('En venta')] : []),
         ...free.map((s) => row({ lead: thumb(s), title: named(s), sub: `${PREMISES[s.kind].name} · ${metres(away(s))}`, end: euros(priceOf(s)) }, () => phone.go(sale(s)))),
       ];

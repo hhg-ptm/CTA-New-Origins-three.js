@@ -1,8 +1,9 @@
 import { GOODS, PREMISES, type GoodId, type PremisesKind, type Site } from './catalog';
 import { SHIFT_S } from './clock';
+import { feedRate, paceRate, roomRate, soundLevels, upkeepRate, type Levels } from './upgrades';
 
 /** Por qué no avanza el lote; `working`, avanza; `idle`, este local no produce. */
-export type Work = 'working' | 'paused' | 'full' | 'feed' | 'input' | 'debt' | 'idle';
+export type Work = 'working' | 'paused' | 'full' | 'feed' | 'input' | 'debt' | 'sealed' | 'idle';
 
 /** Segundos que tarda en llegar un pedido de material. */
 export const DELIVERY_S = 60;
@@ -25,6 +26,11 @@ export interface SavedBusiness {
   paused: boolean;
   made: number;
   spent: number;
+  /** Mejoras, lo que se sospecha y segundos de precinto. Faltan en las partidas de antes de que los hubiera. */
+  levels?: Record<string, number> | undefined;
+  suspicion?: number | undefined;
+  watched?: boolean | undefined;
+  sealed?: number | undefined;
 }
 
 /** Un local en marcha: lo que guarda, lo que fabrica, su caja y lo que debe. */
@@ -44,6 +50,11 @@ export class Business {
   /** Unidades fabricadas y euros gastados desde que es suyo. */
   made = 0;
   spent = 0;
+  levels: Levels = {};
+  /** De 0 a 100, lo que la policía sabe de aquí; si lo tienen vigilado, y segundos que le quedan cerrado. */
+  suspicion = 0;
+  watched = false;
+  sealed = 0;
 
   constructor(readonly site: Site) {
     this.kind = site.kind;
@@ -53,18 +64,31 @@ export class Business {
     return PREMISES[this.kind];
   }
 
+  /** Unidades que caben, de mercancía y de material, y lo que se paga por jornada. */
+  get room(): number {
+    return Math.round(this.type.room * roomRate(this.levels));
+  }
+
+  get feedRoom(): number {
+    return Math.round(this.type.feedRoom * feedRate(this.levels));
+  }
+
+  get upkeep(): number {
+    return Math.round(this.type.upkeep * upkeepRate(this.levels));
+  }
+
   get stored(): number {
     return GOODS.reduce((sum, g) => sum + this.stock[g.id], this.reserved);
   }
 
   /** Unidades de mercancía que aún caben. */
   get space(): number {
-    return Math.max(0, this.type.room - this.stored);
+    return Math.max(0, this.room - this.stored);
   }
 
   /** Material que aún se puede pedir. */
   get feedSpace(): number {
-    return Math.max(0, this.type.feedRoom - this.feed - this.ordered);
+    return Math.max(0, this.feedRoom - this.feed - this.ordered);
   }
 
   /** De 0 a 1, cómo va el lote. */
@@ -75,7 +99,8 @@ export class Business {
 
   get work(): Work {
     const { recipe } = this.type;
-    if (!recipe) return 'idle';
+    if (!recipe) return this.sealed > 0 ? 'sealed' : 'idle';
+    if (this.sealed > 0) return 'sealed';
     if (this.debt > 0) return 'debt';
     if (this.paused) return 'paused';
     // Lo que se transforma deja el mismo hueco que ocupaba.
@@ -135,6 +160,17 @@ export class Business {
     return cash;
   }
 
+  /** Se llevan todo, y de la caja, hasta lo que diga la multa. */
+  seize(fine: number): number {
+    for (const { id } of GOODS) this.stock[id] = 0;
+    this.reserved = 0;
+    this.batch = -1;
+    const paid = Math.min(fine, this.cash);
+    this.cash -= paid;
+    this.spent += paid;
+    return paid;
+  }
+
   /** Paga lo que debe con lo que haya en la caja. */
   private settle(): void {
     const paid = Math.min(this.cash, this.debt);
@@ -155,10 +191,10 @@ export class Business {
     this.shift += seconds;
     while (this.shift >= SHIFT_S) {
       this.shift -= SHIFT_S;
-      this.debt = Math.min(this.debt + this.type.upkeep, this.type.upkeep * DEBT_MOST);
+      this.debt = Math.min(this.debt + this.upkeep, this.type.upkeep * DEBT_MOST);
       this.settle();
     }
-    return { arrived, made: this.produce(seconds * pace) };
+    return { arrived, made: this.produce(seconds * pace * paceRate(this.levels)) };
   }
 
   private produce(seconds: number): number {
@@ -178,20 +214,21 @@ export class Business {
     return recipe.batch;
   }
 
-  save(): SavedBusiness {
-    const { site, feed, ordered, due, batch, cash, debt, shift, paused, made, spent } = this;
-    return { site: site.id, stock: { ...this.stock }, feed, ordered, due: Math.round(due), batch: Math.round(batch), cash, debt, shift: Math.round(shift), paused, made, spent };
+  save(): SavedBusiness & Required<Pick<SavedBusiness, 'levels' | 'suspicion' | 'watched' | 'sealed'>> {
+    const { site, feed, ordered, due, batch, cash, debt, shift, paused, made, spent, levels, suspicion, watched, sealed } = this;
+    return { site: site.id, stock: { ...this.stock }, feed, ordered, due: Math.round(due), batch: Math.round(batch), cash, debt, shift: Math.round(shift), paused, made, spent, levels: { ...levels }, suspicion: Math.round(suspicion * 10) / 10, watched, sealed };
   }
 
   /** Lo que no cuadre con el local se recorta a lo que cabe. */
   load(saved: SavedBusiness): void {
     const { type } = this;
+    this.levels = soundLevels(saved.levels, this.kind);
     const whole = (n: number, most: number): number => Math.max(0, Math.min(most, Math.floor(n)));
     this.reserved = 0;
     for (const { id } of GOODS) this.stock[id] = 0;
     for (const { id } of GOODS) this.stock[id] = whole(saved.stock[id] ?? 0, this.space + this.stock[id]);
-    this.feed = whole(saved.feed, type.feedRoom);
-    this.ordered = whole(saved.ordered, type.feedRoom - this.feed);
+    this.feed = whole(saved.feed, this.feedRoom);
+    this.ordered = whole(saved.ordered, this.feedRoom - this.feed);
     this.due = this.ordered > 0 ? whole(saved.due, DELIVERY_S) : 0;
     this.batch = type.recipe && saved.batch >= 0 ? whole(saved.batch, type.recipe.seconds) : -1;
     this.cash = whole(saved.cash, 1e9);
@@ -200,5 +237,8 @@ export class Business {
     this.paused = saved.paused;
     this.made = whole(saved.made, 1e9);
     this.spent = whole(saved.spent, 1e12);
+    this.suspicion = Math.max(0, Math.min(100, saved.suspicion ?? 0));
+    this.watched = saved.watched ?? false;
+    this.sealed = Math.max(0, saved.sealed ?? 0);
   }
 }

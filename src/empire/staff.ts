@@ -11,7 +11,7 @@ interface RoleDef {
 }
 export const ROLES: Readonly<Record<Role, RoleDef>> = {
   trabajador: { name: ['Trabajador', 'Trabajadora'], wage: 25, text: 'Saca los lotes más deprisa.' },
-  encargado: { name: ['Encargado', 'Encargada'], wage: 40, text: 'Pide el material con lo que haya en la caja y atiende a quien viene a recoger.' },
+  encargado: { name: ['Encargado', 'Encargada'], wage: 40, text: 'Con lo que haya en la caja pide el material y llama a la abogada si se habla demasiado. Atiende a quien viene a recoger.' },
   conductor: { name: ['Conductor', 'Conductora'], wage: 30, text: 'Lleva la mercancía de este local a otro cada jornada.' },
   distribuidor: { name: ['Distribuidor', 'Distribuidora'], wage: 0, text: 'Vende en un barrio y atiende a los clientes que le pases, a comisión.' },
 };
@@ -21,6 +21,8 @@ export const POSTS: Readonly<Record<PremisesKind, { staff: number; dealers: numb
   trastero: { staff: 1, dealers: 1 }, cultivo: { staff: 3, dealers: 1 }, procesado: { staff: 4, dealers: 1 }, laboratorio: { staff: 4, dealers: 1 }, centro: { staff: 3, dealers: 4 },
 };
 
+/** Trabajadores que caben entre las máquinas. */
+export const HANDS_MOST = 3;
 /** Lo que mueve un conductor en una jornada. */
 export const HAUL = 40;
 /** Lo que lleva encima un distribuidor, los clientes ajenos que atiende y la parte que se queda. */

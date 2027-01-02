@@ -4,7 +4,7 @@ import { bool, list, maybe, Misshapen, num, object, one, plain, record, spare, s
  * Cómo se escribe una partida. Al cambiar algo de aquí hay que subir `VERSION` y añadir en `UPGRADES` el paso desde la
  * anterior: una partida guardada hace meses tiene que seguir abriéndose.
  */
-export const VERSION = 3;
+export const VERSION = 4;
 
 const spot = { x: num, z: num };
 const slot = object({ id: str, qty: within(1, 1e6), meta: maybe(record(plain)) });
@@ -32,9 +32,13 @@ const corner = object({
 
 const business = object({
   site: str, stock: record(within(0, 1e6)), feed: within(0, 1e6), ordered: within(0, 1e6), due: num, batch: num, cash: within(0, 1e12), debt: within(0, 1e12), shift: num, paused: bool, made: within(0, 1e12), spent: within(0, 1e12),
+  levels: spare(record(within(0, 9))), suspicion: spare(within(0, 100)), watched: spare(bool), sealed: spare(within(0, 1e6)),
 });
 
 const units = within(0, 1e6);
+const employee = object({
+  who: num, role: one('trabajador', 'encargado', 'conductor', 'distribuidor'), site: str, morale: within(0, 100), to: maybe(str), bag: record(units), spare: within(0, 1), sold: units, earned: within(0, 1e12),
+});
 const trade = object({
   supplier: maybe(num),
   clients: list(object({ who: num, trust: within(0, 100), next: units, deals: units, spent: within(0, 1e12), dealer: maybe(num) })),
@@ -42,11 +46,14 @@ const trade = object({
     id: num, who: num, kind: one('street', 'pickup', 'supply'), state: one('asked', 'set'), good: one('hierba', 'selecta', 'ambar'), qty: within(1, 1e6), price: within(0, 1e6),
     place: str, due: within(0, 1e6), left: num, held: units, late: bool,
   })),
-  staff: list(object({
-    who: num, role: one('trabajador', 'encargado', 'conductor', 'distribuidor'), site: str, morale: within(0, 100), to: maybe(str), bag: record(units), spare: within(0, 1), sold: units, earned: within(0, 1e12),
-  })),
+  staff: list(employee),
+  held: spare(list(object({ employee, left: num }))),
   next: num, sales: within(0, 1e12), income: within(0, 1e12),
 });
+/** Registro en marcha y encargos a medias. */
+const law = object({ raid: maybe(object({ site: str, stage: one('coming', 'door'), left: num })), rest: num });
+const mixed: Check<string | number> = (v, at) => (typeof v === 'string' ? v : num(v, at));
+const missions = object({ active: list(object({ id: str, step: within(0, 99), left: num, data: record(mixed) })), done: record(units), rest: record(num) });
 
 const save = object({
   version: num,
@@ -84,7 +91,7 @@ const save = object({
   police: object({ heat: within(0, 100), charges: list(str), warrant: num, known: maybe(guise), records: list(object({ kind: str, severity: num, witnesses: num, ...spot, ago: num })) }),
   chats: list(object({ from: str, unread: num, texts: list(object({ text: str, mine: bool, at: str })) })),
   /** Negocios del jugador. */
-  empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade) }),
+  empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade), law: spare(law), missions: spare(missions) }),
 });
 
 export type SaveGame = Shape<typeof save>;
@@ -98,6 +105,8 @@ const UPGRADES: Readonly<Record<number, (old: Record<string, unknown>) => Record
   1: (old) => ({ ...old, empire: { seconds: 0, businesses: [] } }),
   // La 3 trae clientes, pedidos y personal: sin ellos, se empieza sin conocer a nadie.
   2: (old) => old,
+  // La 4 trae mejoras, sospecha y encargos: sin ellos, los locales están de serie y nadie pregunta por ellos.
+  3: (old) => old,
 };
 
 export type Reading = { ok: true; save: SaveGame } | { ok: false; why: 'broken' | 'newer'; detail: string };
@@ -129,6 +138,6 @@ const tradeOf = (t: SaveGame['empire']['trade']): unknown => t && [
 /** ¿Ha cambiado algo que merezca guardarse? El reloj, el tiempo que hace y los segundos de cada lote no cuentan: corren solos. */
 export function sameGame(a: SaveGame, b: SaveGame): boolean {
   const bare = ({ at: _at, hour: _hour, weather: _weather, people: { known }, searched, police, empire, ...rest }: SaveGame): string =>
-    JSON.stringify([rest, empire.businesses.map(({ due: _due, batch: _batch, shift: _shift, ...b }) => b), tradeOf(empire.trade), known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
+    JSON.stringify([rest, empire.businesses.map(({ due: _due, batch: _batch, shift: _shift, suspicion: _suspicion, sealed, ...b }) => [b, (sealed ?? 0) > 0]), tradeOf(empire.trade), empire.law?.raid?.stage, empire.missions?.active.map(({ left: _left, ...m }) => m), empire.missions?.done, known.map(({ who, met, rapport, wronged }) => [who, met, rapport, wronged]), Object.keys(searched), police.heat > 0, police.charges]);
   return bare(a) === bare(b);
 }

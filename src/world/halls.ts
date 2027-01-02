@@ -485,11 +485,13 @@ export class Hall {
 
   setHidden(hidden: boolean): void {
     this.roof.visible = !hidden;
+    this.fittings?.cut('roof', hidden);
     for (const { full, stub, out } of this.sides) {
       // Con el jugador detrás de la nave estorban los cuatro muros; dentro, solo los de este lado.
       const cut = hidden && (!this.view.inside || out.x * this.view.x + out.z * this.view.z > 0.5);
       full.visible = !cut;
       stub.visible = cut;
+      this.fittings?.cut(out.x === 1 ? 'right' : out.x === -1 ? 'left' : out.z === 1 ? 'front' : 'back', cut);
       if (out.z === 1 && cut !== this.frontCut) {
         this.frontCut = cut;
         this.pose();

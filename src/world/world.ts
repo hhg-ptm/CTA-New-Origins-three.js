@@ -697,7 +697,7 @@ export class World implements CollisionWorld {
     const { def } = hall;
     if (def.kind !== 'premises') return false;
     const look = this.owned.get(def.id);
-    hall.locked = !look;
+    hall.locked = !look || look.sealed === true;
     return hall.refit(look ?? BARE);
   }
 

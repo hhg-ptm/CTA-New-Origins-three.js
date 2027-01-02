@@ -6,6 +6,7 @@ import type { Empire } from '../../empire/empire';
 import { LATER_S, waiting, type Order } from '../../empire/orders';
 import { fullName } from '../../empire/people';
 import { CARRY, COMMISSION, DEALER_CLIENTS, moraleText, ROLES, skillText, type Employee } from '../../empire/staff';
+import { ACTIVE_MOST, Missions, type Active } from '../../empire/missions';
 import { WHOLESALE } from '../../empire/trade';
 import { h } from '../dom';
 import type { Page, Phone } from '../phone';
@@ -18,6 +19,8 @@ export interface DealsHost {
   /** Dónde es una cita, y dónde para un distribuidor. */
   where(order: Order): (Vec2 & { name: string }) | null;
   beat(employee: Employee): (Vec2 & { name: string }) | null;
+  /** Adónde hay que ir ahora en un encargo. */
+  errand(active: Active): (Vec2 & { name: string })[];
   /** Lo que lleva encima el jugador. */
   carried(good: GoodId): number;
   me(): Vec2;
@@ -166,6 +169,29 @@ export function dealsPage(phone: Phone, host: DealsHost): Page {
     })],
   });
 
+  const offer = (id: string): Page => ({
+    title: 'Encargo', tone: TONE, live: 2,
+    body: () => {
+      const m = empire.missions.offers().find((o) => o.id === id);
+      return m ? [h('div.ph-name', {}, h('b', {}, m.title), h('em', {}, m.from)), para(empire.missions.pitch(m)), para(`A cambio: ${m.reward}.`), line('Se repite', m.special ? 'No, solo una vez' : 'Sí')] : [para('Ya no está disponible.')];
+    },
+    foot: () => (empire.missions.offers().some((o) => o.id === id) ? [btn('ph-main', () => {
+      if (empire.missions.active.length >= ACTIVE_MOST) { phone.toast('Termina antes alguno de los que tienes.'); return; }
+      const a = empire.missions.accept(id);
+      if (!a) { phone.toast('Ahora mismo no puede ser.'); return; }
+      guide(host.errand(a)[0] ?? null);
+      phone.back();
+    }, 'Aceptar')] : []),
+  });
+  const errand = (a: Active): Page => ({
+    title: 'Encargo', tone: TONE, live: 1,
+    body: () => {
+      if (!empire.missions.active.includes(a)) return [para('Este encargo ya ha terminado.')];
+      return [h('div.ph-name', {}, h('b', {}, Missions.of(a.id)!.title), h('em', {}, minutes(a.left))), para(`${empire.missions.goal(a)}.`), para(`A cambio: ${Missions.of(a.id)!.reward}.`), ...host.errand(a).map((at) => line('Dónde', `${at.name} · ${metres(far(at, host.me()))}`))];
+    },
+    foot: () => (empire.missions.active.includes(a) ? [...host.errand(a).map((at, i, all) => btn(i === 0 ? 'ph-main' : 'ph-main.soft', () => guide(at), all.length > 1 ? `Ir a ${at.name}` : 'Cómo llegar')), btn('ph-main.soft', () => { empire.missions.abandon(a); phone.back(); }, 'Dejarlo')] : []),
+  });
+
   const people = (title: string, rows: () => HTMLElement[], empty: string): Page => ({ title, tone: TONE, live: 2, body: () => { const all = rows(); return all.length > 0 ? all : [para(empty)]; } });
   const clientRow = (c: Client): HTMLElement => row({ title: fullName(c.who), sub: `${trustText(c.trust)} · ${c.dealer === null ? 'lo llevas tú' : 'lo lleva otro'}`, end: `${Math.round(c.trust)} %` }, () => phone.go(person(c.who)));
   const staffRow = (e: Employee): HTMLElement => {
@@ -183,6 +209,9 @@ export function dealsPage(phone: Phone, host: DealsHost): Page {
         ...(asked.length > 0 ? [label('Te piden'), ...asked.map((o) => row({ lead: thumb(o.good), title: title(o), sub: `${unit(o)} · ${minutes(o.left)}`, end: euros(o.qty * o.price) }, () => phone.go(request(o.id))))] : []),
         ...(set.length > 0 ? [label('Citas'), ...set.map((o) => row({ lead: thumb(o.good), title: title(o), sub: `${host.where(o)?.name ?? ''} · ${waiting(o) ? `espera ${minutes(o.left)}` : `en ${minutes(o.due)}`}`, end: euros(o.qty * o.price) }, () => phone.go(date(o.id))))] : []),
         ...(asked.length + set.length === 0 ? [para(trade.clients.length > 0 ? 'Nada pendiente. Ya escribirá alguien.' : 'Aún no tienes a quién vender. Compra algo al mayorista y te presentará a alguien.')] : []),
+        ...(empire.missions.active.length + empire.missions.offers().length > 0 ? [label('Encargos')] : []),
+        ...empire.missions.active.map((a) => row({ title: Missions.of(a.id)!.title, sub: empire.missions.goal(a), end: minutes(a.left) }, () => phone.go(errand(a)))),
+        ...empire.missions.offers().map((m) => row({ title: m.title, sub: m.from, end: 'Nuevo' }, () => phone.go(offer(m.id)))),
         label('Contactos'),
         row({ title: 'Mayorista', sub: `${goodById(WHOLESALE.good)!.name} a ${euros(WHOLESALE.price)}` }, () => { trade.meetSupplier(); phone.go(supply()); }),
         row({ title: 'Clientes', sub: `${trade.clients.length} de ${clientsMost(empire.businesses.length)}` }, () => phone.go(people('Clientes', () => [...trade.clients].sort((a, b) => b.trust - a.trust).map(clientRow), 'Todavía no conoces a nadie.'))),
