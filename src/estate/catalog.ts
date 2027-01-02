@@ -1,0 +1,37 @@
+/**
+ * Qué propiedades hay en venta aparte de los negocios, que tienen su catálogo en `src/empire`. Aquí no se sabe nada del
+ * mapa: los sitios concretos los pone `src/world/zones/caceres-propiedades.ts`.
+ */
+export type LockupKind = 'cochera' | 'garaje' | 'nave';
+export type HomeKind = 'estudio' | 'piso' | 'casa';
+
+interface Type {
+  name: string;
+  text: string;
+  price: number;
+}
+/** Dónde se guardan coches. En el código se llaman `lockup`: un `garage` es un taller. */
+export interface LockupType extends Type {
+  /** Coches que caben. */
+  bays: number;
+}
+
+export const LOCKUPS: Readonly<Record<LockupKind, LockupType>> = {
+  cochera: { name: 'Cochera', text: 'Dos plazas justas y una persiana. Lo que se deja dentro no lo toca nadie.', price: 3000, bays: 2 },
+  garaje: { name: 'Garaje', text: 'Cuatro plazas al fondo y sitio de sobra para maniobrar.', price: 9000, bays: 4 },
+  nave: { name: 'Nave para coches', text: 'Ocho plazas, cuatro a cada lado de un pasillo ancho. Para quien ya no sabe dónde meterlos.', price: 28000, bays: 8 },
+};
+
+export const HOMES: Readonly<Record<HomeKind, Type>> = {
+  estudio: { name: 'Estudio', text: 'Una habitación encima del portal, con la cama, el sofá y la cocina a tres pasos unos de otros.', price: 12000 },
+  piso: { name: 'Piso bajo', text: 'Salón, cocina, dormitorio y baño, a pie de calle y sin escaleras.', price: 28000 },
+  casa: { name: 'Casa de dos plantas', text: 'Abajo se vive y arriba se duerme. Puerta propia y ningún vecino encima.', price: 65000 },
+};
+
+/** Una propiedad del mapa. `id` no se repite nunca y es lo que se guarda en la partida; `rate` sube o baja el precio. */
+export type EstateSite = { id: string; name: string; rate: number } & ({ class: 'lockup'; kind: LockupKind } | { class: 'home'; kind: HomeKind });
+export type LockupSite = Extract<EstateSite, { class: 'lockup' }>;
+export type HomeSite = Extract<EstateSite, { class: 'home' }>;
+
+export const typeOf = (site: EstateSite): Type => (site.class === 'lockup' ? LOCKUPS[site.kind] : HOMES[site.kind]);
+export const priceOf = (site: EstateSite): number => Math.round((typeOf(site).price * site.rate) / 100) * 100;
