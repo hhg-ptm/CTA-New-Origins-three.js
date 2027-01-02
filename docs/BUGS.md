@@ -7,6 +7,19 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Guardado de los negocios y encargos de bandas, 2 de enero
+
+Corregido:
+
+- *jugando* Al cerrar la página, la última subida a la nube se cortaba: en otro ordenador faltaban los últimos segundos. Ahora llega aunque se cierre
+  (`src/account/parting.ts`), si la partida ocupa menos de 60 KB; con 10 locales y 42 empleados son 22 KB.
+- *prueba* Si esa subida llegaba sin que la página lo supiera, al volver se habría preguntado entre dos partidas que son la misma.
+- *prueba* Con un piso propio se guardaba y se subía aunque no pasara nada: contaba la espera hasta la próxima visita.
+- *jugando* y *prueba* En «Un envío con compañía», quien lleva el envío huía del jugador al reconocerlo por el tiroteo con el que lo había defendido, y a veces se acababa el
+  tiempo. Quien ha quedado con el jugador ya no huye de él por eso ni lo denuncia, salvo que le haga daño.
+- *prueba* Si algo ocupa el punto exacto de una cita, quien viene espera al lado en vez de dar vueltas.
+- *jugando* El coche pedido desde un piso se dejaba a 43-80 m; ahora, en la plaza libre más cercana al portal (18 m en Hernán Cortés).
+
 ## Negocios y viviendas, fase 6, 2 de enero
 
 Sin fallos abiertos conocidos. Corregido:
