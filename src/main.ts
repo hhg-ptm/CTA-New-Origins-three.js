@@ -6561,8 +6561,8 @@ const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
   .sort((a, b) => Number(b === vehicle) - Number(a === vehicle));
 function savedNow(): Now | null {
-  // A medio viaje no hay un sitio que guardar: se espera a llegar.
-  if (inTestZone || creative.on || away || journey || arrivalFor >= 0 || (cab && cab.stage !== 'wait') || homes.busy) return null;
+  // También a medio viaje: se cambia de sitio de golpe, así que siempre se está en uno bueno. Cerrar entonces perdía lo último.
+  if (inTestZone || creative.on) return null;
   const arrested = custody?.stage === 'out' ? custody : null;
   return {
     place: { ...(homes.doorstep ?? { x: player.position.x, z: player.position.z }), state: arrested ? 'custody' : downFor >= 0 ? 'down' : 'up' },
