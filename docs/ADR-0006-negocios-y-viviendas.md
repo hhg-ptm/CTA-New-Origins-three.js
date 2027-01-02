@@ -1,6 +1,6 @@
 # ADR-0006 — Negocios, bandas y viviendas
 
-- **Estado:** aprobada el 2027-01-01. Fases 2, 3 y primera mitad de la 4 aprobadas. Segunda mitad de la 4 hecha, pendiente de visto bueno. Las viviendas, sin empezar.
+- **Estado:** aprobada el 2027-01-01. Fases 2, 3 y primera mitad de la 4 aprobadas. Segunda mitad de la 4, aprobada. Fase 5 (viviendas) hecha, pendiente de visto bueno.
 - **Cambios al hacer la fase 3:** citas, visitas y empleados van juntos en `src/street/meetings.ts`, porque los tres son gente con un puesto; pedidos y personal, en
   `src/empire/trade.ts`. El puesto de seguridad pasa a la fase 4: sin bandas no tendría nada que hacer.
 - **Cambios al hacer la primera mitad de la fase 4:** la sospecha está en `src/empire/law.ts` y no en `suspicion.ts`, con el registro entero. Las patrullas reciben un
@@ -184,6 +184,8 @@ Ocho viviendas al principio, dos por gama, cada una con su plano.
 - Se ve en verde o rojo mientras se mueve, con cámara desde arriba y suelta. Los cambios van a un borrador: confirmar cobra todo de una vez y cancelar no
   toca nada. Lo retirado va a un almacén.
 - Tope de 60 muebles por vivienda.
+
+**Hecho en la fase 5:** el interior en altura salió bien y no hizo falta la alternativa. Quedan para la fase 6 el ordenador propio y las visitas.
 
 Uso: dormir, armario, domicilio, punto de aparición, ordenador y visitas de vecinos con buen trato.
 

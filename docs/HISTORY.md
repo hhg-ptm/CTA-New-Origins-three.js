@@ -109,3 +109,8 @@ versión 4.
 
 Catorce zonas con influencia, cuatro bandas inventadas, amenazas, ataques con gente de verdad o con números, vigilantes, seis encargos más (doce en total), aplicación
 «Zonas» y capa del mapa. Disparar y cubrirse en grupo sale de la policía a `src/game/gunfight.ts`. El guardado pasa a la versión 5.
+
+## 2 de enero de 2027: viviendas, fase 5
+
+Ocho viviendas comprables a su altura real, modo de decoración, armario con conjuntos, domicilio y punto de aparición, aplicación «Casas» y marcas en el mapa. El guardado
+pasa a la versión 6.

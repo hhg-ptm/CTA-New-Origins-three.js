@@ -44,7 +44,8 @@ ortográfica) ya no existe.
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    Fases 2 (locales y producción), 3 (ventas y personal) y primera mitad de la 4 (mejoras, sospecha con registros y encargos): **hechas y
-   aprobadas.** Segunda mitad de la 4 (zonas, bandas, ataques y vigilantes): **hecha, pendiente de su visto bueno.** Faltan las viviendas.
+   aprobadas.** Segunda mitad de la 4 (zonas, bandas, ataques y vigilantes): **hecha y aprobada.**
+   Fase 5 (viviendas): **hecha, pendiente de su visto bueno.** Falta la 6, que lo une todo.
 8. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -991,7 +992,7 @@ ortográfica) ya no existe.
 - **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
   debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
 - **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
-- **Partida**: versión 5. Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos; las de la 4, con las
+- **Partida**: versión 6 (las de la 5 se abren sin casas). Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos; las de la 4, con las
   bandas como al principio.
 - Todo se une al juego en `src/street`: `desk.ts`, `meetings.ts`, `tasks.ts`, `raid.ts`, `crews.ts` y `shots.ts`. Capturas: `docs/evidence/negocios/`.
 
@@ -1059,6 +1060,20 @@ ortográfica) ya no existe.
   denuncia nadie.
 - En su zona, una banda para en una esquina, con más gente cuanto más manda. Esa gente se descuenta de los vecinos.
 - Móvil: aplicación «Zonas». Mapa: botón «Ver quién manda».
+
+### Viviendas propias
+
+- **Ocho en venta**, dos por gama, de 14.500 € a 790.000 €, cada una con su plano (`src/estate/listings.ts`). Están en su bloque real y a su altura real: del primer piso al
+  piso 14, con la ciudad por la ventana. Se pueden visitar antes de comprar y tener varias.
+- Se entra por el portal con `F` y un fundido. Al entrar, `world.loft` aparta el bloque y pone otro cortado por esa planta; al salir, todo vuelve. Solo existe mientras se está
+  dentro. Interior en `src/world/estate/`, puente con el mundo en `src/street/home.ts`.
+- Desde arriba se cortan los muros que tapan y solo quedan en pie los de la habitación en la que se está. En tercera y primera persona todo está entero, con techo.
+- **Decorar** (`J` en una casa propia; `src/street/decorating.ts`, `src/ui/decorate.ts`): catálogo con foto, muebles cada 5 cm y cada 15°, pintura, suelo y luz por
+  habitación. Verde o rojo según quepa, con camino libre a todas las habitaciones, la cama y el armario. Confirmar cobra de una vez; cancelar no toca nada. Lo retirado va al
+  almacén. Tope de 60 muebles. Los cuadros se cuelgan solo en muros que se vean enteros: para los demás se gira la cámara.
+- **Uso**: dormir, armario con conjuntos guardados, escritorio que abre los negocios, domicilio principal y aparecer en él al cargar. En las caras, garaje: traen el
+  coche sin cobrar.
+- Móvil: aplicación «Casas» (comprar, vender, domicilio, cómo llegar). Mapa: «Tus casas».
 
 ### Mapa y rutas
 
@@ -1145,6 +1160,8 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
+- **Viviendas**: en los sofás y las sillas no se puede uno sentar, nadie viene de visita y el ordenador de casa abre la aplicación del móvil; son de la fase 6. En «Planta entera en Alemania» el portal queda a 2 m del real, que
+  chocaba con el bloque de al lado. Justo al entrar en la más grande hay algún fotograma largo (hasta 117 ms).
 - **La economía de los negocios se ha equilibrado con jugadores simulados**, que hacen un recado cada dos minutos y medio. Falta jugarla de verdad.
 - Un cliente que llega andando puede tardar medio minuto en aparecer si el jugador ya está en el sitio.
 - El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
