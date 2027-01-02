@@ -50,6 +50,8 @@ export interface PoliceHooks {
   embark?(officer: NpcAgent): void;
   /** Escaleras de los edificios: sin esto no suben. */
   upstairs?: Upstairs;
+  /** En calma, adónde va quien ha bajado por un recado; `direct`, en línea recta. */
+  task?(officer: NpcAgent): (Vec2 & { direct: boolean }) | null;
   /** Ya vienen en coche y llegan hasta la puerta: no hacen falta los de a pie. */
   motorised?(): boolean;
   /** Sitio que no se ve por el que llegan los de a pie; sin esto, por las bocacalles de la zona. */
@@ -1061,6 +1063,12 @@ export class PoliceForce {
       if (!a.temporary || a.role !== 'police' || a.tended) continue;
       const home = a.waypoints[0]!;
       const away = Math.hypot(a.x - suspect.x, a.z - suspect.z);
+      const task = a.alive && a.down <= 0 ? this.hooks.task?.(a) : null;
+      if (task) {
+        if (!task.direct) this.walk(a, this.duty(a), task, 3.2, dt);
+        else a.goal = gap(a, task) < 0.3 ? undefined : { x: task.x, z: task.z, speed: 1.9 };
+        continue;
+      }
       const door = a.alive && a.down <= 0 ? this.hooks.ride?.(a) : null;
       if (door) {
         if (away > 30) this.hooks.embark?.(a);
