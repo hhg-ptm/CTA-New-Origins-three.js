@@ -3,7 +3,7 @@ import type { Reading, SaveGame } from './format';
 import type { Shelf, Uplink } from './keeper';
 
 /** Con quién se juega esta vez; con cuenta, la partida que se sigue, o nada si empieza una. */
-export type Who = { as: 'guest' } | { as: 'account'; save: SaveGame | null; shelf: Shelf; uplink: Uplink | null };
+export type Who = { as: 'guest' } | { as: 'account'; save: SaveGame | null; /** Casa en la que quiere aparecer. */ wake?: string | undefined; shelf: Shelf; uplink: Uplink | null };
 
 /** Progreso que antes se guardaba en el navegador sin cuenta: quien entra sin ella no hereda nada. */
 const OLD_PROGRESS = ['cta-historia', 'cta-rincones', 'cta-rincones-memoria', 'cta-creativo'] as const;

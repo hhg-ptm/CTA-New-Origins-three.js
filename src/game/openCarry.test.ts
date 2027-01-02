@@ -1,72 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import { AGAIN_S, FORGET_S, GRACE_S, type Notice, OpenCarry, type Shown, TRUCE_S, unease } from './openCarry';
+import { AGAIN_S, illegalShown, OpenCarry, unease } from './openCarry';
+import { WEAPON_CATALOG } from './weapons';
 
-function walk(first: Shown = 'legal') {
+function walk(first = true) {
   const now = { shown: first, seen: 1, asked: 0 };
   const carry = new OpenCarry(() => now.shown, () => { now.asked += 1; return now.seen; });
-  const run = (seconds: number, wanted = 0, out = true): Notice[] => {
-    const told: Notice[] = [];
-    for (let i = 0; i < seconds * 60; i += 1) {
-      const said = carry.update(1 / 60, out, wanted);
-      if (said) told.push(said.notice);
-    }
+  const run = (seconds: number, out = true): number => {
+    let told = 0;
+    for (let i = 0; i < seconds * 60; i += 1) if (carry.update(1 / 60, out) > 0) told += 1;
     return told;
   };
   return { now, carry, run };
 }
 
-describe('armas largas a la vista', () => {
-  it('con licencia, primero avisa y solo multa si sigue a la vista al acabar el plazo', () => {
-    const { run } = walk();
-    expect(run(GRACE_S - 1)).toEqual(['warn']);
-    expect(run(3)).toEqual(['fine']);
+describe('armas a la vista', () => {
+  it('las que tienen licencia, colgadas, enfundadas o en la mano, no son delito', () => {
+    for (const weapon of WEAPON_CATALOG) {
+      expect(illegalShown([{ weapon, legal: true, equipped: false }])).toBe(false);
+      expect(illegalShown([{ weapon, legal: true, equipped: true }])).toBe(false);
+    }
   });
 
-  it('si la guarda a tiempo no hay multa, y al rato el aviso se olvida', () => {
-    const { now, run } = walk();
-    expect(run(5)).toEqual(['warn']);
-    now.shown = null;
-    expect(run(FORGET_S + 1)).toEqual([]);
-    now.shown = 'legal';
-    expect(run(2)).toEqual(['warn']);
+  it('sin licencia cuentan la que va en la mano y la larga colgada, aunque lleve otra en regla', () => {
+    const long = WEAPON_CATALOG.find((w) => w.twoHanded && w.ammoId)!;
+    const short = WEAPON_CATALOG.find((w) => !w.twoHanded && w.ammoId)!;
+    expect(illegalShown([{ weapon: short, legal: true, equipped: true }, { weapon: long, legal: false, equipped: false }])).toBe(true);
+    expect(illegalShown([{ weapon: short, legal: false, equipped: true }])).toBe(true);
+    expect(illegalShown([{ weapon: short, legal: false, equipped: false }])).toBe(false);
   });
 
-  it('esconderla un momento no reinicia el plazo', () => {
-    const { now, run } = walk();
-    run(GRACE_S - 2);
-    now.shown = null;
-    run(3);
-    now.shown = 'legal';
-    expect(run(4)).toEqual(['fine']);
+  it('con todo en regla, un agente delante no dice nada', () => {
+    const { now, carry, run } = walk(false);
+    expect(run(90)).toBe(0);
+    expect(now.asked).toBe(0);
+    expect(carry.shown).toBe(false);
   });
 
   it('sin agentes delante no pasa nada', () => {
     const { now, run } = walk();
     now.seen = 0;
-    expect(run(60)).toEqual([]);
+    expect(run(60)).toBe(0);
   });
 
-  it('tras la multa deja un respiro antes de volver a avisar', () => {
+  it('sin licencia es delito desde que la ven, pero no en cada fotograma', () => {
     const { run } = walk();
-    run(GRACE_S + 1);
-    expect(run(TRUCE_S - 3)).toEqual([]);
-    expect(run(5)).toEqual(['warn']);
-  });
-
-  it('con estrellas no avisa ni multa', () => {
-    expect(walk().run(40, 2)).toEqual([]);
-  });
-
-  it('sin licencia es delito desde que la ven, también con estrellas, pero no en cada fotograma', () => {
-    const { run } = walk('illegal');
-    expect(run(AGAIN_S - 1, 1)).toEqual(['illegal']);
-    expect(run(2, 1)).toEqual(['illegal']);
+    expect(run(AGAIN_S - 1)).toBe(1);
+    expect(run(2)).toBe(1);
   });
 
   it('dentro de un coche no se ve', () => {
     const { carry, run } = walk();
-    expect(run(20, 0, false)).toEqual([]);
-    expect(carry.shown).toBeNull();
+    expect(run(20, false)).toBe(0);
+    expect(carry.shown).toBe(false);
   });
 
   it('no mira si lo ven en cada fotograma', () => {

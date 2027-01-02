@@ -4,6 +4,8 @@ export interface Marks {
   guns: number;
   cargo: number;
   cars: number;
+  /** Garajes y casas, el domicilio y los coches guardados. */
+  estate: string;
   clothes: unknown;
   story: string;
   corners: number;

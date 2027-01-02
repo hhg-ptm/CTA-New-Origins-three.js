@@ -5,6 +5,7 @@ import { safeStore, store } from '../core/storage';
 import { openHome, type Asker } from '../ui/home';
 import { chooseGame, forgetOldProgress, greet, GUEST, type Who } from './greet';
 import { LocalSlot } from './slot';
+import { askWhere } from './wake';
 
 let enter: (who: Who) => void = () => {};
 /** Se cumple cuando el jugador ha elegido. */
@@ -54,8 +55,9 @@ export function askWho(): void {
     enter({ as: 'guest' });
     return;
   }
-  void talk(home).then((who) => {
+  void talk(home).then(async (who) => {
+    const wake = who.as === 'account' && who.save && !straight ? await askWhere(home, who.save) : undefined;
     home.close();
-    enter(who);
+    enter(wake === undefined ? who : { ...who, wake } as Who);
   });
 }

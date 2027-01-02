@@ -41,7 +41,7 @@ const toEdge = (p: Vec2, poly: readonly Vec2[]): number => Math.min(...poly.map(
 }));
 
 /** Lo que hay en una azotea: casetón de la escalera, antenas, tendederos, aparatos de aire y tubos. */
-export function dressRoof(quads: Quads, mats: Materials, poly: readonly Vec2[], along: Vec2, y: number, wall: ReturnType<Materials['solid']>, rnd: () => number): void {
+export function dressRoof(quads: Quads, mats: Materials, poly: readonly Vec2[], along: Vec2, y: number, wall: ReturnType<Materials['solid']>, rnd: () => number, loft: readonly Vec2[] = []): void {
   const out = { x: -along.z, z: along.x };
   const xs = poly.map((p) => p.x);
   const zs = poly.map((p) => p.z);
@@ -51,7 +51,7 @@ export function dressRoof(quads: Quads, mats: Materials, poly: readonly Vec2[], 
   const spot = (r: number): boolean => {
     for (let i = 0; i < 14; i += 1) {
       const p = { x: x0 + rnd() * (x1 - x0), z: z0 + rnd() * (z1 - z0) };
-      if (!pointInPolygon(p.x, p.z, poly) || toEdge(p, poly) < r + 0.3 || taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + r)) continue;
+      if (!pointInPolygon(p.x, p.z, poly) || toEdge(p, poly) < r + 0.3 || (loft.length > 0 && (pointInPolygon(p.x, p.z, loft) || toEdge(p, loft) < r + 0.3)) || taken.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r + r)) continue;
       taken.push({ ...p, r });
       quads.frame(p, along, out);
       return true;

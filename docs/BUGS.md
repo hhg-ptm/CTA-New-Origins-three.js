@@ -7,6 +7,44 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios, fase 3, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* Entregar dos veces un pedido ya cerrado lo cobraba otra vez.
+- *jugando* El mayorista aparecía a 400 m de la cita: un corrillo se lo llevaba. Quien tiene un puesto queda fuera de corrillos y reciclado.
+- *jugando* Algunas citas caían en la calzada. De las 204 paradas solo «Recinto Ferial» no tiene acera cerca, y ya no se cita a nadie allí.
+- *código* Quien se asustaba al salir de un local se quedaba citado para siempre.
+
+Paridad contra `e529e04`: cambian la portada del móvil y el tamaño de la página en dos paradas, por la aplicación «Tratos». Otras 26 imágenes difieren
+por ruido: `e529e04` contra sí mismo da 31. Las mallas no cambian. Las pruebas pasan todas con 60 s de margen; con 20 s, `navigate.test.ts` sigue
+fallando por tiempo.
+
+## Negocios, fase 2, 1 de enero
+
+Sin fallos abiertos en lo nuevo. Visto al comprobarlo:
+
+- `npm test` falla por tiempo en tres pruebas: `navigate.test.ts` (límite de 20 s), `middle.test.ts` y `warm.test.ts` (5 s). En el commit anterior
+  (`207a43d`) fallan las mismas y tardan lo mismo; con más margen pasan. No se han tocado.
+- El comparador de paridad de esta rama no se repite: la misma partida sale distinta cada vez. Lo arregla `50ece2b`, aún en otra rama; las cifras
+  de los negocios se han sacado con esa versión. El estado es idéntico salvo el tamaño de la página, por la aplicación nueva del móvil, y las
+  mallas de los 24 trozos no cambian. En imagen difieren la portada del móvil y, por poco, el horizonte en dos paradas, donde se ven de lejos
+  los locales.
+
+## Registrar un coche robado, 1 de enero
+
+Evidencias en `docs/evidence/papeles`. Hecho en el juego, conduciendo hasta el taller y pagando con Intro.
+
+| Fallo | Arreglo | Comprobado |
+|---|---|---|
+| Se podía registrar un furgón con una persona encerrada detrás | se rechaza: «Hay alguien dentro» | con una persona dentro no cambia nada; al soltarla, se registra |
+| Con el coche ardiendo o destrozado, el mecánico no decía nada | dice por qué no | ardiendo, en el juego; destrozado, solo leyendo el código |
+| Estrellar un coche caro abarataba el registro más de lo que costaba repararlo | el descuento es como mucho lo que cuesta la reparación | prueba automática con cinco modelos |
+| Las condiciones solo se miraban al abrir la lista, no al pagar | se miran otra vez al cobrar | dos pagos seguidos: se cobra una vez y queda un solo coche |
+
+Comparador de partidas, con el arreglo de `50ece2b` (rama `claude/heuristic-mclaren-1c1c44`): las 49 paradas tienen el mismo estado antes y después de este
+cambio, y las mallas y el mapa son idénticos. Sin ese arreglo el comparador no se repetía ni con la misma versión y no servía para decidir.
+
 ## Repaso de lo pendiente, 1 de enero
 
 Choques probados en el juego a 50, 100, 130 y 170 km/h: de frente, por detrás y de lado, dando y recibiendo, con coche y con moto, con y
@@ -37,6 +75,20 @@ Los demás peatones no se paran ante un cuerpo: lo atraviesan. No los bloquea, p
 - En los puentes de carretera la acera dibujada está 14 cm por encima del suelo del juego: vivos y muertos se ven hundidos hasta el tobillo.
   Es del suelo del puente, no de los cuerpos.
 - En el autobús sigue sin haber daño por choque, a propósito.
+
+## El comparador no se repetía, 1 de enero
+
+`tools/medir/paridad.mjs` daba diferencias al comparar una versión consigo misma: 37 de 49 paradas. Era de la herramienta, no del juego.
+
+- **Causa:** durante la carga, el reloj simulado seguía corriendo mientras el navegador descargaba y montaba el juego, y la partida empezaba
+  cada vez a una hora: 1.117, 3.000 y 3.350 ms en tres arranques seguidos. El azar gastado y el estado al empezar eran idénticos. Pero cada paso
+  se mide restando dos horas, y su redondeo depende de lo grandes que sean: ese último decimal bastaba para separar a los vecinos y al tráfico.
+- **Cómo se sabe:** cambiando solo la hora de inicio (3.000, 10.000 o 20.000 ms), la partida cambia. Con un paso de 1/64 s, que no se redondea,
+  empezar a los 3.000 o a los 20.000 ms da el mismo estado.
+- **Arreglo:** en `reloj.js`, el reloj espera a los hilos y a los mensajes del montaje, y la partida empieza siempre a los 10.000 ms. La
+  tolerancia del comparador no ha cambiado.
+- **Comprobado:** cinco partidas de la misma compilación, con las 49 paradas idénticas byte a byte en el estado, y `HEAD` contra `HEAD` sin error. En la
+  imagen queda el ruido de la gráfica, que no viene de aquí: hasta 17 canales por encima de 8 niveles, con el límite en 20.
 
 ## Cámaras en interiores, 30 de diciembre
 

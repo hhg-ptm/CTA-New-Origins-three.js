@@ -273,7 +273,7 @@ export function dressFlats(body: THREE.Object3D, mats: Materials, def: BlockDef,
     if (len > 6 && !flats.civic) quads.box(mats.solid(0x8a877f, 0.55, 0.35), len - 0.24, len - 0.14, from === 0 ? foot(len - 0.3, len).high + 0.2 : floorY(from), def.y1 - 0.12, 0.12);
   });
   const front = def.poly.map((_, i) => edgeFrame(def.poly, i)).reduce((p, q) => (q.len > p.len ? q : p));
-  if (!flats.clay) dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life);
+  if (!flats.clay) dressRoof(quads, mats, def.poly, front.along, def.y1 + 0.04, wall, life, flats.loft);
   quads.build(body);
 }
 

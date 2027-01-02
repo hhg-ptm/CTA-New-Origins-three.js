@@ -467,3 +467,11 @@ pasada: con otros programas en marcha, las partes de la plaza y del coche se des
 - La ropa en la RTX no se ha vuelto a medir después del cambio. Antes no perdía fotogramas.
 - Firefox, Safari y móviles, también el hilo de las miniaturas.
 - `middle.test.ts` y `warm.test.ts` pasan de su límite de 5 s con el ordenador cargado. Con más tiempo pasan las ocho pruebas.
+- **Rótulos sin letras:** a veces, jugando varias partidas a la vez, las tiendas de la plaza salen con el rótulo liso en `plaza-noche-3p` y
+  `lluvia-3p` (14.105 y 5.673 canales por encima del límite, siempre los mismos). Pasa también en `master` sin esta rama: 1 de 13 partidas, y
+  5 de 14 con ella; mezcladas y con la misma carga, 0 de 6 en cada una. No se sabe la causa ni si llega a verse jugando.
+
+## Con las propiedades ya unidas
+
+Frente a `master` (`db2d349`): 0 estados y 0 mallas distintas en las 64 paradas. En imagen solo difirieron esas dos, por los rótulos; al repetir
+esa parte, 17 canales por encima del límite como mucho.

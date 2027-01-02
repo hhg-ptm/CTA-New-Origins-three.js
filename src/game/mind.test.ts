@@ -223,12 +223,67 @@ describe('Gente de la calle', () => {
     only(a);
     const m = put(a, 3, -9);
     Object.assign(p, { x: 3, z: -5, weapon: 'gun', aiming: true, dirX: 0, dirZ: -1 });
+    // De cara a él: a la espalda no lo vería.
+    Object.assign(m, { lastX: a.x, lastZ: a.z, heading: 0 });
     run(0.6);
     expect(m.act).toBe('handsup');
     expect(a.gesture).toBe('handsup');
     p.aiming = false;
     run(1.5);
     expect(m.act).toBe('flee');
+  });
+
+  it('un arma solo asusta a quien la ve: de espaldas no se entera, ni pegado ni encañonado', () => {
+    for (const aiming of [false, true]) for (const gap of [1.2, 4, 8]) {
+      const { run, folk, put, only, p, crowd, log } = street();
+      const [a] = folk as [NpcAgent];
+      only(a);
+      const m = put(a, 3, -9, { brave: 0.1 });
+      Object.assign(p, { x: 3, z: -9 + gap, weapon: 'gun', aiming, dirX: 0, dirZ: -1 });
+      const back = (): void => void Object.assign(m, { act: 'idle', age: 0, left: 9, heading: Math.PI, lastX: a.x, lastZ: a.z });
+      for (let i = 0; i < 20; i += 1) {
+        back();
+        run(0.1);
+        expect(m.act).toBe('idle');
+      }
+      expect(m.fear).toBe(0);
+      expect(crowd.incidents).toHaveLength(0);
+      // Se vuelve, y entonces sí.
+      back();
+      m.heading = 0;
+      run(0.6);
+      expect(m.act).not.toBe('idle');
+      expect(m.fear).toBeGreaterThan(0);
+      expect(log.reports).toHaveLength(0);
+    }
+  });
+
+  it('parado, ve hacia donde está vuelto, no hacia donde venía andando', () => {
+    for (const [face, sees] of [[0, true], [Math.PI, false]] as const) {
+      const { run, folk, put, only, p, crowd } = street();
+      const [a] = folk as [NpcAgent];
+      only(a);
+      const m = put(a, 3, -9);
+      crowd.stage(a, 3, -9, face);
+      Object.assign(m, { lastX: a.x, lastZ: a.z, heading: face + Math.PI });
+      Object.assign(p, { x: 3, z: -5, weapon: 'gun' });
+      run(1);
+      expect(m.fear > 0).toBe(sees);
+    }
+  });
+
+  it('que uno vea el arma no se la enseña al que está de espaldas a su lado', () => {
+    const { folk, put, only, p, crowd } = street();
+    const [a, b] = folk as [NpcAgent, NpcAgent];
+    only(a, b);
+    const facing = put(a, 3, -7);
+    const away = put(b, 4, -7);
+    facing.heading = 0;
+    away.heading = Math.PI;
+    Object.assign(p, { x: 3.5, z: -4 });
+    expect(crowd.witness('brandish', p.x, p.z, 10, false, true)).toBe(1);
+    expect(facing.fear).toBeGreaterThan(0);
+    expect(away.fear).toBe(0);
   });
 
   it('si lo persiguen no deja de huir, y al volver a verlo sale corriendo', () => {

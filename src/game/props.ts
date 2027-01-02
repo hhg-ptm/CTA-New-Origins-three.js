@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Gesture } from '../core/gesture';
 import type { Materials } from '../render/materials';
+import { mist } from '../render/mist';
 import { boardTexture } from '../render/board';
 import { guitarBody, guitarStrap } from '../render/sewn';
 
-export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'brolly' | 'cloth' | 'sign' | 'megaphone' | 'camera' | 'mic' | 'sack';
+export type PropName = 'phone' | 'paper' | 'cup' | 'broom' | 'bag' | 'cane' | 'guitar' | 'umbrella' | 'brolly' | 'cloth' | 'sign' | 'megaphone' | 'camera' | 'mic' | 'sack' | 'beer' | 'wine' | 'tumbler' | 'shot';
 
 /** Objeto que pide cada gesto. */
 export const GESTURE_PROP: Partial<Record<Gesture, PropName>> = {
@@ -29,6 +30,19 @@ const PHONE = new THREE.BoxGeometry(0.082, 0.17, 0.014);
 const SHEET_GRIP = 0.45;
 const [HAND_A, HAND_B, ACROSS, SIDE] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const PAGE = new THREE.BoxGeometry(0.25, 0.33, 0.004);
+/** Vidrio de los vasos. */
+export const GLASSWARE = new THREE.MeshStandardMaterial({ color: 0xdfeef0, roughness: 0.08, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false });
+GLASSWARE.onBeforeCompile = mist;
+GLASSWARE.customProgramCacheKey = () => 'glassware';
+/** Un vaso recto: el vidrio y lo que lleva dentro, con su espuma si la tiene. `lift`, lo que lo sube el pie. */
+function tumbler(mats: Materials, r: number, h: number, full: number, color: number, foam = 0, lift = 0): THREE.Group {
+  const group = new THREE.Group();
+  const base = lift - h / 2;
+  group.add(mesh(new THREE.CylinderGeometry(r, r * 0.82, h, 14), GLASSWARE, 0, lift, 0));
+  group.add(mesh(new THREE.CylinderGeometry(r * 0.9, r * 0.76, h * full, 12), mats.solid(color, 0.25), 0, base + 0.006 + (h * full) / 2, 0));
+  if (foam > 0) group.add(mesh(new THREE.CylinderGeometry(r * 0.92, r * 0.9, foam, 12), mats.solid(0xf6f1e2, 0.9), 0, base + 0.006 + h * full + foam / 2, 0));
+  return group;
+}
 const CUP = new THREE.CylinderGeometry(0.036, 0.028, 0.1, 10);
 const STICK = new THREE.CylinderGeometry(0.013, 0.013, 1.25, 6);
 const BRISTLES = new THREE.BoxGeometry(0.3, 0.16, 0.07);
@@ -134,6 +148,29 @@ const PROPS: Record<PropName, PropDef> = {
   sack: { bone: 'TorsoPivot', at: [0.28, 1.58, 0.04], turn: [0.1, 0.05, 0], build: sackOf },
   phone: { bone: 'ElbowRight', at: [0.222, 0.725, -0.045], build: (mats) => mesh(PHONE, mats.solid(0x16181c, 0.35)) },
   cup: { bone: 'ElbowRight', at: [0.222, 0.75, -0.06], turn: [-1.4, 0, 0], build: (mats) => mesh(CUP, mats.solid(0xe9e2d2, 0.7)) },
+  beer: { bone: 'ElbowRight', at: [0.222, 0.75, -0.066], turn: [-1.4, 0, 0], build: (mats) => tumbler(mats, 0.036, 0.14, 0.72, 0xd99a22, 0.016) },
+  tumbler: {
+    bone: 'ElbowRight', at: [0.222, 0.75, -0.066], turn: [-1.4, 0, 0],
+    build(mats) {
+      const group = tumbler(mats, 0.039, 0.13, 0.7, 0x4a2412);
+      for (const [x, y, z, t] of [[0.01, 0.03, 0.012, 0.4], [-0.012, 0.036, -0.008, 1.1]] as const) {
+        const ice = mesh(CUBE, mats.solid(0xe4f0f2, 0.15), x, y, z);
+        ice.scale.setScalar(0.3);
+        ice.rotation.set(t, t, 0);
+        group.add(ice);
+      }
+      return group;
+    },
+  },
+  shot: { bone: 'ElbowRight', at: [0.222, 0.745, -0.066], turn: [-1.4, 0, 0], build: (mats) => tumbler(mats, 0.023, 0.062, 0.78, 0xa8692a) },
+  wine: {
+    bone: 'ElbowRight', at: [0.222, 0.75, -0.06], turn: [-1.4, 0, 0],
+    build(mats) {
+      const group = tumbler(mats, 0.038, 0.075, 0.5, 0x5a1024, 0, 0.075);
+      group.add(mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.09, 6), GLASSWARE, 0, -0.006, 0), mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.004, 14), GLASSWARE, 0, -0.052, 0));
+      return group;
+    },
+  },
   paper: {
     bone: 'TorsoPivot', at: [0, 1.17, -0.37], turn: [-0.5, 0, 0],
     build(mats) {

@@ -1,3 +1,7 @@
+import { goodById } from '../empire/catalog';
+import type { Empire } from '../empire/empire';
+import type { Estate } from '../estate/estate';
+import type { Armoury } from '../game/armoury';
 import type { Cargo } from '../game/cargo';
 import type { CarOrders } from '../game/carOrders';
 import { CAR_MODELS, type CarKind } from '../game/carModels';
@@ -43,6 +47,11 @@ export interface Parts {
   /** Alijos vaciados, con el arma que tenían. */
   taken: Map<string, string>;
   ground: GroundWeapons;
+  empire: Empire;
+  /** Garajes y casas. */
+  estate: Estate;
+  /** Armeros de las casas. */
+  armoury?: Armoury;
   /** Segundos de juego, para lo que caduca. */
   played(): number;
 }
@@ -70,7 +79,7 @@ const round = (n: number): number => Math.round(n * 100) / 100;
 const packSlot = ({ item, qty, meta }: InventorySlot): SavedSlot => ({ id: item.id, qty, meta: meta ? Object.fromEntries(Object.entries(meta).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))) as SavedSlot['meta'] : null });
 /** Un artículo que ya no existe en el juego se pierde, y nada más. */
 function openSlot({ id, qty, meta }: SavedSlot): InventorySlot | null {
-  const item = weaponById(id) ?? ammoById(id);
+  const item = weaponById(id) ?? ammoById(id) ?? goodById(id) ?? null;
   return item && { item, qty: item.stackable ? qty : 1, ...(meta ? { meta } : {}) };
 }
 const openSlots = (slots: readonly SavedSlot[]): InventorySlot[] => slots.flatMap((s) => openSlot(s) ?? []);
@@ -87,6 +96,7 @@ export function capture(g: Parts, now: Now, at: number): SaveGame {
       x: round(car.x), z: round(car.z), heading: round(car.heading), home: own ? { x: own.home.x, z: own.home.z, heading: own.home.heading } : { x: round(car.x), z: round(car.z), heading: round(car.heading) },
       health: round(Math.max(0, Math.min(100, car.health))), flat: [...car.flat], wrecked: car.wrecked || car.fuse >= 0, tag: now.tagOf(car),
       load: load && (load.cash > 0 || load.goods.length > 0 || load.slots.length > 0) ? { cash: load.cash, goods: load.goods.map(({ name, value }) => ({ name, value })), slots: load.slots.map(packSlot) } : null,
+      lockup: own?.lockup ?? null,
     };
   };
   const all = [...now.own.map((o) => o.car), ...now.others];
@@ -118,6 +128,9 @@ export function capture(g: Parts, now: Now, at: number): SaveGame {
       records: g.crime.records.slice(-20).map(({ atSec, ...r }) => ({ ...r, x: round(r.x), z: round(r.z), ago: Math.round(played - atSec) })),
     },
     chats: g.inbox.threads.map(({ from, unread, texts }) => ({ from, unread, texts: texts.map((t) => ({ ...t })) })),
+    empire: g.empire.save(),
+    estate: g.estate.save(),
+    armoury: (g.armoury?.all() ?? []).map(({ site, slots }) => ({ site, slots: slots.map(packSlot) })),
   };
 }
 
@@ -157,6 +170,9 @@ export function restore(g: Parts, save: SaveGame): void {
   g.crime.charges = save.police.charges as CrimeKind[];
   g.crime.records.push(...save.police.records.map(({ ago, kind, ...r }) => ({ ...r, kind: kind as CrimeKind, atSec: played - ago })));
   g.hunt.load(save.police.warrant, save.police.known);
+  g.empire.load(save.empire);
+  // De una casa que ya no es suya no se pierde nada, pero tampoco se ve.
+  for (const { site, slots } of save.armoury) g.armoury?.load(site, openSlots(slots));
 }
 
 /** Cómo estaba preparado un coche propio; uno ajeno va de serie. */

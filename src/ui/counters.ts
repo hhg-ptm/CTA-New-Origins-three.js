@@ -49,6 +49,30 @@ export function clothesTabs(closet: Closet, wallet: Wallet): ShopTab[] {
   return [tab('Arriba', ['top']), tab('Abajo', ['bottom']), tab('Calzado', ['shoes']), tab('Complementos', OPTIONAL_SLOTS)];
 }
 
+export interface Swimsuit {
+  readonly on: boolean;
+  readonly color: number;
+  look(): Outfit;
+  wear(on: boolean): void;
+}
+
+/** El armario de casa: lo que ya es suyo, sin nada en venta. */
+export function wardrobeTabs(closet: Closet, wallet: Wallet, swimsuit: Swimsuit): ShopTab[] {
+  const bath = (): Offer => ({
+    id: 'banador', name: 'Bañador', image: icon('shorts', swimsuit.color), price: 0, text: 'Para la piscina de casa. Al salir a la calle vuelves a lo que llevabas.',
+    verb: swimsuit.on ? 'Quitártelo' : 'Ponértelo', tag: swimsuit.on ? 'Puesto' : 'Tuyo',
+    preview: () => closet.show(swimsuit.look()),
+    run() {
+      swimsuit.wear(!swimsuit.on);
+      return swimsuit.on ? 'Te pones el bañador.' : 'Te quitas el bañador.';
+    },
+  });
+  return [
+    ...clothesTabs(closet, wallet).map((tab) => ({ ...tab, empty: 'No tienes nada de esto todavía.', offers: () => tab.offers().filter((o) => closet.owned.has(o.id)) })),
+    { title: 'Baño', empty: '', offers: () => [bath()] },
+  ];
+}
+
 // -------------------------------------------------------------- peluquería
 
 function cutOffer(cut: HairCut, closet: Closet, wallet: Wallet): Offer {
@@ -173,23 +197,26 @@ export interface Claim {
   health: number;
   fee: number;
   plate: string;
-  /** Por qué no se puede ahora, o `null`. */
-  barred: string | null;
+  /** Por qué no se puede ahora, o `null`. Se vuelve a leer al cobrar. */
+  readonly barred: string | null;
   /** Ya está pagado: pasa a ser del jugador. */
-  take(): void;
+  take(fee: number): void;
 }
 
 export function claimTab(claim: Claim, wallet: Wallet): ShopTab {
+  const { fee } = claim;
   return {
     title: 'Papeles', empty: '',
     offers: () => [{
-      id: 'papeles', name: claim.name, image: icon(claim.bike ? 'moto' : 'paint', claim.colour), price: claim.fee, verb: claim.bike ? 'Hacerla mía' : 'Hacerlo mío',
+      id: 'papeles', name: claim.name, image: icon(claim.bike ? 'moto' : 'paint', claim.colour), price: fee, verb: claim.bike ? 'Hacerla mía' : 'Hacerlo mío',
       text: `Matrícula ${claim.plate}, bastidor nuevo y papeles a tu nombre. Saldrá en tu móvil y en el mapa, y ya se podrá arreglar y tunear.`,
-      ...short(wallet, claim.fee), ...(claim.barred ? { blocked: claim.barred } : {}),
+      ...short(wallet, fee), ...(claim.barred ? { blocked: claim.barred } : {}),
       stats: [{ label: 'Estado', value: claim.health / 100, text: `${Math.round(claim.health)} %` }],
       run() {
-        wallet.spend(claim.fee);
-        claim.take();
+        // Nada cambia si en este momento ya no se puede o no se cobra.
+        if (claim.barred) return claim.barred;
+        if (!wallet.spend(fee)) return 'No te llega';
+        claim.take(fee);
         return claim.bike ? 'Lista: ya es tuya.' : 'Listo: ya es tuyo.';
       },
     }],
@@ -205,6 +232,8 @@ export interface OwnCar {
   plate?: string;
   /** Plaza a la que vuelve si queda siniestrado. */
   home: { x: number; z: number; heading: number };
+  /** Garaje del jugador en el que está guardado, si lo está. */
+  lockup?: string;
 }
 
 export interface Showroom {

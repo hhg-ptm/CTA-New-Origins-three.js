@@ -20,7 +20,7 @@ Los compilados y las capturas quedan en `tools/cache/medir`, que no se sube al r
 node tools/medir/paridad.mjs HEAD .
 ```
 
-Compila las dos versiones, juega 64 paradas en cada una y compara. Tarda minuto y medio por versión; una referencia de git ya jugada se reutiliza, y `--repetir` la vuelve a jugar. Termina con error si algo difiere.
+Compila las dos versiones, juega 64 paradas en cada una y compara. Tarda minuto y medio por versión; una referencia de git ya jugada se reutiliza mientras no cambie el guion ni `reloj.js`, y `--repetir` la vuelve a jugar. Termina con error si algo difiere.
 
 | Qué compara | Cómo | Qué se admite |
 | --- | --- | --- |
@@ -28,7 +28,9 @@ Compila las dos versiones, juega 64 paradas en cada una y compara. Tarda minuto 
 | Imagen | Cada captura, canal a canal | Hasta 1.000 canales distintos, o los que sean si ninguno pasa de 3 niveles de 255; y no más de 20 canales por encima de 8 |
 | Mallas y mapa | 547 huellas de 24 trozos de ciudad y de las partes del mapa | Nada |
 
-La holgura es el ruido del propio juego: la misma versión jugada dos veces ya mueve a algún vecino uno o dos centímetros, y con ello su texto y su sombra. Muy de vez en cuando, con el ordenador cargado, una partida se descuadra en el tiroteo: si salen diferencias de estado solo ahí, repite con `--repetir` antes de buscar un fallo. Si vuelven a salir, son reales.
+El estado se repite exacto: la misma versión jugada dos veces da los mismos JSON, byte a byte. Una diferencia de estado es del cambio, no del azar. En la imagen queda un ruido de la gráfica: entre cinco partidas iguales, casi siempre menos de 300 canales, y hasta 17 por encima de 8 niveles, cerca del límite de 20. Si falla solo una imagen y por poco, mírala con `ver.mjs`.
+
+Para comprobar el propio comparador, sobre todo si se toca `reloj.js`: `node tools/medir/paridad.mjs HEAD HEAD --repetir` tiene que acabar sin error.
 
 En `movil-ui.png` Chrome cambia a veces el tramado del degradado que hay detrás del dinero: si `movil.png`, que es la misma parada sin interfaz, coincide, no es del juego. Un «Page crashed» al medir suele ser el límite de tiempo de la orden, que mata a Chrome antes que a node.
 
@@ -38,7 +40,12 @@ El guion está en `guion.mjs`, repartido en cuatro partes que se juegan a la vez
 - **b** (20): subir al coche, conducir en tres sitios, bajar, teletransportes e isletas con las tres cámaras.
 - **c** (17): casa, tienda, nave, discoteca, tiroteo, rueda de armas y móvil.
 
-`reloj.js` hace que se repita: sustituye el reloj, el azar y los temporizadores del navegador por otros que avanzan fotograma a fotograma. También avisa de los sombreadores que no enlazan, que de otro modo solo se notan en que algo deja de pintarse.
+`reloj.js` hace que se repita: sustituye el reloj, el azar y los temporizadores del navegador por otros que avanzan fotograma a fotograma. Dos reglas lo sostienen:
+
+- **El reloj espera al trabajo de verdad**: descargas, imágenes, WebAssembly, hilos de texturas y del mapa, y mensajes entre tandas del montaje. Si el juego estrena otra espera (un hilo con otros mensajes, por ejemplo), hay que añadirla ahí.
+- **La partida empieza siempre a la misma hora**, dure lo que dure la carga. La duración de cada paso es la resta de dos horas, y su redondeo depende de lo grandes que sean: empezar en otro momento cambia el último decimal, y en unos segundos hay vecinos haciendo otra cosa.
+
+También avisa de los sombreadores que no enlazan, que de otro modo solo se notan en que algo deja de pintarse.
 
 Piezas sueltas:
 
