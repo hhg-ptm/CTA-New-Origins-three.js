@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bendNormals } from './bentNormals';
 import { bumperZone, crashBar, extend, split, type BumperZone, type Cut } from './bumper';
 import type { CarDoors } from './carDoor';
 import { crumple, MAX_DENT, MAX_SIDE_DENT } from './crumple';
@@ -57,6 +58,15 @@ interface Tint {
 
 /** Pieza del modelo a la que pertenece una malla: la que lleva varios materiales llega partida, y el nombre lo tiene su grupo. */
 const partOf = (mesh: THREE.Object3D): string => (/^(Lamp|Glass|Exhaust|CarBody|Steering)/.test(mesh.name) ? mesh.name : mesh.parent?.name ?? '');
+
+/** Los valores de un atributo, seguidos. Los comprimidos o entrelazados hay que leerlos de uno en uno. */
+function valuesOf(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): ArrayLike<number> {
+  if (attribute instanceof THREE.BufferAttribute && attribute.array instanceof Float32Array) return attribute.array;
+  const { count, itemSize } = attribute;
+  const flat = new Float64Array(count * itemSize);
+  for (let i = 0; i < count; i += 1) for (let k = 0; k < itemSize; k += 1) flat[i * itemSize + k] = attribute.getComponent(i, k);
+  return flat;
+}
 
 /** Agujero en la chapa: borde sin pintura y fondo negro. */
 function holeTexture(): THREE.Texture {
@@ -167,7 +177,7 @@ export class CarWear {
       const wear = new THREE.BufferAttribute(new Float32Array(position!.count * 2), 2);
       const paint = (node.material as THREE.Material).name === 'Paint';
       if (paint) node.geometry.setAttribute('aWear', wear);
-      this.sheets.push({ mesh: node, rest: Float32Array.from(position!.array), normals: Float32Array.from(normal!.array), index: node.geometry.index!, wear, paint });
+      this.sheets.push({ mesh: node, rest: new Float32Array(position!.array), normals: new Float32Array(normal!.array), index: node.geometry.index!, wear, paint });
     });
     this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({
       map: holeTexture(), transparent: true, depthWrite: false, roughness: 0.6, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
@@ -254,10 +264,20 @@ export class CarWear {
       const { x: ox, y: oy, z: oz } = mesh.position;
       const most = side ? MAX_SIDE_DENT : MAX_DENT;
       let touched = false;
-      for (let i = 0; i < position.count; i += 1) {
-        const [rx, ry, rz] = [rest[i * 3]!, rest[i * 3 + 1]!, rest[i * 3 + 2]!];
-        const [px, py, pz] = [rx + ox, ry + oy, rz + oz];
-        const [du, dn, u] = side ? [pz - z, px - x, pz] : [px - x, pz - z, px];
+      const { count } = position;
+      for (let i = 0; i < count; i += 1) {
+        const ry = rest[i * 3 + 1]!;
+        const py = ry + oy;
+        // Casi todo el coche queda lejos del golpe: ni `near` ni `crumple` llegan ahí.
+        if (Math.abs(py - y) >= 0.6) continue;
+        const rx = rest[i * 3]!;
+        const rz = rest[i * 3 + 2]!;
+        const px = rx + ox;
+        const pz = rz + oz;
+        const du = side ? pz - z : px - x;
+        const dn = side ? px - x : pz - z;
+        if (Math.abs(dn) >= 0.35 + force * 0.5) continue;
+        const u = side ? pz : px;
         const near = 1 - Math.sqrt((du / 0.6) ** 2 + ((py - y) / 0.45) ** 2 + (dn / 0.35) ** 2);
         if (near > 0) {
           wear.setX(i, Math.min(1, wear.getX(i) + near * (0.25 + force * 0.75)));
@@ -316,15 +336,8 @@ export class CarWear {
   /** Normales de lo que se ha movido; el resto del coche conserva las suyas, que son mejores. */
   private smooth({ mesh, rest, normals, index, cut }: Sheet): void {
     const { geometry } = mesh;
-    const shown = geometry.index;
-    geometry.setIndex(cut ?? index);
-    geometry.computeVertexNormals();
-    geometry.setIndex(shown);
-    const at = geometry.attributes.position!.array;
     const normal = geometry.attributes.normal!;
-    for (let i = 0; i < rest.length; i += 3) {
-      if (at[i] === rest[i] && at[i + 1] === rest[i + 1] && at[i + 2] === rest[i + 2]) normal.setXYZ(i / 3, normals[i]!, normals[i + 1]!, normals[i + 2]!);
-    }
+    bendNormals(geometry.attributes.position!.array, rest, normals, (cut ?? index).array, normal.array as Float32Array);
     normal.needsUpdate = true;
     geometry.computeBoundingSphere();
   }
@@ -399,8 +412,7 @@ export class CarWear {
     sheet.before ??= { attributes: { ...geometry.attributes } as Record<string, THREE.BufferAttribute>, rest: sheet.rest, normals: sheet.normals, wear: sheet.wear };
     for (const [name, attribute] of Object.entries(geometry.attributes)) {
       const { itemSize } = attribute;
-      const flat = Array.from({ length: attribute.count * itemSize }, (_, i) => attribute.getComponent(Math.floor(i / itemSize), i % itemSize));
-      geometry.setAttribute(name, new THREE.BufferAttribute(extend(flat, itemSize, cuts), itemSize));
+      geometry.setAttribute(name, new THREE.BufferAttribute(extend(valuesOf(attribute), itemSize, cuts), itemSize));
     }
     if (sheet.paint) sheet.wear = geometry.attributes.aWear as THREE.BufferAttribute;
     else sheet.wear = new THREE.BufferAttribute(extend(sheet.wear.array, 2, cuts), 2);

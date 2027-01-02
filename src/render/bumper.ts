@@ -67,8 +67,21 @@ export function split(index: ArrayLike<number>, at: ArrayLike<number>, zone: Bum
     return [inside, outside];
   };
   const fan = (poly: number[], out: number[]): void => { for (let k = 2; k < poly.length; k += 1) out.push(poly[0]!, poly[k - 1]!, poly[k]!); };
+  // De qué lado cae cada vértice: 0, se queda; 1, fuera pero alto; 2, del parachoques.
+  const where = new Uint8Array(count);
+  const { way, z: line, top } = zone;
+  for (let i = 0, k = 0; i < count; i += 1, k += 3) if (at[k + 2]! * way - line > 0) where[i] = top - at[k + 1]! > 0 ? 2 : 1;
   for (let i = 0; i < index.length; i += 3) {
-    const [outer, inner] = part([index[i]!, index[i + 1]!, index[i + 2]!], (v) => z(v) * zone.way - zone.z);
+    // Casi ningún triángulo cruza la línea: los que caen enteros de un lado no hay que partirlos.
+    const a = index[i]!;
+    const b = index[i + 1]!;
+    const c = index[i + 2]!;
+    const side = where[a]!;
+    if (side === where[b] && side === where[c]) {
+      (side === 2 ? loose : kept).push(a, b, c);
+      continue;
+    }
+    const [outer, inner] = part([a, b, c], (v) => z(v) * zone.way - zone.z);
     fan(inner, kept);
     if (outer.length < 3) continue;
     const [under, over] = part(outer, (v) => zone.top - y(v));
@@ -83,7 +96,10 @@ export function extend(list: ArrayLike<number>, size: number, cuts: readonly Cut
   const count = list.length / size;
   const out = new Float32Array((count + cuts.length) * size);
   out.set(list);
-  cuts.forEach(({ a, b, t }, i) => { for (let k = 0; k < size; k += 1) out[(count + i) * size + k] = out[a * size + k]! * (1 - t) + out[b * size + k]! * t; });
+  for (let i = 0; i < cuts.length; i += 1) {
+    const { a, b, t } = cuts[i]!;
+    for (let k = 0; k < size; k += 1) out[(count + i) * size + k] = out[a * size + k]! * (1 - t) + out[b * size + k]! * t;
+  }
   return out;
 }
 
