@@ -131,6 +131,7 @@ export const dial = (number: string): Contact | null => CONTACTS.find((c) => c.n
 // ------------------------------------------------------------- noticias
 
 const HEADLINES: Record<CrimeKind, readonly [string, string]> = {
+  dealing: ['Sorprendido vendiendo en plena calle', 'Un agente presenció la entrega. La mercancía, si aparece, irá al depósito.'],
   trespass: ['Un extraño se cuela en una propiedad privada', 'Los dueños avisaron al verlo dentro. No falta nada, que se sepa.'],
   theft: ['Roban a plena vista', 'El autor se marchó antes de que nadie reaccionara. Se busca a quien lo viera.'],
   vandalism: ['Destrozos en la vía pública', 'El seguro ya ha dicho que eso no entra en la póliza.'],
@@ -147,6 +148,7 @@ const HEADLINES: Record<CrimeKind, readonly [string, string]> = {
   police_homicide: ['Muere un agente en acto de servicio', 'Bandera a media asta en el Ayuntamiento. Vienen refuerzos de fuera.'],
   resisting: ['Se escapa de una multa corriendo', 'El agente, sin aliento, prefirió no hacer declaraciones.'],
   reckless: ['Un coche siembra el pánico al volante', 'Se saltó lo que se podía saltar. Los badenes, otra vez sobre la mesa.'],
+  drunk_driving: ['Conducía haciendo eses por el centro', 'Dijo que solo había tomado una. La patrulla contó más.'],
   burglary: ['Fuerzan la puerta de una casa', 'La cerradura no aguantó. Los cerrajeros hacen su agosto.'],
 };
 

@@ -6,6 +6,8 @@ import { type boardPose, handlePose, haulPose, CAP_S, helmetWork, type liftWork 
 import { Footing } from '../core/footing';
 import { slide } from '../core/slide';
 import { from } from '../core/level';
+import { HIP_M } from '../core/repose';
+import type { Placed } from '../street/repose';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
 import { atPace, crossable, JUMP_V, moveOf, plants, ROLL_S, rollPose, VAULT_TOP, jumpPose, landing, overPose, RUN_PACE, surgeBones, vaultAhead, vaultAt, mountAhead, mountPose, supportAt, PERCH_STEP, SLIM, type Plant, type Vault } from '../core/leap';
@@ -90,6 +92,7 @@ export const MAX_STEP = 0.45;
  */
 const SPIN = new THREE.Quaternion();
 const UPWARD = new THREE.Vector3(0, 1, 0);
+const ACROSS = new THREE.Vector3(1, 0, 0);
 const SIDEWAYS = new THREE.Vector3(1, 0, 0);
 /** Segundos quieto antes del primer gesto, y los que puede hacer. */
 const FIRST_FIDGET_S = 5;
@@ -302,6 +305,12 @@ export class Player {
   }
 
   /** De nuevo de pie en un sitio; con `bare`, sin casco. */
+  /** Gira en seco, como el sitio en el que está. */
+  turnBy(angle: number): void {
+    this.yaw += angle;
+    this.root.rotation.y = this.yaw;
+  }
+
   reset(x: number, z: number, y = 0, bare = true): void {
     this.position.set(x, y, z);
     this.floor = 0;
@@ -395,7 +404,7 @@ export class Player {
     this.root.add(model);
     this.load = this.mats ? new Carried(model, this.mats).measure() : null;
     if (this.hauling) this.load?.show('sack', true);
-    if (this.gadget) this.load?.show('phone', true);
+    if (this.gadget && this.gadget !== 'drink') this.load?.show('phone', true);
     attachArms(this.hold, model);
     const hand = model.getObjectByName('Hand');
     if (hand instanceof THREE.SkinnedMesh) {
@@ -422,6 +431,13 @@ export class Player {
   /** Lo que hace por su cuenta al rato de estar quieto, y lo que falta para que empiece o acabe. */
   private fidget: Gesture | null = null;
   private fidgetIn = FIRST_FIDGET_S;
+  /** Segundos que le quedan de alargar la mano. */
+  private handing = 0;
+
+  /** Da algo en mano a quien tiene delante. */
+  give(seconds: number): void {
+    this.handing = seconds;
+  }
 
   private load: Carried | null = null;
   private hauling = false;
@@ -438,11 +454,23 @@ export class Player {
   }
 
   /** Móvil en la mano: mirándolo, en la oreja o haciendo una foto. También, las manos en alto. */
-  private gadget: 'phone' | 'call' | 'film' | 'handsup' | null = null;
-  private gadgetWeight = 0;
-  private lastGadget: 'phone' | 'call' | 'film' | 'handsup' = 'phone';
+  private gadget: 'phone' | 'call' | 'film' | 'handsup' | 'drink' | null = null;
+  /** El vaso que lleva y por dónde va el sorbo, de 0 a 1. */
+  private glass: 'beer' | 'wine' | 'tumbler' | 'shot' | null = null;
+  private sip = 0;
+  /** Lo que se tambalea, de 0 a 1. */
+  reel = 0;
 
-  handset(use: 'phone' | 'call' | 'film' | 'handsup' | null): void {
+  toast(glass: typeof this.glass, sip: number): void {
+    if (glass !== this.glass && this.glass) this.load?.show(this.glass, false);
+    this.glass = glass;
+    this.sip = sip;
+  }
+
+  private gadgetWeight = 0;
+  private lastGadget: 'phone' | 'call' | 'film' | 'handsup' | 'drink' = 'phone';
+
+  handset(use: 'phone' | 'call' | 'film' | 'handsup' | 'drink' | null): void {
     if (use === this.gadget) return;
     this.gadget = use;
     if (use) this.lastGadget = use;
@@ -452,16 +480,36 @@ export class Player {
   /** Lo que mueve el gesto se mezcla con lo que ya hiciera el cuerpo, para sacarlo y guardarlo sin saltos. */
   private poseHandset(dt: number): void {
     const out = this.gadget !== null && !this.handling;
-    this.load?.show('phone', out && this.gadget !== 'handsup');
+    this.load?.show('phone', out && this.gadget !== 'handsup' && this.gadget !== 'drink');
+    if (this.glass) this.load?.show(this.glass, out && this.gadget === 'drink');
     this.gadgetWeight = approach(this.gadgetWeight, out ? 1 : 0, 9, dt);
     if (this.gadgetWeight < 0.02) return;
-    for (const [bone, turn] of Object.entries(gesturePose(this.lastGadget, this.time).bones)) {
+    for (const [bone, turn] of Object.entries(gesturePose(this.lastGadget, this.lastGadget === 'drink' ? this.sipTime() : this.time).bones)) {
+      if (this.through && this.lastGadget === 'drink' && bone === 'HeadPivot') continue;
       const node = this.rig[bone as keyof typeof this.rig];
       if (!node || !turn || (this.lastGadget !== 'film' && this.lastGadget !== 'handsup' && bone.endsWith('Left'))) continue;
       const before = node.quaternion.clone();
       this.poseRig(bone as keyof typeof this.rig, ...turn);
       node.quaternion.slerp(before, 1 - this.gadgetWeight);
     }
+  }
+
+  /** Por dónde va el gesto de beber. Desde los ojos no se sube del todo: el vaso se comería la imagen. */
+  private sipTime(): number {
+    if (this.sip <= 0) return 0;
+    const t = 0.6 + 2.3 * this.sip;
+    if (!this.through) return t;
+    return this.sip < 0.5 ? Math.min(t, 0.93) : Math.max(t, 2.56);
+  }
+
+  /** Bebido: el tronco se va a los lados y la cabeza cuelga. */
+  private poseReel(): void {
+    const k = this.reel;
+    const [a, b] = [Math.sin(this.time * 1.5), Math.sin(this.time * 1.1 + 0.8)];
+    this.rig.TorsoPivot?.rotateZ(0.13 * k * a);
+    this.rig.TorsoPivot?.rotateX(-0.1 * k * (0.5 + 0.5 * b));
+    this.rig.HeadPivot?.rotateZ(-0.16 * k * b);
+    this.rig.HeadPivot?.rotateX(-0.12 * k);
   }
 
   /** Parado, se vuelve hacia aquí: con quien habla. */
@@ -709,6 +757,33 @@ export class Player {
   /** Está sacando o guardando un arma: aún no puede usarla. */
   get handling(): boolean {
     return this.slings.busy;
+  }
+
+  /** Cuerpo colocado por la cadera fuera del paso normal: sentado, tumbado. `position` sigue donde estaba de pie. */
+  settle(at: Placed, dt: number): void {
+    this.model?.scale.setScalar(1);
+    this.yaw = this.lastYaw = at.yaw;
+    this.root.quaternion.setFromAxisAngle(UPWARD, at.yaw).multiply(SPIN.setFromAxisAngle(ACROSS, at.lean));
+    this.root.position.set(0, -HIP_M, 0).applyQuaternion(this.root.quaternion);
+    this.root.position.x += at.x;
+    this.root.position.y += at.y;
+    this.root.position.z += at.z;
+    this.velocity.set(0, 0);
+    this.putAside();
+    this.shoulder(false);
+    this.showHands(0);
+    this.rideBones(at.bones as ReturnType<typeof boardPose>);
+    this.fadePose(dt);
+  }
+
+  /** Deja de estar colocado y vuelve a andar desde donde está, sin perder la planta. */
+  rise(): void {
+    this.keepPose(0.25);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.root.position.copy(this.position);
+    this.velocity.set(0, 0);
+    this.shoulder(true);
+    this.weaponHolder.visible = this.hasWeapon;
   }
 
   /** El arma deja de verse en la mano mientras hace otra cosa. */
@@ -1857,8 +1932,9 @@ export class Player {
     const free = !moving && !this.handling && this.duck === 0 && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
     this.fiddle(free, frameDt);
     // Un gesto acaba antes de que empiece otro distinto.
-    const wanted = this.dancing ?? this.fidget;
-    const ready = wanted !== null && (wanted === this.step || this.rhythm < 0.05 || this.dancing !== null);
+    this.handing = moving || this.hasWeapon ? 0 : Math.max(0, this.handing - frameDt);
+    const wanted = this.dancing ?? (this.handing > 0 ? 'give' : this.fidget);
+    const ready = wanted !== null && (wanted === this.step || this.rhythm < 0.05 || this.dancing !== null || this.handing > 0);
     if (wanted && ready) this.step = wanted;
     this.rhythm = approach(this.rhythm, ready ? 1 : 0, moving || this.hasWeapon ? 14 : this.dancing ? 6 : 4, frameDt);
     if (this.rhythm > 0.02) this.poseDance();
@@ -1868,6 +1944,7 @@ export class Player {
     this.propFoot(world, !moving && this.duck < 0.05 && !this.perched && !this.aloft && this.jumpHeight === 0 && !this.dancing && !this.aiming && !this.hauling && !this.workAt && !this.fidget && this.rhythm < 0.05 && this.attackTime <= 0, frameDt);
     this.fadePose(frameDt);
     if (!this.hasWeapon) this.poseHandset(frameDt);
+    if (this.reel > 0.02) this.poseReel();
     const chest = this.rig.TorsoPivot;
     if (chest) {
       this.hold.apply(this.root, chest, this.weaponHolder, frame);

@@ -82,6 +82,7 @@ interface Premises {
   w: number;
   d: number;
   fit?: ShopFit;
+  villa?: { door: number };
 }
 
 /** Planta de un comercio: la suya propia o la corriente de su negocio. */
@@ -91,7 +92,7 @@ export const planOf = (def: Premises): ShopPlan => (def.fit ? planOfFit(def.fit,
 export const lookOf = (def: Premises): ShopLook | null => (isShop(def.kind) ? def.fit?.look ?? SHOP_LOOK[def.kind] : null);
 
 /** Borde oeste de la puerta de calle. */
-export const doorOf = (def: Premises): number => (isShop(def.kind) ? def.fit?.door ?? SHOP_PLAN[def.kind].door : 1);
+export const doorOf = (def: Premises): number => def.villa?.door ?? (isShop(def.kind) ? def.fit?.door ?? SHOP_PLAN[def.kind].door : 1);
 
 /** Lunas del escaparate: a cada lado de la puerta, donde quepan. Una discoteca no tiene. */
 export function shopWindows(def: Premises): { a: number; b: number }[] {

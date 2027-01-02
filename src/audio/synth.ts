@@ -256,6 +256,53 @@ export const RECIPES = {
     burst(out, rnd, { at: 0.05, decay: 0.3, attack: 0.06, gain: 0.55, from: 3600, to: 1500, kind: 'bp', q: 0.8 });
     tone(out, 0, 90, 0.06, 0.6, 50);
   }),
+  // Agua de la ducha: un tramo que se solapa con el siguiente.
+  shower: make(1.5, 0.4, 1, (out, rnd) => {
+    const [low, high] = [new Filter(0.7), new Filter(0.8)];
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      const n = rnd() * 2 - 1;
+      out[i]! += (low.run(n, 1100).bp * 0.5 + high.run(n, 4200).bp * 0.8) * Math.min(1, t / 0.35, (1.5 - t) / 0.35);
+    }
+  }),
+  // Un chorro que va llenando el vaso: sube de tono.
+  pour: make(1.1, 0.4, 1, (out, rnd) => {
+    const run = new Filter(0.25);
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      out[i]! += run.run(rnd() * 2 - 1, 500 + 900 * t).bp * 0.5 * Math.min(1, t / 0.08, (1.1 - t) / 0.15);
+    }
+    for (let i = 0; i < 12; i += 1) tone(out, 0.08 + i * 0.08, 380 + i * 45 + rnd() * 120, 0.02, 0.16);
+  }),
+  sip: make(0.4, 0.35, 0.7, (out, rnd) => {
+    burst(out, rnd, { decay: 0.1, attack: 0.05, gain: 0.3, from: 1500, to: 2600, kind: 'bp', q: 2 });
+    tone(out, 0.2, 210, 0.04, 0.5, 130);
+  }),
+  // Timbre del ascensor: dos notas limpias.
+  ding: make(1, 0.4, 1, (out) => {
+    tone(out, 0, 1046, 0.22, 0.6);
+    tone(out, 0.2, 784, 0.3, 0.6);
+  }),
+  // Hojas que corren por su guía y topan.
+  liftDoors: make(1.05, 0.45, 1.2, (out, rnd) => {
+    const run = new Filter(0.8);
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      out[i]! += run.run(rnd() * 2 - 1, 420 + 200 * Math.sin(t * 3)).bp * 0.35 * Math.min(1, t / 0.15, Math.max(0, (0.95 - t) / 0.1));
+    }
+    tone(out, 0.92, 90, 0.04, 0.7, 70);
+  }),
+  // Motor y viento del hueco durante todo el viaje.
+  liftRun: make(6, 0.35, 1, (out, rnd) => {
+    const air = new Filter(0.6);
+    let phase = 0;
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      const pace = Math.min(1, t / 0.9, Math.max(0, (6 - t) / 0.9));
+      phase += (48 + 46 * pace) / RATE;
+      out[i]! += (Math.sin(TAU * phase) * 0.35 + Math.sin(TAU * phase * 2.01) * 0.12 + air.run(rnd() * 2 - 1, 260 + 240 * pace).bp * 0.5) * pace;
+    }
+  }),
   doorOpen: make(0.35, 0.6, 1.4, (out, rnd) => {
     clank(out, rnd, 0, 760, 0.02, 0.9);
     burst(out, rnd, { at: 0.05, decay: 0.08, attack: 0.04, gain: 0.25, from: 900, kind: 'bp', q: 3 });

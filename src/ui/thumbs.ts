@@ -68,6 +68,26 @@ const STILLS: Record<string, (g: THREE.Group) => void> = {
     piece(g, box(0.09, 0.3, 0.3), solid(0xf4f0e6, 0.6));
     piece(g, new THREE.TorusGeometry(0.12, 0.025, 10, 24, Math.PI), solid(0x2a2626, 0.6), 0, 0.25);
   },
+  beer(g) {
+    piece(g, cylinder(0.19, 0.15, 0.56), solid(0xd99a22, 0.15));
+    piece(g, cylinder(0.2, 0.2, 0.1), solid(0xf6f1e2, 0.9), 0, 0.32);
+  },
+  wine(g) {
+    const glass = solid(0xd8ecef, 0.08);
+    piece(g, cylinder(0.19, 0.2, 0.02), glass, 0, -0.38);
+    piece(g, cylinder(0.02, 0.02, 0.34), glass, 0, -0.2);
+    piece(g, cylinder(0.2, 0.1, 0.24), solid(0x5a1024, 0.12), 0, 0.08);
+    piece(g, cylinder(0.19, 0.2, 0.14), glass, 0, 0.27);
+  },
+  rum(g) {
+    piece(g, cylinder(0.18, 0.15, 0.6), solid(0x4a2412, 0.12));
+    for (const [x, y, z, t] of [[-0.05, 0.3, 0.02, 0.3], [0.07, 0.33, -0.04, 0.9]] as const) piece(g, box(0.11, 0.11, 0.11), solid(0xe8f4f8, 0.1), x, y, z, t, t);
+    piece(g, new THREE.TorusGeometry(0.1, 0.035, 10, 24), solid(0xe8d84a, 0.6), 0.2, 0.33);
+  },
+  shot(g) {
+    piece(g, cylinder(0.14, 0.12, 0.05), solid(0xd8ecef, 0.08), 0, -0.2);
+    piece(g, cylinder(0.17, 0.14, 0.26), solid(0xa8692a, 0.12), 0, -0.04);
+  },
   soda(g) {
     piece(g, cylinder(0.17, 0.13, 0.56), solid(0xb5522a, 0.15));
     for (const [x, y, z, t] of [[-0.05, 0.27, 0.02, 0.3], [0.07, 0.3, -0.04, 0.9], [0, 0.33, 0.07, 1.6]] as const) piece(g, box(0.1, 0.1, 0.1), solid(0xe8f4f8, 0.1), x, y, z, t, t);

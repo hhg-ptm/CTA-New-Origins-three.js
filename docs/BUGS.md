@@ -7,6 +7,30 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios, fase 3, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* Entregar dos veces un pedido ya cerrado lo cobraba otra vez.
+- *jugando* El mayorista aparecía a 400 m de la cita: un corrillo se lo llevaba. Quien tiene un puesto queda fuera de corrillos y reciclado.
+- *jugando* Algunas citas caían en la calzada. De las 204 paradas solo «Recinto Ferial» no tiene acera cerca, y ya no se cita a nadie allí.
+- *código* Quien se asustaba al salir de un local se quedaba citado para siempre.
+
+Paridad contra `e529e04`: cambian la portada del móvil y el tamaño de la página en dos paradas, por la aplicación «Tratos». Otras 26 imágenes difieren
+por ruido: `e529e04` contra sí mismo da 31. Las mallas no cambian. Las pruebas pasan todas con 60 s de margen; con 20 s, `navigate.test.ts` sigue
+fallando por tiempo.
+
+## Negocios, fase 2, 1 de enero
+
+Sin fallos abiertos en lo nuevo. Visto al comprobarlo:
+
+- `npm test` falla por tiempo en tres pruebas: `navigate.test.ts` (límite de 20 s), `middle.test.ts` y `warm.test.ts` (5 s). En el commit anterior
+  (`207a43d`) fallan las mismas y tardan lo mismo; con más margen pasan. No se han tocado.
+- El comparador de paridad de esta rama no se repite: la misma partida sale distinta cada vez. Lo arregla `50ece2b`, aún en otra rama; las cifras
+  de los negocios se han sacado con esa versión. El estado es idéntico salvo el tamaño de la página, por la aplicación nueva del móvil, y las
+  mallas de los 24 trozos no cambian. En imagen difieren la portada del móvil y, por poco, el horizonte en dos paradas, donde se ven de lejos
+  los locales.
+
 ## Registrar un coche robado, 1 de enero
 
 Evidencias en `docs/evidence/papeles`. Hecho en el juego, conduciendo hasta el taller y pagando con Intro.

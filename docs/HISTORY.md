@@ -89,3 +89,13 @@ Si retomas este proyecto, aquí es exactamente donde quedó:
 - **Flap negro del cuello alto**: anotado, sin tocar.
 - **Dientes de sierra en la sien**: anotado, sin tocar.
 - **Chaqueta muy oscura sobre suelo oscuro en el juego**: anotado, sin tocar.
+
+## 1 de enero de 2027: negocios, fase 2
+
+Rama `negocios`, unida con el guardado de `master`. Diez locales comprables con interior, producción, almacén, caja, ordenador, aplicación de móvil y
+guardado. Lo actual está en [STATE.md](STATE.md) y el diseño en [ADR-0006](ADR-0006-negocios-y-viviendas.md).
+
+## 2 de enero de 2027: negocios, fase 3
+
+Mayorista, clientes del censo, citas en la calle, recogidas en el local, empleados y distribuidores, aplicación «Tratos» y simulación de la economía.
+El cultivo baja a 9.000 €. Sin bandas ni mejoras: son de la fase 4.

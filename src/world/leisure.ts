@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Vec2 } from '../core/geom';
 import { edgeFrame } from './flats';
 import type { Materials } from '../render/materials';
-import { BROOK, POND, POOL_BLUE, SPRAY } from '../render/water';
+import { BROOK, POND, POOL_BLUE, POOL_CLEAR, SPRAY } from '../render/water';
+import { addBasin, basinOf, WATER_M } from './estates/basin';
 import { Quads } from './quads';
 import type { Solid } from './structures';
 import { HALF_M, type StreamNode } from './streams';
@@ -198,7 +199,16 @@ export function poolLevels({ kind, poly }: PoolDef, ground: (x: number, z: numbe
   return { y: heights[kind === 'estanque' ? heights.length >> 1 : heights.length - 1]!, foot: heights[0]! };
 }
 
-export function addPool(parent: THREE.Object3D, mats: Materials, { kind, poly }: PoolDef, y: number, foot = y): void {
+export function addPool(parent: THREE.Object3D, mats: Materials, pool: PoolDef, y: number, foot = y): void {
+  const { kind, poly } = pool;
+  if (pool.deep) {
+    addBasin(parent, mats, pool, y);
+    const { x, z, long, half } = basinOf(pool);
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(half.long * 2, half.n * 2).rotateX(-Math.PI / 2).rotateY(Math.atan2(-long.z, long.x)).translate(x, y + WATER_M, z), POOL_CLEAR);
+    sheet.receiveShadow = true;
+    parent.add(sheet);
+    return;
+  }
   const rim = kind === 'fuente' ? 0.5 : kind === 'piscina' ? 0.16 : 0.14;
   const wide = kind === 'piscina' ? 0.42 : 0.34;
   const stone = kind === 'piscina' ? mats.solid(0xe8e2d4, 0.85) : mats.surface('granite');
