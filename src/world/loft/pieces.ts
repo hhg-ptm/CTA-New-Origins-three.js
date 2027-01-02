@@ -1013,11 +1013,11 @@ const ducha: Draw = (g, mats, { w, d, h }, tint) => {
   for (const x of [-1, 1]) box(g, metal, 0.025, h, 0.025, x * (w / 2 - 0.0125), h / 2, d / 2 - 0.0125);
   box(g, metal, w, 0.025, 0.025, 0, h - 0.0125, d / 2 - 0.0125);
   box(g, mats.pane, w / 2, h - 0.1, 0.008, -w / 4, h / 2, d / 2 - 0.013);
-  tube(g, metal, 0.011, 1.2, w / 2 - 0.2, 1.4, -d / 2 + 0.04);
-  tube(g, metal, 0.009, 0.24, w / 2 - 0.2, 2, -d / 2 + 0.15, 'z');
-  tube(g, metal, 0.09, 0.015, w / 2 - 0.2, 1.98, -d / 2 + 0.27, '', 24);
-  box(g, metal, 0.24, 0.015, 0.1, -0.1, 1.15, -d / 2 + 0.06);
-  for (const [x, c] of [[-0.17, 0x86b0a0], [-0.1, 0xd86f5a], [-0.03, 0xe5d9a4]] as const) tube(g, mats.solid(c, 0.35), 0.024, 0.15, x, 1.235, -d / 2 + 0.06);
+  tube(g, metal, 0.011, 1.2, 0, 1.4, -d / 2 + 0.04);
+  tube(g, metal, 0.009, 0.24, 0, 2, -d / 2 + 0.15, 'z');
+  tube(g, metal, 0.09, 0.015, 0, 1.98, -d / 2 + 0.27, '', 24);
+  box(g, metal, 0.24, 0.015, 0.1, -0.3, 1.15, -d / 2 + 0.06);
+  for (const [x, c] of [[-0.37, 0x86b0a0], [-0.3, 0xd86f5a], [-0.23, 0xe5d9a4]] as const) tube(g, mats.solid(c, 0.35), 0.024, 0.15, x, 1.235, -d / 2 + 0.06);
 };
 
 const DRAW: Readonly<Record<string, Draw>> = {

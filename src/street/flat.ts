@@ -5,14 +5,18 @@ import { outlineOf, type Placed } from '../flats/decor';
 import { shellOf, type Decor, type Draft, type Flats, type SavedFlats } from '../flats/flats';
 import { listingOf, LISTINGS, TIERS, type Listing } from '../flats/listings';
 import { areaOf, threshold } from '../flats/plan';
+import { restNear, restsOf, type Rest } from '../flats/rests';
 import { circleHitsPolygon } from '../core/geom';
 import type { Wallet } from '../game/economy';
 import type { Outfit } from '../render/outfit';
 import type { Offer, ShopSpec } from '../ui/shop';
+import type { Spot } from '../world/estates/villa';
 import { Interior } from '../world/loft/interior';
 import { Loft } from '../world/loft/loft';
 import { Block } from '../world/structures';
 import type { World } from '../world/world';
+import { RESTS } from './homeLife';
+import type { RestKind } from './repose';
 
 /** Lo que una vivienda pide al juego. */
 export interface HomeGame {
@@ -31,9 +35,8 @@ export interface HomeGame {
   done(): void;
   note(text: string): void;
   relit(): void;
-  /** Duerme hasta esa hora. */
-  sleep(hour: number): void;
-  hour(): number;
+  /** Se sienta, se tumba o se ducha ahí. */
+  rest(kind: RestKind, spot: Spot, screen: Spot | null): void;
   /** Ha comprado uno: puede ser su primer domicilio. */
   bought(): void;
   /** Abre el armario ante un espejo. */
@@ -53,7 +56,7 @@ const CHECK_S = 0.5;
 export const ALOFT = 9;
 
 type Trip = { to: Listing | null; stage: 'out' | 'wait' | 'in'; t: number; done: boolean };
-type Spot = { item: Placed; use: 'bed' | 'wardrobe' | 'desk' };
+type Thing = { item: Placed; use: 'wardrobe' | 'desk' };
 
 /** Enlace entre las viviendas del jugador y la ciudad: entrar, salir y usar lo que hay dentro. */
 export class HomeDesk {
@@ -64,6 +67,8 @@ export class HomeDesk {
   private trip: Trip | null = null;
   private checkIn = 0;
   private items: readonly Placed[] = [];
+  /** Sitios donde sentarse, tumbarse o ducharse; se miran la primera vez que hacen falta con estos muebles. */
+  private rests: readonly Rest[] | null = null;
 
   constructor(readonly flats: Flats<Outfit>, private readonly game: HomeGame) {}
 
@@ -232,6 +237,7 @@ export class HomeDesk {
     this.game.world.loft = null;
     this.flats.inside = null;
     this.items = [];
+    this.rests = null;
     this.game.relit();
   }
 
@@ -240,6 +246,7 @@ export class HomeDesk {
     this.items = decor.items;
     this.mood = decor.mood;
     this.interior!.loft.furnish(decor.items);
+    this.rests = null;
   }
 
   /** Enseña una reforma a medias. */
@@ -272,15 +279,15 @@ export class HomeDesk {
 
   // ---------------------------------------------------------------- en casa
 
-  /** La cama, el armario o el escritorio que se tiene a mano; o la puerta. */
-  private spot(at: Vec2): Spot | null {
+  /** El armario o el escritorio que se tiene a mano. */
+  private thing(at: Vec2): Thing | null {
     const { interior } = this;
     if (!interior) return null;
     const p = interior.loft.toPlan(at.x, at.z);
-    let best: { spot: Spot; far: number } | null = null;
+    let best: { spot: Thing; far: number } | null = null;
     for (const item of this.items) {
       const piece = pieceOf(item.piece)!;
-      if (piece.use !== 'bed' && piece.use !== 'wardrobe' && piece.use !== 'desk') continue;
+      if (piece.use !== 'wardrobe' && piece.use !== 'desk') continue;
       if (!circleHitsPolygon(p.x, p.z, USE_M, outlineOf(item, piece)) || interior.loft.shell.plan.rooms.some((r) => inRoom(r, p) !== inRoom(r, item))) continue;
       const far = Math.hypot(item.x - p.x, item.z - p.z);
       if (!best || far < best.far) best = { spot: { item, use: piece.use }, far };
@@ -288,20 +295,43 @@ export class HomeDesk {
     return best?.spot ?? null;
   }
 
-  private atDoor(at: Vec2): boolean {
+  /** A cuánto está de la puerta, o infinito si no la tiene a mano. */
+  private toDoor(at: Vec2): number {
     const { interior } = this;
-    if (!interior) return false;
+    if (!interior) return Infinity;
     const p = interior.loft.toPlan(at.x, at.z);
     const t = threshold(interior.loft.listing.plan);
-    return Math.hypot(p.x - t.x, p.z - t.z) < 1;
+    const far = Math.hypot(p.x - t.x, p.z - t.z);
+    return far < 1 ? far : Infinity;
+  }
+
+  /** El asiento, la cama o la ducha que se tiene a mano. */
+  private seat(at: Vec2): Rest | null {
+    const { interior } = this;
+    if (!interior) return null;
+    this.rests ??= restsOf(interior.loft.shell, this.items);
+    const near = restNear(this.rests, interior.loft.shell, interior.loft.toPlan(at.x, at.z));
+    return near && near.far < this.toDoor(at) ? near.rest : null;
+  }
+
+  private settleIn(rest: Rest): void {
+    if (rest.use === 'bed' && !rest.clear) {
+      this.game.note('Deja sitio a un lado de la cama para poder tumbarte.');
+      return;
+    }
+    const { loft } = this.interior!;
+    const { screen, cabin, at } = rest;
+    const spot = (kind: Spot['kind'], p: Vec2 & { y: number }, stand: Vec2, face: number, size?: Spot['size']): Spot => ({ kind, floor: 0, at: { ...loft.toWorld(p.x, p.z), y: loft.y + p.y }, stand: loft.toWorld(stand.x, stand.z), face: loft.angle + face, ...(size ? { size } : {}) });
+    this.game.rest(rest.use, spot(rest.use, at, rest.stand, rest.face, cabin ?? undefined), screen && spot('tv', screen, screen, screen.face, { w: screen.w, h: screen.h, d: 0 }));
   }
 
   /** Qué se puede hacer con la tecla de usar. */
   promptIn(at: Vec2): string | null {
-    const spot = this.spot(at);
-    const own = this.here !== null && this.flats.has(this.here.id);
-    if (spot && own) return { bed: 'Echarte a dormir', wardrobe: 'Abrir el armario', desk: 'Consultar tus negocios' }[spot.use];
-    if (this.atDoor(at)) return this.here?.plan.entry.lift ? 'Bajar a la calle' : 'Salir a la calle';
+    const thing = this.mine ? this.thing(at) : null;
+    if (thing) return { wardrobe: 'Abrir el armario', desk: 'Usar el ordenador' }[thing.use];
+    const rest = this.mine ? this.seat(at) : null;
+    if (rest) return RESTS[rest.use];
+    if (this.toDoor(at) < Infinity) return this.here?.plan.entry.lift ? 'Bajar a la calle' : 'Salir a la calle';
     return null;
   }
 
@@ -311,55 +341,25 @@ export class HomeDesk {
 
   use(at: Vec2): void {
     if (this.trip) return;
-    const spot = this.mine ? this.spot(at) : null;
-    if (spot?.use === 'bed') this.game.show(this.bed());
-    else if (spot?.use === 'wardrobe') this.game.wardrobe();
-    else if (spot?.use === 'desk') this.game.business();
-    else if (this.atDoor(at)) this.go(null);
+    const thing = this.mine ? this.thing(at) : null;
+    const rest = this.mine && !thing ? this.seat(at) : null;
+    if (thing?.use === 'wardrobe') this.game.wardrobe();
+    else if (thing) this.game.business();
+    else if (rest) this.settleIn(rest);
+    else if (this.toDoor(at) < Infinity) this.go(null);
   }
-
-  private bed(): ShopSpec {
-    const until = (hour: number, name: string, text: string): Offer => ({
-      id: name, name, image: '', price: 0, tag: `${hour}:00`, verb: 'Dormir', text,
-      run: () => {
-        this.sleepUntil = hour;
-        this.game.done();
-        return '';
-      },
-    });
-    return {
-      name: 'A dormir', line: 'Descansas y te recuperas. Los negocios siguen a su ritmo: por dormir no producen más.', money: () => this.game.wallet.balance, sign: { board: 0x26324a, trim: 0xd8cdb8, ink: '#f4ecd8', font: 'serif' },
-      tabs: [{ title: 'Hasta cuándo', empty: '', offers: () => [until(8, 'Hasta la mañana', 'Te levantas con la ciudad abriendo.'), until(14, 'Hasta mediodía', 'A la hora de comer.'), until(21, 'Hasta la noche', 'Sales cuando se van las luces.')] }],
-    };
-  }
-  private sleepUntil: number | null = null;
-  private sleepT = 0;
 
   /** Se llama al cerrar cualquier cartel de los que abre una casa. */
   closed(): void {
     const to = this.leaveShop;
     this.leaveShop = null;
     if (to) this.go(to);
-    if (this.sleepUntil !== null) this.sleepT = 0.0001;
   }
 
   // ------------------------------------------------------------------ bucle
 
   update(dt: number): void {
     this.updateTrip(dt);
-    if (this.sleepT > 0) {
-      const before = this.sleepT;
-      this.sleepT += dt;
-      this.dark = Math.max(this.dark, this.sleepT < 1.6 ? Math.min(1, this.sleepT / 0.6) : 1 - (this.sleepT - 1.6) / 0.7);
-      if (before < 1 && this.sleepT >= 1 && this.sleepUntil !== null) {
-        this.game.sleep(this.sleepUntil);
-        this.sleepUntil = null;
-      }
-      if (this.sleepT > 2.3) {
-        this.sleepT = 0;
-        this.dark = 0;
-      }
-    }
     if (!this.interior) return;
     this.checkIn -= dt;
     if (this.checkIn > 0) return;

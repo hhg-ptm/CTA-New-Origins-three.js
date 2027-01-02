@@ -47,7 +47,7 @@ export interface Body {
 }
 
 const REACH_M = 1;
-const RESTS: Readonly<Record<RestKind, string>> = { sofa: 'Ver la tele', bed: 'Tumbarte', shower: 'Ducharte' };
+export const RESTS: Readonly<Record<RestKind, string>> = { sofa: 'Ver la tele', seat: 'Sentarte', bed: 'Tumbarte', shower: 'Ducharte' };
 const PROMPTS = { closet: 'Abrir el armario', armoury: 'Abrir el armero', bar: 'Servirte una copa', ...RESTS } as const;
 type Used = keyof typeof PROMPTS;
 const rests = (kind: string): kind is RestKind => kind in RESTS;
@@ -137,6 +137,11 @@ export class HomeLife {
     if (this.lift.busy) return {};
     if (!this.swim.busy) return this.repose.prompts();
     return this.swim.out ? { use: this.swim.out } : {};
+  }
+
+  /** Usa con el cuerpo un mueble de un piso. */
+  rest(kind: RestKind, spot: Spot, screen: Spot | null): void {
+    this.repose.begin(kind, spot, screen);
   }
 
   /** El mueble que tiene a mano, si está en una casa suya. */

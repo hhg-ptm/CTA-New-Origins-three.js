@@ -5719,7 +5719,7 @@ const homeRoot = new THREE.Group();
 scene.add(homeRoot);
 shade.fixed.push(homeRoot);
 const homes = new HomeDesk(new Flats<Outfit>(), {
-  world, scene: homeRoot, wallet, at: () => ({ x: player.position.x, z: player.position.z }), hour: () => cycle.hour, relit: () => shade.refresh(), note: (text) => notify(text, 3600),
+  world, scene: homeRoot, wallet, at: () => ({ x: player.position.x, z: player.position.z }), relit: () => shade.refresh(), note: (text) => notify(text, 3600),
   place(x, z, heading) {
     if (homes.here) {
       arsenal.holster();
@@ -5751,13 +5751,7 @@ const homes = new HomeDesk(new Flats<Outfit>(), {
     shopUi.show(spec);
   },
   done: () => shopUi.close(),
-  sleep(hour) {
-    health = MAX_HEALTH;
-    cycle.hour = hour;
-    cycle.update(0);
-    shade.refresh();
-    notify('Has dormido y estás como nuevo.', 3000);
-  },
+  rest: (kind, spot, screen) => homeLife.rest(kind, spot, screen),
   bought: () => domicile.mend(),
   wardrobe: () => openMirror('closet'),
   business() {
@@ -5930,7 +5924,7 @@ const homeLife = new HomeLife({
     stroll: (x, z, dt) => player.update(dt, { x, z, run: false, speedScale: 0.8 }, northward, strollWorld),
     down: () => downFor >= 0 || player.fallen || custody !== null || away !== null,
     gaze: (face, dt) => { if (is3d() && (view.close || !washing.on)) view.drift(face, dt); },
-    tv: (at) => { if (at) telly.show(at.at, at.face); else telly.hide(); },
+    tv: (at) => { if (at) telly.show(at.at, at.face, at.size); else telly.hide(); },
     zap() {
       sound.play('tap', null, { gain: 0.4 });
       return telly.next();
@@ -5938,7 +5932,7 @@ const homeLife = new HomeLife({
     bath(at) {
       player.dress(at ? swimwear(closet.outfit) : bather.worn);
       waterIn = 0;
-      if (at) washing.show(at.at, at.face);
+      if (at) washing.show(at.at, at.face, at.size);
       else washing.hide();
     },
     hour: () => cycle.hour, sleep: sleepThrough, note: (text) => notify(text, 1800),
