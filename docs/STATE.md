@@ -1068,6 +1068,13 @@ ortográfica) ya no existe.
 - En su zona, una banda para en una esquina, con más gente cuanto más manda. Esa gente se descuenta de los vecinos.
 - Móvil: aplicación «Zonas». Mapa: botón «Ver quién manda».
 
+- **En el mapa** (`src/street/premisesMarks.ts`): los locales propios salen en verde, en el mapa grande y en el minimapa, con aviso si están precintados o los atacan. Los que se
+  venden salen en gris con «€», solo en el mapa grande, y en la lista «Negocios en venta» con su precio.
+- **Transportes en el mapa** (`src/street/haulage.ts`): el conductor sale en el último tramo de la jornada, sigue las calles y llega justo cuando se cobra, así que las cuentas no
+  cambian. También se ven el material pedido y los distribuidores. Solo están en el mapa: no hay furgoneta en la calle.
+- **Ropa de trabajo** (`src/render/staffwear.ts`): cada puesto lleva la suya. Un empleado no se asusta si su jefe saca un arma o le apunta, ni se le puede robar; sí reacciona a los
+  disparos y al daño.
+
 - **Cuentas y avisos**: el libro (`src/empire/books.ts`) guarda lo vendido y lo gastado en las últimas 16 jornadas; comprar y mejorar no cuenta como gasto.
   `src/empire/attention.ts` reúne lo que pide atención. Móvil: «Finanzas» y «Avisos» dentro de «Negocios», con globo si algo es urgente.
 - **Equilibrio** (`src/empire/economy.test.ts`): con jugadores simulados que no hacen otra cosa, primer local hacia las 3 h y media, unos 51.000 € de patrimonio a las 40 h y unos
@@ -1115,9 +1122,12 @@ ortográfica) ya no existe.
 - **Continuar**: se elige entre donde se dejó y la casa (`src/save/wake.ts`).
 - **Sofá y tele** (`src/render/telly.ts`): cinco cadenas inventadas, dibujadas por código y solo mientras se ve. Usar cambia de canal. Sin sonido propio.
 - **Cama**: se eligen las horas; pasan el reloj y los negocios, cura y guarda. **Ducha** (`src/render/washing.ts`): mampara, agua y vapor.
+- **Desvestirse** (`src/core/undress.ts`, `src/render/undress.ts`): para la ducha y la bañera se quita cada prenda con su gesto, y al salir se viste. Mientras, `finish.veil`
+  pixela el cuerpo en todas las cámaras. Debajo hay una figura lisa.
 - Moverse deja cualquiera de las tres. Las posturas están en `src/core/repose.ts`.
 - **Piscina** (`src/street/swim.ts`, `src/core/swim.ts`): desde el borde se tira; junto a la escalerilla baja por ella. Flota, nada a braza y, corriendo, a
   crol. Usar lo lleva a la escalerilla y sale; moverse lo cancela. También vale caer de un salto. El bañador está en el armario.
+  Con ropa, se moja: se oscurece, brilla, gotea y se seca en dos minutos (`src/render/soaked.ts`).
 - **Beber** (`src/street/glass.ts`, `src/core/tipsy.ts`): en el mueble bar de casa, en los bares y en la discoteca. El vaso queda en la mano y se bebe a sorbos, con
   usar o con el clic. Subir al coche, sacar un arma o sentarse lo deja. Bebido: cámara, andares y volante; conducir delante de una patrulla es delito.
 
@@ -1232,7 +1242,7 @@ giro de golpe de la cámara que da la prueba.
   chocaba con el bloque de al lado. Justo al entrar en la más grande hay algún fotograma largo (hasta 117 ms).
 - **La economía de los negocios se ha equilibrado con jugadores simulados**, que hacen un recado cada dos minutos y medio. Falta jugarla de verdad.
 - Un cliente que llega andando puede tardar medio minuto en aparecer si el jugador ya está en el sitio.
-- El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
+- El conductor mueve la mercancía en las cuentas: su viaje sale en el mapa, pero no se le ve conducir por la calle. Los distribuidores están siempre en su sitio, también de madrugada.
 - En un registro, los coches paran donde llega la calzada, a unos 85 m de la puerta en Aldea Moret, y los agentes hacen el resto a pie.
 - Un registro lejos del jugador se resuelve solo con cuentas y un mensaje.
 - Un ataque empieza a tiros en cuanto los atacantes ven a los vigilantes, aunque el aviso del móvil aún marque unos segundos.

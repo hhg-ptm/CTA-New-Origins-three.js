@@ -7,6 +7,16 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Ropa, negocios en el mapa y empleados, 2 de enero
+
+Corregido:
+
+- *prueba* y *jugando* Uno se duchaba y se bañaba vestido. Ahora se quita la ropa prenda a prenda y sale pixelado hasta que vuelve a estar vestido.
+- *prueba* y *jugando* En la piscina la ropa salía seca. Ahora se moja, gotea y se seca sola.
+- *prueba* y *jugando* Los negocios no salían en el mapa. Ahora salen, distintos los comprados y los que se venden.
+- *prueba* y *jugando* Los empleados se asustaban del arma de su jefe. Ya no, y llevan ropa de trabajo.
+- *prueba* y *jugando* Los transportes no se veían en ningún sitio. Ahora salen en el mapa.
+
 ## Parones en los tiroteos, 2 de enero
 
 Medido con `tools/medir/tiroteo.mjs`: 24 s de tiroteo en la Avenida de España con alerta máxima. Corregido:
