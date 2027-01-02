@@ -52,6 +52,8 @@ export interface PlaceWorld {
   collide(x: number, z: number, radius: number, floor: number): boolean;
   surfaceAt(x: number, z: number): SurfaceKind;
   contains(x: number, z: number): boolean;
+  /** ¿Es del jugador esa casa? Ningún vecino entra en ella. */
+  mine?(house: number): boolean;
 }
 
 type PlaceZone = Pick<ZoneDef, 'benches' | 'views' | 'buildings' | 'blocks' | 'bounds' | 'buses'>;
@@ -113,7 +115,7 @@ export function* surveyPlaces(zone: PlaceZone, world: PlaceWorld, grid: PathGrid
       const at = localToWorld(b, b.x0 + plan.client.x, b.z0 + plan.client.z);
       const clerk = localToWorld(b, b.x0 + plan.clerk.x, b.z0 + plan.clerk.z);
       add({ id: `counter-${b.id}`, kind: 'counter', ...at, face: Math.atan2(clerk.x - at.x, clerk.z - at.z) });
-    } else {
+    } else if (!world.mine?.(b.id)) {
       add({ id: `home-${b.id}`, kind: 'home', ...inside, face: facing });
     }
     add({ id: `sweep-${b.id}`, kind: 'sweep', ...step, face: facing + 0.7 });

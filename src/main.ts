@@ -188,9 +188,10 @@ import { dayOf } from './game/npc-mind/schedule';
 import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
-import { Estate } from './estate/estate';
+import { Keys } from './street/keys';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
+import { ESTATE, HOUSES } from './world/zones/caceres-propiedades';
 import { goodPicture } from './ui/premisesScreen';
 import { Meetings } from './street/meetings';
 import { inMall } from './world/mall';
@@ -3223,7 +3224,7 @@ function mapNow(): MapNow {
     me: { x, z }, up: { x: up.x, z: up.z },
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
-    cars: ownCars.filter(({ car }) => !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
+    cars: ownCars.filter(({ car, lockup }) => !lockup && !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
     jobs: story.spots,
     police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
     hunt: crime.wantedLevel > 0 && !spotted ? hunt.zone : null,
@@ -4128,7 +4129,7 @@ function rob(): void {
 function interact(): void {
   if (creative.flying || dialogOpen() || downFor >= 0 || ride || player.tied || crowd.corners.card) return;
   if (vehicle.occupied) {
-    toggleVehicle();
+    if (!keyring.stow(vehicle)) toggleVehicle();
     return;
   }
   if (myBus) {
@@ -4163,6 +4164,7 @@ function interact(): void {
     notify(`Cerrado. Abre a las ${clockText(house.def.fit.club.hours[0])}.`);
     return;
   }
+  if (keyring.interact({ x: px, z: pz }, house?.def.id, () => { if (house?.locked) startPicking(house); })) return;
   if (house) {
     startPicking(house);
     return;
@@ -4236,7 +4238,8 @@ const played = (): number => performance.now() / 1000;
 function stashNear(): { house: Building; stash: Stash } | null {
   const { x, z } = player.position;
   const house = vehicle.occupied ? null : world.buildingAt(x, z);
-  if (!house) return null;
+  // Lo de su casa no hay que registrarlo.
+  if (!house || world.mine(house.def.id)) return null;
   const near = house.stashes
     .filter((s) => s.floor === player.floor && !rummaged.has(house.def.id, s.kind, played()) && Math.hypot(s.x - x, s.z - z) < STASH_REACH)
     .sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
@@ -4364,7 +4367,7 @@ function updateBreakIn(dt: number): void {
   pickReady = Math.max(0, pickReady - dt);
   const { x, z } = player.position;
   const inside = vehicle.occupied ? null : world.buildingAt(x, z);
-  const home = inside && !isShop(inside.def.kind) ? inside : null;
+  const home = inside && !isShop(inside.def.kind) && !world.mine(inside.def.id) ? inside : null;
   // Los de dentro se dan cuenta de que hay un extraño.
   if (home) occupy(home);
   if (home && home !== intruding) commit('trespass', x, z, 9);
@@ -5457,7 +5460,8 @@ function dropBay(): Bay | null {
 
 /** Coches y motos que se han pedido y aún no han llegado. */
 const onTheWay: CarOnSale[] = [];
-const roomForMore = (): string | null => (ownCars.length + onTheWay.length >= GARAGE_MAX ? 'No te caben más vehículos' : null);
+/** Los que están en un garaje suyo no cuentan. */
+const roomForMore = (): string | null => (ownCars.filter((o) => o.lockup === undefined).length + onTheWay.length >= GARAGE_MAX ? 'No te caben más vehículos' : null);
 
 function orderCar(sale: CarOnSale): void {
   orders.settle(sale);
@@ -5591,6 +5595,43 @@ const premises = new PremisesDesk(SITES, {
   relit: () => shade.refresh(),
 });
 
+/** Garajes y casas del jugador: aquí solo se enchufan. */
+const keyring = new Keys(ESTATE, HOUSES, {
+  world, wallet, cars: () => ownCars, image: carPicture,
+  barred(car) {
+    if (car.wrecked || car.fuse >= 0) return 'Así no se guarda nada.';
+    if (crime.wantedLevel > 0) return 'Con la policía detrás, no.';
+    if (cargo.peopleIn(car).length > 0 || traffic.seated(car).some((a) => a.active)) return 'Queda gente dentro.';
+    return car === job?.car || car === trial?.car || towing.has(car) ? 'Ese coche tiene que seguir en marcha.' : null;
+  },
+  room: (at) => !fleet.some((c) => Math.hypot(c.x - at.x, c.z - at.z) < 4) && !npcs.agents.some((a) => a.active && Math.hypot(a.x - at.x, a.z - at.z) < 1.6),
+  park(car, bay) {
+    Object.assign(car, { x: bay.x, z: bay.z, heading: bay.heading, speed: 0 });
+    car.settle(world);
+    shade.refresh();
+  },
+  alight(aisle) {
+    toggleVehicle();
+    if (!vehicle.occupied) return;
+    vehicle.occupied = false;
+    player.reset(aisle.x, aisle.z, world.groundAt(aisle.x, aisle.z));
+    player.root.visible = true;
+  },
+  show(spec) {
+    releaseInput();
+    shopUi.show(spec);
+  },
+  closed() {
+    if (shopUi.open) shopUi.close();
+    refreshHudNow();
+  },
+  note: (text) => notify(text, 3200),
+  tell: (from, text) => apps.receive(from, text),
+  sound: (what) => sound.play(what === 'keys' ? 'magIn' : 'ping', null, { gain: 0.35 }),
+  // Los vecinos dejan de tener esa casa entre sus sitios.
+  changed: () => { surveyed.x = Infinity; },
+});
+
 /** Clientes, mayorista y empleados: aquí solo se enchufan. */
 const meetings = new Meetings({
   trade: premises.empire.trade, crowd, wallet, inventory, stops: world.zone.buses?.stops ?? [],
@@ -5608,6 +5649,10 @@ const meetings = new Meetings({
   },
 });
 
+/** Foto de un coche suyo. */
+function carPicture({ car, name }: OwnCar): string {
+  return thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '');
+}
 const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
   const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar,
     left: (sale) => orders.left(sale), also: (sale) => (orders.of(sale) ? undefined : { verb: `Reservar para verlo · ${depositOf(sale.price).toLocaleString('es-ES')} €`, run: () => reserveCar(sale) }) }, sales, wallet);
@@ -5651,7 +5696,7 @@ const apps = new PhoneApps({
     crowd.favour(friend.who);
     return true;
   },
-  cars: () => ownCars.map(({ car, name }): MyCar => ({ name, x: car.x, z: car.z, street: streetOf(car), broken: car.wrecked || car.fuse >= 0, image: thumbs.get((CARS_ON_SALE.find((s) => s.name === name) ?? CARS_ON_SALE.find((s) => s.kind === car.kind))?.id ?? '') })),
+  cars: () => ownCars.map((own): MyCar => ({ name: own.name, x: own.car.x, z: own.car.z, street: own.lockup ? `guardado en ${estate.of(own.lockup)?.site.name ?? 'tu garaje'}` : streetOf(own.car), broken: own.car.wrecked || own.car.fuse >= 0, image: carPicture(own) })),
   bring: bringOwn,
   reserved: () => orders.list.map(({ sale, dealer }) => ({ name: sale.name, image: thumbs.get(sale.id), dealer: dealerName(dealer), left: orders.left(sale), at: world.zone.dealers[dealer]!.desk })),
   shops: {
@@ -6040,7 +6085,7 @@ const cameraTarget = new THREE.Vector3();
 
 // --------------------------------------------------------- partida guardada
 
-const estate = new Estate([]);
+const { estate } = keyring;
 const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, estate };
 /** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
 const keptAbroad = (): Vehicle[] => fleet
@@ -6091,7 +6136,7 @@ const ABROAD_INDEX = -91_000;
 /** Sigue una partida guardada. El barrio ya tiene que estar montado. */
 function resumeGame(save: SaveGame): void {
   const { own, others, driven } = resume(save, {
-    parts, home: homeCar, make: rebuild, bays: () => [], tagOf: (car, mine) => tagOf(car, mine),
+    parts, home: homeCar, make: rebuild, bays: (lockup) => keyring.bays(lockup), tagOf: (car, mine) => tagOf(car, mine),
     bayNear: (at) => world.zone.parking.map((bay) => ({ bay, far: Math.hypot(bay.x - at.x, bay.z - at.z) })).sort((a, b) => a.far - b.far).slice(0, 200)
       .find(({ bay, far }) => far < 150 && !parked.holds(bay) && !fleet.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6) && !save.cars.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6))?.bay ?? null,
   });
@@ -6115,6 +6160,7 @@ function resumeGame(save: SaveGame): void {
   for (const { who } of crowd.acquaintances()) if (inbox.of(fullName(who))) numbers.add(who);
   syncPickups();
   premises.dress();
+  keyring.dress();
   cycle.update(0);
 
   const { state } = save.place;
@@ -6526,6 +6572,7 @@ function step(dt: number, now: number): void {
   }
   updateHalls(dt);
   premises.update(dt);
+  keyring.update(dt);
   meetings.update(dt, presence);
   updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
@@ -6652,7 +6699,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   if (creative.flying) return [key('jump', 'Subir'), key('crouch', 'Bajar'), key('run', 'Rápido'), key('fly', 'Dejar de volar')];
   if (vehicle.occupied) {
     if (vehicle.fuse >= 0) return [key('use', '¡Sal, que arde!', true)];
-    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', 'Bajar'), key('greet', 'Bocina'), key('view', 'Cámara'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(official(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
+    return Math.abs(vehicle.speed) > 0.35 ? [] : [key('use', keyring.seated(vehicle) ?? 'Bajar'), key('greet', 'Bocina'), key('view', 'Cámara'), ...(garageAt(px, pz) ? [key('ask', 'Hablar con el mecánico')] : []), ...(official(vehicle.kind) ? [key('provoke', 'Sirena')] : []), ...(vehicle instanceof Bus ? [key('provoke', vehicle.ajar ? 'Cerrar puertas' : 'Abrir puertas')] : [])];
   }
   if (myBus) {
     const next = buses.nextStop(myBus);
@@ -6676,6 +6723,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
   const garage = garageAt(px, pz);
   if (crowd.mark(presence, true)) list.push(key('use', 'Quitarle el dinero', true));
   if (crowd.seizable(presence)) list.push(key('grab', 'Secuestrar', true));
+  else if (player.floor === 0 && keyring.prompt({ x: px, z: pz }, world.lockedAt(px, pz, 0)?.def.id)) return [key('use', keyring.prompt({ x: px, z: pz }, world.lockedAt(px, pz, 0)?.def.id)!)];
   else if (world.lockedAt(px, pz, player.floor)) {
     const { club } = world.lockedAt(px, pz, player.floor)!.def.fit ?? {};
     list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
@@ -6821,6 +6869,7 @@ interface CtaApi {
   readonly story: Story;
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
   premises: PremisesDesk;
+  keyring: Keys;
   meetings: Meetings;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
@@ -7031,6 +7080,7 @@ const api: CtaApi = {
   },
   story,
   premises,
+  keyring,
   meetings,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
@@ -7186,7 +7236,7 @@ const api: CtaApi = {
       health,
       police: force.officers.map((a) => ({ id: a.id, x: a.x, z: a.z, aiming: a.gun?.aiming ?? false, shots: a.gun?.shots ?? 0, say: a.say?.text ?? null, down: a.down, alive: a.alive, seat: a.seat !== undefined && a.seat !== null, national: a.national === true })),
       money: wallet.balance,
-      own: ownCars.map(({ car, name }) => ({ name, x: car.x, z: car.z, kind: car.kind, tuning: car.tuning, health: car.health })),
+      own: ownCars.map(({ car, name, lockup }) => ({ name, lockup: lockup ?? null, x: car.x, z: car.z, kind: car.kind, tuning: car.tuning, health: car.health })),
       heat: crime.heat,
       wanted: crime.wantedLevel,
       hunt: { left: hunt.left, warrant: hunt.warrant, r: hunt.zone?.r ?? null, seen: spotted, unseen: force.unseen, charges: [...crime.charges], strips: patrols.strips.map(({ x, z }) => ({ x, z })), custody: custody !== null, hands: handsUp },
