@@ -6,6 +6,7 @@ import type { ShopSpec } from '../ui/shop';
 import { trunkScreen, type TrunkDesk } from '../ui/trunkScreen';
 import type { Spot } from '../world/estates/villa';
 import type { World } from '../world/world';
+import { Repose, type ReposeGame, type RestKind } from './repose';
 
 /** Lo que la vida en casa pide al juego. */
 export interface HomeGame {
@@ -20,6 +21,8 @@ export interface HomeGame {
   show(spec: ShopSpec): void;
   /** Ha cambiado lo que lleva encima. */
   rearmed(): void;
+  /** Sentarse, tumbarse y ducharse. */
+  repose: ReposeGame;
   /** Se prueba su ropa ante el armario. */
   wardrobe(): void;
   sound(what: 'latch' | 'rack'): void;
@@ -33,13 +36,19 @@ export interface Body {
 }
 
 const REACH_M = 1;
-const PROMPTS = { closet: 'Abrir el armario', armoury: 'Abrir el armero' } as const;
+const RESTS: Readonly<Record<RestKind, string>> = { sofa: 'Ver la tele', bed: 'Tumbarte', shower: 'Ducharte' };
+const PROMPTS = { closet: 'Abrir el armario', armoury: 'Abrir el armero', ...RESTS } as const;
 type Used = keyof typeof PROMPTS;
+const rests = (kind: string): kind is RestKind => kind in RESTS;
 const used = (kind: Spot['kind']): kind is Used => kind in PROMPTS;
 
 /** Lo que se hace dentro de una casa propia: cada mueble que se usa, con su tecla. */
 export class HomeLife {
-  constructor(private readonly game: HomeGame) {}
+  readonly repose: Repose;
+
+  constructor(private readonly game: HomeGame) {
+    this.repose = new Repose(game.repose);
+  }
 
   /** El mueble que tiene a mano, si está en una casa suya. */
   private near({ x, z, floor }: Body): { spot: Spot & { kind: Used }; site: string } | null {
@@ -66,6 +75,12 @@ export class HomeLife {
   interact(at: Body): boolean {
     const here = this.near(at);
     if (!here) return false;
+    const { kind } = here.spot;
+    if (rests(kind)) {
+      const villa = this.game.world.villaAt(at.x, at.z)!;
+      this.repose.begin(kind, here.spot, kind === 'sofa' ? villa.spots.find((s) => s.kind === 'tv' && s.floor === at.floor) ?? null : null);
+      return true;
+    }
     this.game.sound('latch');
     if (here.spot.kind === 'closet') this.game.wardrobe();
     else this.cabinet(here.site);

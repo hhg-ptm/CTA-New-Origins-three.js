@@ -256,6 +256,15 @@ export const RECIPES = {
     burst(out, rnd, { at: 0.05, decay: 0.3, attack: 0.06, gain: 0.55, from: 3600, to: 1500, kind: 'bp', q: 0.8 });
     tone(out, 0, 90, 0.06, 0.6, 50);
   }),
+  // Agua de la ducha: un tramo que se solapa con el siguiente.
+  shower: make(1.5, 0.4, 1, (out, rnd) => {
+    const [low, high] = [new Filter(0.7), new Filter(0.8)];
+    for (let i = 0; i < out.length; i += 1) {
+      const t = i / RATE;
+      const n = rnd() * 2 - 1;
+      out[i]! += (low.run(n, 1100).bp * 0.5 + high.run(n, 4200).bp * 0.8) * Math.min(1, t / 0.35, (1.5 - t) / 0.35);
+    }
+  }),
   doorOpen: make(0.35, 0.6, 1.4, (out, rnd) => {
     clank(out, rnd, 0, 760, 0.02, 0.9);
     burst(out, rnd, { at: 0.05, decay: 0.08, attack: 0.04, gain: 0.25, from: 900, kind: 'bp', q: 3 });

@@ -44,7 +44,7 @@ export interface VillaRoom extends Box2 {
 }
 
 /** Sitios en los que se puede hacer algo. `face` es hacia dónde se queda mirando quien lo usa. */
-export type SpotKind = 'closet' | 'armoury' | 'bed' | 'sofa' | 'shower' | 'bar';
+export type SpotKind = 'closet' | 'armoury' | 'bed' | 'sofa' | 'shower' | 'bar' | 'tv';
 
 export interface VillaSpot {
   kind: SpotKind;

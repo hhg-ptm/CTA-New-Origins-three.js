@@ -45,7 +45,7 @@ ortográfica) ya no existe.
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
 8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. **Hecha, con su visto bueno (2 de enero).**
-9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fase 1 hecha.**
+9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **En marcha: fases 1 y 2 hechas.**
 9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -1032,6 +1032,9 @@ ortográfica) ya no existe.
 - **Por dentro** (`src/world/estates`): se monta a trozos al acercarse y se libera al irse.
 - **Armario y armero** (`src/street/homeLife.ts`): cambiarse con lo que ya es suyo y guardar hasta 10 armas y su munición. No se pierden al ser detenido.
 - **Continuar**: se elige entre donde se dejó y la casa (`src/save/wake.ts`).
+- **Sofá y tele** (`src/render/telly.ts`): cinco cadenas inventadas, dibujadas por código y solo mientras se ve. Usar cambia de canal. Sin sonido propio.
+- **Cama**: se eligen las horas; pasan el reloj y los negocios, cura y guarda. **Ducha** (`src/render/washing.ts`): mampara, agua y vapor.
+- Moverse deja cualquiera de las tres. El mismo sistema de posturas (`src/core/repose.ts`) servirá para nadar.
 
 ### Mapa y rutas
 

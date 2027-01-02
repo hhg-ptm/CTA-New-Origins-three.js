@@ -6,6 +6,8 @@ import { type boardPose, handlePose, haulPose, CAP_S, helmetWork, type liftWork 
 import { Footing } from '../core/footing';
 import { slide } from '../core/slide';
 import { from } from '../core/level';
+import { HIP_M } from '../core/repose';
+import type { Placed } from '../street/repose';
 import { fallPose } from '../core/fall';
 import { hipShift, Lying, Ragdoll, type Rig } from '../core/ragdoll';
 import { atPace, crossable, JUMP_V, moveOf, plants, ROLL_S, rollPose, VAULT_TOP, jumpPose, landing, overPose, RUN_PACE, surgeBones, vaultAhead, vaultAt, mountAhead, mountPose, supportAt, PERCH_STEP, SLIM, type Plant, type Vault } from '../core/leap';
@@ -90,6 +92,7 @@ export const MAX_STEP = 0.45;
  */
 const SPIN = new THREE.Quaternion();
 const UPWARD = new THREE.Vector3(0, 1, 0);
+const ACROSS = new THREE.Vector3(1, 0, 0);
 const SIDEWAYS = new THREE.Vector3(1, 0, 0);
 /** Segundos quieto antes del primer gesto, y los que puede hacer. */
 const FIRST_FIDGET_S = 5;
@@ -716,6 +719,33 @@ export class Player {
   /** Está sacando o guardando un arma: aún no puede usarla. */
   get handling(): boolean {
     return this.slings.busy;
+  }
+
+  /** Cuerpo colocado por la cadera fuera del paso normal: sentado, tumbado. `position` sigue donde estaba de pie. */
+  settle(at: Placed, dt: number): void {
+    this.model?.scale.setScalar(1);
+    this.yaw = this.lastYaw = at.yaw;
+    this.root.quaternion.setFromAxisAngle(UPWARD, at.yaw).multiply(SPIN.setFromAxisAngle(ACROSS, at.lean));
+    this.root.position.set(0, -HIP_M, 0).applyQuaternion(this.root.quaternion);
+    this.root.position.x += at.x;
+    this.root.position.y += at.y;
+    this.root.position.z += at.z;
+    this.velocity.set(0, 0);
+    this.putAside();
+    this.shoulder(false);
+    this.showHands(0);
+    this.rideBones(at.bones as ReturnType<typeof boardPose>);
+    this.fadePose(dt);
+  }
+
+  /** Deja de estar colocado y vuelve a andar desde donde está, sin perder la planta. */
+  rise(): void {
+    this.keepPose(0.25);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.root.position.copy(this.position);
+    this.velocity.set(0, 0);
+    this.shoulder(true);
+    this.weaponHolder.visible = this.hasWeapon;
   }
 
   /** El arma deja de verse en la mano mientras hace otra cosa. */

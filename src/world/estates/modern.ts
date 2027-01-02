@@ -1,6 +1,6 @@
 import {
   arcLamp, armchair, armoury, ARMOURY, barUnit, bed, BED, bookshelf, canvas, coffeeTable, desk, dining, fullMirror, island, kitchenRun, larder, mediaUnit, pendants, plant, pouf, rug,
-  sideboard, sofa, shower, SHOWER, toilet, tub, vanity, wardrobe,
+  SCREEN, sideboard, sofa, shower, SHOWER, toilet, tub, vanity, wardrobe,
 } from './decor';
 import { glazing, passage, type VillaPiece, type VillaPlan, type VillaRoom, type VillaWall } from './plan';
 
@@ -124,10 +124,11 @@ export const MODERN: VillaPlan = {
   spots: [
     { kind: 'bar', floor: 0, x: 0.95, z: 1.6, at: { x: 0.33, y: 0.94, z: 1.6 }, face: 3 },
     { kind: 'sofa', floor: 0, x: 5.35, z: 2.25, at: { x: 4.72, y: 0.49, z: 2.25 }, face: 1 },
-    { kind: 'bed', floor: 1, x: 7.1, z: 3.35, at: { x: 7.42, y: BED.top, z: 2.35 }, face: 3 },
+    { kind: 'tv', floor: 0, x: 7.6, z: 2.6, at: { x: 8.28 - 0.028, y: SCREEN.y, z: 2.6 }, face: 3 },
+    { kind: 'bed', floor: 1, x: 7.32, z: 3.22, at: { x: 7.42, y: BED.top, z: 2.35 }, face: 3 },
     { kind: 'closet', floor: 1, x: 4.45, z: 7.95, at: { x: 4.45, y: 1, z: 8.5 }, face: 0 },
     { kind: 'armoury', floor: 1, x: 5.75, z: 6.7, at: { x: 6.31, y: 1, z: 6.7 }, face: 1 },
-    { kind: 'shower', floor: 1, x: 12.3, z: 3.2, at: { x: 13.25, y: 0.05, z: 4.15 }, face: 3 },
+    { kind: 'shower', floor: 1, x: 12.25, z: 3.8, at: { x: 13.27, y: 0.05, z: 4.17 }, face: 3 },
   ],
   trim(box, mats) {
     const white = mats.plasterTinted(0xf0ede6);

@@ -94,6 +94,13 @@ export class Viewpoint {
     return VIEW_MODES[(VIEW_MODES.indexOf(this.mode) + 1) % VIEW_MODES.length]!;
   }
 
+  /** Vuelve la mirada poco a poco hacia un rumbo. */
+  drift(yaw: number, dt: number): void {
+    const k = 1 - Math.exp(-3.5 * dt);
+    this.yaw += angle(yaw - this.yaw) * k;
+    this.pitch += (-0.1 - this.pitch) * k;
+  }
+
   /** Empieza mirando hacia un rumbo y sin arrastrar nada de antes. */
   face(yaw: number): void {
     this.yaw = yaw;

@@ -47,6 +47,8 @@ export interface Outfit {
   shortSleeves?: boolean;
   /** Pantalón por la rodilla. */
   shorts?: boolean;
+  /** Sin calcetines ni zapatos. */
+  barefoot?: boolean;
   /** Los pantalones pasan a ser medias. */
   skirt?: number;
   glasses?: 'clear' | 'sun';
@@ -338,8 +340,8 @@ export function dressFigure(root: THREE.Object3D, look: Outfit): void {
     Pants: shorts ? undefined : look.pants,
     Shorts: shorts ? look.pants : undefined,
     Legs: shorts ? look.skin : undefined,
-    Socks: shorts ? 0xffffff : undefined,
-    Boots: look.boots ?? 0xffffff,
+    Socks: shorts ? (look.barefoot ? look.skin : 0xffffff) : undefined,
+    Boots: look.barefoot ? look.skin : look.boots ?? 0xffffff,
     Head: look.skin,
     Hand: look.gloves ? 0x4b4541 : look.skin,
     Beard: look.beard || look.beardStyle ? look.hair : undefined,

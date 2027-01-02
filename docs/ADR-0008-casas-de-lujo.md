@@ -8,7 +8,7 @@
 | Fase | Qué | Estado |
 |---|---|---|
 | 1 | Casa moderna de Mejostilla, armario, armero y elegir dónde se aparece | Hecha |
-| 2 | Cama, tele y ducha | Pendiente |
+| 2 | Cama, tele y ducha | Hecha |
 | 3 | Piscina y nado | Pendiente |
 | 4 | Alcohol y borrachera | Pendiente |
 | 5 | Ático con ascensor | Pendiente |
@@ -47,7 +47,22 @@ resto de interiores. Sus materiales son los que ya usa el juego; el cristal tran
 Se abren a su dueño, y desde dentro a cualquiera. Con la policía detrás y el jugador dentro, los agentes abren la de a pie. Los vecinos no entran: dentro de
 una finca no hay sitios por los que pasear ni en los que pararse (`zone.estates`).
 
-### 5. Partida, versión 5
+### 5. El cuerpo se coloca por la cadera
+
+Sentarse, tumbarse y ducharse son listas de posturas (`src/core/repose.ts`): dónde va la cadera y dónde apoyan los pies. Las piernas se calculan, así que
+los pies no resbalan. Solo se mueve la figura: la posición del jugador sigue siendo donde estaba de pie, y guardado, planta, policía y paredes no cambian.
+Moverse lo deja en cualquier momento (`src/street/repose.ts`).
+
+### 6. Dormir no fabrica dinero
+
+Dormir adelanta la hora, cura, guarda y hace avanzar los negocios 30 s por hora dormida, que es lo que dura una hora de negocio. Nunca más de la mitad del
+tiempo que se lleva despierto: dormir una vez tras otra no da más. No se puede con la policía detrás.
+
+### 7. En la ducha no hay desnudos
+
+Con la imagen en negro se pone el bañador y se cierra una mampara esmerilada a toda altura. Al salir, igual al revés.
+
+### 8. Partida, versión 5
 
 Añade `armoury`: lo que hay en el armero de cada casa. Las anteriores se abren con él vacío. Al continuar, quien tiene una casa de lujo elige si aparece
 donde lo dejó o en ella, salvo que al guardar estuviera malherido, detenido o perseguido. El invitado puede comprar, pero no conserva nada.
