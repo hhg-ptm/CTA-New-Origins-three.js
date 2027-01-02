@@ -47,7 +47,7 @@ export interface Body {
 }
 
 const REACH_M = 1;
-export const RESTS: Readonly<Record<RestKind, string>> = { sofa: 'Ver la tele', seat: 'Sentarte', bed: 'Tumbarte', shower: 'Ducharte' };
+export const RESTS: Readonly<Record<RestKind, string>> = { sofa: 'Ver la tele', seat: 'Sentarte', bed: 'Tumbarte', shower: 'Ducharte', bath: 'Bañarte' };
 const PROMPTS = { closet: 'Abrir el armario', armoury: 'Abrir el armero', bar: 'Servirte una copa', ...RESTS } as const;
 type Used = keyof typeof PROMPTS;
 const rests = (kind: string): kind is RestKind => kind in RESTS;

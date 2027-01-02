@@ -3,7 +3,7 @@ import { pieceOf } from './catalog';
 import type { Placed, Shell } from './decor';
 import { roomAt } from './plan';
 
-/** Cómo se usa con el cuerpo: sentarse viendo la tele, sentarse sin más, tumbarse o ducharse. */
+/** Cómo se usa con el cuerpo: sentarse viendo la tele, sentarse sin más, tumbarse o lavarse, en la ducha o en la bañera. */
 export type RestUse = 'sofa' | 'seat' | 'bed' | 'shower';
 
 /** Pantalla de un televisor: centro, medidas y hacia dónde mira. */
@@ -26,6 +26,8 @@ export interface Rest {
   screen: Screen | null;
   /** Medidas de la cabina, si es una ducha. */
   cabin: { w: number; d: number; h: number } | null;
+  /** El agua, si es una bañera: a lo largo (`d`), a lo ancho y desde el fondo. Con `w` a 0, el mueble ya la trae. */
+  tub: { w: number; d: number; h: number } | null;
   /** Cabe alguien de pie ahí. Solo hace falta en las camas: a una silla se llega aunque tenga la mesa delante. */
   clear: boolean;
 }
@@ -39,8 +41,12 @@ export const SEATS: Readonly<Record<string, { y: number; places: readonly number
 /** Altura de la colcha. */
 export const BEDS: Readonly<Record<string, number>> = { 'cama-sola': 0.59, 'cama-doble': 0.59, 'cama-clasica': 0.59, 'cama-suite': 0.65 };
 const SCREENS: Readonly<Record<string, { y: number; w: number; h: number }>> = { tele: { y: 0.82, w: 1.01, h: 0.57 }, 'tele-grande': { y: 0.9, w: 1.65, h: 0.93 } };
-/** Cota del suelo de la ducha o del fondo de la bañera. */
-const TRAYS: Readonly<Record<string, number>> = { ducha: 0.06, banera: 0.16, 'banera-exenta': 0.13 };
+/** Cota del suelo de la ducha. */
+const TRAYS: Readonly<Record<string, number>> = { ducha: 0.06 };
+/** Cota del fondo de la bañera y su agua. En ellas se está tumbado, con los pies hacia el grifo. */
+const TUBS: Readonly<Record<string, { y: number; water: NonNullable<Rest['tub']> }>> = {
+  banera: { y: 0.16, water: { w: 0.57, d: 1.41, h: 0.29 } }, 'banera-exenta': { y: 0.13, water: { w: 0, d: 1.4, h: 0.335 } },
+};
 
 const BODY_M = 0.24;
 /** De la cabecera a la cadera de quien está tumbado, y de ella al borde de la cama. */
@@ -71,13 +77,14 @@ export function restsOf(shell: Shell, items: readonly Placed[]): Rest[] {
   const out: Rest[] = [];
   const add = (use: RestUse, item: Placed, at: Vec2 & { y: number }, stand: Vec2, more: Partial<Rest> = {}): void => {
     // Con un muro en medio no es de esta habitación.
-    if (room(stand) === room(item)) out.push({ use, item, at, stand, face: rad(item.turn), screen: null, cabin: null, clear: free(stand), ...more });
+    if (room(stand) === room(item)) out.push({ use, item, at, stand, face: rad(item.turn), screen: null, cabin: null, tub: null, clear: free(stand), ...more });
   };
   for (const item of all) {
     const { w, d } = pieceOf(item.piece)!;
     const seat = SEATS[item.piece];
     const bed = BEDS[item.piece];
     const tray = TRAYS[item.piece];
+    const tub = TUBS[item.piece];
     if (seat) {
       // Los pies, por delante del mueble.
       const z = Math.max(-0.05, d / 2 - 0.44);
@@ -90,6 +97,7 @@ export function restsOf(shell: Shell, items: readonly Placed[]): Rest[] {
       const aside = Math.max(0, w / 2 - EDGE_M);
       for (const side of [1, -1]) add('bed', item, { ...spot(item, side * aside, PILLOW_M - d / 2), y: bed }, spot(item, side * (w / 2 + BODY_M + 0.06), PILLOW_M - d / 2));
     } else if (tray !== undefined) add('shower', item, { ...spot(item, 0, 0), y: tray }, nearest(spot(item, 0, d / 2 + BODY_M + 0.1), room(item)), { cabin: { w, d, h: CABIN_H } });
+    else if (tub) add('shower', item, { ...spot(item, 0, 0), y: tub.y }, nearest(spot(item, 0, d / 2 + BODY_M + 0.1), room(item)), { tub: tub.water, face: rad(item.turn) - Math.PI / 2 });
   }
   return out;
 }

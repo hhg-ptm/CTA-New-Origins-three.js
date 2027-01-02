@@ -1087,7 +1087,8 @@ ortográfica) ya no existe.
 - **Uso**: armario con conjuntos guardados, domicilio y aparecer en casa al seguir la partida. En las caras, garaje: traen el
   coche sin cobrar.
 - **Sentarse, tumbarse y ducharse**: los sitios se calculan de los muebles que haya puestos (`src/flats/rests.ts`), también de los que se muevan. Sofá con tele, sillas, cama y
-  ducha o bañera, con las posturas de las casas de lujo. Una cama sin un lado libre avisa y no deja.
+  ducha, con las posturas de las casas de lujo. En la bañera no hay mampara: se recuesta en el agua (`src/render/soaking.ts`).
+  En la ducha y en la bañera se entra sin las armas colgadas. Una cama sin un lado libre avisa y no deja.
 - **Ordenador de casa** (`src/ui/studyScreen.ts`): cuentas por jornada con gráfico y lo que se tiene, avisos, parar o reanudar cada local y pedir material a distancia, que paga
   la caja del local. El dinero se recoge en persona.
 - **Visitas** (`src/street/visits.ts`): con el jugador en su piso, de 10 a 23 h, llama un vecino con el que hay trato o un cliente que se fía. Si se abre, entra, busca asiento

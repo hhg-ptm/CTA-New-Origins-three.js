@@ -393,7 +393,9 @@ export class Player {
     model.name = 'person';
     dressFigure(model, outfit);
     this.crown = crownOf(model);
+    // Recién vestido está de pie: mochila y armas largas, a la espalda.
     this.bagOn = true;
+    this.slings.sit(false);
     this.model = model;
     model.traverse((node) => {
       if ([

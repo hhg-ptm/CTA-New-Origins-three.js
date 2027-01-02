@@ -1,7 +1,7 @@
 import type { BoneName } from './gait';
 
 /**
- * Posturas de reposo: sentarse, tumbarse, ducharse. Cada una se cuenta por dónde está la cadera y dónde apoyan los
+ * Posturas de reposo: sentarse, tumbarse, ducharse, bañarse. Cada una se cuenta por dónde está la cadera y dónde apoyan los
  * pies; las piernas salen solas, así que los pies no se mueven del suelo mientras el cuerpo baja.
  *
  * Las medidas van en los ejes de lo que se usa: `f`, metros hacia donde mira; `s`, hacia su derecha; `y`, desde el suelo.
@@ -81,6 +81,12 @@ export function mirrored(a: Stance): Stance {
 
 /** De pie bajo el agua, lavándose la cabeza. */
 export const WASHING: Stance = stance({ open: 0.05, limbs: { TorsoPivot: [-0.04, 0, 0], HeadPivot: [0.16, 0, 0], ArmLeft: [2.35, 0.9, -0.5], ArmRight: [2.35, -0.9, 0.5], ElbowLeft: [2.05, 0, 0], ElbowRight: [2.05, 0, 0] } });
+
+/** Recostado en la bañera: entra sentado y se echa contra el borde, con las rodillas asomando y el brazo izquierdo por fuera. Las alturas, desde el fondo. */
+export const SOAKING: readonly Stance[] = [
+  stance({ f: -0.1, y: 0.12, lean: 0.05, reach: 0.5, ankle: 0.07, open: 0.06, limbs: { TorsoPivot: [-0.3, 0, 0], HeadPivot: [-0.1, 0, 0], ArmLeft: [0.75, 0, 0], ArmRight: [0.75, 0, 0], ElbowLeft: [0.35, 0, 0], ElbowRight: [0.35, 0, 0] } }),
+  stance({ f: -0.16, y: 0.12, lean: 0.72, reach: 0.56, ankle: 0.07, open: 0.07, time: 1.6, limbs: { TorsoPivot: [0.02, 0, 0], HeadPivot: [-0.38, 0, 0], ArmLeft: [-0.72, 0, 1.5], ArmRight: [0.05, 0, -0.12], ElbowLeft: [1.35, 0, 0], ElbowRight: [0.75, 0, 0] } }),
+];
 
 const ease = (k: number): number => k * k * (3 - 2 * k);
 const mix = (a: number, b: number, k: number): number => a + (b - a) * k;

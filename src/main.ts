@@ -123,6 +123,7 @@ import { GLASSWARE } from './game/props';
 import { DAY_MINUTES } from './render/daynight';
 import { basinOf, toWater, type Basin } from './world/estates/basin';
 import { Telly } from './render/telly';
+import { Soaking } from './render/soaking';
 import { Washing } from './render/washing';
 import { SCREEN, SHOWER } from './world/estates/decor';
 import { Visits } from './street/visits';
@@ -1317,7 +1318,9 @@ let slungAt = -1;
 function updateSlings(): void {
   if (slungAt !== inventory.revision) {
     slungAt = inventory.revision;
-    if (slots.sync(inventory)) player.wear(slots.at);
+    // Al cargar una partida los huecos ya vienen puestos: no basta con mirar si cambian.
+    slots.sync(inventory);
+    player.wear(slots.at);
   }
   const car = vehicle.occupied && vehicle.model.bike === undefined && !buses.running.some((b) => b === vehicle) ? vehicle : null;
   seatGuns.show(car, slots.at.long);
@@ -5849,8 +5852,9 @@ const domicile = new Domicile(keyring.estate, homes.flats);
 const armoury = new Armoury();
 const telly = new Telly(SCREEN.w, SCREEN.h);
 const washing = new Washing(SHOWER.w, SHOWER.d, SHOWER.h, (at) => fx.smoke(at, 0, 1.3));
+const soaking = new Soaking(mats, (at) => fx.smoke(at, 0, 1.3));
 const gunRack = new GunRack(world, armoury, (house) => keyring.siteOf(house));
-scene.add(telly.root, washing.root, gunRack.root);
+scene.add(telly.root, washing.root, soaking.root, gunRack.root);
 let waterIn = 0;
 /** Piscinas en las que se nada, con la cota de su orilla. */
 const basins: readonly { basin: Basin; y: number; house: number | undefined }[] = (world.zone.pools ?? []).filter((p) => p.deep).map((p) => ({ basin: basinOf(p), y: world.terrain.drawnHeightAt(p.poly[0]!.x, p.poly[0]!.z), house: p.house }));
@@ -5885,6 +5889,7 @@ function updateHome(dt: number): void {
   homeLife.update(dt);
   telly.update(dt);
   washing.update(dt);
+  soaking.update(dt);
   if (!washing.on) return;
   waterIn -= dt;
   if (waterIn > 0) return;
@@ -5947,9 +5952,14 @@ const homeLife = new HomeLife({
     },
     bath(at) {
       player.dress(at ? swimwear(closet.outfit) : bather.worn);
+      // Al agua, sin las armas.
+      player.wear(at ? { short: [], long: [] } : slots.at);
       waterIn = 0;
-      if (at) washing.show(at.at, at.face, at.size);
-      else washing.hide();
+      if (soaking.on || at?.kind === 'bath') sound.play('stepWater', null, { gain: 0.6 });
+      washing.hide();
+      soaking.hide();
+      if (at?.kind === 'bath') soaking.show(at.at, at.face, at.size!);
+      else if (at) washing.show(at.at, at.face, at.size);
     },
     hour: () => cycle.hour, sleep: sleepThrough, note: (text) => notify(text, 1800),
   },
