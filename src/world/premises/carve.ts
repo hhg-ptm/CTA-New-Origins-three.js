@@ -1,4 +1,4 @@
-import type { Vec2 } from '../../core/geom';
+import { pointInPolygon, type Vec2 } from '../../core/geom';
 
 /** Edificio del que se vacía un trozo. Lo que va por lados o por vértices se vuelve a numerar. */
 export interface Host {
@@ -81,4 +81,20 @@ export function cutOut({ poly, seen, feet, fronts }: Host, near: Vec2, w: number
       ...(fronts ? { fronts: Array.from({ length: Math.floor(fronts.length / 3) }, (_, k) => fronts.slice(k * 3, k * 3 + 3)).flatMap(([edge, a, b]) => (edges.has(edge!) ? [edges.get(edge!)!, a!, b!] : [])) } : {}),
     } : null,
   };
+}
+
+/** Busca en `plots` el edificio de esa fachada y le quita el local. Falla si el mapa ha cambiado y ya no está. */
+export function takeOut(plots: Host[], near: Vec2, w: number, d: number, name: string): Cut {
+  const at = plots.findIndex(({ poly }) => {
+    const first = poly[0]!;
+    if (Math.abs(first.x - near.x) > 200 || Math.abs(first.z - near.z) > 200 || edgeAt(poly, near) < 0) return false;
+    // Dos naves pegadas comparten lado: la buena es la que queda detrás de la puerta.
+    const cut = cutOut({ ...plots[0]!, poly, seen: [] }, near, w, d);
+    return cut !== null && pointInPolygon(cut.x - Math.sin(cut.angle) * d * 0.5, cut.z - Math.cos(cut.angle) * d * 0.5, poly);
+  });
+  const cut = at < 0 ? null : cutOut(plots[at]!, near, w, d);
+  if (!cut) throw new Error(`Ha cambiado el edificio de ${name}`);
+  if (cut.rest) Object.assign(plots[at]!, cut.rest);
+  else plots.splice(at, 1);
+  return cut;
 }

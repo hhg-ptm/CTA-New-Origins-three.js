@@ -6,6 +6,7 @@ import { mergeStatic } from '../render/merge';
 import { furnishRoom, roomBlockers } from './hallRooms';
 import { Fittings, type PremisesLook } from './premises/fittings';
 import { blockersOf } from './premises/layout';
+import { furnishLockup, lockupBlockers } from './lockups';
 import { buildPlant } from './kit';
 import type { Solid } from './structures';
 import type { Plot } from './terrain';
@@ -51,7 +52,7 @@ export const inHall = (def: HallDef, x: number, z: number): boolean => {
 };
 
 /** Con portón de lamas y cubierta de nave, en vez de escaparate. */
-const gated = ({ kind }: Pick<HallDef, 'kind'>): boolean => kind === 'garage' || kind === 'premises';
+const gated = ({ kind }: Pick<HallDef, 'kind'>): boolean => kind === 'garage' || kind === 'premises' || kind === 'lockup';
 
 /** Hueco de la puerta: centro y medio ancho. */
 const doorway = ({ kind, door, gate }: HallDef): { u: number; half: number } => ({ u: door ?? 0, half: gated({ kind }) ? (gate ?? 4.6) / 2 : LEAF.w });
@@ -86,7 +87,7 @@ export class Hall {
   private frontCut = false;
   /** Lo de dentro de un local comprable, que cambia con el negocio. */
   private readonly fittings: Fittings | null = null;
-  /** Un local solo se abre a su dueño. */
+  /** Un local o un garaje solo se abre a su dueño. */
   locked: boolean;
 
   /** `ground` da la cota de la calle: por detrás puede ir varios metros más baja, y el muro baja hasta ella. */
@@ -103,7 +104,7 @@ export class Hall {
     if (def.kind === 'garage') this.workshop(inside);
     else if (def.kind === 'showroom') this.lounge(inside);
     else if (def.site) this.root.add((this.fittings = new Fittings(mats, def.site.kind, def)).root);
-    else furnishRoom(inside, mats, def, (mat, ...size) => { this.box(inside, mat, ...size); });
+    else (def.lockup ? furnishLockup : furnishRoom)(inside, mats, def, (mat, ...size) => { this.box(inside, mat, ...size); });
     this.front();
     this.wall({ x: 0, z: -1 }, w, 0, -d + THICK / 2, 0);
     this.wall({ x: -1, z: 0 }, d, -w / 2 + THICK / 2, -d / 2, Math.PI / 2);
@@ -116,7 +117,7 @@ export class Hall {
     }
     for (const s of this.sides) s.stub.visible = false;
     this.solids = this.obstacles();
-    this.locked = def.kind === 'premises';
+    this.locked = def.kind === 'premises' || def.kind === 'lockup';
     this.pose();
   }
 
@@ -423,6 +424,8 @@ export class Hall {
         ? [put(-w / 2 + THICK + 0.3 + bench / 2, back + 0.36, bench, 0.7, 1), put(w / 2 - THICK - 1.5, back + 0.3, 2.3, 0.55, 2.3), put(w / 2 - THICK - 3.5, back + 0.4, 1.1, 0.55, 1)]
         : kind === 'premises'
           ? blockersOf(def.site!.kind, def).map((b) => ({ ...put(...b), of: gearId(def) }))
+        : def.lockup
+          ? lockupBlockers(def.lockup.kind, def).map((b) => put(...b))
         : kind !== 'showroom'
           ? roomBlockers(def).map((b) => put(...b))
           : [put(s * (w / 2 - 2), -d + 0.9, 2.3, 1, 0.9), put(s * (w / 2 - 2), -d + 2.05, 0.9, 0.5, 0.45), put(s * (w / 2 - 0.7), -1, 0.5, 0.5, 1.2), put(-s * (w / 2 - 0.7), -d + 0.8, 0.5, 0.5, 1.2)]),

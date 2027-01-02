@@ -5,7 +5,7 @@ import { rotate, type Vec2 } from '../core/geom';
 import { mergedCopy, mergeStatic, mergeStaticSteps } from '../render/merge';
 import { bakeMetricUv, type Materials, type Surface } from '../render/materials';
 import type { Stash } from '../game/loot';
-import { furnishFlat, furnishLobby, furnishFloor } from './furniture';
+import { furnishFlat, furnishLobby, furnishFloor, furnishStudio } from './furniture';
 import { hipRoof, ROOF_PITCH } from './roof';
 import type { ShopFit } from './shopPlan';
 import { dressFront, frontSolids, wallCladding } from './shopFront';
@@ -53,6 +53,10 @@ export interface BuildingDef {
   under?: boolean;
   /** Portal de un bloque: abajo, vestíbulo con buzones y ascensor; arriba, un piso. */
   portal?: boolean;
+  /** Su piso es un estudio: una habitación con cocina y un baño. */
+  studio?: boolean;
+  /** Colores de los muebles; si falta, salen al azar del número de la casa. `kitchen` es un modelo de `KITCHENS`. */
+  finish?: { wood: number; sofa: number; bed: number; rug: number; accent: number; kitchen: number };
   /** Nombre visible del local (p. ej. «Armería»). */
   name?: string;
 }
@@ -172,6 +176,8 @@ const STAIR_WIDE = 1;
 const STAIR_GAP = 0.12;
 /** Fondo del pasillo de las plantas altas: la escalera y el paso a su lado. */
 const HALL = STAIR_GAP + STAIR_WIDE + 0.98;
+/** Fondo del baño de un estudio. */
+const STUDIO_BATH = 2.15;
 /** En las casas la escalera arranca a un paso largo del muro. */
 const HOUSE_STAIR: StairPlan = { wall: 'north', climb: 'east', from: 1 };
 
@@ -800,6 +806,15 @@ export class Building {
       return [{ ...inner, axis: 'z', fixed: stair.wall === 'west' ? this.X0 + HALL : this.X1 - HALL, from: this.Z0, to: this.Z1, openings: [door(this.Z0 + 1.6)] }];
     }
     if (floor === 0) return [{ ...inner, axis: 'z', fixed: split, from: this.Z0, to: this.Z1, openings: [door(this.Z0 + d * 0.5)] }];
+    if (this.def.studio) {
+      // El baño, junto a la escalera; lo demás es una sola habitación.
+      const end = this.Z0 + HALL + STUDIO_BATH;
+      return [
+        { ...inner, axis: 'x', fixed: this.Z0 + HALL, from: this.X0, to: this.X1, openings: [door(this.X0 + 1.1), door(split + 0.3)] },
+        { ...inner, axis: 'x', fixed: end, from: this.X0, to: split, openings: [] },
+        { ...inner, axis: 'z', fixed: split, from: this.Z0 + HALL, to: end, openings: [] },
+      ];
+    }
     // Pasillo con la escalera al fondo y una puerta a cada habitación.
     return [
       { ...inner, axis: 'x', fixed: this.Z0 + HALL, from: this.X0, to: this.X1, openings: [door(this.X0 + 1.1), door(split + 0.3)] },
@@ -828,6 +843,10 @@ export class Building {
     } else {
       const z0 = floor === 0 ? whole.z0 : this.Z0 + HALL + pad;
       rooms = [{ ...whole, z0, x1: split - pad }, { ...whole, z0, x0: split + pad }];
+      if (this.def.studio && floor > 0) {
+        const end = this.Z0 + HALL + STUDIO_BATH;
+        rooms = [{ ...rooms[0]!, x1: split, z0: end + pad }, rooms[1]!, { ...rooms[0]!, z1: end - pad }];
+      }
     }
     const clear: AbRect[] = [];
     if (floor === 0) {
@@ -866,7 +885,7 @@ export class Building {
     const later: (() => void)[] = [];
     const hung: THREE.Object3D[] = [];
     if (floor === 0) this.stashes = [];
-    const pieces = (floor > 0 || !this.flat ? furnishFloor : this.def.portal ? furnishLobby : furnishFlat)(group, this.mats, {
+    const pieces = (floor > 0 && this.def.studio ? furnishStudio : floor > 0 || !this.flat ? furnishFloor : this.def.portal ? furnishLobby : furnishFlat)(group, this.mats, {
       def: this.def, floor, baseY: floor * FLOOR_M, ...this.layout(floor), missed: (this.missed[floor] = []), hang: (item) => { hung.push(item); },
       stash: (kind, x, z) => { this.stashes.push({ kind, floor, ...localToWorld(this.def, x, z) }); }, later,
     });

@@ -11,6 +11,7 @@ import { inStation, isOldStation, STATION_BLOCKS, STATION_FENCES } from './cacer
 import { TIENDAS } from './caceres-tiendas';
 import { premisesOf } from './caceres-campas';
 import { carveLocals } from './caceres-locales';
+import { carveLockups, homeLook } from './caceres-propiedades';
 import { clubCorners } from './caceres-discotecas';
 import { cornersOf } from './caceres-rincones';
 import { localToWorld, type BuildingDef } from '../building';
@@ -132,7 +133,7 @@ const isMall = (poly: readonly Vec2[]): boolean => poly.length > 30 && inMall(RU
 type Lot = Omit<Source['blocks'][number], 'poly'> & { poly: Vec2[]; faculty?: FlatsDef['faculty'] };
 const plots: Lot[] = [...data.blocks.map((b) => ({ ...b, poly: walked(b.poly) })).filter((b) => !isOldStation(b.poly) && !isOldJuan(b)), ...STATION_BLOCKS, ...JUAN_BLOCKS];
 
-const locals = carveLocals(plots, (x, z) => relief.heightAt(x, z));
+const locals = [...carveLocals(plots, (x, z) => relief.heightAt(x, z)), ...carveLockups(plots, (x, z) => relief.heightAt(x, z))];
 
 /** Paseo de Cánovas, de la Cruz de los Caídos a la plaza de Múltiples. */
 const inPark = (p: Vec2): boolean => p.x < 215 && p.x > -170 && p.z < 60 && p.z > -250;
@@ -188,7 +189,7 @@ const hostOf = (h: { x0: number; z0: number; w: number; d: number }): BlockDef |
 const homes: BuildingDef[] = (data.homes ?? []).map((h) => {
   const host = hostOf(h);
   const whole = host?.flats?.floors === 2 && host.y1 - h.y > FLOOR_M * 2 + 0.4;
-  return { ...h, kind: 'house', floors: whole || h.portal ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true };
+  return { ...h, kind: 'house', floors: whole || h.portal ? 2 : 1, doorSide: 'zmax', tint: host?.tint ?? 0xe6d8bd, under: true, ...homeLook(h.id) };
 });
 const shops: BuildingDef[] = data.shops.map((s) => ({
   ...s, kind: s.kind as BuildingDef['kind'], floors: 1, doorSide: 'zmax', tint: 0xe6d8bd, under: true, fit: TIENDAS.find((t) => t.name === s.name)!,

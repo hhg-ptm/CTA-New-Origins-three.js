@@ -266,6 +266,7 @@ export class World implements CollisionWorld {
     this.chunks.set(key, chunk);
     if (!chunk) return;
     for (const o of chunk.occluders) if (o instanceof Hall) this.fitOut(o);
+    for (const b of chunk.buildings) if (this.keys.has(b.def.id)) b.locked = false;
     for (const [id, set] of chunk.sets) {
       set.root.visible = !this.struck.has(id);
       for (const part of this.packed.get(id) ?? []) set.show(part, false);
@@ -654,7 +655,7 @@ export class World implements CollisionWorld {
           open = true;
           b.load();
         }
-        if (!club && away > RELOCK_M) b.locked = true;
+        if (!club && away > RELOCK_M) b.locked = !this.keys.has(b.def.id);
       }
       if (b.swingDoor(open, dt)) moved(b.door, open);
     }
@@ -695,10 +696,27 @@ export class World implements CollisionWorld {
 
   private fitOut(hall: Hall): boolean {
     const { def } = hall;
+    if (def.lockup) hall.locked = !this.keys.has(def.lockup.id);
     if (def.kind !== 'premises') return false;
     const look = this.owned.get(def.id);
     hall.locked = !look;
     return hall.refit(look ?? BARE);
+  }
+
+  /** Garajes y casas de los que el jugador tiene llave. */
+  private keys: ReadonlySet<string | number> = new Set();
+
+  /** Le da las llaves: nombres de garaje y números de casa. Lo que no esté aquí vuelve a estar cerrado para él. */
+  unlock(keys: ReadonlySet<string | number>): void {
+    const old = this.keys;
+    this.keys = keys;
+    for (const hall of this.halls()) this.fitOut(hall);
+    for (const b of this.buildings) if (old.has(b.def.id) !== keys.has(b.def.id)) b.locked = !keys.has(b.def.id);
+  }
+
+  /** ¿Es esa casa del jugador? */
+  mine(house: number): boolean {
+    return this.keys.has(house);
   }
 
   private halls(): Hall[] {
