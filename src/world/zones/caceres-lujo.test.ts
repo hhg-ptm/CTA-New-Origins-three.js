@@ -26,6 +26,10 @@ describe('casas de lujo', () => {
     }
   });
 
+  it('dentro no queda mobiliario de la calle', () => {
+    expect(CACERES.benches.filter((b) => inEstate(b.x, b.z))).toEqual([]);
+  });
+
   it('la casa, el garaje y la piscina caben dentro de la finca', () => {
     for (const b of LUXURY_BUILDINGS) for (const p of rectPolygon(b.x0 + b.w / 2, b.z0 + b.d / 2, b.w, b.d, b.angle ?? 0)) expect(inEstate(p.x, p.z)).toBe(true);
     for (const pool of LUXURY_POOLS) for (const p of pool.poly) expect(inEstate(p.x, p.z, -1)).toBe(true);

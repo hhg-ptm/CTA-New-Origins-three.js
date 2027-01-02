@@ -3,7 +3,7 @@
  * mapa: los sitios concretos los pone `src/world/zones/caceres-propiedades.ts`.
  */
 export type LockupKind = 'cochera' | 'garaje' | 'nave' | 'anejo';
-export type HomeKind = 'estudio' | 'piso' | 'casa' | 'villa' | 'atico';
+export type HomeKind = 'estudio' | 'piso' | 'casa' | 'villa' | 'atico' | 'patio' | 'mirador' | 'pinar' | 'cielo';
 
 interface Type {
   name: string;
@@ -30,6 +30,10 @@ export const HOMES: Readonly<Record<HomeKind, Type>> = {
   casa: { name: 'Casa de dos plantas', text: 'Abajo se vive y arriba se duerme. Puerta propia y ningún vecino encima.', price: 65000 },
   villa: { name: 'Casa con piscina', text: 'Finca cerrada con jardín, piscina y garaje para tres coches. Las cancelas solo te abren a ti.', price: 160000 },
   atico: { name: 'Ático con terraza', text: 'Se sube en ascensor desde el portal. Salón abierto, dormitorio con vestidor y una terraza con toda la ciudad delante.', price: 240000 },
+  patio: { name: 'Casa de patio', text: 'Una planta encalada con porche de teja, patio con alberca larga para nadar y garaje para tres coches.', price: 210000 },
+  mirador: { name: 'Villa con vistas', text: 'Se duerme abajo y se vive arriba, con la ciudad en la cristalera. Jardín con piscina y garaje para tres coches.', price: 290000 },
+  cielo: { name: 'Ático grande', text: 'Ascensor desde el portal, salón de trece metros y una terraza de veinte sobre la avenida.', price: 340000 },
+  pinar: { name: 'Villa entre pinos', text: 'Piedra y madera en lo alto de la Montaña: biblioteca, bodega, chimenea, piscina y garaje para tres coches.', price: 420000 },
 };
 
 /** Una propiedad del mapa. `id` no se repite nunca y es lo que se guarda en la partida; `rate` sube o baja el precio. */

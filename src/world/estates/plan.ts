@@ -99,6 +99,13 @@ export const DOOR_H = 2.1;
 export const glazing = (a: number, b: number, y0 = 0.06, y1 = 2.2): VillaHole => ({ a, b, y0, y1, kind: 'window' });
 export const passage = (a: number, b: number, style: DoorStyle = 'leaf'): VillaHole => ({ a, b, y0: 0, y1: DOOR_H, kind: 'door', style });
 
+/** Un muro, de `from` a `to`. `inner`, si es un tabique. */
+export const run = (axis: 'x' | 'z', at: number, from: number, to: number, inner: boolean, holes: VillaWall['holes'] = []): VillaWall => ({ axis, at, from, to, inner, holes });
+/** Un mueble en su sitio: centro, giro, lo que ocupa y lo que levanta si estorba. */
+export const piece = (x: number, z: number, turn: number, w: number, d: number, top: number | undefined, make: VillaPiece['make'], y?: number): VillaPiece => ({
+  x, z, turn, w, d, make, ...(top === undefined ? {} : { top }), ...(y === undefined ? {} : { y }),
+});
+
 /** La huella de un mueble ya girado. */
 export function footprint({ x, z, w, d, turn }: Pick<VillaPiece, 'x' | 'z' | 'w' | 'd' | 'turn'>): Box2 {
   const [hx, hz] = turn % 2 === 0 ? [w / 2, d / 2] : [d / 2, w / 2];

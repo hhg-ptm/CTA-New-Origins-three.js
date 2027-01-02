@@ -458,7 +458,7 @@ export const CACERES: ZoneDef = {
   fences: [...(data.fences ?? []).filter(([code, x = 0, z = 0, dx = 0, dz = 0]) => ![0, 0.25, 0.5, 0.75, 1].some((t) => inEstate((x + dx * t) / 100, (z + dz * t) / 100, code === WIRE ? 4 : 0.6))), ...STATION_FENCES],
   fixtures: (data.fixtures ?? []).filter(([, x = 0, z = 0]) => !onMarch({ x, z })),
   lamps: [...data.lamps.filter((l) => !onMarch(l) && !underStatue(l) && !inEstate(l.x, l.z)), ...LUXURY_LAMPS],
-  benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
+  benches: data.benches.filter((b) => !onMarch(b) && !underStatue(b, 1) && !inEstate(b.x, b.z, 0.5)).map((b) => (inPark(b) ? { ...b, iron: true } : b)),
   trees: data.trees.map(([kind, x, z, size], i): TreeDef => ({ id: 100000 + i, kind: TREE_KINDS[kind]!, x, z, size })).filter((t) => !onMarch(t) && !beforeDoor(t) && !inStation(t) && !atCorner(t, 0) && !underStatue(t, 1) && !beforeMall(t) && !IN_SIGHT.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 5) && !onSummit(t) && !underWall(t) && !inEstate(t.x, t.z, 0.5)).concat(SUMMIT_TREES, LUXURY_TREES),
   shrubs: data.shrubs.filter(([, x, z]) => !beforeMall({ x, z }) && !inTheWay({ x, z }, 0.6) && !underDeck(x, z) && !onSummit({ x, z }) && !inEstate(x, z, 0.8)).map(([kind, x, z, size]) => ({ kind: SHRUBS[kind]!, x, z, size })).concat(SUMMIT_ROCKS, LUXURY_SHRUBS),
   hedges: [...LUXURY_HEDGES, ...data.hedges.map(([h, ...at]) => ({ h: h!, line: at.flatMap((x, i) => (i % 2 ? [] : [{ x, z: at[i + 1]! }])) })).filter(({ line }) => !line.some((p, i) => inTheWay(p, 0.8) || (i > 0 && inTheWay({ x: (p.x + line[i - 1]!.x) / 2, z: (p.z + line[i - 1]!.z) / 2 }, 0.8)) || inEstate(p.x, p.z)))],

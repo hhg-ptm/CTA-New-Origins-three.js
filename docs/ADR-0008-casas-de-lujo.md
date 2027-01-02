@@ -1,6 +1,6 @@
 # ADR-0008 — Casas de lujo y vida en casa
 
-- **Estado:** plan aprobado el 2027-01-02. En marcha por fases, en la rama `propiedades`, un commit por fase.
+- **Estado:** plan aprobado el 2027-01-02. Las seis fases están hechas, en la rama `propiedades`, un commit por fase.
 - **Parte de:** [ADR-0007](ADR-0007-propiedades.md), que ya trae comprar garajes y casas.
 
 ## Qué se va a hacer
@@ -12,16 +12,16 @@
 | 3 | Piscina y nado | Hecha |
 | 4 | Alcohol y borrachera | Hecha |
 | 5 | Ático con ascensor | Hecha |
-| 6 | El resto de propiedades | Pendiente |
+| 6 | El resto de propiedades | Hecha |
 
 | Propiedad | Sitio | Precio |
 |---|---|---|
 | Villa Norte, casa moderna | Mejostilla, solar junto a Valeriano Gutiérrez Macías | 160.000 € |
-| Casa de patio | Mejostilla, solar junto a José de Espronceda | 210.000 € |
-| Ático | Santa Teresa de Jesús | 240.000 € |
-| Villa con vistas a la ciudad | Carretera de la Montaña | 290.000 € |
-| Ático grande | Avenida de España | 340.000 € |
-| Villa entre pinos | Más arriba en la Montaña | 420.000 € |
+| Casa del Patio, encalada y de una planta | Mejostilla, solar de la calle Gonzalo Mingo, cerca de José de Espronceda | 210.000 € |
+| Ático Santa Teresa | Santa Teresa de Jesús | 240.000 € |
+| Villa Mirador, con vistas a la ciudad | Carretera de la Montaña | 290.000 € |
+| Ático Avenida, el grande | Avenida de España, bloque contiguo al portal | 340.000 € |
+| Villa del Pinar, piedra y madera | Más arriba en la Montaña | 420.000 € |
 
 Todas son inventadas y están en huecos libres o en edificios del juego. Ninguna copia la vivienda de nadie.
 
@@ -85,7 +85,14 @@ hay pantalla de carga. El ático se monta a trozos al acercarse al portal y, si 
 con las otras dos cámaras se ve desde dentro de la cabina. La policía que sabe dónde está quien busca sube en el mismo ascensor, de dos en dos. A la gente
 de la calle no se le dispara desde la terraza: un tiro solo alcanza a quien está en la misma planta, como ya pasaba en las ventanas.
 
-### 11. Partida, versión 5
+### 11. Una casa es un plano y una ficha
+
+Cada casa es un archivo de medidas (`estates/modern.ts`, `courtyard.ts`, `overlook.ts`, `pines.ts`, `penthouse.ts`, `skyhome.ts`) y una entrada en
+`zones/caceres-lujo.ts`: no hay código propio de ninguna. `plans.test.ts` comprueba en todas que los muebles no se pisan ni tapan puertas y que, andando,
+se llega a cada cuarto y a cada sitio de usar. El ático grande no va en el bloque previsto en el plan, porque su azotea es demasiado quebrada para veinte metros
+de casa: va en el de al lado, de doce plantas, que se sube desde el mismo portal.
+
+### 12. Partida, versión 5
 
 Añade `armoury`: lo que hay en el armero de cada casa. Las anteriores se abren con él vacío. Al continuar, quien tiene una casa de lujo elige si aparece
 donde lo dejó o en ella, salvo que al guardar estuviera malherido, detenido o perseguido. El invitado puede comprar, pero no conserva nada.
