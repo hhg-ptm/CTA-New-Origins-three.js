@@ -38,6 +38,7 @@
 | `F` | Coche (en la puerta, subir; detrás de uno propio o ya robado, el maletero), tiendas, taller, concesionario, recoger armas; en los portones de una furgoneta, subir detrás o meter a quien se lleva | Abrir puertas |
 | `X` | Robar al descuido, atracar, agarrar a un ladrón | — |
 | `J` | Llevarse a quien se ha rendido y soltarlo; en los portones de una furgoneta, abrir la carga; en una casa propia, decorar | — |
+| En un piso: `F` | Sentarse, tumbarse, ducharse, usar el ordenador, abrir a una visita y hablar con ella (respuestas con `1` a `4`, `Esc` para dejarlo) | — |
 | Decorando: `W` `A` `S` `D`, clic, clic derecho | Mover la vista; elegir, coger y soltar; dejar lo que se lleva | — |
 | Decorando: `R` o `E`, `Q`, `Supr`, `Z`, `Esc` | Girar a un lado y al otro, retirar, deshacer, soltar o salir | — |
 | `G`, `H`, `B` | Saludar (bocina en el coche), preguntar (en la plaza del taller, hablar con el mecánico sin bajarse), provocar (sirena en un coche patrulla o en la ambulancia) | — |

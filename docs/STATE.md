@@ -43,7 +43,8 @@ ortográfica) ya no existe.
    14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
-   Fases 2 a 5 (locales, ventas y personal, mejoras, sospecha, bandas y pisos): **hechas y aprobadas.** La 6, que lo une todo: **en marcha.**
+   Fases 2 a 5 (locales, ventas y personal, mejoras, sospecha, bandas y pisos): **hechas y aprobadas.** La 6, que lo une todo (ordenador de casa,
+   finanzas, vida en los pisos, visitas y equilibrio): **hecha, pendiente de su visto bueno.**
 8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)). **Hecha, con su visto bueno (2 de enero).**
 9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)). **Hechas las seis fases y publicadas.**
 10. Más adelante, cuando lo pida el usuario: anuncios. El juego es de navegador.
@@ -1063,9 +1064,15 @@ ortográfica) ya no existe.
 - En su zona, una banda para en una esquina, con más gente cuanto más manda. Esa gente se descuenta de los vecinos.
 - Móvil: aplicación «Zonas». Mapa: botón «Ver quién manda».
 
+- **Cuentas y avisos**: el libro (`src/empire/books.ts`) guarda lo vendido y lo gastado en las últimas 16 jornadas; comprar y mejorar no cuenta como gasto.
+  `src/empire/attention.ts` reúne lo que pide atención. Móvil: «Finanzas» y «Avisos» dentro de «Negocios», con globo si algo es urgente.
+- **Equilibrio** (`src/empire/economy.test.ts`): con jugadores simulados que no hacen otra cosa, primer local hacia las 3 h y media, unos 51.000 € de patrimonio a las 40 h y unos
+  90.000 € a las 60 h. Con los cinco tipos de local se ganan unos 2.000 € por hora, así que el ático más barato pide más de cien horas solo con el negocio.
+- **Partida larga** (`src/save/longgame.test.ts`): tres partidas de 60 h que lo tocan todo sin orden, cerrando y abriendo, y revisan que no haya estados imposibles.
+
 ### Pisos
 
-- **Ocho en venta**, dos por gama, de 14.500 € a 790.000 €, cada una con su plano (`src/flats/listings.ts`). Están en su bloque real y a su altura real: del primer piso al
+- **Ocho en venta**, dos por gama, de 14.500 € a 320.000 €, cada una con su plano (`src/flats/listings.ts`). Están en su bloque real y a su altura real: del primer piso al
   piso 14, con la ciudad por la ventana. Se pueden visitar antes de comprar y tener varias.
 - Se entra por el portal con `F` y un fundido. Al entrar, `world.loft` aparta el bloque y pone otro cortado por esa planta; al salir, todo vuelve. Solo existe mientras se está
   dentro. Interior en `src/world/loft/`, puente con el mundo en `src/street/flat.ts`.
@@ -1073,8 +1080,15 @@ ortográfica) ya no existe.
 - **Decorar** (`J` en una casa propia; `src/street/decorating.ts`, `src/ui/decorate.ts`): catálogo con foto, muebles cada 5 cm y cada 15°, pintura, suelo y luz por
   habitación. Verde o rojo según quepa, con camino libre a todas las habitaciones, la cama y el armario. Confirmar cobra de una vez; cancelar no toca nada. Lo retirado va al
   almacén. Tope de 60 muebles. Los cuadros se cuelgan solo en muros que se vean enteros: para los demás se gira la cámara.
-- **Uso**: dormir, armario con conjuntos guardados, escritorio que abre los negocios, domicilio y aparecer en casa al seguir la partida. En las caras, garaje: traen el
+- **Uso**: armario con conjuntos guardados, domicilio y aparecer en casa al seguir la partida. En las caras, garaje: traen el
   coche sin cobrar.
+- **Sentarse, tumbarse y ducharse**: los sitios se calculan de los muebles que haya puestos (`src/flats/rests.ts`), también de los que se muevan. Sofá con tele, sillas, cama y
+  ducha o bañera, con las posturas de las casas de lujo. Una cama sin un lado libre avisa y no deja.
+- **Ordenador de casa** (`src/ui/studyScreen.ts`): cuentas por jornada con gráfico y lo que se tiene, avisos, parar o reanudar cada local y pedir material a distancia, que paga
+  la caja del local. El dinero se recoge en persona.
+- **Visitas** (`src/street/visits.ts`): con el jugador en su piso, de 10 a 23 h, llama un vecino con el que hay trato o un cliente que se fía. Si se abre, entra, busca asiento
+  (`src/flats/route.ts`), cuenta cosas, a veces deja un regalo en el almacén, compra lo que se lleve encima y se va. Una cada 15 a 25 minutos jugados. Es la misma persona de la
+  calle. Solo en los pisos, no en las casas.
 - Están en la aplicación «Propiedades» y en el mapa con lo demás. Solo se vive en un sitio, sea casa o piso (`src/estate/domicile.ts`). Los pisos también se compran y se venden desde el móvil.
 
 ### Propiedades
@@ -1193,7 +1207,7 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
-- **Viviendas**: en los sofás y las sillas no se puede uno sentar, nadie viene de visita y el ordenador de casa abre la aplicación del móvil; son de la fase 6. En «Planta entera en Alemania» el portal queda a 2 m del real, que
+- **Viviendas**: las visitas no vienen a las casas de lujo ni a los bajos, solo a los pisos, y de una en una. En «Planta entera en Alemania» el portal queda a 2 m del real, que
   chocaba con el bloque de al lado. Justo al entrar en la más grande hay algún fotograma largo (hasta 117 ms).
 - **La economía de los negocios se ha equilibrado con jugadores simulados**, que hacen un recado cada dos minutos y medio. Falta jugarla de verdad.
 - Un cliente que llega andando puede tardar medio minuto en aparecer si el jugador ya está en el sitio.

@@ -7,6 +7,19 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios y viviendas, fase 6, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido:
+
+- *prueba* Un taller de procesado podía pararse para siempre: el conductor ocupaba el hueco del lote que estaba en las máquinas. Ese hueco ya no se da, y un taller guardado
+  así vuelve a arrancar.
+- *prueba* Si detenían o secuestraban a un distribuidor y luego no volvía a su puesto, sus clientes dejaban de pedir hasta recargar. Ahora vuelven al jugador al llevárselo.
+- *prueba* Los áticos pedían más de trescientas horas de negocio. Precios de los pisos de gama media para arriba, a menos de la mitad.
+- *jugando* Al decorar, el aviso rojo seguía a la vista después de colocar bien el mueble.
+
+Paridad de las visitas, el ordenador y el equilibrio contra `86f4610`: ninguna parada de estado distinta y ninguna de las 551 huellas de mallas. En 28 imágenes cambian unos
+píxeles sueltos (210 canales la peor), dentro del ruido de la gráfica que mide `tools/medir/LEEME.md`. Las 1.408 pruebas pasan con 60 s de margen.
+
 ## Negocios, segunda mitad de la fase 4, 2 de enero
 
 Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:

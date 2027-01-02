@@ -252,6 +252,10 @@ El resto de misiones hasta las doce pedidas. Es la fase más grande: conviene ap
 
 **Fase 6 — Unión.** Ordenador de casa, aplicaciones que falten, visitas, equilibrio final y prueba de una partida larga.
 
+**Cambios al construir la fase 6:** los pisos conviven con las casas de [ADR-0007](ADR-0007-propiedades.md) y [ADR-0008](ADR-0008-casas-de-lujo.md): reglas separadas
+(`src/flats` y `src/estate`), un solo domicilio (`src/estate/domicile.ts`) y una sola aplicación, «Propiedades». No hay aplicación de empleados, clientes o finanzas por
+separado: están dentro de «Negocios» y «Tratos». El tope del ático se cumple de sobra: pide más de cien horas solo con el negocio.
+
 Dependencias: las ventas necesitan existencias; las bandas, zonas y combate; las misiones, bandas y empleados; las redadas, ventas. Las viviendas solo
 dependen del guardado y de `world/estate`, así que la fase 5 podría adelantarse.
 

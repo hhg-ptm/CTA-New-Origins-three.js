@@ -114,3 +114,8 @@ Catorce zonas con influencia, cuatro bandas inventadas, amenazas, ataques con ge
 
 Ocho viviendas comprables a su altura real, modo de decoración, armario con conjuntos, domicilio y punto de aparición, aplicación «Casas» y marcas en el mapa. El guardado
 pasa a la versión 6.
+
+## 2 de enero de 2027: unión de negocios y viviendas, fase 6
+
+Unión con los garajes y casas de `master`: una aplicación «Propiedades», un domicilio y guardado en la versión 7. En los pisos uno se sienta, se tumba y se ducha; ordenador de
+casa con cuentas, avisos y pedidos; «Finanzas» y «Avisos» en el móvil; visitas de vecinos y clientes. Precios de los pisos ajustados y prueba de partidas de sesenta horas.
