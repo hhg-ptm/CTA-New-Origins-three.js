@@ -172,7 +172,7 @@ export const LISTINGS: readonly Listing[] = [
     items: [put('cama-sola', 0.6, 5.65, 180, 2), put('armario', 0.42, 3.4, 90), put('sofa-dos', 4.2, 6.3, 180, 1), put('mesa-baja', 4.2, 5.2), put('tele', 4.2, 3.4, 0, 1), put('planta', 6.55, 6.35)],
   },
   {
-    id: 'sorapan', name: 'Quinto en Médico Sorapán', street: 'Calle Médico Sorapán', tier: 'media', price: 72000, block: 2556, edge: 1, floor: 5, along: 0.3, inset: 0.28, door: { x: 368.59, z: 276.22, face: -0.918 },
+    id: 'sorapan', name: 'Quinto en Médico Sorapán', street: 'Calle Médico Sorapán', tier: 'media', price: 36000, block: 2556, edge: 1, floor: 5, along: 0.3, inset: 0.28, door: { x: 368.59, z: 276.22, face: -0.918 },
     text: 'El piso de toda la vida: pasillo, tres piezas grandes y las vistas que no tienen los de abajo.', plan: PASILLO, look: { paint: 'cal', floor: 'roble' }, looks: { bano: { floor: 'baldosa', paint: 'niebla' }, cocina: { floor: 'baldosa' }, despacho: { paint: 'salvia' } }, mood: 'calida',
     fixed: [put('cocina-3', 8, 2.1, 270, 0), put('nevera', 6, 0.42, 0), put('retrete', 3.95, 0.42), put('lavabo', 4.75, 0.32), put('banera', 4.05, 2.5, 90)],
     items: [
@@ -181,7 +181,7 @@ export const LISTINGS: readonly Listing[] = [
     ],
   },
   {
-    id: 'viriato', name: 'Diáfano en Hernán Cortés', street: 'Avenida Hernán Cortés', tier: 'media', price: 84000, block: 6090, edge: 1, floor: 4, along: 0.3, inset: 0.28, door: { x: -144.14, z: -673.3, face: 1.633 }, garage: true,
+    id: 'viriato', name: 'Diáfano en Hernán Cortés', street: 'Avenida Hernán Cortés', tier: 'media', price: 42000, block: 6090, edge: 1, floor: 4, along: 0.3, inset: 0.28, door: { x: -144.14, z: -673.3, face: 1.633 }, garage: true,
     text: 'Era un almacén de telas. Ventanales de suelo a techo, cemento pulido y una terraza en la esquina.', plan: DIAFANO, look: { paint: 'perla', floor: 'cemento' }, looks: { dormitorio: { paint: 'carbon', floor: 'gris' }, bano: { floor: 'pizarra' }, terraza: { floor: 'barro' } }, mood: 'neutra',
     fixed: [put('cocina-3', 9.2, 1.9, 270, 3), put('nevera', 9.19, 3.85, 270, 2), put('retrete', 4.55, 0.42), put('lavabo', 5.4, 0.32, 0, 2), put('ducha', 4.75, 2.65, 90, 1)],
     items: [
@@ -190,7 +190,7 @@ export const LISTINGS: readonly Listing[] = [
     ],
   },
   {
-    id: 'alemania', name: 'Planta entera en Alemania', street: 'Avenida de Alemania', tier: 'lujo', price: 235000, block: 6467, edge: 1, floor: 8, along: 0.3, inset: 0.3, door: { x: -474, z: 818.7, face: -2.05 }, garage: true,
+    id: 'alemania', name: 'Planta entera en Alemania', street: 'Avenida de Alemania', tier: 'lujo', price: 98000, block: 6467, edge: 1, floor: 8, along: 0.3, inset: 0.3, door: { x: -474, z: 818.7, face: -2.05 }, garage: true,
     text: 'El ascensor se abre en tu recibidor. Salón de esquina, suite con vestidor y nadie al otro lado de la pared.', plan: PLANTA, look: { paint: 'cal', floor: 'roble' },
     looks: { cocina: { floor: 'marmol' }, aseo: { floor: 'pizarra', paint: 'noche' }, bano: { floor: 'marmol' }, despacho: { paint: 'botella', floor: 'nogal' }, entrada: { floor: 'marmol' } }, mood: 'neutra',
     fixed: [put('cocina-3', 2.2, 0.4, 0, 3), put('nevera', 4.35, 0.42, 0, 2), put('isla', 2.5, 2.5, 0, 0), put('retrete', 5.7, 0.42), put('lavabo', 5.13, 2.2, 90, 2), put('lavabo-doble', 13.7, 3.75, 0, 1), put('retrete', 14.78, 3.85, 270), put('ducha', 14.5, 5.05, 180, 1)],
@@ -201,7 +201,7 @@ export const LISTINGS: readonly Listing[] = [
     ],
   },
   {
-    id: 'virgen', name: 'Sexto con terraza en la Montaña', street: 'Avenida Virgen de la Montaña', tier: 'lujo', price: 260000, block: 2641, edge: 0, floor: 6, along: 0.3, inset: 0.3, door: { x: 207.46, z: -61.39, face: 2.405 }, garage: true,
+    id: 'virgen', name: 'Sexto con terraza en la Montaña', street: 'Avenida Virgen de la Montaña', tier: 'lujo', price: 115000, block: 2641, edge: 0, floor: 6, along: 0.3, inset: 0.3, door: { x: 207.46, z: -61.39, face: 2.405 }, garage: true,
     text: 'Catorce metros de terraza. Desde el salón, el comedor y la cama se sale a ella. Con biblioteca.', plan: TERRAZA, look: { paint: 'crema', floor: 'nogal' },
     looks: { cocina: { floor: 'baldosa', paint: 'cal' }, bano: { floor: 'marmol', paint: 'salvia' }, despacho: { paint: 'noche' }, terraza: { floor: 'barro' }, dormitorio: { paint: 'rosa' } }, mood: 'calida',
     fixed: [put('cocina-2', 8.5, 0.4, 0, 2), put('nevera', 9.9, 0.42, 0, 2), put('retrete', 14.08, 2.75, 270), put('lavabo-doble', 12.9, 2.55, 0, 0), put('banera-exenta', 13.5, 4.3, 0, 0)],
@@ -211,7 +211,7 @@ export const LISTINGS: readonly Listing[] = [
     ],
   },
   {
-    id: 'moctezuma', name: 'Ático en Sánchez Manzano', street: 'Calle Sánchez Manzano', tier: 'atico', price: 640000, block: 6253, edge: 1, floor: 14, along: 0.3, inset: 0.3, door: { x: -64.41, z: 425.22, face: 1.067 }, garage: true,
+    id: 'moctezuma', name: 'Ático en Sánchez Manzano', street: 'Calle Sánchez Manzano', tier: 'atico', price: 250000, block: 6253, edge: 1, floor: 14, along: 0.3, inset: 0.3, door: { x: -64.41, z: 425.22, face: 1.067 }, garage: true,
     text: 'Planta catorce. Por debajo, la ciudad entera; por encima, las cigüeñas. Terraza de lado a lado.', plan: TORRE, look: { paint: 'perla', floor: 'nogal' },
     looks: { cocina: { floor: 'pizarra' }, bano: { floor: 'marmol', paint: 'cal' }, terraza: { floor: 'pizarra' }, entrada: { floor: 'marmol' }, despacho: { paint: 'terracota' }, dormitorio: { floor: 'moqueta', paint: 'noche' } }, mood: 'neutra',
     fixed: [put('cocina-3', 1.65, 0.4, 0, 3), put('nevera', 4.55, 0.42, 0, 2), put('isla', 2.6, 2.15, 0, 0), put('retrete', 16.28, 1.1, 270), put('lavabo-doble', 13.35, 2.2, 90, 1), put('banera-exenta', 15, 3.9, 0, 1), put('ducha', 14, 0.55, 0, 1)],
@@ -221,7 +221,7 @@ export const LISTINGS: readonly Listing[] = [
     ],
   },
   {
-    id: 'canovas', name: 'Gran ático de Cánovas', street: 'Avenida de España', tier: 'atico', price: 790000, block: 1444, edge: 3, floor: 10, along: 0.3, inset: 0.3, door: { x: 28.14, z: -154.44, face: -2.07 }, garage: true,
+    id: 'canovas', name: 'Gran ático de Cánovas', street: 'Avenida de España', tier: 'atico', price: 320000, block: 1444, edge: 3, floor: 10, along: 0.3, inset: 0.3, door: { x: 28.14, z: -154.44, face: -2.07 }, garage: true,
     text: 'Doscientos cuarenta metros sobre el paseo. Gimnasio, dos alas y una terraza en la que cabe una fiesta.', plan: mirrored(DOS_ALAS), look: { paint: 'cal', floor: 'marmol' },
     looks: { gimnasio: { floor: 'cemento', paint: 'carbon' }, despacho: { floor: 'nogal', paint: 'botella' }, dormitorio: { floor: 'moqueta', paint: 'arena' }, vestidor: { floor: 'moqueta' }, terraza: { floor: 'baldosa' }, aseo: { paint: 'noche' } }, mood: 'neutra',
     fixed: flip(20, [
