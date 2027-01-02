@@ -60,6 +60,7 @@ import { VIEW_MODES, Viewpoint, type ViewMode } from './render/viewpoint';
 import { Materials, wind } from './render/materials';
 import { REFILL_S, rummage, Rummaged, SEARCH_S, someoneHome, STASHES, Swag, STASH_REACH, type Stash } from './game/loot';
 import { wetness } from './render/wetness';
+import { Soaked } from './render/soaked';
 import type { CarDoors } from './render/carDoor';
 import { BROOK, POND, POOL_BLUE, POOL_CLEAR, SPRAY, ripple } from './render/water';
 import { crossingFace } from './world/fixtures';
@@ -3695,6 +3696,10 @@ let shown: Outfit | null = closet.outfit;
 let bareheaded = false;
 player.dress(closet.outfit);
 
+const dripAt = new THREE.Vector3();
+/** Lo que le moja la piscina cuando se mete vestido. */
+const soaked = new Soaked(player, () => fx.drip(dripAt.set((Math.random() - 0.5) * 0.4, 0.35 + Math.random() * 0.6, (Math.random() - 0.5) * 0.4).add(player.position)));
+
 /** Lo que enfoca la cámara mientras se compra. */
 let stageAt: THREE.Vector3 | null = null;
 /** El ángulo más parecido al pedido desde el que ni una pared ni un mueble tapan lo que se mira. */
@@ -6909,6 +6914,7 @@ function step(dt: number, now: number): void {
   });
   if (!drive) tipsy.stagger(input);
   if (onFoot && !homeLife.busy && !ride && !creative.flying) homeLife.idle(dt, player.jumpHeightNow > 0.05 || player.tied);
+  soaked.update(dt, homeLife.drenched && !bather.on);
   if (bather.on && !inYard(player.position.x, player.position.z)) bather.wear(false);
   if (vehicle.occupied) {
     wadeCar(vehicle, dt);

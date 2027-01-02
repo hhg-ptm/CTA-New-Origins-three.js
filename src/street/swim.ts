@@ -67,6 +67,11 @@ export class Swim {
     return this.stage !== null;
   }
 
+  /** Ya ha tocado el agua. */
+  get drenched(): boolean {
+    return this.stage !== null && this.wet;
+  }
+
   get pace(): number {
     return Math.hypot(this.speed.x, this.speed.z);
   }

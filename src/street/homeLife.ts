@@ -88,6 +88,11 @@ export class HomeLife {
     return this.swim.busy;
   }
 
+  /** Está en la piscina y ya se ha mojado. */
+  get drenched(): boolean {
+    return this.swim.drenched;
+  }
+
   /** La cadera, para que la siga la cámara. */
   get focus(): { x: number; z: number } {
     return this.swim.busy ? this.swim.focus : this.repose.focus;

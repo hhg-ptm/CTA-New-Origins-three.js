@@ -105,6 +105,9 @@ const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1
 /** Lo que hace falta de un coche o una moto para ir en él. */
 type Mount = Pick<Vehicle, 'root' | 'seat' | 'model' | 'ridePose' | 'ridePlace'>;
 
+/** Lo que no es tela ni pelo. */
+const SKIN_PARTS: ReadonlySet<string> = new Set(['Head', 'Hand', 'Arms', 'Legs']);
+
 export class Player {
   /** Mezclas suaves: 0..1 de carrera y de movimiento. */
   private runBlend = 0;
@@ -424,6 +427,22 @@ export class Player {
     this.gripSkin.color.set(outfit.gloves ? GLOVE : SKIN).multiply(new THREE.Color(outfit.gloves ? 0xffffff : outfit.skin));
     this.shade(mats);
     this.slings.dress(model, outfit);
+  }
+
+  /** Lo que lleva puesto. */
+  get clothes(): Outfit {
+    return this.outfit;
+  }
+
+  /** Agua en la ropa y el pelo, de 0 a 1: se oscurecen y brillan. La piel se queda como está. */
+  soak(level: number): void {
+    this.model?.traverse((node) => {
+      if (!(node instanceof THREE.Mesh) || node.name === 'silhouette' || SKIN_PARTS.has(node.name) || !(node.material instanceof THREE.MeshStandardMaterial)) return;
+      const { material } = node;
+      const dry = (material.userData.dry ??= { color: material.color.clone(), roughness: material.roughness }) as { color: THREE.Color; roughness: number };
+      material.color.copy(dry.color).multiplyScalar(1 - 0.5 * level);
+      material.roughness = dry.roughness + (0.34 - dry.roughness) * level;
+    });
   }
 
   /** Hacia dónde manipula algo con las manos, o `null`. */

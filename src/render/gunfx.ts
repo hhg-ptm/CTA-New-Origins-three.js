@@ -322,6 +322,11 @@ export class GunFx {
     if (power > 0.8) for (let i = 0; i < 3; i += 1) this.puff(at, 0xd5e2e4, { ttl: rand(0.4, 0.8), size: 0.14 + power * 0.05, grow: 0.35 + power * 0.3, alpha: 0.14 + power * 0.07, vx: dx * 0.7 + rand(-0.6, 0.6), vy: rand(0.4, 1), vz: dz * 0.7 + rand(-0.6, 0.6), fall: 1.2 });
   }
 
+  /** Una gota que cae de la ropa mojada. */
+  drip(at: THREE.Vector3): void {
+    this.puff(at, 0xc9dcdf, { ttl: 0.34, size: rand(0.016, 0.026), alpha: 0.8, vx: rand(-0.1, 0.1), vy: -0.3, vz: rand(-0.1, 0.1), fall: 9, drag: 0.2 });
+  }
+
   /** Esquirlas de una luna o un faro. */
   shatter(at: THREE.Vector3, normal: THREE.Vector3, count = 16): void {
     for (let i = 0; i < count; i += 1) {
