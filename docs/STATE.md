@@ -1033,6 +1033,7 @@ ortográfica) ya no existe.
 - **Cancelas** (`src/world/gates.ts`): la de coches corre y la de a pie gira. Abren a su dueño; a la policía, si lo persigue y está dentro.
 - **Por dentro** (`src/world/estates`): se monta a trozos al acercarse y se libera al irse.
 - **Armario y armero** (`src/street/homeLife.ts`): cambiarse con lo que ya es suyo y guardar hasta 10 armas y su munición. No se pierden al ser detenido.
+  Las armas guardadas se ven colgadas en sus soportes (`src/street/gunRack.ts`).
 - **Continuar**: se elige entre donde se dejó y la casa (`src/save/wake.ts`).
 - **Sofá y tele** (`src/render/telly.ts`): cinco cadenas inventadas, dibujadas por código y solo mientras se ve. Usar cambia de canal. Sin sonido propio.
 - **Cama**: se eligen las horas; pasan el reloj y los negocios, cura y guarda. **Ducha** (`src/render/washing.ts`): mampara, agua y vapor.

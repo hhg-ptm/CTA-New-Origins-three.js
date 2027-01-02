@@ -272,8 +272,10 @@ export const pouf = (color: number): Make => (g, mats) => {
   box(g, 0.8, 0.06, 0.4, 0, 0.04, 0, black(mats));
 };
 
-/** Armero empotrado: fondo de tela verde con sus soportes y luz. Las armas guardadas las cuelga `homeLife.ts`. */
+/** Armero empotrado: fondo de tela verde con sus soportes y luz. Las armas guardadas las cuelga `gunRack.ts`. */
 export const ARMOURY = { w: 1.5, h: 2, d: 0.4 } as const;
+/** Soportes: dos por fila. */
+export const HOOKS = { x: [-0.3, 0.3], y: [0.78, 1.12, 1.46, 1.76] } as const;
 export const armoury: Make = (g, mats) => {
   const frame = mats.timber(0x3a2a1e, 0.45);
   const { w, h, d } = ARMOURY;
@@ -284,7 +286,7 @@ export const armoury: Make = (g, mats) => {
   for (const s of [-1, 1]) box(g, 0.05, h - 0.5, d, s * (w / 2 - 0.025), 0.5 + (h - 0.5) / 2, 0, frame);
   box(g, w, 0.07, d, 0, h, 0, frame);
   box(g, w - 0.16, 0.014, 0.03, 0, h - 0.045, 0.1, mats.curtain);
-  for (const y of [0.78, 1.12, 1.46, 1.76]) for (const x of [-0.3, 0.3]) box(g, 0.05, 0.03, 0.09, x, y, -d / 2 + 0.06, gold(mats));
+  for (const y of HOOKS.y) for (const x of HOOKS.x) box(g, 0.05, 0.03, 0.09, x, y, -d / 2 + 0.06, gold(mats));
 };
 
 /** Ducha de obra: plato, mampara de cristal al frente y a un lado, y rociador. `open` es el lado por el que se entra. */

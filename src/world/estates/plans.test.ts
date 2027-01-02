@@ -4,6 +4,7 @@ import { pointInPolygon, rectPolygon } from '../../core/geom';
 import { Materials } from '../../render/materials';
 import { CACERES } from '../zones/caceres';
 import { inEstate, LUXURY_BUILDINGS, LUXURY_HALLS, LUXURY_POOLS, LUXURY_SHRUBS, LUXURY_TREES, LUXURY_YARDS } from '../zones/caceres-lujo';
+import { armoury } from './decor';
 import { footprint, type Box2 } from './plan';
 import { Villa } from './villa';
 import { yardPiece } from './yard';
@@ -28,6 +29,14 @@ describe('planos de las casas de lujo', () => {
         }
       }
       expect(wrong).toEqual([]);
+    }
+  });
+
+  it('el sitio del armero está en el mueble y de frente a él: ahí se cuelgan las armas', () => {
+    for (const home of homes) for (const spot of home.plan.spots.filter((s) => s.kind === 'armoury')) {
+      const box = home.plan.pieces(spot.floor).find((p) => p.make === armoury)!;
+      expect([box.x, box.z, (box.turn + 2) % 4], home.name).toEqual([spot.at.x, spot.at.z, spot.face]);
+      expect(spot.at.y, home.name).toBe(1);
     }
   });
 

@@ -16,6 +16,7 @@ import { SteadyLoop } from './core/steadyLoop';
 import { FIRST_MONEY, FLOOR_M, PLAYER, START_MONEY } from './config';
 import { comeBack, entered, likelySpot } from './save/entry';
 import { Armoury } from './game/armoury';
+import { GunRack } from './street/gunRack';
 import { HomeLife } from './street/homeLife';
 import { Lifts } from './street/lifts';
 import type { SavedCar, SaveGame } from './save/format';
@@ -5697,7 +5698,8 @@ const keyring = new Keys(PROPERTIES, ADDRESSES, {
 const armoury = new Armoury();
 const telly = new Telly(SCREEN.w, SCREEN.h);
 const washing = new Washing(SHOWER.w, SHOWER.d, SHOWER.h, (at) => fx.smoke(at, 0, 1.3));
-scene.add(telly.root, washing.root);
+const gunRack = new GunRack(world, armoury, (house) => keyring.siteOf(house));
+scene.add(telly.root, washing.root, gunRack.root);
 let waterIn = 0;
 /** Piscinas en las que se nada, con la cota de su orilla. */
 const basins: readonly { basin: Basin; y: number; house: number | undefined }[] = (world.zone.pools ?? []).filter((p) => p.deep).map((p) => ({ basin: basinOf(p), y: world.terrain.drawnHeightAt(p.poly[0]!.x, p.poly[0]!.z), house: p.house }));
@@ -6780,6 +6782,7 @@ function step(dt: number, now: number): void {
   world.updateGates(dt, { x: px, z: pz, floor: player.floor, car: vehicle.occupied }, crime.wantedLevel > 0 ? force.officers : NOBODY, (gate, open) => sound.play(open ? 'doorOpen' : 'doorShut', gate.def, { gain: gate.def.kind === 'car' ? 0.6 : 0.4 }));
   premises.update(dt);
   keyring.update(dt);
+  gunRack.update(px, pz);
   lifts.update(dt, player.position, homeLife.riding, force.officers, force.besieging(suspect)?.id);
   meetings.update(dt, presence);
   updateDoorman();

@@ -101,7 +101,7 @@ export const penthouse = (level: number): VillaPlan => ({
     { kind: 'tv', floor: level, x: 8.4, z: 5.55, at: { x: 9.08 - 0.028, y: SCREEN.y, z: 5.55 }, face: 3 },
     { kind: 'bed', floor: level, x: 13.52, z: 7.42, at: { x: 13.62, y: BED.top, z: 6.55 }, face: 3 },
     { kind: 'closet', floor: level, x: 10.7, z: 10.8, at: { x: 10.7, y: 1, z: 11.4 }, face: 0 },
-    { kind: 'armoury', floor: level, x: 10.25, z: 9.8, at: { x: 9.69, y: 1, z: 9.8 }, face: 3 },
+    { kind: 'armoury', floor: level, x: 10.25, z: 9.8, at: { x: 9.69, y: 1, z: 9.9 }, face: 3 },
     { kind: 'shower', floor: level, x: 13.05, z: 10.7, at: { x: 14.07, y: 0.05, z: 11.07 }, face: 3 },
   ],
   trim(box, mats) {
