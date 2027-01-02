@@ -18,7 +18,9 @@ import { approach, bodyPose, crouched, footfalls, gaitStep, type BoneName } from
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
+import type { Role } from '../empire/staff';
 import { crewLook } from '../render/crews';
+import { dressForWork } from '../render/staffwear';
 import { fuseFigure } from '../render/figure';
 import { dressFigure, setExpression } from '../render/outfit';
 import { carryHelmet, discard, helmetFor } from '../render/physique';
@@ -107,6 +109,8 @@ interface Layer {
 const eased = (w: number): number => w * w * (3 - 2 * w);
 
 interface NpcVisual {
+  /** Puesto de trabajo con cuya ropa va. Se cambia cuando no se le ve. */
+  work?: Role | undefined;
   root: THREE.Group;
   legL: THREE.Group;
   legR: THREE.Group;
@@ -230,6 +234,11 @@ export class NpcView {
     return body;
   }
 
+  /** Puesto en el que trabaja, si trabaja para el jugador. */
+  private workOf({ job, who }: NpcAgent): Role | undefined {
+    return job && job.who === who ? job.role : undefined;
+  }
+
   private dress(visual: NpcVisual, agent: NpcAgent): void {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
@@ -237,6 +246,9 @@ export class NpcView {
     const look = agent.role === 'police' ? officerLook(agent.id, agent.national === true) : agent.role === 'medic' ? medicLook(agent.id) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
     // Los de una banda se conocen por el color: la chaqueta abierta y el pañuelo.
     if (agent.crew !== undefined) Object.assign(look, crewLook(agent.crew, agent.id));
+    const work = this.workOf(agent);
+    if (work) dressForWork(look, work);
+    visual.work = work;
     // Quien va en moto no lleva sombrero: no cabe bajo el casco.
     visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
     if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });
@@ -928,7 +940,7 @@ export class NpcView {
     for (const agent of agents) {
       let visual = this.visuals.get(agent.id);
       // Otra persona en su lugar: cambia de aspecto.
-      if (visual && (visual.who !== (agent.who ?? agent.id) || (!visual.rider && agent.seat?.model.bike))) {
+      if (visual && (visual.who !== (agent.who ?? agent.id) || (!visual.rider && agent.seat?.model.bike) || (visual.work !== this.workOf(agent) && visual.root.parent === null))) {
         this.drop(visual);
         this.visuals.delete(agent.id);
         visual = undefined;

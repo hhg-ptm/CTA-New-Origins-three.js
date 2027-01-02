@@ -4,6 +4,7 @@ import type { Gesture } from '../core/gesture';
 import { apart, from } from '../core/level';
 import { HOP, hopAt } from '../core/leap';
 import type { BodyPart } from '../core/ragdoll';
+import type { Role } from '../empire/staff';
 import type { Trade } from '../world/zone';
 import type { Vehicle } from './vehicle';
 import { MAX_STEP, type CollisionWorld } from '../player/player';
@@ -111,6 +112,8 @@ export interface NpcAgent {
   national?: boolean;
   /** Va armado con una banda o guarda un local: color de lo suyo. */
   crew?: number;
+  /** Trabaja en un negocio del jugador: de quién se trata y en qué puesto. Si otra persona ocupa su sitio, ya no cuenta. */
+  job?: { readonly who: number; readonly role: Role };
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
   /** Luz del local en el que está, si se le ve tras un escaparate. */

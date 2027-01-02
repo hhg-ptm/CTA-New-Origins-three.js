@@ -77,6 +77,8 @@ export interface Incident {
 export interface Guests {
   /** Tiene una cita o un puesto: no debe salir a la calle por su cuenta. */
   expected(who: number): boolean;
+  /** Trabaja para el jugador: sabe a lo que se dedica y no se asusta de verlo armado. */
+  hired?(who: number): boolean;
   perform(m: Mind, p: Presence, dt: number): void;
 }
 
@@ -1354,6 +1356,11 @@ export class Crowd {
     if (line) this.say(m, line, dist < 5 || line === 'body' ? 1 : 0.55);
   }
 
+  /** Trabaja para él y no le ha hecho daño. */
+  private ours(m: Mind): boolean {
+    return m.self.who !== undefined && this.guests?.hired?.(m.self.who) === true && this.sides(m);
+  }
+
   /** Ha quedado con el jugador y no le ha hecho daño: ni huye de él por lo que le ha visto hacer ni lo denuncia. */
   private sides(m: Mind): boolean {
     return !m.wronged && m.self.health >= m.health && m.self.who !== undefined && this.cited.get(m.self.who) === m;
@@ -2099,7 +2106,7 @@ export class Crowd {
   /** A quién se puede atracar: alguien al alcance, con un arma en la mano. */
   mark(p: Presence, surrendered = false): NpcAgent | null {
     if (p.weapon === 'none' || p.inCar || p.floor !== 0) return null;
-    const m = this.near(p.x, p.z, 2.3).filter((n) => !n.robbed && n.act !== 'flee' && n.act !== 'fight' && (!surrendered || n.act === 'handsup' || n.act === 'cower')).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0];
+    const m = this.near(p.x, p.z, 2.3).filter((n) => !n.robbed && !this.ours(n) && n.act !== 'flee' && n.act !== 'fight' && (!surrendered || n.act === 'handsup' || n.act === 'cower')).sort((a, b) => gap(a.self, p) - gap(b.self, p))[0];
     return m?.self ?? null;
   }
 
@@ -2492,7 +2499,9 @@ export class Crowd {
   /** Lo que se ve de reojo, unas pocas veces por segundo. */
   private notice(m: Mind, p: Presence, dist: number): void {
     const a = m.self;
-    if (m.sees && dist < 9 && p.aiming && p.weapon === 'gun') {
+    // Los suyos lo han visto armado mil veces: ni que les apunte los altera. Un tiro cerca o un golpe, sí.
+    const ours = (p.weapon !== 'none' || p.slung === true) && this.ours(m);
+    if (m.sees && dist < 9 && p.aiming && p.weapon === 'gun' && !ours) {
       const len = Math.hypot(p.dirX, p.dirZ) || 1;
       const facing = ((a.x - p.x) * p.dirX + (a.z - p.z) * p.dirZ) / (len * (dist || 1));
       // Al ladrón que huye de espaldas se le da el alto de viva voz.
@@ -2556,7 +2565,7 @@ export class Crowd {
       this.start(m, 'flee', 7);
       return;
     }
-    if (p.weapon !== 'none' && dist < (p.weapon === 'gun' ? 10 : 5) && !p.inCar) {
+    if (p.weapon !== 'none' && dist < (p.weapon === 'gun' ? 10 : 5) && !p.inCar && !ours) {
       if (m.act === 'confront' || m.act === 'avoid' || m.act === 'film') return;
       if (!this.eyes(m, p)) return;
       this.react(m, { kind: 'weapon', x: p.x, z: p.z, mine: true }, { how: 'seen', clarity: 1, dist }, p.weapon === 'gun' ? 1 : 0.7);
@@ -2569,7 +2578,7 @@ export class Crowd {
       this.start(m, 'avoid', 6);
       return;
     }
-    if (this.identify(m, p, dist) || (p.slung && this.eyeGun(m, p, dist)) || this.judge(m, p, dist)) return;
+    if (this.identify(m, p, dist) || (p.slung && !ours && this.eyeGun(m, p, dist)) || this.judge(m, p, dist)) return;
     // Vecinos que se cruzan: una mirada y, si es de hablar, un saludo.
     if (m.glance <= -9 && m.pace > 0.5 && !m.talk) {
       for (const o of this.minds.values()) {

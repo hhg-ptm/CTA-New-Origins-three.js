@@ -265,6 +265,10 @@ export class Meetings implements Guests {
     return this.house?.expected(who) || trade.supplier === who || trade.employee(who) !== undefined || trade.orders.some((o) => o.who === who && o.state === 'set') || (this.game.contacts?.().some((c) => c.who === who) ?? false);
   }
 
+  hired(who: number): boolean {
+    return this.game.trade.employee(who) !== undefined;
+  }
+
   update(dt: number, p: Presence): void {
     this.me = p;
     this.clock += dt;
@@ -298,13 +302,17 @@ export class Meetings implements Guests {
   private attend(post: Post, p: Presence): void {
     const { crowd, trade } = this.game;
     const m = crowd.guest(post.who);
+    const { employee } = post;
+    if (m && employee && m.self.job?.role !== employee.role) m.self.job = { who: post.who, role: employee.role };
     if (!m) {
       this.restart(post.who);
       const far = gap(post.at, p);
       if (far > SPAWN_M) return;
       // Dentro de un local cerrado no se ve aparecer a nadie; en la calle, sí.
       const hidden = post.hall ? !inHall(post.hall, p.x, p.z) && far > 9 : far > NEAR_M || !p.sees?.(post.at);
-      if (crowd.summon(post.who, post.at, p, !hidden) && hidden) this.settled.add(post.who);
+      const come = crowd.summon(post.who, post.at, p, !hidden);
+      if (come && hidden) this.settled.add(post.who);
+      if (come && employee) come.self.job = { who: post.who, role: employee.role };
       return;
     }
     if (m.wronged && !this.harmed.has(post.who)) {
