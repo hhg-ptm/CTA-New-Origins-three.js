@@ -191,6 +191,7 @@ import { inHall, toHall } from './world/halls';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
 import { goodPicture } from './ui/premisesScreen';
+import { Meetings } from './street/meetings';
 import { inMall } from './world/mall';
 import { mallBays, mallPoint } from './world/mallPlan';
 import { BAY_REACH } from './world/premises';
@@ -2422,7 +2423,7 @@ function updateCorners(dt: number): void {
   const { corners } = crowd;
   updateStory(dt);
   talkCard.update(story.card ?? corners.card);
-  const { speaker } = corners;
+  const speaker = corners.speaker ?? meetings.facing;
   player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
   const { goal, task } = corners;
   hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : story.label, goal && task ? goal.left / task.def.seconds : -1);
@@ -3669,7 +3670,7 @@ function updateHalls(dt: number): void {
   } else visit.still = 0;
   world.updateHalls(dt, { x: at.x, z: at.z, car: driving, leaving: visit.done || Math.abs(vehicle.speed) > 0.6 }, (o, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', o.def, { gain: o.def.kind === 'garage' ? 0.7 : 0.35, ...(open ? {} : { delay: o.def.kind === 'garage' ? 1.1 : 0.4 }) });
-  });
+  }, meetings.walkers);
 }
 
 /** Vehículos robados a los que ya se les han cambiado los papeles. */
@@ -4170,6 +4171,7 @@ function interact(): void {
     startSearch(stash);
     return;
   }
+  if (meetings.interact(presence)) return;
   if (premises.interact(px, pz)) return;
   const garage = garageAt(px, pz);
   if (garage) {
@@ -5588,6 +5590,23 @@ const premises = new PremisesDesk(SITES, {
   relit: () => shade.refresh(),
 });
 
+/** Clientes, mayorista y empleados: aquí solo se enchufan. */
+const meetings = new Meetings({
+  trade: premises.empire.trade, crowd, wallet, inventory, stops: world.zone.buses?.stops ?? [],
+  road: (at) => isRoad(world.surfaceAt(at.x, at.z)), hall: (site) => premises.hall(site), business: (site) => premises.empire.of(site),
+  tell: (from, text) => apps.receive(from, text),
+  note(text) {
+    notify(text, 3600);
+    refreshHudNow();
+  },
+  sound: (what) => sound.play(what === 'box' ? 'empty' : 'ping', null, { gain: 0.35 }),
+  hand: (seconds) => player.give(seconds),
+  dealt({ x, z }) {
+    // Los vecinos miran para otro lado; un agente, no.
+    if ([...npcs.agents, ...patrols.aboard].some((a) => a.active && a.alive && a.role === 'police' && Math.hypot(a.x - x, a.z - z) < 20 && clearView(a, x, z))) commit('dealing', x, z, 12);
+  },
+});
+
 const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
   const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar,
     left: (sale) => orders.left(sale), also: (sale) => (orders.of(sale) ? undefined : { verb: `Reservar para verlo · ${depositOf(sale.price).toLocaleString('es-ES')} €`, run: () => reserveCar(sale) }) }, sales, wallet);
@@ -5686,6 +5705,7 @@ const apps = new PhoneApps({
   licences: () => registry.list().map((r) => ({ name: WEAPON_CATALOG.find((w) => w.id === r.weaponId)?.name ?? r.weaponId, serial: r.serial })),
   posts: gossip,
   premises: { empire: premises.empire, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
+  deals: { empire: premises.empire, where: (order) => meetings.where(order), beat: (e) => meetings.beat(e), carried: (good) => inventory.count(good), me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name) },
   pose: (use) => { phonePose = use; },
   sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),
   after: (seconds, run) => errands.after(seconds, run),
@@ -6504,6 +6524,7 @@ function step(dt: number, now: number): void {
   }
   updateHalls(dt);
   premises.update(dt);
+  meetings.update(dt, presence);
   updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
@@ -6658,6 +6679,7 @@ function promptsAt(px: number, pz: number): Prompt[] {
     list.push(club ? key('use', `Cerrado hasta las ${clockText(club.hours[0])}`) : key('use', 'Forzar la cerradura', true));
   }
   else if (stashNear()) list.push(key('use', STASHES[stashNear()!.stash.kind].prompt, true));
+  else if (meetings.prompt(presence)) return [key('use', meetings.prompt(presence)!)];
   else if (premises.prompt(px, pz)) return [key('use', premises.prompt(px, pz)!)];
   else if (garage) list.push(key('use', garage.car ? `Arreglar o tunear ${garage.car.model.bike ? 'la moto' : 'el coche'}` : 'Hablar con el mecánico'));
   else if (bus) return [key('use', `Subir a la línea ${bus.line.ref} (${FARE} €)`), key('rob', 'Robar el autobús', true)];
@@ -6797,6 +6819,7 @@ interface CtaApi {
   readonly story: Story;
   /** Le quita salud al coche del jugador: con 999 empieza a arder. */
   premises: PremisesDesk;
+  meetings: Meetings;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
   sky(kind: Sky | null): void;
@@ -7006,6 +7029,7 @@ const api: CtaApi = {
   },
   story,
   premises,
+  meetings,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
   give(id, x, z, headingDeg) {

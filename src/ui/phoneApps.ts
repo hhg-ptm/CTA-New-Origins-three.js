@@ -9,6 +9,7 @@ import { adFor, SEARCHES } from '../game/covers';
 import { OWL } from './webArt';
 import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
+import { dealsPage, type DealsHost } from './apps/deals';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
@@ -80,6 +81,7 @@ export interface PhoneHost {
   /** Mensaje que llega con el móvil guardado. */
   peek(from: string, text: string): void;
   premises: PremisesHost;
+  deals: DealsHost;
   inbox: Inbox;
   ledger: Ledger;
 }
@@ -153,6 +155,7 @@ export class PhoneApps {
         app('map', 'Mapa', '#c78a2c', () => this.maps()),
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
         app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
+        app('deal', 'Tratos', '#3f6b4e', () => dealsPage(this.phone, host.deals), host.deals.empire.trade.orders.filter((o) => o.state === 'asked').length),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),

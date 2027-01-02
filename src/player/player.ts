@@ -422,6 +422,13 @@ export class Player {
   /** Lo que hace por su cuenta al rato de estar quieto, y lo que falta para que empiece o acabe. */
   private fidget: Gesture | null = null;
   private fidgetIn = FIRST_FIDGET_S;
+  /** Segundos que le quedan de alargar la mano. */
+  private handing = 0;
+
+  /** Da algo en mano a quien tiene delante. */
+  give(seconds: number): void {
+    this.handing = seconds;
+  }
 
   private load: Carried | null = null;
   private hauling = false;
@@ -1857,8 +1864,9 @@ export class Player {
     const free = !moving && !this.handling && this.duck === 0 && !this.dancing && !this.aloft && !this.hasWeapon && !this.aiming && !this.gadget && !this.hauling && !this.workAt && !this.heed && this.attackTime <= 0 && this.flinch < 0.1;
     this.fiddle(free, frameDt);
     // Un gesto acaba antes de que empiece otro distinto.
-    const wanted = this.dancing ?? this.fidget;
-    const ready = wanted !== null && (wanted === this.step || this.rhythm < 0.05 || this.dancing !== null);
+    this.handing = moving || this.hasWeapon ? 0 : Math.max(0, this.handing - frameDt);
+    const wanted = this.dancing ?? (this.handing > 0 ? 'give' : this.fidget);
+    const ready = wanted !== null && (wanted === this.step || this.rhythm < 0.05 || this.dancing !== null || this.handing > 0);
     if (wanted && ready) this.step = wanted;
     this.rhythm = approach(this.rhythm, ready ? 1 : 0, moving || this.hasWeapon ? 14 : this.dancing ? 6 : 4, frameDt);
     if (this.rhythm > 0.02) this.poseDance();

@@ -4,6 +4,7 @@ import { GOODS, goodById, placeName, priceOf, type Site } from '../empire/catalo
 import { Empire, type EmpireNews } from '../empire/empire';
 import type { Wallet } from '../game/economy';
 import type { Inventory } from '../game/inventory';
+import { staffTab } from '../ui/staffScreen';
 import { deskScreen, goodPicture, saleScreen, shelfScreen } from '../ui/premisesScreen';
 import type { ShopSpec } from '../ui/shop';
 import { inHall, toHall } from '../world/halls';
@@ -54,6 +55,10 @@ export class PremisesDesk {
     for (const hall of game.world.zone.halls ?? []) if (hall.site) this.halls.set(hall.site.id, hall);
     this.empire = new Empire(sites.filter((s) => this.halls.has(s.id)));
     this.empire.onNews = (news) => this.hear(news);
+  }
+
+  hall(site: string): HallDef | undefined {
+    return this.halls.get(site);
   }
 
   /** Punto de la acera ante la puerta. */
@@ -159,7 +164,10 @@ export class PremisesDesk {
         game.wallet.earn(b.withdraw());
         return 'Al bolsillo.';
       }),
-    }));
+    }, staffTab(empire, b, {
+      money: () => game.wallet.balance,
+      hire: (who, role, to) => pay('Adelanto', () => (empire.trade.hire(who, role, b.site.id, game.wallet, to) ? 'sí' : '')) !== '',
+    })));
   }
 
   private shelf(b: Business): void {

@@ -131,6 +131,7 @@ export const dial = (number: string): Contact | null => CONTACTS.find((c) => c.n
 // ------------------------------------------------------------- noticias
 
 const HEADLINES: Record<CrimeKind, readonly [string, string]> = {
+  dealing: ['Sorprendido vendiendo en plena calle', 'Un agente presenció la entrega. La mercancía, si aparece, irá al depósito.'],
   trespass: ['Un extraño se cuela en una propiedad privada', 'Los dueños avisaron al verlo dentro. No falta nada, que se sepa.'],
   theft: ['Roban a plena vista', 'El autor se marchó antes de que nadie reaccionara. Se busca a quien lo viera.'],
   vandalism: ['Destrozos en la vía pública', 'El seguro ya ha dicho que eso no entra en la póliza.'],

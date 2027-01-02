@@ -53,8 +53,8 @@ export interface DeskHooks {
 
 const SCREEN: ShopSign = { board: 0x16262e, trim: 0x8fe0c0, ink: '#d8f4ea', font: 'narrow' };
 
-/** El ordenador del local: trabajo, material y caja. */
-export function deskScreen(b: Business, hooks: DeskHooks): ShopSpec {
+/** El ordenador del local: trabajo, material, caja y gente. */
+export function deskScreen(b: Business, hooks: DeskHooks, people?: ShopTab): ShopSpec {
   const { recipe, feed } = b.type;
   const lot = (qty: number): Offer => {
     const price = qty * (feed?.price ?? 0);
@@ -85,7 +85,7 @@ export function deskScreen(b: Business, hooks: DeskHooks): ShopSpec {
   };
   return {
     name: placeName(b.site), line: b.type.name, sign: SCREEN, money: hooks.money, onClose: hooks.close,
-    tabs: [...(recipe ? [work] : []), ...(lots.length > 0 ? [{ title: 'Material', empty: '', brief: () => `${b.feed} / ${b.type.feedRoom}`, offers: () => lots.map(lot) }] : []), till],
+    tabs: [...(recipe ? [work] : []), ...(lots.length > 0 ? [{ title: 'Material', empty: '', brief: () => `${b.feed} / ${b.type.feedRoom}`, offers: () => lots.map(lot) }] : []), till, ...(people ? [people] : [])],
   };
 }
 

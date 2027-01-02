@@ -661,9 +661,10 @@ export class World implements CollisionWorld {
   }
 
   /** Abre los portones y las puertas de cristal a quien llega, y los cierra detrás. `moved` avisa al empezar. */
-  updateHalls(dt: number, who: Vec2 & { car: boolean; leaving: boolean }, moved: (hall: Hall, open: boolean) => void): void {
+  updateHalls(dt: number, who: Vec2 & { car: boolean; leaving: boolean }, moved: (hall: Hall, open: boolean) => void, guests: readonly (Vec2 & { car: boolean; leaving: boolean })[] = []): void {
     for (const hall of this.halls()) {
-      if (hall.swing(hall.wants(who), dt)) moved(hall, hall.open > 0 && hall.open < 0.5);
+      const open = hall.wants(who) || (hall.def.kind === 'premises' && guests.length > 0 && guests.some((g) => hall.wants(g)));
+      if (hall.swing(open, dt)) moved(hall, hall.open > 0 && hall.open < 0.5);
       // A medio abrir ya se cabe; el paso solo se corta cuando casi toca el suelo.
       const [id, free] = [doorId(hall.def), hall.open > 0.6];
       if (this.struck.has(id) === free) continue;

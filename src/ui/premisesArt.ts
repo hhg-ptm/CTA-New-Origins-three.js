@@ -14,6 +14,12 @@ const DRAWN: Readonly<Record<'feed' | 'cash' | 'work', string>> = {
   cash: svg('<ellipse cx="80" cy="104" rx="56" ry="8" fill="#000" opacity=".25"/><path d="M30 34h100v66H30z" fill="#3d4a52"/><path d="M36 40h88v54H36z" fill="#52626c"/><circle cx="96" cy="67" r="15" fill="#2c363c"/><circle cx="96" cy="67" r="10" fill="#aab6bc"/><path d="M96 58v18M87 67h18" stroke="#2c363c" stroke-width="3"/><path d="M48 54h20v4H48zM48 64h20v4H48zM48 74h20v4H48z" fill="#2c363c"/>'),
   work: svg('<path d="M28 20h104v68H28z" fill="#22282c"/><path d="M34 26h92v56H34z" fill="#1f3d4a"/><path d="M44 70l16-18 14 10 18-24 22 14" fill="none" stroke="#8fe0c0" stroke-width="4"/><path d="M68 88h24v10H68z" fill="#22282c"/><path d="M54 98h52v6H54z" fill="#30383c"/>'),
 };
+/** Retrato de alguien por sus iniciales, cada uno de su color. */
+export function personImage(who: number, name: string): string {
+  const hue = (who * 47) % 360;
+  const letters = name.split(' ').map((w) => w[0]).join('').slice(0, 2);
+  return svg(`<circle cx="80" cy="60" r="46" fill="hsl(${hue} 32% 42%)"/><text x="80" y="76" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="44" fill="#fff">${letters}</text>`);
+}
 export const deskImage = (what: keyof typeof DRAWN): string => DRAWN[what];
 
 const TONES: Readonly<Record<PremisesKind, readonly [wall: string, gate: string]>> = { trastero: ['#d9d0bd', '#7a8a90'], cultivo: ['#cfd3c8', '#3f6b4e'], procesado: ['#d6d2c4', '#8a5a2a'], laboratorio: ['#e6e8e6', '#c8741e'], centro: ['#c4cac8', '#3a5a74'] };
