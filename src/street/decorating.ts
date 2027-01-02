@@ -232,6 +232,7 @@ export class Decorating implements Pick<DecorateHooks, 'pick'> {
     if (this.tell(why)) return;
     const at = from ? draft.items.findIndex((o) => o.piece === item.piece && o.x === item.x && o.z === item.z && o.turn === item.turn) : draft.items.length - 1;
     this.discard();
+    this.ui.hush();
     this.game.sound('drop');
     this.redraw();
     this.choose(draft.items[at] ?? null);

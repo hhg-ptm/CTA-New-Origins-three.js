@@ -101,6 +101,12 @@ export class DecorateUi {
     this.noteLeft = 3.2;
   }
 
+  /** Lo que se avisó ya no viene al caso. */
+  hush(): void {
+    this.noteLeft = 0;
+    this.note.classList.remove('in');
+  }
+
   /** Pone al día la cuenta y lo que depende de ella. */
   sync(): void {
     const { draft, hooks } = this;
