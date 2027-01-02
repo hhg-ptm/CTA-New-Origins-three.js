@@ -1,8 +1,10 @@
 import type { Inventory } from '../../game/inventory';
 import type { Wallet } from '../../game/economy';
 import type { Business } from '../business';
+import type { GangId } from '../gangs';
 import type { Law } from '../law';
 import type { Trade } from '../trade';
+import type { War } from '../war';
 
 export type Data = Record<string, string | number>;
 /** Lo que un encargo puede ver y tocar. */
@@ -10,6 +12,7 @@ export interface Field {
   businesses: readonly Business[];
   trade: Trade;
   law: Law;
+  war: War;
   wallet: Wallet;
   inventory: Inventory;
   rnd(): number;
@@ -48,7 +51,18 @@ export interface Thing {
   verb: string;
   run(): Turn;
 }
-export type Scene = Talk | Thing;
+/** Gente de una banda a la que hay que echar de un sitio. */
+export interface Foes {
+  kind: 'foes';
+  id: string;
+  place: string;
+  gang: GangId;
+  count: number;
+  /** Llegan de fuera en vez de estar ya allí. */
+  comes?: boolean;
+  won(): Turn;
+}
+export type Scene = Talk | Thing | Foes;
 
 export interface Step {
   /** Lo que se lee en pantalla mientras dura. */
@@ -73,6 +87,8 @@ export interface Mission {
   /** Reparte papeles y sitios; `null`, si ahora no puede ser. */
   begin(f: Field): Data | null;
   steps: readonly Step[];
+  /** Ha dejado de tener sentido: se cierra sin consecuencias. */
+  stale?(d: Data, f: Field): boolean;
   /** Lo que pasa si se acaba el tiempo o sale mal. Devuelve el mensaje. */
   lost(d: Data, f: Field): string;
 }

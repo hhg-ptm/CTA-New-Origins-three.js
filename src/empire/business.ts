@@ -3,7 +3,7 @@ import { SHIFT_S } from './clock';
 import { feedRate, paceRate, roomRate, soundLevels, upkeepRate, type Levels } from './upgrades';
 
 /** Por qué no avanza el lote; `working`, avanza; `idle`, este local no produce. */
-export type Work = 'working' | 'paused' | 'full' | 'feed' | 'input' | 'debt' | 'sealed' | 'idle';
+export type Work = 'working' | 'paused' | 'full' | 'feed' | 'input' | 'debt' | 'sealed' | 'broken' | 'idle';
 
 /** Segundos que tarda en llegar un pedido de material. */
 export const DELIVERY_S = 60;
@@ -31,6 +31,8 @@ export interface SavedBusiness {
   suspicion?: number | undefined;
   watched?: boolean | undefined;
   sealed?: number | undefined;
+  /** Segundos que tarda en arreglarse la puerta rota. Falta en las partidas de antes de las bandas. */
+  broken?: number | undefined;
 }
 
 /** Un local en marcha: lo que guarda, lo que fabrica, su caja y lo que debe. */
@@ -55,6 +57,8 @@ export class Business {
   suspicion = 0;
   watched = false;
   sealed = 0;
+  /** Segundos hasta que se arregle sola la puerta que rompieron. */
+  broken = 0;
 
   constructor(readonly site: Site) {
     this.kind = site.kind;
@@ -101,6 +105,7 @@ export class Business {
     const { recipe } = this.type;
     if (!recipe) return this.sealed > 0 ? 'sealed' : 'idle';
     if (this.sealed > 0) return 'sealed';
+    if (this.broken > 0) return 'broken';
     if (this.debt > 0) return 'debt';
     if (this.paused) return 'paused';
     // Lo que se transforma deja el mismo hueco que ocupaba.
@@ -214,9 +219,9 @@ export class Business {
     return recipe.batch;
   }
 
-  save(): SavedBusiness & Required<Pick<SavedBusiness, 'levels' | 'suspicion' | 'watched' | 'sealed'>> {
-    const { site, feed, ordered, due, batch, cash, debt, shift, paused, made, spent, levels, suspicion, watched, sealed } = this;
-    return { site: site.id, stock: { ...this.stock }, feed, ordered, due: Math.round(due), batch: Math.round(batch), cash, debt, shift: Math.round(shift), paused, made, spent, levels: { ...levels }, suspicion: Math.round(suspicion * 10) / 10, watched, sealed };
+  save(): SavedBusiness & Required<Pick<SavedBusiness, 'levels' | 'suspicion' | 'watched' | 'sealed' | 'broken'>> {
+    const { site, feed, ordered, due, batch, cash, debt, shift, paused, made, spent, levels, suspicion, watched, sealed, broken } = this;
+    return { site: site.id, stock: { ...this.stock }, feed, ordered, due: Math.round(due), batch: Math.round(batch), cash, debt, shift: Math.round(shift), paused, made, spent, levels: { ...levels }, suspicion: Math.round(suspicion * 10) / 10, watched, sealed, broken };
   }
 
   /** Lo que no cuadre con el local se recorta a lo que cabe. */
@@ -240,5 +245,6 @@ export class Business {
     this.suspicion = Math.max(0, Math.min(100, saved.suspicion ?? 0));
     this.watched = saved.watched ?? false;
     this.sealed = Math.max(0, saved.sealed ?? 0);
+    this.broken = Math.max(0, saved.broken ?? 0);
   }
 }

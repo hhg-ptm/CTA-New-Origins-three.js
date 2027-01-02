@@ -309,6 +309,10 @@ kbd {
 .map-close { display: flex; align-items: center; gap: 8px; padding: 6px 0; background: none; border: 0; color: var(--dim); }
 .map-close:hover { color: var(--lime); }
 .map-lead { margin: 0; color: var(--dim); }
+.map-zones { display: grid; gap: 8px; justify-items: start; }
+.map-sides { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--dim); }
+.map-sides span { display: flex; align-items: center; gap: 6px; }
+.map-sides i { width: 11px; height: 11px; border-radius: 3px; }
 .map-goal { display: grid; gap: 4px; }
 .map-goal p { margin: 0; color: var(--dim); }
 .map-goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }

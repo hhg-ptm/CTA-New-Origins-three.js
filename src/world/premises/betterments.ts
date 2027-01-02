@@ -178,6 +178,17 @@ export function betterments(put: Put, tube: Tube, mats: Materials, kind: Premise
 }
 
 /** Cinta cruzada y aviso, por fuera del portón. */
+/** Puerta reventada: una hoja caída a un lado, tablas sueltas y cristales. Se puede pasar por encima. */
+export function wreckage(put: Put, mats: Materials, { door = 0, gate = 3 }: Shell): void {
+  const [steel, dark, wood, glass] = [mats.solid(0x8b9296, 0.55), mats.solid(0x2a2c2f, 0.8), mats.solid(0xa07a4a, 0.9), mats.solid(0xb8ccd0, 0.25)];
+  const leaf = put(steel, 1.3, 1.9, 0.05, door - gate / 2 + 0.25, 0.9, 0.3);
+  leaf.rotation.set(-0.24, 0.5, 0.16);
+  const dent = put(dark, 0.5, 0.34, 0.02, door - gate / 2 + 0.27, 1, 0.36);
+  dent.rotation.set(-0.24, 0.5, 0.5);
+  for (const [x, z, turn, long] of [[0.3, 0.7, 0.5, 1.1], [0.75, 0.45, -0.9, 0.8], [-0.1, 0.35, 1.3, 0.7]] as const) put(wood, long, 0.03, 0.12, door + x, 0.03, z).rotation.y = turn;
+  for (let i = 0; i < 16; i += 1) put(glass, 0.05 + (i % 3) * 0.03, 0.012, 0.05, door + Math.sin(i * 2.4) * gate * 0.4, 0.015, 0.5 + Math.cos(i * 1.7) * 0.4).rotation.y = i;
+}
+
 export function tape(put: Put, mats: Materials, { door = 0, gate = 3 }: Shell): void {
   const [yellow, black, paper, blue] = [mats.solid(0xf0c020, 0.6), mats.solid(0x1b1c1e, 0.7), mats.solid(0xf0ead8, 0.85), mats.solid(0x24508a, 0.6)];
   for (const s of [-1, 1]) {

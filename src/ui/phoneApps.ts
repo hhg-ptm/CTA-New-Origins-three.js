@@ -10,6 +10,7 @@ import { OWL } from './webArt';
 import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 import { dealsPage, type DealsHost } from './apps/deals';
+import { zonesPage, type ZonesHost } from './apps/zones';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
@@ -82,6 +83,7 @@ export interface PhoneHost {
   peek(from: string, text: string): void;
   premises: PremisesHost;
   deals: DealsHost;
+  zones: ZonesHost;
   inbox: Inbox;
   ledger: Ledger;
 }
@@ -156,6 +158,7 @@ export class PhoneApps {
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
         app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
         app('deal', 'Tratos', '#3f6b4e', () => dealsPage(this.phone, host.deals), host.deals.empire.trade.orders.filter((o) => o.state === 'asked').length),
+        app('zones', 'Zonas', '#8a4a3c', () => zonesPage(this.phone, host.zones), Number(host.zones.empire.war.threat !== null) + Number(host.zones.empire.war.attack !== null)),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),

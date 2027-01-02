@@ -3,6 +3,7 @@ import { BARRIOS } from '../../empire/barrios';
 import { goodById, placeName, type GoodId } from '../../empire/catalog';
 import { clientsMost, trustText, type Client } from '../../empire/clients';
 import type { Empire } from '../../empire/empire';
+import { GANGS } from '../../empire/gangs';
 import { LATER_S, waiting, type Order } from '../../empire/orders';
 import { fullName } from '../../empire/people';
 import { CARRY, COMMISSION, DEALER_CLIENTS, moraleText, ROLES, skillText, type Employee } from '../../empire/staff';
@@ -163,9 +164,10 @@ export function dealsPage(phone: Phone, host: DealsHost): Page {
   });
   const move = (e: Employee): Page => ({
     title: 'Barrio', tone: TONE,
-    body: () => [para('Dos en el mismo barrio se reparten la gente.'), ...BARRIOS.map((b) => {
+    body: () => [para('Dos en el mismo barrio se reparten la gente. Vender donde manda una banda la enfada.'), ...BARRIOS.map((b) => {
       const there = trade.staff.filter((o) => o.role === 'distribuidor' && o.to === b.name && o !== e).length;
-      return row({ title: b.name, sub: there > 0 ? `Ya tienes ${there} ahí` : metres(far(b, host.me())), end: e.to === b.name ? 'Ahora' : '' }, () => { e.to = b.name; phone.back(); });
+      const ruler = empire.war.turf.ruler(b.name);
+      return row({ title: b.name, sub: `${ruler ? (ruler === 'you' ? 'Mandas tú' : `Mandan ${GANGS[ruler].name}`) : 'Sin dueño'} · ${there > 0 ? `ya tienes ${there} ahí` : metres(far(b, host.me()))}`, end: e.to === b.name ? 'Ahora' : '' }, () => { e.to = b.name; phone.back(); });
     })],
   });
 

@@ -48,6 +48,17 @@ export function upgradesTab(empire: Empire, b: Business, hooks: UpgradeHooks): S
   };
 }
 
+/** Pestaña de la puerta: solo sale cuando la han reventado. */
+export function doorTab(empire: Empire, b: Business, hooks: Pick<UpgradeHooks, 'wallet'> & { repair(): string }): ShopTab {
+  return {
+    title: 'Puerta', empty: 'La puerta está como debe.', brief: () => (b.broken > 0 ? 'Rota' : 'Arreglada'),
+    offers: () => (b.broken <= 0 ? [] : [{
+      id: 'puerta', name: 'Llamar al cerrajero', image: deskImage('work'), price: empire.repairCost(b), verb: 'Que la arregle ya',
+      text: 'Sin puerta aquí no entra nadie a trabajar. Si no lo llamas, la dejan arreglada en la próxima jornada.', ...(hooks.wallet.balance < empire.repairCost(b) ? { blocked: 'No te llega' } : {}), run: hooks.repair,
+    }]),
+  };
+}
+
 /** Pestaña de la policía: cuánto se sabe del local y la abogada. */
 export function lawTab(empire: Empire, b: Business, hooks: UpgradeHooks): ShopTab {
   return {

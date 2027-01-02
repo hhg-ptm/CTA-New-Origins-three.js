@@ -3,7 +3,7 @@ import type { PremisesKind } from '../../empire/catalog';
 import type { Levels } from '../../empire/upgrades';
 import { bakeMetricUv, type Materials } from '../../render/materials';
 import { mergeStatic } from '../../render/merge';
-import { betterments, tape } from './betterments';
+import { betterments, tape, wreckage } from './betterments';
 import { gearOf, GLOW, labWork, workshopWork, type Put, type Tube } from './gear';
 import { deskAt, feedAt, loftAt, racksOf, traysOf, TRAY, type Rack } from './layout';
 
@@ -23,13 +23,15 @@ export interface PremisesLook {
   /** Mejoras puestas, y si la policía lo ha cerrado. */
   levels?: Levels;
   sealed?: boolean;
+  /** Le han reventado la puerta. */
+  broken?: boolean;
 }
 export const STOCK_STEPS = 12;
 export const FEED_STEPS = 6;
 export const STAGES = 4;
 export const BARE: PremisesLook = { owned: false, stock: 0, tint: 0, feed: 0, stage: 0, busy: false };
 
-type Layer = 'gear' | 'stock' | 'feed' | 'work' | 'extras' | 'tape';
+type Layer = 'gear' | 'stock' | 'feed' | 'work' | 'extras' | 'tape' | 'wreck';
 /** Lo que se quita de la vista junto con un muro o con la cubierta. */
 export type Side = 'left' | 'right' | 'back' | 'front' | 'roof';
 interface Size { w: number; d: number; h: number; door?: number | undefined; gate?: number | undefined }
@@ -46,7 +48,7 @@ export class Fittings {
   }
 
   show(look: PremisesLook): boolean {
-    const { owned, stock, tint, feed, stage, busy, levels = {}, sealed = false } = look;
+    const { owned, stock, tint, feed, stage, busy, levels = {}, sealed = false, broken = false } = look;
     const [more, loft] = [levels.almacen ?? 0, (levels.ampliacion ?? 0) > 0];
     return [
       this.layer('gear', `${owned} ${more}`, (put, tube) => { if (owned) this.gear(put, tube, more); else this.derelict(put); }),
@@ -55,6 +57,7 @@ export class Fittings {
       this.layer('work', owned ? `${stage} ${busy}` : '', (put, tube, group) => this.work(put, tube, group, stage, busy)),
       this.layer('extras', owned ? JSON.stringify(levels) : '', (put, tube) => betterments(put, tube, this.mats, this.kind, this.size, levels), true),
       this.layer('tape', sealed ? 'sí' : '', (put) => tape(put, this.mats, this.size)),
+      this.layer('wreck', broken ? 'sí' : '', (put) => wreckage(put, this.mats, this.size)),
     ].some(Boolean);
   }
 

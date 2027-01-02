@@ -1,7 +1,7 @@
 import type { PremisesKind } from './catalog';
 import { quirk } from './people';
 
-export type Role = 'trabajador' | 'encargado' | 'conductor' | 'distribuidor';
+export type Role = 'trabajador' | 'encargado' | 'conductor' | 'distribuidor' | 'seguridad';
 
 interface RoleDef {
   name: readonly [string, string];
@@ -14,11 +14,12 @@ export const ROLES: Readonly<Record<Role, RoleDef>> = {
   encargado: { name: ['Encargado', 'Encargada'], wage: 40, text: 'Con lo que haya en la caja pide el material y llama a la abogada si se habla demasiado. Atiende a quien viene a recoger.' },
   conductor: { name: ['Conductor', 'Conductora'], wage: 30, text: 'Lleva la mercancía de este local a otro cada jornada.' },
   distribuidor: { name: ['Distribuidor', 'Distribuidora'], wage: 0, text: 'Vende en un barrio y atiende a los clientes que le pases, a comisión.' },
+  seguridad: { name: ['Vigilante', 'Vigilante'], wage: 45, text: 'Guarda la puerta. Si atacan el local, se enfrenta a ellos, también cuando no estás.' },
 };
 
-/** Gente que cabe en cada local, y de ellos, cuántos distribuidores. */
-export const POSTS: Readonly<Record<PremisesKind, { staff: number; dealers: number }>> = {
-  trastero: { staff: 1, dealers: 1 }, cultivo: { staff: 3, dealers: 1 }, procesado: { staff: 4, dealers: 1 }, laboratorio: { staff: 4, dealers: 1 }, centro: { staff: 3, dealers: 4 },
+/** Gente que cabe en cada local; los distribuidores y los vigilantes van aparte. */
+export const POSTS: Readonly<Record<PremisesKind, { staff: number; dealers: number; guards: number }>> = {
+  trastero: { staff: 1, dealers: 1, guards: 1 }, cultivo: { staff: 3, dealers: 1, guards: 2 }, procesado: { staff: 4, dealers: 1, guards: 2 }, laboratorio: { staff: 4, dealers: 1, guards: 3 }, centro: { staff: 3, dealers: 4, guards: 4 },
 };
 
 /** Trabajadores que caben entre las máquinas. */

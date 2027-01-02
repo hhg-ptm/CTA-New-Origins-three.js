@@ -12,6 +12,7 @@ const DRAW = {
   gallery: '<rect x="3" y="4.5" width="18" height="15" rx="2" fill="#fff"/><path d="m5 17 4.5-6 3.5 4 2.5-2.5L19 17z" fill="var(--c)"/><circle cx="15.5" cy="8.8" r="1.6" fill="var(--c)"/>',
   deal: '<path d="M4 9h11l-3.2-3.2 1.7-1.7L19.4 10 18 11.4H4zM20 15H9l3.2 3.2-1.7 1.7L4.6 14 6 12.6h14z" fill="#fff"/>',
   shed: '<path d="M12 3 2.5 8.5V21h19V8.5z" fill="#fff"/><path d="M6.5 11.5h11V21h-11z" fill="var(--c)"/><path d="M6.5 14h11M6.5 17h11" stroke="#fff" stroke-width="1.3"/>',
+  zones: '<path d="M3 5.5 9 3l6 2.5L21 3v15.5L15 21l-6-2.5L3 21z" fill="#fff"/><path d="M9 3v15.5M15 5.5V21" stroke="var(--c)" stroke-width="1.5"/><path d="m10.5 9 3 1.200v4l-3-1.200z" fill="var(--c)"/>',
   settings: '<path d="M4 7h16M4 12h16M4 17h16" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/><circle cx="9" cy="7" r="2.6" fill="#fff"/><circle cx="15.5" cy="12" r="2.6" fill="#fff"/><circle cx="7.5" cy="17" r="2.6" fill="#fff"/>',
 } as const;
 

@@ -6,11 +6,13 @@ import type { Law } from './law';
 import { contactos, prestamo } from './missions/start';
 import { perdida, proveedor, REBATE } from './missions/supplies';
 import { precinto, rescate } from './missions/trouble';
+import { alianza, escolta, expansion, parlamento, reconquista, secuestro } from './missions/turf';
 import type { Data, Field, Mission, Scene, Turn } from './missions/types';
 import { findPerson } from './people';
 import type { Trade } from './trade';
+import type { War } from './war';
 
-export const MISSIONS: readonly Mission[] = [prestamo, contactos, perdida, proveedor, rescate, precinto];
+export const MISSIONS: readonly Mission[] = [prestamo, contactos, perdida, proveedor, rescate, precinto, parlamento, secuestro, expansion, reconquista, escolta, alianza];
 /** Encargos a medias a la vez. */
 export const ACTIVE_MOST = 3;
 
@@ -43,15 +45,15 @@ export class Missions {
   private told = new Set<string>();
   private field: Field | null = null;
 
-  constructor(private readonly businesses: readonly Business[], private readonly trade: Trade, private readonly law: Law, private readonly rnd: () => number = Math.random) {
+  constructor(private readonly businesses: readonly Business[], private readonly trade: Trade, private readonly law: Law, private readonly war: War, private readonly rnd: () => number = Math.random) {
     trade.borrowed = () => this.active.flatMap((a) => Object.entries(a.data).filter(([k, v]) => typeof v === 'number' && ['who', 'other', 'a', 'b'].includes(k)).map(([, v]) => v as number));
   }
 
   /** La cartera y la mochila son del juego: se enchufan al empezar. */
   equip(wallet: Wallet, inventory: Inventory): void {
-    const { businesses, trade, law, rnd } = this;
+    const { businesses, trade, law, war, rnd } = this;
     this.field = {
-      businesses, trade, law, wallet, inventory, rnd,
+      businesses, trade, law, war, wallet, inventory, rnd,
       place(not = []) {
         for (let i = 0; i < 12; i += 1) { const at = trade.market.places(rnd, not); if (at === null || !not.includes(at)) return at; }
         return null;
@@ -137,6 +139,11 @@ export class Missions {
     if (!this.field) return;
     for (const id of Object.keys(this.rest)) if ((this.rest[id] = this.rest[id]! - TICK_S) <= 0) delete this.rest[id];
     for (const a of [...this.active]) {
+      const m = Missions.of(a.id);
+      if (m?.stale?.(a.data, this.field)) {
+        this.close(a, m);
+        continue;
+      }
       a.left -= TICK_S;
       // Si ya no tiene sentido (el precinto se levantó solo, el detenido se fue), se cierra sin más.
       if (a.left <= 0 || Object.entries(a.data).some(([k, v]) => ['who', 'other'].includes(k) && this.trade.market.lost(Number(v)))) this.abandon(a);

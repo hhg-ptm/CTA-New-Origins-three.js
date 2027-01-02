@@ -13,6 +13,8 @@ import { CARRY, COMMISSION, DEALER_CLIENTS, Employee, HAUL, HANDS_MOST, POSTS, R
 /** Lo que vende el mayorista: hierba, más cara que cultivarla. */
 export const WHOLESALE = { good: 'hierba', price: 10, packs: [5, 10, 20] } as const satisfies { good: GoodId; price: number; packs: readonly number[] };
 
+/** Jornadas que una banda retiene a alguien por quien nadie paga. */
+const HOSTAGE_SHIFTS = 2;
 /** La confianza no baja de aquí por no contestar. */
 const UNANSWERED_LEAST = 5;
 
@@ -24,6 +26,7 @@ export type TradeNews =
   | { what: 'recommended'; client: Client; by: number }
   | { what: 'left'; client: Client }
   | { what: 'quit'; employee: Employee }
+  | { what: 'freed'; employee: Employee }
   | { what: 'empty'; employee: Employee };
 
 export interface SavedTrade {
@@ -32,8 +35,8 @@ export interface SavedTrade {
   clients: SavedClient[];
   orders: Order[];
   staff: SavedEmployee[];
-  /** Detenidos en un registro, y las jornadas que aún esperan. */
-  held?: { employee: SavedEmployee; left: number }[] | undefined;
+  /** Detenidos en un registro o, con `by`, en manos de una banda, y las jornadas que aún esperan. */
+  held?: { employee: SavedEmployee; left: number; by?: string | undefined }[] | undefined;
   next: number;
   sales: number;
   income: number;
@@ -60,7 +63,7 @@ export class Trade {
   orders: Order[] = [];
   staff: Employee[] = [];
   /** Detenidos en un registro, y las jornadas que aún esperan a que los saquen. */
-  held: { employee: Employee; left: number }[] = [];
+  held: { employee: Employee; left: number; by?: string | undefined }[] = [];
   /** Parte que se ahorra en el material quien se lleva bien con el proveedor. */
   rebate = 0;
   supplier: number | null = null;
@@ -82,6 +85,10 @@ export class Trade {
 
   /** Alguien ha salido cargado de un local. */
   onVisit: ((business: Business) => void) | null = null;
+  /** Se ha vendido: dónde (un sitio, un local o un barrio), cuánto y si ha sido el jugador. */
+  onSold: ((where: string, qty: number, by: 'you' | 'crew') => void) | null = null;
+  /** Lo que se vende en un barrio según quién mande en él. */
+  draw: (barrio: string | null) => number = () => 1;
   /** Gente ocupada en otra cosa del jugador. */
   borrowed: () => readonly number[] = () => [];
 
@@ -205,6 +212,7 @@ export class Trade {
     order.held = 0;
     const euros = qty * order.price;
     wallet.earn(euros);
+    this.onSold?.(order.place, qty, 'you');
     this.close(order);
     this.settle(client, qty, euros, true, qty / order.qty);
     return { qty, euros };
@@ -250,11 +258,11 @@ export class Trade {
     if (!business) return 0;
     const posts = POSTS[business.kind];
     const here = this.at(site);
-    if (role === 'distribuidor') return posts.dealers - here.filter((e) => e.role === role).length;
+    if (role === 'distribuidor' || role === 'seguridad') return (role === 'seguridad' ? posts.guards : posts.dealers) - here.filter((e) => e.role === role).length;
     // Uno que mande y uno que conduzca bastan; sin máquinas no hacen falta manos.
     if (role !== 'trabajador' ? here.some((e) => e.role === role) : !business.type.recipe) return 0;
     if (role === 'trabajador' && here.filter((e) => e.role === role).length >= HANDS_MOST) return 0;
-    return posts.staff + (business.levels.ampliacion ?? 0) - here.filter((e) => e.role !== 'distribuidor').length;
+    return posts.staff + (business.levels.ampliacion ?? 0) - here.filter((e) => e.role !== 'distribuidor' && e.role !== 'seguridad').length;
   }
 
   /** Quién se ofrece esta jornada para un puesto: los mismos mientras dure. */
@@ -299,10 +307,10 @@ export class Trade {
     }
   }
 
-  /** Se lo llevan detenido: no trabaja ni cobra hasta que alguien lo saque. */
-  detain(employee: Employee): void {
+  /** Se lo llevan la policía o, con `by`, una banda: no trabaja ni cobra hasta que alguien lo saque. */
+  detain(employee: Employee, by?: string): void {
     this.staff = this.staff.filter((e) => e !== employee);
-    this.held.push({ employee, left: HELD_SHIFTS });
+    this.held.push({ employee, left: by === undefined ? HELD_SHIFTS : HOSTAGE_SHIFTS, by });
   }
 
   /** Sale y vuelve a su puesto, agradecido; si el puesto está cogido, se queda sin él. */
@@ -416,6 +424,7 @@ export class Trade {
     business.deposit(held * order.price);
     boss.sold += held;
     boss.earned += held * order.price;
+    this.onSold?.(order.place, held, 'crew');
     this.settle(client, held, held * order.price, false);
     this.onNews?.({ what: 'served', order, by: boss.who });
     return true;
@@ -445,8 +454,11 @@ export class Trade {
 
   private payday(): void {
     for (const h of [...this.held]) if ((h.left -= 1) <= 0) {
+      // Una banda acaba soltando a quien nadie reclama: vuelve, pero no lo olvida.
+      const back = h.by === undefined ? null : this.free(h.employee.who);
+      if (back) back.morale = 45;
       this.held = this.held.filter((o) => o !== h);
-      this.onNews?.({ what: 'quit', employee: h.employee });
+      this.onNews?.(back ? { what: 'freed', employee: back } : { what: 'quit', employee: h.employee });
     }
     for (const e of [...this.staff]) {
       const business = this.business(e.site);
@@ -507,6 +519,7 @@ export class Trade {
       const euros = Math.round(moved * price * (1 - COMMISSION));
       e.bag[good] = (e.bag[good] ?? 0) - moved;
       e.sold += moved;
+      if (e.to !== null && moved > 0) this.onSold?.(e.to, moved, 'crew');
       e.earned += euros;
       business.deposit(euros);
       return euros;
@@ -520,7 +533,7 @@ export class Trade {
     }
     // Dos en el mismo barrio se reparten la gente.
     const rivals = this.staff.filter((o) => o.role === 'distribuidor' && o.to === e.to).length;
-    e.spare += (STREET_SALES * e.effort * TICK_S) / 720 / rivals;
+    e.spare += (STREET_SALES * e.effort * this.draw(e.to) * TICK_S) / 720 / rivals;
     if (e.spare < 1) return;
     e.spare -= 1;
     const [good] = [...has()];
@@ -529,9 +542,9 @@ export class Trade {
 
   // ----------------------------------------------------------------- partida
 
-  save(): Omit<SavedTrade, 'held'> & { held: { employee: SavedEmployee; left: number }[] } {
+  save(): Omit<SavedTrade, 'held'> & { held: { employee: SavedEmployee; left: number; by: string | undefined }[] } {
     const { supplier, clients, orders, staff, nextId, sales, income } = this;
-    return { supplier, clients: clients.map((c) => c.save()), orders: orders.map((o) => ({ ...o })), staff: staff.map((e) => e.save()), held: this.held.map(({ employee, left }) => ({ employee: employee.save(), left })), next: nextId, sales, income };
+    return { supplier, clients: clients.map((c) => c.save()), orders: orders.map((o) => ({ ...o })), staff: staff.map((e) => e.save()), held: this.held.map(({ employee, left, by }) => ({ employee: employee.save(), left, by })), next: nextId, sales, income };
   }
 
   /** Quien no cuadre con los locales que hay, o salga dos veces, se descarta. */
@@ -541,7 +554,7 @@ export class Trade {
     const seen = new Set<number>(saved.supplier === null ? [] : [saved.supplier]);
     const fresh = (who: number): boolean => !seen.has(who) && (seen.add(who), true);
     for (const s of saved.staff) if (this.business(s.site) && (s.to === null || s.role !== 'conductor' || this.business(s.to)) && fresh(s.who)) this.staff.push(Employee.load(s));
-    this.held = (saved.held ?? []).filter(({ employee: e }) => this.business(e.site) && fresh(e.who)).map(({ employee, left }) => ({ employee: Employee.load(employee), left }));
+    this.held = (saved.held ?? []).filter(({ employee: e }) => this.business(e.site) && fresh(e.who)).map(({ employee, left, by }) => ({ employee: Employee.load(employee), left, by }));
     this.clients = saved.clients.filter((c) => fresh(c.who)).map((c) => Client.load(c));
     for (const c of this.clients) if (c.dealer !== null && this.employee(c.dealer)?.role !== 'distribuidor') c.dealer = null;
     for (const b of this.businesses) b.reserved = 0;

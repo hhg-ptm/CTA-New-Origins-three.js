@@ -238,8 +238,9 @@ export class Meetings implements Guests {
         continue;
       }
       const hall = this.game.hall(e.site);
-      // Con el precinto puesto no hay nadie dentro.
-      if (!hall?.site || (this.game.business(e.site)?.sealed ?? 0) > 0) continue;
+      // Con el precinto puesto, o sin puerta, no hay nadie dentro. Los vigilantes están en la calle: los lleva `Crews`.
+      const b = this.game.business(e.site);
+      if (!hall?.site || e.role === 'seguridad' || (b?.sealed ?? 0) > 0 || (b?.broken ?? 0) > 0) continue;
       const n = hands.get(e.site) ?? 0;
       if (e.role === 'trabajador') hands.set(e.site, n + 1);
       const stand = e.role === 'encargado' ? bossAt(hall) : e.role === 'conductor' ? driverAt(hall.door ?? 0, hall.gate ?? 3) : workersAt(hall.site.kind, hall)[n];
@@ -584,6 +585,7 @@ export class Meetings implements Guests {
     else if (news.what === 'recommended') tell(fullName(news.client.who), `Hola, me ha dado tu número ${fullName(news.by)}. Ya te escribiré.`);
     else if (news.what === 'left') tell(fullName(news.client.who), 'Me he buscado a otro. No me escribas.');
     else if (news.what === 'quit') tell(fullName(news.employee.who), news.employee.morale <= 0 ? 'Sin cobrar no trabajo. Lo dejo.' : 'No puedo seguir. Lo siento.');
+    else if (news.what === 'freed') tell(fullName(news.employee.who), 'Me han soltado. Mañana estoy en mi puesto, pero esto no lo cobro yo solo.');
     else tell(fullName(news.employee.who), 'Estoy sin nada que vender. Tráeme algo o déjalo en el local.');
   }
 }

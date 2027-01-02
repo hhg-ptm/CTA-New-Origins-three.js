@@ -81,7 +81,7 @@ export class Tasks {
     this.things = [];
     for (const active of missions.active) for (const scene of missions.scenes(active)) {
       if (scene.kind === 'talk') this.contacts.push({ who: scene.who, place: scene.place });
-      else {
+      else if (scene.kind !== 'foes') {
         const at = place(scene.place, scene.kind === 'parcel');
         if (at) this.things.push({ active, thing: scene, at });
       }

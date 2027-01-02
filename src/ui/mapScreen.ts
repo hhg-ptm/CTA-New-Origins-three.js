@@ -4,6 +4,7 @@ import { drawArrow, drawHunt, drawMark, drawPin, drawRoute, toScreen, toWorld, t
 import { h, keycap } from './dom';
 import { INK } from './mapInk';
 import type { MapNow } from './minimap';
+import { drawZones, zoneKey, type ZoneInk } from './zoneMap';
 
 export interface MapHooks {
   /** Recorridos posibles hasta un sitio, el recomendado primero. */
@@ -15,6 +16,8 @@ export interface MapHooks {
   corner(): { view: MapView; rect: DOMRect };
   keyName(): string;
   closed(): void;
+  /** Quién manda en cada zona, o `null` si aún no viene a cuento. */
+  zones?(): readonly ZoneInk[] | null;
   /** En modo creativo, aparece allí; si no, `null`. */
   jump(): ((target: Vec2, name: string) => void) | null;
 }
@@ -322,6 +325,8 @@ export class MapScreen {
   }
 
   private shown(p: Place, scale: number): boolean {
+    // Con las zonas a la vista y de lejos, los iconos taparían quién manda.
+    if (this.zoned && scale < 0.9) return false;
     return !p.away && (SHOPS.has(p.kind) || p.kind === 'sight' || p.kind === 'people' || scale > 1.25);
   }
 
@@ -374,11 +379,24 @@ export class MapScreen {
         this.plans.length === 0 ? h('p', {}, 'No hay camino hasta ahí.') : h('button.map-go', { type: 'button', onclick: () => this.close() }, 'En marcha'),
         ...(this.hooks.jump() ? [h('button.map-leap', { type: 'button', onclick: () => this.leap() }, keycap('T'), 'Teletransportarme aquí')] : [])));
     } else parts.push(h('p.map-lead', {}, 'Haz clic en el mapa o elige un sitio para marcar el destino.'));
+    if (this.hooks.zones?.()) parts.push(h('div.map-zones', {}, h(this.zoned ? 'button.plain.on' : 'button.plain', { type: 'button', ariaPressed: `${this.zoned}`, onclick: () => this.showZones(!this.zoned) }, this.zoned ? 'Ocultar zonas' : 'Ver quién manda'), this.zoned ? zoneKey() : null));
     parts.push(this.search, this.list, h('footer', {}, keycap('Espacio'), 'dónde estoy', keycap('X'), 'quitar destino'));
     this.panel.replaceChildren(...parts);
     this.fill();
     this.list.scrollTop = scroll;
     this.dirty = true;
+  }
+
+  private zoned = false;
+
+  /** Pinta o quita el reparto de la ciudad; `wide`, alejándose hasta verla entera. */
+  showZones(on: boolean, wide = false): void {
+    this.zoned = on;
+    if (wide) {
+      this.wanted.scale = this.least() * 1.5;
+      this.keepInside();
+    }
+    this.render();
   }
 
   /** Lista de sitios, o lo que se haya buscado. */
@@ -488,6 +506,8 @@ export class MapScreen {
       this.city.stamp(ctx, view, width, height, ratio);
     }
     const ink = clamp((progress - 0.72) / 0.28, 0, 1);
+    const zones = this.zoned ? this.hooks.zones?.() : null;
+    if (zones) drawZones(ctx, view, zones, ink);
     const taken: DOMRectReadOnly[] = [];
     const marks = this.city.places.filter((p) => this.shown(p, rest.scale)).map((p, i) => ({ p, at: toScreen(view, p.x, p.z), late: (i % 14) * 0.012 }));
     for (const { at: [x, y] } of marks) taken.push(new DOMRectReadOnly(x - 11, y - 11, 22, 22));

@@ -13,7 +13,7 @@ export function workText(b: Business): string {
   const { recipe, feed } = b.type;
   const said: Record<Work, string> = {
     idle: 'Solo almacén', working: recipe ? `En marcha · lote en ${minutes(recipe.seconds - Math.max(0, b.batch))}` : '', paused: 'Parado por ti', full: 'Parado: no cabe más',
-    feed: `Parado: falta ${feed?.name.toLowerCase() ?? 'material'}`, input: `Parado: falta ${GOODS.find((g) => g.id === recipe?.from)?.name.toLowerCase() ?? 'mercancía'}`, debt: `Parado: debes ${euros(b.debt)}`, sealed: `Precintado por la policía: ${minutes(b.sealed)}`,
+    feed: `Parado: falta ${feed?.name.toLowerCase() ?? 'material'}`, input: `Parado: falta ${GOODS.find((g) => g.id === recipe?.from)?.name.toLowerCase() ?? 'mercancía'}`, debt: `Parado: debes ${euros(b.debt)}`, sealed: `Precintado por la policía: ${minutes(b.sealed)}`, broken: `Puerta rota: ${minutes(b.broken)} para que la arreglen`,
   };
   return said[b.work];
 }

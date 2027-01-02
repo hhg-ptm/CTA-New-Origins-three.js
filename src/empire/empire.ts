@@ -1,3 +1,4 @@
+import { mulberry32 } from '../core/rng';
 import type { Wallet } from '../game/economy';
 import { Business, type SavedBusiness, type Work } from './business';
 import { PREMISES, priceOf, type PremisesKind, type Site } from './catalog';
@@ -5,6 +6,7 @@ import { SHIFT_S, ShiftClock, TICK_S } from './clock';
 import { Law, type SavedLaw } from './law';
 import { Missions, type SavedMissions } from './missions';
 import { Trade, type SavedTrade } from './trade';
+import { War, type SavedWar } from './war';
 import { fits, levelsOf, UPGRADES, upgradePrice, type UpgradeId } from './upgrades';
 
 /** Hechos que cuentan los negocios. Quien quiera enterarse escucha: aquí no se llama a nadie. */
@@ -22,6 +24,8 @@ export interface SavedEmpire {
   /** Falta en las de antes de los registros y los encargos. */
   law?: SavedLaw | undefined;
   missions?: SavedMissions | undefined;
+  /** Falta en las de antes de las bandas. */
+  war?: SavedWar | undefined;
 }
 
 /** Por qué no se puede comprar un local. */
@@ -36,13 +40,19 @@ export class Empire {
   /** Lo que la policía sabe, y los encargos. */
   readonly law: Law;
   readonly missions: Missions;
+  /** Zonas y bandas. */
+  readonly war: War;
   private readonly clock = new ShiftClock();
 
-  constructor(readonly sites: readonly Site[], rnd?: () => number) {
+  /** `fate`, el azar de la guerra: va aparte para que lo que hagan las bandas no cambie quién compra ni cuánto. */
+  constructor(readonly sites: readonly Site[], rnd?: () => number, fate: () => number = rnd ? mulberry32(991) : Math.random) {
     this.trade = new Trade(this.businesses, rnd);
     this.law = new Law(this.businesses, this.trade, rnd);
     this.trade.onVisit = (b) => this.law.sign(b, 'visit');
-    this.missions = new Missions(this.businesses, this.trade, this.law, rnd);
+    this.war = new War(this.businesses, this.trade, fate);
+    this.trade.onSold = (where, qty, by) => this.war.sold(this.war.turf.of(where) ? where : this.war.zoneOf(where), qty, by);
+    this.trade.draw = (barrio) => this.war.turf.draw(barrio);
+    this.missions = new Missions(this.businesses, this.trade, this.law, this.war, rnd);
   }
 
   /** Jornadas enteras desde que empezó todo. */
@@ -83,6 +93,7 @@ export class Empire {
     if (level > levelsOf(id)) return 'Ya está';
     if (def.once && this.businesses.some((o) => o.levels[id])) return 'Ya tienes una';
     if (b.sealed > 0) return 'Está precintado';
+    if (b.broken > 0) return 'Antes hay que arreglar la puerta';
     if (def.locked && level >= def.locked.level && !this.missions.finished(def.locked.mission)) return def.locked.text;
     return wallet.balance < upgradePrice(id, level, b.kind) ? 'No te llega' : null;
   }
@@ -94,6 +105,18 @@ export class Empire {
     b.levels[id] = level;
     b.spent += price;
     this.onNews?.({ what: 'improved', business: b, id, level });
+    return true;
+  }
+
+  /** Lo que cobra el cerrajero por dejar la puerta como estaba. */
+  repairCost(b: Business): number {
+    return Math.max(90, Math.round((b.type.price * 0.012) / 10) * 10);
+  }
+
+  repair(b: Business, wallet: Wallet): boolean {
+    if (b.broken <= 0 || !wallet.spend(this.repairCost(b))) return false;
+    b.spent += this.repairCost(b);
+    b.broken = 0;
     return true;
   }
 
@@ -123,15 +146,16 @@ export class Empire {
       const { arrived } = business.tick(TICK_S, this.trade.pace(business.site.id));
       if (arrived > 0) this.onNews?.({ what: 'arrived', business, qty: arrived });
       const { work } = business;
-      if (work !== before && work !== 'working' && work !== 'paused' && work !== 'idle' && work !== 'sealed') this.onNews?.({ what: 'stopped', business, why: work });
+      if (work !== before && work !== 'working' && work !== 'paused' && work !== 'idle' && work !== 'sealed' && work !== 'broken') this.onNews?.({ what: 'stopped', business, why: work });
     }
     if (this.trade.active) this.trade.tick(this.shift !== shift);
     if (this.businesses.length > 0) this.law.tick();
+    this.war.tick(this.shift !== shift);
     this.missions.tick();
   }
 
-  save(): Omit<SavedEmpire, 'businesses' | 'trade'> & { businesses: ReturnType<Business['save']>[]; trade: SavedTrade & { held: ReturnType<Trade['save']>['held'] }; law: SavedLaw; missions: SavedMissions } {
-    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save(), law: this.law.save(), missions: this.missions.save() };
+  save(): Omit<SavedEmpire, 'businesses' | 'trade'> & { businesses: ReturnType<Business['save']>[]; trade: SavedTrade & { held: ReturnType<Trade['save']>['held'] }; law: SavedLaw; missions: SavedMissions; war: SavedWar } {
+    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save(), law: this.law.save(), missions: this.missions.save(), war: this.war.save() };
   }
 
   /** Un local que ya no está en el mapa, o repetido, se descarta; lo demás sigue. */
@@ -147,6 +171,7 @@ export class Empire {
     }
     this.trade.load(saved.trade ?? { supplier: null, clients: [], orders: [], staff: [], next: 1, sales: 0, income: 0 });
     this.law.load(saved.law);
+    this.war.load(saved.war);
     this.missions.load(saved.missions);
   }
 }

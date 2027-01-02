@@ -5,7 +5,7 @@ import { Empire, type EmpireNews } from '../empire/empire';
 import type { Wallet } from '../game/economy';
 import type { Inventory } from '../game/inventory';
 import { UPGRADES } from '../empire/upgrades';
-import { lawTab, upgradesTab, type UpgradeHooks } from '../ui/upgradesScreen';
+import { doorTab, lawTab, upgradesTab, type UpgradeHooks } from '../ui/upgradesScreen';
 import { staffTab } from '../ui/staffScreen';
 import { deskScreen, goodPicture, saleScreen, shelfScreen } from '../ui/premisesScreen';
 import type { ShopSpec } from '../ui/shop';
@@ -45,7 +45,7 @@ export function lookOf(b: Business): PremisesLook {
   const most = [...GOODS].sort((x, y) => b.stock[y.id] - b.stock[x.id])[0]!;
   return {
     owned: true, stock: step(b.stored, b.room, STOCK_STEPS), tint: b.stored > 0 ? most.tint : 0, feed: step(b.feed, b.feedRoom, FEED_STEPS),
-    stage: b.batch < 0 ? 0 : Math.min(STAGES, 1 + Math.floor(b.progress * STAGES)), busy: b.work === 'working', levels: b.levels, sealed: b.sealed > 0,
+    stage: b.batch < 0 ? 0 : Math.min(STAGES, 1 + Math.floor(b.progress * STAGES)), busy: b.work === 'working', levels: b.levels, sealed: b.sealed > 0, broken: b.broken > 0,
   };
 }
 
@@ -181,7 +181,7 @@ export class PremisesDesk {
         game.wallet.earn(b.withdraw());
         return 'Al bolsillo.';
       }),
-    }, empire, [staffTab(empire, b, {
+    }, empire, [...(b.broken > 0 ? [doorTab(empire, b, { wallet: game.wallet, repair: () => pay('Cerrajero', () => (empire.repair(b, game.wallet) ? 'Como nueva.' : 'No te llega.')) })] : []), staffTab(empire, b, {
       money: () => game.wallet.balance,
       hire: (who, role, to) => pay('Adelanto', () => (empire.trade.hire(who, role, b.site.id, game.wallet, to) ? 'sí' : '')) !== '',
     }), upgradesTab(empire, b, better), lawTab(empire, b, better)]));

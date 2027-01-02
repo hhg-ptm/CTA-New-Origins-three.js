@@ -4,16 +4,19 @@ import { fullName } from '../people';
 import { num, text, type Field, type Mission, type Turn } from './types';
 
 const BAIL = 400;
+/** A quien tiene una banda no lo saca una abogada. */
+const jailed = (trade: Field['trade']) => trade.held.find((h) => h.by === undefined);
 
 /** Alguien de la plantilla está detenido tras un registro. */
 export const rescate: Mission = {
   id: 'rescate', title: 'Sacar a los tuyos', from: 'Abogada', special: false, rest: 0,
-  pitch: ({ trade }) => `${trade.held[0] ? fullName(trade.held[0].employee.who) : 'Alguien de los tuyos'} sigue en comisaría. Te espero en la puerta con los papeles.`,
+  pitch: ({ trade }) => `${jailed(trade) ? fullName(jailed(trade)!.employee.who) : 'Alguien de los tuyos'} sigue en comisaría. Te espero en la puerta con los papeles.`,
   reward: 'Vuelve a su puesto, y con ganas',
-  open: ({ trade }) => trade.held.length > 0,
+  open: ({ trade }) => jailed(trade) !== undefined,
   begin(f) {
     const who = f.person();
-    return who === null || !f.trade.held[0] ? null : { who, held: f.trade.held[0].employee.who, tried: 0 };
+    const one = jailed(f.trade);
+    return who === null || !one ? null : { who, held: one.employee.who, tried: 0 };
   },
   steps: [{
     seconds: 2 * SHIFT_S, goal: (d) => `Saca a ${fullName(num(d, 'held'))} de comisaría`,

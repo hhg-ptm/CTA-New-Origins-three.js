@@ -48,6 +48,8 @@ export class Raids {
   private stay = STAY_S;
   private me: Vec2 = { x: 0, z: 0 };
   private calm = true;
+  /** Un tiroteo del que han avisado. */
+  private shots: { at: Vec2; left: number } | null = null;
 
   constructor(private readonly game: RaidGame) {
     const { law } = game.empire;
@@ -69,6 +71,7 @@ export class Raids {
     this.me = me;
     this.calm = calm;
     if (this.search && (this.search.left -= dt) <= 0) this.search = null;
+    if (this.shots && (this.shots.left -= dt) <= 0) this.shots = null;
     this.think -= dt;
     if (this.think > 0) return;
     this.think = THINK_S;
@@ -81,7 +84,7 @@ export class Raids {
       return;
     }
     this.team = [];
-    patrols.errand = this.watch();
+    patrols.errand = this.shots && gap(this.shots.at, me) < SEEN_M ? { at: this.shots.at, units: 1, stop: false } : this.watch();
   }
 
   /** Ante un local vigilado para un coche de vez en cuando. */
@@ -143,6 +146,11 @@ export class Raids {
     a.face = undefined;
     game.walkers.push({ x: a.x, z: a.z, car: false, leaving: false });
     return { ...one.legs[one.next]!, direct: true };
+  }
+
+  /** Han oído tiros entre otros: un coche se acerca a mirar. */
+  heard({ x, z }: Vec2): void {
+    this.shots = { at: { x, z }, left: 70 };
   }
 
   /** Algo que se ha visto u oído en la calle y que apunta al local más cercano. */

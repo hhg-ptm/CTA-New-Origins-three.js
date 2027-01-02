@@ -169,6 +169,7 @@ import { FullScreen, guardKeys, isShortcut } from './ui/keyGuard';
 import { h, keycap } from './ui/dom';
 import { Hud, type Prompt } from './ui/hud';
 import { CityMap } from './ui/cityMap';
+import { zoneInks } from './ui/zoneMap';
 import { MapScreen } from './ui/mapScreen';
 import { Minimap, type MapNow } from './ui/minimap';
 import { Creative, FLY, freeSpot } from './game/creative';
@@ -188,11 +189,14 @@ import { dayOf } from './game/npc-mind/schedule';
 import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
+import { barrioAt } from './empire/barrios';
+import { Crews } from './street/crews';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
 import { goodPicture } from './ui/premisesScreen';
 import { Meetings } from './street/meetings';
 import { Raids } from './street/raid';
+import { crewShot, type ShotGame } from './street/shots';
 import { Tasks } from './street/tasks';
 import { inMall } from './world/mall';
 import { mallBays, mallPoint } from './world/mallPlan';
@@ -2430,7 +2434,7 @@ function updateCorners(dt: number): void {
   const speaker = corners.speaker ?? meetings.facing;
   player.heed = speaker && { dx: speaker.x - player.position.x, dz: speaker.z - player.position.z };
   const { goal, task } = corners;
-  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : (story.waiting ? tasks.label : null) ?? story.label ?? tasks.label, goal && task ? goal.left / task.def.seconds : -1);
+  hud.task(goal ? `${goal.label} · ${Math.ceil(goal.left)} s` : (story.waiting ? tasks.label : null) ?? story.label ?? crews.label ?? tasks.label, goal && task ? goal.left / task.def.seconds : -1);
   for (const site of corners.sites) cityMap.move(site.def.name, site.def.path ? site.anchor() : null, site.here);
   player.haul = corners.loaded;
   cornerView.update(corners, dt);
@@ -2528,6 +2532,11 @@ function raise(at: Vec2): void {
 }
 
 function reportAssault(victim: NpcAgent | null, px: number, pz: number): void {
+  // A los de una banda no los denuncia nadie: los tiros ya se han oído.
+  if (victim && crews.struck(victim)) {
+    crowd.violence(px, pz, 13, victim);
+    return;
+  }
   const dead = victim !== null && !victim.alive;
   commit(victim?.role === 'police' ? (dead ? 'police_homicide' : 'police_assault') : dead ? 'homicide' : 'assault', px, pz, 14);
   crowd.violence(px, pz, 13, victim);
@@ -2599,18 +2608,20 @@ function updateDischarges(dt: number): void {
   if (i >= 0) npcs.discharge(discharges.splice(i, 1)[0]!.a);
 }
 const upstairs = new Upstairs(paths, storeysAt);
+/** ¿Hay tiro limpio de un punto a otro de la calle? `low`, lo que se agacha quien está en el segundo. */
+function sightline(a: Vec2, b: Vec2, low = 0): boolean {
+  const [dx, dz] = [b.x - a.x, b.z - a.z];
+  const dist = Math.hypot(dx, dz);
+  const { y } = player.position;
+  return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y) - low, dist)) >= dist - 0.35;
+}
 const force = new PoliceForce(npcs, paths, world.zone.policeEntries, {
   upstairs,
   task: (officer) => raids.task(officer),
   // Desde dentro del coche, el propio coche no tapa; y un coche no se esconde detrás de otro.
   // Dentro de la caja de una furgoneta solo cuenta si lo vieron meterse.
   sees: (from, to) => !(nook && !nook.seen && nook.p > 0.9) && (clearView(from, to.x, to.z, to.inCar, player.low) || (headUp() && clearView(from, to.x, to.z, false, 0, HEAD_RISE_M))),
-  open(a, b) {
-    const [dx, dz] = [b.x - a.x, b.z - a.z];
-    const dist = Math.hypot(dx, dz);
-    const { y } = player.position;
-    return dist < 0.4 || firstWallDistance(footWorld, a.x, a.z, dx / dist, dz / dist, dist, 0, shotLine(chestAt(a.x, a.z, 0, y) + GUN_M - CHEST_M, chestAt(b.x, b.z, 0, y) - player.low, dist)) >= dist - 0.35;
-  },
+  open: (a, b) => sightline(a, b, player.low),
   tackle,
   resist(officer) {
     crime.report('resisting', 1, officer.x, officer.z, performance.now() / 1000);
@@ -3250,6 +3261,7 @@ const mapScreen = new MapScreen(cityMap, {
   now: mapNow,
   corner: () => minimap.pose,
   keyName: () => bindings.name('map'),
+  zones: () => (inTestZone ? null : zoneInks(premises.empire.war.turf)),
   closed: releaseInput,
   jump: () => (creative.on ? (target, name) => {
     journey = { x: target.x, z: target.z, name, left: 4 };
@@ -3305,6 +3317,8 @@ async function warmUp(): Promise<void> {
   const tuft = new THREE.InstancedMesh(leaf, mats.foliage('grass'), 1);
   tuft.setColorAt(0, new THREE.Color());
   spare.push(new THREE.Mesh(leaf, mats.faded(crown)), tuft);
+  const armed = npcView.armedSample();
+  if (armed) spare.push(armed);
   const club = clubShow.sample();
   if (club) spare.push(club);
   // De cuatro en cuatro: la gráfica las compila a la vez, y una a una se tardaba tres veces más.
@@ -5651,6 +5665,36 @@ const raids = new Raids({
   },
 });
 
+/** Bandas y vigilantes: aquí solo se enchufan. */
+const shotGame: ShotGame = {
+  npcs, world: footWorld, gun: GUN_M, chest: CHEST_M, point: (id, part, out) => npcView.gunPoint(id, part, out), muzzle: muzzleAt, eject: shotEnd,
+  flash: (dx, dz) => fx.shot(muzzleAt, dx, dz, 1), casing: (dx, dz) => fx.casing(shotEnd, dx, dz, false), show: (outcome) => showShot(outcome),
+  heard(a) {
+    sound.play('pistol', a, { gain: 0.8, reach: 24, rate: 1.02 });
+    crowd.gunshot(a.x, a.z);
+    raids.heard(a);
+  },
+};
+const crews = new Crews({
+  empire: premises.empire, npcs, grid: paths, hidden: (x, z) => unseen(x, z) && !world.contains(x, z), sees: (a, at, you) => clearView(a, at.x, at.z, you && suspect.inCar, you ? player.low : 0),
+  open: (a, b) => sightline(a, b), shoot: (a, foe) => (foe ? crewShot(shotGame, a, foe) : policeShot(a) && (crowd.gunshot(a.x, a.z), raids.heard(a), true)),
+  door: (site) => premises.door(site), place: (name, aside) => meetings.spot(name, aside), stops: world.zone.buses?.stops ?? [],
+  beat(who) {
+    const e = premises.empire.trade.employee(who);
+    return e ? meetings.beat(e) : null;
+  },
+  tell: (from, text) => apps.receive(from, text),
+  note(text) {
+    notify(text, 4200);
+    refreshHudNow();
+  },
+  sound: () => sound.play('doorOpen', null, { gain: 0.5 }), dress: () => premises.dress(),
+});
+premises.empire.war.zoneOf = (id) => {
+  const at = premises.door(id) ?? (/^p\d+$/.test(id) ? meetings.spot(id) : null);
+  return at && barrioAt(at.x, at.z);
+};
+
 const carShelf = (title: string, sales: readonly CarOnSale[]): ShopTab => {
   const offers = (): Offer[] => carOffers({ full: roomForMore, image: (id) => thumbs.get(id), preview() {}, deliver: orderCar,
     left: (sale) => orders.left(sale), also: (sale) => (orders.of(sale) ? undefined : { verb: `Reservar para verlo · ${depositOf(sale.price).toLocaleString('es-ES')} €`, run: () => reserveCar(sale) }) }, sales, wallet);
@@ -5750,6 +5794,18 @@ const apps = new PhoneApps({
   posts: gossip,
   premises: { empire: premises.empire, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
   deals: { empire: premises.empire, where: (order) => meetings.where(order), beat: (e) => meetings.beat(e), errand: (a) => tasks.where(a), carried: (good) => inventory.count(good), me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name) },
+  zones: {
+    empire: premises.empire, me: () => ({ x: player.position.x, z: player.position.z }), wallet, door: (site) => premises.door(site), guide: (at, name) => mapScreen.aim(at, name),
+    beat(who) {
+      const e = premises.empire.trade.employee(who);
+      return e ? meetings.beat(e) : null;
+    },
+    map() {
+      phone.close();
+      PRESS.map!();
+      mapScreen.showZones(true, true);
+    },
+  },
   pose: (use) => { phonePose = use; },
   sound: (name) => sound.play(name === 'shutter' ? 'empty' : name, null, { gain: name === 'tap' ? 0.25 : 0.45 }),
   after: (seconds, run) => errands.after(seconds, run),
@@ -6538,7 +6594,7 @@ function step(dt: number, now: number): void {
   presence.look = playerLook();
   presence.ahead = onward.x || onward.z ? { x: px + onward.x, z: pz + onward.z } : undefined;
   updatePlaces(px, pz);
-  crowd.populate(world.zone.population, presence, dt);
+  crowd.populate(world.zone.population - crews.size, presence, dt);
   crowd.update(dt, presence);
   player.express(dt, { mood: playerMood(), text: crowd.playerSay?.text });
   updateHeist(dt);
@@ -6571,6 +6627,7 @@ function step(dt: number, now: number): void {
   meetings.update(dt, presence);
   tasks.update(dt, presence);
   raids.update(dt, presence, crime.wantedLevel < 1);
+  crews.update(dt, presence);
   updateDoorman();
   world.updateDoors(dt, vehicle.occupied || carrier() ? null : { x: px, z: pz, floor: player.floor }, npcs.agents, (at, open) => {
     sound.play(open ? 'doorOpen' : 'doorShut', at, { gain: 0.4, ...(open ? {} : { delay: 0.28 }) });
@@ -6868,6 +6925,7 @@ interface CtaApi {
   premises: PremisesDesk;
   tasks: Tasks;
   raids: Raids;
+  crews: Crews;
   meetings: Meetings;
   harm(amount: number): void;
   /** Fija el cielo de golpe; sin nada, vuelve a cambiar solo. */
@@ -7080,6 +7138,7 @@ const api: CtaApi = {
   premises,
   tasks,
   raids,
+  crews,
   meetings,
   harm(amount) { vehicle.hurt(amount); },
   sky(kind) { weather.hold(kind, true); },
