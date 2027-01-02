@@ -3,6 +3,8 @@ import { mulberry32 } from '../core/rng';
 import { Wallet } from '../game/economy';
 import { Inventory } from '../game/inventory';
 import { roomFor } from '../game/loadout';
+import { HOMES } from '../estate/catalog';
+import { LISTINGS } from '../flats/listings';
 import { SITES } from '../world/zones/caceres-locales';
 import type { Business } from './business';
 import { GOODS, priceOf, type PremisesKind, type Site } from './catalog';
@@ -189,6 +191,31 @@ describe('la economía en muchas horas de juego', () => {
       const [active, automatic] = [rate(owns, ACTIVE), rate(owns, ACTIVE, 8)];
       expect(automatic, owns.join('+')).toBeGreaterThan(200);
       expect(automatic / active, owns.join('+')).toBeLessThan(0.55);
+    }
+  });
+
+  it('las viviendas se ganan poco a poco: la primera en una tarde larga, el ático nunca antes de las cuarenta horas', () => {
+    const price = (tier: string): number => Math.min(...LISTINGS.filter((l) => l.tier === tier).map((l) => l.price));
+    const penthouse = Math.min(price('atico'), HOMES.atico.price);
+    for (const { worth } of long) {
+      expect(worth[20]!).toBeGreaterThan(price('economica'));
+      expect(worth[10]!).toBeLessThan(price('media'));
+      expect(worth[50]!).toBeGreaterThan(price('media'));
+      expect(worth[40]!).toBeLessThan(price('lujo'));
+      // Ni juntando todo lo que tiene.
+      expect(worth[59]!).toBeLessThan(penthouse);
+    }
+    // Pero con el negocio entero en marcha se llega: si no, sería de adorno.
+    for (const seed of SEEDS) {
+      const { worth } = play(ACTIVE, 41, seed, { owns: ORDER, money: 15000, grows: false });
+      expect((worth[40]! - worth[10]!) / 30).toBeGreaterThan(penthouse / 150);
+    }
+  });
+
+  it('ningún taller se queda parado para siempre', () => {
+    for (const { empire, worth } of long) {
+      for (let h = 10; h + 8 < worth.length; h += 1) expect(worth[h + 8]!, `hora ${h}`).toBeGreaterThan(worth[h]!);
+      for (const b of empire.businesses) expect(b.stored).toBeLessThanOrEqual(b.room);
     }
   });
 

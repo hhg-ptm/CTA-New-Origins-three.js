@@ -28,6 +28,11 @@ export interface MeetingGame {
   road(at: Vec2): boolean;
   /** Paradas de autobús: todo el mundo sabe dónde están. */
   stops: readonly Place[];
+  /** Gente de un encargo a la que hay que poner en su sitio, y qué pasa al hablarle. */
+  contacts?(): readonly { who: number; place: string }[];
+  talk?(who: number): void;
+  /** La comisaría a la que llevan a los de este barrio. */
+  station?(at: Vec2): Place;
   hall(site: string): HallDef | undefined;
   business(site: string): Business | undefined;
   tell(from: string, text: string): void;
@@ -42,7 +47,7 @@ export interface MeetingGame {
 /** Puesto de alguien: dónde tiene que estar mientras dure lo suyo. */
 interface Post {
   who: number;
-  kind: 'client' | 'supplier' | 'visitor' | 'crew' | 'dealer';
+  kind: 'client' | 'supplier' | 'visitor' | 'crew' | 'dealer' | 'contact';
   at: Vec2;
   face: number;
   hall: HallDef | null;
@@ -76,7 +81,7 @@ const HELLO_S = 240;
 
 const gap = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.z - b.z);
 const DOES: Readonly<Record<Post['kind'], readonly (Gesture | undefined)[]>> = {
-  client: [undefined, 'watch', 'phone', undefined, 'pockets'], supplier: ['pockets', 'watch', undefined], visitor: [undefined, 'watch', 'pockets'], crew: ['till', 'wipe', 'till', undefined], dealer: ['pockets', 'phone', undefined, 'watch'],
+  client: [undefined, 'watch', 'phone', undefined, 'pockets'], supplier: ['pockets', 'watch', undefined], visitor: [undefined, 'watch', 'pockets'], crew: ['till', 'wipe', 'till', undefined], dealer: ['pockets', 'phone', undefined, 'watch'], contact: ['watch', undefined, 'phone', 'pockets'],
 };
 
 /**
@@ -96,6 +101,8 @@ export class Meetings implements Guests {
   private me: Presence | null = null;
   /** Entrega en marcha. */
   private giving: { post: Post; left: number; done: boolean } | null = null;
+  /** Quien está de visita en casa del jugador: lo lleva `Visits`. */
+  house: Guests | null = null;
   /** Quien entra o sale de un local ahora mismo: le abren la puerta. */
   readonly walkers: (Vec2 & { car: false; leaving: false })[] = [];
 
@@ -103,7 +110,7 @@ export class Meetings implements Guests {
     const { trade, crowd, inventory } = game;
     crowd.guests = this;
     trade.market = {
-      places: (rnd) => this.pick(rnd), carries: (good) => inventory.count(good) > 0, lost: (who) => crowd.lost(who), away: (who) => crowd.ailing(who),
+      places: (rnd, not) => this.pick(rnd, not), carries: (good) => inventory.count(good) > 0, lost: (who) => crowd.lost(who), away: (who) => crowd.ailing(who),
       // Quien se ve venir tiene que llegar; lejos de la vista, basta con la hora.
       ready: (who) => crowd.guest(who) === null || this.settled.has(who),
     };
@@ -113,10 +120,10 @@ export class Meetings implements Guests {
   // ---------------------------------------------------------------- lugares
 
   /** Una parada a mano del jugador en la que no haya quedado ya con otro. */
-  private pick(rnd: () => number): string | null {
+  private pick(rnd: () => number, not: readonly string[] = []): string | null {
     const { me, game } = this;
     if (!me || game.stops.length === 0) return null;
-    const used = new Set(game.trade.orders.map((o) => o.place));
+    const used = new Set([...not, ...game.trade.orders.map((o) => o.place), ...(game.contacts?.() ?? []).map((c) => c.place)]);
     const near: number[] = [];
     let best = -1;
     game.stops.forEach((s, i) => {
@@ -143,13 +150,28 @@ export class Meetings implements Guests {
     return this.spot(order.place);
   }
 
-  private spot(place: string): Place | null {
-    const known = this.spots.get(place);
+  /** Un sitio por su nombre: una parada, la comisaría o la puerta de un local. */
+  spot(place: string, aside = false): Place | null {
+    const key = aside ? `${place}, aparte` : place;
+    const known = this.spots.get(key);
     if (known) return known;
+    if (place === 'comisaria') {
+      const station = this.game.station?.(this.me ?? { x: 0, z: 0 });
+      if (!station) return null;
+      const spot = { ...this.stand(station), name: station.name };
+      this.spots.set(place, spot);
+      return spot;
+    }
+    if (place.startsWith('puerta:')) {
+      const hall = this.game.hall(place.slice(7));
+      const business = this.game.business(place.slice(7));
+      return hall && business ? { ...this.out(hall), name: placeName(business.site) } : null;
+    }
     const stop = this.game.stops[Number(place.slice(1))] ?? this.game.stops[0];
     if (!stop) return null;
-    const spot = { ...this.stand(stop), name: stop.name };
-    this.spots.set(place, spot);
+    // A unos metros: bajo la marquesina, un bulto no se ve.
+    const spot = { ...this.stand(stop, aside ? 9 : 0), name: stop.name };
+    this.spots.set(key, spot);
     return spot;
   }
 
@@ -206,6 +228,10 @@ export class Meetings implements Guests {
       const taken = [...posts.values()].some((p) => p.kind === 'visitor' && p.hall === hall);
       posts.set(order.who, { ...this.inside(order.who, 'visitor', hall, visitorAt(hall.door ?? 0, hall.gate ?? 3)), ...(taken ? { at, hall: null, stand: null } : {}), order });
     }
+    for (const { who, place } of this.game.contacts?.() ?? []) {
+      const at = this.spot(place);
+      if (at && !posts.has(who)) posts.set(who, { who, kind: 'contact', at, face: 0, hall: null, stand: null, order: null, employee: null });
+    }
     const hands = new Map<string, number>();
     for (const e of trade.staff) {
       if (e.role === 'distribuidor') {
@@ -214,7 +240,9 @@ export class Meetings implements Guests {
         continue;
       }
       const hall = this.game.hall(e.site);
-      if (!hall?.site) continue;
+      // Con el precinto puesto, o sin puerta, no hay nadie dentro. Los vigilantes están en la calle: los lleva `Crews`.
+      const b = this.game.business(e.site);
+      if (!hall?.site || e.role === 'seguridad' || (b?.sealed ?? 0) > 0 || (b?.broken ?? 0) > 0) continue;
       const n = hands.get(e.site) ?? 0;
       if (e.role === 'trabajador') hands.set(e.site, n + 1);
       const stand = e.role === 'encargado' ? bossAt(hall) : e.role === 'conductor' ? driverAt(hall.door ?? 0, hall.gate ?? 3) : workersAt(hall.site.kind, hall)[n];
@@ -229,7 +257,7 @@ export class Meetings implements Guests {
 
   expected(who: number): boolean {
     const { trade } = this.game;
-    return trade.supplier === who || trade.employee(who) !== undefined || trade.orders.some((o) => o.who === who && o.state === 'set');
+    return this.house?.expected(who) || trade.supplier === who || trade.employee(who) !== undefined || trade.orders.some((o) => o.who === who && o.state === 'set') || (this.game.contacts?.().some((c) => c.who === who) ?? false);
   }
 
   update(dt: number, p: Presence): void {
@@ -311,6 +339,10 @@ export class Meetings implements Guests {
     const a = m.self;
     const who = a.who!;
     a.gesture = undefined;
+    if (this.house?.expected(who)) {
+      this.house.perform(m, p, dt);
+      return;
+    }
     const exit = this.exits.get(who);
     if (exit) {
       if (this.follow(m, exit)) {
@@ -362,6 +394,7 @@ export class Meetings implements Guests {
     if (kind === 'dealer') return 'Jefe. ¿Traes algo?';
     if (kind === 'supplier') return 'Aquí lo tengo. Rápido.';
     if (kind === 'visitor') return 'Vengo a por lo mío.';
+    if (kind === 'contact') return 'Eh, es aquí.';
     return order?.late ? 'Ya era hora.' : '¡Aquí! ¿Lo traes?';
   }
 
@@ -424,6 +457,7 @@ export class Meetings implements Guests {
     if (!post || this.giving) return null;
     const { order, employee } = post;
     const name = firstName(post.who);
+    if (post.kind === 'contact') return `Hablar con ${name}`;
     if (employee) return employee.role === 'distribuidor' && this.spare(employee) ? `Dejar mercancía a ${name}` : `Hablar con ${name}`;
     if (!order) return null;
     const good = goodById(order.good)!.name.toLowerCase();
@@ -444,6 +478,10 @@ export class Meetings implements Guests {
     if (!post) return false;
     if (this.giving) return true;
     const { order, employee } = post;
+    if (post.kind === 'contact') {
+      this.game.talk?.(post.who);
+      return true;
+    }
     const m = this.game.crowd.guest(post.who)!;
     const say = (text: string): void => { m.self.say = { text, left: 3.4, loud: false }; };
     if (employee && !(employee.role === 'distribuidor' && this.spare(employee))) {
@@ -466,12 +504,24 @@ export class Meetings implements Guests {
     return true;
   }
 
+  /** Dónde está alguien que ya ha llegado a su cita. */
+  person(who: number): Vec2 | null {
+    const m = this.settled.has(who) ? this.game.crowd.guest(who) : null;
+    return m?.act === 'deal' ? m.self : null;
+  }
+
+  /** Le hace decir algo. */
+  speak(who: number, text: string): void {
+    const m = this.game.crowd.guest(who);
+    if (m) m.self.say = { text, left: 4, loud: false };
+  }
+
   private report(e: Employee): string {
     const b = this.game.business(e.site);
     if (e.morale < 50) return 'Aquí no se cobra, jefe. Así no sigo.';
     if (e.role === 'distribuidor') return e.load === 0 ? 'Estoy sin nada que vender.' : `Me quedan ${e.load}. Llevo vendidas ${e.sold}.`;
     if (e.role === 'conductor') return e.to ? 'En cada jornada hago un viaje.' : 'Dime adónde lo llevo, que aquí estoy parado.';
-    if (e.role === 'encargado') return b && b.cash < b.type.upkeep ? 'La caja está pelada. Con eso no puedo pedir nada.' : 'Todo en orden. De lo que venga me ocupo yo.';
+    if (e.role === 'encargado') return b && b.cash < b.upkeep ? 'La caja está pelada. Con eso no puedo pedir nada.' : 'Todo en orden. De lo que venga me ocupo yo.';
     return b?.work === 'working' ? 'Con el lote, a buen ritmo.' : 'Parados estamos, jefe. Falta algo.';
   }
 
@@ -541,6 +591,7 @@ export class Meetings implements Guests {
     else if (news.what === 'recommended') tell(fullName(news.client.who), `Hola, me ha dado tu número ${fullName(news.by)}. Ya te escribiré.`);
     else if (news.what === 'left') tell(fullName(news.client.who), 'Me he buscado a otro. No me escribas.');
     else if (news.what === 'quit') tell(fullName(news.employee.who), news.employee.morale <= 0 ? 'Sin cobrar no trabajo. Lo dejo.' : 'No puedo seguir. Lo siento.');
+    else if (news.what === 'freed') tell(fullName(news.employee.who), 'Me han soltado. Mañana estoy en mi puesto, pero esto no lo cobro yo solo.');
     else tell(fullName(news.employee.who), 'Estoy sin nada que vender. Tráeme algo o déjalo en el local.');
   }
 }

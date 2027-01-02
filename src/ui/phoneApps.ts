@@ -10,7 +10,9 @@ import { OWL } from './webArt';
 import { emblem, hero, Web, type WebHost } from './phoneWeb';
 import type { Offer, ShopTab } from './shop';
 import { dealsPage, type DealsHost } from './apps/deals';
+import { zonesPage, type ZonesHost } from './apps/zones';
 import { estatePage, type EstateHost } from './apps/estate';
+import { mattersOf } from '../empire/attention';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
@@ -46,6 +48,8 @@ export interface PhoneHost {
   gift(friend: Friend, euros: number): boolean;
   cars(): MyCar[];
   bring(index: number): string;
+  /** Lo que cobra el mecánico ahora por traer uno. */
+  towFee(broken: boolean): number;
   /** Lo reservado que espera en un concesionario. */
   reserved(): readonly { name: string; image: string; dealer: string; left: number; at: Vec2 }[];
   /** Desde el móvil solo se compran y se venden vehículos: lo demás, en su tienda. */
@@ -84,6 +88,7 @@ export interface PhoneHost {
   premises: PremisesHost;
   estate: EstateHost;
   deals: DealsHost;
+  zones: ZonesHost;
   inbox: Inbox;
   ledger: Ledger;
 }
@@ -157,8 +162,9 @@ export class PhoneApps {
         app('map', 'Mapa', '#c78a2c', () => this.maps()),
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
         app('key', 'Propiedades', '#3d5f86', () => estatePage(this.phone, host.estate)),
-        app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
+        app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises), mattersOf(host.premises.empire).filter((m) => m.urgent).length),
         app('deal', 'Tratos', '#3f6b4e', () => dealsPage(this.phone, host.deals), host.deals.empire.trade.orders.filter((o) => o.state === 'asked').length),
+        app('zones', 'Zonas', '#8a4a3c', () => zonesPage(this.phone, host.zones), Number(host.zones.empire.war.threat !== null) + Number(host.zones.empire.war.attack !== null)),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
         app('social', 'Corrillo', '#4a62a8', () => this.social()),
         app('gallery', 'Fotos', '#3f8a7a', () => this.gallery()),
@@ -412,7 +418,7 @@ export class PhoneApps {
       ]), ...host.cars().flatMap((c, i) => [
         h('div.ph-line', {}, h('img.ph-thumb', { src: c.image, alt: '' }), h('span', {}, h('b', {}, c.name), h('small', {}, c.broken ? 'Destrozado' : `${c.street} · ${metres(far(c, host.me()))}`))),
         h('div.ph-pair', {}, btn('ph-chip', () => { host.guide(c, c.name); this.phone.toast('Marcado en el mapa.'); }, 'Marcar'),
-          btn('ph-chip', () => this.phone.toast(host.bring(i)), `Que me lo traigan · ${euros(TOW_FEE + (c.broken ? FIX_FEE : 0))}`)),
+          btn('ph-chip', () => this.phone.toast(host.bring(i)), `Que me lo traigan · ${host.towFee(c.broken) === 0 ? 'gratis' : euros(host.towFee(c.broken))}`)),
       ])],
     };
   }

@@ -4,6 +4,8 @@ import { GOODS, goodById, placeName, priceOf, type Site } from '../empire/catalo
 import { Empire, type EmpireNews } from '../empire/empire';
 import type { Wallet } from '../game/economy';
 import type { Inventory } from '../game/inventory';
+import { UPGRADES } from '../empire/upgrades';
+import { doorTab, lawTab, upgradesTab, type UpgradeHooks } from '../ui/upgradesScreen';
 import { staffTab } from '../ui/staffScreen';
 import { deskScreen, goodPicture, saleScreen, shelfScreen } from '../ui/premisesScreen';
 import type { ShopSpec } from '../ui/shop';
@@ -22,6 +24,11 @@ export interface DeskGame {
   closed(): void;
   tell(from: string, text: string): void;
   sound(what: 'cash' | 'box' | 'door'): void;
+  /** La furgoneta de empresa: por qué no puede venir, y que la traigan. */
+  vanBlock(): string | null;
+  van(): void;
+  /** Hay agentes dentro: aún no se cierra. */
+  searching(site: string): boolean;
   /** Ha cambiado algo que da sombra. */
   relit(): void;
 }
@@ -37,8 +44,8 @@ export function lookOf(b: Business): PremisesLook {
   const step = (have: number, most: number, steps: number): number => (have <= 0 || most <= 0 ? 0 : Math.max(1, Math.round((have / most) * steps)));
   const most = [...GOODS].sort((x, y) => b.stock[y.id] - b.stock[x.id])[0]!;
   return {
-    owned: true, stock: step(b.stored, b.type.room, STOCK_STEPS), tint: b.stored > 0 ? most.tint : 0, feed: step(b.feed, b.type.feedRoom, FEED_STEPS),
-    stage: b.batch < 0 ? 0 : Math.min(STAGES, 1 + Math.floor(b.progress * STAGES)), busy: b.work === 'working',
+    owned: true, stock: step(b.stored, b.room, STOCK_STEPS), tint: b.stored > 0 ? most.tint : 0, feed: step(b.feed, b.feedRoom, FEED_STEPS),
+    stage: b.batch < 0 ? 0 : Math.min(STAGES, 1 + Math.floor(b.progress * STAGES)), busy: b.work === 'working', levels: b.levels, sealed: b.sealed > 0, broken: b.broken > 0,
   };
 }
 
@@ -55,6 +62,7 @@ export class PremisesDesk {
     for (const hall of game.world.zone.halls ?? []) if (hall.site) this.halls.set(hall.site.id, hall);
     this.empire = new Empire(sites.filter((s) => this.halls.has(s.id)));
     this.empire.onNews = (news) => this.hear(news);
+    this.empire.missions.equip(game.wallet, game.inventory);
   }
 
   hall(site: string): HallDef | undefined {
@@ -81,7 +89,7 @@ export class PremisesDesk {
     let changed = false;
     for (const [id, hall] of this.halls) {
       const business = this.empire.of(id);
-      if (business) changed = this.game.world.furnish(hall, lookOf(business)) || changed;
+      if (business) changed = this.game.world.furnish(hall, business.sealed > 0 && this.game.searching(id) ? { ...lookOf(business), sealed: false } : lookOf(business)) || changed;
       else if (this.lent.delete(id)) changed = this.game.world.furnish(hall, null) || changed;
       if (business) this.lent.add(id);
     }
@@ -152,6 +160,15 @@ export class PremisesDesk {
       this.dress();
       return said;
     };
+    const better: UpgradeHooks = {
+      wallet: game.wallet, vanBlock: game.vanBlock,
+      improve: (id) => pay(UPGRADES[id].name, () => {
+        if (!empire.improve(b, id, game.wallet)) return 'No ha podido ser.';
+        if (id === 'furgoneta') game.van();
+        return id === 'furgoneta' ? 'Comprada. Te la acercan en un momento.' : 'Hecho. Ya se nota.';
+      }),
+      advise: () => pay('Abogada', () => (!empire.law.lawyerBusy(b) && game.wallet.spend(empire.law.lawyerPrice(b)) && empire.law.advise(b) ? 'Ya está hablado.' : 'Ahora no puede hacer nada.')),
+    };
     game.show(deskScreen(b, {
       money: () => game.wallet.balance, close: () => { this.dress(); game.closed(); },
       supply: (qty) => pay('Material', () => (empire.supply(b, qty, game.wallet) > 0 ? 'Pedido. En un minuto lo tienes en la entrada.' : 'No ha podido ser.')),
@@ -164,10 +181,10 @@ export class PremisesDesk {
         game.wallet.earn(b.withdraw());
         return 'Al bolsillo.';
       }),
-    }, staffTab(empire, b, {
+    }, empire, [...(b.broken > 0 ? [doorTab(empire, b, { wallet: game.wallet, repair: () => pay('Cerrajero', () => (empire.repair(b, game.wallet) ? 'Como nueva.' : 'No te llega.')) })] : []), staffTab(empire, b, {
       money: () => game.wallet.balance,
       hire: (who, role, to) => pay('Adelanto', () => (empire.trade.hire(who, role, b.site.id, game.wallet, to) ? 'sí' : '')) !== '',
-    })));
+    }), upgradesTab(empire, b, better), lawTab(empire, b, better)]));
   }
 
   private shelf(b: Business): void {
@@ -206,7 +223,7 @@ export class PremisesDesk {
     const place = `${type.name}, ${placeName(site)}`;
     if (news.what === 'bought') tell('Gestoría Encina', `Ya está a tu nombre: ${place}. Deja dinero en la caja: cada jornada se cobran ${type.upkeep} €.`);
     else if (news.what === 'arrived') tell('Repartos Tajo', `${place}: entregadas ${news.qty} unidades de ${type.feed?.name.toLowerCase() ?? 'material'}.`);
-    else {
+    else if (news.what === 'stopped') {
       const why = { full: 'no cabe nada más en el almacén', feed: 'se ha acabado el material', input: 'se ha acabado la hierba', debt: 'hay recibos sin pagar' }[news.why as 'full' | 'feed' | 'input' | 'debt'];
       if (why) tell('Gestoría Encina', `${place}: parado, ${why}.`);
     }

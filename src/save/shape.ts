@@ -16,6 +16,8 @@ export const one = <T extends string>(...all: readonly T[]): Check<T> => (v, at)
 export const maybe = <T>(check: Check<T>): Check<T | null> => (v, at) => (v === null || v === undefined ? null : check(v, at));
 /** Puede faltar del todo. */
 export const spare = <T>(check: Check<T>): Check<T | undefined> => (v, at) => (v === undefined ? undefined : check(v, at));
+/** Lo que puede faltar y entonces empieza de cero. */
+export const given = <T>(check: Check<T>, none: () => T): Check<T> => (v, at) => (v === undefined ? none() : check(v, at));
 export const list = <T>(check: Check<T>): Check<T[]> => (v, at) => (Array.isArray(v) ? v.map((x, i) => check(x, `${at}[${i}]`)) : wrong(at, 'una lista'));
 export const record = <T>(check: Check<T>): Check<Record<string, T>> => (v, at) => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return wrong(at, 'un objeto');

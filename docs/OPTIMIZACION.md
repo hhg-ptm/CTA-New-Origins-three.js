@@ -404,3 +404,74 @@ La carga, en la RTX 5050 y sin contar la red, alternando versiones:
 - **El comparador no es del todo repetible:** a veces una parte entera de la partida (plaza, coche o interiores) sale desplazada, también al comparar
   una versión consigo misma. Si difiere una parte completa, hay que repetirla antes de buscar la causa.
 - **Sin medir:** la carga en la 860M.
+
+# Cuarta parte — 2 de enero de 2027
+
+Tras las armas, los maleteros, las cuentas y el guardado. «Antes» es `d0f048e`, en `master`; «viejo», `8aa54f6`, anterior a esas novedades.
+Mismo portátil, enchufado, a 60 Hz. Los datos en bruto no se han guardado en el repositorio.
+
+## Qué había empeorado
+
+| | Viejo | Antes | Diferencia |
+|---|---|---|---|
+| Arranque, RTX 5050 (6 vueltas) | 6,31 s | 6,44 s | +2 % |
+| Arranque, Radeon 860M (6 vueltas) | 6,58 s | 6,70 s | +2 % |
+| `dist/` | 19,23 MB | 19,54 MB | +1,6 % |
+
+FPS, p95, peor fotograma y memoria, iguales dentro del ruido. Las herramientas funcionan con la versión vieja, pero las escenas nuevas no se
+pueden jugar en ella.
+
+## Cambios de esta parte
+
+| Cambio | Antes | Ahora |
+|---|---|---|
+| Cambiarse de ropa, 860M, peor fotograma (5 veces) | 67–100 ms | 33–34 ms, como sin hacer nada |
+| Primer golpe de un coche, procesador, 860M / RTX (una muestra) | 99 / 53 ms | 53 / 39 ms |
+| 24 armas en el suelo, llamadas de dibujo de más | 221 | 141 |
+| Miniaturas, 860M: bloqueos del hilo en los 25 s tras cargar (media de 3) | 2,8 s | 1,0 s |
+| Lo mismo, fotogramas de más de 60 ms | 43 | 18 |
+| Sirenas que se generan | 6 | 4: unos 0,2 s en segundo plano y 1,2 MB menos |
+
+- **Ropa:** al liberar la figura vieja se destruían sus sombreadores y la nueva los compilaba iguales. Se guarda el último material de cada clase.
+- **Choques:** solo se recalcula la chapa que toca el golpe. Da lo mismo, bit a bit, en 48 golpes simulados contra el código anterior.
+- **Armas en el suelo:** comparten aro, material y geometría, así que al recogerlas no queda nada por liberar.
+- **Miniaturas:** las 73 de las tiendas esperaban una a una a la gráfica. Ahora las lee otro hilo; donde no se pueda, se hace como antes.
+  En la RTX no se nota: 1,7 y 2,3 fotogramas de más de 60 ms.
+- `dist/` pasa de 19.539.892 a 19.542.460 bytes.
+
+## Que el juego no cambia
+
+La partida guionizada tiene una parte más, con armas soltadas, ropa y choques: 64 paradas. Frente a `d0f048e`, 0 estados y 0 mallas distintas
+en las cuatro partes; en imagen, el ruido de siempre (23 canales por encima del límite en una parada, con el tope en 20). No salió en una sola
+pasada: con otros programas en marcha, las partes de la plaza y del coche se desplazaban enteras. La del coche difería también al comparar
+`d0f048e` consigo misma, y se dio por buena al coincidir una partida vieja con una nueva.
+
+## Descartado
+
+- **Guardado:** 0,2–0,6 ms por vez, también comprando veinte veces seguidas.
+- **Armas a la espalda:** colgar la primera cuesta 1–3 ms. El tirón era el de la ropa.
+- **Pantalla de inicio:** tras 25 s eligiendo, continuar tarda 0,14–0,27 s. Casi todo se adelanta ya.
+- **Firebase:** un invitado no lo descarga. No hay nada que hacer.
+- **Cánovas en la 860M (30 FPS):** el freno es la gráfica, 25,7 ms, no el procesador, 12,2 ms. Los ahorros sin cambiar la imagen ya se midieron en la
+  segunda parte y suman medio milisegundo. Recortar las esquinas vacías de las hojas cambiaría los árboles lejanos; no se ha probado. Llegar a
+  60 exige bajar resolución o suavizado.
+- **Preparar las calles tras cargar:** ya va por tiempo limitado en cada fotograma. No se ha tocado.
+
+## Sin resolver o sin comprobar
+
+- Tras el primer golpe de un coche queda un fotograma de 100–117 ms en la 860M y de 50–67 en la RTX, igual que antes. Lo gasta Chrome al recibir la
+  geometría nueva.
+- Los 0,12 s de más del arranque: no se ha encontrado la causa.
+- En la RTX, los fotogramas sueltos de 33 ms nada más cargar salían ya en la versión vieja, casi siempre con el procesador libre.
+- El fotograma de 50 ms con sirenas y el de 166 ms al abrir el maletero en la 860M: salieron en una de cada dos vueltas, sin causa encontrada.
+- La ropa en la RTX no se ha vuelto a medir después del cambio. Antes no perdía fotogramas.
+- Firefox, Safari y móviles, también el hilo de las miniaturas.
+- `middle.test.ts` y `warm.test.ts` pasan de su límite de 5 s con el ordenador cargado. Con más tiempo pasan las ocho pruebas.
+- **Rótulos sin letras:** a veces, jugando varias partidas a la vez, las tiendas de la plaza salen con el rótulo liso en `plaza-noche-3p` y
+  `lluvia-3p` (14.105 y 5.673 canales por encima del límite, siempre los mismos). Pasa también en `master` sin esta rama: 1 de 13 partidas, y
+  4 de 12 con ella; mezcladas y con la misma carga, 0 de 6 en cada una. No se sabe la causa ni si llega a verse jugando.
+
+## Con las propiedades ya unidas
+
+Frente a `master` (`db2d349`): 0 estados y 0 mallas distintas en las 64 paradas. En imagen solo difirieron esas dos, por los rótulos; al repetir
+esa parte, 17 canales por encima del límite como mucho.

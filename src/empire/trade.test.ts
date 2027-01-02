@@ -248,6 +248,37 @@ describe('personal', () => {
     expect(from.stock.hierba + to.stock.hierba).toBe(50);
   });
 
+  it('el taller no se atasca aunque el conductor lo llene de hierba', () => {
+    const g = start();
+    const mill = g.empire.of('procesado')!;
+    mill.put('hierba', mill.room);
+    mill.order(20);
+    for (let t = 0; t < SHIFT_S && mill.batch < 0; t += 5) mill.tick(5);
+    // Con un lote en las máquinas, su hueco no se da a nadie.
+    expect(mill.batch).toBeGreaterThanOrEqual(0);
+    expect(mill.put('hierba', 50)).toBe(0);
+    for (let t = 0; t < SHIFT_S; t += 5) { mill.tick(5); mill.put('hierba', 50); }
+    expect(mill.stock.selecta).toBeGreaterThan(5);
+    expect(mill.stored).toBeLessThanOrEqual(mill.room);
+  });
+
+  it('un taller que se guardó ya atascado vuelve a arrancar', () => {
+    const g = start();
+    const mill = g.empire.of('procesado')!;
+    mill.load({ ...mill.save(), stock: { hierba: mill.room }, batch: 9999, cash: 500 });
+    mill.tick(5);
+    expect(mill.stock.selecta).toBeGreaterThan(0);
+  });
+
+  it('si se llevan a un distribuidor, sus clientes vuelven al jugador', () => {
+    const g = start();
+    const dealer = hire(g, 'distribuidor', 'cultivo', 'Centro')!;
+    const client = g.trade.welcome(40)!;
+    expect(g.trade.assign(client, dealer)).toBe(true);
+    g.trade.detain(dealer);
+    expect(client.dealer).toBeNull();
+  });
+
   it('el distribuidor vende, se queda su parte y mete el resto en la caja', () => {
     const g = start();
     const e = hire(g, 'distribuidor', 'trastero', 'Centro')!;

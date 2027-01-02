@@ -56,8 +56,8 @@ export interface Swimsuit {
   wear(on: boolean): void;
 }
 
-/** El armario de casa: lo que ya es suyo, sin nada en venta. */
-export function wardrobeTabs(closet: Closet, wallet: Wallet, swimsuit: Swimsuit): ShopTab[] {
+/** El bañador, que se guarda en el armario de las casas con piscina. Lo demás del armario está en `wardrobe.ts`. */
+export function bathTab(closet: Closet, swimsuit: Swimsuit): ShopTab {
   const bath = (): Offer => ({
     id: 'banador', name: 'Bañador', image: icon('shorts', swimsuit.color), price: 0, text: 'Para la piscina de casa. Al salir a la calle vuelves a lo que llevabas.',
     verb: swimsuit.on ? 'Quitártelo' : 'Ponértelo', tag: swimsuit.on ? 'Puesto' : 'Tuyo',
@@ -67,10 +67,7 @@ export function wardrobeTabs(closet: Closet, wallet: Wallet, swimsuit: Swimsuit)
       return swimsuit.on ? 'Te pones el bañador.' : 'Te quitas el bañador.';
     },
   });
-  return [
-    ...clothesTabs(closet, wallet).map((tab) => ({ ...tab, empty: 'No tienes nada de esto todavía.', offers: () => tab.offers().filter((o) => closet.owned.has(o.id)) })),
-    { title: 'Baño', empty: '', offers: () => [bath()] },
-  ];
+  return { title: 'Baño', empty: '', offers: () => [bath()] };
 }
 
 // -------------------------------------------------------------- peluquería

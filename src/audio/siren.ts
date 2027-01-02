@@ -1,4 +1,4 @@
-import type { Call, Service } from './sirenWave';
+import type { Call, OnDuty } from './sirenWave';
 
 export type { Call, Service } from './sirenWave';
 
@@ -6,7 +6,7 @@ export type { Call, Service } from './sirenWave';
 export interface Blare {
   /** Quién es: mientras no cambie, sigue sonando sin cortarse. */
   id: object;
-  service: Service;
+  service: OnDuty;
   call: Call;
   x: number;
   z: number;
@@ -33,7 +33,7 @@ export const callAt = (clock: number, dist: number): Call => (dist < 45 ? clock 
 
 interface Voice {
   id: object | null;
-  service: Service;
+  service: OnDuty;
   call: Call;
   source: AudioBufferSourceNode;
   fade: GainNode;
@@ -52,7 +52,7 @@ interface Seat {
 export class Sirens {
   private readonly seats: Seat[] = [];
 
-  constructor(private readonly ctx: AudioContext, out: AudioNode, street: AudioNode, private readonly wave: (service: Service, call: Call) => AudioBuffer | undefined) {
+  constructor(private readonly ctx: AudioContext, out: AudioNode, street: AudioNode, private readonly wave: (service: OnDuty, call: Call) => AudioBuffer | undefined) {
     for (let i = 0; i < MAX_SIRENS; i += 1) {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';

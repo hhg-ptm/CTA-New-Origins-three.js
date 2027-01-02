@@ -34,6 +34,8 @@ export interface Spot {
   at: Vec2 & { y: number };
   /** Hacia dónde se queda mirando. */
   face: number;
+  /** Medidas de la pantalla o de la cabina, si no son las de siempre. */
+  size?: { w: number; h: number; d: number };
 }
 
 /**

@@ -74,6 +74,11 @@ export class IsoCamera {
     this.wantedDistance = THREE.MathUtils.clamp(distance, CAMERA.distanceMin, CAMERA.distanceMax);
   }
 
+  /** Lo cerca que se ha pedido la cámara, en metros. */
+  get zoom(): number {
+    return this.wantedDistance;
+  }
+
   /** Coloca la cámara de golpe (inicio, teletransporte y capturas). */
   look(yawDeg: number, pitchDeg: number, distance: number): void {
     this.yaw = this.wantedYaw = rad(yawDeg);

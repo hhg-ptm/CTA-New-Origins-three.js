@@ -996,6 +996,30 @@ export class Crowd {
     return [...out.values()];
   }
 
+  /** Con quién hay trato de verdad: no basta con saber su nombre. */
+  friends(): number[] {
+    const warm = (m: Pick<Mind, 'rapport' | 'met' | 'grudge' | 'wronged'>): boolean => m.met && m.rapport >= 3 && m.grudge < 0.3 && !m.wronged;
+    const out = new Set([...this.memories].filter(([, m]) => warm(m)).map(([who]) => who));
+    for (const [agent, m] of this.minds) if (agent.who !== undefined && !m.person.service) { if (warm(m) && agent.alive) out.add(agent.who); else out.delete(agent.who); }
+    return [...out].filter((who) => !this.gone.has(who));
+  }
+
+  /** Viene a casa del jugador y aparece ya en la puerta, sin que se le haya visto llegar. Nada, si anda metido en otra cosa. */
+  usher(who: number, at: Vec2, p: Presence): Mind | null {
+    const old = [...this.minds.values()].find((m) => m.self.who === who && m.self.resident);
+    if (old) {
+      if (old.self.seat || !old.self.alive || old === this.hostage || this.heist?.thief === old || this.cited.has(who) || (!old.self.away && (!ROUTINE.has(old.act) || old.mustCall))) return null;
+      this.erase(old);
+    }
+    return this.summon(who, at, p, false);
+  }
+
+  /** Se va sin más: donde está no hay calle por la que seguir. */
+  dismiss(who: number): void {
+    const m = this.cited.get(who);
+    if (m) this.erase(m);
+  }
+
   /** Un detalle con alguien, aunque no esté delante. */
   favour(who: number): void {
     const m = [...this.minds.values()].find((o) => (o.self.who ?? o.self.id) === who);

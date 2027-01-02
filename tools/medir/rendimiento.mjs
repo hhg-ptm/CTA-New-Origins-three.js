@@ -1,6 +1,7 @@
 // Fotogramas en un recorrido con el reloj de verdad. node rendimiento.mjs <compilado> <dedicada|integrada> [escenas] [--perfil] [--ya] [--json salida]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { aqui, play } from './navegador.mjs';
+import { news } from './novedades.mjs';
 import { middle, pin } from './pasadas.mjs';
 import { profile } from './perfil.mjs';
 
@@ -90,6 +91,7 @@ const SCENES = {
   'discoteca': [5, spot(discoteca.x, discoteca.z, 1)],
   'tiros': [0, async () => { await spot(566, -529, 12)(); await run(() => __cta.arm('smg')); }, async () => { await run(() => { __cta.hold('right', true); __cta.hold('left', true); }); await wait(7000); await run(() => { __cta.hold('left', false); __cta.hold('right', false); }); }],
 };
+Object.assign(SCENES, news({ page, run, key, tap, spot, wait, seat, ruta }));
 
 const results = {};
 const round = (v) => Math.round(v * 10) / 10;

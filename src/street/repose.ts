@@ -1,8 +1,8 @@
-import { inFrame, inMap, bonesOf, lieDown, Passage, sitDown, standing, WASHING, type Bones, type Stance } from '../core/repose';
+import { inFrame, inMap, bonesOf, lieDown, mirrored, Passage, sitDown, standing, WASHING, type Bones, type Stance } from '../core/repose';
 import type { Spot } from '../world/estates/villa';
 
 /** Lo que se hace con el cuerpo en un mueble. */
-export type RestKind = 'sofa' | 'bed' | 'shower';
+export type RestKind = 'sofa' | 'seat' | 'bed' | 'shower';
 
 /** El cuerpo, colocado por la cadera en el mapa. */
 export interface Placed {
@@ -94,8 +94,12 @@ export class Repose {
 
   /** Las posturas de ese mueble, empezando por estar de pie a su lado. */
   private keys({ kind, spot, floorY }: Rest): readonly Stance[] {
-    if (kind === 'sofa') return sitDown(spot.at.y - floorY);
-    if (kind === 'bed') return lieDown(spot.at.y - floorY, Math.abs(inFrame(spot.at, spot.face, spot.stand.x, spot.stand.z).s) - 0.38);
+    if (kind === 'sofa' || kind === 'seat') return sitDown(spot.at.y - floorY);
+    if (kind === 'bed') {
+      const { s } = inFrame(spot.at, spot.face, spot.stand.x, spot.stand.z);
+      const keys = lieDown(spot.at.y - floorY, Math.abs(s) - 0.38);
+      return s > 0 ? keys.map(mirrored) : keys;
+    }
     return [standing(0, 0, 0)];
   }
 
@@ -105,6 +109,7 @@ export class Repose {
     if (rest.stage === 'wash') return { move: 'Salir de la ducha' };
     if (rest.stage !== 'stay') return {};
     if (rest.kind === 'sofa') return { use: 'Cambiar de canal', move: 'Levantarte' };
+    if (rest.kind === 'seat') return { move: 'Levantarte' };
     return { use: `Dormir ${this.hours} horas, hasta las ${clock(this.game.hour() + this.hours)}`, grab: 'Otras horas', move: 'Levantarte' };
   }
 
@@ -115,7 +120,7 @@ export class Repose {
   /** La tecla de usar, ya en su sitio. */
   use(): void {
     const { rest, game } = this;
-    if (rest?.stage !== 'stay') return;
+    if (rest?.stage !== 'stay' || rest.kind === 'seat') return;
     if (rest.kind === 'sofa') game.note(game.zap());
     else if (game.hunted()) game.note('Con la policía detrás no hay quien duerma.');
     else this.to('doze');

@@ -178,6 +178,18 @@ export class Materials {
     return this.cached(`cloth:${color}`, () => this.make('cloth', color, 0.96));
   }
 
+  /** Suelo de una vivienda, del color que elija su dueño. */
+  flooring(kind: 'wood' | 'clay' | 'tile' | 'stone' | 'polished' | 'carpet', color: number): THREE.MeshStandardMaterial {
+    if (kind === 'carpet') return this.cloth(color);
+    const [paint, roughness, relief] = ({ wood: ['planks', 0.5, 0.6], clay: ['clayTile', 0.45, 0.6], tile: ['slabs', 0.38, 0.3], stone: ['granite', 0.28, 0.15], polished: ['slabs', 0.16, 0.12] } as const)[kind];
+    return this.cached(`floor:${kind}:${color}`, () => {
+      const made = this.make(paint, color, roughness, 0, relief);
+      // La losa pintada es ocre: se le quita su color para que salga el pedido, también el blanco.
+      if (paint === 'slabs') made.color.setRGB(made.color.r / 0.53, made.color.g / 0.46, made.color.b / 0.36);
+      return made;
+    });
+  }
+
   surface(kind: Surface): THREE.MeshStandardMaterial {
     return this.cached(kind, () => {
       const s = SURFACES[kind];

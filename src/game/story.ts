@@ -109,6 +109,11 @@ export class Story {
     return CUT[this.ending ?? 'none'];
   }
 
+  /** Solo está citado: cualquier otro encargo que se haya aceptado se lee antes. */
+  get waiting(): boolean {
+    return this.step === 'called';
+  }
+
   /** Lo que hay que hacer ahora, para la pantalla. */
   get label(): string | null {
     switch (this.step) {

@@ -6,11 +6,15 @@ import { Client, clientsMost, TRUST_RECOMMEND, TRUST_VISIT, type SavedClient } f
 import { TICK_S } from './clock';
 import { ANSWER_S, ASK_GAP_S, LATER_S, MEET_S, OPEN_MOST, PICKUP_AFTER_S, PICKUP_WAIT_S, SERVE_S, waiting, type Order } from './orders';
 import { findPerson } from './people';
-import { CARRY, COMMISSION, DEALER_CLIENTS, Employee, HAUL, POSTS, ROLES, STREET_SALES, wageOf, type Role, type SavedEmployee } from './staff';
+import { HELD_SHIFTS } from './law';
+import { visitRate } from './upgrades';
+import { CARRY, COMMISSION, DEALER_CLIENTS, Employee, HAUL, HANDS_MOST, POSTS, ROLES, STREET_SALES, wageOf, type Role, type SavedEmployee } from './staff';
 
 /** Lo que vende el mayorista: hierba, más cara que cultivarla. */
 export const WHOLESALE = { good: 'hierba', price: 10, packs: [5, 10, 20] } as const satisfies { good: GoodId; price: number; packs: readonly number[] };
 
+/** Jornadas que una banda retiene a alguien por quien nadie paga. */
+const HOSTAGE_SHIFTS = 2;
 /** La confianza no baja de aquí por no contestar. */
 const UNANSWERED_LEAST = 5;
 
@@ -22,6 +26,7 @@ export type TradeNews =
   | { what: 'recommended'; client: Client; by: number }
   | { what: 'left'; client: Client }
   | { what: 'quit'; employee: Employee }
+  | { what: 'freed'; employee: Employee }
   | { what: 'empty'; employee: Employee };
 
 export interface SavedTrade {
@@ -30,15 +35,19 @@ export interface SavedTrade {
   clients: SavedClient[];
   orders: Order[];
   staff: SavedEmployee[];
+  /** Detenidos en un registro o, con `by`, en manos de una banda, y las jornadas que aún esperan. */
+  held?: { employee: SavedEmployee; left: number; by?: string | undefined }[] | undefined;
   next: number;
   sales: number;
   income: number;
+  /** Pagado del bolsillo en mercancía y adelantos. Falta en las partidas de antes del libro de cuentas. */
+  outlay?: number | undefined;
 }
 
 /** Lo que el comercio necesita saber de fuera. */
 export interface Market {
   /** Sitios de la calle donde quedar, a mano del jugador. */
-  places(rnd: () => number): string | null;
+  places(rnd: () => number, not?: readonly string[]): string | null;
   /** ¿Lleva encima el jugador algo de esto? */
   carries(good: GoodId): boolean;
   /** Ya no está entre los vivos. */
@@ -55,10 +64,15 @@ export class Trade {
   clients: Client[] = [];
   orders: Order[] = [];
   staff: Employee[] = [];
+  /** Detenidos en un registro, y las jornadas que aún esperan a que los saquen. */
+  held: { employee: Employee; left: number; by?: string | undefined }[] = [];
+  /** Parte que se ahorra en el material quien se lleva bien con el proveedor. */
+  rebate = 0;
   supplier: number | null = null;
   /** Ventas hechas en persona y euros ingresados por cualquier vía. */
   sales = 0;
   income = 0;
+  outlay = 0;
   market: Market = ALONE;
   onNews: ((news: TradeNews) => void) | null = null;
   private nextId = 1;
@@ -72,8 +86,17 @@ export class Trade {
     return this.supplier !== null || this.staff.length > 0;
   }
 
-  private get taken(): Set<number> {
-    return new Set([...this.clients.map((c) => c.who), ...this.staff.map((e) => e.who), ...(this.supplier === null ? [] : [this.supplier])]);
+  /** Alguien ha salido cargado de un local. */
+  onVisit: ((business: Business) => void) | null = null;
+  /** Se ha vendido: dónde (un sitio, un local o un barrio), cuánto y si ha sido el jugador. */
+  onSold: ((where: string, qty: number, by: 'you' | 'crew') => void) | null = null;
+  /** Lo que se vende en un barrio según quién mande en él. */
+  draw: (barrio: string | null) => number = () => 1;
+  /** Gente ocupada en otra cosa del jugador. */
+  borrowed: () => readonly number[] = () => [];
+
+  get taken(): Set<number> {
+    return new Set([...this.borrowed(), ...this.clients.map((c) => c.who), ...this.staff.map((e) => e.who), ...this.held.map((h) => h.employee.who), ...(this.supplier === null ? [] : [this.supplier])]);
   }
 
   client(who: number): Client | undefined {
@@ -144,7 +167,7 @@ export class Trade {
   /** Locales en los que se le puede atender: con existencias bastantes. */
   rooms(order: Order): Business[] {
     const client = this.client(order.who);
-    return order.kind !== 'street' || !client || client.trust < TRUST_VISIT ? [] : this.businesses.filter((b) => b.stock[order.good] >= order.qty);
+    return order.kind !== 'street' || !client || client.trust < TRUST_VISIT ? [] : this.businesses.filter((b) => b.sealed === 0 && b.stock[order.good] >= order.qty);
   }
 
   /** Que venga a recogerlo: se aparta lo suyo. */
@@ -152,7 +175,7 @@ export class Trade {
     const business = this.rooms(order).find((b) => b.site.id === site);
     if (order.state !== 'asked' || !business) return false;
     const held = business.reserve(order.good, order.qty);
-    Object.assign(order, { state: 'set', kind: 'pickup', place: site, held, due: PICKUP_AFTER_S, left: PICKUP_AFTER_S + PICKUP_WAIT_S, price: Math.max(1, Math.round(order.price * 0.95)) });
+    Object.assign(order, { state: 'set', kind: 'pickup', place: site, held, due: PICKUP_AFTER_S, left: PICKUP_AFTER_S + PICKUP_WAIT_S, price: Math.max(1, Math.round(order.price * visitRate(business.levels))) });
     return true;
   }
 
@@ -181,6 +204,7 @@ export class Trade {
       const qty = Math.min(order.qty, inventory.room(good), Math.floor(wallet.balance / order.price));
       if (qty <= 0 || !wallet.spend(qty * order.price)) return null;
       inventory.add(good, qty);
+      this.outlay += qty * order.price;
       this.close(order);
       if (this.clients.length === 0) this.introduce();
       return { qty, euros: -qty * order.price };
@@ -188,13 +212,33 @@ export class Trade {
     if (!client) return null;
     const qty = order.kind === 'pickup' ? order.held : Math.min(order.qty, inventory.count(good.id));
     if (qty <= 0 || (order.kind === 'street' && !inventory.remove(good.id, qty))) return null;
-    if (order.kind === 'pickup') this.business(order.place)?.hand(qty);
+    if (order.kind === 'pickup') this.visited(order.place, qty);
     order.held = 0;
     const euros = qty * order.price;
     wallet.earn(euros);
+    this.onSold?.(order.place, qty, 'you');
     this.close(order);
     this.settle(client, qty, euros, true, qty / order.qty);
     return { qty, euros };
+  }
+
+  /** Un cliente que está de visita se queda con algo de lo que el jugador lleve encima. */
+  sellAtHome(client: Client, inventory: Inventory, wallet: Wallet): { good: GoodId; qty: number; euros: number } | null {
+    const good = client.wants(new Set(GOODS.filter((g) => inventory.count(g.id) > 0).map((g) => g.id)));
+    const qty = Math.min(client.quantity(this.rnd), inventory.count(good));
+    // Con un pedido a medias, se arregla por donde se pidió.
+    if (qty <= 0 || this.orders.some((o) => o.who === client.who) || !inventory.remove(good, qty)) return null;
+    const euros = qty * client.pays(good);
+    wallet.earn(euros);
+    this.settle(client, qty, euros, true);
+    return { good, qty, euros };
+  }
+
+  /** Sale de un local lo que tenía apartado, y alguien puede verlo salir. */
+  private visited(site: string, qty: number): void {
+    const b = this.business(site);
+    b?.hand(qty);
+    if (b) this.onVisit?.(b);
   }
 
   /** Apunta una venta y lo que trae: confianza, y a veces alguien nuevo. */
@@ -230,10 +274,11 @@ export class Trade {
     if (!business) return 0;
     const posts = POSTS[business.kind];
     const here = this.at(site);
-    if (role === 'distribuidor') return posts.dealers - here.filter((e) => e.role === role).length;
+    if (role === 'distribuidor' || role === 'seguridad') return (role === 'seguridad' ? posts.guards : posts.dealers) - here.filter((e) => e.role === role).length;
     // Uno que mande y uno que conduzca bastan; sin máquinas no hacen falta manos.
     if (role !== 'trabajador' ? here.some((e) => e.role === role) : !business.type.recipe) return 0;
-    return posts.staff - here.filter((e) => e.role !== 'distribuidor').length;
+    if (role === 'trabajador' && here.filter((e) => e.role === role).length >= HANDS_MOST) return 0;
+    return posts.staff + (business.levels.ampliacion ?? 0) - here.filter((e) => e.role !== 'distribuidor' && e.role !== 'seguridad').length;
   }
 
   /** Quién se ofrece esta jornada para un puesto: los mismos mientras dure. */
@@ -255,6 +300,7 @@ export class Trade {
   /** Contrata a alguien; se le adelanta una jornada, que sale del bolsillo. */
   hire(who: number, role: Role, site: string, wallet: Wallet, to: string | null = null): Employee | null {
     if (this.vacancies(site, role) <= 0 || this.taken.has(who) || !wallet.spend(wageOf(who, role))) return null;
+    this.outlay += wageOf(who, role);
     const employee = new Employee(who, role, site);
     employee.to = to;
     this.staff.push(employee);
@@ -268,6 +314,43 @@ export class Trade {
     const business = this.business(employee.site);
     if (business) for (const g of GOODS) business.put(g.id, employee.bag[g.id] ?? 0);
     employee.bag = {};
+  }
+
+  /** Registran un local: quien venía a recoger se vuelve a casa. */
+  evict(site: string): void {
+    for (const o of this.orders.filter((one) => one.kind === 'pickup' && one.place === site)) {
+      this.close(o);
+      this.onNews?.({ what: 'gone', order: o, why: 'lost' });
+    }
+  }
+
+  /** Se lo llevan la policía o, con `by`, una banda: no trabaja ni cobra hasta que alguien lo saque. Sus clientes vuelven al jugador. */
+  detain(employee: Employee, by?: string): void {
+    this.staff = this.staff.filter((e) => e !== employee);
+    for (const c of this.clients) if (c.dealer === employee.who) c.dealer = null;
+    this.held.push({ employee, left: by === undefined ? HELD_SHIFTS : HOSTAGE_SHIFTS, by });
+  }
+
+  /** Sale y vuelve a su puesto, agradecido; si el puesto está cogido, se queda sin él. */
+  free(who: number): Employee | null {
+    const employee = this.held.find((h) => h.employee.who === who)?.employee;
+    this.held = this.held.filter((h) => h.employee.who !== who);
+    if (!employee || !this.business(employee.site) || this.vacancies(employee.site, employee.role) <= 0) return null;
+    employee.morale = 100;
+    this.staff.push(employee);
+    return employee;
+  }
+
+  /** Un conocido nuevo que llega por otra vía que las ventas. */
+  welcome(trust: number): Client | null {
+    if (this.clients.length >= clientsMost(this.businesses.length)) return null;
+    const who = findPerson(this.rnd, this.taken, this.market.lost);
+    if (who === null) return null;
+    const client = new Client(who);
+    client.trust = trust;
+    client.next = 60 + this.rnd() * 240;
+    this.clients.push(client);
+    return client;
   }
 
   /** Pasa un cliente a un distribuidor, o se lo queda el jugador con `null`. */
@@ -353,12 +436,13 @@ export class Trade {
     const client = this.client(order.who);
     if (!business || !boss || !client || this.market.ready?.(order.who) === false) return false;
     const { held } = order;
-    business.hand(held);
+    this.visited(order.place, held);
     order.held = 0;
     this.close(order);
     business.deposit(held * order.price);
     boss.sold += held;
     boss.earned += held * order.price;
+    this.onSold?.(order.place, held, 'crew');
     this.settle(client, held, held * order.price, false);
     this.onNews?.({ what: 'served', order, by: boss.who });
     return true;
@@ -387,8 +471,17 @@ export class Trade {
   }
 
   private payday(): void {
+    for (const h of [...this.held]) if ((h.left -= 1) <= 0) {
+      // Una banda acaba soltando a quien nadie reclama: vuelve, pero no lo olvida.
+      const back = h.by === undefined ? null : this.free(h.employee.who);
+      if (back) back.morale = 45;
+      this.held = this.held.filter((o) => o !== h);
+      this.onNews?.(back ? { what: 'freed', employee: back } : { what: 'quit', employee: h.employee });
+    }
     for (const e of [...this.staff]) {
       const business = this.business(e.site);
+      // Con el local precintado, ni se trabaja ni se cobra.
+      if (business && business.sealed > 0 && e.role !== 'distribuidor') continue;
       const paid = e.role === 'distribuidor' || (business !== undefined && business.cash >= e.wage);
       if (paid && business && e.wage > 0) {
         business.cash -= e.wage;
@@ -406,8 +499,9 @@ export class Trade {
   /** Lo fabricado va al otro local; lo que aquí se transforma, se queda. */
   private haul(e: Employee): void {
     const [from, to] = [this.business(e.site), e.to === null ? undefined : this.business(e.to)];
-    if (!from || !to || from === to) return;
-    let left = Math.round(HAUL * e.effort);
+    if (!from || !to || from === to || to.sealed > 0) return;
+    const van = this.businesses.some((b) => b.levels.furgoneta);
+    let left = Math.round(HAUL * e.effort * (van ? 2 : 1));
     for (const g of GOODS) {
       if (from.type.recipe?.from === g.id) continue;
       const moved = Math.min(left, from.stock[g.id], to.space);
@@ -420,12 +514,12 @@ export class Trade {
   /** El encargado pide material cuando queda para menos de dos lotes, si la caja da para ello y para la jornada. */
   private manage(e: Employee): void {
     const business = this.business(e.site);
-    const { feed, recipe, upkeep } = business?.type ?? {};
-    if (!business || !feed || !recipe || business.ordered > 0 || business.feed >= recipe.batch * 2) return;
-    const spare = Math.floor((business.cash - upkeep! - this.at(e.site).reduce((sum, one) => sum + one.wage, 0)) / feed.price);
+    const { feed, recipe } = business?.type ?? {};
+    if (!business || business.sealed > 0 || !feed || !recipe || business.ordered > 0 || business.feed >= recipe.batch * 2) return;
+    const spare = Math.floor((business.cash - business.upkeep - this.at(e.site).reduce((sum, one) => sum + one.wage, 0)) / (feed.price * (1 - this.rebate)));
     const qty = Math.min(recipe.batch * 3, business.feedSpace, spare);
     if (qty < recipe.batch) return;
-    business.cash -= qty * feed.price;
+    business.cash -= Math.round(qty * feed.price * (1 - this.rebate));
     business.order(qty);
   }
 
@@ -434,7 +528,7 @@ export class Trade {
     const business = this.business(e.site);
     if (!business) return;
     if (shift) {
-      for (const g of [...GOODS].reverse()) if (business.type.recipe?.from !== g.id) e.bag[g.id] = (e.bag[g.id] ?? 0) + business.take(g.id, CARRY - e.load);
+      if (business.sealed === 0) for (const g of [...GOODS].reverse()) if (business.type.recipe?.from !== g.id) e.bag[g.id] = (e.bag[g.id] ?? 0) + business.take(g.id, CARRY - e.load);
       if (e.load === 0) this.onNews?.({ what: 'empty', employee: e });
     }
     const has = (): Set<GoodId> => new Set(GOODS.filter((g) => (e.bag[g.id] ?? 0) > 0).map((g) => g.id));
@@ -443,6 +537,7 @@ export class Trade {
       const euros = Math.round(moved * price * (1 - COMMISSION));
       e.bag[good] = (e.bag[good] ?? 0) - moved;
       e.sold += moved;
+      if (e.to !== null && moved > 0) this.onSold?.(e.to, moved, 'crew');
       e.earned += euros;
       business.deposit(euros);
       return euros;
@@ -456,7 +551,7 @@ export class Trade {
     }
     // Dos en el mismo barrio se reparten la gente.
     const rivals = this.staff.filter((o) => o.role === 'distribuidor' && o.to === e.to).length;
-    e.spare += (STREET_SALES * e.effort * TICK_S) / 720 / rivals;
+    e.spare += (STREET_SALES * e.effort * this.draw(e.to) * TICK_S) / 720 / rivals;
     if (e.spare < 1) return;
     e.spare -= 1;
     const [good] = [...has()];
@@ -465,9 +560,9 @@ export class Trade {
 
   // ----------------------------------------------------------------- partida
 
-  save(): SavedTrade {
-    const { supplier, clients, orders, staff, nextId, sales, income } = this;
-    return { supplier, clients: clients.map((c) => c.save()), orders: orders.map((o) => ({ ...o })), staff: staff.map((e) => e.save()), next: nextId, sales, income };
+  save(): Omit<SavedTrade, 'held' | 'outlay'> & { outlay: number; held: { employee: SavedEmployee; left: number; by: string | undefined }[] } {
+    const { supplier, clients, orders, staff, nextId, sales, income, outlay } = this;
+    return { supplier, clients: clients.map((c) => c.save()), orders: orders.map((o) => ({ ...o })), staff: staff.map((e) => e.save()), held: this.held.map(({ employee, left, by }) => ({ employee: employee.save(), left, by })), next: nextId, sales, income, outlay };
   }
 
   /** Quien no cuadre con los locales que hay, o salga dos veces, se descarta. */
@@ -477,6 +572,7 @@ export class Trade {
     const seen = new Set<number>(saved.supplier === null ? [] : [saved.supplier]);
     const fresh = (who: number): boolean => !seen.has(who) && (seen.add(who), true);
     for (const s of saved.staff) if (this.business(s.site) && (s.to === null || s.role !== 'conductor' || this.business(s.to)) && fresh(s.who)) this.staff.push(Employee.load(s));
+    this.held = (saved.held ?? []).filter(({ employee: e }) => this.business(e.site) && fresh(e.who)).map(({ employee, left, by }) => ({ employee: Employee.load(employee), left, by }));
     this.clients = saved.clients.filter((c) => fresh(c.who)).map((c) => Client.load(c));
     for (const c of this.clients) if (c.dealer !== null && this.employee(c.dealer)?.role !== 'distribuidor') c.dealer = null;
     for (const b of this.businesses) b.reserved = 0;
@@ -485,5 +581,6 @@ export class Trade {
     this.nextId = Math.max(saved.next, 1, ...this.orders.map((o) => o.id + 1));
     this.sales = saved.sales;
     this.income = saved.income;
+    this.outlay = saved.outlay ?? 0;
   }
 }

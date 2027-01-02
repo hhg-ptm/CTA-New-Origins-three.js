@@ -29,15 +29,25 @@ export const deskAt = ({ w, d }: Size): Spot => ({ x: -w / 2 + WALL + 0.85, z: -
 /** Palé de material, junto a la puerta; solo lo hay donde se produce. */
 export const feedAt = (kind: PremisesKind, { w }: Size): Spot | null => (kind === 'trastero' || kind === 'centro' ? null : { x: -w / 2 + WALL + 0.65, z: -1.3 });
 
-export function racksOf(kind: PremisesKind, { w, d }: Size): Rack[] {
-  const side = (z: number, long: number): Rack => ({ x: w / 2 - WALL - 0.3, z, w: 0.6, d: long, shelves: 4, gap: 0.55 });
+/** `more`: baldas de más que se le han puesto. */
+export function racksOf(kind: PremisesKind, { w, d }: Size, more = 0): Rack[] {
+  const side = (z: number, long: number): Rack => ({ x: w / 2 - WALL - 0.3, z, w: 0.6, d: long, shelves: 4 + more, gap: 0.55 });
   if (kind === 'trastero') return [side(-d + 1.4, 2), side(-d + 3.6, 2)];
   if (kind === 'cultivo') return [side(-d + 1.6, 2.2), side(-d + 4, 2.2)];
   if (kind === 'centro') {
-    const tall = (x: number, z: number): Rack => ({ x, z, w: 1.2, d: 5, shelves: 3, gap: 1.35 });
+    const tall = (x: number, z: number): Rack => ({ x, z, w: 1.2, d: 5, shelves: 3 + more, gap: 1.35 });
     return [tall(w / 2 - 1, -d + 3.2), tall(w / 2 - 1, -d + 8.8), tall(w / 2 - 1, -d + 14.4), tall(5, -d + 4.4), tall(5, -d + 10.6), tall(-5, -d + 5.6), tall(-5, -d + 11.8)];
   }
   return [side(-d + 1.6, 2.2), side(-d + 4, 2.2), side(-d + 6.4, 2.2)];
+}
+
+/** Altillo: encima de las estanterías o, donde son altas, de la línea de embalaje. Por debajo se pasa de pie. */
+export function loftAt(kind: PremisesKind, size: Size): Spot & { w: number; d: number; y: number } {
+  if (kind === 'centro') return { x: -size.w / 2 + WALL + 1, z: packingAt(size).z, w: 2, d: 7, y: 3.3 };
+  const racks = racksOf(kind, size);
+  const ends = racks.flatMap((r) => [r.z - r.d / 2, r.z + r.d / 2]);
+  const [far, near] = [Math.min(...ends), Math.max(...ends)];
+  return { x: size.w / 2 - WALL - 0.75, z: (far + near) / 2, w: 1.6, d: near - far, y: 3.25 };
 }
 
 /** Bancadas de un cultivo: centro de cada una. */

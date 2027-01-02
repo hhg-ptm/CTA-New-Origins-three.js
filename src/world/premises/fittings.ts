@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { PremisesKind } from '../../empire/catalog';
+import type { Levels } from '../../empire/upgrades';
 import { bakeMetricUv, type Materials } from '../../render/materials';
 import { mergeStatic } from '../../render/merge';
+import { betterments, tape, wreckage } from './betterments';
 import { gearOf, GLOW, labWork, workshopWork, type Put, type Tube } from './gear';
-import { deskAt, feedAt, racksOf, traysOf, TRAY, type Rack } from './layout';
+import { deskAt, feedAt, loftAt, racksOf, traysOf, TRAY, type Rack } from './layout';
 
 /** Lo que se ve del negocio desde dentro. Son escalones: el local solo se rehace cuando cambia uno. */
 export interface PremisesLook {
@@ -18,35 +20,66 @@ export interface PremisesLook {
   stage: number;
   /** Con las máquinas y las lámparas en marcha. */
   busy: boolean;
+  /** Mejoras puestas, y si la policía lo ha cerrado. */
+  levels?: Levels;
+  sealed?: boolean;
+  /** Le han reventado la puerta. */
+  broken?: boolean;
 }
 export const STOCK_STEPS = 12;
 export const FEED_STEPS = 6;
 export const STAGES = 4;
 export const BARE: PremisesLook = { owned: false, stock: 0, tint: 0, feed: 0, stage: 0, busy: false };
 
-type Layer = 'gear' | 'stock' | 'feed' | 'work';
-interface Size { w: number; d: number; h: number }
+type Layer = 'gear' | 'stock' | 'feed' | 'work' | 'extras' | 'tape' | 'wreck';
+/** Lo que se quita de la vista junto con un muro o con la cubierta. */
+export type Side = 'left' | 'right' | 'back' | 'front' | 'roof';
+interface Size { w: number; d: number; h: number; door?: number | undefined; gate?: number | undefined }
 
 /** El interior de un local, por capas: se rehace solo la que ha cambiado. */
 export class Fittings {
   readonly root = new THREE.Group();
   private readonly layers = new Map<Layer, { key: string; group: THREE.Group }>();
+  /** Muros y cubierta que ahora no se dibujan, y lo que va colgado de cada uno. */
+  private readonly gone: Record<Side, boolean> = { left: false, right: false, back: false, front: false, roof: false };
 
   constructor(private readonly mats: Materials, private readonly kind: PremisesKind, private readonly size: Size) {
     this.show(BARE);
   }
 
   show(look: PremisesLook): boolean {
-    const { owned, stock, tint, feed, stage, busy } = look;
+    const { owned, stock, tint, feed, stage, busy, levels = {}, sealed = false, broken = false } = look;
+    const [more, loft] = [levels.almacen ?? 0, (levels.ampliacion ?? 0) > 0];
     return [
-      this.layer('gear', `${owned}`, (put, tube) => { if (owned) this.gear(put, tube); else this.derelict(put); }),
-      this.layer('stock', owned ? `${stock} ${tint}` : '', (put) => this.boxes(put, stock, tint)),
+      this.layer('gear', `${owned} ${more}`, (put, tube) => { if (owned) this.gear(put, tube, more); else this.derelict(put); }),
+      this.layer('stock', owned ? `${stock} ${tint} ${more} ${loft}` : '', (put) => this.boxes(put, stock, tint, more, loft), loft),
       this.layer('feed', owned ? `${feed}` : '', (put) => this.sacks(put, feed)),
       this.layer('work', owned ? `${stage} ${busy}` : '', (put, tube, group) => this.work(put, tube, group, stage, busy)),
+      this.layer('extras', owned ? JSON.stringify(levels) : '', (put, tube) => betterments(put, tube, this.mats, this.kind, this.size, levels), true),
+      this.layer('tape', sealed ? 'sí' : '', (put) => tape(put, this.mats, this.size)),
+      this.layer('wreck', broken ? 'sí' : '', (put) => wreckage(put, this.mats, this.size)),
     ].some(Boolean);
   }
 
-  private layer(name: Layer, key: string, build: (put: Put, tube: Tube, group: THREE.Group) => void): boolean {
+  /** Quita o pone lo que cuelga de un muro: sin él, flotaría delante de la cámara. */
+  cut(side: Side, gone: boolean): void {
+    if (this.gone[side] === gone) return;
+    this.gone[side] = gone;
+    for (const { group } of this.layers.values()) for (const part of group.children) if (part.name === side) part.visible = !gone;
+  }
+
+  /** De qué cuelga lo que hay en un punto; `null`, si se apoya en el suelo o en un mueble. */
+  private side = (x: number, y: number, z: number): Side | null => {
+    const { w, d, h } = this.size;
+    const loft = loftAt(this.kind, this.size);
+    if (y > loft.y - 0.3 && Math.abs(x - loft.x) < loft.w / 2 + 0.1 && Math.abs(z - loft.z) < loft.d / 2 + 0.1 && Math.abs(x) > 1) return loft.x > 0 ? 'right' : 'left';
+    if (Math.abs(x) > w / 2 - 0.5) return x > 0 ? 'right' : 'left';
+    if (z > -0.5) return 'front';
+    if (z < -d + 0.65 && (y > 1.3 || z < -d + 0.3)) return 'back';
+    return y > h - 1.65 ? 'roof' : null;
+  };
+
+  private layer(name: Layer, key: string, build: (put: Put, tube: Tube, group: THREE.Group) => void, hangs = false): boolean {
     const had = this.layers.get(name);
     if (had?.key === key) return false;
     had?.group.removeFromParent();
@@ -55,12 +88,22 @@ export class Fittings {
     const group = new THREE.Group();
     this.layers.set(name, { key, group });
     if (key) {
+      const parts = new Map<Side, THREE.Group>();
+      const home = (x: number, y: number, z: number): THREE.Group => {
+        const side = hangs ? this.side(x, y, z) : null;
+        if (!side) return group;
+        const part = parts.get(side) ?? new THREE.Group();
+        part.name = side;
+        part.visible = !this.gone[side];
+        parts.set(side, part);
+        return part;
+      };
       const add = (geometry: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
         const mesh = new THREE.Mesh(geometry, mat);
         mesh.position.set(x, y, z);
         mesh.castShadow = mat !== GLOW.white && mat !== GLOW.grow && mat !== GLOW.amber && mat !== this.mats.pane;
         mesh.receiveShadow = true;
-        group.add(mesh);
+        home(x, y, z).add(mesh);
         return mesh;
       };
       build((mat, w, h, d, x, y, z) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z), (mat, r, long, x, y, z, lie = '') => {
@@ -68,8 +111,11 @@ export class Fittings {
         if (lie) mesh.rotation[lie === 'x' ? 'z' : 'x'] = Math.PI / 2;
         return mesh;
       }, group);
-      bakeMetricUv(group);
-      mergeStatic(group, this.mats.paintwork);
+      for (const part of [group, ...parts.values()]) {
+        bakeMetricUv(part);
+        mergeStatic(part, this.mats.paintwork);
+      }
+      for (const part of parts.values()) group.add(part);
     }
     this.root.add(group);
     // Lo montado a media partida ya no lo coloca nadie más.
@@ -89,10 +135,10 @@ export class Fittings {
     put(mats.solid(0x5a5f63, 0.7), 0.3, 0.34, 0.3, w / 2 - 0.9, 0.19, -d * 0.45);
   }
 
-  private gear(put: Put, tube: Tube): void {
+  private gear(put: Put, tube: Tube, more: number): void {
     const { mats, kind, size } = this;
     this.desk(put);
-    for (const r of racksOf(kind, size)) this.rack(put, r);
+    for (const r of racksOf(kind, size, more)) this.rack(put, r);
     gearOf[kind](put, tube, mats, size);
   }
 
@@ -133,16 +179,24 @@ export class Fittings {
     }
   }
 
-  /** Las cajas llenan primero la estantería que queda más a mano del ordenador. */
-  private boxes(put: Put, stock: number, tint: number): void {
+  /** Las cajas llenan primero la estantería que queda más a mano del ordenador y, al final, el altillo. */
+  private boxes(put: Put, stock: number, tint: number, more: number, loft: boolean): void {
     const { mats, kind, size } = this;
-    const racks = racksOf(kind, size);
+    const racks = racksOf(kind, size, more);
     const slots = racks.flatMap((r) => {
       const big = r.gap > 1;
       const [step, rows] = [big ? 0.82 : 0.44, big ? 2 : 1];
       const n = Math.floor((r.d - 0.16) / step);
       return Array.from({ length: r.shelves }, (_, k) => Array.from({ length: n * rows }, (_, i) => ({ r, big, step, i, x: r.x + (rows === 1 ? 0 : (i % 2 ? 0.28 : -0.28)), y: shelfY(r.gap, k) + (big ? 0.04 : 0.02), z: r.z - ((n - 1) * step) / 2 + Math.floor(i / rows) * step }))).flat();
     });
+    if (loft) {
+      const l = loftAt(kind, size);
+      const [step, across] = [0.62, Math.floor((l.w - 0.3) / 0.56)];
+      const along = Math.floor((l.d - 0.2) / step);
+      // Arrimadas al muro, en dos alturas.
+      const wall = l.x > 0 ? 1 : -1;
+      for (let up = 0; up < 2; up += 1) for (let u = 0; u < across - up; u += 1) for (let i = 0; i < along; i += 1) slots.push({ r: racks[0]!, big: false, step, i, x: l.x + wall * (l.w / 2 - 0.34 - u * 0.56), y: l.y + 0.03 + up * 0.38, z: l.z - ((along - 1) * step) / 2 + i * step });
+    }
     const count = stock === 0 ? 0 : Math.max(1, Math.round((slots.length * stock) / STOCK_STEPS));
     const [card, band, dark] = [mats.solid(0xa98352, 0.95), mats.solid(tint, 0.55), mats.solid(0x8a6a42, 0.95)];
     slots.slice(0, count).forEach(({ big, step, i, x, y, z }) => {

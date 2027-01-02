@@ -12,6 +12,8 @@ export interface Marks {
   stars: number;
   /** Malherido o detenido. */
   out: boolean;
+  /** Cambios en las viviendas. */
+  homes?: number;
 }
 
 export type Moment = 'none' | 'moment' | 'urgent';

@@ -20,7 +20,7 @@ Los compilados y las capturas quedan en `tools/cache/medir`, que no se sube al r
 node tools/medir/paridad.mjs HEAD .
 ```
 
-Compila las dos versiones, juega 49 paradas en cada una y compara. Tarda minuto y medio por versión; una referencia de git ya jugada se reutiliza mientras no cambie el guion ni `reloj.js`, y `--repetir` la vuelve a jugar. Termina con error si algo difiere.
+Compila las dos versiones, juega 64 paradas en cada una y compara. Tarda minuto y medio por versión; una referencia de git ya jugada se reutiliza mientras no cambie el guion ni `reloj.js`, y `--repetir` la vuelve a jugar. Termina con error si algo difiere.
 
 | Qué compara | Cómo | Qué se admite |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Para comprobar el propio comparador, sobre todo si se toca `reloj.js`: `node too
 
 En `movil-ui.png` Chrome cambia a veces el tramado del degradado que hay detrás del dinero: si `movil.png`, que es la misma parada sin interfaz, coincide, no es del juego. Un «Page crashed» al medir suele ser el límite de tiempo de la orden, que mata a Chrome antes que a node.
 
-El guion está en `guion.mjs`, repartido en tres partes que se juegan a la vez:
+El guion está en `guion.mjs`, repartido en cuatro partes que se juegan a la vez:
 
 - **a** (12 paradas): Plaza Mayor a tres horas, lluvia, tercera persona, a pie por Cánovas, mapa y pausa.
 - **b** (20): subir al coche, conducir en tres sitios, bajar, teletransportes e isletas con las tres cámaras.
@@ -79,6 +79,21 @@ node tools/medir/rendimiento.mjs tools/cache/medir/web-ahora dedicada isletas,co
 node tools/medir/ritmo.mjs tools/cache/medir/web-ahora integrada canovas-3p si   # qué hace el ajuste automático de resolución
 node tools/medir/tirones.mjs tools/cache/medir/web-ahora dedicada --meter   # la carga y los viajes no deben bajar la resolución
 ```
+
+Armas, maletero, sirenas y choques son escenas de `rendimiento.mjs` (están en `novedades.mjs`): `maletero`, `rueda`, `soltar`, `suelo-armas`, `espalda`, `sirenas` y `choques`. Las versiones anteriores a las armas a la vista y al maletero no las pueden jugar.
+
+```bash
+node tools/medir/rendimiento.mjs tools/cache/medir/web-ahora dedicada suelo-armas,choques
+```
+
+Guardar y continuar se miden con un compilado de pruebas, igual que el publicado pero con las cuentas de mentira abiertas y los nombres sin comprimir. Con `--emuladores` hay que tener en marcha `npm run emuladores` en `tools/reglas`.
+
+```bash
+node --input-type=module -e "import { build } from './tools/medir/compilar.mjs'; console.log(build('HEAD', { trial: true }))"
+node tools/medir/guardado.mjs tools/cache/medir/prueba-<commit> dedicada
+```
+
+En `guardado.mjs`, el peor fotograma incluye el arranque del perfilador: valen los milisegundos por guardado. En `choques`, el coche no siempre recibe el mismo golpe; la línea de la salud dice cuáles han dañado.
 
 La carga, el gasto por función y lo que cuesta dibujar:
 

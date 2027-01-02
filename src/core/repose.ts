@@ -69,6 +69,16 @@ export const lieDown = (top: number, edge: number): readonly Stance[] => {
   ];
 };
 
+/** La misma postura por el otro lado. */
+export function mirrored(a: Stance): Stance {
+  const { limbs } = a;
+  const flip = (t: Turn3 | undefined): Turn3 | undefined => t && [t[0], -t[1], -t[2]];
+  const other: Partial<Record<Limb, Turn3>> = {};
+  const put = (to: Limb, from: Limb): void => { const t = flip(limbs[from]); if (t) other[to] = t; };
+  put('TorsoPivot', 'TorsoPivot'); put('HeadPivot', 'HeadPivot'); put('ArmLeft', 'ArmRight'); put('ArmRight', 'ArmLeft'); put('ElbowLeft', 'ElbowRight'); put('ElbowRight', 'ElbowLeft');
+  return { ...a, s: -a.s, turn: -a.turn, limbs: other };
+}
+
 /** De pie bajo el agua, lavándose la cabeza. */
 export const WASHING: Stance = stance({ open: 0.05, limbs: { TorsoPivot: [-0.04, 0, 0], HeadPivot: [0.16, 0, 0], ArmLeft: [2.35, 0.9, -0.5], ArmRight: [2.35, -0.9, 0.5], ElbowLeft: [2.05, 0, 0], ElbowRight: [2.05, 0, 0] } });
 
