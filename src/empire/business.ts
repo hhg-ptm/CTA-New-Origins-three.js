@@ -85,9 +85,10 @@ export class Business {
     return GOODS.reduce((sum, g) => sum + this.stock[g.id], this.reserved);
   }
 
-  /** Unidades de mercancía que aún caben. */
+  /** Unidades de mercancía que aún caben. Lo que se está transformando guarda el hueco que dejó: si otro lo llenase, no habría dónde ponerlo. */
   get space(): number {
-    return Math.max(0, this.room - this.stored);
+    const { recipe } = this.type;
+    return Math.max(0, this.room - this.stored - (recipe?.from && this.batch >= 0 ? recipe.batch : 0));
   }
 
   /** Material que aún se puede pedir. */
@@ -109,10 +110,10 @@ export class Business {
     if (this.debt > 0) return 'debt';
     if (this.paused) return 'paused';
     // Lo que se transforma deja el mismo hueco que ocupaba.
-    if (this.batch >= 0) return this.batch >= recipe.seconds && this.space < recipe.batch ? 'full' : 'working';
+    if (this.batch >= 0) return this.batch >= recipe.seconds && !recipe.from && this.space < recipe.batch ? 'full' : 'working';
     if (recipe.from && this.stock[recipe.from] < recipe.batch) return 'input';
     if (this.feed < recipe.batch) return 'feed';
-    return this.space + (recipe.from ? recipe.batch : 0) < recipe.batch ? 'full' : 'working';
+    return !recipe.from && this.space < recipe.batch ? 'full' : 'working';
   }
 
   put(id: GoodId, qty: number): number {
@@ -212,7 +213,7 @@ export class Business {
     }
     this.batch = Math.min(recipe.seconds, this.batch + seconds);
     // Terminado pero sin sitio: espera en las máquinas.
-    if (this.batch < recipe.seconds || this.space < recipe.batch) return 0;
+    if (this.batch < recipe.seconds || (!recipe.from && this.space < recipe.batch)) return 0;
     this.batch = -1;
     this.stock[recipe.out] += recipe.batch;
     this.made += recipe.batch;

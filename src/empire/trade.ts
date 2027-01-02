@@ -324,9 +324,10 @@ export class Trade {
     }
   }
 
-  /** Se lo llevan la policía o, con `by`, una banda: no trabaja ni cobra hasta que alguien lo saque. */
+  /** Se lo llevan la policía o, con `by`, una banda: no trabaja ni cobra hasta que alguien lo saque. Sus clientes vuelven al jugador. */
   detain(employee: Employee, by?: string): void {
     this.staff = this.staff.filter((e) => e !== employee);
+    for (const c of this.clients) if (c.dealer === employee.who) c.dealer = null;
     this.held.push({ employee, left: by === undefined ? HELD_SHIFTS : HOSTAGE_SHIFTS, by });
   }
 
