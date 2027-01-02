@@ -20,7 +20,7 @@ Los compilados y las capturas quedan en `tools/cache/medir`, que no se sube al r
 node tools/medir/paridad.mjs HEAD .
 ```
 
-Compila las dos versiones, juega 49 paradas en cada una y compara. Tarda minuto y medio por versión; una referencia de git ya jugada se reutiliza, y `--repetir` la vuelve a jugar. Termina con error si algo difiere.
+Compila las dos versiones, juega 64 paradas en cada una y compara. Tarda minuto y medio por versión; una referencia de git ya jugada se reutiliza, y `--repetir` la vuelve a jugar. Termina con error si algo difiere.
 
 | Qué compara | Cómo | Qué se admite |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ La holgura es el ruido del propio juego: la misma versión jugada dos veces ya m
 
 En `movil-ui.png` Chrome cambia a veces el tramado del degradado que hay detrás del dinero: si `movil.png`, que es la misma parada sin interfaz, coincide, no es del juego. Un «Page crashed» al medir suele ser el límite de tiempo de la orden, que mata a Chrome antes que a node.
 
-El guion está en `guion.mjs`, repartido en tres partes que se juegan a la vez:
+El guion está en `guion.mjs`, repartido en cuatro partes que se juegan a la vez:
 
 - **a** (12 paradas): Plaza Mayor a tres horas, lluvia, tercera persona, a pie por Cánovas, mapa y pausa.
 - **b** (20): subir al coche, conducir en tres sitios, bajar, teletransportes e isletas con las tres cámaras.

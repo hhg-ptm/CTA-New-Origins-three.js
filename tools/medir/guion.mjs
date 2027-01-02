@@ -1,4 +1,4 @@
-// La partida guionizada. node guion.mjs <compilado> <carpeta de salida> <a|b|c>
+// La partida guionizada. node guion.mjs <compilado> <carpeta de salida> <a|b|c|d>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { aqui, open } from './navegador.mjs';
 
@@ -80,6 +80,31 @@ const PARTS = {
     await frames(300); await stop('tiros-fin'); await hold('right', false);
     await key('Tab', true); await frames(20); await stop('rueda'); await screen('rueda'); await key('Tab', false); await frames(20); await stop('rueda-fin');
     await tap('KeyQ'); await frames(60); await stop('movil'); await screen('movil'); await tap('KeyQ'); await frames(200); await stop('final');
+  },
+  /** Armas en el suelo, cambios de ropa y choques. */
+  async d() {
+    await sky('clear'); await hour(12); await go(566, -529); await frames(60);
+    for (const id of ['shotgun', 'smg', 'bat', 'pistol', 'knife', 'shotgun', 'smg', 'bat']) { await run((k) => __cta.arm(k), id); await frames(20); }
+    await run(() => __cta.look(45, 50, 7)); await frames(60); await stop('suelo'); await run(() => __cta.look(200, 30, 5)); await frames(40); await stop('suelo-cerca');
+    const own = await run(() => JSON.stringify(__cta.player.outfit));
+    const looks = [{ pattern: { kind: 'stripes', color: 0xf2efe6 }, jacket: undefined }, { jacket: 0x2f4a37, hood: true, beanie: 0x8a2f26 }, { jacket: undefined, shortSleeves: true, shorts: true, cap: 0x2c6e9c, glasses: 'sun' }, {}];
+    for (const [i, look] of looks.entries()) {
+      // La misma prenda dos veces: la segunda ya no estrena nada.
+      for (let twice = 0; twice < 2; twice += 1) await run(([a, b]) => __cta.player.dress({ ...JSON.parse(a), ...b }), [own, look]);
+      await frames(20); await stop(`ropa-${i}`);
+    }
+    await run(() => __cta.look(45, 42, 20));
+    const [[ax, az], [bx, bz]] = PLACES.ruta.slice(1).map((to, i) => [PLACES.ruta[i], to]).reduce((a, b) => (Math.hypot(b[1][0] - b[0][0], b[1][1] - b[0][1]) > Math.hypot(a[1][0] - a[0][0], a[1][1] - a[0][1]) ? b : a));
+    const way = (Math.atan2(bx - ax, bz - az) * 180) / Math.PI;
+    await go(-100, 161); await run(() => __cta.park(-100.6, 161.4, 0)); await frames(60); await tap('KeyF'); await frames(200);
+    for (const [i, turn] of [90, 0, 200].entries()) {
+      await run(([x, z, g]) => __cta.ferry(x, z, g), [ax, az, way]); await frames(20);
+      await key('KeyW', true); await frames(130);
+      // Delante de él, ya lanzado.
+      await run(([g, unit]) => { const { x, z, heading, speed } = __cta.state().vehicle; const far = 7 + speed * 0.4; __cta.unit(unit, x + Math.sin(heading) * far, z + Math.cos(heading) * far, g, false); }, [way + turn, i]);
+      for (let k = 0; k < 3; k += 1) { await frames(50); await stop(`choque-${i}-${k}`); }
+      await key('KeyW', false); await frames(30);
+    }
   },
 };
 await PARTS[part]();

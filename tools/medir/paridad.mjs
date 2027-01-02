@@ -14,13 +14,13 @@ const part = (web, out, name) => new Promise((ok, fail) => {
   spawn(process.execPath, [aqui('guion.mjs'), web, out, name], { stdio: 'inherit' }).on('exit', (code) => (code ? fail(new Error(`La parte ${name} ha fallado`)) : ok()));
 });
 
-/** Juega las 49 paradas. Lo de un commit se guarda para la próxima vez. */
+/** Juega las 64 paradas. Lo de un commit se guarda para la próxima vez. */
 async function played(ref, web, tag = '') {
   const out = join(CACHE, `partida-${basename(web).replace('web-', '')}${tag}`);
-  if (ref !== '.' && !again && existsSync(out) && readdirSync(out).filter((f) => f.endsWith('.json')).length === 49) return out;
+  if (ref !== '.' && !again && existsSync(out) && readdirSync(out).filter((f) => f.endsWith('.json')).length === 64) return out;
   rmSync(out, { recursive: true, force: true });
   console.log(`Jugando ${ref}${tag}…`);
-  await Promise.all(['a', 'b', 'c'].map((name) => part(web, out, name)));
+  await Promise.all(['a', 'b', 'c', 'd'].map((name) => part(web, out, name)));
   return out;
 }
 
