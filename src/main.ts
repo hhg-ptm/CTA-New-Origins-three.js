@@ -123,6 +123,8 @@ import { basinOf, toWater, type Basin } from './world/estates/basin';
 import { Telly } from './render/telly';
 import { Washing } from './render/washing';
 import { SCREEN, SHOWER } from './world/estates/decor';
+import { studyScreen, type Wealth } from './ui/studyScreen';
+import { placeName } from './empire/catalog';
 import { CAR_BAYS, CAR_PAINT, Story, WORKSHOP } from './game/story';
 import { Signals } from './core/signals';
 import { isRoad } from './world/zone';
@@ -5754,10 +5756,7 @@ const homes = new HomeDesk(new Flats<Outfit>(), {
   rest: (kind, spot, screen) => homeLife.rest(kind, spot, screen),
   bought: () => domicile.mend(),
   wardrobe: () => openMirror('closet'),
-  business() {
-    phone.show();
-    apps.openBusiness();
-  },
+  study: () => studyScreen(premises.empire, { wealth, guide: markSite, off: () => shopUi.close(), paid: () => sound.play('ping', null, { gain: 0.35 }) }),
   sound: (what) => sound.play(what === 'cash' ? 'ping' : what === 'open' ? 'doorOpen' : 'doorShut', null, { gain: 0.4 }),
 });
 const pieceShots = new PieceShots(mats);
@@ -5827,6 +5826,13 @@ const keyring = new Keys(PROPERTIES, ADDRESSES, {
     surveyed.x = Infinity;
   },
 }, LUXURY_UPSTAIRS);
+/** Lo que vale lo que tiene, para las cuentas. */
+const wealth = (): Wealth => ({ pocket: wallet.balance, homes: keyring.estate.deeds.reduce((n, d) => n + d.paid, 0) + homes.flats.owned.reduce((n, l) => n + l.price, 0) });
+function markSite(site: string): boolean {
+  const [at, b] = [premises.door(site), premises.empire.of(site)];
+  if (at && b) mapScreen.aim(at, placeName(b.site));
+  return Boolean(at && b);
+}
 /** Entre casas y pisos, dónde vive. */
 const domicile = new Domicile(keyring.estate, homes.flats);
 
@@ -6133,7 +6139,7 @@ const apps = new PhoneApps({
   news: () => newsOf(crime.records, (x, z) => cityMap.streetAt(x, z)),
   licences: () => registry.list().map((r) => ({ name: WEAPON_CATALOG.find((w) => w.id === r.weaponId)?.name ?? r.weaponId, serial: r.serial })),
   posts: gossip,
-  premises: { empire: premises.empire, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
+  premises: { empire: premises.empire, wealth, door: (site) => premises.door(site), me: () => ({ x: player.position.x, z: player.position.z }), street: streetOf, guide: (at, name) => mapScreen.aim(at, name) },
   deals: { empire: premises.empire, where: (order) => meetings.where(order), beat: (e) => meetings.beat(e), errand: (a) => tasks.where(a), carried: (good) => inventory.count(good), me: () => ({ x: player.position.x, z: player.position.z }), guide: (at, name) => mapScreen.aim(at, name) },
   zones: {
     empire: premises.empire, me: () => ({ x: player.position.x, z: player.position.z }), wallet, door: (site) => premises.door(site), guide: (at, name) => mapScreen.aim(at, name),

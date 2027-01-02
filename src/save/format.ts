@@ -50,7 +50,7 @@ const trade = object({
   })),
   staff: list(employee),
   held: spare(list(object({ employee, left: num, by: spare(str) }))),
-  next: num, sales: within(0, 1e12), income: within(0, 1e12),
+  next: num, sales: within(0, 1e12), income: within(0, 1e12), outlay: spare(within(0, 1e12)),
 });
 /** Registro en marcha y encargos a medias. */
 const law = object({ raid: maybe(object({ site: str, stage: one('coming', 'door'), left: num })), rest: num });
@@ -69,6 +69,10 @@ const war = object({
 const flats = object({
   main: maybe(str), inside: maybe(str), homes: list(object({ id: str, mood: str, looks: record(str), items: list(str) })), store: record(within(0, 1e6)), outfits: list(object({ name: str, outfit: str })),
 });
+
+/** Ventas y gastos de las últimas jornadas. */
+const line = object({ came: within(0, 1e13), went: within(0, 1e13) });
+const books = object({ rows: list(line), since: line });
 
 const save = object({
   version: num,
@@ -106,7 +110,7 @@ const save = object({
   police: object({ heat: within(0, 100), charges: list(str), warrant: num, known: maybe(guise), records: list(object({ kind: str, severity: num, witnesses: num, ...spot, ago: num })) }),
   chats: list(object({ from: str, unread: num, texts: list(object({ text: str, mine: bool, at: str })) })),
   /** Negocios del jugador. */
-  empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade), law: spare(law), missions: spare(missions), war: spare(war) }),
+  empire: object({ seconds: within(0, 1e12), businesses: list(business), trade: spare(trade), law: spare(law), missions: spare(missions), war: spare(war), books: spare(books) }),
   /** Garajes y casas del jugador. De cada casa, cómo está puesta. */
   estate: given(object({ domicile: maybe(str), owned: list(object({ site: str, paid: within(0, 1e12), decor: maybe(object({ version: num, pieces: list(record(plain)) })) })) }), () => ({ domicile: null, owned: [] })),
   /** Lo que hay en el armero de cada casa. */

@@ -12,6 +12,7 @@ import type { Offer, ShopTab } from './shop';
 import { dealsPage, type DealsHost } from './apps/deals';
 import { zonesPage, type ZonesHost } from './apps/zones';
 import { estatePage, type EstateHost } from './apps/estate';
+import { mattersOf } from '../empire/attention';
 import { premisesPage, type PremisesHost } from './apps/premises';
 import { btn, euros, far, label, metres, para, row } from './phoneKit';
 
@@ -161,7 +162,7 @@ export class PhoneApps {
         app('map', 'Mapa', '#c78a2c', () => this.maps()),
         app('bank', 'Banco', '#2f6f73', () => this.bank()),
         app('key', 'Propiedades', '#3d5f86', () => estatePage(this.phone, host.estate)),
-        app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises)),
+        app('shed', 'Negocios', '#7a5a2c', () => premisesPage(this.phone, host.premises), mattersOf(host.premises.empire).filter((m) => m.urgent).length),
         app('deal', 'Tratos', '#3f6b4e', () => dealsPage(this.phone, host.deals), host.deals.empire.trade.orders.filter((o) => o.state === 'asked').length),
         app('zones', 'Zonas', '#8a4a3c', () => zonesPage(this.phone, host.zones), Number(host.zones.empire.war.threat !== null) + Number(host.zones.empire.war.attack !== null)),
         app('bus', 'Buses', '#4c7a4a', () => this.buses()),
@@ -170,11 +171,6 @@ export class PhoneApps {
         app('settings', 'Ajustes', '#6d6a68', () => this.settings())), dock];
     },
   };
-
-  /** Abre el móvil por «Negocios»: el escritorio de casa. */
-  openBusiness(): void {
-    this.phone.go(premisesPage(this.phone, this.host.premises));
-  }
 
   // ---------------------------------------------------------------- llamadas
 

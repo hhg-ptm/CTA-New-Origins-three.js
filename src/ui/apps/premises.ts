@@ -4,6 +4,8 @@ import type { Empire } from '../../empire/empire';
 import { h } from '../dom';
 import type { Page, Phone } from '../phone';
 import { btn, euros, far, label, metres, para, row } from '../phoneKit';
+import { tillsOf, type Wealth } from '../studyScreen';
+import { matterRows, moneyPage } from './money';
 import { premisesImage } from '../premisesArt';
 import { suspicionStat } from '../upgradesScreen';
 import { statsOf, stockText, workText } from '../premisesScreen';
@@ -15,6 +17,7 @@ export interface PremisesHost {
   me(): Vec2;
   street(at: Vec2): string;
   guide(at: Vec2, name: string): void;
+  wealth(): Wealth;
 }
 
 const TONE = '#7a5a2c';
@@ -62,6 +65,8 @@ export function premisesPage(phone: Phone, host: PremisesHost): Page {
       const mine = empire.businesses;
       const free = empire.sites.filter((s) => !empire.of(s.id) && host.door(s.id)).sort((a, b) => priceOf(a) - priceOf(b));
       return [
+        ...(mine.length > 0 ? [row({ title: 'Finanzas', sub: 'Ventas, gastos y lo que tienes', end: euros(tillsOf(empire)) }, () => phone.go(moneyPage(empire, host.wealth)))] : []),
+        ...matterRows(phone, empire, (id) => own(empire.of(id)!.site)),
         ...(mine.length > 0 ? [label('Tuyos'), ...mine.map((b) => row({ lead: thumb(b.site), title: named(b.site), sub: b.watched && b.sealed === 0 ? `${workText(b)} · vigilado` : workText(b), end: `${b.stored}/${b.room}` }, () => phone.go(own(b.site))))] : [para('Aún no tienes ningún local. Se empieza por un trastero.')]),
         ...(free.length > 0 ? [label('En venta')] : []),
         ...free.map((s) => row({ lead: thumb(s), title: named(s), sub: `${PREMISES[s.kind].name} · ${metres(away(s))}`, end: euros(priceOf(s)) }, () => phone.go(sale(s)))),

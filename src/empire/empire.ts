@@ -1,5 +1,6 @@
 import { mulberry32 } from '../core/rng';
 import type { Wallet } from '../game/economy';
+import { Books, type Row, type SavedBooks } from './books';
 import { Business, type SavedBusiness, type Work } from './business';
 import { PREMISES, priceOf, type PremisesKind, type Site } from './catalog';
 import { SHIFT_S, ShiftClock, TICK_S } from './clock';
@@ -26,6 +27,8 @@ export interface SavedEmpire {
   missions?: SavedMissions | undefined;
   /** Falta en las de antes de las bandas. */
   war?: SavedWar | undefined;
+  /** Falta en las de antes del libro de cuentas. */
+  books?: SavedBooks | undefined;
 }
 
 /** Por qué no se puede comprar un local. */
@@ -42,6 +45,8 @@ export class Empire {
   readonly missions: Missions;
   /** Zonas y bandas. */
   readonly war: War;
+  /** Ventas y gastos de las últimas jornadas. */
+  readonly books = new Books();
   private readonly clock = new ShiftClock();
 
   /** `fate`, el azar de la guerra: va aparte para que lo que hagan las bandas no cambie quién compra ni cuánto. */
@@ -58,6 +63,18 @@ export class Empire {
   /** Jornadas enteras desde que empezó todo. */
   get shift(): number {
     return Math.floor(this.clock.seconds / SHIFT_S);
+  }
+
+  /** Lo puesto en un local: lo que costó y sus mejoras. */
+  invested(b: Business): number {
+    let sum = priceOf(b.site);
+    for (const [id, level] of Object.entries(b.levels) as [UpgradeId, number][]) for (let n = 1; n <= level; n += 1) sum += upgradePrice(id, n, b.kind);
+    return sum;
+  }
+
+  /** Lo vendido y lo gastado desde el principio en material, recibos, sueldos, arreglos y mercancía. Comprar y mejorar no es gasto. */
+  get total(): Row {
+    return { came: this.trade.income, went: this.businesses.reduce((n, b) => n + Math.max(0, b.spent - this.invested(b)), this.trade.outlay) };
   }
 
   of(site: string): Business | undefined {
@@ -132,6 +149,15 @@ export class Empire {
     return feed && coming > 0 && wallet.spend(this.feedCost(business, coming)) ? business.order(coming) : 0;
   }
 
+  /** Encarga material a distancia: lo paga la caja del local, no el bolsillo. Devuelve cuánto viene. */
+  supplyFromTill(business: Business, qty: number): number {
+    const coming = Math.min(Math.floor(qty), business.feedSpace);
+    const price = this.feedCost(business, coming);
+    if (!business.type.feed || business.sealed > 0 || coming <= 0 || business.cash < price) return 0;
+    business.cash -= price;
+    return business.order(coming);
+  }
+
   /** Va en cada fotograma: solo echa cuentas cada `TICK_S` segundos. */
   update(dt: number): void {
     if (this.businesses.length === 0 && !this.trade.active) return;
@@ -152,10 +178,11 @@ export class Empire {
     if (this.businesses.length > 0) this.law.tick();
     this.war.tick(this.shift !== shift);
     this.missions.tick();
+    if (this.shift !== shift) this.books.close(this.total);
   }
 
-  save(): Omit<SavedEmpire, 'businesses' | 'trade'> & { businesses: ReturnType<Business['save']>[]; trade: SavedTrade & { held: ReturnType<Trade['save']>['held'] }; law: SavedLaw; missions: SavedMissions; war: SavedWar } {
-    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save(), law: this.law.save(), missions: this.missions.save(), war: this.war.save() };
+  save(): Omit<SavedEmpire, 'businesses' | 'trade'> & { businesses: ReturnType<Business['save']>[]; trade: ReturnType<Trade['save']>; law: SavedLaw; missions: SavedMissions; war: SavedWar; books: SavedBooks } {
+    return { seconds: this.clock.seconds, businesses: this.businesses.map((b) => b.save()), trade: this.trade.save(), law: this.law.save(), missions: this.missions.save(), war: this.war.save(), books: this.books.save() };
   }
 
   /** Un local que ya no está en el mapa, o repetido, se descarta; lo demás sigue. */
@@ -173,5 +200,6 @@ export class Empire {
     this.law.load(saved.law);
     this.war.load(saved.war);
     this.missions.load(saved.missions);
+    this.books.load(saved.books, this.total);
   }
 }

@@ -41,8 +41,8 @@ export interface HomeGame {
   bought(): void;
   /** Abre el armario ante un espejo. */
   wardrobe(): void;
-  /** Saca el móvil por la aplicación de negocios. */
-  business(): void;
+  /** Lo que sale en el ordenador del escritorio. */
+  study(): ShopSpec;
   sound(what: 'open' | 'shut' | 'cash'): void;
 }
 
@@ -344,7 +344,7 @@ export class HomeDesk {
     const thing = this.mine ? this.thing(at) : null;
     const rest = this.mine && !thing ? this.seat(at) : null;
     if (thing?.use === 'wardrobe') this.game.wardrobe();
-    else if (thing) this.game.business();
+    else if (thing) this.game.show(this.game.study());
     else if (rest) this.settleIn(rest);
     else if (this.toDoor(at) < Infinity) this.go(null);
   }

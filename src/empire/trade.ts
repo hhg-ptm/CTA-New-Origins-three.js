@@ -40,6 +40,8 @@ export interface SavedTrade {
   next: number;
   sales: number;
   income: number;
+  /** Pagado del bolsillo en mercancía y adelantos. Falta en las partidas de antes del libro de cuentas. */
+  outlay?: number | undefined;
 }
 
 /** Lo que el comercio necesita saber de fuera. */
@@ -70,6 +72,7 @@ export class Trade {
   /** Ventas hechas en persona y euros ingresados por cualquier vía. */
   sales = 0;
   income = 0;
+  outlay = 0;
   market: Market = ALONE;
   onNews: ((news: TradeNews) => void) | null = null;
   private nextId = 1;
@@ -201,6 +204,7 @@ export class Trade {
       const qty = Math.min(order.qty, inventory.room(good), Math.floor(wallet.balance / order.price));
       if (qty <= 0 || !wallet.spend(qty * order.price)) return null;
       inventory.add(good, qty);
+      this.outlay += qty * order.price;
       this.close(order);
       if (this.clients.length === 0) this.introduce();
       return { qty, euros: -qty * order.price };
@@ -284,6 +288,7 @@ export class Trade {
   /** Contrata a alguien; se le adelanta una jornada, que sale del bolsillo. */
   hire(who: number, role: Role, site: string, wallet: Wallet, to: string | null = null): Employee | null {
     if (this.vacancies(site, role) <= 0 || this.taken.has(who) || !wallet.spend(wageOf(who, role))) return null;
+    this.outlay += wageOf(who, role);
     const employee = new Employee(who, role, site);
     employee.to = to;
     this.staff.push(employee);
@@ -542,9 +547,9 @@ export class Trade {
 
   // ----------------------------------------------------------------- partida
 
-  save(): Omit<SavedTrade, 'held'> & { held: { employee: SavedEmployee; left: number; by: string | undefined }[] } {
-    const { supplier, clients, orders, staff, nextId, sales, income } = this;
-    return { supplier, clients: clients.map((c) => c.save()), orders: orders.map((o) => ({ ...o })), staff: staff.map((e) => e.save()), held: this.held.map(({ employee, left, by }) => ({ employee: employee.save(), left, by })), next: nextId, sales, income };
+  save(): Omit<SavedTrade, 'held' | 'outlay'> & { outlay: number; held: { employee: SavedEmployee; left: number; by: string | undefined }[] } {
+    const { supplier, clients, orders, staff, nextId, sales, income, outlay } = this;
+    return { supplier, clients: clients.map((c) => c.save()), orders: orders.map((o) => ({ ...o })), staff: staff.map((e) => e.save()), held: this.held.map(({ employee, left, by }) => ({ employee: employee.save(), left, by })), next: nextId, sales, income, outlay };
   }
 
   /** Quien no cuadre con los locales que hay, o salga dos veces, se descarta. */
@@ -563,5 +568,6 @@ export class Trade {
     this.nextId = Math.max(saved.next, 1, ...this.orders.map((o) => o.id + 1));
     this.sales = saved.sales;
     this.income = saved.income;
+    this.outlay = saved.outlay ?? 0;
   }
 }
