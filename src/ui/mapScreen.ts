@@ -321,7 +321,8 @@ export class MapScreen {
       if (off < near) [near, best] = [off, p];
     };
     for (const p of this.city.places) if (this.shown(p, view.scale)) weigh(p);
-    const { owned, sale } = this.hooks.now().premises;
+    const { premises: { owned, sale }, hauls } = this.hooks.now();
+    hauls.forEach(weigh);
     owned.forEach(weigh);
     if (this.selling(view.scale)) sale.forEach(weigh);
     return best;
@@ -418,7 +419,7 @@ export class MapScreen {
 
   /** Lista de sitios, o lo que se haya buscado. */
   private fill(): void {
-    const { me, cars, jobs, estate, homes, premises } = this.hooks.now();
+    const { me, cars, jobs, estate, homes, premises, hauls } = this.hooks.now();
     const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
     const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
       ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', p.away ? {} : { className: 'now' }, p.away ? `A veces, ${p.when}` : 'Ahora mismo') : p.note ? h(p.warn ? 'em.warn' : 'em', {}, p.note) : null), h('small', {}, distanceLabel(far(p)))))));
@@ -429,7 +430,7 @@ export class MapScreen {
       return;
     }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Tus propiedades', [...estate, ...homes.map((o): Place => ({ ...o, kind: 'home' })), ...premises.owned]), list('Negocios en venta', near(premises.sale)), list('Tus vehículos', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
+    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Tus propiedades', [...estate, ...homes.map((o): Place => ({ ...o, kind: 'home' })), ...premises.owned]), list('Transportes y distribuidores', hauls), list('Negocios en venta', near(premises.sale)), list('Tus vehículos', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo
@@ -555,6 +556,7 @@ export class MapScreen {
     for (const b of offers) drawBusiness(ctx, b, ...toScreen(view, b.x, b.z), b === this.over ? 25 : 20, b === this.over);
     ctx.globalAlpha = 1;
     for (const b of now.premises.owned) drawBusiness(ctx, b, ...toScreen(view, b.x, b.z), b === this.over ? 30 : 25, b === this.over);
+    for (const t of now.hauls) drawMark(ctx, t.kind, ...toScreen(view, t.x, t.z), t === this.over ? 26 : 21, t === this.over);
     for (const e of now.estate) drawMark(ctx, e.kind, ...toScreen(view, e.x, e.z), 24);
     for (const c of now.cars) drawMark(ctx, 'car', ...toScreen(view, c.x, c.z), 24);
     for (const o of now.homes) drawMark(ctx, 'home', ...toScreen(view, o.x, o.z), 25);

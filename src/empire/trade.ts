@@ -496,18 +496,30 @@ export class Trade {
     }
   }
 
-  /** Lo fabricado va al otro local; lo que aquí se transforma, se queda. */
-  private haul(e: Employee): void {
+  /** Lo que un conductor llevaría ahora mismo al otro local: lo fabricado. Lo que aquí se transforma, se queda. */
+  cargo(e: Employee): { from: Business; to: Business; load: { good: GoodId; qty: number }[] } | null {
     const [from, to] = [this.business(e.site), e.to === null ? undefined : this.business(e.to)];
-    if (!from || !to || from === to || to.sealed > 0) return;
+    if (!from || !to || from === to || to.sealed > 0) return null;
     const van = this.businesses.some((b) => b.levels.furgoneta);
     let left = Math.round(HAUL * e.effort * (van ? 2 : 1));
+    let { space } = to;
+    const load: { good: GoodId; qty: number }[] = [];
     for (const g of GOODS) {
       if (from.type.recipe?.from === g.id) continue;
-      const moved = Math.min(left, from.stock[g.id], to.space);
-      from.take(g.id, moved);
-      to.put(g.id, moved);
-      left -= moved;
+      const qty = Math.min(left, from.stock[g.id], space);
+      if (qty <= 0) continue;
+      load.push({ good: g.id, qty });
+      left -= qty;
+      space -= qty;
+    }
+    return { from, to, load };
+  }
+
+  private haul(e: Employee): void {
+    const cargo = this.cargo(e);
+    for (const { good, qty } of cargo?.load ?? []) {
+      cargo!.from.take(good, qty);
+      cargo!.to.put(good, qty);
     }
   }
 

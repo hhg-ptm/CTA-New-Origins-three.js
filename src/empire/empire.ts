@@ -65,6 +65,16 @@ export class Empire {
     return Math.floor(this.clock.seconds / SHIFT_S);
   }
 
+  /** Segundos que quedan de esta jornada. */
+  get untilShift(): number {
+    return SHIFT_S - ((this.clock.seconds + this.clock.sinceTick) % SHIFT_S);
+  }
+
+  /** Segundos desde que se echaron las últimas cuentas. */
+  get sinceTick(): number {
+    return this.clock.sinceTick;
+  }
+
   /** Lo puesto en un local: lo que costó y sus mejoras. */
   invested(b: Business): number {
     let sum = priceOf(b.site);

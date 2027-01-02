@@ -2,7 +2,7 @@ export { INK } from './mapColours';
 
 export const WIDTH_OF_ARROW = 20;
 
-export type MarkKind = 'gunshop' | 'clothes' | 'barber' | 'store' | 'bar' | 'garage' | 'church' | 'museum' | 'palace' | 'sight' | 'people' | 'car' | 'job' | 'home' | 'lockup' | 'business' | 'forsale';
+export type MarkKind = 'gunshop' | 'clothes' | 'barber' | 'store' | 'bar' | 'garage' | 'church' | 'museum' | 'palace' | 'sight' | 'people' | 'car' | 'job' | 'home' | 'lockup' | 'business' | 'forsale' | 'van' | 'supply' | 'dealer';
 
 const SHOP = { ink: '#1b1a1d', back: '#f3ecdd' };
 const SIGHT = { ink: '#f0e2c6', back: '#7a4a38' };
@@ -24,6 +24,9 @@ export const GLYPHS: Record<MarkKind, { ink: string; back: string; path: Path2D 
   job: { ink: '#1b1a1d', back: '#f2ab3c', path: draw('M8 3h8v4h6v13H2V7h6zM10 5v2h4V5zM2 12h8v2h4v-2h8v1.500h-6.500V15.500h-7V13.500H2z') },
   home: { ink: '#3a230c', back: '#f0c873', path: draw('M12 3 2 12h3v9h5v-6h4v6h5v-9h3z') },
   business: { ink: '#10251c', back: '#6fd0a0', path: draw('M5 2h14v3H5zM2.500 7h19v3H2.500zM4 11.500h16V22h-5v-7H9v7H4z') },
+  van: { ink: '#10251c', back: '#6fd0a0', path: draw('M1.500 5.500h13V9h4l4 4.500V18h-2.300a2.700 2.700 0 0 1-5.400 0H9.200a2.700 2.700 0 0 1-5.400 0H1.500zM16 10.700v3h4.300l-2.600-3z') },
+  supply: { ink: '#1b1a1d', back: '#f2ab3c', path: draw('M12 1.500 2.500 6v12l9.500 4.500 9.500-4.500V6zM12 4.200 17.800 7 12 9.800 6.200 7zM5 9.300l6 2.900v6.900l-6-2.900z') },
+  dealer: { ink: '#10251c', back: '#6fd0a0', path: draw('M12 2a4.500 4.500 0 1 1 0 9 4.500 4.500 0 0 1 0-9zM3.500 22c0-6 3.500-9 8.500-9s8.500 3 8.500 9z') },
   forsale: { ink: '#2b2d31', back: '#a9abb0', path: draw('M5 2h14v3H5zM2.500 7h19v3H2.500zM4 11.500h16V22h-5v-7H9v7H4z') },
   lockup: { ink: '#0f2233', back: '#8cc3ea', path: draw('M12 3 2.500 8.500V21H5.500V11h13v10h3V8.500zM7.500 13h9v1.800h-9zM7.500 16h9v1.800h-9zM7.500 19h9v2h-9z') },
   car: { ink: '#0f2233', back: '#8cc3ea', path: draw('M6.500 5h11l2.500 6 1.500 1.500V20H18v-2.500H6V20H2.500v-7.500L4 11zM8 7.500 6.800 11h10.400L16 7.500z') },

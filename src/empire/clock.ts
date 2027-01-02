@@ -9,6 +9,11 @@ export class ShiftClock {
   seconds = 0;
   private spare = 0;
 
+  /** Segundos desde el último paso. */
+  get sinceTick(): number {
+    return this.spare;
+  }
+
   /** Devuelve cuántos pasos de `TICK_S` tocan. */
   advance(dt: number): number {
     this.spare += Math.max(0, dt);

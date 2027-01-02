@@ -249,6 +249,11 @@ export class Wayfinder {
     return { kind: 'walk', travel: 'foot', points, drive: null, metres, seconds: metres / WALK_SPEED };
   }
 
+  /** El camino más rápido por la calzada, sin más vueltas. */
+  road(from: Vec2, to: Vec2): { points: Vec2[]; seconds: number } | null {
+    return search(this.roads, from, to, {});
+  }
+
   /** Hasta tres recorridos por la calzada: el más rápido, el más corto y otro distinto. */
   drives(from: Vec2, to: Vec2, facing?: Vec2): RoutePlan[] {
     const fast = search(this.roads, from, to, { facing });

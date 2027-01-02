@@ -1,5 +1,6 @@
 import { distanceLabel } from '../core/navigate';
 import type { Vec2 } from '../core/geom';
+import type { HaulMark } from '../street/haulage';
 import type { PremisesMark } from '../street/premisesMarks';
 import { drawArrow, drawBusiness, drawHunt, drawMark, drawPin, drawRoute, headingUp, toScreen, type CityMap, type MapView } from './cityMap';
 import { h, put } from './dom';
@@ -18,6 +19,8 @@ export interface MapNow {
   estate: readonly (Vec2 & { name: string; kind: 'home' | 'lockup'; live: boolean })[];
   /** Negocios: los suyos y los que se venden. */
   premises: { readonly owned: readonly PremisesMark[]; readonly sale: readonly PremisesMark[] };
+  /** Lo de los negocios que va de camino, y quien vende en la calle. */
+  hauls: readonly HaulMark[];
   /** Lo que marca el encargo en marcha. */
   jobs: readonly (Vec2 & { name: string })[];
   /** Casas del jugador. */
@@ -105,6 +108,10 @@ export class Minimap {
       const [x, y] = toScreen(view, b.x, b.z);
       const [ex, ey] = this.edge(x, y, 12);
       if (b.urgent || (ex === x && ey === y)) drawBusiness(ctx, b, ex, ey, 18);
+    }
+    for (const t of now.hauls) {
+      const [x, y] = toScreen(view, t.x, t.z);
+      if (x > 9 && y > 9 && x < W - 9 && y < H - 9) drawMark(ctx, t.kind, x, y, 16);
     }
     // El coche propio y el destino no se pierden: si caen fuera, se quedan en el borde.
     for (const e of now.estate) if (e.live) drawMark(ctx, 'home', ...this.edge(...toScreen(view, e.x, e.z), 11), 18);
