@@ -7,6 +7,19 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios, fase 3, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* Entregar dos veces un pedido ya cerrado lo cobraba otra vez.
+- *jugando* El mayorista aparecía a 400 m de la cita: un corrillo se lo llevaba. Quien tiene un puesto queda fuera de corrillos y reciclado.
+- *jugando* Algunas citas caían en la calzada. De las 204 paradas solo «Recinto Ferial» no tiene acera cerca, y ya no se cita a nadie allí.
+- *código* Quien se asustaba al salir de un local se quedaba citado para siempre.
+
+Paridad contra `e529e04`: cambian la portada del móvil y el tamaño de la página en dos paradas, por la aplicación «Tratos». Otras 26 imágenes difieren
+por ruido: `e529e04` contra sí mismo da 31. Las mallas no cambian. Las pruebas pasan todas con 60 s de margen; con 20 s, `navigate.test.ts` sigue
+fallando por tiempo.
+
 ## Negocios, fase 2, 1 de enero
 
 Sin fallos abiertos en lo nuevo. Visto al comprobarlo:

@@ -990,8 +990,28 @@ ortográfica) ya no existe.
 - **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
   debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
 - **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
-- **Partida**: versión 2. Las de la 1 se abren sin negocios.
-- Todo se une al juego en `src/street/desk.ts`. Capturas: `docs/evidence/negocios/`.
+- **Partida**: versión 3. Las de la 1 se abren sin negocios y las de la 2, sin conocer a nadie.
+- Todo se une al juego en `src/street/desk.ts` y `src/street/meetings.ts`. Capturas: `docs/evidence/negocios/`.
+
+**Ventas y personal**
+
+- **Cómo se empieza:** a los cuatro minutos escribe un mayorista. Vende hierba a 10 € y se recoge en mano. La primera compra trae tres clientes. Todo se
+  lleva desde «Tratos», en el móvil: pedidos, citas, mayorista, clientes y gente a sueldo.
+- **Clientes:** vecinos del censo, con su nombre (`src/empire/clients.ts`). Cada uno tiene su gusto, su precio y su confianza, de 0 a 100. Con más confianza
+  pagan y piden más, recomiendan a otros y prefieren lo mejor. Hay 6 de máximo sin locales y 5 más por cada uno, hasta 30. Plantarlos baja mucho la
+  confianza y a 0 se van; no contestar enfría, pero nadie se va por eso.
+- **Citas:** en la acera de una parada de autobús a entre 60 y 420 m. Se acepta ya o para cuatro minutos después. El vecino está de verdad en la calle: llega
+  andando si se le vería aparecer, saluda, espera seis minutos y se marcha. La entrega (`F`) es un gesto de los dos y se corta si uno se aleja.
+- **Recogidas:** con confianza 15 el cliente puede ir a un local con existencias. Lo suyo queda apartado, entra por la puerta, espera y paga un 5 % menos.
+- **Personal:** se contrata en el ordenador del local, con tres candidatos por puesto y jornada (`src/empire/staff.ts`). El trabajador acelera los lotes; el encargado
+  pide material y cobra las recogidas; el conductor lleva mercancía a otro local; el distribuidor vende en un barrio y atiende hasta cinco clientes por
+  el 30 %. Los sueldos salen de la caja: sin cobrar rinden la mitad y luego se van. Se les ve en su puesto y se puede hablar con ellos.
+- **Lo que vende el personal va a la caja**, nunca al bolsillo. A un distribuidor le compran menos que al jugador y la confianza no pasa de 45.
+- **Policía:** cerrar un trato a la vista de un agente es un delito más, «Tráfico». Los vecinos no avisan.
+- **Hacer daño** a alguien con quien se trata anula la cita y quita 40 puntos de confianza; un empleado se va. Quien muere no vuelve.
+- **Economía:** `src/empire/economy.test.ts` juega 60 horas sin gráficos. Jugando sin parar y sin otros ingresos, el primer local llega a las 3,6-4,3 h y el
+  cultivo a las 10-12 h; con calma, el primero tarda entre 8 y 16 h. Delegarlo todo rinde como mucho un 55 % de atenderlo. Con ella el cultivo ha bajado de
+  12.000 a 9.000 €.
 
 ### Mapa y rutas
 
@@ -1078,8 +1098,10 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
-- **Los negocios aún no dan dinero:** no hay a quién vender hasta la fase 3, así que comprar un local es solo gasto. Precios y gastos están sin equilibrar.
-- La policía no sabe nada de los locales: solo quita la mercancía al detener. Los registros llegan en la fase 4.
+- **La economía de los negocios se ha equilibrado con jugadores simulados**, que hacen un recado cada dos minutos y medio. Falta jugarla de verdad.
+- Un cliente que llega andando puede tardar medio minuto en aparecer si el jugador ya está en el sitio.
+- El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
+- La policía no sabe nada de los locales: solo quita la mercancía al detener y persigue lo que ve vender. Los registros llegan en la fase 4.
 - Los locales no tienen niveles ni mejoras: cambian de aspecto con su estado, no con lo invertido.
 - Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 

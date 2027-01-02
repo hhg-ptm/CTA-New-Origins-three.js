@@ -1,6 +1,8 @@
 # ADR-0006 — Negocios, bandas y viviendas
 
-- **Estado:** aprobada el 2027-01-01. Fase 2 hecha, pendiente de visto bueno; las demás, sin empezar.
+- **Estado:** aprobada el 2027-01-01. Fases 2 y 3 hechas; la 3, pendiente de visto bueno. Las demás, sin empezar.
+- **Cambios al hacer la fase 3:** citas, visitas y empleados van juntos en `src/street/meetings.ts`, porque los tres son gente con un puesto; pedidos y personal, en
+  `src/empire/trade.ts`. El puesto de seguridad pasa a la fase 4: sin bandas no tendría nada que hacer.
 - **Decidido:** Firebase se configura más adelante; barrios reales con bandas inventadas; la fase 4 se aprueba en dos mitades.
 - **Fecha:** 2027-01-01
 - **Auditado sobre:** `prototipo-hito-1` en `6b378fa`, y `origin/master` en `d0f048e` para el guardado.
