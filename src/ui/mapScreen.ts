@@ -1,6 +1,6 @@
 import { distanceLabel, timeLabel, type RouteKind, type RoutePlan } from '../core/navigate';
 import type { Vec2 } from '../core/geom';
-import { drawArrow, drawHunt, drawMark, drawPin, drawRoute, toScreen, toWorld, type CityMap, type MapView, type Place } from './cityMap';
+import { drawArrow, drawBusiness, drawHunt, drawMark, drawPin, drawRoute, toScreen, toWorld, type CityMap, type MapView, type Place } from './cityMap';
 import { h, keycap } from './dom';
 import { INK } from './mapInk';
 import type { MapNow } from './minimap';
@@ -81,7 +81,7 @@ export class MapScreen {
     this.search.addEventListener('input', () => this.fill());
     this.search.addEventListener('keydown', (e) => {
       if (e.code !== 'Enter') return;
-      const first = this.city.find(this.search.value)[0];
+      const first = this.find()[0];
       if (!first) return;
       this.search.blur();
       this.go(first);
@@ -315,13 +315,21 @@ export class MapScreen {
     const view = this.resting();
     let best: Place | null = null;
     let near = 15;
-    for (const p of this.city.places) {
-      if (!this.shown(p, view.scale)) continue;
+    const weigh = (p: Place): void => {
       const [x, y] = toScreen(view, p.x, p.z);
       const off = Math.hypot(x - px, y - py);
       if (off < near) [near, best] = [off, p];
-    }
+    };
+    for (const p of this.city.places) if (this.shown(p, view.scale)) weigh(p);
+    const { owned, sale } = this.hooks.now().premises;
+    owned.forEach(weigh);
+    if (this.selling(view.scale)) sale.forEach(weigh);
     return best;
+  }
+
+  /** De lejos y con las zonas a la vista, los que se venden estorban. */
+  private selling(scale: number): boolean {
+    return !this.zoned || scale >= 0.9;
   }
 
   private shown(p: Place, scale: number): boolean {
@@ -336,7 +344,7 @@ export class MapScreen {
       this.over = place;
       this.dirty = true;
       this.tip.hidden = !place;
-      if (place) this.tip.textContent = place.name;
+      if (place) this.tip.textContent = place.note ? `${place.name} · ${place.note}` : place.name;
     }
     if (place) {
       const [x, y] = toScreen(this.resting(), place.x, place.z);
@@ -399,20 +407,29 @@ export class MapScreen {
     this.render();
   }
 
+  /** Lo que se busca, con los negocios por delante. */
+  private find(): Place[] {
+    const { owned, sale } = this.hooks.now().premises;
+    const plain = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const word = plain(this.search.value.trim());
+    const shops = word.length < 2 ? [] : [...owned, ...sale].filter((p) => plain(`${p.name} ${p.note}`).includes(word));
+    return [...shops, ...this.city.find(this.search.value).filter((p) => !shops.some((s) => plain(s.name) === plain(p.name)))];
+  }
+
   /** Lista de sitios, o lo que se haya buscado. */
   private fill(): void {
-    const { me, cars, jobs, estate, homes } = this.hooks.now();
+    const { me, cars, jobs, estate, homes, premises } = this.hooks.now();
     const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
     const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
-      ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', p.away ? {} : { className: 'now' }, p.away ? `A veces, ${p.when}` : 'Ahora mismo') : null), h('small', {}, distanceLabel(far(p)))))));
+      ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', p.away ? {} : { className: 'now' }, p.away ? `A veces, ${p.when}` : 'Ahora mismo') : p.note ? h(p.warn ? 'em.warn' : 'em', {}, p.note) : null), h('small', {}, distanceLabel(far(p)))))));
     const near = (places: readonly Place[]): Place[] => [...places].sort((a, b) => far(a) - far(b));
     if (this.search.value.trim()) {
-      const found = this.city.find(this.search.value);
+      const found = this.find();
       this.list.replaceChildren(list('Resultados', found) ?? h('p', {}, 'No hay ningún sitio con ese nombre en esta parte de la ciudad.'));
       return;
     }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Tus propiedades', [...estate, ...homes.map((o): Place => ({ ...o, kind: 'home' }))]), list('Tus vehículos', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
+    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Tus propiedades', [...estate, ...homes.map((o): Place => ({ ...o, kind: 'home' })), ...premises.owned]), list('Negocios en venta', near(premises.sale)), list('Tus vehículos', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo
@@ -511,6 +528,11 @@ export class MapScreen {
     const taken: DOMRectReadOnly[] = [];
     const marks = this.city.places.filter((p) => this.shown(p, rest.scale)).map((p, i) => ({ p, at: toScreen(view, p.x, p.z), late: (i % 14) * 0.012 }));
     for (const { at: [x, y] } of marks) taken.push(new DOMRectReadOnly(x - 11, y - 11, 22, 22));
+    const offers = this.selling(rest.scale) ? now.premises.sale : [];
+    for (const shops of [offers, now.premises.owned]) for (const b of shops) {
+      const [x, y] = toScreen(view, b.x, b.z);
+      taken.push(new DOMRectReadOnly(x - 13, y - 13, 26, 26));
+    }
     this.city.names(ctx, view, width, height, ink, taken, this.moving);
 
     const { hunt } = this.hooks.now();
@@ -529,6 +551,10 @@ export class MapScreen {
       if (t <= 0 || x < -20 || y < -20 || x > width + 20 || y > height + 20) continue;
       drawMark(ctx, p.kind, x, y - (1 - Math.min(1, t)) * 26, (SHOPS.has(p.kind) ? 23 : 19) * Math.max(0.01, t) * (p === this.over ? 1.25 : 1), p === this.over);
     }
+    ctx.globalAlpha = ink;
+    for (const b of offers) drawBusiness(ctx, b, ...toScreen(view, b.x, b.z), b === this.over ? 25 : 20, b === this.over);
+    ctx.globalAlpha = 1;
+    for (const b of now.premises.owned) drawBusiness(ctx, b, ...toScreen(view, b.x, b.z), b === this.over ? 30 : 25, b === this.over);
     for (const e of now.estate) drawMark(ctx, e.kind, ...toScreen(view, e.x, e.z), 24);
     for (const c of now.cars) drawMark(ctx, 'car', ...toScreen(view, c.x, c.z), 24);
     for (const o of now.homes) drawMark(ctx, 'home', ...toScreen(view, o.x, o.z), 25);

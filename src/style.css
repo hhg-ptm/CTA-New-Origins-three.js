@@ -118,6 +118,7 @@ kbd {
 
 .map-place em { display: block; font-size: 13px; font-style: normal; color: var(--dim); }
 .map-place em.now { color: #a9d48a; }
+.map-place em.warn { color: #f0907c; }
 .hud-task { position: absolute; left: 50%; top: 24px; display: grid; gap: 7px; width: 420px; margin-left: -210px; font: 600 19px/1.25 var(--display); text-align: center; text-shadow: var(--shade); }
 .hud-task .hud-life { width: 220px; margin: 0 auto; }
 .hud-task i { background: var(--lamp); }

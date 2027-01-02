@@ -28,6 +28,10 @@ export interface Place extends Vec2 {
   when?: string;
   /** Gente que hoy no ha venido, o ya se ha ido. */
   away?: boolean;
+  /** Lo que hay que saber de él: su precio, lo que le pasa. */
+  note?: string;
+  /** Lleva un aviso encima. */
+  warn?: boolean;
 }
 
 type Ctx = CanvasRenderingContext2D;
@@ -412,6 +416,33 @@ export function drawMark(ctx: Ctx, kind: MarkKind, x: number, y: number, size: n
   ctx.fillStyle = lit ? INK.casing : ink;
   ctx.fill(path, 'evenodd');
   ctx.restore();
+}
+
+/** Chapa pequeña en la esquina de otra: el euro de lo que se vende o el aviso de lo que va mal. */
+function drawBadge(ctx: Ctx, what: 'sale' | 'warn', x: number, y: number, size: number): void {
+  const r = size * 0.29;
+  ctx.save();
+  ctx.translate(x + size * 0.38, y - size * 0.36);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fillStyle = what === 'warn' ? '#e0452f' : '#f3ecdd';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = INK.casing;
+  ctx.stroke();
+  ctx.font = `800 ${(r * 1.7).toFixed(1)}px ${INK.font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = what === 'warn' ? '#fff6ea' : '#1b1a1d';
+  ctx.fillText(what === 'warn' ? '!' : '€', 0, r * 0.1);
+  ctx.restore();
+}
+
+/** Un negocio: el suyo a todo color y el que se vende en gris, cada uno con lo que toque encima. */
+export function drawBusiness(ctx: Ctx, p: Pick<Place, 'kind' | 'warn'>, x: number, y: number, size: number, lit = false): void {
+  drawMark(ctx, p.kind, x, y, size, lit);
+  if (p.warn) drawBadge(ctx, 'warn', x, y, size);
+  else if (p.kind === 'forsale') drawBadge(ctx, 'sale', x, y, size);
 }
 
 /** Punta de flecha del jugador; `angle` 0 apunta hacia arriba. */

@@ -221,6 +221,7 @@ import { inHall, toHall } from './world/halls';
 import { barrioAt } from './empire/barrios';
 import { Crews } from './street/crews';
 import { Keys } from './street/keys';
+import { PremisesMarks } from './street/premisesMarks';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
 import { LUXURY_LIFTS, LUXURY_UPSTAIRS } from './world/zones/caceres-lujo';
@@ -3289,6 +3290,7 @@ const menu = new PauseMenu(bindings, {
     ],
   },
 });
+const shopMarks = new PremisesMarks({ get empire() { return premises.empire; }, door: (site) => premises.door(site) });
 /** Lo que se ve en los dos mapas en este momento. */
 let spotted = false;
 function mapNow(): MapNow {
@@ -3299,7 +3301,7 @@ function mapNow(): MapNow {
     me: { x, z }, up: { x: up.x, z: up.z },
     facing: driving ? { x: Math.sin(driving.heading), z: Math.cos(driving.heading) } : { x: player.facingX, z: player.facingZ },
     speed: driving ? Math.abs(driving.speed) : 0,
-    estate: keyring.marks(), homes: homes.marks,
+    estate: keyring.marks(), homes: homes.marks, premises: shopMarks,
     cars: ownCars.filter(({ car, lockup }) => !lockup && !car.occupied && !car.wrecked).map(({ car }) => ({ x: car.x, z: car.z })),
     jobs: story.spots,
     police: crime.wantedLevel > 0 ? [...npcs.agents.filter((a) => a.active && a.alive && a.role === 'police').map((a) => ({ x: a.x, z: a.z, heading: force.headingOf(a) })), ...patrols.units.filter(({ t }) => t.driver?.alive).map(({ t }) => t.car)] : [],
@@ -7080,6 +7082,7 @@ function step(dt: number, now: number): void {
   updateHalls(dt);
   world.updateGates(dt, { x: px, z: pz, floor: player.floor, car: vehicle.occupied }, crime.wantedLevel > 0 ? force.officers : NOBODY, (gate, open) => sound.play(open ? 'doorOpen' : 'doorShut', gate.def, { gain: gate.def.kind === 'car' ? 0.6 : 0.4 }));
   premises.update(dt);
+  shopMarks.update(dt);
   keyring.update(dt);
   gunRack.update(px, pz);
   lifts.update(dt, player.position, homeLife.riding, force.officers, force.besieging(suspect)?.id);
