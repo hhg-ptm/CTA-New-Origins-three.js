@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { KeptShaders } from './keptShaders';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { backpackLoose, backpackWorn, satchelWorn } from './sewn';
 
@@ -411,12 +412,16 @@ export function carryHelmet(helmet: THREE.Object3D, body: THREE.Object3D, head: 
   }
 }
 
-/** Libera lo que una figura no comparte con las demás. */
-export function discard(body: THREE.Object3D): void {
+/** Libera lo que una figura no comparte con las demás. Con `kept`, sus sombreadores se guardan para la siguiente. */
+export function discard(body: THREE.Object3D, kept?: KeptShaders): void {
   body.traverse((node) => {
     if (!(node instanceof THREE.Mesh)) return;
     if (node instanceof THREE.SkinnedMesh) node.skeleton.dispose();
     if (node.userData.own || node.name === 'Skirt') node.geometry.dispose();
-    if (node.userData.dressed || node.name.startsWith('piece-') || node.name === 'Skirt') (node.material as THREE.Material).dispose();
+    if (node.userData.dressed || node.name.startsWith('piece-') || node.name === 'Skirt') {
+      const material = node.material as THREE.Material;
+      if (kept) kept.retire(node.name, material);
+      else material.dispose();
+    }
   });
 }

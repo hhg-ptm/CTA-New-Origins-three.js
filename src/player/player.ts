@@ -21,6 +21,7 @@ import { Countenance, type Feeling } from '../core/expression';
 import { dressFigure, setExpression, PLAYER_OUTFIT, type Outfit } from '../render/outfit';
 import { Carried } from '../game/props';
 import { carryHelmet, discard, helmetFor } from '../render/physique';
+import { KeptShaders } from '../render/keptShaders';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 export interface MoveInput {
@@ -365,6 +366,8 @@ export class Player {
     this.root.add(this.weaponHolder);
   }
 
+  private readonly shaders = new KeptShaders();
+
   /** Cambia de ropa o de peinado: rehace la figura a partir del modelo sin vestir. */
   dress(outfit: Outfit): void {
     this.outfit = outfit;
@@ -372,7 +375,7 @@ export class Player {
     if (this.model) {
       this.root.remove(this.model);
       this.slings.undress();
-      discard(this.model);
+      discard(this.model, this.shaders);
       // Las manos cerradas son copias de esta figura.
       this.hands.slice(1).forEach((geometry) => geometry.dispose());
     }
