@@ -99,3 +99,8 @@ guardado. Lo actual está en [STATE.md](STATE.md) y el diseño en [ADR-0006](ADR
 
 Mayorista, clientes del censo, citas en la calle, recogidas en el local, empleados y distribuidores, aplicación «Tratos» y simulación de la economía.
 El cultivo baja a 9.000 €. Sin bandas ni mejoras: son de la fase 4.
+
+## 2 de enero de 2027: negocios, primera mitad de la fase 4
+
+Mejoras de los locales, sospecha y registros con las patrullas de siempre, y motor de encargos con los seis que no necesitan bandas. El guardado pasa a la
+versión 4.

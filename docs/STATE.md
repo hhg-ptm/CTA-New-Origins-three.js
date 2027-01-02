@@ -43,7 +43,8 @@ ortográfica) ya no existe.
    14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
-   **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
+   Fases 2 (locales y producción) y 3 (ventas y personal): **hechas y aprobadas.** Primera mitad de la 4 (mejoras, sospecha con registros y
+   encargos): **hecha, pendiente de su visto bueno.** Faltan las bandas, las zonas y los tiroteos, que son la otra mitad, y las viviendas.
 8. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
@@ -990,8 +991,8 @@ ortográfica) ya no existe.
 - **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
   debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
 - **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
-- **Partida**: versión 3. Las de la 1 se abren sin negocios y las de la 2, sin conocer a nadie.
-- Todo se une al juego en `src/street/desk.ts` y `src/street/meetings.ts`. Capturas: `docs/evidence/negocios/`.
+- **Partida**: versión 4. Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos.
+- Todo se une al juego en `src/street`: `desk.ts`, `meetings.ts`, `tasks.ts` y `raid.ts`. Capturas: `docs/evidence/negocios/`.
 
 **Ventas y personal**
 
@@ -1012,6 +1013,32 @@ ortográfica) ya no existe.
 - **Economía:** `src/empire/economy.test.ts` juega 60 horas sin gráficos. Jugando sin parar y sin otros ingresos, el primer local llega a las 3,6-4,3 h y el
   cultivo a las 10-12 h; con calma, el primero tarda entre 8 y 16 h. Delegarlo todo rinde como mucho un 55 % de atenderlo. Con ella el cultivo ha bajado de
   12.000 a 9.000 €.
+
+**Mejoras** (`src/empire/upgrades.ts`, dibujo en `src/world/premises/betterments.ts`)
+
+- Se compran en el ordenador del local y se ven al momento. Más baldas: cabe un 30 % más. Equipo nuevo, dos niveles: cada uno, un 25 % más rápido.
+  Altillo, con su escalera: cabe la mitad más, también de material, y hay sitio para otra persona. Seguridad, dos niveles: menos sospecha y la policía
+  tarda más en entrar. Cámaras: el registro se sabe cuatro minutos antes, no uno. Gestión: un 35 % menos de gasto. Sala de espera:
+  quien viene a recoger paga un 5 % más que en la calle, y no un 5 % menos. La furgoneta de empresa es una sola,
+  se entrega en la calle y dobla lo que mueve cada conductor.
+- El segundo nivel de equipo pide haber hecho el encargo del proveedor.
+
+**Sospecha y registros** (`src/empire/law.ts`, `src/street/raid.ts`)
+
+- Cada local guarda de 0 a 100 cuánto sabe de él la policía. Sube al producir, con las visitas, con ventas vistas, con tiros cerca y si detienen al
+  jugador con mercancía. Baja sola con el local parado y 30 puntos con la abogada, que se paga en el ordenador. Un encargado la llama si hay dinero.
+- **Desde 40**, un coche patrulla vigila la calle. **Desde 75** hay orden de registro: avisan, llegan dos patrullas de las de siempre y cuatro agentes van a la
+  puerta. Como mucho hay un registro cada tres jornadas.
+- **Consecuencias:** pierde mercancía y parte de la caja, queda precintado dos jornadas, con cinta en la puerta, y pueden detener a un empleado. La multa sale
+  solo de la caja y nunca deja deuda. Con el local vacío no encuentran nada.
+- Si pillan dentro al jugador, es un delito más, «Almacenar mercancía», y sigue la persecución normal. No hay una policía aparte.
+
+**Encargos** (`src/empire/missions.ts` y `src/empire/missions/`, puestos en la calle por `src/street/tasks.ts`)
+
+- Motor por pasos, con plazo, sitio, personaje, premio y consecuencia. Hasta tres a la vez. Se aceptan en «Tratos» y el objetivo sale arriba.
+- Hay seis: un préstamo para empezar, contactos nuevos, un bulto perdido entre tres paradas, el proveedor que no cobra, sacar a un empleado de comisaría y levantar
+  un precinto. El préstamo y el proveedor solo salen una vez.
+- Si la misión de Casimiro solo está citada, arriba se lee antes el encargo aceptado.
 
 ### Mapa y rutas
 
@@ -1101,8 +1128,9 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - **La economía de los negocios se ha equilibrado con jugadores simulados**, que hacen un recado cada dos minutos y medio. Falta jugarla de verdad.
 - Un cliente que llega andando puede tardar medio minuto en aparecer si el jugador ya está en el sitio.
 - El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
-- La policía no sabe nada de los locales: solo quita la mercancía al detener y persigue lo que ve vender. Los registros llegan en la fase 4.
-- Los locales no tienen niveles ni mejoras: cambian de aspecto con su estado, no con lo invertido.
+- En un registro, los coches paran donde llega la calzada, a unos 85 m de la puerta en Aldea Moret, y los agentes hacen el resto a pie.
+- Un registro lejos del jugador se resuelve solo con cuentas y un mensaje.
+- Faltan el puesto de seguridad y los encargos de bandas: son de la segunda mitad de la fase 4.
 - Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 
 - Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio

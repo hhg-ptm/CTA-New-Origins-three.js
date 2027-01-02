@@ -7,6 +7,21 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios, primera mitad de la fase 4, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* La multa de un registro dejaba deuda y arruinaba toda la cadena. Sale solo de la caja.
+- *prueba* El encargado gastaba en la abogada hasta vaciar la caja. Ahora guarda para sueldos, gasto y material.
+- *jugando* Las patrullas no llegaban a parar cerca del local si iban por la otra calzada, y el registro pasaba sin que se viera a nadie. Paran al pasar por delante.
+- *jugando* Paneles y cámaras quedaban flotando cuando la vista recorta un muro. Se ocultan con él.
+- *jugando* La alfombra de la sala de espera quedaba bajo el suelo y la pintura, dentro del zócalo.
+
+Visto y sin cambiar: quien espera al jugador puede distraerse unos segundos con algo de la calle y luego vuelve a su sitio. Mientras, no se le puede hablar.
+
+Paridad contra `65f7d8a`: ninguna de las 49 paradas cambia de estado, ninguna de las 547 huellas es distinta y la imagen queda dentro de lo admitido. Las
+1.200 pruebas pasan con 60 s de margen.
+
 ## Negocios, fase 3, 2 de enero
 
 Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
