@@ -1,3 +1,4 @@
+import { reseat, type Bay } from '../estate/stalls';
 import type { Vehicle } from '../game/vehicle';
 import type { OwnCar } from '../ui/counters';
 import type { SavedCar, SaveGame } from './format';
@@ -12,6 +13,8 @@ export interface Street {
   /** Plaza libre cerca, para no dejar en mitad de la calzada el coche en el que iba. */
   bayNear(at: { x: number; z: number }): { x: number; z: number; heading: number } | null;
   tagOf(car: Vehicle, own: OwnCar | undefined): string;
+  /** Plazas de un garaje del mapa. */
+  bays(lockup: string): readonly Bay[];
 }
 
 export interface Resumed {
@@ -39,6 +42,14 @@ export function resume(save: SaveGame, street: Street): Resumed {
   const own: OwnCar[] = [];
   const others: Vehicle[] = [];
   const tags = new Map<string, string>();
+  // Antes que los coches, que pueden estar en uno de sus garajes.
+  const { estate } = street.parts;
+  estate.load(save.estate);
+  save.cars = reseat(save.cars, (id) => (estate.owns(id) ? street.bays(id) : null)).map((saved, i) => {
+    // Su garaje ya no está o no cabe: a la calle, en vez de dentro de un edificio.
+    const out = saved.lockup === null && save.cars[i]!.lockup !== null ? street.bayNear(saved) : null;
+    return out ? (save.cars[i] = { ...saved, x: out.x, z: out.z, heading: out.heading }) : saved;
+  });
   const cars = save.cars.map((saved) => {
     const first = saved.own && own.length === 0;
     const car = first ? street.home : street.make(saved);
@@ -47,7 +58,7 @@ export function resume(save: SaveGame, street: Street): Resumed {
       if (car.dressed) car.tune(car.tuning!);
     }
     refit(car, saved, street.parts.cargo);
-    const mine = saved.own ? { car, name: saved.name, price: saved.price, home: saved.home, ...(saved.plate === null ? {} : { plate: saved.plate }) } : undefined;
+    const mine = saved.own ? { car, name: saved.name, price: saved.price, home: saved.home, ...(saved.plate === null ? {} : { plate: saved.plate }), ...(saved.lockup === null ? {} : { lockup: saved.lockup }) } : undefined;
     if (mine) own.push(mine);
     else others.push(car);
     tags.set(saved.tag, street.tagOf(car, mine));

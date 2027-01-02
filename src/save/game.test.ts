@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { safeStore } from '../core/storage';
 import { goodById, type Site } from '../empire/catalog';
 import { Empire } from '../empire/empire';
+import type { EstateSite } from '../estate/catalog';
+import { Estate } from '../estate/estate';
 import { Cargo } from '../game/cargo';
 import { CarOrders } from '../game/carOrders';
 import { CrimeTracker } from '../game/crime';
@@ -31,6 +33,8 @@ const hooks = new Proxy({}, { get: (_, key) => (key === 'cast' ? (ids: string[])
 
 const SHED: Site = { id: 'trastero', kind: 'trastero', name: 'TRASTEROS', rate: 1 };
 const GROW: Site = { id: 'cultivo', kind: 'cultivo', name: 'VIVEROS', rate: 1 };
+const COCHERA: EstateSite = { id: 'cochera', class: 'lockup', kind: 'cochera', name: 'Cochera', rate: 1 };
+const CASA: EstateSite = { id: 'casa', class: 'home', kind: 'casa', name: 'Casa', rate: 1 };
 
 /** Las piezas de verdad; de la gente, solo lo que la partida usa. */
 function fresh(): Parts {
@@ -45,7 +49,7 @@ function fresh(): Parts {
       corners: { sites: [{ known: true, def: { id: 'plaza' } }], save: () => ({ day: 2, bag: ['llave'], corners: {} }), load: (known: string[], memory: unknown) => Object.assign(corners, { known, memory }), seen: corners } as never,
       save: () => people, load: (p) => Object.assign(people, p),
     },
-    cargo: new Cargo(), taken: new Map(), ground: new GroundWeapons(), played: () => 1000, empire: new Empire([SHED, GROW]),
+    cargo: new Cargo(), taken: new Map(), ground: new GroundWeapons(), played: () => 1000, empire: new Empire([SHED, GROW]), estate: new Estate([COCHERA, CASA]),
   };
 }
 const nowOf = (car: Vehicle, more: Partial<Now> = {}): Now => ({
@@ -59,7 +63,7 @@ const carAt = (x: number): Vehicle => {
 };
 const plainSave = (): SaveGame => capture(fresh(), nowOf(carAt(3)), 1000);
 const follow = (save: SaveGame, parts: Parts, bay: { x: number; z: number; heading: number } | null = null) => resume(save, {
-  parts, home: carAt(0), bayNear: () => bay, tagOf: (c) => `n${c.root.id}`, make: (s) => Object.assign(new Vehicle({ x: s.x, z: s.z, heading: s.heading }, 'compact-car'), { tuning: tuningOf(s) }),
+  parts, home: carAt(0), bayNear: () => bay, bays: () => [{ x: 100, z: 0, heading: 2 }, { x: 103, z: 0, heading: 2 }], tagOf: (c) => `n${c.root.id}`, make: (s) => Object.assign(new Vehicle({ x: s.x, z: s.z, heading: s.heading }, 'compact-car'), { tuning: tuningOf(s) }),
 });
 const through = (save: SaveGame): SaveGame => {
   const read = readSave(writeSave(save));
@@ -169,7 +173,7 @@ describe('versiones', () => {
 describe('cuándo se guarda', () => {
   const base = plainSave();
   const setup = () => {
-    const marks: Marks = { money: 1, guns: 0, cargo: 0, cars: 1, clothes: null, story: '', corners: 0, stars: 0, out: false };
+    const marks: Marks = { money: 1, guns: 0, cargo: 0, cars: 1, estate: '', clothes: null, story: '', corners: 0, stars: 0, out: false };
     const state = { ready: true, mine: true, puts: 0, notes: 0, lost: 0, x: 0 };
     const keeper = new Keeper({
       capture: () => (state.ready ? { ...base, place: { x: state.x, z: 0, state: 'up', car: -1 } } : null), marks: () => ({ ...marks }),

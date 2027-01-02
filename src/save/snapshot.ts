@@ -1,5 +1,6 @@
 import { goodById } from '../empire/catalog';
 import type { Empire } from '../empire/empire';
+import type { Estate } from '../estate/estate';
 import type { Cargo } from '../game/cargo';
 import type { CarOrders } from '../game/carOrders';
 import { CAR_MODELS, type CarKind } from '../game/carModels';
@@ -46,6 +47,8 @@ export interface Parts {
   taken: Map<string, string>;
   ground: GroundWeapons;
   empire: Empire;
+  /** Garajes y casas. */
+  estate: Estate;
   /** Segundos de juego, para lo que caduca. */
   played(): number;
 }
@@ -90,6 +93,7 @@ export function capture(g: Parts, now: Now, at: number): SaveGame {
       x: round(car.x), z: round(car.z), heading: round(car.heading), home: own ? { x: own.home.x, z: own.home.z, heading: own.home.heading } : { x: round(car.x), z: round(car.z), heading: round(car.heading) },
       health: round(Math.max(0, Math.min(100, car.health))), flat: [...car.flat], wrecked: car.wrecked || car.fuse >= 0, tag: now.tagOf(car),
       load: load && (load.cash > 0 || load.goods.length > 0 || load.slots.length > 0) ? { cash: load.cash, goods: load.goods.map(({ name, value }) => ({ name, value })), slots: load.slots.map(packSlot) } : null,
+      lockup: own?.lockup ?? null,
     };
   };
   const all = [...now.own.map((o) => o.car), ...now.others];
@@ -122,6 +126,7 @@ export function capture(g: Parts, now: Now, at: number): SaveGame {
     },
     chats: g.inbox.threads.map(({ from, unread, texts }) => ({ from, unread, texts: texts.map((t) => ({ ...t })) })),
     empire: g.empire.save(),
+    estate: g.estate.save(),
   };
 }
 

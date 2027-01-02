@@ -7,7 +7,7 @@ import { priceOf, type EstateSite, type HomeSite } from './catalog';
  */
 export interface Decor {
   version: number;
-  pieces: Record<string, string | number | boolean>[];
+  pieces: Record<string, string | number | boolean | null>[];
 }
 export const bareDecor = (): Decor => ({ version: 1, pieces: [] });
 

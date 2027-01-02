@@ -188,6 +188,7 @@ import { dayOf } from './game/npc-mind/schedule';
 import { CARS_ON_SALE, FINISHES, repairPrice, stock, type CarOnSale, type Tuning } from './game/tuning';
 import { rotate } from './core/geom';
 import { inHall, toHall } from './world/halls';
+import { Estate } from './estate/estate';
 import { PremisesDesk } from './street/desk';
 import { SITES } from './world/zones/caceres-locales';
 import { goodPicture } from './ui/premisesScreen';
@@ -6039,7 +6040,8 @@ const cameraTarget = new THREE.Vector3();
 
 // --------------------------------------------------------- partida guardada
 
-const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire };
+const estate = new Estate([]);
+const parts: Parts = { inventory, slots, arsenal, registry, wallet, ledger, inbox, crime, hunt, story, swag, rummaged, orders, weather, clock: cycle, closet, crowd, cargo, taken: pickedPickups, ground, played, empire: premises.empire, estate };
 /** Ajenos que se conservan: el robado que usaba, el primero, y los que guardan algo suyo. */
 const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
@@ -6064,7 +6066,7 @@ const saving = new Saving({
     return now && capture(parts, now, Date.now());
   },
   marks: (): Marks => ({
-    money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
+    money: wallet.balance, guns: armsCarried(), cargo: cargo.turns, cars: ownCars.length + onTheWay.length, estate: `${estate.deeds.length} ${estate.domicile?.id} ${ownCars.filter((o) => o.lockup).length}`, clothes: closet.outfit, story: `${story.ending}-${story.step}`,
     corners: crowd.corners.sites.reduce((n, s) => n + Number(s.known), 0), stars: crime.wantedLevel, out: downFor >= 0 || custody !== null,
   }),
   tell: {
@@ -6089,7 +6091,7 @@ const ABROAD_INDEX = -91_000;
 /** Sigue una partida guardada. El barrio ya tiene que estar montado. */
 function resumeGame(save: SaveGame): void {
   const { own, others, driven } = resume(save, {
-    parts, home: homeCar, make: rebuild, tagOf: (car, mine) => tagOf(car, mine),
+    parts, home: homeCar, make: rebuild, bays: () => [], tagOf: (car, mine) => tagOf(car, mine),
     bayNear: (at) => world.zone.parking.map((bay) => ({ bay, far: Math.hypot(bay.x - at.x, bay.z - at.z) })).sort((a, b) => a.far - b.far).slice(0, 200)
       .find(({ bay, far }) => far < 150 && !parked.holds(bay) && !fleet.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6) && !save.cars.some((c) => Math.hypot(c.x - bay.x, c.z - bay.z) < 4.6))?.bay ?? null,
   });

@@ -208,6 +208,8 @@ export interface OwnCar {
   plate?: string;
   /** Plaza a la que vuelve si queda siniestrado. */
   home: { x: number; z: number; heading: number };
+  /** Garaje del jugador en el que está guardado, si lo está. */
+  lockup?: string;
 }
 
 export interface Showroom {
