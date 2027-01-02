@@ -24,6 +24,7 @@ import type { Marks } from './save/moments';
 import { resume } from './save/resume';
 import { Saving } from './save/saving';
 import { capture, kindOf, tuningOf, type Now, type Parts } from './save/snapshot';
+import { CreativeNote } from './ui/creativeNote';
 import { SavedNote } from './ui/savedNote';
 import { IsoCamera } from './render/camera';
 import { drawOrder } from './render/drawOrder';
@@ -3246,11 +3247,13 @@ const menu = new PauseMenu(bindings, {
   ],
   creative: {
     on: () => creative.on,
+    keeps: () => saving.account,
     enter(word) {
       // Se guarda justo antes: al salir del modo creativo se vuelve aquí.
       saving.flush();
       if (!creative.enter(word)) return false;
       saving.stop();
+      creativeNote.show(true);
       armUp();
       notify(saving.account ? 'Modo creativo activado. Tu partida queda guardada como estaba: nada de lo que hagas ahora cuenta.' : 'Modo creativo activado.', saving.account ? 5200 : 2600);
       return true;
@@ -3258,6 +3261,7 @@ const menu = new PauseMenu(bindings, {
     leave() {
       land();
       creative.leave();
+      creativeNote.show(false);
       if (saving.account) {
         comeBack();
         return;
@@ -6578,8 +6582,8 @@ const keptAbroad = (): Vehicle[] => fleet
   .filter((car) => car.kind !== 'bus' && car !== job?.car && car !== trial?.car && !car.wrecked && car.fuse < 0 && !ownCars.some((o) => o.car === car) && ((car === vehicle && careOf(car).stolen) || cargo.of(car)))
   .sort((a, b) => Number(b === vehicle) - Number(a === vehicle));
 function savedNow(): Now | null {
-  // A medio viaje no hay un sitio que guardar: se espera a llegar.
-  if (inTestZone || creative.on || away || journey || arrivalFor >= 0 || (cab && cab.stage !== 'wait') || homes.busy) return null;
+  // También a medio viaje: se cambia de sitio de golpe, así que siempre se está en uno bueno. Cerrar entonces perdía lo último.
+  if (inTestZone || creative.on) return null;
   const arrested = custody?.stage === 'out' ? custody : null;
   return {
     place: { ...(homes.doorstep ?? { x: player.position.x, z: player.position.z }), state: arrested ? 'custody' : downFor >= 0 ? 'down' : 'up' },
@@ -6590,7 +6594,8 @@ function savedNow(): Now | null {
 }
 const armsCarried = (): number => inventory.items().reduce((n, s) => n + (s.item.category === 'weapon' ? s.qty : 0), 0);
 const savedNote = new SavedNote();
-ui.append(savedNote.root);
+const creativeNote = new CreativeNote();
+ui.append(savedNote.root, creativeNote.root);
 const saving = new Saving({
   capture() {
     const now = savedNow();

@@ -117,8 +117,12 @@ ortográfica) ya no existe.
   en el acto al comprar, cobrar, guardar en un maletero, avanzar la historia o subir de estrellas. Recoger y escribir cuesta menos de 0,3 ms.
   - **Recargar no libra de nada:** la búsqueda sigue con sus estrellas y cargos y el cerco vuelve a empezar entero; malherido, se acaba en el hospital;
     detenido, en comisaría. Si iba en coche, aparece a pie junto a él, aparcado cerca.
+  - **Se guarda también a medio viaje** (taxi, viaje, entrar o salir de casa): cerrar entonces perdía lo hecho desde el guardado anterior.
+  - **Si la nube no admite la partida** (reglas mal puestas, permiso denegado) se dice el motivo y se puede jugar guardando solo en ese navegador;
+    sube sola cuando la nube vuelve. Solo se para de guardar si de verdad hay otra sesión más nueva.
   - **No se guarda:** peatones, tráfico, patrullas, secuestrados, puertas forzadas, fotos y llamadas del móvil, ni las abolladuras.
-  - **Modo creativo:** se guarda al entrar y se deja de guardar; al salir se vuelve a esa partida. La zona de pruebas no guarda nada.
+  - **Modo creativo:** se guarda al entrar y se deja de guardar; al salir se vuelve a esa partida. Un cartel fijo arriba (`src/ui/creativeNote.ts`) y su
+    página del menú lo recuerdan. La zona de pruebas no guarda nada.
   - Para probarlo sin cuenta al desarrollar: `?cuenta=nombre`.
 - **Cuentas** (`src/account`): Google y Firestore, en el plan gratuito. Cómo se ponen en marcha: `docs/CUENTAS.md`; mientras `project.ts` esté vacío solo se
   puede jugar sin cuenta. Firebase se descarga al ir a entrar o si ya había sesión. `talk.ts` es la conversación, `vault.ts` junta la nube con lo que este

@@ -11,7 +11,7 @@ const game = { money: 50, at: 0 } as SaveGame;
 const ana: Player = { id: 'ana', name: 'Ana' };
 
 /** Contesta por orden. Con `…` no contesta: es una espera. */
-function table(answers: string[], { session = null as Player | null, known = null as string | null, reading = { ok: true, save: game } as Reading | null, more = {} as Partial<Accounts>, vault = {} as Partial<Vault>, straight = false } = {}) {
+function table(answers: string[], { session = null as Player | null, known = null as string | null, reading = { ok: true, save: game } as Reading | null, more = {} as Partial<Accounts>, vault = {} as Partial<Vault>, open = undefined as (() => Promise<Vault>) | undefined, straight = false } = {}) {
   const seen: HomeScreen[] = [];
   const log: string[] = [];
   const home: Asker = {
@@ -31,7 +31,7 @@ function table(answers: string[], { session = null as Player | null, known = nul
     play: (save) => ({ as: 'account', save, shelf: { put: () => true }, uplink: null }), leave: say('leave', true), forget: () => void log.push('forget'), erase: say('erase', undefined), ...vault,
   };
   const door: Doorway = {
-    load: async () => { log.push('load'); return accounts; }, open: async () => held, straight, reload() {},
+    load: async () => { log.push('load'); return accounts; }, open: open ?? (async () => held), openHere: () => ({ ...held, read: () => null }), straight, reload() {},
     known: { get: () => known, set: (id) => { known = id; log.push(`known:${id}`); } },
   };
   return { seen, log, run: () => welcome(home, door), known: () => known };
@@ -71,6 +71,14 @@ describe('pantalla de inicio con cuentas', () => {
     expect(t.seen.at(-1)!.wrong).toMatch(/conexión/);
     // Y no olvida que tenía sesión: la próxima vez se vuelve a intentar.
     expect(t.known()).toBe('ana');
+  });
+
+  it('si la nube no admite partidas lo dice, y se puede jugar guardando en el navegador', async () => {
+    const t = table(['local', 'new'], { known: 'ana', session: ana, open: async () => { throw fail('permission-denied'); } });
+    expect(await t.run()).toMatchObject({ as: 'account', save: null });
+    const asked = t.seen.find((s) => s.wrong)!;
+    expect(asked.wrong).toMatch(/fallo nuestro/);
+    expect(asked.options.map((o) => o.id)).toEqual(['again', 'local', 'guest', 'out']);
   });
 
   it('si tarda, se puede jugar sin cuenta sin esperar', async () => {
