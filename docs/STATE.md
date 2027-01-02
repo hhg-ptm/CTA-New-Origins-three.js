@@ -44,7 +44,8 @@ ortográfica) ya no existe.
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
    **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
-8. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
+8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. Pendiente de visto bueno.
+9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
 
 ## Qué hay
 
@@ -1013,6 +1014,16 @@ ortográfica) ya no existe.
   cultivo a las 10-12 h; con calma, el primero tarda entre 8 y 16 h. Delegarlo todo rinde como mucho un 55 % de atenderlo. Con ella el cultivo ha bajado de
   12.000 a 9.000 €.
 
+### Propiedades
+
+- **Garajes** (tres): Cochera de San Marquino, 2 plazas y 3000 €; Garaje La Estación, 4 y 9000 €; Nave de la calle Túnez, 8 y 28.000 €. Se entra
+  conduciendo y, parado, la tecla de bajar guarda el coche en una plaza. Del cajetín de las llaves, junto al portón, se saca a la puerta.
+- **Casas** (seis): dos estudios, dos bajos y dos casas de dos plantas, de 10.800 a 71.500 €. La primera que se compra es el domicilio; se cambia en la
+  puerta de otra o desde el móvil.
+- **Móvil:** «Propiedades» reúne garajes, casas y negocios. **Mapa:** «Tus propiedades»; en el minimapa, solo el domicilio.
+- **Partida**: versión 4. Las anteriores se abren sin propiedades.
+- Todo se une al juego en `src/street/keys.ts`. Capturas: `docs/evidence/propiedades/`.
+
 ### Mapa y rutas
 
 - Minimapa abajo a la izquierda (`src/ui/minimap.ts`): gira con la cámara, se aleja al correr en coche y enseña ruta, comercios, coche
@@ -1103,6 +1114,9 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 - El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
 - La policía no sabe nada de los locales: solo quita la mercancía al detener y persigue lo que ve vender. Los registros llegan en la fase 4.
 - Los locales no tienen niveles ni mejoras: cambian de aspecto con su estado, no con lo invertido.
+- Los precios de garajes y casas son de partida: falta jugarlos de verdad.
+- Las propiedades no se venden, y la decoración de las casas solo tiene el hueco en la partida guardada.
+- En el cajetín, la foto del coche es la del modelo de serie; su color va en el cuadrito de al lado.
 - Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 
 - Un vehículo enganchado en algo fijo acaba atravesándolo al tercer intento, a los 10-15 s. Hay carriles del mapa con algo sólido en medio
