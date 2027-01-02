@@ -12,7 +12,12 @@ export interface Project {
   appId: string;
 }
 
-const REAL: Project = { apiKey: '', authDomain: '', projectId: '', appId: '' };
+const REAL: Project = {
+  apiKey: 'AIzaSyBqo_lSi-PBCejPxZiYCYKA8jAqvSugWbo',
+  authDomain: 'cta-new-origins.firebaseapp.com',
+  projectId: 'cta-new-origins',
+  appId: '1:287680878665:web:27d24af8497106321cc798',
+};
 
 /** Solo al desarrollar: cuentas de mentira en los emuladores de este equipo (`tools/reglas`). */
 export const EMULATED = import.meta.env.DEV && new URLSearchParams(globalThis.location?.search ?? '').has('emuladores');
