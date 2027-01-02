@@ -1,8 +1,14 @@
 # ADR-0006 — Negocios, bandas y viviendas
 
-- **Estado:** aprobada el 2027-01-01. Fases 2 y 3 hechas; la 3, pendiente de visto bueno. Las demás, sin empezar.
+- **Estado:** aprobada el 2027-01-01. Fases 2, 3 y primera mitad de la 4 aprobadas. Segunda mitad de la 4, aprobada. Fase 5 (viviendas) hecha, pendiente de visto bueno.
 - **Cambios al hacer la fase 3:** citas, visitas y empleados van juntos en `src/street/meetings.ts`, porque los tres son gente con un puesto; pedidos y personal, en
   `src/empire/trade.ts`. El puesto de seguridad pasa a la fase 4: sin bandas no tendría nada que hacer.
+- **Cambios al hacer la primera mitad de la fase 4:** la sospecha está en `src/empire/law.ts` y no en `suspicion.ts`, con el registro entero. Las patrullas reciben un
+  recado (`Patrols.errand`) en vez de tener coches propios. La multa sale solo de la caja: a deber, un registro arruinaba toda la cadena. El puesto de
+  seguridad pasa a la segunda mitad, con las bandas. Hay seis encargos, no tres, porque ninguno de ellos las necesita.
+- **Cambios al hacer la segunda mitad de la fase 4:** la guerra usa su propio azar, para no cambiar el resto de la economía. Lo que se pierde en un ataque tiene tope, y una
+  puerta rota dura una jornada: sin esos límites, los ingresos caían a la mitad. Los rehenes vuelven solos a las dos jornadas. Los vigilantes y las bandas los lleva
+  `src/street/crews.ts`; no son vecinos del censo mientras están en la calle.
 - **Decidido:** Firebase se configura más adelante; barrios reales con bandas inventadas; la fase 4 se aprueba en dos mitades.
 - **Fecha:** 2027-01-01
 - **Auditado sobre:** `prototipo-hito-1` en `6b378fa`, y `origin/master` en `d0f048e` para el guardado.
@@ -179,6 +185,8 @@ Ocho viviendas al principio, dos por gama, cada una con su plano.
   toca nada. Lo retirado va a un almacén.
 - Tope de 60 muebles por vivienda.
 
+**Hecho en la fase 5:** el interior en altura salió bien y no hizo falta la alternativa. Quedan para la fase 6 el ordenador propio y las visitas.
+
 Uso: dormir, armario, domicilio, punto de aparición, ordenador y visitas de vecinos con buen trato.
 
 ## 8. Guardado
@@ -243,6 +251,10 @@ El resto de misiones hasta las doce pedidas. Es la fase más grande: conviene ap
 **Fase 5 — Viviendas.** Prueba del interior en altura. Dos viviendas económicas con compra, domicilio y armario. Modo decoración. Media, lujo y áticos.
 
 **Fase 6 — Unión.** Ordenador de casa, aplicaciones que falten, visitas, equilibrio final y prueba de una partida larga.
+
+**Cambios al construir la fase 6:** los pisos conviven con las casas de [ADR-0007](ADR-0007-propiedades.md) y [ADR-0008](ADR-0008-casas-de-lujo.md): reglas separadas
+(`src/flats` y `src/estate`), un solo domicilio (`src/estate/domicile.ts`) y una sola aplicación, «Propiedades». No hay aplicación de empleados, clientes o finanzas por
+separado: están dentro de «Negocios» y «Tratos». El tope del ático se cumple de sobra: pide más de cien horas solo con el negocio.
 
 Dependencias: las ventas necesitan existencias; las bandas, zonas y combate; las misiones, bandas y empleados; las redadas, ventas. Las viviendas solo
 dependen del guardado y de `world/estate`, así que la fase 5 podría adelantarse.

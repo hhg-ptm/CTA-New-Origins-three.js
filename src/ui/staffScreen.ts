@@ -2,6 +2,7 @@ import { BARRIOS } from '../empire/barrios';
 import type { Business } from '../empire/business';
 import { placeName } from '../empire/catalog';
 import type { Empire } from '../empire/empire';
+import { GANG_IDS } from '../empire/gangs';
 import { fullName } from '../empire/people';
 import { COMMISSION, moraleText, ROLES, skillOf, skillText, wageOf, type Role } from '../empire/staff';
 import { personImage } from './premisesArt';
@@ -10,9 +11,12 @@ import type { Offer, ShopTab } from './shop';
 const euros = (n: number): string => `${n.toLocaleString('es-ES')} €`;
 const ROLE_LIST = Object.keys(ROLES) as Role[];
 
-/** Adónde va quien se contrata, si no se dice otra cosa: el conductor, donde haga falta; el distribuidor, a un barrio libre. */
+/** Lo que estorban en un barrio las bandas y los que ya vendan en él. */
+const crowding = (empire: Empire, zone: string): number => Math.max(...GANG_IDS.map((id) => empire.war.turf.share(zone, id))) + empire.trade.staff.filter((e) => e.to === zone).length * 100;
+
+/** Adónde va quien se contrata, si no se dice otra cosa: el conductor, donde haga falta; el distribuidor, al barrio menos disputado. */
 function firstPost(empire: Empire, b: Business, role: Role): string | null {
-  if (role === 'distribuidor') return (BARRIOS.find((o) => !empire.trade.staff.some((e) => e.to === o.name)) ?? BARRIOS[0]!).name;
+  if (role === 'distribuidor') return BARRIOS.reduce((a, o) => (crowding(empire, o.name) < crowding(empire, a.name) ? o : a)).name;
   if (role !== 'conductor') return null;
   const others = empire.businesses.filter((o) => o !== b);
   return (others.find((o) => o.type.recipe?.from && o.type.recipe.from === b.type.recipe?.out) ?? others.find((o) => o.kind === 'centro') ?? others[0])?.site.id ?? null;

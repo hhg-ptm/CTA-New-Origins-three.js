@@ -1,5 +1,6 @@
 import { goodById } from '../empire/catalog';
 import type { Empire } from '../empire/empire';
+import type { Flats } from '../flats/flats';
 import type { Estate } from '../estate/estate';
 import type { Armoury } from '../game/armoury';
 import type { Cargo } from '../game/cargo';
@@ -48,6 +49,8 @@ export interface Parts {
   taken: Map<string, string>;
   ground: GroundWeapons;
   empire: Empire;
+  /** Viviendas. Sin ellas, la partida no las nombra. */
+  flats?: Flats<Outfit>;
   /** Garajes y casas. */
   estate: Estate;
   /** Armeros de las casas. */
@@ -131,6 +134,7 @@ export function capture(g: Parts, now: Now, at: number): SaveGame {
     empire: g.empire.save(),
     estate: g.estate.save(),
     armoury: (g.armoury?.all() ?? []).map(({ site, slots }) => ({ site, slots: slots.map(packSlot) })),
+    flats: g.flats?.save(),
   };
 }
 
@@ -173,6 +177,8 @@ export function restore(g: Parts, save: SaveGame): void {
   g.empire.load(save.empire);
   // De una casa que ya no es suya no se pierde nada, pero tampoco se ve.
   for (const { site, slots } of save.armoury) g.armoury?.load(site, openSlots(slots));
+  g.flats?.load(save.flats);
+  if (g.flats && g.flats.main !== null) g.estate.leave();
 }
 
 /** Cómo estaba preparado un coche propio; uno ajeno va de serie. */

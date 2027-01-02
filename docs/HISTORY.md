@@ -99,3 +99,23 @@ guardado. Lo actual está en [STATE.md](STATE.md) y el diseño en [ADR-0006](ADR
 
 Mayorista, clientes del censo, citas en la calle, recogidas en el local, empleados y distribuidores, aplicación «Tratos» y simulación de la economía.
 El cultivo baja a 9.000 €. Sin bandas ni mejoras: son de la fase 4.
+
+## 2 de enero de 2027: negocios, primera mitad de la fase 4
+
+Mejoras de los locales, sospecha y registros con las patrullas de siempre, y motor de encargos con los seis que no necesitan bandas. El guardado pasa a la
+versión 4.
+
+## 2 de enero de 2027: negocios, segunda mitad de la fase 4
+
+Catorce zonas con influencia, cuatro bandas inventadas, amenazas, ataques con gente de verdad o con números, vigilantes, seis encargos más (doce en total), aplicación
+«Zonas» y capa del mapa. Disparar y cubrirse en grupo sale de la policía a `src/game/gunfight.ts`. El guardado pasa a la versión 5.
+
+## 2 de enero de 2027: viviendas, fase 5
+
+Ocho viviendas comprables a su altura real, modo de decoración, armario con conjuntos, domicilio y punto de aparición, aplicación «Casas» y marcas en el mapa. El guardado
+pasa a la versión 6.
+
+## 2 de enero de 2027: unión de negocios y viviendas, fase 6
+
+Unión con los garajes y casas de `master`: una aplicación «Propiedades», un domicilio y guardado en la versión 7. En los pisos uno se sienta, se tumba y se ducha; ordenador de
+casa con cuentas, avisos y pedidos; «Finanzas» y «Avisos» en el móvil; visitas de vecinos y clientes. Precios de los pisos ajustados y prueba de partidas de sesenta horas.

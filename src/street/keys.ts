@@ -263,6 +263,7 @@ export class Keys {
   /** Cambia de domicilio. */
   settle(id: string): boolean {
     if (!this.estate.settle(id)) return false;
+    this.game.changed();
     this.chart();
     this.game.note(`Desde hoy vives en ${this.estate.domicile!.name}.`);
     return true;

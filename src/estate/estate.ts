@@ -34,6 +34,8 @@ export type Refusal = { why: 'owned' } | { why: 'money'; missing: number };
 export class Estate {
   readonly deeds: Deed[] = [];
   private lives: string | null = null;
+  /** Vive en un piso, que lleva su propia cuenta (`src/flats`). */
+  private elsewhere = false;
 
   constructor(readonly sites: readonly EstateSite[]) {}
 
@@ -47,7 +49,7 @@ export class Estate {
 
   /** El domicilio. */
   get domicile(): HomeSite | null {
-    const site = this.lives === null ? undefined : this.of(this.lives)?.site;
+    const site = this.lives === null || this.elsewhere ? undefined : this.of(this.lives)?.site;
     return site?.class === 'home' ? site : null;
   }
 
@@ -62,15 +64,28 @@ export class Estate {
     if (!this.sites.includes(site) || this.refusal(site, wallet) || !wallet.spend(priceOf(site))) return null;
     const deed: Deed = { site, paid: priceOf(site), decor: site.class === 'home' ? bareDecor() : null };
     this.deeds.push(deed);
-    if (site.class === 'home' && !this.domicile) this.lives = site.id;
+    if (site.class === 'home' && !this.domicile && !this.elsewhere) this.lives = site.id;
     return deed;
   }
 
   /** Se muda a otra de sus casas. */
   settle(site: string): boolean {
-    if (this.of(site)?.site.class !== 'home' || this.lives === site) return false;
+    if (this.of(site)?.site.class !== 'home' || this.domicile?.id === site) return false;
     this.lives = site;
+    this.elsewhere = false;
     return true;
+  }
+
+  /** Se va a vivir a un piso. */
+  leave(): void {
+    this.elsewhere = true;
+  }
+
+  /** Deja de vivir en un piso: vuelve a su casa de antes o a la primera que tenga. Devuelve si hay alguna. */
+  comeBack(): boolean {
+    this.elsewhere = false;
+    if (!this.domicile) this.lives = this.deeds.find((d) => d.site.class === 'home')?.site.id ?? null;
+    return this.domicile !== null;
   }
 
   save(): SavedEstate {
@@ -80,6 +95,7 @@ export class Estate {
   /** Lo que ya no está en el mapa, o sale repetido, se descarta; lo demás sigue. Un domicilio que no es suyo pasa a la primera casa. */
   load(saved: SavedEstate): void {
     this.deeds.length = 0;
+    this.elsewhere = false;
     for (const { site: id, paid, decor } of saved.owned) {
       const site = this.sites.find((s) => s.id === id);
       if (site && !this.owns(id)) this.deeds.push({ site, paid, decor: site.class === 'home' ? decor ?? bareDecor() : null });

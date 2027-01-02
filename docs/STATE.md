@@ -43,10 +43,11 @@ ortográfica) ya no existe.
    14. Campo de entre los barrios, con la A-66, la carretera de Torrejón, el Guadiloba y la sierra: **hecho, pendiente de su visto bueno.**
 6. Misión corta: **hecha, pendiente de su visto bueno.**
 7. Negocios, bandas y viviendas, por fases y cada una con su visto bueno ([ADR-0006](ADR-0006-negocios-y-viviendas.md)), en la rama `negocios`.
-   **Fase 2, la base (locales, producción, almacén y gestión): hecha, pendiente de su visto bueno.** Aún no se vende nada.
-8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)), en la rama `propiedades`. **Hecha, con su visto bueno (2 de enero).**
-9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)), en la rama `propiedades`, por fases. **Hechas las seis fases; sin publicar.**
-9. Más adelante, cuando lo pida el usuario: cuenta de Google con la partida en la nube, y anuncios. El juego es de navegador.
+   Fases 2 a 5 (locales, ventas y personal, mejoras, sospecha, bandas y pisos): **hechas y aprobadas.** La 6, que lo une todo (ordenador de casa,
+   finanzas, vida en los pisos, visitas y equilibrio): **hecha, pendiente de su visto bueno.**
+8. Propiedades: garajes, casas y registro común con los negocios ([ADR-0007](ADR-0007-propiedades.md)). **Hecha, con su visto bueno (2 de enero).**
+9. Casas de lujo y vida en casa ([ADR-0008](ADR-0008-casas-de-lujo.md)). **Hechas las seis fases y publicadas.**
+10. Más adelante, cuando lo pida el usuario: anuncios. El juego es de navegador.
 
 ## Qué hay
 
@@ -994,8 +995,9 @@ ortográfica) ya no existe.
 - **Reglas** en `src/empire`, sin Three.js: una jornada son 720 s jugados, no la hora del reloj. Cada jornada se cobra el gasto de la caja; si no hay, se
   debe (como mucho cinco jornadas) y no se trabaja hasta pagar. La producción para si falta material, hierba o sitio.
 - **Mercancía**: 20 unidades encima; 40, 80 o 120 en el maletero según el coche y 300 en la caja de una furgoneta. Una detención la quita toda, la de encima y la del coche.
-- **Partida**: versión 3. Las de la 1 se abren sin negocios y las de la 2, sin conocer a nadie.
-- Todo se une al juego en `src/street/desk.ts` y `src/street/meetings.ts`. Capturas: `docs/evidence/negocios/`.
+- **Partida**: versión 7. Las publicadas de la 5 conservan casas y armero y se abren sin pisos, mejoras ni bandas. Las de la 1 se abren sin negocios; las de la 2, sin conocer a nadie; las de la 3, sin mejoras, sospecha ni encargos; las de la 4, con las
+  bandas como al principio.
+- Todo se une al juego en `src/street`: `desk.ts`, `meetings.ts`, `tasks.ts`, `raid.ts`, `crews.ts` y `shots.ts`. Capturas: `docs/evidence/negocios/`.
 
 **Ventas y personal**
 
@@ -1017,6 +1019,78 @@ ortográfica) ya no existe.
   cultivo a las 10-12 h; con calma, el primero tarda entre 8 y 16 h. Delegarlo todo rinde como mucho un 55 % de atenderlo. Con ella el cultivo ha bajado de
   12.000 a 9.000 €.
 
+**Mejoras** (`src/empire/upgrades.ts`, dibujo en `src/world/premises/betterments.ts`)
+
+- Se compran en el ordenador del local y se ven al momento. Más baldas: cabe un 30 % más. Equipo nuevo, dos niveles: cada uno, un 25 % más rápido.
+  Altillo, con su escalera: cabe la mitad más, también de material, y hay sitio para otra persona. Seguridad, dos niveles: menos sospecha y la policía
+  tarda más en entrar. Cámaras: el registro se sabe cuatro minutos antes, no uno. Gestión: un 35 % menos de gasto. Sala de espera:
+  quien viene a recoger paga un 5 % más que en la calle, y no un 5 % menos. La furgoneta de empresa es una sola,
+  se entrega en la calle y dobla lo que mueve cada conductor.
+- El segundo nivel de equipo pide haber hecho el encargo del proveedor.
+
+**Sospecha y registros** (`src/empire/law.ts`, `src/street/raid.ts`)
+
+- Cada local guarda de 0 a 100 cuánto sabe de él la policía. Sube al producir, con las visitas, con ventas vistas, con tiros cerca y si detienen al
+  jugador con mercancía. Baja sola con el local parado y 30 puntos con la abogada, que se paga en el ordenador. Un encargado la llama si hay dinero.
+- **Desde 40**, un coche patrulla vigila la calle. **Desde 75** hay orden de registro: avisan, llegan dos patrullas de las de siempre y cuatro agentes van a la
+  puerta. Como mucho hay un registro cada tres jornadas.
+- **Consecuencias:** pierde mercancía y parte de la caja, queda precintado dos jornadas, con cinta en la puerta, y pueden detener a un empleado. La multa sale
+  solo de la caja y nunca deja deuda. Con el local vacío no encuentran nada.
+- Si pillan dentro al jugador, es un delito más, «Almacenar mercancía», y sigue la persecución normal. No hay una policía aparte.
+
+**Encargos** (`src/empire/missions.ts` y `src/empire/missions/`, puestos en la calle por `src/street/tasks.ts`)
+
+- Motor por pasos, con plazo, sitio, personaje, premio y consecuencia. Hasta tres a la vez. Se aceptan en «Tratos» y el objetivo sale arriba.
+- Hay doce. Seis son de la policía y del negocio: un préstamo para empezar, contactos nuevos, un bulto perdido entre tres paradas, el proveedor que no cobra, sacar a un empleado de comisaría y levantar
+  un precinto. Otros seis, de bandas (`missions/turf.ts`): hablar con quien amenaza, traer a un secuestrado, abrir zona, echar a una banda de su esquina, defender un
+  envío y un trato definitivo con una de ellas. El préstamo, el proveedor y el trato solo salen una vez.
+- Si la misión de Casimiro solo está citada, arriba se lee antes el encargo aceptado.
+
+**Zonas y bandas** (`src/empire/sectors.ts`, `gangs.ts` y `war.ts`; en la calle, `src/street/crews.ts`)
+
+- Catorce zonas (`barrios.ts`) con cien puntos cada una entre el jugador, las bandas y nadie. Con 40, y por delante de los demás, se manda. Suben vendiendo, teniendo un
+  local y con encargos.
+- Cuatro bandas inventadas: Los Cigüeños (rojo), La Persiana (verde), Los del Túnel (ámbar) y Nocturna (morado). Cada una tiene dinero, gente, carácter, forma de atacar y
+  trato con las demás. Si pierden calle, pierden gente. Entre ellas también se pelean.
+- El enfado sube por vender en su zona, quitarles sitio o herir a los suyos, y baja solo. Primero avisan, luego amenazan y dejan una jornada para contestar: pagar, irse de
+  la zona, hablarlo en persona o plantarse. Hay un ataque a la vez, con aviso de cuatro minutos (seis con cámaras) y tres jornadas entre uno y otro.
+- Lejos del jugador, el ataque se decide con números: vigilantes y puerta contra atacantes. A menos de 140 m salen personas, hasta ocho, que se cubren y disparan como la
+  policía (`src/game/gunfight.ts`, compartido). Cuando queda un tercio, se van.
+- Se pueden llevar como mucho 250 € y 8 unidades, romper la puerta una jornada (el cerrajero la arregla antes, desde el ordenador) o llevarse a un empleado, que vuelve a las
+  dos jornadas.
+- **Vigilantes**: puesto nuevo, 45 € por jornada, de uno a cuatro según el local. Están en la puerta y pelean solos. Si caen, el puesto queda libre.
+- A quien no lleva un arma a la vista solo le disparan si se pone en medio. Los tiros cuentan como delito y atraen a una patrulla; herir a alguien de una banda no lo
+  denuncia nadie.
+- En su zona, una banda para en una esquina, con más gente cuanto más manda. Esa gente se descuenta de los vecinos.
+- Móvil: aplicación «Zonas». Mapa: botón «Ver quién manda».
+
+- **Cuentas y avisos**: el libro (`src/empire/books.ts`) guarda lo vendido y lo gastado en las últimas 16 jornadas; comprar y mejorar no cuenta como gasto.
+  `src/empire/attention.ts` reúne lo que pide atención. Móvil: «Finanzas» y «Avisos» dentro de «Negocios», con globo si algo es urgente.
+- **Equilibrio** (`src/empire/economy.test.ts`): con jugadores simulados que no hacen otra cosa, primer local hacia las 3 h y media, unos 51.000 € de patrimonio a las 40 h y unos
+  90.000 € a las 60 h. Con los cinco tipos de local se ganan unos 2.000 € por hora, así que el ático más barato pide más de cien horas solo con el negocio.
+- **Partida larga** (`src/save/longgame.test.ts`): tres partidas de 60 h que lo tocan todo sin orden, cerrando y abriendo, y revisan que no haya estados imposibles.
+
+### Pisos
+
+- **Ocho en venta**, dos por gama, de 14.500 € a 320.000 €, cada una con su plano (`src/flats/listings.ts`). Están en su bloque real y a su altura real: del primer piso al
+  piso 14, con la ciudad por la ventana. Se pueden visitar antes de comprar y tener varias.
+- Se entra por el portal con `F` y un fundido. Al entrar, `world.loft` aparta el bloque y pone otro cortado por esa planta; al salir, todo vuelve. Solo existe mientras se está
+  dentro. Interior en `src/world/loft/`, puente con el mundo en `src/street/flat.ts`.
+- Desde arriba se cortan los muros que tapan y solo quedan en pie los de la habitación en la que se está. En tercera y primera persona todo está entero, con techo.
+- **Decorar** (`J` en una casa propia; `src/street/decorating.ts`, `src/ui/decorate.ts`): catálogo con foto, muebles cada 5 cm y cada 15°, pintura, suelo y luz por
+  habitación. Verde o rojo según quepa, con camino libre a todas las habitaciones, la cama y el armario. Confirmar cobra de una vez; cancelar no toca nada. Lo retirado va al
+  almacén. Tope de 60 muebles. Los cuadros se cuelgan solo en muros que se vean enteros: para los demás se gira la cámara.
+- **Uso**: armario con conjuntos guardados, domicilio y aparecer en casa al seguir la partida. En las caras, garaje: traen el
+  coche sin cobrar.
+- **Sentarse, tumbarse y ducharse**: los sitios se calculan de los muebles que haya puestos (`src/flats/rests.ts`), también de los que se muevan. Sofá con tele, sillas, cama y
+  ducha o bañera, con las posturas de las casas de lujo. Una cama sin un lado libre avisa y no deja.
+- **Ordenador de casa** (`src/ui/studyScreen.ts`): cuentas por jornada con gráfico y lo que se tiene, avisos, parar o reanudar cada local y pedir material a distancia, que paga
+  la caja del local. El dinero se recoge en persona.
+- **Visitas** (`src/street/visits.ts`): con el jugador en su piso, de 10 a 23 h, llama un vecino con el que hay trato o un cliente que se fía. Si se abre, entra, busca asiento
+  (`src/flats/route.ts`), cuenta cosas, a veces deja un regalo en el almacén, compra lo que se lleve encima y se va. Una cada 15 a 25 minutos jugados. Es la misma persona de la
+  calle. Solo en los pisos, no en las casas.
+- Están en la aplicación «Propiedades» y en el mapa con lo demás. Solo se vive en un sitio, sea casa o piso (`src/estate/domicile.ts`). Los pisos también se compran y se venden desde el móvil.
+
 ### Propiedades
 
 - **Garajes** (tres): Cochera de San Marquino, 2 plazas y 3000 €; Garaje La Estación, 4 y 9000 €; Nave de la calle Túnez, 8 y 28.000 €. Se entra
@@ -1024,7 +1098,6 @@ ortográfica) ya no existe.
 - **Casas** (seis): dos estudios, dos bajos y dos casas de dos plantas, de 10.800 a 71.500 €. La primera que se compra es el domicilio; se cambia en la
   puerta de otra o desde el móvil.
 - **Móvil:** «Propiedades» reúne garajes, casas y negocios. **Mapa:** «Tus propiedades»; en el minimapa, solo el domicilio.
-- **Partida**: versión 5. Las anteriores se abren sin propiedades y con el armero vacío.
 - Todo se une al juego en `src/street/keys.ts`. Capturas: `docs/evidence/propiedades/`.
 
 ### Casas de lujo
@@ -1134,13 +1207,18 @@ noche 3,81; San Felipe de noche 6,02 en una sola pasada. El cronómetro de la GP
 
 ## Problemas conocidos
 
+- **Viviendas**: las visitas no vienen a las casas de lujo ni a los bajos, solo a los pisos, y de una en una. En «Planta entera en Alemania» el portal queda a 2 m del real, que
+  chocaba con el bloque de al lado. Justo al entrar en la más grande hay algún fotograma largo (hasta 117 ms).
 - **La economía de los negocios se ha equilibrado con jugadores simulados**, que hacen un recado cada dos minutos y medio. Falta jugarla de verdad.
 - Un cliente que llega andando puede tardar medio minuto en aparecer si el jugador ya está en el sitio.
 - El conductor mueve la mercancía en las cuentas: no se le ve conducir. Los distribuidores están siempre en su sitio, también de madrugada.
-- La policía no sabe nada de los locales: solo quita la mercancía al detener y persigue lo que ve vender. Los registros llegan en la fase 4.
-- Los locales no tienen niveles ni mejoras: cambian de aspecto con su estado, no con lo invertido.
+- En un registro, los coches paran donde llega la calzada, a unos 85 m de la puerta en Aldea Moret, y los agentes hacen el resto a pie.
+- Un registro lejos del jugador se resuelve solo con cuentas y un mensaje.
+- Un ataque empieza a tiros en cuanto los atacantes ven a los vigilantes, aunque el aviso del móvil aún marque unos segundos.
+- La gente de las bandas va a pie: no llegan en coche ni persiguen al jugador si se aleja en el suyo.
+- La emboscada a un distribuidor solo se ha probado con números, no en la calle.
+- Con las zonas a la vista, de lejos no se pintan los iconos del mapa y algún nombre del centro se esconde hasta acercarse.
 - Los precios de garajes y casas son de partida: falta jugarlos de verdad.
-- Las propiedades no se venden, y la decoración de las casas solo tiene el hueco en la partida guardada.
 - En el cajetín, la foto del coche es la del modelo de serie; su color va en el cuadrito de al lado.
 - Las normas de las redes de anuncios sobre contenido de drogas están sin comprobar.
 

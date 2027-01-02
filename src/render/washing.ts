@@ -18,7 +18,7 @@ export class Washing {
   on = false;
 
   /** `w`, `d` y `h`: la cabina, abierta hacia +Z. */
-  constructor(private readonly w: number, private readonly d: number, h: number, private readonly steam: (at: THREE.Vector3) => void) {
+  constructor(private readonly w: number, private readonly d: number, private readonly h: number, private readonly steam: (at: THREE.Vector3) => void) {
     const pane = (wide: number, x: number, z: number, turn: number): void => {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(wide, h - 0.08), this.frosted);
       mesh.position.set(x, h / 2 + 0.02, z);
@@ -34,8 +34,9 @@ export class Washing {
     for (let i = 0; i < DROPS; i += 1) this.drops.setMatrixAt(i, HIDDEN);
   }
 
-  /** `face`, hacia dónde da la boca de la cabina. */
-  show(at: { x: number; y: number; z: number }, face: number): void {
+  /** `face`, hacia dónde da la boca de la cabina, y `size`, sus medidas si es otra. */
+  show(at: { x: number; y: number; z: number }, face: number, size?: { w: number; h: number; d: number }): void {
+    this.root.scale.set(size ? size.w / this.w : 1, size ? size.h / this.h : 1, size ? size.d / this.d : 1);
     this.root.position.set(at.x, at.y, at.z);
     this.root.rotation.y = face;
     this.root.updateMatrixWorld(true);

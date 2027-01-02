@@ -41,6 +41,8 @@
 .phone .ph-main.soft { background: #2b2c30; }
 .ph-foot { flex: none; padding: 0.3em 0.9em 1.5em; }
 .ph-blocked { padding: 0.7em; text-align: center; color: #f0a58f; background: #2a1f1d; border-radius: 0.9em; }
+.ph-thumb.plan { overflow: hidden; }
+.ph-thumb.plan > * { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ph-thumb[src=""], .ph-shot[src=""] { visibility: hidden; }
 .ph-shot { display: block; width: 100%; height: 9.5em; object-fit: contain; }
 .ph-name { display: flex; align-items: baseline; gap: 0.6em; padding: 0.3em 0.4em 0; font-size: 1.15em; }
@@ -120,3 +122,4 @@
 .ph-wall i { display: block; height: 7.5em; margin-bottom: 0.3em; border-radius: 0.7em; }
 .phone .ph-wall { padding: 0.25em; font-size: 0.88em; border-radius: 0.9em; }
 .phone .ph-wall.now { background: #3a3b40; }
+.ph-dot { flex: none; width: 0.9em; height: 0.9em; border-radius: 50%; }

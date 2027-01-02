@@ -244,8 +244,10 @@ export class Telly {
     this.root.visible = false;
   }
 
-  /** La enciende en ese sitio; `face`, hacia dónde mira la pantalla. */
-  show(at: { x: number; y: number; z: number }, face: number): void {
+  /** La enciende en ese sitio; `face`, hacia dónde mira la pantalla, y `size`, sus medidas si no son las de siempre. */
+  show(at: { x: number; y: number; z: number }, face: number, size?: { w: number; h: number }): void {
+    const { width, height } = this.face.geometry.parameters;
+    this.root.scale.set(size ? size.w / width : 1, size ? size.h / height : 1, 1);
     this.root.position.set(at.x + Math.sin(face) * 0.006, at.y, at.z + Math.cos(face) * 0.006);
     this.root.rotation.y = face;
     this.root.visible = this.on = true;

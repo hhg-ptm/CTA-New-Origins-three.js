@@ -7,6 +7,50 @@ persecuciones, detención, robo del patrulla, interiores y partidas largas acele
 *jugando* = reproducido en el juego y repetido después del arreglo; *código* = visto al leer el código y
 corregido, sin reproducirlo.
 
+## Negocios y viviendas, fase 6, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido:
+
+- *prueba* Un taller de procesado podía pararse para siempre: el conductor ocupaba el hueco del lote que estaba en las máquinas. Ese hueco ya no se da, y un taller guardado
+  así vuelve a arrancar.
+- *prueba* Si detenían o secuestraban a un distribuidor y luego no volvía a su puesto, sus clientes dejaban de pedir hasta recargar. Ahora vuelven al jugador al llevárselo.
+- *prueba* Los áticos pedían más de trescientas horas de negocio. Precios de los pisos de gama media para arriba, a menos de la mitad.
+- *jugando* Al decorar, el aviso rojo seguía a la vista después de colocar bien el mueble.
+
+Paridad de las visitas, el ordenador y el equilibrio contra `86f4610`: ninguna parada de estado distinta y ninguna de las 551 huellas de mallas. En 28 imágenes cambian unos
+píxeles sueltos (210 canales la peor), dentro del ruido de la gráfica que mide `tools/medir/LEEME.md`. Las 1.408 pruebas pasan con 60 s de margen.
+
+## Negocios, segunda mitad de la fase 4, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* Recargar la partida arreglaba gratis una puerta reventada: no se leía lo guardado.
+- *prueba* Echar a una banda de su esquina daba 21 puntos y no los 20 que promete.
+- *prueba* Un secuestro dejaba un local parado durante jornadas. Al encargado no se lo llevan y al rehén lo sueltan a las dos jornadas.
+- *jugando* Mataban en diez segundos a quien pasaba desarmado por delante. Ahora solo le tiran si se pone en medio.
+- *jugando* La primera figura armada se compilaba en pleno ataque y costaba un fotograma de 33 ms. Se compila al empezar.
+- *jugando* En el mapa, los iconos tapaban quién manda en cada zona.
+
+Paridad contra `f9dcde5`: 30 paradas cambian de estado, y ninguna de las 547 huellas de mallas. La causa son las bandas que paran en su esquina, que es lo buscado: se
+descuentan de los vecinos y eso mueve a los demás. Repetida quitando solo esas esquinas, la policía, los tiros y los vecinos dan un estado idéntico; quedan cinco
+paradas en las que solo cambia el tamaño de la página, por la aplicación «Zonas» y el botón del mapa, y una imagen de la tienda que difiere en 5 niveles como mucho, sin
+causa identificada. Las 1.239 pruebas pasan con 60 s de margen.
+
+## Negocios, primera mitad de la fase 4, 2 de enero
+
+Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:
+
+- *prueba* La multa de un registro dejaba deuda y arruinaba toda la cadena. Sale solo de la caja.
+- *prueba* El encargado gastaba en la abogada hasta vaciar la caja. Ahora guarda para sueldos, gasto y material.
+- *jugando* Las patrullas no llegaban a parar cerca del local si iban por la otra calzada, y el registro pasaba sin que se viera a nadie. Paran al pasar por delante.
+- *jugando* Paneles y cámaras quedaban flotando cuando la vista recorta un muro. Se ocultan con él.
+- *jugando* La alfombra de la sala de espera quedaba bajo el suelo y la pintura, dentro del zócalo.
+
+Visto y sin cambiar: quien espera al jugador puede distraerse unos segundos con algo de la calle y luego vuelve a su sitio. Mientras, no se le puede hablar.
+
+Paridad contra `65f7d8a`: ninguna de las 49 paradas cambia de estado, ninguna de las 547 huellas es distinta y la imagen queda dentro de lo admitido. Las
+1.200 pruebas pasan con 60 s de margen.
+
 ## Negocios, fase 3, 2 de enero
 
 Sin fallos abiertos conocidos. Corregido antes de subirlo, todo en código de esta fase:

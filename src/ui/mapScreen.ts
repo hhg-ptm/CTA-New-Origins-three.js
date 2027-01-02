@@ -4,6 +4,7 @@ import { drawArrow, drawHunt, drawMark, drawPin, drawRoute, toScreen, toWorld, t
 import { h, keycap } from './dom';
 import { INK } from './mapInk';
 import type { MapNow } from './minimap';
+import { drawZones, zoneKey, type ZoneInk } from './zoneMap';
 
 export interface MapHooks {
   /** Recorridos posibles hasta un sitio, el recomendado primero. */
@@ -15,6 +16,8 @@ export interface MapHooks {
   corner(): { view: MapView; rect: DOMRect };
   keyName(): string;
   closed(): void;
+  /** Quién manda en cada zona, o `null` si aún no viene a cuento. */
+  zones?(): readonly ZoneInk[] | null;
   /** En modo creativo, aparece allí; si no, `null`. */
   jump(): ((target: Vec2, name: string) => void) | null;
 }
@@ -322,6 +325,8 @@ export class MapScreen {
   }
 
   private shown(p: Place, scale: number): boolean {
+    // Con las zonas a la vista y de lejos, los iconos taparían quién manda.
+    if (this.zoned && scale < 0.9) return false;
     return !p.away && (SHOPS.has(p.kind) || p.kind === 'sight' || p.kind === 'people' || scale > 1.25);
   }
 
@@ -374,6 +379,7 @@ export class MapScreen {
         this.plans.length === 0 ? h('p', {}, 'No hay camino hasta ahí.') : h('button.map-go', { type: 'button', onclick: () => this.close() }, 'En marcha'),
         ...(this.hooks.jump() ? [h('button.map-leap', { type: 'button', onclick: () => this.leap() }, keycap('T'), 'Teletransportarme aquí')] : [])));
     } else parts.push(h('p.map-lead', {}, 'Haz clic en el mapa o elige un sitio para marcar el destino.'));
+    if (this.hooks.zones?.()) parts.push(h('div.map-zones', {}, h(this.zoned ? 'button.plain.on' : 'button.plain', { type: 'button', ariaPressed: `${this.zoned}`, onclick: () => this.showZones(!this.zoned) }, this.zoned ? 'Ocultar zonas' : 'Ver quién manda'), this.zoned ? zoneKey() : null));
     parts.push(this.search, this.list, h('footer', {}, keycap('Espacio'), 'dónde estoy', keycap('X'), 'quitar destino'));
     this.panel.replaceChildren(...parts);
     this.fill();
@@ -381,9 +387,21 @@ export class MapScreen {
     this.dirty = true;
   }
 
+  private zoned = false;
+
+  /** Pinta o quita el reparto de la ciudad; `wide`, alejándose hasta verla entera. */
+  showZones(on: boolean, wide = false): void {
+    this.zoned = on;
+    if (wide) {
+      this.wanted.scale = this.least() * 1.5;
+      this.keepInside();
+    }
+    this.render();
+  }
+
   /** Lista de sitios, o lo que se haya buscado. */
   private fill(): void {
-    const { me, cars, jobs, estate } = this.hooks.now();
+    const { me, cars, jobs, estate, homes } = this.hooks.now();
     const far = (p: Vec2): number => Math.hypot(p.x - me.x, p.z - me.z);
     const list = (title: string, places: readonly Place[]): HTMLElement | null => (places.length === 0 ? null : h('section', {}, h('h3', {}, title),
       ...places.map((p) => h('button.map-place', { type: 'button', onclick: () => this.go(p) }, h('span', {}, p.name, p.when ? h('em', p.away ? {} : { className: 'now' }, p.away ? `A veces, ${p.when}` : 'Ahora mismo') : null), h('small', {}, distanceLabel(far(p)))))));
@@ -394,7 +412,7 @@ export class MapScreen {
       return;
     }
     const own = cars.map((c, i): Place => ({ name: i ? `Tu coche ${i + 1}` : 'Tu coche', kind: 'car', x: c.x, z: c.z }));
-    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Tus propiedades', estate), list('Tus vehículos', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
+    this.list.replaceChildren(...[list('Encargo', jobs.map((j): Place => ({ ...j, kind: 'job' }))), list('Tus propiedades', [...estate, ...homes.map((o): Place => ({ ...o, kind: 'home' }))]), list('Tus vehículos', own), list('Gente y sucesos', near(this.city.places.filter((p) => p.kind === 'people')).sort((a, b) => Number(a.away ?? false) - Number(b.away ?? false))), list('Comercios', near(this.city.places.filter((p) => SHOPS.has(p.kind)))), list('Locales cercanos', near(this.city.locals).slice(0, 15)), list('Monumentos', near(this.city.places.filter((p) => !SHOPS.has(p.kind) && p.kind !== 'people')))].filter((n) => n !== null));
   }
 
   // ------------------------------------------------------------------- dibujo
@@ -488,6 +506,8 @@ export class MapScreen {
       this.city.stamp(ctx, view, width, height, ratio);
     }
     const ink = clamp((progress - 0.72) / 0.28, 0, 1);
+    const zones = this.zoned ? this.hooks.zones?.() : null;
+    if (zones) drawZones(ctx, view, zones, ink);
     const taken: DOMRectReadOnly[] = [];
     const marks = this.city.places.filter((p) => this.shown(p, rest.scale)).map((p, i) => ({ p, at: toScreen(view, p.x, p.z), late: (i % 14) * 0.012 }));
     for (const { at: [x, y] } of marks) taken.push(new DOMRectReadOnly(x - 11, y - 11, 22, 22));
@@ -511,6 +531,7 @@ export class MapScreen {
     }
     for (const e of now.estate) drawMark(ctx, e.kind, ...toScreen(view, e.x, e.z), 24);
     for (const c of now.cars) drawMark(ctx, 'car', ...toScreen(view, c.x, c.z), 24);
+    for (const o of now.homes) drawMark(ctx, 'home', ...toScreen(view, o.x, o.z), 25);
     for (const j of now.jobs) drawMark(ctx, 'job', ...toScreen(view, j.x, j.z), 28);
     if (this.target) {
       const [x, y] = toScreen(view, this.target.x, this.target.z);

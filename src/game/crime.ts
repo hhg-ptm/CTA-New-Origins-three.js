@@ -1,5 +1,6 @@
 export type CrimeKind =
   | 'dealing'
+  | 'stash'
   | 'trespass'
   | 'theft'
   | 'vandalism'
@@ -41,6 +42,8 @@ interface Offence {
 const OFFENCES: Record<CrimeKind, Offence> = {
   // Vender mercancía delante de un agente.
   dealing: { heat: 24, most: 2, fine: 350, name: 'Tráfico' },
+  // Que lo encuentren dentro de un local registrado, con la mercancía.
+  stash: { heat: 45, most: 2, fine: 900, name: 'Almacenar mercancía' },
   trespass: { heat: 12, most: 1, fine: 60, name: 'Entrar donde no se debe' },
   theft: { heat: 32, most: 2, fine: 300, name: 'Robo' },
   vandalism: { heat: 18, most: 2, fine: 180, name: 'Daños' },

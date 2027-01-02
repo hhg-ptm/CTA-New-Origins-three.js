@@ -18,6 +18,7 @@ import { approach, bodyPose, crouched, footfalls, gaitStep, type BoneName } from
 import { attachArms, curlHands, Hold } from './hold';
 import { createWeaponModel, weaponHold } from './weaponView';
 import { citizenLook, type Look, type Manner } from '../render/citizens';
+import { crewLook } from '../render/crews';
 import { fuseFigure } from '../render/figure';
 import { dressFigure, setExpression } from '../render/outfit';
 import { carryHelmet, discard, helmetFor } from '../render/physique';
@@ -219,11 +220,23 @@ export class NpcView {
     }
   }
 
+  /** Alguien armado, para compilarlo antes de que salga el primero: lleva las manos aparte. */
+  armedSample(): THREE.Object3D | null {
+    if (!this.model) return null;
+    const body = cloneSkinned(this.model);
+    const look = { ...citizenLook(1), ...crewLook(0x808080, 1) };
+    dressFigure(body, look);
+    fuseFigure(body, look, new Set(['Hand']));
+    return body;
+  }
+
   private dress(visual: NpcVisual, agent: NpcAgent): void {
     if (!this.model) return;
     for (const part of visual.boxes) part.visible = false;
     const body = cloneSkinned(this.model);
     const look = agent.role === 'police' ? officerLook(agent.id, agent.national === true) : agent.role === 'medic' ? medicLook(agent.id) : agent.role === 'clerk' ? (agent.uniform !== undefined ? attendant(agent.id, agent.uniform, agent.trade) : agent.trade ? TRADES[agent.trade] : CLERK) : { ...citizenLook(agent.who ?? agent.id) };
+    // Los de una banda se conocen por el color: la chaqueta abierta y el pañuelo.
+    if (agent.crew !== undefined) Object.assign(look, crewLook(agent.crew, agent.id));
     // Quien va en moto no lleva sombrero: no cabe bajo el casco.
     visual.rider = (agent.seat ?? agent.car)?.model.bike !== undefined;
     if (visual.rider) Object.assign(look, { hat: undefined, cap: undefined, beanie: undefined, helmeted: true });
@@ -234,7 +247,7 @@ export class NpcView {
     else if (agent.role === 'medic') equipMedic(body);
     // Los agentes cierran las manos sobre la pistola: van aparte.
     // La mochila también: se la quitan para sentarse.
-    const figure = fuseFigure(body, look, new Set(agent.role === 'police' ? ['Hand'] : ['piece-backpack']));
+    const figure = fuseFigure(body, look, new Set(agent.role === 'police' || agent.crew !== undefined ? ['Hand'] : ['piece-backpack']));
     visual.lit = (figure?.material as THREE.Material | undefined)?.userData.lit as { value: number } | undefined;
     if (figure instanceof THREE.SkinnedMesh) Object.assign(visual, { figure, open: figure.geometry });
     visual.pack = Rucksack.of(body, this.root);
@@ -256,7 +269,7 @@ export class NpcView {
     visual.size = body.scale.clone();
     visual.crown = crownOf(body) * look.height;
     visual.root.add(body);
-    if (agent.role === 'police') this.arm(visual, body);
+    if (agent.role === 'police' || agent.crew !== undefined) this.arm(visual, body);
     else visual.carried = new Carried(body, this.mats, roleOf(agent.who ?? agent.id)?.slogan, agent.who ?? agent.id).measure();
   }
 

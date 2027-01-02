@@ -1,0 +1,55 @@
+/* Reforma de una vivienda: catálogo, cuenta y lo que se tiene elegido. */
+.deco { position: absolute; inset: 0; color: var(--lime); font-size: 15px; }
+.deco button { font: inherit; color: inherit; cursor: pointer; }
+.deco-panel { position: absolute; top: 24px; bottom: 24px; left: 24px; display: flex; flex-direction: column; width: min(392px, calc(100vw - 48px)); pointer-events: auto; background: #171619; }
+.deco-panel header { flex: none; padding: 14px 18px 12px; background: #2f5d50; border-bottom: 5px solid #d8b45a; }
+.deco-panel header small { display: block; font: 600 15px/1.2 var(--display); opacity: 0.8; }
+.deco-panel header b { font: 700 25px/1.1 var(--display); }
+.deco-tabs { flex: none; display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 12px; background: #000; }
+.deco-tabs button { padding: 4px 9px; font: 600 16px/1.25 var(--display); background: none; border: 0; }
+.deco-tabs button:hover { background: #2a282c; }
+.deco-tabs button.on { color: #17161a; background: var(--lime); }
+.deco-list { flex: 1; display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px; padding: 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #57525a transparent; }
+.deco-list > p, .deco-all { grid-column: 1 / -1; margin: 0; line-height: 1.4; color: var(--soft); }
+.deco-all { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.deco-card { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px 9px; background: #242227; cursor: grab; }
+.deco-card:hover { background: #333037; }
+.deco-card img { align-self: center; width: 144px; height: 108px; object-fit: contain; }
+.deco-card b { font: 600 17px/1.2 var(--display); }
+.deco-card small { font-size: 12.5px; color: var(--dim); }
+.deco-card > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; margin-top: auto; padding-top: 5px; }
+.deco-card em { font: 700 17px/1 var(--display); font-style: normal; color: var(--lamp); white-space: nowrap; }
+.deco-chips { display: inline-flex; gap: 3px; }
+.deco-chips button { width: 15px; height: 15px; padding: 0; border: 0; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35); }
+.deco-chips button.on { outline: 2px solid var(--lime); outline-offset: 1px; }
+.deco .deco-sell { padding: 3px 8px; font-size: 13px; background: #3a373c; border: 0; }
+.deco-swatch { grid-column: 1 / -1; display: flex; align-items: center; gap: 11px; padding: 6px 10px; text-align: left; background: #242227; border: 0; }
+.deco-swatch:hover { background: #333037; }
+.deco-swatch.on { color: #17161a; background: var(--lime); }
+.deco-swatch i { width: 42px; height: 28px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+.deco-swatch span { flex: 1; font: 600 18px/1.2 var(--display); }
+.deco-swatch em { font: 600 17px/1 var(--display); font-style: normal; }
+.deco-keys { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; padding: 9px 14px; font-size: 13px; color: var(--dim); background: #000; }
+.deco-keys kbd { min-width: 22px; padding: 0 5px 1px; font-size: 12px; }
+.deco-keys span { margin-right: 6px; }
+.deco-sum { position: absolute; top: 24px; right: 24px; display: flex; flex-direction: column; gap: 6px; width: 268px; padding: 14px 16px 16px; pointer-events: auto; background: #171619; }
+.deco-bill div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; color: var(--soft); }
+.deco-bill em { font-style: normal; white-space: nowrap; }
+.deco-total { display: flex; align-items: baseline; justify-content: space-between; padding-top: 4px; font: 600 18px/1.2 var(--display); }
+.deco-total b { font-size: 30px; }
+.deco-sum > div:last-child { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.deco .deco-main { padding: 10px; font: 700 20px/1.2 var(--display); color: #17161a; background: var(--lamp); border: 0; }
+.deco .deco-main:hover { background: #f4bc5c; }
+.deco .deco-main:disabled, .deco .deco-soft:disabled { color: var(--dim); background: #2a282c; cursor: default; }
+.deco .deco-soft { padding: 7px 12px; font: 600 17px/1.2 var(--display); background: #3a373c; border: 0; }
+.deco .deco-soft:hover { background: #4a464c; }
+.deco .deco-soft.on { color: #17161a; background: var(--lime); }
+.deco-bar { position: absolute; right: 16px; bottom: 24px; left: 432px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: fit-content; margin-inline: auto; padding: 10px 14px; pointer-events: auto; background: #171619; }
+.deco-bar[hidden], .deco[hidden] { display: none; }
+.deco-bar > b { font: 700 19px/1.1 var(--display); }
+.deco-bar .deco-chips button { width: 19px; height: 19px; }
+.deco-note { position: absolute; right: 16px; bottom: 92px; left: 432px; width: fit-content; margin: 0 auto; padding: 7px 14px; pointer-events: none; font-size: 16px; background: #171619; opacity: 0; transition: opacity 0.15s; }
+.deco-note.in { opacity: 1; }
+.deco-note.bad { color: #f39478; }
+/* Mientras se decora sobran el minimapa, los avisos y la ayuda. */
+.decorating .hud, .decorating .minimap, .decorating .hint { visibility: hidden; }

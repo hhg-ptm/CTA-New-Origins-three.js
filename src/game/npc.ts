@@ -109,6 +109,8 @@ export interface NpcAgent {
   bag?: boolean;
   /** Agente de la Policía Central; si no, de la Ronda Local. */
   national?: boolean;
+  /** Va armado con una banda o guarda un local: color de lo suyo. */
+  crew?: number;
   /** Refuerzo que no pertenece a la zona. */
   temporary?: boolean;
   /** Luz del local en el que está, si se le ve tras un escaparate. */
