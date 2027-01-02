@@ -1,8 +1,8 @@
-import { inFrame, inMap, bonesOf, lieDown, mirrored, Passage, sitDown, standing, WASHING, type Bones, type Stance } from '../core/repose';
+import { inFrame, inMap, bonesOf, lieDown, mirrored, Passage, sitDown, SOAKING, standing, WASHING, type Bones, type Stance } from '../core/repose';
 import type { Spot } from '../world/estates/villa';
 
 /** Lo que se hace con el cuerpo en un mueble. */
-export type RestKind = 'sofa' | 'seat' | 'bed' | 'shower';
+export type RestKind = 'sofa' | 'seat' | 'bed' | 'shower' | 'bath';
 
 /** El cuerpo, colocado por la cadera en el mapa. */
 export interface Placed {
@@ -34,7 +34,7 @@ export interface ReposeGame {
   gaze(face: number, dt: number): void;
   tv(at: Spot | null): void;
   zap(): string;
-  /** Ropa de baño, mampara y agua, o todo como estaba. */
+  /** Ropa de baño y agua, en la ducha o en la bañera, o todo como estaba. */
   bath(at: Spot | null): void;
   hour(): number;
   /** Pasan las horas. */
@@ -55,7 +55,9 @@ interface Rest {
 
 const WALK_S = 2;
 const NEAR_M = 0.22;
-/** Oscuridad al entrar y salir de la ducha, y al dormirse. */
+/** Se hace con ropa de baño, y se entra y se sale a oscuras. */
+const washes = (kind: RestKind): boolean => kind === 'shower' || kind === 'bath';
+/** Oscuridad al entrar y salir de la ducha o la bañera, y al dormirse. */
 const SHUT_S = 0.4;
 const DOZE_S = 1.1;
 const ASLEEP_S = 0.7;
@@ -66,7 +68,7 @@ const clock = (hour: number): string => {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 };
 
-/** Sentarse, tumbarse y ducharse. Moverse lo deja siempre, esté como esté. */
+/** Sentarse, tumbarse, ducharse y bañarse. Moverse lo deja siempre, esté como esté. */
 export class Repose {
   private rest: Rest | null = null;
   private t = 0;
@@ -106,7 +108,7 @@ export class Repose {
   prompts(): { use?: string; grab?: string; move?: string } {
     const { rest } = this;
     if (!rest) return {};
-    if (rest.stage === 'wash') return { move: 'Salir de la ducha' };
+    if (rest.stage === 'wash') return { move: rest.kind === 'bath' ? 'Salir de la bañera' : 'Salir de la ducha' };
     if (rest.stage !== 'stay') return {};
     if (rest.kind === 'sofa') return { use: 'Cambiar de canal', move: 'Levantarte' };
     if (rest.kind === 'seat') return { move: 'Levantarte' };
@@ -163,7 +165,7 @@ export class Repose {
       this.approach(rest, quit, dt);
       return;
     }
-    if (rest.kind === 'shower') this.shower(rest, quit, dt);
+    if (washes(rest.kind)) this.wash(rest, quit, dt);
     else this.lounge(rest, quit, dt);
     if (this.rest) this.place(rest, dt);
   }
@@ -176,7 +178,7 @@ export class Repose {
     }
     const { position } = game.body;
     const first = this.keys(rest)[0]!;
-    const goal = rest.kind === 'shower' ? rest.spot.stand : inMap(rest.spot.at, rest.spot.face, first.f, first.s);
+    const goal = washes(rest.kind) ? rest.spot.stand : inMap(rest.spot.at, rest.spot.face, first.f, first.s);
     const [dx, dz] = [goal.x - position.x, goal.z - position.z];
     const far = Math.hypot(dx, dz);
     if (far > NEAR_M && rest.t < WALK_S) {
@@ -192,11 +194,11 @@ export class Repose {
     const from = inFrame(rest.spot.at, rest.spot.face, position.x, position.z);
     const ahead = inFrame({ x: 0, z: 0 }, rest.spot.face, game.body.facingX, game.body.facingZ);
     const turned = Math.atan2(-ahead.s, ahead.f);
-    const aim = rest.kind === 'shower' ? turned : first.turn;
-    const keys = rest.kind === 'shower' ? [standing(from.f, from.s, turned), standing(from.f, from.s, turned)] : [standing(from.f, from.s, aim + Math.atan2(Math.sin(turned - aim), Math.cos(turned - aim))), ...this.keys(rest)];
+    const aim = washes(rest.kind) ? turned : first.turn;
+    const keys = washes(rest.kind) ? [standing(from.f, from.s, turned), standing(from.f, from.s, turned)] : [standing(from.f, from.s, aim + Math.atan2(Math.sin(turned - aim), Math.cos(turned - aim))), ...this.keys(rest)];
     rest.way = new Passage(keys);
     game.body.blend(0.25);
-    this.to(rest.kind === 'shower' ? 'shut' : 'in');
+    this.to(washes(rest.kind) ? 'shut' : 'in');
   }
 
   private lounge(rest: Rest, quit: boolean, dt: number): void {
@@ -242,7 +244,7 @@ export class Repose {
     this.to('out');
   }
 
-  private shower(rest: Rest, quit: boolean, dt: number): void {
+  private wash(rest: Rest, quit: boolean, dt: number): void {
     const { game } = this;
     const closing = rest.stage === 'shut' || rest.stage === 'dry';
     if (rest.stage === 'shut' && quit) {
@@ -254,6 +256,11 @@ export class Repose {
     if (closing && this.dark >= 1) {
       if (rest.stage === 'shut') {
         game.bath(rest.spot);
+        if (rest.kind === 'bath') {
+          // El brazo de fuera, por el lado por el que se entra: al otro suele estar la pared.
+          const { s } = inFrame(rest.spot.at, rest.spot.face, rest.spot.stand.x, rest.spot.stand.z);
+          rest.way = new Passage(s > 0 ? SOAKING.map(mirrored) : [...SOAKING]);
+        }
         this.to('wash');
       } else {
         game.bath(null);
@@ -261,6 +268,7 @@ export class Repose {
         game.body.rise();
       }
     } else if (rest.stage === 'wash') {
+      if (rest.kind === 'bath') rest.way!.move(dt, 1);
       if (rest.t < 1.2) game.gaze(rest.spot.face, dt);
       if (quit && rest.t > SHUT_S) this.to('dry');
     }
@@ -269,9 +277,9 @@ export class Repose {
   /** Pone el cuerpo donde toca. */
   private place(rest: Rest, dt: number): void {
     const wet = rest.stage === 'wash' || rest.stage === 'dry';
-    const at = wet ? WASHING : rest.way!.now;
+    const at = wet && rest.kind === 'shower' ? WASHING : rest.way!.now;
     const hip = inMap(rest.spot.at, rest.spot.face, at.f, at.s);
     Object.assign(this.focus, hip);
-    this.game.body.settle({ x: hip.x, y: (wet ? rest.spot.at.y : rest.floorY) + at.y, z: hip.z, yaw: rest.spot.face + Math.PI + at.turn, lean: at.lean, bones: bonesOf(at, this.t, wet ? 1 : 0) }, dt);
+    this.game.body.settle({ x: hip.x, y: (wet ? rest.spot.at.y : rest.floorY) + at.y, z: hip.z, yaw: rest.spot.face + Math.PI + at.turn, lean: at.lean, bones: bonesOf(at, this.t, wet && rest.kind === 'shower' ? 1 : 0) }, dt);
   }
 }

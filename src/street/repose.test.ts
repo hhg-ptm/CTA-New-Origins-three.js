@@ -7,6 +7,7 @@ const spot = (kind: RestKind, y: number, stand: { x: number; z: number }): Spot 
 const SOFA = spot('sofa', 0.49, { x: 0, z: 0.6 });
 const BED = spot('bed', 0.62, { x: 0.9, z: 0 });
 const SHOWER = spot('shower', 0.05, { x: 0, z: 1 });
+const BATH = spot('bath', 0.13, { x: 0.8, z: 0 });
 
 describe('Sofá, cama y ducha', () => {
   let moving = false;
@@ -97,6 +98,32 @@ describe('Sofá, cama y ducha', () => {
     run(4);
     expect(slept).toEqual([]);
     expect(repose.dark).toBe(0);
+  });
+
+  it('en la bañera se recuesta en el agua, no se queda de pie, y sale vestido', () => {
+    begin(BATH);
+    run(5);
+    expect(bathed).toEqual([true]);
+    expect(last!.lean).toBeGreaterThan(0.5);
+    expect(last!.y).toBeLessThan(0.4);
+    expect(repose.prompts()).toEqual({ move: 'Salir de la bañera' });
+    moving = true;
+    run(0.1);
+    moving = false;
+    run(2);
+    expect(bathed).toEqual([true, false]);
+    expect(repose.busy).toBe(false);
+    expect(upright).toBe(true);
+  });
+
+  it('el brazo que saca de la bañera es el del lado por el que entra, no el de la pared', () => {
+    for (const [x, out, wet] of [[0.8, 'ArmLeft', 'ArmRight'], [-0.8, 'ArmRight', 'ArmLeft']] as const) {
+      begin(spot('bath', 0.13, { x, z: 0 }));
+      run(5);
+      expect(Math.abs(last!.bones[out]![2])).toBeGreaterThan(1);
+      expect(Math.abs(last!.bones[wet]![2])).toBeLessThan(0.3);
+      repose.drop();
+    }
   });
 
   it('si lo tumban se acaba todo, y la ropa vuelve', () => {

@@ -336,9 +336,10 @@ export class HomeDesk {
       return;
     }
     const { loft } = this.interior!;
-    const { screen, cabin, at } = rest;
+    const { screen, cabin, tub, at } = rest;
+    const use = tub ? 'bath' : rest.use;
     const spot = (kind: Spot['kind'], p: Vec2 & { y: number }, stand: Vec2, face: number, size?: Spot['size']): Spot => ({ kind, floor: 0, at: { ...loft.toWorld(p.x, p.z), y: loft.y + p.y }, stand: loft.toWorld(stand.x, stand.z), face: loft.angle + face, ...(size ? { size } : {}) });
-    this.game.rest(rest.use, spot(rest.use, at, rest.stand, rest.face, cabin ?? undefined), screen && spot('tv', screen, screen, screen.face, { w: screen.w, h: screen.h, d: 0 }));
+    this.game.rest(use, spot(use, at, rest.stand, rest.face, cabin ?? tub ?? undefined), screen && spot('tv', screen, screen, screen.face, { w: screen.w, h: screen.h, d: 0 }));
   }
 
   /** Qué se puede hacer con la tecla de usar. */
@@ -346,7 +347,7 @@ export class HomeDesk {
     const thing = this.mine ? this.thing(at) : null;
     if (thing) return { wardrobe: 'Abrir el armario', desk: 'Usar el ordenador' }[thing.use];
     const rest = this.mine ? this.seat(at) : null;
-    if (rest) return RESTS[rest.use];
+    if (rest) return RESTS[rest.tub ? 'bath' : rest.use];
     if (this.toDoor(at) < Infinity) return this.here?.plan.entry.lift ? 'Bajar a la calle' : 'Salir a la calle';
     return null;
   }
